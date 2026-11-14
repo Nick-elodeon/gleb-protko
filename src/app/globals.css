@@ -1,0 +1,33 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Accent follows the business scope: graphite for "all", ice for Polar, loden for HomeStory. */
+:root { color-scheme: light; --accent: 29 33 38; }
+[data-biz="polar"] { --accent: 30 111 217; }
+[data-biz="homestory"] { --accent: 61 107 82; }
+html, body { background: #F4F5F2; color: #1D2126; }
+.num { font-variant-numeric: tabular-nums; }
+::selection { background: rgb(var(--accent) / 0.18); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+@layer components {
+  .card { @apply rounded-xl border border-line bg-white; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-[10px] px-3.5 py-2 text-sm font-semibold transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply btn bg-primary text-white hover:bg-primary/90; }
+  .btn-ghost { @apply btn border border-line bg-white text-ink hover:bg-stone; }
+  .btn-quiet { @apply btn px-2.5 text-muted hover:bg-stone-2 hover:text-ink; }
+  .btn-danger { @apply btn border border-bad/30 bg-white text-bad hover:bg-bad/5; }
+  .input { @apply w-full rounded-[10px] border border-line bg-white px-3 py-2 text-sm outline-none placeholder:text-muted/70 focus:border-primary focus:ring-2 focus:ring-primary/15; }
+  .label { @apply mb-1.5 block text-[13px] font-semibold text-muted; }
+  .chip { @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold; }
+  .h1 { @apply text-[26px] font-bold leading-tight tracking-[-0.02em] text-ink md:text-[30px]; }
+  .h2 { @apply text-[15px] font-semibold text-ink; }
+  .sub { @apply text-sm text-muted; }
+  .row-link { @apply flex items-center gap-3 px-4 py-3 transition-colors hover:bg-stone/70; }
+  /* The direction rail: a 3px bar on the left edge says which business a row belongs to. */
+  .rail { @apply relative pl-4 before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full; }
+  .rail-polar { @apply before:bg-polar; }
+  .rail-homestory { @apply before:bg-home; }
+  .kbd { @apply rounded border border-line bg-stone px-1.5 py-0.5 text-[11px] font-semibold text-muted; }
+}

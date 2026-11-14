@@ -1,0 +1,71 @@
+"use client";
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import clsx from "clsx";
+import { Money } from "@/components/ui";
+import { api } from "./forms";
+
+export type BoardCard = { id: string; title: string; sub: string; value: number; days: number; late: boolean; stage: string; href: string; flag?: string; biz: "polar" | "homestory" };
+export type BoardColumn = { key: string; label: string };
+
+/** Kanban with drag-and-drop plus a keyboard/mobile-friendly stage select on each card. */
+export function Board({ columns, cards, moveBase, field = "stage", confirmMove }: {
+  columns: BoardColumn[]; cards: BoardCard[]; moveBase: string; field?: string;
+  confirmMove?: (card: BoardCard, to: string) => Promise<Record<string, unknown> | null>;
+}) {
+  const router = useRouter();
+  const [items, setItems] = useState(cards);
+  const [over, setOver] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const move = async (id: string, to: string) => {
+    const card = items.find((c) => c.id === id);
+    if (!card || card.stage === to) return;
+    let extra: Record<string, unknown> = {};
+    if (confirmMove) { const r = await confirmMove(card, to); if (r === null) return; extra = r; }
+    const prev = items;
+    setItems(items.map((c) => (c.id === id ? { ...c, stage: to, days: 0, late: false } : c)));
+    try { await api(`${moveBase}${id}`, "PATCH", { [field]: to, ...extra }); setErr(null); router.refresh(); }
+    catch (e) { setItems(prev); setErr((e as Error).message); }
+  };
+  return (
+    <>
+      {err && <div className="mb-3 rounded-lg bg-bad/10 px-3 py-2 text-sm text-bad">{err}</div>}
+      <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-4 md:-mx-8 md:px-8">
+        {columns.map((col) => {
+          const list = items.filter((c) => c.stage === col.key);
+          const sum = list.reduce((s, c) => s + c.value, 0);
+          return (
+            <section key={col.key} aria-label={col.label}
+              onDragOver={(e) => { e.preventDefault(); setOver(col.key); }} onDragLeave={() => setOver(null)}
+              onDrop={(e) => { e.preventDefault(); setOver(null); move(e.dataTransfer.getData("text/plain"), col.key); }}
+              className={clsx("flex w-[272px] shrink-0 flex-col rounded-xl bg-stone-2/70 p-2 transition-colors", over === col.key && "bg-primary/10")}>
+              <header className="flex items-baseline justify-between px-1.5 pb-2 pt-1">
+                <h3 className="text-[13px] font-semibold">{col.label} <span className="num font-normal text-muted">{list.length}</span></h3>
+                {sum > 0 && <Money value={sum} className="text-xs text-muted" />}
+              </header>
+              <div className="flex min-h-[60px] flex-col gap-2">
+                {list.map((c) => (
+                  <article key={c.id} draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", c.id)}
+                    className={clsx("group cursor-grab rounded-[10px] border border-line bg-white p-3 active:cursor-grabbing rail", c.biz === "polar" ? "rail-polar" : "rail-homestory")}>
+                    <Link href={c.href} className="block text-sm font-semibold leading-snug hover:text-primary">{c.title}</Link>
+                    <div className="mt-0.5 truncate text-xs text-muted">{c.sub}</div>
+                    <div className="mt-2.5 flex items-center gap-2 text-xs">
+                      {c.value > 0 && <Money value={c.value} className="font-semibold" />}
+                      {c.flag && <span className="rounded bg-warn/10 px-1.5 py-0.5 font-semibold text-warn">{c.flag}</span>}
+                      <span className={clsx("num ml-auto", c.late ? "font-semibold text-bad" : "text-muted")} title="Дней на этапе">{c.days} дн</span>
+                    </div>
+                    <select aria-label="Перенести на этап" value={c.stage} onChange={(e) => move(c.id, e.target.value)}
+                      className="mt-2 w-full rounded-md border border-line bg-stone px-2 py-1 text-xs text-muted md:sr-only md:focus:not-sr-only md:group-hover:not-sr-only">
+                      {columns.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                    </select>
+                  </article>
+                ))}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+    </>
+  );
+}

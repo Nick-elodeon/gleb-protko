@@ -1,0 +1,143 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { and, eq, inArray } from "drizzle-orm";
+import { db, schema } from "../db";
+import { env } from "../env";
+import type { Business } from "../db/schema";
+import { ingestInbound, findOrCreateContact, createDeal, createTask } from "./service";
+import { onNewLead } from "./automations";
+
+export function verifyMetaSignature(raw: string, header: string | null) {
+  const secret = env().META_APP_SECRET;
+  if (!secret || !header?.startsWith("sha256=")) return false;
+  const expected = createHmac("sha256", secret).update(raw).digest();
+  const got = Buffer.from(header.slice(7), "hex");
+  return got.length === expected.length && timingSafeEqual(got, expected);
+}
+
+export function keyOk(given: string | null) {
+  const k = env().WEBHOOK_KEY;
+  if (!k || !given) return false;
+  const a = Buffer.from(given), b = Buffer.from(k);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** Store raw event once (dedupe by provider key). Returns false if already seen. */
+export async function storeEvent(provider: string, dedupeKey: string, payload: Record<string, unknown>) {
+  const [row] = await db().insert(schema.webhookEvents).values({ provider, dedupeKey, payload }).onConflictDoNothing().returning({ id: schema.webhookEvents.id });
+  return row?.id ?? null;
+}
+
+export async function releaseEvent(id: string) {
+  await db().delete(schema.webhookEvents).where(eq(schema.webhookEvents.id, id));
+}
+
+export async function markEvent(id: string, error?: string) {
+  await db().update(schema.webhookEvents).set({ processedAt: new Date(), error: error ?? null }).where(eq(schema.webhookEvents.id, id));
+}
+
+const e = () => env();
+const bizByWaPhone = (id: string): Business | null => (id === e().WHATSAPP_PHONE_ID_HOMESTORY ? "homestory" : id === e().WHATSAPP_PHONE_ID_POLAR ? "polar" : null);
+const bizByIg = (id: string): Business | null => (id === e().IG_INBOX_ID_HOMESTORY ? "homestory" : id === e().IG_INBOX_ID_POLAR ? "polar" : null);
+
+type MetaPayload = { object?: string; entry?: { id: string; time?: number; changes?: { field: string; value: Record<string, unknown> }[]; messaging?: Record<string, unknown>[] }[] };
+
+/** WhatsApp Cloud API, Instagram messaging and Lead Ads all arrive on the same Meta app webhook. */
+export async function handleMeta(p: MetaPayload) {
+  let handled = 0;
+  for (const entry of p.entry ?? []) {
+    // WhatsApp
+    for (const ch of entry.changes ?? []) {
+      if (ch.field === "messages" && p.object === "whatsapp_business_account") {
+        const v = ch.value as { metadata?: { phone_number_id: string }; contacts?: { wa_id: string; profile?: { name?: string } }[]; messages?: { from: string; id: string; timestamp: string; type: string; text?: { body: string }; button?: { text: string }; interactive?: { button_reply?: { title: string } } }[]; statuses?: { id: string; status: string }[] };
+        const business = bizByWaPhone(v.metadata?.phone_number_id ?? "");
+        if (!business) continue;
+        for (const m of v.messages ?? []) {
+          const name = v.contacts?.find((c) => c.wa_id === m.from)?.profile?.name;
+          const text = m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? `[${m.type}]`;
+          await ingestInbound({ business, channel: "whatsapp", threadId: m.from, contact: { name, phone: `+${m.from}` }, text, externalMessageId: `wa:${m.id}`, at: new Date(Number(m.timestamp) * 1000) });
+          handled++;
+        }
+        for (const st of v.statuses ?? []) {
+          // statuses can arrive out of order: only move forward sent → delivered → read
+          const lower = st.status === "read" ? ["queued", "sent", "delivered"] : st.status === "delivered" ? ["queued", "sent"] : st.status === "failed" ? ["queued", "sent"] : [];
+          if (lower.length) await db().update(schema.messages).set({ delivery: st.status }).where(and(eq(schema.messages.externalId, st.id), inArray(schema.messages.delivery, lower)));
+        }
+      }
+      // Lead Ads
+      if (ch.field === "leadgen") {
+        const v = ch.value as { leadgen_id: string; page_id?: string; form_id?: string; ad_id?: string };
+        await handleLead(v, entry.id);
+        handled++;
+      }
+    }
+    // Instagram Direct
+    if (p.object === "instagram") {
+      const business = bizByIg(entry.id);
+      if (!business) continue;
+      for (const ev of entry.messaging ?? []) {
+        const m = ev as { sender: { id: string }; recipient: { id: string }; timestamp: number; message?: { mid: string; text?: string; is_echo?: boolean; attachments?: { type: string; payload?: { url?: string } }[] } };
+        if (!m.message || m.message.is_echo) continue;
+        await ingestInbound({
+          business, channel: "instagram", threadId: m.sender.id, contact: { igUserId: m.sender.id },
+          text: m.message.text ?? "", externalMessageId: `ig:${m.message.mid}`, at: new Date(m.timestamp),
+          attachments: (m.message.attachments ?? []).filter((a) => a.payload?.url).map((a) => ({ url: a.payload!.url!, mime: a.type })),
+        });
+        handled++;
+      }
+    }
+  }
+  return handled;
+}
+
+type FetchLike = typeof fetch;
+let fetchImpl: FetchLike = (...a) => fetch(...a);
+export function setWebhookFetch(f: FetchLike) { fetchImpl = f; }
+
+async function handleLead(v: { leadgen_id: string; page_id?: string; form_id?: string; ad_id?: string }, pageId: string) {
+  const token = e().META_ADS_ACCESS_TOKEN ?? e().IG_ACCESS_TOKEN;
+  const business: Business = (v.page_id ?? pageId) === e().META_PAGE_ID_HOMESTORY ? "homestory" : "polar";
+  let fields: Record<string, string> = {};
+  let campaign: string | undefined;
+  if (token) {
+    const r = await fetchImpl(`https://graph.facebook.com/${e().META_GRAPH_VERSION}/${encodeURIComponent(v.leadgen_id)}?fields=field_data,campaign_name,ad_name`, {
+      headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000),
+    });
+    const j = (await r.json().catch(() => ({}))) as { field_data?: { name: string; values: string[] }[]; campaign_name?: string; error?: { message: string } };
+    if (!r.ok || j.error) throw new Error(`Lead ${v.leadgen_id}: ${j.error?.message ?? r.status}`); // webhook answers 500 → Meta retries
+    fields = Object.fromEntries((j.field_data ?? []).map((f) => [f.name, f.values?.[0] ?? ""]));
+    campaign = j.campaign_name;
+  }
+  const name = fields.full_name || [fields.first_name, fields.last_name].filter(Boolean).join(" ") || "Лид из рекламы";
+  const contact = await findOrCreateContact(business, "meta_lead", { name, phone: fields.phone_number, email: fields.email });
+  const deal = await createDeal({
+    business, contactId: contact.id, title: `${name}: заявка из рекламы`, stage: business === "homestory" ? "hs_sewing:lead" : "polar_sales:interest",
+    source: "meta_lead",
+  });
+  if (campaign) await db().update(schema.deals).set({ campaign }).where(eq(schema.deals.id, deal.id));
+  await createTask({ business, title: `Позвонить: ${name}${fields.phone_number ? `, ${fields.phone_number}` : ""}`, dueAt: new Date(Date.now() + 15 * 60_000), contactId: contact.id, dealId: deal.id });
+  await onNewLead(business, contact).catch(() => false);
+}
+
+/** Telegram bot used by clients of one business (not Gleb's approval bot). */
+export async function handleTelegramClient(business: Business, u: { update_id: number; message?: { message_id: number; date: number; chat: { id: number }; from?: { id: number; first_name?: string; last_name?: string; username?: string }; text?: string; caption?: string } }) {
+  const m = u.message;
+  if (!m || !m.from) return 0;
+  if (m.text === "/start") return 0;
+  await ingestInbound({
+    business, channel: "telegram", threadId: String(m.chat.id),
+    contact: { telegramId: String(m.from.id), telegramUsername: m.from.username, name: [m.from.first_name, m.from.last_name].filter(Boolean).join(" ") || undefined },
+    text: m.text ?? m.caption ?? "[вложение]", externalMessageId: `tg:${business}:${m.chat.id}:${m.message_id}`, at: new Date(m.date * 1000),
+  });
+  return 1;
+}
+
+/** Postmark inbound JSON. */
+export async function handleEmail(p: { MessageID: string; FromFull?: { Email: string; Name?: string }; From?: string; FromName?: string; To?: string; ToFull?: { Email: string }[]; Subject?: string; StrippedTextReply?: string; TextBody?: string; Date?: string }) {
+  const to = (p.ToFull?.map((t) => t.Email).join(",") ?? p.To ?? "").toLowerCase();
+  const hs = e().EMAIL_FROM_HOMESTORY?.toLowerCase().match(/[^<\s]+@[^>\s]+/)?.[0];
+  const business: Business = hs && to.includes(hs) ? "homestory" : "polar";
+  const from = p.FromFull?.Email ?? p.From ?? "";
+  const text = [p.Subject ? `Тема: ${p.Subject}` : "", p.StrippedTextReply || p.TextBody || ""].filter(Boolean).join("\n\n");
+  await ingestInbound({ business, channel: "email", threadId: from.toLowerCase(), contact: { email: from, name: p.FromFull?.Name ?? p.FromName }, text: text.slice(0, 8000), externalMessageId: `em:${p.MessageID}`, at: p.Date ? new Date(p.Date) : undefined });
+  return 1;
+}

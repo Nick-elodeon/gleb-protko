@@ -1,0 +1,184 @@
+import { eq } from "drizzle-orm";
+import { env } from "./env";
+import { db, schema } from "./db";
+import { decrypt, encrypt } from "./crypto";
+
+/**
+ * Instagram Graph API client (content publishing + insights).
+ * Supports both "Instagram API with Instagram Login" (graph.instagram.com)
+ * and "with Facebook Login" (graph.facebook.com). Flow for every media type:
+ * create container → poll status_code until FINISHED → media_publish.
+ * Notes (Meta docs, 2026): images must be JPEG; stories video 3–60 s;
+ * reels 3 s–15 min; carousels ≤10 children; stickers (link/poll) are not
+ * available via API; ~50–100 API posts per 24 h.
+ */
+
+export type IgConn = { igUserId: string; token: string; mode: "instagram" | "facebook" };
+
+export class IgError extends Error {
+  constructor(message: string, public code?: number, public subcode?: number, public transient = false) {
+    super(message);
+  }
+}
+
+export async function getConnection(): Promise<IgConn | null> {
+  const [row] = await db().select().from(schema.igAccount).where(eq(schema.igAccount.id, 1));
+  if (row) return { igUserId: row.igUserId, token: decrypt(row.accessTokenEnc), mode: row.loginMode === "facebook" ? "facebook" : "instagram" };
+  const e = env();
+  if (e.IG_USER_ID && e.IG_ACCESS_TOKEN) return { igUserId: e.IG_USER_ID, token: e.IG_ACCESS_TOKEN, mode: e.IG_LOGIN_MODE };
+  return null;
+}
+
+export async function saveConnection(c: IgConn & { username?: string; expiresAt?: Date | null }) {
+  const values = {
+    id: 1, igUserId: c.igUserId, username: c.username ?? null, accessTokenEnc: encrypt(c.token),
+    tokenExpiresAt: c.expiresAt ?? null, loginMode: c.mode, updatedAt: new Date(),
+  };
+  const { username, ...rest } = values;
+  // Token refresh passes no username — keep the stored one instead of nulling it.
+  await db().insert(schema.igAccount).values(values).onConflictDoUpdate({ target: schema.igAccount.id, set: c.username === undefined ? rest : { ...rest, username } });
+}
+
+function base(mode: IgConn["mode"]) {
+  return `https://graph.${mode === "instagram" ? "instagram" : "facebook"}.com/${env().META_GRAPH_VERSION}`;
+}
+
+type FetchLike = typeof fetch;
+let fetchImpl: FetchLike = (...a) => fetch(...a);
+/** Tests inject a fake fetch. */
+export function setFetch(f: FetchLike) { fetchImpl = f; }
+
+export async function graph<T = Record<string, unknown>>(
+  conn: IgConn, method: "GET" | "POST", path: string, params: Record<string, string | number | boolean | undefined> = {},
+): Promise<T> {
+  const url = new URL(`${base(conn.mode)}/${path.replace(/^\//, "")}`);
+  const body = new URLSearchParams();
+  for (const [k, v] of Object.entries({ ...params, access_token: conn.token })) {
+    if (v === undefined) continue;
+    if (method === "GET") url.searchParams.set(k, String(v)); else body.set(k, String(v));
+  }
+  const signal = AbortSignal.timeout(60_000);
+  const res = await fetchImpl(url, method === "POST" ? { method, body, signal } : { method, signal });
+  const data = (await res.json().catch(() => ({}))) as { error?: { message: string; code?: number; error_subcode?: number; is_transient?: boolean } } & T;
+  if (!res.ok || data.error) {
+    const e = data.error;
+    throw new IgError(e?.message ?? `Instagram API HTTP ${res.status}`, e?.code, e?.error_subcode, Boolean(e?.is_transient) || res.status >= 500 || e?.code === 4 || e?.code === 17);
+  }
+  return data;
+}
+
+export type MediaSpec =
+  | { kind: "image"; url: string; story?: boolean; carouselItem?: boolean }
+  | { kind: "video"; url: string; story?: boolean; carouselItem?: boolean; reel?: boolean; coverUrl?: string; shareToFeed?: boolean };
+
+export async function createContainer(conn: IgConn, spec: MediaSpec, caption?: string): Promise<string> {
+  const p: Record<string, string | boolean | undefined> = {};
+  if (spec.kind === "image") {
+    p.image_url = spec.url;
+    if (spec.story) p.media_type = "STORIES";
+  } else {
+    p.video_url = spec.url;
+    p.media_type = spec.story ? "STORIES" : spec.carouselItem ? "VIDEO" : "REELS";
+    if (!spec.story && !spec.carouselItem) {
+      if (spec.coverUrl) p.cover_url = spec.coverUrl;
+      p.share_to_feed = spec.shareToFeed ?? true;
+    }
+  }
+  if (spec.carouselItem) p.is_carousel_item = true;
+  if (caption && !spec.carouselItem && !spec.story) p.caption = caption;
+  const r = await graph<{ id: string }>(conn, "POST", `${conn.igUserId}/media`, p);
+  return r.id;
+}
+
+export async function createCarousel(conn: IgConn, children: string[], caption: string) {
+  const r = await graph<{ id: string }>(conn, "POST", `${conn.igUserId}/media`, {
+    media_type: "CAROUSEL", children: children.join(","), caption,
+  });
+  return r.id;
+}
+
+export async function waitForContainer(conn: IgConn, id: string, opts: { timeoutMs?: number; intervalMs?: number } = {}) {
+  const timeout = opts.timeoutMs ?? 10 * 60_000;
+  const interval = opts.intervalMs ?? 5_000;
+  const started = Date.now();
+  for (;;) {
+    const r = await graph<{ status_code?: string; status?: string }>(conn, "GET", id, { fields: "status_code,status" });
+    const s = r.status_code;
+    if (s === "FINISHED" || s === "PUBLISHED") return;
+    if (s === "ERROR" || s === "EXPIRED") throw new IgError(`Контейнер ${id}: ${s}${r.status ? ` (${r.status})` : ""}`);
+    if (Date.now() - started > timeout) throw new IgError(`Контейнер ${id}: истекло время обработки`, undefined, undefined, true);
+    await new Promise((res) => setTimeout(res, interval));
+  }
+}
+
+export async function publishContainer(conn: IgConn, creationId: string) {
+  const r = await graph<{ id: string }>(conn, "POST", `${conn.igUserId}/media_publish`, { creation_id: creationId });
+  return r.id;
+}
+
+export async function getPermalink(conn: IgConn, mediaId: string) {
+  const r = await graph<{ permalink?: string }>(conn, "GET", mediaId, { fields: "permalink" });
+  return r.permalink ?? null;
+}
+
+export async function publishingQuota(conn: IgConn) {
+  const r = await graph<{ data: { quota_usage: number; config?: { quota_total: number } }[] }>(
+    conn, "GET", `${conn.igUserId}/content_publishing_limit`, { fields: "quota_usage,config" },
+  );
+  const d = r.data?.[0];
+  return { used: d?.quota_usage ?? 0, total: d?.config?.quota_total ?? 50 };
+}
+
+/** Long-lived token refresh (Instagram Login). Token must be ≥24 h old. */
+export async function refreshLongLivedToken(conn: IgConn) {
+  if (conn.mode !== "instagram") return null;
+  const url = new URL("https://graph.instagram.com/refresh_access_token");
+  url.searchParams.set("grant_type", "ig_refresh_token");
+  url.searchParams.set("access_token", conn.token);
+  const res = await fetchImpl(url, { signal: AbortSignal.timeout(60_000) });
+  const data = (await res.json()) as { access_token?: string; expires_in?: number; error?: { message: string } };
+  if (!res.ok || !data.access_token) throw new IgError(data.error?.message ?? "Не удалось обновить токен");
+  return { token: data.access_token, expiresAt: new Date(Date.now() + (data.expires_in ?? 5_184_000) * 1000) };
+}
+
+// ------------------------------------------------------------- insights
+
+export type MediaItem = { id: string; media_type: string; media_product_type?: string; permalink?: string; timestamp?: string; like_count?: number; comments_count?: number };
+
+export async function listRecentMedia(conn: IgConn, limit = 30) {
+  const r = await graph<{ data: MediaItem[] }>(conn, "GET", `${conn.igUserId}/media`, {
+    fields: "id,media_type,media_product_type,permalink,timestamp,like_count,comments_count", limit,
+  });
+  return r.data ?? [];
+}
+
+/** Current (post-2025) metric set: views/reach/saved/shares/total_interactions. */
+export async function mediaInsights(conn: IgConn, mediaId: string) {
+  const metrics = ["views", "reach", "saved", "shares", "total_interactions"];
+  try {
+    const r = await graph<{ data: { name: string; values?: { value: number }[]; total_value?: { value: number } }[] }>(
+      conn, "GET", `${mediaId}/insights`, { metric: metrics.join(",") },
+    );
+    const out: Record<string, number> = {};
+    for (const m of r.data ?? []) out[m.name] = m.total_value?.value ?? m.values?.[0]?.value ?? 0;
+    return out;
+  } catch (e) {
+    // Stories with <5 viewers and very fresh media return errors — not fatal.
+    if (e instanceof IgError) return {};
+    throw e;
+  }
+}
+
+export async function accountInsights(conn: IgConn, since: Date, until: Date) {
+  const r = await graph<{ data: { name: string; total_value?: { value: number } }[] }>(conn, "GET", `${conn.igUserId}/insights`, {
+    metric: "reach,views,profile_links_taps",
+    metric_type: "total_value",
+    period: "day",
+    since: Math.floor(since.getTime() / 1000),
+    until: Math.floor(until.getTime() / 1000),
+  });
+  const out: Record<string, number> = {};
+  for (const m of r.data ?? []) out[m.name] = m.total_value?.value ?? 0;
+  const prof = await graph<{ followers_count?: number; username?: string }>(conn, "GET", conn.igUserId, { fields: "followers_count,username" });
+  return { ...out, followers: prof.followers_count ?? null, username: prof.username } as Record<string, number | undefined> & { followers: number | null; username?: string };
+}

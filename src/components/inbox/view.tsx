@@ -1,0 +1,185 @@
+import Link from "next/link";
+import clsx from "clsx";
+import { and, asc, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import { getSession } from "@/lib/auth";
+import { getScope, scopeBiz, BIZ } from "@/lib/scope";
+import { markRead } from "@/lib/crm/service";
+import { channelConfigured } from "@/lib/crm/channels";
+import { CHANNEL_LABEL, stageLabel, ORDER_STAGE_LABEL } from "@/lib/crm/constants";
+import { ago, dm, hm, minutesLeft } from "@/lib/time";
+import { Avatar, ChannelIcon, Icon, BizChip, Pill, Money } from "@/components/ui";
+import { Thread, ConvActions, ContextActions } from "./thread";
+
+const VIEWS = [
+  { key: "open", label: "Открытые" },
+  { key: "unread", label: "Без ответа" },
+  { key: "mine", label: "Мои" },
+  { key: "closed", label: "Закрытые" },
+];
+
+export async function InboxView({ selectedId, sp }: { selectedId?: string; sp: { view?: string; ch?: string } }) {
+  const [session, scope] = await Promise.all([getSession(), getScope()]);
+  const biz = scopeBiz(scope);
+  const view = sp.view ?? "open";
+  const cv = schema.conversations;
+  const conds = [inArray(cv.business, biz)];
+  if (view === "closed") conds.push(eq(cv.status, "closed")); else conds.push(ne(cv.status, "closed"));
+  if (view === "unread") conds.push(gt(cv.unread, 0));
+  if (view === "mine" && session) conds.push(eq(cv.assigneeId, session.userId));
+  const CH = ["instagram", "whatsapp", "telegram", "email"] as const;
+  if (sp.ch && (CH as readonly string[]).includes(sp.ch)) conds.push(eq(cv.channel, sp.ch as (typeof CH)[number]));
+  const list = await db().select({ c: cv, name: schema.contacts.name }).from(cv)
+    .innerJoin(schema.contacts, eq(schema.contacts.id, cv.contactId))
+    .where(and(...conds)).orderBy(desc(sql`${cv.unread} > 0`), desc(cv.lastMessageAt)).limit(100);
+
+  let thread: React.ReactNode = (
+    <div className="hidden flex-1 items-center justify-center text-center text-sm text-muted md:flex">
+      <div><Icon name="chat" className="mx-auto mb-3 h-8 w-8 text-ink/20" />Выберите диалог слева.<br />Новые сообщения из Instagram, WhatsApp, Telegram и почты приходят сюда.</div>
+    </div>
+  );
+  if (selectedId) {
+    const [conv] = await db().select().from(cv).where(eq(cv.id, selectedId));
+    if (conv) {
+      if (conv.unread) await markRead(conv.id);
+      const [contact] = await db().select().from(schema.contacts).where(eq(schema.contacts.id, conv.contactId));
+      const [msgs, deals, orders, bookings, templates, users] = await Promise.all([
+        db().select().from(schema.messages).where(eq(schema.messages.conversationId, conv.id)).orderBy(asc(schema.messages.createdAt)).limit(300),
+        db().select().from(schema.deals).where(and(eq(schema.deals.contactId, contact.id), eq(schema.deals.status, "open"))),
+        db().select().from(schema.orders).where(and(eq(schema.orders.contactId, contact.id), sql`${schema.orders.stage} not in ('done','cancelled')`)),
+        db().select().from(schema.bookings).where(and(eq(schema.bookings.contactId, contact.id), gt(schema.bookings.startsAt, new Date()))).orderBy(asc(schema.bookings.startsAt)).limit(3),
+        db().select().from(schema.replyTemplates).where(eq(schema.replyTemplates.business, conv.business)),
+        db().select({ id: schema.users.id, name: schema.users.name }).from(schema.users),
+      ]);
+      const names = Object.fromEntries(users.map((u) => [u.id, u.name]));
+      const windowLeft = minutesLeft(conv.windowEndsAt);
+      const windowed = conv.channel === "whatsapp" || conv.channel === "instagram";
+      thread = (
+        <>
+          <section className="flex min-w-0 flex-1 flex-col border-line md:border-r">
+            <div className="flex items-center gap-3 border-b border-line bg-white px-4 py-3">
+              <Link href="/inbox" className="btn-quiet -ml-2 md:hidden" aria-label="Назад к списку"><Icon name="back" /></Link>
+              <span className="hidden sm:inline-flex"><Avatar name={contact.name} size={36} biz={conv.business} /></span>
+              <div className="min-w-0 flex-1">
+                <Link href={`/crm/contacts/${contact.id}`} className="block truncate font-semibold hover:text-primary">{contact.name}</Link>
+                <div className="flex items-center gap-1.5 text-xs text-muted">
+                  <ChannelIcon channel={conv.channel} className="h-3.5 w-3.5" />{CHANNEL_LABEL[conv.channel]}<span aria-hidden>·</span>{BIZ[conv.business].short}
+                  {windowed && windowLeft !== null && (windowLeft > 0
+                    ? <span className={clsx("ml-1 hidden sm:inline", windowLeft < 120 && "text-warn")}>окно ответа ещё {windowLeft >= 60 ? `${Math.floor(windowLeft / 60)} ч` : `${windowLeft} мин`}</span>
+                    : <span className="ml-1 hidden text-bad sm:inline">окно 24 ч закрыто</span>)}
+                </div>
+              </div>
+              <ConvActions id={conv.id} status={conv.status} assignedToMe={conv.assigneeId === session?.userId} />
+            </div>
+            <Thread
+              conversationId={conv.id}
+              messages={msgs.map((m) => ({ id: m.id, direction: m.direction, text: m.text, at: m.createdAt.toISOString(), delivery: m.delivery, error: m.error, author: m.authorId ? names[m.authorId] ?? "" : "" }))}
+              templates={templates.map((t) => ({ id: t.id, title: t.title, text: t.text }))}
+              contactName={contact.name}
+              canSend={channelConfigured(conv.business, conv.channel)}
+              channelLabel={CHANNEL_LABEL[conv.channel]}
+              windowClosed={windowed && windowLeft !== null && windowLeft <= 0}
+            />
+          </section>
+          <aside className="hidden w-[300px] shrink-0 overflow-y-auto bg-white xl:block">
+            <div className="border-b border-line p-4">
+              <div className="flex items-center gap-3">
+                <Avatar name={contact.name} size={44} />
+                <div className="min-w-0">
+                  <Link href={`/crm/contacts/${contact.id}`} className="block truncate font-semibold hover:text-primary">{contact.name}</Link>
+                  <div className="text-xs text-muted">клиент с {dm(contact.createdAt)}</div>
+                </div>
+              </div>
+              <dl className="mt-4 space-y-1.5 text-sm">
+                {contact.phone && <div className="flex gap-2"><dt className="w-20 text-muted">Телефон</dt><dd className="num">{contact.phone}</dd></div>}
+                {contact.email && <div className="flex gap-2"><dt className="w-20 text-muted">Почта</dt><dd className="truncate">{contact.email}</dd></div>}
+                {contact.igUsername && <div className="flex gap-2"><dt className="w-20 text-muted">Instagram</dt><dd>@{contact.igUsername}</dd></div>}
+                <div className="flex gap-2"><dt className="w-20 text-muted">Язык</dt><dd className="uppercase">{contact.language}</dd></div>
+              </dl>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {contact.businesses.map((b) => <BizChip key={b} biz={b} />)}
+                {contact.tags.map((t) => <Pill key={t}>{t}</Pill>)}
+              </div>
+            </div>
+            <div className="space-y-5 p-4">
+              <ContextActions contactId={contact.id} business={conv.business} contactName={contact.name} />
+              {deals.length > 0 && (
+                <div>
+                  <div className="mb-2 text-xs font-medium text-muted">Открытые сделки</div>
+                  <ul className="space-y-1.5">{deals.map((d) => (
+                    <li key={d.id}><Link href={`/crm/deals/${d.id}`} className={clsx("block rounded-lg border border-line p-2.5 text-sm hover:border-ink/20 rail", BIZ[d.business].rail)}>
+                      <div className="font-medium">{d.title}</div>
+                      <div className="text-xs text-muted">{stageLabel(d.stage, d.business)}{Number(d.value) > 0 && <> · <Money value={d.value} /></>}</div>
+                    </Link></li>))}</ul>
+                </div>
+              )}
+              {orders.length > 0 && (
+                <div>
+                  <div className="mb-2 text-xs font-medium text-muted">Заказы HomeStory</div>
+                  <ul className="space-y-1.5">{orders.map((o) => (
+                    <li key={o.id}><Link href={`/orders/${o.id}`} className="block rounded-lg border border-line p-2.5 text-sm hover:border-ink/20 rail rail-homestory">
+                      <div className="font-medium">№{o.number}</div><div className="text-xs text-muted">{ORDER_STAGE_LABEL[o.stage]}</div>
+                    </Link></li>))}</ul>
+                </div>
+              )}
+              {bookings.length > 0 && (
+                <div>
+                  <div className="mb-2 text-xs font-medium text-muted">Записи в Polar</div>
+                  <ul className="space-y-1 text-sm">{bookings.map((b) => <li key={b.id} className="rail rail-polar py-1"><span className="num font-medium">{dm(b.startsAt)}, {hm(b.startsAt)}</span> <span className="text-muted">{b.serviceTitle}</span></li>)}</ul>
+                </div>
+              )}
+              {contact.note && <div><div className="mb-1 text-xs font-medium text-muted">Заметка</div><p className="whitespace-pre-line text-sm">{contact.note}</p></div>}
+            </div>
+          </aside>
+        </>
+      );
+    }
+  }
+
+  const qs = (v: string) => `?view=${v}${sp.ch ? `&ch=${sp.ch}` : ""}`;
+  return (
+    <div className="-mx-4 -mb-24 -mt-6 flex h-[calc(100dvh-153px)] md:-mx-8 md:h-[calc(100dvh-112px)] lg:-mb-10 lg:h-[calc(100dvh-56px)]">
+      <section className={clsx("w-full shrink-0 flex-col border-r border-line bg-white/50 md:flex md:w-[340px]", selectedId ? "hidden" : "flex")}>
+        <div className="border-b border-line px-3 pb-2 pt-3">
+          <div className="mb-2 flex items-center justify-between px-1"><h1 className="text-lg font-semibold">Инбокс</h1>
+            <div className="flex gap-0.5">
+              {["instagram", "whatsapp", "telegram", "email"].map((ch) => (
+                <Link key={ch} href={sp.ch === ch ? `?view=${view}` : `?view=${view}&ch=${ch}`} title={CHANNEL_LABEL[ch]}
+                  className={clsx("rounded-md p-1.5", sp.ch === ch ? "bg-ink text-white" : "text-muted hover:bg-stone-2")}><ChannelIcon channel={ch} /></Link>
+              ))}
+            </div>
+          </div>
+          <nav className="flex gap-1 overflow-x-auto">
+            {VIEWS.map((v) => <Link key={v.key} href={qs(v.key)} className={clsx("shrink-0 rounded-full px-3 py-1 text-[13px] font-semibold", view === v.key ? "bg-ink text-white" : "text-muted hover:bg-stone-2")}>{v.label}</Link>)}
+          </nav>
+        </div>
+        <ul className="flex-1 overflow-y-auto">
+          {list.length === 0 && <li className="px-6 py-10 text-center text-sm text-muted">Здесь пусто. {view !== "open" && <Link href="?view=open" className="font-semibold text-primary">Показать открытые</Link>}</li>}
+          {list.map(({ c, name }) => {
+            const late = c.slaDueAt && c.slaDueAt < new Date() && c.status !== "closed";
+            return (
+              <li key={c.id}>
+                <Link href={`/inbox/${c.id}${qs(view)}`} aria-current={c.id === selectedId ? "page" : undefined}
+                  className={clsx("flex gap-3 border-b border-line/70 px-3.5 py-3 rail", BIZ[c.business].rail, c.id === selectedId ? "bg-primary/[0.06]" : "hover:bg-white")}>
+                  <Avatar name={name} size={38} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5">
+                      <span className={clsx("truncate text-sm", c.unread ? "font-bold" : "font-medium")}>{name}</span>
+                      <ChannelIcon channel={c.channel} className="h-3.5 w-3.5 shrink-0 text-muted" />
+                      <span className={clsx("num ml-auto shrink-0 text-xs", late ? "font-semibold text-bad" : "text-muted")}>{ago(c.lastMessageAt)}</span>
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-2">
+                      <span className={clsx("flex-1 truncate text-[13px]", c.unread ? "text-ink" : "text-muted")}>{c.lastPreview}</span>
+                      {c.unread > 0 && <span className="num rounded-full bg-primary px-1.5 text-[11px] font-semibold text-white">{c.unread}</span>}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <div className={clsx("min-w-0 flex-1", selectedId ? "flex" : "hidden md:flex")}>{thread}</div>
+    </div>
+  );
+}

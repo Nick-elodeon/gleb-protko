@@ -1,0 +1,22 @@
+import { migrate } from "drizzle-orm/postgres-js/migrator";
+import { sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+
+export const TEST_DB = process.env.TEST_DATABASE_URL ?? "postgres://polar:polar@localhost:5432/polar_test";
+
+export function useTestEnv() {
+  process.env.DATABASE_URL = TEST_DB;
+  process.env.STORAGE_DRIVER = "local";
+  process.env.STORAGE_LOCAL_DIR = "/tmp/polar-test-storage";
+  process.env.APP_URL = "https://polar.example.com";
+  process.env.TELEGRAM_BOT_TOKEN = "123:TEST";
+  process.env.TELEGRAM_ALLOWED_CHAT_IDS = "777";
+  process.env.IG_USER_ID = "17841400000000000";
+  process.env.IG_ACCESS_TOKEN = "IGTEST";
+  process.env.ANTHROPIC_API_KEY = "test";
+}
+
+export async function resetDb() {
+  await migrate(db(), { migrationsFolder: "./drizzle" });
+  await db().execute(sql`truncate contacts, conversations, messages, deals, orders, tasks, activities, reply_templates, campaigns, automations, webhook_events, posts, post_events, assets, media_insights, account_daily, ad_insights_daily, bookings, hypotheses, content_ideas, reports, telegram_sessions, ig_account, brand, users restart identity cascade`);
+}

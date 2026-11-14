@@ -1,0 +1,87 @@
+import { env } from "../env";
+import type { Business, Contact, Conversation } from "../db/schema";
+
+/**
+ * Outbound adapters for the unified inbox. Each returns the provider message id,
+ * or throws ChannelError. A channel that is not configured throws `notConfigured`.
+ */
+export class ChannelError extends Error {
+  constructor(message: string, public notConfigured = false, public windowClosed = false) { super(message); }
+}
+
+type FetchLike = typeof fetch;
+let fetchImpl: FetchLike = (...a) => fetch(...a);
+export function setChannelFetch(f: FetchLike) { fetchImpl = f; }
+
+const up = (b: Business) => (b === "polar" ? "POLAR" : "HOMESTORY") as "POLAR" | "HOMESTORY";
+
+async function call(url: string, init: RequestInit) {
+  const res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(20_000) });
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown> & { error?: { message?: string; code?: number } };
+  if (!res.ok || data.error) {
+    const code = data.error?.code;
+    // 131047 (WA) / 10 (IG): outside the 24h customer-service window
+    throw new ChannelError(data.error?.message ?? `HTTP ${res.status}`, false, code === 131047 || code === 10);
+  }
+  return data;
+}
+
+export async function sendOut(conv: Pick<Conversation, "business" | "channel" | "externalId">, contact: Pick<Contact, "email" | "name">, text: string): Promise<string> {
+  const e = env();
+  const B = up(conv.business);
+  const v = e.META_GRAPH_VERSION;
+  switch (conv.channel) {
+    case "whatsapp": {
+      const phoneId = e[`WHATSAPP_PHONE_ID_${B}`];
+      if (!e.WHATSAPP_TOKEN || !phoneId) throw new ChannelError("WhatsApp не подключён", true);
+      const d = await call(`https://graph.facebook.com/${v}/${phoneId}/messages`, {
+        method: "POST", headers: { Authorization: `Bearer ${e.WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ messaging_product: "whatsapp", to: conv.externalId, type: "text", text: { body: text } }),
+      }) as { messages?: { id: string }[] };
+      return d.messages?.[0]?.id ?? "";
+    }
+    case "instagram": {
+      const token = e[`IG_INBOX_TOKEN_${B}`];
+      const igId = e[`IG_INBOX_ID_${B}`] ?? "me";
+      if (!token) throw new ChannelError("Instagram Direct не подключён", true);
+      const d = await call(`https://graph.instagram.com/${v}/${igId}/messages`, {
+        method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ recipient: { id: conv.externalId }, message: { text } }),
+      }) as { message_id?: string };
+      return d.message_id ?? "";
+    }
+    case "telegram": {
+      const token = e[`TG_CLIENT_BOT_${B}`];
+      if (!token) throw new ChannelError("Telegram-бот для клиентов не подключён", true);
+      const d = await call(`https://api.telegram.org/bot${token}/sendMessage`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: conv.externalId, text }),
+      }) as { result?: { message_id: number } };
+      return String(d.result?.message_id ?? "");
+    }
+    case "email": {
+      const from = e[`EMAIL_FROM_${B}`];
+      if (!e.POSTMARK_TOKEN || !from) throw new ChannelError("Почта не подключена", true);
+      if (!contact.email) throw new ChannelError("У клиента нет email");
+      const d = await call("https://api.postmarkapp.com/email", {
+        method: "POST", headers: { "X-Postmark-Server-Token": e.POSTMARK_TOKEN, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ From: from, To: contact.email, Subject: conv.business === "polar" ? "Polar Recovery Club" : "HomeStory", TextBody: text, MessageStream: "outbound" }),
+      }) as { MessageID?: string };
+      return d.MessageID ?? "";
+    }
+    default:
+      throw new ChannelError("Этот канал только для чтения", true);
+  }
+}
+
+export function channelConfigured(business: Business, channel: Conversation["channel"]) {
+  const e = env();
+  const B = up(business);
+  switch (channel) {
+    case "whatsapp": return Boolean(e.WHATSAPP_TOKEN && e[`WHATSAPP_PHONE_ID_${B}`]);
+    case "instagram": return Boolean(e[`IG_INBOX_TOKEN_${B}`]);
+    case "telegram": return Boolean(e[`TG_CLIENT_BOT_${B}`]);
+    case "email": return Boolean(e.POSTMARK_TOKEN && e[`EMAIL_FROM_${B}`]);
+    default: return false;
+  }
+}

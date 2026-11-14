@@ -1,0 +1,61 @@
+import { z } from "zod";
+import { eq } from "drizzle-orm";
+import bcrypt from "bcryptjs";
+import { requireSession, hashPassword, HttpError, createSession, passwordVersion } from "@/lib/auth";
+import { route, json } from "@/lib/http";
+import { db, schema } from "@/lib/db";
+import { env } from "@/lib/env";
+import { saveConnection, graph } from "@/lib/instagram";
+import { setWebhook } from "@/lib/telegram";
+import { getBrand } from "@/lib/posts";
+
+const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+const Brand = z.object({
+  section: z.literal("brand"),
+  name: z.string().min(1).max(80), handle: z.string().max(60), bookingUrl: z.string().url(), address: z.string().max(120),
+  tone: z.string().max(3000), forbiddenClaims: z.string().max(3000),
+  colors: z.object({ bg: hex, ink: hex, ice: hex, accent: hex, muted: hex }),
+  ctas: z.object({ lv: z.string().max(30), ru: z.string().max(30), en: z.string().max(30) }),
+  hashtags: z.array(z.string().max(60)).max(30),
+  defaultLanguages: z.array(z.enum(["lv", "ru", "en"])).min(1),
+  postingSlots: z.array(z.object({ weekday: z.number().int().min(0).max(6), time: z.string().regex(/^\d{2}:\d{2}$/), format: z.enum(["story", "post", "carousel", "reel"]) })).max(60),
+  logoAssetId: z.string().uuid().nullish(),
+});
+const Instagram = z.object({ section: z.literal("instagram"), igUserId: z.string().min(3), token: z.string().min(20), mode: z.enum(["instagram", "facebook"]) });
+const Webhook = z.object({ section: z.literal("telegram-webhook") });
+const Password = z.object({ section: z.literal("password"), current: z.string().min(1), password: z.string().min(10) });
+const Body = z.discriminatedUnion("section", [Brand, Instagram, Webhook, Password]);
+
+export const POST = route(async (req: Request) => {
+  const b = Body.parse(await req.json());
+  if (b.section === "password") {
+    const s = await requireSession("viewer");
+    const [u] = await db().select().from(schema.users).where(eq(schema.users.id, s.userId));
+    if (!u || !(await bcrypt.compare(b.current, u.passwordHash))) throw new HttpError(400, "Текущий пароль неверный");
+    const passwordHash = await hashPassword(b.password);
+    await db().update(schema.users).set({ passwordHash }).where(eq(schema.users.id, s.userId));
+    // Other sessions are invalidated by the password fingerprint; keep this one signed in.
+    await createSession({ userId: u.id, role: u.role, name: u.name, pv: passwordVersion(passwordHash) });
+    return json({ ok: true });
+  }
+  await requireSession("owner");
+  if (b.section === "brand") {
+    await getBrand();
+    const { section: _s, ...rest } = b;
+    await db().update(schema.brand).set({ ...rest, logoAssetId: rest.logoAssetId ?? null, updatedAt: new Date() }).where(eq(schema.brand.id, 1));
+    return json({ ok: true });
+  }
+  if (b.section === "instagram") {
+    // Validate the token before saving.
+    const conn = { igUserId: b.igUserId, token: b.token, mode: b.mode } as const;
+    const me = await graph<{ username?: string; id: string }>(conn, "GET", b.igUserId, { fields: "id,username" }).catch((e) => {
+      throw new HttpError(400, `Instagram отклонил токен: ${(e as Error).message}`);
+    });
+    await saveConnection({ ...conn, username: me.username, expiresAt: b.mode === "instagram" ? new Date(Date.now() + 60 * 86_400_000) : null });
+    return json({ ok: true, username: me.username });
+  }
+  const e = env();
+  if (!e.TELEGRAM_BOT_TOKEN || !e.TELEGRAM_WEBHOOK_SECRET) throw new HttpError(400, "Задай TELEGRAM_BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET");
+  await setWebhook(`${e.APP_URL}/api/telegram/webhook`, e.TELEGRAM_WEBHOOK_SECRET);
+  return json({ ok: true });
+});

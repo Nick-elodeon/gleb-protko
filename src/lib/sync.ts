@@ -1,0 +1,200 @@
+import { and, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
+import { formatInTimeZone } from "date-fns-tz";
+import { db, schema } from "./db";
+import { findOrCreateContact } from "./crm/service";
+import { env } from "./env";
+import { hashPersonal } from "./crypto";
+import * as ig from "./instagram";
+
+let fetchImpl: typeof fetch = (...a) => fetch(...a);
+export function setSyncFetch(f: typeof fetch) { fetchImpl = f; }
+
+const day = (d: Date) => formatInTimeZone(d, env().TZ_BUSINESS, "yyyy-MM-dd");
+
+// ------------------------------------------------------------------ Instagram insights
+
+export async function syncInstagramInsights() {
+  const conn = await ig.getConnection();
+  if (!conn) return { skipped: "instagram not connected" };
+  const media = await ig.listRecentMedia(conn, 40);
+  const ours = await db().select({ id: schema.posts.id, ids: schema.posts.igMediaIds }).from(schema.posts)
+    .where(eq(schema.posts.status, "published"));
+  const postByMedia = new Map<string, string>();
+  for (const p of ours) for (const m of p.ids) postByMedia.set(m, p.id);
+
+  for (const m of media) {
+    const ins = await ig.mediaInsights(conn, m.id);
+    const row = {
+      igMediaId: m.id, postId: postByMedia.get(m.id) ?? null, mediaType: m.media_product_type ?? m.media_type,
+      permalink: m.permalink ?? null, postedAt: m.timestamp ? new Date(m.timestamp) : null,
+      views: ins.views ?? 0, reach: ins.reach ?? 0, likes: m.like_count ?? 0, comments: m.comments_count ?? 0,
+      saves: ins.saved ?? 0, shares: ins.shares ?? 0, interactions: ins.total_interactions ?? 0, raw: ins, fetchedAt: new Date(),
+    };
+    await db().insert(schema.mediaInsights).values(row).onConflictDoUpdate({ target: schema.mediaInsights.igMediaId, set: row });
+  }
+
+  // Stories are not in /media after 24 h — fetch insights for our published story ids directly.
+  const since = new Date(Date.now() - 2 * 86_400_000);
+  const stories = await db().select().from(schema.posts)
+    .where(and(eq(schema.posts.format, "story"), eq(schema.posts.status, "published"), gte(schema.posts.publishedAt, since)));
+  for (const s of stories) {
+    for (const id of s.igMediaIds) {
+      const ins = await ig.mediaInsights(conn, id);
+      if (!Object.keys(ins).length) continue;
+      const row = {
+        igMediaId: id, postId: s.id, mediaType: "STORY", permalink: null, postedAt: s.publishedAt,
+        views: ins.views ?? 0, reach: ins.reach ?? 0, likes: 0, comments: 0, saves: 0, shares: ins.shares ?? 0,
+        interactions: ins.total_interactions ?? 0, raw: ins, fetchedAt: new Date(),
+      };
+      await db().insert(schema.mediaInsights).values(row).onConflictDoUpdate({ target: schema.mediaInsights.igMediaId, set: row });
+    }
+  }
+
+  const y = new Date(Date.now() - 86_400_000);
+  const acc = await ig.accountInsights(conn, new Date(y.getTime() - 86_400_000), y).catch(() => null);
+  if (acc) {
+    const r = { day: day(y), followers: acc.followers ?? null, reach: acc.reach ?? null, views: acc.views ?? null, profileLinksTaps: acc.profile_links_taps ?? null, raw: acc as Record<string, unknown> };
+    await db().insert(schema.accountDaily).values(r).onConflictDoUpdate({ target: schema.accountDaily.day, set: r });
+  }
+  return { media: media.length, stories: stories.length };
+}
+
+// ------------------------------------------------------------------ Meta Ads
+
+type AdRow = {
+  campaign_id: string; campaign_name: string; date_start: string; spend?: string; impressions?: string; reach?: string;
+  clicks?: string; actions?: { action_type: string; value: string }[];
+};
+
+const LEAD_TYPES = ["lead", "onsite_conversion.lead_grouped", "offsite_conversion.fb_pixel_lead", "onsite_web_lead"];
+const MSG_TYPES = ["onsite_conversion.messaging_conversation_started_7d"];
+
+export function countActions(actions: AdRow["actions"], types: string[]) {
+  if (!actions) return 0;
+  // Meta reports the same lead under several action types — take the max, not the sum.
+  return Math.max(0, ...actions.filter((a) => types.includes(a.action_type)).map((a) => Number(a.value) || 0));
+}
+
+export async function syncMetaAds(days = 30) {
+  const e = env();
+  const token = e.META_ADS_ACCESS_TOKEN ?? e.IG_ACCESS_TOKEN;
+  const accounts = ([["polar", e.META_ADS_ACCOUNT_ID], ["homestory", e.META_ADS_ACCOUNT_ID_HOMESTORY]] as const).filter(([, id]) => id);
+  if (!accounts.length || !token) return { skipped: "meta ads not configured" };
+  const until = new Date();
+  const since = new Date(until.getTime() - days * 86_400_000);
+  let n = 0;
+  for (const [business, id] of accounts) {
+    const acct = id!.startsWith("act_") ? id! : `act_${id}`;
+    let url: string | null = `https://graph.facebook.com/${e.META_GRAPH_VERSION}/${acct}/insights?` + new URLSearchParams({
+      level: "campaign", time_increment: "1",
+      time_range: JSON.stringify({ since: day(since), until: day(until) }),
+      fields: "campaign_id,campaign_name,spend,impressions,reach,clicks,actions",
+      limit: "500", access_token: token,
+    });
+    while (url) {
+      const res = await fetchImpl(url);
+      const data = (await res.json()) as { data?: AdRow[]; paging?: { next?: string }; error?: { message: string } };
+      if (!res.ok || data.error) throw new Error(`Meta Ads: ${data.error?.message ?? res.status}`);
+      for (const r of data.data ?? []) {
+        const row = {
+          id: `${r.date_start}:${r.campaign_id}`, day: r.date_start, campaignId: r.campaign_id, campaignName: r.campaign_name, business,
+          spend: r.spend ?? "0", impressions: Number(r.impressions ?? 0), reach: Number(r.reach ?? 0), clicks: Number(r.clicks ?? 0),
+          leads: countActions(r.actions, LEAD_TYPES), messages: countActions(r.actions, MSG_TYPES), raw: r as unknown as Record<string, unknown>,
+        };
+        await db().insert(schema.adInsightsDaily).values(row).onConflictDoUpdate({ target: schema.adInsightsDaily.id, set: row });
+        n++;
+      }
+      url = data.paging?.next ?? null;
+    }
+  }
+  return { rows: n };
+}
+
+// ------------------------------------------------------------------ Altegio bookings
+
+type AltegioRecord = {
+  id: number; datetime: string; create_date?: string; deleted?: boolean; attendance?: number; visit_attendance?: number;
+  services?: { title: string; cost?: number; cost_to_pay?: number }[]; staff?: { name?: string };
+  client?: { id?: number; name?: string; phone?: string; email?: string; visits?: number; success_visits_count?: number } | null;
+  paid_full?: number; source?: string; comment?: string;
+};
+
+/** attendance: 1 attended, 0 waiting, -1 no-show, 2 confirmed (Altegio convention). */
+export function mapAttendance(r: AltegioRecord): string {
+  if (r.deleted) return "cancelled";
+  const a = r.attendance ?? r.visit_attendance ?? 0;
+  if (a === 1) return "attended";
+  if (a === -1) return "no_show";
+  return "booked";
+}
+
+/** Recompute visits, last visit and money for a Polar contact from synced bookings. */
+export async function refreshVisitStats(contactId: string) {
+  const [v] = await db().select({
+    visits: sql<number>`count(*) filter (where ${schema.bookings.status} = 'attended')::int`,
+    last: sql<Date | null>`max(${schema.bookings.startsAt}) filter (where ${schema.bookings.status} = 'attended')`,
+    sum: sql<string>`coalesce(sum(${schema.bookings.amount}) filter (where ${schema.bookings.status} = 'attended'),0)::text`,
+  }).from(schema.bookings).where(eq(schema.bookings.contactId, contactId));
+  await db().update(schema.contacts).set({ visits: v.visits, lastVisitAt: v.last ? new Date(v.last) : null, ltv: v.sum }).where(eq(schema.contacts.id, contactId));
+}
+
+export async function syncAltegio(daysBack = 30, daysForward = 14) {
+  const e = env();
+  if (!e.ALTEGIO_PARTNER_TOKEN || !e.ALTEGIO_COMPANY_ID) return { skipped: "altegio not configured" };
+  const auth = `Bearer ${e.ALTEGIO_PARTNER_TOKEN}${e.ALTEGIO_USER_TOKEN ? `, User ${e.ALTEGIO_USER_TOKEN}` : ""}`;
+  const start = day(new Date(Date.now() - daysBack * 86_400_000));
+  const end = day(new Date(Date.now() + daysForward * 86_400_000));
+  let page = 1, n = 0;
+  for (;;) {
+    const url = `${e.ALTEGIO_BASE_URL.replace(/\/$/, "")}/records/${e.ALTEGIO_COMPANY_ID}?` +
+      new URLSearchParams({ start_date: start, end_date: end, page: String(page), count: "200", include_finance_transactions: "0" });
+    const res = await fetchImpl(url, { headers: { Authorization: auth, Accept: "application/vnd.api.v2+json", "Content-Type": "application/json" } });
+    const body = (await res.json()) as { success?: boolean; data?: AltegioRecord[]; meta?: { message?: string } };
+    if (!res.ok || body.success === false) throw new Error(`Altegio: ${body.meta?.message ?? res.status}`);
+    const rows = body.data ?? [];
+    for (const r of rows) {
+      const clientKey = r.client?.phone || (r.client?.id ? String(r.client.id) : "");
+      const amount = (r.services ?? []).reduce((s, x) => s + Number(x.cost_to_pay ?? x.cost ?? 0), 0);
+      const visits = r.client?.success_visits_count ?? r.client?.visits;
+      const row = {
+        id: String(r.id), startsAt: new Date(r.datetime), createdAtSource: r.create_date ? new Date(r.create_date) : null,
+        serviceTitle: (r.services ?? []).map((s) => s.title).join(", "), staffName: r.staff?.name ?? "",
+        clientHash: clientKey ? hashPersonal(clientKey) : null, isFirstVisit: visits !== undefined ? visits <= 1 : false,
+        status: mapAttendance(r), amount: amount.toFixed(2), source: r.source ?? null,
+        raw: { id: r.id, attendance: r.attendance, source: r.source } as Record<string, unknown>, syncedAt: new Date(),
+      };
+      // CRM link: the client becomes (or matches) a contact; raw phone lives only in the CRM contact.
+      let contactId: string | null = null;
+      if (r.client && (r.client.phone || r.client.name)) {
+        const c = await findOrCreateContact("polar", "altegio", { name: r.client.name, phone: r.client.phone, email: r.client.email });
+        contactId = c.id;
+        if (!c.altegioClientId && r.client.id) await db().update(schema.contacts).set({ altegioClientId: String(r.client.id) }).where(eq(schema.contacts.id, c.id));
+      }
+      const full = { ...row, contactId };
+      await db().insert(schema.bookings).values(full).onConflictDoUpdate({ target: schema.bookings.id, set: full });
+      if (contactId) await refreshVisitStats(contactId);
+      n++;
+    }
+    if (rows.length < 200 || page > 50) break;
+    page++;
+  }
+  return { rows: n };
+}
+
+// ------------------------------------------------------------------ token refresh
+
+export async function refreshIgToken() {
+  const conn = await ig.getConnection();
+  if (!conn || conn.mode !== "instagram") return { skipped: true };
+  const r = await ig.refreshLongLivedToken(conn);
+  if (r) await ig.saveConnection({ ...conn, token: r.token, expiresAt: r.expiresAt });
+  return { expiresAt: r?.expiresAt };
+}
+
+export async function linkInsightsToPosts() {
+  const rows = await db().select().from(schema.posts).where(and(eq(schema.posts.status, "published"), isNotNull(schema.posts.publishedAt)));
+  for (const p of rows) {
+    if (!p.igMediaIds.length) continue;
+    await db().update(schema.mediaInsights).set({ postId: p.id }).where(inArray(schema.mediaInsights.igMediaId, p.igMediaIds));
+  }
+}

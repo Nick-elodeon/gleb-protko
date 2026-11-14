@@ -1,0 +1,120 @@
+import { z } from "zod";
+
+/**
+ * All runtime configuration. Every integration is optional so the app boots
+ * with only DATABASE_URL + AUTH_SECRET; missing integrations show up as
+ * "not connected" in Settings → Integrations instead of crashing.
+ */
+const schema = z.object({
+  NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+  APP_URL: z.string().url().default("http://localhost:3000"),
+  DATABASE_URL: z.string().min(1).default("postgres://polar:polar@localhost:5432/polar"),
+  AUTH_SECRET: z.string().min(16).default("dev-secret-change-me-please-32chars"),
+  /** 32-byte key (hex or base64) used to encrypt third-party tokens at rest. */
+  ENCRYPTION_KEY: z.string().optional(),
+  TZ_BUSINESS: z.string().default("Europe/Riga"),
+
+  // AI
+  ANTHROPIC_API_KEY: z.string().optional(),
+  ANTHROPIC_MODEL: z.string().default("claude-sonnet-5-5"),
+  ANTHROPIC_MODEL_FAST: z.string().default("claude-haiku-5-5"),
+  // Speech-to-text for voice notes / video (OpenAI-compatible or ElevenLabs)
+  STT_PROVIDER: z.enum(["openai", "elevenlabs", "none"]).default("none"),
+  OPENAI_API_KEY: z.string().optional(),
+  OPENAI_STT_MODEL: z.string().default("whisper-1"),
+  ELEVENLABS_API_KEY: z.string().optional(),
+  ELEVENLABS_STT_MODEL: z.string().default("scribe_v1"),
+
+  // Storage: S3-compatible (Cloudflare R2, Supabase, MinIO, AWS) or local disk
+  STORAGE_DRIVER: z.enum(["s3", "local"]).default("local"),
+  STORAGE_LOCAL_DIR: z.string().default("./storage"),
+  S3_ENDPOINT: z.string().optional(),
+  S3_REGION: z.string().default("auto"),
+  S3_BUCKET: z.string().optional(),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  /** Public base URL of the bucket (Instagram must download media from a public URL). */
+  S3_PUBLIC_BASE_URL: z.string().optional(),
+
+  // Telegram
+  TELEGRAM_BOT_TOKEN: z.string().optional(),
+  TELEGRAM_WEBHOOK_SECRET: z.string().optional(),
+  /** Comma-separated chat ids allowed to use the bot (owner, SMM). */
+  TELEGRAM_ALLOWED_CHAT_IDS: z.string().default(""),
+
+  // Meta / Instagram
+  META_GRAPH_VERSION: z.string().default("v25.0"),
+  IG_LOGIN_MODE: z.enum(["instagram", "facebook"]).default("instagram"),
+  IG_USER_ID: z.string().optional(),
+  IG_ACCESS_TOKEN: z.string().optional(),
+  META_APP_ID: z.string().optional(),
+  META_APP_SECRET: z.string().optional(),
+  META_ADS_ACCOUNT_ID: z.string().optional(),
+  META_ADS_ACCESS_TOKEN: z.string().optional(),
+
+  // Altegio (bookings)
+  ALTEGIO_PARTNER_TOKEN: z.string().optional(),
+  ALTEGIO_USER_TOKEN: z.string().optional(),
+  ALTEGIO_COMPANY_ID: z.string().optional(),
+  ALTEGIO_BASE_URL: z.string().default("https://api.alteg.io/api/v1"),
+
+  // Client messaging (unified inbox). Per business: *_POLAR / *_HOMESTORY.
+  WHATSAPP_TOKEN: z.string().optional(),
+  WHATSAPP_PHONE_ID_POLAR: z.string().optional(),
+  WHATSAPP_PHONE_ID_HOMESTORY: z.string().optional(),
+  /** Webhook verify token you set in the Meta app (GET hub.verify_token). */
+  META_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
+  IG_INBOX_TOKEN_POLAR: z.string().optional(),
+  IG_INBOX_TOKEN_HOMESTORY: z.string().optional(),
+  IG_INBOX_ID_POLAR: z.string().optional(),
+  IG_INBOX_ID_HOMESTORY: z.string().optional(),
+  TG_CLIENT_BOT_POLAR: z.string().optional(),
+  TG_CLIENT_BOT_HOMESTORY: z.string().optional(),
+  POSTMARK_TOKEN: z.string().optional(),
+  EMAIL_FROM_POLAR: z.string().optional(),
+  EMAIL_FROM_HOMESTORY: z.string().optional(),
+  /** Secret path segment for inbound email + Altegio webhooks (/api/webhooks/<provider>?key=...). */
+  WEBHOOK_KEY: z.string().optional(),
+  META_ADS_ACCOUNT_ID_HOMESTORY: z.string().optional(),
+  /** Facebook page id of HomeStory: lead-form leads from this page go to HomeStory, others to Polar. */
+  META_PAGE_ID_HOMESTORY: z.string().optional(),
+
+  // Voice agent (ElevenLabs Agents server tools call our API with this secret)
+  ASSISTANT_TOOL_SECRET: z.string().optional(),
+});
+
+export type Env = z.infer<typeof schema>;
+
+let cached: Env | null = null;
+export function env(): Env {
+  if (!cached) {
+    cached = schema.parse(process.env);
+    if (cached.NODE_ENV === "production" && cached.AUTH_SECRET.startsWith("dev-secret")) {
+      throw new Error("AUTH_SECRET must be set in production (openssl rand -hex 32)");
+    }
+  }
+  return cached;
+}
+
+/** For tests: reset after mutating process.env. */
+export function resetEnvCache() {
+  cached = null;
+}
+
+export function integrationStatus() {
+  const e = env();
+  return {
+    ai: Boolean(e.ANTHROPIC_API_KEY),
+    stt: e.STT_PROVIDER !== "none" && Boolean(e.STT_PROVIDER === "openai" ? e.OPENAI_API_KEY : e.ELEVENLABS_API_KEY),
+    storagePublic: e.STORAGE_DRIVER === "s3" && Boolean(e.S3_PUBLIC_BASE_URL),
+    telegram: Boolean(e.TELEGRAM_BOT_TOKEN),
+    instagram: Boolean(e.IG_USER_ID && e.IG_ACCESS_TOKEN),
+    metaAds: Boolean(e.META_ADS_ACCOUNT_ID && (e.META_ADS_ACCESS_TOKEN || e.IG_ACCESS_TOKEN)),
+    altegio: Boolean(e.ALTEGIO_PARTNER_TOKEN && e.ALTEGIO_COMPANY_ID),
+    voiceAgent: Boolean(e.ASSISTANT_TOOL_SECRET),
+    whatsapp: Boolean(e.WHATSAPP_TOKEN && (e.WHATSAPP_PHONE_ID_POLAR || e.WHATSAPP_PHONE_ID_HOMESTORY)),
+    igInbox: Boolean(e.IG_INBOX_TOKEN_POLAR || e.IG_INBOX_TOKEN_HOMESTORY),
+    tgClients: Boolean(e.TG_CLIENT_BOT_POLAR || e.TG_CLIENT_BOT_HOMESTORY),
+    email: Boolean(e.POSTMARK_TOKEN),
+  };
+}

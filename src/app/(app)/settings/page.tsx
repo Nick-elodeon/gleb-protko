@@ -1,0 +1,102 @@
+import { desc } from "drizzle-orm";
+import { formatInTimeZone } from "date-fns-tz";
+import { db, schema } from "@/lib/db";
+import { env, integrationStatus } from "@/lib/env";
+import { getBrand } from "@/lib/posts";
+import { getSession } from "@/lib/auth";
+import { BrandForm, InstagramForm, TelegramWebhook, PasswordForm } from "./forms";
+
+export const dynamic = "force-dynamic";
+
+export default async function Settings() {
+  const [brand, session] = await Promise.all([getBrand(), getSession()]);
+  const st = integrationStatus();
+  const [ig] = await db().select().from(schema.igAccount).limit(1);
+  const errors = await db().select().from(schema.postEvents).where(
+    (await import("drizzle-orm")).inArray(schema.postEvents.type, ["publish_error", "error"]),
+  ).orderBy(desc(schema.postEvents.createdAt)).limit(10);
+  const tz = env().TZ_BUSINESS;
+  const owner = session?.role === "owner";
+
+  const rows: [string, boolean, string][] = [
+    ["AI-тексты (Claude)", st.ai, "ANTHROPIC_API_KEY"],
+    ["Распознавание речи", st.stt, "STT_PROVIDER + ключ OpenAI или ElevenLabs"],
+    ["Публичное хранилище", st.storagePublic, "S3_* + S3_PUBLIC_BASE_URL (Instagram скачивает медиа по ссылке)"],
+    ["Telegram-бот", st.telegram, "TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, TELEGRAM_ALLOWED_CHAT_IDS"],
+    ["Instagram", Boolean(ig) || st.instagram, ig ? `@${ig.username ?? ig.igUserId}${ig.tokenExpiresAt ? `, токен до ${formatInTimeZone(ig.tokenExpiresAt, tz, "dd.MM.yyyy")}` : ""}` : "форма ниже или IG_USER_ID + IG_ACCESS_TOKEN"],
+    ["Meta Ads", st.metaAds, "META_ADS_ACCOUNT_ID + META_ADS_ACCESS_TOKEN (ads_read)"],
+    ["Altegio", st.altegio, "ALTEGIO_PARTNER_TOKEN, ALTEGIO_USER_TOKEN, ALTEGIO_COMPANY_ID"],
+    ["Голосовой агент", st.voiceAgent, "ASSISTANT_TOOL_SECRET (для ElevenLabs Agents)"],
+    ["WhatsApp (клиенты)", st.whatsapp, "WHATSAPP_TOKEN, WHATSAPP_PHONE_ID_POLAR / _HOMESTORY"],
+    ["Instagram Direct", st.igInbox, "IG_INBOX_TOKEN_* и IG_INBOX_ID_* для каждого аккаунта"],
+    ["Telegram для клиентов", st.tgClients, "TG_CLIENT_BOT_POLAR / _HOMESTORY"],
+    ["Почта", st.email, "POSTMARK_TOKEN, EMAIL_FROM_POLAR / _HOMESTORY"],
+  ];
+  const app = env().APP_URL.replace(/\/$/, "");
+  const hooks: [string, string][] = [
+    ["Meta: WhatsApp, Instagram Direct, лид-формы", `${app}/api/webhooks/meta`],
+    ["Telegram-бот Polar", `${app}/api/webhooks/tg-polar`],
+    ["Telegram-бот HomeStory", `${app}/api/webhooks/tg-homestory`],
+    ["Входящая почта (Postmark)", `${app}/api/webhooks/email?key=WEBHOOK_KEY`],
+    ["Altegio", `${app}/api/webhooks/altegio?key=WEBHOOK_KEY`],
+  ];
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      <header><h1 className="h1">Настройки</h1></header>
+
+      <section id="integrations" className="space-y-3">
+        <h2 className="h2">Интеграции</h2>
+        <div className="card divide-y divide-line">
+          {rows.map(([name, ok, hint]) => (
+            <div key={name} className="flex items-center gap-3 px-4 py-3 text-sm">
+              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${ok ? "bg-ok" : "bg-slate-300"}`} />
+              <span className="w-48 shrink-0 font-semibold">{name}</span>
+              <span className="text-muted">{ok ? "подключено" : "не подключено"}: {hint}</span>
+            </div>
+          ))}
+        </div>
+        <details className="card px-4 py-3 text-sm">
+          <summary className="cursor-pointer font-semibold">Адреса вебхуков для подключения каналов</summary>
+          <dl className="mt-3 space-y-2">{hooks.map(([k, v]) => <div key={k}><dt className="text-muted">{k}</dt><dd className="font-mono text-[13px] break-all">{v}</dd></div>)}</dl>
+          <p className="mt-3 text-muted">Meta проверяет адрес токеном META_WEBHOOK_VERIFY_TOKEN, подпись запросов сверяется с META_APP_SECRET. Для Telegram передайте WEBHOOK_KEY как secret_token при setWebhook.</p>
+        </details>
+        {owner && (
+          <div className="grid gap-3 lg:grid-cols-2">
+            <InstagramForm />
+            <TelegramWebhook appUrl={env().APP_URL} />
+          </div>
+        )}
+      </section>
+
+      {owner && (
+        <section className="space-y-3">
+          <h2 className="h2">Бренд-кит</h2>
+          <p className="text-sm text-muted">Тон, запреты и призывы попадают в каждый запрос к AI. Цвета — в шаблоны сторис и постов. Слоты — в календарь и кнопку «в ближайший слот».</p>
+          <BrandForm brand={{
+            name: brand.name, handle: brand.handle, bookingUrl: brand.bookingUrl, address: brand.address, tone: brand.tone, forbiddenClaims: brand.forbiddenClaims,
+            colors: brand.colors, ctas: brand.ctas, hashtags: brand.hashtags, defaultLanguages: brand.defaultLanguages, postingSlots: brand.postingSlots, logoAssetId: brand.logoAssetId,
+          }} />
+        </section>
+      )}
+
+      <section className="space-y-3">
+        <h2 className="h2">Журнал ошибок</h2>
+        <div className="card divide-y divide-line text-sm">
+          {errors.length === 0 && <div className="p-4 text-muted">Ошибок нет.</div>}
+          {errors.map((e) => (
+            <a key={e.id} href={`/content/posts/${e.postId}`} className="flex gap-3 px-4 py-2.5 hover:bg-frost">
+              <span className="num w-24 shrink-0 text-muted">{formatInTimeZone(e.createdAt, tz, "dd.MM HH:mm")}</span>
+              <span className="text-bad">{e.message}</span>
+            </a>
+          ))}
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="h2">Мой пароль</h2>
+        <PasswordForm />
+      </section>
+    </div>
+  );
+}

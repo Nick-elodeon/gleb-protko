@@ -1,0 +1,11 @@
+# Домен берётся из DOMAIN в .env; DNS A-запись должна смотреть на сервер. Сертификат Caddy получает сам.
+{$DOMAIN} {
+  encode gzip
+  request_body { max_size 600MB }
+  header {
+    Strict-Transport-Security "max-age=31536000"
+    X-Content-Type-Options nosniff
+    Referrer-Policy strict-origin-when-cross-origin
+  }
+  reverse_proxy web:3000
+}

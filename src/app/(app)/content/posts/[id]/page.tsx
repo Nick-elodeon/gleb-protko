@@ -1,0 +1,58 @@
+import { notFound } from "next/navigation";
+import { desc, eq } from "drizzle-orm";
+import { formatInTimeZone } from "date-fns-tz";
+import { db, schema } from "@/lib/db";
+import { env } from "@/lib/env";
+import { getAssets, getAsset } from "@/lib/assets";
+import { templatesFor } from "@/templates";
+import { FormatBadge, StatusBadge } from "@/components/ui";
+import { PostEditor } from "./editor";
+
+export const dynamic = "force-dynamic";
+
+export default async function PostPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
+  const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, id));
+  if (!post) notFound();
+  const [outputs, sources, events, cover] = await Promise.all([
+    getAssets(post.outputAssetIds),
+    getAssets(post.sourceAssetIds),
+    db().select().from(schema.postEvents).where(eq(schema.postEvents.postId, id)).orderBy(desc(schema.postEvents.createdAt)).limit(30),
+    post.coverAssetId ? getAsset(post.coverAssetId) : Promise.resolve(null),
+  ]);
+  const tz = env().TZ_BUSINESS;
+  const tpl = templatesFor(post.format).map((t) => ({ id: t.id, title: t.title, photo: t.photo, fields: t.fields }));
+  const insights = post.igMediaIds.length
+    ? await db().select().from(schema.mediaInsights).where(eq(schema.mediaInsights.postId, id))
+    : [];
+
+  return (
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-center gap-2">
+        <h1 className="h1 mr-2">Студия</h1>
+        <FormatBadge format={post.format} />
+        <StatusBadge status={post.status} />
+        {post.scheduledAt && ["scheduled", "approved"].includes(post.status) && (
+          <span className="text-sm text-muted">· {formatInTimeZone(post.scheduledAt, tz, "dd.MM HH:mm")}</span>
+        )}
+        {post.igPermalink && <a href={post.igPermalink} target="_blank" rel="noreferrer" className="text-sm font-bold text-primary">Открыть в Instagram ↗</a>}
+      </header>
+      {post.error && post.status === "failed" && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-[#7a1f1f]"><b>Что случилось:</b> {post.error}</div>
+      )}
+      <PostEditor
+        post={{
+          id: post.id, format: post.format, status: post.status, language: post.language, caption: post.caption, hashtags: post.hashtags,
+          frames: post.frames, brief: post.brief, pillar: post.pillar, videoOptions: post.videoOptions,
+        }}
+        outputs={outputs.map((a) => ({ id: a.id, kind: a.kind, key: a.storageKey }))}
+        cover={cover ? cover.storageKey : null}
+        sources={sources.map((a) => ({ id: a.id, kind: a.kind, key: a.storageKey }))}
+        templates={tpl}
+        events={events.map((e) => ({ id: e.id, type: e.type, message: e.message, actor: e.actor, at: formatInTimeZone(e.createdAt, tz, "dd.MM HH:mm") }))}
+        insights={insights.map((i) => ({ views: i.views, reach: i.reach, saves: i.saves, shares: i.shares, likes: i.likes, comments: i.comments }))}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,53 @@
+import { PgBoss } from "pg-boss";
+import { env } from "./env";
+
+/** Job names and payloads — single source of truth for app + worker. */
+export const Q = {
+  ingestAsset: "ingest-asset",        // { assetId } describe image / transcribe audio+video
+  generatePost: "generate-post",      // { postId, instruction? }
+  renderPost: "render-post",          // { postId }
+  processVideo: "process-video",      // { postId }
+  publishPost: "publish-post",        // { postId }
+  syncInsights: "sync-insights",
+  syncAds: "sync-ads",
+  syncBookings: "sync-bookings",
+  refreshToken: "refresh-ig-token",
+  weeklyReport: "weekly-report",
+  notify: "notify",                   // { text, chatId? }
+  sendCampaign: "send-campaign",      // { campaignId }
+  runAutomations: "run-automations",
+  processWebhook: "process-webhook",  // { eventId }
+} as const;
+export type QueueName = (typeof Q)[keyof typeof Q];
+
+const g = globalThis as unknown as { __boss?: PgBoss; __bossStarted?: Promise<PgBoss> };
+
+export async function boss(): Promise<PgBoss> {
+  if (!g.__bossStarted) {
+    g.__boss = new PgBoss({ connectionString: env().DATABASE_URL, schema: "pgboss" });
+    g.__boss.on("error", (e) => console.error("[pg-boss]", e));
+    g.__bossStarted = g.__boss.start().then(async (b) => {
+      for (const name of Object.values(Q)) await b.createQueue(name).catch(() => undefined);
+      return g.__boss!;
+    });
+  }
+  return g.__bossStarted;
+}
+
+export async function enqueue(name: QueueName, data: object = {}, opts: { startAfter?: Date; singletonKey?: string } = {}) {
+  const b = await boss();
+  return b.send(name, data, {
+    retryLimit: name === Q.publishPost ? 4 : 2,
+    retryDelay: 60,
+    retryBackoff: true,
+    // Reels/carousels can wait 15+ min for Instagram processing; never let the job expire mid-publish.
+    expireInSeconds: name === Q.publishPost || name === Q.renderPost || name === Q.generatePost ? 60 * 60 : 15 * 60,
+    ...opts,
+  });
+}
+
+export async function stopBoss() {
+  if (g.__boss) await g.__boss.stop({ graceful: true, timeout: 10_000 }).catch(() => undefined);
+  g.__boss = undefined;
+  g.__bossStarted = undefined;
+}

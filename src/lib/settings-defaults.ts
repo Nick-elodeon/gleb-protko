@@ -1,0 +1,95 @@
+/**
+ * Fallback values for every setting (see critique.md, section 3). The database only stores overrides;
+ * without a row getSetting() returns the value from here. Keep this the single place for such constants.
+ */
+export type QuoteTexts = { greeting: string; terms: string };
+export type PolarResource = { key: string; name: string; capacity: number };
+export type PolarService = { key: string; name: string; resourceKey: string; durationMin: number; price: number | null };
+export type PassType = { key: string; title: string; sessions: number; validDays: number; price: number | null };
+export type DayHours = [from: string, to: string] | null;
+export type RuleKey = "new_lead" | "measure_reminder" | "quote_followup" | "no_show" | "debt";
+export type RuleCfg = { enabled: boolean; /** minutes; negative = before the event */ offsetMin: number; text: string };
+
+export type SettingsMap = {
+  "homestory.prepayPercent": number;
+  "homestory.quoteValidDays": number;
+  "homestory.quoteLinkGraceDays": number;
+  "homestory.vat": { mode: "included" | "excluded" | "off"; rate: number; showLine: boolean };
+  "homestory.discountPresets": { label: string; percent: number }[];
+  "homestory.quoteTexts": Record<"ru" | "lv" | "en", QuoteTexts>;
+  "homestory.reviewUrl": string;
+  "homestory.company": {
+    name: string; regNo: string; vatNo: string; address: string; phone: string; email: string;
+    iban: string; bank: string; showBank: boolean;
+  };
+  /** Curtain fabric helper: metres = width * foldFactor * (1 + reservePercent/100), rounded up to roundStep. */
+  "homestory.calc": { foldFactor: number; reservePercent: number; roundStep: number };
+  /** Last number of the "D-<seq>" sequence for deal quotes. */
+  "homestory.dealSeq": number;
+  "polar.resources": PolarResource[];
+  "polar.hours": Record<"mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun", DayHours>;
+  /** false until the owner confirms the hours (the UI shows a "check this" banner). */
+  "polar.hoursConfirmed": boolean;
+  "polar.services": PolarService[];
+  "polar.passTypes": PassType[];
+  "polar.noShowPolicy": { createTask: boolean; prepayRequired: boolean };
+  /** Altegio stays connected in parallel; manual bookings carry origin = 'manual'. */
+  "polar.altegioParallel": boolean;
+  /** Local-time window in which messages/tasks are due (Riga). */
+  sendingWindow: { fromHour: number; toHour: number };
+  rules: Record<RuleKey, RuleCfg>;
+};
+
+export type SettingKey = keyof SettingsMap;
+
+const allDays = (from: string, to: string): [string, string] => [from, to];
+
+export const SETTINGS_DEFAULTS: SettingsMap = {
+  "homestory.prepayPercent": 50,
+  "homestory.quoteValidDays": 14,
+  "homestory.quoteLinkGraceDays": 30,
+  "homestory.vat": { mode: "included", rate: 21, showLine: false },
+  "homestory.discountPresets": [
+    { label: "Повторный заказ", percent: 10 },
+    { label: "Химчистка + пошив", percent: 10 },
+    { label: "День рождения", percent: 18 },
+  ],
+  "homestory.quoteTexts": {
+    ru: { greeting: "Здравствуйте, {имя}! Отправляем предложение на пошив штор.", terms: "Цены указаны в евро и включают НДС. Предоплата, срок изготовления и монтаж согласовываются при подтверждении." },
+    lv: { greeting: "Labdien, {имя}! Nosūtām piedāvājumu aizkaru šūšanai.", terms: "Cenas norādītas eiro, ar PVN. Avanss, izgatavošanas termiņš un montāža tiek saskaņoti apstiprinot piedāvājumu." },
+    en: { greeting: "Hello {имя}! Here is our offer for custom curtains.", terms: "Prices are in euro and include VAT. Prepayment, production time and installation are agreed upon confirmation." },
+  },
+  "homestory.reviewUrl": "",
+  "homestory.company": { name: "", regNo: "", vatNo: "", address: "", phone: "", email: "", iban: "", bank: "", showBank: false },
+  "homestory.calc": { foldFactor: 2, reservePercent: 10, roundStep: 0.5 },
+  "homestory.dealSeq": 0,
+  "polar.resources": [
+    { key: "cold", name: "Холодная купель", capacity: 1 },
+    { key: "sauna", name: "Сауна", capacity: 1 },
+    { key: "breath", name: "Дыхание", capacity: 1 },
+  ],
+  "polar.hours": {
+    mon: allDays("08:00", "22:00"), tue: allDays("08:00", "22:00"), wed: allDays("08:00", "22:00"), thu: allDays("08:00", "22:00"),
+    fri: allDays("08:00", "22:00"), sat: allDays("08:00", "22:00"), sun: allDays("08:00", "22:00"),
+  },
+  "polar.hoursConfirmed": false,
+  "polar.services": [
+    { key: "cold", name: "Ледяная купель", resourceKey: "cold", durationMin: 60, price: null },
+    { key: "sauna", name: "Сауна", resourceKey: "sauna", durationMin: 60, price: null },
+    { key: "breath", name: "Дыхание", resourceKey: "breath", durationMin: 60, price: null },
+  ],
+  "polar.passTypes": [
+    { key: "p5", title: "5 сеансов", sessions: 5, validDays: 90, price: null },
+    { key: "p10", title: "10 сеансов", sessions: 10, validDays: 90, price: null },
+  ],
+  "polar.noShowPolicy": { createTask: true, prepayRequired: false },
+  "polar.altegioParallel": true,
+  sendingWindow: { fromHour: 9, toHour: 20 },
+  rules: {
+    new_lead: { enabled: true, offsetMin: 15, text: "Ответить на новую заявку" },
+    measure_reminder: { enabled: true, offsetMin: -24 * 60, text: "Напомнить о замере: {имя}, {дата}" },
+    quote_followup: { enabled: true, offsetMin: 3 * 24 * 60, text: "{имя}, добрый день! Удалось ли ознакомиться с нашим предложением? Готовы ответить на вопросы." },
+    no_show: { enabled: true, offsetMin: 30, text: "{имя}, мы вас сегодня ждали. Всё в порядке? Можем перенести запись." },
+    debt: { enabled: true, offsetMin: 3 * 24 * 60, text: "{имя}, напоминаем об остатке по заказу №{номер}: {сумма}." },
+  },
+};

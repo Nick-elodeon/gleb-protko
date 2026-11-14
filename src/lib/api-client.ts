@@ -1,0 +1,79 @@
+/**
+ * Клиентская обёртка над fetch для всех форм панели.
+ * Любая ошибка превращается в ApiError с конкретным русским текстом: нет сети, сессия истекла,
+ * нет прав, неверные данные (текст сервера), сбой сервера. Ни одного «Не получилось» без причины.
+ */
+export type ApiErrorKind = "network" | "auth" | "forbidden" | "not_found" | "validation" | "conflict" | "server" | "unknown";
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly kind: ApiErrorKind;
+  readonly issues?: { path?: (string | number)[]; message: string }[];
+  constructor(message: string, status: number, kind: ApiErrorKind, issues?: ApiError["issues"]) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.kind = kind;
+    this.issues = issues;
+  }
+}
+
+export const OFFLINE_TEXT = "Нет сети, не сохранено. Проверьте соединение и повторите.";
+
+function fieldLabel(path?: (string | number)[]) {
+  const last = path?.filter((p) => typeof p === "string").pop();
+  return last ? String(last) : "";
+}
+
+function describe(status: number, body: unknown): ApiError {
+  const b = (body && typeof body === "object" ? body : {}) as { error?: unknown; issues?: ApiError["issues"] };
+  const server = typeof b.error === "string" && b.error.trim() ? b.error.trim() : "";
+  if (status === 401) return new ApiError(server && server !== "Нужно войти" ? server : "Сессия истекла. Войдите снова — введённое не потеряется, пока вы не закроете страницу.", 401, "auth");
+  if (status === 403) return new ApiError(server || "Недостаточно прав для этого действия. Обратитесь к владельцу.", 403, "forbidden");
+  if (status === 404) return new ApiError(server || "Запись не найдена: возможно, её уже удалили. Обновите страницу.", 404, "not_found");
+  if (status === 409) return new ApiError(server || "Конфликт: запись уже изменена. Обновите страницу и повторите.", 409, "conflict");
+  if (status === 400 || status === 422) {
+    const first = b.issues?.[0];
+    const f = first ? fieldLabel(first.path) : "";
+    const msg = first && /^(invalid|expected|too |required)/i.test(first.message) ? "заполнено неверно или пропущено" : first?.message ?? "";
+    const detail = first ? `${f ? `поле «${f}» ` : ""}${msg}`.trim() : "";
+    const text = server && server !== "Неверные данные" ? server : detail ? `Проверьте данные: ${detail}` : "Проверьте введённые данные.";
+    return new ApiError(text, status, "validation", b.issues);
+  }
+  if (status === 413) return new ApiError(server || "Файл или текст слишком большой.", status, "validation");
+  if (status === 429) return new ApiError(server || "Слишком много попыток. Подождите минуту и повторите.", status, "server");
+  if (status >= 500) return new ApiError(server && server !== "Внутренняя ошибка" ? server : `Сбой на сервере (код ${status}). Введённое сохранено на странице — повторите через минуту.`, status, "server");
+  return new ApiError(server || `Неожиданный ответ сервера (код ${status}).`, status, "unknown");
+}
+
+export type ApiOptions = Omit<RequestInit, "body"> & { body?: unknown; json?: boolean };
+
+/** `api<T>(url, { method: "POST", body })` — JSON туда и обратно; бросает ApiError. */
+export async function api<T = unknown>(url: string, opts: ApiOptions = {}): Promise<T> {
+  const { body, headers, json = true, ...rest } = opts;
+  const isForm = typeof FormData !== "undefined" && body instanceof FormData;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      credentials: "same-origin",
+      ...rest,
+      headers: { ...(body !== undefined && !isForm ? { "Content-Type": "application/json" } : {}), ...headers },
+      body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
+    });
+  } catch (e) {
+    if ((e as { name?: string })?.name === "AbortError") throw e;
+    throw new ApiError(OFFLINE_TEXT, 0, "network");
+  }
+  const text = await res.text().catch(() => "");
+  let data: unknown = null;
+  if (text) { try { data = JSON.parse(text); } catch { data = text; } }
+  if (!res.ok) throw describe(res.status, data);
+  return (json ? data : text) as T;
+}
+
+/** Текст для показа пользователю из любого пойманного исключения. */
+export function errorMessage(e: unknown, fallback = "Неизвестная ошибка. Обновите страницу и повторите."): string {
+  if (e instanceof ApiError) return e.message;
+  if (e instanceof Error && e.message) return e.message;
+  return fallback;
+}

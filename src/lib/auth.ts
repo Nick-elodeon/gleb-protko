@@ -22,7 +22,7 @@ export async function hashPassword(pw: string) {
 
 export async function verifyLogin(email: string, password: string) {
   const [u] = await db().select().from(schema.users).where(eq(schema.users.email, email.trim().toLowerCase()));
-  if (!u) return null;
+  if (!u || !u.active) return null;
   return (await bcrypt.compare(password, u.passwordHash)) ? u : null;
 }
 
@@ -42,9 +42,9 @@ export async function readSessionToken(token: string | undefined): Promise<Sessi
   try {
     const { payload } = await jwtVerify(token, secret());
     const p = payload as unknown as Session;
-    // Re-check against the DB: deleted users, role changes and password changes take effect immediately.
+    // Re-check against the DB: deleted/deactivated users, role changes and password changes take effect immediately.
     const [u] = await db().select().from(schema.users).where(eq(schema.users.id, p.userId));
-    if (!u || (p.pv && p.pv !== passwordVersion(u.passwordHash))) return null;
+    if (!u || !u.active || (p.pv && p.pv !== passwordVersion(u.passwordHash))) return null;
     return { userId: u.id, role: u.role, name: u.name ?? p.name, pv: p.pv };
   } catch {
     return null;

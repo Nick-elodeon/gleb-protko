@@ -1,0 +1,84 @@
+"use client";
+import { useId, useRef, useState } from "react";
+import { Icon } from "../ui";
+import { fmtDateTime, rigaLocalToIso, toRigaLocalInput } from "./datetime";
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const toRu = (ymd: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd); return m ? `${m[3]}.${m[2]}.${m[1]}` : ""; };
+function fromRu(s: string): string | null {
+  const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(s.trim());
+  if (!m) return null;
+  const [d, mo, y] = [+m[1], +m[2], +m[3]];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  return `${y}-${pad(mo)}-${pad(d)}`;
+}
+function maskDate(raw: string) {
+  const d = raw.replace(/\D/g, "").slice(0, 8);
+  if (d.length <= 2) return d;
+  if (d.length <= 4) return `${d.slice(0, 2)}.${d.slice(2)}`;
+  return `${d.slice(0, 2)}.${d.slice(2, 4)}.${d.slice(4)}`;
+}
+function maskTime(raw: string) {
+  const d = raw.replace(/\D/g, "").slice(0, 4);
+  return d.length <= 2 ? d : `${d.slice(0, 2)}:${d.slice(2)}`;
+}
+
+/**
+ * Поле даты и времени по Риге, 24 ч: «ДД.ММ.ГГГГ» и «ЧЧ:ММ» текстом (никакого mm/dd/yyyy и AM/PM,
+ * независимо от языка браузера), плюс кнопка календаря. `value`/`onChange` — ISO в UTC (или null),
+ * поэтому значение не зависит от часового пояса телефона.
+ */
+export function DateTimeField({ value, onChange, label, required, disabled, name, className, hint = true, dateOnly }: {
+  value: string | Date | null | undefined;
+  onChange: (iso: string | null) => void;
+  label?: string; required?: boolean; disabled?: boolean; name?: string; className?: string; hint?: boolean;
+  /** Без времени (время = 00:00). */
+  dateOnly?: boolean;
+}) {
+  const id = useId();
+  const local = toRigaLocalInput(value);
+  const [d0, t0] = local ? local.split("T") : ["", ""];
+  const [date, setDate] = useState(toRu(d0));
+  const [time, setTime] = useState(t0);
+  const [lastLocal, setLastLocal] = useState(local);
+  const picker = useRef<HTMLInputElement>(null);
+  if (local !== lastLocal) { setLastLocal(local); setDate(toRu(d0)); setTime(t0); }
+
+  const dateOk = !date || !!fromRu(date);
+  const timeOk = !time || /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+  const commit = (d: string, t: string) => {
+    const ymd = fromRu(d);
+    if (!ymd) { onChange(null); return; }
+    const full = /^([01]\d|2[0-3]):[0-5]\d$/.test(t) ? t : "00:00";
+    onChange(rigaLocalToIso(`${ymd}T${full}`));
+  };
+  const iso = value ? new Date(value).toISOString() : "";
+  return (
+    <div className={className}>
+      {label && <label htmlFor={id} className="label">{label}{required && <span aria-hidden className="text-bad"> *</span>}</label>}
+      <div className="flex gap-2">
+        <div className="relative min-w-0 flex-[3]">
+          <input id={id} type="text" inputMode="numeric" autoComplete="off" placeholder="ДД.ММ.ГГГГ" maxLength={10} required={required} disabled={disabled}
+            aria-invalid={!dateOk} aria-describedby={`${id}-h`} className="input num pr-10" value={date}
+            onChange={(e) => { const v = maskDate(e.target.value); setDate(v); commit(v, time); }} />
+          <button type="button" disabled={disabled} aria-label="Выбрать дату в календаре" onClick={() => picker.current?.showPicker?.()}
+            className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted hover:text-ink"><Icon name="calendar" className="h-4 w-4" /></button>
+          <input ref={picker} type="date" tabIndex={-1} aria-hidden className="pointer-events-none absolute inset-0 opacity-0" value={fromRu(date) ?? ""}
+            onChange={(e) => { const v = toRu(e.target.value); setDate(v); commit(v, time); }} />
+        </div>
+        {!dateOnly && (
+          <input type="text" inputMode="numeric" autoComplete="off" placeholder="ЧЧ:ММ" maxLength={5} disabled={disabled} aria-invalid={!timeOk}
+            aria-label={label ? `${label}: время, 24 часа` : "Время, 24 часа"} className="input num min-w-0 flex-[2] text-center" value={time}
+            onChange={(e) => { const v = maskTime(e.target.value); setTime(v); commit(date, v); }} />
+        )}
+      </div>
+      {name && <input type="hidden" name={name} value={iso} />}
+      {hint && (
+        <p id={`${id}-h`} className={"mt-1 text-xs " + (!dateOk || !timeOk ? "text-bad" : "text-muted")}>
+          {!dateOk ? "Дата в формате ДД.ММ.ГГГГ, например 20.11.2026" : !timeOk ? "Время в формате ЧЧ:ММ, 24 часа, например 14:30" : iso ? `${fmtDateTime(iso, { year: true })} по Риге` : "Время по Риге, 24 часа"}
+        </p>
+      )}
+    </div>
+  );
+}

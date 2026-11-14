@@ -1,54 +1,57 @@
 "use client";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import clsx from "clsx";
 import { Icon, BizDot } from "./ui";
+import { Dialog } from "./ui/dialog";
+import { useToast } from "./ui/toast";
+import { api } from "@/lib/api-client";
+import {
+  NAV_GROUPS, SETTINGS_ITEMS, CREATE_ACTIONS, GO_ACTIONS, visible,
+  type Scope, type Counts, type NavItem, type Action,
+} from "./nav-config";
 
-export type Scope = "all" | "polar" | "homestory";
-export type Counts = { inbox: number; tasks: number; overdue: number; approvals: number; orders: number };
-
-type Item = { href: string; label: string; icon: string; badge?: keyof Counts; only?: "polar" | "homestory" };
-const GROUPS: { title: string; items: Item[] }[] = [
-  { title: "Сегодня", items: [
-    { href: "/", label: "Обзор", icon: "overview" },
-    { href: "/inbox", label: "Инбокс", icon: "chat", badge: "inbox" },
-    { href: "/tasks", label: "Задачи", icon: "task", badge: "overdue" },
-  ] },
-  { title: "Клиенты", items: [
-    { href: "/crm/contacts", label: "Контакты", icon: "users" },
-    { href: "/crm/deals", label: "Сделки", icon: "deal" },
-    { href: "/orders", label: "Заказы", icon: "order", badge: "orders", only: "homestory" },
-    { href: "/bookings", label: "Записи", icon: "drop", only: "polar" },
-  ] },
-  { title: "Маркетинг", items: [
-    { href: "/campaigns", label: "Рассылки", icon: "megaphone" },
-    { href: "/content", label: "Контент", icon: "image", badge: "approvals" },
-    { href: "/ads", label: "Реклама", icon: "ads" },
-  ] },
-  { title: "Рост", items: [
-    { href: "/analytics", label: "Аналитика", icon: "chart" },
-    { href: "/lab", label: "Лаборатория", icon: "flask" },
-  ] },
-];
+export type { Scope, Counts };
 
 const SCOPE_LABEL: Record<Scope, string> = { all: "Все", polar: "Polar", homestory: "HomeStory" };
+const SCOPES: Scope[] = ["all", "polar", "homestory"];
 
 function isActive(path: string, href: string) {
   return href === "/" ? path === "/" : path === href || path.startsWith(href + "/");
 }
 
-async function setScope(s: Scope) {
-  await fetch("/api/scope", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope: s }) });
+function CountBadge({ n, tone, label }: { n: number; tone: "bad" | "ink"; label: string }) {
+  if (n <= 0) return null;
+  return (
+    <span className={clsx("num rounded-full px-1.5 text-[11px] font-semibold text-white", tone === "bad" ? "bg-bad" : "bg-ink")}>
+      {n > 99 ? "99+" : n}<span className="sr-only"> {label}</span>
+    </span>
+  );
+}
+const BADGE_LABEL: Record<keyof Counts, string> = { inbox: "непрочитанных", tasks: "задач", overdue: "просроченных", approvals: "на согласовании", orders: "новых", outbox: "к отправке" };
+
+async function postScope(s: Scope) {
+  await api("/api/scope", { method: "POST", body: { scope: s } });
+}
+
+/** Переключение бизнеса: подтверждает выбор и обновляет страницу; ошибка сети показывается тостом. */
+function useScopePicker() {
+  const router = useRouter();
+  const toast = useToast();
+  const [pending, setPending] = useState<Scope | null>(null);
+  const pick = useCallback(async (s: Scope) => {
+    setPending(s);
+    try { await postScope(s); router.refresh(); } catch (e) { toast.error(e); } finally { setPending(null); }
+  }, [router, toast]);
+  return { pick, pending };
 }
 
 export function ScopeSwitch({ scope, compact }: { scope: Scope; compact?: boolean }) {
-  const router = useRouter();
-  const [pending, setPending] = useState<Scope | null>(null);
-  const pick = async (s: Scope) => { setPending(s); await setScope(s); router.refresh(); setPending(null); };
+  const { pick, pending } = useScopePicker();
   return (
     <div role="radiogroup" aria-label="Направление" className={clsx("flex rounded-[10px] bg-stone-2 p-0.5", compact ? "text-xs" : "text-[13px]")}>
-      {(["all", "polar", "homestory"] as Scope[]).map((s) => (
+      {SCOPES.map((s) => (
         <button key={s} role="radio" aria-checked={scope === s} onClick={() => pick(s)}
           className={clsx("flex flex-1 items-center justify-center gap-1.5 rounded-[8px] px-2.5 py-1.5 font-semibold transition-colors",
             scope === s ? "bg-white text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]" : "text-muted hover:text-ink", pending === s && "opacity-60")}>
@@ -59,42 +62,113 @@ export function ScopeSwitch({ scope, compact }: { scope: Scope; compact?: boolea
   );
 }
 
+/** Компактный выпадающий переключатель для шапки на телефоне: одна кнопка вместо отдельной полосы. */
+export function ScopeMenu({ scope }: { scope: Scope }) {
+  const { pick, pending } = useScopePicker();
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (!open) return;
+    list.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+  }, [open]);
+  const close = (refocus = true) => { setOpen(false); if (refocus) btn.current?.focus(); };
+  const cur = scope === "all" ? null : scope;
+  return (
+    <div className="relative">
+      <button ref={btn} type="button" aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}
+        className="flex h-10 items-center gap-1.5 rounded-[10px] border border-line bg-white px-2.5 text-[13px] font-semibold text-ink">
+        {cur ? <BizDot biz={cur} /> : <span className="flex gap-0.5"><BizDot biz="polar" /><BizDot biz="homestory" /></span>}
+        <span>{SCOPE_LABEL[scope]}</span>
+        <Icon name="chevron" className={clsx("h-3.5 w-3.5 text-muted transition-transform", open ? "-rotate-90" : "rotate-90")} />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => close(false)} />
+          <div ref={list} id={id} role="menu" aria-label="Направление" className="absolute left-0 z-50 mt-2 w-56 overflow-hidden rounded-xl border border-line bg-white py-1.5 shadow-pop"
+            onKeyDown={(e) => {
+              const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]'));
+              const i = items.indexOf(document.activeElement as HTMLElement);
+              if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+              if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+              if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+              if (e.key === "Tab") close(false);
+            }}>
+            {SCOPES.map((s) => (
+              <button key={s} role="menuitemradio" aria-checked={scope === s} onClick={() => { close(); if (s !== scope) pick(s); }}
+                className={clsx("flex min-h-[44px] w-full items-center gap-2.5 px-3.5 text-left text-sm hover:bg-stone", scope === s && "font-semibold", pending === s && "opacity-60")}>
+                {s === "all" ? <span className="flex gap-0.5"><BizDot biz="polar" /><BizDot biz="homestory" /></span> : <BizDot biz={s} />}
+                <span className="flex-1 whitespace-nowrap">{s === "all" ? "Все направления" : SCOPE_LABEL[s]}</span>
+                {scope === s && <Icon name="check" className="h-4 w-4 text-primary" />}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function SideLink({ it, active, scope, counts }: { it: NavItem; active: boolean; scope: Scope; counts: Counts }) {
+  const n = it.badge ? counts[it.badge] : 0;
+  return (
+    <Link href={it.href} aria-current={active ? "page" : undefined}
+      className={clsx("flex items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-[14px] font-medium transition-colors",
+        active ? "bg-primary/[0.07] text-ink" : "text-ink-2 hover:bg-stone-2")}>
+      <Icon name={it.icon} className={clsx("h-[18px] w-[18px]", active ? "text-primary" : "text-muted")} />
+      <span className="flex-1 truncate">{it.label}</span>
+      {it.only && scope === "all" && <BizDot biz={it.only} />}
+      {it.badge && <CountBadge n={n} tone={it.badge === "overdue" ? "bad" : "ink"} label={BADGE_LABEL[it.badge]} />}
+    </Link>
+  );
+}
+
 export function Sidebar({ scope, counts, user }: { scope: Scope; counts: Counts; user: string }) {
   const path = usePathname();
+  const tab = useSearchParams().get("tab");
+  const inSettings = isActive(path, "/settings");
+  const activeOf = (it: NavItem) => {
+    if (it.tab) return path === "/tasks" && tab === it.tab;
+    if (it.href === "/tasks") return path === "/tasks" && !tab;
+    return isActive(path, it.href);
+  };
   return (
     <aside className="sticky top-0 hidden h-screen w-[232px] shrink-0 flex-col border-r border-line bg-white/60 px-3 pb-4 pt-5 lg:flex">
-      <Link href="/" className="mb-5 block px-2.5">
+      <Link href="/" className="mb-5 block px-2.5" aria-label="Gleb Protko, на главную">
         <Wordmark scope={scope} />
       </Link>
       <div className="mb-4 px-1"><ScopeSwitch scope={scope} compact /></div>
-      <nav className="flex flex-1 flex-col gap-4 overflow-y-auto">
-        {GROUPS.map((g) => (
-          <div key={g.title}>
-            <div className="mb-1 px-2.5 text-xs font-medium text-muted/80">{g.title}</div>
-            {g.items.filter((it) => !it.only || scope === "all" || scope === it.only).map((it) => {
-              const active = isActive(path, it.href);
-              const n = it.badge ? counts[it.badge] : 0;
+      <nav aria-label="Разделы" className="flex flex-1 flex-col gap-4 overflow-y-auto">
+        {NAV_GROUPS.map((g) => {
+          const items = g.items.filter((it) => visible(it, scope));
+          if (!items.length) return null;
+          return (
+            <div key={g.title}>
+              <div className="mb-1 px-2.5 text-xs font-medium text-muted">{g.title}</div>
+              {items.map((it) => <SideLink key={it.href} it={it} active={activeOf(it)} scope={scope} counts={counts} />)}
+            </div>
+          );
+        })}
+      </nav>
+      <div className="mt-3 border-t border-line pt-3">
+        <Link href="/settings" aria-current={path === "/settings" ? "page" : undefined} className={clsx("flex items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-[14px] font-medium", inSettings ? "bg-primary/[0.07] text-ink" : "text-ink-2 hover:bg-stone-2")}>
+          <Icon name="gear" className={clsx("h-[18px] w-[18px]", inSettings ? "text-primary" : "text-muted")} />Настройки
+        </Link>
+        {inSettings && (
+          <div className="mb-1 ml-[22px] mt-0.5 border-l border-line pl-2">
+            {SETTINGS_ITEMS.filter((s) => s.href !== "/settings" && visible(s, scope)).map((s) => {
+              const a = isActive(path, s.href);
               return (
-                <Link key={it.href} href={it.href} aria-current={active ? "page" : undefined}
-                  className={clsx("flex items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-[14px] font-medium transition-colors",
-                    active ? "bg-primary/[0.07] text-ink" : "text-ink-2 hover:bg-stone-2")}>
-                  <Icon name={it.icon} className={clsx("h-[18px] w-[18px]", active ? "text-primary" : "text-muted")} />
-                  <span className="flex-1 truncate">{it.label}</span>
-                  {it.only && scope === "all" && <BizDot biz={it.only} />}
-                  {n > 0 && <span className={clsx("num rounded-full px-1.5 text-[11px] font-semibold", it.badge === "overdue" ? "bg-bad text-white" : "bg-ink text-white")}>{n > 99 ? "99+" : n}</span>}
-                </Link>
+                <Link key={s.href} href={s.href} aria-current={a ? "page" : undefined}
+                  className={clsx("block rounded-[8px] px-2.5 py-1.5 text-[13px] font-medium", a ? "bg-primary/[0.07] text-ink" : "text-muted hover:bg-stone-2 hover:text-ink")}>{s.label}</Link>
               );
             })}
           </div>
-        ))}
-      </nav>
-      <div className="mt-3 border-t border-line pt-3">
-        <Link href="/settings" className={clsx("flex items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-[14px] font-medium", isActive(path, "/settings") ? "bg-primary/[0.07]" : "text-ink-2 hover:bg-stone-2")}>
-          <Icon name="gear" className="h-[18px] w-[18px] text-muted" />Настройки
-        </Link>
+        )}
         <form action="/api/auth/logout" method="post">
-          <button className="flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-left text-[14px] font-medium text-muted hover:bg-stone-2">
-            <Icon name="logout" className="h-[18px] w-[18px]" /><span className="flex-1 truncate">{user}</span>
+          <button className="flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-left text-[14px] font-medium text-muted hover:bg-stone-2" aria-label={`Выйти (${user})`}>
+            <Icon name="logout" className="h-[18px] w-[18px]" /><span className="flex-1 truncate">{user}</span><span className="text-xs">Выйти</span>
           </button>
         </form>
       </div>
@@ -115,158 +189,201 @@ export function Wordmark({ scope }: { scope: Scope }) {
   );
 }
 
-type Hit = { href: string; title: string; sub?: string; biz?: "polar" | "homestory"; kind: string };
-const COMMANDS: Hit[] = [
-  { href: "/inbox", title: "Открыть инбокс", kind: "Перейти" },
-  { href: "/crm/deals", title: "Сделки", kind: "Перейти" },
-  { href: "/orders", title: "Заказы HomeStory", kind: "Перейти" },
-  { href: "/bookings", title: "Записи Polar", kind: "Перейти" },
-  { href: "/content/approvals", title: "Контент на согласовании", kind: "Перейти" },
-  { href: "/tasks", title: "Мои задачи", kind: "Перейти" },
-  { href: "/campaigns/new", title: "Новая рассылка", kind: "Создать" },
-  { href: "/orders/new", title: "Новый заказ HomeStory", kind: "Создать" },
-  { href: "/crm/contacts?new=1", title: "Новый контакт", kind: "Создать" },
-  { href: "/content/studio?new=1", title: "Новый пост", kind: "Создать" },
-];
+// ---------------------------------------------------------------------------- палитра ⌘K
 
-export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
+type Hit = { href: string; title: string; sub?: string; biz?: "polar" | "homestory"; kind: string; icon?: string };
+
+const commandsFor = (scope: Scope): Hit[] => {
+  const mk = (a: Action, kind: string): Hit => ({ href: a.href, title: a.label, kind, icon: a.icon, biz: a.only });
+  return [
+    ...CREATE_ACTIONS.filter((a) => visible(a, scope)).map((a) => mk(a, "Создать")),
+    ...GO_ACTIONS.filter((a) => visible(a, scope)).map((a) => mk(a, "Перейти")),
+  ];
+};
+
+export function CommandPalette({ open, onClose, scope }: { open: boolean; onClose: () => void; scope: Scope }) {
   const router = useRouter();
+  const uid = useId();
+  const listId = `${uid}-list`;
   const [q, setQ] = useState("");
-  const [hits, setHits] = useState<Hit[]>([]);
+  const [found, setFound] = useState<Hit[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const [sel, setSel] = useState(0);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (open) { setQ(""); setSel(0); setTimeout(() => input.current?.focus(), 10); } }, [open]);
+  const list = useRef<HTMLUListElement>(null);
+
+  useEffect(() => { if (open) { setQ(""); setFound([]); setFailed(null); setSel(0); } }, [open]);
+
+  const term = q.trim();
+  const local = commandsFor(scope).filter((c) => !term || c.title.toLowerCase().includes(term.toLowerCase()) || c.kind.toLowerCase().startsWith(term.toLowerCase()));
+  const hits = term.length >= 2 ? [...found, ...local] : local;
+
   useEffect(() => {
-    const term = q.trim();
-    const local = COMMANDS.filter((c) => !term || c.title.toLowerCase().includes(term.toLowerCase()));
-    if (term.length < 2) { setHits(local); return; }
+    if (!open || term.length < 2) { setFound([]); setLoading(false); setFailed(null); return; }
     const ctl = new AbortController();
+    setLoading(true);
     const t = setTimeout(async () => {
       try {
-        const r = await fetch(`/api/search?q=${encodeURIComponent(term)}`, { signal: ctl.signal });
-        const j = (await r.json()) as { hits: Hit[] };
-        setHits([...j.hits, ...local]);
-        setSel(0);
-      } catch { /* aborted */ }
+        const j = await api<{ hits: Hit[] }>(`/api/search?q=${encodeURIComponent(term)}`, { signal: ctl.signal });
+        setFound(j.hits ?? []); setFailed(null); setSel(0); setLoading(false);
+      } catch (e) {
+        if ((e as { name?: string }).name === "AbortError") return;
+        setFound([]); setLoading(false);
+        setFailed(e instanceof Error ? e.message : "Поиск недоступен");
+      }
     }, 160);
     return () => { clearTimeout(t); ctl.abort(); };
-  }, [q]);
-  if (!open) return null;
+  }, [term, open]);
+
+  useEffect(() => { setSel((s) => Math.min(s, Math.max(0, hits.length - 1))); }, [hits.length]);
+  useEffect(() => { list.current?.querySelector<HTMLElement>(`[data-i="${sel}"]`)?.scrollIntoView({ block: "nearest" }); }, [sel]);
+
   const go = (h: Hit) => { onClose(); router.push(h.href); };
+  const status = loading ? "Ищу…" : failed ? failed : hits.length ? `Найдено: ${hits.length}` : "Ничего не найдено";
+
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-ink/25 px-4 pt-[12vh]" onClick={onClose}>
-      <div role="dialog" aria-label="Поиск" className="w-full max-w-xl overflow-hidden rounded-2xl border border-line bg-white shadow-pop" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-3 border-b border-line px-4">
-          <Icon name="search" className="h-5 w-5 text-muted" />
-          <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Клиент, телефон, @instagram, сделка, № заказа"
-            className="h-14 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted/70"
-            onKeyDown={(e) => {
-              if (e.key === "Escape") onClose();
-              if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(s + 1, hits.length - 1)); }
-              if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)); }
-              if (e.key === "Enter" && hits[sel]) go(hits[sel]);
-            }} />
-          <span className="kbd">Esc</span>
-        </div>
-        <ul className="max-h-[50vh] overflow-y-auto py-2">
-          {hits.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted">Ничего не нашлось. Попробуйте номер телефона или имя.</li>}
-          {hits.map((h, i) => (
-            <li key={h.href + i}>
-              <button onMouseEnter={() => setSel(i)} onClick={() => go(h)}
-                className={clsx("flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm", sel === i && "bg-stone")}>
-                <span className="w-16 shrink-0 text-xs text-muted">{h.kind}</span>
-                <span className="flex-1 truncate font-medium">{h.title}</span>
-                {h.sub && <span className="truncate text-xs text-muted">{h.sub}</span>}
-                {h.biz && <BizDot biz={h.biz} />}
-              </button>
-            </li>
-          ))}
-        </ul>
+    <Dialog open={open} onClose={onClose} title="Поиск и быстрые действия" hideTitle align="top" size="lg" initialFocus={input} className="max-h-[70dvh]">
+      <div className="flex items-center gap-3 border-b border-line px-4 focus-within:shadow-[inset_0_-2px_0_rgb(var(--accent))]">
+        <Icon name="search" className="h-5 w-5 shrink-0 text-muted" />
+        <input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setSel(0); }}
+          role="combobox" aria-expanded="true" aria-controls={listId} aria-autocomplete="list" aria-label="Поиск: клиент, телефон, сделка, заказ, задача"
+          aria-activedescendant={hits[sel] ? `${uid}-opt-${sel}` : undefined} autoComplete="off" enterKeyHint="go"
+          placeholder="Клиент, телефон, @instagram, сделка, № заказа"
+          className="h-14 min-w-0 flex-1 bg-transparent text-[15px] outline-none focus-visible:outline-none placeholder:text-muted"
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => (hits.length ? (s + 1) % hits.length : 0)); }
+            else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => (hits.length ? (s - 1 + hits.length) % hits.length : 0)); }
+            else if (e.key === "Home" && e.ctrlKey) { e.preventDefault(); setSel(0); }
+            else if (e.key === "Enter" && hits[sel]) { e.preventDefault(); go(hits[sel]); }
+          }} />
+        <button type="button" data-dialog-close onClick={onClose} className="kbd hidden sm:inline" aria-label="Закрыть поиск">Esc</button>
+        <button type="button" data-dialog-close onClick={onClose} className="btn-quiet -mr-2 sm:hidden" aria-label="Закрыть поиск"><Icon name="x" className="h-4 w-4" /></button>
       </div>
+      <ul ref={list} id={listId} role="listbox" aria-label="Результаты" className="max-h-[50vh] overflow-y-auto py-2">
+        {hits.map((h, i) => (
+          <li key={h.href + h.title + i} id={`${uid}-opt-${i}`} data-i={i} role="option" aria-selected={sel === i}
+            onMouseMove={() => sel !== i && setSel(i)} onClick={() => go(h)}
+            className={clsx("flex min-h-[44px] cursor-pointer items-center gap-3 px-4 py-2 text-sm", sel === i && "bg-stone")}>
+            {h.icon && <Icon name={h.icon} className="h-4 w-4 shrink-0 text-muted" />}
+            <span className="w-16 shrink-0 text-xs text-muted">{h.kind}</span>
+            <span className="min-w-0 flex-1 truncate font-medium">{h.title}</span>
+            {h.sub && <span className="hidden max-w-[40%] truncate text-xs text-muted sm:inline">{h.sub}</span>}
+            {h.biz && <BizDot biz={h.biz} />}
+          </li>
+        ))}
+      </ul>
+      <div role="status" aria-live="polite" className={clsx("px-4 pb-2 text-center text-sm", hits.length && !failed ? "sr-only" : "py-4 text-muted")}>
+        {status}{!hits.length && !loading && !failed && ". Попробуйте номер телефона или имя."}
+      </div>
+      <div className="hidden items-center gap-4 border-t border-line bg-stone/60 px-4 py-2 text-xs text-muted sm:flex">
+        <span><span className="kbd">↑</span> <span className="kbd">↓</span> выбрать</span>
+        <span><span className="kbd">Enter</span> открыть</span>
+        <span><span className="kbd">Esc</span> закрыть</span>
+      </div>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------- шапка и меню «Создать»
+
+function CreateMenu({ scope, open, setOpen }: { scope: Scope; open: boolean; setOpen: (v: boolean) => void }) {
+  const btn = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const items = CREATE_ACTIONS.filter((a) => visible(a, scope));
+  useEffect(() => { if (open) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); }, [open]);
+  const close = (refocus = true) => { setOpen(false); if (refocus) btn.current?.focus(); };
+  return (
+    <div className="relative">
+      <button ref={btn} onClick={() => setOpen(!open)} className="btn-primary min-h-[40px]" aria-expanded={open} aria-haspopup="menu" aria-label="Создать">
+        <Icon name="plus" className="h-4 w-4" /><span className="hidden sm:inline">Создать</span>
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => close(false)} />
+          <div ref={menu} role="menu" aria-label="Создать" className="absolute right-0 z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-line bg-white py-1.5 shadow-pop"
+            onKeyDown={(e) => {
+              const els = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+              const i = els.indexOf(document.activeElement as HTMLElement);
+              if (e.key === "ArrowDown") { e.preventDefault(); els[(i + 1) % els.length].focus(); }
+              else if (e.key === "ArrowUp") { e.preventDefault(); els[(i - 1 + els.length) % els.length].focus(); }
+              else if (e.key === "Home") { e.preventDefault(); els[0].focus(); }
+              else if (e.key === "End") { e.preventDefault(); els[els.length - 1].focus(); }
+              else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+              else if (e.key === "Tab") close(false);
+            }}>
+            {items.map((c) => (
+              <Link key={c.href} role="menuitem" href={c.href} onClick={() => setOpen(false)} className="flex min-h-[44px] items-center gap-2.5 px-3.5 py-2 text-sm hover:bg-stone focus-visible:bg-stone">
+                <Icon name={c.icon} className="h-4 w-4 shrink-0 text-muted" /><span className="flex-1">{c.label}</span>
+                {c.only && scope === "all" && <BizDot biz={c.only} />}
+              </Link>
+            ))}
+            <div className="hidden border-t border-line px-3.5 pb-1 pt-2 text-xs text-muted sm:block">Горячая клавиша <span className="kbd">C</span></div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
-const CREATE = [
-  { href: "/crm/contacts?new=1", label: "Контакт", icon: "users" },
-  { href: "/crm/deals?new=1", label: "Сделка", icon: "deal" },
-  { href: "/orders/new", label: "Заказ HomeStory", icon: "order" },
-  { href: "/tasks", label: "Задача", icon: "task" },
-  { href: "/content/studio?new=1", label: "Пост или сторис", icon: "image" },
-  { href: "/campaigns/new", label: "Рассылка", icon: "megaphone" },
-];
-
 export function TopBar({ scope }: { scope: Scope }) {
-  const router = useRouter();
+  const { pick } = useScopePicker();
   const [palette, setPalette] = useState(false);
   const [menu, setMenu] = useState(false);
-  const onKey = useCallback(async (e: KeyboardEvent) => {
+  const onKey = useCallback((e: KeyboardEvent) => {
     const target = e.target as HTMLElement;
     const typing = target.closest("input, textarea, select, [contenteditable=true]");
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((v) => !v); return; }
-    if ((e.metaKey || e.ctrlKey) && ["1", "2", "3"].includes(e.key)) {
-      e.preventDefault();
-      await setScope((["all", "polar", "homestory"] as Scope[])[Number(e.key) - 1]);
-      router.refresh();
-      return;
-    }
-    if (!typing && e.key === "c" && !e.metaKey && !e.ctrlKey) setMenu(true);
-    if (e.key === "Escape") setMenu(false);
-  }, [router]);
+    if ((e.metaKey || e.ctrlKey) && ["1", "2", "3"].includes(e.key)) { e.preventDefault(); void pick(SCOPES[Number(e.key) - 1]); return; }
+    if (!typing && e.key === "c" && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector("[data-modal-layer]")) setMenu(true);
+  }, [pick]);
   useEffect(() => { window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey); }, [onKey]);
   return (
     <>
-      <div className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-stone/90 px-4 backdrop-blur md:px-6">
-        <Link href="/" className="lg:hidden"><Wordmark scope={scope} /></Link>
+      <div className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-stone/90 px-3 backdrop-blur sm:gap-3 md:px-6">
+        <Link href="/" className="shrink-0 lg:hidden" aria-label="Gleb Protko, на главную"><Wordmark scope={scope} /></Link>
         <button onClick={() => setPalette(true)} className="hidden h-9 max-w-md flex-1 items-center gap-2 rounded-[10px] border border-line bg-white px-3 text-sm text-muted hover:border-ink/20 md:flex">
           <Icon name="search" className="h-4 w-4" /><span className="flex-1 text-left">Найти клиента, сделку, заказ</span><span className="kbd">⌘K</span>
         </button>
         <div className="flex-1 md:hidden" />
         <div className="hidden md:block lg:hidden"><ScopeSwitch scope={scope} compact /></div>
-        <button onClick={() => setPalette(true)} className="btn-quiet md:hidden" aria-label="Поиск"><Icon name="search" /></button>
-        <div className="relative">
-          <button onClick={() => setMenu((v) => !v)} className="btn-primary" aria-expanded={menu} aria-haspopup="menu">
-            <Icon name="plus" className="h-4 w-4" /><span className="hidden sm:inline">Создать</span>
-          </button>
-          {menu && (
-            <>
-              <div className="fixed inset-0 z-40" onClick={() => setMenu(false)} />
-              <div role="menu" className="absolute right-0 z-50 mt-2 w-56 overflow-hidden rounded-xl border border-line bg-white py-1.5 shadow-pop">
-                {CREATE.map((c) => (
-                  <Link key={c.href} role="menuitem" href={c.href} onClick={() => setMenu(false)} className="flex items-center gap-2.5 px-3.5 py-2 text-sm hover:bg-stone">
-                    <Icon name={c.icon} className="h-4 w-4 text-muted" />{c.label}
-                  </Link>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
+        <div className="md:hidden"><ScopeMenu scope={scope} /></div>
+        <button onClick={() => setPalette(true)} className="btn-quiet min-h-[40px] md:hidden" aria-label="Поиск"><Icon name="search" /></button>
+        <CreateMenu scope={scope} open={menu} setOpen={setMenu} />
       </div>
-      <div className="border-b border-line bg-stone px-4 py-2 md:hidden"><ScopeSwitch scope={scope} compact /></div>
-      <CommandPalette open={palette} onClose={() => setPalette(false)} />
+      <CommandPalette open={palette} onClose={() => setPalette(false)} scope={scope} />
     </>
   );
 }
 
-const MOBILE = [
-  { href: "/", label: "Обзор", icon: "overview" },
-  { href: "/inbox", label: "Инбокс", icon: "chat", badge: "inbox" as const },
-  { href: "/tasks", label: "Задачи", icon: "task", badge: "overdue" as const },
-  { href: "/more", label: "Ещё", icon: "menu" },
-];
+// ---------------------------------------------------------------------------- нижняя навигация (телефон)
 
-export function MobileNav({ counts }: { counts: Counts }) {
+type MobileItem = { href: string; label: string; icon: string; n?: number; tone?: "bad" | "ink"; label2?: string; match?: (p: string) => boolean };
+
+export function MobileNav({ counts, scope }: { counts: Counts; scope: Scope }) {
   const path = usePathname();
+  const fourth: MobileItem =
+    scope === "homestory" ? { href: "/orders", label: "Заказы", icon: "order", n: counts.orders, tone: "ink", label2: "новых" }
+    : scope === "polar" ? { href: "/bookings", label: "Записи", icon: "drop" }
+    : { href: "/tasks", label: "Задачи", icon: "task", n: counts.overdue, tone: "bad", label2: "просроченных" };
+  const items: MobileItem[] = [
+    { href: "/", label: "Обзор", icon: "overview" },
+    { href: "/inbox", label: "Инбокс", icon: "chat", n: counts.inbox, tone: "bad", label2: "непрочитанных" },
+    { href: "/crm/contacts", label: "Клиенты", icon: "users", match: (p) => p.startsWith("/crm") },
+    fourth,
+  ];
+  const moreN = counts.outbox + (scope === "all" ? 0 : counts.overdue) + counts.approvals;
+  const anyActive = items.some((it) => (it.match ? it.match(path) : isActive(path, it.href)));
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
-      {MOBILE.map((it) => {
-        const active = isActive(path, it.href);
-        const n = it.badge ? counts[it.badge] : 0;
+    <nav aria-label="Быстрая навигация" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
+      {[...items, { href: "/more", label: "Ещё", icon: "menu", n: moreN, tone: "ink" as const, label2: "требуют внимания" }].map((it) => {
+        const active = it.href === "/more" ? path.startsWith("/more") || !anyActive : it.match ? it.match(path) : isActive(path, it.href);
         return (
-          <Link key={it.href} href={it.href} className={clsx("relative flex min-h-[56px] flex-col items-center justify-center gap-1 text-[11px] font-semibold", active ? "text-primary" : "text-muted")}>
+          <Link key={it.href} href={it.href} aria-current={active ? "page" : undefined}
+            className={clsx("relative flex min-h-[56px] flex-col items-center justify-center gap-1 text-[11px] font-semibold", active ? "text-primary" : "text-muted")}>
             <Icon name={it.icon} />
             {it.label}
-            {n > 0 && <span className="num absolute right-[calc(50%-20px)] top-1.5 rounded-full bg-bad px-1.5 text-[10px] text-white">{n}</span>}
+            {!!it.n && it.n > 0 && <span className={clsx("num absolute left-[calc(50%+6px)] top-1.5 rounded-full px-1.5 text-[10px] text-white", it.tone === "bad" ? "bg-bad" : "bg-ink")}>{it.n > 99 ? "99+" : it.n}<span className="sr-only"> {it.label2}</span></span>}
           </Link>
         );
       })}

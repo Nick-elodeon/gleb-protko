@@ -13,6 +13,8 @@
     "test": "vitest run",
     "render:samples": "tsx --tsconfig tsconfig.worker.json scripts/render-samples.ts",
     "seed:demo": "tsx --tsconfig tsconfig.worker.json scripts/seed-demo.ts",
+    "wipe-demo": "tsx --tsconfig tsconfig.worker.json scripts/wipe-demo.ts",
+    "reset-password": "tsx --tsconfig tsconfig.worker.json scripts/reset-password.ts",
     "local": "tsx --tsconfig tsconfig.worker.json scripts/local.mts"
   },
   "license": "ISC",

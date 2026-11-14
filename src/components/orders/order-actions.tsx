@@ -46,7 +46,7 @@ export function OrderStepper({ id, stages, current }: { id: string; stages: { ke
 
 const toLocal = (d: string | null) => (d ? new Date(new Date(d).getTime() - new Date(d).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
 
-export function OrderFields({ id, o }: { id: string; o: { address: string; note: string; total: number; prepaid: number; paid: number; measureAt: string | null; pickupAt: string | null; dueAt: string | null; deliveryAt: string | null; kind: string } }) {
+export function OrderFields({ id, o }: { id: string; o: { address: string; note: string; total: number; /** ignored: paid/prepaid come from the payments journal */ prepaid?: number; paid?: number; measureAt: string | null; pickupAt: string | null; dueAt: string | null; deliveryAt: string | null; kind: string } }) {
   const router = useRouter();
   const [f, setF] = useState({ ...o, measureAt: toLocal(o.measureAt), pickupAt: toLocal(o.pickupAt), dueAt: toLocal(o.dueAt), deliveryAt: toLocal(o.deliveryAt) });
   const [state, setState] = useState("");
@@ -56,7 +56,7 @@ export function OrderFields({ id, o }: { id: string; o: { address: string; note:
     <form className="grid gap-3 sm:grid-cols-2" onSubmit={async (e) => {
       e.preventDefault(); setState("…");
       try {
-        await api(`/api/orders/${id}`, "PATCH", { address: f.address, note: f.note, total: f.total, prepaid: f.prepaid, paid: f.paid,
+        await api(`/api/orders/${id}`, "PATCH", { address: f.address, note: f.note, total: f.total,
           measureAt: iso(f.measureAt), pickupAt: iso(f.pickupAt), dueAt: iso(f.dueAt), deliveryAt: iso(f.deliveryAt) });
         setState("Сохранено"); router.refresh();
       } catch (x) { setState((x as Error).message); }
@@ -68,8 +68,6 @@ export function OrderFields({ id, o }: { id: string; o: { address: string; note:
       <label><span className="label">Готовность</span><input type="datetime-local" className="input" value={f.dueAt} onChange={set("dueAt")} /></label>
       <label><span className="label">Доставка и монтаж</span><input type="datetime-local" className="input" value={f.deliveryAt} onChange={set("deliveryAt")} /></label>
       <label><span className="label">Сумма, €</span><input type="number" min={0} className="input num" value={f.total} onChange={set("total")} /></label>
-      <label><span className="label">Предоплата, €</span><input type="number" min={0} className="input num" value={f.prepaid} onChange={set("prepaid")} /></label>
-      <label><span className="label">Оплачено всего, €</span><input type="number" min={0} className="input num" value={f.paid} onChange={set("paid")} /></label>
       <label className="sm:col-span-2"><span className="label">Заметка для мастерской</span><textarea rows={3} className="input" value={f.note} onChange={set("note")} /></label>
       <div className="flex items-center gap-3 sm:col-span-2"><button className="btn-primary">Сохранить</button><span className="text-sm text-muted">{state}</span></div>
     </form>

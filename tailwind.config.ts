@@ -16,7 +16,7 @@ export default {
         glacier: "#5ED0E6",
         fjord: "#1D2126",
         line: "#E2E4DF",
-        muted: "#656B72",
+        muted: "#5A6068",
         ok: "#2E8B6A",
         warn: "#B87C12",
         bad: "#C8473B",

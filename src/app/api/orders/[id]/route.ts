@@ -10,7 +10,7 @@ const Body = z.object({
   stage: z.enum(["new", "measure", "quote", "prepaid", "pickup", "in_work", "ready", "delivery", "done", "cancelled"]).optional(),
   notify: z.boolean().optional(), text: z.string().max(2000).optional(),
   address: z.string().max(300).optional(), note: z.string().max(2000).optional(),
-  total: z.number().min(0).optional(), prepaid: z.number().min(0).optional(), paid: z.number().min(0).optional(),
+  total: z.number().min(0).optional(), // paid/prepaid are derived from the payments journal (lib/crm/payments.ts)
   measureAt: dt.optional(), pickupAt: dt.optional(), dueAt: dt.optional(), deliveryAt: dt.optional(),
 });
 type Ctx = { params: Promise<{ id: string }> };
@@ -24,7 +24,7 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   if (!exists) throw new HttpError(404, "Заказ не найден");
   const fields = Object.fromEntries(Object.entries({
     address: b.address, note: b.note,
-    total: b.total?.toString(), prepaid: b.prepaid?.toString(), paid: b.paid?.toString(),
+    total: b.total?.toString(),
     measureAt: d(b.measureAt), pickupAt: d(b.pickupAt), dueAt: d(b.dueAt), deliveryAt: d(b.deliveryAt),
   }).filter(([, v]) => v !== undefined));
   if (Object.keys(fields).length) await db().update(schema.orders).set(fields).where(eq(schema.orders.id, id));

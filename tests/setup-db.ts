@@ -18,5 +18,5 @@ export function useTestEnv() {
 
 export async function resetDb() {
   await migrate(db(), { migrationsFolder: "./drizzle" });
-  await db().execute(sql`truncate contacts, conversations, messages, deals, orders, tasks, activities, reply_templates, campaigns, automations, webhook_events, posts, post_events, assets, media_insights, account_daily, ad_insights_daily, bookings, hypotheses, content_ideas, reports, telegram_sessions, ig_account, brand, users restart identity cascade`);
+  await db().execute(sql`truncate contacts, conversations, messages, deals, orders, payments, quotes, passes, price_items, settings, tasks, activities, reply_templates, campaigns, automations, webhook_events, posts, post_events, assets, media_insights, account_daily, ad_insights_daily, bookings, hypotheses, content_ideas, reports, telegram_sessions, ig_account, brand, users restart identity cascade`);
 }

@@ -156,7 +156,9 @@ export async function preferredConversation(contactId: string, business: Busines
     .where(and(eq(schema.conversations.contactId, contactId), eq(schema.conversations.business, business)))
     .orderBy(desc(schema.conversations.lastMessageAt));
   const order: Channel[] = ["whatsapp", "telegram", "instagram", "email"];
-  return rows.sort((a, b) => order.indexOf(a.channel) - order.indexOf(b.channel))[0] ?? null;
+  const rank = (c: Channel) => { const i = order.indexOf(c); return i === -1 ? order.length : i; }; // unknown channels go last
+  // Manual phone/web records are journal entries, not a reachable channel: never pick them for outgoing messages.
+  return rows.filter((r) => r.channel !== "phone" && r.channel !== "web").sort((a, b) => rank(a.channel) - rank(b.channel))[0] ?? null;
 }
 
 /** Open (or create) a conversation on a channel for an outbound message to a known contact. */
@@ -227,7 +229,10 @@ export async function moveOrder(id: string, stage: Order["stage"], opts: { notif
   const [cur] = await db().select().from(schema.orders).where(eq(schema.orders.id, id));
   if (!cur) throw new NotFound("Заказ не найден");
   if (cur.stage === stage) return { order: cur, sent: null }; // double click: no second message
-  const [o] = await db().update(schema.orders).set({ stage, stageChangedAt: now() }).where(eq(schema.orders.id, id)).returning();
+  const [o] = await db().update(schema.orders).set({
+    stage, stageChangedAt: now(),
+    ...(stage === "done" ? { completedAt: now() } : cur.stage === "done" ? { completedAt: null } : {}), // reopened order is not completed
+  }).where(eq(schema.orders.id, id)).returning();
   await logActivity(o.contactId, "order_stage", `Заказ №${o.number}: ${ORDER_STAGE_LABEL[stage]}`, { business: "homestory", ref: `order:${o.id}`, actor: opts.actor });
   let sent: { ok: boolean; error?: string | null } | null = null;
   if (opts.notify) {

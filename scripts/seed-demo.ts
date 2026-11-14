@@ -20,6 +20,8 @@ if (process.env.DEMO_ONCE === "1") {
   if (n > 0) { console.log("demo data already present, skipping"); await closeDb(); process.exit(0); }
 }
 
+/** Every demo contact carries this tag; scripts/wipe-demo.ts removes demo data by it. */
+const DEMO_TAG = "demo";
 const now = Date.now();
 const H = 3600_000, D = 24 * H;
 const at = (offsetMs: number) => new Date(now + offsetMs);
@@ -46,7 +48,7 @@ const PEOPLE: [string, string, "lv" | "ru" | "en", ("polar" | "homestory")[], st
 
 async function main() {
   const d = db();
-  await d.execute(sql`truncate contacts, conversations, messages, deals, orders, tasks, activities, reply_templates, campaigns, webhook_events, bookings, ad_insights_daily restart identity cascade`);
+  await d.execute(sql`truncate contacts, conversations, messages, deals, orders, payments, quotes, passes, tasks, activities, reply_templates, campaigns, webhook_events, bookings, ad_insights_daily restart identity cascade`);
   await d.insert(schema.brand).values(DEFAULT_BRAND).onConflictDoNothing();
   await d.insert(schema.brand).values(HOMESTORY_BRAND).onConflictDoNothing();
   await ensureDefaultAutomations();
@@ -54,7 +56,7 @@ async function main() {
   const ids: string[] = [];
   for (const [i, [name, phone, language, businesses, tags]] of PEOPLE.entries()) {
     const [c] = await d.insert(schema.contacts).values({
-      name, phone, language, businesses, tags, email: i % 3 === 0 ? `${name.split(" ")[0].toLowerCase().normalize("NFD").replace(/[^a-z]/g, "")}@example.lv` : null,
+      name, phone, language, businesses, tags: [...tags, DEMO_TAG], email: i % 3 === 0 ? `${name.split(" ")[0].toLowerCase().normalize("NFD").replace(/[^a-z]/g, "")}@example.lv` : null,
       igUsername: i % 2 === 0 ? name.split(" ")[0].toLowerCase().normalize("NFD").replace(/[^a-z]/g, "") + "_" + (10 + i) : null,
       source: (["instagram", "whatsapp", "meta_lead", "altegio", "web"] as const)[i % 5],
       consent: i % 4 === 3 ? {} : { whatsapp: at(-60 * D).toISOString() },
@@ -132,9 +134,14 @@ async function main() {
   let num = 1040;
   for (const [name, kind, stage, total, paid, days, extra] of orders) {
     const [c] = await d.select().from(schema.contacts).where(sql`id = ${C(name)}`);
-    await d.insert(schema.orders).values({
+    const [o] = await d.insert(schema.orders).values({
       number: ++num, kind, stage, contactId: c.id, address: c.address ?? "Rīga", total: String(total), paid: String(paid), prepaid: String(paid),
       stageChangedAt: at(-days * D), createdAt: at(-(days + 5) * D), ...extra,
+    }).returning();
+    // orders.paid/prepaid are derived from the payments journal: record the demo money there too.
+    if (paid > 0) await d.insert(schema.payments).values({
+      business: "homestory", contactId: c.id, orderId: o.id, amount: String(paid), method: "transfer", kind: "prepay",
+      paidAt: at(-days * D), note: "демо", clientKey: `demo:order:${o.number}`,
     });
   }
 
@@ -176,7 +183,7 @@ async function main() {
     ["Проверить остатки льняной ткани", 2 * D, null, "homestory"],
     ["Ответ Kristaps по купели: доставка и монтаж", 1 * D, "Kristaps Liepa", "polar"],
   ];
-  for (const [title, off, name, business] of tasks) await d.insert(schema.tasks).values({ title, dueAt: at(off), contactId: name ? C(name) : null, dealId: name ? dealIds[name] ?? null : null, business });
+  for (const [i, [title, off, name, business]] of tasks.entries()) await d.insert(schema.tasks).values({ title, dueAt: at(off), contactId: name ? C(name) : null, dealId: name ? dealIds[name] ?? null : null, business, refKey: `demo:task:${i}` });
 
   // ---- activity timeline (so contact pages are not empty)
   for (const [name, business] of [["Марина Петрова", "homestory"], ["Андрей Козлов", "polar"], ["Elīna Kalniņa", "homestory"], ["Laura Bērziņa", "polar"]] as const) {
@@ -209,13 +216,13 @@ async function main() {
       const s = spend * (0.75 + ((i * 7 + id.charCodeAt(1)) % 10) / 20);
       await d.insert(schema.adInsightsDaily).values({
         id: `${day}:${id}`, day, campaignId: id, campaignName: name, business, spend: s.toFixed(2),
-        impressions: Math.round(s * 180), reach: Math.round(s * 120), clicks: Math.round(s * 3.2), leads: Math.round(leadsPerDay * (1 + (i % 3) / 2)), messages: i % 4 === 0 ? 1 : 0,
+        impressions: Math.round(s * 180), reach: Math.round(s * 120), clicks: Math.round(s * 3.2), leads: Math.round(leadsPerDay * (1 + (i % 3) / 2)), messages: i % 4 === 0 ? 1 : 0, raw: { demo: true },
       });
     }
   }
 
   // ---- one finished broadcast
-  await d.insert(schema.campaigns).values({ business: "polar", name: "Новогодние слоты", channel: "whatsapp", segment: { minVisits: 1 }, text: "{имя}, открыли запись на праздники.", status: "sent", sentAt: at(-6 * D), stats: { recipients: 48, delivered: 46, replied: 9, booked: 6 } });
+  await d.insert(schema.campaigns).values({ business: "polar", name: "Новогодние слоты", channel: "whatsapp", segment: { minVisits: 1, demo: true }, text: "{имя}, открыли запись на праздники.", status: "sent", sentAt: at(-6 * D), stats: { recipients: 48, delivered: 46, replied: 9, booked: 6 } });
   console.log(`✓ demo data: ${ids.length} contacts, ${convs.length} chats, ${deals.length} deals, ${orders.length} orders`);
   await closeDb();
 }

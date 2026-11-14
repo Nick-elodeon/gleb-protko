@@ -2,6 +2,7 @@ import { and, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
 import { db, schema } from "./db";
 import { findOrCreateContact } from "./crm/service";
+import { recomputeContactStats } from "./crm/stats";
 import { env } from "./env";
 import { hashPersonal } from "./crypto";
 import * as ig from "./instagram";
@@ -128,14 +129,9 @@ export function mapAttendance(r: AltegioRecord): string {
   return "booked";
 }
 
-/** Recompute visits, last visit and money for a Polar contact from synced bookings. */
+/** Recompute visits, last visit and money for a contact (payments + Altegio bookings; see crm/stats.ts). */
 export async function refreshVisitStats(contactId: string) {
-  const [v] = await db().select({
-    visits: sql<number>`count(*) filter (where ${schema.bookings.status} = 'attended')::int`,
-    last: sql<Date | null>`max(${schema.bookings.startsAt}) filter (where ${schema.bookings.status} = 'attended')`,
-    sum: sql<string>`coalesce(sum(${schema.bookings.amount}) filter (where ${schema.bookings.status} = 'attended'),0)::text`,
-  }).from(schema.bookings).where(eq(schema.bookings.contactId, contactId));
-  await db().update(schema.contacts).set({ visits: v.visits, lastVisitAt: v.last ? new Date(v.last) : null, ltv: v.sum }).where(eq(schema.contacts.id, contactId));
+  await recomputeContactStats(contactId);
 }
 
 export async function syncAltegio(daysBack = 30, daysForward = 14) {
@@ -171,7 +167,9 @@ export async function syncAltegio(daysBack = 30, daysForward = 14) {
         if (!c.altegioClientId && r.client.id) await db().update(schema.contacts).set({ altegioClientId: String(r.client.id) }).where(eq(schema.contacts.id, c.id));
       }
       const full = { ...row, contactId };
-      await db().insert(schema.bookings).values(full).onConflictDoUpdate({ target: schema.bookings.id, set: full });
+      // Only Altegio-owned columns are overwritten; manual-booking fields (endsAt, guests, resourceKey, serviceKey,
+      // passId, origin, createdBy) are never in `set`, and rows with origin != 'altegio' are not updated at all.
+      await db().insert(schema.bookings).values(full).onConflictDoUpdate({ target: schema.bookings.id, set: full, setWhere: eq(schema.bookings.origin, "altegio") });
       if (contactId) await refreshVisitStats(contactId);
       n++;
     }

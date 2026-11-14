@@ -10,7 +10,7 @@ import { PageHeader, Tabs, Pill, Icon } from "@/components/ui";
 import { AutomationRow, TemplateForm } from "@/components/campaigns/forms";
 
 export const dynamic = "force-dynamic";
-const STATUS = { draft: ["Черновик", "neutral"], scheduled: ["Запланирована", "info"], sending: ["Отправляется", "info"], sent: ["Отправлена", "ok"], failed: ["Ошибка", "bad"] } as const;
+const STATUS = { draft: ["Черновик", "neutral"], scheduled: ["Запланирована", "info"], sending: ["Отправляется", "info"], sent: ["Отправлена", "ok"], failed: ["Ошибка", "bad"], prepared: ["Подготовлена вручную", "info"] } as const;
 
 export default async function Campaigns({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const sp = await searchParams;

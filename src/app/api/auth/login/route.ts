@@ -2,7 +2,7 @@ import { z } from "zod";
 import { verifyLogin, createSession, HttpError, passwordVersion } from "@/lib/auth";
 import { route, json } from "@/lib/http";
 
-const Body = z.object({ email: z.string().email(), password: z.string().min(1) });
+const Body = z.object({ email: z.string().trim().min(3).max(200), password: z.string().min(1) });
 const byEmail = new Map<string, { n: number; until: number }>();
 const byIp = new Map<string, { n: number; until: number }>();
 const WINDOW = 10 * 60_000;

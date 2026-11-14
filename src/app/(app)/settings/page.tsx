@@ -4,6 +4,8 @@ import { db, schema } from "@/lib/db";
 import { env, integrationStatus } from "@/lib/env";
 import { getBrand } from "@/lib/posts";
 import { getSession } from "@/lib/auth";
+import { getSetting } from "@/lib/settings";
+import { RulesForm } from "@/components/settings/rules-form";
 import { BrandForm, InstagramForm, TelegramWebhook, PasswordForm } from "./forms";
 
 export const dynamic = "force-dynamic";
@@ -79,6 +81,12 @@ export default async function Settings() {
           }} />
         </section>
       )}
+
+      <section id="rules" className="space-y-3">
+        <h2 className="h2">Автоматические задачи</h2>
+        <p className="text-sm text-muted">Система сама создаёт задачи при событиях: новая заявка, замер, КП, неявка, долг. Здесь можно включить правило, поменять срок и текст. Команда и импорт: <a href="/settings/team" className="font-semibold text-primary">Команда</a>, <a href="/settings/data" className="font-semibold text-primary">Данные</a>.</p>
+        <RulesForm initial={await getSetting("rules")} canEdit={owner} />
+      </section>
 
       <section className="space-y-3">
         <h2 className="h2">Журнал ошибок</h2>

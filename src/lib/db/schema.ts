@@ -451,6 +451,8 @@ export const quotes = pgTable("quotes", {
   revokedAt: ts("revoked_at"),
   sentAt: ts("sent_at"),
   acceptedAt: ts("accepted_at"),
+  /** VAT mode frozen when the quote is sent: {mode, rate, showLine}. Null = draft, read live settings. */
+  vat: jsonb("vat").$type<{ mode: "included" | "excluded" | "off"; rate: number; showLine: boolean }>(),
   createdBy: uuid("created_by"),
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [uniqueIndex("quotes_token_idx").on(t.token), uniqueIndex("quotes_number_idx").on(t.number), index("quotes_order_idx").on(t.orderId)]);

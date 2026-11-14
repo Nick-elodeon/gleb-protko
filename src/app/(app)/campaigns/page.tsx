@@ -7,7 +7,8 @@ import { CHANNEL_LABEL } from "@/lib/crm/constants";
 import { ensureDefaultAutomations } from "@/lib/crm/automations";
 import { dm } from "@/lib/time";
 import { PageHeader, Tabs, Pill, Icon } from "@/components/ui";
-import { AutomationRow, TemplateForm } from "@/components/campaigns/forms";
+import { getSession } from "@/lib/auth";
+import { AutomationRow, TemplateForm, TemplateItem, CampaignActions } from "@/components/campaigns/forms";
 
 export const dynamic = "force-dynamic";
 const STATUS = { draft: ["Черновик", "neutral"], scheduled: ["Запланирована", "info"], sending: ["Отправляется", "info"], sent: ["Отправлена", "ok"], failed: ["Ошибка", "bad"], prepared: ["Подготовлена вручную", "info"] } as const;
@@ -18,6 +19,7 @@ export default async function Campaigns({ searchParams }: { searchParams: Promis
   const scope = await getScope();
   const biz = scopeBiz(scope);
   await ensureDefaultAutomations();
+  const session = await getSession();
   const [camps, autos, tpls] = await Promise.all([
     db().select().from(schema.campaigns).where(inArray(schema.campaigns.business, biz)).orderBy(desc(schema.campaigns.createdAt)).limit(100),
     db().select().from(schema.automations).where(inArray(schema.automations.business, biz)),
@@ -40,10 +42,11 @@ export default async function Campaigns({ searchParams }: { searchParams: Promis
       ) : (
         <ul className="card divide-y divide-line">
           {camps.map((c) => { const [l, t] = STATUS[c.status]; return (
-            <li key={c.id} className={clsx("flex flex-wrap items-center gap-3 px-4 py-3 rail", BIZ[c.business].rail)}>
-              <div className="min-w-0 flex-1"><div className="text-sm font-semibold">{c.name}</div><div className="text-xs text-muted">{CHANNEL_LABEL[c.channel]}, {c.sentAt ? `отправлена ${dm(c.sentAt, true)}` : `создана ${dm(c.createdAt)}`}</div></div>
-              <div className="num text-sm text-muted">{c.stats.delivered}/{c.stats.recipients} доставлено</div>
+            <li key={c.id} className={clsx("flex flex-wrap items-center gap-x-3 px-4 py-2 rail", BIZ[c.business].rail)}>
+              <Link href={`/campaigns/${c.id}`} className="min-w-0 flex-1 py-1 hover:text-primary"><div className="text-sm font-semibold">{c.name}</div><div className="text-xs text-muted">{CHANNEL_LABEL[c.channel]}, {c.sentAt ? `отправлена ${dm(c.sentAt, true)}` : c.scheduledAt && c.status === "scheduled" ? `запланирована на ${dm(c.scheduledAt, true)}` : `создана ${dm(c.createdAt)}`}</div></Link>
+              <div className="num text-sm text-muted">{c.status === "sent" || c.status === "sending" ? `${c.stats.delivered}/${c.stats.recipients} доставлено` : `${c.stats.recipients} получателей`}</div>
               <Pill tone={t}>{l}</Pill>
+              <CampaignActions id={c.id} status={c.status} isOwner={session?.role === "owner"} />
             </li>); })}
         </ul>
       ))}
@@ -56,9 +59,7 @@ export default async function Campaigns({ searchParams }: { searchParams: Promis
       {tab === "templates" && (
         <div className="space-y-4">
           <TemplateForm scope={scope} />
-          <ul className="card divide-y divide-line">{tpls.map((t) => (
-            <li key={t.id} className={clsx("px-4 py-3 rail", BIZ[t.business].rail)}><div className="text-sm font-semibold">{t.title}</div><div className="whitespace-pre-line text-sm text-muted">{t.text}</div></li>
-          ))}</ul>
+          <ul className="card divide-y divide-line">{tpls.map((t) => <TemplateItem key={t.id} t={t} />)}</ul>
         </div>
       )}
     </div>

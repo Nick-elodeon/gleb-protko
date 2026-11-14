@@ -3,6 +3,11 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { Icon } from "@/components/ui";
+import { Dialog } from "@/components/ui/dialog";
+import { DateTimeField } from "@/components/ui/date-time-field";
+import { NotConnected } from "@/components/ui/not-connected";
+import { useToast } from "@/components/ui/toast";
+import { api, errorMessage } from "@/lib/api-client";
 
 type Field = { key: string; label: string; max: number; required?: boolean; multiline?: boolean };
 type Tpl = { id: string; title: string; photo: "required" | "optional" | "none"; fields: Field[] };
@@ -21,6 +26,7 @@ export function PostEditor(props: {
   outputs: Media[]; cover: string | null; sources: Media[]; templates: Tpl[];
   events: { id: string; type: string; message: string; actor: string; at: string }[];
   insights: { views: number; reach: number; saves: number; shares: number; likes: number; comments: number }[];
+  scheduledAt?: string | null; stuck?: boolean; aiReady?: boolean;
 }) {
   const { post } = props;
   const router = useRouter();
@@ -29,12 +35,16 @@ export function PostEditor(props: {
   const [tags, setTags] = useState(post.hashtags.join(" "));
   const [vo, setVo] = useState<VO>(post.videoOptions);
   const [instruction, setInstruction] = useState("");
-  const [when, setWhen] = useState("");
+  const [when, setWhen] = useState<string | null>(post.status === "draft" ? props.scheduledAt ?? null : null);
+  const toast = useToast();
+  const [delOpen, setDelOpen] = useState(false);
+  const [pubOpen, setPubOpen] = useState(false);
+  const [pubUrl, setPubUrl] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [active, setActive] = useState(0);
 
-  const working = ["generating", "publishing"].includes(post.status);
+  const working = ["generating", "publishing"].includes(post.status) && !props.stuck;
   useEffect(() => {
     if (!working) return;
     const t = setInterval(() => router.refresh(), 3000);
@@ -47,14 +57,14 @@ export function PostEditor(props: {
   const published = post.status === "published";
 
   async function call(label: string, method: string, body?: unknown, okText?: string) {
+    if (busy) return null;
     setBusy(label); setMsg(null);
-    const r = await fetch(`/api/posts/${post.id}`, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
-    const j = await r.json().catch(() => ({}));
-    setBusy(null);
-    if (!r.ok) { setMsg({ ok: false, text: j.error ?? "Ошибка" }); return null; }
-    if (okText) setMsg({ ok: true, text: okText });
-    router.refresh();
-    return j;
+    try {
+      const j = await api<Record<string, any>>(`/api/posts/${post.id}`, { method, body });
+      if (okText) setMsg({ ok: true, text: okText });
+      router.refresh();
+      return j;
+    } catch (e) { setMsg({ ok: false, text: errorMessage(e) }); return null; } finally { setBusy(null); }
   }
 
   async function save() {
@@ -64,7 +74,7 @@ export function PostEditor(props: {
     }, dirtyFrames ? "Сохранено, перерисовываю…" : "Сохранено");
   }
 
-  async function approve(w: "now" | "slot" | string) {
+  async function approve(w: string) {
     if (dirtyFrames || dirtyText) await save();
     const j = await call("approve", "POST", { action: "approve", when: w });
     if (j) setMsg({ ok: true, text: j.future ? `Запланировано на ${new Date(j.at).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" })}` : "Публикую…" });
@@ -78,23 +88,23 @@ export function PostEditor(props: {
     <div className="grid gap-6 lg:grid-cols-[minmax(0,420px)_1fr]">
       {/* ---------- preview */}
       <section className="space-y-3">
-        <div className={clsx("relative mx-auto overflow-hidden rounded-[28px] border-[6px] border-[#0F1B2D] bg-[#0F1B2D] shadow-xl", isStory ? "aspect-[9/16] w-full max-w-[340px]" : "aspect-[4/5] w-full max-w-[400px]")}>
+        <div className={clsx("relative mx-auto overflow-hidden rounded-[28px] border-[6px] border-ink bg-ink shadow-xl", isStory ? "aspect-[9/16] w-full max-w-[340px]" : "aspect-[4/5] w-full max-w-[400px]")}>
           {working && (
-            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-fjord/85 text-center text-white">
-              <div className="h-8 w-8 animate-spin rounded-full border-2 border-white/30 border-t-glacier" />
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-ink/85 text-center text-white">
+              <div className="h-8 w-8 animate-spin rounded-full border-2 border-white/30 border-t-polar-ice" />
               <div className="text-sm font-bold">{post.status === "publishing" ? "Публикую в Instagram…" : post.format === "reel" ? "Слушаю речь… Монтирую… Почти готово" : "Пишу текст и собираю макет…"}</div>
             </div>
           )}
           {images[active]?.kind === "image" && <img src={`/api/files/${images[active].key}`} alt="" className="h-full w-full object-cover" />}
           {images[active]?.kind === "video" && <video key={images[active].key} src={`/api/files/${images[active].key}`} controls playsInline className="h-full w-full bg-black object-contain" />}
-          {!images.length && !working && <div className="flex h-full items-center justify-center p-6 text-center text-sm text-ice-100">Превью появится после генерации</div>}
+          {!images.length && !working && <div className="flex h-full items-center justify-center p-6 text-center text-sm text-white/70">Превью появится после генерации</div>}
         </div>
         {images.length > 1 && (
           <div className="flex justify-center gap-1.5">
             {images.map((m, i) => (
               <button key={m.id} onClick={() => setActive(i)} aria-label={`Кадр ${i + 1}`}
                 className={clsx("h-14 w-10 overflow-hidden rounded-md border-2", i === active ? "border-primary" : "border-transparent opacity-70")}>
-                {m.kind === "image" ? <img src={`/api/files/${m.key}`} alt="" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center bg-fjord text-white"><Icon name="reel" className="h-4 w-4" /></div>}
+                {m.kind === "image" ? <img src={`/api/files/${m.key}`} alt="" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center bg-ink text-white"><Icon name="reel" className="h-4 w-4" /></div>}
               </button>
             ))}
           </div>
@@ -107,7 +117,7 @@ export function PostEditor(props: {
         {props.insights.length > 0 && (
           <div className="card grid grid-cols-3 gap-2 p-3 text-center text-xs">
             {[["Просмотры", "views"], ["Охват", "reach"], ["Сохр.", "saves"], ["Репосты", "shares"], ["Лайки", "likes"], ["Комм.", "comments"]].map(([l, k]) => (
-              <div key={k}><div className="num font-display text-base">{props.insights.reduce((s, i) => s + (i as Record<string, number>)[k], 0)}</div><div className="text-muted">{l}</div></div>
+              <div key={k}><div className="num text-base">{props.insights.reduce((s, i) => s + (i as Record<string, number>)[k], 0)}</div><div className="text-muted">{l}</div></div>
             ))}
           </div>
         )}
@@ -120,9 +130,9 @@ export function PostEditor(props: {
             <div className="flex flex-wrap gap-2">
               <button disabled={!!busy || working || !images.length} onClick={() => approve("now")} className="btn-primary">Опубликовать сейчас</button>
               <button disabled={!!busy || working || !images.length} onClick={() => approve("slot")} className="btn-ghost">В ближайший слот</button>
-              <div className="flex items-center gap-1.5">
-                <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="input w-auto py-2" aria-label="Дата и время" />
-                <button disabled={!when || !!busy || working} onClick={() => approve(new Date(when).toISOString())} className="btn-ghost">Запланировать</button>
+              <div className="flex items-start gap-1.5">
+                <DateTimeField value={when} onChange={setWhen} hint={false} className="w-[290px]" />
+                <button disabled={!when || !!busy || working} onClick={() => approve(when!)} className="btn-ghost">Запланировать</button>
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -134,11 +144,21 @@ export function PostEditor(props: {
           </div>
         )}
 
+        {props.stuck && (
+          <div className="space-y-2">
+            <NotConnected what={props.aiReady ? "Фоновая обработка (воркер)" : "AI-генерация"} manualAction="остановите задание и заполните текст и кадры ниже сами, затем скачайте файлы и опубликуйте вручную."
+              href={props.aiReady ? "/settings#integrations" : "/settings#integrations"} hrefLabel="Что подключить" />
+            <button type="button" disabled={!!busy} onClick={() => call("draft", "POST", { action: "to_draft" }, "Генерация остановлена: можно править вручную")} className="btn-primary">Остановить и править вручную</button>
+          </div>
+        )}
+        {!props.aiReady && !props.stuck && post.status === "draft" && <NotConnected what="AI-генерация" manualAction="впишите подпись и тексты кадров сами; файлы можно скачать и опубликовать вручную." />}
+
         <div className="card space-y-3 p-4">
           <div className="h2">Попросить AI переделать</div>
+          {!props.aiReady && <p className="text-xs text-muted">AI не подключён: переделка недоступна, правьте тексты вручную.</p>}
           <div className="flex gap-2">
             <input value={instruction} onChange={(e) => setInstruction(e.target.value)} className="input" placeholder="«Короче», «больше про сауну», «на русском», «сделай оффер на первый визит»…" />
-            <button disabled={!!busy || working} onClick={() => call("regen", "POST", { action: "regenerate", instruction }, "Переделываю…")} className="btn-ghost shrink-0">Переделать</button>
+            <button disabled={!!busy || working || !props.aiReady} onClick={() => call("regen", "POST", { action: "regenerate", instruction }, "Переделываю…")} className="btn-ghost shrink-0">Переделать</button>
           </div>
         </div>
 
@@ -165,7 +185,7 @@ export function PostEditor(props: {
             return (
               <div key={i} className="card space-y-3 p-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="chip bg-frost text-fjord">Кадр {i + 1}</span>
+                  <span className="chip bg-stone-2 text-ink">Кадр {i + 1}</span>
                   <select value={f.template} onChange={(e) => setFrames(frames.map((x, j) => (j === i ? { ...x, template: e.target.value } : x)))} className="input w-auto py-1.5">
                     {props.templates.map((tp) => <option key={tp.id} value={tp.id}>{tp.title}</option>)}
                   </select>
@@ -179,7 +199,7 @@ export function PostEditor(props: {
                     {props.sources.filter((s) => s.kind !== "audio").map((s) => (
                       <button key={s.id} onClick={() => setFrames(frames.map((x, j) => (j === i ? { ...x, assetId: s.id } : x)))}
                         className={clsx("h-14 w-11 overflow-hidden rounded-md border-2", f.assetId === s.id ? "border-primary" : "border-transparent")}>
-                        {s.kind === "image" ? <img src={`/api/files/${s.key}`} alt="" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center bg-fjord text-white"><Icon name="reel" className="h-4 w-4" /></div>}
+                        {s.kind === "image" ? <img src={`/api/files/${s.key}`} alt="" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center bg-ink text-white"><Icon name="reel" className="h-4 w-4" /></div>}
                       </button>
                     ))}
                   </div>
@@ -205,15 +225,47 @@ export function PostEditor(props: {
         </div>
 
         {(dirtyFrames || dirtyText) && !published && (
-          <div className="sticky bottom-20 z-20 flex items-center justify-between rounded-xl bg-fjord px-4 py-3 text-white shadow-lg md:bottom-4">
+          <div className="sticky bottom-20 z-20 flex items-center justify-between rounded-xl bg-ink px-4 py-3 text-white shadow-lg md:bottom-4">
             <span className="text-sm">Есть несохранённые изменения{dirtyFrames ? " — макет перерисуется" : ""}</span>
-            <button disabled={!!busy} onClick={save} className="rounded-[10px] bg-glacier px-4 py-2 text-sm font-bold text-fjord">Сохранить</button>
+            <button disabled={!!busy} onClick={save} className="rounded-[10px] bg-polar-ice px-4 py-2 text-sm font-bold text-ink">Сохранить</button>
           </div>
         )}
 
+        {(props.outputs.length > 0 || props.sources.length > 0) && (
+          <div className="card space-y-2 p-4">
+            <div className="h2">Файлы для ручной публикации</div>
+            <div className="flex flex-wrap gap-2">
+              {(props.outputs.length ? props.outputs : props.sources.filter((m) => m.kind !== "audio")).map((m, i) => (
+                <a key={m.id} href={`/api/files/${m.key}`} download className="btn-ghost min-h-[40px] text-sm"><Icon name="down" className="h-4 w-4" />{m.kind === "video" ? "Видео" : "Кадр"} {i + 1}</a>
+              ))}
+            </div>
+            <p className="text-xs text-muted">Скачайте файлы, опубликуйте в Instagram вручную и отметьте пост ниже.</p>
+          </div>
+        )}
+        {!published && post.status !== "publishing" && (
+          <div className="card space-y-2 p-4">
+            <div className="h2">Опубликовано вручную</div>
+            <p className="text-xs text-muted">Если вы выложили пост в Instagram сами, отметьте это: он попадёт в календарь как опубликованный.</p>
+            <button type="button" className="btn-ghost" onClick={() => setPubOpen(true)}>Отметить как опубликованный</button>
+          </div>
+        )}
+        {!["publishing", "published", "scheduled"].includes(post.status) && (
+          <div><button type="button" className="btn-danger" onClick={() => setDelOpen(true)}>Удалить пост</button></div>
+        )}
+        <Dialog open={pubOpen} onClose={() => setPubOpen(false)} title="Пост опубликован вручную?" description="Статус изменится на «Опубликован». Автопубликации в Instagram не будет."
+          footer={<><button type="button" className="btn-ghost" onClick={() => setPubOpen(false)}>Отмена</button><button type="button" className="btn-primary" disabled={!!busy} onClick={async () => { const r = await call("pub", "POST", { action: "mark_published", url: pubUrl.trim() }, "Отмечено: опубликован вручную"); if (r) setPubOpen(false); }}>Да, опубликован</button></>}>
+          <label className="label" htmlFor="pub-url">Ссылка на пост (по желанию)</label>
+          <input id="pub-url" className="input" inputMode="url" placeholder="https://www.instagram.com/p/..." value={pubUrl} onChange={(e) => setPubUrl(e.target.value)} data-autofocus />
+          {msg && !msg.ok && <p role="alert" className="mt-2 text-sm font-semibold text-bad">{msg.text}</p>}
+        </Dialog>
+        <Dialog open={delOpen} onClose={() => setDelOpen(false)} title="Удалить пост?" description="Пост и его история будут удалены без возможности восстановления."
+          footer={<><button type="button" className="btn-ghost" onClick={() => setDelOpen(false)}>Не удалять</button><button type="button" className="btn-danger" disabled={!!busy} onClick={async () => { setBusy("del"); try { await api(`/api/posts/${post.id}`, { method: "DELETE" }); toast.ok("Пост удалён"); router.push("/content/approvals"); } catch (e) { setMsg({ ok: false, text: errorMessage(e) }); setDelOpen(false); } finally { setBusy(null); } }}>Удалить</button></>}>
+          {null}
+        </Dialog>
+
         <details className="card p-4">
           <summary className="cursor-pointer text-sm font-bold">История и бриф</summary>
-          {post.brief && <p className="mt-3 whitespace-pre-line rounded-lg bg-frost p-3 text-sm">{post.brief}</p>}
+          {post.brief && <p className="mt-3 whitespace-pre-line rounded-lg bg-stone-2 p-3 text-sm">{post.brief}</p>}
           <ul className="mt-3 space-y-1.5 text-sm">
             {props.events.map((e) => (
               <li key={e.id} className="flex gap-3"><span className="num w-24 shrink-0 text-muted">{e.at}</span><span><b>{EVENT_TEXT[e.type] ?? e.type}</b>{e.message ? ` — ${e.message}` : ""} <span className="text-muted">· {e.actor}</span></span></li>

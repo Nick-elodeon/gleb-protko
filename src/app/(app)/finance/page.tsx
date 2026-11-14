@@ -1,11 +1,116 @@
-import { PageHeader } from "@/components/ui";
+import Link from "next/link";
+import { getSession } from "@/lib/auth";
+import { getScope } from "@/lib/scope";
+import { getSetting } from "@/lib/settings";
+import { fillTemplate } from "@/lib/crm/constants";
+import { debts, KIND_LABEL, METHOD_LABEL, monthBounds, paymentsInPeriod, revenueCents, shiftMonth, totalsByMethod } from "@/lib/finance";
+import { fmtMoney, sumCents } from "@/lib/money";
+import { fmtDateTime } from "@/components/ui/datetime";
+import { PageHeader, Empty, Pill } from "@/components/ui";
+import { DebtReminder } from "@/components/finance/debt-reminder";
+import type { Business } from "@/lib/db/schema";
 
-// Заглушка пакета 0: страницу заменит владелец раздела.
-export default function Page() {
+export const dynamic = "force-dynamic";
+const eur = (c: number) => fmtMoney(c, { decimals: "always" });
+const MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
+
+export default async function Finance({ searchParams }: { searchParams: Promise<{ month?: string; method?: string; kind?: string }> }) {
+  const [session, scope, sp] = await Promise.all([getSession(), getScope(), searchParams]);
+  if (!session || session.role === "viewer") return (
+    <div className="mx-auto max-w-xl py-16 text-center"><h1 className="h1">Финансы только для владельца и редактора</h1><p className="sub mt-2">У вашей учётной записи права на просмотр. Попросите владельца расширить доступ.</p></div>
+  );
+  const biz: Business | undefined = scope === "all" ? undefined : scope;
+  const { month, from, to } = monthBounds(sp.month);
+  const method = sp.method && sp.method in METHOD_LABEL ? sp.method : undefined;
+  const kind = sp.kind && sp.kind in KIND_LABEL ? sp.kind : undefined;
+  const [all, shown, debtRows, rule] = await Promise.all([
+    paymentsInPeriod({ from, to, business: biz, includeVoided: true }),
+    paymentsInPeriod({ from, to, business: biz, method, kind, includeVoided: true }),
+    biz === "polar" ? Promise.resolve([]) : debts(),
+    getSetting("rules"),
+  ]);
+  const [y, m] = month.split("-").map(Number);
+  const q = (patch: Record<string, string | undefined>) => {
+    const p = new URLSearchParams({ month, ...(method ? { method } : {}), ...(kind ? { kind } : {}), ...patch } as Record<string, string>);
+    for (const [k, v] of [...p.entries()]) if (!v) p.delete(k);
+    return `?${p.toString()}`;
+  };
+  const debtTotal = sumCents(debtRows.map((d) => d.debtCents));
+  const lateTotal = sumCents(debtRows.filter((d) => d.late).map((d) => d.debtCents));
+  const byMethod = totalsByMethod(shown);
+  const isOwner = session.role === "owner";
+  const exportBiz = biz ? `&business=${biz}` : "";
   return (
-    <div className="mx-auto max-w-3xl">
-      <PageHeader title="Финансы" />
-      <div className="card px-5 py-8 text-center text-sm text-muted">Раздел в разработке</div>
+    <div className="mx-auto max-w-[1100px] space-y-8">
+      <PageHeader title="Финансы" sub="Деньги считаются по журналу платежей: сколько получено и кто должен." />
+      <section aria-label="Итоги" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="card p-4"><div className="text-xs text-muted">Получено за {MONTHS[m - 1]} {y}</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px]">{eur(revenueCents(all))}</div><div className="text-xs text-muted">платежей: {all.filter((p) => !p.voidedAt).length}</div></div>
+        {biz !== "polar" && <div className="card p-4"><div className="text-xs text-muted">Должны нам</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px] text-warn">{eur(debtTotal)}</div><div className="text-xs text-muted">заказов с остатком: {debtRows.length}</div></div>}
+        {biz !== "polar" && <div className="card p-4"><div className="text-xs text-muted">Из них заказ уже готов</div><div className={"num mt-1 text-[19px] font-bold sm:text-[24px] " + (lateTotal > 0 ? "text-bad" : "")}>{eur(lateTotal)}</div><div className="text-xs text-muted">этап «Готово» и дальше</div></div>}
+        <div className="card p-4"><div className="text-xs text-muted">По способам</div><div className="mt-1 space-y-0.5 text-sm">{totalsByMethod(all).length ? totalsByMethod(all).map((t) => <div key={t.method} className="flex flex-wrap justify-between gap-x-2"><span className="text-muted">{t.label}</span><span className="num font-semibold">{eur(t.cents)}</span></div>) : <span className="text-muted">Платежей нет</span>}</div></div>
+      </section>
+
+      {biz !== "polar" && (
+        <section aria-labelledby="debt-h">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2 id="debt-h" className="text-lg font-semibold">Должны нам</h2>{isOwner && debtRows.length > 0 && <a className="text-sm font-semibold text-primary" href="/api/finance/export?kind=debts">Скачать CSV</a>}</div>
+          {debtRows.length === 0 ? <Empty title="Долгов нет" text="Все заказы с суммой оплачены полностью." /> : (
+            <ul className="card divide-y divide-line">
+              {debtRows.map((d) => (
+                <li key={d.orderId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+                  <Link href={`/orders/${d.orderId}`} className="min-w-0 flex-1 basis-56 hover:text-primary">
+                    <span className="block truncate text-sm font-semibold">№{d.number} {d.name}</span>
+                    <span className="block text-xs text-muted">{d.stageLabel}{d.late && <> · <span className="font-semibold text-bad">заказ готов, оплаты нет</span></>} · заказу {d.ageDays} дн</span>
+                  </Link>
+                  <div className="text-right text-xs text-muted"><div>сумма <span className="num">{eur(d.totalCents)}</span></div><div>оплачено <span className="num">{eur(d.paidCents)}</span></div></div>
+                  <div className="num w-28 text-right text-[17px] font-bold text-warn">{eur(d.debtCents)}</div>
+                  <DebtReminder name={d.name} phone={d.phone} number={d.number}
+                    text={fillTemplate(rule.debt.text, { имя: d.name.split(" ")[0], номер: d.number, сумма: eur(d.debtCents) })} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      <section aria-labelledby="pay-h">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 id="pay-h" className="text-lg font-semibold">Платежи за период</h2>
+          <div className="flex items-center gap-1">
+            <Link className="btn-ghost min-h-[36px] px-3" href={q({ month: shiftMonth(month, -1) })} aria-label="Предыдущий месяц">←</Link>
+            <span className="w-36 text-center text-sm font-semibold first-letter:uppercase">{MONTHS[m - 1]} {y}</span>
+            <Link className="btn-ghost min-h-[36px] px-3" href={q({ month: shiftMonth(month, 1) })} aria-label="Следующий месяц">→</Link>
+          </div>
+        </div>
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted">Способ:</span>
+          <Link className={chip(!method)} href={q({ method: undefined })}>Все</Link>
+          {Object.entries(METHOD_LABEL).map(([k, l]) => <Link key={k} className={chip(method === k)} href={q({ method: k })}>{l}</Link>)}
+          <span className="ml-2 text-muted">Вид:</span>
+          <Link className={chip(!kind)} href={q({ kind: undefined })}>Все</Link>
+          {Object.entries(KIND_LABEL).map(([k, l]) => <Link key={k} className={chip(kind === k)} href={q({ kind: k })}>{l}</Link>)}
+          {isOwner && <a className="ml-auto font-semibold text-primary" href={`/api/finance/export?kind=payments&month=${month}${exportBiz}`}>Скачать CSV</a>}
+        </div>
+        {shown.length === 0 ? <Empty title="Платежей за период нет" text="Платежи появляются, когда вы принимаете оплату в заказе." /> : (
+          <>
+            <ul className="card divide-y divide-line">
+              {shown.map((p) => (
+                <li key={p.id} className={"flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-sm " + (p.voidedAt ? "bg-stone/60 text-muted" : "")}>
+                  <span className="num w-32 text-xs text-muted">{fmtDateTime(p.paidAt, { year: true })}</span>
+                  <span className="min-w-0 flex-1 basis-48">
+                    {p.orderId ? <Link className="font-semibold hover:text-primary" href={`/orders/${p.orderId}`}>№{p.orderNumber} {p.name}</Link> : <Link className="font-semibold hover:text-primary" href={`/crm/contacts/${p.contactId}`}>{p.name}</Link>}
+                    <span className="block text-xs text-muted">{KIND_LABEL[p.kind] ?? p.kind}, {(METHOD_LABEL[p.method] ?? p.method).toLowerCase()}{p.note && ` · ${p.note}`}{p.voidedAt && ` · отменён: ${p.voidReason}`}</span>
+                  </span>
+                  {p.voidedAt && <Pill tone="neutral">отменён</Pill>}
+                  <span className={"num w-28 text-right font-semibold " + (p.voidedAt ? "line-through" : p.amountCents < 0 ? "text-bad" : "")}>{eur(p.amountCents)}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-right text-sm text-muted">Итого по выбранным: <span className="num font-semibold text-ink">{eur(revenueCents(shown))}</span>{byMethod.length > 0 && <> ({byMethod.map((t) => `${t.label.toLowerCase()} ${eur(t.cents)}`).join(", ")})</>}</p>
+          </>
+        )}
+      </section>
     </div>
   );
 }
+
+const chip = (on: boolean) => "rounded-full border px-3 py-1 text-[13px] font-medium " + (on ? "border-primary bg-primary/[0.08] text-primary" : "border-line text-muted hover:bg-stone");

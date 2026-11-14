@@ -1,33 +1,50 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
-import { api } from "@/components/crm/forms";
+import { api, errorMessage } from "@/lib/api-client";
+import { useToast } from "@/components/ui/toast";
+import { DateTimeField } from "@/components/ui/date-time-field";
+import { ContactLink } from "@/components/ui/contact-link";
+import { fmtMoney } from "@/lib/money";
+import type { OrderItem } from "@/lib/db/schema";
 import { useStageDialog } from "./stage-dialog";
+import { ItemsFields, itemsTotalCents } from "./items-editor";
+import { MoneyInput } from "./money-input";
+import { useDraft, useOnline } from "./use-draft";
 
 export function OrderStepper({ id, stages, current }: { id: string; stages: { key: string; label: string }[]; current: string }) {
   const router = useRouter();
+  const toast = useToast();
   const { ask, dialog } = useStageDialog();
-  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const idx = stages.findIndex((s) => s.key === current);
+  const patch = (body: Record<string, unknown>) => api(`/api/orders/${id}`, { method: "PATCH", body });
   const go = async (s: { key: string; label: string }) => {
-    if (s.key === current) return;
+    if (s.key === current || busyRef.current) return;
     const extra = await ask(id, s.key, s.label);
     if (extra === null) return;
+    busyRef.current = true; setBusy(true);
     try {
-      const r = await api(`/api/orders/${id}`, "PATCH", { stage: s.key, ...extra }) as { sent?: { ok: boolean; error?: string } | null };
-      setErr(r.sent && !r.sent.ok ? `Этап сменён, но сообщение не доставлено: ${r.sent.error}` : null);
+      const r = await patch({ stage: s.key, ...extra }) as { sent?: { ok: boolean; error?: string } | null };
+      if (r.sent && !r.sent.ok) toast.show({ text: `Этап сменён, но сообщение не доставлено: ${r.sent.error ?? "канал не отвечает"}. Отправьте текст вручную.`, tone: "bad" });
+      else if (s.key === "cancelled") {
+        const prev = current;
+        toast.show({ text: "Заказ отменён", tone: "info", action: { label: "Вернуть", onClick: async () => { try { await patch({ stage: prev }); toast.ok("Заказ возвращён"); router.refresh(); } catch (e) { toast.error(e); } } } });
+      } else toast.ok(`Этап: «${s.label}»`);
       router.refresh();
-    } catch (e) { setErr((e as Error).message); }
+    } catch (e) { toast.error(e); }
+    finally { busyRef.current = false; setBusy(false); }
   };
-  const next = stages[idx + 1];
+  const next = idx >= 0 ? stages[idx + 1] : undefined;
   return (
     <div>
-      <ol className="flex overflow-x-auto rounded-xl border border-line bg-white">
+      <ol className="flex overflow-x-auto rounded-xl border border-line bg-white" aria-label="Этапы заказа">
         {stages.map((s, i) => (
           <li key={s.key} className="min-w-[110px] flex-1">
-            <button onClick={() => go(s)} aria-current={i === idx ? "step" : undefined}
-              className={clsx("h-full w-full border-r border-line px-3 py-2.5 text-left text-[13px] font-semibold last:border-r-0",
+            <button disabled={busy} onClick={() => go(s)} aria-current={i === idx ? "step" : undefined}
+              className={clsx("h-full min-h-[44px] w-full border-r border-line px-3 py-2.5 text-left text-[13px] font-semibold last:border-r-0",
                 i < idx && "bg-primary/[0.07]", i === idx && "bg-primary text-white", i > idx && "text-muted hover:bg-stone")}>
               <span className="num mr-1.5 opacity-60">{i + 1}</span>{s.label}
             </button>
@@ -35,70 +52,144 @@ export function OrderStepper({ id, stages, current }: { id: string; stages: { ke
         ))}
       </ol>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {next && <button className="btn-primary" onClick={() => go(next)}>Дальше: {next.label}</button>}
-        {current !== "cancelled" && current !== "done" && <button className="btn-quiet text-bad" onClick={() => go({ key: "cancelled", label: "Отменён" })}>Отменить заказ</button>}
-        {err && <span className="text-sm text-bad">{err}</span>}
+        {next && current !== "cancelled" && <button className="btn-primary" disabled={busy} onClick={() => go(next)}>Дальше: {next.label}</button>}
+        {current === "cancelled" && <button className="btn-primary" disabled={busy} onClick={() => go(stages[0])}>Вернуть заказ в работу</button>}
+        {current !== "cancelled" && current !== "done" && <button className="btn-quiet text-bad" disabled={busy} onClick={() => go({ key: "cancelled", label: "Отменён" })}>Отменить заказ</button>}
       </div>
       {dialog}
     </div>
   );
 }
 
-const toLocal = (d: string | null) => (d ? new Date(new Date(d).getTime() - new Date(d).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
+type Fields = { address: string; note: string; total: number; measureAt: string | null; pickupAt: string | null; dueAt: string | null; deliveryAt: string | null; assigneeId: string; fabricStatus: string };
 
-export function OrderFields({ id, o }: { id: string; o: { address: string; note: string; total: number; /** ignored: paid/prepaid come from the payments journal */ prepaid?: number; paid?: number; measureAt: string | null; pickupAt: string | null; dueAt: string | null; deliveryAt: string | null; kind: string } }) {
+export function OrderFields({ id, o, users, fabricStatuses, phone, completedAt, totalLocked }: {
+  id: string;
+  o: { address: string; note: string; total: number; measureAt: string | null; pickupAt: string | null; dueAt: string | null; deliveryAt: string | null; kind: string; assigneeId: string | null; fabricStatus: string | null };
+  users: { id: string; name: string }[]; fabricStatuses: { key: string; label: string }[]; phone: string | null; completedAt: string | null;
+  /** Сумма берётся из принятого КП: поле только для чтения. */
+  totalLocked: boolean;
+}) {
   const router = useRouter();
-  const [f, setF] = useState({ ...o, measureAt: toLocal(o.measureAt), pickupAt: toLocal(o.pickupAt), dueAt: toLocal(o.dueAt), deliveryAt: toLocal(o.deliveryAt) });
-  const [state, setState] = useState("");
-  const iso = (v: string) => (v ? new Date(v).toISOString() : null);
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.type === "number" ? Number(e.target.value) : e.target.value });
+  const toast = useToast();
+  const online = useOnline();
+  const draft = useDraft<Fields>(`order-fields:${id}`);
+  const initial: Fields = useMemo(() => ({ address: o.address, note: o.note, total: o.total, measureAt: o.measureAt, pickupAt: o.pickupAt, dueAt: o.dueAt, deliveryAt: o.deliveryAt, assigneeId: o.assigneeId ?? "", fabricStatus: o.fabricStatus ?? "" }), [o]);
+  const [f, setF] = useState<Fields>(initial);
+  const [saved, setSaved] = useState<Fields>(initial);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [restored, setRestored] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [totalRaw, setTotalRaw] = useState<number | undefined>(o.total);
+  const dirty = JSON.stringify(f) !== JSON.stringify(saved);
+  useEffect(() => { const d = draft.load(); if (d && JSON.stringify(d) !== JSON.stringify(initial)) { setF(d); setTotalRaw(d.total); setRestored(true); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { if (dirty) draft.save(f); }, [f, dirty, draft]);
+  const firstRun = useRef(true);
+  useEffect(() => { // после router.refresh пришли новые данные сервера (например, сумма из КП)
+    if (firstRun.current) { firstRun.current = false; return; }
+    if (!dirty) { setF(initial); setSaved(initial); setTotalRaw(initial.total); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initial]);
+  useEffect(() => {
+    if (!dirty) return;
+    const h = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener("beforeunload", h);
+    return () => window.removeEventListener("beforeunload", h);
+  }, [dirty]);
+
+  const set = <K extends keyof Fields>(k: K, v: Fields[K]) => setF((x) => ({ ...x, [k]: v }));
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busyRef.current) return;
+    busyRef.current = true; setBusy(true); setFailed(null);
+    try {
+      await api(`/api/orders/${id}`, { method: "PATCH", body: {
+        address: f.address, note: f.note, ...(totalLocked ? {} : { total: f.total }),
+        measureAt: f.measureAt, pickupAt: f.pickupAt, dueAt: f.dueAt, deliveryAt: f.deliveryAt,
+        assigneeId: f.assigneeId || null, fabricStatus: f.fabricStatus || null,
+      } });
+      setSaved(f); draft.clear(); setRestored(false);
+      toast.ok("Заказ сохранён");
+      router.refresh();
+    } catch (x) { setFailed(errorMessage(x)); }
+    finally { busyRef.current = false; setBusy(false); }
+  };
   return (
-    <form className="grid gap-3 sm:grid-cols-2" onSubmit={async (e) => {
-      e.preventDefault(); setState("…");
-      try {
-        await api(`/api/orders/${id}`, "PATCH", { address: f.address, note: f.note, total: f.total,
-          measureAt: iso(f.measureAt), pickupAt: iso(f.pickupAt), dueAt: iso(f.dueAt), deliveryAt: iso(f.deliveryAt) });
-        setState("Сохранено"); router.refresh();
-      } catch (x) { setState((x as Error).message); }
-    }}>
-      <label className="sm:col-span-2"><span className="label">Адрес</span><input className="input" value={f.address} onChange={set("address")} /></label>
+    <form className="grid gap-3 sm:grid-cols-2" onSubmit={submit}>
+      {restored && <p className="flex flex-wrap items-center gap-2 rounded-lg bg-warn/10 px-3 py-2 text-sm sm:col-span-2">Восстановлен несохранённый ввод. <button type="button" className="font-semibold text-primary" onClick={() => { setF(saved); setTotalRaw(saved.total); draft.clear(); setRestored(false); }}>Отбросить</button></p>}
+      <div className="sm:col-span-2">
+        <label><span className="label">Адрес</span><input className="input" value={f.address} maxLength={300} onChange={(e) => set("address", e.target.value)} /></label>
+        <div className="mt-1 flex flex-wrap gap-x-4"><ContactLink kind="map" value={f.address} label="Открыть на карте" />{phone && <ContactLink kind="tel" value={phone} label={`Позвонить ${phone}`} />}</div>
+      </div>
       {o.kind === "sewing"
-        ? <label><span className="label">Замер</span><input type="datetime-local" className="input" value={f.measureAt} onChange={set("measureAt")} /></label>
-        : <label><span className="label">Забор штор</span><input type="datetime-local" className="input" value={f.pickupAt} onChange={set("pickupAt")} /></label>}
-      <label><span className="label">Готовность</span><input type="datetime-local" className="input" value={f.dueAt} onChange={set("dueAt")} /></label>
-      <label><span className="label">Доставка и монтаж</span><input type="datetime-local" className="input" value={f.deliveryAt} onChange={set("deliveryAt")} /></label>
-      <label><span className="label">Сумма, €</span><input type="number" min={0} className="input num" value={f.total} onChange={set("total")} /></label>
-      <label className="sm:col-span-2"><span className="label">Заметка для мастерской</span><textarea rows={3} className="input" value={f.note} onChange={set("note")} /></label>
-      <div className="flex items-center gap-3 sm:col-span-2"><button className="btn-primary">Сохранить</button><span className="text-sm text-muted">{state}</span></div>
+        ? <DateTimeField label="Замер" value={f.measureAt} onChange={(v) => set("measureAt", v)} />
+        : <DateTimeField label="Забор штор" value={f.pickupAt} onChange={(v) => set("pickupAt", v)} />}
+      <DateTimeField label="Готовность" value={f.dueAt} onChange={(v) => set("dueAt", v)} />
+      <DateTimeField label="Доставка и монтаж" value={f.deliveryAt} onChange={(v) => set("deliveryAt", v)} />
+      <label><span className="label">Исполнитель</span>
+        <select className="input" value={f.assigneeId} onChange={(e) => set("assigneeId", e.target.value)}>
+          <option value="">Не назначен</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+        </select>
+      </label>
+      {o.kind === "sewing" && (
+        <label><span className="label">Ткань</span>
+          <select className="input" value={f.fabricStatus} onChange={(e) => set("fabricStatus", e.target.value)}>
+            <option value="">Статус не указан</option>{fabricStatuses.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+          </select>
+        </label>
+      )}
+      <div>
+        <span className="label">Сумма заказа, €</span>
+        {totalLocked
+          ? <><div className="input num bg-stone text-muted" aria-readonly>{fmtMoney(Math.round(o.total * 100), { decimals: "always" })}</div><p className="mt-1 text-xs text-muted">Берётся из принятого КП. Изменить цену можно новой версией КП.</p></>
+          : <MoneyInput aria-label="Сумма заказа, €" value={totalRaw} onValue={(v) => { setTotalRaw(v); set("total", v ?? 0); }} />}
+      </div>
+      {completedAt && <div><span className="label">Закрыт</span><div className="input bg-stone text-muted" aria-readonly>{completedAt}</div></div>}
+      <label className="sm:col-span-2"><span className="label">Заметка для мастерской</span><textarea rows={3} className="input" value={f.note} maxLength={2000} onChange={(e) => set("note", e.target.value)} /></label>
+      {(failed || !online) && <div role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm text-bad sm:col-span-2">Не сохранено: {failed ?? "нет сети"}. Введённое осталось в этом браузере: нажмите «Сохранить» ещё раз, когда связь появится.</div>}
+      <div className="flex items-center gap-3 sm:col-span-2"><button className="btn-primary" disabled={busy || !dirty}>{busy ? "Сохраняю…" : "Сохранить"}</button><span className="text-sm text-muted">{dirty ? "Есть несохранённые изменения" : "Всё сохранено"}</span></div>
     </form>
   );
 }
 
-type Item = { room: string; windows: number; widthCm?: number; heightCm?: number; fabric?: string; kind: string; price?: number };
+type NewDraft = { kind: "cleaning" | "sewing"; c: { name: string; phone: string }; address: string; when: string | null; items: OrderItem[]; note: string };
 
 export function NewOrderForm({ contact, dealId }: { contact: { id: string; name: string; address: string | null } | null; dealId: string | null }) {
   const router = useRouter();
+  const toast = useToast();
+  const draft = useDraft<NewDraft>(`new-order:${contact?.id ?? "none"}`);
   const [kind, setKind] = useState<"cleaning" | "sewing">("cleaning");
   const [c, setC] = useState({ name: "", phone: "" });
   const [address, setAddress] = useState(contact?.address ?? "");
-  const [when, setWhen] = useState("");
-  const [items, setItems] = useState<Item[]>([{ room: "Гостиная", windows: 1, kind: "Портьеры" }]);
+  const [when, setWhen] = useState<string | null>(null);
+  const [items, setItems] = useState<OrderItem[]>([{ room: "Гостиная", windows: 1, kind: "Портьеры" }]);
   const [note, setNote] = useState("");
   const [err, setErr] = useState<string | null>(null);
-  const total = items.reduce((s, i) => s + (i.price ?? 0), 0);
-  const upd = (i: number, patch: Partial<Item>) => setItems(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [restored, setRestored] = useState(false);
+  useEffect(() => { const d = draft.load(); if (d) { setKind(d.kind); setC(d.c); setAddress(d.address); setWhen(d.when); setItems(d.items); setNote(d.note); setRestored(true); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { draft.save({ kind, c, address, when, items, note }); }, [kind, c, address, when, items, note, draft]);
+  const total = itemsTotalCents(items);
   return (
     <form className="space-y-6" onSubmit={async (e) => {
-      e.preventDefault(); setErr(null);
+      e.preventDefault();
+      if (busyRef.current) return; // двойной клик: второй заказ не создаётся
+      if (!contact && !c.name.trim()) { setErr("Укажите имя клиента"); return; }
+      busyRef.current = true; setBusy(true); setErr(null);
       try {
-        const r = await api("/api/orders", "POST", {
-          kind, contactId: contact?.id, contact: contact ? undefined : { name: c.name, phone: c.phone || undefined },
-          address, items, total, note, dealId,
-          ...(when ? (kind === "sewing" ? { measureAt: new Date(when).toISOString() } : { pickupAt: new Date(when).toISOString() }) : {}),
-        }) as { order: { id: string } };
+        const list = items.filter((i) => i.room.trim() || i.kind.trim() || i.price).map((i) => ({ ...i, room: i.room.trim(), kind: i.kind.trim() }));
+        const r = await api<{ order: { id: string } }>("/api/orders", { method: "POST", body: {
+          kind, contactId: contact?.id, contact: contact ? undefined : { name: c.name.trim(), phone: c.phone.trim() || undefined },
+          address, items: list, total: itemsTotalCents(list) / 100, note, dealId,
+          ...(when ? (kind === "sewing" ? { measureAt: when } : { pickupAt: when }) : {}),
+        } });
+        draft.clear();
         router.push(`/orders/${r.order.id}`);
-      } catch (x) { setErr((x as Error).message); }
+      } catch (x) { setErr(errorMessage(x)); toast.error(x); busyRef.current = false; setBusy(false); }
     }}>
+      {restored && <p className="flex flex-wrap items-center gap-2 rounded-lg bg-warn/10 px-3 py-2 text-sm">Восстановлен несохранённый черновик заказа. <button type="button" className="font-semibold text-primary" onClick={() => { draft.clear(); location.reload(); }}>Начать заново</button></p>}
       <fieldset className="card p-4">
         <legend className="sr-only">Тип заказа</legend>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -112,33 +203,21 @@ export function NewOrderForm({ contact, dealId }: { contact: { id: string; name:
       </fieldset>
       <section className="card grid gap-3 p-4 sm:grid-cols-2">
         <h2 className="h2 sm:col-span-2">Клиент и выезд</h2>
-        {contact ? <div className="sm:col-span-2 text-sm">Клиент: <span className="font-semibold">{contact.name}</span></div> : (<>
-          <label><span className="label">Имя</span><input required className="input" value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} /></label>
-          <label><span className="label">Телефон</span><input className="input" inputMode="tel" placeholder="+371" value={c.phone} onChange={(e) => setC({ ...c, phone: e.target.value })} /></label>
+        {contact ? <div className="text-sm sm:col-span-2">Клиент: <span className="font-semibold">{contact.name}</span></div> : (<>
+          <label><span className="label">Имя</span><input required className="input" maxLength={120} value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} /></label>
+          <label><span className="label">Телефон</span><input className="input" inputMode="tel" maxLength={30} placeholder="+371" value={c.phone} onChange={(e) => setC({ ...c, phone: e.target.value })} /></label>
         </>)}
-        <label className="sm:col-span-2"><span className="label">Адрес</span><input required className="input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Улица, дом, квартира, город" /></label>
-        <label><span className="label">{kind === "sewing" ? "Дата замера" : "Дата забора"}</span><input type="datetime-local" className="input" value={when} onChange={(e) => setWhen(e.target.value)} /></label>
+        <label className="sm:col-span-2"><span className="label">Адрес</span><input required className="input" maxLength={300} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Улица, дом, квартира, город" /></label>
+        <DateTimeField label={kind === "sewing" ? "Дата и время замера" : "Дата и время забора"} value={when} onChange={setWhen} />
       </section>
       <section className="card p-4">
-        <div className="mb-3 flex items-center justify-between"><h2 className="h2">Позиции</h2><span className="text-sm text-muted">Итого <span className="num font-semibold text-ink">{total} €</span></span></div>
-        <div className="space-y-2">
-          {items.map((it, i) => (
-            <div key={i} className="grid grid-cols-2 gap-2 rounded-lg bg-stone p-2 sm:grid-cols-[1.2fr_70px_1fr_90px_90px_100px_32px]">
-              <input aria-label="Комната" className="input py-1.5" value={it.room} onChange={(e) => upd(i, { room: e.target.value })} />
-              <input aria-label="Окон" type="number" min={1} className="input num py-1.5" value={it.windows} onChange={(e) => upd(i, { windows: Number(e.target.value) })} />
-              <input aria-label="Что" className="input py-1.5" value={it.kind} onChange={(e) => upd(i, { kind: e.target.value })} placeholder="Портьеры, тюль, римские" />
-              <input aria-label="Ширина, см" type="number" className="input num py-1.5" placeholder="Ш, см" value={it.widthCm ?? ""} onChange={(e) => upd(i, { widthCm: Number(e.target.value) || undefined })} />
-              <input aria-label="Высота, см" type="number" className="input num py-1.5" placeholder="В, см" value={it.heightCm ?? ""} onChange={(e) => upd(i, { heightCm: Number(e.target.value) || undefined })} />
-              <input aria-label="Цена, €" type="number" className="input num py-1.5" placeholder="€" value={it.price ?? ""} onChange={(e) => upd(i, { price: Number(e.target.value) || undefined })} />
-              <button type="button" aria-label="Удалить позицию" className="btn-quiet px-1" onClick={() => setItems(items.filter((_, j) => j !== i))}>×</button>
-            </div>
-          ))}
-        </div>
-        <button type="button" className="btn-quiet mt-2" onClick={() => setItems([...items, { room: "", windows: 1, kind: "" }])}>Добавить позицию</button>
-        <label className="mt-4 block"><span className="label">Заметка</span><textarea rows={2} className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ткань, пятна, особенности монтажа" /></label>
+        <div className="mb-3 flex items-center justify-between"><h2 className="h2">Позиции</h2><span className="text-sm text-muted">Итого <span className="num font-semibold text-ink">{fmtMoney(total, { decimals: "auto" })}</span></span></div>
+        <ItemsFields items={items} onChange={setItems} />
+        <label className="mt-4 block"><span className="label">Заметка</span><textarea rows={2} className="input" maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ткань, пятна, особенности монтажа" /></label>
       </section>
-      {err && <p className="text-sm text-bad">{err}</p>}
-      <div className="flex gap-2"><button className="btn-primary">Создать заказ</button><a href="/orders" className="btn-quiet">Отмена</a></div>
+      {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+      <div className="flex gap-2"><button className="btn-primary" disabled={busy}>{busy ? "Создаю…" : "Создать заказ"}</button><a href="/orders" className="btn-quiet">Отмена</a></div>
     </form>
   );
 }
+

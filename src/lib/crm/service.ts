@@ -1,22 +1,25 @@
-import { and, desc, eq, ilike, inArray, isNull, lt, or, sql, gte } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, or, sql, gte } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { Business, Contact, Conversation, Order, Segment } from "../db/schema";
-import { sendOut, ChannelError } from "./channels";
-import { claim } from "./claims";
-import { ORDER_STAGE_LABEL, ORDER_STAGE_MESSAGE, fillTemplate, stageLabel } from "./constants";
+import { sendOut, ChannelError, channelConfigured } from "./channels";
+import { claim, unclaim } from "./claims";
+import { ORDER_STAGES, ORDER_STAGE_LABEL, ORDER_STAGE_MESSAGE, ORDER_KIND_LABEL, fillTemplate, stageLabel } from "./constants";
 import { fmt } from "../format";
+import { emit } from "./events";
+import { NotFound, UserError } from "./errors";
+import { logActivity } from "./activity";
+import { createAutoTask, completeByRefKey, newLeadTask } from "./tasks";
+import { foldLike, digitsOnly } from "./search";
+import { getSetting } from "../settings";
 
 type Channel = Conversation["channel"];
 const now = () => new Date();
 
-export class NotFound extends Error {}
+export { NotFound, UserError, logActivity };
 
-// ------------------------------------------------------------------ activity
-
-export async function logActivity(contactId: string, kind: string, text: string, opts: { business?: Business | null; ref?: string; actor?: string } = {}) {
-  await db().insert(schema.activities).values({ contactId, kind, text, business: opts.business ?? null, ref: opts.ref ?? null, actor: opts.actor ?? "system" });
-  await db().update(schema.contacts).set({ lastActivityAt: now() }).where(eq(schema.contacts.id, contactId));
-}
+/** Conversations created by hand ("ручной диалог") have no provider thread: nothing can be sent through them. */
+export const MANUAL_PREFIX = "manual:";
+export const isManualConversation = (c: Pick<Conversation, "externalId">) => c.externalId.startsWith(MANUAL_PREFIX);
 
 // ------------------------------------------------------------------ contacts
 
@@ -29,6 +32,32 @@ export function normalizePhone(p?: string | null) {
   if (d.startsWith("+")) return d;
   if (d.length === 8) return `+371${d}`; // Latvian local number
   return `+${d}`;
+}
+
+/** A human-readable problem with a typed phone number, or null when it is fine (or empty). */
+export function phoneProblem(p?: string | null): string | null {
+  if (!p || !p.trim()) return null;
+  if (/[^\d\s+()\-.]/.test(p)) return "Телефон: допустимы только цифры, пробелы, «+», скобки и дефисы";
+  const d = p.replace(/\D/g, "");
+  if (d.length < 8) return "Телефон слишком короткий: для Латвии нужно 8 цифр или номер с кодом страны";
+  if (d.length > 15) return "Телефон слишком длинный: не больше 15 цифр";
+  return null;
+}
+
+/** Existing contacts that look like the same person (same phone, email or Instagram), for the "already in the base" warning. */
+export async function findDuplicates(hint: ContactHint & { excludeId?: string }, limit = 3): Promise<Pick<Contact, "id" | "name" | "phone" | "email" | "igUsername" | "businesses">[]> {
+  const c = schema.contacts;
+  const phone = normalizePhone(hint.phone);
+  const email = hint.email?.trim().toLowerCase() || null;
+  const ig = hint.igUsername?.replace(/^@/, "").trim().toLowerCase() || null;
+  const conds = [
+    phone ? eq(c.phone, phone) : undefined, email ? eq(c.email, email) : undefined,
+    ig ? sql`lower(${c.igUsername}) = ${ig}` : undefined, hint.igUserId ? eq(c.igUserId, hint.igUserId) : undefined,
+  ].filter(Boolean);
+  if (!conds.length) return [];
+  const rows = await db().select({ id: c.id, name: c.name, phone: c.phone, email: c.email, igUsername: c.igUsername, businesses: c.businesses })
+    .from(c).where(or(...conds)).limit(limit + 1);
+  return rows.filter((r) => r.id !== hint.excludeId).slice(0, limit);
 }
 
 /** Match by strongest identifier (IG id, Telegram id, phone, email), else create. */
@@ -87,6 +116,7 @@ export async function ingestInbound(p: {
   }
   const contact = await findOrCreateContact(p.business, p.channel, p.contact);
   const cv = schema.conversations;
+  const [existing] = await db().select({ id: cv.id }).from(cv).where(and(eq(cv.channel, p.channel), eq(cv.externalId, p.threadId), eq(cv.business, p.business)));
   const preview = (p.text || (p.attachments?.length ? "Вложение" : "")).slice(0, 140);
   const [conv] = await db().insert(cv).values({
     business: p.business, channel: p.channel, externalId: p.threadId, contactId: contact.id,
@@ -105,6 +135,8 @@ export async function ingestInbound(p: {
     externalId: p.externalMessageId ?? null, createdAt: at, delivery: "delivered",
   }).onConflictDoNothing().returning();
   await db().update(schema.contacts).set({ lastActivityAt: at }).where(eq(schema.contacts.id, contact.id));
+  // Rule «новая заявка»: first message of a new dialog gets a call-back task (rules are tuned in Settings).
+  if (!existing) await newLeadTask({ conversationId: conv.id, contactId: contact.id, contactName: contact.name, business: p.business, at }).catch((e) => console.error("[rules] new_lead", e));
   return { duplicate: false as const, conversation: conv, message: msg, contact };
 }
 
@@ -112,37 +144,86 @@ export async function getConversation(id: string) {
   const [conv] = await db().select().from(schema.conversations).where(eq(schema.conversations.id, id));
   if (!conv) throw new NotFound("Диалог не найден");
   const [contact] = await db().select().from(schema.contacts).where(eq(schema.contacts.id, conv.contactId));
+  if (!contact) throw new NotFound("Клиент этого диалога удалён");
   return { conv, contact };
 }
 
-/** Send a reply (or save an internal note). The message is stored even if delivery fails. */
-export async function sendMessage(conversationId: string, text: string, opts: { authorId?: string | null; note?: boolean; actor?: string } = {}) {
+/**
+ * Send a reply (or save an internal note). The message is stored even if delivery fails.
+ *  - `manual: true` — the person sent the text themselves (WhatsApp app, phone): stored as «отправлено вручную»;
+ *  - a person's reply through a channel that is not connected is refused with a clear text (nothing is stored);
+ *  - a failed delivery never clears «ждёт ответа» (the client got nothing).
+ */
+export async function sendMessage(conversationId: string, text: string, opts: { authorId?: string | null; note?: boolean; actor?: string; manual?: boolean } = {}) {
   const { conv, contact } = await getConversation(conversationId);
   const body = text.trim();
   if (!body) throw new ChannelError("Пустое сообщение");
+  const human = Boolean(opts.authorId);
+  const manualDialog = isManualConversation(conv);
+  if (!opts.note && !opts.manual) {
+    if (manualDialog) throw new UserError("Это ручной диалог: отправьте текст сами (WhatsApp, звонок) и нажмите «Отметить отправленным».", 409, { manualRequired: true });
+    if (human && !channelConfigured(conv.business, conv.channel)) {
+      throw new UserError("Канал не подключён: отправьте текст сами (кнопки «WhatsApp» или «Копировать») и нажмите «Отметить отправленным».", 409, { manualRequired: true });
+    }
+  }
   const [msg] = await db().insert(schema.messages).values({
     conversationId, direction: opts.note ? "note" : "out", text: body, authorId: opts.authorId ?? null,
-    delivery: opts.note ? "sent" : "queued",
+    delivery: opts.note ? "sent" : opts.manual ? "manual_sent" : "queued",
   }).returning();
   if (opts.note) return { message: msg };
 
   let delivery = "sent", error: string | null = null, externalId: string | null = null;
-  try {
-    if (conv.windowEndsAt && conv.windowEndsAt < now() && (conv.channel === "whatsapp" || conv.channel === "instagram")) {
-      throw new ChannelError("Окно 24 часа закрыто: нужен утверждённый шаблон WhatsApp или ответ клиента", false, true);
+  if (opts.manual) delivery = "manual_sent";
+  else {
+    try {
+      if (conv.windowEndsAt && conv.windowEndsAt < now() && (conv.channel === "whatsapp" || conv.channel === "instagram")) {
+        throw new ChannelError("Окно 24 часа закрыто: нужен утверждённый шаблон WhatsApp или ответ клиента", false, true);
+      }
+      externalId = (await sendOut(conv, contact, body)) || null;
+    } catch (e) {
+      delivery = "failed";
+      error = (e as Error).message;
     }
-    externalId = (await sendOut(conv, contact, body)) || null;
-  } catch (e) {
-    delivery = "failed";
-    error = (e as Error).message;
   }
   const [saved] = await db().update(schema.messages).set({ delivery, error, externalId }).where(eq(schema.messages.id, msg.id)).returning();
-  // Only a human reply clears "unanswered"; automated and campaign sends leave inbox state alone.
-  const human = Boolean(opts.authorId);
+  // Only a delivered human reply clears "unanswered"; automated and campaign sends leave inbox state alone.
+  const answered = human && delivery !== "failed";
   await db().update(schema.conversations).set({
     lastMessageAt: now(), lastPreview: `${human ? "Вы" : "Авто"}: ${body.slice(0, 120)}`,
-    ...(human ? { unread: 0, slaDueAt: null } : {}),
+    ...(answered ? { unread: 0, slaDueAt: null } : {}),
   }).where(eq(schema.conversations.id, conversationId));
+  if (answered) await completeByRefKey(`rule:new_lead:${conversationId}`);
+  return { message: saved };
+}
+
+/** Retry a failed outgoing message through its channel. */
+export async function retryMessage(messageId: string, actor?: string) {
+  const [m] = await db().select().from(schema.messages).where(eq(schema.messages.id, messageId));
+  if (!m) throw new NotFound("Сообщение не найдено");
+  if (m.direction !== "out" || m.delivery !== "failed") throw new UserError("Повторить можно только сообщение со статусом «не доставлено».", 409);
+  const { conv, contact } = await getConversation(m.conversationId);
+  if (isManualConversation(conv) || !channelConfigured(conv.business, conv.channel)) {
+    throw new UserError("Канал не подключён: отправьте текст сами и нажмите «Отправлено вручную».", 409, { manualRequired: true });
+  }
+  let delivery = "sent", error: string | null = null, externalId: string | null = null;
+  try { externalId = (await sendOut(conv, contact, m.text)) || null; } catch (e) { delivery = "failed"; error = (e as Error).message; }
+  const [saved] = await db().update(schema.messages).set({ delivery, error, externalId }).where(eq(schema.messages.id, m.id)).returning();
+  if (delivery !== "failed") {
+    await db().update(schema.conversations).set({ unread: 0, slaDueAt: null }).where(eq(schema.conversations.id, conv.id));
+    await logActivity(contact.id, "message", "Повторная отправка: доставлено", { business: conv.business, ref: `conv:${conv.id}`, actor });
+  }
+  return { message: saved };
+}
+
+/** The person sent a failed message by hand: keep the text, mark it «отправлено вручную», and clear «ждёт ответа». */
+export async function markMessageSentManually(messageId: string, actor?: string) {
+  const [m] = await db().select().from(schema.messages).where(eq(schema.messages.id, messageId));
+  if (!m) throw new NotFound("Сообщение не найдено");
+  if (m.direction !== "out") throw new UserError("Отметить отправленным можно только исходящее сообщение.", 409);
+  const [saved] = await db().update(schema.messages).set({ delivery: "manual_sent", error: null }).where(eq(schema.messages.id, m.id)).returning();
+  const { conv, contact } = await getConversation(m.conversationId);
+  await db().update(schema.conversations).set({ unread: 0, slaDueAt: null }).where(eq(schema.conversations.id, conv.id));
+  await logActivity(contact.id, "message", "Сообщение отправлено вручную", { business: conv.business, ref: `conv:${conv.id}`, actor });
   return { message: saved };
 }
 
@@ -157,8 +238,8 @@ export async function preferredConversation(contactId: string, business: Busines
     .orderBy(desc(schema.conversations.lastMessageAt));
   const order: Channel[] = ["whatsapp", "telegram", "instagram", "email"];
   const rank = (c: Channel) => { const i = order.indexOf(c); return i === -1 ? order.length : i; }; // unknown channels go last
-  // Manual phone/web records are journal entries, not a reachable channel: never pick them for outgoing messages.
-  return rows.filter((r) => r.channel !== "phone" && r.channel !== "web").sort((a, b) => rank(a.channel) - rank(b.channel))[0] ?? null;
+  // Manual phone/web records and hand-made dialogs are journal entries, not a reachable channel: never pick them for outgoing messages.
+  return rows.filter((r) => r.channel !== "phone" && r.channel !== "web" && !isManualConversation(r)).sort((a, b) => rank(a.channel) - rank(b.channel))[0] ?? null;
 }
 
 /** Open (or create) a conversation on a channel for an outbound message to a known contact. */
@@ -174,7 +255,13 @@ export async function ensureConversation(contact: Contact, business: Business, c
 
 // ------------------------------------------------------------------ deals
 
+async function requireContact(contactId: string) {
+  const [c] = await db().select({ id: schema.contacts.id }).from(schema.contacts).where(eq(schema.contacts.id, contactId));
+  if (!c) throw new UserError("Клиент не найден: возможно, его уже удалили.", 422);
+}
+
 export async function createDeal(p: { business: Business; contactId: string; title: string; stage: string; value?: number; source?: Channel | null; ownerId?: string | null; actor?: string }) {
+  await requireContact(p.contactId);
   const [d] = await db().insert(schema.deals).values({
     business: p.business, contactId: p.contactId, title: p.title, stage: p.stage, value: String(p.value ?? 0),
     source: p.source ?? null, ownerId: p.ownerId ?? null,
@@ -186,7 +273,7 @@ export async function createDeal(p: { business: Business; contactId: string; tit
 export async function moveDeal(id: string, to: { stage?: string; status?: "open" | "won" | "lost"; lostReason?: string }, actor = "system") {
   const [cur] = await db().select().from(schema.deals).where(eq(schema.deals.id, id));
   if (!cur) throw new NotFound("Сделка не найдена");
-  if (to.status === "lost" && !to.lostReason?.trim()) throw new Error("Укажите причину проигрыша");
+  if (to.status === "lost" && !to.lostReason?.trim()) throw new UserError("Укажите причину проигрыша");
   const [d] = await db().update(schema.deals).set({
     ...(to.stage ? { stage: to.stage, stageChangedAt: now() } : {}),
     ...(to.status ? { status: to.status, closedAt: to.status === "open" ? null : now(), lostReason: to.status === "lost" ? to.lostReason ?? null : null } : {}),
@@ -196,10 +283,22 @@ export async function moveDeal(id: string, to: { stage?: string; status?: "open"
   return d;
 }
 
+/** Edit title / amount / expected date of a deal (404 for an unknown deal, never a silent 200). */
+export async function updateDeal(id: string, p: { title?: string; value?: number; expectedAt?: Date | null }, actor = "system") {
+  const [cur] = await db().select().from(schema.deals).where(eq(schema.deals.id, id));
+  if (!cur) throw new NotFound("Сделка не найдена");
+  const [d] = await db().update(schema.deals).set({
+    ...(p.title ? { title: p.title } : {}), ...(p.value !== undefined ? { value: String(p.value) } : {}), ...(p.expectedAt !== undefined ? { expectedAt: p.expectedAt } : {}),
+  }).where(eq(schema.deals.id, id)).returning();
+  if (p.value !== undefined && Number(cur.value) !== p.value) await logActivity(d.contactId, "deal", `Сделка «${d.title}»: сумма ${p.value} €`, { business: d.business, ref: `deal:${d.id}`, actor });
+  return d;
+}
+
 // ------------------------------------------------------------------ orders (HomeStory)
 
 export async function createOrder(p: Omit<typeof schema.orders.$inferInsert, "number" | "id"> & { actor?: string }) {
   const { actor, ...values } = p;
+  await requireContact(values.contactId);
   for (let attempt = 0; attempt < 3; attempt++) {
     const [{ n }] = await db().select({ n: sql<number>`coalesce(max(${schema.orders.number}), 1000)::int` }).from(schema.orders);
     try {
@@ -213,50 +312,84 @@ export async function createOrder(p: Omit<typeof schema.orders.$inferInsert, "nu
   throw new Error("unreachable");
 }
 
-export function orderMessage(o: Order, contact: Contact, stage: Order["stage"]) {
+/**
+ * Default client text for an order stage (null when the stage has no template or a required date is missing).
+ * `reviewUrl` is settings `homestory.reviewUrl`; while it is empty the «done» message goes without the review sentence
+ * (no invented links).
+ */
+export function orderMessage(o: Order, contact: Contact, stage: Order["stage"], reviewUrl = "") {
   const tpl = ORDER_STAGE_MESSAGE[stage];
   if (!tpl) return null;
   const when = stage === "measure" ? o.measureAt : stage === "pickup" ? o.pickupAt : stage === "delivery" ? o.deliveryAt : null;
   if (tpl.includes("{дата}") && !when) return null; // never send a literal {дата}: set the date first
-  return fillTemplate(tpl, {
+  const link = reviewUrl.trim();
+  const text = tpl.includes("{ссылка}") && !link ? tpl.replace(/\s*Будем рады отзыву:?\s*\{ссылка\}/, "") : tpl;
+  return fillTemplate(text, {
     имя: contact.name.split(" ")[0], номер: o.number, адрес: o.address,
-    дата: when ? fmt(when, "d MMMM, HH:mm") : "", ссылка: "https://g.page/r/homestory-riga/review",
+    дата: when ? fmt(when, "d MMMM, HH:mm") : "", ссылка: link,
   });
 }
 
-/** Move an order; optionally message the client (stage template or custom text). */
+/**
+ * Move an order; optionally message the client (stage template or custom text).
+ * Without a connected channel nothing is sent and no failed message is created: the text goes to «К отправке» as a draft task
+ * (`sent.manual = true`, `sent.text`, `sent.taskId`), so the person can copy it or open WhatsApp.
+ * Emits `order_stage` for the auto-task rules.
+ */
 export async function moveOrder(id: string, stage: Order["stage"], opts: { notify?: boolean; text?: string; actor?: string } = {}) {
   const [cur] = await db().select().from(schema.orders).where(eq(schema.orders.id, id));
   if (!cur) throw new NotFound("Заказ не найден");
-  if (cur.stage === stage) return { order: cur, sent: null }; // double click: no second message
+  if (cur.stage === stage) return { order: cur, sent: null as OrderSend | null }; // double click: no second message
+  const def = ORDER_STAGES.find((s) => s.key === stage);
+  if (def && !def.kinds.includes(cur.kind)) {
+    throw new UserError(`Этап «${def.label}» не подходит для заказа вида «${ORDER_KIND_LABEL[cur.kind].toLowerCase()}». Выберите другой этап.`, 422);
+  }
   const [o] = await db().update(schema.orders).set({
     stage, stageChangedAt: now(),
     ...(stage === "done" ? { completedAt: now() } : cur.stage === "done" ? { completedAt: null } : {}), // reopened order is not completed
   }).where(eq(schema.orders.id, id)).returning();
   await logActivity(o.contactId, "order_stage", `Заказ №${o.number}: ${ORDER_STAGE_LABEL[stage]}`, { business: "homestory", ref: `order:${o.id}`, actor: opts.actor });
-  let sent: { ok: boolean; error?: string | null } | null = null;
+  let sent: OrderSend | null = null;
   if (opts.notify) {
     const [contact] = await db().select().from(schema.contacts).where(eq(schema.contacts.id, o.contactId));
-    const text = opts.text?.trim() || orderMessage(o, contact, stage);
-    const conv = text ? (await preferredConversation(contact.id, "homestory")) ?? (await ensureConversation(contact, "homestory", contact.phone ? "whatsapp" : "email")) : null;
-    if (text && conv) {
-      const r = await sendMessage(conv.id, text, { actor: opts.actor });
-      sent = { ok: r.message.delivery !== "failed", error: r.message.error };
-    } else sent = { ok: false, error: text ? "Нет канала связи с клиентом" : "Сначала укажите дату в заказе" };
+    const text = opts.text?.trim() || (contact ? orderMessage(o, contact, stage, await getSetting("homestory.reviewUrl")) : null);
+    if (!contact || !text) sent = { ok: false, error: text ? "Клиент не найден" : "Сначала укажите дату в заказе" };
+    else {
+      const real = await preferredConversation(contact.id, "homestory");
+      const channel: Channel = real?.channel ?? (contact.phone ? "whatsapp" : "email");
+      if (!channelConfigured("homestory", channel)) {
+        const task = await createAutoTask({
+          refKey: `order:${o.id}:${stage}:msg`, title: `Написать ${contact.name}: заказ №${o.number} — ${ORDER_STAGE_LABEL[stage]}`,
+          dueAt: now(), business: "homestory", contactId: contact.id, orderId: o.id, draft: text, channel,
+        });
+        sent = { ok: false, manual: true, text, taskId: task?.id ?? null, error: `${channel === "email" ? "Почта" : "WhatsApp"} не подключён: текст сохранён в «К отправке», отправьте его вручную` };
+      } else {
+        const conv = real ?? (await ensureConversation(contact, "homestory", channel));
+        if (!conv) sent = { ok: false, error: "У клиента нет телефона или почты для отправки" };
+        else {
+          const r = await sendMessage(conv.id, text, { actor: opts.actor });
+          sent = { ok: r.message.delivery !== "failed", error: r.message.error };
+        }
+      }
+    }
   }
+  await emit("order_stage", { orderId: o.id, contactId: o.contactId, from: cur.stage, to: stage, actor: opts.actor });
   return { order: o, sent };
 }
+export type OrderSend = { ok: boolean; error?: string | null; manual?: boolean; text?: string; taskId?: string | null };
 
 // ------------------------------------------------------------------ tasks
 
 export async function createTask(p: typeof schema.tasks.$inferInsert) {
+  if (p.contactId) await requireContact(p.contactId);
   const [t] = await db().insert(schema.tasks).values(p).returning();
-  if (t.contactId) await logActivity(t.contactId, "task", `Задача: ${t.title}`, { business: t.business, ref: `task:${t.id}` });
+  if (t.contactId) await logActivity(t.contactId, "task", `${t.draft ? "К отправке" : "Задача"}: ${t.title}`, { business: t.business, ref: `task:${t.id}` });
   return t;
 }
 
 export async function setTaskDone(id: string, done: boolean) {
   const [t] = await db().update(schema.tasks).set({ done, doneAt: done ? now() : null }).where(eq(schema.tasks.id, id)).returning();
+  if (!t) throw new NotFound("Задача не найдена: возможно, её уже удалили.");
   return t;
 }
 
@@ -265,7 +398,7 @@ export async function setTaskDone(id: string, done: boolean) {
 const CONSENT_KEY: Partial<Record<Channel, "email" | "whatsapp" | "sms" | "telegram">> = { email: "email", whatsapp: "whatsapp", sms: "sms", telegram: "telegram" };
 
 /** Contacts of a business matching the segment. Marketing requires consent for the channel. */
-export async function segmentContacts(business: Business, seg: Segment, channel?: Channel) {
+export async function segmentContacts(business: Business, seg: Segment, channel?: Channel, limit = 5000) {
   const c = schema.contacts;
   const conds = [sql`${c.businesses} @> ${JSON.stringify([business])}::jsonb`];
   if (seg.tags?.length) conds.push(sql`${c.tags} ?| string_to_array(${seg.tags.join("\u001f")}, ${"\u001f"})`);
@@ -275,7 +408,7 @@ export async function segmentContacts(business: Business, seg: Segment, channel?
   if (seg.hasOrderKind) conds.push(sql`exists (select 1 from orders o where o.contact_id = ${c.id} and o.kind = ${seg.hasOrderKind})`);
   const key = channel ? CONSENT_KEY[channel] : undefined;
   if (key) conds.push(sql`${c.consent} ? ${key}`);
-  return db().select().from(c).where(and(...conds)).limit(5000);
+  return db().select().from(c).where(and(...conds)).orderBy(c.name).limit(limit);
 }
 
 export async function sendCampaign(id: string, actor = "system") {
@@ -288,40 +421,62 @@ export async function sendCampaign(id: string, actor = "system") {
     return cur;
   }
   const people = await segmentContacts(camp.business, camp.segment, camp.channel);
-  let delivered = 0;
+  // No connected channel: nothing is sent, no failed dialogs are created, the mailing is prepared for manual sending.
+  if (!channelConfigured(camp.business, camp.channel)) {
+    const [prep] = await db().update(schema.campaigns).set({ status: "prepared", stats: { ...camp.stats, recipients: people.length, delivered: 0 } }).where(eq(schema.campaigns.id, id)).returning();
+    return prep;
+  }
+  let delivered = 0, firstError: string | null = null;
   for (const p of people) {
     const conv = await ensureConversation(p, camp.business, camp.channel);
     if (!conv) continue;
     const key = `campaign:${camp.id}:${p.id}`;
     if (!(await claim(key))) continue; // already sent to this person (retry after a crash)
     const r = await sendMessage(conv.id, fillTemplate(camp.text, { имя: p.name.split(" ")[0] }), { actor });
-    if (r.message.delivery !== "failed") delivered++;
+    if (r.message.delivery === "failed") { await unclaim(key); firstError ??= r.message.error ?? "ошибка доставки"; continue; } // can be retried later
+    delivered++;
     await logActivity(p.id, "campaign", `Рассылка «${camp.name}»`, { business: camp.business, ref: `campaign:${camp.id}`, actor });
   }
+  const failed = !delivered && people.length > 0;
   const [done] = await db().update(schema.campaigns).set({
-    status: delivered || !people.length ? "sent" : "failed", sentAt: now(),
-    stats: { ...camp.stats, recipients: people.length, delivered },
+    status: failed ? "failed" : "sent", sentAt: now(),
+    stats: { ...camp.stats, recipients: people.length, delivered, ...(failed && firstError ? { error: firstError } : {}) } as typeof camp.stats,
   }).where(eq(schema.campaigns.id, id)).returning();
   return done;
 }
 
 // ------------------------------------------------------------------ search
 
+export type SearchResult = Awaited<ReturnType<typeof search>>;
+
+/** Global search (⌘K). Diacritics and case are ignored («Berz» finds «Bērziņa»); `%` and `_` are plain characters. */
 export async function search(q: string, businesses: Business[]) {
-  const term = `%${q.trim().replace(/[%_]/g, "")}%`;
-  if (term.length < 4) return { contacts: [], deals: [], orders: [] };
+  const text = q.trim();
+  const empty = { contacts: [], deals: [], orders: [], tasks: [], bookings: [] };
+  if (text.length < 2) return empty;
   const c = schema.contacts;
-  const digits = q.trim().replace(/^№/, "");
+  const digits = text.replace(/^№/, "");
   const num = /^\d{1,7}$/.test(digits) ? Number(digits) : 0;
-  const [contacts, deals, orders] = await Promise.all([
+  const phoneDigits = /^[\d\s+()-]+$/.test(text) ? digitsOnly(text) : "";
+  const bizList = sql.join(businesses.map((b) => sql`${b}`), sql`, `);
+  const [contacts, deals, orders, tasks, bookings] = await Promise.all([
     db().select({ id: c.id, name: c.name, phone: c.phone, igUsername: c.igUsername, businesses: c.businesses }).from(c)
-      .where(and(or(ilike(c.name, term), ilike(c.phone, term), ilike(c.email, term), ilike(c.igUsername, term)),
-        sql`${c.businesses} ?| string_to_array(${businesses.join(",")}, ',')`)).limit(6),
+      .where(and(or(foldLike(c.name, text), foldLike(c.email, text), foldLike(c.igUsername, text), foldLike(c.phone, text),
+        phoneDigits.length >= 3 ? sql`regexp_replace(coalesce(${c.phone}, ''), '\D', '', 'g') like ${`%${phoneDigits}%`}` : undefined),
+        sql`${c.businesses} ?| string_to_array(${businesses.join(",")}, ',')`)).orderBy(desc(c.lastActivityAt)).limit(6),
     db().select({ id: schema.deals.id, title: schema.deals.title, business: schema.deals.business }).from(schema.deals)
-      .where(and(ilike(schema.deals.title, term), inArray(schema.deals.business, businesses))).limit(5),
+      .where(and(foldLike(schema.deals.title, text), inArray(schema.deals.business, businesses))).limit(5),
     businesses.includes("homestory") && num
       ? db().select({ id: schema.orders.id, number: schema.orders.number, address: schema.orders.address }).from(schema.orders).where(eq(schema.orders.number, num)).limit(3)
       : Promise.resolve([]),
+    db().select({ id: schema.tasks.id, title: schema.tasks.title, dueAt: schema.tasks.dueAt, done: schema.tasks.done, business: schema.tasks.business, draft: schema.tasks.draft }).from(schema.tasks)
+      .where(and(or(foldLike(schema.tasks.title, text), foldLike(schema.tasks.draft, text)), sql`(${schema.tasks.business} is null or ${schema.tasks.business} in (${bizList}))`))
+      .orderBy(schema.tasks.done, sql`${schema.tasks.dueAt} asc nulls last`).limit(4),
+    businesses.includes("polar")
+      ? db().select({ id: schema.bookings.id, startsAt: schema.bookings.startsAt, serviceTitle: schema.bookings.serviceTitle, name: c.name }).from(schema.bookings)
+        .leftJoin(c, eq(c.id, schema.bookings.contactId))
+        .where(or(foldLike(schema.bookings.serviceTitle, text), foldLike(c.name, text))).orderBy(desc(schema.bookings.startsAt)).limit(4)
+      : Promise.resolve([]),
   ]);
-  return { contacts, deals, orders };
+  return { contacts, deals, orders, tasks, bookings };
 }

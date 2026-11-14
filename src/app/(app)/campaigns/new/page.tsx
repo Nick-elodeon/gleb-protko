@@ -1,4 +1,5 @@
 import { getScope } from "@/lib/scope";
+import { getSession } from "@/lib/auth";
 import { PageHeader } from "@/components/ui";
 import { CampaignWizard } from "@/components/campaigns/forms";
 
@@ -8,7 +9,7 @@ export default async function NewCampaign({ searchParams }: { searchParams: Prom
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader back={{ href: "/campaigns", label: "Рассылки" }} title="Новая рассылка" sub="Получат только клиенты, давшие согласие на выбранный канал." />
-      <CampaignWizard scope={await getScope()} preset={sp.preset} />
+      <CampaignWizard scope={await getScope()} preset={sp.preset} isOwner={(await getSession())?.role === "owner"} />
     </div>
   );
 }

@@ -34,6 +34,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
 
 export const SETTINGS_ITEMS: NavItem[] = [
   { href: "/settings", label: "Общие и интеграции", icon: "gear" },
+  { href: "/settings#rules", label: "Автозадачи", icon: "check" },
   { href: "/settings/team", label: "Команда", icon: "users" },
   { href: "/settings/catalog", label: "Каталог и цены", icon: "order", only: "homestory" },
   { href: "/settings/schedule", label: "Расписание Polar", icon: "calendar", only: "polar" },

@@ -4,12 +4,15 @@ import { and, desc, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { getScope, scopeBiz, BIZ } from "@/lib/scope";
-import { agenda, attention, kpis, atRisk, openOrdersByStage, latestConversations } from "@/lib/overview";
+import { agenda, attention, kpis, atRisk, openOrdersByStage, latestConversations, overdueTasks } from "@/lib/overview";
 import { getAssets } from "@/lib/assets";
 import { fmt } from "@/lib/format";
 import { hm, ago, dm } from "@/lib/time";
 import { Icon, BizDot, ChannelIcon, Money, Avatar } from "@/components/ui";
 import { CommandBar } from "@/components/command-bar";
+import { NotConnected } from "@/components/ui/not-connected";
+import { env } from "@/lib/env";
+import { fmtMoney } from "@/lib/money";
 import type { Business } from "@/lib/db/schema";
 
 export const dynamic = "force-dynamic";
@@ -26,12 +29,13 @@ export default async function Overview() {
   const biz = scopeBiz(scope);
   const now = new Date();
   const monthAgo = new Date(now.getTime() - 30 * 86_400_000);
-  const [att, today, k, risk, stages, convs, pending] = await Promise.all([
+  const [att, today, k, risk, stages, convs, pending, overdue] = await Promise.all([
     attention(biz), agenda(biz), kpis(biz, monthAgo, now),
     biz.includes("polar") ? atRisk(5) : Promise.resolve([]),
     biz.includes("homestory") ? openOrdersByStage() : Promise.resolve([]),
     latestConversations(biz, 5),
     db().select().from(schema.posts).where(and(inArray(schema.posts.status, ["pending_approval", "ready"]), inArray(schema.posts.business, biz))).orderBy(desc(schema.posts.updatedAt)).limit(4),
+    overdueTasks(biz),
   ]);
   const previews = new Map((await getAssets(pending.map((p) => p.outputAssetIds[0]).filter(Boolean))).map((a) => [a.id, a]));
 
@@ -42,9 +46,13 @@ export default async function Overview() {
     { n: att.newLeads, label: "новых сделок", href: "/crm/deals", tone: "ink", hint: "за 7 дней" },
     ...(biz.includes("homestory") ? [{ n: att.stuckOrders, label: "заказов застряли", href: "/orders", tone: att.stuckOrders ? "warn" : "ink", hint: "больше 7 дней на этапе" }] : []),
   ];
+  const debtTile = biz.includes("homestory") && att.debtOrders > 0 ? { text: fmtMoney(att.debtCents), orders: att.debtOrders, late: att.debtLateCents } : null;
+  const upcoming = today.filter((t) => t.at >= now);
+  const past = today.filter((t) => t.at < now);
+  const jarvisReady = !!env().ANTHROPIC_API_KEY;
 
   const rows: { label: string; get: (b: Business) => React.ReactNode }[] = [
-    { label: "Выручка за 30 дней", get: (b) => <Money value={k[b].revenue} /> },
+    { label: "Получено за 30 дней", get: (b) => <Money value={k[b].revenue} /> },
     { label: "Новые сделки", get: (b) => <span className="num">{k[b].leads}</span> },
     { label: "Выиграно", get: (b) => <span className="num">{k[b].won}</span> },
     { label: "Реклама: расход", get: (b) => <Money value={k[b].spend} /> },
@@ -59,7 +67,7 @@ export default async function Overview() {
         <h1 className="h1 mt-1">{greeting(now)}, {session?.name?.split(" ")[0] || "Глеб"}</h1>
       </header>
 
-      <section aria-label="Требует действия" className="card grid grid-cols-2 divide-line overflow-hidden sm:grid-cols-3 lg:grid-cols-5 lg:divide-x">
+      <section aria-label="Требует действия" className="card grid grid-cols-2 divide-line overflow-hidden sm:grid-cols-3 lg:grid-flow-col lg:auto-cols-fr lg:divide-x">
         {actions.map((a) => (
           <Link key={a.href} href={a.href} className="group border-b border-line p-4 transition-colors hover:bg-stone/60 lg:border-b-0">
             <div className={clsx("num text-[32px] font-bold leading-none tracking-tight", a.n === 0 ? "text-ink/25" : a.tone === "bad" ? "text-bad" : a.tone === "warn" ? "text-warn" : "text-ink")}>{a.n}</div>
@@ -67,10 +75,34 @@ export default async function Overview() {
             <div className="text-xs text-muted">{a.hint}</div>
           </Link>
         ))}
+        {debtTile && (
+          <Link href="/finance" className="group border-b border-line p-4 transition-colors hover:bg-stone/60 lg:border-b-0">
+            <div className={clsx("num text-[26px] font-bold leading-none tracking-tight", debtTile.late > 0 ? "text-bad" : "text-warn")}>{debtTile.text}</div>
+            <div className="mt-2 text-sm font-semibold text-ink">должны клиенты</div>
+            <div className="text-xs text-muted">{debtTile.orders} заказов{debtTile.late > 0 ? `, готовы без оплаты: ${fmtMoney(debtTile.late)}` : ""}</div>
+          </Link>
+        )}
       </section>
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_400px]">
         <section className="min-w-0">
+          {overdue.total > 0 && (
+            <div className="mb-8" role="region" aria-label="Просроченные задачи">
+              <div className="mb-3 flex items-baseline justify-between">
+                <h2 className="text-lg font-semibold text-bad">Просрочено: {overdue.total}</h2>
+                <Link href="/tasks?view=overdue" className="text-sm font-semibold text-primary">Все просроченные</Link>
+              </div>
+              <ul className="card divide-y divide-line border-bad/30">
+                {overdue.items.map((t) => (
+                  <li key={t.id}><Link href={t.href} className="row-link">
+                    <Icon name="clock" className="h-4 w-4 shrink-0 text-bad" />
+                    <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{t.title}</span><span className="block text-xs text-bad">срок был {dm(t.dueAt, true)}</span></span>
+                  </Link></li>
+                ))}
+              </ul>
+              {overdue.total > overdue.items.length && <p className="mt-2 text-xs text-muted">Ещё {overdue.total - overdue.items.length}: откройте полный список.</p>}
+            </div>
+          )}
           <div className="mb-3 flex items-baseline justify-between">
             <h2 className="text-lg font-semibold">Сегодня</h2>
             <span className="sub">{today.length ? `${today.length} в расписании` : ""}</span>
@@ -78,20 +110,38 @@ export default async function Overview() {
           {today.length === 0 ? (
             <div className="card px-5 py-8 text-sm text-muted">На сегодня нет визитов, выездов и задач. Хорошее время для контента: <Link className="font-semibold text-primary" href="/content/studio?new=1">создать пост</Link>.</div>
           ) : (
-            <ol className="card divide-y divide-line">
-              {today.map((it, i) => (
-                <li key={i}>
-                  <Link href={it.href} className={clsx("row-link rail", BIZ[it.biz].rail)}>
-                    <span className={clsx("num w-12 shrink-0 text-sm font-semibold", it.at < now ? "text-muted" : "text-ink")}>{hm(it.at)}</span>
-                    <Icon name={KIND_ICON[it.kind]} className="h-4 w-4 shrink-0 text-muted" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{it.title}</span>
-                      <span className="block truncate text-xs text-muted">{it.sub}</span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ol>
+            <>
+              {past.length > 0 && (
+                <details className="card mb-3 overflow-hidden">
+                  <summary className="cursor-pointer px-4 py-2.5 text-sm font-semibold text-muted">Уже прошло: {past.length}</summary>
+                  <ol className="divide-y divide-line border-t border-line">
+                    {past.map((it, i) => (
+                      <li key={i}><Link href={it.href} className={clsx("row-link rail", BIZ[it.biz].rail)}>
+                        <span className="num w-12 shrink-0 text-sm font-semibold text-muted">{hm(it.at)}</span>
+                        <Icon name={KIND_ICON[it.kind]} className="h-4 w-4 shrink-0 text-muted" />
+                        <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{it.title}</span><span className="block truncate text-xs text-muted">{it.sub}</span></span>
+                      </Link></li>
+                    ))}
+                  </ol>
+                </details>
+              )}
+              {upcoming.length === 0 ? <div className="card px-5 py-5 text-sm text-muted">На сегодня больше ничего не запланировано.</div> : (
+                <ol className="card divide-y divide-line">
+                  {upcoming.map((it, i) => (
+                    <li key={i}>
+                      <Link href={it.href} className={clsx("row-link rail", BIZ[it.biz].rail)}>
+                        <span className="num w-12 shrink-0 text-sm font-semibold text-ink">{hm(it.at)}</span>
+                        <Icon name={KIND_ICON[it.kind]} className="h-4 w-4 shrink-0 text-muted" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">{it.title}</span>
+                          <span className="block truncate text-xs text-muted">{it.sub}</span>
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </>
           )}
 
           <div className="mb-3 mt-8 flex items-baseline justify-between">
@@ -193,7 +243,11 @@ export default async function Overview() {
         </aside>
       </div>
 
-      <section aria-label="Jarvis"><CommandBar /></section>
+      <section aria-label="Jarvis">
+        {jarvisReady ? <CommandBar /> : (
+          <NotConnected what="Помощник Джарвис" manualAction="все данные доступны в разделах слева, а найти клиента, заказ или задачу можно поиском (⌘K или кнопка «Поиск»)." href="/settings#integrations" hrefLabel="Подключить помощника" />
+        )}
+      </section>
     </div>
   );
 }

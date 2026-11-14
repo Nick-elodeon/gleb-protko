@@ -1,0 +1,53 @@
+import { notFound } from "next/navigation";
+import { and, eq } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import { getSession } from "@/lib/auth";
+import { getSetting } from "@/lib/settings";
+import { appUrlIsLocal, quotesOfOrder, quoteUrl } from "@/lib/quote";
+import { toCents } from "@/lib/money";
+import { PageHeader, Empty } from "@/components/ui";
+import { QuoteEditor, type QuoteView } from "@/components/quote/quote-editor";
+import { CreateQuoteButton } from "@/components/quote/create-quote-button";
+
+export const dynamic = "force-dynamic";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export default async function QuotePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ v?: string }> }) {
+  const { id } = await params;
+  const { v } = await searchParams;
+  if (!UUID.test(id)) notFound();
+  const [o] = await db().select().from(schema.orders).where(eq(schema.orders.id, id));
+  if (!o) notFound();
+  const [[contact], quotes, session, company, prepayDefault, vat, presets, calc, texts] = await Promise.all([
+    db().select().from(schema.contacts).where(eq(schema.contacts.id, o.contactId)),
+    quotesOfOrder(id), getSession(), getSetting("homestory.company"), getSetting("homestory.prepayPercent"), getSetting("homestory.vat"),
+    getSetting("homestory.discountPresets"), getSetting("homestory.calc"), getSetting("homestory.quoteTexts"),
+  ]);
+  const canEdit = session?.role === "owner" || session?.role === "editor";
+  const q = (v && UUID.test(v) ? quotes.find((x) => x.id === v) : undefined) ?? quotes[0];
+  const back = { href: `/orders/${id}`, label: `Заказ №${o.number}` };
+  if (!q) return (
+    <div className="mx-auto max-w-2xl">
+      <PageHeader back={back} title={`КП к заказу №${o.number}`} />
+      <Empty title="КП ещё нет" text={o.items.length ? "Строки КП заполнятся из результата замера, цены можно ввести или выбрать из каталога." : "Добавьте строки вручную или сначала внесите позиции замера в заказе."}
+        action={canEdit ? <CreateQuoteButton orderId={id} /> : undefined} />
+    </div>
+  );
+  const catalog = (await db().select().from(schema.priceItems).where(and(eq(schema.priceItems.business, "homestory"), eq(schema.priceItems.active, true))))
+    .sort((a, b) => a.group.localeCompare(b.group) || a.sort - b.sort || a.name.localeCompare(b.name))
+    .map((c) => ({ id: c.id, name: c.name, unit: c.unit, price: toCents(c.price) / 100, group: c.group }));
+  const missing = [!company.name && "название компании", !company.regNo && "рег. номер", !company.address && "адрес", !company.phone && !company.email && "телефон или почта", company.showBank && !company.iban && "IBAN"].filter(Boolean) as string[];
+  const view: QuoteView = {
+    id: q.id, number: q.number, version: q.version, status: q.status, token: q.token, revokedAt: q.revokedAt?.toISOString() ?? null, sentAt: q.sentAt?.toISOString() ?? null,
+    lines: q.lines, discountPercent: Number(q.discountPercent), discountLabel: q.discountLabel, prepayPercent: Number(q.prepayPercent), terms: q.terms, language: q.language, validUntil: q.validUntil,
+  };
+  return (
+    <div className="mx-auto max-w-[1100px]">
+      <PageHeader back={back} title={`КП №${q.number}`} sub={`${contact?.name ?? "Клиент не найден"}, заказ №${o.number}`} />
+      <QuoteEditor key={q.id} quote={view} order={{ id, number: o.number, stage: o.stage, name: contact?.name ?? "", phone: contact?.phone ?? null }}
+        versions={quotes.map((x) => ({ id: x.id, number: x.number, status: x.status }))} catalog={catalog} vat={vat} presets={presets} calc={calc} texts={texts}
+        companyMissing={missing} url={quoteUrl(q.token)} urlIsLocal={appUrlIsLocal()} prepayDefaultPercent={prepayDefault} />
+      {!canEdit && <p className="mt-4 text-sm text-muted">У вас права только на просмотр: изменять КП может редактор или владелец.</p>}
+    </div>
+  );
+}

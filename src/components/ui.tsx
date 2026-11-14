@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import type { ReactNode } from "react";
 import type { Post } from "@/lib/db/schema";
+import { fmtMoney, toCents } from "@/lib/money";
 
 const P: Record<string, string> = {
   today: "M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10",
@@ -215,6 +216,7 @@ export function Tabs({ items, active }: { items: { href: string; label: string; 
 }
 
 export function Money({ value, className }: { value: number | string | null | undefined; className?: string }) {
+  // Копейки не теряем: 1200,5 -> «1 200,50 €», целые суммы без «,00». Считаем в центах (lib/money).
   const n = Number(value ?? 0);
-  return <span className={clsx("num", className)}>{n.toLocaleString("ru-RU", { maximumFractionDigits: 0 })} €</span>;
+  return <span className={clsx("num", className)}>{fmtMoney(Number.isFinite(n) ? toCents(n) : 0)}</span>;
 }

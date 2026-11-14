@@ -5,6 +5,7 @@ import { getScope, scopeBiz } from "@/lib/scope";
 import { PIPELINES } from "@/lib/crm/constants";
 import { PageHeader, Tabs, Money } from "@/components/ui";
 import { Board, type BoardCard } from "@/components/crm/board";
+import { NewDeal } from "@/components/crm/deal-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -29,9 +30,10 @@ export default async function Deals({ searchParams }: { searchParams: Promise<{ 
   return (
     <div>
       <PageHeader title="Сделки" sub={<>В работе {cards.length} на <Money value={total} />, выиграно {won.length}</>}
-        actions={<Link href="/crm/contacts?new=1" className="btn-ghost">Новый контакт</Link>} />
+        actions={<Link href="/crm/contacts?new=1" className="btn-ghost min-h-[44px]">Новый контакт</Link>} />
+      <NewDeal businesses={biz} pipeline={pipe.key} open={!!sp.new} />
       <Tabs active={`?p=${pipe.key}`} items={pipes.map((p) => ({ href: `?p=${p.key}`, label: p.label, count: rows.filter((r) => r.d.status === "open" && r.d.stage.startsWith(`${p.key}:`)).length }))} />
-      {sp.new && <p className="mb-4 rounded-lg bg-stone-2 px-4 py-3 text-sm">Сделку создают из карточки клиента или диалога: так она сразу привязана к человеку. <Link href="/crm/contacts" className="font-semibold text-primary">Открыть контакты</Link></p>}
+      {cards.length === 0 && <p className="mb-3 text-sm text-muted">В этой воронке пока нет открытых сделок.</p>}
       <Board columns={pipe.stages.map((s) => ({ key: `${pipe.key}:${s.key}`, label: s.label }))} cards={cards} moveBase="/api/deals/" />
     </div>
   );

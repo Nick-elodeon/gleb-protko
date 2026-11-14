@@ -1,3 +1,4 @@
+import { ContactPasses } from "@/components/passes";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import clsx from "clsx";
@@ -7,6 +8,9 @@ import { BIZ } from "@/lib/scope";
 import { CHANNEL_LABEL, ORDER_STAGE_LABEL, ORDER_KIND_LABEL, stageLabel } from "@/lib/crm/constants";
 import { ago, dm, hm } from "@/lib/time";
 import { PageHeader, Avatar, BizChip, ChannelIcon, Money, Pill, Icon } from "@/components/ui";
+import { ContactLink } from "@/components/ui/contact-link";
+import { isUuid } from "@/lib/http";
+import { getScope } from "@/lib/scope";
 import { ContactEditor, TaskCheck } from "@/components/crm/forms";
 import { ContextActions } from "@/components/inbox/thread";
 
@@ -16,6 +20,7 @@ const KIND_ICON: Record<string, string> = { message: "chat", deal: "deal", deal_
 
 export default async function ContactPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (!isUuid(id)) notFound();
   const [contact] = await db().select().from(schema.contacts).where(eq(schema.contacts.id, id));
   if (!contact) notFound();
   const [acts, convs, deals, orders, bookings, tasks] = await Promise.all([
@@ -27,20 +32,25 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
     db().select().from(schema.tasks).where(and(eq(schema.tasks.contactId, id), eq(schema.tasks.done, false))).orderBy(asc(schema.tasks.dueAt)),
   ]);
   const now = new Date();
-  const primaryBiz = contact.businesses[0] ?? "polar";
+  const scope = await getScope();
+  // The business of quick actions: the one selected in the scope switcher, else the client's first one (the form lets you switch).
+  const primaryBiz = scope !== "all" && (contact.businesses.length === 0 || contact.businesses.includes(scope)) ? scope : contact.businesses[0] ?? "polar";
   return (
     <div className="mx-auto max-w-[1200px]">
       <PageHeader back={{ href: "/crm/contacts", label: "Контакты" }} title={contact.name}
         sub={<span className="flex flex-wrap items-center gap-2">{contact.businesses.map((b) => <BizChip key={b} biz={b} />)}<span>в базе с {dm(contact.createdAt)}{contact.source && `, пришёл из: ${CHANNEL_LABEL[contact.source]}`}</span></span>}
-        actions={convs[0] ? <Link href={`/inbox/${convs[0].id}`} className="btn-primary"><Icon name="chat" className="h-4 w-4" />Написать</Link> : undefined} />
+        actions={<Link href={convs[0] ? `/inbox/${convs[0].id}` : `/inbox/new?contact=${contact.id}`} className="btn-primary min-h-[44px]"><Icon name="chat" className="h-4 w-4" />{convs[0] ? "Написать" : "Записать обращение"}</Link>} />
 
       <div className="grid gap-6 lg:grid-cols-[280px_1fr_300px]">
         <aside className="space-y-5">
           <div className="card p-4">
             <div className="mb-4 flex items-center gap-3"><Avatar name={contact.name} size={48} /><div className="text-xs text-muted">Последняя активность {ago(contact.lastActivityAt, now)} назад</div></div>
             <dl className="space-y-2 text-sm">
-              {[["Телефон", contact.phone], ["Почта", contact.email], ["Instagram", contact.igUsername && `@${contact.igUsername}`], ["Telegram", contact.telegramUsername && `@${contact.telegramUsername}`], ["Адрес", contact.address], ["Язык", contact.language.toUpperCase()]]
+              {contact.phone && <div><dt className="text-xs text-muted">Телефон</dt><dd className="flex flex-wrap gap-x-3"><ContactLink kind="tel" value={contact.phone} /><ContactLink kind="whatsapp" value={contact.phone} label="WhatsApp" /></dd></div>}
+              {contact.email && <div><dt className="text-xs text-muted">Почта</dt><dd className="break-words"><ContactLink kind="mail" value={contact.email} /></dd></div>}
+              {[["Instagram", contact.igUsername && `@${contact.igUsername}`], ["Telegram", contact.telegramUsername && `@${contact.telegramUsername}`], ["Язык", contact.language.toUpperCase()]]
                 .filter(([, v]) => v).map(([k, v]) => <div key={k as string}><dt className="text-xs text-muted">{k}</dt><dd className="num break-words">{v}</dd></div>)}
+              {contact.address && <div><dt className="text-xs text-muted">Адрес</dt><dd className="break-words"><ContactLink kind="map" value={contact.address} /></dd></div>}
             </dl>
             {(contact.visits > 0 || Number(contact.ltv) > 0) && (
               <div className="mt-4 grid grid-cols-2 gap-2 border-t border-line pt-4 text-sm">
@@ -49,7 +59,8 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
               </div>
             )}
           </div>
-          <div className="card p-4"><ContactEditor id={contact.id} note={contact.note} tags={contact.tags} consent={contact.consent as Record<string, string>} /></div>
+          <div className="card p-4"><ContactEditor id={contact.id} note={contact.note} tags={contact.tags} consent={contact.consent as Record<string, string>}
+            fields={{ name: contact.name, phone: contact.phone ?? "", email: contact.email ?? "", igUsername: contact.igUsername ?? "", address: contact.address ?? "", language: contact.language, businesses: contact.businesses }} /></div>
         </aside>
 
         <section>
@@ -67,7 +78,8 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
         </section>
 
         <aside className="space-y-6">
-          <div className="card p-4"><div className="mb-3 text-sm font-semibold">Действия</div><ContextActions contactId={contact.id} business={primaryBiz} contactName={contact.name} /></div>
+          {contact.businesses.includes("polar") && <><ContactPasses contactId={contact.id} contactName={contact.name} /><Link href={`/bookings/new?contact=${contact.id}`} className="btn-ghost min-h-[44px] w-full">Записать в Polar</Link></>}
+          <div className="card p-4"><div className="mb-3 text-sm font-semibold">Действия</div><ContextActions contactId={contact.id} business={primaryBiz} businesses={contact.businesses.length ? contact.businesses : undefined} contactName={contact.name} /></div>
 
           {tasks.length > 0 && <div><h3 className="mb-2 text-sm font-semibold">Задачи</h3><div className="card divide-y divide-line">
             {tasks.map((t) => <TaskCheck key={t.id} id={t.id} done={t.done} title={t.title} sub={t.dueAt ? `до ${dm(t.dueAt, true)}` : undefined} overdue={!!t.dueAt && t.dueAt < now} />)}

@@ -42,6 +42,10 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("regenerate"), instruction: z.string().max(2000).default("") }),
   z.object({ action: z.literal("render") }),
   z.object({ action: z.literal("send_preview") }),
+  /** stop a stuck/finished generation and edit by hand */
+  z.object({ action: z.literal("to_draft") }),
+  /** manual mode: the post was published by hand in Instagram */
+  z.object({ action: z.literal("mark_published"), url: z.string().url().max(500).optional().or(z.literal("")) }),
 ]);
 
 export const POST = route(async (req: Request, { params }: Ctx) => {
@@ -71,6 +75,21 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
       if (isLocked(cur.status)) throw new HttpError(409, "Пост запланирован или опубликован — сначала отклони публикацию");
       await db().update(schema.posts).set({ status: "generating", updatedAt: new Date() }).where(eq(schema.posts.id, id));
       await enqueue(Q.renderPost, { postId: id });
+      return json({ ok: true });
+    }
+    case "to_draft": {
+      const cur = await getPost(id);
+      if (isLocked(cur.status)) throw new HttpError(409, "Пост запланирован или опубликован — сначала отклони публикацию");
+      await db().update(schema.posts).set({ status: "draft", error: null, updatedAt: new Date() }).where(eq(schema.posts.id, id));
+      await logEvent(id, "edited", "Генерация остановлена, правка вручную", actor);
+      return json({ ok: true });
+    }
+    case "mark_published": {
+      const cur = await getPost(id);
+      if (cur.status === "published") throw new HttpError(409, "Пост уже отмечен как опубликованный");
+      if (cur.status === "publishing") throw new HttpError(409, "Пост сейчас публикуется автоматически: дождитесь результата");
+      await db().update(schema.posts).set({ status: "published", publishedAt: new Date(), igPermalink: a.url || cur.igPermalink, error: null, updatedAt: new Date() }).where(eq(schema.posts.id, id));
+      await logEvent(id, "published", "Опубликован вручную" + (a.url ? `: ${a.url}` : ""), actor);
       return json({ ok: true });
     }
     case "send_preview": {

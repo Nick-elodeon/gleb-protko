@@ -6,6 +6,7 @@ import { getScope, scopeBiz, BIZ } from "@/lib/scope";
 import { integrationStatus } from "@/lib/env";
 import { ymd, ago } from "@/lib/time";
 import { PageHeader, Money, BizDot, Tabs } from "@/components/ui";
+import { NotConnected } from "@/components/ui/not-connected";
 
 export const dynamic = "force-dynamic";
 
@@ -15,8 +16,9 @@ export default async function Ads({ searchParams }: { searchParams: Promise<{ d?
   const biz = scopeBiz(await getScope());
   const since = ymd(new Date(Date.now() - days * 86_400_000));
   const a = schema.adInsightsDaily;
+  const connected = integrationStatus().metaAds;
   const [camps, leads] = await Promise.all([
-    db().select({
+    !connected ? Promise.resolve([] as { id: string; name: string; business: "polar" | "homestory"; spend: number; impressions: number; clicks: number; leads: number; messages: number }[]) : db().select({
       id: a.campaignId, name: sql<string>`max(${a.campaignName})`, business: a.business,
       spend: sql<number>`sum(${a.spend})::float`, impressions: sql<number>`sum(${a.impressions})::int`, clicks: sql<number>`sum(${a.clicks})::int`,
       leads: sql<number>`sum(${a.leads})::int`, messages: sql<number>`sum(${a.messages})::int`,
@@ -26,18 +28,18 @@ export default async function Ads({ searchParams }: { searchParams: Promise<{ d?
       .orderBy(desc(schema.deals.createdAt)).limit(30),
   ]);
   const tot = camps.reduce((s, c) => ({ spend: s.spend + c.spend, leads: s.leads + c.leads + c.messages, clicks: s.clicks + c.clicks, imp: s.imp + c.impressions }), { spend: 0, leads: 0, clicks: 0, imp: 0 });
-  const connected = integrationStatus().metaAds;
   return (
     <div className="mx-auto max-w-[1100px]">
       <PageHeader title="Реклама" sub={connected ? "Meta Ads: данные обновляются каждое утро" : <>Рекламный кабинет не подключён. <Link className="font-semibold text-primary" href="/settings#integrations">Подключить</Link></>} />
+      {!connected && <div className="mb-6"><NotConnected what="Рекламный кабинет Meta" manualAction="расход и показы не отображаем, чтобы не показывать пустые или демо-цифры. Лиды из форм и вручную заведённые сделки ниже учитываются." /></div>}
       <Tabs active={`?d=${days}`} items={[7, 30, 90].map((d) => ({ href: `?d=${d}`, label: `${d} дней` }))} />
-      <div className="card mb-6 grid grid-cols-2 divide-line sm:grid-cols-4 sm:divide-x">
+      {connected && <div className="card mb-6 grid grid-cols-2 divide-line sm:grid-cols-4 sm:divide-x">
         {[["Расход", <Money key="s" value={tot.spend} />], ["Заявки и переписки", tot.leads], ["Цена заявки", tot.leads ? <Money key="c" value={tot.spend / tot.leads} /> : "—"], ["CTR", tot.imp ? `${((tot.clicks / tot.imp) * 100).toFixed(2)}%` : "—"]].map(([l, v]) => (
           <div key={l as string} className="p-4"><div className="text-xs text-muted">{l}</div><div className="num mt-1 text-2xl font-bold">{v}</div></div>
         ))}
-      </div>
-      <h2 className="mb-3 text-lg font-semibold">Кампании</h2>
-      {camps.length === 0 ? <div className="card px-6 py-8 text-sm text-muted">Нет данных за период.</div> : (
+      </div>}
+      {connected && <h2 className="mb-3 text-lg font-semibold">Кампании</h2>}
+      {!connected ? null : camps.length === 0 ? <div className="card mb-8 px-6 py-8 text-sm text-muted">Нет данных за период.</div> : (
         <div className="card mb-8 overflow-x-auto">
           <table className="w-full min-w-[720px] text-sm">
             <thead><tr className="border-b border-line text-left text-[13px] text-muted"><th className="px-4 py-2.5 font-medium">Кампания</th><th className="px-4 py-2.5 text-right font-medium">Расход</th><th className="px-4 py-2.5 text-right font-medium">Показы</th><th className="px-4 py-2.5 text-right font-medium">CTR</th><th className="px-4 py-2.5 text-right font-medium">Заявки</th><th className="px-4 py-2.5 text-right font-medium">Цена заявки</th></tr></thead>

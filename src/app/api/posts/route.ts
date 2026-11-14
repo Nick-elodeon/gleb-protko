@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireSession } from "@/lib/auth";
 import { route, json } from "@/lib/http";
 import { createPost } from "@/lib/posts";
+import { integrationStatus } from "@/lib/env";
 
 const Body = z.object({
   format: z.enum(["story", "post", "carousel", "reel"]),
@@ -11,16 +12,21 @@ const Body = z.object({
   hypothesisId: z.string().uuid().nullish(),
   ideaId: z.string().uuid().nullish(),
   business: z.enum(["polar", "homestory"]).default("polar"),
+  /** false = manual mode: create an empty draft, no AI job */
+  autoGenerate: z.boolean().optional(),
+  scheduledAt: z.string().datetime({ offset: true }).nullish(),
 });
 
 export const POST = route(async (req: Request) => {
   const s = await requireSession("editor");
   const b = Body.parse(await req.json());
-  const post = await createPost({ ...b, userId: s.userId });
+  // Without an AI key a generation job can never finish: always create a manual draft.
+  const auto = integrationStatus().ai && b.autoGenerate !== false;
+  const post = await createPost({ ...b, autoGenerate: auto, scheduledAt: b.scheduledAt ? new Date(b.scheduledAt) : null, userId: s.userId });
   if (b.ideaId) {
     const { db, schema } = await import("@/lib/db");
     const { eq } = await import("drizzle-orm");
     await db().update(schema.contentIdeas).set({ used: true }).where(eq(schema.contentIdeas.id, b.ideaId));
   }
-  return json({ id: post.id });
+  return json({ id: post.id, manual: !auto });
 });

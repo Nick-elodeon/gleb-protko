@@ -1,15 +1,16 @@
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
-import { route, json } from "@/lib/http";
+import { route, json, parseBody, uuidParam } from "@/lib/http";
 import { sendMessage } from "@/lib/crm/service";
 
-const Body = z.object({ text: z.string().min(1).max(4000), note: z.boolean().default(false) });
+const Body = z.object({ text: z.string().min(1, "Напишите текст сообщения").max(4000), note: z.boolean().default(false), manual: z.boolean().default(false) });
 type Ctx = { params: Promise<{ id: string }> };
 
+/** Send a reply, save a note, or (`manual: true`) record that the text was sent by hand. */
 export const POST = route(async (req: Request, { params }: Ctx) => {
   const s = await requireSession("editor");
-  const { id } = await params;
-  const b = Body.parse(await req.json());
-  const r = await sendMessage(id, b.text, { authorId: s.userId, note: b.note, actor: s.name });
+  const id = uuidParam((await params).id, "Диалог");
+  const b = await parseBody(req, Body);
+  const r = await sendMessage(id, b.text, { authorId: s.userId, note: b.note, manual: b.manual, actor: s.name });
   return json({ message: r.message });
 });

@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
 import { db, schema } from "@/lib/db";
+import { integrationStatus } from "@/lib/env";
 import { env } from "@/lib/env";
 import { getAssets, getAsset } from "@/lib/assets";
 import { templatesFor } from "@/templates";
@@ -39,7 +40,7 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
         {post.igPermalink && <a href={post.igPermalink} target="_blank" rel="noreferrer" className="text-sm font-bold text-primary">Открыть в Instagram ↗</a>}
       </header>
       {post.error && post.status === "failed" && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-[#7a1f1f]"><b>Что случилось:</b> {post.error}</div>
+        <div className="rounded-xl border border-bad/30 bg-bad/5 px-4 py-3 text-sm text-ink"><b>Что случилось:</b> {post.error}</div>
       )}
       <PostEditor
         post={{
@@ -51,6 +52,9 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
         sources={sources.map((a) => ({ id: a.id, kind: a.kind, key: a.storageKey }))}
         templates={tpl}
         events={events.map((e) => ({ id: e.id, type: e.type, message: e.message, actor: e.actor, at: formatInTimeZone(e.createdAt, tz, "dd.MM HH:mm") }))}
+        scheduledAt={post.scheduledAt?.toISOString() ?? null}
+        aiReady={integrationStatus().ai}
+        stuck={post.status === "generating" && Date.now() - post.updatedAt.getTime() > 120_000}
         insights={insights.map((i) => ({ views: i.views, reach: i.reach, saves: i.saves, shares: i.shares, likes: i.likes, comments: i.comments }))}
       />
     </div>

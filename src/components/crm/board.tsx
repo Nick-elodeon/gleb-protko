@@ -1,10 +1,10 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { Money } from "@/components/ui";
-import { api } from "./forms";
+import { api as request, errorMessage } from "@/lib/api-client";
 
 export type BoardCard = { id: string; title: string; sub: string; value: number; days: number; late: boolean; stage: string; href: string; flag?: string; biz: "polar" | "homestory" };
 export type BoardColumn = { key: string; label: string };
@@ -18,19 +18,26 @@ export function Board({ columns, cards, moveBase, field = "stage", confirmMove }
   const [items, setItems] = useState(cards);
   const [over, setOver] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const moving = useRef(new Set<string>());
+  // The server is the source of truth: when the page re-renders with fresh props (router.refresh, another user, a stage changed
+  // from a card), the board takes them. Cards currently being moved keep their optimistic position until the request ends.
+  useEffect(() => {
+    setItems((cur) => cards.map((c) => (moving.current.has(c.id) ? (cur.find((x) => x.id === c.id) ?? c) : c)));
+  }, [cards]);
   const move = async (id: string, to: string) => {
     const card = items.find((c) => c.id === id);
-    if (!card || card.stage === to) return;
+    if (!card || card.stage === to || moving.current.has(id)) return;
     let extra: Record<string, unknown> = {};
     if (confirmMove) { const r = await confirmMove(card, to); if (r === null) return; extra = r; }
-    const prev = items;
-    setItems(items.map((c) => (c.id === id ? { ...c, stage: to, days: 0, late: false } : c)));
-    try { await api(`${moveBase}${id}`, "PATCH", { [field]: to, ...extra }); setErr(null); router.refresh(); }
-    catch (e) { setItems(prev); setErr((e as Error).message); }
+    const before = card;
+    moving.current.add(id);
+    setItems((cur) => cur.map((c) => (c.id === id ? { ...c, stage: to, days: 0, late: false } : c)));
+    try { await request(`${moveBase}${id}`, { method: "PATCH", body: { [field]: to, ...extra } }); setErr(null); moving.current.delete(id); router.refresh(); }
+    catch (e) { moving.current.delete(id); setItems((cur) => cur.map((c) => (c.id === id ? before : c))); setErr(errorMessage(e, "Не удалось перенести карточку")); }
   };
   return (
     <>
-      {err && <div className="mb-3 rounded-lg bg-bad/10 px-3 py-2 text-sm text-bad">{err}</div>}
+      {err && <div role="alert" className="mb-3 rounded-lg bg-bad/10 px-3 py-2 text-sm text-bad">{err}</div>}
       <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-4 md:-mx-8 md:px-8">
         {columns.map((col) => {
           const list = items.filter((c) => c.stage === col.key);

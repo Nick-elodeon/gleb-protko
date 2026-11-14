@@ -59,6 +59,8 @@ export type CreatePostInput = {
   autoGenerate?: boolean;
   hypothesisId?: string | null;
   business?: Business;
+  /** planned slot (draft stays a draft; the calendar shows it) */
+  scheduledAt?: Date | null;
 };
 
 export async function createPost(input: CreatePostInput): Promise<Post> {
@@ -75,6 +77,7 @@ export async function createPost(input: CreatePostInput): Promise<Post> {
     hypothesisId: input.hypothesisId ?? null,
     videoOptions: input.format === "reel" ? { removeSilence: true, maxDurationSec: 90, captions: false, endCard: true } : null,
     status: input.autoGenerate === false ? "draft" : "generating",
+    scheduledAt: input.scheduledAt ?? null,
   }).returning();
   await logEvent(p.id, "created", `${FORMAT_LABEL[p.format]}, материалов: ${p.sourceAssetIds.length}`, input.userId ?? "system");
   if (input.autoGenerate !== false) await enqueue(Q.generatePost, { postId: p.id });

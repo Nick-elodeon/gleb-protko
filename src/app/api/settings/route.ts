@@ -12,6 +12,8 @@ import { getBrand } from "@/lib/posts";
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const Brand = z.object({
   section: z.literal("brand"),
+  /** which brand kit is edited; default polar (id 1), homestory is id 2 */
+  business: z.enum(["polar", "homestory"]).default("polar"),
   name: z.string().min(1).max(80), handle: z.string().max(60), bookingUrl: z.string().url(), address: z.string().max(120),
   tone: z.string().max(3000), forbiddenClaims: z.string().max(3000),
   colors: z.object({ bg: hex, ink: hex, ice: hex, accent: hex, muted: hex }),
@@ -40,9 +42,9 @@ export const POST = route(async (req: Request) => {
   }
   await requireSession("owner");
   if (b.section === "brand") {
-    await getBrand();
-    const { section: _s, ...rest } = b;
-    await db().update(schema.brand).set({ ...rest, logoAssetId: rest.logoAssetId ?? null, updatedAt: new Date() }).where(eq(schema.brand.id, 1));
+    await getBrand(b.business);
+    const { section: _s, business, ...rest } = b;
+    await db().update(schema.brand).set({ ...rest, logoAssetId: rest.logoAssetId ?? null, updatedAt: new Date() }).where(eq(schema.brand.id, business === "homestory" ? 2 : 1));
     return json({ ok: true });
   }
   if (b.section === "instagram") {

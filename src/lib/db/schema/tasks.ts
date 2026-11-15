@@ -56,6 +56,8 @@ export const tasks = pgTable("tasks", {
   channel: channelEnum("channel"),
   /** Idempotency key for automatically created tasks. */
   refKey: text("ref_key"),
+  /** «В архив» (bulk action, wave 1A): hidden from every list, restorable with «Отменить». */
+  archivedAt: ts("archived_at"),
 }, (t) => [
   index("tasks_due_idx").on(t.done, t.dueAt),
   uniqueIndex("tasks_ref_key_idx").on(t.refKey).where(sql`${t.refKey} is not null`),

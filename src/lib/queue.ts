@@ -16,6 +16,7 @@ export const Q = {
   notify: "notify",                   // { text, chatId? }
   sendCampaign: "send-campaign",      // { campaignId }
   runAutomations: "run-automations",
+  flushNotifications: "flush-notifications", // every 15 min: Telegram messages held back by quiet hours / hourly mode
   processWebhook: "process-webhook",  // { eventId }
 } as const;
 export type QueueName = (typeof Q)[keyof typeof Q];

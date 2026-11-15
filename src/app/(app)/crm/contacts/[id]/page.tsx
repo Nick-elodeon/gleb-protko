@@ -2,119 +2,239 @@ import { ContactPasses } from "@/components/passes";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import clsx from "clsx";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { BIZ } from "@/lib/scope";
 import { CHANNEL_LABEL, ORDER_STAGE_LABEL, ORDER_KIND_LABEL, stageLabel } from "@/lib/crm/constants";
+import { QUOTE_STATUS_LABEL } from "@/lib/quote";
+import { listPasses } from "@/lib/crm/passes";
+import { fmtMoney, toCents } from "@/lib/money";
 import { ago, dm, hm } from "@/lib/time";
-import { PageHeader, Avatar, BizChip, ChannelIcon, Money, Pill, Icon } from "@/components/ui";
-import { ContactLink } from "@/components/ui/contact-link";
+import { getSession } from "@/lib/auth";
+import { Avatar, BizChip, ChannelIcon, Money, Pill, Icon } from "@/components/ui";
+import { StatusPill } from "@/components/ui/status-pill";
+import { ContactLink, telHref } from "@/components/ui/contact-link";
 import { isUuid } from "@/lib/http";
 import { getScope } from "@/lib/scope";
 import { ContactEditor, TaskCheck } from "@/components/crm/forms";
 import { ContextActions } from "@/components/inbox/thread";
+import { EntityHeader, EntityChip, EntityTabs, NextStep } from "@/components/entity";
+import { pickTab } from "@/components/entity/tab-key";
+import { EntityActivity, EntityFiles } from "@/components/activity";
+import { ContactProfile } from "@/components/crm/contact-profile";
+import { contactNextStep } from "@/components/crm/contact-next-step";
+import { contactBookings } from "@/components/bookings/data";
+import { BookingSheet } from "@/components/bookings/booking-sheet";
+import type { ContactProfile as Profile } from "@/lib/db/schema";
 
 export const dynamic = "force-dynamic";
 
 const KIND_ICON: Record<string, string> = { message: "chat", deal: "deal", deal_stage: "deal", order: "order", order_stage: "order", visit: "drop", note: "note", campaign: "megaphone", task: "task", contact: "users", consent: "check" };
+const TABS = ["overview", "polar", "homestory", "files", "activity"] as const;
+const INACTIVE_DAYS = 90;
 
-export default async function ContactPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ContactPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { id } = await params;
+  const sp = await searchParams;
   if (!isUuid(id)) notFound();
   const [contact] = await db().select().from(schema.contacts).where(eq(schema.contacts.id, id));
   if (!contact) notFound();
-  const [acts, convs, deals, orders, bookings, tasks] = await Promise.all([
+  const now = new Date();
+  const [acts, convs, deals, orders, bookings, tasks, passes, attendedRows, [next], session, scope] = await Promise.all([
     db().select().from(schema.activities).where(eq(schema.activities.contactId, id)).orderBy(desc(schema.activities.createdAt)).limit(60),
     db().select().from(schema.conversations).where(eq(schema.conversations.contactId, id)).orderBy(desc(schema.conversations.lastMessageAt)),
     db().select().from(schema.deals).where(eq(schema.deals.contactId, id)).orderBy(desc(schema.deals.createdAt)),
     db().select().from(schema.orders).where(eq(schema.orders.contactId, id)).orderBy(desc(schema.orders.createdAt)),
-    db().select().from(schema.bookings).where(eq(schema.bookings.contactId, id)).orderBy(desc(schema.bookings.startsAt)).limit(10),
+    contactBookings(id, 20),
     db().select().from(schema.tasks).where(and(eq(schema.tasks.contactId, id), eq(schema.tasks.done, false))).orderBy(asc(schema.tasks.dueAt)),
+    listPasses({ contactId: id }),
+    db().select({ at: schema.bookings.startsAt }).from(schema.bookings).where(and(eq(schema.bookings.contactId, id), eq(schema.bookings.status, "attended"))).orderBy(asc(schema.bookings.startsAt)),
+    db().select({ id: schema.bookings.id, at: schema.bookings.startsAt, title: schema.bookings.serviceTitle }).from(schema.bookings).where(and(eq(schema.bookings.contactId, id), eq(schema.bookings.status, "booked"), gt(schema.bookings.startsAt, now))).orderBy(asc(schema.bookings.startsAt)).limit(1),
+    getSession(), getScope(),
   ]);
-  const now = new Date();
-  const scope = await getScope();
-  // The business of quick actions: the one selected in the scope switcher, else the client's first one (the form lets you switch).
+  const quotes = orders.length ? await db().select().from(schema.quotes).where(inArray(schema.quotes.orderId, orders.map((o) => o.id))).orderBy(desc(schema.quotes.createdAt)) : [];
+  const [polarPaid] = await db().select({ s: sql<string>`coalesce(sum(amount),0)::text` }).from(schema.payments).where(and(eq(schema.payments.contactId, id), eq(schema.payments.business, "polar"), sql`voided_at is null`));
+  const [hsPaid] = await db().select({ s: sql<string>`coalesce(sum(amount),0)::text` }).from(schema.payments).where(and(eq(schema.payments.contactId, id), eq(schema.payments.business, "homestory"), sql`voided_at is null`));
+
+  const tab = pickTab(sp.tab, TABS);
+  const isPolar = contact.businesses.includes("polar") || bookings.length > 0;
+  const isHs = contact.businesses.includes("homestory") || orders.length > 0;
   const primaryBiz = scope !== "all" && (contact.businesses.length === 0 || contact.businesses.includes(scope)) ? scope : contact.businesses[0] ?? "polar";
+  const debtOrders = orders.filter((o) => o.stage !== "cancelled" && toCents(o.total) - toCents(o.paid) > 0);
+  const debtCents = debtOrders.reduce((s, o) => s + toCents(o.total) - toCents(o.paid), 0);
+  const activePass = passes.find((p) => p.status === "active");
+  const inbox = convs[0] ? `/inbox/${convs[0].id}` : `/inbox/new?contact=${contact.id}`;
+  const step = contactNextStep({ debtCents, debtOrderNo: debtOrders[0]?.number ?? null, polar: isPolar, attended: attendedRows.map((r) => r.at), nextBookingAt: next?.at ?? null, unreadConversation: convs.some((c) => c.unread > 0), now });
+  const stepAction = step.key === "remind_debt" ? { label: step.label!, href: debtOrders[0] ? `/orders/${debtOrders[0].id}?tab=payment` : inbox }
+    : step.key === "winback" || step.key === "reply" ? { label: step.label!, href: inbox }
+    : step.key === "book_next" ? { label: step.label!, href: `/bookings/new?contact=${contact.id}` } : undefined;
+  const lastVisit = attendedRows.length ? attendedRows[attendedRows.length - 1].at : contact.lastVisitAt;
+  const inactive = now.getTime() - contact.lastActivityAt.getTime() > INACTIVE_DAYS * 86_400_000;
+  const lastConv = convs[0];
+  const canEditProfile = !!session && session.role !== "viewer";
+  const profile = contact.profile as Profile;
+
+  const tabs = [
+    { key: "overview", label: "Обзор" },
+    ...(isPolar ? [{ key: "polar", label: "Polar: записи и абонементы", count: bookings.filter((b) => b.status === "booked").length }] : []),
+    ...(isHs ? [{ key: "homestory", label: "HomeStory: заказы и КП", count: orders.filter((o) => !["done", "cancelled"].includes(o.stage)).length, alert: debtCents > 0 }] : []),
+    { key: "files", label: "Файлы" },
+    { key: "activity", label: "Активность" },
+  ];
+  const active = tabs.some((t) => t.key === tab) ? tab : "overview";
+
   return (
     <div className="page-wide">
-      <PageHeader back={{ href: "/crm/contacts", label: "Клиенты" }} title={contact.name}
-        sub={<span className="flex flex-wrap items-center gap-2">{contact.businesses.map((b) => <BizChip key={b} biz={b} />)}<span>в базе с {dm(contact.createdAt)}{contact.source && `, пришёл из: ${CHANNEL_LABEL[contact.source]}`}</span></span>}
-        actions={<Link href={convs[0] ? `/inbox/${convs[0].id}` : `/inbox/new?contact=${contact.id}`} className="btn-primary min-h-[44px]"><Icon name="chat" className="h-4 w-4" />{convs[0] ? "Написать" : "Записать обращение"}</Link>} />
+      <EntityHeader back={{ href: "/crm/contacts", label: "Клиенты" }}
+        title={<span className="inline-flex items-center gap-3"><Avatar name={contact.name} size={40} /><span>{contact.name || "Без имени"}</span></span>}
+        status={<span className="flex flex-wrap items-center gap-1.5"><StatusPill tone={inactive ? "muted" : "done"}>{inactive ? "Неактивный" : "Активный"}</StatusPill>{contact.businesses.map((b) => <BizChip key={b} biz={b} />)}</span>}
+        meta={<>
+          <span className="uppercase">{contact.language}</span>
+          {lastConv && <><span aria-hidden>·</span><span className="inline-flex items-center gap-1"><ChannelIcon channel={lastConv.channel} className="h-3.5 w-3.5" />{CHANNEL_LABEL[lastConv.channel]}</span></>}
+          {contact.email && <><span aria-hidden>·</span><span>✉ {contact.email}</span></>}
+          {contact.source && <><span aria-hidden>·</span><span>пришёл из: {CHANNEL_LABEL[contact.source]}</span></>}
+          {contact.birthday && <><span aria-hidden>·</span><span>🎂 {dm(new Date(`${contact.birthday}T12:00:00Z`))}</span></>}
+        </>}
+        actions={<>
+          {telHref(contact.phone) && <a href={telHref(contact.phone)!} className="btn-ghost min-h-[44px] min-w-[44px] justify-center" aria-label={`Позвонить ${contact.phone}`}><Icon name="phone" className="h-4 w-4" /></a>}
+          <Link href={inbox} className="btn-ghost min-h-[44px]"><Icon name="chat" className="h-4 w-4" />{convs[0] ? "Написать" : "Записать обращение"}</Link>
+          {isPolar && <Link href={`/bookings/new?contact=${contact.id}`} className="btn-ghost min-h-[44px] max-sm:hidden">+ Запись</Link>}
+          {isHs && <Link href={`/orders/new?contact=${contact.id}`} className="btn-ghost min-h-[44px] max-sm:hidden">+ Заказ</Link>}
+        </>} />
 
-      <div className="grid gap-6 lg:grid-cols-[280px_1fr_300px]">
-        <aside className="space-y-5">
-          <div className="card p-4">
-            <div className="mb-4 flex items-center gap-3"><Avatar name={contact.name} size={48} /><div className="text-xs text-muted">Последняя активность {ago(contact.lastActivityAt, now)} назад</div></div>
-            <dl className="space-y-2 text-sm">
-              {contact.phone && <div><dt className="text-xs text-muted">Телефон</dt><dd className="flex flex-wrap gap-x-3"><ContactLink kind="tel" value={contact.phone} /><ContactLink kind="whatsapp" value={contact.phone} label="WhatsApp" /></dd></div>}
-              {contact.email && <div><dt className="text-xs text-muted">Почта</dt><dd className="break-words"><ContactLink kind="mail" value={contact.email} /></dd></div>}
-              {[["Instagram", contact.igUsername && `@${contact.igUsername}`], ["Telegram", contact.telegramUsername && `@${contact.telegramUsername}`], ["Язык", contact.language.toUpperCase()]]
-                .filter(([, v]) => v).map(([k, v]) => <div key={k as string}><dt className="text-xs text-muted">{k}</dt><dd className="num break-words">{v}</dd></div>)}
-              {contact.address && <div><dt className="text-xs text-muted">Адрес</dt><dd className="break-words"><ContactLink kind="map" value={contact.address} /></dd></div>}
-            </dl>
-            {(contact.visits > 0 || Number(contact.ltv) > 0) && (
-              <div className="mt-4 grid grid-cols-2 gap-2 border-t border-line pt-4 text-sm">
-                <div><div className="text-xs text-muted">Визитов в Polar</div><div className="num text-lg font-semibold">{contact.visits}</div></div>
-                <div><div className="text-xs text-muted">Всего оплачено</div><div className="text-lg font-semibold"><Money value={contact.ltv} /></div></div>
+      <p className="-mt-2 mb-4 flex flex-wrap gap-x-3 gap-y-1 text-sm text-ink-2" aria-label="Сводка">
+        <span>LTV <b><Money value={contact.ltv} /></b>{(isPolar && isHs) && <span className="text-muted"> (Polar {fmtMoney(toCents(polarPaid?.s ?? "0"))} · HS {fmtMoney(toCents(hsPaid?.s ?? "0"))})</span>}</span>
+        {isPolar && <><span aria-hidden className="text-muted">·</span><span>визитов <b className="num">{contact.visits || attendedRows.length}</b></span></>}
+        {lastVisit && <><span aria-hidden className="text-muted">·</span><span>последний {dm(lastVisit)}</span></>}
+        <span aria-hidden className="text-muted">·</span><span className={debtCents > 0 ? "font-semibold text-warn" : ""}>долг {fmtMoney(debtCents)}</span>
+        {activePass && <><span aria-hidden className="text-muted">·</span><span>абонемент {activePass.total === null ? "безлимит" : `${activePass.attended}/${activePass.total}`}</span></>}
+        <span aria-hidden className="text-muted">·</span><span className="text-muted">активность {ago(contact.lastActivityAt, now)} назад</span>
+      </p>
+
+      <div className="mb-4"><NextStep situation={step.situation} why={step.why} primary={stepAction}
+        others={[{ label: "Записать звонок или сообщение", href: `/inbox/new?contact=${contact.id}` }, ...(isPolar ? [{ label: "+ Запись в Polar", href: `/bookings/new?contact=${contact.id}` }] : []), ...(isHs ? [{ label: "+ Заказ HomeStory", href: `/orders/new?contact=${contact.id}` }] : [])].filter((o) => o.href !== stepAction?.href)} /></div>
+
+      <EntityTabs tabs={tabs} active={active} />
+
+      {active === "overview" && (
+        <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="min-w-0 space-y-4">
+            <section className="card p-4"><ContactProfile contactId={contact.id} profile={profile as Record<string, string>} birthday={contact.birthday} locked={!canEditProfile} /></section>
+            <section className="card p-4" aria-labelledby="now-h">
+              <h2 id="now-h" className="h2 mb-2">Сейчас</h2>
+              <div className="grid gap-3 text-sm sm:grid-cols-2">
+                <div><div className="text-xs text-muted">Открытые задачи</div>{tasks.length === 0 ? <div className="text-muted">нет</div> : <ul className="mt-1 space-y-0.5">{tasks.slice(0, 3).map((t) => <li key={t.id} className="flex gap-2"><span className="min-w-0 flex-1 truncate">{t.title}</span>{t.dueAt && <span className={clsx("text-xs", t.dueAt < now ? "font-semibold text-bad" : "text-muted")}>{dm(t.dueAt)}</span>}</li>)}</ul>}</div>
+                <div><div className="text-xs text-muted">Ближайшее</div>
+                  {next ? <Link href={`?booking=${encodeURIComponent(next.id)}`} scroll={false} className="font-semibold text-primary hover:underline">{dm(next.at)}, {hm(next.at)} · {next.title}</Link>
+                    : orders.find((o) => !["done", "cancelled"].includes(o.stage)) ? (() => { const o = orders.find((x) => !["done", "cancelled"].includes(x.stage))!; return <Link href={`/orders/${o.id}`} className="font-semibold text-primary hover:underline">Заказ №{o.number}: {ORDER_STAGE_LABEL[o.stage]}</Link>; })()
+                    : <div className="text-muted">ничего не запланировано</div>}</div>
+                <div className="sm:col-span-2"><div className="text-xs text-muted">Последнее общение</div>{lastConv ? <Link href={`/inbox/${lastConv.id}`} className="flex items-center gap-1.5 hover:text-primary"><ChannelIcon channel={lastConv.channel} className="h-4 w-4 text-muted" /><span className="min-w-0 flex-1 truncate">{lastConv.lastPreview || CHANNEL_LABEL[lastConv.channel]}</span><span className="num text-xs text-muted">{ago(lastConv.lastMessageAt, now)}</span></Link> : <div className="text-muted">переписки нет</div>}</div>
               </div>
-            )}
+            </section>
+            <section className="card p-4" aria-labelledby="act-h">
+              <div className="mb-2 flex items-center justify-between"><h2 id="act-h" className="h2">Последняя активность</h2><Link href="?tab=activity" className="text-sm font-semibold text-primary">Вся активность</Link></div>
+              <EntityActivity type="contact" id={contact.id} compact />
+            </section>
           </div>
-          <div className="card p-4"><ContactEditor id={contact.id} note={contact.note} tags={contact.tags} consent={contact.consent as Record<string, string>}
-            fields={{ name: contact.name, phone: contact.phone ?? "", email: contact.email ?? "", igUsername: contact.igUsername ?? "", address: contact.address ?? "", language: contact.language, businesses: contact.businesses }} /></div>
-        </aside>
+          <aside className="min-w-0 space-y-4">
+            <div className="card p-4">
+              <dl className="mb-3 space-y-1.5 text-sm">
+                {contact.phone && <div className="flex gap-2"><dt className="w-24 shrink-0 text-muted">Телефон</dt><dd className="flex flex-wrap gap-x-3"><ContactLink kind="tel" value={contact.phone} /><ContactLink kind="whatsapp" value={contact.phone} label="WhatsApp" /></dd></div>}
+                {contact.igUsername && <div className="flex gap-2"><dt className="w-24 shrink-0 text-muted">Instagram</dt><dd>@{contact.igUsername}</dd></div>}
+                {contact.address && <div className="flex gap-2"><dt className="w-24 shrink-0 text-muted">Адрес</dt><dd className="min-w-0 break-words"><ContactLink kind="map" value={contact.address} /></dd></div>}
+              </dl>
+              <ContactEditor id={contact.id} note={contact.note} tags={contact.tags} consent={contact.consent as Record<string, string>}
+                fields={{ name: contact.name, phone: contact.phone ?? "", email: contact.email ?? "", igUsername: contact.igUsername ?? "", address: contact.address ?? "", language: contact.language, businesses: contact.businesses }} />
+            </div>
+            {(deals.length > 0 || convs.length > 0) && (
+              <div className="card p-4"><h3 className="mb-1.5 text-label font-semibold uppercase tracking-wide text-muted">Связано</h3>
+                <div className="flex flex-wrap gap-1.5">
+                  {deals.map((d) => <EntityChip key={d.id} type="deal" id={d.id} label={d.title} />)}
+                  {convs.slice(0, 3).map((c) => <EntityChip key={c.id} type="conversation" id={c.id} label={`${CHANNEL_LABEL[c.channel]} · ${BIZ[c.business].short}`} />)}
+                </div></div>
+            )}
+            <div className="card p-4"><div className="mb-3 text-sm font-semibold">Действия</div><ContextActions contactId={contact.id} business={primaryBiz} businesses={contact.businesses.length ? contact.businesses : undefined} contactName={contact.name} /></div>
+            {tasks.length > 0 && <div><h3 className="mb-2 text-sm font-semibold">Задачи</h3><div className="card divide-y divide-line">
+              {tasks.map((t) => <TaskCheck key={t.id} id={t.id} done={t.done} title={t.title} sub={t.dueAt ? `до ${dm(t.dueAt, true)}` : undefined} overdue={!!t.dueAt && t.dueAt < now} />)}
+            </div></div>}
+          </aside>
+        </div>
+      )}
 
-        <section>
-          <h2 className="mb-3 text-lg font-semibold">История</h2>
-          {acts.length === 0 ? <div className="card px-5 py-6 text-sm text-muted">Пока ничего не происходило.</div> : (
-            <ol className="card divide-y divide-line">
-              {acts.map((a) => (
-                <li key={a.id} className={clsx("flex gap-3 px-4 py-3", a.business && `rail ${BIZ[a.business].rail}`)}>
-                  <Icon name={KIND_ICON[a.kind] ?? "note"} className="mt-0.5 h-4 w-4 shrink-0 text-muted" />
-                  <div className="min-w-0 flex-1 text-sm">{a.text}<div className="text-xs text-muted">{dm(a.createdAt, true)}{a.actor !== "system" && `, ${a.actor}`}</div></div>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
+      {active === "polar" && (
+        <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_340px]">
+          <section className="min-w-0">
+            <div className="mb-3 flex items-center justify-between"><h2 className="h2">Записи</h2><Link href={`/bookings/new?contact=${contact.id}`} className="btn-ghost min-h-[44px]">Записать в Polar</Link></div>
+            {bookings.length === 0 ? <div className="card px-4 py-5 text-sm text-muted">Записей пока нет.</div> : (
+              <ul className="card divide-y divide-line">{bookings.map((b) => (
+                <li key={b.id}><Link href={`?tab=polar&booking=${encodeURIComponent(b.id)}`} scroll={false} className="row-link rail rail-polar">
+                  <span className="num w-32 shrink-0 whitespace-nowrap text-sm text-muted">{dm(new Date(b.startsAt))}, {hm(new Date(b.startsAt))}</span><span className="min-w-0 flex-1 truncate text-sm">{b.serviceTitle}</span>
+                  <Pill tone={b.status === "attended" ? "ok" : b.status === "no_show" ? "bad" : b.status === "cancelled" ? "neutral" : "info"}>{b.status === "attended" ? "Был" : b.status === "no_show" ? "Не пришёл" : b.status === "cancelled" ? "Отмена" : "Записан"}</Pill>
+                </Link></li>))}</ul>
+            )}
+          </section>
+          <aside className="space-y-4"><ContactPasses contactId={contact.id} contactName={contact.name} /></aside>
+        </div>
+      )}
 
-        <aside className="space-y-6">
-          {contact.businesses.includes("polar") && <><ContactPasses contactId={contact.id} contactName={contact.name} /><Link href={`/bookings/new?contact=${contact.id}`} className="btn-ghost min-h-[44px] w-full">Записать в Polar</Link></>}
-          <div className="card p-4"><div className="mb-3 text-sm font-semibold">Действия</div><ContextActions contactId={contact.id} business={primaryBiz} businesses={contact.businesses.length ? contact.businesses : undefined} contactName={contact.name} /></div>
+      {active === "homestory" && (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <section>
+            <div className="mb-3 flex items-center justify-between"><h2 className="h2">Заказы</h2><Link href={`/orders/new?contact=${contact.id}`} className="btn-ghost min-h-[44px]">+ Заказ</Link></div>
+            {orders.length === 0 ? <div className="card px-4 py-5 text-sm text-muted">Заказов нет.</div> : (
+              <ul className="card divide-y divide-line">{orders.map((o) => { const d = toCents(o.total) - toCents(o.paid); return (
+                <li key={o.id}><Link href={`/orders/${o.id}`} className="row-link rail rail-homestory">
+                  <span className="min-w-0 flex-1"><span className="block text-sm font-medium">№{o.number}, {ORDER_KIND_LABEL[o.kind].toLowerCase()}</span><span className="text-xs text-muted">{ORDER_STAGE_LABEL[o.stage]}{d > 0 && o.stage !== "cancelled" ? <span className="text-warn"> · долг {fmtMoney(d)}</span> : null}</span></span>
+                  <Money value={o.total} className="text-sm font-semibold" />
+                </Link></li>); })}</ul>
+            )}
+          </section>
+          <section className="space-y-5">
+            <div><h2 className="h2 mb-3">КП</h2>
+              {quotes.length === 0 ? <div className="card px-4 py-5 text-sm text-muted">КП не составлялись.</div> : (
+                <ul className="card divide-y divide-line">{quotes.map((q) => <li key={q.id}><Link href={`/orders/${q.orderId}/quote`} className="row-link">
+                  <span className="min-w-0 flex-1 truncate text-sm">№{q.number} <span className="text-muted">v{q.version}</span></span><Pill tone={q.status === "accepted" ? "ok" : q.status === "declined" ? "bad" : q.status === "sent" ? "info" : "neutral"}>{QUOTE_STATUS_LABEL[q.status]}</Pill>
+                </Link></li>)}</ul>
+              )}</div>
+            {deals.filter((d) => d.business === "homestory").length > 0 && <div><h2 className="h2 mb-3">Сделки</h2><ul className="card divide-y divide-line">
+              {deals.filter((d) => d.business === "homestory").map((d) => <li key={d.id}><Link href={`/crm/deals/${d.id}`} className="row-link rail rail-homestory">
+                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{d.title}</span><span className="text-xs text-muted">{d.status === "open" ? stageLabel(d.stage, d.business) : d.status === "won" ? "Выиграна" : "Проиграна"}</span></span>
+                {Number(d.value) > 0 && <Money value={d.value} className="text-sm font-semibold" />}
+              </Link></li>)}
+            </ul></div>}
+          </section>
+        </div>
+      )}
 
-          {tasks.length > 0 && <div><h3 className="mb-2 text-sm font-semibold">Задачи</h3><div className="card divide-y divide-line">
-            {tasks.map((t) => <TaskCheck key={t.id} id={t.id} done={t.done} title={t.title} sub={t.dueAt ? `до ${dm(t.dueAt, true)}` : undefined} overdue={!!t.dueAt && t.dueAt < now} />)}
-          </div></div>}
+      {active === "files" && <EntityFiles type="contact" id={contact.id} />}
 
-          {convs.length > 0 && <div><h3 className="mb-2 text-sm font-semibold">Диалоги</h3><ul className="card divide-y divide-line">
+      {active === "activity" && (
+        <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="min-w-0 space-y-6">
+            <EntityActivity type="contact" id={contact.id} defaultFilter="all" />
+            <section>
+              <h3 className="mb-2 text-sm font-semibold">История клиента</h3>
+              {acts.length === 0 ? <div className="card px-5 py-6 text-sm text-muted">Пока ничего не происходило.</div> : (
+                <ol className="card divide-y divide-line">
+                  {acts.map((a) => (
+                    <li key={a.id} className={clsx("flex gap-3 px-4 py-3", a.business && `rail ${BIZ[a.business].rail}`)}>
+                      <Icon name={KIND_ICON[a.kind] ?? "note"} className="mt-0.5 h-4 w-4 shrink-0 text-muted" />
+                      <div className="min-w-0 flex-1 text-sm">{a.text}<div className="text-xs text-muted">{dm(a.createdAt, true)}{a.actor !== "system" && `, ${a.actor}`}</div></div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+          </div>
+          {convs.length > 0 && <aside><h3 className="mb-2 text-sm font-semibold">Диалоги</h3><ul className="card divide-y divide-line">
             {convs.map((c) => <li key={c.id}><Link href={`/inbox/${c.id}`} className={clsx("row-link rail", BIZ[c.business].rail)}>
               <ChannelIcon channel={c.channel} className="h-4 w-4 text-muted" /><span className="min-w-0 flex-1 truncate text-sm">{c.lastPreview || CHANNEL_LABEL[c.channel]}</span><span className="num text-xs text-muted">{ago(c.lastMessageAt, now)}</span>
             </Link></li>)}
-          </ul></div>}
+          </ul></aside>}
+        </div>
+      )}
 
-          {deals.length > 0 && <div><h3 className="mb-2 text-sm font-semibold">Сделки</h3><ul className="card divide-y divide-line">
-            {deals.map((d) => <li key={d.id}><Link href={`/crm/deals/${d.id}`} className={clsx("row-link rail", BIZ[d.business].rail)}>
-              <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{d.title}</span><span className="text-xs text-muted">{d.status === "open" ? stageLabel(d.stage, d.business) : d.status === "won" ? "Выиграна" : "Проиграна"}</span></span>
-              {Number(d.value) > 0 && <Money value={d.value} className="text-sm font-semibold" />}
-            </Link></li>)}
-          </ul></div>}
-
-          {orders.length > 0 && <div><h3 className="mb-2 text-sm font-semibold">Заказы HomeStory</h3><ul className="card divide-y divide-line">
-            {orders.map((o) => <li key={o.id}><Link href={`/orders/${o.id}`} className="row-link rail rail-homestory">
-              <span className="min-w-0 flex-1"><span className="block text-sm font-medium">№{o.number}, {ORDER_KIND_LABEL[o.kind].toLowerCase()}</span><span className="text-xs text-muted">{ORDER_STAGE_LABEL[o.stage]}</span></span>
-              <Money value={o.total} className="text-sm font-semibold" />
-            </Link></li>)}
-          </ul></div>}
-
-          {bookings.length > 0 && <div><h3 className="mb-2 text-sm font-semibold">Визиты в Polar</h3><ul className="card divide-y divide-line">
-            {bookings.map((b) => <li key={b.id} className="flex items-center gap-3 px-4 py-2.5 text-sm rail rail-polar">
-              <span className="num w-32 shrink-0 whitespace-nowrap text-muted">{dm(b.startsAt)}, {hm(b.startsAt)}</span><span className="flex-1 truncate">{b.serviceTitle}</span>
-              <Pill tone={b.status === "attended" ? "ok" : b.status === "no_show" ? "bad" : b.status === "cancelled" ? "neutral" : "info"}>
-                {b.status === "attended" ? "Был" : b.status === "no_show" ? "Не пришёл" : b.status === "cancelled" ? "Отмена" : "Записан"}
-              </Pill>
-            </li>)}
-          </ul></div>}
-        </aside>
-      </div>
+      <BookingSheet items={bookings} />
     </div>
   );
 }

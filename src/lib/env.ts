@@ -39,6 +39,8 @@ const schema = z.object({
   // Telegram
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_WEBHOOK_SECRET: z.string().optional(),
+  /** Bot name for t.me/<bot>?start=<code> links; without it the name is read once via getMe. */
+  TELEGRAM_BOT_USERNAME: z.string().optional(),
   /** Comma-separated chat ids allowed to use the bot (owner, SMM). */
   TELEGRAM_ALLOWED_CHAT_IDS: z.string().default(""),
 

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import clsx from "clsx";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getScope } from "@/lib/scope";
 import { integrationStatus } from "@/lib/env";
@@ -11,18 +11,21 @@ import { bookingsForDay, dayRange, lapsedGuests, slotLoad, weekStats } from "@/l
 import { BookingCard } from "@/components/bookings/booking-card";
 import { DayPicker } from "@/components/bookings/day-picker";
 import { NewBookingButton } from "@/components/bookings/new-booking-button";
+import { BookingSheet } from "@/components/bookings/booking-sheet";
 import type { BookingCardData } from "@/components/bookings/types";
 
 export const dynamic = "force-dynamic";
 
-export default async function Bookings({ searchParams }: { searchParams: Promise<{ d?: string }> }) {
+export default async function Bookings({ searchParams }: { searchParams: Promise<{ d?: string; booking?: string }> }) {
   const sp = await searchParams;
   const scope = await getScope();
   if (scope === "homestory") return (
     <div className="mx-auto max-w-xl py-16 text-center"><h1 className="h1">Записи есть только в Polar</h1><p className="sub mt-2">Переключите направление на Polar или «Все».</p></div>
   );
   const today = ymd(new Date());
-  const day = sp.d && /^\d{4}-\d{2}-\d{2}$/.test(sp.d) && !Number.isNaN(Date.parse(sp.d)) ? sp.d : today;
+  // Ссылка на запись (`?booking=<id>`, реестр сущностей) без дня — открываем день этой записи.
+  const [linked] = sp.booking && !sp.d ? await db().select({ at: schema.bookings.startsAt }).from(schema.bookings).where(eq(schema.bookings.id, sp.booking)) : [];
+  const day = sp.d && /^\d{4}-\d{2}-\d{2}$/.test(sp.d) && !Number.isNaN(Date.parse(sp.d)) ? sp.d : linked ? ymd(linked.at) : today;
   const { from } = dayRange(day);
   const shift = (n: number) => ymd(addRigaDays(from, n));
   const [{ rows, cfg }, week, lapsed, load, [synced]] = await Promise.all([
@@ -124,6 +127,7 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
         </aside>
       </div>
       <NewBookingButton formProps={formProps} day={day} floating />
+      <BookingSheet items={cards} resources={Object.fromEntries(cfg.resources.map((r) => [r.key, r.name]))} />
     </div>
   );
 }

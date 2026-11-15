@@ -23,14 +23,24 @@ export type NotifyInput = {
   dedupeKey?: string | null;
 };
 
-/** Delivery hook, called after the transaction commits. Wave 0: no-op. Wave 1C replaces it (Telegram by notify_mode). */
+/** Delivery hook, called after the transaction commits. Wave 1C: Telegram by notify_mode and quiet hours (./telegram.ts). */
 export type Deliver = (notificationId: string) => Promise<void>;
-let deliverImpl: Deliver = async () => {};
+let deliverImpl: Deliver = async (id) => { await (await import("./telegram")).deliverTelegram(id).catch(() => undefined); };
 export function setDeliver(fn: Deliver) {
   deliverImpl = fn;
 }
 export function deliver(notificationId: string): Promise<void> {
   return deliverImpl(notificationId);
+}
+
+/** Contract name from ROADMAP (wave 1): deliver one notification to Telegram. */
+export async function deliverTelegram(notificationId: string) {
+  return (await import("./telegram")).deliverTelegram(notificationId);
+}
+
+/** After commit: deliver every id returned by notify()/fan-out. Never throws. */
+export async function deliverMany(ids: string[]): Promise<void> {
+  for (const id of ids) await deliver(id).catch(() => undefined);
 }
 
 /** Write notifications for each recipient. Returns the ids created (deduplicated and self-notifications skipped). */

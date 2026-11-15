@@ -9,10 +9,16 @@ import { createPost, approvePost, rejectPost, logEvent, FORMAT_LABEL, getPost, i
 import { runAssistant, userForChat } from "./assistant";
 import { weeklyReport } from "./reports";
 import { formatInTimeZone } from "date-fns-tz";
+import { sessionFromUser } from "./auth";
+import { consumeLinkCode } from "./notify/link";
+import { telegramTransport } from "./notify/telegram";
+import { runNotificationAction, type NotificationAction } from "./decisions/actions";
 
 type TgFile = { file_id: string; file_size?: number; mime_type?: string; file_name?: string };
 type TgMessage = {
   message_id: number; chat: { id: number }; from?: { first_name?: string };
+  /** A reply to a bot message: a reply to a notification becomes a comment (1C.4). */
+  reply_to_message?: { message_id: number };
   text?: string; caption?: string; media_group_id?: string;
   photo?: TgFile[]; video?: TgFile; document?: TgFile; voice?: TgFile; audio?: TgFile; video_note?: TgFile;
 };
@@ -51,21 +57,97 @@ const HELP = [
   "• /plan — что запланировано, /report — отчёт за неделю, /stats — цифры за 7 дней.",
 ].join("\n");
 
+// ------------------------------------------------------------------ personal bot (wave 1C): link, notifications, replies
+
+export const LINK_HINT = "Привяжите аккаунт: в панели откройте Настройки → Профиль → «Привязать Telegram» и нажмите ссылку или пришлите сюда /start КОД.";
+const STAFF_HELP = [
+  "<b>Gleb Protko</b>",
+  "Сюда приходят ваши назначения, упоминания и задачи на проверку.",
+  "• Кнопки под уведомлением: «Готово», «Завтра», «Принять», «✓ Видел».",
+  "• Ответьте на уведомление текстом — ответ станет комментарием в карточке.",
+].join("\n");
+
+async function say(chatId: string, html: string) {
+  const t = telegramTransport();
+  if (t) await t.send(chatId, html).catch((e) => console.error("[bot]", (e as Error).message));
+}
+
+/** Active user linked to this chat (null for strangers and deactivated users). */
+async function linkedUser(chatId: string) {
+  const u = await userForChat(chatId);
+  return u && u.active ? u : null;
+}
+
+/** `/start <code>` from Profile. */
+async function linkChat(chatId: string, code: string) {
+  const r = await consumeLinkCode(code, chatId);
+  if (r.status === "ok") return say(chatId, `Готово, ${tgm.escapeHtml(r.name || "коллега")}: Telegram привязан ✅\n${STAFF_HELP}`);
+  if (r.status === "expired") return say(chatId, "Код истёк (он действует 10 минут). Получите новый в Профиле: «Привязать Telegram».");
+  return say(chatId, `Код не найден или уже использован. ${LINK_HINT}`);
+}
+
+const CALLBACK_ACTIONS: NotificationAction[] = ["done", "tomorrow", "accept", "return", "seen", "resolve"];
+
+/** Button under a personal notification: `n:<notificationId>:<action>`. Rights are checked by can() inside the action. */
+async function handleNotificationCallback(q: NonNullable<TgUpdate["callback_query"]>, id: string, action: string) {
+  const t = telegramTransport();
+  const chatId = String(q.message?.chat.id ?? "");
+  const answer = (text?: string) => t?.answer(q.id, text).catch(() => undefined);
+  const user = chatId ? await linkedUser(chatId) : null;
+  if (!user) return void await answer("Привяжите Telegram в Профиле");
+  if (!(CALLBACK_ACTIONS as string[]).includes(action)) return void await answer();
+  if (action === "return") {
+    await answer("Ответьте на сообщение: что исправить");
+    return void await say(chatId, "Напишите <b>ответом на уведомление</b>, что исправить: задача вернётся исполнителю с вашим комментарием.");
+  }
+  try {
+    const msg = await runNotificationAction(await sessionFromUser(user), id, action as NotificationAction, { via: "telegram" });
+    await answer(msg);
+    if (q.message && t) await t.clearKeyboard(chatId, q.message.message_id).catch(() => undefined);
+  } catch (e) {
+    await answer((e as Error).message.slice(0, 180));
+  }
+}
+
+/** A text reply to a notification: comment in the object (or «Вернуть» with this comment for a review). Returns false if not a reply to a notification. */
+async function handleReply(chatId: string, user: NonNullable<Awaited<ReturnType<typeof linkedUser>>>, replyTo: number, text: string): Promise<boolean> {
+  const n = schema.notifications;
+  const [row] = await db().select().from(n).where(and(eq(n.userId, user.id), eq(n.tgMessageId, String(replyTo)))).orderBy(sql`${n.createdAt} desc`).limit(1);
+  if (!row) return false;
+  try {
+    const action: NotificationAction = row.kind === "review_requested" ? "return" : "reply";
+    const msg = await runNotificationAction(await sessionFromUser(user), row.id, action, { text, via: "telegram" });
+    await say(chatId, `${msg} ✅`);
+  } catch (e) {
+    await say(chatId, `⚠️ ${tgm.escapeHtml((e as Error).message)}`);
+  }
+  return true;
+}
+
 export async function handleUpdate(u: TgUpdate) {
   if (u.callback_query) return handleCallback(u.callback_query);
   const m = u.message;
   if (!m) return;
   const chatId = String(m.chat.id);
+  const linked = await linkedUser(chatId);
   if (m.text?.startsWith("/start")) {
-    if (!tgm.allowedChat(chatId)) {
-      await tgm.sendText(chatId, `Привет! Твой chat id: <code>${chatId}</code>.\nДобавь его в TELEGRAM_ALLOWED_CHAT_IDS, чтобы пользоваться ботом.`);
-      return;
-    }
+    const code = m.text.trim().split(/\s+/)[1];
+    if (code) return void await linkChat(chatId, code);
+    if (linked && !tgm.allowedChat(chatId) && linked.role !== "owner" && linked.job !== "smm") return void await say(chatId, STAFF_HELP);
+    if (!linked && !tgm.allowedChat(chatId)) return void await say(chatId, `Привет! ${LINK_HINT}\nВаш chat id: <code>${chatId}</code>`);
     await tgm.sendText(chatId, HELP);
     return;
   }
-  if (!tgm.allowedChat(chatId)) return; // silently ignore strangers
-  const user = await userForChat(chatId);
+  // A chat without a link gets only the hint (on /start, above); other messages from strangers are ignored silently.
+  // TELEGRAM_ALLOWED_CHAT_IDS stays the owner's fallback.
+  if (!linked && !tgm.allowedChat(chatId)) return;
+  const replyText = (m.text ?? "").trim();
+  if (linked && m.reply_to_message && replyText && !replyText.startsWith("/")) {
+    if (await handleReply(chatId, linked, m.reply_to_message.message_id, replyText)) return;
+  }
+  // The content studio and Jarvis stay for the owner, SMM and the allow-list; other staff get the short help.
+  if (!tgm.allowedChat(chatId) && linked && linked.role !== "owner" && linked.job !== "smm") return void await say(chatId, STAFF_HELP);
+  const user = linked ?? await userForChat(chatId);
   const s = await session(chatId);
 
   // ---- media
@@ -161,8 +243,9 @@ export async function handleUpdate(u: TgUpdate) {
 
 async function handleCallback(q: NonNullable<TgUpdate["callback_query"]>) {
   const chatId = String(q.message?.chat.id ?? "");
-  if (!chatId || !tgm.allowedChat(chatId)) return void await tgm.answerCallback(q.id, "Нет доступа");
   const [action, a1, a2] = (q.data ?? "").split(":");
+  if (action === "n" && a1) return handleNotificationCallback(q, a1, a2 ?? "");
+  if (!chatId || !tgm.allowedChat(chatId)) return void await tgm.answerCallback(q.id, "Нет доступа");
   const user = await userForChat(chatId);
   const actor = user?.name || "telegram";
 

@@ -12,7 +12,7 @@ import { telHref, waHref } from "@/components/ui/contact-link";
 export type OutboxItem = { id: string; title: string; draft: string; channel: string | null; contactId: string | null; name: string | null; phone: string | null; email: string | null; dueLabel: string | null; overdue: boolean; highlight: boolean };
 
 /** «К отправке»: tasks with a ready text. Copy / open WhatsApp / call, then «Отправлено» records the message and closes the task. */
-export function OutboxCard({ it }: { it: OutboxItem }) {
+export function OutboxCard({ it, onDone }: { it: OutboxItem; onDone?: () => void }) {
   const router = useRouter();
   const toast = useToast();
   const { busy, run } = useSubmit();
@@ -23,7 +23,7 @@ export function OutboxCard({ it }: { it: OutboxItem }) {
   const tel = telHref(it.phone);
   const heading = it.title.replace(/^Отправить\s+/i, "").replace(new RegExp(`:\\s*${(it.name ?? "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`), "").replace(/^./, (c) => c.toUpperCase());
   const act = (fn: () => Promise<unknown>, ok: string, fail: string) => run(async () => {
-    try { await fn(); toast.ok(ok); router.refresh(); } catch (x) { toast.error(x, fail); }
+    try { await fn(); toast.ok(ok); router.refresh(); onDone?.(); } catch (x) { toast.error(x, fail); }
   });
   return (
     <li id={`task-${it.id}`} className={clsx("card space-y-2.5 p-4", it.highlight && "ring-2 ring-primary")}>

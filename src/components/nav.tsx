@@ -8,6 +8,7 @@ import { Icon, BizDot } from "./ui";
 import { Dialog } from "./ui/dialog";
 import { useToast } from "./ui/toast";
 import { api } from "@/lib/api-client";
+import { DecisionsQuick } from "@/app/(app)/decisions/_components/quick";
 import {
   NAV_GROUPS, SETTINGS_ITEMS, CREATE_ACTIONS, GO_ACTIONS, BOTTOM_BAR, visible, countFor, isCardPath,
   type Scope, type Counts, type NavItem, type NavItemId, type BarKey, type Action, type BadgeKey,
@@ -368,6 +369,7 @@ export function TopBar({ scope }: { scope: Scope }) {
         <div className="hidden md:block lg:hidden"><ScopeSwitch scope={scope} compact /></div>
         <div className="md:hidden"><ScopeMenu scope={scope} /></div>
         <button onClick={() => setPalette(true)} className="btn-quiet min-h-[44px] md:hidden" aria-label="Поиск"><Icon name="search" /></button>
+        <DecisionsQuick />
         <CreateMenu scope={scope} open={menu} setOpen={setMenu} hideButtonOnPhone={fab} />
       </div>
       {fab && !menu && <button type="button" onClick={() => setMenu(true)} aria-label="Создать" aria-haspopup="menu" className="fixed right-4 z-fab flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-pop sm:hidden" style={{ bottom: "calc(72px + env(safe-area-inset-bottom))" }}><Icon name="plus" className="h-6 w-6" /></button>}
@@ -408,7 +410,7 @@ export function MobileNav({ counts, scope, allowed, bar }: { counts: Counts; sco
   const items: MobileItem[] = ids.map((id) => ({ id, ...BAR_ITEMS[id] }));
   const shown = new Set<string>(ids);
   // «Ещё» помечается точкой, если среди скрытых за ним пунктов есть что-то требующее внимания.
-  const moreN = (shown.has("decisions") ? 0 : counts.outbox + counts.approvals) + (shown.has("tasks") ? 0 : counts.overdue) + (shown.has("inbox") ? 0 : counts.inbox) + (shown.has("orders") ? 0 : counts.orders);
+  const moreN = (shown.has("decisions") ? 0 : countFor(counts, "decisions")) + (shown.has("tasks") ? 0 : counts.overdue) + (shown.has("inbox") ? 0 : counts.inbox) + (shown.has("orders") ? 0 : counts.orders);
   const isOn = (it: MobileItem) => it.id === "decisions" && path === "/tasks" && tab === "outbox" ? true : it.id === "tasks" && tab === "outbox" ? false : isActive(path, it.href.split("?")[0]) || !!it.match?.some((m) => isActive(path, m));
   const anyActive = items.some(isOn);
   const all = [...items, { id: "more", href: "/more", label: "Ещё", icon: "menu", tone: "ink" as const, label2: "требуют внимания" } as MobileItem];

@@ -1,95 +1,63 @@
-import Link from "next/link";
-import clsx from "clsx";
-import { and, eq, sql } from "drizzle-orm";
+import { redirect } from "next/navigation";
+import { Suspense } from "react";
+import { sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
-import { getScope, scopeBiz, BIZ } from "@/lib/scope";
-import { dayBounds } from "@/lib/overview";
-import { dm } from "@/lib/time";
-import { isUuid } from "@/lib/http";
-import { getSession } from "@/lib/auth";
-import { scopeQuery } from "@/lib/auth/can";
-import { PageHeader, Tabs } from "@/components/ui";
-import { TaskCheck } from "@/components/crm/forms";
-import { NewTask } from "@/components/tasks/new-task";
-import { OutboxCard } from "@/components/tasks/outbox";
-import { Postpone } from "@/components/tasks/task-row";
+import { getScope, scopeBiz } from "@/lib/scope";
+import { requireSession } from "@/lib/auth";
+import { listTasks, TASK_VIEWS, type TaskView } from "@/lib/crm/tasks";
+import { TASK_STATUSES, type Business, type TaskStatus } from "@/lib/db/schema";
+import { PageHeader } from "@/components/ui";
+import { TaskList } from "@/components/tasks/task-list";
+import { CameraSlot } from "@/components/activity";
+import { teamUsers, taskScope } from "@/app/api/tasks/_lib";
+import type { TaskRowV } from "@/components/tasks/types";
 
 export const dynamic = "force-dynamic";
 
-type SP = { view?: string; tab?: string; new?: string; task?: string };
+type SP = Record<string, string | undefined>;
 
+/** «Задачи» (SPEC §3.4): views, list/board/people, quick add, bulk; the card opens in a Sheet (`?open=N`). */
 export default async function Tasks({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  const view = sp.tab === "outbox" ? "outbox" : sp.view === "done" || sp.view === "overdue" ? sp.view : "open";
+  const s = await requireSession("viewer");
+  // «К отправке» переехало в «Решения → Отправить вручную».
+  if (sp.tab === "outbox" || sp.view === "outbox") redirect(`/decisions?kind=outbox${sp.task ? `&task=${sp.task}` : ""}`);
+  // Legacy links: ?view=done; a staff member lands on «Мои сегодня».
+  const view: TaskView = (TASK_VIEWS as readonly string[]).includes(sp.view ?? "") ? (sp.view as TaskView) : s.role === "staff" ? "mine" : "open";
+  const mode = sp.mode === "board" || sp.mode === "people" ? sp.mode : "list";
   const scope = await getScope();
   const biz = scopeBiz(scope);
-  const t = schema.tasks;
-  const session = await getSession();
-  // Staff (master, SMM) see only tasks assigned to or created by them (D-42).
-  const scopeCond = and(sql`(${t.business} is null or ${t.business} in ${biz})`, session ? scopeQuery(session, "task") : undefined);
-  const cols = { t, name: schema.contacts.name, phone: schema.contacts.phone, email: schema.contacts.email };
-  const [rows, [{ n: outboxCount }]] = await Promise.all([
-    db().select(cols).from(t).leftJoin(schema.contacts, eq(schema.contacts.id, t.contactId))
-      .where(and(eq(t.done, view === "done"), scopeCond, view === "outbox" ? sql`${t.draft} is not null` : undefined))
-      .orderBy(view === "done" ? sql`${t.doneAt} desc nulls last` : sql`${t.dueAt} asc nulls last`).limit(300),
-    db().select({ n: sql<number>`count(*)::int` }).from(t).where(and(eq(t.done, false), sql`${t.draft} is not null`, scopeCond)),
+  const where = taskScope(s, biz);
+  const status = (sp.status ?? "").split(",").filter((x) => (TASK_STATUSES as readonly string[]).includes(x)) as TaskStatus[];
+  const due = ["overdue", "today", "tomorrow", "week", "none"].includes(sp.due ?? "") ? (sp.due as "overdue") : undefined;
+  const [list, people, labelRows] = await Promise.all([
+    listTasks(s, {
+      view: mode === "board" && view !== "done" && !status.length ? "open" : view, status, assignee: sp.assignee, business: sp.business === "polar" || sp.business === "homestory" ? (sp.business as Business) : undefined,
+      due, label: sp.label, q: sp.q, sort: sp.sort === "priority" || sp.sort === "created" ? sp.sort : undefined,
+    }, where),
+    teamUsers(),
+    db().execute(sql`select distinct unnest(labels) as l from tasks where archived_at is null order by 1 limit 50`) as unknown as Promise<{ l: string }[]>,
   ]);
-  const now = new Date();
-  const { to: endToday } = dayBounds(now);
-  const open = view === "outbox" ? rows : rows.filter(() => true);
-  const hl = sp.task && isUuid(sp.task) ? sp.task : null;
-  const groups = view === "done" ? [{ title: "Выполнено", items: rows }] : [
-    { title: "Просрочено", items: open.filter((r) => r.t.dueAt && r.t.dueAt < now) },
-    { title: "Сегодня", items: open.filter((r) => r.t.dueAt && r.t.dueAt >= now && r.t.dueAt < endToday) },
-    { title: "Позже", items: open.filter((r) => r.t.dueAt && r.t.dueAt >= endToday) },
-    { title: "Без срока", items: open.filter((r) => !r.t.dueAt) },
-  ].filter((g) => view !== "overdue" || g.title === "Просрочено");
+  // Board shows closed tasks too (the «Готово» column) — only those closed in the last 7 days.
+  let rows = list.rows;
+  if (mode === "board" && view !== "done" && !status.length) {
+    const recent = await listTasks(s, { view: "done", limit: 100, business: sp.business === "polar" || sp.business === "homestory" ? (sp.business as Business) : undefined }, where);
+    rows = [...rows, ...recent.rows.filter((r) => r.doneAt && r.doneAt.getTime() > Date.now() - 7 * 86400_000)];
+  }
+  const ser: TaskRowV[] = rows.map((r) => ({
+    id: r.id, number: r.number, title: r.title, status: r.status, priority: r.priority, business: r.business, dueAt: r.dueAt?.toISOString() ?? null,
+    assigneeId: r.assigneeId, assigneeName: r.assigneeName, createdBy: r.createdBy, kind: r.kind, labels: r.labels, comments: r.comments, files: r.files,
+    checkDone: r.checkDone, checkTotal: r.checkTotal, subtasks: r.subtasks, parentId: r.parentId, needsReview: r.needsReview, reviewState: r.reviewState,
+    refKey: r.refKey, contactName: r.contactName, orderNumber: r.orderNumber,
+  }));
   return (
-    <div className="mx-auto max-w-3xl">
-      <PageHeader title="Задачи" sub="Задачи из сделок, заказов и автоматизаций, и ваши собственные" />
-      <NewTask scope={scope} open={!!sp.new} />
-      <Tabs active={view === "outbox" ? "?tab=outbox" : `?view=${view}`} items={[
-        { href: "?view=open", label: "Все открытые" },
-        { href: "?tab=outbox", label: "К отправке", count: outboxCount },
-        { href: "?view=overdue", label: "Просроченные" },
-        { href: "?view=done", label: "Выполненные" },
-      ]} />
-      {view === "outbox" ? (
-        rows.length === 0 ? (
-          <div className="card px-6 py-10 text-center text-sm text-muted">Нечего отправлять. Сюда попадают сообщения, которые система подготовила, но не смогла отправить сама: каналы пока не подключены.</div>
-        ) : (
-          <>
-            <p className="mb-3 text-sm text-muted">Тексты готовы. Скопируйте или откройте WhatsApp, отправьте и нажмите «Отправлено».</p>
-            <ul className="space-y-3">
-              {rows.map(({ t: x, name, phone, email }) => (
-                <OutboxCard key={x.id} it={{ id: x.id, title: x.title, draft: x.draft ?? "", channel: x.channel, contactId: x.contactId, name, phone, email,
-                  dueLabel: x.dueAt ? `до ${dm(x.dueAt, true)}` : null, overdue: !!x.dueAt && x.dueAt < now, highlight: x.id === hl }} />
-              ))}
-            </ul>
-          </>
-        )
-      ) : (
-        <div className="space-y-6">
-          {groups.every((g) => g.items.length === 0) && <div className="card px-6 py-10 text-center text-sm text-muted">{view === "done" ? "Выполненных задач пока нет." : "Задач нет. Добавьте первую кнопкой «Новая задача»."}</div>}
-          {groups.filter((g) => g.items.length).map((g) => (
-            <section key={g.title}>
-              <h2 className={clsx("mb-2 text-sm font-semibold", g.title === "Просрочено" && "text-bad")}>{g.title} <span className="num font-normal text-muted">{g.items.length}</span></h2>
-              <div className="card divide-y divide-line">
-                {g.items.map(({ t: x, name }) => (
-                  <div key={x.id} id={`task-${x.id}`} className={clsx("flex items-center", x.business && `rail ${BIZ[x.business].rail}`, x.id === hl && "bg-primary/5 ring-2 ring-inset ring-primary")}>
-                    <div className="min-w-0 flex-1">
-                      <TaskCheck id={x.id} done={x.done} title={x.title} overdue={!!x.dueAt && x.dueAt < now}
-                        sub={[x.dueAt ? `до ${dm(x.dueAt, true)}` : null, name].filter(Boolean).join(", ")} />
-                    </div>
-                    {x.contactId && <Link href={`/crm/contacts/${x.contactId}`} className="hidden shrink-0 px-2 text-xs font-semibold text-primary sm:block">{name ?? "Клиент"}</Link>}
-                    {!x.done && <Postpone id={x.id} dueAt={x.dueAt ? x.dueAt.toISOString() : null} />}
-                  </div>
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
-      )}
+    <div className="mx-auto max-w-6xl">
+      <PageHeader title="Задачи" sub="Мои, поставленные мной и по людям. Постановка строкой: «Позвонить завтра 15:00 @Анна»."
+        actions={s.role !== "staff" ? <a href="/settings/templates" className="btn-ghost min-h-[40px] text-sm">Шаблоны задач</a> : undefined} />
+      <TaskList rows={ser} total={list.total} people={people.map((p) => ({ id: p.id, name: p.name, job: p.job, role: p.role }))} meId={s.userId}
+        view={view} mode={mode} isManager={s.role === "owner" || s.role === "manager"} showBizRail={scope === "all"}
+        labels={labelRows.map((x) => x.l)} />
+      <Suspense fallback={null}><CameraSlot /></Suspense>
     </div>
   );
 }

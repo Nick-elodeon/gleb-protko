@@ -286,12 +286,20 @@ export async function moveDeal(id: string, to: { stage?: string; status?: "open"
 }
 
 /** Edit title / amount / expected date of a deal (404 for an unknown deal, never a silent 200). */
-export async function updateDeal(id: string, p: { title?: string; value?: number; expectedAt?: Date | null }, actor = "system") {
+export async function updateDeal(id: string, p: { title?: string; value?: number; expectedAt?: Date | null; ownerId?: string | null }, actor = "system") {
   const [cur] = await db().select().from(schema.deals).where(eq(schema.deals.id, id));
   if (!cur) throw new NotFound("Сделка не найдена");
+  let ownerName: string | null = null;
+  if (p.ownerId) {
+    const [u] = await db().select({ name: schema.users.name, active: schema.users.active }).from(schema.users).where(eq(schema.users.id, p.ownerId));
+    if (!u || !u.active) throw new UserError("Этот сотрудник не найден или деактивирован: выберите другого ответственного.", 422);
+    ownerName = u.name;
+  }
   const [d] = await db().update(schema.deals).set({
     ...(p.title ? { title: p.title } : {}), ...(p.value !== undefined ? { value: String(p.value) } : {}), ...(p.expectedAt !== undefined ? { expectedAt: p.expectedAt } : {}),
+    ...(p.ownerId !== undefined ? { ownerId: p.ownerId } : {}),
   }).where(eq(schema.deals.id, id)).returning();
+  if (p.ownerId !== undefined && cur.ownerId !== p.ownerId) await logActivity(d.contactId, "deal", `Сделка «${d.title}»: ответственный — ${ownerName ?? "не назначен"}`, { business: d.business, ref: `deal:${d.id}`, actor });
   if (p.value !== undefined && Number(cur.value) !== p.value) await logActivity(d.contactId, "deal", `Сделка «${d.title}»: сумма ${p.value} €`, { business: d.business, ref: `deal:${d.id}`, actor });
   return d;
 }

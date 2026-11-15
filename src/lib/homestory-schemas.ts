@@ -18,4 +18,5 @@ export const OrderItemSchema = z.object({
   room: z.string().max(80), windows: z.number().int().min(0).max(50),
   widthCm: z.number().positive().max(10000).optional(), heightCm: z.number().positive().max(10000).optional(),
   fabric: z.string().max(120).optional(), kind: z.string().max(80), price: z.number().min(0).max(10_000_000).optional(),
+  pleat: z.string().max(60).optional(), note: z.string().max(500).optional(),
 });

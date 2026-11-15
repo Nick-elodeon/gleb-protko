@@ -34,7 +34,7 @@ export function DealStepper({ id, stages, current, status }: { id: string; stage
 
 const REASONS = ["Дорого", "Выбрали конкурента", "Не отвечает", "Не подошли сроки", "Передумал"];
 
-export function DealOutcome({ id, status, business, contactId }: { id: string; status: string; business: string; contactId: string }) {
+export function DealOutcome({ id, status, business, contactId, quiet }: { id: string; status: string; business: string; contactId: string; /** «Создать заказ» показывает «Что дальше» */ quiet?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const { busy, run } = useSubmit();
@@ -50,7 +50,7 @@ export function DealOutcome({ id, status, business, contactId }: { id: string; s
   if (status !== "open") return (
     <div className="flex flex-wrap items-center gap-2">
       <span className={clsx("chip", status === "won" ? "bg-ok/10 text-ok" : "bg-bad/10 text-bad")}>{status === "won" ? "Выиграна" : "Проиграна"}</span>
-      {status === "won" && business === "homestory" && <a href={`/orders/new?contact=${contactId}&deal=${id}`} className="btn-primary min-h-[44px]">Создать заказ</a>}
+      {status === "won" && business === "homestory" && !quiet && <a href={`/orders/new?contact=${contactId}&deal=${id}`} className="btn-primary min-h-[44px]">Создать заказ</a>}
       <button className="btn-quiet min-h-[44px]" disabled={busy} onClick={() => set("open")}>Вернуть в работу</button>
     </div>
   );

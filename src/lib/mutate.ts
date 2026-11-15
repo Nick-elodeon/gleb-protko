@@ -47,6 +47,8 @@ export type DomainEvents = {
   "checklist.out_of_range": { metricKey: string; value: number };
   "deal.stage_changed": { from: string; to: string };
   "order.stage_changed": { from: string; to: string };
+  /** «Замер готов» (SPEC §3.9): `items` — число позиций в таблице замера. */
+  "order.measurement_recorded": { orderId: string; items: number };
   "quote.sent": { quoteId: string; version: number };
   "payment.recorded": { amountCents: number; orderId?: string | null; bookingId?: string | null };
   "booking.created": { origin: string };

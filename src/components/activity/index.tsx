@@ -1,14 +1,17 @@
 "use client";
-// CONTRACT STUB (wave 1). Owner: package 1B replaces the bodies; signatures are fixed (docs/council/ROADMAP.md, «Контракты»).
-import type { ReactNode } from "react";
-
-export type EntityType = "task" | "order" | "deal" | "contact" | "booking" | "conversation" | "post" | "campaign" | "lab_item" | "payment" | "quote" | "user";
-
-export type EntityActivityProps = { type: EntityType; id: string; compact?: boolean; defaultFilter?: "all" | "comments" | "changes" | "files" | "client" };
-export function EntityActivity(_p: EntityActivityProps): ReactNode { return <div className="text-sm text-muted">Активность загружается…</div>; }
-
-export type EntityFilesProps = { type: EntityType; id: string; tags?: string[]; preset?: string; checklistItemId?: string };
-export function EntityFiles(_p: EntityFilesProps): ReactNode { return <div className="text-sm text-muted">Файлы загружаются…</div>; }
-
-export type ComposerProps = { type: EntityType; id: string; placeholder?: string };
-export function Composer(_p: ComposerProps): ReactNode { return null; }
+/**
+ * Activity block — contract of wave 1 (package 1B → 1A, 1D). Signatures fixed (docs/council/ROADMAP.md, «Контракты»).
+ *
+ *   <EntityActivity type="order" id={id} />            feed + chips + pinned composer (composer={false} to render your own)
+ *   <EntityFiles type="order" id={id} preset="order" /> files grid, drop on the whole card, ⌘V, camera, Lightbox
+ *   <Composer type="task" id={id} />                    comment box; the feed of the same object refreshes itself
+ *
+ * Helpers for the phone bottom bar `[Главная] [💬] [📷] [⋯]`: focusComposer({type, id}), openCamera({type, id}).
+ */
+export type { EntityType, EntityActivityProps, EntityFilesProps, ComposerProps } from "./types";
+export { EntityActivity, WatchButton } from "./feed";
+export { EntityFiles } from "./files";
+export { Composer, MentionInput } from "./composer";
+export { Lightbox } from "./lightbox";
+export { CameraSlot } from "./camera-slot";
+export { focusComposer, openCamera, activityChanged } from "./shared";

@@ -1,0 +1,299 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import clsx from "clsx";
+import { Icon } from "@/components/ui";
+import { InlineEdit } from "@/components/ui/inline-edit";
+import { PropertyList, PropertyRow } from "@/components/ui/property";
+import { StatusMenu } from "@/components/ui/status-menu";
+import { useToast } from "@/components/ui/toast";
+import { NextStep, EntityChip, EntityHeader } from "@/components/entity";
+import { EntityActivity, EntityFiles, focusComposer, openCamera } from "@/components/activity";
+import { errorMessage } from "@/lib/api-client";
+import { taskApi, TaskApiError } from "./api";
+import { Checklist, type ChecklistItemV } from "./checklist";
+import { QuickAdd } from "./quick-add";
+import { OutboxCard } from "./outbox";
+import { dueText } from "./due";
+import { BIZ_LABEL, PRIORITY_OPTIONS, STATUS_OPTIONS, statusLabel, type Person, type TaskStatusV } from "./types";
+
+export type TaskCardData = {
+  task: {
+    id: string; number: number; title: string; description: string | null; status: TaskStatusV; priority: string; business: "polar" | "homestory" | null;
+    dueAt: string | null; remindAt: string | null; assigneeId: string | null; createdBy: string | null; createdAt: string; labels: string[];
+    needsReview: boolean; reviewState: string | null; blockedReason: string | null; kind: string; draft: string | null; channel: string | null;
+    contactId: string | null; parentId: string | null; templateKey: string | null; doneAt?: string | null;
+  };
+  checklist: ChecklistItemV[];
+  subtasks: { id: string; number: number; title: string; status: TaskStatusV; assigneeId: string | null; dueAt: string | null }[];
+  parent: { id: string; number: number; title: string } | null;
+  links: { type: string; id: string; label: string; href: string; gone?: boolean }[];
+  watchers: string[];
+  source: { kind: string; text: string; href?: string };
+  outbox: { name: string | null; phone: string | null; email: string | null } | null;
+  canWrite: boolean;
+  isReviewer: boolean;
+};
+
+const closed = (s: string) => s === "done" || s === "cancelled";
+const fmtDay = (iso: string) => new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Riga", day: "numeric", month: "short" }).format(new Date(iso));
+
+/** Load the card (`GET /api/tasks/:id`) and keep it fresh after every change. */
+export function useTaskCard(id: string | null) {
+  const [data, setData] = useState<TaskCardData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    if (!id) return;
+    try { setData(await taskApi<TaskCardData>(`/api/tasks/${encodeURIComponent(id)}`, "GET")); setError(null); }
+    catch (e) { setError(errorMessage(e, "Не удалось открыть задачу")); }
+  }, [id]);
+  useEffect(() => { setData(null); void load(); }, [load]);
+  return { data, error, reload: load };
+}
+
+/**
+ * Карточка задачи (SPEC §3.5): everything editable in place, no «Редактировать» mode. Used in the Sheet and on /tasks/[id].
+ */
+export function TaskCardBody({ data, people, reload, page, isManager = false }: { data: TaskCardData; people: Person[]; reload: () => Promise<void> | void; page?: boolean; isManager?: boolean }) {
+  const t = data.task;
+  const router = useRouter();
+  const toast = useToast();
+  const [focusItem, setFocusItem] = useState<string | null>(null);
+  const [returning, setReturning] = useState(false);
+  const [comment, setComment] = useState("");
+  const ro = !data.canWrite;
+  const userOpts = people.map((p) => ({ value: p.id, label: p.name }));
+  const blocker = data.checklist.find((i) => i.required && !i.done) ?? null;
+  const due = dueText(t.dueAt);
+
+  const after = async () => { await reload(); router.refresh(); };
+  const onError = (e: unknown, fallback: string) => {
+    if (e instanceof TaskApiError && typeof e.data.checklistItemId === "string") {
+      const itemId = e.data.checklistItemId;
+      setFocusItem(itemId);
+      requestAnimationFrame(() => document.getElementById(`ci-${itemId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+      setTimeout(() => setFocusItem(null), 4000);
+    }
+    toast.show({ text: errorMessage(e, fallback), tone: "bad" });
+  };
+  const patch = async (body: Record<string, unknown>) => {
+    try { await taskApi(`/api/tasks/${t.id}`, "PATCH", body); await after(); }
+    catch (e) { onError(e, "Не удалось сохранить"); throw e; }
+  };
+  const act = async (url: string, body: unknown, ok?: string, undo?: () => Promise<unknown>) => {
+    try {
+      await taskApi(url, "POST", body); await after();
+      if (ok && undo) toast.undo(ok, async () => { await undo(); await after(); });
+      else if (ok) toast.ok(ok);
+    } catch (e) { onError(e, "Не удалось выполнить действие"); }
+  };
+  const setStatus = async (status: TaskStatusV) => {
+    const prev = t.status;
+    await act(`/api/tasks/${t.id}/status`, { status }, `Статус: ${statusLabel(status)}`, () => taskApi(`/api/tasks/${t.id}/status`, "POST", { status: prev }));
+  };
+  const done = () => setStatus("done");
+  const postpone = (preset: "tomorrow" | "week") => {
+    const prev = t.dueAt;
+    return act(`/api/tasks/${t.id}/postpone`, { preset }, preset === "tomorrow" ? "Отложено на завтра" : "Отложено на неделю", () => taskApi(`/api/tasks/${t.id}`, "PATCH", { dueAt: prev }));
+  };
+  const review = (action: "request" | "accept" | "return", c?: string) => act(`/api/tasks/${t.id}/review`, { action, comment: c },
+    action === "request" ? "Отправлено на проверку" : action === "accept" ? "Принято" : "Вернули на доработку");
+
+  // ---- «Что дальше»
+  let next: { situation: string; primary?: { label: string; onClick: () => void }; others?: { label: string; onClick: () => void }[]; why?: string };
+  if (closed(t.status)) next = { situation: t.status === "done" ? `Задача закрыта${t.doneAt ? ` ${fmtDay(t.doneAt)}` : ""}.` : "Задача отменена.", primary: ro ? undefined : { label: "Вернуть в работу", onClick: () => setStatus("in_progress") } };
+  else if (t.reviewState === "requested" && data.isReviewer) next = {
+    situation: "Исполнитель отправил задачу на проверку.", primary: { label: "Принять", onClick: () => review("accept") },
+    others: [{ label: "Вернуть с комментарием", onClick: () => setReturning(true) }],
+  };
+  else if (t.reviewState === "requested") next = { situation: "Задача на проверке у постановщика." };
+  else if (blocker) next = {
+    situation: `Осталось: «${blocker.text}»${blocker.valueType === "photo" ? " — нужно фото" : ""}.`,
+    primary: { label: "Перейти к пункту", onClick: () => { setFocusItem(blocker.id); document.getElementById(`ci-${blocker.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }); } },
+    why: "Обязательные пункты чек-листа блокируют «Готово».",
+  };
+  else if (t.kind === "outbox") next = { situation: "Текст для клиента готов: отправьте его и отметьте «Отправлено»." };
+  else if (t.needsReview) next = {
+    situation: t.reviewState === "returned" ? "Задачу вернули на доработку. Исправьте и отправьте снова." : "Нужна проверка постановщиком.",
+    primary: ro ? undefined : { label: "Отправить на проверку", onClick: () => review("request") },
+    others: ro ? undefined : [{ label: "Отложить на завтра", onClick: () => postpone("tomorrow") }],
+  };
+  else next = {
+    situation: due.overdue ? `Срок прошёл (${due.text}).` : "Отметьте, когда будет сделано.",
+    primary: ro ? undefined : { label: "Готово", onClick: done },
+    others: ro ? undefined : [{ label: "Отложить на завтра", onClick: () => postpone("tomorrow") }, { label: "Отложить на неделю", onClick: () => postpone("week") }],
+  };
+
+  const titleNode = (
+    <div className="flex items-start gap-2">
+      <button type="button" role="checkbox" aria-checked={t.status === "done"} disabled={ro} aria-label="Готово" onClick={() => setStatus(t.status === "done" ? "todo" : "done")}
+        className={clsx("mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded border", t.status === "done" ? "border-ok bg-ok text-white" : "border-stone-3 hover:border-ok")}>
+        {t.status === "done" && <Icon name="check" className="h-3.5 w-3.5" />}
+      </button>
+      <InlineEdit label="Название задачи" value={t.title} required locked={ro} className="min-w-0 flex-1 text-lg font-semibold"
+        onSave={(v) => patch({ title: v })} />
+    </div>
+  );
+  const statusNode = <StatusMenu value={t.status} options={STATUS_OPTIONS} disabled={ro} onSelect={(v) => setStatus(v)} />;
+  const chipsNode = (
+    <>
+      {t.business && <span className={clsx("chip", t.business === "polar" ? "bg-polar-soft text-polar" : "bg-home-soft text-home")}>{BIZ_LABEL[t.business]}</span>}
+      {t.dueAt && <span suppressHydrationWarning className={clsx("chip", due.overdue ? "bg-bad/10 text-bad" : "bg-surface-sunken text-ink-2")}>Срок: {due.text}{due.overdue ? " ⚠" : ""}</span>}
+      {t.assigneeId && <span className="chip bg-surface-sunken text-ink-2">@{people.find((p) => p.id === t.assigneeId)?.name ?? "—"}</span>}
+      {t.priority !== "normal" && <span className={clsx("chip", t.priority === "urgent" ? "bg-bad/10 text-bad" : "bg-warn/15 text-ink")}>{PRIORITY_OPTIONS.find((o) => o.value === t.priority)?.label}</span>}
+      {t.reviewState === "requested" && <span className="chip bg-warn/15 text-ink">Ждёт проверки</span>}
+    </>
+  );
+
+  return (
+    <div className="space-y-5 pb-20 sm:pb-4">
+      {page ? (
+        <EntityHeader back={{ href: "/tasks", label: "Задачи" }} number={`T-${t.number}`} title={titleNode} status={statusNode} meta={chipsNode}
+          actions={<TaskMenu data={data} reload={() => void reload()} isManager={isManager} />} />
+      ) : (
+        <div>
+          {titleNode}
+          <div className="mt-2 flex flex-wrap items-center gap-2 pl-7">{statusNode}{chipsNode}</div>
+        </div>
+      )}
+
+      <div data-next-step>
+        <NextStep situation={next.situation} primary={next.primary} others={next.others} why={next.why} />
+        {returning && (
+          <form className="mt-2 space-y-2" onSubmit={async (e) => { e.preventDefault(); await review("return", comment); setReturning(false); setComment(""); }}>
+            <textarea autoFocus className="input w-full text-sm" rows={3} placeholder="Что исправить" value={comment} onChange={(e) => setComment(e.target.value)} aria-label="Комментарий к возврату" />
+            <div className="flex gap-2"><button className="btn-primary min-h-[40px]" disabled={!comment.trim()}>Вернуть</button><button type="button" className="btn-quiet" onClick={() => setReturning(false)}>Отмена</button></div>
+          </form>
+        )}
+      </div>
+
+      {t.kind === "outbox" && data.outbox && !closed(t.status) && (
+        <section aria-label="К отправке">
+          <h3 className="mb-1 text-sm font-semibold">К отправке</h3>
+          <ul><OutboxCard it={{ id: t.id, title: t.title, draft: t.draft ?? "", channel: t.channel, contactId: t.contactId, name: data.outbox.name, phone: data.outbox.phone, email: data.outbox.email, dueLabel: t.dueAt ? due.text : null, overdue: due.overdue, highlight: false }} onDone={after} /></ul>
+        </section>
+      )}
+
+      <section aria-label="Описание">
+        <h3 className="mb-1 text-sm font-semibold">Описание</h3>
+        <InlineEdit label="Описание" type="textarea" value={t.description ?? ""} placeholder="Добавить описание" locked={ro} className="text-sm whitespace-pre-wrap"
+          onSave={(v) => patch({ description: v || null })} />
+      </section>
+
+      <Checklist taskId={t.id} items={data.checklist} people={people} canWrite={!ro} onChanged={after} focusId={focusItem} />
+
+      <section aria-label="Подзадачи">
+        <h3 className="mb-1 text-sm font-semibold">Подзадачи <span className="num font-normal text-muted">{data.subtasks.filter((s) => closed(s.status)).length}/{data.subtasks.length}</span></h3>
+        {data.parent && <p className="mb-1 text-sm text-muted">Это подзадача: <Link className="text-primary" href={`?open=${data.parent.number}`} scroll={false}>T-{data.parent.number} {data.parent.title}</Link></p>}
+        <ul className="mb-1 space-y-0.5">
+          {data.subtasks.map((s) => (
+            <li key={s.id} className="flex min-h-[32px] items-center gap-2 text-sm">
+              <input type="checkbox" className="h-4 w-4" checked={s.status === "done"} disabled={ro} aria-label={`Готово: ${s.title}`}
+                onChange={(e) => act(`/api/tasks/${s.id}/status`, { status: e.target.checked ? "done" : "todo" })} />
+              <Link href={page ? `/tasks/${s.number}` : `?open=${s.number}`} scroll={false} className={clsx("min-w-0 flex-1 truncate hover:text-primary", closed(s.status) && "text-muted line-through")}>
+                <span className="num text-muted">T-{s.number}</span> {s.title}
+              </Link>
+              {s.assigneeId && <span className="text-xs text-muted">@{people.find((p) => p.id === s.assigneeId)?.name}</span>}
+              {s.dueAt && <span className={clsx("text-xs", dueText(s.dueAt).overdue ? "text-bad" : "text-muted")}>{dueText(s.dueAt).text}</span>}
+            </li>
+          ))}
+        </ul>
+        {!ro && !data.parent && <QuickAdd compact defaults={{ parentId: t.id, business: t.business }} onCreated={() => void reload()} />}
+      </section>
+
+      <section aria-label="Файлы">
+        <EntityFiles type="task" id={t.id} tags={["Фото", "Документ"]} preset="task" />
+      </section>
+
+      <PropertyList title="Свойства">
+        <PropertyRow kind="select" label="Статус" value={t.status} options={STATUS_OPTIONS} locked={ro} onSave={(v) => { if (v) return setStatus(v as TaskStatusV); }} />
+        <PropertyRow kind="user" label="Исполнитель" value={t.assigneeId} options={userOpts} clearable locked={ro} onSave={(v) => patch({ assigneeId: v })} />
+        <PropertyRow kind="users" label="Наблюдатели" value={data.watchers} options={userOpts} locked={ro}
+          onSave={async (v) => { try { await taskApi(`/api/tasks/${t.id}/watchers`, "POST", { userIds: v }); await reload(); } catch (e) { onError(e, "Не удалось сохранить наблюдателей"); throw e; } }} />
+        <PropertyRow kind="datetime" label="Срок" value={t.dueAt} locked={ro} onSave={(v) => patch({ dueAt: v })} />
+        <PropertyRow kind="datetime" label="Напомнить" value={t.remindAt} locked={ro} placeholder="Когда напомнить" onSave={(v) => patch({ remindAt: v })} />
+        <PropertyRow kind="select" label="Приоритет" value={t.priority} options={PRIORITY_OPTIONS} locked={ro} onSave={(v) => { if (v) return patch({ priority: v }); }} />
+        <PropertyRow kind="select" label="Бизнес" value={t.business} options={[{ value: "polar", label: "Polar" }, { value: "homestory", label: "HomeStory" }]} clearable locked={ro} placeholder="Общая" onSave={(v) => patch({ business: v })} />
+        <PropertyRow kind="tags" label="Метки" value={t.labels} locked={ro} onSave={(v) => patch({ labels: v })} />
+        <PropertyRow kind="bool" label="Нужна проверка" value={t.needsReview} locked={ro} onSave={(v) => patch({ needsReview: v })} />
+        <PropertyRow label="Блокирует" value={t.blockedReason} locked={ro} placeholder="Что мешает" onSave={(v) => patch({ blockedReason: v })} />
+      </PropertyList>
+
+      <section aria-label="Связано" className="text-sm">
+        <h3 className="mb-1 text-label font-semibold uppercase tracking-wide text-muted">Связано</h3>
+        {data.links.length ? (
+          <div className="flex flex-wrap gap-2">
+            {data.links.map((l) => l.gone
+              ? <span key={l.type + l.id} className="chip bg-surface-sunken text-muted line-through" title="Объект удалён">{l.label} · объект удалён</span>
+              : ["contact", "order", "deal"].includes(l.type) ? <EntityChip key={l.type + l.id} type={l.type} id={l.id} label={l.label} />
+              : <Link key={l.type + l.id} href={l.href} className="chip border border-line bg-white text-ink-2 hover:text-primary">{l.label}</Link>)}
+          </div>
+        ) : <p className="text-muted">—</p>}
+        <p className="mt-2 text-caption text-muted">
+          Создано: {data.source.kind === "user" ? (people.find((p) => p.id === t.createdBy)?.name ?? "сотрудником") : data.source.text} · {fmtDay(t.createdAt)}
+          {data.source.href && <> · <Link href={data.source.href} className="text-primary">{data.source.kind === "rule" ? "Настроить" : "Открыть источник"}</Link></>}
+        </p>
+      </section>
+
+      <section aria-label="Активность">
+        <EntityActivity type="task" id={t.id} />
+      </section>
+
+      {/* phone: bottom bar [Готово ✓] [💬] [📷] [⋯] */}
+      {!page && !ro && !closed(t.status) && t.kind !== "outbox" && (
+        <div className="fixed inset-x-0 bottom-0 z-sheet-phone flex gap-2 border-t border-line bg-white px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:hidden">
+          <button type="button" className="btn-primary min-h-[48px] flex-1" onClick={next.primary?.onClick ?? done}>{next.primary?.label ?? "Готово ✓"}</button>
+          <button type="button" className="btn-ghost min-h-[48px] w-12" aria-label="Комментарий" onClick={() => focusComposer({ type: "task", id: t.id })}>💬</button>
+          <button type="button" className="btn-ghost min-h-[48px] w-12" aria-label="Фото" onClick={() => openCamera({ type: "task", id: t.id })}>📷</button>
+          <button type="button" className="btn-ghost min-h-[48px] w-12" aria-label="Отложить на завтра" onClick={() => postpone("tomorrow")}>⋯</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** «⋯» of the card: duplicate, from template, make a template, copy link, delete. */
+export function TaskMenu({ data, reload, isManager }: { data: TaskCardData; reload: () => void; isManager: boolean }) {
+  const t = data.task;
+  const router = useRouter();
+  const toast = useToast();
+  const [tpls, setTpls] = useState<{ key: string; title: string }[] | null>(null);
+  const run = async (fn: () => Promise<unknown>, ok: string) => {
+    try { await fn(); toast.ok(ok); reload(); router.refresh(); } catch (e) { toast.show({ text: errorMessage(e, "Не удалось"), tone: "bad" }); }
+  };
+  const item = "flex min-h-[40px] w-full items-center px-3 text-left text-sm hover:bg-stone disabled:opacity-50";
+  return (
+    <details className="relative" onToggle={async (e) => { if ((e.target as HTMLDetailsElement).open && !tpls) { try { setTpls((await taskApi<{ templates: { key: string; title: string; active: boolean }[] }>("/api/task-templates", "GET")).templates.filter((x) => x.active)); } catch { setTpls([]); } } }}>
+      <summary className="btn-quiet flex min-h-[40px] min-w-[40px] cursor-pointer list-none items-center justify-center" aria-label="Ещё действия"><Icon name="more" className="h-4 w-4" /></summary>
+      <div className="absolute right-0 z-menu mt-1 w-64 rounded-xl border border-line bg-white py-1 shadow-pop">
+        <button type="button" className={item} disabled={!data.canWrite} onClick={() => run(async () => { const r = await taskApi<{ task: { number: number } }>(`/api/tasks/${t.id}/duplicate`); router.push(`?open=${r.task.number}`, { scroll: false }); }, "Создана копия")}>Дублировать</button>
+        <button type="button" className={item} onClick={async () => { await navigator.clipboard?.writeText(`${location.origin}/tasks/${t.number}`); toast.ok("Ссылка скопирована"); }}>Скопировать ссылку</button>
+        {data.canWrite && (
+          <div className="border-t border-line py-1">
+            <p className="px-3 py-1 text-caption text-muted">Создать из шаблона (пункты и подзадачи)</p>
+            {tpls === null ? <p className="px-3 text-caption text-muted">Загрузка…</p> : tpls.map((x) => (
+              <button key={x.key} type="button" className={item} onClick={() => run(() => taskApi(`/api/tasks/${t.id}/template`, "POST", { key: x.key, action: "apply" }), `Шаблон «${x.title}» применён`)}>{x.title}</button>
+            ))}
+          </div>
+        )}
+        {isManager && (
+          <button type="button" className={clsx(item, "border-t border-line")} onClick={() => {
+            const key = prompt("Ключ шаблона (латиница, например hs.install2):", `my.t${t.number}`);
+            if (key) void run(() => taskApi(`/api/tasks/${t.id}/template`, "POST", { key, action: "save" }), "Шаблон сохранён: Настройки → Шаблоны задач");
+          }}>Сделать шаблоном</button>
+        )}
+        {isManager && (
+          <button type="button" className={clsx(item, "border-t border-line text-bad")} onClick={() => {
+            const snapshot = { ids: [t.id] };
+            void run(async () => {
+              const r = await taskApi<{ before: unknown[] }>("/api/tasks/bulk", "POST", { ...snapshot, op: { archive: true } });
+              toast.undo("Задача в архиве", async () => { await taskApi("/api/tasks/bulk", "POST", { restore: r.before }); router.refresh(); });
+              router.push("/tasks", { scroll: false });
+            }, "В архиве");
+          }}>В архив</button>
+        )}
+      </div>
+    </details>
+  );
+}

@@ -24,7 +24,7 @@ const VIEWS = [
 
 const PAGE = 100;
 
-export async function InboxView({ selectedId, sp }: { selectedId?: string; sp: { view?: string; ch?: string; n?: string } }) {
+export async function InboxView({ selectedId, sp, brief }: { selectedId?: string; sp: { view?: string; ch?: string; n?: string }; /** Правая колонка «Бриф клиента» (1D.7); без неё — прежняя панель. */ brief?: React.ReactNode }) {
   const [session, scope] = await Promise.all([getSession(), getScope()]);
   const biz = scopeBiz(scope);
   const view = sp.view ?? "open";
@@ -142,7 +142,7 @@ export async function InboxView({ selectedId, sp }: { selectedId?: string; sp: {
                 </div>
               </div>
               {telHref(contact.phone) && <a href={telHref(contact.phone)!} className="btn-quiet min-h-[44px] min-w-[44px] justify-center" aria-label={`Позвонить ${contact.phone}`}><Icon name="phone" className="h-5 w-5" /></a>}
-              <ClientSheet name={contact.name}>{panel}</ClientSheet>
+              <ClientSheet name={contact.name}>{brief ?? panel}</ClientSheet>
               <ConvActions id={conv.id} status={conv.status} assignedToMe={conv.assigneeId === session?.userId} />
             </div>
             <Thread
@@ -159,7 +159,7 @@ export async function InboxView({ selectedId, sp }: { selectedId?: string; sp: {
               windowClosed={windowed && windowLeft !== null && windowLeft <= 0}
             />
           </section>
-          <aside className="hidden w-[300px] shrink-0 overflow-y-auto bg-white xl:block">{panel}</aside>
+          <aside className="hidden w-[300px] shrink-0 overflow-y-auto bg-white xl:block">{brief ?? panel}</aside>
         </>
       );
     }

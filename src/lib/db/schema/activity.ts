@@ -151,3 +151,6 @@ export const notifications = pgTable("notifications", {
   index("notifications_open_idx").on(t.userId, t.resolvedAt).where(sql`${t.resolvedAt} is null`),
   uniqueIndex("notifications_dedupe_idx").on(t.userId, t.dedupeKey).where(sql`${t.dedupeKey} is not null`),
 ]);
+
+export type Comment = typeof comments.$inferSelect;
+export type AttachmentRow = typeof attachments.$inferSelect;

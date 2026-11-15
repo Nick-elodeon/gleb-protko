@@ -15,6 +15,7 @@ import { runAutomations, inSendingHours, ensureDefaultAutomations } from "@/lib/
 import { fromZonedTime } from "date-fns-tz";
 import { ymd } from "@/lib/time";
 import * as tgm from "@/lib/telegram";
+import { flushDeferred } from "@/lib/notify/telegram";
 
 /**
  * Background worker: AI generation, rendering, ffmpeg, publishing, syncs and
@@ -129,6 +130,11 @@ async function main() {
     if ("sent" in r && r.sent) console.log("[automations] sent", r.sent);
   });
   await b.schedule(Q.runAutomations, "*/15 * * * *", null, { tz });
+  await b.work(Q.flushNotifications, async () => {
+    const r = await flushDeferred();
+    if (r.sent || r.digests) console.log("[notify] flushed", r);
+  });
+  await b.schedule(Q.flushNotifications, "*/15 * * * *", null, { tz });
 
   await b.schedule(Q.syncInsights, "15 */6 * * *", null, { tz });
   await b.schedule(Q.syncAds, "30 6 * * *", null, { tz });

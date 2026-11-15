@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import clsx from "clsx";
 import { Icon } from "../ui";
@@ -48,9 +48,12 @@ export function Sheet({ open, onClose, title, meta, children, footer, actions, s
   const titleId = useId();
   const cbs = useRef({ onClose, onPrev, onNext });
   cbs.current = { onClose, onPrev, onNext };
+  // Портал есть только на клиенте: открытая по ссылке панель (`?open=`) рисуется после гидратации, иначе «Hydration failed».
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !mounted) return;
     const opener = document.activeElement as HTMLElement | null;
     const phone = window.matchMedia("(max-width: 639px)").matches;
     const prev = document.body.style.overflow;
@@ -70,9 +73,9 @@ export function Sheet({ open, onClose, title, meta, children, footer, actions, s
       document.body.style.overflow = prev;
       if (opener && document.contains(opener)) opener.focus({ preventScroll: true });
     };
-  }, [open]);
+  }, [open, mounted]);
 
-  if (!open || typeof document === "undefined") return null;
+  if (!open || !mounted) return null;
   return createPortal(
     <section ref={panel} role="dialog" aria-modal="false" aria-labelledby={titleId} tabIndex={-1} data-sheet
       className={clsx("sheet-enter fixed inset-0 z-sheet-phone flex flex-col bg-white outline-none sm:inset-y-0 sm:top-14 sm:z-sheet sm:left-auto sm:right-0 sm:w-full sm:rounded-l-panel sm:border-l sm:border-line sm:shadow-sheet",

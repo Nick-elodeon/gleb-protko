@@ -5,7 +5,7 @@ export type BarKey = "owner" | "admin" | "manager" | "master" | "smm" | "viewer"
 import type { SectionTab } from "./ui/section-tabs";
 
 export type Scope = "all" | "polar" | "homestory";
-export type Counts = { inbox: number; tasks: number; overdue: number; approvals: number; orders: number; outbox: number };
+export type Counts = { inbox: number; tasks: number; overdue: number; approvals: number; orders: number; outbox: number; /** «Ждут меня» в Решениях (1C), личный. */ decisions?: number };
 export type Biz = "polar" | "homestory";
 
 /** Бейдж пункта: ключ счётчика или «решения» (= к отправке + контент на согласовании, пока 1C не даст свой счёт). */
@@ -19,7 +19,7 @@ export type NavItem = {
   hint?: string;
 };
 
-export const countFor = (c: Counts, k: BadgeKey | undefined): number => (!k ? 0 : k === "decisions" ? c.outbox + c.approvals : c[k]);
+export const countFor = (c: Counts, k: BadgeKey | undefined): number => (!k ? 0 : k === "decisions" ? (c.decisions ?? c.outbox + c.approvals) : c[k] ?? 0);
 
 /** Меню (SPEC §1.2): три группы + «Настройки» внизу. URL существующих страниц не переименованы. */
 export const NAV_GROUPS: { title: string; items: (NavItem & { id: NavItemId })[] }[] = [
@@ -67,9 +67,11 @@ export function sectionFor(path: string): Section | null {
 }
 
 export const SETTINGS_ITEMS: NavItem[] = [
+  { href: "/settings/profile", label: "Профиль и Telegram", icon: "users" },
   { href: "/settings", label: "Общие и интеграции", icon: "gear" },
   { href: "/settings#rules", label: "Автозадачи", icon: "check" },
-  { href: "/settings/team", label: "Команда", icon: "users" },
+  { href: "/settings/templates", label: "Шаблоны задач", icon: "check" },
+  { href: "/settings/team", label: "Люди", icon: "users" },
   { href: "/settings/catalog", label: "Каталог и цены", icon: "order", only: "homestory" },
   { href: "/settings/schedule", label: "Расписание Polar", icon: "calendar", only: "polar" },
   { href: "/settings/company", label: "Реквизиты", icon: "note" },
@@ -97,7 +99,7 @@ export const GO_ACTIONS: Action[] = [
   { href: "/decisions", label: "Решения", icon: "decide" },
   { href: "/inbox", label: "Переписка", icon: "chat" },
   { href: "/tasks", label: "Мои задачи", icon: "task" },
-  { href: "/tasks?tab=outbox", label: "К отправке", icon: "send" },
+  { href: "/decisions?kind=outbox", label: "К отправке", icon: "send" },
   { href: "/crm/deals", label: "Сделки", icon: "deal" },
   { href: "/orders", label: "Заказы HomeStory", icon: "order", only: "homestory" },
   { href: "/bookings", label: "Записи Polar", icon: "drop", only: "polar" },

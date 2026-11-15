@@ -72,9 +72,9 @@ describe("schema split", () => {
       expect((S() as Record<string, unknown>)[t], t).toBeTruthy();
     }
   });
-  it("one migration 0004_v3_foundation after 0003", () => {
+  it("migrations 0004_v3_foundation and 0005_wave1 follow 0003", () => {
     const tags = (JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as { entries: { tag: string }[] }).entries.map((e) => e.tag);
-    expect(tags.slice(-2)).toEqual(["0003_quote_vat", "0004_v3_foundation"]);
+    expect(tags.slice(-3)).toEqual(["0003_quote_vat", "0004_v3_foundation", "0005_wave1"]);
   });
 });
 
@@ -415,7 +415,7 @@ describe("entity registry", () => {
     const [asset] = await D().insert(S().assets).values({ kind: "document", storageKey: "att/2026/x.pdf", mime: "application/pdf", originalName: "договор.pdf" }).returning();
     const [task] = await D().insert(S().tasks).values({ title: "Задача реестра" }).returning();
     const cases: [string, string, string, string][] = [
-      ["task", task.id, `/tasks?task=${task.id}`, "Задача реестра"],
+      ["task", task.id, `/tasks/${task.number}`, "Задача реестра"],
       ["contact", c.id, `/crm/contacts/${c.id}`, "Реестр"],
       ["deal", deal.id, `/crm/deals/${deal.id}`, "Шторы"],
       ["order", order.id, `/orders/${order.id}`, "Заказ №77001"],

@@ -34,6 +34,8 @@ export const bookings = pgTable("bookings", {
   createdBy: uuid("created_by"),
 }, (t) => [index("bookings_starts_idx").on(t.startsAt), index("bookings_res_idx").on(t.startsAt, t.resourceKey)]);
 
+export type ContactProfile = { tone?: string; best_time?: string; decision_maker?: string; occasion?: string; team_note?: string; no_ai?: boolean };
+
 /** One person, possibly a client of both businesses. */
 export const contacts = pgTable("contacts", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -58,6 +60,9 @@ export const contacts = pgTable("contacts", {
   ltv: numeric("ltv", { precision: 12, scale: 2 }).notNull().default("0"),
   lastActivityAt: ts("last_activity_at").notNull().defaultNow(),
   createdAt: ts("created_at").notNull().defaultNow(),
+  /** Профиль вручную (1D.4, SPEC §3.7): тон, лучшее время, кто решает, повод, заметка для команды; `no_ai` — волна 3. */
+  profile: jsonb("profile").$type<ContactProfile>().notNull().default({}),
+  birthday: date("birthday"),
 }, (t) => [
   index("contacts_phone_idx").on(t.phone), index("contacts_email_idx").on(t.email),
   index("contacts_ig_idx").on(t.igUserId), index("contacts_activity_idx").on(t.lastActivityAt),
@@ -116,7 +121,8 @@ export const deals = pgTable("deals", {
   closedAt: ts("closed_at"),
 }, (t) => [index("deals_biz_idx").on(t.business, t.status)]);
 
-export type OrderItem = { room: string; windows: number; widthCm?: number; heightCm?: number; fabric?: string; kind: string; price?: number };
+/** Позиция замера. `pleat` (складка) и `note` (примечание) — из таблицы замера карточки заказа (1D), в jsonb без миграции. */
+export type OrderItem = { room: string; windows: number; widthCm?: number; heightCm?: number; fabric?: string; kind: string; price?: number; pleat?: string; note?: string };
 
 /** HomeStory operational order: dry cleaning or custom sewing. */
 export const orders = pgTable("orders", {

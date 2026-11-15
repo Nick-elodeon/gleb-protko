@@ -58,8 +58,7 @@ export default async function More() {
                 <Icon name="chevron" className="h-4 w-4 text-muted" />
               </Link>
             ))}
-            {/* TODO(1C.3): ведёт в /settings/profile, где будет «Привязать Telegram» с кодом */}
-            <Link href="/settings#integrations" className="row-link min-h-[52px]">
+            <Link href="/settings/profile#telegram" className="row-link min-h-[52px]">
               <Icon name="telegram" className="h-5 w-5 text-muted" /><span className="flex-1 font-medium">Привязать Telegram</span>
               <Icon name="chevron" className="h-4 w-4 text-muted" />
             </Link>

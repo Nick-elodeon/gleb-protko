@@ -15,14 +15,17 @@ import { ItemsFields, itemsTotalCents } from "./items-editor";
 import { MoneyInput } from "./money-input";
 import { useDraft, useOnline } from "./use-draft";
 
-export function OrderStepper({ id, stages, current, needsQuote }: { id: string; stages: { key: string; label: string }[]; current: string; /** сшивный заказ на этапе «КП», а КП ещё нет: главное действие «Составить КП» */ needsQuote?: boolean }) {
+/**
+ * Смена этапа заказа: диалог с сообщением клиенту (stage-dialog), тост «Вернуть» при отмене, подтверждение «КП не отправлено».
+ * Общая для полосы этапов, меню статуса в шапке и «Что дальше».
+ */
+export function useOrderStage(id: string, current: string) {
   const router = useRouter();
   const toast = useToast();
   const { ask, dialog } = useStageDialog();
   const [busy, setBusy] = useState(false);
   const [skipQuote, setSkipQuote] = useState<{ key: string; label: string } | null>(null);
   const busyRef = useRef(false);
-  const idx = stages.findIndex((s) => s.key === current);
   const patch = (body: Record<string, unknown>) => api(`/api/orders/${id}`, { method: "PATCH", body });
   const go = async (s: { key: string; label: string }) => {
     if (s.key === current || busyRef.current) return;
@@ -40,6 +43,20 @@ export function OrderStepper({ id, stages, current, needsQuote }: { id: string; 
     } catch (e) { toast.error(e); }
     finally { busyRef.current = false; setBusy(false); }
   };
+  const ui = (
+    <>
+      {dialog}
+      <ConfirmDialog open={!!skipQuote} onClose={() => setSkipQuote(null)} title="КП не отправлено" description={`Клиенту ещё не отправлено коммерческое предложение. Всё равно перейти на этап «${skipQuote?.label ?? ""}»?`}
+        confirmLabel="Всё равно перейти" onConfirm={() => { const s = skipQuote; setSkipQuote(null); if (s) void go(s); }} />
+    </>
+  );
+  return { go, busy, ui, confirmSkipQuote: setSkipQuote };
+}
+
+export function OrderStepper({ id, stages, current, needsQuote, quiet }: { id: string; stages: { key: string; label: string }[]; current: string; /** сшивный заказ на этапе «КП», а КП ещё нет: главное действие «Составить КП» */ needsQuote?: boolean;
+  /** Главную кнопку показывает «Что дальше»: здесь «Дальше» второстепенная, «Составить КП» не дублируется. */ quiet?: boolean }) {
+  const { go, busy, ui, confirmSkipQuote: setSkipQuote } = useOrderStage(id, current);
+  const idx = stages.findIndex((s) => s.key === current);
   const next = idx >= 0 ? stages[idx + 1] : undefined;
   return (
     <div>
@@ -56,16 +73,14 @@ export function OrderStepper({ id, stages, current, needsQuote }: { id: string; 
         ))}
       </ol>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {needsQuote && current !== "cancelled" && <CreateQuoteButton orderId={id} className="btn-primary min-h-[44px]" />}
+        {needsQuote && !quiet && current !== "cancelled" && <CreateQuoteButton orderId={id} className="btn-primary min-h-[44px]" />}
         {next && current !== "cancelled" && (needsQuote
           ? <button className="btn-ghost min-h-[44px]" disabled={busy} onClick={() => setSkipQuote(next)}>Дальше: {next.label}</button>
-          : <button className="btn-primary min-h-[44px]" disabled={busy} onClick={() => go(next)}>Дальше: {next.label}</button>)}
-        {current === "cancelled" && <button className="btn-primary" disabled={busy} onClick={() => go(stages[0])}>Вернуть заказ в работу</button>}
+          : <button className={quiet ? "btn-ghost min-h-[44px]" : "btn-primary min-h-[44px]"} disabled={busy} onClick={() => go(next)}>Дальше: {next.label}</button>)}
+        {current === "cancelled" && <button className={quiet ? "btn-ghost" : "btn-primary"} disabled={busy} onClick={() => go(stages[0])}>Вернуть заказ в работу</button>}
         {current !== "cancelled" && current !== "done" && <button className="btn-quiet text-bad" disabled={busy} onClick={() => go({ key: "cancelled", label: "Отменён" })}>Отменить заказ</button>}
       </div>
-      {dialog}
-      <ConfirmDialog open={!!skipQuote} onClose={() => setSkipQuote(null)} title="КП не отправлено" description={`Клиенту ещё не отправлено коммерческое предложение. Всё равно перейти на этап «${skipQuote?.label ?? ""}»?`}
-        confirmLabel="Всё равно перейти" onConfirm={() => { const s = skipQuote; setSkipQuote(null); if (s) void go(s); }} />
+      {ui}
     </div>
   );
 }

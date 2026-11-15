@@ -96,7 +96,7 @@ const short = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` :
 
 registerEntity<typeof schema.tasks.$inferSelect>({
   type: "task", label: "Задача",
-  href: (id) => `/tasks?task=${id}`,
+  href: (id, row) => (typeof row?.number === "number" ? `/tasks/${row.number}` : `/tasks?task=${id}`),
   load: byUuid(schema.tasks),
   business: (r) => r.business,
   title: (r) => r.title,

@@ -10,7 +10,7 @@ import { PIPELINES } from "@/lib/crm/constants";
 const Body = z.object({
   stage: z.string().max(80).optional(), status: z.enum(["open", "won", "lost"]).optional(), lostReason: z.string().max(300).optional(),
   title: z.string().trim().min(1).max(200).optional(), value: z.number().min(0).max(1_000_000).optional(),
-  expectedAt: z.string().datetime({ offset: true }).nullable().optional(),
+  expectedAt: z.string().datetime({ offset: true }).nullable().optional(), ownerId: z.string().uuid().nullable().optional(),
 });
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -24,8 +24,8 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
     const [pk, sk] = b.stage.split(":");
     if (!PIPELINES.some((p) => p.key === pk && p.business === cur.business && p.stages.some((x) => x.key === sk))) throw new HttpError(400, "Этап не относится к воронке этой сделки.");
   }
-  if (b.title !== undefined || b.value !== undefined || b.expectedAt !== undefined) {
-    await updateDeal(id, { title: b.title, value: b.value, expectedAt: b.expectedAt === undefined ? undefined : b.expectedAt ? new Date(b.expectedAt) : null }, s.name);
+  if (b.title !== undefined || b.value !== undefined || b.expectedAt !== undefined || b.ownerId !== undefined) {
+    await updateDeal(id, { title: b.title, value: b.value, ownerId: b.ownerId, expectedAt: b.expectedAt === undefined ? undefined : b.expectedAt ? new Date(b.expectedAt) : null }, s.name);
   }
   if (b.stage || b.status) return json({ deal: await moveDeal(id, b, s.name) });
   const [deal] = await db().select().from(schema.deals).where(eq(schema.deals.id, id));

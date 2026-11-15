@@ -1,36 +1,70 @@
 /** Единый список разделов и быстрых действий: сайдбар, /more, меню «Создать» и палитра берут его отсюда. */
+/** Клиентский файл: типы id и ключей панели дублируют `lib/nav-role.ts` (тот тянет серверный `can()`). */
+export type NavItemId = "today" | "decisions" | "inbox" | "tasks" | "clients" | "orders" | "bookings" | "money" | "marketing" | "lab" | "autopilot" | "settings";
+export type BarKey = "owner" | "admin" | "manager" | "master" | "smm" | "viewer";
+import type { SectionTab } from "./ui/section-tabs";
+
 export type Scope = "all" | "polar" | "homestory";
 export type Counts = { inbox: number; tasks: number; overdue: number; approvals: number; orders: number; outbox: number };
 export type Biz = "polar" | "homestory";
 
-export type NavItem = { href: string; label: string; icon: string; badge?: keyof Counts; only?: Biz; /** вкладка /tasks?tab=… */ tab?: string };
+/** Бейдж пункта: ключ счётчика или «решения» (= к отправке + контент на согласовании, пока 1C не даст свой счёт). */
+export type BadgeKey = keyof Counts | "decisions";
+export type NavItem = {
+  id?: NavItemId; href: string; label: string; icon: string; badge?: BadgeKey; only?: Biz;
+  /** вкладка /tasks?tab=… */ tab?: string;
+  /** Пути, на которых пункт подсвечен (по префиксу), кроме собственного href. */
+  match?: string[];
+  /** Короткое описание для «Ещё» на телефоне. */
+  hint?: string;
+};
 
-export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
-  { title: "Сегодня", items: [
-    { href: "/", label: "Обзор", icon: "overview" },
-    { href: "/inbox", label: "Инбокс", icon: "chat", badge: "inbox" },
-    { href: "/tasks", label: "Задачи", icon: "task", badge: "overdue" },
-    { href: "/tasks?tab=outbox", label: "К отправке", icon: "send", badge: "outbox", tab: "outbox" },
+export const countFor = (c: Counts, k: BadgeKey | undefined): number => (!k ? 0 : k === "decisions" ? c.outbox + c.approvals : c[k]);
+
+/** Меню (SPEC §1.2): три группы + «Настройки» внизу. URL существующих страниц не переименованы. */
+export const NAV_GROUPS: { title: string; items: (NavItem & { id: NavItemId })[] }[] = [
+  { title: "Каждый день", items: [
+    { id: "today", href: "/", label: "Сегодня", icon: "sun" },
+    { id: "decisions", href: "/decisions", label: "Решения", icon: "decide", badge: "decisions", match: ["/decisions"] },
+    { id: "inbox", href: "/inbox", label: "Переписка", icon: "chat", badge: "inbox" },
+    { id: "tasks", href: "/tasks", label: "Задачи", icon: "task", badge: "overdue" },
   ] },
-  { title: "Клиенты", items: [
-    { href: "/crm/contacts", label: "Клиенты", icon: "users" },
-    { href: "/crm/deals", label: "Сделки", icon: "deal" },
-    { href: "/orders", label: "Заказы", icon: "order", badge: "orders", only: "homestory" },
-    { href: "/bookings", label: "Записи", icon: "drop", only: "polar" },
+  { title: "Клиенты и деньги", items: [
+    { id: "clients", href: "/crm/contacts", label: "Клиенты", icon: "users", match: ["/crm"] },
+    { id: "orders", href: "/orders", label: "Заказы", icon: "order", badge: "orders", only: "homestory" },
+    { id: "bookings", href: "/bookings", label: "Записи", icon: "drop", only: "polar" },
+    { id: "money", href: "/finance", label: "Деньги", icon: "euro" },
+    { id: "marketing", href: "/content", label: "Маркетинг", icon: "megaphone", badge: "approvals", match: ["/content", "/campaigns", "/ads"] },
+    { id: "lab", href: "/lab", label: "Лаборатория", icon: "flask" },
   ] },
-  { title: "Деньги", items: [
-    { href: "/finance", label: "Финансы", icon: "euro" },
-  ] },
-  { title: "Маркетинг", items: [
-    { href: "/campaigns", label: "Рассылки", icon: "megaphone" },
-    { href: "/content", label: "Контент", icon: "image", badge: "approvals" },
-    { href: "/ads", label: "Реклама", icon: "ads" },
-  ] },
-  { title: "Рост", items: [
-    { href: "/analytics", label: "Аналитика", icon: "chart" },
-    { href: "/lab", label: "Лаборатория", icon: "flask" },
+  { title: "Система", items: [
+    { id: "autopilot", href: "/autopilot", label: "Автопилот", icon: "autopilot" },
   ] },
 ];
+export const SETTINGS_NAV: NavItem & { id: NavItemId } = { id: "settings", href: "/settings", label: "Настройки", icon: "gear" };
+
+/** Пути карточек: на телефоне нижняя навигация там скрыта (SPEC §1.3). Списки и формы создания — не карточки. */
+const NOT_CARD = new Set(["new", "day", "passes", "print", "studio", "calendar", "approvals", "posts"]);
+export function isCardPath(path: string): boolean {
+  const m = /^\/(orders|crm\/contacts|crm\/deals|tasks|inbox|lab|campaigns|content\/posts|bookings)\/([^/]+)/.exec(path);
+  return !!m && !NOT_CARD.has(m[2]);
+}
+
+/** Вкладки разделов поверх существующих URL (0B.5). Панель рисуется, только если путь — одна из страниц `show`. */
+export type Section = { id: string; label: string; tabs: SectionTab[]; show: string[]; only?: Biz };
+export const SECTIONS: Section[] = [
+  { id: "clients", label: "Клиенты", tabs: [{ href: "/crm/contacts", label: "Люди" }, { href: "/crm/deals", label: "Сделки" }], show: ["/crm/contacts", "/crm/deals"] },
+  { id: "orders", label: "Заказы", only: "homestory", tabs: [{ href: "/orders", label: "Доска" }, { href: "/orders/day", label: "Выезды" }], show: ["/orders", "/orders/day"] },
+  { id: "bookings", label: "Записи", only: "polar", tabs: [{ href: "/bookings", label: "День" }, { href: "/bookings/passes", label: "Абонементы" }], show: ["/bookings", "/bookings/passes"] },
+  { id: "money", label: "Деньги", tabs: [{ href: "/finance", label: "Платежи" }], show: ["/finance"] },
+  { id: "marketing", label: "Маркетинг", tabs: [
+    { href: "/content", label: "Контент", match: ["/content"] }, { href: "/campaigns", label: "Рассылки", match: ["/campaigns"] }, { href: "/ads", label: "Реклама", match: ["/ads"] },
+  ], show: ["/content", "/content/calendar", "/content/approvals", "/content/posts", "/campaigns", "/ads"] },
+];
+export function sectionFor(path: string): Section | null {
+  const s = SECTIONS.find((x) => x.show.includes(path));
+  return s && s.tabs.length > 1 ? s : null; // одна вкладка — не вкладки
+}
 
 export const SETTINGS_ITEMS: NavItem[] = [
   { href: "/settings", label: "Общие и интеграции", icon: "gear" },
@@ -47,7 +81,7 @@ export const visible = (it: { only?: Biz }, scope: Scope) => !it.only || scope =
 /** Что создаём. Ссылки — контракт URL с пакетами A/B/C. */
 export type Action = { href: string; label: string; icon: string; only?: Biz; hint?: string; /** второй уровень меню «Создать» (раздел «Ещё») */ more?: boolean };
 export const CREATE_ACTIONS: Action[] = [
-  { href: "/inbox/new", label: "Звонок или сообщение", icon: "chat", hint: "Инбокс" },
+  { href: "/inbox/new", label: "Звонок или сообщение", icon: "chat", hint: "Переписка" },
   { href: "/finance?pay=1", label: "Оплата", icon: "euro" },
   { href: "/tasks?new=1", label: "Задача", icon: "task" },
   { href: "/crm/contacts?new=1", label: "Клиент", icon: "users" },
@@ -59,13 +93,27 @@ export const CREATE_ACTIONS: Action[] = [
 ];
 
 export const GO_ACTIONS: Action[] = [
-  { href: "/inbox", label: "Инбокс", icon: "chat" },
+  { href: "/", label: "Сегодня", icon: "sun" },
+  { href: "/decisions", label: "Решения", icon: "decide" },
+  { href: "/inbox", label: "Переписка", icon: "chat" },
   { href: "/tasks", label: "Мои задачи", icon: "task" },
   { href: "/tasks?tab=outbox", label: "К отправке", icon: "send" },
   { href: "/crm/deals", label: "Сделки", icon: "deal" },
   { href: "/orders", label: "Заказы HomeStory", icon: "order", only: "homestory" },
   { href: "/bookings", label: "Записи Polar", icon: "drop", only: "polar" },
-  { href: "/finance", label: "Финансы", icon: "euro" },
+  { href: "/finance", label: "Деньги", icon: "euro" },
+  { href: "/analytics", label: "Все цифры", icon: "chart" },
+  { href: "/autopilot", label: "Автопилот", icon: "autopilot" },
   { href: "/content/approvals", label: "Контент на согласовании", icon: "image" },
   { href: "/settings", label: "Настройки", icon: "gear" },
 ];
+
+/** Нижняя панель телефона по должности (SPEC §1.3). Пятый слот «Ещё» добавляется всегда. «Камера» — слот мастера (волна 1B: «К чему?» → тег → вложение). */
+export const BOTTOM_BAR: Record<BarKey, (NavItemId | "camera")[]> = {
+  owner: ["today", "decisions", "inbox", "tasks"],
+  admin: ["today", "bookings", "inbox", "tasks"],
+  manager: ["today", "orders", "inbox", "tasks"],
+  master: ["today", "tasks", "orders", "camera"],
+  smm: ["today", "marketing", "decisions", "tasks"],
+  viewer: ["today", "decisions", "tasks"],
+};

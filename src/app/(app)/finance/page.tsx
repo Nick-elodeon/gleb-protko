@@ -43,7 +43,7 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
   const lateTotal = sumCents(debtRows.filter((d) => d.late).map((d) => d.debtCents));
   const byMethod = totalsByMethod(shown);
   const isOwner = session.role === "owner";
-  const canPay = session.role === "owner" || session.role === "editor";
+  const canPay = session.role === "owner" || session.role === "manager";
   const exportBiz = biz ? `&business=${biz}` : "";
   return (
     <div className="page-wide space-y-8">

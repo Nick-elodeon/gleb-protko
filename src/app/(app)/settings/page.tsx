@@ -52,7 +52,7 @@ export default async function Settings() {
         <div className="card divide-y divide-line">
           {rows.map(([name, ok, hint]) => (
             <div key={name} className="flex flex-wrap items-start gap-x-3 gap-y-1 px-4 py-3 text-sm sm:flex-nowrap sm:items-center">
-              <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full sm:mt-0 ${ok ? "bg-ok" : "bg-slate-300"}`} />
+              <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full sm:mt-0 ${ok ? "bg-ok" : "bg-stone-3"}`} />
               <span className="min-w-0 flex-1 font-semibold sm:w-48 sm:flex-none sm:shrink-0">{name}</span>
               <span className="min-w-0 basis-full pl-[22px] text-muted [overflow-wrap:anywhere] sm:basis-auto sm:flex-1 sm:pl-0">{ok ? "подключено" : "не подключено"}: {hint}</span>
             </div>
@@ -99,7 +99,7 @@ export default async function Settings() {
         <div className="card divide-y divide-line text-sm">
           {errors.length === 0 && <div className="p-4 text-muted">Ошибок нет.</div>}
           {errors.map((e) => (
-            <a key={e.id} href={`/content/posts/${e.postId}`} className="flex gap-3 px-4 py-2.5 hover:bg-frost">
+            <a key={e.id} href={`/content/posts/${e.postId}`} className="flex gap-3 px-4 py-2.5 hover:bg-surface-sunken">
               <span className="num w-24 shrink-0 text-muted">{formatInTimeZone(e.createdAt, tz, "dd.MM HH:mm")}</span>
               <span className="text-bad">{e.message}</span>
             </a>

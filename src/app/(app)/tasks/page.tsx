@@ -6,6 +6,8 @@ import { getScope, scopeBiz, BIZ } from "@/lib/scope";
 import { dayBounds } from "@/lib/overview";
 import { dm } from "@/lib/time";
 import { isUuid } from "@/lib/http";
+import { getSession } from "@/lib/auth";
+import { scopeQuery } from "@/lib/auth/can";
 import { PageHeader, Tabs } from "@/components/ui";
 import { TaskCheck } from "@/components/crm/forms";
 import { NewTask } from "@/components/tasks/new-task";
@@ -22,7 +24,9 @@ export default async function Tasks({ searchParams }: { searchParams: Promise<SP
   const scope = await getScope();
   const biz = scopeBiz(scope);
   const t = schema.tasks;
-  const scopeCond = sql`(${t.business} is null or ${t.business} in ${biz})`;
+  const session = await getSession();
+  // Staff (master, SMM) see only tasks assigned to or created by them (D-42).
+  const scopeCond = and(sql`(${t.business} is null or ${t.business} in ${biz})`, session ? scopeQuery(session, "task") : undefined);
   const cols = { t, name: schema.contacts.name, phone: schema.contacts.phone, email: schema.contacts.email };
   const [rows, [{ n: outboxCount }]] = await Promise.all([
     db().select(cols).from(t).leftJoin(schema.contacts, eq(schema.contacts.id, t.contactId))

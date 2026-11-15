@@ -7,7 +7,7 @@ import { createUser, publicUser } from "@/lib/crm/team";
 
 const Body = z.object({
   email: z.string().trim().toLowerCase().min(3, "Укажите логин или почту").max(120).regex(/^[^\s@]+@[^\s@]+$/, "Логин должен быть вида name@domain"),
-  name: z.string().trim().min(1, "Укажите имя").max(80), role: z.enum(["owner", "editor", "viewer"]).default("editor"),
+  name: z.string().trim().min(1, "Укажите имя").max(80), role: z.enum(["owner", "manager", "staff", "viewer", "editor"]).default("manager"),
 });
 
 export const GET = route(async () => {

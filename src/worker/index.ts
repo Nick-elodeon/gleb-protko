@@ -1,5 +1,6 @@
 import { and, eq, lt } from "drizzle-orm";
-import { boss, enqueue, Q, stopBoss } from "@/lib/queue";
+import { boss, enqueue, Q, stopBoss, useWorkerBoss } from "@/lib/queue";
+import { assertStorageReady } from "@/lib/storage";
 import { env, integrationStatus } from "@/lib/env";
 import { db, schema, closeDb } from "@/lib/db";
 import { getAsset, assetBuffer } from "@/lib/assets";
@@ -67,6 +68,8 @@ function nextSendingWindow() {
 }
 
 async function main() {
+  assertStorageReady();
+  useWorkerBoss();
   const b = await boss();
   await ensureDefaultAutomations();
   const tz = env().TZ_BUSINESS;

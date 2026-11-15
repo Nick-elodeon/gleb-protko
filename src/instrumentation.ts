@@ -5,6 +5,13 @@
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    // Production refuses to keep client files on the container disk (SPEC §9.3); see storageStartProblem().
+    const { storageStartProblem } = await import("./lib/storage");
+    const problem = process.env.NEXT_PHASE !== "phase-production-build" ? storageStartProblem() : null;
+    if (problem) {
+      console.error(`[start] ${problem}`);
+      process.exit(1);
+    }
     const { registerRules } = await import("./lib/crm/rules");
     registerRules();
   }

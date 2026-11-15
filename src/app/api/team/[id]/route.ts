@@ -4,7 +4,7 @@ import { route, json, parseBody, uuidParam } from "@/lib/http";
 import { publicUser, updateUser } from "@/lib/crm/team";
 
 const Body = z.object({
-  role: z.enum(["owner", "editor", "viewer"]).optional(), active: z.boolean().optional(), name: z.string().trim().min(1).max(80).optional(),
+  role: z.enum(["owner", "manager", "staff", "viewer", "editor"]).optional(), active: z.boolean().optional(), name: z.string().trim().min(1).max(80).optional(),
   resetPassword: z.boolean().optional(),
 });
 type Ctx = { params: Promise<{ id: string }> };

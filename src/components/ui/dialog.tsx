@@ -72,7 +72,7 @@ const SIZE = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl" } as const;
 function Layer({ children, onBackdrop, align = "center" }: { children: ReactNode; onBackdrop: () => void; align?: "center" | "top" | "bottom" }) {
   if (typeof document === "undefined") return null;
   return createPortal(
-    <div data-modal-layer className={clsx("fixed inset-0 z-[60] flex justify-center bg-ink/30 backdrop-blur-[1px]",
+    <div data-modal-layer className={clsx("fixed inset-0 z-dialog flex justify-center bg-ink/30 backdrop-blur-[1px]",
       align === "center" && "items-center p-4", align === "top" && "items-start px-4 pt-[12vh]", align === "bottom" && "items-end")}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onBackdrop(); }}>
       {children}
@@ -106,8 +106,8 @@ export function Dialog({ open, onClose, title, description, children, footer, si
   );
 }
 
-/** Шторка: на телефоне выезжает снизу на всю ширину, на десктопе — панель справа. Та же фокус-ловушка. */
-export function Sheet({ open, onClose, title, children, footer, side = "bottom", className }: {
+/** Модальная шторка (выбор из списка, оплата): на телефоне выезжает снизу на всю ширину, на десктопе — панель справа. Та же фокус-ловушка. */
+export function ModalSheet({ open, onClose, title, children, footer, side = "bottom", className }: {
   open: boolean; onClose: () => void; title: string; children?: ReactNode; footer?: ReactNode; side?: "bottom" | "right"; className?: string;
 }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -131,3 +131,6 @@ export function Sheet({ open, onClose, title, children, footer, side = "bottom",
     </Layer>
   );
 }
+
+/** @deprecated Старое имя модальной шторки; панель карточки — `Sheet` из `./sheet`. */
+export const Sheet = ModalSheet;

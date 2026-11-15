@@ -1,3 +1,5 @@
+import { emit as emitDomain, type Tx, type DomainEventName, type EmitPayload } from "../mutate";
+
 /**
  * Decoupling between packages: producers (orders, quotes, bookings, payments) call `emit()`; consumers (auto-task rules)
  * register with `on()`. Without handlers emit() does nothing. A failing handler never breaks the producer.
@@ -25,8 +27,23 @@ export function on<E extends CrmEventName>(event: E, handler: CrmHandler<E>): ()
   return () => { set.delete(handler as CrmHandler<never>); };
 }
 
-/** Fire an event. Handlers run sequentially; errors are logged and swallowed. */
-export async function emit<E extends CrmEventName>(event: E, payload: CrmEvents[E]): Promise<void> {
+/**
+ * Fire an event.
+ * - `emit(event, payload)` — legacy in-process bus: handlers run sequentially; errors are logged and swallowed.
+ * - `emit(tx, name, payload)` — writes a `domain_events` row in the transaction (src/lib/mutate.ts). Producers move to
+ *   this form in wave 2 and call the legacy bus in parallel until their rule is switched to the engine.
+ */
+export async function emit<E extends CrmEventName>(event: E, payload: CrmEvents[E]): Promise<void>;
+export async function emit<N extends DomainEventName>(tx: Tx, name: N, payload: EmitPayload<N>): Promise<void>;
+export async function emit(a: unknown, b: unknown, c?: unknown): Promise<void> {
+  if (typeof a !== "string") {
+    await emitDomain(a as Tx, b as DomainEventName, c as EmitPayload<DomainEventName>);
+    return;
+  }
+  return emitLegacy(a as CrmEventName, b as CrmEvents[CrmEventName]);
+}
+
+async function emitLegacy<E extends CrmEventName>(event: E, payload: CrmEvents[E]): Promise<void> {
   const set = registry().get(event);
   if (!set?.size) return;
   for (const h of [...set]) {

@@ -9,8 +9,8 @@ import { Dialog } from "./ui/dialog";
 import { useToast } from "./ui/toast";
 import { api } from "@/lib/api-client";
 import {
-  NAV_GROUPS, SETTINGS_ITEMS, CREATE_ACTIONS, GO_ACTIONS, visible,
-  type Scope, type Counts, type NavItem, type Action,
+  NAV_GROUPS, SETTINGS_ITEMS, CREATE_ACTIONS, GO_ACTIONS, BOTTOM_BAR, visible, countFor, isCardPath,
+  type Scope, type Counts, type NavItem, type NavItemId, type BarKey, type Action, type BadgeKey,
 } from "./nav-config";
 
 export type { Scope, Counts };
@@ -30,7 +30,7 @@ function CountBadge({ n, tone, label }: { n: number; tone: "bad" | "ink"; label:
     </span>
   );
 }
-const BADGE_LABEL: Record<keyof Counts, string> = { inbox: "непрочитанных", tasks: "задач", overdue: "просроченных", approvals: "на согласовании", orders: "новых", outbox: "к отправке" };
+export const BADGE_LABEL: Record<BadgeKey, string> = { inbox: "непрочитанных", tasks: "задач", overdue: "просроченных", approvals: "на согласовании", orders: "новых", outbox: "к отправке", decisions: "ждут решения" };
 
 async function postScope(s: Scope) {
   await api("/api/scope", { method: "POST", body: { scope: s } });
@@ -86,8 +86,8 @@ export function ScopeMenu({ scope }: { scope: Scope }) {
       </button>
       {open && (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => close(false)} />
-          <div ref={list} id={id} role="menu" aria-label="Бизнес" className="absolute left-0 z-50 mt-2 w-56 overflow-hidden rounded-xl border border-line bg-white py-1.5 shadow-pop"
+          <div className="fixed inset-0 z-menu" onClick={() => close(false)} />
+          <div ref={list} id={id} role="menu" aria-label="Бизнес" className="absolute left-0 z-menu mt-2 w-56 overflow-hidden rounded-xl border border-line bg-white py-1.5 shadow-pop"
             onKeyDown={(e) => {
               const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]'));
               const i = items.indexOf(document.activeElement as HTMLElement);
@@ -112,7 +112,7 @@ export function ScopeMenu({ scope }: { scope: Scope }) {
 }
 
 function SideLink({ it, active, scope, counts }: { it: NavItem; active: boolean; scope: Scope; counts: Counts }) {
-  const n = it.badge ? counts[it.badge] : 0;
+  const n = countFor(counts, it.badge);
   return (
     <Link href={it.href} aria-current={active ? "page" : undefined}
       className={clsx("flex items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-[14px] font-medium transition-colors",
@@ -125,29 +125,31 @@ function SideLink({ it, active, scope, counts }: { it: NavItem; active: boolean;
   );
 }
 
-export function Sidebar({ scope, counts, user }: { scope: Scope; counts: Counts; user: string }) {
+/** Пункт меню подсвечен: свой путь, дочерние пути (`match`), «К отправке» живёт под «Решениями». */
+export function isNavActive(it: NavItem, path: string, tab: string | null): boolean {
+  if (it.href === "/decisions" && path === "/tasks" && tab === "outbox") return true;
+  if (it.href === "/tasks" && path === "/tasks" && tab === "outbox") return false;
+  return isActive(path, it.href) || !!it.match?.some((m) => isActive(path, m));
+}
+
+export function Sidebar({ scope, counts, user, allowed }: { scope: Scope; counts: Counts; user: string; allowed: NavItemId[] }) {
   const path = usePathname();
   const tab = useSearchParams().get("tab");
   const inSettings = isActive(path, "/settings");
   const [subOpen, setSubOpen] = useState(true);
-  const activeOf = (it: NavItem) => {
-    if (it.tab) return path === "/tasks" && tab === it.tab;
-    if (it.href === "/tasks") return path === "/tasks" && !tab;
-    return isActive(path, it.href);
-  };
+  const activeOf = (it: NavItem) => isNavActive(it, path, tab);
   return (
     <aside className="sticky top-0 hidden h-screen w-[232px] shrink-0 flex-col border-r border-line bg-white/60 px-3 pb-4 pt-5 lg:flex">
       <Link href="/" className="mb-5 block px-2.5" aria-label="Gleb Protko, на главную">
         <Wordmark scope={scope} />
       </Link>
       <div className="mb-4 px-1"><ScopeSwitch scope={scope} compact /></div>
-      <nav aria-label="Разделы" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+      <nav aria-label="Разделы" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {NAV_GROUPS.map((g) => {
-          const items = g.items.filter((it) => visible(it, scope));
+          const items = g.items.filter((it) => allowed.includes(it.id) && visible(it, scope));
           if (!items.length) return null;
           return (
-            <div key={g.title}>
-              <div className="mb-1 px-2.5 text-xs font-medium text-muted">{g.title}</div>
+            <div key={g.title} role="group" aria-label={g.title} className="border-b border-line/70 py-2 first:pt-0 last:border-b-0">
               {items.map((it) => <SideLink key={it.href} it={it} active={activeOf(it)} scope={scope} counts={counts} />)}
             </div>
           );
@@ -315,8 +317,8 @@ function CreateMenu({ scope, open, setOpen, hideButtonOnPhone }: { scope: Scope;
       </button>
       {open && (() => { const panel = (
         <>
-          <div className="fixed inset-0 z-40 max-sm:bg-ink/30" onClick={() => close(false)} />
-          <div ref={menu} role="menu" aria-label="Создать" className="absolute right-0 z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-line bg-white py-1.5 shadow-pop max-sm:fixed max-sm:bottom-0 max-sm:left-0 max-sm:right-0 max-sm:mt-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none max-sm:pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
+          <div className="fixed inset-0 z-menu max-sm:bg-ink/30" onClick={() => close(false)} />
+          <div ref={menu} role="menu" aria-label="Создать" className="absolute right-0 z-menu mt-2 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-line bg-white py-1.5 shadow-pop max-sm:fixed max-sm:bottom-0 max-sm:left-0 max-sm:right-0 max-sm:mt-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none max-sm:pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
             onKeyDown={(e) => {
               const els = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
               const i = els.indexOf(document.activeElement as HTMLElement);
@@ -338,7 +340,7 @@ function CreateMenu({ scope, open, setOpen, hideButtonOnPhone }: { scope: Scope;
   );
 }
 
-/** Круглая кнопка «Создать» в зоне большого пальца: только телефон и только на «Обзоре», «Инбоксе», «Задачах». */
+/** Круглая кнопка «Создать» в зоне большого пальца: только телефон, на «Сегодня» и в списках («Переписка», «Задачи»). В карточке её нет. */
 const FAB_PATHS = ["/", "/inbox", "/tasks"];
 
 export function TopBar({ scope }: { scope: Scope }) {
@@ -357,7 +359,7 @@ export function TopBar({ scope }: { scope: Scope }) {
   useEffect(() => { window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey); }, [onKey]);
   return (
     <>
-      <div className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-stone/90 px-3 backdrop-blur sm:gap-3 md:px-6">
+      <div className="sticky top-0 z-menu flex h-14 items-center gap-2 border-b border-line bg-stone/90 px-3 backdrop-blur sm:gap-3 md:px-6">
         <Link href="/" className="shrink-0 lg:hidden" aria-label="Gleb Protko, на главную"><Wordmark scope={scope} /></Link>
         <button onClick={() => setPalette(true)} className="hidden h-9 max-w-md flex-1 items-center gap-2 rounded-[10px] border border-line bg-white px-3 text-sm text-muted hover:border-ink/20 md:flex">
           <Icon name="search" className="h-4 w-4" /><span className="flex-1 text-left">Найти клиента, сделку, заказ</span><span className="kbd">⌘K</span>
@@ -368,7 +370,7 @@ export function TopBar({ scope }: { scope: Scope }) {
         <button onClick={() => setPalette(true)} className="btn-quiet min-h-[44px] md:hidden" aria-label="Поиск"><Icon name="search" /></button>
         <CreateMenu scope={scope} open={menu} setOpen={setMenu} hideButtonOnPhone={fab} />
       </div>
-      {fab && !menu && <button type="button" onClick={() => setMenu(true)} aria-label="Создать" aria-haspopup="menu" className="fixed right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-pop sm:hidden" style={{ bottom: "calc(72px + env(safe-area-inset-bottom))" }}><Icon name="plus" className="h-6 w-6" /></button>}
+      {fab && !menu && <button type="button" onClick={() => setMenu(true)} aria-label="Создать" aria-haspopup="menu" className="fixed right-4 z-fab flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-pop sm:hidden" style={{ bottom: "calc(72px + env(safe-area-inset-bottom))" }}><Icon name="plus" className="h-6 w-6" /></button>}
       <CommandPalette open={palette} onClose={() => setPalette(false)} scope={scope} />
     </>
   );
@@ -376,33 +378,54 @@ export function TopBar({ scope }: { scope: Scope }) {
 
 // ---------------------------------------------------------------------------- нижняя навигация (телефон)
 
-type MobileItem = { href: string; label: string; icon: string; n?: number; tone?: "bad" | "ink"; label2?: string; match?: (p: string) => boolean };
+type MobileItem = { href: string; label: string; icon: string; badge?: BadgeKey; tone?: "bad" | "ink"; label2?: string; match?: string[]; id: string };
 
-export function MobileNav({ counts, scope }: { counts: Counts; scope: Scope }) {
+/** Ярлыки нижней панели: короче, чем в сайдбаре. */
+const BAR_ITEMS: Record<NavItemId | "camera", Omit<MobileItem, "id">> = {
+  today: { href: "/", label: "Сегодня", icon: "sun" },
+  decisions: { href: "/decisions", label: "Решения", icon: "decide", badge: "decisions", tone: "ink", match: ["/decisions"] },
+  inbox: { href: "/inbox", label: "Переписка", icon: "chat", badge: "inbox", tone: "bad" },
+  tasks: { href: "/tasks", label: "Задачи", icon: "task", badge: "overdue", tone: "bad" },
+  clients: { href: "/crm/contacts", label: "Клиенты", icon: "users", match: ["/crm"] },
+  orders: { href: "/orders", label: "Заказы", icon: "order", badge: "orders", tone: "ink" },
+  bookings: { href: "/bookings", label: "Записи", icon: "drop" },
+  money: { href: "/finance", label: "Деньги", icon: "euro" },
+  marketing: { href: "/content", label: "Маркетинг", icon: "megaphone", badge: "approvals", tone: "ink", match: ["/content", "/campaigns", "/ads"] },
+  lab: { href: "/lab", label: "Лаборатория", icon: "flask" },
+  autopilot: { href: "/autopilot", label: "Автопилот", icon: "autopilot" },
+  settings: { href: "/settings", label: "Настройки", icon: "gear" },
+  // Камера мастера: волна 1B превратит ссылку в съёмку и лист «К чему?». Пока открывает задачи с параметром.
+  camera: { href: "/tasks?camera=1", label: "Камера", icon: "camera" },
+};
+
+export function MobileNav({ counts, scope, allowed, bar }: { counts: Counts; scope: Scope; allowed: NavItemId[]; bar: BarKey }) {
   const path = usePathname();
-  const fourth: MobileItem =
-    scope === "homestory" ? { href: "/orders", label: "Заказы", icon: "order", n: counts.orders, tone: "ink", label2: "новых" }
-    : scope === "polar" ? { href: "/bookings", label: "Записи", icon: "drop" }
-    : { href: "/tasks", label: "Задачи", icon: "task", n: counts.overdue, tone: "bad", label2: "просроченных" };
-  const items: MobileItem[] = [
-    { href: "/", label: "Обзор", icon: "overview" },
-    { href: "/inbox", label: "Инбокс", icon: "chat", n: counts.inbox, tone: "bad", label2: "непрочитанных" },
-    { href: "/crm/contacts", label: "Клиенты", icon: "users", match: (p) => p.startsWith("/crm") },
-    fourth,
-  ];
-  const moreN = counts.outbox + (scope === "all" ? 0 : counts.overdue) + counts.approvals;
-  const anyActive = items.some((it) => (it.match ? it.match(path) : isActive(path, it.href)));
+  const sp = useSearchParams();
+  // На экране карточки (и когда открыта панель ?open=) нижняя навигация скрыта: там своя панель действий.
+  if (isCardPath(path) || sp.get("open")) return null;
+  const tab = sp.get("tab");
+  const ids = BOTTOM_BAR[bar].filter((id) => id === "camera" || (allowed.includes(id) && visible({ only: id === "orders" ? "homestory" : id === "bookings" ? "polar" : undefined }, scope)));
+  const items: MobileItem[] = ids.map((id) => ({ id, ...BAR_ITEMS[id] }));
+  const shown = new Set<string>(ids);
+  // «Ещё» помечается точкой, если среди скрытых за ним пунктов есть что-то требующее внимания.
+  const moreN = (shown.has("decisions") ? 0 : counts.outbox + counts.approvals) + (shown.has("tasks") ? 0 : counts.overdue) + (shown.has("inbox") ? 0 : counts.inbox) + (shown.has("orders") ? 0 : counts.orders);
+  const isOn = (it: MobileItem) => it.id === "decisions" && path === "/tasks" && tab === "outbox" ? true : it.id === "tasks" && tab === "outbox" ? false : isActive(path, it.href.split("?")[0]) || !!it.match?.some((m) => isActive(path, m));
+  const anyActive = items.some(isOn);
+  const all = [...items, { id: "more", href: "/more", label: "Ещё", icon: "menu", tone: "ink" as const, label2: "требуют внимания" } as MobileItem];
   return (
-    <nav aria-label="Быстрая навигация" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
-      {[...items, { href: "/more", label: "Ещё", icon: "menu", n: moreN, tone: "ink" as const, label2: "требуют внимания" }].map((it) => {
-        const active = it.href === "/more" ? path.startsWith("/more") || !anyActive : it.match ? it.match(path) : isActive(path, it.href);
+    <nav aria-label="Быстрая навигация" data-bottom-nav style={{ gridTemplateColumns: `repeat(${all.length}, minmax(0, 1fr))` }}
+      className="fixed inset-x-0 bottom-0 z-sheet grid border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
+      {all.map((it) => {
+        const active = it.id === "more" ? path.startsWith("/more") || !anyActive : isOn(it);
+        const n = it.id === "more" ? moreN : countFor(counts, it.badge);
+        const label2 = it.id === "more" ? "требуют внимания" : it.badge ? BADGE_LABEL[it.badge] : "";
         return (
-          <Link key={it.href} href={it.href} aria-current={active ? "page" : undefined}
+          <Link key={it.id} href={it.href} aria-current={active ? "page" : undefined}
             className={clsx("relative flex min-h-[56px] flex-col items-center justify-center gap-1 text-[11px] font-semibold", active ? "text-primary" : "text-muted")}>
             <Icon name={it.icon} />
             {it.label}
-            {it.href === "/more" && !!it.n && it.n > 0 && <span className="absolute left-[calc(50%+8px)] top-2 h-2.5 w-2.5 rounded-full bg-bad"><span className="sr-only">{it.n} {it.label2}</span></span>}
-            {it.href !== "/more" && !!it.n && it.n > 0 && <span className={clsx("num absolute left-[calc(50%+6px)] top-1.5 rounded-full px-1.5 text-[10px] text-white", it.tone === "bad" ? "bg-bad" : "bg-ink")}>{it.n > 99 ? "99+" : it.n}<span className="sr-only"> {it.label2}</span></span>}
+            {it.id === "more" && n > 0 && <span className="absolute left-[calc(50%+8px)] top-2 h-2.5 w-2.5 rounded-full bg-bad"><span className="sr-only">{n} {label2}</span></span>}
+            {it.id !== "more" && n > 0 && <span className={clsx("num absolute left-[calc(50%+6px)] top-1.5 rounded-full px-1.5 text-[10px] text-white", it.tone === "bad" ? "bg-bad" : "bg-ink")}>{n > 99 ? "99+" : n}<span className="sr-only"> {label2}</span></span>}
           </Link>
         );
       })}

@@ -44,7 +44,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const liveTotals = live ? await computeTotals(live) : null;
   const prepayPercent = live ? Number(live.prepayPercent) : prepayPct;
   const prepayCents = live && liveTotals ? liveTotals.prepay : percentOf(totalCents, prepayPct);
-  const canEdit = session?.role === "owner" || session?.role === "editor";
+  const canEdit = session?.role === "owner" || session?.role === "manager";
   return (
     <div className="page-wide">
       <PageHeader back={{ href: "/orders", label: "Заказы" }} title={`Заказ №${o.number}`}

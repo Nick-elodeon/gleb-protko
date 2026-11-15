@@ -37,14 +37,14 @@ export function CommandBar() {
     <div className="card p-2">
       <form onSubmit={(e) => { e.preventDefault(); ask(text); }} className="flex items-center gap-2">
         <button type="button" onClick={mic} aria-label="Голосовая команда"
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] ${listening ? "bg-bad text-white" : "bg-frost text-primary"}`}>
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] ${listening ? "bg-bad text-white" : "bg-surface-sunken text-primary"}`}>
           <Icon name="mic" />
         </button>
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Спроси Джарвиса: «сколько записей на неделе?», «сделай сторис из последних фото про утренний лёд»"
           className="min-w-0 flex-1 bg-transparent px-1 text-sm outline-none" />
         <button disabled={busy} className="btn-primary px-3 py-2">{busy ? "…" : "Спросить"}</button>
       </form>
-      {answer && <p className="whitespace-pre-line border-t border-line px-3 py-3 text-sm text-[#2a3a50]">{answer}</p>}
+      {answer && <p className="whitespace-pre-line border-t border-line px-3 py-3 text-sm text-ink-2">{answer}</p>}
     </div>
   );
 }

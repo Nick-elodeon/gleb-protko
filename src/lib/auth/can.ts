@@ -1,0 +1,128 @@
+/**
+ * One permission function (SPEC §9.1, D-42, D-43). Server-side; the middleware only verifies the JWT.
+ *
+ *   can(session, "entity.write", { type: "task", business: "homestory", ownerIds: { assigneeId } })
+ *   can(session, "nav.orders")
+ *
+ * Every action has a row for every role in MATRIX (tests/wave0.test.ts fails on a new action without a row).
+ */
+import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { schema } from "../db";
+import type { Business } from "../db/schema";
+import { HttpError, type Role, type Session } from "../auth";
+
+export const NAV_ITEMS = [
+  "today", "decisions", "inbox", "tasks", "clients", "orders", "bookings", "money", "marketing", "lab", "autopilot", "settings",
+] as const;
+export type NavItem = (typeof NAV_ITEMS)[number];
+
+export const ACTIONS = [
+  "entity.read", "entity.write", "comment.create", "attachment.read",
+  "finance.read", "finance.write", "health.badge.read", "health.details.read",
+  "approval.decide", "rule.level.change", "automation.pause",
+  "ai.settings", "integration.manage", "user.manage", "role.change",
+  "data.export", "client.delete", "audit.read",
+  ...NAV_ITEMS.map((n) => `nav.${n}` as const),
+] as const;
+export type Action = (typeof ACTIONS)[number];
+
+export type Resource = {
+  /** Entity type from src/lib/entities.ts (task, order, contact, booking, post…). */
+  type?: string;
+  business?: Business | null;
+  /** People the object belongs to: assignee, creator, deal owner, installer… Staff may act only on their own. */
+  ownerIds?: Record<string, string | null | undefined>;
+  /** Author of the thing being approved: nobody approves their own request. */
+  authorId?: string | null;
+  amountCents?: number | null;
+  dataClass?: "C0" | "C1" | "C2" | "C3" | "C4";
+};
+
+/** Optional step-up (password/TOTP re-entry in the last 5 minutes, wave 4). */
+export type CanSession = Session & { stepUpUntil?: number };
+
+type Rule = boolean | ((s: CanSession, r: Resource) => boolean);
+
+const own = (s: Session, r: Resource) => Object.values(r.ownerIds ?? {}).some((id) => id && id === s.userId);
+const smm = (s: Session) => s.job === "smm";
+/** Content objects an SMM works with. */
+const MARKETING_TYPES = new Set(["post", "campaign", "asset", "lab_item", "feedback"]);
+const stepUp = (s: CanSession) => (s.stepUpUntil ?? 0) > Date.now();
+const hasBiz = (s: Session, b: Business) => s.businesses.includes(b);
+const feature = (key: string) => (s: Session) => s.features?.[key] === true;
+const staffRead = (s: Session, r: Resource) => own(s, r) || (smm(s) && MARKETING_TYPES.has(r.type ?? ""));
+
+/** role → rule. Matches SPEC §9.1 and the sidebar table of §1.2. */
+export const MATRIX: Record<Action, Record<Role, Rule>> = {
+  "entity.read": { owner: true, manager: true, staff: staffRead, viewer: true },
+  "entity.write": { owner: true, manager: true, staff: staffRead, viewer: false },
+  "comment.create": { owner: true, manager: true, staff: staffRead, viewer: false },
+  "attachment.read": { owner: true, manager: true, staff: staffRead, viewer: false },
+  "finance.read": { owner: true, manager: (s, r) => s.flags.finance || own(s, r), staff: false, viewer: (s) => s.flags.finance },
+  "finance.write": { owner: true, manager: (s) => s.flags.finance, staff: false, viewer: false },
+  "health.badge.read": { owner: true, manager: (s) => hasBiz(s, "polar"), staff: (s, r) => r.business === "polar" && hasBiz(s, "polar"), viewer: false },
+  "health.details.read": { owner: (s) => stepUp(s), manager: (s) => s.flags.health && stepUp(s), staff: false, viewer: false },
+  "approval.decide": {
+    owner: (s, r) => r.authorId !== s.userId,
+    manager: (s, r) => s.flags.approve && r.authorId !== s.userId && (r.amountCents == null || (s.approveLimitCents != null && r.amountCents <= s.approveLimitCents)),
+    staff: false, viewer: false,
+  },
+  "rule.level.change": { owner: true, manager: false, staff: false, viewer: false },
+  "automation.pause": { owner: true, manager: false, staff: false, viewer: false },
+  "ai.settings": { owner: true, manager: false, staff: false, viewer: false },
+  "integration.manage": { owner: true, manager: false, staff: false, viewer: false },
+  "user.manage": { owner: true, manager: false, staff: false, viewer: false },
+  "role.change": { owner: true, manager: false, staff: false, viewer: false },
+  "data.export": { owner: true, manager: (s) => s.flags.export, staff: false, viewer: false },
+  "client.delete": { owner: true, manager: false, staff: false, viewer: false },
+  "audit.read": { owner: true, manager: true, staff: false, viewer: false },
+  // ---- menu (SPEC §1.2); business-specific items disappear in single-business mode
+  "nav.today": { owner: true, manager: true, staff: true, viewer: true },
+  "nav.decisions": { owner: feature("nav.decisions"), manager: feature("nav.decisions"), staff: feature("nav.decisions"), viewer: feature("nav.decisions") },
+  "nav.inbox": { owner: true, manager: true, staff: smm, viewer: false },
+  "nav.tasks": { owner: true, manager: true, staff: true, viewer: true },
+  "nav.clients": { owner: true, manager: true, staff: false, viewer: true },
+  "nav.orders": { owner: (s) => hasBiz(s, "homestory"), manager: (s) => hasBiz(s, "homestory"), staff: (s) => !smm(s) && hasBiz(s, "homestory"), viewer: (s) => hasBiz(s, "homestory") },
+  "nav.bookings": { owner: (s) => hasBiz(s, "polar"), manager: (s) => hasBiz(s, "polar"), staff: false, viewer: (s) => hasBiz(s, "polar") },
+  "nav.money": { owner: true, manager: (s) => s.flags.finance, staff: false, viewer: (s) => s.flags.finance },
+  "nav.marketing": { owner: true, manager: true, staff: smm, viewer: true },
+  "nav.lab": { owner: true, manager: true, staff: smm, viewer: true },
+  "nav.autopilot": { owner: feature("nav.autopilot"), manager: feature("nav.autopilot"), staff: false, viewer: false },
+  "nav.settings": { owner: true, manager: true, staff: true, viewer: true },
+};
+
+/** Actions where the resource's business must be one of the user's businesses. Global ones skip the check. */
+const GLOBAL = new Set<Action>(["rule.level.change", "automation.pause", "ai.settings", "integration.manage", "user.manage", "role.change"]);
+
+export function can(session: CanSession | null | undefined, action: Action, resource: Resource = {}): boolean {
+  if (!session) return false;
+  const row = MATRIX[action];
+  if (!row) throw new Error(`can(): unknown action ${action}`);
+  if (!GLOBAL.has(action) && resource.business && !session.businesses.includes(resource.business)) return false;
+  const rule = row[session.role];
+  return typeof rule === "function" ? rule(session, resource) : rule === true;
+}
+
+/** Throw 403 with a clear Russian message. */
+export function assertCan(session: CanSession | null | undefined, action: Action, resource: Resource = {}, message = "Недостаточно прав для этого действия."): void {
+  if (!session) throw new HttpError(401, "Нужно войти");
+  if (!can(session, action, resource)) throw new HttpError(403, message);
+}
+
+/**
+ * Row filter for lists: business restriction for everyone, «only mine» for staff.
+ * Use as an extra `and(...)` condition: `where(and(cond, scopeQuery(session, "task")))`.
+ */
+export function scopeQuery(session: Session, type: "task" | "order"): SQL | undefined {
+  if (type === "task") {
+    const t = schema.tasks;
+    const biz = session.businesses.length >= 2 ? undefined : or(isNull(t.business), inArray(t.business, session.businesses));
+    if (session.role !== "staff") return biz;
+    return and(biz, or(eq(t.assigneeId, session.userId), eq(t.createdBy, session.userId)));
+  }
+  const o = schema.orders;
+  // Orders belong to HomeStory only.
+  const biz = session.businesses.includes("homestory") ? undefined : sql`false`;
+  if (session.role !== "staff") return biz;
+  return and(biz, eq(o.assigneeId, session.userId));
+}

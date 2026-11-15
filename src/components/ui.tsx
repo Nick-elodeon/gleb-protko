@@ -2,6 +2,7 @@ import clsx from "clsx";
 import type { ReactNode } from "react";
 import type { Post } from "@/lib/db/schema";
 import { fmtMoney, toCents } from "@/lib/money";
+import { StatusPill, type StatusTone } from "./ui/status-pill";
 
 const P: Record<string, string> = {
   today: "M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10",
@@ -50,6 +51,11 @@ const P: Record<string, string> = {
   chevron: "M9 6l6 6-6 6",
   back: "M15 6l-6 6 6 6",
   euro: "M17 6a7 7 0 1 0 0 12M4 10h9M4 14h9",
+  expand: "M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7",
+  sun: "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+  decide: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12l3 3 5-6",
+  autopilot: "M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M6 21v-4h4",
+  camera: "M4 8h3l2-3h6l2 3h3v12H4zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z",
 };
 
 export function Icon({ name, className = "h-5 w-5" }: { name: keyof typeof P | string; className?: string }) {
@@ -60,31 +66,25 @@ export function Icon({ name, className = "h-5 w-5" }: { name: keyof typeof P | s
   );
 }
 
-const STATUS_STYLE: Record<Post["status"], string> = {
-  draft: "bg-slate-100 text-slate-600",
-  generating: "bg-sky-50 text-primary",
-  ready: "bg-sky-50 text-primary",
-  pending_approval: "bg-amber-50 text-warn",
-  approved: "bg-emerald-50 text-ok",
-  scheduled: "bg-indigo-50 text-indigo-700",
-  publishing: "bg-sky-50 text-primary",
-  published: "bg-emerald-50 text-ok",
-  failed: "bg-red-50 text-bad",
-  rejected: "bg-slate-100 text-slate-500",
+/** Статус поста → один из 6 тонов StatusPill (SPEC §8.1). */
+const POST_TONE: Record<Post["status"], StatusTone> = {
+  draft: "neutral", generating: "progress", ready: "progress", pending_approval: "waiting", approved: "done",
+  scheduled: "progress", publishing: "progress", published: "done", failed: "problem", rejected: "muted",
 };
 const STATUS_TEXT: Record<Post["status"], string> = {
   draft: "Черновик", generating: "Генерация…", ready: "Готов", pending_approval: "Ждёт одобрения", approved: "Одобрен",
   scheduled: "Запланирован", publishing: "Публикуется…", published: "Опубликован", failed: "Ошибка", rejected: "Отклонён",
 };
 
+/** Совместимость: старое имя. Новый код берёт `StatusPill` напрямую. */
 export function StatusBadge({ status }: { status: Post["status"] }) {
-  return <span className={clsx("chip", STATUS_STYLE[status])}>{STATUS_TEXT[status]}</span>;
+  return <StatusPill tone={POST_TONE[status]} dot={false}>{STATUS_TEXT[status]}</StatusPill>;
 }
 
 const FMT_TEXT = { story: "Сторис", post: "Пост", carousel: "Карусель", reel: "Reels" } as const;
 export function FormatBadge({ format }: { format: Post["format"] }) {
   return (
-    <span className="chip bg-frost text-fjord border border-line">
+    <span className="chip bg-surface-sunken text-ink border border-line">
       <Icon name={format} className="h-3.5 w-3.5" />
       {FMT_TEXT[format]}
     </span>
@@ -96,7 +96,7 @@ export function Kpi({ label, value, unit, delta, hint }: { label: string; value:
     <div className="card p-4">
       <div className="text-xs font-bold uppercase tracking-wide text-muted">{label}</div>
       <div className="mt-2 flex items-baseline gap-1.5">
-        <span className="num font-display text-[26px] leading-none text-[#0F1B2D]">{value ?? "—"}</span>
+        <span className="num font-display text-[26px] leading-none text-ink">{value ?? "—"}</span>
         {unit && <span className="text-sm font-bold text-muted">{unit}</span>}
       </div>
       <div className="mt-2 flex items-center gap-2 text-xs">
@@ -112,10 +112,11 @@ export function Kpi({ label, value, unit, delta, hint }: { label: string; value:
   );
 }
 
+/** Совместимость: простая пустая карточка. Новый код берёт `EmptyState` из ui/empty-state. */
 export function Empty({ title, text, action }: { title: string; text: string; action?: ReactNode }) {
   return (
     <div className="card flex flex-col items-center px-6 py-10 text-center">
-      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-frost text-primary"><Icon name="inbox" /></div>
+      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-surface-sunken text-muted"><Icon name="inbox" /></div>
       <div className="h2">{title}</div>
       <p className="mt-1 max-w-sm text-sm text-muted">{text}</p>
       {action && <div className="mt-4">{action}</div>}

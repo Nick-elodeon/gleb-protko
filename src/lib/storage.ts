@@ -8,8 +8,9 @@ import { env } from "./env";
 /**
  * Storage abstraction. Production uses an S3-compatible bucket with a public
  * base URL because Instagram downloads media from a public HTTPS URL.
- * Local driver serves files through /api/files/[...key] (fine for dev; IG
- * publishing needs APP_URL to be public HTTPS in that case).
+ * Local driver serves content media through /api/files/[...key] (dev / single server).
+ * Private attachments (`att/…`) are never public: /api/attachments/[id] checks the session and can()
+ * and streams (local) or redirects to a 5-minute presigned URL (S3).
  */
 let s3: S3Client | null = null;
 function client() {
@@ -71,4 +72,29 @@ export async function publicUrl(key: string): Promise<string> {
   if (e.STORAGE_DRIVER === "local") return `${e.APP_URL}/api/files/${key}`;
   if (e.S3_PUBLIC_BASE_URL) return `${e.S3_PUBLIC_BASE_URL.replace(/\/$/, "")}/${key}`;
   return getSignedUrl(client(), new GetObjectCommand({ Bucket: e.S3_BUCKET, Key: key }), { expiresIn: 60 * 60 * 24 });
+}
+
+/** Short-lived URL for a private object (S3 only). */
+export async function signedGetUrl(key: string, opts: { seconds?: number; disposition?: string; contentType?: string } = {}): Promise<string> {
+  const e = env();
+  return getSignedUrl(client(), new GetObjectCommand({
+    Bucket: e.S3_BUCKET, Key: key, ResponseContentDisposition: opts.disposition, ResponseContentType: opts.contentType,
+    ResponseCacheControl: "private, no-store",
+  }), { expiresIn: opts.seconds ?? 300 });
+}
+
+/**
+ * Production must not keep files on the container disk (Railway's disk is ephemeral; pg_dump does not cover files).
+ * Called at web/worker start. Escape hatch for a single server with a persistent, backed-up disk: STORAGE_LOCAL_OK=1.
+ */
+export function storageStartProblem(e: { NODE_ENV: string; STORAGE_DRIVER: string } = env(), localOk = process.env.STORAGE_LOCAL_OK === "1"): string | null {
+  if (e.NODE_ENV !== "production" || e.STORAGE_DRIVER !== "local" || localOk) return null;
+  return "STORAGE_DRIVER=local в production: файлы клиентов пропадут при перезапуске контейнера и не попадут в бэкап. "
+    + "Подключите S3-бакет (STORAGE_DRIVER=s3, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_ENDPOINT) "
+    + "или, если диск постоянный и копируется, явно разрешите: STORAGE_LOCAL_OK=1.";
+}
+
+export function assertStorageReady() {
+  const p = storageStartProblem();
+  if (p) throw new Error(p);
 }

@@ -8,7 +8,8 @@ import { fmt } from "../format";
 import { emit } from "./events";
 import { NotFound, UserError } from "./errors";
 import { logActivity } from "./activity";
-import { createAutoTask, completeByRefKey, newLeadTask } from "./tasks";
+import { createAutoTask, completeByRefKey, newLeadTask, setTaskStatus } from "./tasks";
+import { withTx, SYSTEM, type Actor } from "../mutate";
 import { foldWords, digitsOnly } from "./search";
 import { getSetting } from "../settings";
 
@@ -383,13 +384,14 @@ export type OrderSend = { ok: boolean; error?: string | null; manual?: boolean; 
 
 export async function createTask(p: typeof schema.tasks.$inferInsert) {
   if (p.contactId) await requireContact(p.contactId);
-  const [t] = await db().insert(schema.tasks).values(p).returning();
+  const [t] = await db().insert(schema.tasks).values({ ...p, kind: p.kind ?? (p.draft ? "outbox" : "normal") }).returning();
   if (t.contactId) await logActivity(t.contactId, "task", `${t.draft ? "К отправке" : "Задача"}: ${t.title}`, { business: t.business, ref: `task:${t.id}` });
   return t;
 }
 
-export async function setTaskDone(id: string, done: boolean) {
-  const [t] = await db().update(schema.tasks).set({ done, doneAt: done ? now() : null }).where(eq(schema.tasks.id, id)).returning();
+/** Legacy boolean toggle: done ↔ todo, through setTaskStatus(). */
+export async function setTaskDone(id: string, done: boolean, actor: Actor = SYSTEM) {
+  const t = await withTx((tx) => setTaskStatus(tx, id, done ? "done" : "todo", actor));
   if (!t) throw new NotFound("Задача не найдена: возможно, её уже удалили.");
   return t;
 }

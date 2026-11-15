@@ -1,3 +1,4 @@
+import type { MediaKind } from "@/lib/db/schema";
 import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
@@ -47,9 +48,9 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
           id: post.id, format: post.format, status: post.status, language: post.language, caption: post.caption, hashtags: post.hashtags,
           frames: post.frames, brief: post.brief, pillar: post.pillar, videoOptions: post.videoOptions,
         }}
-        outputs={outputs.map((a) => ({ id: a.id, kind: a.kind, key: a.storageKey }))}
+        outputs={outputs.map((a) => ({ id: a.id, kind: a.kind as MediaKind, key: a.storageKey }))}
         cover={cover ? cover.storageKey : null}
-        sources={sources.map((a) => ({ id: a.id, kind: a.kind, key: a.storageKey }))}
+        sources={sources.map((a) => ({ id: a.id, kind: a.kind as MediaKind, key: a.storageKey }))}
         templates={tpl}
         events={events.map((e) => ({ id: e.id, type: e.type, message: e.message, actor: e.actor, at: formatInTimeZone(e.createdAt, tz, "dd.MM HH:mm") }))}
         scheduledAt={post.scheduledAt?.toISOString() ?? null}

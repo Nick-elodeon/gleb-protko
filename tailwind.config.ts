@@ -11,10 +11,13 @@ export default {
         polar: { DEFAULT: "#1E6FD9", soft: "#E6F0FC", ice: "#5ED0E6" },
         home: { DEFAULT: "#3D6B52", soft: "#E6EFE9", linen: "#C9B89A" },
         primary: { DEFAULT: "rgb(var(--accent) / <alpha-value>)", soft: "rgb(var(--accent) / 0.08)" },
-        ice: { 50: "#F2FAFF", 100: "#E2F4FF", 200: "#BFE6FF", 300: "#8FD3FB", 400: "#5ED0E6", 500: "#2FA8E0", 600: "#1E6FD9" },
-        frost: "#EEF0EC",
-        glacier: "#5ED0E6",
-        fjord: "#1D2126",
+        /* Поверхности: называем по роли, не по цвету (SPEC §8.1) */
+        surface: { DEFAULT: "#F4F5F2", raised: "#FFFFFF", sunken: "#ECEEE9" },
+        overlay: "rgb(29 33 38 / 0.3)",
+        /* Цвет ИИ: только ✦ и рамка AISuggestion. #6A4BC4 на #F1EDFA ≈ 5.6:1 */
+        ai: { DEFAULT: "#6A4BC4", soft: "#F1EDFA" },
+        /* Риск — псевдонимы статусных цветов, чтобы ApprovalCard от них не зависела */
+        risk: { low: "#2E8B6A", mid: "#B87C12", high: "#C8473B" },
         line: "#E2E4DF",
         muted: "#5A6068",
         ok: "#2E8B6A",
@@ -26,8 +29,19 @@ export default {
         sans: ["var(--font-onest)", "system-ui", "sans-serif"],
         display: ["var(--font-onest)", "system-ui", "sans-serif"],
       },
-      borderRadius: { xl: "12px", "2xl": "18px" },
-      boxShadow: { pop: "0 12px 32px -8px rgba(29,33,38,0.18), 0 2px 6px rgba(29,33,38,0.06)" },
+      /* Радиусы: 6 чипы · 10 поля/кнопки · 12 карточки · 18 панели и листы */
+      borderRadius: { chip: "6px", field: "10px", xl: "12px", "2xl": "18px", panel: "18px" },
+      boxShadow: {
+        pop: "0 12px 32px -8px rgba(29,33,38,0.18), 0 2px 6px rgba(29,33,38,0.06)",
+        sheet: "-16px 0 40px -12px rgb(29 33 38 / 0.18)",
+      },
+      /* Типографика: 12 метки · 13 подписи · 14 основной · 15 h2 · 17 заголовок панели · 20 заголовок сущности */
+      fontSize: { label: ["12px", "16px"], caption: ["13px", "18px"], panel: ["17px", "24px"], entity: ["20px", "28px"] },
+      /* Слои: 10 sticky · 30 FAB · 40 Sheet и нижняя навигация · 50 меню · 60 диалог · 70 тост */
+      zIndex: { sticky: "10", fab: "30", sheet: "40", menu: "50", "sheet-phone": "55", dialog: "60", toast: "70" },
+      transitionDuration: { fast: "150ms", panel: "200ms" },
+      width: { sheet: "720px" },
+      maxWidth: { sheet: "720px" },
     },
   },
   plugins: [],

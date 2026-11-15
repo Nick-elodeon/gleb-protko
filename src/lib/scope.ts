@@ -10,9 +10,17 @@ export const BIZ: Record<Business, { name: string; short: string; color: string;
   homestory: { name: "HomeStory", short: "HomeStory", color: "#3D6B52", soft: "bg-home-soft text-home", rail: "rail-homestory", dot: "bg-home" },
 };
 
+/** The scope cookie limited to the businesses the user works in (D-43): a single-business user is always in it. */
+export function clampScope(v: string | undefined, allowed: readonly Business[]): Scope {
+  if (allowed.length === 1) return allowed[0];
+  return (v === "polar" || v === "homestory") && allowed.includes(v) ? v : "all";
+}
+
 export async function getScope(): Promise<Scope> {
   const v = (await cookies()).get(SCOPE_COOKIE)?.value;
-  return v === "polar" || v === "homestory" ? v : "all";
+  const { getSession } = await import("./auth");
+  const s = await getSession();
+  return clampScope(v, s?.businesses ?? ["polar", "homestory"]);
 }
 
 /** Businesses visible in the current scope. */

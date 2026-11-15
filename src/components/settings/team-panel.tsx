@@ -8,16 +8,16 @@ import { useToast } from "@/components/ui/toast";
 import { useSubmit, useClientKey } from "@/components/crm/use-submit";
 import { copyText } from "@/components/inbox/thread";
 
-type Role = "owner" | "editor" | "viewer";
+type Role = "owner" | "manager" | "staff" | "viewer";
 export type TeamUser = { id: string; email: string; name: string; role: Role; active: boolean };
-const ROLE: Record<Role, string> = { owner: "Владелец", editor: "Сотрудник", viewer: "Только просмотр" };
+const ROLE: Record<Role, string> = { owner: "Владелец", manager: "Менеджер", staff: "Сотрудник (только свои задачи)", viewer: "Только просмотр" };
 
 export function TeamPanel({ users, meId }: { users: TeamUser[]; meId: string }) {
   const router = useRouter();
   const toast = useToast();
   const { busy, run } = useSubmit();
   const key = useClientKey();
-  const [f, setF] = useState({ email: "", name: "", role: "editor" as Role });
+  const [f, setF] = useState({ email: "", name: "", role: "manager" as Role });
   const [reset, setReset] = useState<TeamUser | null>(null);
   const [close, setClose] = useState<TeamUser | null>(null);
   const [pw, setPw] = useState<{ who: string; login: string; password: string } | null>(null);
@@ -48,7 +48,7 @@ export function TeamPanel({ users, meId }: { users: TeamUser[]; meId: string }) 
           try {
             const r = await request<{ tempPassword: string }>("/api/team", { method: "POST", body: f });
             if (r) setPw({ who: f.name, login: f.email.trim().toLowerCase(), password: r.tempPassword });
-            setF({ email: "", name: "", role: "editor" }); key.renew(); router.refresh();
+            setF({ email: "", name: "", role: "manager" }); key.renew(); router.refresh();
           } catch (x) { toast.error(x, "Не удалось добавить сотрудника"); }
         });
       }}>

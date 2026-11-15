@@ -20,11 +20,23 @@ export const Q = {
 } as const;
 export type QueueName = (typeof Q)[keyof typeof Q];
 
-const g = globalThis as unknown as { __boss?: PgBoss; __bossStarted?: Promise<PgBoss> };
+const g = globalThis as unknown as { __boss?: PgBoss; __bossStarted?: Promise<PgBoss>; __bossRole?: "web" | "worker" };
+
+/**
+ * Call once before the first boss() in the worker and in scripts/migrate.ts. Only that process maintains pg-boss:
+ * schema migrations, cron schedules, supervision (expire/retention). The web process only sends jobs (0A.9).
+ */
+export function useWorkerBoss() {
+  g.__bossRole = "worker";
+}
 
 export async function boss(): Promise<PgBoss> {
   if (!g.__bossStarted) {
-    g.__boss = new PgBoss({ connectionString: env().DATABASE_URL, schema: "pgboss" });
+    const worker = g.__bossRole === "worker";
+    g.__boss = new PgBoss({
+      connectionString: env().DATABASE_URL, schema: "pgboss",
+      ...(worker ? {} : { supervise: false, schedule: false, migrate: false }),
+    });
     g.__boss.on("error", (e) => console.error("[pg-boss]", e));
     g.__bossStarted = g.__boss.start().then(async (b) => {
       for (const name of Object.values(Q)) await b.createQueue(name).catch(() => undefined);

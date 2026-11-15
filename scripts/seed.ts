@@ -8,6 +8,7 @@ import { randomBytes } from "node:crypto";
 import { db, schema, closeDb } from "../src/lib/db";
 import { hashPassword } from "../src/lib/auth";
 import { DEFAULT_BRAND } from "../src/lib/brand-defaults";
+import { seedTaskTemplates } from "../src/lib/db/seeds";
 
 type Idea = [title: string, format: "story" | "post" | "carousel" | "reel", pillar: typeof schema.contentIdeas.$inferInsert["pillar"], hook: string, cta: string];
 
@@ -53,7 +54,8 @@ async function main() {
   const [existing] = await db().select().from(schema.users).where(eq(schema.users.email, email));
   if (!existing) {
     await db().insert(schema.users).values({
-      email, name: process.env.OWNER_NAME ?? "Владелец", role: "owner", passwordHash: await hashPassword(password),
+      email, name: process.env.OWNER_NAME ?? "Владелец", role: "owner", job: "owner",
+      canFinance: true, canHealth: true, canExport: true, canApprove: true, passwordHash: await hashPassword(password),
       telegramChatId: process.env.OWNER_TELEGRAM_CHAT_ID ?? null,
     });
     console.log(`✓ owner ${email}${process.env.OWNER_PASSWORD ? "" : generated ? ` / пароль: ${password} (сохраните, показывается один раз)` : " / change-me-now (смени пароль!)"}`);
@@ -69,6 +71,8 @@ async function main() {
     await db().insert(schema.hypotheses).values(HYPOTHESES);
     console.log(`✓ ${HYPOTHESES.length} hypotheses`);
   }
+  const tpl = await seedTaskTemplates();
+  if (tpl) console.log(`✓ ${tpl} task templates`);
   await closeDb();
 }
 main().catch((e) => { console.error(e); process.exit(1); });

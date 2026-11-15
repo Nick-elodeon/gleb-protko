@@ -6,7 +6,7 @@
 :root { color-scheme: light; --accent: 29 33 38; }
 [data-biz="polar"] { --accent: 30 111 217; }
 [data-biz="homestory"] { --accent: 61 107 82; }
-html, body { background: #F4F5F2; color: #1D2126; }
+html, body { background: theme("colors.surface.DEFAULT"); color: theme("colors.ink.DEFAULT"); }
 .num { font-variant-numeric: tabular-nums; }
 ::selection { background: rgb(var(--accent) / 0.18); }
 /* Видимый фокус с клавиатуры везде: ссылки-карточки, табы, кнопки, summary. Мышь его не показывает. */
@@ -17,6 +17,16 @@ input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { outline-of
 .text-muted\/60, .text-muted\/70, .text-muted\/80 { color: #5A6068; }
 /* Пальцем: цели нажатия не меньше 44 px */
 @media (pointer: coarse) { .btn, .chip-btn { min-height: 44px; } .input { min-height: 44px; } input[type=checkbox], input[type=radio] { min-width: 20px; min-height: 20px; } }
+/* Панель (Sheet): въезжает справа за 200 мс, на телефоне снизу вверх; reduced-motion ниже отключает */
+@keyframes sheet-in-right { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes sheet-in-up { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes toast-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.sheet-enter { animation: sheet-in-up 200ms ease-out; }
+@media (min-width: 640px) { .sheet-enter { animation-name: sheet-in-right; } }
+.toast-timer { transform-origin: left; animation: toast-timer var(--toast-ms, 8000ms) linear forwards; }
+/* Сохранение на месте: вспышка подсветки, когда значение обновил кто-то другой или оно только что сохранено */
+@keyframes saved-flash { from { background-color: rgb(var(--accent) / 0.14); } to { background-color: transparent; } }
+.saved-flash { animation: saved-flash 2s ease-out; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 @layer components {

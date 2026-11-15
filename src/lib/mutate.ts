@@ -1,0 +1,124 @@
+/**
+ * Audit + domain events in the caller's transaction (SPEC §4.2).
+ *
+ * - `mutate(tx, …)` writes one `audit_log` row (and optionally a domain event) — service functions are the only callers.
+ * - `emit(tx, name, payload)` writes one `domain_events` row. Wave 0–1: nobody reads them; wave 2: the engine dispatcher.
+ *
+ * Both take a `Tx` (a drizzle transaction). Passing `db()` is a type error: a rolled back change never leaves an audit
+ * row or an event behind.
+ */
+import type { PgTransaction } from "drizzle-orm/pg-core";
+import type { PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
+import type { ExtractTablesWithRelations } from "drizzle-orm";
+import { db, schema } from "./db";
+import type { ActorKind, AuditAction, Business } from "./db/schema";
+
+type FullSchema = typeof schema;
+/** A drizzle transaction. `db()` is not assignable (it has no `rollback`). */
+export type Tx = PgTransaction<PostgresJsQueryResultHKT, FullSchema, ExtractTablesWithRelations<FullSchema>>;
+
+/** Run `fn` in a transaction. */
+export function withTx<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return db().transaction(fn);
+}
+
+export type Actor = { kind: ActorKind; id?: string | null };
+export const SYSTEM: Actor = { kind: "system" };
+export const userActor = (id: string | null | undefined): Actor => (id ? { kind: "user", id } : SYSTEM);
+
+/** Changed fields: `{field: [old, new]}`. */
+export type Changes = Record<string, [unknown, unknown]>;
+
+// ------------------------------------------------------------------ events
+
+/**
+ * Event catalog (SPEC §5). Data shapes are fixed for events produced in waves 0–1; later waves extend the map.
+ * An event exists only if it has a consumer (D-03).
+ */
+export type DomainEvents = {
+  "comment.created": { commentId: string; parentId?: string | null };
+  "mention.created": { commentId: string; userIds: string[] };
+  "attachment.added": { attachmentId: string; tag?: string | null };
+  "task.created": { assigneeId?: string | null; createdBy?: string | null; kind: string };
+  "task.assigned": { from: string | null; to: string | null };
+  "task.status_changed": { from: string; to: string };
+  "task.review_requested": { result?: null };
+  "task.reviewed": { result: "accepted" | "returned" };
+  "checklist.out_of_range": { metricKey: string; value: number };
+  "deal.stage_changed": { from: string; to: string };
+  "order.stage_changed": { from: string; to: string };
+  "quote.sent": { quoteId: string; version: number };
+  "payment.recorded": { amountCents: number; orderId?: string | null; bookingId?: string | null };
+  "booking.created": { origin: string };
+  "booking.moved": { origin: string };
+  "booking.cancelled": { origin: string };
+  "booking.attended": { passId?: string | null };
+  "booking.no_show": Record<string, never>;
+  "debt.reminder_requested": { orderId: string; text?: string };
+  "conversation.message_received": { conversationId: string; channel: string; lang?: string };
+};
+export type DomainEventName = keyof DomainEvents;
+
+export type EmitPayload<N extends DomainEventName> = {
+  data: DomainEvents[N];
+  entity?: { type: string; id: string };
+  business?: Business | null;
+  actor?: Actor;
+  /** Same key twice → the second emit is a no-op. */
+  dedupeKey?: string;
+  correlationId?: string;
+  causationId?: number;
+  depth?: number;
+  v?: number;
+};
+
+/** Write a domain event in the transaction. Returns the event id, or null when deduplicated. */
+export async function emit<N extends DomainEventName>(tx: Tx, name: N, p: EmitPayload<N>): Promise<number | null> {
+  const [row] = await tx.insert(schema.domainEvents).values({
+    name, v: p.v ?? 1, entityType: p.entity?.type ?? null, entityId: p.entity?.id ?? null, business: p.business ?? null,
+    actorKind: p.actor?.kind ?? "system", actorId: p.actor?.id ?? null, payload: p.data as Record<string, unknown>,
+    correlationId: p.correlationId ?? null, causationId: p.causationId ?? null, depth: p.depth ?? 0, dedupeKey: p.dedupeKey ?? null,
+  }).onConflictDoNothing().returning({ id: schema.domainEvents.id });
+  return row?.id ?? null;
+}
+
+// ------------------------------------------------------------------ audit
+
+export type MutateInput = {
+  entityType: string;
+  entityId: string;
+  changes: Changes;
+  actor: Actor;
+  action?: AuditAction;
+  /** Written together with the audit row. */
+  event?: { [N in DomainEventName]: { name: N; data: DomainEvents[N]; business?: Business | null; dedupeKey?: string } }[DomainEventName];
+  aiRunId?: string | null;
+  runId?: string | null;
+};
+
+/** Keep only fields whose value really changed (dates compared by time). */
+export function diff(before: Record<string, unknown>, after: Record<string, unknown>, fields?: string[]): Changes {
+  const out: Changes = {};
+  for (const k of fields ?? Object.keys(after)) {
+    const a = before[k], b = after[k];
+    const norm = (v: unknown) => (v instanceof Date ? v.toISOString() : JSON.stringify(v ?? null));
+    if (norm(a) !== norm(b)) out[k] = [a instanceof Date ? a.toISOString() : a ?? null, b instanceof Date ? b.toISOString() : b ?? null];
+  }
+  return out;
+}
+
+/** Audit one change of one entity (and emit its event) in the transaction. A no-op update (no changes, no event) writes nothing. */
+export async function mutate(tx: Tx, m: MutateInput): Promise<void> {
+  const action = m.action ?? "update";
+  if (!Object.keys(m.changes).length && !m.event && action === "update") return;
+  await tx.insert(schema.auditLog).values({
+    entityType: m.entityType, entityId: m.entityId, action, actorKind: m.actor.kind, actorId: m.actor.id ?? null,
+    changes: m.changes, aiRunId: m.aiRunId ?? null, runId: m.runId ?? null,
+  });
+  if (m.event) {
+    await emit(tx, m.event.name, {
+      data: m.event.data as never, entity: { type: m.entityType, id: m.entityId }, business: m.event.business ?? null,
+      actor: m.actor, dedupeKey: m.event.dedupeKey,
+    });
+  }
+}

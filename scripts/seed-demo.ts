@@ -9,6 +9,7 @@ import { db, schema, closeDb } from "../src/lib/db";
 import { HOMESTORY_BRAND, DEFAULT_BRAND } from "../src/lib/brand-defaults";
 import { ensureDefaultAutomations } from "../src/lib/crm/automations";
 import { ymd } from "../src/lib/time";
+import { seedDemoUsers, seedTaskTemplates } from "../src/lib/db/seeds";
 
 if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO !== "1") {
   console.error("Refusing to seed demo data in production (set ALLOW_DEMO=1 to override).");
@@ -48,7 +49,10 @@ const PEOPLE: [string, string, "lv" | "ru" | "en", ("polar" | "homestory")[], st
 
 async function main() {
   const d = db();
-  await d.execute(sql`truncate contacts, conversations, messages, deals, orders, payments, quotes, passes, tasks, activities, reply_templates, campaigns, webhook_events, bookings, ad_insights_daily restart identity cascade`);
+  await d.execute(sql`truncate contacts, conversations, messages, deals, orders, payments, quotes, passes, tasks, activities, reply_templates, campaigns, webhook_events, bookings, ad_insights_daily, task_checklist_items, comments, attachments, subscriptions, notifications, audit_log, domain_events restart identity cascade`);
+  const demoUsers = await seedDemoUsers();
+  if (demoUsers.length) console.log(`✓ demo users: ${demoUsers.join(", ")}`);
+  await seedTaskTemplates();
   await d.insert(schema.brand).values(DEFAULT_BRAND).onConflictDoNothing();
   await d.insert(schema.brand).values(HOMESTORY_BRAND).onConflictDoNothing();
   await ensureDefaultAutomations();
@@ -184,7 +188,10 @@ async function main() {
     ["Проверить остатки льняной ткани", 2 * D, null, "homestory"],
     ["Ответ Kristaps по купели: доставка и монтаж", 1 * D, "Kristaps Liepa", "polar"],
   ];
-  for (const [i, [title, off, name, business]] of tasks.entries()) await d.insert(schema.tasks).values({ title, dueAt: at(off), contactId: name ? C(name) : null, dealId: name ? dealIds[name] ?? null : null, business, refKey: `demo:task:${i}` });
+  // Demo staff get their own tasks, so «только свои» is visible right away (wave 0: jobs and rights).
+  const staffIds = Object.fromEntries((await d.select({ id: schema.users.id, email: schema.users.email }).from(schema.users)).map((u) => [u.email, u.id]));
+  const ASSIGNEE: Record<number, string> = { 3: "master@demo.local", 4: "smm@demo.local", 5: "master@demo.local", 2: "admin@demo.local" };
+  for (const [i, [title, off, name, business]] of tasks.entries()) await d.insert(schema.tasks).values({ title, dueAt: at(off), contactId: name ? C(name) : null, dealId: name ? dealIds[name] ?? null : null, business, refKey: `demo:task:${i}`, assigneeId: staffIds[ASSIGNEE[i]] ?? null });
 
   // ---- activity timeline (so contact pages are not empty)
   for (const [name, business] of [["Марина Петрова", "homestory"], ["Андрей Козлов", "polar"], ["Elīna Kalniņa", "homestory"], ["Laura Bērziņa", "polar"]] as const) {

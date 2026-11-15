@@ -14,7 +14,7 @@ export default async function Page() {
     db().select().from(schema.priceItems).where(eq(schema.priceItems.business, "homestory")).orderBy(asc(schema.priceItems.group), asc(schema.priceItems.sort), asc(schema.priceItems.name)),
     getSetting("homestory.discountPresets"), getSetting("homestory.calc"),
   ]);
-  const canEdit = session?.role === "owner" || session?.role === "editor";
+  const canEdit = session?.role === "owner" || session?.role === "manager";
   return (
     <div className="page-form">
       <PageHeader title="Каталог и цены" back={{ href: "/settings", label: "Настройки" }} sub="HomeStory: позиции для подсказок в КП, скидки и расчёт ткани." />

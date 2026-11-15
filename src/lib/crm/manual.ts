@@ -3,7 +3,8 @@ import { db, schema } from "../db";
 import type { Business, Contact, Conversation, Task } from "../db/schema";
 import { CHANNEL_LABEL } from "./constants";
 import { MANUAL_PREFIX, NotFound, UserError, findDuplicates, findOrCreateContact, logActivity, phoneProblem, createTask, type ContactHint } from "./service";
-import { completeByRefKey } from "./tasks";
+import { completeByRefKey, setTaskStatus } from "./tasks";
+import { withTx, userActor } from "../mutate";
 
 type Channel = Conversation["channel"];
 
@@ -115,9 +116,10 @@ export async function markTaskSent(taskId: string, p: { text?: string; actor?: s
   if (!t) throw new NotFound("Задача не найдена: возможно, её уже удалили.");
   if (!t.draft && !p.text) throw new UserError("У этой задачи нет текста сообщения.", 409);
   if (t.done) return { task: t, message: null, duplicate: true as const };
+  const actor = userActor(p.authorId);
   if (!t.contactId) {
-    const [done] = await db().update(schema.tasks).set({ done: true, doneAt: new Date() }).where(eq(schema.tasks.id, taskId)).returning();
-    return { task: done, message: null, duplicate: false as const };
+    const done = await withTx((tx) => setTaskStatus(tx, taskId, "done", actor, { onlyIfOpen: true }));
+    return done ? { task: done, message: null, duplicate: false as const } : { task: t, message: null, duplicate: true as const };
   }
   const [contact] = await db().select().from(schema.contacts).where(eq(schema.contacts.id, t.contactId));
   if (!contact) throw new NotFound("Клиент этой задачи удалён.");
@@ -126,14 +128,14 @@ export async function markTaskSent(taskId: string, p: { text?: string; actor?: s
   const text = (p.text ?? t.draft ?? "").trim();
   if (!text) throw new UserError("Текст сообщения пустой.", 422);
   // Atomic claim of the task: a double click records one message.
-  const claimed = await db().update(schema.tasks).set({ done: true, doneAt: new Date() }).where(and(eq(schema.tasks.id, taskId), eq(schema.tasks.done, false))).returning();
-  if (!claimed.length) return { task: t, message: null, duplicate: true as const };
+  const claimed = await withTx((tx) => setTaskStatus(tx, taskId, "done", actor, { onlyIfOpen: true }));
+  if (!claimed) return { task: t, message: null, duplicate: true as const };
   const conv = await ensureManualConversation(contact, business, channel);
   const [message] = await db().insert(schema.messages).values({ conversationId: conv.id, direction: "out", text, authorId: p.authorId ?? null, delivery: "manual_sent" }).returning();
   await db().update(schema.conversations).set({ lastMessageAt: new Date(), lastPreview: `Вы: ${text.slice(0, 120)}`, unread: 0, slaDueAt: null }).where(eq(schema.conversations.id, conv.id));
   await logActivity(contact.id, "message", `Отправлено вручную (${CHANNEL_LABEL[channel] ?? channel}): ${text.length > 140 ? `${text.slice(0, 140)}…` : text}`, { business, ref: `conv:${conv.id}`, actor: p.actor });
   // Real dialogs of this client on the same business also stop waiting for an answer: the person has just answered.
   await db().update(schema.conversations).set({ slaDueAt: null }).where(and(eq(schema.conversations.contactId, contact.id), eq(schema.conversations.business, business), sql`${schema.conversations.channel} = ${channel}`));
-  return { task: claimed[0], message, duplicate: false as const };
+  return { task: claimed, message, duplicate: false as const };
 }
 

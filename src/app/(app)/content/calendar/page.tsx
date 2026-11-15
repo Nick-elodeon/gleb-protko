@@ -12,7 +12,7 @@ import { Icon } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
-const STATUS_DOT: Record<string, string> = { draft: "bg-stone-3", ready: "bg-sky-400", pending_approval: "bg-sky-400", generating: "bg-sky-400", published: "bg-ok", scheduled: "bg-info", approved: "bg-ok", publishing: "bg-primary", failed: "bg-bad" };
+const STATUS_DOT: Record<string, string> = { draft: "bg-stone-3", ready: "bg-info", pending_approval: "bg-warn", generating: "bg-info", published: "bg-ok", scheduled: "bg-info", approved: "bg-ok", publishing: "bg-primary", failed: "bg-bad" };
 
 export default async function Calendar({ searchParams }: { searchParams: Promise<{ w?: string }> }) {
   const sp = await searchParams;

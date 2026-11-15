@@ -1,21 +1,22 @@
 import { getObject } from "@/lib/storage";
+import { isPublicMediaKey } from "@/lib/files/keys";
 
 /**
- * Serves files for the local storage driver (dev / single-server installs).
- * Keys are random UUIDs, so URLs are unguessable — Instagram must be able to
- * fetch them without auth to publish.
+ * Serves public content media for the local storage driver (dev / single-server installs): only `img|vid|aud|out/…`.
+ * Keys are random UUIDs, so URLs are unguessable — Instagram must be able to fetch them without auth to publish.
+ * Private attachments (`att/…`) are never served here (404): they go through /api/attachments/[id] with a session.
  */
 const TYPES: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", mp4: "video/mp4", mov: "video/quicktime", ogg: "audio/ogg", mp3: "audio/mpeg", webm: "video/webm" };
 
 export async function GET(_req: Request, { params }: { params: Promise<{ key: string[] }> }) {
   const { key } = await params;
   const k = key.join("/");
-  if (!/^[a-z]+\/\d{4}\/\d{2}\/[0-9a-f-]{36}\.[a-z0-9]+$/.test(k)) return new Response("Not found", { status: 404 });
+  if (!isPublicMediaKey(k)) return new Response("Not found", { status: 404 });
   try {
     const buf = await getObject(k);
     const ext = k.split(".").pop() ?? "";
     return new Response(new Uint8Array(buf), {
-      headers: { "content-type": TYPES[ext] ?? "application/octet-stream", "cache-control": "public, max-age=31536000, immutable", "content-length": String(buf.length) },
+      headers: { "content-type": TYPES[ext] ?? "application/octet-stream", "cache-control": "public, max-age=31536000, immutable", "content-length": String(buf.length), "x-content-type-options": "nosniff" },
     });
   } catch {
     return new Response("Not found", { status: 404 });

@@ -23,7 +23,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
     quotesOfOrder(id), getSession(), getSetting("homestory.company"), getSetting("homestory.prepayPercent"), getSetting("homestory.vat"),
     getSetting("homestory.discountPresets"), getSetting("homestory.calc"), getSetting("homestory.quoteTexts"),
   ]);
-  const canEdit = session?.role === "owner" || session?.role === "editor";
+  const canEdit = session?.role === "owner" || session?.role === "manager";
   const q = (v && UUID.test(v) ? quotes.find((x) => x.id === v) : undefined) ?? quotes[0];
   const back = { href: `/orders/${id}`, label: `Заказ №${o.number}` };
   if (!q && canEdit && o.kind === "sewing") { // одна кнопка вместо двух: черновик создаётся сразу, строки берутся из позиций замера

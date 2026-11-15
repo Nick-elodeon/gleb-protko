@@ -8,7 +8,7 @@ import { addRigaDays, ymd } from "../time";
 import { fmt } from "../format";
 import { fmtMoney, toCents } from "../money";
 import { on, type CrmEvents } from "./events";
-import { createAutoTask, completeByRefKey, inWindow } from "./tasks";
+import { createAutoTask, completeByRefKey, closeOpenTasks, inWindow } from "./tasks";
 import { fillTemplate } from "./constants";
 import { localizedRuleText } from "./rule-texts";
 
@@ -147,8 +147,7 @@ async function onPayment(e: CrmEvents["payment_recorded"]) {
 async function onBookingCreated(e: CrmEvents["booking_created"]) {
   if (!e.contactId) return;
   // A booking means the lead has been handled: its «ответить на заявку» task is no longer needed.
-  await db().update(schema.tasks).set({ done: true, doneAt: new Date() })
-    .where(and(eq(schema.tasks.contactId, e.contactId), eq(schema.tasks.done, false), like(schema.tasks.refKey, "rule:new_lead:%"), sql`${schema.tasks.business} = 'polar'`));
+  await closeOpenTasks(and(eq(schema.tasks.contactId, e.contactId), like(schema.tasks.refKey, "rule:new_lead:%"), sql`${schema.tasks.business} = 'polar'`));
   // Manual bookings (and moved ones): a ready confirmation text to send. A new startsAt gives a new refKey; the same time never duplicates.
   const conf = await bookingConfirmation(e.bookingId);
   const contact = await contactOf(conf?.contactId ?? e.contactId);

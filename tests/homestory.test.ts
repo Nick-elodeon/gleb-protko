@@ -154,6 +154,20 @@ describe("quote lifecycle", () => {
     await expect(orders.updateOrderFields(o.id, { total: 5 })).rejects.toThrow(/принятого КП/);
   });
 
+  it("after acceptance POST /api/quotes does not open a parallel draft, and a second quote cannot be accepted", async () => {
+    const c = await contact();
+    const o = await mkOrder(c.id);
+    const q = await quote.createQuote(o.id);
+    await quote.updateDraft(q.id, { lines: [{ title: "X", qty: 1, unit: "шт", price: 100 }], discountPercent: 0, discountLabel: "", prepayPercent: 50, terms: "", language: "ru", validUntil: null });
+    await quote.acceptQuote(q.id);
+    expect((await quote.createQuote(o.id)).id).toBe(q.id);
+    // a stray second quote (e.g. inserted before the fix) still cannot overwrite the accepted total
+    const [x] = await D().insert(S().quotes).values({ orderId: o.id, number: `${o.number}-9`, version: 9, lines: [{ title: "Y", qty: 1, unit: "шт", price: 1 }], status: "sent", token: quote.newToken() }).returning();
+    await expect(quote.acceptQuote(x.id)).rejects.toThrow(/уже принято/);
+    const [after] = await D().select().from(S().orders).where(eq(S().orders.id, o.id));
+    expect(after.total).toBe("100.00");
+  });
+
   it("rejects bad lines (negative price, zero qty) with a readable message", async () => {
     expect(() => quote.normalizeLines([{ title: "A", qty: 1, unit: "шт", price: -1 }])).toThrow(/цена/);
     expect(() => quote.normalizeLines([{ title: "A", qty: 0, unit: "шт", price: 5 }])).toThrow(/количество/);

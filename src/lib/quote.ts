@@ -82,8 +82,12 @@ export async function quotesOfOrder(orderId: string) {
 /** Новое КП для заказа: строки из замера, срок/предоплата/условия из настроек, язык клиента. Номер: <номер заказа>-<версия>. */
 export async function createQuote(orderId: string, actor?: { id?: string | null; name?: string }): Promise<Quote> {
   const o = await loadOrder(orderId);
-  const open = (await quotesOfOrder(orderId)).find((q) => q.status === "draft");
+  const existing = await quotesOfOrder(orderId);
+  const open = existing.find((q) => q.status === "draft");
   if (open) return open; // повторный клик: не плодим черновики
+  // Принятое КП фиксирует сумму заказа: второй черновик в обход «новой версии» не создаём (иначе два принятых КП и подмена total).
+  const accepted = existing.find((q) => q.status === "accepted");
+  if (accepted) return accepted;
   const [contact] = await db().select().from(schema.contacts).where(eq(schema.contacts.id, o.contactId));
   const [prepay, validDays, texts] = await Promise.all([getSetting("homestory.prepayPercent"), getSetting("homestory.quoteValidDays"), getSetting("homestory.quoteTexts")]);
   const language = (contact?.language ?? "ru") as "ru" | "lv" | "en";
@@ -145,6 +149,11 @@ export async function acceptQuote(id: string, actor?: { id?: string | null; name
   const t = await computeTotals(q);
   if (q.lines.length === 0 || t.total <= 0) throw new HttpError(422, "В КП нет позиций с ценой: принимать нечего");
   if (q.status === "accepted") return { quote: q, totals: t };
+  if (q.orderId) {
+    const [other] = await db().select({ number: schema.quotes.number }).from(schema.quotes)
+      .where(and(eq(schema.quotes.orderId, q.orderId), eq(schema.quotes.status, "accepted"), ne(schema.quotes.id, id)));
+    if (other) throw new HttpError(409, `По заказу уже принято КП №${other.number}: сумма заказа зафиксирована. Изменение цены согласуйте с владельцем.`);
+  }
   const [r] = await db().update(schema.quotes).set({ status: "accepted", acceptedAt: new Date(), sentAt: q.sentAt ?? new Date() })
     .where(and(eq(schema.quotes.id, id), ne(schema.quotes.status, "accepted"))).returning();
   const quote = r ?? (await getQuote(id));

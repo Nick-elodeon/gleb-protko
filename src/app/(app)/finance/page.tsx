@@ -59,7 +59,7 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
                 <li key={d.orderId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
                   <Link href={`/orders/${d.orderId}`} className="min-w-0 flex-1 basis-56 hover:text-primary">
                     <span className="block truncate text-sm font-semibold">№{d.number} {d.name}</span>
-                    <span className="block text-xs text-muted">{d.stageLabel}{d.late && <> · <span className="font-semibold text-bad">заказ готов, оплаты нет</span></>} · заказу {d.ageDays} дн</span>
+                    <span className="block text-xs text-muted">{d.stageLabel}{d.late && <> · <span className="font-semibold text-bad">{d.paidCents > 0 ? "заказ готов, не доплачено" : "заказ готов, оплаты нет"}</span></>} · заказу {d.ageDays} дн</span>
                   </Link>
                   <div className="text-right text-xs text-muted"><div>сумма <span className="num">{eur(d.totalCents)}</span></div><div>оплачено <span className="num">{eur(d.paidCents)}</span></div></div>
                   <div className="num w-28 text-right text-[17px] font-bold text-warn">{eur(d.debtCents)}</div>

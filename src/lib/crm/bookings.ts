@@ -192,7 +192,7 @@ export async function createManualBooking(input: CreateBookingInput): Promise<Cr
   }
 
   // payment / pass rules (errors)
-  const amountCents = input.payMode === "paid" ? (input.amountCents ?? (svc.price ? Math.round(svc.price * 100) : 0)) : 0;
+  const amountCents = input.payMode === "paid" ? (input.amountCents ?? (svc.price ? Math.round(svc.price * 100) * guests : 0)) : 0;
   if (input.payMode === "paid" && amountCents <= 0) throw new BookingError("Для статуса «Оплачено» укажите сумму больше нуля");
   if (input.payMode === "pass") {
     if (!input.passId) throw new BookingError("Выберите абонемент клиента");
@@ -211,7 +211,7 @@ export async function createManualBooking(input: CreateBookingInput): Promise<Cr
   const [prior] = await db().select({ n: sql<number>`count(*)::int` }).from(schema.bookings)
     .where(and(eq(schema.bookings.contactId, contactId), inArray(schema.bookings.status, ["attended"])));
   const price = svc.price ? Math.round(svc.price * 100) : 0;
-  const m: BookingMeta = { payMode: input.payMode, note: input.note?.trim() || undefined, expectCents: input.payMode === "onsite" ? price : undefined };
+  const m: BookingMeta = { payMode: input.payMode, note: input.note?.trim() || undefined, expectCents: input.payMode === "onsite" ? price * guests : undefined }; // за всех гостей, как и bookings.amount
   const [booking] = await db().insert(schema.bookings).values({
     id, startsAt: input.startsAt, endsAt, serviceTitle: svc.name, serviceKey: svc.key, resourceKey, guests, status: "booked",
     amount: centsToDecimal(input.payMode === "pass" ? 0 : price * guests), source: "manual", contactId, passId: input.payMode === "pass" ? input.passId! : null,

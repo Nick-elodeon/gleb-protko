@@ -298,3 +298,21 @@ describe("C7 slot load", () => {
     expect(r.pct).toBe(1);
   });
 });
+
+describe("review: price for several guests", () => {
+  it("onsite expected amount and default paid amount cover all guests (same as bookings.amount)", async () => {
+    await st.setSetting("polar.services", [
+      { key: "cold", name: "Ледяная купель", resourceKey: "cold", durationMin: 60, price: 25 },
+      { key: "sauna", name: "Сауна", resourceKey: "sauna", durationMin: 60, price: null },
+      { key: "breath", name: "Дыхание", resourceKey: "breath", durationMin: 60, price: null },
+    ]);
+    st.clearSettingsCache();
+    const c = await contact();
+    const r = (await bk.createManualBooking(base(c.id, { startsAt: at("2030-02-06", "10:00"), guests: 2, acknowledge: ["capacity"] }))).booking!;
+    expect(r.amount).toBe("50.00");
+    expect((r.raw as { expectCents?: number }).expectCents).toBe(5000);
+    const p = (await bk.createManualBooking(base(c.id, { startsAt: at("2030-02-06", "12:00"), guests: 3, payMode: "paid", acknowledge: ["capacity"] }))).booking!;
+    const [pay] = await D().select().from(S().payments).where(eq(S().payments.bookingId, p.id));
+    expect(pay.amount).toBe("75.00");
+  });
+});

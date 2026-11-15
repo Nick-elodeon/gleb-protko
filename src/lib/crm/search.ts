@@ -24,3 +24,20 @@ export function foldLike(col: AnyColumn | SQL, term: string): SQL {
 
 /** Digits only, for phone matching: «+371 2000-0001» and «20000001» both match. */
 export const digitsOnly = (s: string) => s.replace(/\D/g, "");
+
+/** Split a query into words (max 6, each at least 1 char). «Berz 8441» -> ["berz", "8441"]. */
+export function searchWords(q: string): string[] {
+  return q.trim().split(/\s+/).filter(Boolean).slice(0, 6);
+}
+
+/**
+ * Multi-word match: every word must be found in at least one of the columns (AND across words, OR across columns).
+ * One word behaves like `or(foldLike(col, word) …)`. The whole phrase is also tried as a single substring, so «+371 2000» style input keeps working.
+ */
+export function foldWords(cols: (AnyColumn | SQL)[], q: string, extra?: (word: string) => SQL | undefined): SQL {
+  const words = searchWords(q);
+  const one = (w: string) => sql`(${sql.join([...cols.map((c) => foldLike(c, w)), ...(extra?.(w) ? [extra(w)!] : [])], sql` or `)})`;
+  const perWord = sql`(${sql.join(words.map(one), sql` and `)})`;
+  if (words.length < 2) return perWord;
+  return sql`(${perWord} or ${sql.join(cols.map((c) => foldLike(c, q)), sql` or `)})`;
+}

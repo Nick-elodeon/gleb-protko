@@ -4,10 +4,14 @@ import { requireSession } from "@/lib/auth";
 import { route, json, parseBody, uuidParam } from "@/lib/http";
 import { db, schema } from "@/lib/db";
 import { NotFound } from "@/lib/crm/errors";
+import { getSetting } from "@/lib/settings";
+import { tomorrowInWindow } from "@/lib/time";
 
 const Body = z.object({
   done: z.boolean().optional(), title: z.string().trim().min(1).max(300).optional(), dueAt: z.string().datetime({ offset: true }).nullable().optional(),
   assigneeId: z.string().uuid().nullable().optional(), draft: z.string().max(4000).nullable().optional(),
+  /** «Отложить на завтра»: the server picks tomorrow inside the sending window. */
+  postpone: z.literal("tomorrow").optional(),
 });
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -19,7 +23,7 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const set = {
     ...(b.done !== undefined ? { done: b.done, doneAt: b.done ? new Date() : null } : {}),
     ...(b.title ? { title: b.title } : {}),
-    ...(b.dueAt !== undefined ? { dueAt: b.dueAt ? new Date(b.dueAt) : null } : {}),
+    ...(b.postpone === "tomorrow" ? { dueAt: tomorrowInWindow(new Date(), await getSetting("sendingWindow")) } : b.dueAt !== undefined ? { dueAt: b.dueAt ? new Date(b.dueAt) : null } : {}),
     ...(b.assigneeId !== undefined ? { assigneeId: b.assigneeId } : {}),
     ...(b.draft !== undefined ? { draft: b.draft?.trim() || null } : {}),
   };

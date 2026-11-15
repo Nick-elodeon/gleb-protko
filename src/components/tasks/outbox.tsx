@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { api as request } from "@/lib/api-client";
 import { useToast } from "@/components/ui/toast";
+import { ConfirmDialog } from "@/components/ui/confirm";
 import { useSubmit } from "@/components/crm/use-submit";
 import { copyText } from "@/components/inbox/thread";
 import { telHref, waHref } from "@/components/ui/contact-link";
@@ -16,6 +17,7 @@ export function OutboxCard({ it }: { it: OutboxItem }) {
   const toast = useToast();
   const { busy, run } = useSubmit();
   const [text, setText] = useState(it.draft);
+  const [del, setDel] = useState(false);
   const dirty = text !== it.draft;
   const wa = waHref(it.phone, text);
   const tel = telHref(it.phone);
@@ -40,9 +42,11 @@ export function OutboxCard({ it }: { it: OutboxItem }) {
         <button type="button" className="btn-primary min-h-[44px]" disabled={busy || !text.trim()} onClick={() => act(() => request(`/api/tasks/${it.id}/sent`, { method: "POST", body: { text } }), "Отмечено: отправлено", "Не удалось отметить отправку")}>{busy ? "…" : "Отправлено"}</button>
       </div>
       <div className="flex flex-wrap gap-2 text-xs">
-        <button type="button" className="font-semibold text-primary" disabled={busy} onClick={() => act(() => request(`/api/tasks/${it.id}`, { method: "PATCH", body: { dueAt: new Date(Date.now() + 86400_000).toISOString() } }), "Отложено на завтра", "Не удалось отложить")}>Отложить на завтра</button>
-        <button type="button" className="font-semibold text-bad" disabled={busy} onClick={() => { if (window.confirm("Удалить задачу без отправки?")) void act(() => request(`/api/tasks/${it.id}`, { method: "DELETE" }), "Задача удалена", "Не удалось удалить"); }}>Удалить</button>
+        <button type="button" className="font-semibold text-primary" disabled={busy} onClick={() => act(() => request(`/api/tasks/${it.id}`, { method: "PATCH", body: { postpone: "tomorrow" } }), "Отложено на завтра (в рабочее окно отправки)", "Не удалось отложить")}>Отложить на завтра</button>
+        <button type="button" className="font-semibold text-bad" disabled={busy} onClick={() => setDel(true)}>Удалить</button>
       </div>
+      <ConfirmDialog open={del} onClose={() => setDel(false)} busy={busy} danger title="Удалить задачу без отправки?" description="Текст сообщения будет потерян."
+        confirmLabel="Удалить" onConfirm={() => act(() => request(`/api/tasks/${it.id}`, { method: "DELETE" }), "Задача удалена", "Не удалось удалить")} />
     </li>
   );
 }

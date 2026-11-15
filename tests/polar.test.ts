@@ -206,6 +206,47 @@ describe("C3/F6 sync does not touch manual bookings", () => {
   });
 });
 
+describe("P2 fixes", () => {
+  it("two simultaneous bookings on a one-session pass: exactly one succeeds", async () => {
+    const c = await contact();
+    const { pass } = await ps.sellPass({ contactId: c.id, title: "Один сеанс", sessions: 1, validUntil: "2035-12-31" });
+    const mk = (i: number) => bk.createManualBooking(base(c.id, { payMode: "pass", passId: pass.id, startsAt: at(day(40 + i), "10:00"), clientId: crypto.randomUUID() }));
+    const res = await Promise.allSettled([mk(0), mk(1), mk(2)]);
+    expect(res.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = res.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+    expect(rejected).toHaveLength(2);
+    expect(String(rejected[0].reason.message)).toMatch(/не осталось сеансов/);
+    const rows = await D().select().from(S().bookings).where(eq(S().bookings.passId, pass.id));
+    expect(rows).toHaveLength(1);
+  });
+
+  it("«Пришёл» with payment again after the first payment was voided creates a new payment", async () => {
+    const c = await contact();
+    const { booking } = await bk.createManualBooking(base(c.id, { startsAt: at(day(60), "11:00") }));
+    const pay = await import("@/lib/crm/payments");
+    const r1 = await bk.bookingAction(booking!.id, { action: "attend", payment: { amountCents: 2500 } });
+    expect(r1.notes[0]).toMatch(/Оплата/);
+    await bk.bookingAction(booking!.id, { action: "restore" });
+    const [p1] = await D().select().from(S().payments).where(eq(S().payments.bookingId, booking!.id));
+    await pay.voidPayment(p1.id, { reason: "ошибка" });
+    const r2 = await bk.bookingAction(booking!.id, { action: "attend", payment: { amountCents: 2500 } });
+    expect(r2.notes[0]).toMatch(/Оплата 25/);
+    const all = await D().select().from(S().payments).where(eq(S().payments.bookingId, booking!.id));
+    expect(all).toHaveLength(2);
+    expect(all.filter((p) => !p.voidedAt)).toHaveLength(1);
+  });
+
+  it("tomorrowInWindow lands inside 09–20 Riga", async () => {
+    const { tomorrowInWindow } = await import("@/lib/time");
+    // 22:30 Riga (20:30Z in winter) -> tomorrow 09:00 Riga (07:00Z)
+    expect(tomorrowInWindow(new Date("2030-01-16T20:30:00Z")).toISOString()).toBe("2030-01-17T07:00:00.000Z");
+    // 14:15 Riga -> same time tomorrow
+    expect(tomorrowInWindow(new Date("2030-01-16T12:15:00Z")).toISOString()).toBe("2030-01-17T12:15:00.000Z");
+    // 06:00 Riga -> tomorrow 09:00
+    expect(tomorrowInWindow(new Date("2030-01-16T04:00:00Z")).toISOString()).toBe("2030-01-17T07:00:00.000Z");
+  });
+});
+
 describe("C5 passes", () => {
   it("sale creates a payment, remaining is computed, cancelling a booking gives the session back", async () => {
     const c = await contact();

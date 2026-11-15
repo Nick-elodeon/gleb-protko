@@ -9,7 +9,7 @@ import { emit } from "./events";
 import { NotFound, UserError } from "./errors";
 import { logActivity } from "./activity";
 import { createAutoTask, completeByRefKey, newLeadTask } from "./tasks";
-import { foldLike, digitsOnly } from "./search";
+import { foldWords, digitsOnly } from "./search";
 import { getSetting } from "../settings";
 
 type Channel = Conversation["channel"];
@@ -72,7 +72,8 @@ export async function findOrCreateContact(business: Business, source: Channel, h
     email ? eq(c.email, email) : undefined,
   ].filter(Boolean);
   if (conds.length) {
-    const [found] = await db().select().from(c).where(or(...conds)).limit(1);
+    // demo-tagged contacts are never reused for real data, otherwise `wipe-demo` would delete a real client's new records
+    const [found] = await db().select().from(c).where(and(or(...conds), sql`not (${c.tags} ? 'demo')`)).limit(1);
     if (found) {
       const patch: Partial<Contact> = {};
       if (!found.businesses.includes(business)) patch.businesses = [...found.businesses, business];
@@ -457,25 +458,26 @@ export async function search(q: string, businesses: Business[]) {
   const c = schema.contacts;
   const digits = text.replace(/^№/, "");
   const num = /^\d{1,7}$/.test(digits) ? Number(digits) : 0;
-  const phoneDigits = /^[\d\s+()-]+$/.test(text) ? digitsOnly(text) : "";
   const bizList = sql.join(businesses.map((b) => sql`${b}`), sql`, `);
   const [contacts, deals, orders, tasks, bookings] = await Promise.all([
     db().select({ id: c.id, name: c.name, phone: c.phone, igUsername: c.igUsername, businesses: c.businesses }).from(c)
-      .where(and(or(foldLike(c.name, text), foldLike(c.email, text), foldLike(c.igUsername, text), foldLike(c.phone, text),
-        phoneDigits.length >= 3 ? sql`regexp_replace(coalesce(${c.phone}, ''), '\D', '', 'g') like ${`%${phoneDigits}%`}` : undefined),
+      .where(and(foldWords([c.name, c.email, c.igUsername, c.phone], text, (w) => {
+        const d = /^[\d+()-]+$/.test(w) ? digitsOnly(w) : "";
+        return d.length >= 3 ? sql`regexp_replace(coalesce(${c.phone}, ''), '\D', '', 'g') like ${`%${d}%`}` : undefined;
+      }),
         sql`${c.businesses} ?| string_to_array(${businesses.join(",")}, ',')`)).orderBy(desc(c.lastActivityAt)).limit(6),
     db().select({ id: schema.deals.id, title: schema.deals.title, business: schema.deals.business }).from(schema.deals)
-      .where(and(foldLike(schema.deals.title, text), inArray(schema.deals.business, businesses))).limit(5),
+      .where(and(foldWords([schema.deals.title], text), inArray(schema.deals.business, businesses))).limit(5),
     businesses.includes("homestory") && num
       ? db().select({ id: schema.orders.id, number: schema.orders.number, address: schema.orders.address }).from(schema.orders).where(eq(schema.orders.number, num)).limit(3)
       : Promise.resolve([]),
     db().select({ id: schema.tasks.id, title: schema.tasks.title, dueAt: schema.tasks.dueAt, done: schema.tasks.done, business: schema.tasks.business, draft: schema.tasks.draft }).from(schema.tasks)
-      .where(and(or(foldLike(schema.tasks.title, text), foldLike(schema.tasks.draft, text)), sql`(${schema.tasks.business} is null or ${schema.tasks.business} in (${bizList}))`))
+      .where(and(foldWords([schema.tasks.title, schema.tasks.draft], text), sql`(${schema.tasks.business} is null or ${schema.tasks.business} in (${bizList}))`))
       .orderBy(schema.tasks.done, sql`${schema.tasks.dueAt} asc nulls last`).limit(4),
     businesses.includes("polar")
       ? db().select({ id: schema.bookings.id, startsAt: schema.bookings.startsAt, serviceTitle: schema.bookings.serviceTitle, name: c.name }).from(schema.bookings)
         .leftJoin(c, eq(c.id, schema.bookings.contactId))
-        .where(or(foldLike(schema.bookings.serviceTitle, text), foldLike(c.name, text))).orderBy(desc(schema.bookings.startsAt)).limit(4)
+        .where(foldWords([schema.bookings.serviceTitle, c.name], text)).orderBy(desc(schema.bookings.startsAt)).limit(4)
       : Promise.resolve([]),
   ]);
   return { contacts, deals, orders, tasks, bookings };

@@ -22,6 +22,8 @@ export const PIPELINES: Pipeline[] = [
   { key: "polar_tubs", business: "polar", label: "Домашние купели", stages: [
     { key: "request", label: "Запрос", slaDays: 1 }, { key: "consult", label: "Консультация", slaDays: 5 },
     { key: "quote", label: "КП", slaDays: 10 }, { key: "prepaid", label: "Предоплата", slaDays: 2 },
+    { key: "delivery", label: "Доставка", slaDays: 14 }, { key: "install", label: "Монтаж", slaDays: 3 },
+    { key: "service", label: "Сервис", slaDays: 30 },
   ] },
 ];
 

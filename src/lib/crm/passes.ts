@@ -5,7 +5,7 @@ import { getSetting } from "../settings";
 import { fmtMoney, toCents, centsToDecimal } from "../money";
 import { ymd, parseRigaLocal, addRigaDays } from "../time";
 import { recordPayment, type PaymentMethod } from "./payments";
-import { recomputeContactStats } from "./stats";
+import { recomputeContactStats, type Exec } from "./stats";
 
 export class PassError extends Error {
   status = 422;
@@ -56,11 +56,11 @@ export function passStatus(p: { stored: string; total: number | null; remaining:
 }
 
 /** Sessions used / reserved by passes. Remaining is always computed here, never stored. */
-export async function passUsage(ids: string[], excludeBookingId?: string): Promise<Map<string, { attended: number; reserved: number }>> {
+export async function passUsage(ids: string[], excludeBookingId?: string, exec: Exec = db()): Promise<Map<string, { attended: number; reserved: number }>> {
   const out = new Map<string, { attended: number; reserved: number }>();
   if (!ids.length) return out;
   const b = schema.bookings;
-  const rows = await db().select({
+  const rows = await exec.select({
     id: b.passId,
     attended: sql<number>`count(*) filter (where ${b.status} = 'attended')::int`,
     reserved: sql<number>`count(*) filter (where ${b.status} = 'booked')::int`,
@@ -109,8 +109,8 @@ export async function listPasses(opts: { contactId?: string; limit?: number } = 
  * Can this pass take one more session starting at `startsAt`? Throws PassError with a readable reason.
  * `excludeBookingId`: the booking being moved/restored (it must not count against itself).
  */
-export async function assertPassUsable(passId: string, contactId: string | null | undefined, startsAt: Date, excludeBookingId?: string): Promise<PassView> {
-  const [row] = await db().select().from(schema.passes).where(eq(schema.passes.id, passId));
+export async function assertPassUsable(passId: string, contactId: string | null | undefined, startsAt: Date, excludeBookingId?: string, exec: Exec = db()): Promise<PassView> {
+  const [row] = await exec.select().from(schema.passes).where(eq(schema.passes.id, passId));
   if (!row) throw new PassError("Абонемент не найден");
   if (contactId && row.contactId !== contactId) throw new PassError("Этот абонемент принадлежит другому клиенту");
   if (row.status === "cancelled") throw new PassError(`Абонемент «${row.title}» отменён`);
@@ -122,12 +122,23 @@ export async function assertPassUsable(passId: string, contactId: string | null 
     }
   }
   if (row.sessionsTotal !== null) {
-    const used = (await passUsage([passId], excludeBookingId)).get(passId) ?? { attended: 0, reserved: 0 };
+    const used = (await passUsage([passId], excludeBookingId, exec)).get(passId) ?? { attended: 0, reserved: 0 };
     if (used.attended + used.reserved >= row.sessionsTotal) {
       throw new PassError(`На абонементе «${row.title}» не осталось сеансов (${row.sessionsTotal} из ${row.sessionsTotal} использованы или забронированы). Отмените запись или продлите абонемент.`);
     }
   }
   return (await toViews([row]))[0];
+}
+
+/**
+ * Run `fn` in a transaction that holds a row lock on the pass (`select … for update`): two bookings made at the same moment
+ * on one pass are serialised, so the second one sees the first and cannot exceed the number of sessions.
+ */
+export async function withPassLock<T>(passId: string, fn: (tx: Exec) => Promise<T>): Promise<T> {
+  return db().transaction(async (tx) => {
+    await tx.select({ id: schema.passes.id }).from(schema.passes).where(eq(schema.passes.id, passId)).for("update");
+    return fn(tx);
+  });
 }
 
 export type SellPassInput = {

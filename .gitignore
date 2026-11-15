@@ -7,3 +7,5 @@ storage/
 next-env.d.ts
 out/
 .local/
+docs/audit/shots/
+docs/audit/shots2/

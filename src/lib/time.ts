@@ -79,3 +79,14 @@ export function nextSendingTime(from: Date = new Date(), win: SendingWindow = DE
   if (hour < win.fromHour) return start(day);
   return start(ymd(addRigaDays(from, 1)));
 }
+
+/**
+ * «Отложить на завтра»: the same time tomorrow (Riga) if it falls in the sending window, otherwise tomorrow at the window start
+ * (so an evening postponement lands at 09:00 tomorrow, not at 22:00 or the day after).
+ */
+export function tomorrowInWindow(from: Date = new Date(), win: SendingWindow = DEFAULT_SENDING_WINDOW): Date {
+  const t = addRigaDays(from, 1);
+  const hour = Number(formatInTimeZone(t, TZ, "H"));
+  if (hour >= win.fromHour && hour < win.toHour) return t;
+  return fromZonedTime(`${ymd(t)}T${String(win.fromHour).padStart(2, "0")}:00:00`, TZ);
+}

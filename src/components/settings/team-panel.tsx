@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api as request } from "@/lib/api-client";
 import { Dialog } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { useSubmit, useClientKey } from "@/components/crm/use-submit";
 import { copyText } from "@/components/inbox/thread";
@@ -17,6 +18,7 @@ export function TeamPanel({ users, meId }: { users: TeamUser[]; meId: string }) 
   const { busy, run } = useSubmit();
   const key = useClientKey();
   const [f, setF] = useState({ email: "", name: "", role: "editor" as Role });
+  const [reset, setReset] = useState<TeamUser | null>(null);
   const [pw, setPw] = useState<{ who: string; login: string; password: string } | null>(null);
   const patch = (u: TeamUser, body: Record<string, unknown>, ok: string) => run(async () => {
     try {
@@ -32,7 +34,7 @@ export function TeamPanel({ users, meId }: { users: TeamUser[]; meId: string }) 
           <li key={u.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
             <div className="min-w-0 flex-1"><div className="text-sm font-semibold">{u.name}{u.id === meId && <span className="ml-2 text-xs font-normal text-muted">это вы</span>}{!u.active && <span className="ml-2 text-xs font-normal text-bad">доступ закрыт</span>}</div><div className="truncate text-xs text-muted">{u.email}</div></div>
             <select aria-label={`Роль: ${u.name}`} className="input w-auto" value={u.role} disabled={busy} onChange={(e) => patch(u, { role: e.target.value }, "Роль изменена")}>{(Object.keys(ROLE) as Role[]).map((r) => <option key={r} value={r}>{ROLE[r]}</option>)}</select>
-            <button type="button" className="btn-quiet min-h-[44px] text-xs font-semibold text-primary" disabled={busy} onClick={() => { if (window.confirm(`Сбросить пароль для ${u.name}? Старый перестанет работать.`)) void patch(u, { resetPassword: true }, ""); }}>Сбросить пароль</button>
+            <button type="button" className="btn-quiet min-h-[44px] text-xs font-semibold text-primary" disabled={busy} onClick={() => setReset(u)}>Сбросить пароль</button>
             {u.id !== meId && <button type="button" className="btn-quiet min-h-[44px] text-xs font-semibold text-bad" disabled={busy} onClick={() => patch(u, { active: !u.active }, u.active ? "Доступ закрыт" : "Доступ возвращён")}>{u.active ? "Закрыть доступ" : "Вернуть доступ"}</button>}
           </li>
         ))}
@@ -52,6 +54,8 @@ export function TeamPanel({ users, meId }: { users: TeamUser[]; meId: string }) 
         <label><span className="label">Роль</span><select className="input" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as Role })}>{(Object.keys(ROLE) as Role[]).map((r) => <option key={r} value={r}>{ROLE[r]}</option>)}</select></label>
         <button className="btn-primary min-h-[44px]" disabled={busy}>{busy ? "…" : "Добавить"}</button>
       </form>
+      <ConfirmDialog open={!!reset} onClose={() => setReset(null)} busy={busy} danger title={`Сбросить пароль: ${reset?.name ?? ""}?`} description="Старый пароль перестанет работать, будет создан новый временный."
+        confirmLabel="Сбросить пароль" onConfirm={async () => { const u = reset!; await patch(u, { resetPassword: true }, ""); setReset(null); }} />
       <Dialog open={!!pw} onClose={() => setPw(null)} title="Временный пароль" persistent
         description="Пароль показан один раз. Передайте его сотруднику: после входа он сменит пароль в Настройках → «Мой пароль»."
         footer={<><button className="btn-ghost min-h-[44px]" onClick={async () => { toast.show({ text: (await copyText(`Логин: ${pw?.login}\nПароль: ${pw?.password}`)) ? "Скопировано" : "Не удалось скопировать", tone: "ok" }); }}>Копировать</button><button className="btn-primary min-h-[44px]" onClick={() => setPw(null)}>Готово</button></>}>

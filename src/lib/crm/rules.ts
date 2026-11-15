@@ -4,12 +4,13 @@ import { db, schema } from "../db";
 import type { Business, Contact, Task } from "../db/schema";
 import { getSetting } from "../settings";
 import type { RuleKey } from "../settings-defaults";
-import { addRigaDays } from "../time";
+import { addRigaDays, ymd } from "../time";
 import { fmt } from "../format";
 import { fmtMoney, toCents } from "../money";
 import { on, type CrmEvents } from "./events";
 import { createAutoTask, completeByRefKey, inWindow } from "./tasks";
 import { fillTemplate } from "./constants";
+import { localizedRuleText } from "./rule-texts";
 
 /**
  * The five auto-task rules (settings.rules). Producers (orders, quotes, bookings, payments) only call `emit(event, payload)`;
@@ -17,6 +18,7 @@ import { fillTemplate } from "./constants";
  *
  *   quote_sent       -> quote_followup  (+3 days, «К отправке» draft)
  *   order_stage      -> measure_reminder (-24 h before the measurement), debt (+3 days after «Доставка»)
+ *   debt_reminder    -> «Напомнить о долге»: task in «К отправке» (button on /finance)
  *   booking_no_show  -> no_show         (+30 min, «К отправке» draft)
  *   payment_recorded -> closes the debt task when the order is paid in full
  *   booking_created  -> closes open «new lead» tasks of this client
@@ -61,7 +63,7 @@ async function onQuoteSent(e: CrmEvents["quote_sent"]) {
   const contact = await contactOf(e.contactId ?? order?.contactId ?? deal?.contactId);
   if (!contact) return;
   const business: Business = deal?.business ?? "homestory";
-  const text = fillTemplate(cfg.text, { имя: firstName(contact), номер: q.number });
+  const text = fillTemplate(localizedRuleText("quote_followup", cfg.text, contact.language), { имя: firstName(contact), номер: q.number });
   await createAutoTask({
     refKey: `rule:quote_followup:${q.id}`, title: `Уточнить по КП №${q.number}: ${contact.name}`.slice(0, 300),
     dueAt: await due(applyOffset(q.sentAt ?? new Date(), cfg.offsetMin)), business, contactId: contact.id,
@@ -97,13 +99,31 @@ async function debtReminder(e: CrmEvents["order_stage"]) {
   if (debt <= 0) return;
   const contact = await contactOf(o.contactId);
   if (!contact) return;
-  const text = fillTemplate(cfg.text, { имя: firstName(contact), номер: o.number, сумма: fmtMoney(debt) });
+  const text = fillTemplate(localizedRuleText("debt", cfg.text, contact.language), { имя: firstName(contact), номер: o.number, сумма: fmtMoney(debt) });
   await createAutoTask({
     refKey: `rule:debt:${o.id}`, title: `Напомнить об оплате: ${contact.name}, заказ №${o.number}`.slice(0, 300),
     dueAt: await due(applyOffset(o.deliveryAt ?? new Date(), cfg.offsetMin)), business: "homestory", contactId: contact.id, orderId: o.id,
     draft: text, channel: channelOf(contact),
   });
 }
+
+/** Manual «Напомнить» on /finance: one task per order and Riga day (a second click the same day never duplicates). Works even when the automatic `debt` rule is off. */
+async function onDebtReminder(e: CrmEvents["debt_reminder"]) {
+  const [o] = await db().select().from(schema.orders).where(eq(schema.orders.id, e.orderId));
+  if (!o) return;
+  const debt = toCents(o.total) - toCents(o.paid);
+  if (debt <= 0) return;
+  const contact = await contactOf(o.contactId);
+  if (!contact) return;
+  const cfg = await rule("debt");
+  const text = e.text?.trim() || fillTemplate(localizedRuleText("debt", cfg.text, contact.language), { имя: firstName(contact), номер: o.number, сумма: fmtMoney(debt) });
+  await createAutoTask({
+    refKey: debtReminderRefKey(o.id), title: `Напомнить о долге: ${contact.name}, заказ №${o.number}`.slice(0, 300),
+    dueAt: await due(new Date()), business: "homestory", contactId: contact.id, orderId: o.id, draft: text, channel: channelOf(contact),
+  });
+}
+
+export const debtReminderRefKey = (orderId: string, at = new Date()) => `rule:debt_reminder:${orderId}:${ymd(at)}`;
 
 async function onNoShow(e: CrmEvents["booking_no_show"]) {
   const cfg = await rule("no_show");
@@ -148,6 +168,7 @@ export function registerRules(): void {
     on("quote_sent", onQuoteSent),
     on("order_stage", onOrderStage),
     on("booking_no_show", onNoShow),
+    on("debt_reminder", onDebtReminder),
     on("payment_recorded", onPayment),
     on("booking_created", onBookingCreated),
   ];

@@ -21,7 +21,7 @@ type BrandData = {
 };
 const WD = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 
-export function BrandForm({ brand }: { brand: BrandData }) {
+export function BrandForm({ brand, business = "polar" }: { brand: BrandData; business?: "polar" | "homestory" }) {
   const router = useRouter();
   const [b, setB] = useState(brand);
   const [tags, setTags] = useState(brand.hashtags.join(" "));
@@ -29,7 +29,7 @@ export function BrandForm({ brand }: { brand: BrandData }) {
   const [logoBusy, setLogoBusy] = useState(false);
 
   async function save() {
-    const r = await post({ section: "brand", ...b, hashtags: tags.split(/\s+/).filter(Boolean) });
+    const r = await post({ section: "brand", business, ...b, hashtags: tags.split(/\s+/).filter(Boolean) });
     setS(r.ok ? { ok: true, text: "Сохранено" } : { ok: false, text: r.error ?? "Ошибка" });
     router.refresh();
   }
@@ -43,7 +43,7 @@ export function BrandForm({ brand }: { brand: BrandData }) {
 
   const set = <K extends keyof BrandData>(k: K, v: BrandData[K]) => setB({ ...b, [k]: v });
   return (
-    <div className="card grid gap-4 p-4 md:grid-cols-2">
+    <div className="card grid grid-cols-1 gap-4 p-4 md:grid-cols-2">
       <div><label className="label">Название</label><input className="input" value={b.name} onChange={(e) => set("name", e.target.value)} /></div>
       <div><label className="label">Instagram</label><input className="input" value={b.handle} onChange={(e) => set("handle", e.target.value)} /></div>
       <div><label className="label">Ссылка на запись</label><input className="input" value={b.bookingUrl} onChange={(e) => set("bookingUrl", e.target.value)} /></div>
@@ -69,7 +69,7 @@ export function BrandForm({ brand }: { brand: BrandData }) {
         <label className="label">Слоты публикаций</label>
         <div className="space-y-1.5">
           {b.postingSlots.map((sl, i) => (
-            <div key={i} className="flex gap-2">
+            <div key={i} className="flex flex-wrap items-center gap-2">
               <select className="input w-24" value={sl.weekday} onChange={(e) => set("postingSlots", b.postingSlots.map((x, j) => (j === i ? { ...x, weekday: Number(e.target.value) } : x)))}>
                 {WD.map((w, n) => <option key={n} value={n}>{w}</option>)}
               </select>
@@ -77,7 +77,7 @@ export function BrandForm({ brand }: { brand: BrandData }) {
               <select className="input w-36" value={sl.format} onChange={(e) => set("postingSlots", b.postingSlots.map((x, j) => (j === i ? { ...x, format: e.target.value as Slot["format"] } : x)))}>
                 <option value="story">Сторис</option><option value="post">Пост</option><option value="carousel">Карусель</option><option value="reel">Reels</option>
               </select>
-              <button type="button" className="px-2 text-bad" onClick={() => set("postingSlots", b.postingSlots.filter((_, j) => j !== i))} aria-label="Удалить слот">×</button>
+              <button type="button" className="min-h-[44px] px-3 text-bad" onClick={() => set("postingSlots", b.postingSlots.filter((_, j) => j !== i))} aria-label="Удалить слот">×</button>
             </div>
           ))}
           <button type="button" className="btn-ghost py-2" onClick={() => set("postingSlots", [...b.postingSlots, { weekday: 1, time: "12:00", format: "story" }])}>+ Слот</button>

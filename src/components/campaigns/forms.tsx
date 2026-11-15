@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { api as request } from "@/lib/api-client";
 import { BizDot } from "@/components/ui";
 import { Dialog } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm";
 import { DateTimeField } from "@/components/ui/date-time-field";
 import { useToast } from "@/components/ui/toast";
 import { useSubmit, useClientKey } from "@/components/crm/use-submit";
@@ -226,6 +227,7 @@ export function TemplateItem({ t }: { t: Tpl }) {
   const toast = useToast();
   const { busy, run } = useSubmit();
   const [edit, setEdit] = useState(false);
+  const [del, setDel] = useState(false);
   if (edit) return <li className="p-3"><TemplateForm scope={t.business} editing={t} onDone={() => setEdit(false)} /></li>;
   return (
     <li className={clsx("rail flex items-start gap-2 px-4 py-3", t.business === "polar" ? "rail-polar" : "rail-homestory")}>
@@ -234,10 +236,9 @@ export function TemplateItem({ t }: { t: Tpl }) {
         <div className="whitespace-pre-line text-sm text-muted">{t.text}</div>
       </div>
       <button type="button" className="btn-quiet min-h-[44px] px-2 text-xs font-semibold text-primary" onClick={() => setEdit(true)}>Изменить</button>
-      <button type="button" disabled={busy} className="btn-quiet min-h-[44px] px-2 text-xs font-semibold text-bad" onClick={() => {
-        if (!window.confirm(`Удалить шаблон «${t.title}»?`)) return;
-        void run(async () => { try { await request(`/api/templates?id=${t.id}`, { method: "DELETE" }); toast.ok("Шаблон удалён"); router.refresh(); } catch (x) { toast.error(x, "Не удалось удалить шаблон"); } });
-      }}>Удалить</button>
+      <button type="button" disabled={busy} className="btn-quiet min-h-[44px] px-2 text-xs font-semibold text-bad" onClick={() => setDel(true)}>Удалить</button>
+      <ConfirmDialog open={del} onClose={() => setDel(false)} busy={busy} danger title={`Удалить шаблон «${t.title}»?`} confirmLabel="Удалить"
+        onConfirm={() => run(async () => { try { await request(`/api/templates?id=${t.id}`, { method: "DELETE" }); toast.ok("Шаблон удалён"); setDel(false); router.refresh(); } catch (x) { toast.error(x, "Не удалось удалить шаблон"); } })} />
     </li>
   );
 }

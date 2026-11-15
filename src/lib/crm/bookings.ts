@@ -9,8 +9,8 @@ import { TZ, addRigaDays, parseRigaLocal, ymd } from "../time";
 import { fmtMoney, centsToDecimal, toCents } from "../money";
 import { emit } from "./events";
 import { recordPayment, type PaymentMethod } from "./payments";
-import { recomputeContactStats } from "./stats";
-import { assertPassUsable, listPasses, PassError } from "./passes";
+import { recomputeContactStats, type Exec } from "./stats";
+import { assertPassUsable, listPasses, PassError, withPassLock } from "./passes";
 import { findOrCreateContact, normalizePhone } from "./service";
 
 export class BookingError extends Error {
@@ -212,11 +212,18 @@ export async function createManualBooking(input: CreateBookingInput): Promise<Cr
     .where(and(eq(schema.bookings.contactId, contactId), inArray(schema.bookings.status, ["attended"])));
   const price = svc.price ? Math.round(svc.price * 100) : 0;
   const m: BookingMeta = { payMode: input.payMode, note: input.note?.trim() || undefined, expectCents: input.payMode === "onsite" ? price * guests : undefined }; // за всех гостей, как и bookings.amount
-  const [booking] = await db().insert(schema.bookings).values({
+  const insertBooking = async (ex: Exec) => (await ex.insert(schema.bookings).values({
     id, startsAt: input.startsAt, endsAt, serviceTitle: svc.name, serviceKey: svc.key, resourceKey, guests, status: "booked",
     amount: centsToDecimal(input.payMode === "pass" ? 0 : price * guests), source: "manual", contactId, passId: input.payMode === "pass" ? input.passId! : null,
     origin: "manual", createdBy: input.actor?.id ?? null, isFirstVisit: prior.n === 0, raw: m as Record<string, unknown>,
-  }).onConflictDoNothing({ target: schema.bookings.id }).returning();
+  }).onConflictDoNothing({ target: schema.bookings.id }).returning())[0];
+  // a pass is locked for the check + insert, so two simultaneous bookings cannot both take the last session
+  const booking = input.payMode === "pass"
+    ? await withPassLock(input.passId!, async (tx) => {
+      await assertPassUsable(input.passId!, contactId, input.startsAt, undefined, tx).catch((e) => { if (e instanceof PassError) throw new BookingError(e.message); throw e; });
+      return insertBooking(tx);
+    })
+    : await insertBooking(db());
   if (!booking) return { booking: (await db().select().from(schema.bookings).where(eq(schema.bookings.id, id)))[0], warnings: [], duplicate: true };
 
   await db().insert(schema.activities).values({
@@ -265,8 +272,8 @@ export async function bookingAction(id: string, act: BookingAction, actor?: { id
   };
   const label = `${b.serviceTitle}, ${fmtWhen(b.startsAt)}`;
   const m = meta(b);
-  const setStatus = async (status: string, extra: Partial<Booking> = {}) => {
-    const [u] = await db().update(schema.bookings).set({ status, ...extra }).where(eq(schema.bookings.id, id)).returning();
+  const setStatus = async (status: string, extra: Partial<Booking> = {}, ex: Exec = db()) => {
+    const [u] = await ex.update(schema.bookings).set({ status, ...extra }).where(eq(schema.bookings.id, id)).returning();
     return u;
   };
 
@@ -280,15 +287,25 @@ export async function bookingAction(id: string, act: BookingAction, actor?: { id
           .where(and(eq(schema.bookings.contactId, cid), eq(schema.bookings.status, "attended"), ne(schema.bookings.id, id)));
         first = prior.n === 0;
       }
-      if (b.passId && b.status !== "booked") await assertPassUsable(b.passId, cid, b.startsAt, id).catch((e) => { throw new BookingError(e.message); });
-      const u = await setStatus("attended", { isFirstVisit: first });
+      const u = b.passId && b.status !== "booked"
+        ? await withPassLock(b.passId, async (tx) => {
+          await assertPassUsable(b.passId!, cid, b.startsAt, id, tx).catch((e) => { throw new BookingError(e.message); });
+          return setStatus("attended", { isFirstVisit: first }, tx);
+        })
+        : await setStatus("attended", { isFirstVisit: first });
       if (act.payment && act.payment.amountCents > 0) {
         if (!cid) throw new BookingError("У записи нет клиента: оплату некуда записать");
-        await recordPayment({
+        // The key is stable for double clicks, but after the earlier payment was voided («Вернуть в Записан» → отмена платежа) the next attempt gets a new key.
+        const base = `booking:${id}:attend`;
+        const earlier = await db().select({ key: schema.payments.clientKey, voidedAt: schema.payments.voidedAt }).from(schema.payments)
+          .where(and(eq(schema.payments.bookingId, id), sql`left(${schema.payments.clientKey}, ${base.length}) = ${base}`));
+        const live = earlier.find((e) => !e.voidedAt);
+        const clientKey = live?.key ?? (earlier.length ? `${base}:${earlier.length + 1}` : base);
+        const r = await recordPayment({
           contactId: cid, business: "polar", bookingId: id, amountCents: act.payment.amountCents, method: act.payment.method ?? "cash", kind: "payment",
-          note: label, clientKey: `booking:${id}:attend`, actor,
+          note: label, clientKey, actor,
         });
-        notes.push(`Оплата ${fmtMoney(act.payment.amountCents, { decimals: "always" })} записана`);
+        notes.push(r.duplicate ? "Оплата по этому визиту уже записана, второй платёж не создан" : `Оплата ${fmtMoney(act.payment.amountCents, { decimals: "always" })} записана`);
       } else if (cid) await recomputeContactStats(cid);
       await log(`Пришёл: ${label}`);
       return { booking: u, warnings: [], notes };
@@ -322,16 +339,25 @@ export async function bookingAction(id: string, act: BookingAction, actor?: { id
       const warnings = await checkSlot({ resourceKey: rk, startsAt: act.startsAt, endsAt, guests: b.guests, excludeId: id }, cfg);
       const unack = warnings.filter((w) => !(act.acknowledge ?? []).includes(w.code));
       if (unack.length) throw new BookingError(`${unack.map((w) => w.text).join(" ")} Подтвердите перенос ещё раз, если всё верно.`, 409);
-      if (b.passId) await assertPassUsable(b.passId, cid, act.startsAt, id).catch((e) => { throw new BookingError(e.message); });
-      const u = await setStatus("booked", { startsAt: act.startsAt, endsAt, raw: { ...b.raw, rescheduledFrom: [...(m.rescheduledFrom ?? []), b.startsAt.toISOString()] } });
+      const patch = { startsAt: act.startsAt, endsAt, raw: { ...b.raw, rescheduledFrom: [...(m.rescheduledFrom ?? []), b.startsAt.toISOString()] } };
+      const u = b.passId
+        ? await withPassLock(b.passId, async (tx) => {
+          await assertPassUsable(b.passId!, cid, act.startsAt, id, tx).catch((e) => { throw new BookingError(e.message); });
+          return setStatus("booked", patch, tx);
+        })
+        : await setStatus("booked", patch);
       await log(`Запись перенесена: ${b.serviceTitle}, с ${fmtWhen(b.startsAt)} на ${fmtWhen(act.startsAt)}`);
       await emit("booking_created", { bookingId: id, contactId: cid, origin: "manual", actor: who });
       return { booking: u, warnings, notes };
     }
     case "restore": {
       if (b.status === "booked") throw new BookingError("Запись и так в статусе «Записан»", 409);
-      if (b.passId) await assertPassUsable(b.passId, cid, b.startsAt, id).catch((e) => { throw new BookingError(e.message); });
-      const u = await setStatus("booked");
+      const u = b.passId
+        ? await withPassLock(b.passId, async (tx) => {
+          await assertPassUsable(b.passId!, cid, b.startsAt, id, tx).catch((e) => { throw new BookingError(e.message); });
+          return setStatus("booked", {}, tx);
+        })
+        : await setStatus("booked");
       if (cid) await recomputeContactStats(cid);
       await log(`Статус возвращён в «Записан»: ${label}`);
       if (b.status === "attended") {

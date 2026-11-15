@@ -20,6 +20,8 @@ export default async function Deals({ searchParams }: { searchParams: Promise<{ 
   const inPipe = rows.filter((r) => r.d.stage.startsWith(`${pipe.key}:`));
   const open = inPipe.filter((r) => r.d.status === "open");
   const won = inPipe.filter((r) => r.d.status === "won");
+  const lost = inPipe.filter((r) => r.d.status === "lost");
+  const byClosed = (a: (typeof inPipe)[number], b: (typeof inPipe)[number]) => (b.d.closedAt ?? b.d.stageChangedAt).getTime() - (a.d.closedAt ?? a.d.stageChangedAt).getTime();
   const now = Date.now();
   const cards: BoardCard[] = open.map(({ d, name }) => {
     const st = pipe.stages.find((s) => `${pipe.key}:${s.key}` === d.stage);
@@ -35,6 +37,23 @@ export default async function Deals({ searchParams }: { searchParams: Promise<{ 
       <Tabs active={`?p=${pipe.key}`} items={pipes.map((p) => ({ href: `?p=${p.key}`, label: p.label, count: rows.filter((r) => r.d.status === "open" && r.d.stage.startsWith(`${p.key}:`)).length }))} />
       {cards.length === 0 && <p className="mb-3 text-sm text-muted">В этой воронке пока нет открытых сделок.</p>}
       <Board columns={pipe.stages.map((s) => ({ key: `${pipe.key}:${s.key}`, label: s.label }))} cards={cards} moveBase="/api/deals/" />
+      <div className="mt-2 grid gap-3 md:grid-cols-2">
+        {([["Выиграно", won, "text-ok"], ["Проиграно", lost, "text-bad"]] as const).map(([label, list, tone]) => (
+          <details key={label} className="card px-4 py-3">
+            <summary className="cursor-pointer text-sm font-semibold">{label} <span className={`num ${tone}`}>{list.length}</span>{list.length > 0 && <> · <Money value={list.reduce((s, r) => s + Number(r.d.value), 0)} /></>}</summary>
+            {list.length === 0 ? <p className="mt-2 text-sm text-muted">Пока нет.</p> : (
+              <ul className="mt-2 divide-y divide-line">
+                {[...list].sort(byClosed).slice(0, 50).map(({ d, name }) => (
+                  <li key={d.id}><Link href={`/crm/deals/${d.id}`} className="flex items-baseline gap-2 py-2 text-sm hover:text-primary">
+                    <span className="min-w-0 flex-1"><span className="block truncate font-medium">{d.title}</span><span className="block truncate text-xs text-muted">{name}{d.lostReason ? ` · ${d.lostReason}` : ""}</span></span>
+                    <span className="num shrink-0"><Money value={Number(d.value)} /></span>
+                  </Link></li>
+                ))}
+              </ul>
+            )}
+          </details>
+        ))}
+      </div>
     </div>
   );
 }

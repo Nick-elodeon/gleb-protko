@@ -7,4 +7,4 @@ npm run -s db:migrate
 npm run -s seed
 [ "$DEMO_DATA" = "1" ] && DEMO_ONCE=1 ALLOW_DEMO=1 npm run -s seed:demo || true
 npm run -s worker &
-exec npx next start -p "${PORT:-3000}"
+exec node node_modules/next/dist/bin/next start -p "${PORT:-3000}" -H 0.0.0.0

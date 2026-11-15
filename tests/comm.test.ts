@@ -135,6 +135,30 @@ describe("A5: rules from events", () => {
     expect(after.done).toBe(true);
   });
 
+  it("debt_reminder (button on /finance): one «К отправке» task per order and day, custom text wins, no task without a debt", async () => {
+    const c = await contact("Ilze Debt", "+37120007788", ["homestory"]);
+    const o = await svc.createOrder({ kind: "sewing", contactId: c.id, address: "Brīvības 2", total: "500.00", paid: "100.00" });
+    for (let i = 0; i < 3; i++) await events.emit("debt_reminder", { orderId: o.id, contactId: c.id, amountCents: 40000, text: i === 0 ? "Свой текст" : undefined });
+    const ts = (await tasksOf()).filter((t) => t.refKey === rules.debtReminderRefKey(o.id));
+    expect(ts).toHaveLength(1);
+    expect(ts[0].draft).toBe("Свой текст");
+    expect(ts[0].orderId).toBe(o.id);
+    expect(ts[0].done).toBe(false);
+    const paid = await svc.createOrder({ kind: "sewing", contactId: c.id, address: "x", total: "100.00", paid: "100.00" });
+    await events.emit("debt_reminder", { orderId: paid.id, contactId: c.id, amountCents: 0 });
+    expect((await tasksOf()).some((t) => t.refKey === rules.debtReminderRefKey(paid.id))).toBe(false);
+  });
+
+  it("quote follow-up text follows the client's language (default text only)", async () => {
+    const { localizedRuleText } = await import("@/lib/crm/rule-texts");
+    const { SETTINGS_DEFAULTS } = await import("@/lib/settings-defaults");
+    const def = SETTINGS_DEFAULTS.rules.quote_followup.text;
+    expect(localizedRuleText("quote_followup", def, "ru")).toBe(def);
+    expect(localizedRuleText("quote_followup", def, "lv")).toMatch(/labdien/);
+    expect(localizedRuleText("quote_followup", def, "en")).toMatch(/Hello/);
+    expect(localizedRuleText("quote_followup", "Мой текст", "lv")).toBe("Мой текст");
+  });
+
   it("moveOrder rejects a stage of another order kind", async () => {
     const c = await contact("Roberts Ozols", "+37120008888", ["homestory"]);
     const o = await svc.createOrder({ kind: "cleaning", contactId: c.id, address: "x" });
@@ -159,6 +183,25 @@ describe("search and import", () => {
     expect(r.contacts.map((x) => x.name)).toContain("Jānis Bērziņš");
     const w = await svc.search("%%", ["polar", "homestory"]);
     expect(w.contacts).toHaveLength(0);
+  });
+
+  it("finds a contact by two words in any order across name and phone", async () => {
+    await contact("Ilze Bērziņa 8441", "+37120008441");
+    await contact("Ilze Kalniņa", "+37120009999");
+    const a = await svc.search("Berz 8441", ["polar", "homestory"]);
+    expect(a.contacts.map((x) => x.name)).toEqual(["Ilze Bērziņa 8441"]);
+    const b = await svc.search("8441 ilze", ["polar", "homestory"]);
+    expect(b.contacts.map((x) => x.name)).toEqual(["Ilze Bērziņa 8441"]);
+    const c = await svc.search("Ilze 9999", ["polar", "homestory"]);
+    expect(c.contacts.map((x) => x.name)).toEqual(["Ilze Kalniņa"]);
+    expect((await svc.search("Berz Kalnin", ["polar", "homestory"])).contacts).toHaveLength(0);
+  });
+
+  it("does not reuse a demo-tagged contact for a real client with the same phone", async () => {
+    await dbm.db().insert(T().contacts).values({ name: "Demo Person", phone: "+37120012345", businesses: ["polar"], tags: ["demo"] });
+    const real = await svc.findOrCreateContact("polar", "phone", { name: "Real Person", phone: "+37120012345" });
+    expect(real.name).toBe("Real Person");
+    expect(real.tags).not.toContain("demo");
   });
 
   it("finds tasks by title", async () => {

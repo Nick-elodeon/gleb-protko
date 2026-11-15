@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { Dialog } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm";
 import { DateTimeField } from "@/components/ui/date-time-field";
 import { rigaLocalToIso, toRigaLocalInput } from "@/components/ui/datetime";
 import { waHref } from "@/components/ui/contact-link";
@@ -110,6 +111,7 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
   const changeLang = (lang: Lang) => setP((x) => ({ ...x, language: lang, terms: !x.terms.trim() || x.terms === texts[x.language].terms ? texts[lang].terms : x.terms }));
   const preset = presets.find((x) => x.percent === p.discountPercent && x.label === p.discountLabel);
 
+  const [revokeOpen, setRevokeOpen] = useState(false);
   const act = async (action: string) => {
     if (busyRef.current) return null;
     busyRef.current = true; setBusy(true);
@@ -240,11 +242,12 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
             <dl className="space-y-1.5 text-sm">
               <div className="flex justify-between"><dt className="text-muted">Подытог</dt><dd className="num">{eur(totals.subtotal)}</dd></div>
               {totals.discount > 0 && <div className="flex justify-between"><dt className="text-muted">Скидка {p.discountPercent}%</dt><dd className="num">−{eur(totals.discount)}</dd></div>}
-              {totals.vat && vat.mode !== "off" && <div className="flex justify-between text-muted"><dt>{vat.mode === "included" ? "в т.ч. PVN" : "PVN"} {vat.rate}%</dt><dd className="num">{eur(totals.vat.vat)}</dd></div>}
+              {totals.vat && vat.mode !== "off" && vat.showLine && <div className="flex justify-between text-muted"><dt>{vat.mode === "included" ? "в т.ч. PVN" : "PVN"} {vat.rate}%</dt><dd className="num">{eur(totals.vat.vat)}</dd></div>}
               <div className="flex justify-between border-t border-line pt-2 text-[17px] font-bold"><dt>Итого</dt><dd className="num">{eur(totals.total)}</dd></div>
               {totals.prepay > 0 && <><div className="flex justify-between"><dt className="text-muted">Предоплата {p.prepayPercent}%</dt><dd className="num">{eur(totals.prepay)}</dd></div><div className="flex justify-between"><dt className="text-muted">Остаток</dt><dd className="num">{eur(totals.balance)}</dd></div></>}
             </dl>
             {vat.mode === "excluded" && <p className="mt-2 text-xs text-muted">Цены без PVN: налог добавляется сверху.</p>}
+            {vat.mode !== "off" && !vat.showLine && <p className="mt-2 text-xs text-muted">Строка PVN скрыта и в КП для клиента (Настройки → Реквизиты).</p>}
           </section>
           <section className="card space-y-2 p-4" aria-label="Действия с КП">
             <a className="btn-ghost w-full" href={`/q/${quote.token}`} target="_blank" rel="noopener noreferrer">Предпросмотр и печать</a>
@@ -259,7 +262,7 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
             {quote.status === "accepted" && <p className="text-sm text-ok">КП принято. Сумма заказа зафиксирована: {eur(totals.total)}.</p>}
             {quote.status !== "draft" && (quote.revokedAt
               ? <button className="btn-quiet w-full" disabled={busy} onClick={async () => { if (await act("reissue")) { toast.ok("Выпущена новая ссылка"); router.refresh(); } }}>Перевыпустить ссылку</button>
-              : <button className="btn-quiet w-full" disabled={busy} onClick={async () => { if (confirm("Отозвать ссылку? Клиент увидит «ссылка недействительна».") && (await act("revoke"))) { toast.ok("Ссылка отозвана"); router.refresh(); } }}>Отозвать ссылку</button>)}
+              : <button className="btn-quiet w-full" disabled={busy} onClick={() => setRevokeOpen(true)}>Отозвать ссылку</button>)}
             {quote.status !== "draft" && quote.revokedAt && <p className="text-xs text-muted">Ссылка отозвана: клиент видит «ссылка недействительна».</p>}
           </section>
         </aside>
@@ -296,6 +299,10 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
           </div>
         )}
       </Dialog>
+
+      <ConfirmDialog open={revokeOpen} onClose={() => setRevokeOpen(false)} busy={busy} danger title="Отозвать ссылку на КП?"
+        description="Клиент, открывший ссылку, увидит «ссылка недействительна». Позже можно выпустить новую ссылку."
+        confirmLabel="Отозвать ссылку" onConfirm={async () => { if (await act("revoke")) { setRevokeOpen(false); toast.ok("Ссылка отозвана"); router.refresh(); } else setRevokeOpen(false); }} />
 
       <Dialog open={!!acceptedInfo} onClose={() => setAcceptedInfo(null)} title="КП принято" description={acceptedInfo ? `Сумма заказа №${order.number} теперь ${eur(acceptedInfo.total)}.` : undefined}
         footer={<>

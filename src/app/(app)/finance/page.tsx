@@ -63,7 +63,7 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
                   </Link>
                   <div className="text-right text-xs text-muted"><div>сумма <span className="num">{eur(d.totalCents)}</span></div><div>оплачено <span className="num">{eur(d.paidCents)}</span></div></div>
                   <div className="num w-28 text-right text-[17px] font-bold text-warn">{eur(d.debtCents)}</div>
-                  <DebtReminder name={d.name} phone={d.phone} number={d.number}
+                  <DebtReminder orderId={d.orderId} name={d.name} phone={d.phone} number={d.number}
                     text={fillTemplate(rule.debt.text, { имя: d.name.split(" ")[0], номер: d.number, сумма: eur(d.debtCents) })} />
                 </li>
               ))}

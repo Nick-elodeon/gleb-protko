@@ -7,6 +7,8 @@ export type CrmEvents = {
   order_stage: { orderId: string; contactId: string; from: string; to: string; actor?: string };
   booking_created: { bookingId: string; contactId?: string | null; origin?: string; actor?: string };
   booking_no_show: { bookingId: string; contactId?: string | null; actor?: string };
+  /** The «Напомнить» button on /finance: a ready text goes to «К отправке». `text` overrides the template of the `debt` rule. */
+  debt_reminder: { orderId: string; contactId: string; amountCents: number; text?: string; actor?: string };
   payment_recorded: { paymentId: string; contactId: string; orderId?: string | null; amountCents: number; kind: string; actor?: string };
 };
 export type CrmEventName = keyof CrmEvents;

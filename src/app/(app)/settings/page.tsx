@@ -11,7 +11,7 @@ import { BrandForm, InstagramForm, TelegramWebhook, PasswordForm } from "./forms
 export const dynamic = "force-dynamic";
 
 export default async function Settings() {
-  const [brand, session] = await Promise.all([getBrand(), getSession()]);
+  const [brand, hsBrand, session] = await Promise.all([getBrand(), getBrand("homestory"), getSession()]);
   const st = integrationStatus();
   const [ig] = await db().select().from(schema.igAccount).limit(1);
   const errors = await db().select().from(schema.postEvents).where(
@@ -51,10 +51,10 @@ export default async function Settings() {
         <h2 className="h2">Интеграции</h2>
         <div className="card divide-y divide-line">
           {rows.map(([name, ok, hint]) => (
-            <div key={name} className="flex items-center gap-3 px-4 py-3 text-sm">
-              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${ok ? "bg-ok" : "bg-slate-300"}`} />
-              <span className="w-48 shrink-0 font-semibold">{name}</span>
-              <span className="text-muted">{ok ? "подключено" : "не подключено"}: {hint}</span>
+            <div key={name} className="flex flex-wrap items-start gap-x-3 gap-y-1 px-4 py-3 text-sm sm:flex-nowrap sm:items-center">
+              <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full sm:mt-0 ${ok ? "bg-ok" : "bg-slate-300"}`} />
+              <span className="min-w-0 flex-1 font-semibold sm:w-48 sm:flex-none sm:shrink-0">{name}</span>
+              <span className="min-w-0 basis-full pl-[22px] text-muted [overflow-wrap:anywhere] sm:basis-auto sm:flex-1 sm:pl-0">{ok ? "подключено" : "не подключено"}: {hint}</span>
             </div>
           ))}
         </div>
@@ -75,9 +75,15 @@ export default async function Settings() {
         <section className="space-y-3">
           <h2 className="h2">Бренд-кит</h2>
           <p className="text-sm text-muted">Тон, запреты и призывы попадают в каждый запрос к AI. Цвета — в шаблоны сторис и постов. Слоты — в календарь и кнопку «в ближайший слот».</p>
-          <BrandForm brand={{
+          <h3 className="text-sm font-semibold">Polar Recovery Club</h3>
+          <BrandForm business="polar" brand={{
             name: brand.name, handle: brand.handle, bookingUrl: brand.bookingUrl, address: brand.address, tone: brand.tone, forbiddenClaims: brand.forbiddenClaims,
             colors: brand.colors, ctas: brand.ctas, hashtags: brand.hashtags, defaultLanguages: brand.defaultLanguages, postingSlots: brand.postingSlots, logoAssetId: brand.logoAssetId,
+          }} />
+          <h3 className="pt-2 text-sm font-semibold">HomeStory</h3>
+          <BrandForm business="homestory" brand={{
+            name: hsBrand.name, handle: hsBrand.handle, bookingUrl: hsBrand.bookingUrl, address: hsBrand.address, tone: hsBrand.tone, forbiddenClaims: hsBrand.forbiddenClaims,
+            colors: hsBrand.colors, ctas: hsBrand.ctas, hashtags: hsBrand.hashtags, defaultLanguages: hsBrand.defaultLanguages, postingSlots: hsBrand.postingSlots, logoAssetId: hsBrand.logoAssetId,
           }} />
         </section>
       )}

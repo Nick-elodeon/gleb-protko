@@ -16,6 +16,8 @@ const schema = z.object({
 
   // AI
   ANTHROPIC_API_KEY: z.string().optional(),
+  /** Fallback for the Gemini key (wave 5); the owner normally enters it on «ИИ и бюджет» (stored encrypted). */
+  GEMINI_API_KEY: z.string().optional(),
   ANTHROPIC_MODEL: z.string().default("claude-sonnet-5-5"),
   ANTHROPIC_MODEL_FAST: z.string().default("claude-haiku-5-5"),
   // Speech-to-text for voice notes / video (OpenAI-compatible or ElevenLabs)

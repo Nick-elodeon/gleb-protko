@@ -56,6 +56,16 @@ export const aiRuns = pgTable("ai_runs", {
   createdBy: text("created_by"),
   createdAt: ts("created_at").notNull().defaultNow(),
   finishedAt: ts("finished_at"),
+  // ---- wave 5 (package A): providers. Rows before wave 5 are Anthropic text calls.
+  provider: text("provider").$type<AiProvider>().notNull().default("anthropic"),
+  /** text | image | audio */
+  modality: text("modality").$type<AiModality>().notNull().default("text"),
+  /** Product feature for spend by feature (content-core `AiFeature`: carousel, image, plan, ads…). */
+  feature: text("feature"),
+  /** Billable units besides tokens: { images, audioSeconds }. */
+  units: jsonb("units").$type<AiUnits>(),
+  /** Worst-case estimate reserved while the call runs (counted in the budget until `cost_cents` is written). */
+  reservedCents: numeric("reserved_cents", { precision: 10, scale: 4, mode: "number" }),
 }, (t) => [
   uniqueIndex("ai_runs_idem_idx").on(t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
   index("ai_runs_agent_idx").on(t.agentKey, t.createdAt),
@@ -66,6 +76,10 @@ export const aiRuns = pgTable("ai_runs", {
 export type AiRun = typeof aiRuns.$inferSelect;
 
 export type AgentModelTier = "fast" | "main";
+export const AI_PROVIDERS = ["anthropic", "gemini"] as const;
+export type AiProvider = (typeof AI_PROVIDERS)[number];
+export type AiModality = "text" | "image" | "audio";
+export type AiUnits = { images?: number; audioSeconds?: number };
 
 export const agentSettings = pgTable("agent_settings", {
   agentKey: text("agent_key").primaryKey(),
@@ -96,6 +110,21 @@ export const aiConfig = pgTable("ai_config", {
   alertPercent: smallint("alert_percent").notNull().default(80),
   /** `ai.allow_special_category` (privacy R4). Off; the gateway still blocks C3 without per-client consent. */
   allowSpecialCategory: boolean("allow_special_category").notNull().default(false),
+  // ---- wave 5 (package A): Gemini (images, voice, JSON text). Same storage rules as the Anthropic key (C4).
+  geminiKeyCipher: text("gemini_key_cipher"),
+  geminiKeyKid: text("gemini_key_kid"),
+  geminiKeyHint: text("gemini_key_hint"),
+  geminiKeySetBy: uuid("gemini_key_set_by"),
+  geminiKeySetAt: ts("gemini_key_set_at"),
+  geminiTextModel: text("gemini_text_model").notNull().default("gemini-3.8-flash"),
+  geminiImageModel: text("gemini_image_model").notNull().default("gemini-3.1-flash-lite-image"),
+  geminiAudioModel: text("gemini_audio_model").notNull().default("gemini-3.8-flash"),
+  /** Generated images per post (carousel). */
+  maxImagesPerPost: smallint("max_images_per_post").notNull().default(4),
+  /** Generated images per day (Riga), all posts. */
+  maxImagesPerDay: smallint("max_images_per_day").notNull().default(20),
+  /** Voice transcriptions per hour. */
+  maxVoicePerHour: smallint("max_voice_per_hour").notNull().default(20),
   updatedBy: uuid("updated_by"),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });

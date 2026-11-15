@@ -22,6 +22,8 @@ export const ACTIONS = [
   "approval.decide", "rule.level.change", "automation.pause",
   "ai.settings", "integration.manage", "user.manage", "role.change",
   "data.export", "client.delete", "audit.read",
+  // wave 5 (package A, SOCIAL-ASSIST-PORT §4.7): content, ads, SEO. Packages append new actions at the end of this group.
+  "content.write", "content.publish", "content.lesson", "content.connect", "ads.read", "ads.analyze", "seo.run",
   ...NAV_ITEMS.map((n) => `nav.${n}` as const),
 ] as const;
 export type Action = (typeof ACTIONS)[number];
@@ -76,6 +78,21 @@ export const MATRIX: Record<Action, Record<Role, Rule>> = {
   "data.export": { owner: true, manager: (s) => s.flags.export, staff: false, viewer: false },
   "client.delete": { owner: true, manager: false, staff: false, viewer: false },
   "audit.read": { owner: true, manager: true, staff: false, viewer: false },
+  // ---- wave 5: content (posts, versions, plan, library, brand kit, trends), publishing, lessons, connections, ads, SEO
+  /** Create/edit content drafts, ideas, tags, brand knowledge; run content agents. SMM — yes. */
+  "content.write": { owner: true, manager: true, staff: smm, viewer: false },
+  /** Publish past the «Решения» card / retry an `unknown` delivery / manual export as published. Owner only. */
+  "content.publish": { owner: true, manager: false, staff: false, viewer: false },
+  /** Activate / archive design and ads lessons (`content.lesson`). Owner only. */
+  "content.lesson": { owner: true, manager: false, staff: false, viewer: false },
+  /** Connect / revoke social accounts (tokens, C4). Owner only, step-up in the action. */
+  "content.connect": { owner: true, manager: false, staff: false, viewer: false },
+  /** Ads reports (money): owner and managers. */
+  "ads.read": { owner: true, manager: true, staff: false, viewer: false },
+  /** Start an ads analysis (spends AI budget). */
+  "ads.analyze": { owner: true, manager: true, staff: false, viewer: false },
+  /** Start an SEO audit (fetches the site through safeFetch). */
+  "seo.run": { owner: true, manager: true, staff: smm, viewer: false },
   // ---- menu (SPEC §1.2); business-specific items disappear in single-business mode
   "nav.today": { owner: true, manager: true, staff: true, viewer: true },
   "nav.decisions": { owner: feature("nav.decisions"), manager: feature("nav.decisions"), staff: feature("nav.decisions"), viewer: feature("nav.decisions") },

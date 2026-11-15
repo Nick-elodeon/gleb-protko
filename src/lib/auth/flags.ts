@@ -10,7 +10,38 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   "nav.decisions": true,
   /** «Автопилот» in the menu (wave 2C). */
   "nav.autopilot": true,
+  // ---- wave 5 «Контент» (package A). Off until the package passes acceptance; the owner switches them one by one.
+  /** Studio v2: «Создать», carousel composition, versions, checks (B). */
+  "content.carousel": false,
+  /** Slide editor (layers v2), fonts, own photos modes, design lessons (C). */
+  "content.editor": false,
+  /** Content plan (D). */
+  "content.plan": false,
+  /** Library: favourites, tags (D). */
+  "content.library": false,
+  /** Trends, seasons, viral videos (D). */
+  "content.trends": false,
+  /** Brand knowledge and catalog (B/D). */
+  "content.knowledge": false,
+  /** Publication queue, deliveries, connections (E). */
+  "content.queue": false,
+  /** Video editor (V). */
+  "content.video": false,
+  /** Reels remix (V, deferred). */
+  "content.remix": false,
+  /** SEO audit (F). */
+  "content.seo": false,
+  /** Ads: ad level, verdicts, analysis, history (F). */
+  "ads.analysis": false,
+  /** Lessons shared between Polar and HomeStory (Q5: off). */
+  "content.shared_lessons": false,
 };
+
+/** Wave 5 content flags (all off by default) — for the owner's switch list and tests. */
+export const CONTENT_FLAGS = [
+  "content.carousel", "content.editor", "content.plan", "content.library", "content.trends", "content.knowledge",
+  "content.queue", "content.video", "content.remix", "content.seo", "ads.analysis", "content.shared_lessons",
+] as const;
 
 const TTL_MS = 60_000;
 const g = globalThis as unknown as { __gpFeatures?: { at: number; value: Record<string, boolean> } };

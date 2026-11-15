@@ -295,6 +295,13 @@ describe("can()", () => {
     "data.export": [true, false, false, false],
     "client.delete": [true, false, false, false],
     "audit.read": [true, true, false, false],
+    "content.write": [true, true, false, false],
+    "content.publish": [true, false, false, false],
+    "content.lesson": [true, false, false, false],
+    "content.connect": [true, false, false, false],
+    "ads.read": [true, true, false, false],
+    "ads.analyze": [true, true, false, false],
+    "seo.run": [true, true, false, false],
     "nav.today": [true, true, true, true],
     "nav.decisions": [false, false, false, false],
     "nav.inbox": [true, true, false, false],
@@ -442,7 +449,11 @@ describe("entity registry", () => {
     expect(await ent.loadEntity("task", "00000000-0000-4000-8000-000000000000")).toBeNull();
     expect(() => ent.entityHref("spaceship", "1")).toThrow(ent.UnknownEntityType);
     await expect(ent.loadEntity("spaceship", "1")).rejects.toThrow("Неизвестный тип");
-    expect(ent.entityTypes().sort()).toEqual(["approval", "asset", "booking", "campaign", "contact", "conversation", "deal", "feedback", "lab_item", "order", "pass", "payment", "post", "quote", "task"]);
+    expect(ent.entityTypes().sort()).toEqual([
+      "ads_analysis_run", "approval", "asset", "booking", "campaign", "contact", "content_idea", "conversation", "deal", "design_lesson", "feedback",
+      "knowledge_entry", "lab_item", "order", "pass", "payment", "plan_run", "post", "post_version", "publication_delivery", "quote",
+      "seo_audit_run", "social_connection", "task", "trend_card",
+    ]);
   });
 });
 

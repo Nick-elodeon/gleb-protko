@@ -6,6 +6,8 @@ export type { Approval, ApprovalCheck, ApprovalRisk, ApprovalStatus, ApprovalVia
 export const KNOWN_KINDS = [
   "post.publish", "quote.send", "discount", "campaign.send", "expense", "refund",
   "rule.level_change", "lab.hypotheses", "lab.launch", "lab.report", "lab.decision", "ai.apply", "outbox.send",
+  // wave 5 (package A)
+  "content.plan", "content.lesson", "content.connect", "ads.hypothesis",
 ] as const;
 /** Known kinds plus any `domain.action` string a later package introduces. */
 export type ApprovalKind = (typeof KNOWN_KINDS)[number] | `${string}.${string}`;

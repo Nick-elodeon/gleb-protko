@@ -120,3 +120,29 @@ export const BOTTOM_BAR: Record<BarKey, (NavItemId | "camera")[]> = {
   smm: ["today", "marketing", "decisions", "tasks"],
   viewer: ["today", "decisions", "tasks"],
 };
+
+// ---- wave 5 «Контент» (package A owns these lists; packages B/D/E/F/V append their tab at the END, with a feature flag).
+/** A tab that appears only when its feature flag (`src/lib/auth/flags.ts`) is on. No flag = always visible. */
+export type FlaggedTab = { href: string; label: string; flag?: string; match?: string[] };
+/** Tabs of «Маркетинг → Контент» (SOCIAL-ASSIST-PORT §4.8). Existing URLs first, in the agreed order. */
+export const CONTENT_TABS: FlaggedTab[] = [
+  { href: "/content/studio", label: "Студия" },
+  { href: "/content/plan", label: "План", flag: "content.plan" },
+  { href: "/content/library", label: "Библиотека", flag: "content.library" },
+  { href: "/content/trends", label: "Тренды", flag: "content.trends" },
+  { href: "/content/video", label: "Видео", flag: "content.video" },
+  { href: "/content/queue", label: "Очередь", flag: "content.queue" },
+  { href: "/content/approvals", label: "Согласования" },
+  { href: "/content/calendar", label: "Календарь" },
+  { href: "/content/knowledge", label: "Знания бренда", flag: "content.knowledge" },
+  { href: "/content/seo", label: "SEO", flag: "content.seo" },
+];
+/** Tabs of «Маркетинг → Реклама» (package F builds the pages; `/ads` exists). */
+export const ADS_TABS: FlaggedTab[] = [
+  { href: "/ads", label: "Обзор" },
+  { href: "/ads/ads", label: "Объявления", flag: "ads.analysis" },
+  { href: "/ads/analysis", label: "Анализ", flag: "ads.analysis" },
+  { href: "/ads/history", label: "История", flag: "ads.analysis" },
+];
+export const visibleTabs = (tabs: FlaggedTab[], features: Record<string, boolean> | undefined): FlaggedTab[] =>
+  tabs.filter((t) => !t.flag || features?.[t.flag] === true);

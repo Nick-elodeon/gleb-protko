@@ -21,8 +21,13 @@ export type UntrustedText = { source: string; text: string };
 export type ContextPack = {
   facts: Record<string, unknown>;
   untrusted?: UntrustedText[];
-  /** Images allowed for the model (`visibility=public` assets only), already loaded. */
+  /** Images allowed for the model (`visibility=public` assets only), already loaded. Anthropic only. */
   images?: Buffer[];
+  /**
+   * Wave 5: images as asset ids — the gateway loads them and refuses the run (`asset_class` → manual step) unless every
+   * asset is `visibility=public`, `data_class` C0/C1, not deleted. Preferred over `images`; required for Gemini.
+   */
+  imageAssetIds?: string[];
   /** Contacts this run is about (`ai_runs.contact_ids`; `contacts.profile.no_ai` → manual only). */
   contactIds?: string[];
   /** Known names from the contact card: masked as `[PERSON_n]`. */
@@ -79,6 +84,14 @@ export type AgentDef<I = unknown, O = unknown> = {
   budgetHint?: BudgetHint;
   /** Model tier (overridable on «ИИ и бюджет»). */
   model?: "fast" | "main";
+  /**
+   * Wave 5: provider of the agent (default "anthropic"). "gemini" — the same forced-JSON contract through Gemini
+   * (model from «ИИ и бюджет» → Gemini → «Модель текста»). Images and audio are not agents: `generateImage` /
+   * `transcribeAudio` from `@/lib/ai`.
+   */
+  provider?: "anthropic" | "gemini";
+  /** Wave 5: spend by feature (content-core `AiFeature`: carousel, revision, plan, ads, montage…). */
+  feature?: string;
   /** Agent-specific system instructions. */
   instructions?: string;
   /** Reads untrusted text → gets no write tools (reader ≠ executor). Set automatically when `untrusted` is non-empty. */

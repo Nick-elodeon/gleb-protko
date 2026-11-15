@@ -71,6 +71,13 @@
       "when": 1794772318544,
       "tag": "0009_wave4",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1794782761220,
+      "tag": "0010_content_foundation",
+      "breakpoints": true
     }
   ]
 }

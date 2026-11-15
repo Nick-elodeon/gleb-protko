@@ -283,3 +283,8 @@ registerEntity(labItemEntityDef);
 // Wave 4 (4B): the feedback card (history, comments, chips). entity-def.ts does not import this file.
 import { feedbackEntityDef } from "@/lib/feedback/entity-def";
 registerEntity(feedbackEntityDef);
+
+// Wave 5 (package A): content cards (idea, version, lesson, trend, plan run, delivery, connection, ads analysis, SEO run,
+// brand knowledge). entity-defs.ts does not import this file.
+import { CONTENT_ENTITY_DEFS } from "@/lib/content/entity-defs";
+for (const d of CONTENT_ENTITY_DEFS) registerEntity(d);

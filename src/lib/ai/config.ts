@@ -5,17 +5,21 @@
  * environment still works as a fallback (servers configured before wave 3).
  */
 import { createHash } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { eq, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { AgentSetting, AiConfig } from "../db/schema";
 import { encrypt, decrypt } from "../crypto";
 import { env } from "../env";
 import { withTx, mutate, type Actor } from "../mutate";
 import { resetModelClient } from "./client";
+import type { Provider } from "./pricing";
 
 export const DEFAULT_CONFIG: Omit<AiConfig, "updatedAt"> & { updatedAt: Date | null } = {
   id: 1, keyCipher: null, keyKid: null, keyHint: null, keySetBy: null, keySetAt: null, paused: false,
   monthlyCents: 2000, alertPercent: 80, allowSpecialCategory: false, updatedBy: null, updatedAt: null,
+  geminiKeyCipher: null, geminiKeyKid: null, geminiKeyHint: null, geminiKeySetBy: null, geminiKeySetAt: null,
+  geminiTextModel: "gemini-3.8-flash", geminiImageModel: "gemini-3.1-flash-lite-image", geminiAudioModel: "gemini-3.8-flash",
+  maxImagesPerPost: 4, maxImagesPerDay: 20, maxVoicePerHour: 20,
 };
 
 /** Fingerprint of the encryption key (not of the API key). */
@@ -72,6 +76,75 @@ export async function clearApiKey(actor: Actor): Promise<void> {
   await upsertConfig({ keyCipher: null, keyKid: null, keyHint: null, keySetBy: actorUser(actor), keySetAt: new Date(), updatedBy: actorUser(actor) });
   resetModelClient();
   await withTx((tx) => mutate(tx, { entityType: "ai_config", entityId: "1", actor, changes: { apiKey: [before.keyHint ? `…${before.keyHint}` : null, null] } }));
+}
+
+/** Key of any provider (Anthropic: `resolveApiKey`; Gemini: stored, then `GEMINI_API_KEY`). */
+export async function resolveProviderKey(provider: Provider, cfg?: typeof DEFAULT_CONFIG): Promise<KeyState> {
+  const c = cfg ?? (await getAiConfig());
+  if (provider === "anthropic") return resolveApiKey(c);
+  const e = env().GEMINI_API_KEY;
+  if (c.geminiKeyCipher) {
+    try {
+      if (c.geminiKeyKid && c.geminiKeyKid !== currentKid()) throw new Error("kid");
+      return { key: decrypt(c.geminiKeyCipher), source: "settings", unreadable: false };
+    } catch {
+      return { key: e ?? null, source: e ? "env" : null, unreadable: true };
+    }
+  }
+  return { key: e ?? null, source: e ? "env" : null, unreadable: false };
+}
+
+/** Google AI Studio keys: «AIza» + 35 characters. */
+export const GEMINI_KEY_RE = /^AIza[0-9A-Za-z_-]{30,60}$/;
+
+/** Save the Gemini key (owner + step-up in the action). Same rules as the Anthropic key: encrypted, audit «…last4». */
+export async function setGeminiKey(raw: string, actor: Actor): Promise<{ hint: string }> {
+  const key = raw.trim();
+  if (!GEMINI_KEY_RE.test(key)) throw new Error("Это не похоже на ключ Gemini: он начинается с «AIza» (Google AI Studio → API keys).");
+  const hint = key.slice(-4);
+  const before = await getAiConfig();
+  await upsertConfig({ geminiKeyCipher: encrypt(key), geminiKeyKid: currentKid(), geminiKeyHint: hint, geminiKeySetBy: actorUser(actor), geminiKeySetAt: new Date(), updatedBy: actorUser(actor) });
+  await withTx((tx) => mutate(tx, { entityType: "ai_config", entityId: "1", actor, changes: { geminiKey: [before.geminiKeyHint ? `…${before.geminiKeyHint}` : null, `…${hint}`] } }));
+  return { hint };
+}
+
+export async function clearGeminiKey(actor: Actor): Promise<void> {
+  const before = await getAiConfig();
+  await upsertConfig({ geminiKeyCipher: null, geminiKeyKid: null, geminiKeyHint: null, geminiKeySetBy: actorUser(actor), geminiKeySetAt: new Date(), updatedBy: actorUser(actor) });
+  await withTx((tx) => mutate(tx, { entityType: "ai_config", entityId: "1", actor, changes: { geminiKey: [before.geminiKeyHint ? `…${before.geminiKeyHint}` : null, null] } }));
+}
+
+export type GeminiSettingsPatch = {
+  geminiTextModel?: string; geminiImageModel?: string; geminiAudioModel?: string;
+  maxImagesPerPost?: number; maxImagesPerDay?: number; maxVoicePerHour?: number;
+};
+const GEMINI_MODEL_RE = /^gemini-[a-z0-9][a-z0-9.\-]{1,60}$/;
+
+/** Models and limits of Gemini (owner). */
+export async function updateGeminiSettings(patch: GeminiSettingsPatch, actor: Actor): Promise<void> {
+  const before = await getAiConfig();
+  const clean: GeminiSettingsPatch = {};
+  for (const k of ["geminiTextModel", "geminiImageModel", "geminiAudioModel"] as const) {
+    const v = patch[k];
+    if (v === undefined) continue;
+    const m = v.trim();
+    if (!GEMINI_MODEL_RE.test(m)) throw new Error("Модель Gemini — имя вида «gemini-3.1-flash-lite-image».");
+    clean[k] = m;
+  }
+  const lim = (k: "maxImagesPerPost" | "maxImagesPerDay" | "maxVoicePerHour", max: number, label: string) => {
+    const v = patch[k];
+    if (v === undefined) return;
+    if (!Number.isInteger(v) || v < 0 || v > max) throw new Error(`${label} — целое число от 0 до ${max}.`);
+    clean[k] = v;
+  };
+  lim("maxImagesPerPost", 20, "Картинок на пост");
+  lim("maxImagesPerDay", 500, "Картинок в день");
+  lim("maxVoicePerHour", 200, "Голосовых в час");
+  if (!Object.keys(clean).length) return;
+  await upsertConfig({ ...clean, updatedBy: actorUser(actor) });
+  const changes: Record<string, [unknown, unknown]> = {};
+  for (const [k, v] of Object.entries(clean)) if ((before as Record<string, unknown>)[k] !== v) changes[k] = [(before as Record<string, unknown>)[k], v];
+  if (Object.keys(changes).length) await withTx((tx) => mutate(tx, { entityType: "ai_config", entityId: "1", actor, changes }));
 }
 
 export async function updateAiConfig(patch: { paused?: boolean; monthlyCents?: number; alertPercent?: number }, actor: Actor): Promise<void> {
@@ -140,19 +213,48 @@ export type AiStatus = {
   usedPercent: number;
   /** Ready to call a model right now (key, not paused, budget left). */
   ready: boolean;
+  /** Wave 5: the second provider (images, voice, JSON text). The fields above are about Anthropic. */
+  gemini?: GeminiStatus;
+};
+
+export type GeminiStatus = {
+  connected: boolean; source: KeySource; hint: string | null; unreadable: boolean; keySetAt: string | null;
+  textModel: string; imageModel: string; audioModel: string;
+  maxImagesPerPost: number; maxImagesPerDay: number; maxVoicePerHour: number;
+  imagesToday: number; spentMonthCents: number;
 };
 
 export async function aiStatus(now = new Date()): Promise<AiStatus> {
   const cfg = await getAiConfig();
   const k = await resolveApiKey(cfg);
   const { month, today } = await spentCents(now);
+  const gk = await resolveProviderKey("gemini", cfg);
+  const g = await providerUsage(now);
   const usedPercent = cfg.monthlyCents > 0 ? Math.round((month / cfg.monthlyCents) * 1000) / 10 : month > 0 ? 100 : 0;
   return {
     connected: !!k.key, source: k.source, hint: k.source === "settings" ? cfg.keyHint : k.key ? k.key.slice(-4) : null, unreadable: k.unreadable,
     paused: cfg.paused, monthlyCents: cfg.monthlyCents, alertPercent: cfg.alertPercent,
     spentMonthCents: month, spentTodayCents: today, usedPercent,
     ready: !!k.key && !cfg.paused && month < cfg.monthlyCents,
+    gemini: {
+      connected: !!gk.key, source: gk.source, hint: gk.source === "settings" ? cfg.geminiKeyHint : gk.key ? gk.key.slice(-4) : null, unreadable: gk.unreadable,
+      keySetAt: cfg.geminiKeySetAt ? cfg.geminiKeySetAt.toISOString() : null,
+      textModel: cfg.geminiTextModel, imageModel: cfg.geminiImageModel, audioModel: cfg.geminiAudioModel,
+      maxImagesPerPost: cfg.maxImagesPerPost, maxImagesPerDay: cfg.maxImagesPerDay, maxVoicePerHour: cfg.maxVoicePerHour,
+      imagesToday: g.imagesToday, spentMonthCents: g.geminiMonthCents,
+    },
   };
+}
+
+/** Gemini spend this month and images generated today (Riga). */
+export async function providerUsage(now = new Date()): Promise<{ imagesToday: number; geminiMonthCents: number }> {
+  const { monthStart, dayStart, tz } = rigaStarts(now);
+  const rows = (await db().execute(sql`
+    select
+      coalesce(sum(coalesce((units->>'images')::int, 0)) filter (where modality = 'image' and status in ('succeeded', 'running') and created_at >= (${dayStart}::date)::timestamp at time zone ${tz}), 0)::int as images,
+      coalesce(sum(cost_cents), 0)::float8 as cents
+    from ai_runs where mode = 'ai' and provider = 'gemini' and created_at >= (${monthStart}::date)::timestamp at time zone ${tz}`)) as unknown as { images: number; cents: number }[];
+  return { imagesToday: Number(rows[0]?.images ?? 0), geminiMonthCents: Number(rows[0]?.cents ?? 0) };
 }
 
 /** Can a model be called right now? (for UI: «Пусть сделает ИИ», AISuggestion). */
@@ -161,20 +263,33 @@ export async function aiReady(): Promise<boolean> {
 }
 
 /** Riga month / day boundaries. */
-function rigaStarts(now: Date) {
+export function rigaStarts(now: Date) {
   const tz = env().TZ_BUSINESS;
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
   return { monthStart: `${parts.slice(0, 7)}-01`, dayStart: parts, tz };
 }
 
-/** Money spent on model calls (succeeded and failed calls both cost). */
-export async function spentCents(now = new Date(), agentKey?: string): Promise<{ month: number; today: number }> {
+/** How long a reservation of a running call counts (a crashed process must not hold the budget forever). */
+export const RESERVATION_TTL_MINUTES = 15;
+
+type Exec = { execute: (q: SQL) => PromiseLike<unknown> };
+
+/**
+ * Money spent on model calls (succeeded and failed calls both cost) plus the reservations of calls that are running
+ * right now (wave 5: the worst-case estimate is reserved before the request, so parallel calls cannot overspend).
+ */
+export async function spentCents(now = new Date(), agentKey?: string, exec?: Exec): Promise<{ month: number; today: number }> {
   const { monthStart, dayStart, tz } = rigaStarts(now);
-  const rows = (await db().execute(sql`
+  const x = exec ?? db();
+  const rows = (await x.execute(sql`
+    with r as (
+      select created_at, coalesce(cost_cents,
+        case when status in ('queued', 'running') and created_at > now() - make_interval(mins => ${RESERVATION_TTL_MINUTES}) then reserved_cents end) as c
+      from ai_runs where mode = 'ai' ${agentKey ? sql`and agent_key = ${agentKey}` : sql``}
+        and created_at >= (${monthStart}::date)::timestamp at time zone ${tz})
     select
-      coalesce(sum(cost_cents) filter (where created_at >= (${monthStart}::date)::timestamp at time zone ${tz}), 0)::float8 as month,
-      coalesce(sum(cost_cents) filter (where created_at >= (${dayStart}::date)::timestamp at time zone ${tz}), 0)::float8 as today
-    from ai_runs where mode = 'ai' and cost_cents is not null ${agentKey ? sql`and agent_key = ${agentKey}` : sql``}
-      and created_at >= (${monthStart}::date)::timestamp at time zone ${tz}`)) as unknown as { month: number; today: number }[];
+      coalesce(sum(c), 0)::float8 as month,
+      coalesce(sum(c) filter (where created_at >= (${dayStart}::date)::timestamp at time zone ${tz}), 0)::float8 as today
+    from r where c is not null`)) as unknown as { month: number; today: number }[];
   return { month: Number(rows[0]?.month ?? 0), today: Number(rows[0]?.today ?? 0) };
 }

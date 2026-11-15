@@ -8,6 +8,12 @@ import { LEGACY_AGENTS } from "./legacy";
 import { REFUSAL_TEXT } from "./gateway";
 import "./agents";
 
+/** Wave 5: Gemini calls that are not `defineAgent` agents (generateImage / transcribeAudio) — switch and limit work the same. */
+export const GEMINI_AGENTS = [
+  { key: "slide_image", title: "Картинки для слайдов (Gemini)", purpose: "Рисует фон или иллюстрацию слайда по описанию; фото людей и клиентов не получает.", model: "main" as const },
+  { key: "voice_transcriber", title: "Расшифровка голоса (Gemini)", purpose: "Переводит голосовую заметку в текст для студии.", model: "fast" as const },
+];
+
 export type AgentRow = {
   key: string; title: string; purpose: string; defaultModel: "fast" | "main";
   enabled: boolean; model: "fast" | "main"; monthlyCents: number | null; extraInstructions: string | null;
@@ -38,6 +44,7 @@ export async function aiDashboard(now = new Date()): Promise<{ agents: AgentRow[
   const settings = await allAgentSettings();
   const defs = [
     ...LEGACY_AGENTS.map((a) => ({ key: a.key, title: a.title, purpose: a.purpose, model: a.model })),
+    ...GEMINI_AGENTS,
     ...allAgents().filter((a) => !a.key.startsWith("t_")).map((a) => ({ key: a.key, title: a.title, purpose: a.purpose, model: a.model ?? "fast" as const })),
   ];
   const seen = new Set<string>();

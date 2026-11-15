@@ -98,6 +98,24 @@ export type DomainEvents = {
   // ---- wave 4C (consents and health). Payloads never carry health answers.
   "waiver.signed": { waiverId: string; result: "ok" | "needs_review" | "blocked" };
   "booking.requested": { contactId: string; taskId: string };
+  // ---- wave 5 «Контент» (package A contract, requests-w5.md §6). Entity = the object; payloads never carry tokens,
+  // C3 data or image bytes. An event is emitted only once its consumer exists (D-03).
+  /** B/C: a new post version (ai | edit | manual | revert). */
+  "post.version_created": { postId: string; version: number; source: "ai" | "edit" | "manual" | "revert" };
+  /** E: `post.publish` approved → the consumer creates `publication_deliveries`. */
+  "post.approved": { postId: string; version: number; channels: string[]; format: "feed" | "story"; when: string };
+  /** E: a delivery changed status (`unknown` is final until a person decides). */
+  "delivery.status_changed": { deliveryId: string; postId: string; from: string; to: string };
+  /** D: a plan run finished (AI or manual). */
+  "content.plan_ready": { planRunId: string; ideas: number; mode: "ai" | "manual" };
+  /** C/F: ≥3 similar signals → a lesson candidate (consumer requests `content.lesson`). */
+  "content.lesson_candidate": { lessonId: string; area: string; signals: number };
+  /** E: an account was connected / revoked / broke. */
+  "social.connection_changed": { connectionId: string; channel: string; status: string };
+  /** F: ads analysis finished → hypotheses for the lab. */
+  "ads.analysis_finished": { runId: string; hypotheses: number; mode: "ai" | "rules" };
+  /** F: SEO audit finished. */
+  "seo.audit_finished": { runId: string; score: number | null; findings: number };
 };
 export type DomainEventName = keyof DomainEvents;
 

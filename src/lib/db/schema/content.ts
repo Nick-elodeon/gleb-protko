@@ -34,6 +34,20 @@ export const posts = pgTable("posts", {
   telegramChatId: text("telegram_chat_id"),
   telegramMessageId: integer("telegram_message_id"),
   hypothesisId: uuid("hypothesis_id"),
+  // ---- wave 5 (package A, migration 0010_content_foundation): carousel composition, versions, plan link, checks.
+  /** Composition v2 (content-core `CarouselComposition`: slides, roles, visual strategy, provenance). Null for old posts (`frames`). */
+  composition: jsonb("composition").$type<Record<string, unknown>>(),
+  /** Goal preset (content-core `STYLE_PRESET_IDS`: auto, sale, brand, education…). */
+  preset: text("preset"),
+  /** Where the post came from: style | occasion | trend | niche | best | plan | manual. */
+  origin: text("origin"),
+  /** Current `post_versions.version`; 0 = no versions yet (posts before wave 5). */
+  currentVersion: integer("current_version").notNull().default(0),
+  ideaId: uuid("idea_id"),
+  /** Last quality report (content-core `QualityReport` + GP checks). */
+  quality: jsonb("quality").$type<Record<string, unknown>>(),
+  /** Design lessons applied to this post (ids + rule text at generation time). */
+  lessonSnapshot: jsonb("lesson_snapshot").$type<Record<string, unknown>>(),
   createdBy: uuid("created_by"),
   approvedBy: uuid("approved_by"),
   createdAt: ts("created_at").notNull().defaultNow(),
@@ -72,7 +86,21 @@ export const contentIdeas = pgTable("content_ideas", {
   cta: text("cta").notNull().default(""),
   used: boolean("used").notNull().default(false),
   createdAt: ts("created_at").notNull().defaultNow(),
-});
+  // ---- wave 5 (package A): the content plan. Old rows keep `used`; migration maps used → status 'done'.
+  /** null = not assigned to a business yet (ideas before wave 5). */
+  business: businessEnum("business"),
+  status: text("status").$type<ContentIdeaStatus>().notNull().default("new"),
+  /** Target day of the idea (plan grid). */
+  plannedAt: ts("planned_at"),
+  details: jsonb("details").$type<Record<string, unknown>>().notNull().default({}),
+  /** manual | plan | trend | occasion | lab | bot */
+  source: text("source").notNull().default("manual"),
+  postId: uuid("post_id"),
+  planRunId: uuid("plan_run_id"),
+  updatedAt: ts("updated_at"),
+}, (t) => [index("content_ideas_plan_idx").on(t.business, t.plannedAt)]);
+export const CONTENT_IDEA_STATUSES = ["new", "planned", "in_work", "done", "dropped"] as const;
+export type ContentIdeaStatus = (typeof CONTENT_IDEA_STATUSES)[number];
 
 export type Segment = { tags?: string[]; inactiveDays?: number; minVisits?: number; hasOrderKind?: "cleaning" | "sewing"; language?: Lang; /** marks seeded demo data */ demo?: boolean };
 

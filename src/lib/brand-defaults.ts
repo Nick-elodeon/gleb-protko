@@ -1,6 +1,13 @@
 import type { Brand } from "./db/schema";
 
+/** Wave 5 brand-kit fields (package A): empty until the owner fills «Знания бренда» (package B). */
+const KIT_DEFAULTS = {
+  websiteUrl: null, locale: "lv", typography: {}, kitAssets: {}, kitRules: "", about: "", nicheKeywords: [] as string[],
+  trendGeo: "LV", competitors: [] as string[], shareDesign: false,
+} satisfies Partial<Brand>;
+
 export const DEFAULT_BRAND: Omit<Brand, "updatedAt"> = {
+  ...KIT_DEFAULTS,
   id: 1,
   name: "Polar Recovery Club",
   handle: "@polar_recovery_club",
@@ -34,6 +41,8 @@ export const DEFAULT_BRAND: Omit<Brand, "updatedAt"> = {
 
 /** HomeStory brand kit (row id = 2). Prices are never invented by AI: none are given here. */
 export const HOMESTORY_BRAND: Omit<Brand, "updatedAt"> = {
+  ...KIT_DEFAULTS,
+  websiteUrl: "https://homestory-riga.com/ru/",
   id: 2,
   name: "HomeStory",
   handle: "@homestory_riga",

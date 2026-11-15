@@ -202,9 +202,13 @@ async function execute<I, O>(def: AgentDef<I, O>, entity: AgentEntity, input: I,
 
   let raw: unknown;
   try {
-    const images = (ctx.images ?? []).slice(0, 4);
+    const gemini = def.provider === "gemini";
+    // Gemini gets images only as checked asset references; raw buffers would bypass the class check.
+    if (gemini && ctx.images?.length) throw new AiUnavailable("asset_class");
+    const images = gemini ? [] : (ctx.images ?? []).slice(0, 4);
     const { message } = await callModel({
       agentKey: def.key, agentVersion: def.version, tier: def.model ?? "fast",
+      provider: def.provider, feature: def.feature, imageAssetIds: ctx.imageAssetIds?.slice(0, 4),
       system: [BASE_RULES, def.instructions ?? ""].filter(Boolean).join("\n\n"),
       messages: [{
         role: "user",

@@ -39,7 +39,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 async function postVersion(id: string) {
   if (!UUID.test(id)) return null;
   const [p] = await db().select().from(schema.posts).where(eq(schema.posts.id, id));
-  return p ? hash([p.caption, p.hashtags, p.outputAssetIds, p.coverAssetId, p.format, p.language]) : null;
+  if (!p) return null;
+  // Wave 5: a post with versions is also fingerprinted by its version and composition (SOCIAL-ASSIST-PORT §4.4). Posts
+  // without versions keep the wave 2 fingerprint, so approvals that already wait do not turn «Устарел» after the migration.
+  const base = [p.caption, p.hashtags, p.outputAssetIds, p.coverAssetId, p.format, p.language];
+  return hash(p.currentVersion > 0 ? [...base, p.currentVersion, p.composition] : base);
 }
 async function quoteVersion(id: string) {
   if (!UUID.test(id)) return null;
@@ -93,3 +97,8 @@ registerKind("outbox.send", { label: "Сообщение клиенту", primar
 // kinds.ts does not import this registry (no cycle).
 import { LAB_KINDS } from "@/lib/lab/kinds";
 for (const [k, spec] of Object.entries(LAB_KINDS)) registerKind(k, spec);
+
+// Wave 5 (package A): content kinds (`content.plan`, `content.lesson`, `content.connect`, `ads.hypothesis`).
+// kinds.ts does not import this registry (no cycle). Packages add `run` in src/lib/content/kinds.ts.
+import { CONTENT_KINDS } from "@/lib/content/kinds";
+for (const [k, spec] of Object.entries(CONTENT_KINDS)) registerKind(k, spec);

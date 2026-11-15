@@ -28,3 +28,11 @@ export {
   describeImage, generatePost, summarizeWeek, validateGenerated, fallbackGenerated, brandSystemPrompt, imageForClaude, GeneratedSchema,
 } from "./legacy";
 export type { Generated, GenerateInput } from "./legacy";
+
+// Wave 5 (package A, docs/council/requests-w5.md §1): the second provider. Images and voice go only through these
+// functions; text agents choose Gemini with `defineAgent({ provider: "gemini", … })`. Refusals throw `AiUnavailable`
+// (reason: no_key | paused | budget | agent_budget | disabled | depth | special_category | no_ai_contact | asset_class |
+// image_limit | voice_limit) — the caller offers the manual path (own photo, typing).
+export { generateImage, transcribeAudio, imageAllowance, AiUnavailable, REFUSAL_TEXT, AI_ASSET_CLASSES } from "./gateway";
+export type { GenerateImageCall, GenerateImageResult, GeneratedImage, TranscribeAudioCall, TranscribeAudioResult, RefusalReason } from "./gateway";
+export type { GeminiStatus } from "./config";

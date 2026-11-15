@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { userActor } from "@/lib/mutate";
-import { setApiKey, clearApiKey, updateAiConfig, updateAgentSetting } from "@/lib/ai/config";
+import { setApiKey, clearApiKey, updateAiConfig, updateAgentSetting, setGeminiKey, clearGeminiKey, updateGeminiSettings } from "@/lib/ai/config";
 import { requireStepUp, StepUpRequired } from "@/lib/auth/totp";
 
 export type SettingsResult = { ok: true; message?: string } | { ok: false; error: string; stepUp?: boolean };
@@ -59,5 +59,29 @@ export async function updateAgentAction(key: string, patch: { enabled?: boolean;
       extraInstructions: patch.extraInstructions,
     }, a);
     return "Сохранено";
+  });
+}
+
+// ---- wave 5 (package A): Gemini — the same rules as the Anthropic key (owner, step-up, never returned).
+
+export async function saveGeminiKeyAction(key: string): Promise<SettingsResult> {
+  return run(async () => { const a = await owner({ stepUp: true }); const { hint } = await setGeminiKey(key, a); return `Ключ Gemini сохранён (…${hint})`; });
+}
+
+export async function clearGeminiKeyAction(): Promise<SettingsResult> {
+  return run(async () => { await clearGeminiKey(await owner({ stepUp: true })); return "Ключ Gemini удалён — картинки и голос делают люди"; });
+}
+
+export async function saveGeminiSettingsAction(patch: {
+  textModel?: string; imageModel?: string; audioModel?: string; maxImagesPerPost?: number; maxImagesPerDay?: number; maxVoicePerHour?: number;
+}): Promise<SettingsResult> {
+  return run(async () => {
+    const a = await owner();
+    const num = (v: unknown) => (v === undefined ? undefined : Number(v));
+    await updateGeminiSettings({
+      geminiTextModel: patch.textModel, geminiImageModel: patch.imageModel, geminiAudioModel: patch.audioModel,
+      maxImagesPerPost: num(patch.maxImagesPerPost), maxImagesPerDay: num(patch.maxImagesPerDay), maxVoicePerHour: num(patch.maxVoicePerHour),
+    }, a);
+    return "Настройки Gemini сохранены";
   });
 }

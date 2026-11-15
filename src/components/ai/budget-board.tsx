@@ -9,7 +9,11 @@ import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import type { AiStatus } from "@/lib/ai/config";
 import type { AgentRow, RecentRun } from "@/lib/ai/dashboard";
 import { useStepUp } from "@/components/security/step-up";
-import { saveKeyAction, clearKeyAction, setPauseAction, setBudgetAction, updateAgentAction, type SettingsResult } from "@/app/(app)/autopilot/ai/actions";
+import {
+  saveKeyAction, clearKeyAction, setPauseAction, setBudgetAction, updateAgentAction, saveGeminiKeyAction, clearGeminiKeyAction, saveGeminiSettingsAction,
+  type SettingsResult,
+} from "@/app/(app)/autopilot/ai/actions";
+import type { GeminiStatus } from "@/lib/ai/config";
 
 const eur = (cents: number) => {
   const v = cents / 100;
@@ -71,6 +75,8 @@ export function AiBudgetBoard({ canEdit, status, keySetAt, agents, recent }: {
         )}
         {stepUpDialog}
       </section>
+
+      {status.gemini && <GeminiSection g={status.gemini} canEdit={canEdit} pending={pending} act={act} />}
 
       <section aria-label="Расход" className="card space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
@@ -182,5 +188,64 @@ function AgentSettings({ a, pending, onSave }: { a: AgentRow; pending: boolean; 
       </div>
       <div className="md:col-span-3"><button type="submit" className="btn-primary min-h-[44px]" disabled={pending}>Сохранить</button></div>
     </form>
+  );
+}
+
+/** Wave 5: the second provider — images for slides, voice notes, JSON text. Key rules as for Anthropic. */
+function GeminiSection({ g, canEdit, pending, act }: {
+  g: GeminiStatus; canEdit: boolean; pending: boolean;
+  act: (p: Promise<SettingsResult> | (() => Promise<SettingsResult>), after?: () => void) => void;
+}) {
+  const [key, setKey] = useState("");
+  const [f, setF] = useState({
+    textModel: g.textModel, imageModel: g.imageModel, audioModel: g.audioModel,
+    maxImagesPerPost: String(g.maxImagesPerPost), maxImagesPerDay: String(g.maxImagesPerDay), maxVoicePerHour: String(g.maxVoicePerHour),
+  });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  return (
+    <section aria-label="Gemini" className="card space-y-3 p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-panel font-semibold text-ink">Ключ Gemini</h2>
+        {g.connected ? <StatusPill tone="done">Подключён</StatusPill> : <StatusPill tone="muted">Не подключён</StatusPill>}
+      </div>
+      <p className="text-[14px] text-muted">
+        {g.unreadable ? "Сохранённый ключ Gemini не читается (сменился секрет сервера) — введите его заново. "
+          : g.connected ? (g.source === "settings"
+            ? `Ключ …${g.hint ?? ""} хранится зашифрованным${g.keySetAt ? `, сохранён ${fmtAt(g.keySetAt)}` : ""}.`
+            : `Ключ …${g.hint ?? ""} задан в настройках сервера.`)
+          : "Нужен для картинок к слайдам и расшифровки голоса. Без ключа слайды делаются из своих фото, каталога и типографики, голос — текстом."}
+        {" "}Фото людей и клиентов (личные файлы) в Gemini не отправляются.
+      </p>
+      <p className="text-[14px] text-muted">Сегодня картинок: <b className="text-ink">{g.imagesToday}</b> из {g.maxImagesPerDay} · за месяц на Gemini: <b className="text-ink">{eur(g.spentMonthCents)}</b> (входит в общий лимит)</p>
+      {canEdit && (
+        <>
+          <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); act(() => saveGeminiKeyAction(key), () => setKey("")); }}>
+            <label htmlFor="gemini-key" className="sr-only">Новый ключ Gemini</label>
+            <input id="gemini-key" type="password" autoComplete="off" spellCheck={false} className="input max-w-[420px] flex-1" placeholder="AIza…" value={key} onChange={(e) => setKey(e.target.value)} />
+            <button type="submit" className="btn-primary min-h-[44px]" disabled={pending || key.trim().length < 20}>{g.source === "settings" ? "Заменить ключ" : "Сохранить ключ"}</button>
+            {g.source === "settings" && <button type="button" className="btn-danger min-h-[44px]" disabled={pending} onClick={() => act(() => clearGeminiKeyAction())}>Удалить ключ</button>}
+          </form>
+          <details className="rounded-[10px] bg-surface-sunken/50 p-3">
+            <summary className="min-h-[44px] cursor-pointer py-2 text-[15px] font-medium text-ink">Модели и лимиты</summary>
+            <form className="mt-2 grid gap-3 md:grid-cols-3" onSubmit={(e) => {
+              e.preventDefault();
+              act(saveGeminiSettingsAction({
+                textModel: f.textModel, imageModel: f.imageModel, audioModel: f.audioModel,
+                maxImagesPerPost: Number(f.maxImagesPerPost), maxImagesPerDay: Number(f.maxImagesPerDay), maxVoicePerHour: Number(f.maxVoicePerHour),
+              }));
+            }}>
+              <div><label htmlFor="g-img" className="label">Модель картинок</label><input id="g-img" className="input" spellCheck={false} value={f.imageModel} onChange={set("imageModel")} /></div>
+              <div><label htmlFor="g-txt" className="label">Модель текста</label><input id="g-txt" className="input" spellCheck={false} value={f.textModel} onChange={set("textModel")} /></div>
+              <div><label htmlFor="g-aud" className="label">Модель голоса</label><input id="g-aud" className="input" spellCheck={false} value={f.audioModel} onChange={set("audioModel")} /></div>
+              <div><label htmlFor="g-pp" className="label">Картинок на пост</label><input id="g-pp" inputMode="numeric" className="input" value={f.maxImagesPerPost} onChange={set("maxImagesPerPost")} /></div>
+              <div><label htmlFor="g-pd" className="label">Картинок в день</label><input id="g-pd" inputMode="numeric" className="input" value={f.maxImagesPerDay} onChange={set("maxImagesPerDay")} /></div>
+              <div><label htmlFor="g-vh" className="label">Голосовых в час</label><input id="g-vh" inputMode="numeric" className="input" value={f.maxVoicePerHour} onChange={set("maxVoicePerHour")} /></div>
+              <p className="text-caption text-muted md:col-span-3">Картинка стоит около 4 центов; перед запуском сумма резервируется из общего лимита. Неизвестная модель считается по самой дорогой цене.</p>
+              <div className="md:col-span-3"><button type="submit" className="btn-ghost min-h-[44px]" disabled={pending}>Сохранить</button></div>
+            </form>
+          </details>
+        </>
+      )}
+    </section>
   );
 }

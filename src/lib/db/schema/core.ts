@@ -73,6 +73,22 @@ export const brand = pgTable("brand", {
   ctas: jsonb("ctas").$type<Record<Lang, string>>().notNull(),
   hashtags: jsonb("hashtags").$type<string[]>().notNull().default([]),
   postingSlots: jsonb("posting_slots").$type<PostingSlot[]>().notNull().default([]),
+  // ---- wave 5 (package A): brand kit for content generation. Tone / forbidden claims above stay the source of truth.
+  websiteUrl: text("website_url"),
+  /** Main content language of the brand (lv | ru | en). */
+  locale: text("locale"),
+  /** { headingFont, bodyFont, titleScale… } — fonts from `brand_fonts` or the bundled OFL list. */
+  typography: jsonb("typography").$type<Record<string, unknown>>().notNull().default({}),
+  /** Extra kit assets: { logoLight?, logoDark?, patterns?: asset ids }. */
+  kitAssets: jsonb("kit_assets").$type<Record<string, unknown>>().notNull().default({}),
+  kitRules: text("kit_rules").notNull().default(""),
+  about: text("about").notNull().default(""),
+  nicheKeywords: jsonb("niche_keywords").$type<string[]>().notNull().default([]),
+  /** Google Trends geo, e.g. «LV». */
+  trendGeo: text("trend_geo").notNull().default("LV"),
+  competitors: jsonb("competitors").$type<string[]>().notNull().default([]),
+  /** Share design lessons with the other brand (Q5: off). */
+  shareDesign: boolean("share_design").notNull().default(false),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 

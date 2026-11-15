@@ -19,7 +19,9 @@ export async function openLinkPage(token: string, purpose: LinkPurpose | readonl
   const h = await headers();
   // Link previews (Telegram, WhatsApp) fetch the page too: they are not the client opening it.
   const ua = h.get("user-agent") ?? "";
-  const bot = /bot|crawler|spider|preview|facebookexternalhit|whatsapp|telegram|slack|discord/i.test(ua);
+  // Viber / Skype / LinkedIn / VK previews and browser prefetches (`Sec-Purpose: prefetch`) are not visits either.
+  const bot = /bot|crawler|spider|preview|facebookexternalhit|whatsapp|telegram|slack|discord|viber|skype|linkedin|vkshare|embedly|iframely|yandex/i.test(ua)
+    || /prefetch|prerender/i.test(`${h.get("sec-purpose") ?? ""} ${h.get("purpose") ?? ""} ${h.get("x-purpose") ?? ""}`);
   const view = opts.count === false || bot ? null : await recordView(r.link);
   return { ok: true, link: r.link, entity: r.entity, view, nonce: h.get("x-nonce") };
 }

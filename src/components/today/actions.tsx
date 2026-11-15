@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
-import { api } from "@/lib/api-client";
+import { api, ApiError } from "@/lib/api-client";
 import { useToast } from "@/components/ui/toast";
 import { Dialog } from "@/components/ui/dialog";
 import { useSubmit } from "@/components/crm/use-submit";
@@ -45,6 +45,8 @@ export function ArriveButton({ bookingId, name, className }: { bookingId: string
   const [sheet, setSheet] = useState<{ suggested: number | null; method: string } | null>(null);
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("cash");
+  /** Red questionnaire: the server refused; the text carries no health details. */
+  const [health, setHealth] = useState<string | null>(null);
   const go = (extra: Record<string, unknown> = {}) => run(async () => {
     try {
       const r = await api<ArriveRes>("/api/today/arrive", { method: "POST", body: { bookingId, ...extra } });
@@ -52,12 +54,20 @@ export function ArriveButton({ bookingId, name, className }: { bookingId: string
       setSheet(null);
       toast.ok(`${name}: пришёл${r.paymentCents ? `, оплата ${(r.paymentCents / 100).toFixed(2).replace(".", ",")} €` : ""}${r.suggestPass ? ". Второй визит за месяц: предложите абонемент" : ""}`);
       router.refresh();
-    } catch (e) { toast.error(e); }
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "health_blocked") { setSheet(null); setHealth(e.message); return; }
+      toast.error(e);
+    }
   });
   const cents = Math.round(Number(amount.replace(",", ".")) * 100);
   return (
     <>
       <button type="button" disabled={busy} className={clsx("btn-primary min-h-[44px] px-4 text-sm", className)} onClick={() => go()}>{busy ? "…" : "Пришёл"}</button>
+      <Dialog open={health !== null} onClose={() => setHealth(null)} title={`Анкета: ${name}`} description={health ?? ""}
+        footer={<><button className="btn-quiet" onClick={() => setHealth(null)}>Не отмечать</button>
+          <button className="btn-danger" disabled={busy} onClick={() => { setHealth(null); go({ confirmHealth: true }); }}>Допуск подтверждён, отметить «Пришёл»</button></>}>
+        <p className="text-sm text-muted">Подтверждение запишется в историю: кто и когда его дал. Подтвердить может владелец или менеджер с правом «Здоровье».</p>
+      </Dialog>
       <Dialog open={!!sheet} onClose={() => setSheet(null)} title={`Оплата: ${name}`} description="Сумма услуги неизвестна. Укажите, сколько заплатил гость: визит и оплата запишутся вместе."
         footer={<><button className="btn-quiet" onClick={() => setSheet(null)}>Отмена</button>
           <button className="btn-primary" disabled={busy || !(cents > 0)} onClick={() => go({ amountCents: cents, method })}>Принять и отметить</button></>}>

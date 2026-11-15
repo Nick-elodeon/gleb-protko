@@ -18,9 +18,11 @@ export type LightboxProps = {
   /** Called after a change on the server (tag, caption, delete, restore). */
   onChanged?: () => void;
   readOnly?: boolean;
+  /** «Показать клиенту» (заказ и КП, 4A): переключатель видимости файла на публичной странице. */
+  clientToggle?: boolean;
 };
 
-export function Lightbox({ items, index, onIndex, onClose, tags = [], onChanged, readOnly }: LightboxProps) {
+export function Lightbox({ items, index, onIndex, onClose, tags = [], onChanged, readOnly, clientToggle }: LightboxProps) {
   const toast = useToast();
   const a = items[index];
   const [label, setLabel] = useState(a?.label ?? "");
@@ -47,7 +49,7 @@ export function Lightbox({ items, index, onIndex, onClose, tags = [], onChanged,
 
   if (!a || typeof document === "undefined") return null;
 
-  async function save(p: { tag?: string | null; label?: string | null }) {
+  async function save(p: { tag?: string | null; label?: string | null; clientVisible?: boolean }) {
     try { await api(`/api/attachments/${a.id}`, { method: "PATCH", body: p }); onChanged?.(); toast.ok("Сохранено"); } catch (e) { toast.error(e); }
   }
   async function remove() {
@@ -95,6 +97,12 @@ export function Lightbox({ items, index, onIndex, onClose, tags = [], onChanged,
               onChange={(e) => setLabel(e.target.value)}
               onBlur={() => { if ((a.label ?? "") !== label.trim()) void save({ label: label.trim() || null }); }}
               onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
+            {clientToggle && isImg && (
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg border border-white/20 px-3 py-2">
+                <input type="checkbox" className="h-5 w-5" checked={!!a.clientVisible} onChange={(e) => void save({ clientVisible: e.target.checked })} />
+                <span><span className="font-semibold">Показать клиенту</span><span className="block text-xs text-white/60">Фото увидит клиент на странице статуса заказа по его ссылке.</span></span>
+              </label>
+            )}
             {tags.length > 0 && (
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Тег">
                 {tags.map((t) => (

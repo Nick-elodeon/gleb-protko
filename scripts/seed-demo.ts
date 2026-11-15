@@ -12,6 +12,8 @@ import { ymd } from "../src/lib/time";
 import { withTx, SYSTEM } from "../src/lib/mutate";
 import { createIdea, createExperiment } from "../src/lib/lab/experiments";
 import { seedDemoUsers, seedTaskTemplates } from "../src/lib/db/seeds";
+import { grantConsent, revokeAllMarketing } from "../src/lib/consent/service";
+import { createManual } from "../src/lib/feedback/service";
 
 if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO !== "1") {
   console.error("Refusing to seed demo data in production (set ALLOW_DEMO=1 to override).");
@@ -51,7 +53,7 @@ const PEOPLE: [string, string, "lv" | "ru" | "en", ("polar" | "homestory")[], st
 
 async function main() {
   const d = db();
-  await d.execute(sql`truncate contacts, conversations, messages, deals, orders, payments, quotes, passes, tasks, activities, reply_templates, campaigns, webhook_events, bookings, ad_insights_daily, task_checklist_items, comments, attachments, subscriptions, notifications, audit_log, domain_events, lab_items, lab_measurements, lab_reports, lab_bindings, ai_runs restart identity cascade`);
+  await d.execute(sql`truncate contacts, conversations, messages, deals, orders, payments, quotes, passes, tasks, activities, reply_templates, campaigns, webhook_events, bookings, ad_insights_daily, task_checklist_items, comments, attachments, subscriptions, notifications, audit_log, domain_events, lab_items, lab_measurements, lab_reports, lab_bindings, ai_runs, feedback, consent_records, waivers, client_links restart identity cascade`);
   const demoUsers = await seedDemoUsers();
   if (demoUsers.length) console.log(`✓ demo users: ${demoUsers.join(", ")}`);
   await seedTaskTemplates();
@@ -65,13 +67,37 @@ async function main() {
       name, phone, language, businesses, tags: [...tags, DEMO_TAG], email: i % 3 === 0 ? `${name.split(" ")[0].toLowerCase().normalize("NFD").replace(/[^a-z]/g, "")}@example.lv` : null,
       igUsername: i % 2 === 0 ? name.split(" ")[0].toLowerCase().normalize("NFD").replace(/[^a-z]/g, "") + "_" + (10 + i) : null,
       source: (["instagram", "whatsapp", "meta_lead", "altegio", "web"] as const)[i % 5],
-      consent: i % 4 === 3 ? {} : { whatsapp: at(-60 * D).toISOString() },
       address: businesses.includes("homestory") ? ["Brīvības iela 88-12, Rīga", "Kr. Barona iela 41, Rīga", "Jūrmalas gatve 72-5, Rīga", "Piņķi, Rīgas iela 3"][i % 4] : null,
       createdAt: at(-(90 - i * 5) * D), lastActivityAt: at(-i * 5 * H),
     }).returning();
     ids.push(c.id);
   }
   const C = (n: string) => ids[PEOPLE.findIndex((p) => p[0] === n)];
+
+  // ---- consents go through the journal (cache and history together), like in the product
+  await withTx(async (tx) => {
+    for (const [i, id] of ids.entries()) {
+      if (i % 4 === 3) continue;
+      await grantConsent(tx, id, { purpose: "marketing_whatsapp", channel: "whatsapp", source: i % 2 ? "form" : "staff", textVersion: "demo", evidence: { demo: true }, actor: SYSTEM });
+      if (PEOPLE[i][3].includes("polar") && i % 3 === 0) await grantConsent(tx, id, { purpose: "data_processing", source: "form", textVersion: "demo", evidence: { demo: true }, actor: SYSTEM });
+    }
+    // One client wrote STOP: all marketing withdrawn, the history shows who and when.
+    await revokeAllMarketing(tx, C("Дмитрий Орлов"), { source: "chat", evidence: { demo: true }, actor: { kind: "integration" } });
+  });
+
+  // ---- feedback: a happy visit, a low rating that needs a call, a HomeStory order, one that may be published
+  await withTx(async (tx) => {
+    const rows: [string, "polar" | "homestory", number, string, string[], boolean, number][] = [
+      ["Laura Bērziņa", "polar", 5, "Очень понравилось, после купели спала как младенец. Приду ещё.", ["сервис", "самочувствие"], true, 2],
+      ["Андрей Козлов", "polar", 2, "Ждали начала 20 минут, вода была прохладной. Демо.", ["ожидание", "вода"], false, 1],
+      ["Elīna Kalniņa", "homestory", 4, "Шторы красивые, но привезли на день позже.", ["сроки"], false, 3],
+      ["Наталья Белова", "homestory", 5, "Химчистка идеальная, шторы как новые. Спасибо!", ["качество"], true, 5],
+    ];
+    for (const [name, business, rating, text, tags, publicOk, daysAgo] of rows) {
+      const f = await createManual(tx, { business, contactId: C(name), rating, text, tags, publicOk }, SYSTEM);
+      await tx.update(schema.feedback).set({ createdAt: at(-daysAgo * D), updatedAt: at(-daysAgo * D) }).where(sql`id = ${f.id}`);
+    }
+  });
 
   // ---- conversations
   type M = [dir: "in" | "out" | "note", text: string, minsAgo: number];

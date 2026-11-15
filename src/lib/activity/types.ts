@@ -32,6 +32,8 @@ export type AttachmentDTO = {
   createdAt: string;
   createdBy: { id: string; name: string } | null;
   canDelete: boolean;
+  /** Показан клиенту на странице заказа `/o/<token>` (wave 4A; только заказ и КП). */
+  clientVisible?: boolean;
 };
 
 export type FieldChange = { field: string; label: string; from: string; to: string };

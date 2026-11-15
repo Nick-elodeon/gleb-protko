@@ -88,6 +88,16 @@ export type DomainEvents = {
   "link.viewed": { linkId: string; purpose: string; views: number; first: boolean };
   /** A public POST was accepted (after link, rate limit, honeypot and zod). Packages emit their own event next to it. */
   "link.submitted": { linkId: string | null; purpose: string | null; action: string };
+  // ---- wave 4A (quote and order links; entity = quote / order / deal, actor = client_link).
+  "quote.accepted": { quoteId: string; orderId: string | null; number: string; acceptedBy: string; totalCents: number };
+  "quote.question_asked": { quoteId: string; orderId: string | null; number: string; commentId: string };
+  "order.question_asked": { orderId: string; commentId: string };
+  "measure.request_submitted": { orderId: string | null; dealId: string | null; taskId: string; slots: number };
+  // ---- wave 4B (feedback). Entity = feedback.
+  "feedback.received": { feedbackId: string; rating: number; channel: "link" | "manual"; updated: boolean };
+  // ---- wave 4C (consents and health). Payloads never carry health answers.
+  "waiver.signed": { waiverId: string; result: "ok" | "needs_review" | "blocked" };
+  "booking.requested": { contactId: string; taskId: string };
 };
 export type DomainEventName = keyof DomainEvents;
 

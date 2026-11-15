@@ -279,3 +279,7 @@ registerEntity<typeof schema.approvals.$inferSelect>({
 // Wave 3 (3B): the lab card, in every process (history, comments, files, search). entity-def.ts does not import this file.
 import { labItemEntityDef } from "@/lib/lab/entity-def";
 registerEntity(labItemEntityDef);
+
+// Wave 4 (4B): the feedback card (history, comments, chips). entity-def.ts does not import this file.
+import { feedbackEntityDef } from "@/lib/feedback/entity-def";
+registerEntity(feedbackEntityDef);

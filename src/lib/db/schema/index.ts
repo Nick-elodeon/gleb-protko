@@ -14,6 +14,8 @@ export * from "./content";
 export * from "./finance";
 export * from "./public";
 export * from "./metrics";
+export * from "./feedback";
+export * from "./consent";
 
 import type { users, brand } from "./core";
 import type { assets } from "./activity";

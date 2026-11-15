@@ -3,9 +3,10 @@ import { requireSession, HttpError } from "@/lib/auth";
 import { route, json } from "@/lib/http";
 import { bookingAction, BookingError } from "@/lib/crm/bookings";
 import { parseRigaLocal } from "@/lib/time";
+import { healthOverrideOf } from "@/lib/health/guard";
 
 const Body = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("attend"), amountCents: z.number().int().min(0).max(100_000_000).optional(), method: z.enum(["cash", "card", "transfer", "other"]).optional() }),
+  z.object({ action: z.literal("attend"), confirmHealth: z.boolean().optional(), amountCents: z.number().int().min(0).max(100_000_000).optional(), method: z.enum(["cash", "card", "transfer", "other"]).optional() }),
   z.object({ action: z.literal("no_show") }),
   z.object({ action: z.literal("cancel"), reason: z.string().max(300).optional() }),
   z.object({ action: z.literal("reschedule"), startsAt: z.string().min(10).max(40), acknowledge: z.array(z.string().max(30)).max(10).default([]) }),
@@ -21,7 +22,7 @@ export const POST = route(async (req: Request, { params }: { params: Promise<{ i
   const b = Body.parse(raw);
   const actor = { id: s.userId, name: s.name };
   try {
-    if (b.action === "attend") return json(await bookingAction(id, { action: "attend", payment: b.amountCents ? { amountCents: b.amountCents, method: b.method } : undefined }, actor).then(slim));
+    if (b.action === "attend") return json(await bookingAction(id, { action: "attend", payment: b.amountCents ? { amountCents: b.amountCents, method: b.method } : undefined, healthOverride: healthOverrideOf(s, b.confirmHealth) }, actor).then(slim));
     if (b.action === "reschedule") {
       let startsAt: Date;
       try { startsAt = parseRigaLocal(b.startsAt); } catch { throw new HttpError(400, "Неверная дата: укажите дату и время, например 20.11.2026 14:00"); }

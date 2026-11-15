@@ -34,7 +34,7 @@ export const NAV_GROUPS: { title: string; items: (NavItem & { id: NavItemId })[]
     { id: "orders", href: "/orders", label: "Заказы", icon: "order", badge: "orders", only: "homestory" },
     { id: "bookings", href: "/bookings", label: "Записи", icon: "drop", only: "polar" },
     { id: "money", href: "/finance", label: "Деньги", icon: "euro" },
-    { id: "marketing", href: "/content", label: "Маркетинг", icon: "megaphone", badge: "approvals", match: ["/content", "/campaigns", "/ads"] },
+    { id: "marketing", href: "/content", label: "Маркетинг", icon: "megaphone", badge: "approvals", match: ["/content", "/campaigns", "/ads", "/feedback"] },
     { id: "lab", href: "/lab", label: "Лаборатория", icon: "flask" },
   ] },
   { title: "Система", items: [
@@ -59,7 +59,8 @@ export const SECTIONS: Section[] = [
   { id: "money", label: "Деньги", tabs: [{ href: "/finance", label: "Платежи" }], show: ["/finance"] },
   { id: "marketing", label: "Маркетинг", tabs: [
     { href: "/content", label: "Контент", match: ["/content"] }, { href: "/campaigns", label: "Рассылки", match: ["/campaigns"] }, { href: "/ads", label: "Реклама", match: ["/ads"] },
-  ], show: ["/content", "/content/calendar", "/content/approvals", "/content/posts", "/campaigns", "/ads"] },
+    { href: "/feedback", label: "Отзывы", match: ["/feedback"] },
+  ], show: ["/content", "/content/calendar", "/content/approvals", "/content/posts", "/campaigns", "/ads", "/feedback"] },
 ];
 export function sectionFor(path: string): Section | null {
   const s = SECTIONS.find((x) => x.show.includes(path));

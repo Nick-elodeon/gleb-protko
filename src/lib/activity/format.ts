@@ -7,6 +7,8 @@ import { TZ } from "../time";
 import type { FieldMeta } from "../entities";
 import { ORDER_STAGE_LABEL, PIPELINES, CHANNEL_LABEL } from "../crm/constants";
 import type { FieldChange } from "./types";
+import { PURPOSE_LABEL } from "../consent/purposes";
+import type { ConsentPurpose } from "../db/schema/consent";
 
 const STATUS_LABEL: Record<string, string> = {
   ...ORDER_STAGE_LABEL,
@@ -17,6 +19,8 @@ const STATUS_LABEL: Record<string, string> = {
   low: "Низкий", normal: "Обычный", high: "Высокий", urgent: "Срочно",
   homestory: "HomeStory", polar: "Polar",
   draft: "Черновик", sent: "Отправлено", accepted: "Принято", declined: "Отклонено",
+  // 4B feedback statuses, 4C consent states.
+  new: "Новый", granted: "Дано", withdrawn: "Отозвано", confirmed_by_staff: "подтверждено вручную",
 };
 for (const p of PIPELINES) for (const s of p.stages) STATUS_LABEL[s.key] ??= s.label;
 
@@ -48,9 +52,13 @@ export function fmtMoneyValue(v: unknown, field = ""): string {
 }
 
 /** One value in the history. `users` resolves user ids (kind `user`). */
+const FEEDBACK_SOURCE: Record<string, string> = { visit: "После визита", order: "После заказа", manual: "Внесён вручную" };
+
 export function fmtValue(v: unknown, meta: FieldMeta | undefined, field: string, users: Map<string, string> = new Map(), type = ""): string {
   if (type === "order" && typeof v === "string" && (field === "stage" || field === "status") && ORDER_STAGE_LABEL[v as keyof typeof ORDER_STAGE_LABEL]) return ORDER_STAGE_LABEL[v as keyof typeof ORDER_STAGE_LABEL];
   if (v === null || v === undefined || v === "") return EMPTY;
+  if (type === "feedback" && field === "rating") return `${v} из 5`;
+  if (type === "feedback" && field === "source") return FEEDBACK_SOURCE[String(v)] ?? String(v);
   const kind = meta?.kind ?? (/cents$/i.test(field) ? "money" : /(At|Until)$/.test(field) ? "date" : undefined);
   if (kind === "money") return fmtMoneyValue(v, field);
   if (kind === "date") return typeof v === "string" || v instanceof Date ? fmtWhen(v) : String(v);
@@ -75,10 +83,13 @@ export function fmtValue(v: unknown, meta: FieldMeta | undefined, field: string,
 export function fieldLabel(field: string, fields: Record<string, FieldMeta> | undefined): string {
   const l = fields?.[field]?.label;
   if (l) return l;
+  // Consent journal (4C): audit field `consent.<purpose>` → «Согласие: Рассылки: WhatsApp».
+  if (field.startsWith("consent.")) return `Согласие: ${PURPOSE_LABEL[field.slice(8) as ConsentPurpose] ?? field.slice(8)}`;
   const FALLBACK: Record<string, string> = {
     assetId: "Файл", tag: "Тег", label: "Подпись", clientVisible: "Видно клиенту", deletedAt: "Удалено", body: "Текст",
     contactId: "Клиент", dealId: "Сделка", orderId: "Заказ", parentId: "Родительская задача", kind: "Тип", notes: "Заметки",
     checklist: "Чек-лист", needsReview: "Нужна проверка", reviewState: "Проверка", completedAt: "Выполнено", items: "Позиции",
+    rating: "Оценка", source: "Источник", publicOk: "Можно публиковать", tags: "Теги", healthOverride: "Допуск по анкете", decision: "Решение по анкете", result: "Результат анкеты", version: "Версия текста",
   };
   return FALLBACK[field] ?? field;
 }
@@ -112,6 +123,12 @@ export function changeSummary(action: string, typeLabel: string, changes: FieldC
   if (action === "create") return `${VERB.create} ${acc(typeLabel)}`;
   if (action === "delete") return `${VERB.delete} ${acc(typeLabel)}`;
   if (VERB[action] && action !== "status") return VERB[action];
+  // «отозвал(а) согласие: Рассылки: WhatsApp» instead of «изменил(а) «Согласие: …»».
+  if (changes.length === 1 && changes[0].field.startsWith("consent.")) {
+    const what = changes[0].label.replace(/^Согласие: /, "");
+    return changes[0].to === "Отозвано" ? `отозвал(а) согласие: ${what}` : `записал(а) согласие: ${what}`;
+  }
+  if (changes.length === 1 && changes[0].field === "healthOverride") return "подтвердил(а) допуск по анкете";
   if (changes.length === 1) return `изменил(а) «${changes[0].label}»`;
   if (!changes.length) return "изменил(а)";
   return `изменил(а) ${changes.length} ${plural(changes.length, "поле", "поля", "полей")}`;

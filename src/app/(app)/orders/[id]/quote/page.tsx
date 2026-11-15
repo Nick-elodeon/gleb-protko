@@ -4,11 +4,12 @@ import { db, schema } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { seesMoney } from "@/lib/auth/can";
 import { getSetting } from "@/lib/settings";
-import { appUrlIsLocal, createQuote, quotesOfOrder, quoteUrl } from "@/lib/quote";
+import { appUrlIsLocal, createQuote, quotesOfOrder } from "@/lib/quote";
 import { toCents } from "@/lib/money";
 import { PageHeader, Empty } from "@/components/ui";
 import { QuoteEditor, type QuoteView } from "@/components/quote/quote-editor";
 import { CreateQuoteButton } from "@/components/quote/create-quote-button";
+import { QuoteLinksBlock } from "@/components/client-links/cards";
 
 export const dynamic = "force-dynamic";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -54,7 +55,8 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
       <PageHeader back={back} title={`КП №${q.number}`} sub={`${contact?.name ?? "Клиент не найден"}, заказ №${o.number}`} />
       <QuoteEditor key={q.id} quote={view} order={{ id, number: o.number, stage: o.stage, name: contact?.name ?? "", phone: contact?.phone ?? null }}
         versions={quotes.map((x) => ({ id: x.id, number: x.number, status: x.status }))} catalog={catalog} vat={vat} presets={presets} calc={calc} texts={texts}
-        companyMissing={missing} companyBlocking={!company.name.trim() || (!company.phone.trim() && !company.email.trim())} url={quoteUrl(q.token)} urlIsLocal={appUrlIsLocal()} prepayDefaultPercent={prepayDefault} />
+        companyMissing={missing} companyBlocking={!company.name.trim() || (!company.phone.trim() && !company.email.trim())} urlIsLocal={appUrlIsLocal()} prepayDefaultPercent={prepayDefault}
+        linksSlot={q.status === "draft" ? undefined : <QuoteLinksBlock quote={q} name={contact?.name ?? null} phone={contact?.phone ?? null} canEdit={canEdit} />} />
       {!canEdit && <p className="mt-4 text-sm text-muted">У вас права только на просмотр: изменять КП может редактор или владелец.</p>}
     </div>
   );

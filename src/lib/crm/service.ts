@@ -14,6 +14,8 @@ import { kickEngine } from "../engine/kick";
 import { legacySilenced } from "../engine/flags";
 import { foldWords, digitsOnly } from "./search";
 import { getSetting } from "../settings";
+import { revokeAllMarketing } from "../consent/service";
+import { isStopMessage } from "../consent/purposes";
 
 type Channel = Conversation["channel"];
 const now = () => new Date();
@@ -147,6 +149,8 @@ export async function ingestInbound(p: {
         entity: { type: "conversation", id: conv.id }, business: p.business, actor: { kind: "integration" }, dedupeKey: `message_received:${m.id}`,
       });
     }
+    // «STOP» withdraws every marketing consent (journal + cache, audit); service messages (booking, reminders) keep working.
+    if (m && p.text && isStopMessage(p.text)) await revokeAllMarketing(tx, contact.id, { source: "chat", evidence: { channel: p.channel, messageId: m.id }, actor: { kind: "integration" } });
     return m;
   });
   await db().update(schema.contacts).set({ lastActivityAt: at }).where(eq(schema.contacts.id, contact.id));

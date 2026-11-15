@@ -40,7 +40,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ token: 
     const html = renderQuote(q, { firstName, orderNumber, totals, company, vat, greeting: texts[q.language]?.greeting ?? texts.ru.greeting });
     return new Response(html, { status: 200, headers: HEADERS });
   } catch (e) {
-    console.error("[q]", e);
+    console.error("[q-legacy]", e instanceof Error ? `${e.name}: ${e.message.slice(0, 200)}` : "error"); // not the object: pg errors carry parameters
     return new Response("Сервис временно недоступен. Попробуйте через минуту.", { status: 503, headers: { ...HEADERS, "Content-Type": "text/plain; charset=utf-8" } });
   }
 }

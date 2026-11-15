@@ -9,6 +9,7 @@ import { NextStep, type NextStepAction } from "@/components/entity";
 import { EntityActivity, EntityFiles } from "@/components/activity";
 import { fmtMoney } from "@/lib/money";
 import { useBookingActions, hm, PAY_LABEL } from "./booking-card";
+import { HealthBadgePill } from "@/components/consent/health-badge";
 import type { BookingCardData } from "./types";
 
 const STATUS: Record<string, { label: string; tone: StatusTone }> = {
@@ -60,7 +61,7 @@ function BookingBody({ b }: { b: BookingCardData }) {
       <dl className="divide-y divide-line/60 text-sm">
         <Row k="Клиент">{b.contactId ? <Link href={`/crm/contacts/${b.contactId}`} className="font-semibold text-primary hover:underline">{b.name || "Без имени"}</Link> : "—"}{b.phone && <span className="num ml-2 text-muted">{b.phone}</span>}</Row>
         <Row k="Услуга">{b.serviceTitle || "—"}{b.guests > 1 ? ` · гостей: ${b.guests}` : ""}{b.isFirstVisit && <span className="ml-2"><Pill tone="info">первый раз</Pill></span>}</Row>
-        <Row k="Анкета"><span className="text-muted">— (бейдж анкеты появится в волне 4)</span></Row>
+        {b.health && <Row k="Анкета"><HealthBadgePill badge={b.health} expired={b.healthExpired} needed={b.status === "booked"} />{b.health === "none" && b.status === "booked" && b.contactId && <Link href={`/crm/contacts/${b.contactId}`} className="ml-2 text-sm font-semibold text-primary hover:underline">Отправить ссылку</Link>}</Row>}
         <Row k="Оплата"><span className={clsx(b.paidCents > 0 || b.hasPass ? "text-ok" : needsPay ? "text-warn" : "")}>{paidLine}</span>{needsPay && <span className="text-muted"> · к оплате {fmtMoney(b.expectCents)}</span>}</Row>
         {b.priorNoShows > 0 && <Row k="Неявки"><span className="text-warn">раньше не приходил: {b.priorNoShows}</span></Row>}
         <Row k="Заметки">{b.note || <span className="text-muted">—</span>}</Row>

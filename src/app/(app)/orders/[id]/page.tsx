@@ -26,6 +26,8 @@ import { isMeasured, rangeIssues } from "@/components/orders/measure-rules";
 import { PaymentsBlock } from "@/components/orders/payments-block";
 import { OrderNextStep, OrderProps, OrderTaskForm, ProductionTasks, type OrderTaskRow } from "@/components/orders/order-card";
 import { CreateQuoteButton } from "@/components/quote/create-quote-button";
+import { OrderLinksBlock } from "@/components/client-links/cards";
+import { quoteViewStats } from "@/lib/quote-public";
 
 export const dynamic = "force-dynamic";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -54,6 +56,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
     db().select().from(schema.tasks).where(and(eq(schema.tasks.orderId, id), inArray(schema.tasks.status, ["todo", "in_progress", "waiting", "done"]))).orderBy(asc(schema.tasks.createdAt)),
     o.dealId ? db().select({ id: schema.deals.id, title: schema.deals.title }).from(schema.deals).where(eq(schema.deals.id, o.dealId)) : Promise.resolve([]),
   ]);
+  const viewStats = await quoteViewStats(quotes.map((q) => q.id));
   const userName = new Map(users.map((u) => [u.id, u.name || u.email]));
   const activeUsers = users.filter((u) => u.active).map((u) => ({ id: u.id, name: u.name || u.email }));
   const stages = ORDER_STAGES.filter((s) => s.kinds.includes(o.kind)).map((s) => ({ key: s.key, label: s.label }));
@@ -179,6 +182,10 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
               {openTasks.length > 0 && <ul className="mb-2 space-y-1 text-sm">{openTasks.slice(0, 3).map((t) => <li key={t.id} className="flex gap-2"><span className="min-w-0 flex-1 truncate">{t.title}</span>{t.dueAt && <span className={t.overdue ? "text-xs font-semibold text-bad" : "text-xs text-muted"}>{dm(new Date(t.dueAt))}</span>}</li>)}</ul>}
               <OrderTaskForm orderId={o.id} users={activeUsers} me={session?.userId ?? null} />
             </div>
+            <div className="card p-4" aria-labelledby="links-h">
+              <h3 id="links-h" className="mb-2 text-sm font-semibold">Ссылки клиенту</h3>
+              <OrderLinksBlock order={o} name={contact?.name ?? null} phone={contact?.phone ?? null} quote={sewing ? live ?? null : null} canEdit={canEdit} money={money} />
+            </div>
           </aside>
           {canEdit && (
             <details id="order-fields" className="card p-4 lg:col-span-2" open={!o.address || (!sewing && !o.pickupAt)}>
@@ -243,7 +250,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                   <ul className="divide-y divide-line text-sm">
                     {quotes.map((q) => (
                       <li key={q.id} className="flex items-center gap-2 py-2">
-                        <span className="num font-semibold">v{q.version}</span><span className="min-w-0 flex-1 truncate">№{q.number}{q.sentAt ? ` · отправлено ${dm(q.sentAt)}` : ""}</span>
+                        <span className="num font-semibold">v{q.version}</span><span className="min-w-0 flex-1"><span className="block truncate">№{q.number}{q.sentAt ? ` · отправлено ${dm(q.sentAt)}` : ""}</span>{viewStats.get(q.id) && <span className="block truncate text-xs text-muted">открыто {viewStats.get(q.id)!.views} · последний раз {viewStats.get(q.id)!.lastSeenAt ? dm(viewStats.get(q.id)!.lastSeenAt!, true) : "—"}</span>}</span>
                         <Pill tone={q.status === "accepted" ? "ok" : q.status === "declined" ? "bad" : q.status === "sent" ? "info" : "neutral"}>{QUOTE_STATUS_LABEL[q.status]}</Pill>
                       </li>
                     ))}

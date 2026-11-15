@@ -11,7 +11,7 @@ import { getSetting } from "./settings";
 import { centsToDecimal, fmtMoney, quoteTotals, toCents, type Totals } from "./money";
 import { addRigaDays, ymd } from "./time";
 import { emit } from "./crm/events";
-import { withTx, userActor } from "./mutate";
+import { withTx, userActor, type Tx } from "./mutate";
 import { kickEngine } from "./engine/kick";
 import { logActivity } from "./crm/service";
 import { linesFromItems } from "./pricing";
@@ -156,27 +156,50 @@ export async function sendQuote(id: string, actor?: { id?: string | null; name?:
   return { quote: r, already: false };
 }
 
-/** Клиент согласился: КП принимается, `orders.total` = итог КП, прочие отправленные версии считаются отклонёнными. */
-export async function acceptQuote(id: string, actor?: { id?: string | null; name?: string }): Promise<{ quote: Quote; totals: Totals }> {
-  const q = await getQuote(id);
-  if (q.status === "declined") throw new HttpError(409, "КП отклонено. Создайте новую версию или откройте актуальное КП.");
+/** Ошибка с текстом для клиента (публичная страница показывает message как есть). */
+export class QuoteConflict extends HttpError { httpStatus = 409; }
+
+/**
+ * Клиент согласился: КП принимается, `orders.total` = итог КП, прочие отправленные версии считаются отклонёнными.
+ * Одна транзакция (`tx`): публичное «Принять» (4A) пишет принятие, аудит и событие вместе. `by` — имя клиента из публичной формы.
+ */
+export async function acceptQuoteTx(tx: Tx, id: string, actor?: { id?: string | null; name?: string }, by?: { name: string; event?: boolean }): Promise<{ quote: Quote; totals: Totals; already: boolean }> {
+  // Two versions of one order accepted at once (two links, two tabs): lock the order first, so the second waits and gets the
+  // clear 409 «уже принято КП …» instead of a deadlock between the two quote rows (500).
+  const [pre] = await tx.select({ orderId: schema.quotes.orderId }).from(schema.quotes).where(eq(schema.quotes.id, id));
+  if (pre?.orderId) await tx.select({ id: schema.orders.id }).from(schema.orders).where(eq(schema.orders.id, pre.orderId)).for("update");
+  const [q] = await tx.select().from(schema.quotes).where(eq(schema.quotes.id, id)).for("update");
+  if (!q) throw new HttpError(404, "КП не найдено");
+  if (q.status === "declined") throw new QuoteConflict(409, "КП отклонено. Создайте новую версию или откройте актуальное КП.");
   const t = await computeTotals(q);
   if (q.lines.length === 0 || t.total <= 0) throw new HttpError(422, "В КП нет позиций с ценой: принимать нечего");
-  if (q.status === "accepted") return { quote: q, totals: t };
+  if (q.status === "accepted") return { quote: q, totals: t, already: true };
   if (q.orderId) {
-    const [other] = await db().select({ number: schema.quotes.number }).from(schema.quotes)
+    const [other] = await tx.select({ number: schema.quotes.number }).from(schema.quotes)
       .where(and(eq(schema.quotes.orderId, q.orderId), eq(schema.quotes.status, "accepted"), ne(schema.quotes.id, id)));
-    if (other) throw new HttpError(409, `По заказу уже принято КП №${other.number}: сумма заказа зафиксирована. Изменение цены согласуйте с владельцем.`);
+    if (other) throw new QuoteConflict(409, `По заказу уже принято КП №${other.number}: сумма заказа зафиксирована. Изменение цены согласуйте с владельцем.`);
   }
-  const [r] = await db().update(schema.quotes).set({ status: "accepted", acceptedAt: new Date(), sentAt: q.sentAt ?? new Date() })
-    .where(and(eq(schema.quotes.id, id), ne(schema.quotes.status, "accepted"))).returning();
-  const quote = r ?? (await getQuote(id));
+  const [quote] = await tx.update(schema.quotes).set({ status: "accepted", acceptedAt: new Date(), sentAt: q.sentAt ?? new Date() })
+    .where(eq(schema.quotes.id, id)).returning();
   if (quote.orderId) {
-    await db().update(schema.quotes).set({ status: "declined" }).where(and(eq(schema.quotes.orderId, quote.orderId), ne(schema.quotes.id, id), eq(schema.quotes.status, "sent")));
-    await db().update(schema.orders).set({ total: centsToDecimal(t.total) }).where(eq(schema.orders.id, quote.orderId));
+    await tx.update(schema.quotes).set({ status: "declined" }).where(and(eq(schema.quotes.orderId, quote.orderId), ne(schema.quotes.id, id), eq(schema.quotes.status, "sent")));
+    await tx.update(schema.orders).set({ total: centsToDecimal(t.total) }).where(eq(schema.orders.id, quote.orderId));
+    const [o] = await tx.select({ contactId: schema.orders.contactId }).from(schema.orders).where(eq(schema.orders.id, quote.orderId));
+    if (o) {
+      const who = by ? `клиентом (${by.name}) по ссылке` : "клиентом";
+      await tx.insert(schema.activities).values({
+        contactId: o.contactId, business: "homestory", kind: "quote", text: `КП №${quote.number} принято ${who}, сумма заказа ${fmtMoney(t.total, { decimals: "always" })}`,
+        ref: `order:${quote.orderId}`, actor: actor?.name ?? "system",
+      });
+    }
   }
-  await activity(quote, `КП №${quote.number} принято клиентом, сумма заказа ${fmtMoney(t.total, { decimals: "always" })}`, actor?.name);
-  return { quote, totals: t };
+  return { quote, totals: t, already: false };
+}
+
+/** Клиент согласился (из панели: «Клиент согласился»). */
+export async function acceptQuote(id: string, actor?: { id?: string | null; name?: string }): Promise<{ quote: Quote; totals: Totals }> {
+  const r = await withTx((tx) => acceptQuoteTx(tx, id, actor));
+  return { quote: r.quote, totals: r.totals };
 }
 
 export async function declineQuote(id: string, actor?: { name?: string }): Promise<Quote> {

@@ -9,8 +9,11 @@ export class ApiError extends Error {
   readonly status: number;
   readonly kind: ApiErrorKind;
   readonly issues?: { path?: (string | number)[]; message: string }[];
-  constructor(message: string, status: number, kind: ApiErrorKind, issues?: ApiError["issues"]) {
+  /** Machine code of the server (`health_blocked`…) when the body carried one. */
+  readonly code?: string;
+  constructor(message: string, status: number, kind: ApiErrorKind, issues?: ApiError["issues"], code?: string) {
     super(message);
+    this.code = code;
     this.name = "ApiError";
     this.status = status;
     this.kind = kind;
@@ -26,12 +29,13 @@ function fieldLabel(path?: (string | number)[]) {
 }
 
 function describe(status: number, body: unknown): ApiError {
-  const b = (body && typeof body === "object" ? body : {}) as { error?: unknown; issues?: ApiError["issues"] };
+  const b = (body && typeof body === "object" ? body : {}) as { error?: unknown; issues?: ApiError["issues"]; code?: unknown };
+  const code = typeof b.code === "string" ? b.code : undefined;
   const server = typeof b.error === "string" && b.error.trim() ? b.error.trim() : "";
   if (status === 401) return new ApiError(server && server !== "Нужно войти" ? server : "Сессия истекла. Войдите снова — введённое не потеряется, пока вы не закроете страницу.", 401, "auth");
   if (status === 403) return new ApiError(server || "Недостаточно прав для этого действия. Обратитесь к владельцу.", 403, "forbidden");
   if (status === 404) return new ApiError(server || "Запись не найдена: возможно, её уже удалили. Обновите страницу.", 404, "not_found");
-  if (status === 409) return new ApiError(server || "Конфликт: запись уже изменена. Обновите страницу и повторите.", 409, "conflict");
+  if (status === 409) return new ApiError(server || "Конфликт: запись уже изменена. Обновите страницу и повторите.", 409, "conflict", undefined, code);
   if (status === 400 || status === 422) {
     const first = b.issues?.[0];
     const f = first ? fieldLabel(first.path) : "";

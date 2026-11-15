@@ -15,6 +15,9 @@ import "./rules/migrated";
 import "./rules/native";
 import "../metrics/rules";
 import "../lab/rules";
+import "../quote-rules";
+import "../feedback/rules";
+import "../health/rules";
 import "./consumers";
 
 export { defineRule, allRules, getRule, ruleConfig, updateRule, setRuleEngine, ensureEngineRules } from "./registry";
@@ -24,6 +27,6 @@ export { runSweeps } from "./sweeps";
 export { emitEvent, emit } from "./events";
 export type { EngineEvents, AnyEventName } from "./events";
 export { engineOwns, engineReady, LEGACY_RULE_KEYS } from "./flags";
-export { LEVEL_WORDS } from "./actions";
+export { LEVEL_WORDS, gateMessage } from "./actions";
 export { sweepDeletedFiles } from "./files";
 export { defineConsumer } from "./consumers";

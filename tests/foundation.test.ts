@@ -321,7 +321,7 @@ describe("auth", () => {
   it("middleware: /q/x is public, /receipt/x and /api need a cookie", async () => {
     const { middleware } = await import("@/middleware");
     const req = (p: string) => new NextRequest(`https://polar.example.com${p}`);
-    expect((await middleware(req("/q/abc"))).headers.get("x-middleware-next")).toBe("1");
+    expect((await middleware(req("/q/abc"))).headers.get("x-middleware-rewrite")).toContain("/q-legacy/abc"); // 4A: the legacy quote link is public (rewritten)
     const r = await middleware(req("/receipt/abc"));
     expect(r.status).toBe(307);
     expect(r.headers.get("location")).toContain("/login");

@@ -10,6 +10,7 @@ import { fromZonedTime } from "date-fns-tz";
 import { logActivity } from "./activity";
 import { NotFound, UserError } from "./errors";
 import { HttpError } from "../auth";
+import { hasLinkToken, scrubLinkTokens } from "../links/token";
 
 type Channel = Task["channel"];
 
@@ -66,6 +67,9 @@ export async function setTaskStatus(tx: Tx, id: string, status: TaskStatus, acto
     status,
     // Re-closing (done → cancelled) keeps the original time; reopening clears it.
     doneAt: closing ? (isClosed(cur.status) ? cur.doneAt : new Date()) : null,
+    // A client link (questionnaire, rating…) in the draft is shown once in «К отправке»; after sending or closing the token goes.
+    ...(closing && hasLinkToken(cur.draft) ? { draft: scrubLinkTokens(cur.draft!) } : {}),
+    ...(closing && hasLinkToken(cur.description) ? { description: scrubLinkTokens(cur.description!) } : {}),
     updatedAt: new Date(),
   }).where(and(eq(t.id, id), opts.onlyIfOpen ? notInArray(t.status, CLOSED_STATUSES) : undefined)).returning();
   if (!row) return null;

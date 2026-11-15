@@ -125,14 +125,23 @@ describe("buttons under notifications (1C.4)", () => {
   });
 
   it("«Завтра» moves the due date with an audit row", async () => {
-    const due = new Date(Date.now() + 3600_000);
-    const { t, n } = await assignAndDeliver("Отправить КП", anna, owner, { dueAt: due });
-    await press(2001, `n:${n.id}:tomorrow`);
-    expect(lastAnswer()).toBe("Перенесено на завтра");
-    const [row] = await D().select().from(S().tasks).where(eq(S().tasks.id, t.id));
-    expect(row.dueAt!.getTime()).toBeGreaterThan(due.getTime() + 12 * 3600_000);
-    const audit = await D().select().from(S().auditLog).where(eq(S().auditLog.entityId, t.id));
-    expect(audit.some((x) => x.actorId === anna.id && "dueAt" in x.changes)).toBe(true);
+    // The product rule is «tomorrow 09:00 Riga»: after 20:00 in Riga that is less than 12 h away, so the clock is pinned (Date only,
+    // timers and the database keep running) at 12:00 Riga and the test no longer depends on the time of day it runs.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-11-10T10:00:00Z"));
+      const due = new Date(Date.now() + 3600_000);
+      const { t, n } = await assignAndDeliver("Отправить КП", anna, owner, { dueAt: due });
+      await press(2001, `n:${n.id}:tomorrow`);
+      expect(lastAnswer()).toBe("Перенесено на завтра");
+      const [row] = await D().select().from(S().tasks).where(eq(S().tasks.id, t.id));
+      expect(row.dueAt!.getTime()).toBeGreaterThan(due.getTime() + 12 * 3600_000);
+      expect(row.dueAt!.toISOString()).toBe("2026-11-11T10:00:00.000Z");
+      const audit = await D().select().from(S().auditLog).where(eq(S().auditLog.entityId, t.id));
+      expect(audit.some((x) => x.actorId === anna.id && "dueAt" in x.changes)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("can() on press: staff whose task was reassigned meanwhile cannot close it", async () => {

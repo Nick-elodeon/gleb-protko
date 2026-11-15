@@ -18,12 +18,14 @@ export const AI_FIELD_CLASS: Record<string, DataClass> = {
   "message.text": "C2", "order.address": "C2",
   // C3
   "contact.health": "C3", "questionnaire": "C3", "contraindications": "C3", "health": "C3", "anketa": "C3",
+  // wave 4C: the questionnaire table and its derived fields (badge, flagged items, review note, health consent)
+  "waiver": "C3", "waivers": "C3", "flagged_items": "C3", "flaggedItems": "C3", "health_badge": "C3", "healthBadge": "C3", "review_note": "C3",
   // C4
   "token": "C4", "api_key": "C4", "password": "C4", "secret": "C4",
 };
 
 /** Object keys that must never reach a model (C3/C4), matched case-insensitively on the key name. */
-const FORBIDDEN_KEY = /^(health|health_?data|healthNote|questionnaire|anketa|anketas?|contraindications?|medical|diagnos[ie]s|pregnan(cy|t)|password(_?hash)?|passwordHash|api_?key|apiKey|secret|token|access_?token|accessToken|key_?cipher|keyCipher)$/i;
+const FORBIDDEN_KEY = /^(health|health_?data|healthNote|health_?badge|health_?details|questionnaire|anketa|anketas?|waivers?|waiver_?\w*|flagged_?items|review_?note(_?enc)?|contraindications?|medical|diagnos[ie]s|pregnan(cy|t)|password(_?hash)?|passwordHash|api_?key|apiKey|secret|token|access_?token|accessToken|key_?cipher|keyCipher)$/i;
 
 /**
  * Health / special-category words (RU, LV, EN). Deliberately broad: a false positive sends the step to a human,
@@ -39,6 +41,8 @@ const SPECIAL_WORDS = [
   // en
   "pregnan", "blood pressure", "hypertension", "heart (condition|disease|attack)", "diabet", "epilep", "asthma", "diagnos", "contraindicat",
   "medication", "surgery", "allerg", "pacemaker",
+  // wave 4C: purpose of the health consent in `consent_records` and the questionnaire's own names
+  "health_data", "waiver:v", "needs_review",
 ];
 const SPECIAL_RE = new RegExp(SPECIAL_WORDS.join("|"), "i");
 

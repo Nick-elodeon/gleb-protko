@@ -176,6 +176,13 @@ export function publicPost<T>(opts: PublicPostOptions<T>) {
       const parsed = opts.schema.parse(data);
       const actor: Actor = link ? { kind: "client_link", id: link.id } : { kind: "integration", id: "public" };
       const result = await withTx(async (tx) => {
+        if (link) {
+          // One submit per link at a time (double tap, two tabs): the second waits and sees the first one's result instead of
+          // racing it into a unique violation (500). Re-checked under the lock: a link revoked meanwhile is the same 410.
+          const [cur] = await tx.select({ revokedAt: schema.clientLinks.revokedAt, expiresAt: schema.clientLinks.expiresAt })
+            .from(schema.clientLinks).where(eq(schema.clientLinks.id, link.id)).for("update");
+          if (!cur || cur.revokedAt || (cur.expiresAt && cur.expiresAt.getTime() <= Date.now())) throw new LinkGone();
+        }
         const out = await opts.handle(tx, { link, entity, data: parsed, form, ipHash: ip, actor, req });
         if (link) await tx.update(schema.clientLinks).set({ submits: sql`${schema.clientLinks.submits} + 1`, lastSubmitAt: new Date() }).where(eq(schema.clientLinks.id, link.id));
         const ent = link ? { type: link.refType, id: link.refId } : out?.entity;

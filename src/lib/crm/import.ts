@@ -5,10 +5,13 @@ import { parseCsv, toCsv } from "../csv";
 import { foldTerm } from "./search";
 import { normalizePhone, phoneProblem } from "./service";
 import { UserError } from "./errors";
+import { withTx, SYSTEM } from "../mutate";
+import { grantConsent, revokeAllMarketing } from "../consent/service";
+import { MARKETING_PURPOSE } from "../consent/purposes";
 
 export const MAX_IMPORT_ROWS = 2000;
 
-type Field = "name" | "firstName" | "lastName" | "phone" | "email" | "instagram" | "language" | "tags" | "address" | "note" | "consent" | "source";
+type Field = "name" | "firstName" | "lastName" | "phone" | "email" | "instagram" | "language" | "tags" | "address" | "note" | "consent" | "unsubscribed" | "source";
 
 /** Header names (any of RU / LV / EN, folded: no diacritics, lower case) that map to a contact field. */
 const SYNONYMS: Record<Field, string[]> = {
@@ -23,6 +26,7 @@ const SYNONYMS: Record<Field, string[]> = {
   address: ["адрес", "address", "adrese"],
   note: ["заметка", "комментарий", "примечание", "note", "notes", "comment", "piezimes", "piezīmes"],
   consent: ["согласие", "согласие на рассылку", "consent", "marketing consent", "piekrisana", "marketing"],
+  unsubscribed: ["отписан", "отписался", "отписка", "стоп", "unsubscribed", "unsubscribe", "opt out", "optout", "stop", "atteicies", "atteicies no razotajiem"],
   source: ["источник", "source", "avots"],
 };
 const KNOWN_FIELDS = Object.keys(SYNONYMS) as Field[];
@@ -35,7 +39,7 @@ export function mapHeaders(headers: string[]): Partial<Record<Field, number>> {
     const i = folded.findIndex((h, idx) => !Object.values(out).includes(idx) && (exact ? SYNONYMS[f].some((s) => foldTerm(s).trim() === h) : false));
     if (i >= 0) out[f] = i;
   };
-  for (const f of ["lastName", "firstName", "name", "phone", "email", "instagram", "language", "tags", "address", "note", "consent", "source"] as Field[]) take(f);
+  for (const f of ["lastName", "firstName", "name", "phone", "email", "instagram", "language", "tags", "address", "note", "consent", "unsubscribed", "source"] as Field[]) take(f);
   // «Имя» + «Фамилия» both present: the first column is the first name.
   if (out.lastName !== undefined && out.name !== undefined && out.firstName === undefined) { out.firstName = out.name; delete out.name; }
   return out;
@@ -53,7 +57,7 @@ const SOURCE: Record<string, Contact["source"]> = {
 export type ImportRow = {
   line: number; // 1-based line in the file (header = 1)
   name: string; phone: string | null; email: string | null; igUsername: string | null; language: "lv" | "ru" | "en" | null;
-  tags: string[]; address: string | null; note: string; consent: boolean; source: Contact["source"];
+  tags: string[]; address: string | null; note: string; consent: boolean; unsubscribed: boolean; source: Contact["source"];
 };
 export type RowIssue = { line: number; reason: string; cells: string[] };
 
@@ -87,7 +91,7 @@ export function analyzeContactsCsv(bytes: Uint8Array): Analysis {
       line, name: name || normalizePhone(phoneRaw) || emailRaw, phone: normalizePhone(phoneRaw), email: emailRaw || null,
       igUsername: cell(r, "instagram").replace(/^@/, "") || null, language: lang,
       tags: cell(r, "tags").split(/[,;|]/).map((t) => t.trim()).filter(Boolean).slice(0, 20),
-      address: cell(r, "address") || null, note: cell(r, "note").slice(0, 4000), consent: isYes(cell(r, "consent")),
+      address: cell(r, "address") || null, note: cell(r, "note").slice(0, 4000), consent: isYes(cell(r, "consent")), unsubscribed: isYes(cell(r, "unsubscribed")),
       source: SOURCE[foldTerm(cell(r, "source"))] ?? null,
     });
   });
@@ -104,7 +108,9 @@ const monthTag = (d: Date) => `import-${d.getFullYear()}-${String(d.getMonth() +
 /**
  * Create or update contacts. Existing contacts are found by phone or email and only get what they lack (name, email, phone,
  * address, tags, business); nothing is overwritten. Marketing consent is NOT imported unless `importConsent` is on AND the row
- * has a truthy consent cell; its date is the import date. Every imported/updated contact gets the tag `import-YYYY-MM`.
+ * has a truthy consent cell; it is written to the consent journal (`grantConsent`, source «import»), its date is the import date.
+ * A row marked «отписан / unsubscribed» withdraws every marketing consent of an existing contact (`revokeAllMarketing`).
+ * Every imported/updated contact gets the tag `import-YYYY-MM`.
  */
 export async function importContacts(a: Analysis, o: ImportOptions, dryRun = false): Promise<ImportReport> {
   const now = o.now ?? new Date();
@@ -124,11 +130,14 @@ export async function importContacts(a: Analysis, o: ImportOptions, dryRun = fal
   const skippedRows: RowIssue[] = [];
   const toCreate: (typeof c.$inferInsert)[] = [];
   let updated = 0;
-  const consentFor = (r: ImportRow) => {
-    if (!o.importConsent || !r.consent) return {};
-    const at = now.toISOString();
-    return { ...(r.phone ? { whatsapp: at } : {}), ...(r.email ? { email: at } : {}) };
+  /** Channels a row consents to (never for an unsubscribed row). */
+  const consentFor = (r: ImportRow): ("whatsapp" | "email")[] => {
+    if (!o.importConsent || !r.consent || r.unsubscribed) return [];
+    return [...(r.phone ? ["whatsapp" as const] : []), ...(r.email ? ["email" as const] : [])];
   };
+  const toGrant: { id: string; channels: ("whatsapp" | "email")[] }[] = [];
+  const toRevoke: string[] = [];
+  const pendingNew: ("whatsapp" | "email")[][] = [];
   const rawCells = (r: ImportRow) => [r.name, r.phone ?? "", r.email ?? ""];
   for (const r of a.rows) {
     const key = r.phone ?? r.email ?? `${r.name}#${r.line}`;
@@ -146,19 +155,32 @@ export async function importContacts(a: Analysis, o: ImportOptions, dryRun = fal
       if (!found.businesses.includes(o.business)) patch.businesses = [...found.businesses, o.business];
       const tags = [...new Set([...found.tags, ...r.tags, tag])];
       if (tags.length !== found.tags.length) patch.tags = tags;
-      const consent = consentFor(r);
-      const newConsent = Object.fromEntries(Object.entries(consent).filter(([k]) => !found.consent[k as keyof typeof found.consent]));
-      if (Object.keys(newConsent).length) patch.consent = { ...found.consent, ...newConsent };
+      const channels = consentFor(r).filter((ch) => !found.consent[ch]);
+      const revoke = r.unsubscribed && Object.keys(found.consent).length > 0;
+      if (channels.length) toGrant.push({ id: found.id, channels });
+      if (revoke) toRevoke.push(found.id);
+      if (channels.length || revoke) patch.tags ??= found.tags;
       if (Object.keys(patch).length) { updated++; if (!dryRun) await db().update(c).set(patch).where(eq(c.id, found.id)); }
       else skippedRows.push({ line: r.line, reason: "Уже есть в базе, новых данных нет", cells: rawCells(r) });
       continue;
     }
     toCreate.push({
       name: r.name, phone: r.phone, email: r.email, igUsername: r.igUsername, language: r.language ?? "lv", businesses: [o.business],
-      tags: [...new Set([...r.tags, tag])], source: r.source, address: r.address, note: r.note, consent: consentFor(r),
+      tags: [...new Set([...r.tags, tag])], source: r.source, address: r.address, note: r.note,
     });
+    pendingNew.push(consentFor(r));
   }
-  if (!dryRun) for (let i = 0; i < toCreate.length; i += 200) await db().insert(c).values(toCreate.slice(i, i + 200));
+  if (!dryRun) {
+    for (let i = 0; i < toCreate.length; i += 200) {
+      const made = await db().insert(c).values(toCreate.slice(i, i + 200)).returning({ id: c.id });
+      made.forEach((m, k) => { if (pendingNew[i + k].length) toGrant.push({ id: m.id, channels: pendingNew[i + k] }); });
+    }
+    // Consents and withdrawals go through the journal, never straight into the contacts cache.
+    for (const g of toGrant) {
+      await withTx(async (tx) => { for (const ch of g.channels) await grantConsent(tx, g.id, { purpose: MARKETING_PURPOSE[ch], channel: ch, source: "import", evidence: { tag, at: now.toISOString() }, actor: SYSTEM }); });
+    }
+    for (const id of toRevoke) await withTx((tx) => revokeAllMarketing(tx, id, { source: "import", evidence: { tag }, actor: SYSTEM }));
+  }
   const errorsCsv = a.issues.length ? toCsv(a.issues.map((e) => [e.line, e.reason, ...e.cells]), { headers: ["Строка", "Причина", ...a.headers] }) : null;
   return { created: toCreate.length, updated, skipped: skippedRows.length, errors: a.issues, skippedRows, errorsCsv, tag };
 }

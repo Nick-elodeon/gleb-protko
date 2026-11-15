@@ -18,6 +18,7 @@ import { emit as emitLegacy } from "../crm/events";
 import { registerRules } from "../crm/rules";
 import { NotFound, UserError } from "../crm/errors";
 import { arriveTx, type ArriveResult } from "./arrive";
+import { HealthBlockError, HEALTH_BLOCKED } from "../health/guard";
 import { fmtMoney, toCents } from "../money";
 import { dayBounds } from "../overview";
 
@@ -185,7 +186,10 @@ export async function closeDay(s: Pick<Session, "userId" | "name" | "role" | "jo
       if (b.origin !== "manual" || b.startsAt < dayFrom || b.startsAt >= dayTo) throw new UserError("Запись не из этого дня: обновите страницу.", 422);
       if (b.status !== "booked") continue; // уже отмечено кем-то другим
       if (v.action === "attend") {
-        const r: ArriveResult = await arriveTx(tx, v.id, { id: s.userId, name: s.name }, { amountCents: v.amountCents });
+        const r: ArriveResult = await arriveTx(tx, v.id, { id: s.userId, name: s.name }, { amountCents: v.amountCents }).catch((e) => {
+          if (e instanceof HealthBlockError) throw new UserError(`«${b.serviceTitle}»: по анкете гостя допуск не подтверждён. Отметьте этот визит в карточке записи (с подтверждением) или как «не пришёл».`, 409, { code: HEALTH_BLOCKED });
+          throw e;
+        });
         if (r.status === "needs_payment") throw new UserError(`«${b.serviceTitle}»: укажите сумму оплаты или отметьте «не пришёл».`, 422);
         attended++;
         if (r.method === "cash") expected += r.paymentCents;

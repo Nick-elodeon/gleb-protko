@@ -83,6 +83,7 @@ export function Thumb({ a, size = 96, onClick, className }: { a: AttachmentDTO; 
         ? <img src={a.thumbUrl ?? a.url} alt="" loading="lazy" className="h-full w-full object-cover" />
         : <FileIcon mime={a.mime} />}
       {a.tag && <span className="absolute bottom-1 left-1 max-w-[calc(100%-8px)] truncate rounded bg-ink/70 px-1 text-[10px] font-medium text-white">{a.tag}</span>}
+      {a.clientVisible && <span className="absolute left-1 top-1 rounded bg-home px-1 text-[10px] font-medium text-white" title="Клиент видит это фото на странице заказа">Клиент</span>}
       {a.origin !== "files" && <span className="absolute right-1 top-1 rounded bg-white/90 px-1 text-[10px] text-muted" title={a.origin === "comment" ? "Из комментария" : "Из чек-листа"}>{a.origin === "comment" ? "💬" : "☑"}</span>}
     </button>
   );

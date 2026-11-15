@@ -91,6 +91,7 @@ export function toDTO(session: Session, att: AttachmentRow, asset: Asset, users:
     commentId: att.commentId, checklistItemId: att.checklistItemId,
     createdAt: att.createdAt.toISOString(),
     createdBy: att.createdBy ? { id: att.createdBy, name: users.get(att.createdBy) ?? "Сотрудник" } : null,
+    clientVisible: att.clientVisible,
     canDelete: mine || session.role === "owner" || (row ? session.role === "manager" && canOnEntity(session, "entity.write", type, row) : false),
   };
 }

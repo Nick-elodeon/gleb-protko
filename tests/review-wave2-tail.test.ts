@@ -29,7 +29,7 @@ async function contact(biz: "polar" | "homestory" = "polar") {
 describe("1. КП на апруве", () => {
   it("публичная ссылка отвечает 410 до решения, после — 200; API не отдаёт url", async () => {
     const q = await import("@/lib/quote");
-    const route = await import("@/app/q/[token]/route");
+    const route = await import("@/app/(public)/q-legacy/[token]/route");
     const [row] = await D().insert(S().quotes).values({ number: "T-1", token: "tok_pending_approval_0123456789", status: "draft", lines: [{ title: "Шторы", qty: 1, unit: "шт", price: 100 }] }).returning();
     const get = () => route.GET(new Request("http://x/q/" + row.token), { params: Promise.resolve({ token: row.token }) });
     expect((await get()).status).toBe(200);

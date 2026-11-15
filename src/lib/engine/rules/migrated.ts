@@ -7,7 +7,7 @@ import { and, eq, gte, lt, lte, gt, sql } from "drizzle-orm";
 import { db, schema } from "../../db";
 import type { Automation, Business, RuleLevel, Task } from "../../db/schema";
 import { defineRule, type RuleConfig, type RunOutcome } from "../registry";
-import { fromRuleResult, messagePlan, internalPlan, sendDraftTask, skipped } from "../actions";
+import { fromRuleResult, messagePlan, internalPlan, sendDraftTask, skipped, gateMessage } from "../actions";
 import {
   quoteFollowupTask, measureReminderTask, debtAfterDeliveryTask, manualDebtReminderTask, noShowTask, closeDebtIfPaid,
   closeLeadTasks, bookingConfirmTask, closeBookingConfirmTasks, contactOf, type RuleResult,
@@ -36,7 +36,10 @@ async function draftAtLevel(level: RuleLevel, action: string, business: Business
   if (plan.mode !== "auto" || "skipped" in r) return out;
   const task = r.task ?? (await taskByRef(r.refKey));
   const s = await sendDraftTask(task, business);
-  if (!s.sent) return { ...out, effectiveLevel: 3, reason: s.reason };
+  if (!s.sent) {
+    const steps = s.blocked ? [...(out.steps ?? []), { action: "message.send", status: "skipped" as const, output: { blocked: "consent", reason: s.reason ?? null } }] : out.steps;
+    return { ...out, effectiveLevel: 3, reason: s.reason, steps };
+  }
   return { ...out, steps: [...(out.steps ?? []), { action: "message.send", status: "ok", output: { reason: s.reason ?? null } }] };
 }
 
@@ -165,6 +168,11 @@ async function deliverHit(level: RuleLevel, a: Automation, contactId: string, re
   if (night) mode = "task";
   const contact = await contactOf(contactId);
   if (!contact) return skipped("клиент не найден");
+  // Consent gate (4C): the journal shows why a marketing message did not go out.
+  if (marketing) {
+    const g = await gateMessage({ contactId, channel: a.channel, marketing: true });
+    if (!g.ok) return skipped(g.reason, { contactId, steps: [{ action: "message.send", status: "skipped", output: { blocked: g.code } }] });
+  }
   const r = await deliver(a, contact, ref, vars, marketing, mode);
   if (!r) return skipped(marketing ? "нет согласия или уже отправлено" : "нет адреса или уже отправлено", { contactId });
   return {

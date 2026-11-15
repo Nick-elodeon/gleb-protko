@@ -3,8 +3,11 @@ import { eq } from "drizzle-orm";
 import { requireSession } from "@/lib/auth";
 import { route, json, parseBody, uuidParam } from "@/lib/http";
 import { db, schema } from "@/lib/db";
-import { logActivity, normalizePhone, phoneProblem, findDuplicates } from "@/lib/crm/service";
+import { normalizePhone, phoneProblem, findDuplicates } from "@/lib/crm/service";
 import { NotFound, UserError } from "@/lib/crm/errors";
+import { withTx, userActor } from "@/lib/mutate";
+import { grantConsent, revokeConsent } from "@/lib/consent/service";
+import { MARKETING_PURPOSE } from "@/lib/consent/purposes";
 
 const Body = z.object({
   name: z.string().trim().min(1).max(120).optional(), phone: z.string().max(30).nullable().optional(), email: z.string().email().max(120).nullable().optional().or(z.literal("")),
@@ -31,22 +34,27 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
     const dups = await findDuplicates({ phone: phone && phone !== cur.phone ? phone : undefined, email: email && email !== cur.email ? email : undefined, excludeId: id });
     if (dups.length) throw new UserError(`Такой телефон или почта уже есть у клиента «${dups[0].name || "без имени"}». Откройте его карточку или подтвердите сохранение.`, 409, { duplicate: dups[0] });
   }
-  let consent = cur.consent;
-  if (b.consent) {
-    consent = { ...cur.consent };
-    for (const [k, v] of Object.entries(b.consent)) {
-      if (v && !consent[k as keyof typeof consent]) consent[k as keyof typeof consent] = new Date().toISOString();
-      if (!v) delete consent[k as keyof typeof consent];
-    }
-    await logActivity(id, "consent", `Согласия обновлены: ${Object.keys(consent).join(", ") || "нет"}`, { actor: s.name });
-  }
-  const [c] = await db().update(schema.contacts).set({
+  const patch = {
     ...(b.name ? { name: b.name } : {}), ...(b.note !== undefined ? { note: b.note } : {}), ...(b.tags ? { tags: b.tags } : {}),
     ...(b.language ? { language: b.language } : {}), ...(phone !== undefined ? { phone } : {}),
     ...(email !== undefined ? { email } : {}),
     ...(b.igUsername !== undefined ? { igUsername: b.igUsername ? b.igUsername.replace(/^@/, "").trim() || null : null } : {}),
     ...(b.address !== undefined ? { address: b.address?.trim() || null } : {}),
-    ...(b.businesses ? { businesses: b.businesses } : {}), consent,
-  }).where(eq(schema.contacts.id, id)).returning();
-  return json({ contact: c });
+    ...(b.businesses ? { businesses: b.businesses } : {}),
+  };
+  // A request with consents only has nothing to set on the contact row itself.
+  const [c] = Object.keys(patch).length ? await db().update(schema.contacts).set(patch).where(eq(schema.contacts.id, id)).returning() : [cur];
+  // Consents go through the journal (D-47): `consent_records` + the `contacts.consent` cache in one transaction, with audit.
+  // Only real changes are written: a checkbox that was off and stays off leaves no «withdrawn» row.
+  const changes = Object.entries(b.consent ?? {}).filter(([k, v]) => v !== undefined && Boolean(cur.consent[k as keyof typeof cur.consent]) !== v);
+  if (changes.length) {
+    await withTx(async (tx) => {
+      for (const [k, v] of changes) {
+        const i = { purpose: MARKETING_PURPOSE[k], channel: k, source: "staff" as const, actor: userActor(s.userId) };
+        if (v) await grantConsent(tx, id, i); else await revokeConsent(tx, id, i);
+      }
+    });
+  }
+  const [fresh] = await db().select().from(schema.contacts).where(eq(schema.contacts.id, id));
+  return json({ contact: fresh ?? c });
 });

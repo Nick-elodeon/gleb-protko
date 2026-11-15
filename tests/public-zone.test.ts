@@ -332,9 +332,10 @@ describe("middleware: CSP and zones", () => {
     expect(res.headers.get("content-security-policy")).toContain("nonce-");
   });
 
-  it("legacy /q/<quotes.token> passes untouched (the route keeps its own headers)", async () => {
+  it("legacy /q/<quotes.token> is rewritten to /q-legacy (the route keeps its own headers)", async () => {
     const res = await mw.middleware(get("/q/AbCdEfGhIjKlMnOpQrStUv"));
     expect(res.status).toBe(200);
+    expect(res.headers.get("x-middleware-rewrite")).toContain("/q-legacy/AbCdEfGhIjKlMnOpQrStUv");
     expect(res.headers.get("content-security-policy")).toBeNull();
   });
 

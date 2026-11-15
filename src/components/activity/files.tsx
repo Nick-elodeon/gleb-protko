@@ -180,7 +180,7 @@ export function EntityFiles({ type, id, tags, preset, checklistItemId, compact, 
       )}
 
       {open !== null && items[open] && (
-        <Lightbox items={items} index={open} onIndex={setOpen} onClose={() => setOpen(null)} tags={tagList} onChanged={() => void load()} readOnly={!canUpload} />
+        <Lightbox items={items} index={open} onIndex={setOpen} onClose={() => setOpen(null)} tags={tagList} onChanged={() => void load()} readOnly={!canUpload} clientToggle={type === "order" && canUpload} />
       )}
 
       {drag && typeof document !== "undefined" && createPortal(

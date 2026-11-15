@@ -8,8 +8,9 @@ import { Dialog } from "@/components/ui/dialog";
 import { DateTimeField } from "@/components/ui/date-time-field";
 import { useToast } from "@/components/ui/toast";
 import { telHref } from "@/components/ui/contact-link";
-import { api, errorMessage } from "@/lib/api-client";
+import { api, errorMessage, ApiError } from "@/lib/api-client";
 import { fmtMoney, parseMoney } from "@/lib/money";
+import { HealthBadgePill } from "@/components/consent/health-badge";
 import type { BookingCardData } from "./types";
 
 export const hm = (iso: string) => new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Riga", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
@@ -22,7 +23,8 @@ export function useBookingActions(b: BookingCardData) {
   const router = useRouter();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const [dlg, setDlg] = useState<null | "attend" | "cancel" | "move">(null);
+  const [dlg, setDlg] = useState<null | "attend" | "cancel" | "move" | "health">(null);
+  const [pending, setPending] = useState<{ body: Record<string, unknown>; okText: string } | null>(null);
   const [amount, setAmount] = useState(b.expectCents ? String(b.expectCents / 100).replace(".", ",") : "");
   const [method, setMethod] = useState<"cash" | "card" | "transfer">("cash");
   const [reason, setReason] = useState("");
@@ -45,6 +47,8 @@ export function useBookingActions(b: BookingCardData) {
       router.refresh();
     } catch (e) {
       const msg = errorMessage(e);
+      // Red questionnaire: not an error to show in a toast, a question to answer in a dialog (the text has no health details).
+      if (e instanceof ApiError && e.code === "health_blocked") { setPending({ body, okText }); setDlg("health"); setErr(msg); return; }
       if (body.action === "reschedule" && (e as { status?: number }).status === 409) setForce(true);
       setErr(msg);
     } finally { setBusy(false); }
@@ -62,6 +66,15 @@ export function useBookingActions(b: BookingCardData) {
 
   const dialogs = (
     <>
+      <Dialog open={dlg === "health"} onClose={() => setDlg(null)} title="Анкета гостя: допуск не подтверждён" description={err ?? "По анкете гостя допуск не подтверждён."}
+        footer={<>
+          <button type="button" className="btn-ghost" onClick={() => setDlg(null)}>Не отмечать</button>
+          {b.contactId && <Link href={`/crm/contacts/${b.contactId}`} className="btn-ghost">Карточка клиента</Link>}
+          <button type="button" className="btn-danger" disabled={busy || !pending} onClick={() => pending && void run({ ...pending.body, confirmHealth: true }, pending.okText)}>Допуск подтверждён, отметить «Пришёл»</button>
+        </>}>
+        <p className="text-sm text-muted">Подтверждение запишется в историю: кто и когда его дал. Подтвердить может владелец или менеджер с правом «Здоровье»; остальным — попросить владельца решить в карточке клиента.</p>
+      </Dialog>
+
       <Dialog open={dlg === "attend"} onClose={() => setDlg(null)} title="Гость пришёл" description={`${b.name ?? "Клиент"}, ${b.serviceTitle}. Оплата на месте: запишем платёж одним действием.`}
         footer={<>
           <button type="button" className="btn-ghost" disabled={busy} onClick={() => attendPaid(false)}>Пришёл, без оплаты</button>
@@ -111,6 +124,7 @@ export function BookingCard({ b, policyPrepay, showResource }: { b: BookingCardD
             {b.status === "cancelled" && <Pill>Отменена</Pill>}
             {b.status === "booked" && <Pill tone="info">Записан</Pill>}
             {b.isFirstVisit && <Pill tone="info">первый раз</Pill>}
+            {b.health && b.status !== "cancelled" && <HealthBadgePill badge={b.health} expired={b.healthExpired} needed={b.status === "booked"} />}
             {policyPrepay && b.priorNoShows > 0 && b.status === "booked" && <Pill tone="warn">Предоплата: были неявки ({b.priorNoShows})</Pill>}
             {b.payMode && <Pill tone={b.payMode === "paid" || b.paidCents > 0 ? "ok" : "neutral"}>{b.paidCents > 0 ? `оплачено ${fmtMoney(b.paidCents)}` : PAY_LABEL[b.payMode]}</Pill>}
             {b.hasPass && <Pill tone={b.passLeft === 0 ? "warn" : "neutral"}>{b.passLeft === null ? "абонемент" : `абонемент, осталось ${b.passLeft}`}</Pill>}

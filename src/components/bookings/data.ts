@@ -7,6 +7,7 @@ import { db, schema } from "@/lib/db";
 import { toCents } from "@/lib/money";
 import { bookingEnd, bookingResourceKey, polarConfig, type BookingMeta } from "@/lib/crm/bookings";
 import { listPasses } from "@/lib/crm/passes";
+import { attachHealth } from "@/lib/health/booking-badges";
 import type { BookingCardData } from "./types";
 
 export async function bookingCards(where: SQL | undefined, opts: { limit?: number; newestFirst?: boolean } = {}): Promise<BookingCardData[]> {
@@ -28,7 +29,7 @@ export async function bookingCards(where: SQL | undefined, opts: { limit?: numbe
     const first = raw.reduce((m, r) => (r.b.startsAt < m ? r.b.startsAt : m), raw[0].b.startsAt);
     for (const n of await db().select({ id: b.contactId, n: sql<number>`count(*)::int` }).from(b).where(and(inArray(b.contactId, cids), eq(b.status, "no_show"), lt(b.startsAt, first))).groupBy(b.contactId)) if (n.id) noShows.set(n.id, n.n);
   }
-  return raw.map(({ b: x, name, phone }) => {
+  return attachHealth(raw.map(({ b: x, name, phone }) => {
     const m = (x.raw ?? {}) as BookingMeta;
     return {
       id: x.id, startsAt: x.startsAt.toISOString(), endsAt: bookingEnd(x, cfg).toISOString(), status: x.status, origin: x.origin, serviceTitle: x.serviceTitle,
@@ -37,7 +38,7 @@ export async function bookingCards(where: SQL | undefined, opts: { limit?: numbe
       paidCents: paid.get(x.id) ?? 0, expectCents: m.expectCents ?? (x.origin === "altegio" ? toCents(x.amount) : 0),
       priorNoShows: x.contactId ? noShows.get(x.contactId) ?? 0 : 0, cancelReason: m.cancelReason ?? "",
     };
-  });
+  }));
 }
 
 export const contactBookings = (contactId: string, limit = 20) => bookingCards(eq(schema.bookings.contactId, contactId), { limit, newestFirst: true });

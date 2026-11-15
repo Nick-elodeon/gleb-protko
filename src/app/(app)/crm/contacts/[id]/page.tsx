@@ -26,6 +26,11 @@ import { contactNextStep } from "@/components/crm/contact-next-step";
 import { contactBookings } from "@/components/bookings/data";
 import { BookingSheet } from "@/components/bookings/booking-sheet";
 import type { ContactProfile as Profile } from "@/lib/db/schema";
+import { ConsentsBlock } from "@/components/consent/consents-block";
+import { HealthBlock } from "@/components/consent/health-block";
+import { HealthBadgePill } from "@/components/consent/health-badge";
+import { healthBadge } from "@/lib/health/service";
+import { canSeeBadge } from "@/lib/health/access";
 
 export const dynamic = "force-dynamic";
 
@@ -73,6 +78,8 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
   const lastConv = convs[0];
   const canEditProfile = !!session && session.role !== "viewer";
   const profile = contact.profile as Profile;
+  // 4C: health badge in the header (colour + words, never details); only for roles with `health.badge.read`
+  const badge = isPolar && canSeeBadge(session) ? await healthBadge(id) : null;
 
   const tabs = [
     { key: "overview", label: "Обзор" },
@@ -87,7 +94,7 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
     <div className="page-wide">
       <EntityHeader back={{ href: "/crm/contacts", label: "Клиенты" }}
         title={<span className="inline-flex items-center gap-3"><Avatar name={contact.name} size={40} /><span>{contact.name || "Без имени"}</span></span>}
-        status={<span className="flex flex-wrap items-center gap-1.5"><StatusPill tone={inactive ? "muted" : "done"}>{inactive ? "Неактивный" : "Активный"}</StatusPill>{contact.businesses.map((b) => <BizChip key={b} biz={b} />)}</span>}
+        status={<span className="flex flex-wrap items-center gap-1.5"><StatusPill tone={inactive ? "muted" : "done"}>{inactive ? "Неактивный" : "Активный"}</StatusPill>{contact.businesses.map((b) => <BizChip key={b} biz={b} />)}{badge && <HealthBadgePill badge={badge.badge} expired={badge.expired} />}</span>}
         meta={<>
           <span className="uppercase">{contact.language}</span>
           {lastConv && <><span aria-hidden>·</span><span className="inline-flex items-center gap-1"><ChannelIcon channel={lastConv.channel} className="h-3.5 w-3.5" />{CHANNEL_LABEL[lastConv.channel]}</span></>}
@@ -146,6 +153,8 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
               <ContactEditor id={contact.id} note={contact.note} tags={contact.tags} consent={contact.consent as Record<string, string>}
                 fields={{ name: contact.name, phone: contact.phone ?? "", email: contact.email ?? "", igUsername: contact.igUsername ?? "", address: contact.address ?? "", language: contact.language, businesses: contact.businesses }} />
             </div>
+            <ConsentsBlock contactId={contact.id} canEdit={canEditProfile} />
+            {isPolar && <HealthBlock contactId={contact.id} />}
             {(deals.length > 0 || convs.length > 0) && (
               <div className="card p-4"><h3 className="mb-1.5 text-label font-semibold uppercase tracking-wide text-muted">Связано</h3>
                 <div className="flex flex-wrap gap-1.5">

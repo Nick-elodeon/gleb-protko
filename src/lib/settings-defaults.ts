@@ -18,6 +18,8 @@ export type SettingsMap = {
   "homestory.discountPresets": { label: string; percent: number }[];
   "homestory.quoteTexts": Record<"ru" | "lv" | "en", QuoteTexts>;
   "homestory.reviewUrl": string;
+  /** Link to the Google review form of Polar (4B: shown to every client after the rating). */
+  "polar.reviewUrl": string;
   "homestory.company": {
     name: string; regNo: string; vatNo: string; address: string; phone: string; email: string;
     iban: string; bank: string; showBank: boolean;
@@ -60,6 +62,7 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
     en: { greeting: "Hello {имя}! Here is our offer for custom curtains.", terms: "Prices are in euro and include VAT. Prepayment, production time and installation are agreed upon confirmation." },
   },
   "homestory.reviewUrl": "",
+  "polar.reviewUrl": "",
   "homestory.company": { name: "", regNo: "", vatNo: "", address: "", phone: "", email: "", iban: "", bank: "", showBank: false },
   "homestory.calc": { foldFactor: 2, reservePercent: 10, roundStep: 0.5 },
   "homestory.dealSeq": 0,

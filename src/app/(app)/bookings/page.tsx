@@ -15,6 +15,7 @@ import { BookingSheet } from "@/components/bookings/booking-sheet";
 import { listPasses } from "@/lib/crm/passes";
 import { WritePassesButton } from "@/components/today/actions";
 import type { BookingCardData } from "@/components/bookings/types";
+import { attachHealth } from "@/lib/health/booking-badges";
 
 export const dynamic = "force-dynamic";
 
@@ -37,11 +38,11 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
   ]);
   const ending = allPasses.filter((p) => p.status === "ending");
   const altegio = integrationStatus().altegio;
-  const cards: (BookingCardData & { resourceKey: string })[] = rows.map((r) => ({
+  const cards: (BookingCardData & { resourceKey: string })[] = await attachHealth(rows.map((r) => ({
     id: r.id, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), status: r.status, origin: r.origin, serviceTitle: r.serviceTitle, resourceKey: r.resourceKey,
     guests: r.guests, isFirstVisit: r.isFirstVisit, contactId: r.contactId, name: r.name, phone: r.phone, payMode: r.payMode, note: r.note, passLeft: r.passLeft,
     hasPass: !!r.passId, paidCents: r.paidCents, expectCents: r.expectCents, priorNoShows: r.priorNoShows, cancelReason: r.cancelReason,
-  }));
+  })));
   const known = new Set(cfg.resources.map((r) => r.key));
   const columns = [...cfg.resources.map((r) => ({ key: r.key, name: r.name, cap: r.capacity })), ...(cards.some((c) => !known.has(c.resourceKey)) ? [{ key: "__other", name: "Прочее", cap: 0 }] : [])];
   const active = cards.filter((c) => c.status !== "cancelled").length;

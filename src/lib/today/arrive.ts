@@ -8,7 +8,8 @@
  */
 import { and, desc, eq, gte, ne, sql } from "drizzle-orm";
 import { schema } from "../db";
-import { mutate, withTx, type Tx } from "../mutate";
+import { mutate, withTx, userActor, type Tx } from "../mutate";
+import { assertVisitAllowed, type HealthOverride } from "../health/guard";
 import { assertPassUsable } from "../crm/passes";
 import { recomputeContactStats } from "../crm/stats";
 import { BookingError, type BookingMeta } from "../crm/bookings";
@@ -26,7 +27,7 @@ export function arrive(bookingId: string, actor: ArriveActor = {}, opts: ArriveO
   return withTx((tx) => arriveTx(tx, bookingId, actor, opts));
 }
 
-export type ArriveOpts = { amountCents?: number; method?: PaymentMethod };
+export type ArriveOpts = { amountCents?: number; method?: PaymentMethod; healthOverride?: HealthOverride | null };
 
 /** То же в чужой транзакции («Закрыть день» отмечает пачку визитов вместе с остальным). */
 export async function arriveTx(tx: Tx, bookingId: string, actor: ArriveActor = {}, opts: ArriveOpts = {}): Promise<ArriveResult> {
@@ -40,6 +41,8 @@ export async function arriveTx(tx: Tx, bookingId: string, actor: ArriveActor = {
     if (b.status === "attended") throw new BookingError("Визит уже отмечен как состоявшийся", 409);
     if (b.status === "cancelled") throw new BookingError("Запись отменена: сначала верните её в «Записан»", 409);
     const cid = b.contactId;
+    // Red questionnaire (D-46): no «Пришёл» without a deliberate, logged confirmation.
+    await assertVisitAllowed(tx, { contactId: cid, bookingId, visitAt: b.startsAt, override: opts.healthOverride, actor: userActor(actor.id) });
     const meta = (b.raw ?? {}) as BookingMeta;
     const [paidRow] = await tx.select({ s: sql<string>`coalesce(sum(${schema.payments.amount}), 0)::text` }).from(schema.payments)
       .where(and(eq(schema.payments.bookingId, bookingId), sql`${schema.payments.voidedAt} is null`));

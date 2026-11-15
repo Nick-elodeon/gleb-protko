@@ -1,3 +1,4 @@
+import { assertVisitAllowed, type HealthOverride } from "../health/guard";
 import { and, asc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
 import { randomUUID } from "node:crypto";
@@ -261,7 +262,7 @@ export async function createManualBooking(input: CreateBookingInput): Promise<Cr
 // ------------------------------------------------------------------ transitions
 
 export type BookingAction =
-  | { action: "attend"; payment?: { amountCents: number; method?: PaymentMethod } }
+  | { action: "attend"; payment?: { amountCents: number; method?: PaymentMethod }; healthOverride?: HealthOverride | null }
   | { action: "no_show" }
   | { action: "cancel"; reason?: string }
   | { action: "reschedule"; startsAt: Date; acknowledge?: string[] }
@@ -316,6 +317,8 @@ async function bookingActionTx(id: string, act: BookingAction, actor?: { id?: st
     case "attend": {
       if (b.status === "attended") throw new BookingError("Визит уже отмечен как состоявшийся", 409);
       if (b.status === "cancelled") throw new BookingError("Запись отменена: сначала верните её в «Записан»", 409);
+      // Red questionnaire (D-46): the visit is not marked without a deliberate, logged confirmation.
+      await withTx((tx) => assertVisitAllowed(tx, { contactId: cid, bookingId: id, visitAt: b.startsAt, override: act.healthOverride, actor: { kind: "user", id: actor?.id ?? null } }));
       let first = false;
       if (cid) {
         const [prior] = await db().select({ n: sql<number>`count(*)::int` }).from(schema.bookings)

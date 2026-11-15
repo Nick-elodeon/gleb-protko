@@ -36,7 +36,7 @@ const L: Record<Lang, Record<string, string>> = {
 export const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const nl2br = (s: string) => esc(s).replace(/\r?\n/g, "<br>");
 const money = (c: number) => fmtMoney(c, { decimals: "always" });
-const dateFmt = (ymdStr: string | null | undefined, lang: Lang) => {
+export const dateFmt = (ymdStr: string | null | undefined, lang: Lang) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymdStr ?? "");
   return m ? `${m[3]}.${m[2]}.${m[1]}` : "";
 };
@@ -45,10 +45,10 @@ const UNITS: Record<string, Partial<Record<Lang, string>>> = {
   "комплект": { lv: "kompl.", en: "set" }, "услуга": { lv: "pakalp.", en: "service" },
 };
 /** Единица измерения на языке КП: известные русские единицы переводятся, введённые вручную остаются как есть. */
-const unitFor = (u: string, lang: Lang) => (lang === "ru" ? u : UNITS[u.trim().toLowerCase()]?.[lang] ?? u);
+export const unitFor = (u: string, lang: Lang) => (lang === "ru" ? u : UNITS[u.trim().toLowerCase()]?.[lang] ?? u);
 /** Цифры для tel:/wa.me (латвийский номер из 8 цифр получает 371); null — номер непригоден. */
 const digits = (raw: string) => { let d = raw.replace(/\D/g, ""); if (d.startsWith("00")) d = d.slice(2); if (d.length === 8) d = "371" + d; return d.length >= 9 && d.length <= 15 ? d : null; };
-const qty = (n: number) => String(Math.round(n * 1000) / 1000).replace(".", ",");
+export const qty = (n: number) => String(Math.round(n * 1000) / 1000).replace(".", ",");
 
 const CSS = `
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}

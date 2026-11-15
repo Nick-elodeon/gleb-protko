@@ -19,6 +19,11 @@ export function hashLinkToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");
 }
 
+/** `/w/<43 chars>` (q, o, measure, f, w) inside a text: a client link that must not outlive the message it was made for. */
+const LINK_IN_TEXT = /\/(q|o|measure|f|w)\/[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g;
+export const hasLinkToken = (text: string | null | undefined): boolean => !!text && new RegExp(LINK_IN_TEXT.source).test(text);
+/** Replace the token of every client link in the text (the link stays readable as «/w/[ссылка закрыта]»). */
+export const scrubLinkTokens = (text: string): string => text.replace(LINK_IN_TEXT, "/$1/[ссылка закрыта]");
 export const isLinkToken = (v: unknown): v is string => typeof v === "string" && LINK_TOKEN_RE.test(v);
 
 /**

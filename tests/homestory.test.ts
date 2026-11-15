@@ -177,7 +177,7 @@ describe("quote lifecycle", () => {
 
 describe("public page /q/[token]", () => {
   it("shows only safe fields, with no-store/noindex headers; revoked, unknown and expired look identical (410)", async () => {
-    const { GET } = await import("@/app/q/[token]/route");
+    const { GET } = await import("@/app/(public)/q-legacy/[token]/route");
     const c = await contact();
     const o = await mkOrder(c.id);
     const q = await quote.createQuote(o.id);
@@ -222,7 +222,7 @@ describe("public page /q/[token]", () => {
 
 describe("public quote as a company document", () => {
   it("shows company header, next step and contact buttons from settings; localized units; no client contacts", async () => {
-    const { GET } = await import("@/app/q/[token]/route");
+    const { GET } = await import("@/app/(public)/q-legacy/[token]/route");
     const { setSetting } = await import("@/lib/settings");
     await setSetting("homestory.company", { name: "SIA HomeStory", regNo: "40001", vatNo: "LV40001", address: "Brīvības iela 1, Rīga", phone: "+371 26111222", email: "info@homestory.lv", iban: "", bank: "", showBank: false });
     const c = await contact();

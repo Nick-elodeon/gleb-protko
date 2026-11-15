@@ -2,7 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import { jwtVerify } from "jose";
 import { isLinkToken, isPublicPath, PUBLIC_PREFIX, type PublicPrefix } from "./lib/links/token";
 import { publicCsp, newNonce, PUBLIC_HEADERS } from "./lib/links/csp";
-import { goneResponse, messageHtml } from "./lib/links/gone";
+import { goneResponse, messageHtml, tooManyResponse } from "./lib/links/gone";
+
+/** Unknown / dead token GETs per ip-hash (review-wave4): 60 in 10 minutes, then 429. */
+const GONE_RATE = { max: 60, windowMs: 10 * 60_000 };
 
 const PUBLIC = [/^\/login/, /^\/api\/auth\/login/, /^\/api\/telegram\/webhook/, /^\/api\/files\//, /^\/api\/assistant\/tools\//, /^\/api\/health/, /^\/api\/webhooks\//, /^\/_next\//, /^\/favicon/];
 
@@ -36,19 +39,30 @@ export async function middleware(req: NextRequest) {
   return NextResponse.redirect(url);
 }
 
-/** Legacy quote link `/q/<22-char quotes.token>`: the route handler sets its own headers (inline print button). */
+/** Legacy quote link `/q/<22-char quotes.token>`: rewritten to `/q-legacy/<token>` (4A); that route handler sets its own headers (inline print button). */
 const legacyQuote = (prefix: string, token: string | undefined) => prefix === "q" && !!token && !isLinkToken(token);
 
 export async function publicZone(req: NextRequest): Promise<Response> {
   const [, prefix, token] = req.nextUrl.pathname.split("/");
-  if (legacyQuote(prefix, token)) return NextResponse.next();
+  if (legacyQuote(prefix, token)) return NextResponse.rewrite(new URL(`/q-legacy/${token}`, req.url));
   const isGet = req.method === "GET" || req.method === "HEAD";
   if (isGet && token) {
-    if (!isLinkToken(token)) return goneResponse();
     try {
-      const { resolveLink } = await import("./lib/links/service");
-      const r = await resolveLink(token, { purpose: PUBLIC_PREFIX[prefix as PublicPrefix] });
-      if (!r.ok) return goneResponse();
+      // Guessing tokens: failures only are counted per ip-hash (a 32-byte token cannot be guessed, but every miss is a DB
+      // lookup); over the limit every token GET from that address gets the same 429 for a while, valid or not.
+      const { hitRate, peekRate, ipHash } = await import("./lib/links/rate-limit");
+      const key = `pub:gone:${ipHash(req)}`;
+      const lim = await peekRate(key, GONE_RATE);
+      if (!lim.ok) return tooManyResponse(lim.retryAfterSec);
+      let ok = false;
+      if (isLinkToken(token)) {
+        const { resolveLink } = await import("./lib/links/service");
+        ok = (await resolveLink(token, { purpose: PUBLIC_PREFIX[prefix as PublicPrefix] })).ok;
+      }
+      if (!ok) {
+        await hitRate(key, GONE_RATE);
+        return goneResponse();
+      }
     } catch {
       return new Response(messageHtml("Сервис временно недоступен", "Попробуйте открыть ссылку через минуту."), {
         status: 503, headers: { ...PUBLIC_HEADERS, "Content-Type": "text/html; charset=utf-8", "Retry-After": "60" },

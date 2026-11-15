@@ -31,13 +31,15 @@ const STATUS: Record<string, { label: string; tone: "neutral" | "info" | "ok" | 
 };
 const LANG_NAME: Record<Lang, string> = { ru: "Русский", lv: "Latviešu", en: "English" };
 
-export function QuoteEditor({ quote, order, versions, catalog, vat, presets, calc, texts, companyMissing, companyBlocking, url, urlIsLocal, prepayDefaultPercent }: {
+export function QuoteEditor({ quote, order, versions, catalog, vat, presets, calc, texts, companyMissing, companyBlocking, urlIsLocal, prepayDefaultPercent, linksSlot }: {
   quote: QuoteView;
   order: { id: string; number: number; stage: string; name: string; phone: string | null };
   versions: { id: string; number: string; status: string }[];
   catalog: Catalog; vat: { mode: "included" | "excluded" | "off"; rate: number; showLine: boolean };
   presets: { label: string; percent: number }[]; calc: CalcSettings; texts: Record<Lang, { greeting: string; terms: string }>;
-  companyMissing: string[]; companyBlocking: boolean; url: string; urlIsLocal: boolean; prepayDefaultPercent: number;
+  companyMissing: string[]; companyBlocking: boolean; urlIsLocal: boolean; prepayDefaultPercent: number;
+  /** «Ссылка клиенту» (4A): серверный блок со ссылками КП, число открытий, создать/отозвать. */
+  linksSlot?: React.ReactNode;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -118,7 +120,6 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
   })();
   const preset = presets.find((x) => x.percent === p.discountPercent && x.label === p.discountLabel);
 
-  const [revokeOpen, setRevokeOpen] = useState(false);
   const [acceptOpen, setAcceptOpen] = useState(false);
   const [sendAnyway, setSendAnyway] = useState(false);
   const act = async (action: string) => {
@@ -137,6 +138,7 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
     if (!r) return;
     const pa = r.pendingApproval as { message?: string } | undefined;
     if (pa) { setSendOpen(false); toast.show({ text: pa.message ?? "КП отправлено на утверждение: после решения оно уйдёт клиенту.", tone: "info" }); router.refresh(); return; }
+    if (!r.url) { setSendOpen(false); toast.ok("КП уже отправлено: ссылку можно выпустить в блоке «Ссылка клиенту»"); router.refresh(); return; }
     setSent({ url: String(r.url) }); router.refresh();
   };
   const copy = async (text: string, what = "Ссылка скопирована") => {
@@ -161,7 +163,6 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
       )}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Pill tone={st.tone}>{st.label}</Pill>
-        {quote.revokedAt && <Pill tone="bad">Ссылка отозвана</Pill>}
         {versions.length > 1 && (
           <span className="flex flex-wrap items-center gap-1 text-sm text-muted">Версии:
             {versions.map((v) => <Link key={v.id} href={`/orders/${order.id}/quote?v=${v.id}`} className={clsx("rounded-md px-1.5 py-0.5 hover:bg-stone-2", v.id === quote.id ? "bg-stone-2 font-semibold text-ink" : "text-primary")}>{v.number}</Link>)}
@@ -267,19 +268,15 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
             {quote.status === "draft" && <button className="btn-primary w-full" disabled={busy || p.lines.length === 0} onClick={openSend}>Отправить клиенту</button>}
             {quote.status === "sent" && <>
               <button className="btn-primary min-h-[44px] w-full" disabled={busy} onClick={() => setAcceptOpen(true)}>Клиент согласился</button>
-              <button className="btn-ghost min-h-[44px] w-full" disabled={busy} onClick={() => copy(url)}>Скопировать ссылку</button>
               <button className="btn-ghost min-h-[44px] w-full" disabled={busy} onClick={async () => { if (await act("decline")) { toast.ok("КП отклонено"); router.refresh(); } }}>Клиент отказался</button>
               <details className="rounded-xl border border-line"><summary className="flex min-h-[44px] cursor-pointer items-center justify-center text-sm font-semibold text-muted">⋯ Ещё</summary>
                 <div className="space-y-1 p-2"><button className="btn-quiet min-h-[44px] w-full" disabled={busy} onClick={async () => { const r = await act("new_version"); if (r) { toast.ok("Создана новая версия КП"); router.push(`/orders/${order.id}/quote`); router.refresh(); } }}>Новая версия</button>
-                  {!quote.revokedAt && <button className="btn-quiet min-h-[44px] w-full" disabled={busy} onClick={() => setRevokeOpen(true)}>Отозвать ссылку</button>}</div></details>
+                </div></details>
             </>}
             {quote.status === "declined" && <button className="btn-primary w-full" disabled={busy} onClick={async () => { const r = await act("new_version"); if (r) { toast.ok("Создана новая версия КП"); router.push(`/orders/${order.id}/quote`); router.refresh(); } }}>Новая версия</button>}
             {quote.status === "accepted" && <p className="text-sm text-ok">КП принято. Сумма заказа зафиксирована: {eur(totals.total)}.</p>}
-            {quote.status !== "draft" && quote.revokedAt && <button className="btn-quiet min-h-[44px] w-full" disabled={busy} onClick={async () => { if (await act("reissue")) { toast.ok("Выпущена новая ссылка"); router.refresh(); } }}>Перевыпустить ссылку</button>}
-            {quote.status === "accepted" && !quote.revokedAt && <button className="btn-quiet min-h-[44px] w-full" disabled={busy} onClick={() => setRevokeOpen(true)}>Отозвать ссылку</button>}
-            {quote.status === "declined" && !quote.revokedAt && <button className="btn-quiet min-h-[44px] w-full" disabled={busy} onClick={() => setRevokeOpen(true)}>Отозвать ссылку</button>}
-            {quote.status !== "draft" && quote.revokedAt && <p className="text-xs text-muted">Ссылка отозвана: клиент видит «ссылка недействительна».</p>}
           </section>
+          {quote.status !== "draft" && linksSlot && <section className="card p-4" aria-label="Ссылка клиенту"><h2 className="mb-2 text-sm font-semibold">Ссылка клиенту</h2>{linksSlot}</section>}
         </aside>
       </div>
 
@@ -319,9 +316,6 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
       <ConfirmDialog open={acceptOpen} onClose={() => setAcceptOpen(false)} busy={busy} title="Клиент согласился с КП?"
         description={`Сумма заказа станет ${eur(totals.total)}${totals.prepay > 0 ? `, ожидается предоплата ${eur(totals.prepay)}` : ""}. Цены в этой версии менять будет нельзя.`}
         confirmLabel="Да, согласился" onConfirm={async () => { await doAccept(); setAcceptOpen(false); }} />
-      <ConfirmDialog open={revokeOpen} onClose={() => setRevokeOpen(false)} busy={busy} danger title="Отозвать ссылку на КП?"
-        description="Клиент, открывший ссылку, увидит «ссылка недействительна». Позже можно выпустить новую ссылку."
-        confirmLabel="Отозвать ссылку" onConfirm={async () => { if (await act("revoke")) { setRevokeOpen(false); toast.ok("Ссылка отозвана"); router.refresh(); } else setRevokeOpen(false); }} />
 
       <Dialog open={!!acceptedInfo} onClose={() => setAcceptedInfo(null)} title="КП принято" description={acceptedInfo ? `Сумма заказа №${order.number} теперь ${eur(acceptedInfo.total)}.` : undefined}
         footer={<>

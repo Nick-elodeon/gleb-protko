@@ -442,7 +442,7 @@ describe("entity registry", () => {
     expect(await ent.loadEntity("task", "00000000-0000-4000-8000-000000000000")).toBeNull();
     expect(() => ent.entityHref("spaceship", "1")).toThrow(ent.UnknownEntityType);
     await expect(ent.loadEntity("spaceship", "1")).rejects.toThrow("Неизвестный тип");
-    expect(ent.entityTypes().sort()).toEqual(["approval", "asset", "booking", "campaign", "contact", "conversation", "deal", "lab_item", "order", "pass", "payment", "post", "quote", "task"]);
+    expect(ent.entityTypes().sort()).toEqual(["approval", "asset", "booking", "campaign", "contact", "conversation", "deal", "feedback", "lab_item", "order", "pass", "payment", "post", "quote", "task"]);
   });
 });
 

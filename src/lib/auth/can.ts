@@ -48,7 +48,12 @@ type Rule = boolean | ((s: CanSession, r: Resource) => boolean);
 const own = (s: Session, r: Resource) => Object.values(r.ownerIds ?? {}).some((id) => id && id === s.userId);
 const smm = (s: Session) => s.job === "smm";
 /** Content objects an SMM works with. */
-const MARKETING_TYPES = new Set(["post", "campaign", "asset", "lab_item", "feedback"]);
+const MARKETING_TYPES = new Set([
+  "post", "campaign", "asset", "lab_item", "feedback",
+  // Review 5A: wave 5 content cards an SMM works with (content.write / seo.run include SMM). Not: social_connection
+  // (tokens, owner), ads_analysis_run (money, ads.read).
+  "content_idea", "post_version", "design_lesson", "trend_card", "plan_run", "knowledge_entry", "publication_delivery", "seo_audit_run",
+]);
 const stepUp = (s: CanSession) => (s.stepUpUntil ?? 0) > Date.now();
 const hasBiz = (s: Session, b: Business) => s.businesses.includes(b);
 const feature = (key: string) => (s: Session) => s.features?.[key] === true;

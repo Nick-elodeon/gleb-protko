@@ -23,7 +23,7 @@ import { db, schema } from "../db";
 import type { AgentModelTier, AiModality, AiUnits, Business } from "../db/schema";
 import { modelClient, type AiMessage, type AiMessageParam, type AiTool, type AiCreateParams } from "./client";
 import { geminiClient, type GeminiPart, type GeminiRequest, type GeminiResponse } from "./gemini-client";
-import { getAiConfig, resolveProviderKey, agentSetting, spentCents, rigaStarts, DEFAULT_CONFIG } from "./config";
+import { getAiConfig, resolveProviderKey, agentSetting, spentCents, rigaStarts, DEFAULT_CONFIG, type DbReader } from "./config";
 import {
   costCents, estimateTokens, modelFor, estimateAnthropicCents, estimateGeminiCents, geminiCostCents, type Provider,
 } from "./pricing";
@@ -84,11 +84,14 @@ function geminiModel(cfg: Cfg, modality: AiModality): string {
 export async function checkPolicy(agentKey: string, opts: {
   tier: AgentModelTier; estimateCents?: number; depth?: number; now?: Date;
   provider?: Provider; modality?: AiModality; exec?: Exec;
+  /** Review 5A: inside `reserve()` every read goes through the open transaction — a second pool connection per waiting
+   *  call exhausted the pool (max 10) and deadlocked the whole server with ≥10 parallel calls. */
+  reader?: DbReader;
 }): Promise<PolicyResult> {
   const provider = opts.provider ?? "anthropic";
-  const cfg = await getAiConfig();
+  const cfg = await getAiConfig(opts.reader);
   if (cfg.paused) return { ok: false, reason: "paused" };
-  const setting = await agentSetting(agentKey);
+  const setting = await agentSetting(agentKey, opts.reader);
   if (setting && !setting.enabled) return { ok: false, reason: "disabled" };
   const k = await resolveProviderKey(provider, cfg);
   if (!k.key) return { ok: false, reason: "no_key" };
@@ -248,10 +251,10 @@ const BUDGET_LOCK = 7_255_001;
 async function reserve(r: Reserve): Promise<{ ok: true; policy: Extract<PolicyResult, { ok: true }>; aiRunId: string } | { ok: false; reason: RefusalReason }> {
   return db().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${BUDGET_LOCK})`);
-    const policy = await checkPolicy(r.meta.agentKey, { tier: r.tier, estimateCents: r.estimateCents, depth: r.meta.depth, provider: r.meta.provider, modality: r.meta.modality, exec: tx });
+    const policy = await checkPolicy(r.meta.agentKey, { tier: r.tier, estimateCents: r.estimateCents, depth: r.meta.depth, provider: r.meta.provider, modality: r.meta.modality, exec: tx, reader: tx });
     if (!policy.ok) return policy;
     if (r.meta.provider === "gemini" && (r.meta.modality === "image" || r.meta.modality === "audio")) {
-      const cfg = await getAiConfig();
+      const cfg = await getAiConfig(tx);
       if (r.meta.modality === "image") {
         const want = Math.max(1, r.units?.images ?? 1);
         const { dayStart, tz } = rigaStarts(new Date());
@@ -276,6 +279,17 @@ async function reserve(r: Reserve): Promise<{ ok: true; policy: Extract<PolicyRe
       provider: m.provider, modality: m.modality, feature: m.feature ?? null, reservedCents: r.estimateCents, units: r.units ?? null,
     };
     let aiRunId = m.aiRunId;
+    if (!aiRunId && r.idempotencyKey) {
+      // Review 5A: a direct call (generateImage / transcribeAudio / callModel) with a key. A failed or refused attempt
+      // frees the key (like runAgent); a live or finished one is not repeated — before, the unique index threw a raw
+      // SQL error and a failed attempt blocked every retry with that key forever.
+      const [ex] = await tx.select({ id: schema.aiRuns.id, status: schema.aiRuns.status }).from(schema.aiRuns).where(eq(schema.aiRuns.idempotencyKey, r.idempotencyKey));
+      if (ex && (ex.status === "failed" || ex.status === "cancelled")) {
+        await tx.update(schema.aiRuns).set({ idempotencyKey: null }).where(eq(schema.aiRuns.id, ex.id));
+      } else if (ex) {
+        throw new Error("Этот шаг ИИ уже выполняется или выполнен (тот же ключ) — повтор не запущен.");
+      }
+    }
     if (aiRunId) {
       await tx.update(schema.aiRuns).set(common).where(eq(schema.aiRuns.id, aiRunId));
     } else {
@@ -625,7 +639,8 @@ export async function transcribeAudio(c: TranscribeAudioCall): Promise<Transcrib
 export async function imageAllowance(entity: AgentEntity, now = new Date()): Promise<{ perPostLeft: number | null; todayLeft: number }> {
   const cfg = await getAiConfig();
   const { dayStart, tz } = rigaStarts(now);
-  const live = sql`mode = 'ai' and modality = 'image' and status in ('succeeded', 'running')`;
+  // Same rule as the limit check in reserve(): a running row counts only while its reservation is alive.
+  const live = sql`mode = 'ai' and modality = 'image' and (status = 'succeeded' or (status = 'running' and created_at > now() - interval '15 minutes'))`;
   const [day] = (await db().execute(sql`select coalesce(sum(coalesce((units->>'images')::int, 0)), 0)::int as n from ai_runs
     where ${live} and created_at >= (${dayStart}::date)::timestamp at time zone ${tz}`)) as unknown as { n: number }[];
   let perPostLeft: number | null = null;

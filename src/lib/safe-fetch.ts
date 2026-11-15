@@ -163,6 +163,7 @@ export function isBlockedAddress(ip: string): boolean {
   if (g.slice(0, 7).every((x) => x === 0) && g[7] === 1) return true; // ::1
   if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return v4Blocked(embedded4()); // ::ffff:a.b.c.d
   if (g.slice(0, 6).every((x) => x === 0)) return true; // ::a.b.c.d (deprecated compatible)
+  if (g[0] === 0) return true; // rest of ::/8 reserved (e.g. ::ffff:0:a.b.c.d SIIT, review 5A)
   if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return v4Blocked(embedded4()); // NAT64
   if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 1) return true; // local NAT64
   if (g[0] === 0x100 && g.slice(1, 4).every((x) => x === 0)) return true; // discard

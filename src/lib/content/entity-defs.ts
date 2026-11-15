@@ -37,11 +37,18 @@ export const contentIdeaEntityDef: EntityDef<Idea> = {
   },
 };
 
-export const postVersionEntityDef: EntityDef<Version> = {
+/** Review 5A: a version has no business column — it takes its post's (before: null = visible to every business). */
+type VersionRow = Version & { business: Idea["business"] };
+export const postVersionEntityDef: EntityDef<VersionRow> = {
   type: "post_version", label: "Версия поста",
   href: (_id, r) => (r?.postId ? `/content/posts/${r.postId}?version=${r.version}` : "/content/posts"),
-  load: byId<Version>(schema.postVersions),
-  business: () => null,
+  load: async (id) => {
+    const v = await byId<Version>(schema.postVersions)(id);
+    if (!v) return null;
+    const [p] = await db().select({ business: schema.posts.business }).from(schema.posts).where(eq(schema.posts.id, v.postId));
+    return p ? { ...v, business: p.business } : null; // a version without its post is not a card
+  },
+  business: (r) => r.business,
   title: (r) => `Версия ${r.version}`,
   owners: (r) => ({ createdBy: r.createdBy }),
   fields: { caption: { label: "Подпись", class: "C0" }, source: { label: "Источник" }, instruction: { label: "Правка" }, ...DATES },

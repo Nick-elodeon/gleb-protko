@@ -28,8 +28,11 @@ export function currentKid(): string {
   return `k1:${createHash("sha256").update(`kid:${raw}`).digest("hex").slice(0, 8)}`;
 }
 
-export async function getAiConfig(): Promise<typeof DEFAULT_CONFIG> {
-  const [row] = await db().select().from(schema.aiConfig).where(eq(schema.aiConfig.id, 1));
+/** A connection to read with: `db()` or an open transaction (review 5A: reads inside the budget lock must use the tx). */
+export type DbReader = Pick<ReturnType<typeof db>, "select">;
+
+export async function getAiConfig(x?: DbReader): Promise<typeof DEFAULT_CONFIG> {
+  const [row] = await (x ?? db()).select().from(schema.aiConfig).where(eq(schema.aiConfig.id, 1));
   return row ?? DEFAULT_CONFIG;
 }
 
@@ -164,8 +167,8 @@ export async function updateAiConfig(patch: { paused?: boolean; monthlyCents?: n
 
 // ------------------------------------------------------------------ per-agent settings
 
-export async function agentSetting(key: string): Promise<AgentSetting | null> {
-  const [row] = await db().select().from(schema.agentSettings).where(eq(schema.agentSettings.agentKey, key));
+export async function agentSetting(key: string, x?: DbReader): Promise<AgentSetting | null> {
+  const [row] = await (x ?? db()).select().from(schema.agentSettings).where(eq(schema.agentSettings.agentKey, key));
   return row ?? null;
 }
 
@@ -251,7 +254,7 @@ export async function providerUsage(now = new Date()): Promise<{ imagesToday: nu
   const { monthStart, dayStart, tz } = rigaStarts(now);
   const rows = (await db().execute(sql`
     select
-      coalesce(sum(coalesce((units->>'images')::int, 0)) filter (where modality = 'image' and status in ('succeeded', 'running') and created_at >= (${dayStart}::date)::timestamp at time zone ${tz}), 0)::int as images,
+      coalesce(sum(coalesce((units->>'images')::int, 0)) filter (where modality = 'image' and (status = 'succeeded' or (status = 'running' and created_at > now() - make_interval(mins => ${RESERVATION_TTL_MINUTES}))) and created_at >= (${dayStart}::date)::timestamp at time zone ${tz}), 0)::int as images,
       coalesce(sum(cost_cents), 0)::float8 as cents
     from ai_runs where mode = 'ai' and provider = 'gemini' and created_at >= (${monthStart}::date)::timestamp at time zone ${tz}`)) as unknown as { images: number; cents: number }[];
   return { imagesToday: Number(rows[0]?.images ?? 0), geminiMonthCents: Number(rows[0]?.cents ?? 0) };

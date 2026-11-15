@@ -38,7 +38,9 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
     <div className="space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">Пунктир: свободные слоты из бренд-кита. Нажмите на слот: откроется создание поста с этой датой и форматом.</p>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/content/studio" className="btn-primary px-3">Новый пост</Link>
+          <Link href="/decisions?kind=post.publish" className="btn-ghost px-3">На согласовании</Link>
           <Link href={`/content/calendar?w=${offset - 1}`} className="btn-ghost px-3">←</Link>
           <span className="text-sm font-bold">{fmt(from, "d MMM")} — {fmt(addDays(to, -1), "d MMM")}</span>
           <Link href={`/content/calendar?w=${offset + 1}`} className="btn-ghost px-3">→</Link>

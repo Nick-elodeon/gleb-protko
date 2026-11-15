@@ -1,2 +1,2 @@
 import { redirect } from "next/navigation";
-export default function Posts() { redirect("/content/approvals"); }
+export default function Posts() { redirect("/content/calendar"); }

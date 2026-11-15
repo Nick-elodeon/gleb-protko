@@ -1,2 +1,3 @@
 import { redirect } from "next/navigation";
-export default function Content() { redirect("/content/approvals"); }
+// «Маркетинг → Контент» открывает календарь постов; очередь согласований живёт в «Решениях».
+export default function Content() { redirect("/content/calendar"); }

@@ -4,7 +4,7 @@ import { HttpError } from "./auth";
 
 /** Russian names of the fields most often seen in validation messages. */
 const FIELD: Record<string, string> = {
-  name: "Имя", phone: "Телефон", email: "Почта", title: "Название", text: "Текст", value: "Сумма", dueAt: "Срок", business: "Направление",
+  name: "Имя", phone: "Телефон", email: "Почта", title: "Название", text: "Текст", value: "Сумма", dueAt: "Срок", business: "Бизнес",
   channel: "Канал", contactId: "Клиент", dealId: "Сделка", orderId: "Заказ", stage: "Этап", language: "Язык", igUsername: "Instagram",
   note: "Заметка", tags: "Теги", address: "Адрес", direction: "Тип записи", scheduledAt: "Время отправки", password: "Пароль", role: "Роль",
   current: "Текущий пароль", at: "Дата и время", source: "Источник", lostReason: "Причина", segment: "Аудитория", draft: "Текст сообщения",

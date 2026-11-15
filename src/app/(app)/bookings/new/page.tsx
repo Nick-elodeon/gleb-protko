@@ -23,7 +23,7 @@ export default async function NewBooking({ searchParams }: { searchParams: Promi
   }
   const startsAt = sp.d && /^\d{4}-\d{2}-\d{2}$/.test(sp.d) ? rigaLocalToIso(`${sp.d}T${sp.time && /^\d{2}:\d{2}$/.test(sp.time) ? sp.time : "12:00"}`) : null;
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="page-form">
       <PageHeader title="Новая запись" back={{ href: "/bookings", label: "Записи" }} />
       <div className="card p-4 sm:p-5">
         <BookingForm aboveNav services={cfg.services} resources={cfg.resources} hoursConfirmed={cfg.hoursConfirmed} initial={{ contact, startsAt, resourceKey: sp.resource ?? null }} />

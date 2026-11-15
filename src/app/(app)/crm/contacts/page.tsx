@@ -48,9 +48,9 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
   };
   const filtered = Boolean(q || sp.tag || src);
   return (
-    <div className="mx-auto max-w-[1200px]">
-      <PageHeader title="Контакты" sub={`${total} в ${scope === "all" ? "обоих направлениях" : scope === "polar" ? "Polar" : "HomeStory"}`}
-        actions={<Link href="?new=1" className="btn-primary min-h-[44px]"><Icon name="plus" className="h-4 w-4" />Контакт</Link>} />
+    <div className="page-wide">
+      <PageHeader title="Клиенты" sub={`${total} в ${scope === "all" ? "обоих бизнесах" : scope === "polar" ? "Polar" : "HomeStory"}`}
+        actions={<Link href="?new=1" className="btn-primary min-h-[44px]"><Icon name="plus" className="h-4 w-4" />Клиент</Link>} />
       {sp.new && <NewContactForm defaultBiz={scope === "all" ? null : scope} />}
       <form className="mb-4 flex flex-wrap gap-2" role="search">
         <input name="q" defaultValue={sp.q} aria-label="Поиск по контактам" className="input min-w-0 flex-1 basis-56 sm:max-w-sm" placeholder="Имя, телефон, почта или @instagram" />
@@ -63,7 +63,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
       {sp.tag && <p className="mb-3 text-sm text-muted">Тег: <Pill>{sp.tag}</Pill></p>}
       {rows.length === 0 ? (
         <div className="card px-6 py-10 text-center text-sm text-muted">
-          {filtered ? "По этому запросу никого нет. Попробуйте часть имени или последние цифры телефона." : <>Контактов пока нет. Добавьте первого кнопкой «Контакт» или <Link href="/inbox/new" className="font-semibold text-primary">запишите обращение</Link>; клиентов из файла можно загрузить в <Link href="/settings/data" className="font-semibold text-primary">Настройки → Данные</Link>.</>}
+          {filtered ? "По этому запросу никого нет. Попробуйте часть имени или последние цифры телефона." : <>Клиентов пока нет. Добавьте первого кнопкой «Контакт» или <Link href="/inbox/new" className="font-semibold text-primary">запишите обращение</Link>; клиентов из файла можно загрузить в <Link href="/settings/data" className="font-semibold text-primary">Настройки → Данные</Link>.</>}
         </div>
       ) : (
         <>

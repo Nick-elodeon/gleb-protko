@@ -16,7 +16,7 @@ export default async function Page() {
   ]);
   const canEdit = session?.role === "owner" || session?.role === "editor";
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="page-form">
       <PageHeader title="Каталог и цены" back={{ href: "/settings", label: "Настройки" }} sub="HomeStory: позиции для подсказок в КП, скидки и расчёт ткани." />
       {!canEdit && <p className="mb-4 rounded-lg bg-stone px-3 py-2 text-sm text-muted">У вашей учётной записи права на просмотр: менять каталог может редактор или владелец.</p>}
       <CatalogManager canEdit={canEdit} presets={presets} calc={calc}

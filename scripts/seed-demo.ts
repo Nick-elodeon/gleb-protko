@@ -158,7 +158,8 @@ async function main() {
       const startsAt = today(`${String(hour).padStart(2, "0")}:${k % 2 ? "30" : "00"}`, day);
       const past = startsAt.getTime() < now;
       await d.insert(schema.bookings).values({
-        id: String(++bid), startsAt, serviceTitle: services[(k + day + 40) % 4], staffName: "Гид", contactId: C(name),
+        // сегодня и дальше: ручные записи (с кнопками «Пришёл / Перенести»), прошлые изображают импорт из Altegio
+        id: day >= 0 ? `m_${crypto.randomUUID()}` : String(++bid), origin: day >= 0 ? "manual" : "altegio", endsAt: day >= 0 ? new Date(startsAt.getTime() + 75 * 60_000) : undefined, startsAt, serviceTitle: services[(k + day + 40) % 4], staffName: "Гид", contactId: C(name),
         isFirstVisit: (name === "Mārtiņš Vītols" && day === 0) || (k === 0 && day % 4 === 0), status: past ? (k === 5 && day === -3 ? "no_show" : "attended") : "booked",
         amount: past ? String([35, 25, 20, 40][(k + day + 40) % 4]) : "0", source: "demo",
       });

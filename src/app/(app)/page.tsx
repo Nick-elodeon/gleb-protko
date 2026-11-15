@@ -19,9 +19,14 @@ export const dynamic = "force-dynamic";
 
 function greeting(d: Date) {
   const h = Number(fmt(d, "H"));
-  return h < 12 ? "Доброе утро" : h < 18 ? "Добрый день" : "Добрый вечер";
+  return h < 5 ? "Доброй ночи" : h < 12 ? "Доброе утро" : h < 18 ? "Добрый день" : "Добрый вечер";
 }
 
+const lateBy = (due: Date, now: Date) => {
+  const m = Math.max(1, Math.round((now.getTime() - due.getTime()) / 60_000));
+  return m < 60 ? `${m} мин` : m < 48 * 60 ? `${Math.round(m / 60)} ч` : `${Math.round(m / 1440)} дн`;
+};
+const lower = (l: string) => (l === "КП" ? l : l.toLowerCase());
 const KIND_ICON = { visit: "drop", measure: "pin", pickup: "order", delivery: "order", task: "task" } as const;
 
 export default async function Overview() {
@@ -57,14 +62,22 @@ export default async function Overview() {
     { label: "Выиграно", get: (b) => <span className="num">{k[b].won}</span> },
     { label: "Реклама: расход", get: (b) => <Money value={k[b].spend} /> },
     { label: "Цена лида", get: (b) => (k[b].adLeads ? <Money value={k[b].spend / k[b].adLeads} /> : <span className="text-muted">—</span>) },
-    { label: "Визиты / заказы в работе", get: (b) => <span className="num">{b === "polar" ? `${k.polar.visits ?? 0} визитов, ${k.polar.firstVisits ?? 0} новых` : `${k.homestory.ordersInWork ?? 0} в работе`}</span> },
+    { label: "Визиты", get: (b) => (b === "polar" ? <span className="num">{k.polar.visits ?? 0}</span> : <span className="text-muted">—</span>) },
+    { label: "Из них новые гости", get: (b) => (b === "polar" ? <span className="num">{k.polar.firstVisits ?? 0}</span> : <span className="text-muted">—</span>) },
+    { label: "Заказы в работе", get: (b) => (b === "homestory" ? <span className="num">{k.homestory.ordersInWork ?? 0}</span> : <span className="text-muted">—</span>) },
   ];
 
   return (
-    <div className="mx-auto max-w-[1200px] space-y-8">
+    <div className="page-wide space-y-8">
       <header>
         <div className="sub first-letter:uppercase">{fmt(now, "EEEE, d MMMM")}</div>
         <h1 className="h1 mt-1">{greeting(now)}, {session?.name?.split(" ")[0] || "Глеб"}</h1>
+        <nav aria-label="Быстрые действия" className="mt-4 grid grid-cols-3 gap-2 sm:hidden">
+          <Link href="/inbox/new" className="btn-primary min-h-[56px] flex-col gap-0.5 text-[13px]"><Icon name="chat" className="h-5 w-5" />Звонок</Link>
+          {biz.includes("polar") ? <Link href="/bookings/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-[13px]"><Icon name="drop" className="h-5 w-5" />Запись</Link>
+            : <Link href="/orders/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-[13px]"><Icon name="order" className="h-5 w-5" />Заказ</Link>}
+          <Link href="/finance?pay=1" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-[13px]"><Icon name="euro" className="h-5 w-5" />Оплата</Link>
+        </nav>
       </header>
 
       <section aria-label="Требует действия" className="card grid grid-cols-2 divide-line overflow-hidden sm:grid-cols-3 lg:grid-flow-col lg:auto-cols-fr lg:divide-x">
@@ -89,18 +102,18 @@ export default async function Overview() {
           {overdue.total > 0 && (
             <div className="mb-8" role="region" aria-label="Просроченные задачи">
               <div className="mb-3 flex items-baseline justify-between">
-                <h2 className="text-lg font-semibold text-bad">Просрочено: {overdue.total}</h2>
+                <h2 className="text-lg font-semibold text-bad">Просроченные задачи</h2>
                 <Link href="/tasks?view=overdue" className="text-sm font-semibold text-primary">Все просроченные</Link>
               </div>
               <ul className="card divide-y divide-line border-bad/30">
                 {overdue.items.map((t) => (
                   <li key={t.id}><Link href={t.href} className="row-link">
                     <Icon name="clock" className="h-4 w-4 shrink-0 text-bad" />
-                    <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{t.title}</span><span className="block text-xs text-bad">срок был {dm(t.dueAt, true)}</span></span>
+                    <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{t.title}</span><span className="block text-xs text-bad">просрочено на {lateBy(t.dueAt, now)}</span></span>
                   </Link></li>
                 ))}
               </ul>
-              {overdue.total > overdue.items.length && <p className="mt-2 text-xs text-muted">Ещё {overdue.total - overdue.items.length}: откройте полный список.</p>}
+              {overdue.total > overdue.items.length && <p className="mt-2"><Link href="/tasks?view=overdue" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline">Ещё {overdue.total - overdue.items.length}: открыть весь список</Link></p>}
             </div>
           )}
           <div className="mb-3 flex items-baseline justify-between">
@@ -236,7 +249,7 @@ export default async function Overview() {
                 <Link href="/orders" className="text-sm font-semibold text-primary">Доска</Link>
               </div>
               <div className="card flex flex-wrap gap-x-5 gap-y-2 p-4 text-sm">
-                {stages.map((s) => <Link key={s.stage} href={`/orders?stage=${s.stage}`} className="hover:text-primary"><span className="num font-semibold">{s.n}</span> <span className="text-muted">{s.label.toLowerCase()}</span></Link>)}
+                {stages.map((s) => <Link key={s.stage} href={`/orders?stage=${s.stage}`} className="hover:text-primary"><span className="num font-semibold">{s.n}</span> <span className="text-muted">{lower(s.label)}</span></Link>)}
               </div>
             </section>
           )}
@@ -245,7 +258,7 @@ export default async function Overview() {
 
       <section aria-label="Jarvis">
         {jarvisReady ? <CommandBar /> : (
-          <NotConnected what="Помощник Джарвис" manualAction="все данные доступны в разделах слева, а найти клиента, заказ или задачу можно поиском (⌘K или кнопка «Поиск»)." href="/settings#integrations" hrefLabel="Подключить помощника" />
+          <NotConnected what="Ассистент (AI)" manualAction="все данные доступны в разделах слева, а найти клиента, заказ или задачу можно поиском (⌘K или кнопка «Поиск»)." href="/settings#integrations" hrefLabel="Подключить помощника" />
         )}
       </section>
     </div>

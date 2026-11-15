@@ -22,7 +22,7 @@ export default async function Passes({ searchParams }: { searchParams: Promise<{
   const list = tab === "all" ? all : tab === "active" ? all.filter((p) => p.status === "active" || p.status === "ending") : tab === "ending" ? all.filter((p) => p.status === "ending") : all.filter((p) => p.status === "expired" || p.status === "used");
   const fmtD = (d: string | null) => (d ? d.split("-").reverse().join(".") : "без срока");
   return (
-    <div className="mx-auto max-w-[1100px]">
+    <div className="page-wide">
       <PageHeader title="Абонементы Polar" back={{ href: "/bookings", label: "Записи" }} sub="Остаток считается по записям: отмена записи сразу возвращает сеанс." actions={<SellPassButton types={types} />} />
       <nav className="mb-4 flex gap-1 overflow-x-auto" aria-label="Фильтр абонементов">
         {TABS.map(([k, l]) => (

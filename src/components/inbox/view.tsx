@@ -13,7 +13,7 @@ import { ago, dm, hm, minutesLeft } from "@/lib/time";
 import { Avatar, ChannelIcon, Icon, BizChip, Pill, Money } from "@/components/ui";
 import { Thread, ConvActions, ContextActions } from "./thread";
 import { ClientSheet } from "./client-sheet";
-import { ContactLink } from "@/components/ui/contact-link";
+import { ContactLink, telHref } from "@/components/ui/contact-link";
 
 const VIEWS = [
   { key: "open", label: "Открытые" },
@@ -80,7 +80,7 @@ export async function InboxView({ selectedId, sp }: { selectedId?: string; sp: {
               <div className="flex items-center gap-3">
                 <Avatar name={contact.name} size={44} />
                 <div className="min-w-0">
-                  <Link href={`/crm/contacts/${contact.id}`} className="block truncate font-semibold hover:text-primary">{contact.name}</Link>
+                  <Link href={`/crm/contacts/${contact.id}`} className="block font-semibold hover:text-primary max-sm:whitespace-normal sm:truncate">{contact.name}</Link>
                   <div className="text-xs text-muted">клиент с {dm(contact.createdAt)}</div>
                 </div>
               </div>
@@ -141,6 +141,7 @@ export async function InboxView({ selectedId, sp }: { selectedId?: string; sp: {
                     : <span className="ml-1 hidden text-bad sm:inline">окно 24 ч закрыто</span>)}
                 </div>
               </div>
+              {telHref(contact.phone) && <a href={telHref(contact.phone)!} className="btn-quiet min-h-[44px] min-w-[44px] justify-center" aria-label={`Позвонить ${contact.phone}`}><Icon name="phone" className="h-5 w-5" /></a>}
               <ClientSheet name={contact.name}>{panel}</ClientSheet>
               <ConvActions id={conv.id} status={conv.status} assignedToMe={conv.assigneeId === session?.userId} />
             </div>
@@ -171,11 +172,16 @@ export async function InboxView({ selectedId, sp }: { selectedId?: string; sp: {
         <div className="border-b border-line px-3 pb-2 pt-3">
           <div className="mb-2 flex items-center justify-between px-1"><h1 className="text-lg font-semibold">Инбокс</h1>
             <div className="flex items-center gap-0.5">
-              <Link href="/inbox/new" className="btn-primary mr-1 min-h-[36px] px-2.5 py-1 text-[13px]"><Icon name="plus" className="h-4 w-4" />Обращение</Link>
-              {["instagram", "whatsapp", "telegram", "email", "phone"].map((ch) => (
-                <Link key={ch} href={sp.ch === ch ? `?view=${view}` : `?view=${view}&ch=${ch}`} title={CHANNEL_LABEL[ch]}
-                  aria-label={`Только ${CHANNEL_LABEL[ch]}`} aria-pressed={sp.ch === ch} className={clsx("rounded-md p-2", sp.ch === ch ? "bg-ink text-white" : "text-muted hover:bg-stone-2")}><ChannelIcon channel={ch} /></Link>
-              ))}
+              <Link href="/inbox/new" className="btn-primary mr-1 min-h-[44px] min-w-[44px] px-2.5 py-1 text-[13px]" aria-label="Записать звонок или сообщение" title="Записать звонок или сообщение"><Icon name="plus" className="h-4 w-4" /><span className="hidden lg:inline xl:hidden 2xl:inline">Звонок</span></Link>
+              <details className="relative">
+                <summary className={clsx("flex min-h-[44px] cursor-pointer list-none items-center gap-1.5 rounded-md px-2.5 text-[13px] font-semibold", sp.ch ? "bg-ink text-white" : "text-muted hover:bg-stone-2")}>{sp.ch ? CHANNEL_LABEL[sp.ch] ?? "Канал" : "Канал"} ▾</summary>
+                <div className="absolute right-0 z-20 mt-1 w-48 rounded-xl border border-line bg-white py-1 shadow-pop">
+                  {["instagram", "whatsapp", "telegram", "email", "phone"].map((ch) => (
+                    <Link key={ch} href={sp.ch === ch ? `?view=${view}` : `?view=${view}&ch=${ch}`} aria-current={sp.ch === ch ? "true" : undefined}
+                      className={clsx("flex min-h-[44px] items-center gap-2.5 px-3 text-sm hover:bg-stone", sp.ch === ch && "font-semibold")}><ChannelIcon channel={ch} />{CHANNEL_LABEL[ch]}{sp.ch === ch && <span className="ml-auto text-xs text-muted">сбросить</span>}</Link>
+                  ))}
+                </div>
+              </details>
             </div>
           </div>
           <nav className="flex gap-1 overflow-x-auto">

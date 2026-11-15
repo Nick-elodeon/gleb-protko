@@ -70,7 +70,7 @@ export function Thread({ conversationId, messages, templates, contactName, conta
   let lastDay = "";
   return (
     <>
-      <div className="flex-1 space-y-2 overflow-y-auto bg-stone px-4 py-5 md:px-6">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-stone px-4 py-5 md:px-6">
         {messages.length === 0 && <div className="py-10 text-center text-sm text-muted">Сообщений пока нет.</div>}
         {messages.map((m) => {
           const day = dm(m.at);
@@ -110,11 +110,10 @@ export function Thread({ conversationId, messages, templates, contactName, conta
         })}
         <div ref={end} />
       </div>
-      <div className="border-t border-line bg-white p-3">
+      <div className="sticky bottom-0 border-t border-line bg-white p-3">
         {manual && (
           <div className="mb-2 rounded-lg bg-stone px-3 py-2 text-xs text-muted">
-            {manualDialog ? "Ручной диалог: сообщения не уходят автоматически. " : `${channelLabel} не подключён для отправки. `}
-            Напишите ответ, скопируйте его или откройте WhatsApp, отправьте сами и нажмите «Отметить отправленным»: сообщение останется в истории клиента.
+            Сообщения уходят вручную: скопируйте или откройте WhatsApp, потом нажмите «Отметить отправленным».
           </div>
         )}
         {windowClosed && !note && !manual && <div className="mb-2 rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn">Прошло больше 24 часов с последнего сообщения клиента. В WhatsApp можно отправить только утверждённый шаблон, в Instagram ответ не дойдёт.</div>}
@@ -143,14 +142,13 @@ export function Thread({ conversationId, messages, templates, contactName, conta
             </label>
             {manual ? (
               <div className="ml-auto flex flex-wrap items-center gap-1.5">
-                <button type="button" disabled={!waText} className="btn-ghost min-h-[40px] px-3 py-1.5 text-[13px]" onClick={async () => toast.ok((await copyText(waText)) ? "Текст скопирован" : "Не удалось скопировать: выделите текст вручную")}>Копировать</button>
+                <button type="button" disabled={!waText} className="btn-quiet min-h-[44px] px-3 py-1.5 text-[13px]" onClick={async () => toast.ok((await copyText(waText)) ? "Текст скопирован" : "Не удалось скопировать: выделите текст вручную")}>Только скопировать</button>
                 {channel === "whatsapp" || channel === "phone" || channel === "sms"
                   ? (phoneDigits(contactPhone)
-                    ? <ContactLink kind="whatsapp" value={contactPhone} text={waText || undefined} label="WhatsApp" className="btn-ghost min-h-[40px] px-3 py-1.5 text-[13px] no-underline hover:no-underline" />
+                    ? <ContactLink kind="whatsapp" value={contactPhone} text={waText || undefined} label="WhatsApp" className="btn-ghost min-h-[44px] px-3 py-1.5 text-[13px] no-underline hover:no-underline" />
                     : <span className="text-xs text-muted">{contactPhone ? "В номере меньше 9 цифр: исправьте его в карточке клиента" : "У клиента нет телефона"}</span>)
                   : null}
-                {phoneDigits(contactPhone) && <ContactLink kind="tel" value={contactPhone} label="Позвонить" className="btn-ghost min-h-[40px] px-3 py-1.5 text-[13px] no-underline hover:no-underline" />}
-                <button onClick={send} disabled={!text.trim() || busy} className="btn min-h-[40px] bg-primary text-white hover:bg-primary/90"><Icon name="check" className="h-4 w-4" />Отметить отправленным</button>
+                <button onClick={async () => { if (waText) await copyText(waText); send(); }} disabled={!text.trim() || busy} className="btn min-h-[44px] bg-primary text-white hover:bg-primary/90"><Icon name="check" className="h-4 w-4" />Скопировать и отметить отправленным</button>
               </div>
             ) : (
               <>
@@ -179,7 +177,7 @@ export function ConvActions({ id, status, assignedToMe }: { id: string; status: 
     <div className="flex items-center gap-1">
       {!assignedToMe && <button disabled={busy} onClick={() => void patch({ assignToMe: true }, "Диалог взят вами")} className="btn-ghost hidden min-h-[40px] px-3 py-1.5 text-[13px] sm:inline-flex">Взять себе</button>}
       {status !== "closed"
-        ? <button disabled={busy} onClick={() => void patch({ status: "closed" }, "Диалог закрыт")} className="btn-ghost min-h-[40px] px-3 py-1.5 text-[13px]"><Icon name="check" className="h-4 w-4" />Закрыть</button>
+        ? <button disabled={busy} onClick={() => void patch({ status: "closed" }, "Диалог закрыт")} className="btn-ghost min-h-[44px] px-3 py-1.5 text-[13px]"><Icon name="check" className="h-4 w-4" /><span className="max-sm:sr-only">Закрыть</span></button>
         : <button disabled={busy} onClick={() => void patch({ status: "open" }, "Диалог открыт снова")} className="btn-ghost min-h-[40px] px-3 py-1.5 text-[13px]">Открыть снова</button>}
     </div>
   );
@@ -228,13 +226,13 @@ export function ContextActions({ contactId, business, businesses, contactName, d
       <div className="grid grid-cols-2 gap-1.5">
         <button onClick={() => setMode(mode === "deal" ? null : "deal")} className="btn-ghost min-h-[44px] px-2 py-1.5 text-[13px]"><Icon name="deal" className="h-4 w-4" />Сделка</button>
         <button onClick={() => setMode(mode === "task" ? null : "task")} className="btn-ghost min-h-[44px] px-2 py-1.5 text-[13px]"><Icon name="task" className="h-4 w-4" />Задача</button>
-        <a href={`/inbox/new?contact=${contactId}`} className="btn-ghost col-span-2 min-h-[44px] px-2 py-1.5 text-[13px]"><Icon name="chat" className="h-4 w-4" />Записать обращение</a>
+        <a href={`/inbox/new?contact=${contactId}`} className="btn-ghost col-span-2 min-h-[44px] px-2 py-1.5 text-[13px]"><Icon name="chat" className="h-4 w-4" />Записать звонок или сообщение</a>
         {biz === "homestory" && <a href={`/orders/new?contact=${contactId}`} className="btn-ghost col-span-2 min-h-[44px] px-2 py-1.5 text-[13px]"><Icon name="order" className="h-4 w-4" />Заказ: замер или химчистка</a>}
       </div>
       {mode && (
         <form className="mt-2 space-y-2 rounded-xl border border-line bg-stone p-2.5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
           {businesses && businesses.length > 1 && (
-            <div className="flex gap-1.5" role="group" aria-label="Направление">
+            <div className="flex gap-1.5" role="group" aria-label="Бизнес">
               {businesses.map((b) => <button key={b} type="button" aria-pressed={biz === b} onClick={() => pickBiz(b)} className={clsx("min-h-[36px] flex-1 rounded-lg border px-2 text-[13px] font-semibold", biz === b ? "border-primary bg-white" : "border-line text-muted")}>{b === "polar" ? "Polar" : "HomeStory"}</button>)}
             </div>
           )}

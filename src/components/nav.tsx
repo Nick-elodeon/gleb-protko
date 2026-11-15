@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import clsx from "clsx";
+import { createPortal } from "react-dom";
 import { Icon, BizDot } from "./ui";
 import { Dialog } from "./ui/dialog";
 import { useToast } from "./ui/toast";
@@ -50,7 +51,7 @@ function useScopePicker() {
 export function ScopeSwitch({ scope, compact }: { scope: Scope; compact?: boolean }) {
   const { pick, pending } = useScopePicker();
   return (
-    <div role="radiogroup" aria-label="Направление" className={clsx("flex rounded-[10px] bg-stone-2 p-0.5", compact ? "text-xs" : "text-[13px]")}>
+    <div role="radiogroup" aria-label="Бизнес" className={clsx("flex rounded-[10px] bg-stone-2 p-0.5", compact ? "text-xs" : "text-[13px]")}>
       {SCOPES.map((s) => (
         <button key={s} role="radio" aria-checked={scope === s} onClick={() => pick(s)}
           className={clsx("flex flex-1 items-center justify-center gap-1.5 rounded-[8px] px-2.5 py-1.5 font-semibold transition-colors",
@@ -86,7 +87,7 @@ export function ScopeMenu({ scope }: { scope: Scope }) {
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => close(false)} />
-          <div ref={list} id={id} role="menu" aria-label="Направление" className="absolute left-0 z-50 mt-2 w-56 overflow-hidden rounded-xl border border-line bg-white py-1.5 shadow-pop"
+          <div ref={list} id={id} role="menu" aria-label="Бизнес" className="absolute left-0 z-50 mt-2 w-56 overflow-hidden rounded-xl border border-line bg-white py-1.5 shadow-pop"
             onKeyDown={(e) => {
               const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]'));
               const i = items.indexOf(document.activeElement as HTMLElement);
@@ -99,7 +100,7 @@ export function ScopeMenu({ scope }: { scope: Scope }) {
               <button key={s} role="menuitemradio" aria-checked={scope === s} onClick={() => { close(); if (s !== scope) pick(s); }}
                 className={clsx("flex min-h-[44px] w-full items-center gap-2.5 px-3.5 text-left text-sm hover:bg-stone", scope === s && "font-semibold", pending === s && "opacity-60")}>
                 {s === "all" ? <span className="flex gap-0.5"><BizDot biz="polar" /><BizDot biz="homestory" /></span> : <BizDot biz={s} />}
-                <span className="flex-1 whitespace-nowrap">{s === "all" ? "Все направления" : SCOPE_LABEL[s]}</span>
+                <span className="flex-1 whitespace-nowrap">{s === "all" ? "Все бизнесы" : SCOPE_LABEL[s]}</span>
                 {scope === s && <Icon name="check" className="h-4 w-4 text-primary" />}
               </button>
             ))}
@@ -128,6 +129,7 @@ export function Sidebar({ scope, counts, user }: { scope: Scope; counts: Counts;
   const path = usePathname();
   const tab = useSearchParams().get("tab");
   const inSettings = isActive(path, "/settings");
+  const [subOpen, setSubOpen] = useState(true);
   const activeOf = (it: NavItem) => {
     if (it.tab) return path === "/tasks" && tab === it.tab;
     if (it.href === "/tasks") return path === "/tasks" && !tab;
@@ -139,7 +141,7 @@ export function Sidebar({ scope, counts, user }: { scope: Scope; counts: Counts;
         <Wordmark scope={scope} />
       </Link>
       <div className="mb-4 px-1"><ScopeSwitch scope={scope} compact /></div>
-      <nav aria-label="Разделы" className="flex flex-1 flex-col gap-4 overflow-y-auto">
+      <nav aria-label="Разделы" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
         {NAV_GROUPS.map((g) => {
           const items = g.items.filter((it) => visible(it, scope));
           if (!items.length) return null;
@@ -151,12 +153,14 @@ export function Sidebar({ scope, counts, user }: { scope: Scope; counts: Counts;
           );
         })}
       </nav>
-      <div className="mt-3 border-t border-line pt-3">
+      <div className="mt-3 shrink-0 border-t border-line pt-3">
         <Link href="/settings" aria-current={path === "/settings" ? "page" : undefined} className={clsx("flex items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-[14px] font-medium", inSettings ? "bg-primary/[0.07] text-ink" : "text-ink-2 hover:bg-stone-2")}>
-          <Icon name="gear" className={clsx("h-[18px] w-[18px]", inSettings ? "text-primary" : "text-muted")} />Настройки
+          <Icon name="gear" className={clsx("h-[18px] w-[18px]", inSettings ? "text-primary" : "text-muted")} /><span className="flex-1">Настройки</span>
+          {inSettings && <span role="button" tabIndex={0} aria-expanded={subOpen} aria-label={subOpen ? "Свернуть подменю настроек" : "Развернуть подменю настроек"} className="rounded px-1 text-xs text-muted hover:text-ink"
+            onClick={(e) => { e.preventDefault(); setSubOpen(!subOpen); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSubOpen(!subOpen); } }}>{subOpen ? "▾" : "▸"}</span>}
         </Link>
-        {inSettings && (
-          <div className="mb-1 ml-[22px] mt-0.5 border-l border-line pl-2">
+        {inSettings && subOpen && (
+          <div className="mb-1 ml-[22px] mt-0.5 max-h-[34vh] overflow-y-auto border-l border-line pl-2">
             {SETTINGS_ITEMS.filter((s) => s.href !== "/settings" && visible(s, scope)).map((s) => {
               const a = isActive(path, s.href);
               return (
@@ -249,7 +253,7 @@ export function CommandPalette({ open, onClose, scope }: { open: boolean; onClos
         <input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setSel(0); }}
           role="combobox" aria-expanded="true" aria-controls={listId} aria-autocomplete="list" aria-label="Поиск: клиент, телефон, сделка, заказ, задача"
           aria-activedescendant={hits[sel] ? `${uid}-opt-${sel}` : undefined} autoComplete="off" enterKeyHint="go"
-          placeholder="Клиент, телефон, @instagram, сделка, № заказа"
+          placeholder="Клиент, телефон, сделка, заказ"
           className="h-14 min-w-0 flex-1 bg-transparent text-[15px] outline-none focus-visible:outline-none placeholder:text-muted"
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => (hits.length ? (s + 1) % hits.length : 0)); }
@@ -266,7 +270,7 @@ export function CommandPalette({ open, onClose, scope }: { open: boolean; onClos
             onMouseMove={() => sel !== i && setSel(i)} onClick={() => go(h)}
             className={clsx("flex min-h-[44px] cursor-pointer items-center gap-3 px-4 py-2 text-sm", sel === i && "bg-stone")}>
             {h.icon && <Icon name={h.icon} className="h-4 w-4 shrink-0 text-muted" />}
-            <span className="w-16 shrink-0 text-xs text-muted">{h.kind}</span>
+            <span className="w-20 shrink-0 text-xs text-muted">{i > 0 && hits[i - 1].kind === h.kind ? "" : h.kind}</span>
             <span className="min-w-0 flex-1 truncate font-medium">{h.title}</span>
             {h.sub && <span className="hidden max-w-[40%] truncate text-xs text-muted sm:inline">{h.sub}</span>}
             {h.biz && <BizDot biz={h.biz} />}
@@ -287,21 +291,32 @@ export function CommandPalette({ open, onClose, scope }: { open: boolean; onClos
 
 // ---------------------------------------------------------------------------- шапка и меню «Создать»
 
-function CreateMenu({ scope, open, setOpen }: { scope: Scope; open: boolean; setOpen: (v: boolean) => void }) {
+function CreateMenu({ scope, open, setOpen, hideButtonOnPhone }: { scope: Scope; open: boolean; setOpen: (v: boolean) => void; hideButtonOnPhone?: boolean }) {
   const btn = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const items = CREATE_ACTIONS.filter((a) => visible(a, scope));
-  useEffect(() => { if (open) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); }, [open]);
+  const [more, setMore] = useState(false);
+  const [phone, setPhone] = useState(false);
+  useEffect(() => { if (open) setPhone(window.matchMedia("(max-width: 639px)").matches); }, [open]);
+  const all = CREATE_ACTIONS.filter((a) => visible(a, scope));
+  const items = all.filter((a) => !a.more);
+  const extra = all.filter((a) => a.more);
+  useEffect(() => { if (open) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); else setMore(false); }, [open]);
   const close = (refocus = true) => { setOpen(false); if (refocus) btn.current?.focus(); };
+  const row = (c: Action) => (
+    <Link key={c.href} role="menuitem" href={c.href} onClick={() => setOpen(false)} className="flex min-h-[48px] items-center gap-2.5 px-3.5 py-2 text-sm hover:bg-stone focus-visible:bg-stone sm:min-h-[44px]">
+      <Icon name={c.icon} className="h-4 w-4 shrink-0 text-muted" /><span className="flex-1">{c.label}</span>
+      {c.only && scope === "all" && <BizDot biz={c.only} />}
+    </Link>
+  );
   return (
     <div className="relative">
-      <button ref={btn} onClick={() => setOpen(!open)} className="btn-primary min-h-[40px]" aria-expanded={open} aria-haspopup="menu" aria-label="Создать">
+      <button ref={btn} onClick={() => setOpen(!open)} className={clsx("btn-primary min-h-[44px]", hideButtonOnPhone && "max-sm:hidden")} aria-expanded={open} aria-haspopup="menu" aria-label="Создать">
         <Icon name="plus" className="h-4 w-4" /><span className="hidden sm:inline">Создать</span>
       </button>
-      {open && (
+      {open && (() => { const panel = (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => close(false)} />
-          <div ref={menu} role="menu" aria-label="Создать" className="absolute right-0 z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-line bg-white py-1.5 shadow-pop"
+          <div className="fixed inset-0 z-40 max-sm:bg-ink/30" onClick={() => close(false)} />
+          <div ref={menu} role="menu" aria-label="Создать" className="absolute right-0 z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-line bg-white py-1.5 shadow-pop max-sm:fixed max-sm:bottom-0 max-sm:left-0 max-sm:right-0 max-sm:mt-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none max-sm:pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
             onKeyDown={(e) => {
               const els = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
               const i = els.indexOf(document.activeElement as HTMLElement);
@@ -312,24 +327,26 @@ function CreateMenu({ scope, open, setOpen }: { scope: Scope; open: boolean; set
               else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
               else if (e.key === "Tab") close(false);
             }}>
-            {items.map((c) => (
-              <Link key={c.href} role="menuitem" href={c.href} onClick={() => setOpen(false)} className="flex min-h-[44px] items-center gap-2.5 px-3.5 py-2 text-sm hover:bg-stone focus-visible:bg-stone">
-                <Icon name={c.icon} className="h-4 w-4 shrink-0 text-muted" /><span className="flex-1">{c.label}</span>
-                {c.only && scope === "all" && <BizDot biz={c.only} />}
-              </Link>
-            ))}
+            <div className="px-3.5 pb-1 pt-1 text-xs font-medium text-muted sm:hidden">Создать</div>
+            {items.map(row)}
+            {extra.length > 0 && (more ? extra.map(row) : <button type="button" role="menuitem" className="flex min-h-[48px] w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm text-muted hover:bg-stone sm:min-h-[44px]" onClick={() => setMore(true)}><span className="h-4 w-4 shrink-0 text-center">…</span>Ещё: рассылка, пост</button>)}
             <div className="hidden border-t border-line px-3.5 pb-1 pt-2 text-xs text-muted sm:block">Горячая клавиша <span className="kbd">C</span></div>
           </div>
         </>
-      )}
+      ); return phone ? createPortal(panel, document.body) : panel; })()}
     </div>
   );
 }
+
+/** Круглая кнопка «Создать» в зоне большого пальца: только телефон и только на «Обзоре», «Инбоксе», «Задачах». */
+const FAB_PATHS = ["/", "/inbox", "/tasks"];
 
 export function TopBar({ scope }: { scope: Scope }) {
   const { pick } = useScopePicker();
   const [palette, setPalette] = useState(false);
   const [menu, setMenu] = useState(false);
+  const pathname = usePathname();
+  const fab = FAB_PATHS.includes(pathname);
   const onKey = useCallback((e: KeyboardEvent) => {
     const target = e.target as HTMLElement;
     const typing = target.closest("input, textarea, select, [contenteditable=true]");
@@ -348,9 +365,10 @@ export function TopBar({ scope }: { scope: Scope }) {
         <div className="flex-1 md:hidden" />
         <div className="hidden md:block lg:hidden"><ScopeSwitch scope={scope} compact /></div>
         <div className="md:hidden"><ScopeMenu scope={scope} /></div>
-        <button onClick={() => setPalette(true)} className="btn-quiet min-h-[40px] md:hidden" aria-label="Поиск"><Icon name="search" /></button>
-        <CreateMenu scope={scope} open={menu} setOpen={setMenu} />
+        <button onClick={() => setPalette(true)} className="btn-quiet min-h-[44px] md:hidden" aria-label="Поиск"><Icon name="search" /></button>
+        <CreateMenu scope={scope} open={menu} setOpen={setMenu} hideButtonOnPhone={fab} />
       </div>
+      {fab && !menu && <button type="button" onClick={() => setMenu(true)} aria-label="Создать" aria-haspopup="menu" className="fixed right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-pop sm:hidden" style={{ bottom: "calc(72px + env(safe-area-inset-bottom))" }}><Icon name="plus" className="h-6 w-6" /></button>}
       <CommandPalette open={palette} onClose={() => setPalette(false)} scope={scope} />
     </>
   );
@@ -383,7 +401,8 @@ export function MobileNav({ counts, scope }: { counts: Counts; scope: Scope }) {
             className={clsx("relative flex min-h-[56px] flex-col items-center justify-center gap-1 text-[11px] font-semibold", active ? "text-primary" : "text-muted")}>
             <Icon name={it.icon} />
             {it.label}
-            {!!it.n && it.n > 0 && <span className={clsx("num absolute left-[calc(50%+6px)] top-1.5 rounded-full px-1.5 text-[10px] text-white", it.tone === "bad" ? "bg-bad" : "bg-ink")}>{it.n > 99 ? "99+" : it.n}<span className="sr-only"> {it.label2}</span></span>}
+            {it.href === "/more" && !!it.n && it.n > 0 && <span className="absolute left-[calc(50%+8px)] top-2 h-2.5 w-2.5 rounded-full bg-bad"><span className="sr-only">{it.n} {it.label2}</span></span>}
+            {it.href !== "/more" && !!it.n && it.n > 0 && <span className={clsx("num absolute left-[calc(50%+6px)] top-1.5 rounded-full px-1.5 text-[10px] text-white", it.tone === "bad" ? "bg-bad" : "bg-ink")}>{it.n > 99 ? "99+" : it.n}<span className="sr-only"> {it.label2}</span></span>}
           </Link>
         );
       })}

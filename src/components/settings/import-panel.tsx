@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api as request } from "@/lib/api-client";
 import { useToast } from "@/components/ui/toast";
 import { useSubmit } from "@/components/crm/use-submit";
@@ -16,6 +16,7 @@ export function ImportPanel() {
   const [file, setFile] = useState<File | null>(null);
   const [business, setBusiness] = useState<"polar" | "homestory">("polar");
   const [consent, setConsent] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
   const [rep, setRep] = useState<Report | null>(null);
   const send = (mode: "preview" | "commit") => run(async () => {
     if (!file) return;
@@ -31,8 +32,10 @@ export function ImportPanel() {
   return (
     <div className="card space-y-4 p-4">
       <div className="grid gap-3 sm:grid-cols-2">
-        <label><span className="label">Файл CSV (в Excel: «Сохранить как → CSV UTF-8»)</span><input type="file" accept=".csv,text/csv" className="input" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setRep(null); }} /></label>
-        <label><span className="label">Направление</span><select className="input" value={business} onChange={(e) => { setBusiness(e.target.value as "polar"); setRep(null); }}><option value="polar">Polar</option><option value="homestory">HomeStory</option></select></label>
+        <div><span className="label">Файл CSV (в Excel: «Сохранить как → CSV UTF-8»)</span>
+          <input ref={fileRef} type="file" accept=".csv,text/csv" className="sr-only" tabIndex={-1} aria-label="Файл CSV" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setRep(null); }} />
+          <div className="flex items-center gap-3"><button type="button" className="btn-ghost min-h-[44px] shrink-0" onClick={() => fileRef.current?.click()}>Выбрать файл</button><span className="min-w-0 truncate text-sm text-muted">{file ? file.name : "Файл не выбран"}</span></div></div>
+        <label><span className="label">Бизнес</span><select className="input" value={business} onChange={(e) => { setBusiness(e.target.value as "polar"); setRep(null); }}><option value="polar">Polar</option><option value="homestory">HomeStory</option></select></label>
       </div>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-5 w-5 accent-[rgb(var(--accent))]" checked={consent} onChange={(e) => { setConsent(e.target.checked); setRep(null); }} />
         <span>Отметить согласие на рассылки, если оно указано в файле. Включайте, только если клиенты действительно разрешили вам писать. Без этой галочки согласие не импортируется.</span></label>

@@ -23,7 +23,7 @@ export function DebtReminder({ orderId, name, phone, text: initial, number }: { 
   const wa = waHref(phone, text.trim());
   return (
     <>
-      <button className="btn-ghost min-h-[36px] px-3 text-sm" onClick={() => { setText(initial); setOpen(true); }}>Напомнить</button>
+      <button className="btn-ghost min-h-[44px] px-3 text-sm" onClick={() => { setText(initial); setOpen(true); }}>Напомнить</button>
       <Dialog open={open} onClose={() => setOpen(false)} title={`Напоминание: ${name}, заказ №${number}`} description="Отправьте текст сами: из панели сообщения не уходят, пока не подключён WhatsApp."
         footer={<><button className="btn-quiet" onClick={() => setOpen(false)}>Закрыть</button>
           <button className="btn-ghost" disabled={busy || !text.trim()} onClick={toOutbox}>{busy ? "…" : "В «К отправке»"}</button>

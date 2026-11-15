@@ -31,13 +31,13 @@ const STATUS: Record<string, { label: string; tone: "neutral" | "info" | "ok" | 
 };
 const LANG_NAME: Record<Lang, string> = { ru: "Русский", lv: "Latviešu", en: "English" };
 
-export function QuoteEditor({ quote, order, versions, catalog, vat, presets, calc, texts, companyMissing, url, urlIsLocal, prepayDefaultPercent }: {
+export function QuoteEditor({ quote, order, versions, catalog, vat, presets, calc, texts, companyMissing, companyBlocking, url, urlIsLocal, prepayDefaultPercent }: {
   quote: QuoteView;
   order: { id: string; number: number; stage: string; name: string; phone: string | null };
   versions: { id: string; number: string; status: string }[];
   catalog: Catalog; vat: { mode: "included" | "excluded" | "off"; rate: number; showLine: boolean };
   presets: { label: string; percent: number }[]; calc: CalcSettings; texts: Record<Lang, { greeting: string; terms: string }>;
-  companyMissing: string[]; url: string; urlIsLocal: boolean; prepayDefaultPercent: number;
+  companyMissing: string[]; companyBlocking: boolean; url: string; urlIsLocal: boolean; prepayDefaultPercent: number;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -109,9 +109,18 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
     else updLine(i, { title: name });
   };
   const changeLang = (lang: Lang) => setP((x) => ({ ...x, language: lang, terms: !x.terms.trim() || x.terms === texts[x.language].terms ? texts[lang].terms : x.terms }));
+  const langMismatch = (() => {
+    const cyr = p.lines.filter((l) => /[а-яё]/i.test(l.title)).length;
+    const lat = p.lines.filter((l) => l.title.trim() && !/[а-яё]/i.test(l.title)).length;
+    if (p.language !== "ru" && cyr > 0) return `Названия позиций на русском (${cyr} из ${p.lines.length}), а КП на языке «${LANG_NAME[p.language]}»: клиент увидит два языка сразу.`;
+    if (p.language === "ru" && lat > 0 && cyr === 0) return "Названия позиций не на русском, а КП на русском: проверьте язык.";
+    return null;
+  })();
   const preset = presets.find((x) => x.percent === p.discountPercent && x.label === p.discountLabel);
 
   const [revokeOpen, setRevokeOpen] = useState(false);
+  const [acceptOpen, setAcceptOpen] = useState(false);
+  const [sendAnyway, setSendAnyway] = useState(false);
   const act = async (action: string) => {
     if (busyRef.current) return null;
     busyRef.current = true; setBusy(true);
@@ -121,7 +130,7 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
   };
   const openSend = async () => {
     if (dirty && !(await save())) { toast.show({ text: "Сначала нужно сохранить правки: КП не сохранилось, повторите.", tone: "bad" }); return; }
-    setSent(null); setSendOpen(true);
+    setSent(null); setSendAnyway(false); setSendOpen(true);
   };
   const doSend = async () => {
     const r = await act("send");
@@ -155,8 +164,8 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
             {versions.map((v) => <Link key={v.id} href={`/orders/${order.id}/quote?v=${v.id}`} className={clsx("rounded-md px-1.5 py-0.5 hover:bg-stone-2", v.id === quote.id ? "bg-stone-2 font-semibold text-ink" : "text-primary")}>{v.number}</Link>)}
           </span>
         )}
-        <span className="ml-auto text-xs text-muted" aria-live="polite">
-          {frozen ? "Заморожено: правки только через новую версию" : state === "saving" ? "Сохраняю…" : state === "saved" ? "Сохранено" : state === "failed" ? "Не сохранено" : "Есть несохранённые правки"}
+        <span className="text-sm text-muted" aria-live="polite">
+          {frozen ? "Отправлено: правки только через новую версию" : state === "saving" ? "Сохраняю…" : state === "saved" ? "Сохранено" : state === "failed" ? "Не сохранено" : "Есть несохранённые правки"}
         </span>
       </div>
       {(state === "failed" || (!online && dirty)) && !frozen && (
@@ -186,11 +195,11 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
                   </div>
                   {!frozen && (
                     <div className="mt-2">
-                      <button type="button" className="text-xs font-semibold text-primary hover:underline" onClick={() => { setCalcFor(calcFor === i ? null : i); setCalcW(""); }}>{calcFor === i ? "Скрыть метраж" : "Подсказка: метраж ткани"}</button>
+                      <button type="button" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary hover:underline" onClick={() => { setCalcFor(calcFor === i ? null : i); setCalcW(""); }}>{calcFor === i ? "Скрыть метраж" : "Рассчитать метраж ткани"}</button>
                       {calcFor === i && (
                         <div className="mt-2 grid grid-cols-3 items-end gap-2 rounded-lg bg-white p-2 text-sm">
                           <label><span className="label">Ширина карниза, см</span><input className="input num" inputMode="decimal" value={calcW} onChange={(e) => setCalcW(e.target.value)} /></label>
-                          <label><span className="label">Складка ×</span><input className="input num" inputMode="decimal" value={String(fold).replace(".", ",")} onChange={(e) => setFold(Number(e.target.value.replace(",", ".")) || 0)} /></label>
+                          <label><span className="label">Складка (во сколько раз ткань шире карниза)</span><input className="input num" inputMode="decimal" value={String(fold).replace(".", ",")} onChange={(e) => setFold(Number(e.target.value.replace(",", ".")) || 0)} /></label>
                           <label><span className="label">Запас, %</span><input className="input num" inputMode="decimal" value={String(reserve).replace(".", ",")} onChange={(e) => setReserve(Number(e.target.value.replace(",", ".")) || 0)} /></label>
                           {(() => {
                             const m = fabricMeters(Number(calcW.replace(",", ".")), { ...calc, foldFactor: fold, reservePercent: reserve });
@@ -223,7 +232,7 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
             </label>
             <div className="grid grid-cols-2 gap-2">
               <label><span className="label">Скидка, %</span><MoneyInput value={p.discountPercent || undefined} disabled={frozen} onValue={(v) => set("discountPercent", Math.min(100, v ?? 0))} placeholder="0" /></label>
-              <label><span className="label">Подпись</span><input className="input" disabled={frozen} maxLength={80} value={p.discountLabel} onChange={(e) => set("discountLabel", e.target.value)} /></label>
+              <label><span className="label">Название скидки (увидит клиент)</span><input className="input" disabled={frozen} maxLength={80} value={p.discountLabel} onChange={(e) => set("discountLabel", e.target.value)} /></label>
             </div>
             <label><span className="label">Предоплата, %</span><MoneyInput value={p.prepayPercent} disabled={frozen} onValue={(v) => set("prepayPercent", Math.min(100, v ?? 0))} />
               <span className="mt-1 block text-xs text-muted">По умолчанию {prepayDefaultPercent}% (настраивается в реквизитах)</span></label>
@@ -231,7 +240,8 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
               onChange={(iso) => set("validUntil", iso ? toRigaLocalInput(iso).slice(0, 10) : null)} />
             <label><span className="label">Язык КП</span>
               <select className="input" disabled={frozen} value={p.language} onChange={(e) => changeLang(e.target.value as Lang)}>{(Object.keys(LANG_NAME) as Lang[]).map((k) => <option key={k} value={k}>{LANG_NAME[k]}</option>)}</select>
-              <span className="mt-1 block text-xs text-muted">Меняются приветствие и надписи страницы; названия позиций остаются как введены.</span></label>
+              <span className="mt-1 block text-xs text-muted">Условия обновятся на выбранном языке, ваши правки сохраним. Названия позиций остаются как введены.</span>
+              {langMismatch && <span className="mt-1 block rounded-lg bg-warn/10 px-2 py-1.5 text-xs text-ink">{langMismatch}</span>}</label>
             <label className="sm:col-span-2"><span className="label">Условия</span><textarea rows={4} className="input" disabled={frozen} maxLength={4000} value={p.terms} onChange={(e) => set("terms", e.target.value)} /></label>
           </section>
         </div>
@@ -242,27 +252,29 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
             <dl className="space-y-1.5 text-sm">
               <div className="flex justify-between"><dt className="text-muted">Подытог</dt><dd className="num">{eur(totals.subtotal)}</dd></div>
               {totals.discount > 0 && <div className="flex justify-between"><dt className="text-muted">Скидка {p.discountPercent}%</dt><dd className="num">−{eur(totals.discount)}</dd></div>}
-              {totals.vat && vat.mode !== "off" && vat.showLine && <div className="flex justify-between text-muted"><dt>{vat.mode === "included" ? "в т.ч. PVN" : "PVN"} {vat.rate}%</dt><dd className="num">{eur(totals.vat.vat)}</dd></div>}
+              {totals.vat && vat.mode !== "off" && vat.showLine && <div className="flex justify-between text-muted"><dt>{vat.mode === "included" ? "в т.ч. НДС (PVN)" : "НДС (PVN)"} {vat.rate}%</dt><dd className="num">{eur(totals.vat.vat)}</dd></div>}
               <div className="flex justify-between border-t border-line pt-2 text-[17px] font-bold"><dt>Итого</dt><dd className="num">{eur(totals.total)}</dd></div>
               {totals.prepay > 0 && <><div className="flex justify-between"><dt className="text-muted">Предоплата {p.prepayPercent}%</dt><dd className="num">{eur(totals.prepay)}</dd></div><div className="flex justify-between"><dt className="text-muted">Остаток</dt><dd className="num">{eur(totals.balance)}</dd></div></>}
             </dl>
-            {vat.mode === "excluded" && <p className="mt-2 text-xs text-muted">Цены без PVN: налог добавляется сверху.</p>}
-            {vat.mode !== "off" && !vat.showLine && <p className="mt-2 text-xs text-muted">Строка PVN скрыта и в КП для клиента (Настройки → Реквизиты).</p>}
+            {vat.mode === "excluded" && <p className="mt-2 text-xs text-muted">Цены без НДС (PVN): налог добавляется сверху.</p>}
+            {vat.mode !== "off" && !vat.showLine && <p className="mt-2 text-xs text-muted">Строка НДС (PVN) скрыта и в КП для клиента (Настройки → Реквизиты).</p>}
           </section>
           <section className="card space-y-2 p-4" aria-label="Действия с КП">
             <a className="btn-ghost w-full" href={`/q/${quote.token}`} target="_blank" rel="noopener noreferrer">Предпросмотр и печать</a>
             {quote.status === "draft" && <button className="btn-primary w-full" disabled={busy || p.lines.length === 0} onClick={openSend}>Отправить клиенту</button>}
             {quote.status === "sent" && <>
-              <button className="btn-primary w-full" disabled={busy} onClick={doAccept}>Клиент принял</button>
-              <button className="btn-ghost w-full" disabled={busy} onClick={() => copy(url)}>Скопировать ссылку</button>
-              <button className="btn-ghost w-full" disabled={busy} onClick={async () => { const r = await act("new_version"); if (r) { toast.ok("Создана новая версия КП"); router.push(`/orders/${order.id}/quote`); router.refresh(); } }}>Новая версия</button>
-              <button className="btn-quiet w-full text-bad" disabled={busy} onClick={async () => { if (await act("decline")) { toast.ok("КП отклонено"); router.refresh(); } }}>Клиент отказался</button>
+              <button className="btn-primary min-h-[44px] w-full" disabled={busy} onClick={() => setAcceptOpen(true)}>Клиент согласился</button>
+              <button className="btn-ghost min-h-[44px] w-full" disabled={busy} onClick={() => copy(url)}>Скопировать ссылку</button>
+              <button className="btn-ghost min-h-[44px] w-full" disabled={busy} onClick={async () => { if (await act("decline")) { toast.ok("КП отклонено"); router.refresh(); } }}>Клиент отказался</button>
+              <details className="rounded-xl border border-line"><summary className="flex min-h-[44px] cursor-pointer items-center justify-center text-sm font-semibold text-muted">⋯ Ещё</summary>
+                <div className="space-y-1 p-2"><button className="btn-quiet min-h-[44px] w-full" disabled={busy} onClick={async () => { const r = await act("new_version"); if (r) { toast.ok("Создана новая версия КП"); router.push(`/orders/${order.id}/quote`); router.refresh(); } }}>Новая версия</button>
+                  {!quote.revokedAt && <button className="btn-quiet min-h-[44px] w-full" disabled={busy} onClick={() => setRevokeOpen(true)}>Отозвать ссылку</button>}</div></details>
             </>}
             {quote.status === "declined" && <button className="btn-primary w-full" disabled={busy} onClick={async () => { const r = await act("new_version"); if (r) { toast.ok("Создана новая версия КП"); router.push(`/orders/${order.id}/quote`); router.refresh(); } }}>Новая версия</button>}
             {quote.status === "accepted" && <p className="text-sm text-ok">КП принято. Сумма заказа зафиксирована: {eur(totals.total)}.</p>}
-            {quote.status !== "draft" && (quote.revokedAt
-              ? <button className="btn-quiet w-full" disabled={busy} onClick={async () => { if (await act("reissue")) { toast.ok("Выпущена новая ссылка"); router.refresh(); } }}>Перевыпустить ссылку</button>
-              : <button className="btn-quiet w-full" disabled={busy} onClick={() => setRevokeOpen(true)}>Отозвать ссылку</button>)}
+            {quote.status !== "draft" && quote.revokedAt && <button className="btn-quiet min-h-[44px] w-full" disabled={busy} onClick={async () => { if (await act("reissue")) { toast.ok("Выпущена новая ссылка"); router.refresh(); } }}>Перевыпустить ссылку</button>}
+            {quote.status === "accepted" && !quote.revokedAt && <button className="btn-quiet min-h-[44px] w-full" disabled={busy} onClick={() => setRevokeOpen(true)}>Отозвать ссылку</button>}
+            {quote.status === "declined" && !quote.revokedAt && <button className="btn-quiet min-h-[44px] w-full" disabled={busy} onClick={() => setRevokeOpen(true)}>Отозвать ссылку</button>}
             {quote.status !== "draft" && quote.revokedAt && <p className="text-xs text-muted">Ссылка отозвана: клиент видит «ссылка недействительна».</p>}
           </section>
         </aside>
@@ -271,26 +283,27 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
       <div className="fixed inset-x-0 z-30 flex items-center gap-3 border-t border-line bg-white/95 px-4 py-2.5 shadow-pop backdrop-blur lg:hidden" style={{ bottom: "calc(62px + env(safe-area-inset-bottom))" }}>
         <div className="min-w-0 flex-1"><div className="text-xs text-muted">Итого{totals.prepay > 0 ? `, предоплата ${eur(totals.prepay)}` : ""}</div><div className="num text-lg font-bold">{eur(totals.total)}</div></div>
         {quote.status === "draft" && <button className="btn-primary" disabled={busy || p.lines.length === 0} onClick={openSend}>Отправить</button>}
-        {quote.status === "sent" && <button className="btn-primary" disabled={busy} onClick={doAccept}>Клиент принял</button>}
+        {quote.status === "sent" && <button className="btn-primary min-h-[44px]" disabled={busy} onClick={() => setAcceptOpen(true)}>Клиент согласился</button>}
       </div>
 
-      <Dialog open={sendOpen} onClose={() => !busy && setSendOpen(false)} persistent={busy} title={sent ? "КП готово к отправке" : "Отправить КП клиенту?"}
-        description={sent ? "Ссылка активна. Отправьте её клиенту сами: из панели сообщение не уходит, пока не подключён WhatsApp." : "После отправки КП замораживается: цены менять нельзя, только создавать новую версию."}
+      <Dialog open={sendOpen} onClose={() => !busy && setSendOpen(false)} persistent={busy} title={sent ? "Ссылка на КП готова" : "Отправить КП клиенту?"}
+        description={sent ? "Ссылка активна. Отправьте её клиенту сами: из панели сообщение не уходит, пока не подключён WhatsApp." : "После отправки цены изменить нельзя — можно создать новую версию."}
         footer={sent ? <>
           {order.stage !== "quote" && order.stage !== "cancelled" && !["prepaid", "in_work", "ready", "delivery", "done"].includes(order.stage) && <button className="btn-ghost" onClick={() => moveStage("quote", "КП")}>Перевести заказ на этап «КП»</button>}
           <button className="btn-primary" onClick={() => setSendOpen(false)}>Готово</button></> : <>
           <button className="btn-quiet" onClick={() => setSendOpen(false)} disabled={busy}>Назад к правкам</button>
-          <button className="btn-primary" data-autofocus onClick={doSend} disabled={busy}>{busy ? "Отправляю…" : "Заморозить и получить ссылку"}</button></>}>
+          <button className="btn-primary min-h-[44px]" data-autofocus onClick={doSend} disabled={busy || (companyBlocking && !sendAnyway)}>{busy ? "Отправляю…" : "Отправить: получить ссылку"}</button></>}>
         {!sent ? (
           <div className="space-y-2 text-sm">
             <p>Итого <b className="num">{eur(totals.total)}</b>{totals.prepay > 0 && <>, предоплата <b className="num">{eur(totals.prepay)}</b></>}. Позиций: {p.lines.length}.</p>
-            {companyMissing.length > 0 && <p className="rounded-lg bg-warn/10 px-3 py-2">В реквизитах не заполнено: {companyMissing.join(", ")}. Клиент не увидит этих данных.</p>}
-            {urlIsLocal && <p className="rounded-lg bg-bad/10 px-3 py-2 text-bad">Адрес панели (APP_URL) указывает на localhost: клиент не сможет открыть ссылку. Обратитесь к администратору, чтобы задать публичный адрес.</p>}
+            {companyMissing.length > 0 && <p className="rounded-lg bg-warn/10 px-3 py-2">В реквизитах не заполнено: {companyMissing.join(", ")}. Клиент не увидит этих данных. <Link href="/settings/company" className="font-semibold text-primary hover:underline">Заполнить реквизиты</Link></p>}
+            {companyBlocking && <label className="flex items-start gap-2 rounded-lg border border-bad/30 bg-bad/5 px-3 py-2"><input type="checkbox" className="mt-1 h-4 w-4" checked={sendAnyway} onChange={(e) => setSendAnyway(e.target.checked)} /><span>У КП не будет названия компании или контактов, клиенту будет некуда позвонить. Всё равно отправить.</span></label>}
+            {urlIsLocal && <p className="rounded-lg bg-bad/10 px-3 py-2 text-bad" title="Переменная APP_URL">Ссылка пока работает только на этом компьютере. Укажите публичный адрес сайта в настройках сервера.</p>}
           </div>
         ) : (
           <div className="space-y-3 text-sm">
             <label className="block"><span className="label">Ссылка для клиента</span><input readOnly className="input num" value={sent.url} onFocus={(e) => e.currentTarget.select()} /></label>
-            {urlIsLocal && <p className="rounded-lg bg-bad/10 px-3 py-2 text-bad">Адрес панели (APP_URL) указывает на localhost: клиент не сможет открыть эту ссылку.</p>}
+            {urlIsLocal && <p className="rounded-lg bg-bad/10 px-3 py-2 text-bad" title="Переменная APP_URL">Ссылка пока работает только на этом компьютере: клиент её не откроет. Укажите публичный адрес сайта в настройках сервера.</p>}
             <div className="flex flex-wrap gap-2">
               <button className="btn-primary" onClick={() => copy(sent.url)}>Скопировать ссылку</button>
               <button className="btn-ghost" onClick={() => copy(msgText(sent.url), "Текст со ссылкой скопирован")}>Скопировать текст со ссылкой</button>
@@ -300,6 +313,9 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
         )}
       </Dialog>
 
+      <ConfirmDialog open={acceptOpen} onClose={() => setAcceptOpen(false)} busy={busy} title="Клиент согласился с КП?"
+        description={`Сумма заказа станет ${eur(totals.total)}${totals.prepay > 0 ? `, ожидается предоплата ${eur(totals.prepay)}` : ""}. Цены в этой версии менять будет нельзя.`}
+        confirmLabel="Да, согласился" onConfirm={async () => { await doAccept(); setAcceptOpen(false); }} />
       <ConfirmDialog open={revokeOpen} onClose={() => setRevokeOpen(false)} busy={busy} danger title="Отозвать ссылку на КП?"
         description="Клиент, открывший ссылку, увидит «ссылка недействительна». Позже можно выпустить новую ссылку."
         confirmLabel="Отозвать ссылку" onConfirm={async () => { if (await act("revoke")) { setRevokeOpen(false); toast.ok("Ссылка отозвана"); router.refresh(); } else setRevokeOpen(false); }} />

@@ -17,7 +17,7 @@ export default async function More() {
   const settings = SETTINGS_ITEMS.filter((s) => visible(s, scope));
   return (
     <div className="mx-auto max-w-lg space-y-5">
-      <PageHeader title="Разделы" sub={scope === "all" ? "Все направления" : scope === "polar" ? "Polar Recovery Club" : "HomeStory"} />
+      <PageHeader title="Разделы" sub={scope === "all" ? "Все бизнесы" : scope === "polar" ? "Polar Recovery Club" : "HomeStory"} />
       {groups.map((g) => (
         <section key={g.title} aria-label={g.title}>
           <h2 className="mb-1.5 px-1 text-xs font-medium text-muted">{g.title}</h2>

@@ -109,7 +109,7 @@ describe("settings", () => {
     expect(rows.filter((r) => r.key === "homestory.prepayPercent")).toHaveLength(1);
     // partial object overrides keep the other defaults
     await setSetting("homestory.vat", { mode: "off" } as never);
-    expect(await getSetting("homestory.vat")).toEqual({ mode: "off", rate: 21, showLine: false });
+    expect(await getSetting("homestory.vat")).toEqual({ mode: "off", rate: 21, showLine: true });
     await resetSetting("homestory.prepayPercent");
     expect(await getSetting("homestory.prepayPercent")).toBe(50);
   });

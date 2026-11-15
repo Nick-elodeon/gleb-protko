@@ -1,9 +1,9 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { getSetting } from "@/lib/settings";
-import { appUrlIsLocal, quotesOfOrder, quoteUrl } from "@/lib/quote";
+import { appUrlIsLocal, createQuote, quotesOfOrder, quoteUrl } from "@/lib/quote";
 import { toCents } from "@/lib/money";
 import { PageHeader, Empty } from "@/components/ui";
 import { QuoteEditor, type QuoteView } from "@/components/quote/quote-editor";
@@ -26,6 +26,11 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   const canEdit = session?.role === "owner" || session?.role === "editor";
   const q = (v && UUID.test(v) ? quotes.find((x) => x.id === v) : undefined) ?? quotes[0];
   const back = { href: `/orders/${id}`, label: `Заказ №${o.number}` };
+  if (!q && canEdit && o.kind === "sewing") { // одна кнопка вместо двух: черновик создаётся сразу, строки берутся из позиций замера
+    let ok = false;
+    try { await createQuote(id, { id: session?.userId, name: session?.name }); ok = true; } catch (e) { console.error("[quote:auto-create]", e); }
+    if (ok) redirect(`/orders/${id}/quote`);
+  }
   if (!q) return (
     <div className="mx-auto max-w-2xl">
       <PageHeader back={back} title={`КП к заказу №${o.number}`} />
@@ -42,11 +47,11 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
     lines: q.lines, discountPercent: Number(q.discountPercent), discountLabel: q.discountLabel, prepayPercent: Number(q.prepayPercent), terms: q.terms, language: q.language, validUntil: q.validUntil,
   };
   return (
-    <div className="mx-auto max-w-[1100px]">
+    <div className="page-wide">
       <PageHeader back={back} title={`КП №${q.number}`} sub={`${contact?.name ?? "Клиент не найден"}, заказ №${o.number}`} />
       <QuoteEditor key={q.id} quote={view} order={{ id, number: o.number, stage: o.stage, name: contact?.name ?? "", phone: contact?.phone ?? null }}
         versions={quotes.map((x) => ({ id: x.id, number: x.number, status: x.status }))} catalog={catalog} vat={vat} presets={presets} calc={calc} texts={texts}
-        companyMissing={missing} url={quoteUrl(q.token)} urlIsLocal={appUrlIsLocal()} prepayDefaultPercent={prepayDefault} />
+        companyMissing={missing} companyBlocking={!company.name.trim() || (!company.phone.trim() && !company.email.trim())} url={quoteUrl(q.token)} urlIsLocal={appUrlIsLocal()} prepayDefaultPercent={prepayDefault} />
       {!canEdit && <p className="mt-4 text-sm text-muted">У вас права только на просмотр: изменять КП может редактор или владелец.</p>}
     </div>
   );

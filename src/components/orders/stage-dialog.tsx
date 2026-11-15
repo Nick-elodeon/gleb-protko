@@ -42,18 +42,18 @@ export function useStageDialog() {
     const wa = waHref(p.phone, text);
     dialog = (
       <Dialog open onClose={() => close(null)} size="md" persistent
-        title={cancel ? "Отменить заказ?" : `Этап «${state.label}»`}
+        title={cancel ? "Отменить заказ?" : `Перевести заказ на этап «${state.label}»`}
         description={!p.allowed ? undefined : cancel ? "Заказ уйдёт из списка в архив. Вернуть его можно кнопкой «Вернуть» сразу после отмены или в архиве заказов." : hasText ? "Сообщение клиенту отправьте сами: из панели оно не уходит, пока не подключён WhatsApp. Текст можно поправить." : undefined}
         footer={!p.allowed ? <button className="btn-primary" onClick={() => close(null)}>Понятно</button> : (
           <>
             <button className="btn-quiet" onClick={() => close(null)}>{cancel ? "Не отменять" : "Отмена"}</button>
             {cancel ? <button className="btn-danger" data-autofocus onClick={() => close({})}>Да, отменить заказ</button> : hasText ? (
               <>
-                <button className="btn-ghost" onClick={() => close({})}>Перенести без сообщения</button>
-                <button className="btn-ghost" disabled={!text} onClick={async () => { try { await navigator.clipboard.writeText(text); } catch { /* буфер недоступен: текст остаётся в поле */ } close({ manual: { how: "copied", text } }); }}>Скопировать и перенести</button>
-                <button className="btn-primary" disabled={!text} onClick={() => close({ manual: { how: "sent", text } })}>Отправил вручную, перенести</button>
+                <button className="btn-ghost" onClick={() => close({})}>Перейти без сообщения</button>
+                <button className="btn-primary" disabled={!text} onClick={async () => { try { await navigator.clipboard.writeText(text); } catch { /* буфер недоступен: текст остаётся в поле */ } close({ manual: { how: "copied", text } }); }}>Скопировать текст и перейти</button>
+                <button className="btn-ghost" disabled={!text} onClick={() => close({ manual: { how: "sent", text } })}>Уже отправил, перейти</button>
               </>
-            ) : <button className="btn-primary" data-autofocus onClick={() => close({})}>Перенести</button>}
+            ) : <button className="btn-primary" data-autofocus onClick={() => close({})}>Перейти</button>}
           </>
         )}>
         {!p.allowed ? <p className="rounded-lg bg-warn/10 px-3 py-2 text-sm text-ink">{p.reason}</p> : (
@@ -67,11 +67,11 @@ export function useStageDialog() {
                   <textarea rows={4} className="input" value={state.text} onChange={(e) => setState({ ...state, text: e.target.value })} />
                 </label>
                 <div className="flex flex-wrap items-center gap-3 text-sm">
-                  {wa ? <a className="inline-flex min-h-[36px] items-center gap-1.5 font-semibold text-primary hover:underline" href={wa} target="_blank" rel="noopener noreferrer"><Icon name="whatsapp" className="h-4 w-4" />Открыть в WhatsApp с этим текстом</a>
+                  {wa ? <a className="btn-ghost min-h-[44px]" href={wa} target="_blank" rel="noopener noreferrer"><Icon name="whatsapp" className="h-4 w-4" />Открыть в WhatsApp с этим текстом</a>
                     : <span className="text-muted">У клиента нет пригодного телефона: скопируйте текст и отправьте другим способом.</span>}
-                  <button type="button" className="btn-quiet" onClick={async () => { try { await navigator.clipboard.writeText(text); setCopied(true); } catch { toast.show({ text: "Браузер не дал доступ к буферу: выделите текст и скопируйте вручную.", tone: "bad" }); } }}>{copied ? "Скопировано" : "Только скопировать"}</button>
+                  <button type="button" className="btn-quiet min-h-[44px]" onClick={async () => { try { await navigator.clipboard.writeText(text); setCopied(true); } catch { toast.show({ text: "Браузер не дал доступ к буферу: выделите текст и скопируйте вручную.", tone: "bad" }); } }}>{copied ? "Скопировано" : "Только скопировать"}</button>
                 </div>
-                {p.channelReady && <button className="btn-quiet text-primary" disabled={!text} onClick={() => close({ notify: true, text })}>Канал подключён: отправить из панели и перенести</button>}
+                {p.channelReady && <button className="btn-quiet text-primary" disabled={!text} onClick={() => close({ notify: true, text })}>Канал подключён: отправить из панели и перейти</button>}
               </>
             )}
             {p.debtCents > 0 && stage !== "cancelled" && !p.warnings.length && <p className="text-sm text-muted">Остаток по заказу: {fmtMoney(p.debtCents, { decimals: "always" })}.</p>}

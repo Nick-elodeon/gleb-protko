@@ -32,12 +32,14 @@ export function BookingCard({ b, policyPrepay, showResource }: { b: BookingCardD
   const manual = b.origin === "manual";
   const done = b.status !== "booked";
 
-  async function run(body: Record<string, unknown>, okText: string) {
+  async function run(body: Record<string, unknown>, okText: string, undo = false) {
     if (busy) return;
     setBusy(true); setErr(null);
     try {
       const r = await api<Res>(`/api/bookings/${b.id}`, { method: "POST", body });
-      toast.ok([okText, ...(r.notes ?? [])].join(". "));
+      const text = [okText, ...(r.notes ?? [])].join(". ");
+      if (undo) toast.show({ text, tone: "info", action: { label: "Отменить", onClick: async () => { try { await api(`/api/bookings/${b.id}`, { method: "POST", body: { action: "restore" } }); toast.ok("Статус возвращён: записан"); router.refresh(); } catch (x) { toast.error(x); } } } });
+      else toast.ok(text);
       setDlg(null); setForce(false);
       router.refresh();
     } catch (e) {
@@ -64,7 +66,7 @@ export function BookingCard({ b, policyPrepay, showResource }: { b: BookingCardD
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {b.contactId ? <Link href={`/crm/contacts/${b.contactId}`} className={clsx("truncate text-[15px] font-semibold hover:underline", b.status === "cancelled" && "line-through")}>{b.name || "Клиент без имени"}</Link> : <span className="text-[15px] font-semibold">Клиент не указан</span>}
-            {b.phone && (telHref(b.phone) ? <a href={telHref(b.phone)!} className="num text-xs font-medium text-primary hover:underline">{b.phone}</a> : <span className="num text-xs text-muted" title="В номере меньше 9 цифр: проверьте его в карточке клиента">{b.phone}</span>)}
+            {b.phone && (telHref(b.phone) ? <a href={telHref(b.phone)!} className="num inline-flex min-h-[44px] items-center text-sm font-medium text-primary hover:underline sm:min-h-0 sm:text-xs">{b.phone}</a> : <span className="num text-xs text-muted" title="В номере меньше 9 цифр: проверьте его в карточке клиента">{b.phone}</span>)}
           </div>
           <div className="mt-0.5 text-xs text-muted">{b.serviceTitle}{showResource ? ` · ${showResource}` : ""}{b.guests > 1 ? ` · гостей: ${b.guests}` : ""}</div>
           <div className="mt-1.5 flex flex-wrap items-center gap-1">
@@ -76,7 +78,7 @@ export function BookingCard({ b, policyPrepay, showResource }: { b: BookingCardD
             {policyPrepay && b.priorNoShows > 0 && b.status === "booked" && <Pill tone="warn">Предоплата: были неявки ({b.priorNoShows})</Pill>}
             {b.payMode && <Pill tone={b.payMode === "paid" || b.paidCents > 0 ? "ok" : "neutral"}>{b.paidCents > 0 ? `оплачено ${fmtMoney(b.paidCents)}` : PAY_LABEL[b.payMode]}</Pill>}
             {b.hasPass && <Pill tone={b.passLeft === 0 ? "warn" : "neutral"}>{b.passLeft === null ? "абонемент" : `абонемент, осталось ${b.passLeft}`}</Pill>}
-            {!manual && <span title="Запись из Altegio: статус меняется там и подтянется при синхронизации"><Pill>Altegio, только чтение</Pill></span>}
+            {!manual && <span title="Статус меняется в Altegio и подтянется при синхронизации"><Pill>Из Altegio. Изменения вносите там</Pill></span>}
           </div>
           {b.note && <p className="mt-1.5 text-xs text-ink-2">{b.note}</p>}
           {b.cancelReason && <p className="mt-1 text-xs text-muted">Причина отмены: {b.cancelReason}</p>}
@@ -86,15 +88,15 @@ export function BookingCard({ b, policyPrepay, showResource }: { b: BookingCardD
       {manual && !done && (
         <div className="mt-3 grid grid-cols-2 gap-2">
           <button type="button" disabled={busy} onClick={attend} className="btn-primary min-h-[44px] text-[15px]"><Icon name="check" className="h-4 w-4" />Пришёл</button>
-          <button type="button" disabled={busy} onClick={() => void run({ action: "no_show" }, "Отмечено: не пришёл")} className="btn-ghost min-h-[44px] text-[15px] text-bad">Не пришёл</button>
-          <button type="button" disabled={busy} onClick={() => { setErr(null); setDlg("move"); }} className="btn-quiet min-h-[40px]">Перенести</button>
-          <button type="button" disabled={busy} onClick={() => { setErr(null); setDlg("cancel"); }} className="btn-quiet min-h-[40px]">Отменить</button>
+          <button type="button" disabled={busy} onClick={() => void run({ action: "no_show" }, "Отмечено: не пришёл", true)} className="btn-ghost min-h-[44px] text-[15px] text-bad">Не пришёл</button>
+          <button type="button" disabled={busy} onClick={() => { setErr(null); setDlg("move"); }} className="btn-quiet min-h-[44px]">Перенести</button>
+          <button type="button" disabled={busy} onClick={() => { setErr(null); setDlg("cancel"); }} className="btn-quiet min-h-[44px]">Отменить</button>
         </div>
       )}
       {manual && done && (
         <div className="mt-2 flex flex-wrap gap-2">
-          <button type="button" disabled={busy} onClick={() => void run({ action: "restore" }, "Статус возвращён: записан")} className="btn-quiet min-h-[40px] text-xs">Вернуть в «Записан»</button>
-          {b.status !== "attended" && <button type="button" disabled={busy} onClick={() => { setErr(null); setDlg("move"); }} className="btn-quiet min-h-[40px] text-xs">Перенести</button>}
+          <button type="button" disabled={busy} onClick={() => void run({ action: "restore" }, "Статус возвращён: записан")} className="btn-quiet min-h-[44px] text-xs">Вернуть в «Записан»</button>
+          {b.status !== "attended" && <button type="button" disabled={busy} onClick={() => { setErr(null); setDlg("move"); }} className="btn-quiet min-h-[44px] text-xs">Перенести</button>}
         </div>
       )}
 

@@ -13,7 +13,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     { href: "/tasks?tab=outbox", label: "К отправке", icon: "send", badge: "outbox", tab: "outbox" },
   ] },
   { title: "Клиенты", items: [
-    { href: "/crm/contacts", label: "Контакты", icon: "users" },
+    { href: "/crm/contacts", label: "Клиенты", icon: "users" },
     { href: "/crm/deals", label: "Сделки", icon: "deal" },
     { href: "/orders", label: "Заказы", icon: "order", badge: "orders", only: "homestory" },
     { href: "/bookings", label: "Записи", icon: "drop", only: "polar" },
@@ -45,16 +45,17 @@ export const SETTINGS_ITEMS: NavItem[] = [
 export const visible = (it: { only?: Biz }, scope: Scope) => !it.only || scope === "all" || scope === it.only;
 
 /** Что создаём. Ссылки — контракт URL с пакетами A/B/C. */
-export type Action = { href: string; label: string; icon: string; only?: Biz; hint?: string };
+export type Action = { href: string; label: string; icon: string; only?: Biz; hint?: string; /** второй уровень меню «Создать» (раздел «Ещё») */ more?: boolean };
 export const CREATE_ACTIONS: Action[] = [
-  { href: "/inbox/new", label: "Обращение (клиент написал или позвонил)", icon: "chat", hint: "Инбокс" },
+  { href: "/inbox/new", label: "Звонок или сообщение", icon: "chat", hint: "Инбокс" },
+  { href: "/finance?pay=1", label: "Оплата", icon: "euro" },
   { href: "/tasks?new=1", label: "Задача", icon: "task" },
-  { href: "/crm/contacts?new=1", label: "Контакт", icon: "users" },
+  { href: "/crm/contacts?new=1", label: "Клиент", icon: "users" },
   { href: "/crm/deals?new=1", label: "Сделка", icon: "deal" },
   { href: "/orders/new", label: "Заказ HomeStory", icon: "order", only: "homestory" },
   { href: "/bookings/new", label: "Запись Polar", icon: "drop", only: "polar" },
-  { href: "/content/studio?new=1", label: "Пост или сторис", icon: "image" },
-  { href: "/campaigns/new", label: "Рассылка", icon: "megaphone" },
+  { href: "/content/studio?new=1", label: "Пост или сторис", icon: "image", more: true },
+  { href: "/campaigns/new", label: "Рассылка", icon: "megaphone", more: true },
 ];
 
 export const GO_ACTIONS: Action[] = [

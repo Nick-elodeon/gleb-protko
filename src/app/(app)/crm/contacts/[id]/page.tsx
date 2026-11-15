@@ -36,8 +36,8 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
   // The business of quick actions: the one selected in the scope switcher, else the client's first one (the form lets you switch).
   const primaryBiz = scope !== "all" && (contact.businesses.length === 0 || contact.businesses.includes(scope)) ? scope : contact.businesses[0] ?? "polar";
   return (
-    <div className="mx-auto max-w-[1200px]">
-      <PageHeader back={{ href: "/crm/contacts", label: "Контакты" }} title={contact.name}
+    <div className="page-wide">
+      <PageHeader back={{ href: "/crm/contacts", label: "Клиенты" }} title={contact.name}
         sub={<span className="flex flex-wrap items-center gap-2">{contact.businesses.map((b) => <BizChip key={b} biz={b} />)}<span>в базе с {dm(contact.createdAt)}{contact.source && `, пришёл из: ${CHANNEL_LABEL[contact.source]}`}</span></span>}
         actions={<Link href={convs[0] ? `/inbox/${convs[0].id}` : `/inbox/new?contact=${contact.id}`} className="btn-primary min-h-[44px]"><Icon name="chat" className="h-4 w-4" />{convs[0] ? "Написать" : "Записать обращение"}</Link>} />
 

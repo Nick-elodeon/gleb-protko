@@ -11,7 +11,7 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
   const [c] = sp.contact && UUID.test(sp.contact) ? await db().select().from(schema.contacts).where(eq(schema.contacts.id, sp.contact)) : [];
   const badContact = !!sp.contact && !c;
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="page-form">
       <PageHeader back={{ href: "/orders", label: "Заказы" }} title="Новый заказ HomeStory" sub="Химчистка начинается с забора штор, пошив — с замера." />
       {badContact && <p role="alert" className="mb-4 rounded-lg bg-warn/10 px-3 py-2 text-sm">Клиент из ссылки не найден: возможно, его удалили. Укажите имя и телефон ниже, чтобы создать нового.</p>}
       <NewOrderForm contact={c ? { id: c.id, name: c.name, address: c.address } : null} dealId={sp.deal && UUID.test(sp.deal) ? sp.deal : null} />

@@ -71,12 +71,12 @@ export function NewContactForm({ defaultBiz }: { defaultBiz: "polar" | "homestor
       void run(async () => {
         try {
           const r = await request<{ contact: { id: string } }>("/api/contacts", { method: "POST", body: { ...f, allowDuplicate: allow, clientKey: key.get() } });
-          key.renew(); toast.ok("Контакт создан"); router.push(`/crm/contacts/${r.contact.id}`);
+          key.renew(); toast.ok("Клиент создан"); router.push(`/crm/contacts/${r.contact.id}`);
         } catch (x) { setErr(errorMessage(x)); }
       });
     }}>
       <div className="flex items-center justify-between md:col-span-6"><h2 className="h2">Новый контакт</h2><Link href="/crm/contacts" className="btn-quiet" aria-label="Закрыть форму"><Icon name="x" className="h-4 w-4" /></Link></div>
-      <label className="md:col-span-2"><span className="label">Направление</span>
+      <label className="md:col-span-2"><span className="label">Бизнес</span>
         <select required className="input" value={f.business} onChange={set("business")}><option value="" disabled>Выберите</option><option value="polar">Polar</option><option value="homestory">HomeStory</option></select></label>
       <label className="md:col-span-2"><span className="label">Имя</span><input required maxLength={120} autoComplete="off" className="input" value={f.name} onChange={set("name")} /></label>
       <label className="md:col-span-2"><span className="label">Телефон</span><input className="input" maxLength={30} inputMode="tel" autoComplete="off" placeholder="+371 2000 0000" value={f.phone} onChange={set("phone")} /></label>
@@ -130,7 +130,7 @@ export function ContactEditor({ id, note, tags, consent, fields }: {
           <label><span className="label">Язык</span><select className="input" value={d.language} onChange={setF("language")}><option value="lv">LV</option><option value="ru">RU</option><option value="en">EN</option></select></label>
         </div>
         <label><span className="label">Адрес</span><input className="input" maxLength={300} value={d.address} onChange={setF("address")} /></label>
-        <fieldset><legend className="label">Клиент направления</legend>
+        <fieldset><legend className="label">Бизнес клиента</legend>
           <div className="flex gap-2">{(["polar", "homestory"] as const).map((b) => (
             <label key={b} className={clsx("chip cursor-pointer border py-1", d.businesses.includes(b) ? "border-primary/30 bg-primary/10 text-primary" : "border-line bg-white text-muted")}>
               <input type="checkbox" className="sr-only" checked={d.businesses.includes(b)} onChange={() => toggleBiz(b)} />{b === "polar" ? "Polar" : "HomeStory"}

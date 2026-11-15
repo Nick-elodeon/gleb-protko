@@ -9,15 +9,18 @@ import { ContactLink } from "@/components/ui/contact-link";
 import { fmtMoney } from "@/lib/money";
 import type { OrderItem } from "@/lib/db/schema";
 import { useStageDialog } from "./stage-dialog";
+import { ConfirmDialog } from "@/components/ui/confirm";
+import { CreateQuoteButton } from "@/components/quote/create-quote-button";
 import { ItemsFields, itemsTotalCents } from "./items-editor";
 import { MoneyInput } from "./money-input";
 import { useDraft, useOnline } from "./use-draft";
 
-export function OrderStepper({ id, stages, current }: { id: string; stages: { key: string; label: string }[]; current: string }) {
+export function OrderStepper({ id, stages, current, needsQuote }: { id: string; stages: { key: string; label: string }[]; current: string; /** сшивный заказ на этапе «КП», а КП ещё нет: главное действие «Составить КП» */ needsQuote?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const { ask, dialog } = useStageDialog();
   const [busy, setBusy] = useState(false);
+  const [skipQuote, setSkipQuote] = useState<{ key: string; label: string } | null>(null);
   const busyRef = useRef(false);
   const idx = stages.findIndex((s) => s.key === current);
   const patch = (body: Record<string, unknown>) => api(`/api/orders/${id}`, { method: "PATCH", body });
@@ -40,9 +43,10 @@ export function OrderStepper({ id, stages, current }: { id: string; stages: { ke
   const next = idx >= 0 ? stages[idx + 1] : undefined;
   return (
     <div>
+      {idx >= 0 && <p className="mb-2 text-sm font-semibold sm:hidden">Этап {idx + 1} из {stages.length}: {stages[idx].label}{next && current !== "cancelled" ? <span className="font-normal text-muted"> · дальше: {next.label}</span> : null}</p>}
       <ol className="flex overflow-x-auto rounded-xl border border-line bg-white" aria-label="Этапы заказа">
         {stages.map((s, i) => (
-          <li key={s.key} className="min-w-[110px] flex-1">
+          <li key={s.key} className={clsx("min-w-[110px] flex-1", i !== idx && i !== idx + 1 && "max-sm:hidden")}>
             <button disabled={busy} onClick={() => go(s)} aria-current={i === idx ? "step" : undefined}
               className={clsx("h-full min-h-[44px] w-full border-r border-line px-3 py-2.5 text-left text-[13px] font-semibold last:border-r-0",
                 i < idx && "bg-primary/[0.07]", i === idx && "bg-primary text-white", i > idx && "text-muted hover:bg-stone")}>
@@ -52,23 +56,28 @@ export function OrderStepper({ id, stages, current }: { id: string; stages: { ke
         ))}
       </ol>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {next && current !== "cancelled" && <button className="btn-primary" disabled={busy} onClick={() => go(next)}>Дальше: {next.label}</button>}
+        {needsQuote && current !== "cancelled" && <CreateQuoteButton orderId={id} className="btn-primary min-h-[44px]" />}
+        {next && current !== "cancelled" && (needsQuote
+          ? <button className="btn-ghost min-h-[44px]" disabled={busy} onClick={() => setSkipQuote(next)}>Дальше: {next.label}</button>
+          : <button className="btn-primary min-h-[44px]" disabled={busy} onClick={() => go(next)}>Дальше: {next.label}</button>)}
         {current === "cancelled" && <button className="btn-primary" disabled={busy} onClick={() => go(stages[0])}>Вернуть заказ в работу</button>}
         {current !== "cancelled" && current !== "done" && <button className="btn-quiet text-bad" disabled={busy} onClick={() => go({ key: "cancelled", label: "Отменён" })}>Отменить заказ</button>}
       </div>
       {dialog}
+      <ConfirmDialog open={!!skipQuote} onClose={() => setSkipQuote(null)} title="КП не отправлено" description={`Клиенту ещё не отправлено коммерческое предложение. Всё равно перейти на этап «${skipQuote?.label ?? ""}»?`}
+        confirmLabel="Всё равно перейти" onConfirm={() => { const s = skipQuote; setSkipQuote(null); if (s) void go(s); }} />
     </div>
   );
 }
 
 type Fields = { address: string; note: string; total: number; measureAt: string | null; pickupAt: string | null; dueAt: string | null; deliveryAt: string | null; assigneeId: string; fabricStatus: string };
 
-export function OrderFields({ id, o, users, fabricStatuses, phone, completedAt, totalLocked }: {
+export function OrderFields({ id, o, users, fabricStatuses, phone, completedAt, totalLocked, lockedQuoteNo }: {
   id: string;
   o: { address: string; note: string; total: number; measureAt: string | null; pickupAt: string | null; dueAt: string | null; deliveryAt: string | null; kind: string; assigneeId: string | null; fabricStatus: string | null };
   users: { id: string; name: string }[]; fabricStatuses: { key: string; label: string }[]; phone: string | null; completedAt: string | null;
   /** Сумма берётся из принятого КП: поле только для чтения. */
-  totalLocked: boolean;
+  totalLocked: boolean; lockedQuoteNo?: string | null;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -133,16 +142,16 @@ export function OrderFields({ id, o, users, fabricStatuses, phone, completedAt, 
         </select>
       </label>
       {o.kind === "sewing" && (
-        <label><span className="label">Ткань</span>
+        <label><span className="label">Ткань: статус</span>
           <select className="input" value={f.fabricStatus} onChange={(e) => set("fabricStatus", e.target.value)}>
-            <option value="">Статус не указан</option>{fabricStatuses.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+            <option value="">Не указано</option>{fabricStatuses.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </select>
         </label>
       )}
       <div>
         <span className="label">Сумма заказа, €</span>
         {totalLocked
-          ? <><div className="input num bg-stone text-muted" aria-readonly>{fmtMoney(Math.round(o.total * 100), { decimals: "always" })}</div><p className="mt-1 text-xs text-muted">Берётся из принятого КП. Изменить цену можно новой версией КП.</p></>
+          ? <><div className="input num bg-stone text-muted" aria-readonly>{fmtMoney(Math.round(o.total * 100), { decimals: "always" })}</div><p className="mt-1 text-xs text-muted">Берётся из принятого КП{lockedQuoteNo ? ` №${lockedQuoteNo}` : ""}. Изменить цену можно новой версией КП.</p></>
           : <MoneyInput aria-label="Сумма заказа, €" value={totalRaw} onValue={(v) => { setTotalRaw(v); set("total", v ?? 0); }} />}
       </div>
       {completedAt && <div><span className="label">Закрыт</span><div className="input bg-stone text-muted" aria-readonly>{completedAt}</div></div>}

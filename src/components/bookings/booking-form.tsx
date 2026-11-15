@@ -127,7 +127,7 @@ export function BookingForm({ services, resources, hoursConfirmed, initial, onDo
 
   return (
     <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div className="flex-1 space-y-5 pb-4">
+      <div className="flex-1 space-y-5 pb-28 lg:pb-4">
         {!hoursConfirmed && (
           <p className="rounded-lg border border-warn/30 bg-warn/[0.06] px-3 py-2 text-xs text-ink-2">Часы работы в настройках пока стандартные: <a href="/settings/schedule" className="font-semibold text-primary">проверьте расписание</a>, чтобы предупреждения о часах были точными.</p>
         )}
@@ -186,7 +186,13 @@ export function BookingForm({ services, resources, hoursConfirmed, initial, onDo
               {resources.map((r) => <option key={r.key} value={r.key}>{r.name} (мест: {r.capacity})</option>)}
             </select>
           </div>
-          <DateTimeField className="sm:col-span-2" label="Начало" required value={startsAt} onChange={setStartsAt} />
+          <div className="sm:col-span-2">
+            <DateTimeField label="Начало" required value={startsAt} onChange={setStartsAt} />
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Быстрое время">
+              <button type="button" className="min-h-[44px] rounded-full border border-line px-3.5 text-sm font-semibold text-muted hover:bg-stone" onClick={() => { const t = new Date(Math.ceil((Date.now() + 3600_000) / 300_000) * 300_000); setStartsAt(t.toISOString()); }}>Через час</button>
+              <button type="button" className="min-h-[44px] rounded-full border border-line px-3.5 text-sm font-semibold text-muted hover:bg-stone" onClick={() => { const base = startsAt ? new Date(startsAt).getTime() : Date.now() + 3600_000; setStartsAt(new Date(base + 86400_000).toISOString()); }}>Завтра в то же время</button>
+            </div>
+          </div>
           <div>
             <label className="label" htmlFor="f-guests">Гостей</label>
             <input id="f-guests" type="number" min={1} max={30} inputMode="numeric" className="input num" value={guests} onChange={(e) => setGuests(e.target.value)} />
@@ -230,7 +236,7 @@ export function BookingForm({ services, resources, hoursConfirmed, initial, onDo
             {warnings.map((w) => <li key={w.code} className="flex gap-2 rounded-lg border border-warn/30 bg-warn/[0.06] px-3 py-2 text-sm text-ink-2"><Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-warn" />{w.text}</li>)}
           </ul>
         )}
-        {error && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm font-semibold text-bad">{error}</p>}
+        {error && !warnings.some((w) => w.text.slice(0, 25) === error.slice(0, 25)) && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm font-semibold text-bad">{error}</p>}
       </div>
 
       <div className={clsx("flex items-center justify-end gap-2 border-t border-line bg-white py-3", sticky && (aboveNav ? "sticky bottom-[64px] lg:bottom-0" : "sticky bottom-0"), sticky && "-mx-1 px-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]")}>

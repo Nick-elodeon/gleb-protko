@@ -9,6 +9,7 @@ import { fmt } from "@/lib/format";
 import { PageHeader, Money, Icon, Empty } from "@/components/ui";
 import { bookingsForDay, dayRange, lapsedGuests, slotLoad, weekStats } from "@/lib/crm/bookings";
 import { BookingCard } from "@/components/bookings/booking-card";
+import { DayPicker } from "@/components/bookings/day-picker";
 import { NewBookingButton } from "@/components/bookings/new-booking-button";
 import type { BookingCardData } from "@/components/bookings/types";
 
@@ -41,13 +42,13 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
   const formProps = { services: cfg.services, resources: cfg.resources, hoursConfirmed: cfg.hoursConfirmed };
 
   return (
-    <div className="mx-auto max-w-[1200px]">
+    <div className="page-wide">
       <PageHeader title="Записи Polar"
         sub={altegio ? <>Altegio работает параллельно: синхронизация {synced?.at ? `${ago(synced.at)} назад` : "ещё не запускалась"}</> : <>Записи вносятся здесь. Altegio не подключён: <Link href="/settings#integrations" className="font-semibold text-primary">подключить позже</Link></>}
         actions={<>
           <Link href={`/bookings/print?d=${day}`} className="btn-ghost hidden sm:inline-flex"><Icon name="note" className="h-4 w-4" />Лист на день</Link>
           <Link href="/bookings/passes" className="btn-ghost hidden sm:inline-flex">Абонементы</Link>
-          <NewBookingButton formProps={formProps} day={day} />
+          <NewBookingButton formProps={formProps} day={day} className="btn-primary max-sm:hidden" />
         </>} />
 
       {!cfg.hoursConfirmed && (
@@ -60,10 +61,11 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
       <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
         <section className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <Link href={`?d=${shift(-1)}`} className="btn-ghost min-h-[40px] px-2.5" aria-label="Предыдущий день"><Icon name="back" className="h-4 w-4" /></Link>
-            <h2 className="min-w-0 flex-1 text-center text-lg font-semibold first-letter:uppercase sm:flex-none sm:min-w-[220px]">{isToday ? "Сегодня, " : ""}{fmt(from, "EEEE, d MMMM")}</h2>
-            <Link href={`?d=${shift(1)}`} className="btn-ghost min-h-[40px] px-2.5" aria-label="Следующий день"><Icon name="chevron" className="h-4 w-4" /></Link>
-            {!isToday && <Link href="/bookings" className="btn-quiet">Сегодня</Link>}
+            <Link href={`?d=${shift(-1)}`} className="btn-ghost min-h-[44px] px-3" aria-label="Предыдущий день"><Icon name="back" className="h-4 w-4" /></Link>
+            <h2 className="min-w-0 flex-1 text-center text-lg font-semibold first-letter:uppercase sm:flex-none sm:min-w-[220px]"><span className="sm:hidden">{fmt(from, "EEEEEE, d MMMM")}</span><span className="hidden sm:inline">{isToday ? "Сегодня, " : ""}{fmt(from, "EEEE, d MMMM")}</span></h2>
+            <Link href={`?d=${shift(1)}`} className="btn-ghost min-h-[44px] px-3" aria-label="Следующий день"><Icon name="chevron" className="h-4 w-4" /></Link>
+            <DayPicker day={day} />
+            {!isToday && <Link href="/bookings" className="btn-ghost min-h-[44px]">Сегодня</Link>}
             <span className="ml-auto text-sm text-muted">{active} {active === 1 ? "запись" : "записей"}</span>
           </div>
           {cards.length === 0 ? (

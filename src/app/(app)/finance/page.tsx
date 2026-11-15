@@ -8,13 +8,15 @@ import { fmtMoney, sumCents } from "@/lib/money";
 import { fmtDateTime } from "@/components/ui/datetime";
 import { PageHeader, Empty, Pill } from "@/components/ui";
 import { DebtReminder } from "@/components/finance/debt-reminder";
+import { PayButton } from "@/components/orders/pay-sheet";
+import { PhoneCollapse } from "@/components/ui/phone-collapse";
 import type { Business } from "@/lib/db/schema";
 
 export const dynamic = "force-dynamic";
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
 const MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
 
-export default async function Finance({ searchParams }: { searchParams: Promise<{ month?: string; method?: string; kind?: string }> }) {
+export default async function Finance({ searchParams }: { searchParams: Promise<{ month?: string; method?: string; kind?: string; voided?: string; pay?: string }> }) {
   const [session, scope, sp] = await Promise.all([getSession(), getScope(), searchParams]);
   if (!session || session.role === "viewer") return (
     <div className="mx-auto max-w-xl py-16 text-center"><h1 className="h1">Финансы только для владельца и редактора</h1><p className="sub mt-2">У вашей учётной записи права на просмотр. Попросите владельца расширить доступ.</p></div>
@@ -23,15 +25,17 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
   const { month, from, to } = monthBounds(sp.month);
   const method = sp.method && sp.method in METHOD_LABEL ? sp.method : undefined;
   const kind = sp.kind && sp.kind in KIND_LABEL ? sp.kind : undefined;
-  const [all, shown, debtRows, rule] = await Promise.all([
+  const showVoided = sp.voided === "1";
+  const [all, shownAll, debtRows, rule] = await Promise.all([
     paymentsInPeriod({ from, to, business: biz, includeVoided: true }),
     paymentsInPeriod({ from, to, business: biz, method, kind, includeVoided: true }),
     biz === "polar" ? Promise.resolve([]) : debts(),
     getSetting("rules"),
   ]);
+  const shown = showVoided ? shownAll : shownAll.filter((p) => !p.voidedAt);
   const [y, m] = month.split("-").map(Number);
   const q = (patch: Record<string, string | undefined>) => {
-    const p = new URLSearchParams({ month, ...(method ? { method } : {}), ...(kind ? { kind } : {}), ...patch } as Record<string, string>);
+    const p = new URLSearchParams({ month, ...(method ? { method } : {}), ...(kind ? { kind } : {}), ...(showVoided ? { voided: "1" } : {}), ...patch } as Record<string, string>);
     for (const [k, v] of [...p.entries()]) if (!v) p.delete(k);
     return `?${p.toString()}`;
   };
@@ -39,9 +43,10 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
   const lateTotal = sumCents(debtRows.filter((d) => d.late).map((d) => d.debtCents));
   const byMethod = totalsByMethod(shown);
   const isOwner = session.role === "owner";
+  const canPay = session.role === "owner" || session.role === "editor";
   const exportBiz = biz ? `&business=${biz}` : "";
   return (
-    <div className="mx-auto max-w-[1100px] space-y-8">
+    <div className="page-wide space-y-8">
       <PageHeader title="Финансы" sub="Деньги считаются по журналу платежей: сколько получено и кто должен." />
       <section aria-label="Итоги" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="card p-4"><div className="text-xs text-muted">Получено за {MONTHS[m - 1]} {y}</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px]">{eur(revenueCents(all))}</div><div className="text-xs text-muted">платежей: {all.filter((p) => !p.voidedAt).length}</div></div>
@@ -51,18 +56,21 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
       </section>
 
       {biz !== "polar" && (
-        <section aria-labelledby="debt-h">
-          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2 id="debt-h" className="text-lg font-semibold">Должны нам</h2>{isOwner && debtRows.length > 0 && <a className="text-sm font-semibold text-primary" href="/api/finance/export?kind=debts">Скачать CSV</a>}</div>
+        <section aria-labelledby="debt-h" id="debts">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2 id="debt-h" className="text-lg font-semibold">Должны нам</h2>{isOwner && debtRows.length > 0 && <a className="text-sm font-semibold text-primary" href="/api/finance/export?kind=debts">Скачать список должников (CSV)</a>}</div>
+          {sp.pay === "1" && debtRows.length > 0 && <p className="mb-3 rounded-xl border border-primary/30 bg-primary/[0.05] px-4 py-3 text-sm">Выберите заказ, по которому пришла оплата, и нажмите «Принять оплату». Заказа нет в списке: откройте его в разделе «Заказы».</p>}
           {debtRows.length === 0 ? <Empty title="Долгов нет" text="Все заказы с суммой оплачены полностью." /> : (
             <ul className="card divide-y divide-line">
               {debtRows.map((d) => (
                 <li key={d.orderId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
                   <Link href={`/orders/${d.orderId}`} className="min-w-0 flex-1 basis-56 hover:text-primary">
                     <span className="block truncate text-sm font-semibold">№{d.number} {d.name}</span>
-                    <span className="block text-xs text-muted">{d.stageLabel}{d.late && <> · <span className="font-semibold text-bad">{d.paidCents > 0 ? "заказ готов, не доплачено" : "заказ готов, оплаты нет"}</span></>} · заказу {d.ageDays} дн</span>
+                    <span className="block text-xs text-muted">{d.stageLabel}{d.late && <> · <span className="font-semibold text-bad">{d.paidCents > 0 ? "заказ готов, не доплачено" : "заказ готов, оплаты нет"}</span></>} · заказу {d.ageDays} {plural(d.ageDays, "день", "дня", "дней")}</span>
                   </Link>
-                  <div className="text-right text-xs text-muted"><div>сумма <span className="num">{eur(d.totalCents)}</span></div><div>оплачено <span className="num">{eur(d.paidCents)}</span></div></div>
-                  <div className="num w-28 text-right text-[17px] font-bold text-warn">{eur(d.debtCents)}</div>
+                  <div className="w-40 text-right text-xs text-muted"><div className="num">{fmtMoney(d.paidCents, { decimals: "auto" })} из {fmtMoney(d.totalCents, { decimals: "auto" })}</div>
+                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-stone-2" role="progressbar" aria-label="Оплачено" aria-valuemin={0} aria-valuemax={100} aria-valuenow={d.totalCents > 0 ? Math.round((d.paidCents / d.totalCents) * 100) : 0}><div className="h-full bg-warn" style={{ width: `${d.totalCents > 0 ? Math.min(100, Math.round((d.paidCents / d.totalCents) * 100)) : 0}%` }} /></div></div>
+                  <div className="num w-24 text-right text-[17px] font-bold text-warn">{eur(d.debtCents)}</div>
+                  {canPay && <PayButton orderId={d.orderId} totalCents={d.totalCents} paidCents={d.paidCents} className="btn-primary min-h-[44px] px-3 text-sm" />}
                   <DebtReminder orderId={d.orderId} name={d.name} phone={d.phone} number={d.number}
                     text={fillTemplate(rule.debt.text, { имя: d.name.split(" ")[0], номер: d.number, сумма: eur(d.debtCents) })} />
                 </li>
@@ -76,26 +84,29 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 id="pay-h" className="text-lg font-semibold">Платежи за период</h2>
           <div className="flex items-center gap-1">
-            <Link className="btn-ghost min-h-[36px] px-3" href={q({ month: shiftMonth(month, -1) })} aria-label="Предыдущий месяц">←</Link>
+            <Link className="btn-ghost min-h-[44px] px-3" href={q({ month: shiftMonth(month, -1) })} aria-label="Предыдущий месяц">←</Link>
             <span className="w-36 text-center text-sm font-semibold first-letter:uppercase">{MONTHS[m - 1]} {y}</span>
-            <Link className="btn-ghost min-h-[36px] px-3" href={q({ month: shiftMonth(month, 1) })} aria-label="Следующий месяц">→</Link>
+            <Link className="btn-ghost min-h-[44px] px-3" href={q({ month: shiftMonth(month, 1) })} aria-label="Следующий месяц">→</Link>
           </div>
         </div>
-        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+        <PhoneCollapse title={<span className="text-sm font-semibold">Фильтры{method || kind || showVoided ? " (включены)" : ""}</span>} className="mb-3" summaryClassName="rounded-xl border border-line bg-white px-3 lg:hidden">
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm lg:mt-0">
           <span className="text-muted">Способ:</span>
           <Link className={chip(!method)} href={q({ method: undefined })}>Все</Link>
           {Object.entries(METHOD_LABEL).map(([k, l]) => <Link key={k} className={chip(method === k)} href={q({ method: k })}>{l}</Link>)}
           <span className="ml-2 text-muted">Вид:</span>
           <Link className={chip(!kind)} href={q({ kind: undefined })}>Все</Link>
           {Object.entries(KIND_LABEL).map(([k, l]) => <Link key={k} className={chip(kind === k)} href={q({ kind: k })}>{l}</Link>)}
-          {isOwner && <a className="ml-auto font-semibold text-primary" href={`/api/finance/export?kind=payments&month=${month}${exportBiz}`}>Скачать CSV</a>}
+          <Link className={chip(showVoided)} href={q({ voided: showVoided ? "" : "1" })}>Показывать отменённые</Link>
+          {isOwner && <a className="ml-auto font-semibold text-primary" href={`/api/finance/export?kind=payments&month=${month}${exportBiz}`}>Скачать платежи за месяц (CSV)</a>}
         </div>
+        </PhoneCollapse>
         {shown.length === 0 ? <Empty title="Платежей за период нет" text="Платежи появляются, когда вы принимаете оплату в заказе." /> : (
           <>
             <ul className="card divide-y divide-line">
               {shown.map((p) => (
                 <li key={p.id} className={"flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-sm " + (p.voidedAt ? "bg-stone/60 text-muted" : "")}>
-                  <span className="num w-32 text-xs text-muted">{fmtDateTime(p.paidAt, { year: true })}</span>
+                  <span className="num w-24 text-xs text-muted sm:w-32">{fmtDateTime(p.paidAt, { year: false })}</span>
                   <span className="min-w-0 flex-1 basis-48">
                     {p.orderId ? <Link className="font-semibold hover:text-primary" href={`/orders/${p.orderId}`}>№{p.orderNumber} {p.name}</Link> : <Link className="font-semibold hover:text-primary" href={`/crm/contacts/${p.contactId}`}>{p.name}</Link>}
                     <span className="block text-xs text-muted">{KIND_LABEL[p.kind] ?? p.kind}, {(METHOD_LABEL[p.method] ?? p.method).toLowerCase()}{p.note && ` · ${p.note}`}{p.voidedAt && ` · отменён: ${p.voidReason}`}</span>
@@ -113,4 +124,5 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
   );
 }
 
-const chip = (on: boolean) => "rounded-full border px-3 py-1 text-[13px] font-medium " + (on ? "border-primary bg-primary/[0.08] text-primary" : "border-line text-muted hover:bg-stone");
+const plural = (n: number, a: string, b: string, c: string) => { const m = n % 100, d = n % 10; return m >= 11 && m <= 14 ? c : d === 1 ? a : d >= 2 && d <= 4 ? b : c; };
+const chip = (on: boolean) => "inline-flex min-h-[36px] items-center rounded-full border px-3 py-1 text-[13px] font-medium " + (on ? "border-primary bg-primary/[0.08] text-primary" : "border-line text-muted hover:bg-stone");

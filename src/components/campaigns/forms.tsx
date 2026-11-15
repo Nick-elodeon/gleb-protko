@@ -96,7 +96,7 @@ export function CampaignWizard({ scope, preset, isOwner, editing }: { scope: "al
             {count ? (count.n === 0
               ? <>Под эти условия никто не попадает. Получают только клиенты, которые дали согласие на рассылки именно в этом канале: ослабьте условия или смените канал.</>
               : <><span className="num font-semibold">{count.n}</span> получателей с согласием на этот канал{count.sample.length > 0 && <span className="text-muted">: {count.sample.join(", ")}{count.n > count.sample.length ? "…" : ""}</span>}</>)
-              : "Выберите направление, чтобы посчитать аудиторию"}
+              : "Выберите бизнес, чтобы посчитать аудиторию"}
           </div>
         </div>
       ))}
@@ -209,7 +209,7 @@ export function TemplateForm({ scope, editing, onDone }: { scope: "all" | "polar
         } catch (x) { toast.error(x, "Не удалось сохранить шаблон"); }
       });
     }}>
-      <select aria-label="Направление" className="input" value={f.business} disabled={!!editing} onChange={(e) => setF({ ...f, business: e.target.value as "polar" })}><option value="polar">Polar</option><option value="homestory">HomeStory</option></select>
+      <select aria-label="Бизнес" className="input" value={f.business} disabled={!!editing} onChange={(e) => setF({ ...f, business: e.target.value as "polar" })}><option value="polar">Polar</option><option value="homestory">HomeStory</option></select>
       <input required aria-label="Название" className="input" placeholder="Название, например «Адрес и как добраться»" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
       <select aria-label="Язык" className="input" value={f.language} onChange={(e) => setF({ ...f, language: e.target.value as "ru" })}>{LANGS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
       <input aria-label="Быстрая команда" className="input" placeholder="Быстрая команда, например /адрес (необязательно)" value={f.shortcut} onChange={(e) => setF({ ...f, shortcut: e.target.value })} />

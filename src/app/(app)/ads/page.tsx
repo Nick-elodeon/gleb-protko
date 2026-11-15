@@ -29,7 +29,7 @@ export default async function Ads({ searchParams }: { searchParams: Promise<{ d?
   ]);
   const tot = camps.reduce((s, c) => ({ spend: s.spend + c.spend, leads: s.leads + c.leads + c.messages, clicks: s.clicks + c.clicks, imp: s.imp + c.impressions }), { spend: 0, leads: 0, clicks: 0, imp: 0 });
   return (
-    <div className="mx-auto max-w-[1100px]">
+    <div className="page-wide">
       <PageHeader title="Реклама" sub={connected ? "Meta Ads: данные обновляются каждое утро" : <>Рекламный кабинет не подключён. <Link className="font-semibold text-primary" href="/settings#integrations">Подключить</Link></>} />
       {!connected && <div className="mb-6"><NotConnected what="Рекламный кабинет Meta" manualAction="расход и показы не отображаем, чтобы не показывать пустые или демо-цифры. Лиды из форм и вручную заведённые сделки ниже учитываются." /></div>}
       <Tabs active={`?d=${days}`} items={[7, 30, 90].map((d) => ({ href: `?d=${d}`, label: `${d} дней` }))} />

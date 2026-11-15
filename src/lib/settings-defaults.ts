@@ -48,7 +48,7 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
   "homestory.prepayPercent": 50,
   "homestory.quoteValidDays": 14,
   "homestory.quoteLinkGraceDays": 30,
-  "homestory.vat": { mode: "included", rate: 21, showLine: false },
+  "homestory.vat": { mode: "included", rate: 21, showLine: true },
   "homestory.discountPresets": [
     { label: "Повторный заказ", percent: 10 },
     { label: "Химчистка + пошив", percent: 10 },

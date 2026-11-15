@@ -26,15 +26,17 @@ export async function GET(_req: Request, { params }: { params: Promise<{ token: 
     // Несуществующий, отозванный и давно просроченный токен выглядят одинаково (410): перебором не отличить.
     if (!q || !linkAlive(q, await getSetting("homestory.quoteLinkGraceDays"))) return gone();
     let firstName = "";
+    let orderNumber: number | null = null;
     if (q.orderId) {
-      const [row] = await db().select({ name: schema.contacts.name }).from(schema.orders)
+      const [row] = await db().select({ name: schema.contacts.name, number: schema.orders.number }).from(schema.orders)
         .innerJoin(schema.contacts, eq(schema.contacts.id, schema.orders.contactId)).where(eq(schema.orders.id, q.orderId));
       firstName = (row?.name ?? "").trim().split(/\s+/)[0] ?? "";
+      orderNumber = row?.number ?? null;
     }
     const [liveVat, texts] = await Promise.all([vatSettings(), getSetting("homestory.quoteTexts")]);
     const vat = q.vat ?? liveVat;
     const totals = await computeTotals(q, vat);
-    const html = renderQuote(q, { firstName, totals, company, vat, greeting: texts[q.language]?.greeting ?? texts.ru.greeting });
+    const html = renderQuote(q, { firstName, orderNumber, totals, company, vat, greeting: texts[q.language]?.greeting ?? texts.ru.greeting });
     return new Response(html, { status: 200, headers: HEADERS });
   } catch (e) {
     console.error("[q]", e);

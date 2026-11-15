@@ -27,7 +27,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
   const pipe = PIPELINES.find((p) => p.key === pk) ?? PIPELINES.find((p) => p.business === deal.business)!;
   const now = new Date();
   return (
-    <div className="mx-auto max-w-[1100px]">
+    <div className="page-wide">
       <PageHeader back={{ href: `/crm/deals?p=${pk}`, label: pipe.label }} title={deal.title}
         sub={<span className="flex flex-wrap items-center gap-2"><BizChip biz={deal.business} />создана {dm(deal.createdAt)}{deal.source && `, источник: ${CHANNEL_LABEL[deal.source]}`}{Number(deal.value) > 0 && <>, сумма <Money value={deal.value} className="font-semibold text-ink" /></>}</span>}
         actions={<DealOutcome id={deal.id} status={deal.status} business={deal.business} contactId={deal.contactId} />} />

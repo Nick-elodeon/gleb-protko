@@ -11,21 +11,28 @@ import { useDraft, useOnline } from "./use-draft";
 /** Строки результата замера: комната, окон, что, ширина × высота, цена. Управляемый компонент (форма заказа и страница заказа). */
 export function ItemsFields({ items, onChange, disabled }: { items: OrderItem[]; onChange: (v: OrderItem[]) => void; disabled?: boolean }) {
   const upd = (i: number, patch: Partial<OrderItem>) => onChange(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const COLS = "sm:grid-cols-[1.2fr_64px_1.2fr_84px_84px_100px_44px]";
+  const lbl = "mb-0.5 block text-xs font-semibold text-muted sm:sr-only";
   return (
     <div className="space-y-2">
+      {items.length > 0 && (
+        <div className={`hidden gap-2 px-2 text-xs font-semibold text-muted sm:grid ${COLS}`} aria-hidden>
+          <span>Комната</span><span>Окон</span><span>Что</span><span>Ширина, см</span><span>Высота, см</span><span>Цена, €</span><span />
+        </div>
+      )}
       {items.map((it, i) => (
-        <div key={i} className="grid grid-cols-2 gap-2 rounded-lg bg-stone p-2 sm:grid-cols-[1.2fr_64px_1.2fr_84px_84px_100px_36px]">
-          <label className="col-span-2 sm:col-span-1"><span className="sr-only">Комната</span><input aria-label="Комната" placeholder="Комната" disabled={disabled} className="input py-1.5" value={it.room} onChange={(e) => upd(i, { room: e.target.value })} maxLength={80} /></label>
-          <label><span className="sr-only">Окон</span><input aria-label="Окон" inputMode="numeric" disabled={disabled} className="input num py-1.5" value={it.windows} onChange={(e) => upd(i, { windows: Math.max(0, Math.min(50, parseInt(e.target.value, 10) || 0)) })} /></label>
-          <label className="sm:col-span-1"><span className="sr-only">Что</span><input aria-label="Что" placeholder="Портьеры, тюль…" disabled={disabled} className="input py-1.5" value={it.kind} onChange={(e) => upd(i, { kind: e.target.value })} maxLength={80} /></label>
-          <MoneyInput aria-label="Ширина, см" placeholder="Ш, см" disabled={disabled} className="py-1.5" value={it.widthCm} onValue={(v) => upd(i, { widthCm: v && v > 0 ? v : undefined })} />
-          <MoneyInput aria-label="Высота, см" placeholder="В, см" disabled={disabled} className="py-1.5" value={it.heightCm} onValue={(v) => upd(i, { heightCm: v && v > 0 ? v : undefined })} />
-          <MoneyInput aria-label="Цена, €" placeholder="€" disabled={disabled} className="py-1.5" value={it.price} onValue={(v) => upd(i, { price: v })} />
-          <button type="button" aria-label={`Удалить позицию ${it.room || i + 1}`} disabled={disabled} className="btn-quiet px-1 text-lg leading-none" onClick={() => onChange(items.filter((_, j) => j !== i))}>×</button>
-          <input aria-label="Ткань" placeholder="Ткань (необязательно)" disabled={disabled} className="input col-span-2 py-1.5 sm:col-span-7" value={it.fabric ?? ""} maxLength={120} onChange={(e) => upd(i, { fabric: e.target.value || undefined })} />
+        <div key={i} className={`grid grid-cols-2 gap-2 rounded-lg bg-stone p-2 ${COLS}`}>
+          <label className="col-span-2 sm:col-span-1"><span className={lbl}>Комната</span><input aria-label="Комната" placeholder="Гостиная" disabled={disabled} className="input py-1.5" value={it.room} onChange={(e) => upd(i, { room: e.target.value })} maxLength={80} /></label>
+          <label><span className={lbl}>Окон</span><input aria-label="Окон" inputMode="numeric" disabled={disabled} className="input num py-1.5" value={it.windows} onChange={(e) => upd(i, { windows: Math.max(0, Math.min(50, parseInt(e.target.value, 10) || 0)) })} /></label>
+          <label className="sm:col-span-1"><span className={lbl}>Что</span><input aria-label="Что" placeholder="Портьеры, тюль…" disabled={disabled} className="input py-1.5" value={it.kind} onChange={(e) => upd(i, { kind: e.target.value })} maxLength={80} /></label>
+          <label><span className={lbl}>Ширина, см</span><MoneyInput aria-label="Ширина, см" placeholder="320" disabled={disabled} className="py-1.5" value={it.widthCm} onValue={(v) => upd(i, { widthCm: v && v > 0 ? v : undefined })} /></label>
+          <label><span className={lbl}>Высота, см</span><MoneyInput aria-label="Высота, см" placeholder="270" disabled={disabled} className="py-1.5" value={it.heightCm} onValue={(v) => upd(i, { heightCm: v && v > 0 ? v : undefined })} /></label>
+          <label className="col-span-2 sm:col-span-1"><span className={lbl}>Цена, €</span><MoneyInput aria-label="Цена, €" placeholder="0" disabled={disabled} className="py-1.5" value={it.price} onValue={(v) => upd(i, { price: v })} /></label>
+          <button type="button" aria-label={`Удалить позицию ${it.room || i + 1}`} disabled={disabled} className="btn-quiet col-span-2 min-h-[44px] justify-self-end px-3 text-lg leading-none sm:col-span-1 sm:justify-self-auto" onClick={() => onChange(items.filter((_, j) => j !== i))}><span className="sm:hidden text-sm mr-1">Удалить позицию</span>×</button>
+          <label className="col-span-2 sm:col-span-7"><span className={lbl}>Ткань (необязательно)</span><input aria-label="Ткань" placeholder="Ткань (необязательно)" disabled={disabled} className="input py-1.5" value={it.fabric ?? ""} maxLength={120} onChange={(e) => upd(i, { fabric: e.target.value || undefined })} /></label>
         </div>
       ))}
-      <button type="button" disabled={disabled} className="btn-quiet" onClick={() => onChange([...items, { room: "", windows: 1, kind: "" }])}>+ Добавить позицию</button>
+      <button type="button" disabled={disabled} className="btn-quiet min-h-[44px]" onClick={() => onChange([...items, { room: "", windows: 1, kind: "" }])}>+ Добавить позицию</button>
     </div>
   );
 }

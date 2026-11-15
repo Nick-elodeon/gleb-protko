@@ -33,7 +33,7 @@ export function NewTask({ scope, open }: { scope: Scope; open?: boolean }) {
     }}>
       <div className="flex flex-wrap gap-2">
         <input required autoFocus aria-label="Что сделать" className="input min-w-[220px] flex-1" placeholder="Что сделать, например «Перезвонить по КП»" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <select aria-label="Направление" className="input w-auto" value={biz} onChange={(e) => setBiz(e.target.value)}><option value="">Общая</option><option value="polar">Polar</option><option value="homestory">HomeStory</option></select>
+        <select aria-label="Бизнес" className="input w-auto" value={biz} onChange={(e) => setBiz(e.target.value)}><option value="">Общая</option><option value="polar">Polar</option><option value="homestory">HomeStory</option></select>
       </div>
       <div className="flex flex-wrap items-start gap-2">
         <DateTimeField value={due} onChange={setDue} label="Срок" />

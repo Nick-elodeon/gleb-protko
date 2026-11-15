@@ -64,7 +64,7 @@ export function NewInteraction({ defaultBiz, contact: preset, channel: ch0, dir:
         ...(withTask && due ? { task: { title: taskTitle.trim() || defaultTitle, dueAt: due } } : {}),
       } });
       key.renew();
-      toast.ok(withTask ? "Обращение записано, задача создана" : "Обращение записано");
+      toast.ok(withTask ? "Звонок записан, задача создана" : "Записано");
       router.push(`/inbox/${r.conversationId}`);
     } catch (e) { setErr(errorMessage(e)); }
   });
@@ -85,7 +85,7 @@ export function NewInteraction({ defaultBiz, contact: preset, channel: ch0, dir:
           </div>
         )}
         <fieldset>
-          <legend className="label">Направление</legend>
+          <legend className="label">Бизнес</legend>
           <div className="flex flex-wrap gap-2">
             {(["polar", "homestory"] as const).map((b) => (
               <button key={b} type="button" aria-pressed={biz === b} onClick={() => setBiz(b)} className={clsx("flex min-h-[44px] items-center gap-2 rounded-xl border px-4 text-sm font-semibold", biz === b ? "border-primary bg-primary/[0.06]" : "border-line hover:bg-stone")}>
@@ -98,7 +98,7 @@ export function NewInteraction({ defaultBiz, contact: preset, channel: ch0, dir:
 
       <section className="card space-y-4 p-4 md:p-5">
         <h2 className="h2">2. Что произошло</h2>
-        <div role="radiogroup" aria-label="Тип обращения" className="grid gap-2 sm:grid-cols-3">
+        <div role="radiogroup" aria-label="Что произошло" className="grid gap-2 sm:grid-cols-3">
           {dirs.map(([v, l]) => (
             <button key={v} type="button" role="radio" aria-checked={dir === v} onClick={() => setDir(v)} className={clsx("min-h-[48px] rounded-xl border px-3 py-2 text-left text-sm font-semibold", dir === v ? "border-primary bg-primary/[0.06] text-ink" : "border-line text-muted hover:bg-stone")}>{l}</button>
           ))}
@@ -107,9 +107,9 @@ export function NewInteraction({ defaultBiz, contact: preset, channel: ch0, dir:
           <select className="input" value={channel} onChange={(e) => setChannel(e.target.value)}>{CHANNELS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         <label className="block"><span className="label">{dir === "in" ? "Что написал или сказал клиент" : dir === "out" ? "Что вы ответили или о чём договорились" : "Заметка"}</span>
           <textarea required rows={4} maxLength={4000} className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder={dir === "in" ? "Например: хочет шторы в гостиную, 3 окна, просит замер на неделе" : "Коротко, что важно помнить"} /></label>
-        {dir === "in" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-[rgb(var(--accent))]" checked={noReply} onChange={(e) => setNoReply(e.target.checked)} />Ответ уже дан или не нужен</label>}
+        {dir === "in" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-[rgb(var(--accent))]" checked={noReply} onChange={(e) => setNoReply(e.target.checked)} />Это звонок или вопрос, на который уже ответили. Не ждать ответа</label>}
         <div>
-          {!custom ? <p className="text-sm text-muted">Время: сейчас. <button type="button" className="font-semibold text-primary hover:underline" onClick={() => setCustom(true)}>Указать другое</button></p>
+          {!custom ? <p className="text-sm text-muted">Время: сейчас. <button type="button" className="inline-flex min-h-[44px] items-center font-semibold text-primary underline" onClick={() => setCustom(true)}>Указать другое</button></p>
             : <DateTimeField label="Когда это было" value={at} onChange={setAt} />}
         </div>
       </section>
@@ -131,8 +131,8 @@ export function NewInteraction({ defaultBiz, contact: preset, channel: ch0, dir:
 
       {err && <p role="alert" className="rounded-lg bg-bad/10 px-3 py-2 text-sm text-bad">{err}</p>}
       <div className="sticky bottom-[72px] z-10 -mx-4 border-t border-line bg-white/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 lg:bottom-0">
-        <button disabled={!canSave || busy} className="btn-primary min-h-[48px] w-full md:w-auto md:px-8">{busy ? "Записываю…" : "Записать обращение"}</button>
-        {!canSave && !busy && <p className="mt-1.5 text-xs text-muted">{!who ? "Выберите клиента или добавьте нового." : !biz ? "Выберите направление." : blocked ? "Такой клиент уже есть: откройте его карточку или отметьте, что это другой человек." : !text.trim() ? "Напишите, что произошло." : "Укажите срок задачи."}</p>}
+        <button disabled={!canSave || busy} className="btn-primary min-h-[48px] w-full md:w-auto md:px-8">{busy ? "Записываю…" : "Записать"}</button>
+        {!canSave && !busy && <p className="mt-1.5 text-xs text-muted">{!who ? "Выберите клиента или добавьте нового." : !biz ? "Выберите бизнес." : blocked ? "Такой клиент уже есть: откройте его карточку или отметьте, что это другой человек." : !text.trim() ? "Напишите, что произошло." : "Укажите срок задачи."}</p>}
       </div>
     </form>
   );

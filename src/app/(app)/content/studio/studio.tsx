@@ -123,7 +123,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
             ))}
           </div>
           <div>
-            <span className="label">Направление</span>
+            <span className="label">Бизнес</span>
             <div className="flex gap-1.5">
               {(["polar", "homestory"] as const).map((b) => (
                 <button key={b} type="button" onClick={() => setBusiness(b)} className={clsx("chip border px-3 py-1.5", business === b ? "border-primary bg-primary text-white" : "border-line bg-white")}>{b === "polar" ? "Polar" : "HomeStory"}</button>

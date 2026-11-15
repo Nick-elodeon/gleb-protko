@@ -220,6 +220,34 @@ describe("public page /q/[token]", () => {
   });
 });
 
+describe("public quote as a company document", () => {
+  it("shows company header, next step and contact buttons from settings; localized units; no client contacts", async () => {
+    const { GET } = await import("@/app/q/[token]/route");
+    const { setSetting } = await import("@/lib/settings");
+    await setSetting("homestory.company", { name: "SIA HomeStory", regNo: "40001", vatNo: "LV40001", address: "Brīvības iela 1, Rīga", phone: "+371 26111222", email: "info@homestory.lv", iban: "", bank: "", showBank: false });
+    const c = await contact();
+    const o = await mkOrder(c.id);
+    const q = await quote.createQuote(o.id);
+    await quote.updateDraft(q.id, { lines: [{ title: "Римские шторы", qty: 2, unit: "шт", price: 150 }], discountPercent: 0, discountLabel: "", prepayPercent: 50, terms: "", language: "lv", validUntil: "2099-12-31" });
+    await quote.sendQuote(q.id);
+    const html = await (await GET(new Request(`http://x/q/${q.token}`), tctx(q.token) as never)).text();
+    expect(html).toContain("SIA HomeStory");
+    expect(html).toContain("Brīvības iela 1, Rīga");
+    expect(html).toContain('href="tel:+37126111222"');
+    expect(html).toContain("https://wa.me/37126111222");
+    expect(html).toContain('href="mailto:info@homestory.lv"');
+    expect(html).toContain("Kas notiek tālāk");
+    expect(html).toContain("gab."); // единица по языку КП
+    expect(html).toContain("Анна");
+    for (const secret of ["Берзиня", "37129990000", "29990000", "anna.secret", "Секретная улица"]) expect(html).not.toContain(secret);
+    // пустые реквизиты не превращаются в пустые строки
+    await setSetting("homestory.company", { name: "", regNo: "", vatNo: "", address: "", phone: "", email: "", iban: "", bank: "", showBank: false });
+    const bare = await (await GET(new Request(`http://x/q/${q.token}`), tctx(q.token) as never)).text();
+    expect(bare).not.toContain("tel:");
+    expect(bare).not.toContain('<div class="co">');
+  });
+});
+
 describe("payments in an order (B2)", () => {
   it("orders.paid equals the sum of non-void payments after 100 random operations", async () => {
     const c = await contact();

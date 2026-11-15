@@ -12,8 +12,8 @@ export default async function NewInteractionPage({ searchParams }: { searchParam
   const scope = await getScope();
   const [c] = isUuid(sp.contact) ? await db().select().from(schema.contacts).where(eq(schema.contacts.id, sp.contact)) : [];
   return (
-    <div className="mx-auto max-w-2xl">
-      <PageHeader title="Записать обращение" back={{ href: "/inbox", label: "Инбокс" }}
+    <div className="page-form">
+      <PageHeader title="Записать звонок или сообщение" back={{ href: "/inbox", label: "Инбокс" }}
         sub="Клиент написал в мессенджер или позвонил? Занесите это здесь: диалог появится в инбоксе, а при необходимости сразу появится задача." />
       <NewInteraction defaultBiz={scope === "all" ? null : scope} channel={sp.channel} dir={sp.dir === "out" || sp.dir === "note" ? sp.dir : "in"}
         contact={c ? { id: c.id, name: c.name, phone: c.phone, email: c.email, igUsername: c.igUsername, businesses: c.businesses } : null} />

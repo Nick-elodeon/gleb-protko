@@ -29,7 +29,7 @@ export default async function DaySheet({ searchParams }: { searchParams: Promise
   const shift = (n: number) => ymd(new Date(from.getTime() + n * 86_400_000 + 12 * 3600_000));
   const pretty = new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(from);
   return (
-    <div className="mx-auto max-w-[800px] print:max-w-none">
+    <div className="page-form print:max-w-none">
       <PrintChrome />
       <div className="print:hidden">
         <PageHeader back={{ href: "/orders", label: "Заказы" }} title="Лист на день" sub={pretty}

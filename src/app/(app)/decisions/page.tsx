@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 
 type SP = { tab?: string; kind?: string; task?: string; open?: string };
 const TABS: DecisionTab[] = ["mine", "mentions", "all", "resolved", "expired"];
-const FEED_KINDS: Record<string, string> = { outbox: "Отправить вручную", review: "Проверить задачу", mention: "Упоминания", assignment: "Назначения", approval: "Апрувы", failure: "Сбои автоматики" };
+const FEED_KINDS: Record<string, string> = { outbox: "Отправить вручную", review: "Проверить задачу", mention: "Упоминания", assignment: "Назначения", approval: "Апрувы", failure: "Сбои автоматики", ai_step: "Шаг для вас" };
 /** A feed kind, or an approval kind such as `post.publish` (the old «Согласование постов» redirects there). */
 const kindLabel = (k: string | undefined): string | null => {
   if (!k) return null;
@@ -48,6 +48,7 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
   const reviews = items.filter((i) => i.kind === "review");
   const mentions = items.filter((i) => i.kind === "mention" || i.kind === "assignment");
   const info = items.filter((i) => i.kind === "info");
+  const aiSteps = items.filter((i) => i.kind === "ai_step");
   const approvals = items.filter((i) => i.kind === "approval" && i.approval).map((i) => i.approval!);
   const failures = items.filter((i) => i.kind === "failure" && i.failure);
   const hl = sp.task ?? null;
@@ -117,6 +118,7 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
               ))}
             </ul>
           ), "Тексты готовы. Скопируйте или откройте WhatsApp, отправьте и нажмите «Отправлено».")}
+          {section("Шаг для вас", aiSteps.length, <ul className="card divide-y divide-line">{aiSteps.map((i) => <NotificationRow key={i.id} it={row(i)} />)}</ul>)}
           {section("Проверить задачу", reviews.length, <ul className="card divide-y divide-line">{reviews.map((i) => <ReviewRow key={i.id} it={row(i)} />)}</ul>)}
           {section("Упоминания и назначения", mentions.length, <ul className="card divide-y divide-line">{mentions.map((i) => <NotificationRow key={i.id} it={row(i)} />)}</ul>)}
           {section("Для сведения", info.length, <ul className="card divide-y divide-line">{info.map((i) => <NotificationRow key={i.id} it={row(i)} />)}</ul>)}

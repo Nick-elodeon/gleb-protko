@@ -9,6 +9,7 @@ import { isUuid } from "@/lib/http";
 import { NotFound } from "@/lib/crm/errors";
 import { loadChecklist, type ChecklistItemView } from "@/lib/crm/tasks";
 import { subscribersOf } from "@/lib/activity/subscriptions";
+import { aiStepOf, aiReady, type AiStepData } from "@/lib/ai";
 
 const NOT_FOUND = "Задача не найдена: возможно, её уже удалили. Обновите страницу.";
 
@@ -63,6 +64,8 @@ export type TaskCard = {
   outbox: { name: string | null; phone: string | null; email: string | null } | null;
   canWrite: boolean;
   isReviewer: boolean;
+  /** Wave 3 (3A): the manual step of an AI process (`kind='ai_step'`) — rendered by `HumanStep` instead of the description. */
+  aiStep: { step: AiStepData; assigneeName: string | null; aiAvailable: boolean } | null;
 };
 
 const RULE_NAMES: Record<string, string> = {
@@ -108,6 +111,8 @@ export async function taskCard(s: Session, id: string): Promise<TaskCard> {
       links.push({ type: "comment", id: c.id, label: `Комментарий: «${c.body.slice(0, 40)}${c.body.length > 40 ? "…" : ""}»`, href });
       source = { kind: "comment", text: "Из комментария", href };
     } else links.push({ type: "comment", id: task.subjectId, label: "Комментарий", href: "#", gone: true });
+  } else if (task.subjectType === "lab_item" && task.subjectId) {
+    links.push({ type: "lab_item", id: task.subjectId, label: "Эксперимент в лаборатории", href: `/lab/${task.subjectId}` });
   } else if (task.subjectType && task.subjectId) {
     links.push({ type: task.subjectType, id: task.subjectId, label: task.subjectType, href: "#" });
   }
@@ -117,10 +122,17 @@ export async function taskCard(s: Session, id: string): Promise<TaskCard> {
   } else if (task.refKey?.startsWith("tg:") || (task.data as { source?: string })?.source === "telegram") {
     source = { kind: "telegram", text: "Из Telegram" };
   } else if (task.templateKey && source.kind === "user") source = { kind: "template", text: `По шаблону ${task.templateKey}` };
+  let aiStep: TaskCard["aiStep"] = null;
+  const step = aiStepOf(task);
+  if (step) {
+    const [u] = task.assigneeId ? await db().select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, task.assigneeId)) : [];
+    aiStep = { step, assigneeName: u?.name ?? null, aiAvailable: await aiReady() };
+  }
   return {
     task, checklist, subtasks, parent: parentRows[0] ?? null, links, watchers, source, outbox,
     canWrite: can(s, "entity.write", taskResource(task)),
     isReviewer: task.createdBy ? task.createdBy === s.userId : s.role === "owner",
+    aiStep,
   };
 }
 

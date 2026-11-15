@@ -11,6 +11,8 @@ import { useToast } from "@/components/ui/toast";
 import { NextStep, EntityChip, EntityHeader } from "@/components/entity";
 import { EntityActivity, EntityFiles, focusComposer, openCamera } from "@/components/activity";
 import { errorMessage } from "@/lib/api-client";
+import { HumanStep } from "@/components/ai";
+import type { AiStepData } from "@/lib/ai/manual";
 import { taskApi, TaskApiError } from "./api";
 import { Checklist, type ChecklistItemV } from "./checklist";
 import { QuickAdd } from "./quick-add";
@@ -34,6 +36,8 @@ export type TaskCardData = {
   outbox: { name: string | null; phone: string | null; email: string | null } | null;
   canWrite: boolean;
   isReviewer: boolean;
+  /** `kind='ai_step'`: the manual step of an AI process (3A). */
+  aiStep?: { step: AiStepData; assigneeName: string | null; aiAvailable: boolean } | null;
 };
 
 const closed = (s: string) => s === "done" || s === "cancelled";
@@ -113,6 +117,7 @@ export function TaskCardBody({ data, people, reload, page, isManager = false }: 
     primary: { label: "Перейти к пункту", onClick: () => { setFocusItem(blocker.id); document.getElementById(`ci-${blocker.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }); } },
     why: "Обязательные пункты чек-листа блокируют «Готово».",
   };
+  else if (t.kind === "ai_step" && data.aiStep) next = { situation: "Это шаг процесса: заполните форму ниже и нажмите «Сохранить и дальше»." };
   else if (t.kind === "outbox") next = { situation: "Текст для клиента готов: отправьте его и отметьте «Отправлено»." };
   else if (t.needsReview) next = {
     situation: t.reviewState === "returned" ? "Задачу вернули на доработку. Исправьте и отправьте снова." : "Нужна проверка постановщиком.",
@@ -175,11 +180,25 @@ export function TaskCardBody({ data, people, reload, page, isManager = false }: 
         </section>
       )}
 
-      <section aria-label="Описание">
-        <h3 className="mb-1 text-sm font-semibold">Описание</h3>
-        <InlineEdit label="Описание" type="textarea" value={t.description ?? ""} placeholder="Добавить описание" locked={ro} className="text-sm whitespace-pre-wrap"
-          onSave={(v) => patch({ description: v || null })} />
-      </section>
+      {t.kind === "ai_step" && data.aiStep ? (
+        <section aria-label="Шаг процесса">
+          <HumanStep
+            taskId={t.id}
+            step={{ title: data.aiStep.step.title, form: data.aiStep.step.form, prefill: data.aiStep.step.prefill, hint: data.aiStep.step.hint, reason: data.aiStep.step.reason, reasonText: data.aiStep.step.reasonText, step: data.aiStep.step.step, aiDraft: data.aiStep.step.aiDraft }}
+            assigneeName={data.aiStep.assigneeName}
+            dueAt={t.dueAt}
+            done={closed(t.status) || ro}
+            aiAvailable={data.aiStep.aiAvailable}
+            onDone={() => void after()}
+          />
+        </section>
+      ) : (
+        <section aria-label="Описание">
+          <h3 className="mb-1 text-sm font-semibold">Описание</h3>
+          <InlineEdit label="Описание" type="textarea" value={t.description ?? ""} placeholder="Добавить описание" locked={ro} className="text-sm whitespace-pre-wrap"
+            onSave={(v) => patch({ description: v || null })} />
+        </section>
+      )}
 
       <Checklist taskId={t.id} items={data.checklist} people={people} canWrite={!ro} onChanged={after} focusId={focusItem} />
 
@@ -241,7 +260,7 @@ export function TaskCardBody({ data, people, reload, page, isManager = false }: 
       </section>
 
       {/* phone: bottom bar [Готово ✓] [💬] [📷] [⋯] */}
-      {!page && !ro && !closed(t.status) && t.kind !== "outbox" && (
+      {!page && !ro && !closed(t.status) && t.kind !== "outbox" && t.kind !== "ai_step" && (
         <div className="fixed inset-x-0 bottom-0 z-sheet-phone flex gap-2 border-t border-line bg-white px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:hidden">
           <button type="button" className="btn-primary min-h-[48px] flex-1" onClick={next.primary?.onClick ?? done}>{next.primary?.label ?? "Готово ✓"}</button>
           <button type="button" className="btn-ghost min-h-[48px] w-12" aria-label="Комментарий" onClick={() => focusComposer({ type: "task", id: t.id })}>💬</button>

@@ -12,6 +12,7 @@ import { slotLoad } from "@/lib/crm/bookings";
 import { dayRange } from "@/lib/crm/bookings";
 import { ymd } from "@/lib/time";
 import { SyncButtons } from "./sync-buttons";
+import { MetricsTable } from "@/components/metrics/metrics-table";
 
 export const dynamic = "force-dynamic";
 
@@ -148,6 +149,8 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
         </div>
       </>)}
       </section>
+
+      <MetricsTable />
 
       <SyncButtons />
     </div>

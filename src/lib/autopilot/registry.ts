@@ -9,7 +9,7 @@
 import { eq, gte, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { getSetting } from "../settings";
-import { env } from "../env";
+import { aiReady } from "../ai";
 import { channelConfigured } from "../crm/channels";
 import { CATALOG, catalogByKey, type ProcessMeta } from "./catalog";
 import { clampLevel, effectiveLevel, type Effective, type Level } from "./levels";
@@ -51,6 +51,7 @@ async function levelOverrides(): Promise<Record<string, number>> {
 
 export async function listProcesses(now = new Date()): Promise<ProcessView[]> {
   const ready = await engineTablesReady();
+  const aiOn = await aiReady();
   const [legacy, overrides, pause] = await Promise.all([legacySnapshot(), ready ? Promise.resolve({} as Record<string, number>) : levelOverrides(), getPause(now)]);
   const rows = ready ? await db().select().from(schema.automationRules).where(eq(schema.automationRules.business, "")) : [];
   const byKey = new Map(rows.map((r) => [r.key, r]));
@@ -67,7 +68,7 @@ export async function listProcesses(now = new Date()): Promise<ProcessView[]> {
       stats.set(r.k, st);
     }
   }
-  const metas: ProcessMeta[] = [...CATALOG.filter((m) => m.wave <= 2), ...rows.filter((r) => !catalogByKey(r.key)).map((r): ProcessMeta => ({
+  const metas: ProcessMeta[] = [...CATALOG.filter((m) => m.wave <= 3), ...rows.filter((r) => !catalogByKey(r.key)).map((r): ProcessMeta => ({
     key: r.key, title: r.key, group: "Команда", business: null, when: "—", steps: [], does: "выполняет действие", defaultLevel: r.level as Level, maxLevel: 4, wave: 2,
   }))];
   return metas.map((m) => {
@@ -82,7 +83,7 @@ export async function listProcesses(now = new Date()): Promise<ProcessView[]> {
     const effective = effectiveLevel({
       configured: level, maxLevel: m.maxLevel, enabled,
       channelMissing: channel && !channelConfigured(business, channel) ? { channel, label: channel === "whatsapp" ? "WhatsApp" : "Почта" } : null,
-      aiMissing: m.needsAi && !env().ANTHROPIC_API_KEY, paused: m.sends ? pause : null,
+      aiMissing: m.needsAi && !aiOn, paused: m.sends ? pause : null,
     });
     const locked = ([4, 3, 2, 1, 0] as Level[]).filter((l) => l > m.maxLevel);
     return { ...m, level, enabled, effective, locked, stats30d: stats.get(m.key) ?? emptyStats(), source: row?.engine ? "engine" : "legacy", params };
@@ -99,6 +100,7 @@ export class ProcessError extends Error {}
 export async function setProcessLevel(key: string, level: number, actor: { id: string | null }): Promise<ProcessView> {
   const meta = catalogByKey(key);
   const ready = await engineTablesReady();
+  const aiOn = await aiReady();
   if (!meta && !ready) throw new ProcessError("Такого процесса нет.");
   const max = meta?.maxLevel ?? 4;
   if (!Number.isInteger(level) || level < 0 || level > 4) throw new ProcessError("Неизвестный режим.");

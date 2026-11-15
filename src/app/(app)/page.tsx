@@ -7,7 +7,7 @@ import { fmt } from "@/lib/format";
 import { Icon } from "@/components/ui";
 import { CommandBar } from "@/components/command-bar";
 import { NotConnected } from "@/components/ui/not-connected";
-import { env } from "@/lib/env";
+import { aiReady } from "@/lib/ai";
 import { ownerToday } from "@/lib/today/owner";
 import { digest } from "@/lib/digest";
 import { adminDay } from "@/lib/today/admin";
@@ -75,11 +75,11 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const [dg, pending] = await Promise.all([digest("daily", { biz, now, session, today }), pendingApprovalsFor(session)]);
   const views = await approvalViews(session, pending);
   const green = { green: views.filter((v) => v.green).length, total: today.facts.decisions ?? 0, groups: today.decisionGroups.map((g) => ({ label: g.label, n: g.n })) };
-  const jarvisReady = !!env().ANTHROPIC_API_KEY;
+  const jarvisReady = await aiReady();
   return (
     <div className="page-wide space-y-6">
       {header}
-      <OwnerView biz={biz} today={today} dg={dg} green={green} money={seesMoney(session) && (session.role === "owner" || session.flags.finance)} />
+      <OwnerView biz={biz} today={today} dg={dg} green={green} money={seesMoney(session) && (session.role === "owner" || session.flags.finance)} canEditGoals={session.role === "owner"} />
       <section aria-label="Jarvis">
         {jarvisReady ? <CommandBar /> : <NotConnected what="Ассистент (AI)" manualAction="все данные доступны в разделах слева, а найти клиента, заказ или задачу можно поиском (⌘K или кнопка «Поиск»)." href="/settings#integrations" hrefLabel="Подключить помощника" />}
       </section>

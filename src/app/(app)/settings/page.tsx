@@ -2,6 +2,7 @@ import { desc } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
 import { db, schema } from "@/lib/db";
 import { env, integrationStatus } from "@/lib/env";
+import { aiReady } from "@/lib/ai";
 import { getBrand } from "@/lib/posts";
 import { getSession } from "@/lib/auth";
 import { getSetting } from "@/lib/settings";
@@ -21,7 +22,7 @@ export default async function Settings() {
   const owner = session?.role === "owner";
 
   const rows: [string, boolean, string][] = [
-    ["AI-тексты (Claude)", st.ai, "ANTHROPIC_API_KEY"],
+    ["AI-тексты (Claude)", await aiReady(), "ключ вводится в «Автопилот» → «ИИ и бюджет» или ANTHROPIC_API_KEY"],
     ["Распознавание речи", st.stt, "STT_PROVIDER + ключ OpenAI или ElevenLabs"],
     ["Публичное хранилище", st.storagePublic, "S3_* + S3_PUBLIC_BASE_URL (Instagram скачивает медиа по ссылке)"],
     ["Telegram-бот", st.telegram, "TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, TELEGRAM_ALLOWED_CHAT_IDS"],

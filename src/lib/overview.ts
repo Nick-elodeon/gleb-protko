@@ -158,4 +158,10 @@ export async function latestConversations(biz: Business[], limit = 5) {
     .orderBy(asc(schema.conversations.slaDueAt), desc(schema.conversations.lastMessageAt)).limit(limit);
 }
 
+/**
+ * Блок целей «Сегодня» (3C): светофоры считает `src/lib/metrics` (`metricPeriod` — та же функция, что у baseline лаборатории
+ * и у цифр целей). Деньги за день и период берутся оттуда же из `bizRevenue` (выше), второй формулы нет.
+ */
+export { goalLights, GOAL_SLOTS, type GoalLight } from "./metrics/goals";
+
 export { lte };

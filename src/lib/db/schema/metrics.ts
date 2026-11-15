@@ -1,6 +1,6 @@
 /** Metrics: Instagram insights, ad insights, weekly reports (wave 3: metric_daily, goals). */
 import {
-  pgTable, uuid, text, integer, jsonb, numeric, date, index,
+  pgTable, uuid, text, integer, jsonb, numeric, date, index, primaryKey, uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { ts } from "./_helpers";
 import { businessEnum } from "./core";
@@ -54,3 +54,51 @@ export const reports = pgTable("reports", {
   summary: text("summary").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
+
+/**
+ * Волна 3C (SPEC §4.8): суточные значения метрик каталога `src/lib/metrics/registry.ts`.
+ * `business` — `polar` | `homestory` | `all` (метрика без бизнеса: Instagram, первый ответ). Деньги — евро, доли — 0..1.
+ * Строка перезаписывается идемпотентно (`on conflict do update`): ночной расчёт и бэкфилл 90 дней можно запускать сколько угодно раз.
+ */
+export const metricDaily = pgTable("metric_daily", {
+  business: text("business").notNull(),
+  metricKey: text("metric_key").notNull(),
+  day: date("day").notNull(),
+  value: numeric("value", { precision: 16, scale: 4 }).notNull(),
+  /** Вес значения: знаменатель доли, число наблюдений. */
+  n: integer("n").notNull().default(0),
+  computedAt: ts("computed_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.business, t.metricKey, t.day] }), index("metric_daily_key_day_idx").on(t.metricKey, t.day)]);
+
+/** Цель на период: неделя (с понедельника) или месяц. Для «моментальных» метрик (долг, загрузка) период не важен — цель одна. */
+export const goals = pgTable("goals", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  business: text("business").notNull(),
+  metricKey: text("metric_key").notNull(),
+  period: text("period").$type<"month" | "week">().notNull(),
+  periodStart: date("period_start").notNull(),
+  target: numeric("target", { precision: 16, scale: 4 }).notNull(),
+  createdBy: uuid("created_by"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("goals_slot_idx").on(t.business, t.metricKey, t.period, t.periodStart)]);
+
+/**
+ * Привязка поста, рассылки или сделки к идее/эксперименту лаборатории, варианту и UTM (чужие таблицы колонок не получают:
+ * одна запись на объект). `lab_item_id` совпадает с `lab_items.id` (3B); без внешнего ключа, чтобы пакеты мигрировали независимо.
+ */
+export const labBindings = pgTable("lab_bindings", {
+  entityType: text("entity_type").$type<"post" | "campaign" | "deal">().notNull(),
+  entityId: text("entity_id").notNull(),
+  labItemId: uuid("lab_item_id"),
+  variant: text("variant").notNull().default("all"),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmCampaign: text("utm_campaign"),
+  utmContent: text("utm_content"),
+  updatedBy: uuid("updated_by"),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.entityType, t.entityId] }), index("lab_bindings_item_idx").on(t.labItemId, t.variant)]);
+
+export type MetricDailyRow = typeof metricDaily.$inferSelect;
+export type Goal = typeof goals.$inferSelect;
+export type LabBinding = typeof labBindings.$inferSelect;

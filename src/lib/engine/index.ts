@@ -13,6 +13,8 @@
  */
 import "./rules/migrated";
 import "./rules/native";
+import "../metrics/rules";
+import "../lab/rules";
 import "./consumers";
 
 export { defineRule, allRules, getRule, ruleConfig, updateRule, setRuleEngine, ensureEngineRules } from "./registry";

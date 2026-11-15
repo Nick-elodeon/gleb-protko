@@ -74,6 +74,15 @@ export type DomainEvents = {
   "approval.requested": { risk?: string; amountCents?: number | null; [k: string]: unknown };
   "approval.decided": { decision: string; via?: string; batchKey?: string; [k: string]: unknown };
   "approval.expired": Record<string, unknown>;
+  // ---- wave 3 (3B lab; written by `emitLab`, src/lib/lab/core.ts). 3A (ai.*) and 3C (metrics.*) emit no domain events yet.
+  "lab.idea.created": { itemId: string; source: string };
+  "lab.experiment.accepted": { itemId: string };
+  "lab.experiment.started": { itemId: string };
+  "lab.experiment.finished": { itemId: string; early: boolean };
+  "lab.report.accepted": { itemId: string };
+  "lab.experiment.closed": { itemId: string; decision: string };
+  "lab.decision.applied": { itemId: string; decision?: string };
+  "lab.learning.saved": { itemId: string };
 };
 export type DomainEventName = keyof DomainEvents;
 

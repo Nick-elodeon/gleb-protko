@@ -1,35 +1,18 @@
-import { z } from "zod";
-import { eq } from "drizzle-orm";
-import { requireSession } from "@/lib/auth";
+import { labSession } from "../lab/_lib";
 import { route, json } from "@/lib/http";
-import { db, schema } from "@/lib/db";
+import { withTx, userActor } from "@/lib/mutate";
+import { createIdea, loadBoard, stripIdeaPrefix } from "@/lib/lab";
 
-const Fields = z.object({
-  title: z.string().min(1).max(200), ifThen: z.string().max(1000).default(""), metric: z.string().max(200).default(""),
-  target: z.string().max(200).default(""), budget: z.string().max(100).default(""), owner: z.string().max(100).default(""),
-  status: z.enum(["idea", "hypothesis", "testing", "result", "decided"]).default("idea"),
-  startsOn: z.string().nullish(), endsOn: z.string().nullish(), result: z.string().max(2000).default(""), decision: z.string().max(40).default(""),
-});
+/** The old endpoint of the hypotheses board, kept for old clients: it now reads and writes the lab (/api/lab). */
+export const GET = route(async () => json(await loadBoard(await labSession())));
 
 export const POST = route(async (req: Request) => {
-  await requireSession("editor");
-  const b = Fields.parse(await req.json());
-  const [h] = await db().insert(schema.hypotheses).values({ ...b, startsOn: b.startsOn || null, endsOn: b.endsOn || null }).returning();
-  return json(h);
+  const s = await labSession(true);
+  const b = (await req.json()) as { title?: string; ifThen?: string };
+  const row = await withTx((tx) => createIdea(tx, { title: stripIdeaPrefix(String(b.title ?? "")), body: b.ifThen }, userActor(s.userId)));
+  return json({ ...row, deprecated: "Используйте /api/lab" });
 });
 
-export const PATCH = route(async (req: Request) => {
-  await requireSession("editor");
-  const body = await req.json();
-  const { id, ...rest } = z.object({ id: z.string().uuid() }).passthrough().parse(body);
-  const patch = Fields.partial().parse(rest);
-  await db().update(schema.hypotheses).set({ ...patch, startsOn: patch.startsOn || undefined, endsOn: patch.endsOn || undefined, updatedAt: new Date() }).where(eq(schema.hypotheses.id, id));
-  return json({ ok: true });
-});
-
-export const DELETE = route(async (req: Request) => {
-  await requireSession("editor");
-  const id = new URL(req.url).searchParams.get("id");
-  if (id) await db().delete(schema.hypotheses).where(eq(schema.hypotheses.id, id));
-  return json({ ok: true });
-});
+const GONE = { error: "Карточки лаборатории теперь меняются в /api/lab: обновите страницу." };
+export const PATCH = route(async () => json(GONE, 410));
+export const DELETE = route(async () => json(GONE, 410));

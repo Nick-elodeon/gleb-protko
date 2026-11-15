@@ -9,6 +9,8 @@ import { db, schema, closeDb } from "../src/lib/db";
 import { HOMESTORY_BRAND, DEFAULT_BRAND } from "../src/lib/brand-defaults";
 import { ensureDefaultAutomations } from "../src/lib/crm/automations";
 import { ymd } from "../src/lib/time";
+import { withTx, SYSTEM } from "../src/lib/mutate";
+import { createIdea, createExperiment } from "../src/lib/lab/experiments";
 import { seedDemoUsers, seedTaskTemplates } from "../src/lib/db/seeds";
 
 if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO !== "1") {
@@ -49,7 +51,7 @@ const PEOPLE: [string, string, "lv" | "ru" | "en", ("polar" | "homestory")[], st
 
 async function main() {
   const d = db();
-  await d.execute(sql`truncate contacts, conversations, messages, deals, orders, payments, quotes, passes, tasks, activities, reply_templates, campaigns, webhook_events, bookings, ad_insights_daily, task_checklist_items, comments, attachments, subscriptions, notifications, audit_log, domain_events restart identity cascade`);
+  await d.execute(sql`truncate contacts, conversations, messages, deals, orders, payments, quotes, passes, tasks, activities, reply_templates, campaigns, webhook_events, bookings, ad_insights_daily, task_checklist_items, comments, attachments, subscriptions, notifications, audit_log, domain_events, lab_items, lab_measurements, lab_reports, lab_bindings, ai_runs restart identity cascade`);
   const demoUsers = await seedDemoUsers();
   if (demoUsers.length) console.log(`✓ demo users: ${demoUsers.join(", ")}`);
   await seedTaskTemplates();
@@ -231,6 +233,19 @@ async function main() {
 
   // ---- one finished broadcast
   await d.insert(schema.campaigns).values({ business: "polar", name: "Новогодние слоты", channel: "whatsapp", segment: { minVisits: 1, demo: true }, text: "{имя}, открыли запись на праздники.", status: "sent", sentAt: at(-6 * D), stats: { recipients: 48, delivered: 46, replied: 9, booked: 6 } });
+  // ---- lab: two ideas and two hypotheses (the board is not empty on the demo)
+  await withTx(async (tx) => {
+    await createIdea(tx, { title: "Сториз с отзывами новичков", body: "Короткие ответы гостей после первой сессии. Демо.", business: "polar" }, SYSTEM);
+    await createIdea(tx, { title: "Фото готовых штор в сторис", body: "Показывать результат до и после. Демо.", business: "homestory" }, SYSTEM);
+    await createExperiment(tx, { title: "Цены в закреплённых сторис поднимут запись", business: "polar", data: {
+      if: "Если опубликуем цены и пакеты в Highlights", then: "то первых визитов из Instagram станет больше", because: "люди не записываются, когда не видят цену",
+      metric_key: "polar.first_visits", duration_days: 28, success_rule: { op: "gte", value: 10 },
+    } }, SYSTEM);
+    await createExperiment(tx, { title: "Напоминание про КП через 2 дня", business: "homestory", data: {
+      if: "Если напомнить про КП через 2 дня, а не через 3", then: "то больше клиентов внесёт предоплату", because: "решение остывает за неделю",
+      metric_key: "hs.quote_to_prepay", duration_days: 28, success_rule: { op: "gte", value: 0.4 },
+    } }, SYSTEM);
+  });
   console.log(`✓ demo data: ${ids.length} contacts, ${convs.length} chats, ${deals.length} deals, ${orders.length} orders`);
   await closeDb();
 }

@@ -70,6 +70,7 @@ export function AutopilotBoard({ processes, journal, contacts, pause, canEdit, t
           <Link key={k} href={k === "processes" ? "/autopilot" : "/autopilot?tab=journal"} aria-current={tab === k ? "page" : undefined}
             className={clsx("min-h-[44px] border-b-2 px-4 py-2.5 text-[15px]", tab === k ? "border-ink font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>{l}</Link>
         ))}
+        <Link href="/autopilot/ai" className="min-h-[44px] whitespace-nowrap border-b-2 border-transparent px-4 py-2.5 text-[15px] text-muted hover:text-ink">ИИ и бюджет</Link>
       </nav>
 
       {tab === "processes" ? (

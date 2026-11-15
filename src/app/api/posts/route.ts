@@ -2,7 +2,7 @@ import { z } from "zod";
 import { requireSession } from "@/lib/auth";
 import { route, json } from "@/lib/http";
 import { createPost } from "@/lib/posts";
-import { integrationStatus } from "@/lib/env";
+import { aiReady } from "@/lib/ai";
 
 const Body = z.object({
   format: z.enum(["story", "post", "carousel", "reel"]),
@@ -21,7 +21,7 @@ export const POST = route(async (req: Request) => {
   const s = await requireSession("editor");
   const b = Body.parse(await req.json());
   // Without an AI key a generation job can never finish: always create a manual draft.
-  const auto = integrationStatus().ai && b.autoGenerate !== false;
+  const auto = (await aiReady()) && b.autoGenerate !== false;
   const post = await createPost({ ...b, autoGenerate: auto, scheduledAt: b.scheduledAt ? new Date(b.scheduledAt) : null, userId: s.userId });
   if (b.ideaId) {
     const { db, schema } = await import("@/lib/db");

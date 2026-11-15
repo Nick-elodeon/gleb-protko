@@ -7,6 +7,7 @@
  * Sources (wave 1): «Отправить вручную» = open tasks kind='outbox' (assignee = me, or nobody for owner/manager);
  * «Проверить задачу» = tasks review_state='requested' created by me; «Упоминания и назначения» = my unresolved
  * notifications kind mentioned/assigned. «Все» adds the rest of my unresolved notifications (FYI); «Решено» = 30 days.
+ * Wave 3 (3A/3B): open `ai_step` tasks of mine («Шаг для вас») — a lab card opens on /lab/<id>, any other on the task card.
  * Wave 2B (this file): the union gets approvals (`approvals.status='pending'` on me / my role / my delegation, snoozed ones hidden)
  * and failures of automation (owner only); «Решено» gets decided approvals, the new tab «Истекло» the expired ones with the reason.
  */
@@ -21,12 +22,12 @@ import { syncPostApprovals, countUnsyncedPosts } from "@/lib/approvals/posts";
 import { holdsAuthority } from "@/lib/approvals/policy";
 
 export type DecisionTab = "mine" | "mentions" | "all" | "resolved" | "expired";
-export type DecisionKind = "outbox" | "review" | "mention" | "assignment" | "approval" | "failure" | "info";
+export type DecisionKind = "outbox" | "review" | "mention" | "assignment" | "approval" | "failure" | "info" | "ai_step";
 
 /** Contract fields (id, kind, title, at, href, entity) + optional display data for the page and Telegram. */
 export type DecisionItem = {
   id: string;
-  kind: "outbox" | "review" | "mention" | "assignment" | "approval" | "failure" | "info";
+  kind: DecisionKind;
   title: string;
   at: Date;
   href: string;
@@ -75,6 +76,21 @@ async function outboxItems(s: Session, f: DecisionFilters, resolved = false): Pr
     entity: { type: "task", id: x.id }, business: x.business, dueAt: x.dueAt, overdue: !!x.dueAt && x.dueAt < now && !x.done,
     resolvedAt: x.doneAt,
     outbox: { draft: x.draft ?? "", channel: x.channel, contactId: x.contactId, name, phone, email },
+  }));
+}
+
+/** Wave 3 (3A): «Шаг для вас» — open `kind='ai_step'` tasks of mine. A lab card opens on /lab/<id> (the step is done right there), the rest on the task card. */
+async function aiStepItems(s: Session, f: DecisionFilters): Promise<DecisionItem[]> {
+  if (s.role === "viewer") return [];
+  const t = schema.tasks;
+  const mine = s.role === "owner" || s.role === "manager" ? or(eq(t.assigneeId, s.userId), isNull(t.assigneeId)) : eq(t.assigneeId, s.userId);
+  const rows = await db().select().from(t).where(and(eq(t.kind, "ai_step"), eq(t.done, false), mine, taskScope(s, bizOf(f)))).orderBy(sql`${t.dueAt} asc nulls last`).limit(100);
+  const now = new Date();
+  return rows.map((x) => ({
+    id: `ai_step:${x.id}`, kind: "ai_step" as const, title: x.title, at: x.createdAt,
+    href: x.subjectType === "lab_item" && x.subjectId ? `/lab/${x.subjectId}` : `/tasks?task=${x.id}`,
+    entity: { type: "task", id: x.id }, business: x.business, dueAt: x.dueAt, overdue: !!x.dueAt && x.dueAt < now,
+    body: "Шаг для вас: заполните форму, ИИ можно подключить позже.",
   }));
 }
 
@@ -131,7 +147,7 @@ function sortMine(items: DecisionItem[]): DecisionItem[] {
   const rank = (i: DecisionItem) => {
     if (i.overdue) return 0;
     if (i.kind === "approval") return i.approval?.risk === "high" ? 1 : i.approval?.risk === "medium" ? 4 : 6;
-    return i.kind === "review" ? 2 : i.kind === "failure" ? 3 : i.kind === "outbox" ? 5 : 7;
+    return i.kind === "review" ? 2 : i.kind === "failure" ? 3 : i.kind === "ai_step" ? 4 : i.kind === "outbox" ? 5 : 7;
   };
   return [...items].sort((a, b) => rank(a) - rank(b) || (a.kind === "outbox" && b.kind === "outbox" || a.kind === "approval" && b.kind === "approval"
     ? (a.dueAt?.getTime() ?? Infinity) - (b.dueAt?.getTime() ?? Infinity)
@@ -146,11 +162,14 @@ export async function decisionsFeed(s: Session, tab: DecisionTab, filters: Decis
     return byKind([...a, ...b, ...c], filters.kind).sort((x, y) => (y.resolvedAt?.getTime() ?? 0) - (x.resolvedAt?.getTime() ?? 0));
   }
   await syncPostApprovals().catch(() => undefined); // posts that became «ready» by any path get their approval
-  const [out, rev, notes, apprs, fails] = await Promise.all([
+  const [out, rev, rawNotes, apprs, fails, steps] = await Promise.all([
     outboxItems(s, filters), reviewItems(s, filters), notificationItems(s, tab === "all" ? {} : { kinds: MENTION_KINDS }),
-    approvalItems(s, filters, "pending"), failureFeed(s, filters),
+    approvalItems(s, filters, "pending"), failureFeed(s, filters), aiStepItems(s, filters),
   ]);
-  return byKind(sortMine([...out, ...rev, ...notes, ...apprs, ...fails]), filters.kind);
+  // the «assigned» notification of a step is the same thing as the step item: show it once
+  const stepTasks = new Set(steps.map((i) => i.entity!.id));
+  const notes = rawNotes.filter((i) => !(i.kind === "assignment" && i.entity?.type === "task" && stepTasks.has(i.entity.id)));
+  return byKind(sortMine([...out, ...rev, ...steps, ...notes, ...apprs, ...fails]), filters.kind);
 }
 
 /** Badge «Решения»: everything in «Ждут меня» (send by hand, review, mentions and assignments, approvals, failures). */
@@ -163,12 +182,15 @@ export async function decisionsCount(s: Session, filters: DecisionFilters = {}):
   ]);
   const cnt = sql<number>`count(*)::int`;
   const mine = s.role === "owner" || s.role === "manager" ? or(eq(t.assigneeId, s.userId), isNull(t.assigneeId)) : eq(t.assigneeId, s.userId);
+  const steps = await aiStepItems(s, filters);
+  const stepTasks = steps.map((i) => i.entity!.id);
   const [[a], [b], [c]] = await Promise.all([
     s.role === "viewer" ? Promise.resolve([{ n: 0 }]) : db().select({ n: cnt }).from(t).where(and(eq(t.kind, "outbox"), eq(t.done, false), mine, taskScope(s, bizOf(filters)))),
     db().select({ n: cnt }).from(t).where(and(eq(t.reviewState, "requested"), eq(t.createdBy, s.userId), notInArray(t.status, ["done", "cancelled"]), taskScope(s, bizOf(filters)))),
-    db().select({ n: cnt }).from(n).where(and(eq(n.userId, s.userId), inArray(n.kind, MENTION_KINDS), isNull(n.resolvedAt))),
+    db().select({ n: cnt }).from(n).where(and(eq(n.userId, s.userId), inArray(n.kind, MENTION_KINDS), isNull(n.resolvedAt),
+      stepTasks.length ? sql`not (${n.kind} = 'assigned' and ${n.entityType} = 'task' and ${n.entityId} in ${stepTasks})` : undefined)),
   ]);
-  return (a?.n ?? 0) + (b?.n ?? 0) + (c?.n ?? 0) + apprs.length + fails.length + unsynced;
+  return (a?.n ?? 0) + (b?.n ?? 0) + (c?.n ?? 0) + steps.length + apprs.length + fails.length + unsynced;
 }
 
 /** Counts per tab for the tab bar. */

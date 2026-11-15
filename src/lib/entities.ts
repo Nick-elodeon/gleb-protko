@@ -275,3 +275,7 @@ registerEntity<typeof schema.approvals.$inferSelect>({
     snoozedUntil: { label: "Отложено до", kind: "date" }, assigneeUserId: { label: "Передано", kind: "user" },
   },
 });
+
+// Wave 3 (3B): the lab card, in every process (history, comments, files, search). entity-def.ts does not import this file.
+import { labItemEntityDef } from "@/lib/lab/entity-def";
+registerEntity(labItemEntityDef);

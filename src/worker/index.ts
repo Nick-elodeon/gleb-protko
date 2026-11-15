@@ -4,7 +4,7 @@ import { assertStorageReady } from "@/lib/storage";
 import { env, integrationStatus } from "@/lib/env";
 import { db, schema, closeDb } from "@/lib/db";
 import { getAsset, assetBuffer } from "@/lib/assets";
-import { describeImage } from "@/lib/ai";
+import { describeImage, aiReady } from "@/lib/ai";
 import { transcribe } from "@/lib/stt";
 import { audioForStt, frameFromBuffer } from "@/lib/video";
 import { runGenerate, runRender, publishPost, logEvent, notifyFailure } from "@/lib/posts";
@@ -34,14 +34,15 @@ async function ingestAsset({ assetId }: { assetId: string }) {
   if (!a) return;
   const buf = await assetBuffer(a);
   const patch: Partial<typeof schema.assets.$inferInsert> = {};
-  if (a.kind === "image" && env().ANTHROPIC_API_KEY) {
+  const ai = await aiReady();
+  if (a.kind === "image" && ai) {
     const d = await describeImage(buf);
     patch.description = d.description; patch.tags = d.tags;
   }
   if (a.kind === "video") {
     const tr = await transcribe(await audioForStt(buf), "audio.mp3", "audio/mpeg").catch(() => null);
     if (tr) patch.transcript = tr;
-    if (env().ANTHROPIC_API_KEY) {
+    if (ai) {
       const d = await describeImage(await frameFromBuffer(buf)).catch(() => null);
       if (d) { patch.description = `Видео ${Math.round(a.durationSec ?? 0)} с. ${d.description}`; patch.tags = d.tags; }
     }

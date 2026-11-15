@@ -10,6 +10,7 @@ import { BIZ } from "@/lib/scope";
 import { hm, ago } from "@/lib/time";
 import { Icon, BizDot, ChannelIcon, Avatar, Money } from "@/components/ui";
 import { RemindDebtsButton, WritePassesButton } from "./actions";
+import { GoalsBlock } from "@/components/metrics/goals-block";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "auto" });
 const sgn = (c: number) => `${c >= 0 ? "+" : "−"}${eur(Math.abs(c))}`;
@@ -18,7 +19,7 @@ const KIND_ICON = { visit: "drop", measure: "pin", pickup: "order", delivery: "o
 export type GreenInfo = { green: number; total: number; groups: { label: string; n: number }[] };
 
 /** «Сегодня» владельца и менеджера (SPEC §3.1): решения → горит → деньги → сводка → мой день. */
-export async function OwnerView({ biz, today, dg, green, money }: { biz: Business[]; today: OwnerToday; dg: Digest; green: GreenInfo; money: boolean }) {
+export async function OwnerView({ biz, today, dg, green, money, canEditGoals = false }: { biz: Business[]; today: OwnerToday; dg: Digest; green: GreenInfo; money: boolean; canEditGoals?: boolean }) {
   const f = today.facts;
   const now = today.at;
   const [ag, overdue, convs, k] = await Promise.all([agenda(biz, now), overdueTasks(biz, 4), latestConversations(biz, 3), kpis(biz, new Date(now.getTime() - 30 * 86_400_000), now)]);
@@ -102,6 +103,8 @@ export async function OwnerView({ biz, today, dg, green, money }: { biz: Busines
             <ul className="space-y-1.5 text-sm">{dg.lines.map((l) => <li key={l.key}>{l.href ? <Link href={l.href} className="hover:text-primary">• {l.text}</Link> : <>• {l.text}</>}</li>)}</ul>
             <Link href="/finance" className="mt-3 inline-flex min-h-[44px] items-center text-sm font-semibold text-primary">Все цифры ▸</Link>
           </section>
+
+          <GoalsBlock biz={biz} now={now} money={money} canEdit={canEditGoals} />
 
           {biz.includes("polar") && (today.lapsedGuests.length > 0 || today.endingPasses.length > 0) && (
             <section aria-label="Polar" className="card divide-y divide-line">

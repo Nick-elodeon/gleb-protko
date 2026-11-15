@@ -3,7 +3,7 @@ import { fromZonedTime, toZonedTime } from "date-fns-tz";
 import { db, schema } from "./db";
 import { env } from "./env";
 import { periodMetrics, delta } from "./metrics";
-import { summarizeWeek } from "./ai";
+import { summarizeWeek, aiReady } from "./ai";
 import { getBrand } from "./posts";
 import * as tgm from "./telegram";
 
@@ -42,7 +42,7 @@ export async function weeklyReport(opts: { send?: boolean } = {}) {
   const [mc, mp] = await Promise.all([periodMetrics(cur.from, cur.to), periodMetrics(prev.from, prev.to)]);
   const brand = await getBrand();
   let summary = "";
-  if (env().ANTHROPIC_API_KEY) {
+  if (await aiReady()) {
     summary = await summarizeWeek({ thisWeek: mc, lastWeek: mp }, brand.name).catch((e) => `AI-разбор недоступен: ${(e as Error).message}`);
   }
   const text = `${formatReportHeader(mc, mp)}\n\n${tgm.escapeHtml(summary)}`.trim();

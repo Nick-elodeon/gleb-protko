@@ -88,3 +88,8 @@ registerKind("expense", { label: "Расход", primary: "Утвердить р
 registerKind("refund", { label: "Возврат", primary: "Одобрить возврат", group: "Деньги" });
 registerKind("rule.level_change", { label: "Предложение Автопилота", primary: "Принять", group: "Автопилот" });
 registerKind("outbox.send", { label: "Сообщение клиенту", primary: "Отправить", group: "Сообщения клиентам" });
+
+// Wave 3 (3B): lab kinds (`lab.hypotheses`, `lab.launch`, `lab.report`, `lab.decision`) are decidable from any process.
+// kinds.ts does not import this registry (no cycle).
+import { LAB_KINDS } from "@/lib/lab/kinds";
+for (const [k, spec] of Object.entries(LAB_KINDS)) registerKind(k, spec);

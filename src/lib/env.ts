@@ -106,7 +106,6 @@ export function resetEnvCache() {
 export function integrationStatus() {
   const e = env();
   return {
-    ai: Boolean(e.ANTHROPIC_API_KEY),
     stt: e.STT_PROVIDER !== "none" && Boolean(e.STT_PROVIDER === "openai" ? e.OPENAI_API_KEY : e.ELEVENLABS_API_KEY),
     storagePublic: e.STORAGE_DRIVER === "s3" && Boolean(e.S3_PUBLIC_BASE_URL),
     telegram: Boolean(e.TELEGRAM_BOT_TOKEN),

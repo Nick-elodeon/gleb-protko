@@ -3,7 +3,7 @@ import { MEDIA_KINDS, type MediaKind } from "@/lib/db/schema";
 import { db, schema } from "@/lib/db";
 import { Studio } from "./studio";
 import { getScope } from "@/lib/scope";
-import { integrationStatus } from "@/lib/env";
+import { aiReady } from "@/lib/ai";
 import { parseRigaLocal } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   let at: string | null = null;
   try { at = sp.at ? parseRigaLocal(sp.at).toISOString() : null; } catch { at = null; }
   const format = (["story", "post", "carousel", "reel"] as const).find((f) => f === sp.format) ?? null;
-  const ai = integrationStatus().ai;
+  const ai = await aiReady();
   return (
     <div className="space-y-5">
       <p className="text-sm text-muted">Фото, видео и голосовые из Telegram и с сайта. Выберите материалы, формат и бриф: {ai ? "AI соберёт пост и пришлёт на согласование." : "пост создастся черновиком, текст и кадры вы заполните сами."}</p>

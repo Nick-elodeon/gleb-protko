@@ -1,16 +1,18 @@
-import { desc } from "drizzle-orm";
-import { db, schema } from "@/lib/db";
-import { PageHeader } from "@/components/ui";
-import { Board } from "./board";
+import { requireSession } from "@/lib/auth";
+import { can } from "@/lib/auth/can";
+import { hasUnmigrated, loadBoard, loadLearnings, migrateHypotheses } from "@/lib/lab";
+import { LabBoard } from "@/components/lab/board";
 
 export const dynamic = "force-dynamic";
 
-export default async function Lab() {
-  const rows = await db().select().from(schema.hypotheses).orderBy(desc(schema.hypotheses.updatedAt));
-  return (
-    <div className="mx-auto max-w-6xl space-y-5">
-      <PageHeader title="Лаборатория гипотез" sub="Идея → гипотеза «Если…, то…» → тест со сроком и метрикой → результат → решение: масштабировать, доработать или закрыть." />
-      <Board initial={rows.map((h) => ({ ...h, createdAt: h.createdAt.toISOString(), updatedAt: h.updatedAt.toISOString() }))} />
-    </div>
-  );
+/** /lab — «Цикл» (the board of five columns) and «Знания». An idea opens in a Sheet (`?idea=`). */
+export default async function Lab({ searchParams }: { searchParams: Promise<{ view?: string; q?: string; business?: string }> }) {
+  const s = await requireSession("viewer");
+  const sp = await searchParams;
+  if (await hasUnmigrated()) await migrateHypotheses(); // the old board's cards become lab cards, once
+  const view = sp.view === "knowledge" ? "knowledge" : "cycle";
+  const business = sp.business === "polar" || sp.business === "homestory" ? sp.business : "";
+  const board = await loadBoard(s, { business });
+  const learnings = view === "knowledge" ? await loadLearnings(s, sp.q ?? "") : [];
+  return <div className="mx-auto max-w-[1400px]"><LabBoard board={JSON.parse(JSON.stringify(board))} learnings={learnings} view={view} q={sp.q ?? ""} business={business} canWrite={can(s, "entity.write", { type: "lab_item", business: null })} /></div>;
 }

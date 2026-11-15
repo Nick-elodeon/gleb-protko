@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "./db";
 import { env } from "./env";
+import { aiReady } from "./ai";
 import { enqueue, Q } from "./queue";
 import * as tgm from "./telegram";
 import { ingestBuffer } from "./assets";
@@ -267,7 +268,7 @@ export async function handleUpdate(u: TgUpdate) {
   if (linked && psession && !text.startsWith("/") && await pult.handleQuickText({ chatId, user: linked, session: psession, text, via: viaVoice ? "voice" : "text" })) return;
 
   // ---- otherwise: Jarvis
-  if (!env().ANTHROPIC_API_KEY) return void await tgm.sendText(chatId, "AI не подключён (ANTHROPIC_API_KEY).");
+  if (!(await aiReady())) return void await tgm.sendText(chatId, "AI не подключён: добавьте ключ в «Автопилот» → «ИИ и бюджет».");
   const answer = await runAssistant(text, { chatId, userId: user?.id });
   await tgm.sendText(chatId, tgm.escapeHtml(answer));
 }

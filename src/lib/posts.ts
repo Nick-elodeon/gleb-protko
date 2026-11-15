@@ -4,7 +4,7 @@ import { db, schema } from "./db";
 import { env } from "./env";
 import { enqueue, Q } from "./queue";
 import { DEFAULT_BRAND, HOMESTORY_BRAND } from "./brand-defaults";
-import { generatePost, fallbackGenerated } from "./ai";
+import { generatePost, fallbackGenerated, aiReady } from "./ai";
 import { renderFrame } from "./render";
 import { processReel, frameFromBuffer } from "./video";
 import { getAssets, assetBuffer, getAsset } from "./assets";
@@ -101,7 +101,8 @@ export async function runGenerate(postId: string, instruction?: string | null) {
     const imgs = assets.filter((a) => a.kind === "image").slice(0, 2);
     const images = await Promise.all(imgs.map((a) => assetBuffer(a)));
     const assetMeta = assets.map((a, i) => ({ index: i, kind: a.kind, description: a.description, transcript: a.transcript }));
-    const g = !env().ANTHROPIC_API_KEY
+    const ai = await aiReady();
+    const g = !ai
       ? fallbackGenerated(post.format, assetMeta, post.brief, brand.ctas[post.language])
       : await generatePost({
       format: post.format,
@@ -122,7 +123,7 @@ export async function runGenerate(postId: string, instruction?: string | null) {
       ? { ...(post.videoOptions ?? { removeSilence: true, maxDurationSec: 90, captions: false, endCard: true }), coverTitle: g.coverTitle }
       : post.videoOptions;
     await update(postId, { frames, caption: g.caption, hashtags: g.hashtags, pillar: g.pillar, videoOptions });
-    await logEvent(postId, instruction ? "regenerated" : "generated", env().ANTHROPIC_API_KEY ? g.rationale ?? "" : "AI не подключён — заполни тексты вручную");
+    await logEvent(postId, instruction ? "regenerated" : "generated", ai ? g.rationale ?? "" : "AI не подключён — заполни тексты вручную");
     await runRender(postId);
   } catch (err) {
     await update(postId, { status: "failed", error: (err as Error).message });

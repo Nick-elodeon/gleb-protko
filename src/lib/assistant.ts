@@ -1,11 +1,14 @@
-import type Anthropic from "@anthropic-ai/sdk";
+import type { AiMessageParam, AiTool, AiToolResultBlockParam } from "./ai/client";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
-import { anthropic } from "./ai";
+import { callModel } from "./ai/gateway";
+import { Masker } from "./ai/mask";
 import { env } from "./env";
 import { db, schema } from "./db";
 import { periodMetrics } from "./metrics";
 import { createPost, upcoming, FORMAT_LABEL } from "./posts";
 import { weeklyReport } from "./reports";
+import { withTx, userActor } from "./mutate";
+import { createIdea, stripIdeaPrefix } from "./lab";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 
 /**
@@ -17,7 +20,7 @@ import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 
 export type ToolCtx = { chatId?: string | null; userId?: string | null };
 
-export const toolDefs: Anthropic.Tool[] = [
+export const toolDefs: AiTool[] = [
   {
     name: "get_stats",
     description: "Ключевые цифры: записи, первые визиты, выручка, расход и лиды рекламы, просмотры Instagram за период.",
@@ -97,10 +100,9 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       return JSON.stringify({ ok: true, postId: post.id, assetsUsed: ids.length, note: "Превью придёт в Telegram на согласование" });
     }
     case "add_hypothesis": {
-      const [h] = await db().insert(schema.hypotheses).values({
-        title: String(input.title), ifThen: String(input.if_then ?? ""), metric: String(input.metric ?? ""), target: String(input.target ?? ""),
-        status: input.if_then ? "hypothesis" : "idea",
-      }).returning();
+      // Wave 3: an idea card in the lab (the old `hypotheses` table is read-only history).
+      const body = [input.if_then && `Гипотеза: ${String(input.if_then)}`, input.metric && `Метрика: ${String(input.metric)}`, input.target && `Цель: ${String(input.target)}`].filter(Boolean).join("\n");
+      const h = await withTx((tx) => createIdea(tx, { title: stripIdeaPrefix(String(input.title ?? "")), body, sourceKind: "bot" }, userActor(ctx.userId)));
       return JSON.stringify({ ok: true, id: h.id });
     }
     case "weekly_report": {
@@ -113,18 +115,19 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
 }
 
 export async function runAssistant(text: string, ctx: ToolCtx): Promise<string> {
-  const messages: Anthropic.MessageParam[] = [{ role: "user", content: text }];
+  const messages: AiMessageParam[] = [{ role: "user", content: text }];
   const system =
     "Ты «Джарвис» — голосовой и текстовый помощник владельца Polar Recovery Club. Отвечай по-русски, коротко (1–4 предложения), как в мессенджере. " +
     "Используй инструменты, чтобы получить данные или выполнить действие. Не выдумывай цифры. Публиковать без одобрения нельзя — контент уходит на согласование. " +
     `Сегодня ${formatInTimeZone(new Date(), env().TZ_BUSINESS, "yyyy-MM-dd, EEEE")}.`;
   for (let step = 0; step < 5; step++) {
-    const res = await anthropic().messages.create({ model: env().ANTHROPIC_MODEL, max_tokens: 800, system, tools: toolDefs, messages });
+    // Through the AI gateway (3A): policy, budget, ai_runs row per call. Prompt and tools unchanged.
+    const { message: res } = await callModel({ agentKey: "assistant", tier: "main", maxTokens: 800, system, tools: toolDefs, messages, dataClasses: ["C1"], logInput: { step, text: step === 0 ? new Masker().text(text.slice(0, 500)) : undefined }, createdBy: ctx.userId ?? null });
     if (res.stop_reason !== "tool_use") {
       return res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim() || "Готово.";
     }
     messages.push({ role: "assistant", content: res.content });
-    const results: Anthropic.ToolResultBlockParam[] = [];
+    const results: AiToolResultBlockParam[] = [];
     for (const b of res.content) {
       if (b.type !== "tool_use") continue;
       let out: string;

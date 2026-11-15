@@ -75,7 +75,8 @@ export function NotificationRow({ it, resolved }: { it: RowItem; resolved?: bool
   const keys = new Set((it.actions ?? []).map((a) => a.key));
   const url = (a: string) => `/api/notifications/${it.notificationId}/${a}`;
   const canReply = it.kind === "mention";
-  const icon = it.kind === "mention" ? "chat" : it.kind === "assignment" ? "task" : "bell";
+  const step = it.kind === "ai_step";
+  const icon = it.kind === "mention" ? "chat" : it.kind === "assignment" || step ? "task" : "bell";
   return (
     <li className={clsx("space-y-2 px-4 py-3", resolved && "opacity-80")}>
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
@@ -85,7 +86,10 @@ export function NotificationRow({ it, resolved }: { it: RowItem; resolved?: bool
           {it.body && <p className="line-clamp-2 text-sm text-ink-2">{it.body}</p>}
           <p className="text-xs text-muted">{resolved && it.resolvedAt ? `Решено ${ago(it.resolvedAt)}` : ago(it.at)}</p>
         </div>
-        {!resolved && (
+        {!resolved && step && (
+          <div className="flex w-full flex-wrap gap-2 sm:w-auto"><Link href={it.href} className="btn-primary min-h-[44px] flex-1 text-center sm:flex-none">Выполнить шаг</Link></div>
+        )}
+        {!resolved && !step && (
           <div className="flex w-full flex-wrap gap-2 sm:w-auto">
             {canReply && <button type="button" className="btn-ghost min-h-[44px] flex-1 sm:flex-none" aria-expanded={reply} onClick={() => setReply((v) => !v)}>Ответить здесь</button>}
             {keys.has("done") && <button type="button" className="btn-primary min-h-[44px] flex-1 sm:flex-none" disabled={busy} onClick={() => act(url("done"), {}, "Не удалось закрыть задачу")}>Готово</button>}

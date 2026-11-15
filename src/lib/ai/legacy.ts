@@ -1,17 +1,23 @@
-import Anthropic from "@anthropic-ai/sdk";
+/**
+ * Wave 0–2 AI functions moved from `src/lib/ai.ts` (3A). Prompts, schemas and return values are unchanged; the calls
+ * now go through the gateway (policy, budget, `ai_runs`). When the gateway refuses (no key, pause, budget) the
+ * functions degrade the way the callers already handle a missing key: empty description, the no-AI draft, an error
+ * for the weekly report (the caller prints «AI-разбор недоступен: …»).
+ */
 import sharp from "sharp";
 import { z } from "zod";
-import { env } from "./env";
 import { templatesFor, templateById } from "@/templates";
-import type { Brand, Lang } from "./db/schema";
+import type { Brand, Lang } from "../db/schema";
+import type { AiContentBlockParam } from "./client";
+import { callModel, AiUnavailable } from "./gateway";
 
-let client: Anthropic | null = null;
-export function anthropic() {
-  const key = env().ANTHROPIC_API_KEY;
-  if (!key) throw new Error("ANTHROPIC_API_KEY не задан — AI-функции отключены");
-  if (!client) client = new Anthropic({ apiKey: key });
-  return client;
-}
+/** Legacy callers as agents (for «ИИ и бюджет»; they are not run through runAgent). */
+export const LEGACY_AGENTS = [
+  { key: "describe_image", title: "Описание фото", purpose: "Описывает загруженное фото и ставит теги для контент-менеджера.", model: "fast" as const },
+  { key: "content_writer", title: "Тексты постов", purpose: "Пишет кадры и подпись поста по брифу и материалам (уходит на согласование).", model: "main" as const },
+  { key: "weekly_report", title: "Недельный отчёт", purpose: "Короткий разбор недели по цифрам для владельца.", model: "main" as const },
+  { key: "assistant", title: "Джарвис", purpose: "Команды текстом и голосом: цифры, планы, создание контента на согласование.", model: "main" as const },
+];
 
 const LANG_NAME: Record<Lang, string> = { lv: "латышском", ru: "русском", en: "английском" };
 
@@ -37,9 +43,11 @@ export async function imageForClaude(buf: Buffer) {
 const DescribeSchema = z.object({ description: z.string(), tags: z.array(z.string()).max(12) });
 
 export async function describeImage(buf: Buffer): Promise<z.infer<typeof DescribeSchema>> {
-  const res = await anthropic().messages.create({
-    model: env().ANTHROPIC_MODEL_FAST,
-    max_tokens: 400,
+  let res;
+  try {
+    ({ message: res } = await callModel({
+    agentKey: "describe_image", tier: "fast", dataClasses: ["C0"], logInput: { image: "jpeg 1024px" },
+    maxTokens: 400,
     tools: [{
       name: "save",
       description: "Сохранить описание фото",
@@ -52,9 +60,14 @@ export async function describeImage(buf: Buffer): Promise<z.infer<typeof Describ
         required: ["description", "tags"],
       },
     }],
-    tool_choice: { type: "tool", name: "save" },
+    toolChoice: { type: "tool", name: "save" },
     messages: [{ role: "user", content: [await imageForClaude(buf), { type: "text", text: "Опиши фото для контент-менеджера." }] }],
-  });
+    }));
+  } catch (e) {
+    // No key / pause / budget: «описание пустое, теги вручную» (SPEC §7).
+    if (e instanceof AiUnavailable) return { description: "", tags: [] };
+    throw e;
+  }
   const block = res.content.find((b) => b.type === "tool_use");
   return DescribeSchema.parse(block && "input" in block ? block.input : { description: "", tags: [] });
 }
@@ -122,13 +135,16 @@ export async function generatePost(input: GenerateInput): Promise<Generated> {
     input.previous ? `Предыдущая версия:\n${JSON.stringify(input.previous)}\nЧто изменить: ${input.instruction ?? ""}` : "",
   ].filter(Boolean).join("\n\n");
 
-  const content: Anthropic.ContentBlockParam[] = [];
+  const content: AiContentBlockParam[] = [];
   for (const img of (input.images ?? []).slice(0, 2)) content.push(await imageForClaude(img));
   content.push({ type: "text", text: user });
 
-  const res = await anthropic().messages.create({
-    model: env().ANTHROPIC_MODEL,
-    max_tokens: 3000,
+  let res;
+  try {
+    ({ message: res } = await callModel({
+    agentKey: "content_writer", tier: "main", dataClasses: ["C0", "C1"],
+    logInput: { format: input.format, language: input.language, brief: input.brief, assets: input.assets.length, images: (input.images ?? []).length },
+    maxTokens: 3000,
     system: brandSystemPrompt(input.brand),
     tools: [{
       name: "submit_content",
@@ -157,9 +173,16 @@ export async function generatePost(input: GenerateInput): Promise<Generated> {
         required: ["pillar", "frames", "caption", "hashtags"],
       },
     }],
-    tool_choice: { type: "tool", name: "submit_content" },
+    toolChoice: { type: "tool", name: "submit_content" },
     messages: [{ role: "user", content }],
-  });
+    }));
+  } catch (e) {
+    // No key / pause / budget: the no-AI draft («заготовка без ИИ», SPEC §7).
+    if (e instanceof AiUnavailable) {
+      return { ...fallbackGenerated(input.format, input.assets, input.brief, input.brand.ctas[input.language]), rationale: `Заготовка без ИИ: ${e.message}` };
+    }
+    throw e;
+  }
   const block = res.content.find((b) => b.type === "tool_use");
   if (!block || !("input" in block)) throw new Error("AI не вернул контент");
   const parsed = GeneratedSchema.parse(block.input);
@@ -189,9 +212,9 @@ export function validateGenerated(g: Generated, format: GenerateInput["format"],
 // ------------------------------------------------------------- reports
 
 export async function summarizeWeek(metrics: Record<string, unknown>, brandName: string) {
-  const res = await anthropic().messages.create({
-    model: env().ANTHROPIC_MODEL,
-    max_tokens: 900,
+  const { message: res } = await callModel({
+    agentKey: "weekly_report", tier: "main", dataClasses: ["C1"], logInput: { metrics },
+    maxTokens: 900,
     system: `Ты маркетинг-аналитик ${brandName}. Пиши по-русски, коротко, для владельца в Telegram. Без воды и без выдуманных цифр — только из данных.`,
     messages: [{
       role: "user",

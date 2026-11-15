@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
 import { db, schema } from "@/lib/db";
-import { integrationStatus } from "@/lib/env";
+import { aiReady } from "@/lib/ai";
 import { env } from "@/lib/env";
 import { getAssets, getAsset } from "@/lib/assets";
 import { templatesFor } from "@/templates";
@@ -54,7 +54,7 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
         templates={tpl}
         events={events.map((e) => ({ id: e.id, type: e.type, message: e.message, actor: e.actor, at: formatInTimeZone(e.createdAt, tz, "dd.MM HH:mm") }))}
         scheduledAt={post.scheduledAt?.toISOString() ?? null}
-        aiReady={integrationStatus().ai}
+        aiReady={await aiReady()}
         stuck={post.status === "generating" && Date.now() - post.updatedAt.getTime() > 120_000}
         insights={insights.map((i) => ({ views: i.views, reach: i.reach, saves: i.saves, shares: i.shares, likes: i.likes, comments: i.comments }))}
       />

@@ -4,7 +4,7 @@ import { route, json, parseBody, uuidParam } from "@/lib/http";
 import { userActor, withTx } from "@/lib/mutate";
 import { deliverMany } from "@/lib/notify";
 import {
-  approvalViews, cancelApproval, decide, handOverApproval, handoverCandidates, redoApproval, retryApproval, snoozeApproval,
+  approvalViews, assertMayHandle, cancelApproval, decide, handOverApproval, handoverCandidates, redoApproval, retryApproval, snoozeApproval,
 } from "@/lib/approvals";
 import { db, schema } from "@/lib/db";
 import { eq } from "drizzle-orm";
@@ -66,7 +66,9 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     }
     case "candidates": {
       const [a] = await db().select().from(schema.approvals).where(eq(schema.approvals.id, id));
-      return json({ items: a ? await handoverCandidates(a, s.userId) : [] });
+      if (!a) return json({ items: [] });
+      await assertMayHandle(a, s.userId);
+      return json({ items: await handoverCandidates(a, s.userId) });
     }
     default:
       throw new HttpError(404, "Неизвестное действие");

@@ -21,7 +21,7 @@ export type {
 export { KNOWN_KINDS } from "./types";
 export {
   requestApproval, decideApproval, batchApprove, cancelBatch, cancelApproval, redoApproval, snoozeApproval, snoozeUntil, handOverApproval,
-  settleApproval, retryApproval, expireApprovals, sweepApprovals, decide, decideBatch, handoverCandidates, batchBlocker, isStale, currentVersion,
+  settleApproval, retryApproval, assertMayHandle, expireApprovals, sweepApprovals, decide, decideBatch, handoverCandidates, batchBlocker, isStale, currentVersion,
 } from "./service";
 export { registerKind, kindSpec, type KindSpec } from "./registry";
 export { getApprovalPolicy, setApprovalPolicy, canDecide, holdsAuthority, delegateAllows, APPROVAL_POLICY_DEFAULTS, type ApprovalPolicy, type Delegate } from "./policy";

@@ -131,7 +131,7 @@ export function CloseDayScreen({ plan }: { plan: PlanDTO }) {
 
       <Step n={++n} title="Как прошёл день (по желанию)"><textarea rows={2} className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Пара слов: что было важным" /></Step>
 
-      <div className="fixed inset-x-0 bottom-0 z-sticky border-t border-line bg-white/95 p-3 backdrop-blur md:left-auto md:right-8 md:max-w-2xl md:rounded-t-xl">
+      <div className="fixed inset-x-0 bottom-0 z-sheet-phone border-t border-line bg-white/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur md:left-auto md:right-8 md:max-w-2xl md:rounded-t-xl">
         <button type="button" disabled={busy || (polar && cashCents === null) || (needComment && !comment.trim())} className="btn-primary min-h-[48px] w-full text-base" onClick={submit}>{busy ? "Закрываем…" : "Подтвердить и закрыть"}</button>
       </div>
     </div>

@@ -8,7 +8,7 @@ export class NotFound extends Error {
 
 /** A request that cannot be done in the current state (400 by default, 409 for conflicts, 422 for bad references). */
 export class UserError extends Error {
-  constructor(message: string, readonly httpStatus: 400 | 409 | 422 = 400, readonly extra?: Record<string, unknown>) {
+  constructor(message: string, readonly httpStatus: 400 | 403 | 409 | 422 = 400, readonly extra?: Record<string, unknown>) {
     super(message);
   }
 }

@@ -3,7 +3,7 @@
  * `closeDay()` применяет исключения одной транзакцией и записывает итог задачей из шаблона `polar.shift_close`
  * (для HomeStory — обычной задачей «Закрытие дня»).
  */
-import { and, eq, gte, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { Business } from "../db/schema";
 import { mutate, emit, withTx, type Tx } from "../mutate";
@@ -164,11 +164,24 @@ export async function closeDay(s: Pick<Session, "userId" | "name" | "role" | "jo
       expected = toCents(cash.s);
     }
 
+    // Only what the plan offers this person: visits of the day (Polar only), their own open tasks of this business.
+    if (biz !== "polar" && input.visits?.some((v) => v.action !== "skip")) throw new UserError("Визиты отмечаются только при закрытии дня Polar.", 422);
+    const { from: dayFrom, to: dayTo } = dayRange(day);
+    const taskIds = [...(input.tasks ?? []), ...(input.outbox ?? [])].filter((x) => x.action !== "keep").map((x) => x.id);
+    if (taskIds.length) {
+      const t = schema.tasks;
+      const mine = await tx.select({ id: t.id, kind: t.kind }).from(t).where(and(mineTasks(s, biz), inArray(t.id, taskIds)));
+      const kinds = new Map(mine.map((m) => [m.id, m.kind]));
+      for (const x of input.tasks ?? []) if (x.action !== "keep" && (!kinds.has(x.id) || kinds.get(x.id) === "outbox")) throw new UserError("Задача не из вашего списка на сегодня: обновите страницу.", 422);
+      for (const x of input.outbox ?? []) if (x.action !== "keep" && kinds.get(x.id) !== "outbox") throw new UserError("Сообщение не из вашего списка «Отправить вручную»: обновите страницу.", 422);
+    }
+
     let attended = 0, noShow = 0;
     for (const v of input.visits ?? []) {
       if (v.action === "skip") continue;
       const [b] = await tx.select().from(schema.bookings).where(eq(schema.bookings.id, v.id)).for("update");
       if (!b) throw new NotFound("Запись не найдена: обновите страницу.");
+      if (b.origin !== "manual" || b.startsAt < dayFrom || b.startsAt >= dayTo) throw new UserError("Запись не из этого дня: обновите страницу.", 422);
       if (b.status !== "booked") continue; // уже отмечено кем-то другим
       if (v.action === "attend") {
         const r: ArriveResult = await arriveTx(tx, v.id, { id: s.userId, name: s.name }, { amountCents: v.amountCents });

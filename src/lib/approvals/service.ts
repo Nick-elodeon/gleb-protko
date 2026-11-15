@@ -96,6 +96,20 @@ export async function isStale(a: Pick<Approval, "kind" | "entityId" | "entityVer
   return cur !== a.entityVersion;
 }
 
+/**
+ * May this person touch a pending approval at all (snooze, hand over, redo, see candidates)? Owner, anyone who may decide it,
+ * and — when `author` is allowed — the author. Everybody else (staff, a manager over the limit) gets 403-like UserError.
+ */
+export async function assertMayHandle(a: Approval, userId: string | null | undefined, opts: { author?: boolean; now?: Date } = {}): Promise<Session> {
+  const s = userId ? await sessionOf(userId) : null;
+  if (!s) throw new UserError("Нет доступа.", 403);
+  if (s.role === "owner") return s;
+  if (opts.author && a.requestedBy === s.userId) return s;
+  if (a.business && !s.businesses.includes(a.business)) throw new UserError("Нет доступа к этому решению.", 403);
+  if (canDecide(await getApprovalPolicy(), s, a, opts.now ?? new Date())) return s;
+  throw new UserError("Нет прав на это решение.", 403);
+}
+
 // ------------------------------------------------------------------ request
 
 export async function requestApproval(tx: Tx, input: RequestApprovalInput): Promise<ApprovalResult> {
@@ -215,8 +229,7 @@ export async function cancelApproval(tx: Tx, id: string, actor: Actor, reason = 
 export async function redoApproval(tx: Tx, id: string, actor: Actor): Promise<ApprovalResult> {
   const a = await lockApproval(tx, id);
   if (a.status !== "pending") throw new UserError("Уже не ждёт решения.", 409);
-  const s = actor.id ? await sessionOf(actor.id) : null;
-  if (!s) throw new UserError("Нет доступа.", 409);
+  const s = await assertMayHandle(a, actor.id, { author: true });
   const { describeFor } = await import("./build");
   const fresh = a.entityType && a.entityId ? await describeFor(a.kind, a.entityId) : null;
   const [old] = await tx.update(A).set({ status: "superseded", closedReason: "Объект изменился: запрос переделан", decidedAt: new Date(), decidedBy: s.userId, decidedVia: "web" }).where(eq(A.id, id)).returning();
@@ -309,6 +322,7 @@ export function snoozeUntil(preset: SnoozePreset, now = new Date()): Date {
 export async function snoozeApproval(tx: Tx, id: string, preset: SnoozePreset, actor: Actor, now = new Date()): Promise<Approval> {
   const a = await lockApproval(tx, id);
   if (a.status !== "pending") throw new UserError("Уже не ждёт решения.", 409);
+  await assertMayHandle(a, actor.id, { now });
   const until = snoozeUntil(preset, now);
   if (until.getTime() <= now.getTime()) throw new UserError("Укажите время в будущем.");
   const [row] = await tx.update(A).set({ snoozedUntil: until }).where(eq(A.id, id)).returning();
@@ -319,6 +333,7 @@ export async function snoozeApproval(tx: Tx, id: string, preset: SnoozePreset, a
 export async function handOverApproval(tx: Tx, id: string, toUserId: string, actor: Actor, now = new Date()): Promise<ApprovalResult> {
   const a = await lockApproval(tx, id);
   if (a.status !== "pending") throw new UserError("Уже не ждёт решения.", 409);
+  await assertMayHandle(a, actor.id, { now });
   const policy = await getApprovalPolicy();
   const to = await sessionOf(toUserId);
   if (!to) throw new UserError("Этот сотрудник отключён.", 409);
@@ -344,6 +359,11 @@ export async function settleApproval(id: string, now = new Date()): Promise<"don
   }
   const spec = kindSpec(claimed.kind);
   if (!spec.run) return "done";
+  // The object changed between the decision and the execution (batch undo window): never carry out what nobody saw.
+  if (await isStale(claimed)) {
+    await db().update(A).set({ executedAt: null, execError: "Объект изменился после утверждения: ничего не выполнено. Откройте и отправьте заново." }).where(eq(A.id, id));
+    return "failed";
+  }
   try {
     const [u] = claimed.decidedBy ? await db().select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, claimed.decidedBy)) : [];
     await spec.run(claimed, { actorName: u?.name ?? null, actorId: claimed.decidedBy, via: claimed.decidedVia });

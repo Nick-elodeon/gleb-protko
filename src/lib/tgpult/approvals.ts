@@ -8,14 +8,17 @@ import { db, schema } from "../db";
 import { sessionFromUser, type Session } from "../auth";
 import type { User } from "../db/schema";
 import { can } from "../auth/can";
+import { delegateAllows, getApprovalPolicy } from "../approvals/policy";
 import { answer, clearKeyboard, esc, linkLine, row, say, urlButton } from "./io";
 import { onlyOpen } from "./intent";
 import { approvalsPort, type ApprovalView } from "./ports";
 import { renderApproval } from "./render";
 import type { TgCallback } from "./types";
 
-const canDecide = (s: Session, a: ApprovalView) =>
-  can(s, "approval.decide", { authorId: a.authorId, amountCents: a.amountCents, business: a.business });
+/** The same answer as the web (`canDecide` of 2B): own right, or the vacation delegate within the limit. */
+const canDecide = async (s: Session, a: ApprovalView) =>
+  can(s, "approval.decide", { authorId: a.authorId, amountCents: a.amountCents, business: a.business })
+  || delegateAllows(await getApprovalPolicy(), s, { kind: a.kind, amountCents: a.amountCents, business: a.business, requestedBy: a.authorId });
 const pathOf = (a: Pick<ApprovalView, "id" | "href">) => a.href || `/decisions?open=${a.id}`;
 
 /** Send one approval to the people who decide it (called by 2B / the engine after `requestApproval` commits). */
@@ -29,7 +32,7 @@ export async function deliverApproval(approvalId: string, userIds: string[]): Pr
     if (!u?.telegramChatId || !u.active) continue;
     const s = await sessionFromUser(u);
     // Somebody who cannot decide it (their own request, over their limit) gets «Открыть» only.
-    const m = renderApproval(a, { openOnly: !canDecide(s, a) });
+    const m = renderApproval(a, { openOnly: !(await canDecide(s, a)) });
     if (await say(u.telegramChatId, m.html, m.keyboard)) sent++;
   }
   return sent;
@@ -53,7 +56,7 @@ export async function handleApprovalCallback(q: TgCallback, chatId: string, _use
     await answer(q.id, "Текст клиенту и деньги — только в панели");
     return void await say(chatId, `Решите в панели: ${esc(a.title)}${linkLine(pathOf(a))}`, [row(urlButton("Открыть", pathOf(a)))]);
   }
-  if (!canDecide(session, a)) return void await answer(q.id, "Нет прав решать это");
+  if (!(await canDecide(session, a))) return void await answer(q.id, "Нет прав решать это");
   try {
     const msg = await port.decide(session, id, action === "ok" ? "approve" : "reject", { via: "telegram" });
     await clearKeyboard(chatId, q.message?.message_id);
@@ -68,7 +71,9 @@ export async function handleApprovalCallback(q: TgCallback, chatId: string, _use
 export async function greenFor(session: Session): Promise<ApprovalView[]> {
   const port = approvalsPort();
   if (!port) return [];
-  return (await port.listGreen(session)).filter((a) => a.status === "pending" && !onlyOpen(a) && canDecide(session, a));
+  const out: ApprovalView[] = [];
+  for (const a of await port.listGreen(session)) if (a.status === "pending" && !onlyOpen(a) && (await canDecide(session, a))) out.push(a);
+  return out;
 }
 
 /** `apprg:ask` — the list and a confirmation; `apprg:go` — approve; `apprg:undo:<batchKey>` — «Отменить пакет». */

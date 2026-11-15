@@ -53,6 +53,20 @@ async function claimRun(k: RunKey, level: RuleLevel): Promise<string | null> {
   return retry?.id ?? null;
 }
 
+/**
+ * Запуск, оставшийся `running` после падения процесса, считается упавшим: переводим в `failed` — тогда `claimRun` его повторит
+ * (до MAX_ATTEMPTS). Идемпотентно: второй вызов ничего не находит. Вызывается при старте воркера и сборщиком каждую минуту.
+ */
+export const STALE_RUN_MIN = 10;
+export async function requeueStaleRuns(now = new Date(), staleMin = STALE_RUN_MIN): Promise<number> {
+  const R = schema.automationRuns;
+  const rows = await db().update(R).set({
+    status: "failed", error: "Процесс прервался: запуск завис в «выполняется»", finishedAt: now,
+    steps: sql`${R.steps} || ${JSON.stringify([{ action: "run", status: "failed", error: "Процесс прервался", at: now.toISOString() }])}::jsonb`,
+  }).where(and(eq(R.status, "running"), sql`${R.startedAt} < ${new Date(now.getTime() - staleMin * 60_000).toISOString()}::timestamptz`)).returning({ id: R.id });
+  return rows.length;
+}
+
 async function finishRun(id: string, out: RunOutcome, level: RuleLevel) {
   const steps: RunStep[] = (out.steps ?? []).map((s) => ({ ...s, at: nowIso() }));
   await db().update(schema.automationRuns).set({
@@ -85,7 +99,7 @@ async function runRuleForEvent(rule: RuleDef, ev: EventRow, now: Date): Promise<
   if (!rule.run) return;
   if (rule.match && !rule.match(ev)) return;
   const cfg = await ruleConfig(rule.key);
-  if (!cfg.engine || !cfg.enabled) return; // legacy owns it / switched off
+  if (!cfg.engine || (!cfg.enabled && !rule.runsWhenDisabled?.includes(ev.name))) return; // legacy owns it / switched off
   if (isStale(rule, ev, now)) return;
   const entity = ev.entityType && ev.entityId ? { type: ev.entityType, id: ev.entityId } : null;
   const id = await claimRun({

@@ -24,6 +24,8 @@ export type OwnerFacts = {
   "money.today": number;
   "money.yesterday": number;
   "money.week": number;
+  /** Сколько из «7 дней» — визиты Altegio без платежа. */
+  "money.altegio.week": number;
   "debt.cents": number;
   "debt.late": number;
   "debt.orders": number;
@@ -73,6 +75,12 @@ export async function revenueCentsOf(biz: Business[], from: Date, to: Date): Pro
   return sumCents(await Promise.all(biz.map(async (b) => (await bizRevenue(b, from, to)).cents)));
 }
 
+/** Те же деньги, что и revenueCentsOf, плюс сколько из них — визиты Altegio без платежа (для подписи). */
+export async function revenueSplitOf(biz: Business[], from: Date, to: Date): Promise<{ cents: number; altegioCents: number }> {
+  const r = await Promise.all(biz.map((b) => bizRevenue(b, from, to)));
+  return { cents: sumCents(r.map((x) => x.cents)), altegioCents: sumCents(r.map((x) => x.altegioCents)) };
+}
+
 export async function teamOverdue(biz: Business[], now = new Date()): Promise<TeamOverdue[]> {
   const t = schema.tasks;
   const rows = await db().select({ id: t.assigneeId, name: schema.users.name, n: sql<number>`count(*)::int` }).from(t)
@@ -95,7 +103,7 @@ export async function ownerToday(biz: Business[], now = new Date(), session?: Se
   const p = periods(now);
   const polar = biz.includes("polar");
   const [today, yesterday, week, att, debtRows, team, passes, lapsed, ag, yv, feed] = await Promise.all([
-    revenueCentsOf(biz, p.todayFrom, now), revenueCentsOf(biz, p.yFrom, p.todayFrom), revenueCentsOf(biz, p.weekFrom, now),
+    revenueCentsOf(biz, p.todayFrom, now), revenueCentsOf(biz, p.yFrom, p.todayFrom), revenueSplitOf(biz, p.weekFrom, now),
     attention(biz), biz.includes("homestory") ? debts(now) : Promise.resolve([] as DebtRow[]), teamOverdue(biz, now),
     polar ? listPasses({ limit: 300 }) : Promise.resolve([] as PassView[]),
     polar ? lapsedGuests(50) : Promise.resolve([]),
@@ -110,7 +118,7 @@ export async function ownerToday(biz: Business[], now = new Date(), session?: Se
   const remind = await remindableDebts(debtRows, now);
   const ending = passes.filter((x) => x.status === "ending");
   const facts: OwnerFacts = {
-    "money.today": today, "money.yesterday": yesterday, "money.week": week,
+    "money.today": today, "money.yesterday": yesterday, "money.week": week.cents, "money.altegio.week": week.altegioCents,
     "debt.cents": sumCents(debtRows.map((d) => d.debtCents)), "debt.late": sumCents(debtRows.filter((d) => d.late).map((d) => d.debtCents)),
     "debt.orders": debtRows.length, "debt.remindable": remind.length,
     unanswered: att.unanswered, "unanswered.late": att.slaBreached, "tasks.overdue": att.overdue, "orders.stuck": att.stuckOrders,

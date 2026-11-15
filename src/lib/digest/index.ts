@@ -55,7 +55,7 @@ async function daily(c: Ctx, t: OwnerToday): Promise<{ lines: DigestLine[]; acti
     const v = F(t, "polar.visits.yesterday"), no = F(t, "polar.noshow.yesterday");
     L.push({ key: "polar.yesterday", href: "/bookings", text: `Вчера Polar: ${v} ${plural(v, "визит", "визита", "визитов")}${no ? `, ${no} ${plural(no, "неявка", "неявки", "неявок")}` : ""}` });
   }
-  L.push({ key: "money", href: "/finance", text: `Деньги: сегодня ${signed(F(t, "money.today"))} · вчера ${signed(F(t, "money.yesterday"))} · 7 дней ${signed(F(t, "money.week"))}` });
+  L.push({ key: "money", href: "/finance", text: `Деньги: сегодня ${signed(F(t, "money.today"))} · вчера ${signed(F(t, "money.yesterday"))} · 7 дней ${signed(F(t, "money.week"))}${F(t, "money.altegio.week") > 0 ? ` (в т.ч. визиты Altegio без платежа ${signed(F(t, "money.altegio.week"))})` : ""}` });
   if (hs) L.push({ key: "debt", href: "/finance#debts", text: F(t, "debt.orders") ? `Должны: ${eur(F(t, "debt.cents"))}, просрочено ${eur(F(t, "debt.late"))} (${F(t, "debt.orders")} ${plural(F(t, "debt.orders"), "заказ", "заказа", "заказов")})` : "Долгов нет" });
   const un = F(t, "unanswered");
   L.push({ key: "unanswered", href: "/inbox", text: un ? `Ждут ответа: ${un}${F(t, "unanswered.late") ? `, дольше 15 минут: ${F(t, "unanswered.late")}` : ""}` : "Все клиенты получили ответ" });
@@ -138,7 +138,7 @@ async function weekly(c: Ctx, t: OwnerToday): Promise<{ lines: DigestLine[]; fac
   if (byUser.length || t.team.length) {
     L.push({ key: "team", href: "/tasks", text: `Команда: закрыто ${byUser.map((u) => `${u.name.split(" ")[0]} ${u.n}`).join(" · ") || "—"}${t.team.length ? `; просрочки ${t.team.slice(0, 3).map((x) => `${x.name.split(" ")[0]} ${x.n}`).join(" · ")}` : ""}` });
   }
-  return { lines: L, facts, actions: [{ label: "Открыть панель", href: "/" }, { label: "Все цифры", href: "/reports" }] };
+  return { lines: L, facts, actions: [{ label: "Открыть панель", href: "/" }, { label: "Все цифры", href: "/finance" }] };
 }
 
 export async function digest(kind: DigestKind, opts: { biz?: Business[]; now?: Date; session?: Session | null; /** Уже загруженные данные панели (страница «Сегодня» не считает всё дважды). */ today?: OwnerToday } = {}): Promise<Digest> {

@@ -10,9 +10,10 @@ import { defineRule, type RuleConfig, type RunOutcome } from "../registry";
 import { fromRuleResult, messagePlan, internalPlan, sendDraftTask, skipped } from "../actions";
 import {
   quoteFollowupTask, measureReminderTask, debtAfterDeliveryTask, manualDebtReminderTask, noShowTask, closeDebtIfPaid,
-  closeLeadTasks, bookingConfirmTask, contactOf, type RuleResult,
+  closeLeadTasks, bookingConfirmTask, closeBookingConfirmTasks, contactOf, type RuleResult,
 } from "../../crm/rules";
 import { newLeadTask } from "../../crm/tasks";
+import { bookingConfirmation } from "../../crm/bookings";
 import { deliver, bookingUrl, inSendingHours, type DeliverMode } from "../../crm/automations";
 import { fmt } from "../../format";
 
@@ -88,7 +89,7 @@ defineRule({
 
 defineRule({
   key: "money.debt_reminder", title: "Напоминание о долге", business: "homestory", legacy: "debt",
-  on: ["order.stage_changed", "debt.reminder_requested"], defaultLevel: 3, maxLevel: 3, requires: ["канал"],
+  on: ["order.stage_changed", "debt.reminder_requested"], runsWhenDisabled: ["debt.reminder_requested"], defaultLevel: 3, maxLevel: 3, requires: ["канал"],
   match: (ev) => ev.name === "debt.reminder_requested" || (ev.payload as { to: string }).to === "delivery",
   run: async ({ cfg, event }) => {
     if (event.name === "debt.reminder_requested") {
@@ -105,9 +106,18 @@ defineRule({
 
 defineRule({
   key: "crm.close_by_ref", title: "Закрыть ненужные автозадачи", business: null, legacy: "close_by_ref",
-  on: ["payment.recorded", "booking.created", "booking.moved"], defaultLevel: 4, maxLevel: 4,
+  on: ["payment.recorded", "booking.created", "booking.moved", "booking.cancelled", "booking.attended", "booking.no_show"], defaultLevel: 4, maxLevel: 4,
   run: async ({ cfg, event }) => {
     if (internalPlan(cfg.level).mode === "skip") return skipped("Режим «Вручную»");
+    if (event.name === "booking.cancelled" || event.name === "booking.attended" || event.name === "booking.no_show" || event.name === "booking.moved") {
+      let keep: string | null = null;
+      if (event.name === "booking.moved") {
+        const [b] = await db().select({ status: schema.bookings.status }).from(schema.bookings).where(eq(schema.bookings.id, event.entityId!));
+        if (b?.status === "booked") keep = (await bookingConfirmation(event.entityId!))?.refKey ?? null;
+      }
+      const ids = await closeBookingConfirmTasks(event.entityId!, keep);
+      return ids.length ? { status: "succeeded", steps: [{ action: "task.complete", status: "ok", output: { ids } }] } : skipped("открытых подтверждений записи нет");
+    }
     if (event.name === "payment.recorded") {
       const closed = await closeDebtIfPaid((event.payload as { orderId?: string | null }).orderId);
       return closed ? { status: "succeeded", steps: [{ action: "task.complete", status: "ok", output: { refKey: "rule:debt" } }] } : skipped("долг ещё не погашен");

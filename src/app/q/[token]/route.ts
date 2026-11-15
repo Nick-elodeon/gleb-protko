@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getSetting } from "@/lib/settings";
-import { computeTotals, linkAlive, quoteByToken, vatSettings } from "@/lib/quote";
+import { computeTotals, linkAlive, quoteAwaitsApproval, quoteByToken, vatSettings } from "@/lib/quote";
 import { renderGone, renderQuote } from "@/lib/quote-html";
 
 // Публичная страница КП: вне (app), без входа (middleware пускает ^/q/). Заголовки задаём вручную.
@@ -25,6 +25,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ token: 
     const q = await quoteByToken(token);
     // Несуществующий, отозванный и давно просроченный токен выглядят одинаково (410): перебором не отличить.
     if (!q || !linkAlive(q, await getSetting("homestory.quoteLinkGraceDays"))) return gone();
+    if (q.status === "draft" && (await quoteAwaitsApproval(q.id))) return gone();
     let firstName = "";
     let orderNumber: number | null = null;
     if (q.orderId) {

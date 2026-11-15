@@ -2,7 +2,7 @@ import { z } from "zod";
 import { requireSession, HttpError } from "@/lib/auth";
 import { route, json } from "@/lib/http";
 import { gateQuoteSend } from "@/lib/approvals";
-import { acceptQuote, appUrlIsLocal, computeTotals, declineQuote, getQuote, newVersion, quoteUrl, reissueLink, revokeLink, sendQuote, updateDraft } from "@/lib/quote";
+import { acceptQuote, appUrlIsLocal, computeTotals, declineQuote, getQuote, newVersion, quoteAwaitsApproval, quoteUrl, reissueLink, revokeLink, sendQuote, updateDraft } from "@/lib/quote";
 
 const UUID = z.string().uuid();
 const Line = z.object({ title: z.string().max(200), qty: z.number().min(0).max(100000), unit: z.string().max(20), price: z.number().min(0).max(10_000_000) });
@@ -18,7 +18,7 @@ const idOf = async (c: Ctx) => {
   return id.data;
 };
 const view = async (q: Awaited<ReturnType<typeof getQuote>>) => ({
-  quote: q, totals: await computeTotals(q), url: quoteUrl(q.token), urlIsLocal: appUrlIsLocal(),
+  quote: q, totals: await computeTotals(q), url: (q.status === "draft" && (await quoteAwaitsApproval(q.id))) ? null : quoteUrl(q.token), urlIsLocal: appUrlIsLocal(),
 });
 
 /** Автосохранение черновика. Отправленное КП заморожено (409). */

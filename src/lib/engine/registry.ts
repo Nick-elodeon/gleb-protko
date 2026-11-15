@@ -67,6 +67,8 @@ export type RuleDef = {
   legacy?: LegacyKey;
   /** Events older than this are not acted on (worker was down longer): no run at all. Default 3 days. */
   staleAfterMin?: number;
+  /** События — явная просьба человека (кнопка): правило выполняется, даже когда оно выключено в настройках. */
+  runsWhenDisabled?: string[];
   /** Narrow the trigger (e.g. only order.stage_changed → measure). Returning false = no run. */
   match?: (ev: EventRow) => boolean;
   /** Natural idempotency key of a run; default `${key}:event:${event.id}`. */

@@ -165,13 +165,22 @@ export async function closeLeadTasks(contactId: string | null | undefined): Prom
   return closeOpenTasks(and(eq(schema.tasks.contactId, contactId), like(schema.tasks.refKey, "rule:new_lead:%"), sql`${schema.tasks.business} = 'polar'`));
 }
 
+/** Запись отменена / прошла / «не пришёл» / перенесена: её открытые «подтверждения» больше не нужны. keepRefKey — актуальное подтверждение (после переноса). */
+export async function closeBookingConfirmTasks(bookingId: string, keepRefKey?: string | null): Promise<string[]> {
+  const t = schema.tasks;
+  return closeOpenTasks(and(like(t.refKey, `booking:${bookingId}:%`), keepRefKey ? sql`${t.refKey} <> ${keepRefKey}` : undefined));
+}
+
 /** Manual bookings (and moved ones): a ready confirmation text to send. A new startsAt gives a new refKey; the same time never duplicates. */
 export async function bookingConfirmTask(bookingId: string, contactIdHint?: string | null): Promise<RuleResult> {
   const conf = await bookingConfirmation(bookingId);
   const contact = await contactOf(conf?.contactId ?? contactIdHint);
   if (!conf || !contact) return { skipped: "нет записи или клиента" };
+  const [cur] = await db().select({ status: schema.bookings.status }).from(schema.bookings).where(eq(schema.bookings.id, bookingId));
+  if (cur?.status !== "booked") return { skipped: "запись отменена или уже прошла" };
+  await closeBookingConfirmTasks(bookingId, conf.refKey); // перенос: старое время больше не актуально
   const task = await createAutoTask({
-    refKey: conf.refKey, title: `Отправить подтверждение записи: ${contact.name}`.slice(0, 300),
+    refKey: conf.refKey, title: `Отправить подтверждение записи: ${contact.name}, ${fmt(conf.startsAt, "d MMMM, HH:mm")}`.slice(0, 300),
     dueAt: await due(new Date()), business: "polar", contactId: contact.id, draft: conf.text, channel: channelOf(contact),
   });
   return { task, refKey: conf.refKey, contactId: contact.id };

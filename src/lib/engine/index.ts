@@ -17,7 +17,7 @@ import "./consumers";
 
 export { defineRule, allRules, getRule, ruleConfig, updateRule, setRuleEngine, ensureEngineRules } from "./registry";
 export type { RuleDef, RuleConfig, RunOutcome, EventRow } from "./registry";
-export { drainEngine, dispatchBatch, kickEngine, ENGINE_INLINE, retryRun, runRuleSweeps, MAX_ATTEMPTS, POLL_MS } from "./dispatcher";
+export { drainEngine, dispatchBatch, kickEngine, ENGINE_INLINE, retryRun, runRuleSweeps, requeueStaleRuns, MAX_ATTEMPTS, POLL_MS } from "./dispatcher";
 export { runSweeps } from "./sweeps";
 export { emitEvent, emit } from "./events";
 export type { EngineEvents, AnyEventName } from "./events";

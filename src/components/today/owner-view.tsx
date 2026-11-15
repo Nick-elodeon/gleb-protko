@@ -64,7 +64,7 @@ export async function OwnerView({ biz, today, dg, green, money }: { biz: Busines
 
       {money && (
         <Link href="/finance" aria-label="Деньги сегодня" className="card block px-4 py-3 text-sm hover:bg-stone/50">
-          <span className="font-semibold">Деньги:</span> сегодня <b className="num">{sgn(f["money.today"])}</b> · вчера <b className="num">{sgn(f["money.yesterday"])}</b> · 7 дней <b className="num">{sgn(f["money.week"])}</b>
+          <span className="font-semibold">Деньги:</span> сегодня <b className="num">{sgn(f["money.today"])}</b> · вчера <b className="num">{sgn(f["money.yesterday"])}</b> · 7 дней <b className="num">{sgn(f["money.week"])}</b>{f["money.altegio.week"] > 0 && <span className="text-muted"> (в т.ч. визиты Altegio без платежа {eur(f["money.altegio.week"])})</span>}
           {biz.includes("homestory") && <> · должны <b className="num text-warn">{eur(f["debt.cents"])}</b>{f["debt.late"] > 0 && <> (просрочено <b className="num text-bad">{eur(f["debt.late"])}</b>)</>} ▸</>}
         </Link>
       )}
@@ -100,7 +100,7 @@ export async function OwnerView({ biz, today, dg, green, money }: { biz: Busines
           <section aria-label="Сводка дня" className="card p-4">
             <h2 className="mb-2 text-sm font-semibold text-muted">Факты дня</h2>
             <ul className="space-y-1.5 text-sm">{dg.lines.map((l) => <li key={l.key}>{l.href ? <Link href={l.href} className="hover:text-primary">• {l.text}</Link> : <>• {l.text}</>}</li>)}</ul>
-            <Link href="/reports" className="mt-3 inline-flex min-h-[44px] items-center text-sm font-semibold text-primary">Все цифры ▸</Link>
+            <Link href="/finance" className="mt-3 inline-flex min-h-[44px] items-center text-sm font-semibold text-primary">Все цифры ▸</Link>
           </section>
 
           {biz.includes("polar") && (today.lapsedGuests.length > 0 || today.endingPasses.length > 0) && (

@@ -14,7 +14,7 @@ import { CLOSED_STATUSES } from "../crm/tasks";
 import { inSendingHours } from "../crm/automations";
 import { listPasses } from "../crm/passes";
 import { ruleConfig, getRule } from "./registry";
-import { runRuleSweeps } from "./dispatcher";
+import { runRuleSweeps, requeueStaleRuns } from "./dispatcher";
 import { sweepDeletedFiles } from "./files";
 
 const MIN = 60_000, H = 60 * MIN, D = 24 * H;
@@ -149,6 +149,7 @@ export async function runSweeps(now = new Date()): Promise<Record<string, number
     ["deal.stale", () => sweepDeals(now)],
     ["pass.expiring", () => sweepPasses(now)],
     ["contact.inactive", () => sweepInactive(now)],
+    ["stale runs", () => requeueStaleRuns(now)],
     ["rule sweeps", () => runRuleSweeps(now)],
     ["files", () => sweepDeletedFiles(now)],
   ];

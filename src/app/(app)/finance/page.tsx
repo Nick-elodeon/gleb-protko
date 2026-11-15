@@ -11,6 +11,7 @@ import { DebtReminder } from "@/components/finance/debt-reminder";
 import { RemindDebtsButton } from "@/components/today/actions";
 import { remindableDebts } from "@/lib/today/owner";
 import { PayButton } from "@/components/orders/pay-sheet";
+import { bizRevenue } from "@/lib/overview";
 import { PhoneCollapse } from "@/components/ui/phone-collapse";
 import type { Business } from "@/lib/db/schema";
 
@@ -36,6 +37,10 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
   ]);
   const shown = showVoided ? shownAll : shownAll.filter((p) => !p.voidedAt);
   const [y, m] = month.split("-").map(Number);
+  // Одна функция с панелью «Сегодня» и сводкой: платежи + (Polar) посещённые записи Altegio без платежа, отдельно подписанные.
+  const revs = await Promise.all((biz ? [biz] : (["polar", "homestory"] as Business[])).map((b) => bizRevenue(b, from, to)));
+  const revTotal = sumCents(revs.map((r) => r.cents));
+  const revAltegio = sumCents(revs.map((r) => r.altegioCents));
   const q = (patch: Record<string, string | undefined>) => {
     const p = new URLSearchParams({ month, ...(method ? { method } : {}), ...(kind ? { kind } : {}), ...(showVoided ? { voided: "1" } : {}), ...patch } as Record<string, string>);
     for (const [k, v] of [...p.entries()]) if (!v) p.delete(k);
@@ -52,7 +57,7 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
     <div className="page-wide space-y-8">
       <PageHeader title="Финансы" sub="Деньги считаются по журналу платежей: сколько получено и кто должен." />
       <section aria-label="Итоги" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="card p-4"><div className="text-xs text-muted">Получено за {MONTHS[m - 1]} {y}</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px]">{eur(revenueCents(all))}</div><div className="text-xs text-muted">платежей: {all.filter((p) => !p.voidedAt).length}</div></div>
+        <div className="card p-4"><div className="text-xs text-muted">Получено за {MONTHS[m - 1]} {y}</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px]">{eur(revTotal)}</div><div className="text-xs text-muted">платежей: {all.filter((p) => !p.voidedAt).length}{revAltegio > 0 ? ` · с визитами Altegio без платежа: ${eur(revAltegio)}` : ""}</div></div>
         {biz !== "polar" && <div className="card p-4"><div className="text-xs text-muted">Должны нам</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px] text-warn">{eur(debtTotal)}</div><div className="text-xs text-muted">заказов с остатком: {debtRows.length}</div></div>}
         {biz !== "polar" && <div className="card p-4"><div className="text-xs text-muted">Из них заказ уже готов</div><div className={"num mt-1 text-[19px] font-bold sm:text-[24px] " + (lateTotal > 0 ? "text-bad" : "")}>{eur(lateTotal)}</div><div className="text-xs text-muted">этап «Готово» и дальше</div></div>}
         <div className="card p-4"><div className="text-xs text-muted">По способам</div><div className="mt-1 space-y-0.5 text-sm">{totalsByMethod(all).length ? totalsByMethod(all).map((t) => <div key={t.method} className="flex flex-wrap justify-between gap-x-2"><span className="text-muted">{t.label}</span><span className="num font-semibold">{eur(t.cents)}</span></div>) : <span className="text-muted">Платежей нет</span>}</div></div>

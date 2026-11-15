@@ -24,7 +24,8 @@ import { dayBounds } from "../overview";
 export const CASH_TOLERANCE_CENTS = 500;
 
 export type CloseVisit = { id: string; time: Date; name: string; service: string; proposed: "attend" | "no_show"; reason: string; expectCents: number; paidCents: number; pass: boolean };
-export type CloseTask = { id: string; title: string; dueAt: Date | null; overdue: boolean };
+/** own=false: задача без исполнителя (или чужая) — в «Закрыть день» по умолчанию остаётся как есть. */
+export type CloseTask = { id: string; title: string; dueAt: Date | null; overdue: boolean; own: boolean };
 export type FreeWindow = { resource: string; from: string; to: string };
 export type CloseDayPlan = {
   day: string;
@@ -76,7 +77,7 @@ export async function closeDayPlan(s: Pick<Session, "userId" | "role">, biz: Bus
   };
   const t = schema.tasks;
   const open = await db().select().from(t).where(and(mineTasks(s, biz), or(isNull(t.dueAt), lt(t.dueAt, dayBounds(new Date(`${day}T12:00:00Z`)).to)))).orderBy(sql`${t.dueAt} asc nulls last`).limit(100);
-  const view = (x: typeof open[number]): CloseTask => ({ id: x.id, title: x.title, dueAt: x.dueAt, overdue: !!x.dueAt && x.dueAt < now });
+  const view = (x: typeof open[number]): CloseTask => ({ id: x.id, title: x.title, dueAt: x.dueAt, overdue: !!x.dueAt && x.dueAt < now, own: x.assigneeId === s.userId });
   plan.tasks = open.filter((x) => x.kind !== "outbox" && !(x.refKey ?? "").startsWith("dayclose:")).map(view);
   plan.outbox = open.filter((x) => x.kind === "outbox").map(view);
 

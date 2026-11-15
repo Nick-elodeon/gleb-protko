@@ -27,6 +27,12 @@ export async function storeEvent(provider: string, dedupeKey: string, payload: R
   return row?.id ?? null;
 }
 
+/** Бот сотрудников: повторная доставка того же update_id (ретрай Telegram) не должна создавать вторую задачу/вложение. true = первая доставка. */
+export async function claimTelegramUpdate(updateId: number | undefined | null): Promise<boolean> {
+  if (typeof updateId !== "number") return true;
+  return (await storeEvent("tg-bot", String(updateId), { update_id: updateId })) !== null;
+}
+
 export async function releaseEvent(id: string) {
   await db().delete(schema.webhookEvents).where(eq(schema.webhookEvents.id, id));
 }

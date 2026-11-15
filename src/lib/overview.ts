@@ -54,7 +54,7 @@ export async function attention(biz: Business[]) {
   const since = new Date(now.getTime() - 7 * 86_400_000);
   const [[unanswered], [slaBreached], [overdue], [approvals], [newLeads], [stuckOrders]] = await Promise.all([
     db().select({ n }).from(schema.conversations).where(and(inArray(schema.conversations.business, biz), eq(schema.conversations.status, "open"), gt(schema.conversations.unread, 0))),
-    db().select({ n }).from(schema.conversations).where(and(inArray(schema.conversations.business, biz), eq(schema.conversations.status, "open"), isNotNull(schema.conversations.slaDueAt), lt(schema.conversations.slaDueAt, now))),
+    db().select({ n }).from(schema.conversations).where(and(inArray(schema.conversations.business, biz), eq(schema.conversations.status, "open"), gt(schema.conversations.unread, 0), isNotNull(schema.conversations.slaDueAt), lt(schema.conversations.slaDueAt, now))),
     db().select({ n }).from(schema.tasks).where(and(eq(schema.tasks.done, false), lt(schema.tasks.dueAt, now), sql`(${schema.tasks.business} is null or ${schema.tasks.business} in ${biz})`)),
     db().select({ n }).from(schema.posts).where(and(inArray(schema.posts.status, ["pending_approval", "ready"]), inArray(schema.posts.business, biz))),
     db().select({ n }).from(schema.deals).where(and(inArray(schema.deals.business, biz), gte(schema.deals.createdAt, since))),
@@ -96,19 +96,20 @@ export async function overdueTasks(biz: Business[], limit = 5): Promise<{ items:
  * Выручка = деньги по журналу платежей (кассовый метод, по дате платежа, без отменённых; возвраты вычитаются).
  * Polar дополнительно: посещённые записи Altegio, по которым нет ни одного платежа (чтобы не считать дважды).
  */
-export async function bizRevenue(b: Business, from: Date, to: Date): Promise<{ cents: number; visits?: number; firstVisits?: number }> {
+export async function bizRevenue(b: Business, from: Date, to: Date): Promise<{ cents: number; paymentsCents: number; altegioCents: number; visits?: number; firstVisits?: number }> {
   const p = schema.payments;
   const [pay] = await db().select({ s: sql<string>`coalesce(sum(${p.amount}), 0)::text` }).from(p)
     .where(and(eq(p.business, b), gte(p.paidAt, from), lt(p.paidAt, to), sql`${p.voidedAt} is null`));
   const payCents = toCents(pay.s);
-  if (b !== "polar") return { cents: payCents };
+  if (b !== "polar") return { cents: payCents, paymentsCents: payCents, altegioCents: 0 };
   const bk = schema.bookings;
   const [v] = await db().select({
     n, first: sql<number>`count(*) filter (where ${bk.isFirstVisit})::int`,
     // Altegio-записи без платежа: сумма из Altegio; записи с платежом уже учтены в payCents
     sum: sql<string>`coalesce(sum(${bk.amount}) filter (where ${bk.origin} = 'altegio' and not exists (select 1 from payments pp where pp.booking_id = bookings.id and pp.voided_at is null)), 0)::text`,
   }).from(bk).where(and(gte(bk.startsAt, from), lt(bk.startsAt, to), eq(bk.status, "attended")));
-  return { cents: payCents + toCents(v.sum), visits: v.n, firstVisits: v.first };
+  const altegioCents = toCents(v.sum);
+  return { cents: payCents + altegioCents, paymentsCents: payCents, altegioCents, visits: v.n, firstVisits: v.first };
 }
 
 /**

@@ -11,8 +11,8 @@ export type PlanDTO = {
   day: string; business: "polar" | "homestory"; alreadyClosed: { taskId: string } | null;
   visits: { id: string; time: string; name: string; service: string; proposed: "attend" | "no_show"; reason: string; expectCents: number; paidCents: number; pass: boolean }[];
   cashExpectedCents: number;
-  tasks: { id: string; title: string; dueAt: string | null; overdue: boolean }[];
-  outbox: { id: string; title: string }[];
+  tasks: { id: string; title: string; dueAt: string | null; overdue: boolean; own?: boolean }[];
+  outbox: { id: string; title: string; own?: boolean }[];
   tomorrow: { bookings: number; free: { resource: string; from: string; to: string }[] };
   hs: { stageNoMessage: { orderId: string; number: number; name: string; stage: string }[]; draftQuotes: { id: string; number: string }[]; installNoPhoto: { taskId: string; title: string }[] };
 };
@@ -31,9 +31,9 @@ export function CloseDayScreen({ plan }: { plan: PlanDTO }) {
   const polar = plan.business === "polar";
   const [visits, setVisits] = useState<Record<string, "attend" | "no_show" | "skip">>(() => Object.fromEntries(plan.visits.map((v) => [v.id, v.proposed])));
   const [pay, setPay] = useState<Record<string, string>>({});
-  const [tasks, setTasks] = useState(() => Object.fromEntries(plan.tasks.map((t) => [t.id, "tomorrow" as "tomorrow" | "close" | "keep"])));
+  const [tasks, setTasks] = useState(() => Object.fromEntries(plan.tasks.map((t) => [t.id, (t.own === false ? "keep" : "tomorrow") as "tomorrow" | "close" | "keep"])));
   const [why, setWhy] = useState<Record<string, string>>({});
-  const [outbox, setOutbox] = useState(() => Object.fromEntries(plan.outbox.map((t) => [t.id, "tomorrow" as "sent" | "tomorrow" | "keep"])));
+  const [outbox, setOutbox] = useState(() => Object.fromEntries(plan.outbox.map((t) => [t.id, (t.own === false ? "keep" : "tomorrow") as "sent" | "tomorrow" | "keep"])));
   const [cash, setCash] = useState("");
   const [comment, setComment] = useState("");
   const [note, setNote] = useState("");
@@ -60,6 +60,19 @@ export function CloseDayScreen({ plan }: { plan: PlanDTO }) {
       router.replace("/"); router.refresh();
     } catch (e) { toast.error(e); }
   });
+
+  const taskRow = (t: PlanDTO["tasks"][number]) => (
+    <li key={t.id} className="flex flex-wrap items-center gap-2 py-2.5">
+      <span className={clsx("min-w-0 flex-1 basis-48 truncate text-sm", t.overdue && "text-bad")}>{t.title}</span>
+      <select aria-label={`Что сделать: ${t.title}`} className="input w-52" value={tasks[t.id]} onChange={(e) => setTasks({ ...tasks, [t.id]: e.target.value as "tomorrow" })}>
+        <option value="tomorrow">Перенести на завтра</option><option value="close">Закрыть с причиной</option><option value="keep">Оставить как есть</option>
+      </select>
+      {tasks[t.id] === "close" && <input aria-label="Причина" placeholder="Причина" className="input w-44" value={why[t.id] ?? ""} onChange={(e) => setWhy({ ...why, [t.id]: e.target.value })} />}
+    </li>);
+  const outRow = (t: PlanDTO["outbox"][number]) => (
+    <li key={t.id} className="flex flex-wrap items-center gap-2 py-2.5"><span className="min-w-0 flex-1 basis-48 truncate text-sm">{t.title}</span>
+      <select aria-label={`Что сделать: ${t.title}`} className="input w-52" value={outbox[t.id]} onChange={(e) => setOutbox({ ...outbox, [t.id]: e.target.value as "sent" })}>
+        <option value="tomorrow">Перенести на завтра</option><option value="sent">Отметить отправленным</option><option value="keep">Оставить</option></select></li>);
 
   let n = 0;
   return (
@@ -102,25 +115,25 @@ export function CloseDayScreen({ plan }: { plan: PlanDTO }) {
         </Step>
       )}
 
-      <Step n={++n} title={`Незакрытые задачи (${plan.tasks.length})`}>
-        {plan.tasks.length === 0 ? <p className="text-sm text-muted">Открытых задач нет.</p> : (
-          <ul className="divide-y divide-line">{plan.tasks.map((t) => (
-            <li key={t.id} className="flex flex-wrap items-center gap-2 py-2.5">
-              <span className={clsx("min-w-0 flex-1 basis-48 truncate text-sm", t.overdue && "text-bad")}>{t.title}</span>
-              <select aria-label={`Что сделать: ${t.title}`} className="input w-52" value={tasks[t.id]} onChange={(e) => setTasks({ ...tasks, [t.id]: e.target.value as "tomorrow" })}>
-                <option value="tomorrow">Перенести на завтра</option><option value="close">Закрыть с причиной</option><option value="keep">Оставить как есть</option>
-              </select>
-              {tasks[t.id] === "close" && <input aria-label="Причина" placeholder="Причина" className="input w-44" value={why[t.id] ?? ""} onChange={(e) => setWhy({ ...why, [t.id]: e.target.value })} />}
-            </li>))}</ul>)}
+      <Step n={++n} title={`Ваши задачи (${plan.tasks.filter((t) => t.own !== false).length})`}>
+        {plan.tasks.filter((t) => t.own !== false).length === 0 ? <p className="text-sm text-muted">Открытых задач нет.</p> : (
+          <ul className="divide-y divide-line">{plan.tasks.filter((t) => t.own !== false).map((t) => taskRow(t))}</ul>)}
       </Step>
 
-      <Step n={++n} title={`Отправить вручную (${plan.outbox.length})`}>
-        {plan.outbox.length === 0 ? <p className="text-sm text-muted">Неотправленного нет.</p> : (
-          <ul className="divide-y divide-line">{plan.outbox.map((t) => (
-            <li key={t.id} className="flex flex-wrap items-center gap-2 py-2.5"><span className="min-w-0 flex-1 basis-48 truncate text-sm">{t.title}</span>
-              <select aria-label={`Что сделать: ${t.title}`} className="input w-52" value={outbox[t.id]} onChange={(e) => setOutbox({ ...outbox, [t.id]: e.target.value as "sent" })}>
-                <option value="tomorrow">Перенести на завтра</option><option value="sent">Отметить отправленным</option><option value="keep">Оставить</option></select></li>))}</ul>)}
+      <Step n={++n} title={`Отправить вручную — ваши (${plan.outbox.filter((t) => t.own !== false).length})`}>
+        {plan.outbox.filter((t) => t.own !== false).length === 0 ? <p className="text-sm text-muted">Неотправленного нет.</p> : (
+          <ul className="divide-y divide-line">{plan.outbox.filter((t) => t.own !== false).map((t) => outRow(t))}</ul>)}
       </Step>
+
+      {(plan.tasks.some((t) => t.own === false) || plan.outbox.some((t) => t.own === false)) && (
+        <Step n={++n} title={`Чужое или без исполнителя (${plan.tasks.filter((t) => t.own === false).length + plan.outbox.filter((t) => t.own === false).length})`}>
+          <p className="mb-2 text-sm text-muted">Остаётся как есть. Переносить на завтра стоит только то, что вы сами решили отложить.</p>
+          <ul className="divide-y divide-line">
+            {plan.tasks.filter((t) => t.own === false).map((t) => taskRow(t))}
+            {plan.outbox.filter((t) => t.own === false).map((t) => outRow(t))}
+          </ul>
+        </Step>
+      )}
 
       {polar && (
         <Step n={++n} title="Завтра">

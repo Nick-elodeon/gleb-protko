@@ -239,6 +239,13 @@ export function linkAlive(q: Pick<Quote, "validUntil" | "revokedAt">, graceDays:
   return ymd(end) >= ymd(now);
 }
 
+/** КП ждёт апрува: публичная ссылка не выдаётся и /q/ отвечает 410, пока решение не принято. */
+export async function quoteAwaitsApproval(quoteId: string): Promise<boolean> {
+  const [r] = await db().select({ id: schema.approvals.id }).from(schema.approvals)
+    .where(and(eq(schema.approvals.entityType, "quote"), eq(schema.approvals.entityId, quoteId), eq(schema.approvals.status, "pending"))).limit(1);
+  return !!r;
+}
+
 export async function quoteByToken(token: string): Promise<Quote | null> {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
   const [q] = await db().select().from(schema.quotes).where(eq(schema.quotes.token, token));

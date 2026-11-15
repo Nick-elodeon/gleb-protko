@@ -8,6 +8,7 @@ import { env } from "@/lib/env";
 import { saveConnection, graph } from "@/lib/instagram";
 import { setWebhook } from "@/lib/telegram";
 import { getBrand } from "@/lib/posts";
+import { requireStepUp } from "@/lib/auth/totp";
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const Brand = z.object({
@@ -32,6 +33,8 @@ export const POST = route(async (req: Request) => {
   const b = Body.parse(await req.json());
   if (b.section === "password") {
     const s = await requireSession("viewer");
+    // Wave 4: with 2FA on, changing the password needs a fresh code (step-up, 5 min).
+    await requireStepUp(s);
     const [u] = await db().select().from(schema.users).where(eq(schema.users.id, s.userId));
     if (!u || !(await bcrypt.compare(b.current, u.passwordHash))) throw new HttpError(400, "Текущий пароль неверный");
     const passwordHash = await hashPassword(b.password);

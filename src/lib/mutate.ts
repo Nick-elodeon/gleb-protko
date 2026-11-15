@@ -83,6 +83,11 @@ export type DomainEvents = {
   "lab.experiment.closed": { itemId: string; decision: string };
   "lab.decision.applied": { itemId: string; decision?: string };
   "lab.learning.saved": { itemId: string };
+  // ---- wave 4 (4-0 public zone, src/lib/links). Entity = the linked object (order, quote…), actor = client_link.
+  /** A client opened a link page (reloads within 10 min are not counted). `views` = counted opens so far. */
+  "link.viewed": { linkId: string; purpose: string; views: number; first: boolean };
+  /** A public POST was accepted (after link, rate limit, honeypot and zod). Packages emit their own event next to it. */
+  "link.submitted": { linkId: string | null; purpose: string | null; action: string };
 };
 export type DomainEventName = keyof DomainEvents;
 

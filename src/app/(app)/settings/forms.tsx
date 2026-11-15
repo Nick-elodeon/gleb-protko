@@ -1,11 +1,12 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useStepUp } from "@/components/security/step-up";
 
 async function post(body: unknown) {
   const r = await fetch("/api/settings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
-  return { ok: r.ok, ...j } as { ok: boolean; error?: string; username?: string };
+  return { ok: r.ok, ...j } as { ok: boolean; error?: string; username?: string; stepUp?: boolean };
 }
 
 function Status({ s }: { s: { ok: boolean; text: string } | null }) {
@@ -129,16 +130,18 @@ export function PasswordForm() {
   const [pw, setPw] = useState("");
   const [cur, setCur] = useState("");
   const [s, setS] = useState<{ ok: boolean; text: string } | null>(null);
+  const { guard, dialog } = useStepUp();
   return (
     <form className="card flex flex-wrap items-center gap-3 p-4" onSubmit={async (e) => {
       e.preventDefault();
-      const r = await post({ section: "password", current: cur, password: pw });
+      const r = await guard(() => post({ section: "password", current: cur, password: pw }), (x) => !!x.stepUp);
       setS(r.ok ? { ok: true, text: "Пароль изменён" } : { ok: false, text: r.error ?? "Минимум 10 символов" });
       if (r.ok) { setPw(""); setCur(""); }
     }}>
       <input type="password" required className="input w-56" placeholder="Текущий пароль" value={cur} onChange={(e) => setCur(e.target.value)} />
       <input type="password" minLength={10} className="input w-64" placeholder="Новый пароль (10+ символов)" value={pw} onChange={(e) => setPw(e.target.value)} />
       <button className="btn-ghost">Сменить</button><Status s={s} />
+      {dialog}
     </form>
   );
 }

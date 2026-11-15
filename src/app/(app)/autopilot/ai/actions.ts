@@ -5,13 +5,16 @@ import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { userActor } from "@/lib/mutate";
 import { setApiKey, clearApiKey, updateAiConfig, updateAgentSetting } from "@/lib/ai/config";
+import { requireStepUp, StepUpRequired } from "@/lib/auth/totp";
 
-export type SettingsResult = { ok: true; message?: string } | { ok: false; error: string };
+export type SettingsResult = { ok: true; message?: string } | { ok: false; error: string; stepUp?: boolean };
 
-async function owner() {
+async function owner(opts: { stepUp?: boolean } = {}) {
   const s = await getSession();
   if (!s) throw new Error("Войдите заново: сессия закончилась.");
   if (!can(s, "ai.settings")) throw new Error("Настройки ИИ меняет только владелец.");
+  // Wave 4: the AI key is a C4 secret — with 2FA on, replacing or removing it needs a fresh code (step-up).
+  if (opts.stepUp) await requireStepUp(s);
   return userActor(s.userId);
 }
 
@@ -21,16 +24,17 @@ async function run(fn: () => Promise<string | void>): Promise<SettingsResult> {
     revalidatePath("/autopilot/ai");
     return { ok: true, message };
   } catch (e) {
+    if (e instanceof StepUpRequired) return { ok: false, error: e.message, stepUp: true };
     return { ok: false, error: (e as Error).message || "Не получилось сохранить." };
   }
 }
 
 export async function saveKeyAction(key: string): Promise<SettingsResult> {
-  return run(async () => { const a = await owner(); const { hint } = await setApiKey(key, a); return `Ключ сохранён (…${hint})`; });
+  return run(async () => { const a = await owner({ stepUp: true }); const { hint } = await setApiKey(key, a); return `Ключ сохранён (…${hint})`; });
 }
 
 export async function clearKeyAction(): Promise<SettingsResult> {
-  return run(async () => { await clearApiKey(await owner()); return "Ключ удалён — агенты работают вручную"; });
+  return run(async () => { await clearApiKey(await owner({ stepUp: true })); return "Ключ удалён — агенты работают вручную"; });
 }
 
 export async function setPauseAction(paused: boolean): Promise<SettingsResult> {

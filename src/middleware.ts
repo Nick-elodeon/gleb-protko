@@ -1,10 +1,21 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { jwtVerify } from "jose";
+import { isLinkToken, isPublicPath, PUBLIC_PREFIX, type PublicPrefix } from "./lib/links/token";
+import { publicCsp, newNonce, PUBLIC_HEADERS } from "./lib/links/csp";
+import { goneResponse, messageHtml } from "./lib/links/gone";
 
-const PUBLIC = [/^\/login/, /^\/api\/auth\/login/, /^\/api\/telegram\/webhook/, /^\/api\/files\//, /^\/api\/assistant\/tools\//, /^\/api\/health/, /^\/q\//, /^\/api\/webhooks\//, /^\/_next\//, /^\/favicon/];
+const PUBLIC = [/^\/login/, /^\/api\/auth\/login/, /^\/api\/telegram\/webhook/, /^\/api\/files\//, /^\/api\/assistant\/tools\//, /^\/api\/health/, /^\/api\/webhooks\//, /^\/_next\//, /^\/favicon/];
 
+/**
+ * Two zones.
+ * - Public client pages and POSTs (`/q /o /measure /f /w /book /p`, wave 4): no session; strict nonce CSP, no-referrer,
+ *   noindex, no-store; a GET with a token is checked here (unknown / foreign / expired / revoked → the same 410), so the
+ *   page itself only renders valid links. Paths with tokens are never logged here.
+ * - Everything else: the panel, behind the session cookie (unchanged).
+ */
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  if (isPublicPath(pathname)) return publicZone(req);
   if (PUBLIC.some((r) => r.test(pathname))) return NextResponse.next();
   const token = req.cookies.get("psa_session")?.value;
   let ok = false;
@@ -25,7 +36,39 @@ export async function middleware(req: NextRequest) {
   return NextResponse.redirect(url);
 }
 
+/** Legacy quote link `/q/<22-char quotes.token>`: the route handler sets its own headers (inline print button). */
+const legacyQuote = (prefix: string, token: string | undefined) => prefix === "q" && !!token && !isLinkToken(token);
+
+export async function publicZone(req: NextRequest): Promise<Response> {
+  const [, prefix, token] = req.nextUrl.pathname.split("/");
+  if (legacyQuote(prefix, token)) return NextResponse.next();
+  const isGet = req.method === "GET" || req.method === "HEAD";
+  if (isGet && token) {
+    if (!isLinkToken(token)) return goneResponse();
+    try {
+      const { resolveLink } = await import("./lib/links/service");
+      const r = await resolveLink(token, { purpose: PUBLIC_PREFIX[prefix as PublicPrefix] });
+      if (!r.ok) return goneResponse();
+    } catch {
+      return new Response(messageHtml("Сервис временно недоступен", "Попробуйте открыть ссылку через минуту."), {
+        status: 503, headers: { ...PUBLIC_HEADERS, "Content-Type": "text/html; charset=utf-8", "Retry-After": "60" },
+      });
+    }
+  }
+  const nonce = newNonce();
+  const csp = publicCsp(nonce);
+  const headers = new Headers(req.headers);
+  // Next.js takes the nonce from the request CSP header and adds it to its own <script> tags.
+  headers.set("x-nonce", nonce);
+  headers.set("content-security-policy", csp);
+  const res = NextResponse.next({ request: { headers } });
+  res.headers.set("Content-Security-Policy", csp);
+  for (const [k, v] of Object.entries(PUBLIC_HEADERS)) res.headers.set(k, v);
+  return res;
+}
+
 // File uploads (`/api/entities/:type/:id/attachments`, up to 25 МБ / video 500 МБ) bypass the middleware: Next buffers a
 // request body for middleware and cuts it at 10 MB, so bigger files arrived empty («Файл не получен»). The route handler
 // checks the session itself (requireSession → 401).
-export const config = { matcher: ["/((?!_next/static|_next/image|api/entities/[^/]+/[^/]+/attachments).*)"] };
+// Node.js runtime (Next 15.5): the public gate reads `client_links` from Postgres.
+export const config = { runtime: "nodejs", matcher: ["/((?!_next/static|_next/image|api/entities/[^/]+/[^/]+/attachments).*)"] };

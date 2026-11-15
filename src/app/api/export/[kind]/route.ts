@@ -1,5 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 import { requireSession, HttpError } from "@/lib/auth";
+import { stepUpSatisfied } from "@/lib/auth/totp";
 import { route } from "@/lib/http";
 import { db, schema } from "@/lib/db";
 import { toCsv, type CsvCell } from "@/lib/csv";
@@ -12,9 +13,13 @@ const dt = (d: Date | null | undefined) => (d ? formatInTimeZone(d, TZ, "yyyy-MM
 const day = (d: Date | null | undefined) => (d ? ymd(d) : "");
 
 /** CSV export (owner only: personal data). UTF-8 with BOM and `;` so that Excel in LV/RU locale opens it correctly. */
-export const GET = route(async (_req: Request, { params }: Ctx) => {
-  await requireSession("owner");
+export const GET = route(async (req: Request, { params }: Ctx) => {
+  const s = await requireSession("owner");
   const { kind } = await params;
+  // Wave 4: with 2FA on, a data export needs a fresh code (step-up, 5 min) — the link goes through the code page.
+  if (!(await stepUpSatisfied(s))) {
+    return Response.redirect(new URL(`/settings/step-up?next=${encodeURIComponent(`/api/export/${kind}`)}`, req.url), 303);
+  }
   let headers: string[], rows: CsvCell[][];
   if (kind === "contacts") {
     const list = await db().select().from(schema.contacts).orderBy(desc(schema.contacts.createdAt));

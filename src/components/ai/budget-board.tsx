@@ -8,6 +8,7 @@ import { useToast } from "@/components/ui/toast";
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import type { AiStatus } from "@/lib/ai/config";
 import type { AgentRow, RecentRun } from "@/lib/ai/dashboard";
+import { useStepUp } from "@/components/security/step-up";
 import { saveKeyAction, clearKeyAction, setPauseAction, setBudgetAction, updateAgentAction, type SettingsResult } from "@/app/(app)/autopilot/ai/actions";
 
 const eur = (cents: number) => {
@@ -31,9 +32,11 @@ export function AiBudgetBoard({ canEdit, status, keySetAt, agents, recent }: {
   const [limit, setLimit] = useState(String(status.monthlyCents / 100));
   const [open, setOpen] = useState<string | null>(null);
 
-  function act(p: Promise<SettingsResult>, after?: () => void) {
+  const { guard, dialog: stepUpDialog } = useStepUp();
+  function act(p: Promise<SettingsResult> | (() => Promise<SettingsResult>), after?: () => void) {
     start(async () => {
-      const r = await p;
+      // A function can be re-run after step-up (2FA code) — used for the key.
+      const r = typeof p === "function" ? await guard(p, (x) => !x.ok && !!x.stepUp) : await p;
       if (r.ok) { toast.ok(r.message ?? "Сохранено"); after?.(); router.refresh(); } else toast.show({ text: r.error, tone: "bad" });
     });
   }
@@ -59,13 +62,14 @@ export function AiBudgetBoard({ canEdit, status, keySetAt, agents, recent }: {
             : "Без ключа всё работает: шаги, которые мог бы сделать ИИ, приходят людям в «Решения» с готовой формой."}
         </p>
         {canEdit && (
-          <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); act(saveKeyAction(key), () => setKey("")); }}>
+          <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); act(() => saveKeyAction(key), () => setKey("")); }}>
             <label htmlFor="ai-key" className="sr-only">Новый ключ</label>
             <input id="ai-key" type="password" autoComplete="off" spellCheck={false} className="input max-w-[420px] flex-1" placeholder="sk-ant-…" value={key} onChange={(e) => setKey(e.target.value)} />
             <button type="submit" className="btn-primary min-h-[44px]" disabled={pending || key.trim().length < 12}>{status.source === "settings" ? "Заменить ключ" : "Сохранить ключ"}</button>
-            {status.source === "settings" && <button type="button" className="btn-danger min-h-[44px]" disabled={pending} onClick={() => act(clearKeyAction())}>Удалить ключ</button>}
+            {status.source === "settings" && <button type="button" className="btn-danger min-h-[44px]" disabled={pending} onClick={() => act(() => clearKeyAction())}>Удалить ключ</button>}
           </form>
         )}
+        {stepUpDialog}
       </section>
 
       <section aria-label="Расход" className="card space-y-3 p-4">

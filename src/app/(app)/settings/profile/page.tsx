@@ -6,14 +6,17 @@ import { telegramConfigured } from "@/lib/notify/telegram";
 import { PageHeader } from "@/components/ui";
 import { PasswordForm } from "../forms";
 import { ProfileForm, TelegramLink } from "./_components/profile-form";
+import { twoFactorState } from "@/lib/auth/totp";
+import { TwoFactorSettings } from "@/components/security/two-factor";
 
 export const dynamic = "force-dynamic";
 
-/** Профиль (SPEC §3.19, 1C.3 + 1C.6): имя, язык, «Привязать Telegram», режим уведомлений, тихие часы, пароль. */
+/** Профиль (SPEC §3.19, 1C.3 + 1C.6, 4-0): имя, язык, «Привязать Telegram», режим уведомлений, тихие часы, пароль, 2FA владельца. */
 export default async function Profile() {
   const s = await getSession();
   if (!s) redirect("/login");
   const [u] = await db().select().from(schema.users).where(eq(schema.users.id, s.userId));
+  const tf = s.role === "owner" ? await twoFactorState(s.userId) : null;
   return (
     <div className="page-form space-y-6">
       <PageHeader title="Профиль" back={{ href: "/settings", label: "Настройки" }} sub={u.email} />
@@ -26,6 +29,12 @@ export default async function Profile() {
         <h2 className="h2">Пароль</h2>
         <PasswordForm />
       </section>
+      {tf && (
+        <section id="2fa" className="space-y-2">
+          <h2 className="h2">Двухфакторный вход</h2>
+          <TwoFactorSettings state={{ ...tf, enabledAt: tf.enabledAt?.toISOString() ?? null }} />
+        </section>
+      )}
     </div>
   );
 }

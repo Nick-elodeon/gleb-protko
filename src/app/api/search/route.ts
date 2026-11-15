@@ -1,3 +1,4 @@
+import { searchRefs } from "@/lib/activity/search";
 import { requireSession } from "@/lib/auth";
 import { route, json } from "@/lib/http";
 import { getScope, scopeBiz } from "@/lib/scope";
@@ -5,8 +6,10 @@ import { search } from "@/lib/crm/service";
 import { ymd, dm } from "@/lib/time";
 
 export const GET = route(async (req: Request) => {
-  await requireSession("viewer");
+  const s = await requireSession("viewer");
   const q = new URL(req.url).searchParams.get("q") ?? "";
+  // Staff search only what they may open (their tasks and orders), never the client base (D-42).
+  if (s.role === "staff") return json({ hits: (await searchRefs(s, q, 10)).map((h) => ({ kind: h.label, href: h.href, title: h.title })) });
   const r = await search(q, scopeBiz(await getScope()));
   const hits = [
     ...r.contacts.map((c) => ({ kind: "Клиент", href: `/crm/contacts/${c.id}`, title: c.name, sub: c.phone ?? (c.igUsername ? `@${c.igUsername}` : ""), biz: c.businesses.length === 1 ? c.businesses[0] : undefined })),

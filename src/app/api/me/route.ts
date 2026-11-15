@@ -29,6 +29,11 @@ export const GET = route(async () => {
 export const PATCH = route(async (req: Request) => {
   const s = await requireSession("viewer");
   const b = await parseBody(req, Body);
+  if (!Object.keys(b).length) {
+    // Nothing editable in the body (unknown keys such as `role` are stripped): no-op instead of an empty UPDATE (500).
+    const [cur] = await db().select().from(schema.users).where(eq(schema.users.id, s.userId));
+    return json({ me: view(cur) });
+  }
   const u = await withTx(async (tx) => {
     const [cur] = await tx.select().from(schema.users).where(eq(schema.users.id, s.userId));
     const [row] = await tx.update(schema.users).set(b).where(eq(schema.users.id, s.userId)).returning();

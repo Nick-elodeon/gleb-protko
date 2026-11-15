@@ -2,6 +2,8 @@ import Link from "next/link";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getScope } from "@/lib/scope";
+import { getSession } from "@/lib/auth";
+import { scopeQuery, seesMoney } from "@/lib/auth/can";
 import { ORDER_STAGES, ORDER_KIND_LABEL, ORDER_STAGE_LABEL } from "@/lib/crm/constants";
 import { agenda, dayBounds } from "@/lib/overview";
 import { fmtMoney, toCents } from "@/lib/money";
@@ -17,7 +19,10 @@ type SP = { kind?: string; week?: string; archive?: string };
 
 export default async function Orders({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  const scope = await getScope();
+  const [scope, session] = await Promise.all([getScope(), getSession()]);
+  if (!session) return null;
+  // Staff (master) see only their own orders and no amounts (D-42).
+  const money = seesMoney(session);
   if (scope === "polar") return (
     <div className="mx-auto max-w-xl py-16 text-center">
       <h1 className="h1">Заказы есть только в HomeStory</h1>
@@ -30,7 +35,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<S
   const o = schema.orders;
   const rows = await db().select({ o, name: schema.contacts.name }).from(o)
     .leftJoin(schema.contacts, eq(schema.contacts.id, o.contactId))
-    .where(and(archive ? sql`${o.stage} in ('done','cancelled')` : sql`${o.stage} <> 'cancelled'`, kind ? eq(o.kind, kind) : undefined));
+    .where(and(archive ? sql`${o.stage} in ('done','cancelled')` : sql`${o.stage} <> 'cancelled'`, kind ? eq(o.kind, kind) : undefined, scopeQuery(session, "order")));
   const now = Date.now();
   const active = archive ? "?archive=1" : week ? "?week=1" : kind ? `?kind=${kind}` : "/orders";
   const tabs = (
@@ -53,7 +58,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<S
               <li key={x.id}><Link href={`/orders/${x.id}`} className="row-link">
                 <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">№{x.number} {name ?? "Клиент удалён"}</span><span className="block truncate text-xs text-muted">{ORDER_KIND_LABEL[x.kind]} · {fmtDateTime(x.completedAt ?? x.stageChangedAt, { year: true })}</span></span>
                 <Pill tone={x.stage === "done" ? "ok" : "bad"}>{ORDER_STAGE_LABEL[x.stage]}</Pill>
-                <span className="num w-24 text-right text-sm font-semibold">{fmtMoney(toCents(x.total))}</span>
+                {money && <span className="num w-24 text-right text-sm font-semibold">{fmtMoney(toCents(x.total))}</span>}
               </Link></li>
             ))}
           </ul>
@@ -72,11 +77,12 @@ export default async function Orders({ searchParams }: { searchParams: Promise<S
       const st = ORDER_STAGES.find((s) => s.key === x.stage);
       const days = Math.floor((now - x.stageChangedAt.getTime()) / 86_400_000);
       const debt = toCents(x.total) - toCents(x.paid);
-      return { id: x.id, title: `№${x.number} ${name ?? "Клиент удалён"}`, sub: `${ORDER_KIND_LABEL[x.kind]}, ${x.address || "адрес не указан"}`, value: toCents(x.total) / 100, days,
+      return { id: x.id, title: `№${x.number} ${name ?? "Клиент удалён"}`, sub: `${ORDER_KIND_LABEL[x.kind]}, ${x.address || "адрес не указан"}`, value: money ? toCents(x.total) / 100 : 0, days,
         late: !!st?.slaDays && x.stage !== "done" && days > st.slaDays * 1.5, stage: x.stage, href: `/orders/${x.id}`, biz: "homestory" as const,
-        flag: x.stage === "done" || debt <= 0 ? undefined : x.stage === "delivery" || x.stage === "ready" ? `долг ${fmtMoney(debt)}` : undefined };
+        flag: !money || x.stage === "done" || debt <= 0 ? undefined : x.stage === "delivery" || x.stage === "ready" ? `долг ${fmtMoney(debt)}` : undefined };
     });
-  const today = (await agenda(["homestory"])).filter((a) => a.kind !== "task");
+  const mine = new Set(rows.map((r) => `/orders/${r.o.id}`));
+  const today = (await agenda(["homestory"])).filter((a) => a.kind !== "task" && (session.role !== "staff" || mine.has(a.href)));
   return (
     <div>
       {header(`${cards.filter((c) => c.stage !== "done").length} в работе${week ? " на этой неделе" : ""}`)}

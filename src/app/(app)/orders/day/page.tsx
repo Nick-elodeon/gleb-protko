@@ -7,6 +7,8 @@ import { TZ, hm, ymd } from "@/lib/time";
 import { ORDER_KIND_LABEL } from "@/lib/crm/constants";
 import { fmtMoney, toCents } from "@/lib/money";
 import { PageHeader } from "@/components/ui";
+import { getSession } from "@/lib/auth";
+import { scopeQuery, seesMoney } from "@/lib/auth/can";
 import { ContactLink, mapHref } from "@/components/ui/contact-link";
 import { PrintButton, PrintChrome } from "@/components/orders/print-button";
 
@@ -20,9 +22,12 @@ export default async function DaySheet({ searchParams }: { searchParams: Promise
   const from = fromZonedTime(`${day}T00:00:00`, TZ);
   if (Number.isNaN(from.getTime())) notFound();
   const to = fromZonedTime(`${ymd(new Date(from.getTime() + 30 * 3600_000))}T00:00:00`, TZ);
+  const session = await getSession();
+  if (!session) notFound();
+  const money = seesMoney(session);
   const o = schema.orders;
   const rows = await db().select({ o, name: schema.contacts.name, phone: schema.contacts.phone }).from(o).leftJoin(schema.contacts, eq(schema.contacts.id, o.contactId))
-    .where(and(sql`${o.stage} <> 'cancelled'`, or(and(gte(o.measureAt, from), lt(o.measureAt, to)), and(gte(o.pickupAt, from), lt(o.pickupAt, to)), and(gte(o.deliveryAt, from), lt(o.deliveryAt, to)))));
+    .where(and(sql`${o.stage} <> 'cancelled'`, or(and(gte(o.measureAt, from), lt(o.measureAt, to)), and(gte(o.pickupAt, from), lt(o.pickupAt, to)), and(gte(o.deliveryAt, from), lt(o.deliveryAt, to))), scopeQuery(session, "order")));
   const stops = rows.flatMap(({ o: x, name, phone }) => ([[x.measureAt, "Замер"], [x.pickupAt, "Забор штор"], [x.deliveryAt, "Доставка и монтаж"]] as const)
     .filter(([at]) => at && at >= from && at < to).map(([at, label]) => ({ at: at!, label, x, name: name ?? "Клиент удалён", phone })))
     .sort((a, b) => a.at.getTime() - b.at.getTime());
@@ -46,7 +51,7 @@ export default async function DaySheet({ searchParams }: { searchParams: Promise
                 <div className="mt-1 text-sm"><span className="font-semibold">{s.name}</span>{s.phone && <span className="num"> · {s.phone}</span>}</div>
                 <div className="text-sm">{s.x.address || "Адрес не указан"}</div>
                 {s.x.note && <div className="mt-1 text-sm text-muted">Заметка: {s.x.note}</div>}
-                {debt > 0 && <div className="mt-1 text-sm font-semibold text-warn">К оплате: {fmtMoney(debt, { decimals: "always" })}</div>}
+                {money && debt > 0 && <div className="mt-1 text-sm font-semibold text-warn">К оплате: {fmtMoney(debt, { decimals: "always" })}</div>}
                 <div className="mt-1 flex flex-wrap gap-x-4 print:hidden">{mapHref(s.x.address) && <ContactLink kind="map" value={s.x.address} label="На карте" />}<ContactLink kind="tel" value={s.phone} /></div>
               </li>
             );

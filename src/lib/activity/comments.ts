@@ -8,6 +8,7 @@ import { db, schema } from "../db";
 import type { Comment } from "../db/schema";
 import { sessionFromUser, HttpError, type Session } from "../auth";
 import { canOnEntity, entityDef, entityRef, isEntityType, loadEntity } from "../entities";
+import { seesMoney } from "../auth/can";
 import { emit, mutate, userActor, withTx, type Tx } from "../mutate";
 import { notify, deliver } from "../notify";
 import { fanoutComment } from "../notify/fanout";
@@ -34,6 +35,10 @@ export async function loadTarget(session: Session, e: EntityKey, action: "entity
   if (!isEntityType(e.type)) throw new NotFound("Такого типа объектов нет.");
   const row = await loadEntity(e.type, e.id);
   if (!row || !canOnEntity(session, "entity.read", e.type, row)) throw new NotFound("Объект не найден: возможно, его удалили.");
+  // A payment is money itself: its card (activity, files, comments) is not for staff (D-42).
+  if (e.type === "payment" && !seesMoney(session)) {
+    throw new NotFound("Объект не найден: возможно, его удалили.");
+  }
   if (action === "comment.create" && !canOnEntity(session, "comment.create", e.type, row)) {
     throw new HttpError(403, "Комментировать здесь могут только сотрудники с доступом к этому объекту.");
   }

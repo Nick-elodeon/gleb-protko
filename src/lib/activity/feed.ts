@@ -7,6 +7,7 @@ import { and, desc, eq, inArray, isNull, lt, notInArray, sql, type SQL } from "d
 import { db, schema } from "../db";
 import type { Session } from "../auth";
 import { canOnEntity, entityDef, entityRef, isEntityType } from "../entities";
+import { seesMoney } from "../auth/can";
 import { CHANNEL_LABEL } from "../crm/constants";
 import { loadTarget, type EntityKey } from "./comments";
 import { attachmentsByComment, toDTO } from "./files";
@@ -43,6 +44,12 @@ export async function activityFeed(session: Session, e: EntityKey, opts: FeedOpt
   const def = entityDef(e.type);
   const C = schema.comments, L = schema.auditLog, A = schema.attachments, S = schema.assets, M = schema.messages, V = schema.conversations;
   const contactId = canSeeClient(session) ? clientOf(e.type, row) : null;
+  // Money in the history (order total/paid, deal value, payment amount…) only for people who may see finances:
+  // a master on his order sees «Этап», «Срок», not «Сумма 920 € → 880 €».
+  const seeMoney = seesMoney(session);
+  const isMoney = (k: string) => def.fields[k]?.kind === "money" || /cents$/i.test(k) || /^(amount|total|paid|prepaid|price|value|debt)$/i.test(k);
+  const visibleChanges = (c: Record<string, unknown> | null | undefined) =>
+    seeMoney ? c ?? {} : Object.fromEntries(Object.entries(c ?? {}).filter(([k]) => !isMoney(k)));
 
   const want = (k: ActivityFilter) => filter === "all" || filter === k;
   const lt_ = (col: typeof C.createdAt | typeof L.createdAt | typeof A.createdAt | typeof M.createdAt): SQL | undefined => (before ? lt(col, before) : undefined);
@@ -135,7 +142,10 @@ export async function activityFeed(session: Session, e: EntityKey, opts: FeedOpt
     items.push(item);
   }
   for (const l of audits) {
-    const changes = formatChanges(l.changes ?? {}, def.fields, users, e.type);
+    const raw = visibleChanges(l.changes as Record<string, unknown> | null);
+    // An update that only touched money is hidden entirely from people without finance access.
+    if (!seeMoney && l.action === "update" && Object.keys(l.changes ?? {}).length && !Object.keys(raw).length) continue;
+    const changes = formatChanges(raw as typeof l.changes, def.fields, users, e.type);
     const auto = (AUTO_ACTORS as readonly string[]).includes(l.actorKind);
     const actor = { kind: l.actorKind as ActivityItem["actor"]["kind"], id: l.actorId, name: l.actorKind === "user" ? uname(l.actorId) : l.actorKind === "agent" ? "ИИ" : l.actorKind === "automation" ? "Автопилот" : l.actorKind === "integration" ? "Интеграция" : l.actorKind === "client_link" ? "Клиент по ссылке" : "Система" };
     if (auto) {

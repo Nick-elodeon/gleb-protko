@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { seesMoney } from "@/lib/auth/can";
 import { getSetting } from "@/lib/settings";
 import { appUrlIsLocal, createQuote, quotesOfOrder, quoteUrl } from "@/lib/quote";
 import { toCents } from "@/lib/money";
@@ -23,6 +24,8 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
     quotesOfOrder(id), getSession(), getSetting("homestory.company"), getSetting("homestory.prepayPercent"), getSetting("homestory.vat"),
     getSetting("homestory.discountPresets"), getSetting("homestory.calc"), getSetting("homestory.quoteTexts"),
   ]);
+  // A quote is prices and money: not for staff (D-42).
+  if (!seesMoney(session)) notFound();
   const canEdit = session?.role === "owner" || session?.role === "manager";
   const q = (v && UUID.test(v) ? quotes.find((x) => x.id === v) : undefined) ?? quotes[0];
   const back = { href: `/orders/${id}`, label: `Заказ №${o.number}` };

@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { seesMoney } from "@/lib/auth/can";
+import { canOnEntity } from "@/lib/entities";
 import { getSetting } from "@/lib/settings";
 import { ORDER_STAGES, ORDER_KIND_LABEL, ORDER_STAGE_LABEL } from "@/lib/crm/constants";
 import { FABRIC_STATUSES, hasAcceptedQuote } from "@/lib/orders";
@@ -38,7 +40,10 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const [o] = await db().select().from(schema.orders).where(eq(schema.orders.id, id));
   if (!o) notFound();
   const session = await getSession();
-  const tab = pickTab(sp.tab, TABS);
+  // Staff open only their own orders (404 otherwise, like the API) and see no amounts (D-42).
+  if (!session || !canOnEntity(session, "entity.read", "order", o as unknown as Record<string, unknown>)) notFound();
+  const money = seesMoney(session);
+  const tab = pickTab(sp.tab === "payment" && !money ? "overview" : sp.tab, TABS);
   const pays = await db().select().from(schema.payments).where(eq(schema.payments.orderId, id)).orderBy(desc(schema.payments.paidAt));
   const [[contact], acts, convs, users, quotes, quote, prepayPct, accepted, taskRows, [deal]] = await Promise.all([
     db().select().from(schema.contacts).where(eq(schema.contacts.id, o.contactId)),
@@ -85,9 +90,9 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
         status={<StatusPill tone={STAGE_TONE[o.stage] ?? "neutral"}>{ORDER_STAGE_LABEL[o.stage]}</StatusPill>}
         meta={<>
           <HeaderChip title="HomeStory">HS</HeaderChip>
-          <HeaderChip title="Сумма заказа">{fmtMoney(totalCents)}</HeaderChip>
-          <HeaderChip title="Оплачено">оплачено {fmtMoney(paidCents)}</HeaderChip>
-          {debt > 0 && <HeaderChip tone="warn" title="Остаток к оплате">долг {fmtMoney(debt)}</HeaderChip>}
+          {money && <HeaderChip title="Сумма заказа">{fmtMoney(totalCents)}</HeaderChip>}
+          {money && <HeaderChip title="Оплачено">оплачено {fmtMoney(paidCents)}</HeaderChip>}
+          {money && debt > 0 && <HeaderChip tone="warn" title="Остаток к оплате">долг {fmtMoney(debt)}</HeaderChip>}
           {o.assigneeId && <HeaderChip title="Ответственный">@{userName.get(o.assigneeId)}</HeaderChip>}
           {o.dueAt && <HeaderChip tone={o.dueAt < now && o.stage !== "done" ? "bad" : undefined} title="Срок готовности">до {dm(o.dueAt)}</HeaderChip>}
         </>}
@@ -103,7 +108,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
         { key: "overview", label: "Обзор" },
         { key: "measure", label: sewing ? "Замер" : "Позиции", count: o.items.length, alert: rangeWarn },
         { key: "production", label: "Производство", count: openTasks.length },
-        { key: "payment", label: sewing ? "Оплата и КП" : "Оплата", alert: debt > 0 && o.stage === "done" },
+        ...(money ? [{ key: "payment", label: sewing ? "Оплата и КП" : "Оплата", alert: debt > 0 && o.stage === "done" }] : []),
         { key: "files", label: "Файлы" },
         { key: "activity", label: "Активность" },
       ]} />
@@ -121,8 +126,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
               <div className="mb-2 flex items-center justify-between"><h2 id="key-h" className="h2">Ключевое</h2><Link href="?tab=measure" className="text-sm font-semibold text-primary">{sewing ? "Замер" : "Позиции"}</Link></div>
               <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
                 <div><dt className="text-xs text-muted">Позиций</dt><dd className="num font-semibold">{o.items.length}{o.items.length > 0 && <span className="font-normal text-muted"> · окон {o.items.reduce((s, i) => s + (i.windows || 0), 0)}</span>}</dd></div>
-                <div><dt className="text-xs text-muted">Сумма</dt><dd className="font-semibold"><Money value={totalCents / 100} />{acceptedQuote && <span className="block text-xs font-normal text-muted">из КП №{acceptedQuote.number}</span>}</dd></div>
-                <div><dt className="text-xs text-muted">Долг</dt><dd className={debt > 0 ? "font-semibold text-warn" : "font-semibold text-ok"}><Money value={Math.max(0, debt) / 100} /></dd></div>
+                {money && <div><dt className="text-xs text-muted">Сумма</dt><dd className="font-semibold"><Money value={totalCents / 100} />{acceptedQuote && <span className="block text-xs font-normal text-muted">из КП №{acceptedQuote.number}</span>}</dd></div>}
+                {money && <div><dt className="text-xs text-muted">Долг</dt><dd className={debt > 0 ? "font-semibold text-warn" : "font-semibold text-ok"}><Money value={Math.max(0, debt) / 100} /></dd></div>}
                 {sewing ? <div><dt className="text-xs text-muted">Ткань</dt><dd className="font-semibold">{fabricLabel}</dd></div>
                   : <div><dt className="text-xs text-muted">Забор</dt><dd className="font-semibold">{o.pickupAt ? fmtDateTime(o.pickupAt) : "—"}</dd></div>}
               </dl>
@@ -149,11 +154,11 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                   </div>
                 </>
               ) : <p className="text-sm text-bad">Клиент этого заказа не найден: возможно, его удалили. Заказ доступен, но связаться с клиентом из него нельзя.</p>}
-              <div className="mt-4 grid grid-cols-3 gap-2 border-t border-line pt-3 text-sm">
+              {money && <div className="mt-4 grid grid-cols-3 gap-2 border-t border-line pt-3 text-sm">
                 <div><div className="text-xs text-muted">Сумма</div><Money value={totalCents / 100} className="font-semibold" /></div>
                 <div><div className="text-xs text-muted">Оплачено</div><Money value={paidCents / 100} className="font-semibold" /></div>
                 <div><div className="text-xs text-muted">Остаток</div><Money value={debt / 100} className={debt > 0 ? "font-semibold text-warn" : "font-semibold text-ok"} /></div>
-              </div>
+              </div>}
             </div>
             <div className="card p-4">
               <OrderProps orderId={o.id} kind={o.kind} users={activeUsers} fabric={FABRIC_STATUSES.map((f) => ({ key: f.key, label: f.label }))} canEdit={canEdit}
@@ -199,7 +204,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
             <p className="mb-3 text-xs text-muted">Что забираем в чистку и по какой цене.</p>
             {canEdit ? <ItemsEditor orderId={o.id} initial={o.items} totalCents={totalCents} totalLocked={accepted} />
               : o.items.length === 0 ? <p className="text-sm text-muted">Позиции не заполнены.</p>
-              : <ul className="divide-y divide-line text-sm">{o.items.map((it, i) => <li key={i} className="py-2">{it.room}: {it.kind}{it.fabric ? `, ${it.fabric}` : ""}{it.widthCm && it.heightCm ? `, ${it.widthCm}×${it.heightCm} см` : ""}{it.price ? <> · <Money value={it.price} /></> : null}</li>)}</ul>}
+              : <ul className="divide-y divide-line text-sm">{o.items.map((it, i) => <li key={i} className="py-2">{it.room}: {it.kind}{it.fabric ? `, ${it.fabric}` : ""}{it.widthCm && it.heightCm ? `, ${it.widthCm}×${it.heightCm} см` : ""}{it.price && money ? <> · <Money value={it.price} /></> : null}</li>)}</ul>}
           </>}
         </section>
       )}
@@ -220,7 +225,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
         </div>
       )}
 
-      {tab === "payment" && (
+      {tab === "payment" && money && (
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0">{payments}</div>
           <aside className="space-y-4">

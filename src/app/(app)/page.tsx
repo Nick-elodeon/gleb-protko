@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import clsx from "clsx";
 import { and, desc, inArray } from "drizzle-orm";
@@ -31,6 +32,9 @@ const KIND_ICON = { visit: "drop", measure: "pin", pickup: "order", delivery: "o
 
 export default async function Overview() {
   const [session, scope] = await Promise.all([getSession(), getScope()]);
+  // This «Сегодня» is the owner's/manager's view (revenue, all clients, inbox). Until the per-job «Сегодня» of wave 2C,
+  // staff start on their own work instead of seeing business-wide money and client data (D-42).
+  if (session?.role === "staff") redirect(session.job === "smm" ? "/content" : "/tasks?view=mine");
   const biz = scopeBiz(scope);
   const now = new Date();
   const monthAgo = new Date(now.getTime() - 30 * 86_400_000);

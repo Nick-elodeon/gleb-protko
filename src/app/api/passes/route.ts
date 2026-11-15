@@ -4,7 +4,8 @@ import { route, json } from "@/lib/http";
 import { listPasses, sellPass, PassError } from "@/lib/crm/passes";
 
 export const GET = route(async (req: Request) => {
-  await requireSession("viewer");
+  const s = await requireSession("viewer");
+  if (s.role === "staff") throw new HttpError(403, "Абонементы вам недоступны.");
   const cid = new URL(req.url).searchParams.get("contactId") ?? undefined;
   if (cid && !/^[0-9a-f-]{36}$/i.test(cid)) throw new HttpError(400, "Неверный идентификатор клиента");
   return json({ passes: await listPasses({ contactId: cid }) });

@@ -34,18 +34,27 @@ export const POST = route(async (req: Request) => {
   if ("restore" in b) {
     const allowed = new Set((await writableIds(s, b.restore.map((x) => x.id))).map((t) => t.id));
     let done = 0;
+    const failed: { id: string; error: string }[] = [];
     await withTx(async (tx) => {
       for (const snap of b.restore) {
         if (!allowed.has(snap.id)) continue;
-        await updateTask(tx, snap.id, {
-          assigneeId: snap.assigneeId, dueAt: snap.dueAt ? new Date(snap.dueAt) : null, labels: snap.labels,
-          archivedAt: snap.archivedAt ? new Date(snap.archivedAt) : null,
-        }, actor, { auditAction: "undo" });
-        await setTaskStatus(tx, snap.id, snap.status, actor, { force: true });
-        done++;
+        try {
+          await tx.transaction(async (sp) => {
+            await updateTask(sp as never, snap.id, {
+              assigneeId: snap.assigneeId, dueAt: snap.dueAt ? new Date(snap.dueAt) : null, labels: snap.labels,
+              archivedAt: snap.archivedAt ? new Date(snap.archivedAt) : null,
+            }, actor, { auditAction: "undo" });
+            // The snapshot comes from the client: closing as «done» goes through the same checks as a normal close
+            // (required checklist items, open subtasks, review) — no `force` here.
+            await setTaskStatus(sp as never, snap.id, snap.status, actor);
+          });
+          done++;
+        } catch (e) {
+          failed.push({ id: snap.id, error: e instanceof Error ? e.message : "Не удалось вернуть" });
+        }
       }
     });
-    return json({ done });
+    return json({ done, failed });
   }
   const rows = await writableIds(s, b.ids);
   const allowed = new Set(rows.map((r) => r.id));

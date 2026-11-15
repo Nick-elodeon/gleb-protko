@@ -25,4 +25,7 @@ export async function middleware(req: NextRequest) {
   return NextResponse.redirect(url);
 }
 
-export const config = { matcher: ["/((?!_next/static|_next/image).*)"] };
+// File uploads (`/api/entities/:type/:id/attachments`, up to 25 МБ / video 500 МБ) bypass the middleware: Next buffers a
+// request body for middleware and cuts it at 10 MB, so bigger files arrived empty («Файл не получен»). The route handler
+// checks the session itself (requireSession → 401).
+export const config = { matcher: ["/((?!_next/static|_next/image|api/entities/[^/]+/[^/]+/attachments).*)"] };

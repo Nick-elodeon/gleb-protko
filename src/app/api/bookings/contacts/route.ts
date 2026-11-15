@@ -1,5 +1,5 @@
 import { and, desc, eq, ilike, or } from "drizzle-orm";
-import { requireSession } from "@/lib/auth";
+import { requireSession, HttpError } from "@/lib/auth";
 import { route, json } from "@/lib/http";
 import { db, schema } from "@/lib/db";
 import { normalizePhone } from "@/lib/crm/service";
@@ -7,7 +7,8 @@ import { usablePasses } from "@/lib/crm/passes";
 
 /** Contact lookup for the booking form: by name / phone / @instagram, with the passes they can book with. */
 export const GET = route(async (req: Request) => {
-  await requireSession("viewer");
+  const s = await requireSession("viewer");
+  if (s.role === "staff") throw new HttpError(403, "Клиентская база вам недоступна.");
   const url = new URL(req.url);
   const q = (url.searchParams.get("q") ?? "").trim().slice(0, 60);
   const id = url.searchParams.get("id");

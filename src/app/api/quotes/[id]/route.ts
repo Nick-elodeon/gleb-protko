@@ -28,7 +28,9 @@ export const PATCH = route(async (req: Request, ctx: Ctx) => {
 });
 
 export const GET = route(async (_req: Request, ctx: Ctx) => {
-  await requireSession("viewer");
+  const s = await requireSession("viewer");
+  // A quote is prices: not for staff (D-42).
+  if (s.role === "staff") throw new HttpError(403, "КП вам недоступно.");
   return json(await view(await getQuote(await idOf(ctx))));
 });
 

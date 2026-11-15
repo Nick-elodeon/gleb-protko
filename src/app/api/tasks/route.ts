@@ -7,6 +7,10 @@ import { withTx, userActor } from "@/lib/mutate";
 import { TASK_STATUSES, TASK_PRIORITIES, type Business } from "@/lib/db/schema";
 import { createTask, createFromTemplate, createTaskFromComment, createTaskForEntity, entityLink, listTasks, TASK_VIEWS, type TaskInput } from "@/lib/crm/tasks";
 import { getScope, scopeBiz } from "@/lib/scope";
+import { eq } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import { NotFound } from "@/lib/crm/errors";
+import { loadTarget } from "@/lib/activity/comments";
 import { resolveQuick } from "@/app/api/quickadd/parse/resolve";
 import { taskScope } from "./_lib";
 
@@ -51,7 +55,7 @@ export const POST = route(async (req: Request) => {
   const s = await requireSession("staff");
   const { clientKey, quick, skip, sourceCommentId, entity, templateKey, ...b } = await parseBody(req, Body);
   const actor = userActor(s.userId);
-  const r = await once(clientKey ? `task:${clientKey}` : null, async () => {
+  const r = await once(clientKey ? `task:${s.userId}:${clientKey}` : null, async () => {
     const input: Partial<TaskInput> = {
       ...b, dueAt: b.dueAt ? new Date(b.dueAt) : b.dueAt === null ? null : undefined, remindAt: b.remindAt ? new Date(b.remindAt) : null,
       business: (b.business ?? undefined) as Business | undefined,
@@ -66,6 +70,14 @@ export const POST = route(async (req: Request) => {
     }
     // A staff member creates tasks for themselves unless they name someone (D-42: they see only their own).
     if (input.assigneeId === undefined && !sourceCommentId && !templateKey) input.assigneeId = s.userId;
+    // «Задача по этому объекту»: the object must be readable by the author (404 hides other businesses / not-mine objects).
+    if (entity) await loadTarget(s, entity);
+    // «Сделать задачей» copies the comment text: only from a comment on an object the author can read.
+    if (sourceCommentId) {
+      const [c] = await db().select({ type: schema.comments.entityType, id: schema.comments.entityId }).from(schema.comments).where(eq(schema.comments.id, sourceCommentId));
+      if (!c) throw new NotFound("Комментарий не найден: возможно, его удалили.");
+      await loadTarget(s, c);
+    }
     if (input.business) assertCan(s, "entity.write", { type: "task", business: input.business, ownerIds: { createdBy: s.userId } });
     const task = await withTx(async (tx) => {
       if (sourceCommentId) return createTaskFromComment(tx, sourceCommentId, actor, input);

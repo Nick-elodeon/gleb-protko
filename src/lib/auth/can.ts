@@ -126,3 +126,11 @@ export function scopeQuery(session: Session, type: "task" | "order"): SQL | unde
   if (session.role !== "staff") return biz;
   return and(biz, eq(o.assigneeId, session.userId));
 }
+
+/**
+ * Amounts (order total/paid/debt, payments, money in the history) are hidden from staff (master, SMM): D-42 «мастер не видит
+ * деньги». Managers see the money of orders/deals they work with; the «Деньги» section itself is `nav.money` / `finance.read`.
+ */
+export function seesMoney(session: Pick<Session, "role"> | null | undefined): boolean {
+  return !!session && session.role !== "staff";
+}

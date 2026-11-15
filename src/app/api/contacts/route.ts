@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { and, desc, or, sql } from "drizzle-orm";
-import { requireSession } from "@/lib/auth";
+import { requireSession, HttpError } from "@/lib/auth";
 import { route, json, parseBody } from "@/lib/http";
 import { db, schema } from "@/lib/db";
 import { findDuplicates } from "@/lib/crm/service";
@@ -21,7 +21,9 @@ const Body = z.object({
  *   ?phone=&email=&ig= — «такой клиент уже есть?» before creating a new one.
  */
 export const GET = route(async (req: Request) => {
-  await requireSession("viewer");
+  const s = await requireSession("viewer");
+  // The client base is not for staff (masters/SMM): D-42.
+  if (s.role === "staff") throw new HttpError(403, "Клиентская база вам недоступна.");
   const u = new URL(req.url);
   const q = u.searchParams.get("q")?.trim() ?? "";
   if (q) {

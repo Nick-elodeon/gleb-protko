@@ -1,5 +1,6 @@
 /** Server side of quick add: the parser with the real team, and `#…` references resolved to a contact or an order. */
-import { eq, ilike } from "drizzle-orm";
+import { and, eq, ilike } from "drizzle-orm";
+import { scopeQuery } from "@/lib/auth/can";
 import { db, schema } from "@/lib/db";
 import type { Session } from "@/lib/auth";
 import { parseQuickAdd, type ChipKind, type QuickAddResult } from "@/lib/quickadd";
@@ -15,11 +16,14 @@ export async function resolveQuick(text: string, s: Session, opts: { skip?: Chip
   for (const ref of r.refs) {
     if (ref.kind === "number") {
       const [o] = s.businesses.includes("homestory")
-        ? await db().select({ id: schema.orders.id, contactId: schema.orders.contactId }).from(schema.orders).where(eq(schema.orders.number, ref.value)) : [];
+        ? await db().select({ id: schema.orders.id, contactId: schema.orders.contactId }).from(schema.orders).where(and(eq(schema.orders.number, ref.value), scopeQuery(s, "order"))) : [];
       if (o) {
         out.orderId ??= o.id; out.contactId ??= o.contactId ?? undefined; out.business ??= "homestory";
         out.resolved.push({ raw: ref.raw, type: "order", id: o.id, label: `Заказ №${ref.value}` });
       } else out.resolved.push({ raw: ref.raw, type: null, id: null, label: `${ref.raw} — не найден` });
+    } else if (s.role === "staff") {
+      // Staff do not read the client base: a `#Name` is not looked up (no client names leak through quick add).
+      out.resolved.push({ raw: ref.raw, type: null, id: null, label: `${ref.raw} — не найден` });
     } else {
       const q = ref.value.replace(/[%_]/g, "\\$&");
       const c = schema.contacts;

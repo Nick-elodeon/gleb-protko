@@ -9,7 +9,9 @@ import { emit } from "./events";
 import { NotFound, UserError } from "./errors";
 import { logActivity } from "./activity";
 import { createAutoTask, completeByRefKey, newLeadTask, setTaskStatus } from "./tasks";
-import { withTx, SYSTEM, type Actor } from "../mutate";
+import { withTx, SYSTEM, type Actor, type DomainEvents } from "../mutate";
+import { kickEngine } from "../engine/kick";
+import { legacySilenced } from "../engine/flags";
 import { foldWords, digitsOnly } from "./search";
 import { getSetting } from "../settings";
 
@@ -132,13 +134,25 @@ export async function ingestInbound(p: {
       slaDueAt: sql`coalesce(${cv.slaDueAt}, ${new Date(at.getTime() + SLA_MS).toISOString()}::timestamptz)`,
     },
   }).returning();
-  const [msg] = await db().insert(schema.messages).values({
-    conversationId: conv.id, direction: "in", text: p.text, attachments: p.attachments ?? [],
-    externalId: p.externalMessageId ?? null, createdAt: at, delivery: "delivered",
-  }).onConflictDoNothing().returning();
+  // The message and `conversation.message_received` commit together (wave 2A: consumers crm.new_lead, hs.lead_reply).
+  const msg = await withTx(async (tx) => {
+    const [m] = await tx.insert(schema.messages).values({
+      conversationId: conv.id, direction: "in", text: p.text, attachments: p.attachments ?? [],
+      externalId: p.externalMessageId ?? null, createdAt: at, delivery: "delivered",
+    }).onConflictDoNothing().returning();
+    if (m) {
+      await emit(tx, "conversation.message_received", {
+        // `first`: the message opened a new dialog
+        data: { conversationId: conv.id, channel: p.channel, lang: contact.language, first: !existing },
+        entity: { type: "conversation", id: conv.id }, business: p.business, actor: { kind: "integration" }, dedupeKey: `message_received:${m.id}`,
+      });
+    }
+    return m;
+  });
   await db().update(schema.contacts).set({ lastActivityAt: at }).where(eq(schema.contacts.id, contact.id));
-  // Rule «новая заявка»: first message of a new dialog gets a call-back task (rules are tuned in Settings).
-  if (!existing) await newLeadTask({ conversationId: conv.id, contactId: contact.id, contactName: contact.name, business: p.business, at }).catch((e) => console.error("[rules] new_lead", e));
+  // Rule «новая заявка»: first message of a new dialog gets a call-back task (rules are tuned in Settings). Engine: crm.new_lead.
+  if (!existing && !(await legacySilenced("new_lead"))) await newLeadTask({ conversationId: conv.id, contactId: contact.id, contactName: contact.name, business: p.business, at }).catch((e) => console.error("[rules] new_lead", e));
+  await kickEngine();
   return { duplicate: false as const, conversation: conv, message: msg, contact };
 }
 
@@ -276,12 +290,21 @@ export async function moveDeal(id: string, to: { stage?: string; status?: "open"
   const [cur] = await db().select().from(schema.deals).where(eq(schema.deals.id, id));
   if (!cur) throw new NotFound("Сделка не найдена");
   if (to.status === "lost" && !to.lostReason?.trim()) throw new UserError("Укажите причину проигрыша");
-  const [d] = await db().update(schema.deals).set({
-    ...(to.stage ? { stage: to.stage, stageChangedAt: now() } : {}),
-    ...(to.status ? { status: to.status, closedAt: to.status === "open" ? null : now(), lostReason: to.status === "lost" ? to.lostReason ?? null : null } : {}),
-  }).where(eq(schema.deals.id, id)).returning();
+  const d = await withTx(async (tx) => {
+    const [row] = await tx.update(schema.deals).set({
+      ...(to.stage ? { stage: to.stage, stageChangedAt: now() } : {}),
+      ...(to.status ? { status: to.status, closedAt: to.status === "open" ? null : now(), lostReason: to.status === "lost" ? to.lostReason ?? null : null } : {}),
+    }).where(eq(schema.deals.id, id)).returning();
+    const from = to.status && to.status !== cur.status ? cur.status : cur.stage;
+    const target = to.status && to.status !== cur.status ? to.status : row.stage;
+    if (from !== target) {
+      await emit(tx, "deal.stage_changed", { data: { from, to: target }, entity: { type: "deal", id: row.id }, business: row.business, actor: SYSTEM });
+    }
+    return row;
+  });
   const what = to.status === "won" ? "выиграна" : to.status === "lost" ? `проиграна: ${to.lostReason}` : stageLabel(d.stage, d.business);
   await logActivity(d.contactId, "deal_stage", `Сделка «${d.title}»: ${what}`, { business: d.business, ref: `deal:${d.id}`, actor });
+  await kickEngine();
   return d;
 }
 
@@ -354,10 +377,14 @@ export async function moveOrder(id: string, stage: Order["stage"], opts: { notif
   if (def && !def.kinds.includes(cur.kind)) {
     throw new UserError(`Этап «${def.label}» не подходит для заказа вида «${ORDER_KIND_LABEL[cur.kind].toLowerCase()}». Выберите другой этап.`, 422);
   }
-  const [o] = await db().update(schema.orders).set({
-    stage, stageChangedAt: now(),
-    ...(stage === "done" ? { completedAt: now() } : cur.stage === "done" ? { completedAt: null } : {}), // reopened order is not completed
-  }).where(eq(schema.orders.id, id)).returning();
+  const o = await withTx(async (tx) => {
+    const [row] = await tx.update(schema.orders).set({
+      stage, stageChangedAt: now(),
+      ...(stage === "done" ? { completedAt: now() } : cur.stage === "done" ? { completedAt: null } : {}), // reopened order is not completed
+    }).where(eq(schema.orders.id, id)).returning();
+    await emit(tx, "order.stage_changed", { data: { from: cur.stage, to: stage }, entity: { type: "order", id: row.id }, business: "homestory", actor: SYSTEM });
+    return row;
+  });
   await logActivity(o.contactId, "order_stage", `Заказ №${o.number}: ${ORDER_STAGE_LABEL[stage]}`, { business: "homestory", ref: `order:${o.id}`, actor: opts.actor });
   let sent: OrderSend | null = null;
   if (opts.notify) {
@@ -384,6 +411,7 @@ export async function moveOrder(id: string, stage: Order["stage"], opts: { notif
     }
   }
   await emit("order_stage", { orderId: o.id, contactId: o.contactId, from: cur.stage, to: stage, actor: opts.actor });
+  await kickEngine();
   return { order: o, sent };
 }
 export type OrderSend = { ok: boolean; error?: string | null; manual?: boolean; text?: string; taskId?: string | null };

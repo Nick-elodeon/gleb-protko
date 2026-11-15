@@ -261,3 +261,17 @@ registerEntity<typeof schema.assets.$inferSelect>({
   owners: (r) => ({ createdBy: r.createdBy }),
   fields: { originalName: { label: "Имя файла" }, tags: { label: "Метки", editable: true }, description: { label: "Описание" }, ...COMMON_DATES },
 });
+
+// Wave 2B: the `approval` type (SPEC §4.1). Registered here, not via an import of @/lib/approvals/entity, to avoid a
+// circular import (that file used to call registerEntity from entities.ts).
+registerEntity<typeof schema.approvals.$inferSelect>({
+  type: "approval", label: "Решение",
+  href: (id) => `/decisions?open=${id}`,
+  load: async (id) => (UUID.test(id) ? ((await db().select().from(schema.approvals).where(eq(schema.approvals.id, id)))[0] ?? null) : null),
+  business: (r) => r.business,
+  title: (r) => r.title,
+  fields: {
+    status: { label: "Статус", kind: "status" }, comment: { label: "Комментарий" }, rejectReason: { label: "Причина отказа" },
+    snoozedUntil: { label: "Отложено до", kind: "date" }, assigneeUserId: { label: "Передано", kind: "user" },
+  },
+});

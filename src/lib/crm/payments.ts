@@ -3,6 +3,7 @@ import { db, schema } from "../db";
 import type { Payment } from "../db/schema";
 import { centsToDecimal, fmtMoney, toCents } from "../money";
 import { emit } from "./events";
+import { kickEngine } from "../engine/kick";
 import { recomputeContactStats, recomputeOrderPaid } from "./stats";
 
 export class PaymentError extends Error {}
@@ -82,6 +83,10 @@ export async function recordPayment(input: RecordPaymentInput): Promise<{ paymen
       text: `${kind === "refund" ? "Возврат" : "Оплата"} ${fmtMoney(input.amountCents, { decimals: "always" })}${order ? ` по заказу №${order.number}` : ""}${payment.note ? `: ${payment.note}` : ""}`,
     });
     await tx.update(schema.contacts).set({ lastActivityAt: new Date() }).where(eq(schema.contacts.id, contactId));
+    await emit(tx, "payment.recorded", {
+      data: { amountCents: signed, orderId: payment.orderId, bookingId: payment.bookingId }, entity: { type: "payment", id: payment.id }, business,
+      actor: input.actor?.id ? { kind: "user", id: input.actor.id } : { kind: "system" }, dedupeKey: `payment.recorded:${payment.id}`,
+    });
     return { payment, duplicate: false as const };
   });
 
@@ -90,6 +95,7 @@ export async function recordPayment(input: RecordPaymentInput): Promise<{ paymen
       paymentId: result.payment.id, contactId: result.payment.contactId, orderId: result.payment.orderId,
       amountCents: signed, kind, actor: input.actor?.name,
     });
+    await kickEngine();
   }
   return result;
 }

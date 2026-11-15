@@ -1,0 +1,90 @@
+/**
+ * What each approval kind is: its label, its main button, how to fingerprint the object (stale check) and how to carry the
+ * decision out. A kind without a `run` only emits `approval.decided` (the engine or another package reacts to it).
+ */
+import { createHash } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import type { Approval } from "@/lib/db/schema";
+
+export type RunContext = { actorName: string | null; actorId: string | null; via: string | null };
+
+export type KindSpec = {
+  /** «Публикация поста» — group heading and chip. */
+  label: string;
+  /** Text of the main button («Опубликовать», «Отправить»). */
+  primary: string;
+  /** Group name in the «Решения» list. */
+  group: string;
+  /** Keys of `payload` the approver may edit before approving. */
+  editable?: string[];
+  /** Telegram may carry [Одобрить] [Отклонить] for this kind (no client texts, no money). */
+  telegramButtons?: boolean;
+  /** Fingerprint of the object now; differs from `entityVersion` → «Устарел». */
+  version?: (entityId: string) => Promise<string | null>;
+  /** Carry the decision out. Runs once, outside the decision transaction, after the batch undo window. */
+  run?: (a: Approval, ctx: RunContext) => Promise<void>;
+};
+
+const SPECS = new Map<string, KindSpec>();
+export const registerKind = (kind: string, spec: KindSpec) => void SPECS.set(kind, spec);
+export function kindSpec(kind: string): KindSpec {
+  return SPECS.get(kind) ?? { label: kind, primary: "Утвердить", group: "Прочее" };
+}
+
+export const hash = (v: unknown) => createHash("sha1").update(JSON.stringify(v)).digest("hex").slice(0, 16);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function postVersion(id: string) {
+  if (!UUID.test(id)) return null;
+  const [p] = await db().select().from(schema.posts).where(eq(schema.posts.id, id));
+  return p ? hash([p.caption, p.hashtags, p.outputAssetIds, p.coverAssetId, p.format, p.language]) : null;
+}
+async function quoteVersion(id: string) {
+  if (!UUID.test(id)) return null;
+  const [q] = await db().select().from(schema.quotes).where(eq(schema.quotes.id, id));
+  return q ? hash([q.status, q.lines, q.discountPercent, q.prepayPercent, q.language, q.validUntil, q.terms]) : null;
+}
+async function campaignVersion(id: string) {
+  if (!UUID.test(id)) return null;
+  const [c] = await db().select().from(schema.campaigns).where(eq(schema.campaigns.id, id));
+  return c ? hash([c.status, c.text, c.segment, c.channel]) : null;
+}
+
+registerKind("post.publish", {
+  label: "Публикация поста", primary: "Опубликовать", group: "Посты на публикацию", editable: ["when"], telegramButtons: true,
+  version: postVersion,
+  async run(a, ctx) {
+    if (a.entityType !== "post" || !a.entityId) return;
+    const { approvePost } = await import("@/lib/posts");
+    const p = { ...a.payload, ...(a.editedPayload ?? {}) } as { when?: string };
+    const when = p.when === "now" || p.when === "slot" ? p.when : p.when ? new Date(p.when) : "slot";
+    await approvePost(a.entityId, when, ctx.actorName ?? "approvals");
+  },
+});
+
+async function runSendQuote(a: Approval, ctx: RunContext) {
+  if (a.entityType !== "quote" || !a.entityId) return;
+  const { sendQuote } = await import("@/lib/quote");
+  await sendQuote(a.entityId, { id: ctx.actorId, name: ctx.actorName ?? undefined });
+}
+registerKind("quote.send", { label: "Отправка КП", primary: "Отправить", group: "КП и скидки", version: quoteVersion, run: runSendQuote });
+registerKind("discount", { label: "Скидка", primary: "Утвердить скидку", group: "КП и скидки", version: quoteVersion, run: runSendQuote });
+
+registerKind("campaign.send", {
+  label: "Рассылка", primary: "Отправить", group: "Рассылки", version: campaignVersion,
+  async run(a) {
+    if (a.entityType !== "campaign" || !a.entityId) return;
+    const { and, eq: e } = await import("drizzle-orm");
+    const { enqueue, Q } = await import("@/lib/queue");
+    const [row] = await db().update(schema.campaigns).set({ status: "scheduled", scheduledAt: new Date() })
+      .where(and(e(schema.campaigns.id, a.entityId), e(schema.campaigns.status, "draft"))).returning({ id: schema.campaigns.id });
+    if (row) await enqueue(Q.sendCampaign, { campaignId: row.id }, { singletonKey: `campaign:${row.id}` });
+  },
+});
+
+registerKind("expense", { label: "Расход", primary: "Утвердить расход", group: "Деньги" });
+registerKind("refund", { label: "Возврат", primary: "Одобрить возврат", group: "Деньги" });
+registerKind("rule.level_change", { label: "Предложение Автопилота", primary: "Принять", group: "Автопилот" });
+registerKind("outbox.send", { label: "Сообщение клиенту", primary: "Отправить", group: "Сообщения клиентам" });

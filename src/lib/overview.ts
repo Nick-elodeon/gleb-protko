@@ -91,38 +91,48 @@ export async function overdueTasks(biz: Business[], limit = 5): Promise<{ items:
 }
 
 /**
- * Owner KPIs for a period, per business.
+ * Выручка бизнеса за период (центы) и визиты Polar. Единственное место, где считается «получено»:
+ * KPI за 30 дней, «Деньги сегодня» и сводки берут цифры отсюда (SPEC §3.1: цифры сводки = цифры панели).
  * Выручка = деньги по журналу платежей (кассовый метод, по дате платежа, без отменённых; возвраты вычитаются).
  * Polar дополнительно: посещённые записи Altegio, по которым нет ни одного платежа (чтобы не считать дважды).
- * Значения отдаются в евро (число), внутри считаются в центах.
+ */
+export async function bizRevenue(b: Business, from: Date, to: Date): Promise<{ cents: number; visits?: number; firstVisits?: number }> {
+  const p = schema.payments;
+  const [pay] = await db().select({ s: sql<string>`coalesce(sum(${p.amount}), 0)::text` }).from(p)
+    .where(and(eq(p.business, b), gte(p.paidAt, from), lt(p.paidAt, to), sql`${p.voidedAt} is null`));
+  const payCents = toCents(pay.s);
+  if (b !== "polar") return { cents: payCents };
+  const bk = schema.bookings;
+  const [v] = await db().select({
+    n, first: sql<number>`count(*) filter (where ${bk.isFirstVisit})::int`,
+    // Altegio-записи без платежа: сумма из Altegio; записи с платежом уже учтены в payCents
+    sum: sql<string>`coalesce(sum(${bk.amount}) filter (where ${bk.origin} = 'altegio' and not exists (select 1 from payments pp where pp.booking_id = bookings.id and pp.voided_at is null)), 0)::text`,
+  }).from(bk).where(and(gte(bk.startsAt, from), lt(bk.startsAt, to), eq(bk.status, "attended")));
+  return { cents: payCents + toCents(v.sum), visits: v.n, firstVisits: v.first };
+}
+
+/**
+ * Owner KPIs for a period, per business. Значения отдаются в евро (число), внутри считаются в центах (`bizRevenue`).
  */
 export async function kpis(biz: Business[], from: Date, to: Date) {
   const out: Record<Business, { revenue: number; leads: number; won: number; visits?: number; firstVisits?: number; ordersInWork?: number; spend: number; adLeads: number }> = {
     polar: { revenue: 0, leads: 0, won: 0, spend: 0, adLeads: 0 }, homestory: { revenue: 0, leads: 0, won: 0, spend: 0, adLeads: 0 },
   };
   const fromDay = ymd(from), toDay = ymd(to);
-  const p = schema.payments;
   for (const b of biz) {
-    const [[leads], [won], [ads], [pay]] = await Promise.all([
+    const [[leads], [won], [ads], rev] = await Promise.all([
       db().select({ n }).from(schema.deals).where(and(eq(schema.deals.business, b), gte(schema.deals.createdAt, from), lt(schema.deals.createdAt, to))),
       db().select({ n }).from(schema.deals).where(and(eq(schema.deals.business, b), eq(schema.deals.status, "won"), gte(schema.deals.closedAt, from), lt(schema.deals.closedAt, to))),
       db().select({ s: sql<number>`coalesce(sum(${schema.adInsightsDaily.spend}),0)::float`, l: sql<number>`coalesce(sum(${schema.adInsightsDaily.leads}),0)::int` }).from(schema.adInsightsDaily)
         .where(and(eq(schema.adInsightsDaily.business, b), gte(schema.adInsightsDaily.day, fromDay), lt(schema.adInsightsDaily.day, toDay))),
-      db().select({ s: sql<string>`coalesce(sum(${p.amount}), 0)::text` }).from(p).where(and(eq(p.business, b), gte(p.paidAt, from), lt(p.paidAt, to), sql`${p.voidedAt} is null`)),
+      bizRevenue(b, from, to),
     ]);
     out[b].leads = leads.n; out[b].won = won.n; out[b].spend = ads.s; out[b].adLeads = ads.l;
-    const payCents = toCents(pay.s);
-    if (b === "polar") {
-      const bk = schema.bookings;
-      const [v] = await db().select({
-        n, first: sql<number>`count(*) filter (where ${bk.isFirstVisit})::int`,
-        // Altegio-записи без платежа: сумма из Altegio; записи с платежом уже учтены в payCents
-        sum: sql<string>`coalesce(sum(${bk.amount}) filter (where ${bk.origin} = 'altegio' and not exists (select 1 from payments pp where pp.booking_id = bookings.id and pp.voided_at is null)), 0)::text`,
-      }).from(bk).where(and(gte(bk.startsAt, from), lt(bk.startsAt, to), eq(bk.status, "attended")));
-      out.polar.visits = v.n; out.polar.firstVisits = v.first; out.polar.revenue = (payCents + toCents(v.sum)) / 100;
-    } else {
+    out[b].revenue = rev.cents / 100;
+    if (b === "polar") { out.polar.visits = rev.visits; out.polar.firstVisits = rev.firstVisits; }
+    else {
       const [inWork] = await db().select({ n }).from(schema.orders).where(sql`${schema.orders.stage} not in ('done','cancelled')`);
-      out.homestory.revenue = payCents / 100; out.homestory.ordersInWork = inWork.n;
+      out.homestory.ordersInWork = inWork.n;
     }
   }
   return out;

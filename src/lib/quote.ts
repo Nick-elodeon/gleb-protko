@@ -11,6 +11,8 @@ import { getSetting } from "./settings";
 import { centsToDecimal, fmtMoney, quoteTotals, toCents, type Totals } from "./money";
 import { addRigaDays, ymd } from "./time";
 import { emit } from "./crm/events";
+import { withTx, userActor } from "./mutate";
+import { kickEngine } from "./engine/kick";
 import { logActivity } from "./crm/service";
 import { linesFromItems } from "./pricing";
 import { env } from "./env";
@@ -133,9 +135,21 @@ export async function sendQuote(id: string, actor?: { id?: string | null; name?:
   if (q.status !== "draft") return { quote: q, already: true };
   const t = await computeTotals(q);
   if (q.lines.length === 0 || t.total <= 0) throw new HttpError(422, "Добавьте в КП хотя бы одну позицию с ценой больше нуля");
-  const [r] = await db().update(schema.quotes).set({ status: "sent", sentAt: new Date(), revokedAt: null, vat: q.vat ?? (await vatSettings()) })
-    .where(and(eq(schema.quotes.id, id), eq(schema.quotes.status, "draft"))).returning();
+  const vat = q.vat ?? (await vatSettings());
+  // The status change and `quote.sent` commit together (transactional outbox): the engine never misses a sent quote.
+  const r = await withTx(async (tx) => {
+    const [row] = await tx.update(schema.quotes).set({ status: "sent", sentAt: new Date(), revokedAt: null, vat })
+      .where(and(eq(schema.quotes.id, id), eq(schema.quotes.status, "draft"))).returning();
+    if (row) {
+      await emit(tx, "quote.sent", {
+        data: { quoteId: row.id, version: row.version }, entity: { type: "quote", id: row.id }, business: "homestory",
+        actor: userActor(actor?.id), dedupeKey: `quote.sent:${row.id}`,
+      });
+    }
+    return row;
+  });
   if (!r) return { quote: await getQuote(id), already: true };
+  await kickEngine();
   await activity(r, `КП №${r.number} отправлено клиенту на ${fmtMoney(t.total, { decimals: "always" })}`, actor?.name);
   const o = r.orderId ? await loadOrder(r.orderId) : null;
   await emit("quote_sent", { quoteId: r.id, orderId: r.orderId, dealId: r.dealId, contactId: o?.contactId ?? null, actor: actor?.name });

@@ -8,10 +8,21 @@ import type { PolarResource, PolarService } from "../settings-defaults";
 import { TZ, addRigaDays, parseRigaLocal, ymd } from "../time";
 import { fmtMoney, centsToDecimal, toCents } from "../money";
 import { emit } from "./events";
+import { withTx, SYSTEM, type Actor, type Tx, type DomainEvents } from "../mutate";
+import { kickEngine } from "../engine/kick";
 import { recordPayment, type PaymentMethod } from "./payments";
 import { recomputeContactStats, type Exec } from "./stats";
 import { assertPassUsable, listPasses, PassError, withPassLock } from "./passes";
 import { findOrCreateContact, normalizePhone } from "./service";
+
+type BookingEventName = "booking.created" | "booking.moved" | "booking.cancelled" | "booking.attended" | "booking.no_show";
+const bookingActor = (a?: { id?: string | null } | null): Actor => (a?.id ? { kind: "user", id: a.id } : SYSTEM);
+
+/** Write a booking event in the caller's transaction (wave 2A: transactional outbox for the engine rules). */
+async function emitBooking<N extends BookingEventName>(tx: Tx, name: N, b: Pick<Booking, "id" | "startsAt">, data: DomainEvents[N], actor?: { id?: string | null } | null, dedupeKey?: string) {
+  await emit(tx, name, { data, entity: { type: "booking", id: b.id }, business: "polar", actor: bookingActor(actor), dedupeKey } as never);
+}
+
 
 export class BookingError extends Error {
   status: number;
@@ -212,7 +223,12 @@ export async function createManualBooking(input: CreateBookingInput): Promise<Cr
     .where(and(eq(schema.bookings.contactId, contactId), inArray(schema.bookings.status, ["attended"])));
   const price = svc.price ? Math.round(svc.price * 100) : 0;
   const m: BookingMeta = { payMode: input.payMode, note: input.note?.trim() || undefined, expectCents: input.payMode === "onsite" ? price * guests : undefined }; // за всех гостей, как и bookings.amount
-  const insertBooking = async (ex: Exec) => (await ex.insert(schema.bookings).values({
+  const insertBooking = async (ex: Exec) => {
+    const row = await insertRow(ex);
+    if (row) await emitBooking(ex as Tx, "booking.created", row, { origin: "manual" }, input.actor, `booking.created:${row.id}`);
+    return row;
+  };
+  const insertRow = async (ex: Exec) => (await ex.insert(schema.bookings).values({
     id, startsAt: input.startsAt, endsAt, serviceTitle: svc.name, serviceKey: svc.key, resourceKey, guests, status: "booked",
     amount: centsToDecimal(input.payMode === "pass" ? 0 : price * guests), source: "manual", contactId, passId: input.payMode === "pass" ? input.passId! : null,
     origin: "manual", createdBy: input.actor?.id ?? null, isFirstVisit: prior.n === 0, raw: m as Record<string, unknown>,
@@ -223,7 +239,7 @@ export async function createManualBooking(input: CreateBookingInput): Promise<Cr
       await assertPassUsable(input.passId!, contactId, input.startsAt, undefined, tx).catch((e) => { if (e instanceof PassError) throw new BookingError(e.message); throw e; });
       return insertBooking(tx);
     })
-    : await insertBooking(db());
+    : await withTx((tx) => insertBooking(tx));
   if (!booking) return { booking: (await db().select().from(schema.bookings).where(eq(schema.bookings.id, id)))[0], warnings: [], duplicate: true };
 
   await db().insert(schema.activities).values({
@@ -238,6 +254,7 @@ export async function createManualBooking(input: CreateBookingInput): Promise<Cr
     });
   }
   await emit("booking_created", { bookingId: id, contactId, origin: "manual", actor: input.actor?.name });
+  await kickEngine();
   return { booking, warnings, duplicate: false };
 }
 
@@ -260,6 +277,12 @@ async function load(id: string): Promise<Booking> {
 
 /** Visit/status actions on a manual booking. Altegio bookings are owned by the sync and are read-only here. */
 export async function bookingAction(id: string, act: BookingAction, actor?: { id?: string | null; name?: string }): Promise<ActionResult> {
+  const r = await bookingActionTx(id, act, actor);
+  await kickEngine(); // after every transaction of the action committed
+  return r;
+}
+
+async function bookingActionTx(id: string, act: BookingAction, actor?: { id?: string | null; name?: string }): Promise<ActionResult> {
   const b = await load(id);
   if (b.origin !== "manual") throw new BookingError("Эта запись пришла из Altegio: статус меняется там и подтянется при синхронизации.", 409);
   const notes: string[] = [];
@@ -272,9 +295,21 @@ export async function bookingAction(id: string, act: BookingAction, actor?: { id
   };
   const label = `${b.serviceTitle}, ${fmtWhen(b.startsAt)}`;
   const m = meta(b);
-  const setStatus = async (status: string, extra: Partial<Booking> = {}, ex: Exec = db()) => {
-    const [u] = await ex.update(schema.bookings).set({ status, ...extra }).where(eq(schema.bookings.id, id)).returning();
-    return u;
+  /** Status change + its event in one transaction (`ex` = the pass-lock transaction when there is one). */
+  const setStatus = async (status: string, extra: Partial<Booking> = {}, ex?: Exec) => {
+    const run = async (tx: Tx) => {
+      const [u] = await tx.update(schema.bookings).set({ status, ...extra }).where(eq(schema.bookings.id, id)).returning();
+      if (u) {
+        if (status === "attended") await emitBooking(tx, "booking.attended", u, { passId: u.passId }, actor);
+        else if (status === "no_show") await emitBooking(tx, "booking.no_show", u, {}, actor);
+        else if (status === "cancelled") await emitBooking(tx, "booking.cancelled", u, { origin: "manual" }, actor);
+        else if (status === "booked" && extra.startsAt && extra.startsAt.getTime() !== b.startsAt.getTime()) {
+          await emitBooking(tx, "booking.moved", u, { origin: "manual" }, actor, `booking.moved:${id}:${u.startsAt.toISOString()}`);
+        }
+      }
+      return u;
+    };
+    return ex ? run(ex as Tx) : withTx(run);
   };
 
   switch (act.action) {

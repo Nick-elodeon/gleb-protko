@@ -7,6 +7,7 @@ export * from "./crm";
 export * from "./tasks";
 export * from "./activity";
 export * from "./engine";
+export * from "./approvals";
 export * from "./ai";
 export * from "./lab";
 export * from "./content";

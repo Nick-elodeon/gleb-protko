@@ -12,10 +12,14 @@ import { syncInstagramInsights, syncMetaAds, syncAltegio, refreshIgToken } from 
 import { weeklyReport } from "@/lib/reports";
 import { sendCampaign } from "@/lib/crm/service";
 import { runAutomations, inSendingHours, ensureDefaultAutomations } from "@/lib/crm/automations";
+import { isOutboundPaused } from "@/lib/autopilot/pause";
 import { fromZonedTime } from "date-fns-tz";
 import { ymd } from "@/lib/time";
 import * as tgm from "@/lib/telegram";
 import { flushDeferred } from "@/lib/notify/telegram";
+import { botTick, weeklyTick } from "@/lib/tgpult";
+import { sweepApprovals } from "@/lib/approvals";
+import { drainEngine, runSweeps, ensureEngineRules, engineReady, POLL_MS } from "@/lib/engine";
 
 /**
  * Background worker: AI generation, rendering, ffmpeg, publishing, syncs and
@@ -61,6 +65,29 @@ async function recoverStuck() {
   if (stuck.length || gen.length) console.log(`[worker] recovered publishing=${stuck.length} generating=${gen.length}`);
 }
 
+/**
+ * Engine loops (wave 2A): the dispatcher polls `domain_events` every 2 s (skip locked, so several workers are safe), the
+ * collectors run every minute. Each loop is single-flight: a slow round never overlaps the next one.
+ */
+function startEngine() {
+  let dispatching = false, sweeping = false;
+  const dispatch = async () => {
+    if (dispatching) return;
+    dispatching = true;
+    try { const r = await drainEngine({ maxRounds: 10 }); if (r.failed) console.warn("[engine] failed events", r.failed); }
+    catch (e) { console.error("[engine] dispatch", e); }
+    finally { dispatching = false; }
+  };
+  const sweep = async () => {
+    if (sweeping) return;
+    sweeping = true;
+    try { await runSweeps(new Date()); } catch (e) { console.error("[engine] sweeps", e); } finally { sweeping = false; }
+  };
+  setInterval(dispatch, POLL_MS).unref();
+  setInterval(sweep, 60_000).unref();
+  void sweep();
+}
+
 /** 09:00 Riga on the next allowed day. */
 function nextSendingWindow() {
   const now = new Date();
@@ -73,6 +100,11 @@ async function main() {
   useWorkerBoss();
   const b = await boss();
   await ensureDefaultAutomations();
+  if (await engineReady()) {
+    const seeded = await ensureEngineRules();
+    if (seeded) console.log(`[engine] seeded ${seeded} rules (legacy rules start with engine = false)`);
+    startEngine();
+  } else console.warn("[engine] automation_rules missing (migration 0006 not applied): engine is off, legacy rules run");
   const tz = env().TZ_BUSINESS;
   console.log("[worker] started", integrationStatus());
 
@@ -116,7 +148,7 @@ async function main() {
   // CRM: mailings and automations
   await b.work<{ campaignId: string }>(Q.sendCampaign, { localConcurrency: 1 }, async (jobs: Job<{ campaignId: string }>[]) => {
     for (const j of jobs) {
-      if (!inSendingHours()) { await enqueue(Q.sendCampaign, j.data, { startAfter: nextSendingWindow(), singletonKey: `campaign:${j.data.campaignId}:defer` }); continue; }
+      if (!inSendingHours() || (await isOutboundPaused())) { await enqueue(Q.sendCampaign, j.data, { startAfter: nextSendingWindow(), singletonKey: `campaign:${j.data.campaignId}:defer` }); continue; }
       const c = await sendCampaign(j.data.campaignId, "рассылка");
       console.log("[campaign]", c.name, c.stats);
     }
@@ -135,6 +167,20 @@ async function main() {
     if (r.sent || r.digests) console.log("[notify] flushed", r);
   });
   await b.schedule(Q.flushNotifications, "*/15 * * * *", null, { tz });
+
+  // Wave 2: Telegram pult (digests 08:00 / 19:00, weekly on Monday, «Закрыть день») and the approvals sweep.
+  // `@/lib/tgpult` wires the ports on import (2B approvals, 2C digest and pause), so the worker needs no extra setup.
+  await b.work(Q.botTick, async () => {
+    const r = await botTick();
+    const weekly = await weeklyTick();
+    if (r.daily || r.evening || weekly || r.closeDay) console.log("[pult] sent", { ...r, weekly });
+  });
+  await b.schedule(Q.botTick, "*/10 * * * *", null, { tz });
+  await b.work(Q.sweepApprovals, async () => {
+    const r = await sweepApprovals();
+    if (r.expired || r.settled || r.failed) console.log("[approvals] sweep", r);
+  });
+  await b.schedule(Q.sweepApprovals, "* * * * *", null, { tz });
 
   await b.schedule(Q.syncInsights, "15 */6 * * *", null, { tz });
   await b.schedule(Q.syncAds, "30 6 * * *", null, { tz });

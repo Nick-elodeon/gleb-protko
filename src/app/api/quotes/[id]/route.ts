@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { requireSession, HttpError } from "@/lib/auth";
 import { route, json } from "@/lib/http";
+import { gateQuoteSend } from "@/lib/approvals";
 import { acceptQuote, appUrlIsLocal, computeTotals, declineQuote, getQuote, newVersion, quoteUrl, reissueLink, revokeLink, sendQuote, updateDraft } from "@/lib/quote";
 
 const UUID = z.string().uuid();
@@ -42,7 +43,12 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
   const id = await idOf(ctx);
   const actor = { id: s.userId, name: s.name };
   switch (action) {
-    case "send": { const r = await sendQuote(id, actor); return json({ ...(await view(r.quote)), already: r.already }); }
+    case "send": {
+      // 2B: above the threshold (amount or discount) and the sender cannot approve → «Отправить на утверждение».
+      const gate = await gateQuoteSend(s, id);
+      if (gate) return json({ ...(await view(await getQuote(id))), already: false, pendingApproval: { id: gate.id, kind: gate.kind, message: "КП отправлено на утверждение: после решения оно уйдёт клиенту." } });
+      const r = await sendQuote(id, actor); return json({ ...(await view(r.quote)), already: r.already });
+    }
     case "accept": { const r = await acceptQuote(id, actor); return json({ ...(await view(r.quote)), orderTotalCents: r.totals.total, prepayCents: r.totals.prepay }); }
     case "decline": return json(await view(await declineQuote(id, actor)));
     case "new_version": return json(await view(await newVersion(id, actor)), 201);

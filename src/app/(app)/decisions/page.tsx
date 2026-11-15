@@ -7,12 +7,24 @@ import { PageHeader, Tabs } from "@/components/ui";
 import { EmptyState } from "@/components/ui/empty-state";
 import { OutboxCard } from "@/components/tasks/outbox";
 import { NotificationRow, ReviewRow, type RowItem } from "./_components/items";
+import { sweepApprovals, getApprovalPolicy, kindSpec, KNOWN_KINDS, openBatches, approvalViews, type ApprovalView } from "@/lib/approvals";
+import { db, schema } from "@/lib/db";
+import { eq } from "drizzle-orm";
+import { ApprovalsBoard } from "@/components/approvals/board";
+import { FailureRow } from "@/components/approvals/failures";
+import { PolicyForm } from "@/components/approvals/policy-form";
 
 export const dynamic = "force-dynamic";
 
-type SP = { tab?: string; kind?: string; task?: string };
-const TABS: DecisionTab[] = ["mine", "mentions", "all", "resolved"];
-const KIND_LABEL: Record<string, string> = { outbox: "Отправить вручную", review: "Проверить задачу", mention: "Упоминания", assignment: "Назначения" };
+type SP = { tab?: string; kind?: string; task?: string; open?: string };
+const TABS: DecisionTab[] = ["mine", "mentions", "all", "resolved", "expired"];
+const FEED_KINDS: Record<string, string> = { outbox: "Отправить вручную", review: "Проверить задачу", mention: "Упоминания", assignment: "Назначения", approval: "Апрувы", failure: "Сбои автоматики" };
+/** A feed kind, or an approval kind such as `post.publish` (the old «Согласование постов» redirects there). */
+const kindLabel = (k: string | undefined): string | null => {
+  if (!k) return null;
+  if (FEED_KINDS[k]) return FEED_KINDS[k];
+  return (KNOWN_KINDS as readonly string[]).includes(k) ? kindSpec(k).label : null;
+};
 
 const row = (i: DecisionItem): RowItem => ({
   id: i.id, kind: i.kind, title: i.title, body: i.body, at: i.at.toISOString(), href: i.href, actorName: i.actorName,
@@ -27,7 +39,8 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
   if (!session) redirect("/login");
   const tab: DecisionTab = (TABS as string[]).includes(sp.tab ?? "") ? (sp.tab as DecisionTab) : "mine";
   const scope = await getScope();
-  const filters = { kind: sp.kind && KIND_LABEL[sp.kind] ? sp.kind : undefined, business: scope === "all" ? undefined : scope };
+  const filters = { kind: kindLabel(sp.kind) ? sp.kind : undefined, business: scope === "all" ? undefined : scope };
+  await sweepApprovals().catch(() => undefined); // expire what ran out, carry out batches whose undo window passed
   const [items, counts] = await Promise.all([decisionsFeed(session, tab, filters), decisionsTabCounts(session, { business: filters.business })]);
   const now = new Date();
   const q = (t: DecisionTab) => `?tab=${t}${filters.kind ? `&kind=${filters.kind}` : ""}`;
@@ -35,7 +48,19 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
   const reviews = items.filter((i) => i.kind === "review");
   const mentions = items.filter((i) => i.kind === "mention" || i.kind === "assignment");
   const info = items.filter((i) => i.kind === "info");
+  const approvals = items.filter((i) => i.kind === "approval" && i.approval).map((i) => i.approval!);
+  const failures = items.filter((i) => i.kind === "failure" && i.failure);
   const hl = sp.task ?? null;
+  const owner = session.role === "owner";
+  // A notification can point at an approval that is already decided: still open it in the panel.
+  let extra: ApprovalView | null = null;
+  if (sp.open && /^[0-9a-f-]{36}$/i.test(sp.open) && !approvals.some((a) => a.id === sp.open)) {
+    const [row] = await db().select().from(schema.approvals).where(eq(schema.approvals.id, sp.open));
+    if (row && (!row.business || session.businesses.includes(row.business))) extra = (await approvalViews(session, [row]))[0] ?? null;
+  }
+  const batches = tab === "mine" ? (await openBatches(session)).map((b) => ({ batchKey: b.batchKey, count: b.count, undoUntil: b.undoUntil.toISOString() })) : [];
+  const policy = owner && tab === "mine" ? await getApprovalPolicy() : null;
+  const team = policy ? await db().select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(eq(schema.users.active, true)) : [];
 
   const section = (title: string, n: number, body: React.ReactNode, hint?: string) => n > 0 && (
     <section className="space-y-2">
@@ -47,16 +72,17 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title="Решения" sub="Всё, что ждёт вашего решения: отправить вручную, проверить задачу, ответить на упоминание." />
+      <PageHeader title="Решения" sub="Всё, что ждёт вашего решения: утвердить, отправить вручную, проверить задачу, ответить на упоминание." />
       <Tabs active={q(tab)} items={[
         { href: q("mine"), label: "Ждут меня", count: counts.mine },
         { href: q("mentions"), label: "Упоминания и назначения", count: counts.mentions },
         { href: q("all"), label: "Все" },
         { href: q("resolved"), label: "Решено" },
+        { href: q("expired"), label: "Истекло" },
       ]} />
       {filters.kind && (
         <p className="mb-4 flex flex-wrap items-center gap-2 text-sm">
-          <span className="rounded-full bg-stone-2 px-2.5 py-1 font-medium">Тип: {KIND_LABEL[filters.kind]}</span>
+          <span className="rounded-full bg-stone-2 px-2.5 py-1 font-medium">Тип: {kindLabel(filters.kind)}</span>
           <a href={`?tab=${tab}`} className="font-semibold text-primary hover:underline">Показать все типы</a>
         </p>
       )}
@@ -65,13 +91,21 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
           ? <EmptyState type="first" title="Пока ничего не решено" text="Здесь 30 дней истории: что отправлено, проверено и отмечено." />
           : filters.kind
             ? <EmptyState type="filtered" text="Других решений этого типа нет." action={<a className="btn-ghost min-h-[44px]" href={`?tab=${tab}`}>Все типы</a>} />
-            : <EmptyState type="done" title="Всё решено ✓" text={tab === "mentions" ? "Новых упоминаний и назначений нет." : "Сюда попадут сообщения для ручной отправки, задачи на проверку и упоминания."} />
+            : tab === "expired" ? <EmptyState type="done" title="Ничего не истекло" text="Решения, которые никто не принял вовремя, появятся здесь с причиной. Они не выполняются." />
+              : <EmptyState type="done" title="Всё решено ✓" text={tab === "mentions" ? "Новых упоминаний и назначений нет." : "Следующее: сводка завтра в 08:00."} />
+      ) : tab === "expired" ? (
+        <ApprovalsBoard items={approvals} mode="expired" owner={owner} extra={extra} />
       ) : tab === "resolved" ? (
-        <ul className="card divide-y divide-line">{items.map((i) => i.kind === "outbox"
+        <div className="space-y-6">
+        {approvals.length > 0 && <ApprovalsBoard items={approvals} mode="decided" owner={owner} extra={extra} />}
+        <ul className="card divide-y divide-line">{items.filter((i) => i.kind !== "approval").map((i) => i.kind === "outbox"
           ? <li key={i.id} className="flex flex-wrap items-baseline gap-x-3 px-4 py-3 text-sm"><span className="font-medium">Отправлено: {i.title}</span><span className="text-xs text-muted">{i.resolvedAt ? dm(i.resolvedAt, true) : ""}</span></li>
           : <NotificationRow key={i.id} it={row(i)} resolved />)}</ul>
+        </div>
       ) : (
         <div className="space-y-6">
+          {section("Сбои автоматики (только вам)", failures.length, <ul className="card divide-y divide-line">{failures.map((i) => <FailureRow key={i.id} it={{ id: i.id, title: i.title, body: i.failure!.body, at: i.at.toISOString(), href: i.href, retry: i.failure!.retry, source: i.failure!.source }} />)}</ul>)}
+          {(approvals.length > 0 || batches.length > 0 || extra) && <ApprovalsBoard items={approvals} mode="pending" owner={owner} openBatches={batches} extra={extra} />}
           {section("Отправить вручную (канал не подключён)", outbox.length, (
             <ul className="space-y-3">
               {outbox.map((i) => (
@@ -88,6 +122,7 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
           {section("Для сведения", info.length, <ul className="card divide-y divide-line">{info.map((i) => <NotificationRow key={i.id} it={row(i)} />)}</ul>)}
         </div>
       )}
+      {policy && <div className="mt-8"><PolicyForm policy={policy} users={team} /></div>}
     </div>
   );
 }

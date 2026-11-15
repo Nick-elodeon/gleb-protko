@@ -134,7 +134,10 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
   };
   const doSend = async () => {
     const r = await act("send");
-    if (r) { setSent({ url: String(r.url) }); router.refresh(); }
+    if (!r) return;
+    const pa = r.pendingApproval as { message?: string } | undefined;
+    if (pa) { setSendOpen(false); toast.show({ text: pa.message ?? "КП отправлено на утверждение: после решения оно уйдёт клиенту.", tone: "info" }); router.refresh(); return; }
+    setSent({ url: String(r.url) }); router.refresh();
   };
   const copy = async (text: string, what = "Ссылка скопирована") => {
     try { await navigator.clipboard.writeText(text); toast.ok(what); } catch { toast.show({ text: "Браузер не дал доступ к буферу: выделите ссылку и скопируйте вручную.", tone: "bad" }); }

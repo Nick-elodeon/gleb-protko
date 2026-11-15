@@ -12,6 +12,8 @@ import { BookingCard } from "@/components/bookings/booking-card";
 import { DayPicker } from "@/components/bookings/day-picker";
 import { NewBookingButton } from "@/components/bookings/new-booking-button";
 import { BookingSheet } from "@/components/bookings/booking-sheet";
+import { listPasses } from "@/lib/crm/passes";
+import { WritePassesButton } from "@/components/today/actions";
 import type { BookingCardData } from "@/components/bookings/types";
 
 export const dynamic = "force-dynamic";
@@ -28,10 +30,12 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
   const day = sp.d && /^\d{4}-\d{2}-\d{2}$/.test(sp.d) && !Number.isNaN(Date.parse(sp.d)) ? sp.d : linked ? ymd(linked.at) : today;
   const { from } = dayRange(day);
   const shift = (n: number) => ymd(addRigaDays(from, n));
-  const [{ rows, cfg }, week, lapsed, load, [synced]] = await Promise.all([
+  const [{ rows, cfg }, week, lapsed, load, [synced], allPasses] = await Promise.all([
     bookingsForDay(day), weekStats(), lapsedGuests(8), slotLoad(dayRange(today).from, 7),
     db().select({ at: sql<Date | null>`max(${schema.bookings.syncedAt})` }).from(schema.bookings).where(sql`${schema.bookings.origin} = 'altegio'`),
+    listPasses({ limit: 300 }),
   ]);
+  const ending = allPasses.filter((p) => p.status === "ending");
   const altegio = integrationStatus().altegio;
   const cards: (BookingCardData & { resourceKey: string })[] = rows.map((r) => ({
     id: r.id, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), status: r.status, origin: r.origin, serviceTitle: r.serviceTitle, resourceKey: r.resourceKey,
@@ -115,6 +119,14 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
                 })}
               </div>
             </div>
+          </section>
+          <section aria-labelledby="ending-h">
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2 id="ending-h" className="text-lg font-semibold">Абонементы на грани</h2>{ending.length > 0 && <WritePassesButton className="btn-primary min-h-[44px]" />}</div>
+            {ending.length === 0 ? <div className="card px-4 py-5 text-sm text-muted">Ни один абонемент не заканчивается.</div> : (
+              <ul className="card divide-y divide-line">{ending.map((p) => <li key={p.id}><Link href={`/crm/contacts/${p.contactId}`} className="row-link">
+                <span className="flex-1 truncate text-sm font-medium">{p.contactName ?? p.title}</span><span className="num text-xs text-muted">{p.remaining != null ? `осталось ${p.remaining}` : p.title}{p.daysLeft != null ? `, ${p.daysLeft} дн.` : ""}</span>
+              </Link></li>)}</ul>
+            )}
           </section>
           <section>
             <div className="mb-3 flex items-baseline justify-between"><h2 className="text-lg font-semibold">Давно не были</h2><Link href="/campaigns/new?preset=winback" className="text-sm font-semibold text-primary">Рассылка</Link></div>

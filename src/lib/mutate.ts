@@ -57,7 +57,23 @@ export type DomainEvents = {
   "booking.attended": { passId?: string | null };
   "booking.no_show": Record<string, never>;
   "debt.reminder_requested": { orderId: string; text?: string };
-  "conversation.message_received": { conversationId: string; channel: string; lang?: string };
+  "conversation.message_received": { conversationId: string; channel: string; lang?: string; first?: boolean };
+  // ---- wave 2 (2A sweeps / engine, 2B approvals)
+  /** sweep: −1 h before due_at or at remind_at */
+  "task.due_soon": { dueAt: string | null; remindAt?: string | null };
+  /** sweep: due_at passed; `escalate` = +24 h (owner) */
+  "task.overdue": { hoursOverdue: number; escalate?: boolean };
+  /** sweep: SLA 100 % (level 1) / 200 % (level 2) */
+  "conversation.sla_breached": { minutes: number; level: 1 | 2 };
+  "deal.stale": { days: number };
+  "booking.upcoming": { startsAt: string };
+  "pass.expiring": { remaining: number | null; endsAt: string | null };
+  "contact.inactive": { days: number };
+  "automation.run_failed": { ruleKey: string; runId: string; error: string };
+  "event.dispatch_failed": { eventId: number; name: string; error: string };
+  "approval.requested": { risk?: string; amountCents?: number | null; [k: string]: unknown };
+  "approval.decided": { decision: string; via?: string; batchKey?: string; [k: string]: unknown };
+  "approval.expired": Record<string, unknown>;
 };
 export type DomainEventName = keyof DomainEvents;
 

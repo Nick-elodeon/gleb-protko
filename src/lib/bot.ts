@@ -5,6 +5,7 @@ import { enqueue, Q } from "./queue";
 import * as tgm from "./telegram";
 import { ingestBuffer } from "./assets";
 import { transcribe } from "./stt";
+import { integrationStatus } from "./env";
 import { createPost, approvePost, rejectPost, logEvent, FORMAT_LABEL, getPost, isLocked } from "./posts";
 import { runAssistant, userForChat } from "./assistant";
 import { weeklyReport } from "./reports";
@@ -13,22 +14,13 @@ import { sessionFromUser } from "./auth";
 import { consumeLinkCode } from "./notify/link";
 import { telegramTransport } from "./notify/telegram";
 import { runNotificationAction, type NotificationAction } from "./decisions/actions";
+import * as pult from "./tgpult";
+import "./tgpult/wiring";
+import { say as pultSay } from "./tgpult/io";
+import { download as pultDownload } from "./tgpult/io";
+import { MAX_BOT_DOWNLOAD, type TgFile, type TgUpdate } from "./tgpult/types";
 
-type TgFile = { file_id: string; file_size?: number; mime_type?: string; file_name?: string };
-type TgMessage = {
-  message_id: number; chat: { id: number }; from?: { first_name?: string };
-  /** A reply to a bot message: a reply to a notification becomes a comment (1C.4). */
-  reply_to_message?: { message_id: number };
-  text?: string; caption?: string; media_group_id?: string;
-  photo?: TgFile[]; video?: TgFile; document?: TgFile; voice?: TgFile; audio?: TgFile; video_note?: TgFile;
-};
-export type TgUpdate = {
-  update_id: number;
-  message?: TgMessage;
-  callback_query?: { id: string; data?: string; message?: { chat: { id: number }; message_id: number } };
-};
-
-const MAX_BOT_DOWNLOAD = 20 * 1024 * 1024;
+export type { TgUpdate } from "./tgpult/types";
 
 async function session(chatId: string) {
   const [s] = await db().select().from(schema.telegramSessions).where(eq(schema.telegramSessions.chatId, chatId));
@@ -41,11 +33,11 @@ async function saveSession(chatId: string, patch: Partial<typeof schema.telegram
   await db().update(schema.telegramSessions).set({ ...patch, updatedAt: new Date() }).where(eq(schema.telegramSessions.chatId, chatId));
 }
 
-export function formatKeyboard(): tgm.Keyboard {
+export function formatKeyboard(withAttach = false): tgm.Keyboard {
   return [
     [{ text: "🇱🇻 Сторис", callback_data: "fmt:story:lv" }, { text: "🇱🇻 Пост", callback_data: "fmt:post:lv" }, { text: "🇱🇻 Карусель", callback_data: "fmt:carousel:lv" }, { text: "🇱🇻 Reels", callback_data: "fmt:reel:lv" }],
     [{ text: "🇷🇺 Сторис", callback_data: "fmt:story:ru" }, { text: "🇷🇺 Пост", callback_data: "fmt:post:ru" }, { text: "🇷🇺 Карусель", callback_data: "fmt:carousel:ru" }, { text: "🇷🇺 Reels", callback_data: "fmt:reel:ru" }],
-    [{ text: "🗑 Сбросить материалы", callback_data: "clear" }],
+    [{ text: "🗑 Сбросить материалы", callback_data: "clear" }, ...(withAttach ? [{ text: "📎 К объекту", callback_data: "tf:ask" }] : [])],
   ];
 }
 
@@ -55,6 +47,8 @@ const HELP = [
   "• Голосовое без материалов — команда «Джарвису»: «сколько записей на этой неделе?», «сделай сторис из последних 3 фото про утренний лёд».",
   "• Видео больше 20 МБ загружай через сайт: /upload",
   "• /plan — что запланировано, /report — отчёт за неделю, /stats — цифры за 7 дней.",
+  "• Задача одной строкой, текстом или голосом: «Анне: позвонить Иванову завтра до 12».",
+  "• «Отпуск с 20 по 27, Анна до 100 €» — черновик паузы и делегата.",
 ].join("\n");
 
 // ------------------------------------------------------------------ personal bot (wave 1C): link, notifications, replies
@@ -65,6 +59,7 @@ const STAFF_HELP = [
   "Сюда приходят ваши назначения, упоминания и задачи на проверку.",
   "• Кнопки под уведомлением: «Готово», «Завтра», «Принять», «✓ Видел».",
   "• Ответьте на уведомление текстом — ответ станет комментарием в карточке.",
+  "• Задача одной строкой, текстом или голосом: «Позвонить Иванову завтра до 12». Фото или файл — выберите, к чему прикрепить.",
 ].join("\n");
 
 async function say(chatId: string, html: string) {
@@ -87,6 +82,8 @@ async function linkChat(chatId: string, code: string) {
 }
 
 const CALLBACK_ACTIONS: NotificationAction[] = ["done", "tomorrow", "accept", "return", "seen", "resolve"];
+/** Buttons handled by the pult: «Сделать вручную» under a failure alert, «Одобрить / Отклонить» under an approval request (2B). */
+const PULT_NOTIFICATION_ACTIONS = ["manual", "ok", "no"];
 
 /** Button under a personal notification: `n:<notificationId>:<action>`. Rights are checked by can() inside the action. */
 async function handleNotificationCallback(q: NonNullable<TgUpdate["callback_query"]>, id: string, action: string) {
@@ -95,6 +92,11 @@ async function handleNotificationCallback(q: NonNullable<TgUpdate["callback_quer
   const answer = (text?: string) => t?.answer(q.id, text).catch(() => undefined);
   const user = chatId ? await linkedUser(chatId) : null;
   if (!user) return void await answer("Привяжите Telegram в Профиле");
+  if (PULT_NOTIFICATION_ACTIONS.includes(action)) {
+    const session = await sessionFromUser(user);
+    if (action === "manual") return void await pult.handleManualTakeover(q, chatId, user, session, id);
+    return void await pult.handleApprovalNotification(q, chatId, user, session, id, action as "ok" | "no");
+  }
   if (!(CALLBACK_ACTIONS as string[]).includes(action)) return void await answer();
   if (action === "return") {
     await answer("Ответьте на сообщение: что исправить");
@@ -145,9 +147,49 @@ export async function handleUpdate(u: TgUpdate) {
   if (linked && m.reply_to_message && replyText && !replyText.startsWith("/")) {
     if (await handleReply(chatId, linked, m.reply_to_message.message_id, replyText)) return;
   }
-  // The content studio and Jarvis stay for the owner, SMM and the allow-list; other staff get the short help.
-  if (!tgm.allowedChat(chatId) && linked && linked.role !== "owner" && linked.job !== "smm") return void await say(chatId, STAFF_HELP);
+  // The content studio and Jarvis stay for the owner, SMM and the allow-list; other staff use the pult only (tasks, files).
+  const studio = tgm.allowedChat(chatId) || (!!linked && (linked.role === "owner" || linked.job === "smm"));
   const user = linked ?? await userForChat(chatId);
+  const psession = linked ? await sessionFromUser(linked) : null;
+
+  // ---- the next text of a started dialog: a search phrase for «К чему?», a corrected vacation
+  const typed = (m.text ?? "").trim();
+  if (psession && typed && !typed.startsWith("/")) {
+    if (await pult.handleSearchText(chatId, psession, typed)) return;
+    if (await pult.handleVacationText(chatId, psession, typed)) return;
+  }
+
+  // ---- photo / document → «К чему?» (studio keeps its flow for pictures and video, and can still attach them)
+  const files = pult.describeFiles(m);
+  if (files.length && linked && psession) {
+    const forStudio = studio && files.every((f) => /^(image|video)\//.test(f.mime));
+    if (!forStudio) return void await pult.askTarget(chatId, linked, psession, files, m.caption ?? "", m.media_group_id ?? null);
+    await pult.rememberForStudio(chatId, files, m.caption ?? "", m.media_group_id ?? null);
+  }
+
+  // ---- voice → text (the same path as typing)
+  let text = m.text?.trim() ?? "";
+  const voice = m.voice ?? m.audio;
+  let viaVoice = false;
+  if (voice) {
+    if (!integrationStatus().stt) return void await pultSay(chatId, "Распознавание голоса не подключено, пришлите текстом.");
+    if ((voice.file_size ?? 0) > MAX_BOT_DOWNLOAD) return void await pultSay(chatId, "Голосовое слишком длинное.");
+    const { buf, path } = await pultDownload(voice.file_id);
+    const t = await transcribe(buf, path.split("/").pop() ?? "voice.ogg", voice.mime_type ?? "audio/ogg").catch((e) => {
+      console.error(e); return null;
+    });
+    if (!t) return void await pultSay(chatId, "Не удалось распознать голосовое, пришлите текстом.");
+    text = t;
+    viaVoice = true;
+    await pultSay(chatId, `🎙 <i>${tgm.escapeHtml(t.slice(0, 500))}</i>`);
+  }
+
+  // ---- other staff: a task from one line, otherwise the short help
+  if (!studio) {
+    if (!text || !linked || !psession) return void (text && await say(chatId, STAFF_HELP));
+    if (!text.startsWith("/") && await pult.handleQuickText({ chatId, user: linked, session: psession, text, via: viaVoice ? "voice" : "text" })) return;
+    return void await say(chatId, STAFF_HELP);
+  }
   const s = await session(chatId);
 
   // ---- media
@@ -191,23 +233,9 @@ export async function handleUpdate(u: TgUpdate) {
       await db().update(t).set({ lastMediaGroupId: null }).where(eq(t.chatId, chatId));
     }
     if (ids.length && firstOfGroup) {
-      await tgm.sendText(chatId, "Получил ✅ Можешь дописать или наговорить, о чём контент, и выбери формат:", formatKeyboard());
+      await tgm.sendText(chatId, "Получил ✅ Можешь дописать или наговорить, о чём контент, и выбери формат:", formatKeyboard(Boolean(linked)));
     }
     return;
-  }
-
-  // ---- voice → text
-  let text = m.text?.trim() ?? "";
-  const voice = m.voice ?? m.audio;
-  if (voice) {
-    if ((voice.file_size ?? 0) > MAX_BOT_DOWNLOAD) { await tgm.sendText(chatId, "Голосовое слишком длинное."); return; }
-    const { buf, path } = await tgm.downloadFile(voice.file_id);
-    const t = await transcribe(buf, path.split("/").pop() ?? "voice.ogg", voice.mime_type ?? "audio/ogg").catch((e) => {
-      console.error(e); return null;
-    });
-    if (!t) { await tgm.sendText(chatId, "Не смог распознать голосовое (STT не настроен). Напиши текстом."); return; }
-    text = t;
-    await tgm.sendText(chatId, `🎙 <i>${tgm.escapeHtml(t.slice(0, 500))}</i>`);
   }
   if (!text) return;
 
@@ -235,6 +263,9 @@ export async function handleUpdate(u: TgUpdate) {
     return void await tgm.sendText(chatId, "Записал бриф. Выбери формат:", formatKeyboard());
   }
 
+  // ---- a task in one line (the same parser as the web), otherwise Jarvis
+  if (linked && psession && !text.startsWith("/") && await pult.handleQuickText({ chatId, user: linked, session: psession, text, via: viaVoice ? "voice" : "text" })) return;
+
   // ---- otherwise: Jarvis
   if (!env().ANTHROPIC_API_KEY) return void await tgm.sendText(chatId, "AI не подключён (ANTHROPIC_API_KEY).");
   const answer = await runAssistant(text, { chatId, userId: user?.id });
@@ -245,6 +276,9 @@ async function handleCallback(q: NonNullable<TgUpdate["callback_query"]>) {
   const chatId = String(q.message?.chat.id ?? "");
   const [action, a1, a2] = (q.data ?? "").split(":");
   if (action === "n" && a1) return handleNotificationCallback(q, a1, a2 ?? "");
+  if (chatId && (pult.PULT_PREFIXES as readonly string[]).includes(action)) {
+    if (await pult.handlePultCallback(q, chatId, await linkedUser(chatId))) return;
+  }
   if (!chatId || !tgm.allowedChat(chatId)) return void await tgm.answerCallback(q.id, "Нет доступа");
   const user = await userForChat(chatId);
   const actor = user?.name || "telegram";

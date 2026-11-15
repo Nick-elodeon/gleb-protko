@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { and, eq, inArray } from "drizzle-orm";
 import { requireSession, HttpError } from "@/lib/auth";
+import { gateCampaignSend } from "@/lib/approvals";
 import { route, json, parseBody, uuidParam } from "@/lib/http";
 import { enqueue, Q } from "@/lib/queue";
 import { db, schema } from "@/lib/db";
@@ -19,7 +20,7 @@ async function load(id: string) {
 
 /** Send a draft now (worker), or `{ action: "prepare" }` — prepare it for manual sending when no channel is connected. */
 export const POST = route(async (req: Request, { params }: Ctx) => {
-  await requireSession("owner");
+  const session = await requireSession("owner");
   const id = uuidParam((await params).id, "Рассылка");
   const raw = await req.text();
   const { action } = raw.trim() ? await parseBody(new Request(req.url, { method: "POST", body: raw }), z.object({ action: z.enum(["send", "prepare"]).default("send") })) : { action: "send" as const };
@@ -32,6 +33,11 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   }
   if (!channelConfigured(c.business, c.channel)) {
     throw new HttpError(409, "Канал не подключён: автоматически отправить нельзя. Подготовьте рассылку вручную: получите список с готовыми ссылками WhatsApp.");
+  }
+  // 2B: a sender who cannot approve asks instead (the approved send runs the same update below).
+  if (c.status === "draft") {
+    const gate = await gateCampaignSend(session, id);
+    if (gate) return json({ ok: true, pendingApproval: { id: gate.id, kind: gate.kind, message: "Рассылка отправлена на утверждение." } });
   }
   const [row] = await db().update(schema.campaigns).set({ status: "scheduled", scheduledAt: new Date() })
     .where(and(eq(schema.campaigns.id, id), eq(schema.campaigns.status, "draft"))).returning();

@@ -1,0 +1,74 @@
+import { z } from "zod";
+import { requireSession, HttpError } from "@/lib/auth";
+import { route, json, parseBody, uuidParam } from "@/lib/http";
+import { userActor, withTx } from "@/lib/mutate";
+import { deliverMany } from "@/lib/notify";
+import {
+  approvalViews, cancelApproval, decide, handOverApproval, handoverCandidates, redoApproval, retryApproval, snoozeApproval,
+} from "@/lib/approvals";
+import { db, schema } from "@/lib/db";
+import { eq } from "drizzle-orm";
+
+type Ctx = { params: Promise<{ id: string; action: string }> };
+
+const Decide = z.object({
+  decision: z.enum(["approve", "reject"]), editedPayload: z.record(z.string(), z.unknown()).optional(),
+  comment: z.string().max(2000).optional(), reason: z.string().max(500).optional(), via: z.enum(["web", "telegram"]).optional(),
+});
+const Snooze = z.object({ preset: z.enum(["tomorrow", "monday"]).optional(), until: z.string().datetime({ offset: true }).optional() }).refine((v) => v.preset || v.until, "Выберите, до когда отложить");
+const Handover = z.object({ userId: z.string().uuid() });
+
+async function viewOf(s: Awaited<ReturnType<typeof requireSession>>, id: string) {
+  const [a] = await db().select().from(schema.approvals).where(eq(schema.approvals.id, id));
+  return a ? (await approvalViews(s, [a]))[0] : null;
+}
+
+/** POST /api/approvals/:id/(decide|snooze|handover|redo|retry|cancel) */
+export const POST = route(async (req: Request, { params }: Ctx) => {
+  const s = await requireSession("viewer");
+  const p = await params;
+  const id = uuidParam(p.id, "Решение");
+  const actor = userActor(s.userId);
+  switch (p.action) {
+    case "decide": {
+      const b = await parseBody(req, Decide);
+      const r = await decide(s, id, b.decision, { comment: b.comment, reason: b.reason, editedPayload: b.editedPayload, via: b.via });
+      if (r.outcome === "expired") throw new HttpError(409, "Срок вышел: решение перенесено в «Истекло», ничего не выполнено.");
+      if (r.outcome === "stale") throw new HttpError(409, "Объект изменился после запроса. Нажмите «Переделать»: карточка обновится по свежим данным.");
+      const failed = r.settled === "failed";
+      const message = b.decision === "reject" ? "Отклонено" : failed ? "Утверждено, но выполнить не удалось: см. «Сбои автоматики»" : "Утверждено";
+      return json({ ok: !failed, outcome: r.outcome, settled: r.settled, message, approval: await viewOf(s, id) });
+    }
+    case "snooze": {
+      const b = await parseBody(req, Snooze);
+      await withTx((tx) => snoozeApproval(tx, id, b.preset ?? { until: new Date(b.until!) }, actor));
+      return json({ ok: true, message: "Отложено" });
+    }
+    case "handover": {
+      const b = await parseBody(req, Handover);
+      const r = await withTx((tx) => handOverApproval(tx, id, b.userId, actor));
+      await deliverMany(r.notificationIds);
+      return json({ ok: true, message: "Передано" });
+    }
+    case "redo": {
+      const r = await withTx((tx) => redoApproval(tx, id, actor));
+      await deliverMany(r.notificationIds);
+      return json({ ok: true, id: r.id, message: "Карточка обновлена по свежим данным" });
+    }
+    case "retry": {
+      if (s.role !== "owner") throw new HttpError(403, "Повторить может владелец.");
+      const r = await retryApproval(id);
+      return json({ ok: r === "done", settled: r, message: r === "done" ? "Выполнено" : "Снова не получилось: смотрите причину в карточке" });
+    }
+    case "cancel": {
+      await withTx((tx) => cancelApproval(tx, id, actor));
+      return json({ ok: true, message: "Запрос отозван" });
+    }
+    case "candidates": {
+      const [a] = await db().select().from(schema.approvals).where(eq(schema.approvals.id, id));
+      return json({ items: a ? await handoverCandidates(a, s.userId) : [] });
+    }
+    default:
+      throw new HttpError(404, "Неизвестное действие");
+  }
+});

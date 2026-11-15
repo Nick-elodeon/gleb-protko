@@ -8,6 +8,8 @@ import { fmtMoney, sumCents } from "@/lib/money";
 import { fmtDateTime } from "@/components/ui/datetime";
 import { PageHeader, Empty, Pill } from "@/components/ui";
 import { DebtReminder } from "@/components/finance/debt-reminder";
+import { RemindDebtsButton } from "@/components/today/actions";
+import { remindableDebts } from "@/lib/today/owner";
 import { PayButton } from "@/components/orders/pay-sheet";
 import { PhoneCollapse } from "@/components/ui/phone-collapse";
 import type { Business } from "@/lib/db/schema";
@@ -43,6 +45,7 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
   const lateTotal = sumCents(debtRows.filter((d) => d.late).map((d) => d.debtCents));
   const byMethod = totalsByMethod(shown);
   const isOwner = session.role === "owner";
+  const remindable = isOwner ? (await remindableDebts(debtRows, new Date())).length : 0;
   const canPay = session.role === "owner" || session.role === "manager";
   const exportBiz = biz ? `&business=${biz}` : "";
   return (
@@ -58,6 +61,12 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
       {biz !== "polar" && (
         <section aria-labelledby="debt-h" id="debts">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2 id="debt-h" className="text-lg font-semibold">Должны нам</h2>{isOwner && debtRows.length > 0 && <a className="text-sm font-semibold text-primary" href="/api/finance/export?kind=debts">Скачать список должников (CSV)</a>}</div>
+          {debtRows.length > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-white px-4 py-3 text-[15px]" data-debts-strip>
+              <span>Должны: <b>{eur(sumCents(debtRows.map((d) => d.debtCents)))}</b> · заказов: <b>{debtRows.length}</b></span>
+              {isOwner && remindable > 0 && <RemindDebtsButton n={remindable} className="btn-primary ml-auto" />}
+            </div>
+          )}
           {sp.pay === "1" && debtRows.length > 0 && <p className="mb-3 rounded-xl border border-primary/30 bg-primary/[0.05] px-4 py-3 text-sm">Выберите заказ, по которому пришла оплата, и нажмите «Принять оплату». Заказа нет в списке: откройте его в разделе «Заказы».</p>}
           {debtRows.length === 0 ? <Empty title="Долгов нет" text="Все заказы с суммой оплачены полностью." /> : (
             <ul className="card divide-y divide-line">

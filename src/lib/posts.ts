@@ -13,6 +13,7 @@ import * as ig from "./instagram";
 import * as tgm from "./telegram";
 import { templateById } from "@/templates";
 import type { Brand, Business, Frame, Post, Lang, VideoOptions } from "./db/schema";
+import { ensurePostApproval, closePostApproval } from "./approvals/posts";
 
 // ------------------------------------------------------------------ brand
 
@@ -193,6 +194,7 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean } 
 
   if (!outputs.length) throw new Error("Нечего публиковать: нет кадров");
   await update(postId, { outputAssetIds: outputs, coverAssetId, status: "ready" });
+  await ensurePostApproval(postId); // 2B: «Решения» → kind post.publish
   await logEvent(postId, "rendered", `Файлов: ${outputs.length}`);
   if (opts.sendPreview !== false && post.telegramChatId) await sendPreview(postId, post.telegramChatId);
 }
@@ -231,6 +233,7 @@ export async function sendPreview(postId: string, chatId: string) {
   }
   const msg = await tgm.sendText(chatId, text, approvalKeyboard(postId));
   await update(postId, { status: "pending_approval", telegramChatId: chatId, telegramMessageId: msg.message_id });
+  await ensurePostApproval(postId);
   await logEvent(postId, "preview_sent", "Telegram");
 }
 
@@ -273,12 +276,14 @@ export async function approvePost(postId: string, when: "now" | "slot" | Date, a
   await update(postId, { status: future ? "scheduled" : "approved", scheduledAt: at, error: null });
   await enqueue(Q.publishPost, { postId }, { startAfter: future ? at : undefined, singletonKey: `publish:${postId}:${at.toISOString()}` });
   await logEvent(postId, future ? "scheduled" : "approved", at.toISOString(), actor);
+  await closePostApproval(postId, "approved", { name: actor, via: /telegram|tg/i.test(actor) ? "telegram" : "web" });
   return { at, future };
 }
 
 export async function rejectPost(postId: string, actor = "owner") {
   await update(postId, { status: "rejected" });
   await logEvent(postId, "rejected", "", actor);
+  await closePostApproval(postId, "rejected", { name: actor, via: /telegram|tg/i.test(actor) ? "telegram" : "web" });
 }
 
 // ------------------------------------------------------------------ publish

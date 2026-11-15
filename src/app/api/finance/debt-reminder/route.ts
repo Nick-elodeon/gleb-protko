@@ -6,6 +6,10 @@ import { db, schema } from "@/lib/db";
 import { emit } from "@/lib/crm/events";
 import { debtReminderRefKey, registerRules } from "@/lib/crm/rules";
 import { toCents } from "@/lib/money";
+import { withTx, userActor } from "@/lib/mutate";
+import { ymd } from "@/lib/time";
+import { kickEngine } from "@/lib/engine/kick";
+import { engineOwns } from "@/lib/engine/flags";
 
 const Body = z.object({ orderId: z.string().uuid(), text: z.string().trim().max(2000).optional() });
 
@@ -20,9 +24,19 @@ export const POST = route(async (req: Request) => {
   const refKey = debtReminderRefKey(o.id);
   const find = async () => (await db().select({ id: schema.tasks.id }).from(schema.tasks).where(eq(schema.tasks.refKey, refKey)))[0];
   if (await find()) return json({ taskId: (await find())!.id, duplicate: true });
+  // Wave 2A: the request is an event (transactional outbox); the legacy bus runs in parallel until money.debt_reminder is switched.
+  await withTx((tx) => emit(tx, "debt.reminder_requested", {
+    data: { orderId: o.id, text: b.text || undefined }, entity: { type: "order", id: o.id }, business: "homestory",
+    actor: userActor(s.userId), dedupeKey: `debt.reminder_requested:${o.id}:${ymd(new Date())}`,
+  }));
   registerRules();
   await emit("debt_reminder", { orderId: o.id, contactId: o.contactId, amountCents: debt, text: b.text || undefined, actor: s.name });
-  const t = await find();
+  await kickEngine();
+  let t = await find();
+  // The engine owns the rule and runs in the worker (polls every 2 s): wait a few seconds for the task.
+  if (!t && (await engineOwns("money.debt_reminder"))) {
+    for (let i = 0; i < 40 && !t; i++) { await new Promise((r) => setTimeout(r, 200)); t = await find(); }
+  }
   if (!t) throw new HttpError(500, "Не удалось создать задачу. Попробуйте ещё раз.");
   return json({ taskId: t.id, duplicate: false });
 });

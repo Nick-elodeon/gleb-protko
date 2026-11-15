@@ -1,4 +1,5 @@
 import { and, eq, gte, lt, sql } from "drizzle-orm";
+import { isOutboundPaused } from "../autopilot/pause";
 import { db, schema } from "../db";
 import type { Automation, Business, Contact } from "../db/schema";
 import { ensureConversation, preferredConversation, sendMessage, logActivity } from "./service";
@@ -8,6 +9,7 @@ import { channelConfigured } from "./channels";
 import { createAutoTask, inWindow } from "./tasks";
 import { registerRules } from "./rules";
 import { fmt } from "../format";
+import { legacySilenced, type LegacyKey } from "../engine/flags";
 
 export const DEFAULT_AUTOMATIONS: Omit<typeof schema.automations.$inferInsert, "id">[] = [
   { business: "polar", key: "reminder_24h", name: "Напоминание о визите", trigger: "booking_before", param: "24", channel: "whatsapp",
@@ -25,7 +27,7 @@ export const DEFAULT_AUTOMATIONS: Omit<typeof schema.automations.$inferInsert, "
 const DEFAULT_BOOKING_URL = "https://prc.altegio.me/company/1359921/personal/select-services";
 
 /** Booking link of Polar: from the brand kit (Settings), with the old constant only as a fallback. */
-async function bookingUrl() {
+export async function bookingUrl() {
   const [b] = await db().select({ url: schema.brand.bookingUrl }).from(schema.brand).limit(1);
   return b?.url || DEFAULT_BOOKING_URL;
 }
@@ -44,7 +46,12 @@ export function inSendingHours(d = new Date()) {
 
 const CONSENT: Record<string, string | undefined> = { whatsapp: "whatsapp", email: "email", telegram: "telegram", sms: "sms" };
 
-type Delivery = "sent" | "task" | false;
+export type Delivery = "sent" | "task" | false;
+/**
+ * How to deliver (engine levels): `auto` — send when the channel is connected, otherwise «Отправить вручную» (legacy behaviour,
+ * level 4); `task` — always a «Отправить вручную» task with the ready text (levels 2–3); `remind` — a task without text (level 1).
+ */
+export type DeliverMode = "auto" | "task" | "remind";
 
 /** Can this contact be reached on the channel at all (phone for WhatsApp, address for email, ...)? */
 function hasAddress(c: Contact, channel: Automation["channel"]) {
@@ -57,19 +64,21 @@ function hasAddress(c: Contact, channel: Automation["channel"]) {
  *  - channel NOT connected: no send attempt, no failed message and no empty dialog; instead one «К отправке» task with the ready
  *    text (refKey = ref), so ten runs in a row still give exactly one task per (automation, object).
  */
-async function deliver(a: Automation, contact: Contact, ref: string, vars: Record<string, string>, marketing: boolean): Promise<Delivery> {
+export async function deliver(a: Automation, contact: Contact, ref: string, vars: Record<string, string>, marketing: boolean, mode: DeliverMode = "auto"): Promise<Delivery> {
   const biz = a.business as Business;
   const real = marketing ? null : await preferredConversation(contact.id, biz);
   // Marketing goes only through the automation's own channel, and only with consent for it.
   const channel = marketing ? a.channel : real?.channel ?? a.channel;
   if (marketing && !(contact.consent as Record<string, string>)[CONSENT[channel] ?? "-"]) return false;
   const text = fillTemplate(a.text, { имя: contact.name.split(" ")[0], ...vars });
+  // «Пауза всех исходящих» (2C): nothing is sent to the client, the text waits in «Отправить вручную».
+  if (mode === "auto" && (await isOutboundPaused())) mode = "task";
 
-  if (!channelConfigured(biz, channel)) {
+  if (mode !== "auto" || !channelConfigured(biz, channel)) {
     if (!hasAddress(contact, channel) && !real) return false;
     const task = await createAutoTask({
       refKey: ref, title: `Написать ${contact.name}: ${a.name}`, dueAt: await inWindow(new Date()), business: biz,
-      contactId: contact.id, draft: text, channel,
+      contactId: contact.id, draft: mode === "remind" ? null : text, channel,
     });
     if (!task) return false;
     await claim(ref); // if the channel gets connected later, this object is not messaged a second time
@@ -94,6 +103,7 @@ export async function runAutomations(now = new Date()) {
   let sent = 0, tasks = 0;
   const count = (r: Delivery) => { if (r === "sent") sent++; else if (r === "task") tasks++; };
   for (const a of list) {
+    if (await legacySilenced(a.key as LegacyKey)) continue; // the engine owns this automation (sweep with an age limit)
     const p = Number(a.param) || 0;
     if (a.trigger === "booking_before") {
       const rows = await db().select({ b: schema.bookings, c: schema.contacts }).from(schema.bookings)
@@ -126,6 +136,6 @@ export async function runAutomations(now = new Date()) {
 /** New lead from an ad form or a first message: optional instant reply. */
 export async function onNewLead(business: Business, contact: Contact) {
   const [a] = await db().select().from(schema.automations).where(and(eq(schema.automations.business, business), eq(schema.automations.trigger, "lead_new"), eq(schema.automations.enabled, true)));
-  if (!a) return false;
+  if (!a || (await legacySilenced(a.key as LegacyKey))) return false;
   return Boolean(await deliver(a, contact, `auto:${a.key}:${contact.id}`, {}, false));
 }

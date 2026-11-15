@@ -72,9 +72,9 @@ describe("schema split", () => {
       expect((S() as Record<string, unknown>)[t], t).toBeTruthy();
     }
   });
-  it("migrations 0004_v3_foundation and 0005_wave1 follow 0003", () => {
+  it("migrations 0004_v3_foundation, 0005_wave1 and 0006_wave2 follow 0003", () => {
     const tags = (JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as { entries: { tag: string }[] }).entries.map((e) => e.tag);
-    expect(tags.slice(-3)).toEqual(["0003_quote_vat", "0004_v3_foundation", "0005_wave1"]);
+    expect(tags.slice(tags.indexOf("0003_quote_vat"), tags.indexOf("0003_quote_vat") + 4)).toEqual(["0003_quote_vat", "0004_v3_foundation", "0005_wave1", "0006_wave2"]);
   });
 });
 
@@ -442,7 +442,7 @@ describe("entity registry", () => {
     expect(await ent.loadEntity("task", "00000000-0000-4000-8000-000000000000")).toBeNull();
     expect(() => ent.entityHref("spaceship", "1")).toThrow(ent.UnknownEntityType);
     await expect(ent.loadEntity("spaceship", "1")).rejects.toThrow("Неизвестный тип");
-    expect(ent.entityTypes().sort()).toEqual(["asset", "booking", "campaign", "contact", "conversation", "deal", "order", "pass", "payment", "post", "quote", "task"]);
+    expect(ent.entityTypes().sort()).toEqual(["approval", "asset", "booking", "campaign", "contact", "conversation", "deal", "order", "pass", "payment", "post", "quote", "task"]);
   });
 });
 

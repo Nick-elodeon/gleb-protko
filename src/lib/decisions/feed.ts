@@ -7,7 +7,8 @@
  * Sources (wave 1): «Отправить вручную» = open tasks kind='outbox' (assignee = me, or nobody for owner/manager);
  * «Проверить задачу» = tasks review_state='requested' created by me; «Упоминания и назначения» = my unresolved
  * notifications kind mentioned/assigned. «Все» adds the rest of my unresolved notifications (FYI); «Решено» = 30 days.
- * Wave 2B extends the union with approvals and failures.
+ * Wave 2B (this file): the union gets approvals (`approvals.status='pending'` on me / my role / my delegation, snoozed ones hidden)
+ * and failures of automation (owner only); «Решено» gets decided approvals, the new tab «Истекло» the expired ones with the reason.
  */
 import { and, desc, eq, gt, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -15,8 +16,11 @@ import type { Session } from "@/lib/auth";
 import type { Business, NotificationAction, NotificationKind } from "@/lib/db/schema";
 import { scopeQuery } from "@/lib/auth/can";
 import { notificationHref } from "@/lib/notify/telegram";
+import { approvalViews, decidedApprovals, expiredApprovals, failureItems, pendingApprovalsFor, sortApprovals, type ApprovalView, type FailureItem } from "@/lib/approvals/views";
+import { syncPostApprovals, countUnsyncedPosts } from "@/lib/approvals/posts";
+import { holdsAuthority } from "@/lib/approvals/policy";
 
-export type DecisionTab = "mine" | "mentions" | "all" | "resolved";
+export type DecisionTab = "mine" | "mentions" | "all" | "resolved" | "expired";
 export type DecisionKind = "outbox" | "review" | "mention" | "assignment" | "approval" | "failure" | "info";
 
 /** Contract fields (id, kind, title, at, href, entity) + optional display data for the page and Telegram. */
@@ -35,6 +39,10 @@ export type DecisionItem = {
   dueAt?: Date | null;
   overdue?: boolean;
   resolvedAt?: Date | null;
+  /** Approval items (kind "approval"): everything ApprovalCard needs. */
+  approval?: ApprovalView;
+  /** Failure items (kind "failure"). */
+  failure?: Pick<FailureItem, "source" | "body" | "retry">;
   /** «К отправке»: everything OutboxCard needs. */
   outbox?: { draft: string; channel: string | null; contactId: string | null; name: string | null; phone: string | null; email: string | null };
 };
@@ -43,7 +51,7 @@ export type DecisionFilters = { kind?: string; business?: string };
 
 const MENTION_KINDS: NotificationKind[] = ["mentioned", "assigned"];
 /** Covered by a task-derived item (review) — not shown twice. */
-const HIDDEN_KINDS: NotificationKind[] = ["review_requested"];
+const HIDDEN_KINDS: NotificationKind[] = ["review_requested", "approval_requested", "run_failed"];
 
 const bizOf = (f: DecisionFilters): Business[] | null =>
   f.business === "polar" || f.business === "homestory" ? [f.business] : null;
@@ -97,31 +105,62 @@ async function notificationItems(s: Session, opts: { kinds?: NotificationKind[];
   }));
 }
 
-const byKind = (items: DecisionItem[], kind?: string) => (kind ? items.filter((i) => i.kind === kind) : items);
+/** `kind` is a feed kind (outbox, approval…) or an approval kind (post.publish, quote.send…). */
+const byKind = (items: DecisionItem[], kind?: string) => (kind ? items.filter((i) => i.kind === kind || i.approval?.kind === kind) : items);
 
-/** Urgent first: overdue outbox, then reviews, then the rest by time. */
+async function approvalItems(s: Session, f: DecisionFilters, mode: "pending" | "decided" | "expired", now = new Date()): Promise<DecisionItem[]> {
+  const rows = mode === "pending" ? sortApprovals(await pendingApprovalsFor(s, { business: f.business, now }))
+    : mode === "decided" ? await decidedApprovals(s, now, { business: f.business }) : await expiredApprovals(s, now, { business: f.business });
+  const views = await approvalViews(s, rows, undefined, now);
+  return views.map((v): DecisionItem => ({
+    id: `approval:${v.id}`, kind: "approval", title: v.title, body: v.summary, at: new Date(v.decidedAt ?? v.createdAt), href: `/decisions?open=${v.id}`,
+    entity: { type: "approval", id: v.id }, business: v.business, approval: v, resolvedAt: v.decidedAt ? new Date(v.decidedAt) : null,
+    dueAt: v.expiresAt ? new Date(v.expiresAt) : null, actorName: v.requestedByName,
+  }));
+}
+
+async function failureFeed(s: Session, f: DecisionFilters): Promise<DecisionItem[]> {
+  if (f.business) return [];
+  return (await failureItems(s)).map((x): DecisionItem => ({
+    id: `failure:${x.id}`, kind: "failure", title: x.title, body: x.body, at: x.at, href: x.href, entity: x.entity, failure: { source: x.source, body: x.body, retry: x.retry },
+  }));
+}
+
+/** Urgent first: overdue outbox, red approvals, reviews, failures, yellow approvals, outbox, green approvals, the rest by time. */
 function sortMine(items: DecisionItem[]): DecisionItem[] {
-  const rank = (i: DecisionItem) => (i.overdue ? 0 : i.kind === "review" ? 1 : i.kind === "outbox" ? 2 : 3);
-  return [...items].sort((a, b) => rank(a) - rank(b) || (a.kind === "outbox" && b.kind === "outbox"
+  const rank = (i: DecisionItem) => {
+    if (i.overdue) return 0;
+    if (i.kind === "approval") return i.approval?.risk === "high" ? 1 : i.approval?.risk === "medium" ? 4 : 6;
+    return i.kind === "review" ? 2 : i.kind === "failure" ? 3 : i.kind === "outbox" ? 5 : 7;
+  };
+  return [...items].sort((a, b) => rank(a) - rank(b) || (a.kind === "outbox" && b.kind === "outbox" || a.kind === "approval" && b.kind === "approval"
     ? (a.dueAt?.getTime() ?? Infinity) - (b.dueAt?.getTime() ?? Infinity)
     : b.at.getTime() - a.at.getTime()));
 }
 
 export async function decisionsFeed(s: Session, tab: DecisionTab, filters: DecisionFilters = {}): Promise<DecisionItem[]> {
   if (tab === "mentions") return byKind(await notificationItems(s, { kinds: MENTION_KINDS }), filters.kind);
+  if (tab === "expired") return byKind(await approvalItems(s, filters, "expired"), filters.kind);
   if (tab === "resolved") {
-    const [a, b] = await Promise.all([notificationItems(s, { resolved: true }), outboxItems(s, filters, true)]);
-    return byKind([...a, ...b], filters.kind).sort((x, y) => (y.resolvedAt?.getTime() ?? 0) - (x.resolvedAt?.getTime() ?? 0));
+    const [a, b, c] = await Promise.all([notificationItems(s, { resolved: true }), outboxItems(s, filters, true), approvalItems(s, filters, "decided")]);
+    return byKind([...a, ...b, ...c], filters.kind).sort((x, y) => (y.resolvedAt?.getTime() ?? 0) - (x.resolvedAt?.getTime() ?? 0));
   }
-  const [out, rev, notes] = await Promise.all([
+  await syncPostApprovals().catch(() => undefined); // posts that became «ready» by any path get their approval
+  const [out, rev, notes, apprs, fails] = await Promise.all([
     outboxItems(s, filters), reviewItems(s, filters), notificationItems(s, tab === "all" ? {} : { kinds: MENTION_KINDS }),
+    approvalItems(s, filters, "pending"), failureFeed(s, filters),
   ]);
-  return byKind(sortMine([...out, ...rev, ...notes]), filters.kind);
+  return byKind(sortMine([...out, ...rev, ...notes, ...apprs, ...fails]), filters.kind);
 }
 
-/** Badge «Решения»: everything in «Ждут меня» (send by hand, review, mentions and assignments). */
+/** Badge «Решения»: everything in «Ждут меня» (send by hand, review, mentions and assignments, approvals, failures). */
 export async function decisionsCount(s: Session, filters: DecisionFilters = {}): Promise<number> {
   const t = schema.tasks, n = schema.notifications;
+  const biz = bizOf(filters) ?? s.businesses;
+  const [apprs, fails, unsynced] = await Promise.all([
+    pendingApprovalsFor(s, { business: filters.business }), filters.business ? Promise.resolve([]) : failureItems(s),
+    holdsAuthority(s, {}) ? countUnsyncedPosts(biz.filter((b) => s.businesses.includes(b))) : Promise.resolve(0),
+  ]);
   const cnt = sql<number>`count(*)::int`;
   const mine = s.role === "owner" || s.role === "manager" ? or(eq(t.assigneeId, s.userId), isNull(t.assigneeId)) : eq(t.assigneeId, s.userId);
   const [[a], [b], [c]] = await Promise.all([
@@ -129,7 +168,7 @@ export async function decisionsCount(s: Session, filters: DecisionFilters = {}):
     db().select({ n: cnt }).from(t).where(and(eq(t.reviewState, "requested"), eq(t.createdBy, s.userId), notInArray(t.status, ["done", "cancelled"]), taskScope(s, bizOf(filters)))),
     db().select({ n: cnt }).from(n).where(and(eq(n.userId, s.userId), inArray(n.kind, MENTION_KINDS), isNull(n.resolvedAt))),
   ]);
-  return (a?.n ?? 0) + (b?.n ?? 0) + (c?.n ?? 0);
+  return (a?.n ?? 0) + (b?.n ?? 0) + (c?.n ?? 0) + apprs.length + fails.length + unsynced;
 }
 
 /** Counts per tab for the tab bar. */

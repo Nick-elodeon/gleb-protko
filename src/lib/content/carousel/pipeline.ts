@@ -49,9 +49,21 @@ export async function generateCarousel(postId: string, actor: Actor, o: { instru
   await phase(postId, "brief");
   await phase(postId, "compose", revise ? "Правка по запросу" : "Композиция слайдов");
   try {
-    const r = await runAgent(revise ? "carousel_revision" : "carousel_composer", { type: "post", id: postId },
-      { postId, ...(revise ? { revisionInstructions: o.instruction!.trim(), ...(o.slide ? { slide: o.slide } : {}) } : {}) }, actor,
+    const agentKey = revise ? "carousel_revision" : "carousel_composer";
+    const baseInput = { postId, ...(revise ? { revisionInstructions: o.instruction!.trim(), ...(o.slide ? { slide: o.slide } : {}) } : {}) };
+    let r = await runAgent(agentKey, { type: "post", id: postId }, baseInput, actor,
       { business: p.business, forceManual: o.forceManual, idempotencyKey: o.idempotencyKey });
+    // The model answered but a check rejected it (invented number, wrong shape…): ONE automatic retry with the reasons,
+    // the same way a person would say «исправь». The stale manual task of the failed attempt is closed if the retry works.
+    if (r.mode === "manual" && r.reason === "ai_failed" && r.issues?.length && !o.forceManual) {
+      const retry = await runAgent(agentKey, { type: "post", id: postId },
+        { ...baseInput, repair: `Ответ отклонён проверкой: ${r.issues.slice(0, 5).join("; ")}. Исправь именно это, остальное оставь.`.slice(0, 1500) }, actor,
+        { business: p.business });
+      if (retry.mode === "ai") {
+        if (r.aiStepTaskId) await (await import("@/lib/crm/tasks")).closeTasks([r.aiStepTaskId], actor).catch(() => undefined);
+        r = retry;
+      }
+    }
     const [after] = await db().select({ v: schema.posts.currentVersion, status: schema.posts.status }).from(schema.posts).where(eq(schema.posts.id, postId));
     if (r.mode === "manual") {
       await db().update(schema.posts).set({ status: p.currentVersion > 0 ? "ready" : "draft", updatedAt: new Date() }).where(and(eq(schema.posts.id, postId), eq(schema.posts.status, "generating")));

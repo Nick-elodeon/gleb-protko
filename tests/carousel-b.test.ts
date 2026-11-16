@@ -110,6 +110,20 @@ describe("full cycle with a key", () => {
   });
 });
 
+describe("rejected answer → one automatic retry with the reasons", () => {
+  it("first answer fails validation, the retry carries the reasons and succeeds; no stale manual task stays open", async () => {
+    const f = fixture((_p, n) => (n === 1 ? { slides: "oops" } : output())); client.setFixtureClient(f.client as never);
+    const g = gfix(); gem.setGeminiFixture(g.client as never);
+    const post = await newPost();
+    const r = await pipe.generateCarousel(post.id, actor(ownerId));
+    expect(r).toMatchObject({ mode: "ai", version: 1 });
+    expect(f.calls.length).toBe(2);
+    expect(JSON.stringify(f.calls[1]!.params)).toContain("отклонён проверкой");
+    const open = await D().select().from(S().tasks).where(eq(S().tasks.kind, "ai_step"));
+    expect(open.every((t) => t.done)).toBe(true);
+  });
+});
+
 describe("without a key (manual mode)", () => {
   it("the same call becomes a task for a human; submitting it builds the version with no provider call", async () => {
     delete process.env.ANTHROPIC_API_KEY; envm.resetEnvCache();

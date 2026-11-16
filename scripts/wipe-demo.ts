@@ -48,11 +48,20 @@ async function main() {
     ["campaigns", sql`select count(*)::int n from campaigns where segment ? 'demo'`, sql`delete from campaigns where segment ? 'demo'`],
     ["ad_insights_daily", sql`select count(*)::int n from ad_insights_daily where raw ? 'demo'`, sql`delete from ad_insights_daily where raw ? 'demo'`],
     ["contacts", sql`select count(*)::int n from contacts where tags ? 'demo'`, sql`delete from contacts where tags ? 'demo'`],
+    // wave 5 demo data (seed-demo: ads and SEO of package F; seed-demo-content: plan, knowledge, trend of package D). Real rows have other keys.
+    ["ads_ad_daily", sql`select count(*)::int n from ads_ad_daily where campaign_id like 'demo-%'`, sql`delete from ads_ad_daily where campaign_id like 'demo-%'`],
+    ["ads_activity", sql`select count(*)::int n from ads_activity where object_id like 'demo-%'`, sql`delete from ads_activity where object_id like 'demo-%'`],
+    ["seo_audit_runs", sql`select count(*)::int n from seo_audit_runs where url like 'https://demo-%'`, sql`delete from seo_audit_runs where url like 'https://demo-%'`],
+    ["content_ideas", sql`select count(*)::int n from content_ideas where details ? 'demo'`, sql`delete from content_ideas where details ? 'demo'`],
+    ["knowledge_entries", sql`select count(*)::int n from knowledge_entries where source = 'demo'`, sql`delete from knowledge_entries where source = 'demo'`],
+    ["manual_trends", sql`select count(*)::int n from manual_trends where title = 'Холодная вода после сауны: «30 секунд»'`, sql`delete from manual_trends where title = 'Холодная вода после сауны: «30 секунд»'`],
   ];
   const [{ n: demoCount }] = (await d.execute(sql`select count(*)::int n from contacts where tags ? 'demo'`)) as unknown as { n: number }[];
   const [{ n: realCount }] = (await d.execute(sql`select count(*)::int n from contacts where not (tags ? 'demo')`)) as unknown as { n: number }[];
   console.log(`contacts tagged demo: ${demoCount}; other contacts (kept): ${realCount}`);
-  if (!demoCount) { console.log("Nothing to delete."); await closeDb(); return; }
+  let wave5 = 0;
+  for (const [name, count] of steps.slice(steps.findIndex(([n]) => n === "ads_ad_daily"))) { const [{ n }] = (await d.execute(count)) as unknown as { n: number }[]; wave5 += n; if (n) console.log(`  wave 5 demo ${name}: ${n}`); }
+  if (!demoCount && !wave5) { console.log("Nothing to delete."); await closeDb(); return; }
 
   if (!yes) {
     for (const [name, count] of steps) {

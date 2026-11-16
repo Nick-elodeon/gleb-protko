@@ -36,14 +36,20 @@ export const hash = (v: unknown) => createHash("sha1").update(JSON.stringify(v))
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * The ONE fingerprint of the content of a post: the approval card (`describePost`), the stale check of the decision, and the
+ * publishing worker (`request_hash` of a delivery) all use it, so «Устарел» and «пост изменён после одобрения» are the same fact.
+ * Wave 5: a post with versions is also fingerprinted by its version and composition (SOCIAL-ASSIST-PORT §4.4). Posts without
+ * versions keep the wave 2 fingerprint, so approvals that already wait do not turn «Устарел» after the migration.
+ */
+export function postFingerprint(p: { caption: string; hashtags: string[]; outputAssetIds: string[]; coverAssetId: string | null; format: string; language: string; currentVersion: number; composition: unknown }): string {
+  const base = [p.caption, p.hashtags, p.outputAssetIds, p.coverAssetId, p.format, p.language];
+  return hash(p.currentVersion > 0 ? [...base, p.currentVersion, p.composition] : base);
+}
 async function postVersion(id: string) {
   if (!UUID.test(id)) return null;
   const [p] = await db().select().from(schema.posts).where(eq(schema.posts.id, id));
-  if (!p) return null;
-  // Wave 5: a post with versions is also fingerprinted by its version and composition (SOCIAL-ASSIST-PORT §4.4). Posts
-  // without versions keep the wave 2 fingerprint, so approvals that already wait do not turn «Устарел» after the migration.
-  const base = [p.caption, p.hashtags, p.outputAssetIds, p.coverAssetId, p.format, p.language];
-  return hash(p.currentVersion > 0 ? [...base, p.currentVersion, p.composition] : base);
+  return p ? postFingerprint(p) : null;
 }
 async function quoteVersion(id: string) {
   if (!UUID.test(id)) return null;
@@ -57,14 +63,16 @@ async function campaignVersion(id: string) {
 }
 
 registerKind("post.publish", {
-  label: "Публикация поста", primary: "Опубликовать", group: "Посты на публикацию", editable: ["when"], telegramButtons: true,
+  label: "Публикация поста", primary: "Опубликовать", group: "Посты на публикацию", editable: ["when", "channels", "format"], telegramButtons: true,
   version: postVersion,
   async run(a, ctx) {
     if (a.entityType !== "post" || !a.entityId) return;
     const { approvePost } = await import("@/lib/posts");
-    const p = { ...a.payload, ...(a.editedPayload ?? {}) } as { when?: string };
+    const p = { ...a.payload, ...(a.editedPayload ?? {}) } as { when?: string; channels?: unknown; format?: unknown };
     const when = p.when === "now" || p.when === "slot" ? p.when : p.when ? new Date(p.when) : "slot";
-    await approvePost(a.entityId, when, ctx.actorName ?? "approvals");
+    // Package E: the decision carries the channels and the format; the approval id stays on the deliveries (rights are re-checked then).
+    const channels = Array.isArray(p.channels) ? p.channels.filter((c): c is string => typeof c === "string").slice(0, 8) : undefined;
+    await approvePost(a.entityId, when, ctx.actorName ?? "approvals", { channels, format: p.format === "story" ? "story" : undefined, approvalId: a.id, userId: ctx.actorId });
   },
 });
 

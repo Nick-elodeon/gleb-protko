@@ -28,12 +28,78 @@
 
 ## От B «Генерация каруселей и бренд-кит»
 
+- **Маршрут `/content/knowledge` принадлежит B** (бренд-кит, знания, каталог). D добавляет свои разделы отдельными маршрутами или согласует вкладки с B.
+- **Общие файлы, затронутые B (минимально).** `src/lib/queue.ts` (в конец `Q`: `generateCarousel`, `crawlCatalog`), `src/worker/index.ts` (два обработчика перед `renderPost`), `src/lib/approvals/describe.ts` (`describePost`: для постов с `currentVersion > 0` отпечаток `entityVersion` теперь совпадает с `postVersion` из registry и к `checks` добавлены проверки качества карусели), `src/app/(app)/content/studio/{page,studio}.tsx` и `posts/[id]/page.tsx` (панель карусели при флаге `content.carousel` и `posts.preset`). `gateway.ts`, `config.ts`, `entity-defs.ts`, `can.ts`, `safe-fetch.ts` не менялись.
+- **Новых таблиц и колонок нет.** Используются таблицы A. Миграции не генерировались.
+- **`catalog_items.status`:** B пишет `candidate | active | hidden | gone`. Колонка по умолчанию `active`, поэтому позиции, созданные другим кодом без статуса, сразу считаются подтверждёнными. Карусель берёт только `active`.
+- **`post_versions.layers`:** массив `{slide, layout (SlideLayout v2), backgroundAssetId, origin: product|ai|user|null, strategy, signature, note?, overflow?}`. C (редактор слоёв) читает и пишет тот же формат; неизменный `signature` означает «картинку не пересоздавать».
+- **Одобрение:** `approvePost` не проверяет `posts.quality`. Стоп-проверки блокирует `submitCarousel` (кнопка «На согласование»). Если интегратор разрешит одобрение из других путей, там нужна та же проверка `quality.pass`.
+- **Параллельность ИИ.** Картинки слайдов B генерирует последовательно, один запрос за раз; тексты шлюзу уходят одним вызовом на карусель. Байты картинок шлюз не хранит, B сразу сохраняет их в `assets` (JPEG, C1, public, `source=ai`).
+- **MARKETING_TYPES:** новых типов карточек B не добавляет.
+- **Голос:** `/api/content/voice` использует `src/lib/stt.ts` (микрофон в форме только при подключённом STT); распознанный текст попадает в запрос человека, не в контекст ИИ как факт. `transcribeAudio` шлюза не используется.
+- **Отложено.** Проверка на живом Gemini и живом Claude (тесты на фикстурах); автоперегенерация слайда при падении проверки (строка 14) и пересоздание одной картинки без правки текста (строка 20) — сейчас слайд откатывается на типографику с объяснением, а картинку можно заменить своим фото или запросом на правку.
+- **Флаги.** `content.carousel`, `content.knowledge` выключены по умолчанию; включены только в демо-базе для проверки.
+
 ## От C «Редактор, шрифты, фото, обучение»
 
 ## От D «План, библиотека, тренды, знания»
 
+Всё ниже — только добавления в конец списков или одна строка в общих файлах.
+
+1. `src/lib/settings-defaults.ts`: ключи `content.pillars` (рубрики бизнеса, `[]` = по умолчанию) и `content.trend_sources` (статусы источников трендов).
+2. `src/lib/content/kinds.ts`: у `content.plan` добавлен `run` (ленивый импорт `./d/plan-run`, из-за цикла).
+3. `src/lib/content/rules.ts`: одна строка в конце `import "./d/rules";` (правила `content.week_plan`, `content.trends_refresh` и потребитель отказа от плана).
+4. `src/lib/autopilot/catalog.ts`: группа «Контент» в `ProcessGroup` и `PROCESS_GROUPS`, две строки каталога с `wave: 5`. `src/lib/autopilot/registry.ts`: фильтр `wave <= 4` стал `wave <= 5`, иначе правила 5-й волны не видны на экране. Если F тоже добавляет строки wave 5, фильтр уже подходит.
+5. `kitAssets.telegramChannels` (бренд-кит): D читает и пишет это поле как список открытых каналов для наблюдения за роликами (`jsonb`, ключ только добавляется, остальной кит не трогается).
+6. Ключ YouTube Data API: только переменная окружения `YOUTUBE_API_KEY` (в БД не хранится). Нет ключа: источник честно «выключен», вручную остаётся список ссылок.
+7. Страница `/content/knowledge` общая с B: D делает вкладки «Документы / Правила / Уроки / Уроки дизайна». B может добавить свои вкладки (кит, каталог) в `knowledge-view.tsx` в конец массива `TABS`.
+8. Студия (B): кнопка «Создать в этом стиле» ведёт на `/content/studio?new=1&preset=<id>`; студии нужно читать `preset`. Идея из плана открывается как `?idea=<id>` (уже есть).
+9. Календарь `/content/calendar`: добавлены только слои идей плана и сезонных дат (под флагом `content.plan`), посты и слоты не менялись. Виджет «Результаты» пересекается с E: D его не делал.
+10. Демо: `scripts/seed-demo-content.ts` включает флаги `content.plan/library/trends/knowledge` и кладёт идеи, теги, знания, ручной тренд. Запуск `ALLOW_DEMO=1 npx tsx --tsconfig tsconfig.worker.json scripts/seed-demo-content.ts`. Вызывать после `seed:demo`.
+11. События: `content.plan_ready` D не отправляет (карточка «Решения» и есть уведомление). Новой очереди pg-boss нет: сборка плана идёт в процессе запроса, статус в `plan_runs`.
+12. Права: свои типы карточек в `MARKETING_TYPES` (can.ts) не добавлялись: D проверяет `content.write` и `entity.write` через `assertContent`, а не `entity.read` по типу.
+13. Скоуп: идеи с `business = null` видит только человек с двумя бизнесами; план на оба бизнеса скрыт от человека с одним (тесты в `tests/d-content.test.ts`).
+14. Шлюз ИИ: из фактов плана убираются предложения со словами про здоровье (иначе шлюз отправляет шаг человеку; в бренд-ките Polar по умолчанию есть фраза про «противопоказания»). Совет A: либо оставить так, либо дать шлюзу способ помечать «запретные» слова как правила бренда.
+15. `approvals/service.ts`: отпечаток `content.plan` (kinds.ts `planVersion`) считается по `status` и `result` плана; D ничего не пишет в `result` после запроса карточки (шаг человеку лежит в `params.humanSteps`). Правки того же `result` после карточки сделают её «устаревшей» — так и задумано.
+
 ## От E «Публикации и подключения»
+
+1. **Схема (просьба).** Нужен столбец `meta jsonb` у `social_connections`: сейчас id пользователя Meta лежит псевдо-разрешением `@uid:<id>` в `scopes` (скрыто `visibleScopes`), чтобы не делать миграцию. Манипуляция каналом: ручные публикации — `channel = 'manual:<сеть>'` в `publication_deliveries`.
+2. **Общие файлы, что правил E.**
+   - `src/middleware.ts` — PUBLIC += `/api/integrations/meta/(data-deletion|deauthorize)` (подписанные запросы Meta; проверяется HMAC `signed_request`).
+   - `src/lib/posts.ts` — `approvePost(…, opts)`, `publishPost` идёт через доставки; `rejectPost` отменяет очередь.
+   - `src/lib/approvals/registry.ts` — экспорт `postFingerprint` (единый для карточки и доставки); `post.publish` редактируемое: `when`, `channels`, `format`. `describe.ts` использует тот же отпечаток (иначе посты с версиями были «Устарел» сразу), строки «Куда» и проверки лимитов. `views.ts` — в «Сбоях» добавлены итоговые «неизвестно» и ошибки доставок.
+   - `src/lib/content/kinds.ts` — `content.connect`: привязка к бренду при решении. `src/lib/content/rules.ts` — `import "./publish/rules"`. `src/worker/index.ts` — раз в минуту `publishMaintenance`.
+   - UI: `/content/queue`, `/settings/integrations` (+ пункт в `SETTINGS_ITEMS`), статусы по сетям на карточке поста и в календаре, выбор сетей в карточке решения.
+3. **Env.** `THREADS_APP_ID`, `THREADS_APP_SECRET` (читаются из `process.env`; в `env.ts` не добавлял). `META_APP_ID/SECRET` уже есть.
+4. **Решения по правам.** «Опубликовано вручную» и повтор — `content.write`; сверка «неизвестно» — `content.publish` (владелец); подключения — `content.connect` (владелец, step-up). Подключения соцсетей для SMM закрыты. Новых типов карточек для SMM в `MARKETING_TYPES` E не добавлял (`can.ts` не правил).
+5. **B (истории).** Для сторис нужны кадры 9:16: `storyAssetIds` у поста; без них сторис уходит вручную с предупреждением о пропорции.
+6. **Не проверено вживую (нет ключей).** Передача токена в запросах Graph (query/Authorization), набор разрешений Threads, формы запросов FB (`attached_media`, `photo_stories`) и Threads (контейнер → `threads_publish`). Всё за интерфейсом `PublishAdapter`, в тестах фикстуры. Перед включением `content.queue` — одна живая проверка.
+7. **Opus-ревью токенов (как в A п.6):** прошу смотреть `connections.ts` (encrypt/kid, `TokenUnreadable`), `redact.ts`, `oauth.ts` (state, nonce, callbacks).
+8. **Повторы ИИ/параллель (ревью A):** E ИИ не вызывает.
 
 ## От F «Реклама, SEO, Лаборатория, Автопилот»
 
+- Таблицы и колонки: новых миграций нет (используются `ads_ad_daily`, `ads_activity`, `ads_analysis_runs`, `ads_backtests`, `seo_audit_runs`, `design_lessons`; `ads_lessons` не используется: уроки рекламы идут в `design_lessons` с областью `ads`).
+- Очереди: `Q.adsAnalysis`, `Q.seoAudit` (queue.ts, обработчики в src/worker/index.ts). Без воркера запуск считается в процессе (inline-фолбэк).
+- Правки общих файлов (только дописывание): `lab/types.ts` (поле `content_ab` в ExperimentData), `lab/measure.ts` (ветки content_ab в evaluate/syncAuto), `lab/flow.ts` (вызов `lessonAfterClose` перед закрытием), `metrics/registry.ts` + `resolve.ts` (ig.reach/save_rate/share_rate/engagement_rate, content.*, polar/hs.ads_*), `content/kinds.ts` (`run` для `content.lesson` и `ads.hypothesis`, `editable: ["hypotheses"]`), `content/rules.ts` (строка `import "./f/rules"`), `autopilot/catalog.ts` (группы «Контент», «Реклама», 4 процесса wave 5) и `autopilot/registry.ts` (фильтр `wave <= 5`), `ads/page.tsx` и `ads/layout.tsx` (вкладки `ADS_TABS`, проверка `ads.read` на странице), `lab/page.tsx` (ссылка на /lab/content-ab), `worker/index.ts`, `scripts/seed-demo.ts` (флаги и демо-данные F).
+- Для C: `content.lesson` approved → `run` включает уроки областей `ads` и `caption`; урок области `design` (cover/preset/length/format в A/B) остаётся за C: `activateNonDesignLesson` возвращает false.
+- Флаги `ads.analysis` и `content.seo` включены в демо-сиде; на проде включает владелец. Анализ рекламы для SMM закрыт (`ads.analyze`/`ads.read` только owner, manager); SEO (`seo.run`) доступен SMM. Новых типов карточек для SMM (MARKETING_TYPES) пакет F не добавляет.
+- ИИ: один вызов агента `ads_analyst` на запуск, параллельных вызовов нет.
+- Краулер SEO ходит только через `safeFetch`; внутренние адреса и редиректы в них закрыты (тесты tests/f-pure.test.ts).
+
 ## От V «Видео»
+
+## От интегратора (B + D + E + F)
+
+Применено поверх пакета A и правок ревью A: B → D → E → F. Конфликты: `/content/knowledge` (B: бренд-кит, каталог; D: документы, правила, уроки, уроки дизайна; вкладки склеены в одну полосу), `posts/[id]/page.tsx`, `calendar/page.tsx`, `approvals/describe.ts`, `content/{kinds,rules}.ts`, `autopilot/catalog.ts`, `queue.ts`, `DEFERRED.md`.
+
+- Миграция `0011_content_wave5`: `posts.story_asset_ids jsonb`, `social_connections.meta jsonb` (id пользователя Meta вместо псевдо-скоупа `@uid:`, старые значения переносятся), без DROP/RENAME. Таблицы пакетов берутся из миграций; `drizzle-kit push` в setup-файлах пакетов не было.
+- Один отпечаток поста: `postFingerprint` (registry): карточка, «Устарел» и доставка используют его; тест `tests/w5-integration.test.ts`.
+- `approvePost` не одобряет карусель с непройденными стоп-проверками (любой путь: карточка, Telegram, страница поста).
+- `createTaskOnce` (`crm/tasks.ts`): одна задача на `refKey` (блокировка + проверка); используют правила D, F, лаборатория, SEO.
+- Сторис из карусели: B строит кадры 9:16 (`posts.story_asset_ids`), E берёт их для формата «сторис» (`mediaIdsFor`), если число кадров совпадает со слайдами.
+- Студия читает `?preset=<id>` (карусель с выбранной целью). Флаги: включены `content.carousel/plan/library/trends/knowledge/queue/seo`, `ads.analysis`; выключены `content.editor/video/remix/shared_lessons` (пакеты C, V не входят в сборку, Q5).
+- Вкладки «Контент»: Календарь, План, Студия, Библиотека, Знания, Тренды, (Видео), Очередь, SEO, Согласования; «Реклама»: Обзор, Объявления, Анализ, История.
+- Не сделано: пакет C (редактор, шрифты, «Можно показывать ИИ» у фото, урок дизайна из правок слайдов), V (видео), живые проверки Gemini/Meta/Threads (нет ключей), Opus-ревью токенов (E) и SSRF (F).
+

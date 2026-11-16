@@ -9,6 +9,9 @@ import { getScope, scopeBiz } from "@/lib/scope";
 import { env } from "@/lib/env";
 import { getBrand } from "@/lib/posts";
 import { Icon } from "@/components/ui";
+import { loadFeatureFlags } from "@/lib/auth/flags";
+import { upcomingOccasions, rigaToday } from "@/lib/content-core/seasonal";
+import { chipOf } from "@/lib/content/publish/queue-view";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +34,15 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
   const published = await db().select().from(schema.posts).where(and(inArray(schema.posts.business, biz), inArray(schema.posts.status, ["published"]), gte(schema.posts.publishedAt, from), lt(schema.posts.publishedAt, to)));
   const all = [...new Map([...posts, ...published].map((p) => [p.id, p])).values()];
 
+  // Package D: with the plan switched on, ideas of the week and season dates join the grid (additive: posts and slots are untouched).
+  const planOn = (await loadFeatureFlags())["content.plan"] === true;
+  const ideas = planOn ? await db().select().from(schema.contentIdeas).where(and(
+    inArray(schema.contentIdeas.status, ["new", "planned"]), gte(schema.contentIdeas.plannedAt, from), lt(schema.contentIdeas.plannedAt, to),
+  )).then((rows) => rows.filter((i) => i.postId === null && (i.business === null ? biz.length > 1 : biz.includes(i.business)))) : [];
+  const occasions = planOn ? upcomingOccasions(rigaToday(), 120, 40) : [];
+  const dels = all.length ? await db().select().from(schema.publicationDeliveries).where(inArray(schema.publicationDeliveries.postId, all.map((p) => p.id))) : [];
+  const chipsOf = (id: string) => dels.filter((d) => d.postId === id && d.status !== "cancelled").map(chipOf);
+  const TONE_CLASS = { ok: "bg-ok", warn: "bg-warn", bad: "bg-bad", info: "bg-info", muted: "bg-stone-3" } as const;
   const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   const label = { story: "Сторис", post: "Пост", carousel: "Карусель", reel: "Reels" } as const;
 
@@ -61,12 +73,21 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
                 <span className={clsx("num text-sm", isToday && "text-primary")}>{fmt(fromZonedTime(d, tz), "d")}</span>
               </div>
               <div className="space-y-1.5">
+                {occasions.filter((o) => fmt(o.date, "yyyy-MM-dd") === key).map((o) => (
+                  <Link key={o.id} href="/content/trends?tab=season" className="block truncate rounded-lg bg-warn/10 px-2 py-1 text-xs text-warn" title={o.name.ru}>{o.name.ru}</Link>
+                ))}
+                {ideas.filter((i) => fmt(i.plannedAt!, "yyyy-MM-dd") === key).map((i) => (
+                  <Link key={i.id} href="/content/plan" className="flex items-center gap-1.5 rounded-lg border border-dashed border-info/60 bg-info/5 px-2 py-1.5 text-xs" title="Идея из плана">
+                    <Icon name={i.format} className="h-3.5 w-3.5" /><span className="truncate">{i.title}</span>
+                  </Link>
+                ))}
                 {items.map((p) => (
                   <Link key={p.id} href={`/content/posts/${p.id}`} className="flex items-center gap-1.5 rounded-lg bg-stone-2 px-2 py-1.5 text-xs hover:bg-primary/10">
                     <span className={clsx("h-2 w-2 shrink-0 rounded-full", STATUS_DOT[p.status] ?? "bg-stone-3")} />
                     <span className="num font-bold">{fmt((p.scheduledAt ?? p.publishedAt)!, "HH:mm")}</span>
                     <Icon name={p.format} className="h-3.5 w-3.5 text-ink" />
                     <span className="truncate">{label[p.format]}</span>
+                    {chipsOf(p.id).map((c) => <span key={c.id} title={`${c.label}: ${c.word}`} aria-label={`${c.label}: ${c.word}`} className={clsx("ml-auto h-2 w-2 shrink-0 rounded-sm", TONE_CLASS[c.tone])} />)}
                   </Link>
                 ))}
                 {slots.map((s, i) => (
@@ -83,6 +104,7 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
         <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-info" />Запланирован</span>
         <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-ok" />Опубликован</span>
         <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-bad" />Ошибка</span>
+        {planOn && <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full border border-dashed border-info" />Идея из плана</span>}
       </div>
     </div>
   );

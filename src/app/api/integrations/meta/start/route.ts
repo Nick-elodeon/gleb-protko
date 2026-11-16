@@ -1,0 +1,25 @@
+import { NextResponse } from "next/server";
+import { requireSession } from "@/lib/auth";
+import { assertCan } from "@/lib/auth/can";
+import { stepUpSatisfied } from "@/lib/auth/totp";
+import { loadFeatureFlags } from "@/lib/auth/flags";
+import { route } from "@/lib/http";
+import { authUrl, OAUTH_NONCE_COOKIE, oauthStatus, signState, type OAuthKind } from "@/lib/content/publish/oauth";
+
+/** Start of the OAuth dialog of Meta / Threads: owner, step-up, feature flag, app keys. Otherwise back to the page with the reason. */
+export const GET = route(async (req: Request) => {
+  const s = await requireSession("viewer");
+  const url = new URL(req.url);
+  const kind: OAuthKind = url.searchParams.get("kind") === "threads" ? "threads" : "meta";
+  const business = url.searchParams.get("business") === "homestory" ? "homestory" : "polar";
+  const back = (msg: string) => NextResponse.redirect(new URL(`/settings/integrations?error=${encodeURIComponent(msg)}`, req.url), 303);
+  assertCan(s, "content.connect", { business }, "Подключения соцсетей меняет владелец.");
+  if (!(await loadFeatureFlags())["content.queue"]) return back("Подключения ещё не включены владельцем.");
+  const st = oauthStatus()[kind];
+  if (!st.configured) return back(st.reason ?? "Приложение Meta не настроено.");
+  if (!(await stepUpSatisfied(s))) return NextResponse.redirect(new URL(`/settings/step-up?next=${encodeURIComponent(url.pathname + url.search)}`, req.url), 303);
+  const { state, nonce } = signState({ u: s.userId, b: business, k: kind });
+  const res = NextResponse.redirect(authUrl(kind, state), 303);
+  res.cookies.set(OAUTH_NONCE_COOKIE, nonce, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/api/integrations/meta", maxAge: 15 * 60 });
+  return res;
+});

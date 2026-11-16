@@ -1,0 +1,96 @@
+/**
+ * The carousel cycle (rows 8–15, 17): request → post → composition (AI via the gateway, or a task for a human) → pictures → checks
+ * → version → approval. Phases are written to `post_events` so the studio shows where it is; cancel stops before the next phase.
+ */
+import { and, eq } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import type { Business, Lang, Post } from "@/lib/db/schema";
+import { runAgent, REFUSAL_TEXT, type ManualReason } from "@/lib/ai";
+import { createPost, logEvent, isLocked } from "@/lib/posts";
+import { ensurePostApproval } from "@/lib/approvals";
+import { UserError } from "@/lib/crm/errors";
+import type { Actor } from "@/lib/mutate";
+import { enqueue, Q } from "@/lib/queue";
+import "./build";
+import { carouselComposer, carouselRevision } from "./composer";
+import type { PostQuality } from "./checks";
+
+export type CreateCarouselInput = {
+  business: Business; request: string; language?: Lang; preset?: string; assetIds?: string[]; ideaId?: string | null; origin?: string; userId: string | null; scheduledAt?: Date | null;
+};
+
+export async function createCarouselPost(i: CreateCarouselInput): Promise<Post> {
+  if (!i.request.trim() && !i.ideaId) throw new UserError("Опишите, что показать в карусели, или выберите идею.", 400);
+  const p = await createPost({ format: "carousel", business: i.business, language: i.language, brief: i.request.trim(), assetIds: i.assetIds, userId: i.userId, autoGenerate: false, scheduledAt: i.scheduledAt });
+  const [row] = await db().update(schema.posts).set({ preset: i.preset ?? "auto", origin: i.origin ?? "manual", ideaId: i.ideaId ?? null }).where(eq(schema.posts.id, p.id)).returning();
+  return row!;
+}
+
+export const PHASES = ["brief", "compose", "images", "checks", "done"] as const;
+export const phaseOf = (type: string) => (type.startsWith("carousel.") ? type.slice(9) : null);
+const phase = (postId: string, name: (typeof PHASES)[number] | "manual" | "failed" | "cancelled", msg = "") => logEvent(postId, `carousel.${name}`, msg);
+
+async function load(postId: string) {
+  const [p] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));
+  if (!p) throw new UserError("Пост не найден.", 404 as never);
+  if (p.format !== "carousel") throw new UserError("Это не карусель.", 400);
+  if (isLocked(p.status)) throw new UserError("Пост уже запланирован или опубликован — менять его нельзя.", 409);
+  return p;
+}
+
+export type GenerateResult = { mode: "ai" | "manual"; taskId?: string; reason?: ManualReason; reasonText?: string; version: number; error?: string };
+
+/** Compose (first time) or revise (with `instruction`, optionally one `slide`). Without a key the same call creates a task for a human. */
+export async function generateCarousel(postId: string, actor: Actor, o: { instruction?: string; slide?: number; forceManual?: boolean; idempotencyKey?: string } = {}): Promise<GenerateResult> {
+  const p = await load(postId);
+  const revise = Boolean(o.instruction?.trim()) && p.currentVersion > 0;
+  await db().update(schema.posts).set({ status: "generating", error: null, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
+  await phase(postId, "brief");
+  await phase(postId, "compose", revise ? "Правка по запросу" : "Композиция слайдов");
+  try {
+    const r = await runAgent(revise ? "carousel_revision" : "carousel_composer", { type: "post", id: postId },
+      { postId, ...(revise ? { revisionInstructions: o.instruction!.trim(), ...(o.slide ? { slide: o.slide } : {}) } : {}) }, actor,
+      { business: p.business, forceManual: o.forceManual, idempotencyKey: o.idempotencyKey });
+    const [after] = await db().select({ v: schema.posts.currentVersion, status: schema.posts.status }).from(schema.posts).where(eq(schema.posts.id, postId));
+    if (r.mode === "manual") {
+      await db().update(schema.posts).set({ status: p.currentVersion > 0 ? "ready" : "draft", updatedAt: new Date() }).where(and(eq(schema.posts.id, postId), eq(schema.posts.status, "generating")));
+      await phase(postId, "manual", r.reasonText ?? (r.reason ? REFUSAL_TEXT[r.reason] : "Задача для человека"));
+      return { mode: "manual", taskId: r.aiStepTaskId, reason: r.reason, reasonText: r.reasonText, version: after?.v ?? 0 };
+    }
+    await phase(postId, "done");
+    return { mode: "ai", version: after?.v ?? 0 };
+  } catch (e) {
+    const msg = e instanceof UserError ? e.message : "Не удалось собрать карусель: " + ((e as Error).message || "ошибка").slice(0, 200);
+    await db().update(schema.posts).set({ status: p.currentVersion > 0 ? "ready" : "failed", error: msg, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
+    await phase(postId, "failed", msg);
+    return { mode: "ai", version: p.currentVersion, error: msg };
+  }
+}
+
+/** Queue form for the studio button (the page returns at once; progress comes from `post_events`). */
+export async function queueGenerate(postId: string, o: { instruction?: string; slide?: number; actorId: string | null; forceManual?: boolean }) {
+  await load(postId);
+  await db().update(schema.posts).set({ status: "generating", error: null, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
+  await enqueue(Q.generateCarousel, { postId, ...o });
+}
+
+export async function cancelCarousel(postId: string, actor: Actor) {
+  const p = await load(postId);
+  if (p.status !== "generating") return;
+  await db().update(schema.posts).set({ status: p.currentVersion > 0 ? "ready" : "draft", error: null, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
+  await phase(postId, "cancelled", actor.kind === "user" ? "Остановлено человеком" : "Остановлено");
+}
+
+/** «На согласование»: refuses while a blocking check is open; otherwise one pending approval in «Решения». */
+export async function submitCarousel(postId: string, actor: Actor): Promise<{ approvalId: string | null }> {
+  const p = await load(postId);
+  if (!p.currentVersion || !p.outputAssetIds.length) throw new UserError("Сначала соберите слайды.", 409);
+  const q = p.quality as unknown as PostQuality | null;
+  if (!q || !q.pass) throw new UserError(`Есть проверки со стопом: ${(q?.blocks ?? []).slice(0, 3).map((b) => b.label).join(", ") || "проверка не выполнена"}. Исправьте и повторите.`, 422);
+  await db().update(schema.posts).set({ status: "pending_approval", updatedAt: new Date() }).where(eq(schema.posts.id, postId));
+  const id = await ensurePostApproval(postId);
+  await logEvent(postId, "submitted", "На согласование", actor.kind === "user" ? actor.id ?? "user" : "system");
+  return { approvalId: id };
+}
+
+export { carouselComposer, carouselRevision };

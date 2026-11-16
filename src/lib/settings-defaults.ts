@@ -40,6 +40,10 @@ export type SettingsMap = {
   /** Local-time window in which messages/tasks are due (Riga). */
   sendingWindow: { fromHour: number; toHour: number };
   rules: Record<RuleKey, RuleCfg>;
+  /** Wave 5 (package D): content rubrics of a business (read with the business argument); empty = defaults of `content/d/pure`. */
+  "content.pillars": import("./content/d/pure").Rubric[];
+  /** Wave 5 (package D): result of the last refresh per trend source (honest empty states). */
+  "content.trend_sources": Record<string, { at: string; state: "on" | "off" | "error"; reason?: string; items: number }>;
 };
 
 export type SettingKey = keyof SettingsMap;
@@ -88,6 +92,8 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
   "polar.noShowPolicy": { createTask: true, prepayRequired: false },
   "polar.altegioParallel": true,
   sendingWindow: { fromHour: 9, toHour: 20 },
+  "content.pillars": [],
+  "content.trend_sources": {},
   rules: {
     new_lead: { enabled: true, offsetMin: 15, text: "Ответить на новую заявку" },
     measure_reminder: { enabled: true, offsetMin: -24 * 60, text: "Напомнить о замере: {имя}, {дата}" },

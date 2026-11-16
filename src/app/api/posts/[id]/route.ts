@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { requireSession, HttpError } from "@/lib/auth";
+import { assertCan } from "@/lib/auth/can";
+import { postFingerprint } from "@/lib/approvals/registry";
+import { cancelQueued, markManualPublished } from "@/lib/content/publish/deliveries";
+import { ensurePostApproval } from "@/lib/approvals/posts";
+import { and, ne } from "drizzle-orm";
 import { route, json } from "@/lib/http";
 import { db, schema } from "@/lib/db";
 import { enqueue, Q } from "@/lib/queue";
@@ -25,19 +30,31 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const needsRender = Boolean(body.frames || body.videoOptions);
   if (["publishing", "published"].includes(post.status)) throw new HttpError(409, "Пост уже публикуется или опубликован");
   if (needsRender && isLocked(post.status)) throw new HttpError(409, "Пост запланирован — сначала отклони публикацию, потом правь кадры");
-  await db().update(schema.posts).set({
+  const [after] = await db().update(schema.posts).set({
     ...body,
     frames: body.frames?.map((f) => ({ ...f, assetId: f.assetId ?? null })),
     status: needsRender ? "generating" : post.status,
     updatedAt: new Date(),
-  }).where(eq(schema.posts.id, id));
+  }).where(eq(schema.posts.id, id)).returning();
+  // Package E: a text edit of an approved/scheduled post makes the approval «Устарел»: the queued publications are cancelled
+  // and the post goes back to the decision (the worker also refuses to publish a changed post — request_hash).
+  if (["approved", "scheduled"].includes(post.status) && postFingerprint(after) !== postFingerprint(post)) {
+    await cancelQueued(id, "Пост изменён после одобрения");
+    await db().update(schema.posts).set({ status: "ready", updatedAt: new Date() }).where(and(eq(schema.posts.id, id), ne(schema.posts.status, "publishing")));
+    await ensurePostApproval(id);
+  }
   await logEvent(id, "edited", Object.keys(body).join(", "), s.name || "web");
   if (needsRender) await enqueue(Q.renderPost, { postId: id });
   return json({ ok: true, rerender: needsRender });
 });
 
 const Action = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("approve"), when: z.union([z.literal("now"), z.literal("slot"), z.string().datetime({ offset: true })]) }),
+  z.object({
+    action: z.literal("approve"), when: z.union([z.literal("now"), z.literal("slot"), z.string().datetime({ offset: true })]),
+    /** instagram | facebook | threads | manual:<network> */
+    channels: z.array(z.string().regex(/^(manual:)?(instagram|facebook|threads)$/)).max(6).optional(),
+    format: z.enum(["feed", "story"]).optional(),
+  }),
   z.object({ action: z.literal("reject") }),
   z.object({ action: z.literal("regenerate"), instruction: z.string().max(2000).default("") }),
   z.object({ action: z.literal("render") }),
@@ -45,7 +62,7 @@ const Action = z.discriminatedUnion("action", [
   /** stop a stuck/finished generation and edit by hand */
   z.object({ action: z.literal("to_draft") }),
   /** manual mode: the post was published by hand in Instagram */
-  z.object({ action: z.literal("mark_published"), url: z.string().url().max(500).optional().or(z.literal("")) }),
+  z.object({ action: z.literal("mark_published"), url: z.string().url().max(500).regex(/^https?:\/\//i).optional().or(z.literal("")) }),
 ]);
 
 export const POST = route(async (req: Request, { params }: Ctx) => {
@@ -55,14 +72,19 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   const actor = s.name || "web";
   switch (a.action) {
     case "approve": {
-      if (s.role === "viewer") throw new HttpError(403, "Нет прав");
+      // Publishing is a decision (rights of «Решения»), not an editing right: nobody approves their own request.
+      const cur = await getPost(id);
+      assertCan(s, "approval.decide", { type: "post", business: cur.business, authorId: s.role === "owner" ? null : cur.createdBy }, "Публиковать может владелец или руководитель с правом утверждения.");
       const when = a.when === "now" || a.when === "slot" ? a.when : new Date(a.when);
-      const r = await approvePost(id, when, actor);
-      return json({ ok: true, at: r.at, future: r.future });
+      const r = await approvePost(id, when, actor, { channels: a.channels, format: a.format, userId: s.userId });
+      return json({ ok: true, at: r.at, future: r.future, deliveries: r.deliveries });
     }
-    case "reject":
+    case "reject": {
+      const cur = await getPost(id);
+      assertCan(s, "content.write", { type: "post", business: cur.business }, "Нет права отклонять публикации.");
       await rejectPost(id, actor);
       return json({ ok: true });
+    }
     case "regenerate": {
       const cur = await getPost(id);
       if (isLocked(cur.status)) throw new HttpError(409, "Пост запланирован или опубликован — сначала отклони публикацию");
@@ -88,6 +110,15 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
       const cur = await getPost(id);
       if (cur.status === "published") throw new HttpError(409, "Пост уже отмечен как опубликованный");
       if (cur.status === "publishing") throw new HttpError(409, "Пост сейчас публикуется автоматически: дождитесь результата");
+      assertCan(s, "content.write", { type: "post", business: cur.business }, "Нет права отмечать публикации.");
+      const ds = await db().select().from(schema.publicationDeliveries).where(eq(schema.publicationDeliveries.postId, id));
+      if (ds.some((d) => d.status === "unknown")) throw new HttpError(409, "Итог автоматической публикации неизвестен: сначала сверьте её (владелец).");
+      if (ds.some((d) => d.status === "queued" && !d.channel.startsWith("manual"))) throw new HttpError(409, "Автоматическая публикация ещё в очереди: отмените её или дождитесь.");
+      const manual = ds.filter((d) => d.status === "queued" && d.channel.startsWith("manual"));
+      if (manual.length) {
+        for (const d of manual) await markManualPublished(d.id, { permalink: a.url || null }, { userId: s.userId, name: actor });
+        return json({ ok: true, deliveries: manual.length });
+      }
       await db().update(schema.posts).set({ status: "published", publishedAt: new Date(), igPermalink: a.url || cur.igPermalink, error: null, updatedAt: new Date() }).where(eq(schema.posts.id, id));
       await logEvent(id, "published", "Опубликован вручную" + (a.url ? `: ${a.url}` : ""), actor);
       return json({ ok: true });

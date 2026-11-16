@@ -1,0 +1,102 @@
+/**
+ * Versions and local edits (rows 15, 16, 18, 19). Everything here is free: no `ai_runs` row, no provider call.
+ * Editing slide N changes only slide N (the pictures of the others are reused); restore creates a NEW version (`revert`).
+ */
+import { and, asc, desc, eq } from "drizzle-orm";
+import { z } from "zod";
+import { db, schema } from "@/lib/db";
+import type { CarouselComposition } from "@/lib/content-core";
+import { carouselComposition } from "@/lib/content-core";
+import { UserError } from "@/lib/crm/errors";
+import { isLocked } from "@/lib/posts";
+import type { Actor } from "@/lib/mutate";
+import { buildVersion, currentLayers } from "./build";
+import type { SlideLayer } from "./render";
+
+export async function listVersions(postId: string) {
+  const rows = await db().select({
+    version: schema.postVersions.version, source: schema.postVersions.source, instruction: schema.postVersions.instruction, createdAt: schema.postVersions.createdAt,
+    createdBy: schema.postVersions.createdBy, aiRunId: schema.postVersions.aiRunId, caption: schema.postVersions.caption, outputAssetIds: schema.postVersions.outputAssetIds,
+    composition: schema.postVersions.composition,
+  }).from(schema.postVersions).where(eq(schema.postVersions.postId, postId)).orderBy(desc(schema.postVersions.version));
+  return rows.map((r) => ({ ...r, headline: (r.composition as unknown as CarouselComposition | null)?.slides?.[0]?.copy?.headline ?? "", slides: (r.composition as unknown as CarouselComposition | null)?.slides?.length ?? 0, composition: undefined }));
+}
+
+async function editable(postId: string) {
+  const [p] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));
+  if (!p) throw new UserError("Пост не найден.", 404 as never);
+  if (isLocked(p.status)) throw new UserError("Пост уже запланирован или опубликован — менять его нельзя.", 409);
+  if (!p.composition || !p.currentVersion) throw new UserError("У поста ещё нет собранной карусели.", 409);
+  return { post: p, composition: carouselComposition.parse(p.composition) };
+}
+
+export const SlideCopyPatch = z.object({
+  headline: z.string().trim().min(1).max(120).optional(), body: z.string().trim().max(400).optional(),
+  kicker: z.string().trim().max(60).optional(), accent: z.string().trim().max(60).optional(), cta: z.string().trim().max(80).optional(),
+}).strict();
+
+/** Edit the copy of one slide by hand. Other slides, their pictures and files stay as they are; the new version records `edit`. */
+export async function editSlide(postId: string, slide: number, patch: z.infer<typeof SlideCopyPatch>, actor: Actor) {
+  const p = SlideCopyPatch.parse(patch);
+  const { composition } = await editable(postId);
+  const s = composition.slides[slide - 1];
+  if (!s) throw new UserError(`Слайда ${slide} нет в карусели.`, 400);
+  const next: CarouselComposition = structuredClone(composition);
+  const copy = next.slides[slide - 1]!.copy as Record<string, unknown>;
+  for (const [k, v] of Object.entries(p)) { if (v === "") delete copy[k]; else if (v !== undefined) copy[k] = v; }
+  delete copy.alt;
+  const [cur] = await db().select({ caption: schema.posts.caption }).from(schema.posts).where(eq(schema.posts.id, postId));
+  return buildVersion({ postId, composition: carouselComposition.parse(next), caption: cur?.caption ?? "", source: "edit", instruction: `Слайд ${slide}: правка текста вручную`, actorId: actor.id ?? null });
+}
+
+export async function editCaption(postId: string, caption: string, hashtags: string[] | undefined, actor: Actor) {
+  const { composition } = await editable(postId);
+  if (caption.length > 2200) throw new UserError("Подпись длиннее 2200 знаков — Instagram её не примет.", 422);
+  if (hashtags) await db().update(schema.posts).set({ hashtags: hashtags.slice(0, 30) }).where(eq(schema.posts.id, postId));
+  return buildVersion({ postId, composition, caption, source: "edit", instruction: "Подпись: правка вручную", actorId: actor.id ?? null });
+}
+
+/** The person's own photo as the picture of a slide (local, nothing goes to a provider). Any image asset of the library. */
+export async function setSlideBackground(postId: string, slide: number, assetId: string | null, actor: Actor) {
+  const { composition, post } = await editable(postId);
+  if (!composition.slides[slide - 1]) throw new UserError(`Слайда ${slide} нет в карусели.`, 400);
+  if (assetId) {
+    const [a] = await db().select().from(schema.assets).where(eq(schema.assets.id, assetId));
+    if (!a || a.kind !== "image") throw new UserError("Нужен файл-картинка из библиотеки.", 400);
+  }
+  const prev = await currentLayers(postId);
+  const keep = Object.fromEntries((prev ?? []).map((l, i) => [i, { assetId: l.backgroundAssetId, origin: l.origin }]));
+  keep[slide - 1] = { assetId, origin: assetId ? "user" : null };
+  return buildVersion({
+    postId, composition, caption: post.caption, source: "edit", instruction: assetId ? `Слайд ${slide}: своё фото` : `Слайд ${slide}: без картинки`,
+    actorId: actor.id ?? null, forced: keep as never,
+  });
+}
+
+/** Back to an older version as a NEW version (history stays). Pictures are taken from that version, nothing is regenerated. */
+export async function restoreVersion(postId: string, version: number, actor: Actor) {
+  await editable(postId);
+  const [v] = await db().select().from(schema.postVersions).where(and(eq(schema.postVersions.postId, postId), eq(schema.postVersions.version, version)));
+  if (!v?.composition) throw new UserError("Такой версии нет.", 404 as never);
+  const layers = (v.layers as SlideLayer[] | null) ?? [];
+  const forced = Object.fromEntries(layers.map((l, i) => [i, { assetId: l.backgroundAssetId, origin: l.origin }]));
+  return buildVersion({
+    postId, composition: carouselComposition.parse(v.composition), caption: v.caption, source: "revert", instruction: `Возврат к версии ${version}`,
+    actorId: actor.id ?? null, prevLayers: layers, forced: forced as never,
+  });
+}
+
+export type SlideDiff = { slide: number; changed: boolean; a?: { headline: string; body: string }; b?: { headline: string; body: string } };
+export async function compareVersions(postId: string, a: number, b: number): Promise<{ captionChanged: boolean; slides: SlideDiff[] }> {
+  const rows = await db().select().from(schema.postVersions).where(eq(schema.postVersions.postId, postId)).orderBy(asc(schema.postVersions.version));
+  const A = rows.find((r) => r.version === a), B = rows.find((r) => r.version === b);
+  if (!A || !B) throw new UserError("Такой версии нет.", 404 as never);
+  const sa = (A.composition as unknown as CarouselComposition).slides, sb = (B.composition as unknown as CarouselComposition).slides;
+  const n = Math.max(sa.length, sb.length);
+  const slides: SlideDiff[] = [];
+  for (let i = 0; i < n; i++) {
+    const x = sa[i]?.copy, y = sb[i]?.copy;
+    slides.push({ slide: i + 1, changed: JSON.stringify(x) !== JSON.stringify(y), a: x && { headline: x.headline, body: x.body }, b: y && { headline: y.headline, body: y.body } });
+  }
+  return { captionChanged: A.caption !== B.caption, slides };
+}

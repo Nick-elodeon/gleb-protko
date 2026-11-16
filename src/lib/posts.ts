@@ -8,12 +8,16 @@ import { generatePost, fallbackGenerated, aiReady } from "./ai";
 import { renderFrame } from "./render";
 import { processReel, frameFromBuffer } from "./video";
 import { getAssets, assetBuffer, getAsset } from "./assets";
-import { newKey, putObject, publicUrl } from "./storage";
-import * as ig from "./instagram";
+import { newKey, putObject } from "./storage";
 import * as tgm from "./telegram";
 import { templateById } from "@/templates";
 import type { Brand, Business, Frame, Post, Lang, VideoOptions } from "./db/schema";
 import { ensurePostApproval, closePostApproval } from "./approvals/posts";
+import { ensureDeliveries, cancelQueued, publishPostDeliveries, settlePostStatus } from "./content/publish/deliveries";
+import { scheduleProblem } from "./content/publish/limits";
+import type { DeliveryFormat } from "./content/publish/types";
+import { postFingerprint } from "./approvals/registry";
+import { emit, withTx, userActor } from "./mutate";
 
 // ------------------------------------------------------------------ brand
 
@@ -266,23 +270,52 @@ export async function nextSlot(format: Post["format"], from = new Date(), busine
   return new Date(from.getTime() + 60 * 60_000);
 }
 
-export async function approvePost(postId: string, when: "now" | "slot" | Date, actor = "owner") {
+export type ApproveOptions = {
+  /** Wanted channels: `instagram`, `facebook`, `threads` (connected → automatic, otherwise a manual package) or `manual:<network>`. Default: Instagram. */
+  channels?: string[];
+  /** `story` for a carousel/post that also goes out as stories (frames must be 9:16). */
+  format?: DeliveryFormat;
+  /** The decided `post.publish` approval: kept on the deliveries and re-checked at publishing time. */
+  approvalId?: string | null;
+  /** The person who approved (rights are re-checked when the delivery runs). */
+  userId?: string | null;
+};
+
+export async function approvePost(postId: string, when: "now" | "slot" | Date, actor = "owner", opts: ApproveOptions = {}) {
   const post = await getPost(postId);
   if (!["ready", "pending_approval", "failed", "approved", "scheduled"].includes(post.status)) {
     throw new Error(`Нельзя одобрить пост в статусе «${STATUS_LABEL[post.status]}»`);
   }
   if (!post.outputAssetIds.length) throw new Error("Пост ещё не отрендерен");
+  // Wave 5 (B): a carousel with unresolved stop-checks never goes out, whichever path approves it (card, Telegram, post page, API).
+  const quality = post.quality as { pass?: boolean; blocks?: { label: string; slide?: number }[] } | null;
+  if (post.currentVersion > 0 && quality && quality.pass === false) {
+    const first = quality.blocks?.[0];
+    throw new Error(`Карусель не прошла стоп-проверки качества${first ? `: ${first.label}${first.slide ? ` (слайд ${first.slide})` : ""}` : ""}. Исправьте и соберите версию заново.`);
+  }
   const at = when === "now" ? new Date() : when === "slot" ? await nextSlot(post.format, new Date(), post.business) : when;
+  const problem = scheduleProblem(at);
+  if (problem) throw new Error(problem);
   const future = at.getTime() > Date.now() + 60_000;
-  await update(postId, { status: future ? "scheduled" : "approved", scheduledAt: at, error: null });
+  const channels = opts.channels?.length ? opts.channels : ["instagram"];
+  // Deliveries first (idempotent, under a lock on the post): if every target is blocked (already published, unknown outcome) we stop here.
+  const plan = await ensureDeliveries(postId, { channels, format: opts.format, at, approvalId: opts.approvalId ?? null });
+  if (!plan.created.length && !plan.updated.length) throw new Error(plan.blocked[0]?.reason ?? "Нечего публиковать: каналы не выбраны.");
+  await update(postId, { status: future ? "scheduled" : "approved", scheduledAt: at, error: null, ...(opts.userId ? { approvedBy: opts.userId } : {}) });
+  await withTx((tx) => emit(tx, "post.approved", {
+    data: { postId, version: post.currentVersion, channels, format: opts.format ?? (post.format === "story" ? "story" : "feed"), when: at.toISOString() },
+    entity: { type: "post", id: postId }, business: post.business, actor: userActor(opts.userId),
+    dedupeKey: `post.approved:${postId}:${postFingerprint(post)}:${at.getTime()}:${channels.join(",")}`,
+  }));
   await enqueue(Q.publishPost, { postId }, { startAfter: future ? at : undefined, singletonKey: `publish:${postId}:${at.toISOString()}` });
-  await logEvent(postId, future ? "scheduled" : "approved", at.toISOString(), actor);
+  await logEvent(postId, future ? "scheduled" : "approved", `${at.toISOString()} · ${[...plan.created, ...plan.updated].length} публикац.`, actor);
   await closePostApproval(postId, "approved", { name: actor, via: /telegram|tg/i.test(actor) ? "telegram" : "web" });
-  return { at, future };
+  return { at, future, deliveries: [...plan.created, ...plan.updated].length, blocked: plan.blocked };
 }
 
 export async function rejectPost(postId: string, actor = "owner") {
   await update(postId, { status: "rejected" });
+  await cancelQueued(postId, "Пост отклонён");
   await logEvent(postId, "rejected", "", actor);
   await closePostApproval(postId, "rejected", { name: actor, via: /telegram|tg/i.test(actor) ? "telegram" : "web" });
 }
@@ -308,66 +341,18 @@ export async function publishPost(postId: string, opts: { finalAttempt?: boolean
     .returning({ id: schema.posts.id });
   if (!claimed) { await logEvent(postId, "skip_publish", "уже публикуется другим процессом"); return; }
 
-  const mediaIds: string[] = [...post.igMediaIds]; // ids already published on a previous attempt
+  // The work is done per delivery (package E): idempotent rows, claims, UNKNOWN without auto-retry, limits, rights re-check.
+  let res: Awaited<ReturnType<typeof publishPostDeliveries>>;
   try {
-    const conn = await ig.getConnection();
-    if (!conn) throw new ig.IgError("Instagram не подключён — зайди в Настройки → Интеграции.", undefined, undefined, false);
-    const outs = await getAssets(post.outputAssetIds);
-    const caption = [post.caption.trim(), post.hashtags.join(" ")].filter(Boolean).join("\n\n").slice(0, 2200);
-    const urls = await Promise.all(outs.map((a) => publicUrl(a.storageKey)));
-    const alreadyDone = post.format !== "story" && mediaIds.length > 0; // published before a later step failed
-
-    if (alreadyDone) {
-      // nothing to publish — just finalise below
-    } else if (post.format === "story") {
-      for (let i = mediaIds.length; i < outs.length; i++) {
-        const c = await ig.createContainer(conn, { kind: outs[i].kind === "video" ? "video" : "image", url: urls[i], story: true });
-        await ig.waitForContainer(conn, c);
-        mediaIds.push(await ig.publishContainer(conn, c));
-        await update(postId, { igMediaIds: mediaIds });
-      }
-    } else if (post.format === "post") {
-      const c = await ig.createContainer(conn, { kind: "image", url: urls[0] }, caption);
-      await ig.waitForContainer(conn, c);
-      mediaIds.push(await ig.publishContainer(conn, c));
-      await update(postId, { igMediaIds: mediaIds });
-    } else if (post.format === "carousel") {
-      const children: string[] = [];
-      for (let i = 0; i < Math.min(outs.length, 10); i++) {
-        children.push(await ig.createContainer(conn, { kind: outs[i].kind === "video" ? "video" : "image", url: urls[i], carouselItem: true }));
-      }
-      await Promise.all(children.map((ch) => ig.waitForContainer(conn, ch)));
-      const parent = await ig.createCarousel(conn, children, caption);
-      await ig.waitForContainer(conn, parent);
-      mediaIds.push(await ig.publishContainer(conn, parent));
-      await update(postId, { igMediaIds: mediaIds });
-    } else {
-      const cover = post.coverAssetId ? await getAsset(post.coverAssetId) : null;
-      const c = await ig.createContainer(conn, {
-        kind: "video", url: urls[0], reel: true, shareToFeed: true, coverUrl: cover ? await publicUrl(cover.storageKey) : undefined,
-      }, caption);
-      await ig.waitForContainer(conn, c, { timeoutMs: 15 * 60_000 });
-      mediaIds.push(await ig.publishContainer(conn, c));
-      await update(postId, { igMediaIds: mediaIds });
-    }
-    const permalink = post.format === "story" ? null : await ig.getPermalink(conn, mediaIds[mediaIds.length - 1]).catch(() => null);
-    await update(postId, { status: "published", publishedAt: new Date(), igMediaIds: mediaIds, igPermalink: permalink, error: null });
-    await logEvent(postId, "published", permalink ?? mediaIds.join(","));
-    if (post.telegramChatId) {
-      await tgm.sendText(post.telegramChatId, `✅ ${FORMAT_LABEL[post.format]} опубликован${permalink ? `: ${permalink}` : ""}`).catch(() => undefined);
-    }
+    res = await publishPostDeliveries(postId, opts);
   } catch (err) {
-    const e = err as Error;
-    const transient = e instanceof ig.IgError ? e.transient : true;
-    const giveUp = !transient || opts.finalAttempt;
-    await update(postId, { status: giveUp ? "failed" : "approved", error: e.message, igMediaIds: mediaIds }).catch(() => undefined);
-    await logEvent(postId, "publish_error", e.message).catch(() => undefined);
-    if (giveUp) {
-      await notifyFailure(postId, `Публикация не удалась: ${e.message}`);
-      return;
-    }
-    throw err; // pg-boss retries with backoff
+    // Not a network outcome (database, bug): put the post back so that nothing stays «Публикуется» forever.
+    await update(postId, { status: "approved", error: (err as Error).message.slice(0, 500) }).catch(() => undefined);
+    throw err;
   }
+  await settlePostStatus(postId);
+  if (res.failures.length) await notifyFailure(postId, `Публикация не удалась: ${res.failures.join("; ")}`);
+  if (res.retryError) throw res.retryError; // pg-boss retries with backoff; only «certainly not published» errors get here
 }
 
 export async function notifyFailure(postId: string, text: string) {

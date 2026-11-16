@@ -172,6 +172,21 @@ async function notifyAssigned(tx: Tx, task: Task, actor: Actor) {
  * `templateKey` applies the template's checklist items and subtasks.
  */
 export async function createTask(tx: Tx, input: TaskInput, actor: Actor = SYSTEM): Promise<Task> {
+  return createTaskRow(tx, input, actor);
+}
+
+/**
+ * Create a task once per `refKey` (rules of D/E/F/lab re-run the same hit): the second call returns null and writes nothing, also
+ * after the first task was completed. A lock per key keeps two runners from both inserting (the unique index would fail one of them).
+ */
+export async function createTaskOnce(tx: Tx, input: TaskInput & { refKey: string }, actor: Actor = SYSTEM): Promise<Task | null> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"task:" + input.refKey}))`);
+  const [ex] = await tx.select({ id: schema.tasks.id }).from(schema.tasks).where(eq(schema.tasks.refKey, input.refKey));
+  if (ex) return null;
+  return createTaskRow(tx, input, actor);
+}
+
+async function createTaskRow(tx: Tx, input: TaskInput, actor: Actor): Promise<Task> {
   const title = input.title.trim().slice(0, 300);
   if (!title) throw new UserError("Напишите, что нужно сделать.");
   const createdBy = actorUserId(actor);

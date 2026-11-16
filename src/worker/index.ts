@@ -87,6 +87,16 @@ function startEngine() {
   setInterval(dispatch, POLL_MS).unref();
   setInterval(sweep, 60_000).unref();
   void sweep();
+  // Publishing: stuck deliveries, due ones, manual reminders, token upkeep (single flight; each part is idempotent).
+  let publishing = false;
+  const publishTick = async () => {
+    if (publishing) return;
+    publishing = true;
+    try { const { publishMaintenance } = await import("@/lib/content/publish/maintenance"); await publishMaintenance(new Date()); }
+    catch (e) { console.error("[publish] maintenance", e instanceof Error ? e.message : "failed"); } finally { publishing = false; }
+  };
+  setInterval(publishTick, 60_000).unref();
+  void publishTick();
 }
 
 /** 09:00 Riga on the next allowed day. */
@@ -110,6 +120,14 @@ async function main() {
   console.log("[worker] started", integrationStatus());
 
   // Ingest after a short delay so posts created right away can still use descriptions.
+  await b.work<{ runId: string; forceManual?: boolean }>(Q.adsAnalysis, { localConcurrency: 1 }, async (jobs: Job<{ runId: string; forceManual?: boolean }>[]) => {
+    const { executeAnalysis } = await import("@/lib/ads/analysis");
+    for (const j of jobs) await executeAnalysis(j.data.runId, { forceManual: j.data.forceManual });
+  });
+  await b.work<{ runId: string }>(Q.seoAudit, { localConcurrency: 1 }, async (jobs: Job<{ runId: string }>[]) => {
+    const { executeSeoAudit } = await import("@/lib/seo/runs");
+    for (const j of jobs) await executeSeoAudit(j.data.runId);
+  });
   await b.work<{ assetId: string }>(Q.ingestAsset, { localConcurrency: 2 }, async (jobs: Job<{ assetId: string }>[]) => {
     for (const j of jobs) await ingestAsset(j.data);
   });
@@ -119,6 +137,14 @@ async function main() {
       await new Promise((r) => setTimeout(r, 1500));
       await runGenerate(j.data.postId, j.data.instruction ?? null);
     }
+  });
+  await b.work<{ postId: string; instruction?: string; slide?: number; actorId: string | null; forceManual?: boolean }>(Q.generateCarousel, { localConcurrency: 2 }, async (jobs) => {
+    const { generateCarousel } = await import("@/lib/content/carousel/pipeline");
+    for (const j of jobs) await generateCarousel(j.data.postId, j.data.actorId ? { kind: "user", id: j.data.actorId } : { kind: "system" }, { instruction: j.data.instruction, slide: j.data.slide, forceManual: j.data.forceManual });
+  });
+  await b.work<{ sourceId: string }>(Q.crawlCatalog, { localConcurrency: 1 }, async (jobs) => {
+    const { runCatalogCrawl } = await import("@/lib/content/carousel/catalog");
+    for (const j of jobs) await runCatalogCrawl(j.data.sourceId);
   });
   await b.work<{ postId: string }>(Q.renderPost, { localConcurrency: 1 }, async (jobs: Job<{ postId: string }>[]) => {
     for (const j of jobs) {

@@ -111,6 +111,38 @@ export async function resolveDay(key: string, day: string, memo?: Memo): Promise
       const [r] = await db().select({ s: schema.accountDaily.profileLinksTaps }).from(schema.accountDaily).where(eq(schema.accountDaily.day, day));
       return { value: r?.s ?? 0, n: r?.s ?? 0 };
     }
+    // ---- wave 5 (package F)
+    case "ig.reach": case "ig.save_rate": case "ig.share_rate": case "ig.engagement_rate": {
+      const [r] = await db().select({
+        reach: sql<number>`coalesce(sum(${schema.mediaInsights.reach}), 0)::int`, saves: sql<number>`coalesce(sum(${schema.mediaInsights.saves}), 0)::int`,
+        shares: sql<number>`coalesce(sum(${schema.mediaInsights.shares}), 0)::int`, inter: sql<number>`coalesce(sum(${schema.mediaInsights.interactions}), 0)::int`,
+      }).from(schema.mediaInsights).where(and(gte(schema.mediaInsights.postedAt, from), lt(schema.mediaInsights.postedAt, to)));
+      if (key === "ig.reach") return { value: r.reach, n: r.reach };
+      const k = key === "ig.save_rate" ? r.saves : key === "ig.share_rate" ? r.shares : Math.min(r.reach, r.inter);
+      return { value: r.reach ? k / r.reach : 0, n: r.reach };
+    }
+    case "content.published": {
+      const [r] = await db().select({ n: sql<number>`count(*)::int` }).from(schema.posts).where(and(eq(schema.posts.status, "published"), gte(schema.posts.publishedAt, from), lt(schema.posts.publishedAt, to)));
+      return { value: r.n, n: r.n };
+    }
+    case "content.first_pass_rate": case "content.edits_per_post": {
+      const [r] = await rows<{ n: number; clean: number; edits: number }>(sql`
+        with ap as (select e.post_id, min(e.created_at) as at from post_events e where e.type in ('approved', 'scheduled')
+                    group by e.post_id having min(e.created_at) >= ${f}::timestamptz and min(e.created_at) < ${t}::timestamptz),
+        ed as (select ap.post_id,
+          (select count(*) from post_events x where x.post_id = ap.post_id and x.created_at < ap.at and x.type in ('rejected', 'regenerated'))
+          + (select count(*) from post_versions v where v.post_id = ap.post_id and v.created_at < ap.at and v.source in ('edit', 'manual', 'revert')) as n from ap)
+        select (select count(*) from ap)::int as n, (select count(*) from ed where n = 0)::int as clean, coalesce((select sum(n) from ed), 0)::int as edits`);
+      if (key === "content.first_pass_rate") return { value: r.n ? r.clean / r.n : 0, n: r.n };
+      return { value: r.n ? r.edits / r.n : 0, n: r.n };
+    }
+    case "polar.ads_spend": case "hs.ads_spend": case "polar.ads_leads": case "hs.ads_leads": case "polar.ads_cpl": case "hs.ads_cpl": {
+      const { adsDaySummary } = await import("../ads/data");
+      const a = await adsDaySummary(key.startsWith("hs.") ? "homestory" : "polar", day);
+      if (key.endsWith("_spend")) return { value: a.spendCents / 100, n: 0 };
+      if (key.endsWith("_leads")) return { value: a.leads, n: a.leads };
+      return { value: a.leads ? a.spendCents / 100 / a.leads : 0, n: a.leads };
+    }
   }
   throw new Error(`Для метрики ${key} нет формулы`);
 }

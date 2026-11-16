@@ -10,34 +10,36 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   "nav.decisions": true,
   /** «Автопилот» in the menu (wave 2C). */
   "nav.autopilot": true,
-  // ---- wave 5 «Контент» (package A). Off until the package passes acceptance; the owner switches them one by one.
+  // ---- wave 5 «Контент». Integrated packages (B, D, E, F) are ON: the owner wants to see everything in production. Safe without keys:
+  // no Gemini/Claude key → manual twin of every AI step; no Meta/Threads connection → manual package «Опубликовать вручную».
+  // Off: packages that are not part of this build (C editor, V video, remix) and Q5 «shared lessons between brands».
   /** Studio v2: «Создать», carousel composition, versions, checks (B). */
-  "content.carousel": false,
+  "content.carousel": true,
   /** Slide editor (layers v2), fonts, own photos modes, design lessons (C). */
   "content.editor": false,
   /** Content plan (D). */
-  "content.plan": false,
+  "content.plan": true,
   /** Library: favourites, tags (D). */
-  "content.library": false,
+  "content.library": true,
   /** Trends, seasons, viral videos (D). */
-  "content.trends": false,
+  "content.trends": true,
   /** Brand knowledge and catalog (B/D). */
-  "content.knowledge": false,
+  "content.knowledge": true,
   /** Publication queue, deliveries, connections (E). */
-  "content.queue": false,
+  "content.queue": true,
   /** Video editor (V). */
   "content.video": false,
   /** Reels remix (V, deferred). */
   "content.remix": false,
   /** SEO audit (F). */
-  "content.seo": false,
+  "content.seo": true,
   /** Ads: ad level, verdicts, analysis, history (F). */
-  "ads.analysis": false,
+  "ads.analysis": true,
   /** Lessons shared between Polar and HomeStory (Q5: off). */
   "content.shared_lessons": false,
 };
 
-/** Wave 5 content flags (all off by default) — for the owner's switch list and tests. */
+/** Wave 5 content flags — for the owner's switch list and tests. */
 export const CONTENT_FLAGS = [
   "content.carousel", "content.editor", "content.plan", "content.library", "content.trends", "content.knowledge",
   "content.queue", "content.video", "content.remix", "content.seo", "ads.analysis", "content.shared_lessons",

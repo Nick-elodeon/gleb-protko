@@ -22,6 +22,8 @@ export const posts = pgTable("posts", {
   sourceAssetIds: jsonb("source_asset_ids").$type<string[]>().notNull().default([]),
   /** Rendered output asset ids, in publish order. */
   outputAssetIds: jsonb("output_asset_ids").$type<string[]>().notNull().default([]),
+  /** Wave 5 (0011): the same slides as 1080×1920 frames for Instagram/Facebook stories (B builds them, E sends them). Empty = none. */
+  storyAssetIds: jsonb("story_asset_ids").$type<string[]>().notNull().default([]),
   coverAssetId: uuid("cover_asset_id"),
   videoOptions: jsonb("video_options").$type<VideoOptions>(),
   scheduledAt: ts("scheduled_at"),

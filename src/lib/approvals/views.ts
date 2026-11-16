@@ -120,7 +120,7 @@ export async function openBatches(s: Session, now = new Date()): Promise<{ batch
 }
 
 export type FailureItem = {
-  id: string; source: "approval" | "event" | "run"; title: string; body: string; at: Date; href: string; retry: boolean;
+  id: string; source: "approval" | "event" | "run" | "delivery"; title: string; body: string; at: Date; href: string; retry: boolean;
   entity?: { type: string; id: string };
 };
 
@@ -140,5 +140,16 @@ export async function failureItems(s: Session, now = new Date()): Promise<Failur
     const rows = (await db().execute(sql`select id, rule_key, entity_type, entity_id, error, finished_at, started_at from automation_runs where status = 'failed' and coalesce(finished_at, started_at) > ${since} order by coalesce(finished_at, started_at) desc limit 50`)) as unknown as { id: string; rule_key: string; entity_type: string | null; entity_id: string | null; error: string | null; finished_at: Date | null; started_at: Date }[];
     for (const r of rows) out.push({ id: `run:${r.id}`, source: "run", title: `Не выполнился процесс «${r.rule_key}»`, body: r.error ?? "", at: new Date(r.finished_at ?? r.started_at), href: "/autopilot", retry: false, entity: r.entity_type && r.entity_id ? { type: r.entity_type, id: r.entity_id } : undefined });
   } catch { /* table does not exist yet */ }
+  // Package E: publications whose outcome is unknown (until a person reconciles) and failed ones of the last 7 days.
+  const dl = schema.publicationDeliveries;
+  const dels = await db().select().from(dl).where(or(eq(dl.status, "unknown"), and(eq(dl.status, "failed"), gt(dl.finishedAt, since)))).orderBy(desc(dl.finishedAt)).limit(50);
+  for (const d of dels) {
+    if (d.errorCode === "cancelled" || d.errorCode === "connection_revoked") continue;
+    out.push({
+      id: `delivery:${d.id}`, source: "delivery", at: d.finishedAt ?? d.createdAt, href: `/content/posts/${d.postId}`, retry: false, entity: { type: "publication_delivery", id: d.id },
+      title: d.status === "unknown" ? "Итог публикации неизвестен: сверьте вручную" : "Публикация не удалась",
+      body: `${d.channel}${d.format === "story" ? " · сторис" : ""}: ${d.error ?? d.errorCode ?? ""}`.slice(0, 300),
+    });
+  }
   return out.sort((a, b) => b.at.getTime() - a.at.getTime());
 }

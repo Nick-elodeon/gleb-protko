@@ -34,6 +34,8 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   const [when, setWhen] = useState<string>(String((a.payload as { when?: string }).when ?? "slot"));
+  const NETS = [["instagram", "Instagram"], ["facebook", "Facebook"], ["threads", "Threads"]] as const;
+  const [nets, setNets] = useState<string[]>(() => { const c = (a.payload as { channels?: unknown }).channels; return Array.isArray(c) && c.length ? c.map(String) : ["instagram"]; });
   const [cands, setCands] = useState<Cand[] | null>(null);
   const [custom, setCustom] = useState("");
   const [full, setFull] = useState(false);
@@ -51,7 +53,7 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
       onDone(done);
     } catch (e) { toast.error(e, fail); }
   });
-  const approve = () => call("decide", { decision: "approve", editedPayload: a.editable.includes("when") ? { when } : undefined }, "approved", "Не удалось утвердить");
+  const approve = () => call("decide", { decision: "approve", editedPayload: a.editable.includes("when") ? { when, ...(a.editable.includes("channels") ? { channels: nets } : {}) } : undefined }, "approved", "Не удалось утвердить");
   const reject = () => call("decide", { decision: "reject", reason: reason.trim() || undefined }, "rejected", "Не удалось отклонить");
 
   useEffect(() => { setRejecting(false); setReason(""); }, [a.id]);
@@ -88,6 +90,13 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
           <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-sm">
             {rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd className="min-w-0 break-words font-medium">{v}</dd></div>)}
           </dl>
+        )}
+        {pending && a.editable.includes("channels") && (
+          <fieldset className="mt-3"><legend className="text-sm font-semibold">Куда публиковать</legend>
+            <div className="mt-1 flex flex-wrap gap-2">{NETS.map(([k, l]) => (
+              <label key={k} className={clsx("chip min-h-[44px] cursor-pointer gap-2", nets.includes(k) ? "bg-primary text-white" : "bg-stone-2 text-ink-2")}>
+                <input type="checkbox" className="sr-only" checked={nets.includes(k)} onChange={() => setNets((v) => v.includes(k) ? (v.length > 1 ? v.filter((x) => x !== k) : v) : [...v, k])} />{l}</label>))}</div>
+            <p className="mt-1 text-xs text-muted">Без подключённого аккаунта пост уходит в ручной режим: готовится пакет, публикуете вы.</p></fieldset>
         )}
         {a.amountCents != null && <p className="mt-1 text-sm">Сумма: <b className="num">{eur(a.amountCents)}</b></p>}
       </section>

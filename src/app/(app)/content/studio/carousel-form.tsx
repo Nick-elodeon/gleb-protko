@@ -1,0 +1,124 @@
+"use client";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import clsx from "clsx";
+import { api, errorMessage } from "@/lib/api-client";
+import { NotConnected } from "@/components/ui/not-connected";
+
+export type Preset = { id: string; label: string; hint: string };
+type Link = { url: string; ok: boolean; researchId: string | null; error: string | null; reused: boolean; review: string; evidence: { title: string | null; images: string[]; offers: { price: string | null; currency: string | null }[] } | null };
+type Estimate = { slides: number; images: number; totalCents: number; textCents: number; imageCents: number; imagesAvailable: boolean };
+
+const HINTS = ["Покажи товар крупно, без скидок", "Сделай спокойный тон, без восклицаний", "Последний слайд — приглашение записаться", "Добавь пользу в первый слайд"];
+const URL_RE = /https?:\/\/[^\s<>"')]+/giu;
+
+/** Carousel request (rows 1, 3, 5, 6, 17): brief, goal preset, links with per-link explanations, estimate, manual twin without a key. */
+export function CarouselForm({ business, language, ideaId, assetIds, presets, initialBrief, aiReady, geminiReady, readiness, scheduledAt, voice = false, initialPreset }: { initialPreset?: string;
+  business: "polar" | "homestory"; language: "lv" | "ru" | "en"; ideaId: string | null; assetIds: string[]; presets: Preset[]; initialBrief: string; aiReady: boolean; geminiReady: boolean;
+  readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }>; scheduledAt?: string | null; voice?: boolean;
+}) {
+  const router = useRouter();
+  const [request, setRequest] = useState(initialBrief);
+  const [preset, setPreset] = useState(presets.some((p) => p.id === initialPreset) ? initialPreset! : "auto");
+  const [links, setLinks] = useState<Link[]>([]);
+  const [checking, setChecking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [est, setEst] = useState<Estimate | null>(null);
+  const urls = useMemo(() => Array.from(new Set(request.match(URL_RE) ?? [])).slice(0, 6), [request]);
+  const rd = readiness[business];
+  const [rec, setRec] = useState<MediaRecorder | null>(null);
+  async function toggleVoice() {
+    if (rec) { rec.stop(); setRec(null); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const r = new MediaRecorder(stream); const chunks: Blob[] = [];
+      r.ondataavailable = (e) => chunks.push(e.data);
+      r.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const fd = new FormData(); fd.append("business", business); fd.append("file", new File(chunks, "voice.webm", { type: r.mimeType || "audio/webm" }));
+        try { const res = await fetch("/api/content/voice", { method: "POST", body: fd }); const j = await res.json(); if (!res.ok) throw new Error(j.error); setRequest((x) => `${x}${x ? "\n" : ""}${j.text}`); }
+        catch (e) { setError((e as Error).message || "Не удалось распознать запись."); }
+      };
+      r.start(); setRec(r);
+    } catch { setError("Нет доступа к микрофону."); }
+  }
+
+  useEffect(() => {
+    const t = setTimeout(() => { api<Estimate>(`/api/content/estimate?business=${business}&preset=${preset}&request=${encodeURIComponent(request.slice(0, 1000))}`).then(setEst).catch(() => setEst(null)); }, 300);
+    return () => clearTimeout(t);
+  }, [business, preset, request]);
+
+  async function check() {
+    setChecking(true); setError(null);
+    try { setLinks((await api<{ links: Link[] }>("/api/content/research", { method: "POST", body: { business, urls, fresh: false } })).links); }
+    catch (e) { setError(errorMessage(e)); }
+    setChecking(false);
+  }
+  async function create(manual: boolean) {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try {
+      const j = await api<{ id: string }>("/api/content/carousel", { method: "POST", body: { business, request, language, preset, assetIds, ideaId, manual: manual || undefined, scheduledAt: scheduledAt ?? undefined } });
+      router.push(`/content/posts/${j.id}`);
+    } catch (e) { setError(errorMessage(e)); setBusy(false); }
+  }
+
+  return (
+    <div className="space-y-4" data-testid="carousel-form">
+      <div>
+        <span className="label">Цель карусели</span>
+        <div className="flex flex-wrap gap-1.5">
+          {presets.map((p) => (
+            <button key={p.id} type="button" title={p.hint} onClick={() => setPreset(p.id)}
+              className={clsx("chip border px-2.5 py-1.5", preset === p.id ? "border-primary bg-primary text-white" : "border-line bg-white")}>{p.label}</button>
+          ))}
+        </div>
+        <p className="mt-1 text-xs text-muted">{presets.find((p) => p.id === preset)?.hint}</p>
+      </div>
+      <div>
+        <label className="label" htmlFor="car-request">О чём карусель</label>
+        <textarea id="car-request" value={request} onChange={(e) => setRequest(e.target.value)} rows={5} className="input resize-y"
+          placeholder="Опишите задачу своими словами. Ссылки на товары можно вставить сюда же — система откроет их и возьмёт только то, что нашла на странице." />
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {voice && <button type="button" onClick={toggleVoice} className={clsx("chip border px-2 py-1 text-xs", rec ? "border-bad bg-bad/10 text-bad" : "border-line bg-white")}>{rec ? "■ Остановить запись" : "🎤 Надиктовать"}</button>}
+          {HINTS.map((h) => <button key={h} type="button" onClick={() => setRequest((r) => (r ? `${r.trim()}\n${h}.` : `${h}.`))} className="chip border border-line bg-white px-2 py-1 text-xs text-ink-2 hover:bg-stone-2">+ {h}</button>)}
+        </div>
+      </div>
+
+      {urls.length > 0 && (
+        <div className="rounded-xl border border-line bg-stone-2/50 p-3" data-testid="links-block">
+          <div className="flex items-center justify-between gap-2">
+            <b className="text-sm">Ссылки: {urls.length}</b>
+            <button type="button" onClick={check} disabled={checking} className="btn-ghost px-3 py-1.5 text-xs">{checking ? "Открываю…" : "Проверить ссылки"}</button>
+          </div>
+          <ul className="mt-2 space-y-1.5">
+            {urls.map((u) => {
+              const r = links.find((l) => l.url.replace(/\/$/u, "") === u.replace(/\/$/u, "") || l.url === u);
+              return (
+                <li key={u} className="text-xs">
+                  <div className="truncate font-semibold text-ink-2">{u}</div>
+                  {r?.ok && <div className="text-ok">Нашли: {r.evidence?.title ?? "товар"}{r.evidence?.offers[0]?.price ? ` · ${r.evidence.offers[0].price} ${r.evidence.offers[0].currency ?? ""}` : ""}{r.evidence?.images.length ? ` · фото: ${r.evidence.images.length}` : ""}{r.reused ? " · из кэша" : ""}</div>}
+                  {r && !r.ok && <div className="text-bad" role="alert">{r.error}</div>}
+                  {!r && <div className="text-muted">Ещё не проверена. Без проверки карусель не сможет взять данные со страницы.</div>}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
+      {rd && !rd.ready && (
+        <p className="rounded-lg bg-warn/10 px-3 py-2 text-xs text-ink-2">Бренд-кит заполнен на {rd.done} из {rd.required}: не хватает — {rd.missing.join(", ") || "данных"}. Карусель соберётся, но будет общее. <a className="font-bold text-primary" href={`/content/knowledge?business=${business}`}>Заполнить</a></p>
+      )}
+      {!aiReady && <NotConnected what="Claude" manualAction="кнопка «Собрать» создаст задачу: слайды вы заполните сами по форме, картинки и проверки сделает система." />}
+      {aiReady && !geminiReady && <p className="rounded-lg bg-stone-2 px-3 py-2 text-xs text-ink-2">Генерация картинок выключена (нет ключа Gemini): слайды будут типографикой и фото товара со страницы. Своё фото можно поставить на слайд после сборки.</p>}
+      {est && aiReady && <p className="text-xs text-muted" data-testid="estimate">Оценка: до <b className="text-ink">{(est.totalCents / 100).toFixed(2)} €</b> (текст {(est.textCents / 100).toFixed(2)} €{est.images ? `, картинки до ${est.images}` : ""}). Точная сумма появится на карточке после сборки.</p>}
+      {error && <p role="alert" className="text-sm font-semibold text-bad">{error}</p>}
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <button disabled={busy || (!request.trim() && !ideaId)} onClick={() => create(!aiReady)} className="btn-primary flex-1">{busy ? "Создаю…" : aiReady ? "Собрать карусель" : "Создать задачу «собрать вручную»"}</button>
+        {aiReady && <button disabled={busy || (!request.trim() && !ideaId)} onClick={() => create(true)} className="btn-ghost">Собрать вручную</button>}
+      </div>
+    </div>
+  );
+}

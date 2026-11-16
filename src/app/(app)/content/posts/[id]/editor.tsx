@@ -85,7 +85,7 @@ export function PostEditor(props: {
   const images = props.outputs;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,420px)_1fr]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,420px)_1fr]">
       {/* ---------- preview */}
       <section className="space-y-3">
         <div className={clsx("relative mx-auto overflow-hidden rounded-[28px] border-[6px] border-ink bg-ink shadow-xl", isStory ? "aspect-[9/16] w-full max-w-[340px]" : "aspect-[4/5] w-full max-w-[400px]")}>
@@ -130,8 +130,8 @@ export function PostEditor(props: {
             <div className="flex flex-wrap gap-2">
               <button disabled={!!busy || working || !images.length} onClick={() => approve("now")} className="btn-primary">Опубликовать сейчас</button>
               <button disabled={!!busy || working || !images.length} onClick={() => approve("slot")} className="btn-ghost">В ближайший слот</button>
-              <div className="flex items-start gap-1.5">
-                <DateTimeField value={when} onChange={setWhen} hint={false} className="w-[290px]" />
+              <div className="flex w-full flex-wrap items-start gap-1.5 sm:w-auto">
+                <DateTimeField value={when} onChange={setWhen} hint={false} className="w-full min-w-0 sm:w-[290px]" />
                 <button disabled={!when || !!busy || working} onClick={() => approve(when!)} className="btn-ghost">Запланировать</button>
               </div>
             </div>

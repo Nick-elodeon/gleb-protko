@@ -184,15 +184,22 @@ describe("Telegram delivery policy (1C.4)", () => {
   });
 
   it("held back in quiet hours, sent by flushDeferred after; hourly users get one digest", async () => {
+    // Deterministic: the clock is a fixed autumn evening (21:00 UTC = 23:00 Riga), whatever hour the suite runs at.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-10T21:00:00Z"));
+    try { await quietHoursCase(); } finally { vi.useRealTimers(); }
+  });
+  async function quietHoursCase() {
     await D().update(S().users).set({ quietHours: { from: "22:00", to: "08:00" } }).where(eq(S().users.id, anna.id));
     const [t] = await D().insert(S().tasks).values({ title: "Ночная", createdBy: owner.id, assigneeId: anna.id }).returning();
     const [id] = await mut.withTx((tx) => fan.fanoutAssigned(tx, { taskId: t.id, title: t.title, to: anna.id, actorId: owner.id }));
-    const night = new Date(); night.setUTCHours(21, 30); // 23:30 Riga
+    const night = new Date("2026-11-10T21:30:00Z"); // 23:30 Riga
     expect(await tg.deliverTelegram(id, night)).toBe("deferred");
-    const morning = new Date(); morning.setUTCHours(7, 0); // 09:00 Riga
+    const morning = new Date("2026-11-11T07:00:00Z"); // 09:00 Riga
     const r = await tg.flushDeferred(morning);
     expect(r.sent).toBeGreaterThanOrEqual(1);
     expect(sent.some((m) => m.chatId === "200" && m.html.includes("Ночная"))).toBe(true);
+    vi.useRealTimers(); // the digest below compares with database time (created_at defaults to now()), which is not faked
     await D().update(S().users).set({ quietHours: null, notifyMode: "hourly" }).where(eq(S().users.id, owner.id));
     sent.length = 0;
     for (const title of ["A1", "A2"]) {
@@ -204,7 +211,7 @@ describe("Telegram delivery policy (1C.4)", () => {
     expect(sent.filter((m) => m.chatId === "100")).toHaveLength(1);
     expect(sent[0].html).toMatch(/За час: \d+/);
     await D().update(S().users).set({ notifyMode: "instant" }).where(eq(S().users.id, owner.id));
-  });
+  }
 });
 
 describe("team (1C.5)", () => {

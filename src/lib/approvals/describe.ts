@@ -8,7 +8,8 @@ import type { ApprovalCheck, ApprovalRisk } from "@/lib/db/schema";
 import { fmtMoney } from "@/lib/money";
 import { dm } from "@/lib/time";
 import type { ApprovalPolicy } from "./policy";
-import { hash } from "./registry";
+import { hash, postFingerprint } from "./registry";
+import { checkPost, defaultFormat, resolveTargets, targetLabel } from "@/lib/content/publish/deliveries";
 
 export type Described = {
   title: string; summary: string; preview: Record<string, unknown>; checks: ApprovalCheck[]; risk: ApprovalRisk;
@@ -32,14 +33,27 @@ export async function describePost(postId: string): Promise<Described | null> {
     { label: `Файлы готовы (${p.outputAssetIds.length})`, ok: p.outputAssetIds.length > 0 },
     { label: "Подпись заполнена", ok: p.format === "story" || caption.length > 0 },
   ];
+  if (p.currentVersion > 0) {
+    const { qualityChecks } = await import("@/lib/content/carousel/checks");
+    checks.push(...qualityChecks(p.quality as never));
+  }
   if (p.error) checks.push({ label: `Ошибка прошлой публикации: ${short(p.error, 60)}`, ok: false });
+  // Package E: where the post goes (connected account → automatic, otherwise a manual package) and whether the files pass the rules.
+  const format = defaultFormat(p);
+  const targets = p.outputAssetIds.length ? await resolveTargets(p, ["instagram"], format).catch(() => []) : [];
+  const where = targets.map((t) => `${targetLabel(t)}${t.manual && t.note ? ` (${t.note})` : t.note ? ` (${t.note})` : ""}`);
+  for (const t of targets) {
+    if (t.manual) { checks.push({ label: `${targetLabel(t)}: выгрузка файлов, опубликовать нужно руками`, ok: true }); continue; }
+    const issues = await checkPost(p, t.network, t.format).catch(() => []);
+    checks.push({ label: issues.length ? `${targetLabel(t)}: ${issues[0].message}` : `Файлы проходят правила: ${targetLabel(t)}`, ok: issues.length === 0 });
+  }
   const bad = checks.some((c) => !c.ok);
   return {
     title: `Опубликовать пост: ${short(caption || p.brief || "без текста", 50)}`,
-    summary: `Пост (${p.format}, ${LANG[p.language as keyof typeof LANG] ?? p.language}) уйдёт в Instagram в ближайший слот сетки или сразу, как выберете.`,
-    preview: { text: caption, rows: [["Формат", p.format], ["Язык", p.language.toUpperCase()], ...(p.hashtags.length ? [["Хештеги", p.hashtags.join(" ")]] : [])], imageKey },
+    summary: `Пост (${p.format}, ${LANG[p.language as keyof typeof LANG] ?? p.language}) уйдёт: ${where.join("; ") || "в Instagram"}. Время — слот сетки или «сейчас», как выберете. Facebook и Threads можно добавить в списке каналов.`,
+    preview: { text: caption, rows: [["Формат", p.format], ["Язык", p.language.toUpperCase()], ...(where.length ? [["Куда", where.join(", ")]] : []), ...(p.hashtags.length ? [["Хештеги", p.hashtags.join(" ")]] : [])], imageKey },
     checks, risk: bad ? "medium" : "low", amountCents: null, business: p.business, reversible: true,
-    entityVersion: hash([p.caption, p.hashtags, p.outputAssetIds, p.coverAssetId, p.format, p.language]),
+    entityVersion: postFingerprint(p),
   };
 }
 

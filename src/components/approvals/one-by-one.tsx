@@ -50,7 +50,7 @@ export function OneByOne({ items, onClose, owner }: { items: ApprovalView[]; onC
             </form>
           ) : (
             <div className="grid grid-cols-2 gap-2">
-              <button type="button" className="btn-primary min-h-[56px] text-base" disabled={busy || cur.stale} onClick={() => act("decide", { decision: "approve", editedPayload: cur.editable.includes("when") ? { when: String((cur.payload as { when?: string }).when ?? "slot") } : undefined }, "Утверждено")}>Одобрить</button>
+              <button type="button" className="btn-primary min-h-[56px] text-base" disabled={busy || cur.stale} onClick={() => act("decide", { decision: "approve", editedPayload: cur.editable.includes("when") ? { when: String((cur.payload as { when?: string }).when ?? "slot"), ...(cur.editable.includes("channels") ? { channels: (cur.payload as { channels?: string[] }).channels ?? ["instagram"] } : {}) } : undefined }, "Утверждено")}>Одобрить</button>
               {cur.entity ? <Link href={cur.entity.href} className="btn-ghost min-h-[56px] text-base">Править</Link> : <span />}
               <button type="button" className="btn-danger min-h-[56px] text-base" disabled={busy} onClick={() => setRejecting(true)}>Отклонить</button>
               <Drop label="Отложить" big>{(close) => (

@@ -21,6 +21,7 @@ import { applyDecision, appliedNote, createPrepTasks, latestReport, writeReportD
 import { checkTransition, type Target, type TransitionCtx } from "./transitions";
 import { DECISION_LABEL, DecisionBody, LAB_APPROVAL, STEP_LABEL, labCode, type DecisionKind, type LabApprovalKind } from "./types";
 import { VERDICT_WORD, fmtMetricValue } from "./verdict";
+import { lessonAfterClose } from "./content-ab";
 
 export type MoveOpts = { reason?: string | null; decision?: DecisionKind | null; why?: string; aiRunId?: string | null; now?: Date; viaApprovalId?: string | null };
 export type MoveResult =
@@ -123,6 +124,7 @@ async function execute(tx: Tx, item: LabItem, to: Target, _c: TransitionCtx, act
         const [idea] = await tx.select().from(L).where(eq(L.id, item.parentId)).for("update");
         if (idea && idea.kind === "idea" && idea.step === "triaged") await writeItem(tx, idea, { step: "done" }, actor, { action: "status", audit: { step: ["triaged", "done"] } });
       }
+      await lessonAfterClose(tx, row, actor);
       await emitLab(tx, "lab.experiment.closed", row, { itemId: row.id, decision }, actor, `lab.experiment.closed:${row.id}`);
       return { item: row, note: appliedNote(done) };
     }

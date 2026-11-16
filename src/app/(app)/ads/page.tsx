@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import clsx from "clsx";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -7,6 +8,11 @@ import { integrationStatus } from "@/lib/env";
 import { ymd, ago } from "@/lib/time";
 import { PageHeader, Money, BizDot, Tabs } from "@/components/ui";
 import { NotConnected } from "@/components/ui/not-connected";
+import { getSession } from "@/lib/auth";
+import { can } from "@/lib/auth/can";
+import { loadAdReport, adScope, hasAdData } from "@/lib/ads/data";
+import { Kpis, Actions, CampaignsTable, Unassigned, TokenDeferred } from "@/components/ads/report";
+import { AdsImport } from "@/components/ads/import-form";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +34,12 @@ export default async function Ads({ searchParams }: { searchParams: Promise<{ d?
       .orderBy(desc(schema.deals.createdAt)).limit(30),
   ]);
   const tot = camps.reduce((s, c) => ({ spend: s.spend + c.spend, leads: s.leads + c.leads + c.messages, clicks: s.clicks + c.clicks, imp: s.imp + c.impressions }), { spend: 0, leads: 0, clicks: 0, imp: 0 });
+  const session = await getSession();
+  if (!session) redirect("/login");
+  if (!can(session, "ads.read")) redirect("/content"); // расходы видят владелец и менеджер (ads.read), SMM — нет
+  const canRead = can(session, "ads.read"), canWrite = can(session, "ads.analyze");
+  const adData = session && canRead ? await loadAdReport(session, { days }) : null;
+  const hasData = session && canRead ? await hasAdData(adScope(session)) : false;
   return (
     <div className="page-wide">
       <PageHeader title="Реклама" sub={connected ? "Meta Ads: данные обновляются каждое утро" : <>Рекламный кабинет не подключён. <Link className="font-semibold text-primary" href="/settings#integrations">Подключить</Link></>} />
@@ -54,6 +66,22 @@ export default async function Ads({ searchParams }: { searchParams: Promise<{ d?
               </tr>); })}</tbody>
           </table>
         </div>
+      )}
+      {session && canRead && (
+        <>
+          {!hasData ? <div className="card mb-6 px-6 py-6 text-sm text-muted">Данных по объявлениям пока нет. Загрузите отчёт из Ads Manager ниже: появятся показатели, выводы по кампаниям и подсказки.</div> : adData && (
+            <>
+              <h2 className="mb-3 text-lg font-semibold">По данным объявлений</h2>
+              <p className="mb-3 text-xs text-muted">Последний день в данных: {adData.freshness.lastDay ?? "—"}. Источник: {adData.freshness.source === "manual" ? "загрузка вручную" : "Meta"}. Валюта: {adData.report.currency}.</p>
+              <Kpis report={adData.report} />
+              <Actions report={adData.report} />
+              <CampaignsTable report={adData.report} />
+              <Unassigned report={adData.report} businesses={session.businesses} canAssign={canWrite && session.businesses.length >= 2} />
+            </>
+          )}
+          {canWrite && <AdsImport businesses={session.businesses} />}
+          <TokenDeferred />
+        </>
       )}
       <h2 className="mb-3 text-lg font-semibold">Лиды из форм</h2>
       {leads.length === 0 ? <div className="card px-6 py-8 text-sm text-muted">Лиды из лид-форм Meta появятся здесь и сразу попадут в сделки.</div> : (

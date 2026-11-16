@@ -7,3 +7,8 @@
  * Rules start at level У0/У1 and `enabled: false` (DEFERRED №11: one switch per rule, off by default).
  */
 export {};
+import "./d/rules";
+// ---- package E «Публикации и подключения»: consumers of post.approved / delivery.status_changed / social.connection_changed
+import "./publish/rules";
+// ---- package F «Реклама, SEO, Лаборатория»
+import "./f/rules";

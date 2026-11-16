@@ -8,6 +8,7 @@ import { addRigaDays, ymd } from "../time";
 import { expData, getItem, lockItem, writeItem } from "./core";
 import { dailyRows, labMetric } from "./metrics";
 import { computeVerdict, dayDiff, type MeasurementRow, type VerdictResult } from "./verdict";
+import { evaluateContentAb, syncContentAb } from "./content-ab";
 
 const M = schema.labMeasurements;
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -28,6 +29,8 @@ export async function evaluate(item: LabItem, now = new Date(), rows?: LabMeasur
   const metric = labMetric(d.metric_key);
   if (!metric) return null;
   const all = rows ?? (await measurementsOf(item.id));
+  // content A/B (wave 5, package F): two posts, the verdict is the code's comparison of their statistics
+  if (d.content_ab) return evaluateContentAb(item, all, now);
   const over = item.step !== "running" && item.step !== "hypothesis" && item.step !== "plan";
   return computeVerdict({
     metric, baseline: d.baseline ?? null, successRule: d.success_rule ?? null, stopRule: d.stop_rule ?? null,
@@ -105,6 +108,7 @@ export async function restoreDay(tx: Tx, itemId: string, day: string, actor: Act
 export async function syncAuto(itemId: string, now = new Date(), actor: Actor = { kind: "automation", id: "lab.measure" }): Promise<{ written: number; missing: string[] }> {
   const item = await getItem(itemId);
   if (item.kind !== "experiment" || (item.step !== "running" && item.step !== "result") || !item.startedAt) return { written: 0, missing: [] };
+  if (expData(item).content_ab) { const r = await syncContentAb(itemId, now, actor); return { written: r.written, missing: r.missing.map((v) => `пост ${v}`) }; }
   const metric = labMetric(expData(item).metric_key);
   if (!metric) return { written: 0, missing: [] };
   const from = ymd(item.startedAt);

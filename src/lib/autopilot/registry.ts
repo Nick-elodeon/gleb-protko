@@ -68,7 +68,7 @@ export async function listProcesses(now = new Date()): Promise<ProcessView[]> {
       stats.set(r.k, st);
     }
   }
-  const metas: ProcessMeta[] = [...CATALOG.filter((m) => m.wave <= 4), ...rows.filter((r) => !catalogByKey(r.key)).map((r): ProcessMeta => ({
+  const metas: ProcessMeta[] = [...CATALOG.filter((m) => m.wave <= 5), ...rows.filter((r) => !catalogByKey(r.key)).map((r): ProcessMeta => ({
     key: r.key, title: r.key, group: "Команда", business: null, when: "—", steps: [], does: "выполняет действие", defaultLevel: r.level as Level, maxLevel: 4, wave: 2,
   }))];
   return metas.map((m) => {

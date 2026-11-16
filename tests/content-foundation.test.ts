@@ -41,6 +41,17 @@ describe("migration 0010_content_foundation", () => {
     expect(m).toContain(`UPDATE "content_ideas" SET "status" = 'done' WHERE "used" = true`);
   });
 
+  it("0011 only adds columns (social_connections.meta, posts.story_asset_ids) and moves the old pseudo scope into meta", async () => {
+    const m = readFileSync("drizzle/0011_content_wave5.sql", "utf8");
+    expect(m).not.toMatch(/\bDROP\b|\bRENAME\b|ALTER COLUMN|ALTER TYPE|\bTRUNCATE\b|\bDELETE\b/i);
+    expect(m).toContain('ADD COLUMN "meta" jsonb');
+    expect(m).toContain('ADD COLUMN "story_asset_ids" jsonb');
+    const [c] = await D().insert(S().socialConnections).values({ business: "polar", channel: "threads", externalId: "mig-1" }).returning();
+    expect(c.meta).toEqual({});
+    const [p] = await D().insert(S().posts).values({ format: "carousel" }).returning();
+    expect(p.storyAssetIds).toEqual([]);
+  });
+
   it("delivery request_key is unique (idempotent publishing); tags unique per business, case-insensitive", async () => {
     const v = { postId: "00000000-0000-0000-0000-000000000001", business: "polar" as const, channel: "instagram", requestKey: "post:1:v1:ig:feed" };
     await D().insert(S().publicationDeliveries).values(v);
@@ -105,12 +116,14 @@ describe("platform registration", () => {
     expect(can({ ...manager, businesses: ["polar"] }, "content.write", { business: "homestory" })).toBe(false);
   });
 
-  it("feature flags of wave 5 are off by default; tabs appear only with their flag", async () => {
+  it("feature flags of wave 5: integrated packages on, C/V/remix and shared lessons off; tabs follow their flag", async () => {
     const { FEATURE_DEFAULTS, CONTENT_FLAGS, loadFeatureFlags, setFeatureFlag } = await import("@/lib/auth/flags");
-    for (const f of CONTENT_FLAGS) expect(FEATURE_DEFAULTS[f], f).toBe(false);
+    const OFF = ["content.editor", "content.video", "content.remix", "content.shared_lessons"];
+    for (const f of CONTENT_FLAGS) expect(FEATURE_DEFAULTS[f], f).toBe(!OFF.includes(f));
     const nav = await import("@/components/nav-config");
     const flags = await loadFeatureFlags();
-    expect(nav.visibleTabs(nav.CONTENT_TABS, flags).map((t) => t.href)).toEqual(["/content/studio", "/content/approvals", "/content/calendar"]);
+    expect(nav.visibleTabs(nav.CONTENT_TABS, flags).map((t) => t.href)).toEqual(["/content/calendar", "/content/plan", "/content/studio", "/content/library", "/content/knowledge", "/content/trends", "/content/queue", "/content/seo", "/content/approvals"]);
+    expect(nav.visibleTabs(nav.ADS_TABS, flags).map((t) => t.href)).toEqual(["/ads", "/ads/ads", "/ads/analysis", "/ads/history"]);
     for (const t of [...nav.CONTENT_TABS, ...nav.ADS_TABS]) if (t.flag) expect((CONTENT_FLAGS as readonly string[]).includes(t.flag), t.flag).toBe(true);
     await setFeatureFlag("content.plan", true);
     expect(nav.visibleTabs(nav.CONTENT_TABS, await loadFeatureFlags()).map((t) => t.href)).toContain("/content/plan");

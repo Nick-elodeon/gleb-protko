@@ -8,7 +8,7 @@ import { and, eq, lte } from "drizzle-orm";
 import { db, schema } from "../db";
 import { withTx } from "../mutate";
 import { defineRule } from "../engine/registry";
-import { createTask } from "../crm/tasks";
+import { createTaskOnce } from "../crm/tasks";
 import { addRigaDays } from "../time";
 import { labCode } from "./types";
 import { stepAssignee } from "./core";
@@ -32,7 +32,7 @@ defineRule({
     if (!r.missing.length) return { status: "succeeded", entity: hit.entity, steps: [{ action: "sync", status: "ok", output: r }] };
     const [item] = await db().select().from(L).where(eq(L.id, id));
     const to = await stepAssignee(item);
-    await withTx((tx) => createTask(tx, {
+    await withTx((tx) => createTaskOnce(tx, {
       title: `Внести числа: ${labCode(item.number)} «${item.title}»`, assigneeId: to, business: item.business, subjectType: "lab_item", subjectId: id,
       dueAt: addRigaDays(now, 1), refKey: `lab:${id}:numbers:${dayRiga(now)}`, description: `Нет чисел за: ${r.missing.join(", ")}. Внесите их на вкладке «Данные».`, labels: ["lab"],
     }));

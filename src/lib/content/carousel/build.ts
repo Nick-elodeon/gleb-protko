@@ -1,0 +1,158 @@
+/**
+ * Composition → pictures → layers → rendered JPEGs → a new `post_versions` row (rows 8–12, 15). The only writer of versions
+ * besides restore (versions.ts). An unchanged slide (same picture signature) keeps its picture, so a text edit costs nothing.
+ */
+import { and, desc, eq } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import { withTx, mutate, emit, diff } from "@/lib/mutate";
+import type { CarouselComposition } from "@/lib/content-core";
+import { withDerivedAlt } from "@/lib/content-core/carousel-alt-text";
+import { newKey, putObject } from "@/lib/storage";
+import { REFUSAL_TEXT, AiUnavailable, generateSlidePicture, downloadProductPicture, isGeminiImageReady } from "./images";
+import { setCommitter, loadBrief, toComposition, qualityBriefOf, type ComposerOutput, type Brief } from "./composer";
+import { buildLayers, renderLayer, toJpeg, toStoryJpeg, slideSignature, type SlideLayer } from "./render";
+import { assessVersion, type PostQuality } from "./checks";
+
+export type BuildInput = {
+  postId: string; composition: CarouselComposition; caption: string; source: "ai" | "edit" | "manual" | "revert";
+  instruction?: string; aiRunId?: string | null; actorId: string | null;
+  /** Layers of the version the pictures may be taken from (matching signature). Default: the current version. */
+  prevLayers?: SlideLayer[] | null;
+  /** Explicit pictures per slide index (restore / «своё фото»): wins over reuse and generation. */
+  forced?: Record<number, { assetId: string | null; origin: SlideLayer["origin"] }>;
+  brief?: Brief;
+};
+
+export async function currentLayers(postId: string): Promise<SlideLayer[] | null> {
+  const [p] = await db().select({ v: schema.posts.currentVersion }).from(schema.posts).where(eq(schema.posts.id, postId));
+  if (!p?.v) return null;
+  const [row] = await db().select({ layers: schema.postVersions.layers }).from(schema.postVersions).where(and(eq(schema.postVersions.postId, postId), eq(schema.postVersions.version, p.v)));
+  return (row?.layers as SlideLayer[] | null) ?? null;
+}
+
+type Bg = { assetId: string | null; origin: SlideLayer["origin"]; note?: string };
+
+async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[] | null): Promise<Bg[]> {
+  let geminiReady: boolean | null = null;
+  const out: Bg[] = [];
+  for (let idx = 0; idx < i.composition.slides.length; idx++) {
+    const s = i.composition.slides[idx]!;
+    const sig = slideSignature(s.visual as never, i.composition.artDirection);
+    const forced = i.forced?.[idx];
+    if (forced) { out.push({ assetId: forced.assetId, origin: forced.origin }); continue; }
+    const old = prev?.[idx];
+    if (old && old.signature === sig && old.strategy === s.visual.strategy && (old.backgroundAssetId || old.origin === null)) {
+      out.push({ assetId: old.backgroundAssetId, origin: old.origin, note: old.note }); continue;
+    }
+    const v = s.visual;
+    if (v.strategy === "typographic") { out.push({ assetId: null, origin: null }); continue; }
+    if (v.strategy === "catalog-image") {
+      const r = await downloadProductPicture(v.imageUrl, i.actorId);
+      out.push("asset" in r ? { assetId: r.asset.id, origin: "product" } : { assetId: null, origin: null, note: `${r.error} Слайд сделан типографикой.` });
+      continue;
+    }
+    // generated-context / infographic: Gemini through the gateway
+    geminiReady ??= await isGeminiImageReady(i.postId);
+    if (!geminiReady) { out.push({ assetId: null, origin: null, note: "Генерация картинок недоступна (нет ключа Gemini или исчерпан лимит) — слайд сделан типографикой. Можно загрузить своё фото." }); continue; }
+    try {
+      let reference: string | null = null;
+      if (v.strategy === "generated-context" && v.referenceProduct) {
+        const r = await downloadProductPicture(v.referenceProduct.imageUrl, i.actorId);
+        if ("asset" in r) reference = r.asset.id;
+      }
+      const a = await generateSlidePicture({ prompt: v.prompt, artDirection: i.composition.artDirection, referenceAssetId: reference, postId: i.postId, business: brief.business, createdBy: i.actorId, infographic: v.strategy === "infographic" });
+      out.push({ assetId: a.id, origin: "ai" });
+    } catch (e) {
+      const note = e instanceof AiUnavailable ? (REFUSAL_TEXT[e.reason as keyof typeof REFUSAL_TEXT] ?? "Картинку сделать не удалось") : "Картинку сделать не удалось";
+      out.push({ assetId: null, origin: null, note: `${note} — слайд сделан типографикой.` });
+    }
+  }
+  return out;
+}
+
+/** jsonb does not keep key order: compare layouts with sorted keys. */
+const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+
+async function storeSlide(png: Buffer, name: string, createdBy: string | null): Promise<string> {
+  const jpg = await toJpeg(png);
+  const key = newKey("out", "jpg");
+  await putObject(key, jpg, "image/jpeg");
+  const [row] = await db().insert(schema.assets).values({
+    kind: "image", storageKey: key, mime: "image/jpeg", bytes: jpg.length, width: 1080, height: 1350, source: "render", originalName: name,
+    dataClass: "C1", visibility: "public", createdBy,
+  }).returning({ id: schema.assets.id });
+  return row!.id;
+}
+
+/** The 9:16 frame of a rendered slide (`posts.story_asset_ids`, used by package E for stories). */
+async function storeStory(png: Buffer, name: string, createdBy: string | null): Promise<string> {
+  const jpg = await toStoryJpeg(png);
+  const key = newKey("out", "jpg");
+  await putObject(key, jpg, "image/jpeg");
+  const [row] = await db().insert(schema.assets).values({
+    kind: "image", storageKey: key, mime: "image/jpeg", bytes: jpg.length, width: 1080, height: 1920, source: "render", originalName: name,
+    dataClass: "C1", visibility: "public", createdBy,
+  }).returning({ id: schema.assets.id });
+  return row!.id;
+}
+
+export async function buildVersion(i: BuildInput): Promise<{ version: number; quality: PostQuality; layers: SlideLayer[]; outputAssetIds: string[] }> {
+  const brief = i.brief ?? await loadBrief({ postId: i.postId });
+  const prev = i.prevLayers === undefined ? await currentLayers(i.postId) : i.prevLayers;
+  const composition = withDerivedAlt(i.composition);
+  const backgrounds = await resolveBackgrounds({ ...i, composition }, brief, prev);
+  const layers = buildLayers({ composition, kit: brief.kit, preset: brief.preset, evidence: brief.evidence, backgrounds });
+  // Pictures of unchanged slides are reused as-is (same layout + same background) so a copy edit on slide 2 leaves the others byte-identical.
+  const outputIds: string[] = [];
+  const storyIds: string[] = [];
+  const prevPost = await db().select({ out: schema.posts.outputAssetIds, story: schema.posts.storyAssetIds }).from(schema.posts).where(eq(schema.posts.id, i.postId));
+  const prevOut = prevPost[0]?.out ?? [];
+  const prevStory = prevPost[0]?.story ?? [];
+  for (let idx = 0; idx < layers.length; idx++) {
+    const l = layers[idx]!, o = prev?.[idx];
+    if (o && prevOut[idx] && canon(o.layout) === canon(l.layout) && o.backgroundAssetId === l.backgroundAssetId) {
+      outputIds.push(prevOut[idx]!);
+      storyIds.push(prevStory.length === prevOut.length && prevStory[idx] ? prevStory[idx]! : await storeStory(await renderLayer(l), `story-${idx + 1}.jpg`, i.actorId));
+      continue;
+    }
+    const png = await renderLayer(l);
+    outputIds.push(await storeSlide(png, `slide-${idx + 1}.jpg`, i.actorId));
+    storyIds.push(await storeStory(png, `story-${idx + 1}.jpg`, i.actorId));
+  }
+  const manual = i.source !== "ai";
+  const quality = assessVersion({
+    composition, caption: i.caption, layers, version: 0, manual, brandColors: brief.kit.palette,
+    brief: qualityBriefOf(brief, i.instruction ?? ""),
+  });
+  const version = await withTx(async (tx) => {
+    const [cur] = await tx.select({ v: schema.posts.currentVersion, caption: schema.posts.caption, status: schema.posts.status }).from(schema.posts).where(eq(schema.posts.id, i.postId)).for("update");
+    const [last] = await tx.select({ v: schema.postVersions.version }).from(schema.postVersions).where(eq(schema.postVersions.postId, i.postId)).orderBy(desc(schema.postVersions.version)).limit(1);
+    const v = Math.max(cur?.v ?? 0, last?.v ?? 0) + 1;
+    quality.version = v;
+    await tx.insert(schema.postVersions).values({
+      postId: i.postId, version: v, caption: i.caption, language: composition.language, composition: composition as never, layers: layers as never,
+      outputAssetIds: outputIds, source: i.source, instruction: i.instruction ?? null, aiRunId: i.aiRunId ?? null, createdBy: i.actorId,
+    });
+    await tx.update(schema.posts).set({
+      composition: composition as never, caption: i.caption, language: composition.language, outputAssetIds: outputIds, storyAssetIds: storyIds, coverAssetId: outputIds[0] ?? null,
+      currentVersion: v, preset: brief.preset, quality: quality as never, error: null, updatedAt: new Date(),
+      ...(["draft", "generating", "rejected", "failed", "pending_approval"].includes(cur?.status ?? "") ? { status: "ready" as const } : {}),
+      lessonSnapshot: { lessons: brief.lessons, at: new Date().toISOString() } as never,
+    }).where(eq(schema.posts.id, i.postId));
+    const actor = i.actorId ? { kind: "user" as const, id: i.actorId } : { kind: "system" as const };
+    await mutate(tx, {
+      entityType: "post", entityId: i.postId, actor, action: "update", aiRunId: i.aiRunId ?? null,
+      changes: { ...diff({ caption: cur?.caption }, { caption: i.caption }), currentVersion: [v - 1, v] },
+    });
+    await emit(tx, "post.version_created", { data: { postId: i.postId, version: v, source: i.source }, entity: { type: "post", id: i.postId }, business: brief.business, actor, dedupeKey: `post.version:${i.postId}:${v}` });
+    return v;
+  });
+  return { version, quality, layers, outputAssetIds: outputIds };
+}
+
+setCommitter(async (out: ComposerOutput, o) => {
+  await buildVersion({
+    postId: o.postId, composition: toComposition(out), caption: out.caption, source: o.source === "ai" ? "ai" : "manual",
+    instruction: o.instruction, aiRunId: o.aiRunId, actorId: o.actorId,
+  });
+});

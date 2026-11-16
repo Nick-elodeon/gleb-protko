@@ -6,6 +6,7 @@ import { Icon } from "@/components/ui";
 import { NotConnected } from "@/components/ui/not-connected";
 import { fmtDateTime } from "@/components/ui/datetime";
 import { api, errorMessage } from "@/lib/api-client";
+import { CarouselForm, type Preset } from "./carousel-form";
 
 type A = { id: string; kind: "image" | "video" | "audio"; key: string; description: string | null; transcript: string | null; durationSec: number | null; source: string; createdAt: string };
 type Idea = { id: string; title: string; format: "story" | "post" | "carousel" | "reel"; hook: string; cta: string; pillar: string };
@@ -17,7 +18,7 @@ const FORMATS = [
   { id: "reel", label: "Reels", hint: "видео → монтаж" },
 ] as const;
 
-export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = "polar", aiReady = true, slot = null }: { assets: A[]; ideas: Idea[]; initialIdea: Idea | null; defaultBusiness?: "polar" | "homestory"; aiReady?: boolean; slot?: { at: string | null; format: Idea["format"] | null } | null }) {
+export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = "polar", aiReady = true, slot = null, carousel = null, initialPreset = null }: { initialPreset?: string | null; assets: A[]; ideas: Idea[]; initialIdea: Idea | null; defaultBusiness?: "polar" | "homestory"; aiReady?: boolean; slot?: { at: string | null; format: Idea["format"] | null } | null; carousel?: { presets: Preset[]; geminiReady: boolean; voice?: boolean; readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }> } | null }) {
   const router = useRouter();
   const [business, setBusiness] = useState<"polar" | "homestory">(defaultBusiness);
   const [assets, setAssets] = useState(initial);
@@ -138,6 +139,11 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
               ))}
             </div>
           </div>
+          {carousel && format === "carousel" ? (
+            <CarouselForm business={business} language={language} ideaId={ideaId} assetIds={selected} presets={carousel.presets} initialBrief={brief} aiReady={aiReady}
+              geminiReady={carousel.geminiReady} voice={carousel.voice} readiness={carousel.readiness} scheduledAt={slot?.at} initialPreset={initialPreset ?? undefined} />
+          ) : (
+            <>
           <div>
             <label className="label" htmlFor="brief">Бриф</label>
             <textarea id="brief" value={brief} onChange={(e) => setBrief(e.target.value)} rows={4} className="input resize-y"
@@ -148,6 +154,8 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
           <button disabled={busy || needsVideo || uploading > 0} onClick={create} className="btn-primary w-full">
             {busy ? "Создаю…" : aiReady ? "Сгенерировать" : "Создать черновик вручную"}
           </button>
+            </>
+          )}
         </div>
 
         {ideas.length > 0 && (

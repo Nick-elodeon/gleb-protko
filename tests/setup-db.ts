@@ -4,7 +4,14 @@ import { db } from "@/lib/db";
 
 export const TEST_DB = process.env.TEST_DATABASE_URL ?? "postgres://polar:polar@localhost:5432/polar_test";
 
+/** `resetDb` truncates every table: refuse any database whose name does not say «test» (a shared dev database was damaged once). */
+function assertTestDb(url: string) {
+  const name = new URL(url).pathname.replace(/^\//u, "");
+  if (!/test/iu.test(name)) throw new Error(`TEST_DATABASE_URL должен указывать на базу с «test» в имени, сейчас «${name}».`);
+}
+
 export function useTestEnv() {
+  assertTestDb(TEST_DB);
   process.env.DATABASE_URL = TEST_DB;
   process.env.STORAGE_DRIVER = "local";
   process.env.STORAGE_LOCAL_DIR = "/tmp/polar-test-storage";

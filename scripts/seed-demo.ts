@@ -14,6 +14,10 @@ import { createIdea, createExperiment } from "../src/lib/lab/experiments";
 import { seedDemoUsers, seedTaskTemplates } from "../src/lib/db/seeds";
 import { grantConsent, revokeAllMarketing } from "../src/lib/consent/service";
 import { createManual } from "../src/lib/feedback/service";
+import { setFeatureFlag } from "../src/lib/auth/flags";
+import { importAdRows, type ImportRow } from "../src/lib/ads/import";
+import { crawlSite, type CrawlDeps } from "../src/lib/seo/crawl";
+import { buildReport } from "../src/lib/content-core/seo-audit-report";
 
 if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO !== "1") {
   console.error("Refusing to seed demo data in production (set ALLOW_DEMO=1 to override).");
@@ -272,6 +276,39 @@ async function main() {
       metric_key: "hs.quote_to_prepay", duration_days: 28, success_rule: { op: "gte", value: 0.4 },
     } }, SYSTEM);
   });
+  // ---- пакет F: реклама (ручная загрузка, без токена), история действий, SEO-проверка на выдуманном сайте; флаги включены
+  await setFeatureFlag("ads.analysis", true);
+  await setFeatureFlag("content.seo", true);
+  const adRows: ImportRow[] = [];
+  for (const [business, camp, ads] of [
+    ["polar", "Polar: первый визит", [["pa1", "Видео: новичок в холоде", 4.2, 2], ["pa2", "Фото: интерьер", 3.1, 1], ["pa3", "Отзывы гостей", 2.4, 0]]],
+    ["homestory", "HomeStory: замер штор", [["ha1", "До и после: гостиная", 5.0, 2], ["ha2", "Ткани сезона", 3.6, 1]]],
+  ] as const) {
+    for (let i = 1; i <= 21; i++) {
+      const date = new Date(Date.parse(`${ymd(new Date(now))}T12:00:00Z`) - i * D).toISOString().slice(0, 10);
+      for (const [adId, adName, spend, leads] of ads) {
+        const sp = spend * (0.8 + ((i * 3 + adId.charCodeAt(2)) % 7) / 20);
+        adRows.push({ date, campaignId: `demo-${business}`, campaignName: camp, adsetId: `demo-${business}-set`, adId: `demo-${adId}`, adName, creativeName: null, spendCents: Math.round(sp * 100), impressions: Math.round(sp * 190), reach: Math.round(sp * 130), clicks: Math.round(sp * 3.4), purchases: 0, purchaseValueCents: 0, leads: (i + adId.charCodeAt(2)) % 5 < leads + 1 ? 1 : 0, frequency: Math.round((1.4 + (i % 6) / 10) * 10) / 10, currency: "EUR" });
+      }
+    }
+    await importAdRows(adRows.filter((r) => r.campaignId === `demo-${business}`), { business });
+  }
+  const demoSite: Record<string, string> = {
+    "/robots.txt": "User-agent: *\nAllow: /\nSitemap: https://demo-polar.example/sitemap.xml\n",
+    "/sitemap.xml": "<urlset><url><loc>https://demo-polar.example/</loc></url><url><loc>https://demo-polar.example/prices</loc></url><url><loc>https://demo-polar.example/about</loc></url></urlset>",
+    "/": "<html lang=\"lv\"><head><title>Polar: ledus pirts un aukstuma terapija Rīgā</title><meta name=\"description\" content=\"Aukstuma terapija un ledus pirts Rīgā: pirmā vizīte ar instruktoru, droša elpošana, atjaunošanās pēc treniņa.\"><meta name=\"viewport\" content=\"width=device-width\"></head><body><h1>Polar</h1><a href=\"/prices\">Cenas</a><a href=\"/about\">Par mums</a><img src=\"/a.jpg\"><p>Pirmā vizīte ar instruktoru.</p></body></html>",
+    "/prices": "<html lang=\"lv\"><head><title>Cenas</title><meta name=\"viewport\" content=\"width=device-width\"></head><body><h1>Cenas</h1><p>Vienreizēja vizīte, abonements, grupu nodarbības.</p></body></html>",
+    "/about": "<html><head><title>Polar: ledus pirts un aukstuma terapija Rīgā</title></head><body><h1>Par mums</h1><h1>Komanda</h1></body></html>",
+  };
+  const fixture: CrawlDeps = { fetchDocument: async (url) => {
+    const path = new URL(url).pathname; const body = demoSite[path];
+    return { status: body === undefined ? 404 : 200, finalUrl: url, contentType: path === "/robots.txt" ? "text/plain" : path === "/sitemap.xml" ? "application/xml" : "text/html", body: body ?? "", redirectCount: 0, xRobotsTag: null };
+  } };
+  const seoResult = await crawlSite("https://demo-polar.example/", { deps: fixture });
+  await db().delete(schema.seoAuditRuns).where(sql`url = 'https://demo-polar.example/'`);
+  await db().insert(schema.seoAuditRuns).values({ business: "polar", url: "https://demo-polar.example/", status: "done", progress: 100, result: seoResult as never, report: buildReport(seoResult) as never, score: buildReport(seoResult).score, finishedAt: new Date() });
+  await db().delete(schema.adsActivity).where(sql`account_id = 'manual' and event_type = 'manual'`);
+  await db().insert(schema.adsActivity).values({ business: "polar", accountId: "manual", category: "budget", eventType: "manual", objectType: "campaign", objectId: "demo-polar", objectName: "Polar: первый визит", data: { what: "Бюджет с 8 до 12 € в день (демо)" }, occurredAt: new Date(now - 10 * D) });
   console.log(`✓ demo data: ${ids.length} contacts, ${convs.length} chats, ${deals.length} deals, ${orders.length} orders`);
   await closeDb();
 }

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { hasUnmigrated, loadBoard, loadLearnings, migrateHypotheses } from "@/lib/lab";
@@ -14,5 +15,5 @@ export default async function Lab({ searchParams }: { searchParams: Promise<{ vi
   const business = sp.business === "polar" || sp.business === "homestory" ? sp.business : "";
   const board = await loadBoard(s, { business });
   const learnings = view === "knowledge" ? await loadLearnings(s, sp.q ?? "") : [];
-  return <div className="mx-auto max-w-[1400px]"><LabBoard board={JSON.parse(JSON.stringify(board))} learnings={learnings} view={view} q={sp.q ?? ""} business={business} canWrite={can(s, "entity.write", { type: "lab_item", business: null })} /></div>;
+  return <div className="mx-auto max-w-[1400px]"><p className="mb-2 text-sm"><Link href="/lab/content-ab" className="font-semibold text-primary">A/B идей контента</Link></p><LabBoard board={JSON.parse(JSON.stringify(board))} learnings={learnings} view={view} q={sp.q ?? ""} business={business} canWrite={can(s, "entity.write", { type: "lab_item", business: null })} /></div>;
 }

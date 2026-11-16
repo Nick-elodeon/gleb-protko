@@ -1,0 +1,36 @@
+import { notFound } from "next/navigation";
+import { and, desc, eq, ne } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import { requireSession } from "@/lib/auth";
+import { can } from "@/lib/auth/can";
+import { loadFeatureFlags } from "@/lib/auth/flags";
+import { getScope } from "@/lib/scope";
+import { getKit, brandReadinessOf, TONE_PRESETS } from "@/lib/content/carousel/brand";
+import { listSources, listItems, catalogCounts } from "@/lib/content/carousel/catalog";
+import { KnowledgeView } from "./knowledge-view";
+
+export const dynamic = "force-dynamic";
+
+/** «Знания бренда» (rows 2–4, 40–43, 55–59): brand kit, tone, knowledge, catalog. Owned by package B. */
+export default async function KnowledgePage({ searchParams }: { searchParams: Promise<{ business?: string; tab?: string }> }) {
+  if (!(await loadFeatureFlags())["content.knowledge"]) notFound();
+  const s = await requireSession("staff");
+  const sp = await searchParams;
+  const scope = await getScope();
+  const mine = (["polar", "homestory"] as const).filter((b) => can(s, "content.write", { business: b }));
+  if (!mine.length) notFound();
+  const business = mine.find((b) => b === sp.business) ?? mine.find((b) => b === scope) ?? mine[0]!;
+  const [kit, readiness, sources, items, counts, logos] = await Promise.all([
+    getKit(business), brandReadinessOf(business), listSources(business), listItems(business, { limit: 100 }), catalogCounts(business),
+    db().select({ id: schema.assets.id, key: schema.assets.storageKey }).from(schema.assets).where(and(eq(schema.assets.kind, "image"), eq(schema.assets.visibility, "public"), ne(schema.assets.source, "render"))).orderBy(desc(schema.assets.createdAt)).limit(24),
+  ]);
+  return (
+    <KnowledgeView
+      business={business} businesses={mine} kit={kit} readiness={readiness} tones={TONE_PRESETS.map((t) => ({ id: t.id, label: t.label.ru, text: t.text.ru }))}
+      canWrite initialTab={sp.tab}
+      sources={sources.map((x) => ({ id: x.id, kind: x.kind, url: x.url, title: x.title, status: x.status, error: x.error, itemCount: x.itemCount }))}
+      items={items.map((i) => ({ id: i.id, title: i.title, status: i.status, priceCents: i.priceCents, url: i.url, category: null }))}
+      counts={counts} logos={logos}
+    />
+  );
+}

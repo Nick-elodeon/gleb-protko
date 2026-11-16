@@ -277,6 +277,8 @@ export const socialConnections = pgTable("social_connections", {
   tokenKid: text("token_kid"),
   tokenExpiresAt: ts("token_expires_at"),
   scopes: jsonb("scopes").$type<string[]>().notNull().default([]),
+  /** 0011: provider facts that are not scopes, e.g. `{ metaUid }` (Meta user id, found by the data-deletion callback). Never a secret. */
+  meta: jsonb("meta").$type<{ metaUid?: string }>().notNull().default({}),
   /** ok | expiring | broken | unknown */
   health: text("health").notNull().default("unknown"),
   healthCheckedAt: ts("health_checked_at"),

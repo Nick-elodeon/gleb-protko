@@ -73,6 +73,7 @@ export const SETTINGS_ITEMS: NavItem[] = [
   { href: "/settings#rules", label: "Автозадачи", icon: "check" },
   { href: "/settings/templates", label: "Шаблоны задач", icon: "check" },
   { href: "/settings/team", label: "Люди", icon: "users" },
+  { href: "/settings/integrations", label: "Соцсети и публикации", icon: "chat" },
   { href: "/settings/catalog", label: "Каталог и цены", icon: "order", only: "homestory" },
   { href: "/settings/schedule", label: "Расписание Polar", icon: "calendar", only: "polar" },
   { href: "/settings/company", label: "Реквизиты", icon: "note" },
@@ -126,16 +127,16 @@ export const BOTTOM_BAR: Record<BarKey, (NavItemId | "camera")[]> = {
 export type FlaggedTab = { href: string; label: string; flag?: string; match?: string[] };
 /** Tabs of «Маркетинг → Контент» (SOCIAL-ASSIST-PORT §4.8). Existing URLs first, in the agreed order. */
 export const CONTENT_TABS: FlaggedTab[] = [
-  { href: "/content/studio", label: "Студия" },
+  { href: "/content/calendar", label: "Календарь" },
   { href: "/content/plan", label: "План", flag: "content.plan" },
+  { href: "/content/studio", label: "Студия" },
   { href: "/content/library", label: "Библиотека", flag: "content.library" },
+  { href: "/content/knowledge", label: "Знания", flag: "content.knowledge" },
   { href: "/content/trends", label: "Тренды", flag: "content.trends" },
   { href: "/content/video", label: "Видео", flag: "content.video" },
   { href: "/content/queue", label: "Очередь", flag: "content.queue" },
-  { href: "/content/approvals", label: "Согласования" },
-  { href: "/content/calendar", label: "Календарь" },
-  { href: "/content/knowledge", label: "Знания бренда", flag: "content.knowledge" },
   { href: "/content/seo", label: "SEO", flag: "content.seo" },
+  { href: "/content/approvals", label: "Согласования" },
 ];
 /** Tabs of «Маркетинг → Реклама» (package F builds the pages; `/ads` exists). */
 export const ADS_TABS: FlaggedTab[] = [

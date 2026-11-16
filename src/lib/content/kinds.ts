@@ -49,8 +49,29 @@ async function analysisVersion(id: string) {
 }
 
 export const CONTENT_KINDS: Record<string, KindSpec> = {
-  [CONTENT_APPROVAL.plan]: { label: "Контент-план", primary: "Принять план", group: "Контент", editable: ["ideas"], version: planVersion },
-  [CONTENT_APPROVAL.lesson]: { label: "Урок дизайна", primary: "Включить урок", group: "Контент", telegramButtons: true, version: lessonVersion },
-  [CONTENT_APPROVAL.connect]: { label: "Подключение аккаунта", primary: "Подключить", group: "Контент", version: connectionVersion },
-  [CONTENT_APPROVAL.adsHypothesis]: { label: "Гипотеза по рекламе", primary: "В Лабораторию", group: "Реклама", version: analysisVersion },
+  [CONTENT_APPROVAL.plan]: { label: "Контент-план", primary: "Принять план", group: "Контент", editable: ["ideas"], version: planVersion,
+    // D: accepted ideas become the plan (+ drafts on their days). Lazy import: the plan code reaches posts → approvals (cycle).
+    run: async (a, ctx) => { await (await import("./d/plan-run")).runPlanApproval(a, ctx); } },
+  [CONTENT_APPROVAL.lesson]: {
+    label: "Урок дизайна", primary: "Включить урок", group: "Контент", telegramButtons: true, version: lessonVersion,
+    // F: уроки рекламы и контент-экспериментов (area ads/caption). Урок дизайна включает пакет C (дописать в эту функцию после вызова).
+    run: async (a) => { const { activateNonDesignLesson } = await import("./f/lessons"); await activateNonDesignLesson(a); },
+  },
+  [CONTENT_APPROVAL.connect]: {
+    label: "Подключение аккаунта", primary: "Подключить", group: "Контент", editable: ["business"], version: connectionVersion,
+    // Package E: the decision binds the found account to the brand (the only way besides the owner's own button).
+    async run(a, ctx) {
+      if (a.entityType !== "social_connection" || !a.entityId) return;
+      const p = { ...a.payload, ...(a.editedPayload ?? {}) } as { business?: string };
+      const business = p.business === "polar" || p.business === "homestory" ? p.business : a.business;
+      if (!business) throw new Error("Не выбран бренд для подключения.");
+      const { bindCandidate } = await import("./publish/connections");
+      const { userActor } = await import("../mutate");
+      await bindCandidate(a.entityId, business, userActor(ctx.actorId), a.id);
+    },
+  },
+  [CONTENT_APPROVAL.adsHypothesis]: {
+    label: "Гипотеза по рекламе", primary: "В Лабораторию", group: "Реклама", editable: ["hypotheses"], version: analysisVersion,
+    run: async (a, ctx) => { const { runAdsHypothesis } = await import("../ads/analysis"); await runAdsHypothesis(a, ctx); },
+  },
 };

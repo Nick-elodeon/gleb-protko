@@ -20,6 +20,11 @@ export const Q = {
   processWebhook: "process-webhook",  // { eventId }
   botTick: "bot-tick",                // every 10 min: 08:00/19:00/weekly digests, «Закрыть день» (tgpult)
   sweepApprovals: "sweep-approvals",  // every minute: expire approvals, settle batches after the undo window
+  generateCarousel: "generate-carousel", // { postId, instruction?, slide?, actorId, forceManual? } (package B)
+  crawlCatalog: "crawl-catalog",      // { sourceId } (package B)
+  // wave 5, package F
+  adsAnalysis: "ads-analysis",        // { runId, forceManual? } ads_analysis_runs
+  seoAudit: "seo-audit",              // { runId } seo_audit_runs
 } as const;
 export type QueueName = (typeof Q)[keyof typeof Q];
 

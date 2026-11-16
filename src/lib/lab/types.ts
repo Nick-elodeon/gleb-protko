@@ -94,6 +94,18 @@ export const ExperimentData = z.object({
   cancel_reason: z.string().max(500).nullish(),
   /** The decision was applied (tasks and drafts created): ids for the card. */
   applied: z.object({ at: z.string(), task_ids: z.array(z.string()), draft_ids: z.array(z.string()).default([]) }).nullish(),
+  /** Content A/B (wave 5, package F): two posts, one change, a metric from the post statistics. The verdict is computed by `content-ab-core.ts`. */
+  content_ab: z.object({
+    change: z.enum(["hook", "cover", "preset", "length", "time", "format", "caption", "other"]),
+    change_note: z.string().max(300).default(""),
+    metric: z.enum(["reach", "save_rate", "share_rate", "engagement_rate"]),
+    min_lift: z.number().min(0.05).max(2).default(0.2),
+    min_reach: z.number().int().min(50).max(1_000_000).default(500),
+    min_days: z.number().int().min(1).max(30).default(3),
+    variants: z.object({ A: z.object({ post_id: z.string().uuid().nullish() }), B: z.object({ post_id: z.string().uuid().nullish() }) }),
+    /** Lesson candidate made after the decision (design_lessons.id). */
+    lesson_id: z.string().uuid().nullish(),
+  }).nullish(),
   /** Pre-wave-3 row kept verbatim by `migrateHypotheses()`. */
   legacy: z.record(z.string(), z.unknown()).nullish(),
 });

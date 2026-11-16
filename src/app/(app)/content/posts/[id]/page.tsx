@@ -9,6 +9,12 @@ import { getAssets, getAsset } from "@/lib/assets";
 import { templatesFor } from "@/templates";
 import { FormatBadge, StatusBadge } from "@/components/ui";
 import { PostEditor } from "./editor";
+import { CarouselPanel } from "./carousel-panel";
+import { loadFeatureFlags } from "@/lib/auth/flags";
+import { getSession } from "@/lib/auth";
+import { can } from "@/lib/auth/can";
+import { chipOf } from "@/lib/content/publish/queue-view";
+import { DeliveryChip, PackageButton } from "@/components/content/delivery-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +29,11 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
     db().select().from(schema.postEvents).where(eq(schema.postEvents.postId, id)).orderBy(desc(schema.postEvents.createdAt)).limit(30),
     post.coverAssetId ? getAsset(post.coverAssetId) : Promise.resolve(null),
   ]);
+  const carouselMode = post.format === "carousel" && Boolean(post.preset) && (await loadFeatureFlags())["content.carousel"];
   const tz = env().TZ_BUSINESS;
+  const session = await getSession();
+  const chips = (await db().select().from(schema.publicationDeliveries).where(eq(schema.publicationDeliveries.postId, id)).orderBy(schema.publicationDeliveries.createdAt))
+    .filter((d) => d.status !== "cancelled").map(chipOf);
   const tpl = templatesFor(post.format).map((t) => ({ id: t.id, title: t.title, photo: t.photo, fields: t.fields }));
   const insights = post.igMediaIds.length
     ? await db().select().from(schema.mediaInsights).where(eq(schema.mediaInsights.postId, id))
@@ -43,6 +53,16 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
       {post.error && post.status === "failed" && (
         <div className="rounded-xl border border-bad/30 bg-bad/5 px-4 py-3 text-sm text-ink"><b>Что случилось:</b> {post.error}</div>
       )}
+      {chips.length > 0 && (
+        <section aria-label="Публикации по сетям" className="card space-y-2 p-4">
+          <h2 className="h2">Публикации по сетям</h2>
+          <div className="grid gap-2 sm:grid-cols-2">{chips.map((c) => <DeliveryChip key={c.id} chip={c} canWrite={can(session, "content.write", {})} canResolve={can(session, "content.publish", {})} />)}</div>
+        </section>
+      )}
+      {["ready", "approved", "scheduled", "failed", "published"].includes(post.status) && <div><PackageButton postId={post.id} /></div>}
+      {carouselMode ? (
+        <CarouselPanel postId={post.id} aiReady={await aiReady()} files={Object.fromEntries(outputs.map((a) => [a.id, a.storageKey]))} />
+      ) : (
       <PostEditor
         post={{
           id: post.id, format: post.format, status: post.status, language: post.language, caption: post.caption, hashtags: post.hashtags,
@@ -58,6 +78,7 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
         stuck={post.status === "generating" && Date.now() - post.updatedAt.getTime() > 120_000}
         insights={insights.map((i) => ({ views: i.views, reach: i.reach, saves: i.saves, shares: i.shares, likes: i.likes, comments: i.comments }))}
       />
+      )}
     </div>
   );
 }

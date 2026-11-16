@@ -65,7 +65,7 @@ export async function aiDashboard(now = new Date()): Promise<{ agents: AgentRow[
   const rows = await db().select().from(schema.aiRuns).orderBy(desc(schema.aiRuns.createdAt)).limit(30);
   const recent: RecentRun[] = rows.map((r) => ({
     id: r.id, at: r.createdAt.toISOString(), agentKey: r.agentKey, agentTitle: titles.get(r.agentKey) ?? r.agentKey, mode: r.mode, status: r.status,
-    costCents: r.costCents, reason: r.reason ? REFUSAL_TEXT[r.reason as keyof typeof REFUSAL_TEXT] ?? r.reason : null, error: r.error, taskId: r.taskId,
+    costCents: r.costCents, reason: r.reason ? REFUSAL_TEXT[r.reason as keyof typeof REFUSAL_TEXT] ?? r.reason : null, error: r.error && Array.isArray(r.issues) && r.issues.length ? `${r.error}: ${(r.issues as unknown[]).slice(0, 4).map((x) => String(x).slice(0, 160)).join("; ")}` : r.error, taskId: r.taskId,
   }));
   return { agents, recent };
 }

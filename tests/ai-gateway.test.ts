@@ -117,6 +117,14 @@ describe("every model call has an ai_runs row", () => {
     expect(seen.map((x) => (x as { type: string }).type)).toEqual(["tool", "auto"]);
   });
 
+  it("tool input with nested arrays as JSON strings is unwrapped before validation", async () => {
+    ai.defineAgent({ key: "t_list", title: "Список", purpose: "Список.", input: z.object({ n: z.number() }), output: z.object({ items: z.array(z.string()) }), context: (_e, i) => ({ facts: { n: i.n } }) });
+    client.setFixtureClient(fixture(() => ({ items: '["a","b"]' })).client);
+    const r = await ai.runAgent("t_list", null, { n: 1 }, actor());
+    expect(r.mode).toBe("ai");
+    expect((r as { output: { items: string[] } }).output.items).toEqual(["a", "b"]);
+  });
+
   it("model error → the row is failed with the error, cost is not lost on success", async () => {
     client.setFixtureClient({ create: async () => { throw new Error("overloaded"); } });
     await expect(ai.summarizeWeek({}, "Polar")).rejects.toThrow("overloaded");

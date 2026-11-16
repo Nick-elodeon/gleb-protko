@@ -233,7 +233,16 @@ async function execute<I, O>(def: AgentDef<I, O>, entity: AgentEntity, input: I,
     return toManual(def, entity, input, actor, ctx, null, "ai_failed", opts, [(e as Error).message]);
   }
 
-  const res = def.output.safeParse(raw);
+  let res = def.output.safeParse(raw);
+  if (!res.success && raw && typeof raw === "object" && !Array.isArray(raw)) {
+    // Some models return nested arrays/objects as JSON strings inside the tool input: unwrap them once and re-check.
+    const fixed: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
+    let changed = false;
+    for (const [k, v] of Object.entries(fixed)) {
+      if (typeof v === "string" && /^\s*[\[{]/.test(v)) { try { fixed[k] = JSON.parse(v); changed = true; } catch { /* keep */ } }
+    }
+    if (changed) { const again = def.output.safeParse(fixed); if (again.success) { res = again; raw = fixed; } }
+  }
   const issues = res.success ? def.validate?.(res.data, ctx) ?? [] : res.error.issues.map((i) => `${i.path.join(".") || "ответ"}: ${i.message}`);
   if (!res.success || issues.length) {
     await markInvalid(aiRunId, issues, raw);

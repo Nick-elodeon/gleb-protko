@@ -23,6 +23,7 @@ type Connection = typeof schema.socialConnections.$inferSelect;
 type AdsRun = typeof schema.adsAnalysisRuns.$inferSelect;
 type Seo = typeof schema.seoAuditRuns.$inferSelect;
 type Knowledge = typeof schema.knowledgeEntries.$inferSelect;
+type VideoProj = typeof schema.videoProjects.$inferSelect;
 
 export const contentIdeaEntityDef: EntityDef<Idea> = {
   type: "content_idea", label: "Идея контента",
@@ -131,7 +132,20 @@ export const knowledgeEntityDef: EntityDef<Knowledge> = {
   fields: { title: { label: "Название", editable: true, class: "C1" }, content: { label: "Текст", editable: true, class: "C1" }, status: { label: "Статус", kind: "status" }, ...DATES },
 };
 
+export const videoProjectEntityDef: EntityDef<VideoProj> = {
+  type: "video_project", label: "Видео-проект",
+  href: (id) => `/content/video/${id}`,
+  load: byId<VideoProj>(schema.videoProjects),
+  business: (r) => r.business,
+  title: (r) => short(r.title || "Видео без названия"),
+  owners: (r) => ({ createdBy: r.createdBy }),
+  fields: {
+    title: { label: "Название", editable: true }, status: { label: "Статус", kind: "status" }, version: { label: "Версия монтажа" },
+    postId: { label: "Пост" }, exportedVersion: { label: "Версия экспорта" }, exportAssetId: { label: "Файл экспорта" }, ...DATES,
+  },
+};
+
 export const CONTENT_ENTITY_DEFS = [
   contentIdeaEntityDef, postVersionEntityDef, designLessonEntityDef, trendCardEntityDef, planRunEntityDef, deliveryEntityDef,
-  socialConnectionEntityDef, adsAnalysisEntityDef, seoAuditEntityDef, knowledgeEntityDef,
+  socialConnectionEntityDef, adsAnalysisEntityDef, seoAuditEntityDef, knowledgeEntityDef, videoProjectEntityDef,
 ] as unknown as EntityDef[];

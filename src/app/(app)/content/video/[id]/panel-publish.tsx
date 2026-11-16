@@ -1,0 +1,132 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import clsx from "clsx";
+import { api, errorMessage } from "@/lib/api-client";
+import { exportErrorText, exportMontageMp4, type ExportProgress } from "@/lib/video-editor/client/export-mp4";
+import { probeVideoFile } from "@/lib/video-editor/client/media";
+import type { ManualPack } from "@/lib/video-editor/manual-pack";
+import { VIDEO_LIMITS, exportMatchesPreview } from "@/lib/video-editor/limits";
+import type { Ed } from "./ed";
+
+type LinkInfo = { postId: string | null; posts: Array<{ id: string; brief: string; status: string; caption: string }> };
+
+export function PublishPanel({ ed }: { ed: Ed }) {
+  const [progress, setProgress] = useState<ExportProgress | null>(null);
+  const [exp, setExp] = useState<{ url: string; blob: Blob; version: number; width: number; height: number; seconds: number; expected: number; codec: string; warn: string } | null>(null);
+  const [err, setErr] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [serverExport, setServerExport] = useState<{ version: number | null; has: boolean }>({ version: ed.project.exportedVersion, has: !!ed.project.exportAssetId });
+  const abort = useRef<AbortController | null>(null);
+  const [link, setLink] = useState<LinkInfo | null>(null);
+  const [pack, setPack] = useState<ManualPack | null>(null);
+  const [postPick, setPostPick] = useState("");
+
+  const loadLink = useCallback(async () => {
+    try { setLink(await api<LinkInfo>(`/api/video/projects/${ed.projectId}/link`)); } catch (e) { setErr(errorMessage(e)); }
+    try { setPack((await api<{ pack: ManualPack }>(`/api/video/projects/${ed.projectId}/pack`)).pack); } catch { /* the pack is optional */ }
+  }, [ed.projectId]);
+  useEffect(() => { void loadLink(); }, [loadLink, serverExport.version, ed.savedVersion]);
+  useEffect(() => () => { abort.current?.abort(); }, []);
+  useEffect(() => () => { if (exp) URL.revokeObjectURL(exp.url); }, [exp]);
+
+  async function run() {
+    if (!ed.file) { setErr("Подключите видеофайл: экспорт идёт из него."); return; }
+    setErr(""); setProgress({ progress: 0, phase: "audio" });
+    const version = ed.dirty ? await ed.save({ note: "Перед экспортом" }) : ed.savedVersion;
+    if (version === null) { setProgress(null); return; }
+    abort.current = new AbortController();
+    try {
+      const music = ed.proj.music && ed.music ? { audio: ed.music, settings: ed.proj.music } : null;
+      const r = await exportMontageMp4(ed.file, ed.mp, { voice: ed.audio, music, speech: ed.analysis?.spans, onProgress: setProgress, signal: abort.current.signal });
+      let seconds = r.expectedSeconds;
+      try { const f = new File([r.blob], "check.mp4", { type: "video/mp4" }); seconds = (await probeVideoFile(f)).duration; } catch { /* some browsers cannot play the codec they just wrote */ }
+      setExp((old) => { if (old) URL.revokeObjectURL(old.url); return { url: URL.createObjectURL(r.blob), blob: r.blob, version, width: r.width, height: r.height, seconds, expected: r.expectedSeconds, codec: `${r.videoCodec}${r.audioCodec ? ` + ${r.audioCodec}` : ", без звука"}`, warn: !exportMatchesPreview(seconds, r.expectedSeconds) ? `Длина файла ${seconds.toFixed(1)} с, ожидалось ${r.expectedSeconds.toFixed(1)} с — отличается больше чем на 5%. Проверьте ролик перед публикацией.` : "" }; });
+    } catch (e) { setErr(exportErrorText(e)); } finally { setProgress(null); abort.current = null; }
+  }
+
+  async function upload() {
+    if (!exp) return;
+    if (exp.blob.size > VIDEO_LIMITS.maxExportBytes) { setErr("Готовое видео больше 200 МБ."); return; }
+    setUploading(true); setErr("");
+    try {
+      const fd = new FormData();
+      fd.set("file", new File([exp.blob], `${ed.project.title || "video"}.mp4`, { type: "video/mp4" })); fd.set("version", String(exp.version));
+      const r = await api<{ assetId: string; stale: boolean; postId: string | null }>(`/api/video/projects/${ed.projectId}/export`, { method: "POST", body: fd });
+      setServerExport({ version: exp.version, has: true });
+      ed.say(r.postId ? "Видео отправлено в пост Reels: панель приведёт его к 1080×1920 и подготовит обложку." : "Видео сохранено в проекте. Привяжите его к посту Reels ниже.", "ok");
+      await loadLink();
+    } catch (e) { setErr(errorMessage(e)); } finally { setUploading(false); }
+  }
+
+  async function doLink(body: { postId?: string; create?: boolean }) {
+    setErr("");
+    try { await api(`/api/video/projects/${ed.projectId}/link`, { method: "POST", body }); await loadLink(); ed.say("Видео привязано к посту Reels.", "ok"); } catch (e) { setErr(errorMessage(e)); }
+  }
+
+  const stale = serverExport.has && serverExport.version !== ed.savedVersion;
+  return (
+    <div className="space-y-4" data-testid="publish-panel">
+      <section className="card p-3">
+        <div className="flex flex-wrap items-center gap-2"><h3 className="h2 flex-1">Экспорт MP4</h3>
+          {serverExport.has && <span className={clsx("chip", stale ? "bg-warn/10 text-warn" : "bg-ok/10 text-ok")} data-testid="export-state">{stale ? `Экспорт устарел (из v${serverExport.version}, сейчас v${ed.savedVersion})` : `Экспорт актуален (v${serverExport.version})`}</span>}</div>
+        <p className="text-xs text-muted">Монтаж собирается в этом браузере, быстрее реального времени, на сервер ничего не уходит, пока вы не нажмёте «Отправить в пост». Обычно 1–3 минуты на минуту видео.</p>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button type="button" className="btn-primary min-h-[44px]" onClick={() => void run()} disabled={!!progress || !ed.file} data-testid="export-btn">{progress ? "Собираю…" : exp ? "Собрать заново" : "Экспорт MP4"}</button>
+          {progress && <button type="button" className="btn-ghost min-h-[44px]" onClick={() => abort.current?.abort()} data-testid="export-cancel">Отмена</button>}
+          {progress && <div className="min-w-[160px] flex-1" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.progress * 100)} aria-label="Ход экспорта">
+            <div className="h-2 overflow-hidden rounded-full bg-stone-2"><div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(progress.progress * 100)}%` }} /></div>
+            <div className="mt-0.5 text-xs text-muted">{progress.phase === "audio" ? "Звук…" : progress.phase === "finish" ? "Завершаю файл…" : `${Math.round(progress.progress * 100)}%`}</div></div>}
+        </div>
+        {err && <p role="alert" className="mt-2 text-sm text-bad" data-testid="publish-error">{err}</p>}
+        {exp && (
+          <div className="mt-3 space-y-2 rounded-lg border border-line p-3" data-testid="export-result">
+            <div className="text-sm"><b>Готово:</b> {exp.width}×{exp.height}, {exp.seconds.toFixed(1)} с, {(exp.blob.size / 1048576).toFixed(1)} МБ, версия v{exp.version} <span className="text-xs text-muted">({exp.codec})</span></div>
+            {exp.warn && <p className="text-sm text-warn" role="status">{exp.warn}</p>}
+            <video src={exp.url} controls playsInline className="max-h-[320px] rounded-lg bg-ink" aria-label="Готовое видео" />
+            <div className="flex flex-wrap gap-2">
+              <a className="btn-ghost min-h-[44px]" href={exp.url} download={`${(ed.project.title || "video").replace(/[^\p{L}\p{N}_-]+/gu, "-")}-v${exp.version}.mp4`} data-testid="download">Скачать</a>
+              {ed.canWrite && <button type="button" className="btn-primary min-h-[44px]" disabled={uploading} onClick={() => void upload()} data-testid="upload-btn">{uploading ? "Отправляю…" : ed.project.postId || link?.postId ? "Отправить в пост" : "Сохранить в проекте"}</button>}
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="card p-3" data-testid="post-link">
+        <h3 className="h2">Пост Reels</h3>
+        {link?.postId ? <p className="mt-1 text-sm">Привязан: <Link className="text-primary underline" href={`/content/posts/${link.postId}`}>открыть пост</Link>. Готовое видео после отправки заменяет исходник поста; публикация идёт обычным путём — через «Решения».</p>
+          : <p className="mt-1 text-sm text-muted">Видео пока не привязано ни к одному посту.</p>}
+        {ed.canWrite && !link?.postId && (
+          <div className="mt-2 flex flex-wrap items-end gap-2">
+            {link && link.posts.length > 0 && (
+              <label className="block min-w-[200px] flex-1"><span className="label !mb-0.5">Черновик Reels</span>
+                <select className="input" value={postPick} onChange={(e) => setPostPick(e.target.value)} data-testid="post-select">
+                  <option value="">Выберите пост</option>
+                  {link.posts.map((p) => <option key={p.id} value={p.id}>{(p.caption || p.brief || "Без названия").slice(0, 60)} · {p.status}</option>)}
+                </select></label>
+            )}
+            <button type="button" className="btn-ghost min-h-[44px]" disabled={!postPick} onClick={() => void doLink({ postId: postPick })}>Привязать</button>
+            <button type="button" className="btn-ghost min-h-[44px]" onClick={() => void doLink({ create: true })} data-testid="create-post">Создать черновик Reels</button>
+          </div>
+        )}
+      </section>
+
+      <section className="card p-3" data-testid="manual-pack">
+        <h3 className="h2">Ручной пакет для публикации</h3>
+        <p className="text-xs text-muted">Всё, что нужно, чтобы выложить Reels вручную (или для каналов без подключения): видео, подпись и шаги.</p>
+        {!pack ? <p className="mt-2 text-sm text-muted">Пакет появится после первого экспорта.</p> : (
+          <>
+            {pack.warnings.length > 0 && <ul className="mt-2 space-y-1 text-sm text-warn" role="status">{pack.warnings.map((w) => <li key={w.code}>• {w.text}</li>)}</ul>}
+            {pack.video && <p className="mt-2 text-sm"><a className="text-primary underline" href={pack.video.url} download={pack.video.fileName}>{pack.video.fileName}</a> · {(pack.video.bytes / 1048576).toFixed(1)} МБ{pack.video.seconds ? ` · ${Math.round(pack.video.seconds)} с` : ""}</p>}
+            {pack.copyText && (
+              <div className="mt-2"><pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-stone p-2 text-sm">{pack.copyText}</pre>
+                <button type="button" className="btn-ghost mt-1 min-h-[44px]" onClick={() => void navigator.clipboard.writeText(pack.copyText).then(() => ed.say("Подпись и хэштеги скопированы.", "ok"), () => ed.say("Не удалось скопировать: выделите текст вручную.", "bad"))}>Скопировать подпись</button></div>
+            )}
+            <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-sm">{pack.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+            <p className={clsx("mt-2 text-sm font-semibold", pack.ready ? "text-ok" : "text-muted")}>{pack.ready ? "Пакет готов." : "Пакет ещё не готов — см. замечания выше."}</p>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}

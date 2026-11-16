@@ -1,0 +1,132 @@
+/** Montage engine data model. Pure data: the same project drives preview, editing and export. */
+import type { FrameSettings } from './frame';
+import type { CutRange } from './time-map';
+
+/** `raw` is what speech recognition heard; `text` is what is shown. They differ once a word is corrected. */
+export type Word = { id: number; text: string; start: number; end: number; emphasis?: boolean; raw?: string };
+
+export type GroupMode =
+  | { kind: 'word' }
+  | { kind: 'count'; n: number }
+  | { kind: 'pause'; gap: number; maxWords: number }
+  | { kind: 'phrase'; maxWords: number; maxChars: number }
+  | { kind: 'sentence'; maxChars: number };
+
+/** One card = the words shown together. `from`/`to` are inclusive indices into `words`. */
+export type Card = {
+  id: string;
+  from: number;
+  to: number;
+  start: number;
+  end: number;
+  /** Key into style.looks; falls back to style.defaultLook. */
+  look?: string;
+  /** Normalised offset from the look's default position (fractions of width/height). */
+  offset?: { x: number; y: number };
+  hidden?: boolean;
+};
+
+export type WordMode = 'static' | 'karaoke' | 'reveal-pop' | 'reveal-fade' | 'reveal-slide';
+
+export type CaptionLook = {
+  id: string;
+  name: string;
+  /** Font size as % of frame width. */
+  sizePct: number;
+  weight: number;
+  upper: boolean;
+  lineHeight: number;
+  color: string;
+  /** Colour for the active word (karaoke) and emphasised words. */
+  accent: string;
+  strokeColor?: string;
+  strokePct?: number;
+  shadow?: boolean;
+  chip?: { color: string; padPct: number; radiusPct: number };
+  align: 'center' | 'left';
+  /** Vertical centre of the block, 0..1 of frame height. */
+  y: number;
+  /** Horizontal anchor, 0..1 of frame width (centre for align=center). */
+  x: number;
+  maxWidthPct: number;
+  maxLines: number;
+  wordMode: WordMode;
+  enter: 'none' | 'fade' | 'pop' | 'slide-up';
+  exit: 'none' | 'fade';
+};
+
+export type OverlayKind = 'hook' | 'price' | 'stat' | 'endcard' | 'scene' | 'iconlabel' | 'list';
+
+export type Overlay = {
+  id: string;
+  kind: OverlayKind;
+  start: number;
+  end: number;
+  /** Normalised centre (hook: left edge anchor). */
+  x: number;
+  y: number;
+  /** Main text. For hook, `\n` separates the big first line from the rest; for list, one item per line. */
+  text: string;
+  /** Small uppercase label above the main text (e.g. "EUROLED.LV · FITO LAMPA"). */
+  tag?: string;
+  sub?: string;
+  /** Lucide icon name (see ICON_NAMES). */
+  icon?: string;
+  /** Accent-filled chip text (price: under the value; scene: footer). */
+  chip?: string;
+  /** Scene diagram. */
+  diagram?: 'grow' | 'none';
+  accent?: string;
+  scale?: number;
+  source?: { rule: string; wordFrom?: number; wordTo?: number };
+};
+
+export type Palette = { accent: string; dark: string; light: string; text: string };
+
+export type EntityKind = 'hook' | 'price' | 'stat' | 'domain' | 'address';
+
+export type Rule = { entity: EntityKind | 'address+domain'; overlay: OverlayKind | 'none'; hold?: number };
+
+export type MontageStyle = {
+  id: string;
+  name: string;
+  fontFamily: string;
+  palette: Palette;
+  looks: Record<string, CaptionLook>;
+  defaultLook: string;
+  /** Look used for cards that overlap the hook overlay (optional). */
+  hookLook?: string;
+  group: GroupMode;
+  rules: Rule[];
+  /** Minimum gap between non-hook overlays, seconds. */
+  minGap: number;
+  /** Cap on overlays per minute of video. */
+  maxPerMinute: number;
+  /** Emphasise numeric words and these terms (case-insensitive) in captions. */
+  emphasis: { numbers: boolean; terms: string[] };
+};
+
+export type MontageProject = {
+  duration: number;
+  /** Language explicitly selected for local speech recognition; absent means language-sensitive rules must not guess. */
+  speechLanguage?: 'lv' | 'ru' | 'en';
+  /** Source-time intervals removed from both video and audio; the original file is unchanged. */
+  cuts?: CutRange[];
+  /** Recognized words omitted from captions only; transcript and original audio/video stay intact. */
+  captionOmittedWordIds?: number[];
+  words: Word[];
+  cards: Card[];
+  overlays: Overlay[];
+  /** Gentle punch/push zooms on the footage (scale <= 1.05 by house rule). */
+  zooms: Zoom[];
+  /** Time ranges where caption cards are suppressed (e.g. a baked-in end card). */
+  captionOff: Array<{ start: number; end: number }>;
+  style: MontageStyle;
+  /** Output frame (format, crop/blur fit, pan). Absent on older projects: the source frame without safe zones. */
+  frame?: FrameSettings;
+};
+
+export type Zoom = { start: number; end: number; scale: number };
+
+export type Rect = { x: number; y: number; w: number; h: number };
+export type HitTarget = { type: 'card' | 'overlay'; id: string; rect: Rect };

@@ -1,0 +1,60 @@
+import { notFound } from "next/navigation";
+import Link from "next/link";
+import { guardNav } from "@/lib/page-guard";
+import { can } from "@/lib/auth/can";
+import { loadFeatureFlags } from "@/lib/auth/flags";
+import { BIZ, getScope, scopeBiz } from "@/lib/scope";
+import { listProjects, styleForProject } from "@/lib/video-editor/service";
+import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
+import { EmptyState } from "@/components/ui/empty-state";
+import { fmtDateTime } from "@/components/ui/datetime";
+import { VideoStart } from "./start";
+import { ArchiveButton } from "./archive-button";
+
+export const dynamic = "force-dynamic";
+
+export default async function VideoPage() {
+  const s = await guardNav("marketing");
+  if ((await loadFeatureFlags())["content.video"] !== true) notFound();
+  const scope = await getScope();
+  const businesses = scopeBiz(scope).filter((b) => s.businesses.includes(b) && can(s, "content.write", { business: b }));
+  const projects = await listProjects(s, { business: scope === "all" ? null : scope });
+  const styles = Object.fromEntries(await Promise.all(businesses.map(async (b) => [b, await styleForProject(b)] as const)));
+  const writable = new Set(businesses);
+  return (
+    <div className="space-y-5">
+      <p className="text-sm text-muted">
+        Монтаж ролика прямо в браузере: расшифровка, вырезы пауз и повторов, титры, плашки, музыка. Видео остаётся на этом компьютере и никуда не отправляется, пока вы сами не нажмёте «Отправить в пост».
+      </p>
+      {businesses.length > 0 ? (
+        <VideoStart businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} styles={styles} limits={{ files: VIDEO_LIMITS.maxFiles, mb: VIDEO_LIMITS.maxBytes / 1048576, seconds: VIDEO_LIMITS.maxTotalSeconds }} />
+      ) : (
+        <div className="card p-4 text-sm text-muted">Создавать ролики может менеджер, владелец и SMM. Ваши проекты ниже можно только смотреть.</div>
+      )}
+      <div>
+        <h2 className="h2 mb-2">Проекты</h2>
+        {projects.length === 0 ? (
+          <EmptyState type="first" title="Роликов пока нет" text="Выберите видеофайл выше: проект появится здесь, версии сохраняются автоматически." bare className="card" />
+        ) : (
+          <ul className="card divide-y divide-line" data-testid="video-projects">
+            {projects.map((p) => (
+              <li key={p.id} className={`rail rail-${p.business} flex flex-wrap items-center gap-3 px-4 py-3`}>
+                <Link href={`/content/video/${p.id}`} className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-semibold text-ink">{p.title}</div>
+                  <div className="mt-0.5 text-xs text-muted">
+                    {BIZ[p.business].short} · версия {p.currentVersion} · {p.durationSec ? `${Math.round(p.durationSec)} с` : "—"} · {fmtDateTime(p.updatedAt)}
+                  </div>
+                </Link>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  {p.exportAssetId && <span className={`chip ${p.exportedVersion === p.currentVersion ? "bg-ok/10 text-ok" : "bg-warn/10 text-warn"}`}>{p.exportedVersion === p.currentVersion ? "Экспорт актуален" : "Экспорт устарел"}</span>}
+                  {p.postId && <Link href={`/content/posts/${p.postId}`} className="chip bg-stone text-ink">Reels-пост</Link>}
+                  {writable.has(p.business) && <ArchiveButton id={p.id} />}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -116,13 +116,13 @@ describe("platform registration", () => {
     expect(can({ ...manager, businesses: ["polar"] }, "content.write", { business: "homestory" })).toBe(false);
   });
 
-  it("feature flags of wave 5: integrated packages on, C/V/remix and shared lessons off; tabs follow their flag", async () => {
+  it("feature flags of wave 5: integrated packages on, C/remix and shared lessons off; tabs follow their flag", async () => {
     const { FEATURE_DEFAULTS, CONTENT_FLAGS, loadFeatureFlags, setFeatureFlag } = await import("@/lib/auth/flags");
-    const OFF = ["content.editor", "content.video", "content.remix", "content.shared_lessons"];
+    const OFF = ["content.editor", "content.remix", "content.shared_lessons"];
     for (const f of CONTENT_FLAGS) expect(FEATURE_DEFAULTS[f], f).toBe(!OFF.includes(f));
     const nav = await import("@/components/nav-config");
     const flags = await loadFeatureFlags();
-    expect(nav.visibleTabs(nav.CONTENT_TABS, flags).map((t) => t.href)).toEqual(["/content/calendar", "/content/plan", "/content/studio", "/content/library", "/content/knowledge", "/content/trends", "/content/queue", "/content/seo", "/content/approvals"]);
+    expect(nav.visibleTabs(nav.CONTENT_TABS, flags).map((t) => t.href)).toEqual(["/content/calendar", "/content/plan", "/content/studio", "/content/library", "/content/knowledge", "/content/trends", "/content/video", "/content/queue", "/content/seo", "/content/approvals"]);
     expect(nav.visibleTabs(nav.ADS_TABS, flags).map((t) => t.href)).toEqual(["/ads", "/ads/ads", "/ads/analysis", "/ads/history"]);
     for (const t of [...nav.CONTENT_TABS, ...nav.ADS_TABS]) if (t.flag) expect((CONTENT_FLAGS as readonly string[]).includes(t.flag), t.flag).toBe(true);
     await setFeatureFlag("content.plan", true);

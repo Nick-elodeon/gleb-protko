@@ -85,4 +85,4 @@ export async function publicZone(req: NextRequest): Promise<Response> {
 // request body for middleware and cuts it at 10 MB, so bigger files arrived empty («Файл не получен»). The route handler
 // checks the session itself (requireSession → 401).
 // Node.js runtime (Next 15.5): the public gate reads `client_links` from Postgres.
-export const config = { runtime: "nodejs", matcher: ["/((?!_next/static|_next/image|api/entities/[^/]+/[^/]+/attachments).*)"] };
+export const config = { runtime: "nodejs", matcher: ["/((?!_next/static|_next/image|api/entities/[^/]+/[^/]+/attachments|api/video/projects/[^/]+/export).*)"] };

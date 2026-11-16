@@ -1,0 +1,68 @@
+"use client";
+import clsx from "clsx";
+import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
+import { MONTAGE_KITS, applyKit, type KitId } from "@/lib/video-editor/templates";
+import { GROUP_PRESETS, groupWords } from "@/lib/montage/grouping";
+import { FRAME_FORMATS, type FrameFormat } from "@/lib/montage/frame";
+import { applyStyleTweak } from "@/lib/montage/style-tweak";
+import type { Ed } from "./ed";
+
+const FORMAT_LABEL: Record<FrameFormat, string> = { reel: "Reels 9:16", portrait: "Лента 4:5", square: "Квадрат 1:1", source: "Как в файле" };
+const GROUP_LABEL: Record<string, string> = { word: "По одному слову", count2: "По 2 слова", count3: "По 3 слова", phrase: "Фразы", pause: "По паузам", sentence: "Предложениями" };
+
+export function CaptionsPanel({ ed }: { ed: Ed }) {
+  const { proj } = ed;
+  const set = (fn: (p: ReturnType<typeof toProject>) => ReturnType<typeof toProject>) => ed.setProj((p) => fn(toProject(p)) as MontageDoc);
+  const frame = proj.frame ?? { format: "source" as const, fit: "cover" as const, pan: 0.5 };
+  const lang = proj.speechLanguage ?? "";
+  const currentGroup = Object.entries(GROUP_PRESETS).find(([, g]) => JSON.stringify(g) === JSON.stringify(proj.style.group))?.[0] ?? "phrase";
+  return (
+    <div className="space-y-4" data-testid="captions-panel">
+      <section className="card p-3">
+        <h3 className="h2">Комплекты монтажа</h3>
+        <p className="text-xs text-muted">Вид титров и разбивка на карточки одним нажатием. Цвета и шрифт берутся из бренда «{ed.project.businessName}».</p>
+        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {(Object.keys(MONTAGE_KITS) as KitId[]).map((k) => (
+            <button key={k} type="button" disabled={!ed.canWrite || !proj.words.length} onClick={() => set((p) => applyKit(p, k) as ReturnType<typeof toProject>)}
+              className={clsx("min-h-[56px] rounded-xl border px-3 py-2 text-left text-sm", proj.style.defaultLook === MONTAGE_KITS[k].look ? "border-primary bg-primary/5" : "border-line hover:bg-stone")} data-testid={`kit-${k}`}>
+              <div className="font-semibold">{MONTAGE_KITS[k].name}</div><div className="text-xs text-muted">{MONTAGE_KITS[k].hint}</div>
+            </button>
+          ))}
+        </div>
+        {!proj.words.length && <p className="mt-2 text-xs text-muted">Титры появятся, когда будет текст ролика (вкладка «Текст и вырезы»).</p>}
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <label className="block"><span className="label">Как делить на карточки</span>
+            <select className="input !w-auto" value={currentGroup} disabled={!ed.canWrite || !proj.words.length}
+              onChange={(e) => set((p) => { const g = GROUP_PRESETS[e.target.value]; const style = { ...p.style, group: g }; return { ...p, style, cards: groupWords(p.words, g) }; })}>
+              {Object.keys(GROUP_PRESETS).map((k) => <option key={k} value={k}>{GROUP_LABEL[k] ?? k}</option>)}
+            </select></label>
+          <label className="block"><span className="label">Вид по умолчанию</span>
+            <select className="input !w-auto" value={proj.style.defaultLook} disabled={!ed.canWrite}
+              onChange={(e) => set((p) => applyStyleTweak(p, { look: e.target.value as "word" | "phrase" | "karaoke" | "block" }).project)}>
+              {Object.values(proj.style.looks).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select></label>
+          <label className="block"><span className="label">Язык речи</span>
+            <select className="input !w-auto" value={lang} disabled={!ed.canWrite} onChange={(e) => set((p) => ({ ...p, speechLanguage: (e.target.value || undefined) as "lv" | "ru" | "en" | undefined }))} data-testid="speech-lang">
+              <option value="">не выбран</option><option value="lv">Latviešu</option><option value="ru">Русский</option><option value="en">English</option>
+            </select></label>
+        </div>
+      </section>
+      <section className="card p-3">
+        <h3 className="h2">Кадр</h3>
+        <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Формат кадра">
+          {FRAME_FORMATS.map((f) => (
+            <button key={f} type="button" role="radio" aria-checked={frame.format === f} disabled={!ed.canWrite} data-testid={`frame-${f}`}
+              onClick={() => set((p) => ({ ...p, frame: { ...frame, format: f } }))}
+              className={clsx("min-h-[44px] rounded-lg border px-3 text-sm font-semibold", frame.format === f ? "border-primary bg-primary/5" : "border-line hover:bg-stone")}>{FORMAT_LABEL[f]}</button>
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-4">
+          <label className="flex min-h-[44px] items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={frame.fit === "blur"} disabled={!ed.canWrite} onChange={(e) => set((p) => ({ ...p, frame: { ...frame, fit: e.target.checked ? "blur" : "cover" } }))} /> Показать всё кадр целиком на размытом фоне</label>
+          <label className="flex min-h-[44px] items-center gap-2 text-sm">Сдвиг кадра
+            <input type="range" min={0} max={1} step={0.02} value={frame.pan} disabled={!ed.canWrite || frame.fit === "blur"} aria-label="Сдвиг обрезки" onChange={(e) => set((p) => ({ ...p, frame: { ...frame, pan: Number(e.target.value) } }))} /></label>
+        </div>
+        <p className="mt-1 text-xs text-muted">Для Reels текст держится внутри безопасной зоны: интерфейс Instagram сверху и снизу его не закроет.</p>
+      </section>
+    </div>
+  );
+}

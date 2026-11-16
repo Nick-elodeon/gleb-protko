@@ -1,0 +1,114 @@
+/**
+ * The stored montage document (what `video_versions.doc` holds): `MontageProject` of the engine plus music settings.
+ * Everything here arrives from the browser, so it is validated and bounded before it is stored or used.
+ * The footage and the music track themselves are never part of it (they stay in the browser).
+ */
+import { z } from "zod";
+import type { MontageProject } from "@/lib/montage/types";
+import { VIDEO_LIMITS } from "./limits";
+
+const num = z.number().finite();
+const t = z.number().finite().min(0).max(3600);
+const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/u);
+const color = z.string().max(64);
+const text = (max: number) => z.string().max(max);
+
+const Word = z.object({ id: z.number().int().min(0), text: text(80), start: t, end: t, emphasis: z.boolean().optional(), raw: text(80).optional() });
+const Card = z.object({
+  id: text(24), from: z.number().int().min(0), to: z.number().int().min(0), start: t, end: t,
+  look: text(24).optional(), offset: z.object({ x: num.min(-1).max(1), y: num.min(-1).max(1) }).optional(), hidden: z.boolean().optional(),
+});
+const Overlay = z.object({
+  id: text(24), kind: z.enum(["hook", "price", "stat", "endcard", "scene", "iconlabel", "list"]), start: t, end: t,
+  x: num.min(0).max(1), y: num.min(0).max(1), text: text(200),
+  tag: text(80).optional(), sub: text(120).optional(), icon: text(40).optional(), chip: text(60).optional(),
+  diagram: z.enum(["grow", "none"]).optional(), accent: hex.optional(), scale: num.min(0.3).max(3).optional(),
+  source: z.object({ rule: text(40), wordFrom: z.number().int().optional(), wordTo: z.number().int().optional() }).optional(),
+});
+const Look = z.object({
+  id: text(24), name: text(60), sizePct: num.min(1).max(30), weight: num.min(100).max(900), upper: z.boolean(), lineHeight: num.min(0.8).max(2.5),
+  color, accent: color, strokeColor: color.optional(), strokePct: num.min(0).max(40).optional(), shadow: z.boolean().optional(),
+  chip: z.object({ color, padPct: num.min(0).max(20), radiusPct: num.min(0).max(20) }).optional(),
+  align: z.enum(["center", "left"]), y: num.min(0).max(1), x: num.min(0).max(1), maxWidthPct: num.min(20).max(100), maxLines: z.number().int().min(1).max(6),
+  wordMode: z.enum(["static", "karaoke", "reveal-pop", "reveal-fade", "reveal-slide"]), enter: z.enum(["none", "fade", "pop", "slide-up"]), exit: z.enum(["none", "fade"]),
+});
+const Group = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("word") }),
+  z.object({ kind: z.literal("count"), n: z.number().int().min(1).max(12) }),
+  z.object({ kind: z.literal("pause"), gap: num.min(0).max(5), maxWords: z.number().int().min(1).max(20) }),
+  z.object({ kind: z.literal("phrase"), maxWords: z.number().int().min(1).max(20), maxChars: z.number().int().min(5).max(120) }),
+  z.object({ kind: z.literal("sentence"), maxChars: z.number().int().min(10).max(200) }),
+]);
+const Style = z.object({
+  id: text(40), name: text(80), fontFamily: text(200),
+  palette: z.object({ accent: color, dark: color, light: color, text: color }),
+  looks: z.record(z.string().max(24), Look).refine((o) => Object.keys(o).length >= 1 && Object.keys(o).length <= 12, "looks"),
+  defaultLook: text(24), hookLook: text(24).optional(), group: Group,
+  rules: z.array(z.object({ entity: z.enum(["hook", "price", "stat", "domain", "address", "address+domain"]), overlay: z.enum(["hook", "price", "stat", "endcard", "scene", "iconlabel", "list", "none"]), hold: num.min(0).max(30).optional() })).max(12),
+  minGap: num.min(0).max(30), maxPerMinute: num.min(0).max(60),
+  emphasis: z.object({ numbers: z.boolean(), terms: z.array(text(60)).max(40) }),
+});
+const Cut = z.object({
+  start: t, end: t, id: text(40).optional(), wordIds: z.array(z.number().int()).max(3000).optional(), reason: text(300).optional(),
+  origin: z.enum(["manual", "ai", "rule"]).optional(),
+});
+
+export const MusicSettings = z.object({
+  /** File name only (a hint for «подключите трек снова»); the track stays in the browser. */
+  name: text(200), volume: num.min(0).max(1), fadeIn: num.min(0).max(10), fadeOut: num.min(0).max(10),
+  /** Lower the music under speech. */
+  duck: z.boolean(), duckLevel: num.min(0).max(1),
+});
+export type MusicSettings = z.infer<typeof MusicSettings>;
+export const DEFAULT_MUSIC: Omit<MusicSettings, "name"> = { volume: 0.35, fadeIn: 1, fadeOut: 1.5, duck: true, duckLevel: 0.35 };
+
+export const MontageDocSchema = z.object({
+  duration: num.positive().max(3600),
+  speechLanguage: z.enum(["lv", "ru", "en"]).optional(),
+  cuts: z.array(Cut).max(500).optional(),
+  captionOmittedWordIds: z.array(z.number().int()).max(3000).optional(),
+  words: z.array(Word).max(3000),
+  cards: z.array(Card).max(3000),
+  overlays: z.array(Overlay).max(80),
+  zooms: z.array(z.object({ start: t, end: t, scale: num.min(1).max(1.05) })).max(60),
+  captionOff: z.array(z.object({ start: t, end: t })).max(40),
+  style: Style,
+  frame: z.object({ format: z.enum(["reel", "square", "portrait", "source"]), fit: z.enum(["cover", "blur"]), pan: num.min(0).max(1) }).optional(),
+  music: MusicSettings.optional(),
+  /** Template used as the starting point (video-editor/templates.ts). */
+  template: text(24).optional(),
+});
+export type MontageDoc = z.infer<typeof MontageDocSchema>;
+
+export type DocProblem = { ok: false; error: string };
+
+/** Validate an untrusted document: shape, ranges, word order, card/cut ranges, byte size. */
+export function parseDoc(raw: unknown): { ok: true; doc: MontageDoc } | DocProblem {
+  const r = MontageDocSchema.safeParse(raw);
+  if (!r.success) {
+    const i = r.error.issues[0];
+    return { ok: false, error: `Проект монтажа не прошёл проверку: ${i.path.join(".") || "документ"} — ${i.message}.` };
+  }
+  const d = r.data;
+  if (JSON.stringify(d).length > VIDEO_LIMITS.maxDocBytes) return { ok: false, error: "Проект монтажа слишком большой." };
+  const ids = new Set<number>();
+  for (const w of d.words) {
+    if (ids.has(w.id)) return { ok: false, error: "В расшифровке повторяются номера слов." };
+    ids.add(w.id);
+    if (w.end <= w.start || w.end > d.duration + 0.5) return { ok: false, error: "Время слова выходит за длительность ролика." };
+  }
+  for (const c of d.cards) if (c.to < c.from || c.to >= d.words.length || c.end <= c.start) return { ok: false, error: "Титры указывают на несуществующие слова." };
+  for (const o of d.overlays) if (o.end <= o.start || o.end > d.duration + 0.5) return { ok: false, error: "Плашка выходит за длительность ролика." };
+  for (const c of d.cuts ?? []) if (c.end <= c.start || c.end > d.duration + 0.001) return { ok: false, error: "Вырез выходит за длительность ролика." };
+  for (const z of d.zooms) if (z.end <= z.start) return { ok: false, error: "Наезд задан неверно." };
+  if (!d.style.looks[d.style.defaultLook]) return { ok: false, error: "В стиле титров нет основного вида." };
+  return { ok: true, doc: d };
+}
+
+export const toProject = (d: MontageDoc): MontageProject => ({ ...d, cuts: d.cuts ?? [], zooms: d.zooms, captionOff: d.captionOff }) as MontageProject;
+
+/** Short facts about a doc for lists and version rows. */
+export function docSummary(d: MontageDoc): { words: number; cuts: number; overlays: number; cards: number; seconds: number } {
+  const cutSec = (d.cuts ?? []).reduce((n, c) => n + (c.end - c.start), 0);
+  return { words: d.words.length, cuts: (d.cuts ?? []).length, overlays: d.overlays.length, cards: d.cards.length, seconds: Math.max(0, +(d.duration - cutSec).toFixed(2)) };
+}

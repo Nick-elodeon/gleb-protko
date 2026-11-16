@@ -1,0 +1,158 @@
+"use client";
+import { useState } from "react";
+import { api, errorMessage } from "@/lib/api-client";
+import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
+import { adoptPlan, addOverlay, patchOverlay, removeOverlay } from "@/lib/video-editor/engine";
+import { FIELD_LABEL, TEMPLATES, TEMPLATE_IDS, applyTemplate, type FieldKey, type TemplateFields, type TemplateId } from "@/lib/video-editor/templates";
+import type { MontagePlan } from "@/lib/montage/plan-schema";
+import type { OverlayKind } from "@/lib/montage/types";
+import type { Ed } from "./ed";
+import { clock } from "./util";
+
+const KIND_LABEL: Record<OverlayKind, string> = { hook: "Заголовок", price: "Цена", stat: "Цифра", endcard: "Финальная карточка", scene: "Сцена", iconlabel: "Иконка с подписью", list: "Список" };
+type PlanReply = { mode: "ai"; plan: MontagePlan; runId: string; issues: string[] } | { mode: "manual"; text: string };
+
+export function PlaquesPanel({ ed }: { ed: Ed }) {
+  const mp = ed.mp;
+  const set = (fn: (p: ReturnType<typeof toProject>) => ReturnType<typeof toProject>) => ed.setProj((p) => fn(toProject(p)) as MontageDoc);
+  return (
+    <div className="space-y-4" data-testid="plaques-panel">
+      <SmartPlan ed={ed} />
+      <TemplateBox ed={ed} />
+      <section className="card p-3">
+        <div className="mb-2 flex items-center gap-2"><h3 className="h2 flex-1">Плашки в ролике</h3>
+          {ed.canWrite && <AddPlaque ed={ed} />}</div>
+        {mp.overlays.length === 0 ? <p className="text-sm text-muted">Пока нет. Добавьте вручную, возьмите шаблон или попросите ИИ предложить вставки по смыслу.</p> : (
+          <ul className="divide-y divide-line">
+            {mp.overlays.map((o) => (
+              <li key={o.id} className="space-y-1 py-2" data-testid="plaque-row">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="chip bg-stone-2 text-ink">{KIND_LABEL[o.kind]}</span>
+                  <button type="button" className="tabular-nums text-primary hover:underline" onClick={() => ed.seekSource(o.start)}>{clock(o.start)}–{clock(o.end)}</button>
+                  {o.source?.rule && <span className="text-xs text-muted">{o.source.rule.startsWith("template") ? "шаблон" : o.source.rule === "planner" ? "ИИ" : "правило"}</span>}
+                  <span className="flex-1" />
+                  {ed.canWrite && <button type="button" className="btn-quiet min-h-[40px]" onClick={() => set((p) => removeOverlay(p, o.id))}>Убрать</button>}
+                </div>
+                <div className="grid gap-2 sm:grid-cols-[1fr_90px_90px]">
+                  <textarea className="input min-h-[44px]" rows={o.text.includes("\n") ? 3 : 1} value={o.text} disabled={!ed.canWrite} aria-label="Текст плашки" maxLength={200}
+                    onChange={(e) => set((p) => patchOverlay(p, o.id, { text: e.target.value }))} />
+                  <NumberField label="С, сек" value={o.start} max={mp.duration} disabled={!ed.canWrite} onChange={(v) => set((p) => patchOverlay(p, o.id, { start: Math.min(v, o.end - 0.3) }))} />
+                  <NumberField label="До, сек" value={o.end} max={mp.duration} disabled={!ed.canWrite} onChange={(v) => set((p) => patchOverlay(p, o.id, { end: Math.max(v, o.start + 0.3) }))} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <Zooms ed={ed} />
+    </div>
+  );
+}
+
+function NumberField({ label, value, max, disabled, onChange }: { label: string; value: number; max: number; disabled?: boolean; onChange: (v: number) => void }) {
+  return (
+    <label className="block text-xs text-muted">{label}
+      <input type="number" className="input mt-0.5" step={0.1} min={0} max={max} value={Number(value.toFixed(2))} disabled={disabled}
+        onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) onChange(Math.max(0, Math.min(max, v))); }} /></label>
+  );
+}
+
+function AddPlaque({ ed }: { ed: Ed }) {
+  const [kind, setKind] = useState<OverlayKind>("iconlabel");
+  return (
+    <div className="flex items-center gap-2">
+      <label className="sr-only" htmlFor="addkind">Тип плашки</label>
+      <select id="addkind" className="input !w-auto" value={kind} onChange={(e) => setKind(e.target.value as OverlayKind)}>
+        {(Object.keys(KIND_LABEL) as OverlayKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+      </select>
+      <button type="button" className="btn-ghost min-h-[44px]" data-testid="add-plaque" onClick={() => {
+        const start = Math.min(ed.t, Math.max(0, ed.proj.duration - 1.5));
+        const hold = kind === "endcard" ? 3 : kind === "scene" || kind === "list" ? 4 : 2.4;
+        ed.setProj((p) => addOverlay(toProject(p), { kind, start, end: Math.min(p.duration, start + hold), x: kind === "hook" ? 0.08 : 0.5, y: kind === "hook" ? 0.1 : kind === "endcard" ? 0.7 : 0.4, text: kind === "hook" ? "ЗАГОЛОВОК\nВторая строка" : "Текст" }) as MontageDoc);
+      }}>+ Добавить</button>
+    </div>
+  );
+}
+
+function Zooms({ ed }: { ed: Ed }) {
+  const zooms = ed.proj.zooms;
+  return (
+    <section className="card p-3">
+      <div className="flex items-center gap-2"><h3 className="h2 flex-1">Наезды</h3>
+        {ed.canWrite && <button type="button" className="btn-ghost min-h-[44px]" onClick={() => ed.setProj((p) => ({ ...p, zooms: [...p.zooms, { start: Math.min(ed.t, Math.max(0, p.duration - 2.5)), end: Math.min(p.duration, ed.t + 2.5), scale: 1.04 }].sort((a, b) => a.start - b.start) }))}>+ В текущем месте</button>}</div>
+      <p className="text-xs text-muted">Мягкое приближение кадра (до 5%) для акцента.</p>
+      {zooms.length > 0 && <ul className="mt-1 divide-y divide-line">{zooms.map((z, i) => (
+        <li key={i} className="flex items-center gap-2 py-1.5 text-sm"><button type="button" className="tabular-nums text-primary hover:underline" onClick={() => ed.seekSource(z.start)}>{clock(z.start)}–{clock(z.end)}</button><span className="text-muted">×{z.scale}</span><span className="flex-1" />
+          {ed.canWrite && <button type="button" className="btn-quiet min-h-[40px]" onClick={() => ed.setProj((p) => ({ ...p, zooms: p.zooms.filter((_, k) => k !== i) }))}>Убрать</button>}</li>))}</ul>}
+    </section>
+  );
+}
+
+function TemplateBox({ ed }: { ed: Ed }) {
+  const [id, setId] = useState<TemplateId>("product");
+  const [f, setF] = useState<TemplateFields>({ brand: ed.project.businessName });
+  const spec = TEMPLATES[id];
+  const setField = (k: FieldKey, v: string) => setF((x) => ({ ...x, [k]: k === "items" ? v.split("\n") : v }));
+  return (
+    <section className="card p-3" data-testid="templates">
+      <h3 className="h2">Шаблоны композиции</h3>
+      <p className="text-xs text-muted">Восемь готовых раскладок. Тексты — только ваши: цену, срок и отзыв шаблон не придумывает. Плашки встанут по времени ролика.</p>
+      <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Шаблон">
+        {TEMPLATE_IDS.map((t) => (
+          <button key={t} type="button" role="radio" aria-checked={id === t} onClick={() => setId(t)} data-testid={`tpl-${t}`}
+            className={`min-h-[44px] rounded-lg border px-3 text-sm font-semibold ${id === t ? "border-primary bg-primary/5" : "border-line hover:bg-stone"}`}>{TEMPLATES[t].name}</button>
+        ))}
+      </div>
+      <p className="mt-1 text-xs text-muted">{spec.hint}</p>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        {spec.fields.map((k) => (
+          <label key={k} className={k === "items" || k === "quote" ? "sm:col-span-2" : ""}><span className="label !mb-0.5">{FIELD_LABEL[k]}</span>
+            {k === "items" || k === "quote" ? <textarea className="input min-h-[70px]" value={k === "items" ? (f.items ?? []).join("\n") : f.quote ?? ""} onChange={(e) => setField(k, e.target.value)} disabled={!ed.canWrite} />
+              : <input className="input" value={String(f[k] ?? "")} onChange={(e) => setField(k, e.target.value)} disabled={!ed.canWrite} />}
+          </label>
+        ))}
+      </div>
+      <button type="button" className="btn-primary mt-3 min-h-[44px]" disabled={!ed.canWrite} data-testid="tpl-apply"
+        onClick={() => { ed.setProj((p) => ({ ...applyTemplate(toProject(p), id, f), template: id }) as MontageDoc); ed.say("Плашки шаблона добавлены. Прежние плашки заменены — их можно вернуть кнопкой «Отменить».", "ok"); }}>
+        Применить шаблон «{spec.name}»
+      </button>
+    </section>
+  );
+}
+
+function SmartPlan({ ed }: { ed: Ed }) {
+  const [brief, setBrief] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const hasText = ed.proj.words.length > 0 && !!ed.proj.speechLanguage;
+  async function run() {
+    setBusy(true); setNote("");
+    try {
+      let version = ed.savedVersion;
+      if (ed.dirty) { const v = await ed.save({ note: "Перед смысловыми вставками" }); if (v === null) return; version = v; }
+      const r = await api<PlanReply>(`/api/video/projects/${ed.projectId}/plan`, { method: "POST", body: { version, brief, idempotencyKey: `plan-${ed.projectId}-${version}-${Date.now().toString(36)}` } });
+      if (r.mode === "manual") { setNote(r.text); return; }
+      const next = adoptPlan(toProject(ed.proj), r.plan) as MontageDoc;
+      ed.replaceDoc(next);
+      await ed.save({ doc: next, source: "ai_plan", aiRunId: r.runId, note: "Смысловые вставки (ИИ)" });
+      ed.say(`ИИ предложил плашек: ${r.plan.overlays.length}, наездов: ${r.plan.zooms.length}. Проверьте и поправьте; «Отменить» вернёт прежний вариант.`, "ok");
+    } catch (e) { setNote(errorMessage(e)); } finally { setBusy(false); }
+  }
+  return (
+    <section className="card p-3" data-testid="smart-plan">
+      <h3 className="h2">Смысловые вставки (ИИ)</h3>
+      {ed.ai.planner ? (
+        <>
+          <p className="text-xs text-muted">В модель уходит только текст ролика с таймингами и ваша подсказка — без звука и картинки. Числа на экране могут быть только из речи или подсказки.</p>
+          <label className="mt-2 block"><span className="label !mb-0.5">Подсказка (по желанию)</span>
+            <textarea className="input min-h-[60px]" value={brief} maxLength={1500} onChange={(e) => setBrief(e.target.value)} placeholder="Например: упор на запись и свободные часы" disabled={!ed.canWrite} data-testid="plan-brief" /></label>
+          <button type="button" className="btn-primary mt-2 min-h-[44px]" disabled={!ed.canWrite || !hasText || busy} onClick={() => void run()} data-testid="plan-run">{busy ? "Думаю…" : "Предложить вставки"}</button>
+          {!hasText && <p className="mt-1 text-xs text-muted">Нужны текст ролика и язык речи.</p>}
+        </>
+      ) : (
+        <p className="mt-1 text-sm text-muted" data-testid="plan-unavailable">ИИ не подключён (ключ вводит владелец в «Автопилот → ИИ и бюджет»), поэтому смысловые вставки недоступны. Всё остальное работает: шаблоны и ручные плашки ниже.</p>
+      )}
+      {note && <p role="alert" className="mt-2 text-sm text-bad" data-testid="plan-note">{note}</p>}
+    </section>
+  );
+}

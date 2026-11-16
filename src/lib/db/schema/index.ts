@@ -17,6 +17,7 @@ export * from "./metrics";
 export * from "./feedback";
 export * from "./consent";
 export * from "./content-foundation";
+export * from "./video";
 
 import type { users, brand } from "./core";
 import type { assets } from "./activity";

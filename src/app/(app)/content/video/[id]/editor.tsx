@@ -1,0 +1,313 @@
+"use client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import clsx from "clsx";
+import { api, errorMessage } from "@/lib/api-client";
+import { Icon } from "@/components/ui";
+import { drawMontage } from "@/lib/montage/compose";
+import { DEFAULT_FRAME, drawFootage, frameSize } from "@/lib/montage/frame";
+import { zoomScale } from "@/lib/montage/zoom";
+import { buildTimeMap, outputToSource, sourceToOutput } from "@/lib/montage/time-map";
+import type { MontageProject } from "@/lib/montage/types";
+import { commit, redo as histRedo, undo as histUndo, canRedo, canUndo, historyOf, type History } from "@/lib/video-editor/history";
+import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
+import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
+import { decodeAudio, analyzeAudio, probeVideoFile, type AudioAnalysis, type DecodedAudio } from "@/lib/video-editor/client/media";
+import { deleteFile, getFile, musicKey, putFile, sourceKey } from "@/lib/video-editor/client/idb";
+import type { EditorProps } from "./editor-types";
+import type { Ed } from "./ed";
+import { TranscriptPanel } from "./panel-transcript";
+import { CaptionsPanel } from "./panel-captions";
+import { PlaquesPanel } from "./panel-plaques";
+import { AudioPanel } from "./panel-audio";
+import { VersionsPanel } from "./panel-versions";
+import { PublishPanel } from "./panel-publish";
+import { Timeline } from "./timeline";
+import { clock } from "./util";
+
+const TABS = [
+  { id: "text", label: "Текст и вырезы" }, { id: "captions", label: "Титры и кадр" }, { id: "plaques", label: "Вставки" },
+  { id: "audio", label: "Музыка" }, { id: "versions", label: "Версии" }, { id: "publish", label: "Экспорт и пост" },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
+
+export function Editor({ project, doc, canWrite, ai, brand }: EditorProps) {
+  const [hist, setHist] = useState<History<MontageDoc>>(() => historyOf(doc));
+  const [saved, setSaved] = useState<{ doc: MontageDoc; version: number }>({ doc, version: project.currentVersion });
+  const [tab, setTab] = useState<Tab>("text");
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad" | "info"; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [title, setTitle] = useState(project.title);
+
+  // ---- source file (stays in the browser)
+  const [file, setFile] = useState<File | null>(null);
+  const [fileState, setFileState] = useState<"loading" | "missing" | "ready" | "mismatch">("loading");
+  const [url, setUrl] = useState<string | null>(null);
+  const [meta, setMeta] = useState<{ width: number; height: number } | null>(null);
+  const [audio, setAudio] = useState<DecodedAudio | null>(null);
+  const [analysis, setAnalysis] = useState<AudioAnalysis | null>(null);
+  const [audioState, setAudioState] = useState<"idle" | "working" | "none">("idle");
+
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const projRef = useRef<MontageProject>(toProject(hist.present));
+  const [t, setT] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const stopAt = useRef<number | null>(null);
+
+  const proj = hist.present;
+  const mp = useMemo(() => toProject(proj), [proj]);
+  projRef.current = mp;
+  const map = useMemo(() => (mp.cuts?.length ? buildTimeMap(mp.duration, mp.cuts) : null), [mp.cuts, mp.duration]);
+  const outDur = map?.outputDuration ?? mp.duration;
+  const dirty = hist.present !== saved.doc;
+
+  const say = useCallback((text: string, tone: "ok" | "bad" | "info" = "info") => setMsg({ tone, text }), []);
+
+  const setProj = useCallback((fn: (p: MontageDoc) => MontageDoc) => {
+    if (!canWrite) { say("У вас только просмотр: правки недоступны.", "bad"); return; }
+    setHist((h) => commit(h, fn(h.present)));
+  }, [canWrite, say]);
+
+  // ---- load the file from IndexedDB
+  const attach = useCallback(async (f: File, remember: boolean) => {
+    try {
+      const m = await probeVideoFile(f);
+      if (Math.abs(m.duration - doc.duration) > Math.max(0.5, doc.duration * 0.02)) { setFileState("mismatch"); say(`Длительность файла ${m.duration.toFixed(1)} с, а в проекте ${doc.duration.toFixed(1)} с. Это другой ролик.`, "bad"); return; }
+      if (f.size > VIDEO_LIMITS.maxBytes) { say("Файл больше 100 МБ.", "bad"); return; }
+      if (remember) await putFile(sourceKey(project.id), f);
+      setFile(f); setMeta({ width: m.width, height: m.height }); setFileState("ready");
+    } catch (e) { setFileState("missing"); say(errorMessage(e), "bad"); }
+  }, [doc.duration, project.id, say]);
+  useEffect(() => {
+    let live = true;
+    void getFile(sourceKey(project.id)).then((f) => { if (!live) return; if (f) void attach(f, false); else setFileState("missing"); });
+    return () => { live = false; };
+  }, [project.id, attach]);
+
+  useEffect(() => {
+    if (!file) return;
+    const u = URL.createObjectURL(file);
+    setUrl(u);
+    return () => { URL.revokeObjectURL(u); setUrl(null); };
+  }, [file]);
+
+  // ---- audio: decode + analyse in the background (the player does not wait for it)
+  useEffect(() => {
+    if (!file) return;
+    let live = true;
+    setAudioState("working");
+    void (async () => {
+      const a = await decodeAudio(file);
+      if (!live) return;
+      if (!a) { setAudio(null); setAnalysis(null); setAudioState("none"); return; }
+      setAudio(a);
+      setAnalysis(analyzeAudio(a));
+      setAudioState("idle");
+    })();
+    return () => { live = false; };
+  }, [file]);
+
+  // ---- music track (local too)
+  const [music, setMusic] = useState<DecodedAudio | null>(null);
+  useEffect(() => {
+    let live = true;
+    void getFile(musicKey(project.id)).then(async (f) => { if (f && live) setMusic(await decodeAudio(f)); });
+    return () => { live = false; };
+  }, [project.id]);
+
+  // ---- preview: the same painter as the export (footage + captions + plaques)
+  const format = proj.frame ?? DEFAULT_FRAME;
+  const size = useMemo(() => {
+    const s = frameSize(format.format, meta?.width ?? 1080, meta?.height ?? 1920);
+    const k = 720 / Math.max(s.w, s.h);
+    return { w: Math.round((s.w * k) / 2) * 2, h: Math.round((s.h * k) / 2) * 2 };
+  }, [format.format, meta]);
+
+  const paint = useCallback(() => {
+    const c = canvasRef.current, v = videoRef.current;
+    if (!c) return;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    const p = projRef.current;
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.fillStyle = "#0b0d10"; ctx.fillRect(0, 0, c.width, c.height);
+    const time = v?.currentTime ?? 0;
+    if (v && v.readyState >= 2 && meta) drawFootage(ctx, (r) => ctx.drawImage(v, r.dx, r.dy, r.dw, r.dh), meta.width, meta.height, c.width, c.height, p.frame ?? DEFAULT_FRAME, zoomScale(time, p.zooms));
+    drawMontage(ctx, c.width, c.height, time, p);
+  }, [meta]);
+
+  useEffect(() => {
+    let raf = 0, last = 0;
+    const tick = (now: number) => {
+      const v = videoRef.current;
+      if (v) {
+        const cuts = projRef.current.cuts ?? [];
+        if (!v.paused) {
+          const hit = cuts.find((c) => v.currentTime >= c.start && v.currentTime < c.end);
+          if (hit) { if (hit.end >= projRef.current.duration - 0.02) { v.pause(); v.currentTime = Math.max(0, hit.start - 0.02); } else v.currentTime = hit.end; }
+          if (stopAt.current !== null && v.currentTime >= stopAt.current) { v.pause(); stopAt.current = null; }
+        }
+        if (now - last > 80) { last = now; setT(v.currentTime); }
+      }
+      paint();
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [paint]);
+
+  const seekSource = useCallback((s: number) => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.currentTime = Math.max(0, Math.min(projRef.current.duration, s));
+    setT(v.currentTime);
+  }, []);
+  const seekOutput = useCallback((o: number) => {
+    const m = projRef.current.cuts?.length ? buildTimeMap(projRef.current.duration, projRef.current.cuts) : null;
+    const s = m ? outputToSource(m, Math.max(0, Math.min(m.outputDuration, o))) : o;
+    if (s !== null) seekSource(s);
+  }, [seekSource]);
+  const playRange = useCallback((from: number, to: number) => {
+    const v = videoRef.current;
+    if (!v) return;
+    stopAt.current = to; v.currentTime = Math.max(0, from);
+    void v.play().catch(() => undefined);
+  }, []);
+  const toggle = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    stopAt.current = null;
+    if (v.paused) { if (v.currentTime >= projRef.current.duration - 0.05) v.currentTime = 0; void v.play().catch(() => say("Браузер не дал запустить воспроизведение.", "bad")); } else v.pause();
+  }, [say]);
+
+  // ---- save
+  const savingRef = useRef<Promise<number | null> | null>(null);
+  const save = useCallback(async (opts: { note?: string; source?: string; aiRunId?: string; doc?: MontageDoc } = {}): Promise<number | null> => {
+    if (!canWrite) return saved.version;
+    if (savingRef.current) await savingRef.current;
+    const d = opts.doc ?? hist.present;
+    const run = (async () => {
+      setSaving(true);
+      try {
+        const r = await api<{ version: number; changed: boolean }>(`/api/video/projects/${project.id}/versions`, {
+          method: "POST", body: { doc: d, baseVersion: savedRef.current.version, source: opts.source ?? "edit", note: opts.note ?? null, aiRunId: opts.aiRunId ?? null },
+        });
+        setSaved({ doc: d, version: r.version });
+        savedRef.current = { doc: d, version: r.version };
+        return r.version;
+      } catch (e) { say(errorMessage(e), "bad"); return null; } finally { setSaving(false); savingRef.current = null; }
+    })();
+    savingRef.current = run;
+    return run;
+  }, [canWrite, hist.present, project.id, saved.version, say]);
+  const savedRef = useRef(saved);
+  savedRef.current = saved;
+
+  // autosave: 20 s after the last change (explicit «Сохранить версию» adds a note)
+  useEffect(() => {
+    if (!canWrite || !dirty) return;
+    const id = setTimeout(() => { void save({ source: "edit", note: "Автосохранение" }); }, 20_000);
+    return () => clearTimeout(id);
+  }, [canWrite, dirty, hist.present, save]);
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  // ---- keyboard
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); setHist((h) => (e.shiftKey ? histRedo(h) : histUndo(h))); }
+      else if (e.key === " " && !(el instanceof HTMLButtonElement)) { e.preventDefault(); toggle(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggle]);
+
+  const ed: Ed = {
+    project, proj, mp, setProj, undo: () => setHist(histUndo), redo: () => setHist(histRedo), canUndo: canUndo(hist), canRedo: canRedo(hist),
+    t, seekSource, seekOutput, playRange, canWrite, ai, brand, file, audio, analysis, audioState, music, setMusic, say,
+    save, savedVersion: saved.version, dirty, saving, outDur, map, replaceDoc: (d: MontageDoc) => setHist((h) => commit(h, d)),
+    projectId: project.id,
+  };
+
+  const outT = map ? (sourceToOutput(map, Math.min(t, mp.duration - 1e-6)) ?? 0) : t;
+  const aspect = `${size.w} / ${size.h}`;
+
+  return (
+    <div className="space-y-3" data-testid="video-editor">
+      <div className="flex flex-wrap items-center gap-2">
+        {canWrite ? (
+          <input className="input !w-auto min-w-[200px] flex-1 !font-semibold" aria-label="Название ролика" value={title} maxLength={120}
+            onChange={(e) => setTitle(e.target.value)} onBlur={() => { if (title.trim() && title !== project.title) void api(`/api/video/projects/${project.id}`, { method: "PATCH", body: { title } }).catch((e) => say(errorMessage(e), "bad")); }} />
+        ) : <h2 className="h2 flex-1">{title}</h2>}
+        <button type="button" className="btn-ghost min-h-[40px]" onClick={ed.undo} disabled={!ed.canUndo} aria-label="Отменить" title="Отменить (Ctrl+Z)">↶</button>
+        <button type="button" className="btn-ghost min-h-[40px]" onClick={ed.redo} disabled={!ed.canRedo} aria-label="Вернуть" title="Вернуть (Ctrl+Shift+Z)">↷</button>
+        <span className={clsx("chip", dirty ? "bg-warn/10 text-warn" : "bg-ok/10 text-ok")} data-testid="save-state" aria-live="polite">{saving ? "Сохраняю…" : dirty ? "Есть несохранённые правки" : `Версия ${saved.version} сохранена`}</span>
+        {canWrite && <button type="button" className="btn-primary min-h-[40px]" disabled={!dirty || saving} onClick={() => void save({ note: "Сохранено вручную" })}>Сохранить версию</button>}
+      </div>
+      {!canWrite && <div className="card p-3 text-sm text-muted">{project.archived ? "Проект в архиве." : "У вас только просмотр: монтировать могут менеджер, владелец и SMM."}</div>}
+      {msg && <div role={msg.tone === "bad" ? "alert" : "status"} className={clsx("card flex items-start gap-2 p-3 text-sm", msg.tone === "bad" ? "border-bad/40 text-bad" : msg.tone === "ok" ? "text-ok" : "text-ink")}>
+        <span className="flex-1">{msg.text}</span><button type="button" className="btn-quiet !px-1.5 !py-0" aria-label="Закрыть" onClick={() => setMsg(null)}><Icon name="x" className="h-4 w-4" /></button>
+      </div>}
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
+        <div className="space-y-3 lg:sticky lg:top-3 lg:self-start">
+          <div className="card overflow-hidden p-0">
+            <div className="relative mx-auto w-full bg-ink" style={{ aspectRatio: aspect, maxHeight: "68vh" }}>
+              {fileState === "ready" ? (
+                <>
+                  <video ref={videoRef} src={url ?? undefined} className="hidden" playsInline preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} data-testid="video-el"
+                    onError={() => say("Браузер не смог воспроизвести этот файл.", "bad")} />
+                  <canvas ref={canvasRef} width={size.w} height={size.h} className="h-full w-full object-contain" data-testid="video-canvas" role="img" aria-label="Предпросмотр ролика с титрами" />
+                </>
+              ) : (
+                <div className="flex h-full min-h-[300px] flex-col items-center justify-center gap-3 p-6 text-center text-white">
+                  {fileState === "loading" ? <p className="text-sm">Ищу видеофайл на этом компьютере…</p> : (
+                    <>
+                      <Icon name="reel" className="h-8 w-8 opacity-70" />
+                      <p className="max-w-[260px] text-sm">{fileState === "mismatch" ? "Выбран не тот файл." : "Видео хранится только в браузере, где вы его открыли."} {project.sourceName && <>Нужен файл «{project.sourceName}».</>}</p>
+                      <label className="btn-primary min-h-[44px] cursor-pointer">Подключить файл
+                        <input type="file" accept="video/*" hidden data-testid="reattach-input" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void attach(f, true); }} />
+                      </label>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="space-y-2 p-3">
+              <div className="flex items-center gap-2">
+                <button type="button" className="btn-primary min-h-[44px] min-w-[44px]" onClick={toggle} disabled={fileState !== "ready"} aria-label={playing ? "Пауза" : "Играть"} data-testid="play-btn">{playing ? "❚❚" : "▶"}</button>
+                <input type="range" className="h-2 flex-1 accent-primary" min={0} max={Math.max(0.1, outDur)} step={0.05} value={Math.min(outT, outDur)} disabled={fileState !== "ready"}
+                  onChange={(e) => seekOutput(Number(e.target.value))} aria-label="Позиция в ролике" />
+                <span className="w-[92px] text-right text-xs tabular-nums text-muted" data-testid="clock">{clock(outT)} / {clock(outDur)}</span>
+              </div>
+              <Timeline mp={mp} map={map} t={t} duration={mp.duration} onSeek={seekSource} />
+              <p className="text-[11px] leading-snug text-muted">Звук и видео не покидают браузер. {audioState === "working" ? "Анализирую звук…" : audioState === "none" ? "У ролика нет звука, который можно прочитать." : analysis ? "Звук проанализирован локально." : ""}</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="min-w-0 space-y-3">
+          <nav className="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label="Разделы редактора">
+            {TABS.map((x) => (
+              <button key={x.id} type="button" role="tab" aria-selected={tab === x.id} data-testid={`tab-${x.id}`} onClick={() => setTab(x.id)}
+                className={clsx("-mb-px min-h-[44px] whitespace-nowrap border-b-2 px-3 text-sm font-semibold", tab === x.id ? "border-primary text-ink" : "border-transparent text-muted hover:text-ink")}>{x.label}</button>
+            ))}
+          </nav>
+          {tab === "text" && <TranscriptPanel ed={ed} />}
+          {tab === "captions" && <CaptionsPanel ed={ed} />}
+          {tab === "plaques" && <PlaquesPanel ed={ed} />}
+          {tab === "audio" && <AudioPanel ed={ed} removeMusic={async () => { await deleteFile(musicKey(project.id)); setMusic(null); }} />}
+          {tab === "versions" && <VersionsPanel ed={ed} onReverted={async (v: number) => {
+            try { const r = await api<{ doc: MontageDoc }>(`/api/video/projects/${project.id}/versions/${v}`); setHist(historyOf(r.doc)); setSaved({ doc: r.doc, version: v }); savedRef.current = { doc: r.doc, version: v }; } catch (e) { say(errorMessage(e), "bad"); }
+          }} />}
+          {tab === "publish" && <PublishPanel ed={ed} />}
+        </div>
+      </div>
+    </div>
+  );
+}

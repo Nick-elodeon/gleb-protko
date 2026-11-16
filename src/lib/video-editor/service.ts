@@ -1,0 +1,244 @@
+/**
+ * Server side of the video editor (package V). The footage never gets here: only the montage document (versions),
+ * the exported MP4 (an asset) and the link to a Reels post. Every function takes the session and checks `can()` itself:
+ * business scope (`session.businesses`), `content.write` for changes. Feature flag `content.video` is checked by pages and routes.
+ */
+import { and, desc, eq, sql } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import { HttpError, type Session } from "@/lib/auth";
+import { assertCan, can } from "@/lib/auth/can";
+import { loadFeatureFlags } from "@/lib/auth/flags";
+import { mutate, userActor } from "@/lib/mutate";
+import type { Business } from "@/lib/db/schema";
+import type { VideoProject, VideoVersion, VideoVersionSource } from "@/lib/db/schema";
+import { getAsset, ingestBuffer } from "@/lib/assets";
+import { Q, enqueue } from "@/lib/queue";
+import { createPost, isLocked, getBrand, logEvent } from "@/lib/posts";
+import { VIDEO_LIMITS } from "./limits";
+import { docSummary, parseDoc, type MontageDoc } from "./doc";
+import { buildManualPack, type ManualPack } from "./manual-pack";
+import { brandMontageStyle } from "./brand-style";
+import { VIDEO_VERSION_SOURCES } from "@/lib/db/schema/video";
+
+/** Key-order-independent JSON (jsonb does not keep the key order). */
+function canon(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canon).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().filter((k) => (v as Record<string, unknown>)[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canon((v as Record<string, unknown>)[k])}`).join(",")}}`;
+  return JSON.stringify(v);
+}
+
+const NOT_FOUND = () => new HttpError(404, "Проект не найден");
+
+/** 404 while the flag `content.video` is off (the demo has it on). */
+export async function assertVideoEnabled(): Promise<void> {
+  if ((await loadFeatureFlags())["content.video"] !== true) throw new HttpError(404, "Раздел «Видео» пока выключен.");
+}
+
+const sees = (s: Session, business: Business) => s.businesses.includes(business) && can(s, "nav.marketing");
+
+/** Project the person may see (business scope); 404 for everything else, so the id does not leak. */
+export async function getProject(s: Session, id: string): Promise<VideoProject> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw NOT_FOUND();
+  const [p] = await db().select().from(schema.videoProjects).where(eq(schema.videoProjects.id, id));
+  if (!p || !sees(s, p.business)) throw NOT_FOUND();
+  return p;
+}
+const writable = async (s: Session, id: string) => {
+  const p = await getProject(s, id);
+  assertCan(s, "content.write", { business: p.business }, "Недостаточно прав для монтажа видео.");
+  if (p.status === "archived") throw new HttpError(409, "Проект в архиве: верните его из архива, чтобы править.");
+  return p;
+};
+
+export async function listProjects(s: Session, opts: { business?: Business | null; includeArchived?: boolean } = {}) {
+  const biz = s.businesses.filter((b) => !opts.business || b === opts.business);
+  if (!biz.length || !can(s, "nav.marketing")) return [];
+  const rows = await db().select().from(schema.videoProjects)
+    .where(and(sql`${schema.videoProjects.business} in ${biz}`, opts.includeArchived ? undefined : sql`${schema.videoProjects.status} <> 'archived'`))
+    .orderBy(desc(schema.videoProjects.updatedAt)).limit(100);
+  return rows;
+}
+
+export type CreateInput = { business: Business; title: string; source?: { name: string; bytes: number; durationSec: number }; language?: "lv" | "ru" | "en"; doc: unknown };
+
+export async function createProject(s: Session, input: CreateInput): Promise<VideoProject> {
+  assertCan(s, "content.write", { business: input.business }, "Недостаточно прав для монтажа видео.");
+  const parsed = parseDoc(input.doc);
+  if (!parsed.ok) throw new HttpError(400, parsed.error);
+  if (input.source) {
+    if (input.source.bytes > VIDEO_LIMITS.maxBytes) throw new HttpError(413, "Файл больше 100 МБ.");
+    if (input.source.durationSec > VIDEO_LIMITS.maxTotalSeconds + 0.05) throw new HttpError(413, `Ролик длиннее ${VIDEO_LIMITS.maxTotalSeconds} с.`);
+  }
+  if (parsed.doc.duration > VIDEO_LIMITS.maxTotalSeconds + 0.05) throw new HttpError(413, `Ролик длиннее ${VIDEO_LIMITS.maxTotalSeconds} с.`);
+  return db().transaction(async (tx) => {
+    const [p] = await tx.insert(schema.videoProjects).values({
+      business: input.business, title: input.title.trim().slice(0, 120) || input.source?.name.replace(/\.[^.]+$/, "").slice(0, 120) || "Новый ролик",
+      sourceName: input.source?.name.slice(0, 200) ?? null, sourceBytes: input.source?.bytes ?? null, durationSec: parsed.doc.duration,
+      speechLanguage: input.language ?? parsed.doc.speechLanguage ?? null, currentVersion: 1, createdBy: s.userId,
+    }).returning();
+    await tx.insert(schema.videoVersions).values({ projectId: p.id, version: 1, doc: parsed.doc as Record<string, unknown>, source: "import", note: "Начало проекта", createdBy: s.userId });
+    await mutate(tx, { entityType: "video_project", entityId: p.id, action: "create", actor: userActor(s.userId), changes: { title: [null, p.title], business: [null, p.business] } });
+    return p;
+  });
+}
+
+export type SaveInput = { doc: unknown; baseVersion: number; source?: VideoVersionSource; note?: string | null; aiRunId?: string | null };
+
+/**
+ * Saves the document as the next version. `baseVersion` must be the version the editor started from: a second window
+ * that saved in between gets 409 instead of silently overwriting. An unchanged document does not create a version.
+ */
+export async function saveVersion(s: Session, projectId: string, input: SaveInput): Promise<{ version: number; changed: boolean }> {
+  await writable(s, projectId);
+  const parsed = parseDoc(input.doc);
+  if (!parsed.ok) throw new HttpError(400, parsed.error);
+  if (parsed.doc.duration > VIDEO_LIMITS.maxTotalSeconds + 0.05) throw new HttpError(413, `Ролик длиннее ${VIDEO_LIMITS.maxTotalSeconds} с.`);
+  const source = VIDEO_VERSION_SOURCES.includes(input.source as never) ? (input.source as VideoVersionSource) : "edit";
+  return db().transaction(async (tx) => {
+    const [p] = await tx.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, projectId)).for("update");
+    if (!p) throw NOT_FOUND();
+    if (p.currentVersion !== input.baseVersion) throw new HttpError(409, `Проект уже изменён в другом окне (версия ${p.currentVersion}). Откройте его заново.`);
+    const [cur] = await tx.select().from(schema.videoVersions).where(and(eq(schema.videoVersions.projectId, projectId), eq(schema.videoVersions.version, p.currentVersion)));
+    if (cur && canon(cur.doc) === canon(parsed.doc)) return { version: p.currentVersion, changed: false };
+    const version = p.currentVersion + 1;
+    await tx.insert(schema.videoVersions).values({ projectId, version, doc: parsed.doc as Record<string, unknown>, source, note: input.note?.slice(0, 200) ?? null, aiRunId: input.aiRunId ?? null, createdBy: s.userId });
+    await tx.update(schema.videoProjects).set({ currentVersion: version, durationSec: parsed.doc.duration, speechLanguage: parsed.doc.speechLanguage ?? p.speechLanguage, updatedAt: new Date() }).where(eq(schema.videoProjects.id, projectId));
+    // keep the newest `maxVersions`; the version an export was made from is kept too
+    await tx.execute(sql`delete from video_versions where project_id = ${projectId}
+      and version <= ${version - VIDEO_LIMITS.maxVersions} and version is distinct from ${p.exportedVersion}`);
+    await mutate(tx, { entityType: "video_project", entityId: projectId, actor: userActor(s.userId), changes: { version: [p.currentVersion, version] } });
+    return { version, changed: true };
+  });
+}
+
+export async function listVersions(s: Session, projectId: string) {
+  await getProject(s, projectId);
+  const rows = await db().select().from(schema.videoVersions).where(eq(schema.videoVersions.projectId, projectId)).orderBy(desc(schema.videoVersions.version)).limit(VIDEO_LIMITS.maxVersions);
+  return rows.map((v) => {
+    const p = parseDoc(v.doc);
+    return { version: v.version, source: v.source, note: v.note, createdAt: v.createdAt, createdBy: v.createdBy, summary: p.ok ? docSummary(p.doc) : null };
+  });
+}
+
+export async function getVersion(s: Session, projectId: string, version: number): Promise<{ project: VideoProject; version: VideoVersion; doc: MontageDoc }> {
+  const project = await getProject(s, projectId);
+  const [v] = await db().select().from(schema.videoVersions).where(and(eq(schema.videoVersions.projectId, projectId), eq(schema.videoVersions.version, version)));
+  if (!v) throw new HttpError(404, "Такой версии нет.");
+  const parsed = parseDoc(v.doc);
+  if (!parsed.ok) throw new HttpError(422, parsed.error);
+  return { project, version: v, doc: parsed.doc };
+}
+
+/** Back to an old version = a NEW version with the old content (history is never rewritten). */
+export async function revertToVersion(s: Session, projectId: string, version: number, baseVersion: number): Promise<{ version: number }> {
+  const { doc } = await getVersion(s, projectId, version);
+  const r = await saveVersion(s, projectId, { doc, baseVersion, source: "revert", note: `Возврат к версии ${version}` });
+  return { version: r.version };
+}
+
+export async function renameProject(s: Session, id: string, title: string): Promise<void> {
+  const p = await writable(s, id);
+  const t = title.trim().slice(0, 120);
+  if (!t) throw new HttpError(400, "Название не может быть пустым.");
+  await db().transaction(async (tx) => {
+    await tx.update(schema.videoProjects).set({ title: t, updatedAt: new Date() }).where(eq(schema.videoProjects.id, id));
+    await mutate(tx, { entityType: "video_project", entityId: id, actor: userActor(s.userId), changes: { title: [p.title, t] } });
+  });
+}
+
+export async function archiveProject(s: Session, id: string, archived: boolean): Promise<void> {
+  const p = await getProject(s, id);
+  assertCan(s, "content.write", { business: p.business });
+  await db().transaction(async (tx) => {
+    await tx.update(schema.videoProjects).set({ status: archived ? "archived" : "draft", updatedAt: new Date() }).where(eq(schema.videoProjects.id, id));
+    await mutate(tx, { entityType: "video_project", entityId: id, actor: userActor(s.userId), changes: { status: [p.status, archived ? "archived" : "draft"] } });
+  });
+}
+
+// ------------------------------------------------------------------ link to a Reels post
+
+/** Attach to an existing Reels draft of the same business, or create an empty Reels draft (manual mode, no AI job). */
+export async function linkToPost(s: Session, projectId: string, input: { postId?: string | null; create?: boolean }): Promise<{ postId: string }> {
+  const p = await writable(s, projectId);
+  let postId = input.postId ?? null;
+  if (postId) {
+    const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));
+    if (!post || post.business !== p.business) throw new HttpError(404, "Пост не найден в этом бизнесе.");
+    if (post.format !== "reel") throw new HttpError(400, "К видео можно привязать только пост формата Reels.");
+    if (isLocked(post.status)) throw new HttpError(409, "Пост уже запланирован или опубликован: привязать к нему новое видео нельзя.");
+  } else if (input.create) {
+    const brief = `Видео «${p.title}» (монтаж в панели).`;
+    const post = await createPost({ format: "reel", business: p.business, brief, autoGenerate: false, userId: s.userId, language: (p.speechLanguage as "lv" | "ru" | "en" | null) ?? undefined });
+    postId = post.id;
+  } else throw new HttpError(400, "Укажите пост или создайте новый.");
+  await db().transaction(async (tx) => {
+    await tx.update(schema.videoProjects).set({ postId, updatedAt: new Date() }).where(eq(schema.videoProjects.id, projectId));
+    await mutate(tx, { entityType: "video_project", entityId: projectId, actor: userActor(s.userId), changes: { postId: [p.postId, postId] } });
+  });
+  await logEvent(postId!, "video_linked", `Видео «${p.title}» (проект монтажа)`, s.userId);
+  // the export made before the link goes to the post as well
+  if (p.exportAssetId) await pushExportToPost(postId!, p.exportAssetId, s.userId);
+  return { postId: postId! };
+}
+
+/** Reels posts of this business that can take the video (not scheduled/published). */
+export async function linkablePosts(s: Session, business: Business) {
+  if (!sees(s, business)) return [];
+  const rows = await db().select({ id: schema.posts.id, brief: schema.posts.brief, status: schema.posts.status, caption: schema.posts.caption, createdAt: schema.posts.createdAt })
+    .from(schema.posts).where(and(eq(schema.posts.business, business), eq(schema.posts.format, "reel"), sql`${schema.posts.status} in ('draft','ready','failed','rejected')`))
+    .orderBy(desc(schema.posts.createdAt)).limit(30);
+  return rows;
+}
+
+/**
+ * The montage is already cut and captioned in the browser: the post gets it as its only source and the existing render
+ * (`video.ts`: 1080×1920, 30 fps, loudness, faststart, cover, approval «post.publish») normalises it. No silence removal,
+ * no second end card unless the person turns it on in the post.
+ */
+async function pushExportToPost(postId: string, assetId: string, userId: string) {
+  const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));
+  if (!post || isLocked(post.status)) return;
+  const vo = { removeSilence: false, maxDurationSec: 90, captions: false, endCard: false, ...(post.videoOptions ?? {}) };
+  await db().update(schema.posts).set({ sourceAssetIds: [assetId], videoOptions: { ...vo, removeSilence: false, captions: false }, status: "draft", error: null, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
+  await logEvent(postId, "video_attached", "Смонтированное видео прикреплено к посту", userId);
+  await enqueue(Q.renderPost, { postId });
+}
+
+export type ExportInput = { buf: Buffer; mime: string; name: string; version: number };
+
+/** Stores the MP4 that the browser rendered. `version` = the document version it was made from. */
+export async function attachExport(s: Session, projectId: string, input: ExportInput): Promise<{ assetId: string; stale: boolean; postId: string | null }> {
+  const p = await writable(s, projectId);
+  if (input.buf.length > VIDEO_LIMITS.maxExportBytes) throw new HttpError(413, "Видео больше 200 МБ.");
+  if (!input.buf.length) throw new HttpError(400, "Файл пустой.");
+  if (!Number.isInteger(input.version) || input.version < 1 || input.version > p.currentVersion) throw new HttpError(400, "Неверная версия проекта.");
+  const asset = await ingestBuffer({ buf: input.buf, mime: input.mime || "video/mp4", name: input.name || "montage.mp4", source: "web", userId: s.userId });
+  await db().transaction(async (tx) => {
+    await tx.update(schema.videoProjects).set({ exportAssetId: asset.id, exportedVersion: input.version, exportedAt: new Date(), status: "ready", updatedAt: new Date() }).where(eq(schema.videoProjects.id, projectId));
+    await mutate(tx, { entityType: "video_project", entityId: projectId, action: "export", actor: userActor(s.userId), changes: { exportedVersion: [p.exportedVersion, input.version], exportAssetId: [p.exportAssetId, asset.id] } });
+  });
+  if (p.postId) await pushExportToPost(p.postId, asset.id, s.userId);
+  return { assetId: asset.id, stale: input.version !== p.currentVersion, postId: p.postId };
+}
+
+export async function manualPack(s: Session, projectId: string): Promise<ManualPack> {
+  const p = await getProject(s, projectId);
+  const asset = p.exportAssetId ? await getAsset(p.exportAssetId) : null;
+  const [post] = p.postId ? await db().select().from(schema.posts).where(eq(schema.posts.id, p.postId)) : [];
+  let frame: "reel" | "square" | "portrait" | "source" | null = null, seconds: number | null = null;
+  const [v] = await db().select().from(schema.videoVersions).where(and(eq(schema.videoVersions.projectId, projectId), eq(schema.videoVersions.version, p.exportedVersion ?? p.currentVersion)));
+  const d = v ? parseDoc(v.doc) : null;
+  if (d?.ok) { frame = d.doc.frame?.format ?? "source"; seconds = docSummary(d.doc).seconds; }
+  return buildManualPack({
+    project: { id: p.id, title: p.title, currentVersion: p.currentVersion, exportedVersion: p.exportedVersion, durationSec: p.durationSec, exportedAt: p.exportedAt },
+    frameFormat: frame, outputSeconds: seconds,
+    asset: asset ? { id: asset.id, storageKey: asset.storageKey, bytes: asset.bytes, width: asset.width, height: asset.height, durationSec: asset.durationSec } : null,
+    post: post ? { id: post.id, format: post.format, status: post.status, caption: post.caption, hashtags: post.hashtags, language: post.language } : null,
+  });
+}
+
+/** Brand style for the editor (the GP brand kit of the project's business). */
+export async function styleForProject(business: Business) {
+  const b = await getBrand(business);
+  return brandMontageStyle({ name: b.name, colors: b.colors, typography: b.typography }, business);
+}

@@ -18,6 +18,7 @@ import { setFeatureFlag } from "../src/lib/auth/flags";
 import { importAdRows, type ImportRow } from "../src/lib/ads/import";
 import { crawlSite, type CrawlDeps } from "../src/lib/seo/crawl";
 import { buildReport } from "../src/lib/content-core/seo-audit-report";
+import { seedDemoVideoProject } from "../src/lib/video-editor/demo";
 
 if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO !== "1") {
   console.error("Refusing to seed demo data in production (set ALLOW_DEMO=1 to override).");
@@ -309,6 +310,9 @@ async function main() {
   await db().insert(schema.seoAuditRuns).values({ business: "polar", url: "https://demo-polar.example/", status: "done", progress: 100, result: seoResult as never, report: buildReport(seoResult) as never, score: buildReport(seoResult).score, finishedAt: new Date() });
   await db().delete(schema.adsActivity).where(sql`account_id = 'manual' and event_type = 'manual'`);
   await db().insert(schema.adsActivity).values({ business: "polar", accountId: "manual", category: "budget", eventType: "manual", objectType: "campaign", objectId: "demo-polar", objectName: "Polar: первый визит", data: { what: "Бюджет с 8 до 12 € в день (демо)" }, occurredAt: new Date(now - 10 * D) });
+  // ---- wave 5 package V: the video editor is on in the demo, with one project (text only: the footage stays in a browser)
+  await setFeatureFlag("content.video", true);
+  await seedDemoVideoProject();
   console.log(`✓ demo data: ${ids.length} contacts, ${convs.length} chats, ${deals.length} deals, ${orders.length} orders`);
   await closeDb();
 }

@@ -90,6 +90,23 @@
 
 ## От V «Видео»
 
+1. **Миграция.** Две новые таблицы `video_projects` и `video_versions` — в `docs/council/wave5-v.sql` (только добавление, `IF NOT EXISTS`); свернуть в `0011_wave5`. Схема Drizzle: `src/lib/db/schema/video.ts` (экспорт добавлен в `schema/index.ts`), список `VIDEO_TABLES`. В `tests/setup-db.ts` (`resetDb`, список `truncate`) добавить `video_versions, video_projects`; после этого `tests/video-db.ts` можно удалить, а в `tests/video-editor.test.ts` заменить `resetVideoDb` на `resetDb`.
+2. **Зависимость.** `package.json`: `"mediabunny": "^1.66.0"` (экспорт MP4 в браузере через WebCodecs, грузится только по кнопке «Экспорт»). Нужен `npm install` и обновление lock-файла (в моём клоне пакет скопирован в `node_modules` вручную).
+3. **Правки общих файлов (по строке).**
+   - `src/middleware.ts`: в исключения matcher добавлено `api/video/projects/[^/]+/export` (файл MP4 до 200 МБ; лимит тела 10 МБ не годится). Маршрут сам требует сессию и флаг.
+   - `src/lib/ai/agents/index.ts`: одна строка экспорта `montage-planner` (агент `montage_planner`, feature `montage`).
+   - `scripts/seed-demo.ts`: включает флаг `content.video` и создаёт демо-проект «Видео».
+4. **Флаг `content.video`**: в демо включён сидом; без флага раздел и все `/api/video/*` отвечают 404. Вкладку «Видео» в `CONTENT_TABS` (nav-config) показывать по этому флагу, если вкладки ещё не подключены интегратором.
+5. **Сущность для карточек/аудита (по желанию).** Тип `video_project` пишет аудит через `mutate`; в `entities.ts` не зарегистрирован. Если нужны ссылки/комментарии к ролику — добавить определение (business берётся из `video_projects.business`).
+6. **Видео и публикация.** Готовый MP4 прикрепляется к посту Reels как единственный исходник и уходит в существующий `processReel` через `Q.renderPost` (1080x1920, громкость, обложка, согласование `post.publish`). Тихое/ручное оформление поста не меняется. Ручной пакет (файл + подпись + хэштеги + шаги) собирается без ключей.
+7. **Расшифровка.** Звук (WAV 16 кГц моно, до 60 с) уходит в Gemini через `transcribeAudio` только после явного согласия человека; без ключа Gemini или при отказе шлюза — ручная вставка текста (в том числе SRT/VTT). Локальный Whisper в браузере не сделан: см. DEFERRED.md.
+8. **Размер.** `/content/video` 118 kB First Load JS, `/content/video/[id]` 108 kB (общий 102 kB); редактор и mediabunny подгружаются отдельными чанками только на странице ролика.
+9. **Проверка вживую.** Экспорт проверен в Chromium из Playwright (H.264+Opus, 720x1280); на устройствах без H.264/AAC-кодировщика WebCodecs экспорт идёт в VP9/Opus внутри MP4, а сервер нормализует при прикреплении к посту. Перед запуском - один ручной экспорт в Safari и в Chrome на телефоне.
+10. **Не про V.** `tests/notify.test.ts` «held back in quiet hours…» зависит от текущего времени (`Date.now()+2h`): в ночные часы (проверено около 03:00 по Риге) падает без связи с пакетом V; весь остальной набор зелёный.
+
+### Выполнено интегратором (V)
+Миграция `0012_video` (из `wave5-v.sql`, файл удалён; `tests/video-db.ts` удалён, таблицы в truncate `tests/setup-db.ts`); `mediabunny` в `package-lock.json`; matcher middleware, экспорт `montage-planner`, сид (флаг и демо-проект) на месте; сущность `video_project` в `content/entity-defs.ts`; флаг `content.video` включён по умолчанию (всё в браузере; расшифровка только с согласием или вставкой текста).
+
 ## От интегратора (B + D + E + F)
 
 Применено поверх пакета A и правок ревью A: B → D → E → F. Конфликты: `/content/knowledge` (B: бренд-кит, каталог; D: документы, правила, уроки, уроки дизайна; вкладки склеены в одну полосу), `posts/[id]/page.tsx`, `calendar/page.tsx`, `approvals/describe.ts`, `content/{kinds,rules}.ts`, `autopilot/catalog.ts`, `queue.ts`, `DEFERRED.md`.

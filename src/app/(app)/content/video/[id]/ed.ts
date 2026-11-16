@@ -1,0 +1,37 @@
+import type { MontageDoc } from "@/lib/video-editor/doc";
+import type { MontageProject } from "@/lib/montage/types";
+import type { TimeMap } from "@/lib/montage/time-map";
+import type { AudioAnalysis, DecodedAudio } from "@/lib/video-editor/client/media";
+import type { EditorProps } from "./editor-types";
+
+/** What the editor shell gives to its panels. */
+export type Ed = {
+  project: EditorProps["project"];
+  projectId: string;
+  proj: MontageDoc;
+  mp: MontageProject;
+  setProj: (fn: (p: MontageDoc) => MontageDoc) => void;
+  replaceDoc: (d: MontageDoc) => void;
+  undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean;
+  /** Current source time, seconds. */
+  t: number;
+  seekSource: (s: number) => void;
+  seekOutput: (o: number) => void;
+  playRange: (from: number, to: number) => void;
+  canWrite: boolean;
+  ai: EditorProps["ai"];
+  brand: EditorProps["brand"];
+  file: File | null;
+  audio: DecodedAudio | null;
+  analysis: AudioAnalysis | null;
+  audioState: "idle" | "working" | "none";
+  music: DecodedAudio | null;
+  setMusic: (m: DecodedAudio | null) => void;
+  say: (text: string, tone?: "ok" | "bad" | "info") => void;
+  save: (opts?: { note?: string; source?: string; aiRunId?: string; doc?: MontageDoc }) => Promise<number | null>;
+  savedVersion: number;
+  dirty: boolean;
+  saving: boolean;
+  outDur: number;
+  map: TimeMap | null;
+};

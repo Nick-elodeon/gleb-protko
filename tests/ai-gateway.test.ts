@@ -102,6 +102,21 @@ describe("every model call has an ai_runs row", () => {
     expect(f.calls[2].params.model).toBe(envm.env().ANTHROPIC_MODEL);
   });
 
+  it("model refuses forced tool_choice (400) → the same call is retried with tool_choice=auto and succeeds", async () => {
+    const seen: unknown[] = [];
+    client.setFixtureClient({
+      create: async (params: Record<string, any>) => {
+        seen.push(params.tool_choice);
+        if (params.tool_choice?.type === "tool") throw new Error('400 tool_choice: type "tool" and "any" are not supported for this model.');
+        return { id: "m", type: "message", role: "assistant", model: "x", stop_reason: "tool_use", stop_sequence: null,
+          content: [{ type: "tool_use", id: "t1", name: "submit", input: { text: "ok" } }], usage: { input_tokens: 10, output_tokens: 5 } } as never;
+      },
+    });
+    const r = await ai.runAgent("t_echo", null, { n: 1 }, actor());
+    expect(r.mode).toBe("ai");
+    expect(seen.map((x) => (x as { type: string }).type)).toEqual(["tool", "auto"]);
+  });
+
   it("model error → the row is failed with the error, cost is not lost on success", async () => {
     client.setFixtureClient({ create: async () => { throw new Error("overloaded"); } });
     await expect(ai.summarizeWeek({}, "Polar")).rejects.toThrow("overloaded");

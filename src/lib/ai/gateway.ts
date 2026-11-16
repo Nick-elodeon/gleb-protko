@@ -409,7 +409,21 @@ export async function callModel(c: GatewayCall): Promise<GatewayResult> {
       model: policy.model, max_tokens: c.maxTokens, messages,
       ...(system ? { system } : {}), ...(c.tools?.length ? { tools: c.tools } : {}), ...(c.toolChoice ? { tool_choice: c.toolChoice } : {}),
     };
-    const message = await withTimeout(timeoutMs, (signal) => modelClient(policy.key).create(params, { timeoutMs, signal }));
+    const send = (pr: AiCreateParams) => withTimeout(timeoutMs, (signal) => modelClient(policy.key).create(pr, { timeoutMs, signal }));
+    let message;
+    try {
+      message = await send(params);
+    } catch (e) {
+      // Some models refuse a forced tool_choice (400 «tool_choice: type "tool" and "any" are not supported»):
+      // ask for the same tool with tool_choice=auto and say so in the system prompt. A 400 costs nothing.
+      const forced = c.toolChoice && (c.toolChoice as { type?: string }).type !== "auto" && (c.toolChoice as { type?: string }).type !== "none";
+      if (!forced || !/tool_choice/i.test((e as Error).message)) throw e;
+      const name = (c.toolChoice as { name?: string }).name ?? c.tools?.[0]?.name;
+      message = await send({
+        ...params, tool_choice: { type: "auto" },
+        system: [system, name ? `Ответь ТОЛЬКО вызовом инструмента «${name}», без обычного текста.` : ""].filter(Boolean).join("\n\n"),
+      });
+    }
     const usage = { input: message.usage?.input_tokens ?? 0, output: message.usage?.output_tokens ?? 0, cacheRead: message.usage?.cache_read_input_tokens ?? 0 };
     const cost = costCents(policy.model, usage);
     await settle(aiRunId, { inputTokens: usage.input, outputTokens: usage.output, cacheReadTokens: usage.cacheRead, costCents: cost, latencyMs: Date.now() - started });

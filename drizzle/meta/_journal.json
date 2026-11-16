@@ -92,6 +92,13 @@
       "when": 1794791625308,
       "tag": "0012_video",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1794794753674,
+      "tag": "0013_editor",
+      "breakpoints": true
     }
   ]
 }

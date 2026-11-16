@@ -64,6 +64,14 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
     } catch (e) { setError(errorMessage(e)); setBusy(false); }
   }
 
+  async function blank() {
+    setBusy(true); setError(null);
+    try {
+      const j = await api<{ postId: string }>("/api/content/editor/blank", { method: "POST", body: { business, slides: 5, language } });
+      router.push(`/content/posts/${j.postId}/editor`);
+    } catch (e) { setError(errorMessage(e)); setBusy(false); }
+  }
+
   return (
     <div className="space-y-4" data-testid="carousel-form">
       <div>
@@ -118,6 +126,7 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
       <div className="flex flex-col gap-2 sm:flex-row">
         <button disabled={busy || (!request.trim() && !ideaId)} onClick={() => create(!aiReady)} className="btn-primary flex-1">{busy ? "Создаю…" : aiReady ? "Собрать карусель" : "Создать задачу «собрать вручную»"}</button>
         {aiReady && <button disabled={busy || (!request.trim() && !ideaId)} onClick={() => create(true)} className="btn-ghost">Собрать вручную</button>}
+        <button type="button" disabled={busy} onClick={blank} className="btn-ghost" data-testid="blank-carousel">Пустая карусель без ИИ</button>
       </div>
     </div>
   );

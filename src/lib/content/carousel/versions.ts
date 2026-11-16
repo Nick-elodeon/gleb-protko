@@ -22,7 +22,7 @@ export async function listVersions(postId: string) {
   return rows.map((r) => ({ ...r, headline: (r.composition as unknown as CarouselComposition | null)?.slides?.[0]?.copy?.headline ?? "", slides: (r.composition as unknown as CarouselComposition | null)?.slides?.length ?? 0, composition: undefined }));
 }
 
-async function editable(postId: string) {
+export async function editable(postId: string) {
   const [p] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));
   if (!p) throw new UserError("Пост не найден.", 404 as never);
   if (isLocked(p.status)) throw new UserError("Пост уже запланирован или опубликован — менять его нельзя.", 409);

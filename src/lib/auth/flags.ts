@@ -16,7 +16,7 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   /** Studio v2: «Создать», carousel composition, versions, checks (B). */
   "content.carousel": true,
   /** Slide editor (layers v2), fonts, own photos modes, design lessons (C). */
-  "content.editor": false,
+  "content.editor": true,
   /** Content plan (D). */
   "content.plan": true,
   /** Library: favourites, tags (D). */

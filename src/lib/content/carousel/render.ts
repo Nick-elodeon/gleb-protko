@@ -9,8 +9,10 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { Resvg } from "@resvg/resvg-js";
 import {
-  buildDefaultSlideLayout, layoutToSvg, hasProductCard, SLIDE_PICTURE, SLIDE_WIDTH, SLIDE_HEIGHT, withPhotoBackground, type SlideLayout, type ImageResolver,
+  buildDefaultSlideLayout, layoutToSvg, hasProductCard, SLIDE_PICTURE, SLIDE_WIDTH, SLIDE_HEIGHT, withPhotoBackground, imageCrop, canvasOf, type SlideLayout, type ImageResolver,
 } from "@/lib/content-core/carousel-layout";
+import type { Business } from "@/lib/db/schema";
+import { fontFilesFor } from "@/lib/content/editor/font-store";
 import { presetThemeTone } from "@/lib/content-core";
 import type { StylePresetId } from "@/lib/content-core/carousel-style-presets";
 import type { CarouselComposition } from "@/lib/content-core";
@@ -24,6 +26,8 @@ export type SlideLayer = {
   slide: number; layout: SlideLayout; backgroundAssetId: string | null; origin: LayerOrigin; strategy: string; signature: string;
   /** Plain-Russian line when the picture could not be made as asked (fallback to typography, text did not fit…). */
   note?: string; overflow?: boolean;
+  /** The person arranged this slide in the layer editor: a later text edit patches the text, it does not rebuild the layout. */
+  custom?: boolean;
 };
 
 let fonts: Promise<string[]> | null = null;
@@ -89,28 +93,45 @@ async function dataUri(assetId: string, max: number): Promise<string | null> {
   return `data:image/png;base64,${buf.toString("base64")}`;
 }
 
-/** One slide as PNG 1080×1350. */
-export async function renderLayer(layer: SlideLayer): Promise<Buffer> {
+/**
+ * The background picture as the slide canvas: the SAME crop the editor preview draws (`imageCrop` with the layout's zoom and focal
+ * point), not an "attention" crop, so what the person sees in the editor is what is exported.
+ */
+export async function backgroundCanvas(buf: Buffer, layout: SlideLayout): Promise<Buffer> {
+  const size = canvasOf(layout);
+  const meta = await sharp(buf).metadata();
+  const swap = (meta.orientation ?? 1) >= 5;
+  const natural = { width: (swap ? meta.height : meta.width) ?? size.width, height: (swap ? meta.width : meta.height) ?? size.height };
+  const crop = imageCrop(natural, size, "cover", layout.background.zoom, layout.background.focusX, layout.background.focusY);
+  const w = Math.max(size.width, Math.round(crop.width)), h = Math.max(size.height, Math.round(crop.height));
+  const left = Math.min(w - size.width, Math.max(0, Math.round(-crop.x))), top = Math.min(h - size.height, Math.max(0, Math.round(-crop.y)));
+  return sharp(buf).rotate().resize(w, h, { fit: "fill" }).extract({ left, top, width: size.width, height: size.height }).removeAlpha().png().toBuffer();
+}
+
+/** One slide as PNG 1080×1350. `business` lets the renderer find the brand's own fonts used by the layout. */
+export async function renderLayer(layer: SlideLayer, ctx: { business?: Business | null } = {}): Promise<Buffer> {
   const images = new Map<string, string>();
   const bg = layer.backgroundAssetId ? await getAsset(layer.backgroundAssetId) : null;
   const product = hasProductCard(layer.layout);
+  const size = canvasOf(layer.layout);
   let base: ReturnType<typeof sharp>;
   if (bg && !product) {
-    base = sharp(await assetBuffer(bg)).rotate().resize(SLIDE_WIDTH, SLIDE_HEIGHT, { fit: "cover", position: "attention" }).removeAlpha();
+    base = sharp(await backgroundCanvas(await assetBuffer(bg), layer.layout));
   } else {
-    base = sharp({ create: { width: SLIDE_WIDTH, height: SLIDE_HEIGHT, channels: 3, background: "#1E2022" } });
+    base = sharp({ create: { width: size.width, height: size.height, channels: 3, background: "#1E2022" } });
     if (bg && product) images.set(SLIDE_PICTURE, (await dataUri(bg.id, 1400)) ?? "");
   }
   for (const el of layer.layout.elements) {
     if ((el.kind === "logo" || el.kind === "image") && !el.hidden) {
       const m = el.assetId.match(/^([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/u);
-      const uri = await dataUri(m ? m.slice(1).join("-") : el.assetId, 600);
+      const uri = await dataUri(m ? m.slice(1).join("-") : el.assetId, el.kind === "image" ? 2000 : 600);
       if (uri) images.set(el.assetId, uri);
     }
   }
   const resolver: ImageResolver = (id) => (images.get(id) ? { href: images.get(id)! } : undefined);
   const svg = layoutToSvg(layer.layout, undefined, resolver);
-  const overlay = new Resvg(svg, { fitTo: { mode: "width", value: SLIDE_WIDTH }, font: { fontFiles: await fontFiles(), loadSystemFonts: false, defaultFontFamily: "Manrope" } }).render().asPng();
+  const extra = await fontFilesFor([layer.layout], ctx.business);
+  const overlay = new Resvg(svg, { fitTo: { mode: "width", value: size.width }, font: { fontFiles: [...(await fontFiles()), ...extra], loadSystemFonts: false, defaultFontFamily: "Manrope" } }).render().asPng();
   return base.composite([{ input: Buffer.from(overlay) }]).png().toBuffer();
 }
 

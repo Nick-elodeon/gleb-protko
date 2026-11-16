@@ -12,6 +12,9 @@ import { REFUSAL_TEXT, AiUnavailable, generateSlidePicture, downloadProductPictu
 import { setCommitter, loadBrief, toComposition, qualityBriefOf, type ComposerOutput, type Brief } from "./composer";
 import { buildLayers, renderLayer, toJpeg, toStoryJpeg, slideSignature, type SlideLayer } from "./render";
 import { assessVersion, type PostQuality } from "./checks";
+import type { SlideLayout } from "@/lib/content-core/carousel-layout";
+import { patchCopyIntoLayout, applyTitleScale } from "@/lib/content/editor/custom-layout";
+import { withPhotoBackground } from "@/lib/content-core/carousel-layout";
 
 export type BuildInput = {
   postId: string; composition: CarouselComposition; caption: string; source: "ai" | "edit" | "manual" | "revert";
@@ -21,6 +24,8 @@ export type BuildInput = {
   /** Explicit pictures per slide index (restore / «своё фото»): wins over reuse and generation. */
   forced?: Record<number, { assetId: string | null; origin: SlideLayer["origin"] }>;
   brief?: Brief;
+  /** Layer editor: the exact layout of some slides (by index). Such slides are marked `custom`. */
+  layouts?: Record<number, SlideLayout>;
 };
 
 export async function currentLayers(postId: string): Promise<SlideLayer[] | null> {
@@ -101,7 +106,22 @@ export async function buildVersion(i: BuildInput): Promise<{ version: number; qu
   const prev = i.prevLayers === undefined ? await currentLayers(i.postId) : i.prevLayers;
   const composition = withDerivedAlt(i.composition);
   const backgrounds = await resolveBackgrounds({ ...i, composition }, brief, prev);
-  const layers = buildLayers({ composition, kit: brief.kit, preset: brief.preset, evidence: brief.evidence, backgrounds });
+  const built = buildLayers({ composition, kit: brief.kit, preset: brief.preset, evidence: brief.evidence, backgrounds });
+  const titleScale = Number((brief.kit.typography as { titleScale?: unknown }).titleScale) || undefined;
+  const layers = built.map((l, idx): SlideLayer => {
+    const ov = i.layouts?.[idx];
+    if (ov) return { ...l, layout: ov, custom: true, overflow: undefined, note: backgrounds[idx]?.note };
+    const old = prev?.[idx];
+    if (old?.custom) {
+      // A slide arranged by hand keeps its layout; only the text follows the composition.
+      try {
+        let lay = patchCopyIntoLayout(old.layout, composition.slides[idx]!.copy, brief.kit.name);
+        if (l.backgroundAssetId && !old.backgroundAssetId && l.origin === "user") lay = withPhotoBackground(lay);
+        return { ...l, layout: lay, custom: true };
+      } catch { return { ...l, note: "Текст не поместился в ваш макет слайда — слайд собран заново по шаблону." }; }
+    }
+    return titleScale ? { ...l, layout: applyTitleScale(l.layout, titleScale) } : l;
+  });
   // Pictures of unchanged slides are reused as-is (same layout + same background) so a copy edit on slide 2 leaves the others byte-identical.
   const outputIds: string[] = [];
   const storyIds: string[] = [];
@@ -112,10 +132,10 @@ export async function buildVersion(i: BuildInput): Promise<{ version: number; qu
     const l = layers[idx]!, o = prev?.[idx];
     if (o && prevOut[idx] && canon(o.layout) === canon(l.layout) && o.backgroundAssetId === l.backgroundAssetId) {
       outputIds.push(prevOut[idx]!);
-      storyIds.push(prevStory.length === prevOut.length && prevStory[idx] ? prevStory[idx]! : await storeStory(await renderLayer(l), `story-${idx + 1}.jpg`, i.actorId));
+      storyIds.push(prevStory.length === prevOut.length && prevStory[idx] ? prevStory[idx]! : await storeStory(await renderLayer(l, { business: brief.business }), `story-${idx + 1}.jpg`, i.actorId));
       continue;
     }
-    const png = await renderLayer(l);
+    const png = await renderLayer(l, { business: brief.business });
     outputIds.push(await storeSlide(png, `slide-${idx + 1}.jpg`, i.actorId));
     storyIds.push(await storeStory(png, `story-${idx + 1}.jpg`, i.actorId));
   }

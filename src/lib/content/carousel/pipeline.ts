@@ -9,6 +9,7 @@ import { runAgent, REFUSAL_TEXT, type ManualReason } from "@/lib/ai";
 import { createPost, logEvent, isLocked } from "@/lib/posts";
 import { ensurePostApproval } from "@/lib/approvals";
 import { UserError } from "@/lib/crm/errors";
+import { loadFeatureFlags } from "@/lib/auth/flags";
 import type { Actor } from "@/lib/mutate";
 import { enqueue, Q } from "@/lib/queue";
 import "./build";
@@ -58,7 +59,11 @@ export async function generateCarousel(postId: string, actor: Actor, o: { instru
       return { mode: "manual", taskId: r.aiStepTaskId, reason: r.reason, reasonText: r.reasonText, version: after?.v ?? 0 };
     }
     await phase(postId, "done");
-    return { mode: "ai", version: after?.v ?? 0 };
+    if (revise) await (await import("../editor/signals")).recordRevision(postId, o.slide ?? null, o.instruction ?? "", actor.id ?? null);
+    // Package C: a slide that lost its picture gets ONE more try (within the image allowance); text and layout stay.
+    if ((await loadFeatureFlags())["content.editor"]) await (await import("../editor/regen")).autoRegenerate(postId, actor).catch(() => undefined);
+    const [fin] = await db().select({ v: schema.posts.currentVersion }).from(schema.posts).where(eq(schema.posts.id, postId));
+    return { mode: "ai", version: fin?.v ?? after?.v ?? 0 };
   } catch (e) {
     const msg = e instanceof UserError ? e.message : "Не удалось собрать карусель: " + ((e as Error).message || "ошибка").slice(0, 200);
     await db().update(schema.posts).set({ status: p.currentVersion > 0 ? "ready" : "failed", error: msg, updatedAt: new Date() }).where(eq(schema.posts.id, postId));

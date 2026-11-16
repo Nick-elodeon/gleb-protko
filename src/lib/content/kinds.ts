@@ -55,7 +55,12 @@ export const CONTENT_KINDS: Record<string, KindSpec> = {
   [CONTENT_APPROVAL.lesson]: {
     label: "Урок дизайна", primary: "Включить урок", group: "Контент", telegramButtons: true, version: lessonVersion,
     // F: уроки рекламы и контент-экспериментов (area ads/caption). Урок дизайна включает пакет C (дописать в эту функцию после вызова).
-    run: async (a) => { const { activateNonDesignLesson } = await import("./f/lessons"); await activateNonDesignLesson(a); },
+    run: async (a) => {
+      const { activateNonDesignLesson } = await import("./f/lessons");
+      if (await activateNonDesignLesson(a)) return;
+      // Package C: a design lesson becomes active; a layout preference (titleScale) goes into the brand typography.
+      await (await import("./editor/signals")).activateDesignLesson(a);
+    },
   },
   [CONTENT_APPROVAL.connect]: {
     label: "Подключение аккаунта", primary: "Подключить", group: "Контент", editable: ["business"], version: connectionVersion,

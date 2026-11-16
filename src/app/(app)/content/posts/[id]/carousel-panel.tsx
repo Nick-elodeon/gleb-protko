@@ -20,7 +20,7 @@ const SRC: Record<string, string> = { ai: "ИИ", edit: "Правка", manual: 
 const eur = (c: number) => `${(c / 100).toFixed(2)} €`;
 
 /** Carousel of a post (rows 8–19): slides, edit one slide, revise by request, versions, export, approval. */
-export function CarouselPanel({ postId, files, aiReady }: { postId: string; files: Record<string, string>; aiReady: boolean }) {
+export function CarouselPanel({ postId, files, aiReady, editor = false }: { postId: string; files: Record<string, string>; aiReady: boolean; editor?: boolean }) {
   const [d, setD] = useState<Detail | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -66,6 +66,7 @@ export function CarouselPanel({ postId, files, aiReady }: { postId: string; file
           {generating && <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy} onClick={() => act({ action: "cancel" }, "Остановлено")}>Остановить</button>}
         </div>
       </div>
+      {editor && hasSlides && !generating && <Link href={`/content/posts/${postId}/editor`} className="btn-ghost inline-flex min-h-[44px] items-center" data-testid="open-editor">Открыть редактор слайда</Link>}
       {generating && <p className="rounded-lg bg-primary/10 px-3 py-2 text-sm">Собираю карусель… можно закрыть страницу, результат появится здесь.</p>}
       {d.manualTaskId && <p className="rounded-lg bg-warn/10 px-3 py-2 text-sm" role="status">ИИ не участвует: {d.manualReason === "no_key" ? "ключ не подключён" : "шаг отдан человеку"}. <Link href={`/tasks/${d.manualTaskId}`} className="font-bold text-primary">Заполнить слайды вручную →</Link></p>}
       {p.error && !generating && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm"><b>Что случилось:</b> {p.error}</p>}

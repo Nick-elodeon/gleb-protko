@@ -13,7 +13,8 @@ export const dynamic = "force-dynamic";
 
 /** «Знания бренда» (rows 2–4, 40–43, 55–59): brand kit, tone, knowledge, catalog. Owned by package B. */
 export default async function KnowledgePage({ searchParams }: { searchParams: Promise<{ business?: string; tab?: string }> }) {
-  if (!(await loadFeatureFlags())["content.knowledge"]) notFound();
+  const flags = await loadFeatureFlags();
+  if (!flags["content.knowledge"]) notFound();
   // review-5b: a viewer (no content.write) gets «нет страницы», not a 500 from a thrown 403.
   const s = await getSession();
   if (!s) redirect("/login");
@@ -29,7 +30,7 @@ export default async function KnowledgePage({ searchParams }: { searchParams: Pr
   return (
     <KnowledgeView
       business={business} businesses={mine} kit={kit} readiness={readiness} tones={TONE_PRESETS.map((t) => ({ id: t.id, label: t.label.ru, text: t.text.ru }))}
-      canWrite initialTab={sp.tab}
+      canWrite editor={Boolean(flags["content.editor"])} owner={can(s, "content.publish", { business })} initialTab={sp.tab}
       sources={sources.map((x) => ({ id: x.id, kind: x.kind, url: x.url, title: x.title, status: x.status, error: x.error, itemCount: x.itemCount }))}
       items={items.map((i) => ({ id: i.id, title: i.title, status: i.status, priceCents: i.priceCents, url: i.url, category: null }))}
       counts={counts} logos={logos}

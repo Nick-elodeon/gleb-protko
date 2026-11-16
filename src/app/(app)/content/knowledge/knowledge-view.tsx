@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { BrandAssetsPanel } from "./brand-assets-panel";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { api, errorMessage } from "@/lib/api-client";
@@ -13,9 +14,9 @@ type Counts = { candidate: number; active: number; hidden: number; gone: number;
 const STATUS: Record<string, string> = { candidate: "Кандидат", active: "Подтверждён", hidden: "Скрыт", gone: "Снят" };
 const SRC_STATUS: Record<string, string> = { idle: "ждёт", crawling: "идёт обход", done: "готово", failed: "ошибка" };
 
-export function KnowledgeView(p: { canWrite: boolean; initialTab?: string; business: "polar" | "homestory"; businesses: ("polar" | "homestory")[]; kit: Kit; readiness: Readiness; tones: { id: string; label: string; text: string }[]; sources: Source[]; items: Item[]; counts: Counts; logos: { id: string; key: string }[] }) {
+export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: boolean; initialTab?: string; business: "polar" | "homestory"; businesses: ("polar" | "homestory")[]; kit: Kit; readiness: Readiness; tones: { id: string; label: string; text: string }[]; sources: Source[]; items: Item[]; counts: Counts; logos: { id: string; key: string }[] }) {
   const router = useRouter();
-  const [tab, setTab] = useState<"brand" | EntriesTab | "catalog">((["brand", "document", "rule", "lesson", "design", "catalog"] as const).find((t) => t === p.initialTab) ?? "brand");
+  const [tab, setTab] = useState<"brand" | EntriesTab | "catalog" | "fonts" | "photos">((["brand", "document", "rule", "lesson", "design", "catalog", "fonts", "photos"] as const).find((t) => t === p.initialTab) ?? "brand");
   const [kit, setKit] = useState({ ...p.kit, rulesText: p.kit.rules.join("\n"), paletteText: p.kit.palette.join(", ") });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -52,7 +53,7 @@ export function KnowledgeView(p: { canWrite: boolean; initialTab?: string; busin
         {p.readiness.items.map((i) => <li key={i.key} className={clsx("rounded-lg border px-3 py-2 text-xs", i.done ? "border-ok/30 bg-ok/5" : "border-line bg-white")}><b>{i.done ? "✓" : "○"} {i.label}</b>{!i.done && <div className="text-muted">{i.hint}</div>}</li>)}
       </ul>
       <nav className="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label="Разделы">
-        {([["brand", "Бренд-кит"], ["document", "Документы"], ["rule", "Правила"], ["lesson", "Уроки"], ["design", "Уроки дизайна"], ["catalog", "Каталог"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={clsx("-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold", tab === k ? "border-primary text-ink" : "border-transparent text-muted")}>{l}</button>)}
+        {([["brand", "Бренд-кит"], ["document", "Документы"], ["rule", "Правила"], ["lesson", "Уроки"], ["design", "Уроки дизайна"], ["catalog", "Каталог"], ...(p.editor ? [["fonts", "Шрифты"], ["photos", "Фото"]] as const : [])] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={clsx("-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold", tab === k ? "border-primary text-ink" : "border-transparent text-muted")}>{l}</button>)}
       </nav>
       {err && <p role="alert" className="text-sm font-semibold text-bad">{err}</p>}
       {msg && <p role="status" className="text-sm font-semibold text-ok">{msg}</p>}
@@ -87,6 +88,7 @@ export function KnowledgeView(p: { canWrite: boolean; initialTab?: string; busin
 
       {(tab === "document" || tab === "rule" || tab === "lesson" || tab === "design") && <EntriesPanel business={p.business} canWrite={p.canWrite} tab={tab} />}
 
+      {(tab === "fonts" || tab === "photos") && p.editor && <BrandAssetsPanel kind={tab} business={p.business} owner={Boolean(p.owner)} />}
       {tab === "catalog" && (
         <div className="space-y-4">
           <div className="grid gap-4 lg:grid-cols-3">

@@ -310,6 +310,8 @@ export async function approvePost(postId: string, when: "now" | "slot" | Date, a
   await enqueue(Q.publishPost, { postId }, { startAfter: future ? at : undefined, singletonKey: `publish:${postId}:${at.toISOString()}` });
   await logEvent(postId, future ? "scheduled" : "approved", `${at.toISOString()} · ${[...plan.created, ...plan.updated].length} публикац.`, actor);
   await closePostApproval(postId, "approved", { name: actor, via: /telegram|tg/i.test(actor) ? "telegram" : "web" });
+  // Package C: an approval is a «хорошо» signal for the brand's design lessons (never blocks the approval).
+  if (post.currentVersion > 0) await import("./content/editor/signals").then((m) => m.recordApproval(postId, opts.userId ?? null)).catch(() => undefined);
   return { at, future, deliveries: [...plan.created, ...plan.updated].length, blocked: plan.blocked };
 }
 

@@ -112,7 +112,11 @@ export async function organize(s: Session, postIds: string[], o: OrganizeOp): Pr
     return { changed: ok.length, skipped, note: skipped ? "Часть постов другого бизнеса пропущена." : undefined };
   }
   // delete: drafts, rejected and failed posts that were never published
-  const deletable = posts.filter((p) => (DELETABLE as readonly string[]).includes(p.status) && !p.igMediaIds?.length);
+  // review-5b: a «failed» post may still be out on another network (published, or an unknown outcome to reconcile): keep it.
+  const live = posts.length ? await db().selectDistinct({ postId: schema.publicationDeliveries.postId }).from(schema.publicationDeliveries)
+    .where(and(inArray(schema.publicationDeliveries.postId, posts.map((p) => p.id)), inArray(schema.publicationDeliveries.status, ["published", "unknown", "preparing", "media_ready", "submitting"]))) : [];
+  const out = new Set(live.map((r) => r.postId));
+  const deletable = posts.filter((p) => (DELETABLE as readonly string[]).includes(p.status) && !p.igMediaIds?.length && !out.has(p.id));
   const skipped = posts.length - deletable.length;
   if (!deletable.length) throw new UserError("Удалять можно только черновики, отклонённые и неудавшиеся посты: у выбранных другой статус.", 409);
   const ids = deletable.map((p) => p.id);

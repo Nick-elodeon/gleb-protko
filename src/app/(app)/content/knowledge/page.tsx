@@ -1,7 +1,7 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
-import { requireSession } from "@/lib/auth";
+import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { getScope } from "@/lib/scope";
@@ -14,7 +14,9 @@ export const dynamic = "force-dynamic";
 /** «Знания бренда» (rows 2–4, 40–43, 55–59): brand kit, tone, knowledge, catalog. Owned by package B. */
 export default async function KnowledgePage({ searchParams }: { searchParams: Promise<{ business?: string; tab?: string }> }) {
   if (!(await loadFeatureFlags())["content.knowledge"]) notFound();
-  const s = await requireSession("staff");
+  // review-5b: a viewer (no content.write) gets «нет страницы», not a 500 from a thrown 403.
+  const s = await getSession();
+  if (!s) redirect("/login");
   const sp = await searchParams;
   const scope = await getScope();
   const mine = (["polar", "homestory"] as const).filter((b) => can(s, "content.write", { business: b }));

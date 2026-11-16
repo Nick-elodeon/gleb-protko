@@ -146,7 +146,7 @@ export function parseAdsCsv(input: string | Uint8Array, now = new Date()): Parse
   return { rows, issues, skipped, currency: cur, headers: { found, missingRequired: [] } };
 }
 
-export type ImportResult = { inserted: number; updated: number; total: number };
+export type ImportResult = { inserted: number; updated: number; total: number; conflicts?: number };
 
 /** Запись партиями; одна строка на (объявление, день). Бренд — выбор человека (null: «нераспределённые»). */
 export async function importAdRows(rows: ImportRow[], opts: { business: Business | null }): Promise<ImportResult> {
@@ -156,7 +156,7 @@ export async function importAdRows(rows: ImportRow[], opts: { business: Business
   const list = [...byKey.values()];
   if (!list.length) return { inserted: 0, updated: 0, total: 0 };
   const T = schema.adsAdDaily;
-  let inserted = 0, updated = 0;
+  let inserted = 0, updated = 0, conflicts = 0;
   for (let i = 0; i < list.length; i += 500) {
     const chunk = list.slice(i, i + 500);
     const res = (await db().insert(T).values(chunk.map((r) => ({
@@ -171,8 +171,12 @@ export async function importAdRows(rows: ImportRow[], opts: { business: Business
         spendCents: sql`excluded.spend_cents`, impressions: sql`excluded.impressions`, reach: sql`excluded.reach`, clicks: sql`excluded.clicks`, purchases: sql`excluded.purchases`,
         purchaseValueCents: sql`excluded.purchase_value_cents`, leads: sql`excluded.leads`, frequency: sql`excluded.frequency`, syncedAt: sql`now()`,
       },
+      // review-5b: a row of ANOTHER brand (same Meta ad id, or the same names of a manual row) is never overwritten or moved:
+      // only rows without a brand, rows of the same brand, or an upload «без бренда» (owner of both brands) update it.
+      setWhere: sql`${T.business} is null or excluded.business is null or ${T.business} = excluded.business`,
     }).returning({ inserted: sql<boolean>`(xmax = 0)` }));
     for (const r of res) r.inserted ? inserted++ : updated++;
+    conflicts += chunk.length - res.length;
   }
-  return { inserted, updated, total: list.length };
+  return { inserted, updated, total: list.length, ...(conflicts ? { conflicts } : {}) };
 }

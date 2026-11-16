@@ -76,7 +76,7 @@ export async function createContentExperiment(s: Pick<Session, "userId" | "busin
         metric_key: m.key, success_rule: { op: "gte", value: lift }, stop_rule: { op: "lt", value: -lift },
         duration_days: Math.max(7, input.durationDays ?? 7), channel: "Instagram", audience: "подписчики и рекомендации Instagram", variants: ["A", "B"],
         content_ab: {
-          change: input.change, change_note: input.changeNote?.trim().slice(0, 300) ?? "", metric: input.metric, min_lift: lift, min_reach: input.minReach ?? def.minReach, min_days: def.minDays,
+          change: input.change, change_note: input.changeNote?.trim().slice(0, 300) ?? "", metric: input.metric, min_lift: lift, min_reach: Math.max(input.minReach ?? def.minReach, def.minReach) /* review-5b: never below the minimum of data */, min_days: def.minDays,
           variants: { A: { post_id: A?.id ?? null }, B: { post_id: B?.id ?? null } },
         },
       },

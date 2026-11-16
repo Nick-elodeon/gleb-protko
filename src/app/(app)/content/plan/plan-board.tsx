@@ -56,8 +56,9 @@ export function PlanBoard({ initialIdeas, businesses, today, aiReady, canWrite, 
   }, [reload]);
   useEffect(() => { void poll(); return () => { if (timer.current) clearTimeout(timer.current); }; }, [poll]);
   useEffect(() => {
+    if (!canWrite) return; // review-5b: readiness is a write-side check (403 for a viewer)
     for (const b of businesses) api<{ readiness: Readiness }>("/api/content/plan", { method: "POST", body: { action: "readiness", business: b } }).then((r) => setReadiness((x) => ({ ...x, [b]: r.readiness }))).catch(() => {});
-  }, [businesses]);
+  }, [businesses, canWrite]);
 
   async function act<T>(key: string, body: Record<string, unknown>, ok?: string): Promise<T | null> {
     setBusy(key);

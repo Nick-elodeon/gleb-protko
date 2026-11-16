@@ -278,7 +278,9 @@ export async function runDelivery(id: string, opts: { finalAttempt?: boolean; no
   if (!pre) return { status: "skipped", message: "нет такой публикации" };
   if (isManualChannel(pre.channel)) return { status: "manual" };
   if (pre.scheduledAt && pre.scheduledAt.getTime() > now.getTime() + EARLY_MS) return { status: "skipped", message: "ещё не время" };
-  const claimed = await transition(id, ["queued"], "preparing", { attempts: sql`${D.attempts} + 1` as never, startedAt: null, finishedAt: null });
+  // startedAt = moment of the claim (re-set at `submitting`): the stuck-sweep measures preparing / media_ready from it, not from
+  // createdAt (review-5b: a delivery approved long before its time was «stale» at once and could be claimed twice).
+  const claimed = await transition(id, ["queued"], "preparing", { attempts: sql`${D.attempts} + 1` as never, startedAt: new Date(), finishedAt: null });
   if (!claimed) return { status: "skipped", message: "уже взято другим процессом" };
   const d = claimed;
   const network = channelNetwork(d.channel);
@@ -337,12 +339,18 @@ export async function runDelivery(id: string, opts: { finalAttempt?: boolean; no
     // 5. the media is ready; from the next call on the irreversible step may start
     if (!(await transition(id, ["preparing"], "media_ready", {}))) return { status: "skipped", message: "отменено" };
     let inSubmit = false;
+    let submitClaimed = false;
     const seed = Array.from(new Set([...(d.remoteIds ?? []), ...(network === "instagram" ? post.igMediaIds : [])]));
     const hooks: PublishHooks = {
       done: seed,
       async beforeSubmit() {
-        const first = await transition(id, ["media_ready"], "submitting", { startedAt: new Date() });
-        if (!first) {
+        // Only THIS run may continue a `submitting` it moved there itself (stories: several irreversible steps). A row another
+        // run has put into `submitting` is not ours: stop before the irreversible call (review-5b: double publication).
+        if (!submitClaimed) {
+          const first = await transition(id, ["media_ready"], "submitting", { startedAt: new Date() });
+          if (!first) throw new PublishFailure("Публикация отменена до отправки.", "fatal", "cancelled");
+          submitClaimed = true;
+        } else {
           const [cur] = await db().select({ s: D.status }).from(D).where(eq(D.id, id));
           if (cur?.s !== "submitting") throw new PublishFailure("Публикация отменена до отправки.", "fatal", "cancelled");
         }
@@ -363,6 +371,8 @@ export async function runDelivery(id: string, opts: { finalAttempt?: boolean; no
       if (row && network === "instagram" && res.permalink) await db().update(schema.posts).set({ igPermalink: res.permalink }).where(eq(schema.posts.id, post.id));
       return { status: row ? "published" : "skipped" };
     } catch (e) {
+      // Lost the row before the irreversible call (cancelled, or another run holds it): leave the row to its owner.
+      if (e instanceof PublishFailure && e.code === "cancelled" && !inSubmit) return { status: "skipped", message: e.message };
       const c = classify(e, inSubmit, known);
       if (c.tokenInvalid && d.connectionId) await markBroken(d.connectionId);
       if (c.kind === "unknown") return await fail(c.code, c.message, "unknown");
@@ -543,7 +553,7 @@ export async function reconcileCandidates(id: string): Promise<{ id: string; per
 export async function recoverStuckDeliveries(now = new Date()): Promise<{ unknown: number; requeued: number }> {
   const stale = await db().select().from(D).where(or(
     and(eq(D.status, "submitting"), lte(D.startedAt, new Date(now.getTime() - SUBMIT_STALE_MS))),
-    and(inArray(D.status, ["preparing", "media_ready"]), lte(D.createdAt, new Date(now.getTime() - PREPARE_STALE_MS))),
+    and(inArray(D.status, ["preparing", "media_ready"]), or(lte(D.startedAt, new Date(now.getTime() - PREPARE_STALE_MS)), and(isNull(D.startedAt), lte(D.createdAt, new Date(now.getTime() - PREPARE_STALE_MS))))),
   ));
   let unknown = 0, requeued = 0;
   for (const d of stale) {

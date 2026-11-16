@@ -25,10 +25,10 @@ export function AdsImport({ businesses }: { businesses: Biz[] }) {
     if (!(fd.get("file") instanceof File) || !(fd.get("file") as File).size) { setMsg({ ok: false, text: "Выберите файл CSV." }); return; }
     fd.set("business", biz);
     setBusy(true); setMsg(null);
-    const r = await send<{ inserted: number; updated: number; total: number; issues: { line: number; problem: string }[]; skipped: number }>("/api/ads/import", fd);
+    const r = await send<{ inserted: number; updated: number; total: number; conflicts?: number; issues: { line: number; problem: string }[]; skipped: number }>("/api/ads/import", fd);
     setBusy(false);
     if (!r.ok) return setMsg({ ok: false, text: r.error });
-    setMsg({ ok: true, text: `Загружено строк: ${r.data.total} (новых ${r.data.inserted}, обновлено ${r.data.updated}).${r.data.skipped ? ` Пропущено: ${r.data.skipped}.` : ""}`, details: r.data.issues.map((i) => `Строка ${i.line}: ${i.problem}`) });
+    setMsg({ ok: true, text: `Загружено строк: ${r.data.total} (новых ${r.data.inserted}, обновлено ${r.data.updated}).${r.data.skipped ? ` Пропущено: ${r.data.skipped}.` : ""}${r.data.conflicts ? ` Не записано ${r.data.conflicts}: эти объявления уже относятся к другому бренду.` : ""}`, details: r.data.issues.map((i) => `Строка ${i.line}: ${i.problem}`) });
     router.refresh();
   }
   async function addRow(e: React.FormEvent) {

@@ -63,6 +63,9 @@ export async function setSlideBackground(postId: string, slide: number, assetId:
   if (assetId) {
     const [a] = await db().select().from(schema.assets).where(eq(schema.assets.id, assetId));
     if (!a || a.kind !== "image") throw new UserError("Нужен файл-картинка из библиотеки.", 400);
+    // review-5b: only a picture of the content library (public, not deleted, C0–C2). A private attachment (`att/…`, health,
+    // documents) must never become a public slide by its id.
+    if (a.deletedAt || a.visibility !== "public" || !["C0", "C1", "C2"].includes(a.dataClass)) throw new UserError("Эту картинку нельзя ставить на слайд: возьмите фото из медиатеки.", 400);
   }
   const prev = await currentLayers(postId);
   const keep = Object.fromEntries((prev ?? []).map((l, i) => [i, { assetId: l.backgroundAssetId, origin: l.origin }]));

@@ -17,6 +17,7 @@ import { addRigaDays } from "../time";
 import { getAgent, type AgentDef, type AgentEntity, type ContextPack } from "./define-agent";
 import { scanForForbidden, textHasSpecialCategory, type DataClass } from "./classes";
 import { Masker } from "./mask";
+import { consentState } from "../consent/service";
 import { wrapUntrusted } from "./untrusted";
 import { callModel, AiUnavailable, markInvalid, setRunOutput, REFUSAL_TEXT, type RefusalReason } from "./gateway";
 import type { AiTool } from "./client";
@@ -100,7 +101,10 @@ async function noAiContacts(ids: string[]): Promise<boolean> {
   if (!ids.length) return false;
   const rows = await db().select({ id: schema.contacts.id }).from(schema.contacts)
     .where(and(inArray(schema.contacts.id, ids), sql`coalesce(${schema.contacts.profile}->>'no_ai', 'false') = 'true'`));
-  return rows.length > 0;
+  if (rows.length > 0) return true;
+  // 5A: a withdrawn consent «Обработка ИИ» in the consent journal means the same as the flag «не обрабатывать ИИ».
+  for (const id of ids) if ((await consentState(id)).get("ai_processing")?.status === "withdrawn") return true;
+  return false;
 }
 
 /** Why this context may not go to a model (C3/C4, no_ai), or null. */

@@ -110,3 +110,7 @@ for (const [k, spec] of Object.entries(LAB_KINDS)) registerKind(k, spec);
 // kinds.ts does not import this registry (no cycle). Packages add `run` in src/lib/content/kinds.ts.
 import { CONTENT_KINDS } from "@/lib/content/kinds";
 for (const [k, spec] of Object.entries(CONTENT_KINDS)) registerKind(k, spec);
+
+// Wave 5 (package 5A): `message.send` (AI draft of a reply) and `quote.draft` (AI draft of a quote). Effects: src/lib/messaging/kinds.ts.
+import { MESSAGING_KINDS } from "@/lib/messaging/kinds";
+for (const [k, spec] of Object.entries(MESSAGING_KINDS)) registerKind(k, spec);

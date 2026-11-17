@@ -19,6 +19,7 @@ import "../quote-rules";
 import "../feedback/rules";
 import "../health/rules";
 import "../content/rules";
+import "../messaging/rules";
 import "./consumers";
 
 export { defineRule, allRules, getRule, ruleConfig, updateRule, setRuleEngine, ensureEngineRules } from "./registry";

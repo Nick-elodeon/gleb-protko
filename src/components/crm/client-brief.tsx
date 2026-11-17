@@ -16,6 +16,7 @@ import { Avatar, BizChip, Icon, Money, Pill } from "@/components/ui";
 import { ContactLink } from "@/components/ui/contact-link";
 import { ContextActions } from "@/components/inbox/thread";
 import { contactNextStep } from "./contact-next-step";
+import { Understanding } from "./understanding";
 
 const PROFILE_LABEL: [keyof ContactProfile, string][] = [["tone", "Тон"], ["best_time", "Лучшее время"], ["decision_maker", "Кто решает"], ["occasion", "Повод"], ["team_note", "Для команды"]];
 
@@ -75,6 +76,7 @@ export async function ClientBrief({ conversationId }: { conversationId: string }
           {step.key === "book_next" || step.key === "winback" ? <Link href={`/bookings/new?contact=${contact.id}`} className="mt-1 inline-block font-semibold text-primary">Записать →</Link> : null}
         </section>
         {bought.length > 0 && <section><h3 className="mb-1 text-xs font-medium text-muted">Что покупал</h3><ul className="space-y-0.5">{bought.map((b) => <li key={b}>{b}</li>)}</ul></section>}
+        <Understanding contactId={contact.id} chips={profile.suggestions ?? []} canEdit />
         {prof.length > 0 ? (
           <section><h3 className="mb-1 text-xs font-medium text-muted">Профиль</h3>
             <dl className="space-y-0.5">{prof.map(([k, l]) => <div key={k} className="flex gap-2"><dt className="w-24 shrink-0 text-muted">{l}</dt><dd className="min-w-0 whitespace-pre-line break-words">{String(profile[k])}</dd></div>)}</dl>

@@ -9,6 +9,9 @@ import { useToast } from "@/components/ui/toast";
 import { api as request, errorMessage } from "@/lib/api-client";
 import { useClientKey, useSubmit } from "@/components/crm/use-submit";
 import { hm, dm } from "@/lib/time";
+import { AiPanel } from "./ai-panel";
+import type { TriageView } from "@/lib/messaging/triage";
+import type { SummaryView } from "@/lib/messaging/summary";
 
 type Msg = { id: string; direction: "in" | "out" | "note"; text: string; at: string; delivery: string; error: string | null; author: string };
 
@@ -30,10 +33,12 @@ export function fillVars(text: string, vars: Record<string, string | undefined>)
   return text.replace(/\{(имя|дата|сумма|адрес|номер|ссылка)\}/g, (m, k: string) => (vars[k] ? vars[k]! : m));
 }
 
-export function Thread({ conversationId, messages, templates, contactName, contactPhone, vars, canSend, channel, channelLabel, windowClosed, manualDialog }: {
+export function Thread({ conversationId, messages, templates, contactName, contactPhone, vars, canSend, channel, channelLabel, windowClosed, manualDialog, triage, summary }: {
   conversationId: string; messages: Msg[]; templates: { id: string; title: string; text: string }[];
   contactName: string; contactPhone: string | null; vars: Record<string, string | undefined>;
   canSend: boolean; channel: string; channelLabel: string; windowClosed: boolean; manualDialog: boolean;
+  /** 5A: the AI triage of the last client message and the latest summary of the dialog. */
+  triage?: TriageView; summary?: SummaryView;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -42,20 +47,21 @@ export function Thread({ conversationId, messages, templates, contactName, conta
   const [note, setNote] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [tplOpen, setTplOpen] = useState(false);
+  const [draftRunId, setDraftRunId] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages.length]);
   const manual = !canSend && !note; // no way to send through the channel: the person sends it themselves and marks it
 
-  const post = (body: { text: string; note?: boolean; manual?: boolean }) => run(async () => {
+  const post = (body: { text: string; note?: boolean; manual?: boolean; draftRunId?: string }) => run(async () => {
     setErr(null);
     try {
       const r = await request<{ message: Msg }>(`/api/inbox/${conversationId}/messages`, { method: "POST", body });
       if (r.message.delivery === "failed") setErr(`Сообщение сохранено, но не доставлено: ${r.message.error}. Повторите отправку или отправьте сами и отметьте «Отправлено вручную».`);
       else toast.ok(body.manual ? "Отмечено как отправленное вручную" : body.note ? "Заметка сохранена" : "Отправлено");
-      setText(""); setNote(false); router.refresh();
+      setText(""); setNote(false); setDraftRunId(null); router.refresh();
     } catch (e) { setErr(errorMessage(e)); }
   });
-  const send = () => { if (text.trim()) void post({ text, note, manual: manual ? true : undefined }); };
+  const send = () => { if (text.trim()) void post({ text, note, manual: manual ? true : undefined, draftRunId: !note && draftRunId ? draftRunId : undefined }); };
   const messageAction = (mid: string, action: "retry" | "manual") => run(async () => {
     try {
       const r = await request<{ message: Msg }>(`/api/inbox/${conversationId}/messages/${mid}`, { method: "POST", body: { action } });
@@ -118,6 +124,9 @@ export function Thread({ conversationId, messages, templates, contactName, conta
         )}
         {windowClosed && !note && !manual && <div className="mb-2 rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn">Прошло больше 24 часов с последнего сообщения клиента. В WhatsApp можно отправить только утверждённый шаблон, в Instagram ответ не дойдёт.</div>}
         {err && <div role="alert" className="mb-2 rounded-lg bg-bad/10 px-3 py-2 text-xs text-bad">{err}</div>}
+        {triage !== undefined && !note && (
+          <AiPanel conversationId={conversationId} triage={triage} summary={summary ?? null} onUse={(t, id) => { setText(t); setDraftRunId(id); }} />
+        )}
         <div className={clsx("rounded-xl border transition-colors", note ? "border-warn/40 bg-[#FBF3E2]" : "border-line focus-within:border-primary")}>
           <textarea value={text} maxLength={4000} onChange={(e) => { const v = e.target.value; setText(v); if (v === "/") setTplOpen(true); }} rows={manual ? 3 : 2}
             placeholder={note ? "Заметка видна только команде" : `Ответ для ${first}…  «/» — шаблоны`} aria-label="Текст ответа"

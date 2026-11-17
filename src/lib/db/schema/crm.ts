@@ -34,7 +34,12 @@ export const bookings = pgTable("bookings", {
   createdBy: uuid("created_by"),
 }, (t) => [index("bookings_starts_idx").on(t.startsAt), index("bookings_res_idx").on(t.startsAt, t.resourceKey)]);
 
-export type ContactProfile = { tone?: string; best_time?: string; decision_maker?: string; occasion?: string; team_note?: string; no_ai?: boolean };
+/** `suggestions` — chips «Понимание клиента» proposed by `profile_extractor` (5A), accepted or dismissed by a person; `dismissed` — `field:value` keys never proposed again. */
+export type ProfileSuggestion = { id: string; field: "tone" | "best_time" | "decision_maker" | "occasion" | "interest"; value: string; quote: string; runId: string };
+export type ContactProfile = {
+  tone?: string; best_time?: string; decision_maker?: string; occasion?: string; team_note?: string; no_ai?: boolean;
+  interest?: string; suggestions?: ProfileSuggestion[]; dismissed?: string[];
+};
 
 /** One person, possibly a client of both businesses. */
 export const contacts = pgTable("contacts", {

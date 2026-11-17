@@ -22,6 +22,7 @@ import { EntityActivity, EntityFiles } from "@/components/activity";
 import { OrderStepper, OrderFields } from "@/components/orders/order-actions";
 import { ItemsEditor } from "@/components/orders/items-editor";
 import { MeasureTable } from "@/components/orders/measure-table";
+import { QuoteDraftButton } from "@/components/orders/ai-tools";
 import { isMeasured, rangeIssues } from "@/components/orders/measure-rules";
 import { PaymentsBlock } from "@/components/orders/payments-block";
 import { OrderNextStep, OrderProps, OrderTaskForm, ProductionTasks, type OrderTaskRow } from "@/components/orders/order-card";
@@ -207,6 +208,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           {sewing ? <>
             <p className="mb-3 text-xs text-muted">Что и где измерили{o.measureAt ? ` · замер ${fmtDateTime(o.measureAt)}` : ""}. Цены КП вводятся в самом КП: строки заполнятся отсюда.</p>
             <MeasureTable orderId={o.id} initial={o.items} readOnly={!canEdit} />
+            {canEdit && o.items.some((i) => i.widthCm && i.heightCm) && <div className="mt-4 border-t border-line pt-3"><QuoteDraftButton orderId={o.id} /><p className="mt-1 text-xs text-muted">Позиции и количества подбираются из замера и каталога, цены берёт система из каталога. Черновик появится в «Решениях».</p></div>}
           </> : <>
             <p className="mb-3 text-xs text-muted">Что забираем в чистку и по какой цене.</p>
             {canEdit ? <ItemsEditor orderId={o.id} initial={o.items} totalCents={totalCents} totalLocked={accepted} />

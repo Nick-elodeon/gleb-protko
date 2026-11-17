@@ -199,6 +199,11 @@ export async function decideApproval(tx: Tx, id: string, decision: "approve" | "
     snoozedUntil: null,
   }).where(and(eq(A.id, id), eq(A.status, "pending"))).returning();
   if (!row) throw new UserError("Уже не ждёт решения.", 409);
+  // 5A: the first human verdict on an AI draft is the quality mark of its run («принято без правок» on «ИИ и бюджет»).
+  if (row.aiRunId) {
+    await tx.update(schema.aiRuns).set({ review: decision === "reject" ? "rejected" : row.editedPayload ? "edited" : "accepted" })
+      .where(and(eq(schema.aiRuns.id, row.aiRunId), isNull(schema.aiRuns.review)));
+  }
   await audit(tx, row, { status: ["pending", status], ...(comment ? { comment: [null, comment] } : {}) }, actor);
   await emitApproval(tx, "approval.decided", row, { decision, via }, actor, `approval.decided:${row.id}:${now.getTime()}`);
   await resolveRequestNotifications(tx, row.id);

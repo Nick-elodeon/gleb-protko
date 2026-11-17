@@ -14,6 +14,8 @@ import { Avatar, ChannelIcon, Icon, BizChip, Pill, Money } from "@/components/ui
 import { Thread, ConvActions, ContextActions } from "./thread";
 import { ClientSheet } from "./client-sheet";
 import { ContactLink, telHref } from "@/components/ui/contact-link";
+import { latestTriage } from "@/lib/messaging/triage";
+import { latestSummary } from "@/lib/messaging/summary";
 
 const VIEWS = [
   { key: "open", label: "Открытые" },
@@ -62,6 +64,7 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
         db().select().from(schema.replyTemplates).where(eq(schema.replyTemplates.business, conv.business)),
         db().select({ id: schema.users.id, name: schema.users.name }).from(schema.users),
       ]);
+      const [triage, summary] = await Promise.all([latestTriage(conv.id).catch(() => null), latestSummary(conv.id).catch(() => null)]);
       const msgs = msgsDesc.reverse();
       const names = Object.fromEntries(users.map((u) => [u.id, u.name]));
       const manualDialog = isManualConversation(conv);
@@ -157,6 +160,8 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
               manualDialog={manualDialog}
               channelLabel={CHANNEL_LABEL[conv.channel]}
               windowClosed={windowed && windowLeft !== null && windowLeft <= 0}
+              triage={triage}
+              summary={summary}
             />
           </section>
           <aside className="hidden w-[300px] shrink-0 overflow-y-auto bg-white xl:block">{brief ?? panel}</aside>

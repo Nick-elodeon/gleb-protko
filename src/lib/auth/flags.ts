@@ -37,7 +37,22 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   "ads.analysis": true,
   /** Lessons shared between Polar and HomeStory (Q5: off). */
   "content.shared_lessons": false,
+  // ---- wave 5, package 5A «Агенты переписки и замера». ON by default: without a key every one of them goes to the manual path
+  // (no model call), and nothing is ever sent by an agent.
+  /** Inbound triage: language, topic, urgency, a draft reply in «Решения» and «Подставить ответ». */
+  "ai.inbound_triage": true,
+  /** Quote draft from a measurement and the catalog. */
+  "ai.quote_drafter": true,
+  /** Measurement note → table rows. */
+  "ai.measure_parser": true,
+  /** «Резюме» button on a dialog. */
+  "ai.thread_summary": true,
+  /** Chips «Понимание клиента». */
+  "ai.profile_extractor": true,
 };
+
+/** Wave 5 «messaging agents» flags — for the owner's switch list and tests. */
+export const MESSAGING_FLAGS = ["ai.inbound_triage", "ai.quote_drafter", "ai.measure_parser", "ai.thread_summary", "ai.profile_extractor"] as const;
 
 /** Wave 5 content flags — for the owner's switch list and tests. */
 export const CONTENT_FLAGS = [

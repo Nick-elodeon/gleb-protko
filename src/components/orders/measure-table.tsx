@@ -8,6 +8,7 @@ import { useToast } from "@/components/ui/toast";
 import { Icon } from "@/components/ui";
 import { saveMeasurement } from "@/app/(app)/orders/[id]/actions";
 import { MoneyInput } from "./money-input";
+import { MeasureParsePanel } from "./ai-tools";
 import { useDraft, useOnline } from "./use-draft";
 import { HEIGHT_CM, WIDTH_CM, outOfRange, rangeIssues } from "./measure-rules";
 
@@ -29,6 +30,8 @@ export function MeasureTable({ orderId, initial, readOnly }: { orderId: string; 
   const [failed, setFailed] = useState<string | null>(null);
   const [restored, setRestored] = useState(false);
   const lock = useRef(false);
+  /** 5A: rows added by «Разобрать текст замера»; when the table is saved the run is rated «accepted» (rows kept) or «edited». */
+  const parsed = useRef<{ runId: string; items: OrderItem[] } | null>(null);
   const dirty = useMemo(() => JSON.stringify(items.filter((i) => i.room || i.kind || i.widthCm || i.heightCm)) !== JSON.stringify(saved), [items, saved]);
   useEffect(() => {
     const d = draft.load();
@@ -53,6 +56,11 @@ export function MeasureTable({ orderId, initial, readOnly }: { orderId: string; 
       if (!r.ok) { setFailed(r.error); return; }
       const clean = items.filter((i) => i.room.trim() || i.kind.trim() || i.widthCm || i.heightCm);
       setSaved(clean); draft.clear(); setRestored(false);
+      if (parsed.current) {
+        const p = parsed.current; parsed.current = null;
+        const keep = p.items.every((it) => clean.some((c) => JSON.stringify(c) === JSON.stringify(it)));
+        void fetch(`/api/orders/${orderId}/ai`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "parse_review", runId: p.runId, verdict: keep ? "accepted" : "edited" }) }).catch(() => undefined);
+      }
       if (r.message?.startsWith("Сохранено. Проверьте")) toast.show({ text: r.message, tone: "info" }); else toast.ok(r.message ?? "Сохранено");
       router.refresh();
     } catch (e) { setFailed(e instanceof Error ? e.message : "нет связи с сервером"); }
@@ -65,6 +73,7 @@ export function MeasureTable({ orderId, initial, readOnly }: { orderId: string; 
 
   return (
     <div>
+      {!readOnly && <MeasureParsePanel orderId={orderId} onAdd={(rows, runId) => { parsed.current = { runId, items: rows }; setItems((l) => [...l.filter((i) => i.room || i.kind || i.widthCm || i.heightCm), ...rows]); }} />}
       {restored && <p className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-warn/10 px-3 py-2 text-sm">Восстановлен несохранённый замер. <button className="font-semibold text-primary" onClick={() => { setItems(saved.length ? saved : [blank()]); draft.clear(); setRestored(false); }}>Отбросить</button></p>}
 
       {/* Desktop: таблица с заголовками */}

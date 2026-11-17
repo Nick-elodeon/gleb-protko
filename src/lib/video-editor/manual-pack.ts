@@ -2,6 +2,8 @@
  * «Ручной пакет» for the publication queue (Instagram Reels and the channels without an API): the exported video, the caption,
  * the hashtags and the steps, in one object that the queue (package E) and the page can show or copy. Pure.
  */
+import { mediaUrl } from "@/lib/files/media-url";
+
 export type PackInput = {
   project: { id: string; title: string; currentVersion: number; exportedVersion: number | null; durationSec: number | null; exportedAt: Date | null };
   frameFormat: "reel" | "square" | "portrait" | "source" | null;
@@ -42,7 +44,7 @@ export function buildManualPack(i: PackInput): ManualPack {
   const copyText = [caption, hashtags.join(" ")].filter(Boolean).join("\n\n");
   const video = i.asset ? {
     assetId: i.asset.id, fileName: `${slug(i.project.title)}-v${i.project.exportedVersion ?? i.project.currentVersion}.mp4`,
-    url: `/api/files/${i.asset.storageKey}`, bytes: i.asset.bytes, width: i.asset.width, height: i.asset.height, seconds: i.asset.durationSec,
+    url: mediaUrl({ id: i.asset.id, key: i.asset.storageKey }, "original"), bytes: i.asset.bytes, width: i.asset.width, height: i.asset.height, seconds: i.asset.durationSec,
   } : null;
   const blocking = new Set<PackWarning["code"]>(["no_export", "stale_export", "post_locked"]);
   return {

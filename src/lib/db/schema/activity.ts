@@ -23,14 +23,15 @@ export const assets = pgTable("assets", {
   tags: jsonb("tags").$type<string[]>().notNull().default([]),
   createdBy: uuid("created_by"),
   createdAt: ts("created_at").notNull().defaultNow(),
-  /** public — Instagram content (served by /api/files); private — attachments (`att/…`, only /api/attachments with can()). */
+  /** public — Instagram content (served by /api/files); private — attachments (`att/…`, only /api/attachments with can()) and
+   *  raw pool materials (`pool/…`, only /api/pool/[id] with can(pool.read)). */
   visibility: text("visibility").$type<"public" | "private">().notNull().default("public"),
   sha256: text("sha256"),
   /** Data class C0–C4 (SPEC §9.2). */
   dataClass: text("data_class").notNull().default("C2"),
   thumbKey: text("thumb_key"),
   deletedAt: ts("deleted_at"),
-}, (t) => [index("assets_created_idx").on(t.createdAt)]);
+}, (t) => [index("assets_created_idx").on(t.createdAt), index("assets_sha256_idx").on(t.sha256)]);
 
 /** Content media kinds (Instagram); document/other are private attachments only. */
 export const MEDIA_KINDS = ["image", "video", "audio"] as const;
@@ -83,6 +84,8 @@ export const attachments = pgTable("attachments", {
 
 export const AUDIT_ACTIONS = [
   "create", "update", "delete", "status", "read_c3", "export", "login", "role_change", "link_created", "ai_apply", "undo",
+  // M0-1: an original of a pool material with people / unchecked people was opened (who and when).
+  "read_original",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 export type ActorKind = "user" | "system" | "agent" | "automation" | "integration" | "client_link";
@@ -125,6 +128,8 @@ export const subscriptions = pgTable("subscriptions", {
 export const NOTIFICATION_KINDS = [
   "assigned", "mentioned", "commented", "watcher_update", "review_requested", "review_done", "due_soon", "overdue",
   "approval_requested", "run_failed", "digest", "ai_budget",
+  // Critic P0-1 / P1-6: the worker is silent (sent by the web process); a lead from an unknown page/mailbox waits for the owner.
+  "ops_alert", "lead_unrouted",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 export type NotificationAction = { key: string; label: string };

@@ -3,7 +3,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Session } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
-import { isPublicMediaKey } from "@/lib/files/keys";
+import { isPoolKey, isPublicMediaKey } from "@/lib/files/keys";
 import type { SlideLayout } from "@/lib/content-core/carousel-layout";
 import { getKit } from "@/lib/content/carousel/brand";
 import type { SlideLayer } from "@/lib/content/carousel/render";
@@ -39,6 +39,7 @@ export async function loadEditorView(postId: string, s: Pick<Session, "userId" |
     if (!id) return null;
     if (photoIds.has(id)) return `/api/content/editor/photos/${id}`;
     const k = keyOf.get(id);
+    if (k && isPoolKey(k)) return `/api/pool/${id}/preview`;
     return k && isPublicMediaKey(k) ? `/api/files/${k}` : null;
   };
   const imageUrls: Record<string, string> = {};

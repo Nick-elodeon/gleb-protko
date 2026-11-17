@@ -73,6 +73,12 @@ export type SettingsMap = {
   "content.pillars": import("./content/d/pure").Rubric[];
   /** Wave 5 (package D): result of the last refresh per trend source (honest empty states). */
   "content.trend_sources": Record<string, { at: string; state: "on" | "off" | "error"; reason?: string; items: number }>;
+  /**
+   * M0-1 (MARKETING-PLAN A.0-1): pool materials and AI, read with the business argument (null = «Общее»). `describePeopleless`:
+   * the AI may describe a material whose `people_state = none` was confirmed by a person or the local detector. Off by default;
+   * photos with people / unchecked ones never go to a model (only an explicit per-material `ai_allowed` of the owner).
+   */
+  "pool.ai": { describePeopleless: boolean };
 };
 
 export type SettingKey = keyof SettingsMap;
@@ -135,6 +141,7 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
   sendingWindow: { fromHour: 9, toHour: 20 },
   "content.pillars": [],
   "content.trend_sources": {},
+  "pool.ai": { describePeopleless: false },
   rules: {
     new_lead: { enabled: true, offsetMin: 15, text: "Ответить на новую заявку" },
     measure_reminder: { enabled: true, offsetMin: -24 * 60, text: "Напомнить о замере: {имя}, {дата}" },

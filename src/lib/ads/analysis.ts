@@ -15,7 +15,8 @@ import { UserError } from "../crm/errors";
 import { deliverMany } from "../notify";
 import { mutate, withTx, userActor, SYSTEM, type Actor } from "../mutate";
 import { createExperiment, createIdea } from "../lab/experiments";
-import { adScope, loadAdRows, dayAdd } from "./data";
+import { adScope, loadAdRows, dayAdd } from "./repo";
+import { failStuckRuns } from "./stuck";
 import { analyzeByRules, buildReport, factsOf, validateHypotheses, type AnalysisFacts, type Hypothesis } from "./core";
 
 const R = schema.adsAnalysisRuns;
@@ -134,6 +135,7 @@ export async function startAnalysis(s: Pick<Session, "userId" | "businesses">, o
   const to = opts.today ?? new Date().toISOString().slice(0, 10);
   const from = dayAdd(to, -(days - 1));
   const key = `ads:${business ?? "all"}:${days}:${to}`;
+  await failStuckRuns(); // зависший `running` не должен блокировать новый запуск
   const res = await withTx(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
     const [ex] = await tx.select().from(R).where(eq(R.dedupeKey, key));

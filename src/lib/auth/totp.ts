@@ -10,13 +10,13 @@
  *   await requireStepUp(session, { code: body.stepUpCode });   // 403 {error, stepUp: true} → the client asks for a code
  * A confirmed code is remembered for 5 minutes (httpOnly cookie `psa_su`, bound to the user and the password version).
  */
-import { createHash, createHmac, randomBytes, randomInt, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomInt, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { and, eq, isNull, or, lt, sql } from "drizzle-orm";
 import { db, schema } from "../db";
-import { encrypt, decrypt } from "../crypto";
+import { encrypt, decrypt, currentKid, canReadKid } from "../crypto";
 import { env } from "../env";
 import { mutate, userActor, withTx } from "../mutate";
 
@@ -130,10 +130,7 @@ export async function backupCodeMatches(code: string, stored: string): Promise<b
 // ------------------------------------------------------------------ storage
 
 /** Fingerprint of the encryption key (same formula as the AI key, src/lib/ai/config.ts `currentKid`). */
-function kid(): string {
-  const raw = env().ENCRYPTION_KEY ?? env().AUTH_SECRET;
-  return `k1:${createHash("sha256").update(`kid:${raw}`).digest("hex").slice(0, 8)}`;
-}
+const kid = (): string => currentKid();
 
 export type TwoFactorState = { enabled: boolean; enabledAt: Date | null; pending: boolean; backupLeft: number; unreadable: boolean };
 
@@ -153,7 +150,7 @@ export async function twoFactorState(userId: string): Promise<TwoFactorState> {
   const [c] = enabled
     ? await db().select({ n: sql<number>`count(*)::int` }).from(schema.userBackupCodes).where(and(eq(schema.userBackupCodes.userId, userId), isNull(schema.userBackupCodes.usedAt)))
     : [{ n: 0 }];
-  return { enabled, enabledAt: r?.enabledAt ?? null, pending: !!r?.pendingCipher, backupLeft: Number(c?.n ?? 0), unreadable: enabled && !!r?.kid && r.kid !== kid() };
+  return { enabled, enabledAt: r?.enabledAt ?? null, pending: !!r?.pendingCipher, backupLeft: Number(c?.n ?? 0), unreadable: enabled && !!r?.kid && !canReadKid(r.kid) };
 }
 
 export class TwoFactorError extends Error {
@@ -310,6 +307,21 @@ export class StepUpRequired extends Error {
   }
 }
 
+/**
+ * Critic P0-5: a dangerous marketing action asked of a user without 2FA. Not a code prompt (there is nothing to type): the
+ * user turns 2FA on in Profile first. Fail-closed only where the caller marks the action (`require2fa`).
+ */
+export class TwoFactorRequired extends Error {
+  httpStatus = 403;
+  extra = { twoFactorRequired: true };
+  constructor(message = "Для этого действия включите 2FA в настройках (Настройки → Профиль → 2FA), затем повторите.") {
+    super(message);
+  }
+}
+
+/** Marketing actions that move money or hand out ad/social tokens: they need 2FA turned on, not just a fresh step-up. */
+export { marketingNeeds2fa as kindNeeds2fa } from "./danger";
+
 async function stepUpFresh(userId: string): Promise<boolean> {
   const c = await read((await cookies()).get(STEPUP_COOKIE)?.value, "stepup");
   return !!c && c.userId === userId;
@@ -338,11 +350,15 @@ export async function checkCodeLimited(userId: string, code: string): Promise<bo
 }
 
 /**
- * Guard for dangerous actions. No 2FA → passes. Fresh step-up (≤5 min) → passes. A correct `code` → passes and starts
- * a fresh 5-minute window. Otherwise throws `StepUpRequired` (403, `{ stepUp: true }`).
+ * Guard for dangerous actions. No 2FA → passes, unless `require2fa` (dangerous marketing actions) → `TwoFactorRequired`.
+ * Fresh step-up (≤5 min) → passes. A correct `code` → passes and starts a fresh 5-minute window. Otherwise throws
+ * `StepUpRequired` (403, `{ stepUp: true }`).
  */
-export async function requireStepUp(session: { userId: string }, opts: { code?: string | null } = {}): Promise<void> {
-  if (!(await twoFactorEnabled(session.userId))) return;
+export async function requireStepUp(session: { userId: string }, opts: { code?: string | null; require2fa?: boolean } = {}): Promise<void> {
+  if (!(await twoFactorEnabled(session.userId))) {
+    if (opts.require2fa) throw new TwoFactorRequired();
+    return;
+  }
   if (opts.code) {
     if (await checkCodeLimited(session.userId, opts.code)) {
       await grantStepUp(session.userId);
@@ -355,7 +371,7 @@ export async function requireStepUp(session: { userId: string }, opts: { code?: 
 }
 
 /** Non-throwing variant for GET downloads: redirect to `/settings/step-up?next=…` when false. */
-export async function stepUpSatisfied(session: { userId: string }): Promise<boolean> {
-  if (!(await twoFactorEnabled(session.userId))) return true;
+export async function stepUpSatisfied(session: { userId: string }, opts: { require2fa?: boolean } = {}): Promise<boolean> {
+  if (!(await twoFactorEnabled(session.userId))) return !opts.require2fa;
   return stepUpFresh(session.userId);
 }

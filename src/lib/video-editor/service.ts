@@ -212,7 +212,7 @@ export async function attachExport(s: Session, projectId: string, input: ExportI
   if (input.buf.length > VIDEO_LIMITS.maxExportBytes) throw new HttpError(413, "Видео больше 200 МБ.");
   if (!input.buf.length) throw new HttpError(400, "Файл пустой.");
   if (!Number.isInteger(input.version) || input.version < 1 || input.version > p.currentVersion) throw new HttpError(400, "Неверная версия проекта.");
-  const asset = await ingestBuffer({ buf: input.buf, mime: input.mime || "video/mp4", name: input.name || "montage.mp4", source: "web", userId: s.userId });
+  const asset = await ingestBuffer({ buf: input.buf, mime: input.mime || "video/mp4", name: input.name || "montage.mp4", source: "web", userId: s.userId, business: p.business });
   await db().transaction(async (tx) => {
     await tx.update(schema.videoProjects).set({ exportAssetId: asset.id, exportedVersion: input.version, exportedAt: new Date(), status: "ready", updatedAt: new Date() }).where(eq(schema.videoProjects.id, projectId));
     await mutate(tx, { entityType: "video_project", entityId: projectId, action: "export", actor: userActor(s.userId), changes: { exportedVersion: [p.exportedVersion, input.version], exportAssetId: [p.exportAssetId, asset.id] } });

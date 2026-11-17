@@ -8,6 +8,7 @@
     "worker": "tsx --tsconfig tsconfig.worker.json src/worker/index.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --tsconfig tsconfig.worker.json scripts/migrate.ts",
+    "boot-check": "tsx --tsconfig tsconfig.worker.json scripts/boot-check.ts",
     "seed": "tsx --tsconfig tsconfig.worker.json scripts/seed.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

@@ -6,7 +6,7 @@
  *   content.ab_missing_post — в контент-тесте A/B не привязан пост: задача.
  *   seo.weekly_audit       — по понедельникам: повторный аудит последнего проверенного сайта бренда (сравнение с прошлым).
  */
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "../../db";
 import type { Business } from "../../db/schema";
 import { withTx } from "../../mutate";
@@ -14,6 +14,7 @@ import { defineRule } from "../../engine/registry";
 import { createTaskOnce, type TaskInput } from "../../crm/tasks";
 import { addRigaDays } from "../../time";
 import { startAnalysis } from "../../ads/analysis";
+import { adsLastDayByBusiness } from "../../ads/repo";
 import { startSeoAudit } from "../../seo/runs";
 
 const hourRiga = (d: Date) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Riga", hour: "2-digit", hourCycle: "h23" }).format(d));
@@ -35,8 +36,7 @@ async function ownerFor(business: Business) {
 
 async function adBusinesses(sinceDays: number, now: Date): Promise<Business[]> {
   const from = new Date(now.getTime() - sinceDays * 86_400_000).toISOString().slice(0, 10);
-  const rows = await db().selectDistinct({ b: schema.adsAdDaily.business }).from(schema.adsAdDaily).where(gte(schema.adsAdDaily.date, from));
-  return rows.flatMap((r) => (r.b ? [r.b] : []));
+  return (await adsLastDayByBusiness()).filter((r) => r.last >= from).map((r) => r.business);
 }
 
 defineRule({
@@ -58,9 +58,9 @@ defineRule({
   key: "ads.stale_data", title: "Реклама: нет свежих данных", business: null, defaultLevel: 1, maxLevel: 1,
   sweep: async ({ now }) => {
     if (hourRiga(now) < 9) return [];
-    const rows = await db().select({ b: schema.adsAdDaily.business, last: sql<string>`max(${schema.adsAdDaily.date})` }).from(schema.adsAdDaily).groupBy(schema.adsAdDaily.business);
+    const rows = await adsLastDayByBusiness();
     const limit = new Date(now.getTime() - 4 * 86_400_000).toISOString().slice(0, 10);
-    return rows.filter((r) => r.b && r.last < limit).map((r) => ({ key: `${r.b}:${weekKey(now)}`, data: { business: r.b, last: r.last } }));
+    return rows.filter((r) => r.last < limit).map((r) => ({ key: `${r.business}:${weekKey(now)}`, data: { business: r.business, last: r.last } }));
   },
   runHit: async ({ now }, hit) => {
     const business = hit.data?.business as Business;

@@ -42,6 +42,34 @@ export async function markEvent(id: string, error?: string) {
 }
 
 const e = () => env();
+const warned = new Set<string>();
+const warnOnce = (key: string, msg: string) => { if (!warned.has(key)) { warned.add(key); console.warn(`[webhooks] ${msg}`); } };
+
+/**
+ * Critic P1-6: the business of a Meta page by its configured id. When META_PAGE_ID_POLAR is set and the page matches neither
+ * business, it is unknown (null, «Не распределено»), never «polar». When META_PAGE_ID_POLAR is NOT set the system has a single
+ * possible receiver besides HomeStory, so the previous behaviour stays (Polar) with a warning: nothing existing breaks.
+ */
+export const bizByPage = (id: string | undefined): Business | null => {
+  if (id && id === e().META_PAGE_ID_HOMESTORY) return "homestory";
+  if (!e().META_PAGE_ID_POLAR) {
+    warnOnce("meta_page_polar", "META_PAGE_ID_POLAR не задан: лиды с любой страницы, кроме HomeStory, идут в Polar (как раньше). Задайте META_PAGE_ID_POLAR.");
+    return "polar";
+  }
+  return id === e().META_PAGE_ID_POLAR ? "polar" : null;
+};
+
+/**
+ * «Не распределено»: an inbound lead whose business is unknown goes to the owners only (a personal notification, important
+ * kind). The raw payload stays in `webhook_events`. Nothing is created in either business, so no manager sees the personal data.
+ */
+async function unroutedLead(key: string, title: string, lines: string[]) {
+  const { ownerIds, notifyNow } = await import("../engine/consumers");
+  const owners = await ownerIds();
+  console.warn(`[webhooks] unrouted lead ${key}: owners=${owners.length}`);
+  if (!owners.length) return;
+  await notifyNow({ to: owners, kind: "lead_unrouted", entity: null, actorId: "system", title: `Не распределено: ${title}`, body: lines.filter(Boolean).join("\n"), dedupeKey: `lead_unrouted:${key}` });
+}
 const bizByWaPhone = (id: string): Business | null => (id === e().WHATSAPP_PHONE_ID_HOMESTORY ? "homestory" : id === e().WHATSAPP_PHONE_ID_POLAR ? "polar" : null);
 const bizByIg = (id: string): Business | null => (id === e().IG_INBOX_ID_HOMESTORY ? "homestory" : id === e().IG_INBOX_ID_POLAR ? "polar" : null);
 
@@ -101,7 +129,8 @@ export function setWebhookFetch(f: FetchLike) { fetchImpl = f; }
 
 async function handleLead(v: { leadgen_id: string; page_id?: string; form_id?: string; ad_id?: string }, pageId: string) {
   const token = e().META_ADS_ACCESS_TOKEN ?? e().IG_ACCESS_TOKEN;
-  const business: Business = (v.page_id ?? pageId) === e().META_PAGE_ID_HOMESTORY ? "homestory" : "polar";
+  const page = v.page_id ?? pageId;
+  const business = bizByPage(page);
   let fields: Record<string, string> = {};
   let campaign: string | undefined;
   if (token) {
@@ -114,6 +143,15 @@ async function handleLead(v: { leadgen_id: string; page_id?: string; form_id?: s
     campaign = j.campaign_name;
   }
   const name = fields.full_name || [fields.first_name, fields.last_name].filter(Boolean).join(" ") || "Лид из рекламы";
+  if (!business) {
+    // Critic P0-2 / P1-6: an unknown page is not Polar. The lead waits for the owner (managers of either business do not see it).
+    await unroutedLead(`meta_lead:${v.leadgen_id}`, `Заявка из рекламы с неизвестной страницы ${page}`, [
+      `Имя: ${name}`, fields.phone_number ? `Телефон: ${fields.phone_number}` : "", fields.email ? `Почта: ${fields.email}` : "",
+      campaign ? `Кампания: ${campaign}` : "", v.form_id ? `Форма: ${v.form_id}` : "",
+      "META_PAGE_ID_POLAR задан и не совпал со страницей, она не HomeStory: проверьте META_PAGE_ID_POLAR / META_PAGE_ID_HOMESTORY и заведите контакт вручную в нужном бизнесе.",
+    ]);
+    return;
+  }
   const contact = await findOrCreateContact(business, "meta_lead", { name, phone: fields.phone_number, email: fields.email });
   const deal = await createDeal({
     business, contactId: contact.id, title: `${name}: заявка из рекламы`, stage: business === "homestory" ? "hs_sewing:lead" : "polar_sales:interest",
@@ -140,10 +178,21 @@ export async function handleTelegramClient(business: Business, u: { update_id: n
 /** Postmark inbound JSON. */
 export async function handleEmail(p: { MessageID: string; FromFull?: { Email: string; Name?: string }; From?: string; FromName?: string; To?: string; ToFull?: { Email: string }[]; Subject?: string; StrippedTextReply?: string; TextBody?: string; Date?: string }) {
   const to = (p.ToFull?.map((t) => t.Email).join(",") ?? p.To ?? "").toLowerCase();
-  const hs = e().EMAIL_FROM_HOMESTORY?.toLowerCase().match(/[^<\s]+@[^>\s]+/)?.[0];
-  const business: Business = hs && to.includes(hs) ? "homestory" : "polar";
+  const addr = (v: string | undefined) => v?.toLowerCase().match(/[^<\s]+@[^>\s]+/)?.[0];
+  const hs = addr(e().EMAIL_FROM_HOMESTORY), polar = addr(e().EMAIL_FROM_POLAR);
+  // EMAIL_FROM_POLAR not set → the old behaviour (Polar) with a warning; set and not matched → «Не распределено».
+  if (!polar) warnOnce("email_polar", "EMAIL_FROM_POLAR не задан: письма на любой адрес, кроме HomeStory, идут в Polar (как раньше). Задайте EMAIL_FROM_POLAR.");
+  const business: Business | null = hs && to.includes(hs) ? "homestory" : !polar ? "polar" : to.includes(polar) ? "polar" : null;
   const from = p.FromFull?.Email ?? p.From ?? "";
   const text = [p.Subject ? `Тема: ${p.Subject}` : "", p.StrippedTextReply || p.TextBody || ""].filter(Boolean).join("\n\n");
+  if (!business) {
+    // Critic P1-6: a letter to an address of neither business is not Polar by default.
+    await unroutedLead(`email:${p.MessageID}`, `Письмо на неизвестный адрес ${to.slice(0, 120)}`, [
+      `От: ${from}`, p.Subject ? `Тема: ${p.Subject}` : "", (p.StrippedTextReply || p.TextBody || "").slice(0, 600),
+      "Адрес не совпал ни с EMAIL_FROM_POLAR, ни с EMAIL_FROM_HOMESTORY: письмо не попало во «Входящие» бизнеса.",
+    ]);
+    return 0;
+  }
   await ingestInbound({ business, channel: "email", threadId: from.toLowerCase(), contact: { email: from, name: p.FromFull?.Name ?? p.FromName }, text: text.slice(0, 8000), externalMessageId: `em:${p.MessageID}`, at: p.Date ? new Date(p.Date) : undefined });
   return 1;
 }

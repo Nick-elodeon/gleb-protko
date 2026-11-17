@@ -213,6 +213,7 @@ async function execute<I, O>(def: AgentDef<I, O>, entity: AgentEntity, input: I,
     const { message } = await callModel({
       agentKey: def.key, agentVersion: def.version, tier: def.model ?? "fast",
       provider: def.provider, feature: def.feature, imageAssetIds: ctx.imageAssetIds?.slice(0, 4),
+      inlineImageAssetIds: images.length ? ctx.imageIdsOfInline?.slice(0, images.length) : undefined,
       system: [BASE_RULES, def.instructions ?? ""].filter(Boolean).join("\n\n"),
       messages: [{
         role: "user",

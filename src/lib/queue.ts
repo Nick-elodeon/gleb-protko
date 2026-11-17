@@ -29,6 +29,8 @@ export const Q = {
   dataRetention: "data-retention",    // daily 03:20: reminders for client requests, leftover files, retention DRY RUN (never deletes)
   // wave 6, package 6B
   monthCloseReminder: "month-close-reminder", // daily 09:05: from the 3rd, a task for the owner «Закройте прошлый месяц» (never closes by itself)
+  // M0-2
+  cryptoRewrap: "crypto-rewrap",      // daily 03:40: re-encrypt stored secrets with the current kid (ENCRYPTION_KEY_CURRENT)
 } as const;
 export type QueueName = (typeof Q)[keyof typeof Q];
 

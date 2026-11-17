@@ -10,6 +10,7 @@ import { templatesFor, templateById } from "@/templates";
 import type { Brand, Lang } from "../db/schema";
 import type { AiContentBlockParam } from "./client";
 import { callModel, AiUnavailable } from "./gateway";
+import { aiGateForAsset } from "../pool/gate";
 
 /** Legacy callers as agents (for «ИИ и бюджет»; they are not run through runAgent). */
 export const LEGACY_AGENTS = [
@@ -42,11 +43,20 @@ export async function imageForClaude(buf: Buffer) {
 
 const DescribeSchema = z.object({ description: z.string(), tags: z.array(z.string()).max(12) });
 
-export async function describeImage(buf: Buffer): Promise<z.infer<typeof DescribeSchema>> {
+/**
+ * Describe a photo / video frame of a pool material. M0-1: the pool gate (`aiMayDescribe`) decides BEFORE the call: without
+ * a material (`assetId`), with faces/people, unchecked people, minors, a sensitive caption or C3/C4 the model is not called
+ * and the result is empty (a person writes the description). The gateway checks the declared asset again.
+ */
+export async function describeImage(buf: Buffer, ref?: { assetId: string }): Promise<z.infer<typeof DescribeSchema>> {
+  const gate = await aiGateForAsset(ref?.assetId);
+  if (!gate.ok) return { description: "", tags: [] };
+  const withPeople = gate.material?.peopleState !== "none";
   let res;
   try {
     ({ message: res } = await callModel({
-    agentKey: "describe_image", tier: "fast", dataClasses: ["C0"], logInput: { image: "jpeg 1024px" },
+    agentKey: "describe_image", tier: "fast", dataClasses: [withPeople ? "C2" : "C1"], logInput: { image: "jpeg 1024px", assetId: ref!.assetId },
+    inlineImageAssetIds: [ref!.assetId], business: gate.material?.business ?? null,
     maxTokens: 400,
     tools: [{
       name: "save",
@@ -54,8 +64,8 @@ export async function describeImage(buf: Buffer): Promise<z.infer<typeof Describ
       input_schema: {
         type: "object",
         properties: {
-          description: { type: "string", description: "1–2 предложения по-русски: что в кадре, настроение, есть ли люди/лица, где свободное место для текста" },
-          tags: { type: "array", items: { type: "string" }, description: "до 12 тегов: купель, сауна, лёд, люди, атлет, интерьер, утро, вечер, крупный план…" },
+          description: { type: "string", description: "1–2 предложения по-русски: что в кадре, настроение, есть ли люди/лица, где свободное место для текста. Без возраста, телосложения, здоровья и национальности людей" },
+          tags: { type: "array", items: { type: "string" }, description: "до 12 тегов: купель, сауна, лёд, люди, атлет, интерьер, утро, вечер, крупный план… Без тегов о возрасте, телосложении, здоровье, национальности" },
         },
         required: ["description", "tags"],
       },
@@ -97,8 +107,8 @@ export type GenerateInput = {
   /** For "rewrite": previous output + what to change. */
   previous?: { frames: unknown; caption: string } | null;
   instruction?: string | null;
-  /** Up to 2 images to show the model directly (first frames). */
-  images?: Buffer[];
+  /** Up to 2 images to show the model directly (first frames). M0-1: each names its asset; the gateway checks the class. */
+  images?: { assetId: string; data: Buffer }[];
 };
 
 function formatRules(format: GenerateInput["format"], assetCount: number) {
@@ -136,14 +146,16 @@ export async function generatePost(input: GenerateInput): Promise<Generated> {
   ].filter(Boolean).join("\n\n");
 
   const content: AiContentBlockParam[] = [];
-  for (const img of (input.images ?? []).slice(0, 2)) content.push(await imageForClaude(img));
+  const shown = (input.images ?? []).slice(0, 2);
+  for (const img of shown) content.push(await imageForClaude(img.data));
   content.push({ type: "text", text: user });
 
   let res;
   try {
     ({ message: res } = await callModel({
     agentKey: "content_writer", tier: "main", dataClasses: ["C0", "C1"],
-    logInput: { format: input.format, language: input.language, brief: input.brief, assets: input.assets.length, images: (input.images ?? []).length },
+    logInput: { format: input.format, language: input.language, brief: input.brief, assets: input.assets.length, images: shown.length },
+    inlineImageAssetIds: shown.map((i) => i.assetId),
     maxTokens: 3000,
     system: brandSystemPrompt(input.brand),
     tools: [{

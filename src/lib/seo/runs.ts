@@ -13,6 +13,7 @@ import { createTaskOnce } from "../crm/tasks";
 import { mutate, emit, withTx, userActor, SYSTEM } from "../mutate";
 import { buildReport, diffReports, entryText, reportCsv, shareSummary, type Report, type ReportDiff } from "../content-core/seo-audit-report";
 import type { SeoAuditResult } from "../content-core/seo-types";
+import { failStuckRuns } from "../ads/stuck";
 import { crawlSite, normalizeSeoAuditUrl, SeoAuditError, type CrawlDeps } from "./crawl";
 
 const R = schema.seoAuditRuns;
@@ -35,6 +36,7 @@ export async function startSeoAudit(s: Pick<Session, "userId" | "businesses">, i
   scopeCheck(s, input.business);
   let url: string;
   try { url = normalizeSeoAuditUrl(input.url); } catch (e) { if (e instanceof SeoAuditError) throw new UserError(e.message, 422); throw e; }
+  await failStuckRuns(); // зависший `running` не должен блокировать новый запуск
   const res = await withTx(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`seo:${input.business}:${url}`}))`);
     const [ex] = await tx.select().from(R).where(and(eq(R.business, input.business), eq(R.url, url), inArray(R.status, [...ACTIVE])));

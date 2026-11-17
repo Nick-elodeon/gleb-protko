@@ -6,12 +6,12 @@
 import { eq } from "drizzle-orm";
 import { schema } from "../db";
 import type { Waiver, WaiverDecision, WaiverResult } from "../db/schema/consent";
-import { decrypt, encrypt } from "../crypto";
+import { decrypt, encrypt, canReadKid } from "../crypto";
 import { HttpError, type Session } from "../auth";
 import { can } from "../auth/can";
 import { requireStepUp } from "../auth/totp";
 import { mutate, withTx } from "../mutate";
-import { currentKid, WaiverError } from "./service";
+import { WaiverError } from "./service";
 import { itemLabel } from "./waiver-text";
 
 // ------------------------------------------------------------------ permissions
@@ -33,7 +33,7 @@ export type WaiverDetails = {
 
 function readEnc(w: Waiver, v: string | null): string | null {
   if (!v) return null;
-  if (w.kid && w.kid !== currentKid()) throw new WaiverError("Ключ шифрования изменился: ответы анкеты нельзя прочитать.");
+  if (!canReadKid(w.kid)) throw new WaiverError("Ключ шифрования изменился: ответы анкеты нельзя прочитать.");
   return decrypt(v);
 }
 

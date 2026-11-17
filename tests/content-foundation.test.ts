@@ -124,7 +124,9 @@ describe("platform registration", () => {
     const flags = await loadFeatureFlags();
     expect(nav.visibleTabs(nav.CONTENT_TABS, flags).map((t) => t.href)).toEqual(["/content/calendar", "/content/plan", "/content/studio", "/content/library", "/content/knowledge", "/content/trends", "/content/video", "/content/queue", "/content/seo", "/content/approvals"]);
     expect(nav.visibleTabs(nav.ADS_TABS, flags).map((t) => t.href)).toEqual(["/ads", "/ads/ads", "/ads/analysis", "/ads/history"]);
-    for (const t of [...nav.CONTENT_TABS, ...nav.ADS_TABS]) if (t.flag) expect((CONTENT_FLAGS as readonly string[]).includes(t.flag), t.flag).toBe(true);
+    const { MARKETING_FLAGS, ADS_FLAGS } = await import("@/lib/auth/flags");
+    const KNOWN = [...CONTENT_FLAGS, ...MARKETING_FLAGS, ...ADS_FLAGS] as readonly string[]; // M0-3: Meta/Google tabs sit behind their own flags
+    for (const t of [...nav.CONTENT_TABS, ...nav.ADS_TABS]) if (t.flag) expect(KNOWN.includes(t.flag), t.flag).toBe(true);
     await setFeatureFlag("content.plan", true);
     expect(nav.visibleTabs(nav.CONTENT_TABS, await loadFeatureFlags()).map((t) => t.href)).toContain("/content/plan");
     await setFeatureFlag("content.plan", false);

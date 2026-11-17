@@ -5,17 +5,16 @@
  * Live check against Meta is a deferred item (Meta app, public HTTPS callback, App Review): the flow is covered with a
  * fake Graph in tests. Found accounts are only STAGED (`pending`); binding to a brand is an explicit action (bindCandidate).
  */
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { env } from "@/lib/env";
-import type { Business } from "@/lib/db/schema";
 import { graphBase, metaCall } from "./meta-http";
 import { PUBLISH_SCOPES, saveConnection, revokeConnection, metaUidOf } from "./connections";
 import { db, schema } from "@/lib/db";
 import { userActor, SYSTEM } from "@/lib/mutate";
 import { redact } from "./redact";
+import { signState as signStateShared, verifyState as verifyStateShared, stateKey, type SignedState } from "@/lib/integrations/state";
 
 export type OAuthKind = "meta" | "threads";
-const STATE_TTL_MS = 15 * 60_000;
 export const OAUTH_NONCE_COOKIE = "gp_oauth_n";
 
 const threadsApp = () => ({ id: process.env.THREADS_APP_ID, secret: process.env.THREADS_APP_SECRET });
@@ -30,27 +29,12 @@ export function oauthStatus(): Record<OAuthKind, { configured: boolean; reason: 
 }
 export const redirectUri = () => `${env().APP_URL.replace(/\/$/, "")}/api/integrations/meta/callback`;
 
-const stateKey = () => createHmac("sha256", env().AUTH_SECRET).update("gp-oauth-state-v1").digest();
-const b64 = (b: Buffer | string) => Buffer.from(b).toString("base64url");
-
-export type OAuthState = { u: string; b: Business; k: OAuthKind; n: string; exp: number };
+export type OAuthState = SignedState<OAuthKind>;
 export function signState(s: Omit<OAuthState, "exp" | "n"> & { n?: string; now?: number }): { state: string; nonce: string } {
-  const nonce = s.n ?? randomBytes(16).toString("hex");
-  const body = b64(JSON.stringify({ u: s.u, b: s.b, k: s.k, n: nonce, exp: (s.now ?? Date.now()) + STATE_TTL_MS } satisfies OAuthState));
-  return { state: `${body}.${b64(createHmac("sha256", stateKey()).update(body).digest())}`, nonce };
+  return signStateShared<OAuthKind>(s);
 }
 export function verifyState(state: string, nonce: string | undefined, now = Date.now()): OAuthState | null {
-  const [body, sig] = state.split(".");
-  if (!body || !sig || !nonce) return null;
-  const good = createHmac("sha256", stateKey()).update(body).digest();
-  const got = Buffer.from(sig, "base64url");
-  if (got.length !== good.length || !timingSafeEqual(got, good)) return null;
-  try {
-    const s = JSON.parse(Buffer.from(body, "base64url").toString()) as OAuthState;
-    const a = Buffer.from(s.n), b = Buffer.from(nonce);
-    if (a.length !== b.length || !timingSafeEqual(a, b) || s.exp < now) return null;
-    return s;
-  } catch { return null; }
+  return verifyStateShared<OAuthKind>(state, nonce, now);
 }
 
 export const META_SCOPES = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "instagram_basic", "instagram_content_publish"];

@@ -6,11 +6,9 @@
  */
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { addMonths } from "date-fns";
-import { createHash } from "node:crypto";
 import { db, schema } from "../db";
 import type { Waiver, WaiverDecision, WaiverResult } from "../db/schema/consent";
-import { encrypt } from "../crypto";
-import { env } from "../env";
+import { encrypt, currentKid } from "../crypto";
 import { grantConsent } from "../consent/service";
 import { createLink, type CreatedLink } from "../links/service";
 import { emit, mutate, withTx, type Actor, type Tx } from "../mutate";
@@ -25,10 +23,7 @@ export type HealthBadge = "none" | "ok" | "review" | "blocked";
 export type BadgeInfo = { badge: HealthBadge; validUntil: string | null; signedAt: Date | null; expired: boolean; waiverId: string | null; version: string | null; decision: WaiverDecision | null };
 
 /** Same fingerprint scheme as the AI key (`k1:<8 hex>`), computed here so this folder stays free of `@/lib/ai`. */
-export function currentKid(): string {
-  const raw = env().ENCRYPTION_KEY ?? env().AUTH_SECRET;
-  return `k1:${createHash("sha256").update(`kid:${raw}`).digest("hex").slice(0, 8)}`;
-}
+export { currentKid };
 
 /** Badge of one waiver after the human decision: «допущен» / «нельзя» by the owner overrides the computed result. */
 export function badgeOf(w: Pick<Waiver, "result" | "decision">): Exclude<HealthBadge, "none"> {

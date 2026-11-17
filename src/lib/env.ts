@@ -12,6 +12,10 @@ const schema = z.object({
   AUTH_SECRET: z.string().min(16).default("dev-secret-change-me-please-32chars"),
   /** 32-byte key (hex or base64) used to encrypt third-party tokens at rest. */
   ENCRYPTION_KEY: z.string().optional(),
+  /** Keyring (M0-2): "k2:<base64 32 bytes>,k3:<base64>"; the current kid writes, all kids (and the legacy key) read. */
+  ENCRYPTION_KEYS: z.string().optional(),
+  /** Kid from ENCRYPTION_KEYS that encrypts new secrets (default: the last one). */
+  ENCRYPTION_KEY_CURRENT: z.string().optional(),
   TZ_BUSINESS: z.string().default("Europe/Riga"),
 
   // AI
@@ -82,6 +86,8 @@ const schema = z.object({
   META_ADS_ACCOUNT_ID_HOMESTORY: z.string().optional(),
   /** Facebook page id of HomeStory: lead-form leads from this page go to HomeStory, others to Polar. */
   META_PAGE_ID_HOMESTORY: z.string().optional(),
+  /** Critic P1-6: the Polar page id. A lead from a page that is neither → «Не распределено» (owner only), never Polar by default. */
+  META_PAGE_ID_POLAR: z.string().optional(),
 
   // Voice agent (ElevenLabs Agents server tools call our API with this secret)
   ASSISTANT_TOOL_SECRET: z.string().optional(),

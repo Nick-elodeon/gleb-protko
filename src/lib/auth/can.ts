@@ -28,6 +28,10 @@ export const ACTIONS = [
   "data.manage",
   // wave 6 (package 6B): close / reopen a month. Owner only; reading reports and downloading the package is `finance.read`.
   "finance.close",
+  // M0-3 (MARKETING-PLAN §2.4): marketing v2 — business scope, pool, ad cabinets, keywords, competitors, assistant, targets.
+  "marketing.view_all", "pool.read", "pool.write", "pool.ai_allow", "pool.consent",
+  "ads.creative.read", "ads.propose", "ads.killswitch.set", "ads.killswitch.release", "ads.protect.configure", "ads.binding",
+  "kw.write", "competitors.run", "marketing.assistant.chat", "marketing.targets.read", "marketing.targets.write",
   ...NAV_ITEMS.map((n) => `nav.${n}` as const),
 ] as const;
 export type Action = (typeof ACTIONS)[number];
@@ -112,6 +116,28 @@ export const MATRIX: Record<Action, Record<Role, Rule>> = {
   "data.manage": { owner: true, manager: false, staff: false, viewer: false },
   /** «Закрыть месяц» (approval `month.close`) and «Открыть заново». Owner only: no flag for managers. */
   "finance.close": { owner: true, manager: false, staff: false, viewer: false },
+  // ---- M0-3 marketing v2. «Оба» — only the owner (a manager with both businesses switches between them, never sees the sum).
+  "marketing.view_all": { owner: true, manager: false, staff: false, viewer: false },
+  /**
+   * See materials of the pool (thumbs, previews) of one's businesses; «Общее» (no business) for everyone with the right.
+   * The original of a material with people / unchecked people is C2: a viewer does not get it (`dataClass: "C2"`).
+   */
+  "pool.read": { owner: true, manager: true, staff: smm, viewer: (_s, r) => r.dataClass !== "C2" && r.dataClass !== "C3" && r.dataClass !== "C4" },
+  "pool.write": { owner: true, manager: true, staff: smm, viewer: false },
+  "pool.ai_allow": { owner: (s) => stepUp(s), manager: false, staff: false, viewer: false },
+  "pool.consent": { owner: true, manager: true, staff: false, viewer: false },
+  "ads.creative.read": { owner: true, manager: true, staff: (s) => smm(s) && feature("ads.smm_creative")(s), viewer: (s) => s.flags.finance },
+  "ads.propose": { owner: true, manager: true, staff: false, viewer: false },
+  "ads.killswitch.set": { owner: true, manager: true, staff: false, viewer: false },
+  "ads.killswitch.release": { owner: (s) => stepUp(s), manager: false, staff: false, viewer: false },
+  "ads.protect.configure": { owner: (s) => stepUp(s), manager: false, staff: false, viewer: false },
+  "ads.binding": { owner: (s) => stepUp(s), manager: false, staff: false, viewer: false },
+  "kw.write": { owner: true, manager: true, staff: smm, viewer: false },
+  "competitors.run": { owner: true, manager: true, staff: false, viewer: false },
+  "marketing.assistant.chat": { owner: true, manager: true, staff: smm, viewer: false },
+  /** Goals and unit-economics assumptions of a business (money): the owner and managers read, the owner writes. */
+  "marketing.targets.read": { owner: true, manager: true, staff: false, viewer: false },
+  "marketing.targets.write": { owner: true, manager: false, staff: false, viewer: false },
   // ---- menu (SPEC §1.2); business-specific items disappear in single-business mode
   "nav.today": { owner: true, manager: true, staff: true, viewer: true },
   "nav.decisions": { owner: feature("nav.decisions"), manager: feature("nav.decisions"), staff: feature("nav.decisions"), viewer: feature("nav.decisions") },
@@ -128,13 +154,22 @@ export const MATRIX: Record<Action, Record<Role, Rule>> = {
 };
 
 /** Actions where the resource's business must be one of the user's businesses. Global ones skip the check. */
-const GLOBAL = new Set<Action>(["rule.level.change", "automation.pause", "ai.settings", "integration.manage", "user.manage", "role.change"]);
+const GLOBAL = new Set<Action>(["rule.level.change", "automation.pause", "ai.settings", "integration.manage", "user.manage", "role.change", "marketing.view_all"]);
+
+/**
+ * Critic P0-2: a marketing object that explicitly belongs to no business (`business: null` — «Не распределено», a shared
+ * budget, an account-level object) may touch the money of both businesses: for these actions only the owner handles it.
+ * `undefined` (no business given: menus, «all» views) is not affected. Approvals: marketing kinds with `business=null` are
+ * the owner's in `canDecide` (approvals/policy.ts) — other approval kinds keep their rules.
+ */
+const OWNER_ONLY_WHEN_UNASSIGNED = new Set<Action>(["ads.read", "ads.analyze", "content.publish", "content.connect"]);
 
 export function can(session: CanSession | null | undefined, action: Action, resource: Resource = {}): boolean {
   if (!session) return false;
   const row = MATRIX[action];
   if (!row) throw new Error(`can(): unknown action ${action}`);
   if (!GLOBAL.has(action) && resource.business && !session.businesses.includes(resource.business)) return false;
+  if (resource.business === null && session.role !== "owner" && OWNER_ONLY_WHEN_UNASSIGNED.has(action)) return false;
   const rule = row[session.role];
   return typeof rule === "function" ? rule(session, resource) : rule === true;
 }

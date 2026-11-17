@@ -57,7 +57,9 @@ export async function botUsername(): Promise<string | null> {
 // ------------------------------------------------------------------ policy
 
 /** «Только упоминания и назначения» (important) still gets these. */
-export const IMPORTANT_KINDS: NotificationKind[] = ["assigned", "mentioned", "review_requested", "review_done", "approval_requested", "run_failed"];
+export const IMPORTANT_KINDS: NotificationKind[] = ["assigned", "mentioned", "review_requested", "review_done", "approval_requested", "run_failed", "ops_alert", "lead_unrouted"];
+/** Critical kinds (critic P1-22): never skipped by the notify mode, never held back by quiet hours or the hourly digest. */
+export const CRITICAL_KINDS: NotificationKind[] = ["ops_alert"];
 export type NotifyMode = "instant" | "important" | "hourly";
 export const NOTIFY_MODES: { value: NotifyMode; label: string; hint: string }[] = [
   { value: "instant", label: "Сразу", hint: "Каждое уведомление приходит сразу" },
@@ -78,6 +80,7 @@ export function inQuietHours(q: { from: string; to: string } | null | undefined,
 export type Decision = "send" | "defer" | "skip";
 export function deliveryDecision(u: Pick<User, "notifyMode" | "quietHours">, kind: NotificationKind, now: Date): Decision {
   const mode = (u.notifyMode as NotifyMode) || "instant";
+  if (CRITICAL_KINDS.includes(kind)) return "send";
   if (mode === "important" && !IMPORTANT_KINDS.includes(kind)) return "skip";
   if (inQuietHours(u.quietHours, now)) return "defer";
   if (mode === "hourly") return "defer";

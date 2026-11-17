@@ -14,6 +14,7 @@ import { formatInTimeZone } from "date-fns-tz";
 import { sessionFromUser } from "./auth";
 import { consumeLinkCode } from "./notify/link";
 import { telegramTransport } from "./notify/telegram";
+import { safeMessage } from "./content/publish/redact";
 import { runNotificationAction, type NotificationAction } from "./decisions/actions";
 import * as pult from "./tgpult";
 import "./tgpult/wiring";
@@ -91,7 +92,8 @@ async function handleNotificationCallback(q: NonNullable<TgUpdate["callback_quer
   const t = telegramTransport();
   const chatId = String(q.message?.chat.id ?? "");
   const answer = (text?: string) => t?.answer(q.id, text).catch(() => undefined);
-  const user = chatId ? await linkedUser(chatId) : null;
+  // Critic P0-4: the user is the presser (`from.id`), checked against the private chat in handleCallback.
+  const user = chatId && q.from && pult.pressedByChatOwner(q) ? await linkedUser(String(q.from.id)) : null;
   if (!user) return void await answer("Привяжите Telegram в Профиле");
   if (PULT_NOTIFICATION_ACTIONS.includes(action)) {
     const session = await sessionFromUser(user);
@@ -122,7 +124,7 @@ async function handleReply(chatId: string, user: NonNullable<Awaited<ReturnType<
     const msg = await runNotificationAction(await sessionFromUser(user), row.id, action, { text, via: "telegram" });
     await say(chatId, `${msg} ✅`);
   } catch (e) {
-    await say(chatId, `⚠️ ${tgm.escapeHtml((e as Error).message)}`);
+    await say(chatId, `⚠️ ${tgm.escapeHtml(safeMessage(e))}`);
   }
   return true;
 }
@@ -132,9 +134,13 @@ export async function handleUpdate(u: TgUpdate) {
   const m = u.message;
   if (!m) return;
   const chatId = String(m.chat.id);
-  const linked = await linkedUser(chatId);
+  // Critic P0-4: a group chat never acts as a linked user (anyone in the group could write as the owner). Old group links
+  // stay in the database but are ignored; the content studio of an allow-listed chat keeps working as before.
+  const privateChat = pult.isPrivateChat(m.chat) && (m.from?.id == null || String(m.from.id) === chatId);
+  const linked = privateChat ? await linkedUser(chatId) : null;
   if (m.text?.startsWith("/start")) {
     const code = m.text.trim().split(/\s+/)[1];
+    if (code && !privateChat) return void await say(chatId, "Привязка работает только в личном чате с ботом: откройте бота и пришлите /start КОД там.");
     if (code) return void await linkChat(chatId, code);
     if (linked && !tgm.allowedChat(chatId) && linked.role !== "owner" && linked.job !== "smm") return void await say(chatId, STAFF_HELP);
     if (!linked && !tgm.allowedChat(chatId)) return void await say(chatId, `Привет! ${LINK_HINT}\nВаш chat id: <code>${chatId}</code>`);
@@ -227,11 +233,15 @@ export async function handleUpdate(u: TgUpdate) {
       }
       try {
         const { buf } = await tgm.downloadFile(md.file.file_id);
-        const a = await ingestBuffer({ buf, mime: md.mime, name: md.name, source: "telegram", userId: user?.id });
+        // M0-1: a private pool material; the business is known only when the sender works for one business.
+        const a = await ingestBuffer({
+          buf, mime: md.mime, name: md.name, source: "telegram", userId: user?.id,
+          business: user?.businesses?.length === 1 ? user.businesses[0] : null, capturedAt: m.date ? new Date(m.date * 1000) : null,
+        });
         await enqueue(Q.ingestAsset, { assetId: a.id });
         ids.push(a.id);
       } catch (e) {
-        await tgm.sendText(chatId, `⚠️ ${tgm.escapeHtml((e as Error).message)}`);
+        await tgm.sendText(chatId, `⚠️ ${tgm.escapeHtml(safeMessage(e))}`);
       }
     }
     const brief = [s.pendingBrief, m.caption ?? ""].filter(Boolean).join("\n").trim();
@@ -290,12 +300,20 @@ export async function handleUpdate(u: TgUpdate) {
   await tgm.sendText(chatId, tgm.escapeHtml(answer));
 }
 
+/** Content-studio buttons that only draft (no publishing, no decisions, no money): the only ones allowed in a group chat. */
+const GROUP_SAFE_CALLBACKS = new Set(["clear", "fmt", "edit", "regen"]);
+
 async function handleCallback(q: NonNullable<TgUpdate["callback_query"]>) {
   const chatId = String(q.message?.chat.id ?? "");
   const [action, a1, a2] = (q.data ?? "").split(":");
+  // Critic P0-4: the button acts for the person who pressed it, and only in their own private chat with the bot. In a group
+  // anyone could press «Одобрить» / «Опубликовать» as the linked owner: there only drafting buttons work.
+  if (!pult.pressedByChatOwner(q) && !GROUP_SAFE_CALLBACKS.has(action)) {
+    return void await telegramTransport()?.answer(q.id, "Эта кнопка работает только в личном чате с ботом. Откройте панель.").catch(() => undefined);
+  }
   if (action === "n" && a1) return handleNotificationCallback(q, a1, a2 ?? "");
   if (chatId && (pult.PULT_PREFIXES as readonly string[]).includes(action)) {
-    if (await pult.handlePultCallback(q, chatId, await linkedUser(chatId))) return;
+    if (await pult.handlePultCallback(q, chatId, q.from ? await linkedUser(String(q.from.id)) : null)) return;
   }
   if (!chatId || !tgm.allowedChat(chatId)) return void await tgm.answerCallback(q.id, "Нет доступа");
   const user = await userForChat(chatId);
@@ -350,6 +368,6 @@ async function handleCallback(q: NonNullable<TgUpdate["callback_query"]>) {
     await tgm.answerCallback(q.id);
   } catch (e) {
     await tgm.answerCallback(q.id, "Ошибка").catch(() => undefined);
-    await tgm.sendText(chatId, `⚠️ ${tgm.escapeHtml((e as Error).message)}`);
+    await tgm.sendText(chatId, `⚠️ ${tgm.escapeHtml(safeMessage(e))}`);
   }
 }

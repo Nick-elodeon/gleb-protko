@@ -84,7 +84,12 @@ describe("every model call has an ai_runs row", () => {
     client.setFixtureClient(f.client);
     await ai.runAgent("t_echo", null, { n: 1 }, actor());
     const img = await sharp({ create: { width: 20, height: 20, channels: 3, background: "#fff" } }).png().toBuffer();
-    expect(await ai.describeImage(img)).toEqual({ description: "Купель", tags: ["купель"] });
+    // M0-1: describeImage needs a pool material that passed the gate (no people, confirmed, business setting on).
+    const [as] = await D().insert(S().assets).values({ kind: "image", storageKey: "pool/2026/11/00000000-0000-4000-8000-000000000001.jpg", mime: "image/jpeg", visibility: "private", dataClass: "C2" }).returning();
+    await D().insert(S().materialItems).values({ kind: "photo", assetId: as.id, peopleState: "none", peopleSource: "human" });
+    const { setSetting } = await import("@/lib/settings");
+    await setSetting("pool.ai", { describePeopleless: true }, null);
+    expect(await ai.describeImage(img, { assetId: as.id })).toEqual({ description: "Купель", tags: ["купель"] });
     const brand = { name: "Polar", handle: "@polar", address: "Piņķi", bookingUrl: "https://x", tone: "тёплый", forbiddenClaims: "", ctas: { ru: "Запись", lv: "Pieraksts", en: "Book" }, hashtags: ["#polar"] };
     const g = await ai.generatePost({ format: "post", language: "ru", brief: "Холод", assets: [], brand });
     expect(g.caption).toBe("Текст");

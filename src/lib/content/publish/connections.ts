@@ -9,7 +9,7 @@ import { db, schema } from "@/lib/db";
 import type { Business } from "@/lib/db/schema";
 import type { SocialChannel } from "@/lib/db/schema/content-foundation";
 import { decrypt, encrypt } from "@/lib/crypto";
-import { currentKid } from "@/lib/ai/config";
+import { currentKid, canReadKid } from "@/lib/crypto";
 import * as ig from "@/lib/instagram";
 import { mutate, withTx, SYSTEM, type Actor } from "@/lib/mutate";
 import { adapterFor } from "./adapters";
@@ -46,7 +46,7 @@ export const missingScopes = (network: Network, scopes: readonly string[]) => PU
 /** The token of a connection, decrypted for one use. Throws `TokenUnreadable` (and records `broken`) when the key changed. */
 export function tokenOf(row: Pick<Row, "tokenCipher" | "tokenKid">): string {
   if (!row.tokenCipher) throw new TokenUnreadable("У подключения нет токена: подключите аккаунт заново.");
-  if (row.tokenKid && row.tokenKid !== currentKid()) throw new TokenUnreadable();
+  if (!canReadKid(row.tokenKid)) throw new TokenUnreadable();
   try { return decrypt(row.tokenCipher); } catch { throw new TokenUnreadable(); }
 }
 

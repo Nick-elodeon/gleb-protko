@@ -12,6 +12,20 @@ export type RuleCfg = { enabled: boolean; /** minutes; negative = before the eve
 
 export type ExpenseCategory = { key: string; label: string };
 export type MoneySeller = { name: string; regNo: string; vatNo: string; address: string; phone: string; email: string; iban: string; bank: string };
+export type DataRetentionCfg = {
+  /** The daily worker builds the «что было бы удалено» report (never deletes). */
+  enabled: boolean;
+  /** Conversations of a client without orders, payments or visits: months after the last message. */
+  conversationsMonths: number;
+  /** Health questionnaire details: months after the last visit (the consent text says 12). */
+  waiversMonths: number;
+  /** Inactive leads (no orders, payments, visits): months after the last activity. */
+  leadsMonths: number;
+  /** Art. 12(3): days to answer a request. */
+  requestDays: number;
+  /** A task this many days before the term. */
+  reminderDays: number;
+};
 
 export type SettingsMap = {
   // ---- wave 5C «Деньги-минимум» (one SIA for both businesses, Q11 default; everything is changed in /finance/settings)
@@ -53,6 +67,8 @@ export type SettingsMap = {
   /** Local-time window in which messages/tasks are due (Riga). */
   sendingWindow: { fromHour: number; toHour: number };
   rules: Record<RuleKey, RuleCfg>;
+  /** Wave 5 (package E): retention rules (months) and request terms. The defaults are PROPOSALS: the worker only reports, the owner approves. */
+  "data.retention": DataRetentionCfg;
   /** Wave 5 (package D): content rubrics of a business (read with the business argument); empty = defaults of `content/d/pure`. */
   "content.pillars": import("./content/d/pure").Rubric[];
   /** Wave 5 (package D): result of the last refresh per trend source (honest empty states). */
@@ -75,6 +91,7 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
     { key: "taxes", label: "Налоги и сборы" }, { key: "other", label: "Прочее" },
   ],
   "money.paymentProvider": "manual",
+  "data.retention": { enabled: true, conversationsMonths: 36, waiversMonths: 12, leadsMonths: 24, requestDays: 30, reminderDays: 5 },
   "homestory.prepayPercent": 50,
   "homestory.quoteValidDays": 14,
   "homestory.quoteLinkGraceDays": 30,

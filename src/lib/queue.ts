@@ -25,6 +25,8 @@ export const Q = {
   // wave 5, package F
   adsAnalysis: "ads-analysis",        // { runId, forceManual? } ads_analysis_runs
   seoAudit: "seo-audit",              // { runId } seo_audit_runs
+  // wave 5, package E
+  dataRetention: "data-retention",    // daily 03:20: reminders for client requests, leftover files, retention DRY RUN (never deletes)
 } as const;
 export type QueueName = (typeof Q)[keyof typeof Q];
 

@@ -293,3 +293,6 @@ for (const d of CONTENT_ENTITY_DEFS) registerEntity(d);
 import { invoiceEntityDef, expenseEntityDef } from "@/lib/billing/entity-defs";
 registerEntity(invoiceEntityDef);
 registerEntity(expenseEntityDef);
+// Wave 5 (package E): the client request and the retention report (history of the audit rows, approval chips).
+import { DATA_ENTITY_DEFS } from "@/lib/data/entity-defs";
+for (const d of DATA_ENTITY_DEFS) registerEntity(d);

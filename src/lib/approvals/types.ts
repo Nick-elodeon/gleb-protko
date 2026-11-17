@@ -10,6 +10,8 @@ export const KNOWN_KINDS = [
   "content.plan", "content.lesson", "content.connect", "ads.hypothesis",
   // wave 5 (package 5A)
   "message.send", "quote.draft",
+  // wave 5 (package E): owner only, step-up, never batch/Telegram
+  "data.delete", "data.retention",
 ] as const;
 /** Known kinds plus any `domain.action` string a later package introduces. */
 export type ApprovalKind = (typeof KNOWN_KINDS)[number] | `${string}.${string}`;

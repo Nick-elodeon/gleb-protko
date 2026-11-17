@@ -1,5 +1,6 @@
 import { getSession } from "@/lib/auth";
 import { PageHeader } from "@/components/ui";
+import Link from "next/link";
 import { ImportPanel } from "@/components/settings/import-panel";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +19,9 @@ export default async function Data() {
       <section className="space-y-3"><h2 className="h2">Экспорт</h2>
         <p className="text-sm text-muted">Файлы CSV с разделителем «;», открываются в Excel с правильными буквами.</p>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">{EXPORTS.map(([k, l]) => <a key={k} href={`/api/export/${k}`} className="btn-ghost min-h-[44px]">{l}</a>)}</div></section>
+      <section className="space-y-3"><h2 className="h2">Данные клиентов: запросы и сроки хранения</h2>
+        <p className="text-sm text-muted">Журнал запросов клиентов на выгрузку и стирание, сроки хранения и ночной отчёт. Мастер выгрузки и удаления открывается из карточки клиента.</p>
+        <Link href="/settings/data/privacy" className="btn-ghost min-h-[44px]">Открыть</Link></section>
     </div>
   );
 }

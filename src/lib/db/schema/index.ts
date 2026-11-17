@@ -20,6 +20,7 @@ export * from "./content-foundation";
 export * from "./video";
 export * from "./editor";
 export * from "./money";
+export * from "./data";
 
 import type { users, brand } from "./core";
 import type { assets } from "./activity";

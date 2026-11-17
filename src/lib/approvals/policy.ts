@@ -90,6 +90,8 @@ export function delegateAllows(policy: ApprovalPolicy, s: Pick<Session, "userId"
 
 /** The one place that answers «may this person decide this approval». Author never decides their own. */
 export function canDecide(policy: ApprovalPolicy, s: Session, a: Pick<Approval, "kind" | "amountCents" | "business" | "requestedBy" | "entityType">, now = new Date()): boolean {
+  // Wave 5 (5E): erasure and retention are decided by the owner only (`data.manage`): no manager limit, no delegate.
+  if (a.kind === "data.delete" || a.kind === "data.retention") return can(s, "data.manage") && (!a.requestedBy || a.requestedBy !== s.userId);
   if (can(s, "approval.decide", { type: a.entityType ?? undefined, business: a.business, authorId: a.requestedBy, amountCents: a.amountCents })) return true;
   return delegateAllows(policy, s, a, now);
 }

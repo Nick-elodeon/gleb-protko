@@ -184,6 +184,7 @@ export async function decideApproval(tx: Tx, id: string, decision: "approve" | "
   if (actor.kind !== "user" || !actor.id) throw new UserError("Решение принимает человек: автоматика не утверждает сама.", 409);
   const policy = await getApprovalPolicy();
   await authorize(a, actor.id, policy, now);
+  if ((a.kind === "data.delete" || a.kind === "data.retention") && (opts.via ?? "web") !== "web") throw new UserError("Это решение принимается только на сайте, владельцем.", 409);
   if (a.expiresAt && a.expiresAt.getTime() <= now.getTime()) {
     const row = await expireOne(tx, a, now, "Срок вышел до решения");
     return { ...row, notificationIds: [], outcome: "expired" };

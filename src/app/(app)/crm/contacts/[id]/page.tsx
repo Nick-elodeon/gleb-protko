@@ -26,6 +26,8 @@ import { contactNextStep } from "@/components/crm/contact-next-step";
 import { contactBookings } from "@/components/bookings/data";
 import { BookingSheet } from "@/components/bookings/booking-sheet";
 import type { ContactProfile as Profile } from "@/lib/db/schema";
+import { can as canDo } from "@/lib/auth/can";
+import { loadFeatureFlags } from "@/lib/auth/flags";
 import { ConsentsBlock } from "@/components/consent/consents-block";
 import { HealthBlock } from "@/components/consent/health-block";
 import { HealthBadgePill } from "@/components/consent/health-badge";
@@ -61,6 +63,7 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
   const [polarPaid] = await db().select({ s: sql<string>`coalesce(sum(amount),0)::text` }).from(schema.payments).where(and(eq(schema.payments.contactId, id), eq(schema.payments.business, "polar"), sql`voided_at is null`));
   const [hsPaid] = await db().select({ s: sql<string>`coalesce(sum(amount),0)::text` }).from(schema.payments).where(and(eq(schema.payments.contactId, id), eq(schema.payments.business, "homestory"), sql`voided_at is null`));
 
+  const showData = !!session && canDo(session, "data.manage") && (await loadFeatureFlags())["data.wizard"] !== false;
   const tab = pickTab(sp.tab, TABS);
   const isPolar = contact.businesses.includes("polar") || bookings.length > 0;
   const isHs = contact.businesses.includes("homestory") || orders.length > 0;
@@ -162,6 +165,7 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
                   {convs.slice(0, 3).map((c) => <EntityChip key={c.id} type="conversation" id={c.id} label={`${CHANNEL_LABEL[c.channel]} · ${BIZ[c.business].short}`} />)}
                 </div></div>
             )}
+            {showData && <Link href={`/crm/contacts/${contact.id}/data`} className="btn-ghost min-h-[44px] w-full justify-center">Данные клиента</Link>}
             <div className="card p-4"><div className="mb-3 text-sm font-semibold">Действия</div><ContextActions contactId={contact.id} business={primaryBiz} businesses={contact.businesses.length ? contact.businesses : undefined} contactName={contact.name} /></div>
             {tasks.length > 0 && <div><h3 className="mb-2 text-sm font-semibold">Задачи</h3><div className="card divide-y divide-line">
               {tasks.map((t) => <TaskCheck key={t.id} id={t.id} done={t.done} title={t.title} sub={t.dueAt ? `до ${dm(t.dueAt, true)}` : undefined} overdue={!!t.dueAt && t.dueAt < now} />)}

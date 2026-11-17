@@ -209,6 +209,14 @@ async function main() {
   });
   await b.schedule(Q.sweepApprovals, "* * * * *", null, { tz });
 
+  // Wave 5 (5E): retention dry run once a day. Only reports and asks for `data.retention`; deleting needs the owner's approval.
+  await b.work(Q.dataRetention, async () => {
+    const { runDataRetentionTick } = await import("@/lib/data/tick");
+    const r = await runDataRetentionTick();
+    if (r.reminders || r.files || r.reports || r.report !== "empty") console.log("[data] retention tick", r);
+  });
+  await b.schedule(Q.dataRetention, "20 3 * * *", null, { tz });
+
   await b.schedule(Q.syncInsights, "15 */6 * * *", null, { tz });
   await b.schedule(Q.syncAds, "30 6 * * *", null, { tz });
   await b.schedule(Q.syncBookings, "*/30 * * * *", null, { tz });

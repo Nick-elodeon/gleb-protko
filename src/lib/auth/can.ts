@@ -24,6 +24,8 @@ export const ACTIONS = [
   "data.export", "client.delete", "audit.read",
   // wave 5 (package A, SOCIAL-ASSIST-PORT §4.7): content, ads, SEO. Packages append new actions at the end of this group.
   "content.write", "content.publish", "content.lesson", "content.connect", "ads.read", "ads.analyze", "seo.run",
+  // wave 5 (package E): «Данные клиента» (export, erasure, retention, request journal).
+  "data.manage",
   ...NAV_ITEMS.map((n) => `nav.${n}` as const),
 ] as const;
 export type Action = (typeof ACTIONS)[number];
@@ -104,6 +106,8 @@ export const MATRIX: Record<Action, Record<Role, Rule>> = {
   "ads.analyze": { owner: true, manager: true, staff: false, viewer: false },
   /** Start an SEO audit (fetches the site through safeFetch). */
   "seo.run": { owner: true, manager: true, staff: smm, viewer: false },
+  /** «Данные клиента»: export, erasure wizard, request journal, retention rules. Owner only (the matrix has no flag for managers). */
+  "data.manage": { owner: true, manager: false, staff: false, viewer: false },
   // ---- menu (SPEC §1.2); business-specific items disappear in single-business mode
   "nav.today": { owner: true, manager: true, staff: true, viewer: true },
   "nav.decisions": { owner: feature("nav.decisions"), manager: feature("nav.decisions"), staff: feature("nav.decisions"), viewer: feature("nav.decisions") },

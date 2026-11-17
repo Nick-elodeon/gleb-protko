@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { requireSession, HttpError } from "@/lib/auth";
+import { requireStepUp } from "@/lib/auth/totp";
 import { route, json, parseBody, uuidParam } from "@/lib/http";
 import { userActor, withTx } from "@/lib/mutate";
 import { deliverMany } from "@/lib/notify";
@@ -14,7 +15,11 @@ type Ctx = { params: Promise<{ id: string; action: string }> };
 const Decide = z.object({
   decision: z.enum(["approve", "reject"]), editedPayload: z.record(z.string(), z.unknown()).optional(),
   comment: z.string().max(2000).optional(), reason: z.string().max(500).optional(), via: z.enum(["web", "telegram"]).optional(),
+  /** Step-up code for the owner-only kinds of 5E (also accepted through the fresh step-up window). */
+  code: z.string().max(32).optional(),
 });
+/** Kinds that need the owner, the web and a fresh step-up to be APPROVED (a rejection needs nothing). */
+const STEP_UP_KINDS = new Set(["data.delete", "data.retention"]);
 const Snooze = z.object({ preset: z.enum(["tomorrow", "monday"]).optional(), until: z.string().datetime({ offset: true }).optional() }).refine((v) => v.preset || v.until, "Выберите, до когда отложить");
 const Handover = z.object({ userId: z.string().uuid() });
 
@@ -32,6 +37,14 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   switch (p.action) {
     case "decide": {
       const b = await parseBody(req, Decide);
+      if (b.decision === "approve") {
+        const [ap] = await db().select({ kind: schema.approvals.kind }).from(schema.approvals).where(eq(schema.approvals.id, id));
+        if (ap && STEP_UP_KINDS.has(ap.kind)) {
+          if (s.role !== "owner") throw new HttpError(403, "Это решение принимает только владелец.");
+          if (b.via === "telegram") throw new HttpError(403, "Это решение принимается только на сайте.");
+          await requireStepUp(s, { code: b.code });
+        }
+      }
       const r = await decide(s, id, b.decision, { comment: b.comment, reason: b.reason, editedPayload: b.editedPayload, via: b.via });
       if (r.outcome === "expired") throw new HttpError(409, "Срок вышел: решение перенесено в «Истекло», ничего не выполнено.");
       if (r.outcome === "stale") throw new HttpError(409, "Объект изменился после запроса. Нажмите «Переделать»: карточка обновится по свежим данным.");

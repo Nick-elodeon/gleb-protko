@@ -302,6 +302,7 @@ describe("can()", () => {
     "ads.read": [true, true, false, false],
     "ads.analyze": [true, true, false, false],
     "seo.run": [true, true, false, false],
+    "data.manage": [true, false, false, false],
     "nav.today": [true, true, true, true],
     "nav.decisions": [false, false, false, false],
     "nav.inbox": [true, true, false, false],
@@ -450,8 +451,8 @@ describe("entity registry", () => {
     expect(() => ent.entityHref("spaceship", "1")).toThrow(ent.UnknownEntityType);
     await expect(ent.loadEntity("spaceship", "1")).rejects.toThrow("Неизвестный тип");
     expect(ent.entityTypes().sort()).toEqual([
-      "ads_analysis_run", "approval", "asset", "booking", "campaign", "contact", "content_idea", "conversation", "deal", "design_lesson", "expense", "feedback", "invoice",
-      "knowledge_entry", "lab_item", "order", "pass", "payment", "plan_run", "post", "post_version", "publication_delivery", "quote",
+      "ads_analysis_run", "approval", "asset", "booking", "campaign", "contact", "content_idea", "conversation", "data_request", "deal", "design_lesson", "expense", "feedback", "invoice",
+      "knowledge_entry", "lab_item", "order", "pass", "payment", "plan_run", "post", "post_version", "publication_delivery", "quote", "retention_report",
       "seo_audit_run", "social_connection", "task", "trend_card", "video_project",
     ]);
   });

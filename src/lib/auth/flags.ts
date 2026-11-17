@@ -35,6 +35,11 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   "content.seo": true,
   /** Ads: ad level, verdicts, analysis, history (F). */
   "ads.analysis": true,
+  // ---- wave 5 (package E): «Данные клиента». ON by default: it is a legal duty (GDPR Art. 15/17/20), nothing runs without the owner.
+  /** The wizard in the client card: export ZIP, erasure with dry run, consents. */
+  "data.wizard": true,
+  /** Daily retention report (dry run) → approval `data.retention`. Never deletes by itself. */
+  "data.retention": true,
   /** Lessons shared between Polar and HomeStory (Q5: off). */
   "content.shared_lessons": false,
   // ---- wave 5, package 5A «Агенты переписки и замера». ON by default: without a key every one of them goes to the manual path
@@ -49,10 +54,6 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   "ai.thread_summary": true,
   /** Chips «Понимание клиента». */
   "ai.profile_extractor": true,
-};
-
-/** Wave 5 «messaging agents» flags — for the owner's switch list and tests. */
-export const MESSAGING_FLAGS = ["ai.inbound_triage", "ai.quote_drafter", "ai.measure_parser", "ai.thread_summary", "ai.profile_extractor"] as const;
   // ---- wave 5C «Деньги-минимум»: ON by default; nothing needs a key (receipt photo → manual form, payment link → «отметить оплачено»).
   /** Invoices: from a quote / order, PDF, `/i/<token>`. */
   "money.invoices": true,
@@ -61,6 +62,9 @@ export const MESSAGING_FLAGS = ["ai.inbound_triage", "ai.quote_drafter", "ai.mea
   /** Payment link provider + webhook (no provider is connected: the button says so). */
   "money.paylink": true,
 };
+
+/** Wave 5 «messaging agents» flags — for the owner's switch list and tests. */
+export const MESSAGING_FLAGS = ["ai.inbound_triage", "ai.quote_drafter", "ai.measure_parser", "ai.thread_summary", "ai.profile_extractor"] as const;
 
 /** Wave 5C flags — for the owner's switch list and tests. */
 export const MONEY_FLAGS = ["money.invoices", "money.expenses", "money.paylink"] as const;

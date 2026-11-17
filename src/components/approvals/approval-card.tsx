@@ -8,6 +8,7 @@ import { useSubmit } from "@/components/crm/use-submit";
 import { BizChip } from "@/components/ui";
 import { rigaLocalToIso } from "@/components/ui/datetime";
 import type { ApprovalView } from "@/lib/approvals/views";
+import { useStepUp } from "@/components/security/step-up";
 import { Drop, MenuItem } from "./menu";
 import { RISK_BAR, RISK_TEXT, RISK_WORD, eur, fmtWhen, leftLabel, resultLine } from "./format";
 
@@ -31,6 +32,7 @@ type Cand = { id: string; name: string };
 export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) {
   const toast = useToast();
   const { busy, run } = useSubmit();
+  const { guard, dialog: stepUpDialog } = useStepUp();
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   const [when, setWhen] = useState<string>(String((a.payload as { when?: string }).when ?? "slot"));
@@ -53,13 +55,28 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
       onDone(done);
     } catch (e) { toast.error(e, fail); }
   });
-  const approve = () => call("decide", { decision: "approve", editedPayload: a.editable.includes("when") ? { when, ...(a.editable.includes("channels") ? { channels: nets } : {}) } : undefined }, "approved", "Не удалось утвердить");
+  /** Deleting client data (5E): the owner confirms with a code when 2FA is on; the 403 {stepUp} answer opens the code dialog and retries. */
+  const approveData = () => run(async () => {
+    const post = async () => {
+      const res = await fetch(`/api/approvals/${a.id}/decide`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision: "approve" }) });
+      return { res, j: (await res.json().catch(() => ({}))) as { message?: string; error?: string; ok?: boolean; stepUp?: boolean } };
+    };
+    try {
+      const r = await guard(post, (x) => x.res.status === 403 && x.j.stepUp === true);
+      if (!r.res.ok || r.j.ok === false) { toast.error(new Error(r.j.error ?? r.j.message ?? "Не удалось утвердить"), "Не удалось утвердить"); return; }
+      toast.ok(r.j.message ?? "Готово");
+      onDone("approved");
+    } catch (e) { toast.error(e, "Не удалось утвердить"); }
+  });
+  const approve = a.kind.startsWith("data.") ? approveData : () => call("decide", { decision: "approve", editedPayload: a.editable.includes("when") ? { when, ...(a.editable.includes("channels") ? { channels: nets } : {}) } : undefined }, "approved", "Не удалось утвердить");
   const reject = () => call("decide", { decision: "reject", reason: reason.trim() || undefined }, "rejected", "Не удалось отклонить");
 
   useEffect(() => { setRejecting(false); setReason(""); }, [a.id]);
   const loadCands = async () => { if (cands) return; try { setCands((await api<{ items: Cand[] }>(`/api/approvals/${a.id}/candidates`, { method: "POST", body: {} })).items); } catch { setCands([]); } };
 
   return (
+    <>
+    {stepUpDialog}
     <article className={clsx("relative rounded-xl border border-line bg-white py-4 pl-5 pr-4", "before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:rounded-l-xl", RISK_BAR[a.risk])} aria-label={a.title}>
       <header className="flex flex-wrap items-start gap-x-2 gap-y-1">
         <span className="chip bg-stone-2 text-ink-2">{a.kindLabel}</span>
@@ -186,5 +203,6 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
         )
       )}
     </article>
+    </>
   );
 }

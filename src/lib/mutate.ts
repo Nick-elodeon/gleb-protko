@@ -122,6 +122,17 @@ export type DomainEvents = {
   "invoice.paid": { invoiceId: string; number: string; totalCents: number };
   "invoice.voided": { invoiceId: string; number: string; creditId: string };
   "expense.recorded": { expenseId: string; amountCents: number; category: string; viaReceipt: boolean };
+  // ---- wave 5 (package E) «Данные клиента». Entity = data_request / retention_report. Payloads: counts only, never personal data.
+  /** The owner logged a client's export / erasure request (the 30-day term starts). */
+  "data.request_received": { requestId: string; kind: string; dueAt: string };
+  /** A client's ZIP export was built (counts per table). */
+  "data.exported": { requestId: string | null; tables: number; files: number; health: boolean };
+  /** An erasure was carried out after the approval `data.delete`. */
+  "data.erased": { requestId: string | null; contactStays: boolean; steps: number };
+  /** The daily dry run found something older than the retention rules (nothing is deleted before the approval). */
+  "data.retention_reported": { reportId: string; contacts: number; waivers: number };
+  /** The owner approved a report and the deletion ran. */
+  "data.retention_executed": { reportId: string; erased: number; messagesDeleted: number; waiversPurged: number };
 };
 export type DomainEventName = keyof DomainEvents;
 

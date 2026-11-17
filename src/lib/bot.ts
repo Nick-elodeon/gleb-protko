@@ -162,6 +162,23 @@ export async function handleUpdate(u: TgUpdate) {
 
   // ---- photo / document → «К чему?» (studio keeps its flow for pictures and video, and can still attach them)
   const files = pult.describeFiles(m);
+  // 5C: a photo/PDF with the caption «чек» / «#чек» from someone with the finance right becomes a DRAFT expense (nothing goes to AI here).
+  if (files.length && linked && psession && /^\s*#?чек\b/i.test(m.caption ?? "")) {
+    const { can } = await import("./auth/can");
+    if (can(psession, "finance.write", { type: "expense" })) {
+      const f = files[0];
+      if (f.size > MAX_BOT_DOWNLOAD) return void await pultSay(chatId, "Файл больше 20 МБ: загрузите чек в панели.");
+      try {
+        const { buf } = await pultDownload(f.fileId);
+        const { createReceiptDraft } = await import("./billing/expenses");
+        const r = await createReceiptDraft({ buf, name: f.name, mime: f.mime, userId: linked.id, source: "telegram", clientKey: `tg:${chatId}:${m.message_id}` });
+        return void await pultSay(chatId, `Чек сохранён черновиком. Проверьте и запишите расход: ${env().APP_URL}/finance/expenses/${r.expense.id}`);
+      } catch (e) {
+        console.error("[bot:receipt]", e);
+        return void await pultSay(chatId, "Не удалось сохранить чек. Загрузите его в панели: Деньги, Расходы.");
+      }
+    }
+  }
   if (files.length && linked && psession) {
     const forStudio = studio && files.every((f) => /^(image|video)\//.test(f.mime));
     if (!forStudio) return void await pult.askTarget(chatId, linked, psession, files, m.caption ?? "", m.media_group_id ?? null);

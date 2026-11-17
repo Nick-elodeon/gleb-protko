@@ -3,7 +3,9 @@ import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { seesMoney } from "@/lib/auth/can";
+import { seesMoney, can } from "@/lib/auth/can";
+import { invoicesForOrder } from "@/lib/billing/service";
+import { CreateInvoiceButton } from "@/components/money/create-invoice-button";
 import { canOnEntity } from "@/lib/entities";
 import { getSetting } from "@/lib/settings";
 import { ORDER_STAGES, ORDER_KIND_LABEL, ORDER_STAGE_LABEL } from "@/lib/crm/constants";
@@ -58,6 +60,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
     o.dealId ? db().select({ id: schema.deals.id, title: schema.deals.title }).from(schema.deals).where(eq(schema.deals.id, o.dealId)) : Promise.resolve([]),
   ]);
   const viewStats = await quoteViewStats(quotes.map((q) => q.id));
+  const canInvoice = !!session && can(session, "finance.write", { business: "homestory", type: "invoice" });
+  const orderInvoices = session && can(session, "finance.read", { business: "homestory", type: "invoice" }) ? await invoicesForOrder(id) : [];
   const userName = new Map(users.map((u) => [u.id, u.name || u.email]));
   const activeUsers = users.filter((u) => u.active).map((u) => ({ id: u.id, name: u.name || u.email }));
   const stages = ORDER_STAGES.filter((s) => s.kinds.includes(o.kind)).map((s) => ({ key: s.key, label: s.label }));
@@ -243,6 +247,13 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
               <div className="text-xl font-semibold"><Money value={totalCents / 100} /></div>
               <p className="mt-1 text-xs text-muted">{acceptedQuote ? `Только для чтения: из КП №${acceptedQuote.number} (v${acceptedQuote.version}). Изменить цену можно новой версией КП.` : sewing ? "Станет только для чтения, когда клиент примет КП." : "Сумма по позициям химчистки."}</p>
             </div>
+            {(canInvoice || orderInvoices.length > 0) && (
+              <div className="card p-4" data-order-invoices>
+                <h3 className="mb-2 text-sm font-semibold">Счета</h3>
+                {orderInvoices.length > 0 && <ul className="mb-3 divide-y divide-line text-sm">{orderInvoices.map((i) => <li key={i.id} className="flex items-center justify-between gap-2 py-2"><Link className="font-semibold text-primary" href={`/finance/invoices/${i.id}`}>{i.number ?? "Черновик"}</Link><span className="num text-muted">{fmtMoney(i.totalCents)}</span></li>)}</ul>}
+                {canInvoice && <CreateInvoiceButton from="order" id={o.id} className="btn-ghost w-full" label={orderInvoices.length ? "Открыть счёт" : "Выставить счёт"} />}
+              </div>
+            )}
             {sewing && (
               <div className="card p-4">
                 <h3 className="mb-2 text-sm font-semibold">Версии КП</h3>

@@ -5,6 +5,7 @@ import { centsToDecimal, fmtMoney, toCents } from "../money";
 import { emit } from "./events";
 import { kickEngine } from "../engine/kick";
 import { recomputeContactStats, recomputeOrderPaid } from "./stats";
+import { syncInvoicePayment } from "../billing/sync";
 
 export class PaymentError extends Error {}
 
@@ -21,6 +22,8 @@ export type RecordPaymentInput = {
   dealId?: string | null;
   bookingId?: string | null;
   passId?: string | null;
+  /** Wave 5C: the invoice this payment settles (its paid sum and status follow the journal). */
+  invoiceId?: string | null;
   /** Integer cents, always positive: a refund is `kind: "refund"` and is stored negative. */
   amountCents: number;
   method?: PaymentMethod;
@@ -67,7 +70,7 @@ export async function recordPayment(input: RecordPaymentInput): Promise<{ paymen
       business = c.b.length === 1 ? c.b[0] : "polar";
     }
     const [payment] = await tx.insert(schema.payments).values({
-      business, contactId, orderId: input.orderId ?? null, dealId: input.dealId ?? null, bookingId: input.bookingId ?? null, passId: input.passId ?? null,
+      business, contactId, orderId: input.orderId ?? null, dealId: input.dealId ?? null, bookingId: input.bookingId ?? null, passId: input.passId ?? null, invoiceId: input.invoiceId ?? null,
       amount: centsToDecimal(signed), method: input.method ?? "cash", kind, paidAt: input.paidAt ?? new Date(), note: input.note?.trim() ?? "",
       clientKey: input.clientKey ?? null, createdBy: input.actor?.id ?? null,
     }).onConflictDoNothing({ target: schema.payments.clientKey }).returning();
@@ -77,6 +80,7 @@ export async function recordPayment(input: RecordPaymentInput): Promise<{ paymen
       return { payment: existing, duplicate: true as const };
     }
     if (input.orderId) await recomputeOrderPaid(input.orderId, tx);
+    if (input.invoiceId) await syncInvoicePayment(tx, input.invoiceId);
     await recomputeContactStats(contactId, tx);
     await tx.insert(schema.activities).values({
       contactId, business, kind: "payment", ref: `payment:${payment.id}`, actor: input.actor?.name ?? "system",
@@ -114,6 +118,7 @@ export async function voidPayment(id: string, opts: { reason: string; actor?: { 
     const [p] = await tx.update(schema.payments).set({ voidedAt: new Date(), voidReason: reason, voidedBy: opts.actor?.id ?? null })
       .where(and(eq(schema.payments.id, id))).returning();
     if (p.orderId) await recomputeOrderPaid(p.orderId, tx);
+    if (p.invoiceId) await syncInvoicePayment(tx, p.invoiceId);
     await recomputeContactStats(p.contactId, tx);
     await tx.insert(schema.activities).values({
       contactId: p.contactId, business: p.business, kind: "payment", ref: `payment:${p.id}`, actor: opts.actor?.name ?? "system",

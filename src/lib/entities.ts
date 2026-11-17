@@ -288,3 +288,8 @@ registerEntity(feedbackEntityDef);
 // brand knowledge). entity-defs.ts does not import this file.
 import { CONTENT_ENTITY_DEFS } from "@/lib/content/entity-defs";
 for (const d of CONTENT_ENTITY_DEFS) registerEntity(d);
+
+// Wave 5 (package 5C): invoice and expense cards. billing/entity-defs.ts does not import this file.
+import { invoiceEntityDef, expenseEntityDef } from "@/lib/billing/entity-defs";
+registerEntity(invoiceEntityDef);
+registerEntity(expenseEntityDef);

@@ -19,6 +19,7 @@ export * from "./consent";
 export * from "./content-foundation";
 export * from "./video";
 export * from "./editor";
+export * from "./money";
 
 import type { users, brand } from "./core";
 import type { assets } from "./activity";

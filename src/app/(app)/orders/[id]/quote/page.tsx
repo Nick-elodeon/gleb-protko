@@ -6,6 +6,8 @@ import { seesMoney } from "@/lib/auth/can";
 import { getSetting } from "@/lib/settings";
 import { appUrlIsLocal, createQuote, quotesOfOrder } from "@/lib/quote";
 import { toCents } from "@/lib/money";
+import { can } from "@/lib/auth/can";
+import { CreateInvoiceButton } from "@/components/money/create-invoice-button";
 import { PageHeader, Empty } from "@/components/ui";
 import { QuoteEditor, type QuoteView } from "@/components/quote/quote-editor";
 import { CreateQuoteButton } from "@/components/quote/create-quote-button";
@@ -52,7 +54,8 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   };
   return (
     <div className="page-wide">
-      <PageHeader back={back} title={`КП №${q.number}`} sub={`${contact?.name ?? "Клиент не найден"}, заказ №${o.number}`} />
+      <PageHeader back={back} title={`КП №${q.number}`} sub={`${contact?.name ?? "Клиент не найден"}, заказ №${o.number}`}
+        actions={session && q.status !== "draft" && can(session, "finance.write", { business: "homestory", type: "invoice" }) ? <CreateInvoiceButton from="quote" id={q.id} label="Выставить счёт по КП" /> : undefined} />
       <QuoteEditor key={q.id} quote={view} order={{ id, number: o.number, stage: o.stage, name: contact?.name ?? "", phone: contact?.phone ?? null }}
         versions={quotes.map((x) => ({ id: x.id, number: x.number, status: x.status }))} catalog={catalog} vat={vat} presets={presets} calc={calc} texts={texts}
         companyMissing={missing} companyBlocking={!company.name.trim() || (!company.phone.trim() && !company.email.trim())} urlIsLocal={appUrlIsLocal()} prepayDefaultPercent={prepayDefault}

@@ -12,6 +12,7 @@ import { RemindDebtsButton } from "@/components/today/actions";
 import { remindableDebts } from "@/lib/today/owner";
 import { PayButton } from "@/components/orders/pay-sheet";
 import { bizRevenue } from "@/lib/overview";
+import { monthSummary } from "@/lib/billing/summary";
 import { PhoneCollapse } from "@/components/ui/phone-collapse";
 import type { Business } from "@/lib/db/schema";
 
@@ -38,6 +39,7 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
   const shown = showVoided ? shownAll : shownAll.filter((p) => !p.voidedAt);
   const [y, m] = month.split("-").map(Number);
   // Одна функция с панелью «Сегодня» и сводкой: платежи + (Polar) посещённые записи Altegio без платежа, отдельно подписанные.
+  const ms = await monthSummary(month, biz);
   const revs = await Promise.all((biz ? [biz] : (["polar", "homestory"] as Business[])).map((b) => bizRevenue(b, from, to)));
   const revTotal = sumCents(revs.map((r) => r.cents));
   const revAltegio = sumCents(revs.map((r) => r.altegioCents));
@@ -61,6 +63,18 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
         {biz !== "polar" && <div className="card p-4"><div className="text-xs text-muted">Должны нам</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px] text-warn">{eur(debtTotal)}</div><div className="text-xs text-muted">заказов с остатком: {debtRows.length}</div></div>}
         {biz !== "polar" && <div className="card p-4"><div className="text-xs text-muted">Из них заказ уже готов</div><div className={"num mt-1 text-[19px] font-bold sm:text-[24px] " + (lateTotal > 0 ? "text-bad" : "")}>{eur(lateTotal)}</div><div className="text-xs text-muted">этап «Готово» и дальше</div></div>}
         <div className="card p-4"><div className="text-xs text-muted">По способам</div><div className="mt-1 space-y-0.5 text-sm">{totalsByMethod(all).length ? totalsByMethod(all).map((t) => <div key={t.method} className="flex flex-wrap justify-between gap-x-2"><span className="text-muted">{t.label}</span><span className="num font-semibold">{eur(t.cents)}</span></div>) : <span className="text-muted">Платежей нет</span>}</div></div>
+      </section>
+
+      <section aria-label="Сводка месяца: счета и расходы" data-month-summary>
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-lg font-semibold">Сводка месяца: {MONTHS[m - 1]} {y}</h2>
+          <span className="flex gap-3 text-sm font-semibold text-primary"><Link href="/finance/invoices">Счета</Link><Link href="/finance/expenses">Расходы</Link>{isOwner && <Link href="/finance/settings">Настройки</Link>}</span></div>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="card p-4"><div className="text-xs text-muted">Выставлено счетов</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px]">{eur(ms.invoicedCents)}</div><div className="text-xs text-muted">документов: {ms.invoicedCount}</div></div>
+          <div className="card p-4"><div className="text-xs text-muted">Оплачено по счетам</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px]">{eur(ms.paidOnInvoicesCents)}</div><div className="text-xs text-muted">ждут оплаты: {eur(ms.outstandingCents)}{ms.overdueCents > 0 ? ` · просрочено ${eur(ms.overdueCents)}` : ""}</div></div>
+          <div className="card p-4"><div className="text-xs text-muted">Расходы за месяц</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px]">{eur(ms.expensesCents)}</div><div className="text-xs text-muted">записей: {ms.expensesCount} · в т.ч. PVN {eur(ms.expensesVatCents)}</div></div>
+          <div className="card p-4"><div className="text-xs text-muted">Требует внимания</div><div className="mt-1 text-sm">черновиков чеков: <b>{ms.draftCount}</b><br />ждут решения: <b>{ms.needsApprovalCount}</b></div></div>
+        </div>
+        <p className="mt-2 text-xs text-muted">Суммы из счетов, журнала платежей и расходов. Прибыль и отчёт P&amp;L появятся позже.</p>
       </section>
 
       {biz !== "polar" && (

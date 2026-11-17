@@ -96,10 +96,27 @@ registerKind("campaign.send", {
   },
 });
 
-registerKind("expense", { label: "Расход", primary: "Утвердить расход", group: "Деньги" });
+// Wave 5C: an expense over the threshold waits as `needs_approval` until this decision; «Одобрить» confirms it, a rejection / expiry is
+// picked up by `syncExpenseApprovals` (billing/expenses.ts) when the list is opened.
+registerKind("expense", {
+  label: "Расход", primary: "Утвердить расход", group: "Деньги",
+  async run(a, ctx) {
+    if (a.entityType !== "expense" || !a.entityId) return;
+    const { confirmExpenseByApproval } = await import("@/lib/billing/expenses");
+    await confirmExpenseByApproval(a.entityId, ctx.actorId);
+  },
+});
 registerKind("refund", { label: "Возврат", primary: "Одобрить возврат", group: "Деньги" });
 registerKind("rule.level_change", { label: "Предложение Автопилота", primary: "Принять", group: "Автопилот" });
-registerKind("outbox.send", { label: "Сообщение клиенту", primary: "Отправить", group: "Сообщения клиентам" });
+// Wave 5C: `outbox.send` about an invoice delivers it (link + message / task «Отправить вручную»).
+registerKind("outbox.send", {
+  label: "Сообщение клиенту", primary: "Отправить", group: "Сообщения клиентам",
+  async run(a, ctx) {
+    if (a.entityType !== "invoice" || !a.entityId) return;
+    const { deliverInvoice } = await import("@/lib/billing/send");
+    await deliverInvoice(a.entityId, ctx.actorId ? { kind: "user", id: ctx.actorId } : { kind: "system" });
+  },
+});
 
 // Wave 3 (3B): lab kinds (`lab.hypotheses`, `lab.launch`, `lab.report`, `lab.decision`) are decidable from any process.
 // kinds.ts does not import this registry (no cycle).

@@ -12,6 +12,8 @@ export const payments = pgTable("payments", {
   contactId: uuid("contact_id").notNull(),
   orderId: uuid("order_id"),
   dealId: uuid("deal_id"),
+  /** Wave 5C: the invoice this payment settles (null = the order / the booking directly). */
+  invoiceId: uuid("invoice_id"),
   bookingId: text("booking_id"),
   passId: uuid("pass_id"),
   amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
@@ -33,4 +35,5 @@ export const payments = pgTable("payments", {
   index("payments_order_idx").on(t.orderId),
   index("payments_paid_idx").on(t.paidAt),
   index("payments_contact_idx").on(t.contactId),
+  index("payments_invoice_idx").on(t.invoiceId),
 ]);

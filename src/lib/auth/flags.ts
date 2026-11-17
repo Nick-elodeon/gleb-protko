@@ -53,6 +53,17 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
 
 /** Wave 5 «messaging agents» flags — for the owner's switch list and tests. */
 export const MESSAGING_FLAGS = ["ai.inbound_triage", "ai.quote_drafter", "ai.measure_parser", "ai.thread_summary", "ai.profile_extractor"] as const;
+  // ---- wave 5C «Деньги-минимум»: ON by default; nothing needs a key (receipt photo → manual form, payment link → «отметить оплачено»).
+  /** Invoices: from a quote / order, PDF, `/i/<token>`. */
+  "money.invoices": true,
+  /** Expenses with a receipt photo (+ `receipt_reader` when AI is connected). */
+  "money.expenses": true,
+  /** Payment link provider + webhook (no provider is connected: the button says so). */
+  "money.paylink": true,
+};
+
+/** Wave 5C flags — for the owner's switch list and tests. */
+export const MONEY_FLAGS = ["money.invoices", "money.expenses", "money.paylink"] as const;
 
 /** Wave 5 content flags — for the owner's switch list and tests. */
 export const CONTENT_FLAGS = [

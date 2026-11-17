@@ -98,7 +98,8 @@ describe("Навигация", () => {
     expect(sectionFor("/orders/day")?.id).toBe("orders");
     expect(sectionFor("/content/calendar")?.id).toBe("marketing");
     expect(sectionFor("/orders/123")).toBeNull();
-    expect(sectionFor("/finance")).toBeNull(); // одна вкладка — не вкладки
+    expect(sectionFor("/finance")?.id).toBe("money"); // 5C: Платежи / Счета / Расходы
+    expect(sectionFor("/finance/invoices/123")).toBeNull();
   });
   it("бейдж «Решения» = к отправке + на согласовании", () => {
     expect(countFor({ inbox: 0, tasks: 0, overdue: 0, approvals: 2, orders: 0, outbox: 5 }, "decisions")).toBe(7);

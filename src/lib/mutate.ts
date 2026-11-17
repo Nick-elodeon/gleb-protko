@@ -116,6 +116,12 @@ export type DomainEvents = {
   "ads.analysis_finished": { runId: string; hypotheses: number; mode: "ai" | "rules" };
   /** F: SEO audit finished. */
   "seo.audit_finished": { runId: string; score: number | null; findings: number };
+  // ---- wave 5C «Деньги-минимум». Entity = invoice / expense; payloads carry no client data (no names, no addresses).
+  "invoice.issued": { invoiceId: string; number: string; totalCents: number; kind: "invoice" | "credit" };
+  "invoice.sent": { invoiceId: string; number: string; via: "channel" | "manual" | "approval" };
+  "invoice.paid": { invoiceId: string; number: string; totalCents: number };
+  "invoice.voided": { invoiceId: string; number: string; creditId: string };
+  "expense.recorded": { expenseId: string; amountCents: number; category: string; viaReceipt: boolean };
 };
 export type DomainEventName = keyof DomainEvents;
 

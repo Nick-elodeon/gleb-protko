@@ -58,13 +58,19 @@ const stepUp = (s: CanSession) => (s.stepUpUntil ?? 0) > Date.now();
 const hasBiz = (s: Session, b: Business) => s.businesses.includes(b);
 const feature = (key: string) => (s: Session) => s.features?.[key] === true;
 const staffRead = (s: Session, r: Resource) => own(s, r) || (smm(s) && MARKETING_TYPES.has(r.type ?? ""));
+/** Wave 5C: invoices and expenses are money — only those who see finance (owner, a manager/viewer with the finance flag); staff never. */
+const MONEY_TYPES = new Set(["invoice", "expense"]);
+const moneyType = (r: Resource) => MONEY_TYPES.has(r.type ?? "");
+/** Row rule for the generic entity actions (history, comments, files): money types need the finance flag. */
+const generic = (role: "manager" | "viewer", write: boolean) => (s: CanSession, r: Resource): boolean =>
+  moneyType(r) ? (role === "manager" ? s.flags.finance : write ? false : s.flags.finance) : role === "manager" ? true : !write;
 
 /** role → rule. Matches SPEC §9.1 and the sidebar table of §1.2. */
 export const MATRIX: Record<Action, Record<Role, Rule>> = {
-  "entity.read": { owner: true, manager: true, staff: staffRead, viewer: true },
-  "entity.write": { owner: true, manager: true, staff: staffRead, viewer: false },
-  "comment.create": { owner: true, manager: true, staff: staffRead, viewer: false },
-  "attachment.read": { owner: true, manager: true, staff: staffRead, viewer: false },
+  "entity.read": { owner: true, manager: generic("manager", false), staff: (s, r) => !moneyType(r) && staffRead(s, r), viewer: generic("viewer", false) },
+  "entity.write": { owner: true, manager: generic("manager", true), staff: (s, r) => !moneyType(r) && staffRead(s, r), viewer: false },
+  "comment.create": { owner: true, manager: generic("manager", true), staff: (s, r) => !moneyType(r) && staffRead(s, r), viewer: false },
+  "attachment.read": { owner: true, manager: generic("manager", false), staff: (s, r) => !moneyType(r) && staffRead(s, r), viewer: false },
   "finance.read": { owner: true, manager: (s, r) => s.flags.finance || own(s, r), staff: false, viewer: (s) => s.flags.finance },
   "finance.write": { owner: true, manager: (s) => s.flags.finance, staff: false, viewer: false },
   "health.badge.read": { owner: true, manager: (s) => hasBiz(s, "polar"), staff: (s, r) => r.business === "polar" && hasBiz(s, "polar"), viewer: false },

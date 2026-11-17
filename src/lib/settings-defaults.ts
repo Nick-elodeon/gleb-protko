@@ -10,7 +10,20 @@ export type DayHours = [from: string, to: string] | null;
 export type RuleKey = "new_lead" | "measure_reminder" | "quote_followup" | "no_show" | "debt";
 export type RuleCfg = { enabled: boolean; /** minutes; negative = before the event */ offsetMin: number; text: string };
 
+export type ExpenseCategory = { key: string; label: string };
+export type MoneySeller = { name: string; regNo: string; vatNo: string; address: string; phone: string; email: string; iban: string; bank: string };
+
 export type SettingsMap = {
+  // ---- wave 5C «Деньги-минимум» (one SIA for both businesses, Q11 default; everything is changed in /finance/settings)
+  /** VAT of invoices: `included` = prices already contain VAT (as in the catalog and quotes), `excluded` = added on top, `off` = not a payer. */
+  "money.vat": { mode: "included" | "excluded" | "off"; rate: number };
+  /** Seller details printed on invoices. Empty name → the details of «Реквизиты» (homestory.company) are used. */
+  "money.seller": MoneySeller;
+  /** Series prefixes by business (Q11: PR- and HS-), default payment term in days, footer text of the PDF. */
+  "money.invoice": { seriesPolar: string; seriesHomestory: string; dueDays: number; footer: string };
+  "money.expenseCategories": ExpenseCategory[];
+  /** Payment link provider key (`manual` = none; the owner chooses a provider later, DEFERRED). No keys are stored here. */
+  "money.paymentProvider": string;
   "homestory.prepayPercent": number;
   "homestory.quoteValidDays": number;
   "homestory.quoteLinkGraceDays": number;
@@ -51,6 +64,17 @@ export type SettingKey = keyof SettingsMap;
 const allDays = (from: string, to: string): [string, string] => [from, to];
 
 export const SETTINGS_DEFAULTS: SettingsMap = {
+  "money.vat": { mode: "included", rate: 21 },
+  "money.seller": { name: "", regNo: "", vatNo: "", address: "", phone: "", email: "", iban: "", bank: "" },
+  "money.invoice": { seriesPolar: "PR", seriesHomestory: "HS", dueDays: 7, footer: "" },
+  "money.expenseCategories": [
+    { key: "materials", label: "Материалы и ткани" }, { key: "equipment", label: "Оборудование и инструменты" },
+    { key: "rent", label: "Аренда" }, { key: "utilities", label: "Коммунальные и связь" },
+    { key: "marketing", label: "Реклама и маркетинг" }, { key: "transport", label: "Транспорт и доставка" },
+    { key: "services", label: "Услуги подрядчиков" }, { key: "software", label: "Программы и подписки" },
+    { key: "taxes", label: "Налоги и сборы" }, { key: "other", label: "Прочее" },
+  ],
+  "money.paymentProvider": "manual",
   "homestory.prepayPercent": 50,
   "homestory.quoteValidDays": 14,
   "homestory.quoteLinkGraceDays": 30,

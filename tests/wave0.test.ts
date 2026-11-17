@@ -450,7 +450,7 @@ describe("entity registry", () => {
     expect(() => ent.entityHref("spaceship", "1")).toThrow(ent.UnknownEntityType);
     await expect(ent.loadEntity("spaceship", "1")).rejects.toThrow("Неизвестный тип");
     expect(ent.entityTypes().sort()).toEqual([
-      "ads_analysis_run", "approval", "asset", "booking", "campaign", "contact", "content_idea", "conversation", "deal", "design_lesson", "feedback",
+      "ads_analysis_run", "approval", "asset", "booking", "campaign", "contact", "content_idea", "conversation", "deal", "design_lesson", "expense", "feedback", "invoice",
       "knowledge_entry", "lab_item", "order", "pass", "payment", "plan_run", "post", "post_version", "publication_delivery", "quote",
       "seo_audit_run", "social_connection", "task", "trend_card", "video_project",
     ]);

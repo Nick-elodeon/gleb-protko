@@ -1,7 +1,7 @@
 import Link from "next/link";
 import clsx from "clsx";
 
-export type SectionTab = { href: string; label: string; count?: number; /** Дополнительные пути, на которых вкладка считается активной. */ match?: string[] };
+export type SectionTab = { href: string; label: string; count?: number; /** Дополнительные пути, на которых вкладка считается активной. */ match?: string[]; /** Флаг функции (`session.features`): вкладка видна, только если он включён. */ flag?: string };
 
 /** Совпадение пути с вкладкой: точный путь или вложенный (`/orders/day/…`), но «длиннейшая» вкладка побеждает. */
 export function activeTab(path: string, tabs: SectionTab[]): string | null {

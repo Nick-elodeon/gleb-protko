@@ -10,13 +10,13 @@
  *   await requireStepUp(session, { code: body.stepUpCode });   // 403 {error, stepUp: true} → the client asks for a code
  * A confirmed code is remembered for 5 minutes (httpOnly cookie `psa_su`, bound to the user and the password version).
  */
-import { createHash, createHmac, randomBytes, randomInt, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomInt, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { and, eq, isNull, or, lt, sql } from "drizzle-orm";
 import { db, schema } from "../db";
-import { encrypt, decrypt } from "../crypto";
+import { encrypt, decrypt, currentKid, canReadKid } from "../crypto";
 import { env } from "../env";
 import { mutate, userActor, withTx } from "../mutate";
 
@@ -130,10 +130,7 @@ export async function backupCodeMatches(code: string, stored: string): Promise<b
 // ------------------------------------------------------------------ storage
 
 /** Fingerprint of the encryption key (same formula as the AI key, src/lib/ai/config.ts `currentKid`). */
-function kid(): string {
-  const raw = env().ENCRYPTION_KEY ?? env().AUTH_SECRET;
-  return `k1:${createHash("sha256").update(`kid:${raw}`).digest("hex").slice(0, 8)}`;
-}
+const kid = (): string => currentKid();
 
 export type TwoFactorState = { enabled: boolean; enabledAt: Date | null; pending: boolean; backupLeft: number; unreadable: boolean };
 
@@ -153,7 +150,7 @@ export async function twoFactorState(userId: string): Promise<TwoFactorState> {
   const [c] = enabled
     ? await db().select({ n: sql<number>`count(*)::int` }).from(schema.userBackupCodes).where(and(eq(schema.userBackupCodes.userId, userId), isNull(schema.userBackupCodes.usedAt)))
     : [{ n: 0 }];
-  return { enabled, enabledAt: r?.enabledAt ?? null, pending: !!r?.pendingCipher, backupLeft: Number(c?.n ?? 0), unreadable: enabled && !!r?.kid && r.kid !== kid() };
+  return { enabled, enabledAt: r?.enabledAt ?? null, pending: !!r?.pendingCipher, backupLeft: Number(c?.n ?? 0), unreadable: enabled && !!r?.kid && !canReadKid(r.kid) };
 }
 
 export class TwoFactorError extends Error {

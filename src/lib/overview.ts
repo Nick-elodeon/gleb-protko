@@ -5,6 +5,7 @@ import type { Business } from "./db/schema";
 import { TZ, ymd } from "./time";
 import { ORDER_STAGE_LABEL } from "./crm/constants";
 import { toCents } from "./money";
+import { dayAdd, systemTotals } from "./ads/repo";
 
 const n = sql<number>`count(*)::int`;
 
@@ -121,14 +122,14 @@ export async function kpis(biz: Business[], from: Date, to: Date) {
   };
   const fromDay = ymd(from), toDay = ymd(to);
   for (const b of biz) {
-    const [[leads], [won], [ads], rev] = await Promise.all([
+    const [[leads], [won], ads, rev] = await Promise.all([
       db().select({ n }).from(schema.deals).where(and(eq(schema.deals.business, b), gte(schema.deals.createdAt, from), lt(schema.deals.createdAt, to))),
       db().select({ n }).from(schema.deals).where(and(eq(schema.deals.business, b), eq(schema.deals.status, "won"), gte(schema.deals.closedAt, from), lt(schema.deals.closedAt, to))),
-      db().select({ s: sql<number>`coalesce(sum(${schema.adInsightsDaily.spend}),0)::float`, l: sql<number>`coalesce(sum(${schema.adInsightsDaily.leads}),0)::int` }).from(schema.adInsightsDaily)
-        .where(and(eq(schema.adInsightsDaily.business, b), gte(schema.adInsightsDaily.day, fromDay), lt(schema.adInsightsDaily.day, toDay))),
+      // реклама: единая точка чтения (`ads/repo`); период [fromDay, toDay), в repo границы включительные
+      systemTotals(fromDay, dayAdd(toDay, -1), b),
       bizRevenue(b, from, to),
     ]);
-    out[b].leads = leads.n; out[b].won = won.n; out[b].spend = ads.s; out[b].adLeads = ads.l;
+    out[b].leads = leads.n; out[b].won = won.n; out[b].spend = ads.spendCents / 100; out[b].adLeads = ads.leads;
     out[b].revenue = rev.cents / 100;
     if (b === "polar") { out.polar.visits = rev.visits; out.polar.firstVisits = rev.firstVisits; }
     else {

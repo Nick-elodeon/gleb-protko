@@ -1,4 +1,5 @@
 "use client";
+import { mediaUrl } from "@/lib/files/media-url";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
@@ -95,8 +96,8 @@ export function PostEditor(props: {
               <div className="text-sm font-bold">{post.status === "publishing" ? "Публикую в Instagram…" : post.format === "reel" ? "Слушаю речь… Монтирую… Почти готово" : "Пишу текст и собираю макет…"}</div>
             </div>
           )}
-          {images[active]?.kind === "image" && <img src={`/api/files/${images[active].key}`} alt="" className="h-full w-full object-cover" />}
-          {images[active]?.kind === "video" && <video key={images[active].key} src={`/api/files/${images[active].key}`} controls playsInline className="h-full w-full bg-black object-contain" />}
+          {images[active]?.kind === "image" && <img src={mediaUrl(images[active])} alt="" className="h-full w-full object-cover" />}
+          {images[active]?.kind === "video" && <video key={images[active].key} src={mediaUrl(images[active])} controls playsInline className="h-full w-full bg-black object-contain" />}
           {!images.length && !working && <div className="flex h-full items-center justify-center p-6 text-center text-sm text-white/70">Превью появится после генерации</div>}
         </div>
         {images.length > 1 && (
@@ -104,7 +105,7 @@ export function PostEditor(props: {
             {images.map((m, i) => (
               <button key={m.id} onClick={() => setActive(i)} aria-label={`Кадр ${i + 1}`}
                 className={clsx("h-14 w-10 overflow-hidden rounded-md border-2", i === active ? "border-primary" : "border-transparent opacity-70")}>
-                {m.kind === "image" ? <img src={`/api/files/${m.key}`} alt="" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center bg-ink text-white"><Icon name="reel" className="h-4 w-4" /></div>}
+                {m.kind === "image" ? <img src={mediaUrl(m, "thumb")} alt="" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center bg-ink text-white"><Icon name="reel" className="h-4 w-4" /></div>}
               </button>
             ))}
           </div>
@@ -199,7 +200,7 @@ export function PostEditor(props: {
                     {props.sources.filter((s) => s.kind !== "audio").map((s) => (
                       <button key={s.id} onClick={() => setFrames(frames.map((x, j) => (j === i ? { ...x, assetId: s.id } : x)))}
                         className={clsx("h-14 w-11 overflow-hidden rounded-md border-2", f.assetId === s.id ? "border-primary" : "border-transparent")}>
-                        {s.kind === "image" ? <img src={`/api/files/${s.key}`} alt="" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center bg-ink text-white"><Icon name="reel" className="h-4 w-4" /></div>}
+                        {s.kind === "image" ? <img src={mediaUrl(s, "thumb")} alt="" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center bg-ink text-white"><Icon name="reel" className="h-4 w-4" /></div>}
                       </button>
                     ))}
                   </div>
@@ -236,7 +237,7 @@ export function PostEditor(props: {
             <div className="h2">Файлы для ручной публикации</div>
             <div className="flex flex-wrap gap-2">
               {(props.outputs.length ? props.outputs : props.sources.filter((m) => m.kind !== "audio")).map((m, i) => (
-                <a key={m.id} href={`/api/files/${m.key}`} download className="btn-ghost min-h-[40px] text-sm"><Icon name="down" className="h-4 w-4" />{m.kind === "video" ? "Видео" : "Кадр"} {i + 1}</a>
+                <a key={m.id} href={mediaUrl(m, "original")} download className="btn-ghost min-h-[40px] text-sm"><Icon name="down" className="h-4 w-4" />{m.kind === "video" ? "Видео" : "Кадр"} {i + 1}</a>
               ))}
             </div>
             <p className="text-xs text-muted">Скачайте файлы, опубликуйте в Instagram вручную и отметьте пост ниже.</p>

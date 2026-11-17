@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, gte, lt, sql, desc, inArray } from "drizzle-orm";
+import { and, gte, lt, sql, desc } from "drizzle-orm";
 import clsx from "clsx";
 import { db, schema } from "@/lib/db";
 import { periodMetrics, delta, dailySeries } from "@/lib/metrics";
@@ -8,6 +8,9 @@ import { formatInTimeZone } from "date-fns-tz";
 import { Kpi, Bars, Empty, PageHeader } from "@/components/ui";
 import { NotConnected } from "@/components/ui/not-connected";
 import { getScope, scopeBiz } from "@/lib/scope";
+import { getSession } from "@/lib/auth";
+import { can } from "@/lib/auth/can";
+import { adsCampaigns, dayAdd } from "@/lib/ads/repo";
 import { slotLoad } from "@/lib/crm/bookings";
 import { dayRange } from "@/lib/crm/bookings";
 import { ymd } from "@/lib/time";
@@ -36,12 +39,11 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
   const [revPrev] = await db().select({ s: sql<string>`coalesce(sum(${schema.payments.amount}) filter (where ${schema.payments.voidedAt} is null),0)::text` }).from(schema.payments)
     .where(and(gte(schema.payments.paidAt, prevFrom), lt(schema.payments.paidAt, from), sql`${schema.payments.business} = ${"polar"}`));
   const load = await slotLoad(dayRange(ymd(new Date())).from, 7);
-  const campaigns = !st.metaAds ? [] : await db().select({
-    name: schema.adInsightsDaily.campaignName,
-    spend: sql<string>`sum(${schema.adInsightsDaily.spend})`, leads: sql<number>`sum(${schema.adInsightsDaily.leads} + ${schema.adInsightsDaily.messages})::int`,
-    clicks: sql<number>`sum(${schema.adInsightsDaily.clicks})::int`, impressions: sql<number>`sum(${schema.adInsightsDaily.impressions})::int`,
-  }).from(schema.adInsightsDaily).where(and(inArray(schema.adInsightsDaily.business, biz), gte(schema.adInsightsDaily.day, formatInTimeZone(from, env().TZ_BUSINESS, "yyyy-MM-dd")), lt(schema.adInsightsDaily.day, formatInTimeZone(now, env().TZ_BUSINESS, "yyyy-MM-dd"))))
-    .groupBy(schema.adInsightsDaily.campaignName).orderBy(desc(sql`sum(${schema.adInsightsDaily.spend})`)).limit(10);
+  // Кампании: единая точка чтения рекламы (`ads/repo`), права до запроса (расходы — `ads.read`), бизнесы только из сессии.
+  const session = await getSession();
+  const campaigns = !st.metaAds || !session || !can(session, "ads.read") ? [] : (await adsCampaigns({ biz: biz.filter((b) => session.businesses.includes(b)), unassigned: false },
+    formatInTimeZone(from, env().TZ_BUSINESS, "yyyy-MM-dd"), dayAdd(formatInTimeZone(now, env().TZ_BUSINESS, "yyyy-MM-dd"), -1), 10))
+    .map((c) => ({ name: c.name, spend: c.spendCents / 100, leads: c.leads, clicks: c.clicks, impressions: c.impressions }));
   const services = await db().select({ s: schema.bookings.serviceTitle, n: sql<number>`count(*)::int`, first: sql<number>`count(*) filter (where ${schema.bookings.isFirstVisit})::int` })
     .from(schema.bookings).where(and(gte(schema.bookings.startsAt, from), lt(schema.bookings.startsAt, now), sql`${schema.bookings.status} <> 'cancelled'`))
     .groupBy(schema.bookings.serviceTitle).orderBy(desc(sql`count(*)`)).limit(8);

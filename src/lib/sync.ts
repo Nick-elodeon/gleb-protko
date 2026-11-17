@@ -5,6 +5,7 @@ import { findOrCreateContact } from "./crm/service";
 import { recomputeContactStats } from "./crm/stats";
 import { env } from "./env";
 import { hashPersonal } from "./crypto";
+import { redactError } from "./integrations/redact";
 import * as ig from "./instagram";
 
 let fetchImpl: typeof fetch = (...a) => fetch(...a);
@@ -93,9 +94,15 @@ export async function syncMetaAds(days = 30) {
       limit: "500", access_token: token,
     });
     while (url) {
-      const res = await fetchImpl(url);
-      const data = (await res.json()) as { data?: AdRow[]; paging?: { next?: string }; error?: { message: string } };
-      if (!res.ok || data.error) throw new Error(`Meta Ads: ${data.error?.message ?? res.status}`);
+      // M0-2: the token travels in the URL (Graph API) — every error is scrubbed before it reaches a log or a column.
+      let data: { data?: AdRow[]; paging?: { next?: string }; error?: { message: string } };
+      try {
+        const res = await fetchImpl(url);
+        data = (await res.json()) as typeof data;
+        if (!res.ok || data.error) throw new Error(`${data.error?.message ?? res.status}`);
+      } catch (err) {
+        throw redactError(err, [token], "Meta Ads: ");
+      }
       for (const r of data.data ?? []) {
         const row = {
           id: `${r.date_start}:${r.campaign_id}`, day: r.date_start, campaignId: r.campaign_id, campaignName: r.campaign_name, business,

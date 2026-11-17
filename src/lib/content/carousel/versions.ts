@@ -2,6 +2,8 @@
  * Versions and local edits (rows 15, 16, 18, 19). Everything here is free: no `ai_runs` row, no provider call.
  * Editing slide N changes only slide N (the pictures of the others are reused); restore creates a NEW version (`revert`).
  */
+import { isPoolKey } from "@/lib/files/keys";
+import { materialOfAsset } from "@/lib/pool/gate";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
@@ -65,7 +67,11 @@ export async function setSlideBackground(postId: string, slide: number, assetId:
     if (!a || a.kind !== "image") throw new UserError("Нужен файл-картинка из библиотеки.", 400);
     // review-5b: only a picture of the content library (public, not deleted, C0–C2). A private attachment (`att/…`, health,
     // documents) must never become a public slide by its id.
-    if (a.deletedAt || a.visibility !== "public" || !["C0", "C1", "C2"].includes(a.dataClass)) throw new UserError("Эту картинку нельзя ставить на слайд: возьмите фото из медиатеки.", 400);
+    // M0-1: or a private pool material of this post's business (or «Общее»): the slide is rendered locally into a public `out/`
+    // file — the only public copy of a raw material is the published one.
+    const poolOk = isPoolKey(a.storageKey) && ["C0", "C1", "C2"].includes(a.dataClass)
+      && await materialOfAsset(a.id).then((m) => !!m && (m.business === null || m.business === post.business) && m.state !== "hold" && m.state !== "trashed");
+    if (a.deletedAt || (!poolOk && (a.visibility !== "public" || !["C0", "C1", "C2"].includes(a.dataClass)))) throw new UserError("Эту картинку нельзя ставить на слайд: возьмите фото из медиатеки.", 400);
   }
   const prev = await currentLayers(postId);
   const keep = Object.fromEntries((prev ?? []).map((l, i) => [i, { assetId: l.backgroundAssetId, origin: l.origin }]));

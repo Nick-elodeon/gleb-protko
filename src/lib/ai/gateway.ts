@@ -11,7 +11,8 @@
  *    there is no model call without a row;
  * 3. data policy, the same for every provider: C3/C4 keys and health words in what is sent → refused
  *    (`special_category`); `contacts.profile.no_ai` → refused; images go only as asset references and only assets with
- *    `visibility = public`, `data_class` C0/C1 (`asset_class`); for direct Gemini calls PII is masked here
+ *    `visibility = public`, `data_class` C0/C1 (`asset_class`); inline image bytes (Anthropic) must name their asset and pass
+ *    the same check or the pool gate `aiMayDescribe` (M0-1); for direct Gemini calls PII is masked here
  *    (`runAgent` masks its own context before it calls the gateway);
  * 4. untrusted mode: the system prompt gets the `<untrusted>` rule and the only allowed tool is the forced output tool;
  * 5. timeout, usage, units and cost are written to the same row. For images `ai_runs.input` holds the prompt hash and
@@ -21,6 +22,7 @@ import { createHash } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { AgentModelTier, AiModality, AiUnits, Business } from "../db/schema";
+import { aiMayShowAsset } from "../pool/gate";
 import { modelClient, type AiMessage, type AiMessageParam, type AiTool, type AiCreateParams } from "./client";
 import { geminiClient, type GeminiPart, type GeminiRequest, type GeminiResponse } from "./gemini-client";
 import { getAiConfig, resolveProviderKey, agentSetting, spentCents, rigaStarts, DEFAULT_CONFIG, type DbReader } from "./config";
@@ -147,7 +149,29 @@ export type GatewayCall = {
   feature?: string;
   /** Images as asset references (checked: public, C0/C1). Appended to the first user message. */
   imageAssetIds?: string[];
+  /**
+   * M0-1: the asset id of EVERY inline image block in `messages`, in order. The gateway checks each one like `imageAssetIds`
+   * (pool material → `aiMayDescribe`; other assets → public C0/C1). An inline image without a declared asset is refused
+   * (`asset_class`) unless the agent is in `INLINE_IMAGE_AGENTS`.
+   */
+  inlineImageAssetIds?: string[];
 };
+
+/**
+ * Agents allowed to send inline images without a checked asset (allowlist of A.0-1). Each entry must carry its own explicit,
+ * per-call human decision: `receipt_reader` parses only with `consent: true` + `attest: true` («only a receipt: no people,
+ * no health») from the person who pressed the button (wave 5C). Everything else must declare `inlineImageAssetIds`.
+ */
+export const INLINE_IMAGE_AGENTS: ReadonlySet<string> = new Set<string>(["receipt_reader"]);
+
+/** Every inline image is declared and each declared asset may be shown to a model. */
+async function inlineImagesAllowed(agentKey: string, ids: string[] | undefined, count: number): Promise<boolean> {
+  if (!count) return true;
+  if (INLINE_IMAGE_AGENTS.has(agentKey)) return true;
+  if (!ids || ids.length !== count) return false;
+  for (const id of ids) if (!(await aiMayShowAsset(id))) return false;
+  return true;
+}
 
 export type GatewayResult = { message: AiMessage; aiRunId: string; costCents: number; model: string; provider: Provider };
 
@@ -360,6 +384,8 @@ export async function callModel(c: GatewayCall): Promise<GatewayResult> {
     if (textBlocked([sys, text, c.logInput])) throw new AiUnavailable("special_category", await logRefusal(meta, "special_category"));
   }
   if (await hasNoAiContact(c.contactIds)) throw new AiUnavailable("no_ai_contact", await logRefusal(meta, "no_ai_contact"));
+  // M0-1: inline images (bytes in the messages) are checked like asset references — no class, no call.
+  if (!(await inlineImagesAllowed(c.agentKey, c.inlineImageAssetIds, images))) throw new AiUnavailable("asset_class", await logRefusal(meta, "asset_class"));
   let loaded: LoadedImage[] = [];
   if (refImages.length) {
     const li = await loadAiImages(refImages);

@@ -4,11 +4,10 @@
  * from ENCRYPTION_KEY / AUTH_SECRET) plus a `kid` fingerprint; it never leaves the server. `ANTHROPIC_API_KEY` in the
  * environment still works as a fallback (servers configured before wave 3).
  */
-import { createHash } from "node:crypto";
 import { eq, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { AgentSetting, AiConfig } from "../db/schema";
-import { encrypt, decrypt } from "../crypto";
+import { encrypt, decrypt, currentKid, canReadKid } from "../crypto";
 import { env } from "../env";
 import { withTx, mutate, type Actor } from "../mutate";
 import { resetModelClient } from "./client";
@@ -22,11 +21,8 @@ export const DEFAULT_CONFIG: Omit<AiConfig, "updatedAt"> & { updatedAt: Date | n
   maxImagesPerPost: 4, maxImagesPerDay: 20, maxVoicePerHour: 20,
 };
 
-/** Fingerprint of the encryption key (not of the API key). */
-export function currentKid(): string {
-  const raw = env().ENCRYPTION_KEY ?? env().AUTH_SECRET;
-  return `k1:${createHash("sha256").update(`kid:${raw}`).digest("hex").slice(0, 8)}`;
-}
+/** Kid of the encryption key that writes (keyring, src/lib/crypto.ts); not of the API key. */
+export { currentKid };
 
 /** A connection to read with: `db()` or an open transaction (review 5A: reads inside the budget lock must use the tx). */
 export type DbReader = Pick<ReturnType<typeof db>, "select">;
@@ -44,7 +40,7 @@ export async function resolveApiKey(cfg?: typeof DEFAULT_CONFIG): Promise<KeySta
   const c = cfg ?? (await getAiConfig());
   if (c.keyCipher) {
     try {
-      if (c.keyKid && c.keyKid !== currentKid()) throw new Error("kid");
+      if (!canReadKid(c.keyKid)) throw new Error("kid");
       return { key: decrypt(c.keyCipher), source: "settings", unreadable: false };
     } catch {
       const e = env().ANTHROPIC_API_KEY;
@@ -88,7 +84,7 @@ export async function resolveProviderKey(provider: Provider, cfg?: typeof DEFAUL
   const e = env().GEMINI_API_KEY;
   if (c.geminiKeyCipher) {
     try {
-      if (c.geminiKeyKid && c.geminiKeyKid !== currentKid()) throw new Error("kid");
+      if (!canReadKid(c.geminiKeyKid)) throw new Error("kid");
       return { key: decrypt(c.geminiKeyCipher), source: "settings", unreadable: false };
     } catch {
       return { key: e ?? null, source: e ? "env" : null, unreadable: true };

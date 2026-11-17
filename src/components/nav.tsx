@@ -392,7 +392,7 @@ const BAR_ITEMS: Record<NavItemId | "camera", Omit<MobileItem, "id">> = {
   orders: { href: "/orders", label: "Заказы", icon: "order", badge: "orders", tone: "ink" },
   bookings: { href: "/bookings", label: "Записи", icon: "drop" },
   money: { href: "/finance", label: "Деньги", icon: "euro" },
-  marketing: { href: "/content", label: "Маркетинг", icon: "megaphone", badge: "approvals", tone: "ink", match: ["/content", "/campaigns", "/ads"] },
+  marketing: { href: "/marketing", label: "Маркетинг", icon: "megaphone", badge: "approvals", tone: "ink", match: ["/marketing", "/content", "/campaigns", "/ads"] },
   lab: { href: "/lab", label: "Лаборатория", icon: "flask" },
   autopilot: { href: "/autopilot", label: "Автопилот", icon: "autopilot" },
   settings: { href: "/settings", label: "Настройки", icon: "gear" },

@@ -25,7 +25,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Sidebar scope={scope} counts={c} user={session.name || "Выйти"} allowed={allowed} />
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar scope={scope} />
-          <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-4 pb-24 pt-6 outline-none md:px-8 lg:pb-10"><SectionTabsAuto scope={scope} />{children}</main>
+          <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-4 pb-24 pt-6 outline-none md:px-8 lg:pb-10"><SectionTabsAuto scope={scope} features={session.features} />{children}</main>
         </div>
         <MobileNav counts={c} scope={scope} allowed={allowed} bar={bar} />
         <KbdHelp />

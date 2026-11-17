@@ -45,20 +45,8 @@ export class PublishFailure extends Error {
   }
 }
 
-/** Raised by the Meta HTTP layer: the network answered with an error body. */
-export class MetaApiError extends Error {
-  constructor(message: string, public status: number, public code?: number, public subcode?: number, public transient = false) {
-    super(message);
-    this.name = "MetaApiError";
-  }
-}
-/** The request did not complete (timeout, reset, unreadable body): the outcome of a write is unknown. */
-export class MetaNetworkError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "MetaNetworkError";
-  }
-}
+/** Errors of the Meta HTTP layer live in the shared integrations layer (M0-2); same classes, re-exported. */
+export { MetaApiError, MetaNetworkError } from "@/lib/integrations/http";
 
 export type PublishHooks = {
   /** Remote ids already published by an earlier attempt (resume). */

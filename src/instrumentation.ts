@@ -12,6 +12,10 @@ export async function register() {
       console.error(`[start] ${problem}`);
       process.exit(1);
     }
+    // M0-2: secrets encrypted with AUTH_SECRET in production — a loud warning (not fatal until ENCRYPTION_KEYS is set in Railway).
+    const { encryptionStartProblem } = await import("./lib/crypto");
+    const enc = process.env.NEXT_PHASE !== "phase-production-build" ? encryptionStartProblem() : null;
+    if (enc) console.error(`[start] ВНИМАНИЕ: ${enc}`);
     const { registerRules } = await import("./lib/crm/rules");
     registerRules();
   }

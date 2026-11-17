@@ -7,6 +7,7 @@ import { DEFAULT_BRAND, HOMESTORY_BRAND } from "./brand-defaults";
 import { generatePost, fallbackGenerated, aiReady } from "./ai";
 import { renderFrame } from "./render";
 import { processReel, frameFromBuffer } from "./video";
+import { aiMayShowAsset } from "./pool/gate";
 import { getAssets, assetBuffer, getAsset } from "./assets";
 import { newKey, putObject } from "./storage";
 import * as tgm from "./telegram";
@@ -102,8 +103,10 @@ export async function runGenerate(postId: string, instruction?: string | null) {
   try {
     const brand = await getBrand(post.business);
     const assets = await getAssets(post.sourceAssetIds);
-    const imgs = assets.filter((a) => a.kind === "image").slice(0, 2);
-    const images = await Promise.all(imgs.map((a) => assetBuffer(a)));
+    // M0-1: only photos the pool gate / library rule lets through are shown to the model (people, unchecked, C2 → text only).
+    const imgs: typeof assets = [];
+    for (const a of assets.filter((x) => x.kind === "image")) if (imgs.length < 2 && await aiMayShowAsset(a.id)) imgs.push(a);
+    const images = await Promise.all(imgs.map(async (a) => ({ assetId: a.id, data: await assetBuffer(a) })));
     const assetMeta = assets.map((a, i) => ({ index: i, kind: a.kind, description: a.description, transcript: a.transcript }));
     const ai = await aiReady();
     const g = !ai

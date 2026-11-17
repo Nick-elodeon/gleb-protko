@@ -87,7 +87,7 @@ describe("Навигация", () => {
   });
   it("меню: порядок и URL не переименованы", () => {
     expect(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.label))).toEqual(["Сегодня", "Решения", "Переписка", "Задачи", "Клиенты", "Заказы", "Записи", "Деньги", "Маркетинг", "Лаборатория", "Автопилот"]);
-    expect(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.href))).toEqual(["/", "/decisions", "/inbox", "/tasks", "/crm/contacts", "/orders", "/bookings", "/finance", "/content", "/lab", "/autopilot"]);
+    expect(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.href))).toEqual(["/", "/decisions", "/inbox", "/tasks", "/crm/contacts", "/orders", "/bookings", "/finance", "/marketing", "/lab", "/autopilot"]);
   });
   it("карточки скрывают нижнюю навигацию, списки и формы — нет", () => {
     for (const p of ["/orders/abc", "/crm/contacts/1", "/crm/deals/9", "/tasks/214", "/inbox/5", "/orders/abc/quote"]) expect(isCardPath(p)).toBe(true);

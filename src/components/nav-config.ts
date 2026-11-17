@@ -34,7 +34,7 @@ export const NAV_GROUPS: { title: string; items: (NavItem & { id: NavItemId })[]
     { id: "orders", href: "/orders", label: "Заказы", icon: "order", badge: "orders", only: "homestory" },
     { id: "bookings", href: "/bookings", label: "Записи", icon: "drop", only: "polar" },
     { id: "money", href: "/finance", label: "Деньги", icon: "euro" },
-    { id: "marketing", href: "/content", label: "Маркетинг", icon: "megaphone", badge: "approvals", match: ["/content", "/campaigns", "/ads", "/feedback"] },
+    { id: "marketing", href: "/marketing", label: "Маркетинг", icon: "megaphone", badge: "approvals", match: ["/marketing", "/content", "/campaigns", "/ads", "/feedback"] },
     { id: "lab", href: "/lab", label: "Лаборатория", icon: "flask" },
   ] },
   { title: "Система", items: [
@@ -51,7 +51,7 @@ export function isCardPath(path: string): boolean {
 }
 
 /** Вкладки разделов поверх существующих URL (0B.5). Панель рисуется, только если путь — одна из страниц `show`. */
-export type Section = { id: string; label: string; tabs: SectionTab[]; show: string[]; only?: Biz };
+export type Section = { id: string; label: string; tabs: SectionTab[]; show: string[]; /** Страницы с этим префиксом тоже показывают панель (M0-3: `/marketing/**`, `/ads/**`). */ showPrefix?: string[]; only?: Biz };
 export const SECTIONS: Section[] = [
   { id: "clients", label: "Клиенты", tabs: [{ href: "/crm/contacts", label: "Люди" }, { href: "/crm/deals", label: "Сделки" }], show: ["/crm/contacts", "/crm/deals"] },
   { id: "orders", label: "Заказы", only: "homestory", tabs: [{ href: "/orders", label: "Доска" }, { href: "/orders/day", label: "Выезды" }], show: ["/orders", "/orders/day"] },
@@ -60,12 +60,19 @@ export const SECTIONS: Section[] = [
     // wave 6B
     { href: "/finance/report", label: "Отчёт", match: ["/finance/report"] }, { href: "/finance/close", label: "Закрытие месяца", match: ["/finance/close"] }], show: ["/finance", "/finance/invoices", "/finance/expenses", "/finance/bank", "/finance/report", "/finance/close"] },
   { id: "marketing", label: "Маркетинг", tabs: [
-    { href: "/content", label: "Контент", match: ["/content"] }, { href: "/campaigns", label: "Рассылки", match: ["/campaigns"] }, { href: "/ads", label: "Реклама", match: ["/ads"] },
+    // M0-3 (12-ux-screens §1.1): Обзор · Контент · Реклама · Ассистент · Конкуренты · Защита · Рассылки · Отзывы. Новые экраны — за флагами.
+    { href: "/marketing", label: "Обзор", match: ["/marketing"] },
+    { href: "/content", label: "Контент", match: ["/content"] },
+    { href: "/ads", label: "Реклама", match: ["/ads"] },
+    { href: "/marketing/assistant", label: "Ассистент", flag: "marketing.assistant" },
+    { href: "/marketing/competitors", label: "Конкуренты", flag: "ads.competitors" },
+    { href: "/marketing/protect", label: "Защита", flag: "ads.protection" },
+    { href: "/campaigns", label: "Рассылки", match: ["/campaigns"] },
     { href: "/feedback", label: "Отзывы", match: ["/feedback"] },
-  ], show: ["/content", "/content/calendar", "/content/approvals", "/content/posts", "/campaigns", "/ads", "/feedback"] },
+  ], show: ["/content", "/content/calendar", "/content/approvals", "/content/posts", "/campaigns", "/ads", "/feedback", "/marketing"], showPrefix: ["/marketing/", "/ads/"] },
 ];
 export function sectionFor(path: string): Section | null {
-  const s = SECTIONS.find((x) => x.show.includes(path));
+  const s = SECTIONS.find((x) => x.show.includes(path) || x.showPrefix?.some((p) => path.startsWith(p)));
   return s && s.tabs.length > 1 ? s : null; // одна вкладка — не вкладки
 }
 
@@ -146,6 +153,9 @@ export const ADS_TABS: FlaggedTab[] = [
   { href: "/ads/ads", label: "Объявления", flag: "ads.analysis" },
   { href: "/ads/analysis", label: "Анализ", flag: "ads.analysis" },
   { href: "/ads/history", label: "История", flag: "ads.analysis" },
+  // M0-3: кабинеты (экраны за флагами, по умолчанию выключены); вторая строка «Meta · Google · Анализ · История» (12-ux-screens §1.1)
+  { href: "/ads/meta", label: "Meta", flag: "ads.meta" },
+  { href: "/ads/google", label: "Google", flag: "ads.google" },
 ];
 export const visibleTabs = (tabs: FlaggedTab[], features: Record<string, boolean> | undefined): FlaggedTab[] =>
   tabs.filter((t) => !t.flag || features?.[t.flag] === true);

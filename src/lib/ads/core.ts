@@ -1,6 +1,6 @@
 /**
  * Реклама: чистая часть (без базы, сети и времени «сейчас»). Формулы и пороги — из `@/lib/content-core/ads-insights`
- * (SA: мин. расход 30, ≥3 результатов, частота ≥4). Здесь: строки `ads_ad_daily` → показатели, вердикты по-русски,
+ * (SA: мин. расход 30, ≥3 результатов, частота ≥4). Здесь: строки `ads_daily_v` (через `ads/repo`) → показатели, вердикты по-русски,
  * правила-фолбэк анализа (только гипотезы с окнами сравнения), до/после для журнала действий.
  *
  * У Polar и HomeStory цель рекламы — заявки и переписки, а не покупки в пикселе. Если покупок нет нигде, а заявки есть,
@@ -14,7 +14,7 @@ import {
 export { MIN_SPEND, MIN_PURCHASES, HIGH_FREQUENCY, qualifies, rankAds, judge, friendlyAdName };
 export type { AdLike, CampaignLike, InsightLike, Verdict, VerdictReason, InsightAction };
 
-/** Строка суточных данных по объявлению (как в `ads_ad_daily`). Деньги — в центах. */
+/** Строка суточных данных по объявлению (как в `ads_daily_v`). Деньги — в центах. */
 export type DailyRow = {
   date: string; campaignId: string; campaignName?: string | null; adsetId?: string | null; adId: string; adName?: string | null; creativeName?: string | null;
   spendCents: number; impressions: number; reach?: number | null; clicks: number; purchases: number; purchaseValueCents: number; leads: number; frequency?: number | null;

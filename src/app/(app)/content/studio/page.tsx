@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, like, ne, notInArray, or } from "drizzle-orm";
 import { MEDIA_KINDS, type MediaKind } from "@/lib/db/schema";
 import { db, schema } from "@/lib/db";
 import { Studio } from "./studio";
@@ -10,13 +10,31 @@ import { loadFeatureFlags } from "@/lib/auth/flags";
 import { STYLE_PRESETS, STYLE_PRESET_IDS } from "@/lib/content-core";
 import { brandReadinessOf } from "@/lib/content/carousel/brand";
 import { isGeminiImageReady } from "@/lib/content/carousel/images";
+import { getSession } from "@/lib/auth";
+import { can } from "@/lib/auth/can";
 
 export const dynamic = "force-dynamic";
 
 export default async function InboxPage({ searchParams }: { searchParams: Promise<{ idea?: string; new?: string; at?: string; format?: string; preset?: string }> }) {
   const sp = await searchParams;
   const scope = await getScope();
-  const assets = await db().select().from(schema.assets).where(and(ne(schema.assets.source, "render"), eq(schema.assets.visibility, "public"), inArray(schema.assets.kind, [...MEDIA_KINDS]))).orderBy(desc(schema.assets.createdAt)).limit(60);
+  const session = await getSession();
+  const A = schema.assets, M = schema.materialItems;
+  // M0-1: new uploads are private pool materials (thumbs through /api/pool, scoped by the user's businesses; «Общее» for all);
+  // older public library uploads stay as they were (their /api/files links keep working).
+  const pool = session && can(session, "pool.read") ? await db().select({ a: A, m: M }).from(M).innerJoin(A, eq(A.id, M.assetId))
+    .where(and(isNull(M.deletedAt), isNull(A.deletedAt), like(A.storageKey, "pool/%"), notInArray(M.state, ["trashed", "archived"]), inArray(A.kind, [...MEDIA_KINDS]),
+      or(isNull(M.business), inArray(M.business, session.businesses))))
+    .orderBy(desc(M.createdAt)).limit(60) : [];
+  const legacy = await db().select().from(A).where(and(ne(A.source, "render"), eq(A.visibility, "public"), inArray(A.kind, [...MEDIA_KINDS]), isNull(A.deletedAt))).orderBy(desc(A.createdAt)).limit(60);
+  const assets = [
+    // A video gets its poster from the worker; until then the tile shows only the «▶ видео» badge (no original in the grid).
+    ...pool.map(({ a, m }) => {
+      const noPoster = a.kind !== "image" && !a.thumbKey;
+      return { ...a, thumb: noPoster ? null : `/api/pool/${m.id}/thumb`, src: noPoster ? "" : `/api/pool/${m.id}/preview` };
+    }),
+    ...legacy.map((a) => ({ ...a, thumb: null as string | null, src: `/api/files/${a.storageKey}` })),
+  ].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime()).slice(0, 60);
   const ideas = await db().select().from(schema.contentIdeas).where(eq(schema.contentIdeas.used, false)).orderBy(schema.contentIdeas.createdAt).limit(40);
   const idea = sp.idea ? ideas.find((i) => i.id === sp.idea) ?? null : null;
   let at: string | null = null;
@@ -43,7 +61,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         slot={at || format ? { at, format } : null}
         initialPreset={preset}
         defaultBusiness={scope === "homestory" ? "homestory" : "polar"}
-        assets={assets.map((a) => ({ id: a.id, kind: a.kind as MediaKind, key: a.storageKey, description: a.description, transcript: a.transcript, durationSec: a.durationSec, source: a.source, createdAt: a.createdAt.toISOString() }))}
+        assets={assets.map((a) => ({ id: a.id, kind: a.kind as MediaKind, key: a.storageKey, thumb: a.thumb, src: a.src, description: a.description, transcript: a.transcript, durationSec: a.durationSec, source: a.source, createdAt: a.createdAt.toISOString() }))}
         ideas={ideas.map((i) => ({ id: i.id, title: i.title, format: i.format, hook: i.hook, cta: i.cta, pillar: i.pillar }))}
         initialIdea={idea ? { id: idea.id, title: idea.title, format: idea.format, hook: idea.hook, cta: idea.cta, pillar: idea.pillar } : null}
       />

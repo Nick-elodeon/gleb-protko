@@ -1,0 +1,93 @@
+/**
+ * Serving raw pool materials (M0-1, MARKETING-PLAN A.0-2): `/api/pool/[id]/(thumb|preview|original)`.
+ *
+ * - no session → 401; unknown id, deleted, not a `pool/…` key, another business → 404 (existence is not revealed);
+ * - `pool.read` on the material's business (null business = «Общее»: everyone with the right);
+ * - the original (and the video, which has no separate preview until the 720p proxy of M1) of a material with people or
+ *   unchecked people is C2: a viewer gets 403, everyone else is audited (`read_original`, who and when);
+ * - S3: the original is a redirect to a 5-minute presigned URL; previews are streamed. Always `private, no-store`.
+ *
+ * `[id]` is the material id or the asset id of its file (UI that only knows the asset of a post source uses the latter).
+ */
+import { and, eq, isNull, or } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import type { Session } from "@/lib/auth";
+import { can } from "@/lib/auth/can";
+import { env } from "@/lib/env";
+import { getObject, putObject, signedGetUrl } from "@/lib/storage";
+import { isPoolKey, poolThumbKey } from "@/lib/files/keys";
+import { mutate, userActor, withTx } from "@/lib/mutate";
+import { makePoolPreview, makePoolThumb } from "./media";
+
+export const POOL_VARIANTS = ["thumb", "preview", "original"] as const;
+export type PoolVariant = (typeof POOL_VARIANTS)[number];
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const TYPES: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", mp4: "video/mp4", mov: "video/quicktime", m4v: "video/mp4", webm: "video/webm", ogg: "audio/ogg", oga: "audio/ogg", mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav" };
+
+const jsonError = (status: number, error: string) =>
+  new Response(JSON.stringify({ error }), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+const notFound = () => jsonError(404, "Файл не найден");
+
+function headers(contentType: string, length: number, name: string): Record<string, string> {
+  return {
+    "content-type": contentType, "content-length": String(length), "cache-control": "private, no-store",
+    "x-content-type-options": "nosniff", "content-disposition": `inline; filename="${name}"`, "content-security-policy": "default-src 'none'; sandbox",
+  };
+}
+
+export async function servePoolFile(session: Session | null, id: string, variant: string): Promise<Response> {
+  if (!session) return jsonError(401, "Нужно войти");
+  if (!UUID.test(id) || !(POOL_VARIANTS as readonly string[]).includes(variant)) return notFound();
+  const M = schema.materialItems, A = schema.assets;
+  const rows = await db().select({ m: M, a: A }).from(M).innerJoin(A, eq(A.id, M.assetId))
+    .where(and(or(eq(M.id, id), eq(M.assetId, id)), isNull(M.deletedAt), isNull(A.deletedAt))).limit(2);
+  const hit = rows.find((r) => r.m.id === id) ?? rows[0];
+  if (!hit || !isPoolKey(hit.a.storageKey)) return notFound();
+  const { m, a } = hit;
+  if (!can(session, "pool.read", { type: "material", business: m.business })) return notFound();
+
+  const withPeople = m.peopleState !== "none";
+  const isOriginalBytes = variant === "original" || (variant === "preview" && a.kind !== "image");
+  if (isOriginalBytes && withPeople && !can(session, "pool.read", { type: "material", business: m.business, dataClass: "C2" })) {
+    return jsonError(403, "Оригинал материала с людьми доступен только сотрудникам с правом работы с материалами.");
+  }
+
+  try {
+    if (variant === "thumb") {
+      let key = a.thumbKey && isPoolKey(a.thumbKey) ? a.thumbKey : null;
+      if (!key && a.kind === "image") {
+        // Materials stored before their preview existed: make it once (local, private like the original).
+        const t = await makePoolThumb(await getObject(a.storageKey));
+        if (!t) return notFound();
+        key = poolThumbKey(a.storageKey);
+        await putObject(key, t, "image/jpeg");
+        await db().update(A).set({ thumbKey: key }).where(eq(A.id, a.id));
+      }
+      if (!key) return notFound();
+      const buf = await getObject(key);
+      return new Response(new Uint8Array(buf), { headers: headers("image/jpeg", buf.length, "thumb.jpg") });
+    }
+    if (variant === "preview" && a.kind === "image") {
+      const buf = await makePoolPreview(await getObject(a.storageKey));
+      return new Response(new Uint8Array(buf), { headers: headers("image/jpeg", buf.length, "preview.jpg") });
+    }
+    // Original bytes (and the video / voice preview).
+    if (withPeople) {
+      await withTx((tx) => mutate(tx, {
+        entityType: "material", entityId: m.id, action: "read_original", actor: userActor(session.userId),
+        changes: { variant: [null, variant], people_state: [null, m.peopleState] },
+      }));
+    }
+    const ext = a.storageKey.split(".").pop() ?? "";
+    const type = TYPES[ext] ?? a.mime ?? "application/octet-stream";
+    if (env().STORAGE_DRIVER === "s3") {
+      const url = await signedGetUrl(a.storageKey, { seconds: 300, disposition: `inline; filename="original.${ext}"`, contentType: type });
+      return new Response(null, { status: 302, headers: { location: url, "cache-control": "private, no-store" } });
+    }
+    const buf = await getObject(a.storageKey);
+    return new Response(new Uint8Array(buf), { headers: headers(type, buf.length, `original.${ext}`) });
+  } catch {
+    return notFound();
+  }
+}

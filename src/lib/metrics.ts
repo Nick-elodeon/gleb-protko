@@ -2,6 +2,7 @@ import { and, gte, lt, sql, desc, eq } from "drizzle-orm";
 import { db, schema } from "./db";
 import { formatInTimeZone } from "date-fns-tz";
 import { env } from "./env";
+import { dayAdd, systemTotals, systemSpendByDay } from "./ads/repo";
 
 /** Calendar day in the business timezone (Europe/Riga), not UTC. */
 const bizDay = (d: Date) => formatInTimeZone(d, env().TZ_BUSINESS, "yyyy-MM-dd");
@@ -31,12 +32,8 @@ export async function periodMetrics(from: Date, to: Date): Promise<PeriodMetrics
     revenue: sql<string>`coalesce(sum(${schema.bookings.amount}) filter (where ${schema.bookings.status} in ('attended','booked')),0)`,
   }).from(schema.bookings).where(and(gte(schema.bookings.startsAt, from), lt(schema.bookings.startsAt, to)));
 
-  const [a] = await d.select({
-    spend: sql<string>`coalesce(sum(${schema.adInsightsDaily.spend}),0)`,
-    leads: sql<number>`coalesce(sum(${schema.adInsightsDaily.leads} + ${schema.adInsightsDaily.messages}),0)`,
-    clicks: sql<number>`coalesce(sum(${schema.adInsightsDaily.clicks}),0)`,
-    impressions: sql<number>`coalesce(sum(${schema.adInsightsDaily.impressions}),0)`,
-  }).from(schema.adInsightsDaily).where(and(gte(schema.adInsightsDaily.day, fromDay), lt(schema.adInsightsDaily.day, toDay)));
+  // Реклама: единая точка чтения (`ads/repo`, представление `ads_daily_v`); период [fromDay, toDay), в repo границы включительные.
+  const a = await systemTotals(fromDay, dayAdd(toDay, -1));
 
   const pub = await d.select({ format: schema.posts.format, c: sql<number>`count(*)` }).from(schema.posts)
     .where(and(eq(schema.posts.status, "published"), gte(schema.posts.publishedAt, from), lt(schema.posts.publishedAt, to)))
@@ -67,11 +64,11 @@ export async function periodMetrics(from: Date, to: Date): Promise<PeriodMetrics
   const fol = await d.select().from(schema.accountDaily)
     .where(and(gte(schema.accountDaily.day, fromDay), lt(schema.accountDaily.day, toDay))).orderBy(schema.accountDaily.day);
 
-  const spend = n(a?.spend), leads = n(a?.leads), first = n(b?.first);
+  const spend = a.spendCents / 100, leads = a.leads, first = n(b?.first);
   return {
     from: fromDay, to: toDay,
     bookings: n(b?.total), attended: n(b?.attended), firstVisits: first, noShows: n(b?.noShow), cancelled: n(b?.cancelled), revenue: n(b?.revenue),
-    adSpend: spend, adLeads: leads, adClicks: n(a?.clicks), adImpressions: n(a?.impressions),
+    adSpend: spend, adLeads: leads, adClicks: a.clicks, adImpressions: a.impressions,
     cpl: leads ? +(spend / leads).toFixed(2) : null, costPerFirstVisit: first && spend ? +(spend / first).toFixed(2) : null,
     published: Object.fromEntries(pub.map((p) => [p.format, n(p.c)])),
     views: n(m?.views), reach: n(m?.reach), saves: n(m?.saves), shares: n(m?.shares), interactions: n(m?.interactions),
@@ -92,8 +89,8 @@ export async function dailySeries(from: Date, to: Date) {
     with days as (select generate_series(${bizDay(from)}::date, (${bizDay(to)}::date - 1), interval '1 day')::date as d)
     select to_char(days.d,'YYYY-MM-DD') as day,
       (select count(*) from bookings where starts_at::date = days.d and status <> 'cancelled')::int as bookings,
-      (select coalesce(sum(spend),0) from ad_insights_daily where day = days.d)::float as spend,
       (select coalesce(sum(views),0) from media_insights where posted_at::date = days.d)::int as views
     from days order by days.d`);
-  return rows as unknown as { day: string; bookings: number; spend: number; views: number }[];
+  const spend = new Map((await systemSpendByDay(bizDay(from), dayAdd(bizDay(to), -1))).map((x) => [x.day, x.spendCents / 100]));
+  return (rows as unknown as { day: string; bookings: number; views: number }[]).map((r) => ({ ...r, spend: spend.get(r.day) ?? 0 }));
 }

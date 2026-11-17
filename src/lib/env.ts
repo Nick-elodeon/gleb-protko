@@ -12,6 +12,10 @@ const schema = z.object({
   AUTH_SECRET: z.string().min(16).default("dev-secret-change-me-please-32chars"),
   /** 32-byte key (hex or base64) used to encrypt third-party tokens at rest. */
   ENCRYPTION_KEY: z.string().optional(),
+  /** Keyring (M0-2): "k2:<base64 32 bytes>,k3:<base64>"; the current kid writes, all kids (and the legacy key) read. */
+  ENCRYPTION_KEYS: z.string().optional(),
+  /** Kid from ENCRYPTION_KEYS that encrypts new secrets (default: the last one). */
+  ENCRYPTION_KEY_CURRENT: z.string().optional(),
   TZ_BUSINESS: z.string().default("Europe/Riga"),
 
   // AI

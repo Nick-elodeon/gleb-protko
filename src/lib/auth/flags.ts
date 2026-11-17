@@ -69,7 +69,33 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   "money.reports": true,
   /** «Деньги → Закрытие месяца»: checklist, approval, frozen periods, the worker reminder. Off: nothing is ever frozen by the screen. */
   "money.close": true,
+  // ---- M0-3 «Маркетинг v2» (MARKETING-PLAN §2.1, §7). Only the frame is ON: the menu item → /marketing, the «Обзор» (summary on CSV data)
+  // and the goals form. Every new screen is OFF until the owner switches it on.
+  /** Marketing v2 frame: menu → /marketing, «Обзор», «Цели». */
+  "marketing.v2": true,
+  /** Material pool (`/content/pool`) and studio step 1. */
+  "marketing.pool": false,
+  /** «Ассистент»: cards, chat, decision journal. */
+  "marketing.assistant": false,
+  /** Ads → Meta cabinet screen. */
+  "ads.meta": false,
+  /** Ads → Google cabinet screen. */
+  "ads.google": false,
+  /** Keywords and search terms. */
+  "ads.keywords": false,
+  /** «Конкуренты». */
+  "ads.competitors": false,
+  /** «Защита» бюджета. */
+  "ads.protection": false,
+  /** Funnel (money path to payment). */
+  "ads.funnel": false,
+  /** SMM may see creative analytics (CTR, hook, frequency) without money. */
+  "ads.smm_creative": false,
 };
+
+/** Marketing v2 flags (M0-3) — for the owner's switch list and tests. `marketing.v2` is the only one ON by default. */
+export const MARKETING_FLAGS = ["marketing.v2", "marketing.pool", "marketing.assistant"] as const;
+export const ADS_FLAGS = ["ads.meta", "ads.google", "ads.keywords", "ads.competitors", "ads.protection", "ads.funnel", "ads.smm_creative"] as const;
 
 /** Wave 5 «messaging agents» flags — for the owner's switch list and tests. */
 export const MESSAGING_FLAGS = ["ai.inbound_triage", "ai.quote_drafter", "ai.measure_parser", "ai.thread_summary", "ai.profile_extractor"] as const;

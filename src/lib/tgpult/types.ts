@@ -2,6 +2,8 @@
 export type TgFile = { file_id: string; file_size?: number; mime_type?: string; file_name?: string };
 export type TgMessage = {
   message_id: number; chat: { id: number }; from?: { first_name?: string };
+  /** Unix seconds (Telegram always sends it; optional here for hand-made test updates). */
+  date?: number;
   /** A reply to a bot message: a reply to a notification becomes a comment (1C.4). */
   reply_to_message?: { message_id: number };
   text?: string; caption?: string; media_group_id?: string;

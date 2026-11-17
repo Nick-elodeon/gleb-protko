@@ -227,7 +227,11 @@ export async function handleUpdate(u: TgUpdate) {
       }
       try {
         const { buf } = await tgm.downloadFile(md.file.file_id);
-        const a = await ingestBuffer({ buf, mime: md.mime, name: md.name, source: "telegram", userId: user?.id });
+        // M0-1: a private pool material; the business is known only when the sender works for one business.
+        const a = await ingestBuffer({
+          buf, mime: md.mime, name: md.name, source: "telegram", userId: user?.id,
+          business: user?.businesses?.length === 1 ? user.businesses[0] : null, capturedAt: m.date ? new Date(m.date * 1000) : null,
+        });
         await enqueue(Q.ingestAsset, { assetId: a.id });
         ids.push(a.id);
       } catch (e) {

@@ -23,6 +23,8 @@ export type ContextPack = {
   untrusted?: UntrustedText[];
   /** Images allowed for the model (`visibility=public` assets only), already loaded. Anthropic only. */
   images?: Buffer[];
+  /** M0-1: asset id of each entry of `images` (same order). Without it the gateway refuses inline images (`asset_class`). */
+  imageIdsOfInline?: string[];
   /**
    * Wave 5: images as asset ids — the gateway loads them and refuses the run (`asset_class` → manual step) unless every
    * asset is `visibility=public`, `data_class` C0/C1, not deleted. Preferred over `images`; required for Gemini.

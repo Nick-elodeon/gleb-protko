@@ -14,7 +14,7 @@ import { UserError } from "../crm/errors";
 import { deliverMany } from "../notify";
 import { mutate, withTx, userActor } from "../mutate";
 import { MANUAL_ACCOUNT } from "./import";
-import { adScope, loadAdRows } from "./data";
+import { adScope, loadAdRows } from "./repo";
 import { BACKTEST_RU, backtest, resultKindOf, windowsAround, type BacktestVerdict, type DailyRow } from "./core";
 
 export const ACTIVITY_CATEGORIES = { budget: "Бюджет", creative: "Креатив", audience: "Аудитория", placement: "Плейсмент", bid: "Ставка", schedule: "Расписание", status: "Включили или выключили", other: "Другое" } as const;

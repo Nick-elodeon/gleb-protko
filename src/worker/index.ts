@@ -7,6 +7,10 @@ import { getAsset, assetBuffer } from "@/lib/assets";
 import { describeImage, aiReady } from "@/lib/ai";
 import { transcribe } from "@/lib/stt";
 import { audioForStt, frameFromBuffer } from "@/lib/video";
+import { putObject } from "@/lib/storage";
+import { isPoolKey, poolThumbKey } from "@/lib/files/keys";
+import { makePoolThumb } from "@/lib/pool/media";
+import { encryptionStartProblem } from "@/lib/crypto";
 import { runGenerate, runRender, publishPost, logEvent, notifyFailure } from "@/lib/posts";
 import { syncInstagramInsights, syncMetaAds, syncAltegio, refreshIgToken } from "@/lib/sync";
 import { weeklyReport } from "@/lib/reports";
@@ -29,22 +33,35 @@ import { drainEngine, runSweeps, ensureEngineRules, engineReady, POLL_MS } from 
 type Job<T> = { id: string; data: T };
 type JobWithMetadata<T> = Job<T> & { retryCount: number; retryLimit: number };
 
+/**
+ * After an upload (M0-1): the video poster (private preview), transcripts, and the AI description ONLY when the pool gate
+ * allows it (`describeImage` asks `aiMayDescribe` first: faces / unchecked people / no class → no model call). The description
+ * goes to the asset (studio, post generation) and to the material.
+ */
 async function ingestAsset({ assetId }: { assetId: string }) {
   const a = await getAsset(assetId);
   if (!a) return;
   const buf = await assetBuffer(a);
   const patch: Partial<typeof schema.assets.$inferInsert> = {};
   const ai = await aiReady();
+  let frame: Buffer | null = null;
+  if (a.kind === "video") {
+    frame = await frameFromBuffer(buf).catch(() => null);
+    if (frame && !a.thumbKey && isPoolKey(a.storageKey)) {
+      const t = await makePoolThumb(frame);
+      if (t) { const k = poolThumbKey(a.storageKey); await putObject(k, t, "image/jpeg"); patch.thumbKey = k; }
+    }
+  }
   if (a.kind === "image" && ai) {
-    const d = await describeImage(buf);
-    patch.description = d.description; patch.tags = d.tags;
+    const d = await describeImage(buf, { assetId });
+    if (d.description || d.tags.length) { patch.description = d.description; patch.tags = d.tags; }
   }
   if (a.kind === "video") {
     const tr = await transcribe(await audioForStt(buf), "audio.mp3", "audio/mpeg").catch(() => null);
     if (tr) patch.transcript = tr;
-    if (ai) {
-      const d = await describeImage(await frameFromBuffer(buf)).catch(() => null);
-      if (d) { patch.description = `Видео ${Math.round(a.durationSec ?? 0)} с. ${d.description}`; patch.tags = d.tags; }
+    if (ai && frame) {
+      const d = await describeImage(frame, { assetId }).catch(() => null);
+      if (d && (d.description || d.tags.length)) { patch.description = `Видео ${Math.round(a.durationSec ?? 0)} с. ${d.description}`; patch.tags = d.tags; }
     }
   }
   if (a.kind === "audio") {
@@ -52,6 +69,10 @@ async function ingestAsset({ assetId }: { assetId: string }) {
     if (tr) patch.transcript = tr;
   }
   if (Object.keys(patch).length) await db().update(schema.assets).set(patch).where(eq(schema.assets.id, assetId));
+  if (patch.description !== undefined) {
+    await db().update(schema.materialItems).set({ description: patch.description, tagsAi: patch.tags ?? [], updatedAt: new Date() })
+      .where(eq(schema.materialItems.assetId, assetId));
+  }
 }
 
 /** Posts stuck in "publishing" (worker crash) go back to the queue. */
@@ -108,6 +129,7 @@ function nextSendingWindow() {
 
 async function main() {
   assertStorageReady();
+  { const p = encryptionStartProblem(); if (p) console.error(`[worker] ВНИМАНИЕ: ${p}`); }
   useWorkerBoss();
   const b = await boss();
   await ensureDefaultAutomations();
@@ -226,6 +248,14 @@ async function main() {
     if (r.created || r.completed) console.log("[money] month close reminder", r);
   });
   await b.schedule(Q.monthCloseReminder, "5 9 * * *", null, { tz });
+
+  // M0-2: secrets on an old kid are re-encrypted with the current one (the old key can then leave ENCRYPTION_KEYS).
+  await b.work(Q.cryptoRewrap, async () => {
+    const { rewrapAll } = await import("@/lib/integrations/rewrap");
+    const r = await rewrapAll();
+    if (Object.keys(r.updated).length || r.unreadable) console.log("[crypto] rewrap", r);
+  });
+  await b.schedule(Q.cryptoRewrap, "40 3 * * *", null, { tz });
 
   await b.schedule(Q.syncInsights, "15 */6 * * *", null, { tz });
   await b.schedule(Q.syncAds, "30 6 * * *", null, { tz });

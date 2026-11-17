@@ -8,7 +8,8 @@ import { fmtDateTime } from "@/components/ui/datetime";
 import { api, errorMessage } from "@/lib/api-client";
 import { CarouselForm, type Preset } from "./carousel-form";
 
-type A = { id: string; kind: "image" | "video" | "audio"; key: string; description: string | null; transcript: string | null; durationSec: number | null; source: string; createdAt: string };
+/** `thumb` — small private preview of a pool material (/api/pool/…/thumb); `src` — full view (pool preview or public file). */
+type A = { id: string; kind: "image" | "video" | "audio"; key: string; thumb?: string | null; src?: string; description: string | null; transcript: string | null; durationSec: number | null; source: string; createdAt: string };
 type Idea = { id: string; title: string; format: "story" | "post" | "carousel" | "reel"; hook: string; cta: string; pillar: string };
 
 const FORMATS = [
@@ -43,6 +44,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
     for (const f of list) {
       const fd = new FormData();
       fd.append("files", f);
+      fd.append("business", business);
       const r = await fetch("/api/assets", { method: "POST", body: fd });
       const j = await r.json().catch(() => ({}));
       setUploading((n) => n - 1);
@@ -93,12 +95,14 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-5">
             {assets.filter((a) => a.kind !== "audio").map((a) => {
               const idx = selected.indexOf(a.id);
-              const src = (a as A & { local?: string }).local ?? (a.key ? `/api/files/${a.key}` : "");
+              const local = (a as A & { local?: string }).local;
+              const src = local ?? a.thumb ?? a.src ?? (a.key ? `/api/files/${a.key}` : "");
+              const still = Boolean(!local && a.thumb); // a pool preview is a JPEG even for a video
               return (
                 <button key={a.id} type="button" onClick={() => toggle(a.id)} title={a.description ?? ""}
                   className={clsx("group relative aspect-[4/5] overflow-hidden rounded-lg bg-stone-2 ring-offset-2 transition", idx >= 0 ? "ring-2 ring-primary" : "hover:opacity-90")}>
-                  {a.kind === "image" && src && <img src={src} alt={a.description ?? ""} className="h-full w-full object-cover" />}
-                  {a.kind === "video" && src && <video src={src} muted playsInline preload="metadata" className="h-full w-full object-cover" />}
+                  {(a.kind === "image" || (a.kind === "video" && still)) && src && <img src={src} alt={a.description ?? ""} loading="lazy" className="h-full w-full object-cover" />}
+                  {a.kind === "video" && !still && src && <video src={src} muted playsInline preload="metadata" className="h-full w-full object-cover" />}
                   {a.kind === "video" && <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-bold text-white">▶ {a.durationSec ? `${Math.round(a.durationSec)} с` : "видео"}</span>}
                   {a.source === "telegram" && <span className="absolute right-1.5 top-1.5 rounded-full bg-white/90 p-1 text-primary"><Icon name="telegram" className="h-3 w-3" /></span>}
                   {idx >= 0 && <span className="absolute left-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">{idx + 1}</span>}

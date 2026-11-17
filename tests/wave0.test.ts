@@ -305,6 +305,23 @@ describe("can()", () => {
     "data.manage": [true, false, false, false],
     // wave 6B: close / reopen a month — the owner only
     "finance.close": [true, false, false, false],
+    // M0-3 marketing v2 (MARKETING-PLAN §2.4). Default staff here is not an SMM; stepUp actions need a step-up (checked separately below).
+    "marketing.view_all": [true, false, false, false],
+    "pool.read": [true, true, false, true],
+    "pool.write": [true, true, false, false],
+    "pool.ai_allow": [false, false, false, false],
+    "pool.consent": [true, true, false, false],
+    "ads.creative.read": [true, true, false, false],
+    "ads.propose": [true, true, false, false],
+    "ads.killswitch.set": [true, true, false, false],
+    "ads.killswitch.release": [false, false, false, false],
+    "ads.protect.configure": [false, false, false, false],
+    "ads.binding": [false, false, false, false],
+    "kw.write": [true, true, false, false],
+    "competitors.run": [true, true, false, false],
+    "marketing.assistant.chat": [true, true, false, false],
+    "marketing.targets.read": [true, true, false, false],
+    "marketing.targets.write": [true, false, false, false],
     "nav.today": [true, true, true, true],
     "nav.decisions": [false, false, false, false],
     "nav.inbox": [true, true, false, false],
@@ -346,6 +363,34 @@ describe("can()", () => {
     expect(canm.can(smm, "nav.marketing")).toBe(true);
     expect(canm.can(smm, "nav.inbox")).toBe(true);
     expect(canm.can(smm, "nav.orders")).toBe(false);
+  });
+
+  it("M0-3 marketing rows: SMM, viewer finance, step-up, feature flag, business of the resource", () => {
+    const smm = sess("staff", { userId: "u-smm", job: "smm", features: {} });
+    const smmCreative = sess("staff", { userId: "u-smm", job: "smm", features: { "ads.smm_creative": true } });
+    expect(canm.can(smm, "pool.read")).toBe(true);
+    expect(canm.can(smm, "pool.write")).toBe(true);
+    expect(canm.can(smm, "kw.write")).toBe(true);
+    expect(canm.can(smm, "marketing.assistant.chat")).toBe(true);
+    expect(canm.can(smm, "ads.creative.read")).toBe(false);
+    expect(canm.can(smmCreative, "ads.creative.read")).toBe(true);
+    for (const a of ["ads.propose", "ads.killswitch.set", "competitors.run", "pool.consent", "marketing.view_all", "marketing.targets.read", "ads.read"] as const) expect(canm.can(smm, a), a).toBe(false);
+    const viewer = sess("viewer");
+    expect(canm.can(viewer, "pool.read")).toBe(true);
+    expect(canm.can(viewer, "ads.creative.read")).toBe(false);
+    expect(canm.can(sess("viewer", { flags: { finance: true, health: false, export: false, approve: false } }), "ads.creative.read")).toBe(true);
+    // step-up gates the owner-only dangerous ones; a manager never gets them
+    const owner = sess("owner"), ownerUp = { ...owner, stepUpUntil: Date.now() + 60_000 };
+    for (const a of ["pool.ai_allow", "ads.killswitch.release", "ads.protect.configure", "ads.binding"] as const) {
+      expect(canm.can(owner, a), `${a} no step-up`).toBe(false);
+      expect(canm.can(ownerUp, a), `${a} step-up`).toBe(true);
+      expect(canm.can({ ...sess("manager"), stepUpUntil: Date.now() + 60_000 }, a), `${a} manager`).toBe(false);
+    }
+    // a manager of Polar does not get «Оба» and cannot touch another business's resource
+    const polarMgr = sess("manager", { businesses: ["polar"] });
+    expect(canm.can(polarMgr, "marketing.view_all")).toBe(false);
+    expect(canm.can(polarMgr, "ads.propose", { business: "homestory" })).toBe(false);
+    expect(canm.can(polarMgr, "ads.propose", { business: "polar" })).toBe(true);
   });
 
   it("business restriction, flags, approval limit and author, step-up, features", () => {

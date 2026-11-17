@@ -21,6 +21,7 @@ import { linesFromItems } from "../pricing";
 import { PAYMENT_METHODS, recordPayment, type PaymentMethod } from "../crm/payments";
 import { cleanSeries, formatInvoiceNumber, invoiceTotals, negateTotals, type LineInput } from "./totals";
 import { sellerDetails } from "./seller";
+import { assertPeriodOpen } from "../reports/freeze";
 import type { Lang } from "./texts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -245,6 +246,7 @@ export async function issueInvoice(id: string, actor: Actor, now = new Date()): 
     if (cur.invoice.status !== "draft") return { full: cur, already: true, warning: sd.warning };
     if (!cur.lines.length || cur.invoice.totalCents <= 0) throw new UserError("Добавьте в счёт хотя бы одну позицию с ценой больше нуля.", 422);
     const today = ymd(now);
+    await assertPeriodOpen(tx, today, "счёт с такой датой");
     const year = Number(today.slice(0, 4));
     const { seq, number } = await takeNumber(tx, series, year);
     const due = cur.invoice.dueDate ?? ymd(addRigaDays(now, Math.max(0, cfg.dueDays)));
@@ -284,6 +286,8 @@ export async function voidInvoice(id: string, reason: string, actor: Actor, now 
     }
     if (inv.paidCents > 0) throw new UserError("По счёту есть оплата: сначала оформите возврат или отмените ошибочный платёж.", 409);
     const today = ymd(now);
+    // Wave 6B: the original may belong to a closed month; the credit note is dated today, so only the CURRENT month must be open.
+    await assertPeriodOpen(tx, today, "сторно с сегодняшней датой");
     const year = Number(today.slice(0, 4));
     const { seq, number } = await takeNumber(tx, inv.number!.split("-")[0], year);
     const totals = negateTotals({ subtotal: inv.subtotalCents, discount: inv.discountCents, net: inv.netCents, vat: inv.vatCents, total: inv.totalCents, lines: cur.lines.map((l) => l.totalCents) });

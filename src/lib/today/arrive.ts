@@ -16,6 +16,8 @@ import { BookingError, type BookingMeta } from "../crm/bookings";
 import { PAYMENT_METHODS, type PaymentMethod } from "../crm/payments";
 import { centsToDecimal, fmtMoney, toCents } from "../money";
 import { fmt } from "../format";
+import { assertPeriodOpen } from "../reports/freeze";
+import { ymd } from "../time";
 
 export type ArriveActor = { id?: string | null; name?: string };
 export type ArriveResult =
@@ -69,6 +71,7 @@ export async function arriveTx(tx: Tx, bookingId: string, actor: ArriveActor = {
     const label = `${b.serviceTitle}, ${fmt(b.startsAt, "dd.MM.yyyy HH:mm")}`;
     const notes: string[] = [];
     if (pay > 0 && cid) {
+      await assertPeriodOpen(tx, ymd(new Date()), "платёж с такой датой");
       const [row] = await tx.insert(schema.payments).values({
         business: "polar", contactId: cid, bookingId, passId: null, amount: centsToDecimal(pay), method, kind: "payment", paidAt: new Date(),
         note: label, clientKey: `booking:${bookingId}:attend`, createdBy: actor.id ?? null,

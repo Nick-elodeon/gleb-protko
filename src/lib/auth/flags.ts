@@ -64,13 +64,18 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   // ---- wave 6A «Банковская выписка»: ON by default; works fully offline (camt.053 / CSV are parsed on the server, nothing goes to AI).
   /** «Деньги → Банк»: statement import (camt.053, CSV), matching with invoices / orders / expenses. */
   "money.bank": true,
+  // ---- wave 6B: P&L report, month close, accountant package. ON by default; nothing needs a key, no AI is used.
+  /** «Деньги → Отчёт» (P&L, cash/accrual), the accountant package. */
+  "money.reports": true,
+  /** «Деньги → Закрытие месяца»: checklist, approval, frozen periods, the worker reminder. Off: nothing is ever frozen by the screen. */
+  "money.close": true,
 };
 
 /** Wave 5 «messaging agents» flags — for the owner's switch list and tests. */
 export const MESSAGING_FLAGS = ["ai.inbound_triage", "ai.quote_drafter", "ai.measure_parser", "ai.thread_summary", "ai.profile_extractor"] as const;
 
 /** Wave 5C flags — for the owner's switch list and tests. */
-export const MONEY_FLAGS = ["money.invoices", "money.expenses", "money.paylink", "money.bank"] as const;
+export const MONEY_FLAGS = ["money.invoices", "money.expenses", "money.paylink", "money.bank", "money.reports", "money.close"] as const;
 
 /** Wave 5 content flags — for the owner's switch list and tests. */
 export const CONTENT_FLAGS = [

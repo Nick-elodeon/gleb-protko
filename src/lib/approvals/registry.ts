@@ -134,3 +134,6 @@ for (const [k, spec] of Object.entries(MESSAGING_KINDS)) registerKind(k, spec);
 // Wave 5 (package E): «Данные клиента» kinds (`data.delete`, `data.retention`). kinds.ts imports the services lazily (no cycle).
 import { DATA_KINDS } from "@/lib/data/kinds";
 for (const [k, spec] of Object.entries(DATA_KINDS)) registerKind(k, spec);
+// Wave 6 (package 6B): `month.close` (owner only). kinds.ts imports the service lazily (no cycle).
+import { REPORT_KINDS } from "@/lib/reports/kinds";
+for (const [k, spec] of Object.entries(REPORT_KINDS)) registerKind(k, spec);

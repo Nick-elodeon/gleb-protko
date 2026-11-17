@@ -6,6 +6,8 @@ import { emit } from "./events";
 import { kickEngine } from "../engine/kick";
 import { recomputeContactStats, recomputeOrderPaid } from "./stats";
 import { syncInvoicePayment } from "../billing/sync";
+import { assertPeriodOpen } from "../reports/freeze";
+import { ymd as rigaDay } from "../time";
 
 export class PaymentError extends Error {}
 
@@ -53,6 +55,8 @@ export async function recordPayment(input: RecordPaymentInput): Promise<{ paymen
       const [dup] = await tx.select().from(schema.payments).where(eq(schema.payments.clientKey, input.clientKey));
       if (dup) return { payment: dup, duplicate: true as const };
     }
+    // Wave 6B: a payment dated in a closed month is refused (the way out is a payment of the current period).
+    await assertPeriodOpen(tx, rigaDay(input.paidAt ?? new Date()), "платёж с такой датой");
     let contactId = input.contactId;
     let business = input.business;
     let order: typeof schema.orders.$inferSelect | undefined;
@@ -115,6 +119,8 @@ export async function voidPayment(id: string, opts: { reason: string; actor?: { 
     const [cur] = await tx.select().from(schema.payments).where(eq(schema.payments.id, id));
     if (!cur) throw new PaymentError("Платёж не найден");
     if (cur.voidedAt) return cur;
+    // Wave 6B: a payment of a closed month is not cancelled; the correction is a refund (kind «refund») dated now.
+    await assertPeriodOpen(tx, rigaDay(cur.paidAt), "платёж");
     const [p] = await tx.update(schema.payments).set({ voidedAt: new Date(), voidReason: reason, voidedBy: opts.actor?.id ?? null })
       .where(and(eq(schema.payments.id, id))).returning();
     if (p.orderId) await recomputeOrderPaid(p.orderId, tx);

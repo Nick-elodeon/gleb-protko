@@ -133,6 +133,13 @@ export type DomainEvents = {
   "data.retention_reported": { reportId: string; contacts: number; waivers: number };
   /** The owner approved a report and the deletion ran. */
   "data.retention_executed": { reportId: string; erased: number; messagesDeleted: number; waiversPurged: number };
+  // ---- wave 6B «P&L, закрытие месяца, пакет бухгалтеру». Entity = month_close; payloads carry no amounts and no client data.
+  /** The owner approved `month.close`: documents of the month are frozen. */
+  "month.closed": { period: string; forced: boolean };
+  /** The owner reopened a closed month (the reason is in the audit and the row history). */
+  "month.reopened": { period: string; reason: string };
+  /** An accountant package / report file was downloaded (counts only). */
+  "report.exported": { period: string; kind: string; business: string; files: number };
 };
 export type DomainEventName = keyof DomainEvents;
 

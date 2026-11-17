@@ -10,6 +10,8 @@ export type ExpenseFormInitial = {
   id?: string; business: "polar" | "homestory" | null; spentOn: string; amount: string; vat: string; supplier: string; category: string; method: string; note: string;
   suggestion?: { date?: string | null; amountCents?: number | null; vatCents?: number | null; supplier?: string | null; category?: string | null } | null;
   receiptUrl?: string | null; receiptIsImage?: boolean;
+  /** A correction: amounts are shown positive, stored negative (wave 6B). */
+  correction?: boolean;
 };
 const METHODS = [["card", "Карта"], ["cash", "Наличные"], ["transfer", "Перевод"], ["other", "Другое"]] as const;
 const cents = (c: number | null | undefined) => (c == null ? "" : String(c / 100).replace(".", ","));
@@ -51,7 +53,7 @@ export function ExpenseForm({ initial, categories, businesses, aiReady }: { init
     if (a === null || a <= 0) { setErr("Введите сумму больше нуля, например 12,50"); return; }
     if (v === null || v < 0 || v > a) { setErr("PVN не может быть больше суммы."); return; }
     void run("save", async () => {
-      const r = await api<{ status: string }>("/api/money/expenses", { method: "POST", body: { id: f.id ?? null, spentOn: f.spentOn, amount: f.amount.trim(), vat: f.vat.trim() || "0", supplier: f.supplier, category: f.category, business: f.business, method: f.method, note: f.note, clientKey: f.id ? null : key.current } });
+      const r = await api<{ status: string }>("/api/money/expenses", { method: "POST", body: { id: f.id ?? null, spentOn: f.spentOn, amount: f.amount.trim(), vat: f.vat.trim() || "0", supplier: f.supplier, category: f.category, business: f.business, method: f.method, note: f.note, correction: !!f.correction, clientKey: f.id ? null : key.current } });
       toast.ok(r.status === "needs_approval" ? "Расход ждёт решения владельца" : "Расход записан"); router.push("/finance/expenses"); router.refresh();
     });
   };
@@ -86,6 +88,7 @@ export function ExpenseForm({ initial, categories, businesses, aiReady }: { init
           <label><span className="label">Способ оплаты</span><select className="input" value={f.method} onChange={(e) => set({ method: e.target.value })}>{METHODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
           <label><span className="label">Бизнес</span><select className="input" value={f.business ?? ""} onChange={(e) => set({ business: (e.target.value || null) as ExpenseFormInitial["business"] })}>{businesses.length > 1 && <option value="">Общий</option>}{businesses.map((b) => <option key={b} value={b}>{b === "polar" ? "Polar Recovery Club" : "HomeStory Riga"}</option>)}</select></label>
           <label><span className="label">Заметка</span><input className="input" maxLength={1000} value={f.note} onChange={(e) => set({ note: e.target.value })} /></label>
+          <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" className="mt-1" checked={!!f.correction} onChange={(e) => set({ correction: e.target.checked })} /><span><b>Корректировка</b>: возврат от поставщика или исправление расхода закрытого месяца. Введите суммы положительными: они вычтутся из расходов за дату корректировки. Для закрытого месяца поставьте сегодняшнюю дату.</span></label>
         </section>
         {err && <p role="alert" className="text-sm text-bad">{err}</p>}
         <div className="flex flex-wrap gap-2"><button className="btn-primary" disabled={!!busy}>{busy === "save" ? "Сохраняю…" : "Записать расход"}</button>{f.id && <button type="button" className="btn-quiet" onClick={discard} disabled={!!busy}>Удалить черновик</button>}</div>

@@ -1,0 +1,79 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getSession } from "@/lib/auth";
+import { can } from "@/lib/auth/can";
+import { loadFeatureFlags } from "@/lib/auth/flags";
+import { getScope } from "@/lib/scope";
+import { ymd } from "@/lib/time";
+import { PageHeader } from "@/components/ui";
+import { ReportBody } from "@/components/money/report-view";
+import { getClose } from "@/lib/reports/close";
+import { loadComparison, modeLabel, modeNote, type BizFilter, type Mode } from "@/lib/reports/pnl";
+import { neighbour, periodOrDefault } from "@/lib/reports/period";
+import { fmtMoney } from "@/lib/money";
+import { resolveBusiness } from "@/lib/reports/package";
+
+export const dynamic = "force-dynamic";
+const chip = (on: boolean) => "inline-flex min-h-[44px] items-center rounded-full border px-3.5 py-1 text-[14px] font-medium " + (on ? "border-primary bg-primary/[0.08] text-primary" : "border-line text-muted hover:bg-stone");
+const BIZ_NAME: Record<BizFilter, string> = { both: "Оба бизнеса", polar: "Polar", homestory: "HomeStory" };
+
+export default async function ReportPage({ searchParams }: { searchParams: Promise<{ period?: string; mode?: string; business?: string }> }) {
+  const [session, scope, sp, flags] = await Promise.all([getSession(), getScope(), searchParams, loadFeatureFlags()]);
+  if (!session || !can(session, "finance.read", { type: "invoice" }) || !flags["money.reports"]) notFound();
+  const now = new Date();
+  const thisMonth = ymd(now).slice(0, 7);
+  const period = periodOrDefault(sp.period, thisMonth);
+  const mode: Mode = sp.mode === "accrual" ? "accrual" : "cash";
+  const requested: BizFilter | null = sp.business === "polar" || sp.business === "homestory" || sp.business === "both" ? sp.business : scope === "all" ? "both" : scope;
+  const biz = resolveBusiness(session, requested);
+  const allowedBoth = session.businesses.length >= 2;
+  const cmp = await loadComparison(period.key, mode, biz, now);
+  const closes = await Promise.all(period.months.map((m) => getClose(m)));
+  const closedAll = closes.every((c) => c?.status === "closed");
+  const closedSome = closes.some((c) => c?.status === "closed");
+  const href = (patch: Record<string, string>) => `/finance/report?${new URLSearchParams({ period: period.key, mode, business: biz, ...patch }).toString()}`;
+  const [y, m] = thisMonth.split("-").map(Number);
+  const kindTarget = { month: thisMonth, quarter: `${y}-Q${Math.ceil(m / 3)}`, year: String(y) };
+  const snap = period.kind === "month" ? closes[0]?.snapshot : null;
+  const canClose = can(session, "finance.close") && flags["money.close"];
+  return (
+    <div className="page-wide space-y-5">
+      <PageHeader title="Деньги: отчёт" sub="Прибыль и убытки. Числа считает программа по документам, ИИ не используется." />
+
+      <div className="flex flex-wrap items-center gap-2" aria-label="Период">
+        {(["month", "quarter", "year"] as const).map((k) => <Link key={k} className={chip(period.kind === k)} href={href({ period: period.kind === k ? period.key : kindTarget[k] })}>{k === "month" ? "Месяц" : k === "quarter" ? "Квартал" : "Год"}</Link>)}
+        <span className="ml-1 flex items-center gap-1">
+          <Link className="btn-ghost min-h-[44px] px-3" href={href({ period: neighbour(period, -1) })} aria-label="Предыдущий период">←</Link>
+          <span className="min-w-32 text-center text-sm font-semibold first-letter:uppercase" data-period>{period.label}</span>
+          <Link className="btn-ghost min-h-[44px] px-3" href={href({ period: neighbour(period, 1) })} aria-label="Следующий период">→</Link>
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {(allowedBoth ? (["both", "polar", "homestory"] as const) : ([biz] as const)).map((b) => <Link key={b} className={chip(biz === b)} href={href({ business: b })}>{BIZ_NAME[b]}</Link>)}
+        <span className="mx-1 hidden h-6 w-px bg-line sm:block" />
+        {(["cash", "accrual"] as const).map((k) => <Link key={k} className={chip(mode === k)} href={href({ mode: k })}>{k === "cash" ? "Cash" : "Accrual"}</Link>)}
+      </div>
+
+      <div className="rounded-xl border border-line bg-white px-4 py-3 text-sm" data-mode-caption>
+        <b>Режим: {modeLabel(mode)}.</b> <span className="text-muted">{modeNote(mode)}</span>
+      </div>
+      {closedAll ? (
+        <p className="rounded-xl border border-ok/30 bg-ok/[0.06] px-4 py-3 text-sm" data-closed-banner>{period.kind === "month" ? "Месяц закрыт: документы заморожены." : "Все месяцы периода закрыты."}
+          {snap && <span className="text-muted"> Итог при закрытии: Cash {fmtMoney(snap.cash.resultCents, { decimals: "always" })}, Accrual {fmtMoney(snap.accrual.resultCents, { decimals: "always" })} (оба бизнеса).</span>}</p>
+      ) : (
+        <p className="rounded-xl border border-warn/30 bg-warn/[0.06] px-4 py-3 text-sm" data-open-banner>{closedSome ? "Часть месяцев периода закрыта." : "Период не закрыт: данные предварительные."}
+          {canClose && period.kind === "month" && period.key < thisMonth && <> <Link className="font-semibold text-primary" href={`/finance/close?period=${period.key}`}>Перейти к закрытию</Link>.</>}</p>
+      )}
+
+      <ReportBody cmp={cmp} />
+
+      <section aria-label="Выгрузка" className="card flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 text-sm">
+        <a className="font-semibold text-primary" href={`/api/money/report?period=${period.key}&mode=${mode}&business=${biz}`}>Экспорт CSV</a>
+        <a className="font-semibold text-primary" href={`/api/money/report?period=${period.key}&mode=${mode}&business=${biz}&detail=1`}>Документы CSV</a>
+        <a className="font-semibold text-primary" href={`/api/money/package?period=${period.key}&business=${biz}`}>Пакет для бухгалтера (ZIP)</a>
+        <span className="text-xs text-muted">CSV: «;», UTF-8, десятичная запятая. Формат под программу бухгалтера выбирает владелец. Скачивания пишутся в журнал.</span>
+      </section>
+    </div>
+  );
+}
+

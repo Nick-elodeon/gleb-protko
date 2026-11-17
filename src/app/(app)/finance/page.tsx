@@ -74,7 +74,7 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
           <div className="card p-4"><div className="text-xs text-muted">Расходы за месяц</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px]">{eur(ms.expensesCents)}</div><div className="text-xs text-muted">записей: {ms.expensesCount} · в т.ч. PVN {eur(ms.expensesVatCents)}</div></div>
           <div className="card p-4"><div className="text-xs text-muted">Требует внимания</div><div className="mt-1 text-sm">черновиков чеков: <b>{ms.draftCount}</b><br />ждут решения: <b>{ms.needsApprovalCount}</b></div></div>
         </div>
-        <p className="mt-2 text-xs text-muted">Суммы из счетов, журнала платежей и расходов. Прибыль и отчёт P&amp;L появятся позже.</p>
+        <p className="mt-2 text-xs text-muted">Суммы из счетов, журнала платежей и расходов. Прибыль, PVN и закрытие месяца: вкладки «Отчёт» и «Закрытие месяца».</p>
       </section>
 
       {biz !== "polar" && (

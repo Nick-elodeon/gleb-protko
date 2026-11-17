@@ -18,12 +18,15 @@ import { fmtMoney } from "../money";
 import { mutate, userActor, withTx, type Actor } from "../mutate";
 import { ymd } from "../time";
 import { expenseIssues, MAX_EXPENSE_CENTS } from "./expense-rules";
+import { assertPeriodOpen } from "../reports/freeze";
 import { isUuid } from "./service";
 
 export { MAX_EXPENSE_CENTS };
 
 export type ExpenseFields = {
   spentOn: string; amountCents: number; vatCents?: number; supplier?: string; category: string; business?: Business | null; method?: string; note?: string;
+  /** Wave 6B: a correction (money back from a supplier, a fix of an earlier period) is entered with positive numbers and stored NEGATIVE, so it subtracts from the expenses of ITS date. */
+  correction?: boolean;
 };
 
 export async function categoryKeys(): Promise<string[]> {
@@ -113,8 +116,9 @@ export async function saveExpense(session: Session, input: ExpenseFields & { id?
   const policy = await getApprovalPolicy();
   const needs = requiresApproval(policy, "expense", { amountCents: input.amountCents }) && !holdsAuthority(session, { amountCents: input.amountCents, business });
   const actor = userActor(session.userId);
+  const sign = input.correction ? -1 : 1;
   const values = {
-    business, spentOn: input.spentOn, amountCents: input.amountCents, vatCents: input.vatCents ?? 0, supplier: (input.supplier ?? "").trim().slice(0, 120),
+    business, spentOn: input.spentOn, amountCents: sign * input.amountCents, vatCents: sign * (input.vatCents ?? 0), supplier: (input.supplier ?? "").trim().slice(0, 120),
     category: input.category, method: input.method ?? "card", note: (input.note ?? "").trim().slice(0, 1000),
   };
   const r = await withTx(async (tx) => {
@@ -130,6 +134,9 @@ export async function saveExpense(session: Session, input: ExpenseFields & { id?
       const [dup] = await tx.select().from(schema.expenses).where(eq(schema.expenses.clientKey, input.clientKey));
       if (dup) return { expense: dup, approvalNeeded: false, duplicate: true as const };
     }
+    // Wave 6B: neither the new date nor the old one of a confirmed expense may lie in a closed month.
+    await assertPeriodOpen(tx, input.spentOn, "расход с такой датой");
+    if (cur && cur.status === "confirmed") await assertPeriodOpen(tx, cur.spentOn, "расход");
     const status = needs ? ("needs_approval" as const) : ("confirmed" as const);
     let row: Expense;
     if (cur) {
@@ -166,6 +173,7 @@ export async function confirmExpenseByApproval(expenseId: string, userId: string
   await withTx(async (tx) => {
     const [e] = await tx.select().from(schema.expenses).where(eq(schema.expenses.id, expenseId)).for("update");
     if (!e || e.status !== "needs_approval") return;
+    await assertPeriodOpen(tx, e.spentOn, "расход");
     await tx.update(schema.expenses).set({ status: "confirmed", confirmedBy: userId, confirmedAt: new Date() }).where(eq(schema.expenses.id, expenseId));
     await mutate(tx, {
       entityType: "expense", entityId: expenseId, action: "status", actor: userActor(userId), changes: { status: ["needs_approval", "confirmed"] },
@@ -198,6 +206,7 @@ export async function voidExpense(id: string, reason: string, actor: Actor): Pro
     const [e] = await tx.select().from(schema.expenses).where(eq(schema.expenses.id, id)).for("update");
     if (!e) throw new NotFound("Расход не найден.");
     if (e.status === "void") return e;
+    if (e.status === "confirmed") await assertPeriodOpen(tx, e.spentOn, "подтверждённый расход");
     const [row] = await tx.update(schema.expenses).set({ status: "void", voidedAt: new Date(), voidReason: why.slice(0, 500) }).where(eq(schema.expenses.id, id)).returning();
     await mutate(tx, { entityType: "expense", entityId: id, action: "status", actor, changes: { status: [e.status, "void"], voidReason: [null, why] } });
     return row;

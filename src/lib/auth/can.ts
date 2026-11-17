@@ -26,6 +26,8 @@ export const ACTIONS = [
   "content.write", "content.publish", "content.lesson", "content.connect", "ads.read", "ads.analyze", "seo.run",
   // wave 5 (package E): «Данные клиента» (export, erasure, retention, request journal).
   "data.manage",
+  // wave 6 (package 6B): close / reopen a month. Owner only; reading reports and downloading the package is `finance.read`.
+  "finance.close",
   ...NAV_ITEMS.map((n) => `nav.${n}` as const),
 ] as const;
 export type Action = (typeof ACTIONS)[number];
@@ -61,7 +63,7 @@ const hasBiz = (s: Session, b: Business) => s.businesses.includes(b);
 const feature = (key: string) => (s: Session) => s.features?.[key] === true;
 const staffRead = (s: Session, r: Resource) => own(s, r) || (smm(s) && MARKETING_TYPES.has(r.type ?? ""));
 /** Wave 5C: invoices and expenses are money — only those who see finance (owner, a manager/viewer with the finance flag); staff never. */
-const MONEY_TYPES = new Set(["invoice", "expense", "bank_statement", "bank_line"]);
+const MONEY_TYPES = new Set(["invoice", "expense", "bank_statement", "bank_line", "month_close"]);
 const moneyType = (r: Resource) => MONEY_TYPES.has(r.type ?? "");
 /** Row rule for the generic entity actions (history, comments, files): money types need the finance flag. */
 const generic = (role: "manager" | "viewer", write: boolean) => (s: CanSession, r: Resource): boolean =>
@@ -108,6 +110,8 @@ export const MATRIX: Record<Action, Record<Role, Rule>> = {
   "seo.run": { owner: true, manager: true, staff: smm, viewer: false },
   /** «Данные клиента»: export, erasure wizard, request journal, retention rules. Owner only (the matrix has no flag for managers). */
   "data.manage": { owner: true, manager: false, staff: false, viewer: false },
+  /** «Закрыть месяц» (approval `month.close`) and «Открыть заново». Owner only: no flag for managers. */
+  "finance.close": { owner: true, manager: false, staff: false, viewer: false },
   // ---- menu (SPEC §1.2); business-specific items disappear in single-business mode
   "nav.today": { owner: true, manager: true, staff: true, viewer: true },
   "nav.decisions": { owner: feature("nav.decisions"), manager: feature("nav.decisions"), staff: feature("nav.decisions"), viewer: feature("nav.decisions") },

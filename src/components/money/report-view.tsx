@@ -1,0 +1,126 @@
+import Link from "next/link";
+import { fmtMoney } from "@/lib/money";
+import type { DocRef, Line, PnlComparison } from "@/lib/reports/pnl";
+
+const eur = (c: number) => fmtMoney(c, { decimals: "always" });
+const signed = (c: number) => `${c > 0 ? "+" : ""}${eur(c)}`;
+const dmy = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
+export const DRILL_CAP = 200;
+
+function Docs({ docs }: { docs: (DocRef & { dueDate?: string | null; overdue?: boolean })[] }) {
+  const shown = docs.slice(0, DRILL_CAP);
+  return (
+    <ul className="divide-y divide-line border-t border-line bg-stone/40 text-sm" data-drill>
+      {shown.map((d) => (
+        <li key={`${d.kind}:${d.id}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2">
+          <span className="num w-20 shrink-0 text-xs text-muted">{dmy(d.date)}</span>
+          <span className="min-w-0 flex-1 basis-40">
+            <Link href={d.href} className="font-semibold hover:text-primary">{d.label}</Link>
+            <span className="block truncate text-xs text-muted">{[d.party, d.note, d.dueDate ? `оплатить до ${dmy(d.dueDate)}${d.overdue ? " · просрочен" : ""}` : ""].filter(Boolean).join(" · ")}</span>
+          </span>
+          <span className="num text-right font-semibold">{eur(d.cents)}{d.grossCents !== d.cents && <span className="block text-xs font-normal text-muted">документ {eur(d.grossCents)}</span>}</span>
+        </li>
+      ))}
+      {docs.length > DRILL_CAP && <li className="px-4 py-2 text-xs text-muted">Показаны первые {DRILL_CAP} из {docs.length}. Полный список: «Документы CSV».</li>}
+    </ul>
+  );
+}
+
+/** One line of the report: a number you can open down to the documents (`<details>`, no script). */
+export function LineRow({ line, prev, tone }: { line: Line; prev?: number; tone?: "revenue" | "expense" }) {
+  const d = prev === undefined ? null : line.cents - prev;
+  return (
+    <li>
+      <details className="group">
+        <summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2.5 hover:bg-stone/50">
+          <span className="min-w-0 flex-1 basis-44 text-[15px]"><span className="mr-1.5 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>{line.label}
+            <span className="ml-2 text-xs text-muted">{line.docs.length} {line.docs.length === 1 ? "документ" : "док."}</span>
+            {d !== null && <span className="block text-xs text-muted">прошлый период {eur(prev!)} · {signed(d)}</span>}</span>
+          <span className={"num text-right text-[15px] font-semibold " + (tone === "expense" ? "" : "")}>{eur(line.cents)}</span>
+        </summary>
+        <Docs docs={line.docs} />
+      </details>
+    </li>
+  );
+}
+
+function Total({ label, cents, prev, strong }: { label: string; cents: number; prev?: number; strong?: boolean }) {
+  return (
+    <div className={"flex flex-wrap items-baseline gap-x-3 px-4 py-2.5 " + (strong ? "bg-stone" : "")}>
+      <span className={"min-w-0 flex-1 basis-44 " + (strong ? "text-[16px] font-bold" : "text-[15px] font-semibold")}>{label}
+        {prev !== undefined && <span className="block text-xs font-normal text-muted">прошлый период {eur(prev)} · {signed(cents - prev)}</span>}</span>
+      <span className={"num text-right " + (strong ? "text-[19px] font-bold" : "text-[15px] font-bold") + (strong && cents < 0 ? " text-bad" : "")} data-total>{eur(cents)}</span>
+    </div>
+  );
+}
+
+export function ReportBody({ cmp }: { cmp: PnlComparison }) {
+  const { current: r, previous: p } = cmp;
+  const prevLine = (side: "revenue" | "expenses", key: string) => p[side].lines.find((l) => l.key === key)?.cents ?? 0;
+  const orphan = (side: "revenue" | "expenses") => p[side].lines.filter((l) => !r[side].lines.some((x) => x.key === l.key));
+  return (
+    <div className="space-y-6">
+      <section aria-labelledby="rev-h" data-section="revenue">
+        <h2 id="rev-h" className="mb-2 text-lg font-semibold">Выручка</h2>
+        <div className="card overflow-hidden">
+          {r.revenue.lines.length === 0 && orphan("revenue").length === 0 ? <p className="px-4 py-4 text-sm text-muted">За период выручки нет.</p> : (
+            <ul className="divide-y divide-line">
+              {r.revenue.lines.map((l) => <LineRow key={l.key} line={l} prev={prevLine("revenue", l.key)} />)}
+              {orphan("revenue").map((l) => <LineRow key={`p-${l.key}`} line={{ ...l, cents: 0, docs: [] }} prev={l.cents} />)}
+            </ul>
+          )}
+          <div className="border-t border-line"><Total label="Итого выручка" cents={r.revenue.totalCents} prev={p.revenue.totalCents} /></div>
+        </div>
+        <p className="mt-1.5 text-xs text-muted">Без PVN там, где есть счёт. Без счёта (PVN не выделен): {eur(r.revenue.withoutVatSplitCents)}.{r.mode === "cash" && r.vatInPaymentsCents !== 0 && <> PVN внутри платежей по счетам: {eur(r.vatInPaymentsCents)} (в выручку не входит).</>}</p>
+      </section>
+
+      <section aria-labelledby="exp-h" data-section="expenses">
+        <h2 id="exp-h" className="mb-2 text-lg font-semibold">Расходы</h2>
+        <div className="card overflow-hidden">
+          {r.expenses.lines.length === 0 && orphan("expenses").length === 0 ? <p className="px-4 py-4 text-sm text-muted">Подтверждённых расходов за период нет.</p> : (
+            <ul className="divide-y divide-line">
+              {r.expenses.lines.map((l) => <LineRow key={l.key} line={l} prev={prevLine("expenses", l.key)} tone="expense" />)}
+              {orphan("expenses").map((l) => <LineRow key={`p-${l.key}`} line={{ ...l, cents: 0, docs: [] }} prev={l.cents} tone="expense" />)}
+            </ul>
+          )}
+          <div className="border-t border-line"><Total label="Итого расходы" cents={r.expenses.totalCents} prev={p.expenses.totalCents} /></div>
+        </div>
+        <p className="mt-1.5 text-xs text-muted">Подтверждённые расходы по дате расхода, без PVN: PVN вынесен в раздел ниже. Если компания не плательщик PVN, входной PVN остаётся расходом: уточните у бухгалтера.</p>
+        {r.sharedExpenses && (
+          <details className="card mt-2 overflow-hidden"><summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-sm"><span>Общие расходы без бизнеса (в этот вид не входят): {r.sharedExpenses.docs.length}</span><span className="num font-semibold">{eur(r.sharedExpenses.cents)}</span></summary><Docs docs={r.sharedExpenses.docs} /></details>
+        )}
+      </section>
+
+      <section aria-labelledby="res-h" data-section="result">
+        <h2 id="res-h" className="sr-only">Результат</h2>
+        <div className="card overflow-hidden"><Total strong label="Результат (выручка − расходы)" cents={r.resultCents} prev={p.resultCents} /></div>
+      </section>
+
+      <section aria-labelledby="vat-h" data-section="vat">
+        <h2 id="vat-h" className="mb-1 text-lg font-semibold">PVN <span className="text-sm font-normal text-muted">ориентир для бухгалтера</span></h2>
+        <p className="mb-2 text-xs text-muted">Из счетов, сторно и расходов по дате документа, в обоих режимах одинаково. Это не декларация: ставки, обратное налогообложение и пропорцию вычета проверяет бухгалтер.</p>
+        <div className="card overflow-hidden">
+          <ul className="divide-y divide-line">
+            <li><details className="group"><summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 px-4 py-2.5 hover:bg-stone/50"><span className="min-w-0 flex-1 basis-44 text-[15px]"><span className="mr-1.5 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>PVN начисленный (счета и сторно)
+              <span className="block text-xs text-muted">{r.vat.outputRates.map((x) => `${x.rate} %: основа ${eur(x.baseCents)}, PVN ${eur(x.vatCents)}`).join(" · ") || "документов нет"}</span></span><span className="num text-right text-[15px] font-semibold">{eur(r.vat.outputCents)}</span></summary><Docs docs={r.vat.outputDocs} /></details></li>
+            <li><details className="group"><summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 px-4 py-2.5 hover:bg-stone/50"><span className="min-w-0 flex-1 basis-44 text-[15px]"><span className="mr-1.5 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>PVN к вычету (расходы)
+              <span className="block text-xs text-muted">ставка по расходам расчётная{r.vat.inputRates.length ? `: ${r.vat.inputRates.map((x) => `${x.rate} %: PVN ${eur(x.vatCents)}`).join(" · ")}` : ""}</span></span><span className="num text-right text-[15px] font-semibold">{eur(r.vat.inputCents)}</span></summary><Docs docs={r.vat.inputDocs} /></details></li>
+          </ul>
+          <div className="border-t border-line"><Total label="Разница (начисленный − к вычету)" cents={r.vat.balanceCents} prev={p.vat.balanceCents} /></div>
+        </div>
+      </section>
+
+      <section aria-labelledby="ar-h" data-section="receivables">
+        <h2 id="ar-h" className="mb-2 text-lg font-semibold">Дебиторка и непогашенные счета <span className="text-sm font-normal text-muted">на {dmy(r.receivables.asOf)}</span></h2>
+        <div className="card overflow-hidden">
+          <details className="group" open={r.receivables.docs.length > 0 && r.receivables.docs.length <= 8}>
+            <summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 px-4 py-2.5 hover:bg-stone/50"><span className="min-w-0 flex-1 basis-44 text-[15px]"><span className="mr-1.5 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>Не оплачено клиентами
+              <span className="block text-xs text-muted">счетов: {r.receivables.docs.length} · просрочено {eur(r.receivables.overdueCents)} · прошлый период {eur(p.receivables.totalCents)}</span></span><span className="num text-right text-[15px] font-bold" data-total>{eur(r.receivables.totalCents)}</span></summary>
+            {r.receivables.docs.length ? <Docs docs={r.receivables.docs} /> : <p className="border-t border-line px-4 py-3 text-sm text-muted">Все выставленные счета оплачены.</p>}
+          </details>
+        </div>
+        <p className="mt-1.5 text-xs text-muted">Только выставленные счета: оплаты и сторно учтены на конец периода. Заказы без счёта смотрите в «Должны нам».</p>
+      </section>
+    </div>
+  );
+}

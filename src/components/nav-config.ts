@@ -56,7 +56,9 @@ export const SECTIONS: Section[] = [
   { id: "clients", label: "Клиенты", tabs: [{ href: "/crm/contacts", label: "Люди" }, { href: "/crm/deals", label: "Сделки" }], show: ["/crm/contacts", "/crm/deals"] },
   { id: "orders", label: "Заказы", only: "homestory", tabs: [{ href: "/orders", label: "Доска" }, { href: "/orders/day", label: "Выезды" }], show: ["/orders", "/orders/day"] },
   { id: "bookings", label: "Записи", only: "polar", tabs: [{ href: "/bookings", label: "День" }, { href: "/bookings/passes", label: "Абонементы" }], show: ["/bookings", "/bookings/passes"] },
-  { id: "money", label: "Деньги", tabs: [{ href: "/finance", label: "Платежи" }, { href: "/finance/invoices", label: "Счета", match: ["/finance/invoices"] }, { href: "/finance/expenses", label: "Расходы", match: ["/finance/expenses"] }, { href: "/finance/bank", label: "Банк", match: ["/finance/bank"] }], show: ["/finance", "/finance/invoices", "/finance/expenses", "/finance/bank"] },
+  { id: "money", label: "Деньги", tabs: [{ href: "/finance", label: "Платежи" }, { href: "/finance/invoices", label: "Счета", match: ["/finance/invoices"] }, { href: "/finance/expenses", label: "Расходы", match: ["/finance/expenses"] }, { href: "/finance/bank", label: "Банк", match: ["/finance/bank"] },
+    // wave 6B
+    { href: "/finance/report", label: "Отчёт", match: ["/finance/report"] }, { href: "/finance/close", label: "Закрытие месяца", match: ["/finance/close"] }], show: ["/finance", "/finance/invoices", "/finance/expenses", "/finance/bank", "/finance/report", "/finance/close"] },
   { id: "marketing", label: "Маркетинг", tabs: [
     { href: "/content", label: "Контент", match: ["/content"] }, { href: "/campaigns", label: "Рассылки", match: ["/campaigns"] }, { href: "/ads", label: "Реклама", match: ["/ads"] },
     { href: "/feedback", label: "Отзывы", match: ["/feedback"] },

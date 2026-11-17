@@ -303,6 +303,8 @@ describe("can()", () => {
     "ads.analyze": [true, true, false, false],
     "seo.run": [true, true, false, false],
     "data.manage": [true, false, false, false],
+    // wave 6B: close / reopen a month — the owner only
+    "finance.close": [true, false, false, false],
     "nav.today": [true, true, true, true],
     "nav.decisions": [false, false, false, false],
     "nav.inbox": [true, true, false, false],
@@ -452,7 +454,7 @@ describe("entity registry", () => {
     await expect(ent.loadEntity("spaceship", "1")).rejects.toThrow("Неизвестный тип");
     expect(ent.entityTypes().sort()).toEqual([
       "ads_analysis_run", "approval", "asset", "bank_line", "bank_statement", "booking", "campaign", "contact", "content_idea", "conversation", "data_request", "deal", "design_lesson", "expense", "feedback", "invoice",
-      "knowledge_entry", "lab_item", "order", "pass", "payment", "plan_run", "post", "post_version", "publication_delivery", "quote", "retention_report",
+      "knowledge_entry", "lab_item", "month_close", "order", "pass", "payment", "plan_run", "post", "post_version", "publication_delivery", "quote", "retention_report",
       "seo_audit_run", "social_connection", "task", "trend_card", "video_project",
     ]);
   });

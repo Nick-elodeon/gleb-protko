@@ -64,4 +64,15 @@ export const bankLineEntityDef: EntityDef<BLine> = {
   },
 };
 
-export const MONEY_ENTITY_DEFS = [invoiceEntityDef, expenseEntityDef, bankStatementEntityDef, bankLineEntityDef] as const;
+// Wave 6 (6B): the month close row (history of closes and reopenings, approval chip).
+type Close = typeof schema.monthCloses.$inferSelect;
+export const monthCloseEntityDef: EntityDef<Close> = {
+  type: "month_close", label: "Закрытие месяца",
+  href: (_id, row) => `/finance/close${row ? `?period=${row.period}` : ""}`,
+  load: async (id) => (UUID.test(id) ? ((await db().select().from(schema.monthCloses).where(eq(schema.monthCloses.id, id)))[0] ?? null) : null),
+  business: () => null,
+  title: (r) => `Закрытие месяца ${r.period}`,
+  fields: { status: { label: "Статус", kind: "status" }, period: { label: "Месяц" }, forced: { label: "С замечаниями" }, reason: { label: "Причина" }, reopenCount: { label: "Открывали заново, раз" }, closeRequested: { label: "Запрос на закрытие" } },
+};
+
+export const MONEY_ENTITY_DEFS = [invoiceEntityDef, expenseEntityDef, bankStatementEntityDef, bankLineEntityDef, monthCloseEntityDef] as const;

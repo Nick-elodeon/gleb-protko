@@ -14,6 +14,7 @@ export async function describeFor(kind: string, entityId: string): Promise<Descr
   if (kind === "post.publish") return describePost(entityId);
   if (kind === "quote.send" || kind === "discount") return describeQuote(entityId, policy);
   if (kind === "campaign.send") return describeCampaign(entityId);
+  if (kind === "month.close") return (await import("@/lib/reports/close")).describeMonthClose(entityId);
   return null;
 }
 

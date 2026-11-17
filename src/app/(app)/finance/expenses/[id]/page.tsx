@@ -33,7 +33,7 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
       <div className="page-wide">
         <PageHeader back={{ href: "/finance/expenses", label: "Расходы" }} title={e.status === "draft" ? "Расход по чеку" : "Расход ждёт решения"} sub={e.status === "needs_approval" ? "Сумма выше порога: решает владелец в «Решениях». Поля можно поправить и записать заново." : undefined} />
         <ExpenseForm categories={cats} aiReady={ai} businesses={session.businesses.filter((b) => !e.business || b === e.business) as Business[]}
-          initial={{ id: e.id, business: e.business, spentOn: e.spentOn ?? ymd(new Date()), amount: cents(e.amountCents), vat: cents(e.vatCents), supplier: e.supplier, category: e.category, method: e.method, note: e.note, suggestion: e.suggestion, receiptUrl, receiptIsImage: !!r?.asset.mime.startsWith("image/") }} />
+          initial={{ id: e.id, business: e.business, spentOn: e.spentOn ?? ymd(new Date()), amount: cents(Math.abs(e.amountCents)), vat: cents(Math.abs(e.vatCents)), correction: e.amountCents < 0, supplier: e.supplier, category: e.category, method: e.method, note: e.note, suggestion: e.suggestion, receiptUrl, receiptIsImage: !!r?.asset.mime.startsWith("image/") }} />
       </div>
     );
   }

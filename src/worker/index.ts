@@ -217,6 +217,16 @@ async function main() {
   });
   await b.schedule(Q.dataRetention, "20 3 * * *", null, { tz });
 
+  // Wave 6 (6B): from the 3rd of the month a task for the owner «Закройте прошлый месяц». Only a reminder: nothing is closed automatically.
+  await b.work(Q.monthCloseReminder, async () => {
+    const { loadFeatureFlags } = await import("@/lib/auth/flags");
+    if ((await loadFeatureFlags())["money.close"] === false) return;
+    const { syncCloseReminder } = await import("@/lib/reports/close");
+    const r = await syncCloseReminder();
+    if (r.created || r.completed) console.log("[money] month close reminder", r);
+  });
+  await b.schedule(Q.monthCloseReminder, "5 9 * * *", null, { tz });
+
   await b.schedule(Q.syncInsights, "15 */6 * * *", null, { tz });
   await b.schedule(Q.syncAds, "30 6 * * *", null, { tz });
   await b.schedule(Q.syncBookings, "*/30 * * * *", null, { tz });

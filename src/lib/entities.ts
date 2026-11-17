@@ -290,13 +290,15 @@ import { CONTENT_ENTITY_DEFS } from "@/lib/content/entity-defs";
 for (const d of CONTENT_ENTITY_DEFS) registerEntity(d);
 
 // Wave 5 (package 5C): invoice and expense cards. billing/entity-defs.ts does not import this file.
-import { invoiceEntityDef, expenseEntityDef } from "@/lib/billing/entity-defs";
+import { invoiceEntityDef, expenseEntityDef, monthCloseEntityDef } from "@/lib/billing/entity-defs";
 registerEntity(invoiceEntityDef);
 registerEntity(expenseEntityDef);
 // Wave 6A: bank statement and line cards.
 import { bankStatementEntityDef, bankLineEntityDef } from "@/lib/billing/entity-defs";
 registerEntity(bankStatementEntityDef);
 registerEntity(bankLineEntityDef);
+// Wave 6 (6B): the month close card.
+registerEntity(monthCloseEntityDef);
 // Wave 5 (package E): the client request and the retention report (history of the audit rows, approval chips).
 import { DATA_ENTITY_DEFS } from "@/lib/data/entity-defs";
 for (const d of DATA_ENTITY_DEFS) registerEntity(d);

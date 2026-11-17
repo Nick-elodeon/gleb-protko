@@ -27,6 +27,8 @@ export const Q = {
   seoAudit: "seo-audit",              // { runId } seo_audit_runs
   // wave 5, package E
   dataRetention: "data-retention",    // daily 03:20: reminders for client requests, leftover files, retention DRY RUN (never deletes)
+  // wave 6, package 6B
+  monthCloseReminder: "month-close-reminder", // daily 09:05: from the 3rd, a task for the owner «Закройте прошлый месяц» (never closes by itself)
 } as const;
 export type QueueName = (typeof Q)[keyof typeof Q];
 

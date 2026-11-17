@@ -92,6 +92,8 @@ export function delegateAllows(policy: ApprovalPolicy, s: Pick<Session, "userId"
 export function canDecide(policy: ApprovalPolicy, s: Session, a: Pick<Approval, "kind" | "amountCents" | "business" | "requestedBy" | "entityType">, now = new Date()): boolean {
   // Wave 5 (5E): erasure and retention are decided by the owner only (`data.manage`): no manager limit, no delegate.
   if (a.kind === "data.delete" || a.kind === "data.retention") return can(s, "data.manage") && (!a.requestedBy || a.requestedBy !== s.userId);
+  // Wave 6B: closing a month is decided by the owner only (`finance.close`); the request is made by the owner too, so there is no author rule here.
+  if (a.kind === "month.close") return can(s, "finance.close");
   if (can(s, "approval.decide", { type: a.entityType ?? undefined, business: a.business, authorId: a.requestedBy, amountCents: a.amountCents })) return true;
   return delegateAllows(policy, s, a, now);
 }

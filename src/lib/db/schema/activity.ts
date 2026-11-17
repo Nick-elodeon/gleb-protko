@@ -128,6 +128,8 @@ export const subscriptions = pgTable("subscriptions", {
 export const NOTIFICATION_KINDS = [
   "assigned", "mentioned", "commented", "watcher_update", "review_requested", "review_done", "due_soon", "overdue",
   "approval_requested", "run_failed", "digest", "ai_budget",
+  // Critic P0-1 / P1-6: the worker is silent (sent by the web process); a lead from an unknown page/mailbox waits for the owner.
+  "ops_alert", "lead_unrouted",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 export type NotificationAction = { key: string; label: string };

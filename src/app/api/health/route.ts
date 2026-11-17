@@ -1,13 +1,30 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { bootProblems } from "@/lib/boot-check";
+import { workerDown, workerHealth, workerRequired } from "@/lib/ops/worker-health";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Liveness for Railway and monitors. 503 when: the database does not answer, a fatal key problem (boot-check), or — where the
+ * worker is required (production) — the worker heartbeat is older than WORKER_STALE_MINUTES (critic P0-1).
+ * A young web process gets a grace period, so a deploy's healthcheck is not failed by the worker that is still starting.
+ */
 export async function GET() {
+  const boot = bootProblems();
   try {
     await db().execute(sql`select 1`);
-    return Response.json({ ok: true });
   } catch {
-    return Response.json({ ok: false }, { status: 503 });
+    return Response.json({ ok: false, db: false }, { status: 503 });
   }
+  const worker = await workerHealth().catch(() => null);
+  const required = workerRequired();
+  const workerBad = required && (!worker || workerDown(worker));
+  const fatal = boot.some((p) => p.level === "fatal");
+  const ok = !fatal && !workerBad;
+  return Response.json({
+    ok, db: true, ...(ok && boot.length ? { warning: true } : {}),
+    worker: worker ? { status: worker.status, lastAt: worker.lastAt, ageSec: worker.ageSec, required } : { status: "unknown", required },
+    ...(boot.length ? { boot: boot.map((p) => ({ level: p.level, code: p.code })) } : {}),
+  }, { status: ok ? 200 : 503 });
 }

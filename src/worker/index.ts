@@ -24,6 +24,8 @@ import { flushDeferred } from "@/lib/notify/telegram";
 import { botTick, weeklyTick } from "@/lib/tgpult";
 import { sweepApprovals } from "@/lib/approvals";
 import { drainEngine, runSweeps, ensureEngineRules, engineReady, POLL_MS } from "@/lib/engine";
+import { assertBoot } from "@/lib/boot-check";
+import { HEARTBEAT_EVERY_MS, writeHeartbeat } from "@/lib/ops/worker-health";
 
 /**
  * Background worker: AI generation, rendering, ffmpeg, publishing, syncs and
@@ -127,7 +129,16 @@ function nextSendingWindow() {
   return today9 > now ? today9 : new Date(today9.getTime() + 86_400_000);
 }
 
+/** Critic P0-1: a heartbeat every minute; the web process turns silence into 503 on /api/health and an owner alert. */
+function startHeartbeat() {
+  const info = { pid: process.pid, startedAt: new Date().toISOString(), host: process.env.HOSTNAME };
+  const beat = () => writeHeartbeat(info).catch((e) => console.error("[worker] heartbeat", (e as Error).message));
+  void beat();
+  setInterval(beat, HEARTBEAT_EVERY_MS).unref();
+}
+
 async function main() {
+  assertBoot("worker");
   assertStorageReady();
   { const p = encryptionStartProblem(); if (p) console.error(`[worker] ВНИМАНИЕ: ${p}`); }
   useWorkerBoss();
@@ -140,6 +151,7 @@ async function main() {
   } else console.warn("[engine] automation_rules missing (migration 0006 not applied): engine is off, legacy rules run");
   const tz = env().TZ_BUSINESS;
   console.log("[worker] started", integrationStatus());
+  startHeartbeat();
 
   // Ingest after a short delay so posts created right away can still use descriptions.
   await b.work<{ runId: string; forceManual?: boolean }>(Q.adsAnalysis, { localConcurrency: 1 }, async (jobs: Job<{ runId: string; forceManual?: boolean }>[]) => {

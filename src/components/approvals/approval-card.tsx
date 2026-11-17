@@ -9,6 +9,7 @@ import { BizChip } from "@/components/ui";
 import { rigaLocalToIso } from "@/components/ui/datetime";
 import type { ApprovalView } from "@/lib/approvals/views";
 import { useStepUp } from "@/components/security/step-up";
+import { marketingNeeds2fa as kindNeeds2fa } from "@/lib/auth/danger";
 import { Drop, MenuItem } from "./menu";
 import { RISK_BAR, RISK_TEXT, RISK_WORD, eur, fmtWhen, leftLabel, resultLine } from "./format";
 
@@ -56,10 +57,11 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
     } catch (e) { toast.error(e, fail); }
   });
   /** Deleting client data (5E): the owner confirms with a code when 2FA is on; the 403 {stepUp} answer opens the code dialog and retries. */
-  const approveData = () => run(async () => {
+  const approveGuarded = () => run(async () => {
+    const edited = a.editable.includes("when") ? { when, ...(a.editable.includes("channels") ? { channels: nets } : {}) } : undefined;
     const post = async () => {
-      const res = await fetch(`/api/approvals/${a.id}/decide`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision: "approve" }) });
-      return { res, j: (await res.json().catch(() => ({}))) as { message?: string; error?: string; ok?: boolean; stepUp?: boolean } };
+      const res = await fetch(`/api/approvals/${a.id}/decide`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision: "approve", ...(edited ? { editedPayload: edited } : {}) }) });
+      return { res, j: (await res.json().catch(() => ({}))) as { message?: string; error?: string; ok?: boolean; stepUp?: boolean; twoFactorRequired?: boolean } };
     };
     try {
       const r = await guard(post, (x) => x.res.status === 403 && x.j.stepUp === true);
@@ -68,7 +70,8 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
       onDone("approved");
     } catch (e) { toast.error(e, "Не удалось утвердить"); }
   });
-  const approve = a.kind.startsWith("data.") ? approveData : () => call("decide", { decision: "approve", editedPayload: a.editable.includes("when") ? { when, ...(a.editable.includes("channels") ? { channels: nets } : {}) } : undefined }, "approved", "Не удалось утвердить");
+  // Marketing money actions (ads.* / mkt.*): 2FA required; a user without 2FA gets the «включите 2FA в настройках» message (403), not a bare failure.
+  const approve = a.kind.startsWith("data.") || kindNeeds2fa(a.kind) ? approveGuarded : () => call("decide", { decision: "approve", editedPayload: a.editable.includes("when") ? { when, ...(a.editable.includes("channels") ? { channels: nets } : {}) } : undefined }, "approved", "Не удалось утвердить");
   const reject = () => call("decide", { decision: "reject", reason: reason.trim() || undefined }, "rejected", "Не удалось отклонить");
 
   useEffect(() => { setRejecting(false); setReason(""); }, [a.id]);

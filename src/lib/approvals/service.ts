@@ -19,6 +19,7 @@ import { deliverMany } from "@/lib/notify";
 import { addRigaDays, TZ } from "@/lib/time";
 import { canDecide, delegateAllows, getApprovalPolicy, type ApprovalPolicy } from "./policy";
 import { kindSpec } from "./registry";
+import { marketingNeeds2fa, telegramOpenOnly } from "@/lib/auth/danger";
 import type { ApprovalResult, BatchResult, DecideOptions, DecideResult, RequestApprovalInput, SnoozePreset } from "./types";
 
 const A = schema.approvals;
@@ -185,6 +186,8 @@ export async function decideApproval(tx: Tx, id: string, decision: "approve" | "
   const policy = await getApprovalPolicy();
   await authorize(a, actor.id, policy, now);
   if ((a.kind === "data.delete" || a.kind === "data.retention") && (opts.via ?? "web") !== "web") throw new UserError("Это решение принимается только на сайте, владельцем.", 409);
+  // Critic P0-4/P0-5: approving a marketing action (ads.* / mkt.*) never happens from Telegram (the route adds 2FA + step-up).
+  if (decision === "approve" && telegramOpenOnly(a.kind) && (opts.via ?? "web") !== "web") throw new UserError("Рекламные решения утверждаются только на сайте.", 409);
   if (a.expiresAt && a.expiresAt.getTime() <= now.getTime()) {
     const row = await expireOne(tx, a, now, "Срок вышел до решения");
     return { ...row, notificationIds: [], outcome: "expired" };
@@ -257,6 +260,8 @@ export async function batchBlocker(a: Approval, s: Session, policy: ApprovalPoli
   if (a.expiresAt && a.expiresAt <= now) return "срок вышел";
   if (a.snoozedUntil && a.snoozedUntil > now) return "отложено";
   if (a.risk !== "low") return "не зелёное: риск выше низкого";
+  // Critic P0-5: marketing money actions are approved one by one, on the site, with 2FA and a step-up.
+  if (telegramOpenOnly(a.kind)) return marketingNeeds2fa(a.kind) ? "реклама: только по одному, с кодом 2FA" : "возобновление расхода: только по одному";
   if (a.amountCents != null) return "есть сумма: только по одному";
   if (a.checks.some((c) => !c.ok)) return "есть непройденная проверка";
   if (now.getTime() - a.createdAt.getTime() < policy.batch_min_age_min * 60_000) return `моложе ${policy.batch_min_age_min} минут`;

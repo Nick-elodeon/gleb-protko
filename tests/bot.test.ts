@@ -32,7 +32,7 @@ const fake = {
 };
 let upd = 0, mid = 5000;
 const msg = (chat: number, text: string, replyTo?: number) => bot.handleUpdate({ update_id: ++upd, message: { message_id: upd, chat: { id: chat }, text, ...(replyTo ? { reply_to_message: { message_id: replyTo } } : {}) } });
-const press = (chat: number, data: string, messageId = 1) => bot.handleUpdate({ update_id: ++upd, callback_query: { id: `cb${upd}`, data, message: { chat: { id: chat }, message_id: messageId } } });
+const press = (chat: number, data: string, messageId = 1) => bot.handleUpdate({ update_id: ++upd, callback_query: { id: `cb${upd}`, data, from: { id: chat }, message: { chat: { id: chat, type: "private" }, message_id: messageId } } });
 const lastAnswer = () => answers[answers.length - 1]?.text;
 
 async function mkUser(email: string, name: string, role: "owner" | "manager" | "staff", job: string) {

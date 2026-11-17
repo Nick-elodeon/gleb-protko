@@ -307,6 +307,21 @@ export class StepUpRequired extends Error {
   }
 }
 
+/**
+ * Critic P0-5: a dangerous marketing action asked of a user without 2FA. Not a code prompt (there is nothing to type): the
+ * user turns 2FA on in Profile first. Fail-closed only where the caller marks the action (`require2fa`).
+ */
+export class TwoFactorRequired extends Error {
+  httpStatus = 403;
+  extra = { twoFactorRequired: true };
+  constructor(message = "Для этого действия включите 2FA в настройках (Настройки → Профиль → 2FA), затем повторите.") {
+    super(message);
+  }
+}
+
+/** Marketing actions that move money or hand out ad/social tokens: they need 2FA turned on, not just a fresh step-up. */
+export { marketingNeeds2fa as kindNeeds2fa } from "./danger";
+
 async function stepUpFresh(userId: string): Promise<boolean> {
   const c = await read((await cookies()).get(STEPUP_COOKIE)?.value, "stepup");
   return !!c && c.userId === userId;
@@ -335,11 +350,15 @@ export async function checkCodeLimited(userId: string, code: string): Promise<bo
 }
 
 /**
- * Guard for dangerous actions. No 2FA → passes. Fresh step-up (≤5 min) → passes. A correct `code` → passes and starts
- * a fresh 5-minute window. Otherwise throws `StepUpRequired` (403, `{ stepUp: true }`).
+ * Guard for dangerous actions. No 2FA → passes, unless `require2fa` (dangerous marketing actions) → `TwoFactorRequired`.
+ * Fresh step-up (≤5 min) → passes. A correct `code` → passes and starts a fresh 5-minute window. Otherwise throws
+ * `StepUpRequired` (403, `{ stepUp: true }`).
  */
-export async function requireStepUp(session: { userId: string }, opts: { code?: string | null } = {}): Promise<void> {
-  if (!(await twoFactorEnabled(session.userId))) return;
+export async function requireStepUp(session: { userId: string }, opts: { code?: string | null; require2fa?: boolean } = {}): Promise<void> {
+  if (!(await twoFactorEnabled(session.userId))) {
+    if (opts.require2fa) throw new TwoFactorRequired();
+    return;
+  }
   if (opts.code) {
     if (await checkCodeLimited(session.userId, opts.code)) {
       await grantStepUp(session.userId);
@@ -352,7 +371,7 @@ export async function requireStepUp(session: { userId: string }, opts: { code?: 
 }
 
 /** Non-throwing variant for GET downloads: redirect to `/settings/step-up?next=…` when false. */
-export async function stepUpSatisfied(session: { userId: string }): Promise<boolean> {
-  if (!(await twoFactorEnabled(session.userId))) return true;
+export async function stepUpSatisfied(session: { userId: string }, opts: { require2fa?: boolean } = {}): Promise<boolean> {
+  if (!(await twoFactorEnabled(session.userId))) return !opts.require2fa;
   return stepUpFresh(session.userId);
 }

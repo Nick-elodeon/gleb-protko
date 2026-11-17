@@ -156,11 +156,20 @@ export const MATRIX: Record<Action, Record<Role, Rule>> = {
 /** Actions where the resource's business must be one of the user's businesses. Global ones skip the check. */
 const GLOBAL = new Set<Action>(["rule.level.change", "automation.pause", "ai.settings", "integration.manage", "user.manage", "role.change", "marketing.view_all"]);
 
+/**
+ * Critic P0-2: a marketing object that explicitly belongs to no business (`business: null` — «Не распределено», a shared
+ * budget, an account-level object) may touch the money of both businesses: for these actions only the owner handles it.
+ * `undefined` (no business given: menus, «all» views) is not affected. Approvals: marketing kinds with `business=null` are
+ * the owner's in `canDecide` (approvals/policy.ts) — other approval kinds keep their rules.
+ */
+const OWNER_ONLY_WHEN_UNASSIGNED = new Set<Action>(["ads.read", "ads.analyze", "content.publish", "content.connect"]);
+
 export function can(session: CanSession | null | undefined, action: Action, resource: Resource = {}): boolean {
   if (!session) return false;
   const row = MATRIX[action];
   if (!row) throw new Error(`can(): unknown action ${action}`);
   if (!GLOBAL.has(action) && resource.business && !session.businesses.includes(resource.business)) return false;
+  if (resource.business === null && session.role !== "owner" && OWNER_ONLY_WHEN_UNASSIGNED.has(action)) return false;
   const rule = row[session.role];
   return typeof rule === "function" ? rule(session, resource) : rule === true;
 }

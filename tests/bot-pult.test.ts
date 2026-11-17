@@ -43,7 +43,7 @@ const fake = {
 };
 const msg = (chat: number, m: Record<string, unknown>) => bot.handleUpdate({ update_id: ++upd, message: { message_id: ++upd, chat: { id: chat }, ...m } as never });
 const say = (chat: number, text: string) => msg(chat, { text });
-const press = (chat: number, data: string, messageId = 1) => bot.handleUpdate({ update_id: ++upd, callback_query: { id: `cb${upd}`, data, message: { chat: { id: chat }, message_id: messageId } } });
+const press = (chat: number, data: string, messageId = 1) => bot.handleUpdate({ update_id: ++upd, callback_query: { id: `cb${upd}`, data, from: { id: chat }, message: { chat: { id: chat, type: "private" }, message_id: messageId } } });
 const lastAnswer = () => answers[answers.length - 1]?.text;
 const lastSent = (chatId?: string) => [...sent].reverse().find((s) => !chatId || s.chatId === chatId);
 const buttons = (m?: Msg) => (m?.keyboard ?? []).flat();

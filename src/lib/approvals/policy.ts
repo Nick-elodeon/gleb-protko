@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import type { Session } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
+import { isMarketingKind } from "@/lib/auth/danger";
 import type { Approval } from "@/lib/db/schema";
 
 export type Delegate = { user_id: string; until: string | null; max_cents: number | null; kinds: string[] };
@@ -85,6 +86,8 @@ export function delegateAllows(policy: ApprovalPolicy, s: Pick<Session, "userId"
   if (d.kinds.length && !d.kinds.includes(a.kind)) return false;
   if (d.max_cents != null && a.amountCents != null && a.amountCents > d.max_cents) return false;
   if (a.business && !s.businesses.includes(a.business)) return false;
+  // Critic P0-2: an unassigned marketing approval (shared budget, account level) is the owner's, even on vacation.
+  if (a.business == null && isMarketingKind(a.kind)) return false;
   return true;
 }
 
@@ -94,6 +97,8 @@ export function canDecide(policy: ApprovalPolicy, s: Session, a: Pick<Approval, 
   if (a.kind === "data.delete" || a.kind === "data.retention") return can(s, "data.manage") && (!a.requestedBy || a.requestedBy !== s.userId);
   // Wave 6B: closing a month is decided by the owner only (`finance.close`); the request is made by the owner too, so there is no author rule here.
   if (a.kind === "month.close") return can(s, "finance.close");
+  // Critic P0-2: a marketing approval without a business (shared budget / shared set / account level) — owner only.
+  if (a.business == null && isMarketingKind(a.kind) && s.role !== "owner") return false;
   if (can(s, "approval.decide", { type: a.entityType ?? undefined, business: a.business, authorId: a.requestedBy, amountCents: a.amountCents })) return true;
   return delegateAllows(policy, s, a, now);
 }

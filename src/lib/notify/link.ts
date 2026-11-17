@@ -31,6 +31,8 @@ export type LinkResult =
 export async function consumeLinkCode(code: string, chatId: string, now = new Date()): Promise<LinkResult> {
   const c = code.trim().toUpperCase();
   if (!/^[A-Z0-9]{4,16}$/.test(c)) return { status: "unknown" };
+  // Critic P0-4: only a private chat is linked (group and channel ids are negative): a group must never act as a user.
+  if (String(chatId).trim().startsWith("-")) return { status: "unknown" };
   const u = schema.users;
   return withTx(async (tx) => {
     const [row] = await tx.select().from(u).where(and(eq(u.telegramLinkCode, c), eq(u.active, true))).for("update");

@@ -86,6 +86,8 @@ const schema = z.object({
   META_ADS_ACCOUNT_ID_HOMESTORY: z.string().optional(),
   /** Facebook page id of HomeStory: lead-form leads from this page go to HomeStory, others to Polar. */
   META_PAGE_ID_HOMESTORY: z.string().optional(),
+  /** Critic P1-6: the Polar page id. A lead from a page that is neither → «Не распределено» (owner only), never Polar by default. */
+  META_PAGE_ID_POLAR: z.string().optional(),
 
   // Voice agent (ElevenLabs Agents server tools call our API with this secret)
   ASSISTANT_TOOL_SECRET: z.string().optional(),

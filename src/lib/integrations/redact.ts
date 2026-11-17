@@ -19,6 +19,8 @@ const META = /\b(?:EAA|IGAA|IGQ|THAA|THQ)[A-Za-z0-9_-]{16,}/g;
 const GOOGLE_ACCESS = /\bya29\.[A-Za-z0-9._-]{10,}/g;
 const GOOGLE_REFRESH = /(^|[^A-Za-z0-9/])1\/\/[A-Za-z0-9._-]{10,}/g;
 const GOOGLE_API_KEY = /\bAIza[0-9A-Za-z_-]{30,}/g;
+/** Critic P1-20: a Telegram bot token (also inside `api.telegram.org/bot<token>/…` URLs). */
+const TELEGRAM_BOT = /(?<![0-9])\d{6,12}:[A-Za-z0-9_-]{30,}/g;
 const BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi;
 
 /** Remove secrets from a text. `known` are exact secrets (the token being used) that must never appear. */
@@ -30,7 +32,7 @@ export function redact(text: string, known: readonly (string | null | undefined)
   out = out.replace(JSON_FIELD, (_m, key: string, q: string) => `${key}${q}:${q}${MASK}${q}`);
   out = out.replace(META, MASK).replace(GOOGLE_ACCESS, MASK).replace(GOOGLE_API_KEY, MASK);
   out = out.replace(GOOGLE_REFRESH, (_m, pre: string) => `${pre}${MASK}`);
-  out = out.replace(BEARER, `Bearer ${MASK}`);
+  out = out.replace(BEARER, `Bearer ${MASK}`).replace(TELEGRAM_BOT, MASK);
   return out;
 }
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { requireSession, HttpError } from "@/lib/auth";
-import { requireStepUp } from "@/lib/auth/totp";
+import { kindNeeds2fa, requireStepUp } from "@/lib/auth/totp";
 import { route, json, parseBody, uuidParam } from "@/lib/http";
 import { userActor, withTx } from "@/lib/mutate";
 import { deliverMany } from "@/lib/notify";
@@ -43,6 +43,11 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
           if (s.role !== "owner") throw new HttpError(403, "Это решение принимает только владелец.");
           if (b.via === "telegram") throw new HttpError(403, "Это решение принимается только на сайте.");
           await requireStepUp(s, { code: b.code });
+        }
+        // Critic P0-5: approving a marketing money action (ads.* / mkt.*) needs 2FA turned on and a fresh step-up, web only.
+        if (ap && kindNeeds2fa(ap.kind)) {
+          if (b.via === "telegram") throw new HttpError(403, "Это решение принимается только на сайте.");
+          await requireStepUp(s, { code: b.code, require2fa: true });
         }
       }
       const r = await decide(s, id, b.decision, { comment: b.comment, reason: b.reason, editedPayload: b.editedPayload, via: b.via });

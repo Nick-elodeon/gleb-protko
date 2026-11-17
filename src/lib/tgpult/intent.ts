@@ -5,6 +5,7 @@ import { formatInTimeZone } from "date-fns-tz";
 import { matchUser, type QuickAddChip, type QuickAddUser } from "../quickadd";
 import { TZ } from "../time";
 import type { ApprovalView } from "./ports";
+import { telegramOpenOnly } from "../auth/danger";
 import type { VacationDraft } from "./state";
 
 // ------------------------------------------------------------------ quick add or a question for Jarvis
@@ -39,6 +40,8 @@ export function isTaskText(text: string, chips: Pick<QuickAddChip, "kind">[], ex
 const CLIENT_TEXT_KIND = /^(?:quote|campaign|message|outbox|invoice|client|reminder|debt|discount|refund|payment|booking\.message)/i;
 export function onlyOpen(a: Pick<ApprovalView, "kind" | "amountCents" | "telegramButtons" | "risk">): boolean {
   if (a.amountCents != null) return true;
+  // Critic P0-4: marketing money actions and anything that resumes spend (resume / revert / restore) are «Открыть» only.
+  if (telegramOpenOnly(a.kind)) return true;
   if (a.risk === "high") return true;
   return a.telegramButtons === undefined ? CLIENT_TEXT_KIND.test(a.kind) : !a.telegramButtons;
 }

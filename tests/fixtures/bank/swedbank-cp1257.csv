@@ -1,0 +1,6 @@
+Klienta konts;Ieraksta tips;Datums;Saòçmçjs/Maksâtâjs;Informâcija saòçmçjam;Summa;Valûta;Debets/Kredîts;Arhîva kods;Maksâjuma references numurs
+LV00TEST0000000000001;10;2026-11-01;;;1000,00;EUR;K;;
+LV00TEST0000000000001;20;2026-11-03;Jânis Bçrziòð;Rçíins PR-2026-0007;363,00;EUR;K;SW-0001;
+LV00TEST0000000000001;20;2026-11-04;SIA Rimi Latvija;Pirkums 123;12,50;EUR;D;SW-0002;
+LV00TEST0000000000001;20;2026-11-05;"Âbola, kafijas" SIA;Nomas maksa novembrim;1 200,00;EUR;D;SW-0003;RF123
+LV00TEST0000000000001;82;2026-11-30;;;150,50;EUR;K;;

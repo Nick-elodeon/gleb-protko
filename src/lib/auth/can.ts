@@ -61,7 +61,7 @@ const hasBiz = (s: Session, b: Business) => s.businesses.includes(b);
 const feature = (key: string) => (s: Session) => s.features?.[key] === true;
 const staffRead = (s: Session, r: Resource) => own(s, r) || (smm(s) && MARKETING_TYPES.has(r.type ?? ""));
 /** Wave 5C: invoices and expenses are money — only those who see finance (owner, a manager/viewer with the finance flag); staff never. */
-const MONEY_TYPES = new Set(["invoice", "expense"]);
+const MONEY_TYPES = new Set(["invoice", "expense", "bank_statement", "bank_line"]);
 const moneyType = (r: Resource) => MONEY_TYPES.has(r.type ?? "");
 /** Row rule for the generic entity actions (history, comments, files): money types need the finance flag. */
 const generic = (role: "manager" | "viewer", write: boolean) => (s: CanSession, r: Resource): boolean =>

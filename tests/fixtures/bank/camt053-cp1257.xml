@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="windows-1257"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02">
+  <BkToCstmrStmt><Stmt>
+    <Acct><Id><IBAN>LV00TEST0000000000009</IBAN></Id><Ccy>EUR</Ccy></Acct>
+    <Ntry>
+      <Amt Ccy="EUR">121.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts>
+      <BookgDt><Dt>2026-11-12</Dt></BookgDt><AcctSvcrRef>LV-1</AcctSvcrRef>
+      <NtryDtls><TxDtls><RltdPties><Dbtr><Nm>Jānis Bērziņš</Nm></Dbtr></RltdPties><RmtInf><Ustrd>Par aizkariem, rēķins PR 2026 12 — paldies!</Ustrd></RmtInf></TxDtls></NtryDtls>
+    </Ntry>
+  </Stmt></BkToCstmrStmt>
+</Document>

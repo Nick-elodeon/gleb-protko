@@ -37,4 +37,31 @@ export const expenseEntityDef: EntityDef<Exp> = {
   },
 };
 
-export const MONEY_ENTITY_DEFS = [invoiceEntityDef, expenseEntityDef] as const;
+type Stmt = typeof schema.bankStatements.$inferSelect;
+type BLine = typeof schema.bankLines.$inferSelect;
+
+/** Wave 6A: statement and line cards (history only: the audit rows carry ids and sums, never names or purposes). */
+export const bankStatementEntityDef: EntityDef<Stmt> = {
+  type: "bank_statement", label: "Выписка",
+  href: (id) => `/finance/bank/${id}`,
+  load: async (id) => (UUID.test(id) ? ((await db().select().from(schema.bankStatements).where(eq(schema.bankStatements.id, id)))[0] ?? null) : null),
+  business: (r) => r.business,
+  title: (r) => `Выписка ${r.periodFrom ?? ""}${r.periodTo && r.periodTo !== r.periodFrom ? ` – ${r.periodTo}` : ""}`.trim(),
+  owners: (r) => ({ createdBy: r.uploadedBy }),
+  fields: { format: { label: "Формат" }, lines: { label: "Операций" }, added: { label: "Новых" }, duplicates: { label: "Повторов" }, period: { label: "Период" }, createdAt: { label: "Загружена", kind: "date" } },
+};
+
+export const bankLineEntityDef: EntityDef<BLine> = {
+  type: "bank_line", label: "Операция выписки",
+  href: (_id, row) => `/finance/bank/${row?.statementId ?? ""}`,
+  load: async (id) => (UUID.test(id) ? ((await db().select().from(schema.bankLines).where(eq(schema.bankLines.id, id)))[0] ?? null) : null),
+  business: () => null,
+  title: (r) => `Операция ${r.bookedOn} ${fmtMoney(Math.abs(r.amountCents))}`,
+  owners: (r) => ({ createdBy: r.matchedBy }),
+  fields: {
+    status: { label: "Статус", kind: "status" }, amountCents: { label: "Сумма, центы" }, paymentId: { label: "Платёж" }, invoiceId: { label: "Счёт" }, orderId: { label: "Заказ" },
+    expenseId: { label: "Расход" }, reason: { label: "Причина" }, category: { label: "Категория" },
+  },
+};
+
+export const MONEY_ENTITY_DEFS = [invoiceEntityDef, expenseEntityDef, bankStatementEntityDef, bankLineEntityDef] as const;

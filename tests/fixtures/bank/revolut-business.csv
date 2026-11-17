@@ -1,0 +1,3 @@
+Date started (UTC),Date completed (UTC),ID,Type,Description,Reference,Payer,Card number,Card label,Card state,Orig currency,Orig amount,Payment currency,Amount,Total amount,Exchange rate,Fee,Fee currency,Balance,Account,Beneficiary account number,Beneficiary sort code or routing number,Beneficiary IBAN,Beneficiary BIC,MCC,Related transaction id,Spend program
+2026-11-03 22:30:00,2026-11-03 22:30:05,tx-0001,TRANSFER,Payment from Testa Klients,PR-2026-0008,Testa Klients,,,,EUR,121.00,EUR,121.00,121.00,,0.00,EUR,500.00,Main,,,,,,,
+2026-11-05 10:00:00,2026-11-05 10:00:02,tx-0002,CARD_PAYMENT,Google Ads,,,,,,EUR,-30.00,EUR,-30.00,-30.00,,0.00,EUR,470.00,Main,,,,,,,

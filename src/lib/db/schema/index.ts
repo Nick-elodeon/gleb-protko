@@ -21,6 +21,7 @@ export * from "./video";
 export * from "./editor";
 export * from "./money";
 export * from "./data";
+export * from "./bank";
 
 import type { users, brand } from "./core";
 import type { assets } from "./activity";

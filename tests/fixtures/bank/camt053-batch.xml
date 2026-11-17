@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- synthetic camt.053.001.08 sample: batch entry, reversal, pending entry, prefixed namespace -->
+<ns:Document xmlns:ns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
+  <ns:BkToCstmrStmt>
+    <ns:Stmt>
+      <ns:FrToDt><ns:FrDtTm>2026-11-01T00:00:00+02:00</ns:FrDtTm><ns:ToDtTm>2026-11-15T23:59:59+02:00</ns:ToDtTm></ns:FrToDt>
+      <ns:Acct><ns:Id><ns:IBAN>LV00TEST0000000000001</ns:IBAN></ns:Id><ns:Ccy>EUR</ns:Ccy></ns:Acct>
+      <ns:Ntry>
+        <ns:Amt Ccy="EUR">300.00</ns:Amt><ns:CdtDbtInd>CRDT</ns:CdtDbtInd><ns:Sts><ns:Cd>BOOK</ns:Cd></ns:Sts>
+        <ns:BookgDt><ns:DtTm>2026-11-03T09:15:00+02:00</ns:DtTm></ns:BookgDt>
+        <ns:AcctSvcrRef>BATCH-1</ns:AcctSvcrRef>
+        <ns:NtryDtls>
+          <ns:TxDtls><ns:Refs><ns:TxId>T1</ns:TxId></ns:Refs><ns:AmtDtls><ns:TxAmt><ns:Amt Ccy="EUR">100.00</ns:Amt></ns:TxAmt></ns:AmtDtls>
+            <ns:RltdPties><ns:Dbtr><ns:Nm>Alfa Klients</ns:Nm></ns:Dbtr></ns:RltdPties><ns:RmtInf><ns:Ustrd>HS-2026-0003</ns:Ustrd></ns:RmtInf></ns:TxDtls>
+          <ns:TxDtls><ns:Refs><ns:TxId>T2</ns:TxId></ns:Refs><ns:AmtDtls><ns:TxAmt><ns:Amt Ccy="EUR">200.00</ns:Amt></ns:TxAmt></ns:AmtDtls>
+            <ns:RltdPties><ns:Dbtr><ns:Nm>Beta Klients</ns:Nm></ns:Dbtr></ns:RltdPties><ns:RmtInf><ns:Ustrd>HS-2026-0004</ns:Ustrd></ns:RmtInf></ns:TxDtls>
+        </ns:NtryDtls>
+      </ns:Ntry>
+      <ns:Ntry>
+        <ns:Amt Ccy="EUR">20.00</ns:Amt><ns:CdtDbtInd>DBIT</ns:CdtDbtInd><ns:RvslInd>true</ns:RvslInd><ns:Sts><ns:Cd>BOOK</ns:Cd></ns:Sts>
+        <ns:BookgDt><ns:Dt>2026-11-04</ns:Dt></ns:BookgDt><ns:AcctSvcrRef>REV-1</ns:AcctSvcrRef>
+        <ns:NtryDtls><ns:TxDtls><ns:RltdPties><ns:Dbtr><ns:Nm>Rimi Latvia</ns:Nm></ns:Dbtr></ns:RltdPties><ns:RmtInf><ns:Ustrd>Atgriezts maksajums</ns:Ustrd></ns:RmtInf></ns:TxDtls></ns:NtryDtls>
+      </ns:Ntry>
+      <ns:Ntry>
+        <ns:Amt Ccy="EUR">99.00</ns:Amt><ns:CdtDbtInd>CRDT</ns:CdtDbtInd><ns:Sts><ns:Cd>PDNG</ns:Cd></ns:Sts>
+        <ns:BookgDt><ns:Dt>2026-11-15</ns:Dt></ns:BookgDt><ns:AcctSvcrRef>PEND-1</ns:AcctSvcrRef>
+      </ns:Ntry>
+      <ns:Ntry>
+        <ns:Amt Ccy="USD">12.34</ns:Amt><ns:CdtDbtInd>DBIT</ns:CdtDbtInd><ns:Sts><ns:Cd>BOOK</ns:Cd></ns:Sts>
+        <ns:BookgDt><ns:Dt>2026-11-10</ns:Dt></ns:BookgDt><ns:AcctSvcrRef>USD-1</ns:AcctSvcrRef>
+        <ns:NtryDtls><ns:TxDtls><ns:RltdPties><ns:Cdtr><ns:Nm>Example Cloud Inc</ns:Nm></ns:Cdtr></ns:RltdPties><ns:RmtInf><ns:Ustrd>Subscription</ns:Ustrd></ns:RmtInf></ns:TxDtls></ns:NtryDtls>
+      </ns:Ntry>
+    </ns:Stmt>
+  </ns:BkToCstmrStmt>
+</ns:Document>

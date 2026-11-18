@@ -49,6 +49,16 @@ const schema = z.object({
   TELEGRAM_BOT_USERNAME: z.string().optional(),
   /** Comma-separated chat ids allowed to use the bot (owner, SMM). */
   TELEGRAM_ALLOWED_CHAT_IDS: z.string().default(""),
+  /**
+   * M1-7: own Telegram Bot API server (`--local`, files up to 2 GB). Empty = the cloud API (20 MB download limit). Example on Railway:
+   * `http://bot-api.railway.internal:8081` (internal network only). The bot's `getFile` then returns a path on the SERVER's disk.
+   */
+  TELEGRAM_API_BASE_URL: z.string().optional(),
+  /** Same disk mounted into this process (docker-compose single server): read and delete the server's files directly. */
+  TELEGRAM_LOCAL_FILES_DIR: z.string().optional(),
+  /** Railway: the volume belongs to the bot-api service only, so a tiny internal file service lives next to it (GET/DELETE by path, token). */
+  TELEGRAM_FILE_SERVICE_URL: z.string().optional(),
+  TELEGRAM_FILE_SERVICE_TOKEN: z.string().optional(),
 
   // Meta / Instagram
   META_GRAPH_VERSION: z.string().default("v25.0"),

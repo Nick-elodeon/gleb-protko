@@ -11,6 +11,8 @@ type FetchLike = typeof fetch;
 
 /** Raised by the Meta HTTP layer: the network answered with an error body. */
 export class MetaApiError extends Error {
+  /** Response headers of the failed call (BUC usage), when the network answered. */
+  headers?: Headers;
   constructor(message: string, public status: number, public code?: number, public subcode?: number, public transient = false) {
     super(message);
     this.name = "MetaApiError";
@@ -41,6 +43,13 @@ const TIMEOUT_MS = 60_000;
 export async function metaCall<T = Record<string, unknown>>(
   base: string, method: "GET" | "POST" | "DELETE", path: string, params: Params, token: string | null,
 ): Promise<T> {
+  return (await metaCallFull<T>(base, method, path, params, token)).data;
+}
+
+/** Same call with the response headers (Marketing API reports its load in `X-Business-Use-Case` / `X-Ad-Account-Usage`, M1-2). On an error the headers ride on `MetaApiError.headers`. */
+export async function metaCallFull<T = Record<string, unknown>>(
+  base: string, method: "GET" | "POST" | "DELETE", path: string, params: Params, token: string | null,
+): Promise<{ data: T; headers: Headers }> {
   const url = new URL(`${base}/${path.replace(/^\//, "")}`);
   const body = new URLSearchParams();
   for (const [k, v] of Object.entries(token ? { ...params, access_token: token } : params)) {
@@ -58,10 +67,12 @@ export async function metaCall<T = Record<string, unknown>>(
   try { data = (await res.json()) as Body; } catch { data = null; }
   if (!res.ok || (data && data.error)) {
     const e = data ? data.error : undefined;
-    throw new MetaApiError(redact(e?.message ?? `HTTP ${res.status}`, [token, String(params.client_secret ?? ""), String(params.code ?? "")]), res.status, e?.code, e?.error_subcode, Boolean(e?.is_transient) || res.status >= 500);
+    const err = new MetaApiError(redact(e?.message ?? `HTTP ${res.status}`, [token, String(params.client_secret ?? ""), String(params.code ?? "")]), res.status, e?.code, e?.error_subcode, Boolean(e?.is_transient) || res.status >= 500);
+    err.headers = res.headers;
+    throw err;
   }
   if (data === null) throw new MetaNetworkError("Ответ сети нельзя прочитать");
-  return data as T;
+  return { data: data as T, headers: res.headers };
 }
 
 /** Poll a processing container until FINISHED. Errors before the irreversible step are safe to retry. */

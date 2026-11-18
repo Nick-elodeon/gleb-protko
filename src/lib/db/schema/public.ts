@@ -13,7 +13,7 @@ import { sql } from "drizzle-orm";
 import { ts } from "./_helpers";
 import { businessEnum } from "./core";
 
-export const LINK_PURPOSES = ["quote", "order", "measure", "feedback", "waiver", "book", "invoice"] as const;
+export const LINK_PURPOSES = ["quote", "order", "measure", "feedback", "waiver", "book", "invoice", "photo_consent"] as const;
 export type LinkPurpose = (typeof LINK_PURPOSES)[number];
 
 export const clientLinks = pgTable("client_links", {

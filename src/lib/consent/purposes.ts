@@ -6,6 +6,7 @@ export const PURPOSE_LABEL: Record<ConsentPurpose, string> = {
   marketing_telegram: "Рассылки: Telegram", marketing_instagram: "Рассылки: Instagram",
   data_processing: "Обработка персональных данных", health_data: "Сведения о здоровье (анкета)",
   photo_work: "Фото работы", photo_portfolio: "Фото в портфолио", photo_social: "Публикация фото в соцсетях", ai_processing: "Обработка ИИ",
+  photo_organic: "Фото в соцсетях и на сайте", photo_paid_ads: "Фото в платной рекламе",
 };
 
 export const SOURCE_LABEL: Record<ConsentSource, string> = {

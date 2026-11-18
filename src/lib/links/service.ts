@@ -22,13 +22,13 @@ export type { ClientLink, LinkPurpose };
 export { LINK_PURPOSES };
 
 /** Default lifetime by purpose, days. */
-export const LINK_TTL_DAYS: Record<LinkPurpose, number> = { quote: 45, order: 120, measure: 14, feedback: 30, waiver: 30, book: 30, invoice: 120 };
+export const LINK_TTL_DAYS: Record<LinkPurpose, number> = { quote: 45, order: 120, measure: 14, feedback: 30, waiver: 30, book: 30, invoice: 120, photo_consent: 90 };
 export const MAX_TTL_DAYS = 365;
 /** A reopen within this time is not a new view («открыто 3 раза» counts visits, not reloads). */
 export const VIEW_DEDUPE_MS = 10 * 60_000;
 
 export const PURPOSE_LABEL: Record<LinkPurpose, string> = {
-  quote: "КП", order: "Статус заказа", measure: "Замер", feedback: "Отзыв", waiver: "Анкета здоровья", book: "Заявка на запись", invoice: "Счёт",
+  quote: "КП", order: "Статус заказа", measure: "Замер", feedback: "Отзыв", waiver: "Анкета здоровья", book: "Заявка на запись", invoice: "Счёт", photo_consent: "Согласие на фото в рекламе",
 };
 
 export class LinkError extends Error {

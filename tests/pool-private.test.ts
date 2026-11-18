@@ -162,9 +162,11 @@ describe("/api/pool/[id]/(thumb|preview|original)", () => {
     await login(master);
     expect((await poolGet(polarPeople.materialId, "thumb")).status).toBe(404);
     await login(viewer);
-    expect((await poolGet(polarPeople.materialId, "thumb")).status).toBe(200);
-    expect((await poolGet(polarPeople.materialId, "preview")).status).toBe(200);
+    // M1-11 (13): a viewer sees only thumbnails of materials with people_state = none
+    expect((await poolGet(polarPeople.materialId, "thumb")).status).toBe(403);
+    expect((await poolGet(polarPeople.materialId, "preview")).status).toBe(403);
     expect((await poolGet(polarPeople.materialId, "original")).status).toBe(403);
+    expect((await poolGet(hsNone.materialId, "thumb")).status).toBe(200);
     expect((await poolGet(common.materialId, "original")).status).toBe(403); // people unknown = C2
     expect((await poolGet(hsNone.materialId, "original")).status).toBe(200);
   });

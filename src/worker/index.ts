@@ -165,6 +165,17 @@ async function main() {
   await b.work<{ assetId: string }>(Q.ingestAsset, { localConcurrency: 2 }, async (jobs: Job<{ assetId: string }>[]) => {
     for (const j of jobs) await ingestAsset(j.data);
   });
+  // M1-6/M1-7: large Telegram files (own Bot API server) and the summary of a quiet batch; health of the Bot API server volume.
+  await b.work<{ sourceFileId?: string; collectionId?: string }>(Q.tgFetch, { localConcurrency: 2 }, async (jobs: Job<{ sourceFileId?: string; collectionId?: string }>[]) => {
+    const { runTgFetchJob } = await import("@/lib/pool/tg-fetch");
+    for (const j of jobs) await runTgFetchJob(j.data);
+  });
+  await b.work(Q.tgBotApiHealth, async () => {
+    const { checkBotApiHealth } = await import("@/lib/pool/botapi-health");
+    await checkBotApiHealth();
+  });
+  await b.schedule(Q.tgBotApiHealth, "*/15 * * * *", null, { tz });
+  void import("@/lib/pool/usage").then((m) => m.backfillMaterialUsages()).then((n) => n && console.log("[pool] usages backfilled", n)).catch((e) => console.error("[pool] backfill", e));
   await b.work<{ postId: string; instruction?: string }>(Q.generatePost, { localConcurrency: 2 }, async (jobs: Job<{ postId: string; instruction?: string }>[]) => {
     for (const j of jobs) {
       // give image descriptions a head start (ingest runs in parallel)
@@ -268,6 +279,20 @@ async function main() {
     if (Object.keys(r.updated).length || r.unreadable) console.log("[crypto] rewrap", r);
   });
   await b.schedule(Q.cryptoRewrap, "40 3 * * *", null, { tz });
+
+  // M1-2: Meta read-only sync. One queue, a keyed schedule per job kind (hours are cabinet time inside the job; cron is Riga time).
+  await b.work<{ job: string; accountId?: string }>(Q.adsSyncMeta, { localConcurrency: 1 }, async (jobs: Job<{ job: string; accountId?: string }>[]) => {
+    const { runMetaSync, SYNC_JOBS } = await import("@/lib/ads/sync");
+    for (const j of jobs) {
+      if (!(SYNC_JOBS as readonly string[]).includes(j.data.job)) continue;
+      const r = await runMetaSync(j.data.job as (typeof SYNC_JOBS)[number], j.data.accountId);
+      const bad = r.filter((x) => !x.ok && x.skipped !== "night");
+      if (bad.length || r.some((x) => x.rows)) console.log("[ads-sync]", j.data.job, r.map((x) => ({ a: x.account, ok: x.ok, rows: x.rows, skipped: x.skipped, err: x.error })));
+    }
+  });
+  for (const [key, cron] of [["structure", "7 7,10,13,16,19,22 * * *"], ["structure-night", "7 2 * * *"], ["today", "5 7-23 * * *"], ["backfill", "30 2 * * *"], ["breakdowns", "30 3 * * *"], ["activities", "12 */3 * * *"], ["fx", "20 17 * * 1-5"]] as const) {
+    await b.schedule(Q.adsSyncMeta, cron, { job: key === "structure-night" ? "structure" : key }, { tz, key });
+  }
 
   await b.schedule(Q.syncInsights, "15 */6 * * *", null, { tz });
   await b.schedule(Q.syncAds, "30 6 * * *", null, { tz });

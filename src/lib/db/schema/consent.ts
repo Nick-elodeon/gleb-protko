@@ -15,6 +15,8 @@ import { ts } from "./_helpers";
 export const CONSENT_PURPOSES = [
   "marketing_whatsapp", "marketing_email", "marketing_sms", "marketing_telegram", "marketing_instagram",
   "data_processing", "health_data", "photo_work", "photo_portfolio", "photo_social", "ai_processing",
+  // M1-11 (11-legal §1.4): a person's consent for their image by purpose. `photo_organic` — posts, site; `photo_paid_ads` — paid ads.
+  "photo_organic", "photo_paid_ads",
 ] as const;
 export type ConsentPurpose = (typeof CONSENT_PURPOSES)[number];
 export const CONSENT_SOURCES = ["form", "chat", "staff", "link", "import"] as const;

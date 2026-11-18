@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
+import Link from "next/link";
 import { PageHeader } from "@/components/ui";
 import { ConnectionsPanel } from "@/components/content/connections-panel";
 import { legacyInstagram, listConnections } from "@/lib/content/publish/connections";
@@ -19,6 +20,7 @@ export default async function Integrations({ searchParams }: { searchParams: Pro
   return (
     <div className="page-form space-y-5">
       {head}
+      {can(s, "integration.manage", {}) && <Link href="/marketing/connections" className="card block p-4 text-sm"><span className="font-semibold">Рекламный кабинет Meta</span><span className="block text-muted">Токен системного пользователя, кабинеты и привязка к бизнесам: «Маркетинг → Подключения».</span></Link>}
       <p className="text-sm text-muted">Здесь подключаются Facebook-страницы, Instagram и Threads. Без подключения всё работает вручную: пост получает готовый пакет для публикации.</p>
       <ConnectionsPanel items={items} canConnect={can(s, "content.connect", {})} oauth={oauthStatus()} legacy={await legacyInstagram()} flash={flash} />
     </div>

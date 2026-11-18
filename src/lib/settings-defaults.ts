@@ -79,6 +79,8 @@ export type SettingsMap = {
    * photos with people / unchecked ones never go to a model (only an explicit per-material `ai_allowed` of the owner).
    */
   "pool.ai": { describePeopleless: boolean };
+  /** M1-6 (A.1.3): the bot of materials. `defaultBusiness`: ask every time (buttons) | a business; `peopleDefault`: what «Люди» is when nobody answers. */
+  "pool.bot": { defaultBusiness: "ask" | "polar" | "homestory"; peopleDefault: "unknown" };
 };
 
 export type SettingKey = keyof SettingsMap;
@@ -142,6 +144,7 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
   "content.pillars": [],
   "content.trend_sources": {},
   "pool.ai": { describePeopleless: false },
+  "pool.bot": { defaultBusiness: "ask", peopleDefault: "unknown" },
   rules: {
     new_lead: { enabled: true, offsetMin: 15, text: "Ответить на новую заявку" },
     measure_reminder: { enabled: true, offsetMin: -24 * 60, text: "Напомнить о замере: {имя}, {дата}" },

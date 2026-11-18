@@ -80,10 +80,18 @@ describe("schema split", () => {
 
 // ------------------------------------------------------------------ 0A.2 migration on existing data
 describe("migration 0004 on a database at 0003", () => {
-  const dbName = "gp_w0a_migtest";
+  // unique per run: parallel test runs (other worktrees on the same server) used to race on one fixed name («duplicate database»)
+  const dbName = `gp_w0a_migtest_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
   const adminUrl = TEST_DB.replace(/\/[^/]+$/, "/postgres");
   const url = TEST_DB.replace(/\/[^/]+$/, `/${dbName}`);
-  const tmp = "/tmp/gp-w0a-migrations";
+  const tmp = `/tmp/gp-w0a-migrations-${process.pid}`;
+
+  afterAll(async () => {
+    rmSync(tmp, { recursive: true, force: true });
+    const admin = postgres(adminUrl, { max: 1, onnotice: () => {} });
+    await admin.unsafe(`drop database if exists ${dbName} with (force)`).catch(() => undefined);
+    await admin.end();
+  });
 
   const counts = async (q: ReturnType<typeof postgres>) => {
     const [r] = await q`select
@@ -98,7 +106,12 @@ describe("migration 0004 on a database at 0003", () => {
   it("keeps nav/outbox counters, maps done → status, draft → outbox, editor → manager, owner → job owner", async () => {
     const admin = postgres(adminUrl, { max: 1, onnotice: () => {} });
     await admin.unsafe(`drop database if exists ${dbName}`);
-    await admin.unsafe(`create database ${dbName}`);
+    for (let i = 0; ; i++) { // template1 may be busy while another run creates a database at the same moment
+      try { await admin.unsafe(`create database ${dbName}`); break; } catch (e) {
+        if (i >= 8) throw e;
+        await new Promise((r) => setTimeout(r, 250 * (i + 1)));
+      }
+    }
     await admin.end();
     // Migrations folder truncated to 0003.
     rmSync(tmp, { recursive: true, force: true });

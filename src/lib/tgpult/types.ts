@@ -1,5 +1,7 @@
 /** Telegram update shapes used by the bot (moved out of bot.ts so that the pult modules can share them). */
-export type TgFile = { file_id: string; file_size?: number; mime_type?: string; file_name?: string };
+export type TgFile = { file_id: string; /** Stable between bots and time: the key of duplicate detection (M1-6). */ file_unique_id?: string; file_size?: number; mime_type?: string; file_name?: string; width?: number; height?: number; duration?: number };
+/** `forward_origin` of the Bot API 7+ (and the legacy `forward_*` fields): where a forwarded message came from. */
+export type TgForwardOrigin = { type: "user" | "hidden_user" | "chat" | "channel"; sender_user?: { first_name?: string; last_name?: string; username?: string }; sender_user_name?: string; sender_chat?: { title?: string; username?: string }; chat?: { title?: string; username?: string } };
 export type TgMessage = {
   message_id: number; chat: { id: number; type?: string }; from?: { id?: number; first_name?: string };
   /** Unix seconds (Telegram always sends it; optional here for hand-made test updates). */
@@ -7,6 +9,7 @@ export type TgMessage = {
   /** A reply to a bot message: a reply to a notification becomes a comment (1C.4). */
   reply_to_message?: { message_id: number };
   text?: string; caption?: string; media_group_id?: string;
+  forward_origin?: TgForwardOrigin; forward_date?: number; forward_from?: { first_name?: string; last_name?: string; username?: string }; forward_from_chat?: { title?: string; username?: string }; forward_sender_name?: string;
   photo?: TgFile[]; video?: TgFile; document?: TgFile; voice?: TgFile; audio?: TgFile; video_note?: TgFile;
 };
 export type TgCallback = {
@@ -30,5 +33,5 @@ export type TgUpdate = { update_id: number; message?: TgMessage; callback_query?
 /** A file the user sent, remembered by Telegram `file_id` until it is attached somewhere. */
 export type FileDesc = { fileId: string; name: string; mime: string; size: number };
 
-/** Bots may download up to 20 MB from Telegram. */
+/** Bots may download up to 20 MB from the cloud API (the own Bot API server takes 2 GB: `maxDownloadBytes()` in telegram.ts). */
 export const MAX_BOT_DOWNLOAD = 20 * 1024 * 1024;

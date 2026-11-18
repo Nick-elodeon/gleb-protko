@@ -33,6 +33,20 @@ services:
     depends_on: { migrate: { condition: service_completed_successfully } }
     volumes: [storage:/app/storage]
 
+  # M1-7 (optional, `docker compose --profile bot-api up -d bot-api`): own Telegram Bot API server, files up to 2 GB. See docs/runbooks/telegram-bot-api.md.
+  # Only the file service (8082) is reachable from web/worker inside the compose network; neither port is published. Set in .env:
+  #   TELEGRAM_API_BASE_URL=http://bot-api:8081  TELEGRAM_FILE_SERVICE_URL=http://bot-api:8082  TELEGRAM_FILE_SERVICE_TOKEN=<same as FILE_SERVICE_TOKEN>
+  bot-api:
+    profiles: ["bot-api"]
+    build: { context: docker/bot-api }
+    restart: unless-stopped
+    environment:
+      TELEGRAM_API_ID: "${TELEGRAM_API_ID:-}"
+      TELEGRAM_API_HASH: "${TELEGRAM_API_HASH:-}"
+      FILE_SERVICE_TOKEN: "${TELEGRAM_FILE_SERVICE_TOKEN:-}"
+    volumes: [botapi:/var/lib/telegram-bot-api]
+    expose: ["8081", "8082"]
+
   caddy:
     image: caddy:2
     restart: unless-stopped
@@ -41,4 +55,4 @@ services:
     volumes: [./Caddyfile:/etc/caddy/Caddyfile, caddy:/data]
     depends_on: [web]
 
-volumes: { pgdata: {}, storage: {}, caddy: {} }
+volumes: { pgdata: {}, storage: {}, caddy: {}, botapi: {} }

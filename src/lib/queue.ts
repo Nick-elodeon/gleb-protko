@@ -30,7 +30,12 @@ export const Q = {
   // wave 6, package 6B
   monthCloseReminder: "month-close-reminder", // daily 09:05: from the 3rd, a task for the owner «Закройте прошлый месяц» (never closes by itself)
   // M0-2
+  // M1-6/M1-7
+  tgFetch: "tg-fetch",                // { sourceFileId } | { collectionId }: a Telegram file to fetch (large) / the summary of a quiet batch
+  tgBotApiHealth: "tg-bot-api-health", // every 15 min: volume of the own Bot API server, reachability
   cryptoRewrap: "crypto-rewrap",      // daily 03:40: re-encrypt stored secrets with the current kid (ENCRYPTION_KEY_CURRENT)
+  // M1-2
+  adsSyncMeta: "ads-sync-meta",       // { job: structure|today|backfill|breakdowns|activities|fx, accountId? } Meta read-only sync (keyed schedules)
 } as const;
 export type QueueName = (typeof Q)[keyof typeof Q];
 
@@ -67,7 +72,7 @@ export async function enqueue(name: QueueName, data: object = {}, opts: { startA
     retryDelay: 60,
     retryBackoff: true,
     // Reels/carousels can wait 15+ min for Instagram processing; never let the job expire mid-publish.
-    expireInSeconds: name === Q.publishPost || name === Q.renderPost || name === Q.generatePost ? 60 * 60 : 15 * 60,
+    expireInSeconds: name === Q.publishPost || name === Q.renderPost || name === Q.generatePost ? 60 * 60 : name === Q.adsSyncMeta ? 30 * 60 : 15 * 60,
     ...opts,
   });
 }

@@ -48,6 +48,10 @@ export async function servePoolFile(session: Session | null, id: string, variant
   if (!can(session, "pool.read", { type: "material", business: m.business })) return notFound();
 
   const withPeople = m.peopleState !== "none";
+  // 13: a viewer sees only thumbnails of materials confirmed «без людей»; anything with people (or unchecked) is closed to them in every variant.
+  if (withPeople && !can(session, "pool.read", { type: "material", business: m.business, dataClass: "C2" })) {
+    return jsonError(403, "Материалы с людьми доступны только сотрудникам с правом работы с материалами.");
+  }
   const isOriginalBytes = variant === "original" || (variant === "preview" && a.kind !== "image");
   if (isOriginalBytes && withPeople && !can(session, "pool.read", { type: "material", business: m.business, dataClass: "C2" })) {
     return jsonError(403, "Оригинал материала с людьми доступен только сотрудникам с правом работы с материалами.");

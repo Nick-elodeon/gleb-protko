@@ -227,6 +227,14 @@ const STEPS: Step[] = [
     },
   },
   {
+    key: "pool_consents", label: "Согласия на фото (пул материалов)", action: "scrub", why: "Личные согласия на фото клиента отзываются, его снимки в пуле уходят на паузу, по уже вышедшим постам создаются задачи. Журнал согласий остаётся как доказательство.",
+    count: (q, c) => countWhere(q, schema.materialConsents, and(eq(schema.materialConsents.contactId, c.contactId), isNull(schema.materialConsents.revokedAt))),
+    apply: async (tx, c) => {
+      const { revokeAllForContact } = await import("../pool/consent");
+      return revokeAllForContact(tx, c.contactId, { kind: "system" }, c.now);
+    },
+  },
+  {
     key: "comments", label: "Комментарии команды", action: "delete", why: "Внутренние заметки о клиенте и его заказах могут содержать личные данные.",
     count: async (q, c) => (await clientCommentIds(q, c)).length,
     apply: async (tx, c) => {

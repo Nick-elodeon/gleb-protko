@@ -4,7 +4,8 @@ import { env } from "./env";
 import { aiReady } from "./ai";
 import { enqueue, Q } from "./queue";
 import * as tgm from "./telegram";
-import { ingestBuffer } from "./assets";
+import { intakeMedia, intakeText, hasPoolMedia, MATERIAL_TAG } from "./pool/tg-intake";
+import { setBatchAnswers, type BatchPeople } from "./pool/collections";
 import { transcribe } from "./stt";
 import { integrationStatus } from "./env";
 import { createPost, approvePost, rejectPost, logEvent, FORMAT_LABEL, getPost, isLocked } from "./posts";
@@ -20,7 +21,7 @@ import * as pult from "./tgpult";
 import "./tgpult/wiring";
 import { say as pultSay } from "./tgpult/io";
 import { download as pultDownload } from "./tgpult/io";
-import { MAX_BOT_DOWNLOAD, type TgFile, type TgUpdate } from "./tgpult/types";
+import { MAX_BOT_DOWNLOAD, type TgUpdate } from "./tgpult/types";
 
 export type { TgUpdate } from "./tgpult/types";
 
@@ -43,11 +44,13 @@ export function formatKeyboard(withAttach = false): tgm.Keyboard {
   ];
 }
 
-const HELP = [
+const helpText = () => [
   "<b>Gleb Protko: контент</b>",
   "• Пришли фото/видео (можно альбомом) и, по желанию, подпись — о чём контент. Потом выбери формат.",
   "• Голосовое без материалов — команда «Джарвису»: «сколько записей на этой неделе?», «сделай сторис из последних 3 фото про утренний лёд».",
-  "• Видео больше 20 МБ загружай через сайт: /upload",
+  "• Фото лучше слать «как файл» (исходное качество, HEIC с iPhone тоже). Альбом = одна съёмка; подпись станет заметкой.",
+  tgm.localApi() ? "• Видео до 2 ГБ принимаю прямо здесь." : "• Видео больше 20 МБ загружай через сайт: /upload",
+  "• Пересланное сохраняю в материалы с пометкой «права не подтверждены». Текст в материалы: «#материал …».",
   "• /plan — что запланировано, /report — отчёт за неделю, /stats — цифры за 7 дней.",
   "• Задача одной строкой, текстом или голосом: «Анне: позвонить Иванову завтра до 12».",
   "• «Отпуск с 20 по 27, Анна до 100 €» — черновик паузы и делегата.",
@@ -144,7 +147,7 @@ export async function handleUpdate(u: TgUpdate) {
     if (code) return void await linkChat(chatId, code);
     if (linked && !tgm.allowedChat(chatId) && linked.role !== "owner" && linked.job !== "smm") return void await say(chatId, STAFF_HELP);
     if (!linked && !tgm.allowedChat(chatId)) return void await say(chatId, `Привет! ${LINK_HINT}\nВаш chat id: <code>${chatId}</code>`);
-    await tgm.sendText(chatId, HELP);
+    await tgm.sendText(chatId, helpText());
     return;
   }
   // A chat without a link gets only the hint (on /start, above); other messages from strangers are ignored silently.
@@ -191,6 +194,12 @@ export async function handleUpdate(u: TgUpdate) {
     await pult.rememberForStudio(chatId, files, m.caption ?? "", m.media_group_id ?? null);
   }
 
+  // ---- a voice note tagged «#материал» is a pool material, not a command
+  if (studio && (m.voice ?? m.audio) && MATERIAL_TAG.test(m.caption ?? "")) {
+    await intakeMedia(m, chatId, user ? { id: user.id ?? null, businesses: user.businesses } : null);
+    return;
+  }
+
   // ---- voice → text (the same path as typing)
   let text = m.text?.trim() ?? "";
   const voice = m.voice ?? m.audio;
@@ -216,41 +225,12 @@ export async function handleUpdate(u: TgUpdate) {
   }
   const s = await session(chatId);
 
-  // ---- media
-  const media: { file: TgFile; mime: string; name: string }[] = [];
-  if (m.photo?.length) media.push({ file: m.photo[m.photo.length - 1], mime: "image/jpeg", name: "photo.jpg" });
-  if (m.video) media.push({ file: m.video, mime: m.video.mime_type ?? "video/mp4", name: m.video.file_name ?? "video.mp4" });
-  if (m.video_note) media.push({ file: m.video_note, mime: "video/mp4", name: "note.mp4" });
-  if (m.document && /^(image|video)\//.test(m.document.mime_type ?? "")) {
-    media.push({ file: m.document, mime: m.document.mime_type!, name: m.document.file_name ?? "file" });
-  }
-  if (media.length) {
-    const ids: string[] = [];
-    for (const md of media) {
-      if ((md.file.file_size ?? 0) > MAX_BOT_DOWNLOAD) {
-        await tgm.sendText(chatId, `Файл больше 20 МБ — Telegram не отдаёт такие боту. Загрузи его здесь: ${env().APP_URL}/content/studio`);
-        continue;
-      }
-      try {
-        const { buf } = await tgm.downloadFile(md.file.file_id);
-        // M0-1: a private pool material; the business is known only when the sender works for one business.
-        const a = await ingestBuffer({
-          buf, mime: md.mime, name: md.name, source: "telegram", userId: user?.id,
-          business: user?.businesses?.length === 1 ? user.businesses[0] : null, capturedAt: m.date ? new Date(m.date * 1000) : null,
-        });
-        await enqueue(Q.ingestAsset, { assetId: a.id });
-        ids.push(a.id);
-      } catch (e) {
-        await tgm.sendText(chatId, `⚠️ ${tgm.escapeHtml(safeMessage(e))}`);
-      }
-    }
+  // ---- media → the pool (M1-6): registered per file, fetched inline (≤ 20 MB) or by the worker (own Bot API server, ≤ 2 GB)
+  if (hasPoolMedia(m)) {
+        const r = await intakeMedia(m, chatId, user ? { id: user.id ?? null, businesses: user.businesses } : null);
     const brief = [s.pendingBrief, m.caption ?? ""].filter(Boolean).join("\n").trim();
-    // Album items arrive as parallel updates: append atomically, and let exactly one of them claim the group prompt.
     const t = schema.telegramSessions;
-    await db().update(t).set({
-      pendingAssetIds: sql`${t.pendingAssetIds} || ${JSON.stringify(ids)}::jsonb`,
-      ...(m.caption ? { pendingBrief: brief } : {}), editingPostId: null, updatedAt: new Date(),
-    }).where(eq(t.chatId, chatId));
+    await db().update(t).set({ ...(m.caption ? { pendingBrief: brief } : {}), editingPostId: null, updatedAt: new Date() }).where(eq(t.chatId, chatId));
     let firstOfGroup = true;
     if (m.media_group_id) {
       const claimed = await db().update(t).set({ lastMediaGroupId: m.media_group_id })
@@ -260,16 +240,18 @@ export async function handleUpdate(u: TgUpdate) {
     } else {
       await db().update(t).set({ lastMediaGroupId: null }).where(eq(t.chatId, chatId));
     }
-    if (ids.length && firstOfGroup) {
-      await tgm.sendText(chatId, "Получил ✅ Можешь дописать или наговорить, о чём контент, и выбери формат:", formatKeyboard(Boolean(linked)));
+    if (r.handled && firstOfGroup) {
+      await tgm.sendText(chatId, "Можешь дописать или наговорить, о чём контент, и выбери формат:", formatKeyboard(Boolean(linked)));
     }
     return;
   }
+  // a forwarded text or «#материал …» is a text material
+  if (text && !viaVoice && await intakeText(m, chatId, user ? { id: user.id ?? null, businesses: user.businesses } : null)) return;
   if (!text) return;
 
   // ---- commands
-  if (text === "/help") return void await tgm.sendText(chatId, HELP);
-  if (text === "/upload") return void await tgm.sendText(chatId, `Загрузка больших файлов: ${env().APP_URL}/content/studio`);
+  if (text === "/help") return void await tgm.sendText(chatId, helpText());
+  if (text === "/upload") return void await tgm.sendText(chatId, tgm.localApi() ? "Видео до 2 ГБ можно прислать прямо в этот чат." : `Загрузка больших файлов: ${env().APP_URL}/content/studio`);
   if (text === "/report") { await tgm.sendText(chatId, "Собираю отчёт…"); await weeklyReport({ send: true }); return; }
   if (text === "/plan" || text === "/stats") {
     const answer = await runAssistant(text === "/plan" ? "Что запланировано на 7 дней?" : "Цифры за последние 7 дней", { chatId, userId: user?.id });
@@ -315,6 +297,7 @@ async function handleCallback(q: NonNullable<TgUpdate["callback_query"]>) {
   if (chatId && (pult.PULT_PREFIXES as readonly string[]).includes(action)) {
     if (await pult.handlePultCallback(q, chatId, q.from ? await linkedUser(String(q.from.id)) : null)) return;
   }
+  if (action === "pb" && chatId) return handlePoolCallback(q, chatId, a1, a2);
   if (!chatId || !tgm.allowedChat(chatId)) return void await tgm.answerCallback(q.id, "Нет доступа");
   const user = await userForChat(chatId);
   const actor = user?.name || "telegram";
@@ -369,5 +352,31 @@ async function handleCallback(q: NonNullable<TgUpdate["callback_query"]>) {
   } catch (e) {
     await tgm.answerCallback(q.id, "Ошибка").catch(() => undefined);
     await tgm.sendText(chatId, `⚠️ ${tgm.escapeHtml(safeMessage(e))}`);
+  }
+}
+
+/** Keyboard of a batch (`pb:<code>:<collection id>`): the buttons belong to the batch, any later chat state does not matter. */
+async function handlePoolCallback(q: NonNullable<TgUpdate["callback_query"]>, chatId: string, code: string, collectionId: string) {
+  const linked = await linkedUser(chatId);
+  const user = linked ?? await userForChat(chatId);
+  const psession = linked ? await sessionFromUser(linked) : null;
+  const { can } = await import("./auth/can");
+  const allowed = tgm.allowedChat(chatId) || (psession && can(psession, "pool.write"));
+  if (!allowed || !collectionId) return void await tgm.answerCallback(q.id, "Нет доступа");
+  const people: Record<string, BatchPeople> = { p0: "none", p1: "present", pk: "ok" };
+  const business: Record<string, "polar" | "homestory" | null> = { bp: "polar", bh: "homestory", bg: null };
+  try {
+    if (code in business) await setBatchAnswers(collectionId, { business: business[code] }, { id: user?.id ?? null });
+    else if (code in people) await setBatchAnswers(collectionId, { people: people[code] }, { id: user?.id ?? null });
+    else return void await tgm.answerCallback(q.id);
+    const [c] = await db().select().from(schema.materialCollections).where(eq(schema.materialCollections.id, collectionId));
+    const { batchKeyboard } = await import("./pool/collections");
+    if (q.message && c) {
+      await tgm.editKeyboard(chatId, q.message.message_id, batchKeyboard(c.id, { business: c.pendingBusiness, people: c.pendingPeople === "ok" ? "present" : c.pendingPeople, peopleOk: c.peopleOk })).catch(() => undefined);
+    }
+    await tgm.answerCallback(q.id, code === "pk" ? "Отмечено: люди согласны (только для постов)" : "Записал");
+  } catch (e) {
+    await tgm.answerCallback(q.id, "Ошибка").catch(() => undefined);
+    console.error("[bot:pool]", (e as Error).message);
   }
 }

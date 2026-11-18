@@ -7,7 +7,7 @@ import { finishStorageCleanup } from "./erasure";
 import { syncRequestReminders } from "./requests";
 import { buildRetentionReport, syncRetentionReports } from "./retention";
 
-export type TickResult = { reminders: number; files: number; reports: number; report: string };
+export type TickResult = { reminders: number; files: number; reports: number; report: string; consentRenewals?: number; poolRetention?: number };
 
 export async function runDataRetentionTick(now = new Date()): Promise<TickResult> {
   const flags = await loadFeatureFlags();
@@ -20,6 +20,12 @@ export async function runDataRetentionTick(now = new Date()): Promise<TickResult
     out.reports = await syncRetentionReports();
     const r = await buildRetentionReport(now);
     out.report = r.status;
+  }
+  // M1-11: 24-month renewal of photo consents (task for the owner), pool materials with people and no consent for 24+ months (a task, nothing is deleted).
+  {
+    const { syncConsentRenewals, syncPoolRetentionTask } = await import("../pool/consent");
+    out.consentRenewals = await syncConsentRenewals(now).catch((e) => { console.error("[pool] renewals", e); return 0; });
+    out.poolRetention = await syncPoolRetentionTask(now).catch((e) => { console.error("[pool] retention", e); return 0; });
   }
   return out;
 }

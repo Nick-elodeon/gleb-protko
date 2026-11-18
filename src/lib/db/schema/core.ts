@@ -109,6 +109,11 @@ export const telegramSessions = pgTable("telegram_sessions", {
   /** When set, the next text/voice message is an edit instruction for this post. */
   editingPostId: uuid("editing_post_id"),
   lastMediaGroupId: text("last_media_group_id"),
+  /** M1-6: pool materials of the LAST batch (for «Сделать пост из этого»); the keyboard of each batch is tied to its
+   *  collection (`material_collections.pending_*`, 13 P2-15), these fields are only the chat's convenience copy. */
+  pendingMaterialIds: jsonb("pending_material_ids").$type<string[]>().notNull().default([]),
+  pendingBusiness: text("pending_business"),
+  pendingPeople: text("pending_people"),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 

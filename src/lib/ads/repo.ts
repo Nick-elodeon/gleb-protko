@@ -47,7 +47,8 @@ const counted = sql`${V.inTotals}`;
 /** Строки уровня объявления (файл Ads Manager). Для разбора и вердиктов; суммы по периоду берите из `adsTotals`. */
 export async function loadAdRows(scope: AdsScope, from: string, to: string): Promise<DailyRow[]> {
   if (empty(scope)) return [];
-  const rows = await db().select().from(V).where(range(scope, from, to, sql`${V.level} = 'ad'`)).orderBy(V.date).limit(60_000);
+  // `in_detail`: a file row that an API row of the same ad and day shadows is not shown twice (M1-2)
+  const rows = await db().select().from(V).where(range(scope, from, to, sql`${V.level} = 'ad' and ${V.inDetail}`)).orderBy(V.date).limit(60_000);
   return rows.map((r) => ({
     date: r.date, campaignId: r.campaignId, campaignName: r.campaignName, adsetId: r.adsetId, adId: r.adId ?? "", adName: r.adName, creativeName: r.creativeName,
     spendCents: r.spendCents, impressions: r.impressions, reach: r.reach, clicks: r.clicks, purchases: r.purchases, purchaseValueCents: r.purchaseValueCents,
@@ -93,9 +94,9 @@ const sums = {
   leads: sql<number>`coalesce(sum(${V.leads}), 0)::int`,
 };
 
-export async function adsTotals(scope: AdsScope, from: string, to: string): Promise<AdsTotals> {
+export async function adsTotals(scope: AdsScope, from: string, to: string, platform?: "meta" | "google"): Promise<AdsTotals> {
   if (empty(scope)) return zero();
-  const [r] = await db().select(sums).from(V).where(range(scope, from, to, counted));
+  const [r] = await db().select(sums).from(V).where(range(scope, from, to, platform ? and(counted, sql`${V.platform} = ${platform}`) : counted));
   return r ?? zero();
 }
 
@@ -152,4 +153,74 @@ export async function unassignedCampaigns(limit = 50) {
 export async function adsLastDayByBusiness(): Promise<{ business: Business; last: string }[]> {
   const rows = await db().select({ business: V.business, last: sql<string>`max(${V.date})::text` }).from(V).groupBy(V.business);
   return rows.flatMap((r) => (r.business ? [{ business: r.business, last: r.last }] : []));
+}
+
+// ------------------------------------------------------------------ M1-1 / M1-2: re-binding, currency
+
+/** Spend (EUR) and days of API rows of campaigns from a date, outside closed months: what a re-binding would move. */
+export async function rebindSpend(campaignIds: string[], from: string, closedPeriods: string[]): Promise<Map<string, { spendCents: number; days: number; fxMissingDays: number }>> {
+  const out = new Map<string, { spendCents: number; days: number; fxMissingDays: number }>();
+  if (!campaignIds.length) return out;
+  const rows = await db().select({
+    campaignId: V.campaignId, spend: sql<number>`coalesce(sum(${V.spendCents}), 0)::int`, days: sql<number>`count(distinct ${V.date})::int`,
+    fx: sql<number>`count(distinct ${V.date}) filter (where ${V.fxMissing})::int`,
+  }).from(V).where(and(inArray(V.campaignId, campaignIds), sql`${V.source} = 'api' and ${V.level} = 'ad'`, gte(V.date, from),
+    closedPeriods.length ? sql`to_char(${V.date}, 'YYYY-MM') not in (${sql.join(closedPeriods.map((p) => sql`${p}`), sql`, `)})` : undefined)).groupBy(V.campaignId);
+  for (const r of rows) out.set(r.campaignId, { spendCents: r.spend, days: r.days, fxMissingDays: r.fx });
+  return out;
+}
+
+/** Cabinets of the scope whose rows are out of the sums for want of an exchange rate («нужен курс USD»). */
+export async function adsFxBlocked(scope: AdsScope): Promise<{ currency: string; days: number }[]> {
+  if (empty(scope)) return [];
+  return db().select({ currency: V.nativeCurrency, days: sql<number>`count(distinct ${V.date})::int` }).from(V)
+    .where(and(sql`${V.fxMissing}`, scopeCond(scope))).groupBy(V.nativeCurrency).orderBy(V.nativeCurrency);
+}
+
+// ------------------------------------------------------------------ M1-3: Meta screen (tree, creatives, day of week)
+
+export type AdLeafRow = {
+  campaignId: string; adsetId: string | null; adId: string; business: Business | null; campaignName: string | null; adName: string | null;
+  spendCents: number; impressions: number; clicks: number; linkClicks: number; leads: number; days: number; lastDay: string | null; video3s: number; videoThruplay: number; hasVideo: boolean;
+};
+
+/** Ad-level sums of the period (Meta only; API rows and file rows not shadowed by an API row). The tree is built from them. */
+export async function adsLeafRows(scope: AdsScope, from: string, to: string): Promise<AdLeafRow[]> {
+  if (empty(scope)) return [];
+  const rows = await db().select({
+    campaignId: V.campaignId, adsetId: V.adsetId, adId: sql<string>`${V.adId}`, business: V.business, campaignName: sql<string | null>`max(${V.campaignName})`, adName: sql<string | null>`max(${V.adName})`,
+    spendCents: sums.spendCents, impressions: sums.impressions, clicks: sums.clicks, linkClicks: sql<number>`coalesce(sum(${V.linkClicks}), 0)::int`, leads: sums.leads,
+    days: sql<number>`count(distinct ${V.date}) filter (where ${V.impressions} > 0 or ${V.spendCents} > 0)::int`, lastDay: sql<string | null>`max(${V.date})::text`,
+    video3s: sql<number>`coalesce(sum(${V.video3s}), 0)::int`, videoThruplay: sql<number>`coalesce(sum(${V.videoThruplay}), 0)::int`, hasVideo: sql<boolean>`coalesce(bool_or(${V.video3s} is not null), false)`,
+  }).from(V).where(range(scope, from, to, sql`${V.platform} = 'meta' and ${V.level} = 'ad' and ${V.inDetail} and ${V.adId} is not null`))
+    .groupBy(V.campaignId, V.adsetId, V.adId, V.business).orderBy(desc(sql`sum(${V.spendCents})`)).limit(5000);
+  return rows as AdLeafRow[];
+}
+
+/** Daily reach and frequency of campaigns (aux API rows; reach does not add up across days, so the average per day is shown). */
+export async function adsFrequency(scope: AdsScope, from: string, to: string): Promise<{ overall: number | null; byCampaign: Map<string, number> }> {
+  if (empty(scope)) return { overall: null, byCampaign: new Map() };
+  const rows = await db().select({ campaignId: V.campaignId, freq: sql<number | null>`avg(${V.frequency}) filter (where ${V.frequency} > 0)` })
+    .from(V).where(range(scope, from, to, sql`${V.platform} = 'meta' and ${V.source} = 'api' and ${V.level} = 'campaign'`)).groupBy(V.campaignId);
+  const by = new Map<string, number>();
+  let n = 0, s = 0;
+  for (const r of rows) if (r.freq != null) { by.set(r.campaignId, Number(r.freq)); s += Number(r.freq); n++; }
+  return { overall: n ? s / n : null, byCampaign: by };
+}
+
+/** Spend by day of week (0 = Sunday … 6 = Saturday) from the daily rows. */
+export async function adsByDow(scope: AdsScope, from: string, to: string): Promise<{ dow: number; spendCents: number; impressions: number; clicks: number; leads: number }[]> {
+  if (empty(scope)) return [];
+  return db().select({ dow: sql<number>`extract(dow from ${V.date})::int`, ...sums }).from(V)
+    .where(range(scope, from, to, sql`${V.platform} = 'meta' and ${counted}`)).groupBy(sql`extract(dow from ${V.date})`).orderBy(sql`extract(dow from ${V.date})`);
+}
+
+/** Last day and sync time of the Meta API rows of the scope (the connection strip). */
+export async function metaFreshness(scope: AdsScope): Promise<{ apiLastDay: string | null; apiSyncedAt: Date | null; csvLastDay: string | null }> {
+  if (empty(scope)) return { apiLastDay: null, apiSyncedAt: null, csvLastDay: null };
+  const [r] = await db().select({
+    apiLastDay: sql<string | null>`max(${V.date}) filter (where ${V.source} = 'api')::text`, apiSyncedAt: sql<Date | null>`max(${V.syncedAt}) filter (where ${V.source} = 'api')`,
+    csvLastDay: sql<string | null>`max(${V.date}) filter (where ${V.source} <> 'api')::text`,
+  }).from(V).where(and(scopeCond(scope), sql`${V.platform} = 'meta'`));
+  return { apiLastDay: r?.apiLastDay ?? null, apiSyncedAt: r?.apiSyncedAt ? new Date(r.apiSyncedAt) : null, csvLastDay: r?.csvLastDay ?? null };
 }

@@ -93,6 +93,8 @@ beforeAll(async () => {
   execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=720x1280:r=30:d=5", "-f", "lavfi", "-i", "sine=f=330:d=5",
     "-c:v", "libx264", "-c:a", "aac", "-shortest", "/tmp/polar-test-vertical.mp4"]);
   vid = (await assets.ingestBuffer({ buf: readFileSync("/tmp/polar-test-vertical.mp4"), mime: "video/mp4", name: "v.mp4" })).id;
+  // M1-11: the publication gate wants «людей нет» confirmed by a person for the test material (a real owner answers the bot keyboard).
+  await dbm.db().update(dbm.schema.materialItems).set({ peopleState: "none", peopleSource: "human" });
 });
 
 afterAll(async () => { await dbm.closeDb(); });

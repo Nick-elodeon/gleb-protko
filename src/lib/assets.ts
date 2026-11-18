@@ -7,8 +7,7 @@ import { probeBuffer } from "./video";
 import { env } from "./env";
 import { withTx } from "./mutate";
 import { poolKey, poolThumbKey } from "./files/keys";
-import { exifCapturedAt } from "./pool/exif";
-import { makePoolThumb } from "./pool/media";
+import { normalizeImage } from "./pool/normalize";
 import type { Asset, Business } from "./db/schema";
 
 export type IngestInput = {
@@ -55,19 +54,12 @@ export async function ingestBuffer(input: IngestInput): Promise<IngestedAsset> {
   let capturedAt: Date | null = null;
   let thumb: Buffer | null = null;
 
+  let orientation: string | null = null;
   if (kind === "image") {
-    try {
-      capturedAt = exifCapturedAt((await sharp(input.buf, { failOn: "none" }).metadata()).exif, env().TZ_BUSINESS);
-    } catch { capturedAt = null; }
-    try {
-      buf = await sharp(input.buf).rotate().resize(4096, 4096, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 92 }).toBuffer();
-    } catch {
-      throw new Error("Не удалось прочитать изображение. Пришлите JPG/PNG (HEIC с iPhone — отправьте в Telegram как «фото», а не «файл»).");
-    }
-    const meta = await sharp(buf).metadata();
-    width = meta.width ?? null; height = meta.height ?? null;
+    // M1-7: HEIC from an iPhone is converted first (sharp cannot decode HEVC), EXIF date read before re-encoding.
+    const n = await normalizeImage(input.buf, { mime: input.mime, name: input.name });
+    buf = n.buf; width = n.width; height = n.height; capturedAt = n.capturedAt; thumb = n.thumb; orientation = n.orientation;
     mime = "image/jpeg"; ext = "jpg";
-    thumb = await makePoolThumb(buf);
   } else if (kind === "video") {
     const p = await probeBuffer(buf);
     width = p.width; height = p.height; durationSec = p.duration;
@@ -89,7 +81,7 @@ export async function ingestBuffer(input: IngestInput): Promise<IngestedAsset> {
     }).returning();
     const [m] = await tx.insert(schema.materialItems).values({
       business: input.business ?? null, kind: MATERIAL_KIND[kind as keyof typeof MATERIAL_KIND] ?? "photo", assetId: row.id,
-      capturedAt: capturedAt ?? input.capturedAt ?? new Date(), sourceKind: source === "telegram" ? "telegram" : "web",
+      capturedAt: capturedAt ?? input.capturedAt ?? new Date(), sourceKind: source === "telegram" ? "telegram" : "web", orientation,
       createdBy: input.userId ?? null,
     }).returning({ id: schema.materialItems.id });
     return { ...row, materialId: m.id };

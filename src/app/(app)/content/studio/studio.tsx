@@ -74,23 +74,14 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
       <div className="space-y-4">
-        <div
-          onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
-          onDragLeave={() => setDrag(false)}
-          onDrop={(e) => { e.preventDefault(); setDrag(false); upload(e.dataTransfer.files); }}
-          onClick={() => fileRef.current?.click()}
-          role="button" tabIndex={0}
-          className={clsx("flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-8 text-center transition",
-            drag ? "border-primary bg-primary/10" : "border-line bg-white hover:border-primary/50")}>
-          <Icon name="plus" className="h-7 w-7 text-primary" />
-          <div className="mt-2 font-bold">Перетащи фото и видео или нажми, чтобы выбрать</div>
-          <div className="text-xs text-muted">JPG, PNG, MP4, MOV · до 500 МБ · большие видео грузи здесь, а не в Telegram</div>
-          {uploading > 0 && <div className="mt-2 text-sm font-bold text-primary">Загружаю… осталось {uploading}</div>}
-          <input ref={fileRef} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => e.target.files && upload(e.target.files)} />
+        {/* M1-6: materials arrive only through the Telegram bot (owner's decision): no upload button here. */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white px-4 py-3 text-sm">
+          <span className="text-muted">Материалы приходят из Telegram-бота. Фото лучше слать «как файл»; видео до 2 ГБ, если подключён свой Bot API сервер.</span>
+          <a href="/content/pool" className="font-bold text-primary">Все материалы и согласия →</a>
         </div>
 
         {assets.length === 0 ? (
-          <div className="card p-8 text-center text-sm text-muted">Пока тихо. Пришли фото, видео или голосовое в Telegram-бот — или загрузи выше.</div>
+          <div className="card p-8 text-center text-sm text-muted">Пока тихо. Пришли фото или видео боту в Telegram (альбом станет одной съёмкой) — они появятся здесь. Пока бот не привязан: Настройки → Профиль → «Привязать Telegram».</div>
         ) : (
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-5">
             {assets.filter((a) => a.kind !== "audio").map((a) => {

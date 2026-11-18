@@ -74,7 +74,7 @@ async function write(tx: Tx, contactId: string, status: "granted" | "withdrawn",
 
 const labelOf = (p: ConsentPurpose) => (p.startsWith("marketing_") ? `рассылки (${p.slice(10)})` : ({
   data_processing: "обработка данных", health_data: "анкета здоровья", photo_work: "фото работы", photo_portfolio: "фото в портфолио",
-  photo_social: "публикация фото", ai_processing: "обработка ИИ",
+  photo_social: "публикация фото", ai_processing: "обработка ИИ", photo_organic: "фото в соцсетях", photo_paid_ads: "фото в платной рекламе",
 } as Record<string, string>)[p] ?? p);
 
 export const grantConsent = (tx: Tx, contactId: string, i: ConsentInput) => write(tx, contactId, "granted", i);

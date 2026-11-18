@@ -2,6 +2,7 @@
  * Versions and local edits (rows 15, 16, 18, 19). Everything here is free: no `ai_runs` row, no provider call.
  * Editing slide N changes only slide N (the pictures of the others are reused); restore creates a NEW version (`revert`).
  */
+import { replaceSlideBackground } from "../../pool/usage";
 import { isPoolKey } from "@/lib/files/keys";
 import { materialOfAsset } from "@/lib/pool/gate";
 import { and, asc, desc, eq } from "drizzle-orm";
@@ -76,10 +77,13 @@ export async function setSlideBackground(postId: string, slide: number, assetId:
   const prev = await currentLayers(postId);
   const keep = Object.fromEntries((prev ?? []).map((l, i) => [i, { assetId: l.backgroundAssetId, origin: l.origin }]));
   keep[slide - 1] = { assetId, origin: assetId ? "user" : null };
-  return buildVersion({
+  const built = await buildVersion({
     postId, composition, caption: post.caption, source: "edit", instruction: assetId ? `Слайд ${slide}: своё фото` : `Слайд ${slide}: без картинки`,
     actorId: actor.id ?? null, forced: keep as never,
   });
+  // M1-6: the pool material under this slide is recorded as used (`slide_bg`); the previous one stops being used by this slide.
+  await replaceSlideBackground(db(), postId, slide - 1, assetId);
+  return built;
 }
 
 /** Back to an older version as a NEW version (history stays). Pictures are taken from that version, nothing is regenerated. */

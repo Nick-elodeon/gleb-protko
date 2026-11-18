@@ -1,0 +1,125 @@
+/**
+ * Reading the pool (M1-6): cursor list with filters, scoped on the SERVER (`marketingScope()` / the user's businesses), consent badges per item.
+ * Cursor = (captured_at desc, id desc) packed in base64url; never an offset (the list changes while the bot adds files).
+ */
+import { and, desc, eq, ilike, inArray, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
+import { db, schema } from "../db";
+import type { Business } from "../db/schema";
+import type { Session } from "../auth";
+import { can } from "../auth/can";
+import type { MaterialRights, MaterialState, PeopleState } from "../db/schema/pool";
+import { checkMaterials, consentsFor, type GateCode } from "./consent";
+
+export type PoolFilters = {
+  business?: Business | "common" | null;
+  /** The businesses the page may read (from `marketingScope().biz`); «Общее» (null) is always readable. */
+  biz?: readonly Business[];
+  state?: MaterialState | "needs_decision" | null;
+  kind?: "photo" | "video" | "voice" | "text" | null;
+  people?: PeopleState | null;
+  rights?: MaterialRights | null;
+  tag?: string | null;
+  q?: string | null;
+  collectionId?: string | null;
+  unused?: boolean;
+  from?: string | null;
+  to?: string | null;
+  orientation?: string | null;
+  season?: string | null;
+};
+
+export type PoolCard = {
+  id: string; kind: string; business: Business | null; state: string; holdReason: string | null; peopleState: PeopleState; rights: MaterialRights;
+  authorLabel: string | null; title: string | null; note: string | null; body: string | null; capturedAt: string | null; usesCount: number; ingestState: string;
+  minorsPossible: boolean; sensitive: boolean; aiAllowed: boolean; orientation: string | null; tags: string[];
+  thumb: string | null;
+  consent: { organic: GateCode | "ok"; paid: GateCode | "ok" };
+  needsDecision: boolean;
+};
+export type PoolPage = { items: PoolCard[]; nextCursor: string | null };
+
+export const encodeCursor = (at: Date | null, id: string) => Buffer.from(`${(at ?? new Date(0)).toISOString()}|${id}`).toString("base64url");
+export function decodeCursor(c: string | null | undefined): { at: Date; id: string } | null {
+  if (!c) return null;
+  try {
+    const [at, id] = Buffer.from(c, "base64url").toString().split("|");
+    const d = new Date(at);
+    return Number.isNaN(d.getTime()) || !/^[0-9a-f-]{36}$/i.test(id) ? null : { at: d, id };
+  } catch { return null; }
+}
+
+const M = schema.materialItems;
+
+function where(session: Session, f: PoolFilters): SQL {
+  const mine = (f.biz?.length ? f.biz : session.businesses).filter((b) => session.businesses.includes(b));
+  const parts: (SQL | undefined)[] = [
+    isNull(M.deletedAt),
+    mine.length ? or(isNull(M.business), inArray(M.business, [...mine])) : isNull(M.business),
+  ];
+  if (f.business === "common") parts.push(isNull(M.business));
+  else if (f.business && mine.includes(f.business)) parts.push(eq(M.business, f.business));
+  if (f.state === "needs_decision") {
+    parts.push(and(ne(M.state, "trashed"), ne(M.state, "archived"), or(
+      eq(M.state, "hold"),
+      and(eq(M.rights, "third_party"), isNull(M.rightsConfirmedAt)),
+      eq(M.rights, "unknown"),
+      eq(M.peopleState, "unknown"),
+      and(eq(M.peopleState, "present"), sql`not exists (select 1 from material_consents c where c.material_id = ${M.id} and c.revoked_at is null and c.valid_until > now())`),
+    )));
+  } else if (f.state) parts.push(eq(M.state, f.state));
+  else parts.push(ne(M.state, "trashed"));
+  if (f.kind) parts.push(eq(M.kind, f.kind));
+  if (f.people) parts.push(eq(M.peopleState, f.people));
+  if (f.rights) parts.push(eq(M.rights, f.rights));
+  if (f.orientation) parts.push(eq(M.orientation, f.orientation));
+  if (f.season) parts.push(eq(M.season, f.season));
+  if (f.unused) parts.push(eq(M.usesCount, 0));
+  if (f.tag) parts.push(or(sql`${M.tagsManual} @> ${JSON.stringify([f.tag])}::jsonb`, sql`${M.tagsAi} @> ${JSON.stringify([f.tag])}::jsonb`));
+  if (f.q?.trim()) {
+    const like = `%${f.q.trim().replace(/[%_\\]/g, "\\$&")}%`;
+    parts.push(or(ilike(M.note, like), ilike(M.body, like), ilike(M.title, like), ilike(M.description, like)));
+  }
+  if (f.from) parts.push(sql`${M.capturedAt} >= ${f.from}::timestamptz`);
+  if (f.to) parts.push(sql`${M.capturedAt} < (${f.to}::date + 1)`);
+  if (f.collectionId) parts.push(sql`${M.id} in (select material_id from material_collection_items where collection_id = ${f.collectionId})`);
+  return and(...parts.filter(Boolean) as SQL[]) as SQL;
+}
+
+export async function listMaterials(session: Session, f: PoolFilters, o: { cursor?: string | null; limit?: number } = {}): Promise<PoolPage> {
+  if (!can(session, "pool.read", { type: "material", business: null })) return { items: [], nextCursor: null };
+  const limit = Math.min(Math.max(o.limit ?? 48, 1), 100);
+  const cur = decodeCursor(o.cursor);
+  const keyset = cur ? or(lt(M.capturedAt, cur.at), and(eq(M.capturedAt, cur.at), lt(M.id, cur.id))) : undefined;
+  // A viewer never gets materials with people (13): they only see `people_state = none`.
+  const viewerOnly = !can(session, "pool.read", { type: "material", business: null, dataClass: "C2" }) ? eq(M.peopleState, "none") : undefined;
+  const rows = await db().select().from(M).where(and(where(session, f), keyset, viewerOnly))
+    .orderBy(desc(M.capturedAt), desc(M.id)).limit(limit + 1);
+  const page = rows.slice(0, limit);
+  const ids = page.map((r) => r.id);
+  const organic = new Map((await checkMaterials(ids, "organic")).map((c) => [c.id, c.outcome]));
+  const paid = new Map((await checkMaterials(ids, "paid_ads")).map((c) => [c.id, c.outcome]));
+  const items: PoolCard[] = page.map((m) => {
+    const o1 = organic.get(m.id), o2 = paid.get(m.id);
+    const pending = m.state === "hold" || m.rights === "unknown" || (m.rights === "third_party" && !m.rightsConfirmedAt) || m.peopleState === "unknown";
+    return {
+      id: m.id, kind: m.kind, business: m.business, state: m.state, holdReason: m.holdReason, peopleState: m.peopleState, rights: m.rights,
+      authorLabel: m.authorLabel, title: m.title, note: m.note, body: m.body, capturedAt: m.capturedAt?.toISOString() ?? null, usesCount: m.usesCount,
+      ingestState: m.ingestState, minorsPossible: m.minorsPossible, sensitive: m.sensitive, aiAllowed: m.aiAllowed, orientation: m.orientation,
+      tags: [...(m.tagsManual ?? []), ...(m.tagsAi ?? [])],
+      thumb: m.assetId && m.kind !== "text" && m.kind !== "voice" ? `/api/pool/${m.id}/thumb` : null,
+      consent: { organic: o1 && !o1.ok ? o1.code : "ok", paid: o2 && !o2.ok ? o2.code : "ok" },
+      needsDecision: pending,
+    };
+  });
+  const last = page[page.length - 1];
+  return { items, nextCursor: rows.length > limit && last ? encodeCursor(last.capturedAt, last.id) : null };
+}
+
+/** Counts of the tabs of the pool page (for the same scope). */
+export async function poolCounts(session: Session, biz?: readonly Business[]) {
+  const base = { biz } satisfies PoolFilters;
+  const count = async (f: PoolFilters) => (await db().select({ n: sql<number>`count(*)::int` }).from(M).where(where(session, { ...base, ...f })))[0]?.n ?? 0;
+  return { inbox: await count({ state: "inbox" }), needs: await count({ state: "needs_decision" }), ready: await count({ state: "ready" }), hold: await count({ state: "hold" }) };
+}
+
+export { consentsFor };

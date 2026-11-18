@@ -1,3 +1,5 @@
+import { recordPostUsage } from "./pool/usage";
+import { assertPostMaterialsAllowed } from "./pool/consent";
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { fromZonedTime, toZonedTime, formatInTimeZone } from "date-fns-tz";
 import { db, schema } from "./db";
@@ -72,7 +74,9 @@ export type CreatePostInput = {
 export async function createPost(input: CreatePostInput): Promise<Post> {
   const business = input.business ?? "polar";
   const brand = await getBrand(business);
-  const [p] = await db().insert(schema.posts).values({
+  // M1-6: the post and the usages of its pool materials are written together (`material_usages`, «использовано в N постах»).
+  const p = await withTx(async (tx) => {
+    const [row] = await tx.insert(schema.posts).values({
     business,
     format: input.format,
     language: input.language ?? brand.defaultLanguages[0] ?? "lv",
@@ -84,7 +88,10 @@ export async function createPost(input: CreatePostInput): Promise<Post> {
     videoOptions: input.format === "reel" ? { removeSilence: true, maxDurationSec: 90, captions: false, endCard: true } : null,
     status: input.autoGenerate === false ? "draft" : "generating",
     scheduledAt: input.scheduledAt ?? null,
-  }).returning();
+    }).returning();
+    await recordPostUsage(tx, row.id, input.assetIds ?? [], "source");
+    return row;
+  });
   await logEvent(p.id, "created", `${FORMAT_LABEL[p.format]}, материалов: ${p.sourceAssetIds.length}`, input.userId ?? "system");
   if (input.autoGenerate !== false) await enqueue(Q.generatePost, { postId: p.id });
   return p;
@@ -290,6 +297,8 @@ export async function approvePost(postId: string, when: "now" | "slot" | Date, a
     throw new Error(`Нельзя одобрить пост в статусе «${STATUS_LABEL[post.status]}»`);
   }
   if (!post.outputAssetIds.length) throw new Error("Пост ещё не отрендерен");
+  // M1-11: the publication gate of pool materials (people without the shoot's «люди согласны», unchecked people, minors, unconfirmed rights).
+  await assertPostMaterialsAllowed(postId);
   // Wave 5 (B): a carousel with unresolved stop-checks never goes out, whichever path approves it (card, Telegram, post page, API).
   const quality = post.quality as { pass?: boolean; blocks?: { label: string; slide?: number }[] } | null;
   if (post.currentVersion > 0 && quality && quality.pass === false) {

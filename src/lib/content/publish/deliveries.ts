@@ -436,6 +436,8 @@ export async function settlePostStatus(postId: string): Promise<Post["status"] |
   }
   await db().update(schema.posts).set(patch).where(eq(schema.posts.id, postId));
   if (status === "published" && post.status !== "published") {
+    // M1-6: «использовано» — the materials of this post get the publication time.
+    await import("../../pool/usage").then((m) => m.markPostPublished(postId, patch.publishedAt ?? new Date())).catch(() => undefined);
     await journal(null, postId, "published", ds.map((d) => d.permalink).filter(Boolean).join(", ") || "опубликован");
     if (post.telegramChatId) {
       const tg = await import("@/lib/telegram");

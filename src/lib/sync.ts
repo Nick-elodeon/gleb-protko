@@ -6,6 +6,7 @@ import { recomputeContactStats } from "./crm/stats";
 import { env } from "./env";
 import { hashPersonal } from "./crypto";
 import { redactError } from "./integrations/redact";
+import { activeCredential } from "./integrations/credentials";
 import * as ig from "./instagram";
 
 let fetchImpl: typeof fetch = (...a) => fetch(...a);
@@ -78,6 +79,9 @@ export function countActions(actions: AdRow["actions"], types: string[]) {
 }
 
 export async function syncMetaAds(days = 30) {
+  // M1-2: once the cabinet is connected through «Подключения» (integration_credentials) the new sync owns the data; the old env sync stops
+  // and `ad_insights_daily` stays frozen (read only through the view).
+  if (await activeCredential("meta_ads")) return { skipped: "meta ads connected via integrations (ads-sync-meta)" };
   const e = env();
   const token = e.META_ADS_ACCESS_TOKEN ?? e.IG_ACCESS_TOKEN;
   const accounts = ([["polar", e.META_ADS_ACCOUNT_ID], ["homestory", e.META_ADS_ACCOUNT_ID_HOMESTORY]] as const).filter(([, id]) => id);

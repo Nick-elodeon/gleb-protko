@@ -20,7 +20,7 @@ export function hashLinkToken(token: string): string {
 }
 
 /** `/w/<43 chars>` (q, o, measure, f, w) inside a text: a client link that must not outlive the message it was made for. */
-const LINK_IN_TEXT = /\/(q|o|i|measure|f|w)\/[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g;
+const LINK_IN_TEXT = /\/(q|o|i|measure|f|w|pc)\/[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g;
 export const hasLinkToken = (text: string | null | undefined): boolean => !!text && new RegExp(LINK_IN_TEXT.source).test(text);
 /** Replace the token of every client link in the text (the link stays readable as «/w/[ссылка закрыта]»). */
 export const scrubLinkTokens = (text: string): string => text.replace(LINK_IN_TEXT, "/$1/[ссылка закрыта]");
@@ -31,11 +31,11 @@ export const isLinkToken = (v: unknown): v is string => typeof v === "string" &&
  * `/q/<22-char token>` is the legacy quote link (quotes.token) and is not a client link.
  */
 export const PUBLIC_PREFIX = {
-  q: "quote", o: "order", i: "invoice", measure: "measure", f: "feedback", w: "waiver", book: "book", p: null,
+  q: "quote", o: "order", i: "invoice", measure: "measure", f: "feedback", w: "waiver", book: "book", pc: "photo_consent", p: null,
 } as const satisfies Record<string, string | null>;
 export type PublicPrefix = keyof typeof PUBLIC_PREFIX;
 
-export const PURPOSE_PREFIX = { quote: "q", order: "o", invoice: "i", measure: "measure", feedback: "f", waiver: "w", book: "book" } as const;
+export const PURPOSE_PREFIX = { quote: "q", order: "o", invoice: "i", measure: "measure", feedback: "f", waiver: "w", book: "book", photo_consent: "pc" } as const;
 
 /** Is this path a public (client) page or POST? */
 export function isPublicPath(pathname: string): boolean {

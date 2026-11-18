@@ -139,6 +139,7 @@ export const CONTENT_TABS: FlaggedTab[] = [
   { href: "/content/calendar", label: "Календарь" },
   { href: "/content/plan", label: "План", flag: "content.plan" },
   { href: "/content/studio", label: "Студия" },
+  { href: "/content/pool", label: "Материалы", flag: "marketing.pool" },
   { href: "/content/library", label: "Библиотека", flag: "content.library" },
   { href: "/content/knowledge", label: "Знания", flag: "content.knowledge" },
   { href: "/content/trends", label: "Тренды", flag: "content.trends" },

@@ -352,6 +352,8 @@ export const adsActivity = pgTable("ads_activity", {
   id: uuid("id").primaryKey().defaultRandom(),
   business: businessEnum("business"),
   accountId: text("account_id").notNull(),
+  /** M1-2: `meta` | `google` (the same journal serves both cabinets). */
+  platform: text("platform").notNull().default("meta"),
   externalId: text("external_id"),
   /** budget | creative | audience | placement | bid | schedule | status | other */
   category: text("category").notNull(),

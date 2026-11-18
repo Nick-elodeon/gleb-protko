@@ -7,7 +7,7 @@ import { goneResponse, messageHtml, tooManyResponse } from "./lib/links/gone";
 /** Unknown / dead token GETs per ip-hash (review-wave4): 60 in 10 minutes, then 429. */
 const GONE_RATE = { max: 60, windowMs: 10 * 60_000 };
 
-const PUBLIC = [/^\/login/, /^\/api\/auth\/login/, /^\/api\/telegram\/webhook/, /^\/api\/files\//, /^\/api\/assistant\/tools\//, /^\/api\/health/, /^\/api\/webhooks\//, /^\/api\/integrations\/meta\/(data-deletion|deauthorize)$/, /^\/_next\//, /^\/favicon/];
+const PUBLIC = [/^\/login/, /^\/api\/t\/hit$/, /^\/api\/auth\/login/, /^\/api\/telegram\/webhook/, /^\/api\/files\//, /^\/api\/assistant\/tools\//, /^\/api\/health/, /^\/api\/webhooks\//, /^\/api\/integrations\/meta\/(data-deletion|deauthorize)$/, /^\/_next\//, /^\/favicon/];
 
 /**
  * Two zones.

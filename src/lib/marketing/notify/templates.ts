@@ -1,7 +1,8 @@
 /**
  * Message texts of the nine marketing notifications (pure). Rules: one plain sentence first, then facts; no jargon; at most one
  * button row. Dangerous actions (resume, apply, kill switch) are never a Telegram button: they become «Открыть в панели» (step-up
- * happens in the panel). Telegram buttons are limited to «✓ Видел» and «Отложить» (reversible).
+ * happens in the panel). Telegram buttons are limited to «✓ Видел», «Отложить» (reversible) and, for the protection (M4), «Игнор 24 ч»,
+ * «Верно / Ложная», «Оставить на паузе» — none of them moves money.
  */
 import type { NotificationAction, NotificationKind } from "../../db/schema";
 import type { Business } from "../../db/schema";
@@ -122,4 +123,43 @@ export function resultFollowUp(business: Business, o: { objectName: string; plat
 export function weeklyReport(business: Business, text: string, o: { shootRequest?: string | null } = {}): Rendered {
   const shoot = o.shootRequest ? `\n\nСнять на неделе: ${cut(o.shootRequest, 200)}` : "";
   return { kind: "mkt_weekly", title: `${bizName(business)}: неделя в рекламе`, body: `${cut(text, 700)}${shoot}`, actions: [OPEN, SEEN], href: "/marketing/assistant?v=weekly" };
+}
+
+// ------------------------------------------------------------------ M4: budget protection (types 1, 2, 3, 7)
+
+/** Protection buttons (safe: no money moves). `pr_keep` keeps an autopause (a pause is the safe direction, P0-4). */
+export const PR_IGNORE = "mk_pr_ignore";
+export const PR_TRUE = "mk_pr_true";
+export const PR_FALSE = "mk_pr_false";
+export const PR_KEEP = "mk_pr_keep";
+
+/** Type 1 «Внимание»: ONE silent message per business and day with every open line (the digest, never at night). */
+export function protectAttention(business: Business, lines: string[]): Rendered {
+  const top = lines.slice(0, 5).map((l) => `• ${cut(l, 150)}`);
+  if (lines.length > top.length) top.push(`И ещё ${lines.length - top.length} в панели.`);
+  return { kind: "mkt_attention", title: `${bizName(business)}: защита бюджета — на что посмотреть`, body: top.join("\n"), actions: [PANEL, SEEN], href: "/marketing/protect" };
+}
+
+/** Type 2 «Тревога»: one sentence + facts; pause buttons open the panel (a timed pause brings spend back later: panel + code). */
+export function protectAlarm(business: Business, o: { platform: string; campaign: string; spendWindow: string; hours: number; signs: string[]; loss: string | null; quiet?: boolean }): Rendered {
+  const body = [`За ${o.hours} ч ${o.spendWindow}, заявок 0.`, `Признаки: ${o.signs.slice(0, 3).map((s) => cut(s, 60)).join("; ")}.`, o.loss ? `Если не остановить, до конца дня уйдёт ещё ≈ ${o.loss}.` : ""].filter(Boolean).join("\n");
+  return {
+    kind: o.quiet ? "mkt_attention" : "mkt_alarm", title: `${bizName(business)}: тревога · ${platformName(o.platform)} «${cut(o.campaign, 40)}»`, body,
+    actions: stepUp([{ key: "pause", label: "Пауза 4 ч" }, { key: PR_IGNORE, label: "Игнор 24 ч" }, { key: PR_FALSE, label: "Ложная" }]), href: "/marketing/protect",
+  };
+}
+
+/** Type 3 «Автопауза»: what, until when, «Оставить на паузе» (safe) — returning spend is only in the panel. */
+export function protectAutopause(business: Business, o: { platform: string; campaign: string; until: string; reason: string }): Rendered {
+  return {
+    kind: "mkt_autopause", title: `${bizName(business)}: кампания на паузе до ${o.until}`,
+    body: `${platformName(o.platform)} «${cut(o.campaign, 50)}». Причина: ${cut(o.reason, 160)}\nЕсли ничего не делать, в ${o.until} она включится сама (если по ней ничего не меняли).`,
+    actions: stepUp([{ key: PR_KEEP, label: "Оставить на паузе" }, { key: "resume", label: "Вернуть сейчас" }, { key: PR_TRUE, label: "Верно" }]), href: "/marketing/protect",
+  };
+}
+
+/** Type 7 for the emergency stop with its numbers (who, what, how many paused, what did not answer). */
+export function emergencyStop(business: Business | null, o: { by: string; reason: string; paused: number; unknown: number; pauseAll: boolean }): Rendered {
+  const head = o.pauseAll ? `остановил(а) рекламу: на паузе ${o.paused}${o.unknown ? `, без ответа кабинета ${o.unknown} (проверьте вручную)` : ""}` : "включил(а) аварийный стоп: изменения в кабинетах, кроме пауз, заблокированы";
+  return { kind: "mkt_killswitch", title: `${business ? bizName(business) : "Вся реклама"}: аварийный стоп`, body: `${cut(o.by, 40)} ${head}. Причина: ${cut(o.reason, 120)}. Снять стоп может владелец в панели.`, actions: [PANEL], href: "/marketing/protect" };
 }

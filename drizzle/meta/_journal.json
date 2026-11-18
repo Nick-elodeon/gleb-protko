@@ -155,6 +155,13 @@
       "when": 1794981307583,
       "tag": "0021_m5_competitors",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1794985383154,
+      "tag": "0022_m4_protect",
+      "breakpoints": true
     }
   ]
 }

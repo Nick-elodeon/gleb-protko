@@ -3,7 +3,7 @@
  * The read-only Google provider (connection, GAQL sync) is the M2 lane (`src/lib/ads/providers/google*`); this file does not depend on
  * it: it needs only an access token (`setGoogleTokenSource`, wired by that lane) and speaks REST `…:mutate` / `googleAds:search`.
  *   - status PAUSED / ENABLED for campaign, ad group, keyword; `CampaignBudget.amount_micros` (a shared budget is reported, the
- *     caller makes it owner-only); negatives on campaign / ad group / shared set, PHRASE or EXACT only; NEVER `remove`.
+ *     caller makes it owner-only); negatives on campaign / ad group / shared set, PHRASE or EXACT only; NEVER `remove` (the one exception: an IP block we created, M4-5).
  *   - `validateOnly: true` is the preview (the platform checks the request and applies nothing).
  *   - one HTTP call per write, no retries: 429 / RESOURCE_EXHAUSTED → rejected; 5xx / network → outcome unknown.
  */
@@ -131,11 +131,26 @@ export const googleMutator: AdMutator = {
       if (op.level === "campaign") { path = "campaignCriteria:mutate"; body = { operations: [{ create: { campaign: `customers/${customer}/campaigns/${target.externalId}`, negative: true, keyword } }] }; }
       else if (op.level === "ad_group") { path = "adGroupCriteria:mutate"; body = { operations: [{ create: { adGroup: `customers/${customer}/adGroups/${target.externalId}`, negative: true, keyword } }] }; }
       else { path = "sharedCriteria:mutate"; body = { operations: [{ create: { sharedSet: `customers/${customer}/sharedSets/${target.externalId}`, keyword } }] }; }
+    } else if (op.op === "ip_block") {
+      // M4-5 (critic P1-17): only a campaign, only an exact /32 (IPv4) or /64 (IPv6); removing touches only the criterion we created
+      if (target.level !== "campaign") throw new MutationRejected("Google: исключение IP только на уровне кампании.");
+      path = "campaignCriteria:mutate";
+      if (op.action === "add") {
+        const { isAllowedExclusion } = await import("../protect/hits");
+        if (!isAllowedExclusion(op.cidr)) throw new MutationRejected("Исключаем только точный адрес: /32 для IPv4 или /64 для IPv6.");
+        const ipAddress = op.cidr.endsWith("/32") ? op.cidr.slice(0, -3) : op.cidr;
+        body = { operations: [{ create: { campaign: `customers/${customer}/campaigns/${target.externalId}`, negative: true, ipBlock: { ipAddress } } }] };
+      } else {
+        if (!new RegExp(`^customers/${customer}/campaignCriteria/${target.externalId}~\\d+$`).test(op.resource)) throw new MutationRejected("Google: можно удалить только своё исключение IP этой кампании.");
+        body = { operations: [{ remove: op.resource }] };
+      }
     } else {
       throw new MutationRejected("Google: такого изменения мы не делаем.");
     }
     const res = await call<{ results?: { resourceName?: string }[]; partialFailureError?: unknown }>(ctx, path, { ...body, validateOnly, partialFailure: false });
     if (res.data.partialFailureError) throw new MutationRejected("Google Ads: операция не прошла проверку.");
+    // an IP block answers the criterion resource name: it is what the removal needs later
+    if (op.op === "ip_block") return { requestId: res.data.results?.[0]?.resourceName ?? null, validateOnly };
     return { requestId: res.headers.get("request-id") ?? res.data.results?.[0]?.resourceName ?? null, validateOnly };
   },
 };

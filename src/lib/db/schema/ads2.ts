@@ -17,7 +17,7 @@ import { ts } from "./_helpers";
 
 export type AdPlatform = "meta" | "google";
 export type AdAccountStatus = "active" | "disabled" | "unsettled" | "pending" | "closed";
-export type SyncKind = "structure" | "today" | "backfill" | "breakdowns" | "activities" | "search_terms" | "change_event" | "recommendations";
+export type SyncKind = "structure" | "today" | "backfill" | "breakdowns" | "activities" | "search_terms" | "change_event" | "recommendations" | "hourly";
 export type SyncState = Partial<Record<SyncKind, { at: string; ok: boolean; rows?: number; error?: string }>>;
 
 export const adAccounts = pgTable("ad_accounts", {

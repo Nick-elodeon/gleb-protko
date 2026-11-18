@@ -36,7 +36,7 @@ export async function activeIntents(platform: AdPlatform, targetExternalId: stri
  * (`revert_of` set, initiator system) closes its intent instead of opening a new one.
  */
 export async function recordIntentAfterOk(a: AdsAction, fingerprintAfter: string | null, now = new Date()): Promise<AdsIntendedState | null> {
-  if (a.kind === "negative_add") return null; // a negative is not a state of the object
+  if (a.kind === "negative_add" || a.kind === "ip_exclude") return null; // a negative / an IP block is not a state of the object
   // «человек > стоп > защита»: an automatic action never supersedes the wish of a higher source (its term and return stay)
   const src = a.intentId ? null : sourceOf(a);
   const prev = await db().update(I).set({ state: "superseded", closedAt: now })
@@ -104,6 +104,11 @@ async function close(it: AdsIntendedState, state: AdsIntendedState["state"], rea
 async function runReturn(it: AdsIntendedState, now: Date): Promise<ReturnOutcome> {
   const res = (result: ReturnOutcome["result"], message: string): ReturnOutcome => ({ intentId: it.id, result, message });
   if (!it.revertTo) { await close(it, "done", "нечего возвращать", now); return res("skipped", "нечего возвращать"); }
+  // M4: the return of an AUTOPAUSE is the process `ads.protect.revert` (default level 4 «Сам»); below 4 a person decides
+  if (it.source === "protect") {
+    const { processLevel } = await import("../protect/settings");
+    if ((await processLevel("ads.protect.revert")) < 4) { await close(it, "asked", "Возврат после автопаузы решает человек (процесс ниже уровня 4)", now); await notifyAsk(it, now).catch(() => undefined); return res("skipped", "возврат решает человек"); }
+  }
   if (await isStopped(it.business)) { await close(it, "cancelled", "Включён аварийный стоп", now); return res("stopped", "стоп включён: возврат отменён"); }
   const [orig] = it.actionId ? await db().select().from(A).where(eq(A.id, it.actionId)) : [];
   const later = await laterActions(it, orig?.createdAt ?? it.createdAt);

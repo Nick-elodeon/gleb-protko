@@ -87,6 +87,12 @@ export type ProviderActivity = {
   occurredAt: Date; data: Record<string, unknown>;
 };
 
+/** M4-1: one campaign × hour of the cabinet day (spend in 1/100 of the account currency). */
+export type ProviderHourly = {
+  campaignExternalId: string; date: string; hour: number; currency: string; spendCents: number; impressions: number; clicks: number;
+  conversions?: number | null; invalidClicks?: number | null;
+};
+
 export type CabinetRef = { externalId: string; currency: string; timezone: string };
 export type ProviderCtx = {
   token: string; account: CabinetRef; throttle: Throttle;
@@ -103,6 +109,8 @@ export interface AdProvider {
   fetchInsights(ctx: ProviderCtx, q: { from: string; to: string; level: ProviderStat["level"] }): Promise<ProviderStat[]>;
   fetchBreakdowns(ctx: ProviderCtx, q: { from: string; to: string; dimension: BreakdownDimension }): Promise<ProviderBreakdown[]>;
   fetchActivities(ctx: ProviderCtx, q: { since: Date }): Promise<ProviderActivity[]>;
+  /** M4-1 (protection only): campaign × hour for the given days of the cabinet. */
+  fetchHourly?(ctx: ProviderCtx, q: { from: string; to: string }): Promise<ProviderHourly[]>;
 }
 
 // ------------------------------------------------------------------ M3-2: cabinet mutations (shared contract of Meta and Google)
@@ -126,7 +134,10 @@ export type MutationOp =
   | { op: "status"; status: "PAUSED" | "ACTIVE" | "ENABLED" }
   | { op: "budget"; dailyCents: number }
   | { op: "negative_add"; text: string; matchType: "PHRASE" | "EXACT"; level: "campaign" | "ad_group" | "shared_set" }
-  | { op: "keyword_status"; status: "PAUSED" | "ENABLED" };
+  | { op: "keyword_status"; status: "PAUSED" | "ENABLED" }
+  /** M4-5 (Google, campaign level): add an IP block (/32 or /64 only) or remove the criterion we created. */
+  | { op: "ip_block"; action: "add"; cidr: string }
+  | { op: "ip_block"; action: "remove"; resource: string };
 
 export type MutationResult = { requestId: string | null; validateOnly: boolean };
 

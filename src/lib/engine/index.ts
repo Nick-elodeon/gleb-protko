@@ -22,6 +22,7 @@ import "../content/rules";
 import "../messaging/rules";
 import "../marketing/cards/rule";
 import "../competitors/rule";
+import "../ads/protect/rules";
 import "./consumers";
 
 export { defineRule, allRules, getRule, ruleConfig, updateRule, setRuleEngine, ensureEngineRules } from "./registry";

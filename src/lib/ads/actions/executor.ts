@@ -49,6 +49,7 @@ export function opOf(a: Pick<AdsAction, "kind" | "after" | "targetLevel">): Muta
   const after = a.after as AdsObjectState;
   if (a.kind === "budget" || (a.kind === "revert" && after.budgetDailyCents != null && after.status == null)) return { op: "budget", dailyCents: after.budgetDailyCents! };
   if (a.kind === "negative_add") return { op: "negative_add", text: after.text ?? "", matchType: (after.matchType as "PHRASE" | "EXACT") ?? "PHRASE", level: (after.level as "campaign" | "ad_group" | "shared_set") ?? "campaign" };
+  if (a.kind === "ip_exclude") return after.level === "remove" ? { op: "ip_block", action: "remove", resource: after.text ?? "" } : { op: "ip_block", action: "add", cidr: after.text ?? "" };
   const status = isPaused(after.status) ? "PAUSED" : "ACTIVE";
   if (a.targetLevel === "keyword") return { op: "keyword_status", status: status === "PAUSED" ? "PAUSED" : "ENABLED" };
   return { op: "status", status };
@@ -70,7 +71,7 @@ async function notifyUnknown(a: AdsAction, now: Date) {
 /** After a confirmed write: fresh fingerprint (best effort), local copy, intended state, card, audit. */
 export async function finishOk(a: AdsAction, now: Date, opts: { snapshot?: ObjectSnapshot | null; requestId?: string | null; via?: string } = {}): Promise<AdsAction> {
   let snap = opts.snapshot ?? null;
-  if (!snap && a.kind !== "negative_add") {
+  if (!snap && a.kind !== "negative_add" && a.kind !== "ip_exclude") {
     try {
       const account = await accountByExternal(a.platform, a.accountId);
       if (account) snap = await mutatorFor(a.platform).readObject(await ctxFor(account), { level: a.targetLevel as AdsObject["level"], externalId: a.targetExternalId });
@@ -133,7 +134,8 @@ export async function executeAction(actionId: string, opts: { now?: Date; expect
   try { ctx = await ctxFor(account); } catch (e) { return cancel(safeMessage(e, [], 300), "disabled"); }
   const target = { level: a.targetLevel as AdsObject["level"], externalId: a.targetExternalId, campaignExternalId: a.campaignExternalId };
   let snap: ObjectSnapshot | null = null;
-  if (a.kind !== "negative_add") {
+  // a negative / an IP block is not a state of the object: nothing to re-read or compare
+  if (a.kind !== "negative_add" && a.kind !== "ip_exclude") {
     try { snap = await mutator.readObject(ctx, target); } catch (e) { return cancel(`Не удалось перечитать объект перед изменением: ${safeMessage(e, [ctx.token], 200)}. Ничего не отправлено.`, "gone"); }
     if (!snap) return cancel("Объект больше не существует в кабинете.", "gone");
     const expected = opts.expectFingerprint !== undefined ? opts.expectFingerprint : a.fingerprintBefore;

@@ -13,7 +13,7 @@ import { GoogleAdsError, GoogleQuotaStop, isProductionAccessError } from "@/lib/
 import type { BreakdownDimension } from "@/lib/db/schema";
 import { microsToCents, num, numOrNull } from "../google-units";
 import { gaql, gaqlFor, listAccessibleCustomers, type GRow } from "./google-api";
-import type { AdProvider, CabinetRef, ProviderAccount, ProviderActivity, ProviderBreakdown, ProviderCtx, ProviderObject, ProviderStat, Throttle, TokenInfo } from "./types";
+import type { AdProvider, CabinetRef, ProviderAccount, ProviderActivity, ProviderBreakdown, ProviderCtx, ProviderHourly, ProviderObject, ProviderStat, Throttle, TokenInfo } from "./types";
 
 const sha = (v: unknown) => createHash("sha1").update(JSON.stringify(v)).digest("hex").slice(0, 16);
 
@@ -245,6 +245,18 @@ export const googleProvider: GoogleAdsProvider = {
       objectExternalId: String(r.campaign?.id), campaignExternalId: String(r.campaign?.id), date: String(r.segments?.date), dimension: q.dimension, value: s.value(r), currency: ctx.account.currency.toUpperCase(),
       spendCents: microsToCents(r.metrics?.costMicros), impressions: Math.round(num(r.metrics?.impressions)), reach: null, clicks: Math.round(num(r.metrics?.clicks)), leads: Math.round(num(r.metrics?.conversions)),
     }));
+  },
+
+  /** M4-1: campaign × `segments.hour` (account time zone) with invalid clicks [П: the combination with `invalid_clicks` is retried without it]. */
+  async fetchHourly(ctx, q): Promise<ProviderHourly[]> {
+    const query = (inv: boolean) => `SELECT campaign.id, segments.date, segments.hour, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions${inv ? ", metrics.invalid_clicks" : ""} FROM campaign WHERE ${between(q.from, q.to)} AND campaign.status != 'REMOVED'`;
+    let rows: GRow[];
+    try { rows = await gaql(ctx, query(true)); } catch (e) { if (!isFieldCompat(e)) throw e; rows = await gaql(ctx, query(false)); }
+    return rows.flatMap((r) => {
+      const h = Number(r.segments?.hour);
+      if (!Number.isInteger(h) || h < 0 || h > 23 || r.campaign?.id == null) return [];
+      return [{ campaignExternalId: String(r.campaign.id), date: String(r.segments.date), hour: h, currency: ctx.account.currency.toUpperCase(), spendCents: microsToCents(r.metrics?.costMicros), impressions: Math.round(num(r.metrics?.impressions)), clicks: Math.round(num(r.metrics?.clicks)), conversions: numOrNull(r.metrics?.conversions), invalidClicks: r.metrics?.invalidClicks != null ? Math.round(num(r.metrics.invalidClicks)) : null }];
+    });
   },
 
   /** `change_event`: the last 30 days at most, LIMIT 10 000, up to 3 minutes late (03 §2.1). Whoever changed it, we only read. */

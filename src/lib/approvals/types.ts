@@ -16,6 +16,8 @@ export const KNOWN_KINDS = [
   "month.close",
   // M3-1: cabinet actions (src/lib/ads/actions/kinds.ts); only ads.pause has Telegram buttons, none goes into a batch
   "ads.pause", "ads.resume", "ads.budget", "ads.negative", "ads.keyword", "ads.revert",
+  // M4: budget protection
+  "ads.ip_exclude", "ads.autopause_confirm", "ads.emergency_stop",
 ] as const;
 /** Known kinds plus any `domain.action` string a later package introduces. */
 export type ApprovalKind = (typeof KNOWN_KINDS)[number] | `${string}.${string}`;

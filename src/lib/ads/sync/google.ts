@@ -26,12 +26,12 @@ import { openMonths, type AccountResult } from "./run";
 import { campaignBusinessIds, ensureGoogleObjects, pruneGoogleStats, pruneSearchTerms, replaceNegatives, upsertGoogleBreakdowns, upsertGoogleStats, upsertKeywordQuality, upsertRecommendations, upsertSearchTerms } from "./google-store";
 
 
-export type GoogleJob = Extract<SyncKind, "structure" | "today" | "backfill" | "search_terms" | "change_event" | "recommendations">;
-export const GOOGLE_SYNC_JOBS: readonly GoogleJob[] = ["structure", "today", "backfill", "search_terms", "change_event", "recommendations"];
+export type GoogleJob = Extract<SyncKind, "structure" | "today" | "backfill" | "search_terms" | "change_event" | "recommendations" | "hourly">;
+export const GOOGLE_SYNC_JOBS: readonly GoogleJob[] = ["structure", "today", "backfill", "search_terms", "change_event", "recommendations", "hourly"];
 export const GOOGLE_BACKFILL_DAYS = 28, GOOGLE_FIRST_BACKFILL_DAYS = 30, SEARCH_TERM_DAYS = 30;
 export const TODAY_FROM_HOUR = 7, TODAY_TO_HOUR = 23;
 /** Operations one run of a job costs per account (= number of `searchStream` / list calls); the budget check uses them. */
-export const JOB_OPS: Record<GoogleJob, number> = { structure: 5, today: 4, backfill: 12, search_terms: 2, change_event: 1, recommendations: 3 };
+export const JOB_OPS: Record<GoogleJob, number> = { structure: 5, today: 4, backfill: 12, search_terms: 2, change_event: 1, recommendations: 3, hourly: 1 };
 export const SLOW_PCT = 70, STOP_PCT = 90;
 
 export type GoogleSyncOpts = { provider?: GoogleAdsProvider; sleep?: (ms: number) => Promise<void>; now?: Date; force?: boolean; days?: number; noAi?: boolean };
@@ -224,6 +224,15 @@ async function runKind(job: GoogleJob, a: AdAccount, ctx: ProviderCtx, provider:
       if (!info.valid) throw new GoogleAdsError(info.error ?? "Доступ Google недействителен.", "UNAUTHENTICATED", 401);
       await db().update(schema.integrationCredentials).set({ health: "ok", healthCheckedAt: now, updatedAt: now }).where(eq(schema.integrationCredentials.id, a.credentialId!));
       return { rows };
+    }
+    case "hourly": {
+      // M4-1: only while the budget protection is on; 1 operation (yesterday + today by `segments.hour`)
+      const { hourlyEnabled, storeHourly } = await import("../protect/hourly");
+      if (!(await hourlyEnabled())) return { skipped: "protection_off" };
+      if (!provider.fetchHourly) return { skipped: "no_hourly" };
+      const rows = await provider.fetchHourly(ctx, { from: dayAdd(today, -1), to: today });
+      const biz = await campaignBusinessIds(a, [...new Set(rows.map((r) => r.campaignExternalId))], bc);
+      return { rows: await storeHourly(a, rows, biz, now) };
     }
   }
 }

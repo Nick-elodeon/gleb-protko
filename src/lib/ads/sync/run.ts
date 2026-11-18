@@ -23,7 +23,7 @@ import type { AdProvider, ProviderCtx } from "../providers/types";
 import { campaignBusinessMap, dayAdd, ensureObjectsFor, localDay, localHour, pruneStats, recordUsage, upsertBreakdowns, upsertObjects, upsertStats } from "./shared";
 
 export type SyncJob = SyncKind | "fx";
-export const SYNC_JOBS: readonly SyncJob[] = ["structure", "today", "backfill", "breakdowns", "activities", "fx"];
+export const SYNC_JOBS: readonly SyncJob[] = ["structure", "today", "backfill", "breakdowns", "activities", "fx", "hourly"];
 
 export type SyncOpts = {
   provider?: AdProvider; sleep?: (ms: number) => Promise<void>; now?: Date; /** ignore the hour window of `today` */ force?: boolean; days?: number;
@@ -163,6 +163,15 @@ async function runKind(job: SyncKind, a: AdAccount, ctx: ProviderCtx, provider: 
         n += r.length;
       }
       return { rows: n };
+    }
+    case "hourly": {
+      // M4-1: only while the budget protection is on (`ads.protection`); yesterday + today by hour of the cabinet
+      const { hourlyEnabled, storeHourly } = await import("../protect/hourly");
+      if (!(await hourlyEnabled())) return { skipped: "protection_off" };
+      if (!provider.fetchHourly) return { skipped: "no_hourly" };
+      const rows = await provider.fetchHourly(ctx, { from: dayAdd(today, -1), to: today });
+      const biz = await campaignBusinessMap(a, bc, rows.map((r) => ({ id: r.campaignExternalId })));
+      return { rows: await storeHourly(a, rows, biz, now) };
     }
     default:
       return { skipped: "not_a_meta_job" };

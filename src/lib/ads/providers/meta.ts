@@ -10,7 +10,7 @@ import { graphBase, metaCallFull } from "@/lib/integrations/http";
 import { metaBudgetInfo } from "../budget";
 import { isAuthError, isTooMuchData } from "../buc";
 import type { BreakdownDimension } from "@/lib/db/schema";
-import type { AdProvider, CabinetRef, ProviderAccount, ProviderActivity, ProviderBreakdown, ProviderCtx, ProviderObject, ProviderStat, Throttle, TokenInfo } from "./types";
+import type { AdProvider, CabinetRef, ProviderAccount, ProviderActivity, ProviderBreakdown, ProviderCtx, ProviderHourly, ProviderObject, ProviderStat, Throttle, TokenInfo } from "./types";
 import { MutationOutcomeUnknown, MutationRejected, type AdMutator, type MutationOp, type MutationTarget, type ObjectSnapshot } from "./types";
 import type { BucThrottle } from "../buc";
 import { isRateLimitError, ThrottleStop } from "../buc";
@@ -229,6 +229,20 @@ export const metaProvider: AdProvider = {
       objectExternalId: r.campaign_id, campaignExternalId: r.campaign_id, date: r.date_start, dimension: q.dimension, value: s.value(r), currency: (r.account_currency ?? a.currency).toUpperCase(),
       spendCents: toCents(r.spend), impressions: int(r.impressions), reach: r.reach != null ? int(r.reach) : null, clicks: int(r.clicks), leads: maxOf(r.actions, LEAD_TYPES) + maxOf(r.actions, MSG_TYPES),
     }));
+  },
+
+  /** M4-1: campaign × hour in the time zone of the cabinet (`hourly_stats_aggregated_by_advertiser_time_zone` = «13:00:00 - 13:59:59») [П]. */
+  async fetchHourly(ctx: ProviderCtx, q): Promise<ProviderHourly[]> {
+    const { token, account: a, throttle: thr } = ctx;
+    const rows = await all<InsightRow & { hourly_stats_aggregated_by_advertiser_time_zone?: string }>(thr, token, `${a.externalId}/insights`, {
+      level: "campaign", time_increment: 1, time_range: JSON.stringify({ since: q.from, until: q.to }), limit: 500,
+      breakdowns: "hourly_stats_aggregated_by_advertiser_time_zone", fields: "campaign_id,account_currency,spend,impressions,clicks",
+    });
+    return rows.flatMap((r) => {
+      const h = Number(String(r.hourly_stats_aggregated_by_advertiser_time_zone ?? "").slice(0, 2));
+      if (!Number.isInteger(h) || h < 0 || h > 23 || !r.campaign_id) return [];
+      return [{ campaignExternalId: r.campaign_id, date: r.date_start, hour: h, currency: (r.account_currency ?? a.currency).toUpperCase(), spendCents: toCents(r.spend), impressions: int(r.impressions), clicks: int(r.clicks), conversions: null, invalidClicks: null }];
+    });
   },
 
   async fetchActivities(ctx: ProviderCtx, q): Promise<ProviderActivity[]> {

@@ -140,3 +140,6 @@ for (const [k, spec] of Object.entries(REPORT_KINDS)) registerKind(k, spec);
 // M3-1: cabinet actions (`ads.pause` / `ads.resume` / `ads.budget` / `ads.negative` / `ads.keyword` / `ads.revert`). kinds.ts imports the executor lazily.
 import { ADS_KINDS } from "@/lib/ads/actions/kinds";
 for (const [k, spec] of Object.entries(ADS_KINDS)) registerKind(k, spec);
+// M4: emergency stop release, IP exclusions, autopause confirmation
+import { M4_KINDS } from "./kinds/ads-emergency-stop";
+for (const [k, spec] of Object.entries(M4_KINDS)) registerKind(k, spec);

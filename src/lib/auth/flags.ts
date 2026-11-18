@@ -103,6 +103,9 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   "marketing.weekly": false,
   /** Creative analytics tab, creative tags, weekly brief (M3-8). */
   "ads.creatives": false,
+  // ---- M4 «Защита бюджета». OFF: `ads.protection` (screen, hourly sync, sweep, alerts) above; the public click log endpoint separately.
+  /** `POST /api/t/hit`: server log of landing visits (gclid/UTM/path/time; IP only after the signed LIA). */
+  "ads.site_hits": false,
 };
 
 /** Marketing v2 flags (M0-3) — for the owner's switch list and tests. `marketing.v2` is the only one ON by default. */
@@ -110,6 +113,8 @@ export const MARKETING_FLAGS = ["marketing.v2", "marketing.pool", "marketing.ass
 export const ADS_FLAGS = ["ads.meta", "ads.google", "ads.keywords", "ads.competitors", "ads.protection", "ads.funnel", "ads.smm_creative"] as const;
 /** M3 flags (all off by default). */
 export const ADS_ACTION_FLAGS = ["ads.actions", "ads.actions.google", "marketing.ai_explain", "marketing.weekly", "ads.creatives"] as const;
+/** M4 flags (all off by default). */
+export const PROTECT_FLAGS = ["ads.protection", "ads.site_hits"] as const;
 
 /** Wave 5 «messaging agents» flags — for the owner's switch list and tests. */
 export const MESSAGING_FLAGS = ["ai.inbound_triage", "ai.quote_drafter", "ai.measure_parser", "ai.thread_summary", "ai.profile_extractor"] as const;

@@ -133,6 +133,12 @@ export async function staleReason(n: typeof schema.notifications.$inferSelect): 
     if (c.status !== "active") return `Уже сделано: ${STATUS_TEXT[c.status] ?? c.status}.`;
     if (c.expiresAt.getTime() < Date.now()) return "Уже сделано: карточка устарела.";
   }
+  // M4: a protection alert that a person already handled (ignored, labelled, kept paused) answers «Уже сделано»
+  if (n.entityType === "ads_alert" && n.entityId) {
+    const [a] = await db().select({ status: schema.adsAlerts.status }).from(schema.adsAlerts).where(eq(schema.adsAlerts.id, n.entityId));
+    if (!a) return "Уже сделано: тревога больше не актуальна.";
+    if (a.status !== "open") return `Уже сделано: ${a.status === "ignored" ? "игнорируем" : a.status === "true_positive" ? "отмечено как верное" : a.status === "false_positive" ? "отмечено как ложное" : "решено"}.`;
+  }
   return null;
 }
 
@@ -143,6 +149,8 @@ export async function runMktAction(user: User, notificationId: string, action: s
   const stale = await staleReason(n);
   if (stale) return { text: stale, clear: true };
   const session = await sessionFromUser(user);
+  // M4: the protection's buttons are registered by its module (loaded lazily: it imports this file)
+  if (action.startsWith("mk_pr_")) await import("../../ads/protect/notify");
   const custom = registry.get(`${n.kind}:${action}`);
   if (custom) return custom({ notification: n, session, user });
   if (action === T.MK_SEEN) {

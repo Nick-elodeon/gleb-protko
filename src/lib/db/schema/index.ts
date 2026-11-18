@@ -31,6 +31,7 @@ export * from "./ads-google";
 export * from "./kw";
 export * from "./ads-actions";
 export * from "./competitors";
+export * from "./ads-protect";
 
 import type { users, brand } from "./core";
 import type { assets } from "./activity";

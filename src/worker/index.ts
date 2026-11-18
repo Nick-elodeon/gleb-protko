@@ -290,7 +290,8 @@ async function main() {
       if (bad.length || r.some((x) => x.rows)) console.log("[ads-sync]", j.data.job, r.map((x) => ({ a: x.account, ok: x.ok, rows: x.rows, skipped: x.skipped, err: x.error })));
     }
   });
-  for (const [key, cron] of [["structure", "7 7,10,13,16,19,22 * * *"], ["structure-night", "7 2 * * *"], ["today", "5 7-23 * * *"], ["backfill", "30 2 * * *"], ["breakdowns", "30 3 * * *"], ["activities", "12 */3 * * *"], ["fx", "20 17 * * 1-5"]] as const) {
+  // M4-1: `hourly` (campaign × hour) every hour, skipped inside the job while `ads.protection` is off
+  for (const [key, cron] of [["structure", "7 7,10,13,16,19,22 * * *"], ["structure-night", "7 2 * * *"], ["today", "5 7-23 * * *"], ["backfill", "30 2 * * *"], ["breakdowns", "30 3 * * *"], ["activities", "12 */3 * * *"], ["fx", "20 17 * * 1-5"], ["hourly", "35 * * * *"]] as const) {
     await b.schedule(Q.adsSyncMeta, cron, { job: key === "structure-night" ? "structure" : key }, { tz, key });
   }
 
@@ -304,7 +305,7 @@ async function main() {
       if (bad.length || r.some((x) => x.rows)) console.log("[ads-sync-google]", j.data.job, r.map((x) => ({ a: x.account, ok: x.ok, rows: x.rows, skipped: x.skipped, err: x.error })));
     }
   });
-  for (const [key, cron] of [["structure", "7 1,7,13,19 * * *"], ["today", "5 7-23 * * *"], ["backfill", "30 2 * * *"], ["search_terms", "10 3 * * *"], ["change_event", "12 */3 * * *"], ["recommendations", "5 4 * * *"]] as const) {
+  for (const [key, cron] of [["structure", "7 1,7,13,19 * * *"], ["today", "5 7-23 * * *"], ["backfill", "30 2 * * *"], ["search_terms", "10 3 * * *"], ["change_event", "12 */3 * * *"], ["recommendations", "5 4 * * *"], ["hourly", "35 * * * *"]] as const) {
     await b.schedule(Q.adsSyncGoogle, cron, { job: key }, { tz, key });
   }
   await b.work<{ business?: string }>(Q.kwPlannerMonthly, { localConcurrency: 1 }, async () => {

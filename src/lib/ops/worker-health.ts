@@ -90,6 +90,9 @@ export function startWorkerWatchdog(everyMs = 2 * 60_000): void {
     busy = true;
     checkWorkerAndAlert()
       .then((r) => { if (r.alerted) console.error(`[watchdog] worker ${r.health.status}, last heartbeat ${r.health.lastAt ?? "never"}: owners alerted`); })
+      // M4: «защита молчит» is checked here too — from the web process, independent of the worker
+      .then(() => import("../ads/protect/health").then((m) => m.checkProtectAndAlert()))
+      .then((r) => { if (r?.alerted) console.error(`[watchdog] protection ${r.health.status}: owners alerted`); })
       .catch((e) => console.error("[watchdog]", (e as Error).message))
       .finally(() => { busy = false; });
   }, everyMs);

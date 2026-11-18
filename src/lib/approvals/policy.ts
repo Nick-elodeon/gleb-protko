@@ -92,13 +92,16 @@ export function delegateAllows(policy: ApprovalPolicy, s: Pick<Session, "userId"
 }
 
 /** The one place that answers «may this person decide this approval». Author never decides their own. */
-export function canDecide(policy: ApprovalPolicy, s: Session, a: Pick<Approval, "kind" | "amountCents" | "business" | "requestedBy" | "entityType">, now = new Date()): boolean {
+export function canDecide(policy: ApprovalPolicy, s: Session, a: Pick<Approval, "kind" | "amountCents" | "business" | "requestedBy" | "entityType"> & { risk?: Approval["risk"] | null }, now = new Date()): boolean {
   // Wave 5 (5E): erasure and retention are decided by the owner only (`data.manage`): no manager limit, no delegate.
   if (a.kind === "data.delete" || a.kind === "data.retention") return can(s, "data.manage") && (!a.requestedBy || a.requestedBy !== s.userId);
   // Wave 6B: closing a month is decided by the owner only (`finance.close`); the request is made by the owner too, so there is no author rule here.
   if (a.kind === "month.close") return can(s, "finance.close");
   // Critic P0-2: a marketing approval without a business (shared budget / shared set / account level) — owner only.
   if (a.business == null && isMarketingKind(a.kind) && s.role !== "owner") return false;
+  // Critic P1-3 / M3 review: a marketing change whose money is unknown (amount null, risk high: resume of an object with no known budget)
+  // is the owner's — `approval.decide` lets a manager through on a null amount.
+  if (isMarketingKind(a.kind) && a.risk === "high" && s.role !== "owner") return false;
   if (can(s, "approval.decide", { type: a.entityType ?? undefined, business: a.business, authorId: a.requestedBy, amountCents: a.amountCents })) return true;
   return delegateAllows(policy, s, a, now);
 }

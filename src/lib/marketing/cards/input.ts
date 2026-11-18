@@ -66,7 +66,11 @@ export async function loadRuleInput(business: Business, today: string): Promise<
   }
   const dim = daysInMonthOf(today);
   const google = await loadGoogleRuleInput(business, today);
+  // M3-8: creative rules see per-creative totals only when the owner switched creative analytics on
+  const { loadFeatureFlags } = await import("../../auth/flags");
+  const creatives = (await loadFeatureFlags())["ads.creatives"] === true ? await (await import("../creative/analytics")).loadCreatives(business, today) : undefined;
   return {
+    ...(creatives ? { creatives } : {}),
     business, today,
     targets: {
       cplCents: targets.values.cplCents, monthlyBudgetCents: targets.values.monthlyBudgetCents,

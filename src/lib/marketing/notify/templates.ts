@@ -82,3 +82,36 @@ export function poolBot(text: string, o: { count?: number; needsReview?: boolean
 export function weekly(business: Business, o: { spendCents: number; leads: number; cards: number }): Rendered {
   return { kind: "mkt_weekly", title: `${bizName(business)}: неделя в цифрах`, body: `Потрачено ${fmtMoney(o.spendCents)}, заявок ${o.leads}. Рекомендаций в работе: ${o.cards}.`, actions: [OPEN, SEEN], href: "/marketing" };
 }
+
+// ------------------------------------------------------------------ M3: cabinet actions
+
+const platformName = (p: string) => (p === "google" ? "Google" : p === "meta" ? "Meta" : p);
+
+/** A write without an answer (critic P1-2): never repeated by itself; a person checks the cabinet. Type 6 (critical: money). */
+export function unknownOutcome(business: Business | null, platform: string, objectName: string): Rendered {
+  const who = business ? bizName(business) : "Маркетинг";
+  return {
+    kind: "mkt_connection", title: `${who} · ${platformName(platform)}: результат изменения неизвестен`,
+    body: `«${cut(objectName, 60)}»: кабинет не ответил на изменение. Мы НЕ повторяем его сами. Проверьте объект в кабинете или нажмите «Перечитать» в панели.`,
+    actions: [PANEL], href: "/marketing/assistant?v=log",
+  };
+}
+
+/**
+ * Type 5 «Результат применённого» (M3-9): 3 and 7 days after. «Вернуть как было» is never a Telegram button (it brings spend back):
+ * the message opens the panel.
+ */
+export function resultFollowUp(business: Business, o: { objectName: string; platform: string; days: 3 | 7; verdict: "better" | "worse" | "unclear" | "too_little_data"; line: string }): Rendered {
+  const head = o.verdict === "better" ? "стало лучше" : o.verdict === "worse" ? "стало хуже" : o.verdict === "too_little_data" ? "пока мало данных" : "разницы не видно";
+  const tail = o.verdict === "worse" ? "\nМожно вернуть как было — в панели, с подтверждением." : "";
+  return {
+    kind: "mkt_result", title: `${bizName(business)} · ${platformName(o.platform)} «${cut(o.objectName, 40)}»: через ${o.days} дн. ${head}`,
+    body: `${cut(o.line, 220)}${tail}`, actions: [o.verdict === "worse" ? PANEL : OPEN, SEEN], href: "/marketing/assistant?v=log",
+  };
+}
+
+/** Type 9 «Недельная сводка + бриф недели» (M3-9): the text was checked (numbers ⊂ facts) before it gets here. */
+export function weeklyReport(business: Business, text: string, o: { shootRequest?: string | null } = {}): Rendered {
+  const shoot = o.shootRequest ? `\n\nСнять на неделе: ${cut(o.shootRequest, 200)}` : "";
+  return { kind: "mkt_weekly", title: `${bizName(business)}: неделя в рекламе`, body: `${cut(text, 700)}${shoot}`, actions: [OPEN, SEEN], href: "/marketing/assistant?v=weekly" };
+}

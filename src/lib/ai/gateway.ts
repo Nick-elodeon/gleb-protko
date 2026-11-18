@@ -29,7 +29,8 @@ import { getAiConfig, resolveProviderKey, agentSetting, spentCents, rigaStarts, 
 import {
   costCents, estimateTokens, modelFor, estimateAnthropicCents, estimateGeminiCents, geminiCostCents, type Provider,
 } from "./pricing";
-import { UNTRUSTED_RULE, wrapUntrusted } from "./untrusted";
+import { UNTRUSTED_READ_TOOLS, UNTRUSTED_RULE, wrapUntrusted } from "./untrusted";
+export { UNTRUSTED_READ_TOOLS };
 import { scanForForbidden, textHasSpecialCategory, type DataClass } from "./classes";
 import { Masker } from "./mask";
 import type { AgentEntity, UntrustedText } from "./define-agent";
@@ -362,7 +363,9 @@ export async function callModel(c: GatewayCall): Promise<GatewayResult> {
   const provider: Provider = c.provider ?? "anthropic";
   const forced = c.toolChoice && c.toolChoice.type === "tool" ? c.toolChoice.name : null;
   if (c.untrusted) {
-    if ((c.tools ?? []).some((t) => t.name !== forced)) {
+    // M3-12 (critic P1-16): a reader of untrusted text may call only the forced output tool and the NAMED read-only tools of the
+    // marketing chat (their results are wrapped in <untrusted> by the caller); never anything that writes.
+    if ((c.tools ?? []).some((t) => t.name !== forced && !UNTRUSTED_READ_TOOLS.has(t.name))) {
       throw new Error("Агент читает недоверенный текст: разрешён только инструмент вывода (читатель ≠ исполнитель).");
     }
   }

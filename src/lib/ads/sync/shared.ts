@@ -55,7 +55,9 @@ export async function upsertObjects(account: AdAccount, objs: ProviderObject[], 
         parentExternalId: sql`excluded.parent_external_id`, campaignExternalId: sql`excluded.campaign_external_id`, name: sql`excluded.name`, status: sql`excluded.status`,
         effectiveStatus: sql`excluded.effective_status`, objective: sql`excluded.objective`, bidStrategy: sql`excluded.bid_strategy`, budgetDailyCents: sql`excluded.budget_daily_cents`,
         budgetLifetimeCents: sql`excluded.budget_lifetime_cents`, budgetResource: sql`excluded.budget_resource`, learningState: sql`excluded.learning_state`, lang: sql`excluded.lang`,
-        intent: sql`excluded.intent`, namingOk: sql`excluded.naming_ok`, creative: sql`excluded.creative`, fingerprint: sql`excluded.fingerprint`, flags: sql`excluded.flags`,
+        intent: sql`excluded.intent`, namingOk: sql`excluded.naming_ok`, creative: sql`excluded.creative`, fingerprint: sql`excluded.fingerprint`,
+        // M3-13: the owner's «тест» mark (and «не трогать») live in `flags` but are ours, not the platform's: a re-sync keeps them
+        flags: sql`excluded.flags || jsonb_strip_nulls(jsonb_build_object('test', ${t.flags}->'test', 'doNotTouch', ${t.flags}->'doNotTouch'))`,
         syncedAt: sql`excluded.synced_at`, removedAt: sql`null`, keywordText: sql`excluded.keyword_text`, matchType: sql`excluded.match_type`, budgetShared: sql`excluded.budget_shared`,
       },
     });

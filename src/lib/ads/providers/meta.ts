@@ -1,5 +1,6 @@
 /**
- * Meta Marketing API adapter (M1-2, MARKETING-PLAN B.4 / B.5, 02-meta-ads §2). READ ONLY: there is no write call in this file.
+ * Meta Marketing API adapter (M1-2, MARKETING-PLAN B.4 / B.5, 02-meta-ads §2). `metaProvider` is READ ONLY. The only write calls live in
+ * `metaMutator` (M3-2, B.6: `status` PAUSED/ACTIVE and the daily budget of a campaign / ad set), called solely by the actions executor.
  * All traffic goes through `metaCallFull` (src/lib/integrations/http.ts): the token travels in the request as Meta requires, every
  * error is scrubbed (`redact`) and the response headers feed the BUC throttle. Version from `META_GRAPH_VERSION` (graphBase).
  * Fields marked [П] are not confirmed on a live cabinet yet (video hook / hold names, ranking fields, the activities endpoint).
@@ -10,6 +11,10 @@ import { metaBudgetInfo } from "../budget";
 import { isAuthError, isTooMuchData } from "../buc";
 import type { BreakdownDimension } from "@/lib/db/schema";
 import type { AdProvider, CabinetRef, ProviderAccount, ProviderActivity, ProviderBreakdown, ProviderCtx, ProviderObject, ProviderStat, Throttle, TokenInfo } from "./types";
+import { MutationOutcomeUnknown, MutationRejected, type AdMutator, type MutationOp, type MutationTarget, type ObjectSnapshot } from "./types";
+import type { BucThrottle } from "../buc";
+import { isRateLimitError, ThrottleStop } from "../buc";
+import { MetaApiError, MetaNetworkError } from "@/lib/integrations/http";
 
 const base = () => graphBase("facebook");
 const sha = (v: unknown) => createHash("sha1").update(JSON.stringify(v)).digest("hex").slice(0, 16);
@@ -92,6 +97,12 @@ const half = (from: string, to: string): [[string, string], [string, string]] | 
   return [[from, d(mid)], [d(mid + 86_400_000), to]];
 };
 
+/** The one fingerprint per level (structure sync and the re-read before an action must agree, or every action is «Устарело»). */
+export const campaignFingerprint = (c: { status?: string; bid_strategy?: string }, dailyCents: number | null, lifetimeCents: number | null) => sha([c.status, dailyCents, lifetimeCents, c.bid_strategy]);
+export const adsetFingerprint = (s: { status?: string; bid_strategy?: string; bid_amount?: number; optimization_goal?: string; targeting?: unknown }, dailyCents: number | null, lifetimeCents: number | null) =>
+  sha([s.status, dailyCents, lifetimeCents, s.bid_strategy, s.bid_amount, s.optimization_goal, sha(s.targeting ?? null)]);
+export const adFingerprint = (d: { status?: string; creative?: { id?: string } }) => sha([d.status, d.creative?.id]);
+
 export const metaProvider: AdProvider = {
   platform: "meta",
 
@@ -141,7 +152,7 @@ export const metaProvider: AdProvider = {
         objective: c.objective ?? null, bidStrategy: c.bid_strategy ?? null, budgetDailyCents: b.dailyCents, budgetLifetimeCents: b.lifetimeCents,
         // a campaign without its own budget (ABO): the budgets live on its ad sets
         budgetResource: b.resource === "none" ? "adset" : "campaign", learningState: null, creative: null,
-        fingerprint: sha([c.status, b.dailyCents, b.lifetimeCents, c.bid_strategy]),
+        fingerprint: campaignFingerprint(c, b.dailyCents, b.lifetimeCents),
         flags: { startTime: c.start_time ?? null, stopTime: c.stop_time ?? null, specialAdCategories: c.special_ad_categories ?? [] },
       });
     }
@@ -152,7 +163,7 @@ export const metaProvider: AdProvider = {
         level: "adset", externalId: s.id, parentExternalId: s.campaign_id, campaignExternalId: s.campaign_id, name: s.name ?? "", status: s.status ?? null, effectiveStatus: s.effective_status ?? null,
         objective: s.optimization_goal ?? null, bidStrategy: s.bid_strategy ?? null, budgetDailyCents: b.dailyCents, budgetLifetimeCents: b.lifetimeCents, budgetResource: b.resource,
         learningState: ls === "LEARNING" ? "learning" : ls === "SUCCESS" ? "success" : ls === "FAIL" ? "limited" : ls ? ls.toLowerCase() : null, creative: null,
-        fingerprint: sha([s.status, b.dailyCents, b.lifetimeCents, s.bid_strategy, s.bid_amount, s.optimization_goal, sha(s.targeting ?? null)]),
+        fingerprint: adsetFingerprint(s, b.dailyCents, b.lifetimeCents),
         flags: { endTime: s.end_time ?? null },
       });
     }
@@ -164,7 +175,7 @@ export const metaProvider: AdProvider = {
         objective: null, bidStrategy: null, budgetDailyCents: null, budgetLifetimeCents: null, budgetResource: "none", learningState: null,
         // the text of a creative is UNTRUSTED: kept short, shown as text only
         creative: c ? { id: c.id, name: c.name, thumbnailUrl: c.thumbnail_url, format, title: c.title?.slice(0, 200), body: c.body?.slice(0, 500), videoId: c.video_id } : null,
-        fingerprint: sha([d.status, c?.id]),
+        fingerprint: adFingerprint(d),
         flags: d.ad_review_feedback ? { reviewFeedback: d.ad_review_feedback } : {},
       });
     }
@@ -246,3 +257,79 @@ export function activityCategory(t: string): string {
 }
 
 export const cabinetOf = (a: { externalId: string; currency: string; timezone: string }): CabinetRef => ({ externalId: a.externalId, currency: a.currency, timezone: a.timezone });
+
+// ------------------------------------------------------------------ M3-2: writes (status, daily budget). Never retried here.
+
+const READ_FIELDS: Record<"campaign" | "adset" | "ad", string> = {
+  campaign: "id,status,daily_budget,lifetime_budget,bid_strategy",
+  adset: "id,status,daily_budget,lifetime_budget,bid_strategy,bid_amount,optimization_goal,targeting",
+  ad: "id,status,creative{id}",
+};
+
+/** Amount in 1/100 → the minor units Meta expects for budgets (whole units for zero-decimal currencies). */
+export const toMetaBudget = (cents: number, currency: string) => String(isZeroDecimal(currency) ? Math.round(cents / 100) : Math.round(cents));
+
+/** Map a write error: an answer from Meta = refused (nothing changed); no answer / 5xx / transient = unknown. */
+export function classifyWriteError(e: unknown): Error {
+  if (e instanceof MetaNetworkError) return new MutationOutcomeUnknown("Meta не ответила вовремя: изменение могло примениться. Проверьте объект в кабинете.");
+  if (e instanceof MetaApiError) {
+    if (isRateLimitError(e)) return new MutationRejected("Meta: лимит запросов, изменение не применено. Подготовьте заново позже.", e.code, true);
+    if (e.transient || e.status >= 500) return new MutationOutcomeUnknown("Meta ответила временной ошибкой: изменение могло примениться. Проверьте объект в кабинете.");
+    return new MutationRejected(`Meta отклонила изменение: ${e.message.slice(0, 200)}`, e.code);
+  }
+  return new MutationOutcomeUnknown("Неожиданный сбой при отправке: результат неизвестен.");
+}
+
+export const metaMutator: AdMutator = {
+  platform: "meta",
+
+  async readObject(ctx: ProviderCtx, target: MutationTarget): Promise<ObjectSnapshot | null> {
+    const level = target.level === "campaign" || target.level === "adset" || target.level === "ad" ? target.level : null;
+    if (!level) throw new MutationRejected(`Meta: уровень «${target.level}» не поддерживается.`);
+    const zd = isZeroDecimal(ctx.account.currency);
+    let r: Record<string, unknown> & { id?: string; status?: string };
+    try {
+      r = await get<typeof r>(ctx.throttle, ctx.token, target.externalId, { fields: READ_FIELDS[level] });
+    } catch (e) {
+      if (e instanceof MetaApiError && e.code === 100 && (e.subcode === 33 || /does not exist|Unsupported get request/i.test(e.message))) return null;
+      throw e;
+    }
+    if (!r || !r.id) return null;
+    if (level === "ad") {
+      return { level, externalId: target.externalId, status: r.status ?? null, budgetDailyCents: null, budgetLifetimeCents: null, budgetResource: "none", fingerprint: adFingerprint(r as never) };
+    }
+    const b = metaBudgetInfo(level, r as never, zd);
+    const fp = level === "campaign" ? campaignFingerprint(r as never, b.dailyCents, b.lifetimeCents) : adsetFingerprint(r as never, b.dailyCents, b.lifetimeCents);
+    return {
+      level, externalId: target.externalId, status: r.status ?? null, budgetDailyCents: b.dailyCents, budgetLifetimeCents: b.lifetimeCents,
+      budgetResource: level === "campaign" ? (b.resource === "none" ? "adset" : "campaign") : b.resource, fingerprint: fp,
+    };
+  },
+
+  async mutate(ctx: ProviderCtx, target: MutationTarget, op: MutationOp, opts): Promise<{ requestId: string | null; validateOnly: boolean }> {
+    if (!["campaign", "adset", "ad"].includes(target.level)) throw new MutationRejected(`Meta: уровень «${target.level}» не поддерживается.`);
+    const params: Record<string, string | undefined> = {};
+    if (op.op === "status") {
+      if (op.status !== "PAUSED" && op.status !== "ACTIVE") throw new MutationRejected("Meta: статус только PAUSED или ACTIVE.");
+      params.status = op.status;
+    } else if (op.op === "budget") {
+      if (target.level === "ad") throw new MutationRejected("У объявления нет своего бюджета.");
+      if (!Number.isInteger(op.dailyCents) || op.dailyCents <= 0) throw new MutationRejected("Бюджет должен быть больше нуля.");
+      params.daily_budget = toMetaBudget(op.dailyCents, opts.currency ?? ctx.account.currency);
+    } else {
+      throw new MutationRejected("Meta: такого изменения через API мы не делаем.");
+    }
+    if (opts.validateOnly) params.execution_options = JSON.stringify(["validate_only"]);
+    let res: { data: { success?: boolean }; headers: Headers };
+    // ONE call, no backoff loop (BucThrottle.run would repeat a write after a 429 / 5xx).
+    try {
+      res = await metaCallFull<{ success?: boolean }>(base(), "POST", target.externalId, params, ctx.token);
+    } catch (e) {
+      throw classifyWriteError(e);
+    }
+    // load accounting only; a «stop» signal after a successful write must not turn it into a failure
+    try { await (ctx.throttle as Partial<Pick<BucThrottle, "afterCall">>).afterCall?.(res.headers); } catch (e) { if (!(e instanceof ThrottleStop)) throw e; }
+    if (res.data && res.data.success === false) throw new MutationRejected("Meta не подтвердила изменение (success=false).");
+    return { requestId: res.headers.get("x-fb-trace-id") ?? res.headers.get("x-fb-request-id") ?? null, validateOnly: !!opts.validateOnly };
+  },
+};

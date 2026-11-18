@@ -20,3 +20,9 @@ export function wrapUntrusted(items: UntrustedText[]): string {
     .map((u, i) => `<untrusted id="${i + 1}" source="${escapeUntrusted(u.source).replace(/"/g, "'")}">\n${escapeUntrusted(u.text)}\n</untrusted>`)
     .join("\n");
 }
+
+/**
+ * M3-12: read-only tools an untrusted reader may have (MARKETING-PLAN H.4 `marketing_chat`): each one only reads data of the session's
+ * business. A tool that changes anything must never be added here (reader ≠ executor). The gateway enforces it.
+ */
+export const UNTRUSTED_READ_TOOLS: ReadonlySet<string> = new Set(["get_summary", "get_objects", "get_cards", "get_search_terms", "get_keywords", "get_competitor_events", "get_funnel"]);

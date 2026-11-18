@@ -43,6 +43,12 @@ export const adAccounts = pgTable("ad_accounts", {
   lastError: text("last_error"),
   syncedAt: ts("synced_at"),
   createdAt: ts("created_at").notNull().defaultNow(),
+  // ---- M3-13 / M3-1: cabinet mutations. Off by default; `test` = only a test cabinet or a campaign flagged «тест»; `live` needs a passed
+  // test mutation on the platform and the owner's step-up with 2FA (src/lib/ads/actions/arming.ts).
+  isTest: boolean("is_test").notNull().default(false),
+  mutationsMode: text("mutations_mode").$type<"off" | "test" | "live">().notNull().default("off"),
+  mutationsArmedBy: uuid("mutations_armed_by"),
+  mutationsArmedAt: ts("mutations_armed_at"),
 }, (t) => [uniqueIndex("ad_accounts_ext_idx").on(t.platform, t.externalId)]);
 export type AdAccount = typeof adAccounts.$inferSelect;
 

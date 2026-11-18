@@ -104,3 +104,45 @@ export interface AdProvider {
   fetchBreakdowns(ctx: ProviderCtx, q: { from: string; to: string; dimension: BreakdownDimension }): Promise<ProviderBreakdown[]>;
   fetchActivities(ctx: ProviderCtx, q: { since: Date }): Promise<ProviderActivity[]>;
 }
+
+// ------------------------------------------------------------------ M3-2: cabinet mutations (shared contract of Meta and Google)
+// Only `src/lib/ads/actions/executor.ts` calls a mutator, after the decision, the kill switch, the limits and a fresh re-read.
+// A mutator NEVER retries a write by itself (critic P1-2): a rate-limit or validation error is `MutationRejected` (nothing changed),
+// a timeout / 5xx / unreadable answer is `MutationOutcomeUnknown` (the change may have happened: a person checks the cabinet).
+
+export type MutationTarget = { level: AdLevel; externalId: string; campaignExternalId?: string | null; parentExternalId?: string | null };
+
+/** The object as the platform reports it right now (the same fingerprint as `fetchStructure`). */
+export type ObjectSnapshot = {
+  level: AdLevel; externalId: string; status: string | null; budgetDailyCents: number | null; budgetLifetimeCents: number | null;
+  /** Where the budget of this object lives (campaign = CBO / shared budget, adset = ABO, none). */
+  budgetResource: "campaign" | "adset" | "none" | "shared";
+  /** Google: the budget resource is shared by several campaigns (changing it changes all of them). */
+  budgetShared?: boolean;
+  fingerprint: string;
+};
+
+export type MutationOp =
+  | { op: "status"; status: "PAUSED" | "ACTIVE" | "ENABLED" }
+  | { op: "budget"; dailyCents: number }
+  | { op: "negative_add"; text: string; matchType: "PHRASE" | "EXACT"; level: "campaign" | "ad_group" | "shared_set" }
+  | { op: "keyword_status"; status: "PAUSED" | "ENABLED" };
+
+export type MutationResult = { requestId: string | null; validateOnly: boolean };
+
+/** The platform answered and refused: nothing changed (validation, permission, rate limit). Safe to prepare again by hand. */
+export class MutationRejected extends Error {
+  constructor(message: string, readonly code?: string | number, readonly rateLimited = false) { super(message); this.name = "MutationRejected"; }
+}
+/** No usable answer (timeout, connection reset, 5xx): the change may or may not have happened. Never repeated automatically. */
+export class MutationOutcomeUnknown extends Error {
+  constructor(message: string) { super(message); this.name = "MutationOutcomeUnknown"; }
+}
+
+export interface AdMutator {
+  readonly platform: AdPlatform;
+  /** Fresh state of one object (null: it does not exist / was removed). */
+  readObject(ctx: ProviderCtx, target: MutationTarget): Promise<ObjectSnapshot | null>;
+  /** One write. `validateOnly`: the platform checks the request without applying it (preview, Google `validate_only`, Meta `execution_options`). */
+  mutate(ctx: ProviderCtx, target: MutationTarget, op: MutationOp, opts: { requestKey: string; validateOnly?: boolean; currency?: string }): Promise<MutationResult>;
+}

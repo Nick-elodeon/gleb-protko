@@ -58,6 +58,8 @@ export type RuleInput = {
   lastDataDay: string | null;
   /** M2-5: Google data for A1–A7 and G11; the Meta rules do not read it. */
   google?: GoogleRuleInput;
+  /** M3-8: per-creative totals with tags (only when `ads.creatives` is on). */
+  creatives?: import("../creative/analytics").CreativeInput[];
 };
 
 export type RuleParams = Record<string, number>;

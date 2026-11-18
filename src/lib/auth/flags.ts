@@ -91,11 +91,25 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   "ads.funnel": false,
   /** SMM may see creative analytics (CTR, hook, frequency) without money. */
   "ads.smm_creative": false,
+  // ---- M3 «Действия через Решения». ALL OFF: without them no request ever reaches an ad cabinet. On top of the flags each cabinet has
+  // its own mode (off → test → live, the first live arming needs the owner's step-up with 2FA, src/lib/ads/actions/arming.ts).
+  /** Prepare and execute cabinet actions (pause / resume / budget / negatives) through «Решения». */
+  "ads.actions": false,
+  /** Google Ads mutations (needs `ads.actions` too). */
+  "ads.actions.google": false,
+  /** AI explanation of cards (`ads_explainer`); without it — the rule template text. */
+  "marketing.ai_explain": false,
+  /** Weekly marketing report + Telegram type 9 (`marketing_weekly`; template text without an AI key). */
+  "marketing.weekly": false,
+  /** Creative analytics tab, creative tags, weekly brief (M3-8). */
+  "ads.creatives": false,
 };
 
 /** Marketing v2 flags (M0-3) — for the owner's switch list and tests. `marketing.v2` is the only one ON by default. */
 export const MARKETING_FLAGS = ["marketing.v2", "marketing.pool", "marketing.assistant"] as const;
 export const ADS_FLAGS = ["ads.meta", "ads.google", "ads.keywords", "ads.competitors", "ads.protection", "ads.funnel", "ads.smm_creative"] as const;
+/** M3 flags (all off by default). */
+export const ADS_ACTION_FLAGS = ["ads.actions", "ads.actions.google", "marketing.ai_explain", "marketing.weekly", "ads.creatives"] as const;
 
 /** Wave 5 «messaging agents» flags — for the owner's switch list and tests. */
 export const MESSAGING_FLAGS = ["ai.inbound_triage", "ai.quote_drafter", "ai.measure_parser", "ai.thread_summary", "ai.profile_extractor"] as const;

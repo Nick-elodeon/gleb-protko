@@ -35,6 +35,8 @@ defineRule({
     const business = hit.data?.business as Business;
     const run = await runCardsEngine(business, now);
     let notified = 0;
+    // M3-5: explanations before the morning message (template text when the flag / key / budget is missing; never blocks the cards)
+    try { await (await import("../../ads/agents/explainer")).explainLiveCards(business, now); } catch (e) { console.error("[marketing.cards.daily] explain", (e as Error).message); }
     try { notified = (await (await import("../notify/send")).sendDailyRecommendations(business, now)).created.length; } catch (e) { console.error("[marketing.cards.daily] notify", (e as Error).message); }
     return { status: "succeeded", steps: [{ action: "cards", status: "ok", output: { created: run.created, updated: run.updated, expired: run.expired, active: run.active, queued: run.queued, urgent: run.urgent, notified } }] };
   },

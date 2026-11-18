@@ -62,6 +62,13 @@ export const marketingCards = pgTable("marketing_cards", {
   shownOn: date("shown_on").notNull(),
   expiresAt: ts("expires_at").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
+  // ---- M3: explanation (M3-5), the decision it became (M3-3) and the effect check (M3-4)
+  explainText: text("explain_text"),
+  explainMode: text("explain_mode").$type<"ai" | "template">(),
+  aiRunId: uuid("ai_run_id"),
+  approvalId: uuid("approval_id"),
+  actionId: uuid("action_id"),
+  verify: jsonb("verify").$type<Record<string, unknown>>(),
 }, (t) => [
   // one live card per object and rule: a re-run of the engine updates it instead of making a second one
   uniqueIndex("marketing_cards_dedupe_live_idx").on(t.dedupeKey).where(sql`${t.status} in ('queued','active','snoozed','prepared')`),

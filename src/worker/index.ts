@@ -1,5 +1,5 @@
 import { and, eq, lt } from "drizzle-orm";
-import { boss, enqueue, Q, stopBoss, useWorkerBoss } from "@/lib/queue";
+import { boss, enqueue, Q, stopBoss, useWorkerBoss, ADS_ACTIONS_QUEUE_OPTS } from "@/lib/queue";
 import { assertStorageReady } from "@/lib/storage";
 import { env, integrationStatus } from "@/lib/env";
 import { db, schema, closeDb } from "@/lib/db";
@@ -312,6 +312,17 @@ async function main() {
     console.log("[kw-planner]", await runPlannerMonthly());
   });
   await b.schedule(Q.kwPlannerMonthly, "20 5 5 * *", null, { tz });
+  // M3: cabinet actions — the reconciler and the automatic returns every 5 min, effect checks daily, the journal chain nightly, the weekly
+  // report on Monday. retryLimit 0 (ADS_ACTIONS_QUEUE_OPTS): each job is idempotent, a money action is never repeated by the queue.
+  await b.work<{ job: string }>(Q.adsActions, { localConcurrency: 1 }, async (jobs: Job<{ job: string }>[]) => {
+    const { runAdsActionsJob } = await import("@/lib/ads/actions/jobs");
+    for (const j of jobs) console.log("[ads-actions]", j.data.job, JSON.stringify(await runAdsActionsJob(j.data.job)).slice(0, 300));
+  });
+  for (const [key, cron] of [["reconcile", "*/5 * * * *"], ["returns", "*/5 * * * *"], ["verify", "15 8 * * *"], ["chain", "50 3 * * *"], ["retention", "55 3 * * *"], ["weekly", "40 8 * * 1"]] as const) {
+    await b.schedule(Q.adsActions, cron, { job: key }, { tz, key, ...ADS_ACTIONS_QUEUE_OPTS });
+  }
+  // catch up overdue returns once at start — by the rules of the intended state (no later actions, stop off), critic P0-1 (3)
+  void import("@/lib/ads/actions/jobs").then((m) => m.runAdsActionsJob("startup")).catch((e) => console.error("[ads-actions] startup", e));
 
   await b.schedule(Q.syncInsights, "15 */6 * * *", null, { tz });
   await b.schedule(Q.syncAds, "30 6 * * *", null, { tz });

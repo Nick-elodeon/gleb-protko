@@ -19,10 +19,14 @@ import { deliverMany } from "@/lib/notify";
 import { addRigaDays, TZ } from "@/lib/time";
 import { canDecide, delegateAllows, getApprovalPolicy, type ApprovalPolicy } from "./policy";
 import { kindSpec } from "./registry";
-import { marketingNeeds2fa, telegramOpenOnly } from "@/lib/auth/danger";
+import { isMarketingKind, marketingNeeds2fa, telegramOpenOnly } from "@/lib/auth/danger";
+import { safeMessage } from "@/lib/integrations/redact";
+
 import type { ApprovalResult, BatchResult, DecideOptions, DecideResult, RequestApprovalInput, SnoozePreset } from "./types";
 
 const A = schema.approvals;
+/** M3-1: cabinet actions are never retried / redone blindly: «Перечитать и подготовить заново» (src/lib/ads/actions/service.ts). */
+const isAdsAction = (kind: string) => /^ads\.(?:pause|resume|budget|negative|keyword|revert)$/.test(kind);
 const DAY = 86_400_000;
 
 // ------------------------------------------------------------------ helpers
@@ -188,6 +192,9 @@ export async function decideApproval(tx: Tx, id: string, decision: "approve" | "
   if ((a.kind === "data.delete" || a.kind === "data.retention") && (opts.via ?? "web") !== "web") throw new UserError("Это решение принимается только на сайте, владельцем.", 409);
   // Critic P0-4/P0-5: approving a marketing action (ads.* / mkt.*) never happens from Telegram (the route adds 2FA + step-up).
   if (decision === "approve" && telegramOpenOnly(a.kind) && (opts.via ?? "web") !== "web") throw new UserError("Рекламные решения утверждаются только на сайте.", 409);
+  // M3 review: from Telegram only a plain low-risk pause (no term with an automatic resume, no shared / unassigned object) — a forged
+  // callback cannot get past this whatever the buttons were.
+  if (decision === "approve" && isMarketingKind(a.kind) && a.risk !== "low" && (opts.via ?? "web") !== "web") throw new UserError("Это рекламное решение утверждается только на сайте.", 409);
   if (a.expiresAt && a.expiresAt.getTime() <= now.getTime()) {
     const row = await expireOne(tx, a, now, "Срок вышел до решения");
     return { ...row, notificationIds: [], outcome: "expired" };
@@ -238,6 +245,11 @@ export async function cancelApproval(tx: Tx, id: string, actor: Actor, reason = 
 export async function redoApproval(tx: Tx, id: string, actor: Actor): Promise<ApprovalResult> {
   const a = await lockApproval(tx, id);
   if (a.status !== "pending") throw new UserError("Уже не ждёт решения.", 409);
+  if (isAdsAction(a.kind)) {
+    // the payload is prepared again with a FRESH object after this commit (route → prepareAgain); here only supersede
+    const { reprepare } = await import("@/lib/ads/actions/service");
+    return reprepare(tx, a, actor);
+  }
   const s = await assertMayHandle(a, actor.id, { author: true });
   const { describeFor } = await import("./build");
   const fresh = a.entityType && a.entityId ? await describeFor(a.kind, a.entityId) : null;
@@ -260,6 +272,8 @@ export async function batchBlocker(a: Approval, s: Session, policy: ApprovalPoli
   if (a.expiresAt && a.expiresAt <= now) return "срок вышел";
   if (a.snoozedUntil && a.snoozedUntil > now) return "отложено";
   if (a.risk !== "low") return "не зелёное: риск выше низкого";
+  // MARKETING-PLAN §1.3: no cabinet action goes into a batch (pauses included: each one is checked against a fresh re-read).
+  if (isAdsAction(a.kind) || isMarketingKind(a.kind)) return "реклама: только по одному";
   // Critic P0-5: marketing money actions are approved one by one, on the site, with 2FA and a step-up.
   if (telegramOpenOnly(a.kind)) return marketingNeeds2fa(a.kind) ? "реклама: только по одному, с кодом 2FA" : "возобновление расхода: только по одному";
   if (a.amountCents != null) return "есть сумма: только по одному";
@@ -380,13 +394,16 @@ export async function settleApproval(id: string, now = new Date()): Promise<"don
     await spec.run(claimed, { actorName: u?.name ?? null, actorId: claimed.decidedBy, via: claimed.decidedVia });
     return "done";
   } catch (e) {
-    await db().update(A).set({ executedAt: null, execError: (e instanceof Error ? e.message : String(e)).slice(0, 500) }).where(eq(A.id, id));
+    // critic P1-2: never a raw message (tokens, URLs) in «Решения»
+    await db().update(A).set({ executedAt: null, execError: safeMessage(e, [], 500) }).where(eq(A.id, id));
     return "failed";
   }
 }
 
 /** «Повторить» after a failed execution. */
 export async function retryApproval(id: string): Promise<"done" | "waiting" | "skipped" | "failed"> {
+  const [cur] = await db().select({ kind: A.kind }).from(A).where(eq(A.id, id));
+  if (cur && isAdsAction(cur.kind)) throw new UserError("Изменение в кабинете не повторяется: нажмите «Перечитать и подготовить заново».", 409);
   await db().update(A).set({ execError: null }).where(and(eq(A.id, id), eq(A.status, "approved"), isNull(A.executedAt)));
   return settleApproval(id);
 }

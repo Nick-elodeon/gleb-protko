@@ -9,17 +9,22 @@ import { CardActions } from "@/components/marketing/card-actions";
 import { RulesPanel, ConfirmTrackingButton } from "@/components/marketing/rules-panel";
 import { NameLintBox } from "@/components/marketing/name-lint-box";
 import { EmptyState } from "@/components/ui/empty-state";
+import { AssistantFeed } from "@/components/marketing/assistant-feed";
+import { ActionsJournal } from "@/components/marketing/actions-journal";
+import { KillSwitchBar } from "@/components/marketing/killswitch-bar";
+import { cardViewModels, journalRows, stopState } from "@/lib/ads/actions/view";
 import { BizChip } from "@/components/ui";
 import type { Business } from "@/lib/db/schema";
 
 export const dynamic = "force-dynamic";
 
 /** Ассистент (M1-5): карточки правил — что решить сегодня, очередь, «наблюдаем», пороги (владелец). Без ИИ: правила в коде, пороги в настройках. */
-export default async function AssistantPage({ searchParams }: { searchParams: Promise<{ biz?: string }> }) {
+export default async function AssistantPage({ searchParams }: { searchParams: Promise<{ biz?: string; open?: string; v?: string }> }) {
   const s = await getSession();
   if (!s) redirect("/login");
   if (s.features?.["marketing.assistant"] !== true || !can(s, "marketing.assistant.chat")) redirect("/marketing");
-  const ms = await marketingScope(s, (await searchParams).biz);
+  const sp = await searchParams;
+  const ms = await marketingScope(s, sp.biz);
   const aud = cardAudience(s);
   const biz = ms.biz.filter((b) => s.businesses.includes(b)) as Business[];
   const [active, queued] = await Promise.all([listCards(s, biz, { statuses: ["active"] }), listCards(s, biz, { statuses: ["queued"] })]);
@@ -28,14 +33,25 @@ export default async function AssistantPage({ searchParams }: { searchParams: Pr
   const watches = aud.money ? (await Promise.all(biz.map(async (b) => (await watchList(b)).map((w) => ({ ...w, business: b }))))).flat() : [];
   const rules = owner ? await Promise.all(biz.map(async (b) => ({ b, rules: await ruleCatalog(s, b), limit: (await loadRuleParams(b)).limit }))) : [];
   const showChip = ms.biz.length > 1;
+  // M3-7: the feed of decisions (≤ 5 active, «Отложенные», «Архив»), `?open=` for one card in full, `?v=log` for the journal
+  const [snoozed, archive] = await Promise.all([listCards(s, biz, { statuses: ["snoozed", "prepared"] }), listCards(s, biz, { statuses: ["applied"], limit: 20 })]);
+  const vm = await cardViewModels(s, [...active, ...snoozed, ...archive]);
+  const pick = (ids: { id: string }[]) => vm.filter((v) => ids.some((x) => x.id === v.id));
+  const qs = (extra: Record<string, string>) => `?${new URLSearchParams({ ...(sp.biz ? { biz: sp.biz } : {}), ...extra }).toString()}`;
+  const journal = aud.money && sp.v === "log" ? await journalRows(s, biz) : [];
+  const stops = aud.money ? await stopState(s) : [];
   return (
     <div className="page-wide space-y-6">
-      <MarketingHeader ms={ms} title="Ассистент" sub="Что решить сегодня. Правила в коде, ИИ здесь нет: вы решаете, ассистент подсказывает." />
+      <MarketingHeader ms={ms} title="Ассистент" sub="Что решить сегодня. Правила в коде; ИИ только объясняет, а решаете вы — изменения в кабинетах идут через «Решения»." />
+      {aud.money && <KillSwitchBar items={stops} owner={s.role === "owner"} canSet={biz.some((b) => can(s, "ads.killswitch.set", { business: b }))} />}
+      <nav aria-label="Вид" className="flex gap-3 text-sm"><a href={qs({})} aria-current={sp.v !== "log" ? "page" : undefined}>Карточки</a>{aud.money && <a href={qs({ v: "log" })} aria-current={sp.v === "log" ? "page" : undefined}>Журнал решений</a>}</nav>
+      {sp.v === "log" && aud.money ? <ActionsJournal rows={journal} /> : (
       <section aria-label="Карточки на сегодня" className="space-y-3">
         <h2 className="h2">Сегодня</h2>
-        {active.length === 0 ? <EmptyState type="done" title="Решать нечего" text="Правила ничего не нашли или данных пока мало. Карточки появляются утром после 07:30." />
-          : active.map((c) => <CardBody key={c.id} c={c} showBiz={showChip} actions={<CardActions id={c.id} canDecide={decide(c.business)} />} />)}
-      </section>
+        {active.length === 0 && !sp.open ? <EmptyState type="done" title="Решать нечего" text="Правила ничего не нашли или данных пока мало. Карточки появляются утром после 07:30." />
+          : <AssistantFeed active={pick(active)} snoozed={pick(snoozed)} archive={pick(archive)} open={sp.open ?? null} canAct={(c) => decide(c.business)} hrefOf={(id) => qs({ open: id })} />}
+        {active.length > 0 && !sp.open && <details className="text-sm"><summary className="cursor-pointer text-muted">Отложить или закрыть карточку</summary><div className="mt-2 space-y-2">{active.map((c) => <CardBody key={c.id} c={c} compact showBiz={showChip} actions={<CardActions id={c.id} canDecide={decide(c.business)} />} />)}</div></details>}
+      </section>)}
       {queued.length > 0 && (
         <details className="card p-4"><summary className="cursor-pointer font-semibold">Очередь ({queued.length})</summary>
           <div className="mt-3 space-y-3">{queued.map((c) => <CardBody key={c.id} c={c} compact showBiz={showChip} actions={<CardActions id={c.id} canDecide={decide(c.business)} />} />)}</div>

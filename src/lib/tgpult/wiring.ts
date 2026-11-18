@@ -27,6 +27,8 @@ export const approvalsOverService: ApprovalsPort = {
     const r = await decide(session, id, decision, { via: opts.via, comment: opts.comment ?? undefined });
     if (r.outcome === "expired") return "Срок вышел: ничего не выполнено";
     if (r.outcome === "stale") return "Устарело: объект изменился, откройте в панели";
+    // M3: a cabinet action that was not carried out is said so (no «Одобрено» for nothing)
+    if (r.outcome === "approved" && r.settled === "failed") return "Одобрено, но не выполнено: подробности в панели";
     return r.outcome === "approved" ? "Одобрено" : "Отклонено";
   },
   async listGreen(session) {

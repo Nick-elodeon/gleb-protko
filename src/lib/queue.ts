@@ -39,7 +39,13 @@ export const Q = {
   // M2
   adsSyncGoogle: "ads-sync-google",   // { job: structure|today|backfill|search_terms|change_event|recommendations, accountId? } Google read-only sync (keyed schedules)
   kwPlannerMonthly: "kw-planner-monthly", // { business? }: 5th of the month — Keyword Planner volumes of the active core
+  // M3: cabinet actions housekeeping — { job: reconcile|returns|verify|chain|weekly }. NEVER retried by pg-boss (retryLimit 0, M0-8): every
+  // job is idempotent by itself and a money action is never repeated automatically.
+  adsActions: "ads-actions",
 } as const;
+
+/** Explicit limits of the M3 queue (critic P1-2 / M0-8): no automatic retry, short expiry. */
+export const ADS_ACTIONS_QUEUE_OPTS = { retryLimit: 0, expireInSeconds: 10 * 60 } as const;
 export type QueueName = (typeof Q)[keyof typeof Q];
 
 const g = globalThis as unknown as { __boss?: PgBoss; __bossStarted?: Promise<PgBoss>; __bossRole?: "web" | "worker" };
@@ -70,6 +76,7 @@ export async function boss(): Promise<PgBoss> {
 
 export async function enqueue(name: QueueName, data: object = {}, opts: { startAfter?: Date; singletonKey?: string } = {}) {
   const b = await boss();
+  if (name === Q.adsActions) return b.send(name, data, { ...ADS_ACTIONS_QUEUE_OPTS, ...opts });
   return b.send(name, data, {
     retryLimit: name === Q.publishPost ? 4 : 2,
     retryDelay: 60,

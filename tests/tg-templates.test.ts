@@ -57,3 +57,27 @@ describe("templates", () => {
     expect(T.weekly("polar", { spendCents: 12345, leads: 4, cards: 2 }).body).toContain("123,45");
   });
 });
+
+describe("M3-9: types 5 and 9, unknown outcome", () => {
+  it("type 5: 3 and 7 days; «worse» offers the return only through the panel (no spending button)", () => {
+    const better = T.resultFollowUp("polar", { objectName: "Охват города", platform: "meta", days: 3, verdict: "better", line: "Стало лучше: цена заявки 10 € → 7 €." });
+    expect(better.kind).toBe("mkt_result");
+    expect(better.title).toBe("Polar Recovery Club · Meta «Охват города»: через 3 дн. стало лучше");
+    const worse = T.resultFollowUp("homestory", { objectName: "Шторы", platform: "google", days: 7, verdict: "worse", line: "Стало хуже." });
+    expect(worse.body).toContain("Можно вернуть как было — в панели");
+    expect(worse.actions.map((a) => a.key)).toEqual(["open", T.MK_SEEN]);
+    expect(worse.actions[0].label).toBe("Открыть в панели");
+    expect(worse.href).toMatch(/^\/marketing\/assistant/);
+  });
+  it("type 9: the checked text and the shooting request, one «Открыть»", () => {
+    const w = T.weeklyReport("polar", "За неделю потрачено 50 €.", { shootRequest: "2 клипа P-07" });
+    expect(w.kind).toBe("mkt_weekly");
+    expect(w.body).toContain("Снять на неделе: 2 клипа P-07");
+    expect(w.actions.map((a) => a.key)).toEqual(["open", T.MK_SEEN]);
+  });
+  it("unknown outcome is critical (type 6) and says nothing is repeated", () => {
+    const u = T.unknownOutcome("polar", "meta", "Группа 1");
+    expect(isCriticalKind(u.kind)).toBe(true);
+    expect(u.body).toMatch(/НЕ повторяем/);
+  });
+});

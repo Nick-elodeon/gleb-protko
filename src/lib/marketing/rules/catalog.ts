@@ -406,6 +406,8 @@ const M6: RuleDef = {
   },
 };
 
-export const RULES: RuleDef[] = [G1, G2, G3, G4, G5, G6, G7, G9, G12, M1, M4, M5, M6, ...GOOGLE_RULES];
+// M3-8: creative rules (silent unless `input.creatives` is loaded, flag `ads.creatives`)
+import { CREATIVE_RULES } from "./creative";
+export const RULES: RuleDef[] = [G1, G2, G3, G4, G5, G6, G7, G9, G12, M1, M4, M5, M6, ...GOOGLE_RULES, ...CREATIVE_RULES];
 export const RULE_BY_KEY = new Map(RULES.map((r) => [r.key, r]));
 export const ruleDefaults = (key: string): RuleParams => ({ ...(RULE_BY_KEY.get(key)?.defaults ?? {}) });

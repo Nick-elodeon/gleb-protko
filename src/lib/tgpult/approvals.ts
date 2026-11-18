@@ -47,7 +47,10 @@ export async function handleApprovalCallback(q: TgCallback, chatId: string, _use
     await answer(q.id);
     return void await say(chatId, `Откройте в панели: ${esc(a.title)}${linkLine(pathOf(a))}`, [row(urlButton("Открыть", pathOf(a)))]);
   }
-  if (action !== "ok" && action !== "no") return void await answer(q.id);
+  // M3-3 / H.5: a cabinet pause from Telegram needs a SECOND screen in the same chat (no accidental pause): ok → «Да, пауза» (okc)
+  if (action === "no2") { await clearKeyboard(chatId, q.message?.message_id); return void await answer(q.id, "Не ставим"); }
+  const cabinet = /^ads\./.test(a.kind);
+  if (action !== "ok" && action !== "no" && !(action === "okc" && cabinet)) return void await answer(q.id);
   if (a.status !== "pending") {
     await clearKeyboard(chatId, q.message?.message_id);
     return void await answer(q.id, "Это уже решено");
@@ -57,11 +60,16 @@ export async function handleApprovalCallback(q: TgCallback, chatId: string, _use
     return void await say(chatId, `Решите в панели: ${esc(a.title)}${linkLine(pathOf(a))}`, [row(urlButton("Открыть", pathOf(a)))]);
   }
   if (!(await canDecide(session, a))) return void await answer(q.id, "Нет прав решать это");
+  if (cabinet && action === "ok") {
+    await answer(q.id);
+    return void await say(chatId, `Поставить на паузу: ${esc(a.title)}?\nПеред отправкой объект перечитаем; если он изменился — ничего не сделаем.`,
+      [row({ text: "Да, пауза", callback_data: `appr:${id}:okc` }, { text: "Отмена", callback_data: `appr:${id}:no2` })]);
+  }
   try {
-    const msg = await port.decide(session, id, action === "ok" ? "approve" : "reject", { via: "telegram" });
+    const msg = await port.decide(session, id, action === "ok" || action === "okc" ? "approve" : "reject", { via: "telegram" });
     await clearKeyboard(chatId, q.message?.message_id);
     await answer(q.id, msg.slice(0, 180));
-    await say(chatId, `${action === "ok" ? "✅ Одобрено" : "❌ Отклонено"} · ${esc(a.title)}`);
+    await say(chatId, `${action === "ok" || action === "okc" ? "✅ Одобрено" : "❌ Отклонено"} · ${esc(a.title)}`);
   } catch (e) {
     await answer(q.id, (e as Error).message.slice(0, 180));
   }

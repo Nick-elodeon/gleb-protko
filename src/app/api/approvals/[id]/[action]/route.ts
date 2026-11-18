@@ -9,6 +9,8 @@ import {
 } from "@/lib/approvals";
 import { db, schema } from "@/lib/db";
 import { eq } from "drizzle-orm";
+import { isAdsActionKind } from "@/lib/ads/actions/model";
+import { prepareAgain } from "@/lib/ads/actions/service";
 
 type Ctx = { params: Promise<{ id: string; action: string }> };
 
@@ -69,6 +71,13 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
       return json({ ok: true, message: "Передано" });
     }
     case "redo": {
+      // M3-1: a cabinet action is «Перечитать и подготовить заново»: supersede, then prepare from a fresh object (limits again)
+      const [old] = await db().select().from(schema.approvals).where(eq(schema.approvals.id, id));
+      if (old && isAdsActionKind(old.kind)) {
+        await withTx((tx) => redoApproval(tx, id, actor));
+        const p = await prepareAgain(s, old);
+        return json({ ok: true, id: p.approvalId, message: "Перечитали и подготовили заново" });
+      }
       const r = await withTx((tx) => redoApproval(tx, id, actor));
       await deliverMany(r.notificationIds);
       return json({ ok: true, id: r.id, message: "Карточка обновлена по свежим данным" });

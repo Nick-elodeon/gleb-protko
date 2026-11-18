@@ -29,6 +29,7 @@ export * from "./ads2";
 export * from "./mkt-cards";
 export * from "./ads-google";
 export * from "./kw";
+export * from "./ads-actions";
 
 import type { users, brand } from "./core";
 import type { assets } from "./activity";

@@ -20,6 +20,7 @@ import "../feedback/rules";
 import "../health/rules";
 import "../content/rules";
 import "../messaging/rules";
+import "../marketing/cards/rule";
 import "./consumers";
 
 export { defineRule, allRules, getRule, ruleConfig, updateRule, setRuleEngine, ensureEngineRules } from "./registry";

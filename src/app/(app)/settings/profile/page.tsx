@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { can } from "@/lib/auth/can";
 import { telegramConfigured } from "@/lib/notify/telegram";
 import { PageHeader } from "@/components/ui";
 import { PasswordForm } from "../forms";
@@ -25,6 +26,9 @@ export default async function Profile() {
         <TelegramLink linked={!!u.telegramChatId} configured={telegramConfigured()} />
       </section>
       <ProfileForm me={{ name: u.name, locale: u.locale, notifyMode: u.notifyMode, quietHours: u.quietHours }} />
+      {can(s, "ads.read") && (
+        <p className="text-sm"><a className="text-primary underline" href="/settings/profile/notifications">Уведомления маркетинга по типам</a></p>
+      )}
       <section className="space-y-2">
         <h2 className="h2">Пароль</h2>
         <PasswordForm />

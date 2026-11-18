@@ -19,6 +19,8 @@ const Patch = z.object({
   caption: z.string().max(2200).optional(),
   hashtags: z.array(z.string().max(60)).max(30).optional(),
   language: z.enum(["lv", "ru", "en"]).optional(),
+  /** M1-9: whose music is in the video. `library` (Instagram library) cannot go into an ad. */
+  music: z.enum(["own", "licensed", "none", "library"]).nullable().optional(),
   videoOptions: z.object({ removeSilence: z.boolean(), maxDurationSec: z.number().int().min(5).max(900), captions: z.boolean(), endCard: z.boolean(), coverTitle: z.string().max(60).optional() }).optional(),
 });
 
@@ -56,6 +58,7 @@ const Action = z.discriminatedUnion("action", [
     format: z.enum(["feed", "story"]).optional(),
   }),
   z.object({ action: z.literal("reject") }),
+  z.object({ action: z.literal("lint_ack"), ruleCode: z.string().max(40), term: z.string().max(120), reason: z.string().max(500), evidenceUrl: z.string().max(500) }),
   z.object({ action: z.literal("regenerate"), instruction: z.string().max(2000).default("") }),
   z.object({ action: z.literal("render") }),
   z.object({ action: z.literal("send_preview") }),
@@ -78,6 +81,10 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
       const when = a.when === "now" || a.when === "slot" ? a.when : new Date(a.when);
       const r = await approvePost(id, when, actor, { channels: a.channels, format: a.format, userId: s.userId });
       return json({ ok: true, at: r.at, future: r.future, deliveries: r.deliveries });
+    }
+    case "lint_ack": {
+      await (await import("@/lib/marketing/creative/post-lint")).ackLint(s, id, a);
+      return json({ ok: true });
     }
     case "reject": {
       const cur = await getPost(id);

@@ -75,14 +75,14 @@ describe("health: expiring and 190 notify the owner exactly once", () => {
     await useMeta({ debug: debugOk({ expires_at: Math.floor(now.getTime() / 1000) + 3 * 86_400 }) });
     expect((await C.checkMetaCredential(r.credential.id, { now })).health).toBe("expiring");
     await C.checkMetaCredential(r.credential.id, { now }); await C.checkMetaCredential(r.credential.id, { now });
-    expect((await notes()).filter((t) => /скоро закончится/.test(t))).toHaveLength(1);
+    expect((await notes()).filter((t) => /сбой подключения/.test(t))).toHaveLength(1);
   });
   it("error 190 marks the credential broken and tells the owner once", async () => {
     await useMeta(); const r = await C.connectMetaAds({ token: TOKEN, actor: ACTOR });
     await useMeta({ debug: { error: { message: "Error validating access token", code: 190 } } });
     expect((await C.checkMetaCredential(r.credential.id)).health).toBe("broken");
     await C.markCredentialBroken(r.credential.id);
-    expect((await notes()).filter((t) => /переподключить/.test(t))).toHaveLength(1);
+    expect((await notes()).filter((t) => /сбой подключения/.test(t))).toHaveLength(1);
     expect((await rows<{ status: string }>(sql`select status from integration_credentials`))[0].status).toBe("broken");
   });
   it("disconnect deletes the ciphertext", async () => {

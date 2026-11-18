@@ -89,6 +89,8 @@ async function linkChat(chatId: string, code: string) {
 const CALLBACK_ACTIONS: NotificationAction[] = ["done", "tomorrow", "accept", "return", "seen", "resolve"];
 /** Buttons handled by the pult: «Сделать вручную» under a failure alert, «Одобрить / Отклонить» under an approval request (2B). */
 const PULT_NOTIFICATION_ACTIONS = ["manual", "ok", "no"];
+/** Dangerous marketing actions never run from Telegram (step-up in the panel); they are answered by `runMktAction`. */
+const MKT_BUTTONS = ["pause", "resume", "apply", "stop_all", "budget", "launch"];
 
 /** Button under a personal notification: `n:<notificationId>:<action>`. Rights are checked by can() inside the action. */
 async function handleNotificationCallback(q: NonNullable<TgUpdate["callback_query"]>, id: string, action: string) {
@@ -98,6 +100,16 @@ async function handleNotificationCallback(q: NonNullable<TgUpdate["callback_quer
   // Critic P0-4: the user is the presser (`from.id`), checked against the private chat in handleCallback.
   const user = chatId && q.from && pult.pressedByChatOwner(q) ? await linkedUser(String(q.from.id)) : null;
   if (!user) return void await answer("Привяжите Telegram в Профиле");
+  if (action.startsWith("mk_") || MKT_BUTTONS.includes(action)) {
+    // M1-10: buttons under marketing notifications. The presser is already checked above (`pressedByChatOwner`: private chat, Telegram `from.id`).
+    const mk = await import("./marketing/notify/send");
+    try {
+      const r = await mk.runMktAction(user, id, action);
+      await answer(r.text);
+      if (r.clear && q.message && t) await t.clearKeyboard(chatId, q.message.message_id).catch(() => undefined);
+    } catch (e) { await answer((e as Error).message.slice(0, 180)); }
+    return;
+  }
   if (PULT_NOTIFICATION_ACTIONS.includes(action)) {
     const session = await sessionFromUser(user);
     if (action === "manual") return void await pult.handleManualTakeover(q, chatId, user, session, id);

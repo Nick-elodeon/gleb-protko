@@ -24,6 +24,7 @@ import { EntityActivity, EntityFiles } from "@/components/activity";
 import { OrderStepper, OrderFields } from "@/components/orders/order-actions";
 import { ItemsEditor } from "@/components/orders/items-editor";
 import { MeasureTable } from "@/components/orders/measure-table";
+import { HowFoundChips } from "@/components/crm/how-found-chips";
 import { QuoteDraftButton } from "@/components/orders/ai-tools";
 import { isMeasured, rangeIssues } from "@/components/orders/measure-rules";
 import { PaymentsBlock } from "@/components/orders/payments-block";
@@ -209,6 +210,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
       {tab === "measure" && (
         <section className="card p-4" aria-labelledby="items-h">
           <h2 id="items-h" className="h2 mb-1">{sewing ? "Замер" : "Позиции заказа"}</h2>
+          {sewing && <div className="mb-3"><p className="mb-1.5 text-xs font-semibold text-muted">Откуда узнали?</p><HowFoundChips entityType="order" entityId={o.id} readOnly={!canEdit} /></div>}
           {sewing ? <>
             <p className="mb-3 text-xs text-muted">Что и где измерили{o.measureAt ? ` · замер ${fmtDateTime(o.measureAt)}` : ""}. Цены КП вводятся в самом КП: строки заполнятся отсюда.</p>
             <MeasureTable orderId={o.id} initial={o.items} readOnly={!canEdit} />

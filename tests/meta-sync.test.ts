@@ -177,7 +177,7 @@ describe("failures", () => {
     expect(r.ok).toBe(false); expect(r.error).toMatch(/недействителен/);
     expect((await rows<{ status: string }>(sql`select status from integration_credentials`))[0].status).toBe("broken");
     await run("today", { force: true });
-    expect((await rows<{ n: number }>(sql`select count(*)::int as n from notifications where title like '%переподключить%'`))[0].n).toBe(1);
+    expect((await rows<{ n: number }>(sql`select count(*)::int as n from notifications where title like '%сбой подключения%'`))[0].n).toBe(1);
     expect((await run("today", { force: true }))[0]).toMatchObject({ ok: false, skipped: "credential_not_active" });
   });
   it("the throttle stops at 95%: the run is re-queued for later and nothing is half-written as success", async () => {

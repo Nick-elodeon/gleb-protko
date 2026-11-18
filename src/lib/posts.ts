@@ -305,6 +305,8 @@ export async function approvePost(postId: string, when: "now" | "slot" | Date, a
     const first = quality.blocks?.[0];
     throw new Error(`Карусель не прошла стоп-проверки качества${first ? `: ${first.label}${first.slide ? ` (слайд ${first.slide})` : ""}` : ""}. Исправьте и соберите версию заново.`);
   }
+  // M1-9: a text that fails the marketing linter (a promise of cure, a block word; for Polar an unconfirmed warning) never goes out.
+  await (await import("./marketing/creative/post-lint")).assertPostLint(post);
   const at = when === "now" ? new Date() : when === "slot" ? await nextSlot(post.format, new Date(), post.business) : when;
   const problem = scheduleProblem(at);
   if (problem) throw new Error(problem);

@@ -15,6 +15,9 @@ import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { chipOf } from "@/lib/content/publish/queue-view";
 import { DeliveryChip, PackageButton } from "@/components/content/delivery-actions";
+import { LintPanel } from "@/components/content/lint-panel";
+import { lintPost } from "@/lib/marketing/creative/post-lint";
+import { ackKey } from "@/lib/marketing/creative/lint";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +37,8 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
   const session = await getSession();
   const chips = (await db().select().from(schema.publicationDeliveries).where(eq(schema.publicationDeliveries.postId, id)).orderBy(schema.publicationDeliveries.createdAt))
     .filter((d) => d.status !== "cancelled").map(chipOf);
+  const lint = await lintPost(post);
+  const lintItems = lint.findings.map((f) => ({ code: f.code, level: f.level, term: f.term, message: f.message, hint: f.hint, acked: lint.acks.some((a) => ackKey(a.ruleCode, a.term) === ackKey(f.code, f.term)) }));
   const tpl = templatesFor(post.format).map((t) => ({ id: t.id, title: t.title, photo: t.photo, fields: t.fields }));
   const insights = post.igMediaIds.length
     ? await db().select().from(schema.mediaInsights).where(eq(schema.mediaInsights.postId, id))
@@ -50,6 +55,7 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
         )}
         {post.igPermalink && <a href={post.igPermalink} target="_blank" rel="noreferrer" className="text-sm font-bold text-primary">Открыть в Instagram ↗</a>}
       </header>
+      <LintPanel postId={post.id} items={lintItems} music={post.music} isVideo={post.format === "reel"} canAck={session?.role === "owner" && post.business === "polar"} locked={["publishing", "published"].includes(post.status)} />
       {post.error && post.status === "failed" && (
         <div className="rounded-xl border border-bad/30 bg-bad/5 px-4 py-3 text-sm text-ink"><b>Что случилось:</b> {post.error}</div>
       )}

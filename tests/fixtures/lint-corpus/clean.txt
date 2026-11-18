@@ -1,0 +1,55 @@
+# Posts that must produce no block and no warn. Source: brand tone and rules of the demo seeds (src/lib/brand-defaults.ts,
+# scripts/seed-demo-content.ts), the idea titles of the demo content plan, and texts written in the brand voice.
+# Format: `## <business> <lang>` then the text; a new `##` starts the next post.
+## polar ru
+Утро в клубе: как мы готовим купели. Вода 3 °C, дыхание, тишина. Записаться: ссылка в шапке профиля. ❄️
+## polar ru
+Не обещаем лечебный эффект и не называем холод лекарством. Говорим о ритуале, самочувствии и опыте гостя.
+## polar ru
+Холод не лечит и не заменяет врача. Для противопоказаний: проконсультируйся с врачом.
+## polar ru
+Больше воды, больше тишины, больше дыхания. Приходи на первый сеанс, мы поможем от всего сердца.
+## polar ru
+Вопросы новичков: сколько длится сеанс, что надеть, можно ли с первого раза. Отвечаем в сторис.
+## polar ru
+Холодная вода после сауны: «30 секунд». Попробуй сам и расскажи, как это ощущается.
+## polar ru
+Сегодня на сеансе было восемь человек. Тихо, тепло в сауне, потом лёд. Увидимся в четверг.
+## polar ru
+Здоровая привычка начинается с малого: один вдох, одна минута, одно решение. Health first, но без громких слов.
+## polar ru
+Расписание на неделю обновлено. Понедельник 19:00, среда 08:00, суббота 10:00. Запись открыта.
+## polar lv
+Rīts klubā: kā mēs sagatavojam mucas. Ūdens 3 °C, elpa, klusums. Pieraksties profilā.
+## polar lv
+Atjaunots grafiks šai nedēļai: pirmdien 19:00, trešdien 08:00, sestdien 10:00.
+## polar lv
+Mēs neapsolām ārstniecisku efektu. Stāstām par rituālu, sajūtām un kopienu.
+## polar lv
+Pirmā reize ledus vannā? Mēs palīdzēsim, parādīsim elpošanu un būsim blakus. Pieraksties.
+## polar lv
+Pirts un ledus: vakara seanss Piņķos. Paņem dvieli un šļūcenes, pārējo sagatavosim mēs.
+## polar en
+Cold plunge after sauna: thirty seconds, steady breathing. Book your first session through the link in our bio.
+## polar en
+Treat yourself to a quiet evening: sauna, ice, tea. Healthy habits start with small steps.
+## polar en
+A healthy routine is built on rest, water and company. See you on Thursday at 19:00.
+## polar en
+Our team does not make medical claims. Talk to your doctor if you have any concerns before your first plunge.
+## homestory ru
+Проект недели: от замера до монтажа. Шторы в гостиной, лён и лёгкая подкладка. Замер бесплатный по записи.
+## homestory ru
+Как выбрать ткань для спальни: плотность, свет, уход. Привозим образцы домой.
+## homestory ru
+Химчистка штор без снятия карниза: аккуратно, с выездом. Записаться на консультацию можно по ссылке.
+## homestory ru
+Лечит ли время старые шторы? Нет, но хорошая ткань служит дольше. Покажем образцы на замере.
+## homestory lv
+Aizkaru šūšana: mērīšana, auduma izvēle, šūšana un montāža. Pieteikt konsultāciju var mājaslapā.
+## homestory lv
+Kā izvēlēties audumu guļamistabai: blīvums, gaisma, kopšana. Parauga audumus atvedam uz mājām.
+## homestory en
+Curtain tailoring in Riga: measuring, fabric choice, sewing and installation. Book a consultation online.
+## homestory en
+Heavy linen, soft lining, a quiet living room. Our workshop treats every seam with care.

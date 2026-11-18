@@ -10,6 +10,7 @@ import { EntityActivity, EntityFiles } from "@/components/activity";
 import { fmtMoney } from "@/lib/money";
 import { useBookingActions, hm, PAY_LABEL } from "./booking-card";
 import { HealthBadgePill } from "@/components/consent/health-badge";
+import { HowFoundChips } from "@/components/crm/how-found-chips";
 import type { BookingCardData } from "./types";
 
 const STATUS: Record<string, { label: string; tone: StatusTone }> = {
@@ -64,6 +65,7 @@ function BookingBody({ b }: { b: BookingCardData }) {
         {b.health && <Row k="Анкета"><HealthBadgePill badge={b.health} expired={b.healthExpired} needed={b.status === "booked"} />{b.health === "none" && b.status === "booked" && b.contactId && <Link href={`/crm/contacts/${b.contactId}`} className="ml-2 text-sm font-semibold text-primary hover:underline">Отправить ссылку</Link>}</Row>}
         <Row k="Оплата"><span className={clsx(b.paidCents > 0 || b.hasPass ? "text-ok" : needsPay ? "text-warn" : "")}>{paidLine}</span>{needsPay && <span className="text-muted"> · к оплате {fmtMoney(b.expectCents)}</span>}</Row>
         {b.priorNoShows > 0 && <Row k="Неявки"><span className="text-warn">раньше не приходил: {b.priorNoShows}</span></Row>}
+        <Row k="Откуда узнали?"><HowFoundChips entityType="booking" entityId={b.id} /></Row>
         <Row k="Заметки">{b.note || <span className="text-muted">—</span>}</Row>
         {b.cancelReason && <Row k="Причина отмены">{b.cancelReason}</Row>}
       </dl>

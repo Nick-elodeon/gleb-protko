@@ -157,6 +157,8 @@ export const ADS_TABS: FlaggedTab[] = [
   // M0-3: кабинеты (экраны за флагами, по умолчанию выключены); вторая строка «Meta · Google · Анализ · История» (12-ux-screens §1.1)
   { href: "/ads/meta", label: "Meta", flag: "ads.meta" },
   { href: "/ads/google", label: "Google", flag: "ads.google" },
+  // M1-8: «Деньги маркетинга» (месяц в деньгах, НДС, темп, источники)
+  { href: "/ads/money", label: "Деньги", flag: "ads.funnel" },
 ];
 export const visibleTabs = (tabs: FlaggedTab[], features: Record<string, boolean> | undefined): FlaggedTab[] =>
   tabs.filter((t) => !t.flag || features?.[t.flag] === true);

@@ -37,6 +37,12 @@ export async function describePost(postId: string): Promise<Described | null> {
     const { qualityChecks } = await import("@/lib/content/carousel/checks");
     checks.push(...qualityChecks(p.quality as never));
   }
+  {
+    // M1-9: the marketing linter (health promises, personal attributes, superlatives, music) as checks of the card.
+    const { lintPost, lintChecks } = await import("@/lib/marketing/creative/post-lint");
+    const r = await lintPost(p);
+    checks.push(...lintChecks(r.findings, r.acks));
+  }
   if (p.error) checks.push({ label: `Ошибка прошлой публикации: ${short(p.error, 60)}`, ok: false });
   // Package E: where the post goes (connected account → automatic, otherwise a manual package) and whether the files pass the rules.
   const format = defaultFormat(p);

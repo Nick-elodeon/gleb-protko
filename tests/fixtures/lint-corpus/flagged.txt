@@ -1,0 +1,43 @@
+# Texts that must be caught. `## <business> <lang> <level> <CODE>[,<CODE>...]` then the text. `level` is the strongest expected level.
+## polar ru block LINT_HEALTH_PROMISE
+Ледяная вода лечит депрессию и бессонницу. Приходи в клуб.
+## polar ru block LINT_HEALTH_PROMISE
+Мы вылечим вашу спину за десять сеансов.
+## polar ru block LINT_HEALTH_PROMISE
+Холод — это лечение без таблеток.
+## polar ru block LINT_GUARANTEE
+Гарантируем результат после первого сеанса.
+## polar ru warn LINT_HEALTH_CLAIM
+Купель укрепляет иммунитет и снимает стресс.
+## polar ru warn LINT_HEALTH_CLAIM
+Детокс для всего организма.
+## polar ru warn LINT_PERSONAL_ATTR
+Вы страдаете от депрессии? Приходите в клуб.
+## polar ru warn LINT_PERSONAL_ATTR
+У вас бессонница. Лёд поможет.
+## polar ru warn LINT_SUPERLATIVE
+Лучшая купель в Латвии.
+## polar ru warn LINT_BEFORE_AFTER
+До и после: минус 5 кг за месяц.
+## polar lv block LINT_HEALTH_PROMISE
+Ledus vanna ārstē muguras sāpes.
+## polar lv block LINT_HEALTH_PROMISE
+Mēs izārstējam stresu.
+## polar lv warn LINT_HEALTH_CLAIM
+Aukstums stiprina imunitāti un mazina stresu.
+## polar lv warn LINT_SUPERLATIVE
+Labākā pirts Piņķos, vienīgais šāds klubs.
+## polar en block LINT_HEALTH_PROMISE
+Cold water cures depression and heals your joints.
+## polar en block LINT_GUARANTEE
+Guaranteed results after one session.
+## polar en warn LINT_HEALTH_CLAIM
+Boosts your immune system and reduces inflammation.
+## polar en warn LINT_PERSONAL_ATTR
+Are you suffering from anxiety? Our plunge is for you.
+## polar en warn LINT_SUPERLATIVE
+The best sauna in Riga, number one choice.
+## homestory ru warn LINT_SUPERLATIVE
+Лучшие шторы в Риге. Идеальный результат.
+## homestory en warn LINT_SUPERLATIVE
+The best curtains in Riga, 100% satisfaction.

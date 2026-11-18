@@ -3,7 +3,7 @@
  * Money is integer cents (`*_cents`). Numbers of invoices are assigned at issue time under a row lock (`invoice_counters`),
  * so a draft never burns a number and the series has no gaps. Nothing is deleted after issue: a credit note (`kind='credit'`) reverses.
  */
-import { pgTable, uuid, text, integer, numeric, jsonb, date, index, uniqueIndex, primaryKey } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, integer, numeric, jsonb, date, index, uniqueIndex, primaryKey, boolean } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { ts } from "./_helpers";
 import { businessEnum, langEnum } from "./core";
@@ -103,6 +103,8 @@ export const expenses = pgTable("expenses", {
   method: text("method").notNull().default("card"),
   note: text("note").notNull().default(""),
   source: text("source").notNull().default("panel"),
+  /** M1-8: an invoice of the ad platform itself (Meta/Google). Left out of the marketing spend of «Деньги» so it is not counted twice with `ads_daily_v`. */
+  platformInvoice: boolean("platform_invoice").notNull().default(false),
   suggestion: jsonb("suggestion").$type<ExpenseSuggestion>(),
   /** Idempotency key of the form / the bot message: a double submit cannot create two rows. */
   clientKey: text("client_key"),

@@ -10,8 +10,7 @@
 import { and, eq, ne } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { activeCredential, readSecret, revokeCredential, saveCredential, toView, type CredentialView } from "@/lib/integrations/credentials";
-import { notify } from "@/lib/notify";
-import { withTx, type Actor } from "@/lib/mutate";
+import { type Actor } from "@/lib/mutate";
 import { BucThrottle, isAuthError } from "@/lib/ads/buc";
 import { seedDefaultRules } from "@/lib/ads/binding";
 import { metaProvider } from "@/lib/ads/providers/meta";
@@ -83,20 +82,12 @@ export async function connectMetaAds(i: { token: string; actor: Actor; provider?
   return { credential: { ...credential, health: h }, token: { scopes: info.scopes, expiresAt: info.expiresAt, type: info.type ?? null }, accounts, warnings: tokenWarnings(info) };
 }
 
-/** Owners get the message once per cause (dedupe key); Telegram delivery follows the normal notification rules. */
-export async function notifyOwners(title: string, body: string, dedupeKey: string): Promise<void> {
-  const owners = await db().select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.role, "owner"), eq(schema.users.active, true)));
-  if (!owners.length) return;
-  const ids = await withTx((tx) => notify(tx, { to: owners.map((o) => o.id), kind: "run_failed", entity: { type: "integration", id: "meta_ads" }, title, body, actorId: "system", dedupeKey, actions: [{ key: "open", label: "Открыть подключение" }] }));
-  const { deliverMany } = await import("@/lib/notify");
-  await deliverMany(ids).catch(() => undefined);
-}
-
 /** The token cannot be used any more (190): the connection is `broken`, the owner is asked to reconnect (once). */
 export async function markCredentialBroken(credentialId: string, reason = "Токен Meta недействителен или отозван."): Promise<void> {
   await db().update(schema.integrationCredentials).set({ status: "broken", health: "broken", healthCheckedAt: new Date(), updatedAt: new Date() }).where(eq(schema.integrationCredentials.id, credentialId));
   await db().update(schema.adAccounts).set({ lastError: reason }).where(eq(schema.adAccounts.credentialId, credentialId));
-  await notifyOwners("Meta Ads: нужно переподключить", `${reason} Откройте «Маркетинг → Подключения» и введите токен заново.`, `meta-broken:${credentialId}`);
+  // M1-10 type 6 (critical, once a day per cause): the same channel as every other marketing connection failure
+  await (await import("@/lib/marketing/notify/send")).sendConnectionFailure({ business: null, platform: "Meta", problem: "token_broken" }).catch(() => undefined);
 }
 
 /** Re-check the stored token: scopes, expiry, validity. Warns the owner 6 days ahead and when it died. */
@@ -114,7 +105,7 @@ export async function checkMetaCredential(credentialId: string, o: { provider?: 
   await db().update(schema.integrationCredentials).set({ health, healthCheckedAt: now, scopes: info.scopes, expiresAt: info.expiresAt, updatedAt: now }).where(eq(schema.integrationCredentials.id, credentialId));
   if (health === "expiring" && info.expiresAt) {
     const days = Math.max(0, Math.ceil((info.expiresAt.getTime() - now.getTime()) / 86_400_000));
-    await notifyOwners("Meta Ads: доступ скоро закончится", `Токен действует ещё ${days} дн. Создайте новый токен системного пользователя и введите его в «Маркетинг → Подключения».`, `meta-expiring:${credentialId}:${info.expiresAt.toISOString().slice(0, 10)}`);
+    await (await import("@/lib/marketing/notify/send")).sendConnectionFailure({ business: null, platform: "Meta", problem: "token_expiring", daysLeft: days, now }).catch(() => undefined);
   }
   return { health, expiresAt: info.expiresAt };
 }

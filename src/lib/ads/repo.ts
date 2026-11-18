@@ -224,3 +224,23 @@ export async function metaFreshness(scope: AdsScope): Promise<{ apiLastDay: stri
   }).from(V).where(and(scopeCond(scope), sql`${V.platform} = 'meta'`));
   return { apiLastDay: r?.apiLastDay ?? null, apiSyncedAt: r?.apiSyncedAt ? new Date(r.apiSyncedAt) : null, csvLastDay: r?.csvLastDay ?? null };
 }
+
+// ------------------------------------------------------------------ M1-5: campaign-day rows for the rule engine (system reader: the engine applies the business scope itself)
+
+export type CampaignDay = { date: string; business: Business | null; platform: string; campaignId: string; campaignName: string; spendCents: number; impressions: number; clicks: number; leads: number };
+
+/** One row per (day, campaign): only rows that take part in the sums (API before file for the same business and day). */
+export async function adsCampaignDays(scope: AdsScope, from: string, to: string): Promise<CampaignDay[]> {
+  if (empty(scope)) return [];
+  const rows = await db().select({
+    date: sql<string>`${V.date}::text`, business: V.business, platform: V.platform, campaignId: V.campaignId, campaignName: sql<string>`coalesce(max(${V.campaignName}), ${V.campaignId})`, ...sums,
+  }).from(V).where(range(scope, from, to, counted)).groupBy(V.date, V.business, V.platform, V.campaignId).orderBy(V.date).limit(100_000);
+  return rows;
+}
+
+/** Last day with ad data and the number of campaign days per source, for the «данные устарели» strip. */
+export async function adsLastDay(scope: AdsScope): Promise<{ lastDay: string | null; hasApi: boolean }> {
+  if (empty(scope)) return { lastDay: null, hasApi: false };
+  const [r] = await db().select({ lastDay: sql<string | null>`max(${V.date})::text`, api: sql<number>`count(*) filter (where ${V.source} = 'api')::int` }).from(V).where(scopeCond(scope));
+  return { lastDay: r?.lastDay ?? null, hasApi: (r?.api ?? 0) > 0 };
+}

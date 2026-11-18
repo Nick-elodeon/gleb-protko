@@ -12,3 +12,8 @@ docs/audit/shots2/
 docs/council/shots-w0/
 docs/council/shots-w1/
 docs/council/shots-w2/
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/

@@ -5,3 +5,6 @@
 node_modules
 samples
 storage
+.env.*
+!.env.example
+secrets/

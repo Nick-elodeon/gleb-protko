@@ -44,8 +44,9 @@ export function looksLikeHeif(buf: Buffer, mime = "", name = ""): boolean {
 type Converter = { id: string; bin: string; args: (input: string, output: string) => string[] };
 const CONVERTERS: Converter[] = [
   { id: "heif-convert", bin: "heif-convert", args: (i, o) => ["-q", "92", i, o] },
-  { id: "magick", bin: "magick", args: (i, o) => [i, "-auto-orient", "-quality", "92", o] },
-  { id: "convert", bin: "convert", args: (i, o) => [i, "-auto-orient", "-quality", "92", o] },
+  // `heic:` forces the HEIC coder: ImageMagick never guesses the format of an untrusted file (no MVG/SVG/MSL delegates).
+  { id: "magick", bin: "magick", args: (i, o) => [`heic:${i}`, "-auto-orient", "-quality", "92", `jpg:${o}`] },
+  { id: "convert", bin: "convert", args: (i, o) => [`heic:${i}`, "-auto-orient", "-quality", "92", `jpg:${o}`] },
 ];
 
 let override: Converter[] | null | undefined;
@@ -78,6 +79,9 @@ export async function heicConverterAvailable(): Promise<string | null> {
  * Works on a temporary directory; nothing is left behind.
  */
 export async function convertHeicToJpeg(input: Buffer): Promise<Buffer> {
+  // Only real ISO-BMFF HEIF bytes go to an external decoder (M1 review: a file merely NAMED .heic is not HEIC).
+  const brand = isoBrand(input);
+  if (!brand || !HEIF_BRANDS.has(brand)) throw new HeicUnsupportedError(`${HEIC_HINT} (Файл назван HEIC, но это не HEIC.)`);
   const dir = await mkdtemp(path.join(tmpdir(), "gp-heic-"));
   try {
     const src = path.join(dir, "in.heic");

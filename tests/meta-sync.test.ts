@@ -115,13 +115,16 @@ describe("backfill and today", () => {
     expect((await repo.adsTotals({ biz: ["polar"], unassigned: false }, d, d)).spendCents).toBe(1500);
     expect((await repo.adsTotals({ biz: ["homestory"], unassigned: false }, d, d)).spendCents).toBe(750);
   });
-  it("closed month: a re-sync updates the numbers but never relabels the business of its days", async () => {
+  it("closed month: a re-sync neither relabels the business nor rewrites the numbers of its days (M1 review: closed = frozen)", async () => {
     await setup(); await run("structure"); await run("backfill");
     const d = dayAdd(TODAY, -2);
+    const before = (await rows<{ s: number }>(sql`select coalesce(sum(spend_cents), 0)::int as s from ads_stats_daily where date = ${d}`))[0].s;
     await D().execute(sql`insert into month_closes (period, status) values (${d.slice(0, 7)}, 'closed')`);
     await D().execute(sql`update ads_stats_daily set business = 'homestory' where campaign_external_id = 'c1' and date = ${d}`); // history as it was at closing
-    await run("backfill");
+    await useMeta({ insights: everyDay(2) }); // Meta recounted: twice the spend
+    await run("backfill"); await run("today", { force: true });
     expect((await rows<{ b: string }>(sql`select distinct business as b from ads_stats_daily where campaign_external_id = 'c1' and date = ${d}`)).map((x) => x.b)).toEqual(["homestory"]);
+    expect((await rows<{ s: number }>(sql`select coalesce(sum(spend_cents), 0)::int as s from ads_stats_daily where date = ${d}`))[0].s).toBe(before);
   });
   it("«today» runs only between 07:00 and 23:00 of the cabinet; at night it skips without calling Meta; force overrides", async () => {
     const meta = await setup(); await run("structure"); meta.calls.length = 0;

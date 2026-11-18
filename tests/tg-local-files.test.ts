@@ -109,7 +109,8 @@ describe("file service in the bot-api container", () => {
     const h = { headers: { authorization: `Bearer ${SERVICE_TOKEN}` } };
     expect((await fetch(`${url}/files?path=${encodeURIComponent("/etc/passwd")}`, h)).status).toBe(400);
     expect((await fetch(`${url}/files?path=${encodeURIComponent(path.join(root, "..", "x"))}`, h)).status).toBe(400);
-    expect((await fetch(`${url}/files?path=${encodeURIComponent(path.join(root, "nope.bin"))}`, h)).status).toBe(404);
+    expect((await fetch(`${url}/files?path=${encodeURIComponent(path.join(path.dirname(full), "nope.bin"))}`, h)).status).toBe(404);
+    expect((await fetch(`${url}/files?path=${encodeURIComponent(path.join(root, "nope.bin"))}`, h)).status).toBe(400); // M1 review: only <token>/<file dir>/<file>
     const health = await (await fetch(`${url}/health`, h)).json();
     expect(health).toMatchObject({ ok: true });
     expect(health.usedPct).toBeGreaterThanOrEqual(0);

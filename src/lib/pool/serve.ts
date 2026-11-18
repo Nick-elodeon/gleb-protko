@@ -49,8 +49,13 @@ export async function servePoolFile(session: Session | null, id: string, variant
 
   const withPeople = m.peopleState !== "none";
   // 13: a viewer sees only thumbnails of materials confirmed «без людей»; anything with people (or unchecked) is closed to them in every variant.
-  if (withPeople && !can(session, "pool.read", { type: "material", business: m.business, dataClass: "C2" })) {
+  const viewerOnly = !can(session, "pool.read", { type: "material", business: m.business, dataClass: "C2" });
+  if (withPeople && viewerOnly) {
     return jsonError(403, "Материалы с людьми доступны только сотрудникам с правом работы с материалами.");
+  }
+  // 13 P2-11 (M1 review): a viewer gets ONLY the thumbnail, and nothing of a possible minor or of a material with special data in its note.
+  if (viewerOnly && (variant !== "thumb" || m.minorsPossible || m.sensitive)) {
+    return jsonError(403, "Наблюдателю доступны только миниатюры материалов без людей.");
   }
   const isOriginalBytes = variant === "original" || (variant === "preview" && a.kind !== "image");
   if (isOriginalBytes && withPeople && !can(session, "pool.read", { type: "material", business: m.business, dataClass: "C2" })) {

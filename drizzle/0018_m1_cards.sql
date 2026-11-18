@@ -1,3 +1,9 @@
+-- 0018 M1 (overview, rule cards, money v1, linter, marketing notifications). Forward-only, purely additive.
+-- ROLLBACK PLAN (manual; pg_dump first): deploy the previous image, then
+--   DROP TABLE lead_how_found, marketing_card_suppressions, marketing_cards, marketing_lint_acks, marketing_manual_spend,
+--     marketing_money_settings, marketing_notify_prefs, marketing_rule_params, marketing_tracking_confirmations;
+--   ALTER TABLE posts DROP COLUMN music; ALTER TABLE expenses DROP COLUMN platform_invoice;
+--   DELETE FROM drizzle.__drizzle_migrations WHERE created_at = <folderMillis of 0018>. Roll 0018 back before 0017.
 CREATE TABLE "lead_how_found" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"business" "business" NOT NULL,

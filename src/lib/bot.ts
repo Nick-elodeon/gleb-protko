@@ -49,7 +49,7 @@ const helpText = () => [
   "• Пришли фото/видео (можно альбомом) и, по желанию, подпись — о чём контент. Потом выбери формат.",
   "• Голосовое без материалов — команда «Джарвису»: «сколько записей на этой неделе?», «сделай сторис из последних 3 фото про утренний лёд».",
   "• Фото лучше слать «как файл» (исходное качество, HEIC с iPhone тоже). Альбом = одна съёмка; подпись станет заметкой.",
-  tgm.localApi() ? "• Видео до 2 ГБ принимаю прямо здесь." : "• Видео больше 20 МБ загружай через сайт: /upload",
+  tgm.localApi() ? "• Видео до 2 ГБ принимаю прямо здесь." : "• Видео до 20 МБ (больше — после подключения своего Bot API сервера): /upload",
   "• Пересланное сохраняю в материалы с пометкой «права не подтверждены». Текст в материалы: «#материал …».",
   "• /plan — что запланировано, /report — отчёт за неделю, /stats — цифры за 7 дней.",
   "• Задача одной строкой, текстом или голосом: «Анне: позвонить Иванову завтра до 12».",
@@ -263,7 +263,7 @@ export async function handleUpdate(u: TgUpdate) {
 
   // ---- commands
   if (text === "/help") return void await tgm.sendText(chatId, helpText());
-  if (text === "/upload") return void await tgm.sendText(chatId, tgm.localApi() ? "Видео до 2 ГБ можно прислать прямо в этот чат." : `Загрузка больших файлов: ${env().APP_URL}/content/studio`);
+  if (text === "/upload") return void await tgm.sendText(chatId, tgm.localApi() ? "Видео до 2 ГБ можно прислать прямо в этот чат." : "Сейчас бот принимает файлы до 20 МБ. Видео больше 20 МБ примет собственный Bot API сервер (подключает владелец), до тех пор сожмите видео.");
   if (text === "/report") { await tgm.sendText(chatId, "Собираю отчёт…"); await weeklyReport({ send: true }); return; }
   if (text === "/plan" || text === "/stats") {
     const answer = await runAssistant(text === "/plan" ? "Что запланировано на 7 дней?" : "Цифры за последние 7 дней", { chatId, userId: user?.id });
@@ -367,18 +367,31 @@ async function handleCallback(q: NonNullable<TgUpdate["callback_query"]>) {
   }
 }
 
-/** Keyboard of a batch (`pb:<code>:<collection id>`): the buttons belong to the batch, any later chat state does not matter. */
+/**
+ * Keyboard of a batch (`pb:<code>:<collection id>`): the buttons belong to the batch, any later chat state does not matter.
+ * M1 review: the presser is Telegram `from.id` (never the chat): a linked user with `pool.write` pressing in their private chat, or a
+ * presser whose own id is on the allow-list (the owner's fallback). The batch must belong to THIS chat (callback data can be forged),
+ * and a business outside the presser's scope cannot be chosen.
+ */
 async function handlePoolCallback(q: NonNullable<TgUpdate["callback_query"]>, chatId: string, code: string, collectionId: string) {
-  const linked = await linkedUser(chatId);
-  const user = linked ?? await userForChat(chatId);
+  const presser = q.from ? String(q.from.id) : null;
+  const linked = presser && pult.pressedByChatOwner(q) ? await linkedUser(presser) : null;
   const psession = linked ? await sessionFromUser(linked) : null;
   const { can } = await import("./auth/can");
-  const allowed = tgm.allowedChat(chatId) || (psession && can(psession, "pool.write"));
-  if (!allowed || !collectionId) return void await tgm.answerCallback(q.id, "Нет доступа");
+  const allowed = (psession && can(psession, "pool.write")) || (presser !== null && tgm.allowedChat(presser) && (tgm.allowedChat(chatId) || pult.pressedByChatOwner(q)));
+  if (!allowed || !collectionId || !/^[0-9a-f-]{36}$/iu.test(collectionId)) return void await tgm.answerCallback(q.id, "Нет доступа");
+  const [own] = await db().select({ chatId: schema.materialCollections.chatId }).from(schema.materialCollections).where(eq(schema.materialCollections.id, collectionId));
+  if (!own || own.chatId !== chatId) return void await tgm.answerCallback(q.id, "Нет доступа");
+  const user = linked ?? (presser ? await linkedUser(presser) : null);
   const people: Record<string, BatchPeople> = { p0: "none", p1: "present", pk: "ok" };
   const business: Record<string, "polar" | "homestory" | null> = { bp: "polar", bh: "homestory", bg: null };
   try {
-    if (code in business) await setBatchAnswers(collectionId, { business: business[code] }, { id: user?.id ?? null });
+    if (code in business) {
+      const b = business[code];
+      if (b && psession && !psession.businesses.includes(b)) return void await tgm.answerCallback(q.id, "Нет доступа к этому бизнесу");
+      if (!b && psession && psession.businesses.length < 2) return void await tgm.answerCallback(q.id, "«Общее» выбирает сотрудник обоих бизнесов");
+      await setBatchAnswers(collectionId, { business: b }, { id: user?.id ?? null });
+    }
     else if (code in people) await setBatchAnswers(collectionId, { people: people[code] }, { id: user?.id ?? null });
     else return void await tgm.answerCallback(q.id);
     const [c] = await db().select().from(schema.materialCollections).where(eq(schema.materialCollections.id, collectionId));

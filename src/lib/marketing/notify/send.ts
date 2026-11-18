@@ -28,6 +28,8 @@ export async function recipientsFor(business: Business | null, kind: Notificatio
     if (business && !(u.businesses as Business[]).includes(business)) continue;
     const s = await sessionFromUser(u);
     if (!can(s, "ads.read", business ? { business } : undefined)) continue;
+    // M0-9 / M1 review: a matter without a business (unassigned spend, a shared connection) is the owner's only
+    if (!business && !can(s, "marketing.view_all")) continue;
     if (!(await prefEnabled(u.id, kind))) continue;
     out.push(u);
   }

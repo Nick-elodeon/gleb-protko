@@ -27,7 +27,7 @@ function run(cmd: string, args: string[], opts: { input?: Buffer } = {}): Promis
 }
 
 export async function probe(file: string): Promise<Probe> {
-  const { stdout } = await run("ffprobe", ["-v", "error", "-print_format", "json", "-show_streams", "-show_format", file]);
+  const { stdout } = await run("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-print_format", "json", "-show_streams", "-show_format", file]);
   const j = JSON.parse(stdout) as {
     streams: { codec_type: string; width?: number; height?: number; tags?: { rotate?: string }; side_data_list?: { rotation?: number }[] }[];
     format: { duration?: string };
@@ -172,7 +172,7 @@ export async function processReel(input: Buffer, opts: ReelOptions): Promise<Ree
 }
 
 export async function extractFrame(file: string, at: number): Promise<Buffer> {
-  const { stdout } = await runBuffer("ffmpeg", ["-hide_banner", "-ss", at.toFixed(2), "-i", file, "-frames:v", "1", "-f", "image2", "-vcodec", "mjpeg", "-q:v", "2", "pipe:1"]);
+  const { stdout } = await runBuffer("ffmpeg", ["-hide_banner", "-protocol_whitelist", "file,pipe", "-ss", at.toFixed(2), "-i", file, "-frames:v", "1", "-f", "image2", "-vcodec", "mjpeg", "-q:v", "2", "pipe:1"]);
   return stdout;
 }
 

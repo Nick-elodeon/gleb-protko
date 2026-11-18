@@ -26,6 +26,7 @@ import { makePoolThumb } from "./media";
 import { normalizeImage, orientationOf } from "./normalize";
 import { addQuickMarkRow, refreshReadiness } from "./consent";
 import { BUFFER_DOWNLOAD_LIMIT } from "../telegram";
+import { assertKind, sniffFile } from "./sniff";
 
 export type IngestMaterialInput = {
   /** Telegram `file_unique_id`. */
@@ -88,6 +89,8 @@ export async function ingestMaterial(input: IngestMaterialInput): Promise<Ingest
   if (shaDup) return { status: "duplicate", materialId: shaDup, reason: "sha256" };
 
   const kind = kindFromMime(input.mime, input.name);
+  // M1 review: the sender chose the MIME type and the name; the bytes decide before any decoder (sharp / heif / ffmpeg) runs.
+  assertKind(kind as "image" | "video" | "audio", await sniffFile(input.filePath));
   let key: string;
   let thumbKey: string | null = null;
   let mime = input.mime;

@@ -32,7 +32,8 @@ export async function normalizeImage(input: Buffer, opts: { mime?: string; name?
   let src = input;
   let heic = false;
   const brand = isoBrand(input);
-  if (looksLikeHeif(input, opts.mime, opts.name)) {
+  // by the BYTES only (M1 review): a JPEG named «.heic» is a JPEG, and a non-HEIF file is never handed to an external decoder
+  if (brand && looksLikeHeif(input, opts.mime, opts.name)) {
     heic = true;
     if (!brand || HEVC_BRANDS.has(brand)) src = await convertHeicToJpeg(input);
     else {

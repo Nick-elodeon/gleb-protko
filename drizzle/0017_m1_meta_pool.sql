@@ -1,3 +1,15 @@
+-- 0017 M1 (Meta read-only + material pool + bot intake). Forward-only; additive except the view ads_daily_v (dropped and re-created).
+-- ROLLBACK PLAN (manual, only before any M1 data matters; take a pg_dump first):
+--   1. stop web + worker; deploy the previous image (b768d05) — it does not read the new tables/columns;
+--   2. DROP VIEW ads_daily_v; re-create it from drizzle/0016_m0_security_scope_ads.sql (the CREATE VIEW block);
+--   3. DROP TABLE material_collection_items, material_collections, material_consents, material_source_files, material_usages,
+--      ad_accounts, ad_binding_rules, ads_api_usage, ads_breakdowns_daily, ads_objects, ads_stats_daily, fx_daily;
+--   4. ALTER TABLE telegram_sessions DROP COLUMN pending_material_ids, DROP COLUMN pending_business, DROP COLUMN pending_people;
+--      ALTER TABLE ads_activity DROP COLUMN platform;
+--      ALTER TABLE material_items DROP COLUMN body, title, tags_manual, season, orientation, rights, author_kind, author_label, rights_until,
+--        rights_confirmed_by, rights_confirmed_at, hold_reason, ingest_state, ingest_error, source_state, uses_count, last_used_at, phash, ad_ready;
+--   5. DELETE FROM drizzle.__drizzle_migrations WHERE created_at = <folderMillis of 0017 in meta/_journal.json>.
+--   Existing rows of ad_insights_daily / ads_ad_daily / material_items are never rewritten by this migration (ALTERs only add columns with defaults).
 CREATE TABLE "material_collection_items" (
 	"collection_id" uuid NOT NULL,
 	"material_id" uuid NOT NULL,

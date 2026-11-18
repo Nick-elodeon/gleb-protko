@@ -3,7 +3,7 @@
  * local temp path (cloud API ≤ 20 MB, own Bot API server ≤ 2 GB) → `ingestMaterial` → delete the original on the Bot API server ONLY after the
  * storage write is verified (size + SHA-256, 13). A failure is told to the chat with the way out (HEIC, size) — never silent.
  */
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, lt, or, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { Business } from "../db/schema";
 import type { MaterialAuthorKind, MaterialRights } from "../db/schema/pool";
@@ -12,6 +12,7 @@ import * as tgm from "../telegram";
 import { fetchTelegramFile } from "../telegram";
 import { ingestMaterial, findDuplicate } from "./ingest";
 import { HeicUnsupportedError } from "./heic";
+import { MediaMismatchError } from "./sniff";
 import { batchKeyboard, BATCH_PROMPT, batchProgress, claimSummary, summaryText } from "./collections";
 
 export type TgFileMeta = {
@@ -21,6 +22,8 @@ export type TgFileMeta = {
 
 const MAX_ATTEMPTS = 3;
 const QUIET_MS = 4000;
+/** A fetch of 2 GB over the internal network takes minutes, not an hour. */
+export const STALE_FETCH_MS = 60 * 60_000;
 const S = () => schema.materialSourceFiles;
 
 async function notify(chatId: string | null, html: string) {
@@ -46,8 +49,10 @@ export async function finishBatch(collectionId: string | null, chatId: string | 
 
 /** Returns what happened; throws only when the job should be retried by the queue. */
 export async function processSourceFile(id: string): Promise<"live" | "duplicate" | "failed" | "skipped" | "retry" | "noop"> {
+  // A row in «fetching» is taken over only when its worker is surely gone (no heartbeat for STALE_FETCH_MS): two workers never
+  // ingest the same file at once (M1 review: the inline path and a queue retry could both run).
   const [row] = await db().update(S()).set({ state: "fetching", attempts: sql`${S().attempts} + 1`, lastSeenAt: new Date() })
-    .where(and(eq(S().id, id), inArray(S().state, ["queued", "fetching"]))).returning();
+    .where(and(eq(S().id, id), or(eq(S().state, "queued"), and(eq(S().state, "fetching"), lt(S().lastSeenAt, new Date(Date.now() - STALE_FETCH_MS)))))).returning();
   if (!row) return "noop";
   const meta = row.meta as TgFileMeta;
   const mark = async (state: "failed" | "skipped" | "duplicate", reason: string | null, materialId?: string) => {
@@ -60,7 +65,7 @@ export async function processSourceFile(id: string): Promise<"live" | "duplicate
     if (dup) { await mark("duplicate", null, dup.materialId); await finishBatch(row.collectionId, row.chatId); return "duplicate"; }
     if (!row.fileId) { await mark("failed", "Нет file_id"); return "failed"; }
     if ((row.size ?? 0) > tgm.maxDownloadBytes()) {
-      const why = tgm.localApi() ? "Файл больше 2 ГБ: Telegram не отдаёт такие файлы." : "Файл больше 20 МБ: Telegram не отдаёт такие файлы боту. Отправьте его позже, когда подключён собственный Bot API сервер, или загрузите в панели.";
+      const why = tgm.localApi() ? "Файл больше 2 ГБ: Telegram не отдаёт такие файлы." : "Файл больше 20 МБ: Telegram не отдаёт такие файлы боту. Отправьте его позже, когда подключён собственный Bot API сервер (до 2 ГБ), или сожмите видео.";
       await mark("skipped", why); await finishBatch(row.collectionId, row.chatId); return "skipped";
     }
     const coll = row.collectionId ? (await db().select().from(schema.materialCollections).where(eq(schema.materialCollections.id, row.collectionId)))[0] : null;
@@ -75,8 +80,10 @@ export async function processSourceFile(id: string): Promise<"live" | "duplicate
         rights: meta.rights ?? "own", authorKind: meta.authorKind ?? "owner", authorLabel: meta.authorLabel ?? null,
         peopleState: people, collectionId: row.collectionId,
       });
-      if (r.status === "duplicate") await mark("duplicate", null, r.materialId);
-      else {
+      if (r.status === "duplicate") {
+        await mark("duplicate", null, r.materialId);
+        await f.release(); // the bytes are already in the pool: the copy on the Bot API volume is not needed (the volume must not grow)
+      } else {
         await enqueue(Q.ingestAsset, { assetId: r.assetId }).catch(() => undefined);
         if (r.verified) await f.release(); // the original on the Bot API server goes only after a confirmed write
         await appendPendingAsset(row.chatId, r.assetId);
@@ -87,7 +94,7 @@ export async function processSourceFile(id: string): Promise<"live" | "duplicate
       await f.cleanup();
     }
   } catch (e) {
-    if (e instanceof HeicUnsupportedError) {
+    if (e instanceof HeicUnsupportedError || e instanceof MediaMismatchError) {
       await mark("failed", e.userMessage);
       await finishBatch(row.collectionId, row.chatId);
       return "failed";

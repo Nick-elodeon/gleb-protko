@@ -91,7 +91,9 @@ export async function listMaterials(session: Session, f: PoolFilters, o: { curso
   const cur = decodeCursor(o.cursor);
   const keyset = cur ? or(lt(M.capturedAt, cur.at), and(eq(M.capturedAt, cur.at), lt(M.id, cur.id))) : undefined;
   // A viewer never gets materials with people (13): they only see `people_state = none`.
-  const viewerOnly = !can(session, "pool.read", { type: "material", business: null, dataClass: "C2" }) ? eq(M.peopleState, "none") : undefined;
+  // M1 review: nor possible minors, nor notes with special data (health), nor text/voice bodies.
+  const viewerOnly = !can(session, "pool.read", { type: "material", business: null, dataClass: "C2" })
+    ? and(eq(M.peopleState, "none"), eq(M.minorsPossible, false), eq(M.sensitive, false), inArray(M.kind, ["photo", "video"])) : undefined;
   const rows = await db().select().from(M).where(and(where(session, f), keyset, viewerOnly))
     .orderBy(desc(M.capturedAt), desc(M.id)).limit(limit + 1);
   const page = rows.slice(0, limit);
@@ -118,7 +120,9 @@ export async function listMaterials(session: Session, f: PoolFilters, o: { curso
 /** Counts of the tabs of the pool page (for the same scope). */
 export async function poolCounts(session: Session, biz?: readonly Business[]) {
   const base = { biz } satisfies PoolFilters;
-  const count = async (f: PoolFilters) => (await db().select({ n: sql<number>`count(*)::int` }).from(M).where(where(session, { ...base, ...f })))[0]?.n ?? 0;
+  const viewerOnly = !can(session, "pool.read", { type: "material", business: null, dataClass: "C2" })
+    ? and(eq(M.peopleState, "none"), eq(M.minorsPossible, false), eq(M.sensitive, false), inArray(M.kind, ["photo", "video"])) : undefined;
+  const count = async (f: PoolFilters) => (await db().select({ n: sql<number>`count(*)::int` }).from(M).where(and(where(session, { ...base, ...f }), viewerOnly)))[0]?.n ?? 0;
   return { inbox: await count({ state: "inbox" }), needs: await count({ state: "needs_decision" }), ready: await count({ state: "ready" }), hold: await count({ state: "hold" }) };
 }
 

@@ -168,7 +168,8 @@ describe("/api/pool/[id]/(thumb|preview|original)", () => {
     expect((await poolGet(polarPeople.materialId, "original")).status).toBe(403);
     expect((await poolGet(hsNone.materialId, "thumb")).status).toBe(200);
     expect((await poolGet(common.materialId, "original")).status).toBe(403); // people unknown = C2
-    expect((await poolGet(hsNone.materialId, "original")).status).toBe(200);
+    expect((await poolGet(hsNone.materialId, "original")).status).toBe(403); // 13 P2-11 (M1 review): a viewer gets thumbnails only
+    expect((await poolGet(hsNone.materialId, "preview")).status).toBe(403);
   });
 
   it("unknown id, bad variant, deleted material → 404", async () => {

@@ -12,7 +12,7 @@
  *   4. «Вы + состояние» is matched only when a pronoun stands within six words before a state word.
  * The dictionaries are versioned: a changed version is a reason to re-run the corpus.
  */
-export const LINT_DICT_VERSION = "2026-11-1";
+export const LINT_DICT_VERSION = "2026-11-2";
 
 export type LintLevel = "block" | "warn" | "info";
 export type LintBusiness = "polar" | "homestory" | null;
@@ -46,6 +46,9 @@ const HEALTH_PROMISE = word([
   // RU
   String.raw`лечит(?:ь|ся)?`, String.raw`лечат`, String.raw`лечим`, String.raw`вылечи(?:т|м|ть|шь)`, String.raw`излечива(?:ет|ют)`, String.raw`излечи(?:т|ть)`, String.raw`исцеля(?:ет|ют)`, String.raw`исцели(?:т|ть)`,
   String.raw`лечени(?:е|я|ю|ем|и)`, String.raw`лечебн${L}*`, String.raw`терапевтическ${L}*\s+эффект${L}*`, String.raw`избавля(?:ет|ют)\s+от\s+(?:болезн${L}*|депресси${L}*|диабет${L}*)`, String.raw`избавит\s+от\s+(?:болезн${L}*|депресси${L}*)`,
+  // M1 review: «избавит / избавляет от боли (в спине)» is a cure promise too
+  String.raw`избав(?:ит|ят|ляет|ляют|иться)\s+от\s+(?:бол(?:и|ей|ь|ям)|отёк${L}*|отек${L}*|целлюлит${L}*|бессонниц${L}*|тревог${L}*|мигрен${L}*|артрит${L}*)`,
+  String.raw`(?:get\s+rid\s+of|cures?\s+your)\s+(?:back\s+|joint\s+|chronic\s+)?pain`, String.raw`atbrīvo(?:s|jas)?\s+no\s+(?:sāpēm|slimīb${L}*|bezmieg${L}*)`,
   // EN
   String.raw`cures?`, String.raw`cured`, String.raw`curing`, String.raw`heals?`, String.raw`healed`, String.raw`treats?\s+(?:the\s+)?(?:disease|depression|anxiety|insomnia|diabetes|arthritis)`, String.raw`therapeutic\s+effects?`,
   // LV
@@ -64,7 +67,11 @@ const HEALTH_CLAIM = word([
   String.raw`укрепля(?:ет|ют)\s+(?:иммунитет|сосуды|сердце|суставы|здоровье)`, String.raw`повыша(?:ет|ют)\s+иммунитет`, String.raw`(?:снима(?:ет|ют)|убира(?:ет|ют)|облегча(?:ет|ют))\s+(?:боль|боли|болей|стресс${L}*|воспалени${L}*|усталост${L}*|напряжени${L}*|депресси${L}*|тревог${L}*)`,
   String.raw`детокс${L}*`, String.raw`омолаживает`, String.raw`жиросжигани${L}*`, String.raw`помога(?:ет|ют)\s+(?:при|от)\s+(?:болезн${L}*|боли|болей|бессонниц${L}*|депресси${L}*|тревог${L}*|артрит${L}*|диабет${L}*)`, String.raw`профилактик${L}*\s+(?:болезн${L}*|простуд${L}*|заболевани${L}*)`,
   String.raw`boosts?\s+(?:your\s+)?immun${L}*`, String.raw`strengthens?\s+(?:the\s+)?immune\s+system`, String.raw`reduces?\s+(?:inflammation|pain|stress|anxiety)`, String.raw`relieves?\s+(?:pain|stress|anxiety)`, String.raw`detox${L}*`, String.raw`burns?\s+fat`, String.raw`anti-?aging`, String.raw`healing`,
-  String.raw`stiprina\s+imunitāt${L}*`, String.raw`pastiprina\s+imunitāt${L}*`, String.raw`mazina\s+(?:sāpes|stresu|iekaisumu|trauksmi)`, String.raw`detoks${L}*`, String.raw`atjauno(?:jas|t|s)?\s+(?:ķermeni|ādu|organismu|šūnas)`, String.raw`dedzina\s+tauk${L}*`,
+  String.raw`stiprina\s+imunitāt${L}*`,
+  // M1 review: wordings the first dictionary missed («поможет при болях», «сжигает жир», «pain relief», LV «palīdz pret sāpēm»)
+  String.raw`помо(?:жет|гут)\s+(?:при|от)\s+(?:болезн${L}*|бол(?:и|ей|ях|ь)|бессонниц${L}*|депресси${L}*|тревог${L}*|артрит${L}*|диабет${L}*|простуд${L}*)`,
+  String.raw`помога(?:ет|ют)\s+(?:при|от)\s+бол(?:ях|ь)`, String.raw`сжига(?:ет|ют)\s+(?:жир${L}*|калори${L}*)`, String.raw`снима(?:ет|ют)\s+отёк${L}*`, String.raw`снима(?:ет|ют)\s+отек${L}*`,
+  String.raw`pain\s+relief`, String.raw`relieves?\s+(?:back|joint|muscle|chronic)\s+pain`, String.raw`palīdz\s+(?:pret|pie)\s+(?:sāpēm|slimīb${L}*|bezmieg${L}*|stres${L}*)`, String.raw`pastiprina\s+imunitāt${L}*`, String.raw`mazina\s+(?:sāpes|stresu|iekaisumu|trauksmi)`, String.raw`detoks${L}*`, String.raw`atjauno(?:jas|t|s)?\s+(?:ķermeni|ādu|organismu|šūnas)`, String.raw`dedzina\s+tauk${L}*`,
 ].join("|"));
 
 const SUPERLATIVE = word([

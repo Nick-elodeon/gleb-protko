@@ -103,6 +103,10 @@ async function runAccount(job: SyncKind, a: AdAccount, opts: SyncOpts): Promise<
   }
 }
 
+/** Rows of months that are not closed (`month_closes.status = closed`, period `YYYY-MM`). */
+export const openMonths = <T extends { date: string }>(rows: T[], closed: readonly string[]): T[] =>
+  closed.length ? rows.filter((r) => !closed.includes(String(r.date).slice(0, 7))) : rows;
+
 async function runKind(job: SyncKind, a: AdAccount, ctx: ProviderCtx, provider: AdProvider, now: Date, opts: SyncOpts): Promise<Partial<AccountResult>> {
   const bc = await loadBindingContext();
   const today = localDay(a.timezone, now);
@@ -117,7 +121,7 @@ async function runKind(job: SyncKind, a: AdAccount, ctx: ProviderCtx, provider: 
       const stats = [...(await provider.fetchInsights(ctx, { from, to: today, level: "ad" })), ...(await provider.fetchInsights(ctx, { from, to: today, level: "campaign" }))];
       await ensureObjectsFor(a, stats, bc);
       const biz = await campaignBusinessMap(a, bc, stats.map((s) => ({ id: s.campaignExternalId, name: s.names?.campaign })));
-      return { rows: await upsertStats(a, stats, biz, now) };
+      return { rows: await upsertStats(a, openMonths(stats, await closedPeriods()), biz, now) };
     }
     case "backfill": {
       const first = !a.syncState?.backfill;
@@ -128,8 +132,10 @@ async function runKind(job: SyncKind, a: AdAccount, ctx: ProviderCtx, provider: 
       const stats = [...ad, ...camp];
       await ensureObjectsFor(a, stats, bc);
       const biz = await campaignBusinessMap(a, bc, stats.map((s) => ({ id: s.campaignExternalId, name: s.names?.campaign })));
-      const rows = await upsertStats(a, stats, biz, now);
-      const removed = await pruneStats(a, from, today, stats, await closedPeriods());
+      const closed = await closedPeriods();
+      // M1 review: a closed month (month.close) is frozen: the 28-day recount never rewrites or adds its numbers
+      const rows = await upsertStats(a, openMonths(stats, closed), biz, now);
+      const removed = await pruneStats(a, from, today, stats, closed);
       if (a.credentialId) await checkMetaCredential(a.credentialId, { provider, throttle: ctx.throttle, now }).catch((e) => { if (e instanceof ThrottleStop) throw e; });
       return { rows, removed };
     }
@@ -138,7 +144,7 @@ async function runKind(job: SyncKind, a: AdAccount, ctx: ProviderCtx, provider: 
       const all = [];
       for (const dimension of ["age_gender", "placement", "device", "region"] as const) all.push(...(await provider.fetchBreakdowns(ctx, { from, to: today, dimension })));
       const biz = await campaignBusinessMap(a, bc, all.map((r) => ({ id: r.campaignExternalId })));
-      return { rows: await upsertBreakdowns(a, all, biz, now) };
+      return { rows: await upsertBreakdowns(a, openMonths(all, await closedPeriods()), biz, now) };
     }
     case "activities": {
       const [last] = await db().select({ at: schema.adsActivity.occurredAt }).from(schema.adsActivity)

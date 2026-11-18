@@ -19,9 +19,15 @@ const authed = (req) => {
   const want = Buffer.from(TOKEN);
   return want.length > 0 && got.length === want.length && timingSafeEqual(got, want);
 };
+/** Directories where telegram-bot-api keeps downloaded files (`<root>/<token>/<dir>/<file>`). Anything else — `td.binlog` with the
+ *  bot's auth keys, the database of the server, another token's root — is never served or deleted (M1 review). */
+export const FILE_DIRS = new Set(["photos", "videos", "documents", "voice", "video_notes", "animations", "music", "thumbnails", "stickers", "temp"]);
 export const confine = (p) => {
   const full = path.resolve(p.startsWith("/") ? p : path.join(ROOT, p));
-  return full === ROOT || full.startsWith(ROOT + path.sep) ? full : null;
+  if (!(full === ROOT || full.startsWith(ROOT + path.sep))) return null;
+  const parts = path.relative(ROOT, full).split(path.sep);
+  if (parts.length < 3 || !FILE_DIRS.has(parts[parts.length - 2]) || /\.binlog$/i.test(full)) return null;
+  return full;
 };
 async function countFiles(dir, depth = 0) {
   let n = 0;

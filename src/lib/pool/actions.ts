@@ -22,10 +22,15 @@ export async function patchMaterial(session: Session, id: string, p: MaterialPat
   if (!cur || !can(session, "pool.read", { type: "material", business: cur.business })) throw new PoolActionError("Материал не найден", 404);
   if (!can(session, "pool.write", { type: "material", business: cur.business })) throw new PoolActionError("Нет права менять материалы", 403);
   if (p.business !== undefined && p.business !== null && !session.businesses.includes(p.business)) throw new PoolActionError("Нет доступа к этому бизнесу", 403);
+  // «Общее» is seen by the other business too: only someone of both businesses (or the owner) moves a material there (M1 review)
+  if (p.business === null && cur.business !== null && session.businesses.length < 2) throw new PoolActionError("Перенести в «Общее» может сотрудник обоих бизнесов или владелец", 403);
   if ((p.confirmRights || p.rights !== undefined) && !can(session, "pool.consent")) throw new PoolActionError("Права на материал подтверждает владелец или менеджер", 403);
   if (p.aiAllowed === true) {
     if (!can(session, "pool.ai_allow")) throw new PoolActionError("ИИ разрешает только владелец, с повторным подтверждением входа", 403);
-    if (cur.peopleState !== "none" || cur.minorsPossible || cur.sensitive || cur.kind === "text") throw new PoolActionError("Материал с людьми, детьми или особыми данными ИИ не показывается", 409);
+    // the state AFTER this patch decides (a patch «есть люди» + «можно ИИ» in one request must not open AI)
+    const people = p.peopleState ?? cur.peopleState, minors = p.minorsPossible ?? cur.minorsPossible;
+    const sensitive = p.note !== undefined ? (p.note ? textHasSpecialCategory(p.note) : false) : cur.sensitive;
+    if (people !== "none" || minors || sensitive || cur.kind === "text" || cur.kind === "voice") throw new PoolActionError("Материал с людьми, детьми или особыми данными ИИ не показывается", 409);
   }
   const set: Partial<typeof M.$inferInsert> = { updatedAt: new Date() };
   const now = new Date();
@@ -43,6 +48,8 @@ export async function patchMaterial(session: Session, id: string, p: MaterialPat
   if (p.confirmRights) Object.assign(set, { rightsConfirmedBy: session.userId, rightsConfirmedAt: now });
   if (p.minorsPossible !== undefined) set.minorsPossible = p.minorsPossible;
   if (p.aiAllowed !== undefined) Object.assign(set, p.aiAllowed ? { aiAllowed: true, aiAllowedBy: session.userId, aiAllowedAt: now } : { aiAllowed: false, aiAllowedBy: null, aiAllowedAt: null });
+  // people present / possible minors close AI whatever else the patch says
+  if (p.peopleState === "present" || p.minorsPossible === true) Object.assign(set, { aiAllowed: false, aiAllowedBy: null, aiAllowedAt: null });
   return withTx(async (tx) => {
     const [row] = await tx.update(M).set(set).where(eq(M.id, id)).returning();
     const changes: Record<string, [unknown, unknown]> = {};

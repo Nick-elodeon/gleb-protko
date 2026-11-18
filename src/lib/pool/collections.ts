@@ -78,7 +78,7 @@ export async function setBatchAnswers(collectionId: string, a: { business?: Busi
     if (a.people) {
       await tx.update(C).set({ pendingPeople: a.people }).where(eq(C.id, collectionId));
       const state = a.people === "none" ? "none" : "present";
-      await tx.update(M).set({ peopleState: state, peopleSource: "human", peopleSetBy: by.id, peopleSetAt: new Date(), updatedAt: new Date() })
+      await tx.update(M).set({ peopleState: state, peopleSource: "human", peopleSetBy: by.id, peopleSetAt: new Date(), updatedAt: new Date(), ...(state === "present" ? { aiAllowed: false, aiAllowedBy: null, aiAllowedAt: null } : {}) })
         .where(sql`${M.id} in ${items} and ${M.kind} in ('photo','video')`);
     }
     await mutate(tx, { entityType: "material_collection", entityId: collectionId, actor, changes: {

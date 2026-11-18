@@ -15,7 +15,8 @@ import { sql } from "drizzle-orm";
 import { daysBetween } from "./period";
 
 const T = schema.marketingManualSpend;
-export const MANUAL_PLATFORMS = ["google", "meta", "other"] as const;
+/** Only Google until M2: «Деньги» and «Обзор» count manual spend of Google only (Meta has the API/CSV; a manual Meta entry would be lost or doubled). */
+export const MANUAL_PLATFORMS = ["google"] as const;
 
 export type ManualEntry = { periodFrom: string; periodTo: string; spendCents: number };
 

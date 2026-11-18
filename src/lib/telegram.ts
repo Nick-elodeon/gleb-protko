@@ -137,12 +137,18 @@ async function streamTo(src: Readable, dest: string, maxBytes: number): Promise<
   return { size, sha256: hash.digest("hex") };
 }
 
+/** Directories where `telegram-bot-api --local` stores downloaded files (the same list as docker/bot-api/files.mjs). */
+export const BOT_API_FILE_DIRS = new Set(["photos", "videos", "documents", "voice", "video_notes", "animations", "music", "thumbnails", "stickers", "temp"]);
+
 /** Where the own server's file is, as seen from THIS process (shared volume, docker-compose): `<dir>/<token>/<rel>` or the same absolute path. */
 export function mapLocalPath(remote: string, dir: string, token: string): string {
   const rel = remote.includes(`/${token}/`) ? remote.slice(remote.indexOf(`/${token}/`) + token.length + 2) : remote.replace(/^\/+/, "");
   const full = path.resolve(dir, token, rel);
   const base = path.resolve(dir, token);
   if (full !== base && !full.startsWith(base + path.sep)) throw new Error("Путь файла вне каталога Bot API");
+  // only `<dir>/<file>` of the file directories: never `td.binlog` (the bot's keys) or the server's own data, which `release()` would delete
+  const parts = path.relative(base, full).split(path.sep);
+  if (parts.length < 2 || !BOT_API_FILE_DIRS.has(parts[parts.length - 2]) || /\.binlog$/i.test(full)) throw new Error("Путь файла вне каталога Bot API");
   return full;
 }
 

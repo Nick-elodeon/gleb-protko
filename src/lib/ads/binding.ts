@@ -278,7 +278,7 @@ export async function applyBinding(change: BindingChange, o: { actor: Actor; fro
       }
     }
     // 3. open decisions of the moved campaigns: the old business must not decide them
-    let cancelled = 0;
+    let cancelled = 0, cardsExpired = 0;
     if (changedIds.length) {
       const objIds = await tx.select({ id: schema.adsObjects.id }).from(schema.adsObjects).where(inArray(schema.adsObjects.campaignExternalId, changedIds));
       const ids = [...changedIds, ...objIds.map((x) => x.id)];
@@ -286,12 +286,18 @@ export async function applyBinding(change: BindingChange, o: { actor: Actor; fro
         .where(and(eq(schema.approvals.status, "pending"), sql`${schema.approvals.kind} like 'ads.%'`,
           sql`(${schema.approvals.entityId} in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)}) or ${schema.approvals.payload} ->> 'campaignExternalId' in (${sql.join(changedIds.map((i) => sql`${i}`), sql`, `)}))`)).returning({ id: schema.approvals.id });
       cancelled = rows.length;
+      // the plan (M1-1 + P1-12): open assistant cards of the moved objects belong to the old business — they expire with the binding
+      const extIds = (await tx.select({ id: schema.adsObjects.externalId }).from(schema.adsObjects).where(inArray(schema.adsObjects.campaignExternalId, changedIds))).map((x) => x.id);
+      const objectIds = [...new Set([...changedIds, ...extIds])];
+      const cards = await tx.update(schema.marketingCards).set({ status: "expired", dismissReason: "rebind", decidedAt: new Date() })
+        .where(and(inArray(schema.marketingCards.status, ["queued", "active", "snoozed", "prepared"]), inArray(schema.marketingCards.objectExternalId, objectIds))).returning({ id: schema.marketingCards.id });
+      cardsExpired = cards.length;
     }
     await mutate(tx, {
       entityType: "ad_binding", entityId: change.type === "account_default" ? change.accountId : change.type === "manual_set" || change.type === "manual_clear" ? change.campaignExternalId : "change", action: "update", actor: o.actor,
       changes: {
         change: [ruleBefore, ruleAfter ?? change.type], from: [null, pre.from], moved_campaigns: [0, movedIds.length], moved_spend_cents: [0, pre.spendCents],
-        rows_relabelled: [0, rowsRelabelled], approvals_cancelled: [0, cancelled], closed_months_skipped: [null, pre.closedMonthsSkipped],
+        rows_relabelled: [0, rowsRelabelled], approvals_cancelled: [0, cancelled], cards_expired: [0, cardsExpired], closed_months_skipped: [null, pre.closedMonthsSkipped],
       },
     });
     return { objectsUpdated, rowsRelabelled, cancelled, movedIds, changedIds };

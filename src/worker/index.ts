@@ -324,6 +324,29 @@ async function main() {
   // catch up overdue returns once at start — by the rules of the intended state (no later actions, stop off), critic P0-1 (3)
   void import("@/lib/ads/actions/jobs").then((m) => m.runAdsActionsJob("startup")).catch((e) => console.error("[ads-actions] startup", e));
 
+  // M5: competitors (all jobs are gated by the flag `ads.competitors` inside; the SERP spend is capped by the monthly limit before every call)
+  await b.work<{ slot: "morning" | "noon" | "evening"; businesses?: ("polar" | "homestory")[] }>(Q.serpDaily, { localConcurrency: 1 }, async (jobs: Job<{ slot: "morning" | "noon" | "evening"; businesses?: ("polar" | "homestory")[] }>[]) => {
+    const { jobSerpDaily } = await import("@/lib/competitors/jobs");
+    for (const j of jobs) console.log("[serp-daily]", j.data.slot, JSON.stringify(await jobSerpDaily(j.data.slot, new Date(), j.data.businesses)));
+  });
+  await b.work<{ business?: string }>(Q.serpEvents, { localConcurrency: 1 }, async () => {
+    const { competitorsOn, BUSINESSES } = await import("@/lib/competitors/jobs");
+    if (!(await competitorsOn())) return;
+    const { runSerpEvents } = await import("@/lib/competitors/events");
+    const { ymd } = await import("@/lib/time");
+    for (const biz of BUSINESSES) console.log("[serp-events]", biz, JSON.stringify(await runSerpEvents(biz, ymd(new Date()))));
+  });
+  await b.work(Q.adlibraryWeekly, { localConcurrency: 1 }, async () => { const { jobAdLibrary } = await import("@/lib/competitors/jobs"); console.log("[adlibrary-weekly]", JSON.stringify(await jobAdLibrary())); });
+  await b.schedule(Q.adlibraryWeekly, "30 6 * * 1", null, { tz });
+  await b.work(Q.auctionReminder, { localConcurrency: 1 }, async () => { const { jobAuctionReminder } = await import("@/lib/competitors/jobs"); console.log("[auction-reminder]", JSON.stringify(await jobAuctionReminder())); });
+  await b.schedule(Q.auctionReminder, "0 8 * * 1", null, { tz });
+  await b.work(Q.competitorDigest, { localConcurrency: 1 }, async () => { const { jobDigest } = await import("@/lib/competitors/jobs"); console.log("[competitor-digest]", JSON.stringify(await jobDigest())); });
+  await b.schedule(Q.competitorDigest, "45 8 * * 1", null, { tz });
+  await b.work(Q.competitorsRetention, { localConcurrency: 1 }, async () => { const { jobRetention } = await import("@/lib/competitors/jobs"); console.log("[competitors-retention]", JSON.stringify(await jobRetention())); });
+  await b.schedule(Q.competitorsRetention, "50 3 * * *", null, { tz });
+  await b.work(Q.transparencyMonthly, { localConcurrency: 1 }, async () => { const { jobTransparency } = await import("@/lib/competitors/jobs"); console.log("[transparency-monthly]", JSON.stringify(await jobTransparency())); });
+  await b.schedule(Q.transparencyMonthly, "30 9 1 * *", null, { tz });
+
   await b.schedule(Q.syncInsights, "15 */6 * * *", null, { tz });
   await b.schedule(Q.syncAds, "30 6 * * *", null, { tz });
   await b.schedule(Q.syncBookings, "*/30 * * * *", null, { tz });

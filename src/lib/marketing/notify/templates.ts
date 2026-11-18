@@ -44,6 +44,14 @@ export function attention(business: Business, text: string): Rendered {
   return { kind: "mkt_attention", title: `${bizName(business)}: нужно ваше внимание`, body: cut(text, 220), actions: [OPEN, SEEN], href: "/marketing" };
 }
 
+/** Type 1 about competitors (M5-5): what changed in the ad block of the hot keywords. Informs only: the button opens the competitors screen, nothing is switched in a cabinet. */
+export function competitorsAttention(business: Business, lines: string[], opts: { total?: number } = {}): Rendered {
+  const top = lines.slice(0, 3).map((l, i) => `${i + 1}. ${cut(l, 110)}`);
+  const total = opts.total ?? lines.length;
+  if (total > top.length) top.push(`И ещё ${total - top.length} на экране «Конкуренты».`);
+  return { kind: "mkt_attention", title: `${bizName(business)}: в выдаче по вашим ключам изменилось`, body: top.join("\n"), actions: [{ key: "open", label: "Открыть «Конкуренты»" }, SEEN], href: "/marketing/competitors" };
+}
+
 export function alarm(business: Business, campaign: string, text: string): Rendered {
   return { kind: "mkt_alarm", title: `${bizName(business)}: тревога по расходам`, body: `${cut(campaign, 60)}: ${cut(text, 200)}`, actions: stepUp([{ key: "pause", label: "Приостановить" }, SEEN]), href: "/ads" };
 }

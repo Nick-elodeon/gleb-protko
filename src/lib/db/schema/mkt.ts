@@ -17,7 +17,7 @@ import { ts } from "./_helpers";
  * Secrets of marketing integrations (M0-2, MARKETING-PLAN §5.1 / §6.1). C4: only `encrypt()` (keyring, `secret_kid`),
  * decrypted in memory for one call; the browser sees `secret_hint` (last 4). Revoking deletes the ciphertext at once.
  */
-export type IntegrationProvider = "meta_ads" | "google_ads" | "google_drive" | "google_oauth" | "serp" | "meta_capi" | "google_datamanager";
+export type IntegrationProvider = "meta_ads" | "google_ads" | "google_drive" | "google_oauth" | "serp" | "meta_capi" | "google_datamanager" | "meta_ad_library";
 export type IntegrationAuthMode = "system_user_token" | "service_account" | "oauth_refresh" | "api_login";
 export type IntegrationStatus = "pending" | "active" | "broken" | "revoked";
 

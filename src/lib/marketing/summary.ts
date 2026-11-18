@@ -188,6 +188,7 @@ async function pendingPosts(biz: Business[]): Promise<number> {
 
 const ruDate = (d: string) => d.split("-").reverse().slice(0, 2).join(".");
 
+import { newFindingsCount } from "../competitors/view";
 export async function loadOverview(s: Session, ms: MarketingScope, params: MarketingParams, today = ymd(new Date())): Promise<Overview> {
   const per = resolvePeriod(params, today);
   const biz = ms.biz.filter((b) => s.businesses.includes(b));
@@ -196,8 +197,12 @@ export async function loadOverview(s: Session, ms: MarketingScope, params: Marke
   const owner = ms.isAll && can(s, "marketing.view_all");
   const base: Overview = {
     period: per, scope: ms.scope, money, banners: [], decisions: null, blocks: [], total: null, unassigned: null, materials: null, pendingContent: null,
-    protection: null, competitors: flags["ads.competitors"] === true ? { enabled: true, text: "Находок пока нет: сканер конкурентов подключается отдельно." } : null,
+    protection: null, competitors: null,
   };
+  if (flags["ads.competitors"] === true) {
+    const n = await newFindingsCount(s, biz, today).catch(() => 0);
+    base.competitors = { enabled: true, text: n > 0 ? `Новых находок по конкурентам: ${n}.` : "Новых находок по конкурентам нет." };
+  }
   base.materials = await materialsBlock(s, biz, can(s, "marketing.view_all"));
   if (!money) { base.pendingContent = await pendingPosts(biz); return base; }
 

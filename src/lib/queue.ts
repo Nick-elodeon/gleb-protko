@@ -42,6 +42,14 @@ export const Q = {
   // M3: cabinet actions housekeeping — { job: reconcile|returns|verify|chain|weekly }. NEVER retried by pg-boss (retryLimit 0, M0-8): every
   // job is idempotent by itself and a money action is never repeated automatically.
   adsActions: "ads-actions",
+  // M5 competitors (E.5)
+  serpDaily: "serp-daily",                  // { slot: morning|noon|evening }: SERP snapshots of the watched keywords (limit checked before every call)
+  serpEvents: "serp-events",                // { business? }: recompute K1/K2 events from the snapshots
+  adlibraryWeekly: "adlibrary-weekly",      // Monday 06:30: Meta Ad Library of the competitors' pages (API; without a token nothing happens)
+  auctionReminder: "auction-reminder",      // Monday 08:00: a task «Загрузить Auction Insights»
+  competitorDigest: "competitor-digest",    // Monday 08:45: weekly digest of the events (AI or plain list)
+  competitorsRetention: "competitors-retention", // daily 03:50: 12 months metadata / 90 days thumbnails and raw answers
+  transparencyMonthly: "transparency-monthly",   // 1st of the month 09:30: a task «проверить домены в Ads Transparency Center»
 } as const;
 
 /** Explicit limits of the M3 queue (critic P1-2 / M0-8): no automatic retry, short expiry. */

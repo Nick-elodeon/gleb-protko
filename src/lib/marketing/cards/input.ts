@@ -8,6 +8,7 @@ import { trackingHealth } from "../../tracking/health";
 import { TZ } from "../../time";
 import { resolveTargets } from "../targets";
 import { loadGoogleRuleInput } from "./input-google";
+import { loadCompetitorRuleInput } from "./input-competitors";
 import { dayShift } from "../period";
 import type { TrackingState } from "../rules/guards";
 import type { AdInput, CampaignInput, RuleInput } from "./types";
@@ -69,6 +70,7 @@ export async function loadRuleInput(business: Business, today: string): Promise<
   // M3-8: creative rules see per-creative totals only when the owner switched creative analytics on
   const { loadFeatureFlags } = await import("../../auth/flags");
   const creatives = (await loadFeatureFlags())["ads.creatives"] === true ? await (await import("../creative/analytics")).loadCreatives(business, today) : undefined;
+  const competitors = await loadCompetitorRuleInput(business, today);
   return {
     ...(creatives ? { creatives } : {}),
     business, today,
@@ -80,5 +82,6 @@ export async function loadRuleInput(business: Business, today: string): Promise<
     month: { spentMtdCents: mtd.spendCents, dayOfMonth: Number(today.slice(8, 10)), daysInMonth: dim, daysElapsed: Number(today.slice(8, 10)) - 1 },
     health: { level: health.level }, lastDataDay: last.lastDay,
     ...(google ? { google } : {}),
+    ...(competitors ? { competitors } : {}),
   };
 }

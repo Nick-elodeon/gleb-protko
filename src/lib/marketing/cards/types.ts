@@ -43,6 +43,19 @@ export type GoogleRuleInput = {
   ignoredRecommendations: { type: string; campaignId: string; reason: string }[];
 };
 
+/** Competitors part of `RuleInput` (M5-5): the K1 / K2 events of the last 7 days and the numbers E.3 compares them with. */
+export type CompetitorEventInput = { id: string; kind: "new_advertiser" | "advertiser_up" | "our_gone" | "competitor_gone"; cluster: string; domain: string | null; name: string | null; day: string; text: string };
+export type CompetitorRuleInput = {
+  events: CompetitorEventInput[];
+  /** Snapshots of the last 7 days per cluster (K1 needs ≥ 7). */
+  snapshots7: Record<string, number>;
+  /** Average CPC of the business's Google campaigns: last 7 days against the 14 days before them, cents; null without data. */
+  cpc: { last7Cents: number; base14Cents: number } | null;
+  /** Our share of snapshots with our ad in the ad block, per cluster: 7 days against the 7 before, percent. */
+  shareDrop: Record<string, { now: number; before: number }>;
+  campaignActive: boolean | null;
+};
+
 export type RuleInput = {
   business: Business;
   /** Riga day of the run; data is complete up to yesterday. */
@@ -60,6 +73,8 @@ export type RuleInput = {
   google?: GoogleRuleInput;
   /** M3-8: per-creative totals with tags (only when `ads.creatives` is on). */
   creatives?: import("../creative/analytics").CreativeInput[];
+  /** M5-5: competitor events for K1 / K2. */
+  competitors?: CompetitorRuleInput;
 };
 
 export type RuleParams = Record<string, number>;

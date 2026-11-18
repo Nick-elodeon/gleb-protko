@@ -29,6 +29,8 @@ export async function postAcks(postId: string): Promise<Ack[]> {
 export type PostLintReport = { findings: Finding[]; stopping: Finding[]; acks: Ack[] };
 export async function lintPost(p: Post): Promise<PostLintReport> {
   const findings = lintPostRow(p);
+  // M5-7: similarity to the observed texts of competitors (never lets a failure of the corpus stop the linter)
+  try { findings.push(...(await (await import("../../competitors/copy-check")).copyFindings(p.business, p.caption))); } catch { /* no corpus, no finding */ }
   const acks = await postAcks(p.id);
   return { findings, acks, stopping: blocking(findings, p.business, acks) };
 }

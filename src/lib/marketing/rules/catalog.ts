@@ -9,6 +9,7 @@ import type { Candidate, CampaignInput, RuleDef, RuleInput, RuleParams, Watch } 
 import { dayShift } from "../period";
 import { guardConfidence, guardDecision } from "./guards";
 import { GOOGLE_RULES } from "./google";
+import { COMPETITOR_RULES } from "./competitors";
 import { clicksWord, eur, lastDays, leadsWord, median, monthly, series14, sumCrm, sumRows } from "./helpers";
 
 const BIZ_NAME: Record<Business, string> = { polar: "Polar", homestory: "HomeStory" };
@@ -408,6 +409,6 @@ const M6: RuleDef = {
 
 // M3-8: creative rules (silent unless `input.creatives` is loaded, flag `ads.creatives`)
 import { CREATIVE_RULES } from "./creative";
-export const RULES: RuleDef[] = [G1, G2, G3, G4, G5, G6, G7, G9, G12, M1, M4, M5, M6, ...GOOGLE_RULES, ...CREATIVE_RULES];
+export const RULES: RuleDef[] = [G1, G2, G3, G4, G5, G6, G7, G9, G12, M1, M4, M5, M6, ...GOOGLE_RULES, ...CREATIVE_RULES, ...COMPETITOR_RULES];
 export const RULE_BY_KEY = new Map(RULES.map((r) => [r.key, r]));
 export const ruleDefaults = (key: string): RuleParams => ({ ...(RULE_BY_KEY.get(key)?.defaults ?? {}) });

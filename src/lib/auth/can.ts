@@ -31,7 +31,7 @@ export const ACTIONS = [
   // M0-3 (MARKETING-PLAN §2.4): marketing v2 — business scope, pool, ad cabinets, keywords, competitors, assistant, targets.
   "marketing.view_all", "pool.read", "pool.write", "pool.ai_allow", "pool.consent",
   "ads.creative.read", "ads.propose", "ads.killswitch.set", "ads.killswitch.release", "ads.protect.configure", "ads.binding",
-  "kw.write", "competitors.run", "marketing.assistant.chat", "marketing.targets.read", "marketing.targets.write",
+  "kw.write", "competitors.run", "competitors.read", "marketing.assistant.chat", "marketing.targets.read", "marketing.targets.write",
   ...NAV_ITEMS.map((n) => `nav.${n}` as const),
 ] as const;
 export type Action = (typeof ACTIONS)[number];
@@ -134,6 +134,8 @@ export const MATRIX: Record<Action, Record<Role, Rule>> = {
   "ads.binding": { owner: (s) => stepUp(s), manager: false, staff: false, viewer: false },
   "kw.write": { owner: true, manager: true, staff: smm, viewer: false },
   "competitors.run": { owner: true, manager: true, staff: false, viewer: false },
+  /** M5: the feed and the list of competitors; the SMM sees them without money (provider costs and CPC stay hidden). */
+  "competitors.read": { owner: true, manager: true, staff: smm, viewer: false },
   "marketing.assistant.chat": { owner: true, manager: true, staff: smm, viewer: false },
   /** Goals and unit-economics assumptions of a business (money): the owner and managers read, the owner writes. */
   "marketing.targets.read": { owner: true, manager: true, staff: false, viewer: false },

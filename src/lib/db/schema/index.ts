@@ -30,6 +30,7 @@ export * from "./mkt-cards";
 export * from "./ads-google";
 export * from "./kw";
 export * from "./ads-actions";
+export * from "./competitors";
 
 import type { users, brand } from "./core";
 import type { assets } from "./activity";

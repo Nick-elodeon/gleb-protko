@@ -6,6 +6,10 @@ import { MetaConnectionPanel } from "@/components/marketing/meta-connection-pane
 import { connectionOverview } from "@/lib/integrations/meta/accounts";
 import { listRules } from "@/lib/ads/binding";
 import { GoogleConnectionPanel } from "@/components/marketing/google-connection-panel";
+import { CompetitorsConnectionPanel } from "@/components/marketing/competitors-connection-panel";
+import { serpOverview } from "@/lib/competitors/serp/connect";
+import { SERP_PROVIDERS } from "@/lib/competitors/serp";
+import { currentAdLibrary } from "@/lib/competitors/adlibrary/api";
 import { googleConnectionOverview } from "@/lib/integrations/google/accounts";
 import { AccountModes } from "@/components/marketing/account-modes";
 import { db, schema } from "@/lib/db";
@@ -17,7 +21,7 @@ export default async function Connections() {
   const s = await getSession();
   if (!s) redirect("/login");
   if (!can(s, "integration.manage", {})) redirect("/marketing");
-  const [o, rules, g, accs] = await Promise.all([connectionOverview(), listRules(), googleConnectionOverview(), db().select().from(schema.adAccounts)]);
+  const [o, rules, g, accs, sv, al] = await Promise.all([connectionOverview(), listRules(), googleConnectionOverview(), db().select().from(schema.adAccounts), serpOverview(), currentAdLibrary()]);
   const iso = (d: Date | null) => (d ? d.toISOString() : null);
   return (
     <div className="page-form space-y-5">
@@ -35,6 +39,13 @@ export default async function Connections() {
         accounts={g.accounts.map((a) => ({ externalId: a.externalId, name: a.name, currency: a.currency, timezone: a.timezone, status: a.status, lastError: a.lastError, choice: a.choice, needsRate: a.needsRate, campaigns: a.campaigns, moneyStored: a.moneyStored, syncedAt: iso(a.syncedAt), accessLevel: a.accessLevel ?? null, isManager: Boolean((a.meta as { manager?: boolean } | null)?.manager) }))}
       />
       {accs.length > 0 && <AccountModes actionsOn={s.features?.["ads.actions"] === true} accounts={accs.map((a) => ({ id: a.id, name: a.name, platform: a.platform, mode: a.mutationsMode, isTest: a.isTest }))} />}
+      <CompetitorsConnectionPanel
+        today={new Date().toISOString().slice(0, 10)}
+        serp={sv.credential ? { status: sv.credential.status, health: sv.credential.health, secretHint: sv.credential.secretHint } : null}
+        provider={sv.provider} providers={Object.values(SERP_PROVIDERS).map((x) => ({ key: x.key, label: x.label, tosUrl: x.tosUrl }))}
+        limitUsd={sv.limitUsd} spentUsd={sv.spentUsd} monthLabel={sv.monthLabel} tos={sv.tos}
+        adLibrary={al ? { status: al.status, health: al.health, secretHint: al.secretHint } : null}
+      />
     </div>
   );
 }

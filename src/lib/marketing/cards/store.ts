@@ -15,7 +15,7 @@ import { ymd } from "../../time";
 import { dedupeKey, DEFAULT_LIMIT, clampLimit, evaluateAll, isSuppressed, selectCards, type ParamsByRule, type RecentDecision, type Suppression } from "./engine";
 import { loadRuleInput } from "./input";
 import type { Watch } from "./types";
-import { ruleDefaults, RULES } from "../rules/catalog";
+import { ruleDefaults, RULES, RULE_BY_KEY } from "../rules/catalog";
 
 const C = schema.marketingCards;
 const LIVE = ["queued", "active", "snoozed", "prepared"] as const;
@@ -69,7 +69,8 @@ export async function runCardsEngine(business: Business, now = new Date(), opts:
     }
   }
   // what no longer fires goes away (a snoozed card keeps its pause; a prepared one is a person's work in progress)
-  const gone = live.filter((c) => !firing.has(c.dedupeKey) && c.status !== "prepared" && !stillSnoozed(c));
+  // only cards of the rule catalogue belong to the engine: a card a person asked for (e.g. «Предложить ключ» from the competitors screen, rule `KG`) lives until its own expiry
+  const gone = live.filter((c) => !firing.has(c.dedupeKey) && c.status !== "prepared" && !stillSnoozed(c) && RULE_BY_KEY.has(c.ruleKey));
   if (gone.length) await db().update(C).set({ status: "expired" }).where(inArray(C.id, gone.map((g) => g.id)));
   const [counts] = await db().select({
     active: sql<number>`count(*) filter (where ${C.status} = 'active')::int`, queued: sql<number>`count(*) filter (where ${C.status} = 'queued')::int`,

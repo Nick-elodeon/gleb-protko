@@ -332,6 +332,7 @@ describe("can()", () => {
     "ads.binding": [false, false, false, false],
     "kw.write": [true, true, false, false],
     "competitors.run": [true, true, false, false],
+    "competitors.read": [true, true, false, false],
     "marketing.assistant.chat": [true, true, false, false],
     "marketing.targets.read": [true, true, false, false],
     "marketing.targets.write": [true, false, false, false],

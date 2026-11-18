@@ -208,7 +208,7 @@ export const ackKey = (code: string, term: string) => `${code}:${term.toLowerCas
 /** Findings that stop the publication: every `block`; for Polar every `warn` without the owner's confirmation. */
 export function blocking(findings: Finding[], business: LintBusiness, acks: Ack[] = []): Finding[] {
   const acked = new Set(acks.map((a) => ackKey(a.ruleCode, a.term)));
-  return findings.filter((f) => f.level === "block" || (f.level === "warn" && business === "polar" && f.code !== "LINT_PRICE" && f.code !== "LINT_MUSIC" && !acked.has(ackKey(f.code, f.term))));
+  return findings.filter((f) => f.level === "block" || (f.level === "warn" && business === "polar" && f.code !== "LINT_PRICE" && f.code !== "LINT_MUSIC" && f.code !== "LINT_COPY" && !acked.has(ackKey(f.code, f.term))));
 }
 export const summarize = (f: Finding[]) => ({ block: f.filter((x) => x.level === "block").length, warn: f.filter((x) => x.level === "warn").length, info: f.filter((x) => x.level === "info").length });
 

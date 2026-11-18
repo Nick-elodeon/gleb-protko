@@ -115,10 +115,14 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
 }
 
 export async function runAssistant(text: string, ctx: ToolCtx): Promise<string> {
+  // M5-7: a request for a «retaliation» against a competitor is refused before any model sees it, and the refusal is journaled
+  const refused = await (await import("./competitors/no-retaliation")).refuseRetaliation(text, { userId: ctx.userId, channel: ctx.chatId ? "telegram" : "web" });
+  if (refused) return refused;
   const messages: AiMessageParam[] = [{ role: "user", content: text }];
   const system =
     "Ты «Джарвис» — голосовой и текстовый помощник владельца Polar Recovery Club. Отвечай по-русски, коротко (1–4 предложения), как в мессенджере. " +
     "Используй инструменты, чтобы получить данные или выполнить действие. Не выдумывай цифры. Публиковать без одобрения нельзя — контент уходит на согласование. " +
+    (await import("./competitors/no-retaliation")).NO_RETALIATION_PROMPT + " " +
     `Сегодня ${formatInTimeZone(new Date(), env().TZ_BUSINESS, "yyyy-MM-dd, EEEE")}.`;
   for (let step = 0; step < 5; step++) {
     // Through the AI gateway (3A): policy, budget, ai_runs row per call. Prompt and tools unchanged.

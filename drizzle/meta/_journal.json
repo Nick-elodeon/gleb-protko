@@ -148,6 +148,13 @@
       "when": 1794979202589,
       "tag": "0020_m3_actions",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1794981307583,
+      "tag": "0021_m5_competitors",
+      "breakpoints": true
     }
   ]
 }

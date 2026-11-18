@@ -9,3 +9,4 @@ export { threadSummaryAgent } from "@/lib/messaging/summary";
 export { profileExtractorAgent } from "@/lib/messaging/profile";
 export { receiptReaderAgent, ReceiptReaderInput, ReceiptReaderOutput, RECEIPT_RULES } from "./receipt-reader";
 export { searchTermClassifierAgent } from "@/lib/ads/search-terms";
+export { competitorDigestAgent } from "@/lib/competitors/digest";

@@ -17,7 +17,7 @@ import { ts } from "./_helpers";
 
 export type AdPlatform = "meta" | "google";
 export type AdAccountStatus = "active" | "disabled" | "unsettled" | "pending" | "closed";
-export type SyncKind = "structure" | "today" | "backfill" | "breakdowns" | "activities";
+export type SyncKind = "structure" | "today" | "backfill" | "breakdowns" | "activities" | "search_terms" | "change_event" | "recommendations";
 export type SyncState = Partial<Record<SyncKind, { at: string; ok: boolean; rows?: number; error?: string }>>;
 
 export const adAccounts = pgTable("ad_accounts", {
@@ -142,6 +142,14 @@ export const adsStatsDaily = pgTable("ads_stats_daily", {
   videoP75: integer("video_p75"),
   videoP100: integer("video_p100"),
   invalidClicks: integer("invalid_clicks"),
+  /** Google (M2-2): conversions of the platform (fractional), their value in 1/100, Search impression share (0..1) and what was lost. */
+  conversions: real("conversions"),
+  conversionsValueCents: integer("conversions_value_cents"),
+  searchIs: real("search_is"),
+  searchBudgetLostIs: real("search_budget_lost_is"),
+  searchRankLostIs: real("search_rank_lost_is"),
+  topImpPct: real("top_imp_pct"),
+  absTopImpPct: real("abs_top_imp_pct"),
   qualityRanking: text("quality_ranking"),
   engagementRanking: text("engagement_ranking"),
   conversionRanking: text("conversion_ranking"),
@@ -155,7 +163,7 @@ export const adsStatsDaily = pgTable("ads_stats_daily", {
 ]);
 export type AdsStatsDaily = typeof adsStatsDaily.$inferSelect;
 
-export const BREAKDOWN_DIMENSIONS = ["age_gender", "placement", "device", "region", "dow"] as const;
+export const BREAKDOWN_DIMENSIONS = ["age_gender", "placement", "device", "region", "dow", "hour", "geo"] as const;
 export type BreakdownDimension = (typeof BREAKDOWN_DIMENSIONS)[number];
 export const adsBreakdownsDaily = pgTable("ads_breakdowns_daily", {
   id: uuid("id").primaryKey().defaultRandom(),

@@ -132,12 +132,14 @@ async function bizOverview(b: Business, per: ResolvedPeriod, today: string): Pro
   const scope = { biz: [b], unassigned: false };
   const r = per.range;
   const targets = await resolveTargets(b, today);
-  const [funnel, prevFunnel, totals, prevTotals, spendByDay, prevSpendByDay, leadDays, prevLeadDays, last, health, manual] = await Promise.all([
+  const [funnel, prevFunnel, totals, prevTotals, spendByDay, prevSpendByDay, leadDays, prevLeadDays, last, health, manual, metaT, googleT, googleLast, prevManual] = await Promise.all([
     crmFunnel(b, r.from, r.to), per.prev ? crmFunnel(b, per.prev.from, per.prev.to) : Promise.resolve(null),
     adsTotals(scope, r.from, r.to), per.prev ? adsTotals(scope, per.prev.from, per.prev.to) : Promise.resolve(null),
     adsByDay(scope, r.from, r.to), per.prev ? adsByDay(scope, per.prev.from, per.prev.to) : Promise.resolve(null),
     adLeadsByDay(b, r.from, r.to), per.prev ? adLeadsByDay(b, per.prev.from, per.prev.to) : Promise.resolve(null),
     adsLastDay(scope), trackingHealth(b, dayShift(today, -28), dayShift(today, -1)), manualSpendInRange(b, "google", r.from, r.to),
+    adsTotals(scope, r.from, r.to, "meta"), adsTotals(scope, r.from, r.to, "google"), adsLastDay(scope, "google"),
+    per.prev ? manualSpendInRange(b, "google", per.prev.from, per.prev.to) : Promise.resolve(null),
   ]);
   const mk = (range: Range, spend: { day: string; spendCents: number }[], leads: Map<string, number>): DayPoint[] => {
     const m = new Map(spend.map((x) => [x.day, x.spendCents]));
@@ -145,14 +147,19 @@ async function bizOverview(b: Business, per: ResolvedPeriod, today: string): Pro
   };
   const daysWithData = spendByDay.filter((d) => d.spendCents > 0).length;
   const lvl: BizOverview["sufficiency"]["level"] = totals.spendCents === 0 && totals.impressions === 0 ? "none" : daysWithData < MIN_DAYS || totals.clicks < MIN_CLICKS ? "low" : "enough";
+  // `totals` is every platform that takes part in the sums: Google API spend (M2) is already in it, the manual Google entries only for the days the API does not cover
   const spendAll = totals.spendCents + manual.spendCents;
+  const metaApi = (await adsLastDay(scope, "meta")).hasApi;
+  const gDate = (d: string | null) => d?.split("-").reverse().join(".");
   const channels: OverviewChannel[] = [
-    { platform: "meta", state: totals.spendCents > 0 || last.hasApi ? (last.hasApi ? "ok" : "manual") : "none", spendCents: totals.spendCents, leads: totals.leads, cplCents: totals.leads > 0 && totals.spendCents > 0 ? Math.round(totals.spendCents / totals.leads) : null,
-      note: last.hasApi ? "по данным кабинета" : totals.spendCents > 0 ? "по файлу из Ads Manager" : "не подключено" },
-    { platform: "google", state: manual.spendCents > 0 ? "manual" : "none", spendCents: manual.spendCents, leads: null, cplCents: null, note: manual.spendCents > 0 ? `введено вручную до ${manual.lastTo?.split("-").reverse().join(".")}` : "не подключено" },
+    { platform: "meta", state: metaT.spendCents > 0 || metaApi ? (metaApi ? "ok" : "manual") : "none", spendCents: metaT.spendCents, leads: metaT.leads, cplCents: metaT.leads > 0 && metaT.spendCents > 0 ? Math.round(metaT.spendCents / metaT.leads) : null,
+      note: metaApi ? "по данным кабинета" : metaT.spendCents > 0 ? "по файлу из Ads Manager" : "не подключено" },
+    googleT.spendCents > 0 || googleLast.hasApi
+      ? { platform: "google", state: "ok", spendCents: googleT.spendCents + manual.spendCents, leads: null, cplCents: null, note: manual.spendCents > 0 ? `по данным кабинета; до подключения введено вручную (до ${gDate(manual.lastTo)})` : "по данным кабинета" }
+      : { platform: "google", state: manual.spendCents > 0 ? "manual" : "none", spendCents: manual.spendCents, leads: null, cplCents: null, note: manual.spendCents > 0 ? `введено вручную до ${gDate(manual.lastTo)}` : "не подключено" },
   ];
   return {
-    business: b, funnel, prevFunnel, spendCents: spendAll, prevSpendCents: prevTotals ? prevTotals.spendCents + (per.prev ? (await manualSpendInRange(b, "google", per.prev.from, per.prev.to)).spendCents : 0) : null,
+    business: b, funnel, prevFunnel, spendCents: spendAll, prevSpendCents: prevTotals ? prevTotals.spendCents + (prevManual?.spendCents ?? 0) : null,
     platformLeads: totals.leads, cplCents: funnel.leads > 0 && spendAll > 0 ? Math.round(spendAll / funnel.leads) : null, targetCplCents: targets.values.cplCents,
     returnRatio: spendAll > 0 && funnel.revenueCents > 0 ? funnel.revenueCents / spendAll : null,
     series: mk(r, spendByDay, leadDays), prevSeries: per.prev && prevSpendByDay && prevLeadDays ? mk(per.prev, prevSpendByDay, prevLeadDays) : null,

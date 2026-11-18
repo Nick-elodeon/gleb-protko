@@ -5,6 +5,8 @@ import { PageHeader } from "@/components/ui";
 import { MetaConnectionPanel } from "@/components/marketing/meta-connection-panel";
 import { connectionOverview } from "@/lib/integrations/meta/accounts";
 import { listRules } from "@/lib/ads/binding";
+import { GoogleConnectionPanel } from "@/components/marketing/google-connection-panel";
+import { googleConnectionOverview } from "@/lib/integrations/google/accounts";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +15,7 @@ export default async function Connections() {
   const s = await getSession();
   if (!s) redirect("/login");
   if (!can(s, "integration.manage", {})) redirect("/marketing");
-  const [o, rules] = await Promise.all([connectionOverview(), listRules()]);
+  const [o, rules, g] = await Promise.all([connectionOverview(), listRules(), googleConnectionOverview()]);
   const iso = (d: Date | null) => (d ? d.toISOString() : null);
   return (
     <div className="page-form space-y-5">
@@ -23,6 +25,12 @@ export default async function Connections() {
         credential={o.credential ? { id: o.credential.id, status: o.credential.status, health: o.credential.health, secretHint: o.credential.secretHint, scopes: o.credential.scopes, expiresAt: iso(o.credential.expiresAt), healthCheckedAt: iso(o.credential.healthCheckedAt), hasSecret: o.credential.hasSecret, unreadable: o.credential.unreadable } : null}
         accounts={o.accounts.map((a) => ({ externalId: a.externalId, name: a.name, currency: a.currency, timezone: a.timezone, status: a.status, payerEntity: a.payerEntity, lastError: a.lastError, syncState: a.syncState, choice: a.choice, needsRate: a.needsRate, campaigns: a.campaigns, moneyStored: a.moneyStored, meta: a.meta, syncedAt: iso(a.syncedAt) }))}
         rules={rules.map((r) => ({ id: r.id, kind: r.kind, pattern: r.pattern, business: r.business, priority: r.priority, objectExternalId: r.objectExternalId }))}
+      />
+      <GoogleConnectionPanel
+        today={new Date().toISOString().slice(0, 10)}
+        credential={g.credential ? { id: g.credential.id, status: g.credential.status, health: g.credential.health, secretHint: g.credential.secretHint, scopes: g.credential.scopes, expiresAt: iso(g.credential.expiresAt), healthCheckedAt: iso(g.credential.healthCheckedAt), hasSecret: g.credential.hasSecret, unreadable: g.credential.unreadable } : null}
+        ops={{ used: g.ops.used, limit: g.ops.limit, pct: g.ops.pct, level: g.ops.level, tier: g.ops.tier }}
+        accounts={g.accounts.map((a) => ({ externalId: a.externalId, name: a.name, currency: a.currency, timezone: a.timezone, status: a.status, lastError: a.lastError, choice: a.choice, needsRate: a.needsRate, campaigns: a.campaigns, moneyStored: a.moneyStored, syncedAt: iso(a.syncedAt), accessLevel: a.accessLevel ?? null, isManager: Boolean((a.meta as { manager?: boolean } | null)?.manager) }))}
       />
     </div>
   );

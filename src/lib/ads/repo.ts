@@ -48,7 +48,7 @@ const counted = sql`${V.inTotals}`;
 export async function loadAdRows(scope: AdsScope, from: string, to: string): Promise<DailyRow[]> {
   if (empty(scope)) return [];
   // `in_detail`: a file row that an API row of the same ad and day shadows is not shown twice (M1-2)
-  const rows = await db().select().from(V).where(range(scope, from, to, sql`${V.level} = 'ad' and ${V.inDetail}`)).orderBy(V.date).limit(60_000);
+  const rows = await db().select().from(V).where(range(scope, from, to, sql`${V.level} = 'ad' and ${V.inDetail} and ${V.platform} <> 'google'`)).orderBy(V.date).limit(60_000);
   return rows.map((r) => ({
     date: r.date, campaignId: r.campaignId, campaignName: r.campaignName, adsetId: r.adsetId, adId: r.adId ?? "", adName: r.adName, creativeName: r.creativeName,
     spendCents: r.spendCents, impressions: r.impressions, reach: r.reach, clicks: r.clicks, purchases: r.purchases, purchaseValueCents: r.purchaseValueCents,
@@ -164,7 +164,7 @@ export async function rebindSpend(campaignIds: string[], from: string, closedPer
   const rows = await db().select({
     campaignId: V.campaignId, spend: sql<number>`coalesce(sum(${V.spendCents}), 0)::int`, days: sql<number>`count(distinct ${V.date})::int`,
     fx: sql<number>`count(distinct ${V.date}) filter (where ${V.fxMissing})::int`,
-  }).from(V).where(and(inArray(V.campaignId, campaignIds), sql`${V.source} = 'api' and ${V.level} = 'ad'`, gte(V.date, from),
+  }).from(V).where(and(inArray(V.campaignId, campaignIds), sql`${V.source} = 'api' and ((${V.platform} = 'google' and ${V.level} = 'campaign') or (${V.platform} <> 'google' and ${V.level} = 'ad'))`, gte(V.date, from),
     closedPeriods.length ? sql`to_char(${V.date}, 'YYYY-MM') not in (${sql.join(closedPeriods.map((p) => sql`${p}`), sql`, `)})` : undefined)).groupBy(V.campaignId);
   for (const r of rows) out.set(r.campaignId, { spendCents: r.spend, days: r.days, fxMissingDays: r.fx });
   return out;
@@ -239,8 +239,8 @@ export async function adsCampaignDays(scope: AdsScope, from: string, to: string)
 }
 
 /** Last day with ad data and the number of campaign days per source, for the «данные устарели» strip. */
-export async function adsLastDay(scope: AdsScope): Promise<{ lastDay: string | null; hasApi: boolean }> {
+export async function adsLastDay(scope: AdsScope, platform?: "meta" | "google"): Promise<{ lastDay: string | null; hasApi: boolean }> {
   if (empty(scope)) return { lastDay: null, hasApi: false };
-  const [r] = await db().select({ lastDay: sql<string | null>`max(${V.date})::text`, api: sql<number>`count(*) filter (where ${V.source} = 'api')::int` }).from(V).where(scopeCond(scope));
+  const [r] = await db().select({ lastDay: sql<string | null>`max(${V.date})::text`, api: sql<number>`count(*) filter (where ${V.source} = 'api')::int` }).from(V).where(platform ? and(scopeCond(scope), sql`${V.platform} = ${platform}`) : scopeCond(scope));
   return { lastDay: r?.lastDay ?? null, hasApi: (r?.api ?? 0) > 0 };
 }

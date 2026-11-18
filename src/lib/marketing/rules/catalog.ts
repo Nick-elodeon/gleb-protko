@@ -8,6 +8,7 @@ import type { Business } from "../../db/schema";
 import type { Candidate, CampaignInput, RuleDef, RuleInput, RuleParams, Watch } from "../cards/types";
 import { dayShift } from "../period";
 import { guardConfidence, guardDecision } from "./guards";
+import { GOOGLE_RULES } from "./google";
 import { clicksWord, eur, lastDays, leadsWord, median, monthly, series14, sumCrm, sumRows } from "./helpers";
 
 const BIZ_NAME: Record<Business, string> = { polar: "Polar", homestory: "HomeStory" };
@@ -405,6 +406,6 @@ const M6: RuleDef = {
   },
 };
 
-export const RULES: RuleDef[] = [G1, G2, G3, G4, G5, G6, G7, G9, G12, M1, M4, M5, M6];
+export const RULES: RuleDef[] = [G1, G2, G3, G4, G5, G6, G7, G9, G12, M1, M4, M5, M6, ...GOOGLE_RULES];
 export const RULE_BY_KEY = new Map(RULES.map((r) => [r.key, r]));
 export const ruleDefaults = (key: string): RuleParams => ({ ...(RULE_BY_KEY.get(key)?.defaults ?? {}) });

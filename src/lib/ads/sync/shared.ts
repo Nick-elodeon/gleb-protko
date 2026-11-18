@@ -22,7 +22,7 @@ const chunks = <T>(a: T[], n = 400): T[][] => { const o: T[][] = []; for (let i 
 /** Business of a campaign for new rows: from `ads_objects` (resolved at the structure sync), else by the rules and the name. */
 export async function campaignBusinessMap(account: AdAccount, ctx: BindingContext, extra: { id: string; name?: string }[] = []): Promise<Map<string, Business | null>> {
   const rows = await db().select({ id: schema.adsObjects.externalId, business: schema.adsObjects.business }).from(schema.adsObjects)
-    .where(and(eq(schema.adsObjects.platform, "meta"), eq(schema.adsObjects.level, "campaign"), eq(schema.adsObjects.accountId, account.externalId)));
+    .where(and(eq(schema.adsObjects.platform, account.platform), eq(schema.adsObjects.level, "campaign"), eq(schema.adsObjects.accountId, account.externalId)));
   const m = new Map<string, Business | null>(rows.map((r) => [r.id, r.business]));
   for (const e of extra) if (!m.has(e.id)) m.set(e.id, resolveBusiness({ externalId: e.id, name: e.name ?? "" }, ctx.rules, account.defaultBusiness).business);
   return m;
@@ -39,10 +39,11 @@ export async function upsertObjects(account: AdAccount, objs: ProviderObject[], 
       const r = resolveBusiness({ externalId: o.campaignExternalId, name: campaignName.get(o.campaignExternalId) ?? "" }, bc.rules, account.defaultBusiness);
       const n = parseCampaignName(campaignName.get(o.campaignExternalId) ?? o.name);
       return {
-        platform: "meta" as const, accountId: account.externalId, level: o.level, externalId: o.externalId, parentExternalId: o.parentExternalId, campaignExternalId: o.campaignExternalId,
+        platform: account.platform, accountId: account.externalId, level: o.level, externalId: o.externalId, parentExternalId: o.parentExternalId, campaignExternalId: o.campaignExternalId,
         business: r.business, bindingSource: r.source, name: o.name, status: o.status, effectiveStatus: o.effectiveStatus, objective: o.objective, bidStrategy: o.bidStrategy,
         budgetDailyCents: o.budgetDailyCents, budgetLifetimeCents: o.budgetLifetimeCents, budgetResource: o.budgetResource, learningState: o.learningState,
         lang: n.lang, intent: n.goal, namingOk: n.namingOk, creative: o.creative, fingerprint: o.fingerprint, flags: o.flags, syncedAt: now, removedAt: null,
+        keywordText: o.keywordText ?? null, matchType: o.matchType ?? null, budgetShared: o.budgetShared ?? false,
       };
     });
     if (!rows.length) continue;
@@ -55,7 +56,7 @@ export async function upsertObjects(account: AdAccount, objs: ProviderObject[], 
         effectiveStatus: sql`excluded.effective_status`, objective: sql`excluded.objective`, bidStrategy: sql`excluded.bid_strategy`, budgetDailyCents: sql`excluded.budget_daily_cents`,
         budgetLifetimeCents: sql`excluded.budget_lifetime_cents`, budgetResource: sql`excluded.budget_resource`, learningState: sql`excluded.learning_state`, lang: sql`excluded.lang`,
         intent: sql`excluded.intent`, namingOk: sql`excluded.naming_ok`, creative: sql`excluded.creative`, fingerprint: sql`excluded.fingerprint`, flags: sql`excluded.flags`,
-        syncedAt: sql`excluded.synced_at`, removedAt: sql`null`,
+        syncedAt: sql`excluded.synced_at`, removedAt: sql`null`, keywordText: sql`excluded.keyword_text`, matchType: sql`excluded.match_type`, budgetShared: sql`excluded.budget_shared`,
       },
     });
     upserted += rows.length;
@@ -63,7 +64,9 @@ export async function upsertObjects(account: AdAccount, objs: ProviderObject[], 
   // objects of this cabinet that the full pass no longer lists
   const seen = objs.map((o) => o.externalId);
   const gone = await db().update(schema.adsObjects).set({ removedAt: now })
-    .where(and(eq(schema.adsObjects.platform, "meta"), eq(schema.adsObjects.accountId, account.externalId), sql`${schema.adsObjects.removedAt} is null`, sql`${schema.adsObjects.level} in ('campaign','adset','ad')`,
+    .where(and(eq(schema.adsObjects.platform, account.platform), eq(schema.adsObjects.accountId, account.externalId), sql`${schema.adsObjects.removedAt} is null`,
+      // every level of the platform: a pass is complete, a level whose query returned nothing is gone (Google: PMax has no ad groups)
+      inArray(schema.adsObjects.level, account.platform === "google" ? ["campaign", "ad_group", "ad", "keyword", "asset_group"] : ["campaign", "adset", "ad"]),
       seen.length ? notInArray(schema.adsObjects.externalId, seen) : sql`true`)).returning({ id: schema.adsObjects.id });
   return { upserted, removed: gone.length };
 }
@@ -157,9 +160,9 @@ export async function upsertBreakdowns(account: AdAccount, rows: ProviderBreakdo
 }
 
 /** Usage log: calls, errors and the highest BUC load of the day per cabinet. */
-export async function recordUsage(account: Pick<AdAccount, "externalId">, u: { ops: number; errors: number; maxPct: number }, day = new Date().toISOString().slice(0, 10)): Promise<void> {
+export async function recordUsage(account: Pick<AdAccount, "externalId"> & { platform?: AdAccount["platform"] }, u: { ops: number; errors: number; maxPct: number }, day = new Date().toISOString().slice(0, 10)): Promise<void> {
   if (!u.ops && !u.errors) return;
   const t = schema.adsApiUsage;
-  await db().insert(t).values({ platform: "meta", accountId: account.externalId, date: day, ops: u.ops, errors: u.errors, throttlePctMax: u.maxPct })
+  await db().insert(t).values({ platform: account.platform ?? "meta", accountId: account.externalId, date: day, ops: u.ops, errors: u.errors, throttlePctMax: u.maxPct })
     .onConflictDoUpdate({ target: [t.platform, t.accountId, t.date], set: { ops: sql`${t.ops} + ${u.ops}`, errors: sql`${t.errors} + ${u.errors}`, throttlePctMax: sql`greatest(${t.throttlePctMax}, ${u.maxPct})` } });
 }

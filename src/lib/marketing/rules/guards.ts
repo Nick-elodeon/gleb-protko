@@ -10,7 +10,7 @@ import type { HealthLevel } from "../../tracking/health";
 
 export type TrackingState = "confirmed" | "deterministic" | "unconfirmed";
 /** Rules that conclude from «no leads» or «expensive leads» in the CRM. */
-export const GUARDED_RULES = ["G2", "G3", "CT2"] as const;
+export const GUARDED_RULES = ["G2", "G3", "CT2", "A1"] as const;
 export const isGuarded = (ruleKey: string): boolean => (GUARDED_RULES as readonly string[]).includes(ruleKey);
 
 export const UNCONFIRMED_TEXT = "Наблюдаем: трекинг не подтверждён (заявки с сайта и из мессенджеров могут не доходить до CRM с меткой рекламы).";

@@ -157,11 +157,11 @@ export async function closedPeriods(runner: Pick<ReturnType<typeof db>, "select"
   return rows.map((r) => r.period).sort();
 }
 
-type CampaignRow = { externalId: string; name: string; accountId: string; business: Business | null; bindingSource: BindingSource };
+type CampaignRow = { externalId: string; name: string; accountId: string; business: Business | null; bindingSource: BindingSource; platform: string };
 
 async function loadCampaigns(runner: Tx | ReturnType<typeof db>): Promise<CampaignRow[]> {
-  return (runner as Tx).select({ externalId: schema.adsObjects.externalId, name: schema.adsObjects.name, accountId: schema.adsObjects.accountId, business: schema.adsObjects.business, bindingSource: schema.adsObjects.bindingSource })
-    .from(schema.adsObjects).where(and(eq(schema.adsObjects.level, "campaign"), eq(schema.adsObjects.platform, "meta")));
+  return (runner as Tx).select({ externalId: schema.adsObjects.externalId, name: schema.adsObjects.name, accountId: schema.adsObjects.accountId, business: schema.adsObjects.business, bindingSource: schema.adsObjects.bindingSource, platform: schema.adsObjects.platform })
+    .from(schema.adsObjects).where(and(eq(schema.adsObjects.level, "campaign"), inArray(schema.adsObjects.platform, ["meta", "google"])));
 }
 
 export async function previewBinding(change: BindingChange, opts: { from?: string } = {}): Promise<BindingPreview> {
@@ -257,24 +257,37 @@ export async function applyBinding(change: BindingChange, o: { actor: Actor; fro
     const camps = await loadCampaigns(tx);
     let objectsUpdated = 0, rowsRelabelled = 0;
     const changedIds: string[] = [];
-    const movedIds: { externalId: string; from: Business | null; to: Business | null }[] = [];
+    const movedIds: { externalId: string; from: Business | null; to: Business | null; platform: string; accountId: string }[] = [];
     for (const c of camps) {
       const to = resolveBusiness({ externalId: c.externalId, name: c.name }, ctx.rules, ctx.accounts.get(c.accountId)?.defaultBusiness ?? null);
       if (to.business === c.business && to.source === c.bindingSource) continue;
-      const r = await tx.update(schema.adsObjects).set({ business: to.business, bindingSource: to.source }).where(and(eq(schema.adsObjects.platform, "meta"), eq(schema.adsObjects.campaignExternalId, c.externalId))).returning({ id: schema.adsObjects.id });
+      // the platform of THIS campaign only: a Meta and a Google campaign with the same numeric id are two different campaigns (M2 review);
+      // ids are unique inside a platform, so the account is not needed
+      const r = await tx.update(schema.adsObjects).set({ business: to.business, bindingSource: to.source }).where(and(eq(schema.adsObjects.platform, c.platform as "meta" | "google"), eq(schema.adsObjects.campaignExternalId, c.externalId))).returning({ id: schema.adsObjects.id });
       objectsUpdated += r.length;
       if (to.business !== c.business) {
         changedIds.push(c.externalId);
-        movedIds.push({ externalId: c.externalId, from: c.business, to: to.business });
+        movedIds.push({ externalId: c.externalId, from: c.business, to: to.business, platform: c.platform, accountId: c.accountId });
       }
     }
     if (changedIds.length) {
       const notClosed = (col: AnyPgColumn) => closed.length ? sql`to_char(${col}, 'YYYY-MM') not in (${sql.join(closed.map((p) => sql`${p}`), sql`, `)})` : sql`true`;
-      const newBiz = new Map(movedIds.map((m) => [m.externalId, m.to]));
-      for (const [campaign, biz] of newBiz) {
-        const a = await tx.update(schema.adsStatsDaily).set({ business: biz }).where(and(eq(schema.adsStatsDaily.platform, "meta"), eq(schema.adsStatsDaily.source, "api"), eq(schema.adsStatsDaily.campaignExternalId, campaign), sql`${schema.adsStatsDaily.date} >= ${pre.from}`, notClosed(schema.adsStatsDaily.date))).returning({ id: schema.adsStatsDaily.id });
-        const b = await tx.update(schema.adsBreakdownsDaily).set({ business: biz }).where(and(eq(schema.adsBreakdownsDaily.platform, "meta"), eq(schema.adsBreakdownsDaily.campaignExternalId, campaign), sql`${schema.adsBreakdownsDaily.date} >= ${pre.from}`, notClosed(schema.adsBreakdownsDaily.date))).returning({ id: schema.adsBreakdownsDaily.id });
+      for (const m of movedIds) {
+        const campaign = m.externalId, biz = m.to, plat = m.platform as "meta" | "google";
+        const a = await tx.update(schema.adsStatsDaily).set({ business: biz }).where(and(eq(schema.adsStatsDaily.platform, plat), eq(schema.adsStatsDaily.source, "api"), eq(schema.adsStatsDaily.campaignExternalId, campaign), sql`${schema.adsStatsDaily.date} >= ${pre.from}`, notClosed(schema.adsStatsDaily.date))).returning({ id: schema.adsStatsDaily.id });
+        const b = await tx.update(schema.adsBreakdownsDaily).set({ business: biz }).where(and(eq(schema.adsBreakdownsDaily.platform, plat), eq(schema.adsBreakdownsDaily.campaignExternalId, campaign), sql`${schema.adsBreakdownsDaily.date} >= ${pre.from}`, notClosed(schema.adsBreakdownsDaily.date))).returning({ id: schema.adsBreakdownsDaily.id });
         rowsRelabelled += a.length + b.length;
+        if (plat !== "google") continue;
+        // Google (M2): search terms and the Quality Score snapshots follow their campaign (history from `from`, closed months stay)
+        const c1 = await tx.update(schema.adsSearchTermsDaily).set({ business: biz }).where(and(eq(schema.adsSearchTermsDaily.accountId, m.accountId), eq(schema.adsSearchTermsDaily.campaignExternalId, campaign), sql`${schema.adsSearchTermsDaily.date} >= ${pre.from}`, notClosed(schema.adsSearchTermsDaily.date))).returning({ id: schema.adsSearchTermsDaily.id });
+        const c2 = await tx.update(schema.adsKeywordDaily).set({ business: biz }).where(and(eq(schema.adsKeywordDaily.accountId, m.accountId), eq(schema.adsKeywordDaily.campaignExternalId, campaign), sql`${schema.adsKeywordDaily.date} >= ${pre.from}`, notClosed(schema.adsKeywordDaily.date))).returning({ id: schema.adsKeywordDaily.id });
+        // current state, not history: the negatives and Google's recommendations of the campaign (and of its ad groups) move at once,
+        // otherwise the old business keeps reading them until the next sync
+        const groups = (await tx.select({ id: schema.adsObjects.externalId }).from(schema.adsObjects).where(and(eq(schema.adsObjects.platform, "google"), eq(schema.adsObjects.accountId, m.accountId), eq(schema.adsObjects.campaignExternalId, campaign)))).map((x) => x.id);
+        const targets = [...new Set([campaign, ...groups])];
+        const c3 = await tx.update(schema.adsNegatives).set({ business: biz }).where(and(eq(schema.adsNegatives.accountId, m.accountId), inArray(schema.adsNegatives.level, ["campaign", "ad_group"]), inArray(schema.adsNegatives.targetExternalId, targets))).returning({ id: schema.adsNegatives.id });
+        const c4 = await tx.update(schema.googleRecommendations).set({ business: biz }).where(and(eq(schema.googleRecommendations.accountId, m.accountId), inArray(schema.googleRecommendations.objectExternalId, targets))).returning({ id: schema.googleRecommendations.id });
+        rowsRelabelled += c1.length + c2.length + c3.length + c4.length;
       }
     }
     // 3. open decisions of the moved campaigns: the old business must not decide them

@@ -93,6 +93,8 @@ export async function waitFor(check: () => Promise<{ status: string; detail?: st
 
 /** The provider answered with an error status; the message is already scrubbed. */
 export class IntegrationHttpError extends Error {
+  /** Parsed error body (scrubbed with `redact`): Google puts the machine-readable error code here (`details[].errors[].errorCode`). */
+  body?: unknown;
   constructor(message: string, public status: number, public transient: boolean) {
     super(message);
     this.name = "IntegrationHttpError";
@@ -138,7 +140,9 @@ export async function jsonCall<T = Record<string, unknown>>(c: JsonCall): Promis
       const m = typeof j.error === "string" ? [j.error, j.error_description].filter(Boolean).join(": ") : j.error?.message;
       if (m) msg = `${msg}: ${m}`;
     } catch { if (text) msg = `${msg}: ${text.slice(0, 300)}`; }
-    throw new IntegrationHttpError(redact(msg, secrets), res.status, res.status === 429 || res.status >= 500);
+    const err = new IntegrationHttpError(redact(msg, secrets), res.status, res.status === 429 || res.status >= 500);
+    try { err.body = JSON.parse(redact(text, secrets)); } catch { /* not JSON */ }
+    throw err;
   }
   try { return (text ? JSON.parse(text) : {}) as T; } catch { throw new IntegrationHttpError("Ответ сервиса нельзя прочитать", res.status, false); }
 }

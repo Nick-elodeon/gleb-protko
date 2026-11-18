@@ -36,6 +36,9 @@ export const Q = {
   cryptoRewrap: "crypto-rewrap",      // daily 03:40: re-encrypt stored secrets with the current kid (ENCRYPTION_KEY_CURRENT)
   // M1-2
   adsSyncMeta: "ads-sync-meta",       // { job: structure|today|backfill|breakdowns|activities|fx, accountId? } Meta read-only sync (keyed schedules)
+  // M2
+  adsSyncGoogle: "ads-sync-google",   // { job: structure|today|backfill|search_terms|change_event|recommendations, accountId? } Google read-only sync (keyed schedules)
+  kwPlannerMonthly: "kw-planner-monthly", // { business? }: 5th of the month — Keyword Planner volumes of the active core
 } as const;
 export type QueueName = (typeof Q)[keyof typeof Q];
 
@@ -72,7 +75,7 @@ export async function enqueue(name: QueueName, data: object = {}, opts: { startA
     retryDelay: 60,
     retryBackoff: true,
     // Reels/carousels can wait 15+ min for Instagram processing; never let the job expire mid-publish.
-    expireInSeconds: name === Q.publishPost || name === Q.renderPost || name === Q.generatePost ? 60 * 60 : name === Q.adsSyncMeta ? 30 * 60 : 15 * 60,
+    expireInSeconds: name === Q.publishPost || name === Q.renderPost || name === Q.generatePost ? 60 * 60 : name === Q.adsSyncMeta || name === Q.adsSyncGoogle ? 30 * 60 : 15 * 60,
     ...opts,
   });
 }

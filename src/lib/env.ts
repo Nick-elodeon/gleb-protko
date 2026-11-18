@@ -75,6 +75,9 @@ const schema = z.object({
   META_ADS_ACCOUNT_ID: z.string().optional(),
   META_ADS_ACCESS_TOKEN: z.string().optional(),
 
+  // Google Ads (M2): the credentials are NOT here (they are entered by the owner in the panel and stored encrypted); only the API version.
+  GOOGLE_ADS_API_VERSION: z.string().default("v26"),
+
   // Altegio (bookings)
   ALTEGIO_PARTNER_TOKEN: z.string().optional(),
   ALTEGIO_USER_TOKEN: z.string().optional(),

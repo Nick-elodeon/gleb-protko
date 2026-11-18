@@ -9,8 +9,7 @@ import { graphBase, metaCallFull } from "@/lib/integrations/http";
 import { metaBudgetInfo } from "../budget";
 import { isAuthError, isTooMuchData } from "../buc";
 import type { BreakdownDimension } from "@/lib/db/schema";
-import type { AdProvider, CabinetRef, ProviderAccount, ProviderActivity, ProviderBreakdown, ProviderCtx, ProviderObject, ProviderStat, TokenInfo } from "./types";
-import type { BucThrottle } from "../buc";
+import type { AdProvider, CabinetRef, ProviderAccount, ProviderActivity, ProviderBreakdown, ProviderCtx, ProviderObject, ProviderStat, Throttle, TokenInfo } from "./types";
 
 const base = () => graphBase("facebook");
 const sha = (v: unknown) => createHash("sha1").update(JSON.stringify(v)).digest("hex").slice(0, 16);
@@ -61,12 +60,12 @@ export function mapInsight(r: InsightRow, level: "ad" | "campaign", cur: string)
   };
 }
 
-async function get<T>(thr: BucThrottle, token: string, path: string, params: Record<string, string | number | undefined>): Promise<T> {
+async function get<T>(thr: Throttle, token: string, path: string, params: Record<string, string | number | undefined>): Promise<T> {
   return thr.run(() => metaCallFull<T>(base(), "GET", path, params, token));
 }
 
 /** All pages of a list by the `after` cursor (the `next` URL carries the token: never followed). */
-async function all<T>(thr: BucThrottle, token: string, path: string, params: Record<string, string | number | undefined>, max = 50): Promise<T[]> {
+async function all<T>(thr: Throttle, token: string, path: string, params: Record<string, string | number | undefined>, max = 50): Promise<T[]> {
   const out: T[] = [];
   let after: string | undefined;
   for (let i = 0; i < max; i++) {
@@ -174,15 +173,16 @@ export const metaProvider: AdProvider = {
 
   async fetchInsights(ctx: ProviderCtx, q): Promise<ProviderStat[]> {
     const { token, account: a, throttle: thr } = ctx;
-    let ranking = q.level === "ad";
+    const level: "ad" | "campaign" = q.level === "ad" ? "ad" : "campaign";
+    let ranking = level === "ad";
     const run = async (from: string, to: string): Promise<ProviderStat[]> => {
       const params = (withRank: boolean) => ({
-        level: q.level, time_increment: 1, time_range: JSON.stringify({ since: from, until: to }), limit: 500,
-        fields: (q.level === "ad" ? AD_FIELDS : CAMPAIGN_FIELDS) + (withRank ? `,${RANK_FIELDS}` : ""),
+        level, time_increment: 1, time_range: JSON.stringify({ since: from, until: to }), limit: 500,
+        fields: (level === "ad" ? AD_FIELDS : CAMPAIGN_FIELDS) + (withRank ? `,${RANK_FIELDS}` : ""),
       });
       try {
         const rows = await all<InsightRow>(thr, token, `${a.externalId}/insights`, params(ranking));
-        return rows.map((r) => mapInsight(r, q.level, a.currency));
+        return rows.map((r) => mapInsight(r, level, a.currency));
       } catch (e) {
         if (isTooMuchData(e)) { const h = half(from, to); if (h) return [...(await run(...h[0])), ...(await run(...h[1]))]; }
         // a ranking field the cabinet does not know [П]: ask again without the three of them and remember it for this run
@@ -194,8 +194,8 @@ export const metaProvider: AdProvider = {
   },
 
   async fetchBreakdowns(ctx: ProviderCtx, q): Promise<ProviderBreakdown[]> {
-    if (q.dimension === "dow") return []; // day of week comes from the daily rows, not from the API
-    const spec: Record<Exclude<BreakdownDimension, "dow">, { breakdowns: string; value: (r: InsightRow) => string }> = {
+    if (q.dimension === "dow" || q.dimension === "hour" || q.dimension === "geo") return []; // day of week comes from the daily rows; hour / geo are Google dimensions
+    const spec: Record<Exclude<BreakdownDimension, "dow" | "hour" | "geo">, { breakdowns: string; value: (r: InsightRow) => string }> = {
       age_gender: { breakdowns: "age,gender", value: (r) => `${r.age ?? "?"}|${r.gender ?? "?"}` },
       placement: { breakdowns: "publisher_platform,platform_position", value: (r) => `${r.publisher_platform ?? "?"}|${r.platform_position ?? "?"}` },
       device: { breakdowns: "device_platform", value: (r) => r.device_platform ?? "?" },

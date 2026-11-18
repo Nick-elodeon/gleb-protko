@@ -79,7 +79,7 @@ async function loadPayers(business: Business, settings: { vatIncluded: Record<st
 
 async function platformSpend(business: Business, from: string, to: string, vat: VatSettings, payers: Payer[]): Promise<PlatformSpend[]> {
   const scope = adScope({ businesses: [business] }, business);
-  const [days, last] = await Promise.all([adsCampaignDays(scope, from, to), adsLastDay(scope)]);
+  const [days, last] = await Promise.all([adsCampaignDays(scope, from, to), adsLastDay(scope, "meta")]);
   const by = new Map<string, number>();
   for (const d of days) by.set(d.platform, (by.get(d.platform) ?? 0) + d.spendCents);
   const manualGoogle = await manualSpendInRange(business, "google", from, to);
@@ -91,7 +91,7 @@ async function platformSpend(business: Business, from: string, to: string, vat: 
     const raw = apiRaw + manual;
     const payer = payers.find((x) => x.platform === p) ?? null;
     const v = withVat(raw, vat, payer);
-    const origin: PlatformSpend["origin"] = apiRaw > 0 ? (last.hasApi && p === "meta" ? "api" : "csv") : manual > 0 ? "manual" : "none";
+    const origin: PlatformSpend["origin"] = apiRaw > 0 ? (p === "google" ? "api" : last.hasApi && p === "meta" ? "api" : "csv") : manual > 0 ? "manual" : "none";
     out.push({ platform: p, label: PLATFORM_LABEL[p] ?? p, rawCents: raw, vatCents: v.vatCents, cents: v.cents, origin, manualUntil: manual > 0 ? manualGoogle.lastTo : null, vatAssumed: raw > 0 && v.assumed, vatIncluded: v.included });
   }
   return out.sort((a, b) => b.cents - a.cents || a.platform.localeCompare(b.platform));

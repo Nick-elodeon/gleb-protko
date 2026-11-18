@@ -110,7 +110,7 @@ export const ADS_DAILY_VIEW_SQL = sql`
     from ads_ad_daily a
   ), api_new as (
     select distinct s.platform, s.date, s.business::text as business, s.campaign_external_id as campaign_id
-    from ads_stats_daily s where s.source = 'api' and s.level = 'ad'
+    from ads_stats_daily s where s.source = 'api' and ((s.platform = 'google' and s.level = 'campaign') or (s.platform <> 'google' and s.level = 'ad'))
       and (s.currency = 'EUR' or exists (select 1 from fx_daily f where f.currency = s.currency and f.day <= s.date and f.day >= s.date - 10))
   )
   select o.source, o.date, o.business, o.platform, o.account_id, o.level, o.campaign_id, o.campaign_name, o.adset_id, o.ad_id, o.ad_name, o.creative_name,
@@ -130,7 +130,7 @@ export const ADS_DAILY_VIEW_SQL = sql`
   select t.source, t.date, t.business, t.platform, t.account_id, t.level, t.campaign_id, t.campaign_name, t.adset_id, t.ad_id, t.ad_name, t.creative_name,
     t.spend_cents, t.currency, t.impressions, t.reach, t.clicks, t.leads, t.purchases, t.purchase_value_cents, t.frequency, t.synced_at,
     case when t.fx_missing then false
-      when t.source = 'api' then t.level = 'ad'
+      when t.source = 'api' then (case when t.platform = 'google' then t.level = 'campaign' else t.level = 'ad' end)
       else not exists (select 1 from api_new n where n.platform = t.platform and n.date = t.date and (n.business is not distinct from t.business or n.campaign_id = t.campaign_id))
         and (t.platform <> 'meta' or not exists (select 1 from api_old p where p.date = t.date and (p.business is not distinct from t.business or p.campaign_id = t.campaign_id))) end as in_totals,
     t.link_clicks, t.video_3s, t.video_thruplay, t.spend_native_cents, t.native_currency, t.fx_missing,

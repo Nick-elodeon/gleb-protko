@@ -136,7 +136,7 @@ async function runKind(job: SyncKind, a: AdAccount, ctx: ProviderCtx, provider: 
       // M1 review: a closed month (month.close) is frozen: the 28-day recount never rewrites or adds its numbers
       const rows = await upsertStats(a, openMonths(stats, closed), biz, now);
       const removed = await pruneStats(a, from, today, stats, closed);
-      if (a.credentialId) await checkMetaCredential(a.credentialId, { provider, throttle: ctx.throttle, now }).catch((e) => { if (e instanceof ThrottleStop) throw e; });
+      if (a.credentialId) await checkMetaCredential(a.credentialId, { provider, throttle: ctx.throttle as BucThrottle, now }).catch((e) => { if (e instanceof ThrottleStop) throw e; });
       return { rows, removed };
     }
     case "breakdowns": {
@@ -164,5 +164,7 @@ async function runKind(job: SyncKind, a: AdAccount, ctx: ProviderCtx, provider: 
       }
       return { rows: n };
     }
+    default:
+      return { skipped: "not_a_meta_job" };
   }
 }

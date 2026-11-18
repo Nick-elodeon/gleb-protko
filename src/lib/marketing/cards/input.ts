@@ -7,6 +7,7 @@ import { adsCampaignDays, adsLastDay, adsTotals, loadAdRows } from "../../ads/re
 import { trackingHealth } from "../../tracking/health";
 import { TZ } from "../../time";
 import { resolveTargets } from "../targets";
+import { loadGoogleRuleInput } from "./input-google";
 import { dayShift } from "../period";
 import type { TrackingState } from "../rules/guards";
 import type { AdInput, CampaignInput, RuleInput } from "./types";
@@ -64,6 +65,7 @@ export async function loadRuleInput(business: Business, today: string): Promise<
     ads.set(r.adId, a);
   }
   const dim = daysInMonthOf(today);
+  const google = await loadGoogleRuleInput(business, today);
   return {
     business, today,
     targets: {
@@ -73,5 +75,6 @@ export async function loadRuleInput(business: Business, today: string): Promise<
     campaigns: [...byCampaign.values()], ads: [...ads.values()],
     month: { spentMtdCents: mtd.spendCents, dayOfMonth: Number(today.slice(8, 10)), daysInMonth: dim, daysElapsed: Number(today.slice(8, 10)) - 1 },
     health: { level: health.level }, lastDataDay: last.lastDay,
+    ...(google ? { google } : {}),
   };
 }

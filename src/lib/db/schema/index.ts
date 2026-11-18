@@ -27,6 +27,8 @@ export * from "./pool";
 export * from "./mkt";
 export * from "./ads2";
 export * from "./mkt-cards";
+export * from "./ads-google";
+export * from "./kw";
 
 import type { users, brand } from "./core";
 import type { assets } from "./activity";

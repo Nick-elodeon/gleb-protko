@@ -6,12 +6,15 @@
 import type { AdAccountStatus, AdCreativeInfo, AdLevel, AdPlatform, BreakdownDimension } from "@/lib/db/schema";
 import type { BucThrottle } from "../buc";
 
+/** What the sync needs of a throttle: one guarded call and the counters for `ads_api_usage`. Meta: `BucThrottle`; Google: `GoogleOps`. */
+export type Throttle = Pick<BucThrottle, "run" | "ops" | "errors" | "maxPct">;
+
 export type TokenInfo = { valid: boolean; scopes: string[]; expiresAt: Date | null; appId?: string; type?: string; issuedFor?: string; dataAccessExpiresAt?: Date | null; error?: string };
 
 export type ProviderAccount = { externalId: string; name: string; currency: string; timezone: string; status: AdAccountStatus; accessLevel?: string | null; meta: Record<string, unknown> };
 
 export type ProviderObject = {
-  level: Extract<AdLevel, "campaign" | "adset" | "ad">;
+  level: Extract<AdLevel, "campaign" | "adset" | "ad" | "ad_group" | "keyword" | "asset_group">;
   externalId: string;
   parentExternalId: string | null;
   campaignExternalId: string;
@@ -28,10 +31,14 @@ export type ProviderObject = {
   /** status + budget + bid + targeting hash: a change in the cabinet changes it (actions compare before they execute). */
   fingerprint: string;
   flags: Record<string, unknown>;
+  /** Google (M2-2): keyword text and match type (level keyword), a shared budget. */
+  keywordText?: string | null;
+  matchType?: string | null;
+  budgetShared?: boolean;
 };
 
 export type ProviderStat = {
-  level: "ad" | "campaign";
+  level: "ad" | "campaign" | "ad_group" | "keyword" | "asset_group";
   objectExternalId: string;
   campaignExternalId: string;
   adsetExternalId?: string | null;
@@ -59,6 +66,15 @@ export type ProviderStat = {
   engagementRanking: string | null;
   conversionRanking: string | null;
   actions: Record<string, number>;
+  /** Google (M2-2): all optional; Meta never sets them. */
+  conversions?: number | null;
+  conversionsValueCents?: number | null;
+  invalidClicks?: number | null;
+  searchIs?: number | null;
+  searchBudgetLostIs?: number | null;
+  searchRankLostIs?: number | null;
+  topImpPct?: number | null;
+  absTopImpPct?: number | null;
 };
 
 export type ProviderBreakdown = {
@@ -72,15 +88,19 @@ export type ProviderActivity = {
 };
 
 export type CabinetRef = { externalId: string; currency: string; timezone: string };
-export type ProviderCtx = { token: string; account: CabinetRef; throttle: BucThrottle };
+export type ProviderCtx = {
+  token: string; account: CabinetRef; throttle: Throttle;
+  /** Google: `login-customer-id` of the manager account and the advertiser's own developer token (both optional). Never a secret in a log. */
+  google?: { loginCustomerId?: string | null; developerToken?: string | null };
+};
 
 export interface AdProvider {
   readonly platform: AdPlatform;
   /** Check the token: scopes, expiry. Never throws for an invalid token (`valid: false`). */
-  inspectToken(token: string, throttle: BucThrottle): Promise<TokenInfo>;
-  listAccounts(token: string, throttle: BucThrottle): Promise<ProviderAccount[]>;
+  inspectToken(token: string, throttle: Throttle): Promise<TokenInfo>;
+  listAccounts(token: string, throttle: Throttle): Promise<ProviderAccount[]>;
   fetchStructure(ctx: ProviderCtx): Promise<ProviderObject[]>;
-  fetchInsights(ctx: ProviderCtx, q: { from: string; to: string; level: "ad" | "campaign" }): Promise<ProviderStat[]>;
+  fetchInsights(ctx: ProviderCtx, q: { from: string; to: string; level: ProviderStat["level"] }): Promise<ProviderStat[]>;
   fetchBreakdowns(ctx: ProviderCtx, q: { from: string; to: string; dimension: BreakdownDimension }): Promise<ProviderBreakdown[]>;
   fetchActivities(ctx: ProviderCtx, q: { since: Date }): Promise<ProviderActivity[]>;
 }

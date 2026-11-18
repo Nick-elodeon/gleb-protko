@@ -10,7 +10,8 @@ import { readKv } from "./kv";
 import { HEARTBEAT_KEY, type Heartbeat } from "./sweep";
 
 export const SILENT_AFTER_MS = 60 * 60_000;
-export type ProtectHealth = { status: "off" | "ok" | "silent" | "never" | "failing"; lastAt: string | null; ageMin: number | null; error: string | null };
+/** `stale` (M4 review): the sweep runs, but the hourly data of some campaigns stopped coming (token, cabinet, sync) — it is as blind as silent. */
+export type ProtectHealth = { status: "off" | "ok" | "silent" | "never" | "failing" | "stale"; lastAt: string | null; ageMin: number | null; error: string | null };
 const ENTITY = { type: "ops", id: "protect" };
 
 /** Pure verdict. */
@@ -21,6 +22,8 @@ export function judgeProtect(on: boolean, hb: Heartbeat | null, now: Date): Prot
   const ageMin = Math.round(age / 60_000);
   if (age > SILENT_AFTER_MS) return { status: "silent", lastAt: hb.at, ageMin, error: hb.error ?? null };
   if (!hb.ok) return { status: "failing", lastAt: hb.at, ageMin, error: hb.error ?? "ошибка проверки" };
+  const stale = Object.entries(hb.businesses ?? {}).filter(([, v]) => (v?.stale ?? 0) > 0);
+  if (stale.length) return { status: "stale", lastAt: hb.at, ageMin, error: `нет свежих почасовых данных: ${stale.map(([b, v]) => `${b === "polar" ? "Polar" : "HomeStory"} — ${v!.stale} камп.`).join(", ")}` };
   return { status: "ok", lastAt: hb.at, ageMin, error: null };
 }
 
@@ -44,7 +47,7 @@ export async function checkProtectAndAlert(now = new Date(), webUptimeMs = proce
   const { withTx } = await import("@/lib/mutate");
   const owners = await ownerIds();
   if (!owners.length) return { health, alerted: 0, resolved: 0 };
-  const title = health.status === "never" ? "Защита бюджета ещё ни разу не проверяла кампании" : health.status === "failing" ? "Защита бюджета падает с ошибкой" : `Защита бюджета молчит ${health.ageMin} мин`;
+  const title = health.status === "never" ? "Защита бюджета ещё ни разу не проверяла кампании" : health.status === "failing" ? "Защита бюджета падает с ошибкой" : health.status === "stale" ? "Защита бюджета не получает данные кабинета" : `Защита бюджета молчит ${health.ageMin} мин`;
   const ids = await withTx((tx) => notify(tx, {
     to: owners, kind: "ops_alert", entity: ENTITY, actorId: "system", title,
     body: `Тревоги по скликиванию и автопаузы сейчас не работают${health.error ? ` (${health.error.slice(0, 120)})` : ""}. Проверьте фоновый обработчик (Railway → Restart) или нажмите «Запустить сейчас» в «Маркетинг → Защита». Пока защита молчит, держите дневные лимиты в самих кабинетах.`,

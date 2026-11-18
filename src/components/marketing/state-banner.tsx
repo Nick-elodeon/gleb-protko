@@ -21,7 +21,7 @@ export async function StateBanner() {
   if (s.features?.["ads.protection"] === true) {
     const { protectHealth } = await import("@/lib/ads/protect/health");
     const h = await protectHealth().catch(() => null);
-    silent = !!h && (h.status === "silent" || h.status === "failing");
+    silent = !!h && (h.status === "silent" || h.status === "failing" || h.status === "stale");
     if (!on.length && !silent) {
       const { loadProtection } = await import("@/lib/ads/protect/settings");
       for (const b of s.businesses as Business[]) if ((await loadProtection(b).catch(() => null))?.calibrating) calib = true;
@@ -35,7 +35,7 @@ export async function StateBanner() {
           <span className="flex flex-wrap gap-2">{on.map((r) => <ResumeWizard key={r.scope} scope={r.scope} name={r.name} owner={s.role === "owner"} />)}</span>
         </div>
       ) : silent ? (
-        <div role="alert" className="rounded-xl border border-bad/50 bg-bad/[0.06] p-3 text-sm font-semibold text-bad">Защита бюджета молчит больше часа. Откройте «Маркетинг → Защита».</div>
+        <div role="alert" className="rounded-xl border border-bad/50 bg-bad/[0.06] p-3 text-sm font-semibold text-bad">Защита бюджета не работает (молчит или не получает данные кабинета). Откройте «Маркетинг → Защита».</div>
       ) : calib ? (
         <div role="status" className="rounded-xl border border-line p-3 text-sm text-muted">Идёт калибровка защиты: пока она только наблюдает и сообщает.</div>
       ) : null}

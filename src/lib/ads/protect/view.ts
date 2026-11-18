@@ -10,7 +10,7 @@ import type { Session } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { LEVEL_RU, MODE_RU, effectiveMode } from "./levels";
 import { protectHealth, type ProtectHealth } from "./health";
-import { loadProtection, listWhitelist, modeOf, processLevel, getBypass } from "./settings";
+import { loadProtection, listWhitelist, modeOf, processLevel, getBypass, trackingGreen14 } from "./settings";
 import { THRESHOLD_TEXT, type Thresholds } from "./thresholds";
 import { liaState, type LiaState } from "./hits";
 
@@ -62,13 +62,20 @@ export async function listAlerts(s: Session, biz: Business[], o: { open?: boolea
   return rows.map((a) => alertVM(a, s));
 }
 
+/** The screen shows the mode that really works (M4 review: «автопауза» was shown even while tracking was not green 14 days → it was «предлагать»). */
+async function greenFor(business: Business, now: Date): Promise<boolean> {
+  const { ymd } = await import("@/lib/time");
+  return trackingGreen14(business, ymd(now)).catch(() => false);
+}
+
 export async function statusFor(business: Business, now = new Date()): Promise<StatusVM> {
   const prot = await loadProtection(business, now);
   const O = schema.adsObjects;
   const camps = await db().select({ id: O.externalId, platform: O.platform }).from(O).where(and(eq(O.business, business), eq(O.level, "campaign"), isNull(O.removedAt), ACTIVE));
   const [last] = await db().select({ at: schema.adsAlerts.updatedAt, name: schema.adsAlerts.objectName, level: schema.adsAlerts.level }).from(schema.adsAlerts).where(eq(schema.adsAlerts.business, business)).orderBy(desc(schema.adsAlerts.updatedAt)).limit(1);
   const lvl = await processLevel("ads.protect.pause");
-  const modes = camps.map((c) => effectiveMode({ mode: modeOf(prot, c.platform, c.id), processLevel: lvl, calibrating: prot.calibrating, trackingGreen14: true }).mode);
+  const green14 = await greenFor(business, now);
+  const modes = camps.map((c) => effectiveMode({ mode: modeOf(prot, c.platform, c.id), processLevel: lvl, calibrating: prot.calibrating, trackingGreen14: green14 }).mode);
   return {
     business, mode: prot.biz.mode, modeText: MODE_RU[prot.biz.mode], calibrating: prot.calibrating,
     calibrationDaysLeft: prot.biz.calibrationUntil ? Math.max(0, Math.ceil((prot.biz.calibrationUntil.getTime() - now.getTime()) / 86_400_000)) : 0,
@@ -111,11 +118,12 @@ export async function rulesFor(business: Business, now = new Date()): Promise<Ru
   const O = schema.adsObjects;
   const camps = await db().select().from(O).where(and(eq(O.business, business), eq(O.level, "campaign"), isNull(O.removedAt))).orderBy(O.name);
   const lvl = await processLevel("ads.protect.pause");
+  const green14 = await greenFor(business, now);
   return {
     business, mode: prot.biz.mode, thresholds: prot.thresholds, texts: THRESHOLD_TEXT, autopauseHours: prot.biz.autopauseHours, calibrationUntil: prot.biz.calibrationUntil?.toISOString() ?? null,
     campaigns: camps.map((c) => {
       const own = prot.campaigns.find((x) => x.platform === c.platform && x.objectExternalId === c.externalId)?.mode ?? null;
-      return { platform: c.platform, id: c.externalId, name: c.name, mode: own, effective: effectiveMode({ mode: own ?? prot.biz.mode, processLevel: lvl, calibrating: prot.calibrating, trackingGreen14: true }).mode };
+      return { platform: c.platform, id: c.externalId, name: c.name, mode: own, effective: effectiveMode({ mode: own ?? prot.biz.mode, processLevel: lvl, calibrating: prot.calibrating, trackingGreen14: green14 }).mode };
     }),
     whitelist: (await listWhitelist(business)).map((w) => ({ id: w.id, kind: w.kind, value: w.kind === "ip" || w.kind === "cidr" ? w.value : w.value, note: w.note, validTo: w.validTo?.toISOString() ?? null })),
     bypass: await getBypass(), lia: await liaState(), processLevel: lvl,

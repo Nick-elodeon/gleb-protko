@@ -145,13 +145,63 @@ export function siteKey(business: Business): string | null {
   for (const part of raw.split(",")) { const [b, k] = part.split(":"); if (b?.trim() === business && k && k.trim().length >= 16) return k.trim(); }
   return null;
 }
+/** Is any site key configured? (No key at all → the endpoint is «not set up», 503; a key for another business only → 401.) */
+export function anySiteKey(): boolean {
+  return (["polar", "homestory"] as Business[]).some((b) => siteKey(b) != null);
+}
+
+export const HIT_BODY_MAX = 8_000;
+/** Read at most `max` bytes of the body; `null` when it is longer (the rest is never buffered). */
+export async function readBodyLimited(req: Request, max = HIT_BODY_MAX): Promise<string | null> {
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) { await reader.cancel().catch(() => undefined); return null; }
+    parts.push(value);
+  }
+  return Buffer.concat(parts.map((p) => Buffer.from(p))).toString("utf8");
+}
+
+/**
+ * Pre-auth limit of the public endpoint, in memory (no DB before the signature is checked — an unsigned flood must not load Postgres):
+ * 120 requests a minute per caller address and 3 000 a minute per process. Per process: several web replicas multiply it (P2).
+ */
+const PRE = { perIp: 120, global: 3_000, windowMs: 60_000 };
+const preHits = new Map<string, { n: number; start: number }>();
+let preGlobal = { n: 0, start: 0 };
+export function preAuthAllow(ip: string, now = Date.now()): boolean {
+  if (now - preGlobal.start >= PRE.windowMs) preGlobal = { n: 0, start: now };
+  if (++preGlobal.n > PRE.global) return false;
+  if (preHits.size > 20_000) for (const [k, v] of preHits) if (now - v.start >= PRE.windowMs) preHits.delete(k);
+  const cur = preHits.get(ip);
+  if (!cur || now - cur.start >= PRE.windowMs) { preHits.set(ip, { n: 1, start: now }); return true; }
+  return ++cur.n <= PRE.perIp;
+}
+export function resetPreAuth(): void { preHits.clear(); preGlobal = { n: 0, start: 0 }; seenSigs.clear(); }
+
+/** Replay guard: a signed request is accepted once within the signature window (in memory; one replica — P2 for several). */
+const seenSigs = new Map<string, number>();
+export function firstSeenSignature(header: string, now = Date.now()): boolean {
+  const m = /v1=([0-9a-f]{64})/.exec(header);
+  if (!m) return false;
+  if (seenSigs.size > 50_000) for (const [k, at] of seenSigs) if (now - at > SIGNATURE_MAX_AGE_S * 2000) seenSigs.delete(k);
+  if (seenSigs.has(m[1])) return false;
+  seenSigs.set(m[1], now);
+  return true;
+}
+
 export const SIGNATURE_MAX_AGE_S = 300;
 export function signHit(key: string, t: number, body: string): string {
   return `t=${t},v1=${createHmac("sha256", key).update(`${t}.${body}`).digest("hex")}`;
 }
 export function verifyHitSignature(key: string, header: string | null, body: string, now = new Date()): boolean {
   if (!header) return false;
-  const m = /t=(\d+),v1=([0-9a-f]{64})/.exec(header);
+  const m = /^t=(\d{1,12}),v1=([0-9a-f]{64})$/.exec(header.trim());
   if (!m) return false;
   const t = Number(m[1]);
   if (Math.abs(now.getTime() / 1000 - t) > SIGNATURE_MAX_AGE_S) return false;
@@ -206,12 +256,17 @@ export async function pruneHits(now = new Date()): Promise<{ ipCleared: number; 
   return { ipCleared: cleared.length, deleted: deleted.length, hourly: await pruneHourly(now) };
 }
 
-/** Keep the hits of a suspicious cluster (90 days) or of an open claim in Google (180 days). */
+/**
+ * Keep the hits of a suspicious cluster (90 days) or of an open claim in Google (180 days). M4 review: the hold never reaches beyond
+ * 180 days from the VISIT itself (`11` §3.3 п.2 «максимум 180 дней, затем удаление») and never shortens an existing hold — repeated
+ * exports of the evidence pack can no longer extend a raw IP forever.
+ */
 export async function holdIncident(business: Business, alertId: string, hashes: string[], from: Date, to: Date, claim = false, now = new Date()): Promise<number> {
   if (!hashes.length) return 0;
   const H = schema.siteHits;
   const until = new Date(now.getTime() + (claim ? CLAIM_DAYS : INCIDENT_DAYS) * DAY);
-  const rows = await db().update(H).set({ holdUntil: until, alertId })
+  const holdUntil = sql`greatest(coalesce(${H.holdUntil}, ${H.ts}), least(${until.toISOString()}::timestamptz, ${H.ts} + make_interval(days => ${CLAIM_DAYS})))`;
+  const rows = await db().update(H).set({ holdUntil, alertId })
     .where(and(eq(H.business, business), gte(H.ts, from), lt(H.ts, to), sql`${H.ipHash} in (${sql.join(hashes.map((h) => sql`${h}`), sql`, `)})`)).returning({ id: H.id });
   return rows.length;
 }

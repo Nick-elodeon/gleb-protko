@@ -15,7 +15,7 @@ const DAY = 86_400_000;
 
 beforeAll(async () => { dbm = await import("@/lib/db"); HI = await import("@/lib/ads/protect/hits"); F = await import("@/lib/auth/flags"); });
 afterAll(async () => { await dbm.closeDb(); });
-beforeEach(async () => { await resetDb(); F.clearFeatureFlagCache(); process.env.SITE_HIT_KEYS = "polar:polar-site-key-0123456789,homestory:hs-site-key-0123456789abc"; });
+beforeEach(async () => { await resetDb(); F.clearFeatureFlagCache(); HI.resetPreAuth(); process.env.SITE_HIT_KEYS = "polar:polar-site-key-0123456789,homestory:hs-site-key-0123456789abc"; });
 
 const url = "https://polar.lv/ledus?gclid=Cj0KCQ-test&utm_source=google&utm_campaign=prc_google_search&x=1";
 

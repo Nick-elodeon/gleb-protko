@@ -51,7 +51,16 @@ export async function autopause(alert: AdsAlert, obj: AdsObject, hours: number, 
     const a = await systemAction({ obj, kind: "pause", initiator: "protect", revertAt, origin: `protect:${alert.id}`, now });
     actionId = a.id;
     r = await executeAction(a.id, { now });
-  } catch (e) { r = { status: "failed", message: (e as Error).message }; }
+  } catch (e) {
+    r = { status: "failed", message: (e as Error).message };
+    // M4 review: an exception AFTER the request left (worker killed, DB hiccup) must not become a second pause: if the action reached
+    // `sent` / `unknown`, the outcome is unknown — the reconciler and a person settle it, nothing is proposed or repeated
+    if (actionId) {
+      const [row] = await db().select({ status: schema.adsActions.status }).from(schema.adsActions).where(eq(schema.adsActions.id, actionId));
+      if (row?.status === "ok") r = { status: "ok", message: "Пауза выполнена." };
+      else if (row && ["sent", "unknown"].includes(row.status)) r = { status: "unknown", message: "Неизвестно: проверьте в кабинете" };
+    }
+  }
   if (r.status === "ok") {
     const ev = { ...alert.evidence, revertAt: revertAt.toISOString() } as AdsAlert["evidence"];
     const [row] = await db().update(A).set({ outcome: "autopause", actionId, evidence: ev, updatedAt: now }).where(eq(A.id, alert.id)).returning();
@@ -62,7 +71,8 @@ export async function autopause(alert: AdsAlert, obj: AdsObject, hours: number, 
   // a person's wish is in force → only tell; anything else (flags, cabinet mode, unknown) → a «Решение» for a person
   const human = /решение человека/i.test(r.message);
   const ev = { ...alert.evidence, exempt: `Автопауза не выполнена: ${r.message}` };
-  const [row] = await db().update(A).set({ outcome: human ? "notify" : "propose", actionId, evidence: ev, updatedAt: now }).where(eq(A.id, alert.id)).returning();
+  const quiet = human || r.status === "unknown"; // unknown: nothing is proposed or repeated — a person checks the cabinet
+  const [row] = await db().update(A).set({ outcome: quiet ? "notify" : "propose", actionId, evidence: ev, updatedAt: now }).where(eq(A.id, alert.id)).returning();
   if (human || r.status === "unknown") return { alert: row, ok: false };
   return { alert: await proposePause(row, obj, hours, now), ok: false };
 }

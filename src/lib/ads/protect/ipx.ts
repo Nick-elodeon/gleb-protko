@@ -39,15 +39,30 @@ export function pickExclusions(cands: { ip: string; clicks: number }[], o: { min
   return { ok, refused };
 }
 
-/** Raw IPs (owner-side, never shown) behind the hashes with repeats in the alert window. */
+/**
+ * Raw IPs (owner-side, never shown) behind the hashes with repeats in the alert window — of THIS business, Google clicks only, and (when
+ * the business has several Google campaigns) only the visits whose `utm_campaign` names the alert's campaign, like S2 counts them.
+ * M4 review: the click-id condition is parenthesised (an unbracketed `a or b` inside `and(…)` matched rows of any business and any time).
+ */
 async function candidates(a: AdsAlert, minClicks: number): Promise<{ ip: string; hash: string; clicks: number }[]> {
   if (!a.business) return [];
-  const H = schema.siteHits;
+  const H = schema.siteHits, O = schema.adsObjects;
+  const [cnt] = await db().select({ n: sql<number>`count(*)::int` }).from(O).where(and(eq(O.business, a.business), eq(O.platform, "google"), eq(O.level, "campaign"), isNull(O.removedAt)));
+  const byCampaign = (cnt?.n ?? 0) > 1 && a.objectName ? sql`lower(${H.utm}->>'utm_campaign') = ${a.objectName.trim().toLowerCase()}` : undefined;
   const rows = await db().select({ hash: H.ipHash, cipher: H.ipCipher }).from(H)
-    .where(and(eq(H.business, a.business), gte(H.ts, a.windowFrom), lt(H.ts, new Date(a.windowTo.getTime() + 3 * 3_600_000)), eq(H.whitelisted, false), sql`${H.ipHash} is not null`, sql`${H.gclid} is not null or ${H.gbraid} is not null or ${H.wbraid} is not null`));
+    .where(and(eq(H.business, a.business), gte(H.ts, a.windowFrom), lt(H.ts, new Date(a.windowTo.getTime() + 3 * 3_600_000)), eq(H.whitelisted, false), sql`${H.ipHash} is not null`,
+      sql`(${H.gclid} is not null or ${H.gbraid} is not null or ${H.wbraid} is not null)`, byCampaign));
   const by = new Map<string, { ip: string | null; n: number }>();
   for (const r of rows) { const x = by.get(r.hash!) ?? { ip: null, n: 0 }; x.n++; x.ip ??= revealIp({ ipCipher: r.cipher }); by.set(r.hash!, x); }
   return [...by.entries()].filter(([, v]) => v.n >= minClicks && v.ip).map(([hash, v]) => ({ ip: v.ip!, hash, clicks: v.n }));
+}
+
+/** Own IPs / subnets of the business as they are NOW (a hit recorded before the address was whitelisted still carries `whitelisted=false`). */
+async function ownAddress(business: Business, now: Date): Promise<(ip: string) => boolean> {
+  const W = schema.adsWhitelists;
+  const { inCidr } = await import("./hits");
+  const list = (await db().select().from(W).where(and(eq(W.business, business), sql`${W.kind} in ('ip','cidr')`))).filter((w) => (!w.validFrom || w.validFrom <= now) && (!w.validTo || w.validTo > now));
+  return (ip: string) => list.some((w) => (w.kind === "ip" ? parseIp(w.value)?.norm === parseIp(ip)?.norm : inCidr(ip, w.value)));
 }
 
 /** After an alarm: write the masked IPs into the evidence, hold their hits as an incident, and prepare the «Решение» at level 3. */
@@ -80,7 +95,7 @@ export async function proposeIpExclusions(s: CanSession | null, alertId: string,
   const ttl = Math.min(30, Math.max(14, prot.thresholds.ipTtlDays));
   const cands = await candidates(a, prot.thresholds.ipClicks);
   const live = await db().select().from(X).where(and(eq(X.platform, "google"), eq(X.campaignExternalId, obj.externalId), inArray(X.status, ["proposed", "active", "removal_proposed"])));
-  const pick = pickExclusions(cands.map((c) => ({ ip: c.ip, clicks: c.clicks })), { minClicks: prot.thresholds.ipClicks, active: live.length, whitelisted: () => false, already: new Set(live.map((l) => l.cidr)) });
+  const pick = pickExclusions(cands.map((c) => ({ ip: c.ip, clicks: c.clicks })), { minClicks: prot.thresholds.ipClicks, active: live.length, whitelisted: await ownAddress(a.business, now), already: new Set(live.map((l) => l.cidr)) });
   if (!pick.ok.length) throw new UserError(`Исключать нечего: ${pick.refused.map((r) => `${r.ip} — ${r.why}`).join("; ") || "повторных адресов нет"}.`, 409);
   const hashOf = new Map(cands.map((c) => [parseIp(c.ip)!.cidr, c.hash]));
   const { requestApproval } = await import("@/lib/approvals/service");
@@ -146,11 +161,13 @@ export async function runIpExclude(ap: Approval): Promise<void> {
     if (!remove && !isAllowedExclusion(x.cidr)) { failed.push(`${maskIp(x.cidr.split("/")[0])}: не точный адрес`); continue; }
     const [obj] = await db().select().from(schema.adsObjects).where(and(eq(schema.adsObjects.platform, "google"), eq(schema.adsObjects.externalId, x.campaignExternalId), eq(schema.adsObjects.level, "campaign")));
     if (!obj) { failed.push("кампания не найдена"); continue; }
+    // M4 review: the business is the one the decision was made for; a campaign re-bound to another business since then is not touched
+    if (!obj.business || obj.business !== x.business || (ap.business != null && ap.business !== x.business)) { failed.push(`${maskIp(x.cidr.split("/")[0])}: кампания перепривязана к другому бизнесу — ничего не отправлено`); continue; }
     const after = { text: remove ? x.criterionResource! : x.cidr, level: remove ? "remove" : "add" };
     const key = requestKeyFor(`appr:${ap.id}:${x.id}`, "ip_exclude", "google", obj.externalId, after);
     const [ex] = await db().select().from(schema.adsActions).where(eq(schema.adsActions.requestKey, key));
     const action = ex ?? await withTx((tx) => insertAction(tx, {
-      business: obj.business, platform: "google", accountId: obj.accountId, kind: "ip_exclude", targetLevel: "campaign", targetExternalId: obj.externalId, objectId: obj.id,
+      business: x.business, platform: "google", accountId: obj.accountId, kind: "ip_exclude", targetLevel: "campaign", targetExternalId: obj.externalId, objectId: obj.id,
       campaignExternalId: obj.externalId, before: {}, after, fingerprintBefore: obj.fingerprint, requestKey: key, requestHash: requestHashOf({ key, after }), approvalId: ap.id,
       initiator: "user", decidedBy: ap.decidedBy, status: "queued",
     }));
@@ -173,9 +190,26 @@ export async function ipExclusionReport(business: Business): Promise<{ rows: { c
   const rows = [];
   for (const x of list) {
     const [c] = x.ipHash && x.activatedAt ? await db().select({ n: sql<number>`count(*)::int` }).from(H).where(and(eq(H.business, business), eq(H.ipHash, x.ipHash), gte(H.ts, x.activatedAt), sql`${H.gclid} is not null`)) : [{ n: 0 }];
-    rows.push({ cidr: x.cidr, masked: maskIp(x.cidr.split("/")[0]), status: x.status, clicksBefore: x.clicksBefore, since: c?.n ?? 0, expiresAt: x.expiresAt.toISOString().slice(0, 10) });
+    rows.push({ cidr: x.id, masked: parseIp(x.cidr.split("/")[0]) ? maskIp(x.cidr.split("/")[0]) : x.cidr.split("/")[0], status: x.status, clicksBefore: x.clicksBefore, since: c?.n ?? 0, expiresAt: x.expiresAt.toISOString().slice(0, 10) });
   }
   return { rows, cut: list.filter((x) => x.status === "active" || x.status === "removed" || x.status === "removal_proposed").reduce((a, x) => a + x.clicksBefore, 0), active: list.filter((x) => x.status === "active").length };
+}
+
+/**
+ * Retention of the exclusions themselves (`11` §3.3 п.2, M4 review): once an address is removed from the cabinet (or never got there),
+ * its raw IP is not needed — after 30 days the row keeps only the mask (`1.2.3.x/32`) and the hash for the «сколько отрезано» report.
+ */
+export async function forgetOldExclusions(now = new Date()): Promise<number> {
+  const cut = new Date(now.getTime() - 30 * DAY);
+  const rows = await db().select().from(X).where(and(inArray(X.status, ["removed", "failed"]), sql`coalesce(${X.removedAt}, ${X.createdAt}) < ${cut.toISOString()}::timestamptz`));
+  let n = 0;
+  for (const r of rows) {
+    const [ip, bits] = r.cidr.split("/");
+    if (!parseIp(ip)) continue; // already masked
+    await db().update(X).set({ cidr: `${maskIp(ip)}/${bits}` }).where(eq(X.id, r.id));
+    n++;
+  }
+  return n;
 }
 
 export { exclusionCidr };

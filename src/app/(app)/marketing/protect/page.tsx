@@ -70,8 +70,9 @@ export default async function ProtectPage({ searchParams }: { searchParams: Prom
                 {rep && (
                   <div className="card space-y-1 p-3 text-sm" data-testid="replay">
                     <p className="font-semibold">Сколько бы сработало за 90 дней (по истории)</p>
-                    <p>Внимание: {rep.counts.attention} · Тревога: {rep.counts.alarm} · Автопауза: {rep.counts.autopause} · кампаний: {rep.campaigns}</p>
-                    {rep.events.filter((e) => e.level !== "attention").slice(0, 5).map((e) => <p key={`${e.date}${e.campaignId}`} className="text-muted">{e.date} · {e.campaign}: {e.level === "alarm" ? "тревога" : "автопауза"} ({e.signs.join(", ")})</p>)}
+                    <p>Уровень по признакам: внимание {rep.counts.attention} · тревога {rep.counts.alarm} · «автопауза» {rep.counts.autopause} · кампаний: {rep.campaigns}</p>
+                    <p data-testid="replay-acted">При текущих режимах: на паузу встало бы {rep.acted.paused}, решений о паузе {rep.acted.proposed}, только сообщений {rep.acted.notified}{rep.acted.exempt ? ` (из них ${rep.acted.exempt} — бренд / «не трогать»)` : ""}{rep.acted.limited ? `; лимиты остановили бы ${rep.acted.limited}` : ""}.</p>
+                    {rep.events.filter((e) => e.level !== "attention").slice(0, 5).map((e) => <p key={`${e.date}${e.campaignId}`} className="text-muted">{e.date} · {e.campaign}: уровень «{e.level === "alarm" ? "тревога" : "автопауза"}» ({e.signs.join(", ")})</p>)}
                     <details><summary className="cursor-pointer text-muted">Как считали</summary><ul className="list-disc pl-5 text-muted">{rep.notes.map((n) => <li key={n}>{n}</li>)}</ul></details>
                   </div>
                 )}

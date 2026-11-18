@@ -56,9 +56,10 @@ defineRule({
   },
   runHit: async ({ now }) => {
     const { pruneHits } = await import("./hits");
-    const { proposeDueRemovals } = await import("./ipx");
+    const { proposeDueRemovals, forgetOldExclusions } = await import("./ipx");
     const hits = await pruneHits(now);
+    const forgotten = await forgetOldExclusions(now);
     const removals = (await on()) ? await proposeDueRemovals(now) : 0;
-    return { status: "succeeded", steps: [{ action: "retention", status: "ok", output: { ...hits, removals } }] };
+    return { status: "succeeded", steps: [{ action: "retention", status: "ok", output: { ...hits, forgotten, removals } }] };
   },
 });

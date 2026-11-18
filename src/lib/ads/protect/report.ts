@@ -13,12 +13,41 @@ import { dayShift } from "@/lib/marketing/period";
 import { fmtMoney } from "@/lib/money";
 import { adsCampaignDays } from "../repo";
 import { computeSignals, type DayRow } from "./signals";
-import { evaluateLevel, type LeadTrust } from "./levels";
+import { DEFAULT_LIMITS, effectiveMode, evaluateLevel, isBrandName, type LeadTrust } from "./levels";
+import type { ProtectMode } from "@/lib/db/schema";
 import { DEFAULT_THRESHOLDS, type Thresholds } from "./thresholds";
 
 export type ReplayDay = DayRow & { nightClicks: number | null; invalid: number | null };
 export type ReplayEvent = { date: string; campaignId: string; campaign: string; level: "attention" | "alarm" | "autopause"; signs: SignalCode[] };
-export type ReplayResult = { from: string; to: string; campaigns: number; days: number; counts: { attention: number; alarm: number; autopause: number; observe: number }; events: ReplayEvent[]; notes: string[] };
+/**
+ * `acted` (M4 review: the report must not read as «would have been paused N times»): what the CURRENT settings would have DONE with those
+ * levels — the effective mode of each campaign (calibration, process level, green tracking), brand / «не трогать» / whitelisted campaigns,
+ * and the limits (≤ 1 a day and ≤ 3 a week per campaign, ≤ 2 a day per business). `counts` stay the raw levels.
+ */
+export type ReplayActed = { paused: number; proposed: number; notified: number; exempt: number; limited: number };
+export type ReplayResult = { from: string; to: string; campaigns: number; days: number; counts: { attention: number; alarm: number; autopause: number; observe: number }; acted: ReplayActed; events: ReplayEvent[]; notes: string[] };
+
+/** Pure: what the current modes would have done with replayed alarm / autopause levels (limits as in levels.ts). */
+export function replayActions(events: ReplayEvent[], o: { modeOf: (campaignId: string) => ProtectMode; exempt: (campaignId: string) => boolean }): ReplayActed {
+  const acted: ReplayActed = { paused: 0, proposed: 0, notified: 0, exempt: 0, limited: 0 };
+  const pausesBy = new Map<string, string[]>(), bizDay = new Map<string, number>();
+  for (const e of [...events].sort((a, b) => (a.date < b.date ? -1 : 1))) {
+    if (e.level === "attention") continue;
+    const mode = o.modeOf(e.campaignId);
+    if (mode === "off") continue;
+    if (o.exempt(e.campaignId)) { acted.exempt++; acted.notified++; continue; }
+    if (e.level === "alarm") { if (mode === "propose" || mode === "auto") acted.proposed++; else acted.notified++; continue; }
+    if (mode === "propose") { acted.proposed++; continue; }
+    if (mode !== "auto") { acted.notified++; continue; }
+    const prev = pausesBy.get(e.campaignId) ?? [];
+    const week = prev.filter((d) => d > dayShift(e.date, -7)).length;
+    const sameDay = prev.includes(e.date);
+    if (sameDay || week >= DEFAULT_LIMITS.maxPerWeek || (bizDay.get(e.date) ?? 0) >= DEFAULT_LIMITS.maxPerBusinessDay) { acted.limited++; acted.proposed++; continue; }
+    prev.push(e.date); pausesBy.set(e.campaignId, prev); bizDay.set(e.date, (bizDay.get(e.date) ?? 0) + 1);
+    acted.paused++;
+  }
+  return acted;
+}
 
 /** Pure: one campaign, its daily rows (oldest first), replay the last `days` of them. */
 export function replayCampaign(o: { platform: "meta" | "google"; campaignId: string; name: string; rows: ReplayDay[]; days: number; dailyBudgetCents: number | null; cplTargetCents: number | null; trust: LeadTrust; t?: Thresholds }): { events: ReplayEvent[]; observe: number } {
@@ -86,9 +115,17 @@ export async function replayHistory(business: Business, days = 90, now = new Dat
     for (const e of res.events) counts[e.level]++;
     events.push(...res.events);
   }
+  const { modeOf, processLevel, trackingGreen14 } = await import("./settings");
+  const pauseLevel = await processLevel("ads.protect.pause");
+  const green14 = green ? await trackingGreen14(business, to) : false;
+  const acted = replayActions(events, {
+    modeOf: (id) => { const obj = camps.find((c) => c.externalId === id); return effectiveMode({ mode: modeOf(prot, obj?.platform ?? "meta", id), processLevel: pauseLevel, calibrating: prot.calibrating, trackingGreen14: green14 }).mode; },
+    exempt: (id) => { const obj = camps.find((c) => c.externalId === id); return isBrandName(nameOf(id)) || obj?.flags?.brand === true || obj?.flags?.doNotTouch === true; },
+  });
   return {
-    from, to, campaigns: ids.length, days, counts, events: events.sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 100),
+    from, to, campaigns: ids.length, days, counts, acted, events: events.sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 100),
     notes: [
+      "«Уровень» — до какой ступени дошли бы признаки; «сделали бы» — что при ТЕКУЩИХ режимах, исключениях (бренд, «не трогать») и лимитах (1 в день и 3 в неделю на кампанию, 2 в день на бизнес) случилось бы на самом деле. Обучение кампаний в прошлом неизвестно: оно здесь не исключено, поэтому пауз в жизни было бы не больше.",
       "Расчёт по дневным данным: окно «6 часов» принято как четверть дня; часовые признаки — только у Google (разбивка по часам).",
       "Дневной бюджет берётся сегодняшний; журнала визитов сайта за прошлое нет, поэтому признаки сайта (повторные IP, короткие визиты) не участвуют.",
       green ? "Трекинг зелёный: «0 заявок» считается по всем заявкам бизнеса." : "Трекинг не подтверждён: «0 заявок» не считается признаком там, где кампания не подтверждена.",

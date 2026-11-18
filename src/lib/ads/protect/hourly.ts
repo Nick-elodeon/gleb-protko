@@ -39,7 +39,8 @@ export async function pruneHourly(now = new Date()): Promise<number> {
   return r.length;
 }
 
-export type HourRow = { date: string; hour: number; spendCents: number; clicks: number; impressions: number; invalidClicks: number | null; conversions: number | null };
+/** `syncedAt` (ms): when the row was last written by the hourly sync — the sweep trusts an hour only after it matured (M4 review). */
+export type HourRow = { date: string; hour: number; spendCents: number; clicks: number; impressions: number; invalidClicks: number | null; conversions: number | null; syncedAt?: number };
 export async function hourlyRows(platform: AdPlatform, campaigns: string[], fromDay: string): Promise<Map<string, HourRow[]>> {
   const out = new Map<string, HourRow[]>();
   if (!campaigns.length) return out;
@@ -47,7 +48,7 @@ export async function hourlyRows(platform: AdPlatform, campaigns: string[], from
   const rows = await db().select().from(t).where(and(eq(t.platform, platform), inArray(t.campaignExternalId, campaigns), gte(t.date, fromDay))).orderBy(t.date, t.hour);
   for (const r of rows) {
     const list = out.get(r.campaignExternalId) ?? [];
-    list.push({ date: String(r.date), hour: r.hour, spendCents: r.spendCents, clicks: r.clicks, impressions: r.impressions, invalidClicks: r.invalidClicks, conversions: r.conversions });
+    list.push({ date: String(r.date), hour: r.hour, spendCents: r.spendCents, clicks: r.clicks, impressions: r.impressions, invalidClicks: r.invalidClicks, conversions: r.conversions, syncedAt: r.syncedAt.getTime() });
     out.set(r.campaignExternalId, list);
   }
   return out;

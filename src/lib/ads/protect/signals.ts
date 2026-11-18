@@ -68,7 +68,8 @@ export function s1Spike(i: SignalInput, t: Thresholds): SignalValue {
   if (m == null || i.history.length < 7) return sig("S1", false, i.clicks24, null, "Всплеск кликов", "мало истории (нужно 7+ дней)");
   const base = Math.max(m, 1);
   const on = i.clicks24 >= t.minClicks && i.clicks24 >= t.spikeX * base && (i.leads24 ?? 0) === 0;
-  return sig("S1", on, i.clicks24, Math.ceil(t.spikeX * base), `Кликов за сутки ${i.clicks24} при обычных ${Math.round(base)}${(i.leads24 ?? 0) === 0 ? ", заявок 0" : ""}`);
+  // unknown leads (tracking not confirmed) are not «0 заявок»: the text must not claim what we do not see (M4 review)
+  return sig("S1", on, i.clicks24, Math.ceil(t.spikeX * base), `Кликов за сутки ${i.clicks24} при обычных ${Math.round(base)}${i.leads24 == null ? " (заявки не считаем: трекинг не подтверждён)" : i.leads24 === 0 ? ", заявок 0" : ""}`);
 }
 
 export function s2RepeatIps(i: SignalInput, t: Thresholds): SignalValue {
@@ -128,7 +129,8 @@ export function s8Invalid(i: SignalInput, t: Thresholds): SignalValue {
 export function s9Overspend(i: SignalInput, t: Thresholds): SignalValue {
   const floor = overspendFor(i.platform, t);
   if (!i.dailyBudgetCents || i.dailyBudgetCents <= 0) return sig("S9", false, null, floor, "Перерасход дня", "нет дневного бюджета");
-  if (i.hoursElapsed < 3) return sig("S9", false, null, floor, "Перерасход дня", "день только начался");
+  // a pace extrapolated from 3 morning hours is mostly noise (×8): judge from 6 complete hours of the cabinet day (M4 review, P0-3)
+  if (i.hoursElapsed < 6) return sig("S9", false, null, floor, "Перерасход дня", "день только начался");
   const pace = (i.spendDayCents / i.hoursElapsed) * 24;
   const x = pace / i.dailyBudgetCents;
   return sig("S9", x >= floor, Math.round(x * 100) / 100, floor, `Темп дня ведёт к ${x.toFixed(1).replace(".", ",")}× дневного бюджета`);

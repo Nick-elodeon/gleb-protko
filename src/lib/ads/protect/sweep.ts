@@ -25,7 +25,7 @@ import { writeKv } from "./kv";
 const H = 3_600_000, DAY = 86_400_000;
 const A = schema.adsAlerts;
 export const HEARTBEAT_KEY = "ads.protect.heartbeat";
-export type Heartbeat = { at: string; ok: boolean; error?: string; businesses: Partial<Record<Business, { campaigns: number; alerts: number; observe: number }>> };
+export type Heartbeat = { at: string; ok: boolean; error?: string; businesses: Partial<Record<Business, { campaigns: number; alerts: number; observe: number; stale?: number }>> };
 
 const ACTIVE = (s: string | null) => ["ACTIVE", "ENABLED"].includes((s ?? "").toUpperCase());
 const norm = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
@@ -37,6 +37,22 @@ export function completeHours(now: Date, tz: string, platform: AdPlatform, n: nu
   const out = [];
   for (let i = n; i >= 1; i--) { const start = new Date(top - i * H); out.push({ date: localDay(tz, start), hour: localHour(tz, start), end: new Date(start.getTime() + H) }); }
   return out;
+}
+
+/** Hourly rows older than this (last sync) mean the cabinet / token / worker stopped delivering: nothing is concluded, the owner is told. */
+export const STALE_HOURLY_MS = 3 * H;
+export const WATCH_STALE = (at: Date) => `Наблюдаем: почасовые данные кабинета не обновлялись с ${new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Riga", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(at)} (кабинет, токен или фоновый обработчик) — выводов не делаем.`;
+
+/**
+ * The window of the verdict (M4 review «дозревание данных»): the last 24 hours that are complete AND matured — an hour counts only when it
+ * ended at least the platform delay D before the LAST SYNC of the rows (a row written 20 minutes after its hour is not final yet), not
+ * merely before «now». When the rows were last synced more than 3 h ago the data are stale.
+ */
+export function windowOf(hours: HourRow[], now: Date, tz: string, platform: AdPlatform): { asOf: Date; h24: { date: string; hour: number; end: Date }[]; lastSync: Date | null; stale: boolean } {
+  const known = hours.filter((x) => x.syncedAt != null).map((x) => x.syncedAt!);
+  const last = known.length ? Math.max(...known) : null;
+  const asOf = last != null && last < now.getTime() ? new Date(last) : now;
+  return { asOf, h24: completeHours(asOf, tz, platform, 24), lastSync: last != null ? new Date(last) : null, stale: last != null && now.getTime() - last > STALE_HOURLY_MS };
 }
 
 export type CampaignFacts = {
@@ -61,7 +77,8 @@ function sumHours(rows: HourRow[], keys: { date: string; hour: number }[]) {
 /** Build every number the pure functions need for one campaign. */
 export function campaignNumbers(f: CampaignFacts, now: Date, t: Thresholds) {
   const p = f.obj.platform;
-  const h24 = completeHours(now, f.tz, p, 24);
+  const win = windowOf(f.hours, now, f.tz, p);
+  const h24 = win.h24;
   const w = h24.slice(-t.alarmWindowH);
   const s24 = sumHours(f.hours, h24), s6 = sumHours(f.hours, w);
   const lagged = h24.filter((k) => k.end.getTime() <= now.getTime() - LEAD_LAG_H * H);
@@ -79,16 +96,16 @@ export function campaignNumbers(f: CampaignFacts, now: Date, t: Thresholds) {
   const todayRow = f.days.find((d) => d.date === today);
   const history = f.days.filter((d) => d.date < today).map((d) => ({ ...d, invalidClicks: f.invalidByDay.get(d.date) ?? null, leads: f.leads.byDay.get(d.date) ?? 0 }));
   return {
-    today, hourly, cutoffEnd: cutoff.end, dataKnown: hourly || !!todayRow,
+    today, hourly, cutoffEnd: cutoff.end, dataKnown: (hourly && !win.stale) || (!hourly && !!todayRow), stale: hourly && win.stale, lastSync: win.lastSync,
     clicks24: hourly ? s24.clicks : todayRow?.clicks ?? 0, spend24: hourly ? s24.spend : todayRow?.spendCents ?? 0, impressions24: hourly ? s24.impressions : todayRow?.impressions ?? 0,
     night24: hourly ? s24.night : null, nightBase: hourly && baseClicks >= 50 ? baseNight / baseClicks : null, invalid24: hourly ? s24.invalid : null,
     spend6: hourly ? s6.spend : 0, clicks6: hourly ? s6.clicks : 0, spendLag: hourly ? sLag.spend : todayRow?.spendCents ?? 0,
-    spendDay: hourly ? sDay.spend : todayRow?.spendCents ?? 0, hoursElapsed: hourly ? cutoff.hour + 1 : 0,
+    spendDay: hourly ? sDay.spend : todayRow?.spendCents ?? 0, hoursElapsed: hourly ? dayKeys.length : 0, // complete hours of the cabinet day: right on DST days too
     history, hours: h24.map((k) => { const x = f.hours.find((r) => r.date === k.date && r.hour === k.hour); return { label: `${String(k.hour).padStart(2, "0")}:00`, clicks: x?.clicks ?? 0, spendCents: x?.spendCents ?? 0 }; }),
   };
 }
 
-export type CampaignVerdict = { level: Level; signals: SignalValue[]; reasons: string[]; watch: string | null; evidence: AlertEvidence; loss: number; windowFrom: Date; windowTo: Date; dataUntil: Date };
+export type CampaignVerdict = { level: Level; signals: SignalValue[]; reasons: string[]; watch: string | null; evidence: AlertEvidence; loss: number; windowFrom: Date; windowTo: Date; dataUntil: Date; stale?: boolean };
 
 /** Pure: facts → signs → level (+ evidence for the card). */
 export function judgeCampaign(f: CampaignFacts, now: Date, t: Thresholds, cplTargetCents: number | null, hits: import("./signals").HitStats | null): CampaignVerdict {
@@ -98,6 +115,14 @@ export function judgeCampaign(f: CampaignFacts, now: Date, t: Thresholds, cplTar
     spendDayCents: n.spendDay, hoursElapsed: n.hoursElapsed, dailyBudgetCents: f.dailyBudgetCents, history: n.history, leads24: f.leads.trust === "unknown" ? null : f.leads.leads24,
     invalid24: n.invalid24, outsideGeoClicks: hits?.outsideGeo ?? null, hits, active: ACTIVE(f.obj.status), dataKnown: n.dataKnown, t,
   });
+  if (n.stale) {
+    // stale rows: no sign, no level — «0 кликов / 0 показов» would only mean «нет данных» (a dead token must not look like a quiet day)
+    const watch = WATCH_STALE(n.lastSync!);
+    return {
+      level: "observe", signals, reasons: [watch], watch, loss: 0, windowFrom: new Date(n.cutoffEnd.getTime() - 24 * H), windowTo: n.cutoffEnd, dataUntil: n.cutoffEnd, stale: true,
+      evidence: { hours: n.hours, leads: f.leads.leads24, leadsScope: f.leads.trust, dataUntil: n.cutoffEnd.toISOString(), reasons: [watch], watch },
+    };
+  }
   const lv = evaluateLevel({ signals, clicksWindow: n.clicks24, spendWindowCents: n.spend6, spendDayCents: n.spendDay, spendForLeadsCents: n.spendLag, dailyBudgetCents: f.dailyBudgetCents, cplTargetCents, leads: f.leads.leads24, trust: f.leads.trust, t });
   const loss = lossEstimate({ spendWindowCents: n.spend6, windowH: t.alarmWindowH, hoursLeft: Math.max(0, 24 - n.hoursElapsed), dailyBudgetCents: f.dailyBudgetCents, spendDayCents: n.spendDay });
   const dataUntil = n.cutoffEnd;
@@ -146,7 +171,7 @@ async function autopauseCounts(business: Business, platform: AdPlatform, campaig
   return { campaignDay: await cnt(camp, new Date(now.getTime() - DAY)), campaignWeek: await cnt(camp, new Date(now.getTime() - 7 * DAY)), businessDay: await cnt(eq(X.business, business), new Date(now.getTime() - DAY)) };
 }
 
-export type SweepResult = { ok: boolean; businesses: Partial<Record<Business, { campaigns: number; alerts: number; observe: number; actions: number }>>; error?: string };
+export type SweepResult = { ok: boolean; businesses: Partial<Record<Business, { campaigns: number; alerts: number; observe: number; actions: number; stale: number }>>; error?: string };
 
 export async function runProtectSweep(now = new Date(), only?: Business[]): Promise<SweepResult> {
   const out: SweepResult = { ok: true, businesses: {} };
@@ -155,7 +180,7 @@ export async function runProtectSweep(now = new Date(), only?: Business[]): Prom
     for (const b of only ?? (["polar", "homestory"] as Business[])) {
       const r = await sweepBusiness(b, now);
       out.businesses[b] = r;
-      hb.businesses[b] = { campaigns: r.campaigns, alerts: r.alerts, observe: r.observe };
+      hb.businesses[b] = { campaigns: r.campaigns, alerts: r.alerts, observe: r.observe, stale: r.stale };
     }
     const { remindProposals } = await import("./notify");
     await remindProposals(now).catch((e) => console.error("[protect] remind", (e as Error).message));
@@ -167,9 +192,9 @@ export async function runProtectSweep(now = new Date(), only?: Business[]): Prom
   return out;
 }
 
-export async function sweepBusiness(business: Business, now: Date): Promise<{ campaigns: number; alerts: number; observe: number; actions: number }> {
+export async function sweepBusiness(business: Business, now: Date): Promise<{ campaigns: number; alerts: number; observe: number; actions: number; stale: number }> {
   const prot = await loadProtection(business, now);
-  const res = { campaigns: 0, alerts: 0, observe: 0, actions: 0 };
+  const res = { campaigns: 0, alerts: 0, observe: 0, actions: 0, stale: 0 };
   if (prot.biz.mode === "off") return res;
   const O = schema.adsObjects;
   const camps = (await db().select().from(O).where(and(eq(O.business, business), eq(O.level, "campaign"), isNull(O.removedAt)))).filter((c) => ACTIVE(c.status));
@@ -203,15 +228,21 @@ export async function sweepBusiness(business: Business, now: Date): Promise<{ ca
       const allowed = confirmed.has(`${platform}:${obj.externalId}`) || deterministic.has(norm(obj.name)) || greenNow;
       const trust: LeadTrust = !allowed ? "unknown" : green14 ? "campaign" : "business";
       const lf = await crmLeads(business, dayStart(dayShift(today, -31)), trust === "campaign" ? [obj.name, obj.externalId] : null);
-      const l24 = await crmLeads(business, new Date(now.getTime() - DAY), trust === "campaign" ? [obj.name, obj.externalId] : null);
+      // leads from the START of the spend window (M4 review): the window lags the platform delay, and a lead that came from a click of its
+      // first hours must count — counting only the last 24 h from «now» made «0 заявок» out of an ordinary lead
+      const win = windowOf(hours.get(obj.externalId) ?? [], now, tz, platform);
+      const leadsFrom = new Date(Math.min(now.getTime() - DAY, win.h24[0].end.getTime() - H));
+      const l24 = await crmLeads(business, leadsFrom, trust === "campaign" ? [obj.name, obj.externalId] : null);
       const facts: CampaignFacts = {
         obj, tz, dailyBudgetCents: await dailyBudget(obj), learning: await inLearning(obj, now), hours: hours.get(obj.externalId) ?? [],
         days: daily.filter((d) => d.platform === platform && d.campaignId === obj.externalId).map((d) => ({ date: d.date, spendCents: d.spendCents, clicks: d.clicks, impressions: d.impressions, invalidClicks: null, leads: 0 })),
         invalidByDay: new Map(inv.filter((x) => x.c === obj.externalId).map((x) => [x.d, x.n])),
         leads: { trust, leads24: l24.total, byDay: lf.byDay },
       };
-      const hits24 = await hitStats(business, platform, new Date(now.getTime() - DAY), now, list.length > 1 ? obj.name : null);
+      // the site log from the START of the cabinet window (S7 compares API clicks with visits; visits after the window only lower the gap)
+      const hits24 = await hitStats(business, platform, leadsFrom, now, list.length > 1 ? obj.name : null);
       const v = judgeCampaign(facts, now, prot.thresholds, cpl, hits24);
+      if (v.stale) res.stale++;
       if (v.level === "observe" || v.level === "none") { res.observe++; continue; }
       const acted = await recordAndAct(business, obj, facts, v, prot, { pauseLevel, green14, wl, now });
       res.alerts++; if (acted) res.actions++;
@@ -229,7 +260,7 @@ async function recordAndAct(business: Business, obj: AdsObject, facts: CampaignF
   const ex = exemption({ learning: facts.learning, brand: isBrandName(obj.name) || obj.flags?.brand === true, doNotTouch: obj.flags?.doNotTouch === true, whitelistedPeriod: ctx.wl.period ? (ctx.wl.period.note || ctx.wl.period.value) : null, whitelistedCampaign: ctx.wl.campaigns.has(obj.externalId) });
   const counts = await autopauseCounts(business, obj.platform, obj.externalId, now);
   const cs = campaignSetting(prot, obj.platform, obj.externalId);
-  const limits = { maxPerDay: prot.biz.maxPerDay, maxPerWeek: prot.biz.maxPerWeek, maxPerBusinessDay: prot.biz.maxPerBusinessDay };
+  const limits = { maxPerDay: Math.min(1, prot.biz.maxPerDay), maxPerWeek: Math.min(3, prot.biz.maxPerWeek), maxPerBusinessDay: Math.min(2, prot.biz.maxPerBusinessDay) };
   const dec = decideOutcome({ level, mode: em.mode, exempt: ex, limit: limitBlocker(counts, limits) });
   const evidence: AlertEvidence = { ...v.evidence, exempt: ex?.reason ?? dec.note ?? em.why ?? null, reasons: [...v.reasons, ...(level !== "attention" ? cheaperCuts({ platform: obj.platform, signals: v.signals, pmax: obj.flags?.pmax === true }).map((c) => `Можно: ${c}`) : [])] };
   const dedupeKey = `${business}:${obj.platform}:${obj.externalId}:${v.dataUntil.toISOString().slice(0, 10)}`;

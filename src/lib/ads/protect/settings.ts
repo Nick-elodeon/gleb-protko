@@ -88,10 +88,11 @@ export async function setBusinessSettings(s: CanSession, business: Business, pat
   }
   const hours = patch.autopauseHours ?? cur.autopauseHours;
   if (hours < 1 || hours > 12) throw new UserError("Автопауза: от 1 до 12 часов (окно подтверждения 12 ч).", 422);
-  const lim = (v: number | undefined, d: number, max: number) => { const x = v ?? d; if (!Number.isInteger(x) || x < 0 || x > max) throw new UserError("Лимиты автопауз: целые числа в разумных пределах.", 422); return x; };
+  // F.3 [Ф-04]: ≤ 1 autopause per campaign a day, ≤ 3 a week, ≤ 2 per business a day are CEILINGS — the owner may only make them stricter (M4 review)
+  const lim = (v: number | undefined, d: number, max: number) => { const x = v ?? d; if (!Number.isInteger(x) || x < 0 || x > max) throw new UserError(`Лимиты автопауз можно только ужесточить: не больше ${max}.`, 422); return x; };
   const next = {
     mode: patch.mode ?? cur.mode, thresholds: th, autopauseHours: hours, confirmWithinHours: Math.min(24, Math.max(hours, patch.confirmWithinHours ?? cur.confirmWithinHours)),
-    maxPerDay: lim(patch.maxPerDay, cur.maxPerDay, 3), maxPerWeek: lim(patch.maxPerWeek, cur.maxPerWeek, 7), maxPerBusinessDay: lim(patch.maxPerBusinessDay, cur.maxPerBusinessDay, 5),
+    maxPerDay: lim(patch.maxPerDay, Math.min(cur.maxPerDay, 1), 1), maxPerWeek: lim(patch.maxPerWeek, Math.min(cur.maxPerWeek, 3), 3), maxPerBusinessDay: lim(patch.maxPerBusinessDay, Math.min(cur.maxPerBusinessDay, 2), 2),
     // calibration may be ended early only after 14 days (`04` §4.2: 2–4 weeks)
     calibrationUntil: patch.endCalibration && cur.calibrationUntil && cur.calibrationUntil.getTime() - (CALIBRATION_DAYS - 14) * DAY <= now.getTime() ? now : cur.calibrationUntil,
     updatedBy: s.userId, updatedAt: now,

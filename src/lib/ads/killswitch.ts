@@ -147,6 +147,8 @@ export async function releaseAndResume(by: { userId: string; name?: string | nul
     const objs = await db().select().from(O).where(inArray(O.id, objectIds));
     for (const o of objs) {
       if (!/PAUSED/i.test(o.status ?? "")) { results[o.id] = { status: "skipped", message: "Уже работает." }; continue; }
+      // M4 review: a campaign re-bound to another business since the stop is not resumed under THIS scope (its business decides)
+      if ((scope === "_unassigned" ? o.business != null : o.business !== scope)) { results[o.id] = { status: "skipped", message: "Кампания перепривязана к другому бизнесу: включите её там." }; continue; }
       const after = { status: o.platform === "google" ? "ENABLED" : "ACTIVE" };
       const key = requestKeyFor(`resume:${event?.id ?? "x"}`, "resume", o.platform, o.externalId, after);
       try {

@@ -12,6 +12,7 @@ import type { CardView } from "@/lib/marketing/cards/store";
 import { cardActionable, cardObject, suggestedBudget } from "./cards";
 import { revertBlocker } from "./service";
 import { getKillSwitch } from "./killswitch";
+import { maskIp, parseIp } from "../protect/hits";
 
 export type CardVM = {
   id: string; business: Business | null; title: string; observation: string; explain: string | null; explainMode: string | null; ruleKey: string;
@@ -68,6 +69,16 @@ export type JournalRow = Pick<AdsAction, "id" | "business" | "platform" | "kind"
 
 const stateText = (x: AdsAction["before"]) => [x.status ? (x.status.toUpperCase().includes("PAUSED") ? "пауза" : "активно") : null, x.budgetDailyCents != null ? `${money(x.budgetDailyCents)}/день` : null, x.text ? `«${x.text}»` : null].filter(Boolean).join(", ") || "—";
 
+/** M4 review (`11` §3.3 п.4): an IP exclusion shows a masked address to everybody but the owner. */
+export function ipActionText(x: AdsAction["after"], owner: boolean): string {
+  const t = x.text ?? "";
+  if (x.level === "remove") return "снять исключение IP";
+  if (owner) return `исключить IP ${t}`;
+  const [ip, bits] = t.split("/");
+  const p = parseIp(ip);
+  return `исключить IP ${p ? maskIp(ip) : "•••"}${bits ? `/${bits}` : ""}`;
+}
+
 /** «Журнал решений»: own businesses; unassigned rows for the owner only. */
 export async function journalRows(s: Session, businesses: Business[], limit = 50): Promise<JournalRow[]> {
   const biz = businesses.filter((b) => s.businesses.includes(b) && can(s, "ads.read", { business: b }));
@@ -78,7 +89,7 @@ export async function journalRows(s: Session, businesses: Business[], limit = 50
   const out: JournalRow[] = [];
   for (const r of rows) {
     const [o] = r.objectId ? await db().select({ name: schema.adsObjects.name }).from(schema.adsObjects).where(eq(schema.adsObjects.id, r.objectId)) : [];
-    out.push({ id: r.id, business: r.business, platform: r.platform, kind: r.kind, status: r.status, errorRedacted: r.errorRedacted, isTest: r.isTest, initiator: r.initiator, at: (r.executedAt ?? r.createdAt).toISOString(), objectName: o?.name ?? r.targetExternalId, before: stateText(r.before), after: stateText(r.after), verdict3: r.verify3d?.verdict ?? null, verdict7: r.verify7d?.verdict ?? null });
+    out.push({ id: r.id, business: r.business, platform: r.platform, kind: r.kind, status: r.status, errorRedacted: r.errorRedacted, isTest: r.isTest, initiator: r.initiator, at: (r.executedAt ?? r.createdAt).toISOString(), objectName: o?.name ?? r.targetExternalId, before: stateText(r.before), after: r.kind === "ip_exclude" ? ipActionText(r.after, owner) : stateText(r.after), verdict3: r.verify3d?.verdict ?? null, verdict7: r.verify7d?.verdict ?? null });
   }
   return out;
 }

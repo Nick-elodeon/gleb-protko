@@ -7,6 +7,7 @@
  */
 import { createHash } from "node:crypto";
 import { graphBase, metaCallFull } from "@/lib/integrations/http";
+import { env } from "@/lib/env";
 import { metaBudgetInfo } from "../budget";
 import { isAuthError, isTooMuchData } from "../buc";
 import type { BreakdownDimension } from "@/lib/db/schema";
@@ -108,7 +109,11 @@ export const metaProvider: AdProvider = {
 
   async inspectToken(token, thr): Promise<TokenInfo> {
     try {
-      const r = await get<{ data?: { is_valid?: boolean; scopes?: string[]; expires_at?: number; data_access_expires_at?: number; app_id?: string; type?: string; user_id?: string } }>(thr, token, "debug_token", { input_token: token });
+      // Meta only lets the app itself (or its owner/developer) inspect a token: use the app token when the app is configured,
+      // otherwise fall back to the token under inspection (works for developers of the app).
+      const e = env();
+      const inspector = e.META_APP_ID && e.META_APP_SECRET ? `${e.META_APP_ID}|${e.META_APP_SECRET}` : token;
+      const r = await get<{ data?: { is_valid?: boolean; scopes?: string[]; expires_at?: number; data_access_expires_at?: number; app_id?: string; type?: string; user_id?: string } }>(thr, inspector, "debug_token", { input_token: token });
       const d = r.data ?? {};
       return {
         valid: d.is_valid === true, scopes: d.scopes ?? [], appId: d.app_id, type: d.type, issuedFor: d.user_id,

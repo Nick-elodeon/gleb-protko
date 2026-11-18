@@ -1,3 +1,4 @@
+import { AD_MATCHING_TEXT } from "@/lib/tracking/consent";
 import { polarConfig } from "@/lib/crm/bookings";
 import { bookingUrl } from "@/lib/crm/automations";
 import { ymd } from "@/lib/time";
@@ -10,7 +11,15 @@ export const metadata = { title: "Заявка на запись — Polar Recov
  * `/book` — a booking REQUEST (D-45, Q1: Altegio stays the source of bookings): service, wished time, contact and a mandatory
  * consent. It creates a task for the admin «Записать в Altegio»; it never takes a slot. Plain `method="post"`, no client JS.
  */
-export default async function BookPage({ searchParams }: { searchParams: Promise<{ sent?: string }> }) {
+/** M0-6 / M6 (G.3): the source of the visit is read by the SERVER from the URL and rides in one hidden field (no cookie, no JS). */
+const SRC_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "utm_id", "gclid", "gbraid", "wbraid", "fbclid", "gp_c", "gp_as", "gp_ad"];
+function srcField(sp: Record<string, string | string[] | undefined>): string {
+  const q = new URLSearchParams();
+  for (const k of SRC_KEYS) { const v = sp[k]; if (typeof v === "string" && v.length <= 300) q.set(k, v); }
+  return q.toString();
+}
+
+export default async function BookPage({ searchParams }: { searchParams: Promise<{ sent?: string } & Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const [cfg, altegio] = await Promise.all([polarConfig(), bookingUrl()]);
   const today = ymd(new Date());
@@ -29,6 +38,7 @@ export default async function BookPage({ searchParams }: { searchParams: Promise
     <PublicShell business="polar">
       <form method="post" action="/book/send" className="space-y-4" data-testid="book-form">
         <Honeypot />
+        <input type="hidden" name="src" value={srcField(sp)} />
         <PublicCard>
           <h1 className="text-[22px] font-bold leading-tight">{BOOK_TEXT.title}</h1>
           <p className="mt-2 text-[15px] text-ink-2">{BOOK_TEXT.lead}</p>
@@ -62,6 +72,9 @@ export default async function BookPage({ searchParams }: { searchParams: Promise
               <textarea name="note" rows={2} maxLength={500} className="input mt-1 w-full text-[16px]" autoComplete="off" /></label>
             <label className="flex cursor-pointer items-start gap-3 text-[15px] leading-snug">
               <input type="checkbox" name="consent" required className="mt-0.5 h-6 w-6 shrink-0 accent-[rgb(var(--accent))]" /><span>{BOOK_TEXT.consent}</span>
+            </label>
+            <label className="flex cursor-pointer items-start gap-3 text-[14px] leading-snug text-ink-2">
+              <input type="checkbox" name="ad_matching" className="mt-0.5 h-6 w-6 shrink-0 accent-[rgb(var(--accent))]" /><span>{AD_MATCHING_TEXT.ru}</span>
             </label>
             <PublicButton business="polar" type="submit" className="w-full">{BOOK_TEXT.submit}</PublicButton>
           </div>

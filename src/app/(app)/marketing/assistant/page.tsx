@@ -15,6 +15,7 @@ import { KillSwitchBar } from "@/components/marketing/killswitch-bar";
 import { cardViewModels, journalRows, stopState } from "@/lib/ads/actions/view";
 import { BizChip } from "@/components/ui";
 import type { Business } from "@/lib/db/schema";
+import { ChatBox } from "@/components/marketing/chat-box";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,7 @@ export default async function AssistantPage({ searchParams }: { searchParams: Pr
   return (
     <div className="page-wide space-y-6">
       <MarketingHeader ms={ms} title="Ассистент" sub="Что решить сегодня. Правила в коде; ИИ только объясняет, а решаете вы — изменения в кабинетах идут через «Решения»." />
+      {s.features?.["marketing.chat"] === true && aud.money && <ChatBox businesses={biz.filter((b) => can(s, "ads.read", { business: b })).map((b) => ({ key: b, label: b === "polar" ? "Polar" : "HomeStory" }))} />}
       {aud.money && <KillSwitchBar items={stops} owner={s.role === "owner"} canSet={biz.some((b) => can(s, "ads.killswitch.set", { business: b }))} />}
       <nav aria-label="Вид" className="flex gap-3 text-sm"><a href={qs({})} aria-current={sp.v !== "log" ? "page" : undefined}>Карточки</a>{aud.money && <a href={qs({ v: "log" })} aria-current={sp.v === "log" ? "page" : undefined}>Журнал решений</a>}</nav>
       {sp.v === "log" && aud.money ? <ActionsJournal rows={journal} /> : (

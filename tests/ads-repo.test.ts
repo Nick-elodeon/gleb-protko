@@ -117,7 +117,7 @@ describe("permission before the query", () => {
 
 describe("single read point", () => {
   it("no source file reads ad_insights_daily / ads_ad_daily outside the repo, the writers and the schema", () => {
-    const ALLOWED = new Set(["src/lib/ads/repo.ts", "src/lib/ads/import.ts", "src/lib/ads/data.ts", "src/lib/sync.ts", "src/lib/db/schema/metrics.ts", "src/lib/db/schema/content-foundation.ts", "src/lib/db/schema/mkt.ts"]);
+    const ALLOWED = new Set(["src/lib/ads/repo.ts", "src/lib/ads/import.ts", "src/lib/ads/data.ts", "src/lib/sync.ts", "src/lib/db/schema/metrics.ts", "src/lib/db/schema/content-foundation.ts", "src/lib/db/schema/mkt.ts", "src/lib/db/schema/tracking.ts" /* M6: `ads_ad_daily_actions` is another table */]);
     const bad: string[] = [];
     const walk = (dir: string) => {
       for (const f of readdirSync(dir)) {

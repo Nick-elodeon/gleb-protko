@@ -336,6 +336,11 @@ describe("can()", () => {
     "marketing.assistant.chat": [true, true, false, false],
     "marketing.targets.read": [true, true, false, false],
     "marketing.targets.write": [true, false, false, false],
+    // M6: sites (owner), destinations / lifting the outbound pause (owner + step-up), the pause (owner, manager), marking leads (business-scoped)
+    "tracking.manage": [true, false, false, false],
+    "conversions.manage": [false, false, false, false],
+    "conversions.pause": [true, true, false, false],
+    "tracking.mark": [true, true, false, false],
     "nav.today": [true, true, true, true],
     "nav.decisions": [false, false, false, false],
     "nav.inbox": [true, true, false, false],

@@ -1,5 +1,5 @@
 import { and, eq, lt } from "drizzle-orm";
-import { boss, enqueue, Q, stopBoss, useWorkerBoss, ADS_ACTIONS_QUEUE_OPTS } from "@/lib/queue";
+import { boss, enqueue, Q, stopBoss, useWorkerBoss, ADS_ACTIONS_QUEUE_OPTS, TRACKING_QUEUE_OPTS } from "@/lib/queue";
 import { assertStorageReady } from "@/lib/storage";
 import { env, integrationStatus } from "@/lib/env";
 import { db, schema, closeDb } from "@/lib/db";
@@ -347,6 +347,27 @@ async function main() {
   await b.schedule(Q.competitorsRetention, "50 3 * * *", null, { tz });
   await b.work(Q.transparencyMonthly, { localConcurrency: 1 }, async () => { const { jobTransparency } = await import("@/lib/competitors/jobs"); console.log("[transparency-monthly]", JSON.stringify(await jobTransparency())); });
   await b.schedule(Q.transparencyMonthly, "30 9 1 * *", null, { tz });
+
+  // ---- M6 end-to-end attribution (MARKETING-PLAN G.8). Explicit queue limits: TRACKING_QUEUE_OPTS (no automatic retry).
+  const T = { ...TRACKING_QUEUE_OPTS, tz };
+  await b.work(Q.convEnqueue, { localConcurrency: 1 }, async () => { const { scanConversions } = await import("@/lib/conversions/enqueue"); console.log("[conv-enqueue]", JSON.stringify(await scanConversions())); });
+  await b.schedule(Q.convEnqueue, "*/10 * * * *", null, T);
+  await b.work(Q.convDeliverMeta, { localConcurrency: 1 }, async () => { const { deliverMeta } = await import("@/lib/conversions/meta"); console.log("[conv-deliver-meta]", JSON.stringify(await deliverMeta())); });
+  await b.schedule(Q.convDeliverMeta, "*/5 * * * *", null, T);
+  await b.work(Q.convDeliverGoogle, { localConcurrency: 1 }, async () => { const { deliverGoogle } = await import("@/lib/conversions/google"); console.log("[conv-deliver-google]", JSON.stringify(await deliverGoogle())); });
+  for (const [key, cron] of [["hourly", "20 * * * *"], ["night", "35 3 * * *"]] as const) await b.schedule(Q.convDeliverGoogle, cron, null, { ...T, key });
+  await b.work(Q.trackingLinkAltegio, { localConcurrency: 1 }, async () => { const { linkAltegioBookings } = await import("@/lib/tracking/altegio"); console.log("[tracking-link-altegio]", JSON.stringify(await linkAltegioBookings())); });
+  await b.schedule(Q.trackingLinkAltegio, "5,35 * * * *", null, T);
+  await b.work(Q.altegioReconcileDeep, { localConcurrency: 1 }, async () => { const { reconcileAltegioDeep } = await import("@/lib/tracking/altegio"); console.log("[altegio-reconcile-deep]", JSON.stringify(await reconcileAltegioDeep())); });
+  await b.schedule(Q.altegioReconcileDeep, "10 4 * * 0", null, T);
+  await b.work(Q.adsReconDaily, { localConcurrency: 1 }, async () => { const { runRecon } = await import("@/lib/tracking/recon"); const { ymd } = await import("@/lib/time"); console.log("[ads-recon-daily]", JSON.stringify(await runRecon(ymd(new Date(Date.now() - 86_400_000))))); });
+  await b.schedule(Q.adsReconDaily, "40 6 * * *", null, T);
+  await b.work(Q.trackingPrune, { localConcurrency: 1 }, async () => { const { pruneTracking } = await import("@/lib/tracking/prune"); console.log("[tracking-prune]", JSON.stringify(await pruneTracking())); });
+  await b.schedule(Q.trackingPrune, "55 3 * * *", null, T);
+  await b.work(Q.trackingHealth, { localConcurrency: 1 }, async () => { const { jobTrackingHealth } = await import("@/lib/tracking/health"); console.log("[tracking-health]", JSON.stringify(await jobTrackingHealth())); });
+  await b.schedule(Q.trackingHealth, "10 9 * * *", null, T);
+  await b.work(Q.metaLeadEnrich, { localConcurrency: 1 }, async () => { const { enrichMetaLeads } = await import("@/lib/tracking/messaging"); console.log("[meta-lead-enrich]", JSON.stringify(await enrichMetaLeads())); });
+  await b.schedule(Q.metaLeadEnrich, "45 * * * *", null, T);
 
   await b.schedule(Q.syncInsights, "15 */6 * * *", null, { tz });
   await b.schedule(Q.syncAds, "30 6 * * *", null, { tz });

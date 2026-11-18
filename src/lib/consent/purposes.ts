@@ -7,10 +7,11 @@ export const PURPOSE_LABEL: Record<ConsentPurpose, string> = {
   data_processing: "Обработка персональных данных", health_data: "Сведения о здоровье (анкета)",
   photo_work: "Фото работы", photo_portfolio: "Фото в портфолио", photo_social: "Публикация фото в соцсетях", ai_processing: "Обработка ИИ",
   photo_organic: "Фото в соцсетях и на сайте", photo_paid_ads: "Фото в платной рекламе",
+  ad_matching: "Передача данных рекламным платформам для измерения (Meta, Google)",
 };
 
 export const SOURCE_LABEL: Record<ConsentSource, string> = {
-  form: "форма на сайте", chat: "переписка", staff: "отметил сотрудник", link: "ссылка клиента", import: "импорт",
+  form: "форма на сайте", chat: "переписка", staff: "отметил сотрудник", link: "ссылка клиента", import: "импорт", web_banner: "баннер cookie на сайте",
 };
 
 /** Marketing purposes by channel; the cache key in `contacts.consent` is the channel itself. */

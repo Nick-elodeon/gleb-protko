@@ -71,7 +71,10 @@ export async function loadRuleInput(business: Business, today: string): Promise<
   const { loadFeatureFlags } = await import("../../auth/flags");
   const creatives = (await loadFeatureFlags())["ads.creatives"] === true ? await (await import("../creative/analytics")).loadCreatives(business, today) : undefined;
   const competitors = await loadCompetitorRuleInput(business, today);
+  // M6-6: tracking rules see the attribution journal only when the owner switched the funnel on
+  const tracking = (await loadFeatureFlags())["ads.attribution"] === true ? await (await import("../../tracking/rule-input")).loadTrackingRuleInput(business, today, campDays) : undefined;
   return {
+    ...(tracking ? { tracking } : {}),
     ...(creatives ? { creatives } : {}),
     business, today,
     targets: {

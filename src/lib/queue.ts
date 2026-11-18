@@ -50,11 +50,25 @@ export const Q = {
   competitorDigest: "competitor-digest",    // Monday 08:45: weekly digest of the events (AI or plain list)
   competitorsRetention: "competitors-retention", // daily 03:50: 12 months metadata / 90 days thumbnails and raw answers
   transparencyMonthly: "transparency-monthly",   // 1st of the month 09:30: a task «проверить домены в Ads Transparency Center»
+  // M6 end-to-end attribution (G.8). Every job is idempotent by itself; deliveries are NEVER retried by pg-boss (an `unknown` send is the owner's call).
+  convEnqueue: "conv-enqueue",               // every 10 min: CRM stages → conversion_events / deliveries (nothing without an active destination)
+  convDeliverMeta: "conv-deliver-meta",      // every 5 min: Meta CAPI batches (flag conversions.meta, destination test|live, no outbound pause)
+  convDeliverGoogle: "conv-deliver-google",  // hourly at :20 + 03:35: Data Manager events:ingest (and the «click not processed» retries)
+  trackingLinkAltegio: "tracking-link-altegio", // after the Altegio sync (every 30 min at :05 / :35): bookings → leads by contact
+  altegioReconcileDeep: "altegio-reconcile-deep", // Sunday 04:10: 90-day Altegio reconcile + links
+  adsReconDaily: "ads-recon-daily",          // daily 06:40: spend reconciliation R1 / R2 / R6 of yesterday
+  trackingPrune: "tracking-prune",           // daily 03:55: ip 7 days, touches 13 months, journal 24 months
+  trackingHealth: "tracking-health",         // daily 09:10: tracking health, Telegram type 6 to the owner when red / unknown deliveries
+  metaLeadEnrich: "meta-lead-enrich",        // hourly at :45: ids of Lead Ads leads that came without a token
 } as const;
+
+/** M6 queues (critic P1-2 / M0-8): no automatic retry, short expiry. */
+export const TRACKING_QUEUE_OPTS = { retryLimit: 0, expireInSeconds: 15 * 60 } as const;
 
 /** Explicit limits of the M3 queue (critic P1-2 / M0-8): no automatic retry, short expiry. */
 export const ADS_ACTIONS_QUEUE_OPTS = { retryLimit: 0, expireInSeconds: 10 * 60 } as const;
 export type QueueName = (typeof Q)[keyof typeof Q];
+const TRACKING_QUEUES = new Set<string>([Q.convEnqueue, Q.convDeliverMeta, Q.convDeliverGoogle, Q.trackingLinkAltegio, Q.altegioReconcileDeep, Q.adsReconDaily, Q.trackingPrune, Q.trackingHealth, Q.metaLeadEnrich]);
 
 const g = globalThis as unknown as { __boss?: PgBoss; __bossStarted?: Promise<PgBoss>; __bossRole?: "web" | "worker" };
 
@@ -85,6 +99,7 @@ export async function boss(): Promise<PgBoss> {
 export async function enqueue(name: QueueName, data: object = {}, opts: { startAfter?: Date; singletonKey?: string } = {}) {
   const b = await boss();
   if (name === Q.adsActions) return b.send(name, data, { ...ADS_ACTIONS_QUEUE_OPTS, ...opts });
+  if (TRACKING_QUEUES.has(name)) return b.send(name, data, { ...TRACKING_QUEUE_OPTS, ...opts });
   return b.send(name, data, {
     retryLimit: name === Q.publishPost ? 4 : 2,
     retryDelay: 60,

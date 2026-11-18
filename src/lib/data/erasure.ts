@@ -201,6 +201,12 @@ const STEPS: Step[] = [
     apply: async (tx, c) => (await tx.delete(schema.activities).where(eq(schema.activities.contactId, c.contactId)).returning({ id: schema.activities.id })).length,
   },
   {
+    // M6 (MARKETING-PLAN 5.7, 6.3): touches, visitor links, lead attribution, the conversion journal, calls, Lead Ads ids of the contact.
+    key: "tracking", label: "Сквозная аналитика (касания, атрибуция, конверсии, звонки)", action: "delete", why: "Связь человека с рекламой не нужна после удаления: удаляется целиком. Отправленное в Meta / Google отозвать нельзя; новые отправки прекращаются.",
+    count: async (q, c) => (await countWhere(q, schema.leadAttribution, eq(schema.leadAttribution.contactId, c.contactId))) + (await countWhere(q, schema.touchpoints, eq(schema.touchpoints.contactId, c.contactId))) + (await countWhere(q, schema.conversionEvents, eq(schema.conversionEvents.contactId, c.contactId))) + (await countWhere(q, schema.callEvents, eq(schema.callEvents.contactId, c.contactId))) + (await countWhere(q, schema.visitorLinks, eq(schema.visitorLinks.contactId, c.contactId))),
+    apply: async (tx, c) => (await import("../tracking/prune")).eraseTrackingOf(tx, c.contactId),
+  },
+  {
     key: "feedback", label: "Отзывы", action: "delete", why: "Текст отзыва — личные данные. Уже опубликованный пост остаётся (клиент разрешил публикацию): снимите его вручную, если клиент просит.",
     count: async (_q, c) => c.feedbackIds.length,
     apply: async (tx, c) => (c.feedbackIds.length ? (await tx.delete(schema.feedback).where(inArray(schema.feedback.id, c.feedbackIds)).returning({ id: schema.feedback.id })).length : 0),

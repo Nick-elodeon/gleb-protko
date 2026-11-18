@@ -5,6 +5,8 @@ import { env } from "../env";
 import type { Business } from "../db/schema";
 import { ingestInbound, findOrCreateContact, createDeal, createTask } from "./service";
 import { onNewLead } from "./automations";
+import { onInstagram, onMetaLead, onTelegramStart, onWhatsApp, saveMetaLead, type IgReferral, type LeadAdsIds, type WaReferral } from "../tracking/messaging";
+import { redact } from "../integrations/redact";
 
 export function verifyMetaSignature(raw: string, header: string | null) {
   const secret = env().META_APP_SECRET;
@@ -82,13 +84,15 @@ export async function handleMeta(p: MetaPayload) {
     // WhatsApp
     for (const ch of entry.changes ?? []) {
       if (ch.field === "messages" && p.object === "whatsapp_business_account") {
-        const v = ch.value as { metadata?: { phone_number_id: string }; contacts?: { wa_id: string; profile?: { name?: string } }[]; messages?: { from: string; id: string; timestamp: string; type: string; text?: { body: string }; button?: { text: string }; interactive?: { button_reply?: { title: string } } }[]; statuses?: { id: string; status: string }[] };
+        const v = ch.value as { metadata?: { phone_number_id: string }; contacts?: { wa_id: string; profile?: { name?: string } }[]; messages?: { from: string; id: string; timestamp: string; type: string; text?: { body: string }; button?: { text: string }; interactive?: { button_reply?: { title: string } }; referral?: WaReferral }[]; statuses?: { id: string; status: string }[] };
         const business = bizByWaPhone(v.metadata?.phone_number_id ?? "");
         if (!business) continue;
         for (const m of v.messages ?? []) {
           const name = v.contacts?.find((c) => c.wa_id === m.from)?.profile?.name;
           const text = m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? `[${m.type}]`;
-          await ingestInbound({ business, channel: "whatsapp", threadId: m.from, contact: { name, phone: `+${m.from}` }, text, externalMessageId: `wa:${m.id}`, at: new Date(Number(m.timestamp) * 1000) });
+          const r = await ingestInbound({ business, channel: "whatsapp", threadId: m.from, contact: { name, phone: `+${m.from}` }, text, externalMessageId: `wa:${m.id}`, at: new Date(Number(m.timestamp) * 1000) });
+          // M0-6 / M6: keep the ad ids of Click-to-WhatsApp (`referral`) and our `[ref:…]` code; never fails the message itself
+          if (!r.duplicate) await onWhatsApp({ business, contactId: r.contact.id, conversationId: r.conversation.id, messageId: m.id, text, at: new Date(Number(m.timestamp) * 1000), referral: m.referral ?? null }).catch((e) => console.error("[webhooks] wa attribution", (e as Error).name));
           handled++;
         }
         for (const st of v.statuses ?? []) {
@@ -109,13 +113,15 @@ export async function handleMeta(p: MetaPayload) {
       const business = bizByIg(entry.id);
       if (!business) continue;
       for (const ev of entry.messaging ?? []) {
-        const m = ev as { sender: { id: string }; recipient: { id: string }; timestamp: number; message?: { mid: string; text?: string; is_echo?: boolean; attachments?: { type: string; payload?: { url?: string } }[] } };
+        const m = ev as { sender: { id: string }; recipient: { id: string }; timestamp: number; message?: { mid: string; text?: string; is_echo?: boolean; attachments?: { type: string; payload?: { url?: string } }[]; referral?: IgReferral }; referral?: IgReferral };
         if (!m.message || m.message.is_echo) continue;
-        await ingestInbound({
+        const r = await ingestInbound({
           business, channel: "instagram", threadId: m.sender.id, contact: { igUserId: m.sender.id },
           text: m.message.text ?? "", externalMessageId: `ig:${m.message.mid}`, at: new Date(m.timestamp),
           attachments: (m.message.attachments ?? []).filter((a) => a.payload?.url).map((a) => ({ url: a.payload!.url!, mime: a.type })),
         });
+        // M0-6 / M6: `referral.ad_id` of Click-to-Instagram-Direct (the ad title is untrusted text and is not stored)
+        if (!r.duplicate) await onInstagram({ business, contactId: r.contact.id, conversationId: r.conversation.id, messageId: m.message.mid, senderId: m.sender.id, at: new Date(m.timestamp), referral: m.message.referral ?? m.referral ?? null }).catch((e) => console.error("[webhooks] ig attribution", (e as Error).name));
         handled++;
       }
     }
@@ -133,15 +139,21 @@ async function handleLead(v: { leadgen_id: string; page_id?: string; form_id?: s
   const business = bizByPage(page);
   let fields: Record<string, string> = {};
   let campaign: string | undefined;
+  let ids: LeadAdsIds = { leadgenId: v.leadgen_id, pageId: page, formId: v.form_id ?? null, adId: v.ad_id ?? null };
+  let enriched = false;
   if (token) {
-    const r = await fetchImpl(`https://graph.facebook.com/${e().META_GRAPH_VERSION}/${encodeURIComponent(v.leadgen_id)}?fields=field_data,campaign_name,ad_name`, {
+    // M0-6 / M6: all ids of the lead (ad, ad set, campaign, form, time), not only the campaign name
+    const r = await fetchImpl(`https://graph.facebook.com/${e().META_GRAPH_VERSION}/${encodeURIComponent(v.leadgen_id)}?fields=field_data,campaign_name,ad_name,ad_id,adset_id,adset_name,campaign_id,form_id,created_time`, {
       headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000),
     });
-    const j = (await r.json().catch(() => ({}))) as { field_data?: { name: string; values: string[] }[]; campaign_name?: string; error?: { message: string } };
-    if (!r.ok || j.error) throw new Error(`Lead ${v.leadgen_id}: ${j.error?.message ?? r.status}`); // webhook answers 500 → Meta retries
+    const j = (await r.json().catch(() => ({}))) as { field_data?: { name: string; values: string[] }[]; campaign_name?: string; ad_name?: string; ad_id?: string; adset_id?: string; adset_name?: string; campaign_id?: string; form_id?: string; created_time?: string; error?: { message: string } };
+    if (!r.ok || j.error) throw new Error(`Lead ${v.leadgen_id}: ${redact(j.error?.message ?? String(r.status), [token])}`); // webhook answers 500 → Meta retries
     fields = Object.fromEntries((j.field_data ?? []).map((f) => [f.name, f.values?.[0] ?? ""]));
     campaign = j.campaign_name;
+    ids = { ...ids, adId: j.ad_id ?? ids.adId, adsetId: j.adset_id ?? null, campaignId: j.campaign_id ?? null, formId: j.form_id ?? ids.formId, adName: j.ad_name ?? null, adsetName: j.adset_name ?? null, campaignName: j.campaign_name ?? null, createdTime: j.created_time ?? null, fieldNames: (j.field_data ?? []).map((f) => f.name) };
+    enriched = true;
   }
+  await saveMetaLead(business, ids, enriched).catch((err) => console.error("[webhooks] meta_leads", (err as Error).name));
   const name = fields.full_name || [fields.first_name, fields.last_name].filter(Boolean).join(" ") || "Лид из рекламы";
   if (!business) {
     // Critic P0-2 / P1-6: an unknown page is not Polar. The lead waits for the owner (managers of either business do not see it).
@@ -158,6 +170,7 @@ async function handleLead(v: { leadgen_id: string; page_id?: string; form_id?: s
     source: "meta_lead",
   });
   if (campaign) await db().update(schema.deals).set({ campaign }).where(eq(schema.deals.id, deal.id));
+  await onMetaLead({ business, contactId: contact.id, dealId: deal.id, ids, at: ids.createdTime ? new Date(ids.createdTime) : new Date() }).catch((err) => console.error("[webhooks] lead attribution", (err as Error).name));
   await createTask({ business, title: `Позвонить: ${name}${fields.phone_number ? `, ${fields.phone_number}` : ""}`, dueAt: new Date(Date.now() + 15 * 60_000), contactId: contact.id, dealId: deal.id });
   await onNewLead(business, contact).catch(() => false);
 }
@@ -167,11 +180,13 @@ export async function handleTelegramClient(business: Business, u: { update_id: n
   const m = u.message;
   if (!m || !m.from) return 0;
   if (m.text === "/start") return 0;
-  await ingestInbound({
+  const r = await ingestInbound({
     business, channel: "telegram", threadId: String(m.chat.id),
     contact: { telegramId: String(m.from.id), telegramUsername: m.from.username, name: [m.from.first_name, m.from.last_name].filter(Boolean).join(" ") || undefined },
     text: m.text ?? m.caption ?? "[вложение]", externalMessageId: `tg:${business}:${m.chat.id}:${m.message_id}`, at: new Date(m.date * 1000),
   });
+  // M6-1: deep link `/start <code>` of a site button
+  if (!r.duplicate && m.text?.startsWith("/start ")) await onTelegramStart({ business, contactId: r.contact.id, conversationId: r.conversation.id, text: m.text, at: new Date(m.date * 1000) }).catch((e) => console.error("[webhooks] tg attribution", (e as Error).name));
   return 1;
 }
 

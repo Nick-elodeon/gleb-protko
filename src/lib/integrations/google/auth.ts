@@ -11,6 +11,8 @@ import { IntegrationHttpError, jsonCall } from "../http";
 import { codeOf, explain, GoogleAdsError } from "./errors";
 
 export const ADS_SCOPE = "https://www.googleapis.com/auth/adwords";
+/** M6-5: Data Manager API (`events:ingest`). */
+export const DATAMANAGER_SCOPE = "https://www.googleapis.com/auth/datamanager";
 export const TOKEN_URL = "https://oauth2.googleapis.com/token";
 
 export type GoogleSecret =
@@ -51,9 +53,9 @@ export function serializeSecret(s: GoogleSecret): string {
 
 const b64u = (b: Buffer | string) => Buffer.from(b).toString("base64url");
 
-export function signJwt(s: Extract<GoogleSecret, { kind: "service_account" }>, nowSec: number): string {
+export function signJwt(s: Extract<GoogleSecret, { kind: "service_account" }>, nowSec: number, scope: string = ADS_SCOPE): string {
   const head = b64u(JSON.stringify({ alg: "RS256", typ: "JWT", ...(s.privateKeyId ? { kid: s.privateKeyId } : {}) }));
-  const claims = b64u(JSON.stringify({ iss: s.clientEmail, scope: ADS_SCOPE, aud: TOKEN_URL, iat: nowSec, exp: nowSec + 3600 }));
+  const claims = b64u(JSON.stringify({ iss: s.clientEmail, scope, aud: TOKEN_URL, iat: nowSec, exp: nowSec + 3600 }));
   const sign = createSign("RSA-SHA256");
   sign.update(`${head}.${claims}`);
   try { return `${head}.${claims}.${sign.sign(s.privateKey).toString("base64url")}`; } catch { throw new GoogleSecretInvalid("Закрытый ключ нельзя прочитать: скачайте новый JSON-ключ."); }
@@ -63,18 +65,19 @@ const cache = new Map<string, { token: string; expiresAt: number }>();
 export const clearTokenCache = () => cache.clear();
 export const TOKEN_TTL_MS = 50 * 60_000;
 
-const cacheKey = (s: GoogleSecret) => createHash("sha256").update(s.kind === "service_account" ? `sa:${s.clientEmail}:${s.privateKeyId ?? s.privateKey.slice(-40)}` : `u:${s.clientId}:${s.refreshToken.slice(-12)}`).digest("hex");
+const cacheKey = (s: GoogleSecret, scope = ADS_SCOPE) => createHash("sha256").update(`${scope === ADS_SCOPE ? "" : `${scope}|`}${s.kind === "service_account" ? `sa:${s.clientEmail}:${s.privateKeyId ?? s.privateKey.slice(-40)}` : `u:${s.clientId}:${s.refreshToken.slice(-12)}`}`).digest("hex");
 
 /** Access token for one run. The error text says what to do; it never contains the key. */
-export async function accessToken(s: GoogleSecret, o: { now?: number; fresh?: boolean } = {}): Promise<string> {
+export async function accessToken(s: GoogleSecret, o: { now?: number; fresh?: boolean; scope?: string } = {}): Promise<string> {
   const now = o.now ?? Date.now();
-  const k = cacheKey(s);
+  const scope = o.scope ?? ADS_SCOPE;
+  const k = cacheKey(s, scope);
   const hit = cache.get(k);
   if (!o.fresh && hit && hit.expiresAt > now) return hit.token;
   const form = new URLSearchParams();
   let secrets: (string | null)[];
   if (s.kind === "service_account") {
-    const jwt = signJwt(s, Math.floor(now / 1000));
+    const jwt = signJwt(s, Math.floor(now / 1000), scope);
     form.set("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer"); form.set("assertion", jwt);
     secrets = [s.privateKey, jwt, s.developerToken];
   } else {

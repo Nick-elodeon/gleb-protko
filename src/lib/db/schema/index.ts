@@ -32,6 +32,7 @@ export * from "./kw";
 export * from "./ads-actions";
 export * from "./competitors";
 export * from "./ads-protect";
+export * from "./tracking";
 
 import type { users, brand } from "./core";
 import type { assets } from "./activity";

@@ -9,7 +9,7 @@
  * дайджестов и воркера: они не отдаются в интерфейс как есть.
  * Ни `metrics.ts`, ни `overview.ts`, ни страницы не читают `ad_insights_daily` и `ads_ad_daily` напрямую (тест `ads-repo.test.ts`).
  */
-import { and, desc, gte, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { Business } from "../db/schema";
 import type { Session } from "../auth";
@@ -243,4 +243,10 @@ export async function adsLastDay(scope: AdsScope, platform?: "meta" | "google"):
   if (empty(scope)) return { lastDay: null, hasApi: false };
   const [r] = await db().select({ lastDay: sql<string | null>`max(${V.date})::text`, api: sql<number>`count(*) filter (where ${V.source} = 'api')::int` }).from(V).where(platform ? and(scopeCond(scope), sql`${V.platform} = ${platform}`) : scopeCond(scope));
   return { lastDay: r?.lastDay ?? null, hasApi: (r?.api ?? 0) > 0 };
+}
+
+/** M6-6 (R2): spend of the CSV / manual upload (`ads_ad_daily`) per business for one day — the reconciliation reads the raw upload only here. */
+export async function csvSpendByBusiness(date: string): Promise<{ business: Business | null; cents: number }[]> {
+  const A = schema.adsAdDaily;
+  return db().select({ business: A.business, cents: sql<number>`coalesce(sum(${A.spendCents}), 0)::int` }).from(A).where(eq(A.date, date)).groupBy(A.business);
 }

@@ -17,9 +17,13 @@ export const CONSENT_PURPOSES = [
   "data_processing", "health_data", "photo_work", "photo_portfolio", "photo_social", "ai_processing",
   // M1-11 (11-legal §1.4): a person's consent for their image by purpose. `photo_organic` — posts, site; `photo_paid_ads` — paid ads.
   "photo_organic", "photo_paid_ads",
+  // M6 (11-legal §4.3 п.4, MARKETING-PLAN G.7): transfer of hashed contact data / click ids to Meta and Google for ad measurement. A separate
+  // unticked checkbox on the forms (LV/RU/EN); without it (or a granted `ad_user_data` on the touch) no conversion leaves the panel.
+  "ad_matching",
 ] as const;
 export type ConsentPurpose = (typeof CONSENT_PURPOSES)[number];
-export const CONSENT_SOURCES = ["form", "chat", "staff", "link", "import"] as const;
+/** `web_banner` (M6): the cookie banner (CMP) of a site, recorded with the lead. */
+export const CONSENT_SOURCES = ["form", "chat", "staff", "link", "import", "web_banner"] as const;
 export type ConsentSource = (typeof CONSENT_SOURCES)[number];
 export type ConsentStatus = "granted" | "withdrawn";
 

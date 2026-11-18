@@ -129,7 +129,66 @@ type AltegioRecord = {
   services?: { title: string; cost?: number; cost_to_pay?: number }[]; staff?: { name?: string };
   client?: { id?: number; name?: string; phone?: string; email?: string; visits?: number; success_visits_count?: number } | null;
   paid_full?: number; source?: string; comment?: string;
+  // M6-2 (`08` §3.4): kept in `bookings.raw` for attribution (from_url may carry the page) and ordering of webhooks
+  from_url?: string; custom_fields?: Record<string, unknown>; prepaid?: number; last_change_date?: string; created_user_id?: number;
 };
+export type { AltegioRecord };
+
+/**
+ * One Altegio record → `bookings` (+ the CRM contact). Shared by the 30-minute sync, the weekly 90-day reconcile and the `record`
+ * webhook. Webhooks may arrive out of order and a retry may carry newer data: a record whose `last_change_date` is OLDER than the stored
+ * one is ignored (returns false). Only Altegio-owned columns are written.
+ */
+export async function upsertAltegioRecord(r: AltegioRecord): Promise<boolean> {
+  const id = String(r.id);
+  const [cur] = await db().select({ raw: schema.bookings.raw }).from(schema.bookings).where(eq(schema.bookings.id, id));
+  const incoming = r.last_change_date ? Date.parse(r.last_change_date) : NaN;
+  const stored = typeof cur?.raw?.last_change_date === "string" ? Date.parse(cur.raw.last_change_date as string) : NaN;
+  if (Number.isFinite(incoming) && Number.isFinite(stored) && incoming < stored) return false;
+  const clientKey = r.client?.phone || (r.client?.id ? String(r.client.id) : "");
+  const amount = (r.services ?? []).reduce((s, x) => s + Number(x.cost_to_pay ?? x.cost ?? 0), 0);
+  const visits = r.client?.success_visits_count ?? r.client?.visits;
+  const row = {
+    id, startsAt: new Date(r.datetime), createdAtSource: r.create_date ? new Date(r.create_date) : null,
+    serviceTitle: (r.services ?? []).map((s) => s.title).join(", "), staffName: r.staff?.name ?? "",
+    clientHash: clientKey ? hashPersonal(clientKey) : null, isFirstVisit: visits !== undefined ? visits <= 1 : false,
+    status: mapAttendance(r), amount: amount.toFixed(2), source: r.source ?? null,
+    raw: {
+      // M6 review (`11` §4.4, G.7): no free text of the record (comment, custom fields may hold health answers) and no query of
+      // `from_url` except the source keys (an e-mail or a phone in a URL is personal data)
+      id: r.id, attendance: r.attendance, source: r.source, from_url: sourceUrlOnly(r.from_url), paid_full: r.paid_full ?? null,
+      prepaid: r.prepaid ?? null, create_date: r.create_date ?? null, last_change_date: r.last_change_date ?? null, deleted: r.deleted ?? false,
+    } as Record<string, unknown>,
+    syncedAt: new Date(),
+  };
+  // CRM link: the client becomes (or matches) a contact; raw phone lives only in the CRM contact.
+  let contactId: string | null = null;
+  if (r.client && (r.client.phone || r.client.name)) {
+    const c = await findOrCreateContact("polar", "altegio", { name: r.client.name, phone: r.client.phone, email: r.client.email });
+    contactId = c.id;
+    if (!c.altegioClientId && r.client.id) await db().update(schema.contacts).set({ altegioClientId: String(r.client.id) }).where(eq(schema.contacts.id, c.id));
+  }
+  const full = { ...row, contactId };
+  // Only Altegio-owned columns are overwritten; manual-booking fields (endsAt, guests, resourceKey, serviceKey,
+  // passId, origin, createdBy) are never in `set`, and rows with origin != 'altegio' are not updated at all.
+  await db().insert(schema.bookings).values(full).onConflictDoUpdate({ target: schema.bookings.id, set: full, setWhere: eq(schema.bookings.origin, "altegio") });
+  if (contactId) await refreshVisitStats(contactId);
+  return true;
+}
+
+const FROM_URL_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "utm_id", "gp_c", "gp_as", "gp_ad"];
+/** `from_url` of an Altegio record reduced to scheme + host + path + the UTM / gp_* keys (no click ids, nothing else of the query). */
+export function sourceUrlOnly(v: unknown): string | null {
+  if (typeof v !== "string" || !v) return null;
+  try {
+    const u = new URL(v.slice(0, 2000));
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    const q = new URLSearchParams();
+    for (const k of FROM_URL_KEYS) { const x = u.searchParams.get(k); if (x) q.set(k, x.slice(0, 120)); }
+    const path = u.pathname.split("/").map((seg) => (/@|%40/.test(seg) || /\d{6,}/.test(seg) ? ":redacted" : seg)).join("/");
+    return `${u.protocol}//${u.host}${path}${q.size ? `?${q}` : ""}`.slice(0, 500);
+  } catch { return null; }
+}
 
 /** attendance: 1 attended, 0 waiting, -1 no-show, 2 confirmed (Altegio convention). */
 export function mapAttendance(r: AltegioRecord): string {
@@ -160,29 +219,7 @@ export async function syncAltegio(daysBack = 30, daysForward = 14) {
     if (!res.ok || body.success === false) throw new Error(`Altegio: ${body.meta?.message ?? res.status}`);
     const rows = body.data ?? [];
     for (const r of rows) {
-      const clientKey = r.client?.phone || (r.client?.id ? String(r.client.id) : "");
-      const amount = (r.services ?? []).reduce((s, x) => s + Number(x.cost_to_pay ?? x.cost ?? 0), 0);
-      const visits = r.client?.success_visits_count ?? r.client?.visits;
-      const row = {
-        id: String(r.id), startsAt: new Date(r.datetime), createdAtSource: r.create_date ? new Date(r.create_date) : null,
-        serviceTitle: (r.services ?? []).map((s) => s.title).join(", "), staffName: r.staff?.name ?? "",
-        clientHash: clientKey ? hashPersonal(clientKey) : null, isFirstVisit: visits !== undefined ? visits <= 1 : false,
-        status: mapAttendance(r), amount: amount.toFixed(2), source: r.source ?? null,
-        raw: { id: r.id, attendance: r.attendance, source: r.source } as Record<string, unknown>, syncedAt: new Date(),
-      };
-      // CRM link: the client becomes (or matches) a contact; raw phone lives only in the CRM contact.
-      let contactId: string | null = null;
-      if (r.client && (r.client.phone || r.client.name)) {
-        const c = await findOrCreateContact("polar", "altegio", { name: r.client.name, phone: r.client.phone, email: r.client.email });
-        contactId = c.id;
-        if (!c.altegioClientId && r.client.id) await db().update(schema.contacts).set({ altegioClientId: String(r.client.id) }).where(eq(schema.contacts.id, c.id));
-      }
-      const full = { ...row, contactId };
-      // Only Altegio-owned columns are overwritten; manual-booking fields (endsAt, guests, resourceKey, serviceKey,
-      // passId, origin, createdBy) are never in `set`, and rows with origin != 'altegio' are not updated at all.
-      await db().insert(schema.bookings).values(full).onConflictDoUpdate({ target: schema.bookings.id, set: full, setWhere: eq(schema.bookings.origin, "altegio") });
-      if (contactId) await refreshVisitStats(contactId);
-      n++;
+      if (await upsertAltegioRecord(r)) n++;
     }
     if (rows.length < 200 || page > 50) break;
     page++;

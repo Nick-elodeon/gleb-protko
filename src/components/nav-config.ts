@@ -159,6 +159,8 @@ export const ADS_TABS: FlaggedTab[] = [
   { href: "/ads/google", label: "Google", flag: "ads.google" },
   // M1-8: «Деньги маркетинга» (месяц в деньгах, НДС, темп, источники)
   { href: "/ads/money", label: "Деньги", flag: "ads.funnel" },
+  // M6: «Сквозная воронка» (цена каждого шага, «Без привязки», три числа, сверка)
+  { href: "/ads/funnel", label: "Воронка", flag: "ads.attribution" },
 ];
 export const visibleTabs = (tabs: FlaggedTab[], features: Record<string, boolean> | undefined): FlaggedTab[] =>
   tabs.filter((t) => !t.flag || features?.[t.flag] === true);

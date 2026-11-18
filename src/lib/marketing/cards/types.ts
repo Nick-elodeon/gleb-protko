@@ -75,6 +75,8 @@ export type RuleInput = {
   creatives?: import("../creative/analytics").CreativeInput[];
   /** M5-5: competitor events for K1 / K2. */
   competitors?: CompetitorRuleInput;
+  /** M6-6: tracking rules G8 / G13 / G14 (only when `ads.attribution` is on). */
+  tracking?: import("../rules/tracking").TrackingRuleInput;
 };
 
 export type RuleParams = Record<string, number>;

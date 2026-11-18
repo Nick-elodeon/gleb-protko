@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
@@ -26,6 +27,7 @@ export default async function Connections() {
   return (
     <div className="page-form space-y-5">
       <PageHeader title="Подключения" sub="Рекламные кабинеты. Токены вводит только владелец и только здесь." back={{ href: "/marketing", label: "Маркетинг" }} />
+      <Link href="/marketing/connections/tracking" className="card flex min-h-11 items-center justify-between p-4 font-semibold">Сайты и возврат конверсий (Meta CAPI, Google Data Manager)<span aria-hidden>→</span></Link>
       <MetaConnectionPanel
         today={new Date().toISOString().slice(0, 10)}
         credential={o.credential ? { id: o.credential.id, status: o.credential.status, health: o.credential.health, secretHint: o.credential.secretHint, scopes: o.credential.scopes, expiresAt: iso(o.credential.expiresAt), healthCheckedAt: iso(o.credential.healthCheckedAt), hasSecret: o.credential.hasSecret, unreadable: o.credential.unreadable } : null}

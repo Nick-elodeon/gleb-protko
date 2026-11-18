@@ -32,6 +32,8 @@ export const ACTIONS = [
   "marketing.view_all", "pool.read", "pool.write", "pool.ai_allow", "pool.consent",
   "ads.creative.read", "ads.propose", "ads.killswitch.set", "ads.killswitch.release", "ads.protect.configure", "ads.binding",
   "kw.write", "competitors.run", "competitors.read", "marketing.assistant.chat", "marketing.targets.read", "marketing.targets.write",
+  // M6 (MARKETING-PLAN G, §7 M6): tracking sites, conversion destinations, the outbound pause, marking leads / calls.
+  "tracking.manage", "conversions.manage", "conversions.pause", "tracking.mark",
   ...NAV_ITEMS.map((n) => `nav.${n}` as const),
 ] as const;
 export type Action = (typeof ACTIONS)[number];
@@ -137,6 +139,14 @@ export const MATRIX: Record<Action, Record<Role, Rule>> = {
   /** M5: the feed and the list of competitors; the SMM sees them without money (provider costs and CPC stay hidden). */
   "competitors.read": { owner: true, manager: true, staff: smm, viewer: false },
   "marketing.assistant.chat": { owner: true, manager: true, staff: smm, viewer: false },
+  /** M6: tracking sites (site key, origins, on/off). Owner only: switching collection on follows the legal package. */
+  "tracking.manage": { owner: true, manager: false, staff: false, viewer: false },
+  /** M6: conversion destinations (dataset / account, token), test → live, resuming the outbound conversions. Owner with a fresh step-up. */
+  "conversions.manage": { owner: (s) => stepUp(s), manager: false, staff: false, viewer: false },
+  /** M6: «пауза всех исходящих конверсий» — the safe direction: the owner and managers. */
+  "conversions.pause": { owner: true, manager: true, staff: false, viewer: false },
+  /** M6: mark a lead (source, spam), record a call. Business-scoped. */
+  "tracking.mark": { owner: true, manager: true, staff: false, viewer: false },
   /** Goals and unit-economics assumptions of a business (money): the owner and managers read, the owner writes. */
   "marketing.targets.read": { owner: true, manager: true, staff: false, viewer: false },
   "marketing.targets.write": { owner: true, manager: false, staff: false, viewer: false },
@@ -156,7 +166,7 @@ export const MATRIX: Record<Action, Record<Role, Rule>> = {
 };
 
 /** Actions where the resource's business must be one of the user's businesses. Global ones skip the check. */
-const GLOBAL = new Set<Action>(["rule.level.change", "automation.pause", "ai.settings", "integration.manage", "user.manage", "role.change", "marketing.view_all"]);
+const GLOBAL = new Set<Action>(["rule.level.change", "automation.pause", "ai.settings", "integration.manage", "user.manage", "role.change", "marketing.view_all", "tracking.manage", "conversions.manage", "conversions.pause"]);
 
 /**
  * Critic P0-2: a marketing object that explicitly belongs to no business (`business: null` — «Не распределено», a shared

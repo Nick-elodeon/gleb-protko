@@ -81,6 +81,17 @@ export type SettingsMap = {
   "pool.ai": { describePeopleless: boolean };
   /** M1-6 (A.1.3): the bot of materials. `defaultBusiness`: ask every time (buttons) | a business; `peopleDefault`: what «Люди» is when nobody answers. */
   "pool.bot": { defaultBusiness: "ask" | "polar" | "homestory"; peopleDefault: "unknown" };
+  /**
+   * M6 (MARKETING-PLAN G, `08`, `11` §4.3): attribution and conversion return. `conversionsPaused` — the emergency switch «пауза всех исходящих
+   * конверсий» (deliveries wait, nothing is lost); lookbacks of the last paid touch; `leadHoldMinutes` — anti-spam hold of a lead before CAPI /
+   * Data Manager (`13` P1-19); `callNumbers` — static numbers per source (owner's decision); retention in days / months (`11` §9.2 п.5).
+   */
+  tracking: {
+    conversionsPaused: boolean; pausedBy: string | null; pausedAt: string | null;
+    lookbackPolar: number; lookbackHomestory: number; leadHoldMinutes: number;
+    callNumbers: { label: string; source: string; business: "polar" | "homestory" }[];
+    retention: { ipDays: number; touchMonths: number; conversionMonths: number; callMonths: number };
+  };
 };
 
 export type SettingKey = keyof SettingsMap;
@@ -145,6 +156,10 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
   "content.trend_sources": {},
   "pool.ai": { describePeopleless: false },
   "pool.bot": { defaultBusiness: "ask", peopleDefault: "unknown" },
+  tracking: {
+    conversionsPaused: false, pausedBy: null, pausedAt: null, lookbackPolar: 14, lookbackHomestory: 60, leadHoldMinutes: 60, callNumbers: [],
+    retention: { ipDays: 7, touchMonths: 13, conversionMonths: 24, callMonths: 13 },
+  },
   rules: {
     new_lead: { enabled: true, offsetMin: 15, text: "Ответить на новую заявку" },
     measure_reminder: { enabled: true, offsetMin: -24 * 60, text: "Напомнить о замере: {имя}, {дата}" },

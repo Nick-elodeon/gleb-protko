@@ -106,15 +106,31 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   // ---- M4 «Защита бюджета». OFF: `ads.protection` (screen, hourly sync, sweep, alerts) above; the public click log endpoint separately.
   /** `POST /api/t/hit`: server log of landing visits (gclid/UTM/path/time; IP only after the signed LIA). */
   "ads.site_hits": false,
+  // ---- M6 «Сквозная аналитика» (MARKETING-PLAN G, §7 M6). ALL OFF: nothing is collected on sites and nothing leaves for Meta / Google until
+  // the owner (after the legal package, §6.6) switches it on. On top of the flags every site and every destination has its own switch / mode.
+  /** /api/t/intent and /api/t/lead accept data from active `tracking_sites` (GP Track tag). */
+  "tracking.sites": false,
+  /** Conversions to Meta CAPI (destination mode test → live, owner + step-up). */
+  "conversions.meta": false,
+  /** Conversions to Google Data Manager `events:ingest` (validateOnly → live, owner + step-up). */
+  "conversions.google": false,
+  /** «Сквозная воронка» `/ads/funnel`: price of every step, «Без привязки», three numbers, reconciliation. */
+  "ads.attribution": false,
+  /** Marketing chat with read-only tools (`marketing_chat`). */
+  "marketing.chat": false,
+  /** Studio «для объявления»: ad copy drafts, never sent to a cabinet. */
+  "content.ad_drafts": false,
 };
 
 /** Marketing v2 flags (M0-3) — for the owner's switch list and tests. `marketing.v2` is the only one ON by default. */
 export const MARKETING_FLAGS = ["marketing.v2", "marketing.pool", "marketing.assistant"] as const;
-export const ADS_FLAGS = ["ads.meta", "ads.google", "ads.keywords", "ads.competitors", "ads.protection", "ads.funnel", "ads.smm_creative"] as const;
+export const ADS_FLAGS = ["ads.meta", "ads.google", "ads.keywords", "ads.competitors", "ads.protection", "ads.funnel", "ads.smm_creative", "ads.attribution"] as const;
 /** M3 flags (all off by default). */
 export const ADS_ACTION_FLAGS = ["ads.actions", "ads.actions.google", "marketing.ai_explain", "marketing.weekly", "ads.creatives"] as const;
 /** M4 flags (all off by default). */
 export const PROTECT_FLAGS = ["ads.protection", "ads.site_hits"] as const;
+/** M6 flags (all off by default). */
+export const TRACKING_FLAGS = ["tracking.sites", "conversions.meta", "conversions.google", "ads.attribution", "marketing.chat", "content.ad_drafts"] as const;
 
 /** Wave 5 «messaging agents» flags — for the owner's switch list and tests. */
 export const MESSAGING_FLAGS = ["ai.inbound_triage", "ai.quote_drafter", "ai.measure_parser", "ai.thread_summary", "ai.profile_extractor"] as const;

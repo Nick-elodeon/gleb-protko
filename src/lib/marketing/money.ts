@@ -112,11 +112,15 @@ async function otherMarketingExpenses(business: Business, from: string, to: stri
 }
 
 /**
- * Where the conversions went. There is no conversion log in the base yet (the sender of conversions to the ad cabinets is a later package),
- * so the share is «ещё не подключено» and no number is invented. When the log lands, count its `skipped_consent` rows here.
+ * Where the conversions went (M6: the journal `conversion_deliveries`). Until a destination has sent anything the share is «ещё не
+ * подключено» and no number is invented; `skipped_consent` is shown apart and is not a failure (`13` P2-18).
  */
-export async function consentShare(_business: Business, _from: string, _to: string): Promise<ConsentShare> {
-  return { state: "not_connected", total: 0, skipped: 0, share: null, text: "Отправка конверсий в рекламные кабинеты ещё не подключена. Когда она заработает, здесь появится доля заявок, которые не отправлены из-за отсутствия согласия." };
+export async function consentShare(business: Business, from: string, to: string): Promise<ConsentShare> {
+  const { consentShare: journal } = await import("../tracking/funnel");
+  const j = await journal(business, from, to);
+  if (!j.deliveries) return { state: "not_connected", total: 0, skipped: 0, share: null, text: "Отправка конверсий в рекламные кабинеты ещё не подключена (или за период ничего не отправлялось). Когда она заработает, здесь появится доля заявок, которые не отправлены из-за отсутствия согласия." };
+  const pct = Math.round((j.share ?? 0) * 100);
+  return { state: "ok", total: j.deliveries, skipped: j.skipped, share: j.share, text: `${pct} % конверсий не отправлены: человек не дал согласия на передачу данных. Это не ошибка: так работает закон.` };
 }
 
 /** Leads of the month by normalized source (first deal of a contact counts), with paid clients and revenue. */

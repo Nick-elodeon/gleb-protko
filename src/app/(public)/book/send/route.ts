@@ -9,6 +9,10 @@ import { normalizePhone } from "@/lib/crm/service";
 import { fmt } from "@/lib/format";
 import { emit } from "@/lib/mutate";
 import { BOOK_PARTS, BOOK_TEXT, BOOK_TEXT_VERSION } from "../text";
+import { captureFrom, hasSource } from "@/lib/tracking/capture";
+import { grantAdMatchingFromForm } from "@/lib/tracking/consent";
+import { recordTouch } from "@/lib/tracking/touch";
+import { resolveLead } from "@/lib/tracking/resolve";
 
 class Invalid extends Error {
   httpStatus = 400;
@@ -30,6 +34,9 @@ const post = publicPost({
     email: formOptional(z.string().trim().toLowerCase().email().max(120)),
     note: formOptional(z.string().trim().max(500)),
     consent: formBool.refine((x) => x === true, "Нужно согласие на обработку данных"),
+    // M0-6 / M6: the visit source (server-read from the /book URL) and the optional, unticked `ad_matching` consent
+    src: formOptional(z.string().max(1500)),
+    ad_matching: formBool.optional(),
   }),
   handle: async (tx, { data, ipHash, actor }) => {
     const phone = normalizePhone(data.phone ?? null);
@@ -63,6 +70,11 @@ const post = publicPost({
       description: [`Услуга: ${data.service}`, `Желаемое время: ${when}`, `Гостей: ${data.guests}`, `Связь: ${[phone, email].filter(Boolean).join(", ")}`, data.note ? `Пожелания: ${data.note}` : ""].filter(Boolean).join("\n"),
       data: { source: "book", form: "book" },
     }, actor);
+    // M6 (G.3): touch from the URL of /book + lead attribution; click ids are kept only with `ad_matching` (no banner here)
+    if (data.ad_matching) await grantAdMatchingFromForm(tx, contact.id, { ipHash }, actor);
+    const src = captureFrom(new URLSearchParams(data.src ?? ""), { landing: "/book" });
+    if (hasSource(src)) await recordTouch(tx, { business: "polar", kind: "book", source: src, consent: {}, contactId: contact.id, keepClickIds: Boolean(data.ad_matching), dedupeKey: `book:${refKey}` });
+    await resolveLead(tx, { business: "polar", contactId: contact.id, leadKind: "book", sourceRef: `book:${refKey}`, leadAt: new Date() });
     await emit(tx, "booking.requested", { data: { contactId: contact.id, taskId: task.id }, entity: { type: "contact", id: contact.id }, business: "polar", actor, dedupeKey: `booking.requested:${refKey}` });
     return { entity: { type: "contact", id: contact.id } };
   },

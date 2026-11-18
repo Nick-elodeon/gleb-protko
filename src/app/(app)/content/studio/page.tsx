@@ -12,6 +12,8 @@ import { brandReadinessOf } from "@/lib/content/carousel/brand";
 import { isGeminiImageReady } from "@/lib/content/carousel/images";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
+import { AdDraftPanel } from "./ad-draft-panel";
+import { listAdDrafts } from "@/lib/marketing/ad-drafts";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +54,11 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
       return [b, { ready: r.ready, done: r.done, required: r.required, missing: r.items.filter((i) => i.required && !i.done).map((i) => i.label) }] as const;
     }))),
   } : null;
+  // M6-8: «Для объявления» (flag `content.ad_drafts`): ad copy drafts of the user's businesses; never sent to a cabinet
+  const adBiz = session ? session.businesses.filter((b) => can(session, "content.write", { business: b, type: "post" })) : [];
+  const adDrafts = flags["content.ad_drafts"] && session && adBiz.length ? await listAdDrafts(session, adBiz) : [];
+  const adPosts = flags["content.ad_drafts"] && adBiz.length ? await db().select({ id: schema.posts.id, business: schema.posts.business, brief: schema.posts.brief, caption: schema.posts.caption })
+    .from(schema.posts).where(inArray(schema.posts.business, adBiz)).orderBy(desc(schema.posts.createdAt)).limit(20) : [];
   return (
     <div className="space-y-5">
       <p className="text-sm text-muted">Фото, видео и голосовые из Telegram и с сайта. Выберите материалы, формат и бриф: {ai ? "AI соберёт пост и пришлёт на согласование." : "пост создастся черновиком, текст и кадры вы заполните сами."}</p>
@@ -65,6 +72,10 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         ideas={ideas.map((i) => ({ id: i.id, title: i.title, format: i.format, hook: i.hook, cta: i.cta, pillar: i.pillar }))}
         initialIdea={idea ? { id: idea.id, title: idea.title, format: idea.format, hook: idea.hook, cta: idea.cta, pillar: idea.pillar } : null}
       />
+      {flags["content.ad_drafts"] && adBiz.length > 0 && (
+        <AdDraftPanel posts={adPosts.map((p) => ({ id: p.id, business: p.business, title: (p.brief || p.caption || "Без текста").slice(0, 60) }))}
+          drafts={adDrafts.map((d) => ({ id: d.id, business: d.business, platform: d.platform, headline: d.headline, primaryText: d.primaryText, cta: d.cta, landingUrl: d.landingUrl, campaignName: d.campaignName, status: d.status, lint: d.lint as never }))} />
+      )}
     </div>
   );
 }

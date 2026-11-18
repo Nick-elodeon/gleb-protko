@@ -101,6 +101,10 @@ const schema = z.object({
   EMAIL_FROM_HOMESTORY: z.string().optional(),
   /** Secret path segment for inbound email + Altegio webhooks (/api/webhooks/<provider>?key=...). */
   WEBHOOK_KEY: z.string().optional(),
+  /** M6-2: the `Authorization: Bearer` token Altegio sends with its webhooks (when set it is checked in addition to `?key=`). */
+  ALTEGIO_WEBHOOK_TOKEN: z.string().optional(),
+  /** M6-1 (critic P1-19): Cloudflare Turnstile secret for /api/t/lead; without it — honeypot + fill time + rate limits only. */
+  TURNSTILE_SECRET_KEY: z.string().optional(),
   META_ADS_ACCOUNT_ID_HOMESTORY: z.string().optional(),
   /** Facebook page id of HomeStory: lead-form leads from this page go to HomeStory, others to Polar. */
   META_PAGE_ID_HOMESTORY: z.string().optional(),

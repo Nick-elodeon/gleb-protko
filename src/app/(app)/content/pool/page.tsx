@@ -9,6 +9,7 @@ import { MarketingHeader } from "@/components/marketing/header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { env } from "@/lib/env";
 import { PoolGrid } from "./pool-grid";
+import { PoolUploadPanel } from "./upload-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +40,7 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
   const botName = env().TELEGRAM_BOT_USERNAME;
   return (
     <div className="page-wide">
-      <MarketingHeader title="Материалы" sub="Фото, видео, голос и заметки приходят из Telegram-бота. Загрузки на сайте нет." ms={ms} />
+      <MarketingHeader title="Материалы" sub="Фото, видео, голос и заметки приходят из Telegram-бота; с компьютера и телефона можно загрузить здесь (запасной путь)." ms={ms} />
       <nav className="mb-4 flex gap-1 overflow-x-auto" aria-label="Разделы материалов">
         {TABS.map(([k, label]) => (
           <Link key={k} href={href(k)} aria-current={tab === k ? "page" : undefined}
@@ -48,6 +49,7 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
           </Link>
         ))}
       </nav>
+      {canWrite && ms.biz.length > 0 && <PoolUploadPanel businesses={ms.biz} initial={ms.biz.length === 1 ? ms.biz[0] : null} />}
       {bot ? (
         <div className="card space-y-2 p-4 text-sm">
           {bot.mode === "cloud" ? (

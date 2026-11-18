@@ -42,6 +42,11 @@ const schema = z.object({
   /** Public base URL of the bucket (Instagram must download media from a public URL). */
   S3_PUBLIC_BASE_URL: z.string().optional(),
 
+  /** Upload from the device into the pool (studio step 1, /content/pool): the size limits by kind, in MB. Photos are processed in memory (≤ 50). */
+  POOL_UPLOAD_MAX_VIDEO_MB: z.coerce.number().int().min(1).max(5000).default(2048),
+  POOL_UPLOAD_MAX_PHOTO_MB: z.coerce.number().int().min(1).max(50).default(50),
+  POOL_UPLOAD_MAX_AUDIO_MB: z.coerce.number().int().min(1).max(500).default(200),
+
   // Telegram
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_WEBHOOK_SECRET: z.string().optional(),

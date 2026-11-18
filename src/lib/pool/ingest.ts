@@ -29,8 +29,10 @@ import { BUFFER_DOWNLOAD_LIMIT } from "../telegram";
 import { assertKind, sniffFile } from "./sniff";
 
 export type IngestMaterialInput = {
-  /** Telegram `file_unique_id`. */
-  externalId: string;
+  /** Telegram `file_unique_id`; absent for a file uploaded from the device (duplicates then go by SHA-256 only). */
+  externalId?: string | null;
+  /** Where the file came from (default `telegram`; `web` = upload from the device, M1 fix). */
+  source?: "telegram" | "web";
   sourceFileId?: string | null;
   /** The file on this machine and what is known about it (hashed while it was fetched). */
   filePath: string;
@@ -83,7 +85,8 @@ export async function findDuplicate(externalId: string, sha256?: string | null):
 }
 
 export async function ingestMaterial(input: IngestMaterialInput): Promise<IngestMaterialResult> {
-  const dupId = await existingByExternal(input.externalId, input.sourceFileId);
+  const source = input.source ?? "telegram";
+  const dupId = input.externalId ? await existingByExternal(input.externalId, input.sourceFileId) : null;
   if (dupId) return { status: "duplicate", materialId: dupId, reason: "file_unique_id" };
   const shaDup = await existingBySha(input.sha256);
   if (shaDup) return { status: "duplicate", materialId: shaDup, reason: "sha256" };
@@ -130,13 +133,13 @@ export async function ingestMaterial(input: IngestMaterialInput): Promise<Ingest
     const note = input.note?.trim() || null;
     const res = await withTx(async (tx) => {
       const [a] = await tx.insert(schema.assets).values({
-        kind, storageKey: key, mime, bytes: storedBytes, width, height, durationSec, source: "telegram", originalName: input.name,
+        kind, storageKey: key, mime, bytes: storedBytes, width, height, durationSec, source, originalName: input.name,
         createdBy: input.userId ?? null, visibility: "private", dataClass: "C2", sha256: input.sha256, thumbKey,
       }).returning();
       const [m] = await tx.insert(schema.materialItems).values({
         business: input.business ?? null, kind: MATERIAL_KIND[kind as keyof typeof MATERIAL_KIND] ?? "photo", assetId: a.id, note,
         sensitive: note ? textHasSpecialCategory(note) : false,
-        capturedAt: capturedAt ?? input.capturedAtFallback ?? new Date(), sourceKind: "telegram", orientation,
+        capturedAt: capturedAt ?? input.capturedAtFallback ?? new Date(), sourceKind: source, orientation,
         rights: input.rights ?? "own", authorKind: input.authorKind ?? "owner", authorLabel: input.authorLabel ?? null,
         ...(input.peopleState ? { peopleState: input.peopleState, peopleSource: "human" as const, peopleSetBy: input.userId ?? null, peopleSetAt: new Date() } : {}),
         createdBy: input.userId ?? null, ingestState: "done",
@@ -152,7 +155,7 @@ export async function ingestMaterial(input: IngestMaterialInput): Promise<Ingest
         }
       }
       await refreshReadiness(tx, [m.id]);
-      await mutate(tx, { entityType: "material", entityId: m.id, action: "create", actor: userActor(input.userId), changes: { source: [null, "telegram"], kind: [null, kind] } });
+      await mutate(tx, { entityType: "material", entityId: m.id, action: "create", actor: userActor(input.userId), changes: { source: [null, source], kind: [null, kind] } });
       return { materialId: m.id, assetId: a.id };
     });
     return { status: "created", ...res, kind: MATERIAL_KIND[kind as keyof typeof MATERIAL_KIND] ?? "photo", key, bytes: storedBytes, verified, heic, durationSec };

@@ -1,11 +1,12 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { Icon } from "@/components/ui";
 import { NotConnected } from "@/components/ui/not-connected";
 import { fmtDateTime } from "@/components/ui/datetime";
 import { api, errorMessage } from "@/lib/api-client";
+import { PoolUploader, type Uploaded } from "@/components/marketing/pool-uploader";
 import { CarouselForm, type Preset } from "./carousel-form";
 
 /** `thumb` — small private preview of a pool material (/api/pool/…/thumb); `src` — full view (pool preview or public file). */
@@ -28,35 +29,17 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
   const [language, setLanguage] = useState<"lv" | "ru" | "en">("lv");
   const [brief, setBrief] = useState(initialIdea ? `${initialIdea.title}. Хук: ${initialIdea.hook}. Призыв: ${initialIdea.cta}` : "");
   const [ideaId, setIdeaId] = useState<string | null>(initialIdea?.id ?? null);
-  const [uploading, setUploading] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [drag, setDrag] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
 
   const selectedAssets = useMemo(() => selected.map((id) => assets.find((a) => a.id === id)).filter(Boolean) as A[], [selected, assets]);
   const needsVideo = format === "reel" && !selectedAssets.some((a) => a.kind === "video");
 
-  async function upload(files: FileList | File[]) {
-    const list = Array.from(files);
-    if (!list.length) return;
-    setError(null); setUploading((n) => n + list.length);
-    for (const f of list) {
-      const fd = new FormData();
-      fd.append("files", f);
-      fd.append("business", business);
-      const r = await fetch("/api/assets", { method: "POST", body: fd });
-      const j = await r.json().catch(() => ({}));
-      setUploading((n) => n - 1);
-      if (!r.ok) { setError(j.error ?? `Не удалось загрузить ${f.name}`); continue; }
-      for (const a of j.assets as { id: string; kind: A["kind"] }[]) {
-        const key = ""; // filled after refresh; preview via object URL meanwhile
-        const preview: A = { id: a.id, kind: a.kind, key, description: null, transcript: null, durationSec: null, source: "web", createdAt: new Date().toISOString() };
-        (preview as A & { local?: string }).local = URL.createObjectURL(f);
-        setAssets((prev) => [preview, ...prev]);
-        setSelected((prev) => [...prev, a.id]);
-      }
-    }
+  function uploaded(u: Uploaded) {
+    if (!u.assetId) return;
+    const id = u.assetId;
+    setAssets((prev) => (prev.some((x) => x.id === id) ? prev : [{ id, kind: u.kind === "video" ? "video" : u.kind === "voice" ? "audio" : "image", key: "", thumb: u.kind === "voice" ? null : `/api/pool/${u.materialId}/thumb`, src: u.local, description: null, transcript: null, durationSec: null, source: "web", createdAt: new Date().toISOString() } as A, ...prev]));
+    setSelected((prev) => (prev.includes(id) ? prev : [...prev, id]));
     router.refresh();
   }
 
@@ -74,14 +57,15 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
       <div className="space-y-4">
-        {/* M1-6: materials arrive only through the Telegram bot (owner's decision): no upload button here. */}
+        {/* M1 fix: the bot is the main intake, the upload from the device is the reserve path (video > 20 MB without an own Bot API server). */}
+        <PoolUploader business={business} businesses={["polar", "homestory"]} onBusiness={setBusiness} onUploaded={uploaded} />
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white px-4 py-3 text-sm">
-          <span className="text-muted">Материалы приходят из Telegram-бота. Фото лучше слать «как файл»; видео до 2 ГБ, если подключён свой Bot API сервер.</span>
+          <span className="text-muted">Основной путь — Telegram-бот (фото лучше «как файл»; видео до 2 ГБ с собственным Bot API сервером).</span>
           <a href="/content/pool" className="font-bold text-primary">Все материалы и согласия →</a>
         </div>
 
         {assets.length === 0 ? (
-          <div className="card p-8 text-center text-sm text-muted">Пока тихо. Пришли фото или видео боту в Telegram (альбом станет одной съёмкой) — они появятся здесь. Пока бот не привязан: Настройки → Профиль → «Привязать Telegram».</div>
+          <div className="card p-8 text-center text-sm text-muted">Пока тихо. Загрузите фото или видео выше либо пришлите их боту в Telegram (альбом станет одной съёмкой). Бот не привязан: Настройки → Профиль → «Привязать Telegram».</div>
         ) : (
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-5">
             {assets.filter((a) => a.kind !== "audio").map((a) => {
@@ -146,7 +130,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
           </div>
           <div className="text-xs text-muted">Выбрано материалов: <b className="text-ink">{selected.length}</b>{needsVideo && <span className="text-warn"> · для Reels выбери видео</span>}</div>
           {error && <p role="alert" className="text-sm font-semibold text-bad">{error}</p>}
-          <button disabled={busy || needsVideo || uploading > 0} onClick={create} className="btn-primary w-full">
+          <button disabled={busy || needsVideo} onClick={create} className="btn-primary w-full">
             {busy ? "Создаю…" : aiReady ? "Сгенерировать" : "Создать черновик вручную"}
           </button>
             </>

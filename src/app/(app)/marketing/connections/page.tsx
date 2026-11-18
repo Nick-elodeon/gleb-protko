@@ -14,6 +14,9 @@ import { currentAdLibrary } from "@/lib/competitors/adlibrary/api";
 import { googleConnectionOverview } from "@/lib/integrations/google/accounts";
 import { AccountModes } from "@/components/marketing/account-modes";
 import { db, schema } from "@/lib/db";
+import { env } from "@/lib/env";
+import { scriptStatus } from "@/lib/ads/google-script/ingest";
+import { GoogleScriptCard } from "@/components/marketing/google-script-card";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +25,7 @@ export default async function Connections() {
   const s = await getSession();
   if (!s) redirect("/login");
   if (!can(s, "integration.manage", {})) redirect("/marketing");
-  const [o, rules, g, accs, sv, al] = await Promise.all([connectionOverview(), listRules(), googleConnectionOverview(), db().select().from(schema.adAccounts), serpOverview(), currentAdLibrary()]);
+  const [o, rules, g, accs, sv, al, gs] = await Promise.all([connectionOverview(), listRules(), googleConnectionOverview(), db().select().from(schema.adAccounts), serpOverview(), currentAdLibrary(), scriptStatus()]);
   const iso = (d: Date | null) => (d ? d.toISOString() : null);
   return (
     <div className="page-form space-y-5">
@@ -40,6 +43,7 @@ export default async function Connections() {
         ops={{ used: g.ops.used, limit: g.ops.limit, pct: g.ops.pct, level: g.ops.level, tier: g.ops.tier }}
         accounts={g.accounts.map((a) => ({ externalId: a.externalId, name: a.name, currency: a.currency, timezone: a.timezone, status: a.status, lastError: a.lastError, choice: a.choice, needsRate: a.needsRate, campaigns: a.campaigns, moneyStored: a.moneyStored, syncedAt: iso(a.syncedAt), accessLevel: a.accessLevel ?? null, isManager: Boolean((a.meta as { manager?: boolean } | null)?.manager) }))}
       />
+      <GoogleScriptCard enabled={Boolean(env().GOOGLE_SCRIPT_INGEST_KEY?.trim())} now={new Date().toISOString()} accounts={gs.accounts} />
       {accs.length > 0 && <AccountModes actionsOn={s.features?.["ads.actions"] === true} accounts={accs.map((a) => ({ id: a.id, name: a.name, platform: a.platform, mode: a.mutationsMode, isTest: a.isTest }))} />}
       <CompetitorsConnectionPanel
         today={new Date().toISOString().slice(0, 10)}

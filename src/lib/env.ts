@@ -77,6 +77,8 @@ const schema = z.object({
 
   // Google Ads (M2): the credentials are NOT here (they are entered by the owner in the panel and stored encrypted); only the API version.
   GOOGLE_ADS_API_VERSION: z.string().default("v26"),
+  /** Shared secret of the token-less Google Ads Script feed (POST /api/ads/google/ingest): `openssl rand -hex 32`. Unset = the endpoint answers 404. */
+  GOOGLE_SCRIPT_INGEST_KEY: z.string().optional(),
 
   // Altegio (bookings)
   ALTEGIO_PARTNER_TOKEN: z.string().optional(),

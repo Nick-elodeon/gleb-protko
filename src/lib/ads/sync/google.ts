@@ -84,6 +84,8 @@ export async function runGoogleSync(job: GoogleJob, accountExternalId?: string, 
 async function runAccount(job: GoogleJob, a: AdAccount, opts: GoogleSyncOpts): Promise<AccountResult> {
   const now = opts.now ?? new Date();
   const res = (r: Partial<AccountResult>): AccountResult => ({ account: a.externalId, job: job as AccountResult["job"], ok: true, ...r });
+  // a cabinet fed by the Google Ads Script (`google-script/ingest.ts`) has no credential and nothing to pull: not an error
+  if ((a.meta as { mode?: string } | null)?.mode === "script" && !a.credentialId) return res({ skipped: "script_mode" });
   if (!a.credentialId) return res({ ok: false, skipped: "no_credential" });
   const [cred] = await db().select().from(schema.integrationCredentials).where(eq(schema.integrationCredentials.id, a.credentialId));
   if (!cred || cred.status !== "active") return res({ ok: false, skipped: "credential_not_active" });

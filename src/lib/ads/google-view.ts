@@ -28,15 +28,18 @@ const statsScope = (scope: AdsScope) => or(scope.biz.length ? inArray(S().busine
 
 // ------------------------------------------------------------------ connection strip (item 1)
 export type GoogleConnection = {
-  state: "connected" | "broken" | "none";
+  state: "connected" | "broken" | "none" | "script";
   /** Access level of the Cloud project as found at connection: production works, test means no real data. */
   accessLevel: "production" | "test" | null;
   tier: string;
   ops: OpsState;
-  accounts: { name: string; externalId: string; currency: string; timezone: string; syncedAt: Date | null; choice: string; lastError: string | null; accessLevel: string | null }[];
+  accounts: { name: string; externalId: string; currency: string; timezone: string; syncedAt: Date | null; choice: string; lastError: string | null; accessLevel: string | null; scriptAt: Date | null }[];
   autoApply: { on: boolean; types: string[]; checkedAt: string | null } | null;
   lastDay: string | null;
 };
+
+/** Time of the last accepted ingest of the Google Ads Script feed (null: not a script cabinet or nothing received yet). */
+const scriptAtOf = (a: { meta: unknown }): Date | null => { const m = a.meta as { mode?: string; lastIngestAt?: string } | null; return m?.mode === "script" && m.lastIngestAt ? new Date(m.lastIngestAt) : null; };
 
 export async function loadGoogleConnection(scope: AdsScope, isOwner: boolean): Promise<GoogleConnection> {
   const [cred] = await db().select({ status: schema.integrationCredentials.status, meta: schema.integrationCredentials.meta }).from(schema.integrationCredentials)
@@ -48,8 +51,8 @@ export async function loadGoogleConnection(scope: AdsScope, isOwner: boolean): P
   const ops = await googleOpsState();
   const level = mine.some((a) => a.accessLevel === "test") ? "test" : mine.length ? "production" : null;
   return {
-    state: !cred ? "none" : cred.status === "active" ? "connected" : "broken", accessLevel: level, tier: ops.tier, ops,
-    accounts: mine.map((a) => ({ name: a.name, externalId: a.externalId, currency: a.currency, timezone: a.timezone, syncedAt: a.syncedAt, choice: a.defaultBusiness ?? "prefix", lastError: isOwner ? a.lastError : null, accessLevel: a.accessLevel ?? null })),
+    state: !cred ? (mine.some((a) => (a.meta as { mode?: string } | null)?.mode === "script") ? "script" : "none") : cred.status === "active" ? "connected" : "broken", accessLevel: level, tier: ops.tier, ops,
+    accounts: mine.map((a) => ({ name: a.name, externalId: a.externalId, currency: a.currency, timezone: a.timezone, syncedAt: a.syncedAt, choice: a.defaultBusiness ?? "prefix", lastError: isOwner ? a.lastError : null, accessLevel: a.accessLevel ?? null, scriptAt: scriptAtOf(a) })),
     autoApply: auto ? { on: true, types: auto.types ?? [], checkedAt: auto.checkedAt ?? null } : null, lastDay: last?.d ?? null,
   };
 }

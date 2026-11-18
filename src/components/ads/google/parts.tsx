@@ -2,6 +2,7 @@ import Link from "next/link";
 import clsx from "clsx";
 import type { ReactNode } from "react";
 import { META_PERIODS, PERIOD_LABEL, type MetaPeriod } from "@/lib/ads/meta-view";
+import { scriptFreshness, STALE_HOURS } from "@/lib/ads/google-script/payload";
 import { GOOGLE_VIEWS, GOOGLE_VIEW_LABEL, type GoogleConnection, type GoogleView } from "@/lib/ads/google-view";
 import { num } from "../meta/fmt";
 
@@ -58,7 +59,15 @@ export function GoogleConnectionStrip({ c, isOwner, now }: { c: GoogleConnection
   let tone = "border-line";
   if (c.state === "none") body = <>Google Ads не подключён. {isOwner ? <>{link("/marketing/connections", "Подключить")} · расход можно ввести вручную на «Обзоре».</> : "Подключает владелец; пока расход вводится вручную на «Обзоре»."}</>;
   else if (c.state === "broken") { tone = "border-bad/40 bg-bad/[0.05]"; body = <>Google Ads: доступ не работает, цифры не обновляются. {isOwner ? link("/marketing/connections", "Переподключить") : "Сообщите владельцу: нужно переподключить."}</>; }
-  else {
+  else if (c.state === "script") {
+    const accs = c.accounts.map((a) => `${a.name} (${a.externalId}, ${a.currency}, ${a.timezone})`).join("; ");
+    const last = c.accounts.map((a) => a.scriptAt).filter((d): d is Date => !!d).sort((a, b) => +new Date(b) - +new Date(a))[0] ?? null;
+    const f = scriptFreshness(last, now);
+    if (f.state !== "fresh") tone = "border-warn/40 bg-warn/[0.07]";
+    body = <>Google Ads через скрипт{accs ? ` · ${accs}` : ""} · получено {ago(last)}.{" "}
+      {f.state === "never" ? "Данных от скрипта ещё не было." : f.state === "stale" ? `Данные не приходили больше ${STALE_HOURS} ч: проверьте, что скрипт включён и расписание «каждый час» работает.` : "Данные за сегодня предварительные: Google уточняет их задним числом."}{" "}
+      {isOwner && link("/marketing/connections", "Настройка")}</>;
+  } else {
     const accs = c.accounts.map((a) => `${a.name} (${a.externalId}, ${a.currency}, ${a.timezone})`).join("; ");
     const syncedAt = c.accounts.map((a) => a.syncedAt).filter((d): d is Date => !!d).sort((a, b) => +new Date(b) - +new Date(a))[0] ?? null;
     body = <>Google Ads: подключено{accs ? ` · ${accs}` : ""} · обновлено {ago(syncedAt)}. Данные за сегодня предварительные: Google уточняет их задним числом.</>;
@@ -67,7 +76,7 @@ export function GoogleConnectionStrip({ c, isOwner, now }: { c: GoogleConnection
   return (
     <div className="mb-3 space-y-2">
       <p role="status" className={clsx("rounded-xl border px-3 py-2.5 text-sm text-ink-2", tone)}>{body}</p>
-      {c.state !== "none" && (
+      {c.state !== "none" && c.state !== "script" && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line px-3 py-2 text-xs text-ink-2">
           <span>Уровень доступа: <b>{c.accessLevel === "test" ? "тестовый (боевых данных нет)" : `рабочий, ${TIER[c.tier] ?? c.tier}`}</b></span>
           <span className="num">Операций за сутки: <b>{num(c.ops.used)} / {num(c.ops.limit)}</b> ({String(c.ops.pct).replace(".", ",")} %)</span>

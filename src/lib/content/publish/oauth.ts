@@ -23,8 +23,8 @@ const metaApp = () => ({ id: env().META_APP_ID, secret: env().META_APP_SECRET })
 export function oauthStatus(): Record<OAuthKind, { configured: boolean; reason: string | null }> {
   const m = metaApp(), t = threadsApp();
   return {
-    meta: m.id && m.secret ? { configured: true, reason: null } : { configured: false, reason: "Нужно создать приложение Meta и внести META_APP_ID и META_APP_SECRET в Railway Variables." },
-    threads: t.id && t.secret ? { configured: true, reason: null } : { configured: false, reason: "Нужно приложение Threads: THREADS_APP_ID и THREADS_APP_SECRET в Railway Variables." },
+    meta: m.id && m.secret ? { configured: true, reason: null } : { configured: false, reason: "Нужно создать приложение Meta и внести META_APP_ID и META_APP_SECRET в .env сервера." },
+    threads: t.id && t.secret ? { configured: true, reason: null } : { configured: false, reason: "Нужно приложение Threads: THREADS_APP_ID и THREADS_APP_SECRET в .env сервера." },
   };
 }
 export const redirectUri = () => `${env().APP_URL.replace(/\/$/, "")}/api/integrations/meta/callback`;
@@ -135,3 +135,48 @@ export async function revokeByMetaUser(metaUserId: string, reason: string): Prom
 }
 export const deletionStatusUrl = (code: string) => `${env().APP_URL.replace(/\/$/, "")}/api/integrations/meta/data-deletion?code=${code}`;
 export const appSecretForCallbacks = () => metaApp().secret ?? "";
+
+// ------------------------------------------------------------------ discovery through the Meta Ads system user token
+
+/**
+ * The system user token (saved in «Маркетинг → Подключения», never shown) already carries pages_* and instagram_* scopes. Its
+ * `me/accounts` lists the Pages assigned to that system user with their Page tokens (which do not expire) and the linked Instagram
+ * business accounts. Every found account is only STAGED (`pending`), exactly like the OAuth road; binding stays an owner action.
+ * No Facebook Login, no personal token: the connection survives a person leaving the business.
+ */
+export async function stageFromAdsToken(business: "polar" | "homestory", userId: string): Promise<OAuthResult & { note: string | null }> {
+  const { activeCredential, readSecret } = await import("@/lib/integrations/credentials");
+  const cred = await activeCredential("meta_ads");
+  if (!cred) throw new Error("Сначала подключите токен Meta в «Маркетинг → Подключения».");
+  const token = await readSecret(cred.id);
+  try {
+    const fb = graphBase("facebook");
+    const app = metaApp();
+    const inspector = app.id && app.secret ? `${app.id}|${app.secret}` : token;
+    const dbg = await metaCall<{ data?: { scopes?: string[]; user_id?: string } }>(fb, "GET", "debug_token", { input_token: token }, inspector);
+    const granted = dbg.data?.scopes ?? [];
+    const pages = await metaCall<{ data?: { id: string; name: string; access_token?: string; tasks?: string[]; instagram_business_account?: { id: string; username?: string } }[] }>(
+      fb, "GET", "me/accounts", { fields: "id,name,access_token,tasks,instagram_business_account{id,username}", limit: 100 }, token);
+    const list = pages.data ?? [];
+    if (list.length === 0) {
+      return { staged: [], note: "Токен рекламы не видит ни одной Страницы. В Meta Business: Настройки компании → Системные пользователи → GP_ADS_READER → «Назначить ресурсы» → Страницы Polar и HomeStory (полный доступ), затем нажмите кнопку ещё раз." };
+    }
+    const out: OAuthResult["staged"] = [];
+    for (const p of list) {
+      if (!p.access_token) continue;
+      const canPost = !p.tasks || p.tasks.some((t) => t === "CREATE_CONTENT" || t === "MANAGE");
+      const pageScopes = canPost ? granted : granted.filter((s) => s !== "pages_manage_posts");
+      const row = await saveConnection({ business, channel: "facebook", externalId: p.id, username: p.name, token: p.access_token, expiresAt: null, scopes: pageScopes, metaUid: dbg.data?.user_id ?? null, connectedBy: userId }, userActor(userId));
+      out.push({ id: row.id, channel: "facebook", username: p.name, missing: PUBLISH_SCOPES.facebook.filter((s) => !pageScopes.includes(s)) });
+      if (p.instagram_business_account) {
+        const ig = p.instagram_business_account;
+        const igScopes = canPost ? granted : granted.filter((s) => s !== "instagram_content_publish");
+        const r = await saveConnection({ business, channel: "instagram", externalId: ig.id, username: ig.username ?? null, token: p.access_token, expiresAt: null, scopes: igScopes, metaUid: dbg.data?.user_id ?? null, connectedBy: userId }, userActor(userId));
+        out.push({ id: r.id, channel: "instagram", username: ig.username ?? null, missing: PUBLISH_SCOPES.instagram.filter((s) => !igScopes.includes(s)) });
+      }
+    }
+    return { staged: out, note: null };
+  } catch (e) {
+    throw new Error(redact(e instanceof Error ? e.message : "Не удалось прочитать Страницы", [token]).slice(0, 300));
+  }
+}

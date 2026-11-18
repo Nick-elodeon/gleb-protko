@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { assertCan } from "@/lib/auth/can";
-import { route } from "@/lib/http";
+import { route, panelUrl } from "@/lib/http";
 import { completeOAuth, OAUTH_NONCE_COOKIE, verifyState } from "@/lib/content/publish/oauth";
 
 /** Return from Meta: the state (signed, bound to this person and this browser) is checked before the code is used. */
@@ -9,7 +9,7 @@ export const GET = route(async (req: Request) => {
   const s = await requireSession("viewer");
   const url = new URL(req.url);
   const back = (q: string) => {
-    const r = NextResponse.redirect(new URL(`/settings/integrations?${q}`, req.url), 303);
+    const r = NextResponse.redirect(panelUrl(`/settings/integrations?${q}`, req), 303);
     r.cookies.set(OAUTH_NONCE_COOKIE, "", { path: "/api/integrations/meta", maxAge: 0 });
     return r;
   };

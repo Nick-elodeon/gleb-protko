@@ -3,7 +3,7 @@ import { StepUpRequired } from "@/lib/auth/totp";
 import { assertDataManager } from "@/lib/data/wizard";
 import { buildClientExport } from "@/lib/data/export";
 import { updateDataRequest } from "@/lib/data/requests";
-import { route, uuidParam } from "@/lib/http";
+import { route, uuidParam , panelUrl } from "@/lib/http";
 import { emit, userActor, withTx } from "@/lib/mutate";
 import { db, schema } from "@/lib/db";
 import { eq } from "drizzle-orm";
@@ -26,7 +26,7 @@ export const GET = route(async (req: Request, { params }: Ctx) => {
   try {
     built = await buildClientExport(s, contactId, { withoutHealth });
   } catch (e) {
-    if (e instanceof StepUpRequired) return Response.redirect(new URL(`/settings/step-up?next=${encodeURIComponent(`${url.pathname}${url.search}`)}`, req.url), 303);
+    if (e instanceof StepUpRequired) return Response.redirect(panelUrl(`/settings/step-up?next=${encodeURIComponent(`${url.pathname}${url.search}`)}`, req), 303);
     throw e;
   }
   if (requestId) {

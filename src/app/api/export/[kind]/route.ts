@@ -1,7 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import { requireSession, HttpError } from "@/lib/auth";
 import { stepUpSatisfied } from "@/lib/auth/totp";
-import { route } from "@/lib/http";
+import { route , panelUrl } from "@/lib/http";
 import { db, schema } from "@/lib/db";
 import { toCsv, type CsvCell } from "@/lib/csv";
 import { ymd, TZ } from "@/lib/time";
@@ -18,7 +18,7 @@ export const GET = route(async (req: Request, { params }: Ctx) => {
   const { kind } = await params;
   // Wave 4: with 2FA on, a data export needs a fresh code (step-up, 5 min) — the link goes through the code page.
   if (!(await stepUpSatisfied(s))) {
-    return Response.redirect(new URL(`/settings/step-up?next=${encodeURIComponent(`/api/export/${kind}`)}`, req.url), 303);
+    return Response.redirect(panelUrl(`/settings/step-up?next=${encodeURIComponent(`/api/export/${kind}`)}`, req), 303);
   }
   let headers: string[], rows: CsvCell[][];
   if (kind === "contacts") {

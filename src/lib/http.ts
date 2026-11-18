@@ -109,3 +109,16 @@ export function uuidParam(v: string | null | undefined, what = "Идентифи
   if (!isUuid(v)) throw new HttpError(400, `Неверная ссылка (${what.toLowerCase()}). Вернитесь на список и откройте запись заново.`);
   return v;
 }
+
+/**
+ * Absolute URL of a panel path for a redirect. Behind Caddy the standalone Next server sees itself as `localhost:3000`, so
+ * `new URL(path, req.url)` sent people to localhost. The public APP_URL wins when it is a real address; otherwise the request's own.
+ */
+export function panelUrl(path: string, req: Request): URL {
+  const app = (process.env.APP_URL ?? "").replace(/\/$/, "");
+  const usable = /^https?:\/\//.test(app) && !/localhost|127\.0\.0\.1|\[::1\]/.test(app);
+  if (usable) return new URL(path, app + "/");
+  const fwdHost = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+  if (fwdHost) return new URL(path, `${req.headers.get("x-forwarded-proto") ?? "https"}://${fwdHost}/`);
+  return new URL(path, req.url);
+}

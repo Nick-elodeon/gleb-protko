@@ -34,6 +34,14 @@ export function ConnectionsPanel({ items, canConnect, oauth, legacy, flash }: {
     toast.show({ text: j.error ?? "Не получилось", tone: "bad" });
   });
 
+  const discover = (stepUpCode?: string) => start(async () => {
+    const r = await fetch(`/api/content/connections/discover`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ business: biz, ...(stepUpCode ? { stepUpCode } : {}) }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) { toast.ok(j.message ?? "Готово"); setCode(null); setTotp(""); router.refresh(); return; }
+    if (r.status === 403 && j.stepUp) { setCode({ id: "discover", action: "discover" }); return; }
+    toast.show({ text: j.error ?? "Не получилось", tone: "bad" });
+  });
+
   const pendingRows = items.filter((i) => i.status === "pending");
   const rows = items.filter((i) => i.status !== "pending");
   return (
@@ -61,6 +69,10 @@ export function ConnectionsPanel({ items, canConnect, oauth, legacy, flash }: {
                 {!oauth[k].configured && <p id={`why-${k}`} className="text-[13px] text-muted">{oauth[k].reason}</p>}
               </div>
             ))}
+          </div>
+          <div className="space-y-1.5">
+            <button className="btn-ghost min-h-[44px] w-full sm:w-auto" disabled={pending} onClick={() => discover()}>Найти Страницы и Instagram по токену рекламы Meta</button>
+            <p className="text-[13px] text-muted">Без входа через Facebook: берётся токен системного пользователя из «Маркетинг → Подключения». Он не истекает и не зависит от личного аккаунта.</p>
           </div>
           <p className="text-[13px] text-muted">Токены хранятся только зашифрованными и никогда не показываются. Найденные аккаунты сначала ждут вашего решения, к какому бренду их привязать.</p>
         </section>
@@ -97,7 +109,7 @@ export function ConnectionsPanel({ items, canConnect, oauth, legacy, flash }: {
       </section>
 
       {code && (
-        <form className="card space-y-2 p-4" onSubmit={(e) => { e.preventDefault(); act(code.id, { action: code.action, ...(code.business ? { business: code.business } : {}), stepUpCode: totp.trim() }, "Готово"); }}>
+        <form className="card space-y-2 p-4" onSubmit={(e) => { e.preventDefault(); if (code.id === "discover") { discover(totp.trim()); return; } act(code.id, { action: code.action, ...(code.business ? { business: code.business } : {}), stepUpCode: totp.trim() }, "Готово"); }}>
           <p className="text-sm text-ink">Подтвердите действие кодом из приложения-аутентификатора.</p>
           <label className="block"><span className="label">Код</span><input autoFocus inputMode="numeric" autoComplete="one-time-code" className="input w-full max-w-[220px] tracking-[0.2em]" value={totp} onChange={(e) => setTotp(e.target.value)} maxLength={20} /></label>
           <div className="flex gap-2"><button className="btn-primary min-h-[44px]" disabled={pending || totp.trim().length < 6}>Подтвердить</button><button type="button" className="btn-ghost min-h-[44px]" onClick={() => setCode(null)}>Отмена</button></div>

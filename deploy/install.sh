@@ -37,6 +37,8 @@ if [[ ! -f .env ]]; then
   set_env TELEGRAM_WEBHOOK_SECRET "$(rnd 24)"
   set_env META_WEBHOOK_VERIFY_TOKEN "$(rnd 16)"
   set_env STORAGE_DRIVER "${STORAGE_DRIVER:-local}"
+  # Один сервер с постоянным диском: файлы лежат в docker-томе storage (см. src/lib/storage.ts). Для S3 задайте STORAGE_DRIVER=s3 и уберите это.
+  [[ "${STORAGE_DRIVER:-local}" == "local" ]] && set_env STORAGE_LOCAL_OK 1
   chmod 600 .env
   echo "  .env создан. Ключи сервисов впишите в него позже (nano .env) и запустите deploy/update.sh"
 else

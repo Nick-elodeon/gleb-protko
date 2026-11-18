@@ -21,7 +21,8 @@ import { MutationOutcomeUnknown, MutationRejected, type MutationOp, type ObjectS
 import { mutationGate } from "./arming";
 import { assertAdsMutable, AdsStopped } from "./killswitch";
 import { insertAction } from "./journal";
-import { isPaused, planAction, requestHashOf, requestKeyFor, stateMatches } from "./model";
+import { isPaused, planAction, stateMatches } from "./model";
+import { requestHashOf, requestKeyFor } from "./model-hash";
 import { accountByExternal, assertActionsEnabled, ctxFor, mutatorFor } from "./platform";
 import { recordIntentAfterOk } from "./intent";
 import { planInputs } from "./context";

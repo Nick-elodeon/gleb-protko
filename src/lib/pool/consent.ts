@@ -22,29 +22,16 @@ import { mutate, withTx, type Actor, type Tx, SYSTEM } from "../mutate";
 import { createTaskOnce } from "../crm/tasks";
 import { CONSENT_MONTHS, PAID_ADS_VERSION, REVOKE_SLA_WORKDAYS, RENEWAL_NOTICE_DAYS, SIGN_VERSION, type ConsentLang } from "./consent-text";
 
+import { BLOCK_TEXT, type GateCode } from "./gate-text";
+export { BLOCK_TEXT };
+export type { GateCode };
 export type Purpose = "organic" | "paid_ads";
-export type GateCode =
-  | "on_hold" | "sensitive" | "rights" | "rights_paid" | "minors_ads" | "minors_no_guardian" | "people_unknown"
-  | "people_no_consent" | "people_no_personal_consent" | "people_missing_persons" | "source_deleted";
 export type GateOutcome = { ok: true } | { ok: false; code: GateCode; text: string };
 
 export type GateMaterialLike = Pick<MaterialItem, "kind" | "state" | "holdReason" | "deletedAt" | "sensitive" | "minorsPossible" | "peopleState"
   | "rights" | "rightsUntil" | "rightsConfirmedAt" | "sourceState">;
 export type ConsentLike = Pick<MaterialConsent, "scope" | "basis" | "contactId" | "guardian" | "validUntil" | "revokedAt">;
 
-export const BLOCK_TEXT: Record<GateCode, string> = {
-  on_hold: "Материал на удержании или в корзине.",
-  sensitive: "В подписи или заметке данные о здоровье: нужна ручная проверка.",
-  rights: "Права на материал не подтверждены (пересланное или неизвестный источник): подтвердите права.",
-  rights_paid: "Для рекламы нужны свои материалы, фото из стока с лицензией или с разрешением клиента.",
-  minors_ads: "Возможно, на фото ребёнок: реклама и ИИ запрещены.",
-  minors_no_guardian: "Возможно, на фото ребёнок: публикация только с письменным согласием родителя.",
-  people_unknown: "Не отмечено, есть ли на фото люди: отметьте «без людей» или «есть люди».",
-  people_no_consent: "На фото люди, а съёмка не отмечена как «люди согласны».",
-  people_no_personal_consent: "Для рекламы нужно согласие каждого человека в кадре (персональная ссылка). Быстрой отметки съёмки для рекламы недостаточно.",
-  people_missing_persons: "Не все приглашённые дали согласие на рекламу.",
-  source_deleted: "Файл удалён у источника, копии нет.",
-};
 
 const block = (code: GateCode): GateOutcome => ({ ok: false, code, text: BLOCK_TEXT[code] });
 const validNow = (c: ConsentLike, now: Date) => !c.revokedAt && c.validUntil.getTime() > now.getTime();

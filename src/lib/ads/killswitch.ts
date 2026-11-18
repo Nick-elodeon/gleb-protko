@@ -143,7 +143,7 @@ export async function releaseAndResume(by: { userId: string; name?: string | nul
   if (objectIds.length) {
     const { insertAction } = await import("./actions/journal");
     const { executeAction } = await import("./actions/executor");
-    const { requestKeyFor, requestHashOf } = await import("./actions/model");
+    const { requestKeyFor, requestHashOf } = await import("./actions/model-hash");
     const objs = await db().select().from(O).where(inArray(O.id, objectIds));
     for (const o of objs) {
       if (!/PAUSED/i.test(o.status ?? "")) { results[o.id] = { status: "skipped", message: "Уже работает." }; continue; }

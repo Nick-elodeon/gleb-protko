@@ -153,7 +153,7 @@ export async function runIpExclude(ap: Approval): Promise<void> {
   const rows = await db().select().from(X).where(inArray(X.id, ids));
   const { insertAction } = await import("../actions/journal");
   const { executeAction } = await import("../actions/executor");
-  const { requestKeyFor, requestHashOf } = await import("../actions/model");
+  const { requestKeyFor, requestHashOf } = await import("../actions/model-hash");
   const failed: string[] = [];
   for (const x of rows) {
     const remove = p.op === "remove";

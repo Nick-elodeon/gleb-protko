@@ -13,16 +13,8 @@ import type { Tx } from "@/lib/mutate";
 type NewAction = typeof schema.adsActions.$inferInsert;
 
 /** JSON with sorted keys (the same object always gives the same text). */
-export function canonical(v: unknown): string {
-  if (v === null || v === undefined) return "null";
-  if (v instanceof Date) return JSON.stringify(v.toISOString());
-  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
-  if (typeof v === "object") {
-    const o = v as Record<string, unknown>;
-    return `{${Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(",")}}`;
-  }
-  return JSON.stringify(v);
-}
+import { canonical } from "./canonical";
+export { canonical };
 
 /** The immutable part of a row. */
 export function chainBody(r: Pick<AdsAction, "id" | "business" | "platform" | "accountId" | "kind" | "targetLevel" | "targetExternalId" | "before" | "after" | "fingerprintBefore" | "requestKey" | "requestHash" | "approvalId" | "cardId" | "initiator" | "requestedBy" | "revertOf" | "isTest" | "model" | "promptVersion" | "createdAt">) {

@@ -5,9 +5,7 @@
  *     SUM of daily budgets (the owner sets it; without it no increase is possible), learning-reset warnings;
  *   - whether a re-read state already equals the wanted one (reconciler).
  */
-import { createHash } from "node:crypto";
 import type { AdsActionKind, AdsObjectState, ApprovalRisk } from "@/lib/db/schema";
-import { canonical } from "./journal";
 
 export const APPROVAL_KIND: Record<AdsActionKind, string> = {
   pause: "ads.pause", resume: "ads.resume", budget: "ads.budget", negative_add: "ads.negative", keyword_pause: "ads.keyword", revert: "ads.revert",
@@ -170,10 +168,6 @@ export function stateMatches(now: { status: string | null; budgetDailyCents: num
   return true;
 }
 
-/** Idempotency key of an action: the same decision (approval) or the same automatic return always gives the same key. */
-export const requestKeyFor = (origin: string, kind: AdsActionKind, platform: string, target: string, after: AdsObjectState) =>
-  `${origin}:${kind}:${platform}:${target}:${createHash("sha1").update(canonical(after)).digest("hex").slice(0, 12)}`;
-export const requestHashOf = (v: unknown) => createHash("sha256").update(canonical(v)).digest("hex");
 
 /** «€ в день / ≈ € в месяц» (BeforeAfter, M3-7). */
 export function perDayPerMonth(dailyCents: number): { day: string; month: string } {

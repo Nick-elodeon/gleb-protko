@@ -97,7 +97,8 @@ export async function proposePause(alert: AdsAlert, obj: AdsObject, hours: numbe
   const { deliverMany } = await import("@/lib/notify");
   const { assertActionsEnabled, accountByExternal } = await import("../actions/platform");
   const { mutationGate } = await import("../actions/arming");
-  const { planAction, requestKeyFor, requestHashOf } = await import("../actions/model");
+  const { planAction } = await import("../actions/model");
+    const { requestKeyFor, requestHashOf } = await import("../actions/model-hash");
   const { planInputs } = await import("../actions/context");
   const { previewOf } = await import("../actions/service");
   const { insertAction } = await import("../actions/journal");

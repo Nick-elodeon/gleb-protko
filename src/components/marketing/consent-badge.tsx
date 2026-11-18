@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { BLOCK_TEXT, type GateCode } from "@/lib/pool/consent";
+import { BLOCK_TEXT, type GateCode } from "@/lib/pool/gate-text";
 
 type Code = GateCode | "ok";
 /** Short Russian label for a gate result; the full text (`BLOCK_TEXT`) goes into the tooltip. */

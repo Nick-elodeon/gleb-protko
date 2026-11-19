@@ -10,7 +10,7 @@ read -rsp "Вставьте DATABASE_PUBLIC_URL из Railway (Postgres → Varia
 mkdir -p backups
 F="backups/railway-$(date +%Y%m%d-%H%M).sql.gz"
 echo "Копирую базу Railway…"
-docker run --rm -e RURL="$RURL" postgres:16 sh -c 'pg_dump --no-owner --no-acl "$RURL"' | gzip > "$F"
+docker run --rm -e RURL="$RURL" postgres:18 sh -c 'pg_dump --no-owner --no-acl "$RURL"' | grep -v '^SET transaction_timeout' | gzip > "$F"
 unset RURL
 echo "Дамп: $F ($(du -h "$F" | cut -f1))"
 docker compose exec -T db psql -U gp -d postgres -qc "drop database if exists railway_old" -c "create database railway_old"

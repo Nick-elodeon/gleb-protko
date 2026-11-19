@@ -38,7 +38,8 @@ export function EdlPanel({ ed }: { ed: Ed }) {
   const [goal, setGoal] = useState("");
   const [format, setFormat] = useState<keyof typeof FORMATS>((ed.proj.frame?.format && ed.proj.frame.format !== "source" ? ed.proj.frame.format : ed.brandStyle.frame.format === "source" ? "reel" : ed.brandStyle.frame.format) as keyof typeof FORMATS);
   const [frames, setFrames] = useState(true);
-  const [peopleFree, setPeopleFree] = useState(false);
+  // Personal CRM (owner 19.11): no people check — frames go to the model when «Показать ИИ кадры» is on.
+  const peopleFree = true;
   const [busy, setBusy] = useState<string | null>(null);
   const [res, setRes] = useState<Result | null>(null);
   const [draft, setDraft] = useState<Edl | null>(ed.proj.edl ?? null);
@@ -83,15 +84,12 @@ export function EdlPanel({ ed }: { ed: Ed }) {
             <select className="input !w-auto" value={format} onChange={(e) => setFormat(e.target.value as keyof typeof FORMATS)}>{Object.entries(FORMATS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={frames} onChange={(e) => setFrames(e.target.checked)} /> Показать ИИ кадры</label>
         </div>
-        {frames && (
-          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={peopleFree} onChange={(e) => setPeopleFree(e.target.checked)} data-testid="edl-people-free" />
-            <span>В кадрах нет людей и ничего о здоровье клиентов — кадры можно показать ИИ. <span className="text-muted">Без этой отметки ИИ монтирует только по речи. Кадры уходят маленькими (320 px), после ответа удаляются.</span></span></label>
-        )}
+        {frames && <p className="text-xs text-muted">Кадры уходят маленькими (320 px), после ответа удаляются.</p>}
         {!ed.file && frames && <p className="text-xs text-warn">Видеофайл не подключён на этом компьютере: кадры не отправятся.</p>}
         <button type="button" className="btn-primary min-h-[44px]" disabled={!ed.canWrite || Boolean(busy) || !ed.proj.words.length} onClick={() => void run()} data-testid="edl-run">{busy ?? "Смонтировать с ИИ"}</button>
         {!ed.proj.words.length && <p className="text-xs text-muted">Сначала нужна расшифровка (вкладка «Текст и вырезы»).</p>}
         {!ed.ai.planner && <p className="text-xs text-muted">Claude не подключён (Автопилот → ИИ и бюджет): будет черновик без ИИ.</p>}
-        {res && res.framesRefused > 0 && <p className="text-xs text-warn">Кадры не показаны ИИ: гейт пула не разрешил (проверьте «описывать ИИ фото без людей» для этого бизнеса).</p>}
+        {res && res.framesRefused > 0 && <p className="text-xs text-warn">Кадры не показаны ИИ: не прошли проверку (на кадрах особые данные или материал на удержании).</p>}
         {res?.issues?.length ? <ul className="text-xs text-warn">{res.issues.map((i, k) => <li key={k}>{i}</li>)}</ul> : null}
       </section>
 

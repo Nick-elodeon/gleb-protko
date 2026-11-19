@@ -45,7 +45,7 @@ export const HOMESTORY_BRAND: Omit<Brand, "updatedAt"> = {
   websiteUrl: "https://homestory-riga.com/ru/",
   id: 2,
   name: "HomeStory",
-  handle: "@homestory_riga",
+  handle: "@homestory.riga",
   bookingUrl: "https://homestory-riga.com/ru/",
   address: "Brīvības 148A-2, Rīga",
   colors: { bg: "#F3EFE7", ink: "#1F2A24", ice: "#DDE7DF", accent: "#3D6B52", muted: "#7A857D" },

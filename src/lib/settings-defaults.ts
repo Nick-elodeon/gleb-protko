@@ -154,7 +154,7 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
   sendingWindow: { fromHour: 9, toHour: 20 },
   "content.pillars": [],
   "content.trend_sources": {},
-  "pool.ai": { describePeopleless: false },
+  "pool.ai": { describePeopleless: true },
   "pool.bot": { defaultBusiness: "ask", peopleDefault: "unknown" },
   tracking: {
     conversionsPaused: false, pausedBy: null, pausedAt: null, lookbackPolar: 14, lookbackHomestory: 60, leadHoldMinutes: 60, callNumbers: [],

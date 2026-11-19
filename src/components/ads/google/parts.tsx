@@ -57,7 +57,8 @@ export function GoogleConnectionStrip({ c, isOwner, now }: { c: GoogleConnection
   const link = (to: string, label: string) => <Link href={to} className="font-semibold text-primary hover:underline">{label}</Link>;
   let body: ReactNode;
   let tone = "border-line";
-  if (c.state === "none") body = <>Google Ads не подключён. {isOwner ? <>{link("/marketing/connections", "Подключить")} · расход можно ввести вручную на «Обзоре».</> : "Подключает владелец; пока расход вводится вручную на «Обзоре»."}</>;
+  if (c.state === "none" && c.lastDay) body = <>Данные Google загружены из отчёта или скрипта (последний день {c.lastDay.slice(5).split("-").reverse().join(".")}). Кабинет напрямую не подключён: цифры обновляются, когда вы загружаете отчёт. {isOwner ? link("/marketing/connections", "Настройка") : null}</>;
+  else if (c.state === "none") body = <>Google Ads не подключён. {isOwner ? <>{link("/marketing/connections", "Подключить")} · расход можно ввести вручную на «Обзоре».</> : "Подключает владелец; пока расход вводится вручную на «Обзоре»."}</>;
   else if (c.state === "broken") { tone = "border-bad/40 bg-bad/[0.05]"; body = <>Google Ads: доступ не работает, цифры не обновляются. {isOwner ? link("/marketing/connections", "Переподключить") : "Сообщите владельцу: нужно переподключить."}</>; }
   else if (c.state === "script") {
     const accs = c.accounts.map((a) => `${a.name} (${a.externalId}, ${a.currency}, ${a.timezone})`).join("; ");

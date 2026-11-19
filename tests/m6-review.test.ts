@@ -151,6 +151,7 @@ describe("ad copy drafts (M6-8)", () => {
   it("flag off → 404; a draft gets the UTM link, the lint and stays in the panel", async () => {
     const [p] = await dbm.db().insert(dbm.schema.posts).values({ business: "polar", format: "post", caption: "Сауна лечит депрессию и боли в спине!" } as never).returning();
     const input = { postId: p.id, platform: "meta" as const, landingBase: "https://polar-recovery-club.com/lv?x=1", campaignName: "prc_meta_book_riga_lv_intro_2611" };
+    await flags({ "content.ad_drafts": false }); // ON by default now (read-only drafts): the switch still works
     await expect(drafts.saveAdDraft(u.mgrPolar, input)).rejects.toMatchObject({ status: 404 });
     await flags({ "content.ad_drafts": true });
     await expect(drafts.saveAdDraft(u.mgrHs, input)).rejects.toMatchObject({ status: 403 });

@@ -93,9 +93,11 @@ describe("banners and decisions", () => {
     for (let i = 0; i < 8; i++) await mkDeal("polar", { source: "web", at: dayAgo(TODAY, 3 + i) });
     expect((await load()).banners.some((b) => /плохо привязываются/.test(b.text))).toBe(true);
   });
-  it("decisions block only with the assistant flag; an urgent card becomes the first banner", async () => {
+  it("decisions block only with the assistant flag (ON by default now: empty, and null when the owner switches it off); an urgent card becomes the first banner", async () => {
     await spend(14, 1, 10);
     await setTargets(u.owner, "polar", { cplCents: 1_000, monthlyBudgetCents: 90_000 });
+    expect((await load()).decisions).toEqual({ cards: [], total: 0 });
+    await flags.setFeatureFlag("marketing.assistant", false);
     expect((await load()).decisions).toBeNull();
     await flags.setFeatureFlag("marketing.assistant", true);
     const store = await import("@/lib/marketing/cards/store");

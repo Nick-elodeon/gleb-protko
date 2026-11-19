@@ -1,6 +1,6 @@
 /**
  * Бюджет ИИ маркетинга по бизнесу и функции (M3-5, MARKETING-PLAN H.4, critic P2-13): `ai_runs.business` + `ai_runs.feature`.
- * Defaults: 10 € a month per business; inside it explanations 6 €, the weekly report 3 €, the chat 3 € (fast model, 10 questions a
+ * Defaults: 10 € a month per business; inside it explanations 6 €, the weekly report 3 €, the chat 3 €, the AI analysis 3 € (fast model, 10 questions a
  * day). Over a limit the text comes from the template — the cards and the report keep working without AI. The owner overrides the
  * numbers in `settings` (`marketing.ai_budget`).
  */
@@ -8,11 +8,11 @@ import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import type { Business } from "@/lib/db/schema";
 
-export type MarketingAiFeature = "marketing.explain" | "marketing.weekly" | "marketing.chat" | "marketing.creative";
+export type MarketingAiFeature = "marketing.explain" | "marketing.weekly" | "marketing.chat" | "marketing.creative" | "marketing.insights";
 export type MarketingAiBudget = { monthlyCents: Record<Business, number>; byFeature: Record<MarketingAiFeature, number>; chatPerDay: number };
 export const MARKETING_AI_DEFAULTS: MarketingAiBudget = {
   monthlyCents: { polar: 1000, homestory: 1000 },
-  byFeature: { "marketing.explain": 600, "marketing.weekly": 300, "marketing.chat": 300, "marketing.creative": 300 },
+  byFeature: { "marketing.explain": 600, "marketing.weekly": 300, "marketing.chat": 300, "marketing.creative": 300, "marketing.insights": 300 },
   chatPerDay: 10,
 };
 

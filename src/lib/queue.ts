@@ -61,6 +61,8 @@ export const Q = {
   trackingPrune: "tracking-prune",           // daily 03:55: ip 7 days, touches 13 months, journal 24 months
   trackingHealth: "tracking-health",         // daily 09:10: tracking health, Telegram type 6 to the owner when red / unknown deliveries
   metaLeadEnrich: "meta-lead-enrich",        // hourly at :45: ids of Lead Ads leads that came without a token
+  // M7 AI analysis of marketing (read-only: stores text, never touches a cabinet)
+  marketingInsights: "marketing-insights",   // daily 05:20 Riga: summary + ideas + hypotheses per brand and for both (rules without a key)
 } as const;
 
 /** M6 queues (critic P1-2 / M0-8): no automatic retry, short expiry. */

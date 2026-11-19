@@ -122,8 +122,8 @@ describe("platform registration", () => {
     for (const f of CONTENT_FLAGS) expect(FEATURE_DEFAULTS[f], f).toBe(!OFF.includes(f));
     const nav = await import("@/components/nav-config");
     const flags = await loadFeatureFlags();
-    expect(nav.visibleTabs(nav.CONTENT_TABS, flags).map((t) => t.href)).toEqual(["/content/calendar", "/content/plan", "/content/studio", "/content/library", "/content/knowledge", "/content/trends", "/content/video", "/content/queue", "/content/seo", "/content/approvals"]);
-    expect(nav.visibleTabs(nav.ADS_TABS, flags).map((t) => t.href)).toEqual(["/ads", "/ads/ads", "/ads/analysis", "/ads/history"]);
+    expect(nav.visibleTabs(nav.CONTENT_TABS, flags).map((t) => t.href)).toEqual(["/content/calendar", "/content/plan", "/content/studio", "/content/pool", "/content/library", "/content/knowledge", "/content/trends", "/content/video", "/content/queue", "/content/seo", "/content/approvals"]);
+    expect(nav.visibleTabs(nav.ADS_TABS, flags).map((t) => t.href)).toEqual(["/ads", "/ads/ads", "/ads/analysis", "/ads/history", "/ads/meta", "/ads/google", "/ads/money"]); // read-only cabinets are ON; /ads/funnel needs ads.attribution (off)
     const { MARKETING_FLAGS, ADS_FLAGS } = await import("@/lib/auth/flags");
     const KNOWN = [...CONTENT_FLAGS, ...MARKETING_FLAGS, ...ADS_FLAGS] as readonly string[]; // M0-3: Meta/Google tabs sit behind their own flags
     for (const t of [...nav.CONTENT_TABS, ...nav.ADS_TABS]) if (t.flag) expect(KNOWN.includes(t.flag), t.flag).toBe(true);

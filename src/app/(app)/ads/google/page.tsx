@@ -11,6 +11,8 @@ import { GoogleTree } from "@/components/ads/google/tree";
 import { GoogleSegments } from "@/components/ads/google/segments";
 import { GoogleNegatives, GoogleRecs } from "@/components/ads/google/lists";
 import { Journal } from "@/components/ads/meta/journal";
+import { InsightsPanel } from "@/components/marketing/insights-panel";
+import { loadInsights } from "@/lib/marketing/insights/view";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +41,7 @@ export default async function GooglePage({ searchParams }: { searchParams: Promi
     strip = <GoogleConnectionStrip c={data.connection} isOwner={isOwner} now={new Date()} />;
     body = (
       <>
-        {data.connection.state === "none" && <div className="mb-4"><NotConnected what="Google Ads" manualAction="расход Google вводится вручную на вкладке «Обзор», пока кабинет не подключён." href={isOwner ? "/marketing/connections" : "/marketing"} hrefLabel={isOwner ? "Подключить Google Ads" : "К «Обзору»"} /></div>}
+        {data.connection.state === "none" && !data.connection.lastDay && <div className="mb-4"><NotConnected what="Google Ads" manualAction="расход Google вводится вручную на вкладке «Обзор», пока кабинет не подключён." href={isOwner ? "/marketing/connections" : "/marketing"} hrefLabel={isOwner ? "Подключить Google Ads" : "К «Обзору»"} /></div>}
         <GoogleKpi data={data} />
         <GoogleTree tree={data.tree} money={access.money} unassigned={data.unassignedCampaigns} isOwner={isOwner} />
       </>
@@ -54,6 +56,7 @@ export default async function GooglePage({ searchParams }: { searchParams: Promi
       body = items.length ? <Journal items={items} /> : <div className="card px-5 py-8 text-center text-sm text-muted">Изменений в кабинете за 30 дней нет. Журнал читает историю изменений Google Ads (с задержкой до нескольких минут). Действия панели появятся с M3.</div>;
     }
   }
+  const insights = view === "campaigns" ? await loadInsights(s, ms.scope, { channel: "google" }).catch(() => null) : null;
   return (
     <div className="page-wide" data-biz={ms.scope}>
       <MarketingHeader title="Google" sub={ms.isAll ? "Оба бизнеса: расход и результаты суммируются, цена заявки считается по каждому отдельно." : "Кампании, группы и ключи из рекламного кабинета. Только чтение."} ms={ms} />
@@ -62,6 +65,7 @@ export default async function GooglePage({ searchParams }: { searchParams: Promi
       {strip}
       {(view === "campaigns" || view === "segments") && <GooglePeriodBar q={q} period={period.key} compare={view === "campaigns" ? compare : undefined} />}
       {body}
+      {insights && <div className="mt-4"><InsightsPanel data={insights} compact channelTitle="Google" /></div>}
     </div>
   );
 }

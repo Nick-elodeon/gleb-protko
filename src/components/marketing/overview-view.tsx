@@ -91,7 +91,7 @@ function Business({ b, scope, src, showChip }: { b: BizOverview; scope: string; 
 }
 
 /** Pure view of the Overview (renders without a request: used by the page and by tests). Blocks: 2 banners, 3 funnel, 4 decisions, 5–6 trend and channels, 7 content, 8 materials, 9 protection and competitors. */
-export function OverviewView({ data, src = "crm" }: { data: Overview; src?: "crm" | "acct" }) {
+export function OverviewView({ data, src = "crm", insights = null }: { data: Overview; src?: "crm" | "acct"; insights?: React.ReactNode }) {
   const showChip = data.scope === "all";
   return (
     <div className="space-y-4">
@@ -119,6 +119,8 @@ export function OverviewView({ data, src = "crm" }: { data: Overview; src?: "crm
             : data.decisions.cards.map((c) => <CardBody key={c.id} c={c} compact showBiz={showChip} />)}
         </section>
       )}
+
+      {data.money && insights}
 
       {data.money && data.blocks.map((b) => <Business key={b.business} b={b} scope={data.scope} src={src} showChip={showChip} />)}
       {data.money && data.blocks.length === 0 && <EmptyState type="first" title="Нет доступных бизнесов" text="Обратитесь к владельцу: вам не назначен ни один бизнес." />}

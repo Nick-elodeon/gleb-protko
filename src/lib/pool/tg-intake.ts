@@ -14,7 +14,7 @@ import { enqueue, Q } from "../queue";
 import * as tgm from "../telegram";
 import { textHasSpecialCategory } from "../ai/classes";
 import { mutate, userActor, withTx } from "../mutate";
-import { BATCH_PROMPT, batchKeyboard, claimPrompt, defaultBusinessFor, resolveCollection, setCollectionNote, setPromptMessage } from "./collections";
+import { BATCH_PROMPT, claimPrompt, defaultBusinessFor, resolveCollection, setCollectionNote, setPromptMessage } from "./collections";
 import { processSourceFile, type TgFileMeta } from "./tg-fetch";
 import { HEIC_HINT } from "./heic";
 
@@ -92,7 +92,8 @@ export async function intakeMedia(m: TgMessage, chatId: string, user: IntakeUser
   }
   if (await claimPrompt(coll.id)) {
     const hint = items.some((i) => i.compressed) ? "\n<i>Фото «как файл» сохранят исходное качество.</i>" : "";
-    const sent = await tgm.sendText(chatId, `${BATCH_PROMPT}${fwd ? `\n<i>Пересылка: ${tgm.escapeHtml(fwd.label)}. Права не подтверждены, решит владелец.</i>` : ""}${hint}`, batchKeyboard(coll.id)).catch(() => null) as { message_id?: number } | null;
+    // No buttons: whose it is, people in frame and the format are decided in the panel (Контент → Пул).
+    const sent = await tgm.sendText(chatId, `${BATCH_PROMPT}${fwd ? `\n<i>Пересылка: ${tgm.escapeHtml(fwd.label)}. Права не подтверждены, решит владелец.</i>` : ""}${hint}`).catch(() => null) as { message_id?: number } | null;
     if (sent?.message_id) await setPromptMessage(coll.id, sent.message_id);
   }
   for (const r of ids) {

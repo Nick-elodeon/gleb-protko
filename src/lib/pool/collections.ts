@@ -63,6 +63,19 @@ export async function setCollectionNote(collectionId: string, note: string | nul
   await db().update(C).set({ note: text }).where(and(eq(C.id, collectionId), sql`${C.note} is null`));
 }
 
+/** A text sent within 10 minutes after the last material of this chat becomes (part of) that batch's note. */
+export async function appendRecentNote(chatId: string, text: string): Promise<boolean> {
+  const body = text.trim();
+  if (!body) return false;
+  const C = schema.materialCollections;
+  const [c] = await db().select({ id: C.id }).from(C)
+    .where(and(eq(C.chatId, chatId), gt(C.lastItemAt, new Date(Date.now() - 10 * 60_000))))
+    .orderBy(desc(C.lastItemAt)).limit(1);
+  if (!c) return false;
+  await db().update(C).set({ note: sql`case when ${C.note} is null or ${C.note} = '' then ${body} else ${C.note} || E'\n' || ${body} end` }).where(eq(C.id, c.id));
+  return true;
+}
+
 /** Answers of the keyboard: applied to the batch and to everything already in it; later items read them from the batch. */
 export async function setBatchAnswers(collectionId: string, a: { business?: Business | null; people?: BatchPeople }, by: { id: string | null }) {
   const C = schema.materialCollections, M = schema.materialItems, I = schema.materialCollectionItems;
@@ -132,7 +145,7 @@ export function summaryText(p: BatchProgress): string {
   return lost ? `${head}\nНе сохранено: ${lost} (причины выше).` : head;
 }
 
-export const BATCH_PROMPT = "Получил ✅ <b>Чьё это?</b> И есть ли люди в кадре?";
+export const BATCH_PROMPT = "Получил ✅ Всё попадёт в панель: <b>Контент → Пул</b>. Там и выберешь, что из этого делать.\nМожно дописать текстом или голосом, о чём это, — сохраню как описание.";
 export function batchKeyboard(collectionId: string, st: { business?: string | null; people?: string | null; peopleOk?: boolean } = {}) {
   const mark = (on: boolean, t: string) => (on ? `✓ ${t}` : t);
   return [

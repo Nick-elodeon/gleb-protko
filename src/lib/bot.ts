@@ -252,9 +252,8 @@ export async function handleUpdate(u: TgUpdate) {
     } else {
       await db().update(t).set({ lastMediaGroupId: null }).where(eq(t.chatId, chatId));
     }
-    if (r.handled && firstOfGroup) {
-      await tgm.sendText(chatId, "Можешь дописать или наговорить, о чём контент, и выбери формат:", formatKeyboard(Boolean(linked)));
-    }
+    // The bot only collects: format, language and what to make are chosen in the panel (Контент → Пул).
+    void firstOfGroup;
     return;
   }
   // a forwarded text or «#материал …» is a text material
@@ -279,10 +278,13 @@ export async function handleUpdate(u: TgUpdate) {
     return void await tgm.sendText(chatId, "Переделываю с учётом правок ✏️");
   }
 
-  // ---- brief for pending materials
-  if (s.pendingAssetIds.length) {
-    await saveSession(chatId, { pendingBrief: [s.pendingBrief, text].filter(Boolean).join("\n") });
-    return void await tgm.sendText(chatId, "Записал бриф. Выбери формат:", formatKeyboard());
+  // ---- a text right after materials is their description (shown in the pool), not a command
+  if (!text.startsWith("/")) {
+    const { appendRecentNote } = await import("./pool/collections");
+    if (await appendRecentNote(chatId, text)) {
+      await saveSession(chatId, { pendingAssetIds: [], pendingBrief: "" });
+      return void await tgm.sendText(chatId, "Записал как описание к материалам ✅");
+    }
   }
 
   // ---- a task in one line (the same parser as the web), otherwise Jarvis

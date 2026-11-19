@@ -16,7 +16,7 @@ export function GoogleScriptCard({ enabled, accounts, now }: { enabled: boolean;
         <h2 id="gscript-h" className="font-semibold">Google Ads через скрипт</h2>
         <p className="text-xs text-muted">Без токенов и доступа API: скрипт внутри кабинета Google Ads раз в час присылает статистику сюда.</p>
       </div>
-      {!enabled && <p role="status" className="rounded-xl border border-line px-3 py-2 text-sm">Приём выключен: в Railway не задан <code>GOOGLE_SCRIPT_INGEST_KEY</code>. Создайте значение командой <code>openssl rand -hex 32</code> и добавьте переменную.</p>}
+      {!enabled && <p role="status" className="rounded-xl border border-line px-3 py-2 text-sm">Приём выключен: в .env сервера не задан <code>GOOGLE_SCRIPT_INGEST_KEY</code>. Создайте значение командой <code>openssl rand -hex 32</code> и добавьте переменную и перезапустите web и worker.</p>}
       {enabled && accounts.length === 0 && <p role="status" className="rounded-xl border border-line px-3 py-2 text-sm">Приём включён. Данных от скрипта ещё не было: выполните шаги ниже.</p>}
       {accounts.map((a) => {
         const f = scriptFreshness(a.lastIngestAt, at);
@@ -30,7 +30,7 @@ export function GoogleScriptCard({ enabled, accounts, now }: { enabled: boolean;
       <details className="text-sm">
         <summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">Как подключить</summary>
         <ol className="list-decimal space-y-1 pl-5 text-ink-2">
-          <li>В Railway создайте переменную <code>GOOGLE_SCRIPT_INGEST_KEY</code> (значение: <code>openssl rand -hex 32</code>), дождитесь перезапуска.</li>
+          <li>В .env сервера создайте переменную <code>GOOGLE_SCRIPT_INGEST_KEY</code> (значение: <code>openssl rand -hex 32</code>), перезапустите web и worker.</li>
           <li>Google Ads → Инструменты → Массовые действия → Скрипты → «+» → новый скрипт.</li>
           <li>Вставьте код из <code>docs/runbooks/google-ads-script.js</code>, впишите <code>PANEL_URL</code> и то же значение ключа в <code>INGEST_KEY</code> (только в редакторе, не в чат).</li>
           <li>«Авторизовать», затем «Предварительный просмотр» и проверьте журнал.</li>

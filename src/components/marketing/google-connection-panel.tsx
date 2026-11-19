@@ -86,11 +86,11 @@ export function GoogleConnectionPanel({ credential, accounts, ops, today }: { cr
       )}
       {warnings.length > 0 && <ul className="card space-y-1 p-4 text-sm text-ink-2" role="status">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
 
-      {credential && accounts.length > 0 && (
+      {accounts.length > 0 && (
         <section className="space-y-3" aria-labelledby="g-accounts">
           <h3 id="g-accounts" className="text-lg font-semibold">Аккаунты и бизнесы</h3>
           <p className="text-sm text-muted">Пока аккаунт не привязан, данные из него не читаются. Выберите, чей он, или «по названию кампании», если в аккаунте вперемешку.</p>
-          {accounts.filter((a) => !a.isManager).map((a) => <AccountCard key={a.externalId} a={a} today={today} secure={secure} post={post} onDone={() => router.refresh()} />)}
+          {accounts.filter((a) => !a.isManager).map((a) => <AccountCard key={a.externalId} a={a} today={today} secure={secure} post={post} apiLive={Boolean(live)} onDone={() => router.refresh()} />)}
         </section>
       )}
       {dialog}
@@ -99,7 +99,7 @@ export function GoogleConnectionPanel({ credential, accounts, ops, today }: { cr
 }
 
 type PostFn = (url: string, body: object) => Promise<{ ok: boolean; status: number; j: Json }>;
-function AccountCard({ a, today, secure, post, onDone }: { a: GAccView; today: string; secure: PostFn; post: PostFn; onDone: () => void }) {
+function AccountCard({ a, today, secure, post, apiLive, onDone }: { a: GAccView; today: string; secure: PostFn; post: PostFn; apiLive: boolean; onDone: () => void }) {
   const toast = useToast(); const [busy, start] = useTransition();
   const [pick, setPick] = useState<Choice | null>(null); const [preview, setPreview] = useState<BindingPreview | null>(null); const [from, setFrom] = useState(today.slice(0, 8) + "01");
   const fail = (j: Json): void => { toast.show({ text: j.error ?? "Не получилось", tone: "bad" }); };
@@ -142,7 +142,7 @@ function AccountCard({ a, today, secure, post, onDone }: { a: GAccView; today: s
         <div className="space-y-1.5">
           <p className="text-xs font-semibold text-muted">Загрузка данных{a.syncedAt ? ` · обновлено ${when(a.syncedAt)}` : ""}</p>
           {a.lastError && <p className="text-xs text-bad">{a.lastError}</p>}
-          <button className="btn min-h-[44px]" disabled={busy} onClick={() => refresh("today")}>Обновить сейчас</button>
+          {apiLive ? <button className="btn min-h-[44px]" disabled={busy} onClick={() => refresh("today")}>Обновить сейчас</button> : <p className="text-xs text-muted">Данные приходят от скрипта Google Ads или из загрузки отчёта.</p>}
         </div>
       )}
     </div>

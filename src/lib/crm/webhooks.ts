@@ -133,8 +133,28 @@ type FetchLike = typeof fetch;
 let fetchImpl: FetchLike = (...a) => fetch(...a);
 export function setWebhookFetch(f: FetchLike) { fetchImpl = f; }
 
-async function handleLead(v: { leadgen_id: string; page_id?: string; form_id?: string; ad_id?: string }, pageId: string) {
-  const token = e().META_ADS_ACCESS_TOKEN ?? e().IG_ACCESS_TOKEN;
+/**
+ * Token that may read a lead: the Page token of the bound Page connection (system user, never expires), then the stored Meta Ads
+ * system user token, then the legacy env tokens. Reading a lead needs `leads_retrieval` on that token.
+ */
+export async function leadToken(pageId: string): Promise<string | null> {
+  try {
+    const [row] = await db().select().from(schema.socialConnections)
+      .where(and(eq(schema.socialConnections.channel, "facebook"), eq(schema.socialConnections.externalId, pageId), eq(schema.socialConnections.status, "active")));
+    if (row?.tokenCipher) { const { tokenOf } = await import("../content/publish/connections"); return tokenOf(row); }
+  } catch { /* fall through */ }
+  try {
+    const { activeCredential, readSecret } = await import("../integrations/credentials");
+    const c = await activeCredential("meta_ads");
+    if (c) return await readSecret(c.id);
+  } catch { /* fall through */ }
+  return e().META_ADS_ACCESS_TOKEN ?? e().IG_ACCESS_TOKEN ?? null;
+}
+
+export type LeadOpts = { historic?: boolean };
+
+export async function handleLead(v: { leadgen_id: string; page_id?: string; form_id?: string; ad_id?: string }, pageId: string, opts: LeadOpts = {}) {
+  const token = await leadToken(v.page_id ?? pageId);
   const page = v.page_id ?? pageId;
   const business = bizByPage(page);
   let fields: Record<string, string> = {};
@@ -171,6 +191,8 @@ async function handleLead(v: { leadgen_id: string; page_id?: string; form_id?: s
   });
   if (campaign) await db().update(schema.deals).set({ campaign }).where(eq(schema.deals.id, deal.id));
   await onMetaLead({ business, contactId: contact.id, dealId: deal.id, ids, at: ids.createdTime ? new Date(ids.createdTime) : new Date() }).catch((err) => console.error("[webhooks] lead attribution", (err as Error).name));
+  // An old lead loaded by the backfill gets no «call in 15 minutes» task and no new-lead alert: it is history, not a fresh request.
+  if (opts.historic) return;
   await createTask({ business, title: `Позвонить: ${name}${fields.phone_number ? `, ${fields.phone_number}` : ""}`, dueAt: new Date(Date.now() + 15 * 60_000), contactId: contact.id, dealId: deal.id });
   await onNewLead(business, contact).catch(() => false);
 }

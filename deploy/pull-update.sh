@@ -6,7 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 TAG="${1:-latest}"
 IMAGE="ghcr.io/nick-elodeon/gleb-protko:${TAG}"
-git pull --ff-only || true
+# Code (scripts, compose) is pulled as the login user: root has no GitHub key.
+if [ -n "${SUDO_USER:-}" ]; then sudo -u "$SUDO_USER" git pull --ff-only || true; else git pull --ff-only || true; fi
 bash deploy/backup.sh
 docker pull "$IMAGE"
 docker tag "$IMAGE" gleb-protko:latest

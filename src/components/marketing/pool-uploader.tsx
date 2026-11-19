@@ -93,7 +93,7 @@ export function PoolUploader({ business, businesses, onBusiness, onUploaded, com
         className={clsx("flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 text-center transition", compact ? "py-4" : "py-6", drag ? "border-primary bg-primary/10" : "border-line bg-white hover:border-primary/50")}>
         <Icon name="plus" className="h-6 w-6 text-primary" />
         <div className="mt-1 font-bold">Загрузить с устройства</div>
-        <div className="text-xs text-muted">Фото (JPG, PNG, HEIC) до 50 МБ, видео (MP4, MOV) до 2 ГБ. Основной путь — Telegram-бот; здесь запасной. Загрузка приватная: права «своё», людей отметите позже.</div>
+        <div className="text-xs text-muted">Фото (JPG, PNG, HEIC) до 50 МБ, видео (MP4, MOV) до 2 ГБ. Основной путь — Telegram-бот; здесь запасной. Бренд выберете в карточке.</div>
         <input ref={ref} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => { if (e.target.files) void run(e.target.files); e.target.value = ""; }} />
       </div>
       {hint && <div className="text-sm text-warn" role="alert">{hint}</div>}

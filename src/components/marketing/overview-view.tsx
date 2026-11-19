@@ -56,7 +56,7 @@ function ChannelRow({ c }: { c: BizOverview["channels"][number] }) {
     <li className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-2">
       <span className="font-semibold">{name}</span>
       <span className="num">{c.state === "none" ? "—" : fmtMoney(c.spendCents)}</span>
-      <span className="num text-sm text-muted">{c.leads !== null && c.state !== "none" ? `${c.leads} заявок` : ""}{c.cplCents ? ` · ${fmtMoney(c.cplCents)}` : ""}</span>
+      <span className="num text-sm text-muted">{c.leads !== null && c.state !== "none" ? `${c.leads} ${plural(c.leads, "заявка", "заявки", "заявок")}` : ""}{c.cplCents ? ` · ${fmtMoney(c.cplCents)}` : ""}</span>
       <span className="basis-full text-xs text-muted">{c.note}</span>
     </li>
   );
@@ -145,3 +145,5 @@ export function OverviewView({ data, src = "crm", insights = null }: { data: Ove
     </div>
   );
 }
+
+function plural(n: number, one: string, few: string, many: string) { const m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many; }

@@ -199,7 +199,11 @@ const G7: RuleDef = {
     const yesterday = dayShift(input.today, -1);
     if (!input.lastDataDay || input.lastDataDay < yesterday) return { cards: [], watches: [] }; // the sync is stale: that is another message
     const out: ReturnType<RuleDef["evaluate"]> = { cards: [], watches: [] };
+    // Freshness per platform: Google may arrive by report/script days later than Meta — no data yet is not «no impressions».
+    const platformLast = new Map<string, string>();
+    for (const c of input.campaigns) for (const d of c.days) if (d.date > (platformLast.get(c.platform) ?? "")) platformLast.set(c.platform, d.date);
     for (const c of input.campaigns) {
+      if ((platformLast.get(c.platform) ?? "") < yesterday) continue;
       const y = sumRows(c.days, yesterday, yesterday);
       const prev = sumRows(c.days, dayShift(yesterday, -p.prevDays), dayShift(yesterday, -1));
       if (y.impressions > 0 || prev.impressions < p.minPrevImpressions) continue;

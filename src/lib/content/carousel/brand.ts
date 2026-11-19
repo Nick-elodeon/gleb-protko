@@ -244,7 +244,10 @@ export async function brandReadinessOf(business: Business): Promise<BrandReadine
   const [usable] = await db().select({ n: count() }).from(schema.catalogItems).where(and(eq(schema.catalogItems.business, business), eq(schema.catalogItems.status, "active")));
   const [priced] = await db().select({ n: count() }).from(schema.catalogItems).where(and(eq(schema.catalogItems.business, business), eq(schema.catalogItems.status, "active"), isNotNull(schema.catalogItems.priceCents)));
   const [ig] = await db().select({ n: count() }).from(schema.igAccount);
-  return brandReadiness({ kit, catalog: { usable: usable?.n ?? 0, withPrice: priced?.n ?? 0 }, publishingConnected: (ig?.n ?? 0) > 0 });
+  // The current connections live in social_connections (the legacy ig_account is only the first-wave login).
+  const S = schema.socialConnections;
+  const [sc] = await db().select({ n: count() }).from(S).where(and(eq(S.business, business), eq(S.channel, "instagram"), eq(S.status, "active")));
+  return brandReadiness({ kit, catalog: { usable: usable?.n ?? 0, withPrice: priced?.n ?? 0 }, publishingConnected: (ig?.n ?? 0) + (sc?.n ?? 0) > 0 });
 }
 
 /**

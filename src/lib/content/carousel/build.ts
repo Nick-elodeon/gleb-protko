@@ -90,8 +90,8 @@ async function storeSlide(png: Buffer, name: string, createdBy: string | null): 
 }
 
 /** The 9:16 frame of a rendered slide (`posts.story_asset_ids`, used by package E for stories). */
-async function storeStory(png: Buffer, name: string, createdBy: string | null): Promise<string> {
-  const jpg = await toStoryJpeg(png);
+async function storeStory(png: Buffer, name: string, createdBy: string | null, safe?: { safeTop: number; safeBottom: number }): Promise<string> {
+  const jpg = await toStoryJpeg(png, safe);
   const key = newKey("out", "jpg");
   await putObject(key, jpg, "image/jpeg");
   const [row] = await db().insert(schema.assets).values({
@@ -132,12 +132,12 @@ export async function buildVersion(i: BuildInput): Promise<{ version: number; qu
     const l = layers[idx]!, o = prev?.[idx];
     if (o && prevOut[idx] && canon(o.layout) === canon(l.layout) && o.backgroundAssetId === l.backgroundAssetId) {
       outputIds.push(prevOut[idx]!);
-      storyIds.push(prevStory.length === prevOut.length && prevStory[idx] ? prevStory[idx]! : await storeStory(await renderLayer(l, { business: brief.business }), `story-${idx + 1}.jpg`, i.actorId));
+      storyIds.push(prevStory.length === prevOut.length && prevStory[idx] ? prevStory[idx]! : await storeStory(await renderLayer(l, { business: brief.business }), `story-${idx + 1}.jpg`, i.actorId, brief.kit.style?.story));
       continue;
     }
     const png = await renderLayer(l, { business: brief.business });
     outputIds.push(await storeSlide(png, `slide-${idx + 1}.jpg`, i.actorId));
-    storyIds.push(await storeStory(png, `story-${idx + 1}.jpg`, i.actorId));
+    storyIds.push(await storeStory(png, `story-${idx + 1}.jpg`, i.actorId, brief.kit.style?.story));
   }
   const manual = i.source !== "ai";
   const quality = assessVersion({

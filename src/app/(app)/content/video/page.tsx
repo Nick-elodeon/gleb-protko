@@ -4,7 +4,7 @@ import { guardNav } from "@/lib/page-guard";
 import { can } from "@/lib/auth/can";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { BIZ, getScope, scopeBiz } from "@/lib/scope";
-import { listProjects, styleForProject } from "@/lib/video-editor/service";
+import { listProjects, projectDefaults } from "@/lib/video-editor/service";
 import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { EmptyState } from "@/components/ui/empty-state";
 import { fmtDateTime } from "@/components/ui/datetime";
@@ -19,7 +19,7 @@ export default async function VideoPage() {
   const scope = await getScope();
   const businesses = scopeBiz(scope).filter((b) => s.businesses.includes(b) && can(s, "content.write", { business: b }));
   const projects = await listProjects(s, { business: scope === "all" ? null : scope });
-  const styles = Object.fromEntries(await Promise.all(businesses.map(async (b) => [b, await styleForProject(b)] as const)));
+  const defaults = Object.fromEntries(await Promise.all(businesses.map(async (b) => [b, await projectDefaults(b)] as const)));
   const writable = new Set(businesses);
   return (
     <div className="space-y-5">
@@ -27,7 +27,7 @@ export default async function VideoPage() {
         Монтаж ролика прямо в браузере: расшифровка, вырезы пауз и повторов, титры, плашки, музыка. Видео остаётся на этом компьютере и никуда не отправляется, пока вы сами не нажмёте «Отправить в пост».
       </p>
       {businesses.length > 0 ? (
-        <VideoStart businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} styles={styles} limits={{ files: VIDEO_LIMITS.maxFiles, mb: VIDEO_LIMITS.maxBytes / 1048576, seconds: VIDEO_LIMITS.maxTotalSeconds }} />
+        <VideoStart businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} defaults={defaults} limits={{ files: VIDEO_LIMITS.maxFiles, mb: VIDEO_LIMITS.maxBytes / 1048576, seconds: VIDEO_LIMITS.maxTotalSeconds }} />
       ) : (
         <div className="card p-4 text-sm text-muted">Создавать ролики может менеджер, владелец и SMM. Ваши проекты ниже можно только смотреть.</div>
       )}

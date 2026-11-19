@@ -23,6 +23,7 @@ export const Q = {
   sweepApprovals: "sweep-approvals",  // every minute: expire approvals, settle batches after the undo window
   generateCarousel: "generate-carousel", // { postId, instruction?, slide?, actorId, forceManual? } (package B)
   crawlCatalog: "crawl-catalog",      // { sourceId } (package B)
+  learnStyle: "learn-style",          // { business, actorId?, mode? } «Изучить стиль по Instagram»; { mode: "weekly" } = every brand (Monday 05:20)
   // wave 5, package F
   adsAnalysis: "ads-analysis",        // { runId, forceManual? } ads_analysis_runs
   seoAudit: "seo-audit",              // { runId } seo_audit_runs

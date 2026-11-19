@@ -22,6 +22,9 @@ export function syncCopyFromLayouts(composition: CarouselComposition, layouts: R
     if (h && h.text.trim() && !same(h.text, s.copy.headline)) copy.headline = cut(h.text, 180);
     const b = textEl(l, "body");
     if (b && !same(b.text, s.copy.body)) copy.body = cut(b.text, 1200);
+    // A brand list slide draws the body as items (`item-1…`): one item per line.
+    const items = l.elements.filter((e): e is Extract<LayoutElement, { kind: "text" }> => e.kind === "text" && !e.hidden && /^item-\d+$/u.test(e.id)).map((e) => e.text.trim()).filter(Boolean);
+    if (!b && items.length && items.join("\n") !== s.copy.body.split(/\r?\n/u).map((x) => x.replace(/^\s*(?:[-•–—*]|\d{1,2}[.)])\s*/u, "").trim()).filter(Boolean).join("\n")) copy.body = cut(items.join("\n"), 1200);
     const k = textEl(l, "brand-name");
     if (k && !same(k.text, s.copy.kicker?.trim() || brandName)) { if (k.text.trim()) copy.kicker = cut(k.text, 60); }
     const c = textEl(l, "cta-label");
@@ -35,7 +38,10 @@ export function syncCopyFromLayouts(composition: CarouselComposition, layouts: R
 export function patchCopyIntoLayout(layout: SlideLayout, copy: { headline: string; body: string; kicker?: string; cta?: string }, brandName: string): SlideLayout {
   let out = layout;
   const set = (id: string, text: string) => { const e = textEl(out, id); if (e && !same(e.text, text)) out = updateLayoutElement(out, id, { text }); };
-  set("headline", copy.headline.toUpperCase());
+  const h = textEl(out, "headline");
+  // The brand style decides capitals: a headline drawn as written stays as written.
+  const caps = !h || h.text === h.text.toUpperCase();
+  set("headline", caps ? copy.headline.toUpperCase() : copy.headline);
   set("body", copy.body);
   set("brand-name", (copy.kicker?.trim() || brandName).toUpperCase());
   if (copy.cta?.trim()) { const before = out; set("cta-label", copy.cta.trim().toUpperCase()); if (out !== before) out = fitCtaButton(out); }

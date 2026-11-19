@@ -19,7 +19,14 @@ export function CaptionsPanel({ ed }: { ed: Ed }) {
   return (
     <div className="space-y-4" data-testid="captions-panel">
       <section className="card p-3">
-        <h3 className="h2">Комплекты монтажа</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="h2 flex-1">Комплекты монтажа</h3>
+          <button type="button" className="btn-ghost min-h-[40px] text-sm" disabled={!ed.canWrite} data-testid="apply-brand-style"
+            title={ed.brandStyle.label}
+            onClick={() => { set((p) => ({ ...p, style: ed.brandStyle.style, frame: ed.brandStyle.frame, cards: p.words.length ? groupWords(p.words, ed.brandStyle.style.group) : p.cards })); ed.say(`Применён стиль бренда: ${ed.brandStyle.label}`, "ok"); }}>
+            Применить стиль бренда
+          </button>
+        </div>
         <p className="text-xs text-muted">Вид титров и разбивка на карточки одним нажатием. Цвета и шрифт берутся из бренда «{ed.project.businessName}».</p>
         <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {(Object.keys(MONTAGE_KITS) as KitId[]).map((k) => (

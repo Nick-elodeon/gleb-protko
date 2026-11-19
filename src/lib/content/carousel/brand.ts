@@ -13,6 +13,8 @@ import { DEFAULT_BRAND, HOMESTORY_BRAND } from "@/lib/brand-defaults";
 import { withTx, mutate, diff, type Actor } from "@/lib/mutate";
 import { UserError } from "@/lib/crm/errors";
 import { textHasSpecialCategory } from "@/lib/ai/classes";
+import { resolveStylePack, packPaletteList, stylePackOverrides, STYLE_PACK_VERSION, type StylePack } from "@/lib/content/style-pack";
+import { learnStateOf, appliedLearned } from "@/lib/content/style-learn";
 
 export const brandRowId = (b: Business) => (b === "homestory" ? 2 : 1);
 export const BUSINESSES: Business[] = ["polar", "homestory"];
@@ -41,10 +43,14 @@ export const TONE_PRESETS: Array<{ id: string; label: Text3; text: Text3 }> = [
 const HEX = /^#[\da-f]{6}$/iu;
 export const isHex = (v: unknown): v is string => typeof v === "string" && HEX.test(v);
 
-/** The 1–8 brand colours in surface-first order for `resolveSlideTheme` (kit palette, else bg, accent, ice, muted, ink). */
-export function kitPalette(b: Pick<Brand, "colors" | "kitAssets">): string[] {
+/**
+ * The 1–8 brand colours in surface-first order for `resolveSlideTheme`: the owner's kit palette, else the brand style pack's
+ * colours (when a pack is given), else bg, accent, ice, muted, ink.
+ */
+export function kitPalette(b: Pick<Brand, "colors" | "kitAssets">, pack?: StylePack): string[] {
   const own = (b.kitAssets as { palette?: unknown }).palette;
   if (Array.isArray(own)) { const ok = own.filter(isHex).slice(0, 8).map((c) => c.toUpperCase()); if (ok.length) return ok; }
+  if (pack) return packPaletteList(pack);
   const c = b.colors;
   return [c.bg, c.accent, c.ice, c.muted, c.ink].filter(isHex).map((x) => x.toUpperCase());
 }
@@ -57,13 +63,32 @@ export type Kit = {
   palette: string[]; colors: Brand["colors"]; logoAssetId: string | null; tone: string; rules: string[]; forbiddenClaims: string; about: string;
   typography: Record<string, unknown>; nicheKeywords: string[]; trendGeo: string; competitors: string[]; ctas: Brand["ctas"]; hashtags: string[]; shareDesign: boolean;
   defaultLanguages: Brand["defaultLanguages"];
+  /** Brand style pack in force (code default + the owner's overrides in `kit_assets.stylePack`). */
+  style: StylePack;
+  /** True when the owner changed the pack (overrides are stored). */
+  styleCustomized: boolean;
+  /** Top-level sections of the pack the owner edited (learning never overwrites them). */
+  styleOwnerSections: string[];
+  /** «Правки для ИИ» (owner's free text). */
+  aiNotes: string;
 };
+
+/** The learned pack in force (base of the style pack), if any. */
+export const learnedBaseOf = (b: Pick<Brand, "kitAssets">) => appliedLearned(learnStateOf(b.kitAssets))?.pack ?? null;
+/** Style pack in force: code default ← learned from Instagram (applied version) ← the owner's own edits. */
+export const stylePackOf = (business: Business, b: Pick<Brand, "kitAssets">) => resolveStylePack(business, (b.kitAssets as { stylePack?: unknown }).stylePack, learnedBaseOf(b));
+/** «Правки для ИИ»: the owner's standing corrections, in every generation prompt and in the style learning. */
+export const aiNotesOf = (b: Pick<Brand, "kitAssets">) => { const v = (b.kitAssets as { aiNotes?: unknown }).aiNotes; return typeof v === "string" ? v : ""; };
 
 export async function getKit(business: Business): Promise<Kit> {
   const b = await loadBrand(business);
   const locale = b.locale === "ru" || b.locale === "en" || b.locale === "lv" ? b.locale : (b.defaultLanguages[0] ?? "lv");
+  const style = stylePackOf(business, b);
+  const stored = (b.kitAssets as { stylePack?: unknown }).stylePack;
   return {
-    business, name: b.name, handle: b.handle, address: b.address, websiteUrl: b.websiteUrl, bookingUrl: b.bookingUrl, locale, palette: kitPalette(b), colors: b.colors,
+    style, styleCustomized: Boolean(stored && typeof stored === "object" && Object.keys(stylePackOverrides(business, style, learnedBaseOf(b))).length),
+    styleOwnerSections: Object.keys(stylePackOverrides(business, style, learnedBaseOf(b))), aiNotes: aiNotesOf(b),
+    business, name: b.name, handle: b.handle, address: b.address, websiteUrl: b.websiteUrl, bookingUrl: b.bookingUrl, locale, palette: kitPalette(b, style), colors: b.colors,
     logoAssetId: b.logoAssetId, tone: b.tone, rules: kitRulesOf(b), forbiddenClaims: b.forbiddenClaims, about: b.about, typography: b.typography,
     nicheKeywords: b.nicheKeywords, trendGeo: b.trendGeo, competitors: b.competitors, ctas: b.ctas, hashtags: b.hashtags, shareDesign: b.shareDesign, defaultLanguages: b.defaultLanguages,
   };
@@ -88,6 +113,10 @@ export const KitPatch = z.object({
   hashtags: z.array(z.string().trim().max(60)).max(30).optional(),
   logoAssetId: z.string().uuid().nullable().optional(),
   shareDesign: z.boolean().optional(),
+  /** Partial override of the brand style pack (merged over the code default; invalid sections are ignored on read). */
+  stylePack: z.record(z.string(), z.unknown()).optional(),
+  /** «Правки для ИИ». */
+  aiNotes: z.string().trim().max(2000).optional(),
 }).strict();
 export type KitPatchInput = z.infer<typeof KitPatch>;
 
@@ -120,11 +149,20 @@ export async function saveKit(business: Business, input: unknown, actor: Actor):
       set.websiteUrl = u.toString();
     }
   }
+  if (patch.stylePack !== undefined) {
+    const learned = learnedBaseOf(before);
+    const merged = resolveStylePack(business, { ...((before.kitAssets as { stylePack?: Record<string, unknown> }).stylePack ?? {}), ...patch.stylePack }, learned);
+    set.kitAssets = { ...before.kitAssets, ...(set.kitAssets ?? {}), stylePack: { ...stylePackOverrides(business, merged, learned), version: STYLE_PACK_VERSION } };
+  }
+  if (patch.aiNotes !== undefined) set.kitAssets = { ...before.kitAssets, ...(set.kitAssets ?? {}), aiNotes: patch.aiNotes };
   if (patch.palette !== undefined) {
     const colors = patch.palette.map((c) => c.trim());
     const bad = colors.find((c) => !isHex(c));
     if (bad) throw new UserError(`Цвет «${bad}» — не HEX вида #1A2B3C.`, 422);
-    set.kitAssets = { ...before.kitAssets, palette: [...new Set(colors.map((c) => c.toUpperCase()))] };
+    const next = [...new Set(colors.map((c) => c.toUpperCase()))];
+    // Re-saving the colours shown (the style pack's) is not an owner edit: the palette stays owned by the style pack.
+    const shown = kitPalette(before, stylePackOf(business, before));
+    if (next.join() !== shown.join()) set.kitAssets = { ...before.kitAssets, ...(set.kitAssets ?? {}), palette: next };
   }
   if (patch.logoAssetId !== undefined) {
     if (patch.logoAssetId) {
@@ -140,6 +178,28 @@ export async function saveKit(business: Business, input: unknown, actor: Actor):
       entityType: "brand", entityId: String(brandRowId(business)), actor,
       changes: diff(before as unknown as Record<string, unknown>, { ...before, ...set } as unknown as Record<string, unknown>, Object.keys(set)),
     });
+  });
+  return getKit(business);
+}
+
+/**
+ * «Применить стиль бренда»: the brand returns to its style pack — the owner's pack edits and own palette are cleared, so the
+ * learned pack (or, without one, the code default) is in force. `learned`: a learned version to put in force, or `null` for the
+ * code default; absent keeps the current choice. Tone, rules, «Правки для ИИ», texts and the logo are not touched.
+ */
+export async function applyBrandStyle(business: Business, actor: Actor, o: { learned?: number | null } = {}): Promise<Kit> {
+  const before = await loadBrand(business);
+  const state = learnStateOf(before.kitAssets);
+  if (typeof o.learned === "number" && !state.versions.some((v) => v.v === o.learned)) throw new UserError("Такой версии изученного стиля нет.", 409);
+  const { palette: _p, ...rest } = before.kitAssets as Record<string, unknown>;
+  void _p;
+  const set: Partial<Brand> = {
+    kitAssets: { ...rest, stylePack: { version: STYLE_PACK_VERSION, appliedAt: new Date().toISOString() }, ...(o.learned !== undefined ? { styleLearned: { ...state, applied: o.learned } } : {}) },
+  };
+  const label = o.learned === null ? "стиль по умолчанию" : `изученный стиль v${o.learned ?? appliedLearned(state)?.v ?? "—"}`;
+  await withTx(async (tx) => {
+    await tx.update(schema.brand).set({ ...set, updatedAt: new Date() }).where(eq(schema.brand.id, brandRowId(business)));
+    await mutate(tx, { entityType: "brand", entityId: String(brandRowId(business)), actor, changes: { стиль: [null, label] } });
   });
   return getKit(business);
 }
@@ -196,11 +256,20 @@ export function safeSentences(text: string): string {
   return text.split(/(?<=[.!?;\n])\s+/u).filter((s) => !textHasSpecialCategory(s)).join(" ").trim();
 }
 
+/** Every string of a style brief through `safeSentences` (health words stay out of the prompt; the local checks keep the rule). */
+export function safeDeep<T>(v: T): T {
+  if (typeof v === "string") return safeSentences(v) as T;
+  if (Array.isArray(v)) return v.map(safeDeep).filter((x) => x !== "") as T;
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, safeDeep(x)])) as T;
+  return v;
+}
+
 /** What the model may know about the brand: public facts only (C0/C1). */
 export function kitForPrompt(k: Kit) {
   return {
     name: k.name, handle: k.handle, website: k.websiteUrl, address: k.address, language: k.locale, colors: k.palette,
     tone: safeSentences(k.tone), rules: k.rules.map(safeSentences).filter(Boolean), forbiddenClaims: safeSentences(k.forbiddenClaims), context: safeSentences(k.about),
     ctas: k.ctas, hashtags: k.hashtags.slice(0, 8),
+    ...(k.aiNotes?.trim() ? { ownerCorrections: safeSentences(k.aiNotes) } : {}),
   };
 }

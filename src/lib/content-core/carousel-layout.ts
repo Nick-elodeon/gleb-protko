@@ -395,7 +395,7 @@ export function withPhotoBackground(layout: SlideLayout): SlideLayout {
   return slideLayout.parse({
     ...layout,
     background: { zoom: 1, focusX: 0.5, focusY: 0.5 },
-    elements: layout.elements.map(element => ['base', 'orb-1', 'orb-2'].includes(element.id) ? { ...element, hidden: true } : element),
+    elements: layout.elements.map(element => ['base', 'orb-1', 'orb-2'].includes(element.id) || element.id.startsWith('glow-') ? { ...element, hidden: true } : element),
   });
 }
 

@@ -17,20 +17,41 @@ import type { EditorProps } from "./editor-types";
 import type { Ed } from "./ed";
 import { TranscriptPanel } from "./panel-transcript";
 import { CaptionsPanel } from "./panel-captions";
+import { EdlPanel } from "./panel-edl";
 import { PlaquesPanel } from "./panel-plaques";
 import { AudioPanel } from "./panel-audio";
 import { VersionsPanel } from "./panel-versions";
 import { PublishPanel } from "./panel-publish";
 import { Timeline } from "./timeline";
 import { clock } from "./util";
+import { BUNDLED_FONTS, bundledFont } from "@/lib/content/editor/fonts-catalog";
+import { styleFamilies } from "@/lib/video-editor/brand-style";
+
+/** The canvas draws with the brand fonts: load the bundled families of the style (the paint loop redraws once they arrive). */
+function useStyleFonts(fontFamily: string) {
+  useEffect(() => {
+    if (typeof document === "undefined" || !("fonts" in document)) return;
+    for (const fam of styleFamilies({ fontFamily })) {
+      const f = bundledFont(fam);
+      if (!f || !BUNDLED_FONTS.includes(f)) continue;
+      for (const w of [400, 700] as const) {
+        const id = `${f.family}:${w}`;
+        if ([...document.fonts].some((x) => `${x.family.replace(/["']/gu, "")}:${x.weight}` === id)) continue;
+        const face = new FontFace(f.family, `url(/api/content/editor/fonts/file?dir=${encodeURIComponent(f.dir)}&w=${w})`, { weight: String(w) });
+        document.fonts.add(face);
+        void face.load().catch(() => undefined);
+      }
+    }
+  }, [fontFamily]);
+}
 
 const TABS = [
-  { id: "text", label: "Текст и вырезы" }, { id: "captions", label: "Титры и кадр" }, { id: "plaques", label: "Вставки" },
+  { id: "text", label: "Текст и вырезы" }, { id: "ai", label: "ИИ-монтаж" }, { id: "captions", label: "Титры и кадр" }, { id: "plaques", label: "Вставки" },
   { id: "audio", label: "Музыка" }, { id: "versions", label: "Версии" }, { id: "publish", label: "Экспорт и пост" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
-export function Editor({ project, doc, canWrite, ai, brand }: EditorProps) {
+export function Editor({ project, doc, canWrite, ai, brand, brandStyle }: EditorProps) {
   const [hist, setHist] = useState<History<MontageDoc>>(() => historyOf(doc));
   const [saved, setSaved] = useState<{ doc: MontageDoc; version: number }>({ doc, version: project.currentVersion });
   const [tab, setTab] = useState<Tab>("text");
@@ -55,6 +76,7 @@ export function Editor({ project, doc, canWrite, ai, brand }: EditorProps) {
   const stopAt = useRef<number | null>(null);
 
   const proj = hist.present;
+  useStyleFonts(proj.style.fontFamily);
   const mp = useMemo(() => toProject(proj), [proj]);
   projRef.current = mp;
   const map = useMemo(() => (mp.cuts?.length ? buildTimeMap(mp.duration, mp.cuts) : null), [mp.cuts, mp.duration]);
@@ -229,7 +251,7 @@ export function Editor({ project, doc, canWrite, ai, brand }: EditorProps) {
 
   const ed: Ed = {
     project, proj, mp, setProj, undo: () => setHist(histUndo), redo: () => setHist(histRedo), canUndo: canUndo(hist), canRedo: canRedo(hist),
-    t, seekSource, seekOutput, playRange, canWrite, ai, brand, file, audio, analysis, audioState, music, setMusic, say,
+    t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, audio, analysis, audioState, music, setMusic, say,
     save, savedVersion: saved.version, dirty, saving, outDur, map, replaceDoc: (d: MontageDoc) => setHist((h) => commit(h, d)),
     projectId: project.id,
   };
@@ -299,6 +321,7 @@ export function Editor({ project, doc, canWrite, ai, brand }: EditorProps) {
             ))}
           </nav>
           {tab === "text" && <TranscriptPanel ed={ed} />}
+          {tab === "ai" && <EdlPanel ed={ed} />}
           {tab === "captions" && <CaptionsPanel ed={ed} />}
           {tab === "plaques" && <PlaquesPanel ed={ed} />}
           {tab === "audio" && <AudioPanel ed={ed} removeMusic={async () => { await deleteFile(musicKey(project.id)); setMusic(null); }} />}

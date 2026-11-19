@@ -17,7 +17,8 @@ import { createPost, isLocked, getBrand, logEvent } from "@/lib/posts";
 import { VIDEO_LIMITS } from "./limits";
 import { docSummary, parseDoc, type MontageDoc } from "./doc";
 import { buildManualPack, type ManualPack } from "./manual-pack";
-import { brandMontageStyle } from "./brand-style";
+import { brandMontageStyle, frameFromPack } from "./brand-style";
+import { stylePackOf, aiNotesOf } from "@/lib/content/carousel/brand";
 import { VIDEO_VERSION_SOURCES } from "@/lib/db/schema/video";
 
 /** Key-order-independent JSON (jsonb does not keep the key order). */
@@ -237,8 +238,24 @@ export async function manualPack(s: Session, projectId: string): Promise<ManualP
   });
 }
 
-/** Brand style for the editor (the GP brand kit of the project's business). */
-export async function styleForProject(business: Business) {
+/** The brand style pack in force for a business (code default + the owner's overrides). */
+export async function stylePackFor(business: Business) {
   const b = await getBrand(business);
-  return brandMontageStyle({ name: b.name, colors: b.colors, typography: b.typography }, business);
+  return { brand: b, pack: stylePackOf(business, b), aiNotes: aiNotesOf(b) };
+}
+
+/** Brand style for the editor: subtitles, plaques and grouping from the brand style pack. */
+export async function styleForProject(business: Business) {
+  const { brand: b, pack } = await stylePackFor(business);
+  return brandMontageStyle({ name: b.name, colors: b.colors, typography: b.typography }, business, pack);
+}
+
+/** Defaults of a new project of this business: montage style, output frame (Reels 9:16) and music settings of the pack. */
+export async function projectDefaults(business: Business) {
+  const { brand: b, pack } = await stylePackFor(business);
+  return {
+    style: brandMontageStyle({ name: b.name, colors: b.colors, typography: b.typography }, business, pack),
+    frame: frameFromPack(pack),
+    music: { volume: pack.video.music.volume, fadeIn: 1, fadeOut: 1.5, duck: pack.video.music.duck, duckLevel: pack.video.music.duckLevel },
+  };
 }

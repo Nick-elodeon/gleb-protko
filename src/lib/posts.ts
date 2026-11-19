@@ -10,6 +10,8 @@ import { generatePost, fallbackGenerated, aiReady } from "./ai";
 import { renderFrame } from "./render";
 import { processReel, frameFromBuffer } from "./video";
 import { aiMayShowAsset } from "./pool/gate";
+import { resolveStylePack } from "./content/style-pack";
+import { learnStateOf, appliedLearned } from "./content/style-learn";
 import { getAssets, assetBuffer, getAsset } from "./assets";
 import { newKey, putObject } from "./storage";
 import * as tgm from "./telegram";
@@ -23,6 +25,8 @@ import { postFingerprint } from "./approvals/registry";
 import { emit, withTx, userActor } from "./mutate";
 
 // ------------------------------------------------------------------ brand
+
+const stylePackOf = (business: Business, b: Pick<Brand, "kitAssets">) => resolveStylePack(business, (b.kitAssets as { stylePack?: unknown }).stylePack, appliedLearned(learnStateOf(b.kitAssets))?.pack);
 
 export async function getBrand(business: Business = "polar"): Promise<Brand> {
   const id = business === "homestory" ? 2 : 1;
@@ -178,7 +182,7 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean } 
     const endCard = vo.endCard
       ? (await renderFrame({ templateId: "reel_endcard", fields: endFrame?.fields ?? { title: brand.name, cta: brand.ctas[post.language] }, brand, logo, lang: post.language })).jpeg
       : null;
-    const res = await processReel(raw, { removeSilence: vo.removeSilence, maxDurationSec: vo.maxDurationSec, endCardJpeg: endCard });
+    const res = await processReel(raw, { removeSilence: vo.removeSilence, maxDurationSec: vo.maxDurationSec, endCardJpeg: endCard, loudnessLufs: stylePackOf(post.business, brand).video.loudnessLufs });
     const out = await saveRendered(res.mp4, "video/mp4", "mp4", 1080, 1920, res.duration);
     outputs.push(out.id);
     const coverFrame = post.frames.find((f) => f.template === "reel_cover");
@@ -201,7 +205,7 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean } 
     // Video stories: each source video → vertical clip ≤ 59 s.
     if (post.format === "story") {
       for (const v of (await getAssets(post.sourceAssetIds)).filter((a) => a.kind === "video")) {
-        const res = await processReel(await assetBuffer(v), { removeSilence: false, maxDurationSec: 59, endCardJpeg: null });
+        const res = await processReel(await assetBuffer(v), { removeSilence: false, maxDurationSec: 59, endCardJpeg: null, loudnessLufs: stylePackOf(post.business, brand).video.loudnessLufs });
         outputs.push((await saveRendered(res.mp4, "video/mp4", "mp4", 1080, 1920, res.duration)).id);
       }
     }

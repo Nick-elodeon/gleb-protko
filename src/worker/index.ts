@@ -191,6 +191,24 @@ async function main() {
     const { runCatalogCrawl } = await import("@/lib/content/carousel/catalog");
     for (const j of jobs) await runCatalogCrawl(j.data.sourceId);
   });
+  // Brand style learning from the brand's own Instagram: on demand, on the first start (brands without a learned pack) and weekly.
+  await b.work<{ business?: "polar" | "homestory"; actorId?: string | null; mode?: "startup" | "weekly" }>(Q.learnStyle, { localConcurrency: 1 }, async (jobs) => {
+    const { learnBrandStyle, brandsToLearn } = await import("@/lib/content/style-learn-run");
+    for (const j of jobs) {
+      const list = j.data.business ? [j.data.business] : await brandsToLearn(j.data.mode ?? "weekly");
+      for (const business of list) {
+        try { const v = await learnBrandStyle(business, j.data.actorId ? { kind: "user", id: j.data.actorId } : { kind: "system" }); console.log("[style] learned", business, `v${v.v}`, v.source); }
+        catch (e) { console.warn("[style] learning failed", business, (e as Error).message.slice(0, 200)); }
+      }
+    }
+  });
+  await b.schedule(Q.learnStyle, "20 5 * * 1", { mode: "weekly" }, { tz });
+  void (async () => {
+    try {
+      const { brandsToLearn } = await import("@/lib/content/style-learn-run");
+      for (const business of await brandsToLearn("startup")) await enqueue(Q.learnStyle, { business, mode: "startup" }, { singletonKey: `learn-style:${business}` });
+    } catch (e) { console.warn("[style] startup check failed", (e as Error).message.slice(0, 200)); }
+  })();
   await b.work<{ postId: string }>(Q.renderPost, { localConcurrency: 1 }, async (jobs: Job<{ postId: string }>[]) => {
     for (const j of jobs) {
       try { await runRender(j.data.postId); }

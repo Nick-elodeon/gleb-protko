@@ -101,7 +101,8 @@ describe("layers and versions", () => {
     const rs = await ver.restoreVersion(postId, 1, actor());
     expect(rs.version).toBe(4);
     const back = (await layersOf(postId))[0]!.layout.elements.find((e) => e.id === "headline") as { text: string; x: number };
-    expect(back.x).toBe(82);
+    // back to the generated layout (the brand style pack decides the margin)
+    expect(back.x).toBe((l0.elements.find((e) => e.id === "headline") as { x: number }).x);
   });
   it("layers with a photo or a font of someone else are refused", async () => {
     const { postId } = await blankPost("polar");

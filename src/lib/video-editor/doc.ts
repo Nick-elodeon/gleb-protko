@@ -6,6 +6,7 @@
 import { z } from "zod";
 import type { MontageProject } from "@/lib/montage/types";
 import { VIDEO_LIMITS } from "./limits";
+import { EdlSchema } from "./edl";
 
 const num = z.number().finite();
 const t = z.number().finite().min(0).max(3600);
@@ -77,6 +78,10 @@ export const MontageDocSchema = z.object({
   music: MusicSettings.optional(),
   /** Template used as the starting point (video-editor/templates.ts). */
   template: text(24).optional(),
+  /** Reels cover: the source second of the frame and the title drawn on it. */
+  cover: z.object({ time: t, title: text(60) }).optional(),
+  /** The last AI-montage draft (EDL) this version was made from; the owner edits it in «ИИ-монтаж». */
+  edl: EdlSchema.optional(),
 });
 export type MontageDoc = z.infer<typeof MontageDocSchema>;
 

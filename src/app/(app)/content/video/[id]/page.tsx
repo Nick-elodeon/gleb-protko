@@ -6,7 +6,7 @@ import { loadFeatureFlags } from "@/lib/auth/flags";
 import { BIZ } from "@/lib/scope";
 import { aiStatus } from "@/lib/ai";
 import { getBrand } from "@/lib/posts";
-import { getProject, getVersion } from "@/lib/video-editor/service";
+import { getProject, getVersion, projectDefaults, stylePackFor } from "@/lib/video-editor/service";
 import { HttpError } from "@/lib/auth";
 import { EditorLoader } from "./editor-loader";
 
@@ -26,6 +26,8 @@ export default async function VideoProjectPage({ params }: { params: Promise<{ i
   }
   const st = await aiStatus();
   const brand = await getBrand(project.business);
+  const defaults = await projectDefaults(project.business);
+  const { pack } = await stylePackFor(project.business);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -41,6 +43,7 @@ export default async function VideoProjectPage({ params }: { params: Promise<{ i
         doc={doc}
         canWrite={can(s, "content.write", { business: project.business }) && project.status !== "archived"}
         ai={{ transcription: Boolean(st.gemini?.connected), planner: Boolean(st.ready) }}
+        brandStyle={{ style: defaults.style, frame: defaults.frame, label: pack.label }}
         brand={{ voice: brand.tone.slice(0, 600), rules: brand.forbiddenClaims ? [brand.forbiddenClaims.slice(0, 280)] : [] }}
       />
     </div>

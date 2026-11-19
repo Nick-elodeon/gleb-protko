@@ -1,4 +1,6 @@
 import type { MontageDoc } from "@/lib/video-editor/doc";
+import type { MontageStyle } from "@/lib/montage/types";
+import type { FrameSettings } from "@/lib/montage/frame";
 
 export type EditorProps = {
   project: {
@@ -10,4 +12,6 @@ export type EditorProps = {
   /** transcription: a Gemini key is connected; planner: a Claude key is ready. Without them the manual path is shown. */
   ai: { transcription: boolean; planner: boolean };
   brand: { voice: string; rules: string[] };
+  /** The brand style pack for video: montage style + output frame («Стиль бренда» resets the project to it). */
+  brandStyle: { style: MontageStyle; frame: FrameSettings; label: string };
 };

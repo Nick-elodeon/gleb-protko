@@ -18,6 +18,8 @@ import type { StylePresetId } from "@/lib/content-core/carousel-style-presets";
 import type { CarouselComposition } from "@/lib/content-core";
 import { getAsset, assetBuffer } from "@/lib/assets";
 import type { Kit } from "./brand";
+import { buildStyledSlideLayout } from "@/lib/content-core/carousel-styled-layout";
+import { slideStyleOf } from "@/lib/content/style-pack";
 import type { ProductPageEvidence } from "./evidence";
 
 export type LayerOrigin = "product" | "ai" | "user" | null;
@@ -69,13 +71,18 @@ export function buildLayers(i: LayerInput): SlideLayer[] {
       product: s.visual.strategy === "catalog-image" && bg.assetId ? productOf(s.visual, i.evidence) : undefined,
     } as const;
     let overflow = false;
-    const make = (headline: string, body: string) => buildDefaultSlideLayout({ ...base, headline, body });
+    const style = i.kit.style ? slideStyleOf(i.kit.style, i.kit.palette) : null;
+    // The brand style pack draws the slide; a kit without a pack (old callers, tests) keeps the house layout.
+    const make = (headline: string, body: string) => style
+      ? buildStyledSlideLayout({ ...base, headline, body, handle: i.kit.handle || undefined, style })
+      : buildDefaultSlideLayout({ ...base, headline, body });
     let layout: SlideLayout;
     try { layout = make(s.copy.headline, s.copy.body); }
     catch {
       overflow = true;
       const short = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
-      try { layout = make(s.copy.headline.split(/\s+/u).slice(0, 7).join(" "), short(s.copy.body, 110)); }
+      const words = i.kit.style?.voice.headlineMaxWords ?? 7;
+      try { layout = make(s.copy.headline.split(/\s+/u).slice(0, words).join(" "), short(s.copy.body, Math.min(110, i.kit.style?.voice.bodyMaxChars ?? 110))); }
       catch { layout = make(short(s.copy.headline, 40), ""); }
     }
     if (bg.assetId && !hasProductCard(layout) && bg.origin === "user") layout = withPhotoBackground(layout);
@@ -109,17 +116,18 @@ export async function backgroundCanvas(buf: Buffer, layout: SlideLayout): Promis
 }
 
 /** One slide as PNG 1080×1350. `business` lets the renderer find the brand's own fonts used by the layout. */
-export async function renderLayer(layer: SlideLayer, ctx: { business?: Business | null } = {}): Promise<Buffer> {
+export async function renderLayer(layer: SlideLayer, ctx: { business?: Business | null; /** Sample renders: the picture bytes instead of an asset. */ backgroundBuffer?: Buffer } = {}): Promise<Buffer> {
   const images = new Map<string, string>();
   const bg = layer.backgroundAssetId ? await getAsset(layer.backgroundAssetId) : null;
+  const bgBuf = ctx.backgroundBuffer ?? (bg ? await assetBuffer(bg) : null);
   const product = hasProductCard(layer.layout);
   const size = canvasOf(layer.layout);
   let base: ReturnType<typeof sharp>;
-  if (bg && !product) {
-    base = sharp(await backgroundCanvas(await assetBuffer(bg), layer.layout));
+  if (bgBuf && !product) {
+    base = sharp(await backgroundCanvas(bgBuf, layer.layout));
   } else {
     base = sharp({ create: { width: size.width, height: size.height, channels: 3, background: "#1E2022" } });
-    if (bg && product) images.set(SLIDE_PICTURE, (await dataUri(bg.id, 1400)) ?? "");
+    if (bgBuf && product) images.set(SLIDE_PICTURE, `data:image/png;base64,${(await sharp(bgBuf).rotate().resize(1400, 1400, { fit: "inside", withoutEnlargement: true }).png().toBuffer()).toString("base64")}`);
   }
   for (const el of layer.layout.elements) {
     if ((el.kind === "logo" || el.kind === "image") && !el.hidden) {
@@ -137,9 +145,17 @@ export async function renderLayer(layer: SlideLayer, ctx: { business?: Business 
 
 export const toJpeg = (png: Buffer) => sharp(png).jpeg({ quality: 90, chromaSubsampling: "4:4:4" }).toBuffer();
 
-/** A 4:5 slide on a 1080×1920 story canvas: the slide itself in the middle, its own blurred copy behind (nothing is cropped). */
-export async function toStoryJpeg(slide: Buffer): Promise<Buffer> {
+/** Where a 4:5 slide sits on the 1080×1920 story canvas: inside the story safe zones (top/bottom UI), centred, never upscaled. */
+export function storyPlacement(safe: { safeTop: number; safeBottom: number } = { safeTop: 250, safeBottom: 340 }) {
+  const room = 1920 - safe.safeTop - safe.safeBottom;
+  const height = Math.min(1350, room), width = Math.round((height * 1080) / 1350);
+  return { width, height, left: Math.round((1080 - width) / 2), top: safe.safeTop + Math.round((room - height) / 2) };
+}
+
+/** A 4:5 slide on a 1080×1920 story canvas: the slide itself inside the safe zones, its own blurred copy behind (nothing is cropped). */
+export async function toStoryJpeg(slide: Buffer, safe?: { safeTop: number; safeBottom: number }): Promise<Buffer> {
+  const at = storyPlacement(safe);
   const bg = await sharp(slide).resize(1080, 1920, { fit: "cover" }).blur(40).modulate({ brightness: 0.55 }).toBuffer();
-  const front = await sharp(slide).resize(1080, 1350, { fit: "fill" }).toBuffer();
-  return sharp(bg).composite([{ input: front, top: 285, left: 0 }]).jpeg({ quality: 90, chromaSubsampling: "4:4:4" }).toBuffer();
+  const front = await sharp(slide).resize(at.width, at.height, { fit: "fill" }).toBuffer();
+  return sharp(bg).composite([{ input: front, top: at.top, left: at.left }]).jpeg({ quality: 90, chromaSubsampling: "4:4:4" }).toBuffer();
 }

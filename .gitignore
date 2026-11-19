@@ -17,3 +17,4 @@ docs/council/shots-w2/
 *.pem
 *.key
 secrets/
+.samples/

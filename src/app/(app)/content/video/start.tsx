@@ -9,10 +9,12 @@ import { putFile, sourceKey } from "@/lib/video-editor/client/idb";
 import { Icon } from "@/components/ui";
 
 type Biz = { id: "polar" | "homestory"; name: string };
-type Props = { businesses: Biz[]; styles: Record<string, unknown>; limits: { files: number; mb: number; seconds: number } };
+/** Per business: the brand style pack's montage style, output frame and music settings (`projectDefaults`). */
+type Defaults = { style: unknown; frame: { format: string; fit: string; pan: number }; music: Record<string, unknown> };
+type Props = { businesses: Biz[]; defaults: Record<string, Defaults>; limits: { files: number; mb: number; seconds: number } };
 
 /** New project: pick up to 3 files (≤ 100 MB each, ≤ 60 s in total); every file becomes its own project. Nothing is uploaded. */
-export function VideoStart({ businesses, styles, limits }: Props) {
+export function VideoStart({ businesses, defaults, limits }: Props) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [business, setBusiness] = useState<Biz["id"]>(businesses[0].id);
@@ -37,7 +39,7 @@ export function VideoStart({ businesses, styles, limits }: Props) {
       let firstId = "";
       for (let i = 0; i < files.length; i++) {
         const f = files[i], m = metas[i];
-        const doc = { duration: m.duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: styles[business], frame: { format: "source", fit: "cover", pan: 0.5 } };
+        const doc = { duration: m.duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: defaults[business]?.style, frame: defaults[business]?.frame ?? { format: "source", fit: "cover", pan: 0.5 } };
         const r = await api<{ id: string }>("/api/video/projects", { method: "POST", body: { business, title: f.name.replace(/\.[^.]+$/, ""), source: { name: f.name, bytes: f.size, durationSec: m.duration }, language: lang, doc } });
         await putFile(sourceKey(r.id), f);
         firstId ||= r.id;

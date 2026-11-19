@@ -8,6 +8,7 @@ import { getScope } from "@/lib/scope";
 import { getKit, brandReadinessOf, TONE_PRESETS } from "@/lib/content/carousel/brand";
 import { listSources, listItems, catalogCounts } from "@/lib/content/carousel/catalog";
 import { KnowledgeView } from "./knowledge-view";
+import { learnState } from "@/lib/content/style-learn-run";
 
 export const dynamic = "force-dynamic";
 
@@ -23,9 +24,10 @@ export default async function KnowledgePage({ searchParams }: { searchParams: Pr
   const mine = (["polar", "homestory"] as const).filter((b) => can(s, "content.write", { business: b }));
   if (!mine.length) notFound();
   const business = mine.find((b) => b === sp.business) ?? mine.find((b) => b === scope) ?? mine[0]!;
-  const [kit, readiness, sources, items, counts, logos] = await Promise.all([
+  const [kit, readiness, sources, items, counts, logos, learned] = await Promise.all([
     getKit(business), brandReadinessOf(business), listSources(business), listItems(business, { limit: 100 }), catalogCounts(business),
     db().select({ id: schema.assets.id, key: schema.assets.storageKey }).from(schema.assets).where(and(eq(schema.assets.kind, "image"), eq(schema.assets.visibility, "public"), ne(schema.assets.source, "render"))).orderBy(desc(schema.assets.createdAt)).limit(24),
+    learnState(business),
   ]);
   return (
     <KnowledgeView
@@ -34,6 +36,8 @@ export default async function KnowledgePage({ searchParams }: { searchParams: Pr
       sources={sources.map((x) => ({ id: x.id, kind: x.kind, url: x.url, title: x.title, status: x.status, error: x.error, itemCount: x.itemCount }))}
       items={items.map((i) => ({ id: i.id, title: i.title, status: i.status, priceCents: i.priceCents, url: i.url, category: null }))}
       counts={counts} logos={logos}
+      learned={{ status: learned.status, error: learned.error ?? null, applied: learned.applied, finishedAt: learned.finishedAt ?? null,
+        versions: learned.versions.map((v) => ({ v: v.v, at: v.at, source: v.source, posts: v.posts, label: v.label, summary: v.summary, bestCommon: v.bestCommon, best: v.best.slice(0, 4).map((b) => ({ permalink: b.permalink, likes: b.likes, comments: b.comments, type: b.type })), colors: v.clusters.slice(0, 6).map((c) => c.hex) })) }}
     />
   );
 }

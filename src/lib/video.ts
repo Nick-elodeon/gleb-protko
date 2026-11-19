@@ -94,6 +94,8 @@ export type ReelOptions = {
   maxDurationSec: number;
   endCardJpeg?: Buffer | null;
   endCardSec?: number;
+  /** Integrated loudness target, LUFS (the brand style pack; Instagram norm -14). */
+  loudnessLufs?: number;
 };
 
 export type ReelResult = { mp4: Buffer; duration: number; segments: Segment[]; cover: Buffer };
@@ -154,13 +156,14 @@ export async function processReel(input: Buffer, opts: ReelOptions): Promise<Ree
 
     // 3) loudness: measure, then apply with apad → loudnorm → atrim (keeps the tail)
     const total = (await probe(joined)).duration;
-    const m = await run("ffmpeg", ["-hide_banner", "-nostats", "-i", joined, "-af", "apad=pad_dur=6,loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-"]);
+    const lufs = Math.max(-24, Math.min(-9, opts.loudnessLufs ?? -14));
+    const m = await run("ffmpeg", ["-hide_banner", "-nostats", "-i", joined, "-af", `apad=pad_dur=6,loudnorm=I=${lufs}:TP=-1.5:LRA=11:print_format=json`, "-f", "null", "-"]);
     const json = m.stderr.slice(m.stderr.lastIndexOf("{"), m.stderr.lastIndexOf("}") + 1);
     const ln = JSON.parse(json) as Record<string, string>;
     const finalPath = path.join(dir, "final.mp4");
     const measured = Number.isFinite(Number(ln.input_i)) && Number(ln.input_i) > -70;
     const af = measured
-      ? `apad=pad_dur=6,loudnorm=I=-14:TP=-1.5:LRA=11:measured_I=${ln.input_i}:measured_TP=${ln.input_tp}:measured_LRA=${ln.input_lra}:measured_thresh=${ln.input_thresh}:offset=${ln.target_offset}:linear=true,atrim=0:${total.toFixed(3)}`
+      ? `apad=pad_dur=6,loudnorm=I=${lufs}:TP=-1.5:LRA=11:measured_I=${ln.input_i}:measured_TP=${ln.input_tp}:measured_LRA=${ln.input_lra}:measured_thresh=${ln.input_thresh}:offset=${ln.target_offset}:linear=true,atrim=0:${total.toFixed(3)}`
       : `atrim=0:${total.toFixed(3)}`;
     await run("ffmpeg", ["-y", "-hide_banner", "-i", joined, "-af", af, "-c:v", "copy", "-c:a", "aac", "-ar", "48000", "-b:a", "160k", "-movflags", "+faststart", finalPath]);
 

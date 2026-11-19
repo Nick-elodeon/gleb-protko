@@ -21,6 +21,7 @@ export type Ed = {
   canWrite: boolean;
   ai: EditorProps["ai"];
   brand: EditorProps["brand"];
+  brandStyle: EditorProps["brandStyle"];
   file: File | null;
   audio: DecodedAudio | null;
   analysis: AudioAnalysis | null;

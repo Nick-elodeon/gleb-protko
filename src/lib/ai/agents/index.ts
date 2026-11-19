@@ -10,3 +10,4 @@ export { profileExtractorAgent } from "@/lib/messaging/profile";
 export { receiptReaderAgent, ReceiptReaderInput, ReceiptReaderOutput, RECEIPT_RULES } from "./receipt-reader";
 export { searchTermClassifierAgent } from "@/lib/ads/search-terms";
 export { competitorDigestAgent } from "@/lib/competitors/digest";
+export { videoEdlAgent, VideoEdlInput, VIDEO_EDL_RULES } from "@/lib/video-editor/edl-agent";

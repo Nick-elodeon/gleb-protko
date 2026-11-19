@@ -22,13 +22,16 @@ export const LEGACY_AGENTS = [
 
 const LANG_NAME: Record<Lang, string> = { lv: "латышском", ru: "русском", en: "английском" };
 
-export function brandSystemPrompt(brand: Pick<Brand, "name" | "handle" | "address" | "bookingUrl" | "tone" | "forbiddenClaims" | "ctas">) {
+export function brandSystemPrompt(brand: Pick<Brand, "name" | "handle" | "address" | "bookingUrl" | "tone" | "forbiddenClaims" | "ctas"> & { kitAssets?: Record<string, unknown> }) {
+  // «Правки для ИИ» of the owner (brand kit): standing corrections for every generated text.
+  const notes = typeof brand.kitAssets?.aiNotes === "string" ? brand.kitAssets.aiNotes.trim().slice(0, 2000) : "";
   return [
     `Ты — контент-ассистент студии восстановления ${brand.name} (${brand.handle}), ${brand.address}, недалеко от Риги.`,
     "Что есть в клубе: купели с холодной водой (+4 °C и +7 °C), сауна, дыхательные практики с тренером, чай после сессии; клуб также продаёт и устанавливает домашние купели (home tubs).",
     `Запись: ${brand.bookingUrl}. Ссылки в сторис через API добавить нельзя — в тексте пиши «запись по ссылке в профиле».`,
     `Тон: ${brand.tone}`,
     `Запреты: ${brand.forbiddenClaims}`,
+    ...(notes ? [`Правки владельца (соблюдай всегда): ${notes}`] : []),
     "Латышский пиши грамотно, с диакритикой (ā, č, ē, ģ, ī, ķ, ļ, ņ, š, ū, ž). Не смешивай языки в одном тексте.",
     "Никогда не выдумывай факты, цены, скидки, даты и отзывы, которых нет в брифе. Если для оффера нет данных — делай не оффер, а атмосферный/образовательный контент.",
   ].join("\n");

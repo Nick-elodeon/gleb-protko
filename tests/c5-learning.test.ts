@@ -124,12 +124,13 @@ describe("ratings → lesson candidate → «Решения»", () => {
     }
     const [l] = await D().select().from(S().designLessons);
     expect(l!.evidence).toMatchObject({ pref: { titleScale: 0.9 } });
+    // the same brand before the preference (each brand has its own style pack and sizes)
+    const base = await post("polar");
+    const h1 = (await (await import("@/lib/content/editor/edit")).editorState(base))!.layers[0]!.layout.elements.find((e) => e.id === "headline") as { fontSize: number };
     const [ap] = await pending(); await appr.decide({ userId: ownerId }, ap!.id, "approve");
     expect((await D().select().from(S().brand).where(eq(S().brand.id, 1)))[0]!.typography).toMatchObject({ titleScale: 0.9 });
     const q = await post("polar");
     const h0 = (await (await import("@/lib/content/editor/edit")).editorState(q))!.layers[0]!.layout.elements.find((e) => e.id === "headline") as { fontSize: number };
-    const base = await post("homestory");
-    const h1 = (await (await import("@/lib/content/editor/edit")).editorState(base))!.layers[0]!.layout.elements.find((e) => e.id === "headline") as { fontSize: number };
     expect(h0.fontSize).toBeLessThan(h1.fontSize);
     // archiving the lesson removes the preference
     await sig.archiveLesson(l!.id, "polar", actor());

@@ -85,7 +85,7 @@ export function killswitch(business: Business | null, by: string, count: number)
 /** Type 8: the reply of the materials bot (a pool-lane template; the lane calls it). */
 export function poolBot(text: string, o: { count?: number; needsReview?: boolean } = {}): Rendered {
   const head = o.count ? `Принято материалов: ${o.count}.` : "Материал принят.";
-  return { kind: "mkt_pool_bot", title: head, body: `${cut(text, 200)}${o.needsReview ? "\nНужна проверка людей на кадре перед использованием." : ""}`, actions: [OPEN], href: "/marketing/pool" };
+  return { kind: "mkt_pool_bot", title: head, body: `${cut(text, 200)}${o.needsReview ? "\nНужна проверка людей на кадре перед использованием." : ""}`, actions: [OPEN], href: "/content/pool" };
 }
 
 export function weekly(business: Business, o: { spendCents: number; leads: number; cards: number }): Rendered {

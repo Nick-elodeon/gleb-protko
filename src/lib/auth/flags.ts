@@ -74,7 +74,7 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   /** Marketing v2 frame: menu → /marketing, «Обзор», «Цели». */
   "marketing.v2": true,
   /** Material pool (`/content/pool`) and studio step 1. */
-  "marketing.pool": false,
+  "marketing.pool": true,
   /** «Ассистент»: cards, chat, decision journal. */
   "marketing.assistant": false,
   /** Ads → Meta cabinet screen. */

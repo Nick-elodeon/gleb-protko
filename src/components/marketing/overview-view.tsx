@@ -130,7 +130,7 @@ export function OverviewView({ data, src = "crm" }: { data: Overview; src?: "crm
       {(data.pendingContent !== null || data.materials) && (
         <section aria-label="Контент и материалы" className="grid gap-3 sm:grid-cols-2">
           {data.pendingContent !== null && <div className="card p-4"><div className="text-xs text-muted">Посты на согласовании</div><div className="num mt-1 text-2xl font-bold">{data.pendingContent}</div><Link className="text-sm font-semibold text-primary" href="/content">Открыть «Контент»</Link></div>}
-          {data.materials && <div className="card p-4"><div className="text-xs text-muted">Новые материалы</div><div className="num mt-1 text-2xl font-bold">{data.materials.fresh}</div><div className="text-sm text-muted">{data.materials.needDecision > 0 ? `${data.materials.needDecision} ждут решения по людям на кадре` : "решений не требуется"}</div><Link className="text-sm font-semibold text-primary" href="/marketing/pool">Открыть пул</Link></div>}
+          {data.materials && <div className="card p-4"><div className="text-xs text-muted">Новые материалы</div><div className="num mt-1 text-2xl font-bold">{data.materials.fresh}</div><div className="text-sm text-muted">{data.materials.needDecision > 0 ? `${data.materials.needDecision} ждут решения по людям на кадре` : "решений не требуется"}</div><Link className="text-sm font-semibold text-primary" href="/content/pool">Открыть пул</Link></div>}
         </section>
       )}
 

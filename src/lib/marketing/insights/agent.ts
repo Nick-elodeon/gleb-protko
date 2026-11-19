@@ -28,7 +28,7 @@ export const INSIGHTS_INSTRUCTIONS = [
 export const marketingInsightsAgent = defineAgent<InsightsInput, AnalysisOutput>({
   key: "marketing_insights", version: 1, title: "ИИ-анализ маркетинга", purpose: "Сводка периода, идеи и проверяемые гипотезы по агрегированным числам рекламы, контента и воронки.",
   input: InsightsInput, output: AnalysisOutput, model: "main", feature: "marketing.insights", manualStep: false, instructions: INSIGHTS_INSTRUCTIONS,
-  budgetHint: { maxOutputTokens: 3500, timeoutMs: 90_000 },
+  budgetHint: { maxOutputTokens: 8000, timeoutMs: 150_000 },
   async context(_e, input) {
     const f = await collectFacts(input.scope, input.days, input.today);
     const facts = factList(f);

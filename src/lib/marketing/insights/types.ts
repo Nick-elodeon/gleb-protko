@@ -22,7 +22,10 @@ export const VERDICT_LABEL: Record<Verdict, string> = { good: "в порядке
 export const PRIORITIES = ["high", "medium", "low"] as const;
 export const PRIORITY_LABEL = { high: "Высокий", medium: "Средний", low: "Низкий" } as const;
 
-const text = (max: number, min = 1) => z.string().trim().min(min).max(max);
+// Model output: an over-long text is cut at a word boundary instead of failing the whole analysis (live 19.11: one 340-char comment rejected everything).
+const cut = (max: number) => (v: unknown) => (typeof v === "string" && v.trim().length > max ? `${v.trim().slice(0, max - 1).replace(/\s+\S*$/, "")}…` : v);
+const text = (max: number, min = 1) => z.preprocess(cut(max), z.string().trim().min(min).max(max));
+const capped = <T extends z.ZodTypeAny>(item: T, max: number) => z.preprocess((v) => (Array.isArray(v) ? v.slice(0, max) : v ?? []), z.array(item).max(max));
 
 export const ParamNote = z.object({ key: z.enum(PARAM_KEYS), verdict: z.enum(VERDICTS), comment: text(320) });
 export type ParamNote = z.infer<typeof ParamNote>;
@@ -56,9 +59,9 @@ export type HypothesisBody = z.infer<typeof HypothesisBody>;
 
 export const AnalysisOutput = z.object({
   summary: text(1100, 40),
-  params: z.array(ParamNote).max(12),
-  ideas: z.array(IdeaBody).max(6),
-  hypotheses: z.array(HypothesisBody).max(5),
+  params: capped(ParamNote, 12),
+  ideas: capped(IdeaBody, 6),
+  hypotheses: capped(HypothesisBody, 5),
 });
 export type AnalysisOutput = z.infer<typeof AnalysisOutput>;
 

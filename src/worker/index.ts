@@ -234,6 +234,14 @@ async function main() {
     if ("sent" in r && r.sent) console.log("[automations] sent", r.sent);
   });
   await b.schedule(Q.runAutomations, "*/15 * * * *", null, { tz });
+  // Lead Ads pull: until the Meta app is published the leadgen webhook carries only test events, so new leads are fetched every 15 min.
+  // Same path as the owner's backfill (dedupe by leadgen id); the last 2 days are enough, a fresh lead gets its «call» task.
+  await b.work(Q.metaLeadsPull, async () => {
+    const { backfillLeads } = await import("@/lib/integrations/meta/leads");
+    const r = await backfillLeads(2);
+    if (r.added || r.failed) console.log("[meta-leads] pull", { added: r.added, failed: r.failed, found: r.found });
+  });
+  await b.schedule(Q.metaLeadsPull, "*/15 * * * *", null, { tz });
   await b.work(Q.flushNotifications, async () => {
     const r = await flushDeferred();
     if (r.sent || r.digests) console.log("[notify] flushed", r);

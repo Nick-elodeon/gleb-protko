@@ -16,6 +16,7 @@ export const Q = {
   notify: "notify",                   // { text, chatId? }
   sendCampaign: "send-campaign",      // { campaignId }
   runAutomations: "run-automations",
+  metaLeadsPull: "meta-leads-pull",  // every 15 min: new Lead Ads leads of the bound Pages (works without the app being published)
   flushNotifications: "flush-notifications", // every 15 min: Telegram messages held back by quiet hours / hourly mode
   processWebhook: "process-webhook",  // { eventId }
   botTick: "bot-tick",                // every 10 min: 08:00/19:00/weekly digests, «Закрыть день» (tgpult)

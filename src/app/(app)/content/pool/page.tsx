@@ -14,7 +14,7 @@ import { PoolUploadPanel } from "./upload-panel";
 export const dynamic = "force-dynamic";
 
 type SP = { biz?: string; tab?: string; kind?: string; people?: string; rights?: string; q?: string; business?: string; unused?: string; collection?: string };
-const TABS = [["inbox", "Входящие"], ["needs", "Требуют решения"], ["ready", "Готовые"], ["bot", "Бот"]] as const;
+const TABS = [["inbox", "Все"], ["archive", "Архив"], ["bot", "Бот"]] as const;
 
 export default async function PoolPage({ searchParams }: { searchParams: Promise<SP> }) {
   const s = await getSession();
@@ -24,7 +24,7 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
   const ms = await marketingScope(s, sp.biz);
   const tab = TABS.some(([k]) => k === sp.tab) ? sp.tab! : "inbox";
   const f: PoolFilters = {
-    biz: ms.biz, state: tab === "needs" ? "needs_decision" : tab === "ready" ? "ready" : tab === "inbox" ? "inbox" : null,
+    biz: ms.biz, state: tab === "archive" ? "archived" : null,
     kind: (["photo", "video", "voice", "text"] as const).find((k) => k === sp.kind) ?? null,
     people: (["unknown", "none", "present"] as const).find((k) => k === sp.people) ?? null,
     rights: (["own", "third_party", "unknown"] as const).find((k) => k === sp.rights) ?? null,
@@ -45,7 +45,7 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
         {TABS.map(([k, label]) => (
           <Link key={k} href={href(k)} aria-current={tab === k ? "page" : undefined}
             className={`whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold ${tab === k ? "bg-primary text-white" : "bg-white text-muted ring-1 ring-line"}`}>
-            {label}{k === "inbox" ? ` · ${counts.inbox}` : k === "needs" ? ` · ${counts.needs}` : k === "ready" ? ` · ${counts.ready}` : ""}
+            {label}{k === "inbox" ? ` · ${counts.inbox + counts.needs + counts.ready}` : ""}
           </Link>
         ))}
       </nav>
@@ -64,11 +64,11 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
               {bot.problem && <p className="text-warn">{bot.problem}</p>}
             </>
           )}
-          <p className="text-muted">Как слать: фото лучше «как файл» (исходное качество, HEIC с iPhone), альбом = одна съёмка, подпись = заметка, пересылка = «права не подтверждены».</p>
+          <p className="text-muted">Как слать: фото лучше «как файл» (исходное качество, HEIC с iPhone), альбом = одна съёмка, подпись = описание.</p>
         </div>
       ) : page && page.items.length === 0 ? (
         <EmptyState type="first" title="Материалов пока нет"
-          text={<>Пришлите фото или видео боту в Telegram{botName ? <> (<a className="font-bold text-primary" href={`https://t.me/${botName}`}>@{botName}</a>)</> : ""}. Альбом станет одной съёмкой; бот спросит, чьё это и есть ли люди. Бот ещё не привязан: Настройки → Профиль → «Привязать Telegram».</>} />
+          text={<>Пришлите фото или видео боту в Telegram{botName ? <> (<a className="font-bold text-primary" href={`https://t.me/${botName}`}>@{botName}</a>)</> : ""}. Альбом станет одной съёмкой, подпись — описанием.</>} />
       ) : page ? (
         <PoolGrid initial={page.items} nextCursor={page.nextCursor} query={Object.fromEntries(Object.entries(sp).filter(([, v]) => v) as [string, string][])} canWrite={canWrite} canConsent={canConsent} tab={tab} />
       ) : null}

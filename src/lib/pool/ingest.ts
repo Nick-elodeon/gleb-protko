@@ -141,7 +141,8 @@ export async function ingestMaterial(input: IngestMaterialInput): Promise<Ingest
         sensitive: note ? textHasSpecialCategory(note) : false,
         capturedAt: capturedAt ?? input.capturedAtFallback ?? new Date(), sourceKind: source, orientation,
         rights: input.rights ?? "own", authorKind: input.authorKind ?? "owner", authorLabel: input.authorLabel ?? null,
-        ...(input.peopleState ? { peopleState: input.peopleState, peopleSource: "human" as const, peopleSetBy: input.userId ?? null, peopleSetAt: new Date() } : {}),
+        // Personal CRM (owner 19.11): no people check in the pool — a new material is «без людей» unless the uploader said otherwise.
+        peopleState: input.peopleState ?? "none", peopleSource: "human" as const, peopleSetBy: input.userId ?? null, peopleSetAt: new Date(),
         createdBy: input.userId ?? null, ingestState: "done",
       }).returning({ id: schema.materialItems.id });
       if (input.sourceFileId) {

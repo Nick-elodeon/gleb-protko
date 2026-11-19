@@ -20,14 +20,14 @@ const FORMATS = [
   { id: "reel", label: "Reels", hint: "видео → монтаж" },
 ] as const;
 
-export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = "polar", aiReady = true, slot = null, carousel = null, initialPreset = null }: { initialPreset?: string | null; assets: A[]; ideas: Idea[]; initialIdea: Idea | null; defaultBusiness?: "polar" | "homestory"; aiReady?: boolean; slot?: { at: string | null; format: Idea["format"] | null } | null; carousel?: { presets: Preset[]; geminiReady: boolean; voice?: boolean; readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }> } | null }) {
+export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = "polar", aiReady = true, slot = null, carousel = null, initialPreset = null, initialSelected = [], initialBrief = "" }: { initialSelected?: string[]; initialBrief?: string; initialPreset?: string | null; assets: A[]; ideas: Idea[]; initialIdea: Idea | null; defaultBusiness?: "polar" | "homestory"; aiReady?: boolean; slot?: { at: string | null; format: Idea["format"] | null } | null; carousel?: { presets: Preset[]; geminiReady: boolean; voice?: boolean; readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }> } | null }) {
   const router = useRouter();
   const [business, setBusiness] = useState<"polar" | "homestory">(defaultBusiness);
   const [assets, setAssets] = useState(initial);
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>(initialSelected);
   const [format, setFormat] = useState<Idea["format"]>(initialIdea?.format ?? slot?.format ?? "story");
   const [language, setLanguage] = useState<"lv" | "ru" | "en">("lv");
-  const [brief, setBrief] = useState(initialIdea ? `${initialIdea.title}. Хук: ${initialIdea.hook}. Призыв: ${initialIdea.cta}` : "");
+  const [brief, setBrief] = useState(initialIdea ? `${initialIdea.title}. Хук: ${initialIdea.hook}. Призыв: ${initialIdea.cta}` : initialBrief);
   const [ideaId, setIdeaId] = useState<string | null>(initialIdea?.id ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

@@ -33,6 +33,7 @@ export type PoolCard = {
   authorLabel: string | null; title: string | null; note: string | null; body: string | null; capturedAt: string | null; usesCount: number; ingestState: string;
   minorsPossible: boolean; sensitive: boolean; aiAllowed: boolean; orientation: string | null; tags: string[];
   thumb: string | null;
+  assetId: string | null;
   consent: { organic: GateCode | "ok"; paid: GateCode | "ok" };
   needsDecision: boolean;
 };
@@ -67,7 +68,7 @@ function where(session: Session, f: PoolFilters): SQL {
       and(eq(M.peopleState, "present"), sql`not exists (select 1 from material_consents c where c.material_id = ${M.id} and c.revoked_at is null and c.valid_until > now())`),
     )));
   } else if (f.state) parts.push(eq(M.state, f.state));
-  else parts.push(ne(M.state, "trashed"));
+  else parts.push(ne(M.state, "trashed"), ne(M.state, "archived"));
   if (f.kind) parts.push(eq(M.kind, f.kind));
   if (f.people) parts.push(eq(M.peopleState, f.people));
   if (f.rights) parts.push(eq(M.rights, f.rights));
@@ -108,6 +109,7 @@ export async function listMaterials(session: Session, f: PoolFilters, o: { curso
       authorLabel: m.authorLabel, title: m.title, note: m.note, body: m.body, capturedAt: m.capturedAt?.toISOString() ?? null, usesCount: m.usesCount,
       ingestState: m.ingestState, minorsPossible: m.minorsPossible, sensitive: m.sensitive, aiAllowed: m.aiAllowed, orientation: m.orientation,
       tags: [...(m.tagsManual ?? []), ...(m.tagsAi ?? [])],
+      assetId: m.assetId ?? null,
       thumb: m.assetId && m.kind !== "text" && m.kind !== "voice" ? `/api/pool/${m.id}/thumb` : null,
       consent: { organic: o1 && !o1.ok ? o1.code : "ok", paid: o2 && !o2.ok ? o2.code : "ok" },
       needsDecision: pending,

@@ -17,7 +17,7 @@ import { listAdDrafts } from "@/lib/marketing/ad-drafts";
 
 export const dynamic = "force-dynamic";
 
-export default async function InboxPage({ searchParams }: { searchParams: Promise<{ idea?: string; new?: string; at?: string; format?: string; preset?: string }> }) {
+export default async function InboxPage({ searchParams }: { searchParams: Promise<{ idea?: string; new?: string; at?: string; format?: string; preset?: string; asset?: string }> }) {
   const sp = await searchParams;
   const scope = await getScope();
   const session = await getSession();
@@ -37,6 +37,8 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     }),
     ...legacy.map((a) => ({ ...a, thumb: null as string | null, src: `/api/files/${a.storageKey}` })),
   ].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime()).slice(0, 60);
+  // «Сделать пост» from a material card: that file preselected, its note as the brief, its brand.
+  const fromPool = sp.asset ? pool.find(({ a }) => a.id === sp.asset) ?? null : null;
   const ideas = await db().select().from(schema.contentIdeas).where(eq(schema.contentIdeas.used, false)).orderBy(schema.contentIdeas.createdAt).limit(40);
   const idea = sp.idea ? ideas.find((i) => i.id === sp.idea) ?? null : null;
   let at: string | null = null;
@@ -67,7 +69,9 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         carousel={carousel}
         slot={at || format ? { at, format } : null}
         initialPreset={preset}
-        defaultBusiness={scope === "homestory" ? "homestory" : "polar"}
+        defaultBusiness={fromPool?.m.business ?? (scope === "homestory" ? "homestory" : "polar")}
+        initialSelected={fromPool ? [fromPool.a.id] : []}
+        initialBrief={fromPool?.m.note ?? ""}
         assets={assets.map((a) => ({ id: a.id, kind: a.kind as MediaKind, key: a.storageKey, thumb: a.thumb, src: a.src, description: a.description, transcript: a.transcript, durationSec: a.durationSec, source: a.source, createdAt: a.createdAt.toISOString() }))}
         ideas={ideas.map((i) => ({ id: i.id, title: i.title, format: i.format, hook: i.hook, cta: i.cta, pillar: i.pillar }))}
         initialIdea={idea ? { id: idea.id, title: idea.title, format: idea.format, hook: idea.hook, cta: idea.cta, pillar: idea.pillar } : null}

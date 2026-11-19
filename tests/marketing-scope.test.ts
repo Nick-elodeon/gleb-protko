@@ -75,10 +75,12 @@ describe("marketingScope() reads the cookie and ?biz= on the server", () => {
 });
 
 describe("flags and navigation (M0-3)", () => {
-  it("only the frame is ON; every new screen is OFF by default", () => {
+  it("read-only analytics screens are ON by default; anything that writes to a cabinet or collects tracking data is OFF", () => {
     expect(FEATURE_DEFAULTS["marketing.v2"]).toBe(true);
-    for (const f of MARKETING_FLAGS.filter((x) => x !== "marketing.v2")) expect(FEATURE_DEFAULTS[f], f).toBe(false);
-    for (const f of ADS_FLAGS) expect(FEATURE_DEFAULTS[f], f).toBe(false);
+    for (const f of MARKETING_FLAGS) expect(FEATURE_DEFAULTS[f], f).toBe(true);
+    const OFF = ["ads.protection", "ads.attribution"];
+    for (const f of ADS_FLAGS) expect(FEATURE_DEFAULTS[f], f).toBe(!OFF.includes(f));
+    for (const f of ["ads.actions", "ads.actions.google", "ads.protection", "ads.site_hits", "tracking.sites", "conversions.meta", "conversions.google", "ads.attribution"]) expect(FEATURE_DEFAULTS[f], f).toBe(false);
   });
 
   it("menu «Маркетинг» opens /marketing and still owns /content, /ads, /campaigns, /feedback", () => {

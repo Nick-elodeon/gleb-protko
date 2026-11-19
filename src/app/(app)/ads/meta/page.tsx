@@ -10,6 +10,8 @@ import { CampaignTree } from "@/components/ads/meta/tree";
 import { CreativeGallery } from "@/components/ads/meta/creatives";
 import { Breakdowns, DIMS, type Dim } from "@/components/ads/meta/breakdowns";
 import { Journal } from "@/components/ads/meta/journal";
+import { InsightsPanel } from "@/components/marketing/insights-panel";
+import { loadInsights } from "@/lib/marketing/insights/view";
 
 export const dynamic = "force-dynamic";
 
@@ -59,12 +61,14 @@ export default async function MetaPage({ searchParams }: { searchParams: Promise
       </>
     );
   }
+  const insights = view === "campaigns" && access.full ? await loadInsights(s, ms.scope, { channel: "meta" }).catch(() => null) : null;
   return (
     <div className="page-wide" data-biz={ms.scope}>
       <MarketingHeader title="Meta" sub={sub} ms={ms} />
       {allowed.length > 1 && <ViewTabs q={q} view={view} allowed={allowed} />}
       {view !== "journal" && <PeriodBar q={q} period={period.key} compare={compare && view === "campaigns"} />}
       {body}
+      {insights && <div className="mt-4"><InsightsPanel data={insights} compact channelTitle="Meta" /></div>}
     </div>
   );
 }

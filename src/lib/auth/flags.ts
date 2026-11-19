@@ -69,28 +69,30 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   "money.reports": true,
   /** «Деньги → Закрытие месяца»: checklist, approval, frozen periods, the worker reminder. Off: nothing is ever frozen by the screen. */
   "money.close": true,
-  // ---- M0-3 «Маркетинг v2» (MARKETING-PLAN §2.1, §7). Only the frame is ON: the menu item → /marketing, the «Обзор» (summary on CSV data)
-  // and the goals form. Every new screen is OFF until the owner switches it on.
+  // ---- M0-3 «Маркетинг v2» (MARKETING-PLAN §2.1, §7). READ-ONLY analytics screens are ON by default (assistant, Meta / Google / keywords /
+  // competitors / funnel / creatives screens, AI explanations, weekly report, chat, ad copy drafts): they only read and draft.
+  // Everything that writes to an ad cabinet or collects tracking data stays OFF (ads.actions*, ads.protection, ads.site_hits,
+  // tracking.*, conversions.*, ads.attribution).
   /** Marketing v2 frame: menu → /marketing, «Обзор», «Цели». */
   "marketing.v2": true,
   /** Material pool (`/content/pool`) and studio step 1. */
   "marketing.pool": true,
   /** «Ассистент»: cards, chat, decision journal. */
-  "marketing.assistant": false,
+  "marketing.assistant": true,
   /** Ads → Meta cabinet screen. */
-  "ads.meta": false,
+  "ads.meta": true,
   /** Ads → Google cabinet screen. */
-  "ads.google": false,
+  "ads.google": true,
   /** Keywords and search terms. */
-  "ads.keywords": false,
+  "ads.keywords": true,
   /** «Конкуренты». */
-  "ads.competitors": false,
+  "ads.competitors": true,
   /** «Защита» бюджета. */
   "ads.protection": false,
   /** Funnel (money path to payment). */
-  "ads.funnel": false,
+  "ads.funnel": true,
   /** SMM may see creative analytics (CTR, hook, frequency) without money. */
-  "ads.smm_creative": false,
+  "ads.smm_creative": true,
   // ---- M3 «Действия через Решения». ALL OFF: without them no request ever reaches an ad cabinet. On top of the flags each cabinet has
   // its own mode (off → test → live, the first live arming needs the owner's step-up with 2FA, src/lib/ads/actions/arming.ts).
   /** Prepare and execute cabinet actions (pause / resume / budget / negatives) through «Решения». */
@@ -98,11 +100,11 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   /** Google Ads mutations (needs `ads.actions` too). */
   "ads.actions.google": false,
   /** AI explanation of cards (`ads_explainer`); without it — the rule template text. */
-  "marketing.ai_explain": false,
+  "marketing.ai_explain": true,
   /** Weekly marketing report + Telegram type 9 (`marketing_weekly`; template text without an AI key). */
-  "marketing.weekly": false,
+  "marketing.weekly": true,
   /** Creative analytics tab, creative tags, weekly brief (M3-8). */
-  "ads.creatives": false,
+  "ads.creatives": true,
   // ---- M4 «Защита бюджета». OFF: `ads.protection` (screen, hourly sync, sweep, alerts) above; the public click log endpoint separately.
   /** `POST /api/t/hit`: server log of landing visits (gclid/UTM/path/time; IP only after the signed LIA). */
   "ads.site_hits": false,
@@ -117,9 +119,9 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   /** «Сквозная воронка» `/ads/funnel`: price of every step, «Без привязки», three numbers, reconciliation. */
   "ads.attribution": false,
   /** Marketing chat with read-only tools (`marketing_chat`). */
-  "marketing.chat": false,
+  "marketing.chat": true,
   /** Studio «для объявления»: ad copy drafts, never sent to a cabinet. */
-  "content.ad_drafts": false,
+  "content.ad_drafts": true,
 };
 
 /** Marketing v2 flags (M0-3) — for the owner's switch list and tests. `marketing.v2` is the only one ON by default. */

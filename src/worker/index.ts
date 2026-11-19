@@ -377,6 +377,10 @@ async function main() {
   await b.work(Q.metaLeadEnrich, { localConcurrency: 1 }, async () => { const { enrichMetaLeads } = await import("@/lib/tracking/messaging"); console.log("[meta-lead-enrich]", JSON.stringify(await enrichMetaLeads())); });
   await b.schedule(Q.metaLeadEnrich, "45 * * * *", null, T);
 
+  // M7: the AI analysis of marketing, early morning Riga time, after the night syncs. Cost-capped by the marketing AI budget (feature marketing.insights);
+  // without a key / over budget the same job stores the rule-based analysis. Read-only.
+  await b.work(Q.marketingInsights, { localConcurrency: 1 }, async () => { const { runDailyInsights } = await import("@/lib/marketing/insights/generate"); console.log("[marketing-insights]", JSON.stringify(await runDailyInsights())); });
+  await b.schedule(Q.marketingInsights, "20 5 * * *", null, { tz });
   await b.schedule(Q.syncInsights, "15 */6 * * *", null, { tz });
   await b.schedule(Q.syncAds, "30 6 * * *", null, { tz });
   await b.schedule(Q.syncBookings, "*/30 * * * *", null, { tz });

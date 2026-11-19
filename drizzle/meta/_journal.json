@@ -169,6 +169,13 @@
       "when": 1794989822151,
       "tag": "0023_m6_tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795078717503,
+      "tag": "0024_m7_insights",
+      "breakpoints": true
     }
   ]
 }

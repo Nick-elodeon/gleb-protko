@@ -81,6 +81,7 @@ async function seedCard() {
 
 describe("ads_explainer", () => {
   it("flag off → template, no model call", async () => {
+    await (await import("@/lib/auth/flags")).setFeatureFlag("marketing.ai_explain", false); // ON by default now
     const c = await seedCard();
     const f = fixture(() => ({ text: "x" })); client.setFixtureClient(f.client);
     const r = await E.explainCard(c.id);

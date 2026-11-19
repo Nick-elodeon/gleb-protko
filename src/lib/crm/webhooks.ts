@@ -190,6 +190,11 @@ export async function handleLead(v: { leadgen_id: string; page_id?: string; form
     source: "meta_lead",
   });
   if (campaign) await db().update(schema.deals).set({ campaign }).where(eq(schema.deals.id, deal.id));
+  // A lead loaded later (backfill / 15-min pull) keeps the day it was sent: the marketing overview counts deals by creation day.
+  if (ids.createdTime) {
+    const at = new Date(ids.createdTime);
+    if (!Number.isNaN(at.getTime()) && Date.now() - at.getTime() > 60 * 60_000) await db().update(schema.deals).set({ createdAt: at }).where(eq(schema.deals.id, deal.id));
+  }
   await onMetaLead({ business, contactId: contact.id, dealId: deal.id, ids, at: ids.createdTime ? new Date(ids.createdTime) : new Date() }).catch((err) => console.error("[webhooks] lead attribution", (err as Error).name));
   // An old lead loaded by the backfill gets no «call in 15 minutes» task and no new-lead alert: it is history, not a fresh request.
   if (opts.historic) return;

@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import clsx from "clsx";
+import { tipDictionary } from "@/lib/copy/terms";
 
-/** Словарь подсказок по `id`. Источник — `lib/copy/terms.ts` (П10); он вызывает `registerTips()` при импорте. */
-const TIP_DICT: Record<string, string> = {};
+/** Словарь подсказок по `id` (`term.<ключ>`, `num.<ключ>`). Источник — `lib/copy/terms.ts` (П10); `registerTips()` дополняет. */
+const TIP_DICT: Record<string, string> = { ...tipDictionary("ru") };
 export function registerTips(dict: Record<string, string>) { Object.assign(TIP_DICT, dict); }
 
 export const TIP_MAX = 240;

@@ -7,6 +7,7 @@ import { env } from "./env";
 import { db, schema } from "./db";
 import type { Business, Job, User } from "./db/schema";
 import { loadFeatureFlags } from "./auth/flags";
+import { normalizeLocale, type Locale } from "@/i18n/core";
 
 const COOKIE = "psa_session";
 const secret = () => new TextEncoder().encode(env().AUTH_SECRET);
@@ -30,6 +31,8 @@ export type Session = {
   approveLimitCents: number | null;
   /** Feature flags from settings `features` (cached 60 s), e.g. `nav.decisions`, `nav.autopilot`. */
   features: Record<string, boolean>;
+  /** Язык интерфейса из `users.locale` (`ru` по умолчанию). */
+  locale?: Locale;
 };
 /** What the JWT carries; everything else is re-read from the DB. */
 export type TokenClaims = Pick<Session, "userId" | "name" | "pv"> & { role: string };
@@ -46,6 +49,7 @@ export async function sessionFromUser(u: User, pv?: string): Promise<Session> {
     flags: { finance: owner || u.canFinance, health: owner || u.canHealth, export: owner || u.canExport, approve: owner || u.canApprove },
     approveLimitCents: u.approveLimitCents ?? null,
     features: await loadFeatureFlags(),
+    locale: normalizeLocale(u.locale),
   };
 }
 

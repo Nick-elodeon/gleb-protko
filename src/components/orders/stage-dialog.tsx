@@ -59,7 +59,7 @@ export function useStageDialog() {
         {!p.allowed ? <p className="rounded-lg bg-warn/10 px-3 py-2 text-sm text-ink">{p.reason}</p> : (
           <div className="space-y-3">
             {p.warnings.map((w, i) => (
-              <p key={i} className="flex gap-2 rounded-lg bg-warn/10 px-3 py-2 text-sm text-ink"><Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-warn" />{w}</p>
+              <p key={i} className="flex gap-2 rounded-lg bg-warn/10 px-3 py-2 text-sm text-ink"><Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-warn-text" />{w}</p>
             ))}
             {hasText && (
               <>

@@ -16,6 +16,9 @@ import { ClientSheet } from "./client-sheet";
 import { ContactLink, telHref } from "@/components/ui/contact-link";
 import { latestTriage } from "@/lib/messaging/triage";
 import { latestSummary } from "@/lib/messaging/summary";
+import { loadFeatureFlags } from "@/lib/auth/flags";
+import { FilterChips } from "@/components/ui/filter-chips";
+import { INBOX_VIEWS_V2, inboxChipCounts, isViewV2, newLeadsRange, newPeopleIds } from "@/lib/messaging/inbox-views";
 
 const VIEWS = [
   { key: "open", label: "Открытые" },
@@ -29,10 +32,17 @@ const PAGE = 100;
 export async function InboxView({ selectedId, sp, brief }: { selectedId?: string; sp: { view?: string; ch?: string; n?: string }; /** Правая колонка «Бриф клиента» (1D.7); без неё — прежняя панель. */ brief?: React.ReactNode }) {
   const [session, scope] = await Promise.all([getSession(), getScope()]);
   const biz = scopeBiz(scope);
-  const view = sp.view ?? "open";
+  // `ui.owner_v2`: чипы «Новые заявки · Ждут ответа · Все» (числа из `lib/numbers`); без флага — прежние вкладки.
+  const v2 = (await loadFeatureFlags())["ui.owner_v2"] === true;
+  const chips = v2 ? await inboxChipCounts(biz) : null;
+  const view = v2
+    ? (isViewV2(sp.view) ? sp.view : chips!.new > 0 ? "new" : chips!.unread > 0 ? "unread" : "all")
+    : sp.view ?? "open";
   const cv = schema.conversations;
   const conds = [inArray(cv.business, biz)];
-  if (view === "closed") conds.push(eq(cv.status, "closed")); else conds.push(ne(cv.status, "closed"));
+  if (v2) { if (view !== "all") conds.push(ne(cv.status, "closed")); }
+  else if (view === "closed") conds.push(eq(cv.status, "closed")); else conds.push(ne(cv.status, "closed"));
+  if (v2 && view === "new") conds.push(sql`${cv.contactId} in ${newPeopleIds(biz, newLeadsRange())}`);
   // «Ждут ответа» = the client wrote and nobody has answered (SLA timer running); opening a dialog only clears the unread counter.
   if (view === "unread") conds.push(isNotNull(cv.slaDueAt));
   if (view === "mine" && session) conds.push(eq(cv.assigneeId, session.userId));
@@ -91,7 +101,7 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
                 {contact.phone && <div className="flex gap-2"><dt className="w-20 shrink-0 text-muted">Телефон</dt><dd><ContactLink kind="tel" value={contact.phone} /></dd></div>}
                 {contact.email && <div className="flex gap-2"><dt className="w-20 text-muted">Почта</dt><dd className="truncate">{contact.email}</dd></div>}
                 {contact.igUsername && <div className="flex gap-2"><dt className="w-20 text-muted">Instagram</dt><dd>@{contact.igUsername}</dd></div>}
-                <div className="flex gap-2"><dt className="w-20 text-muted">Язык</dt><dd className="uppercase">{contact.language}</dd></div>
+                <div className="flex gap-2"><dt className="w-20 text-muted">Язык</dt><dd>{contact.language.toUpperCase()}</dd></div>
               </dl>
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {contact.businesses.map((b) => <BizChip key={b} biz={b} />)}
@@ -140,8 +150,8 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
                 <div className="flex items-center gap-1.5 text-xs text-muted">
                   <ChannelIcon channel={conv.channel} className="h-3.5 w-3.5" />{CHANNEL_LABEL[conv.channel]}<span aria-hidden>·</span>{BIZ[conv.business].short}
                   {windowed && windowLeft !== null && (windowLeft > 0
-                    ? <span className={clsx("ml-1 hidden sm:inline", windowLeft < 120 && "text-warn")}>окно ответа ещё {windowLeft >= 60 ? `${Math.floor(windowLeft / 60)} ч` : `${windowLeft} мин`}</span>
-                    : <span className="ml-1 hidden text-bad sm:inline">окно 24 ч закрыто</span>)}
+                    ? <span className={clsx("ml-1 hidden sm:inline", windowLeft < 120 && "text-warn-text")}>окно ответа ещё {windowLeft >= 60 ? `${Math.floor(windowLeft / 60)} ч` : `${windowLeft} мин`}</span>
+                    : <span className="ml-1 hidden text-bad-text sm:inline">окно 24 ч закрыто</span>)}
                 </div>
               </div>
               {telHref(contact.phone) && <a href={telHref(contact.phone)!} className="btn-quiet min-h-[44px] min-w-[44px] justify-center" aria-label={`Позвонить ${contact.phone}`}><Icon name="phone" className="h-5 w-5" /></a>}
@@ -189,12 +199,17 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
               </details>
             </div>
           </div>
+          {chips ? (
+            <FilterChips label="Какие диалоги показать" value={view} hrefFor={(v) => qs(v)}
+              options={INBOX_VIEWS_V2.map((o) => ({ value: o.key, label: o.label, count: chips[o.key === "new" ? "new" : o.key === "unread" ? "unread" : "all"] }))} />
+          ) : (
           <nav className="flex gap-1 overflow-x-auto">
             {VIEWS.map((v) => <Link key={v.key} href={qs(v.key)} className={clsx("shrink-0 rounded-full px-3 py-1.5 text-[13px] font-semibold", view === v.key ? "bg-ink text-white" : "text-muted hover:bg-stone-2")}>{v.label}</Link>)}
           </nav>
+          )}
         </div>
         <ul className="flex-1 overflow-y-auto">
-          {list.length === 0 && <li className="px-6 py-10 text-center text-sm text-muted">{view === "unread" ? "Все диалоги отвечены." : "Здесь пусто."} {view !== "open" && <Link href="?view=open" className="font-semibold text-primary">Показать открытые</Link>}<div className="mt-3"><Link href="/inbox/new" className="font-semibold text-primary hover:underline">Записать обращение вручную</Link></div></li>}
+          {list.length === 0 && <li className="px-6 py-10 text-center text-sm text-muted">{view === "unread" ? "Все диалоги отвечены." : view === "new" ? "Новых заявок за 7 дней нет." : "Здесь пусто."} {view !== "open" && view !== "all" && <Link href={v2 ? "?view=all" : "?view=open"} className="font-semibold text-primary">{v2 ? "Показать все" : "Показать открытые"}</Link>}<div className="mt-3"><Link href="/inbox/new" className="font-semibold text-primary hover:underline">Записать обращение вручную</Link></div></li>}
           {list.map(({ c, name }) => {
             const late = c.slaDueAt && c.slaDueAt < new Date() && c.status !== "closed";
             return (
@@ -206,12 +221,12 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
                     <span className="flex items-center gap-1.5">
                       <span className={clsx("truncate text-sm", c.unread ? "font-bold" : "font-medium")}>{name}</span>
                       <ChannelIcon channel={c.channel} className="h-3.5 w-3.5 shrink-0 text-muted" />
-                      <span className={clsx("num ml-auto shrink-0 text-xs", late ? "font-semibold text-bad" : "text-muted")}>{ago(c.lastMessageAt)}</span>
+                      <span className={clsx("num ml-auto shrink-0 text-xs", late ? "font-semibold text-bad-text" : "text-muted")}>{ago(c.lastMessageAt)}</span>
                     </span>
                     <span className="mt-0.5 flex items-center gap-2">
                       <span className={clsx("flex-1 truncate text-[13px]", c.unread ? "text-ink" : "text-muted")}>{c.lastPreview}</span>
-                      {c.unread > 0 ? <span className="num rounded-full bg-primary px-1.5 text-[11px] font-semibold text-white">{c.unread}</span>
-                        : c.slaDueAt && c.status !== "closed" ? <span className={clsx("shrink-0 rounded px-1.5 text-[11px] font-semibold", late ? "bg-bad/10 text-bad" : "bg-warn/10 text-warn")}>ждёт ответа</span> : null}
+                      {c.unread > 0 ? <span className="num rounded-full bg-primary px-1.5 text-micro font-semibold text-white">{c.unread}</span>
+                        : c.slaDueAt && c.status !== "closed" ? <span className={clsx("shrink-0 rounded px-1.5 text-micro font-semibold", late ? "bg-bad/10 text-bad-text" : "bg-warn/10 text-warn-text")}>ждёт ответа</span> : null}
                     </span>
                   </span>
                 </Link>

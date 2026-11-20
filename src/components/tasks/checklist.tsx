@@ -46,14 +46,14 @@ export function Checklist({ taskId, items, people, canWrite, onChanged, focusId 
               )}
               {i.valueType === "photo" && (
                 <button type="button" disabled={!canWrite} onClick={() => setPhotoFor(photoFor === i.id ? null : i.id)}
-                  className={clsx("flex h-6 w-6 items-center justify-center rounded border", i.done ? "border-ok bg-ok/10 text-ok" : "border-line text-muted")} aria-label={`Фото: ${i.text}`}>
+                  className={clsx("flex h-6 w-6 items-center justify-center rounded border", i.done ? "border-ok bg-ok/10 text-ok-text" : "border-line text-muted")} aria-label={`Фото: ${i.text}`}>
                   <Icon name="camera" className="h-3.5 w-3.5" />
                 </button>
               )}
-              {(i.valueType === "number" || i.valueType === "text") && <span className={clsx("w-4 text-center text-xs", i.done ? "text-ok" : "text-muted")}>{i.done ? "✓" : i.valueType === "number" ? "#" : "Aa"}</span>}
+              {(i.valueType === "number" || i.valueType === "text") && <span className={clsx("w-4 text-center text-xs", i.done ? "text-ok-text" : "text-muted")}>{i.done ? "✓" : i.valueType === "number" ? "#" : "Aa"}</span>}
               <span className={clsx("min-w-0 flex-1", i.done && i.valueType === "check" && "text-muted line-through")}>
                 {i.text}
-                {i.required && !i.done && <span className="ml-1 text-xs font-semibold text-bad" title="Обязательный пункт">обязательно</span>}
+                {i.required && !i.done && <span className="ml-1 text-xs font-semibold text-bad-text" title="Обязательный пункт">обязательно</span>}
                 {i.valueType === "photo" && <span className="ml-1 text-xs text-muted">{i.photoCount ? `📎 ${i.photoCount}` : "прикрепите фото"}</span>}
                 {i.assigneeId && <span className="ml-1 text-xs text-muted">· {people.find((p) => p.id === i.assigneeId)?.name ?? ""}</span>}
               </span>
@@ -61,10 +61,10 @@ export function Checklist({ taskId, items, people, canWrite, onChanged, focusId 
                 <span className="flex items-center gap-1">
                   <input inputMode="decimal" disabled={!canWrite} defaultValue={i.value == null ? "" : String(i.value).replace(".", ",")} aria-label={`${i.text}: значение`}
                     aria-invalid={i.outOfRange} key={`${i.id}-${String(i.value)}`}
-                    className={clsx("input h-8 w-20 px-2 text-right text-sm", i.outOfRange && "border-bad bg-bad/10 text-bad")}
+                    className={clsx("input h-8 w-20 px-2 text-right text-sm", i.outOfRange && "border-bad bg-bad/10 text-bad-text")}
                     onBlur={(e) => { const v = e.target.value.trim(); if (v !== (i.value == null ? "" : String(i.value).replace(".", ","))) void call("PATCH", { itemId: i.id, value: v || null }); }}
                     onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
-                  {(i.min != null || i.max != null) && <span className={clsx("text-xs", i.outOfRange ? "font-semibold text-bad" : "text-muted")}>({i.min ?? "…"}…{i.max ?? "…"})</span>}
+                  {(i.min != null || i.max != null) && <span className={clsx("text-xs", i.outOfRange ? "font-semibold text-bad-text" : "text-muted")}>({i.min ?? "…"}…{i.max ?? "…"})</span>}
                 </span>
               )}
               {i.valueType === "text" && (
@@ -72,7 +72,7 @@ export function Checklist({ taskId, items, people, canWrite, onChanged, focusId 
                   className="input h-8 w-40 px-2 text-sm" onBlur={(e) => { if (e.target.value !== (i.value ?? "")) void call("PATCH", { itemId: i.id, value: e.target.value || null }); }} />
               )}
               {canWrite && (
-                <button type="button" className="invisible rounded px-1 text-muted hover:text-bad group-hover:visible max-sm:visible" aria-label={`Удалить пункт «${i.text}»`}
+                <button type="button" className="invisible rounded px-1 text-muted hover:text-bad-text group-hover:visible max-sm:visible" aria-label={`Удалить пункт «${i.text}»`}
                   onClick={() => call("DELETE", undefined, `?item=${i.id}`)}>✕</button>
               )}
             </div>

@@ -61,7 +61,7 @@ export function TemplatesEditor({ initial, canEdit }: { initial: Tpl[]; canEdit:
                 <input className="input h-9 w-36 font-mono text-xs" placeholder="metric.key" value={it.metricKey ?? ""} onChange={(e) => setItem(i, { metricKey: e.target.value || undefined })} aria-label="Ключ метрики" />
               </>}
               <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={!!it.required} onChange={(e) => setItem(i, { required: e.target.checked })} /> обяз.</label>
-              <button type="button" className="text-muted hover:text-bad" aria-label="Удалить пункт" onClick={() => set({ items: t.items.filter((_, j) => j !== i) })}>✕</button>
+              <button type="button" className="text-muted hover:text-bad-text" aria-label="Удалить пункт" onClick={() => set({ items: t.items.filter((_, j) => j !== i) })}>✕</button>
             </div>
           ))}
           <button type="button" className="text-sm text-primary" onClick={() => set({ items: [...t.items, { text: "", valueType: "check" }] })}>+ Пункт</button>
@@ -73,7 +73,7 @@ export function TemplatesEditor({ initial, canEdit }: { initial: Tpl[]; canEdit:
               <input className="input h-9 min-w-[180px] flex-1" placeholder="Подзадача" value={st.title} onChange={(e) => setSub(i, { title: e.target.value })} aria-label="Название подзадачи" />
               <select className="input h-9 w-auto" value={st.assigneeJob ?? ""} onChange={(e) => setSub(i, { assigneeJob: e.target.value || undefined })} aria-label="Должность">{JOBS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
               <input className="input h-9 w-20" placeholder="+дн." value={st.dueOffsetDays ?? ""} onChange={(e) => setSub(i, { dueOffsetDays: e.target.value ? Number(e.target.value) : undefined })} aria-label="Срок через дней" />
-              <button type="button" className="text-muted hover:text-bad" aria-label="Удалить подзадачу" onClick={() => set({ subtasks: t.subtasks.filter((_, j) => j !== i) })}>✕</button>
+              <button type="button" className="text-muted hover:text-bad-text" aria-label="Удалить подзадачу" onClick={() => set({ subtasks: t.subtasks.filter((_, j) => j !== i) })}>✕</button>
             </div>
           ))}
           <button type="button" className="text-sm text-primary" onClick={() => set({ subtasks: [...t.subtasks, { title: "" }] })}>+ Подзадача</button>

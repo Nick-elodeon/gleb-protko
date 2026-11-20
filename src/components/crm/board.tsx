@@ -37,7 +37,7 @@ export function Board({ columns, cards, moveBase, field = "stage", confirmMove }
   };
   return (
     <>
-      {err && <div role="alert" className="mb-3 rounded-lg bg-bad/10 px-3 py-2 text-sm text-bad">{err}</div>}
+      {err && <div role="alert" className="mb-3 rounded-lg bg-bad/10 px-3 py-2 text-sm text-bad-text">{err}</div>}
       <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-4 md:-mx-8 md:px-8">
         {columns.map((col) => {
           const list = items.filter((c) => c.stage === col.key);
@@ -59,8 +59,8 @@ export function Board({ columns, cards, moveBase, field = "stage", confirmMove }
                     <div className="mt-0.5 truncate text-xs text-muted">{c.sub}</div>
                     <div className="mt-2.5 flex items-center gap-2 text-xs">
                       {c.value > 0 && <Money value={c.value} className="font-semibold" />}
-                      {c.flag && <span className="rounded bg-warn/10 px-1.5 py-0.5 font-semibold text-warn">{c.flag}</span>}
-                      <span className={clsx("num ml-auto", c.late ? "font-semibold text-bad" : "text-muted")} title="Дней на этапе">{c.days} дн</span>
+                      {c.flag && <span className="rounded bg-warn/10 px-1.5 py-0.5 font-semibold text-warn-text">{c.flag}</span>}
+                      <span className={clsx("num ml-auto", c.late ? "font-semibold text-bad-text" : "text-muted")} title="Дней на этапе">{c.days} дн</span>
                     </div>
                     <select aria-label="Перенести на этап" value={c.stage} onChange={(e) => move(c.id, e.target.value)}
                       className="mt-2 w-full rounded-md border border-line bg-stone px-2 py-1 text-xs text-muted md:sr-only md:focus:not-sr-only md:group-hover:not-sr-only">

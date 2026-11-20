@@ -61,7 +61,7 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
 
       {!cfg.hoursConfirmed && (
         <div role="status" className="mb-4 flex gap-3 rounded-xl border border-warn/30 bg-warn/[0.06] p-3 text-sm">
-          <Icon name="alert" className="mt-0.5 h-5 w-5 shrink-0 text-warn" />
+          <Icon name="alert" className="mt-0.5 h-5 w-5 shrink-0 text-warn-text" />
           <p className="text-ink-2"><b className="text-ink">Расписание не проверено.</b> Сейчас стоят стандартные часы 08:00–22:00 и по одному месту на ресурс. <Link href="/settings/schedule" className="font-semibold text-primary">Проверьте и подтвердите расписание</Link>.</p>
         </div>
       )}
@@ -102,7 +102,7 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
             <div className="card grid grid-cols-2 divide-x divide-y divide-line">
               <div className="p-4"><div className="num text-2xl font-bold">{week.visits}</div><div className="text-xs text-muted">визитов</div></div>
               <div className="p-4"><div className="num text-2xl font-bold">{week.first}</div><div className="text-xs text-muted">новых гостей</div></div>
-              <div className="p-4"><div className={clsx("num text-2xl font-bold", week.noShow > 0 && "text-bad")}>{week.noShow}</div><div className="text-xs text-muted">не пришли</div></div>
+              <div className="p-4"><div className={clsx("num text-2xl font-bold", week.noShow > 0 && "text-bad-text")}>{week.noShow}</div><div className="text-xs text-muted">не пришли</div></div>
               <div className="p-4"><div className="text-2xl font-bold"><Money value={week.sumCents / 100} /></div><div className="text-xs text-muted">оплачено</div></div>
             </div>
           </section>

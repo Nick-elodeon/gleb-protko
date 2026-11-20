@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
-import { api } from "@/lib/api-client";
+import { useStepUp } from "@/components/security/step-up";
 import { Dialog } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
@@ -32,10 +32,21 @@ const bizLabel = (b: Biz[]) => (b.length >= 2 ? "Polar и HomeStory" : b[0] === 
 
 const EMPTY = { name: "", job: "manager" as Job, biz: ["polar", "homestory"] as Biz[], more: false, role: "" as Role | "", email: "", flags: { finance: false, health: false, export: false, approve: false } as Flags, limit: "" };
 
+type Raw = { ok: boolean; status: number; data: { error?: string; stepUp?: boolean; code?: string; invite?: string | null; handedOver?: number } };
+/** Запрос без исключений: нужен признак `stepUp` (смена доступа под кодом), который `api()` теряет. */
+async function raw(url: string, method: string, body: unknown): Promise<Raw> {
+  try {
+    const r = await fetch(url, { method, credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) };
+  } catch { return { ok: false, status: 0, data: { error: "Нет сети, не сохранено. Проверьте соединение и повторите." } }; }
+}
+const needsCode = (r: Raw) => r.status === 403 && r.data.stepUp === true;
+
 export function People({ people, meId }: { people: Person[]; meId: string }) {
   const router = useRouter();
   const toast = useToast();
   const { busy, run } = useSubmit();
+  const { guard, dialog: stepUpDialog } = useStepUp();
   const [f, setF] = useState(EMPTY);
   const [adding, setAdding] = useState(people.length <= 1);
   const [invite, setInvite] = useState<{ who: string; text: string } | null>(null);
@@ -43,25 +54,23 @@ export function People({ people, meId }: { people: Person[]; meId: string }) {
   const [reset, setReset] = useState<Person | null>(null);
 
   const patch = (p: Person, body: Record<string, unknown>, ok: string) => run(async () => {
-    try {
-      const r = await api<{ invite: string | null; handedOver: number }>(`/api/team/${p.id}`, { method: "PATCH", body });
-      if (r.invite) setInvite({ who: p.name, text: r.invite });
-      else toast.ok(body.active === false && r.handedOver ? `${ok}. Открытые задачи (${r.handedOver}) переданы вам` : ok);
-      router.refresh();
-    } catch (x) { toast.error(x, "Не удалось изменить сотрудника"); }
+    const r = await guard(() => raw(`/api/team/${p.id}`, "PATCH", body), needsCode);
+    if (!r.ok) { toast.error(new Error(r.data.error ?? "Не удалось изменить сотрудника"), "Не удалось изменить сотрудника"); return; }
+    if (r.data.invite) setInvite({ who: p.name, text: r.data.invite });
+    else toast.ok(body.active === false && r.data.handedOver ? `${ok}. Открытые задачи (${r.data.handedOver}) переданы вам` : ok);
+    router.refresh();
   });
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      try {
-        const r = await api<{ invite: string }>("/api/team", { method: "POST", body: {
-          name: f.name, job: f.job, businesses: f.biz,
-          ...(f.more ? { role: f.role || undefined, email: f.email || undefined, flags: f.flags, approveLimitEur: f.limit ? Number(f.limit.replace(",", ".")) : null } : {}),
-        } });
-        setInvite({ who: f.name, text: r.invite });
-        setF(EMPTY); router.refresh();
-      } catch (x) { toast.error(x, "Не удалось добавить человека"); }
+      const r = await guard(() => raw("/api/team", "POST", {
+        name: f.name, job: f.job, businesses: f.biz,
+        ...(f.more ? { role: f.role || undefined, email: f.email || undefined, flags: f.flags, approveLimitEur: f.limit ? Number(f.limit.replace(",", ".")) : null } : {}),
+      }), needsCode);
+      if (!r.ok || !r.data.invite) { toast.error(new Error(r.data.error ?? "Не удалось добавить человека"), "Не удалось добавить человека"); return; }
+      setInvite({ who: f.name, text: r.data.invite });
+      setF(EMPTY); router.refresh();
     });
   };
 
@@ -119,7 +128,7 @@ export function People({ people, meId }: { people: Person[]; meId: string }) {
             <div className="flex min-w-0 flex-1 items-center gap-3">
               <Avatar name={p.name || p.email} size={36} />
               <div className="min-w-0">
-                <div className="text-sm font-semibold">{p.name}{p.id === meId && <span className="ml-2 text-xs font-normal text-muted">это вы</span>}{!p.active && <span className="ml-2 text-xs font-normal text-bad">доступ закрыт</span>}</div>
+                <div className="text-sm font-semibold">{p.name}{p.id === meId && <span className="ml-2 text-xs font-normal text-muted">это вы</span>}{!p.active && <span className="ml-2 text-xs font-normal text-bad-text">доступ закрыт</span>}</div>
                 <div className="text-xs text-muted">{[JOB_LABEL[p.job] ?? p.job, bizLabel(p.businesses), p.telegramLinked ? "Telegram ✓" : "без Telegram"].join(" · ")}</div>
                 <div className="break-all text-xs text-muted">{p.email}</div>
               </div>
@@ -132,7 +141,7 @@ export function People({ people, meId }: { people: Person[]; meId: string }) {
                 {(Object.keys(ROLE) as Role[]).map((r) => <option key={r} value={r}>{ROLE[r]}</option>)}
               </select>
               <button type="button" className="btn-quiet min-h-[44px] text-xs font-semibold text-primary" disabled={busy} onClick={() => setReset(p)}>Новое приглашение</button>
-              {p.id !== meId && <button type="button" className="btn-quiet min-h-[44px] text-xs font-semibold text-bad" disabled={busy} onClick={() => (p.active ? setClose(p) : patch(p, { active: true }, "Доступ возвращён"))}>{p.active ? "Деактивировать" : "Вернуть доступ"}</button>}
+              {p.id !== meId && <button type="button" className="btn-quiet min-h-[44px] text-xs font-semibold text-bad-text" disabled={busy} onClick={() => (p.active ? setClose(p) : patch(p, { active: true }, "Доступ возвращён"))}>{p.active ? "Деактивировать" : "Вернуть доступ"}</button>}
             </div>
           </li>
         ))}
@@ -153,6 +162,7 @@ export function People({ people, meId }: { people: Person[]; meId: string }) {
         </>}>
         {invite && <pre className="num select-all whitespace-pre-wrap rounded-xl bg-stone p-3 text-sm">{invite.text}</pre>}
       </Dialog>
+      {stepUpDialog}
     </div>
   );
 }

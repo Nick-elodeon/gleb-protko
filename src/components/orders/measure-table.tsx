@@ -100,7 +100,7 @@ export function MeasureTable({ orderId, initial, readOnly }: { orderId: string; 
                   <td className="px-1"><input aria-label={`Ткань, строка ${i + 1}`} disabled={readOnly} className={cell} value={it.fabric ?? ""} maxLength={120} onChange={(e) => upd(i, { fabric: e.target.value || undefined })} /></td>
                   <td className="px-1"><input aria-label={`Складка, строка ${i + 1}`} disabled={readOnly} className={cell} value={it.pleat ?? ""} maxLength={60} placeholder="×2" onChange={(e) => upd(i, { pleat: e.target.value || undefined })} /></td>
                   <td className="px-1"><input aria-label={`Примечание, строка ${i + 1}`} disabled={readOnly} className={cell} value={it.note ?? ""} maxLength={500} onChange={(e) => upd(i, { note: e.target.value || undefined })} />
-                    {(wBad || hBad) && <p className="mt-0.5 text-xs text-bad">{rangeIssues(it).join(", ")}</p>}</td>
+                    {(wBad || hBad) && <p className="mt-0.5 text-xs text-bad-text">{rangeIssues(it).join(", ")}</p>}</td>
                   <td className="px-1 text-center"><Link href="?tab=files" className="btn-quiet min-h-[36px] min-w-[36px] justify-center" aria-label={`Фото окна, строка ${i + 1}`}><Icon name="camera" className="h-4 w-4" /></Link></td>
                   <td className="px-1">{!readOnly && <button type="button" className="btn-quiet min-h-[36px] min-w-[36px] justify-center text-lg" aria-label={`Удалить строку ${i + 1}`} onClick={() => del(i)}>×</button>}</td>
                 </tr>
@@ -125,7 +125,7 @@ export function MeasureTable({ orderId, initial, readOnly }: { orderId: string; 
                 <label><span className="label">Окон</span><input disabled={readOnly} inputMode="numeric" className="input num" value={it.windows} onChange={(e) => upd(i, { windows: Math.max(0, Math.min(50, parseInt(e.target.value, 10) || 0)) })} /></label>
                 <label><span className="label">Ширина, см</span><MoneyInput disabled={readOnly} className={clsx(wBad && "border-bad bg-bad/5")} value={it.widthCm} onValue={(v) => upd(i, { widthCm: v && v > 0 ? v : undefined })} /></label>
                 <label><span className="label">Высота, см</span><MoneyInput disabled={readOnly} className={clsx(hBad && "border-bad bg-bad/5")} value={it.heightCm} onValue={(v) => upd(i, { heightCm: v && v > 0 ? v : undefined })} /></label>
-                {(wBad || hBad) && <p className="col-span-2 text-xs text-bad">{rangeIssues(it).join(", ")}</p>}
+                {(wBad || hBad) && <p className="col-span-2 text-xs text-bad-text">{rangeIssues(it).join(", ")}</p>}
                 <label><span className="label">Ткань</span><input disabled={readOnly} className="input" value={it.fabric ?? ""} maxLength={120} onChange={(e) => upd(i, { fabric: e.target.value || undefined })} /></label>
                 <label><span className="label">Складка</span><input disabled={readOnly} className="input" value={it.pleat ?? ""} maxLength={60} onChange={(e) => upd(i, { pleat: e.target.value || undefined })} /></label>
                 <label className="col-span-2"><span className="label">Примечание</span><input disabled={readOnly} className="input" value={it.note ?? ""} maxLength={500} onChange={(e) => upd(i, { note: e.target.value || undefined })} /></label>
@@ -143,7 +143,7 @@ export function MeasureTable({ orderId, initial, readOnly }: { orderId: string; 
           <button type="button" className="btn-primary min-h-[44px]" disabled={busy} onClick={() => save(true)}>Замер готов</button>
         </div>
       )}
-      {(failed || !online) && <div role="alert" className="mt-3 rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm text-bad">Не сохранено: {failed ?? "нет сети"}. Введённое осталось в этом браузере.</div>}
+      {(failed || !online) && <div role="alert" className="mt-3 rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm text-bad-text">Не сохранено: {failed ?? "нет сети"}. Введённое осталось в этом браузере.</div>}
       {dirty && !failed && online && !readOnly && <p className="mt-2 text-xs text-muted">Есть несохранённые изменения.</p>}
       <p className="mt-2 text-xs text-muted">Ширина {WIDTH_CM.min}–{WIDTH_CM.max} см, высота {HEIGHT_CM.min}–{HEIGHT_CM.max} см; значения вне диапазона подсвечены, но сохраняются. Цены вводятся в КП.</p>
     </div>

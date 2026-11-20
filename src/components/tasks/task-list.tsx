@@ -150,7 +150,7 @@ export function TaskList(p: TaskListProps) {
       {p.rows.length === 0 ? (
         activeFilters ? <EmptyState type="filtered" action={<button className="btn-ghost" onClick={() => setParam({ assignee: null, business: null, status: null, due: null, label: null })}>Сбросить фильтры</button>} />
           : p.view === "mine" ? <EmptyState type="done" text="На сегодня у вас задач нет." action={<Link className="btn-ghost" href="?view=open">Все открытые</Link>} />
-          : <EmptyState type="first" title="Задач пока нет" text="Они появятся сами, когда клиент напишет или заказ сменит этап. Или создайте строкой выше." link={<Link href="/settings#rules" className="text-primary">Какие задачи создаются сами</Link>} />
+          : <EmptyState type="first" title="Задач пока нет" text="Они появятся сами, когда клиент напишет или заказ сменит этап." action={<button type="button" className="btn-primary min-h-[44px]" onClick={() => document.querySelector<HTMLInputElement>("[data-quickadd]")?.focus()}>Создать задачу</button>} link={<Link href="/settings#rules" className="text-primary">Какие задачи создаются сами</Link>} />
       ) : p.mode === "board" ? (
         <Board rows={p.rows} {...rowProps} onMove={moveStatus} />
       ) : p.mode === "people" ? (
@@ -162,7 +162,7 @@ export function TaskList(p: TaskListProps) {
             if (!items.length) return null;
             return (
               <section key={g.key} aria-label={g.label}>
-                <h2 className={clsx("mb-1.5 text-sm font-semibold", g.key === "overdue" && "text-bad")}>{g.label} <span className="num font-normal text-muted">{items.length}</span></h2>
+                <h2 className={clsx("mb-1.5 text-sm font-semibold", g.key === "overdue" && "text-bad-text")}>{g.label} <span className="num font-normal text-muted">{items.length}</span></h2>
                 <div className="card divide-y divide-line overflow-hidden">{items.map((r) => <Row key={r.id} r={r} {...rowProps} />)}</div>
               </section>
             );
@@ -184,7 +184,7 @@ function FilterSelect({ label, value, options, onChange, placeholder = "все" 
   return (
     <label className={clsx("inline-flex min-h-[32px] items-center gap-1 rounded-full border px-2.5 text-sm", cur ? "border-primary/40 bg-primary/5" : "border-line")}>
       <span className="text-muted">{label}:</span>
-      <select className="max-w-[140px] bg-transparent font-medium outline-none" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} aria-label={label}>
+      <select className="max-w-[140px] bg-transparent font-medium outline-none focus-visible:ring-2 focus-visible:ring-ink" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} aria-label={label}>
         <option value="">{placeholder}</option>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
@@ -205,7 +205,7 @@ function Row({ r, showBizRail, selected, onSelect, onDone, onOpen, openKey, comp
   return (
     <div data-task-id={r.id} tabIndex={0} draggable onDragStart={(e) => e.dataTransfer.setData("text/task", r.id)}
       onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) onOpen(r.number); }}
-      className={clsx("group relative flex min-h-[44px] items-center gap-2 bg-white px-2 text-sm outline-none focus-visible:bg-primary/5 max-sm:min-h-[56px]",
+      className={clsx("group relative flex min-h-[44px] items-center gap-2 bg-white px-2 text-sm outline-none focus-visible:bg-primary/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink max-sm:min-h-[56px]",
         showBizRail && r.business && (r.business === "polar" ? "rail rail-polar" : "rail rail-homestory"), isOpen && "bg-primary/5 ring-2 ring-inset ring-primary", sel && "bg-primary/5")}>
       <input type="checkbox" checked={sel} onChange={() => onSelect(r.id)} aria-label={`Выбрать T-${r.number}`}
         className={clsx("h-4 w-4 shrink-0", !sel && "opacity-0 group-hover:opacity-100 focus:opacity-100 max-sm:hidden")} />
@@ -216,7 +216,7 @@ function Row({ r, showBizRail, selected, onSelect, onDone, onOpen, openKey, comp
       <button type="button" onClick={() => onOpen(r.number)} className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left">
         {!compact && <span className="num shrink-0 text-xs text-muted">T-{r.number}</span>}
         <span className={clsx("min-w-0 truncate", closed && "text-muted line-through")} title={`T-${r.number} ${r.title}`}>{r.title}</span>
-        {r.priority === "urgent" && <span className="chip shrink-0 bg-bad/10 text-bad">срочно</span>}
+        {r.priority === "urgent" && <span className="chip shrink-0 bg-bad/10 text-bad-text">срочно</span>}
         {r.priority === "high" && <span className="chip shrink-0 bg-warn/15" title="Высокий приоритет">!</span>}
         {r.reviewState === "requested" && !compact && <span className="chip shrink-0 bg-warn/15">на проверке</span>}
         {r.kind === "outbox" && !compact && <span className="chip shrink-0 bg-primary/10 text-primary">к отправке</span>}
@@ -228,13 +228,13 @@ function Row({ r, showBizRail, selected, onSelect, onDone, onOpen, openKey, comp
           {r.orderNumber && <span>№{r.orderNumber}</span>}
           {r.comments > 0 && <span>💬{r.comments}</span>}
           {r.files > 0 && <span>📎{r.files}</span>}
-          {r.checkTotal > 0 && <span className={r.checkDone === r.checkTotal ? "text-ok" : ""}>☑ {r.checkDone}/{r.checkTotal}</span>}
+          {r.checkTotal > 0 && <span className={r.checkDone === r.checkTotal ? "text-ok-text" : ""}>☑ {r.checkDone}/{r.checkTotal}</span>}
           {r.subtasks > 0 && <span>↳{r.subtasks}</span>}
           {showBizRail && r.business && <span>{BIZ_LABEL[r.business]}</span>}
         </span>
       )}
       {r.assigneeName && !compact && <span className="hidden shrink-0 sm:inline" title={r.assigneeName}><Avatar name={r.assigneeName} size={22} /></span>}
-      {r.dueAt && <span suppressHydrationWarning className={clsx("shrink-0 text-right text-xs", compact ? "max-w-[84px] truncate" : "w-[104px] max-sm:w-auto", due.overdue && !closed ? "font-semibold text-bad" : "text-muted")}>{compact ? due.text.replace("просрочено ", "−") : due.text}</span>}
+      {r.dueAt && <span suppressHydrationWarning className={clsx("shrink-0 text-right text-xs", compact ? "max-w-[84px] truncate" : "w-[104px] max-sm:w-auto", due.overdue && !closed ? "font-semibold text-bad-text" : "text-muted")}>{compact ? due.text.replace("просрочено ", "−") : due.text}</span>}
     </div>
   );
 }
@@ -286,7 +286,7 @@ function People({ rows, onAssign, ...rp }: RowProps & { rows: TaskRowV[]; onAssi
   });
   const block = (title: string, items: TaskRowV[], tone?: string): ReactNode => items.length ? (
     <div>
-      <h3 className={clsx("px-1 pb-1 pt-2 text-caption font-semibold uppercase tracking-wide", tone ?? "text-muted")}>{title} {items.length}</h3>
+      <h3 className={clsx("px-1 pb-1 pt-2 text-micro font-semibold", tone ?? "text-muted")}>{title} {items.length}</h3>
       <div className="space-y-1">{items.map((r) => <div key={r.id} className="overflow-hidden rounded-lg border border-line"><Row r={r} {...rp} compact /></div>)}</div>
     </div>
   ) : null;
@@ -302,7 +302,7 @@ function People({ rows, onAssign, ...rp }: RowProps & { rows: TaskRowV[]; onAssi
             onDrop={(e) => { e.preventDefault(); setOver(null); const r = rows.find((x) => x.id === e.dataTransfer.getData("text/task")); if (r) onAssign(r, c.id); }}
             className={clsx("min-h-[160px] w-[300px] shrink-0 rounded-xl bg-surface-sunken p-2 max-sm:w-full", over === key && "ring-2 ring-primary")}>
             <h2 className="flex items-center gap-2 px-1 text-sm font-semibold">{c.id ? <Avatar name={c.name} size={24} /> : null}{c.name} <span className="num font-normal text-muted">{items.length}</span></h2>
-            {block("Просрочено", g.overdue, "text-bad")}
+            {block("Просрочено", g.overdue, "text-bad-text")}
             {block("Сегодня", g.today)}
             {block("Ждёт проверки", g.review)}
             {block("Дальше", g.later)}
@@ -330,7 +330,7 @@ function BulkBar({ ids, people, isManager, onClear, labels }: { ids: string[]; p
     } catch (e) { toast.show({ text: errorMessage(e, "Не удалось изменить задачи"), tone: "bad" }); } finally { setBusy(false); }
   };
   const inDays = (n: number) => { const d = new Date(Date.now() + n * 86400_000); d.setHours(18, 0, 0, 0); return d.toISOString(); };
-  const sel = "min-h-[36px] rounded-lg bg-white/10 px-2 text-sm text-white outline-none [&>option]:text-ink";
+  const sel = "min-h-[36px] rounded-lg bg-white/10 px-2 text-sm text-white outline-none focus-visible:ring-2 focus-visible:ring-white [&>option]:text-ink";
   return (
     <div role="toolbar" aria-label="Массовые действия" className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] z-fab mx-auto flex max-w-3xl flex-wrap items-center gap-2 rounded-2xl bg-ink px-3 py-2 text-sm text-white shadow-pop lg:bottom-6">
       <span className="font-semibold">Выбрано {ids.length}</span>

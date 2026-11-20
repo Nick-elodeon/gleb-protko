@@ -129,7 +129,7 @@ export function NewInteraction({ defaultBiz, contact: preset, channel: ch0, dir:
         )}
       </section>
 
-      {err && <p role="alert" className="rounded-lg bg-bad/10 px-3 py-2 text-sm text-bad">{err}</p>}
+      {err && <p role="alert" className="rounded-lg bg-bad/10 px-3 py-2 text-sm text-bad-text">{err}</p>}
       <div className="sticky bottom-[72px] z-10 -mx-4 border-t border-line bg-white/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 lg:bottom-0">
         <button disabled={!canSave || busy} className="btn-primary min-h-[48px] w-full md:w-auto md:px-8">{busy ? "Записываю…" : "Записать"}</button>
         {!canSave && !busy && <p className="mt-1.5 text-xs text-muted">{!who ? "Выберите клиента или добавьте нового." : !biz ? "Выберите бизнес." : blocked ? "Такой клиент уже есть: откройте его карточку или отметьте, что это другой человек." : !text.trim() ? "Напишите, что произошло." : "Укажите срок задачи."}</p>}

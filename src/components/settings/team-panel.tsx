@@ -33,11 +33,11 @@ export function TeamPanel({ users, meId }: { users: TeamUser[]; meId: string }) 
       <ul className="card divide-y divide-line">
         {users.map((u) => (
           <li key={u.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3 sm:gap-y-1 sm:py-2.5">
-            <div className="min-w-0 sm:flex-1"><div className="text-sm font-semibold">{u.name}{u.id === meId && <span className="ml-2 text-xs font-normal text-muted">это вы</span>}{!u.active && <span className="ml-2 text-xs font-normal text-bad">доступ закрыт</span>}</div><div className="break-all text-xs text-muted sm:truncate">{u.email}</div></div>
+            <div className="min-w-0 sm:flex-1"><div className="text-sm font-semibold">{u.name}{u.id === meId && <span className="ml-2 text-xs font-normal text-muted">это вы</span>}{!u.active && <span className="ml-2 text-xs font-normal text-bad-text">доступ закрыт</span>}</div><div className="break-all text-xs text-muted sm:truncate">{u.email}</div></div>
             <div className="flex flex-wrap items-center gap-2">
             <select aria-label={`Роль: ${u.name}`} className="input w-auto" value={u.role} disabled={busy} onChange={(e) => patch(u, { role: e.target.value }, "Роль изменена")}>{(Object.keys(ROLE) as Role[]).map((r) => <option key={r} value={r}>{ROLE[r]}</option>)}</select>
             <button type="button" className="btn-quiet min-h-[44px] text-xs font-semibold text-primary" disabled={busy} onClick={() => setReset(u)}>Сбросить пароль</button>
-            {u.id !== meId && <button type="button" className="btn-quiet min-h-[44px] text-xs font-semibold text-bad" disabled={busy} onClick={() => (u.active ? setClose(u) : patch(u, { active: true }, "Доступ возвращён"))}>{u.active ? "Закрыть доступ" : "Вернуть доступ"}</button>}
+            {u.id !== meId && <button type="button" className="btn-quiet min-h-[44px] text-xs font-semibold text-bad-text" disabled={busy} onClick={() => (u.active ? setClose(u) : patch(u, { active: true }, "Доступ возвращён"))}>{u.active ? "Закрыть доступ" : "Вернуть доступ"}</button>}
             </div>
           </li>
         ))}

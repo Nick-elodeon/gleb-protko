@@ -2,6 +2,7 @@ import { z } from "zod";
 import { asc } from "drizzle-orm";
 import { requireSession } from "@/lib/auth";
 import { assertCan } from "@/lib/auth/can";
+import { requireStepUp } from "@/lib/auth/totp";
 import { route, json, parseBody } from "@/lib/http";
 import { db, schema } from "@/lib/db";
 import { JOBS } from "@/lib/db/schema";
@@ -17,6 +18,7 @@ const Body = z.object({
   email: z.union([z.literal(""), z.string().trim().toLowerCase().min(3).max(120).regex(/^[^\s@]+@[^\s@]+$/, "Логин должен быть вида name@domain")]).optional().nullable(),
   flags: Flags.optional(),
   approveLimitEur: z.number().min(0).max(1_000_000).nullable().optional(),
+  code: z.string().trim().max(20).optional(),
 });
 
 export const GET = route(async () => {
@@ -31,6 +33,9 @@ export const POST = route(async (req: Request) => {
   const s = await requireSession("viewer");
   assertCan(s, "user.manage", {}, "Добавлять людей может только владелец.");
   const b = await parseBody(req, Body);
+  // Роль «Владелец», права-флаги и лимит утверждения при создании — те же доступы, что и смена роли: под кодом.
+  const grants = b.role !== undefined || b.job === "owner" || (b.flags && Object.values(b.flags).some(Boolean)) || (b.approveLimitEur != null && b.approveLimitEur > 0);
+  if (grants) await requireStepUp(s, { code: b.code, require2fa: true });
   const { user, tempPassword, invite } = await createUser({
     name: b.name, job: b.job, businesses: b.businesses, role: b.role, email: b.email || null, flags: b.flags,
     approveLimitCents: b.approveLimitEur == null ? null : Math.round(b.approveLimitEur * 100),

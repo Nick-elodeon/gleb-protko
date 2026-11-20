@@ -77,7 +77,7 @@ export function PayButton({ orderId, totalCents, paidCents, prepayCents = 0, pre
           <label className="block"><span className="label">Комментарий</span><input className="input" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Например: перевод Swedbank" /></label>
           {kind === "refund" && <p className="text-xs text-muted">Возврат вводится положительной суммой: в журнале он будет записан со знаком минус.</p>}
           {overpay && <label className="flex items-start gap-2 rounded-lg bg-warn/10 px-3 py-2 text-sm"><input type="checkbox" className="mt-1" checked={over} onChange={(e) => setOver(e.target.checked)} />Сумма больше остатка ({eur(Math.max(0, balance))}). Всё равно записать.</label>}
-          {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+          {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
         </form>
       </Sheet>
     </>

@@ -51,7 +51,7 @@ export default async function DaySheet({ searchParams }: { searchParams: Promise
                 <div className="mt-1 text-sm"><span className="font-semibold">{s.name}</span>{s.phone && <span className="num"> · {s.phone}</span>}</div>
                 <div className="text-sm">{s.x.address || "Адрес не указан"}</div>
                 {s.x.note && <div className="mt-1 text-sm text-muted">Заметка: {s.x.note}</div>}
-                {money && debt > 0 && <div className="mt-1 text-sm font-semibold text-warn">К оплате: {fmtMoney(debt, { decimals: "always" })}</div>}
+                {money && debt > 0 && <div className="mt-1 text-sm font-semibold text-warn-text">К оплате: {fmtMoney(debt, { decimals: "always" })}</div>}
                 <div className="mt-1 flex flex-wrap gap-x-4 print:hidden">{mapHref(s.x.address) && <ContactLink kind="map" value={s.x.address} label="На карте" />}<ContactLink kind="tel" value={s.phone} /></div>
               </li>
             );

@@ -51,11 +51,11 @@ export function PaymentsBlock({ orderId, totalCents, paidCents, prepaidCents, pr
       <div className="grid grid-cols-3 gap-2 px-4 py-4 text-sm">
         <div><div className="text-xs text-muted">Сумма</div><div className="num text-[17px] font-semibold">{eur(totalCents)}</div></div>
         <div><div className="text-xs text-muted">Оплачено</div><div className="num text-[17px] font-semibold">{eur(paidCents)}</div></div>
-        <div><div className="text-xs text-muted">Остаток</div><div className={clsx("num text-[17px] font-semibold", balance > 0 ? "text-warn" : balance < 0 ? "text-bad" : "text-ok")}>{eur(balance)}</div></div>
-        {balance < 0 && <p className="col-span-3 text-xs text-bad">Оплачено больше суммы заказа на {eur(-balance)}: проверьте платежи или оформите возврат.</p>}
+        <div><div className="text-xs text-muted">Остаток</div><div className={clsx("num text-[17px] font-semibold", balance > 0 ? "text-warn-text" : balance < 0 ? "text-bad-text" : "text-ok-text")}>{eur(balance)}</div></div>
+        {balance < 0 && <p className="col-span-3 text-xs text-bad-text">Оплачено больше суммы заказа на {eur(-balance)}: проверьте платежи или оформите возврат.</p>}
         {totalCents === 0 && <p className="col-span-3 text-xs text-muted">Сумма заказа не задана: заполните позиции, составьте КП или укажите сумму в деталях.</p>}
         {prepayPercent !== null && prepayCents > 0 && (
-          <p className="col-span-3 text-xs text-muted">Предоплата {prepayPercent}%: {eur(prepayCents)}. {prepayMissing > 0 ? <span className="font-semibold text-warn">Не внесено {eur(prepayMissing)}.</span> : <span className="font-semibold text-ok">Внесена.</span>}</p>
+          <p className="col-span-3 text-xs text-muted">Предоплата {prepayPercent}%: {eur(prepayCents)}. {prepayMissing > 0 ? <span className="font-semibold text-warn-text">Не внесено {eur(prepayMissing)}.</span> : <span className="font-semibold text-ok-text">Внесена.</span>}</p>
         )}
       </div>
       {payments.length === 0 ? <p className="border-t border-line px-4 py-3 text-sm text-muted">Платежей пока нет.</p> : (
@@ -66,7 +66,7 @@ export function PaymentsBlock({ orderId, totalCents, paidCents, prepaidCents, pr
                 <div className={clsx("font-medium", p.voidedAt && "line-through")}>{kindLabel(p.kind)}, {methodLabel(p.method).toLowerCase()}{p.note && <span className="font-normal text-muted"> · {p.note}</span>}</div>
                 <div className="text-xs text-muted">{fmtDateTime(p.paidAt, { year: true })}{p.by && `, ${p.by}`}{p.voidedAt && ` · отменён: ${p.voidReason}`}</div>
               </div>
-              <div className={clsx("num font-semibold", p.voidedAt && "line-through", p.amountCents < 0 && !p.voidedAt && "text-bad")}>{eur(p.amountCents)}</div>
+              <div className={clsx("num font-semibold", p.voidedAt && "line-through", p.amountCents < 0 && !p.voidedAt && "text-bad-text")}>{eur(p.amountCents)}</div>
               {canVoid && !p.voidedAt && <button className="btn-quiet min-h-[44px] px-3 text-xs" onClick={() => { setVoiding(p); setReason(""); setVoidErr(null); }}>Отменить</button>}
             </li>
           ))}
@@ -76,7 +76,7 @@ export function PaymentsBlock({ orderId, totalCents, paidCents, prepaidCents, pr
       <Dialog open={!!voiding} onClose={() => !busy && setVoiding(null)} title="Отменить платёж?" size="sm" description={voiding ? `${kindLabel(voiding.kind)} ${eur(voiding.amountCents)} останется в журнале, но уйдёт из сумм.` : undefined}
         footer={<><button className="btn-quiet" onClick={() => setVoiding(null)} disabled={busy}>Не отменять</button><button className="btn-danger" onClick={doVoid} disabled={busy}>{busy ? "Отменяю…" : "Отменить платёж"}</button></>}>
         <label className="block"><span className="label">Причина</span><input className="input" data-autofocus value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="Например: опечатка, вместо 620 набрали 6200" /></label>
-        {voidErr && <p role="alert" className="mt-2 text-sm text-bad">{voidErr}</p>}
+        {voidErr && <p role="alert" className="mt-2 text-sm text-bad-text">{voidErr}</p>}
       </Dialog>
     </section>
   );

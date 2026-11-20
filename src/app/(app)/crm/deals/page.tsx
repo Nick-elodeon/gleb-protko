@@ -38,7 +38,7 @@ export default async function Deals({ searchParams }: { searchParams: Promise<{ 
       {cards.length === 0 && <p className="mb-3 text-sm text-muted">В этой воронке пока нет открытых сделок.</p>}
       <Board columns={pipe.stages.map((s) => ({ key: `${pipe.key}:${s.key}`, label: s.label }))} cards={cards} moveBase="/api/deals/" />
       <div className="mt-2 grid gap-3 md:grid-cols-2">
-        {([["Выиграно", won, "text-ok"], ["Проиграно", lost, "text-bad"]] as const).map(([label, list, tone]) => (
+        {([["Выиграно", won, "text-ok-text"], ["Проиграно", lost, "text-bad-text"]] as const).map(([label, list, tone]) => (
           <details key={label} className="card px-4 py-3">
             <summary className="cursor-pointer text-sm font-semibold">{label} <span className={`num ${tone}`}>{list.length}</span>{list.length > 0 && <> · <Money value={list.reduce((s, r) => s + Number(r.d.value), 0)} /></>}</summary>
             {list.length === 0 ? <p className="mt-2 text-sm text-muted">Пока нет.</p> : (

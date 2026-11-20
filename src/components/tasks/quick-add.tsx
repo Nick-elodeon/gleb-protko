@@ -62,7 +62,7 @@ export function QuickAdd({ defaults, placeholder = "Позвонить Бело�
       <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <Icon name="plus" className="ml-1 h-4 w-4 shrink-0 text-muted" />
         <input ref={input} autoFocus={autoFocus} value={text} onChange={(e) => setText(e.target.value)} aria-label="Быстрая задача" data-quickadd
-          placeholder={compact ? "Подзадача…" : `Задача: «${placeholder}»`} className="min-h-[40px] min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted/70" />
+          placeholder={compact ? "Подзадача…" : `Задача: «${placeholder}»`} className="min-h-[40px] min-w-0 flex-1 bg-transparent text-sm outline-none focus-visible:ring-2 focus-visible:ring-ink placeholder:text-muted/70" />
         <button type="submit" className="btn-primary min-h-[36px] px-3 text-sm" disabled={busy || !text.trim()} aria-label="Создать задачу">{busy ? "…" : "↵"}</button>
       </form>
       {(parsed?.chips.length || skip.length) ? (

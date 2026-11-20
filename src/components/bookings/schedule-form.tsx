@@ -143,7 +143,7 @@ export function ScheduleForm({ initial, canEdit }: { initial: ScheduleData; canE
         </section>
       </fieldset>
 
-      {err && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm font-semibold text-bad">{err}</p>}
+      {err && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm font-semibold text-bad-text">{err}</p>}
       {canEdit && <div className="sticky bottom-[72px] z-20 -mx-1 flex justify-end border-t border-line bg-white/95 px-1 py-3 shadow-[0_-4px_12px_rgba(0,0,0,.05)] backdrop-blur lg:bottom-0"><button type="submit" disabled={busy} className="btn-primary min-h-[44px] w-full sm:w-auto sm:min-w-[200px]">{busy ? "Сохраняю…" : "Сохранить расписание"}</button></div>}
     </form>
   );

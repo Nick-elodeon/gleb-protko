@@ -33,7 +33,7 @@ export function TelegramLink({ linked, configured }: { linked: boolean; configur
   if (!configured) {
     return (
       <div role="status" className="flex gap-3 rounded-xl border border-warn/30 bg-warn/[0.06] p-4 text-sm">
-        <Icon name="alert" className="mt-0.5 h-5 w-5 shrink-0 text-warn" />
+        <Icon name="alert" className="mt-0.5 h-5 w-5 shrink-0 text-warn-text" />
         <div className="min-w-0 space-y-1">
           <p className="font-semibold">Telegram не подключён</p>
           <p className="text-ink-2">Бот панели ещё не настроен на сервере, поэтому привязать чат сейчас нельзя. Уведомления работают здесь: «Решения» в меню.</p>
@@ -47,7 +47,7 @@ export function TelegramLink({ linked, configured }: { linked: boolean; configur
       <div className="card flex flex-wrap items-center gap-3 p-4 text-sm">
         <span className="h-2.5 w-2.5 rounded-full bg-ok" />
         <span className="flex-1 font-semibold">Telegram привязан: назначения и упоминания приходят туда</span>
-        <button type="button" className="btn-quiet min-h-[44px] text-bad" disabled={busy} onClick={() => run(async () => {
+        <button type="button" className="btn-quiet min-h-[44px] text-bad-text" disabled={busy} onClick={() => run(async () => {
           try { await api("/api/me/telegram-link", { method: "DELETE" }); toast.ok("Telegram отвязан"); router.refresh(); } catch (e) { toast.error(e, "Не удалось отвязать"); }
         })}>Отвязать</button>
       </div>

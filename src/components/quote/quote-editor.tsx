@@ -158,7 +158,7 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
   return (
     <div className="pb-40 lg:pb-0">
       {companyMissing.length > 0 && !frozen && (
-        <p className="mb-4 flex gap-2 rounded-xl border border-warn/30 bg-warn/[0.06] px-4 py-3 text-sm"><Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
+        <p className="mb-4 flex gap-2 rounded-xl border border-warn/30 bg-warn/[0.06] px-4 py-3 text-sm"><Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-warn-text" />
           <span>В реквизитах не заполнено: {companyMissing.join(", ")}. КП откроется без этих данных. <Link href="/settings/company" className="font-semibold text-primary hover:underline">Заполнить реквизиты</Link></span></p>
       )}
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -173,7 +173,7 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
         </span>
       </div>
       {(state === "failed" || (!online && dirty)) && !frozen && (
-        <div role="alert" className="mb-4 rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm text-bad">Не сохранено: {failMsg ?? "нет сети"}. Введённое осталось в этом браузере. <button className="font-semibold underline" onClick={() => void save()}>Повторить</button></div>
+        <div role="alert" className="mb-4 rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm text-bad-text">Не сохранено: {failMsg ?? "нет сети"}. Введённое осталось в этом браузере. <button className="font-semibold underline" onClick={() => void save()}>Повторить</button></div>
       )}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
@@ -274,7 +274,7 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
                 </div></details>
             </>}
             {quote.status === "declined" && <button className="btn-primary w-full" disabled={busy} onClick={async () => { const r = await act("new_version"); if (r) { toast.ok("Создана новая версия КП"); router.push(`/orders/${order.id}/quote`); router.refresh(); } }}>Новая версия</button>}
-            {quote.status === "accepted" && <p className="text-sm text-ok">КП принято. Сумма заказа зафиксирована: {eur(totals.total)}.</p>}
+            {quote.status === "accepted" && <p className="text-sm text-ok-text">КП принято. Сумма заказа зафиксирована: {eur(totals.total)}.</p>}
           </section>
           {quote.status !== "draft" && linksSlot && <section className="card p-4" aria-label="Ссылка клиенту"><h2 className="mb-2 text-sm font-semibold">Ссылка клиенту</h2>{linksSlot}</section>}
         </aside>
@@ -298,12 +298,12 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
             <p>Итого <b className="num">{eur(totals.total)}</b>{totals.prepay > 0 && <>, предоплата <b className="num">{eur(totals.prepay)}</b></>}. Позиций: {p.lines.length}.</p>
             {companyMissing.length > 0 && <p className="rounded-lg bg-warn/10 px-3 py-2">В реквизитах не заполнено: {companyMissing.join(", ")}. Клиент не увидит этих данных. <Link href="/settings/company" className="font-semibold text-primary hover:underline">Заполнить реквизиты</Link></p>}
             {companyBlocking && <label className="flex items-start gap-2 rounded-lg border border-bad/30 bg-bad/5 px-3 py-2"><input type="checkbox" className="mt-1 h-4 w-4" checked={sendAnyway} onChange={(e) => setSendAnyway(e.target.checked)} /><span>У КП не будет названия компании или контактов, клиенту будет некуда позвонить. Всё равно отправить.</span></label>}
-            {urlIsLocal && <p className="rounded-lg bg-bad/10 px-3 py-2 text-bad" title="Переменная APP_URL">Ссылка пока работает только на этом компьютере. Укажите публичный адрес сайта в настройках сервера.</p>}
+            {urlIsLocal && <p className="rounded-lg bg-bad/10 px-3 py-2 text-bad-text" title="Переменная APP_URL">Ссылка пока работает только на этом компьютере. Укажите публичный адрес сайта в настройках сервера.</p>}
           </div>
         ) : (
           <div className="space-y-3 text-sm">
             <label className="block"><span className="label">Ссылка для клиента</span><input readOnly className="input num" value={sent.url} onFocus={(e) => e.currentTarget.select()} /></label>
-            {urlIsLocal && <p className="rounded-lg bg-bad/10 px-3 py-2 text-bad" title="Переменная APP_URL">Ссылка пока работает только на этом компьютере: клиент её не откроет. Укажите публичный адрес сайта в настройках сервера.</p>}
+            {urlIsLocal && <p className="rounded-lg bg-bad/10 px-3 py-2 text-bad-text" title="Переменная APP_URL">Ссылка пока работает только на этом компьютере: клиент её не откроет. Укажите публичный адрес сайта в настройках сервера.</p>}
             <div className="flex flex-wrap gap-2">
               <button className="btn-primary" onClick={() => copy(sent.url)}>Скопировать ссылку</button>
               <button className="btn-ghost" onClick={() => copy(msgText(sent.url), "Текст со ссылкой скопирован")}>Скопировать текст со ссылкой</button>

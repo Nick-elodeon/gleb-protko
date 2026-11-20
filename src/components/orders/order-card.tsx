@@ -101,7 +101,7 @@ function TaskLine({ orderId, t, sub }: { orderId: string; t: OrderTaskRow; sub?:
         }} />
       <a href={`/tasks?task=${t.id}`} className={clsx("min-w-0 flex-1 truncate hover:text-primary", done && "text-muted line-through")}>{t.title}</a>
       {t.assignee && <span className="max-w-[40%] truncate text-xs text-muted">{t.assignee}</span>}
-      {t.dueAt && <span className={clsx("num shrink-0 text-xs", t.overdue && !t.done ? "font-semibold text-bad" : "text-muted")}>{dueText(t.dueAt)}</span>}
+      {t.dueAt && <span className={clsx("num shrink-0 text-xs", t.overdue && !t.done ? "font-semibold text-bad-text" : "text-muted")}>{dueText(t.dueAt)}</span>}
     </li>
   );
 }
@@ -167,7 +167,7 @@ export function OrderTaskForm({ orderId, users, me }: { orderId: string; users: 
           <DateTimeField label="Срок" value={due} onChange={setDue} />
         </div>
       )}
-      {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+      {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
     </form>
   );
 }

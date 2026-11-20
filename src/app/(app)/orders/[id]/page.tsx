@@ -127,7 +127,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           <div className="min-w-0 space-y-4">
             <OrderNextStep orderId={o.id} step={step} stages={stages} current={o.stage} inboxHref={inboxHref} canEdit={canEdit} />
             {blockers.length > 0 && (
-              <section aria-label="Что блокирует" className="rounded-card border border-bad/30 bg-bad/[0.05] px-4 py-2.5 text-sm text-bad">
+              <section aria-label="Что блокирует" className="rounded-card border border-bad/30 bg-bad/[0.05] px-4 py-2.5 text-sm text-bad-text">
                 <span className="font-semibold">Что блокирует: </span>{blockers.map((b, i) => <span key={b}>{i > 0 && " · "}⚠ {b}</span>)}
               </section>
             )}
@@ -136,7 +136,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
               <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
                 <div><dt className="text-xs text-muted">Позиций</dt><dd className="num font-semibold">{o.items.length}{o.items.length > 0 && <span className="font-normal text-muted"> · окон {o.items.reduce((s, i) => s + (i.windows || 0), 0)}</span>}</dd></div>
                 {money && <div><dt className="text-xs text-muted">Сумма</dt><dd className="font-semibold"><Money value={totalCents / 100} />{acceptedQuote && <span className="block text-xs font-normal text-muted">из КП №{acceptedQuote.number}</span>}</dd></div>}
-                {money && <div><dt className="text-xs text-muted">Долг</dt><dd className={debt > 0 ? "font-semibold text-warn" : "font-semibold text-ok"}><Money value={Math.max(0, debt) / 100} /></dd></div>}
+                {money && <div><dt className="text-xs text-muted">Долг</dt><dd className={debt > 0 ? "font-semibold text-warn-text" : "font-semibold text-ok-text"}><Money value={Math.max(0, debt) / 100} /></dd></div>}
                 {sewing ? <div><dt className="text-xs text-muted">Ткань</dt><dd className="font-semibold">{fabricLabel}</dd></div>
                   : <div><dt className="text-xs text-muted">Забор</dt><dd className="font-semibold">{o.pickupAt ? fmtDateTime(o.pickupAt) : "—"}</dd></div>}
               </dl>
@@ -162,11 +162,11 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                     <ContactLink kind="map" value={o.address} label="Карта" className="min-h-[44px] rounded-lg border border-line px-3" />
                   </div>
                 </>
-              ) : <p className="text-sm text-bad">Клиент этого заказа не найден: возможно, его удалили. Заказ доступен, но связаться с клиентом из него нельзя.</p>}
+              ) : <p className="text-sm text-bad-text">Клиент этого заказа не найден: возможно, его удалили. Заказ доступен, но связаться с клиентом из него нельзя.</p>}
               {money && <div className="mt-4 grid grid-cols-3 gap-2 border-t border-line pt-3 text-sm">
                 <div><div className="text-xs text-muted">Сумма</div><Money value={totalCents / 100} className="font-semibold" /></div>
                 <div><div className="text-xs text-muted">Оплачено</div><Money value={paidCents / 100} className="font-semibold" /></div>
-                <div><div className="text-xs text-muted">Остаток</div><Money value={debt / 100} className={debt > 0 ? "font-semibold text-warn" : "font-semibold text-ok"} /></div>
+                <div><div className="text-xs text-muted">Остаток</div><Money value={debt / 100} className={debt > 0 ? "font-semibold text-warn-text" : "font-semibold text-ok-text"} /></div>
               </div>}
             </div>
             <div className="card p-4">
@@ -185,7 +185,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
             </div>
             <div className="card p-4">
               <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-semibold">Задачи по заказу</h3>{openTasks.length > 0 && <Link href="?tab=production" className="text-xs font-semibold text-primary">Все ({openTasks.length})</Link>}</div>
-              {openTasks.length > 0 && <ul className="mb-2 space-y-1 text-sm">{openTasks.slice(0, 3).map((t) => <li key={t.id} className="flex gap-2"><span className="min-w-0 flex-1 truncate">{t.title}</span>{t.dueAt && <span className={t.overdue ? "text-xs font-semibold text-bad" : "text-xs text-muted"}>{dm(new Date(t.dueAt))}</span>}</li>)}</ul>}
+              {openTasks.length > 0 && <ul className="mb-2 space-y-1 text-sm">{openTasks.slice(0, 3).map((t) => <li key={t.id} className="flex gap-2"><span className="min-w-0 flex-1 truncate">{t.title}</span>{t.dueAt && <span className={t.overdue ? "text-xs font-semibold text-bad-text" : "text-xs text-muted"}>{dm(new Date(t.dueAt))}</span>}</li>)}</ul>}
               <OrderTaskForm orderId={o.id} users={activeUsers} me={session?.userId ?? null} />
             </div>
             <div className="card p-4" aria-labelledby="links-h">
@@ -226,7 +226,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
 
       {tab === "production" && (
         <div className="space-y-4">
-          {blockers.length > 0 && <p className="rounded-card border border-bad/30 bg-bad/[0.05] px-4 py-2.5 text-sm font-semibold text-bad">Что блокирует: {blockers.join(" · ")}</p>}
+          {blockers.length > 0 && <p className="rounded-card border border-bad/30 bg-bad/[0.05] px-4 py-2.5 text-sm font-semibold text-bad-text">Что блокирует: {blockers.join(" · ")}</p>}
           <section className="card" aria-labelledby="prod-h">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2.5">
               <h2 id="prod-h" className="h2">{sewing ? "Этапы производства" : "Задачи по заказу"}</h2>

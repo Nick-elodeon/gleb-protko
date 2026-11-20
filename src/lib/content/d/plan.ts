@@ -83,7 +83,7 @@ export async function executePlanRun(id: string, actor: Actor): Promise<PlanRun>
   try {
     for (const business of run.businesses as Business[]) {
       const w = await windowFor(id, business, p.from, p.days);
-      if (!w.slots.length) { await finishPlanBusiness(id, business, [], "rotation", { rubrics: w.rubrics, note: "Все слоты окна уже заняты." }); continue; }
+      if (!w.slots.length) { await finishPlanBusiness(id, business, [], "rotation", { rubrics: w.rubrics, note: w.skippedByRules?.length ? "Свободные слоты попали под ваши правила (например, «не в субботу»)." : "Все слоты окна уже заняты." }); continue; }
       const input: PlanInput = { planRunId: id, business, from: p.from, days: p.days };
       const r = await runAgent("content_plan_writer", { type: "plan_run", id }, input, actor, { business, idempotencyKey: `plan:${id}:${business}` });
       if (r.mode === "ai") continue;

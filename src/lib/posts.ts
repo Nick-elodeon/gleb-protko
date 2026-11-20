@@ -267,6 +267,9 @@ export async function nextSlot(format: Post["format"], from = new Date(), busine
   const taken = await db().select({ at: schema.posts.scheduledAt }).from(schema.posts)
     .where(and(inArray(schema.posts.status, ["scheduled", "approved"]), gte(schema.posts.scheduledAt, from), eq(schema.posts.business, business)));
   const takenSet = new Set(taken.map((t) => t.at?.toISOString()));
+  // Правила Глеба («не в субботу», тихие часы) действуют и на «Да» → «в слот»: запрещённое время пропускаем.
+  const rules = await (await import("@/lib/ai/loop/lessons")).constraintsFor(business, "content.slot").catch(() => []);
+  const { violations } = await import("@/lib/ai/loop/constraints");
   const local = toZonedTime(from, tz);
   for (let d = 0; d < 21; d++) {
     const day = new Date(local);
@@ -277,7 +280,7 @@ export async function nextSlot(format: Post["format"], from = new Date(), busine
         const ymd = formatInTimeZone(fromZonedTime(day, tz), tz, "yyyy-MM-dd");
         return fromZonedTime(`${ymd}T${s.time}:00`, tz);
       })
-      .filter((dt) => dt.getTime() > from.getTime() + 5 * 60_000 && !takenSet.has(dt.toISOString()))
+      .filter((dt) => dt.getTime() > from.getTime() + 5 * 60_000 && !takenSet.has(dt.toISOString()) && !violations(rules, { fn: "content.slot", at: dt }).length)
       .sort((a, b) => a.getTime() - b.getTime());
     if (candidates.length) return candidates[0];
   }

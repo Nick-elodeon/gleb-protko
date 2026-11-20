@@ -9,6 +9,7 @@ import { db, schema } from "../db";
 import { defineAgent } from "../ai/define-agent";
 import { REFUSAL_TEXT } from "../ai";
 import { runAgent, type ManualReason } from "../ai/run-agent";
+import { conversationIsPolar, POLAR_NO_AI_TEXT } from "./polar-guard";
 import { loadFeatureFlags } from "../auth/flags";
 import type { Actor } from "../mutate";
 import { dm, hm } from "../time";
@@ -64,8 +65,9 @@ export type SummaryResult =
 
 export async function summarizeThread(conversationId: string, actor: Actor): Promise<SummaryResult> {
   if (!(await loadFeatureFlags())["ai.thread_summary"]) return { mode: "manual", runId: null, reason: "disabled", reasonText: "Резюме переписки выключено в настройках." };
-  const [conv] = await db().select({ business: schema.conversations.business }).from(schema.conversations).where(eq(schema.conversations.id, conversationId));
+  const [conv] = await db().select({ business: schema.conversations.business, contactId: schema.conversations.contactId }).from(schema.conversations).where(eq(schema.conversations.id, conversationId));
   if (!conv) return { mode: "manual", runId: null, reason: "disabled", reasonText: "Диалог не найден." };
+  if (await conversationIsPolar(conv.business, conv.contactId)) return { mode: "manual", runId: null, reason: "disabled", reasonText: POLAR_NO_AI_TEXT };
   const r = await runAgent<SummaryInput, SummaryOutput>("thread_summary", { type: "conversation", id: conversationId }, { conversationId }, actor, { business: conv.business });
   if (r.mode === "manual" || !r.output) return { mode: "manual", runId: r.runId, reason: r.reason ?? "ai_failed", reasonText: r.reasonText ?? REFUSAL_TEXT.ai_failed };
   return { mode: "ai", runId: r.runId, output: r.output, at: new Date().toISOString() };

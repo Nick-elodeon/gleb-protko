@@ -14,6 +14,7 @@ import { defineAgent } from "../ai/define-agent";
 import { textHasSpecialCategory } from "../ai/classes";
 import { REFUSAL_TEXT } from "../ai";
 import { runAgent, type ManualReason } from "../ai/run-agent";
+import { contactIsPolar, POLAR_NO_AI_TEXT } from "./polar-guard";
 import { loadFeatureFlags } from "../auth/flags";
 import { mutate, userActor, withTx, type Actor } from "../mutate";
 import { UserError, NotFound } from "../crm/errors";
@@ -91,6 +92,7 @@ const key = (f: string, v: string) => `${f}:${norm(v)}`;
 /** Run the extractor and store the proposals as chips (pending) in the profile; known and dismissed values are skipped. */
 export async function extractProfile(contactId: string, actor: Actor, opts: { idempotencyKey?: string } = {}): Promise<ExtractResult> {
   if (!(await loadFeatureFlags())["ai.profile_extractor"]) return { mode: "manual", runId: null, reason: "disabled", reasonText: "Понимание клиента выключено в настройках." };
+  if (await contactIsPolar(contactId)) return { mode: "manual", runId: null, reason: "disabled", reasonText: POLAR_NO_AI_TEXT };
   const r = await runAgent<ProfileInput, ProfileOutput>("profile_extractor", { type: "contact", id: contactId }, { contactId }, actor, { idempotencyKey: opts.idempotencyKey });
   if (r.mode === "manual" || !r.output) return { mode: "manual", runId: r.runId, reason: r.reason ?? "ai_failed", reasonText: r.reasonText ?? REFUSAL_TEXT.ai_failed };
   if (r.reused) return { mode: "ai", runId: r.runId, added: 0 };

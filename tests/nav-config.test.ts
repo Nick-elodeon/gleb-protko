@@ -50,7 +50,7 @@ describe("меню владельца (D1, §3.1)", () => {
     expect(barV2("owner", ALL, "all")).toEqual(["today", "clients", "plus", "money", "ai"]);
   });
   it("без права на раздел пункта нет вообще", () => {
-    expect(labels(menuV2("owner", ALL.filter((x) => x !== "money" && x !== "autopilot"), "all").main)).toEqual(["Сегодня", "Клиенты"]);
+    expect(labels(menuV2("owner", ALL.filter((x) => x !== "money" && x !== "ai"), "all").main)).toEqual(["Сегодня", "Клиенты"]);
     expect(barV2("owner", ALL.filter((x) => x !== "money"), "all")).toEqual(["today", "clients", "plus", "ai"]);
   });
   it("у всех пунктов существует ключ прав nav.*", () => {

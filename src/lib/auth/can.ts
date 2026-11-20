@@ -13,6 +13,8 @@ import { HttpError, type Role, type Session } from "../auth";
 
 export const NAV_ITEMS = [
   "today", "decisions", "inbox", "tasks", "clients", "orders", "bookings", "money", "marketing", "lab", "autopilot", "settings",
+  // 03-spec §3.2 (`ui.owner_v2`): заменяют `autopilot` и `marketing` в новом меню
+  "ai", "content", "ads",
 ] as const;
 export type NavItem = (typeof NAV_ITEMS)[number];
 /**
@@ -40,7 +42,6 @@ export const ACTIONS = [
   // M6 (MARKETING-PLAN G, §7 M6): tracking sites, conversion destinations, the outbound pause, marking leads / calls.
   "tracking.manage", "conversions.manage", "conversions.pause", "tracking.mark",
   ...NAV_ITEMS.map((n) => `nav.${n}` as const),
-  ...NAV_V2_ACTIONS,
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 

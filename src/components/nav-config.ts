@@ -1,6 +1,6 @@
 /** Единый список разделов и быстрых действий: сайдбар, /more, меню «Создать» и палитра берут его отсюда. */
 /** Клиентский файл: типы id и ключей панели дублируют `lib/nav-role.ts` (тот тянет серверный `can()`). */
-export type NavItemId = "today" | "decisions" | "inbox" | "tasks" | "clients" | "orders" | "bookings" | "money" | "marketing" | "lab" | "autopilot" | "settings";
+export type NavItemId = "today" | "decisions" | "inbox" | "tasks" | "clients" | "orders" | "bookings" | "money" | "marketing" | "lab" | "autopilot" | "settings" | "ai" | "content" | "ads";
 export type BarKey = "owner" | "admin" | "manager" | "master" | "smm" | "viewer";
 import type { SectionTab } from "./ui/section-tabs";
 
@@ -169,7 +169,7 @@ export type V2Item = {
   id: V2Id; href: string; label: string; icon: string; badge?: BadgeKey; only?: Biz; hint?: string;
   /** Пути, на которых пункт подсвечен (по префиксу), кроме собственного href. */
   match: string[];
-  /** Ключ прав из `can("nav.*")`. Новые ключи `nav.ai/content/ads` заводит П9; пока их роль играют старые (запрос в 05-requests). */
+  /** Ключ прав из `can("nav.*")`. Ключи `nav.ai/content/ads` заведены П9 (`can.ts`). */
   needs: NavItemId;
 };
 
@@ -178,9 +178,9 @@ export const V2_ITEMS: Record<V2Id, V2Item> = {
   today: { id: "today", href: "/", label: "Сегодня", icon: "sun", badge: "decisions", match: ["/decisions"], needs: "today", hint: "Что ждёт вашего решения" },
   clients: { id: "clients", href: "/inbox", label: "Клиенты", icon: "users", badge: "inbox", match: ["/inbox", "/crm/contacts"], needs: "clients", hint: "Заявки, переписка, все клиенты" },
   money: { id: "money", href: "/finance/report", label: "Деньги", icon: "euro", match: ["/finance", "/analytics"], needs: "money", hint: "Итог месяца, платежи, счета" },
-  ai: { id: "ai", href: "/autopilot", label: "Что сделал ИИ", icon: "autopilot", match: ["/autopilot"], needs: "autopilot", hint: "Журнал и что доверено ИИ" },
-  content: { id: "content", href: "/content/plan", label: "Контент", icon: "image", match: ["/content"], needs: "marketing", hint: "План, материалы, опубликовано" },
-  ads: { id: "ads", href: "/marketing", label: "Реклама", icon: "megaphone", badge: "approvals", match: ["/marketing", "/ads", "/campaigns", "/feedback", "/lab"], needs: "marketing", hint: "Итог, объявления, рассылки" },
+  ai: { id: "ai", href: "/autopilot", label: "Что сделал ИИ", icon: "autopilot", match: ["/autopilot"], needs: "ai", hint: "Журнал и что доверено ИИ" },
+  content: { id: "content", href: "/content/plan", label: "Контент", icon: "image", match: ["/content"], needs: "content", hint: "План, материалы, опубликовано" },
+  ads: { id: "ads", href: "/marketing", label: "Реклама", icon: "megaphone", badge: "approvals", match: ["/marketing", "/ads", "/campaigns", "/feedback", "/lab"], needs: "ads", hint: "Итог, объявления, рассылки" },
   tasks: { id: "tasks", href: "/tasks", label: "Задачи", icon: "task", badge: "overdue", match: [], needs: "tasks", hint: "Мои, команда, просрочено" },
   bookings: { id: "bookings", href: "/bookings", label: "Записи · Polar", icon: "drop", only: "polar", match: [], needs: "bookings", hint: "День и абонементы" },
   orders: { id: "orders", href: "/orders", label: "Заказы и сделки · HomeStory", icon: "order", badge: "orders", only: "homestory", match: ["/crm/deals"], needs: "orders", hint: "Заказы, сделки, КП" },
@@ -256,15 +256,15 @@ export const ALL_SECTIONS: AllSection[] = [
   { id: "money", title: "Деньги", needs: "money", rows: [
     { href: "/finance/report", label: "Итог месяца" }, { href: "/finance", label: "Платежи и долги" }, { href: "/finance/invoices", label: "Счета" },
     { href: "/finance/expenses", label: "Расходы" }, { href: "/finance/bank", label: "Банк", action: "finance.read", flag: "money.bank" }, { href: "/analytics", label: "Все цифры", action: "finance.read" }] },
-  { id: "ai", title: "Что сделал ИИ", needs: "autopilot", rows: [
+  { id: "ai", title: "Что сделал ИИ", needs: "ai", rows: [
     { href: "/autopilot", label: "Журнал" }, { href: "/autopilot?tab=limits", label: "Без моего «Да»" },
     { href: "/autopilot?tab=lessons", label: "Чему научился" }, { href: "/autopilot/ai", label: "Расход ИИ" }] },
-  { id: "content", title: "Контент", needs: "marketing", rows: [
+  { id: "content", title: "Контент", needs: "content", rows: [
     { href: "/content/plan", label: "План", flag: "content.plan" }, { href: "/content/pool", label: "Материалы", flag: "marketing.pool" },
     { href: "/content/library", label: "Опубликовано", flag: "content.library" }, { href: "/content/studio", label: "Студия" },
     { href: "/content/trends", label: "Тренды", flag: "content.trends" }, { href: "/content/queue", label: "Очередь публикаций", flag: "content.queue" },
     { href: "/content/video", label: "Видео", flag: "content.video" }, { href: "/content/seo", label: "SEO", flag: "content.seo" }] },
-  { id: "ads", title: "Реклама", needs: "marketing", rows: [
+  { id: "ads", title: "Реклама", needs: "ads", rows: [
     { href: "/marketing", label: "Итог" }, { href: "/ads", label: "Объявления" }, { href: "/lab", label: "Что попробовать", needs: "lab" },
     { href: "/campaigns", label: "Рассылки" }, { href: "/feedback", label: "Отзывы" },
     { href: "/marketing/competitors", label: "Конкуренты", flag: "ads.competitors" }, { href: "/marketing/protect", label: "Защита бюджета", flag: "ads.protection" },

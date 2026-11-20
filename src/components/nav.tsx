@@ -467,6 +467,10 @@ const BAR_ITEMS: Record<NavItemId | "camera", Omit<MobileItem, "id">> = {
   lab: { href: "/lab", label: "Лаборатория", icon: "flask" },
   autopilot: { href: "/autopilot", label: "Автопилот", icon: "autopilot" },
   settings: { href: "/settings", label: "Настройки", icon: "gear" },
+  // новое меню (`ui.owner_v2`) рисует их сама (`MobileNavV2`); здесь только чтобы запись была полной
+  ai: { href: "/autopilot", label: "ИИ", icon: "autopilot" },
+  content: { href: "/content/plan", label: "Контент", icon: "image" },
+  ads: { href: "/marketing", label: "Реклама", icon: "megaphone" },
   // Камера мастера: волна 1B превратит ссылку в съёмку и лист «К чему?». Пока открывает задачи с параметром.
   camera: { href: "/tasks?camera=1", label: "Камера", icon: "camera" },
 };

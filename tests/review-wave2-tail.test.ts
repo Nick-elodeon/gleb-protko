@@ -126,7 +126,9 @@ describe("6. деньги Polar: одна функция, визиты Altegio �
     await D().insert(S().payments).values({ business: "polar", amount: "20.00", method: "cash", paidAt: day, kind: "payment" } as never).catch(() => undefined);
     const r = await bizRevenue("polar", new Date("2030-01-09T00:00:00Z"), new Date("2030-01-11T00:00:00Z"));
     expect(r.altegioCents).toBe(3500);
-    expect(r.cents).toBe(r.paymentsCents + r.altegioCents);
+    // «Получено» = только платёжный журнал; оценка Altegio идёт отдельной строкой и не прибавляется
+    expect(r.cents).toBe(r.paymentsCents);
+    expect(r.cents).not.toBe(r.paymentsCents + r.altegioCents);
     const fin = readFileSync("src/app/(app)/finance/page.tsx", "utf8");
     expect(fin).toContain("altegioUnpaidEstimate");
     expect(fin).toContain("data-altegio-estimate");

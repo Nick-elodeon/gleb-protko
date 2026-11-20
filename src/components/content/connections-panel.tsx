@@ -2,6 +2,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { StatusPill, useToast, type StatusTone } from "@/components/ui/index";
+import { InfoTip } from "@/components/ui/info-tip";
 import { useStepUp } from "@/components/security/step-up";
 
 export type ConnView = {
@@ -51,7 +52,7 @@ export function ConnectionsPanel({ items, canConnect, oauth, legacy, flash }: {
       <section className="card space-y-2 p-4" aria-label="Instagram по ключу сервера">
         <div className="flex flex-wrap items-center gap-2"><h2 className="text-panel font-semibold text-ink">Instagram (прежний способ)</h2>
           <StatusPill tone={legacy.configured ? "done" : "muted"}>{legacy.configured ? "Подключён" : "Не подключён"}</StatusPill></div>
-        <p className="text-[14px] text-muted">{legacy.configured
+        <p className="text-small text-muted">{legacy.configured
           ? `Аккаунт${legacy.username ? ` @${legacy.username}` : ""}${legacy.expiresAt ? `, ключ действует до ${fmt(legacy.expiresAt)}` : ""}. ${legacy.business ? `Это аккаунт ${BRAND[legacy.business]}: его посты идут автоматически, у другого бренда пакетом.` : "Чей он, не известно: посты пока готовятся пакетом, публикуете вы сами."}`
           : "Без подключения работает ручной режим: система готовит пакет (картинки, подпись, теги), вы публикуете сами и отмечаете это в панели."}</p>
         {legacy.configured && !legacy.business && canConnect && (
@@ -78,15 +79,15 @@ export function ConnectionsPanel({ items, canConnect, oauth, legacy, flash }: {
                 {oauth[k].configured
                   ? <a className="btn-primary min-h-[44px] w-full" href={`/api/integrations/meta/start?kind=${k}&business=${biz}`}>Подключить: {l}</a>
                   : <button className="btn-ghost min-h-[44px] w-full" disabled aria-describedby={`why-${k}`}>Подключить: {l}</button>}
-                {!oauth[k].configured && <p id={`why-${k}`} className="text-[13px] text-muted">{oauth[k].reason}</p>}
+                {!oauth[k].configured && <p id={`why-${k}`} className="text-small text-muted">{oauth[k].reason}</p>}
               </div>
             ))}
           </div>
           <div className="space-y-1.5">
-            <button className="btn-ghost min-h-[44px] w-full sm:w-auto" disabled={pending} onClick={() => discover()}>Найти Страницы и Instagram по токену рекламы Meta</button>
-            <p className="text-[13px] text-muted">Без входа через Facebook: берётся токен системного пользователя из «Маркетинг → Подключения». Он не истекает и не зависит от личного аккаунта.</p>
+            <button className="btn-ghost min-h-[44px] w-full sm:w-auto" disabled={pending} onClick={() => discover()}>Найти мои аккаунты</button>
+            <p className="text-small text-muted">Без входа через Facebook: берём доступ рекламы Meta.<InfoTip text="Берётся ключ доступа системного пользователя из «Маркетинг → Подключения». Он не истекает и не зависит от личного аккаунта." label="Откуда берутся аккаунты" /></p>
           </div>
-          <p className="text-[13px] text-muted">Токены хранятся только зашифрованными и никогда не показываются. Найденные аккаунты сначала ждут вашего решения, к какому бренду их привязать.</p>
+          <p className="text-small text-muted">Найденные аккаунты ждут вашего решения: к какому бренду их привязать.<InfoTip text="Ключи доступа хранятся зашифрованными и никогда не показываются." label="Где хранятся ключи" /></p>
         </section>
       )}
 
@@ -95,7 +96,7 @@ export function ConnectionsPanel({ items, canConnect, oauth, legacy, flash }: {
           {pendingRows.map((c) => (
             <div key={c.id} className="card flex flex-wrap items-center gap-2 p-3.5">
               <span className="min-w-0 flex-1 font-semibold text-ink">{c.channelLabel} · {c.username ?? "без имени"}</span>
-              {c.missingScopes.length > 0 && <span className="text-[13px] text-warn-text">Не хватает разрешений: {c.missingScopes.length}</span>}
+              {c.missingScopes.length > 0 && <span className="text-small text-warn-text">Не хватает разрешений: {c.missingScopes.length}</span>}
               {canConnect && <>
                 <button className="btn-primary min-h-[44px]" disabled={pending} onClick={() => act(c.id, { action: "bind", business: biz }, "Привязано")}>Привязать к «{BRAND[biz]}»</button>
                 <button className="btn-ghost min-h-[44px]" disabled={pending} onClick={() => act(c.id, { action: "revoke" }, "Отозвано")}>Отклонить</button></>}
@@ -110,11 +111,11 @@ export function ConnectionsPanel({ items, canConnect, oauth, legacy, flash }: {
               <span className="min-w-0 flex-1 font-semibold text-ink">{c.channelLabel} · {c.username ?? "без имени"} <span className="font-normal text-muted">· {BRAND[c.business]}</span></span>
               <StatusPill tone={TONE[c.state] ?? "neutral"}>{c.stateLabel}</StatusPill>
             </div>
-            <p className="text-[13px] text-muted">Проверено: {fmt(c.healthCheckedAt)} · Токен до: {c.tokenExpiresAt ? fmt(c.tokenExpiresAt) : "бессрочный"}{c.missingScopes.length ? ` · не хватает разрешений: ${c.missingScopes.length}` : ""}</p>
+            <p className="text-small text-muted">Проверено: {fmt(c.healthCheckedAt)} · Ключ действует до: {c.tokenExpiresAt ? fmt(c.tokenExpiresAt) : "бессрочный"}{c.missingScopes.length ? ` · не хватает разрешений: ${c.missingScopes.length}` : ""}</p>
             {canConnect && c.status !== "revoked" && (
               <div className="flex flex-wrap gap-2">
                 <button className="btn-ghost min-h-[44px]" disabled={pending} onClick={() => act(c.id, { action: "check" }, "Проверено")}>Проверить</button>
-                <button className="btn-ghost min-h-[44px]" disabled={pending} onClick={() => act(c.id, { action: "refresh" }, "Обновлено")}>Обновить токен</button>
+                <button className="btn-ghost min-h-[44px]" disabled={pending} onClick={() => act(c.id, { action: "refresh" }, "Обновлено")}>Обновить ключ</button>
                 <button className="btn-danger min-h-[44px]" disabled={pending} onClick={() => act(c.id, { action: "revoke" }, "Отозвано")}>Отключить</button>
               </div>)}
           </div>))}

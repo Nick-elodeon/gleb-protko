@@ -76,16 +76,16 @@ export function sectionFor(path: string): Section | null {
 }
 
 export const SETTINGS_ITEMS: NavItem[] = [
-  { href: "/settings/profile", label: "Профиль и Telegram", icon: "users" },
-  { href: "/settings", label: "Общие и интеграции", icon: "gear" },
+  { href: "/settings/profile", label: "Профиль", icon: "users" },
+  { href: "/settings", label: "Общие", icon: "gear" },
   { href: "/settings#rules", label: "Автозадачи", icon: "check" },
   { href: "/settings/templates", label: "Шаблоны задач", icon: "check" },
   { href: "/settings/team", label: "Люди", icon: "users" },
-  { href: "/settings/integrations", label: "Соцсети и публикации", icon: "chat" },
+  { href: "/settings/integrations", label: "Соцсети", icon: "chat" },
   { href: "/settings/catalog", label: "Каталог и цены", icon: "order", only: "homestory" },
   { href: "/settings/schedule", label: "Расписание Polar", icon: "calendar", only: "polar" },
   { href: "/settings/company", label: "Реквизиты", icon: "note" },
-  { href: "/settings/data", label: "Данные: импорт и экспорт", icon: "inbox" },
+  { href: "/settings/data", label: "Данные", icon: "inbox" },
 ];
 
 export const visible = (it: { only?: Biz }, scope: Scope) => !it.only || scope === "all" || scope === it.only;
@@ -93,7 +93,7 @@ export const visible = (it: { only?: Biz }, scope: Scope) => !it.only || scope =
 /** Что создаём. Ссылки — контракт URL с пакетами A/B/C. */
 export type Action = { href: string; label: string; icon: string; only?: Biz; hint?: string; /** второй уровень меню «Создать» (раздел «Ещё») */ more?: boolean };
 export const CREATE_ACTIONS: Action[] = [
-  { href: "/inbox/new", label: "Звонок или сообщение", icon: "chat", hint: "Переписка" },
+  { href: "/inbox/new", label: "Заявка/звонок", icon: "chat", hint: "Переписка" },
   { href: "/finance?pay=1", label: "Оплата", icon: "euro" },
   { href: "/tasks?new=1", label: "Задача", icon: "task" },
   { href: "/crm/contacts?new=1", label: "Клиент", icon: "users" },
@@ -116,7 +116,7 @@ export const GO_ACTIONS: Action[] = [
   { href: "/finance", label: "Деньги", icon: "euro" },
   { href: "/analytics", label: "Все цифры", icon: "chart" },
   { href: "/autopilot", label: "Автопилот", icon: "autopilot" },
-  { href: "/content/approvals", label: "Контент на согласовании", icon: "image" },
+  { href: "/content/approvals", label: "Посты к решению", icon: "image" },
   { href: "/settings", label: "Настройки", icon: "gear" },
 ];
 
@@ -183,6 +183,7 @@ export const V2_ITEMS: Record<V2Id, V2Item> = {
   ads: { id: "ads", href: "/marketing", label: "Реклама", icon: "megaphone", badge: "approvals", match: ["/marketing", "/ads", "/campaigns", "/feedback", "/lab"], needs: "ads", hint: "Итог, объявления, рассылки" },
   tasks: { id: "tasks", href: "/tasks", label: "Задачи", icon: "task", badge: "overdue", match: [], needs: "tasks", hint: "Мои, команда, просрочено" },
   bookings: { id: "bookings", href: "/bookings", label: "Записи · Polar", icon: "drop", only: "polar", match: [], needs: "bookings", hint: "День и абонементы" },
+  // lint-copy-allow: название из словаря 03-spec §3.5 («Ещё»)
   orders: { id: "orders", href: "/orders", label: "Заказы и сделки · HomeStory", icon: "order", badge: "orders", only: "homestory", match: ["/crm/deals"], needs: "orders", hint: "Заказы, сделки, КП" },
 };
 /** Короткие подписи нижней панели (длинные не влезают в 1/5 экрана). */
@@ -238,11 +239,11 @@ export const CREATE_ACTIONS_V2: Action[] = [
   { href: "/content/studio?from=upload", label: "Пост из фото", icon: "image" },
   { href: "/tasks?new=1", label: "Задача", icon: "task" },
   { href: "/finance?pay=1", label: "Оплата", icon: "euro" },
-  { href: "/inbox/new", label: "Заявка или звонок", icon: "chat" },
+  { href: "/inbox/new", label: "Заявка/звонок", icon: "chat" },
   { href: "/orders/new", label: "Заказ HomeStory", icon: "order", only: "homestory" },
   { href: "/bookings/new", label: "Запись Polar", icon: "drop", only: "polar" },
   { href: "/finance/invoices/new", label: "Счёт", icon: "euro", more: true },
-  { href: "/finance/expenses/new", label: "Расход (фото чека)", icon: "euro", more: true },
+  { href: "/finance/expenses/new", label: "Расход", icon: "euro", hint: "Фото чека", more: true },
   { href: "/campaigns/new", label: "Рассылка", icon: "megaphone", more: true },
 ];
 
@@ -252,6 +253,7 @@ export type AllSection = { id: string; title: string; needs: NavItemId; only?: B
 export const ALL_SECTIONS: AllSection[] = [
   { id: "today", title: "Сегодня", needs: "today", rows: [{ href: "/", label: "Сегодня" }] },
   { id: "clients", title: "Клиенты", needs: "clients", rows: [
+    // lint-copy-allow: название вкладки из словаря 03-spec §3.5
     { href: "/inbox", label: "Заявки и переписка" }, { href: "/crm/contacts", label: "Все клиенты" }] },
   { id: "money", title: "Деньги", needs: "money", rows: [
     { href: "/finance/report", label: "Итог месяца" }, { href: "/finance", label: "Платежи и долги" }, { href: "/finance/invoices", label: "Счета" },
@@ -262,13 +264,13 @@ export const ALL_SECTIONS: AllSection[] = [
   { id: "content", title: "Контент", needs: "content", rows: [
     { href: "/content/plan", label: "План", flag: "content.plan" }, { href: "/content/pool", label: "Материалы", flag: "marketing.pool" },
     { href: "/content/library", label: "Опубликовано", flag: "content.library" }, { href: "/content/studio", label: "Студия" },
-    { href: "/content/trends", label: "Тренды", flag: "content.trends" }, { href: "/content/queue", label: "Очередь публикаций", flag: "content.queue" },
+    { href: "/content/trends", label: "Тренды", flag: "content.trends" }, { href: "/content/queue", label: "Очередь", flag: "content.queue" },
     { href: "/content/video", label: "Видео", flag: "content.video" }, { href: "/content/seo", label: "SEO", flag: "content.seo" }] },
   { id: "ads", title: "Реклама", needs: "ads", rows: [
     { href: "/marketing", label: "Итог" }, { href: "/ads", label: "Объявления" }, { href: "/lab", label: "Что попробовать", needs: "lab" },
     { href: "/campaigns", label: "Рассылки" }, { href: "/feedback", label: "Отзывы" },
     { href: "/marketing/competitors", label: "Конкуренты", flag: "ads.competitors" }, { href: "/marketing/protect", label: "Защита бюджета", flag: "ads.protection" },
-    { href: "/ads/analysis", label: "Разбор объявлений", flag: "ads.analysis" }, { href: "/ads/meta", label: "Кабинет Meta", flag: "ads.meta" },
+    { href: "/ads/analysis", label: "Разбор", flag: "ads.analysis" }, { href: "/ads/meta", label: "Кабинет Meta", flag: "ads.meta" },
     { href: "/ads/google", label: "Кабинет Google", flag: "ads.google" }, { href: "/ads/money", label: "Деньги рекламы", flag: "ads.funnel" },
     { href: "/ads/funnel", label: "Путь до оплаты", flag: "ads.attribution" }] },
   { id: "tasks", title: "Задачи", needs: "tasks", rows: [{ href: "/tasks", label: "Задачи" }] },
@@ -289,6 +291,7 @@ export function allSections(allowed: NavItemId[], scope: Scope, features: Record
 
 /** Вкладки разделов нового меню (§3.1): один уровень, ≤5, показываются на страницах-списках. */
 export const SECTIONS_V2: Section[] = [
+  // lint-copy-allow: название вкладки из словаря 03-spec §3.5
   { id: "clients", label: "Клиенты", tabs: [{ href: "/inbox", label: "Заявки и переписка" }, { href: "/crm/contacts", label: "Все клиенты", match: ["/crm/contacts"] }], show: ["/inbox", "/crm/contacts"] },
   { id: "money", label: "Деньги", tabs: [
     { href: "/finance/report", label: "Итог месяца" }, { href: "/finance", label: "Платежи и долги" },

@@ -1,1 +1,5 @@
-{}
+{
+  "clients.aiPanel.cena": "Cena",
+  "clients.aiPanel.chernovikNeOtpravlyaetsyaSam": "Melnraksts netiek sūtīts pats: pārbaudiet tekstu un nospiediet «Nosūtīt».",
+  "clients.aiPanel.chernovikOtvetaPoyavitsyaPosle": "Atbildes melnraksts parādīsies pēc analīzes. Veselības jautājumi un klienti ar atzīmi «MI neapstrādāt» tiek izskatīti tikai manuāli."
+}

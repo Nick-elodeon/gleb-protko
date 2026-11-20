@@ -30,7 +30,8 @@ export function loadMessages(root = ROOT) {
 /** Имена `{param}` в строке, включая вложенные в plural. Для сравнения RU и LV. */
 export function placeholders(msg) {
   const names = new Set();
-  const re = /(?<!\\)\{\s*([A-Za-z_]\w*)\s*(?:,|\})/g;
+  // Ветка склонения `one{слово}` — не параметр: категории (zero, one, two, few, many, other, =N) пропускаем.
+  const re = /(?<!\\)(?<!(?:\b(?:zero|one|two|few|many|other)|=\d+))\{\s*([A-Za-z_]\w*)\s*(?:,|\})/g;
   let m;
   while ((m = re.exec(msg))) names.add(m[1]);
   return [...names].sort();

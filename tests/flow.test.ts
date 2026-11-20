@@ -82,6 +82,8 @@ let img1: string, img2: string, vid: string;
 beforeAll(async () => {
   dbm = await import("@/lib/db");
   await resetDb();
+  // старый единый ключ Instagram (env) — аккаунт Polar: посты этого теста polar
+  await (await import("@/lib/settings")).setSetting("content.ig_legacy_business", "polar");
   (await import("@/lib/instagram")).setFetch(fakeIgFetch as typeof fetch);
   (await import("@/lib/telegram")).setTelegramFetch(fakeTgFetch as typeof fetch);
   posts = await import("@/lib/posts");

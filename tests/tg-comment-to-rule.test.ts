@@ -54,6 +54,8 @@ beforeEach(async () => {
   process.env.ANTHROPIC_API_KEY = "test"; process.env.STT_PROVIDER = "openai"; process.env.OPENAI_API_KEY = "test"; envm.resetEnvCache();
   await resetAiDb();
   await D().execute(sql`truncate ai_proposals, design_lessons, approvals, automation_rules, settings, users, notifications, audit_log restart identity cascade`);
+  // старый единый ключ Instagram (env) — аккаунт HomeStory: карточка поста «Да/Нет», а не «Сделайте сами»
+  await (await import("@/lib/settings")).setSetting("content.ig_legacy_business", "homestory");
   flags.clearFeatureFlagCache(); client.setFixtureClient(null);
   sent.length = 0; transcribe.mockClear();
   const [u] = await D().insert(S().users).values({ email: "o@t.local", name: "Глеб", passwordHash: "x", role: "owner", businesses: ["polar", "homestory"] } as never).returning();

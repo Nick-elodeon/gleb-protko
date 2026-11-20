@@ -8,6 +8,7 @@ import { db, schema } from "./db";
 import type { Business, Job, User } from "./db/schema";
 import { loadFeatureFlags } from "./auth/flags";
 import { normalizeLocale, type Locale } from "@/i18n/core";
+import { setLocaleCookie } from "./locale";
 
 const COOKIE = "psa_session";
 const secret = () => new TextEncoder().encode(env().AUTH_SECRET);
@@ -68,7 +69,8 @@ export async function verifyLogin(email: string, password: string) {
   return (await bcrypt.compare(password, u.passwordHash)) ? u : null;
 }
 
-export async function createSession(s: TokenClaims) {
+export async function createSession(s: TokenClaims, locale?: string | null) {
+  if (locale) await setLocaleCookie(normalizeLocale(locale));
   const token = await new SignJWT(s).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("30d").sign(secret());
   (await cookies()).set(COOKIE, token, {
     httpOnly: true, sameSite: "lax", secure: env().NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 30,

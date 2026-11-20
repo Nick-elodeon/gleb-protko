@@ -10,6 +10,7 @@ import { aiReady } from "@/lib/ai";
 import { adScope, adsTotals } from "@/lib/ads/repo";
 import { loadCapabilities } from "@/lib/decisions/access";
 import { ymd } from "@/lib/time";
+import { t as tl } from "@/i18n";
 
 export type SetupStatus = "done" | "todo" | "partial" | "check";
 export type SetupRow = {
@@ -29,24 +30,24 @@ export function setupRows(f: {
   metaActive: boolean; metaWrite: boolean; googleApi: boolean; googleData: boolean; altegio: boolean; whatsapp: boolean;
 }): SetupRow[] {
   return [
-    { key: "ai", title: "ИИ подключён", gives: "предложения «Да/Нет» вместо цифр", status: f.ai ? "done" : "todo", ...(f.ai ? {} : { action: { label: "Подключить", href: "/autopilot/ai" } }) },
-    { key: "telegram", title: "Telegram привязан", gives: "решения и фото с телефона", status: f.telegram ? "done" : "todo", ...(f.telegram ? {} : { action: { label: "Привязать", href: "/settings#telegram" } }) },
-    { key: "instagram", title: "Instagram: публикация", gives: "посты выходят сами", status: f.instagram ? "done" : "todo", ...(f.instagram ? {} : { action: { label: "Подключить", href: SETTINGS } }) },
+    { key: "ai", title: tl("today.setup.iiPodklyuchen"), gives: tl("today.setup.predlozheniyaDaNetVmesto"), status: f.ai ? "done" : "todo", ...(f.ai ? {} : { action: { label: tl("today.setup.podklyuchit"), href: "/autopilot/ai" } }) },
+    { key: "telegram", title: tl("today.setup.telegramPrivyazan"), gives: tl("today.setup.resheniyaIFotoS"), status: f.telegram ? "done" : "todo", ...(f.telegram ? {} : { action: { label: tl("today.setup.privyazat"), href: "/settings#telegram" } }) },
+    { key: "instagram", title: tl("today.setup.instagramPublikaciya"), gives: tl("today.setup.postyVyhodyatSami"), status: f.instagram ? "done" : "todo", ...(f.instagram ? {} : { action: { label: tl("today.setup.podklyuchit"), href: SETTINGS } }) },
     {
-      key: "meta", title: "Реклама Meta", gives: "расход и заявки каждый день",
+      key: "meta", title: tl("common.common.reklamaMeta"), gives: tl("today.setup.rashodIZayavkiKazhdyy"),
       status: f.metaActive && f.metaWrite ? "done" : f.metaActive ? "partial" : "todo",
-      ...(f.metaActive && !f.metaWrite ? { note: "чтение работает; изменять рекламу: нужно право ads_management", action: { label: "Передать исполнителю", href: SETTINGS } } : {}),
-      ...(!f.metaActive ? { action: { label: "Подключить", href: SETTINGS } } : {}),
+      ...(f.metaActive && !f.metaWrite ? { note: tl("today.setup.chtenieRabotaetIzmenyatReklamu"), action: { label: tl("common.common.peredatIspolnitelyu"), href: SETTINGS } } : {}),
+      ...(!f.metaActive ? { action: { label: tl("today.setup.podklyuchit"), href: SETTINGS } } : {}),
     },
     {
-      key: "google", title: "Реклама Google", gives: "расход и заявки",
+      key: "google", title: tl("common.common.reklamaGoogle"), gives: tl("today.setup.rashodIZayavki"),
       status: f.googleApi ? "done" : f.googleData ? "partial" : "todo",
-      ...(f.googleData && !f.googleApi ? { note: "данные из отчёта; API ждёт одобрения Google" } : {}),
-      ...(!f.googleData && !f.googleApi ? { action: { label: "Подключить", href: SETTINGS } } : {}),
+      ...(f.googleData && !f.googleApi ? { note: tl("today.setup.dannyeIzOtchetaApi") } : {}),
+      ...(!f.googleData && !f.googleApi ? { action: { label: tl("today.setup.podklyuchit"), href: SETTINGS } } : {}),
     },
-    { key: "altegio", title: "Записи Polar (Altegio)", gives: "визиты и оплаты", status: f.altegio ? "done" : "todo", ...(f.altegio ? {} : { action: { label: "Подключить", href: SETTINGS } }) },
+    { key: "altegio", title: tl("today.setup.zapisiPolarAltegio"), gives: tl("today.setup.vizityIOplaty"), status: f.altegio ? "done" : "todo", ...(f.altegio ? {} : { action: { label: tl("today.setup.podklyuchit"), href: SETTINGS } }) },
     // No channel with a sending API exists yet: the replies are sent by hand until WhatsApp Business is connected.
-    { key: "whatsapp", title: "Канал ответов клиентам (WhatsApp Business)", gives: "ответы уходят из панели", status: f.whatsapp ? "done" : "todo", ...(f.whatsapp ? {} : { note: "пока отправляете вы", action: { label: "Узнать, что нужно", href: SETTINGS } }) },
+    { key: "whatsapp", title: tl("today.setup.kanalOtvetovKlientamWhatsapp"), gives: tl("today.setup.otvetyUhodyatIzPaneli"), status: f.whatsapp ? "done" : "todo", ...(f.whatsapp ? {} : { note: tl("today.setup.pokaOtpravlyaeteVy"), action: { label: tl("today.setup.uznatChtoNuzhno"), href: SETTINGS } }) },
   ];
 }
 

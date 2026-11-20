@@ -5,12 +5,13 @@ import { api } from "@/lib/api-client";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { parseStop, setStopState, useStop } from "./stop-store";
+import { t } from "@/i18n";
 
 export const STOP_DIALOG = {
-  title: "Остановить всё?",
-  text: "ИИ, сообщения клиентам, публикации и изменения рекламы встанут на паузу. Снять стоп сможет только владелец.",
-  confirm: "Остановить всё",
-  cancel: "Отмена",
+  get title() { return t("shell.stopAllButton.ostanovitVse"); },
+  get text() { return t("shell.stopAllButton.iiSoobscheniyaKlientamPublikacii"); },
+  get confirm() { return t("shell.stopAllButton.ostanovitVse2"); },
+  get cancel() { return t("common.common.otmena"); },
 } as const;
 /** Куда ведёт «Снять стоп»: снимает владелец с кодом на странице «Без моего «Да»». */
 export const RELEASE_HREF = "/autopilot?tab=limits";
@@ -24,8 +25,8 @@ export function StopAllButton() {
 
   if (st?.active) {
     return (
-      <Link href={RELEASE_HREF} className="btn-danger min-h-[44px] !border-bad !bg-bad/10 px-2.5 focus-visible:ring-2 focus-visible:ring-ink" aria-label="Всё остановлено. Открыть, чтобы снять стоп">
-        <span aria-hidden>■</span><span className="hidden xl:inline">Снять стоп</span>
+      <Link href={RELEASE_HREF} className="btn-danger min-h-[44px] !border-bad !bg-bad/10 px-2.5 focus-visible:ring-2 focus-visible:ring-ink" aria-label={t("shell.stopAllButton.vseOstanovlenoOtkrytChtoby")}>
+        <span aria-hidden>■</span><span className="hidden xl:inline">{t("common.common.snyatStop")}</span>
       </Link>
     );
   }
@@ -35,13 +36,13 @@ export function StopAllButton() {
       const j = await api<unknown>("/api/stop", { method: "POST", body: { action: "stop" } });
       setStopState(parseStop(j) ?? { active: true, since: new Date().toISOString(), by: null });
       setOpen(false);
-      toast.ok("Всё остановлено");
-    } catch (e) { toast.error(e, "Не удалось поставить стоп. Попробуйте ещё раз."); } finally { setBusy(false); }
+      toast.ok(t("common.common.vseOstanovleno"));
+    } catch (e) { toast.error(e, t("shell.stopAllButton.neUdalosPostavitStop")); } finally { setBusy(false); }
   }
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className="btn-danger min-h-[44px] px-2.5 focus-visible:ring-2 focus-visible:ring-ink" aria-haspopup="dialog">
-        <span aria-hidden>■</span><span className="max-lg:text-micro lg:hidden xl:inline">Стоп<span className="hidden xl:inline"> всё</span></span>
+        <span aria-hidden>■</span><span className="max-lg:text-micro lg:hidden xl:inline">{t("shell.common.stop")}<span className="hidden xl:inline">{t("shell.stopAllButton.vse")}</span></span>
       </button>
       <ConfirmDialog open={open} onClose={() => setOpen(false)} onConfirm={stop} busy={busy} danger
         title={STOP_DIALOG.title} description={STOP_DIALOG.text} confirmLabel={STOP_DIALOG.confirm} cancelLabel={STOP_DIALOG.cancel} />

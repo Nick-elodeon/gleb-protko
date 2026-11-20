@@ -27,6 +27,7 @@ import { assertMayHandle, requestApproval, supersedeForRevision } from "./servic
 import { postName } from "./describe";
 import { postFingerprint } from "./registry";
 import { CARD_MAX_VERSION } from "@/lib/contracts";
+import { t as tl } from "@/i18n";
 
 export const MAX_VERSION = CARD_MAX_VERSION;
 const MAX_TEXT = 2200;
@@ -96,7 +97,7 @@ export const reviseAgent = defineAgent<ReviseInput, ReviseOutput>({
   async context(_e, input) {
     const [a] = await db().select().from(schema.approvals).where(eq(schema.approvals.id, input.approvalId));
     const t = a ? await loadTarget(a) : null;
-    if (!a || !t) throw new Error("Карточку нельзя переделать");
+    if (!a || !t) throw new Error(tl("decisions.revise.kartochkuNelzyaPeredelat"));
     return {
       business: a.business, classes: a.kind === "message.send" ? ["C1", "C2"] : ["C0", "C1"], contactIds: t.contactIds,
       specialCategory: textHasSpecialCategory(input.comment) || textHasSpecialCategory(t.text),
@@ -121,10 +122,10 @@ const shortTitle = (s: string) => (s.length > 90 ? `${s.slice(0, 89)}…` : s);
  */
 export async function reviseApproval(session: Pick<Session, "userId">, approvalId: string, rawComment: string, now = new Date()): Promise<ReviseResult> {
   const comment = rawComment.trim();
-  if (comment.length < 2) throw new UserError("Напишите, что поменять.");
+  if (comment.length < 2) throw new UserError(tl("decisions.revise.napishiteChtoPomenyat"));
   const [a] = await db().select().from(schema.approvals).where(eq(schema.approvals.id, approvalId));
-  if (!a) throw new NotFound("Карточка не найдена.");
-  if (a.status !== "pending") throw new UserError("Карточка уже не ждёт решения.", 409);
+  if (!a) throw new NotFound(tl("decisions.revise.kartochkaNeNaydena"));
+  if (a.status !== "pending") throw new UserError(tl("decisions.revise.kartochkaUzheNeZhdet"), 409);
   await assertMayHandle(a, session.userId, { now });
   if (!canRevise(a)) return { ok: false, code: "not_supported", message: "Эту карточку ИИ не переделывает." };
   const prev = (a.preview as { revision?: { n?: number } }).revision;

@@ -6,7 +6,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { cache } from "react";
 import { installLocaleResolver, type Locale, DEFAULT_LOCALE } from "./index";
-import { getLocale } from "@/lib/locale";
+import { getLocale, getLocaleFast } from "@/lib/locale";
 
 const als = new AsyncLocalStorage<Locale>();
 const holder = cache(() => ({ locale: undefined as Locale | undefined }));
@@ -23,7 +23,7 @@ export function withLocale<T>(locale: Locale, fn: () => T): T {
   return als.run(locale, fn);
 }
 
-/** Язык пользователя серверного действия: выполняет `fn` с этим языком. */
+/** Серверное действие или API: выполняет `fn` с языком из cookie (без запроса к БД; cookie ставят вход и смена языка в профиле). */
 export async function withUserLocale<T>(fn: () => Promise<T>): Promise<T> {
-  return withLocale(await initLocale(), fn);
+  return withLocale(await getLocaleFast(), fn);
 }

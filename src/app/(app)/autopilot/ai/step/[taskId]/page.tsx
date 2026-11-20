@@ -6,11 +6,14 @@ import { can } from "@/lib/auth/can";
 import { db, schema } from "@/lib/db";
 import { aiStepOf, aiReady } from "@/lib/ai";
 import { HumanStep } from "@/components/ai";
+import { t as tl } from "@/i18n";
+import { initLocale } from "@/i18n/server";
 
 export const dynamic = "force-dynamic";
 
 /** One manual AI step (`tasks.kind='ai_step'`) — until the task card renders `HumanStep` itself (request to 1A). */
 export default async function AiStepPage({ params }: { params: Promise<{ taskId: string }> }) {
+  await initLocale(); // язык пользователя для t(): при переходе между страницами раскладка не перерисовывается
   const { taskId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(taskId)) notFound();
   const session = await getSession();
@@ -23,7 +26,7 @@ export default async function AiStepPage({ params }: { params: Promise<{ taskId:
   const ready = await aiReady();
   return (
     <div className="page-form space-y-4">
-      <nav aria-label="Назад"><Link href="/decisions" className="text-[14px] text-ink-2 underline">← Решения</Link></nav>
+      <nav aria-label={tl("common.common.nazad")}><Link href="/decisions" className="text-[14px] text-ink-2 underline">{tl("autopilot.taskId.resheniya")}</Link></nav>
       <h1 className="h1">{step.title}</h1>
       <HumanStep
         taskId={t.id}
@@ -33,7 +36,7 @@ export default async function AiStepPage({ params }: { params: Promise<{ taskId:
         done={t.done || !mayAct}
         aiAvailable={ready}
       />
-      {!mayAct && !t.done && <p className="text-[14px] text-muted">Этот шаг назначен другому сотруднику — вы можете только посмотреть.</p>}
+      {!mayAct && !t.done && <p className="text-[14px] text-muted">{tl("autopilot.taskId.etotShagNaznachenDrugomu")}</p>}
     </div>
   );
 }

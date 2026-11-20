@@ -29,6 +29,6 @@ export const POST = route(async (req: Request) => {
     await issueLoginChallenge(user.id, pv);
     return json({ ok: true, twoFactor: true });
   }
-  await createSession({ userId: user.id, role: user.role, name: user.name, pv });
+  await createSession({ userId: user.id, role: user.role, name: user.name, pv }, user.locale);
   return json({ ok: true });
 });

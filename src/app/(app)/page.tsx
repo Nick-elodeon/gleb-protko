@@ -38,21 +38,24 @@ import { loadSetup } from "@/lib/today/setup";
 import { aiDay, checkedToday } from "@/lib/today/ai-day";
 import { burning } from "@/lib/today/burning";
 import { OwnerToday, type AiNow } from "@/components/today/owner-today";
+import { t as tl } from "@/i18n";
+import { initLocale } from "@/i18n/server";
 
 export const dynamic = "force-dynamic";
 
 function greeting(d: Date) {
   const h = Number(fmt(d, "H"));
-  return h < 5 ? "Доброй ночи" : h < 12 ? "Доброе утро" : h < 18 ? "Добрый день" : "Добрый вечер";
+  return h < 5 ? tl("today.page.dobroyNochi") : h < 12 ? tl("today.page.dobroeUtro") : h < 18 ? tl("today.page.dobryyDen") : tl("today.page.dobryyVecher");
 }
 
 /** «Сегодня» по должности (SPEC §3.1): владелец и менеджер — решения и «горит»; администратор Polar — день; мастер, менеджер HS, SMM — «Мой день». `?close=day` — «Закрыть день». */
 export default async function Today({ searchParams }: { searchParams: Promise<{ close?: string; biz?: string; f?: string; open?: string }> }) {
+  await initLocale(); // язык пользователя для t(): при переходе между страницами раскладка не перерисовывается
   const [session, scope, sp] = await Promise.all([getSession(), getScope(), searchParams]);
   if (!session) redirect("/login");
   const now = new Date();
   const biz = scopeBiz(scope).filter((b) => session.businesses.includes(b));
-  const first = session.name?.split(" ")[0] || "Глеб";
+  const first = session.name?.split(" ")[0] || tl("today.page.gleb");
   const staff = session.role === "staff";
   const admin = session.role !== "owner" && session.job === "admin" && session.businesses.includes("polar");
 
@@ -69,11 +72,11 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       <div className="sub first-letter:uppercase">{fmt(now, "EEEE, d MMMM")}</div>
       <h1 className="h1 mt-1">{greeting(now)}, {first}</h1>
       {!staff && !admin && (
-        <nav aria-label="Быстрые действия" className="mt-4 grid grid-cols-3 gap-2 sm:hidden">
-          <Link href="/inbox/new" className="btn-primary min-h-[56px] flex-col gap-0.5 text-small"><Icon name="chat" className="h-5 w-5" />Звонок</Link>
-          {biz.includes("polar") ? <Link href="/bookings/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="drop" className="h-5 w-5" />Запись</Link>
-            : <Link href="/orders/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="order" className="h-5 w-5" />Заказ</Link>}
-          <Link href="/finance?pay=1" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="euro" className="h-5 w-5" />Оплата</Link>
+        <nav aria-label={tl("today.page.bystryeDeystviya")} className="mt-4 grid grid-cols-3 gap-2 sm:hidden">
+          <Link href="/inbox/new" className="btn-primary min-h-[56px] flex-col gap-0.5 text-small"><Icon name="chat" className="h-5 w-5" />{tl("today.page.zvonok")}</Link>
+          {biz.includes("polar") ? <Link href="/bookings/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="drop" className="h-5 w-5" />{tl("today.page.zapis")}</Link>
+            : <Link href="/orders/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="order" className="h-5 w-5" />{tl("today.page.zakaz")}</Link>}
+          <Link href="/finance?pay=1" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="euro" className="h-5 w-5" />{tl("today.page.oplata")}</Link>
         </nav>
       )}
     </header>
@@ -144,7 +147,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       {header}
       <OwnerView biz={biz} today={today} dg={dg} green={green} money={seesMoney(session) && (session.role === "owner" || session.flags.finance)} canEditGoals={session.role === "owner"} />
       <section aria-label="Jarvis">
-        {jarvisReady ? <CommandBar /> : <NotConnected what="Ассистент (AI)" manualAction="все данные доступны в разделах слева, а найти клиента, заказ или задачу можно поиском (⌘K или кнопка «Поиск»)." href="/settings#integrations" hrefLabel="Подключить помощника" />}
+        {jarvisReady ? <CommandBar /> : <NotConnected what={tl("today.page.assistentAi")} manualAction={tl("today.page.vseDannyeDostupnyV")} href="/settings#integrations" hrefLabel={tl("today.page.podklyuchitPomoschnika")} />}
       </section>
     </div>
   );

@@ -8,6 +8,7 @@ import { verbsFor, type VerbCtx } from "@/lib/approvals/verbs";
 import type { Capabilities } from "./access";
 import { kindLabel, safeTitle } from "@/lib/approvals/kind-text";
 import { chipOf, CHIP_LABEL } from "./rank";
+import { t as tl } from "@/i18n";
 
 const TZ = "Europe/Riga";
 const day = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: TZ }).format(d);
@@ -16,7 +17,7 @@ export const hmRiga = (d: Date) => new Intl.DateTimeFormat("ru-RU", { timeZone: 
 /** «сегодня 12:00», «завтра 12:00», «25 ноября 12:00». */
 export function dayLabel(d: Date, now: Date): string {
   const dd = day(d), today = day(now), tomorrow = day(new Date(now.getTime() + 86_400_000));
-  const date = dd === today ? "сегодня" : dd === tomorrow ? "завтра" : new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, day: "numeric", month: "long" }).format(d);
+  const date = dd === today ? tl("decisions.cardModel.segodnya") : dd === tomorrow ? tl("decisions.cardModel.zavtra") : new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, day: "numeric", month: "long" }).format(d);
   return `${date} ${hmRiga(d)}`;
 }
 
@@ -65,7 +66,7 @@ export function verbCtx(v: ApprovalView, c: CardCtx): VerbCtx {
   return {
     // the post card was described with the real delivery plan (`describePost`): trust it first, then the connections
     instagram: typeof v.preview.manual === "boolean" ? !v.preview.manual : v.business ? c.caps.instagram[v.business] : c.caps.instagram.polar || c.caps.instagram.homestory,
-    slotLabel: when === "now" ? "сейчас" : slotAt ? dayLabel(slotAt, c.now) : undefined,
+    slotLabel: when === "now" ? tl("decisions.cardModel.seychas") : slotAt ? dayLabel(slotAt, c.now) : undefined,
     cancelUntil: when === "now" ? undefined : slotAt ? hmRiga(new Date(slotAt.getTime() - 60_000)) : undefined,
     adsWrite: c.caps.adsWrite, messageChannel: c.caps.messageChannel, to,
     amount: v.amountCents != null ? `${(v.amountCents / 100).toLocaleString("ru-RU", { minimumFractionDigits: v.amountCents % 100 ? 2 : 0 })} €` : undefined,
@@ -102,20 +103,20 @@ export function toCardModel(v: ApprovalView, c: CardCtx): DecisionCardModel {
       ...(rows.length && v.kind === "post.publish" ? { caption: rows.slice(0, 2).map((r) => `${r[0]}: ${r[1]}`).join(" · ") } : {}),
       ...(v.kind !== "post.publish" && v.kind !== "message.send" && text ? { text: short(text, 220) } : {}),
     },
-    ...(client && !hideClient ? { external: { label: "Из сообщения клиента:", text: client } } : {}),
+    ...(client && !hideClient ? { external: { label: tl("decisions.cardModel.izSoobscheniyaKlienta"), text: client } } : {}),
     ...(hideClient ? { externalHidden: true } : {}),
     effect: verbs.effect, undo: verbs.undo, effectMore: verbs.more,
     ...(firstSentence ? { why: short(firstSentence, 140), ...(why.length > firstSentence.length ? { whyMore: short(why, 240) } : {}) } : {}),
     ...(v.amountCents != null ? { amountCents: v.amountCents } : {}),
     risk: manual ? "warn" : riskOf(v, !!verbs.irreversible),
-    ...(left ? { deadlineLabel: left <= c.now ? "срок вышел" : `ответ до ${dayLabel(left, c.now)}` } : {}),
+    ...(left ? { deadlineLabel: left <= c.now ? tl("decisions.format.srokVyshel") : tl("decisions.cardModel.otvetDo", { left: dayLabel(left, c.now) }) } : {}),
     yesLabel: verbs.yes,
-    ...(manual ? { manualPrimary: { label: verbs.manualPrimary ?? "Открыть", href: /^ads\./.test(v.kind) ? manualHref(v) ?? ADS_MANAGER : href } } : {}),
-    ...(v.entity ? { openHref: v.entity.href, openLabel: "Открыть в разделе" } : {}),
+    ...(manual ? { manualPrimary: { label: verbs.manualPrimary ?? tl("decisions.cardModel.otkryt"), href: /^ads\./.test(v.kind) ? manualHref(v) ?? ADS_MANAGER : href } } : {}),
+    ...(v.entity ? { openHref: v.entity.href, openLabel: tl("decisions.cardModel.otkrytVRazdele") } : {}),
     ...(v.exec ? { exec: { state: v.exec.state, text: v.exec.text } } : {}),
     ...(revisionOf(v) ? { revision: revisionOf(v) } : {}),
     ...(c.ruleOffer ? { ruleOffer: c.ruleOffer } : {}),
     // Пост из фото: студия открывается с теми же фото (П8, `?proposal=`)
-    ...(v.kind === "post.publish" && v.preview.origin === "photo" && v.proposalId && !manual ? { altLabel: "Другой формат", altHref: `/content/studio?proposal=${v.proposalId}` } : {}),
+    ...(v.kind === "post.publish" && v.preview.origin === "photo" && v.proposalId && !manual ? { altLabel: tl("decisions.cardModel.drugoyFormat"), altHref: `/content/studio?proposal=${v.proposalId}` } : {}),
   };
 }

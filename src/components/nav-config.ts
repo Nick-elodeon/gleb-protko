@@ -3,6 +3,7 @@
 export type NavItemId = "today" | "decisions" | "inbox" | "tasks" | "clients" | "orders" | "bookings" | "money" | "marketing" | "lab" | "autopilot" | "settings" | "ai" | "content" | "ads";
 export type BarKey = "owner" | "admin" | "manager" | "master" | "smm" | "viewer";
 import type { SectionTab } from "./ui/section-tabs";
+import { t as tl } from "@/i18n";
 
 export type Scope = "all" | "polar" | "homestory";
 export type Counts = { inbox: number; tasks: number; overdue: number; approvals: number; orders: number; outbox: number; /** «Ждут меня» в Решениях (1C), личный. */ decisions?: number };
@@ -23,25 +24,25 @@ export const countFor = (c: Counts, k: BadgeKey | undefined): number => (!k ? 0 
 
 /** Меню (SPEC §1.2): три группы + «Настройки» внизу. URL существующих страниц не переименованы. */
 export const NAV_GROUPS: { title: string; items: (NavItem & { id: NavItemId })[] }[] = [
-  { title: "Каждый день", items: [
-    { id: "today", href: "/", label: "Сегодня", icon: "sun" },
-    { id: "decisions", href: "/decisions", label: "Решения", icon: "decide", badge: "decisions", match: ["/decisions"] },
-    { id: "inbox", href: "/inbox", label: "Переписка", icon: "chat", badge: "inbox" },
-    { id: "tasks", href: "/tasks", label: "Задачи", icon: "task", badge: "overdue" },
+  { get title() { return tl("nav.navConfig.kazhdyyDen"); }, items: [
+    { id: "today", href: "/", get label() { return tl("nav.common.segodnya"); }, icon: "sun" },
+    { id: "decisions", href: "/decisions", get label() { return tl("nav.common.resheniya"); }, icon: "decide", badge: "decisions", match: ["/decisions"] },
+    { id: "inbox", href: "/inbox", get label() { return tl("nav.common.perepiska"); }, icon: "chat", badge: "inbox" },
+    { id: "tasks", href: "/tasks", get label() { return tl("common.common.zadachi"); }, icon: "task", badge: "overdue" },
   ] },
-  { title: "Клиенты и деньги", items: [
-    { id: "clients", href: "/crm/contacts", label: "Клиенты", icon: "users", match: ["/crm"] },
-    { id: "orders", href: "/orders", label: "Заказы", icon: "order", badge: "orders", only: "homestory" },
-    { id: "bookings", href: "/bookings", label: "Записи", icon: "drop", only: "polar" },
-    { id: "money", href: "/finance", label: "Деньги", icon: "euro" },
-    { id: "marketing", href: "/marketing", label: "Маркетинг", icon: "megaphone", badge: "approvals", match: ["/marketing", "/content", "/campaigns", "/ads", "/feedback"] },
-    { id: "lab", href: "/lab", label: "Лаборатория", icon: "flask" },
+  { get title() { return tl("nav.navConfig.klientyIDengi"); }, items: [
+    { id: "clients", href: "/crm/contacts", get label() { return tl("common.common.klienty"); }, icon: "users", match: ["/crm"] },
+    { id: "orders", href: "/orders", get label() { return tl("nav.common.zakazy"); }, icon: "order", badge: "orders", only: "homestory" },
+    { id: "bookings", href: "/bookings", get label() { return tl("nav.common.zapisi"); }, icon: "drop", only: "polar" },
+    { id: "money", href: "/finance", get label() { return tl("common.common.dengi"); }, icon: "euro" },
+    { id: "marketing", href: "/marketing", get label() { return tl("nav.common.marketing"); }, icon: "megaphone", badge: "approvals", match: ["/marketing", "/content", "/campaigns", "/ads", "/feedback"] },
+    { id: "lab", href: "/lab", get label() { return tl("nav.navConfig.laboratoriya"); }, icon: "flask" },
   ] },
-  { title: "Система", items: [
-    { id: "autopilot", href: "/autopilot", label: "Автопилот", icon: "autopilot" },
+  { get title() { return tl("nav.navConfig.sistema"); }, items: [
+    { id: "autopilot", href: "/autopilot", get label() { return tl("common.common.avtopilot"); }, icon: "autopilot" },
   ] },
 ];
-export const SETTINGS_NAV: NavItem & { id: NavItemId } = { id: "settings", href: "/settings", label: "Настройки", icon: "gear" };
+export const SETTINGS_NAV: NavItem & { id: NavItemId } = { id: "settings", href: "/settings", get label() { return tl("nav.common.nastroyki"); }, icon: "gear" };
 
 /** Пути карточек: на телефоне нижняя навигация там скрыта (SPEC §1.3). Списки и формы создания — не карточки. */
 const NOT_CARD = new Set(["new", "day", "passes", "print", "studio", "calendar", "approvals", "posts"]);
@@ -53,21 +54,21 @@ export function isCardPath(path: string): boolean {
 /** Вкладки разделов поверх существующих URL (0B.5). Панель рисуется, только если путь — одна из страниц `show`. */
 export type Section = { id: string; label: string; tabs: SectionTab[]; show: string[]; /** Страницы с этим префиксом тоже показывают панель (M0-3: `/marketing/**`, `/ads/**`). */ showPrefix?: string[]; only?: Biz };
 export const SECTIONS: Section[] = [
-  { id: "clients", label: "Клиенты", tabs: [{ href: "/crm/contacts", label: "Люди" }, { href: "/crm/deals", label: "Сделки" }], show: ["/crm/contacts", "/crm/deals"] },
-  { id: "orders", label: "Заказы", only: "homestory", tabs: [{ href: "/orders", label: "Доска" }, { href: "/orders/day", label: "Выезды" }], show: ["/orders", "/orders/day"] },
-  { id: "bookings", label: "Записи", only: "polar", tabs: [{ href: "/bookings", label: "День" }, { href: "/bookings/passes", label: "Абонементы" }], show: ["/bookings", "/bookings/passes"] },
-  { id: "money", label: "Деньги", tabs: [{ href: "/finance", label: "Платежи" }, { href: "/finance/invoices", label: "Счета", match: ["/finance/invoices"] }, { href: "/finance/expenses", label: "Расходы", match: ["/finance/expenses"] }, { href: "/finance/bank", label: "Банк", match: ["/finance/bank"] },
+  { id: "clients", get label() { return tl("common.common.klienty"); }, tabs: [{ href: "/crm/contacts", get label() { return tl("nav.navConfig.lyudi"); } }, { href: "/crm/deals", get label() { return tl("nav.navConfig.sdelki"); } }], show: ["/crm/contacts", "/crm/deals"] },
+  { id: "orders", get label() { return tl("nav.common.zakazy"); }, only: "homestory", tabs: [{ href: "/orders", get label() { return tl("nav.navConfig.doska"); } }, { href: "/orders/day", get label() { return tl("nav.navConfig.vyezdy"); } }], show: ["/orders", "/orders/day"] },
+  { id: "bookings", get label() { return tl("nav.common.zapisi"); }, only: "polar", tabs: [{ href: "/bookings", get label() { return tl("nav.navConfig.den"); } }, { href: "/bookings/passes", get label() { return tl("nav.navConfig.abonementy"); } }], show: ["/bookings", "/bookings/passes"] },
+  { id: "money", get label() { return tl("common.common.dengi"); }, tabs: [{ href: "/finance", get label() { return tl("nav.navConfig.platezhi"); } }, { href: "/finance/invoices", get label() { return tl("nav.navConfig.scheta"); }, match: ["/finance/invoices"] }, { href: "/finance/expenses", get label() { return tl("nav.navConfig.rashody"); }, match: ["/finance/expenses"] }, { href: "/finance/bank", get label() { return tl("nav.navConfig.bank"); }, match: ["/finance/bank"] },
     // wave 6B
-    { href: "/finance/report", label: "Отчёт", match: ["/finance/report"] }, { href: "/finance/close", label: "Закрытие месяца", match: ["/finance/close"] }], show: ["/finance", "/finance/invoices", "/finance/expenses", "/finance/bank", "/finance/report", "/finance/close"] },
-  { id: "marketing", label: "Маркетинг", tabs: [
+    { href: "/finance/report", get label() { return tl("nav.navConfig.otchet"); }, match: ["/finance/report"] }, { href: "/finance/close", get label() { return tl("nav.navConfig.zakrytieMesyaca"); }, match: ["/finance/close"] }], show: ["/finance", "/finance/invoices", "/finance/expenses", "/finance/bank", "/finance/report", "/finance/close"] },
+  { id: "marketing", get label() { return tl("nav.common.marketing"); }, tabs: [
     // M0-3 (12-ux-screens §1.1): Обзор · Контент · Реклама · Ассистент · Конкуренты · Защита · Рассылки · Отзывы. Новые экраны — за флагами.
-    { href: "/marketing", label: "Обзор", match: ["/marketing"] },
-    { href: "/content", label: "Контент", match: ["/content"] },
-    { href: "/ads", label: "Реклама", match: ["/ads"] },
-    { href: "/marketing/competitors", label: "Конкуренты", flag: "ads.competitors" },
-    { href: "/marketing/protect", label: "Защита", flag: "ads.protection" },
-    { href: "/campaigns", label: "Рассылки", match: ["/campaigns"] },
-    { href: "/feedback", label: "Отзывы", match: ["/feedback"] },
+    { href: "/marketing", get label() { return tl("nav.navConfig.obzor"); }, match: ["/marketing"] },
+    { href: "/content", get label() { return tl("common.common.kontent"); }, match: ["/content"] },
+    { href: "/ads", get label() { return tl("common.common.reklama"); }, match: ["/ads"] },
+    { href: "/marketing/competitors", get label() { return tl("nav.navConfig.konkurenty"); }, flag: "ads.competitors" },
+    { href: "/marketing/protect", get label() { return tl("nav.navConfig.zaschita"); }, flag: "ads.protection" },
+    { href: "/campaigns", get label() { return tl("nav.navConfig.rassylki"); }, match: ["/campaigns"] },
+    { href: "/feedback", get label() { return tl("nav.navConfig.otzyvy"); }, match: ["/feedback"] },
   ], show: ["/content", "/content/calendar", "/content/approvals", "/content/posts", "/campaigns", "/ads", "/feedback", "/marketing"], showPrefix: ["/marketing/", "/ads/"] },
 ];
 export function sectionFor(path: string): Section | null {
@@ -76,16 +77,16 @@ export function sectionFor(path: string): Section | null {
 }
 
 export const SETTINGS_ITEMS: NavItem[] = [
-  { href: "/settings/profile", label: "Профиль", icon: "users" },
-  { href: "/settings", label: "Общие", icon: "gear" },
-  { href: "/settings#rules", label: "Автозадачи", icon: "check" },
-  { href: "/settings/templates", label: "Шаблоны задач", icon: "check" },
-  { href: "/settings/team", label: "Люди", icon: "users" },
-  { href: "/settings/integrations", label: "Соцсети", icon: "chat" },
-  { href: "/settings/catalog", label: "Каталог и цены", icon: "order", only: "homestory" },
-  { href: "/settings/schedule", label: "Расписание Polar", icon: "calendar", only: "polar" },
-  { href: "/settings/company", label: "Реквизиты", icon: "note" },
-  { href: "/settings/data", label: "Данные", icon: "inbox" },
+  { href: "/settings/profile", get label() { return tl("nav.navConfig.profil"); }, icon: "users" },
+  { href: "/settings", get label() { return tl("nav.navConfig.obschie"); }, icon: "gear" },
+  { href: "/settings#rules", get label() { return tl("nav.navConfig.avtozadachi"); }, icon: "check" },
+  { href: "/settings/templates", get label() { return tl("nav.navConfig.shablonyZadach"); }, icon: "check" },
+  { href: "/settings/team", get label() { return tl("nav.navConfig.lyudi"); }, icon: "users" },
+  { href: "/settings/integrations", get label() { return tl("nav.navConfig.socseti"); }, icon: "chat" },
+  { href: "/settings/catalog", get label() { return tl("nav.navConfig.katalogICeny"); }, icon: "order", only: "homestory" },
+  { href: "/settings/schedule", get label() { return tl("nav.navConfig.raspisaniePolar"); }, icon: "calendar", only: "polar" },
+  { href: "/settings/company", get label() { return tl("nav.navConfig.rekvizity"); }, icon: "note" },
+  { href: "/settings/data", get label() { return tl("nav.navConfig.dannye"); }, icon: "inbox" },
 ];
 
 export const visible = (it: { only?: Biz }, scope: Scope) => !it.only || scope === "all" || scope === it.only;
@@ -93,31 +94,31 @@ export const visible = (it: { only?: Biz }, scope: Scope) => !it.only || scope =
 /** Что создаём. Ссылки — контракт URL с пакетами A/B/C. */
 export type Action = { href: string; label: string; icon: string; only?: Biz; hint?: string; /** второй уровень меню «Создать» (раздел «Ещё») */ more?: boolean };
 export const CREATE_ACTIONS: Action[] = [
-  { href: "/inbox/new", label: "Заявка/звонок", icon: "chat", hint: "Переписка" },
-  { href: "/finance?pay=1", label: "Оплата", icon: "euro" },
-  { href: "/tasks?new=1", label: "Задача", icon: "task" },
-  { href: "/crm/contacts?new=1", label: "Клиент", icon: "users" },
-  { href: "/crm/deals?new=1", label: "Сделка", icon: "deal" },
-  { href: "/orders/new", label: "Заказ HomeStory", icon: "order", only: "homestory" },
-  { href: "/bookings/new", label: "Запись Polar", icon: "drop", only: "polar" },
-  { href: "/content/studio?new=1", label: "Пост или сторис", icon: "image", more: true },
-  { href: "/campaigns/new", label: "Рассылка", icon: "megaphone", more: true },
+  { href: "/inbox/new", get label() { return tl("nav.navConfig.zayavkaZvonok"); }, icon: "chat", get hint() { return tl("nav.common.perepiska"); } },
+  { href: "/finance?pay=1", get label() { return tl("nav.navConfig.oplata"); }, icon: "euro" },
+  { href: "/tasks?new=1", get label() { return tl("nav.navConfig.zadacha"); }, icon: "task" },
+  { href: "/crm/contacts?new=1", get label() { return tl("nav.navConfig.klient"); }, icon: "users" },
+  { href: "/crm/deals?new=1", get label() { return tl("nav.navConfig.sdelka"); }, icon: "deal" },
+  { href: "/orders/new", get label() { return tl("nav.navConfig.zakazHomestory"); }, icon: "order", only: "homestory" },
+  { href: "/bookings/new", get label() { return tl("nav.navConfig.zapisPolar"); }, icon: "drop", only: "polar" },
+  { href: "/content/studio?new=1", get label() { return tl("nav.navConfig.postIliStoris"); }, icon: "image", more: true },
+  { href: "/campaigns/new", get label() { return tl("nav.navConfig.rassylka"); }, icon: "megaphone", more: true },
 ];
 
 export const GO_ACTIONS: Action[] = [
-  { href: "/", label: "Сегодня", icon: "sun" },
-  { href: "/decisions", label: "Решения", icon: "decide" },
-  { href: "/inbox", label: "Переписка", icon: "chat" },
-  { href: "/tasks", label: "Мои задачи", icon: "task" },
-  { href: "/decisions?kind=outbox", label: "К отправке", icon: "send" },
-  { href: "/crm/deals", label: "Сделки", icon: "deal" },
-  { href: "/orders", label: "Заказы HomeStory", icon: "order", only: "homestory" },
-  { href: "/bookings", label: "Записи Polar", icon: "drop", only: "polar" },
-  { href: "/finance", label: "Деньги", icon: "euro" },
-  { href: "/analytics", label: "Все цифры", icon: "chart" },
-  { href: "/autopilot", label: "Автопилот", icon: "autopilot" },
-  { href: "/content/approvals", label: "Посты к решению", icon: "image" },
-  { href: "/settings", label: "Настройки", icon: "gear" },
+  { href: "/", get label() { return tl("nav.common.segodnya"); }, icon: "sun" },
+  { href: "/decisions", get label() { return tl("nav.common.resheniya"); }, icon: "decide" },
+  { href: "/inbox", get label() { return tl("nav.common.perepiska"); }, icon: "chat" },
+  { href: "/tasks", get label() { return tl("nav.navConfig.moiZadachi"); }, icon: "task" },
+  { href: "/decisions?kind=outbox", get label() { return tl("nav.navConfig.kOtpravke"); }, icon: "send" },
+  { href: "/crm/deals", get label() { return tl("nav.navConfig.sdelki"); }, icon: "deal" },
+  { href: "/orders", get label() { return tl("nav.navConfig.zakazyHomestory"); }, icon: "order", only: "homestory" },
+  { href: "/bookings", get label() { return tl("nav.navConfig.zapisiPolar"); }, icon: "drop", only: "polar" },
+  { href: "/finance", get label() { return tl("common.common.dengi"); }, icon: "euro" },
+  { href: "/analytics", get label() { return tl("nav.navConfig.vseCifry"); }, icon: "chart" },
+  { href: "/autopilot", get label() { return tl("common.common.avtopilot"); }, icon: "autopilot" },
+  { href: "/content/approvals", get label() { return tl("nav.navConfig.postyKResheniyu"); }, icon: "image" },
+  { href: "/settings", get label() { return tl("nav.common.nastroyki"); }, icon: "gear" },
 ];
 
 /** Нижняя панель телефона по должности (SPEC §1.3). Пятый слот «Ещё» добавляется всегда. «Камера» — слот мастера (волна 1B: «К чему?» → тег → вложение). */
@@ -135,27 +136,27 @@ export const BOTTOM_BAR: Record<BarKey, (NavItemId | "camera")[]> = {
 export type FlaggedTab = { href: string; label: string; flag?: string; match?: string[] };
 /** Tabs of «Маркетинг → Контент» (SOCIAL-ASSIST-PORT §4.8). Existing URLs first, in the agreed order. */
 export const CONTENT_TABS: FlaggedTab[] = [
-  { href: "/content/plan", label: "План", flag: "content.plan" },
-  { href: "/content/studio", label: "Студия" },
-  { href: "/content/pool", label: "Материалы", flag: "marketing.pool" },
-  { href: "/content/library", label: "Библиотека", flag: "content.library" },
-  { href: "/content/knowledge", label: "Знания", flag: "content.knowledge" },
-  { href: "/content/trends", label: "Тренды", flag: "content.trends" },
-  { href: "/content/video", label: "Видео", flag: "content.video" },
-  { href: "/content/queue", label: "Очередь", flag: "content.queue" },
+  { href: "/content/plan", get label() { return tl("nav.navConfig.plan"); }, flag: "content.plan" },
+  { href: "/content/studio", get label() { return tl("nav.navConfig.studiya"); } },
+  { href: "/content/pool", get label() { return tl("nav.navConfig.materialy"); }, flag: "marketing.pool" },
+  { href: "/content/library", get label() { return tl("nav.navConfig.biblioteka"); }, flag: "content.library" },
+  { href: "/content/knowledge", get label() { return tl("nav.navConfig.znaniya"); }, flag: "content.knowledge" },
+  { href: "/content/trends", get label() { return tl("nav.navConfig.trendy"); }, flag: "content.trends" },
+  { href: "/content/video", get label() { return tl("nav.navConfig.video"); }, flag: "content.video" },
+  { href: "/content/queue", get label() { return tl("nav.navConfig.ochered"); }, flag: "content.queue" },
   { href: "/content/seo", label: "SEO", flag: "content.seo" },
 ];
 /** Tabs of «Маркетинг → Реклама» (package F builds the pages; `/ads` exists). */
 export const ADS_TABS: FlaggedTab[] = [
-  { href: "/ads", label: "Итог" },
-  { href: "/ads/analysis", label: "Анализ", flag: "ads.analysis" },
+  { href: "/ads", get label() { return tl("nav.navConfig.itog"); } },
+  { href: "/ads/analysis", get label() { return tl("nav.navConfig.analiz"); }, flag: "ads.analysis" },
   // M0-3: кабинеты (экраны за флагами, по умолчанию выключены); вторая строка «Meta · Google · Анализ · История» (12-ux-screens §1.1)
   { href: "/ads/meta", label: "Meta", flag: "ads.meta" },
   { href: "/ads/google", label: "Google", flag: "ads.google" },
   // M1-8: «Деньги маркетинга» (месяц в деньгах, НДС, темп, источники)
-  { href: "/ads/money", label: "Деньги", flag: "ads.funnel" },
+  { href: "/ads/money", get label() { return tl("common.common.dengi"); }, flag: "ads.funnel" },
   // M6: «Сквозная воронка» (цена каждого шага, «Без привязки», три числа, сверка)
-  { href: "/ads/funnel", label: "Воронка", flag: "ads.attribution" },
+  { href: "/ads/funnel", get label() { return tl("nav.navConfig.voronka"); }, flag: "ads.attribution" },
 ];
 export const visibleTabs = (tabs: FlaggedTab[], features: Record<string, boolean> | undefined): FlaggedTab[] =>
   tabs.filter((t) => !t.flag || features?.[t.flag] === true);
@@ -175,19 +176,19 @@ export type V2Item = {
 
 /** Названия — §3.5. */
 export const V2_ITEMS: Record<V2Id, V2Item> = {
-  today: { id: "today", href: "/", label: "Сегодня", icon: "sun", badge: "decisions", match: ["/decisions"], needs: "today", hint: "Что ждёт вашего решения" },
-  clients: { id: "clients", href: "/inbox", label: "Клиенты", icon: "users", badge: "inbox", match: ["/inbox", "/crm/contacts"], needs: "clients", hint: "Заявки, переписка, все клиенты" },
-  money: { id: "money", href: "/finance/report", label: "Деньги", icon: "euro", match: ["/finance", "/analytics"], needs: "money", hint: "Итог месяца, платежи, счета" },
-  ai: { id: "ai", href: "/autopilot", label: "Что сделал ИИ", icon: "autopilot", match: ["/autopilot"], needs: "ai", hint: "Журнал и что доверено ИИ" },
-  content: { id: "content", href: "/content/plan", label: "Контент", icon: "image", match: ["/content"], needs: "content", hint: "План, материалы, опубликовано" },
-  ads: { id: "ads", href: "/marketing", label: "Реклама", icon: "megaphone", badge: "approvals", match: ["/marketing", "/ads", "/campaigns", "/feedback", "/lab"], needs: "ads", hint: "Итог, объявления, рассылки" },
-  tasks: { id: "tasks", href: "/tasks", label: "Задачи", icon: "task", badge: "overdue", match: [], needs: "tasks", hint: "Мои, команда, просрочено" },
-  bookings: { id: "bookings", href: "/bookings", label: "Записи · Polar", icon: "drop", only: "polar", match: [], needs: "bookings", hint: "День и абонементы" },
+  today: { id: "today", href: "/", get label() { return tl("nav.common.segodnya"); }, icon: "sun", badge: "decisions", match: ["/decisions"], needs: "today", get hint() { return tl("nav.navConfig.chtoZhdetVashegoResheniya"); } },
+  clients: { id: "clients", href: "/inbox", get label() { return tl("common.common.klienty"); }, icon: "users", badge: "inbox", match: ["/inbox", "/crm/contacts"], needs: "clients", get hint() { return tl("nav.navConfig.zayavkiPerepiskaVseKlienty"); } },
+  money: { id: "money", href: "/finance/report", get label() { return tl("common.common.dengi"); }, icon: "euro", match: ["/finance", "/analytics"], needs: "money", get hint() { return tl("nav.navConfig.itogMesyacaPlatezhiScheta"); } },
+  ai: { id: "ai", href: "/autopilot", get label() { return tl("common.common.chtoSdelalIi"); }, icon: "autopilot", match: ["/autopilot"], needs: "ai", get hint() { return tl("nav.navConfig.zhurnalIChtoDovereno"); } },
+  content: { id: "content", href: "/content/plan", get label() { return tl("common.common.kontent"); }, icon: "image", match: ["/content"], needs: "content", get hint() { return tl("nav.navConfig.planMaterialyOpublikovano"); } },
+  ads: { id: "ads", href: "/marketing", get label() { return tl("common.common.reklama"); }, icon: "megaphone", badge: "approvals", match: ["/marketing", "/ads", "/campaigns", "/feedback", "/lab"], needs: "ads", get hint() { return tl("nav.navConfig.itogObyavleniyaRassylki"); } },
+  tasks: { id: "tasks", href: "/tasks", get label() { return tl("common.common.zadachi"); }, icon: "task", badge: "overdue", match: [], needs: "tasks", get hint() { return tl("nav.navConfig.moiKomandaProsrocheno"); } },
+  bookings: { id: "bookings", href: "/bookings", get label() { return tl("nav.navConfig.zapisiPolar2"); }, icon: "drop", only: "polar", match: [], needs: "bookings", get hint() { return tl("nav.navConfig.denIAbonementy"); } },
   // lint-copy-allow: название из словаря 03-spec §3.5 («Ещё»)
-  orders: { id: "orders", href: "/orders", label: "Заказы и сделки · HomeStory", icon: "order", badge: "orders", only: "homestory", match: ["/crm/deals"], needs: "orders", hint: "Заказы, сделки, КП" },
+  orders: { id: "orders", href: "/orders", get label() { return tl("nav.navConfig.zakazyISdelkiHomestory"); }, icon: "order", badge: "orders", only: "homestory", match: ["/crm/deals"], needs: "orders", get hint() { return tl("nav.navConfig.zakazySdelkiKp"); } },
 };
 /** Короткие подписи нижней панели (длинные не влезают в 1/5 экрана). */
-export const V2_BAR_LABEL: Partial<Record<V2Id, string>> = { bookings: "Записи", orders: "Заказы", ai: "ИИ" };
+export const V2_BAR_LABEL: Partial<Record<V2Id, string>> = { get bookings() { return tl("nav.common.zapisi"); }, get orders() { return tl("nav.common.zakazy"); }, get ai() { return tl("common.common.ii"); } };
 
 export type V2Role = BarKey;
 /** Меню по роли (§3.2). Владелец и исполнитель: 4 пункта + «Ещё»; остальные — свой короткий список, «Ещё» = «Все разделы». */
@@ -223,8 +224,8 @@ export function barV2(role: V2Role, allowed: NavItemId[], scope: Scope): V2BarSl
 }
 
 export const ALL_SECTIONS_HREF = "/more";
-export const MORE_LABEL = "Ещё";
-export const ALL_LABEL = "Все разделы";
+export const moreLabel = () => tl("common.common.esche");
+export const allLabel = () => tl("nav.navConfig.vseRazdely");
 
 /** Подсветка пункта нового меню: свой путь или дочерние пути. «Сегодня» держит и `/decisions`. */
 export function isV2Active(it: V2Item, path: string): boolean {
@@ -236,48 +237,48 @@ export const isInMoreV2 = (more: V2Item[], path: string) => more.some((it) => is
 
 /** Меню «Создать» (+): §4.1. */
 export const CREATE_ACTIONS_V2: Action[] = [
-  { href: "/content/studio?from=upload", label: "Пост из фото", icon: "image" },
-  { href: "/tasks?new=1", label: "Задача", icon: "task" },
-  { href: "/finance?pay=1", label: "Оплата", icon: "euro" },
-  { href: "/inbox/new", label: "Заявка/звонок", icon: "chat" },
-  { href: "/orders/new", label: "Заказ HomeStory", icon: "order", only: "homestory" },
-  { href: "/bookings/new", label: "Запись Polar", icon: "drop", only: "polar" },
-  { href: "/finance/invoices/new", label: "Счёт", icon: "euro", more: true },
-  { href: "/finance/expenses/new", label: "Расход", icon: "euro", hint: "Фото чека", more: true },
-  { href: "/campaigns/new", label: "Рассылка", icon: "megaphone", more: true },
+  { href: "/content/studio?from=upload", get label() { return tl("nav.navConfig.postIzFoto"); }, icon: "image" },
+  { href: "/tasks?new=1", get label() { return tl("nav.navConfig.zadacha"); }, icon: "task" },
+  { href: "/finance?pay=1", get label() { return tl("nav.navConfig.oplata"); }, icon: "euro" },
+  { href: "/inbox/new", get label() { return tl("nav.navConfig.zayavkaZvonok"); }, icon: "chat" },
+  { href: "/orders/new", get label() { return tl("nav.navConfig.zakazHomestory"); }, icon: "order", only: "homestory" },
+  { href: "/bookings/new", get label() { return tl("nav.navConfig.zapisPolar"); }, icon: "drop", only: "polar" },
+  { href: "/finance/invoices/new", get label() { return tl("nav.navConfig.schet"); }, icon: "euro", more: true },
+  { href: "/finance/expenses/new", get label() { return tl("common.common.rashod"); }, icon: "euro", get hint() { return tl("nav.navConfig.fotoCheka"); }, more: true },
+  { href: "/campaigns/new", get label() { return tl("nav.navConfig.rassylka"); }, icon: "megaphone", more: true },
 ];
 
 /** «Все разделы» (D3): плоский список, который строится из этих данных и прав. Своих текстов у экрана нет. */
 export type AllRow = { href: string; label: string; only?: Biz; /** действие `can()`: строка видна, только если разрешено */ action?: string; /** флаг функции */ flag?: string; needs?: NavItemId };
 export type AllSection = { id: string; title: string; needs: NavItemId; only?: Biz; rows: AllRow[] };
 export const ALL_SECTIONS: AllSection[] = [
-  { id: "today", title: "Сегодня", needs: "today", rows: [{ href: "/", label: "Сегодня" }] },
-  { id: "clients", title: "Клиенты", needs: "clients", rows: [
+  { id: "today", get title() { return tl("nav.common.segodnya"); }, needs: "today", rows: [{ href: "/", get label() { return tl("nav.common.segodnya"); } }] },
+  { id: "clients", get title() { return tl("common.common.klienty"); }, needs: "clients", rows: [
     // lint-copy-allow: название вкладки из словаря 03-spec §3.5
-    { href: "/inbox", label: "Заявки и переписка" }, { href: "/crm/contacts", label: "Все клиенты" }] },
-  { id: "money", title: "Деньги", needs: "money", rows: [
-    { href: "/finance/report", label: "Итог месяца" }, { href: "/finance", label: "Платежи и долги" }, { href: "/finance/invoices", label: "Счета" },
-    { href: "/finance/expenses", label: "Расходы" }, { href: "/finance/bank", label: "Банк", action: "finance.read", flag: "money.bank" }, { href: "/analytics", label: "Все цифры", action: "finance.read" }] },
-  { id: "ai", title: "Что сделал ИИ", needs: "ai", rows: [
-    { href: "/autopilot", label: "Журнал" }, { href: "/autopilot?tab=limits", label: "Без моего «Да»" },
-    { href: "/autopilot?tab=lessons", label: "Чему научился" }, { href: "/autopilot/ai", label: "Расход ИИ" }] },
-  { id: "content", title: "Контент", needs: "content", rows: [
-    { href: "/content/plan", label: "План", flag: "content.plan" }, { href: "/content/pool", label: "Материалы", flag: "marketing.pool" },
-    { href: "/content/library", label: "Опубликовано", flag: "content.library" }, { href: "/content/studio", label: "Студия" },
-    { href: "/content/trends", label: "Тренды", flag: "content.trends" }, { href: "/content/queue", label: "Очередь", flag: "content.queue" },
-    { href: "/content/video", label: "Видео", flag: "content.video" }, { href: "/content/seo", label: "SEO", flag: "content.seo" }] },
-  { id: "ads", title: "Реклама", needs: "ads", rows: [
-    { href: "/marketing", label: "Итог" }, { href: "/ads", label: "Объявления" }, { href: "/lab", label: "Что попробовать", needs: "lab" },
-    { href: "/campaigns", label: "Рассылки" }, { href: "/feedback", label: "Отзывы" },
-    { href: "/marketing/competitors", label: "Конкуренты", flag: "ads.competitors" }, { href: "/marketing/protect", label: "Защита бюджета", flag: "ads.protection" },
-    { href: "/ads/analysis", label: "Разбор", flag: "ads.analysis" }, { href: "/ads/meta", label: "Кабинет Meta", flag: "ads.meta" },
-    { href: "/ads/google", label: "Кабинет Google", flag: "ads.google" }, { href: "/ads/money", label: "Деньги рекламы", flag: "ads.funnel" },
-    { href: "/ads/funnel", label: "Путь до оплаты", flag: "ads.attribution" }] },
-  { id: "tasks", title: "Задачи", needs: "tasks", rows: [{ href: "/tasks", label: "Задачи" }] },
-  { id: "bookings", title: "Записи · Polar", needs: "bookings", only: "polar", rows: [
-    { href: "/bookings", label: "День" }, { href: "/bookings/passes", label: "Абонементы" }, { href: "/bookings/new", label: "Новая запись" }] },
-  { id: "orders", title: "Заказы и сделки · HomeStory", needs: "orders", only: "homestory", rows: [
-    { href: "/orders", label: "Заказы" }, { href: "/crm/deals", label: "Сделки" }, { href: "/orders/day", label: "Выезды на день" }, { href: "/orders/new", label: "Новый заказ" }] },
+    { href: "/inbox", get label() { return tl("nav.navConfig.zayavkiIPerepiska"); } }, { href: "/crm/contacts", get label() { return tl("nav.navConfig.vseKlienty"); } }] },
+  { id: "money", get title() { return tl("common.common.dengi"); }, needs: "money", rows: [
+    { href: "/finance/report", get label() { return tl("nav.navConfig.itogMesyaca"); } }, { href: "/finance", get label() { return tl("nav.navConfig.platezhiIDolgi"); } }, { href: "/finance/invoices", get label() { return tl("nav.navConfig.scheta"); } },
+    { href: "/finance/expenses", get label() { return tl("nav.navConfig.rashody"); } }, { href: "/finance/bank", get label() { return tl("nav.navConfig.bank"); }, action: "finance.read", flag: "money.bank" }, { href: "/analytics", get label() { return tl("nav.navConfig.vseCifry"); }, action: "finance.read" }] },
+  { id: "ai", get title() { return tl("common.common.chtoSdelalIi"); }, needs: "ai", rows: [
+    { href: "/autopilot", get label() { return tl("common.common.zhurnal"); } }, { href: "/autopilot?tab=limits", get label() { return tl("common.common.bezMoegoDa"); } },
+    { href: "/autopilot?tab=lessons", get label() { return tl("nav.navConfig.chemuNauchilsya"); } }, { href: "/autopilot/ai", get label() { return tl("nav.navConfig.rashodIi"); } }] },
+  { id: "content", get title() { return tl("common.common.kontent"); }, needs: "content", rows: [
+    { href: "/content/plan", get label() { return tl("nav.navConfig.plan"); }, flag: "content.plan" }, { href: "/content/pool", get label() { return tl("nav.navConfig.materialy"); }, flag: "marketing.pool" },
+    { href: "/content/library", get label() { return tl("nav.navConfig.opublikovano"); }, flag: "content.library" }, { href: "/content/studio", get label() { return tl("nav.navConfig.studiya"); } },
+    { href: "/content/trends", get label() { return tl("nav.navConfig.trendy"); }, flag: "content.trends" }, { href: "/content/queue", get label() { return tl("nav.navConfig.ochered"); }, flag: "content.queue" },
+    { href: "/content/video", get label() { return tl("nav.navConfig.video"); }, flag: "content.video" }, { href: "/content/seo", label: "SEO", flag: "content.seo" }] },
+  { id: "ads", get title() { return tl("common.common.reklama"); }, needs: "ads", rows: [
+    { href: "/marketing", get label() { return tl("nav.navConfig.itog"); } }, { href: "/ads", get label() { return tl("nav.navConfig.obyavleniya"); } }, { href: "/lab", get label() { return tl("nav.common.chtoPoprobovat"); }, needs: "lab" },
+    { href: "/campaigns", get label() { return tl("nav.navConfig.rassylki"); } }, { href: "/feedback", get label() { return tl("nav.navConfig.otzyvy"); } },
+    { href: "/marketing/competitors", get label() { return tl("nav.navConfig.konkurenty"); }, flag: "ads.competitors" }, { href: "/marketing/protect", get label() { return tl("nav.navConfig.zaschitaByudzheta"); }, flag: "ads.protection" },
+    { href: "/ads/analysis", get label() { return tl("nav.navConfig.razbor"); }, flag: "ads.analysis" }, { href: "/ads/meta", get label() { return tl("nav.navConfig.kabinetMeta"); }, flag: "ads.meta" },
+    { href: "/ads/google", get label() { return tl("nav.navConfig.kabinetGoogle"); }, flag: "ads.google" }, { href: "/ads/money", get label() { return tl("nav.navConfig.dengiReklamy"); }, flag: "ads.funnel" },
+    { href: "/ads/funnel", get label() { return tl("nav.navConfig.putDoOplaty"); }, flag: "ads.attribution" }] },
+  { id: "tasks", get title() { return tl("common.common.zadachi"); }, needs: "tasks", rows: [{ href: "/tasks", get label() { return tl("common.common.zadachi"); } }] },
+  { id: "bookings", get title() { return tl("nav.navConfig.zapisiPolar2"); }, needs: "bookings", only: "polar", rows: [
+    { href: "/bookings", get label() { return tl("nav.navConfig.den"); } }, { href: "/bookings/passes", get label() { return tl("nav.navConfig.abonementy"); } }, { href: "/bookings/new", get label() { return tl("nav.navConfig.novayaZapis"); } }] },
+  { id: "orders", get title() { return tl("nav.navConfig.zakazyISdelkiHomestory"); }, needs: "orders", only: "homestory", rows: [
+    { href: "/orders", get label() { return tl("nav.common.zakazy"); } }, { href: "/crm/deals", get label() { return tl("nav.navConfig.sdelki"); } }, { href: "/orders/day", get label() { return tl("nav.navConfig.vyezdyNaDen"); } }, { href: "/orders/new", get label() { return tl("nav.navConfig.novyyZakaz"); } }] },
 ];
 export function allSections(allowed: NavItemId[], scope: Scope, features: Record<string, boolean> | undefined, canDo: (action: string) => boolean): AllSection[] {
   return ALL_SECTIONS
@@ -292,23 +293,23 @@ export function allSections(allowed: NavItemId[], scope: Scope, features: Record
 /** Вкладки разделов нового меню (§3.1): один уровень, ≤5, показываются на страницах-списках. */
 export const SECTIONS_V2: Section[] = [
   // lint-copy-allow: название вкладки из словаря 03-spec §3.5
-  { id: "clients", label: "Клиенты", tabs: [{ href: "/inbox", label: "Заявки и переписка" }, { href: "/crm/contacts", label: "Все клиенты", match: ["/crm/contacts"] }], show: ["/inbox", "/crm/contacts"] },
-  { id: "money", label: "Деньги", tabs: [
-    { href: "/finance/report", label: "Итог месяца" }, { href: "/finance", label: "Платежи и долги" },
-    { href: "/finance/invoices", label: "Счета", match: ["/finance/invoices"] }, { href: "/finance/expenses", label: "Расходы", match: ["/finance/expenses"] },
+  { id: "clients", get label() { return tl("common.common.klienty"); }, tabs: [{ href: "/inbox", get label() { return tl("nav.navConfig.zayavkiIPerepiska"); } }, { href: "/crm/contacts", get label() { return tl("nav.navConfig.vseKlienty"); }, match: ["/crm/contacts"] }], show: ["/inbox", "/crm/contacts"] },
+  { id: "money", get label() { return tl("common.common.dengi"); }, tabs: [
+    { href: "/finance/report", get label() { return tl("nav.navConfig.itogMesyaca"); } }, { href: "/finance", get label() { return tl("nav.navConfig.platezhiIDolgi"); } },
+    { href: "/finance/invoices", get label() { return tl("nav.navConfig.scheta"); }, match: ["/finance/invoices"] }, { href: "/finance/expenses", get label() { return tl("nav.navConfig.rashody"); }, match: ["/finance/expenses"] },
   ], show: ["/finance", "/finance/report", "/finance/invoices", "/finance/expenses"] },
-  { id: "ai", label: "Что сделал ИИ", tabs: [
-    { href: "/autopilot", label: "Журнал" }, { href: "/autopilot?tab=auto", label: "Без моего «Да»" }, { href: "/autopilot?tab=limits", label: "Лимиты" }, { href: "/autopilot/ai", label: "Расход ИИ" },
+  { id: "ai", get label() { return tl("common.common.chtoSdelalIi"); }, tabs: [
+    { href: "/autopilot", get label() { return tl("common.common.zhurnal"); } }, { href: "/autopilot?tab=auto", get label() { return tl("common.common.bezMoegoDa"); } }, { href: "/autopilot?tab=limits", get label() { return tl("common.common.limity"); } }, { href: "/autopilot/ai", get label() { return tl("nav.navConfig.rashodIi"); } },
   ], show: ["/autopilot", "/autopilot/ai"] },
-  { id: "content", label: "Контент", tabs: [
-    { href: "/content/plan", label: "План", match: ["/content/plan"] }, { href: "/content/pool", label: "Материалы", match: ["/content/pool"] }, { href: "/content/library", label: "Опубликовано", match: ["/content/library"] },
+  { id: "content", get label() { return tl("common.common.kontent"); }, tabs: [
+    { href: "/content/plan", get label() { return tl("nav.navConfig.plan"); }, match: ["/content/plan"] }, { href: "/content/pool", get label() { return tl("nav.navConfig.materialy"); }, match: ["/content/pool"] }, { href: "/content/library", get label() { return tl("nav.navConfig.opublikovano"); }, match: ["/content/library"] },
   ], show: ["/content/plan", "/content/pool", "/content/library"] },
-  { id: "ads", label: "Реклама", tabs: [
-    { href: "/marketing", label: "Итог" }, { href: "/ads", label: "Объявления", match: ["/ads"] }, { href: "/lab", label: "Что попробовать", match: ["/lab"] },
-    { href: "/campaigns", label: "Рассылки", match: ["/campaigns"] }, { href: "/feedback", label: "Отзывы", match: ["/feedback"] },
+  { id: "ads", get label() { return tl("common.common.reklama"); }, tabs: [
+    { href: "/marketing", get label() { return tl("nav.navConfig.itog"); } }, { href: "/ads", get label() { return tl("nav.navConfig.obyavleniya"); }, match: ["/ads"] }, { href: "/lab", get label() { return tl("nav.common.chtoPoprobovat"); }, match: ["/lab"] },
+    { href: "/campaigns", get label() { return tl("nav.navConfig.rassylki"); }, match: ["/campaigns"] }, { href: "/feedback", get label() { return tl("nav.navConfig.otzyvy"); }, match: ["/feedback"] },
   ], show: ["/marketing", "/ads", "/lab", "/campaigns", "/feedback"] },
-  { id: "orders", label: "Заказы и сделки", only: "homestory", tabs: [{ href: "/orders", label: "Заказы" }, { href: "/crm/deals", label: "Сделки" }, { href: "/orders/day", label: "Выезды" }], show: ["/orders", "/crm/deals", "/orders/day"] },
-  { id: "bookings", label: "Записи", only: "polar", tabs: [{ href: "/bookings", label: "День" }, { href: "/bookings/passes", label: "Абонементы" }], show: ["/bookings", "/bookings/passes"] },
+  { id: "orders", get label() { return tl("nav.navConfig.zakazyISdelki"); }, only: "homestory", tabs: [{ href: "/orders", get label() { return tl("nav.common.zakazy"); } }, { href: "/crm/deals", get label() { return tl("nav.navConfig.sdelki"); } }, { href: "/orders/day", get label() { return tl("nav.navConfig.vyezdy"); } }], show: ["/orders", "/crm/deals", "/orders/day"] },
+  { id: "bookings", get label() { return tl("nav.common.zapisi"); }, only: "polar", tabs: [{ href: "/bookings", get label() { return tl("nav.navConfig.den"); } }, { href: "/bookings/passes", get label() { return tl("nav.navConfig.abonementy"); } }], show: ["/bookings", "/bookings/passes"] },
 ];
 export function sectionForV2(path: string): Section | null {
   const s = SECTIONS_V2.find((x) => x.show.includes(path));
@@ -319,5 +320,5 @@ export function sectionForV2(path: string): Section | null {
 export function goActionsV2(allowed: NavItemId[], scope: Scope): Action[] {
   const ids = [...MENU_V2.owner.main, ...MENU_V2.owner.more];
   const pages = ids.filter((id) => shownV2(id, allowed, scope)).map((id): Action => ({ href: V2_ITEMS[id].href, label: V2_ITEMS[id].label, icon: V2_ITEMS[id].icon, only: V2_ITEMS[id].only }));
-  return [...pages, { href: ALL_SECTIONS_HREF, label: ALL_LABEL, icon: "menu" }, ...(allowed.includes("settings") ? [{ href: "/settings", label: "Настройки", icon: "gear" }] : [])];
+  return [...pages, { href: ALL_SECTIONS_HREF, label: allLabel(), icon: "menu" }, ...(allowed.includes("settings") ? [{ href: "/settings", label: tl("nav.common.nastroyki"), icon: "gear" }] : [])];
 }

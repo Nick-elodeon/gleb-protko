@@ -2,20 +2,21 @@
 import Link from "next/link";
 import { useEffect } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
+import { t } from "@/i18n";
 
 /** Тексты экрана сбоя: что случилось, что делать. Без слов «exception», «500», имён переменных. */
 export const ERROR_COPY = {
-  title: "Что-то пошло не так",
-  text: "Страница не открылась. Введённое на других страницах не потерялось. Попробуйте ещё раз, а если повторится — назовите исполнителю код ниже.",
-  retry: "Попробовать снова",
-  home: "На главную",
-  code: "Код сбоя",
+  get title() { return t("shell.errorView.chtoToPoshloNe"); },
+  get text() { return t("shell.errorView.stranicaNeOtkrylasVvedennoe"); },
+  get retry() { return t("shell.errorView.poprobovatSnova"); },
+  get home() { return t("shell.errorView.naGlavnuyu"); },
+  get code() { return t("shell.errorView.kodSboya"); },
 } as const;
 export const NOT_FOUND_COPY = {
-  title: "Такой страницы нет",
-  text: "Ссылка устарела или адрес набран с ошибкой. Всё нужное можно найти в списке разделов.",
-  home: "На главную",
-  all: "Все разделы",
+  get title() { return t("shell.errorView.takoyStranicyNet"); },
+  get text() { return t("shell.errorView.ssylkaUstarelaIliAdres"); },
+  get home() { return t("shell.errorView.naGlavnuyu"); },
+  get all() { return t("shell.errorView.vseRazdely"); },
 } as const;
 
 /** Общий экран сбоя для `error.tsx` корня и раздела `(app)`. Кнопка повторяет загрузку, ссылка ведёт на «Сегодня». */

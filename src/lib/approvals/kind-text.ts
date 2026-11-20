@@ -2,39 +2,40 @@
  * Human words for every approval kind (acceptance defect 2): no raw `task.stuck` anywhere on a card. Pure, no imports of the registry.
  * `label` = the topic chip; `yes` = the verb on the «Да» button when `verbsFor` has no special case; `effect` / `undo` = the «Что будет» lines.
  */
+import { t as tl } from "@/i18n";
 export type KindText = { label: string; yes: string; effect: string; undo: string };
 
 export const KIND_TEXT: Record<string, KindText> = {
-  "task.stuck": { label: "Застрявшая задача", yes: "Передать задачу дальше", effect: "Задача получит нового исполнителя или срок.", undo: "Исполнителя и срок можно поменять в задаче." },
-  "task.assign": { label: "Задача команде", yes: "Поручить задачу", effect: "Задача появится у сотрудника.", undo: "Задачу можно переназначить или закрыть." },
-  "idea.plan": { label: "Идея в план", yes: "Добавить идею в план", effect: "Идея попадёт в контент-план.", undo: "Из плана идею можно убрать." },
-  "content.lesson": { label: "Урок дизайна", yes: "Включить урок", effect: "ИИ будет учитывать этот урок в новых постах.", undo: "Урок можно выключить в разделе «Контент»." },
-  "ai.lesson": { label: "Урок для ИИ", yes: "Запомнить урок", effect: "ИИ будет учитывать этот урок.", undo: "Урок можно убрать в разделе «ИИ»." },
-  "content.connect": { label: "Подключение аккаунта", yes: "Подключить аккаунт", effect: "Аккаунт соцсети подключится к панели.", undo: "Отключить можно в настройках." },
-  "ads.hypothesis": { label: "Идея по рекламе", yes: "Передать в Лабораторию", effect: "Идея попадёт в Лабораторию на проверку.", undo: "Из Лаборатории идею можно убрать." },
-  "lab.hypotheses": { label: "Гипотеза", yes: "Принять гипотезу", effect: "Гипотеза пойдёт в проверку.", undo: "Проверку можно остановить в Лаборатории." },
-  "lab.launch": { label: "Запуск теста", yes: "Запустить тест", effect: "Тест начнётся и может потратить бюджет.", undo: "Тест можно остановить в Лаборатории." },
-  "lab.report": { label: "Итог теста", yes: "Принять итог теста", effect: "Итог теста сохранится.", undo: "Итог можно пересмотреть в Лаборатории." },
-  "ai.apply": { label: "Предложение ИИ", yes: "Применить предложение ИИ", effect: "Предложение будет применено.", undo: "Что можно отменить, написано в «Подробнее»." },
-  "outbox.send": { label: "Сообщение клиенту", yes: "Отправить клиенту", effect: "Клиент получит сообщение.", undo: "Отправленное вернуть нельзя." },
-  "discount": { label: "Скидка", yes: "Утвердить скидку", effect: "Скидка попадёт в КП.", undo: "Скидку можно убрать, пока КП не отправлено." },
-  "expense": { label: "Расход", yes: "Утвердить расход", effect: "Расход попадёт в учёт.", undo: "Расход можно исправить в разделе «Деньги»." },
-  "refund": { label: "Возврат", yes: "Одобрить возврат", effect: "Возврат будет записан.", undo: "Вернуть решение можно в разделе «Деньги»." },
-  "data.retention": { label: "Сроки хранения данных", yes: "Удалить старые данные", effect: "Старые данные будут удалены.", undo: "Вернуть нельзя." },
-  "ads.emergency_stop": { label: "Аварийный стоп рекламы", yes: "Снять стоп и возобновить", effect: "Реклама снова начнёт тратить бюджет.", undo: "Остановить можно снова в любой момент." },
-  "ads.ip_exclude": { label: "Исключение адреса", yes: "Исключить адрес", effect: "Показ рекламы с этого адреса остановится.", undo: "Исключение можно снять в Ads Manager." },
-  "ads.autopause_confirm": { label: "Реклама на паузе", yes: "Оставить на паузе", effect: "Объявление останется на паузе.", undo: "Включить можно в Ads Manager." },
+  "task.stuck": { get label() { return tl("decisions.kindText.zastryavshayaZadacha"); }, get yes() { return tl("decisions.kindText.peredatZadachuDalshe"); }, get effect() { return tl("decisions.kindText.zadachaPoluchitNovogoIspolnitelya"); }, get undo() { return tl("decisions.kindText.ispolnitelyaISrokMozhno"); } },
+  "task.assign": { get label() { return tl("decisions.kindText.zadachaKomande"); }, get yes() { return tl("decisions.kindText.poruchitZadachu"); }, get effect() { return tl("decisions.kindText.zadachaPoyavitsyaUSotrudnika"); }, get undo() { return tl("decisions.kindText.zadachuMozhnoPerenaznachitIli"); } },
+  "idea.plan": { get label() { return tl("decisions.kindText.ideyaVPlan"); }, get yes() { return tl("decisions.kindText.dobavitIdeyuVPlan"); }, get effect() { return tl("decisions.kindText.ideyaPopadetVKontent"); }, get undo() { return tl("decisions.kindText.izPlanaIdeyuMozhno"); } },
+  "content.lesson": { get label() { return tl("decisions.kindText.urokDizayna"); }, get yes() { return tl("decisions.kindText.vklyuchitUrok"); }, get effect() { return tl("decisions.kindText.iiBudetUchityvatEtot"); }, get undo() { return tl("decisions.kindText.urokMozhnoVyklyuchitV"); } },
+  "ai.lesson": { get label() { return tl("decisions.kindText.urokDlyaIi"); }, get yes() { return tl("decisions.kindText.zapomnitUrok"); }, get effect() { return tl("decisions.kindText.iiBudetUchityvatEtot2"); }, get undo() { return tl("decisions.kindText.urokMozhnoUbratV"); } },
+  "content.connect": { get label() { return tl("decisions.kindText.podklyuchenieAkkaunta"); }, get yes() { return tl("decisions.kindText.podklyuchitAkkaunt"); }, get effect() { return tl("decisions.kindText.akkauntSocsetiPodklyuchitsyaK"); }, get undo() { return tl("decisions.kindText.otklyuchitMozhnoVNastroykah"); } },
+  "ads.hypothesis": { get label() { return tl("decisions.kindText.ideyaPoReklame"); }, get yes() { return tl("decisions.kindText.peredatVLaboratoriyu"); }, get effect() { return tl("decisions.kindText.ideyaPopadetVLaboratoriyu"); }, get undo() { return tl("decisions.kindText.izLaboratoriiIdeyuMozhno"); } },
+  "lab.hypotheses": { get label() { return tl("decisions.kindText.gipoteza"); }, get yes() { return tl("decisions.kindText.prinyatGipotezu"); }, get effect() { return tl("decisions.kindText.gipotezaPoydetVProverku"); }, get undo() { return tl("decisions.kindText.proverkuMozhnoOstanovitV"); } },
+  "lab.launch": { get label() { return tl("decisions.kindText.zapuskTesta"); }, get yes() { return tl("decisions.kindText.zapustitTest"); }, get effect() { return tl("decisions.kindText.testNachnetsyaIMozhet"); }, get undo() { return tl("decisions.kindText.testMozhnoOstanovitV"); } },
+  "lab.report": { get label() { return tl("decisions.kindText.itogTesta"); }, get yes() { return tl("decisions.kindText.prinyatItogTesta"); }, get effect() { return tl("decisions.kindText.itogTestaSohranitsya"); }, get undo() { return tl("decisions.kindText.itogMozhnoPeresmotretV"); } },
+  "ai.apply": { get label() { return tl("decisions.kindText.predlozhenieIi"); }, get yes() { return tl("decisions.kindText.primenitPredlozhenieIi"); }, get effect() { return tl("decisions.kindText.predlozhenieBudetPrimeneno"); }, get undo() { return tl("decisions.common.chtoMozhnoOtmenitNapisano"); } },
+  "outbox.send": { get label() { return tl("decisions.kindText.soobschenieKlientu"); }, get yes() { return tl("decisions.kindText.otpravitKlientu"); }, get effect() { return tl("decisions.kindText.klientPoluchitSoobschenie"); }, get undo() { return tl("decisions.common.otpravlennoeVernutNelzya"); } },
+  "discount": { get label() { return tl("decisions.kindText.skidka"); }, get yes() { return tl("decisions.kindText.utverditSkidku"); }, get effect() { return tl("decisions.kindText.skidkaPopadetVKp"); }, get undo() { return tl("decisions.kindText.skidkuMozhnoUbratPoka"); } },
+  "expense": { get label() { return tl("common.common.rashod"); }, get yes() { return tl("decisions.kindText.utverditRashod"); }, get effect() { return tl("decisions.kindText.rashodPopadetVUchet"); }, get undo() { return tl("decisions.kindText.rashodMozhnoIspravitV"); } },
+  "refund": { get label() { return tl("decisions.kindText.vozvrat"); }, get yes() { return tl("decisions.kindText.odobritVozvrat"); }, get effect() { return tl("decisions.kindText.vozvratBudetZapisan"); }, get undo() { return tl("decisions.kindText.vernutReshenieMozhnoV"); } },
+  "data.retention": { get label() { return tl("decisions.kindText.srokiHraneniyaDannyh"); }, get yes() { return tl("decisions.kindText.udalitStaryeDannye"); }, get effect() { return tl("decisions.kindText.staryeDannyeBudutUdaleny"); }, get undo() { return tl("decisions.common.vernutNelzya"); } },
+  "ads.emergency_stop": { get label() { return tl("decisions.kindText.avariynyyStopReklamy"); }, get yes() { return tl("decisions.kindText.snyatStopIVozobnovit"); }, get effect() { return tl("decisions.kindText.reklamaSnovaNachnetTratit"); }, get undo() { return tl("decisions.kindText.ostanovitMozhnoSnovaV"); } },
+  "ads.ip_exclude": { get label() { return tl("decisions.kindText.isklyuchenieAdresa"); }, get yes() { return tl("decisions.kindText.isklyuchitAdres"); }, get effect() { return tl("decisions.kindText.pokazReklamySEtogo"); }, get undo() { return tl("decisions.kindText.isklyuchenieMozhnoSnyatV"); } },
+  "ads.autopause_confirm": { get label() { return tl("decisions.kindText.reklamaNaPauze"); }, get yes() { return tl("decisions.kindText.ostavitNaPauze"); }, get effect() { return tl("decisions.kindText.obyavlenieOstanetsyaNaPauze"); }, get undo() { return tl("decisions.kindText.vklyuchitMozhnoVAds"); } },
 };
 
-const ADS_LABEL: Record<string, string> = { pause: "Пауза в рекламе", resume: "Включить рекламу", budget: "Бюджет рекламы", negative: "Минус-слово", keyword: "Пауза ключевого слова", revert: "Вернуть как было" };
+const ADS_LABEL: Record<string, string> = { get pause() { return tl("decisions.kindText.pauzaVReklame"); }, get resume() { return tl("decisions.kindText.vklyuchitReklamu"); }, get budget() { return tl("decisions.kindText.byudzhetReklamy"); }, get negative() { return tl("decisions.kindText.minusSlovo"); }, get keyword() { return tl("decisions.kindText.pauzaKlyuchevogoSlova"); }, get revert() { return tl("decisions.kindText.vernutKakBylo"); } };
 
 /** Never returns the raw key: unknown `domain.action` becomes «Предложение». */
 export function kindLabel(kind: string): string {
   if (KIND_TEXT[kind]) return KIND_TEXT[kind].label;
   const m = /^ads\.(\w+)$/.exec(kind);
   if (m && ADS_LABEL[m[1]]) return ADS_LABEL[m[1]];
-  if (/^(ads|mkt)\./.test(kind)) return "Реклама";
-  return "Предложение";
+  if (/^(ads|mkt)\./.test(kind)) return tl("common.common.reklama");
+  return tl("decisions.kindText.predlozhenie");
 }
 
 /** A title that looks like a key (`task.stuck`) or has no Cyrillic at all is replaced by the label of the kind. */

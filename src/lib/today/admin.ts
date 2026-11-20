@@ -8,6 +8,7 @@ import { bookingEnd, bookingsForDay, type DayBooking, type PolarConfig } from ".
 import { loadChecklist } from "../crm/tasks";
 import { dayBounds } from "../overview";
 import { ymd } from "../time";
+import { t as tl } from "@/i18n";
 
 export type ResourceState = { key: string; name: string; capacity: number; busy: number; nextInMin: number | null };
 export type DecisionNow = { kind: "unmarked" | "pass_ending" | "unpaid"; bookingId: string; title: string; text: string };
@@ -47,10 +48,10 @@ export function resourceStates(rows: DayBooking[], cfg: Pick<PolarConfig, "resou
 export function needNow(rows: DayBooking[], now: Date): DecisionNow[] {
   const out: DecisionNow[] = [];
   for (const b of rows) {
-    const who = b.name ?? "Гость";
-    if (b.status === "booked" && b.endsAt <= now) out.push({ kind: "unmarked", bookingId: b.id, title: who, text: `${who}: визит прошёл, а отметки «пришёл / не пришёл» нет` });
-    else if (b.status === "booked" && b.startsAt <= now && b.passId === null && b.paidCents <= 0 && b.expectCents > 0 && b.payMode !== "pass") out.push({ kind: "unpaid", bookingId: b.id, title: who, text: `${who}: визит идёт, оплаты нет` });
-    if (b.status === "booked" && b.passId && b.passLeft !== null && b.passLeft <= 1) out.push({ kind: "pass_ending", bookingId: b.id, title: who, text: `${who}: на абонементе ${b.passLeft === 0 ? "это последний сеанс" : "остался один сеанс"}` });
+    const who = b.name ?? tl("today.common.gost");
+    if (b.status === "booked" && b.endsAt <= now) out.push({ kind: "unmarked", bookingId: b.id, title: who, text: tl("today.admin.vizitProshelAOtmetki", { who }) });
+    else if (b.status === "booked" && b.startsAt <= now && b.passId === null && b.paidCents <= 0 && b.expectCents > 0 && b.payMode !== "pass") out.push({ kind: "unpaid", bookingId: b.id, title: who, text: tl("today.admin.vizitIdetOplatyNet", { who }) });
+    if (b.status === "booked" && b.passId && b.passLeft !== null && b.passLeft <= 1) out.push({ kind: "pass_ending", bookingId: b.id, title: who, text: tl("today.admin.naAbonemente", { who, passLeft: b.passLeft === 0 ? tl("today.admin.etoPosledniySeans") : tl("today.admin.ostalsyaOdinSeans") }) });
   }
   return out;
 }

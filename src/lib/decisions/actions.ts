@@ -23,6 +23,7 @@ import { addRigaDays, TZ } from "../time";
 import { fanoutReviewed, resolveFor, type EntityKey } from "../notify/fanout";
 import { deliverMany } from "../notify";
 import { undeliveredSince } from "../notify/telegram";
+import { t } from "@/i18n";
 
 export type Via = "web" | "telegram";
 export type TaskAction = "done" | "tomorrow" | "accept" | "return";
@@ -33,14 +34,14 @@ const fn = <F>(name: string): F | null => (typeof svc[name] === "function" ? (sv
 
 export async function sessionForUserId(userId: string): Promise<Session> {
   const [u] = await db().select().from(schema.users).where(eq(schema.users.id, userId));
-  if (!u || !u.active) throw new UserError("Пользователь отключён.", 409);
+  if (!u || !u.active) throw new UserError(t("decisions.common.polzovatelOtklyuchen"), 409);
   return sessionFromUser(u);
 }
 
 async function loadTaskFor(session: Session, taskId: string, action: "entity.read" | "entity.write" = "entity.write"): Promise<Task> {
   const row = await loadEntity("task", taskId);
-  if (!row) throw new NotFound("Задача не найдена: возможно, её удалили.");
-  if (!canOnEntity(session, action, "task", row)) throw new UserError("Нет доступа к этой задаче.", 409);
+  if (!row) throw new NotFound(t("decisions.decisionsActions.zadachaNeNaydenaVozmozhno"));
+  if (!canOnEntity(session, action, "task", row)) throw new UserError(t("decisions.decisionsActions.netDostupaKEtoy"), 409);
   return row as unknown as Task;
 }
 
@@ -58,7 +59,7 @@ async function postponeFallback(tx: Tx, task: Task, actor: Actor) {
 }
 
 async function reviewFallback(tx: Tx, task: Task, result: "accepted" | "returned", comment: string | null, actor: Actor, actorName: string): Promise<string[]> {
-  if (task.reviewState !== "requested") throw new UserError("Задача уже не ждёт проверки.", 409);
+  if (task.reviewState !== "requested") throw new UserError(t("decisions.decisionsActions.zadachaUzheNeZhdet"), 409);
   await tx.update(schema.tasks).set({ reviewState: result, updatedAt: new Date() }).where(eq(schema.tasks.id, task.id));
   await mutate(tx, {
     entityType: "task", entityId: task.id, actor, changes: { reviewState: ["requested", result] },
@@ -73,9 +74,9 @@ export async function runTaskAction(session: Session, taskId: string, action: Ta
   const task = await loadTaskFor(session, taskId);
   const actor = userActor(session.userId);
   if ((action === "accept" || action === "return") && task.createdBy !== session.userId && session.role !== "owner") {
-    throw new UserError("Проверяет постановщик задачи.", 409);
+    throw new UserError(t("decisions.decisionsActions.proveryaetPostanovschikZadachi"), 409);
   }
-  if (action === "return" && !opts.comment?.trim()) throw new UserError("Напишите, что исправить: без комментария вернуть нельзя.");
+  if (action === "return" && !opts.comment?.trim()) throw new UserError(t("decisions.decisionsActions.napishiteChtoIspravitBez"));
   let toDeliver: string[] = [];
   let reviewedBy1A = false;
   const startedAt = new Date();
@@ -119,8 +120,8 @@ export async function runTaskAction(session: Session, taskId: string, action: Ta
  */
 export async function addComment(session: Session, entity: EntityKey, body: string, opts: { parentId?: string | null; via?: Via; mentions?: string[] } = {}): Promise<{ id: string }> {
   const text = body.trim();
-  if (!text) throw new UserError("Пустой комментарий.");
-  if (!isEntityType(entity.type)) throw new NotFound("Объект не найден.");
+  if (!text) throw new UserError(t("decisions.decisionsActions.pustoyKommentariy"));
+  if (!isEntityType(entity.type)) throw new NotFound(t("decisions.decisionsActions.obektNeNayden"));
   const c = await createComment(session, entity, { body: text, parentId: opts.parentId ?? null, mentions: opts.mentions });
   await withTx((tx) => resolveFor(tx, session.userId, entity, ["mentioned", "commented"]));
   return { id: c.id };
@@ -139,7 +140,7 @@ export const sourceCommentId = (n: Pick<Notification, "dedupeKey">): string | nu
 export async function runNotificationAction(session: Session, notificationId: string, action: NotificationAction, opts: { text?: string | null; via?: Via } = {}): Promise<string> {
   const n = schema.notifications;
   const [row] = await db().select().from(n).where(eq(n.id, notificationId));
-  if (!row || row.userId !== session.userId) throw new NotFound("Уведомление не найдено.");
+  if (!row || row.userId !== session.userId) throw new NotFound(t("decisions.decisionsActions.uvedomlenieNeNaydeno"));
   const entity = row.entityType && row.entityId ? { type: row.entityType, id: row.entityId } : null;
   switch (action) {
     case "read":
@@ -150,7 +151,7 @@ export async function runNotificationAction(session: Session, notificationId: st
       if (entity) {
         // The object must still be readable: a seen-mark is an action on it.
         const obj = isEntityType(entity.type) ? await loadEntity(entity.type, entity.id) : null;
-        if (obj && !canOnEntity(session, "entity.read", entity.type, obj)) throw new UserError("Нет доступа к объекту.", 409);
+        if (obj && !canOnEntity(session, "entity.read", entity.type, obj)) throw new UserError(t("decisions.decisionsActions.netDostupaKObektu"), 409);
       }
       const cid = sourceCommentId(row);
       if (action === "seen" && cid) await markSeen(session, cid).catch(() => undefined); // 1B: seen_by + resolves mention:/comment: keys
@@ -161,13 +162,13 @@ export async function runNotificationAction(session: Session, notificationId: st
       return action === "seen" ? "✓ Видел" : "Решено";
     }
     case "reply": {
-      if (!entity) throw new UserError("Это уведомление не привязано к объекту: ответить некуда.");
+      if (!entity) throw new UserError(t("decisions.decisionsActions.etoUvedomlenieNePrivyazano"));
       await addComment(session, entity, opts.text ?? "", { parentId: sourceCommentId(row), via: opts.via });
       await db().update(n).set({ resolvedAt: new Date(), readAt: row.readAt ?? new Date() }).where(eq(n.id, row.id));
       return "Комментарий добавлен";
     }
     default: {
-      if (!entity || entity.type !== "task") throw new UserError("Это действие только для задач.");
+      if (!entity || entity.type !== "task") throw new UserError(t("decisions.decisionsActions.etoDeystvieTolkoDlya"));
       const msg = await runTaskAction(session, entity.id, action, { comment: opts.text, via: opts.via });
       await db().update(n).set({ resolvedAt: new Date(), readAt: row.readAt ?? new Date() }).where(and(eq(n.id, row.id), isNull(n.resolvedAt)));
       return msg;

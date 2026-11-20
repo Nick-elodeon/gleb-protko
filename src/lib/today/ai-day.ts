@@ -4,6 +4,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getRule } from "@/lib/engine";
+import { t } from "@/i18n";
 
 export type AiDay = { made: number; waiting: number; cancelled: number; expired: number };
 export type Checked = { lastAt: Date | null; rules: { key: string; title: string; n: number }[] };
@@ -25,7 +26,7 @@ export async function checkedToday(now = new Date()): Promise<Checked> {
     const rows = (await db().execute(sql`select rule_key, count(*)::int as n, max(coalesce(finished_at, started_at)) as last from automation_runs
       where status in ('succeeded', 'skipped') and coalesce(finished_at, started_at) > ${since.toISOString()}::timestamptz group by rule_key order by n desc limit 12`)) as unknown as { rule_key: string; n: number; last: Date }[];
     const lastAt = rows.reduce<Date | null>((m, r) => (!m || new Date(r.last) > m ? new Date(r.last) : m), null);
-    return { lastAt, rules: rows.map((r) => ({ key: r.rule_key, title: getRule(r.rule_key)?.title ?? "Служебная проверка", n: r.n })) };
+    return { lastAt, rules: rows.map((r) => ({ key: r.rule_key, title: getRule(r.rule_key)?.title ?? t("today.aiDay.sluzhebnayaProverka"), n: r.n })) };
   } catch {
     return { lastAt: null, rules: [] };
   }

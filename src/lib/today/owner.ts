@@ -16,6 +16,7 @@ import { listPasses, type PassView } from "../crm/passes";
 import { debtReminderRefKey } from "../crm/rules";
 import { decisionsFeed } from "../decisions/feed";
 import { sumCents } from "../money";
+import { t as tl } from "@/i18n";
 
 export const WEEK_DAYS = 7;
 
@@ -60,7 +61,7 @@ export type OwnerToday = {
 };
 
 const KIND_LABEL: Record<string, string> = {
-  outbox: "отправить вручную", review: "проверить задачу", mention: "упоминаний", assignment: "назначений", approval: "на утверждение", failure: "сбоев", info: "сообщений",
+  get outbox() { return tl("today.owner.otpravitVruchnuyu"); }, get review() { return tl("today.owner.proveritZadachu"); }, get mention() { return tl("today.owner.upominaniy"); }, get assignment() { return tl("today.owner.naznacheniy"); }, get approval() { return tl("today.owner.naUtverzhdenie"); }, get failure() { return tl("today.owner.sboev"); }, get info() { return tl("today.owner.soobscheniy"); },
 };
 
 /** Границы периодов «сегодня / вчера / 7 дней» по времени Риги. */
@@ -87,7 +88,7 @@ export async function teamOverdue(biz: Business[], now = new Date()): Promise<Te
     .leftJoin(schema.users, eq(schema.users.id, t.assigneeId))
     .where(and(eq(t.done, false), lt(t.dueAt, now), isNull(t.archivedAt), sql`(${t.business} is null or ${t.business} in ${biz})`))
     .groupBy(t.assigneeId, schema.users.name).orderBy(sql`count(*) desc`);
-  return rows.map((r) => ({ userId: r.id, name: r.name ?? "Без исполнителя", n: r.n }));
+  return rows.map((r) => ({ userId: r.id, name: r.name ?? tl("today.owner.bezIspolnitelya"), n: r.n }));
 }
 
 /** Заказы с долгом, по которым сегодня ещё не создано напоминание («Напомнить N»). */

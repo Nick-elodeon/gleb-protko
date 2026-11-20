@@ -24,6 +24,7 @@ import { isMarketingKind, marketingNeeds2fa, telegramOpenOnly } from "@/lib/auth
 import { safeMessage } from "@/lib/integrations/redact";
 
 import type { ApprovalResult, BatchResult, DecideOptions, DecideResult, RequestApprovalInput, SnoozePreset } from "./types";
+import { t } from "@/i18n";
 
 const A = schema.approvals;
 /** M3-1: cabinet actions are never retried / redone blindly: «Перечитать и подготовить заново» (src/lib/ads/actions/service.ts). */
@@ -84,7 +85,7 @@ async function resolveRequestNotifications(tx: Tx, approvalId: string) {
 
 async function lockApproval(tx: Tx, id: string): Promise<Approval> {
   const rows = await tx.select().from(A).where(eq(A.id, id)).for("update");
-  if (!rows[0]) throw new NotFound("Решение не найдено: возможно, его уже убрали.");
+  if (!rows[0]) throw new NotFound(t("decisions.service.reshenieNeNaydenoVozmozhno"));
   return rows[0];
 }
 
@@ -108,12 +109,12 @@ export async function isStale(a: Pick<Approval, "kind" | "entityId" | "entityVer
  */
 export async function assertMayHandle(a: Approval, userId: string | null | undefined, opts: { author?: boolean; now?: Date } = {}): Promise<Session> {
   const s = userId ? await sessionOf(userId) : null;
-  if (!s) throw new UserError("Нет доступа.", 403);
+  if (!s) throw new UserError(t("decisions.service.netDostupa"), 403);
   if (s.role === "owner") return s;
   if (opts.author && a.requestedBy === s.userId) return s;
-  if (a.business && !s.businesses.includes(a.business)) throw new UserError("Нет доступа к этому решению.", 403);
+  if (a.business && !s.businesses.includes(a.business)) throw new UserError(t("decisions.service.netDostupaKEtomu"), 403);
   if (canDecide(await getApprovalPolicy(), s, a, opts.now ?? new Date())) return s;
-  throw new UserError("Нет прав на это решение.", 403);
+  throw new UserError(t("decisions.service.netPravNaEto"), 403);
 }
 
 // ------------------------------------------------------------------ request
@@ -159,9 +160,9 @@ export async function requestApproval(tx: Tx, input: RequestApprovalInput): Prom
 
 async function authorize(a: Approval, userId: string, policy: ApprovalPolicy, now: Date): Promise<Session> {
   const s = await sessionOf(userId);
-  if (!s) throw new UserError("Пользователь отключён.", 409);
-  if (a.requestedBy && a.requestedBy === s.userId) throw new UserError("Свой запрос утвердить нельзя: решает другой человек.", 409);
-  if (!canDecide(policy, s, a, now)) throw new UserError("Нет прав утвердить это: сумма выше вашего лимита или нет права утверждения.", 409);
+  if (!s) throw new UserError(t("decisions.common.polzovatelOtklyuchen"), 409);
+  if (a.requestedBy && a.requestedBy === s.userId) throw new UserError(t("decisions.service.svoyZaprosUtverditNelzya"), 409);
+  if (!canDecide(policy, s, a, now)) throw new UserError(t("decisions.service.netPravUtverditEto"), 409);
   return s;
 }
 
@@ -185,17 +186,17 @@ export async function decideApproval(tx: Tx, id: string, decision: "approve" | "
   const a = await lockApproval(tx, id);
   if (a.status !== "pending") {
     const was = a.status === "approved" ? "утверждено" : a.status === "rejected" ? "отклонено" : a.status === "expired" ? "истекло" : "закрыто";
-    throw new UserError(`Уже не ждёт решения: ${was}.`, 409);
+    throw new UserError(t("decisions.service.uzheNeZhdetResheniya", { was }), 409);
   }
-  if (actor.kind !== "user" || !actor.id) throw new UserError("Решение принимает человек: автоматика не утверждает сама.", 409);
+  if (actor.kind !== "user" || !actor.id) throw new UserError(t("decisions.service.resheniePrinimaetChelovekAvtomatika"), 409);
   const policy = await getApprovalPolicy();
   await authorize(a, actor.id, policy, now);
-  if ((a.kind === "data.delete" || a.kind === "data.retention") && (opts.via ?? "web") !== "web") throw new UserError("Это решение принимается только на сайте, владельцем.", 409);
+  if ((a.kind === "data.delete" || a.kind === "data.retention") && (opts.via ?? "web") !== "web") throw new UserError(t("decisions.service.etoResheniePrinimaetsyaTolko"), 409);
   // Critic P0-4/P0-5: approving a marketing action (ads.* / mkt.*) never happens from Telegram (the route adds step-up).
-  if (decision === "approve" && telegramOpenOnly(a.kind) && (opts.via ?? "web") !== "web") throw new UserError("Рекламные решения утверждаются только на сайте.", 409);
+  if (decision === "approve" && telegramOpenOnly(a.kind) && (opts.via ?? "web") !== "web") throw new UserError(t("decisions.service.reklamnyeResheniyaUtverzhdayutsyaTol"), 409);
   // M3 review: from Telegram only a plain low-risk pause (no term with an automatic resume, no shared / unassigned object) — a forged
   // callback cannot get past this whatever the buttons were.
-  if (decision === "approve" && isMarketingKind(a.kind) && a.risk !== "low" && (opts.via ?? "web") !== "web") throw new UserError("Это рекламное решение утверждается только на сайте.", 409);
+  if (decision === "approve" && isMarketingKind(a.kind) && a.risk !== "low" && (opts.via ?? "web") !== "web") throw new UserError(t("decisions.service.etoReklamnoeReshenieUtverzhdaetsya"), 409);
   if (a.expiresAt && a.expiresAt.getTime() <= now.getTime()) {
     const row = await expireOne(tx, a, now, "Срок вышел до решения");
     return { ...row, notificationIds: [], outcome: "expired" };
@@ -210,7 +211,7 @@ export async function decideApproval(tx: Tx, id: string, decision: "approve" | "
     rejectReason: decision === "reject" ? (opts.reason ?? comment ?? null) : null, editedPayload: edits && Object.keys(edits).length ? edits : null,
     snoozedUntil: null,
   }).where(and(eq(A.id, id), eq(A.status, "pending"))).returning();
-  if (!row) throw new UserError("Уже не ждёт решения.", 409);
+  if (!row) throw new UserError(t("decisions.service.uzheNeZhdetResheniya2"), 409);
   // 5A: the first human verdict on an AI draft is the quality mark of its run («принято без правок» on «ИИ и бюджет»).
   if (row.aiRunId) {
     await tx.update(schema.aiRuns).set({ review: decision === "reject" ? "rejected" : row.editedPayload ? "edited" : "accepted" })
@@ -234,9 +235,9 @@ export async function decideApproval(tx: Tx, id: string, decision: "approve" | "
 /** The author withdraws their own request. */
 export async function cancelApproval(tx: Tx, id: string, actor: Actor, reason = "Отозвано автором"): Promise<Approval> {
   const a = await lockApproval(tx, id);
-  if (a.status !== "pending") throw new UserError("Уже не ждёт решения.", 409);
+  if (a.status !== "pending") throw new UserError(t("decisions.service.uzheNeZhdetResheniya2"), 409);
   const s = actor.id ? await sessionOf(actor.id) : null;
-  if (!s || (a.requestedBy !== s.userId && s.role !== "owner")) throw new UserError("Отозвать может автор запроса или владелец.", 409);
+  if (!s || (a.requestedBy !== s.userId && s.role !== "owner")) throw new UserError(t("decisions.service.otozvatMozhetAvtorZaprosa"), 409);
   const [row] = await tx.update(A).set({ status: "cancelled", closedReason: reason, decidedAt: new Date(), decidedBy: s.userId, decidedVia: "web" }).where(eq(A.id, id)).returning();
   await audit(tx, row, { status: ["pending", "cancelled"] }, actor);
   await resolveRequestNotifications(tx, id);
@@ -246,7 +247,7 @@ export async function cancelApproval(tx: Tx, id: string, actor: Actor, reason = 
 /** «Переделать»: the old approval becomes superseded, a new one is asked with the object as it is now. */
 export async function redoApproval(tx: Tx, id: string, actor: Actor): Promise<ApprovalResult> {
   const a = await lockApproval(tx, id);
-  if (a.status !== "pending") throw new UserError("Уже не ждёт решения.", 409);
+  if (a.status !== "pending") throw new UserError(t("decisions.service.uzheNeZhdetResheniya2"), 409);
   if (isAdsAction(a.kind)) {
     // the payload is prepared again with a FRESH object after this commit (route → prepareAgain); here only supersede
     const { reprepare } = await import("@/lib/ads/actions/service");
@@ -272,7 +273,7 @@ export async function redoApproval(tx: Tx, id: string, actor: Actor): Promise<Ap
  */
 export async function supersedeForRevision(tx: Tx, id: string, actor: Actor, now = new Date()): Promise<Approval> {
   const a = await lockApproval(tx, id);
-  if (a.status !== "pending") throw new UserError("Уже не ждёт решения.", 409);
+  if (a.status !== "pending") throw new UserError(t("decisions.service.uzheNeZhdetResheniya2"), 409);
   const s = await assertMayHandle(a, actor.id, { now });
   const [old] = await tx.update(A).set({ status: "superseded", closedReason: "Переделано по вашему комментарию: есть версия 2", decidedAt: now, decidedBy: s.userId, decidedVia: "web" }).where(eq(A.id, id)).returning();
   await audit(tx, old, { status: ["pending", "superseded"] }, actor);
@@ -307,9 +308,9 @@ export async function batchBlocker(a: Approval, s: Session, policy: ApprovalPoli
 /** Approve several at once. Each one is re-checked on the server; execution waits for the undo window. */
 export async function batchApprove(tx: Tx, ids: string[], actor: Actor, opts: { now?: Date; via?: "batch" | "telegram" } = {}): Promise<BatchResult> {
   const now = opts.now ?? new Date();
-  if (actor.kind !== "user" || !actor.id) throw new UserError("Пакет утверждает человек.", 409);
+  if (actor.kind !== "user" || !actor.id) throw new UserError(t("decisions.service.paketUtverzhdaetChelovek"), 409);
   const s = await sessionOf(actor.id);
-  if (!s) throw new UserError("Пользователь отключён.", 409);
+  if (!s) throw new UserError(t("decisions.common.polzovatelOtklyuchen"), 409);
   const policy = await getApprovalPolicy();
   const batchKey = crypto.randomUUID();
   const undoUntil = new Date(now.getTime() + policy.batch_undo_min * 60_000);
@@ -336,11 +337,11 @@ export async function batchApprove(tx: Tx, ids: string[], actor: Actor, opts: { 
 /** «Отменить пакет»: everything of the batch that has not been carried out yet goes back to the queue. */
 export async function cancelBatch(tx: Tx, batchKey: string, actor: Actor, now = new Date()): Promise<{ restored: number; alreadyDone: number }> {
   const s = actor.id ? await sessionOf(actor.id) : null;
-  if (!s) throw new UserError("Нет доступа.", 409);
+  if (!s) throw new UserError(t("decisions.service.netDostupa"), 409);
   const rows = await tx.select().from(A).where(eq(A.batchKey, batchKey)).for("update");
   let restored = 0, alreadyDone = 0;
   for (const a of rows) {
-    if (a.decidedBy !== s.userId && s.role !== "owner") throw new UserError("Отменить пакет может тот, кто его утвердил, или владелец.", 409);
+    if (a.decidedBy !== s.userId && s.role !== "owner") throw new UserError(t("decisions.service.otmenitPaketMozhetTot"), 409);
     if (a.status !== "approved" || a.executedAt || (a.undoUntil && a.undoUntil <= now)) { alreadyDone++; continue; }
     const expired = a.expiresAt != null && a.expiresAt <= now;
     const [row] = await tx.update(A).set({
@@ -366,10 +367,10 @@ export function snoozeUntil(preset: SnoozePreset, now = new Date()): Date {
 
 export async function snoozeApproval(tx: Tx, id: string, preset: SnoozePreset, actor: Actor, now = new Date()): Promise<Approval> {
   const a = await lockApproval(tx, id);
-  if (a.status !== "pending") throw new UserError("Уже не ждёт решения.", 409);
+  if (a.status !== "pending") throw new UserError(t("decisions.service.uzheNeZhdetResheniya2"), 409);
   await assertMayHandle(a, actor.id, { now });
   const until = snoozeUntil(preset, now);
-  if (until.getTime() <= now.getTime()) throw new UserError("Укажите время в будущем.");
+  if (until.getTime() <= now.getTime()) throw new UserError(t("decisions.service.ukazhiteVremyaVBuduschem"));
   const [row] = await tx.update(A).set({ snoozedUntil: until }).where(eq(A.id, id)).returning();
   await audit(tx, row, { snoozedUntil: [a.snoozedUntil?.toISOString() ?? null, until.toISOString()] }, actor, "update");
   return row;
@@ -377,12 +378,12 @@ export async function snoozeApproval(tx: Tx, id: string, preset: SnoozePreset, a
 
 export async function handOverApproval(tx: Tx, id: string, toUserId: string, actor: Actor, now = new Date()): Promise<ApprovalResult> {
   const a = await lockApproval(tx, id);
-  if (a.status !== "pending") throw new UserError("Уже не ждёт решения.", 409);
+  if (a.status !== "pending") throw new UserError(t("decisions.service.uzheNeZhdetResheniya2"), 409);
   await assertMayHandle(a, actor.id, { now });
   const policy = await getApprovalPolicy();
   const to = await sessionOf(toUserId);
-  if (!to) throw new UserError("Этот сотрудник отключён.", 409);
-  if (!canDecide(policy, to, a, now)) throw new UserError("Передать можно только тому, кто вправе это утвердить (есть право утверждения и лимит не меньше суммы).", 409);
+  if (!to) throw new UserError(t("decisions.service.etotSotrudnikOtklyuchen"), 409);
+  if (!canDecide(policy, to, a, now)) throw new UserError(t("decisions.service.peredatMozhnoTolkoTomu"), 409);
   const [row] = await tx.update(A).set({ assigneeUserId: toUserId, assigneeRole: null, snoozedUntil: null }).where(eq(A.id, id)).returning();
   await audit(tx, row, { assigneeUserId: [a.assigneeUserId, toUserId] }, actor, "update");
   const notificationIds = await notify(tx, { to: toUserId, kind: "approval_requested", entity: { type: "approval", id }, title: `Вам передали решение: ${row.title}`, body: row.summary, actorId: actor.id ?? null, actions: telegramActions(row), dedupeKey: `approval:${id}:handover:${toUserId}` });
@@ -423,7 +424,7 @@ export async function settleApproval(id: string, now = new Date()): Promise<"don
 /** «Повторить» after a failed execution. */
 export async function retryApproval(id: string): Promise<"done" | "waiting" | "skipped" | "failed"> {
   const [cur] = await db().select({ kind: A.kind }).from(A).where(eq(A.id, id));
-  if (cur && isAdsAction(cur.kind)) throw new UserError("Изменение в кабинете не повторяется: нажмите «Перечитать и подготовить заново».", 409);
+  if (cur && isAdsAction(cur.kind)) throw new UserError(t("decisions.service.izmenenieVKabineteNe"), 409);
   await db().update(A).set({ execError: null }).where(and(eq(A.id, id), eq(A.status, "approved"), isNull(A.executedAt)));
   return settleApproval(id);
 }

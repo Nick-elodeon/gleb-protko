@@ -42,7 +42,8 @@ export async function consumeLinkCode(code: string, chatId: string, now = new Da
       return { status: "expired" } as const;
     }
     await tx.update(u).set({ telegramChatId: null }).where(and(eq(u.telegramChatId, chatId), ne(u.id, row.id)));
-    await tx.update(u).set({ telegramChatId: chatId, telegramLinkCode: null, telegramLinkExpires: null }).where(eq(u.id, row.id));
+    // S13: a (new) chat has not typed the PIN yet.
+    await tx.update(u).set({ telegramChatId: chatId, telegramLinkCode: null, telegramLinkExpires: null, tgPinVerifiedAt: null }).where(eq(u.id, row.id));
     await mutate(tx, { entityType: "user", entityId: row.id, actor: userActor(row.id), changes: { telegram: [row.telegramChatId ? "linked" : null, "linked"] } });
     return { status: "ok", userId: row.id, name: row.name } as const;
   });
@@ -50,7 +51,7 @@ export async function consumeLinkCode(code: string, chatId: string, now = new Da
 
 export async function unlinkTelegram(userId: string, actorId: string = userId): Promise<void> {
   await withTx(async (tx) => {
-    await tx.update(schema.users).set({ telegramChatId: null, telegramLinkCode: null, telegramLinkExpires: null }).where(eq(schema.users.id, userId));
+    await tx.update(schema.users).set({ telegramChatId: null, telegramLinkCode: null, telegramLinkExpires: null, tgPinVerifiedAt: null }).where(eq(schema.users.id, userId));
     await mutate(tx, { entityType: "user", entityId: userId, actor: userActor(actorId), changes: { telegram: ["linked", null] } });
   });
 }

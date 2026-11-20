@@ -68,6 +68,10 @@ export const contacts = pgTable("contacts", {
   /** Профиль вручную (1D.4, SPEC §3.7): тон, лучшее время, кто решает, повод, заметка для команды; `no_ai` — волна 3. */
   profile: jsonb("profile").$type<ContactProfile>().notNull().default({}),
   birthday: date("birthday"),
+  /** S14 (волна 3): клиент попросил не писать — автосообщения прекращаются; ручные сообщения сотрудника не блокируются. */
+  unsubscribedAt: ts("unsubscribed_at"),
+  /** Как распознали: `rule:ru` | `rule:lv` | `rule:en` | `staff` (снял/поставил сотрудник). */
+  unsubscribedVia: text("unsubscribed_via"),
 }, (t) => [
   index("contacts_phone_idx").on(t.phone), index("contacts_email_idx").on(t.email),
   index("contacts_ig_idx").on(t.igUserId), index("contacts_activity_idx").on(t.lastActivityAt),

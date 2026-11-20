@@ -16,6 +16,7 @@ import { foldWords, digitsOnly } from "./search";
 import { getSetting } from "../settings";
 import { revokeAllMarketing } from "../consent/service";
 import { isStopMessage } from "../consent/purposes";
+import { applyUnsubscribeIntent } from "../consent/unsubscribe";
 
 type Channel = Conversation["channel"];
 const now = () => new Date();
@@ -154,6 +155,8 @@ export async function ingestInbound(p: {
     return m;
   });
   await db().update(schema.contacts).set({ lastActivityAt: at }).where(eq(schema.contacts.id, contact.id));
+  // S14: «не пишите мне» / «отпишите» / «nerakstiet vairs» in any wording (rules RU/LV/EN, no model): automatic messages to this client stop.
+  if (msg && p.text) await applyUnsubscribeIntent({ contactId: contact.id, business: p.business, channel: p.channel, text: p.text, messageId: msg.id }).catch((e) => console.error("[unsubscribe]", e));
   // Rule «новая заявка»: first message of a new dialog gets a call-back task (rules are tuned in Settings). Engine: crm.new_lead.
   if (!existing && !(await legacySilenced("new_lead"))) await newLeadTask({ conversationId: conv.id, contactId: contact.id, contactName: contact.name, business: p.business, at }).catch((e) => console.error("[rules] new_lead", e));
   await kickEngine();

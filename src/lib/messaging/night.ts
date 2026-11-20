@@ -52,6 +52,7 @@ export async function nightAutoreply(conversationId: string, level: RuleLevel, a
   if (isManualConversation(conv)) return { status: "skipped", reason: "ручной диалог (записанный звонок)" };
   const [contact] = await db().select().from(schema.contacts).where(eq(schema.contacts.id, conv.contactId));
   if (!contact) return { status: "skipped", reason: "клиент не найден" };
+  if (contact.unsubscribedAt) return { status: "skipped", reason: "клиент попросил не писать: автоответ не отправляется" };
   // A person (or an earlier auto-reply) already answered after this message: nothing to say.
   const [answered] = await db().select({ id: schema.messages.id }).from(schema.messages)
     .where(and(eq(schema.messages.conversationId, conv.id), eq(schema.messages.direction, "out"), gt(schema.messages.createdAt, new Date(at.getTime() - 1000)))).limit(1);

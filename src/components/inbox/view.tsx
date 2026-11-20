@@ -13,6 +13,7 @@ import { ago, dm, hm, minutesLeft } from "@/lib/time";
 import { Avatar, ChannelIcon, Icon, BizChip, Pill, Money } from "@/components/ui";
 import { Thread, ConvActions, ContextActions } from "./thread";
 import { ClientSheet } from "./client-sheet";
+import { UnsubscribedBanner } from "@/components/consent/unsubscribed-banner";
 import { ContactLink, telHref } from "@/components/ui/contact-link";
 import { latestTriage } from "@/lib/messaging/triage";
 import { latestSummary } from "@/lib/messaging/summary";
@@ -158,6 +159,7 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
               <ClientSheet name={contact.name}>{brief ?? panel}</ClientSheet>
               <ConvActions id={conv.id} status={conv.status} assignedToMe={conv.assigneeId === session?.userId} />
             </div>
+            {contact.unsubscribedAt && <UnsubscribedBanner contactId={contact.id} />}
             <Thread
               conversationId={conv.id}
               messages={msgs.map((m) => ({ id: m.id, direction: m.direction, text: m.text, at: m.createdAt.toISOString(), delivery: m.delivery, error: m.error, author: m.authorId ? names[m.authorId] ?? "" : "" }))}

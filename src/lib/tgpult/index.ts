@@ -29,7 +29,7 @@ export { handleStopCommand, menuKeyboard, stopDoneText } from "./stop";
 export { handlePostButton } from "./approvals";
 export { handleJournal } from "./journal";
 export { handleCardReply, voiceAllowedFor, rememberCard } from "./cards";
-export { canDecide } from "./approvals";
+export { canDecide, handlePinText } from "./approvals";
 
 export const PULT_PREFIXES = ["appr", "apprg", "tq", "tf", "vac", "dg", "stop", "jr"] as const;
 

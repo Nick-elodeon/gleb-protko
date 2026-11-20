@@ -180,6 +180,8 @@ export async function handleUpdate(u: TgUpdate) {
   if (linked && (m.text ?? "").trim().split(/[\s@]/)[0] === "/stop") return void await pult.handleStopCommand(chatId, linked, "telegram");
   if (linked && (m.text ?? "").trim() === "/menu") return void await pultSay(chatId, "Меню:", pult.menuKeyboard());
   if (linked && (m.text ?? "").trim().split(/[\s@]/)[0] === "/journal") return void await pult.handleJournal(chatId, linked);
+  // S13: the PIN for money typed as a message (after «Да» on a money card): deleted from the chat, checked, then the decision is carried out.
+  if (linked && privateChat && (m.text || m.voice || m.audio) && await pult.handlePinText(chatId, linked, m)) return;
   // A chat without a link gets only the hint (on /start, above); other messages from strangers are ignored silently.
   // TELEGRAM_ALLOWED_CHAT_IDS stays the owner's fallback.
   if (!linked && !tgm.allowedChat(chatId)) return;

@@ -130,6 +130,8 @@ export const NOTIFICATION_KINDS = [
   "approval_requested", "run_failed", "digest", "ai_budget",
   // Critic P0-1 / P1-6: the worker is silent (sent by the web process); a lead from an unknown page/mailbox waits for the owner.
   "ops_alert", "lead_unrouted",
+  // W3 (Telegram): PIN заблокирован после 5 ошибок; клиент попросил не писать (S13, S14).
+  "security_alert", "client_unsubscribed",
   // M1-10: the nine Telegram types of «Маркетинг» (src/lib/marketing/notify/catalog.ts)
   "mkt_attention", "mkt_alarm", "mkt_autopause", "mkt_recommend", "mkt_result", "mkt_connection", "mkt_killswitch", "mkt_pool_bot", "mkt_weekly",
 ] as const;

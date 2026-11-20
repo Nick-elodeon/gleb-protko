@@ -44,7 +44,7 @@ export function internalPlan(level: RuleLevel): Plan {
  * Consent gate of the `message.send` step (4C, D-47): a marketing message goes out only with a marketing consent for the channel;
  * a service message always passes. Rules call it before sending and write `reason` to the run journal.
  */
-export const gateMessage = (i: SendIntent): Promise<SendCheck> => checkSend(i);
+export const gateMessage = (i: SendIntent): Promise<SendCheck> => checkSend({ auto: true, ...i });
 
 export const skipped = (reason: string, extra: Partial<RunOutcome> = {}): RunOutcome => ({ status: "skipped", reason, ...extra });
 

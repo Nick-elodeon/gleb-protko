@@ -27,7 +27,7 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "mig0024-"));
   mkdirSync(join(dir, "meta"));
   const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as { entries: { idx: number; tag: string }[] };
-  expect(journal.entries.at(-1)!.tag).toBe("0025_ai_loop");
+  expect(journal.entries.some((e) => e.tag === "0025_ai_loop")).toBe(true); // later migrations (0027 …) may follow
   const before = journal.entries.filter((e) => e.idx <= 24);
   writeFileSync(join(dir, "meta/_journal.json"), JSON.stringify({ ...journal, entries: before }));
   for (const e of before) cpSync(`drizzle/${e.tag}.sql`, join(dir, `${e.tag}.sql`));

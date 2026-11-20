@@ -283,7 +283,8 @@ describe("approvals in Telegram (T3 in the chat; client texts and money only «�
     expect(decided).toEqual([{ id: "n1", decision: "approve", by: owner.id }]);
     await press(OWNER, `n:${nid2}:ok`);
     expect(decided).toHaveLength(1);
-    expect(lastAnswer()).toBe("Текст клиенту и деньги — только в панели");
+    // D11 (W3): money within the limit needs a PIN; without one the button leads to the panel and says so (nothing is decided silently).
+    expect(lastAnswer()).toMatch(/^Чтобы подтверждать деньги в Telegram, задайте PIN/);
     // Somebody else's notification is not theirs to press.
     await press(ANNA, `n:${nid}:ok`);
     expect(lastAnswer()).toBe("Сообщение не найдено");
@@ -299,11 +300,12 @@ describe("approvals in Telegram (T3 in the chat; client texts and money only «�
     mk("q1", { kind: "quote.send", amountCents: 250000, title: "КП №12" });
     mk("m1", { kind: "campaign.send", title: "Рассылка" });
     await pult.deliverApproval("q1", [owner.id]);
-    expect(buttons(lastSent(String(OWNER))).map((b) => b.text)).toEqual(["Открыть"]);
-    for (const id of ["q1", "m1"]) {
-      await press(OWNER, `appr:${id}:ok`);
-      expect(lastAnswer()).toBe("Текст клиенту и деньги — только в панели");
-    }
+    // 2500 € is above the chat limit (300 €): «Открыть в панели» only.
+    expect(buttons(lastSent(String(OWNER))).map((b) => b.text)).toEqual(["Открыть в панели"]);
+    await press(OWNER, "appr:q1:ok");
+    expect(lastAnswer()).toBe("Сумма 2500 € выше лимита 300 €: подтвердите в панели.");
+    await press(OWNER, "appr:m1:ok");
+    expect(lastAnswer()).toBe("Текст клиенту и деньги — только в панели");
     expect(decided).toHaveLength(0);
   });
 

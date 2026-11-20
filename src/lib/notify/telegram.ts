@@ -29,6 +29,8 @@ export type TgTransport = {
   clearKeyboard(chatId: string, messageId: number): Promise<void>;
   /** Replace the buttons under a message (the brief keeps the cards that are still open). Optional: a transport without it clears the keyboard. */
   editKeyboard?(chatId: string, messageId: number, keyboard: TgKeyboard): Promise<void>;
+  /** Delete a message in the chat (the PIN the user typed, S13). Returns false when Telegram refuses. Optional: a transport without it cannot delete. */
+  deleteMessage?(chatId: string, messageId: number): Promise<boolean>;
 };
 
 const realTransport: TgTransport = {
@@ -36,6 +38,7 @@ const realTransport: TgTransport = {
   answer: async (id, text) => { await tgm.answerCallback(id, text); },
   clearKeyboard: async (chatId, messageId) => { await tgm.editKeyboard(chatId, messageId, null); },
   editKeyboard: async (chatId, messageId, keyboard) => { await tgm.editKeyboard(chatId, messageId, keyboard.length ? keyboard : null); },
+  deleteMessage: async (chatId, messageId) => { try { return (await tgm.tg<boolean>("deleteMessage", { chat_id: chatId, message_id: messageId })) === true; } catch { return false; } },
 };
 
 let override: TgTransport | null | undefined;
@@ -62,7 +65,7 @@ export async function botUsername(): Promise<string | null> {
 // ------------------------------------------------------------------ policy
 
 /** «Только упоминания и назначения» (important) still gets these. */
-export const IMPORTANT_KINDS: NotificationKind[] = ["assigned", "mentioned", "review_requested", "review_done", "approval_requested", "run_failed", "ops_alert", "lead_unrouted"];
+export const IMPORTANT_KINDS: NotificationKind[] = ["assigned", "mentioned", "review_requested", "review_done", "approval_requested", "run_failed", "ops_alert", "lead_unrouted", "security_alert", "client_unsubscribed"];
 /** Critical kinds (critic P1-22; M1-10 marketing alarms 2, 3, 6, 7): never skipped by the notify mode, never held back by quiet hours or the hourly digest. */
 export const CRITICAL_KINDS: NotificationKind[] = ["ops_alert", "mkt_alarm", "mkt_autopause", "mkt_connection", "mkt_killswitch"];
 export type NotifyMode = "instant" | "important" | "hourly";

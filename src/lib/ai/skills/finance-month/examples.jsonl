@@ -1,0 +1,8 @@
+{"facts":{"supplier":"Meta Platforms Ireland","categories":["materials","marketing","software","other"]},"expect":{"category":"marketing"}}
+{"facts":{"supplier":"Vercel Inc","categories":["materials","marketing","software","other"]},"expect":{"category":"software"}}
+{"facts":{"supplier":"IKEA Riga","categories":["materials","equipment","other"]},"expect":{"category":"materials"}}
+{"facts":{"supplier":"Omniva","categories":["materials","transport","other"]},"expect":{"category":"transport"}}
+{"facts":{"supplier":"Anna","categories":["materials","transport","other"]},"expect":{"category":null}}
+{"facts":{"supplier":"Tele2","categories":["utilities","rent","other"],"owner_rules":["Поставщик «Tele2» — категория: Коммунальные и связь"]},"expect":{"category":"utilities"}}
+{"facts":{"month":"2026-10","checks_failing":0,"closable":true},"expect":{"sentence":"Результат месяца {f:result}, расходы {f:expenses}","offerClose":true}}
+{"facts":{"month":"2026-10","checks_failing":2,"closable":false},"expect":{"sentence":"Закрыть пока нельзя: есть непройденные проверки","offerClose":false}}

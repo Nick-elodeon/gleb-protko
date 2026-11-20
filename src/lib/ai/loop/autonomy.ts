@@ -152,6 +152,8 @@ export const FN_SPECS: Record<string, FnSpec> = {
   "post.carousel": { effect: "internal", defaultLevel: 4 },
   "post.publish": { effect: "external_irreversible", defaultLevel: 3 },
   "brief.daily": { effect: "internal", defaultLevel: 4 },
+  /** P9: категория расхода (внутреннее, обратимо правкой); по умолчанию «тень» — ИИ предлагает молча, сверяем с тем, что поставил человек. */
+  "finance.category": { effect: "internal", defaultLevel: 1 },
 };
 /**
  * Неизвестная функция: эффект по виду карточки (`kindEffect`); всё, что не явно внутреннее, — наружу и необратимо

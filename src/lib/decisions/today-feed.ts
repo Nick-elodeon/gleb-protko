@@ -14,7 +14,7 @@ import { partitionReady, type Blocked } from "./feed";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { aiWillLearn } from "@/lib/ai/loop";
-import { canRevise } from "@/lib/approvals/revise";
+import { canRevise, noReviseReason } from "@/lib/approvals/revise";
 
 /** Правила-кандидаты из комментариев к этим карточкам: «Запомнить как правило: „…“? Да/Нет» (§7.2 п.3). Одним запросом. */
 export async function ruleOffersFor(approvalIds: string[]): Promise<Map<string, { lessonId: string; text: string }>> {
@@ -33,6 +33,8 @@ export type FeedCard = {
   learns: boolean;
   /** ИИ умеет переделать эту карточку по комментарию (версия 2). */
   revisable: boolean;
+  /** Если не умеет: почему (одна фраза для тоста). Пусто, когда умеет. */
+  reviseNote?: string;
 };
 export type BlockedItem = Blocked;
 export type TodayFeed = {
@@ -63,7 +65,7 @@ export async function buildTodayFeed(s: Session, opts: { business?: string; now?
     }
     return {
       model: toCardModel(v, { now, caps, slotAt, ruleOffer: offers.get(v.id) ?? null }), chip: chipOf(v), approvalId: v.id, entityHref: v.entity?.href ?? null,
-      learns: aiWillLearn(v.kind), revisable: canRevise({ kind: v.kind, business: v.business }),
+      learns: aiWillLearn(v.kind), revisable: canRevise({ kind: v.kind, business: v.business, payload: v.payload }), reviseNote: noReviseReason({ kind: v.kind, business: v.business, payload: v.payload }),
     };
   }));
   const counts = { all: cards.length, money: 0, clients: 0, content: 0, ads: 0, other: 0 } as TodayFeed["counts"];

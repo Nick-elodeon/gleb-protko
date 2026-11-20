@@ -65,6 +65,12 @@ describe("the snapshot of a closed month holds the ad money and the profit", () 
     expect(s.profit).toMatchObject({ totalCents: s.cash.resultCents, polarCents: 40_000, homestoryCents: 100_000 - 10_000 - 24_200, unallocatedCents: 0, label: "≈, допущение: НДС с рекламы не возвращается" });
     expect(s.profit!.polarCents + s.profit!.homestoryCents - s.profit!.unallocatedCents).toBe(s.profit!.totalCents);
     expect(s.cash.resultCents).toBe((await PNL.loadPnl(M, "cash", "both", NOW)).resultCents);
+    // та же прибыль лежит в своей колонке: по бизнесам, с рекламой и допущением про НДС
+    const ps = row.profitSnapshot!;
+    expect(ps.totalProfitCents).toBe(s.profit!.totalCents);
+    expect(ps.byBusiness.polar.profitCents).toBe(40_000);
+    expect(ps.byBusiness.homestory).toMatchObject({ revenueCents: 100_000, adsSpendCents: 24_200, profitCents: 100_000 - 10_000 - 24_200 });
+    expect(ps.assumptions).toMatchObject({ adsVatRefundable: false, label: "≈, допущение: НДС с рекламы не возвращается" });
   });
 
   it("frozen: a late cabinet row, a new platform bill and a flipped VAT policy move the live P&L but not the snapshot", async () => {

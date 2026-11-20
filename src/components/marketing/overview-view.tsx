@@ -46,7 +46,7 @@ export function FunnelStrip({ b, src }: { b: BizOverview; src: "crm" | "acct" })
     <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6" aria-label="Путь до денег">
       <Cell label="Потрачено" value={fmtMoney(b.spendCents)} change={<Change cur={b.spendCents} prev={b.prevSpendCents} goodWhenUp={false} minBase={100} />} />
       <Cell label={src === "crm" ? "Заявки с рекламы" : "Обращения по данным Meta"} value={String(leads)} change={src === "crm" ? <Change cur={f.leads} prev={p?.leads ?? null} /> : undefined} hint={src === "acct" ? "оценка Meta, не заявки" : "сделки в CRM"} />
-      <Cell label="Цена заявки" value={cpl !== null ? fmtMoney(cpl) : "—"} hint={cpl === null ? `цену покажем от ${MIN_LEADS_FOR_COST} заявок` : b.targetCplCents ? `цель ${fmtMoney(b.targetCplCents)}${cplOver ? ", выше цели" : ""}` : "цель не задана"} />
+      <Cell label="Цена заявки" value={cpl !== null ? fmtMoney(cpl) : "—"} hint={cpl === null ? (b.cplReason ?? `цену покажем от ${MIN_LEADS_FOR_COST} заявок`) : b.targetCplCents ? `цель ${fmtMoney(b.targetCplCents)}${cplOver ? ", выше цели" : ""}` : "цель не задана"} />
       <Cell label={RESULT_LABEL[b.business]} value={String(f.results)} change={<Change cur={f.results} prev={p?.results ?? null} />} />
       <Cell label="Оплатили" value={String(f.paid)} change={<Change cur={f.paid} prev={p?.paid ?? null} />} />
       <Cell label="Выручка без НДС" value={fmtMoney(f.revenueCents)} change={<Change cur={f.revenueCents} prev={p?.revenueCents ?? null} minBase={100} />} hint={b.returnRatio !== null ? `на 1 € расхода ${b.returnRatio.toFixed(2).replace(".", ",")} €` : low ? "мало данных" : undefined} />

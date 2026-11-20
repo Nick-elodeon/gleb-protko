@@ -39,6 +39,11 @@ describe("prepare → decide → execute (happy path)", () => {
     const a = await action(p.actionId);
     expect(a.status).toBe("ok");
     expect(a.attempts).toBe(1);
+    // действие по карточке помнит предложение ИИ (W2: П5↔П7); решил человек, поэтому инициатор «user»
+    const [prop] = await D().select().from(dbm.schema.aiProposals).where(eq(dbm.schema.aiProposals.approvalId, p.approvalId));
+    expect(prop).toBeTruthy();
+    expect(a.proposalId).toBe(prop.id);
+    expect(a.initiator).toBe("user");
     expect(a.fingerprintAfter).toBeTruthy();
     expect(a.platformRequestId).toMatch(/^trace-/);
     const [o] = await D().select().from(dbm.schema.adsObjects).where(eq(dbm.schema.adsObjects.externalId, "s1"));

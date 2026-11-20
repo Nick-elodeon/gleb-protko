@@ -94,11 +94,16 @@ describe("голосовой вебхук", () => {
     expect(hook.authorized(req("anything"))).toBe(false);
   });
 
-  it("лимит 30 в минуту, окно скользящее", () => {
-    const t = 1_000_000;
-    for (let i = 0; i < hook.MAX_PER_MINUTE; i++) expect(hook.rateLimited(t + i)).toBe(false);
-    expect(hook.rateLimited(t + 100)).toBe(true);
-    expect(hook.rateLimited(t + 61_000)).toBe(false);
+  it("лимит 30 в минуту, окно скользящее, счётчик общий (в базе, а не в памяти процесса)", async () => {
+    await hook.resetRateLimit();
+    const t = 1_000_000_000_000;
+    for (let i = 0; i < hook.MAX_PER_MINUTE; i++) expect(await hook.rateLimited(new Date(t + i))).toBe(false);
+    expect(await hook.rateLimited(new Date(t + 100))).toBe(true);
+    expect(await hook.rateLimited(new Date(t + 61_000))).toBe(false);
+    // другой процесс видит тот же счётчик: строки лежат в таблице
+    const { db } = await import("@/lib/db");
+    const rows = await db().execute((await import("drizzle-orm")).sql`select coalesce(sum(count), 0)::int as n from rate_limits where key = 'assistant:voice'`) as unknown as { n: number }[];
+    expect(rows[0].n).toBeGreaterThanOrEqual(hook.MAX_PER_MINUTE);
   });
 
   it("маршрут: 401 без секрета, 429 после лимита, пишущий инструмент отдаёт отказ, GET показывает только чтение", async () => {
@@ -109,7 +114,8 @@ describe("голосовой вебхук", () => {
     expect(JSON.stringify(await w.json())).toMatch(/только читает|Недоступно/);
     const g = await route.GET(req("k1") as never);
     expect((await g.json()).tools.map((t: { name: string }) => t.name).sort()).toEqual(["get_stats", "list_upcoming"]);
-    for (let i = 0; i < hook.MAX_PER_MINUTE; i++) hook.rateLimited();
+    await hook.resetRateLimit();
+    for (let i = 0; i < hook.MAX_PER_MINUTE; i++) await hook.rateLimited();
     expect((await route.POST(req("k1"), p("get_stats"))).status).toBe(429);
   });
 });

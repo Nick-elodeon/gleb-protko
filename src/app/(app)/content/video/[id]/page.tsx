@@ -13,7 +13,7 @@ import { EditorLoader } from "./editor-loader";
 export const dynamic = "force-dynamic";
 
 export default async function VideoProjectPage({ params }: { params: Promise<{ id: string }> }) {
-  const s = await guardNav("marketing");
+  const s = await guardNav("content");
   if ((await loadFeatureFlags())["content.video"] !== true) notFound();
   const { id } = await params;
   let project, doc;

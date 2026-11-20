@@ -14,7 +14,7 @@ import { ArchiveButton } from "./archive-button";
 export const dynamic = "force-dynamic";
 
 export default async function VideoPage() {
-  const s = await guardNav("marketing");
+  const s = await guardNav("content");
   if ((await loadFeatureFlags())["content.video"] !== true) notFound();
   const scope = await getScope();
   const businesses = scopeBiz(scope).filter((b) => s.businesses.includes(b) && can(s, "content.write", { business: b }));

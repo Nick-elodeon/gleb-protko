@@ -6,7 +6,7 @@
  */
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { db, schema } from "../db";
-import type { CloseCheckSnapshot, CloseSnapshot, MonthClose } from "../db/schema";
+import type { CloseCheckSnapshot, CloseSnapshot, MonthClose, ProfitSnapshot } from "../db/schema";
 import type { Session } from "../auth";
 import { can } from "../auth/can";
 import { NotFound, UserError } from "../crm/errors";
@@ -131,11 +131,7 @@ async function ensureRow(periodKey: string): Promise<MonthClose> {
  * platform bill or of `finance.ads_vat_refundable` cannot move the numbers of a closed month. Stored in the same `snapshot` jsonb (the type of the schema file
  * is the base; the extra keys are optional, an old snapshot simply has none).
  */
-export type CloseSnapshotV2 = CloseSnapshot & {
-  ads?: { cents: number; netCents: number; vatCents: number; source: "none" | "cabinet" | "bill" | "mixed"; refundable: boolean; vatAssumed: boolean; unassignedCents: number; asOf: string | null };
-  /** Profit (cash, ad money inside) per business and in total. */
-  profit?: { totalCents: number; polarCents: number; homestoryCents: number; unallocatedCents: number; label: string | null };
-};
+export type CloseSnapshotV2 = CloseSnapshot;
 
 export async function snapshotOf(periodKey: string, checks: CheckResult[], forced: boolean, now: Date): Promise<CloseSnapshotV2> {
   const [cash, accrual, polar, hs] = await Promise.all([
@@ -150,6 +146,16 @@ export async function snapshotOf(periodKey: string, checks: CheckResult[], force
     checks: checks.map(({ key, label, ok, count: n, note }) => ({ key, label, ok, count: n, note })), forced,
     ads: { cents: a.cents, netCents: a.netCents, vatCents: a.vatCents, source: a.source, refundable: a.refundable, vatAssumed: a.vatAssumed, unassignedCents: a.unassignedCents, asOf: a.asOf },
     profit: { totalCents: cash.resultCents, polarCents: polar.resultCents, homestoryCents: hs.resultCents, unallocatedCents: polar.resultCents + hs.resultCents - cash.resultCents, label: profitLabel(a) },
+  };
+}
+
+/** W2 (П5/П4): the profit of the closed month per business in its own column (`month_closes.profit_snapshot`); the same numbers as `snapshot.profit`, in the shape the reports read. */
+export async function profitSnapshotOf(periodKey: string, now: Date): Promise<ProfitSnapshot> {
+  const [cash, polar, hs] = await Promise.all([loadPnl(periodKey, "cash", "both", now), loadPnl(periodKey, "cash", "polar", now), loadPnl(periodKey, "cash", "homestory", now)]);
+  const one = (r: typeof cash) => ({ revenueCents: r.revenue.totalCents, expensesCents: r.expenses.totalCents, adsSpendCents: r.ads.cents, profitCents: r.resultCents });
+  return {
+    computedAt: now.toISOString(), byBusiness: { polar: one(polar), homestory: one(hs) }, totalProfitCents: cash.resultCents,
+    assumptions: { adsVatRefundable: cash.ads.refundable, vatAssumed: cash.ads.vatAssumed, label: profitLabel(cash.ads) },
   };
 }
 
@@ -221,11 +227,12 @@ export async function closeMonthByApproval(approvalId: string, now = new Date())
   const bad = failing(checks);
   if (bad.length && !payload.force) throw new Error(`Проверки не пройдены: ${bad.map((c) => c.note ?? c.label).join("; ")}`);
   const snapshot = await snapshotOf(row0.period, checks, bad.length > 0, now);
+  const profitSnapshot = await profitSnapshotOf(row0.period, now);
   return withTx(async (tx) => {
     const [row] = await tx.select().from(schema.monthCloses).where(eq(schema.monthCloses.id, row0.id)).for("update");
     if (row.status === "closed") return row;
     const [upd] = await tx.update(schema.monthCloses).set({
-      status: "closed", closedAt: now, closedBy: a.decidedBy, approvalId: a.id, snapshot, updatedAt: now,
+      status: "closed", closedAt: now, closedBy: a.decidedBy, approvalId: a.id, snapshot, profitSnapshot, updatedAt: now,
       history: [...row.history, { at: now.toISOString(), by: a.decidedBy, action: "closed" as const, forced: bad.length > 0 }],
     }).where(eq(schema.monthCloses.id, row.id)).returning();
     await mutate(tx, {

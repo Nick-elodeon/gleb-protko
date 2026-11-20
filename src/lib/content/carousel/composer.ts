@@ -122,15 +122,18 @@ export type Brief = {
 
 const PRICE = /(?:€\s?\d[\d\s.,]*|\d[\d\s.,]*\s?(?:€|eur\b|euro|евро|eiro))/giu;
 
+/** После 0025 в `design_lessons` лежат и правила рекламы, ответов, плана: карусели нужны только правила дизайна и подписи. */
+const DESIGN_AREAS = ["design", "caption"] as const;
+
 async function activeLessons(business: Business): Promise<Brief["lessons"]> {
   const own = await db().select({ id: schema.designLessons.id, rule: schema.designLessons.rule, scope: schema.designLessons.scope })
-    .from(schema.designLessons).where(and(eq(schema.designLessons.status, "active"), eq(schema.designLessons.business, business))).orderBy(desc(schema.designLessons.updatedAt)).limit(15);
+    .from(schema.designLessons).where(and(eq(schema.designLessons.status, "active"), eq(schema.designLessons.business, business), inArray(schema.designLessons.area, [...DESIGN_AREAS]))).orderBy(desc(schema.designLessons.updatedAt)).limit(15);
   const flags = await loadFeatureFlags();
   if (!flags["content.shared_lessons"]) return own;
   const brands = await db().select({ id: schema.brand.id, share: schema.brand.shareDesign }).from(schema.brand);
   if (brands.length < 2 || !brands.every((b) => b.share)) return own;
   const shared = await db().select({ id: schema.designLessons.id, rule: schema.designLessons.rule, scope: schema.designLessons.scope })
-    .from(schema.designLessons).where(and(eq(schema.designLessons.status, "active"), eq(schema.designLessons.scope, "shared"))).limit(15 - own.length);
+    .from(schema.designLessons).where(and(eq(schema.designLessons.status, "active"), eq(schema.designLessons.scope, "shared"), inArray(schema.designLessons.area, [...DESIGN_AREAS]))).limit(15 - own.length);
   return [...own, ...shared];
 }
 

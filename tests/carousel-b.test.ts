@@ -178,6 +178,14 @@ describe("quality checks (no AI)", () => {
     expect(comp.checkAnswer(med as never, brief).issues.join(" ")).toMatch(/MEDICAL/);
     expect(comp.checkAnswer(output() as never, brief).issues).toEqual([]);
   });
+  it("в запрос карусели попадают только правила дизайна и подписи, не правила рекламы и ответов (0025)", async () => {
+    const post = await newPost();
+    const L = (area: string, rule: string) => D().insert(S().designLessons).values({ business: "polar", scope: "brand", area, rule, status: "active", evidence: {} } as never);
+    await L("design", "Крупный заголовок на первом слайде"); await L("caption", "Подпись без восклицаний");
+    await L("ads", "Не поднимать бюджет без вашего Да"); await L("reply", "Отвечать на «вы»"); await L("plan", "Не в субботу");
+    const brief = await comp.loadBrief({ postId: post.id });
+    expect(brief.lessons.map((l) => l.rule).sort()).toEqual(["Крупный заголовок на первом слайде", "Подпись без восклицаний"]);
+  });
   it("submit is refused while a blocking check is open", async () => {
     client.setFixtureClient(fixture(() => output()).client as never); gem.setGeminiFixture(gfix().client as never);
     const post = await newPost(); await pipe.generateCarousel(post.id, actor(ownerId));

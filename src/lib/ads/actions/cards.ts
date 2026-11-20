@@ -48,6 +48,8 @@ export async function prepareFromCard(s: Session, cardId: string, o: { budgetDai
   if (blocker || !kind) throw new UserError(blocker ?? "Действия нет.", 409);
   const obj = await cardObject(card);
   if (!obj) throw new UserError("Объект карточки не найден в кабинете: дождитесь синхронизации.", 409);
+  const hits = await (await import("@/lib/marketing/cards/owner-rules")).cardRuleHits(card.business, card, now);
+  if (hits.length) throw new UserError(hits[0]!.text, 409);
   if (kind === "pause" && !(await panelCanPause(obj.platform))) {
     // П7: панель не может ставить паузы (только чтение / действия выключены) → «Сделайте сами» в ленте, а не ошибка
     const id = await requestSelfDo(card, now, { markPrepared: true });
@@ -62,6 +64,8 @@ export async function prepareFromCard(s: Session, cardId: string, o: { budgetDai
   }
   const current = target.budgetDailyCents!;
   const value = o.budgetDailyCents ?? suggestedBudget(card, current);
+  const capHits = await (await import("@/lib/marketing/cards/owner-rules")).cardRuleHits(card.business, { ...card, proposal: { ...card.proposal, budgetDailyCents: value } }, now);
+  if (capHits.length) throw new UserError(capHits[0]!.text, 409);
   target = obj;
   return prepareAction(s, { objectId: target.id, kind: "budget", budgetDailyCents: value, cardId, why: card.title }, now);
 }

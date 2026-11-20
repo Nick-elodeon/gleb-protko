@@ -155,6 +155,8 @@ export type LessonDTO = {
   id: string; rule: string; business: string | null; status: string; ownerDirect: boolean; hard: boolean;
   /** Где правило реально учитывается (только подключённые помощники); пусто — запомнено, но пока не применяется. */
   usedBy: string[]; createdAt: string; hits: number;
+  /** Правило предложил менеджер (его комментарий): действует только после «Принять» владельца. */
+  proposedBy?: string | null;
 };
 
 /** «Чему научился ИИ»: правила из ваших комментариев и уроков. ✕ — убрать сразу. */
@@ -167,7 +169,8 @@ export function LessonsTab({ lessons, isOwner }: { lessons: LessonDTO[]; isOwner
     try { await api(`/api/ai/lessons/${id}`, { method: "POST", body: { action } }); toast.ok(action === "archive" ? "Правило убрано" : "Правило включено"); router.refresh(); }
     catch (e) { toast.error(e); } finally { setBusy(null); }
   }
-  const ask = lessons.filter((l) => l.status === "candidate");
+  const fromManager = lessons.filter((l) => l.status === "candidate" && l.proposedBy);
+  const ask = lessons.filter((l) => l.status === "candidate" && !l.proposedBy);
   const active = lessons.filter((l) => l.status === "active");
   if (!lessons.length) {
     return (
@@ -183,16 +186,22 @@ export function LessonsTab({ lessons, isOwner }: { lessons: LessonDTO[]; isOwner
       <div className="min-w-0 flex-1">
         <p className="text-body">{l.rule}</p>
         <p className="mt-0.5 text-small text-muted">
-          {[l.business ? BIZ[l.business] ?? l.business : "Polar и HomeStory", l.hard ? "проверяется всегда" : null,
+          {[l.proposedBy ? `предложил ${l.proposedBy}` : null, l.business ? BIZ[l.business] ?? l.business : "Polar и HomeStory", l.hard ? "проверяется всегда" : null,
             l.usedBy.length ? `ИИ учтёт: ${l.usedBy.join(", ")}` : "запомнено, пока не применяется"].filter(Boolean).join(" · ")}
         </p>
       </div>
-      {isOwner && l.status === "candidate" && <button type="button" className="btn-primary min-h-[44px]" disabled={busy === l.id} onClick={() => act(l.id, "activate")}>Запомнить</button>}
+      {isOwner && l.status === "candidate" && <button type="button" className="btn-primary min-h-[44px]" disabled={busy === l.id} onClick={() => act(l.id, "activate")}>{l.proposedBy ? "Принять" : "Запомнить"}</button>}
       {isOwner && <button type="button" aria-label="Убрать правило" title="Убрать правило" className="btn-secondary min-h-[44px] min-w-[44px]" disabled={busy === l.id} onClick={() => act(l.id, "archive")}>✕</button>}
     </li>
   );
   return (
     <section aria-label="Чему научился ИИ" className="space-y-4">
+      {fromManager.length > 0 && (
+        <div>
+          <h2 className="text-h">Предложил менеджер: принять? <InfoTip text="Это комментарии команды к решениям. Правилом они станут только после вашего «Принять»." /></h2>
+          <ul className="card mt-2 divide-y divide-line">{fromManager.map(row)}</ul>
+        </div>
+      )}
       {ask.length > 0 && (
         <div>
           <h2 className="text-h">Запомнить как правило? <InfoTip text="Это правила про деньги, клиентов или рекламу. ИИ начнёт их учитывать только после вашего «Запомнить»." /></h2>

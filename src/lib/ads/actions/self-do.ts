@@ -44,6 +44,8 @@ export function selfDoLink(obj: Pick<AdsObject, "platform" | "level" | "external
 export async function requestSelfDo(card: MarketingCard, now = new Date(), opts: { markPrepared?: boolean } = {}): Promise<string | null> {
   const obj = await cardObject(card);
   if (!obj) return null;
+  // Правило владельца «эту не трогай» / потолок бюджета: такую паузу не просим вовсе.
+  if (card.business && (await (await import("@/lib/marketing/cards/owner-rules")).cardRuleHits(card.business, card, now)).length) return null;
   const spend = Number(fact(card, "spend") ?? 0);
   const where = card.objectPlatform === "google" ? "Google Ads" : "Ads Manager";
   const why = `${card.observation} Период: ${card.evidence.window.from} — ${card.evidence.window.to}, по данным ${card.objectPlatform === "google" ? "Google" : "Meta"}.`;

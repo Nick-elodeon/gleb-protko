@@ -10,6 +10,7 @@ import { and, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
 import { fromZonedTime, formatInTimeZone } from "date-fns-tz";
 import { db, schema } from "../../db";
 import type { AiProposal } from "../../db/schema";
+import { isPausedStatus, REPLY_MATCH, textSimilarity } from "./shadow-sources";
 
 const P = () => schema.aiProposals;
 const TZ = "Europe/Riga";
@@ -44,13 +45,28 @@ export async function humanDidSimilar(p: AiProposal, until: Date): Promise<{ mat
       kind ? eq(schema.adsActions.kind, kind as never) : undefined,
     )).limit(1);
     if (a) return { matched: true, by: "ads_actions" };
+    if (p.fn === "ads.pause") {
+      // Владелец поставил паузу сам в кабинете: событие статуса в журнале кабинета…
+      const [ev] = await db().select({ id: schema.adsActivity.id }).from(schema.adsActivity).where(and(
+        eq(schema.adsActivity.category, "status"), eq(schema.adsActivity.objectId, sid), gte(schema.adsActivity.occurredAt, since), lt(schema.adsActivity.occurredAt, until),
+      )).limit(1);
+      if (ev) return { matched: true, by: "ads_activity" };
+      // …или объект после синхронизации стоит на паузе, а при предложении не стоял.
+      const was = (p.facts as { statusAtProposal?: string | null }).statusAtProposal ?? null;
+      if (!isPausedStatus(was)) {
+        const objs = await db().select({ status: schema.adsObjects.status, eff: schema.adsObjects.effectiveStatus, at: schema.adsObjects.syncedAt }).from(schema.adsObjects).where(eq(schema.adsObjects.externalId, sid));
+        if (objs.some((o) => (isPausedStatus(o.status) || isPausedStatus(o.eff)) && o.at.getTime() >= since.getTime())) return { matched: true, by: "ads_objects" };
+      }
+    }
   }
-  if ((head === "reply" || head === "message") && p.subjectType === "conversation" && sid) {
-    const [m] = await db().select({ id: schema.messages.id }).from(schema.messages).where(and(
+  if ((head === "reply" || head === "message") && p.subjectType === "conversation" && sid && p.business !== "polar") {
+    // Только исходящие сообщения сотрудников (текст клиента не читается). Есть черновик ИИ — сравниваем с ним.
+    const sent = await db().select({ text: schema.messages.text }).from(schema.messages).where(and(
       eq(schema.messages.conversationId, sid), eq(schema.messages.direction, "out"), sql`${schema.messages.authorId} is not null`,
       gte(schema.messages.createdAt, since), lt(schema.messages.createdAt, until),
-    )).limit(1);
-    if (m) return { matched: true, by: "messages" };
+    )).limit(20);
+    const draft = typeof (p.payload as { draft?: unknown }).draft === "string" ? String((p.payload as { draft: string }).draft) : null;
+    if (draft ? sent.some((m) => textSimilarity(draft, m.text) >= REPLY_MATCH) : sent.length > 0) return { matched: true, by: "messages" };
   }
   if (p.subjectType === "deal" && sid) {
     const [t] = await db().select({ id: schema.tasks.id }).from(schema.tasks).where(and(eq(schema.tasks.dealId, sid), gte(schema.tasks.createdAt, since), lt(schema.tasks.createdAt, until), sql`${schema.tasks.createdBy} is not null`)).limit(1);

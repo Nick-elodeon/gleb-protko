@@ -13,6 +13,7 @@ import { textHasSpecialCategory } from "../ai/classes";
 import { REFUSAL_TEXT } from "../ai";
 import type { ManualReason } from "../ai/run-agent";
 import { loadFeatureFlags } from "../auth/flags";
+import { polarTextBlocked } from "../ai/polar-text";
 import { requestApproval } from "../approvals";
 import { deliverMany } from "../notify";
 import { withTx, type Actor } from "../mutate";
@@ -112,7 +113,8 @@ export async function triageConversation(conversationId: string, actor: Actor, o
   if (!conv) return { mode: "manual", runId: null, reason: "no_message", reasonText: "Диалог не найден." };
   // S9 (03-spec §8): the text of a Polar client never goes to the model (health may be in it). Language comes from the contact; the person answers by hand.
   // One switch brings the old behaviour back: the flag `ai.polar_triage_text` (off by default, health words still stop the model in the gateway).
-  if (conv.business === "polar" && !(await loadFeatureFlags())["ai.polar_triage_text"]) {
+  // Same rule for a HomeStory dialog of a person who is also a Polar client (Polar dialogs, deals or the Polar mark on the contact).
+  if (await polarTextBlocked({ business: conv.business, contactIds: [conv.contactId] })) {
     const [c] = await db().select({ language: schema.contacts.language }).from(schema.contacts).where(eq(schema.contacts.id, conv.contactId));
     return { mode: "manual", runId: null, reason: "polar_no_text", reasonText: `Клиенты Polar: ИИ их сообщения не читает. Язык клиента: ${(c?.language ?? "lv").toUpperCase()}. Ответьте сами.` };
   }
@@ -138,6 +140,11 @@ export async function triageConversation(conversationId: string, actor: Actor, o
     }));
     await deliverMany(ap.notificationIds);
     approvalId = ap.id;
+    // Тень (уровень 1 `reply.draft`): что ИИ ответил бы; утром сравним с тем, что реально отправил человек. Только HomeStory.
+    if (conv.business === "homestory") {
+      await (await import("../ai/loop/shadow-sources")).recordReplyShadow({ business: "homestory", conversationId, messageId: last.id, draft: out.reply, aiRunId: r.runId })
+        .catch((e) => console.error("[triage] shadow", (e as Error).message));
+    }
   }
   return { mode: "ai", runId: r.runId, output: out, approvalId };
 }

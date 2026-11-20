@@ -105,6 +105,48 @@ describe("undo window (S4)", () => {
   });
 });
 
+describe("пресеты автономии: поведение совпадает с текстом (находка 3)", () => {
+  it("«Осторожно»: автосообщение клиенту (напоминание, анкета, продление) не уходит без «Да» — текст в «Отправить вручную»", async () => {
+    await loop.setAutonomyLimits({ preset: "careful" });
+    expect(await loop.checkAutonomy("message", { business: "homestory", now: T10 })).toMatchObject({ ok: false, code: "preset" });
+    for (const ref of ["rule:polar.reminder:1", "rule:polar.survey:1", "rule:polar.renewal:1"]) {
+      const r = await act.sendDraftTask(await task(ref), "homestory", T10);
+      expect(r).toMatchObject({ sent: false });
+      expect(r.reason).toMatch(/Осторожно.*Отправить вручную/);
+    }
+    expect((await act.deliverDueScheduled(min(T10, 30))).sent).toBe(0);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("«Осторожно», включённый пока сообщение ждало: не уходит", async () => {
+    const t = await task("rule:hs.stage:20");
+    await act.sendDraftTask(t, "homestory", T10);
+    await loop.setAutonomyLimits({ preset: "careful" });
+    expect((await act.deliverDueScheduled(min(T10, 6))).sent).toBe(0);
+    expect(sent).toHaveLength(0);
+    const [after] = await D().select().from(S().tasks).where(eq(S().tasks.id, t.id));
+    expect(after).toMatchObject({ sendAfter: null, done: false });
+  });
+
+  it("таблица: что каждый пресет делает сам", async () => {
+    const at = T10;
+    const check = async (c: "message" | "post" | "ads" | "money") => (await loop.checkAutonomy(c, { now: at })).ok;
+    await loop.setAutonomyLimits({ preset: "careful", posts: { perDay: 2, slotsFromApprovedPlan: true }, ads: { stepPct: 20, minHoursBetween: 72, cumulativePct30d: 30, autoPauseLosing: false, monthlyCapCents: 50_000 } });
+    expect([await check("message"), await check("post"), await check("ads"), await check("money")]).toEqual([false, false, false, false]);
+    await loop.setAutonomyLimits({ preset: "normal" });
+    expect([await check("message"), await check("post"), await check("ads"), await check("money")]).toEqual([true, true, false, false]);
+    await loop.setAutonomyLimits({ preset: "bold" });
+    expect([await check("message"), await check("post"), await check("ads"), await check("money")]).toEqual([true, true, true, false]);
+    // Тексты говорят то же самое
+    const T = loop.PRESET_TEXT;
+    expect(T.careful.does.join(" ")).toMatch(/Отправить вручную/);
+    expect(T.careful.does[0]).not.toMatch(/записи|анкет|продлен/);
+    expect(T.normal.does[0]).toMatch(/напоминания о записи/);
+    expect(T.normal.does[1]).toMatch(/реклама/);
+    expect(T.bold.tip).toMatch(/Деньги на рекламу.*только с вашим «Да»/);
+  });
+});
+
 describe("journal: «Отменить» only while the window is open", () => {
   it("a run that queued a message shows undo; cancel clears the run's window", async () => {
     const t = await task("rule:hs.stage:9");

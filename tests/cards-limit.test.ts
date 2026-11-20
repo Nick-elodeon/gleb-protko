@@ -115,6 +115,21 @@ describe("the engine on the database", () => {
     expect(a.created).toBeGreaterThan(0); expect(b.created).toBe(0); expect(b.updated).toBe(a.created);
     expect(new Set((await all()).map((c) => c.dedupeKey)).size).toBe((await all()).length);
   });
+  it("правило владельца «эту не трогай» останавливает карточку до показа; живая карточка уходит в «истекла»", async () => {
+    await campaigns(2);
+    await run();
+    const before = (await all()).filter((c) => c.ruleKey === "G2");
+    expect(before.map((c) => c.objectExternalId).sort()).toEqual(["c0", "c1"]);
+    const { createLesson } = await import("@/lib/ai/loop/lessons");
+    await createLesson({ business: "polar", area: "ads", rule: "Кампанию c0 не трогай", kind: "rule", fns: ["ads"], constraint: { type: "never_touch", objectId: "c0" }, ownerDirect: true });
+    await run(new Date(NOW.getTime() + 3_600_000));
+    const rows = (await all()).filter((c) => c.ruleKey === "G2");
+    expect(rows.find((c) => c.objectExternalId === "c0")!.status).toBe("expired");
+    expect(rows.find((c) => c.objectExternalId === "c1")!.status).not.toBe("expired");
+    expect((await store.listCards(u.owner, ["polar"])).some((c) => c.objectExternalId === "c0")).toBe(false);
+    // «ИИ учтёт» для рекламы теперь правда: правило проверяется кодом в движке карточек
+    expect((await import("@/lib/ai/loop")).aiWillLearn("ads.pause")).toBe(true);
+  });
   it("no data → no cards (and no crash)", async () => {
     const r = await run();
     expect(r).toMatchObject({ created: 0, active: 0, queued: 0 }); expect(await all()).toEqual([]);

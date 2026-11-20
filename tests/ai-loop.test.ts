@@ -78,6 +78,24 @@ describe("proposeAction: lifecycle", () => {
     expect(l).toMatchObject({ status: "active", ownerDirect: true, kind: "preference", rule: "Подписи без эмодзи", sourceProposalId: p.id });
   });
 
+  it("комментарий менеджера не становится правилом сразу: кандидат «Предложил менеджер: принять?», включает владелец", async () => {
+    const [m] = await D().insert(S().users).values({ email: "m@t.local", name: "Мария", passwordHash: "x", role: "manager", businesses: ["polar", "homestory"] } as never).returning();
+    const r = await slotProposal("im1", FRI);
+    await D().update(S().aiProposals).set({ status: "rejected", decidedBy: m.id, decidedAt: FRI, decisionComment: "Без эмодзи", feedbackState: "pending" }).where(eq(S().aiProposals.id, r.proposal!.id));
+    client.setFixtureClient(fixture(() => ({ kind: "preference", rule_text: "Подписи без эмодзи (менеджер)", polarity: "dont", area: "caption", topic: "content", agent_keys: ["carousel_composer"], fns: [], constraint: null })).client);
+    expect(await fb.processFeedback(r.proposal!.id)).toBe("done");
+    const [after] = await D().select().from(S().aiProposals).where(eq(S().aiProposals.id, r.proposal!.id));
+    const [l] = await D().select().from(S().designLessons).where(eq(S().designLessons.id, after.lessonIds[0]));
+    expect(l).toMatchObject({ status: "candidate", ownerDirect: false, createdBy: m.id });
+    const { listLessons, activateLesson } = await import("@/lib/ai/loop/lessons");
+    const view = (await listLessons(["polar", "homestory"])).find((x) => x.id === l.id)!;
+    expect(view).toMatchObject({ status: "candidate", proposedBy: "Мария" });
+    expect(await fb.decidedByOwner(m.id)).toBe(false);
+    expect(await fb.decidedByOwner(ownerId)).toBe(true);
+    await activateLesson(l.id);
+    expect((await D().select().from(S().designLessons).where(eq(S().designLessons.id, l.id)))[0].status).toBe("active");
+  });
+
   it("a decided card without a proposal still gets a record (comments are never lost)", async () => {
     const a = await dbm.db().transaction((tx) => ap.requestApproval(tx as never, { kind: "post.publish", entity: { type: "post", id: crypto.randomUUID() }, title: "Пост", payload: {}, risk: "low", requestedBy: null }));
     await ap.decide({ userId: ownerId }, a.id, "reject", { comment: "не сейчас" });
@@ -217,14 +235,34 @@ describe("autonomy: tiers and limits in one place", () => {
     expect(loop.computeTier({ ...base, effect: "internal", preset: "careful", autonomyFlag: false }).tier).toBe(4);
     expect(loop.computeTier({ ...base, configured: 1 }).tier).toBe(1);
   });
+  it("бюджет ИИ — один источник правды (ai_config): лимиты автономии читают его, старое число в settings не мешает", async () => {
+    const { updateAiConfig, getAiConfig } = await import("@/lib/ai/config");
+    await updateAiConfig({ monthlyCents: 6000, alertPercent: 80 }, { kind: "user", id: ownerId });
+    // как на бою: в settings.autonomy_limits осталось старое 20 €
+    await D().execute(sql`insert into settings (key, business, value) values ('autonomy_limits', null, '{"preset":"normal","aiBudget":{"monthlyCents":2000,"warnPercent":50}}'::jsonb)
+      on conflict (key, (coalesce(business, ''))) do update set value = excluded.value`);
+    expect((await loop.getAutonomyLimits()).aiBudget).toEqual({ monthlyCents: 6000, warnPercent: 80 });
+    const r = await loop.setAutonomyLimits({ preset: "careful", aiBudget: { monthlyCents: 100, warnPercent: 10 } });
+    expect(r.aiBudget).toEqual({ monthlyCents: 6000, warnPercent: 80 });
+    expect((await getAiConfig()).monthlyCents).toBe(6000);
+    const [row] = (await D().execute(sql`select value from settings where key = 'autonomy_limits'`)) as unknown as { value: Record<string, unknown> }[];
+    expect(row.value.aiBudget).toBeUndefined();
+    await updateAiConfig({ monthlyCents: 9000 }, { kind: "user", id: ownerId });
+    expect((await loop.getAutonomyLimits()).aiBudget.monthlyCents).toBe(9000);
+  });
   it("presets: «Обычно» by default, stored and merged; messages only 09–20", async () => {
     expect((await loop.getAutonomyLimits()).preset).toBe("normal");
     await loop.setAutonomyLimits({ preset: "careful" });
     expect((await loop.getAutonomyLimits()).preset).toBe("careful");
     expect(loop.mergeLimits({ preset: "wild", messages: { fromHour: 99 } })).toMatchObject({ preset: "normal", messages: { fromHour: 23 } });
+    // «Осторожно»: автосообщения клиентам без «Да» не уходят даже днём (находка 3 проверки W2; раньше тест закреплял ошибку)
+    expect(await loop.checkAutonomy("message", { now: fromZonedTime("2026-11-20T10:00:00", "Europe/Riga") })).toMatchObject({ ok: false, code: "preset" });
+    await loop.setAutonomyLimits({ preset: "normal" });
     expect(await loop.checkAutonomy("message", { now: fromZonedTime("2026-11-20T21:30:00", "Europe/Riga") })).toMatchObject({ ok: false });
     expect(await loop.checkAutonomy("message", { now: fromZonedTime("2026-11-20T10:00:00", "Europe/Riga") })).toMatchObject({ ok: true });
     expect(await loop.checkAutonomy("money", {})).toMatchObject({ ok: false });
+    expect(await loop.checkAutonomy("ads", { now: FRI })).toMatchObject({ ok: false, reason: expect.stringMatching(/Обычно.*реклама только через/) });
+    await loop.setAutonomyLimits({ preset: "bold" });
     expect(await loop.checkAutonomy("ads", { now: FRI })).toMatchObject({ ok: false, reason: expect.stringMatching(/месячный потолок/) });
   });
 });

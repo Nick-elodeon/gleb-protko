@@ -158,6 +158,8 @@ export async function activateLesson(id: string, now = new Date()): Promise<bool
 export type LessonView = {
   id: string; rule: string; business: Business | null; area: string; agentKeys: string[]; kind: string | null; ownerDirect: boolean; status: string;
   hard: boolean; hits: number; lastAppliedAt: string | null; createdAt: string; fromComment: boolean;
+  /** Кандидат из комментария не владельца (менеджер): имя автора. null — владелец, система или без автора. */
+  proposedBy: string | null;
 };
 
 /** Список для «Чему научился ИИ»: активные (с ✕) и ждущие «Запомнить?», по бизнесам пользователя. */
@@ -166,9 +168,13 @@ export async function listLessons(businesses: Business[], opts: { limit?: number
     inArray(L().status, ["active", "candidate"]),
     sql`${L().area} <> 'design' or ${L().kind} is not null`,
   )).orderBy(desc(L().ownerDirect), desc(L().updatedAt)).limit(opts.limit ?? 100);
+  const authorIds = [...new Set(rows.filter((r) => r.status === "candidate" && r.createdBy).map((r) => r.createdBy!))];
+  const authors = authorIds.length ? await db().select({ id: schema.users.id, name: schema.users.name, role: schema.users.role }).from(schema.users).where(inArray(schema.users.id, authorIds)) : [];
+  const manager = new Map(authors.filter((a) => a.role !== "owner").map((a) => [a.id, a.name || "Менеджер"]));
   return rows
     .filter((r) => (r.business ? businesses.includes(r.business) : businesses.length >= 2))
     .map((r) => ({
+      proposedBy: r.status === "candidate" && r.createdBy ? manager.get(r.createdBy) ?? null : null,
       id: r.id, rule: r.rule, business: r.business, area: r.area, agentKeys: r.agentKeys, kind: r.kind, ownerDirect: r.ownerDirect, status: r.status, hard: !!r.constraint,
       hits: r.hits, lastAppliedAt: r.lastAppliedAt ? r.lastAppliedAt.toISOString() : null, createdAt: r.createdAt.toISOString(), fromComment: !!r.sourceProposalId,
     }));

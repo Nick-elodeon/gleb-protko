@@ -15,6 +15,7 @@ import { textHasSpecialCategory } from "../ai/classes";
 import { REFUSAL_TEXT } from "../ai";
 import { runAgent, type ManualReason } from "../ai/run-agent";
 import { loadFeatureFlags } from "../auth/flags";
+import { polarTextBlocked } from "../ai/polar-text";
 import { mutate, userActor, withTx, type Actor } from "../mutate";
 import { UserError, NotFound } from "../crm/errors";
 import { dm } from "../time";
@@ -86,11 +87,15 @@ export type ExtractResult =
   | { mode: "ai"; runId: string; added: number }
   | { mode: "manual"; runId: string | null; reason: ManualReason | "disabled"; reasonText: string };
 
+export const POLAR_PROFILE_TEXT = "Для клиентов Polar понимание клиента не делается: переписка не уходит в ИИ.";
+
 const key = (f: string, v: string) => `${f}:${norm(v)}`;
 
 /** Run the extractor and store the proposals as chips (pending) in the profile; known and dismissed values are skipped. */
 export async function extractProfile(contactId: string, actor: Actor, opts: { idempotencyKey?: string } = {}): Promise<ExtractResult> {
   if (!(await loadFeatureFlags())["ai.profile_extractor"]) return { mode: "manual", runId: null, reason: "disabled", reasonText: "Понимание клиента выключено в настройках." };
+  // S9: a Polar client's messages never go to a model (03-spec §8); the flag `ai.polar_triage_text` is the only way to allow it.
+  if (await polarTextBlocked({ contactIds: [contactId] })) return { mode: "manual", runId: null, reason: "polar_client", reasonText: POLAR_PROFILE_TEXT };
   const r = await runAgent<ProfileInput, ProfileOutput>("profile_extractor", { type: "contact", id: contactId }, { contactId }, actor, { idempotencyKey: opts.idempotencyKey });
   if (r.mode === "manual" || !r.output) return { mode: "manual", runId: r.runId, reason: r.reason ?? "ai_failed", reasonText: r.reasonText ?? REFUSAL_TEXT.ai_failed };
   if (r.reused) return { mode: "ai", runId: r.runId, added: 0 };

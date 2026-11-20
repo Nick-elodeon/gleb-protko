@@ -46,7 +46,13 @@ export async function runCardsEngine(business: Business, now = new Date(), opts:
   const liveByKey = new Map(live.map((c) => [c.dedupeKey, c]));
   const stillSnoozed = (c: MarketingCard | undefined) => !!c && c.status === "snoozed" && !!c.snoozedUntil && c.snoozedUntil.getTime() > now.getTime();
 
-  const fresh = cards.filter((c) => !isSuppressed(c, business, suppressions, decisions, now) && !stillSnoozed(liveByKey.get(dedupeKey(business, c))));
+  const notSuppressed = cards.filter((c) => !isSuppressed(c, business, suppressions, decisions, now) && !stillSnoozed(liveByKey.get(dedupeKey(business, c))));
+  // Правила владельца («эту не трогай», потолок бюджета) — до показа: такая карточка не создаётся, живая уходит в «истекла».
+  const { cardRuleHits } = await import("./owner-rules");
+  const fresh: typeof notSuppressed = [];
+  for (const c of notSuppressed) {
+    if (!(await cardRuleHits(business, { proposal: c.proposal as never, objectPlatform: c.objectPlatform, objectExternalId: c.objectId ?? null }, now)).length) fresh.push(c);
+  }
   const ranked = selectCards(fresh, limit);
   const expiresAt = new Date(now.getTime() + CARD_TTL_DAYS * 86_400_000);
   let created = 0, updated = 0;
@@ -72,6 +78,8 @@ export async function runCardsEngine(business: Business, now = new Date(), opts:
   // only cards of the rule catalogue belong to the engine: a card a person asked for (e.g. «Предложить ключ» from the competitors screen, rule `KG`) lives until its own expiry
   const gone = live.filter((c) => !firing.has(c.dedupeKey) && c.status !== "prepared" && !stillSnoozed(c) && RULE_BY_KEY.has(c.ruleKey));
   if (gone.length) await db().update(C).set({ status: "expired" }).where(inArray(C.id, gone.map((g) => g.id)));
+  // Тень (уровень 1): ИИ «поставил бы паузу» по G2/M6 — утром сравним с тем, что владелец сделал в кабинете
+  await import("@/lib/ai/loop/shadow-sources").then((m) => m.recordAdsPauseShadow(business, fresh, today, now)).catch((e) => { console.error("[cards] shadow", (e as Error).message); return 0; });
   // П7: что панель сама выключить не может (только чтение) — «Сделайте сами» в общей ленте решений
   await import("@/lib/ads/actions/self-do").then((m) => m.syncSelfDoCards(business, now)).catch(() => 0);
   const [counts] = await db().select({

@@ -15,15 +15,19 @@ const Patch = z.object({
   delegate: z.null().optional(),
 }).strict();
 
-/** «Без моего Да»: пресет и лимиты (владелец). Бюджет ИИ пишется и в `ai_config`, чтобы шлюз считал от того же числа. */
+/** «Без моего Да»: пресет и лимиты (владелец). Бюджет ИИ пишется только в `ai_config` — один источник правды. */
 export const PATCH = route(async (req: Request) => {
   const s = await requireSession("editor");
   if (!can(s, "ai.settings")) throw new HttpError(403, "Менять это может только владелец.");
   const b = Patch.parse(await req.json().catch(() => { throw new HttpError(400, "Пустой или повреждённый запрос"); }));
-  const limits = await setAutonomyLimits(b as Parameters<typeof setAutonomyLimits>[0]);
-  if (b.aiBudget?.monthlyCents !== undefined || b.aiBudget?.warnPercent !== undefined) {
+  const { aiBudget, ...rest } = b;
+  // Бюджет ИИ живёт в одном месте — `ai_config` (по нему считает шлюз); лимиты автономии его только читают.
+  if (aiBudget?.monthlyCents !== undefined || aiBudget?.warnPercent !== undefined) {
     const { updateAiConfig } = await import("@/lib/ai/config");
-    await updateAiConfig({ monthlyCents: limits.aiBudget.monthlyCents, alertPercent: limits.aiBudget.warnPercent }, { kind: "user", id: s.userId });
+    try {
+      await updateAiConfig({ monthlyCents: aiBudget.monthlyCents, alertPercent: aiBudget.warnPercent }, { kind: "user", id: s.userId });
+    } catch (e) { throw new HttpError(400, (e as Error).message); }
   }
+  const limits = await setAutonomyLimits(rest as Parameters<typeof setAutonomyLimits>[0]);
   return json({ limits, message: "Сохранено" });
 });

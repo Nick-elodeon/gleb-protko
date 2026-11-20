@@ -128,4 +128,19 @@ describe("«Да» → в слот (nextSlot) учитывает правило"
     expect(after).not.toContain(6);
     expect(after).toContain(0);
   });
+  it("все слоты и запасной слот запрещены правилами — честно «нет свободного слота по вашим правилам», без нарушения", async () => {
+    await loop.createLesson({ business: "polar", area: "plan", rule: "Пока ничего не публикуем", kind: "rule", fns: ["content.slot"], constraint: { type: "quiet_hours", weekdays: [0, 1, 2, 3, 4, 5, 6] }, ownerDirect: true });
+    const start = fromZonedTime(`${from}T00:00:00`, "Europe/Riga");
+    await expect(posts.nextSlot("post", start, "polar")).rejects.toThrow(/Нет свободного слота по вашим правилам/);
+    await expect(posts.nextSlot("post", start, "polar")).rejects.toBeInstanceOf(posts.NoSlotError);
+  });
+  it("запасной слот (через час) тоже проверяется правилом", async () => {
+    // у бренда нет слотов — остаётся только запасной; в субботу он запрещён правилом
+    await D().execute(sql`update brand set posting_slots = '[]'::jsonb`);
+    await noSaturday();
+    const sat = fromZonedTime(`${satOf(from)}T10:00:00`, "Europe/Riga");
+    await expect(posts.nextSlot("post", sat, "polar")).rejects.toThrow(/по вашим правилам/);
+    const mon = fromZonedTime(`${from}T10:00:00`, "Europe/Riga");
+    expect((await posts.nextSlot("post", mon, "polar")).getTime()).toBe(mon.getTime() + 3_600_000);
+  });
 });

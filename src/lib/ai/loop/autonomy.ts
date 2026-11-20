@@ -13,25 +13,27 @@ import { db, schema } from "../../db";
 import type { AiProposalEffect, Business } from "../../db/schema";
 import { aiAutonomyOn } from "./flags";
 import { rigaClock } from "./constraints";
+import { isSafeEffect, kindEffect } from "../../approvals/effects";
 
 export type Preset = "careful" | "normal" | "bold";
 export const PRESETS: Preset[] = ["careful", "normal", "bold"];
 export const DEFAULT_PRESET: Preset = "normal";
 
+/** Тексты пресетов. Поведение — `checkAutonomy` и `computeTier` ниже; тест `tests/autonomy-presets.test.ts` сверяет одно с другим. */
 export const PRESET_TEXT: Record<Preset, { title: string; does: string[]; tip: string }> = {
   careful: {
     title: "Осторожно",
-    does: ["Сам: только внутреннее — задачи команде, черновики, напоминания.", "Через ваше «Да»: всё, что увидят клиенты, и всё про деньги."],
+    does: ["Сам: только внутреннее — задачи команде, черновики, напоминания вам.", "Всё, что увидят клиенты (напоминания о записи, анкеты, продления), ждёт вас в «Отправить вручную». Публикации, реклама и деньги — через ваше «Да»."],
     tip: "Ничего наружу без вашего «Да». Подходит, пока вы присматриваетесь к ИИ.",
   },
   normal: {
     title: "Обычно",
-    does: ["Сам: внутреннее и рутина по правилам, которые вы уже включили (напоминания о записи, этап заказа).", "Через ваше «Да»: деньги, скидки, реклама, публикации, ответы клиентам."],
+    does: ["Сам: внутреннее и рутина по правилам, которые вы уже включили (напоминания о записи, анкета, продление, этап заказа) — в часы для сообщений и с отменой в журнале.", "Через ваше «Да»: деньги, скидки, реклама, ответы клиентам. Публикации — только в слоты утверждённого плана, если вы это включили."],
     tip: "Рутину по утверждённым правилам делаем сами, деньги и клиенты — через ваше «Да».",
   },
   bold: {
     title: "Смело",
-    does: ["Как «Обычно», плюс то, что ИИ уже делал хорошо: 14 дней без ошибок и не меньше 30 решений.", "Каждое такое действие можно отменить в течение 5 минут в журнале."],
+    does: ["Как «Обычно», плюс то, что ИИ уже делал хорошо: 14 дней без ошибок и не меньше 30 решений.", "Каждое такое действие можно отменить в журнале, пока не вышло время отмены."],
     tip: "ИИ сам делает то, что прошло проверку. Деньги на рекламу добавляются только с вашим «Да».",
   },
 };
@@ -58,6 +60,7 @@ export const LIMITS_DEFAULTS: AutonomyLimits = {
   ads: { stepPct: 20, minHoursBetween: 72, cumulativePct30d: 30, autoPauseLosing: false, monthlyCapCents: null },
   money: { quoteCents: 150_000, discountPct: 10, expenseCents: 10_000, refundCents: 0 },
   night: { fromHour: 21, toHour: 8 },
+  /** Только значение по умолчанию для формы; настоящее число — `ai_config.monthly_cents` (см. `getAutonomyLimits`). */
   aiBudget: { monthlyCents: 6000, warnPercent: 80 },
   expiry: { hours: 48, moneyHours: 24 },
   delegate: null,
@@ -90,24 +93,47 @@ export function mergeLimits(raw: unknown): AutonomyLimits {
   };
 }
 
-export async function getAutonomyLimits(): Promise<AutonomyLimits> {
+/**
+ * Бюджет ИИ — один источник правды: `ai_config` (по нему считает шлюз). В `settings.autonomy_limits` он не хранится;
+ * `aiBudget` здесь всегда читается из `ai_config`, запись идёт туда же (`api/ai/limits`, «ИИ и бюджет»).
+ */
+async function aiBudgetNow(): Promise<AutonomyLimits["aiBudget"]> {
+  const { getAiConfig } = await import("../config");
+  const c = await getAiConfig();
+  return { monthlyCents: c.monthlyCents, warnPercent: c.alertPercent };
+}
+
+async function storedLimits(): Promise<AutonomyLimits> {
   const [row] = await db().select({ v: schema.settings.value }).from(schema.settings).where(and(eq(schema.settings.key, LIMITS_KEY), sql`coalesce(${schema.settings.business}, '') = ''`));
   return mergeLimits(row?.v);
 }
 
+export async function getAutonomyLimits(): Promise<AutonomyLimits> {
+  const [l, aiBudget] = await Promise.all([storedLimits(), aiBudgetNow()]);
+  return { ...l, aiBudget };
+}
+
+/** Лимиты автономии. `aiBudget` сюда не пишется: его хранит `ai_config` (`updateAiConfig`). */
 export async function setAutonomyLimits(patch: Partial<AutonomyLimits>): Promise<AutonomyLimits> {
-  const cur = await getAutonomyLimits();
+  const cur = await storedLimits();
   const next = mergeLimits({ ...cur, ...patch, messages: { ...cur.messages, ...(patch.messages ?? {}) }, posts: { ...cur.posts, ...(patch.posts ?? {}) }, ads: { ...cur.ads, ...(patch.ads ?? {}) }, money: { ...cur.money, ...(patch.money ?? {}) }, night: { ...cur.night, ...(patch.night ?? {}) }, aiBudget: { ...cur.aiBudget, ...(patch.aiBudget ?? {}) }, expiry: { ...cur.expiry, ...(patch.expiry ?? {}) }, delegate: patch.delegate === undefined ? cur.delegate : patch.delegate });
+  const { aiBudget: _budget, ...stored } = next;
+  void _budget;
   await db().execute(sql`
-    insert into settings (key, business, value, updated_at) values (${LIMITS_KEY}, null, ${JSON.stringify(next)}::jsonb, now())
+    insert into settings (key, business, value, updated_at) values (${LIMITS_KEY}, null, ${JSON.stringify(stored)}::jsonb, now())
     on conflict (key, (coalesce(business, ''))) do update set value = excluded.value, updated_at = now()`);
-  return next;
+  return { ...next, aiBudget: await aiBudgetNow() };
 }
 
 // ------------------------------------------------------------------ уровень функции ИИ
 
-/** Функция ИИ: эффект и уровень по умолчанию (тень с первого дня для всего, что касается денег и клиентов). */
-export type FnSpec = { effect: AiProposalEffect; defaultLevel: 0 | 1 | 2 | 3 | 4; money?: boolean; client?: boolean };
+/**
+ * Функция ИИ: эффект и уровень по умолчанию (тень с первого дня для всего, что касается денег и клиентов).
+ * `selfDo` — у функции есть исполнитель уровня 4, который читает этот уровень (`tierFor`) и делает сам. Только такие функции
+ * предлагаются карточкой «Разрешить ИИ … без вашего Да?»: уровень, который никто не читает, владельцу не предлагаем.
+ * Исполнители: `content.plan` — `autoAcceptPlan` (src/lib/content/d/plan-run.ts).
+ */
+export type FnSpec = { effect: AiProposalEffect; defaultLevel: 0 | 1 | 2 | 3 | 4; money?: boolean; client?: boolean; selfDo?: boolean };
 export const FN_SPECS: Record<string, FnSpec> = {
   "ads.pause": { effect: "external_reversible", defaultLevel: 1, money: true },
   "ads.budget": { effect: "external_reversible", defaultLevel: 1, money: true },
@@ -121,13 +147,17 @@ export const FN_SPECS: Record<string, FnSpec> = {
   "lead.next_action": { effect: "internal", defaultLevel: 1, client: true },
   "lead.task": { effect: "internal", defaultLevel: 4 },
   "quote.send": { effect: "external_irreversible", defaultLevel: 3, money: true, client: true },
-  "content.plan": { effect: "internal", defaultLevel: 3 },
+  "content.plan": { effect: "internal", defaultLevel: 3, selfDo: true },
   "content.slot": { effect: "internal", defaultLevel: 3 },
   "post.carousel": { effect: "internal", defaultLevel: 4 },
   "post.publish": { effect: "external_irreversible", defaultLevel: 3 },
   "brief.daily": { effect: "internal", defaultLevel: 4 },
 };
-export const fnSpec = (fn: string): FnSpec => FN_SPECS[fn] ?? { effect: "internal", defaultLevel: 3 };
+/**
+ * Неизвестная функция: эффект по виду карточки (`kindEffect`); всё, что не явно внутреннее, — наружу и необратимо
+ * (уровень 4 для неё не включается никогда).
+ */
+export const fnSpec = (fn: string): FnSpec => FN_SPECS[fn] ?? { effect: isSafeEffect(kindEffect(fn)) ? "internal" : "external_irreversible", defaultLevel: 3 };
 
 /** Ключ уровня функции в `automation_rules`: `ai.<fn>`. */
 export const levelKey = (fn: string) => `ai.${fn}`;
@@ -187,7 +217,7 @@ export async function tierFor(fn: string, business: Business | null, opts: { eff
 
 export type AutonomyCategory = "message" | "post" | "ads" | "money";
 export type AutonomyCtx = { business?: Business | null; contactId?: string | null; amountCents?: number | null; now?: Date };
-export type AutonomyCheck = { ok: true; undoUntil: Date | null } | { ok: false; reason: string };
+export type AutonomyCheck = { ok: true; undoUntil: Date | null } | { ok: false; reason: string; code: "stop" | "preset" | "hours" | "limit" | "money" };
 
 const DAY = 86_400_000;
 
@@ -198,12 +228,14 @@ const DAY = 86_400_000;
 export async function checkAutonomy(category: AutonomyCategory, ctx: AutonomyCtx = {}): Promise<AutonomyCheck> {
   const now = ctx.now ?? new Date();
   const limits = await getAutonomyLimits();
-  if (await stopActive()) return { ok: false, reason: "включён «Стоп всё»" };
+  if (await stopActive()) return { ok: false, reason: "включён «Стоп всё»", code: "stop" };
+  // «Осторожно»: наружу ничего без «Да» — ни сообщения клиентам (напоминания, анкета, продление), ни публикации, ни реклама.
+  if (limits.preset === "careful" && category !== "money") return { ok: false, reason: "режим «Осторожно»: наружу только через ваше «Да»", code: "preset" };
   const { hour } = rigaClock(now);
   switch (category) {
     case "message": {
       const m = limits.messages;
-      if (hour < m.fromHour || hour >= m.toHour) return { ok: false, reason: `сам пишет клиентам только с ${m.fromHour}:00 до ${m.toHour}:00` };
+      if (hour < m.fromHour || hour >= m.toHour) return { ok: false, reason: `сам пишет клиентам только с ${m.fromHour}:00 до ${m.toHour}:00`, code: "hours" };
       if (ctx.contactId) {
         const [{ n }] = await db().select({ n: sql<number>`count(*)::int` }).from(schema.tasks).where(and(
           eq(schema.tasks.contactId, ctx.contactId), gte(schema.tasks.sendAfter, new Date(now.getTime() - DAY)),
@@ -212,21 +244,23 @@ export async function checkAutonomy(category: AutonomyCategory, ctx: AutonomyCtx
           sql`${schema.messages.conversationId} in (select id from conversations where contact_id = ${ctx.contactId})`,
           eq(schema.messages.direction, "out"), sql`${schema.messages.authorId} is null`, gte(schema.messages.createdAt, new Date(now.getTime() - DAY)),
         ));
-        if (n + s >= m.perClientPerDay) return { ok: false, reason: `не больше ${m.perClientPerDay} автосообщения клиенту за сутки` };
+        if (n + s >= m.perClientPerDay) return { ok: false, reason: `не больше ${m.perClientPerDay} автосообщения клиенту за сутки`, code: "limit" };
       }
       return { ok: true, undoUntil: new Date(now.getTime() + m.undoMinutes * 60_000) };
     }
     case "post": {
-      if (isNight(now, limits.night)) return { ok: false, reason: "ночью публикации сами не уходят" };
-      if (!limits.posts.slotsFromApprovedPlan) return { ok: false, reason: "сам публикует только после «План утверждён — публиковать в слоты»" };
+      if (isNight(now, limits.night)) return { ok: false, reason: "ночью публикации сами не уходят", code: "hours" };
+      if (!limits.posts.slotsFromApprovedPlan) return { ok: false, reason: "сам публикует только после «План утверждён — публиковать в слоты»", code: "preset" };
       return { ok: true, undoUntil: null };
     }
     case "ads": {
-      if (isNight(now, limits.night)) return { ok: false, reason: "ночью реклама сама не меняется" };
-      if (!limits.ads.monthlyCapCents) return { ok: false, reason: "не задан месячный потолок рекламы" };
+      // «Обычно»: реклама только через «Да»; «Смело»: сам, но в пределах месячного потолка и не ночью.
+      if (limits.preset !== "bold") return { ok: false, reason: `режим «${PRESET_TEXT[limits.preset].title}»: реклама только через ваше «Да»`, code: "preset" };
+      if (isNight(now, limits.night)) return { ok: false, reason: "ночью реклама сама не меняется", code: "hours" };
+      if (!limits.ads.monthlyCapCents) return { ok: false, reason: "не задан месячный потолок рекламы", code: "limit" };
       return { ok: true, undoUntil: null };
     }
     case "money":
-      return { ok: false, reason: "деньги — только через ваше «Да»" };
+      return { ok: false, reason: "деньги — только через ваше «Да»", code: "money" };
   }
 }

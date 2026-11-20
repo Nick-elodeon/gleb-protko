@@ -42,6 +42,15 @@ describe("«Сделайте сами»", () => {
     expect((await D().select().from(dbm.schema.marketingCards).where(eq(dbm.schema.marketingCards.id, c.id)))[0]).toMatchObject({ status: "active", approvalId: ap.id });
     expect(server.posts()).toHaveLength(0);
   });
+  it("правило владельца «эту не трогай»: «Сделайте сами» не просим, «Подготовить» честно отказывает", async () => {
+    await setupActions({ flags: false });
+    const c = await card();
+    const { createLesson } = await import("@/lib/ai/loop/lessons");
+    await createLesson({ business: "polar", area: "ads", rule: "Эту кампанию не трогай", kind: "rule", fns: ["ads.pause"], constraint: { type: "never_touch", objectId: "c1" }, ownerDirect: true });
+    expect(await SD.syncSelfDoCards("polar")).toBe(0);
+    expect(await D().select().from(dbm.schema.approvals).where(eq(dbm.schema.approvals.kind, "ads.pause"))).toHaveLength(0);
+    await expect(CARDS.prepareFromCard(owner(), c.id)).rejects.toThrow(/не трогаем/);
+  });
   it("the feed shows it as a manual card (a button to the cabinet), not as «Да»", () => {
     expect(VB.verbsFor("ads.pause", { name: "X", adsWrite: false }).type).toBe("manual");
   });

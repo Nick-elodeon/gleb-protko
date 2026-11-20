@@ -9,6 +9,7 @@
  *   shadow   25 8 * * *    «ИИ предложил бы N, вы сделали похоже в M»
  *   pool     *\/5 * * * *  фото → пост после 10 минут тишины (обработчик П8)
  *   levels   40 8 * * *    10 «Да» подряд → карточка «Решать такое без меня?» (`levelChangeSweep`, подстраховка к `afterYes`)
+ *   finance  50 8 * * *    P9: категории расходов, уроки из правок, отчёт прошлого месяца, карточка «Закрыть месяц?» (`runFinanceMonth`)
  */
 import { aiLoopOn } from "./flags";
 
@@ -21,6 +22,7 @@ export const AI_LOOP_SCHEDULES = [
   ["shadow", "25 8 * * *"],
   ["pool", "*/5 * * * *"],
   ["levels", "40 8 * * *"],
+  ["finance", "50 8 * * *"],
 ] as const;
 export type AiLoopJob = (typeof AI_LOOP_SCHEDULES)[number][0];
 
@@ -34,6 +36,7 @@ export async function runAiLoopJob(job: AiLoopJob, now = new Date()): Promise<un
     case "cards": return (await import("./rule-cards")).mirrorRuleCards(now);
     case "outcomes": return (await import("./outcomes")).runOutcomes(now);
     case "shadow": return (await import("./shadow")).shadowCompare(now);
+    case "finance": return (await import("../finance")).runFinanceMonth(now);
     case "levels": return (await import("../../decisions/level-change")).levelChangeSweep();
     case "pool": await import("../../pool/propose"); return (await import("./pool-propose")).runPoolPropose(now);
   }

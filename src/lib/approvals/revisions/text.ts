@@ -23,8 +23,8 @@ const MAX_TEXT = 2200;
 export const ReviseInput = z.object({ approvalId: z.string().uuid(), comment: z.string().max(2000) });
 export type ReviseInput = z.infer<typeof ReviseInput>;
 export const ReviseOutput = z.object({
-  text: z.string().min(1).max(MAX_TEXT).meta({ title: "Новый текст", description: "Полный текст целиком, на том же языке" }),
-  changes: z.string().max(160).meta({ title: "Что изменено", description: "Одна фраза по-русски: что поменяли по комментарию" }),
+  text: z.string().min(1).max(MAX_TEXT).meta({ title: "New text", description: "See the field name; answer in the language of the owner comment" }),
+  changes: z.string().max(160).meta({ title: "What changed", description: "See the field name; answer in the language of the owner comment" }),
 });
 export type ReviseOutput = z.infer<typeof ReviseOutput>;
 
@@ -32,7 +32,7 @@ export const REVISE_RULES = [
   "You rewrite ONE text of an approval card by the owner's comment. The text is a post caption, a reply or reminder to a client, a mailing text or a self-service instruction.",
   "Write in the language of the original text. Do exactly what the comment asks and keep everything else: meaning, tone, structure, emoji, paragraphs.",
   "Never add numbers, prices, dates, phone numbers or links that are not in the original text or in the comment. Never promise anything new.",
-  "Placeholders in curly braces such as {имя} or {дата} are filled in by the system: keep every one of them exactly as it is.",
+  "Placeholders in curly braces (for example the name or the date) are filled in by the system: keep every one of them exactly as it is.",
   "Rules of the owner (facts.owner_rules), if present, are mandatory. Return the whole text, not only the changed place.",
   "In `changes` write one short sentence in Russian: what was changed.",
 ].join("\n");
@@ -106,7 +106,7 @@ export function textKind(a: Pick<Approval, "kind" | "payload" | "business">): bo
 }
 
 export const reviseAgent = defineAgent<ReviseInput, ReviseOutput>({
-  key: "card_reviser", version: 2, title: "Версия 2 карточки по комментарию",
+  key: "card_reviser", version: 2, title: "Card version 2 from a comment",
   purpose: "Rewrite the text of an approval card the way the owner asks in the comment.",
   input: ReviseInput, output: ReviseOutput, model: "fast", feature: "revision", manualStep: false, approval: null,
   instructions: REVISE_RULES,

@@ -18,10 +18,10 @@ import { refuse, type PrepareOutcome, type RevisionHandler } from "./types";
 export const TaskReviseInput = z.object({ approvalId: z.string().uuid(), comment: z.string().max(2000) });
 export type TaskReviseInput = z.infer<typeof TaskReviseInput>;
 export const TaskReviseOutput = z.object({
-  title: z.string().min(3).max(200).meta({ title: "Текст задачи", description: "Целиком, на том же языке; как был, если комментарий про исполнителя или срок" }),
-  assignee_name: z.string().max(60).nullable().default(null).meta({ title: "Кому поручить", description: "Имя из комментария как написано, или null" }),
-  due_days: z.number().int().min(0).max(60).nullable().default(null).meta({ title: "Срок, дней от сегодня", description: "Только если срок назван в комментарии" }),
-  changes: z.string().max(160).meta({ title: "Что изменено", description: "Одна фраза по-русски" }),
+  title: z.string().min(3).max(200).meta({ title: "Task text", description: "See the field name; answer in the language of the owner comment" }),
+  assignee_name: z.string().max(60).nullable().default(null).meta({ title: "Assignee", description: "See the field name; answer in the language of the owner comment" }),
+  due_days: z.number().int().min(0).max(60).nullable().default(null).meta({ title: "Due, days from today", description: "See the field name; answer in the language of the owner comment" }),
+  changes: z.string().max(160).meta({ title: "What changed", description: "One short sentence in Russian" }),
 });
 export type TaskReviseOutput = z.infer<typeof TaskReviseOutput>;
 
@@ -40,7 +40,7 @@ export function dueFromComment(days: number, comment: string): boolean {
 }
 
 type U = { id: string; name: string };
-const norm = (s: string) => s.toLowerCase().replace(/ё/g, "е").trim();
+const norm = (s: string) => s.toLowerCase().replace(/\u0451/g, String.fromCharCode(0x435)).trim();
 /** Однозначное совпадение имени из комментария с сотрудником («Анне» → «Анна К.»); иначе null. */
 export function matchUser(query: string, users: U[]): U | null {
   const q = norm(query);
@@ -57,7 +57,7 @@ async function team(a: Approval): Promise<U[]> {
 }
 
 export const taskReviseAgent = defineAgent<TaskReviseInput, TaskReviseOutput>({
-  key: "card_task_reviser", version: 1, title: "Версия 2 задачи по комментарию",
+  key: "card_task_reviser", version: 1, title: "Task version 2 from a comment",
   purpose: "Rework a task for a team member by the owner's comment: text, person, deadline.",
   input: TaskReviseInput, output: TaskReviseOutput, model: "fast", feature: "revision", manualStep: false, approval: null,
   instructions: TASK_REVISE_RULES,

@@ -25,16 +25,16 @@ import { refuse, type PrepareOutcome, type RevisionHandler } from "./types";
 export const QuoteReviseInput = z.object({ approvalId: z.string().uuid(), comment: z.string().max(2000) });
 export type QuoteReviseInput = z.infer<typeof QuoteReviseInput>;
 export const QuoteReviseOutput = z.object({
-  remove_lines: z.array(z.number().int().min(1)).max(20).default([]).meta({ title: "Убрать позиции", description: "Номера строк" }),
-  set_qty: z.array(z.object({ line: z.number().int().min(1), qty: z.number().positive().max(100000) })).max(20).default([]).meta({ title: "Новое количество" }),
-  set_price_eur: z.array(z.object({ line: z.number().int().min(1), price: z.number().min(0).max(1_000_000) })).max(20).default([]).meta({ title: "Новая цена строки, €" }),
-  add_items: z.array(z.object({ price_item_id: z.string().max(60), qty: z.number().positive().max(100000) })).max(10).default([]).meta({ title: "Добавить из каталога" }),
-  discount_percent: z.number().min(0).max(100).nullable().default(null).meta({ title: "Скидка, %" }),
-  discount_preset: z.string().max(80).nullable().default(null).meta({ title: "Пресет скидки (только черновик КП)" }),
-  target_total_eur: z.number().positive().max(10_000_000).nullable().default(null).meta({ title: "Нужная итоговая сумма, €" }),
-  prepay_percent: z.number().min(0).max(100).nullable().default(null).meta({ title: "Предоплата, %" }),
-  changes: z.string().max(160).meta({ title: "Что изменено", description: "Одна фраза по-русски" }),
-  not_done: z.string().max(160).default("").meta({ title: "Что не получилось сделать", description: "Пусто, если сделано всё" }),
+  remove_lines: z.array(z.number().int().min(1)).max(20).default([]).meta({ title: "Remove lines", description: "Line numbers" }),
+  set_qty: z.array(z.object({ line: z.number().int().min(1), qty: z.number().positive().max(100000) })).max(20).default([]).meta({ title: "New quantity" }),
+  set_price_eur: z.array(z.object({ line: z.number().int().min(1), price: z.number().min(0).max(1_000_000) })).max(20).default([]).meta({ title: "New line price, EUR" }),
+  add_items: z.array(z.object({ price_item_id: z.string().max(60), qty: z.number().positive().max(100000) })).max(10).default([]).meta({ title: "Add from catalog" }),
+  discount_percent: z.number().min(0).max(100).nullable().default(null).meta({ title: "Discount, %" }),
+  discount_preset: z.string().max(80).nullable().default(null).meta({ title: "Discount preset (quote draft only)" }),
+  target_total_eur: z.number().positive().max(10_000_000).nullable().default(null).meta({ title: "Wanted total, EUR" }),
+  prepay_percent: z.number().min(0).max(100).nullable().default(null).meta({ title: "Prepayment, %" }),
+  changes: z.string().max(160).meta({ title: "What changed", description: "One short sentence in Russian" }),
+  not_done: z.string().max(160).default("").meta({ title: "What could not be done", description: "Empty if everything was done" }),
 });
 export type QuoteReviseOutput = z.infer<typeof QuoteReviseOutput>;
 
@@ -168,7 +168,7 @@ async function load(a: Approval): Promise<Loaded | null> {
 }
 
 export const quoteReviseAgent = defineAgent<QuoteReviseInput, QuoteReviseOutput>({
-  key: "card_quote_reviser", version: 1, title: "Версия 2 КП по комментарию",
+  key: "card_quote_reviser", version: 1, title: "Quote version 2 from a comment",
   purpose: "Turn the owner's comment on a quote into actions (remove, quantity, discount, add a catalog item); the system recalculates the money.",
   input: QuoteReviseInput, output: QuoteReviseOutput, model: "fast", feature: "revision", manualStep: false, approval: null,
   instructions: QUOTE_REVISE_RULES,

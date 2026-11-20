@@ -23,12 +23,12 @@ export const PlanReviseInput = z.object({ approvalId: z.string().uuid(), comment
 export type PlanReviseInput = z.infer<typeof PlanReviseInput>;
 export const PlanReviseOutput = z.object({
   ops: z.array(z.object({
-    idea: z.number().int().min(1).meta({ title: "Номер идеи", description: "Из списка facts.ideas" }),
-    action: z.enum(["replace", "drop"]).meta({ title: "Что сделать", description: "replace — заменить идею на другую, drop — убрать из плана" }),
-    request: z.string().max(200).default("").meta({ title: "Пожелание к новой идее", description: "Для replace: что учесть, своими словами владельца" }),
+    idea: z.number().int().min(1).meta({ title: "Idea number", description: "From facts.ideas" }),
+    action: z.enum(["replace", "drop"]).meta({ title: "Action", description: "See the field name; answer in the language of the owner comment" }),
+    request: z.string().max(200).default("").meta({ title: "Wish for the new idea", description: "See the field name; answer in the language of the owner comment" }),
   })).max(MAX_OPS).default([]),
-  changes: z.string().max(160).meta({ title: "Что изменено", description: "Одна фраза по-русски" }),
-  not_done: z.string().max(160).default("").meta({ title: "Что не получилось сделать" }),
+  changes: z.string().max(160).meta({ title: "What changed", description: "One short sentence in Russian" }),
+  not_done: z.string().max(160).default("").meta({ title: "What could not be done" }),
 });
 export type PlanReviseOutput = z.infer<typeof PlanReviseOutput>;
 
@@ -51,7 +51,7 @@ const lineOf = (i: Pick<Idea, "plannedAt" | "format" | "title">) => `${i.planned
 const textOf = (rows: Pick<Idea, "plannedAt" | "format" | "title">[]) => rows.map((r, i) => `${i + 1}. ${lineOf(r)}`).join("\n");
 
 export const planReviseAgent = defineAgent<PlanReviseInput, PlanReviseOutput>({
-  key: "card_plan_reviser", version: 1, title: "Версия 2 контент-плана по комментарию",
+  key: "card_plan_reviser", version: 1, title: "Content plan version 2 from a comment",
   purpose: "Turn the owner's comment on a weekly content plan into actions: replace or drop numbered ideas.",
   input: PlanReviseInput, output: PlanReviseOutput, model: "fast", feature: "revision", manualStep: false, approval: null,
   instructions: PLAN_REVISE_RULES,

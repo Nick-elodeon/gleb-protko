@@ -68,6 +68,12 @@ export async function humanDidSimilar(p: AiProposal, until: Date): Promise<{ mat
     const draft = typeof (p.payload as { draft?: unknown }).draft === "string" ? String((p.payload as { draft: string }).draft) : null;
     if (draft ? sent.some((m) => textSimilarity(draft, m.text) >= REPLY_MATCH) : sent.length > 0) return { matched: true, by: "messages" };
   }
+  if (p.fn === "finance.category" && sid) {
+    // Тень категорий: человек подтвердил расход с той же категорией, что предложил бы ИИ.
+    const [e] = await db().select({ status: schema.expenses.status, category: schema.expenses.category }).from(schema.expenses).where(eq(schema.expenses.id, sid));
+    const want = (p.payload as { category?: string }).category;
+    if (e?.status === "confirmed" && want && e.category === want) return { matched: true, by: "expenses" };
+  }
   if (p.subjectType === "deal" && sid) {
     const [t] = await db().select({ id: schema.tasks.id }).from(schema.tasks).where(and(eq(schema.tasks.dealId, sid), gte(schema.tasks.createdAt, since), lt(schema.tasks.createdAt, until), sql`${schema.tasks.createdBy} is not null`)).limit(1);
     if (t) return { matched: true, by: "tasks" };

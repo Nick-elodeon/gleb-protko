@@ -20,6 +20,7 @@ import { thresholds as contentRhythm } from "./content-rhythm-local/thresholds";
 import { thresholds as metaAds } from "./meta-ads-reading/thresholds";
 import { thresholds as replyTone } from "./client-reply-tone/thresholds";
 import { thresholds as leadToPayment } from "./lead-to-payment/thresholds";
+import { thresholds as financeMonth } from "./finance-month/thresholds";
 
 export const SKILL_THRESHOLDS = {
   "owner-brief": ownerBrief,
@@ -29,6 +30,7 @@ export const SKILL_THRESHOLDS = {
   "meta-ads-reading": metaAds,
   "client-reply-tone": replyTone,
   "lead-to-payment": leadToPayment,
+  "finance-month": financeMonth,
 } as const;
 export type SkillKey = keyof typeof SKILL_THRESHOLDS;
 export const SKILL_KEYS = Object.keys(SKILL_THRESHOLDS) as SkillKey[];
@@ -42,6 +44,8 @@ export const AGENT_SKILLS: Record<string, SkillKey[]> = {
   marketing_insights: ["meta-ads-reading"],
   inbound_triage: ["client-reply-tone"],
   quote_drafter: ["lead-to-payment"],
+  expense_categorizer: ["finance-month"],
+  finance_month_report: ["finance-month"],
 };
 
 /** Предел на агента (03-spec §7.3). */

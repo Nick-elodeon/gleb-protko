@@ -7,7 +7,7 @@ import { RULE_BY_KEY } from "@/lib/marketing/rules/catalog";
 
 describe("skills", () => {
   it("wave 2 set is complete, every file has frontmatter, examples parse", () => {
-    expect([...SKILL_KEYS].sort()).toEqual(["caption-hashtags", "carousel-assembly", "client-reply-tone", "content-rhythm-local", "lead-to-payment", "meta-ads-reading", "owner-brief"]);
+    expect([...SKILL_KEYS].sort()).toEqual(["caption-hashtags", "carousel-assembly", "client-reply-tone", "content-rhythm-local", "finance-month", "lead-to-payment", "meta-ads-reading", "owner-brief"]);
     for (const k of SKILL_KEYS) {
       const s = readSkill(k);
       expect(s.meta.id).toBe(k);

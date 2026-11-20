@@ -170,7 +170,7 @@ export async function reviseApproval(session: Pick<Session, "userId">, approvalI
       expiresAt: a.expiresAt ?? undefined, assigneeUserId: a.assigneeUserId, assigneeRole: a.assigneeRole, aiRunId: r.runId, notify: false, now,
       ...(entityVersion !== undefined ? { entityVersion } : {}),
     });
-    await relinkProposal(tx, old, created.id, comment, now);
+    await relinkProposal(tx, old, created.id, comment, now, session.userId);
     return created.id;
   });
   // правило из комментария: сразу, чтобы строка «Запомнить как правило?» была в новой карточке (при сбое разберёт воркер)
@@ -182,9 +182,11 @@ export async function reviseApproval(session: Pick<Session, "userId">, approvalI
 }
 
 /** Предложение ИИ переезжает на новую карточку; комментарий ждёт разбора. Нет предложения у старого вида: создаём запись по карточке. */
-async function relinkProposal(tx: Parameters<Parameters<typeof withTx>[0]>[0], old: Approval, newId: string, comment: string, now: Date) {
+async function relinkProposal(tx: Parameters<Parameters<typeof withTx>[0]>[0], old: Approval, newId: string, comment: string, now: Date, commentBy: string | null) {
   const P = schema.aiProposals;
-  const set = { approvalId: newId, status: "pending" as const, decisionComment: comment, feedbackState: "pending" as const, decidedBy: null, decidedAt: null, updatedAt: now };
+  const set = { approvalId: newId, status: "pending" as const, decisionComment: comment, feedbackState: "pending" as const,
+    // `decidedBy` до решения — автор комментария: `applyFeedback` включает правило сразу только для владельца (иначе кандидат)
+    decidedBy: commentBy, decidedAt: null, updatedAt: now };
   const updated = await tx.update(P).set(set).where(and(eq(P.approvalId, old.id), inArray(P.status, ["pending", "shadow"]))).returning({ id: P.id });
   if (updated.length) return;
   const { fnSpec } = await import("@/lib/ai/loop/autonomy");

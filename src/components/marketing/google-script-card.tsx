@@ -1,4 +1,5 @@
 import { scriptFreshness, STALE_HOURS } from "@/lib/ads/google-script/payload";
+import { CopyGoogleScript } from "./copy-google-script";
 
 type Acc = { externalId: string; name: string; lastIngestAt: string | null; lastDay: string | null };
 
@@ -27,12 +28,13 @@ export function GoogleScriptCard({ enabled, accounts, now }: { enabled: boolean;
           </p>
         );
       })}
+      {enabled && <CopyGoogleScript />}
       <details className="text-sm">
         <summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">Как подключить</summary>
         <ol className="list-decimal space-y-1 pl-5 text-ink-2">
           <li>В .env сервера создайте переменную <code>GOOGLE_SCRIPT_INGEST_KEY</code> (значение: <code>openssl rand -hex 32</code>), перезапустите web и worker.</li>
           <li>Google Ads → Инструменты → Массовые действия → Скрипты → «+» → новый скрипт.</li>
-          <li>Вставьте код из <code>docs/runbooks/google-ads-script.js</code>, впишите <code>PANEL_URL</code> и то же значение ключа в <code>INGEST_KEY</code> (только в редакторе, не в чат).</li>
+          <li>Нажмите «Скопировать скрипт для Google Ads» выше и вставьте всё в редактор, заменив стандартный текст. Адрес и ключ уже внутри.</li>
           <li>«Авторизовать», затем «Предварительный просмотр» и проверьте журнал.</li>
           <li>Расписание: «Каждый час». Подробно: <code>docs/runbooks/google-ads-script.md</code>.</li>
         </ol>

@@ -17,6 +17,7 @@ import { ContextActions } from "@/components/inbox/thread";
 import { EntityHeader, HeaderChip, EntityChip, EntityTabs, NextStep, type NextStepAction } from "@/components/entity";
 import { pickTab } from "@/components/entity/tab-key";
 import { EntityActivity, EntityFiles } from "@/components/activity";
+import { t as tl } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 const TABS = ["overview", "quotes", "files", "activity"] as const;
@@ -54,75 +55,75 @@ export default async function DealPage({ params, searchParams }: { params: Promi
 
   // «Что дальше» сделки — детерминированно по статусу, бизнесу и связанному заказу.
   let situation: string, primary: NextStepAction | undefined;
-  const others: NextStepAction[] = [{ label: "Написать клиенту", href: inbox }];
-  if (deal.status === "lost") { situation = `Сделка проиграна${deal.lostReason ? `: ${deal.lostReason}` : ""}.`; }
+  const others: NextStepAction[] = [{ label: tl("common.common.napisatKlientu"), href: inbox }];
+  if (deal.status === "lost") { situation = tl("clients.id.sdelkaProigrana", { lostReason: deal.lostReason ? `: ${deal.lostReason}` : "" }); }
   else if (deal.status === "won") {
-    situation = hs ? (order ? `Сделка выиграна, заказ №${order.number}: ${ORDER_STAGE_LABEL[order.stage]}.` : "Сделка выиграна, заказа ещё нет.") : "Сделка выиграна.";
-    primary = hs ? (order ? { label: `Открыть заказ №${order.number}`, href: `/orders/${order.id}` } : { label: "Создать заказ", href: newOrder }) : undefined;
+    situation = hs ? (order ? tl("clients.id.sdelkaVyigranaZakaz", { number: order.number, orderstagelabel: ORDER_STAGE_LABEL[order.stage] }) : tl("clients.id.sdelkaVyigranaZakazaEsche")) : tl("clients.id.sdelkaVyigrana");
+    primary = hs ? (order ? { label: tl("clients.id.otkrytZakaz", { number: order.number }), href: `/orders/${order.id}` } : { label: tl("common.common.sozdatZakaz"), href: newOrder }) : undefined;
   } else if (hs) {
-    if (order) { situation = `Есть заказ №${order.number}: ${ORDER_STAGE_LABEL[order.stage]}.`; primary = { label: `Открыть заказ №${order.number}`, href: `/orders/${order.id}` }; }
-    else { situation = `${stageDef?.label ?? "Этап"}: заказа с замером ещё нет.`; primary = { label: "Создать заказ / замер", href: newOrder }; }
+    if (order) { situation = tl("clients.id.estZakaz", { number: order.number, orderstagelabel: ORDER_STAGE_LABEL[order.stage] }); primary = { label: tl("clients.id.otkrytZakaz", { number: order.number }), href: `/orders/${order.id}` }; }
+    else { situation = tl("clients.id.zakazaSZameromEsche", { label: stageDef?.label ?? tl("clients.common.etap") }); primary = { label: tl("clients.id.sozdatZakazZamer"), href: newOrder }; }
   } else {
-    situation = `${stageDef?.label ?? "Этап"}${deal.expectedAt ? `, следующий шаг ${dm(deal.expectedAt)}` : ""}.`;
-    primary = sk === "interest" || sk === "first_booked" ? { label: "Записать на визит", href: `/bookings/new?contact=${deal.contactId}` } : { label: "Написать клиенту", href: inbox };
+    situation = tl("clients.id.t", { label: stageDef?.label ?? tl("clients.common.etap"), expectedAt: deal.expectedAt ? tl("clients.id.sleduyuschiyShag", { expectedAt: dm(deal.expectedAt) }) : "" });
+    primary = sk === "interest" || sk === "first_booked" ? { label: tl("clients.id.zapisatNaVizit"), href: `/bookings/new?contact=${deal.contactId}` } : { label: tl("common.common.napisatKlientu"), href: inbox };
     if (primary.href === inbox) others.shift();
   }
-  if (stale) situation += ` В этапе ${daysInStage} дн. (норма ${stageDef!.slaDays}).`;
-  if (hs && deal.status === "open" && order) others.push({ label: "Ещё один заказ", href: newOrder });
+  if (stale) situation += tl("clients.id.vEtapeDnNorma", { daysInStage, slaDays: stageDef!.slaDays });
+  if (hs && deal.status === "open" && order) others.push({ label: tl("clients.id.escheOdinZakaz"), href: newOrder });
 
   return (
     <div className="page-wide">
       <EntityHeader back={{ href: `/crm/deals?p=${pk}`, label: pipe.label }} title={deal.title}
-        status={<StatusPill tone={deal.status === "won" ? "done" : deal.status === "lost" ? "problem" : stale ? "waiting" : "progress"}>{deal.status === "won" ? "Выиграна" : deal.status === "lost" ? "Проиграна" : stageDef?.label ?? deal.stage}</StatusPill>}
+        status={<StatusPill tone={deal.status === "won" ? "done" : deal.status === "lost" ? "problem" : stale ? "waiting" : "progress"}>{deal.status === "won" ? tl("clients.common.vyigrana") : deal.status === "lost" ? tl("clients.common.proigrana") : stageDef?.label ?? deal.stage}</StatusPill>}
         meta={<>
           <BizChip biz={deal.business} />
-          {Number(deal.value) > 0 && <HeaderChip title="Сумма">{fmtMoney(toCents(deal.value))}</HeaderChip>}
-          {owner && <HeaderChip title="Ответственный">@{owner}</HeaderChip>}
-          {deal.status === "open" && <HeaderChip tone={stale ? "warn" : undefined} title="Дней в этапе">{daysInStage} дн. в этапе</HeaderChip>}
-          <span>создана {dm(deal.createdAt)}{deal.source && `, источник: ${CHANNEL_LABEL[deal.source]}`}</span>
+          {Number(deal.value) > 0 && <HeaderChip title={tl("common.common.summa")}>{fmtMoney(toCents(deal.value))}</HeaderChip>}
+          {owner && <HeaderChip title={tl("common.common.otvetstvennyy")}>@{owner}</HeaderChip>}
+          {deal.status === "open" && <HeaderChip tone={stale ? "warn" : undefined} title={tl("clients.id.dneyVEtape")}>{tl("clients.id.dnVEtape", { daysInStage })}</HeaderChip>}
+          <span>{tl("clients.id.sozdana", { createdAt: dm(deal.createdAt) })}{deal.source && tl("clients.id.istochnik", { channellabel: CHANNEL_LABEL[deal.source] })}</span>
         </>}
         actions={canEdit ? <DealOutcome id={deal.id} status={deal.status} business={deal.business} contactId={deal.contactId} quiet /> : undefined} />
       <div className="mb-4"><DealStepper id={deal.id} stages={pipe.stages.map((s) => ({ key: `${pk}:${s.key}`, label: s.label }))} current={deal.stage} status={deal.status} /></div>
 
-      <EntityTabs active={tab} tabs={[{ key: "overview", label: "Обзор" }, { key: "quotes", label: "КП", count: quotes.length }, { key: "files", label: "Файлы" }, { key: "activity", label: "Активность" }]} />
+      <EntityTabs active={tab} tabs={[{ key: "overview", label: tl("common.common.obzor") }, { key: "quotes", label: tl("clients.common.kp"), count: quotes.length }, { key: "files", label: tl("common.common.fayly") }, { key: "activity", label: tl("common.common.aktivnost") }]} />
 
       {tab === "overview" && (
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0 space-y-4">
-            <NextStep situation={situation} primary={primary} others={others} why={stale ? "Сделка дольше нормы в этапе — клиент может остыть." : undefined} />
-            {deal.lostReason && deal.status === "lost" && <p className="rounded-lg bg-bad/5 px-4 py-3 text-sm text-bad-text">Причина проигрыша: {deal.lostReason}</p>}
+            <NextStep situation={situation} primary={primary} others={others} why={stale ? tl("clients.id.sdelkaDolsheNormyV") : undefined} />
+            {deal.lostReason && deal.status === "lost" && <p className="rounded-lg bg-bad/5 px-4 py-3 text-sm text-bad-text">{tl("clients.id.prichinaProigrysha", { lostReason: deal.lostReason })}</p>}
             <section className="card p-4" aria-labelledby="key-h">
-              <h2 id="key-h" className="h2 mb-2">Ключевое</h2>
+              <h2 id="key-h" className="h2 mb-2">{tl("common.common.klyuchevoe")}</h2>
               <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-                <div><dt className="text-xs text-muted">Сумма</dt><dd className="font-semibold"><Money value={deal.value} /></dd></div>
-                <div><dt className="text-xs text-muted">Этап</dt><dd className="font-semibold">{stageDef?.label ?? deal.stage}</dd></div>
-                <div><dt className="text-xs text-muted">Заказы</dt><dd className="font-semibold">{orders.length || "—"}</dd></div>
-                <div><dt className="text-xs text-muted">Источник</dt><dd className="font-semibold">{deal.source ? CHANNEL_LABEL[deal.source] : "—"}{deal.campaign ? <span className="block text-xs font-normal text-muted">{deal.campaign}</span> : null}</dd></div>
+                <div><dt className="text-xs text-muted">{tl("common.common.summa")}</dt><dd className="font-semibold"><Money value={deal.value} /></dd></div>
+                <div><dt className="text-xs text-muted">{tl("clients.common.etap")}</dt><dd className="font-semibold">{stageDef?.label ?? deal.stage}</dd></div>
+                <div><dt className="text-xs text-muted">{tl("common.common.zakazy")}</dt><dd className="font-semibold">{orders.length || "—"}</dd></div>
+                <div><dt className="text-xs text-muted">{tl("clients.common.istochnik")}</dt><dd className="font-semibold">{deal.source ? CHANNEL_LABEL[deal.source] : "—"}{deal.campaign ? <span className="block text-xs font-normal text-muted">{deal.campaign}</span> : null}</dd></div>
               </dl>
             </section>
             <section className="card p-4" aria-labelledby="act-h">
-              <div className="mb-2 flex items-center justify-between"><h2 id="act-h" className="h2">Последняя активность</h2><Link href="?tab=activity" className="text-sm font-semibold text-primary">Вся активность</Link></div>
+              <div className="mb-2 flex items-center justify-between"><h2 id="act-h" className="h2">{tl("common.common.poslednyayaAktivnost")}</h2><Link href="?tab=activity" className="text-sm font-semibold text-primary">{tl("common.common.vsyaAktivnost")}</Link></div>
               <EntityActivity type="deal" id={deal.id} compact />
             </section>
           </div>
           <aside className="min-w-0 space-y-4">
             <div className="card p-4">
               <Link href={`/crm/contacts/${contact.id}`} className="flex items-center gap-3 hover:text-primary"><Avatar name={contact.name} size={40} /><span className="min-w-0"><span className="block truncate font-semibold">{contact.name}</span><span className="num text-xs text-muted">{contact.phone ?? contact.email}</span></span></Link>
-              {convs[0] && <Link href={`/inbox/${convs[0].id}`} className="btn-ghost mt-3 w-full"><Icon name="chat" className="h-4 w-4" />Открыть переписку</Link>}
+              {convs[0] && <Link href={`/inbox/${convs[0].id}`} className="btn-ghost mt-3 w-full"><Icon name="chat" className="h-4 w-4" />{tl("clients.id.otkrytPerepisku")}</Link>}
             </div>
             <div className="card p-4">
               <DealProps id={deal.id} title={deal.title} valueCents={toCents(deal.value)} expectedAt={deal.expectedAt?.toISOString() ?? null} source={deal.source ? CHANNEL_LABEL[deal.source] : null} owner={owner} ownerId={deal.ownerId} people={users.filter((u) => u.active || u.id === deal.ownerId).map((u) => ({ value: u.id, label: u.name }))} stage={stageDef?.label ?? deal.stage} canEdit={canEdit && deal.status === "open"} />
               <div className="mt-3 border-t border-line pt-3">
-                <h3 className="mb-1.5 text-label font-semibold uppercase tracking-wide text-muted">Связано</h3>
+                <h3 className="mb-1.5 text-label font-semibold tracking-wide text-muted">{tl("common.common.svyazano")}</h3>
                 <div className="flex flex-wrap gap-1.5">
                   <EntityChip type="contact" id={contact.id} label={contact.name} />
-                  {orders.map((o) => <EntityChip key={o.id} type="order" id={o.id} label={`Заказ №${o.number}`} />)}
-                  {convs[0] && <EntityChip type="conversation" id={convs[0].id} label="Диалог" />}
+                  {orders.map((o) => <EntityChip key={o.id} type="order" id={o.id} label={tl("common.common.zakaz", { number: o.number })} />)}
+                  {convs[0] && <EntityChip type="conversation" id={convs[0].id} label={tl("common.common.dialog")} />}
                 </div>
               </div>
             </div>
-            <div className="card p-4"><div className="mb-3 text-sm font-semibold">Задача или действие</div><ContextActions contactId={contact.id} business={deal.business} contactName={contact.name} dealId={deal.id} /></div>
-            {tasks.length > 0 && <div className="card divide-y divide-line">{tasks.map((t) => <TaskCheck key={t.id} id={t.id} done={t.done} title={t.title} sub={t.dueAt ? `до ${dm(t.dueAt, true)}` : undefined} overdue={!!t.dueAt && t.dueAt < now} />)}</div>}
+            <div className="card p-4"><div className="mb-3 text-sm font-semibold">{tl("clients.id.zadachaIliDeystvie")}</div><ContextActions contactId={contact.id} business={deal.business} contactName={contact.name} dealId={deal.id} /></div>
+            {tasks.length > 0 && <div className="card divide-y divide-line">{tasks.map((t) => <TaskCheck key={t.id} id={t.id} done={t.done} title={t.title} sub={t.dueAt ? tl("common.common.do", { dueAt: dm(t.dueAt, true) }) : undefined} overdue={!!t.dueAt && t.dueAt < now} />)}</div>}
           </aside>
         </div>
       )}
@@ -130,12 +131,12 @@ export default async function DealPage({ params, searchParams }: { params: Promi
       {tab === "quotes" && (
         <section className="max-w-3xl">
           {quotes.length === 0 ? (
-            <div className="card px-4 py-5 text-sm text-muted">КП ещё нет. {hs ? (order ? <>КП собирается в заказе: <Link className="font-semibold text-primary" href={`/orders/${order.id}?tab=payment`}>заказ №{order.number}</Link>.</> : <>Сначала <Link className="font-semibold text-primary" href={newOrder}>создайте заказ с замером</Link>.</>) : "Для этой воронки КП не используются."}</div>
+            <div className="card px-4 py-5 text-sm text-muted">{tl("clients.id.kpEscheNet")}{hs ? (order ? <>{tl("clients.id.kpSobiraetsyaVZakaze")}<Link className="font-semibold text-primary" href={`/orders/${order.id}?tab=payment`}>{tl("clients.id.zakaz3", { number: order.number })}</Link>.</> : <>{tl("clients.id.snachala")}<Link className="font-semibold text-primary" href={newOrder}>{tl("clients.id.sozdayteZakazSZamerom")}</Link>.</>) : tl("clients.id.dlyaEtoyVoronkiKp")}</div>
           ) : (
             <ul className="card divide-y divide-line">
               {quotes.map((q) => (
                 <li key={q.id}><Link href={q.orderId ? `/orders/${q.orderId}/quote` : `/orders?quote=${q.id}`} className="row-link">
-                  <span className="num font-semibold">v{q.version}</span><span className="min-w-0 flex-1 truncate text-sm">№{q.number}{q.sentAt ? ` · отправлено ${dm(q.sentAt)}` : ""}</span>
+                  <span className="num font-semibold">v{q.version}</span><span className="min-w-0 flex-1 truncate text-sm">№{q.number}{q.sentAt ? tl("common.common.otpravleno", { sentAt: dm(q.sentAt) }) : ""}</span>
                   <Pill tone={q.status === "accepted" ? "ok" : q.status === "declined" ? "bad" : q.status === "sent" ? "info" : "neutral"}>{QUOTE_STATUS_LABEL[q.status]}</Pill>
                 </Link></li>
               ))}
@@ -150,9 +151,9 @@ export default async function DealPage({ params, searchParams }: { params: Promi
         <div className="space-y-6">
           <EntityActivity type="deal" id={deal.id} />
           <section>
-            <h3 className="mb-2 text-sm font-semibold">История клиента</h3>
+            <h3 className="mb-2 text-sm font-semibold">{tl("clients.common.istoriyaKlienta")}</h3>
             <ol className="card divide-y divide-line">
-              {acts.length === 0 && <li className="px-4 py-3 text-sm text-muted">Пока пусто.</li>}
+              {acts.length === 0 && <li className="px-4 py-3 text-sm text-muted">{tl("clients.id.pokaPusto")}</li>}
               {acts.map((a) => <li key={a.id} className="px-4 py-3 text-sm">{a.text}<div className="text-xs text-muted">{dm(a.createdAt, true)}{a.actor !== "system" && `, ${a.actor}`}</div></li>)}
             </ol>
           </section>

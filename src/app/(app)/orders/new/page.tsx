@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { PageHeader } from "@/components/ui";
 import { NewOrderForm } from "@/components/orders/order-actions";
+import { t } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -12,8 +13,8 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
   const badContact = !!sp.contact && !c;
   return (
     <div className="page-form">
-      <PageHeader back={{ href: "/orders", label: "Заказы" }} title="Новый заказ HomeStory" sub="Химчистка начинается с забора штор, пошив — с замера." />
-      {badContact && <p role="alert" className="mb-4 rounded-lg bg-warn/10 px-3 py-2 text-sm">Клиент из ссылки не найден: возможно, его удалили. Укажите имя и телефон ниже, чтобы создать нового.</p>}
+      <PageHeader back={{ href: "/orders", label: t("common.common.zakazy") }} title={t("orders.new.novyyZakazHomestory")} sub={t("orders.new.himchistkaNachinaetsyaSZabora")} />
+      {badContact && <p role="alert" className="mb-4 rounded-lg bg-warn/10 px-3 py-2 text-sm">{t("orders.new.klientIzSsylkiNe")}</p>}
       <NewOrderForm contact={c ? { id: c.id, name: c.name, address: c.address } : null} dealId={sp.deal && UUID.test(sp.deal) ? sp.deal : null} />
     </div>
   );

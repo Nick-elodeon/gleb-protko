@@ -13,12 +13,13 @@ import { QuickAdd } from "./quick-add";
 import { TaskCardBody, TaskMenu, useTaskCard } from "./task-card";
 import { DUE_GROUPS, dueGroup, dueText } from "./due";
 import { BIZ_LABEL, STATUS_OPTIONS, statusLabel, type Person, type TaskRowV, type TaskStatusV } from "./types";
+import { t as tl } from "@/i18n";
 
 type View = "mine" | "assigned" | "overdue" | "open" | "outbox" | "done";
 const VIEWS: { key: View; label: string }[] = [
-  { key: "mine", label: "Мои сегодня" }, { key: "assigned", label: "Я поставил" }, { key: "overdue", label: "Просроченные у команды" }, { key: "open", label: "Все открытые" },
+  { key: "mine", get label() { return tl("tasks.taskList.moiSegodnya"); } }, { key: "assigned", get label() { return tl("tasks.taskList.yaPostavil"); } }, { key: "overdue", get label() { return tl("tasks.taskList.prosrochennyeUKomandy"); } }, { key: "open", get label() { return tl("tasks.taskList.vseOtkrytye"); } },
 ];
-const MODES = [{ key: "list", label: "Список" }, { key: "board", label: "Доска" }, { key: "people", label: "По людям" }] as const;
+const MODES = [{ key: "list", get label() { return tl("tasks.taskList.spisok"); } }, { key: "board", get label() { return tl("tasks.taskList.doska"); } }, { key: "people", get label() { return tl("tasks.taskList.poLyudyam"); } }] as const;
 type Mode = (typeof MODES)[number]["key"];
 
 export type TaskListProps = {
@@ -56,9 +57,9 @@ export function TaskList(p: TaskListProps) {
     try {
       await taskApi(`/api/tasks/${r.id}/status`, "POST", { status });
       router.refresh();
-      toast.undo(status === "done" ? `T-${r.number} готово` : `T-${r.number} снова открыта`, async () => { await taskApi(`/api/tasks/${r.id}/status`, "POST", { status: r.status }); router.refresh(); });
+      toast.undo(status === "done" ? tl("tasks.taskList.tGotovo", { number: r.number }) : tl("tasks.taskList.tSnovaOtkryta", { number: r.number }), async () => { await taskApi(`/api/tasks/${r.id}/status`, "POST", { status: r.status }); router.refresh(); });
     } catch (e) {
-      toast.show({ text: errorMessage(e, "Не удалось"), tone: "bad", action: { label: "Открыть", onClick: () => openTask(r.number) } });
+      toast.show({ text: errorMessage(e, tl("tasks.common.neUdalos")), tone: "bad", action: { label: tl("tasks.common.otkryt"), onClick: () => openTask(r.number) } });
     }
   };
   const reassign = async (r: TaskRowV, assigneeId: string | null) => {
@@ -66,8 +67,8 @@ export function TaskList(p: TaskListProps) {
     try {
       await taskApi(`/api/tasks/${r.id}`, "PATCH", { assigneeId });
       router.refresh();
-      toast.undo(`T-${r.number} → ${p.people.find((x) => x.id === assigneeId)?.name ?? "без исполнителя"}`, async () => { await taskApi(`/api/tasks/${r.id}`, "PATCH", { assigneeId: r.assigneeId }); router.refresh(); });
-    } catch (e) { toast.show({ text: errorMessage(e, "Не удалось переназначить"), tone: "bad" }); }
+      toast.undo(tl("tasks.taskList.t", { number: r.number, name: p.people.find((x) => x.id === assigneeId)?.name ?? tl("tasks.taskList.bezIspolnitelya") }), async () => { await taskApi(`/api/tasks/${r.id}`, "PATCH", { assigneeId: r.assigneeId }); router.refresh(); });
+    } catch (e) { toast.show({ text: errorMessage(e, tl("tasks.taskList.neUdalosPerenaznachit")), tone: "bad" }); }
   };
   const moveStatus = async (r: TaskRowV, status: TaskStatusV) => {
     if (r.status === status) return;
@@ -75,7 +76,7 @@ export function TaskList(p: TaskListProps) {
       await taskApi(`/api/tasks/${r.id}/status`, "POST", { status });
       router.refresh();
       toast.undo(`T-${r.number}: ${statusLabel(status)}`, async () => { await taskApi(`/api/tasks/${r.id}/status`, "POST", { status: r.status }); router.refresh(); });
-    } catch (e) { toast.show({ text: errorMessage(e, "Не удалось сменить статус"), tone: "bad", action: { label: "Открыть", onClick: () => openTask(r.number) } }); }
+    } catch (e) { toast.show({ text: errorMessage(e, tl("tasks.taskList.neUdalosSmenitStatus")), tone: "bad", action: { label: tl("tasks.common.otkryt"), onClick: () => openTask(r.number) } }); }
   };
 
   useEffect(() => {
@@ -103,61 +104,61 @@ export function TaskList(p: TaskListProps) {
     <div className="space-y-4">
       {/* ViewBar */}
       <div className="flex flex-wrap items-center gap-x-1 gap-y-2 border-b border-line">
-        <nav className="-mb-px flex flex-1 gap-1 overflow-x-auto" aria-label="Виды задач">
+        <nav className="-mb-px flex flex-1 gap-1 overflow-x-auto" aria-label={tl("tasks.taskList.vidyZadach")}>
           {VIEWS.map((v) => (
             <Link key={v.key} href={`?view=${v.key}${p.mode !== "list" ? `&mode=${p.mode}` : ""}`} scroll={false} aria-current={p.view === v.key ? "page" : undefined}
               className={clsx("whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold", p.view === v.key ? "border-primary text-ink" : "border-transparent text-muted hover:text-ink")}>{v.label}</Link>
           ))}
-          <Link href="?view=done" scroll={false} aria-current={p.view === "done" ? "page" : undefined} className={clsx("whitespace-nowrap border-b-2 px-3 py-2 text-sm", p.view === "done" ? "border-primary font-semibold text-ink" : "border-transparent text-muted hover:text-ink")}>Закрытые</Link>
+          <Link href="?view=done" scroll={false} aria-current={p.view === "done" ? "page" : undefined} className={clsx("whitespace-nowrap border-b-2 px-3 py-2 text-sm", p.view === "done" ? "border-primary font-semibold text-ink" : "border-transparent text-muted hover:text-ink")}>{tl("common.common.zakrytye")}</Link>
         </nav>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <div className="inline-flex rounded-lg border border-line p-0.5" role="group" aria-label="Вид">
+        <div className="inline-flex rounded-lg border border-line p-0.5" role="group" aria-label={tl("common.common.vid")}>
           {MODES.map((m) => (
             <button key={m.key} type="button" onClick={() => setParam({ mode: m.key === "list" ? null : m.key })} aria-pressed={p.mode === m.key}
               className={clsx("min-h-[32px] rounded-md px-2.5 text-sm", p.mode === m.key ? "bg-surface-sunken font-semibold" : "text-muted hover:text-ink")}>{m.label}</button>
           ))}
         </div>
         <div className="contents max-sm:hidden">
-        <FilterSelect label="Исполнитель" value={filters.assignee} onChange={(v) => setParam({ assignee: v })}
-          options={[{ value: "me", label: "Я" }, { value: "none", label: "Без исполнителя" }, ...p.people.map((x) => ({ value: x.id, label: x.name }))]} />
-        <FilterSelect label="Бизнес" value={filters.business} onChange={(v) => setParam({ business: v })} options={[{ value: "polar", label: "Polar" }, { value: "homestory", label: "HomeStory" }]} />
-        <FilterSelect label="Статус" value={filters.status} onChange={(v) => setParam({ status: v })} options={STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} />
-        <FilterSelect label="Срок" value={filters.due} onChange={(v) => setParam({ due: v })}
-          options={[{ value: "overdue", label: "Просрочено" }, { value: "today", label: "Сегодня" }, { value: "tomorrow", label: "Завтра" }, { value: "week", label: "7 дней" }, { value: "none", label: "Без срока" }]} />
-        {p.labels.length > 0 && <FilterSelect label="Метка" value={filters.label} onChange={(v) => setParam({ label: v })} options={p.labels.map((l) => ({ value: l, label: l }))} />}
-        <FilterSelect label="Сорт" value={filters.sort} placeholder="Срок ↑" onChange={(v) => setParam({ sort: v })} options={[{ value: "priority", label: "Приоритет" }, { value: "created", label: "Новые" }]} />
+        <FilterSelect label={tl("common.common.ispolnitel")} value={filters.assignee} onChange={(v) => setParam({ assignee: v })}
+          options={[{ value: "me", label: tl("common.common.ya") }, { value: "none", label: tl("tasks.taskList.bezIspolnitelya2") }, ...p.people.map((x) => ({ value: x.id, label: x.name }))]} />
+        <FilterSelect label={tl("common.more.biznes")} value={filters.business} onChange={(v) => setParam({ business: v })} options={[{ value: "polar", label: "Polar" }, { value: "homestory", label: "HomeStory" }]} />
+        <FilterSelect label={tl("tasks.common.status")} value={filters.status} onChange={(v) => setParam({ status: v })} options={STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} />
+        <FilterSelect label={tl("common.common.srok")} value={filters.due} onChange={(v) => setParam({ due: v })}
+          options={[{ value: "overdue", label: tl("tasks.common.prosrocheno") }, { value: "today", label: tl("common.common.segodnya") }, { value: "tomorrow", label: tl("tasks.common.zavtra") }, { value: "week", label: tl("tasks.taskList.dney") }, { value: "none", label: tl("tasks.common.bezSroka") }]} />
+        {p.labels.length > 0 && <FilterSelect label={tl("tasks.taskList.metka")} value={filters.label} onChange={(v) => setParam({ label: v })} options={p.labels.map((l) => ({ value: l, label: l }))} />}
+        <FilterSelect label={tl("tasks.taskList.sort")} value={filters.sort} placeholder={tl("tasks.taskList.srok")} onChange={(v) => setParam({ sort: v })} options={[{ value: "priority", label: tl("tasks.common.prioritet") }, { value: "created", label: tl("tasks.taskList.novye") }]} />
         </div>
         <details className="w-full sm:hidden">
-          <summary className="flex min-h-[40px] cursor-pointer list-none items-center rounded-full border border-line px-3 text-sm">Фильтры{activeFilters ? ` (${activeFilters})` : ""} ▾</summary>
+          <summary className="flex min-h-[40px] cursor-pointer list-none items-center rounded-full border border-line px-3 text-sm">{tl("tasks.taskList.filtry")}{activeFilters ? ` (${activeFilters})` : ""} ▾</summary>
           <div className="mt-2 flex flex-wrap gap-2">
-        <FilterSelect label="Исполнитель" value={filters.assignee} onChange={(v) => setParam({ assignee: v })}
-          options={[{ value: "me", label: "Я" }, { value: "none", label: "Без исполнителя" }, ...p.people.map((x) => ({ value: x.id, label: x.name }))]} />
-        <FilterSelect label="Бизнес" value={filters.business} onChange={(v) => setParam({ business: v })} options={[{ value: "polar", label: "Polar" }, { value: "homestory", label: "HomeStory" }]} />
-        <FilterSelect label="Статус" value={filters.status} onChange={(v) => setParam({ status: v })} options={STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} />
-        <FilterSelect label="Срок" value={filters.due} onChange={(v) => setParam({ due: v })}
-          options={[{ value: "overdue", label: "Просрочено" }, { value: "today", label: "Сегодня" }, { value: "tomorrow", label: "Завтра" }, { value: "week", label: "7 дней" }, { value: "none", label: "Без срока" }]} />
-        {p.labels.length > 0 && <FilterSelect label="Метка" value={filters.label} onChange={(v) => setParam({ label: v })} options={p.labels.map((l) => ({ value: l, label: l }))} />}
-        <FilterSelect label="Сорт" value={filters.sort} placeholder="Срок ↑" onChange={(v) => setParam({ sort: v })} options={[{ value: "priority", label: "Приоритет" }, { value: "created", label: "Новые" }]} />
+        <FilterSelect label={tl("common.common.ispolnitel")} value={filters.assignee} onChange={(v) => setParam({ assignee: v })}
+          options={[{ value: "me", label: tl("common.common.ya") }, { value: "none", label: tl("tasks.taskList.bezIspolnitelya2") }, ...p.people.map((x) => ({ value: x.id, label: x.name }))]} />
+        <FilterSelect label={tl("common.more.biznes")} value={filters.business} onChange={(v) => setParam({ business: v })} options={[{ value: "polar", label: "Polar" }, { value: "homestory", label: "HomeStory" }]} />
+        <FilterSelect label={tl("tasks.common.status")} value={filters.status} onChange={(v) => setParam({ status: v })} options={STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} />
+        <FilterSelect label={tl("common.common.srok")} value={filters.due} onChange={(v) => setParam({ due: v })}
+          options={[{ value: "overdue", label: tl("tasks.common.prosrocheno") }, { value: "today", label: tl("common.common.segodnya") }, { value: "tomorrow", label: tl("tasks.common.zavtra") }, { value: "week", label: tl("tasks.taskList.dney") }, { value: "none", label: tl("tasks.common.bezSroka") }]} />
+        {p.labels.length > 0 && <FilterSelect label={tl("tasks.taskList.metka")} value={filters.label} onChange={(v) => setParam({ label: v })} options={p.labels.map((l) => ({ value: l, label: l }))} />}
+        <FilterSelect label={tl("tasks.taskList.sort")} value={filters.sort} placeholder={tl("tasks.taskList.srok")} onChange={(v) => setParam({ sort: v })} options={[{ value: "priority", label: tl("tasks.common.prioritet") }, { value: "created", label: tl("tasks.taskList.novye") }]} />
           </div>
         </details>
-        {activeFilters > 0 && <button type="button" className="text-sm text-primary" onClick={() => setParam({ assignee: null, business: null, status: null, due: null, label: null })}>Сбросить ({activeFilters})</button>}
-        <span className="ml-auto text-caption text-muted">{p.total > p.rows.length ? `${p.rows.length} из ${p.total}` : p.total}</span>
+        {activeFilters > 0 && <button type="button" className="text-sm text-primary" onClick={() => setParam({ assignee: null, business: null, status: null, due: null, label: null })}>{tl("tasks.taskList.sbrosit", { activeFilters })}</button>}
+        <span className="ml-auto text-caption text-muted">{p.total > p.rows.length ? tl("tasks.taskList.iz", { length: p.rows.length, total: p.total }) : p.total}</span>
       </div>
 
       {p.view !== "done" && <QuickAdd defaults={filters.business ? { business: filters.business } : undefined} />}
 
       {p.rows.length === 0 ? (
-        activeFilters ? <EmptyState type="filtered" action={<button className="btn-ghost" onClick={() => setParam({ assignee: null, business: null, status: null, due: null, label: null })}>Сбросить фильтры</button>} />
-          : p.view === "mine" ? <EmptyState type="done" text="На сегодня у вас задач нет." action={<Link className="btn-ghost" href="?view=open">Все открытые</Link>} />
-          : <EmptyState type="first" title="Задач пока нет" text="Они появятся сами, когда клиент напишет или заказ сменит этап." action={<button type="button" className="btn-primary min-h-[44px]" onClick={() => document.querySelector<HTMLInputElement>("[data-quickadd]")?.focus()}>Создать задачу</button>} link={<Link href="/settings#rules" className="text-primary">Какие задачи создаются сами</Link>} />
+        activeFilters ? <EmptyState type="filtered" action={<button className="btn-ghost" onClick={() => setParam({ assignee: null, business: null, status: null, due: null, label: null })}>{tl("tasks.taskList.sbrositFiltry")}</button>} />
+          : p.view === "mine" ? <EmptyState type="done" text={tl("tasks.taskList.naSegodnyaUVas")} action={<Link className="btn-ghost" href="?view=open">{tl("tasks.taskList.vseOtkrytye")}</Link>} />
+          : <EmptyState type="first" title={tl("tasks.taskList.zadachPokaNet")} text={tl("tasks.taskList.oniPoyavyatsyaSamiKogda")} action={<button type="button" className="btn-primary min-h-[44px]" onClick={() => document.querySelector<HTMLInputElement>("[data-quickadd]")?.focus()}>{tl("common.common.sozdatZadachu")}</button>} link={<Link href="/settings#rules" className="text-primary">{tl("tasks.taskList.kakieZadachiSozdayutsyaSami")}</Link>} />
       ) : p.mode === "board" ? (
         <Board rows={p.rows} {...rowProps} onMove={moveStatus} />
       ) : p.mode === "people" ? (
         <People rows={p.rows} {...rowProps} onAssign={reassign} />
       ) : (
         <div className="space-y-5">
-          {(p.view === "done" ? [{ key: "none", label: "Закрытые" }] : DUE_GROUPS).map((g) => {
+          {(p.view === "done" ? [{ key: "none", label: tl("common.common.zakrytye") }] : DUE_GROUPS).map((g) => {
             const items = p.view === "done" ? p.rows : p.rows.filter((r) => dueGroup(r.dueAt) === g.key);
             if (!items.length) return null;
             return (
@@ -179,7 +180,7 @@ export function TaskList(p: TaskListProps) {
   );
 }
 
-function FilterSelect({ label, value, options, onChange, placeholder = "все" }: { label: string; value: string | null; options: { value: string; label: string }[]; onChange: (v: string | null) => void; placeholder?: string }) {
+function FilterSelect({ label, value, options, onChange, placeholder = tl("tasks.taskList.vse") }: { label: string; value: string | null; options: { value: string; label: string }[]; onChange: (v: string | null) => void; placeholder?: string }) {
   const cur = options.find((o) => o.value === value);
   return (
     <label className={clsx("inline-flex min-h-[32px] items-center gap-1 rounded-full border px-2.5 text-sm", cur ? "border-primary/40 bg-primary/5" : "border-line")}>
@@ -188,7 +189,7 @@ function FilterSelect({ label, value, options, onChange, placeholder = "все" 
         <option value="">{placeholder}</option>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-      {cur && <button type="button" aria-label={`Убрать фильтр ${label}`} className="text-muted hover:text-ink" onClick={() => onChange(null)}>✕</button>}
+      {cur && <button type="button" aria-label={tl("tasks.taskList.ubratFiltr", { label })} className="text-muted hover:text-ink" onClick={() => onChange(null)}>✕</button>}
     </label>
   );
 }
@@ -207,23 +208,23 @@ function Row({ r, showBizRail, selected, onSelect, onDone, onOpen, openKey, comp
       onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) onOpen(r.number); }}
       className={clsx("group relative flex min-h-[44px] items-center gap-2 bg-white px-2 text-sm outline-none focus-visible:bg-primary/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink max-sm:min-h-[56px]",
         showBizRail && r.business && (r.business === "polar" ? "rail rail-polar" : "rail rail-homestory"), isOpen && "bg-primary/5 ring-2 ring-inset ring-primary", sel && "bg-primary/5")}>
-      <input type="checkbox" checked={sel} onChange={() => onSelect(r.id)} aria-label={`Выбрать T-${r.number}`}
+      <input type="checkbox" checked={sel} onChange={() => onSelect(r.id)} aria-label={tl("tasks.taskList.vybratT", { number: r.number })}
         className={clsx("h-4 w-4 shrink-0", !sel && "opacity-0 group-hover:opacity-100 focus:opacity-100 max-sm:hidden")} />
-      <button type="button" onClick={() => onDone(r)} aria-label={closed ? `Открыть снова T-${r.number}` : `Готово T-${r.number}`}
+      <button type="button" onClick={() => onDone(r)} aria-label={closed ? tl("tasks.taskList.otkrytSnovaT", { number: r.number }) : tl("tasks.taskList.gotovoT", { number: r.number })}
         className={clsx("flex h-5 w-5 shrink-0 items-center justify-center rounded border", r.status === "done" ? "border-ok bg-ok text-white" : "border-stone-3 hover:border-ok")}>
         {r.status === "done" && <Icon name="check" className="h-3.5 w-3.5" />}
       </button>
       <button type="button" onClick={() => onOpen(r.number)} className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left">
         {!compact && <span className="num shrink-0 text-xs text-muted">T-{r.number}</span>}
         <span className={clsx("min-w-0 truncate", closed && "text-muted line-through")} title={`T-${r.number} ${r.title}`}>{r.title}</span>
-        {r.priority === "urgent" && <span className="chip shrink-0 bg-bad/10 text-bad-text">срочно</span>}
-        {r.priority === "high" && <span className="chip shrink-0 bg-warn/15" title="Высокий приоритет">!</span>}
-        {r.reviewState === "requested" && !compact && <span className="chip shrink-0 bg-warn/15">на проверке</span>}
-        {r.kind === "outbox" && !compact && <span className="chip shrink-0 bg-primary/10 text-primary">к отправке</span>}
+        {r.priority === "urgent" && <span className="chip shrink-0 bg-bad/10 text-bad-text">{tl("common.common.srochno")}</span>}
+        {r.priority === "high" && <span className="chip shrink-0 bg-warn/15" title={tl("tasks.taskList.vysokiyPrioritet")}>!</span>}
+        {r.reviewState === "requested" && !compact && <span className="chip shrink-0 bg-warn/15">{tl("tasks.taskList.naProverke")}</span>}
+        {r.kind === "outbox" && !compact && <span className="chip shrink-0 bg-primary/10 text-primary">{tl("tasks.taskList.kOtpravke")}</span>}
       </button>
       {!compact && (
         <span className="hidden shrink-0 items-center gap-2 text-xs text-muted sm:flex">
-          {r.refKey?.startsWith("rule:") && <span title="Создано правилом">⟳</span>}
+          {r.refKey?.startsWith("rule:") && <span title={tl("tasks.taskList.sozdanoPravilom")}>⟳</span>}
           {r.contactName && <span className="max-w-[120px] truncate">{r.contactName}</span>}
           {r.orderNumber && <span>№{r.orderNumber}</span>}
           {r.comments > 0 && <span>💬{r.comments}</span>}
@@ -234,7 +235,7 @@ function Row({ r, showBizRail, selected, onSelect, onDone, onOpen, openKey, comp
         </span>
       )}
       {r.assigneeName && !compact && <span className="hidden shrink-0 sm:inline" title={r.assigneeName}><Avatar name={r.assigneeName} size={22} /></span>}
-      {r.dueAt && <span suppressHydrationWarning className={clsx("shrink-0 text-right text-xs", compact ? "max-w-[84px] truncate" : "w-[104px] max-sm:w-auto", due.overdue && !closed ? "font-semibold text-bad-text" : "text-muted")}>{compact ? due.text.replace("просрочено ", "−") : due.text}</span>}
+      {r.dueAt && <span suppressHydrationWarning className={clsx("shrink-0 text-right text-xs", compact ? "max-w-[84px] truncate" : "w-[104px] max-sm:w-auto", due.overdue && !closed ? "font-semibold text-bad-text" : "text-muted")}>{compact ? (due.overdue ? due.text.replace(/^\S+ /, "−") : due.text) : due.text}</span>}
     </div>
   );
 }
@@ -276,7 +277,7 @@ function Board({ rows, onMove, ...rp }: RowProps & { rows: TaskRowV[]; onMove: (
 
 function People({ rows, onAssign, ...rp }: RowProps & { rows: TaskRowV[]; onAssign: (r: TaskRowV, id: string | null) => void }) {
   const [over, setOver] = useState<string | null>(null);
-  const cols: { id: string | null; name: string }[] = [...rp.people.map((x) => ({ id: x.id, name: x.name })), { id: null, name: "Без исполнителя" }];
+  const cols: { id: string | null; name: string }[] = [...rp.people.map((x) => ({ id: x.id, name: x.name })), { id: null, name: tl("tasks.taskList.bezIspolnitelya2") }];
   const now = new Date();
   const part = (items: TaskRowV[]) => ({
     overdue: items.filter((r) => r.dueAt && new Date(r.dueAt) < now && r.reviewState !== "requested"),
@@ -302,11 +303,11 @@ function People({ rows, onAssign, ...rp }: RowProps & { rows: TaskRowV[]; onAssi
             onDrop={(e) => { e.preventDefault(); setOver(null); const r = rows.find((x) => x.id === e.dataTransfer.getData("text/task")); if (r) onAssign(r, c.id); }}
             className={clsx("min-h-[160px] w-[300px] shrink-0 rounded-xl bg-surface-sunken p-2 max-sm:w-full", over === key && "ring-2 ring-primary")}>
             <h2 className="flex items-center gap-2 px-1 text-sm font-semibold">{c.id ? <Avatar name={c.name} size={24} /> : null}{c.name} <span className="num font-normal text-muted">{items.length}</span></h2>
-            {block("Просрочено", g.overdue, "text-bad-text")}
-            {block("Сегодня", g.today)}
-            {block("Ждёт проверки", g.review)}
-            {block("Дальше", g.later)}
-            {!items.length && <p className="px-1 pt-3 text-caption text-muted">Перетащите задачу сюда, чтобы назначить.</p>}
+            {block(tl("tasks.common.prosrocheno"), g.overdue, "text-bad-text")}
+            {block(tl("common.common.segodnya"), g.today)}
+            {block(tl("tasks.common.zhdetProverki"), g.review)}
+            {block(tl("tasks.taskList.dalshe"), g.later)}
+            {!items.length && <p className="px-1 pt-3 text-caption text-muted">{tl("tasks.taskList.peretaschiteZadachuSyudaChtoby")}</p>}
           </section>
         );
       })}
@@ -324,33 +325,33 @@ function BulkBar({ ids, people, isManager, onClear, labels }: { ids: string[]; p
     try {
       const r = await taskApi<{ done: number; failed: { id: string; error: string }[]; before: unknown[] }>("/api/tasks/bulk", "POST", { ids, op });
       router.refresh(); onClear();
-      toast.undo(`${text}: ${r.done}${r.failed.length ? ` · не изменено ${r.failed.length} (${r.failed[0].error})` : ""}`, async () => {
+      toast.undo(tl("tasks.taskList.t2", { text, done: r.done, length: r.failed.length ? tl("tasks.taskList.neIzmeneno", { length: r.failed.length, error: r.failed[0].error }) : "" }), async () => {
         await taskApi("/api/tasks/bulk", "POST", { restore: r.before }); router.refresh();
       });
-    } catch (e) { toast.show({ text: errorMessage(e, "Не удалось изменить задачи"), tone: "bad" }); } finally { setBusy(false); }
+    } catch (e) { toast.show({ text: errorMessage(e, tl("tasks.taskList.neUdalosIzmenitZadachi")), tone: "bad" }); } finally { setBusy(false); }
   };
   const inDays = (n: number) => { const d = new Date(Date.now() + n * 86400_000); d.setHours(18, 0, 0, 0); return d.toISOString(); };
   const sel = "min-h-[36px] rounded-lg bg-white/10 px-2 text-sm text-white outline-none focus-visible:ring-2 focus-visible:ring-white [&>option]:text-ink";
   return (
-    <div role="toolbar" aria-label="Массовые действия" className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] z-fab mx-auto flex max-w-3xl flex-wrap items-center gap-2 rounded-2xl bg-ink px-3 py-2 text-sm text-white shadow-pop lg:bottom-6">
-      <span className="font-semibold">Выбрано {ids.length}</span>
-      <select disabled={busy} className={sel} value="" aria-label="Исполнитель" onChange={(e) => { const v = e.target.value; if (v) void run({ assigneeId: v === "none" ? null : v }, "Исполнитель изменён"); }}>
-        <option value="">Исполнитель ▾</option>{people.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}<option value="none">Без исполнителя</option>
+    <div role="toolbar" aria-label={tl("tasks.taskList.massovyeDeystviya")} className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] z-fab mx-auto flex max-w-3xl flex-wrap items-center gap-2 rounded-2xl bg-ink px-3 py-2 text-sm text-white shadow-pop lg:bottom-6">
+      <span className="font-semibold">{tl("tasks.taskList.vybrano", { length: ids.length })}</span>
+      <select disabled={busy} className={sel} value="" aria-label={tl("common.common.ispolnitel")} onChange={(e) => { const v = e.target.value; if (v) void run({ assigneeId: v === "none" ? null : v }, tl("tasks.taskList.ispolnitelIzmenen")); }}>
+        <option value="">{tl("tasks.taskList.ispolnitel")}</option>{people.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}<option value="none">{tl("tasks.taskList.bezIspolnitelya2")}</option>
       </select>
-      <select disabled={busy} className={sel} value="" aria-label="Срок" onChange={(e) => { const v = e.target.value; if (v) void run({ dueAt: v === "none" ? null : inDays(Number(v)) }, "Срок изменён"); }}>
-        <option value="">Срок ▾</option><option value="0">Сегодня</option><option value="1">Завтра</option><option value="7">Через неделю</option><option value="none">Без срока</option>
+      <select disabled={busy} className={sel} value="" aria-label={tl("common.common.srok")} onChange={(e) => { const v = e.target.value; if (v) void run({ dueAt: v === "none" ? null : inDays(Number(v)) }, tl("tasks.taskList.srokIzmenen")); }}>
+        <option value="">{tl("tasks.taskList.srok2")}</option><option value="0">{tl("common.common.segodnya")}</option><option value="1">{tl("tasks.common.zavtra")}</option><option value="7">{tl("tasks.taskList.cherezNedelyu")}</option><option value="none">{tl("tasks.common.bezSroka")}</option>
       </select>
-      <select disabled={busy} className={sel} value="" aria-label="Статус" onChange={(e) => { const v = e.target.value; if (v) void run({ status: v }, `Статус: ${statusLabel(v)}`); }}>
-        <option value="">Статус ▾</option>{STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      <select disabled={busy} className={sel} value="" aria-label={tl("tasks.common.status")} onChange={(e) => { const v = e.target.value; if (v) void run({ status: v }, tl("tasks.taskList.status", { v: statusLabel(v) })); }}>
+        <option value="">{tl("tasks.taskList.status2")}</option>{STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-      <select disabled={busy} className={sel} value="" aria-label="Ещё" onChange={(e) => {
+      <select disabled={busy} className={sel} value="" aria-label={tl("tasks.taskList.esche")} onChange={(e) => {
         const v = e.target.value;
-        if (v === "archive") void run({ archive: true }, "В архиве");
-        else if (v === "label") { const l = prompt("Метка:", labels[0] ?? ""); if (l?.trim()) void run({ addLabel: l.trim() }, `Метка «${l.trim()}»`); }
+        if (v === "archive") void run({ archive: true }, tl("tasks.common.vArhive"));
+        else if (v === "label") { const l = prompt(tl("tasks.taskList.metka2"), labels[0] ?? ""); if (l?.trim()) void run({ addLabel: l.trim() }, tl("tasks.taskList.metka3", { l: l.trim() })); }
       }}>
-        <option value="">⋯</option><option value="label">Добавить метку</option>{isManager && <option value="archive">В архив</option>}
+        <option value="">⋯</option><option value="label">{tl("tasks.taskList.dobavitMetku")}</option>{isManager && <option value="archive">{tl("tasks.common.vArhiv")}</option>}
       </select>
-      <button type="button" className="ml-auto min-h-[36px] px-2" onClick={onClear} aria-label="Снять выбор">✕</button>
+      <button type="button" className="ml-auto min-h-[36px] px-2" onClick={onClear} aria-label={tl("tasks.taskList.snyatVybor")}>✕</button>
     </div>
   );
 }
@@ -361,11 +362,11 @@ export function TaskSheet({ id, people, isManager, onClose, onPrev, onNext }: { 
   const t = data?.task;
   return (
     <Sheet open={!!id} onClose={onClose} onPrev={onPrev} onNext={onNext}
-      title={t ? <span><Link href="/tasks" className="text-muted hover:text-ink">Задачи</Link> <span className="text-muted">/</span> T-{t.number}</span> : "Задача"}
+      title={t ? <span><Link href="/tasks" className="text-muted hover:text-ink">{tl("common.common.zadachi")}</Link> <span className="text-muted">/</span> T-{t.number}</span> : tl("common.common.zadacha")}
       expandHref={t ? `/tasks/${t.number}` : undefined}
       actions={data ? <TaskMenu data={data} reload={reload} isManager={isManager} /> : null}
 >
-      {error ? <EmptyState type="error" text={error} action={<button className="btn-ghost" onClick={() => void reload()}>Повторить</button>} bare />
+      {error ? <EmptyState type="error" text={error} action={<button className="btn-ghost" onClick={() => void reload()}>{tl("common.common.povtorit")}</button>} bare />
         : !data ? <EmptyState type="loading" rows={6} bare />
         : <TaskCardBody data={data} people={people} reload={reload} isManager={isManager} />}
     </Sheet>

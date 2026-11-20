@@ -6,6 +6,7 @@ import { polarConfig } from "@/lib/crm/bookings";
 import { usablePasses } from "@/lib/crm/passes";
 import { rigaLocalToIso } from "@/components/ui/datetime";
 import { BookingForm } from "@/components/bookings/booking-form";
+import { t } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,7 @@ export default async function NewBooking({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   const scope = await getScope();
   if (scope === "homestory") return (
-    <div className="mx-auto max-w-xl py-16 text-center"><h1 className="h1">Записи есть только в Polar</h1><p className="sub mt-2">Переключите направление на Polar или «Все».</p></div>
+    <div className="mx-auto max-w-xl py-16 text-center"><h1 className="h1">{t("bookings.common.zapisiEstTolkoV")}</h1><p className="sub mt-2">{t("bookings.common.pereklyuchiteNapravlenieNaPolar")}</p></div>
   );
   const cfg = await polarConfig();
   let contact = null;
@@ -24,7 +25,7 @@ export default async function NewBooking({ searchParams }: { searchParams: Promi
   const startsAt = sp.d && /^\d{4}-\d{2}-\d{2}$/.test(sp.d) ? rigaLocalToIso(`${sp.d}T${sp.time && /^\d{2}:\d{2}$/.test(sp.time) ? sp.time : "12:00"}`) : null;
   return (
     <div className="page-form">
-      <PageHeader title="Новая запись" back={{ href: "/bookings", label: "Записи" }} />
+      <PageHeader title={t("bookings.new.novayaZapis")} back={{ href: "/bookings", label: t("common.common.zapisi") }} />
       <div className="card p-4 sm:p-5">
         <BookingForm aboveNav services={cfg.services} resources={cfg.resources} hoursConfirmed={cfg.hoursConfirmed} initial={{ contact, startsAt, resourceKey: sp.resource ?? null }} />
       </div>

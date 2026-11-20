@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { format, tr, lookup, plural, normalizeLocale } from "@/i18n/core";
 import { t, currentLocale, intlLocale } from "@/i18n";
 import { withLocale } from "@/i18n/server";
+import { MESSAGES } from "@/i18n/messages";
 import { verbsFor } from "@/lib/approvals/verbs";
 import { burning } from "@/lib/today/burning";
 import { NAV_GROUPS } from "@/components/nav-config";
@@ -33,7 +34,12 @@ describe("format", () => {
 describe("запасной язык", () => {
   it("нет LV — берётся RU, нет и RU — сам ключ (видно в тесте), язык приводится к ru|lv", () => {
     expect(tr("lv", "today.ownerView.zhdutOtveta")).toBe("Gaida atbildi");
-    expect(lookup("lv", "today.todayFeed.batchTip")).toBe(lookup("ru", "today.todayFeed.batchTip"));
+    // перевод есть у всех ключей (тест lv-coverage), поэтому запасной язык проверяем, временно убрав одну LV-строку
+    const key = "today.todayFeed.batchTip";
+    const saved = MESSAGES.lv[key];
+    delete MESSAGES.lv[key];
+    try { expect(lookup("lv", key)).toBe(lookup("ru", key)); expect(tr("lv", key)).toBe(MESSAGES.ru[key]); } finally { MESSAGES.lv[key] = saved; }
+    expect(lookup("lv", key)).toBe(saved);
     expect(tr("lv", "no.such.key")).toBe("no.such.key");
     expect(normalizeLocale("lv-LV")).toBe("lv");
     expect(normalizeLocale("en")).toBe("ru");

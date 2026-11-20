@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-export const SECTIONS = ["common", "nav", "shell", "today", "decisions", "autopilot", "bot"];
+export const SECTIONS = ["common", "nav", "shell", "today", "decisions", "autopilot", "bot", "clients", "orders", "tasks", "bookings"];
 export const CY = /[А-Яа-яЁё]/;
 
 const readJson = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
@@ -30,7 +30,8 @@ export function loadMessages(root = ROOT) {
 /** Имена `{param}` в строке, включая вложенные в plural. Для сравнения RU и LV. */
 export function placeholders(msg) {
   const names = new Set();
-  const re = /(?<!\\)\{\s*([A-Za-z_]\w*)\s*(?:,|\})/g;
+  // Ветка склонения `one{слово}` — не параметр: категории (zero, one, two, few, many, other, =N) пропускаем.
+  const re = /(?<!\\)(?<!(?:\b(?:zero|one|two|few|many|other)|=\d+))\{\s*([A-Za-z_]\w*)\s*(?:,|\})/g;
   let m;
   while ((m = re.exec(msg))) names.add(m[1]);
   return [...names].sort();

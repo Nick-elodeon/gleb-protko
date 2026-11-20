@@ -12,6 +12,7 @@ import { PageHeader, Empty } from "@/components/ui";
 import { QuoteEditor, type QuoteView } from "@/components/quote/quote-editor";
 import { CreateQuoteButton } from "@/components/quote/create-quote-button";
 import { QuoteLinksBlock } from "@/components/client-links/cards";
+import { t } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -31,7 +32,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   if (!seesMoney(session)) notFound();
   const canEdit = session?.role === "owner" || session?.role === "manager";
   const q = (v && UUID.test(v) ? quotes.find((x) => x.id === v) : undefined) ?? quotes[0];
-  const back = { href: `/orders/${id}`, label: `Заказ №${o.number}` };
+  const back = { href: `/orders/${id}`, label: t("common.common.zakaz", { number: o.number }) };
   if (!q && canEdit && o.kind === "sewing") { // одна кнопка вместо двух: черновик создаётся сразу, строки берутся из позиций замера
     let ok = false;
     try { await createQuote(id, { id: session?.userId, name: session?.name }); ok = true; } catch (e) { console.error("[quote:auto-create]", e); }
@@ -39,28 +40,28 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   }
   if (!q) return (
     <div className="mx-auto max-w-2xl">
-      <PageHeader back={back} title={`КП к заказу №${o.number}`} />
-      <Empty title="КП ещё нет" text={o.items.length ? "Строки КП заполнятся из результата замера, цены можно ввести или выбрать из каталога." : "Добавьте строки вручную или сначала внесите позиции замера в заказе."}
+      <PageHeader back={back} title={t("orders.quote.kpKZakazu", { number: o.number })} />
+      <Empty title={t("orders.quote.kpEscheNet")} text={o.items.length ? t("orders.quote.strokiKpZapolnyatsyaIz") : t("orders.quote.dobavteStrokiVruchnuyuIli")}
         action={canEdit ? <CreateQuoteButton orderId={id} /> : undefined} />
     </div>
   );
   const catalog = (await db().select().from(schema.priceItems).where(and(eq(schema.priceItems.business, "homestory"), eq(schema.priceItems.active, true))))
     .sort((a, b) => a.group.localeCompare(b.group) || a.sort - b.sort || a.name.localeCompare(b.name))
     .map((c) => ({ id: c.id, name: c.name, unit: c.unit, price: toCents(c.price) / 100, group: c.group }));
-  const missing = [!company.name && "название компании", !company.regNo && "рег. номер", !company.address && "адрес", !company.phone && !company.email && "телефон или почта", company.showBank && !company.iban && "IBAN"].filter(Boolean) as string[];
+  const missing = [!company.name && t("orders.quote.nazvanieKompanii"), !company.regNo && t("orders.quote.regNomer"), !company.address && t("orders.quote.adres"), !company.phone && !company.email && t("orders.quote.telefonIliPochta"), company.showBank && !company.iban && "IBAN"].filter(Boolean) as string[];
   const view: QuoteView = {
     id: q.id, number: q.number, version: q.version, status: q.status, token: q.token, revokedAt: q.revokedAt?.toISOString() ?? null, sentAt: q.sentAt?.toISOString() ?? null,
     lines: q.lines, discountPercent: Number(q.discountPercent), discountLabel: q.discountLabel, prepayPercent: Number(q.prepayPercent), terms: q.terms, language: q.language, validUntil: q.validUntil,
   };
   return (
     <div className="page-wide">
-      <PageHeader back={back} title={`КП №${q.number}`} sub={`${contact?.name ?? "Клиент не найден"}, заказ №${o.number}`}
-        actions={session && q.status !== "draft" && can(session, "finance.write", { business: "homestory", type: "invoice" }) ? <CreateInvoiceButton from="quote" id={q.id} label="Выставить счёт по КП" /> : undefined} />
+      <PageHeader back={back} title={t("orders.common.kp", { number: q.number })} sub={t("orders.quote.zakaz", { name: contact?.name ?? t("orders.common.klientNeNayden"), number: o.number })}
+        actions={session && q.status !== "draft" && can(session, "finance.write", { business: "homestory", type: "invoice" }) ? <CreateInvoiceButton from="quote" id={q.id} label={t("orders.quote.vystavitSchetPoKp")} /> : undefined} />
       <QuoteEditor key={q.id} quote={view} order={{ id, number: o.number, stage: o.stage, name: contact?.name ?? "", phone: contact?.phone ?? null }}
         versions={quotes.map((x) => ({ id: x.id, number: x.number, status: x.status }))} catalog={catalog} vat={vat} presets={presets} calc={calc} texts={texts}
         companyMissing={missing} companyBlocking={!company.name.trim() || (!company.phone.trim() && !company.email.trim())} urlIsLocal={appUrlIsLocal()} prepayDefaultPercent={prepayDefault}
         linksSlot={q.status === "draft" ? undefined : <QuoteLinksBlock quote={q} name={contact?.name ?? null} phone={contact?.phone ?? null} canEdit={canEdit} />} />
-      {!canEdit && <p className="mt-4 text-sm text-muted">У вас права только на просмотр: изменять КП может редактор или владелец.</p>}
+      {!canEdit && <p className="mt-4 text-sm text-muted">{t("orders.quote.uVasPravaTolko")}</p>}
     </div>
   );
 }

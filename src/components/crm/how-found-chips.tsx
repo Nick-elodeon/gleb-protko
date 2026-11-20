@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import clsx from "clsx";
 import { api, errorMessage } from "@/lib/api-client";
+import { t } from "@/i18n";
 
 type State = { source: string | null; chips: { key: string; label: string }[] };
 
@@ -22,9 +23,9 @@ export function HowFoundChips({ entityType, entityId, readOnly = false }: { enti
     try { setSt(await api<State>("/api/how-found", { method: "PUT", body: { entityType, entityId, source: st.source === key ? null : key } })); }
     catch (e) { setErr(errorMessage(e)); } finally { setBusy(false); }
   }
-  if (!st) return err ? <p role="alert" className="text-sm text-bad-text">{err}</p> : <p className="text-sm text-muted">Загрузка…</p>;
+  if (!st) return err ? <p role="alert" className="text-sm text-bad-text">{err}</p> : <p className="text-sm text-muted">{t("common.common.zagruzka")}</p>;
   return (
-    <div role="group" aria-label="Откуда узнали?" className="space-y-1.5">
+    <div role="group" aria-label={t("common.common.otkudaUznali")} className="space-y-1.5">
       <div className="flex flex-wrap gap-1.5">
         {st.chips.map((c) => {
           const on = st.source === c.key;

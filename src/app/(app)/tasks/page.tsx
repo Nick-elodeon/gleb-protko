@@ -11,6 +11,7 @@ import { TaskList } from "@/components/tasks/task-list";
 import { CameraSlot } from "@/components/activity";
 import { teamUsers, taskScope } from "@/app/api/tasks/_lib";
 import type { TaskRowV } from "@/components/tasks/types";
+import { t } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -52,8 +53,8 @@ export default async function Tasks({ searchParams }: { searchParams: Promise<SP
   }));
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader title="Задачи" sub="Мои, поставленные мной и по людям. Постановка строкой: «Позвонить завтра 15:00 @Анна»."
-        actions={s.role !== "staff" ? <a href="/settings/templates" className="btn-ghost min-h-[40px] text-sm">Шаблоны задач</a> : undefined} />
+      <PageHeader title={t("common.common.zadachi")} sub={t("tasks.tasks.moiPostavlennyeMnoyI")}
+        actions={s.role !== "staff" ? <a href="/settings/templates" className="btn-ghost min-h-[40px] text-sm">{t("tasks.tasks.shablonyZadach")}</a> : undefined} />
       <TaskList rows={ser} total={list.total} people={people.map((p) => ({ id: p.id, name: p.name, job: p.job, role: p.role }))} meId={s.userId}
         view={view} mode={mode} isManager={s.role === "owner" || s.role === "manager"} showBizRail={scope === "all"}
         labels={labelRows.map((x) => x.l)} />

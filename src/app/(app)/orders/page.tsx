@@ -12,6 +12,7 @@ import { fmtDateTime } from "@/components/ui/datetime";
 import { PageHeader, Tabs, Icon, Pill, Empty } from "@/components/ui";
 import { OrdersBoard } from "@/components/orders/orders-board";
 import type { BoardCard } from "@/components/crm/board";
+import { t as tl } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -25,8 +26,8 @@ export default async function Orders({ searchParams }: { searchParams: Promise<S
   const money = seesMoney(session);
   if (scope === "polar") return (
     <div className="mx-auto max-w-xl py-16 text-center">
-      <h1 className="h1">Заказы есть только в HomeStory</h1>
-      <p className="sub mt-2">Сейчас выбрано направление Polar. Переключитесь на HomeStory или «Все» в меню слева.</p>
+      <h1 className="h1">{tl("orders.orders.zakazyEstTolkoV")}</h1>
+      <p className="sub mt-2">{tl("orders.orders.seychasVybranoNapravleniePolar")}</p>
     </div>
   );
   const kind = sp.kind === "cleaning" || sp.kind === "sewing" ? sp.kind : undefined;
@@ -39,24 +40,24 @@ export default async function Orders({ searchParams }: { searchParams: Promise<S
   const now = Date.now();
   const active = archive ? "?archive=1" : week ? "?week=1" : kind ? `?kind=${kind}` : "/orders";
   const tabs = (
-    <Tabs active={active} items={[{ href: "/orders", label: "Все заказы" }, { href: "?kind=cleaning", label: "Химчистка" }, { href: "?kind=sewing", label: "Пошив" }, { href: "?week=1", label: "На этой неделе" }, { href: "?archive=1", label: "Архив" }]} />
+    <Tabs active={active} items={[{ href: "/orders", label: tl("orders.orders.vseZakazy") }, { href: "?kind=cleaning", label: tl("orders.orders.himchistka") }, { href: "?kind=sewing", label: tl("orders.orders.poshiv") }, { href: "?week=1", label: tl("orders.orders.naEtoyNedele") }, { href: "?archive=1", label: tl("orders.orders.arhiv") }]} />
   );
   const header = (sub: string) => (
-    <PageHeader title="Заказы HomeStory" sub={sub}
-      actions={<><Link href="/orders/day" className="btn-ghost"><Icon name="calendar" className="h-4 w-4" />Лист на день</Link><Link href="/orders/new" className="btn-primary"><Icon name="plus" className="h-4 w-4" />Заказ</Link></>} />
+    <PageHeader title={tl("common.common.zakazyHomestory")} sub={sub}
+      actions={<><Link href="/orders/day" className="btn-ghost"><Icon name="calendar" className="h-4 w-4" />{tl("common.common.listNaDen")}</Link><Link href="/orders/new" className="btn-primary"><Icon name="plus" className="h-4 w-4" />{tl("orders.orders.zakaz")}</Link></>} />
   );
 
   if (archive) {
     const list = rows.sort((a, b) => (b.o.completedAt ?? b.o.stageChangedAt).getTime() - (a.o.completedAt ?? a.o.stageChangedAt).getTime());
     return (
       <div>
-        {header(`Архив: ${list.length}`)}
+        {header(tl("orders.orders.arhiv2", { length: list.length }))}
         {tabs}
-        {list.length === 0 ? <Empty title="Архив пуст" text="Сюда попадают закрытые и отменённые заказы." /> : (
+        {list.length === 0 ? <Empty title={tl("orders.orders.arhivPust")} text={tl("orders.orders.syudaPopadayutZakrytyeI")} /> : (
           <ul className="card divide-y divide-line">
             {list.map(({ o: x, name }) => (
               <li key={x.id}><Link href={`/orders/${x.id}`} className="row-link">
-                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">№{x.number} {name ?? "Клиент удалён"}</span><span className="block truncate text-xs text-muted">{ORDER_KIND_LABEL[x.kind]} · {fmtDateTime(x.completedAt ?? x.stageChangedAt, { year: true })}</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">№{x.number} {name ?? tl("orders.common.klientUdalen")}</span><span className="block truncate text-xs text-muted">{ORDER_KIND_LABEL[x.kind]} · {fmtDateTime(x.completedAt ?? x.stageChangedAt, { year: true })}</span></span>
                 <Pill tone={x.stage === "done" ? "ok" : "bad"}>{ORDER_STAGE_LABEL[x.stage]}</Pill>
                 {money && <span className="num w-24 text-right text-sm font-semibold">{fmtMoney(toCents(x.total))}</span>}
               </Link></li>
@@ -77,23 +78,23 @@ export default async function Orders({ searchParams }: { searchParams: Promise<S
       const st = ORDER_STAGES.find((s) => s.key === x.stage);
       const days = Math.floor((now - x.stageChangedAt.getTime()) / 86_400_000);
       const debt = toCents(x.total) - toCents(x.paid);
-      return { id: x.id, title: `№${x.number} ${name ?? "Клиент удалён"}`, sub: `${ORDER_KIND_LABEL[x.kind]}, ${x.address || "адрес не указан"}`, value: money ? toCents(x.total) / 100 : 0, days,
+      return { id: x.id, title: tl("orders.orders.t", { number: x.number, name: name ?? tl("orders.common.klientUdalen") }), sub: tl("orders.orders.t2", { orderkindlabel: ORDER_KIND_LABEL[x.kind], address: x.address || tl("orders.orders.adresNeUkazan") }), value: money ? toCents(x.total) / 100 : 0, days,
         late: !!st?.slaDays && x.stage !== "done" && days > st.slaDays * 1.5, stage: x.stage, href: `/orders/${x.id}`, biz: "homestory" as const,
-        flag: !money || x.stage === "done" || debt <= 0 ? undefined : x.stage === "delivery" || x.stage === "ready" ? `долг ${fmtMoney(debt)}` : undefined };
+        flag: !money || x.stage === "done" || debt <= 0 ? undefined : x.stage === "delivery" || x.stage === "ready" ? tl("orders.common.dolg", { debt: fmtMoney(debt) }) : undefined };
     });
   const mine = new Set(rows.map((r) => `/orders/${r.o.id}`));
   const today = (await agenda(["homestory"])).filter((a) => a.kind !== "task" && (session.role !== "staff" || mine.has(a.href)));
   return (
     <div>
-      {header(`${cards.filter((c) => c.stage !== "done").length} в работе${week ? " на этой неделе" : ""}`)}
+      {header(tl("orders.orders.vRabote", { length: cards.filter((c) => c.stage !== "done").length, week: week ? tl("orders.orders.naEtoyNedele2") : "" }))}
       {today.length > 0 && (
         <div className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-home/20 bg-home-soft px-4 py-3 text-sm">
-          <span className="font-semibold text-home">Сегодня</span>
+          <span className="font-semibold text-home">{tl("common.common.segodnya")}</span>
           {today.map((t, i) => <Link key={i} href={t.href} className="hover:underline"><span className="num font-semibold">{hm(t.at)}</span> {t.title}</Link>)}
         </div>
       )}
       {tabs}
-      {week && cards.length === 0 ? <Empty title="На этой неделе ничего не запланировано" text="Здесь заказы, у которых замер, забор, готовность или доставка выпадают на ближайшие 7 дней." /> : <OrdersBoard columns={stages.map((s) => ({ key: s.key, label: s.label }))} cards={cards} />}
+      {week && cards.length === 0 ? <Empty title={tl("orders.orders.naEtoyNedeleNichego")} text={tl("orders.orders.zdesZakazyUKotoryh")} /> : <OrdersBoard columns={stages.map((s) => ({ key: s.key, label: s.label }))} cards={cards} />}
     </div>
   );
 }

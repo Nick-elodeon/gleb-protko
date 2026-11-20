@@ -10,6 +10,7 @@ import { NextStep, type NextStepAction } from "@/components/entity";
 import type { OrderStep } from "@/lib/orders/next-step";
 import { applySewingTemplate, createOrderTask, setOrderTaskDone } from "@/app/(app)/orders/[id]/actions";
 import { useOrderStage } from "./order-actions";
+import { t as tl, intlLocale } from "@/i18n";
 
 type StageRef = { key: string; label: string };
 
@@ -22,10 +23,10 @@ export function OrderNextStep({ orderId, step, stages, current, inboxHref, canEd
   const { go, ui } = useOrderStage(orderId, current);
   const stage = (key: string) => stages.find((s) => s.key === key) ?? { key, label: key };
   const patch = async (body: Record<string, unknown>, ok: string) => { try { await api(`/api/orders/${orderId}`, { method: "PATCH", body }); toast.ok(ok); router.refresh(); } catch (e) { toast.error(e); } };
-  const pay: NextStepAction = { label: "Принять оплату", href: "?tab=payment&pay=1" };
-  const task: NextStepAction = { label: "Задача по заказу", onClick: () => { document.getElementById("order-task")?.scrollIntoView({ behavior: "smooth", block: "center" }); document.querySelector<HTMLInputElement>("#order-task input")?.focus(); } };
-  const write: NextStepAction = { label: "Написать клиенту", href: inboxHref };
-  const quote: NextStepAction = { label: "Открыть КП", href: `/orders/${orderId}/quote` };
+  const pay: NextStepAction = { label: tl("orders.common.prinyatOplatu"), href: "?tab=payment&pay=1" };
+  const task: NextStepAction = { label: tl("orders.orderCard.zadachaPoZakazu"), onClick: () => { document.getElementById("order-task")?.scrollIntoView({ behavior: "smooth", block: "center" }); document.querySelector<HTMLInputElement>("#order-task input")?.focus(); } };
+  const write: NextStepAction = { label: tl("common.common.napisatKlientu"), href: inboxHref };
+  const quote: NextStepAction = { label: tl("orders.common.otkrytKp"), href: `/orders/${orderId}/quote` };
   const map: Record<OrderStep["key"], NextStepAction> = {
     record_measure: { label: step.label, href: "?tab=measure" },
     build_quote: { label: step.label, onClick: async () => { try { await api("/api/quotes", { method: "POST", body: { orderId } }); router.push(`/orders/${orderId}/quote`); } catch (e) { toast.error(e); } } },
@@ -34,8 +35,8 @@ export function OrderNextStep({ orderId, step, stages, current, inboxHref, canEd
     quote_waiting: { label: step.label, href: inboxHref },
     remind_quote: { label: step.label, href: inboxHref },
     request_prepay: { label: step.label, href: inboxHref },
-    mark_fabric_ordered: { label: step.label, onClick: () => patch({ fabricStatus: "ordered" }, "Ткань: заказана") },
-    mark_fabric_arrived: { label: step.label, onClick: () => patch({ fabricStatus: "arrived" }, "Ткань: пришла") },
+    mark_fabric_ordered: { label: step.label, onClick: () => patch({ fabricStatus: "ordered" }, tl("orders.orderCard.tkanZakazana")) },
+    mark_fabric_arrived: { label: step.label, onClick: () => patch({ fabricStatus: "arrived" }, tl("orders.orderCard.tkanPrishla")) },
     to_sewing: { label: step.label, onClick: () => go(stage("in_work")) },
     mark_ready: { label: step.label, onClick: () => go(stage("ready")) },
     arrange_delivery: { label: step.label, onClick: () => go(stage("delivery")) },
@@ -66,24 +67,24 @@ export function OrderProps({ orderId, kind, users, fabric, canEdit, o }: {
   const save = async (body: Record<string, unknown>) => { await api(`/api/orders/${orderId}`, { method: "PATCH", body }); router.refresh(); };
   const opts = users.map((u) => ({ value: u.id, label: u.name }));
   const lock = !canEdit;
-  const why = "Править может менеджер или владелец";
+  const why = tl("orders.orderCard.pravitMozhetMenedzherIli");
   return (
-    <PropertyList title="Свойства">
-      <PropertyRow kind="user" label="Ответственный" value={o.assigneeId} options={opts} clearable locked={lock} lockedReason={why} onSave={(v) => save({ assigneeId: v })} />
-      <PropertyRow kind="datetime" label="Срок готовности" value={o.dueAt} locked={lock} lockedReason={why} onSave={(v) => save({ dueAt: v })} />
+    <PropertyList title={tl("common.common.svoystva")}>
+      <PropertyRow kind="user" label={tl("common.common.otvetstvennyy")} value={o.assigneeId} options={opts} clearable locked={lock} lockedReason={why} onSave={(v) => save({ assigneeId: v })} />
+      <PropertyRow kind="datetime" label={tl("orders.common.srokGotovnosti")} value={o.dueAt} locked={lock} lockedReason={why} onSave={(v) => save({ dueAt: v })} />
       {kind === "sewing"
-        ? <PropertyRow kind="datetime" label="Замер" value={o.measureAt} locked={lock} lockedReason={why} onSave={(v) => save({ measureAt: v })} />
-        : <PropertyRow kind="datetime" label="Забор" value={o.pickupAt} locked={lock} lockedReason={why} onSave={(v) => save({ pickupAt: v })} />}
-      <PropertyRow kind="datetime" label="Доставка, монтаж" value={o.deliveryAt} locked={lock} lockedReason={why} onSave={(v) => save({ deliveryAt: v })} />
-      {kind === "sewing" && <PropertyRow kind="select" label="Ткань" value={o.fabricStatus} options={fabric.map((f) => ({ value: f.key, label: f.label, tone: f.key === "arrived" || f.key === "cut" ? "done" : f.key === "ordered" ? "waiting" : "neutral" }))} clearable locked={lock} lockedReason={why} onSave={(v) => save({ fabricStatus: v })} />}
-      <PropertyRow label="Адрес" value={o.address || null} locked={lock} lockedReason={why} onSave={(v) => save({ address: v ?? "" })} />
+        ? <PropertyRow kind="datetime" label={tl("common.common.zamer")} value={o.measureAt} locked={lock} lockedReason={why} onSave={(v) => save({ measureAt: v })} />
+        : <PropertyRow kind="datetime" label={tl("orders.common.zabor")} value={o.pickupAt} locked={lock} lockedReason={why} onSave={(v) => save({ pickupAt: v })} />}
+      <PropertyRow kind="datetime" label={tl("orders.orderCard.dostavkaMontazh")} value={o.deliveryAt} locked={lock} lockedReason={why} onSave={(v) => save({ deliveryAt: v })} />
+      {kind === "sewing" && <PropertyRow kind="select" label={tl("orders.common.tkan")} value={o.fabricStatus} options={fabric.map((f) => ({ value: f.key, label: f.label, tone: f.key === "arrived" || f.key === "cut" ? "done" : f.key === "ordered" ? "waiting" : "neutral" }))} clearable locked={lock} lockedReason={why} onSave={(v) => save({ fabricStatus: v })} />}
+      <PropertyRow label={tl("common.common.adres")} value={o.address || null} locked={lock} lockedReason={why} onSave={(v) => save({ address: v ?? "" })} />
     </PropertyList>
   );
 }
 
 export type OrderTaskRow = { id: string; title: string; done: boolean; dueAt: string | null; assignee: string | null; parentId: string | null; overdue: boolean };
 
-const dueText = (iso: string | null) => (iso ? new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Riga", day: "numeric", month: "short" }).format(new Date(iso)) : null);
+const dueText = (iso: string | null) => (iso ? new Intl.DateTimeFormat(intlLocale(), { timeZone: "Europe/Riga", day: "numeric", month: "short" }).format(new Date(iso)) : null);
 
 /** Строка задачи: чекбокс «готово», срок, исполнитель. */
 function TaskLine({ orderId, t, sub }: { orderId: string; t: OrderTaskRow; sub?: boolean }) {
@@ -93,7 +94,7 @@ function TaskLine({ orderId, t, sub }: { orderId: string; t: OrderTaskRow; sub?:
   const [done, setDone] = useState(t.done); // оптимистично: галочка сразу, при ошибке возвращается
   return (
     <li className={clsx("flex min-h-[44px] items-center gap-3 px-3 py-1.5 text-sm", sub && "pl-8")}>
-      <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={done} disabled={busy} aria-label={`${t.title}: готово`}
+      <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={done} disabled={busy} aria-label={tl("orders.orderCard.gotovo", { title: t.title })}
         onChange={async (e) => {
           const v = e.target.checked; setDone(v); setBusy(true);
           const r = await setOrderTaskDone(orderId, t.id, v); setBusy(false);
@@ -116,7 +117,7 @@ export function ProductionTasks({ orderId, tasks, canEdit, sewing }: { orderId: 
   const hasSewing = tasks.some((t) => t.title.startsWith("Пошив: полный цикл"));
   return (
     <div>
-      {roots.length === 0 ? <p className="px-3 py-3 text-sm text-muted">Задач по заказу пока нет.</p> : (
+      {roots.length === 0 ? <p className="px-3 py-3 text-sm text-muted">{tl("orders.orderCard.zadachPoZakazuPoka")}</p> : (
         <ul className="divide-y divide-line">
           {roots.map((r) => (
             <li key={r.id}>
@@ -129,8 +130,8 @@ export function ProductionTasks({ orderId, tasks, canEdit, sewing }: { orderId: 
         <div className="border-t border-line p-3">
           <button type="button" className="btn-ghost min-h-[44px]" disabled={busy} onClick={async () => {
             setBusy(true); const r = await applySewingTemplate(orderId); setBusy(false);
-            if (!r.ok) toast.show({ text: r.error, tone: "bad" }); else { toast.ok(r.message ?? "Готово"); router.refresh(); }
-          }}>{busy ? "Создаю…" : "Создать этапы пошива: раскрой · пошив · ОТК · упаковка"}</button>
+            if (!r.ok) toast.show({ text: r.error, tone: "bad" }); else { toast.ok(r.message ?? tl("common.common.gotovo")); router.refresh(); }
+          }}>{busy ? tl("common.common.sozdayu") : tl("orders.orderCard.sozdatEtapyPoshivaRaskroy")}</button>
         </div>
       )}
     </div>
@@ -155,16 +156,16 @@ export function OrderTaskForm({ orderId, users, me }: { orderId: string; users: 
       const r = await createOrderTask(orderId, { title, assigneeId: who || null, dueAt: due });
       lock.current = false;
       if (!r.ok) { setErr(r.error); return; }
-      toast.ok(r.message ?? "Задача создана"); setTitle(""); setDue(null); setOpen(false); router.refresh();
+      toast.ok(r.message ?? tl("common.common.zadachaSozdana")); setTitle(""); setDue(null); setOpen(false); router.refresh();
     }}>
       <div className="flex gap-2">
-        <input className="input min-h-[44px] flex-1" aria-label="Задача по заказу" placeholder="Задача по заказу…" maxLength={300} value={title} onFocus={() => setOpen(true)} onChange={(e) => setTitle(e.target.value)} />
-        <button className="btn-ghost min-h-[44px]" disabled={!title.trim()}>Создать</button>
+        <input className="input min-h-[44px] flex-1" aria-label={tl("orders.orderCard.zadachaPoZakazu")} placeholder={tl("orders.orderCard.zadachaPoZakazu2")} maxLength={300} value={title} onFocus={() => setOpen(true)} onChange={(e) => setTitle(e.target.value)} />
+        <button className="btn-ghost min-h-[44px]" disabled={!title.trim()}>{tl("common.common.sozdat")}</button>
       </div>
       {open && (
         <div className="grid gap-2 sm:grid-cols-2">
-          <label><span className="label">Исполнитель</span><select className="input" value={who} onChange={(e) => setWho(e.target.value)}><option value="">Я</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
-          <DateTimeField label="Срок" value={due} onChange={setDue} />
+          <label><span className="label">{tl("common.common.ispolnitel")}</span><select className="input" value={who} onChange={(e) => setWho(e.target.value)}><option value="">{tl("common.common.ya")}</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
+          <DateTimeField label={tl("common.common.srok")} value={due} onChange={setDue} />
         </div>
       )}
       {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}

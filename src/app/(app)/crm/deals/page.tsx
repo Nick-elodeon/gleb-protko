@@ -8,6 +8,7 @@ import { PIPELINES } from "@/lib/crm/constants";
 import { PageHeader, Tabs, Money } from "@/components/ui";
 import { Board, type BoardCard } from "@/components/crm/board";
 import { NewDeal } from "@/components/crm/deal-actions";
+import { t } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -34,17 +35,17 @@ export default async function Deals({ searchParams }: { searchParams: Promise<{ 
   const total = cards.reduce((s, c) => s + c.value, 0);
   return (
     <div>
-      <PageHeader title="Сделки" sub={totals ? <>В работе {cards.length} на <Money value={total} />, выиграно {won.length}</> : <>В работе {cards.length}, выиграно {won.length}</>}
-        actions={<Link href="/crm/contacts?new=1" className="btn-ghost min-h-[44px]">Новый контакт</Link>} />
+      <PageHeader title={t("clients.common.sdelki")} sub={totals ? <>{t("clients.deals.vRaboteNa", { length: cards.length })}<Money value={total} />{t("clients.deals.vyigrano", { length: won.length })}</> : <>{t("clients.deals.vRaboteVyigrano", { length: cards.length, length2: won.length })}</>}
+        actions={<Link href="/crm/contacts?new=1" className="btn-ghost min-h-[44px]">{t("clients.common.novyyKontakt")}</Link>} />
       <NewDeal businesses={biz} pipeline={pipe.key} open={!!sp.new} />
       <Tabs active={`?p=${pipe.key}`} items={pipes.map((p) => ({ href: `?p=${p.key}`, label: p.label, count: rows.filter((r) => r.d.status === "open" && r.d.stage.startsWith(`${p.key}:`)).length }))} />
-      {cards.length === 0 && <p className="mb-3 text-sm text-muted">В этой воронке пока нет открытых сделок.</p>}
+      {cards.length === 0 && <p className="mb-3 text-sm text-muted">{t("clients.deals.vEtoyVoronkePoka")}</p>}
       <Board columns={pipe.stages.map((s) => ({ key: `${pipe.key}:${s.key}`, label: s.label }))} cards={cards} moveBase="/api/deals/" />
       <div className="mt-2 grid gap-3 md:grid-cols-2">
-        {([["Выиграно", won, "text-ok-text"], ["Проиграно", lost, "text-bad-text"]] as const).map(([label, list, tone]) => (
+        {([[t("clients.deals.vyigrano2"), won, "text-ok-text"], [t("clients.deals.proigrano"), lost, "text-bad-text"]] as const).map(([label, list, tone]) => (
           <details key={label} className="card px-4 py-3">
             <summary className="cursor-pointer text-sm font-semibold">{label} <span className={`num ${tone}`}>{list.length}</span>{totals && list.length > 0 && <> · <Money value={list.reduce((s, r) => s + Number(r.d.value), 0)} /></>}</summary>
-            {list.length === 0 ? <p className="mt-2 text-sm text-muted">Пока нет.</p> : (
+            {list.length === 0 ? <p className="mt-2 text-sm text-muted">{t("clients.deals.pokaNet")}</p> : (
               <ul className="mt-2 divide-y divide-line">
                 {[...list].sort(byClosed).slice(0, 50).map(({ d, name }) => (
                   <li key={d.id}><Link href={`/crm/deals/${d.id}`} className="flex items-baseline gap-2 py-2 text-sm hover:text-primary">

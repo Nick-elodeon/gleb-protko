@@ -21,7 +21,7 @@ describe("словари: структура", () => {
     expect(dup).toEqual([]);
     for (const lang of ["ru", "lv"]) for (const s of SECTIONS as string[]) {
       const d = JSON.parse(fs.readFileSync(path.join(ROOT, "src/messages", lang, `${s}.json`), "utf8")) as Record<string, string>;
-      for (const k of Object.keys(d)) expect(k.startsWith(`${s}.`) || s === "common" || /^(common|nav|shell|today|decisions|autopilot|bot)\./.test(k), `${s}: ${k}`).toBe(true);
+      for (const k of Object.keys(d)) expect(k.startsWith(`${s}.`) || s === "common" || /^(common|nav|shell|today|decisions|autopilot|bot|clients|orders|tasks|bookings)\./.test(k), `${s}: ${k}`).toBe(true);
     }
   });
   it("строки целые: скобки закрыты, у plural есть other, в ru нет пустых", () => {

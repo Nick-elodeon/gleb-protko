@@ -5,6 +5,7 @@ import Link from "next/link";
 import { api, ApiError } from "@/lib/api-client";
 import { useToast } from "@/components/ui/toast";
 import { useSubmit } from "@/components/crm/use-submit";
+import { t } from "@/i18n";
 
 export type HandoffProps = {
   /** Решение «Сделайте сами» из ленты (карточка уходит исполнителю). */
@@ -22,7 +23,7 @@ export type HandoffProps = {
  * «Передать исполнителю» одним нажатием: задача исполнителю с инструкцией (`POST /api/tasks/handoff`). Один компонент для ленты «Сегодня»,
  * рекламы и плашки сбоя. Исполнитель не назначен: говорим, куда пойти, и даём ссылку на «Команду».
  */
-export function HandoffButton({ approvalId, title, instruction, href, business, hkey, label = "Передать исполнителю", className = "btn-quiet min-h-[44px] px-3 py-1 text-small focus-visible:ring-2 focus-visible:ring-ink", onDone }: HandoffProps) {
+export function HandoffButton({ approvalId, title, instruction, href, business, hkey, label = t("tasks.handoffButton.peredatIspolnitelyu"), className = "btn-quiet min-h-[44px] px-3 py-1 text-small focus-visible:ring-2 focus-visible:ring-ink", onDone }: HandoffProps) {
   const toast = useToast();
   const router = useRouter();
   const { busy, run } = useSubmit();
@@ -33,13 +34,13 @@ export function HandoffButton({ approvalId, title, instruction, href, business, 
       toast.ok(r.message); setNoExecutor(false); onDone?.(); router.refresh();
     } catch (e) {
       if (e instanceof ApiError && /не назначен/.test(e.message)) setNoExecutor(true);
-      toast.error(e, "Не удалось передать");
+      toast.error(e, t("tasks.handoffButton.neUdalosPeredat"));
     }
   });
   return (
     <>
-      <button type="button" className={className} disabled={busy} onClick={go}>{busy ? "Передаю…" : label}</button>
-      {noExecutor && <Link href="/settings/team" className="link min-h-[44px] text-small">Выбрать исполнителя</Link>}
+      <button type="button" className={className} disabled={busy} onClick={go}>{busy ? t("tasks.handoffButton.peredayu") : label}</button>
+      {noExecutor && <Link href="/settings/team" className="link min-h-[44px] text-small">{t("tasks.handoffButton.vybratIspolnitelya")}</Link>}
     </>
   );
 }

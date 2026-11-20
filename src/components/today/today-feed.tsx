@@ -43,13 +43,16 @@ export function TodayFeed({ feed, canBatch, expandAll = false, empty, initialChi
   const waiting = feed.cards.length - gone.size;
 
   const leave = (id: string) => setTimeout(() => { setGone((g) => new Set(g).add(id)); router.refresh(); }, SHOW_MS);
-  const show = (id: string, exec: { state: ExecState; text: string }) => { setLocal((l) => ({ ...l, [id]: exec })); toast.ok(exec.text); leave(id); };
+  const show = (id: string, exec: { state: ExecState; text: string }, note?: string) => {
+    const shown = note ? { ...exec, text: `${exec.text} ${note}` } : exec;
+    setLocal((l) => ({ ...l, [id]: shown })); toast.ok(shown.text); leave(id);
+  };
 
-  const decide = (id: string, body: Record<string, unknown>, fallback: ExecState, text: string, fail: string) => run(async () => {
+  const decide = (id: string, body: Record<string, unknown>, fallback: ExecState, text: string, fail: string, note?: string) => run(async () => {
     try {
       const r = await api<ApprovalRes>(`/api/approvals/${id}/decide`, { method: "POST", body });
       if (r.ok === false) { toast.error(new Error(r.message ?? fail), fail); router.refresh(); return; }
-      show(id, r.approval?.exec ?? { state: fallback, text });
+      show(id, r.approval?.exec ?? { state: fallback, text }, note);
     } catch (e) { toast.error(e, fail); }
   });
 
@@ -58,13 +61,13 @@ export function TodayFeed({ feed, canBatch, expandAll = false, empty, initialChi
   const comment = (m: DecisionCardModel, text: string) => {
     const card = feed.cards.find((c) => c.approvalId === m.id);
     const learns = card?.learns === true ? t("today.todayFeed.iiUchtetEtoV") : "";
-    const fallback = () => decide(m.id, { decision: "reject", reason: "Нужна правка", comment: text }, "rejected", t("today.todayFeed.kommentariyZapisanPredlozhenieZakryt", { learns }), t("today.todayFeed.neUdalosSohranitKommentariy"));
-    if (!card?.revisable) return void fallback();
+    const fallback = (why?: string) => decide(m.id, { decision: "reject", reason: "Нужна правка", comment: text }, "rejected", t("today.todayFeed.kommentariyZapisanPredlozhenieZakryt", { learns }), t("today.todayFeed.neUdalosSohranitKommentariy"), why);
+    if (!card?.revisable) return void fallback(card?.reviseNote);
     return void run(async () => {
       try {
         const r = await api<{ ok: boolean; code?: string; message: string }>(`/api/approvals/${m.id}/revise`, { method: "POST", body: { comment: text } });
         if (r.ok) { toast.ok(r.message); setGone((g) => new Set(g).add(m.id)); router.refresh(); return; }
-        if (r.code === "not_supported") { await fallback(); return; }
+        if (r.code === "not_supported") { await fallback(r.message); return; }
         toast.error(new Error(r.message), t("today.todayFeed.nePeredelali"));
       } catch (e) { toast.error(e, t("common.common.neUdalosPeredelat")); }
     });

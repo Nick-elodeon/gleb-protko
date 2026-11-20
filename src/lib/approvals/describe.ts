@@ -4,7 +4,8 @@
  */
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
-import type { ApprovalCheck, ApprovalRisk } from "@/lib/db/schema";
+import type { ApprovalCheck, ApprovalRisk, Quote } from "@/lib/db/schema";
+import type { Totals } from "@/lib/money";
 import { fmtMoney } from "@/lib/money";
 import { dm } from "@/lib/time";
 import type { ApprovalPolicy } from "./policy";
@@ -78,13 +79,26 @@ export async function describeQuote(quoteId: string, policy: ApprovalPolicy): Pr
   if (!q) return null;
   const { computeTotals } = await import("@/lib/quote");
   const t = await computeTotals(q);
-  const pct = Number(q.discountPercent);
   let who = "";
   if (q.orderId) {
-    const [o] = await db().select({ name: schema.contacts.name, lang: schema.contacts.language }).from(schema.orders).leftJoin(schema.contacts, eq(schema.contacts.id, schema.orders.contactId)).where(eq(schema.orders.id, q.orderId));
+    const [o] = await db().select({ name: schema.contacts.name }).from(schema.orders).leftJoin(schema.contacts, eq(schema.contacts.id, schema.orders.contactId)).where(eq(schema.orders.id, q.orderId));
     who = o?.name ?? "";
-    if (o?.lang && o.lang !== q.language) { /* shown as a failed check below */ }
   }
+  return describeQuoteState(q, t, who, policy);
+}
+
+export type QuoteState = Pick<Quote, "number" | "lines" | "discountPercent" | "discountLabel" | "prepayPercent" | "language" | "validUntil" | "terms" | "status">;
+
+/** Fingerprint of a quote for the stale check: the same value for `kindSpec("quote.send").version` and for the card. */
+export const quoteFingerprint = (q: Pick<Quote, "status" | "lines" | "discountPercent" | "prepayPercent" | "language" | "validUntil" | "terms">) =>
+  hash([q.status, q.lines, q.discountPercent, q.prepayPercent, q.language, q.validUntil, q.terms]);
+
+/**
+ * Card of a quote from its state and the totals counted by code (`computeTotals`). One place for the first card and for «версия 2»:
+ * the limits (amount, discount, priced lines) are checked against the policy of this moment, never copied from the previous card.
+ */
+export function describeQuoteState(q: QuoteState, t: Pick<Totals, "total" | "prepay">, who: string, policy: ApprovalPolicy): Described {
+  const pct = Number(q.discountPercent);
   const overTotal = t.total > policy.thresholds.quote_cents;
   const overDisc = pct > policy.thresholds.discount_pct;
   const checks: ApprovalCheck[] = [
@@ -99,7 +113,7 @@ export async function describeQuote(quoteId: string, policy: ApprovalPolicy): Pr
     summary: `Клиенту уйдёт ссылка на КП №${q.number} (${fmtMoney(t.total, { decimals: "always" })}${pct ? `, скидка ${pct} %` : ""}). После отправки КП заморожено.`,
     preview: { text: q.lines.map((l) => `${l.title} — ${l.qty} ${l.unit} × ${l.price} €`).join("\n"), rows },
     checks, risk: overTotal ? "high" : "medium", amountCents: t.total, business: "homestory", reversible: false,
-    entityVersion: hash([q.status, q.lines, q.discountPercent, q.prepayPercent, q.language, q.validUntil, q.terms]),
+    entityVersion: quoteFingerprint(q),
   };
 }
 

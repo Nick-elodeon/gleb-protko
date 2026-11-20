@@ -108,11 +108,11 @@ function view(c: MarketingCard, money: boolean): CardView {
   return { ...rest, evidence, topic, effect: money && moneyEffectLowCents != null && moneyEffectHighCents != null ? { lowCents: moneyEffectLowCents, highCents: moneyEffectHighCents } : null };
 }
 
-export async function listCards(s: Session, businesses: Business[], opts: { statuses?: MarketingCard["status"][]; limit?: number } = {}): Promise<CardView[]> {
+export async function listCards(s: Session, businesses: Business[], opts: { statuses?: MarketingCard["status"][]; limit?: number; now?: Date } = {}): Promise<CardView[]> {
   const aud = cardAudience(s);
   const biz = businesses.filter((b) => s.businesses.includes(b));
   if (!aud.allowed || !biz.length) return [];
-  const now = new Date();
+  const now = opts.now ?? new Date();
   const rows = await db().select().from(C).where(and(
     inArray(C.business, biz), inArray(C.status, opts.statuses ?? ["active"]), gte(C.expiresAt, now),
     or(isNull(C.snoozedUntil), lt(C.snoozedUntil, now)),

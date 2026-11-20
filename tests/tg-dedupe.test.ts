@@ -64,6 +64,22 @@ describe("morning recommendations (type 4)", () => {
   it("an SMM gets only creative cards, never money ones", async () => {
     const { db, schema } = dbm;
     const smm = await mkUser("s@t.l", "staff", "smm", ["polar"]); await linkChat(smm.id, 2001);
+    const card = (key: string, topic: "money" | "creative", title: string) => ({
+      business: "polar", ruleKey: "G4", objectExternalId: key, title, observation: "x", evidence: { facts: [], sufficiency: "enough" } as never,
+      proposal: { kind: "review", topic, risk: "low", assumptions: [] } as never, dedupeKey: key, shownOn: "2026-11-18", expiresAt: new Date(NOON.getTime() + 86_400_000),
+    });
+    await db().insert(schema.marketingCards).values([card("m1", "money", "Деньги МММ"), card("k1", "creative", "Креатив ККК")] as never);
+    await send.sendDailyRecommendations("polar", NOON);
+    const smmMsgs = sent.filter((s) => s.chatId === "2001"), ownerMsgs = sent.filter((s) => s.chatId === "1001");
+    expect(smmMsgs).toHaveLength(1);
+    expect(smmMsgs[0].html).toContain("Креатив ККК");
+    expect(smmMsgs[0].html).not.toContain("Деньги МММ");
+    expect(ownerMsgs).toHaveLength(1);
+    expect(ownerMsgs[0].html).toContain("Деньги МММ");
+  });
+  it("an SMM with only a money card gets nothing", async () => {
+    const { db, schema } = dbm;
+    const smm = await mkUser("s@t.l", "staff", "smm", ["polar"]); await linkChat(smm.id, 2001);
     await db().insert(schema.marketingCards).values({
       business: "polar", ruleKey: "G4", objectExternalId: "c1", title: "Деньги", observation: "x", evidence: { facts: [], sufficiency: "enough" } as never,
       proposal: { kind: "review", topic: "money", risk: "low", assumptions: [] } as never, dedupeKey: "m1", shownOn: "2026-11-18", expiresAt: new Date(NOON.getTime() + 86_400_000),

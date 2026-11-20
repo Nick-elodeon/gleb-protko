@@ -225,5 +225,19 @@ select count(*) filter (where status in ('attended', 'booked')) as bookings, sum
 from bookings where starts_at >= now() - interval '30 days' and starts_at < now() + interval '30 days';
 
 \echo
+\echo '--- 8. «Новые заявки 0» при новых контактах: КАЖДЫЙ контакт месяца и почему он считается или нет (W2 П4, только чтение) ---'
+-- Считается тот, у кого contacts.created_at (или первая сделка) в месяце И есть бизнес: в contacts.businesses, в сделке или в переписке.
+-- Колонка counted_polar_or_hs = false → контакт без бизнеса (ни в businesses, ни в сделках, ни в переписке): так он не попадёт в «Новые заявки» одного бизнеса.
+select c.id, c.name, c.created_at at time zone 'Europe/Riga' as created_riga, c.businesses,
+       (select count(*) from deals d where d.contact_id = c.id) as deals,
+       (select string_agg(distinct v.channel::text || '/' || v.business::text, ', ') from conversations v where v.contact_id = c.id) as chats,
+       (jsonb_array_length(c.businesses) > 0
+        or exists (select 1 from deals d where d.contact_id = c.id)
+        or exists (select 1 from conversations v where v.contact_id = c.id)) as counted_polar_or_hs
+from contacts c
+where c.created_at >= (:'month_start'::date::timestamp at time zone 'Europe/Riga') and c.created_at < ((:'today'::date + 1)::timestamp at time zone 'Europe/Riga')
+order by c.created_at;
+
+\echo
 \echo '=== Конец. Транзакция откатывается, база не менялась. ==='
 ROLLBACK;

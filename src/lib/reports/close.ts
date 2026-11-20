@@ -20,6 +20,7 @@ import { createTaskOnce, setTaskStatus } from "../crm/tasks";
 import { ymd } from "../time";
 import { isMonthKey, monthLabel, parsePeriod, shiftMonthKey, type Period } from "./period";
 import { loadPnl } from "./pnl";
+import { profitLabel } from "../numbers/profit";
 
 export const DRAFT_INVOICE_DAYS = 14;
 const RIGA = "Europe/Riga";
@@ -125,14 +126,30 @@ async function ensureRow(periodKey: string): Promise<MonthClose> {
   return (await getClose(periodKey))!;
 }
 
-async function snapshotOf(periodKey: string, checks: CheckResult[], forced: boolean, now: Date): Promise<CloseSnapshot> {
-  const [cash, accrual] = await Promise.all([loadPnl(periodKey, "cash", "both", now), loadPnl(periodKey, "accrual", "both", now)]);
+/**
+ * W2 (П4): the snapshot also freezes the AD MONEY inside the result and the VAT policy it was counted under, so a later change of the cabinet data, of a
+ * platform bill or of `finance.ads_vat_refundable` cannot move the numbers of a closed month. Stored in the same `snapshot` jsonb (the type of the schema file
+ * is the base; the extra keys are optional, an old snapshot simply has none).
+ */
+export type CloseSnapshotV2 = CloseSnapshot & {
+  ads?: { cents: number; netCents: number; vatCents: number; source: "none" | "cabinet" | "bill" | "mixed"; refundable: boolean; vatAssumed: boolean; unassignedCents: number; asOf: string | null };
+  /** Profit (cash, ad money inside) per business and in total. */
+  profit?: { totalCents: number; polarCents: number; homestoryCents: number; unallocatedCents: number; label: string | null };
+};
+
+export async function snapshotOf(periodKey: string, checks: CheckResult[], forced: boolean, now: Date): Promise<CloseSnapshotV2> {
+  const [cash, accrual, polar, hs] = await Promise.all([
+    loadPnl(periodKey, "cash", "both", now), loadPnl(periodKey, "accrual", "both", now), loadPnl(periodKey, "cash", "polar", now), loadPnl(periodKey, "cash", "homestory", now),
+  ]);
+  const a = cash.ads;
   return {
     cash: { revenueCents: cash.revenue.totalCents, expensesCents: cash.expenses.totalCents, resultCents: cash.resultCents },
     accrual: { revenueCents: accrual.revenue.totalCents, expensesCents: accrual.expenses.totalCents, resultCents: accrual.resultCents },
     vat: { outputCents: accrual.vat.outputCents, inputCents: accrual.vat.inputCents },
     receivablesCents: accrual.receivables.totalCents,
     checks: checks.map(({ key, label, ok, count: n, note }) => ({ key, label, ok, count: n, note })), forced,
+    ads: { cents: a.cents, netCents: a.netCents, vatCents: a.vatCents, source: a.source, refundable: a.refundable, vatAssumed: a.vatAssumed, unassignedCents: a.unassignedCents, asOf: a.asOf },
+    profit: { totalCents: cash.resultCents, polarCents: polar.resultCents, homestoryCents: hs.resultCents, unallocatedCents: polar.resultCents + hs.resultCents - cash.resultCents, label: profitLabel(a) },
   };
 }
 
@@ -150,6 +167,7 @@ export async function describeMonthClose(closeId: string, now = new Date()) {
     preview: {
       rows: [
         ["Результат Cash", fmtMoney(cash.resultCents, { decimals: "always" })], ["Результат Accrual", fmtMoney(accrual.resultCents, { decimals: "always" })],
+        ["В расходах реклама Meta и Google", `${fmtMoney(cash.ads.cents, { decimals: "always" })}${cash.ads.cents > 0 && !cash.ads.refundable ? " (с НДС, он не возвращается: допущение)" : ""}`],
         ["PVN: начислено / к вычету", `${fmtMoney(accrual.vat.outputCents, { decimals: "always" })} / ${fmtMoney(accrual.vat.inputCents, { decimals: "always" })}`],
         ["Непогашенные счета", fmtMoney(accrual.receivables.totalCents, { decimals: "always" })],
       ] as [string, string][],

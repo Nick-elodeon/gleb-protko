@@ -79,7 +79,8 @@ describe("on the screen (database)", () => {
     const [e2] = await dbm.db().insert(dbm.schema.expenses).values({ business: "polar", status: "confirmed", spentOn: "2026-11-06", amountCents: 5_000, supplier: "Печать флаеров", category: "marketing" } as never).returning();
     let m = await load();
     expect(m.spend.platforms.find((p) => p.platform === "google")).toMatchObject({ rawCents: 7_000, cents: 8_470, origin: "manual" });
-    expect(m.spend.otherCents).toBe(25_000);
+    // B4: a marketing expense of Google / Meta is the platform's own bill: shown as a hint, NOT added a second time
+    expect(m.spend.otherCents).toBe(5_000);
     expect(m.spend.doubleCount.map((d) => d.id)).toEqual([e1.id]);
     await ms.setPlatformInvoice(u.owner, e1.id, true);
     m = await load();

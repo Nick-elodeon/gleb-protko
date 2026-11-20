@@ -111,7 +111,7 @@ describe("marketingSummary", () => {
     const s = await summary.marketingSummary(mgrPolar, ms, 7);
     expect(s.money).toBe(true);
     expect(s.blocks).toHaveLength(1);
-    expect(s.blocks[0]).toMatchObject({ business: "polar", spendCents: 13_000, crmAdLeads: 4, crmAllLeads: 6, cplCents: 3_250, platformLeads: 6 });
+    expect(s.blocks[0]).toMatchObject({ business: "polar", spendCents: 13_000, crmAdLeads: 4, crmAllLeads: 6, cplCents: null, platformLeads: 6 }); // B6: 4 заявки — цену не показываем (от 5);
     expect(s.total).toBeNull();
     expect(s.unassigned).toBeNull();
     expect(JSON.stringify(s)).not.toContain("homestory");
@@ -121,7 +121,7 @@ describe("marketingSummary", () => {
     await seed();
     const s = await summary.marketingSummary(owner, scope.resolveMarketingScope(owner, "all", undefined), 7);
     expect(s.blocks.map((b) => b.business)).toEqual(["polar", "homestory"]);
-    expect(s.blocks[1]).toMatchObject({ spendCents: 5_000, crmAdLeads: 2, cplCents: 2_500 });
+    expect(s.blocks[1]).toMatchObject({ spendCents: 5_000, crmAdLeads: 2, cplCents: null });
     expect(s.total).toEqual({ spendCents: 13_000 + 5_000 + 800, crmAdLeads: 6 });
     expect(s.unassigned?.spendCents).toBe(800);
     const one = await summary.marketingSummary(owner, scope.resolveMarketingScope(owner, "homestory", undefined), 7);

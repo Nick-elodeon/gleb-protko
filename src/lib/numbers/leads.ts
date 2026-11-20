@@ -27,19 +27,20 @@ async function adLeadDeals(biz: Business[], range: NumRange): Promise<number> {
 }
 
 /**
- * New people in the CRM: a person counts ONCE, on the day the contact or his first deal appeared (the earlier of the two), from any channel.
- * `unanswered`: of them, those with an open conversation that has unread messages (nobody answered yet).
- */
-/**
- * ONE definition of «a new person» (used by «Сегодня» and by the «Новые заявки» list of /inbox): a contact of the businesses, or with a deal,
- * or with a conversation in them (Meta lead forms arrive as a contact + deal + conversation). `at` = the earlier of the contact and his first deal.
+ * ONE definition of «a new person» (used by «Сегодня», by the «Новые заявки» list of /inbox and by the profit screens): a person is a CONTACT.
+ * The contact counts when it belongs to a business of the scope, or has a deal or a conversation in it (a Meta lead form arrives as contact + deal
+ * + conversation, a website form or a chat message as a bare contact: a deal is NOT needed). A contact that belongs to no business at all
+ * (a form that did not set it) counts only for a scope that holds both businesses, so nobody is counted in two single-business views.
+ * `at` = the earlier of the contact and his first deal in the scope; a person counts ONCE, on that day, however many deals and chats he has.
  */
 export function firstSeenSql(biz: Business[]): SQL {
-  return sql`select c.id, least(c.created_at, coalesce((select min(d.created_at) from deals d where d.contact_id = c.id and d.business in ${biz}), c.created_at)) as at
+  const unowned = biz.length >= 2 ? sql`or jsonb_array_length(c.businesses) = 0` : sql``;
+  return sql`select c.id, c.name, least(c.created_at, coalesce((select min(d.created_at) from deals d where d.contact_id = c.id and d.business in ${biz}), c.created_at)) as at
       from contacts c
       where exists (select 1 from jsonb_array_elements_text(c.businesses) b(x) where b.x in ${biz})
          or exists (select 1 from deals d where d.contact_id = c.id and d.business in ${biz})
-         or exists (select 1 from conversations v0 where v0.contact_id = c.id and v0.business in ${biz})`;
+         or exists (select 1 from conversations v0 where v0.contact_id = c.id and v0.business in ${biz})
+         ${unowned}`;
 }
 
 /** SQL list of ids of the new people of the range (for `where conversations.contact_id in (...)`). */
@@ -55,6 +56,19 @@ async function newPeople(biz: Business[], range: NumRange): Promise<{ n: number;
       count(*) filter (where exists (select 1 from conversations v where v.contact_id = f.id and v.business in ${biz} and v.status = 'open' and v.unread > 0))::int as unanswered
     from (select id from ${newPeopleIdsSql(biz, range)} ids(id)) f`)) as unknown as { n: number; unanswered: number }[];
   return { n: rows[0]?.n ?? 0, unanswered: rows[0]?.unanswered ?? 0 };
+}
+
+/** The new people themselves (for a diagnostic list and for tests): the same set `crmLeads` counts. */
+export async function newPeopleList(scope: AdsScope, range: NumRange): Promise<{ id: string; name: string; at: Date; channels: string[] }[]> {
+  if (!scope.biz.length) return [];
+  const { from, to } = rangeBounds(range);
+  const rows = (await db().execute(sql`
+    select f.id, f.name, f.at,
+      coalesce((select array_agg(distinct v.channel::text) from conversations v where v.contact_id = f.id and v.business in ${scope.biz}), '{}') as channels
+    from (${firstSeenSql(scope.biz)}) f
+    where f.at >= ${from.toISOString()}::timestamptz and f.at < ${to.toISOString()}::timestamptz
+    order by f.at desc`)) as unknown as { id: string; name: string; at: Date | string; channels: string[] }[];
+  return rows.map((r) => ({ id: r.id, name: r.name, at: new Date(r.at), channels: r.channels }));
 }
 
 export type CrmLeads = Num & { unanswered?: number };

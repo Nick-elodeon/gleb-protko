@@ -45,7 +45,7 @@ describe("funnel in CRM terms", () => {
     expect(b.spendCents).toBe(14_000); expect(b.prevSpendCents).toBe(7_000);
     expect(b.funnel).toEqual({ leads: 2, results: 1, paid: 1, revenueCents: 12_000 });
     expect(b.prevFunnel?.leads).toBe(1);
-    expect(b.cplCents).toBe(7_000); expect(b.returnRatio).toBeCloseTo(12_000 / 14_000, 5);
+    expect(b.cplCents).toBeNull(); expect(b.cplReason).toMatch(/2 заявки · цену покажем от 5/); expect(b.returnRatio).toBeCloseTo(12_000 / 14_000, 5);
     expect(b.series).toHaveLength(14); expect(b.prevSeries).toHaveLength(14);
     expect((await load(u.owner, "polar", { cmp: "off" })).blocks[0].prevFunnel).toBeNull();
   });

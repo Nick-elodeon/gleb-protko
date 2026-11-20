@@ -39,7 +39,7 @@ export const METRICS: MetricDef[] = [
   M("polar.visits", "Визиты", "count", "up", "polar", "sum", 30, 14, "Состоявшиеся записи (пришли)."),
   M("polar.no_show_rate", "Доля неявок", "ratio", "down", "polar", "ratio", 30, 14, "Неявки / (пришли + неявки)."),
   M("polar.load_tomorrow", "Загрузка завтра", "count", "up", "polar", "snapshot", 0, 7, "Не отменённые записи на следующий день (на момент расчёта)."),
-  M("polar.revenue", "Выручка Polar", "eur", "up", "polar", "sum", 0, 14, "Деньги по журналу платежей и визиты Altegio без платежа (одна функция bizRevenue)."),
+  M("polar.revenue", "Выручка Polar", "eur", "up", "polar", "sum", 0, 14, "Деньги по журналу платежей, как «Получено» на «Сегодня». Визиты Altegio без внесённой оплаты сюда не входят (одна функция bizRevenue)."),
   M("polar.pass_sales", "Продано абонементов", "count", "up", "polar", "sum", 5, 28, "Абонементы, созданные за день (без отменённых)."),
   M("polar.repeat_30d", "Повторные визиты за 30 дней", "ratio", "up", "polar", "ratio", 20, 28, "Доля пришедших, у кого за 30 дней до этого был визит."),
   M("hs.leads", "Заявки HomeStory", "count", "up", "homestory", "sum", 10, 14, "Новые сделки HomeStory."),

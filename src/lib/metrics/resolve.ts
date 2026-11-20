@@ -41,8 +41,8 @@ export async function resolveDay(key: string, day: string, memo?: Memo): Promise
   const { from, to } = dayRange(day);
   const f = from.toISOString(), t = to.toISOString();
   switch (key) {
-    case "polar.revenue": { const r = await rev("polar", day, memo); return { value: r.cents / 100, n: r.visits ?? 0 }; }
-    case "hs.revenue": { const r = await rev("homestory", day, memo); return { value: r.cents / 100, n: 0 }; }
+    case "polar.revenue": { const r = await rev("polar", day, memo); return { value: r.paymentsCents / 100, n: r.visits ?? 0 }; } // = «Получено»: журнал платежей, без визитов Altegio без оплаты
+    case "hs.revenue": { const r = await rev("homestory", day, memo); return { value: r.paymentsCents / 100, n: 0 }; }
     case "polar.visits": { const r = await rev("polar", day, memo); return { value: r.visits ?? 0, n: r.visits ?? 0 }; }
     case "polar.first_visits": { const r = await rev("polar", day, memo); return { value: r.firstVisits ?? 0, n: r.firstVisits ?? 0 }; }
     case "polar.no_show_rate": {

@@ -3,7 +3,8 @@
  * by tgpult/index.ts (so the web and the worker both get it). Digest: 2C `digestPortImpl`; pause of outbound: 2C `setPause`.
  * Nothing in this file decides anything: it maps the service's answers to the short texts of the bot.
  */
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { ensurePostApproval } from "../approvals/posts";
 import { db, schema } from "../db";
 import type { Approval } from "../db/schema";
 import { cancelBatch, decide, decideBatch, approvalViews, pendingApprovalsFor, setApprovalPolicy, kindSpec } from "../approvals";
@@ -24,12 +25,18 @@ export const approvalsOverService: ApprovalsPort = {
     return a ? view(a) : null;
   },
   async decide(session, id, decision, opts) {
-    const r = await decide(session, id, decision, { via: opts.via, comment: opts.comment ?? undefined });
+    const r = await decide(session, id, decision, { via: opts.via, comment: opts.comment ?? undefined, editedPayload: opts.editedPayload });
     if (r.outcome === "expired") return "Срок вышел: ничего не выполнено";
     if (r.outcome === "stale") return "Устарело: объект изменился, откройте в панели";
     // M3: a cabinet action that was not carried out is said so (no «Одобрено» for nothing)
     if (r.outcome === "approved" && r.settled === "failed") return "Одобрено, но не выполнено: подробности в панели";
     return r.outcome === "approved" ? "Одобрено" : "Отклонено";
+  },
+  async forPost(postId) {
+    if (!/^[0-9a-f-]{36}$/i.test(postId)) return null;
+    const find = async () => (await db().select({ id: schema.approvals.id }).from(schema.approvals)
+      .where(and(eq(schema.approvals.kind, "post.publish"), eq(schema.approvals.entityType, "post"), eq(schema.approvals.entityId, postId), eq(schema.approvals.status, "pending"))))[0]?.id ?? null;
+    return (await find()) ?? (await ensurePostApproval(postId)) ?? (await find());
   },
   async listGreen(session) {
     const rows = await pendingApprovalsFor(session);

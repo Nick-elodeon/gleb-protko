@@ -154,7 +154,7 @@ function Cleanup({ ed }: { ed: Ed }) {
       <div className="mb-1 flex flex-wrap items-center gap-2"><h3 className="h2 flex-1">Очистка: запинки, повторы, паузы, вдохи</h3>
         <button type="button" className="btn-ghost min-h-[44px]" onClick={run} disabled={!ed.canWrite} data-testid="cleanup-run">Найти</button></div>
       <p className="text-xs text-muted">Правила работают прямо в браузере, ничего не отправляется. Они только предлагают — вы решаете, что вырезать, и каждое предложение можно прослушать. {!lang && "Выберите язык речи (вкладка «Титры и кадр»), чтобы искать запинки."} {ed.audioState === "working" && "Звук ещё анализируется — паузы и вдохи появятся после."}</p>
-      {list && (list.length === 0 ? <p className="mt-2 text-sm text-ok">Ничего подозрительного не найдено.</p> : (
+      {list && (list.length === 0 ? <p className="mt-2 text-sm text-ok-text">Ничего подозрительного не найдено.</p> : (
         <>
           <p className="mt-2 text-xs text-muted">Найдено {sum!.total}: запинок {sum!.counts.filler}, повторов {sum!.counts.repeat}, пауз {sum!.counts.pause}, вдохов {sum!.counts.breath} · около {sum!.seconds} с</p>
           <ul className="mt-1 divide-y divide-line">
@@ -233,7 +233,7 @@ function GetTranscript({ ed, embedded }: { ed: Ed; embedded?: boolean }) {
             {!ed.audio && <p className="mt-1 text-xs text-muted">{ed.audioState === "working" ? "Звук ещё читается…" : "У файла нет звука, который можно прочитать."}</p>}
           </>
         ) : <p className="text-xs text-muted">Ключ Gemini не подключён (его вводит владелец в «Автопилот → ИИ и бюджет»). Пока — вставьте текст выше: монтаж работает так же.</p>}
-        {note && <p role="alert" className="mt-2 text-sm text-bad" data-testid="ai-note">{note}</p>}
+        {note && <p role="alert" className="mt-2 text-sm text-bad-text" data-testid="ai-note">{note}</p>}
       </div>
     </section>
   );

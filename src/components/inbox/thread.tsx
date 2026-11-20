@@ -90,9 +90,9 @@ export function Thread({ conversationId, messages, templates, contactName, conta
                   m.direction === "in" && "rounded-bl-md border border-line bg-white",
                   m.direction === "out" && "rounded-br-md bg-primary text-white",
                   m.direction === "note" && "rounded-br-md border border-warn/30 bg-[#FBF3E2] text-ink")}>
-                  {m.direction === "note" && <div className="mb-0.5 text-[11px] font-semibold text-warn">Заметка для команды{m.author && `, ${m.author}`}</div>}
+                  {m.direction === "note" && <div className="mb-0.5 text-micro font-semibold text-warn-text">Заметка для команды{m.author && `, ${m.author}`}</div>}
                   <div className="whitespace-pre-wrap break-words">{m.text}</div>
-                  <div className={clsx("mt-1 flex flex-wrap items-center justify-end gap-x-1.5 text-[11px]", m.direction === "out" ? "text-white/80" : "text-muted")}>
+                  <div className={clsx("mt-1 flex flex-wrap items-center justify-end gap-x-1.5 text-micro", m.direction === "out" ? "text-white/80" : "text-muted")}>
                     {m.direction === "out" && m.author && <span>{m.author}</span>}
                     <span className="num">{hm(m.at)}</span>
                     {m.direction === "out" && m.delivery === "manual_sent" && <span className="font-semibold">отправлено вручную</span>}
@@ -122,8 +122,8 @@ export function Thread({ conversationId, messages, templates, contactName, conta
             Сообщения уходят вручную: скопируйте или откройте WhatsApp, потом нажмите «Отметить отправленным».
           </div>
         )}
-        {windowClosed && !note && !manual && <div className="mb-2 rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn">Прошло больше 24 часов с последнего сообщения клиента. В WhatsApp можно отправить только утверждённый шаблон, в Instagram ответ не дойдёт.</div>}
-        {err && <div role="alert" className="mb-2 rounded-lg bg-bad/10 px-3 py-2 text-xs text-bad">{err}</div>}
+        {windowClosed && !note && !manual && <div className="mb-2 rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn-text">Прошло больше 24 часов с последнего сообщения клиента. В WhatsApp можно отправить только утверждённый шаблон, в Instagram ответ не дойдёт.</div>}
+        {err && <div role="alert" className="mb-2 rounded-lg bg-bad/10 px-3 py-2 text-xs text-bad-text">{err}</div>}
         {triage !== undefined && !note && (
           <AiPanel conversationId={conversationId} triage={triage} summary={summary ?? null} onUse={(t, id) => { setText(t); setDraftRunId(id); }} />
         )}
@@ -131,7 +131,7 @@ export function Thread({ conversationId, messages, templates, contactName, conta
           <textarea value={text} maxLength={4000} onChange={(e) => { const v = e.target.value; setText(v); if (v === "/") setTplOpen(true); }} rows={manual ? 3 : 2}
             placeholder={note ? "Заметка видна только команде" : `Ответ для ${first}…  «/» — шаблоны`} aria-label="Текст ответа"
             onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") send(); if (e.key === "Escape") setTplOpen(false); }}
-            className="block w-full resize-none bg-transparent px-3 pt-2.5 text-[14px] outline-none placeholder:text-muted/70" />
+            className="block w-full resize-none bg-transparent px-3 pt-2.5 text-[14px] outline-none focus-visible:ring-2 focus-visible:ring-ink placeholder:text-muted/70" />
           <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
             <div className="relative">
               <button type="button" className="btn-quiet min-h-[40px] px-2 py-1.5 text-[13px]" onClick={() => setTplOpen((v) => !v)}><Icon name="note" className="h-4 w-4" />Шаблоны</button>
@@ -161,7 +161,7 @@ export function Thread({ conversationId, messages, templates, contactName, conta
               </div>
             ) : (
               <>
-                <span className="ml-auto hidden text-[11px] text-muted sm:inline">⌘ Enter</span>
+                <span className="ml-auto hidden text-micro text-muted sm:inline">⌘ Enter</span>
                 <button onClick={send} disabled={!text.trim() || busy} className={clsx("btn ml-2 min-h-[40px] text-white", note ? "bg-warn hover:bg-warn/90" : "bg-primary hover:bg-primary/90")}>
                   <Icon name="send" className="h-4 w-4" />{note ? "Сохранить" : "Отправить"}
                 </button>
@@ -249,8 +249,8 @@ export function ContextActions({ contactId, business, businesses, contactName, d
           <input aria-label={mode === "deal" ? "Название сделки" : "Что сделать"} className="input py-1.5" maxLength={mode === "deal" ? 200 : 300} required={mode === "task"} placeholder={mode === "deal" ? "Название (необязательно)" : "Что сделать"} value={title} onChange={(e) => setTitle(e.target.value)} />
           {mode === "deal" && <input aria-label="Сумма сделки, евро" className="input py-1.5" inputMode="decimal" maxLength={12} placeholder="Сумма, € (необязательно)" value={value} onChange={(e) => setValue(e.target.value)} />}
           {mode === "task" && <DateTimeField label="Срок" value={due} onChange={setDue} />}
-          {mode === "task" && past && <p className="text-xs text-warn">Срок в прошлом: задача сразу окажется просроченной.</p>}
-          {err && <p role="alert" className="text-xs text-bad">{err}</p>}
+          {mode === "task" && past && <p className="text-xs text-warn-text">Срок в прошлом: задача сразу окажется просроченной.</p>}
+          {err && <p role="alert" className="text-xs text-bad-text">{err}</p>}
           <button disabled={busy || (mode === "task" && !title.trim())} className="btn-primary min-h-[44px] w-full py-1.5 text-[13px]">{busy ? "Сохраняю…" : mode === "deal" ? "Создать сделку" : "Создать задачу"}</button>
         </form>
       )}

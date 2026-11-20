@@ -132,8 +132,8 @@ describe("both businesses and the view", () => {
     const html = renderToStaticMarkup(createElement(view.OverviewView, { data: o }));
     for (const bad of ["NaN", "undefined", "[object", "Infinity"]) expect(html).not.toContain(bad);
     expect(html).toContain("Показать таблицей"); expect(html).toContain('role="img"'); expect(html).toContain("Путь до денег");
-    expect(html).toContain("Заявки из рекламы");
-    expect(renderToStaticMarkup(createElement(view.OverviewView, { data: o, src: "acct" }))).toContain("Заявки по отчёту платформы");
+    expect(html).toContain("Заявки с рекламы");
+    expect(renderToStaticMarkup(createElement(view.OverviewView, { data: o, src: "acct" }))).toContain("Обращения по данным Meta");
   });
   it("Change: nothing on a tiny base, arrow and words otherwise", () => {
     const f = (props: Parameters<typeof view.Change>[0]) => renderToStaticMarkup(createElement(view.Change, props));

@@ -34,7 +34,7 @@ export function SeoStart({ businesses, defaultUrl, activeId }: { businesses: Biz
       {businesses.length > 1 ? <label className="text-sm"><span className="mb-1 block text-muted">Бренд</span><select className="input" value={biz} onChange={(e) => setBiz(e.target.value as Biz)}>{businesses.map((b) => <option key={b} value={b}>{b === "polar" ? "Polar" : "HomeStory"}</option>)}</select></label> : <span />}
       {activeId ? <button type="button" className="btn" onClick={cancel}>Остановить проверку</button> : <button className="btn btn-primary" disabled={busy}>{busy ? "Запускаем…" : "Проверить сайт"}</button>}
       <p className="text-xs text-muted sm:col-span-3">Проверяем до 50 страниц за 45 секунд: заголовки, описания, ссылки, разметку, скорость ответа. Уважаем robots.txt, внутренние адреса закрыты. Сайт не меняем.</p>
-      {err && <p role="alert" className="text-sm text-bad sm:col-span-3">{err}</p>}
+      {err && <p role="alert" className="text-sm text-bad-text sm:col-span-3">{err}</p>}
     </form>
   );
 }
@@ -60,7 +60,7 @@ export function SeoActions({ runId }: { runId: string }) {
       <button className="btn btn-primary" onClick={tasks} disabled={busy}>Создать задачи на главное</button>
       <button className="btn" onClick={copy}>Скопировать краткий итог</button>
       <a className="btn" href={`/api/seo/${runId}?format=csv`}>Скачать CSV</a>
-      {msg && <span role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</span>}
+      {msg && <span role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-ok-text" : "text-bad-text"}`}>{msg.text}</span>}
     </div>
   );
 }

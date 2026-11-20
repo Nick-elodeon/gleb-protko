@@ -1,4 +1,5 @@
 "use client";
+import { FilePick } from "@/components/ui/file-pick";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { send } from "./api";
@@ -58,7 +59,7 @@ export function AdsImport({ businesses }: { businesses: Biz[] }) {
       {mode === "csv" ? (
         <form onSubmit={upload} className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
           {select}
-          <label className="block text-sm"><span className="mb-1 block text-muted">Файл (до 5 МБ)</span><input name="file" type="file" accept=".csv,text/csv" className="input w-full" /></label>
+          <div className="block text-sm"><span className="mb-1 block text-muted">Файл (до 5 МБ)</span><FilePick name="file" accept=".csv,text/csv" aria-label="Файл CSV" /></div>
           <button className="btn btn-primary" disabled={busy}>{busy ? "Загружаем…" : "Загрузить"}</button>
         </form>
       ) : (
@@ -72,7 +73,7 @@ export function AdsImport({ businesses }: { businesses: Biz[] }) {
           <button className="btn btn-primary" disabled={busy}>{busy ? "Сохраняем…" : "Сохранить строку"}</button>
         </form>
       )}
-      {msg && <div role={msg.ok ? "status" : "alert"} className={`mt-3 text-sm ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}{msg.details?.length ? <ul className="mt-1 list-disc pl-5 text-muted">{msg.details.slice(0, 5).map((d) => <li key={d}>{d}</li>)}</ul> : null}</div>}
+      {msg && <div role={msg.ok ? "status" : "alert"} className={`mt-3 text-sm ${msg.ok ? "text-ok-text" : "text-bad-text"}`}>{msg.text}{msg.details?.length ? <ul className="mt-1 list-disc pl-5 text-muted">{msg.details.slice(0, 5).map((d) => <li key={d}>{d}</li>)}</ul> : null}</div>}
     </section>
   );
 }

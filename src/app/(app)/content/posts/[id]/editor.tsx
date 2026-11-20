@@ -141,7 +141,7 @@ export function PostEditor(props: {
               <button disabled={!!busy} onClick={() => call("reject", "POST", { action: "reject" }, "Отклонено")} className="btn-danger">Отклонить</button>
             </div>
             {post.format === "story" && <p className="text-xs text-muted">Опрос, ссылку и музыку Instagram API не ставит — если нужны, добавь в приложении после публикации.</p>}
-            {msg && <p role="status" className={clsx("text-sm font-bold", msg.ok ? "text-ok" : "text-bad")}>{msg.text}</p>}
+            {msg && <p role="status" className={clsx("text-sm font-bold", msg.ok ? "text-ok-text" : "text-bad-text")}>{msg.text}</p>}
           </div>
         )}
 
@@ -190,12 +190,12 @@ export function PostEditor(props: {
                   <select value={f.template} onChange={(e) => setFrames(frames.map((x, j) => (j === i ? { ...x, template: e.target.value } : x)))} className="input w-auto py-1.5">
                     {props.templates.map((tp) => <option key={tp.id} value={tp.id}>{tp.title}</option>)}
                   </select>
-                  {frames.length > 1 && <button onClick={() => setFrames(frames.filter((_, j) => j !== i))} className="ml-auto text-xs font-bold text-bad">Удалить кадр</button>}
+                  {frames.length > 1 && <button onClick={() => setFrames(frames.filter((_, j) => j !== i))} className="ml-auto text-xs font-bold text-bad-text">Удалить кадр</button>}
                 </div>
                 {t && t.photo !== "none" && props.sources.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {t.photo === "optional" && (
-                      <button onClick={() => setFrames(frames.map((x, j) => (j === i ? { ...x, assetId: null } : x)))} className={clsx("h-14 w-11 rounded-md border-2 text-[10px] font-bold", !f.assetId ? "border-primary" : "border-line")}>без фото</button>
+                      <button onClick={() => setFrames(frames.map((x, j) => (j === i ? { ...x, assetId: null } : x)))} className={clsx("h-14 w-11 rounded-md border-2 text-micro font-bold", !f.assetId ? "border-primary" : "border-line")}>без фото</button>
                     )}
                     {props.sources.filter((s) => s.kind !== "audio").map((s) => (
                       <button key={s.id} onClick={() => setFrames(frames.map((x, j) => (j === i ? { ...x, assetId: s.id } : x)))}
@@ -210,7 +210,7 @@ export function PostEditor(props: {
                   const set = (val: string) => setFrames(frames.map((x, j) => (j === i ? { ...x, fields: { ...x.fields, [fd.key]: val } } : x)));
                   return (
                     <div key={fd.key}>
-                      <div className="flex justify-between"><label className="label">{fd.label}{fd.required && " *"}</label><span className={clsx("num text-[11px]", v.length > fd.max ? "font-bold text-bad" : "text-muted")}>{v.length}/{fd.max}</span></div>
+                      <div className="flex justify-between"><label className="label">{fd.label}{fd.required && " *"}</label><span className={clsx("num text-micro", v.length > fd.max ? "font-bold text-bad-text" : "text-muted")}>{v.length}/{fd.max}</span></div>
                       {fd.multiline || fd.max > 100
                         ? <textarea value={v} onChange={(e) => set(e.target.value)} rows={fd.multiline ? 3 : 2} className="input resize-y" />
                         : <input value={v} onChange={(e) => set(e.target.value)} className="input" />}
@@ -257,7 +257,7 @@ export function PostEditor(props: {
           footer={<><button type="button" className="btn-ghost" onClick={() => setPubOpen(false)}>Отмена</button><button type="button" className="btn-primary" disabled={!!busy} onClick={async () => { const r = await call("pub", "POST", { action: "mark_published", url: pubUrl.trim() }, "Отмечено: опубликован вручную"); if (r) setPubOpen(false); }}>Да, опубликован</button></>}>
           <label className="label" htmlFor="pub-url">Ссылка на пост (по желанию)</label>
           <input id="pub-url" className="input" inputMode="url" placeholder="https://www.instagram.com/p/..." value={pubUrl} onChange={(e) => setPubUrl(e.target.value)} data-autofocus />
-          {msg && !msg.ok && <p role="alert" className="mt-2 text-sm font-semibold text-bad">{msg.text}</p>}
+          {msg && !msg.ok && <p role="alert" className="mt-2 text-sm font-semibold text-bad-text">{msg.text}</p>}
         </Dialog>
         <Dialog open={delOpen} onClose={() => setDelOpen(false)} title="Удалить пост?" description="Пост и его история будут удалены без возможности восстановления."
           footer={<><button type="button" className="btn-ghost" onClick={() => setDelOpen(false)}>Не удалять</button><button type="button" className="btn-danger" disabled={!!busy} onClick={async () => { setBusy("del"); try { await api(`/api/posts/${post.id}`, { method: "DELETE" }); toast.ok("Пост удалён"); router.push("/content/approvals"); } catch (e) { setMsg({ ok: false, text: errorMessage(e) }); setDelOpen(false); } finally { setBusy(null); } }}>Удалить</button></>}>

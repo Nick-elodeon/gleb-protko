@@ -59,7 +59,7 @@ export function AiPanel({ conversationId, triage, summary, onUse }: {
         <span className="font-semibold text-ai"><span aria-hidden>✦ </span>Разбор ИИ</span>
         {triage && <>
           <span className="chip bg-white text-ink-2">{INTENT[triage.intent] ?? triage.intent}</span>
-          <span className={clsx("chip", triage.urgency === "high" ? "bg-bad/10 text-bad" : "bg-white text-ink-2")}>{URGENCY[triage.urgency]}</span>
+          <span className={clsx("chip", triage.urgency === "high" ? "bg-bad/10 text-bad-text" : "bg-white text-ink-2")}>{URGENCY[triage.urgency]}</span>
           <span className="chip bg-white uppercase text-ink-2">{triage.language}</span>
         </>}
         <span className="ml-auto flex flex-wrap gap-1.5">
@@ -68,7 +68,7 @@ export function AiPanel({ conversationId, triage, summary, onUse }: {
         </span>
       </div>
       {triage && <p className="mt-1.5 text-[13px]">{triage.summary}{triage.nextAction ? <span className="text-muted"> Дальше: {triage.nextAction}</span> : null}</p>}
-      {triage?.stale && <p className="mt-1 text-xs text-warn">Пришло новое сообщение после разбора: подготовьте ответ заново.</p>}
+      {triage?.stale && <p className="mt-1 text-xs text-warn-text">Пришло новое сообщение после разбора: подготовьте ответ заново.</p>}
       {triage?.approval && (
         <div className="mt-2 rounded-lg border border-line bg-white p-2.5">
           <p className="line-clamp-3 whitespace-pre-wrap text-[13px]">{triage.approval.text}</p>

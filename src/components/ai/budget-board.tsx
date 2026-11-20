@@ -90,15 +90,15 @@ export function AiBudgetBoard({ canEdit, status, keySetAt, agents, recent }: {
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-[15px]">
           <span>Сегодня: <b>{eur(status.spentTodayCents)}</b></span>
           <span>За месяц: <b>{eur(status.spentMonthCents)}</b> из {eur(status.monthlyCents)}</span>
-          <span className={clsx(status.usedPercent >= status.alertPercent ? "text-bad" : "text-muted")}>{Math.round(status.usedPercent)} %</span>
+          <span className={clsx(status.usedPercent >= status.alertPercent ? "text-bad-text" : "text-muted")}>{Math.round(status.usedPercent)} %</span>
         </div>
         <div role="progressbar" aria-label="Расход за месяц" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} className="h-2.5 w-full overflow-hidden rounded-full bg-surface-sunken">
           <div className={clsx("h-full rounded-full", barTone)} style={{ width: `${pct}%` }} />
         </div>
         {status.usedPercent >= 100
-          ? <p className="text-[14px] text-bad">Лимит исчерпан: следующие шаги делают люди, пока вы не поднимете лимит или не начнётся новый месяц.</p>
+          ? <p className="text-[14px] text-bad-text">Лимит исчерпан: следующие шаги делают люди, пока вы не поднимете лимит или не начнётся новый месяц.</p>
           : status.usedPercent >= status.alertPercent
-            ? <p className="text-[14px] text-warn">Израсходовано больше {status.alertPercent} % лимита.</p>
+            ? <p className="text-[14px] text-warn-text">Израсходовано больше {status.alertPercent} % лимита.</p>
             : null}
         {canEdit && (
           <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); act(setBudgetAction(Number(limit.replace(",", ".")))); }}>

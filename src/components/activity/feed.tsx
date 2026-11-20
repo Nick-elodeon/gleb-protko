@@ -80,7 +80,7 @@ export function EntityActivity({ type, id, compact, defaultFilter = "all", compo
           <FilterChip key={c.key} on={filter === c.key} onClick={() => setFilter(c.key)} testId={`chip-${c.key}`}>{c.label}</FilterChip>
         ))}
       </div>
-      {err && <p className="mb-2 text-sm text-bad">{err} <button type="button" className="underline" onClick={() => void load()}>Повторить</button></p>}
+      {err && <p className="mb-2 text-sm text-bad-text">{err} <button type="button" className="underline" onClick={() => void load()}>Повторить</button></p>}
       {!items && !err && <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-10 animate-pulse rounded-lg bg-surface-sunken" />)}</div>}
       {items && (
         <ol className="space-y-3" aria-live="polite">
@@ -241,7 +241,7 @@ function CommentRow({ c, type, id, canComment, onOpen, reload, reply }: { c: Com
   function copyLink() {
     setMenu(false);
     const url = `${location.origin}${location.pathname}${location.search}#c-${c.id}`;
-    void navigator.clipboard?.writeText(url).then(() => toast.ok("Ссылка скопирована"), () => toast.show({ text: url, tone: "info" }));
+    void navigator.clipboard?.writeText(url).then(() => toast.ok("Ссылка скопирована"), () => toast.show({ text: url, tone: "neutral" }));
   }
 
   return (
@@ -267,7 +267,7 @@ function CommentRow({ c, type, id, canComment, onOpen, reload, reply }: { c: Com
         {!c.deleted && (
           <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted">
             <button type="button" onClick={seenIt} disabled={iSaw || c.mine} aria-pressed={iSaw}
-              className={clsx("min-h-[28px] hover:text-ink", iSaw && "text-ok")} title={seen ? `Видели: ${c.seenBy.map((s) => s.name).join(", ")}` : "Отметить, что видели"}>
+              className={clsx("min-h-[28px] hover:text-ink", iSaw && "text-ok-text")} title={seen ? `Видели: ${c.seenBy.map((s) => s.name).join(", ")}` : "Отметить, что видели"}>
               ✓ {seen ? seen : "Видел"}
             </button>
             {!reply && canComment && <button type="button" className="min-h-[28px] hover:text-ink" onClick={() => setReplying(true)}>Ответить</button>}
@@ -278,7 +278,7 @@ function CommentRow({ c, type, id, canComment, onOpen, reload, reply }: { c: Com
                   {canComment && <button role="menuitem" type="button" className="block w-full px-3 py-2 text-left hover:bg-surface" onClick={toTask}>Сделать задачей</button>}
                   {c.canEdit && <button role="menuitem" type="button" className="block w-full px-3 py-2 text-left hover:bg-surface" onClick={() => { setMenu(false); setEditing({ text: c.body, mentions: c.mentions, refs: c.refs }); }}>Изменить</button>}
                   <button role="menuitem" type="button" className="block w-full px-3 py-2 text-left hover:bg-surface" onClick={copyLink}>Ссылка</button>
-                  {c.canDelete && <button role="menuitem" type="button" className="block w-full px-3 py-2 text-left text-bad hover:bg-surface" onClick={remove}>Удалить</button>}
+                  {c.canDelete && <button role="menuitem" type="button" className="block w-full px-3 py-2 text-left text-bad-text hover:bg-surface" onClick={remove}>Удалить</button>}
                 </div>
               )}
             </span>

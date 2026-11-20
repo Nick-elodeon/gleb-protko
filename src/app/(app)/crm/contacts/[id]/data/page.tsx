@@ -16,8 +16,8 @@ import { dm } from "@/lib/time";
 export const dynamic = "force-dynamic";
 const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(s);
 const ACTION: Record<string, { word: string; cls: string }> = {
-  delete: { word: "удалим", cls: "text-bad" }, pseudonymize: { word: "останется без имени", cls: "text-warn" },
-  scrub: { word: "очистим тексты", cls: "text-warn" }, keep: { word: "останется", cls: "text-muted" },
+  delete: { word: "удалим", cls: "text-bad-text" }, pseudonymize: { word: "останется без имени", cls: "text-warn-text" },
+  scrub: { word: "очистим тексты", cls: "text-warn-text" }, keep: { word: "останется", cls: "text-muted" },
 };
 const STATUS: Record<string, string> = { received: "получен", in_progress: "в работе", done: "выполнен", rejected: "отклонён" };
 
@@ -54,13 +54,13 @@ export default async function ClientDataPage({ params }: { params: Promise<{ id:
         <h2 id="pr-h" className="h2">2. Согласия и ИИ</h2>
         {ov.consents.length > 0 && <ul className="card divide-y divide-line text-sm">{ov.consents.map((c) => (
           <li key={c.purpose} className="flex items-center justify-between gap-3 px-4 py-2.5"><span className="min-w-0">{PURPOSE_LABEL[c.purpose]}</span>
-            <span className={c.status === "granted" ? "font-semibold text-ok" : "text-muted"}>{c.status === "granted" ? "дано" : c.status === "withdrawn" ? "отозвано" : "нет"}{c.at ? ` · ${dm(c.at)}` : ""}</span></li>))}</ul>}
+            <span className={c.status === "granted" ? "font-semibold text-ok-text" : "text-muted"}>{c.status === "granted" ? "дано" : c.status === "withdrawn" ? "отозвано" : "нет"}{c.at ? ` · ${dm(c.at)}` : ""}</span></li>))}</ul>}
         <PrivacySwitches contactId={id} granted={granted} noAi={ov.noAi} />
       </section>
 
       <section className="space-y-3" aria-labelledby="del-h">
         <h2 id="del-h" className="h2">3. Удалить или обезличить</h2>
-        <p className="text-sm text-muted">Сухой прогон: ниже именно то, что произойдёт. Цифры берутся из того же расчёта, что и настоящее удаление. Финансовые документы по закону остаются, но без имени: «Клиент №…», суммы и даты сохраняются.</p>
+        <p className="text-sm text-muted">Пробный просмотр: ничего не удалено. Вот что произойдёт, если подтвердить. Цифры берутся из того же расчёта, что и настоящее удаление. Финансовые документы по закону остаются, но без имени: «Клиент №…», суммы и даты сохраняются.</p>
         {plan.alreadyErased ? null : (
           <div className="card overflow-x-auto"><table className="w-full min-w-[320px] text-sm"><thead><tr className="text-left text-xs text-muted"><th className="px-4 py-2 font-medium">Что</th><th className="px-2 py-2 font-medium">Сколько</th><th className="px-4 py-2 font-medium">Что произойдёт</th></tr></thead>
             <tbody className="divide-y divide-line">{rows.map((r) => { const a = ACTION[r.stays ? "pseudonymize" : r.action] ?? ACTION.keep; return (

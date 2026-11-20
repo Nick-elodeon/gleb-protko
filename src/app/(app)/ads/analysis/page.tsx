@@ -8,7 +8,7 @@ import { listRuns, type AnalysisResult } from "@/lib/ads/analysis";
 import { AnalysisControls } from "@/components/ads/analysis-controls";
 
 export const dynamic = "force-dynamic";
-const STATUS: Record<string, [string, Tone]> = { queued: ["В очереди", "neutral"], running: ["Считается", "info"], done: ["Готово", "ok"], failed: ["Ошибка", "bad"], cancelled: ["Отменён", "neutral"], manual: ["Нужен ваш шаг", "warn"] };
+const STATUS: Record<string, [string, Tone]> = { queued: ["В очереди", "neutral"], running: ["Считается", "neutral"], done: ["Готово", "ok"], failed: ["Ошибка", "bad"], cancelled: ["Отменён", "neutral"], manual: ["Нужен ваш шаг", "warn"] };
 const MODE: Record<string, string> = { ai: "ИИ + правила кода", rules: "правила кода", manual: "правила кода, шаг ИИ — вручную" };
 
 export default async function Analysis() {
@@ -26,7 +26,7 @@ export default async function Analysis() {
           return (
             <li key={r.id} className="card p-4">
               <div className="flex flex-wrap items-center gap-2"><Pill tone={tone}>{label}</Pill><span className="text-sm font-semibold">{r.periodFrom} — {r.periodTo}</span>{res && <span className="text-xs text-muted">{MODE[res.mode] ?? res.mode}</span>}{(r.status === "running" || r.status === "queued") && <span className="num text-xs text-muted">{r.progress}%</span>}</div>
-              {r.error && <p role="alert" className="mt-2 text-sm text-bad">{r.error}</p>}
+              {r.error && <p role="alert" className="mt-2 text-sm text-bad-text">{r.error}</p>}
               {res && !res.enoughData && <p className="mt-2 text-sm text-muted">Мало данных для выводов: гипотез нет, чтобы не гадать. Подождите, пока наберётся расход и результаты.</p>}
               {res?.summary?.length ? <ul className="mt-3 list-disc space-y-1 pl-5 text-sm">{res.summary.map((x) => <li key={x}>{x}</li>)}</ul> : null}
               {res?.hypotheses?.length ? (

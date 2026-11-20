@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import clsx from "clsx";
 import { CONTENT_TABS, visibleTabs } from "@/components/nav-config";
 
+const REDIRECTED = new Set(["/content/calendar", "/content/approvals"]);
+
 /** Tabs of «Контент»: the list and the feature flags live in nav-config (`CONTENT_TABS`, wave 5). On a phone the strip scrolls inside itself and opens on the current tab. */
 export function ContentTabs({ features }: { features?: Record<string, boolean> }) {
   const path = usePathname();
@@ -17,7 +19,8 @@ export function ContentTabs({ features }: { features?: Record<string, boolean> }
     }
   }, [path]);
   if (/^\/content\/posts\//.test(path)) return null;
-  const tabs = visibleTabs(CONTENT_TABS, features);
+  // «Календарь» и «Согласования» — редиректы (next.config): календарь стал видом «План», согласования — лентой «Решения».
+  const tabs = visibleTabs(CONTENT_TABS, features).filter((t) => !REDIRECTED.has(t.href));
   return (
     <nav ref={ref} className="mb-6 flex gap-1 overflow-x-auto border-b border-line" aria-label="Разделы контента">
       {tabs.map((t) => {

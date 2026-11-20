@@ -57,7 +57,7 @@ describe("batch keyboard: the presser, the chat of the batch, the business scope
     const [c] = await D().select().from(S().materialCollections).where(eq(S().materialCollections.chatId, String(OWNER_CHAT)));
     await press(MGR_CHAT, `pb:bh:${c.id}`);
     expect((await coll(c.id)).business).toBe("polar");
-    expect(tg.answers.at(-1)).toBe("Нет доступа");
+    expect(tg.answers.at(-1)).toBe("Эта кнопка вам недоступна. Откройте панель или попросите владельца открыть доступ.");
   });
   it("a Polar manager cannot move their batch to HomeStory", async () => {
     const [c] = await D().insert(S().materialCollections).values({ sourceRef: `tg:${MGR_CHAT}:win:1`, chatId: String(MGR_CHAT) }).returning();

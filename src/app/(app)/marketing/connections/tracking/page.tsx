@@ -30,7 +30,7 @@ export default async function TrackingConnections() {
       <section className="card p-4" aria-label="Журнал отправки">
         <h2 className="font-semibold">Журнал отправки (последние 50)</h2>
         {journal.length === 0 ? <p className="mt-1 text-sm text-muted">Пока ничего не отправлялось.</p> : (
-          <ul className="mt-2 divide-y divide-line text-sm">{journal.map((j) => <li key={j.id} className="flex flex-wrap justify-between gap-2 py-1.5"><span>{j.business === "polar" ? "Polar" : "HomeStory"} · {j.kind} · {j.destination}{j.validateOnly ? " (тест)" : ""} · {j.at.toLocaleDateString("ru-RU")}</span><span className={j.status === "sent" ? "text-ok" : j.status === "rejected" || j.status === "unknown" ? "text-bad" : "text-muted"}>{STATUS[j.status] ?? j.status}{j.reason ? `: ${j.reason}` : ""}{j.error ? ` (${j.error.slice(0, 120)})` : ""}</span></li>)}</ul>
+          <ul className="mt-2 divide-y divide-line text-sm">{journal.map((j) => <li key={j.id} className="flex flex-wrap justify-between gap-2 py-1.5"><span>{j.business === "polar" ? "Polar" : "HomeStory"} · {j.kind} · {j.destination}{j.validateOnly ? " (тест)" : ""} · {j.at.toLocaleDateString("ru-RU")}</span><span className={j.status === "sent" ? "text-ok-text" : j.status === "rejected" || j.status === "unknown" ? "text-bad-text" : "text-muted"}>{STATUS[j.status] ?? j.status}{j.reason ? `: ${j.reason}` : ""}{j.error ? ` (${j.error.slice(0, 120)})` : ""}</span></li>)}</ul>
         )}
       </section>
     </div>

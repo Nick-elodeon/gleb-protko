@@ -120,7 +120,7 @@ export async function runAssistant(text: string, ctx: ToolCtx): Promise<string> 
   if (refused) return refused;
   const messages: AiMessageParam[] = [{ role: "user", content: text }];
   const system =
-    "Ты «Джарвис» — голосовой и текстовый помощник владельца Polar Recovery Club. Отвечай по-русски, коротко (1–4 предложения), как в мессенджере. " +
+    "Ты — голосовой и текстовый помощник владельца Polar Recovery Club. Отвечай по-русски, коротко (1–4 предложения), как в мессенджере. " +
     "Используй инструменты, чтобы получить данные или выполнить действие. Не выдумывай цифры. Публиковать без одобрения нельзя — контент уходит на согласование. " +
     (await import("./competitors/no-retaliation")).NO_RETALIATION_PROMPT + " " +
     `Сегодня ${formatInTimeZone(new Date(), env().TZ_BUSINESS, "yyyy-MM-dd, EEEE")}.`;

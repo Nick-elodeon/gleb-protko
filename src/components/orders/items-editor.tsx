@@ -90,7 +90,7 @@ export function ItemsEditor({ orderId, initial, totalCents, totalLocked }: { ord
         <span className="text-sm text-muted">По позициям: <span className="num font-semibold text-ink">{fmtMoney(sum, { decimals: "always" })}</span></span>
       </div>
       {(failed || !online) && (
-        <div role="alert" className="mt-3 rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm text-bad">
+        <div role="alert" className="mt-3 rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm text-bad-text">
           Не сохранено: {failed ?? "нет сети"}. Введённое осталось в этом браузере. {online && <button className="font-semibold underline" onClick={() => save(false)}>Повторить</button>}
         </div>
       )}

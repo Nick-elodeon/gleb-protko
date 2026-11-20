@@ -17,13 +17,13 @@ export function LintPanel({ postId, items, music, isVideo, canAck, locked }: { p
   return (
     <section aria-label="Проверка текста" className="card space-y-3 p-4">
       <h2 className="h2">Проверка текста</h2>
-      {items.length === 0 && <p role="status" className="text-sm text-ok">Замечаний нет.</p>}
+      {items.length === 0 && <p role="status" className="text-sm text-ok-text">Замечаний нет.</p>}
       <ul className="space-y-2">
         {items.map((f) => {
           const key = `${f.code}:${f.term}`;
           return (
             <li key={key} className={`rounded-lg border p-3 text-sm ${TONE[f.level]}`}>
-              <p><span className="font-semibold">{LABEL[f.level]}:</span> {f.message}{f.acked && <span className="ml-1 font-semibold text-ok">Подтверждено владельцем.</span>}</p>
+              <p><span className="font-semibold">{LABEL[f.level]}:</span> {f.message}{f.acked && <span className="ml-1 font-semibold text-ok-text">Подтверждено владельцем.</span>}</p>
               <p className="mt-0.5 text-muted">{f.hint}</p>
               {f.level === "warn" && !f.acked && canAck && !locked && (open !== key ? <button type="button" className="btn-ghost mt-2" onClick={() => setOpen(key)}>Подтвердить с источником</button> : (
                 <form className="mt-2 grid gap-2" onSubmit={(e) => { e.preventDefault(); const d = new FormData(e.currentTarget); call(() => api(`/api/posts/${postId}`, { method: "POST", body: { action: "lint_ack", ruleCode: f.code, term: f.term, reason: d.get("reason"), evidenceUrl: d.get("url") } }), "Подтверждено"); }}>

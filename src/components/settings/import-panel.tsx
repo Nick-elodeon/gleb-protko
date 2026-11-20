@@ -47,7 +47,7 @@ export function ImportPanel() {
         <div className="space-y-2 text-sm" aria-live="polite">
           <p><b>{rep.committed ? "Готово" : "Предпросмотр, ничего не записано"}:</b> строк {rep.total}, новых {rep.created}, обновится {rep.updated}, пропущено {rep.skipped}, с ошибками {rep.errorCount}. Метка: <span className="num">{rep.tag}</span>.</p>
           {rep.unmapped.length > 0 && <p className="text-muted">Не распознаны столбцы: {rep.unmapped.join(", ")}.</p>}
-          {rep.errors.length > 0 && <ul className="list-disc pl-5 text-bad">{rep.errors.slice(0, 8).map((e) => <li key={e.line}>Строка {e.line}: {e.reason}</li>)}</ul>}
+          {rep.errors.length > 0 && <ul className="list-disc pl-5 text-bad-text">{rep.errors.slice(0, 8).map((e) => <li key={e.line}>Строка {e.line}: {e.reason}</li>)}</ul>}
           {rep.errorsCsv && <button type="button" className="btn-quiet min-h-[44px] text-xs font-semibold text-primary" onClick={() => dl(rep.errorsCsv!)}>Скачать строки с ошибками</button>}
           {!rep.committed && rep.sample.length > 0 && <table className="w-full text-xs"><thead><tr className="text-left text-muted"><th>Строка</th><th>Имя</th><th>Телефон</th><th>Почта</th><th>Согласие</th></tr></thead>
             <tbody>{rep.sample.map((r) => <tr key={r.line}><td className="num">{r.line}</td><td>{r.name}</td><td className="num">{r.phone}</td><td>{r.email}</td><td>{r.consent && consent ? "да" : "нет"}</td></tr>)}</tbody></table>}

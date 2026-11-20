@@ -27,7 +27,7 @@ export function AudioPanel({ ed, removeMusic }: { ed: Ed; removeMusic: () => Pro
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn-ghost min-h-[44px]" disabled={!ed.canWrite} onClick={() => input.current?.click()}>{ed.music ? "Заменить трек" : "Выбрать трек"}</button>
         <input ref={input} type="file" accept="audio/*" hidden data-testid="music-input" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void pick(f); }} />
-        {m?.name && <span className="text-sm">{m.name}{!ed.music && <span className="ml-2 text-xs text-warn">— подключите файл заново: его нет в этом браузере</span>}</span>}
+        {m?.name && <span className="text-sm">{m.name}{!ed.music && <span className="ml-2 text-xs text-warn-text">— подключите файл заново: его нет в этом браузере</span>}</span>}
         {ed.music && ed.canWrite && <button type="button" className="btn-quiet min-h-[44px]" onClick={() => { void removeMusic(); ed.setProj((p) => { const { music: _m, ...rest } = p; void _m; return rest as typeof p; }); }}>Убрать</button>}
       </div>
       {m && (

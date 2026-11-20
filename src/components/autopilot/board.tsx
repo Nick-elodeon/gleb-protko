@@ -43,15 +43,15 @@ export function AutopilotBoard({ processes, journal, contacts, pause, canEdit, t
     <div className="space-y-5">
       <section aria-label="Сводка" className="card flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 text-[15px]">
         <span>Сегодня сам: <b>{summary.auto}</b></span>
-        <span>ждёт вас: <b>{summary.waiting}</b>{summary.waiting > 0 && <Link href="/decisions" className="ml-2 text-info underline">Открыть решения</Link>}</span>
-        <span>упало: <b className={summary.failed ? "text-bad" : ""}>{summary.failed}</b></span>
+        <span>ждёт вас: <b>{summary.waiting}</b>{summary.waiting > 0 && <Link href="/decisions" className="ml-2 text-ink underline">Открыть решения</Link>}</span>
+        <span>упало: <b className={summary.failed ? "text-bad-text" : ""}>{summary.failed}</b></span>
         <span className="text-muted">сэкономлено ≈ {summary.savedText}</span>
         <PauseControl pause={pause} canEdit={canEdit} onSet={(until) => call("/api/autopilot/pause", { until }, "Пауза включена: клиентам ничего не уходит", "pause")} onClear={() => call("/api/autopilot/pause", undefined, "Пауза снята", "pause", "DELETE")} busy={busy === "pause"} />
       </section>
 
       {summary.failedRows.length > 0 && (
         <section aria-label="Упало" className="rounded-panel border border-bad/30 bg-bad/5 p-4">
-          <h2 className="text-[15px] font-semibold text-bad">Упало: {summary.failedRows.length}</h2>
+          <h2 className="text-[15px] font-semibold text-bad-text">Упало: {summary.failedRows.length}</h2>
           <ul className="mt-2 space-y-2">
             {summary.failedRows.slice(0, 5).map((r) => (
               <li key={r.id} className="flex flex-wrap items-center gap-2 text-[14px]">
@@ -165,7 +165,7 @@ function ProcessSheet({ p, contacts, canEdit, busy, onClose, onLevel, onEnabled 
           <div className="font-medium">Что будет</div>
           <p className="mt-1">{what}</p>
           {eff.reason && (
-            <p className="mt-2 text-warn">Сейчас работает как «{levelWord(eff.level)}»: {eff.reason}.{eff.action && <> <Link href={eff.action.href} className="underline">{eff.action.label}</Link></>}</p>
+            <p className="mt-2 text-warn-text">Сейчас работает как «{levelWord(eff.level)}»: {eff.reason}.{eff.action && <> <Link href={eff.action.href} className="underline">{eff.action.label}</Link></>}</p>
           )}
         </section>
         <section aria-label="Шаги">
@@ -174,7 +174,7 @@ function ProcessSheet({ p, contacts, canEdit, busy, onClose, onLevel, onEnabled 
         </section>
         <section aria-label="Статистика" className="text-[14px] text-muted">
           За 30 дней: запусков {p.stats30d.runs}, сделано {p.stats30d.succeeded}, пропущено {p.stats30d.skipped}, не получилось {p.stats30d.failed}.
-          {p.stats30d.failed > 0 && <> <Link href={`/autopilot?tab=journal&rule=${encodeURIComponent(p.key)}`} className="text-info underline">Смотреть в журнале</Link></>}
+          {p.stats30d.failed > 0 && <> <Link href={`/autopilot?tab=journal&rule=${encodeURIComponent(p.key)}`} className="text-ink underline">Смотреть в журнале</Link></>}
         </section>
         {sends && (
           <section aria-label="Тексты">
@@ -193,8 +193,8 @@ function ProcessSheet({ p, contacts, canEdit, busy, onClose, onLevel, onEnabled 
                 {pv && (
                   <div className="rounded-panel border border-line bg-white p-3 text-[14px]">
                     <p className="whitespace-pre-wrap">{pv.preview.text || "Текст пуст"}</p>
-                    {pv.preview.fallbackToRu && <p className="mt-2 text-caption text-warn">Перевода на {pv.preview.lang.toUpperCase()} пока нет: клиент получит русский текст.</p>}
-                    {pv.preview.missing.length > 0 && <p className="mt-2 text-caption text-warn">Не хватает данных у клиента: {pv.preview.missing.join(", ")}.</p>}
+                    {pv.preview.fallbackToRu && <p className="mt-2 text-caption text-warn-text">Перевода на {pv.preview.lang.toUpperCase()} пока нет: клиент получит русский текст.</p>}
+                    {pv.preview.missing.length > 0 && <p className="mt-2 text-caption text-warn-text">Не хватает данных у клиента: {pv.preview.missing.join(", ")}.</p>}
                     <p className="mt-2 text-caption text-muted">Это просмотр. Ничего не отправлено.</p>
                   </div>
                 )}

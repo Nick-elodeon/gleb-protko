@@ -11,7 +11,11 @@ import { DebtReminder } from "@/components/finance/debt-reminder";
 import { RemindDebtsButton } from "@/components/today/actions";
 import { remindableDebts } from "@/lib/today/owner";
 import { PayButton } from "@/components/orders/pay-sheet";
-import { bizRevenue } from "@/lib/overview";
+import { ymd } from "@/lib/time";
+import { monthRange } from "@/lib/numbers/period";
+import { received, altegioUnpaidEstimate } from "@/lib/numbers/revenue";
+import { owedV1 } from "@/lib/numbers/debt";
+import { numCaption } from "@/lib/numbers/types";
 import { monthSummary } from "@/lib/billing/summary";
 import { PhoneCollapse } from "@/components/ui/phone-collapse";
 import type { Business } from "@/lib/db/schema";
@@ -40,9 +44,13 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
   const [y, m] = month.split("-").map(Number);
   // Одна функция с панелью «Сегодня» и сводкой: платежи + (Polar) посещённые записи Altegio без платежа, отдельно подписанные.
   const ms = await monthSummary(month, biz);
-  const revs = await Promise.all((biz ? [biz] : (["polar", "homestory"] as Business[])).map((b) => bizRevenue(b, from, to)));
-  const revTotal = sumCents(revs.map((r) => r.cents));
-  const revAltegio = sumCents(revs.map((r) => r.altegioCents));
+  // «Получено» = только платёжный журнал. Визиты Altegio без платежа: отдельная строка-оценка, в «Получено» не входят. У каждого числа подпись периода и источника.
+  const today = ymd(new Date());
+  const bizList: Business[] = biz ? [biz] : ["polar", "homestory"];
+  const range = monthRange(month, today, "today");
+  const [recv, altegio, owed] = await Promise.all([received(bizList, range), altegioUnpaidEstimate(bizList, range), owedV1(bizList, today)]);
+  const revTotal = recv.value ?? 0;
+  const revAltegio = altegio.value ?? 0;
   const q = (patch: Record<string, string | undefined>) => {
     const p = new URLSearchParams({ month, ...(method ? { method } : {}), ...(kind ? { kind } : {}), ...(showVoided ? { voided: "1" } : {}), ...patch } as Record<string, string>);
     for (const [k, v] of [...p.entries()]) if (!v) p.delete(k);
@@ -59,9 +67,9 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
     <div className="page-wide space-y-8">
       <PageHeader title="Финансы" sub="Деньги считаются по журналу платежей: сколько получено и кто должен." />
       <section aria-label="Итоги" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="card p-4"><div className="text-xs text-muted">Получено за {MONTHS[m - 1]} {y}</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px]">{eur(revTotal)}</div><div className="text-xs text-muted">платежей: {all.filter((p) => !p.voidedAt).length}{revAltegio > 0 ? ` · с визитами Altegio без платежа: ${eur(revAltegio)}` : ""}</div></div>
-        {biz !== "polar" && <div className="card p-4"><div className="text-xs text-muted">Должны нам</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px] text-warn">{eur(debtTotal)}</div><div className="text-xs text-muted">заказов с остатком: {debtRows.length}</div></div>}
-        {biz !== "polar" && <div className="card p-4"><div className="text-xs text-muted">Из них заказ уже готов</div><div className={"num mt-1 text-[19px] font-bold sm:text-[24px] " + (lateTotal > 0 ? "text-bad" : "")}>{eur(lateTotal)}</div><div className="text-xs text-muted">этап «Готово» и дальше</div></div>}
+        <div className="card p-4"><div className="text-xs text-muted">Получено за {MONTHS[m - 1]} {y}</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px]">{eur(revTotal)}</div><div className="text-xs text-muted">{numCaption(recv)} · платежей: {all.filter((p) => !p.voidedAt).length}</div>{revAltegio > 0 && <div className="mt-1 text-xs text-muted" data-altegio-estimate>Визиты Polar без внесённой оплаты: {eur(revAltegio)} (оценка по прайсу записи, в «Получено» не входит)</div>}</div>
+        {biz !== "polar" && <div className="card p-4"><div className="text-xs text-muted">Должны нам</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px] text-warn-text">{eur(debtTotal)}</div><div className="text-xs text-muted">{numCaption(owed)} · заказов с остатком: {debtRows.length}</div></div>}
+        {biz !== "polar" && <div className="card p-4"><div className="text-xs text-muted">Из них заказ уже готов</div><div className={"num mt-1 text-[19px] font-bold sm:text-[24px] " + (lateTotal > 0 ? "text-bad-text" : "")}>{eur(lateTotal)}</div><div className="text-xs text-muted">этап «Готово» и дальше</div></div>}
         <div className="card p-4"><div className="text-xs text-muted">По способам</div><div className="mt-1 space-y-0.5 text-sm">{totalsByMethod(all).length ? totalsByMethod(all).map((t) => <div key={t.method} className="flex flex-wrap justify-between gap-x-2"><span className="text-muted">{t.label}</span><span className="num font-semibold">{eur(t.cents)}</span></div>) : <span className="text-muted">Платежей нет</span>}</div></div>
       </section>
 
@@ -93,11 +101,11 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
                 <li key={d.orderId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
                   <Link href={`/orders/${d.orderId}`} className="min-w-0 flex-1 basis-56 hover:text-primary">
                     <span className="block truncate text-sm font-semibold">№{d.number} {d.name}</span>
-                    <span className="block text-xs text-muted">{d.stageLabel}{d.late && <> · <span className="font-semibold text-bad">{d.paidCents > 0 ? "заказ готов, не доплачено" : "заказ готов, оплаты нет"}</span></>} · заказу {d.ageDays} {plural(d.ageDays, "день", "дня", "дней")}</span>
+                    <span className="block text-xs text-muted">{d.stageLabel}{d.late && <> · <span className="font-semibold text-bad-text">{d.paidCents > 0 ? "заказ готов, не доплачено" : "заказ готов, оплаты нет"}</span></>} · заказу {d.ageDays} {plural(d.ageDays, "день", "дня", "дней")}</span>
                   </Link>
                   <div className="w-40 text-right text-xs text-muted"><div className="num">{fmtMoney(d.paidCents, { decimals: "auto" })} из {fmtMoney(d.totalCents, { decimals: "auto" })}</div>
                     <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-stone-2" role="progressbar" aria-label="Оплачено" aria-valuemin={0} aria-valuemax={100} aria-valuenow={d.totalCents > 0 ? Math.round((d.paidCents / d.totalCents) * 100) : 0}><div className="h-full bg-warn" style={{ width: `${d.totalCents > 0 ? Math.min(100, Math.round((d.paidCents / d.totalCents) * 100)) : 0}%` }} /></div></div>
-                  <div className="num w-24 text-right text-[17px] font-bold text-warn">{eur(d.debtCents)}</div>
+                  <div className="num w-24 text-right text-[17px] font-bold text-warn-text">{eur(d.debtCents)}</div>
                   {canPay && <PayButton orderId={d.orderId} totalCents={d.totalCents} paidCents={d.paidCents} className="btn-primary min-h-[44px] px-3 text-sm" />}
                   <DebtReminder orderId={d.orderId} name={d.name} phone={d.phone} number={d.number}
                     text={fillTemplate(rule.debt.text, { имя: d.name.split(" ")[0], номер: d.number, сумма: eur(d.debtCents) })} />
@@ -140,7 +148,7 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
                     <span className="block text-xs text-muted">{KIND_LABEL[p.kind] ?? p.kind}, {(METHOD_LABEL[p.method] ?? p.method).toLowerCase()}{p.note && ` · ${p.note}`}{p.voidedAt && ` · отменён: ${p.voidReason}`}</span>
                   </span>
                   {p.voidedAt && <Pill tone="neutral">отменён</Pill>}
-                  <span className={"num w-28 text-right font-semibold " + (p.voidedAt ? "line-through" : p.amountCents < 0 ? "text-bad" : "")}>{eur(p.amountCents)}</span>
+                  <span className={"num w-28 text-right font-semibold " + (p.voidedAt ? "line-through" : p.amountCents < 0 ? "text-bad-text" : "")}>{eur(p.amountCents)}</span>
                 </li>
               ))}
             </ul>

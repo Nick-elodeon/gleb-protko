@@ -44,7 +44,7 @@ export function CloseActions({ period, status, failing, pending, closable }: Pro
             <div className="flex flex-wrap gap-2"><button className="btn-primary min-h-[44px]" disabled={busy}>Открыть месяц</button><button type="button" className="btn-ghost min-h-[44px]" onClick={() => setReopen(false)}>Отмена</button></div>
           </form>
         )}
-        {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+        {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
       </div>
     );
   }
@@ -57,7 +57,7 @@ export function CloseActions({ period, status, failing, pending, closable }: Pro
         {failing > 0 && <label className="flex min-h-[44px] items-center gap-2 text-sm"><input type="checkbox" checked={confirmForce} onChange={(e) => setConfirmForce(e.target.checked)} />Закрыть с замечаниями ({failing})</label>}
         {failing > 0 && confirmForce && <button type="button" className="btn-ghost min-h-[44px]" disabled={busy} onClick={() => ask(true)}>Запросить закрытие с замечаниями</button>}
       </div>
-      {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+      {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
     </div>
   );
 }

@@ -141,7 +141,7 @@ export async function resolveDay(key: string, day: string, memo?: Memo): Promise
       const a = await adsDaySummary(key.startsWith("hs.") ? "homestory" : "polar", day);
       if (key.endsWith("_spend")) return { value: a.spendCents / 100, n: 0 };
       if (key.endsWith("_leads")) return { value: a.leads, n: a.leads };
-      return { value: a.leads ? a.spendCents / 100 / a.leads : 0, n: a.leads };
+      return { value: a.leads ? a.metaSpendCents / 100 / a.leads : 0, n: a.leads }; // B1/B6: Meta spend ÷ Meta results, same channel
     }
   }
   throw new Error(`Для метрики ${key} нет формулы`);

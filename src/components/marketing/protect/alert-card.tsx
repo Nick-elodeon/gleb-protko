@@ -44,7 +44,7 @@ export function AlertCard({ a, showBiz, owner }: { a: AlertVM; showBiz?: boolean
         {a.calibrating && <span className="text-xs text-muted">калибровка</span>}
       </header>
       <p>{a.headline}</p>
-      {autopaused && <p className="font-semibold text-bad">Приостановлено защитой, вернётся в {hm(a.autopausedUntil!)} (если по кампании ничего не меняли).</p>}
+      {autopaused && <p className="font-semibold text-bad-text">Приостановлено защитой, вернётся в {hm(a.autopausedUntil!)} (если по кампании ничего не меняли).</p>}
       {a.signs.length > 0 && <ul className="list-disc pl-5">{a.signs.map((s) => <li key={s}>{s}</li>)}</ul>}
       <MiniBars hours={a.hours} />
       <p className="text-muted">Заявок за сутки: {a.leads ?? "—"}{a.leadsScope === "business" ? " (все заявки бизнеса: трекинг ещё не зелёный 14 дней)" : a.leadsScope === "unknown" ? " (трекинг не подтверждён)" : ""}{a.dataUntil ? ` · данные до ${hm(a.dataUntil)}` : ""}</p>

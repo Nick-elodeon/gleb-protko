@@ -160,3 +160,7 @@ async function handOverTasks(tx: Parameters<Parameters<typeof withTx>[0]>[0], fr
   const notificationIds = await fanoutHandover(tx, { to: ownerId, fromName: from.name || from.email, count: rows.length, actorId: ownerId === actorId ? null : actorId });
   return { count: rows.length, notificationIds };
 }
+
+/** Что меняет доступ человека: роль, должность, бизнесы, права-флаги, лимит утверждения. Имя, пароль и закрытие доступа — нет. */
+export const changesAccess = (b: { role?: unknown; job?: unknown; businesses?: unknown; flags?: unknown; approveLimitEur?: unknown }) =>
+  b.role !== undefined || b.job !== undefined || b.businesses !== undefined || b.flags !== undefined || b.approveLimitEur !== undefined;

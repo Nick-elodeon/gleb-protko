@@ -157,6 +157,6 @@ describe("bot intake of the pool", () => {
   it("an unlinked stranger cannot press the batch buttons", async () => {
     const [c] = await D().select().from(S().materialCollections);
     await bot.handleUpdate({ update_id: ++upd, callback_query: { id: "x", data: `pb:bp:${c.id}`, from: { id: 31337 }, message: { chat: { id: 31337, type: "private" }, message_id: 1 } } } as never);
-    expect(tg.answers.at(-1)).toBe("Нет доступа");
+    expect(tg.answers.at(-1)).toBe("Эта кнопка вам недоступна. Откройте панель или попросите владельца открыть доступ.");
   });
 });

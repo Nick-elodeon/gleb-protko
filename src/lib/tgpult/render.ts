@@ -4,6 +4,7 @@ import { esc, linkLine, row, urlButton, type Keyboard } from "./io";
 import { onlyOpen, ruDate } from "./intent";
 import type { ApprovalView } from "./ports";
 import type { VacationDraft } from "./state";
+import { verbsFor } from "../approvals/verbs";
 
 export const DIGEST_MAX_LINES = 10;
 
@@ -23,6 +24,10 @@ export function renderApproval(a: ApprovalView, opts: { openOnly?: boolean } = {
   const path = a.href || `/decisions?open=${a.id}`;
   const lines = [`<b>Нужно решение</b>`, esc(a.title)];
   if (a.summary) lines.push(esc(a.summary));
+  // Те же честные строки, что на карточке в панели (§4.3): что будет после «Да» и можно ли отменить.
+  const v = verbsFor(a.kind, a.amountCents != null ? { amount: `${Math.round(a.amountCents / 100)} €` } : {});
+  if (v.effect) lines.push(esc(v.effect));
+  if (v.undo) lines.push(`<i>${esc(v.undo)}</i>`);
   const open = urlButton("Открыть", path);
   if (opts.openOnly || onlyOpen(a)) {
     lines.push(opts.openOnly && !onlyOpen(a) ? "<i>Решает другой человек: здесь можно только открыть.</i>" : "<i>Текст клиенту или деньги: решение — в панели.</i>");
@@ -49,7 +54,7 @@ export function renderTaskCreated(t: { id: string; number: number; title: string
 
 export function renderVacation(d: VacationDraft): { html: string; keyboard: Keyboard } {
   const lines = [`<b>Отпуск ${ruDate(d.from)}–${ruDate(d.to)}</b>`];
-  lines.push(d.delegateName ? `Апрувы за вас: ${esc(d.delegateName)}${d.limitCents != null ? ` до ${Math.round(d.limitCents / 100)} €` : ""}` : "Делегата нет");
+  lines.push(d.delegateName ? `Решения за вас: ${esc(d.delegateName)}${d.limitCents != null ? ` до ${Math.round(d.limitCents / 100)} €` : ""}` : "Делегата нет");
   lines.push(d.pauseOutbound ? "Исходящие клиентам: пауза" : "Исходящие клиентам: как обычно");
   lines.push("<i>Это черновик: ничего не изменено, пока вы не подтвердите.</i>");
   return { html: lines.join("\n"), keyboard: [row({ text: "Подтвердить", callback_data: "vac:ok" }, { text: "Изменить", callback_data: "vac:edit" }, { text: "Отмена", callback_data: "vac:no" })] };

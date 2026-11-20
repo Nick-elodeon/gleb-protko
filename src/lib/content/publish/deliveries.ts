@@ -271,6 +271,12 @@ async function windowSent(d: Delivery): Promise<Date[]> {
   return rows.map((r) => r.at).filter((x): x is Date => !!x);
 }
 
+export const STOP_TEXT = "Включён «Стоп всё»: публикация не отправлена, она подождёт в очереди.";
+/** `stop.state.active` (lib/stop). A failure to read the state is treated as «stopped»: the safe direction for an outgoing publication. */
+export async function publishingStopped(): Promise<boolean> {
+  try { return (await (await import("@/lib/stop")).getStopState()).active; } catch { return true; }
+}
+
 /** Claim and run one queued, non-manual delivery. Never throws: the outcome says what happened. */
 export async function runDelivery(id: string, opts: { finalAttempt?: boolean; now?: Date } = {}): Promise<RunOutcome> {
   const now = opts.now ?? new Date();
@@ -278,6 +284,9 @@ export async function runDelivery(id: string, opts: { finalAttempt?: boolean; no
   if (!pre) return { status: "skipped", message: "нет такой публикации" };
   if (isManualChannel(pre.channel)) return { status: "manual" };
   if (pre.scheduledAt && pre.scheduledAt.getTime() > now.getTime() + EARLY_MS) return { status: "skipped", message: "ещё не время" };
+  // «Стоп всё» (S3): nothing leaves while the stop is on. The row stays `queued` (not claimed, no attempt counted): after the owner
+  // releases the stop, the next sweep (`enqueueDue`) sends it. Checked BEFORE the claim, so no irreversible step can start.
+  if (await publishingStopped()) return { status: "skipped", message: STOP_TEXT };
   // startedAt = moment of the claim (re-set at `submitting`): the stuck-sweep measures preparing / media_ready from it, not from
   // createdAt (review-5b: a delivery approved long before its time was «stale» at once and could be claimed twice).
   const claimed = await transition(id, ["queued"], "preparing", { attempts: sql`${D.attempts} + 1` as never, startedAt: new Date(), finishedAt: null });
@@ -572,6 +581,7 @@ export async function recoverStuckDeliveries(now = new Date()): Promise<{ unknow
 
 /** Queued automatic deliveries whose time came but no job runs: enqueue the post job (claims make it safe to enqueue twice). */
 export async function enqueueDue(now = new Date()): Promise<number> {
+  if (await publishingStopped()) return 0; // «Стоп всё»: the due rows wait in the queue; the sweep after the release picks them up
   const due = await db().select({ postId: D.postId }).from(D).where(and(eq(D.status, "queued"), sql`${D.channel} not like 'manual%'`, lte(D.scheduledAt, now)));
   const ids = [...new Set(due.map((d) => d.postId))];
   if (!ids.length) return 0;

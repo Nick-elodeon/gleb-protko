@@ -63,7 +63,10 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
   const [polarPaid] = await db().select({ s: sql<string>`coalesce(sum(amount),0)::text` }).from(schema.payments).where(and(eq(schema.payments.contactId, id), eq(schema.payments.business, "polar"), sql`voided_at is null`));
   const [hsPaid] = await db().select({ s: sql<string>`coalesce(sum(amount),0)::text` }).from(schema.payments).where(and(eq(schema.payments.contactId, id), eq(schema.payments.business, "homestory"), sql`voided_at is null`));
 
-  const showData = !!session && canDo(session, "data.manage") && (await loadFeatureFlags())["data.wizard"] !== false;
+  const flags = await loadFeatureFlags();
+  const showData = !!session && canDo(session, "data.manage") && flags["data.wizard"] !== false;
+  // `ui.owner_v2`: сверху сводка, форма правки свёрнута до нажатия «Изменить данные».
+  const v2 = flags["ui.owner_v2"] === true;
   const tab = pickTab(sp.tab, TABS);
   const isPolar = contact.businesses.includes("polar") || bookings.length > 0;
   const isHs = contact.businesses.includes("homestory") || orders.length > 0;
@@ -116,7 +119,7 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
         <span>LTV <b><Money value={contact.ltv} /></b>{(isPolar && isHs) && <span className="text-muted"> (Polar {fmtMoney(toCents(polarPaid?.s ?? "0"))} · HS {fmtMoney(toCents(hsPaid?.s ?? "0"))})</span>}</span>
         {isPolar && <><span aria-hidden className="text-muted">·</span><span>визитов <b className="num">{contact.visits || attendedRows.length}</b></span></>}
         {lastVisit && <><span aria-hidden className="text-muted">·</span><span>последний {dm(lastVisit)}</span></>}
-        <span aria-hidden className="text-muted">·</span><span className={debtCents > 0 ? "font-semibold text-warn" : ""}>долг {fmtMoney(debtCents)}</span>
+        <span aria-hidden className="text-muted">·</span><span className={debtCents > 0 ? "font-semibold text-warn-text" : ""}>долг {fmtMoney(debtCents)}</span>
         {activePass && <><span aria-hidden className="text-muted">·</span><span>абонемент {activePass.total === null ? "безлимит" : `${activePass.attended}/${activePass.total}`}</span></>}
         <span aria-hidden className="text-muted">·</span><span className="text-muted">активность {ago(contact.lastActivityAt, now)} назад</span>
       </p>
@@ -133,7 +136,7 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
             <section className="card p-4" aria-labelledby="now-h">
               <h2 id="now-h" className="h2 mb-2">Сейчас</h2>
               <div className="grid gap-3 text-sm sm:grid-cols-2">
-                <div><div className="text-xs text-muted">Открытые задачи</div>{tasks.length === 0 ? <div className="text-muted">нет</div> : <ul className="mt-1 space-y-0.5">{tasks.slice(0, 3).map((t) => <li key={t.id} className="flex gap-2"><span className="min-w-0 flex-1 truncate">{t.title}</span>{t.dueAt && <span className={clsx("text-xs", t.dueAt < now ? "font-semibold text-bad" : "text-muted")}>{dm(t.dueAt)}</span>}</li>)}</ul>}</div>
+                <div><div className="text-xs text-muted">Открытые задачи</div>{tasks.length === 0 ? <div className="text-muted">нет</div> : <ul className="mt-1 space-y-0.5">{tasks.slice(0, 3).map((t) => <li key={t.id} className="flex gap-2"><span className="min-w-0 flex-1 truncate">{t.title}</span>{t.dueAt && <span className={clsx("text-xs", t.dueAt < now ? "font-semibold text-bad-text" : "text-muted")}>{dm(t.dueAt)}</span>}</li>)}</ul>}</div>
                 <div><div className="text-xs text-muted">Ближайшее</div>
                   {next ? <Link href={`?booking=${encodeURIComponent(next.id)}`} scroll={false} className="font-semibold text-primary hover:underline">{dm(next.at)}, {hm(next.at)} · {next.title}</Link>
                     : orders.find((o) => !["done", "cancelled"].includes(o.stage)) ? (() => { const o = orders.find((x) => !["done", "cancelled"].includes(x.stage))!; return <Link href={`/orders/${o.id}`} className="font-semibold text-primary hover:underline">Заказ №{o.number}: {ORDER_STAGE_LABEL[o.stage]}</Link>; })()
@@ -153,8 +156,15 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
                 {contact.igUsername && <div className="flex gap-2"><dt className="w-24 shrink-0 text-muted">Instagram</dt><dd>@{contact.igUsername}</dd></div>}
                 {contact.address && <div className="flex gap-2"><dt className="w-24 shrink-0 text-muted">Адрес</dt><dd className="min-w-0 break-words"><ContactLink kind="map" value={contact.address} /></dd></div>}
               </dl>
-              <ContactEditor id={contact.id} note={contact.note} tags={contact.tags} consent={contact.consent as Record<string, string>}
-                fields={{ name: contact.name, phone: contact.phone ?? "", email: contact.email ?? "", igUsername: contact.igUsername ?? "", address: contact.address ?? "", language: contact.language, businesses: contact.businesses }} />
+              {(() => {
+                const editor = (
+                  <ContactEditor id={contact.id} note={contact.note} tags={contact.tags} consent={contact.consent as Record<string, string>}
+                    fields={{ name: contact.name, phone: contact.phone ?? "", email: contact.email ?? "", igUsername: contact.igUsername ?? "", address: contact.address ?? "", language: contact.language, businesses: contact.businesses }} />
+                );
+                return v2
+                  ? <details className="mt-4 rounded-lg border border-line px-3" data-testid="contact-edit"><summary className="flex min-h-[44px] cursor-pointer items-center text-sm font-semibold">Изменить данные клиента</summary><div className="pb-3 pt-2">{editor}</div></details>
+                  : editor;
+              })()}
             </div>
             <ConsentsBlock contactId={contact.id} canEdit={canEditProfile} />
             {isPolar && <HealthBlock contactId={contact.id} />}
@@ -197,7 +207,7 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
             {orders.length === 0 ? <div className="card px-4 py-5 text-sm text-muted">Заказов нет.</div> : (
               <ul className="card divide-y divide-line">{orders.map((o) => { const d = toCents(o.total) - toCents(o.paid); return (
                 <li key={o.id}><Link href={`/orders/${o.id}`} className="row-link rail rail-homestory">
-                  <span className="min-w-0 flex-1"><span className="block text-sm font-medium">№{o.number}, {ORDER_KIND_LABEL[o.kind].toLowerCase()}</span><span className="text-xs text-muted">{ORDER_STAGE_LABEL[o.stage]}{d > 0 && o.stage !== "cancelled" ? <span className="text-warn"> · долг {fmtMoney(d)}</span> : null}</span></span>
+                  <span className="min-w-0 flex-1"><span className="block text-sm font-medium">№{o.number}, {ORDER_KIND_LABEL[o.kind].toLowerCase()}</span><span className="text-xs text-muted">{ORDER_STAGE_LABEL[o.stage]}{d > 0 && o.stage !== "cancelled" ? <span className="text-warn-text"> · долг {fmtMoney(d)}</span> : null}</span></span>
                   <Money value={o.total} className="text-sm font-semibold" />
                 </Link></li>); })}</ul>
             )}

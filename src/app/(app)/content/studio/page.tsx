@@ -14,13 +14,26 @@ import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { AdDraftPanel } from "./ad-draft-panel";
 import { listAdDrafts } from "@/lib/marketing/ad-drafts";
+import { PhotoToPost } from "./photo-to-post";
+import { instagramState } from "@/lib/content/photo-post";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
-export default async function InboxPage({ searchParams }: { searchParams: Promise<{ idea?: string; new?: string; at?: string; format?: string; preset?: string; asset?: string }> }) {
+export default async function InboxPage({ searchParams }: { searchParams: Promise<{ from?: string; idea?: string; new?: string; at?: string; format?: string; preset?: string; asset?: string }> }) {
   const sp = await searchParams;
   const scope = await getScope();
   const session = await getSession();
+  const flags = await loadFeatureFlags();
+  const v2 = flags["ui.owner_v2"] === true;
+  // [+] → «Пост из фото»: загрузка с телефона → сборка карусели → карточка «Опубликовать?» (D16, путь без бота).
+  if (sp.from === "upload" && session) {
+    const own = (["polar", "homestory"] as const).filter((b) => session.businesses.includes(b) && can(session, "content.write", { business: b, type: "post" }));
+    if (own.length) {
+      const ig = Object.fromEntries(await Promise.all(own.map(async (b) => [b, await instagramState(b)] as const)));
+      return <PhotoToPost businesses={[...own]} defaultBusiness={scope === "homestory" ? "homestory" : "polar"} instagram={ig as never} />;
+    }
+  }
   const A = schema.assets, M = schema.materialItems;
   // M0-1: new uploads are private pool materials (thumbs through /api/pool, scoped by the user's businesses; «Общее» for all);
   // older public library uploads stay as they were (their /api/files links keep working).
@@ -47,7 +60,6 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const preset = STYLE_PRESET_IDS.find((id) => id === sp.preset) ?? null;
   const format = (["story", "post", "carousel", "reel"] as const).find((f) => f === sp.format) ?? (preset ? "carousel" : null);
   const ai = await aiReady();
-  const flags = await loadFeatureFlags();
   const carousel = flags["content.carousel"] ? {
     presets: STYLE_PRESET_IDS.map((id) => ({ id, label: STYLE_PRESETS[id].label.ru, hint: STYLE_PRESETS[id].hint.ru })),
     geminiReady: await isGeminiImageReady(), voice: integrationStatus().stt,
@@ -63,9 +75,16 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     .from(schema.posts).where(inArray(schema.posts.business, adBiz)).orderBy(desc(schema.posts.createdAt)).limit(20) : [];
   return (
     <div className="space-y-5">
-      <p className="text-sm text-muted">Фото, видео и голосовые из Telegram и с сайта. Выберите материалы, формат и бриф: {ai ? "AI соберёт пост и пришлёт на согласование." : "пост создастся черновиком, текст и кадры вы заполните сами."}</p>
+      {v2 && (
+        <Link href="/content/studio?from=upload" className="card flex items-center justify-between gap-3 p-4 hover:bg-stone-2">
+          <span><span className="block font-bold">Пост из фото</span><span className="block text-sm text-muted">Выберите фото с телефона, остальное соберётся само.</span></span>
+          <span className="btn-primary shrink-0">Выбрать фото</span>
+        </Link>
+      )}
+      <p className="text-sm text-muted">Фото, видео и голосовые из Telegram и с сайта. Выберите материалы, формат и бриф: {ai ? "ИИ соберёт пост и пришлёт на согласование." : v2 ? "пост соберётся по шаблону, текст впишете сами." : "пост создастся черновиком, текст и кадры вы заполните сами."}</p>
       <Studio
         aiReady={ai}
+        v2={v2}
         carousel={carousel}
         slot={at || format ? { at, format } : null}
         initialPreset={preset}

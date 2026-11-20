@@ -148,7 +148,7 @@ describe("buttons under notifications (1C.4)", () => {
     const { t, n } = await assignAndDeliver("Чужая теперь", ivan, owner);
     await D().update(S().tasks).set({ assigneeId: anna.id, createdBy: anna.id }).where(eq(S().tasks.id, t.id));
     await press(3001, `n:${n.id}:done`);
-    expect(lastAnswer()).toMatch(/Нет доступа/);
+    expect(lastAnswer()).toMatch(/Нет доступа|недоступна/);
     const [row] = await D().select().from(S().tasks).where(eq(S().tasks.id, t.id));
     expect(row.status).toBe("todo");
   });

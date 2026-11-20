@@ -20,6 +20,7 @@ import { notificationHref } from "@/lib/notify/telegram";
 import { approvalViews, decidedApprovals, expiredApprovals, failureItems, pendingApprovalsFor, sortApprovals, type ApprovalView, type FailureItem } from "@/lib/approvals/views";
 import { syncPostApprovals, countUnsyncedPosts } from "@/lib/approvals/posts";
 import { holdsAuthority } from "@/lib/approvals/policy";
+import { dedupeByEntity, rankFeed, unmetReason, unmetRequirement } from "./rank";
 
 export type DecisionTab = "mine" | "mentions" | "all" | "resolved" | "expired";
 export type DecisionKind = "outbox" | "review" | "mention" | "assignment" | "approval" | "failure" | "info" | "ai_step";
@@ -48,7 +49,22 @@ export type DecisionItem = {
   outbox?: { draft: string; channel: string | null; contactId: string | null; name: string | null; phone: string | null; email: string | null };
 };
 
-export type DecisionFilters = { kind?: string; business?: string };
+/** `hideUnmet`: cards whose mandatory condition is not met («✗ Файлы готовы (0)») or whose object changed do not enter the feed (03-spec §4.3). */
+export type DecisionFilters = { kind?: string; business?: string; hideUnmet?: boolean };
+
+export type Blocked = { id: string; title: string; reason: string; href: string };
+/** The ONE filter of the feed: what can be decided now, and what waits for a person to finish the object. */
+export function partitionReady(views: ApprovalView[]): { ready: ApprovalView[]; blocked: Blocked[] } {
+  const ready: ApprovalView[] = [], blocked: Blocked[] = [];
+  for (const v of views) {
+    const href = v.entity?.href ?? `/decisions?open=${v.id}`;
+    if (v.stale) { blocked.push({ id: v.id, title: v.title, reason: "объект изменили после предложения", href: `/decisions?open=${v.id}` }); continue; }
+    const unmet = unmetRequirement(v);
+    if (unmet) { blocked.push({ id: v.id, title: v.title, reason: unmetReason(unmet), href }); continue; }
+    ready.push(v);
+  }
+  return { ready, blocked };
+}
 
 const MENTION_KINDS: NotificationKind[] = ["mentioned", "assigned"];
 /** Covered by a task-derived item (review) — not shown twice. */
@@ -127,7 +143,8 @@ const byKind = (items: DecisionItem[], kind?: string) => (kind ? items.filter((i
 async function approvalItems(s: Session, f: DecisionFilters, mode: "pending" | "decided" | "expired", now = new Date()): Promise<DecisionItem[]> {
   const rows = mode === "pending" ? sortApprovals(await pendingApprovalsFor(s, { business: f.business, now }))
     : mode === "decided" ? await decidedApprovals(s, now, { business: f.business }) : await expiredApprovals(s, now, { business: f.business });
-  const views = await approvalViews(s, rows, undefined, now);
+  const all = await approvalViews(s, rows, undefined, now);
+  const views = mode === "pending" && f.hideUnmet ? partitionReady(all).ready : all;
   return views.map((v): DecisionItem => ({
     id: `approval:${v.id}`, kind: "approval", title: v.title, body: v.summary, at: new Date(v.decidedAt ?? v.createdAt), href: `/decisions?open=${v.id}`,
     entity: { type: "approval", id: v.id }, business: v.business, approval: v, resolvedAt: v.decidedAt ? new Date(v.decidedAt) : null,
@@ -174,12 +191,21 @@ export async function decisionsFeed(s: Session, tab: DecisionTab, filters: Decis
 
 /** Badge «Решения»: everything in «Ждут меня» (send by hand, review, mentions and assignments, approvals, failures). */
 export async function decisionsCount(s: Session, filters: DecisionFilters = {}): Promise<number> {
+  // `hideUnmet` (ui.owner_v2): the SAME definition as the feed on «Сегодня»: approvals that wait AND can be decided now (03-spec §4.3).
+  const hide = filters.hideUnmet === true;
+  if (hide) {
+    // One number everywhere: «Ждёт вас N» on «Сегодня», the badge of the menu, «ИИ за сутки — ждёт шага N», «Ждут меня» of /decisions.
+    const now = new Date();
+    const rows = await pendingApprovalsFor(s, { business: filters.business, now });
+    return dedupeByEntity(rankFeed(partitionReady(await approvalViews(s, rows, undefined, now)).ready, now)).kept.length;
+  }
   const t = schema.tasks, n = schema.notifications;
   const biz = bizOf(filters) ?? s.businesses;
   const [apprs, fails, unsynced] = await Promise.all([
     pendingApprovalsFor(s, { business: filters.business }), filters.business ? Promise.resolve([]) : failureItems(s),
     holdsAuthority(s, {}) ? countUnsyncedPosts(biz.filter((b) => s.businesses.includes(b))) : Promise.resolve(0),
   ]);
+  const apprCount = apprs.length;
   const cnt = sql<number>`count(*)::int`;
   const mine = s.role === "owner" || s.role === "manager" ? or(eq(t.assigneeId, s.userId), isNull(t.assigneeId)) : eq(t.assigneeId, s.userId);
   const steps = await aiStepItems(s, filters);
@@ -190,7 +216,7 @@ export async function decisionsCount(s: Session, filters: DecisionFilters = {}):
     db().select({ n: cnt }).from(n).where(and(eq(n.userId, s.userId), inArray(n.kind, MENTION_KINDS), isNull(n.resolvedAt),
       stepTasks.length ? sql`not (${n.kind} = 'assigned' and ${n.entityType} = 'task' and ${n.entityId} in ${stepTasks})` : undefined)),
   ]);
-  return (a?.n ?? 0) + (b?.n ?? 0) + (c?.n ?? 0) + steps.length + apprs.length + fails.length + unsynced;
+  return (a?.n ?? 0) + (b?.n ?? 0) + (c?.n ?? 0) + steps.length + apprCount + fails.length + unsynced;
 }
 
 /** Counts per tab for the tab bar. */

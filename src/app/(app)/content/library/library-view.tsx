@@ -98,7 +98,7 @@ export function LibraryView({ businesses, canWrite }: { businesses: string[]; ca
                   <div className="relative aspect-square bg-stone-2">
                     {it.thumb ? <img src={`/api/files/${it.thumb}`} alt="" loading="lazy" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-muted"><Icon name={it.format} className="h-8 w-8" /></div>}
                     {canWrite && <input type="checkbox" className="absolute left-2 top-2 h-5 w-5" checked={sel.has(it.id)} onChange={() => toggle(it.id)} aria-label={`Выбрать: ${it.brief}`} />}
-                    <button className={clsx("absolute right-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-sm", it.favorite ? "text-warn" : "text-muted")} disabled={!canWrite || busy} aria-pressed={it.favorite} aria-label={it.favorite ? "Убрать из избранного" : "В избранное"}
+                    <button className={clsx("absolute right-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-sm", it.favorite ? "text-warn-text" : "text-muted")} disabled={!canWrite || busy} aria-pressed={it.favorite} aria-label={it.favorite ? "Убрать из избранного" : "В избранное"}
                       onClick={() => post({ action: "favorite", ids: [it.id], on: !it.favorite }, it.favorite ? "Убрано из избранного" : "В избранном")}>{it.favorite ? "★" : "☆"}</button>
                   </div>
                   <Link href={`/content/posts/${it.id}`} className="block space-y-1 p-2.5 text-sm hover:bg-stone-2/50">
@@ -137,7 +137,7 @@ function TagsDialog({ businesses, tags, onClose }: { businesses: string[]; tags:
         </div>
         <ul className="space-y-1">
           {list.map((t) => <li key={t.id} className="flex items-center justify-between gap-2"><span>{t.name} <span className="text-muted">· {BIZ[t.business]} · {t.n}</span></span>
-            <button className="btn-quiet text-bad" onClick={async () => { if (await call({ action: "deleteTag", id: t.id })) setList((l) => l.filter((x) => x.id !== t.id)); }}>Удалить</button></li>)}
+            <button className="btn-quiet text-bad-text" onClick={async () => { if (await call({ action: "deleteTag", id: t.id })) setList((l) => l.filter((x) => x.id !== t.id)); }}>Удалить</button></li>)}
           {!list.length && <li className="text-muted">Тегов пока нет.</li>}
         </ul>
       </div>

@@ -8,14 +8,14 @@ export const STATUS_TONES: StatusTone[] = ["neutral", "progress", "waiting", "do
 /** Классы тона: фон + текст. `muted` — рамка без заливки (отменён, архив). */
 export const STATUS_TONE_CLASS: Record<StatusTone, string> = {
   neutral: "bg-surface-sunken text-ink-2",
-  progress: "bg-info/10 text-info",
-  waiting: "bg-warn/10 text-warn",
-  done: "bg-ok/10 text-ok",
-  problem: "bg-bad/10 text-bad",
+  progress: "bg-stone-2 text-ink-2",
+  waiting: "bg-warn/10 text-warn-text",
+  done: "bg-ok/10 text-ok-text",
+  problem: "bg-bad/10 text-bad-text",
   muted: "border border-line bg-transparent text-muted",
 };
 export const STATUS_DOT_CLASS: Record<StatusTone, string> = {
-  neutral: "bg-ink-2/60", progress: "bg-info", waiting: "bg-warn", done: "bg-ok", problem: "bg-bad", muted: "bg-muted/50",
+  neutral: "bg-ink-2/60", progress: "bg-ink-2", waiting: "bg-warn", done: "bg-ok", problem: "bg-bad", muted: "bg-muted/50",
 };
 
 export type StatusOption<V extends string = string> = { value: V; label: string; tone: StatusTone };

@@ -73,10 +73,10 @@ export function ExperimentPage({ initial, tab }: { initial: CardData; tab: strin
     <div className="mx-auto max-w-5xl">
       <EntityHeader back={{ href: "/lab", label: "Лаборатория" }} number={card.code} title={it.title}
         status={<StatusPill tone={TONE[it.step] ?? "neutral"}>{STEP_LABEL[it.step] ?? it.step}</StatusPill>}
-        meta={<>{it.business && <HeaderChip>{BIZ[it.business]}</HeaderChip>}{card.ownerName && <HeaderChip>{card.ownerName}</HeaderChip>}{card.parent && <Link className="text-info underline" href={`/lab?idea=${card.parent.id}`}>из идеи {card.parent.code}</Link>}{d.authored_by === "ai" && <HeaderChip title="Гипотезу предложил ИИ, принимает человек">✦ ИИ</HeaderChip>}</>} />
+        meta={<>{it.business && <HeaderChip>{BIZ[it.business]}</HeaderChip>}{card.ownerName && <HeaderChip>{card.ownerName}</HeaderChip>}{card.parent && <Link className="link" href={`/lab?idea=${card.parent.id}`}>из идеи {card.parent.code}</Link>}{d.authored_by === "ai" && <HeaderChip title="Гипотезу предложил ИИ, принимает человек">✦ ИИ</HeaderChip>}</>} />
       {it.step !== "cancelled" && <div className="mb-4"><Stepper steps={stepper} current={it.step} compact /></div>}
 
-      {approvalPending && <p className="mb-3 rounded-lg bg-warn/10 px-3 py-2 text-[14px] text-warn" role="status">Ждёт ответа в «Решениях»: {approvalPending.title}. <Link href={`/decisions?kind=${approvalPending.kind}`} className="underline">Открыть</Link></p>}
+      {approvalPending && <p className="mb-3 rounded-lg bg-warn/10 px-3 py-2 text-[14px] text-warn-text" role="status">Ждёт ответа в «Решениях»: {approvalPending.title}. <Link href={`/decisions?kind=${approvalPending.kind}`} className="underline">Открыть</Link></p>}
       {card.steps.map((s) => (
         <div key={s.taskId} className="mb-4"><HumanStep taskId={s.taskId} step={s.step} assigneeName={s.assigneeName} dueAt={s.dueAt} done={!card.canWrite} aiAvailable={card.aiAvailable} onDone={() => void reload()} /></div>
       ))}
@@ -303,7 +303,7 @@ function ResultTab({ card, act, move, d }: { card: CardData; act: (b: Record<str
             <button className="btn-primary" disabled={!dec || dec.status !== "draft"} onClick={() => void move("closed", "Решение применено")}>Применить решение</button>
             <button className="btn-ghost" onClick={() => void act({ action: "agent", agent: "conclusion_author" }, "Готово")}>{card.aiAvailable ? "✦ Предложить решение" : "Подсказать решение"}</button>
           </div>}
-          {it.step === "closed" && applied && <p className="rounded-lg bg-ok/10 px-3 py-2 text-sm text-ok">Применено: {applied.task_ids?.length ?? 0} {plural(applied.task_ids?.length ?? 0, ["задача", "задачи", "задач"])}, {applied.draft_ids?.length ?? 0} {plural(applied.draft_ids?.length ?? 0, ["черновик", "черновика", "черновиков"])}.</p>}
+          {it.step === "closed" && applied && <p className="rounded-lg bg-ok/10 px-3 py-2 text-sm text-ok-text">Применено: {applied.task_ids?.length ?? 0} {plural(applied.task_ids?.length ?? 0, ["задача", "задачи", "задач"])}, {applied.draft_ids?.length ?? 0} {plural(applied.draft_ids?.length ?? 0, ["черновик", "черновика", "черновиков"])}.</p>}
         </section>
       )}
 

@@ -92,7 +92,7 @@ export function Lightbox({ items, index, onIndex, onClose, tags = [], onChanged,
       <div className="space-y-2 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2 text-sm">
         {!readOnly && (
           <>
-            <input className="w-full rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-white placeholder:text-white/50 focus:border-white/60 focus:outline-none"
+            <input className="w-full rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-white placeholder:text-white/50 focus:border-white/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
               value={label} placeholder="Подпись…" aria-label="Подпись к файлу" maxLength={200}
               onChange={(e) => setLabel(e.target.value)}
               onBlur={() => { if ((a.label ?? "") !== label.trim()) void save({ label: label.trim() || null }); }}

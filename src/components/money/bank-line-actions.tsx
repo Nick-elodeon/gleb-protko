@@ -8,7 +8,7 @@ import { fmtMoney } from "@/lib/money";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
 export type SugView = { type: "invoice" | "order" | "expense"; id: string; label: string; confidence: "high" | "medium" | "low"; reasons: string[]; remainingCents: number; applicable: boolean; note?: string };
-const CONF: Record<string, { text: string; cls: string }> = { high: { text: "Точное", cls: "bg-ok/10 text-ok" }, medium: { text: "Вероятное", cls: "bg-info/10 text-info" }, low: { text: "Возможное", cls: "bg-stone-2 text-muted" } };
+const CONF: Record<string, { text: string; cls: string }> = { high: { text: "Точное", cls: "bg-ok/10 text-ok-text" }, medium: { text: "Вероятное", cls: "bg-stone-2 text-ink-2" }, low: { text: "Возможное", cls: "bg-stone-2 text-muted" } };
 
 type Props = {
   lineId: string; incoming: boolean; status: "open" | "matched" | "ignored"; foreign: boolean; amountCents: number;
@@ -51,12 +51,12 @@ export function BankLineActions({ lineId, incoming, status, foreign, amountCents
   };
 
   if (!canWrite) return null;
-  if (status === "ignored") return <div className="flex flex-wrap gap-2"><button className="btn-ghost min-h-[44px] px-3 text-sm" onClick={reopen} disabled={!!busy}>Вернуть в работу</button>{err && <p role="alert" className="basis-full text-sm text-bad">{err}</p>}</div>;
+  if (status === "ignored") return <div className="flex flex-wrap gap-2"><button className="btn-ghost min-h-[44px] px-3 text-sm" onClick={reopen} disabled={!!busy}>Вернуть в работу</button>{err && <p role="alert" className="basis-full text-sm text-bad-text">{err}</p>}</div>;
   if (status !== "open") return null;
   const top = suggestions[0];
   return (
     <div className="space-y-2" data-line-actions>
-      {foreign && <p className="text-xs text-warn">Валюта не евро: автоматически не сопоставляется.</p>}
+      {foreign && <p className="text-xs text-warn-text">Валюта не евро: автоматически не сопоставляется.</p>}
       {top && (
         <div className="rounded-xl border border-line bg-white p-2.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -64,7 +64,7 @@ export function BankLineActions({ lineId, incoming, status, foreign, amountCents
             <span className="min-w-0 flex-1 basis-40 text-sm font-semibold">{top.label}</span>
             <button className="btn-primary min-h-[44px] px-3 text-sm" onClick={() => apply(top)} disabled={!!busy || !top.applicable || foreign}>{busy === "apply:" + top.id ? "Записываю…" : top.type === "expense" ? "Связать" : "Подтвердить"}</button>
           </div>
-          <ul className="mt-1.5 list-disc pl-5 text-xs text-muted">{top.reasons.map((r, i) => <li key={i}>{r}</li>)}{top.note && <li className="text-warn">{top.note}</li>}</ul>
+          <ul className="mt-1.5 list-disc pl-5 text-xs text-muted">{top.reasons.map((r, i) => <li key={i}>{r}</li>)}{top.note && <li className="text-warn-text">{top.note}</li>}</ul>
         </div>
       )}
       {!top && <p className="text-xs text-muted">{incoming ? "Совпадений со счетами и заказами не найдено." : "Подходящего расхода не найдено."}</p>}
@@ -81,7 +81,7 @@ export function BankLineActions({ lineId, incoming, status, foreign, amountCents
         {(suggestions.length > 1 || incoming) && <button className="btn-quiet min-h-[44px] px-3 text-sm" onClick={() => { setOpen(true); setFound(null); setQ(""); setErr(null); }}>{incoming ? "Другой счёт или заказ…" : "Другие варианты…"}</button>}
         <button className="btn-quiet min-h-[44px] px-3 text-sm" onClick={ignore} disabled={!!busy}>Не относится к бизнесу</button>
       </div>
-      {err && !open && <p role="alert" className="text-sm text-bad">{err}</p>}
+      {err && !open && <p role="alert" className="text-sm text-bad-text">{err}</p>}
       <Sheet open={open} onClose={() => setOpen(false)} title={incoming ? "Выбрать счёт или заказ" : "Выбрать расход"} size="md">
         <div className="space-y-3">
           <p className="text-sm text-muted">Операция на {eur(Math.abs(amountCents))}. Платёж создаётся только после вашего нажатия.</p>
@@ -94,7 +94,7 @@ export function BankLineActions({ lineId, incoming, status, foreign, amountCents
               {found && (found.length ? <List items={found} apply={apply} busy={busy} title="Найдено" /> : <p className="text-sm text-muted">Ничего не найдено среди неоплаченных счетов и заказов с остатком.</p>)}
             </div>
           )}
-          {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+          {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
         </div>
       </Sheet>
     </div>

@@ -56,7 +56,7 @@ export function DestinationsPanel({ dests, paused }: { dests: DestRow[]; paused:
           ? <button type="button" className="btn-ghost min-h-11" disabled={busy} onClick={() => call(() => api("/api/conversions/pause", { method: "POST", body: { paused: false, code } }), "Пауза снята")}>Снять паузу (нужен код 2FA)</button>
           : <button type="button" className="btn-ghost min-h-11" disabled={busy} onClick={() => { const reason = window.prompt("Причина паузы"); if (reason) void call(() => api("/api/conversions/pause", { method: "POST", body: { paused: true, reason } }), "Конверсии на паузе"); }}>Пауза всех исходящих</button>}
       </div>
-      <label className="block text-xs text-muted">Код из приложения 2FA (для подключения и смены режима)<input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" className="input mt-0.5 block w-40" /></label>
+      <label className="block text-xs text-muted">Код из приложения-аутентификатора<input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" className="input mt-0.5 block w-40" /></label>
       <ul className="divide-y divide-line text-sm">
         {dests.map((d) => (
           <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -81,7 +81,7 @@ export function DestinationsPanel({ dests, paused }: { dests: DestRow[]; paused:
         <label className="text-xs text-muted">ID набора данных Meta / аккаунта Google<input name="account" required className="input mt-0.5 block w-full" /></label>
         <label className="text-xs text-muted">Google: управляющий аккаунт (если есть)<input name="login" className="input mt-0.5 block w-full" /></label>
         <label className="text-xs text-muted">Meta: test_event_code<input name="test" className="input mt-0.5 block w-full" /></label>
-        <label className="text-xs text-muted sm:col-span-2">Токен Meta CAPI или JSON-ключ сервисного аккаунта Google (хранится зашифрованным, в браузер не возвращается)<textarea name="secret" rows={3} className="input mt-0.5 block w-full" autoComplete="off" /></label>
+        <label className="text-xs text-muted sm:col-span-2">Ключ доступа Meta или файл-ключ Google (хранится зашифрованно, обратно не показывается)<textarea name="secret" rows={3} className="input mt-0.5 block w-full" autoComplete="off" /></label>
         <fieldset className="grid gap-2 sm:col-span-2 sm:grid-cols-5"><legend className="text-xs text-muted">Этапы: Meta — имя события (Lead, Schedule, QualifiedLead, Purchase или off); Google — ID конверсионного действия UPLOAD_CLICKS</legend>
           {["lead", "qualified", "booked", "attended", "paid"].map((k) => <label key={k} className="text-xs text-muted">{k}<input name={`a_${k}`} className="input mt-0.5 block w-full" /></label>)}
         </fieldset>

@@ -54,11 +54,11 @@ export function KbdHelp() {
       <div className="space-y-5 pb-2">
         {GROUPS.map((gr) => (
           <section key={gr.title}>
-            <h3 className="mb-1 text-label font-semibold uppercase tracking-wide text-muted">{gr.title}</h3>
+            <h3 className="mb-1 text-label font-semibold text-muted">{gr.title}</h3>
             <ul className="divide-y divide-line/60">
               {gr.items.map((it) => (
                 <li key={it.text} className="flex min-h-[36px] items-center gap-3 py-1 text-sm">
-                  <span className={it.soon ? "flex-1 text-muted" : "flex-1"}>{it.text}{it.soon && <span className="ml-2 text-xs">· появится в волне 1</span>}</span>
+                  <span className={it.soon ? "flex-1 text-muted" : "flex-1"}>{it.text}{it.soon && <span className="ml-2 text-small">· появится в волне 1</span>}</span>
                   <span className="flex gap-1">{it.keys.map((k) => <span key={k} className="kbd">{k}</span>)}</span>
                 </li>
               ))}

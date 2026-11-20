@@ -191,9 +191,10 @@ describe("P0-5: keys and 2FA", () => {
     expect(b.bootProblems({ NODE_ENV: "production", DATABASE_URL: url, AUTH_SECRET: "x".repeat(64), ENCRYPTION_KEY: derived }).map((p) => p.code)).toEqual(["encryption_key_weak"]);
   });
 
-  it("require2fa: a user without 2FA gets TwoFactorRequired; without the mark nothing changes", async () => {
+  it("require2fa: a user without 2FA gets TwoFactorRequired (S1: by default; only an explicit opt-out passes)", async () => {
     const totp = await import("@/lib/auth/totp");
-    await expect(totp.requireStepUp({ userId: owner.id })).resolves.toBeUndefined();
+    await expect(totp.requireStepUp({ userId: owner.id })).rejects.toBeInstanceOf(totp.TwoFactorRequired);
+    await expect(totp.requireStepUp({ userId: owner.id }, { require2fa: false })).resolves.toBeUndefined();
     await expect(totp.requireStepUp({ userId: owner.id }, { require2fa: true })).rejects.toBeInstanceOf(totp.TwoFactorRequired);
     expect(await totp.stepUpSatisfied({ userId: owner.id })).toBe(true);
     expect(await totp.stepUpSatisfied({ userId: owner.id }, { require2fa: true })).toBe(false);

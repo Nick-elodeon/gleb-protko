@@ -37,7 +37,7 @@ export function StatusMenu<V extends string>({ value, options, onSelect, disable
         {cur.label}
         {!disabled && <Icon name="chevron" className={clsx("h-3 w-3 rotate-90 opacity-70")} />}
       </button>
-      {err && <span role="alert" className="mt-1 block text-xs text-bad">{err}</span>}
+      {err && <span role="alert" className="mt-1 block text-small text-bad-text">{err}</span>}
       {open && (
         <>
           <div className="fixed inset-0 z-menu" onClick={() => close(false)} />

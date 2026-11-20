@@ -22,7 +22,7 @@ export function HowFoundChips({ entityType, entityId, readOnly = false }: { enti
     try { setSt(await api<State>("/api/how-found", { method: "PUT", body: { entityType, entityId, source: st.source === key ? null : key } })); }
     catch (e) { setErr(errorMessage(e)); } finally { setBusy(false); }
   }
-  if (!st) return err ? <p role="alert" className="text-sm text-bad">{err}</p> : <p className="text-sm text-muted">Загрузка…</p>;
+  if (!st) return err ? <p role="alert" className="text-sm text-bad-text">{err}</p> : <p className="text-sm text-muted">Загрузка…</p>;
   return (
     <div role="group" aria-label="Откуда узнали?" className="space-y-1.5">
       <div className="flex flex-wrap gap-1.5">
@@ -36,7 +36,7 @@ export function HowFoundChips({ entityType, entityId, readOnly = false }: { enti
           );
         })}
       </div>
-      {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+      {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
     </div>
   );
 }

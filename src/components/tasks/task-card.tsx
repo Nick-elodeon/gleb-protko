@@ -144,9 +144,9 @@ export function TaskCardBody({ data, people, reload, page, isManager = false }: 
   const chipsNode = (
     <>
       {t.business && <span className={clsx("chip", t.business === "polar" ? "bg-polar-soft text-polar" : "bg-home-soft text-home")}>{BIZ_LABEL[t.business]}</span>}
-      {t.dueAt && <span suppressHydrationWarning className={clsx("chip", due.overdue ? "bg-bad/10 text-bad" : "bg-surface-sunken text-ink-2")}>Срок: {due.text}{due.overdue ? " ⚠" : ""}</span>}
+      {t.dueAt && <span suppressHydrationWarning className={clsx("chip", due.overdue ? "bg-bad/10 text-bad-text" : "bg-surface-sunken text-ink-2")}>Срок: {due.text}{due.overdue ? " ⚠" : ""}</span>}
       {t.assigneeId && <span className="chip bg-surface-sunken text-ink-2">@{people.find((p) => p.id === t.assigneeId)?.name ?? "—"}</span>}
-      {t.priority !== "normal" && <span className={clsx("chip", t.priority === "urgent" ? "bg-bad/10 text-bad" : "bg-warn/15 text-ink")}>{PRIORITY_OPTIONS.find((o) => o.value === t.priority)?.label}</span>}
+      {t.priority !== "normal" && <span className={clsx("chip", t.priority === "urgent" ? "bg-bad/10 text-bad-text" : "bg-warn/15 text-ink")}>{PRIORITY_OPTIONS.find((o) => o.value === t.priority)?.label}</span>}
       {t.reviewState === "requested" && <span className="chip bg-warn/15 text-ink">Ждёт проверки</span>}
     </>
   );
@@ -214,7 +214,7 @@ export function TaskCardBody({ data, people, reload, page, isManager = false }: 
                 <span className="num text-muted">T-{s.number}</span> {s.title}
               </Link>
               {s.assigneeId && <span className="text-xs text-muted">@{people.find((p) => p.id === s.assigneeId)?.name}</span>}
-              {s.dueAt && <span className={clsx("text-xs", dueText(s.dueAt).overdue ? "text-bad" : "text-muted")}>{dueText(s.dueAt).text}</span>}
+              {s.dueAt && <span className={clsx("text-xs", dueText(s.dueAt).overdue ? "text-bad-text" : "text-muted")}>{dueText(s.dueAt).text}</span>}
             </li>
           ))}
         </ul>
@@ -303,7 +303,7 @@ export function TaskMenu({ data, reload, isManager }: { data: TaskCardData; relo
           }}>Сделать шаблоном</button>
         )}
         {isManager && (
-          <button type="button" className={clsx(item, "border-t border-line text-bad")} onClick={() => {
+          <button type="button" className={clsx(item, "border-t border-line text-bad-text")} onClick={() => {
             const snapshot = { ids: [t.id] };
             void run(async () => {
               const r = await taskApi<{ before: unknown[] }>("/api/tasks/bulk", "POST", { ...snapshot, op: { archive: true } });

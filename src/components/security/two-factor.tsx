@@ -57,10 +57,10 @@ export function TwoFactorSettings({ state }: { state: State }) {
             <span className="flex-1 font-semibold">Включён{state.enabledAt ? ` с ${fmt(state.enabledAt)}` : ""}. Резервных кодов осталось: {state.backupLeft}</span>
           </div>
           <p className="text-ink-2">После пароля панель спрашивает код из приложения. Смена пароля, ключа ИИ, выгрузка данных и выключение 2FA требуют кода ещё раз.</p>
-          {state.unreadable && <p className="font-semibold text-bad">Секрет не читается: на сервере сменился ключ шифрования. Выключите 2FA резервным кодом и включите заново.</p>}
+          {state.unreadable && <p className="font-semibold text-bad-text">Секрет не читается: на сервере сменился ключ шифрования. Выключите 2FA резервным кодом и включите заново.</p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-ghost min-h-[44px]" disabled={busy} onClick={regen}>Новые резервные коды</button>
-            <button type="button" className="btn-quiet min-h-[44px] text-bad" disabled={busy} onClick={disable}>Выключить</button>
+            <button type="button" className="btn-quiet min-h-[44px] text-bad-text" disabled={busy} onClick={disable}>Выключить</button>
           </div>
         </>
       ) : setup ? (
@@ -90,7 +90,7 @@ export function TwoFactorSettings({ state }: { state: State }) {
           <ul className="num grid grid-cols-2 gap-1 font-semibold sm:grid-cols-5">{codes.map((c) => <li key={c} className="select-all">{c}</li>)}</ul>
         </div>
       )}
-      {msg && <p role="status" className={`font-semibold ${msg.ok ? "text-ok" : "text-bad"}`}>{msg.text}</p>}
+      {msg && <p role="status" className={`font-semibold ${msg.ok ? "text-ok-text" : "text-bad-text"}`}>{msg.text}</p>}
       {dialog}
     </div>
   );

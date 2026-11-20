@@ -26,7 +26,7 @@ const TONE: Record<FeedbackStatus, StatusTone> = { new: "waiting", in_progress: 
 const OPTIONS = (["new", "in_progress", "closed"] as const).map((v) => ({ value: v, label: STATUS_LABEL[v], tone: TONE[v] }));
 
 function Stars({ n, className }: { n: number; className?: string }) {
-  return <span className={clsx("whitespace-nowrap tracking-[0.05em]", isLow(n) ? "text-bad" : "text-warn", className)} aria-label={`${n} из 5`} title={RATING_WORDS[n]}>{stars(n)}</span>;
+  return <span className={clsx("whitespace-nowrap tracking-[0.05em]", isLow(n) ? "text-bad-text" : "text-warn-text", className)} aria-label={`${n} из 5`} title={RATING_WORDS[n]}>{stars(n)}</span>;
 }
 
 export function FeedbackBoard({ items, filtered, resetHref, openId, card, canWrite, canAdd, businesses, closeHref, googleSet }: {
@@ -181,7 +181,7 @@ function ManualForm({ businesses }: { businesses: Business[] }) {
         <fieldset><legend className="label">Оценка</legend>
           <div className="flex gap-1">{[1, 2, 3, 4, 5].map((n) => (
             <button key={n} type="button" aria-pressed={rating === n} aria-label={`${n} из 5`} onClick={() => setRating(n)}
-              className={clsx("min-h-[44px] min-w-[44px] rounded-field border text-[18px]", rating === n ? "border-ink bg-stone-2" : "border-line bg-white")}><span className="text-warn">★</span><span className="ml-0.5 text-[13px]">{n}</span></button>
+              className={clsx("min-h-[44px] min-w-[44px] rounded-field border text-[18px]", rating === n ? "border-ink bg-stone-2" : "border-line bg-white")}><span className="text-warn-text">★</span><span className="ml-0.5 text-[13px]">{n}</span></button>
           ))}</div>
         </fieldset>
       </div>

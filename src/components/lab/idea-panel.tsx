@@ -19,7 +19,7 @@ export function IdeaPanel({ id, onClose }: { id: string; onClose: () => void }) 
   const [mode, setMode] = useState<null | "merge" | "reject">(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  if (error) return <p role="alert" className="text-sm text-bad">{error}</p>;
+  if (error) return <p role="alert" className="text-sm text-bad-text">{error}</p>;
   if (!card) return <div aria-busy className="h-24 animate-pulse rounded-lg bg-stone-2" />;
   const it = card.item;
   const data = it.data as { body?: string; source_kind?: string; reject_reason?: string };
@@ -45,7 +45,7 @@ export function IdeaPanel({ id, onClose }: { id: string; onClose: () => void }) 
       )}
 
       {card.children.length > 0 && (
-        <div><h3 className="label">Гипотезы из этой идеи</h3><ul className="space-y-1 text-sm">{card.children.map((c) => <li key={c.id}><Link className="text-info underline" href={`/lab/${c.id}`}>{c.code} {c.title}</Link></li>)}</ul></div>
+        <div><h3 className="label">Гипотезы из этой идеи</h3><ul className="space-y-1 text-sm">{card.children.map((c) => <li key={c.id}><Link className="link" href={`/lab/${c.id}`}>{c.code} {c.title}</Link></li>)}</ul></div>
       )}
 
       {card.steps.map((s) => (

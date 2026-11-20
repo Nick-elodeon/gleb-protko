@@ -67,7 +67,7 @@ export async function ClientBrief({ conversationId }: { conversationId: string }
       <div className="space-y-4 p-4 text-sm">
         <section aria-label="Сводка" className="grid grid-cols-2 gap-2">
           <div className="rounded-lg bg-surface-sunken p-2"><div className="text-xs text-muted">Всего оплачено</div><div className="font-semibold"><Money value={contact.ltv} /></div></div>
-          <div className={clsx("rounded-lg p-2", debt > 0 ? "bg-warn/10" : "bg-surface-sunken")}><div className="text-xs text-muted">Долг</div><div className={clsx("font-semibold", debt > 0 && "text-warn")}>{fmtMoney(debt)}</div></div>
+          <div className={clsx("rounded-lg p-2", debt > 0 ? "bg-warn/10" : "bg-surface-sunken")}><div className="text-xs text-muted">Долг</div><div className={clsx("font-semibold", debt > 0 && "text-warn-text")}>{fmtMoney(debt)}</div></div>
         </section>
         <section aria-label="Что дальше" className="rounded-lg border border-primary/25 bg-primary/[0.04] p-2.5">
           <div className="text-label font-semibold uppercase tracking-wide text-muted">Что дальше</div>
@@ -92,7 +92,7 @@ export async function ClientBrief({ conversationId }: { conversationId: string }
           </div>
         </section>
 
-        {tasks.length > 0 && <section><h3 className="mb-1 text-xs font-medium text-muted">Открытые задачи</h3><ul className="space-y-0.5">{tasks.map((t) => <li key={t.id} className="flex gap-2"><span className="min-w-0 flex-1 truncate">{t.title}</span>{t.dueAt && <span className={clsx("text-xs", t.dueAt < now ? "font-semibold text-bad" : "text-muted")}>{dm(t.dueAt)}</span>}</li>)}</ul></section>}
+        {tasks.length > 0 && <section><h3 className="mb-1 text-xs font-medium text-muted">Открытые задачи</h3><ul className="space-y-0.5">{tasks.map((t) => <li key={t.id} className="flex gap-2"><span className="min-w-0 flex-1 truncate">{t.title}</span>{t.dueAt && <span className={clsx("text-xs", t.dueAt < now ? "font-semibold text-bad-text" : "text-muted")}>{dm(t.dueAt)}</span>}</li>)}</ul></section>}
         {deals.length > 0 && (
           <section><h3 className="mb-1.5 text-xs font-medium text-muted">Открытые сделки</h3>
             <ul className="space-y-1.5">{deals.map((d) => (

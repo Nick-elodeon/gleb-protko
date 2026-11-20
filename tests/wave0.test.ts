@@ -353,6 +353,9 @@ describe("can()", () => {
     "nav.lab": [true, true, false, true],
     "nav.autopilot": [false, false, false, false],
     "nav.settings": [true, true, true, true],
+    "nav.ai": [false, false, false, false],
+    "nav.content": [true, false, false, false],
+    "nav.ads": [true, false, false, false],
   };
 
   it("every action has a row in the matrix and in this table (a new action without a row fails)", () => {
@@ -380,6 +383,11 @@ describe("can()", () => {
     expect(canm.can(smm, "entity.write", { type: "post", business: "polar" })).toBe(true);
     expect(canm.can(smm, "entity.read", { type: "contact", business: "polar" })).toBe(false);
     expect(canm.can(smm, "nav.marketing")).toBe(true);
+    // 03-spec §3.2: SMM — Контент и Реклама, но не ИИ; мастер ни того ни другого
+    expect(canm.can(smm, "nav.content")).toBe(true);
+    expect(canm.can(smm, "nav.ads")).toBe(true);
+    expect(canm.can(smm, "nav.ai")).toBe(false);
+    expect(canm.can(master, "nav.content")).toBe(false);
     expect(canm.can(smm, "nav.inbox")).toBe(true);
     expect(canm.can(smm, "nav.orders")).toBe(false);
   });

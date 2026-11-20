@@ -46,7 +46,7 @@ export default async function VideoPage() {
                   </div>
                 </Link>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  {p.exportAssetId && <span className={`chip ${p.exportedVersion === p.currentVersion ? "bg-ok/10 text-ok" : "bg-warn/10 text-warn"}`}>{p.exportedVersion === p.currentVersion ? "Экспорт актуален" : "Экспорт устарел"}</span>}
+                  {p.exportAssetId && <span className={`chip ${p.exportedVersion === p.currentVersion ? "bg-ok/10 text-ok-text" : "bg-warn/10 text-warn-text"}`}>{p.exportedVersion === p.currentVersion ? "Экспорт актуален" : "Экспорт устарел"}</span>}
                   {p.postId && <Link href={`/content/posts/${p.postId}`} className="chip bg-stone text-ink">Reels-пост</Link>}
                   {writable.has(p.business) && <ArchiveButton id={p.id} />}
                 </div>

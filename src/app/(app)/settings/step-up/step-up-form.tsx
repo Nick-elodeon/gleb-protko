@@ -19,7 +19,7 @@ export function StepUpForm({ next }: { next: string }) {
         <span className="label">Код из приложения или резервный код</span>
         <input autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={20} required className="input w-full text-[18px] tracking-[0.2em]" value={code} onChange={(e) => setCode(e.target.value)} />
       </label>
-      {error && <p role="alert" className="text-sm font-semibold text-bad">{error}</p>}
+      {error && <p role="alert" className="text-sm font-semibold text-bad-text">{error}</p>}
       <button className="btn-primary min-h-[44px] w-full" disabled={busy || code.trim().length < 6}>{busy ? "Проверяем…" : "Подтвердить"}</button>
     </form>
   );

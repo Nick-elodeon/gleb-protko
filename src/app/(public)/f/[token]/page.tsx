@@ -68,7 +68,7 @@ export default async function FeedbackPage({ params, searchParams }: { params: P
                   <button key={n} type="submit" name="rating" value={n} aria-label={`${n} из 5: ${RATING_WORDS[n]}`}
                     className={clsx("flex min-h-[68px] flex-col items-center justify-center rounded-xl border bg-white transition hover:bg-stone-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
                       saved?.rating === n ? "border-ink bg-stone-2" : "border-line")}>
-                    <span aria-hidden="true" className="text-[28px] leading-none text-warn">★</span>
+                    <span aria-hidden="true" className="text-[28px] leading-none text-warn-text">★</span>
                     <span aria-hidden="true" className="mt-1 text-[14px] font-semibold">{n}</span>
                   </button>
                 ))}

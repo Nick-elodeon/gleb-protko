@@ -11,7 +11,7 @@ import { getSession } from "@/lib/auth";
 import { AutomationRow, TemplateForm, TemplateItem, CampaignActions } from "@/components/campaigns/forms";
 
 export const dynamic = "force-dynamic";
-const STATUS = { draft: ["Черновик", "neutral"], scheduled: ["Запланирована", "info"], sending: ["Отправляется", "info"], sent: ["Отправлена", "ok"], failed: ["Ошибка", "bad"], prepared: ["Подготовлена вручную", "info"] } as const;
+const STATUS = { draft: ["Черновик", "neutral"], scheduled: ["Запланирована", "neutral"], sending: ["Отправляется", "neutral"], sent: ["Отправлена", "ok"], failed: ["Ошибка", "bad"], prepared: ["Подготовлена вручную", "neutral"] } as const;
 
 export default async function Campaigns({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const sp = await searchParams;

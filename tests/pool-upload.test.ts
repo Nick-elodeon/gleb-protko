@@ -69,21 +69,21 @@ beforeAll(async () => {
 afterAll(() => { rmSync(process.env.POOL_UPLOAD_TMP_DIR!, { recursive: true, force: true }); });
 
 describe("upload from the device into the pool", () => {
-  it("photo: private pool key, own rights, people unknown (no AI), business set, HEIC-free JPEG re-encoded, preview", async () => {
+  it("photo: private pool key, own rights, people none (owner 19.11), business set, HEIC-free JPEG re-encoded, preview", async () => {
     await login(polarMgr);
     const r = await upload(await jpeg("#336699", 900, 700), "IMG_1.jpg", "image/jpeg", "polar", 20_000);
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ status: "created", kind: "photo", rights: "own", peopleState: "unknown" });
+    expect(r.body).toMatchObject({ status: "created", kind: "photo", rights: "own", peopleState: "none" });
     const [m] = await D().select().from(S().materialItems).where(eq(S().materialItems.id, r.body.materialId));
     const [a] = await D().select().from(S().assets).where(eq(S().assets.id, m.assetId!));
-    expect(m).toMatchObject({ business: "polar", rights: "own", peopleState: "unknown", sourceKind: "web", aiAllowed: false, createdBy: polarMgr.id });
+    expect(m).toMatchObject({ business: "polar", rights: "own", peopleState: "none", sourceKind: "web", aiAllowed: false, createdBy: polarMgr.id });
     expect(a).toMatchObject({ source: "web", visibility: "private", dataClass: "C2", kind: "image", originalName: "IMG_1.jpg" });
     expect(a.storageKey).toMatch(/^pool\/\d{4}\/\d{2}\/[0-9a-f-]{36}\.jpg$/);
     expect(a.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(a.thumbKey).toMatch(/\.t\.jpg$/);
     expect(existsSync(path.join(process.env.STORAGE_LOCAL_DIR!, a.storageKey))).toBe(true);
     const { aiGateForAsset } = await import("@/lib/pool/gate");
-    expect(await aiGateForAsset(a.id)).toMatchObject({ ok: false, reason: expect.stringMatching(/people_unknown|business_off/) });
+    expect(await aiGateForAsset(a.id)).toMatchObject({ ok: true }); // «без людей» by default + «описывать безлюдные» on by default (owner 19.11)
     expect(tmpLeft()).toBe(0);
   });
 

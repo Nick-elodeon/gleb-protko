@@ -6,7 +6,7 @@ import clsx from "clsx";
 import { fmtMoney } from "../money";
 
 export const money = (c: number) => fmtMoney(c, { decimals: "always" });
-export const INPUT = "w-full rounded-xl border border-line bg-white px-4 py-3 text-[16px] outline-none focus:border-home focus:ring-2 focus:ring-home/20";
+export const INPUT = "w-full rounded-xl border border-line bg-white px-4 py-3 text-[16px] outline-none focus:border-ink focus:ring-2 focus:ring-ink/30";
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (

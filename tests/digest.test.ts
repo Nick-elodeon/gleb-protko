@@ -116,8 +116,8 @@ describe("digest(): цифры сводки = цифры панели (T2)", () 
     expect(money).toContain(eurRe(d.facts["money.week"]));
     const debt = d.lines.find((l) => l.key === "debt")!.text;
     expect(debt).toContain(eurRe(d.facts["debt.cents"]));
-    expect(d.lines.find((l) => l.key === "overdue")!.text).toContain("Анна 2");
-    expect(d.lines.find((l) => l.key === "unanswered")!.text).toContain(`Ждут ответа: ${d.facts.unanswered}`);
+    expect(d.lines.find((l) => l.key === "overdue")!.text).toContain("Анна: 2");
+    expect(d.lines.find((l) => l.key === "unanswered")!.text).toContain(`${d.facts.unanswered} клиента ждут ответа`);
     expect(d.lines.find((l) => l.key === "polar.yesterday")!.text).toContain("2 визита");
     expect(d.actions.some((a) => a.label.startsWith("Напомнить о долге (2)"))).toBe(true);
   });
@@ -131,7 +131,7 @@ describe("digest(): цифры сводки = цифры панели (T2)", () 
     expect(d.facts["week.revenue"]).toBe((await own.ownerToday(["polar", "homestory"], NOW, s)).facts["money.week"]);
     expect(d.facts["debt.cents"]).toBe(100000); // 1000−300 + 400−100
     expect(d.facts["debt.late"]).toBe(70000); // только заказ №8001 уже «Готов»
-    expect(d.lines.find((l) => l.key === "team")!.text).toMatch(/Анна 2/);
+    expect(d.lines.find((l) => l.key === "team")!.text).toMatch(/Анна: 2/);
   });
 
   it("вечерняя: показывает, что день закрыт, и расхождение кассы", async () => {

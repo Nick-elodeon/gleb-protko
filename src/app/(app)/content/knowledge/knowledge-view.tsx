@@ -54,7 +54,7 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
     <div className="space-y-4" data-testid="knowledge">
       <div className="flex flex-wrap items-center gap-2">
         {p.businesses.length > 1 && p.businesses.map((b) => <a key={b} href={`/content/knowledge?business=${b}`} className={clsx("chip border px-3 py-1.5", b === p.business ? "border-primary bg-primary text-white" : "border-line bg-white")}>{b === "polar" ? "Polar" : "HomeStory"}</a>)}
-        <span className={clsx("ml-auto text-sm font-bold", p.readiness.ready ? "text-ok" : "text-warn")} data-testid="readiness">Готовность: {p.readiness.done} из {p.readiness.required}</span>
+        <span className={clsx("ml-auto text-sm font-bold", p.readiness.ready ? "text-ok-text" : "text-warn-text")} data-testid="readiness">Готовность: {p.readiness.done} из {p.readiness.required}</span>
       </div>
       <ul className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
         {p.readiness.items.map((i) => <li key={i.key} className={clsx("rounded-lg border px-3 py-2 text-xs", i.done ? "border-ok/30 bg-ok/5" : "border-line bg-white")}><b>{i.done ? "✓" : "○"} {i.label}</b>{!i.done && <div className="text-muted">{i.hint}</div>}</li>)}
@@ -62,8 +62,8 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
       <nav className="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label="Разделы">
         {([["brand", "Бренд-кит"], ["document", "Документы"], ["rule", "Правила"], ["lesson", "Уроки"], ["design", "Уроки дизайна"], ["catalog", "Каталог"], ...(p.editor ? [["fonts", "Шрифты"], ["photos", "Фото"]] as const : [])] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={clsx("-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold", tab === k ? "border-primary text-ink" : "border-transparent text-muted")}>{l}</button>)}
       </nav>
-      {err && <p role="alert" className="text-sm font-semibold text-bad">{err}</p>}
-      {msg && <p role="status" className="text-sm font-semibold text-ok">{msg}</p>}
+      {err && <p role="alert" className="text-sm font-semibold text-bad-text">{err}</p>}
+      {msg && <p role="status" className="text-sm font-semibold text-ok-text">{msg}</p>}
 
       {tab === "brand" && (
         <div className="card grid gap-4 p-4 md:grid-cols-2">
@@ -106,11 +106,11 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
                   <div className="mt-2 space-y-1.5 text-xs" data-testid="style-learned">
                     <div className="flex flex-wrap items-center gap-2">
                       <b>Изучено по Instagram:</b>
-                      {L?.status === "running" ? <span className="text-warn">идёт изучение…</span> : cur ? <span>{cur.label} · {cur.posts} постов · {cur.source === "ai" ? "ИИ" : "без ИИ (только цвета и подписи)"}</span> : <span className="text-muted">ещё нет — запустится само, когда подключён Instagram (и каждый понедельник)</span>}
+                      {L?.status === "running" ? <span className="text-warn-text">идёт изучение…</span> : cur ? <span>{cur.label} · {cur.posts} постов · {cur.source === "ai" ? "ИИ" : "без ИИ (только цвета и подписи)"}</span> : <span className="text-muted">ещё нет — запустится само, когда подключён Instagram (и каждый понедельник)</span>}
                       <button type="button" className="font-bold text-primary" disabled={busy || L?.status === "running"} data-testid="learn-style"
                         onClick={() => run(() => api(`/api/content/brand/style${q}`, { method: "POST", body: { action: "learn" } }), "Изучение стиля поставлено в очередь: обычно 1–3 минуты")}>Обновить</button>
                     </div>
-                    {L?.status === "failed" && L.error && <p className="text-bad">{L.error}</p>}
+                    {L?.status === "failed" && L.error && <p className="text-bad-text">{L.error}</p>}
                     {cur && <p>{cur.summary}</p>}
                     {cur?.bestCommon && <p><b>Лучшие посты:</b> {cur.bestCommon}</p>}
                     {cur && cur.best.length > 0 && <p className="flex flex-wrap gap-2">{cur.best.map((b, i) => b.permalink ? <a key={i} href={b.permalink} target="_blank" rel="noreferrer" className="text-primary underline">{b.type} ♥{b.likes} 💬{b.comments}</a> : null)}</p>}
@@ -146,7 +146,7 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
           <div className="grid gap-4 lg:grid-cols-3">
             <div className="card space-y-2 p-4">
               <div className="h2">Источники</div>
-              <ul className="space-y-1 text-xs">{p.sources.map((s) => <li key={s.id} className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate">{s.url ?? s.title}</span><span className="text-muted">{SRC_STATUS[s.status] ?? s.status} · {s.itemCount}</span>{s.kind === "site" && <button className="font-bold text-primary" disabled={busy} onClick={() => run(() => api(`/api/content/catalog${q}`, { method: "POST", body: { action: "crawl", sourceId: s.id } }), "Обход поставлен в очередь")}>Обойти</button>}</li>)}{p.sources.some((s) => s.error) && <li className="text-bad">{p.sources.find((s) => s.error)?.error}</li>}</ul>
+              <ul className="space-y-1 text-xs">{p.sources.map((s) => <li key={s.id} className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate">{s.url ?? s.title}</span><span className="text-muted">{SRC_STATUS[s.status] ?? s.status} · {s.itemCount}</span>{s.kind === "site" && <button className="font-bold text-primary" disabled={busy} onClick={() => run(() => api(`/api/content/catalog${q}`, { method: "POST", body: { action: "crawl", sourceId: s.id } }), "Обход поставлен в очередь")}>Обойти</button>}</li>)}{p.sources.some((s) => s.error) && <li className="text-bad-text">{p.sources.find((s) => s.error)?.error}</li>}</ul>
               <input className="input" placeholder="https://магазин.lv" value={site} onChange={(e) => setSite(e.target.value)} aria-label="Адрес сайта для каталога" />
               <button className="btn-ghost w-full" disabled={busy || !site.trim()} onClick={() => run(async () => { await api(`/api/content/catalog${q}`, { method: "POST", body: { action: "add_site", url: site } }); setSite(""); }, "Сайт добавлен, обход идёт в фоне (до 30 страниц, с учётом robots.txt)")}>Добавить сайт и обойти</button>
             </div>
@@ -173,7 +173,7 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
             <p className="mb-2 text-xs text-muted">Карусель использует только подтверждённые позиции. Скидка попадёт в слайд, только если у позиции есть старая цена и дата окончания.</p>
             <ul className="divide-y divide-line text-sm" data-testid="catalog-items">
               {items.length === 0 && <li className="py-3 text-muted">Здесь пока ничего нет.</li>}
-              {items.map((i) => <li key={i.id} className="flex items-center gap-2 py-1.5"><input type="checkbox" checked={sel.includes(i.id)} onChange={() => toggle(i.id)} aria-label={`Выбрать ${i.title}`} /><span className="min-w-0 flex-1 truncate">{i.title}</span><span className="text-xs text-muted">{i.priceCents != null ? `${(i.priceCents / 100).toFixed(2)} €` : "без цены"}</span><span className="chip border border-line px-1.5 text-[11px]">{STATUS[i.status] ?? i.status}</span></li>)}
+              {items.map((i) => <li key={i.id} className="flex items-center gap-2 py-1.5"><input type="checkbox" checked={sel.includes(i.id)} onChange={() => toggle(i.id)} aria-label={`Выбрать ${i.title}`} /><span className="min-w-0 flex-1 truncate">{i.title}</span><span className="text-xs text-muted">{i.priceCents != null ? `${(i.priceCents / 100).toFixed(2)} €` : "без цены"}</span><span className="chip border border-line px-1.5 text-micro">{STATUS[i.status] ?? i.status}</span></li>)}
             </ul>
           </div>
         </div>

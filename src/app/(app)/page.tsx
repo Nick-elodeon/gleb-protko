@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getSession } from "@/lib/auth";
-import { getScope, scopeBiz } from "@/lib/scope";
+import { getScope, scopeBiz, BIZ } from "@/lib/scope";
 import { seesMoney } from "@/lib/auth/can";
 import { fmt } from "@/lib/format";
 import { Icon } from "@/components/ui";
@@ -19,6 +19,21 @@ import { AdminView } from "@/components/today/admin-view";
 import { MyDayView } from "@/components/today/my-day";
 import { CloseDayScreen, type PlanDTO } from "@/components/today/close-day";
 import type { Business } from "@/lib/db/schema";
+import { loadFeatureFlags } from "@/lib/auth/flags";
+import { buildTodayFeed } from "@/lib/decisions/today-feed";
+import { holdsAuthority } from "@/lib/approvals/policy";
+import { sweepApprovals } from "@/lib/approvals/service";
+import { ownerLine } from "@/lib/numbers";
+import { agenda } from "@/lib/overview";
+import { ymd } from "@/lib/time";
+import { aiStatus } from "@/lib/ai";
+import { eurC } from "@/lib/numbers/format";
+import { lineModel } from "@/lib/today/line";
+import { loadSetup } from "@/lib/today/setup";
+import { twoFaBanner } from "@/lib/today/banner";
+import { aiDay, checkedToday } from "@/lib/today/ai-day";
+import { burning } from "@/lib/today/burning";
+import { OwnerToday, type AiNow } from "@/components/today/owner-today";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +43,7 @@ function greeting(d: Date) {
 }
 
 /** «Сегодня» по должности (SPEC §3.1): владелец и менеджер — решения и «горит»; администратор Polar — день; мастер, менеджер HS, SMM — «Мой день». `?close=day` — «Закрыть день». */
-export default async function Today({ searchParams }: { searchParams: Promise<{ close?: string; biz?: string }> }) {
+export default async function Today({ searchParams }: { searchParams: Promise<{ close?: string; biz?: string; f?: string }> }) {
   const [session, scope, sp] = await Promise.all([getSession(), getScope(), searchParams]);
   if (!session) redirect("/login");
   const now = new Date();
@@ -69,6 +84,38 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     const d = await myDay(session, now);
     const closeBiz = session.businesses.includes("homestory") ? "homestory" : "polar";
     return <div className="page-wide max-w-xl space-y-4">{header}<MyDayView day={d} closeHref={session.job === "smm" ? null : `/?close=day&biz=${closeBiz}`} /></div>;
+  }
+
+  // `ui.owner_v2` (03-spec §3): the new «Сегодня». TODO(П2): the key is added to FEATURE_DEFAULTS by П2; until then an unknown key is off.
+  if ((await loadFeatureFlags())["ui.owner_v2"] === true) {
+    const day = ymd(now);
+    const single = biz.length === 1 ? biz[0] : undefined;
+    await sweepApprovals().catch(() => undefined); // expire what ran out, carry out batches whose undo window passed
+    const owner = session.role === "owner";
+    const [total, perBiz, feed, facts, ag, setup, banner, aiD, checked, st] = await Promise.all([
+      ownerLine(session, day, { business: single ?? "all" }),
+      biz.length > 1 ? Promise.all(biz.map(async (b) => ({ biz: b, name: BIZ[b].short, data: await ownerLine(session, day, { business: b }) }))) : Promise.resolve([]),
+      buildTodayFeed(session, { business: single, now }),
+      ownerToday(biz, now),
+      agenda(biz, now),
+      owner ? loadSetup(session, now) : Promise.resolve(null),
+      twoFaBanner(session),
+      aiDay(now), checkedToday(now), aiStatus(now).catch(() => null),
+    ]);
+    const ai: AiNow = !st || !st.connected ? { kind: "off" } : st.paused ? { kind: "paused" } : !st.ready ? { kind: "exhausted", limit: eurC(st.monthlyCents) } : { kind: "ok" };
+    return (
+      <div className="page-wide space-y-6">
+        <header>
+          <div className="sub first-letter:uppercase">{fmt(now, "EEEE, d MMMM")}</div>
+          <h1 className="h1 mt-1">{greeting(now)}, {first}</h1>
+        </header>
+        <OwnerToday
+          line={lineModel(total, now, perBiz)} feed={feed} setup={setup} banner={banner} canBatch={holdsAuthority(session, {})}
+          burn={burning({ overdueTasks: facts.facts["tasks.overdue"], stuckOrders: facts.facts["orders.stuck"], lateReplies: facts.facts["unanswered.late"] })}
+          agenda={ag.filter((t) => t.at >= now)} aiDay={aiD} checked={checked} ai={ai} now={now} initialChip={sp.f === "money" || sp.f === "clients" || sp.f === "content" || sp.f === "ads" ? sp.f : undefined}
+        />
+      </div>
+    );
   }
 
   const today = await ownerToday(biz, now, session);

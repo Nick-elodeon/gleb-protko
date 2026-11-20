@@ -15,6 +15,7 @@ import type { Business } from "../db/schema";
 import type { Session } from "../auth";
 import { assertCan } from "../auth/can";
 import { buildReport, type AdReport, type DailyRow } from "./core";
+import { ymd } from "../time";
 
 const V = schema.adsDailyV;
 
@@ -44,11 +45,16 @@ const counted = sql`${V.inTotals}`;
 
 // ------------------------------------------------------------------ ad level (drill-down, analysis)
 
-/** Строки уровня объявления (файл Ads Manager). Для разбора и вердиктов; суммы по периоду берите из `adsTotals`. */
-export async function loadAdRows(scope: AdsScope, from: string, to: string): Promise<DailyRow[]> {
+/**
+ * Строки уровня объявления (файл Ads Manager). Для разбора и вердиктов; суммы по периоду берите из `adsTotals`.
+ * `opts.counted` (B2): только строки, входящие в суммы (`in_totals`). Строки файла за дни, где есть данные API Meta, в них не входят,
+ * иначе расход и заявки считаются дважды. `opts.fileOnly`: наоборот, только строки файла, которых нет в суммах (показать отдельно).
+ */
+export async function loadAdRows(scope: AdsScope, from: string, to: string, opts: { counted?: boolean; fileOnly?: boolean } = {}): Promise<DailyRow[]> {
   if (empty(scope)) return [];
   // `in_detail`: a file row that an API row of the same ad and day shadows is not shown twice (M1-2)
-  const rows = await db().select().from(V).where(range(scope, from, to, sql`${V.level} = 'ad' and ${V.inDetail} and ${V.platform} <> 'google'`)).orderBy(V.date).limit(60_000);
+  const extra = opts.fileOnly ? sql` and not ${V.inTotals} and ${V.source} <> 'api'` : opts.counted ? sql` and ${V.inTotals}` : sql``;
+  const rows = await db().select().from(V).where(range(scope, from, to, sql`${V.level} = 'ad' and ${V.inDetail} and ${V.platform} <> 'google'${extra}`)).orderBy(V.date).limit(60_000);
   return rows.map((r) => ({
     date: r.date, campaignId: r.campaignId, campaignName: r.campaignName, adsetId: r.adsetId, adId: r.adId ?? "", adName: r.adName, creativeName: r.creativeName,
     spendCents: r.spendCents, impressions: r.impressions, reach: r.reach, clicks: r.clicks, purchases: r.purchases, purchaseValueCents: r.purchaseValueCents,
@@ -56,16 +62,24 @@ export async function loadAdRows(scope: AdsScope, from: string, to: string): Pro
   }));
 }
 
-export type LoadedReport = { report: AdReport; from: string; to: string; days: number; freshness: { lastDay: string | null; syncedAt: Date | null; source: "meta" | "manual" | "none" } };
+/** Rows of the uploaded file that are NOT in the totals (the API covers the same days): shown apart as «из файла, не входит в итог». */
+export type FileOnlyBlock = { spendCents: number; leads: number; rows: number };
+export type LoadedReport = {
+  report: AdReport; from: string; to: string; days: number; freshness: { lastDay: string | null; syncedAt: Date | null; source: "meta" | "manual" | "none" };
+  /** B2: file rows left out of `report` because the API already counts those days. */
+  fileOnly: FileOnlyBlock;
+};
 
 export async function loadAdReport(s: Session, opts: { days?: number; business?: Business | "all"; today?: string } = {}): Promise<LoadedReport> {
   assertAdsRead(s);
   const days = clampDays(opts.days);
-  const to = opts.today ?? new Date().toISOString().slice(0, 10);
+  const to = opts.today ?? ymd(new Date()); // Riga calendar day, as the header of the page (was the UTC date)
   const from = dayAdd(to, -(days - 1));
   const scope = adScope(s, opts.business);
-  const rows = await loadAdRows(scope, from, to);
-  return { report: buildReport(rows), from, to, days, freshness: await freshness(scope) };
+  // B2: the report sums only rows that are in the totals; the file rows shadowed by the API are returned apart
+  const [rows, fileRows] = await Promise.all([loadAdRows(scope, from, to, { counted: true }), loadAdRows(scope, from, to, { fileOnly: true })]);
+  const fileOnly: FileOnlyBlock = { spendCents: fileRows.reduce((a, r) => a + r.spendCents, 0), leads: fileRows.reduce((a, r) => a + r.leads, 0), rows: fileRows.length };
+  return { report: buildReport(rows), from, to, days, freshness: await freshness(scope), fileOnly };
 }
 
 export async function freshness(scope: AdsScope): Promise<LoadedReport["freshness"]> {
@@ -127,8 +141,17 @@ export async function adsByDay(scope: AdsScope, from: string, to: string): Promi
 const ALL: AdsScope = { biz: ["polar", "homestory"], unassigned: true };
 
 /** Расход за период всех бизнесов (метрики и дайджесты). `to` включительно. */
-export async function systemTotals(from: string, to: string, business?: Business): Promise<AdsTotals> {
-  return adsTotals(business ? { biz: [business], unassigned: false } : ALL, from, to);
+export async function systemTotals(from: string, to: string, business?: Business, platform?: "meta" | "google"): Promise<AdsTotals> {
+  return adsTotals(business ? { biz: [business], unassigned: false } : ALL, from, to, platform);
+}
+
+/**
+ * B1: platform «results» are not one measure: Meta counts forms and chats, Google counts «conversions» of its own model. They are returned
+ * apart and never added up (`leads` of `adsTotals` without a platform is a sum of both: do not show it as «заявки»).
+ */
+export async function adsTotalsByPlatform(scope: AdsScope, from: string, to: string): Promise<{ meta: AdsTotals; google: AdsTotals }> {
+  const [meta, google] = await Promise.all([adsTotals(scope, from, to, "meta"), adsTotals(scope, from, to, "google")]);
+  return { meta, google };
 }
 
 export async function systemSpendByDay(from: string, to: string): Promise<{ day: string; spendCents: number }[]> {
@@ -136,11 +159,15 @@ export async function systemSpendByDay(from: string, to: string): Promise<{ day:
 }
 
 /** Расход и заявки бизнеса за день для метрик. API главнее файла (`in_totals`), поэтому один и тот же расход не считается дважды. */
-export async function adsDaySummary(business: Business, day: string): Promise<{ spendCents: number; leads: number; source: "ads" | "campaigns" | "none" }> {
-  const [r] = await db().select({ n: sql<number>`count(*)::int`, api: sql<number>`count(*) filter (where ${V.source} = 'api')::int`, spend: sums.spendCents, leads: sums.leads })
-    .from(V).where(and(inArray(V.business, [business]), gte(V.date, day), lte(V.date, day), counted));
-  if (!r || r.n === 0) return { spendCents: 0, leads: 0, source: "none" };
-  return { spendCents: r.spend, leads: r.leads, source: r.api > 0 ? "campaigns" : "ads" };
+export async function adsDaySummary(business: Business, day: string): Promise<{ spendCents: number; leads: number; metaSpendCents: number; source: "ads" | "campaigns" | "none" }> {
+  const meta = sql`${V.platform} = 'meta'`;
+  const [r] = await db().select({
+    n: sql<number>`count(*)::int`, api: sql<number>`count(*) filter (where ${V.source} = 'api')::int`, spend: sums.spendCents,
+    // B1: `leads` are the results of META only (Google «conversions» are another measure); `metaSpendCents` is the matching numerator for a price
+    leads: sql<number>`coalesce(sum(${V.leads}) filter (where ${meta}), 0)::int`, metaSpend: sql<number>`coalesce(sum(${V.spendCents}) filter (where ${meta}), 0)::int`,
+  }).from(V).where(and(inArray(V.business, [business]), gte(V.date, day), lte(V.date, day), counted));
+  if (!r || r.n === 0) return { spendCents: 0, leads: 0, metaSpendCents: 0, source: "none" };
+  return { spendCents: r.spend, leads: r.leads, metaSpendCents: r.metaSpend, source: r.api > 0 ? "campaigns" : "ads" };
 }
 
 /** Последние кампании без бизнеса, для блока «Нераспределённые». */

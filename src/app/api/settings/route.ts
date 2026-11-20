@@ -34,7 +34,7 @@ export const POST = route(async (req: Request) => {
   if (b.section === "password") {
     const s = await requireSession("viewer");
     // Wave 4: with 2FA on, changing the password needs a fresh code (step-up, 5 min).
-    await requireStepUp(s);
+    await requireStepUp(s, { require2fa: false });
     const [u] = await db().select().from(schema.users).where(eq(schema.users.id, s.userId));
     if (!u || !(await bcrypt.compare(b.current, u.passwordHash))) throw new HttpError(400, "Текущий пароль неверный");
     const passwordHash = await hashPassword(b.password);

@@ -78,7 +78,7 @@ export function VideoStart({ businesses, defaults, limits }: Props) {
           onChange={(e) => { const l = e.target.files; if (l?.length) void pick(l); e.target.value = ""; }} />
       </div>
       {problems.length > 0 && (
-        <ul role="alert" className="mt-3 space-y-1 text-sm text-bad" data-testid="video-problems">{problems.map((p, i) => <li key={i}>{p}</li>)}</ul>
+        <ul role="alert" className="mt-3 space-y-1 text-sm text-bad-text" data-testid="video-problems">{problems.map((p, i) => <li key={i}>{p}</li>)}</ul>
       )}
     </section>
   );

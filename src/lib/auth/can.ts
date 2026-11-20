@@ -15,6 +15,11 @@ export const NAV_ITEMS = [
   "today", "decisions", "inbox", "tasks", "clients", "orders", "bookings", "money", "marketing", "lab", "autopilot", "settings",
 ] as const;
 export type NavItem = (typeof NAV_ITEMS)[number];
+/**
+ * 03-spec §3.2: ключи меню `ui.owner_v2`. Заменяют `nav.autopilot`/`nav.marketing`; старые живут, пока их читают страницы-стражи.
+ * Не в `NAV_ITEMS`: тот список питает старое меню (`nav-role.ts`, `NavItemId` П2); П2 переведёт меню на эти ключи.
+ */
+export const NAV_V2_ACTIONS = ["nav.ai", "nav.content", "nav.ads"] as const;
 
 export const ACTIONS = [
   "entity.read", "entity.write", "comment.create", "attachment.read",
@@ -35,6 +40,7 @@ export const ACTIONS = [
   // M6 (MARKETING-PLAN G, §7 M6): tracking sites, conversion destinations, the outbound pause, marking leads / calls.
   "tracking.manage", "conversions.manage", "conversions.pause", "tracking.mark",
   ...NAV_ITEMS.map((n) => `nav.${n}` as const),
+  ...NAV_V2_ACTIONS,
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -163,6 +169,12 @@ export const MATRIX: Record<Action, Record<Role, Rule>> = {
   "nav.lab": { owner: true, manager: true, staff: smm, viewer: true },
   "nav.autopilot": { owner: feature("nav.autopilot"), manager: feature("nav.autopilot"), staff: false, viewer: false },
   "nav.settings": { owner: true, manager: true, staff: true, viewer: true },
+  // ---- 03-spec §3.2 (`ui.owner_v2`). ИИ: владелец (и исполнитель, он тоже owner); остальным в меню не нужен.
+  "nav.ai": { owner: feature("nav.autopilot"), manager: false, staff: false, viewer: false },
+  /** Контент: владелец и SMM (менеджеру/админу/мастеру в меню не нужен, права на контент остаются в `content.*`). */
+  "nav.content": { owner: true, manager: false, staff: smm, viewer: false },
+  /** Реклама: владелец и SMM; деньги рекламы по-прежнему закрыты `ads.read` внутри экранов. */
+  "nav.ads": { owner: true, manager: false, staff: smm, viewer: false },
 };
 
 /** Actions where the resource's business must be one of the user's businesses. Global ones skip the check. */

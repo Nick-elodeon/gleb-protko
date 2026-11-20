@@ -18,7 +18,7 @@ export default async function Page() {
   return (
     <div className="page-form">
       <PageHeader title="Реквизиты" back={{ href: "/settings", label: "Настройки" }} sub="Что клиент видит в КП: данные компании, условия и тексты." />
-      {appUrlIsLocal() && <p title="Переменная APP_URL" className="mb-4 rounded-xl border border-bad/30 bg-bad/5 px-4 py-3 text-sm text-bad">Ссылки на КП пока работают только на этом компьютере: клиенты их не откроют. Публичный адрес сайта задаёт тот, кто настраивал сервер: перешлите ему это сообщение.</p>}
+      {appUrlIsLocal() && <p title="Переменная APP_URL" className="mb-4 rounded-xl border border-bad/30 bg-bad/5 px-4 py-3 text-sm text-bad-text">Ссылки на КП пока работают только на этом компьютере: клиенты их не откроют. Публичный адрес сайта задаёт тот, кто настраивал сервер: перешлите ему это сообщение.</p>}
       <CompanyForm previewHref={previewHref} canEdit={session?.role === "owner"} initial={{ company, prepayPercent, quoteValidDays, quoteLinkGraceDays, vat, reviewUrl, quoteTexts }} />
     </div>
   );

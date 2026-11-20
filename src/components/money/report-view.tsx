@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { fmtMoney } from "@/lib/money";
 import type { DocRef, Line, PnlComparison } from "@/lib/reports/pnl";
+import { numCaption, type Num } from "@/lib/numbers/types";
+import type { Owed } from "@/lib/numbers/debt";
+import { InfoTip } from "@/components/ui/info-tip";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
 const signed = (c: number) => `${c > 0 ? "+" : ""}${eur(c)}`;
@@ -49,12 +52,15 @@ function Total({ label, cents, prev, strong }: { label: string; cents: number; p
     <div className={"flex flex-wrap items-baseline gap-x-3 px-4 py-2.5 " + (strong ? "bg-stone" : "")}>
       <span className={"min-w-0 flex-1 basis-44 " + (strong ? "text-[16px] font-bold" : "text-[15px] font-semibold")}>{label}
         {prev !== undefined && <span className="block text-xs font-normal text-muted">прошлый период {eur(prev)} · {signed(cents - prev)}</span>}</span>
-      <span className={"num text-right " + (strong ? "text-[19px] font-bold" : "text-[15px] font-bold") + (strong && cents < 0 ? " text-bad" : "")} data-total>{eur(cents)}</span>
+      <span className={"num text-right " + (strong ? "text-[19px] font-bold" : "text-[15px] font-bold") + (strong && cents < 0 ? " text-bad-text" : "")} data-total>{eur(cents)}</span>
     </div>
   );
 }
 
-export function ReportBody({ cmp }: { cmp: PnlComparison }) {
+/** Numbers the report prints beside the P&L with their own period and source: ad spend of the cabinets (not in the P&L yet) and the Altegio estimate (not in the revenue). */
+export type ReportNotes = { period: string; adSpend: Num | null; altegio: Num | null; /** `ui.owner_v2`: owner words and ONE «Нам должны» (same function as «Сегодня»). */ v2?: boolean; owed?: Owed | null };
+
+export function ReportBody({ cmp, notes }: { cmp: PnlComparison; notes?: ReportNotes }) {
   const { current: r, previous: p } = cmp;
   const prevLine = (side: "revenue" | "expenses", key: string) => p[side].lines.find((l) => l.key === key)?.cents ?? 0;
   const orphan = (side: "revenue" | "expenses") => p[side].lines.filter((l) => !r[side].lines.some((x) => x.key === l.key));
@@ -71,7 +77,7 @@ export function ReportBody({ cmp }: { cmp: PnlComparison }) {
           )}
           <div className="border-t border-line"><Total label="Итого выручка" cents={r.revenue.totalCents} prev={p.revenue.totalCents} /></div>
         </div>
-        <p className="mt-1.5 text-xs text-muted">Без PVN там, где есть счёт. Без счёта (PVN не выделен): {eur(r.revenue.withoutVatSplitCents)}.{r.mode === "cash" && r.vatInPaymentsCents !== 0 && <> PVN внутри платежей по счетам: {eur(r.vatInPaymentsCents)} (в выручку не входит).</>}</p>
+        <p className="mt-1.5 text-xs text-muted" data-revenue-caption>{notes ? `${notes.period} · ` : ""}платежи в журнале, без PVN там, где есть счёт. Визиты Polar без внесённой оплаты сюда не входят{notes?.altegio && (notes.altegio.value ?? 0) > 0 ? `: ${eur(notes.altegio.value ?? 0)} (оценка по прайсу записи)` : ""}. Без счёта (PVN не выделен): {eur(r.revenue.withoutVatSplitCents)}.{r.mode === "cash" && r.vatInPaymentsCents !== 0 && <> PVN внутри платежей по счетам: {eur(r.vatInPaymentsCents)} (в выручку не входит).</>}</p>
       </section>
 
       <section aria-labelledby="exp-h" data-section="expenses">
@@ -94,16 +100,17 @@ export function ReportBody({ cmp }: { cmp: PnlComparison }) {
       <section aria-labelledby="res-h" data-section="result">
         <h2 id="res-h" className="sr-only">Результат</h2>
         <div className="card overflow-hidden"><Total strong label="Результат (выручка − расходы)" cents={r.resultCents} prev={p.resultCents} /></div>
+        {notes?.adSpend && <p className="mt-1.5 text-xs text-muted" data-ad-note>Реклама из кабинетов Meta и Google в этот результат пока не входит. За период кабинеты насчитали {eur(notes.adSpend.value ?? 0)} ({numCaption(notes.adSpend)}). Счёт Meta или Google, внесённый в «Расходы», уже учтён выше.</p>}
       </section>
 
       <section aria-labelledby="vat-h" data-section="vat">
-        <h2 id="vat-h" className="mb-1 text-lg font-semibold">PVN <span className="text-sm font-normal text-muted">ориентир для бухгалтера</span></h2>
+        <h2 id="vat-h" className="mb-1 text-lg font-semibold">{notes?.v2 ? "НДС (PVN)" : "PVN"} <span className="text-sm font-normal text-muted">ориентир для бухгалтера</span>{notes?.v2 && <InfoTip id="term.pvn" />}</h2>
         <p className="mb-2 text-xs text-muted">Из счетов, сторно и расходов по дате документа, в обоих режимах одинаково. Это не декларация: ставки, обратное налогообложение и пропорцию вычета проверяет бухгалтер.</p>
         <div className="card overflow-hidden">
           <ul className="divide-y divide-line">
-            <li><details className="group"><summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 px-4 py-2.5 hover:bg-stone/50"><span className="min-w-0 flex-1 basis-44 text-[15px]"><span className="mr-1.5 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>PVN начисленный (счета и сторно)
+            <li><details className="group"><summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 px-4 py-2.5 hover:bg-stone/50"><span className="min-w-0 flex-1 basis-44 text-[15px]"><span className="mr-1.5 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>{notes?.v2 ? "НДС с продаж" : "PVN начисленный"} (счета и сторно){notes?.v2 && <InfoTip id="term.vatOutput" />}
               <span className="block text-xs text-muted">{r.vat.outputRates.map((x) => `${x.rate} %: основа ${eur(x.baseCents)}, PVN ${eur(x.vatCents)}`).join(" · ") || "документов нет"}</span></span><span className="num text-right text-[15px] font-semibold">{eur(r.vat.outputCents)}</span></summary><Docs docs={r.vat.outputDocs} /></details></li>
-            <li><details className="group"><summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 px-4 py-2.5 hover:bg-stone/50"><span className="min-w-0 flex-1 basis-44 text-[15px]"><span className="mr-1.5 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>PVN к вычету (расходы)
+            <li><details className="group"><summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 px-4 py-2.5 hover:bg-stone/50"><span className="min-w-0 flex-1 basis-44 text-[15px]"><span className="mr-1.5 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>{notes?.v2 ? "НДС с покупок, можно вычесть" : "PVN к вычету"} (расходы){notes?.v2 && <InfoTip id="term.vatInput" />}
               <span className="block text-xs text-muted">ставка по расходам расчётная{r.vat.inputRates.length ? `: ${r.vat.inputRates.map((x) => `${x.rate} %: PVN ${eur(x.vatCents)}`).join(" · ")}` : ""}</span></span><span className="num text-right text-[15px] font-semibold">{eur(r.vat.inputCents)}</span></summary><Docs docs={r.vat.inputDocs} /></details></li>
           </ul>
           <div className="border-t border-line"><Total label="Разница (начисленный − к вычету)" cents={r.vat.balanceCents} prev={p.vat.balanceCents} /></div>
@@ -111,6 +118,20 @@ export function ReportBody({ cmp }: { cmp: PnlComparison }) {
       </section>
 
       <section aria-labelledby="ar-h" data-section="receivables">
+        {notes?.v2 && notes.owed && notes.owed.value != null ? (
+          <>
+            <h2 id="ar-h" className="mb-2 text-lg font-semibold">Нам должны <InfoTip id="num.owed" /></h2>
+            <div className="card px-4 py-3" data-owed>
+              <div className="num text-display" data-total>{eur(notes.owed.value)}{notes.owed.lateCents > 0 && <span className="ml-2 block text-small font-normal text-muted sm:inline">из них просрочено {eur(notes.owed.lateCents)}</span>}</div>
+              <div className="text-small text-muted">{numCaption(notes.owed)}</div>
+            </div>
+            <details className="card mt-2 overflow-hidden">
+              <summary className="flex min-h-[48px] cursor-pointer list-none items-center gap-2 px-4 py-2.5 text-sm">Выставленные счета без оплаты: {r.receivables.docs.length} на {eur(r.receivables.totalCents)}<InfoTip text="Это отдельный список по счетам обоих бизнесов. Он не равен «Нам должны»: там остаток по заказам HomeStory, включая заказы без счёта." /></summary>
+              {r.receivables.docs.length ? <Docs docs={r.receivables.docs} /> : <p className="border-t border-line px-4 py-3 text-sm text-muted">Все выставленные счета оплачены.</p>}
+            </details>
+          </>
+        ) : (
+          <>
         <h2 id="ar-h" className="mb-2 text-lg font-semibold">Дебиторка и непогашенные счета <span className="text-sm font-normal text-muted">на {dmy(r.receivables.asOf)}</span></h2>
         <div className="card overflow-hidden">
           <details className="group" open={r.receivables.docs.length > 0 && r.receivables.docs.length <= 8}>
@@ -119,7 +140,9 @@ export function ReportBody({ cmp }: { cmp: PnlComparison }) {
             {r.receivables.docs.length ? <Docs docs={r.receivables.docs} /> : <p className="border-t border-line px-4 py-3 text-sm text-muted">Все выставленные счета оплачены.</p>}
           </details>
         </div>
-        <p className="mt-1.5 text-xs text-muted">Только выставленные счета: оплаты и сторно учтены на конец периода. Заказы без счёта смотрите в «Должны нам».</p>
+        <p className="mt-1.5 text-xs text-muted" data-receivables-caption>Счета обоих бизнесов, с PVN, на {dmy(r.receivables.asOf)}: оплаты и сторно учтены на конец периода. Это не то же число, что «Нам должны» на «Сегодня»: там остаток по заказам HomeStory, включая заказы без счёта.</p>
+          </>
+        )}
       </section>
     </div>
   );

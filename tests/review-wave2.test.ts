@@ -22,7 +22,8 @@ beforeAll(async () => {
   dbm = await import("@/lib/db");
   await resetDb();
   cd = await import("@/lib/today/close-day"); ap = await import("@/lib/approvals"); mu = await import("@/lib/mutate"); tk = await import("@/lib/crm/tasks");
-  ap.registerKind("test.rv2", {
+  // `task.stuck` is a kind of the batch white list (03-spec §4.4); unknown kinds are never batched
+  ap.registerKind("task.stuck", {
     label: "Тест", primary: "Сделать", group: "Тест",
     version: async (id) => (await D().select({ t: S().tasks.title }).from(S().tasks).where(eq(S().tasks.id, id)))[0]?.t ?? null,
     run: async (a) => { runs.push(a.id); },
@@ -69,7 +70,7 @@ describe("Апрувы: отложить, передать, переделать
     const mgr = await user("manager", "manager");
     const staff = await user("staff", "master");
     const boss = await user("manager", "manager", ["polar", "homestory"], { canApprove: true, approveLimitCents: 1_000_000 });
-    const a = await mu.withTx((tx) => ap.requestApproval(tx, { kind: "test.rv2", entity: null, title: "Т", payload: {}, risk: "low", requestedBy: mgr.userId }));
+    const a = await mu.withTx((tx) => ap.requestApproval(tx, { kind: "task.stuck", entity: null, title: "Т", payload: {}, risk: "low", requestedBy: mgr.userId }));
     await expect(mu.withTx((tx) => ap.snoozeApproval(tx, a.id, "tomorrow", mu.userActor(staff.userId)))).rejects.toThrow(/Нет прав/);
     await expect(mu.withTx((tx) => ap.handOverApproval(tx, a.id, boss.userId, mu.userActor(staff.userId)))).rejects.toThrow(/Нет прав/);
     await expect(mu.withTx((tx) => ap.redoApproval(tx, a.id, mu.userActor(staff.userId)))).rejects.toThrow(/Нет прав/);
@@ -85,7 +86,7 @@ describe("Апрувы: отложить, передать, переделать
     const mgr = await user("manager", "manager");
     const [t] = await D().insert(S().tasks).values({ title: "Версия 1" }).returning();
     const created = new Date(NOW.getTime() - 20 * 60_000);
-    const a = await mu.withTx((tx) => ap.requestApproval(tx, { kind: "test.rv2", entity: { type: "task", id: t.id }, title: "Т", payload: {}, risk: "low", requestedBy: mgr.userId, now: created }));
+    const a = await mu.withTx((tx) => ap.requestApproval(tx, { kind: "task.stuck", entity: { type: "task", id: t.id }, title: "Т", payload: {}, risk: "low", requestedBy: mgr.userId, now: created }));
     await D().update(S().approvals).set({ createdAt: created }).where(eq(S().approvals.id, a.id));
     const b = await mu.withTx((tx) => ap.batchApprove(tx, [a.id], mu.userActor(owner2.userId), { now: NOW }));
     expect(b.approved).toHaveLength(1);

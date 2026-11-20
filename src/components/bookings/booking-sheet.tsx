@@ -61,10 +61,10 @@ function BookingBody({ b }: { b: BookingCardData }) {
         why={needsPay ? "«Пришёл» откроет лист оплаты с суммой услуги." : b.origin === "altegio" ? "Записи из Altegio синхронизируются оттуда и здесь только для чтения." : undefined} />
       <dl className="divide-y divide-line/60 text-sm">
         <Row k="Клиент">{b.contactId ? <Link href={`/crm/contacts/${b.contactId}`} className="font-semibold text-primary hover:underline">{b.name || "Без имени"}</Link> : "—"}{b.phone && <span className="num ml-2 text-muted">{b.phone}</span>}</Row>
-        <Row k="Услуга">{b.serviceTitle || "—"}{b.guests > 1 ? ` · гостей: ${b.guests}` : ""}{b.isFirstVisit && <span className="ml-2"><Pill tone="info">первый раз</Pill></span>}</Row>
+        <Row k="Услуга">{b.serviceTitle || "—"}{b.guests > 1 ? ` · гостей: ${b.guests}` : ""}{b.isFirstVisit && <span className="ml-2"><Pill tone="neutral">первый раз</Pill></span>}</Row>
         {b.health && <Row k="Анкета"><HealthBadgePill badge={b.health} expired={b.healthExpired} needed={b.status === "booked"} />{b.health === "none" && b.status === "booked" && b.contactId && <Link href={`/crm/contacts/${b.contactId}`} className="ml-2 text-sm font-semibold text-primary hover:underline">Отправить ссылку</Link>}</Row>}
-        <Row k="Оплата"><span className={clsx(b.paidCents > 0 || b.hasPass ? "text-ok" : needsPay ? "text-warn" : "")}>{paidLine}</span>{needsPay && <span className="text-muted"> · к оплате {fmtMoney(b.expectCents)}</span>}</Row>
-        {b.priorNoShows > 0 && <Row k="Неявки"><span className="text-warn">раньше не приходил: {b.priorNoShows}</span></Row>}
+        <Row k="Оплата"><span className={clsx(b.paidCents > 0 || b.hasPass ? "text-ok-text" : needsPay ? "text-warn-text" : "")}>{paidLine}</span>{needsPay && <span className="text-muted"> · к оплате {fmtMoney(b.expectCents)}</span>}</Row>
+        {b.priorNoShows > 0 && <Row k="Неявки"><span className="text-warn-text">раньше не приходил: {b.priorNoShows}</span></Row>}
         <Row k="Откуда узнали?"><HowFoundChips entityType="booking" entityId={b.id} /></Row>
         <Row k="Заметки">{b.note || <span className="text-muted">—</span>}</Row>
         {b.cancelReason && <Row k="Причина отмены">{b.cancelReason}</Row>}

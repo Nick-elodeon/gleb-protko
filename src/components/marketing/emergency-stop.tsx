@@ -31,7 +31,7 @@ export function EmergencyStop({ rows, compact }: { rows: StopRow[]; compact?: bo
   }
   return (
     <>
-      <button type="button" className={compact ? "btn-quiet min-h-[44px] text-bad" : "card min-h-[44px] w-full border-2 border-bad/60 p-3 text-left font-semibold text-bad"} onClick={() => setOpen(true)}>
+      <button type="button" className={compact ? "btn-quiet min-h-[44px] text-bad-text" : "card min-h-[44px] w-full border-2 border-bad/60 p-3 text-left font-semibold text-bad-text"} onClick={() => setOpen(true)}>
         Остановить рекламу{!compact && <span className="block text-sm font-normal text-muted">Заблокирует изменения в кабинетах, по галочке — поставит кампании на паузу. Код не нужен.</span>}
       </button>
       <Dialog open={open} onClose={() => !busy && setOpen(false)} size="sm" title="Аварийный стоп" description="Пока стоп включён, ассистент и защита не смогут менять кабинеты (кроме пауз). Снять стоп может владелец с кодом."

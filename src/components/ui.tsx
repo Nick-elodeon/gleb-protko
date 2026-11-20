@@ -94,14 +94,14 @@ export function FormatBadge({ format }: { format: Post["format"] }) {
 export function Kpi({ label, value, unit, delta, hint }: { label: string; value: string | number | null; unit?: string; delta?: number | null; hint?: string }) {
   return (
     <div className="card p-4">
-      <div className="text-xs font-bold uppercase tracking-wide text-muted">{label}</div>
+      <div className="text-micro font-semibold text-muted">{label}</div>
       <div className="mt-2 flex items-baseline gap-1.5">
-        <span className="num font-display text-[26px] leading-none text-ink">{value ?? "—"}</span>
-        {unit && <span className="text-sm font-bold text-muted">{unit}</span>}
+        <span className="num font-display text-display text-ink">{value ?? "—"}</span>
+        {unit && <span className="text-body font-semibold text-muted">{unit}</span>}
       </div>
-      <div className="mt-2 flex items-center gap-2 text-xs">
+      <div className="mt-2 flex items-center gap-2 text-small">
         {delta !== undefined && delta !== null && (
-          <span className={clsx("inline-flex items-center gap-0.5 font-bold", delta >= 0 ? "text-ok" : "text-bad")}>
+          <span className={clsx("inline-flex items-center gap-0.5 font-bold", delta >= 0 ? "text-ok-text" : "text-bad-text")}>
             <Icon name={delta >= 0 ? "up" : "down"} className="h-3 w-3" />
             {Math.abs(delta)}%
           </span>
@@ -118,20 +118,20 @@ export function Empty({ title, text, action }: { title: string; text: string; ac
     <div className="card flex flex-col items-center px-6 py-10 text-center">
       <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-surface-sunken text-muted"><Icon name="inbox" /></div>
       <div className="h2">{title}</div>
-      <p className="mt-1 max-w-sm text-sm text-muted">{text}</p>
+      <p className="mt-1 max-w-sm text-body text-muted">{text}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
 }
 
-export function Sparkline({ values, className = "h-10 w-full", color = "#1E6FD9" }: { values: number[]; className?: string; color?: string }) {
+export function Sparkline({ values, className = "h-10 w-full", color = "rgb(var(--brand))" }: { values: number[]; className?: string; color?: string }) {
   if (!values.length) return null;
   const max = Math.max(1, ...values);
   const w = 100, h = 30;
   const pts = values.map((v, i) => `${(i / Math.max(1, values.length - 1)) * w},${h - (v / max) * (h - 2) - 1}`).join(" ");
   return (
     <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className={className} aria-hidden>
-      <polyline points={`0,${h} ${pts} ${w},${h}`} fill={`${color}14`} stroke="none" />
+      <polyline points={`0,${h} ${pts} ${w},${h}`} fill={color} fillOpacity={0.08} stroke="none" />
       <polyline points={pts} fill="none" stroke={color} strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
     </svg>
   );
@@ -143,9 +143,9 @@ export function Bars({ data, className = "h-36" }: { data: { label: string; valu
     <div className={clsx("flex items-end gap-1.5", className)}>
       {data.map((d, i) => (
         <div key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-1" title={`${d.label}: ${d.value}`}>
-          <div className="num text-[10px] font-bold text-muted">{d.value || ""}</div>
+          <div className="num text-micro font-semibold text-muted">{d.value || ""}</div>
           <div className="w-full rounded-t-md bg-primary/80" style={{ height: `${Math.max(2, (d.value / max) * 100)}%` }} />
-          <div className="text-[10px] text-muted">{d.label}</div>
+          <div className="text-micro text-muted">{d.label}</div>
         </div>
       ))}
     </div>
@@ -159,11 +159,11 @@ const BIZ_NAME: Record<Biz, string> = { polar: "Polar", homestory: "HomeStory" }
 
 /** Small coloured dot naming the business. Colour is always paired with text or a title. */
 export function BizDot({ biz, className }: { biz: Biz; className?: string }) {
-  return <span title={BIZ_NAME[biz]} className={clsx("inline-block h-2 w-2 shrink-0 rounded-full", biz === "polar" ? "bg-polar" : "bg-home", className)} />;
+  return <span data-biz={biz} title={BIZ_NAME[biz]} className={clsx("inline-block h-2 w-2 shrink-0 rounded-full bg-brand", className)} />;
 }
 
 export function BizChip({ biz }: { biz: Biz }) {
-  return <span className={clsx("chip", biz === "polar" ? "bg-polar-soft text-polar" : "bg-home-soft text-home")}><BizDot biz={biz} />{BIZ_NAME[biz]}</span>;
+  return <span className={clsx("chip border border-line bg-white text-ink")}><BizDot biz={biz} />{BIZ_NAME[biz]}</span>;
 }
 
 const CH_ICON: Record<string, string> = { instagram: "instagram", whatsapp: "whatsapp", telegram: "telegram", email: "mail", sms: "chat", phone: "phone", web: "web", altegio: "calendar", meta_lead: "ads" };
@@ -177,14 +177,14 @@ export function Avatar({ name, size = 36, biz }: { name: string; size?: number; 
     <span className={clsx("relative inline-flex shrink-0 items-center justify-center rounded-full bg-stone-3 font-semibold text-ink-2")}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }} aria-hidden>
       {initials}
-      {biz && <span className={clsx("absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white", biz === "polar" ? "bg-polar" : "bg-home")} />}
+      {biz && <span data-biz={biz} className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white bg-brand" />}
     </span>
   );
 }
 
 export type Tone = "ok" | "warn" | "bad" | "info" | "neutral";
 const TONE: Record<Tone, string> = {
-  ok: "bg-ok/10 text-ok", warn: "bg-warn/10 text-warn", bad: "bg-bad/10 text-bad", info: "bg-info/10 text-info", neutral: "bg-stone-2 text-muted",
+  ok: "bg-ok/10 text-ok-text", warn: "bg-warn/10 text-warn-text", bad: "bg-bad/10 text-bad-text", info: "bg-stone-2 text-ink-2", neutral: "bg-stone-2 text-muted",
 };
 export function Pill({ tone = "neutral", children, icon }: { tone?: Tone; children: ReactNode; icon?: string }) {
   return <span className={clsx("chip", TONE[tone])}>{icon && <Icon name={icon} className="h-3 w-3" />}{children}</span>;
@@ -194,8 +194,8 @@ export function PageHeader({ title, sub, actions, back }: { title: string; sub?:
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        {back && <a href={back.href} className="mb-1 inline-flex items-center gap-1 text-sm text-muted hover:text-ink"><Icon name="back" className="h-4 w-4" />{back.label}</a>}
-        <h1 className="h1 truncate">{title}</h1>
+        {back && <a href={back.href} className="mb-1 inline-flex items-center gap-1 text-small text-muted hover:text-ink"><Icon name="back" className="h-4 w-4" />{back.label}</a>}
+        <h1 className="h1 min-w-0 break-words">{title}</h1>
         {sub && <div className="sub mt-1">{sub}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -207,9 +207,9 @@ export function Tabs({ items, active }: { items: { href: string; label: string; 
   return (
     <nav className="mb-5 flex gap-1 overflow-x-auto border-b border-line">
       {items.map((t) => (
-        <a key={t.href} href={t.href} className={clsx("-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-semibold transition-colors",
+        <a key={t.href} href={t.href} className={clsx("-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-body font-semibold transition-colors",
           active === t.href ? "border-primary text-ink" : "border-transparent text-muted hover:text-ink")}>
-          {t.label}{t.count !== undefined && t.count > 0 && <span className="num rounded-full bg-stone-2 px-1.5 text-[11px] text-muted">{t.count}</span>}
+          {t.label}{t.count !== undefined && t.count > 0 && <span className="num rounded-full bg-stone-2 px-1.5 text-micro text-muted">{t.count}</span>}
         </a>
       ))}
     </nav>

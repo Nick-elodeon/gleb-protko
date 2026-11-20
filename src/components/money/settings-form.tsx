@@ -56,7 +56,7 @@ export function MoneySettingsForm({ initial }: { initial: MoneySettingsInitial }
           </li>))}</ul>
         <button type="button" className="btn-ghost mt-3" onClick={() => setCats([...cats, { key: "", label: "" }])}>Добавить категорию</button>
       </section>
-      {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+      {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
       <button className="btn-primary" disabled={busy}>{busy ? "Сохраняю…" : "Сохранить"}</button>
     </form>
   );

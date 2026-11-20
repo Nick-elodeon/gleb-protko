@@ -6,6 +6,8 @@ import { db } from "../db";
  * Cached for 60 s per process. Unknown keys are off.
  */
 export const FEATURE_DEFAULTS: Record<string, boolean> = {
+  /** Пересборка панели (волна 1): меню 4 + «Ещё», новая шапка, «Все разделы». Выключен: всё как раньше. Включается для Глеба и исполнителя (откат одним тумблером). */
+  "ui.owner_v2": false,
   /** «Решения» in the menu (wave 1C turns it on). */
   "nav.decisions": true,
   /** «Автопилот» in the menu (wave 2C). */

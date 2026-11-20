@@ -48,7 +48,7 @@ export function ApprovalsBoard({ items, mode = "pending", owner, openBatches = [
           <section key={group} className="space-y-2" aria-label={group}>
             <div className="flex flex-wrap items-center gap-2 px-1">
               <h2 className="flex items-baseline gap-2 text-sm font-semibold">{group} <span className="num font-normal text-muted">{list.length}</span></h2>
-              {greens.length > 0 && <button type="button" className="btn-ghost ml-auto min-h-[44px] border-ok/40 text-ok" onClick={() => setBatch(group)}>Утвердить зелёные ({greens.length})</button>}
+              {greens.length > 0 && <button type="button" className="btn-ghost ml-auto min-h-[44px] border-ok/40 text-ok-text" onClick={() => setBatch(group)}>Утвердить зелёные ({greens.length})</button>}
             </div>
             <ul className="card divide-y divide-line">
               {list.map((a) => <Row key={a.id} a={a} mode={mode} onOpen={() => open(a.id)} onDone={refresh} />)}
@@ -87,8 +87,8 @@ function Row({ a, mode, onOpen, onDone }: { a: ApprovalView; mode: Mode; onOpen:
         <span className="flex items-center gap-2">{a.business && <BizDot biz={a.business} />}<span className="truncate font-medium">{a.title}</span></span>
         <span className="mt-0.5 block text-sm text-muted">
           {mode === "pending" ? [a.requestedByName ? `от ${a.requestedByName}` : "автоматика", left].filter(Boolean).join(" · ") : resultLine(a)}
-          {a.stale && mode === "pending" && <b className="ml-2 text-warn">Устарел</b>}
-          {bad.length > 0 && mode === "pending" && <span className="ml-2 text-bad">✘ {bad[0].label}{bad.length > 1 ? ` +${bad.length - 1}` : ""}</span>}
+          {a.stale && mode === "pending" && <b className="ml-2 text-warn-text">Устарел</b>}
+          {bad.length > 0 && mode === "pending" && <span className="ml-2 text-bad-text">✘ {bad[0].label}{bad.length > 1 ? ` +${bad.length - 1}` : ""}</span>}
         </span>
       </button>
       {quick ? (

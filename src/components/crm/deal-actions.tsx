@@ -49,7 +49,7 @@ export function DealOutcome({ id, status, business, contactId, quiet }: { id: st
   });
   if (status !== "open") return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className={clsx("chip", status === "won" ? "bg-ok/10 text-ok" : "bg-bad/10 text-bad")}>{status === "won" ? "Выиграна" : "Проиграна"}</span>
+      <span className={clsx("chip", status === "won" ? "bg-ok/10 text-ok-text" : "bg-bad/10 text-bad-text")}>{status === "won" ? "Выиграна" : "Проиграна"}</span>
       {status === "won" && business === "homestory" && !quiet && <a href={`/orders/new?contact=${contactId}&deal=${id}`} className="btn-primary min-h-[44px]">Создать заказ</a>}
       <button className="btn-quiet min-h-[44px]" disabled={busy} onClick={() => set("open")}>Вернуть в работу</button>
     </div>
@@ -92,7 +92,7 @@ export function DealEdit({ id, title, value }: { id: string; title: string; valu
       <label className="w-36"><span className="label">Сумма, €</span><input inputMode="decimal" className="input num" value={v} onChange={(e) => setV(e.target.value)} /></label>
       <button className="btn-primary min-h-[44px]" disabled={busy || bad || !t.trim()}>{busy ? "Сохраняю…" : "Сохранить"}</button>
       <button type="button" className="btn-quiet min-h-[44px]" onClick={() => setOpen(false)}>Отмена</button>
-      {bad && <p className="w-full text-xs text-bad">Сумма должна быть числом не меньше нуля.</p>}
+      {bad && <p className="w-full text-xs text-bad-text">Сумма должна быть числом не меньше нуля.</p>}
     </form>
   );
 }
@@ -130,7 +130,7 @@ export function NewDeal({ businesses, pipeline, open }: { businesses: ("polar" |
         <label><span className="label">Название</span><input className="input" maxLength={200} placeholder={contact ? `${pipe.label}: ${contact.name}` : "Например, шторы в гостиную"} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <label><span className="label">Сумма, €</span><input inputMode="decimal" className="input num" value={value} onChange={(e) => setValue(e.target.value)} /></label>
       </div>
-      {badAmount && <p className="text-xs text-bad">Сумма должна быть числом не меньше нуля.</p>}
+      {badAmount && <p className="text-xs text-bad-text">Сумма должна быть числом не меньше нуля.</p>}
       {contact && !contact.businesses.includes(pipe.business) && <p className="text-xs text-muted">Клиент пока не отмечен в этом направлении, сделка добавит его автоматически.</p>}
       <div className="flex gap-2">
         <button className="btn-primary min-h-[44px]" disabled={busy || !contact || badAmount}>{busy ? "Создаю…" : "Создать сделку"}</button>

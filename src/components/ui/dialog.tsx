@@ -94,7 +94,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
         className={clsx("flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-pop outline-none", SIZE[size], className)}>
         <div className={clsx("flex items-start gap-3", hideTitle ? "sr-only" : "px-5 pb-2 pt-5")}>
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-[17px] font-semibold text-ink">{title}</h2>
+            <h2 id={titleId} className="text-h font-semibold text-ink">{title}</h2>
             {description && <p id={descId} className="sub mt-1">{description}</p>}
           </div>
           {!hideTitle && <button type="button" data-dialog-close onClick={onClose} className="btn-quiet -mr-2 -mt-1" aria-label="Закрыть"><Icon name="x" className="h-4 w-4" /></button>}
@@ -122,7 +122,7 @@ export function ModalSheet({ open, onClose, title, children, footer, side = "bot
           right ? "fixed inset-y-0 right-0 w-full max-w-md rounded-none sm:rounded-l-2xl" : "max-h-[88dvh] w-full max-w-lg rounded-t-2xl pb-[env(safe-area-inset-bottom)] sm:mb-4 sm:rounded-2xl", className)}>
         {!right && <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-stone-3" aria-hidden />}
         <div className="flex items-center gap-3 px-5 pb-2 pt-3">
-          <h2 id={titleId} className="min-w-0 flex-1 truncate text-[17px] font-semibold text-ink">{title}</h2>
+          <h2 id={titleId} className="min-w-0 flex-1 truncate text-h font-semibold text-ink">{title}</h2>
           <button type="button" data-dialog-close onClick={onClose} className="btn-quiet -mr-2 min-h-[40px] min-w-[40px]" aria-label="Закрыть"><Icon name="x" className="h-4 w-4" /></button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">{children}</div>

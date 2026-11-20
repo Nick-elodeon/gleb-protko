@@ -56,7 +56,7 @@ export function CompanyForm({ initial, canEdit, previewHref }: { initial: Compan
           <span className="font-semibold">{doneN === 4 ? "Данные компании для КП заполнены" : `Заполните 4 поля для КП: ${doneN} из 4`}</span>
           {previewHref && <a href={previewHref} target="_blank" rel="noopener noreferrer" className="btn-ghost min-h-[44px]">Показать, как увидит клиент</a>}
         </div>
-        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{need.map(([n, ok]) => <li key={n} className={ok ? "text-ok" : "text-warn"}>{ok ? "✓" : "○"} {n}</li>)}</ul>
+        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{need.map(([n, ok]) => <li key={n} className={ok ? "text-ok-text" : "text-warn-text"}>{ok ? "✓" : "○"} {n}</li>)}</ul>
         <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-stone-2" role="progressbar" aria-label="Заполнено" aria-valuemin={0} aria-valuemax={4} aria-valuenow={doneN}><div className="h-full bg-primary" style={{ width: `${doneN * 25}%` }} /></div>
       </div>
       <div role="tablist" aria-label="Разделы реквизитов" className="flex gap-1 rounded-xl bg-stone-2 p-1">
@@ -86,7 +86,7 @@ export function CompanyForm({ initial, canEdit, previewHref }: { initial: Compan
             <option value="included">Цены включают НДС</option><option value="excluded">Цены без НДС (добавить сверху)</option><option value="off">Не считать НДС</option></select></label>
         <label><span className="label">Ставка, %</span><input className="input num" inputMode="decimal" disabled={dis || d.vat.mode === "off"} value={String(d.vat.rate).replace(".", ",")} onChange={(e) => setD({ ...d, vat: { ...d.vat, rate: num(e.target.value) } })} /></label>
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" disabled={dis || d.vat.mode === "off"} checked={d.vat.showLine} onChange={(e) => setD({ ...d, vat: { ...d.vat, showLine: e.target.checked } })} />Показывать строку НДС (PVN) в КП</label>
-        <p className="text-xs text-warn sm:col-span-3">Смена режима НДС меняет итоги всех КП, которые клиенты ещё откроют по ссылке: меняйте только при смене налоговых правил.</p>
+        <p className="text-xs text-warn-text sm:col-span-3">Смена режима НДС меняет итоги всех КП, которые клиенты ещё откроют по ссылке: меняйте только при смене налоговых правил.</p>
         <label className="sm:col-span-3"><span className="label">Ссылка на отзыв (Google)</span><input className="input" inputMode="url" disabled={dis} maxLength={300} value={d.reviewUrl} onChange={(e) => setD({ ...d, reviewUrl: e.target.value })} placeholder="https://g.page/r/…" /><span className="mt-1 block text-xs text-muted">Пока ссылка пуста, в сообщении «спасибо» её не будет.</span></label>
       </section>
 
@@ -106,7 +106,7 @@ export function CompanyForm({ initial, canEdit, previewHref }: { initial: Compan
         </div>
       </section>
 
-      {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+      {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
       {canEdit ? <div className="sticky bottom-[72px] z-10 -mx-4 flex items-center gap-3 border-t border-line bg-white/95 px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,.04)] backdrop-blur lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none"><button className="btn-primary min-h-[44px]" disabled={busy || !dirty}>{busy ? "Сохраняю…" : "Сохранить"}</button><span className="text-sm text-muted">{dirty ? "Есть несохранённые изменения" : "Ничего менять не нужно"}</span></div>
         : <p className="text-sm text-muted">Менять реквизиты может только владелец.</p>}
     </form>

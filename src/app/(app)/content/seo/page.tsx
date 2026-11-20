@@ -30,16 +30,16 @@ export default async function Seo({ searchParams }: { searchParams: Promise<{ ru
       <SeoStart businesses={s.businesses} defaultUrl={view?.run.url ?? runs[0]?.url ?? ""} activeId={active?.id ?? null} />
       {!view ? <div className="card px-6 py-8 text-sm text-muted">Проверок пока нет. Укажите адрес сайта клиента и нажмите «Проверить сайт»: получите балл, список проблем простыми словами и «как исправить».</div> : (
         <>
-          <div className="mb-4 flex flex-wrap items-center gap-3"><h2 className="text-lg font-semibold">{new URL(view.run.url).host}</h2><Pill tone={view.run.status === "done" ? "ok" : view.run.status === "failed" ? "bad" : "info"}>{STATUS[view.run.status] ?? view.run.status}</Pill>{(view.run.status === "running" || view.run.status === "queued") && <span className="num text-sm text-muted">{view.run.progress}%</span>}</div>
-          {view.run.error && <p role="alert" className="card mb-4 p-4 text-sm text-bad">{view.run.error}</p>}
+          <div className="mb-4 flex flex-wrap items-center gap-3"><h2 className="text-lg font-semibold">{new URL(view.run.url).host}</h2><Pill tone={view.run.status === "done" ? "ok" : view.run.status === "failed" ? "bad" : "neutral"}>{STATUS[view.run.status] ?? view.run.status}</Pill>{(view.run.status === "running" || view.run.status === "queued") && <span className="num text-sm text-muted">{view.run.progress}%</span>}</div>
+          {view.run.error && <p role="alert" className="card mb-4 p-4 text-sm text-bad-text">{view.run.error}</p>}
           {report && view.result && (
             <>
               <div className="card mb-4 grid gap-4 p-4 sm:grid-cols-[auto_1fr_auto] sm:items-center">
                 <div><div className="text-xs text-muted">Балл</div><div className="num text-4xl font-bold">{report.score}<span className="text-base font-normal text-muted"> / 100</span></div><Pill tone={BAND[report.band][1]}>{BAND[report.band][0]}</Pill></div>
                 <div className="text-sm text-ink-2">
                   <p>Проверено страниц: {view.result.coverage.crawled} из лимита {view.result.coverage.limit}.{view.result.coverage.reason ? ` Обход неполный: ${REASON[view.result.coverage.reason] ?? view.result.coverage.reason}.` : ""}</p>
-                  {report.preliminary && <p className="text-warn">Страниц мало, балл предварительный.</p>}
-                  {report.capped && <p className="text-bad">Главная недоступна или закрыта от индекса: балл ограничен.</p>}
+                  {report.preliminary && <p className="text-warn-text">Страниц мало, балл предварительный.</p>}
+                  {report.capped && <p className="text-bad-text">Главная недоступна или закрыта от индекса: балл ограничен.</p>}
                   {view.diff && <p>С прошлой проверки: {view.diff.scoreDelta === 0 ? "без изменений" : `${view.diff.scoreDelta > 0 ? "+" : ""}${view.diff.scoreDelta}`}. Исправлено: {view.diff.fixedIssues.length}, новых: {view.diff.newIssues.length}.</p>}
                 </div>
                 {pts.length > 1 && <svg viewBox="0 0 160 40" className="h-10 w-40" role="img" aria-label={`Динамика балла: ${view.history.map((h) => h.score).join(", ")}`}><polyline fill="none" stroke="currentColor" strokeWidth="2" className="text-primary" points={pts.map((p) => `${p.x},${p.y}`).join(" ")} /></svg>}

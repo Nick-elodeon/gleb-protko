@@ -131,7 +131,7 @@ export function AuctionUpload({ business }: { business: Biz }) {
           <label className="sr-only" htmlFor={`pf-${business}`}>С</label><input id={`pf-${business}`} type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} />
           <label className="sr-only" htmlFor={`pt-${business}`}>По</label><input id={`pt-${business}`} type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} /></div>
       )}
-      {result && <div role="status" className="rounded-lg border border-line p-3 text-sm"><p>Период {result.period.from} — {result.period.to}, язык файла {result.locale.toUpperCase()}, строк {result.rows}.</p>{result.warnings.map((w) => <p key={w} className="text-warn">{w}</p>)}{result.unknownDomains.length > 0 && <p className="text-ink-2">Домены, которых нет в списке конкурентов: {result.unknownDomains.slice(0, 8).join(", ")}.</p>}</div>}
+      {result && <div role="status" className="rounded-lg border border-line p-3 text-sm"><p>Период {result.period.from} — {result.period.to}, язык файла {result.locale.toUpperCase()}, строк {result.rows}.</p>{result.warnings.map((w) => <p key={w} className="text-warn-text">{w}</p>)}{result.unknownDomains.length > 0 && <p className="text-ink-2">Домены, которых нет в списке конкурентов: {result.unknownDomains.slice(0, 8).join(", ")}.</p>}</div>}
     </div>
   );
 }

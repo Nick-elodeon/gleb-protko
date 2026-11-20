@@ -71,7 +71,7 @@ export function connection(business: Business | null, platform: string, problem:
   const body = problem === "token_expiring"
     ? `Доступ к ${platform} истекает через ${o.daysLeft ?? "несколько"} ${o.daysLeft === 1 ? "день" : "дн."}. Продлите его, иначе данные перестанут обновляться.`
     : problem === "token_broken"
-      ? `Доступ к ${platform} недействителен или отозван: данные не обновляются. Откройте «Маркетинг → Подключения» и введите токен заново.`
+      ? `Доступ к ${platform} недействителен или отозван: данные не обновляются. Откройте «Маркетинг → Подключения» и введите новый ключ доступа.`
     : problem === "no_link"
       ? `Нет связи с ${platform}: данные не обновляются. Проверьте подключение в настройках.`
       : "Бот не отвечает на запросы Telegram. Материалы от команды могут не доходить.";
@@ -101,7 +101,7 @@ export function unknownOutcome(business: Business | null, platform: string, obje
   const who = business ? bizName(business) : "Маркетинг";
   return {
     kind: "mkt_connection", title: `${who} · ${platformName(platform)}: результат изменения неизвестен`,
-    body: `«${cut(objectName, 60)}»: кабинет не ответил на изменение. Мы НЕ повторяем его сами. Проверьте объект в кабинете или нажмите «Перечитать» в панели.`,
+    body: `«${cut(objectName, 60)}»: кабинет не ответил на изменение. Мы не повторяли изменение. Проверьте в кабинете или нажмите «Обновить данные».`,
     actions: [PANEL], href: "/marketing/assistant?v=log",
   };
 }

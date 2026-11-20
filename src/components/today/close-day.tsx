@@ -63,7 +63,7 @@ export function CloseDayScreen({ plan }: { plan: PlanDTO }) {
 
   const taskRow = (t: PlanDTO["tasks"][number]) => (
     <li key={t.id} className="flex flex-wrap items-center gap-2 py-2.5">
-      <span className={clsx("min-w-0 flex-1 basis-48 truncate text-sm", t.overdue && "text-bad")}>{t.title}</span>
+      <span className={clsx("min-w-0 flex-1 basis-48 truncate text-sm", t.overdue && "text-bad-text")}>{t.title}</span>
       <select aria-label={`Что сделать: ${t.title}`} className="input w-52" value={tasks[t.id]} onChange={(e) => setTasks({ ...tasks, [t.id]: e.target.value as "tomorrow" })}>
         <option value="tomorrow">Перенести на завтра</option><option value="close">Закрыть с причиной</option><option value="keep">Оставить как есть</option>
       </select>
@@ -100,7 +100,7 @@ export function CloseDayScreen({ plan }: { plan: PlanDTO }) {
         <Step n={++n} title="Наличные в кассе">
           <p className="text-sm text-muted">Ожидается наличными: <b className="text-ink">{eur(plan.cashExpectedCents)}</b></p>
           <label className="mt-2 block"><span className="label">Наличных в кассе, €</span><input inputMode="decimal" className="input w-40" value={cash} onChange={(e) => setCash(e.target.value)} /></label>
-          {diff !== null && <p className={clsx("mt-2 text-sm font-semibold", needComment ? "text-bad" : Math.abs(diff) > 0 ? "text-warn" : "text-ok")}>{diff === 0 ? "Сходится" : `Расхождение ${diff > 0 ? "+" : "−"}${eur(Math.abs(diff))}`}</p>}
+          {diff !== null && <p className={clsx("mt-2 text-sm font-semibold", needComment ? "text-bad-text" : Math.abs(diff) > 0 ? "text-warn-text" : "text-ok-text")}>{diff === 0 ? "Сходится" : `Расхождение ${diff > 0 ? "+" : "−"}${eur(Math.abs(diff))}`}</p>}
           {needComment && <label className="mt-2 block"><span className="label">Комментарий к расхождению (обязателен)</span><input className="input" value={comment} onChange={(e) => setComment(e.target.value)} /></label>}
         </Step>
       )}

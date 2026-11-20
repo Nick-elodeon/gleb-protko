@@ -44,10 +44,10 @@ export function EntriesPanel({ business: biz, canWrite, tab }: { business: strin
           <ul className="grid gap-3 md:grid-cols-2">
             {items.map((e) => (
               <li key={e.id} className="card space-y-1.5 p-3 text-sm">
-                <div className="flex items-start justify-between gap-2"><p className="font-semibold">{e.title}</p><span className={clsx("chip shrink-0", e.status === "active" ? "bg-ok/10 text-ok" : e.status === "draft" ? "bg-warn/10 text-warn" : "bg-stone-2 text-muted")}>{KNOWLEDGE_STATUS_LABEL[e.status]}</span></div>
+                <div className="flex items-start justify-between gap-2"><p className="font-semibold">{e.title}</p><span className={clsx("chip shrink-0", e.status === "active" ? "bg-ok/10 text-ok-text" : e.status === "draft" ? "bg-warn/10 text-warn-text" : "bg-stone-2 text-muted")}>{KNOWLEDGE_STATUS_LABEL[e.status]}</span></div>
                 <p className="line-clamp-3 whitespace-pre-line text-muted">{e.content}</p>
                 <p className="text-xs text-muted">{KNOWLEDGE_SOURCE_LABEL[e.source] ?? e.source}</p>
-                {canWrite && <div className="flex gap-1"><button className="btn-quiet" onClick={() => setEdit(e)}>Править</button><button className="btn-quiet text-bad" onClick={() => setDel(e)}>Удалить</button></div>}
+                {canWrite && <div className="flex gap-1"><button className="btn-quiet" onClick={() => setEdit(e)}>Править</button><button className="btn-quiet text-bad-text" onClick={() => setDel(e)}>Удалить</button></div>}
               </li>
             ))}
           </ul>

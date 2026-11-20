@@ -120,7 +120,7 @@ export async function handleFileCallback(q: TgCallback, chatId: string, user: Us
   if (!type || !id || !isEntityType(type)) return void await answer(q.id);
   const rowData = await loadEntity(type, id);
   if (!rowData) return void await answer(q.id, "Объект не найден: возможно, его удалили");
-  if (!canOnEntity(session, "entity.write", type, rowData)) return void await answer(q.id, "Нет доступа к этому объекту");
+  if (!canOnEntity(session, "entity.write", type, rowData)) return void await answer(q.id, "Нет доступа к этому объекту. Откройте панель или попросите владельца.");
   const p = await takePending(chatId);
   if (p?.kind !== "files" || !p.files.length) return void await answer(q.id, "Файлов нет — пришлите заново");
   await answer(q.id, "Прикрепляю…");

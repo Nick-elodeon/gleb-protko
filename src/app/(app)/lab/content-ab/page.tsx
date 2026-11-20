@@ -29,7 +29,7 @@ export default async function ContentAb() {
       {items.length === 0 ? <div className="card px-6 py-8 text-sm text-muted">Тестов пока нет. Создайте первый: выберите, что меняете во втором посте, и привяжите два поста одного бренда.</div> : (
         <ul className="space-y-3">{items.map((i) => { const c = ab(i); const opts = posts.filter((p) => p.business === i.business); return (
           <li key={i.id} className="card p-4 text-sm">
-            <div className="flex flex-wrap items-center gap-2"><Link href={`/lab/${i.id}`} className="font-semibold text-primary">{labCode(i.number)} {i.title}</Link><Pill tone={i.step === "closed" ? "ok" : "info"}>{STEP[i.step] ?? i.step}</Pill>{i.verdict && <Pill tone={i.verdict === "works" ? "ok" : i.verdict === "doesnt" ? "warn" : "neutral"}>{VERDICT[i.verdict] ?? i.verdict}</Pill>}</div>
+            <div className="flex flex-wrap items-center gap-2"><Link href={`/lab/${i.id}`} className="font-semibold text-primary">{labCode(i.number)} {i.title}</Link><Pill tone={i.step === "closed" ? "ok" : "neutral"}>{STEP[i.step] ?? i.step}</Pill>{i.verdict && <Pill tone={i.verdict === "works" ? "ok" : i.verdict === "doesnt" ? "warn" : "neutral"}>{VERDICT[i.verdict] ?? i.verdict}</Pill>}</div>
             <p className="mt-1 text-muted">Меняется: {AB_CHANGES[c.change]} · Метрика: {AB_METRICS[c.metric].label}</p>
             {write && i.step !== "closed" && i.step !== "cancelled" ? <div className="mt-2 flex flex-wrap gap-3"><AttachPost itemId={i.id} variant="A" posts={opts} current={c.variants.A.post_id ?? null} /><AttachPost itemId={i.id} variant="B" posts={opts} current={c.variants.B.post_id ?? null} /></div> : null}
           </li>); })}</ul>)}

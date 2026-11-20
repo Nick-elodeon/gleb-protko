@@ -40,7 +40,7 @@ export function DuplicateWarning({ dups, confirmed, onConfirm }: { dups: Dup[]; 
   if (!dups.length) return null;
   return (
     <div role="alert" className="rounded-lg border border-warn/30 bg-warn/10 px-3 py-2.5 text-sm">
-      <div className="font-semibold text-warn">Похожий клиент уже есть в базе</div>
+      <div className="font-semibold text-warn-text">Похожий клиент уже есть в базе</div>
       <ul className="mt-1 space-y-0.5">
         {dups.map((d) => (
           <li key={d.id}><Link href={`/crm/contacts/${d.id}`} className="font-medium text-primary hover:underline">{d.name || "Без имени"}</Link>{d.phone && <span className="num text-muted">, {d.phone}</span>}{d.email && <span className="text-muted">, {d.email}</span>}</li>
@@ -86,7 +86,7 @@ export function NewContactForm({ defaultBiz }: { defaultBiz: "polar" | "homestor
       <label className="md:col-span-1"><span className="label">Откуда</span><select className="input" value={f.source} onChange={set("source")}>{SOURCES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
       <div className="md:col-span-6"><DuplicateWarning dups={dups} confirmed={allow} onConfirm={setAllow} /></div>
       <div className="md:col-span-6"><button disabled={busy || blocked} className="btn-primary w-full md:w-auto">{busy ? "Создаю…" : "Создать контакт"}</button></div>
-      {err && <p role="alert" className="text-sm text-bad md:col-span-6">{err}</p>}
+      {err && <p role="alert" className="text-sm text-bad-text md:col-span-6">{err}</p>}
     </form>
   );
 }
@@ -144,7 +144,7 @@ export function ContactEditor({ id, note, tags, consent, fields }: {
         <legend className="label">Согласие на рассылки</legend>
         <div className="flex flex-wrap gap-2">
           {(["whatsapp", "email", "sms", "telegram"] as const).map((k) => (
-            <label key={k} className={clsx("chip cursor-pointer border py-1", c[k] ? "border-ok/30 bg-ok/10 text-ok" : "border-line bg-white text-muted")}>
+            <label key={k} className={clsx("chip cursor-pointer border py-1", c[k] ? "border-ok/30 bg-ok/10 text-ok-text" : "border-line bg-white text-muted")}>
               <input type="checkbox" className="sr-only" checked={c[k]} onChange={(e) => setC({ ...c, [k]: e.target.checked })} />
               {c[k] && <Icon name="check" className="h-3 w-3" />}{k === "whatsapp" ? "WhatsApp" : k === "email" ? "Почта" : k === "sms" ? "SMS" : "Telegram"}
             </label>
@@ -153,7 +153,7 @@ export function ContactEditor({ id, note, tags, consent, fields }: {
         <p className="mt-1.5 text-xs text-muted">Отмечайте только при явном согласии клиента. Дата фиксируется в истории. Запись на услугу не равна согласию на рассылки.</p>
       </fieldset>
       <button disabled={!dirty || busy || (dups.length > 0 && !allow)} className="btn-primary w-full sm:w-auto" onClick={save}>{busy ? "Сохраняю…" : "Сохранить"}</button>
-      {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+      {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
     </div>
   );
 }
@@ -172,7 +172,7 @@ export function TaskCheck({ id, done, title, sub, overdue }: { id: string; done:
       }} />
       <span className="min-w-0 flex-1">
         <span className={clsx("block text-sm font-medium", d && "text-muted line-through")}>{title}</span>
-        {sub && <span className={clsx("block text-xs", overdue && !d ? "font-semibold text-bad" : "text-muted")}>{sub}</span>}
+        {sub && <span className={clsx("block text-xs", overdue && !d ? "font-semibold text-bad-text" : "text-muted")}>{sub}</span>}
       </span>
     </label>
   );

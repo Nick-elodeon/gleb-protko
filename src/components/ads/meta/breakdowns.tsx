@@ -19,7 +19,7 @@ function Bars({ rows, label }: { rows: { key: string; label: string; spend: numb
           <div className="mt-1 h-1.5 rounded-full bg-stone-2" role="img" aria-label={`${label}: ${r.label}`}><div className="h-1.5 rounded-full bg-primary" style={{ width: `${Math.max(2, Math.round(((r.spend ?? r.impressions) / max) * 100))}%` }} /></div>
           <p className="mt-1 text-xs text-muted">
             Показы {num(r.impressions)} · кликабельность {pct(r.impressions > 0 ? r.clicks / r.impressions : null, 2)}{r.leads != null ? ` · заявок Meta ${num(r.leads)}` : ""}
-            {r.few && <span className="ml-1 font-semibold text-warn">мало данных (меньше 1 000 показов)</span>}
+            {r.few && <span className="ml-1 font-semibold text-warn-text">мало данных (меньше 1 000 показов)</span>}
           </p>
         </div>
       ))}

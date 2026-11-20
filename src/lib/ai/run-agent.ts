@@ -22,6 +22,7 @@ import { wrapUntrusted } from "./untrusted";
 import { callModel, AiUnavailable, markInvalid, setRunOutput, REFUSAL_TEXT, type RefusalReason } from "./gateway";
 import type { AiTool } from "./client";
 import { loopContext, stripRuleRefs } from "./loop/context";
+import { polarTextBlocked } from "./polar-text";
 import { markApplied } from "./loop/lessons";
 
 export type ManualReason = RefusalReason | "special_category" | "no_ai_contact" | "ai_failed" | "forced";
@@ -118,6 +119,8 @@ async function contextBlock(ctx: ContextPack): Promise<{ reason: ManualReason; i
     return { reason: "special_category", issues: scan.forbiddenKeys.map((k) => `Запрещённое поле в контексте: ${k}`) };
   }
   if (await noAiContacts(ctx.contactIds ?? [])) return { reason: "no_ai_contact", issues: [] };
+  // S9: a Polar client's text never reaches a model; nothing of the context is stored either.
+  if (await polarTextBlocked({ contactIds: ctx.contactIds })) return { reason: "polar_client", issues: [] };
   return null;
 }
 

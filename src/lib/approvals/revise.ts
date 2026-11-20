@@ -133,6 +133,9 @@ export async function reviseApproval(session: Pick<Session, "userId">, approvalI
   const target = await loadTarget(a);
   if (!target) return { ok: false, code: "not_supported", message: "Текста для правки нет." };
   if (textHasSpecialCategory(comment) || textHasSpecialCategory(target.text)) return { ok: false, code: "not_supported", message: "В тексте есть данные о здоровье: ИИ их не читает. Поправьте текст сами." };
+  // S9: ответ человеку, который ещё и клиент Polar, ИИ не переделывает (переписка Polar не уходит в ИИ).
+  const { polarTextBlocked } = await import("@/lib/ai/polar-text");
+  if (await polarTextBlocked({ contactIds: target.contactIds })) return { ok: false, code: "not_supported", message: "Это клиент Polar: его переписка не уходит в ИИ. Поправьте текст сами." };
 
   const { runAgent } = await import("@/lib/ai/run-agent");
   const r = await runAgent<ReviseInput, ReviseOutput>("card_reviser", { type: "approval", id: a.id }, { approvalId: a.id, comment }, SYSTEM, {

@@ -10,6 +10,7 @@ import { defineAgent } from "../ai/define-agent";
 import { REFUSAL_TEXT } from "../ai";
 import { runAgent, type ManualReason } from "../ai/run-agent";
 import { loadFeatureFlags } from "../auth/flags";
+import { polarTextBlocked } from "../ai/polar-text";
 import type { Actor } from "../mutate";
 import { dm, hm } from "../time";
 import { threadMessages } from "./facts";
@@ -62,10 +63,14 @@ export type SummaryResult =
   | { mode: "ai"; runId: string; output: SummaryOutput; at: string }
   | { mode: "manual"; runId: string | null; reason: ManualReason | "disabled"; reasonText: string };
 
+export const POLAR_SUMMARY_TEXT = "Для Polar резюме не делается: переписка не уходит в ИИ.";
+
 export async function summarizeThread(conversationId: string, actor: Actor): Promise<SummaryResult> {
   if (!(await loadFeatureFlags())["ai.thread_summary"]) return { mode: "manual", runId: null, reason: "disabled", reasonText: "Резюме переписки выключено в настройках." };
-  const [conv] = await db().select({ business: schema.conversations.business }).from(schema.conversations).where(eq(schema.conversations.id, conversationId));
+  const [conv] = await db().select({ business: schema.conversations.business, contactId: schema.conversations.contactId }).from(schema.conversations).where(eq(schema.conversations.id, conversationId));
   if (!conv) return { mode: "manual", runId: null, reason: "disabled", reasonText: "Диалог не найден." };
+  // S9: the text of a Polar dialog / Polar client never goes to a model; the flag `ai.polar_triage_text` is the only way to allow it.
+  if (await polarTextBlocked({ business: conv.business, contactIds: [conv.contactId] })) return { mode: "manual", runId: null, reason: "polar_client", reasonText: POLAR_SUMMARY_TEXT };
   const r = await runAgent<SummaryInput, SummaryOutput>("thread_summary", { type: "conversation", id: conversationId }, { conversationId }, actor, { business: conv.business });
   if (r.mode === "manual" || !r.output) return { mode: "manual", runId: r.runId, reason: r.reason ?? "ai_failed", reasonText: r.reasonText ?? REFUSAL_TEXT.ai_failed };
   return { mode: "ai", runId: r.runId, output: r.output, at: new Date().toISOString() };

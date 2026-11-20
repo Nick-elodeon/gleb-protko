@@ -1,7 +1,7 @@
 /** П7 / S5 (§8): без заданных потолков расходов включить изменения в рекламе нельзя; текст ясный; паузы и «Стоп всё» не блокируются. */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { useTestEnv, resetDb } from "./setup-db";
-import { setupActions, owner, author } from "./ads-actions-setup";
+import { setupActions, owner, author, forceFlag } from "./ads-actions-setup";
 
 useTestEnv();
 vi.mock("@/lib/queue", () => ({ Q: { adsSyncMeta: "ads-sync-meta" }, enqueue: vi.fn(async () => "job"), boss: vi.fn(), stopBoss: vi.fn(), useWorkerBoss: vi.fn() }));
@@ -57,7 +57,7 @@ describe("S5: the daily ceiling is required before ads.actions", () => {
     const { id } = await setupActions({ ceilingCents: null });
     await expect(C.setAdsActionsEnabled(owner(), false)).resolves.toEqual({ on: false });
     F.clearFeatureFlagCache();
-    await F.setFeatureFlag("ads.actions", true);
+    await forceFlag("ads.actions", true);
     const p = await S.prepareAction(author(), { objectId: id("s1"), kind: "pause" });
     expect(p.approvalId).toBeTruthy();
   });

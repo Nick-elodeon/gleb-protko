@@ -187,9 +187,9 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
         <div className="border-b border-line px-3 pb-2 pt-3">
           <div className="mb-2 flex items-center justify-between px-1"><h1 className="text-lg font-semibold">Инбокс</h1>
             <div className="flex items-center gap-0.5">
-              <Link href="/inbox/new" className="btn-primary mr-1 min-h-[44px] min-w-[44px] px-2.5 py-1 text-[13px]" aria-label="Записать звонок или сообщение" title="Записать звонок или сообщение"><Icon name="plus" className="h-4 w-4" /><span className="hidden lg:inline xl:hidden 2xl:inline">Звонок</span></Link>
+              <Link href="/inbox/new" className="btn-primary mr-1 min-h-[44px] min-w-[44px] px-2.5 py-1 text-small" aria-label="Записать звонок или сообщение" title="Записать звонок или сообщение"><Icon name="plus" className="h-4 w-4" /><span className="hidden lg:inline xl:hidden 2xl:inline">Звонок</span></Link>
               <details className="relative">
-                <summary className={clsx("flex min-h-[44px] cursor-pointer list-none items-center gap-1.5 rounded-md px-2.5 text-[13px] font-semibold", sp.ch ? "bg-ink text-white" : "text-muted hover:bg-stone-2")}>{sp.ch ? CHANNEL_LABEL[sp.ch] ?? "Канал" : "Канал"} ▾</summary>
+                <summary className={clsx("flex min-h-[44px] cursor-pointer list-none items-center gap-1.5 rounded-md px-2.5 text-small font-semibold", sp.ch ? "bg-ink text-white" : "text-muted hover:bg-stone-2")}>{sp.ch ? CHANNEL_LABEL[sp.ch] ?? "Канал" : "Канал"} ▾</summary>
                 <div className="absolute right-0 z-20 mt-1 w-48 rounded-xl border border-line bg-white py-1 shadow-pop">
                   {["instagram", "whatsapp", "telegram", "email", "phone"].map((ch) => (
                     <Link key={ch} href={sp.ch === ch ? `?view=${view}` : `?view=${view}&ch=${ch}`} aria-current={sp.ch === ch ? "true" : undefined}
@@ -204,12 +204,12 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
               options={INBOX_VIEWS_V2.map((o) => ({ value: o.key, label: o.label, count: chips[o.key === "new" ? "new" : o.key === "unread" ? "unread" : "all"] }))} />
           ) : (
           <nav className="flex gap-1 overflow-x-auto">
-            {VIEWS.map((v) => <Link key={v.key} href={qs(v.key)} className={clsx("shrink-0 rounded-full px-3 py-1.5 text-[13px] font-semibold", view === v.key ? "bg-ink text-white" : "text-muted hover:bg-stone-2")}>{v.label}</Link>)}
+            {VIEWS.map((v) => <Link key={v.key} href={qs(v.key)} className={clsx("shrink-0 rounded-full px-3 py-1.5 text-small font-semibold", view === v.key ? "bg-ink text-white" : "text-muted hover:bg-stone-2")}>{v.label}</Link>)}
           </nav>
           )}
         </div>
         <ul className="flex-1 overflow-y-auto">
-          {list.length === 0 && <li className="px-6 py-10 text-center text-sm text-muted">{view === "unread" ? "Все диалоги отвечены." : view === "new" ? "Новых заявок за 7 дней нет." : "Здесь пусто."} {view !== "open" && view !== "all" && <Link href={v2 ? "?view=all" : "?view=open"} className="font-semibold text-primary">{v2 ? "Показать все" : "Показать открытые"}</Link>}<div className="mt-3"><Link href="/inbox/new" className="font-semibold text-primary hover:underline">Записать обращение вручную</Link></div></li>}
+          {list.length === 0 && <li className="px-6 py-10 text-center text-sm text-muted">{view === "unread" ? "Все диалоги отвечены." : view === "new" ? "Новых заявок с начала месяца нет." : "Здесь пусто."} {view !== "open" && view !== "all" && <Link href={v2 ? "?view=all" : "?view=open"} className="font-semibold text-primary">{v2 ? "Показать все" : "Показать открытые"}</Link>}<div className="mt-3"><Link href="/inbox/new" className="font-semibold text-primary hover:underline">Записать обращение вручную</Link></div></li>}
           {list.map(({ c, name }) => {
             const late = c.slaDueAt && c.slaDueAt < new Date() && c.status !== "closed";
             return (
@@ -224,7 +224,7 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
                       <span className={clsx("num ml-auto shrink-0 text-xs", late ? "font-semibold text-bad-text" : "text-muted")}>{ago(c.lastMessageAt)}</span>
                     </span>
                     <span className="mt-0.5 flex items-center gap-2">
-                      <span className={clsx("flex-1 truncate text-[13px]", c.unread ? "text-ink" : "text-muted")}>{c.lastPreview}</span>
+                      <span className={clsx("flex-1 truncate text-small", c.unread ? "text-ink" : "text-muted")}>{c.lastPreview}</span>
                       {c.unread > 0 ? <span className="num rounded-full bg-primary px-1.5 text-micro font-semibold text-white">{c.unread}</span>
                         : c.slaDueAt && c.status !== "closed" ? <span className={clsx("shrink-0 rounded px-1.5 text-micro font-semibold", late ? "bg-bad/10 text-bad-text" : "bg-warn/10 text-warn-text")}>ждёт ответа</span> : null}
                     </span>

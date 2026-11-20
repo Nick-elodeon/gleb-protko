@@ -22,8 +22,8 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   assertCan(s, "user.manage", {}, "Менять доступ может только владелец.");
   const id = uuidParam((await params).id, "Сотрудник");
   const { approveLimitEur, code, ...b } = await parseBody(req, Body);
-  // S1 (03-spec §8): смена ролей и прав — под кодом. Без включённого 2FA: 403 `need_2fa` («Включите двухфакторный вход»).
-  if (changesAccess({ ...b, approveLimitEur })) await requireStepUp(s, { code, require2fa: true });
+  // Смена ролей и прав: кто сам включил 2FA, подтверждает кодом; остальным ничего не требуется (решение владельца 20.11).
+  if (changesAccess({ ...b, approveLimitEur })) await requireStepUp(s, { code });
   const r = await updateUser(id, { ...b, ...(approveLimitEur !== undefined ? { approveLimitCents: approveLimitEur == null ? null : Math.round(approveLimitEur * 100) } : {}) }, s.userId);
   return json({
     user: publicUser(r.user), tempPassword: r.tempPassword ?? null, handedOver: r.handedOver,

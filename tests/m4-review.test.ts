@@ -12,6 +12,7 @@ import { approver, owner, OWNER_ID, setupActions, OBJECTS } from "./ads-actions-
 import { mkUsers } from "./meta-setup";
 import { googleMutServer } from "./fixtures/ads/google-mut";
 import { setupProtect, NOW as PNOW, H } from "./protect-setup";
+import { forceFlag } from "./ads-actions-setup";
 
 useTestEnv();
 vi.mock("@/lib/queue", () => ({ Q: { adsSyncMeta: "ads-sync-meta" }, enqueue: vi.fn(async () => "job"), boss: vi.fn(), stopBoss: vi.fn(), useWorkerBoss: vi.fn() }));
@@ -41,7 +42,7 @@ async function googleAlert() {
   await db().insert(schema.users).values({ id: "00000000-0000-4000-8000-0000000000c1", email: "ap@test.local", name: "Анна", passwordHash: "x", role: "manager", job: "manager", businesses: ["polar"], canApprove: true, approveLimitCents: 30_000 }).onConflictDoNothing();
   await db().insert(schema.adAccounts).values({ platform: "google", externalId: "1234567890", name: "G", currency: "EUR", timezone: "Europe/Riga", mutationsMode: "live", isTest: true, credentialId: "00000000-0000-4000-8000-00000000cccc" });
   const [obj] = await db().insert(schema.adsObjects).values({ platform: "google", accountId: "1234567890", level: "campaign", externalId: "901", campaignExternalId: "901", business: "polar", name: "prc_google_search", status: "ENABLED", budgetDailyCents: 1500, budgetResource: "campaign", fingerprint: "fp", flags: {}, objective: "SEARCH" }).returning();
-  await F.setFeatureFlag("ads.actions", true); await F.setFeatureFlag("ads.actions.google", true);
+  await forceFlag("ads.actions", true); await forceFlag("ads.actions.google", true);
   await HI.setLia(OWNER_ID, true, "v1");
   const [a] = await db().insert(schema.adsAlerts).values({ business: "polar", platform: "google", accountId: "1234567890", objectExternalId: "901", objectName: obj.name, level: "alarm", windowFrom: new Date(NOW.getTime() - DAY), windowTo: NOW, dedupeKey: "a1",
     signals: [{ code: "S2", on: true, value: 5, threshold: 3, text: "повторы" }, { code: "S4", on: true, value: 0.6, threshold: 0.5, text: "ночь" }] }).returning();

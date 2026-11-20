@@ -8,6 +8,7 @@ import { eq } from "drizzle-orm";
 import { useTestEnv, resetDb } from "./setup-db";
 import { approver, OWNER_ID, owner } from "./ads-actions-setup";
 import { mkUsers } from "./meta-setup";
+import { forceFlag } from "./ads-actions-setup";
 import { googleMutServer } from "./fixtures/ads/google-mut";
 
 useTestEnv();
@@ -30,7 +31,7 @@ async function setup(o: { pmax?: boolean; lia?: boolean } = {}) {
   await db().insert(schema.users).values({ id: "00000000-0000-4000-8000-0000000000c1", email: "ap@test.local", name: "Анна", passwordHash: "x", role: "manager", job: "manager", businesses: ["polar"], canApprove: true, approveLimitCents: 30_000 }).onConflictDoNothing();
   await db().insert(schema.adAccounts).values({ platform: "google", externalId: "1234567890", name: "G", currency: "EUR", timezone: "Europe/Riga", mutationsMode: "live", isTest: true, credentialId: "00000000-0000-4000-8000-00000000cccc" });
   const [obj] = await db().insert(schema.adsObjects).values({ platform: "google", accountId: "1234567890", level: "campaign", externalId: "901", campaignExternalId: "901", business: "polar", name: "prc_google_search", status: "ENABLED", budgetDailyCents: 1500, budgetResource: "campaign", fingerprint: "fp", flags: o.pmax ? { pmax: true } : {}, objective: o.pmax ? "PERFORMANCE_MAX" : "SEARCH" }).returning();
-  await F.setFeatureFlag("ads.actions", true); await F.setFeatureFlag("ads.actions.google", true);
+  await forceFlag("ads.actions", true); await forceFlag("ads.actions.google", true);
   if (o.lia !== false) await HI.setLia(OWNER_ID, true, "v1");
   const url = "https://polar.lv/?gclid=g1&utm_campaign=prc_google_search";
   for (let i = 0; i < 5; i++) await HI.recordHit({ business: "polar", url, ip: "85.254.10.17", at: new Date(NOW.getTime() - (i + 1) * 3_600_000) });

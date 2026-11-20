@@ -1,4 +1,4 @@
-/** П9: смена ролей и прав в api/team под кодом (S1, 03-spec §8): без 2FA — 403 need_2fa, с 2FA — stepUp, с кодом — проходит. */
+/** П9: смена ролей и прав в api/team: без 2FA ничего не требуется (решение владельца 20.11); кто включил 2FA сам, подтверждает кодом. */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { useTestEnv, resetDb } from "./setup-db";

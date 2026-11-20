@@ -35,8 +35,19 @@ export async function middleware(req: NextRequest) {
   if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Нужно войти" }, { status: 401 });
   const url = req.nextUrl.clone();
   url.pathname = "/login";
-  url.searchParams.set("next", pathname);
+  // Вход вернёт туда же, вместе с query: `/decisions?open=<id>` из Telegram откроет нужную карточку.
+  url.search = "";
+  url.searchParams.set("next", safeNext(pathname, req.nextUrl.search));
   return NextResponse.redirect(url);
+}
+
+/**
+ * Куда вернуть после входа: `pathname + search`, но только свой адрес. «//host» и «/\host» браузер читает как чужой сайт
+ * (open redirect), поэтому всё, что не начинается с одинарного «/», превращается в «/».
+ */
+export function safeNext(pathname: string, search = ""): string {
+  const next = `${pathname}${search}`;
+  return /^\/(?![/\\])/.test(next) ? next : "/";
 }
 
 /** Legacy quote link `/q/<22-char quotes.token>`: rewritten to `/q-legacy/<token>` (4A); that route handler sets its own headers (inline print button). */

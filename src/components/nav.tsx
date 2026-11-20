@@ -4,15 +4,18 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import clsx from "clsx";
 import { createPortal } from "react-dom";
-import { Icon, BizDot } from "./ui";
+import { Icon, BizDot, Avatar } from "./ui";
 import { Dialog } from "./ui/dialog";
 import { useToast } from "./ui/toast";
 import { api } from "@/lib/api-client";
 import { DecisionsQuick } from "@/app/(app)/decisions/_components/quick";
 import {
   NAV_GROUPS, SETTINGS_ITEMS, CREATE_ACTIONS, GO_ACTIONS, BOTTOM_BAR, visible, countFor, isCardPath,
-  type Scope, type Counts, type NavItem, type NavItemId, type BarKey, type Action, type BadgeKey,
+  CREATE_ACTIONS_V2, V2_ITEMS, V2_BAR_LABEL, ALL_LABEL, ALL_SECTIONS_HREF, MORE_LABEL, menuV2, barV2, goActionsV2, isV2Active, isInMoreV2,
+  type Scope, type Counts, type NavItem, type NavItemId, type BarKey, type Action, type BadgeKey, type V2Item,
 } from "./nav-config";
+import { AiStatus, type AiStatusModel } from "./shell/ai-status";
+import { StopAllButton } from "./shell/stop-all-button";
 
 export type { Scope, Counts };
 
@@ -26,7 +29,7 @@ function isActive(path: string, href: string) {
 function CountBadge({ n, tone, label }: { n: number; tone: "bad" | "ink"; label: string }) {
   if (n <= 0) return null;
   return (
-    <span className={clsx("num rounded-full px-1.5 text-[11px] font-semibold text-white", tone === "bad" ? "bg-bad" : "bg-ink")}>
+    <span className={clsx("num rounded-full px-1.5 text-micro font-semibold text-white", tone === "bad" ? "bg-bad" : "bg-ink")}>
       {n > 99 ? "99+" : n}<span className="sr-only"> {label}</span>
     </span>
   );
@@ -52,7 +55,7 @@ function useScopePicker() {
 export function ScopeSwitch({ scope, compact }: { scope: Scope; compact?: boolean }) {
   const { pick, pending } = useScopePicker();
   return (
-    <div role="radiogroup" aria-label="Бизнес" className={clsx("flex rounded-[10px] bg-stone-2 p-0.5", compact ? "text-xs" : "text-[13px]")}>
+    <div role="radiogroup" aria-label="Бизнес" className={clsx("flex rounded-[10px] bg-stone-2 p-0.5", compact ? "text-xs" : "text-small")}>
       {SCOPES.map((s) => (
         <button key={s} role="radio" aria-checked={scope === s} onClick={() => pick(s)}
           className={clsx("flex flex-1 items-center justify-center gap-1.5 rounded-[8px] px-2.5 py-1.5 font-semibold transition-colors",
@@ -80,7 +83,7 @@ export function ScopeMenu({ scope }: { scope: Scope }) {
   return (
     <div className="relative">
       <button ref={btn} type="button" aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}
-        className="flex h-10 items-center gap-1.5 rounded-[10px] border border-line bg-white px-2.5 text-[13px] font-semibold text-ink">
+        className="flex h-10 items-center gap-1.5 rounded-[10px] border border-line bg-white px-2.5 text-small font-semibold text-ink">
         {cur ? <BizDot biz={cur} /> : <span className="flex gap-0.5"><BizDot biz="polar" /><BizDot biz="homestory" /></span>}
         <span>{SCOPE_LABEL[scope]}</span>
         <Icon name="chevron" className={clsx("h-3.5 w-3.5 text-muted transition-transform", open ? "-rotate-90" : "rotate-90")} />
@@ -112,11 +115,12 @@ export function ScopeMenu({ scope }: { scope: Scope }) {
   );
 }
 
-function SideLink({ it, active, scope, counts }: { it: NavItem; active: boolean; scope: Scope; counts: Counts }) {
+type LinkItem = Pick<NavItem, "href" | "label" | "icon" | "badge" | "only">;
+function SideLink({ it, active, scope, counts }: { it: LinkItem; active: boolean; scope: Scope; counts: Counts }) {
   const n = countFor(counts, it.badge);
   return (
     <Link href={it.href} aria-current={active ? "page" : undefined}
-      className={clsx("flex items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-[14px] font-medium transition-colors",
+      className={clsx("flex items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-body font-medium transition-colors",
         active ? "bg-primary/[0.07] text-ink" : "text-ink-2 hover:bg-stone-2")}>
       <Icon name={it.icon} className={clsx("h-[18px] w-[18px]", active ? "text-primary" : "text-muted")} />
       <span className="flex-1 truncate">{it.label}</span>
@@ -133,11 +137,40 @@ export function isNavActive(it: NavItem, path: string, tab: string | null): bool
   return isActive(path, it.href) || !!it.match?.some((m) => isActive(path, m));
 }
 
+/** Низ сайдбара: «Настройки» с подменю и выход. Общий для старого и нового меню. */
+function SidebarFooter({ path, scope, user }: { path: string; scope: Scope; user: string }) {
+  const inSettings = isActive(path, "/settings");
+  const [subOpen, setSubOpen] = useState(true);
+  return (
+    <div className="mt-3 shrink-0 border-t border-line pt-3">
+      <Link href="/settings" aria-current={path === "/settings" ? "page" : undefined} className={clsx("flex items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-body font-medium", inSettings ? "bg-primary/[0.07] text-ink" : "text-ink-2 hover:bg-stone-2")}>
+        <Icon name="gear" className={clsx("h-[18px] w-[18px]", inSettings ? "text-primary" : "text-muted")} /><span className="flex-1">Настройки</span>
+        {inSettings && <span role="button" tabIndex={0} aria-expanded={subOpen} aria-label={subOpen ? "Свернуть подменю настроек" : "Развернуть подменю настроек"} className="rounded px-1 text-xs text-muted hover:text-ink"
+          onClick={(e) => { e.preventDefault(); setSubOpen(!subOpen); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSubOpen(!subOpen); } }}>{subOpen ? "▾" : "▸"}</span>}
+      </Link>
+      {inSettings && subOpen && (
+        <div className="mb-1 ml-[22px] mt-0.5 max-h-[34vh] overflow-y-auto border-l border-line pl-2">
+          {SETTINGS_ITEMS.filter((s) => s.href !== "/settings" && visible(s, scope)).map((s) => {
+            const a = isActive(path, s.href);
+            return (
+              <Link key={s.href} href={s.href} aria-current={a ? "page" : undefined}
+                className={clsx("block rounded-[8px] px-2.5 py-1.5 text-small font-medium", a ? "bg-primary/[0.07] text-ink" : "text-muted hover:bg-stone-2 hover:text-ink")}>{s.label}</Link>
+            );
+          })}
+        </div>
+      )}
+      <form action="/api/auth/logout" method="post">
+        <button className="flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-left text-body font-medium text-muted hover:bg-stone-2" aria-label={`Выйти (${user})`}>
+          <Icon name="logout" className="h-[18px] w-[18px]" /><span className="flex-1 truncate">{user}</span><span className="text-xs">Выйти</span>
+        </button>
+      </form>
+    </div>
+  );
+}
+
 export function Sidebar({ scope, counts, user, allowed }: { scope: Scope; counts: Counts; user: string; allowed: NavItemId[] }) {
   const path = usePathname();
   const tab = useSearchParams().get("tab");
-  const inSettings = isActive(path, "/settings");
-  const [subOpen, setSubOpen] = useState(true);
   const activeOf = (it: NavItem) => isNavActive(it, path, tab);
   return (
     <aside className="sticky top-0 hidden h-screen w-[232px] shrink-0 flex-col border-r border-line bg-white/60 px-3 pb-4 pt-5 lg:flex">
@@ -156,29 +189,50 @@ export function Sidebar({ scope, counts, user, allowed }: { scope: Scope; counts
           );
         })}
       </nav>
-      <div className="mt-3 shrink-0 border-t border-line pt-3">
-        <Link href="/settings" aria-current={path === "/settings" ? "page" : undefined} className={clsx("flex items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-[14px] font-medium", inSettings ? "bg-primary/[0.07] text-ink" : "text-ink-2 hover:bg-stone-2")}>
-          <Icon name="gear" className={clsx("h-[18px] w-[18px]", inSettings ? "text-primary" : "text-muted")} /><span className="flex-1">Настройки</span>
-          {inSettings && <span role="button" tabIndex={0} aria-expanded={subOpen} aria-label={subOpen ? "Свернуть подменю настроек" : "Развернуть подменю настроек"} className="rounded px-1 text-xs text-muted hover:text-ink"
-            onClick={(e) => { e.preventDefault(); setSubOpen(!subOpen); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSubOpen(!subOpen); } }}>{subOpen ? "▾" : "▸"}</span>}
-        </Link>
-        {inSettings && subOpen && (
-          <div className="mb-1 ml-[22px] mt-0.5 max-h-[34vh] overflow-y-auto border-l border-line pl-2">
-            {SETTINGS_ITEMS.filter((s) => s.href !== "/settings" && visible(s, scope)).map((s) => {
-              const a = isActive(path, s.href);
-              return (
-                <Link key={s.href} href={s.href} aria-current={a ? "page" : undefined}
-                  className={clsx("block rounded-[8px] px-2.5 py-1.5 text-[13px] font-medium", a ? "bg-primary/[0.07] text-ink" : "text-muted hover:bg-stone-2 hover:text-ink")}>{s.label}</Link>
-              );
-            })}
+      <SidebarFooter path={path} scope={scope} user={user} />
+    </aside>
+  );
+}
+
+export type V2Props = { role: BarKey };
+
+/** Меню нового вида (`ui.owner_v2`, §3.1): главные пункты по роли, раскрывающееся «Ещё», «Все разделы», ⚙ внизу. */
+export function SidebarV2({ scope, counts, user, allowed, role }: { scope: Scope; counts: Counts; user: string; allowed: NavItemId[]; role: BarKey }) {
+  const path = usePathname();
+  const menu = menuV2(role, allowed, scope);
+  const inMore = isInMoreV2(menu.more, path);
+  const [open, setOpen] = useState(inMore);
+  useEffect(() => { if (inMore) setOpen(true); }, [inMore]);
+  const moreId = useId();
+  const allActive = path.startsWith(ALL_SECTIONS_HREF);
+  const allLink = (
+    <Link href={ALL_SECTIONS_HREF} aria-current={allActive ? "page" : undefined}
+      className={clsx("flex items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-body font-medium transition-colors", allActive ? "bg-primary/[0.07] text-ink" : "text-ink-2 hover:bg-stone-2")}>
+      <Icon name="menu" className={clsx("h-[18px] w-[18px]", allActive ? "text-primary" : "text-muted")} /><span className="flex-1 truncate">{ALL_LABEL}</span>
+    </Link>
+  );
+  return (
+    <aside className="sticky top-0 hidden h-screen w-[232px] shrink-0 flex-col border-r border-line bg-white/60 px-3 pb-4 pt-5 lg:flex">
+      <Link href="/" className="mb-5 block px-2.5" aria-label="Gleb Protko, на главную"><Wordmark scope={scope} /></Link>
+      <div className="mb-4 px-1"><ScopeSwitch scope={scope} compact /></div>
+      <nav aria-label="Разделы" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+        {menu.main.map((it) => <SideLink key={it.id} it={it} active={isV2Active(it, path)} scope={scope} counts={counts} />)}
+        {menu.more.length > 0 ? (
+          <div className="mt-2 border-t border-line/70 pt-2">
+            <button type="button" aria-expanded={open} aria-controls={moreId} onClick={() => setOpen((v) => !v)}
+              className="flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-left text-body font-medium text-ink-2 hover:bg-stone-2 focus-visible:ring-2 focus-visible:ring-ink">
+              <Icon name="chevron" className={clsx("h-[18px] w-[18px] text-muted transition-transform", open ? "rotate-90" : "")} /><span className="flex-1">{MORE_LABEL}</span>
+            </button>
+            {open && (
+              <div id={moreId} className="mt-0.5 flex flex-col gap-0.5">
+                {menu.more.map((it) => <SideLink key={it.id} it={it} active={isV2Active(it, path)} scope={scope} counts={counts} />)}
+                {allLink}
+              </div>
+            )}
           </div>
-        )}
-        <form action="/api/auth/logout" method="post">
-          <button className="flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-left text-[14px] font-medium text-muted hover:bg-stone-2" aria-label={`Выйти (${user})`}>
-            <Icon name="logout" className="h-[18px] w-[18px]" /><span className="flex-1 truncate">{user}</span><span className="text-xs">Выйти</span>
-          </button>
-        </form>
-      </div>
+        ) : <div className="mt-2 border-t border-line/70 pt-2">{allLink}</div>}
+      </nav>
+      <SidebarFooter path={path} scope={scope} user={user} />
     </aside>
   );
 }
@@ -187,7 +241,7 @@ export function Sidebar({ scope, counts, user, allowed }: { scope: Scope; counts
 export function Wordmark({ scope }: { scope: Scope }) {
   return (
     <span className="inline-flex flex-col leading-none">
-      <span className="text-[17px] font-bold tracking-[-0.02em] text-ink">Gleb Protko</span>
+      <span className="text-h font-bold tracking-[-0.02em] text-ink">Gleb Protko</span>
       <span className="mt-1.5 flex h-[3px] w-full overflow-hidden rounded-full">
         {scope !== "homestory" && <span className="h-full flex-1 bg-polar" />}
         {scope !== "polar" && <span className="h-full flex-1 bg-home" />}
@@ -200,15 +254,17 @@ export function Wordmark({ scope }: { scope: Scope }) {
 
 type Hit = { href: string; title: string; sub?: string; biz?: "polar" | "homestory"; kind: string; icon?: string };
 
-const commandsFor = (scope: Scope): Hit[] => {
+const commandsFor = (scope: Scope, v2Allowed?: NavItemId[]): Hit[] => {
   const mk = (a: Action, kind: string): Hit => ({ href: a.href, title: a.label, kind, icon: a.icon, biz: a.only });
+  const create = v2Allowed ? CREATE_ACTIONS_V2 : CREATE_ACTIONS;
+  const go = v2Allowed ? goActionsV2(v2Allowed, scope) : GO_ACTIONS;
   return [
-    ...CREATE_ACTIONS.filter((a) => visible(a, scope)).map((a) => mk(a, "Создать")),
-    ...GO_ACTIONS.filter((a) => visible(a, scope)).map((a) => mk(a, "Перейти")),
+    ...create.filter((a) => visible(a, scope)).map((a) => mk(a, "Создать")),
+    ...go.filter((a) => visible(a, scope)).map((a) => mk(a, "Перейти")),
   ];
 };
 
-export function CommandPalette({ open, onClose, scope }: { open: boolean; onClose: () => void; scope: Scope }) {
+export function CommandPalette({ open, onClose, scope, v2Allowed }: { open: boolean; onClose: () => void; scope: Scope; /** Новое меню: список видимых разделов. Без него — прежние команды. */ v2Allowed?: NavItemId[] }) {
   const router = useRouter();
   const uid = useId();
   const listId = `${uid}-list`;
@@ -223,7 +279,7 @@ export function CommandPalette({ open, onClose, scope }: { open: boolean; onClos
   useEffect(() => { if (open) { setQ(""); setFound([]); setFailed(null); setSel(0); } }, [open]);
 
   const term = q.trim();
-  const local = commandsFor(scope).filter((c) => !term || c.title.toLowerCase().includes(term.toLowerCase()) || c.kind.toLowerCase().startsWith(term.toLowerCase()));
+  const local = commandsFor(scope, v2Allowed).filter((c) => !term || c.title.toLowerCase().includes(term.toLowerCase()) || c.kind.toLowerCase().startsWith(term.toLowerCase()));
   const hits = term.length >= 2 ? [...found, ...local] : local;
 
   useEffect(() => {
@@ -257,7 +313,7 @@ export function CommandPalette({ open, onClose, scope }: { open: boolean; onClos
           role="combobox" aria-expanded="true" aria-controls={listId} aria-autocomplete="list" aria-label="Поиск: клиент, телефон, сделка, заказ, задача"
           aria-activedescendant={hits[sel] ? `${uid}-opt-${sel}` : undefined} autoComplete="off" enterKeyHint="go"
           placeholder="Клиент, телефон, сделка, заказ"
-          className="h-14 min-w-0 flex-1 bg-transparent text-[15px] outline-none focus-visible:outline-none placeholder:text-muted"
+          className="h-14 min-w-0 flex-1 bg-transparent text-body outline-none focus-visible:outline-none placeholder:text-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink"
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => (hits.length ? (s + 1) % hits.length : 0)); }
             else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => (hits.length ? (s - 1 + hits.length) % hits.length : 0)); }
@@ -294,13 +350,13 @@ export function CommandPalette({ open, onClose, scope }: { open: boolean; onClos
 
 // ---------------------------------------------------------------------------- шапка и меню «Создать»
 
-function CreateMenu({ scope, open, setOpen, hideButtonOnPhone }: { scope: Scope; open: boolean; setOpen: (v: boolean) => void; hideButtonOnPhone?: boolean }) {
+function CreateMenu({ scope, open, setOpen, hideButtonOnPhone, v2 }: { scope: Scope; open: boolean; setOpen: (v: boolean) => void; hideButtonOnPhone?: boolean; v2?: boolean }) {
   const btn = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
   const [phone, setPhone] = useState(false);
   useEffect(() => { if (open) setPhone(window.matchMedia("(max-width: 639px)").matches); }, [open]);
-  const all = CREATE_ACTIONS.filter((a) => visible(a, scope));
+  const all = (v2 ? CREATE_ACTIONS_V2 : CREATE_ACTIONS).filter((a) => visible(a, scope));
   const items = all.filter((a) => !a.more);
   const extra = all.filter((a) => a.more);
   useEffect(() => { if (open) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); else setMore(false); }, [open]);
@@ -332,7 +388,7 @@ function CreateMenu({ scope, open, setOpen, hideButtonOnPhone }: { scope: Scope;
             }}>
             <div className="px-3.5 pb-1 pt-1 text-xs font-medium text-muted sm:hidden">Создать</div>
             {items.map(row)}
-            {extra.length > 0 && (more ? extra.map(row) : <button type="button" role="menuitem" className="flex min-h-[48px] w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm text-muted hover:bg-stone sm:min-h-[44px]" onClick={() => setMore(true)}><span className="h-4 w-4 shrink-0 text-center">…</span>Ещё: рассылка, пост</button>)}
+            {extra.length > 0 && (more ? extra.map(row) : <button type="button" role="menuitem" className="flex min-h-[48px] w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm text-muted hover:bg-stone sm:min-h-[44px]" onClick={() => setMore(true)}><span className="h-4 w-4 shrink-0 text-center">…</span>{v2 ? "Ещё: счёт, расход, рассылка" : "Ещё: рассылка, пост"}</button>)}
             <div className="hidden border-t border-line px-3.5 pb-1 pt-2 text-xs text-muted sm:block">Горячая клавиша <span className="kbd">C</span></div>
           </div>
         </>
@@ -344,12 +400,17 @@ function CreateMenu({ scope, open, setOpen, hideButtonOnPhone }: { scope: Scope;
 /** Круглая кнопка «Создать» в зоне большого пальца: только телефон, на «Сегодня» и в списках («Переписка», «Задачи»). В карточке её нет. */
 const FAB_PATHS = ["/", "/inbox", "/tasks"];
 
-export function TopBar({ scope }: { scope: Scope }) {
+/** Что шапка рисует дополнительно при `ui.owner_v2` (§4.1). Данные собирает layout на сервере. */
+export type TopBarV2 = { allowed: NavItemId[]; user: string; ai: AiStatusModel | null; showStop: boolean; /** в нижней панели есть слот «+» */ plusInBar: boolean };
+/** Нижняя панель просит открыть «Создать» (слот «+»). */
+export const OPEN_CREATE_EVENT = "gp:open-create";
+
+export function TopBar({ scope, v2 }: { scope: Scope; v2?: TopBarV2 }) {
   const { pick } = useScopePicker();
   const [palette, setPalette] = useState(false);
   const [menu, setMenu] = useState(false);
   const pathname = usePathname();
-  const fab = FAB_PATHS.includes(pathname);
+  const fab = v2 ? false : FAB_PATHS.includes(pathname);
   const onKey = useCallback((e: KeyboardEvent) => {
     const target = e.target as HTMLElement;
     const typing = target.closest("input, textarea, select, [contenteditable=true]");
@@ -358,22 +419,32 @@ export function TopBar({ scope }: { scope: Scope }) {
     if (!typing && e.key === "c" && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector("[data-modal-layer]")) setMenu(true);
   }, [pick]);
   useEffect(() => { window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey); }, [onKey]);
+  useEffect(() => {
+    if (!v2) return;
+    const open = () => setMenu(true);
+    window.addEventListener(OPEN_CREATE_EVENT, open);
+    return () => window.removeEventListener(OPEN_CREATE_EVENT, open);
+  }, [v2]);
   return (
     <>
       <div className="sticky top-0 z-menu flex h-14 items-center gap-2 border-b border-line bg-stone/90 px-3 backdrop-blur sm:gap-3 md:px-6">
-        <Link href="/" className="shrink-0 lg:hidden" aria-label="Gleb Protko, на главную"><Wordmark scope={scope} /></Link>
-        <button onClick={() => setPalette(true)} className="hidden h-9 max-w-md flex-1 items-center gap-2 rounded-[10px] border border-line bg-white px-3 text-sm text-muted hover:border-ink/20 md:flex">
-          <Icon name="search" className="h-4 w-4" /><span className="flex-1 text-left">Найти клиента, сделку, заказ</span><span className="kbd">⌘K</span>
+        {v2 && <Link href={ALL_SECTIONS_HREF} className="btn-quiet -ml-1 min-h-[44px] px-2 lg:hidden" aria-label={`${MORE_LABEL}: все разделы и настройки`}><Icon name="menu" /></Link>}
+        <Link href="/" className={clsx("shrink-0 lg:hidden", v2 && "max-sm:hidden")} aria-label="Gleb Protko, на главную"><Wordmark scope={scope} /></Link>
+        <button onClick={() => setPalette(true)} className="hidden h-9 max-w-md flex-1 items-center gap-2 rounded-[10px] border border-line bg-white px-3 text-sm text-muted hover:border-ink/20 focus-visible:ring-2 focus-visible:ring-ink md:flex">
+          <Icon name="search" className="h-4 w-4" /><span className="flex-1 text-left">{v2 ? "Найти" : "Найти клиента, сделку, заказ"}</span><span className="kbd">⌘K</span>
         </button>
         <div className="flex-1 md:hidden" />
         <div className="hidden md:block lg:hidden"><ScopeSwitch scope={scope} compact /></div>
         <div className="md:hidden"><ScopeMenu scope={scope} /></div>
-        <button onClick={() => setPalette(true)} className="btn-quiet min-h-[44px] md:hidden" aria-label="Поиск"><Icon name="search" /></button>
+        <button onClick={() => setPalette(true)} className="btn-quiet min-h-[44px] md:hidden" aria-label="Найти"><Icon name="search" /></button>
+        {v2?.ai && <AiStatus model={v2.ai} />}
+        {v2?.showStop && <StopAllButton />}
         <DecisionsQuick />
-        <CreateMenu scope={scope} open={menu} setOpen={setMenu} hideButtonOnPhone={fab} />
+        <CreateMenu scope={scope} open={menu} setOpen={setMenu} hideButtonOnPhone={v2 ? v2.plusInBar : fab} v2={!!v2} />
+        {v2 && <Link href="/settings/profile" className="hidden rounded-full focus-visible:ring-2 focus-visible:ring-ink md:block" aria-label={`Профиль: ${v2.user}`}><Avatar name={v2.user || "?"} size={32} /></Link>}
       </div>
       {fab && !menu && <button type="button" onClick={() => setMenu(true)} aria-label="Создать" aria-haspopup="menu" className="fixed right-4 z-fab flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-pop sm:hidden" style={{ bottom: "calc(72px + env(safe-area-inset-bottom))" }}><Icon name="plus" className="h-6 w-6" /></button>}
-      <CommandPalette open={palette} onClose={() => setPalette(false)} scope={scope} />
+      <CommandPalette open={palette} onClose={() => setPalette(false)} scope={scope} v2Allowed={v2?.allowed} />
     </>
   );
 }
@@ -423,11 +494,54 @@ export function MobileNav({ counts, scope, allowed, bar }: { counts: Counts; sco
         const label2 = it.id === "more" ? "требуют внимания" : it.badge ? BADGE_LABEL[it.badge] : "";
         return (
           <Link key={it.id} href={it.href} aria-current={active ? "page" : undefined}
-            className={clsx("relative flex min-h-[56px] flex-col items-center justify-center gap-1 text-[11px] font-semibold", active ? "text-primary" : "text-muted")}>
+            className={clsx("relative flex min-h-[56px] flex-col items-center justify-center gap-1 text-micro font-semibold", active ? "text-primary" : "text-muted")}>
             <Icon name={it.icon} />
             {it.label}
             {it.id === "more" && n > 0 && <span className="absolute left-[calc(50%+8px)] top-2 h-2.5 w-2.5 rounded-full bg-bad"><span className="sr-only">{n} {label2}</span></span>}
-            {it.id !== "more" && n > 0 && <span className={clsx("num absolute left-[calc(50%+6px)] top-1.5 rounded-full px-1.5 text-[10px] text-white", it.tone === "bad" ? "bg-bad" : "bg-ink")}>{n > 99 ? "99+" : n}<span className="sr-only"> {label2}</span></span>}
+            {it.id !== "more" && n > 0 && <span className={clsx("num absolute left-[calc(50%+6px)] top-1.5 rounded-full px-1.5 text-micro text-white", it.tone === "bad" ? "bg-bad" : "bg-ink")}>{n > 99 ? "99+" : n}<span className="sr-only"> {label2}</span></span>}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** Нижняя панель нового вида (§3.1, §3.2): пять слотов по должности; «+» открывает «Создать» из шапки. */
+export function MobileNavV2({ counts, scope, allowed, role }: { counts: Counts; scope: Scope; allowed: NavItemId[]; role: BarKey }) {
+  const path = usePathname();
+  const sp = useSearchParams();
+  if (isCardPath(path) || sp.get("open")) return null;
+  const slots = barV2(role, allowed, scope);
+  const n = slots.length;
+  const hidden = menuV2(role, allowed, scope).more;
+  const moreN = hidden.reduce((a, it) => a + countFor(counts, it.badge), 0);
+  const base = "relative flex min-h-[56px] flex-col items-center justify-center gap-1 text-micro font-semibold focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink";
+  return (
+    <nav aria-label="Быстрая навигация" data-bottom-nav style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}
+      className="fixed inset-x-0 bottom-0 z-sheet grid border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
+      {slots.map((slot) => {
+        if (slot === "plus") return (
+          <button key="plus" type="button" aria-haspopup="menu" aria-label="Создать" onClick={() => window.dispatchEvent(new Event(OPEN_CREATE_EVENT))} className={base}>
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-white shadow-pop"><Icon name="plus" /></span>
+          </button>
+        );
+        if (slot === "camera") return <Link key="camera" href={BAR_ITEMS.camera.href} className={clsx(base, "text-muted")}><Icon name="camera" />{BAR_ITEMS.camera.label}</Link>;
+        if (slot === "more") {
+          const on = path.startsWith(ALL_SECTIONS_HREF);
+          return (
+            <Link key="more" href={ALL_SECTIONS_HREF} aria-current={on ? "page" : undefined} className={clsx(base, on ? "text-primary" : "text-muted")}>
+              <Icon name="menu" />{MORE_LABEL}
+              {moreN > 0 && <span className="absolute left-[calc(50%+8px)] top-2 h-2.5 w-2.5 rounded-full bg-bad"><span className="sr-only">{moreN} требуют внимания</span></span>}
+            </Link>
+          );
+        }
+        const it: V2Item = V2_ITEMS[slot];
+        const active = isV2Active(it, path);
+        const c = countFor(counts, it.badge);
+        return (
+          <Link key={slot} href={it.href} aria-current={active ? "page" : undefined} className={clsx(base, active ? "text-primary" : "text-muted")}>
+            <Icon name={it.icon} />{V2_BAR_LABEL[slot] ?? it.label}
+            {it.badge && c > 0 && <span className={clsx("num absolute left-[calc(50%+6px)] top-1.5 rounded-full px-1.5 text-micro text-white", it.badge === "overdue" ? "bg-bad" : "bg-ink")}>{c > 99 ? "99+" : c}<span className="sr-only"> {BADGE_LABEL[it.badge]}</span></span>}
           </Link>
         );
       })}

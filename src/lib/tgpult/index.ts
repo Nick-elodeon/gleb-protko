@@ -12,6 +12,7 @@ import { handleDecisionsCallback } from "./digest";
 import { handleFileCallback } from "./files";
 import { handleTaskUndo } from "./quick";
 import { handleVacationCallback } from "./vacation";
+import { handleStopCallback } from "./stop";
 import type { TgCallback } from "./types";
 
 export * from "./types";
@@ -23,8 +24,10 @@ export { alertFailure, handleManualTakeover } from "./alerts";
 export { handleQuickText } from "./quick";
 export { describeFiles, askTarget, rememberForStudio, handleSearchText } from "./files";
 export { handleVacationText, isVacationText } from "./vacation";
+export { handleStopCommand, menuKeyboard, stopDoneText } from "./stop";
+export { handlePostButton } from "./approvals";
 
-export const PULT_PREFIXES = ["appr", "apprg", "tq", "tf", "vac", "dg"] as const;
+export const PULT_PREFIXES = ["appr", "apprg", "tq", "tf", "vac", "dg", "stop"] as const;
 
 /**
  * Buttons of the pult. `user` is the active user linked to the chat (null → «привяжите Telegram»).
@@ -33,7 +36,7 @@ export const PULT_PREFIXES = ["appr", "apprg", "tq", "tf", "vac", "dg"] as const
 export async function handlePultCallback(q: TgCallback, chatId: string, user: User | null): Promise<boolean> {
   const [prefix, a1, a2] = (q.data ?? "").split(":");
   if (!(PULT_PREFIXES as readonly string[]).includes(prefix)) return false;
-  if (!user) { await answer(q.id, "Привяжите Telegram в Профиле"); return true; }
+  if (!user) { await answer(q.id, "Привяжите Telegram: Настройки → Профиль → «Привязать Telegram»"); return true; }
   const session = await sessionFromUser(user);
   switch (prefix) {
     case "appr": await handleApprovalCallback(q, chatId, user, session, a1 ?? "", a2 ?? ""); break;
@@ -41,6 +44,7 @@ export async function handlePultCallback(q: TgCallback, chatId: string, user: Us
     case "tq": if (a2 === "undo" && a1) await handleTaskUndo(q, chatId, user, session, a1); else await answer(q.id); break;
     case "tf": await handleFileCallback(q, chatId, user, session, a1 ?? "", a2); break;
     case "vac": await handleVacationCallback(q, chatId, session, a1 ?? ""); break;
+    case "stop": await handleStopCallback(q, chatId, user, a1 ?? ""); break;
     case "dg": if (a1 === "dec") await handleDecisionsCallback(q, chatId, session); else await answer(q.id); break;
   }
   return true;

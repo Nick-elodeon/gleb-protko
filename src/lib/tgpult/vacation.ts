@@ -10,7 +10,7 @@ import { clearPending, getPending, setPending, takePending } from "./state";
 import type { TgCallback } from "./types";
 
 const EXAMPLE = "Напишите так: «Отпуск с 20 по 27, Анна до 100 €» (даты, кто решает за вас и до какой суммы).";
-const OWNER_ONLY = "Пауза исходящих и делегат апрувов доступны владельцу.";
+const OWNER_ONLY = "Пауза исходящих и помощник по решениям доступны владельцу.";
 
 export { isVacationText };
 
@@ -44,7 +44,7 @@ export async function handleVacationCallback(q: TgCallback, chatId: string, sess
   const port = vacationPort();
   if (!port) {
     await answer(q.id, "Пауза и делегат пока не подключены");
-    return void await say(chatId, "Пауза исходящих и делегат апрувов ещё не подключены в панели: ничего не изменено. Черновик остаётся, нажмите «Подтвердить» позже.");
+    return void await say(chatId, "Пауза исходящих и помощник по решениям ещё не подключены в панели: ничего не изменено. Черновик остаётся, нажмите «Подтвердить» позже.");
   }
   const taken = await takePending(chatId);
   if (taken?.kind !== "vacation") return void await answer(q.id, "Уже применено");

@@ -124,3 +124,28 @@ export async function handleApprovalNotification(q: TgCallback, chatId: string, 
   if (!row0 || row0.entityType !== "approval" || !row0.entityId) return void await answer(q.id, "Сообщение не найдено");
   await handleApprovalCallback(q, chatId, user, session, row0.entityId, action);
 }
+
+/**
+ * The old buttons under a post preview (`pub` / `slot` / `rej`) go through the one decision path (`approval.decide`: audit, rights,
+ * checks of the service) instead of publishing directly. `pub` = «Опубликовать сейчас» (the decision carries `when: now`), `slot` = nearest slot.
+ */
+export async function handlePostButton(q: TgCallback, chatId: string, session: Session, action: "pub" | "slot" | "rej", postId: string) {
+  const port = approvalsPort();
+  if (!port?.forPost) return void await answer(q.id, "Решения пока не подключены: откройте панель");
+  const id = await port.forPost(postId);
+  const a = id ? await port.get(id) : null;
+  if (!a) {
+    await clearKeyboard(chatId, q.message?.message_id);
+    return void await answer(q.id, "Этот пост уже решён или не ждёт публикации");
+  }
+  if (a.status !== "pending") { await clearKeyboard(chatId, q.message?.message_id); return void await answer(q.id, "Это уже решено"); }
+  if (!(await canDecide(session, a))) return void await answer(q.id, "Это решение за другим человеком. Откройте панель.");
+  try {
+    const msg = await port.decide(session, a.id, action === "rej" ? "reject" : "approve", { via: "telegram", editedPayload: action === "pub" ? { when: "now" } : undefined });
+    await clearKeyboard(chatId, q.message?.message_id);
+    await answer(q.id, msg.slice(0, 180));
+    await say(chatId, `${action === "rej" ? "❌ Отклонено" : action === "pub" ? "🚀 Одобрено: публикуем сейчас" : "🕒 Одобрено: выйдет в ближайший слот"} · ${esc(a.title)}`);
+  } catch (e) {
+    await answer(q.id, (e as Error).message.slice(0, 180));
+  }
+}

@@ -12,7 +12,7 @@ export const POST = route(async (req: Request) => {
   const s = await requireSession("viewer");
   const b = await parseBody(req, Body);
   assertCan(s, "content.connect", { business: b.business }, "Подключения соцсетей меняет владелец.");
-  await requireStepUp(s, { code: b.stepUpCode });
+  await requireStepUp(s, { code: b.stepUpCode, require2fa: false });
   try {
     const r = await stageFromAdsToken(b.business, s.userId);
     const message = r.note ?? (r.staged.length ? `Найдено аккаунтов: ${r.staged.length}. Привяжите их к брендам ниже.` : "Новых аккаунтов нет.");

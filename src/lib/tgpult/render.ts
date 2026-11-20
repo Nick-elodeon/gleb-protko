@@ -49,7 +49,7 @@ export function renderTaskCreated(t: { id: string; number: number; title: string
 
 export function renderVacation(d: VacationDraft): { html: string; keyboard: Keyboard } {
   const lines = [`<b>Отпуск ${ruDate(d.from)}–${ruDate(d.to)}</b>`];
-  lines.push(d.delegateName ? `Апрувы за вас: ${esc(d.delegateName)}${d.limitCents != null ? ` до ${Math.round(d.limitCents / 100)} €` : ""}` : "Делегата нет");
+  lines.push(d.delegateName ? `Решения за вас: ${esc(d.delegateName)}${d.limitCents != null ? ` до ${Math.round(d.limitCents / 100)} €` : ""}` : "Делегата нет");
   lines.push(d.pauseOutbound ? "Исходящие клиентам: пауза" : "Исходящие клиентам: как обычно");
   lines.push("<i>Это черновик: ничего не изменено, пока вы не подтвердите.</i>");
   return { html: lines.join("\n"), keyboard: [row({ text: "Подтвердить", callback_data: "vac:ok" }, { text: "Изменить", callback_data: "vac:edit" }, { text: "Отмена", callback_data: "vac:no" })] };

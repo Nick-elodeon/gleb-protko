@@ -6,6 +6,8 @@ import { debugOk, TOKEN, ACCOUNTS } from "./fixtures/meta/fake";
 import { mkUsers, OWNER_ID, sess, useMeta } from "./meta-setup";
 
 useTestEnv();
+// S1: these tests are about other things; the owner there has no 2FA, so the legacy "no 2FA = passes" is asked for explicitly.
+vi.mock("@/lib/auth/totp", async (orig) => { const m = await orig<typeof import("@/lib/auth/totp")>(); return { ...m, requireStepUp: (s: { userId: string }, o: Parameters<typeof m.requireStepUp>[1] = {}) => m.requireStepUp(s, { require2fa: false, ...o }) }; });
 vi.mock("@/lib/queue", () => ({ Q: { adsSyncMeta: "ads-sync-meta" }, enqueue: vi.fn(async () => "job"), boss: vi.fn(), stopBoss: vi.fn(), useWorkerBoss: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set() {}, delete() {} }), headers: async () => new Headers({ "user-agent": "t", "x-nonce": "n" }) }));
 

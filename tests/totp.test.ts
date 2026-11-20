@@ -173,8 +173,9 @@ describe("setup and codes", () => {
 });
 
 describe("step-up", () => {
-  it("without 2FA: requireStepUp passes (everything works as before)", async () => {
-    await expect(T.requireStepUp({ userId: owner.id })).resolves.toBeUndefined();
+  it("without 2FA: requireStepUp refuses (S1, 403 need_2fa) unless the caller opts out", async () => {
+    await expect(T.requireStepUp({ userId: owner.id })).rejects.toMatchObject({ httpStatus: 403, extra: { code: "need_2fa" } });
+    await expect(T.requireStepUp({ userId: owner.id }, { require2fa: false })).resolves.toBeUndefined();
     expect(await T.stepUpSatisfied({ userId: owner.id })).toBe(true);
   });
 

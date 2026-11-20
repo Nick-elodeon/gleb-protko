@@ -4,7 +4,8 @@
  *
  * - The secret is encrypted like the AI key: `encrypt()` (AES-256-GCM, key from ENCRYPTION_KEY / AUTH_SECRET) + `kid`.
  * - A code is accepted once: `user_totp.last_step` only moves forward (conditional update).
- * - Without 2FA enabled nothing changes: sign-in is password only, `requireStepUp()` is a no-op.
+ * - Without 2FA enabled sign-in is password only; `requireStepUp()` REFUSES dangerous actions (S1, 403 `need_2fa`) unless the caller
+ *   passes `require2fa: false` explicitly (password change, social connections: owner decision 2026-11-18).
  *
  * Step-up (dangerous actions: password, AI key, data export, turning 2FA off):
  *   await requireStepUp(session, { code: body.stepUpCode });   // 403 {error, stepUp: true} → the client asks for a code
@@ -308,19 +309,20 @@ export class StepUpRequired extends Error {
 }
 
 /**
- * Critic P0-5: a dangerous marketing action asked of a user without 2FA. Not a code prompt (there is nothing to type): the
- * user turns 2FA on in Profile first. Fail-closed only where the caller marks the action (`require2fa`).
+ * S1: a dangerous action asked of a user without 2FA. Not a code prompt (there is nothing to type): the user turns 2FA on in
+ * Profile first. Answer: 403 `{ error, code: "need_2fa", need2fa: true, twoFactorRequired: true }`.
  */
+export const NEED_2FA_MESSAGE = "Включите двухфакторный вход: для этого действия нужен код из приложения. Это займёт 2 минуты (Профиль → Вход с кодом).";
 export class TwoFactorRequired extends Error {
   httpStatus = 403;
-  extra = { twoFactorRequired: true };
-  constructor(message = "Для этого действия включите 2FA в настройках (Настройки → Профиль → 2FA), затем повторите.") {
+  extra = { code: "need_2fa", need2fa: true, twoFactorRequired: true };
+  constructor(message = NEED_2FA_MESSAGE) {
     super(message);
   }
 }
 
 /** Marketing actions that move money or hand out ad/social tokens: they need 2FA turned on, not just a fresh step-up. */
-export { marketingNeeds2fa as kindNeeds2fa } from "./danger";
+export { decisionNeeds2fa as kindNeeds2fa } from "./danger";
 
 async function stepUpFresh(userId: string): Promise<boolean> {
   const c = await read((await cookies()).get(STEPUP_COOKIE)?.value, "stepup");
@@ -350,13 +352,14 @@ export async function checkCodeLimited(userId: string, code: string): Promise<bo
 }
 
 /**
- * Guard for dangerous actions. No 2FA → passes, unless `require2fa` (dangerous marketing actions) → `TwoFactorRequired`.
+ * Guard for dangerous actions (S1). No 2FA → `TwoFactorRequired` (403 `need_2fa`), unless the caller opts out with
+ * `require2fa: false` (only for actions the owner explicitly allowed without 2FA).
  * Fresh step-up (≤5 min) → passes. A correct `code` → passes and starts a fresh 5-minute window. Otherwise throws
  * `StepUpRequired` (403, `{ stepUp: true }`).
  */
 export async function requireStepUp(session: { userId: string }, opts: { code?: string | null; require2fa?: boolean } = {}): Promise<void> {
   if (!(await twoFactorEnabled(session.userId))) {
-    if (opts.require2fa) throw new TwoFactorRequired();
+    if (opts.require2fa !== false) throw new TwoFactorRequired();
     return;
   }
   if (opts.code) {
@@ -372,6 +375,7 @@ export async function requireStepUp(session: { userId: string }, opts: { code?: 
 
 /** Non-throwing variant for GET downloads: redirect to `/settings/step-up?next=…` when false. */
 export async function stepUpSatisfied(session: { userId: string }, opts: { require2fa?: boolean } = {}): Promise<boolean> {
+  // GET downloads and OAuth starts (export, Meta connect): without 2FA they stay open unless the caller asks `require2fa: true`.
   if (!(await twoFactorEnabled(session.userId))) return !opts.require2fa;
   return stepUpFresh(session.userId);
 }

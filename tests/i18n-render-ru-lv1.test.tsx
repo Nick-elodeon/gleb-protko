@@ -13,8 +13,14 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {}
 
 import { withLocale } from "@/i18n/server";
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyC = (p: any) => ReactElement;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
 const NOW = new Date("2026-11-20T08:00:00Z");
 const R = (e: ReactElement) => { try { return renderToStaticMarkup(e); } catch (err) { return "ERR " + String((err as Error).message).slice(0, 120); } };
+/** Константа или функция, которая её отдаёт (подписи зависят от языка запроса). */
+const val = (v: unknown) => (typeof v === "function" ? (v as () => unknown)() : v);
 const J = (v: unknown) => JSON.stringify(v, null, 1);
 
 async function dump(): Promise<string> {
@@ -31,7 +37,7 @@ async function dump(): Promise<string> {
   const types = await imp<typeof import("@/components/tasks/types")>("@/components/tasks/types");
   if (types) sec("tasks/types", J({ s: types.STATUS_OPTIONS, p: types.PRIORITY_OPTIONS, l: ["todo", "done", "x"].map(types.statusLabel) }));
   const pay = await imp<typeof import("@/components/orders/pay-sheet")>("@/components/orders/pay-sheet");
-  if (pay) sec("orders/pay-sheet", J({ m: pay.PAY_METHODS, k: pay.PAY_KINDS }) + R(<pay.PayButton orderId="o1" totalCents={120000} paidCents={30000} prepayCents={50000} prepaidCents={30000} />) + R(<pay.PayButton orderId="o1" totalCents={120000} paidCents={120000} />));
+  if (pay) sec("orders/pay-sheet", J({ m: val(pay.PAY_METHODS), k: val(pay.PAY_KINDS) }) + R(<pay.PayButton orderId="o1" totalCents={120000} paidCents={30000} prepayCents={50000} prepaidCents={30000} />) + R(<pay.PayButton orderId="o1" totalCents={120000} paidCents={120000} />));
   const rules = await imp<Record<string, unknown>>("@/components/orders/measure-rules");
   if (rules) sec("orders/measure-rules", J(Object.fromEntries(Object.entries(rules).filter(([, v]) => typeof v !== "function"))) + J(typeof rules.rangeIssues === "function" ? (rules.rangeIssues as (x: unknown) => unknown)([{ room: "Кухня", windows: 1, kind: "Штора", width: 1, height: 1 }, { room: "", windows: 0, kind: "", width: 9999, height: 9999 }]) : null));
   const next = await imp<Record<string, unknown>>("@/components/crm/contact-next-step");
@@ -54,8 +60,8 @@ async function dump(): Promise<string> {
     const data2 = { ...(data as object), task: { ...task, status: "done", draft: "Черновик", kind: "outbox", channel: "whatsapp", blockedReason: "ждём ткань" }, canWrite: false, isReviewer: false, parent: null, subtasks: [], links: [], outbox: null } as never;
     sec("tasks/task-card", R(<tc.TaskCardBody data={data} people={[{ id: "u1", name: "Анна", job: "Админ" }]} reload={() => {}} isManager={true} />) + R(<tc.TaskCardBody data={data2} people={[]} reload={() => {}} page />));
   }
-  const nt = await imp<{ NewTask?: (p: never) => ReactElement; default?: never }>("@/components/tasks/new-task");
-  if (nt?.NewTask) { const NT = nt.NewTask as unknown as (p: never) => ReactElement; sec("tasks/new-task", R(<NT {...({ people: [{ id: "u1", name: "Анна", job: "Админ" }], meId: "u1" } as never)} />)); }
+  const nt = await imp<{ NewTask?: AnyC; default?: never }>("@/components/tasks/new-task");
+  if (nt?.NewTask) { const NT = nt.NewTask as unknown as AnyC; sec("tasks/new-task", R(<NT {...({ people: [{ id: "u1", name: "Анна", job: "Админ" }], meId: "u1" } as Any)} />)); }
   const dp = await imp<typeof import("@/components/crm/deal-card")>("@/components/crm/deal-card");
   if (dp) sec("crm/deal-card", R(<dp.DealProps id="d1" title="Кухня" valueCents={120000} expectedAt="2026-11-25T09:00:00Z" source="Instagram" owner="Анна" ownerId="u1" people={[{ value: "u1", label: "Анна" }]} stage="Новая" canEdit={true} />) + R(<dp.DealProps id="d1" title="Кухня" valueCents={0} expectedAt={null} source={null} owner={null} ownerId={null} people={[]} stage="Новая" canEdit={false} />));
   const bd = await imp<typeof import("@/components/crm/board")>("@/components/crm/board");
@@ -83,8 +89,8 @@ async function dump(): Promise<string> {
   }
   const mt = await imp<typeof import("@/components/orders/measure-table")>("@/components/orders/measure-table");
   if (mt) sec("orders/measure-table", R(<mt.MeasureTable orderId="o1" initial={[{ room: "Кухня", windows: 2, kind: "Штора", widthCm: 200, heightCm: 250, fabric: "лён", fold: "2", note: "угол" } as never]} />) + R(<mt.MeasureTable orderId="o1" initial={[]} />) + R(<mt.MeasureTable orderId="o1" initial={[]} readOnly />));
-  const ai = await imp<Record<string, (p: never) => ReactElement>>("@/components/orders/ai-tools");
-  if (ai) for (const [k, C] of Object.entries(ai)) if (/^[A-Z]/.test(k) && typeof C === "function") sec(`orders/ai-tools ${k}`, R(<C {...({ orderId: "o1", items: [], onApply: () => {}, onUse: () => {}, readOnly: false } as never)} />));
+  const ai = await imp<Record<string, AnyC>>("@/components/orders/ai-tools");
+  if (ai) for (const [k, C] of Object.entries(ai)) if (/^[A-Z]/.test(k) && !/^[A-Z0-9_]+$/.test(k) && typeof C === "function") sec(`orders/ai-tools ${k}`, R(<C {...({ orderId: "o1", items: [], onApply: () => {}, onUse: () => {}, readOnly: false } as Any)} />));
   const ip = await imp<typeof import("@/components/inbox/ai-panel")>("@/components/inbox/ai-panel");
   if (ip) sec("inbox/ai-panel", R(<ip.AiPanel conversationId="v1" triage={{ runId: "r1", output: { intent: "quote", urgency: "high", language: "ru", reason: "хочет цену" }, at: "2026-11-20T07:00:00Z", review: null } as never} summary={{ runId: "r2", output: { summary: "Клиент спрашивает цену", points: [] }, at: "2026-11-20T07:00:00Z", review: null, stale: true } as never} onUse={() => {}} />) + R(<ip.AiPanel conversationId="v1" triage={null as never} summary={null as never} onUse={() => {}} />));
   const th = await imp<typeof import("@/components/inbox/thread")>("@/components/inbox/thread");
@@ -94,25 +100,25 @@ async function dump(): Promise<string> {
     sec("inbox/context-actions", R(<th.ContextActions contactId="c1" business="homestory" businesses={["polar", "homestory"] as never} contactName="Анна" dealId="d1" />) + R(<th.ContextActions contactId="c1" business="polar" businesses={["polar"] as never} contactName="Иван" dealId={null as never} />));
     const msgs = [{ id: "m1", direction: "in", body: "Здравствуйте", at: "2026-11-20T07:00:00Z", status: "delivered", authorName: null }, { id: "m2", direction: "out", body: "Добрый день", at: "2026-11-20T07:05:00Z", status: "failed", authorName: "Анна" }, { id: "m3", direction: "note", body: "Заметка", at: "2026-11-20T07:06:00Z", status: "sent", authorName: "Анна" }];
     const tprops = { conversationId: "v1", messages: msgs, templates: [{ id: "t1", title: "Привет", body: "Здравствуйте, {имя}!" }], contactName: "Анна", contactPhone: "+37100000000", vars: { имя: "Анна" }, channel: "whatsapp", channelLabel: "WhatsApp", triage: null, summary: null };
-    sec("inbox/thread", R(<th.Thread {...(tprops as never)} canSend={true} windowClosed={false} manualDialog={false} />) + R(<th.Thread {...(tprops as never)} canSend={false} windowClosed={true} manualDialog={true} />) + R(<th.Thread {...({ ...tprops, messages: [] } as never)} canSend={true} windowClosed={false} manualDialog={false} />));
+    sec("inbox/thread", R(<th.Thread {...(tprops as Any)} canSend={true} windowClosed={false} manualDialog={false} />) + R(<th.Thread {...(tprops as Any)} canSend={false} windowClosed={true} manualDialog={true} />) + R(<th.Thread {...({ ...tprops, messages: [] } as Any)} canSend={true} windowClosed={false} manualDialog={false} />));
   }
-  const ni = await imp<Record<string, (p: never) => ReactElement>>("@/components/inbox/new-interaction");
-  if (ni) for (const [k, C] of Object.entries(ni)) if (/^[A-Z]/.test(k) && typeof C === "function") sec(`inbox/new-interaction ${k}`, R(<C {...({ contactId: "c1", businesses: ["polar", "homestory"], business: "polar", onDone: () => {} } as never)} />));
-  const cs = await imp<Record<string, (p: never) => ReactElement>>("@/components/inbox/client-sheet");
-  if (cs) for (const [k, C] of Object.entries(cs)) if (/^[A-Z]/.test(k) && typeof C === "function") sec(`inbox/client-sheet ${k}`, R(<C {...({ contactId: "c1", name: "Анна" } as never)} />));
-  const forms = await imp<Record<string, (p: never) => ReactElement>>("@/components/crm/forms");
-  if (forms) for (const [k, C] of Object.entries(forms)) if (/^[A-Z]/.test(k) && typeof C === "function") sec(`crm/forms ${k}`, R(<C {...({ businesses: ["polar", "homestory"], business: "polar", users: [{ id: "u1", name: "Анна" }], people: [], stages: [{ key: "new", label: "Новая" }], contactId: "c1", contacts: [] } as never)} />));
-  const da = await imp<Record<string, (p: never) => ReactElement>>("@/components/crm/deal-actions");
-  if (da) for (const [k, C] of Object.entries(da)) if (/^[A-Z]/.test(k) && typeof C === "function") sec(`crm/deal-actions ${k}`, R(<C {...({ id: "d1", dealId: "d1", stage: "new", status: "open", stages: [{ key: "new", label: "Новая" }, { key: "won", label: "Выиграна" }], canEdit: true, orderId: null, contactId: "c1" } as never)} />));
-  const te = await imp<Record<string, (p: never) => ReactElement>>("@/components/tasks/templates-editor");
-  if (te) for (const [k, C] of Object.entries(te)) if (/^[A-Z]/.test(k) && typeof C === "function") sec(`tasks/templates-editor ${k}`, R(<C {...({ templates: [], initial: [], people: [] } as never)} />));
+  const ni = await imp<Record<string, AnyC>>("@/components/inbox/new-interaction");
+  if (ni) for (const [k, C] of Object.entries(ni)) if (/^[A-Z]/.test(k) && !/^[A-Z0-9_]+$/.test(k) && typeof C === "function") sec(`inbox/new-interaction ${k}`, R(<C {...({ contactId: "c1", businesses: ["polar", "homestory"], business: "polar", onDone: () => {} } as Any)} />));
+  const cs = await imp<Record<string, AnyC>>("@/components/inbox/client-sheet");
+  if (cs) for (const [k, C] of Object.entries(cs)) if (/^[A-Z]/.test(k) && !/^[A-Z0-9_]+$/.test(k) && typeof C === "function") sec(`inbox/client-sheet ${k}`, R(<C {...({ contactId: "c1", name: "Анна" } as Any)} />));
+  const forms = await imp<Record<string, AnyC>>("@/components/crm/forms");
+  if (forms) for (const [k, C] of Object.entries(forms)) if (/^[A-Z]/.test(k) && !/^[A-Z0-9_]+$/.test(k) && typeof C === "function") sec(`crm/forms ${k}`, R(<C {...({ businesses: ["polar", "homestory"], business: "polar", users: [{ id: "u1", name: "Анна" }], people: [], stages: [{ key: "new", label: "Новая" }], contactId: "c1", contacts: [] } as Any)} />));
+  const da = await imp<Record<string, AnyC>>("@/components/crm/deal-actions");
+  if (da) for (const [k, C] of Object.entries(da)) if (/^[A-Z]/.test(k) && !/^[A-Z0-9_]+$/.test(k) && typeof C === "function") sec(`crm/deal-actions ${k}`, R(<C {...({ id: "d1", dealId: "d1", stage: "new", status: "open", stages: [{ key: "new", label: "Новая" }, { key: "won", label: "Выиграна" }], canEdit: true, orderId: null, contactId: "c1" } as Any)} />));
+  const te = await imp<Record<string, AnyC>>("@/components/tasks/templates-editor");
+  if (te) for (const [k, C] of Object.entries(te)) if (/^[A-Z]/.test(k) && !/^[A-Z0-9_]+$/.test(k) && typeof C === "function") sec(`tasks/templates-editor ${k}`, R(<C {...({ templates: [], initial: [], people: [] } as Any)} />));
   for (const f of ["quick-add", "outbox", "for-entity", "handoff-button", "task-row"]) {
-    const m = await imp<Record<string, (p: never) => ReactElement>>(`@/components/tasks/${f}`);
-    if (m) for (const [k, C] of Object.entries(m)) if (/^[A-Z]/.test(k) && typeof C === "function") sec(`tasks/${f} ${k}`, R(<C {...({ people: [{ id: "u1", name: "Анна", job: "Админ" }], meId: "u1", entityType: "order", entityId: "o1", items: [], rows: [], row: { id: "t1", number: 1, title: "Задача", status: "todo", priority: "normal", business: "polar", dueAt: null, assigneeId: null, assigneeName: null, kind: "task", labels: [], comments: 0, files: 0, checkDone: 0, checkTotal: 0, subtasks: 0, needsReview: false } } as never)} />));
+    const m = await imp<Record<string, AnyC>>(`@/components/tasks/${f}`);
+    if (m) for (const [k, C] of Object.entries(m)) if (/^[A-Z]/.test(k) && !/^[A-Z0-9_]+$/.test(k) && typeof C === "function") sec(`tasks/${f} ${k}`, R(<C {...({ people: [{ id: "u1", name: "Анна", job: "Админ" }], meId: "u1", entityType: "order", entityId: "o1", items: [], rows: [], row: { id: "t1", number: 1, title: "Задача", status: "todo", priority: "normal", business: "polar", dueAt: null, assigneeId: null, assigneeName: null, kind: "task", labels: [], comments: 0, files: 0, checkDone: 0, checkTotal: 0, subtasks: 0, needsReview: false } } as Any)} />));
   }
   for (const f of ["order-actions", "stage-dialog", "items-editor", "print-button"]) {
-    const m = await imp<Record<string, (p: never) => ReactElement>>(`@/components/orders/${f}`);
-    if (m) for (const [k, C] of Object.entries(m)) if (/^[A-Z]/.test(k) && typeof C === "function") sec(`orders/${f} ${k}`, R(<C {...({ orderId: "o1", id: "o1", stage: "new", stages: [{ key: "new", label: "Новый" }], items: [], initial: [], canEdit: true, kind: "sewing", totalCents: 100000, paidCents: 0 } as never)} />));
+    const m = await imp<Record<string, AnyC>>(`@/components/orders/${f}`);
+    if (m) for (const [k, C] of Object.entries(m)) if (/^[A-Z]/.test(k) && !/^[A-Z0-9_]+$/.test(k) && typeof C === "function") sec(`orders/${f} ${k}`, R(<C {...({ orderId: "o1", id: "o1", stage: "new", stages: [{ key: "new", label: "Новый" }], items: [], initial: [], canEdit: true, kind: "sewing", totalCents: 100000, paidCents: 0 } as Any)} />));
   }
   return out.join("\n\n") + "\n";
 }
@@ -124,6 +130,7 @@ describe("ru-экраны клиентов, заказов, задач не из
     const got = await dump();
     const file = new URL("./__golden__/i18n-ru-lv1.txt", import.meta.url);
     if (process.env.UPDATE_GOLDEN === "1") writeFileSync(file, got);
+    if (process.env.GOLDEN_OUT) writeFileSync(process.env.GOLDEN_OUT, got);
     expect(got).toBe(readFileSync(file, "utf8"));
   });
   it("в lv те же экраны рисуются без пустот и без ключей наружу", async () => {

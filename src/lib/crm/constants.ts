@@ -1,29 +1,30 @@
 import type { Business, Order } from "../db/schema";
+import { t } from "@/i18n";
 
 export type Stage = { key: string; label: string; slaDays?: number };
 export type Pipeline = { key: string; business: Business; label: string; stages: Stage[] };
 
 /** Deal pipelines per business (stage keys are stored on the deal). */
 export const PIPELINES: Pipeline[] = [
-  { key: "hs_sewing", business: "homestory", label: "Пошив штор", stages: [
-    { key: "lead", label: "Лид", slaDays: 1 }, { key: "measure_set", label: "Замер назначен", slaDays: 5 },
-    { key: "measured", label: "Замер выполнен", slaDays: 2 }, { key: "quote", label: "КП отправлено", slaDays: 10 },
-    { key: "prepaid", label: "Предоплата", slaDays: 1 },
+  { key: "hs_sewing", business: "homestory", get label() { return t("common.constants.poshivShtor"); }, stages: [
+    { key: "lead", get label() { return t("common.constants.lid"); }, slaDays: 1 }, { key: "measure_set", get label() { return t("common.constants.zamerNaznachen"); }, slaDays: 5 },
+    { key: "measured", get label() { return t("common.constants.zamerVypolnen"); }, slaDays: 2 }, { key: "quote", get label() { return t("common.constants.kpOtpravleno"); }, slaDays: 10 },
+    { key: "prepaid", get label() { return t("common.constants.predoplata"); }, slaDays: 1 },
   ] },
-  { key: "hs_cleaning", business: "homestory", label: "Химчистка", stages: [
-    { key: "request", label: "Заявка", slaDays: 1 }, { key: "estimate", label: "Оценка отправлена", slaDays: 2 },
-    { key: "pickup_set", label: "Забор назначен", slaDays: 3 },
+  { key: "hs_cleaning", business: "homestory", get label() { return t("common.constants.himchistka"); }, stages: [
+    { key: "request", get label() { return t("common.constants.zayavka"); }, slaDays: 1 }, { key: "estimate", get label() { return t("common.constants.ocenkaOtpravlena"); }, slaDays: 2 },
+    { key: "pickup_set", get label() { return t("common.constants.zaborNaznachen"); }, slaDays: 3 },
   ] },
-  { key: "polar_sales", business: "polar", label: "Polar: продажи", stages: [
-    { key: "interest", label: "Интерес", slaDays: 1 }, { key: "first_booked", label: "Первая запись", slaDays: 7 },
-    { key: "first_visit", label: "Первый визит", slaDays: 5 }, { key: "second_visit", label: "Второй визит", slaDays: 14 },
-    { key: "package_offer", label: "Пакет предложен", slaDays: 7 },
+  { key: "polar_sales", business: "polar", get label() { return t("common.constants.polarProdazhi"); }, stages: [
+    { key: "interest", get label() { return t("common.constants.interes"); }, slaDays: 1 }, { key: "first_booked", get label() { return t("common.constants.pervayaZapis"); }, slaDays: 7 },
+    { key: "first_visit", get label() { return t("common.constants.pervyyVizit"); }, slaDays: 5 }, { key: "second_visit", get label() { return t("common.constants.vtoroyVizit"); }, slaDays: 14 },
+    { key: "package_offer", get label() { return t("common.constants.paketPredlozhen"); }, slaDays: 7 },
   ] },
-  { key: "polar_tubs", business: "polar", label: "Домашние купели", stages: [
-    { key: "request", label: "Запрос", slaDays: 1 }, { key: "consult", label: "Консультация", slaDays: 5 },
-    { key: "quote", label: "КП", slaDays: 10 }, { key: "prepaid", label: "Предоплата", slaDays: 2 },
-    { key: "delivery", label: "Доставка", slaDays: 14 }, { key: "install", label: "Монтаж", slaDays: 3 },
-    { key: "service", label: "Сервис", slaDays: 30 },
+  { key: "polar_tubs", business: "polar", get label() { return t("common.constants.domashnieKupeli"); }, stages: [
+    { key: "request", get label() { return t("common.constants.zapros"); }, slaDays: 1 }, { key: "consult", get label() { return t("common.constants.konsultaciya"); }, slaDays: 5 },
+    { key: "quote", get label() { return t("common.constants.kp"); }, slaDays: 10 }, { key: "prepaid", get label() { return t("common.constants.predoplata"); }, slaDays: 2 },
+    { key: "delivery", get label() { return t("common.constants.dostavka"); }, slaDays: 14 }, { key: "install", get label() { return t("common.constants.montazh"); }, slaDays: 3 },
+    { key: "service", get label() { return t("common.constants.servis"); }, slaDays: 30 },
   ] },
 ];
 
@@ -37,24 +38,28 @@ export function stageLabel(stage: string, business: Business) {
 
 /** HomeStory order stages; cleaning skips measurement/quote/prepayment, sewing skips pickup. */
 export const ORDER_STAGES: { key: Order["stage"]; label: string; kinds: Order["kind"][]; slaDays: number }[] = [
-  { key: "new", label: "Новый", kinds: ["cleaning", "sewing"], slaDays: 1 },
-  { key: "measure", label: "Замер", kinds: ["sewing"], slaDays: 5 },
-  { key: "quote", label: "КП", kinds: ["sewing"], slaDays: 5 },
-  { key: "prepaid", label: "Предоплата", kinds: ["sewing"], slaDays: 2 },
-  { key: "pickup", label: "Забор", kinds: ["cleaning"], slaDays: 3 },
-  { key: "in_work", label: "В работе", kinds: ["cleaning", "sewing"], slaDays: 14 },
-  { key: "ready", label: "Готово", kinds: ["cleaning", "sewing"], slaDays: 3 },
-  { key: "delivery", label: "Доставка и монтаж", kinds: ["cleaning", "sewing"], slaDays: 3 },
-  { key: "done", label: "Закрыт", kinds: ["cleaning", "sewing"], slaDays: 0 },
+  { key: "new", get label() { return t("common.constants.novyy"); }, kinds: ["cleaning", "sewing"], slaDays: 1 },
+  { key: "measure", get label() { return t("common.common.zamer"); }, kinds: ["sewing"], slaDays: 5 },
+  { key: "quote", get label() { return t("common.constants.kp"); }, kinds: ["sewing"], slaDays: 5 },
+  { key: "prepaid", get label() { return t("common.constants.predoplata"); }, kinds: ["sewing"], slaDays: 2 },
+  { key: "pickup", get label() { return t("common.constants.zabor"); }, kinds: ["cleaning"], slaDays: 3 },
+  { key: "in_work", get label() { return t("common.constants.vRabote"); }, kinds: ["cleaning", "sewing"], slaDays: 14 },
+  { key: "ready", get label() { return t("common.common.gotovo"); }, kinds: ["cleaning", "sewing"], slaDays: 3 },
+  { key: "delivery", get label() { return t("common.constants.dostavkaIMontazh"); }, kinds: ["cleaning", "sewing"], slaDays: 3 },
+  { key: "done", get label() { return t("common.constants.zakryt"); }, kinds: ["cleaning", "sewing"], slaDays: 0 },
 ];
-export const ORDER_STAGE_LABEL: Record<Order["stage"], string> = Object.fromEntries(
-  [...ORDER_STAGES.map((s) => [s.key, s.label]), ["cancelled", "Отменён"]],
-) as Record<Order["stage"], string>;
-export const ORDER_KIND_LABEL: Record<Order["kind"], string> = { cleaning: "Химчистка", sewing: "Пошив" };
+/** Подписи этапов заказа на языке запроса: значения читаются при обращении (язык пользователя), а не при загрузке модуля. */
+export const ORDER_STAGE_LABEL = new Proxy({} as Record<Order["stage"], string>, {
+  get: (_t, k: string) => (k === "cancelled" ? t("common.constants.otmenen") : ORDER_STAGES.find((s) => s.key === k)?.label),
+  has: (_t, k: string) => k === "cancelled" || ORDER_STAGES.some((s) => s.key === k),
+  ownKeys: () => [...ORDER_STAGES.map((s) => s.key as string), "cancelled"],
+  getOwnPropertyDescriptor: (_t, k: string) => ({ enumerable: true, configurable: true, value: k === "cancelled" ? t("common.constants.otmenen") : ORDER_STAGES.find((s) => s.key === k)?.label }),
+});
+export const ORDER_KIND_LABEL: Record<Order["kind"], string> = { get cleaning() { return t("common.constants.himchistka"); }, get sewing() { return t("common.constants.poshiv"); } };
 
 export const CHANNEL_LABEL: Record<string, string> = {
   instagram: "Instagram", whatsapp: "WhatsApp", telegram: "Telegram", email: "Email", sms: "SMS",
-  phone: "Звонок", web: "Сайт", altegio: "Altegio", meta_lead: "Лид-форма Meta",
+  get phone() { return t("common.constants.zvonok"); }, get web() { return t("common.constants.sayt"); }, altegio: "Altegio", get meta_lead() { return t("common.constants.lidFormaMeta"); },
 };
 
 /** Default client message per order stage (editable in automations). */

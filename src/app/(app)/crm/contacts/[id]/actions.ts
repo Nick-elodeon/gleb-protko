@@ -7,24 +7,26 @@ import { schema } from "@/lib/db";
 import type { ContactProfile } from "@/lib/db/schema";
 import { requireSession } from "@/lib/auth";
 import { diff, mutate, userActor, withTx } from "@/lib/mutate";
+import { t } from "@/i18n";
+import { withUserLocale } from "@/i18n/server";
 
 export type ProfileInput = { tone: string; best_time: string; decision_maker: string; occasion: string; team_note: string; birthday: string | null };
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
-const S = z.object({
+const S = () => z.object({
   tone: z.string().trim().max(120), best_time: z.string().trim().max(120), decision_maker: z.string().trim().max(120),
   occasion: z.string().trim().max(200), team_note: z.string().trim().max(2000),
-  birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "День рождения: дата в формате ГГГГ-ММ-ДД").nullable(),
+  birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, t("clients.contactsId.denRozhdeniyaDataV")).nullable(),
 });
 
-export async function saveContactProfile(contactId: string, input: ProfileInput): Promise<ActionResult> {
+async function saveContactProfileImpl(contactId: string, input: ProfileInput): Promise<ActionResult> {
   try {
     const s = await requireSession("staff");
     const id = z.string().uuid().parse(contactId);
-    const p = S.parse(input);
+    const p = S().parse(input);
     await withTx(async (tx) => {
       const [cur] = await tx.select({ profile: schema.contacts.profile, birthday: schema.contacts.birthday }).from(schema.contacts).where(eq(schema.contacts.id, id));
-      if (!cur) throw new Error("Клиент не найден: возможно, его удалили");
+      if (!cur) throw new Error(t("clients.idActions.klientNeNaydenVozmozhno"));
       const profile: ContactProfile = { ...cur.profile };
       for (const k of ["tone", "best_time", "decision_maker", "occasion", "team_note"] as const) { if (p[k]) profile[k] = p[k]; else delete profile[k]; }
       const changes = { ...diff(cur.profile as Record<string, unknown>, profile as Record<string, unknown>, ["tone", "best_time", "decision_maker", "occasion", "team_note"]), ...diff({ birthday: cur.birthday }, { birthday: p.birthday }) };
@@ -35,6 +37,8 @@ export async function saveContactProfile(contactId: string, input: ProfileInput)
     revalidatePath(`/crm/contacts/${id}`);
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: e instanceof z.ZodError ? e.issues.map((i) => i.message).join("; ") : e instanceof Error ? e.message : "Не удалось сохранить" };
+    return { ok: false, error: e instanceof z.ZodError ? e.issues.map((i) => i.message).join("; ") : e instanceof Error ? e.message : t("common.common.neUdalosSohranit") };
   }
 }
+
+export async function saveContactProfile(...a: Parameters<typeof saveContactProfileImpl>): ReturnType<typeof saveContactProfileImpl> { return withUserLocale(() => saveContactProfileImpl(...a)); }

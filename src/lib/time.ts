@@ -1,3 +1,4 @@
+import { t as tl, intlLocale } from "@/i18n";
 import { fromZonedTime, formatInTimeZone } from "date-fns-tz";
 
 /** Client-safe date helpers, always in the business time zone. */
@@ -7,20 +8,20 @@ export function ago(d: Date | string | null | undefined, now = new Date()) {
   if (!d) return "";
   const t = new Date(d).getTime();
   const s = Math.round((now.getTime() - t) / 1000);
-  if (s < 60) return "сейчас";
-  if (s < 3600) return `${Math.floor(s / 60)} мин`;
-  if (s < 86400) return `${Math.floor(s / 3600)} ч`;
+  if (s < 60) return tl("common.time.seychas");
+  if (s < 3600) return tl("common.time.min", { s: Math.floor(s / 60) });
+  if (s < 86400) return tl("common.time.ch", { s: Math.floor(s / 3600) });
   const days = Math.floor(s / 86400);
-  if (days < 7) return `${days} дн`;
-  return new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, day: "numeric", month: "short" }).format(new Date(d));
+  if (days < 7) return tl("common.time.dn", { days });
+  return new Intl.DateTimeFormat(intlLocale(), { timeZone: TZ, day: "numeric", month: "short" }).format(new Date(d));
 }
 
 export function hm(d: Date | string) {
-  return new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(new Date(d));
+  return new Intl.DateTimeFormat(intlLocale(), { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(new Date(d));
 }
 
 export function dm(d: Date | string, withTime = false) {
-  return new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, day: "numeric", month: "short", ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}) }).format(new Date(d));
+  return new Intl.DateTimeFormat(intlLocale(), { timeZone: TZ, day: "numeric", month: "short", ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}) }).format(new Date(d));
 }
 
 export function ymd(d: Date) {
@@ -44,17 +45,17 @@ export function parseRigaLocal(value: string): Date {
   const v = value.trim();
   if (/(Z|[+-]\d{2}:?\d{2})$/.test(v) && /T/.test(v)) {
     const d = new Date(v);
-    if (Number.isNaN(d.getTime())) throw new RangeError(`Неверная дата: ${value}`);
+    if (Number.isNaN(d.getTime())) throw new RangeError(tl("common.time.nevernayaData", { value }));
     return d;
   }
   const m = LOCAL_RE.exec(v);
-  if (!m) throw new RangeError(`Неверная дата: ${value}`);
+  if (!m) throw new RangeError(tl("common.time.nevernayaData", { value }));
   const [, y, mo, d, h = "00", mi = "00", sec = "00"] = m;
-  if (Number(mo) < 1 || Number(mo) > 12 || Number(d) < 1 || Number(d) > 31 || Number(h) > 23 || Number(mi) > 59) throw new RangeError(`Неверная дата: ${value}`);
+  if (Number(mo) < 1 || Number(mo) > 12 || Number(d) < 1 || Number(d) > 31 || Number(h) > 23 || Number(mi) > 59) throw new RangeError(tl("common.time.nevernayaData", { value }));
   const probe = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
-  if (probe.getUTCMonth() !== Number(mo) - 1) throw new RangeError(`Неверная дата: ${value}`); // 31 Feb etc.
+  if (probe.getUTCMonth() !== Number(mo) - 1) throw new RangeError(tl("common.time.nevernayaData", { value })); // 31 Feb etc.
   const out = fromZonedTime(`${y}-${mo}-${d}T${h}:${mi}:${sec}`, TZ);
-  if (Number.isNaN(out.getTime())) throw new RangeError(`Неверная дата: ${value}`);
+  if (Number.isNaN(out.getTime())) throw new RangeError(tl("common.time.nevernayaData", { value }));
   return out;
 }
 

@@ -1,7 +1,8 @@
 "use client";
 import { Icon } from "@/components/ui";
+import { t } from "@/i18n";
 
-export function PrintButton({ label = "Печать" }: { label?: string }) {
+export function PrintButton({ label = t("common.common.pechat") }: { label?: string }) {
   return <button type="button" className="btn-primary" onClick={() => window.print()}><Icon name="note" className="h-4 w-4" />{label}</button>;
 }
 

@@ -1,4 +1,5 @@
 /** Serialized shapes passed from server pages to task components. */
+import { t } from "@/i18n";
 export type TaskStatusV = "todo" | "in_progress" | "waiting" | "done" | "cancelled";
 export type PriorityV = "low" | "normal" | "high" | "urgent";
 export type Person = { id: string; name: string; job: string; role?: string };
@@ -10,17 +11,17 @@ export type TaskRowV = {
 };
 
 export const STATUS_OPTIONS: { value: TaskStatusV; label: string; tone: "neutral" | "progress" | "waiting" | "done" | "muted" }[] = [
-  { value: "todo", label: "К выполнению", tone: "neutral" },
-  { value: "in_progress", label: "В работе", tone: "progress" },
-  { value: "waiting", label: "Ждёт", tone: "waiting" },
-  { value: "done", label: "Готово", tone: "done" },
-  { value: "cancelled", label: "Отменена", tone: "muted" },
+  { value: "todo", get label() { return t("tasks.types.kVypolneniyu"); }, tone: "neutral" },
+  { value: "in_progress", get label() { return t("tasks.types.vRabote"); }, tone: "progress" },
+  { value: "waiting", get label() { return t("tasks.types.zhdet"); }, tone: "waiting" },
+  { value: "done", get label() { return t("common.common.gotovo"); }, tone: "done" },
+  { value: "cancelled", get label() { return t("tasks.types.otmenena"); }, tone: "muted" },
 ];
 export const PRIORITY_OPTIONS: { value: PriorityV; label: string; tone?: "neutral" | "problem" | "waiting" | "muted" }[] = [
-  { value: "urgent", label: "Срочно", tone: "problem" },
-  { value: "high", label: "Высокий", tone: "waiting" },
-  { value: "normal", label: "Обычный" },
-  { value: "low", label: "Низкий", tone: "muted" },
+  { value: "urgent", get label() { return t("tasks.types.srochno"); }, tone: "problem" },
+  { value: "high", get label() { return t("tasks.types.vysokiy"); }, tone: "waiting" },
+  { value: "normal", get label() { return t("tasks.types.obychnyy"); } },
+  { value: "low", get label() { return t("tasks.types.nizkiy"); }, tone: "muted" },
 ];
 export const statusLabel = (s: string) => STATUS_OPTIONS.find((o) => o.value === s)?.label ?? s;
 export const BIZ_LABEL = { polar: "Polar", homestory: "HomeStory" } as const;

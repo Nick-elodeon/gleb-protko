@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { Money } from "@/components/ui";
 import { api as request, errorMessage } from "@/lib/api-client";
+import { t } from "@/i18n";
 
 export type BoardCard = { id: string; title: string; sub: string; value: number; days: number; late: boolean; stage: string; href: string; flag?: string; biz: "polar" | "homestory" };
 export type BoardColumn = { key: string; label: string };
@@ -33,7 +34,7 @@ export function Board({ columns, cards, moveBase, field = "stage", confirmMove }
     moving.current.add(id);
     setItems((cur) => cur.map((c) => (c.id === id ? { ...c, stage: to, days: 0, late: false } : c)));
     try { await request(`${moveBase}${id}`, { method: "PATCH", body: { [field]: to, ...extra } }); setErr(null); moving.current.delete(id); router.refresh(); }
-    catch (e) { moving.current.delete(id); setItems((cur) => cur.map((c) => (c.id === id ? before : c))); setErr(errorMessage(e, "Не удалось перенести карточку")); }
+    catch (e) { moving.current.delete(id); setItems((cur) => cur.map((c) => (c.id === id ? before : c))); setErr(errorMessage(e, t("clients.board.neUdalosPerenestiKartochku"))); }
   };
   return (
     <>
@@ -48,7 +49,7 @@ export function Board({ columns, cards, moveBase, field = "stage", confirmMove }
               onDrop={(e) => { e.preventDefault(); setOver(null); move(e.dataTransfer.getData("text/plain"), col.key); }}
               className={clsx("flex w-[272px] shrink-0 flex-col rounded-xl bg-stone-2/70 p-2 transition-colors", over === col.key && "bg-primary/10")}>
               <header className="flex items-baseline justify-between px-1.5 pb-2 pt-1">
-                <h3 className="text-[13px] font-semibold">{col.label} <span className="num font-normal text-muted">{list.length}</span></h3>
+                <h3 className="text-small font-semibold">{col.label} <span className="num font-normal text-muted">{list.length}</span></h3>
                 {sum > 0 && <Money value={sum} className="text-xs text-muted" />}
               </header>
               <div className="flex min-h-[60px] flex-col gap-2">
@@ -60,9 +61,9 @@ export function Board({ columns, cards, moveBase, field = "stage", confirmMove }
                     <div className="mt-2.5 flex items-center gap-2 text-xs">
                       {c.value > 0 && <Money value={c.value} className="font-semibold" />}
                       {c.flag && <span className="rounded bg-warn/10 px-1.5 py-0.5 font-semibold text-warn-text">{c.flag}</span>}
-                      <span className={clsx("num ml-auto", c.late ? "font-semibold text-bad-text" : "text-muted")} title="Дней на этапе">{c.days} дн</span>
+                      <span className={clsx("num ml-auto", c.late ? "font-semibold text-bad-text" : "text-muted")} title={t("clients.board.dneyNaEtape")}>{t("clients.board.dn", { days: c.days })}</span>
                     </div>
-                    <select aria-label="Перенести на этап" value={c.stage} onChange={(e) => move(c.id, e.target.value)}
+                    <select aria-label={t("clients.board.perenestiNaEtap")} value={c.stage} onChange={(e) => move(c.id, e.target.value)}
                       className="mt-2 w-full rounded-md border border-line bg-stone px-2 py-1 text-xs text-muted md:sr-only md:focus:not-sr-only md:group-hover:not-sr-only">
                       {columns.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
                     </select>

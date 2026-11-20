@@ -10,10 +10,11 @@ import { ago } from "@/lib/time";
 import { PageHeader, Avatar, BizDot, Pill, Money, Icon } from "@/components/ui";
 import { ContactLink } from "@/components/ui/contact-link";
 import { NewContactForm } from "@/components/crm/forms";
+import { t as tl } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 const PAGE = 50;
-const SORTS = { activity: "По активности", name: "По имени", ltv: "По сумме оплат", created: "Новые сначала" } as const;
+const SORTS = { get activity() { return tl("clients.contacts.poAktivnosti"); }, get name() { return tl("clients.contacts.poImeni"); }, get ltv() { return tl("clients.contacts.poSummeOplat"); }, get created() { return tl("clients.contacts.novyeSnachala"); } } as const;
 const SOURCE_KEYS = ["phone", "whatsapp", "instagram", "telegram", "email", "web", "meta_lead", "altegio"] as const;
 
 type SP = { q?: string; new?: string; tag?: string; src?: string; sort?: string; page?: string };
@@ -52,21 +53,21 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
   const filtered = Boolean(q || sp.tag || src);
   return (
     <div className="page-wide">
-      <PageHeader title="Клиенты" sub={`${total} в ${scope === "all" ? "обоих бизнесах" : scope === "polar" ? "Polar" : "HomeStory"}`}
-        actions={<Link href="?new=1" className="btn-primary min-h-[44px]"><Icon name="plus" className="h-4 w-4" />Клиент</Link>} />
+      <PageHeader title={tl("clients.common.klienty")} sub={tl("clients.contacts.v", { total, scope: scope === "all" ? tl("clients.contacts.oboihBiznesah") : scope === "polar" ? "Polar" : "HomeStory" })}
+        actions={<Link href="?new=1" className="btn-primary min-h-[44px]"><Icon name="plus" className="h-4 w-4" />{tl("common.common.klient")}</Link>} />
       {sp.new && <NewContactForm defaultBiz={scope === "all" ? null : scope} />}
       <form className="mb-4 flex flex-wrap gap-2" role="search">
-        <input name="q" defaultValue={sp.q} aria-label="Поиск по контактам" className="input min-w-0 flex-1 basis-56 sm:max-w-sm" placeholder="Имя, телефон, почта или @instagram" />
-        <select name="sort" defaultValue={sort} aria-label="Сортировка" className="input w-auto">{Object.entries(SORTS).filter(([k]) => totals || k !== "ltv").map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-        <select name="src" defaultValue={src ?? ""} aria-label="Откуда пришёл" className="input w-auto"><option value="">Любой источник</option>{SOURCE_KEYS.map((k) => <option key={k} value={k}>{CHANNEL_LABEL[k]}</option>)}</select>
+        <input name="q" defaultValue={sp.q} aria-label={tl("clients.contacts.poiskPoKontaktam")} className="input min-w-0 flex-1 basis-56 sm:max-w-sm" placeholder={tl("clients.common.imyaTelefonPochtaIli")} />
+        <select name="sort" defaultValue={sort} aria-label={tl("clients.contacts.sortirovka")} className="input w-auto">{Object.entries(SORTS).filter(([k]) => totals || k !== "ltv").map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <select name="src" defaultValue={src ?? ""} aria-label={tl("clients.contacts.otkudaPrishel")} className="input w-auto"><option value="">{tl("clients.contacts.lyuboyIstochnik")}</option>{SOURCE_KEYS.map((k) => <option key={k} value={k}>{CHANNEL_LABEL[k]}</option>)}</select>
         {sp.tag && <input type="hidden" name="tag" value={sp.tag} />}
-        <button className="btn-ghost min-h-[44px]">Найти</button>
-        {filtered && <Link href="/crm/contacts" className="btn-quiet min-h-[44px]">Сбросить</Link>}
+        <button className="btn-ghost min-h-[44px]">{tl("clients.contacts.nayti")}</button>
+        {filtered && <Link href="/crm/contacts" className="btn-quiet min-h-[44px]">{tl("clients.contacts.sbrosit")}</Link>}
       </form>
-      {sp.tag && <p className="mb-3 text-sm text-muted">Тег: <Pill>{sp.tag}</Pill></p>}
+      {sp.tag && <p className="mb-3 text-sm text-muted">{tl("clients.contacts.teg")}<Pill>{sp.tag}</Pill></p>}
       {rows.length === 0 ? (
         <div className="card px-6 py-10 text-center text-sm text-muted">
-          {filtered ? "По этому запросу никого нет. Попробуйте часть имени или последние цифры телефона." : <>Клиентов пока нет. Добавьте первого кнопкой «Контакт» или <Link href="/inbox/new" className="font-semibold text-primary">запишите обращение</Link>; клиентов из файла можно загрузить в <Link href="/settings/data" className="font-semibold text-primary">Настройки → Данные</Link>.</>}
+          {filtered ? tl("clients.contacts.poEtomuZaprosuNikogo") : <>{tl("clients.contacts.klientovPokaNetDobavte")}<Link href="/inbox/new" className="font-semibold text-primary">{tl("clients.contacts.zapishiteObraschenie")}</Link>{tl("clients.contacts.klientovIzFaylaMozhno")}<Link href="/settings/data" className="font-semibold text-primary">{tl("clients.contacts.nastroykiDannye")}</Link>.</>}
         </div>
       ) : (
         <>
@@ -76,8 +77,8 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
                 <Link href={`/crm/contacts/${r.id}`} className="flex min-h-[64px] items-center gap-3 px-4 py-3 hover:bg-stone/60">
                   <Avatar name={r.name} size={40} />
                   <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5 text-sm font-semibold"><span className="truncate">{r.name || "Без имени"}</span>{r.businesses.map((b) => <BizDot key={b} biz={b} />)}</span>
-                    <span className="num block truncate text-xs text-muted">{r.phone ?? r.email ?? (r.igUsername ? `@${r.igUsername}` : "нет контактов")}</span>
+                    <span className="flex items-center gap-1.5 text-sm font-semibold"><span className="truncate">{r.name || tl("clients.common.bezImeni")}</span>{r.businesses.map((b) => <BizDot key={b} biz={b} />)}</span>
+                    <span className="num block truncate text-xs text-muted">{r.phone ?? r.email ?? (r.igUsername ? `@${r.igUsername}` : tl("clients.contacts.netKontaktov"))}</span>
                   </span>
                   <span className="shrink-0 text-right text-xs text-muted">{totals && Number(r.ltv) > 0 && <Money value={r.ltv} className="block font-semibold text-ink" />}{ago(r.lastActivityAt)}</span>
                 </Link>
@@ -87,19 +88,19 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
           <div className="card hidden overflow-x-auto md:block">
             <table className="w-full min-w-[760px] text-sm">
               <thead><tr className="border-b border-line text-left text-small text-muted">
-                <th className="px-4 py-2.5 font-medium">Клиент</th><th className="px-4 py-2.5 font-medium">Контакты</th><th className="px-4 py-2.5 font-medium">Источник</th>
-                <th className="px-4 py-2.5 font-medium">Теги</th><th className="px-4 py-2.5 text-right font-medium">{totals ? "Визиты / сумма" : "Визиты"}</th><th className="px-4 py-2.5 text-right font-medium">Активность</th>
+                <th className="px-4 py-2.5 font-medium">{tl("common.common.klient")}</th><th className="px-4 py-2.5 font-medium">{tl("clients.contacts.kontakty")}</th><th className="px-4 py-2.5 font-medium">{tl("clients.common.istochnik")}</th>
+                <th className="px-4 py-2.5 font-medium">{tl("clients.contacts.tegi")}</th><th className="px-4 py-2.5 text-right font-medium">{totals ? tl("clients.contacts.vizitySumma") : tl("clients.contacts.vizity")}</th><th className="px-4 py-2.5 text-right font-medium">{tl("common.common.aktivnost")}</th>
               </tr></thead>
               <tbody className="divide-y divide-line">
                 {rows.map((r) => (
                   <tr key={r.id} className="hover:bg-stone/60">
                     <td className="px-4 py-2.5"><Link href={`/crm/contacts/${r.id}`} className="flex items-center gap-2.5 font-medium hover:text-primary">
-                      <Avatar name={r.name} size={30} /><span className="truncate">{r.name || "Без имени"}</span>{r.businesses.map((b) => <BizDot key={b} biz={b} />)}
+                      <Avatar name={r.name} size={30} /><span className="truncate">{r.name || tl("clients.common.bezImeni")}</span>{r.businesses.map((b) => <BizDot key={b} biz={b} />)}
                     </Link></td>
                     <td className="px-4 py-2.5 text-muted">{r.phone ? <ContactLink kind="tel" value={r.phone} icon={false} className="min-h-0 text-muted" /> : <span className="num">{r.email ?? (r.igUsername ? `@${r.igUsername}` : "—")}</span>}</td>
                     <td className="px-4 py-2.5 text-muted">{r.source ? CHANNEL_LABEL[r.source] : "—"}</td>
                     <td className="px-4 py-2.5"><div className="flex flex-wrap gap-1">{r.tags.slice(0, 3).map((t) => <Link key={t} href={href({ tag: t, page: undefined })}><Pill>{t}</Pill></Link>)}</div></td>
-                    <td className="px-4 py-2.5 text-right">{r.visits > 0 && <span className="num mr-2 text-muted">{r.visits} виз.</span>}{totals && Number(r.ltv) > 0 && <Money value={r.ltv} className="font-semibold" />}</td>
+                    <td className="px-4 py-2.5 text-right">{r.visits > 0 && <span className="num mr-2 text-muted">{tl("clients.contacts.viz", { visits: r.visits })}</span>}{totals && Number(r.ltv) > 0 && <Money value={r.ltv} className="font-semibold" />}</td>
                     <td className="num px-4 py-2.5 text-right text-muted">{ago(r.lastActivityAt)}</td>
                   </tr>
                 ))}
@@ -107,10 +108,10 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
             </table>
           </div>
           {pages > 1 && (
-            <nav aria-label="Страницы" className="mt-4 flex items-center justify-between gap-3 text-sm">
-              {page > 1 ? <Link href={href({ page: String(page - 1) })} className="btn-ghost min-h-[44px]">← Назад</Link> : <span />}
-              <span className="text-muted">Страница {page} из {pages}</span>
-              {page < pages ? <Link href={href({ page: String(page + 1) })} className="btn-ghost min-h-[44px]">Дальше →</Link> : <span />}
+            <nav aria-label={tl("clients.contacts.stranicy")} className="mt-4 flex items-center justify-between gap-3 text-sm">
+              {page > 1 ? <Link href={href({ page: String(page - 1) })} className="btn-ghost min-h-[44px]">{tl("clients.contacts.nazad")}</Link> : <span />}
+              <span className="text-muted">{tl("clients.contacts.stranicaIz", { page, pages })}</span>
+              {page < pages ? <Link href={href({ page: String(page + 1) })} className="btn-ghost min-h-[44px]">{tl("clients.contacts.dalshe")}</Link> : <span />}
             </nav>
           )}
         </>

@@ -2,6 +2,7 @@
  * «Что дальше» клиента (SPEC §3.7), детерминированно: долг → «Напомнить»; Polar-клиент не был дольше 1,5× своего интервала →
  * «Пригласить вернуться»; Polar-клиент без следующей записи → «+ Запись»; иначе — спокойная ситуация без главной кнопки.
  */
+import { t as tl, intlLocale } from "@/i18n";
 export type ContactStepKey = "remind_debt" | "winback" | "book_next" | "reply" | "none";
 export type ContactStep = { key: ContactStepKey; situation: string; label?: string; why?: string };
 
@@ -19,18 +20,18 @@ export function visitInterval(visits: Date[]): number | null {
 export function contactNextStep(i: {
   debtCents: number; debtOrderNo?: number | null; polar: boolean; attended: Date[]; nextBookingAt: Date | null; unreadConversation?: boolean; now: Date;
 }): ContactStep {
-  const eur = (c: number) => `${Math.round(c / 100).toLocaleString("ru-RU").replace(/ /g, " ")} €`;
-  if (i.debtCents > 0) return { key: "remind_debt", situation: `Долг ${eur(i.debtCents)}${i.debtOrderNo ? ` по заказу №${i.debtOrderNo}` : ""}.`, label: "Напомнить", why: "Сумма заказа больше полученных платежей." };
-  if (i.unreadConversation) return { key: "reply", situation: "Клиент написал, ответа ещё нет.", label: "Ответить", why: "В диалоге есть непрочитанные сообщения." };
+  const eur = (c: number) => `${Math.round(c / 100).toLocaleString(intlLocale()).replace(/ /g, " ")} €`;
+  if (i.debtCents > 0) return { key: "remind_debt", situation: tl("clients.contactNextStep.dolg", { debtCents: eur(i.debtCents), debtOrderNo: i.debtOrderNo ? tl("clients.contactNextStep.poZakazu", { debtOrderNo: i.debtOrderNo }) : "" }), label: tl("common.common.napomnit"), why: tl("clients.contactNextStep.summaZakazaBolshePoluchennyh") };
+  if (i.unreadConversation) return { key: "reply", situation: tl("clients.contactNextStep.klientNapisalOtvetaEsche"), label: tl("clients.contactNextStep.otvetit"), why: tl("clients.contactNextStep.vDialogeEstNeprochitannye") };
   if (i.polar && !i.nextBookingAt) {
     const last = i.attended.length ? Math.max(...i.attended.map((d) => d.getTime())) : null;
     const interval = visitInterval(i.attended);
     if (last !== null && interval !== null) {
       const since = Math.floor((i.now.getTime() - last) / DAY);
-      if (since > interval * 1.5) return { key: "winback", situation: `Не был(а) ${since} дн. (обычно раз в ${interval}).`, label: "Пригласить вернуться", why: "Пауза больше полутора обычных интервалов между визитами." };
+      if (since > interval * 1.5) return { key: "winback", situation: tl("clients.contactNextStep.neBylADn", { since, interval }), label: tl("clients.contactNextStep.priglasitVernutsya"), why: tl("clients.contactNextStep.pauzaBolshePolutoraObychnyh") };
     }
-    if (last !== null) return { key: "book_next", situation: "Следующей записи нет.", label: "Записать", why: "Постоянным гостям удобнее, когда следующий визит уже в расписании." };
+    if (last !== null) return { key: "book_next", situation: tl("clients.contactNextStep.sleduyuscheyZapisiNet"), label: tl("common.common.zapisat"), why: tl("clients.contactNextStep.postoyannymGostyamUdobneeKogda") };
   }
-  if (i.nextBookingAt) return { key: "none", situation: "Следующий визит уже в расписании." };
-  return { key: "none", situation: "Срочных дел по клиенту нет." };
+  if (i.nextBookingAt) return { key: "none", situation: tl("clients.contactNextStep.sleduyuschiyVizitUzheV") };
+  return { key: "none", situation: tl("clients.contactNextStep.srochnyhDelPoKlientu") };
 }

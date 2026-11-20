@@ -7,13 +7,14 @@ import { EntityFiles } from "@/components/activity";
 import { errorMessage } from "@/lib/api-client";
 import { taskApi } from "./api";
 import type { Person } from "./types";
+import { t } from "@/i18n";
 
 export type ChecklistItemV = {
   id: string; text: string; valueType: "check" | "number" | "text" | "photo"; required: boolean; min: string | null; max: string | null;
   value: unknown; done: boolean; outOfRange: boolean; photoCount: number; assigneeId: string | null; dueAt: string | null; metricKey: string | null;
 };
 
-const TYPE_LABEL = { check: "☐ Галочка", number: "# Число", text: "Aa Текст", photo: "📷 Фото" } as const;
+const TYPE_LABEL = { get check() { return t("tasks.checklist.galochka"); }, get number() { return t("tasks.checklist.chislo"); }, get text() { return t("tasks.checklist.aaTekst"); }, get photo() { return t("tasks.checklist.foto"); } } as const;
 
 /** Чек-лист 2/4: check · number (min…max, out of range highlighted) · text · photo (done by an attachment). */
 export function Checklist({ taskId, items, people, canWrite, onChanged, focusId }: {
@@ -28,12 +29,12 @@ export function Checklist({ taskId, items, people, canWrite, onChanged, focusId 
   const done = items.filter((i) => i.done).length;
   const call = async (method: string, body?: unknown, q = "") => {
     try { await taskApi(`/api/tasks/${taskId}/checklist${q}`, method, body); onChanged(); }
-    catch (e) { toast.show({ text: errorMessage(e, "Не удалось сохранить пункт"), tone: "bad" }); }
+    catch (e) { toast.show({ text: errorMessage(e, t("tasks.checklist.neUdalosSohranitPunkt")), tone: "bad" }); }
   };
   return (
-    <section aria-label="Чек-лист">
+    <section aria-label={t("tasks.checklist.chekList")}>
       <h3 className="mb-1 flex items-center gap-2 text-sm font-semibold">
-        Чек-лист <span className="num font-normal text-muted">{done}/{items.length}</span>
+        {t("tasks.checklist.chekList2")}<span className="num font-normal text-muted">{done}/{items.length}</span>
         {items.length > 0 && <span className="h-1.5 w-20 overflow-hidden rounded-full bg-surface-sunken"><span className="block h-full bg-ok" style={{ width: `${(done / items.length) * 100}%` }} /></span>}
       </h3>
       <ul className="space-y-0.5">
@@ -46,20 +47,20 @@ export function Checklist({ taskId, items, people, canWrite, onChanged, focusId 
               )}
               {i.valueType === "photo" && (
                 <button type="button" disabled={!canWrite} onClick={() => setPhotoFor(photoFor === i.id ? null : i.id)}
-                  className={clsx("flex h-6 w-6 items-center justify-center rounded border", i.done ? "border-ok bg-ok/10 text-ok-text" : "border-line text-muted")} aria-label={`Фото: ${i.text}`}>
+                  className={clsx("flex h-6 w-6 items-center justify-center rounded border", i.done ? "border-ok bg-ok/10 text-ok-text" : "border-line text-muted")} aria-label={t("tasks.checklist.foto2", { text: i.text })}>
                   <Icon name="camera" className="h-3.5 w-3.5" />
                 </button>
               )}
               {(i.valueType === "number" || i.valueType === "text") && <span className={clsx("w-4 text-center text-xs", i.done ? "text-ok-text" : "text-muted")}>{i.done ? "✓" : i.valueType === "number" ? "#" : "Aa"}</span>}
               <span className={clsx("min-w-0 flex-1", i.done && i.valueType === "check" && "text-muted line-through")}>
                 {i.text}
-                {i.required && !i.done && <span className="ml-1 text-xs font-semibold text-bad-text" title="Обязательный пункт">обязательно</span>}
-                {i.valueType === "photo" && <span className="ml-1 text-xs text-muted">{i.photoCount ? `📎 ${i.photoCount}` : "прикрепите фото"}</span>}
+                {i.required && !i.done && <span className="ml-1 text-xs font-semibold text-bad-text" title={t("tasks.checklist.obyazatelnyyPunkt")}>{t("tasks.checklist.obyazatelno")}</span>}
+                {i.valueType === "photo" && <span className="ml-1 text-xs text-muted">{i.photoCount ? `📎 ${i.photoCount}` : t("tasks.checklist.prikrepiteFoto")}</span>}
                 {i.assigneeId && <span className="ml-1 text-xs text-muted">· {people.find((p) => p.id === i.assigneeId)?.name ?? ""}</span>}
               </span>
               {i.valueType === "number" && (
                 <span className="flex items-center gap-1">
-                  <input inputMode="decimal" disabled={!canWrite} defaultValue={i.value == null ? "" : String(i.value).replace(".", ",")} aria-label={`${i.text}: значение`}
+                  <input inputMode="decimal" disabled={!canWrite} defaultValue={i.value == null ? "" : String(i.value).replace(".", ",")} aria-label={t("tasks.checklist.znachenie", { text: i.text })}
                     aria-invalid={i.outOfRange} key={`${i.id}-${String(i.value)}`}
                     className={clsx("input h-8 w-20 px-2 text-right text-sm", i.outOfRange && "border-bad bg-bad/10 text-bad-text")}
                     onBlur={(e) => { const v = e.target.value.trim(); if (v !== (i.value == null ? "" : String(i.value).replace(".", ","))) void call("PATCH", { itemId: i.id, value: v || null }); }}
@@ -68,18 +69,18 @@ export function Checklist({ taskId, items, people, canWrite, onChanged, focusId 
                 </span>
               )}
               {i.valueType === "text" && (
-                <input disabled={!canWrite} defaultValue={i.value == null ? "" : String(i.value)} key={`${i.id}-${String(i.value)}`} aria-label={`${i.text}: текст`}
+                <input disabled={!canWrite} defaultValue={i.value == null ? "" : String(i.value)} key={`${i.id}-${String(i.value)}`} aria-label={t("tasks.checklist.tekst", { text: i.text })}
                   className="input h-8 w-40 px-2 text-sm" onBlur={(e) => { if (e.target.value !== (i.value ?? "")) void call("PATCH", { itemId: i.id, value: e.target.value || null }); }} />
               )}
               {canWrite && (
-                <button type="button" className="invisible rounded px-1 text-muted hover:text-bad-text group-hover:visible max-sm:visible" aria-label={`Удалить пункт «${i.text}»`}
+                <button type="button" className="invisible rounded px-1 text-muted hover:text-bad-text group-hover:visible max-sm:visible" aria-label={t("tasks.checklist.udalitPunkt", { text: i.text })}
                   onClick={() => call("DELETE", undefined, `?item=${i.id}`)}>✕</button>
               )}
             </div>
             {photoFor === i.id && (
               <div className="ml-8 mt-1">
-                <EntityFiles type="task" id={taskId} tags={["Фото"]} preset="task" checklistItemId={i.id} />
-                <button type="button" className="mt-1 text-xs text-primary" onClick={() => { setPhotoFor(null); onChanged(); }}>Готово, обновить</button>
+                <EntityFiles type="task" id={taskId} tags={[t("common.common.foto")]} preset="task" checklistItemId={i.id} />
+                <button type="button" className="mt-1 text-xs text-primary" onClick={() => { setPhotoFor(null); onChanged(); }}>{t("tasks.checklist.gotovoObnovit")}</button>
               </div>
             )}
           </li>
@@ -90,16 +91,16 @@ export function Checklist({ taskId, items, people, canWrite, onChanged, focusId 
           e.preventDefault(); if (!text.trim()) return;
           await call("POST", { text, valueType: type, required }); setText(""); setRequired(false);
         }}>
-          <input autoFocus className="input h-9 min-w-[180px] flex-1 text-sm" placeholder="Новый пункт" value={text} onChange={(e) => setText(e.target.value)} aria-label="Текст пункта" />
-          <select className="input h-9 w-auto text-sm" value={type} onChange={(e) => setType(e.target.value as ChecklistItemV["valueType"])} aria-label="Тип пункта">
+          <input autoFocus className="input h-9 min-w-[180px] flex-1 text-sm" placeholder={t("tasks.checklist.novyyPunkt")} value={text} onChange={(e) => setText(e.target.value)} aria-label={t("tasks.common.tekstPunkta")} />
+          <select className="input h-9 w-auto text-sm" value={type} onChange={(e) => setType(e.target.value as ChecklistItemV["valueType"])} aria-label={t("tasks.checklist.tipPunkta")}>
             {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
-          <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={required} onChange={(e) => setRequired(e.target.checked)} /> обязательный</label>
-          <button className="btn-primary h-9 text-sm" disabled={!text.trim()}>Добавить</button>
-          <button type="button" className="btn-quiet h-9 text-sm" onClick={() => setAdding(false)}>Отмена</button>
+          <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={required} onChange={(e) => setRequired(e.target.checked)} />{t("tasks.checklist.obyazatelnyy")}</label>
+          <button className="btn-primary h-9 text-sm" disabled={!text.trim()}>{t("tasks.common.dobavit")}</button>
+          <button type="button" className="btn-quiet h-9 text-sm" onClick={() => setAdding(false)}>{t("common.common.otmena")}</button>
         </form>
       ) : (
-        <button type="button" className="mt-1 min-h-[32px] text-sm text-primary" onClick={() => setAdding(true)}>+ Пункт</button>
+        <button type="button" className="mt-1 min-h-[32px] text-sm text-primary" onClick={() => setAdding(true)}>{t("tasks.common.punkt")}</button>
       ))}
     </section>
   );

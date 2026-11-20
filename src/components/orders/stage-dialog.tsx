@@ -6,6 +6,7 @@ import { waHref } from "@/components/ui/contact-link";
 import { Icon } from "@/components/ui";
 import { api } from "@/lib/api-client";
 import { fmtMoney } from "@/lib/money";
+import { t } from "@/i18n";
 
 type Preview = { text: string | null; label: string; allowed: boolean; reason: string | null; warnings: string[]; debtCents: number; channelReady: boolean; phone: string | null };
 type State = { orderId: string; stage: string; label: string; p: Preview; text: string };
@@ -42,18 +43,18 @@ export function useStageDialog() {
     const wa = waHref(p.phone, text);
     dialog = (
       <Dialog open onClose={() => close(null)} size="md" persistent
-        title={cancel ? "Отменить заказ?" : `Перевести заказ на этап «${state.label}»`}
-        description={!p.allowed ? undefined : cancel ? "Заказ уйдёт из списка в архив. Вернуть его можно кнопкой «Вернуть» сразу после отмены или в архиве заказов." : hasText ? "Сообщение клиенту отправьте сами: из панели оно не уходит, пока не подключён WhatsApp. Текст можно поправить." : undefined}
-        footer={!p.allowed ? <button className="btn-primary" onClick={() => close(null)}>Понятно</button> : (
+        title={cancel ? t("orders.stageDialog.otmenitZakaz") : t("orders.stageDialog.perevestiZakazNaEtap", { label: state.label })}
+        description={!p.allowed ? undefined : cancel ? t("orders.stageDialog.zakazUydetIzSpiska") : hasText ? t("orders.stageDialog.soobschenieKlientuOtpravteSami") : undefined}
+        footer={!p.allowed ? <button className="btn-primary" onClick={() => close(null)}>{t("orders.stageDialog.ponyatno")}</button> : (
           <>
-            <button className="btn-quiet" onClick={() => close(null)}>{cancel ? "Не отменять" : "Отмена"}</button>
-            {cancel ? <button className="btn-danger" data-autofocus onClick={() => close({})}>Да, отменить заказ</button> : hasText ? (
+            <button className="btn-quiet" onClick={() => close(null)}>{cancel ? t("orders.common.neOtmenyat") : t("common.common.otmena")}</button>
+            {cancel ? <button className="btn-danger" data-autofocus onClick={() => close({})}>{t("orders.stageDialog.daOtmenitZakaz")}</button> : hasText ? (
               <>
-                <button className="btn-ghost" onClick={() => close({})}>Перейти без сообщения</button>
-                <button className="btn-primary" disabled={!text} onClick={async () => { try { await navigator.clipboard.writeText(text); } catch { /* буфер недоступен: текст остаётся в поле */ } close({ manual: { how: "copied", text } }); }}>Скопировать текст и перейти</button>
-                <button className="btn-ghost" disabled={!text} onClick={() => close({ manual: { how: "sent", text } })}>Уже отправил, перейти</button>
+                <button className="btn-ghost" onClick={() => close({})}>{t("orders.stageDialog.pereytiBezSoobscheniya")}</button>
+                <button className="btn-primary" disabled={!text} onClick={async () => { try { await navigator.clipboard.writeText(text); } catch { /* буфер недоступен: текст остаётся в поле */ } close({ manual: { how: "copied", text } }); }}>{t("orders.stageDialog.skopirovatTekstIPereyti")}</button>
+                <button className="btn-ghost" disabled={!text} onClick={() => close({ manual: { how: "sent", text } })}>{t("orders.stageDialog.uzheOtpravilPereyti")}</button>
               </>
-            ) : <button className="btn-primary" data-autofocus onClick={() => close({})}>Перейти</button>}
+            ) : <button className="btn-primary" data-autofocus onClick={() => close({})}>{t("orders.stageDialog.pereyti")}</button>}
           </>
         )}>
         {!p.allowed ? <p className="rounded-lg bg-warn/10 px-3 py-2 text-sm text-ink">{p.reason}</p> : (
@@ -63,18 +64,18 @@ export function useStageDialog() {
             ))}
             {hasText && (
               <>
-                <label className="block"><span className="label">Сообщение клиенту</span>
+                <label className="block"><span className="label">{t("orders.stageDialog.soobschenieKlientu")}</span>
                   <textarea rows={4} className="input" value={state.text} onChange={(e) => setState({ ...state, text: e.target.value })} />
                 </label>
                 <div className="flex flex-wrap items-center gap-3 text-sm">
-                  {wa ? <a className="btn-ghost min-h-[44px]" href={wa} target="_blank" rel="noopener noreferrer"><Icon name="whatsapp" className="h-4 w-4" />Открыть в WhatsApp с этим текстом</a>
-                    : <span className="text-muted">У клиента нет пригодного телефона: скопируйте текст и отправьте другим способом.</span>}
-                  <button type="button" className="btn-quiet min-h-[44px]" onClick={async () => { try { await navigator.clipboard.writeText(text); setCopied(true); } catch { toast.show({ text: "Браузер не дал доступ к буферу: выделите текст и скопируйте вручную.", tone: "bad" }); } }}>{copied ? "Скопировано" : "Только скопировать"}</button>
+                  {wa ? <a className="btn-ghost min-h-[44px]" href={wa} target="_blank" rel="noopener noreferrer"><Icon name="whatsapp" className="h-4 w-4" />{t("orders.stageDialog.otkrytVWhatsappS")}</a>
+                    : <span className="text-muted">{t("orders.stageDialog.uKlientaNetPrigodnogo")}</span>}
+                  <button type="button" className="btn-quiet min-h-[44px]" onClick={async () => { try { await navigator.clipboard.writeText(text); setCopied(true); } catch { toast.show({ text: t("orders.stageDialog.brauzerNeDalDostup"), tone: "bad" }); } }}>{copied ? t("orders.stageDialog.skopirovano") : t("common.common.tolkoSkopirovat")}</button>
                 </div>
-                {p.channelReady && <button className="btn-quiet text-primary" disabled={!text} onClick={() => close({ notify: true, text })}>Канал подключён: отправить из панели и перейти</button>}
+                {p.channelReady && <button className="btn-quiet text-primary" disabled={!text} onClick={() => close({ notify: true, text })}>{t("orders.stageDialog.kanalPodklyuchenOtpravitIz")}</button>}
               </>
             )}
-            {p.debtCents > 0 && stage !== "cancelled" && !p.warnings.length && <p className="text-sm text-muted">Остаток по заказу: {fmtMoney(p.debtCents, { decimals: "always" })}.</p>}
+            {p.debtCents > 0 && stage !== "cancelled" && !p.warnings.length && <p className="text-sm text-muted">{t("orders.stageDialog.ostatokPoZakazu", { debtCents: fmtMoney(p.debtCents, { decimals: "always" }) })}</p>}
           </div>
         )}
       </Dialog>

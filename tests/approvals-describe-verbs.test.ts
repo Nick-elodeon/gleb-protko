@@ -40,7 +40,7 @@ describe("verbsFor: pure", () => {
     expect(v.undo).toMatch(/Отправите вы/);
   });
   it("quote.send and campaign.send say that it cannot be returned", () => {
-    expect(verbsFor("quote.send", { amount: "2 300 €" })).toMatchObject({ yes: "Отправить КП на 2 300 € клиенту", undo: "Клиент получит письмо сразу, вернуть нельзя.", irreversible: true });
+    expect(verbsFor("quote.send", { amount: "2 300 €" })).toMatchObject({ yes: "Отправить КП на 2 300 € клиенту", undo: "Отправленное вернуть нельзя.", irreversible: true });
     const c = verbsFor("campaign.send", { recipients: 48 });
     expect(c.yes).toBe("Отправить рассылку 48 клиентам");
     expect(c.irreversible).toBe(true);

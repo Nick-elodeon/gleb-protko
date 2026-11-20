@@ -16,6 +16,7 @@ import { getAutonomyLimits, PRESETS, PRESET_TEXT, type AutonomyLimits } from "@/
 import { lastShadowDay, shadowItems, shadowLine } from "@/lib/ai/loop/shadow";
 import { listLessons, lessonsWired } from "@/lib/ai/loop/lessons";
 import { aiAutonomyOn } from "@/lib/ai/loop/flags";
+import { adsPauseView } from "@/lib/ads/backtest/view";
 import { agentBudgets } from "@/lib/ai/loop/budget";
 import { AutopilotBoard, type ContactOpt, type JournalDTO } from "@/components/autopilot/board";
 import { t as tl, intlLocale } from "@/i18n";
@@ -59,9 +60,15 @@ async function AutopilotV2({ tab, now, isOwner, businesses }: { tab?: string; no
   const dto = <T,>(x: T): unknown => JSON.parse(JSON.stringify(x));
   let body: React.ReactNode;
   if (t === "auto") {
-    const [procs, limits, shadowDay, items, autonomyOn] = await Promise.all([listProcesses(now), getAutonomyLimits(), lastShadowDay(), shadowItems(30), aiAutonomyOn()]);
+    const session = await getSession();
+    const [procs, limits, shadowDay, items, autonomyOn, adsPause] = await Promise.all([
+      listProcesses(now), getAutonomyLimits(), lastShadowDay(), shadowItems(30), aiAutonomyOn(),
+      // деньги и реклама: только тем, кто вправе смотреть рекламу, и только по своим бизнесам; сбой расчёта не ломает экран
+      session && can(session, "ads.read") ? adsPauseView(businesses, now).catch((e) => { console.error("[ads-backtest]", (e as Error).message); return null; }) : Promise.resolve(null),
+    ]);
     const d: AutoDTO = {
       preset: limits.preset, presets: PRESETS.map((k) => ({ key: k, ...PRESET_TEXT[k] })), limits: limitLines(limits), autonomyOn,
+      adsPause,
       shadow: { line: shadowLine(shadowDay), items: items.map((x) => ({ id: x.id, title: x.title, business: x.business, at: x.at, matched: x.matched })) },
       isOwner,
     };

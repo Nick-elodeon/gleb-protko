@@ -8,6 +8,8 @@ import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { InfoTip } from "@/components/ui/info-tip";
 import { SOURCE_WORD, type JournalSource } from "@/lib/autopilot/journal-source";
 import type { ExecState } from "@/lib/contracts";
+import { HandoffButton } from "@/components/tasks/handoff-button";
+import type { AdsPauseDTO } from "@/lib/ads/backtest/view";
 import { t, intlLocale } from "@/i18n";
 
 export type UnionDTO = {
@@ -75,8 +77,34 @@ export type AutoDTO = {
   /** «Смело» реально действует: включены самостоятельные действия наружу. */
   autonomyOn: boolean;
   shadow: { line: string | null; items: { id: string; title: string; business: string | null; at: string; matched: boolean | null }[] };
+  /** «Если бы ИИ сам ставил на паузу убыточное»: backtest за год + критерии автопаузы. Нет права смотреть рекламу — нет блока. */
+  adsPause?: AdsPauseDTO | null;
   isOwner: boolean;
 };
+
+/** Итог backtest автопаузы и честная строка про исполнителя. Автоматически не включается ничего. */
+function AdsPauseBlock({ d }: { d: AdsPauseDTO }) {
+  return (
+    <div className="card px-4 py-4">
+      <h2 className="text-h">{t("autopilot.adsBacktest.title")}<InfoTip text={d.tip} /></h2>
+      <p className={`mt-1 text-body ${d.enough ? "" : "text-muted"}`}>{d.line}</p>
+      {d.worseLine && <p className="mt-1 text-small text-muted">{d.worseLine}</p>}
+      {d.businesses.map((b) => (
+        <div key={b.business} className="mt-3 border-t border-line pt-3">
+          {d.businesses.length > 1 && <p className="text-small font-semibold">{b.name}</p>}
+          {b.progress && <p className="text-body text-muted">{b.progress}</p>}
+          {b.exec && (
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="min-w-0 flex-1 text-body">{b.exec.text}</p>
+              {b.exec.handoff && <HandoffButton title={b.exec.handoff.title} instruction={b.exec.handoff.instruction} href={b.exec.handoff.href} business={b.exec.handoff.business} hkey={b.exec.handoff.hkey} className="btn-secondary min-h-[44px]" />}
+              {b.exec.href && b.exec.hrefLabel && <Link href={b.exec.href} className="link min-h-[44px] text-small">{b.exec.hrefLabel}</Link>}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 const BIZ: Record<string, string> = { polar: "Polar", homestory: "HomeStory" };
 
@@ -125,6 +153,8 @@ export function AutoTab({ processes, d }: { processes: AutoProcess[]; d: AutoDTO
           </ul>
         )}
       </div>
+
+      {d.adsPause && <AdsPauseBlock d={d.adsPause} />}
 
       <div className="card px-4 py-4">
         <h2 className="text-h">{t("common.common.limity")}</h2>

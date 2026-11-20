@@ -8,6 +8,7 @@
  *   outcomes 20 8 * * *    итог через N дней + автопонижение (после проверки рекламы 08:15)
  *   shadow   25 8 * * *    «ИИ предложил бы N, вы сделали похоже в M»
  *   pool     *\/5 * * * *  фото → пост после 10 минут тишины (обработчик П8)
+ *   adsbt    50 8 * * *    backtest автопаузы рекламы за год (кэш для экрана) → карточка уровня 4, если критерии и исполнитель есть
  *   levels   40 8 * * *    10 «Да» подряд → карточка «Решать такое без меня?» (`levelChangeSweep`, подстраховка к `afterYes`)
  */
 import { aiLoopOn } from "./flags";
@@ -21,6 +22,7 @@ export const AI_LOOP_SCHEDULES = [
   ["shadow", "25 8 * * *"],
   ["pool", "*/5 * * * *"],
   ["levels", "40 8 * * *"],
+  ["adsbt", "50 8 * * *"],
 ] as const;
 export type AiLoopJob = (typeof AI_LOOP_SCHEDULES)[number][0];
 
@@ -34,6 +36,11 @@ export async function runAiLoopJob(job: AiLoopJob, now = new Date()): Promise<un
     case "cards": return (await import("./rule-cards")).mirrorRuleCards(now);
     case "outcomes": return (await import("./outcomes")).runOutcomes(now);
     case "shadow": return (await import("./shadow")).shadowCompare(now);
+    case "adsbt": {
+      const { refreshPauseBacktests } = await import("../../ads/backtest/load");
+      const { adsPauseLevelSweep } = await import("../../ads/backtest/readiness");
+      return { backtest: await refreshPauseBacktests(now), cards: await adsPauseLevelSweep(now) };
+    }
     case "levels": return (await import("../../decisions/level-change")).levelChangeSweep();
     case "pool": await import("../../pool/propose"); return (await import("./pool-propose")).runPoolPropose(now);
   }

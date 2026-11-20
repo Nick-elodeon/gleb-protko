@@ -1,11 +1,44 @@
 {
-  "_": "Список для носителя LV. Все строки LV — машинный черновик, нужна вычитка носителем. Приоритет: team (команда, ежедневные экраны) > owner (владелец: автопилот, решения) > specialist (тексты бота). missing — перевода нет, показан RU. long — LV длиннее RU больше чем на 30 %: проверить на экране 360 px. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
+  "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 2331,
-    "lvDraft": 2331,
+    "ru": 2364,
+    "lvDraft": 2364,
     "lvMissing": 0
   },
   "draft": {
+    "autopilot.adsBacktest.cardCheckCaps": "draft",
+    "autopilot.adsBacktest.cardCheckCases": "draft",
+    "autopilot.adsBacktest.cardCheckRight": "draft",
+    "autopilot.adsBacktest.cardTitle": "draft",
+    "autopilot.adsBacktest.cardWaits": "draft",
+    "autopilot.adsBacktest.cardWhy": "draft",
+    "autopilot.adsBacktest.fewData": "draft",
+    "autopilot.adsBacktest.handoffText": "draft",
+    "autopilot.adsBacktest.handoffTitle": "draft",
+    "autopilot.adsBacktest.line": "draft",
+    "autopilot.adsBacktest.needActions": "draft",
+    "autopilot.adsBacktest.needCaps": "draft",
+    "autopilot.adsBacktest.needCases": "draft",
+    "autopilot.adsBacktest.needDays": "draft",
+    "autopilot.adsBacktest.needRight": "draft",
+    "autopilot.adsBacktest.needTarget": "draft",
+    "autopilot.adsBacktest.noData": "draft",
+    "autopilot.adsBacktest.notReady": "draft",
+    "autopilot.adsBacktest.openConnections": "draft",
+    "autopilot.adsBacktest.openDecisions": "draft",
+    "autopilot.adsBacktest.openTargets": "draft",
+    "autopilot.adsBacktest.progDays": "draft",
+    "autopilot.adsBacktest.progIncidents": "draft",
+    "autopilot.adsBacktest.progPrecision": "draft",
+    "autopilot.adsBacktest.progWorse": "draft",
+    "autopilot.adsBacktest.progress": "draft",
+    "autopilot.adsBacktest.readyNoCard": "draft",
+    "autopilot.adsBacktest.reasonNeedBusiness": "draft",
+    "autopilot.adsBacktest.reasonNoExecutor": "draft",
+    "autopilot.adsBacktest.tip": "draft",
+    "autopilot.adsBacktest.title": "draft",
+    "autopilot.adsBacktest.worseLine": "draft",
+    "autopilot.adsBacktest.worseNone": "draft",
     "autopilot.aiActions.iiNaPauzeVse": "machine-draft; native review required; priority=owner",
     "autopilot.aiActions.klyuchGeminiSohranen": "machine-draft; native review required; priority=owner",
     "autopilot.aiActions.klyuchGeminiUdalenKartinki": "machine-draft; native review required; priority=owner",
@@ -2339,6 +2372,7 @@
     "today.todayFeed.zhdetVas2": "machine-draft; native review required; priority=team"
   },
   "long": [
+    "autopilot.adsBacktest.needTarget: 44 → 60",
     "autopilot.aiTabs.stopVse: 8 → 12",
     "autopilot.aiTabs.vybrat: 7 → 10",
     "autopilot.autopilot.posty: 5 → 8",
@@ -2579,10 +2613,5 @@
     "today.todayActions.smenaOtkrytaChekList: 35 → 48",
     "today.todayFeed.pokaNelzya: 11 → 17"
   ],
-  "missing": [],
-  "priorityCounts": {
-    "team": 1710,
-    "owner": 570,
-    "specialist": 51
-  }
+  "missing": []
 }

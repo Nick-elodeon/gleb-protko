@@ -4,7 +4,7 @@
  * время и `ExecState`. Слов про отмену здесь нет: возврат обещаем только там, где его даёт `ExecState` (окно отмены, откат рекламы).
  * Без миграции: схему ни одна из таблиц не меняет.
  */
-import { and, desc, eq, gte, lt, ne } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, ne } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { ExecState } from "../contracts";
 import { execState } from "../approvals/exec-state";
@@ -29,6 +29,8 @@ export type UnionEntry = {
   /** Короткая причина или пояснение. */
   note: string | null;
   href: string | null;
+  /** Окно отмены уровня 4 (S4): кнопка «Отменить» есть только пока оно открыто. */
+  undo?: { runId: string } | { proposalId: string } | null;
 };
 
 export type UnionFilter = { from?: Date; to?: Date; limit?: number };
@@ -63,12 +65,14 @@ export function fromApproval(a: ApprovalRow, deciderName: string | null, now = n
 }
 
 type RunRow = typeof schema.automationRuns.$inferSelect;
-export function fromRun(r: RunRow): UnionEntry | null {
+export function fromRun(r: RunRow, now = new Date()): UnionEntry | null {
   // запуск, который ждёт решения или привёл к решению, показывает строка решения
   if (r.approvalId) return null;
   const at = r.finishedAt ?? r.startedAt;
   let exec: UnionEntry["exec"] = null;
-  if (r.status === "succeeded") exec = { state: "done", text: `Сделано ${hm(at)}` };
+  const undoOpen = r.status === "succeeded" && !!r.undoUntil && r.undoUntil > now;
+  if (undoOpen) exec = { state: "undo_window", text: `Сообщение уйдёт в ${hm(r.undoUntil!)} — до этого можно отменить` };
+  else if (r.status === "succeeded") exec = { state: "done", text: `Сделано ${hm(at)}` };
   else if (r.status === "failed") exec = { state: "failed", text: `Не удалось${r.error ? `: ${r.error.slice(0, 160)}` : ""}. Ничего не выполнено` };
   else if (r.status === "cancelled") exec = { state: "cancelled", text: `Отменено в ${hm(at)} — ничего не сделано` };
   return {
@@ -76,7 +80,22 @@ export function fromRun(r: RunRow): UnionEntry | null {
     title: catalogByKey(r.ruleKey)?.title ?? r.ruleKey, exec,
     note: r.status === "skipped" ? r.reason ?? "Пропущено" : r.status === "running" || r.status === "pending" || r.status === "waiting" ? "Ещё не закончено" : r.reason,
     href: entityHref(r.entityType, r.entityId)?.href ?? null,
+    undo: undoOpen ? { runId: r.id } : null,
   };
+}
+
+type ProposalRow = typeof schema.aiProposals.$inferSelect;
+/** Предложение ИИ уровня 4 (сам, с окном отмены) или итог тени; остальные предложения видны строками решений. */
+export function fromProposal(p: ProposalRow, now = new Date()): UnionEntry | null {
+  if (p.approvalId || p.source === "rule") return null;
+  if (p.status !== "executing" && p.status !== "done" && p.status !== "cancelled") return null;
+  if (p.status === "cancelled" && p.blockedReason !== "Отменено в окне отмены") return null;
+  const at = p.executedAt ?? p.createdAt;
+  const open = p.status === "executing" && !!p.undoUntil && p.undoUntil > now;
+  const exec: UnionEntry["exec"] = open ? { state: "undo_window", text: `Выполнится в ${hm(p.undoUntil!)} — до этого можно отменить` }
+    : p.status === "cancelled" ? { state: "cancelled", text: "Отменено — ничего не сделано" } : { state: "done", text: `Сделано ${hm(at)}` };
+  const title = String((p.payload as { title?: unknown }).title ?? p.fn);
+  return { id: `proposal:${p.id}`, origin: "ai_run", at, source: "ai", actor: null, title, exec, note: null, href: null, undo: open ? { proposalId: p.id } : null };
 }
 
 type AdsRow = typeof schema.adsActions.$inferSelect;
@@ -124,21 +143,24 @@ export async function journalUnion(f: UnionFilter = {}, now = new Date()): Promi
   const limit = Math.min(f.limit ?? 100, 300);
   const from = f.from ?? new Date(now.getTime() - 7 * 86_400_000);
   const a = schema.approvals, r = schema.automationRuns, x = schema.adsActions, ai = schema.aiRuns, u = schema.users;
-  const [apr, runs, ads, aiRows] = await Promise.all([
+  const pr = schema.aiProposals;
+  const [apr, runs, ads, aiRows, props] = await Promise.all([
     db().select({ a, name: u.name }).from(a).leftJoin(u, eq(u.id, a.decidedBy))
       .where(and(ne(a.status, "pending"), gte(a.createdAt, from), f.to ? lt(a.createdAt, f.to) : undefined)).orderBy(desc(a.createdAt)).limit(limit),
     db().select().from(r).where(and(gte(r.startedAt, from), f.to ? lt(r.startedAt, f.to) : undefined)).orderBy(desc(r.startedAt)).limit(limit),
     db().select().from(x).where(and(gte(x.createdAt, from), f.to ? lt(x.createdAt, f.to) : undefined)).orderBy(desc(x.createdAt)).limit(limit),
     db().select().from(ai).where(and(gte(ai.createdAt, from), f.to ? lt(ai.createdAt, f.to) : undefined)).orderBy(desc(ai.createdAt)).limit(limit),
+    db().select().from(pr).where(and(gte(pr.createdAt, from), f.to ? lt(pr.createdAt, f.to) : undefined, inArray(pr.status, ["executing", "done", "cancelled"]))).orderBy(desc(pr.createdAt)).limit(limit).catch(() => [] as ProposalRow[]),
   ]);
   // вызов модели, на который уже ссылается решение или запуск, отдельной строкой не показываем
   const linked = new Set<string>();
   for (const { a: row } of apr) if (row.aiRunId) linked.add(row.aiRunId);
   for (const row of runs) if (row.aiRunId) linked.add(row.aiRunId);
+  for (const row of props) if (row.aiRunId && fromProposal(row, now)) linked.add(row.aiRunId);
   return mergeUnion({
     approvals: apr.map(({ a: row, name }) => fromApproval(row, name || null, now)).filter((e): e is UnionEntry => !!e),
-    runs: runs.map(fromRun).filter((e): e is UnionEntry => !!e),
+    runs: runs.map((row) => fromRun(row, now)).filter((e): e is UnionEntry => !!e),
     ads: ads.map(fromAds),
-    aiRuns: aiRows.filter((row) => !linked.has(row.id)).map(fromAiRun),
+    aiRuns: [...aiRows.filter((row) => !linked.has(row.id)).map(fromAiRun), ...props.map((p) => fromProposal(p, now)).filter((e): e is UnionEntry => !!e)],
   }, limit);
 }

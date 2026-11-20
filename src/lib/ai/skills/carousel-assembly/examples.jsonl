@@ -1,0 +1,5 @@
+{"facts":{"request":"шторы в спальню, блэкаут","photos":4},"expect":{"slides":["hook: Почему в спальне светло в 5 утра?","problem","fabric","measure","result","cta: Запишитесь на замер"]}}
+{"facts":{"request":"первый визит в клуб","photos":3},"expect":{"slides":["hook: Что ждёт на первом сеансе","arrival","ritual","warmth","cta: Выберите время записи"]}}
+{"facts":{"request":"уход за льняными шторами"},"expect":{"slides":["hook: Лён садится после стирки?","rule1","rule2","rule3","summary","cta: Сохраните, чтобы не забыть"]}}
+{"facts":{"owner_rules":[{"ref":"a","rule":"Без эмодзи в заголовках"}]},"expect":{"headline_emoji":0}}
+{"facts":{"request":"химчистка штор"},"expect":{"slides_min":6,"slides_max":9,"cta_count":1}}

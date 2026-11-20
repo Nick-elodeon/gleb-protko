@@ -14,7 +14,7 @@
  * `ENGINE_INLINE=1` (tests, a laptop without the worker): `kickEngine()` drains the queue right after the producer's
  * transaction; otherwise the worker polls every 2 s.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { RuleLevel, RunStep } from "../db/schema";
 import { withTx, type Tx } from "../mutate";
@@ -67,9 +67,26 @@ export async function requeueStaleRuns(now = new Date(), staleMin = STALE_RUN_MI
   return rows.length;
 }
 
+/** S4: a run that queued a message (`tasks.send_after` in the future) gets the undo window in the journal. */
+async function undoWindowOf(out: RunOutcome): Promise<Date | null> {
+  const ids = new Set<string>();
+  if (out.entity?.type === "task") ids.add(out.entity.id);
+  for (const st of out.steps ?? []) {
+    const o = st.output as { taskId?: unknown } | undefined;
+    if (o && typeof o.taskId === "string") ids.add(o.taskId);
+  }
+  if (!ids.size) return null;
+  const rows = await db().select({ at: schema.tasks.sendAfter }).from(schema.tasks).where(inArray(schema.tasks.id, [...ids]));
+  const now = Date.now();
+  const at = rows.map((r) => r.at?.getTime() ?? 0).filter((t) => t > now);
+  return at.length ? new Date(Math.max(...at)) : null;
+}
+
 async function finishRun(id: string, out: RunOutcome, level: RuleLevel) {
   const steps: RunStep[] = (out.steps ?? []).map((s) => ({ ...s, at: nowIso() }));
+  const undoUntil = await undoWindowOf(out).catch(() => null);
   await db().update(schema.automationRuns).set({
+    ...(undoUntil ? { undoUntil } : {}),
     status: out.status, effectiveLevel: out.effectiveLevel ?? level, reason: out.reason ?? null, steps, finishedAt: new Date(), error: null,
     ...(out.entity ? { entityType: out.entity.type, entityId: out.entity.id } : {}),
     ...(out.contactId ? { contactId: out.contactId } : {}),

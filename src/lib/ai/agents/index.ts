@@ -1,6 +1,8 @@
 /** Agents of package 3A (registered on import of `@/lib/ai`). 3B/3C register theirs in their own modules. */
 export { dailyBriefAgent, dailyBrief, briefText, validateBrief, DailyBriefInput, DailyBriefOutput, type DailyBrief } from "./daily-brief";
 export { montagePlannerAgent, MontagePlannerInput, MONTAGE_PLANNER_RULES } from "./montage-planner";
+// Wave 2 П5: ИИ-контур — комментарий владельца → правило.
+export { feedbackToRuleAgent, FeedbackInput, FeedbackOutput, FEEDBACK_RULES } from "./feedback-to-rule";
 // Package 5A (messaging and measurement agents). Registered on import of `@/lib/ai`, so «ИИ и бюджет» lists them.
 export { inboundTriageAgent } from "@/lib/messaging/triage";
 export { quoteDrafterAgent } from "@/lib/messaging/quote-draft";

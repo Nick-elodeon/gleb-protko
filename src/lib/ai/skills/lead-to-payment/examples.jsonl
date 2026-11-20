@@ -1,0 +1,5 @@
+{"facts":{"stage":"hs_sewing:quote","days_in_stage":3,"replies":0},"expect":{"fn":"lead.next_action","action":"Мягко напомнить про КП"}}
+{"facts":{"stage":"hs_sewing:quote","quote_opens_48h":3,"replies":0},"expect":{"fn":"lead.task","action":"Позвонить клиенту"}}
+{"facts":{"stage":"hs_sewing:measured","quote":null},"expect":{"fn":"lead.task","action":"Подготовить КП по замеру"}}
+{"facts":{"quote_cents":180000},"expect":{"fn":"quote.send","needs_approval":true}}
+{"facts":{"stage":"polar_sales:first_visit","days_in_stage":5},"expect":{"fn":"lead.next_action","action":"Предложить второй визит"}}

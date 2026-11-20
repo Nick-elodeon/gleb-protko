@@ -176,6 +176,13 @@
       "when": 1795078717503,
       "tag": "0024_m7_insights",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795195029612,
+      "tag": "0025_ai_loop",
+      "breakpoints": true
     }
   ]
 }

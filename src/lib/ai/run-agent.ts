@@ -21,6 +21,8 @@ import { consentState } from "../consent/service";
 import { wrapUntrusted } from "./untrusted";
 import { callModel, AiUnavailable, markInvalid, setRunOutput, REFUSAL_TEXT, type RefusalReason } from "./gateway";
 import type { AiTool } from "./client";
+import { loopContext, stripRuleRefs } from "./loop/context";
+import { markApplied } from "./loop/lessons";
 
 export type ManualReason = RefusalReason | "special_category" | "no_ai_contact" | "ai_failed" | "forced";
 
@@ -171,6 +173,9 @@ async function execute<I, O>(def: AgentDef<I, O>, entity: AgentEntity, input: I,
   const ctx = await def.context(entity, input);
   const business = opts.business ?? ctx.business ?? null;
   const createdBy = actor.kind === "user" ? actor.id ?? null : actor.kind;
+  // ИИ-контур (03-spec §7.2–7.3): скиллы в system, правила Глеба в facts.owner_rules (≤12, ссылки {r:a}…).
+  const loop = await loopContext(def.key, business);
+  if (loop.ownerRules.length) ctx.facts = { ...ctx.facts, owner_rules: loop.ownerRules.map((r) => ({ ref: r.ref, rule: r.rule, type: r.polarity })) };
   const masker = new Masker(ctx.names ?? []);
   const facts = masker.value(ctx.facts);
   const untrusted = (ctx.untrusted ?? []).map((u) => ({ source: masker.text(u.source), text: masker.text(u.text) }));
@@ -180,6 +185,7 @@ async function execute<I, O>(def: AgentDef<I, O>, entity: AgentEntity, input: I,
     agentKey: def.key, agentVersion: def.version ?? 1, mode: "ai", status: "queued",
     entityType: entity?.type ?? null, entityId: entity?.id ?? null, business, runId: opts.runId ?? null,
     contactIds: ctx.contactIds ?? [], causationDepth: opts.depth ?? 0, createdBy, idempotencyKey: opts.idempotencyKey ?? null,
+    skillVersions: Object.keys(loop.skillVersions).length ? loop.skillVersions : null, rulesApplied: loop.ownerRules.length ? loop.ownerRules.map((r) => r.id) : null,
   }).returning({ id: schema.aiRuns.id });
   const aiRunId = row.id;
 
@@ -214,7 +220,7 @@ async function execute<I, O>(def: AgentDef<I, O>, entity: AgentEntity, input: I,
       agentKey: def.key, agentVersion: def.version, tier: def.model ?? "fast",
       provider: def.provider, feature: def.feature, imageAssetIds: ctx.imageAssetIds?.slice(0, 4),
       inlineImageAssetIds: images.length ? ctx.imageIdsOfInline?.slice(0, images.length) : undefined,
-      system: [BASE_RULES, def.instructions ?? ""].filter(Boolean).join("\n\n"),
+      system: [BASE_RULES, def.instructions ?? "", loop.system].filter(Boolean).join("\n\n"),
       messages: [{
         role: "user",
         content: [
@@ -248,7 +254,14 @@ async function execute<I, O>(def: AgentDef<I, O>, entity: AgentEntity, input: I,
     }
     if (changed) { const again = def.output.safeParse(fixed); if (again.success) { res = again; raw = fixed; } }
   }
-  const issues = res.success ? def.validate?.(res.data, ctx) ?? [] : res.error.issues.map((i) => `${i.path.join(".") || "ответ"}: ${i.message}`);
+  // Ссылки на правила Глеба {r:x}: неизвестная ссылка — ошибка валидации; из текста ссылки убираются до проверок агента.
+  let ruleIssues: string[] = [];
+  if (res.success && loop.ownerRules.length) {
+    const stripped = stripRuleRefs(res.data, new Set(loop.ownerRules.map((r) => r.ref)));
+    ruleIssues = stripped.unknown.map((x) => `Ссылка на правило {r:${x}}, которого нет в owner_rules`);
+    res = { success: true, data: stripped.value as O } as typeof res;
+  }
+  const issues = res.success ? [...ruleIssues, ...(def.validate?.(res.data, ctx) ?? [])] : res.error.issues.map((i) => `${i.path.join(".") || "ответ"}: ${i.message}`);
   if (!res.success || issues.length) {
     await markInvalid(aiRunId, issues, raw);
     if (opts.noManualStep) return { mode: "manual", runId: aiRunId, reason: "ai_failed", reasonText: REFUSAL_TEXT.ai_failed, issues };
@@ -261,6 +274,7 @@ async function execute<I, O>(def: AgentDef<I, O>, entity: AgentEntity, input: I,
     out = o as O;
   }
   await setRunOutput(aiRunId, out);
+  if (loop.ownerRules.length) await markApplied(loop.ownerRules.map((r) => r.id)).catch(() => undefined);
   if (!def.approval && def.apply && !opts.noManualStep) await def.apply(out, { entity, input, actor, runId: aiRunId, mode: "ai" });
   return { mode: "ai", runId: aiRunId, output: out, needsApproval: !!def.approval };
 }

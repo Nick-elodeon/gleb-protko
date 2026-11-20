@@ -18,6 +18,7 @@
  * 5. timeout, usage, units and cost are written to the same row. For images `ai_runs.input` holds the prompt hash and
  *    asset ids, never bytes.
  */
+import { AGENT_BUDGET_DEFAULTS } from "./loop/budget";
 import { createHash } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
@@ -102,9 +103,11 @@ export async function checkPolicy(agentKey: string, opts: {
   const est = opts.estimateCents ?? 0;
   const spent = await spentCents(opts.now, undefined, opts.exec);
   if (spent.month >= cfg.monthlyCents || spent.month + est > cfg.monthlyCents) return { ok: false, reason: "budget" };
-  if (setting?.monthlyCents != null) {
+  // Лимит агента: свой (`agent_settings`) или по умолчанию из ИИ-контура (03-spec §7.4, `AGENT_BUDGET_DEFAULTS`).
+  const agentCap = setting?.monthlyCents ?? AGENT_BUDGET_DEFAULTS[agentKey] ?? null;
+  if (agentCap != null) {
     const mine = await spentCents(opts.now, agentKey, opts.exec);
-    if (mine.month >= setting.monthlyCents || mine.month + est > setting.monthlyCents) return { ok: false, reason: "agent_budget" };
+    if (mine.month >= agentCap || mine.month + est > agentCap) return { ok: false, reason: "agent_budget" };
   }
   const tier = setting?.model ?? opts.tier;
   const model = provider === "gemini" ? geminiModel(cfg, opts.modality ?? "text") : modelFor(tier);

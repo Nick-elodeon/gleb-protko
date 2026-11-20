@@ -1,0 +1,6 @@
+{"facts":{"spend_cents":1800,"target_cpl_cents":1000,"clicks":60,"crm_leads":0,"days":14},"expect":{"verdict":"unknown","why":"Потрачено меньше трёх целевых цен заявки и кликов меньше 100: данных мало, наблюдаем."}}
+{"facts":{"spend_cents":3600,"target_cpl_cents":1000,"clicks":210,"crm_leads":0,"days":14},"expect":{"fn":"ads.pause","rule":"G2","why":"Три целевые цены заявки без единой заявки в CRM за 14 дней."}}
+{"facts":{"cpl_cents":2300,"target_cpl_cents":1000,"crm_leads":4,"spend_cents":9200,"days":14},"expect":{"fn":"ads.budget","rule":"G3","direction":"down","step_pct":20,"why":"Цена заявки больше двух целевых при четырёх заявках: снизить бюджет, не выключать."}}
+{"facts":{"cpl_cents":700,"target_cpl_cents":1000,"crm_leads_week":6,"weeks":2},"expect":{"fn":"ads.budget","rule":"G4","direction":"up","step_pct":20,"why":"Цена заявки ниже 0,8 цели две недели подряд: поднять бюджет на 20 %."}}
+{"facts":{"frequency_7d":3.4,"ctr_drop":0.35,"impressions":5200,"business":"homestory"},"expect":{"fn":"marketing.idea","rule":"M1","why":"Частота выше 3 и кликабельность упала на треть: заменить креатив, бюджет не трогать."}}
+{"facts":{"hours_since_change":30,"cpl_cents":1500,"target_cpl_cents":1000},"expect":{"verdict":"watch","why":"После правки прошло меньше 72 часов: ждём, ничего не меняем."}}

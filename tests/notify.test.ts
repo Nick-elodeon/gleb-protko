@@ -227,23 +227,26 @@ describe("team (1C.5)", () => {
     expect(m.user.role).toBe("staff");
   });
 
-  it("deactivation: the person cannot log in, open tasks go to the owner with a label and one FYI notification (D-54)", async () => {
+  it("deactivation (D-54, пакет «Команда»): вход закрыт, дела сами не переезжают; владельцу приходит карточка, с handover.to дела передаются", async () => {
     const r = await team.createUser({ name: "Пётр", job: "master", email: "petr@local" });
     const [a] = await D().insert(S().tasks).values({ title: "Монтаж", assigneeId: r.user.id, createdBy: anna.id }).returning();
     const [b] = await D().insert(S().tasks).values({ title: "Закрытая", assigneeId: r.user.id, status: "done" }).returning();
     const u = await team.updateUser(r.user.id, { active: false }, owner.id);
-    expect(u.handedOver).toBe(1);
+    expect(u.handedOver).toBe(0);
     expect(await auth.verifyLogin("petr@local", r.tempPassword)).toBeNull();
     const [ta] = await D().select().from(S().tasks).where(eq(S().tasks.id, a.id));
-    expect(ta.assigneeId).toBe(owner.id);
-    expect(ta.labels).toContain("от Пётр");
+    expect(ta.assigneeId).toBe(r.user.id);
+    const card = (await notes(owner.id)).filter((n) => n.kind === "team_handover");
+    expect(card).toHaveLength(1);
+    // Карточка передачи ждёт решения владельца: она в «Ждут меня».
+    expect((await feed.decisionsFeed(await auth.sessionFromUser(owner), "mine")).some((i) => i.notificationId === card[0].id)).toBe(true);
+    const r2 = await team.createUser({ name: "Маша", job: "master", email: "masha@local" });
+    const [c] = await D().insert(S().tasks).values({ title: "Шов", assigneeId: r2.user.id }).returning();
+    const u2 = await team.updateUser(r2.user.id, { active: false, handover: { to: owner.id } }, owner.id);
+    expect(u2.handedOver).toBe(1);
+    const [tc] = await D().select().from(S().tasks).where(eq(S().tasks.id, c.id));
+    expect(tc.assigneeId).toBe(owner.id);
     const [tb] = await D().select().from(S().tasks).where(eq(S().tasks.id, b.id));
     expect(tb.assigneeId).toBe(r.user.id);
-    const fyi = (await notes(owner.id)).filter((n) => n.kind === "watcher_update");
-    expect(fyi).toHaveLength(1);
-    expect(fyi[0].title).toContain("1 задача");
-    // FYI is not a «Ждут меня» item.
-    expect((await feed.decisionsFeed(await auth.sessionFromUser(owner), "mine")).some((i) => i.notificationId === fyi[0].id)).toBe(false);
-    expect((await feed.decisionsFeed(await auth.sessionFromUser(owner), "all")).some((i) => i.notificationId === fyi[0].id)).toBe(true);
   });
 });

@@ -81,7 +81,7 @@ export const SETTINGS_ITEMS: NavItem[] = [
   { href: "/settings", get label() { return tl("nav.navConfig.obschie"); }, icon: "gear" },
   { href: "/settings#rules", get label() { return tl("nav.navConfig.avtozadachi"); }, icon: "check" },
   { href: "/settings/templates", get label() { return tl("nav.navConfig.shablonyZadach"); }, icon: "check" },
-  { href: "/settings/team", get label() { return tl("nav.navConfig.lyudi"); }, icon: "users" },
+  { href: "/settings/team", get label() { return tl("team.page.title"); }, icon: "users" },
   { href: "/settings/integrations", get label() { return tl("nav.navConfig.socseti"); }, icon: "chat" },
   { href: "/settings/catalog", get label() { return tl("nav.navConfig.katalogICeny"); }, icon: "order", only: "homestory" },
   { href: "/settings/schedule", get label() { return tl("nav.navConfig.raspisaniePolar"); }, icon: "calendar", only: "polar" },

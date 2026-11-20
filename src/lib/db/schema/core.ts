@@ -55,6 +55,13 @@ export const users = pgTable("users", {
   locale: text("locale").notNull().default("ru"),
   /** Deactivated users cannot sign in and their live sessions stop working immediately. */
   active: boolean("active").notNull().default(true),
+  /** Версия входов: отключение (и повторное включение) увеличивает число, токены с другим числом перестают работать (0026). */
+  sessionVersion: integer("session_version").notNull().default(0),
+  /** Последний успешный вход (пароль и код, 0026). */
+  lastLoginAt: ts("last_login_at"),
+  /** Когда доступ закрыт и кем (0026); при возврате доступа обнуляется. */
+  disabledAt: ts("disabled_at"),
+  disabledBy: uuid("disabled_by"),
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [uniqueIndex("users_email_idx").on(t.email)]);
 

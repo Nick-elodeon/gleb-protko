@@ -36,7 +36,7 @@ export type Session = {
   locale?: Locale;
 };
 /** What the JWT carries; everything else is re-read from the DB. */
-export type TokenClaims = Pick<Session, "userId" | "name" | "pv"> & { role: string };
+export type TokenClaims = Pick<Session, "userId" | "name" | "pv"> & { role: string; /** Версия входов пользователя (`users.session_version`): после отключения старые токены не принимаются. */ sv?: number };
 
 export const normalizeRole = (r: string): Role => (r === "editor" ? "manager" : r === "owner" || r === "staff" || r === "viewer" ? r : "manager");
 
@@ -69,6 +69,11 @@ export async function verifyLogin(email: string, password: string) {
   return (await bcrypt.compare(password, u.passwordHash)) ? u : null;
 }
 
+/** Запомнить время последнего входа (экран «Команда»). Не мешает входу, если запись не удалась. */
+export async function markLogin(userId: string) {
+  await db().update(schema.users).set({ lastLoginAt: new Date() }).where(eq(schema.users.id, userId)).catch(() => undefined);
+}
+
 export async function createSession(s: TokenClaims, locale?: string | null) {
   if (locale) await setLocaleCookie(normalizeLocale(locale));
   const token = await new SignJWT(s).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("30d").sign(secret());
@@ -89,6 +94,8 @@ export async function readSessionToken(token: string | undefined): Promise<Sessi
     // Re-check against the DB: deleted/deactivated users, role changes and password changes take effect immediately.
     const [u] = await db().select().from(schema.users).where(eq(schema.users.id, p.userId));
     if (!u || !u.active || (p.pv && p.pv !== passwordVersion(u.passwordHash))) return null;
+    // Отключение сотрудника увеличивает `session_version`: токен, выданный раньше, не оживает и после возврата доступа.
+    if ((p.sv ?? 0) !== (u.sessionVersion ?? 0)) return null;
     return sessionFromUser(u, p.pv);
   } catch {
     return null;

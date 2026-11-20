@@ -12,6 +12,8 @@ import { useBookingActions, hm, PAY_LABEL } from "./booking-card";
 import { HealthBadgePill } from "@/components/consent/health-badge";
 import { HowFoundChips } from "@/components/crm/how-found-chips";
 import type { BookingCardData } from "./types";
+import { ALTEGIO_APP_URL } from "@/lib/team/altegio";
+import { t } from "@/i18n";
 
 const STATUS: Record<string, { label: string; tone: StatusTone }> = {
   booked: { label: "Записан", tone: "progress" }, attended: { label: "Пришёл", tone: "done" }, no_show: { label: "Не пришёл", tone: "problem" }, cancelled: { label: "Отменена", tone: "muted" },
@@ -34,7 +36,7 @@ export function BookingSheet({ items, resources = {} }: { items: BookingCardData
       meta={b && <>
         <span className="num">{day(b.startsAt)}, {hm(b.startsAt)}–{hm(b.endsAt)}</span><span aria-hidden>·</span><span>{resources[b.resourceKey] ?? b.serviceTitle}</span>
         <StatusPill tone={STATUS[b.status]?.tone ?? "neutral"}>{STATUS[b.status]?.label ?? b.status}</StatusPill>
-        {b.origin === "altegio" && <Pill>Altegio, только чтение</Pill>}
+        {b.origin === "altegio" && <Pill>{t("team.altegio.pill")}</Pill>}
       </>}>
       {b && <BookingBody key={b.id} b={b} />}
     </Sheet>
@@ -57,8 +59,9 @@ function BookingBody({ b }: { b: BookingCardData }) {
   if (b.contactId) others.push({ label: "Карточка клиента", href: `/crm/contacts/${b.contactId}` });
   return (
     <div className="space-y-5" aria-busy={busy}>
-      <NextStep situation={b.origin === "altegio" ? `${situation} Статус меняется в Altegio.` : situation} primary={primary} others={others}
-        why={needsPay ? "«Пришёл» откроет лист оплаты с суммой услуги." : b.origin === "altegio" ? "Записи из Altegio синхронизируются оттуда и здесь только для чтения." : undefined} />
+      <NextStep situation={b.origin === "altegio" ? t("team.altegio.situation", { situation }) : situation} primary={primary} others={others}
+        why={needsPay ? "«Пришёл» откроет лист оплаты с суммой услуги." : b.origin === "altegio" ? t("team.altegio.why") : undefined} />
+      {b.origin === "altegio" && <p className="text-small"><a href={ALTEGIO_APP_URL} target="_blank" rel="noreferrer" className="link font-semibold">{t("team.altegio.open")}</a></p>}
       <dl className="divide-y divide-line/60 text-sm">
         <Row k="Клиент">{b.contactId ? <Link href={`/crm/contacts/${b.contactId}`} className="font-semibold text-primary hover:underline">{b.name || "Без имени"}</Link> : "—"}{b.phone && <span className="num ml-2 text-muted">{b.phone}</span>}</Row>
         <Row k="Услуга">{b.serviceTitle || "—"}{b.guests > 1 ? ` · гостей: ${b.guests}` : ""}{b.isFirstVisit && <span className="ml-2"><Pill tone="neutral">первый раз</Pill></span>}</Row>
@@ -69,8 +72,8 @@ function BookingBody({ b }: { b: BookingCardData }) {
         <Row k="Заметки">{b.note || <span className="text-muted">—</span>}</Row>
         {b.cancelReason && <Row k="Причина отмены">{b.cancelReason}</Row>}
       </dl>
-      <section aria-label="Файлы"><h3 className="mb-2 text-label font-semibold uppercase tracking-wide text-muted">Файлы</h3><EntityFiles type="booking" id={b.id} /></section>
-      <section aria-label="Активность"><h3 className="mb-2 text-label font-semibold uppercase tracking-wide text-muted">Активность</h3><EntityActivity type="booking" id={b.id} compact /></section>
+      <section aria-label="Файлы"><h3 className="mb-2 text-label font-semibold text-muted">Файлы</h3><EntityFiles type="booking" id={b.id} /></section>
+      <section aria-label="Активность"><h3 className="mb-2 text-label font-semibold text-muted">Активность</h3><EntityActivity type="booking" id={b.id} compact /></section>
       {dialogs}
     </div>
   );

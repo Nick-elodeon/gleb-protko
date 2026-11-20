@@ -4,6 +4,7 @@ import { requireSession, HttpError } from "@/lib/auth";
 import { route, json } from "@/lib/http";
 import { db, schema } from "@/lib/db";
 import { createOrder, findOrCreateContact } from "@/lib/crm/service";
+import { assertOrder } from "@/lib/auth/biz-guard";
 import { OrderItemSchema, rigaDate } from "@/lib/homestory-schemas";
 
 const Body = z.object({
@@ -17,6 +18,7 @@ const Body = z.object({
 
 export const POST = route(async (req: Request) => {
   const s = await requireSession("editor");
+  assertOrder(s, { assigneeId: s.userId });
   const b = Body.parse(await req.json().catch(() => { throw new HttpError(400, "Пустой или повреждённый запрос"); }));
   let contactId = b.contactId;
   if (contactId) {

@@ -99,7 +99,10 @@ const appUrl = () => env().APP_URL.replace(/\/$/, "");
 /** Telegram accepts only public http(s) URLs in buttons: on localhost the link goes into the text instead. */
 const publicUrl = () => /^https:\/\//.test(appUrl()) && !/localhost|127\.0\.0\.1/.test(appUrl());
 
-export function notificationHref(n: Pick<Notification, "entityType" | "entityId">): string {
+export function notificationHref(n: Pick<Notification, "entityType" | "entityId" | "dedupeKey" | "kind">): string {
+  // «Передайте дела» (0026): ключ `handover:<id человека>:<время>`; человека открывает экран «Команда».
+  const who = n.kind === "team_handover" ? /^handover:([0-9a-f-]{36}):/.exec(n.dedupeKey ?? "")?.[1] : null;
+  if (who) return `/settings/team?handover=${who}`;
   if (n.entityType && n.entityId && isEntityType(n.entityType)) {
     try { return entityHref(n.entityType, n.entityId); } catch { /* fall through */ }
   }

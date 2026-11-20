@@ -9,6 +9,7 @@ import ruToday from "../messages/ru/today.json";
 import ruDecisions from "../messages/ru/decisions.json";
 import ruAutopilot from "../messages/ru/autopilot.json";
 import ruBot from "../messages/ru/bot.json";
+import ruTeam from "../messages/ru/team.json";
 import lvCommon from "../messages/lv/common.json";
 import lvNav from "../messages/lv/nav.json";
 import lvShell from "../messages/lv/shell.json";
@@ -16,16 +17,17 @@ import lvToday from "../messages/lv/today.json";
 import lvDecisions from "../messages/lv/decisions.json";
 import lvAutopilot from "../messages/lv/autopilot.json";
 import lvBot from "../messages/lv/bot.json";
+import lvTeam from "../messages/lv/team.json";
 
 export type Locale = "ru" | "lv";
 export type Dict = Record<string, string>;
 
 /** Имена разделов в порядке подключения (тесты читают файлы по этому списку). */
-export const SECTIONS = ["common", "nav", "shell", "today", "decisions", "autopilot", "bot"] as const;
+export const SECTIONS = ["common", "nav", "shell", "today", "decisions", "autopilot", "bot", "team"] as const;
 
 const merge = (...parts: Dict[]): Dict => Object.assign({}, ...parts);
 
 export const MESSAGES: Record<Locale, Dict> = {
-  ru: merge(ruCommon, ruNav, ruShell, ruToday, ruDecisions, ruAutopilot, ruBot),
-  lv: merge(lvCommon, lvNav, lvShell, lvToday, lvDecisions, lvAutopilot, lvBot),
+  ru: merge(ruCommon, ruNav, ruShell, ruToday, ruDecisions, ruAutopilot, ruBot, ruTeam),
+  lv: merge(lvCommon, lvNav, lvShell, lvToday, lvDecisions, lvAutopilot, lvBot, lvTeam),
 };

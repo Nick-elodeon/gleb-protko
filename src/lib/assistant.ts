@@ -195,8 +195,8 @@ export async function runAssistant(text: string, ctx: ToolCtx): Promise<string> 
   return "Не получилось завершить команду — попробуй сформулировать иначе.";
 }
 
-/** Owner user id for a Telegram chat (links bot actions to a person). */
+/** User id for a Telegram chat (links bot actions to a person). Only active people: a disabled one is a stranger to the bot. */
 export async function userForChat(chatId: string) {
-  const [u] = await db().select().from(schema.users).where(eq(schema.users.telegramChatId, chatId));
+  const [u] = await db().select().from(schema.users).where(and(eq(schema.users.telegramChatId, chatId), eq(schema.users.active, true)));
   return u ?? null;
 }

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { verifyLogin, createSession, HttpError, passwordVersion } from "@/lib/auth";
+import { verifyLogin, createSession, markLogin, HttpError, passwordVersion } from "@/lib/auth";
 import { route, json } from "@/lib/http";
 import { clearRate, hitRate, ipHash, peekRate, RateLimited } from "@/lib/links/rate-limit";
 import { deviceRemembered, issueLoginChallenge, twoFactorEnabled } from "@/lib/auth/totp";
@@ -29,6 +29,7 @@ export const POST = route(async (req: Request) => {
     await issueLoginChallenge(user.id, pv);
     return json({ ok: true, twoFactor: true });
   }
-  await createSession({ userId: user.id, role: user.role, name: user.name, pv }, user.locale);
+  await createSession({ userId: user.id, role: user.role, name: user.name, pv, sv: user.sessionVersion }, user.locale);
+  await markLogin(user.id);
   return json({ ok: true });
 });

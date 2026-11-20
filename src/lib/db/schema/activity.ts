@@ -128,6 +128,8 @@ export const subscriptions = pgTable("subscriptions", {
 export const NOTIFICATION_KINDS = [
   "assigned", "mentioned", "commented", "watcher_update", "review_requested", "review_done", "due_soon", "overdue",
   "approval_requested", "run_failed", "digest", "ai_budget",
+  // 0026 «Команда»: после отключения сотрудника у него остались дела — владельцу предлагается их передать.
+  "team_handover",
   // Critic P0-1 / P1-6: the worker is silent (sent by the web process); a lead from an unknown page/mailbox waits for the owner.
   "ops_alert", "lead_unrouted",
   // M1-10: the nine Telegram types of «Маркетинг» (src/lib/marketing/notify/catalog.ts)

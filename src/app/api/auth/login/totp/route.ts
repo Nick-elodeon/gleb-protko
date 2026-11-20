@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { eq } from "drizzle-orm";
-import { createSession, HttpError, passwordVersion } from "@/lib/auth";
+import { createSession, markLogin, HttpError, passwordVersion } from "@/lib/auth";
 import { route, json, parseBody } from "@/lib/http";
 import { db, schema } from "@/lib/db";
 import { enforceRate, ipHash } from "@/lib/links/rate-limit";
@@ -22,6 +22,7 @@ export const POST = route(async (req: Request) => {
   if (!(await checkCodeLimited(u.id, code))) throw new HttpError(401, "Код не подошёл. Введите новый код из приложения или резервный код.");
   await clearLoginChallenge();
   if (remember) await rememberDevice(u.id);
-  await createSession({ userId: u.id, role: u.role, name: u.name, pv: ch.pv }, u.locale);
+  await createSession({ userId: u.id, role: u.role, name: u.name, pv: ch.pv, sv: u.sessionVersion }, u.locale);
+  await markLogin(u.id);
   return json({ ok: true });
 });

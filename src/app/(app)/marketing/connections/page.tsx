@@ -12,7 +12,9 @@ import { serpOverview } from "@/lib/competitors/serp/connect";
 import { SERP_PROVIDERS } from "@/lib/competitors/serp";
 import { currentAdLibrary } from "@/lib/competitors/adlibrary/api";
 import { googleConnectionOverview } from "@/lib/integrations/google/accounts";
-import { AccountModes } from "@/components/marketing/account-modes";
+import { AccountModes, type CapsRow } from "@/components/marketing/account-modes";
+import { capsStatus, capsLine, TARGETS_HREF } from "@/lib/ads/actions/caps";
+import type { Business } from "@/lib/db/schema";
 import { db, schema } from "@/lib/db";
 import { env } from "@/lib/env";
 import { scriptStatus } from "@/lib/ads/google-script/ingest";
@@ -32,10 +34,12 @@ export default async function Connections() {
     db().select({ name: schema.socialConnections.username, business: schema.socialConnections.business }).from(schema.socialConnections).where(and(eq(schema.socialConnections.channel, "facebook"), eq(schema.socialConnections.status, "active")))]);
   const social = await db().select({ channel: schema.socialConnections.channel, name: schema.socialConnections.username, business: schema.socialConnections.business })
     .from(schema.socialConnections).where(and(eq(schema.socialConnections.status, "active"), isNull(schema.socialConnections.revokedAt)));
+  const capBiz = [...new Set(accs.filter((a) => a.syncEnabled).flatMap((a) => (a.defaultBusiness ? [a.defaultBusiness] : ["polar", "homestory"]) as Business[]))];
+  const caps: CapsRow[] = await Promise.all(capBiz.map(async (b) => { const c = await capsStatus(b); return { business: b, name: b === "polar" ? "Polar" : "HomeStory", ok: c.ok, line: capsLine(c), text: c.text, href: TARGETS_HREF(b) }; }));
   const iso = (d: Date | null) => (d ? d.toISOString() : null);
   return (
     <div className="page-form space-y-5">
-      <PageHeader title="Подключения" sub="Рекламные кабинеты. Токены вводит только владелец и только здесь." back={{ href: "/marketing", label: "Маркетинг" }} />
+      <PageHeader title="Подключения" sub="Рекламные кабинеты. Ключи доступа вводит только владелец и только здесь." back={{ href: "/marketing", label: "Маркетинг" }} />
       <CabinetsByBusiness
         cabinets={accs.filter((a) => a.status === "active").map((a): CabinetRow => ({ platform: a.platform, name: a.name, externalId: a.externalId, defaultBusiness: (a.defaultBusiness as CabinetRow["defaultBusiness"]) ?? null, syncEnabled: a.syncEnabled, syncState: (a.syncState ?? null) as CabinetRow["syncState"] }))}
         pages={social.filter((p) => p.business === "polar" || p.business === "homestory").map((p): PageRow => ({ channel: p.channel, name: p.name, business: p.business as PageRow["business"] }))}
@@ -55,7 +59,7 @@ export default async function Connections() {
         accounts={g.accounts.map((a) => ({ externalId: a.externalId, name: a.name, currency: a.currency, timezone: a.timezone, status: a.status, lastError: a.lastError, choice: a.choice, needsRate: a.needsRate, campaigns: a.campaigns, moneyStored: a.moneyStored, syncedAt: iso(a.syncedAt), accessLevel: a.accessLevel ?? null, isManager: Boolean((a.meta as { manager?: boolean } | null)?.manager) }))}
       />
       <GoogleScriptCard enabled={Boolean(env().GOOGLE_SCRIPT_INGEST_KEY?.trim())} now={new Date().toISOString()} accounts={gs.accounts} />
-      {accs.length > 0 && <AccountModes actionsOn={s.features?.["ads.actions"] === true} accounts={accs.map((a) => ({ id: a.id, name: a.name, platform: a.platform, mode: a.mutationsMode, isTest: a.isTest }))} />}
+      {accs.length > 0 && <AccountModes caps={caps} actionsOn={s.features?.["ads.actions"] === true} accounts={accs.map((a) => ({ id: a.id, name: a.name, platform: a.platform, mode: a.mutationsMode, isTest: a.isTest }))} />}
       <CompetitorsConnectionPanel
         today={new Date().toISOString().slice(0, 10)}
         serp={sv.credential ? { status: sv.credential.status, health: sv.credential.health, secretHint: sv.credential.secretHint } : null}

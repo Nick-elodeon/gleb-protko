@@ -196,6 +196,12 @@ async function revertedKind(id: string) {
 
 /** `spec.run` of the `ads.*` approval kinds: find the action of this approval and execute it; anything but `ok` is an error for «Решения». */
 export async function executeApproval(ap: Approval): Promise<void> {
+  // П7: «Сделайте сами» — в кабинет ничего не уходит; «Сделано» значит «пауза поставлена вручную»
+  if ((ap.payload as { selfDo?: boolean } | null)?.selfDo) {
+    const cardId = (ap.payload as { cardId?: string | null }).cardId;
+    if (cardId) await db().update(schema.marketingCards).set({ status: "applied", decidedAt: new Date() }).where(and(eq(schema.marketingCards.id, cardId), eq(schema.marketingCards.approvalId, ap.id)));
+    return;
+  }
   const [a] = await db().select().from(A).where(and(eq(A.approvalId, ap.id), ne(A.status, "cancelled"))).orderBy(sql`${A.createdAt} desc`).limit(1);
   if (!a) throw new Error("К решению не привязано действие: подготовьте заново.");
   if (a.status === "queued" && ap.decidedBy) await db().update(A).set({ decidedBy: ap.decidedBy }).where(eq(A.id, a.id));

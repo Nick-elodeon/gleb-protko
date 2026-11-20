@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { redirectUnlessSpecialist } from "@/lib/ads/specialist";
 import clsx from "clsx";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
@@ -23,6 +24,7 @@ export default async function KeywordsPage({ searchParams }: { searchParams: Pro
   if (s.features?.["ads.keywords"] !== true && s.features?.["ads.google"] !== true) redirect("/marketing");
   const access = accessOf(s);
   if (!access.full && !can(s, "kw.write")) redirect("/marketing");
+  await redirectUnlessSpecialist(s, "/ads/google");
   const sp = await searchParams;
   const ms = await marketingScope(s, sp.biz);
   const view: KwView = (KW_VIEWS as readonly string[]).includes(sp.v ?? "") ? (sp.v as KwView) : "core";

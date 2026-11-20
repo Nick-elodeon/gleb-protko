@@ -11,6 +11,7 @@ import type { Session } from "@/lib/auth";
 import { NotFound, UserError } from "@/lib/crm/errors";
 import { budgetRange, DEFAULT_LIMITS } from "./model";
 import { prepareAction, type Prepared } from "./service";
+import { panelCanPause, requestSelfDo } from "./self-do";
 
 /** Rules whose budget proposal goes UP (the rest of the budget cards cut). */
 const RAISE_RULES = new Set(["G4"]);
@@ -47,6 +48,12 @@ export async function prepareFromCard(s: Session, cardId: string, o: { budgetDai
   if (blocker || !kind) throw new UserError(blocker ?? "Действия нет.", 409);
   const obj = await cardObject(card);
   if (!obj) throw new UserError("Объект карточки не найден в кабинете: дождитесь синхронизации.", 409);
+  if (kind === "pause" && !(await panelCanPause(obj.platform))) {
+    // П7: панель не может ставить паузы (только чтение / действия выключены) → «Сделайте сами» в ленте, а не ошибка
+    const id = await requestSelfDo(card, now, { markPrepared: true });
+    if (!id) throw new UserError("Не удалось подготовить карточку.", 409);
+    return { approvalId: id, actionId: "", plan: { blockers: [], warnings: [], risk: "low", reversible: true, amountCents: null } as unknown as Prepared["plan"], preview: { selfDo: true } };
+  }
   if (kind === "pause") return prepareAction(s, { objectId: obj.id, kind: obj.level === "keyword" ? "keyword_pause" : "pause", untilHours: o.untilHours ?? null, cardId, why: card.title }, now);
   // budget: on the object, or on the level that holds the budget (CBO campaign / ABO ad set)
   let target = obj;

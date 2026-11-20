@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { redirectUnlessSpecialist } from "@/lib/ads/specialist";
 import clsx from "clsx";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
@@ -22,6 +23,7 @@ export default async function QueriesPage({ searchParams }: { searchParams: Prom
   if (s.features?.["ads.google"] !== true) redirect("/marketing");
   const access = accessOf(s);
   if (!access.full) redirect("/marketing");
+  await redirectUnlessSpecialist(s, "/ads/google");
   const sp = await searchParams;
   const ms = await marketingScope(s, sp.biz);
   const f: TermFilter = (TERM_FILTERS as readonly string[]).includes(sp.f ?? "") ? (sp.f as TermFilter) : "all";
@@ -41,7 +43,7 @@ export default async function QueriesPage({ searchParams }: { searchParams: Prom
         <label className="sr-only" htmlFor="tq">Найти запрос</label><input id="tq" name="q" defaultValue={sp.q ?? ""} className="input min-w-0 flex-1" placeholder="Найти запрос" maxLength={60} /><button className="btn-ghost" type="submit">Найти</button>
       </form>
       {data.rows.length === 0 ? (
-        <div className="card px-5 py-8 text-center text-sm text-muted">{data.total === 0 ? "Поисковых запросов пока нет: они появятся после первого ночного синка подключённого кабинета. Для Performance Max запросы приходят по кампании." : "По этому фильтру запросов нет."}</div>
+        <div className="card px-5 py-8 text-center text-sm text-muted">{data.total === 0 ? "Поисковых запросов пока нет: они придут после ночного обновления данных." : "По этому фильтру запросов нет."}</div>
       ) : (
         <ul className="card divide-y divide-line" aria-label="Поисковые запросы">
           {data.rows.map((r) => (
@@ -59,7 +61,7 @@ export default async function QueriesPage({ searchParams }: { searchParams: Prom
           ))}
         </ul>
       )}
-      <p className="mt-3 text-xs text-muted">Метки: словарь (бесплатно, работа, DIY, покупка ванны, лечение), ИИ через шлюз с проверкой ответа и ваша ручная метка (она главнее). Минус-слова панель в кабинет не отправляет: добавьте их там сами.</p>
+      <p className="mt-3 text-xs text-muted">Метки: словарь, ИИ и ваша ручная (она главнее). Минус-слова добавьте в кабинете сами.</p>
     </div>
   );
 }

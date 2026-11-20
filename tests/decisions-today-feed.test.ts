@@ -58,6 +58,9 @@ describe("feed: filter and types", () => {
   });
 
   it("the post card: honest verb, preview from the data, risk, deadline; not «Подпись к посту»", async () => {
+    // Instagram есть по старому ключу из env: он принадлежит HomeStory (чей он, говорит владелец), поэтому пост этого бизнеса уходит сам
+    const st = await import("@/lib/settings");
+    await st.setSetting("content.ig_legacy_business", "homestory");
     await post();
     const [c] = (await tf.buildTodayFeed(owner)).cards;
     expect(c.model.kind).toBe("post.publish");
@@ -69,6 +72,7 @@ describe("feed: filter and types", () => {
     expect(c.model.deadlineLabel).toMatch(/^ответ до /);
     expect(c.model.source.kind).toBe("rule");
     expect(c.chip).toBe("content");
+    await st.resetSetting("content.ig_legacy_business");
   });
 
   it("ads.* with read-only access is «Сделайте сами»; message.send without a channel too", async () => {

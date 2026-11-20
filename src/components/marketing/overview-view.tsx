@@ -77,7 +77,7 @@ function Business({ b, scope, src, showChip, v2 = false }: { b: BizOverview; sco
         ? <p role="note" className="text-small text-muted">Данных пока мало <InfoTip text={`Расход есть за ${b.sufficiency.daysWithData} дн., кликов ${b.sufficiency.clicks}. Выводы пока предварительные: нужно хотя бы 7 дней и 20 кликов.`} label="Почему мало данных" /></p>
         : <p role="note" className="rounded-lg bg-warn/10 px-3 py-2 text-sm">Мало данных: {b.sufficiency.daysWithData} дн. с расходом и {b.sufficiency.clicks} кликов. Выводы пока предварительные.</p>)}
       {none ? (
-        <EmptyState bare type="first" title="Реклама ещё не загружена" text="Расход появится после загрузки отчёта из Ads Manager или подключения кабинета. Заявки берутся из сделок CRM." action={<Link href="/ads" className="btn-primary">Загрузить отчёт из Ads Manager</Link>} link={<Link href="/marketing/connections" className="link">Подключить Meta</Link>} />
+        <EmptyState bare type="first" title="Реклама ещё не загружена" text="Расход появится после подключения кабинета или загрузки отчёта." action={<Link href="/ads" className="btn-primary">Загрузить отчёт</Link>} link={<Link href="/marketing/connections" className="link">Подключить Meta</Link>} />
       ) : (
         <>
           <FunnelStrip b={b} src={src} />
@@ -142,7 +142,7 @@ export function OverviewView({ data, src = "crm", insights = null, v2 = false, h
       )}
 
       {data.money && data.total && (
-        <div className="card grid grid-cols-2 divide-line sm:divide-x" aria-label="Оба бизнеса: итого">
+        <div className="card grid grid-cols-2 divide-line sm:divide-x" aria-label="Все бизнесы: итого">
           <div className="p-4"><div className="text-xs text-muted">Потрачено, оба бизнеса</div><div className="num mt-1 text-2xl font-bold">{fmtMoney(data.total.spendCents)}</div><div className="text-xs text-muted">цена заявки у каждого бизнеса своя, не складываем</div></div>
           <div className="p-4"><div className="text-xs text-muted">Заявки с рекламы, оба</div><div className="num mt-1 text-2xl font-bold">{data.total.leads}</div></div>
         </div>

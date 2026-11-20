@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { InfoTip } from "@/components/ui/info-tip";
 import { guardNav } from "@/lib/page-guard";
 import { can } from "@/lib/auth/can";
 import { loadFeatureFlags } from "@/lib/auth/flags";
@@ -24,7 +25,8 @@ export default async function VideoPage() {
   return (
     <div className="space-y-5">
       <p className="text-sm text-muted">
-        Монтаж ролика прямо в браузере: расшифровка, вырезы пауз и повторов, титры, плашки, музыка. Видео остаётся на этом компьютере и никуда не отправляется, пока вы сами не нажмёте «Отправить в пост».
+        Монтаж ролика в браузере: расшифровка, вырезы, титры, музыка.
+        <InfoTip text="Видео остаётся на этом компьютере и никуда не отправляется, пока вы сами не нажмёте «Отправить в пост»." label="Куда идёт видео" />
       </p>
       {businesses.length > 0 ? (
         <VideoStart businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} defaults={defaults} limits={{ files: VIDEO_LIMITS.maxFiles, mb: VIDEO_LIMITS.maxBytes / 1048576, seconds: VIDEO_LIMITS.maxTotalSeconds }} />

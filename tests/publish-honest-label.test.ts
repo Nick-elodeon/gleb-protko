@@ -60,4 +60,35 @@ describe("честная метка карточки post.publish", () => {
     expect(st.connected).toBe(false);
     expect(st.label).toMatch(/опубликуете сами/u);
   });
+
+  it("подключение по бизнесу: у Polar аккаунт есть — «Опубликуется в @…», у HomeStory нет — «Опубликуете сами»; карточка называет аккаунт", async () => {
+    setIg(false);
+    const conns = await import("@/lib/content/publish/connections");
+    await conns.saveConnection({ business: "polar", channel: "instagram", externalId: "1784", username: "polarclub", token: "IGAAtoken-polar-1234567890", scopes: conns.PUBLISH_SCOPES.instagram, status: "active" });
+    const polar = await pp.instagramState("polar");
+    expect(polar).toMatchObject({ connected: true, handle: "@polarclub", label: T.PHOTO_TEXT.igOnAs("@polarclub") });
+    expect(polar.label).toBe("Опубликуется в @polarclub после вашего «Да».");
+    const hs = await pp.instagramState("homestory");
+    expect(hs).toMatchObject({ connected: false, handle: null });
+    expect(hs.label).toMatch(/опубликуете сами/u);
+    const { a, preview } = await card();
+    expect(preview.manual).toBe(false);
+    expect(a.title).toMatch(/в Instagram$/u);
+    expect(a.summary).toContain("Instagram @polarclub");
+    // пост HomeStory на ту же сетку не уходит: у бизнеса нет своего аккаунта
+    const hp = await mkPost({ origin: "photo", format: "carousel", status: "ready", caption: "Шторы в гостиной", business: "homestory" }, 3);
+    const hid = await ap.ensurePostApproval(hp.id);
+    const [ha] = await dbm.db().select().from(dbm.schema.approvals).where(eq(dbm.schema.approvals.id, hid!));
+    expect(ha!.title).toMatch(/^Опубликуйте сами/u);
+    expect((ha!.preview as { manual?: boolean }).manual).toBe(true);
+  });
+
+  it("аккаунт отозван: снова «Опубликуете сами»", async () => {
+    setIg(false);
+    const conns = await import("@/lib/content/publish/connections");
+    const row = await conns.saveConnection({ business: "polar", channel: "instagram", externalId: "1784", username: "polarclub", token: "IGAAtoken-polar-1234567890", scopes: conns.PUBLISH_SCOPES.instagram, status: "active" });
+    expect((await pp.instagramState("polar")).connected).toBe(true);
+    await dbm.db().update(dbm.schema.socialConnections).set({ status: "revoked" }).where(eq(dbm.schema.socialConnections.id, row.id));
+    expect(await pp.instagramState("polar")).toMatchObject({ connected: false, handle: null });
+  });
 });

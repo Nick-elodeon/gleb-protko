@@ -15,12 +15,13 @@ import { can } from "@/lib/auth/can";
 import { AdDraftPanel } from "./ad-draft-panel";
 import { listAdDrafts } from "@/lib/marketing/ad-drafts";
 import { PhotoToPost } from "./photo-to-post";
-import { instagramState } from "@/lib/content/photo-post";
+import { instagramState, studioProposal } from "@/lib/content/photo-post";
+import { PHOTO_TEXT as PT } from "@/lib/content/photo-texts";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
-export default async function InboxPage({ searchParams }: { searchParams: Promise<{ from?: string; idea?: string; new?: string; at?: string; format?: string; preset?: string; asset?: string }> }) {
+export default async function InboxPage({ searchParams }: { searchParams: Promise<{ proposal?: string; from?: string; idea?: string; new?: string; at?: string; format?: string; preset?: string; asset?: string }> }) {
   const sp = await searchParams;
   const scope = await getScope();
   const session = await getSession();
@@ -35,12 +36,21 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     }
   }
   const A = schema.assets, M = schema.materialItems;
+  // `?proposal=<id>`: «Другой формат» с карточки «Пост из ваших фото»: те же фото уже выбраны, формат выбирает человек.
+  const prop = sp.proposal && session ? await studioProposal(sp.proposal, session) : null;
+  if (sp.proposal && !prop) {
+    return <div className="card space-y-3 p-5"><p className="text-sm font-semibold">{PT.proposalGone}</p><Link href="/content/studio" className="btn-primary inline-block">Открыть студию</Link></div>;
+  }
   // M0-1: new uploads are private pool materials (thumbs through /api/pool, scoped by the user's businesses; «Общее» for all);
   // older public library uploads stay as they were (their /api/files links keep working).
-  const pool = session && can(session, "pool.read") ? await db().select({ a: A, m: M }).from(M).innerJoin(A, eq(A.id, M.assetId))
+  const pool: { a: typeof schema.assets.$inferSelect; m: typeof schema.materialItems.$inferSelect }[] = session && can(session, "pool.read") ? await db().select({ a: A, m: M }).from(M).innerJoin(A, eq(A.id, M.assetId))
     .where(and(isNull(M.deletedAt), isNull(A.deletedAt), like(A.storageKey, "pool/%"), notInArray(M.state, ["trashed", "archived"]), inArray(A.kind, [...MEDIA_KINDS]),
       or(isNull(M.business), inArray(M.business, session.businesses))))
     .orderBy(desc(M.createdAt)).limit(60) : [];
+  // фото серии могут быть старше последних 60: добавляем их отдельно
+  const missing = prop ? prop.assetIds.filter((id) => !pool.some(({ a }) => a.id === id)) : [];
+  const extra = missing.length ? await db().select({ a: A, m: M }).from(M).innerJoin(A, eq(A.id, M.assetId)).where(and(inArray(A.id, missing), isNull(M.deletedAt), isNull(A.deletedAt))) : [];
+  pool.push(...extra);
   const legacy = await db().select().from(A).where(and(ne(A.source, "render"), eq(A.visibility, "public"), inArray(A.kind, [...MEDIA_KINDS]), isNull(A.deletedAt))).orderBy(desc(A.createdAt)).limit(60);
   const assets = [
     // A video gets its poster from the worker; until then the tile shows only the «▶ видео» badge (no original in the grid).
@@ -49,7 +59,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
       return { ...a, thumb: noPoster ? null : `/api/pool/${m.id}/thumb`, src: noPoster ? "" : `/api/pool/${m.id}/preview` };
     }),
     ...legacy.map((a) => ({ ...a, thumb: null as string | null, src: `/api/files/${a.storageKey}` })),
-  ].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime()).slice(0, 60);
+  ].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime()).slice(0, 60 + extra.length);
   // «Сделать пост» from a material card: that file preselected, its note as the brief, its brand.
   const fromPool = sp.asset ? pool.find(({ a }) => a.id === sp.asset) ?? null : null;
   const ideas = await db().select().from(schema.contentIdeas).where(eq(schema.contentIdeas.used, false)).orderBy(schema.contentIdeas.createdAt).limit(40);
@@ -77,8 +87,8 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     <div className="space-y-5">
       {v2 && (
         <Link href="/content/studio?from=upload" className="card flex items-center justify-between gap-3 p-4 hover:bg-stone-2">
-          <span><span className="block font-bold">Пост из фото</span><span className="block text-sm text-muted">Выберите фото с телефона, остальное соберётся само.</span></span>
-          <span className="btn-primary shrink-0">Выбрать фото</span>
+          <span><span className="block font-bold">{PT.title}</span><span className="block text-sm text-muted">{ai ? PT.entryAi : PT.entryNoAi}</span></span>
+          <span className="btn-primary shrink-0">{PT.pick}</span>
         </Link>
       )}
       <p className="text-sm text-muted">Фото, видео и голосовые из Telegram и с сайта. Выберите материалы, формат и бриф: {ai ? "ИИ соберёт пост и пришлёт на согласование." : v2 ? "пост соберётся по шаблону, текст впишете сами." : "пост создастся черновиком, текст и кадры вы заполните сами."}</p>
@@ -88,9 +98,10 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         carousel={carousel}
         slot={at || format ? { at, format } : null}
         initialPreset={preset}
-        defaultBusiness={fromPool?.m.business ?? (scope === "homestory" ? "homestory" : "polar")}
-        initialSelected={fromPool ? [fromPool.a.id] : []}
-        initialBrief={fromPool?.m.note ?? ""}
+        defaultBusiness={prop?.business ?? fromPool?.m.business ?? (scope === "homestory" ? "homestory" : "polar")}
+        initialSelected={prop ? prop.assetIds : fromPool ? [fromPool.a.id] : []}
+        initialBrief={prop ? prop.note : fromPool?.m.note ?? ""}
+        proposal={prop ? { id: prop.id, postId: prop.postId, count: prop.assetIds.length } : null}
         assets={assets.map((a) => ({ id: a.id, kind: a.kind as MediaKind, key: a.storageKey, thumb: a.thumb, src: a.src, description: a.description, transcript: a.transcript, durationSec: a.durationSec, source: a.source, createdAt: a.createdAt.toISOString() }))}
         ideas={ideas.map((i) => ({ id: i.id, title: i.title, format: i.format, hook: i.hook, cta: i.cta, pillar: i.pillar }))}
         initialIdea={idea ? { id: idea.id, title: idea.title, format: idea.format, hook: idea.hook, cta: idea.cta, pillar: idea.pillar } : null}

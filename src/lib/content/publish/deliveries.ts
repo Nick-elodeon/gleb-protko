@@ -110,7 +110,8 @@ export async function checkPost(post: PostRow, network: Network, format: Deliver
 
 // ------------------------------------------------------------------ targets
 
-export type PlannedTarget = { channel: string; network: Network; connectionId: string | null; format: DeliveryFormat; manual: boolean; note: string | null };
+/** `handle` — имя аккаунта подключения («@name») или null, если оно неизвестно: карточка пишет, куда именно уйдёт пост. */
+export type PlannedTarget = { channel: string; network: Network; connectionId: string | null; format: DeliveryFormat; manual: boolean; note: string | null; handle?: string | null };
 
 export const defaultFormat = (post: Pick<PostRow, "format">): DeliveryFormat => (post.format === "story" ? "story" : "feed");
 
@@ -130,8 +131,8 @@ export async function resolveTargets(post: PostRow, channels: readonly string[],
       t = { channel: manualChannel(net), network: net, connectionId: null, format, manual: true, note: "сеть не принимает этот формат через API" };
     } else {
       const conn = await activeConnectionFor(post.business, net);
-      if (conn) t = { channel: net, network: net, connectionId: conn.id, format, manual: false, note: null };
-      else if (net === "instagram" && legacy) t = { channel: net, network: net, connectionId: null, format, manual: false, note: "по старому токену Instagram" };
+      if (conn) t = { channel: net, network: net, connectionId: conn.id, format, manual: false, note: null, handle: handleOf(conn.username) };
+      else if (net === "instagram" && legacy) t = { channel: net, network: net, connectionId: null, format, manual: false, note: "по старому токену Instagram", handle: await legacyHandle() };
       else t = { channel: manualChannel(net), network: net, connectionId: null, format, manual: true, note: "аккаунт не подключён" };
     }
     out.set(targetKey(t.channel, t.connectionId, t.format), t);
@@ -192,8 +193,18 @@ export async function ensureDeliveries(postId: string, opts: { channels: readonl
   return result;
 }
 
-export const targetLabel = (t: { network: Network; manual: boolean; format: DeliveryFormat }) =>
-  `${({ instagram: "Instagram", facebook: "Facebook", threads: "Threads" })[t.network]} · ${t.format === "story" ? "сторис" : "лента"}${t.manual ? " · вручную" : ""}`;
+export const handleOf = (username: string | null | undefined): string | null => {
+  const u = (username ?? "").trim().replace(/^@+/u, "");
+  return u ? `@${u}` : null;
+};
+async function legacyHandle(): Promise<string | null> {
+  try {
+    const [row] = await db().select({ u: schema.igAccount.username }).from(schema.igAccount).limit(1);
+    return handleOf(row?.u);
+  } catch { return null; }
+}
+export const targetLabel = (t: { network: Network; manual: boolean; format: DeliveryFormat; handle?: string | null }) =>
+  `${({ instagram: "Instagram", facebook: "Facebook", threads: "Threads" })[t.network]}${t.handle && !t.manual ? ` ${t.handle}` : ""} · ${t.format === "story" ? "сторис" : "лента"}${t.manual ? " · вручную" : ""}`;
 export const deliveryLabel = (d: Pick<Delivery, "channel" | "format">) => {
   const n = channelNetwork(d.channel);
   return n ? targetLabel({ network: n, manual: isManualChannel(d.channel), format: d.format as DeliveryFormat }) : d.channel;

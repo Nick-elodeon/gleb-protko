@@ -8,6 +8,8 @@ import { fmtDateTime } from "@/components/ui/datetime";
 import { api, errorMessage } from "@/lib/api-client";
 import { PoolUploader, type Uploaded } from "@/components/marketing/pool-uploader";
 import { CarouselForm, type Preset } from "./carousel-form";
+import { PHOTO_TEXT as PT } from "@/lib/content/photo-texts";
+import Link from "next/link";
 
 /** `thumb` — small private preview of a pool material (/api/pool/…/thumb); `src` — full view (pool preview or public file). */
 type A = { id: string; kind: "image" | "video" | "audio"; key: string; thumb?: string | null; src?: string; description: string | null; transcript: string | null; durationSec: number | null; source: string; createdAt: string };
@@ -20,12 +22,12 @@ const FORMATS = [
   { id: "reel", label: "Reels", hint: "видео → монтаж" },
 ] as const;
 
-export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = "polar", aiReady = true, slot = null, carousel = null, initialPreset = null, initialSelected = [], initialBrief = "", v2 = false }: { v2?: boolean; initialSelected?: string[]; initialBrief?: string; initialPreset?: string | null; assets: A[]; ideas: Idea[]; initialIdea: Idea | null; defaultBusiness?: "polar" | "homestory"; aiReady?: boolean; slot?: { at: string | null; format: Idea["format"] | null } | null; carousel?: { presets: Preset[]; geminiReady: boolean; voice?: boolean; readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }> } | null }) {
+export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = "polar", aiReady = true, slot = null, carousel = null, initialPreset = null, initialSelected = [], initialBrief = "", v2 = false, proposal = null }: { proposal?: { id: string; postId: string | null; count: number } | null; v2?: boolean; initialSelected?: string[]; initialBrief?: string; initialPreset?: string | null; assets: A[]; ideas: Idea[]; initialIdea: Idea | null; defaultBusiness?: "polar" | "homestory"; aiReady?: boolean; slot?: { at: string | null; format: Idea["format"] | null } | null; carousel?: { presets: Preset[]; geminiReady: boolean; voice?: boolean; readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }> } | null }) {
   const router = useRouter();
   const [business, setBusiness] = useState<"polar" | "homestory">(defaultBusiness);
   const [assets, setAssets] = useState(initial);
   const [selected, setSelected] = useState<string[]>(initialSelected);
-  const [format, setFormat] = useState<Idea["format"]>(initialIdea?.format ?? slot?.format ?? "story");
+  const [format, setFormat] = useState<Idea["format"]>(initialIdea?.format ?? slot?.format ?? (proposal ? "post" : "story"));
   const [language, setLanguage] = useState<"lv" | "ru" | "en">("lv");
   const [brief, setBrief] = useState(initialIdea ? `${initialIdea.title}. Хук: ${initialIdea.hook}. Призыв: ${initialIdea.cta}` : initialBrief);
   const [ideaId, setIdeaId] = useState<string | null>(initialIdea?.id ?? null);
@@ -48,6 +50,8 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
     setBusy(true); setError(null);
     try {
       const j = await api<{ id: string }>("/api/posts", { method: "POST", body: { format, language, brief, assetIds: selected, ideaId, business, autoGenerate: aiReady, scheduledAt: slot?.at ?? undefined } });
+      // Те же фото в другом формате: карточка карусели этой серии больше не нужна (иначе одни и те же фото предложили бы дважды).
+      if (proposal) await api("/api/content/photo-post", { method: "PUT", body: { proposalId: proposal.id } }).catch(() => undefined);
       router.push(`/content/posts/${j.id}`);
     } catch (e) { setError(errorMessage(e)); setBusy(false); }
   }
@@ -57,15 +61,24 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
       <div className="space-y-4">
+        {proposal && (
+          <div className="card flex flex-wrap items-center justify-between gap-3 p-4" data-proposal={proposal.id}>
+            <span><span className="block font-bold">{PT.proposalTitle}</span><span className="block text-sm text-muted">{PT.proposalLead(proposal.count, Boolean(proposal.postId))}</span></span>
+            {proposal.postId && <Link href={`/content/posts/${proposal.postId}`} className="btn-ghost shrink-0">{PT.proposalOpen}</Link>}
+          </div>
+        )}
         {/* M1 fix: the bot is the main intake, the upload from the device is the reserve path (video > 20 MB without an own Bot API server). */}
         <PoolUploader business={business} businesses={["polar", "homestory"]} onBusiness={setBusiness} onUploaded={uploaded} />
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white px-4 py-3 text-sm">
-          <span className="text-muted">Основной путь — Telegram-бот (фото лучше «как файл»; видео до 2 ГБ с собственным Bot API сервером).</span>
-          <a href="/content/pool" className="font-bold text-primary">Все материалы и согласия →</a>
+          <span className="text-muted">Основной путь — Telegram-бот: пришлите фото «как файл», так качество выше.</span>
+          <a href="/content/pool" className="font-bold text-primary">Все материалы →</a>
         </div>
 
         {assets.length === 0 ? (
-          <div className="card p-8 text-center text-sm text-muted">Пока тихо. Загрузите фото или видео выше либо пришлите их боту в Telegram (альбом станет одной съёмкой). Бот не привязан: Настройки → Профиль → «Привязать Telegram».</div>
+          <div className="card space-y-1 p-8 text-center text-sm text-muted">
+            <p>Пока пусто. Загрузите фото или видео выше или пришлите их боту в Telegram.</p>
+            <p>Альбом станет одной серией. Бота нет? «Настройки» → «Профиль» → «Привязать Telegram».</p>
+          </div>
         ) : (
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-5">
             {assets.filter((a) => a.kind !== "audio").map((a) => {
@@ -90,7 +103,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
 
       <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
         <div className="card space-y-4 p-4">
-          <div className="h2">Сделать из этого</div>
+          <div className="h2">{proposal ? PT.proposalOther : "Сделать из этого"}</div>
           {slot?.at && <p className="rounded-lg bg-primary/10 px-3 py-2 text-xs text-ink-2">Слот календаря: <b>{fmtDateTime(slot.at, { year: true })}</b> по Риге{slot.format ? `, формат подставлен` : ""}. Пост создастся черновиком на это время.</p>}
           {!aiReady && (v2
             ? <p className="rounded-lg bg-warn/10 px-3 py-2 text-sm text-ink-2" data-ai-off>ИИ не подключён: «Пост из фото» соберётся по шаблону, текст впишете сами.</p>
@@ -116,7 +129,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
             <span className="label">Язык</span>
             <div className="flex gap-1.5">
               {(["lv", "ru", "en"] as const).map((l) => (
-                <button key={l} type="button" onClick={() => setLanguage(l)} className={clsx("chip border px-3 py-1.5 uppercase", language === l ? "border-primary bg-primary text-white" : "border-line bg-white")}>{l}</button>
+                <button key={l} type="button" onClick={() => setLanguage(l)} className={clsx("chip border px-3 py-1.5", language === l ? "border-primary bg-primary text-white" : "border-line bg-white")}>{l.toUpperCase()}</button>
               ))}
             </div>
           </div>
@@ -128,7 +141,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
           <div>
             <label className="label" htmlFor="brief">Бриф</label>
             <textarea id="brief" value={brief} onChange={(e) => setBrief(e.target.value)} rows={4} className="input resize-y"
-              placeholder="О чём контент: событие, оффер, настроение. Без выдуманных цен: ИИ использует только то, что здесь написано." />
+              placeholder="О чём пост: событие, предложение, настроение. Цены ИИ берёт только отсюда." />
           </div>
           <div className="text-xs text-muted">Выбрано материалов: <b className="text-ink">{selected.length}</b>{needsVideo && <span className="text-warn-text"> · для Reels выбери видео</span>}</div>
           {error && <p role="alert" className="text-sm font-semibold text-bad-text">{error}</p>}

@@ -3,7 +3,7 @@ import { requireSession, HttpError } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { route, json, uuidParam } from "@/lib/http";
 import { BusinessId } from "@/lib/content/carousel/guard";
-import { createPostFromPhotos, photoPostStatus } from "@/lib/content/photo-post";
+import { createPostFromPhotos, photoPostStatus, switchPhotoProposal } from "@/lib/content/photo-post";
 import { db, schema } from "@/lib/db";
 import { eq } from "drizzle-orm";
 
@@ -28,4 +28,11 @@ export const GET = route(async (req: Request) => {
   if (!p) return json({ error: "Пост не найден" }, 404);
   if (!can(s, "content.write", { business: p.b })) throw new HttpError(403, "Недостаточно прав для этого бизнеса");
   return json(await photoPostStatus(id));
+});
+
+/** «Другой формат» из студии: убрать карточку карусели этой серии фото (пост из другого формата уже создан). */
+export const PUT = route(async (req: Request) => {
+  const { proposalId } = z.object({ proposalId: z.string().uuid() }).parse(await req.json());
+  const s = await requireSession("staff");
+  return json(await switchPhotoProposal(proposalId, s));
 });

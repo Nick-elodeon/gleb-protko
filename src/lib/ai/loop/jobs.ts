@@ -32,6 +32,6 @@ export async function runAiLoopJob(job: AiLoopJob, now = new Date()): Promise<un
     case "cards": return (await import("./rule-cards")).mirrorRuleCards(now);
     case "outcomes": return (await import("./outcomes")).runOutcomes(now);
     case "shadow": return (await import("./shadow")).shadowCompare(now);
-    case "pool": return (await import("./pool-propose")).runPoolPropose(now);
+    case "pool": await import("../../pool/propose"); return (await import("./pool-propose")).runPoolPropose(now);
   }
 }

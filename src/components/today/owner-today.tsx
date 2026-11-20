@@ -47,6 +47,10 @@ export function FeedEmpty({ ai, checked, feed, now }: { ai: AiNow; checked: Chec
     return <EmptyState kind="not_connected" title="ИИ не подключён" text="Без него предложений «Да/Нет» не будет: останутся цифры и ручная работа." action={<Link href="/autopilot/ai" className="btn-primary">Подключить ИИ</Link>} />;
   }
   const at = checked.lastAt ? hm(checked.lastAt) : null;
+  if (feed.blocked.length > 0) {
+    // Pending items exist but none can be decided yet: «Всё решено» here would contradict the menu badge.
+    return <EmptyState kind="done" title="Сейчас решать нечего" text={`${feed.blocked.length} ${feed.blocked.length === 1 ? "предложение ждёт" : "предложения ждут"}, пока будут готовы: причины ниже.`} />;
+  }
   return (
     <EmptyState kind="done" title="Всё решено ✓"
       checkedAt={at ? `Сегодня в ${at} ИИ проверил: ${checked.rules.slice(0, 4).map((r) => r.key).join(", ")}. Ничего не требует вас.` : "Сегодня проверок ещё не было."}

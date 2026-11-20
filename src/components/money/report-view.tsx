@@ -8,10 +8,10 @@ import { InfoTip } from "@/components/ui/info-tip";
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
 const signed = (c: number) => `${c > 0 ? "+" : ""}${eur(c)}`;
 const dmy = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
-export const DRILL_CAP = 200;
+export const DRILL_LIMIT = 200;
 
 function Docs({ docs }: { docs: (DocRef & { dueDate?: string | null; overdue?: boolean })[] }) {
-  const shown = docs.slice(0, DRILL_CAP);
+  const shown = docs.slice(0, DRILL_LIMIT);
   return (
     <ul className="divide-y divide-line border-t border-line bg-stone/40 text-sm" data-drill>
       {shown.map((d) => (
@@ -24,7 +24,7 @@ function Docs({ docs }: { docs: (DocRef & { dueDate?: string | null; overdue?: b
           <span className="num text-right font-semibold">{eur(d.cents)}{d.grossCents !== d.cents && <span className="block text-xs font-normal text-muted">документ {eur(d.grossCents)}</span>}</span>
         </li>
       ))}
-      {docs.length > DRILL_CAP && <li className="px-4 py-2 text-xs text-muted">Показаны первые {DRILL_CAP} из {docs.length}. Полный список: «Документы CSV».</li>}
+      {docs.length > shown.length && <li className="px-4 py-2 text-xs text-muted">Показаны первые {shown.length} из {docs.length}. Полный список: «Документы CSV».</li>}
     </ul>
   );
 }
@@ -105,7 +105,7 @@ export function ReportBody({ cmp, notes }: { cmp: PnlComparison; notes?: ReportN
 
       <section aria-labelledby="vat-h" data-section="vat">
         <h2 id="vat-h" className="mb-1 text-lg font-semibold">{notes?.v2 ? "НДС (PVN)" : "PVN"} <span className="text-sm font-normal text-muted">ориентир для бухгалтера</span>{notes?.v2 && <InfoTip id="term.pvn" />}</h2>
-        <p className="mb-2 text-xs text-muted">Из счетов, сторно и расходов по дате документа, в обоих режимах одинаково. Это не декларация: ставки, обратное налогообложение и пропорцию вычета проверяет бухгалтер.</p>
+        <p className="mb-2 text-xs text-muted">Это не декларация: ставки и вычет проверяет бухгалтер.</p>
         <div className="card overflow-hidden">
           <ul className="divide-y divide-line">
             <li><details className="group"><summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 px-4 py-2.5 hover:bg-stone/50"><span className="min-w-0 flex-1 basis-44 text-body"><span className="mr-1.5 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>{notes?.v2 ? "НДС с продаж" : "PVN начисленный"} (счета и сторно){notes?.v2 && <InfoTip id="term.vatOutput" />}

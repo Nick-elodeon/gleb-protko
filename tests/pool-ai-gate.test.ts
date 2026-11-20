@@ -96,6 +96,7 @@ describe("describeImage: the model is not called for faces / unknown / no class"
 
   it("«без людей» confirmed but the business setting off → no call; on → one call, image declared", async () => {
     const none = await material("none");
+    await settings.setSetting("pool.ai", { describePeopleless: false }, "polar"); // default is on since 19.11
     expect(await ai.describeImage(img, { assetId: none.id })).toEqual({ description: "", tags: [] });
     expect(f.calls).toHaveLength(0);
     await settings.setSetting("pool.ai", { describePeopleless: true }, "polar");

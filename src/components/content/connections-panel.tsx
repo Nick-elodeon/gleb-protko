@@ -83,7 +83,7 @@ export function ConnectionsPanel({ items, canConnect, oauth, legacy, flash }: {
           {pendingRows.map((c) => (
             <div key={c.id} className="card flex flex-wrap items-center gap-2 p-3.5">
               <span className="min-w-0 flex-1 font-semibold text-ink">{c.channelLabel} · {c.username ?? "без имени"}</span>
-              {c.missingScopes.length > 0 && <span className="text-[13px] text-warn">Не хватает разрешений: {c.missingScopes.length}</span>}
+              {c.missingScopes.length > 0 && <span className="text-[13px] text-warn-text">Не хватает разрешений: {c.missingScopes.length}</span>}
               {canConnect && <>
                 <button className="btn-primary min-h-[44px]" disabled={pending} onClick={() => act(c.id, { action: "bind", business: biz }, "Привязано")}>Привязать к «{BRAND[biz]}»</button>
                 <button className="btn-ghost min-h-[44px]" disabled={pending} onClick={() => act(c.id, { action: "revoke" }, "Отозвано")}>Отклонить</button></>}

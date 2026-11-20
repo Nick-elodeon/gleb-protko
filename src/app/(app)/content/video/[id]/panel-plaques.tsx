@@ -152,7 +152,7 @@ function SmartPlan({ ed }: { ed: Ed }) {
       ) : (
         <p className="mt-1 text-sm text-muted" data-testid="plan-unavailable">ИИ не подключён (ключ вводит владелец в «Автопилот → ИИ и бюджет»), поэтому смысловые вставки недоступны. Всё остальное работает: шаблоны и ручные плашки ниже.</p>
       )}
-      {note && <p role="alert" className="mt-2 text-sm text-bad" data-testid="plan-note">{note}</p>}
+      {note && <p role="alert" className="mt-2 text-sm text-bad-text" data-testid="plan-note">{note}</p>}
     </section>
   );
 }

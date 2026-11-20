@@ -70,8 +70,8 @@ export function CarouselPanel({ postId, files, aiReady, editor = false }: { post
       {generating && <p className="rounded-lg bg-primary/10 px-3 py-2 text-sm">Собираю карусель… можно закрыть страницу, результат появится здесь.</p>}
       {d.manualTaskId && <p className="rounded-lg bg-warn/10 px-3 py-2 text-sm" role="status">ИИ не участвует: {d.manualReason === "no_key" ? "ключ не подключён" : "шаг отдан человеку"}. <Link href={`/tasks/${d.manualTaskId}`} className="font-bold text-primary">Заполнить слайды вручную →</Link></p>}
       {p.error && !generating && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm"><b>Что случилось:</b> {p.error}</p>}
-      {err && <p role="alert" className="text-sm font-semibold text-bad">{err}</p>}
-      {msg && <p role="status" className="text-sm font-semibold text-ok">{msg}</p>}
+      {err && <p role="alert" className="text-sm font-semibold text-bad-text">{err}</p>}
+      {msg && <p role="status" className="text-sm font-semibold text-ok-text">{msg}</p>}
 
       {hasSlides && d.composition && (
         <>
@@ -79,8 +79,8 @@ export function CarouselPanel({ postId, files, aiReady, editor = false }: { post
             {p.outputAssetIds.map((id, i) => (
               <button key={id} type="button" onClick={() => setSel(i + 1)} className={clsx("relative aspect-[4/5] overflow-hidden rounded-lg bg-stone-2 ring-offset-2", sel === i + 1 && "ring-2 ring-primary")} aria-label={`Слайд ${i + 1}`}>
                 {files[id] && <img src={`/api/files/${files[id]}`} alt={d.alts[i] ?? `Слайд ${i + 1}`} className="h-full w-full object-cover" />}
-                <span className="absolute left-1.5 top-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-bold text-white">{i + 1}</span>
-                {d.notes[i] && <span className="absolute bottom-1 right-1 rounded bg-warn px-1.5 text-[10px] font-bold text-white" title={d.notes[i] ?? ""}>!</span>}
+                <span className="absolute left-1.5 top-1.5 rounded-full bg-black/60 px-2 py-0.5 text-micro font-bold text-white">{i + 1}</span>
+                {d.notes[i] && <span className="absolute bottom-1 right-1 rounded bg-warn px-1.5 text-micro font-bold text-white" title={d.notes[i] ?? ""}>!</span>}
               </button>
             ))}
           </div>
@@ -88,7 +88,7 @@ export function CarouselPanel({ postId, files, aiReady, editor = false }: { post
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="card space-y-3 p-4">
               <div className="h2">Слайд {sel}{slide ? ` · ${slide.role}` : ""}</div>
-              {d.notes[sel - 1] && <p className="text-xs text-warn">{d.notes[sel - 1]}</p>}
+              {d.notes[sel - 1] && <p className="text-xs text-warn-text">{d.notes[sel - 1]}</p>}
               <div><label className="label" htmlFor="sl-h">Заголовок</label><input id="sl-h" className="input" value={edit.headline} maxLength={120} onChange={(e) => setEdit({ ...edit, headline: e.target.value })} disabled={locked} /></div>
               <div><label className="label" htmlFor="sl-b">Текст</label><textarea id="sl-b" className="input resize-y" rows={3} value={edit.body} maxLength={400} onChange={(e) => setEdit({ ...edit, body: e.target.value })} disabled={locked} /></div>
               <div className="flex flex-wrap gap-2">
@@ -107,9 +107,9 @@ export function CarouselPanel({ postId, files, aiReady, editor = false }: { post
 
             <div className="card space-y-3 p-4">
               <div className="h2">Проверки</div>
-              {q && q.blocks.length === 0 && q.warns.length === 0 && <p className="text-sm text-ok">Все проверки пройдены.</p>}
+              {q && q.blocks.length === 0 && q.warns.length === 0 && <p className="text-sm text-ok-text">Все проверки пройдены.</p>}
               <ul className="space-y-1 text-sm" data-testid="checks">
-                {q?.blocks.map((i, n) => <li key={`b${n}`} className="text-bad"><b>Стоп:</b> {i.label}{i.slide ? ` (слайд ${i.slide})` : ""}{i.detail ? ` — ${i.detail}` : ""}</li>)}
+                {q?.blocks.map((i, n) => <li key={`b${n}`} className="text-bad-text"><b>Стоп:</b> {i.label}{i.slide ? ` (слайд ${i.slide})` : ""}{i.detail ? ` — ${i.detail}` : ""}</li>)}
                 {q?.warns.map((i, n) => <li key={`w${n}`} className="text-ink-2">• {i.label}{i.slide ? ` (слайд ${i.slide})` : ""}</li>)}
               </ul>
               <div><label className="label" htmlFor="cap">Подпись</label>
@@ -132,7 +132,7 @@ export function CarouselPanel({ postId, files, aiReady, editor = false }: { post
                 <li key={v.version} className="flex flex-wrap items-center gap-2 py-2">
                   <b>v{v.version}</b><span className="chip border border-line px-2 py-0.5 text-xs">{SRC[v.source] ?? v.source}</span>
                   <span className="min-w-0 flex-1 truncate text-ink-2">{v.instruction ?? v.headline}</span>
-                  {v.version === p.currentVersion ? <span className="text-xs font-bold text-ok">текущая</span> : (
+                  {v.version === p.currentVersion ? <span className="text-xs font-bold text-ok-text">текущая</span> : (
                     <>
                       <button className="text-xs font-bold text-primary" onClick={() => setCmp([v.version, p.currentVersion])}>Сравнить</button>
                       <button className="text-xs font-bold text-primary" disabled={busy || locked} onClick={() => act({ action: "restore", version: v.version }, `Версия ${v.version} восстановлена как новая`)}>Вернуть</button>

@@ -69,7 +69,7 @@ export function PublishPanel({ ed }: { ed: Ed }) {
     <div className="space-y-4" data-testid="publish-panel">
       <section className="card p-3">
         <div className="flex flex-wrap items-center gap-2"><h3 className="h2 flex-1">Экспорт MP4</h3>
-          {serverExport.has && <span className={clsx("chip", stale ? "bg-warn/10 text-warn" : "bg-ok/10 text-ok")} data-testid="export-state">{stale ? `Экспорт устарел (из v${serverExport.version}, сейчас v${ed.savedVersion})` : `Экспорт актуален (v${serverExport.version})`}</span>}</div>
+          {serverExport.has && <span className={clsx("chip", stale ? "bg-warn/10 text-warn-text" : "bg-ok/10 text-ok-text")} data-testid="export-state">{stale ? `Экспорт устарел (из v${serverExport.version}, сейчас v${ed.savedVersion})` : `Экспорт актуален (v${serverExport.version})`}</span>}</div>
         <p className="text-xs text-muted">Монтаж собирается в этом браузере, быстрее реального времени, на сервер ничего не уходит, пока вы не нажмёте «Отправить в пост». Обычно 1–3 минуты на минуту видео.</p>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button type="button" className="btn-primary min-h-[44px]" onClick={() => void run()} disabled={!!progress || !ed.file} data-testid="export-btn">{progress ? "Собираю…" : exp ? "Собрать заново" : "Экспорт MP4"}</button>
@@ -78,11 +78,11 @@ export function PublishPanel({ ed }: { ed: Ed }) {
             <div className="h-2 overflow-hidden rounded-full bg-stone-2"><div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(progress.progress * 100)}%` }} /></div>
             <div className="mt-0.5 text-xs text-muted">{progress.phase === "audio" ? "Звук…" : progress.phase === "finish" ? "Завершаю файл…" : `${Math.round(progress.progress * 100)}%`}</div></div>}
         </div>
-        {err && <p role="alert" className="mt-2 text-sm text-bad" data-testid="publish-error">{err}</p>}
+        {err && <p role="alert" className="mt-2 text-sm text-bad-text" data-testid="publish-error">{err}</p>}
         {exp && (
           <div className="mt-3 space-y-2 rounded-lg border border-line p-3" data-testid="export-result">
             <div className="text-sm"><b>Готово:</b> {exp.width}×{exp.height}, {exp.seconds.toFixed(1)} с, {(exp.blob.size / 1048576).toFixed(1)} МБ, версия v{exp.version} <span className="text-xs text-muted">({exp.codec})</span></div>
-            {exp.warn && <p className="text-sm text-warn" role="status">{exp.warn}</p>}
+            {exp.warn && <p className="text-sm text-warn-text" role="status">{exp.warn}</p>}
             <video src={exp.url} controls playsInline className="max-h-[320px] rounded-lg bg-ink" aria-label="Готовое видео" />
             <div className="flex flex-wrap gap-2">
               <a className="btn-ghost min-h-[44px]" href={exp.url} download={`${(ed.project.title || "video").replace(/[^\p{L}\p{N}_-]+/gu, "-")}-v${exp.version}.mp4`} data-testid="download">Скачать</a>
@@ -116,14 +116,14 @@ export function PublishPanel({ ed }: { ed: Ed }) {
         <p className="text-xs text-muted">Всё, что нужно, чтобы выложить Reels вручную (или для каналов без подключения): видео, подпись и шаги.</p>
         {!pack ? <p className="mt-2 text-sm text-muted">Пакет появится после первого экспорта.</p> : (
           <>
-            {pack.warnings.length > 0 && <ul className="mt-2 space-y-1 text-sm text-warn" role="status">{pack.warnings.map((w) => <li key={w.code}>• {w.text}</li>)}</ul>}
+            {pack.warnings.length > 0 && <ul className="mt-2 space-y-1 text-sm text-warn-text" role="status">{pack.warnings.map((w) => <li key={w.code}>• {w.text}</li>)}</ul>}
             {pack.video && <p className="mt-2 text-sm"><a className="text-primary underline" href={pack.video.url} download={pack.video.fileName}>{pack.video.fileName}</a> · {(pack.video.bytes / 1048576).toFixed(1)} МБ{pack.video.seconds ? ` · ${Math.round(pack.video.seconds)} с` : ""}</p>}
             {pack.copyText && (
               <div className="mt-2"><pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-stone p-2 text-sm">{pack.copyText}</pre>
                 <button type="button" className="btn-ghost mt-1 min-h-[44px]" onClick={() => void navigator.clipboard.writeText(pack.copyText).then(() => ed.say("Подпись и хэштеги скопированы.", "ok"), () => ed.say("Не удалось скопировать: выделите текст вручную.", "bad"))}>Скопировать подпись</button></div>
             )}
             <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-sm">{pack.steps.map((s) => <li key={s}>{s}</li>)}</ol>
-            <p className={clsx("mt-2 text-sm font-semibold", pack.ready ? "text-ok" : "text-muted")}>{pack.ready ? "Пакет готов." : "Пакет ещё не готов — см. замечания выше."}</p>
+            <p className={clsx("mt-2 text-sm font-semibold", pack.ready ? "text-ok-text" : "text-muted")}>{pack.ready ? "Пакет готов." : "Пакет ещё не готов — см. замечания выше."}</p>
           </>
         )}
       </section>

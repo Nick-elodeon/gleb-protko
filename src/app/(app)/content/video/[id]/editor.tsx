@@ -268,11 +268,11 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle }: Editor
         ) : <h2 className="h2 flex-1">{title}</h2>}
         <button type="button" className="btn-ghost min-h-[40px]" onClick={ed.undo} disabled={!ed.canUndo} aria-label="Отменить" title="Отменить (Ctrl+Z)">↶</button>
         <button type="button" className="btn-ghost min-h-[40px]" onClick={ed.redo} disabled={!ed.canRedo} aria-label="Вернуть" title="Вернуть (Ctrl+Shift+Z)">↷</button>
-        <span className={clsx("chip", dirty ? "bg-warn/10 text-warn" : "bg-ok/10 text-ok")} data-testid="save-state" aria-live="polite">{saving ? "Сохраняю…" : dirty ? "Есть несохранённые правки" : `Версия ${saved.version} сохранена`}</span>
+        <span className={clsx("chip", dirty ? "bg-warn/10 text-warn-text" : "bg-ok/10 text-ok-text")} data-testid="save-state" aria-live="polite">{saving ? "Сохраняю…" : dirty ? "Есть несохранённые правки" : `Версия ${saved.version} сохранена`}</span>
         {canWrite && <button type="button" className="btn-primary min-h-[40px]" disabled={!dirty || saving} onClick={() => void save({ note: "Сохранено вручную" })}>Сохранить версию</button>}
       </div>
       {!canWrite && <div className="card p-3 text-sm text-muted">{project.archived ? "Проект в архиве." : "У вас только просмотр: монтировать могут менеджер, владелец и SMM."}</div>}
-      {msg && <div role={msg.tone === "bad" ? "alert" : "status"} className={clsx("card flex items-start gap-2 p-3 text-sm", msg.tone === "bad" ? "border-bad/40 text-bad" : msg.tone === "ok" ? "text-ok" : "text-ink")}>
+      {msg && <div role={msg.tone === "bad" ? "alert" : "status"} className={clsx("card flex items-start gap-2 p-3 text-sm", msg.tone === "bad" ? "border-bad/40 text-bad-text" : msg.tone === "ok" ? "text-ok-text" : "text-ink")}>
         <span className="flex-1">{msg.text}</span><button type="button" className="btn-quiet !px-1.5 !py-0" aria-label="Закрыть" onClick={() => setMsg(null)}><Icon name="x" className="h-4 w-4" /></button>
       </div>}
 
@@ -308,7 +308,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle }: Editor
                 <span className="w-[92px] text-right text-xs tabular-nums text-muted" data-testid="clock">{clock(outT)} / {clock(outDur)}</span>
               </div>
               <Timeline mp={mp} map={map} t={t} duration={mp.duration} onSeek={seekSource} />
-              <p className="text-[11px] leading-snug text-muted">Звук и видео не покидают браузер. {audioState === "working" ? "Анализирую звук…" : audioState === "none" ? "У ролика нет звука, который можно прочитать." : analysis ? "Звук проанализирован локально." : ""}</p>
+              <p className="text-micro leading-snug text-muted">Звук и видео не покидают браузер. {audioState === "working" ? "Анализирую звук…" : audioState === "none" ? "У ролика нет звука, который можно прочитать." : analysis ? "Звук проанализирован локально." : ""}</p>
             </div>
           </div>
         </div>

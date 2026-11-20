@@ -59,7 +59,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
             <li key={r.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5 text-[14px]">
               <span className="w-[96px] shrink-0 text-muted tabular-nums">{fmtAt(r.at, tz)}</span>
               <Link href={`/content/posts/${r.postId}`} className="font-semibold text-ink hover:underline">{r.title}</Link>
-              <span className={clsx("min-w-0 flex-1", r.tone === "bad" ? "text-bad" : r.tone === "warn" ? "text-warn" : "text-ink-2")}>{r.message}</span>
+              <span className={clsx("min-w-0 flex-1", r.tone === "bad" ? "text-bad-text" : r.tone === "warn" ? "text-warn-text" : "text-ink-2")}>{r.message}</span>
               <span className="text-muted">{r.actor}</span>
             </li>))}</ul>
         )}
@@ -91,7 +91,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
                         <span className={clsx("h-2 w-2 rounded-full", BIZ[i.business].dot)} aria-hidden />
                         <Link href={`/content/posts/${i.id}`} className="min-w-0 flex-1 truncate font-semibold text-ink hover:underline">{i.title}</Link>
                         {i.scheduledAt && <span className="text-[13px] text-muted tabular-nums">{fmtAt(i.scheduledAt, tz)}</span>}
-                        {i.late && <span className="chip bg-warn/10 text-warn">задерживается</span>}
+                        {i.late && <span className="chip bg-warn/10 text-warn-text">задерживается</span>}
                       </div>
                       <p className="text-[14px] text-muted">{i.recoveryText}</p>
                       {i.chips.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{i.chips.map((c) => <DeliveryChip key={c.id} chip={c} canWrite={canWrite} canResolve={canResolve} />)}</div>}

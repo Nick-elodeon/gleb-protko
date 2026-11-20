@@ -65,6 +65,14 @@ export async function generateCarousel(postId: string, actor: Actor, o: { instru
       }
     }
     const [after] = await db().select({ v: schema.posts.currentVersion, status: schema.posts.status }).from(schema.posts).where(eq(schema.posts.id, postId));
+    if (r.mode === "manual" && p.origin === "photo" && p.currentVersion === 0) {
+      // «Пост из фото» without a model (no key, pause, budget): a draft from the template on the same photos instead of a task for a human.
+      if (r.aiStepTaskId) await (await import("@/lib/crm/tasks")).closeTasks([r.aiStepTaskId], actor).catch(() => undefined);
+      const { buildPhotoTemplate } = await import("../photo-post");
+      const t = await buildPhotoTemplate(postId, actor.kind === "user" ? actor.id ?? null : null);
+      await phase(postId, "manual", r.reasonText ?? (r.reason ? REFUSAL_TEXT[r.reason] : "Черновик из шаблона"));
+      return { mode: "manual", reason: r.reason, reasonText: r.reasonText, version: t.version };
+    }
     if (r.mode === "manual") {
       await db().update(schema.posts).set({ status: p.currentVersion > 0 ? "ready" : "draft", updatedAt: new Date() }).where(and(eq(schema.posts.id, postId), eq(schema.posts.status, "generating")));
       await phase(postId, "manual", r.reasonText ?? (r.reason ? REFUSAL_TEXT[r.reason] : "Задача для человека"));
@@ -75,6 +83,8 @@ export async function generateCarousel(postId: string, actor: Actor, o: { instru
     // Package C: a slide that lost its picture gets ONE more try (within the image allowance); text and layout stay.
     if ((await loadFeatureFlags())["content.editor"]) await (await import("../editor/regen")).autoRegenerate(postId, actor).catch(() => undefined);
     const [fin] = await db().select({ v: schema.posts.currentVersion }).from(schema.posts).where(eq(schema.posts.id, postId));
+    // «Пост из фото»: the first composition asks for the one `post.publish` card by itself (a revision does not: the person is in the studio).
+    if (p.origin === "photo" && !revise) await (await import("../photo-post")).finishPhotoPost(postId, actor).catch(() => undefined);
     return { mode: "ai", version: fin?.v ?? after?.v ?? 0 };
   } catch (e) {
     const msg = e instanceof UserError ? e.message : "Не удалось собрать карусель: " + ((e as Error).message || "ошибка").slice(0, 200);

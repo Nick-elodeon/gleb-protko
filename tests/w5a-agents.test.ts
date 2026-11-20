@@ -449,7 +449,7 @@ describe("measure_parser", () => {
 describe("thread_summary", () => {
   const good = { summary: "Клиентка выбирает купель, договорились на 25 €.", decisions: ["Цена 25 €"], open_questions: ["Время визита"], action_items: ["Предложить слот"] };
   it("norm: a summary on the button, nothing is created or sent", async () => {
-    await setup("polar"); await inbound("Сколько стоит купель?"); await inbound("Купель стоит 25 €", convId, "out"); await inbound("Хорошо, пусть 25 €");
+    await setup("homestory"); await inbound("Сколько стоит купель?"); await inbound("Купель стоит 25 €", convId, "out"); await inbound("Хорошо, пусть 25 €");
     const f = fixture(() => good); client.setFixtureClient(f.client);
     const r = await sm.summarizeThread(convId, act());
     expect(r.mode).toBe("ai");
@@ -459,13 +459,13 @@ describe("thread_summary", () => {
     expect(await D().select().from(S().tasks)).toHaveLength(0); expect(await sentOut()).toHaveLength(1); // only the staff message that was there
   });
   it("validator: a number that is not in the dialog → retry-less rejection → manual", async () => {
-    await setup("polar"); await inbound("Привет");
+    await setup("homestory"); await inbound("Привет");
     client.setFixtureClient(fixture(() => ({ ...good, summary: "Договорились на 77 €." })).client);
     expect((await sm.summarizeThread(convId, act())).mode).toBe("manual");
     expect(await sm.latestSummary(convId)).toBeNull();
   });
   it("not-AI client, health, no key, flag off → manual", async () => {
-    await setup("polar"); await inbound("Привет");
+    await setup("homestory"); await inbound("Привет");
     const f = fixture(() => good); client.setFixtureClient(f.client);
     await D().update(S().contacts).set({ profile: { no_ai: true } }).where(eq(S().contacts.id, contactId));
     expect(await sm.summarizeThread(convId, act())).toMatchObject({ reason: "no_ai_contact" });
@@ -473,14 +473,14 @@ describe("thread_summary", () => {
     await inbound("У меня астма");
     expect(await sm.summarizeThread(convId, act())).toMatchObject({ reason: "special_category" });
     noKey();
-    await setup("polar"); await inbound("Привет");
+    await setup("homestory"); await inbound("Привет");
     expect(await sm.summarizeThread(convId, act())).toMatchObject({ reason: "no_key" });
     await flags.setFeatureFlag("ai.thread_summary", false);
     expect(await sm.summarizeThread(convId, act())).toMatchObject({ reason: "disabled" });
     expect(f.calls.length).toBe(0);
   });
   it("rights: a master cannot ask for a summary", async () => {
-    await setup("polar"); await inbound("Привет");
+    await setup("homestory"); await inbound("Привет");
     const route = await import("@/app/api/inbox/[id]/ai/route");
     await as(master);
     expect((await route.POST(reqOf(`/api/inbox/${convId}/ai`, { action: "summary" }), ctx(convId))).status).toBe(403);
@@ -490,7 +490,7 @@ describe("thread_summary", () => {
 // ------------------------------------------------------------------------------------------------ profile_extractor
 describe("profile_extractor", () => {
   const out = { facts: [{ field: "best_time", value: "после 18:00", quote: "пишите после шести вечера" }, { field: "tone", value: "на «вы», коротко", quote: "только коротко и на вы" }] };
-  async function msgs() { await setup("polar"); await inbound("Здравствуйте! Пишите после шести вечера."); await inbound("Только коротко и на вы."); }
+  async function msgs() { await setup("homestory"); await inbound("Здравствуйте! Пишите после шести вечера."); await inbound("Только коротко и на вы."); }
 
   it("norm: chips are proposals; «Верно» writes the profile (with history), «Нет» hides it for good; review when all decided", async () => {
     await msgs();

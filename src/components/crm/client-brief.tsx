@@ -9,6 +9,8 @@ import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { ContactProfile } from "@/lib/db/schema";
 import { BIZ } from "@/lib/scope";
+import { getSession } from "@/lib/auth";
+import { seesTotals } from "@/lib/auth/can";
 import { ORDER_STAGE_LABEL, stageLabel } from "@/lib/crm/constants";
 import { fmtMoney, toCents } from "@/lib/money";
 import { dm, hm } from "@/lib/time";
@@ -26,6 +28,7 @@ export async function ClientBrief({ conversationId }: { conversationId: string }
   const [contact] = await db().select().from(schema.contacts).where(eq(schema.contacts.id, conv.contactId));
   if (!contact) return <p className="p-4 text-sm text-muted">Клиент диалога не найден.</p>;
   const now = new Date();
+  const totals = seesTotals(await getSession());
   const [deals, orders, upcoming, attended, tasks] = await Promise.all([
     db().select().from(schema.deals).where(and(eq(schema.deals.contactId, contact.id), eq(schema.deals.status, "open"))).orderBy(desc(schema.deals.createdAt)).limit(5),
     db().select().from(schema.orders).where(eq(schema.orders.contactId, contact.id)).orderBy(desc(schema.orders.createdAt)).limit(10),
@@ -53,7 +56,7 @@ export async function ClientBrief({ conversationId }: { conversationId: string }
           <Avatar name={contact.name} size={44} />
           <div className="min-w-0">
             <Link href={`/crm/contacts/${contact.id}`} className="block font-semibold hover:text-primary max-sm:whitespace-normal sm:truncate">{contact.name || "Без имени"}</Link>
-            <div className="text-xs text-muted">клиент с {dm(contact.createdAt)} · <span className="uppercase">{contact.language}</span></div>
+            <div className="text-xs text-muted">клиент с {dm(contact.createdAt)} · <span>{contact.language.toUpperCase()}</span></div>
           </div>
         </div>
         <dl className="mt-3 space-y-1 text-sm">
@@ -66,11 +69,11 @@ export async function ClientBrief({ conversationId }: { conversationId: string }
 
       <div className="space-y-4 p-4 text-sm">
         <section aria-label="Сводка" className="grid grid-cols-2 gap-2">
-          <div className="rounded-lg bg-surface-sunken p-2"><div className="text-xs text-muted">Всего оплачено</div><div className="font-semibold"><Money value={contact.ltv} /></div></div>
+          {totals && <div className="rounded-lg bg-surface-sunken p-2"><div className="text-xs text-muted">Всего оплачено</div><div className="font-semibold"><Money value={contact.ltv} /></div></div>}
           <div className={clsx("rounded-lg p-2", debt > 0 ? "bg-warn/10" : "bg-surface-sunken")}><div className="text-xs text-muted">Долг</div><div className={clsx("font-semibold", debt > 0 && "text-warn-text")}>{fmtMoney(debt)}</div></div>
         </section>
         <section aria-label="Что дальше" className="rounded-lg border border-primary/25 bg-primary/[0.04] p-2.5">
-          <div className="text-label font-semibold uppercase tracking-wide text-muted">Что дальше</div>
+          <div className="text-label font-semibold text-muted">Что дальше</div>
           <p className="mt-0.5 font-medium">{step.situation}</p>
           {step.key === "remind_debt" && debtOrders[0] && <Link href={`/orders/${debtOrders[0].id}?tab=payment`} className="mt-1 inline-block font-semibold text-primary">Заказ №{debtOrders[0].number} →</Link>}
           {step.key === "book_next" || step.key === "winback" ? <Link href={`/bookings/new?contact=${contact.id}`} className="mt-1 inline-block font-semibold text-primary">Записать →</Link> : null}
@@ -87,8 +90,8 @@ export async function ClientBrief({ conversationId }: { conversationId: string }
           <h3 className="mb-1.5 text-xs font-medium text-muted">Создать для этого клиента</h3>
           <ContextActions contactId={contact.id} business={conv.business} businesses={contact.businesses} contactName={contact.name} />
           <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-            {(conv.business === "polar" || contact.businesses.includes("polar")) && <Link href={`/bookings/new?contact=${contact.id}`} className="btn-ghost min-h-[44px] px-2 py-1.5 text-[13px]"><Icon name="calendar" className="h-4 w-4" />Запись</Link>}
-            {(conv.business === "homestory" || contact.businesses.includes("homestory")) && conv.business !== "homestory" && <Link href={`/orders/new?contact=${contact.id}`} className="btn-ghost min-h-[44px] px-2 py-1.5 text-[13px]"><Icon name="order" className="h-4 w-4" />Замер</Link>}
+            {(conv.business === "polar" || contact.businesses.includes("polar")) && <Link href={`/bookings/new?contact=${contact.id}`} className="btn-ghost min-h-[44px] px-2 py-1.5 text-small"><Icon name="calendar" className="h-4 w-4" />Запись</Link>}
+            {(conv.business === "homestory" || contact.businesses.includes("homestory")) && conv.business !== "homestory" && <Link href={`/orders/new?contact=${contact.id}`} className="btn-ghost min-h-[44px] px-2 py-1.5 text-small"><Icon name="order" className="h-4 w-4" />Замер</Link>}
           </div>
         </section>
 

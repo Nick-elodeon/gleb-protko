@@ -33,9 +33,9 @@ export const POST = route(async (req: Request) => {
   const s = await requireSession("viewer");
   assertCan(s, "user.manage", {}, "Добавлять людей может только владелец.");
   const b = await parseBody(req, Body);
-  // Роль «Владелец», права-флаги и лимит утверждения при создании — те же доступы, что и смена роли: под кодом.
+  // Роль «Владелец», права-флаги и лимит утверждения при создании — те же доступы, что и смена роли (кто включил 2FA, подтверждает кодом).
   const grants = b.role !== undefined || b.job === "owner" || (b.flags && Object.values(b.flags).some(Boolean)) || (b.approveLimitEur != null && b.approveLimitEur > 0);
-  if (grants) await requireStepUp(s, { code: b.code, require2fa: true });
+  if (grants) await requireStepUp(s, { code: b.code });
   const { user, tempPassword, invite } = await createUser({
     name: b.name, job: b.job, businesses: b.businesses, role: b.role, email: b.email || null, flags: b.flags,
     approveLimitCents: b.approveLimitEur == null ? null : Math.round(b.approveLimitEur * 100),

@@ -229,3 +229,11 @@ export function scopeQuery(session: Session, type: "task" | "order"): SQL | unde
 export function seesMoney(session: Pick<Session, "role"> | null | undefined): boolean {
   return !!session && session.role !== "staff";
 }
+
+/**
+ * Totals of money across many clients, deals or visits (a client's lifetime sum, the sum of a pipeline, a week's takings): only for those who
+ * see finance (owner, a manager or viewer with the finance flag). A manager still sees the amount of the order or deal he works with.
+ */
+export function seesTotals(session: CanSession | null | undefined): boolean {
+  return !!session && can(session, "finance.read");
+}

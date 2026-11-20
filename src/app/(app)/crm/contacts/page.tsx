@@ -2,6 +2,8 @@ import Link from "next/link";
 import { and, asc, desc, eq, or, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getScope, scopeBiz } from "@/lib/scope";
+import { getSession } from "@/lib/auth";
+import { seesTotals } from "@/lib/auth/can";
 import { CHANNEL_LABEL } from "@/lib/crm/constants";
 import { foldLike, digitsOnly } from "@/lib/crm/search";
 import { ago } from "@/lib/time";
@@ -20,9 +22,10 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const scope = await getScope();
   const biz = scopeBiz(scope);
+  const totals = seesTotals(await getSession());
   const c = schema.contacts;
   const q = sp.q?.trim() ?? "";
-  const sort = (sp.sort && sp.sort in SORTS ? sp.sort : "activity") as keyof typeof SORTS;
+  const sort = (sp.sort && sp.sort in SORTS && (totals || sp.sort !== "ltv") ? sp.sort : "activity") as keyof typeof SORTS;
   const page = Math.max(1, Number(sp.page) || 1);
   const conds = [sql`${c.businesses} ?| string_to_array(${biz.join(",")}, ',')`];
   if (q) {
@@ -54,7 +57,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
       {sp.new && <NewContactForm defaultBiz={scope === "all" ? null : scope} />}
       <form className="mb-4 flex flex-wrap gap-2" role="search">
         <input name="q" defaultValue={sp.q} aria-label="Поиск по контактам" className="input min-w-0 flex-1 basis-56 sm:max-w-sm" placeholder="Имя, телефон, почта или @instagram" />
-        <select name="sort" defaultValue={sort} aria-label="Сортировка" className="input w-auto">{Object.entries(SORTS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <select name="sort" defaultValue={sort} aria-label="Сортировка" className="input w-auto">{Object.entries(SORTS).filter(([k]) => totals || k !== "ltv").map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         <select name="src" defaultValue={src ?? ""} aria-label="Откуда пришёл" className="input w-auto"><option value="">Любой источник</option>{SOURCE_KEYS.map((k) => <option key={k} value={k}>{CHANNEL_LABEL[k]}</option>)}</select>
         {sp.tag && <input type="hidden" name="tag" value={sp.tag} />}
         <button className="btn-ghost min-h-[44px]">Найти</button>
@@ -76,16 +79,16 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
                     <span className="flex items-center gap-1.5 text-sm font-semibold"><span className="truncate">{r.name || "Без имени"}</span>{r.businesses.map((b) => <BizDot key={b} biz={b} />)}</span>
                     <span className="num block truncate text-xs text-muted">{r.phone ?? r.email ?? (r.igUsername ? `@${r.igUsername}` : "нет контактов")}</span>
                   </span>
-                  <span className="shrink-0 text-right text-xs text-muted">{Number(r.ltv) > 0 && <Money value={r.ltv} className="block font-semibold text-ink" />}{ago(r.lastActivityAt)}</span>
+                  <span className="shrink-0 text-right text-xs text-muted">{totals && Number(r.ltv) > 0 && <Money value={r.ltv} className="block font-semibold text-ink" />}{ago(r.lastActivityAt)}</span>
                 </Link>
               </li>
             ))}
           </ul>
           <div className="card hidden overflow-x-auto md:block">
             <table className="w-full min-w-[760px] text-sm">
-              <thead><tr className="border-b border-line text-left text-[13px] text-muted">
+              <thead><tr className="border-b border-line text-left text-small text-muted">
                 <th className="px-4 py-2.5 font-medium">Клиент</th><th className="px-4 py-2.5 font-medium">Контакты</th><th className="px-4 py-2.5 font-medium">Источник</th>
-                <th className="px-4 py-2.5 font-medium">Теги</th><th className="px-4 py-2.5 text-right font-medium">Визиты / сумма</th><th className="px-4 py-2.5 text-right font-medium">Активность</th>
+                <th className="px-4 py-2.5 font-medium">Теги</th><th className="px-4 py-2.5 text-right font-medium">{totals ? "Визиты / сумма" : "Визиты"}</th><th className="px-4 py-2.5 text-right font-medium">Активность</th>
               </tr></thead>
               <tbody className="divide-y divide-line">
                 {rows.map((r) => (
@@ -96,7 +99,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
                     <td className="px-4 py-2.5 text-muted">{r.phone ? <ContactLink kind="tel" value={r.phone} icon={false} className="min-h-0 text-muted" /> : <span className="num">{r.email ?? (r.igUsername ? `@${r.igUsername}` : "—")}</span>}</td>
                     <td className="px-4 py-2.5 text-muted">{r.source ? CHANNEL_LABEL[r.source] : "—"}</td>
                     <td className="px-4 py-2.5"><div className="flex flex-wrap gap-1">{r.tags.slice(0, 3).map((t) => <Link key={t} href={href({ tag: t, page: undefined })}><Pill>{t}</Pill></Link>)}</div></td>
-                    <td className="px-4 py-2.5 text-right">{r.visits > 0 && <span className="num mr-2 text-muted">{r.visits} виз.</span>}{Number(r.ltv) > 0 && <Money value={r.ltv} className="font-semibold" />}</td>
+                    <td className="px-4 py-2.5 text-right">{r.visits > 0 && <span className="num mr-2 text-muted">{r.visits} виз.</span>}{totals && Number(r.ltv) > 0 && <Money value={r.ltv} className="font-semibold" />}</td>
                     <td className="num px-4 py-2.5 text-right text-muted">{ago(r.lastActivityAt)}</td>
                   </tr>
                 ))}

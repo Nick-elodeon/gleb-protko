@@ -6,9 +6,9 @@ import { StatusBadge } from "@/components/ui/status-badge";
  * /settings для владельца при `ui.owner_v2` (03-spec §10.2 П9): карточки «Подключено ✓ / Подключить».
  * Здесь НЕТ имён переменных окружения, адресов вебхуков и слотов: они в свёрнутом «Для настройщика» (`TechPanel`, только исполнителю).
  */
-export type ConnKey = "ai" | "telegram" | "instagram" | "meta_ads" | "google_ads" | "altegio" | "email" | "twofa";
+export type ConnKey = "ai" | "telegram" | "instagram" | "meta_ads" | "google_ads" | "altegio" | "email";
 export type ConnInput = {
-  ai: boolean; telegram: boolean; metaAds: boolean; googleAds: boolean; altegio: boolean; email: boolean; twoFa: boolean;
+  ai: boolean; telegram: boolean; metaAds: boolean; googleAds: boolean; altegio: boolean; email: boolean;
   instagram: { connected: boolean; handle?: string | null; until?: string | null };
 };
 export type ConnectionCard = {

@@ -12,12 +12,14 @@ import { TwoFactorSettings } from "@/components/security/two-factor";
 
 export const dynamic = "force-dynamic";
 
-/** Профиль (SPEC §3.19, 1C.3 + 1C.6, 4-0): имя, язык, «Привязать Telegram», режим уведомлений, тихие часы, пароль, 2FA владельца. */
+/** Профиль (SPEC §3.19, 1C.3 + 1C.6, 4-0): имя, язык, «Привязать Telegram», режим уведомлений, тихие часы, пароль. */
 export default async function Profile() {
   const s = await getSession();
   if (!s) redirect("/login");
   const [u] = await db().select().from(schema.users).where(eq(schema.users.id, s.userId));
-  const tf = s.role === "owner" ? await twoFactorState(s.userId) : null;
+  // Решение владельца 20.11: двухфакторный вход не предлагаем и не требуем. Раздел виден только тому, кто включил его раньше (чтобы мог выключить).
+  const tf0 = s.role === "owner" ? await twoFactorState(s.userId) : null;
+  const tf = tf0?.enabled ? tf0 : null;
   return (
     <div className="page-form space-y-6">
       <PageHeader title="Профиль" back={{ href: "/settings", label: "Настройки" }} sub={u.email} />

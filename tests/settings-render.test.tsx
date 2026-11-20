@@ -1,6 +1,7 @@
 /** П9: /settings владельца при ui.owner_v2 — карточки без имён переменных и адресов вебхуков (03-spec §10.2). */
 import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh: () => {} }), usePathname: () => "/settings", useSearchParams: () => new URLSearchParams() }));
@@ -8,8 +9,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh:
 import { ConnectionCards, TechPanel, connectionCards, type ConnInput } from "@/components/settings/connections";
 import { isExecutorEmail, parseExecutors } from "@/lib/crm/executor";
 
-const NONE: ConnInput = { ai: false, telegram: false, metaAds: false, googleAds: false, altegio: false, email: false, twoFa: false, instagram: { connected: false } };
-const ALL: ConnInput = { ai: true, telegram: true, metaAds: true, googleAds: true, altegio: true, email: true, twoFa: true, instagram: { connected: true, handle: "polar.riga", until: "20.01.2027" } };
+const NONE: ConnInput = { ai: false, telegram: false, metaAds: false, googleAds: false, altegio: false, email: false, instagram: { connected: false } };
+const ALL: ConnInput = { ai: true, telegram: true, metaAds: true, googleAds: true, altegio: true, email: true, instagram: { connected: true, handle: "polar.riga", until: "20.01.2027" } };
 const SHOUT = /[A-Z_]{6,}/;
 
 describe("карточки подключений владельца", () => {
@@ -69,5 +70,34 @@ describe("«Для настройщика»", () => {
     expect(isExecutorEmail("NIKOLAI@example.com", ["nikolai@example.com"])).toBe(true);
     expect(isExecutorEmail("gleb@example.com", ["nikolai@example.com"])).toBe(false);
     expect(isExecutorEmail(null, ["a@b.c"])).toBe(false);
+  });
+});
+
+describe("П9 W2: деньги и исполнитель в настройках", () => {
+  it("НДС с рекламы: по умолчанию «не возвращается», объяснение словами, без имени настройки", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { MoneyForm } = await import("@/components/settings/money-form");
+    const off = renderToStaticMarkup(createElement(MoneyForm, { vatRefundable: false, canEdit: true }));
+    expect(off).toContain("НДС с рекламы нам возвращается");
+    expect(off).toContain("Сейчас считаем, что не возвращается");
+    expect(off).not.toContain("checked");
+    expect(off).not.toMatch(/ads_vat_refundable|finance\./);
+    const on = renderToStaticMarkup(createElement(MoneyForm, { vatRefundable: true, canEdit: true }));
+    expect(on).toContain("Прибыль считаем с рекламой без НДС");
+    expect(renderToStaticMarkup(createElement(MoneyForm, { vatRefundable: false, canEdit: false }))).toContain("Менять может только владелец");
+  });
+  it("исполнитель: выбор человека, подсказка и пустое состояние; про 2FA ни слова", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { ExecutorPicker } = await import("@/app/(app)/settings/team/_components/executor-picker");
+    const withOpts = renderToStaticMarkup(createElement(ExecutorPicker, { options: [{ id: "u1", name: "Николай", email: "n@t.l" }], current: "u1" }));
+    expect(withOpts).toContain("Исполнитель"); expect(withOpts).toContain("Николай"); expect(withOpts).toContain("Никому");
+    const none = renderToStaticMarkup(createElement(ExecutorPicker, { options: [], current: null }));
+    expect(none).toContain("Нужен человек с ролью владельца");
+    expect(withOpts + none).not.toMatch(/2FA|двухфактор|код из приложения/i);
+  });
+  it("в карточках настроек и в ролях нет требований 2FA", () => {
+    const cards = connectionCards(ALL).concat(connectionCards(NONE)).map((c) => `${c.title} ${c.text} ${c.cta?.label ?? ""}`).join(" ");
+    expect(cards).not.toMatch(/2FA|двухфактор/i);
+    expect(connectionCards(ALL).map((c) => c.key)).not.toContain("twofa");
   });
 });

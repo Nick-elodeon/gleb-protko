@@ -8,10 +8,10 @@ import { getBrand } from "@/lib/posts";
 import { getSession } from "@/lib/auth";
 import { getSetting } from "@/lib/settings";
 import { RulesForm } from "@/components/settings/rules-form";
+import { MoneyForm } from "@/components/settings/money-form";
 import { ConnectionCards, TechPanel, connectionCards } from "@/components/settings/connections";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { isExecutor } from "@/lib/crm/executor";
-import { twoFactorEnabled } from "@/lib/auth/totp";
 import { BrandForm, InstagramForm, TelegramWebhook, PasswordForm } from "./forms";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +27,7 @@ export default async function Settings() {
   const owner = session?.role === "owner";
   // `ui.owner_v2` (03-spec §10.2 П9): карточки «Подключено ✓ / Подключить»; имена переменных, адреса и формы токенов — в «Для настройщика».
   const v2 = (await loadFeatureFlags())["ui.owner_v2"] === true;
+  const vatRefundable = (await getSetting("finance.ads_vat_refundable")) === true;
 
   const rows: [string, boolean, string][] = [
     ["AI-тексты (Claude)", await aiReady(), "ключ вводится в «Автопилот» → «ИИ и бюджет» или ANTHROPIC_API_KEY"],
@@ -44,7 +45,7 @@ export default async function Settings() {
   ];
   const app = env().APP_URL.replace(/\/$/, "");
   const hooks: [string, string][] = [
-    ["Meta: WhatsApp, Instagram Direct, лид-формы", `${app}/api/webhooks/meta`],
+    ["Meta: WhatsApp, Instagram Direct, формы заявок", `${app}/api/webhooks/meta`],
     ["Telegram-бот Polar", `${app}/api/webhooks/tg-polar`],
     ["Telegram-бот HomeStory", `${app}/api/webhooks/tg-homestory`],
     ["Входящая почта (Postmark)", `${app}/api/webhooks/email?key=WEBHOOK_KEY`],
@@ -52,9 +53,8 @@ export default async function Settings() {
   ];
 
   if (v2) {
-    const [adAcc, twoFa, executor] = await Promise.all([
+    const [adAcc, executor] = await Promise.all([
       db().select({ platform: schema.adAccounts.platform }).from(schema.adAccounts).where(and(eq(schema.adAccounts.status, "active"), eq(schema.adAccounts.syncEnabled, true))),
-      session ? twoFactorEnabled(session.userId) : false,
       isExecutor(session),
     ]);
     // Instagram/Facebook подключаются по бизнесам (social_connections); старый одиночный ig_account и env — запасной путь.
@@ -63,7 +63,7 @@ export default async function Settings() {
     const igHandles = social.filter((x) => x.channel === "instagram" && x.username).map((x) => x.username as string);
     const cards = connectionCards({
       ai: rows[0][1], telegram: st.telegram, metaAds: st.metaAds || adAcc.some((a) => a.platform === "meta"), googleAds: adAcc.some((a) => a.platform === "google"),
-      altegio: st.altegio, email: st.email, twoFa,
+      altegio: st.altegio, email: st.email,
       instagram: { connected: social.length > 0 || Boolean(ig) || st.instagram, handle: igHandles.length ? igHandles.join(", @") : ig ? ig.username ?? ig.igUserId : null, until: ig?.tokenExpiresAt ? formatInTimeZone(ig.tokenExpiresAt, tz, "dd.MM.yyyy") : null },
     });
     return (
@@ -77,11 +77,12 @@ export default async function Settings() {
           <Link href="/settings/team" className="card block p-4"><span className="font-semibold">Команда</span><span className="block text-small text-muted">Кто чем занимается и что видит.</span></Link>
           <Link href="/settings/data" className="card block p-4"><span className="font-semibold">Данные</span><span className="block text-small text-muted">Импорт клиентов и выгрузки.</span></Link>
         </section>
+        {owner && <MoneyForm vatRefundable={vatRefundable} canEdit />}
         {owner && (
           <details className="card px-4 py-3">
             <summary className="min-h-[44px] cursor-pointer py-2 font-semibold">Бренд-кит: тон, цвета, время публикаций</summary>
             <div className="space-y-3 pt-2">
-              <p className="text-sm text-muted">Тон, запреты и призывы попадают в каждый запрос к ИИ. Цвета идут в шаблоны сторис и постов. Время публикаций задаёт календарь.</p>
+              <p className="text-sm text-muted">Тон и запреты попадают в каждый запрос к ИИ. Цвета идут в шаблоны постов.</p>
               <h3 className="text-sm font-semibold">Polar Recovery Club</h3>
               <BrandForm business="polar" brand={{ name: brand.name, handle: brand.handle, bookingUrl: brand.bookingUrl, address: brand.address, tone: brand.tone, forbiddenClaims: brand.forbiddenClaims, colors: brand.colors, ctas: brand.ctas, hashtags: brand.hashtags, defaultLanguages: brand.defaultLanguages, postingSlots: brand.postingSlots, logoAssetId: brand.logoAssetId }} />
               <h3 className="pt-2 text-sm font-semibold">HomeStory</h3>
@@ -91,7 +92,7 @@ export default async function Settings() {
         )}
         <section id="rules" className="space-y-3">
           <h2 className="h2">Автоматические задачи</h2>
-          <p className="text-sm text-muted">Система сама создаёт задачи при событиях: новая заявка, замер, КП, неявка, долг. Здесь можно включить правило, поменять срок и текст.</p>
+          <p className="text-sm text-muted">Задачи создаются сами: заявка, замер, КП, неявка, долг. Срок и текст можно менять.</p>
           <RulesForm initial={await getSetting("rules")} canEdit={owner} />
         </section>
         <section className="space-y-3">
@@ -100,7 +101,7 @@ export default async function Settings() {
         </section>
         {executor && (
           <TechPanel rows={rows.map(([name, ok, hint]) => ({ name, ok, hint }))} hooks={hooks.map(([name, url]) => ({ name, url }))}>
-            <p className="text-muted">Для Telegram передайте ключ из WEBHOOK_KEY как secret_token при setWebhook. Meta проверяет адрес ключом META_WEBHOOK_VERIFY_TOKEN, подпись сверяется с META_APP_SECRET.</p>
+            {/* lint-copy-off */}<p className="text-muted">Для Telegram передайте ключ из WEBHOOK_KEY как secret_token при setWebhook. Meta проверяет адрес ключом META_WEBHOOK_VERIFY_TOKEN, подпись сверяется с META_APP_SECRET.</p>{/* lint-copy-on */}
             <div className="grid gap-3 lg:grid-cols-2"><InstagramForm /><TelegramWebhook appUrl={env().APP_URL} /></div>
             <div>
               <h3 className="mb-2 font-semibold">Журнал ошибок</h3>
@@ -137,8 +138,8 @@ export default async function Settings() {
         </div>
         <details className="card px-4 py-3 text-sm">
           <summary className="cursor-pointer font-semibold">Адреса для подключения каналов (для настройщика)</summary>
-          <dl className="mt-3 space-y-2">{hooks.map(([k, v]) => <div key={k}><dt className="text-muted">{k}</dt><dd className="font-mono text-[13px] break-all">{v}</dd></div>)}</dl>
-          <p className="mt-3 text-muted">Для настройщика: адреса и ключи проверки лежат на сервере. Владельцу вводить ничего не нужно.</p>
+          <dl className="mt-3 space-y-2">{hooks.map(([k, v]) => <div key={k}><dt className="text-muted">{k}</dt><dd className="font-mono text-small break-all">{v}</dd></div>)}</dl>
+          <p className="mt-3 text-muted">Адреса и ключи лежат на сервере. Владельцу вводить ничего не нужно.</p>
         </details>
         {owner && (
           <div className="grid gap-3 lg:grid-cols-2">
@@ -151,7 +152,7 @@ export default async function Settings() {
       {owner && (
         <section className="space-y-3">
           <h2 className="h2">Бренд-кит</h2>
-          <p className="text-sm text-muted">Тон, запреты и призывы попадают в каждый запрос к AI. Цвета — в шаблоны сторис и постов. Слоты — в календарь и кнопку «в ближайший слот».</p>
+          <p className="text-sm text-muted">Тон и запреты попадают в каждый запрос к ИИ. Цвета идут в шаблоны постов.</p>
           <h3 className="text-sm font-semibold">Polar Recovery Club</h3>
           <BrandForm business="polar" brand={{
             name: brand.name, handle: brand.handle, bookingUrl: brand.bookingUrl, address: brand.address, tone: brand.tone, forbiddenClaims: brand.forbiddenClaims,
@@ -165,9 +166,11 @@ export default async function Settings() {
         </section>
       )}
 
+      {owner && <MoneyForm vatRefundable={vatRefundable} canEdit />}
+
       <section id="rules" className="space-y-3">
         <h2 className="h2">Автоматические задачи</h2>
-        <p className="text-sm text-muted">Система сама создаёт задачи при событиях: новая заявка, замер, КП, неявка, долг. Здесь можно включить правило, поменять срок и текст. Команда и импорт: <a href="/settings/team" className="font-semibold text-primary">Команда</a>, <a href="/settings/data" className="font-semibold text-primary">Данные</a>.</p>
+        <p className="text-sm text-muted">Задачи создаются сами: заявка, замер, КП, неявка, долг. Команда и импорт: <a href="/settings/team" className="font-semibold text-primary">Команда</a>, <a href="/settings/data" className="font-semibold text-primary">Данные</a>.</p>
         <RulesForm initial={await getSetting("rules")} canEdit={owner} />
       </section>
 

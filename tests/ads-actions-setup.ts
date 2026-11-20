@@ -64,14 +64,21 @@ export async function setupActions(o: { mode?: "off" | "test" | "live"; isTest?:
   }
   const ins = await db().insert(schema.adsObjects).values(rows).returning();
   const id = (ext: string) => ins.find((r) => r.externalId === ext)!.id;
-  if (o.flags !== false) {
-    const { setFeatureFlag } = await import("@/lib/auth/flags");
-    await setFeatureFlag("ads.actions", true);
-  }
   if (o.ceilingCents !== null) {
     await db().insert(schema.marketingTargets).values({ business: "polar", metric: "budget", monthlyBudgetCents: 100_000, dailyCapCents: o.ceilingCents ?? 10_000, validFrom: "2026-01-01" });
     // П7 (S5): включить изменения в рекламе можно только при заданных потолках у обоих бизнесов
     await db().insert(schema.marketingTargets).values({ business: "homestory", metric: "budget", monthlyBudgetCents: 100_000, dailyCapCents: o.ceilingCents ?? 10_000, validFrom: "2026-01-01" });
   }
+  // П9: setFeatureFlag now refuses ads.actions without ceilings (S5); tests that need the flag without them write it directly
+  if (o.flags !== false) await forceFlag("ads.actions", true);
   return { server, id };
+}
+
+/** Test helper: write a feature flag without the ceilings check of `setFeatureFlag` (for tests that need the flag on without ceilings). */
+export async function forceFlag(key: string, on: boolean): Promise<void> {
+  const { db } = await import("@/lib/db");
+  await db().execute(sql`
+    insert into settings (key, business, value, updated_at) values ('features', null, ${JSON.stringify({ [key]: on })}::jsonb, now())
+    on conflict (key, (coalesce(business, ''))) do update set value = settings.value || excluded.value, updated_at = now()`);
+  (await import("@/lib/auth/flags")).clearFeatureFlagCache();
 }

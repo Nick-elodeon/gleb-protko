@@ -3,6 +3,8 @@ import clsx from "clsx";
 import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getScope } from "@/lib/scope";
+import { getSession } from "@/lib/auth";
+import { seesTotals } from "@/lib/auth/can";
 import { integrationStatus } from "@/lib/env";
 import { ymd, ago, dm, addRigaDays } from "@/lib/time";
 import { fmt } from "@/lib/format";
@@ -22,6 +24,7 @@ export const dynamic = "force-dynamic";
 export default async function Bookings({ searchParams }: { searchParams: Promise<{ d?: string; booking?: string }> }) {
   const sp = await searchParams;
   const scope = await getScope();
+  const totals = seesTotals(await getSession());
   if (scope === "homestory") return (
     <div className="mx-auto max-w-xl py-16 text-center"><h1 className="h1">Записи есть только в Polar</h1><p className="sub mt-2">Переключите направление на Polar или «Все».</p></div>
   );
@@ -77,7 +80,7 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
             <span className="ml-auto text-sm text-muted">{active} {active === 1 ? "запись" : "записей"}</span>
           </div>
           {cards.length === 0 ? (
-            <Empty title="Записей нет" text="На этот день никого не записано." action={<div className="flex flex-wrap justify-center gap-2"><NewBookingButton formProps={formProps} day={day} label="Записать" /><Link href="/campaigns/new?preset=winback" className="btn-ghost">Написать тем, кто давно не был</Link></div>} />
+            <Empty title="Записей нет" text="На этот день никого не записано." action={<div className="flex flex-wrap justify-center gap-2"><NewBookingButton formProps={formProps} day={day} label="Записать" /><Link href="/campaigns/new?preset=winback" className="btn-ghost">Написать давним гостям</Link></div>} />
           ) : (
             <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 250px), 1fr))" }}>
               {columns.map((col) => {
@@ -103,7 +106,7 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
               <div className="p-4"><div className="num text-2xl font-bold">{week.visits}</div><div className="text-xs text-muted">визитов</div></div>
               <div className="p-4"><div className="num text-2xl font-bold">{week.first}</div><div className="text-xs text-muted">новых гостей</div></div>
               <div className="p-4"><div className={clsx("num text-2xl font-bold", week.noShow > 0 && "text-bad-text")}>{week.noShow}</div><div className="text-xs text-muted">не пришли</div></div>
-              <div className="p-4"><div className="text-2xl font-bold"><Money value={week.sumCents / 100} /></div><div className="text-xs text-muted">оплачено</div></div>
+              {totals && <div className="p-4"><div className="text-2xl font-bold"><Money value={week.sumCents / 100} /></div><div className="text-xs text-muted">оплачено</div></div>}
             </div>
           </section>
           <section>
@@ -116,7 +119,7 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
                   const p = d.capacity ? Math.min(100, Math.round((d.booked / d.capacity) * 100)) : 0;
                   return (<Link key={d.day} href={`?d=${d.day}`} className="text-center" title={`${d.day.split("-").reverse().join(".")}: ${d.booked} из ${d.capacity} ч`}>
                     <div className="flex h-12 items-end rounded bg-stone-2"><div className="w-full rounded bg-polar" style={{ height: `${Math.max(p, d.booked ? 8 : 0)}%` }} /></div>
-                    <div className="mt-1 text-[10px] text-muted">{fmt(new Date(`${d.day}T12:00:00Z`), "EEEEEE")}</div></Link>);
+                    <div className="mt-1 text-micro text-muted">{fmt(new Date(`${d.day}T12:00:00Z`), "EEEEEE")}</div></Link>);
                 })}
               </div>
             </div>

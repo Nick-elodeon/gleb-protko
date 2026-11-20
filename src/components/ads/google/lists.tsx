@@ -21,7 +21,7 @@ export function GoogleNegatives({ d }: { d: NegativesScreen }) {
             <li key={n.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2 text-sm">
               <span className="min-w-0 flex-1 basis-32 break-words font-semibold">{n.text}</span>
               <span className="text-xs text-muted">{MT[n.matchType] ?? n.matchType} · {LEVEL[n.level] ?? n.level}{n.setName ? ` «${n.setName}»` : ""}{n.level === "shared_set" ? ` · кампаний: ${n.attached}` : ""}</span>
-              <span className={clsx("chip text-xs", n.status === "applied" ? "bg-ok/10 text-ok" : "border border-line")}>{ST[n.status] ?? n.status}</span>
+              <span className={clsx("chip text-xs", n.status === "applied" ? "bg-ok/10 text-ok-text" : "border border-line")}>{ST[n.status] ?? n.status}</span>
             </li>
           ))}
         </ul>
@@ -30,7 +30,7 @@ export function GoogleNegatives({ d }: { d: NegativesScreen }) {
   );
 }
 
-const VCLS = { safe: "bg-ok/10 text-ok", disputed: "bg-warn/10 text-warn", ignore: "bg-bad/10 text-bad" } as const;
+const VCLS = { safe: "bg-ok/10 text-ok-text", disputed: "bg-warn/10 text-warn-text", ignore: "bg-bad/10 text-bad-text" } as const;
 const TYPE_RU: Record<string, string> = { KEYWORD: "Новый ключ", CAMPAIGN_BUDGET: "Бюджет кампании", TARGET_CPA_OPT_IN: "Целевая цена конверсии", TARGET_ROAS_OPT_IN: "Целевая отдача", MAXIMIZE_CONVERSIONS_OPT_IN: "Максимум конверсий", SITELINK_ASSET: "Быстрые ссылки", CALLOUT_ASSET: "Уточнения", RESPONSIVE_SEARCH_AD_IMPROVE_AD_STRENGTH: "Улучшить объявление", USE_BROAD_MATCH_KEYWORD: "Широкое соответствие", SEARCH_PARTNERS_OPT_IN: "Партнёры по поиску", DISPLAY_EXPANSION_OPT_IN: "Расширение на медийную сеть" };
 
 /** Item 9: Google's own recommendations with OUR verdict. Nothing is applied or dismissed from here. */

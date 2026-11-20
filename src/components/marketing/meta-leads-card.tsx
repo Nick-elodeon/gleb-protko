@@ -35,7 +35,7 @@ export function MetaLeadsCard({ pages }: { pages: { name: string; business: stri
       </div>
       {out?.pages && (
         <ul className="space-y-1 text-sm" role="status">
-          {out.pages.map((p) => <li key={p.page} className={p.ok ? "text-ink-2" : "text-bad"}>{p.page} ({BIZ[p.business] ?? p.business}): {p.ok ? "готово" : "ошибка"}{p.note ? ` · ${p.note}` : ""}</li>)}
+          {out.pages.map((p) => <li key={p.page} className={p.ok ? "text-ink-2" : "text-bad-text"}>{p.page} ({BIZ[p.business] ?? p.business}): {p.ok ? "готово" : "ошибка"}{p.note ? ` · ${p.note}` : ""}</li>)}
           {out.found !== undefined && <li className="text-ink-2">Форм {out.forms}, найдено заявок {out.found}, загружено {out.added}, уже были {out.skipped}{out.failed ? `, не удалось ${out.failed}` : ""}.</li>}
         </ul>
       )}

@@ -96,16 +96,16 @@ export function PoolUploader({ business, businesses, onBusiness, onUploaded, com
         <div className="text-xs text-muted">Фото (JPG, PNG, HEIC) до 50 МБ, видео (MP4, MOV) до 2 ГБ. Основной путь — Telegram-бот; здесь запасной. Бренд выберете в карточке.</div>
         <input ref={ref} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => { if (e.target.files) void run(e.target.files); e.target.value = ""; }} />
       </div>
-      {hint && <div className="text-sm text-warn" role="alert">{hint}</div>}
+      {hint && <div className="text-sm text-warn-text" role="alert">{hint}</div>}
       {rows.length > 0 && (
         <ul className="space-y-1 text-sm" aria-live="polite">
           {rows.slice(-8).map((r, i) => (
             <li key={i} className="flex items-center gap-2">
               <span className="min-w-0 flex-1 truncate">{r.name}</span>
               {r.state === "up" && <span className="font-bold text-primary">{r.pct}%</span>}
-              {r.state === "done" && <span className="text-ok">загружено</span>}
+              {r.state === "done" && <span className="text-ok-text">загружено</span>}
               {r.state === "dup" && <span className="text-muted">уже есть в материалах</span>}
-              {r.state === "err" && <span className="text-warn">{r.error}</span>}
+              {r.state === "err" && <span className="text-warn-text">{r.error}</span>}
             </li>
           ))}
         </ul>

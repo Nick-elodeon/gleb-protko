@@ -24,7 +24,7 @@ export function ActionsJournal({ rows }: { rows: JournalRow[] }) {
         <li key={r.id} className="space-y-1 p-3 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold">{KIND[r.kind] ?? r.kind}</span><span>«{r.objectName}»</span>
-            <span className={r.status === "unknown" || r.status === "failed" ? "text-bad" : "text-muted"}>{STATUS[r.status] ?? r.status}</span>
+            <span className={r.status === "unknown" || r.status === "failed" ? "text-bad-text" : "text-muted"}>{STATUS[r.status] ?? r.status}</span>
             {r.isTest && <span className="text-xs text-muted">тест</span>}
           </div>
           <div className="text-muted">{r.before} → {r.after} · {new Date(r.at).toLocaleString("ru-RU", { timeZone: "Europe/Riga" })}{r.initiator !== "user" ? ` · ${r.initiator === "system" ? "автовозврат" : r.initiator === "protect" ? "защита" : r.initiator}` : ""}</div>

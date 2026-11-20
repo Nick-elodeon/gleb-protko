@@ -8,7 +8,7 @@ export function Stats({ stats }: { stats: FeedbackStats }) {
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4 sm:gap-x-8">
         <div><dt className="label !mb-0.5">Средняя оценка</dt><dd className="num text-[26px] font-bold leading-none">{stats.avg === null ? "—" : stats.avg.toString().replace(".", ",")}<span className="text-[14px] font-normal text-muted"> из 5</span></dd></div>
         <div><dt className="label !mb-0.5">Оценок</dt><dd className="num text-[26px] font-bold leading-none">{stats.count}</dd></div>
-        <div><dt className="label !mb-0.5">Плохих (1–3)</dt><dd className={`num text-[26px] font-bold leading-none ${stats.lowShare && stats.lowShare >= 20 ? "text-bad" : ""}`}>{stats.lowShare === null ? "—" : `${stats.lowShare}%`}<span className="text-[14px] font-normal text-muted">{stats.count ? ` · ${stats.lowCount}` : ""}</span></dd></div>
+        <div><dt className="label !mb-0.5">Плохих (1–3)</dt><dd className={`num text-[26px] font-bold leading-none ${stats.lowShare && stats.lowShare >= 20 ? "text-bad-text" : ""}`}>{stats.lowShare === null ? "—" : `${stats.lowShare}%`}<span className="text-[14px] font-normal text-muted">{stats.count ? ` · ${stats.lowCount}` : ""}</span></dd></div>
         <div><dt className="label !mb-0.5">Не закрыто</dt><dd className="num text-[26px] font-bold leading-none">{stats.open}</dd></div>
       </dl>
       <ul className="space-y-1 text-[13px]" aria-label="Сколько каких оценок">

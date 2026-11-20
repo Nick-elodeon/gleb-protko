@@ -20,7 +20,7 @@ export function AccountModes({ accounts, actionsOn }: { accounts: Acc[]; actions
   return (
     <section className="card space-y-3 p-4" aria-label="Изменения в кабинетах">
       <h2 className="h2">Изменения в кабинетах</h2>
-      <p className="text-sm text-muted">{actionsOn ? "Действия включены флагом." : "Флаг «ads.actions» выключен: ни одно изменение не готовится и не отправляется."} Сначала тест (тестовый кабинет или кампания с пометкой «тест»), потом боевой режим. Каждое переключение — с кодом 2FA.</p>
+      <p className="text-sm text-muted">{actionsOn ? "Изменения в рекламе включены." : "Изменения в рекламе сейчас выключены: ничего не готовится и не отправляется. Включает владелец."} Сначала тест (тестовый кабинет или кампания с пометкой «тест»), потом боевой режим. Каждое переключение — с кодом из приложения.</p>
       <label className="block text-sm" htmlFor="acc-code">Код 2FA</label>
       <input id="acc-code" className="input min-h-[44px] w-40" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} />
       <ul className="divide-y divide-line">

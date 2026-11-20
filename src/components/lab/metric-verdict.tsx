@@ -3,7 +3,7 @@ import type { VerdictResult } from "@/lib/lab/verdict";
 
 type Tone = "ok" | "bad" | "wait" | "none";
 const TONE: Record<string, Tone> = { works: "ok", doesnt: "bad", unclear: "wait", no_data: "none" };
-const CLS: Record<Tone, string> = { ok: "bg-ok/10 text-ok", bad: "bg-bad/10 text-bad", wait: "bg-warn/10 text-warn", none: "border border-line bg-transparent text-muted" };
+const CLS: Record<Tone, string> = { ok: "bg-ok/10 text-ok-text", bad: "bg-bad/10 text-bad-text", wait: "bg-warn/10 text-warn-text", none: "border border-line bg-transparent text-muted" };
 const DOT: Record<Tone, string> = { ok: "bg-ok", bad: "bg-bad", wait: "bg-warn", none: "bg-muted/50" };
 
 /** The word of the verdict as a chip: «Работает», «Не работает», «Пока неясно», «Данные не пришли». The word is the code's. */

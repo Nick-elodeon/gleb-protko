@@ -21,7 +21,7 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
   const views = await Promise.all(biz.map((b) => creativeView(s, b, today)));
   return (
     <div className="page-wide space-y-6">
-      <MarketingHeader ms={ms} title="Креативы" sub="Что работает по тегам. Вывод только при 3+ креативах по 1 000+ показов; иначе честно «мало данных»." />
+      <MarketingHeader ms={ms} title="Объявления: что работает" sub="Вывод делаем, когда есть 3 объявления с 1000+ показов, иначе пишем «мало данных»." />
       {views.map((v) => (
         <section key={v.business} aria-label={`Креативы ${v.business}`} className="space-y-3">
           {views.length > 1 && <h2 className="h2">{v.business === "polar" ? "Polar" : "HomeStory"}</h2>}

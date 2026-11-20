@@ -58,7 +58,7 @@ export function GoogleConnectionPanel({ credential, accounts, ops, today }: { cr
         {credential && live && (
           <div className="flex flex-wrap gap-2">
             <button className="btn min-h-[44px]" disabled={pending} onClick={() => simple({ action: "check" }, "Доступ проверен")}>Проверить доступ</button>
-            <button className="btn-ghost min-h-[44px] text-bad" disabled={pending} onClick={() => { if (confirm("Отключить Google Ads? Ключ будет удалён, загруженные данные останутся.")) simple({ action: "disconnect" }, "Google Ads отключён, ключ удалён", true); }}>Отключить</button>
+            <button className="btn-ghost min-h-[44px] text-bad-text" disabled={pending} onClick={() => { if (confirm("Отключить Google Ads? Ключ будет удалён, загруженные данные останутся.")) simple({ action: "disconnect" }, "Google Ads отключён, ключ удалён", true); }}>Отключить</button>
           </div>
         )}
       </section>
@@ -141,7 +141,7 @@ function AccountCard({ a, today, secure, post, apiLive, onDone }: { a: GAccView;
       {a.choice !== "off" && (
         <div className="space-y-1.5">
           <p className="text-xs font-semibold text-muted">Загрузка данных{a.syncedAt ? ` · обновлено ${when(a.syncedAt)}` : ""}</p>
-          {a.lastError && <p className="text-xs text-bad">{a.lastError}</p>}
+          {a.lastError && <p className="text-xs text-bad-text">{a.lastError}</p>}
           {apiLive ? <button className="btn min-h-[44px]" disabled={busy} onClick={() => refresh("today")}>Обновить сейчас</button> : <p className="text-xs text-muted">Данные приходят от скрипта Google Ads или из загрузки отчёта.</p>}
         </div>
       )}

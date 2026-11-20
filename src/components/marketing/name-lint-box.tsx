@@ -18,8 +18,8 @@ export function NameLintBox() {
         <label className="sr-only" htmlFor="nl-text">Название</label>
         <input id="nl-text" className="input min-w-0 flex-1" value={text} onChange={(e) => setText(e.target.value)} placeholder="Polar | Запись | LV" maxLength={200} />
       </div>
-      {text.trim() && f.length === 0 && <p role="status" className="text-sm text-ok">Название подходит.</p>}
-      <ul role="status" className="space-y-1">{f.map((x) => <li key={`${x.code}${x.term}`} className={x.level === "block" ? "text-sm text-bad" : "text-sm text-warn"}><span className="font-semibold">{x.level === "block" ? "Нельзя" : "Проверьте"}:</span> {x.message}. {x.hint}</li>)}</ul>
+      {text.trim() && f.length === 0 && <p role="status" className="text-sm text-ok-text">Название подходит.</p>}
+      <ul role="status" className="space-y-1">{f.map((x) => <li key={`${x.code}${x.term}`} className={x.level === "block" ? "text-sm text-bad-text" : "text-sm text-warn-text"}><span className="font-semibold">{x.level === "block" ? "Нельзя" : "Проверьте"}:</span> {x.message}. {x.hint}</li>)}</ul>
     </section>
   );
 }

@@ -43,7 +43,7 @@ export function BeforeAfter({ rows, budget, notes = [], onBudgetChange }: Before
           <label htmlFor={id} className="text-sm font-semibold">Новый бюджет, € в день</label>
           <input id={id} inputMode="decimal" className="input mt-1 w-full min-h-[44px]" value={value} aria-describedby={`${id}-hint`} aria-invalid={!check.ok}
             onChange={(e) => { setValue(e.target.value); const c = Math.round(Number(e.target.value.replace(",", ".")) * 100); onBudgetChange?.(c, checkBudgetEdit(budget.currentCents, c).ok); }} />
-          <p id={`${id}-hint`} className={check.ok ? "mt-1 text-xs text-muted" : "mt-1 text-xs text-bad"} role={check.ok ? undefined : "alert"}>
+          <p id={`${id}-hint`} className={check.ok ? "mt-1 text-xs text-muted" : "mt-1 text-xs text-bad-text"} role={check.ok ? undefined : "alert"}>
             {check.ok ? `${eur(cents)} в день, ${perDayPerMonth(cents).month} в месяц. ${check.hint}` : check.hint}
           </p>
         </div>

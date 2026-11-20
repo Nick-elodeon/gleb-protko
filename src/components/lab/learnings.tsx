@@ -29,7 +29,7 @@ export function Learnings({ items, q }: { items: LearningCard[]; q: string }) {
               <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-muted">
                 {l.verdict && <VerdictChip verdict={l.verdict} word={VERDICT_LABEL[l.verdict]} />}
                 {l.business && <span className="chip bg-stone-2">{BIZ[l.business]}</span>}
-                {l.experimentId && <Link href={`/lab/${l.experimentId}`} className="text-info underline">{l.experimentCode} {l.experimentTitle}</Link>}
+                {l.experimentId && <Link href={`/lab/${l.experimentId}`} className="link">{l.experimentCode} {l.experimentTitle}</Link>}
               </div>
             </li>
           ))}

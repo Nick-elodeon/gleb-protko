@@ -26,10 +26,10 @@ export function ItemCard({ it, canDecide, showBiz }: { it: MarketingInsightItem;
     <li className="card space-y-1.5 p-3" aria-label={it.title}>
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="min-w-0 flex-1 text-sm font-semibold">{it.title}</h4>
-        {showBiz && it.business && <Pill tone="info">{it.business === "polar" ? "Polar" : "HomeStory"}</Pill>}
+        {showBiz && it.business && <Pill tone="neutral">{it.business === "polar" ? "Polar" : "HomeStory"}</Pill>}
         <Pill tone="neutral">{chLabel(it.channel)}</Pill>
         <Pill tone={PRIORITY_TONE[it.priority]}>{PRIORITY_LABEL[it.priority]} приоритет</Pill>
-        <Pill tone={it.status === "confirmed" ? "ok" : it.status === "rejected" ? "neutral" : it.status === "testing" ? "info" : "warn"}>{status}</Pill>
+        <Pill tone={it.status === "confirmed" ? "ok" : it.status === "rejected" ? "neutral" : it.status === "testing" ? "neutral" : "warn"}>{status}</Pill>
       </div>
       {isHyp && b.hypothesis && <p className="text-sm">{b.hypothesis}</p>}
       {b.why && <Field label="Почему (по цифрам)">{b.why}</Field>}

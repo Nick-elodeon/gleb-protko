@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
 const PERIODS = [7, 14, 30, 90] as const;
 const pct = (x: number | null) => (x == null ? "—" : `${Math.round(x * 100)} %`);
 const money = (c: number | null) => (c == null ? "—" : fmtMoney(c));
-const LEVEL_CLASS: Record<string, string> = { green: "text-ok", yellow: "text-warn", red: "text-bad", unknown: "text-muted" };
+const LEVEL_CLASS: Record<string, string> = { green: "text-ok-text", yellow: "text-warn-text", red: "text-bad-text", unknown: "text-muted" };
 const KIND_LABEL: Record<string, string> = { form: "Форма сайта", book: "Запрос /book", wa: "WhatsApp", ig_dm: "Instagram", tg: "Telegram", call: "Звонок", altegio: "Запись Altegio", meta_lead: "Lead Ads", manual: "Вручную" };
 
 function Three({ title, t }: { title: string; t: ThreeNumbers }) {
@@ -54,7 +54,7 @@ function FunnelBlock({ f, canMark, showChip }: { f: Funnel; canMark: boolean; sh
             </li>
           ))}
         </ol>
-        <p className="border-t border-line p-3 text-xs text-muted">Расход за период: Meta {fmtMoney(f.spend.meta)}, Google {fmtMoney(f.spend.google)}. Цена шага = расход ÷ заявки из рекламы, дошедшие до шага (по CRM). Выручка только из оплат, без суммы записей.</p>
+        <p className="border-t border-line p-3 text-xs text-muted">Расход за период: Meta {fmtMoney(f.spend.meta)}, Google {fmtMoney(f.spend.google)}. Цена шага — сколько реклама стоила на одну заявку, дошедшую до этого шага. Выручка считается только по оплатам.</p>
       </div>
       <div className="grid gap-3 md:grid-cols-3">
         <Three title="Meta" t={f.three.meta} /><Three title="Google" t={f.three.google} /><Three title="Вся реклама" t={f.three.all} />
@@ -112,7 +112,7 @@ export default async function AdsFunnelPage({ searchParams }: { searchParams: Pr
       </nav>
       {!businesses.length && <EmptyState type="first" title="Нет доступных бизнесов" text="Воронку видят владелец и менеджер своего бизнеса." />}
       {businesses.length > 0 && funnels.every((f) => f.steps[0].count === 0) && (
-        <EmptyState type="first" title="Заявок с атрибуцией пока нет" text="Заявки появятся здесь, когда подключены формы сайтов (GP Track), вебхуки Lead Ads / WhatsApp / Instagram и записи Altegio. Инструкция — «Подключения → Сайты и конверсии»." />
+        <EmptyState type="first" title="Пока нет заявок с известным источником" text="Подключите форму сайта и сообщения Meta, и здесь появится путь клиента." action={<a href="/marketing/connections" className="btn-primary">Подключить</a>} />
       )}
       {funnels.map((f) => <FunnelBlock key={f.business} f={f} canMark={can(s, "tracking.mark", { business: f.business })} showChip={funnels.length > 1} />)}
       <section className="card mb-6 p-4" aria-label="Качество трекинга">

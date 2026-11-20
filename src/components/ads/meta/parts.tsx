@@ -74,7 +74,7 @@ export function ConnectionStrip({ c, isOwner, now }: { c: ConnectionInfo; isOwne
           <span className="font-semibold">Нужен курс {f.currency}.</span> Кабинет не в евро, поэтому его расход за {f.days} дн. пока не входит в суммы. {isOwner ? link("/marketing/connections", "Загрузить курс") : "Владелец загрузит курс."}
         </p>
       ))}
-      {c.accounts.filter((a) => a.lastError).map((a) => <p key={a.externalId} className="text-xs text-bad">{a.name}: {a.lastError}</p>)}
+      {c.accounts.filter((a) => a.lastError).map((a) => <p key={a.externalId} className="text-xs text-bad-text">{a.name}: {a.lastError}</p>)}
     </div>
   );
 }

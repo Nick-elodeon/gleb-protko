@@ -14,7 +14,7 @@ export function ConsentBadge({ purpose, code, title }: { purpose: "organic" | "p
   const label = `${purpose === "organic" ? "Пост" : "Реклама"}: ${SHORT[code] ?? "нельзя"}`;
   return (
     <span title={title ?? (ok ? undefined : BLOCK_TEXT[code as GateCode])} className={clsx("inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold",
-      ok ? "bg-ok/10 text-ok" : code === "people_unknown" ? "bg-surface-sunken text-muted" : "bg-warn/10 text-warn")}>
+      ok ? "bg-ok/10 text-ok-text" : code === "people_unknown" ? "bg-surface-sunken text-muted" : "bg-warn/10 text-warn-text")}>
       {label}
     </span>
   );

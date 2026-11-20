@@ -25,7 +25,7 @@ export function ChatBox({ businesses }: { businesses: { key: string; label: stri
         <label className="block text-xs text-muted">Вопрос<textarea value={q} onChange={(e) => setQ(e.target.value)} maxLength={500} rows={2} className="input mt-0.5 block w-full" placeholder="Сколько заявок из Meta подтвердила CRM за месяц?" /></label>
         <button type="submit" className="btn-primary min-h-11" disabled={busy}>{busy ? "Считаю…" : "Спросить"}</button>
       </form>
-      {err && <p className="text-sm text-bad">{err}</p>}
+      {err && <p className="text-sm text-bad-text">{err}</p>}
       {a && <div className="space-y-1 text-sm"><p className="whitespace-pre-line">{a.text}</p>{a.mode === "template" && <p className="text-xs text-muted">Ответ без ИИ: факты из отчётов{a.why ? ` (${a.why})` : ""}.</p>}</div>}
       <p className="text-xs text-muted">Чат только читает данные вашего бизнеса и ничего не меняет в кабинетах.</p>
     </section>

@@ -72,7 +72,7 @@ describe("batches", () => {
     const col = (await cols()).find((x) => x.sourceRef?.endsWith(":mg:PAR"))!;
     expect(await D().select().from(S().materialCollectionItems).where(eq(S().materialCollectionItems.collectionId, col.id))).toHaveLength(8);
     // Бот только собирает (решение владельца 20.11): одна подсказка без кнопок формата.
-    expect(tg.sent.filter((m) => m.html.startsWith("Получил ✅"))).toHaveLength(1);
+    expect(tg.sent.filter((m) => m.text.startsWith("Получил ✅"))).toHaveLength(1);
     const [s] = await D().select().from(S().telegramSessions).where(eq(S().telegramSessions.chatId, String(CHAT)));
     expect(new Set(s.pendingAssetIds).size).toBe(s.pendingAssetIds.length);
   });

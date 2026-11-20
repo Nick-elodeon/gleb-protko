@@ -400,24 +400,17 @@ async function handlePoolCallback(q: NonNullable<TgUpdate["callback_query"]>, ch
   if (!allowed || !collectionId || !/^[0-9a-f-]{36}$/iu.test(collectionId)) return void await tgAnswer(q.id, NO_ACCESS_TEXT);
   const [own] = await db().select({ chatId: schema.materialCollections.chatId }).from(schema.materialCollections).where(eq(schema.materialCollections.id, collectionId));
   if (!own || own.chatId !== chatId) return void await tgAnswer(q.id, NO_ACCESS_TEXT);
-  const user = linked ?? (presser ? await linkedUser(presser) : null);
-  const people: Record<string, BatchPeople> = { p0: "none", p1: "present", pk: "ok" };
   const business: Record<string, "polar" | "homestory" | null> = { bp: "polar", bh: "homestory", bg: null };
+  // The batch keyboard is gone (owner: people in frame and format are decided in the panel; consent checks are removed, peopleState is "none").
+  // A people / consent button left in an old chat does nothing: it never writes a consent row.
+  if (!(code in business)) return void await tgAnswer(q.id, "Это теперь на сайте: Контент → Пул");
+  const user = linked ?? (presser ? await linkedUser(presser) : null);
   try {
-    if (code in business) {
-      const b = business[code];
-      if (b && psession && !psession.businesses.includes(b)) return void await tgAnswer(q.id, "Этот бизнес вам недоступен: попросите владельца открыть доступ");
-      if (!b && psession && psession.businesses.length < 2) return void await tgAnswer(q.id, "«Общее» выбирает сотрудник обоих бизнесов");
-      await setBatchAnswers(collectionId, { business: b }, { id: user?.id ?? null });
-    }
-    else if (code in people) await setBatchAnswers(collectionId, { people: people[code] }, { id: user?.id ?? null });
-    else return void await tgAnswer(q.id);
-    const [c] = await db().select().from(schema.materialCollections).where(eq(schema.materialCollections.id, collectionId));
-    const { batchKeyboard } = await import("./pool/collections");
-    if (q.message && c) {
-      await tgm.editKeyboard(chatId, q.message.message_id, batchKeyboard(c.id, { business: c.pendingBusiness, people: c.pendingPeople === "ok" ? "present" : c.pendingPeople, peopleOk: c.peopleOk })).catch(() => undefined);
-    }
-    await tgAnswer(q.id, code === "pk" ? "Отмечено: люди согласны (только для постов)" : "Записал");
+    const b = business[code];
+    if (b && psession && !psession.businesses.includes(b)) return void await tgAnswer(q.id, "Этот бизнес вам недоступен: попросите владельца открыть доступ");
+    if (!b && psession && psession.businesses.length < 2) return void await tgAnswer(q.id, "«Общее» выбирает сотрудник обоих бизнесов");
+    await setBatchAnswers(collectionId, { business: b }, { id: user?.id ?? null });
+    await tgAnswer(q.id, "Записал");
   } catch (e) {
     await tgAnswer(q.id, FAIL_TEXT).catch(() => undefined);
     console.error("[bot:pool]", (e as Error).message);

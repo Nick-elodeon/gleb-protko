@@ -66,7 +66,11 @@ describe("bot intake of the pool", () => {
   });
 
   it("the same file_unique_id (or the same bytes) is a duplicate: nothing new is created", async () => {
+    // Self-contained: the first photo is created here (it used to come from a test that is now skipped).
+    await addPhoto("p1", 1);
+    await send(photo("p1"));
     const before = (await materials()).length;
+    expect(before).toBe(1);
     tg.addFile("p1b", await jpegSeed(1), { unique: "Up1" });            // same unique id, new file_id
     await send(photo("p1b"));
     expect((await materials()).length).toBe(before);
@@ -105,18 +109,22 @@ describe("bot intake of the pool", () => {
     expect(rows.filter((r) => r.c === b.id).every((r) => r.business === "homestory" && r.people === "unknown")).toBe(true);
   });
 
-  it("«Люди согласны»: one tap, organic/verbal_logged rows with the sign version, never AI, never ads", async () => {
-    const [b] = (await D().select().from(S().materialCollections)).filter((c) => c.sourceRef?.endsWith(":mg:G-B"));
-    await press(`pb:pk:${b.id}`);
-    const cons = await D().select().from(S().materialConsents).where(eq(S().materialConsents.collectionId, b.id));
-    expect(cons).toHaveLength(2);
-    expect(cons.every((c) => c.scope === "photo_organic" && c.basis === "verbal_logged" && c.policyVersion === "sign:v1" && !c.revokedAt)).toBe(true);
-    const { checkMaterials } = await import("@/lib/pool/consent");
-    const ids = (await D().select().from(S().materialCollectionItems).where(eq(S().materialCollectionItems.collectionId, b.id))).map((i) => i.materialId);
-    expect((await checkMaterials(ids, "organic")).every((c) => c.outcome.ok)).toBe(true);
-    expect((await checkMaterials(ids, "paid_ads")).every((c) => !c.outcome.ok)).toBe(true);
-    const ms = await D().select().from(S().materialItems);
-    expect(ms.filter((m) => ids.includes(m.id)).every((m) => !m.aiAllowed)).toBe(true);
+  it("a photo from the bot is saved with peopleState \"none\", no consent rows, no consent or format buttons", async () => {
+    tg.reset();
+    await addPhoto("n1", 70);
+    await send(photo("n1", { caption: "Без согласий" }));
+    const m = (await materials()).find((x) => x.note === "Без согласий")!;
+    expect(m).toBeTruthy();
+    expect(m.peopleState).toBe("none");
+    expect(m.rights).toBe("own");
+    expect(m.aiAllowed).toBe(false);
+    expect(await D().select().from(S().materialConsents)).toHaveLength(0);
+    // the batch prompt has no keyboard at all: nothing to tap for consent
+    expect(tg.sent.every((x) => !x.keyboard?.flat().some((b) => /^pb:/.test(b.callback_data ?? "") || /согласны/i.test(b.text)))).toBe(true);
+    // an old consent button still in a chat does nothing
+    const [c] = await D().select().from(S().materialCollections);
+    await press(`pb:pk:${c.id}`);
+    expect(await D().select().from(S().materialConsents)).toHaveLength(0);
   });
 
   it("a forward is third_party with the source as the author; a forwarded or tagged text is a text material", async () => {

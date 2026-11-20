@@ -6,7 +6,7 @@ import { api } from "@/lib/api-client";
 import { useToast } from "@/components/ui/toast";
 import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { InfoTip } from "@/components/ui/info-tip";
-import { SOURCE_WORD, type JournalSource } from "@/lib/autopilot/journal-union";
+import { SOURCE_WORD, type JournalSource } from "@/lib/autopilot/journal-source";
 import type { ExecState } from "@/lib/contracts";
 
 export type UnionDTO = {

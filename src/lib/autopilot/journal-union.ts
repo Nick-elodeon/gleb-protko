@@ -11,8 +11,8 @@ import { execState } from "../approvals/exec-state";
 import { catalogByKey } from "./catalog";
 import { entityHref } from "./journal";
 
-export type JournalSource = "ai" | "rule" | "human";
-export const SOURCE_WORD: Record<JournalSource, string> = { ai: "ИИ", rule: "Правило", human: "Вы" };
+import type { JournalSource } from "./journal-source";
+export { SOURCE_WORD, type JournalSource } from "./journal-source";
 export type UnionOrigin = "approval" | "run" | "ads" | "ai_run";
 
 export type UnionEntry = {

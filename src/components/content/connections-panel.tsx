@@ -15,7 +15,7 @@ const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("ru-
 export function ConnectionsPanel({ items, canConnect, oauth, legacy, flash }: {
   items: ConnView[]; canConnect: boolean;
   oauth: Record<"meta" | "threads", { configured: boolean; reason: string | null }>;
-  legacy: { configured: boolean; username: string | null; expiresAt: string | null };
+  legacy: { configured: boolean; username: string | null; expiresAt: string | null; business: "polar" | "homestory" | null };
   flash: string | null;
 }) {
   const router = useRouter();
@@ -51,7 +51,19 @@ export function ConnectionsPanel({ items, canConnect, oauth, legacy, flash }: {
       <section className="card space-y-2 p-4" aria-label="Instagram по ключу сервера">
         <div className="flex flex-wrap items-center gap-2"><h2 className="text-panel font-semibold text-ink">Instagram (прежний способ)</h2>
           <StatusPill tone={legacy.configured ? "done" : "muted"}>{legacy.configured ? "Подключён" : "Не подключён"}</StatusPill></div>
-        <p className="text-[14px] text-muted">{legacy.configured ? `Аккаунт${legacy.username ? ` @${legacy.username}` : ""}${legacy.expiresAt ? `, ключ действует до ${fmt(legacy.expiresAt)}` : ""}. Публикации идут автоматически.` : "Без подключения работает ручной режим: система готовит пакет (картинки, подпись, теги), вы публикуете сами и отмечаете это в панели."}</p>
+        <p className="text-[14px] text-muted">{legacy.configured
+          ? `Аккаунт${legacy.username ? ` @${legacy.username}` : ""}${legacy.expiresAt ? `, ключ действует до ${fmt(legacy.expiresAt)}` : ""}. ${legacy.business ? `Это аккаунт ${BRAND[legacy.business]}: его посты идут автоматически, у другого бренда пакетом.` : "Чей он, не известно: посты пока готовятся пакетом, публикуете вы сами."}`
+          : "Без подключения работает ручной режим: система готовит пакет (картинки, подпись, теги), вы публикуете сами и отмечаете это в панели."}</p>
+        {legacy.configured && !legacy.business && canConnect && (
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Чей это аккаунт">
+            <span className="text-small text-muted">Чей это аккаунт?</span>
+            {(["polar", "homestory"] as const).map((b) => <button key={b} type="button" disabled={pending} className="btn-ghost min-h-11" onClick={() => start(async () => {
+              const r = await fetch("/api/content/connections/legacy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ business: b }) });
+              const j = await r.json().catch(() => ({}));
+              if (r.ok) { toast.ok(j.message ?? "Готово"); router.refresh(); } else toast.show({ text: j.error ?? "Не получилось", tone: "bad" });
+            })}>{BRAND[b]}</button>)}
+          </div>
+        )}
       </section>
 
       {canConnect && (

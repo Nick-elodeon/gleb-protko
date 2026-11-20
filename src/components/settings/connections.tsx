@@ -9,13 +9,20 @@ import { StatusBadge } from "@/components/ui/status-badge";
 export type ConnKey = "ai" | "telegram" | "instagram" | "meta_ads" | "google_ads" | "altegio" | "email";
 export type ConnInput = {
   ai: boolean; telegram: boolean; metaAds: boolean; googleAds: boolean; altegio: boolean; email: boolean;
-  instagram: { connected: boolean; handle?: string | null; until?: string | null };
+  instagram: { connected: boolean; handle?: string | null; until?: string | null; /** По бизнесам: куда пост уйдёт сам (`handle`) и где публикуете вы. */ byBusiness?: { business: "polar" | "homestory"; connected: boolean; handle: string | null }[] };
 };
 export type ConnectionCard = {
   key: ConnKey; title: string; connected: boolean; text: string;
   /** Кнопка «Подключить»; без href подключает настройщик (тогда `helper: true`). */
   cta: { label: string; href: string } | null; helper?: boolean; tip?: string;
 };
+
+const BIZ_NAME = { polar: "Polar", homestory: "HomeStory" } as const;
+/** Метка честная по каждому бизнесу: где есть свой аккаунт — «публикуется само», у остальных — «публикуете сами». */
+function igText(ig: ConnInput["instagram"]): string {
+  if (ig.byBusiness?.length) return ig.byBusiness.map((b) => `${BIZ_NAME[b.business]}: ${b.connected ? `${b.handle ? `${b.handle}, ` : ""}публикуется само` : "публикуете сами"}.`).join(" ") + (ig.until ? ` Доступ действует до ${ig.until}.` : "");
+  return ig.connected ? `${ig.handle ? `@${ig.handle}. ` : ""}${ig.until ? `Доступ действует до ${ig.until}.` : "Посты публикуются сами."}` : "Без подключения посты готовятся пакетом, публикуете вы сами.";
+}
 
 const ASK = { label: "Попросить настройщика", href: "/tasks?new=1" };
 
@@ -24,7 +31,7 @@ export function connectionCards(i: ConnInput): ConnectionCard[] {
   return [
     { key: "ai", title: "ИИ", connected: i.ai, text: i.ai ? "Пишет тексты и готовит решения." : "Без ИИ тексты и решения готовятся вручную.", cta: i.ai ? { label: "Лимит и расход", href: "/autopilot/ai" } : { label: "Подключить", href: "/autopilot/ai" }, tip: "Ключ доступа хранится зашифрованно и обратно не показывается. Лимит расходов в месяц задаёте вы." },
     { key: "telegram", title: "Telegram", connected: i.telegram, text: i.telegram ? "Решения и сводки приходят в Telegram." : "Подключите бота, чтобы получать решения в Telegram.", cta: i.telegram ? null : ASK, helper: !i.telegram },
-    { key: "instagram", title: "Instagram и Facebook", connected: ig.connected, text: ig.connected ? `${ig.handle ? `@${ig.handle}. ` : ""}${ig.until ? `Доступ действует до ${ig.until}.` : "Посты публикуются сами."}` : "Без подключения посты готовятся пакетом, публикуете вы сами.", cta: { label: ig.connected ? "Управлять" : "Подключить", href: "/settings/integrations" } },
+    { key: "instagram", title: "Instagram и Facebook", connected: ig.connected, text: igText(ig), cta: { label: ig.connected ? "Управлять" : "Подключить", href: "/settings/integrations" } },
     { key: "meta_ads", title: "Реклама Meta", connected: i.metaAds, text: i.metaAds ? "Расход и заявки с рекламы подтягиваются каждое утро." : "Подключите кабинет, чтобы видеть расход и заявки.", cta: { label: i.metaAds ? "Управлять" : "Подключить", href: "/marketing/connections" } },
     { key: "google_ads", title: "Реклама Google", connected: i.googleAds, text: i.googleAds ? "Расход подтягивается каждое утро." : "Подключите кабинет, чтобы видеть расход Google.", cta: { label: i.googleAds ? "Управлять" : "Подключить", href: "/marketing/connections" } },
     { key: "altegio", title: "Altegio (записи Polar)", connected: i.altegio, text: i.altegio ? "Записи и визиты приходят сами." : "Без подключения записи и визиты вносятся вручную.", cta: i.altegio ? null : ASK, helper: !i.altegio },

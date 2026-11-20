@@ -12,12 +12,11 @@ import { carouselComposition } from "@/lib/content-core";
 import { aiReady } from "@/lib/ai";
 import { UserError } from "@/lib/crm/errors";
 import type { Actor } from "@/lib/mutate";
-import * as ig from "@/lib/instagram";
 import { createCarouselPost, queueGenerate, submitCarousel } from "./carousel/pipeline";
 import { buildVersion } from "./carousel/build";
 import { getKit } from "./carousel/brand";
 import { PHOTO_ORIGIN, photoFill } from "./carousel/photo-fill";
-import { activeConnectionFor } from "./publish/connections";
+import { instagramPath, type InstagramPath } from "./publish/connections";
 import { handleOf } from "./publish/deliveries";
 import { PHOTO_TEXT as T } from "./photo-texts";
 
@@ -48,15 +47,10 @@ export async function usablePhotos(s: { businesses: readonly Business[] }, busin
  * Same rule as `resolveTargets` (the card), so the label never promises more than the queue does. `handle` is «@name» when known.
  */
 export async function instagramState(business: Business): Promise<{ connected: boolean; handle: string | null; label: string; tip: string | null }> {
-  const conn = await activeConnectionFor(business, "instagram").catch(() => null);
-  const legacy = conn ? null : await ig.getConnection().catch(() => null);
-  const connected = Boolean(conn || legacy);
-  let handle = handleOf(conn?.username);
-  if (!handle && legacy) {
-    const [row] = await db().select({ u: schema.igAccount.username }).from(schema.igAccount).limit(1).catch(() => []);
-    handle = handleOf(row?.u);
-  }
-  return { connected, handle: connected ? handle : null, label: connected ? (handle ? T.igOnAs(handle) : T.igOn) : T.igOff, tip: connected ? null : T.igOffTip };
+  const path = await instagramPath(business).catch((): InstagramPath => ({ kind: "manual" }));
+  const connected = path.kind !== "manual";
+  const handle = path.kind === "connection" ? handleOf(path.connection.username) : path.kind === "legacy" ? handleOf(path.username) : null;
+  return { connected, handle, label: connected ? (handle ? T.igOnAs(handle) : T.igOn) : T.igOff, tip: connected ? null : T.igOffTip };
 }
 
 export type PhotoPostResult = { postId: string; mode: "ai" | "template"; used: number; skipped: number; instagram: boolean; message: string };

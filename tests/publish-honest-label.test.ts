@@ -23,7 +23,10 @@ afterAll(async () => { process.env.IG_USER_ID = IG.id; process.env.IG_ACCESS_TOK
 beforeEach(async () => {
   await dbm.db().execute(sql`truncate posts, post_events, assets, publication_deliveries, social_connections, approvals, users, ig_account, settings restart identity cascade`);
   await mkUsers();
+  await legacyIsPolar();
 });
+/** Старый единый ключ Instagram (env) принадлежит Polar: так владелец ответил в «Подключено». */
+const legacyIsPolar = async () => (await import("@/lib/settings")).setSetting("content.ig_legacy_business", "polar");
 const setIg = (on: boolean) => {
   if (on) { process.env.IG_USER_ID = IG.id; process.env.IG_ACCESS_TOKEN = IG.tok; } else { delete process.env.IG_USER_ID; delete process.env.IG_ACCESS_TOKEN; }
   envm.resetEnvCache();
@@ -90,5 +93,69 @@ describe("честная метка карточки post.publish", () => {
     expect((await pp.instagramState("polar")).connected).toBe(true);
     await dbm.db().update(dbm.schema.socialConnections).set({ status: "revoked" }).where(eq(dbm.schema.socialConnections.id, row.id));
     expect(await pp.instagramState("polar")).toMatchObject({ connected: false, handle: null });
+  });
+});
+
+describe("старый единый ключ Instagram считается только своему бизнесу", () => {
+  const settings = () => import("@/lib/settings");
+  const targetsOf = async (business: "polar" | "homestory") => {
+    const { resolveTargets } = await import("@/lib/content/publish/deliveries");
+    const post = await mkPost({ business }, 2);
+    return resolveTargets(post, ["instagram"]);
+  };
+  const caps = async () => (await import("@/lib/decisions/access")).loadCapabilities();
+
+  it("чей ключ не известно: ни одному бизнесу, у обоих «Опубликуете сами», очередь шлёт пакетом", async () => {
+    setIg(true);
+    await dbm.db().execute(sql`delete from settings where key = 'content.ig_legacy_business'`);
+    (await settings()).clearSettingsCache();
+    for (const b of ["polar", "homestory"] as const) {
+      expect(await pp.instagramState(b)).toMatchObject({ connected: false, handle: null, label: expect.stringMatching(/опубликуете сами/u) });
+      expect((await targetsOf(b))[0]).toMatchObject({ manual: true, connectionId: null });
+    }
+    expect((await caps()).instagram).toEqual({ polar: false, homestory: false });
+  });
+
+  it("владелец сказал «это Polar»: Polar по ключу, HomeStory пакетом", async () => {
+    setIg(true);
+    await (await settings()).setSetting("content.ig_legacy_business", "polar");
+    expect((await pp.instagramState("polar")).connected).toBe(true);
+    expect((await targetsOf("polar"))[0]).toMatchObject({ manual: false, note: "по старому токену Instagram" });
+    expect(await pp.instagramState("homestory")).toMatchObject({ connected: false, label: expect.stringMatching(/опубликуете сами/u) });
+    expect((await targetsOf("homestory"))[0]).toMatchObject({ manual: true });
+    expect((await caps()).instagram).toEqual({ polar: true, homestory: false });
+  });
+
+  it("имя аккаунта совпало с именем бренда: определяется само, без ответа владельца", async () => {
+    setIg(false);
+    const { saveConnection } = await import("@/lib/instagram");
+    await saveConnection({ igUserId: "1784", token: "IGAAtoken-legacy-1234567890", mode: "instagram", username: "homestory.riga" });
+    await dbm.db().execute(sql`delete from settings where key = 'content.ig_legacy_business'`);
+    (await settings()).clearSettingsCache();
+    expect(await pp.instagramState("homestory")).toMatchObject({ connected: true, handle: "@homestory.riga" });
+    expect((await pp.instagramState("polar")).connected).toBe(false);
+    expect((await caps()).instagram).toEqual({ polar: false, homestory: true });
+  });
+
+  it("свой аккаунт бизнеса сильнее старого ключа; у второго бизнеса остаётся ключ", async () => {
+    setIg(true);
+    await (await settings()).setSetting("content.ig_legacy_business", "polar");
+    const conns = await import("@/lib/content/publish/connections");
+    await conns.saveConnection({ business: "homestory", channel: "instagram", externalId: "9001", username: "homestory.riga", token: "IGAAtoken-hs-1234567890", scopes: conns.PUBLISH_SCOPES.instagram, status: "active" });
+    expect(await pp.instagramState("homestory")).toMatchObject({ connected: true, handle: "@homestory.riga" });
+    const t = (await targetsOf("homestory"))[0];
+    expect(t).toMatchObject({ manual: false, note: null });
+    expect(t.connectionId).toBeTruthy();
+    expect((await pp.instagramState("polar")).connected).toBe(true);
+  });
+
+  it("карточка «Подключено» по бизнесам называет, где публикуется само, а где вы", async () => {
+    const { connectionCards } = await import("@/components/settings/connections");
+    const base = { ai: true, telegram: true, metaAds: false, googleAds: false, altegio: true, email: true };
+    const card = connectionCards({ ...base, instagram: { connected: true, byBusiness: [{ business: "polar", connected: true, handle: "@polarclub" }, { business: "homestory", connected: false, handle: null }] } }).find((c) => c.key === "instagram")!;
+    expect(card.text).toBe("Polar: @polarclub, публикуется само. HomeStory: публикуете сами.");
+    const none = connectionCards({ ...base, instagram: { connected: false, byBusiness: [{ business: "polar", connected: false, handle: null }, { business: "homestory", connected: false, handle: null }] } }).find((c) => c.key === "instagram")!;
+    expect(none.connected).toBe(false);
+    expect(none.text).toBe("Polar: публикуете сами. HomeStory: публикуете сами.");
   });
 });

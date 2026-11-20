@@ -4,7 +4,7 @@
  */
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
-import { env } from "@/lib/env";
+import { legacyInstagram } from "@/lib/content/publish/connections";
 
 export type Capabilities = {
   /** Реклама: у токена Meta есть `ads_management`. Иначе панель только читает, правки делает человек в Ads Manager. */
@@ -16,19 +16,19 @@ export type Capabilities = {
 };
 
 export async function loadCapabilities(): Promise<Capabilities> {
-  const [meta, ig] = await Promise.all([
+  const [meta, ig, legacy] = await Promise.all([
     db().select({ scopes: schema.integrationCredentials.scopes }).from(schema.integrationCredentials)
       .where(and(eq(schema.integrationCredentials.provider, "meta_ads"), eq(schema.integrationCredentials.status, "active"))),
     db().select({ business: schema.socialConnections.business }).from(schema.socialConnections)
       .where(and(eq(schema.socialConnections.channel, "instagram"), eq(schema.socialConnections.status, "active"), inArray(schema.socialConnections.health, ["ok", "expiring", "unknown"]))),
+    legacyInstagram().catch(() => null),
   ]);
   const have = new Set(ig.map((r) => r.business));
-  // the old single-account token (`IG_USER_ID` + `IG_ACCESS_TOKEN`) publishes too: same rule as `resolveTargets`
-  const e = env();
-  const legacy = !!(e.IG_USER_ID && e.IG_ACCESS_TOKEN);
+  // the old single-account key publishes only for the business it belongs to (same rule as `resolveTargets` and the card label)
+  const own = legacy?.configured ? legacy.business : null;
   return {
     adsWrite: meta.some((m) => m.scopes.includes("ads_management")),
     messageChannel: false,
-    instagram: { polar: legacy || have.has("polar"), homestory: legacy || have.has("homestory") },
+    instagram: { polar: own === "polar" || have.has("polar"), homestory: own === "homestory" || have.has("homestory") },
   };
 }

@@ -11,6 +11,8 @@ import { RulesForm } from "@/components/settings/rules-form";
 import { MoneyForm } from "@/components/settings/money-form";
 import { ConnectionCards, TechPanel, connectionCards } from "@/components/settings/connections";
 import { loadFeatureFlags } from "@/lib/auth/flags";
+import { instagramPath, type InstagramPath } from "@/lib/content/publish/connections";
+import { handleOf } from "@/lib/content/publish/deliveries";
 import { isExecutor } from "@/lib/crm/executor";
 import { BrandForm, InstagramForm, TelegramWebhook, PasswordForm } from "./forms";
 
@@ -61,10 +63,16 @@ export default async function Settings() {
     const social = await db().select({ channel: schema.socialConnections.channel, username: schema.socialConnections.username })
       .from(schema.socialConnections).where(and(eq(schema.socialConnections.status, "active"), isNull(schema.socialConnections.revokedAt)));
     const igHandles = social.filter((x) => x.channel === "instagram" && x.username).map((x) => x.username as string);
+    // метка честная по каждому бизнесу: своё подключение, либо старый ключ только его владельцу, иначе «публикуете сами»
+    const byBusiness = await Promise.all((["polar", "homestory"] as const).map(async (business) => {
+      const path = await instagramPath(business).catch((): InstagramPath => ({ kind: "manual" }));
+      const handle = path.kind === "connection" ? handleOf(path.connection.username) : path.kind === "legacy" ? handleOf(path.username) : null;
+      return { business, connected: path.kind !== "manual", handle };
+    }));
     const cards = connectionCards({
       ai: rows[0][1], telegram: st.telegram, metaAds: st.metaAds || adAcc.some((a) => a.platform === "meta"), googleAds: adAcc.some((a) => a.platform === "google"),
       altegio: st.altegio, email: st.email,
-      instagram: { connected: social.length > 0 || Boolean(ig) || st.instagram, handle: igHandles.length ? igHandles.join(", @") : ig ? ig.username ?? ig.igUserId : null, until: ig?.tokenExpiresAt ? formatInTimeZone(ig.tokenExpiresAt, tz, "dd.MM.yyyy") : null },
+      instagram: { connected: byBusiness.some((b) => b.connected), byBusiness, handle: igHandles.length ? igHandles.join(", @") : ig ? ig.username ?? ig.igUserId : null, until: ig?.tokenExpiresAt ? formatInTimeZone(ig.tokenExpiresAt, tz, "dd.MM.yyyy") : null },
     });
     return (
       <div className="mx-auto max-w-5xl space-y-6">

@@ -6,6 +6,7 @@ import { useToast } from "@/components/ui/toast";
 import { useSubmit } from "@/components/crm/use-submit";
 import { Icon } from "@/components/ui";
 import { fmtWhen } from "./format";
+import { t } from "@/i18n";
 
 export type FailureRowItem = { id: string; title: string; body: string; at: string; href: string; retry: boolean; source: string };
 
@@ -15,8 +16,8 @@ export function FailureRow({ it }: { it: FailureRowItem }) {
   const toast = useToast();
   const { busy, run } = useSubmit();
   const act = (action: "retry" | "ack") => run(async () => {
-    try { const r = await api<{ message?: string }>("/api/approvals/failures", { method: "POST", body: { id: it.id.replace(/^failure:/, ""), action } }); toast.ok(r.message ?? "Готово"); router.refresh(); }
-    catch (e) { toast.error(e, "Не получилось"); }
+    try { const r = await api<{ message?: string }>("/api/approvals/failures", { method: "POST", body: { id: it.id.replace(/^failure:/, ""), action } }); toast.ok(r.message ?? t("decisions.common.gotovo")); router.refresh(); }
+    catch (e) { toast.error(e, t("decisions.common.nePoluchilos")); }
   });
   return (
     <li className="space-y-1 px-4 py-3">
@@ -28,9 +29,9 @@ export function FailureRow({ it }: { it: FailureRowItem }) {
           <p className="text-xs text-muted">{fmtWhen(it.at)}</p>
         </div>
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-          {it.retry && <button type="button" className="btn-primary min-h-[44px] flex-1 sm:flex-none" disabled={busy} onClick={() => act("retry")}>Повторить</button>}
-          <Link href={it.href} className="btn-ghost min-h-[44px] flex-1 sm:flex-none">Открыть</Link>
-          {it.source === "event" && <button type="button" className="btn-quiet min-h-[44px] flex-1 sm:flex-none" disabled={busy} onClick={() => act("ack")}>✓ Видел</button>}
+          {it.retry && <button type="button" className="btn-primary min-h-[44px] flex-1 sm:flex-none" disabled={busy} onClick={() => act("retry")}>{t("common.common.povtorit")}</button>}
+          <Link href={it.href} className="btn-ghost min-h-[44px] flex-1 sm:flex-none">{t("common.common.otkryt")}</Link>
+          {it.source === "event" && <button type="button" className="btn-quiet min-h-[44px] flex-1 sm:flex-none" disabled={busy} onClick={() => act("ack")}>{t("decisions.failures.videl")}</button>}
         </div>
       </div>
     </li>

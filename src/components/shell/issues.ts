@@ -1,8 +1,9 @@
 import type { IntegrationIssue } from "./integration-banner";
+import { t } from "@/i18n";
 
 const PROVIDER_NAME: Record<string, string> = {
-  meta_ads: "Meta", google_ads: "Google Ads", google_drive: "Google Диск", google_oauth: "Google", serp: "Поиск Google",
-  meta_capi: "Meta (конверсии)", google_datamanager: "Google (конверсии)", meta_ad_library: "Meta (чужая реклама)",
+  meta_ads: "Meta", google_ads: "Google Ads", get google_drive() { return t("shell.issues.googleDisk"); }, google_oauth: "Google", get serp() { return t("shell.issues.poiskGoogle"); },
+  get meta_capi() { return t("shell.issues.metaKonversii"); }, get google_datamanager() { return t("shell.issues.googleKonversii"); }, get meta_ad_library() { return t("shell.issues.metaChuzhayaReklama"); },
 };
 const CHANNEL_NAME: Record<string, string> = { instagram: "Instagram", facebook: "Facebook", threads: "Threads" };
 /** Данные «не обновляются», если проверку подключения не делали дольше этого (§4.1: 26 ч). */
@@ -11,7 +12,7 @@ export const STALE_HOURS = 26;
 export type CredRow = { provider: string; status: string; health: string; checkedAt: Date | null; expiresAt: Date | null; updatedAt: Date };
 /** Рекламный кабинет: включена ли загрузка и когда она последний раз прошла успешно (`sync_state.*.at` с ok). */
 export type AccountRow = { platform: string; syncEnabled: boolean; lastOkAt: Date | null };
-const ADS_NAME: Record<string, string> = { meta: "Реклама Meta", google: "Реклама Google" };
+const ADS_NAME: Record<string, string> = { get meta() { return t("common.common.reklamaMeta"); }, get google() { return t("common.common.reklamaGoogle"); } };
 export type SocialRow = { channel: string; health: string; tokenExpiresAt: Date | null; checkedAt: Date | null; updatedAt: Date };
 
 /** Чистая сортировка по существующим статусам: сломано > истёк > не обновляется. Одно имя — одна запись. */

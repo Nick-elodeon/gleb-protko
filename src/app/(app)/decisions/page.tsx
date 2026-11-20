@@ -22,8 +22,10 @@ export const dynamic = "force-dynamic";
 
 type SP = { tab?: string; kind?: string; task?: string; open?: string };
 import { decisionsRedirect } from "@/lib/decisions/redirect";
+import { t as tl } from "@/i18n";
+import { initLocale } from "@/i18n/server";
 const TABS: DecisionTab[] = ["mine", "mentions", "all", "resolved", "expired"];
-const FEED_KINDS: Record<string, string> = { outbox: "Отправить вручную", review: "Проверить задачу", mention: "Упоминания", assignment: "Назначения", approval: "Решения", failure: "Сбои автоматики", ai_step: "Шаг для вас" };
+const FEED_KINDS: Record<string, string> = { get outbox() { return tl("decisions.common.otpravitVruchnuyu"); }, get review() { return tl("decisions.decisions.proveritZadachu"); }, get mention() { return tl("decisions.decisions.upominaniya"); }, get assignment() { return tl("decisions.decisions.naznacheniya"); }, get approval() { return tl("decisions.decisions.resheniya"); }, get failure() { return tl("decisions.decisions.sboiAvtomatiki"); }, get ai_step() { return tl("decisions.decisions.shagDlyaVas"); } };
 /** A feed kind, or an approval kind such as `post.publish` (the old «Согласование постов» redirects there). */
 const kindLabel = (k: string | undefined): string | null => {
   if (!k) return null;
@@ -39,6 +41,7 @@ const row = (i: DecisionItem): RowItem => ({
 
 /** «Решения» v1 (SPEC §3.2): Ждут меня · Упоминания и назначения · Все · Решено. `?kind=outbox` — бывшее «К отправке». */
 export default async function Decisions({ searchParams }: { searchParams: Promise<SP> }) {
+  await initLocale(); // язык пользователя для t(): при переходе между страницами раскладка не перерисовывается
   const sp = await searchParams;
   const session = await getSession();
   if (!session) redirect("/login");
@@ -87,60 +90,60 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title="Решения" sub="Всё, что ждёт вашего решения: утвердить, отправить вручную, проверить задачу, ответить на упоминание." />
+      <PageHeader title={tl("decisions.decisions.resheniya")} sub={tl("decisions.decisions.vseChtoZhdetVashego")} />
       <Tabs active={q(tab)} items={[
-        { href: q("mine"), label: "Ждут меня", count: counts.mine },
-        { href: q("mentions"), label: "Упоминания и назначения", count: counts.mentions },
-        { href: q("all"), label: "Все" },
-        { href: q("resolved"), label: "Решено" },
-        { href: q("expired"), label: "Истекло" },
+        { href: q("mine"), label: tl("decisions.common.zhdutMenya"), count: counts.mine },
+        { href: q("mentions"), label: tl("decisions.decisions.upominaniyaINaznacheniya"), count: counts.mentions },
+        { href: q("all"), label: tl("decisions.decisions.vse") },
+        { href: q("resolved"), label: tl("decisions.decisions.resheno") },
+        { href: q("expired"), label: tl("decisions.decisions.isteklo") },
       ]} />
       {filters.kind && (
         <p className="mb-4 flex flex-wrap items-center gap-2 text-sm">
-          <span className="rounded-full bg-stone-2 px-2.5 py-1 font-medium">Тип: {kindLabel(filters.kind)}</span>
-          <a href={`?tab=${tab}`} className="font-semibold text-primary hover:underline">Показать все типы</a>
+          <span className="rounded-full bg-stone-2 px-2.5 py-1 font-medium">{tl("decisions.decisions.tip")}{kindLabel(filters.kind)}</span>
+          <a href={`?tab=${tab}`} className="font-semibold text-primary hover:underline">{tl("decisions.decisions.pokazatVseTipy")}</a>
         </p>
       )}
       {items.length === 0 ? (
         tab === "resolved"
-          ? <EmptyState type="first" title="Пока ничего не решено" text="Здесь 30 дней истории: что отправлено, проверено и отмечено." />
+          ? <EmptyState type="first" title={tl("decisions.decisions.pokaNichegoNeResheno")} text={tl("decisions.decisions.zdesDneyIstoriiChto")} />
           : filters.kind
-            ? <EmptyState type="filtered" text="Других решений этого типа нет." action={<a className="btn-ghost min-h-[44px]" href={`?tab=${tab}`}>Все типы</a>} />
-            : tab === "expired" ? <EmptyState type="done" title="Ничего не истекло" text="Решения, которые никто не принял вовремя, появятся здесь с причиной. Они не выполняются." />
-              : <EmptyState type="done" title="Всё решено ✓" text={tab === "mentions" ? "Новых упоминаний и назначений нет." : "Следующее: сводка завтра в 08:00."} />
+            ? <EmptyState type="filtered" text={tl("decisions.decisions.drugihResheniyEtogoTipa")} action={<a className="btn-ghost min-h-[44px]" href={`?tab=${tab}`}>{tl("decisions.decisions.vseTipy")}</a>} />
+            : tab === "expired" ? <EmptyState type="done" title={tl("decisions.decisions.nichegoNeIsteklo")} text={tl("decisions.decisions.resheniyaKotoryeNiktoNe")} />
+              : <EmptyState type="done" title={tl("decisions.common.vseResheno")} text={tab === "mentions" ? tl("decisions.decisions.novyhUpominaniyINaznacheniy") : tl("decisions.oneByOne.sleduyuscheeSvodkaZavtraV")} />
       ) : tab === "expired" ? (
         <ApprovalsBoard items={approvals} mode="expired" owner={owner} extra={extra} />
       ) : tab === "resolved" ? (
         <div className="space-y-6">
         {approvals.length > 0 && <ApprovalsBoard items={approvals} mode="decided" owner={owner} extra={extra} />}
         <ul className="card divide-y divide-line">{items.filter((i) => i.kind !== "approval").map((i) => i.kind === "outbox"
-          ? <li key={i.id} className="flex flex-wrap items-baseline gap-x-3 px-4 py-3 text-sm"><span className="font-medium">Отправлено: {i.title}</span><span className="text-xs text-muted">{i.resolvedAt ? dm(i.resolvedAt, true) : ""}</span></li>
+          ? <li key={i.id} className="flex flex-wrap items-baseline gap-x-3 px-4 py-3 text-sm"><span className="font-medium">{tl("decisions.decisions.otpravleno", { title: i.title })}</span><span className="text-xs text-muted">{i.resolvedAt ? dm(i.resolvedAt, true) : ""}</span></li>
           : <NotificationRow key={i.id} it={row(i)} resolved />)}</ul>
         </div>
       ) : (
         <div className="space-y-6">
-          {section("Сбои автоматики (только вам)", failures.length, <ul className="card divide-y divide-line">{failures.map((i) => <FailureRow key={i.id} it={{ id: i.id, title: i.title, body: i.failure!.body, at: i.at.toISOString(), href: i.href, retry: i.failure!.retry, source: i.failure!.source }} />)}</ul>)}
+          {section(tl("decisions.decisions.sboiAvtomatikiTolkoVam"), failures.length, <ul className="card divide-y divide-line">{failures.map((i) => <FailureRow key={i.id} it={{ id: i.id, title: i.title, body: i.failure!.body, at: i.at.toISOString(), href: i.href, retry: i.failure!.retry, source: i.failure!.source }} />)}</ul>)}
           {feed
             ? <>
                 {batches.length > 0 && <ApprovalsBoard items={[]} mode="pending" owner={owner} openBatches={batches} />}
                 {feed.cards.length > 0 && <TodayFeed feed={{ cards: feed.cards, counts: feed.counts, safe: feed.safe }} canBatch={holdsAuthority(session, {})} expandAll />}
               </>
             : (approvals.length > 0 || batches.length > 0 || extra) && <ApprovalsBoard items={approvals} mode="pending" owner={owner} openBatches={batches} extra={extra} />}
-          {section("Отправить вручную (канал не подключён)", outbox.length, (
+          {section(tl("decisions.decisions.otpravitVruchnuyuKanalNe"), outbox.length, (
             <ul className="space-y-3">
               {outbox.map((i) => (
                 <OutboxCard key={i.id} it={{
                   id: i.entity!.id, title: i.title, draft: i.outbox?.draft ?? "", channel: i.outbox?.channel ?? null, contactId: i.outbox?.contactId ?? null,
                   name: i.outbox?.name ?? null, phone: i.outbox?.phone ?? null, email: i.outbox?.email ?? null,
-                  dueLabel: i.dueAt ? `до ${dm(i.dueAt, true)}` : null, overdue: !!i.dueAt && i.dueAt < now, highlight: i.entity!.id === hl,
+                  dueLabel: i.dueAt ? tl("decisions.decisions.do", { dueAt: dm(i.dueAt, true) }) : null, overdue: !!i.dueAt && i.dueAt < now, highlight: i.entity!.id === hl,
                 }} />
               ))}
             </ul>
-          ), "Тексты готовы. Скопируйте или откройте WhatsApp, отправьте и нажмите «Отправлено».")}
-          {section("Шаг для вас", aiSteps.length, <ul className="card divide-y divide-line">{aiSteps.map((i) => <NotificationRow key={i.id} it={row(i)} />)}</ul>)}
-          {section("Проверить задачу", reviews.length, <ul className="card divide-y divide-line">{reviews.map((i) => <ReviewRow key={i.id} it={row(i)} />)}</ul>)}
-          {section("Упоминания и назначения", mentions.length, <ul className="card divide-y divide-line">{mentions.map((i) => <NotificationRow key={i.id} it={row(i)} />)}</ul>)}
-          {section("Для сведения", info.length, <ul className="card divide-y divide-line">{info.map((i) => <NotificationRow key={i.id} it={row(i)} />)}</ul>)}
+          ), tl("decisions.decisions.tekstyGotovySkopiruyteIli"))}
+          {section(tl("decisions.decisions.shagDlyaVas"), aiSteps.length, <ul className="card divide-y divide-line">{aiSteps.map((i) => <NotificationRow key={i.id} it={row(i)} />)}</ul>)}
+          {section(tl("decisions.decisions.proveritZadachu"), reviews.length, <ul className="card divide-y divide-line">{reviews.map((i) => <ReviewRow key={i.id} it={row(i)} />)}</ul>)}
+          {section(tl("decisions.decisions.upominaniyaINaznacheniya"), mentions.length, <ul className="card divide-y divide-line">{mentions.map((i) => <NotificationRow key={i.id} it={row(i)} />)}</ul>)}
+          {section(tl("decisions.decisions.dlyaSvedeniya"), info.length, <ul className="card divide-y divide-line">{info.map((i) => <NotificationRow key={i.id} it={row(i)} />)}</ul>)}
         </div>
       )}
       {policy && <div className="mt-8"><PolicyForm policy={policy} users={team} /></div>}

@@ -7,6 +7,8 @@ import { env } from "./env";
 import { db, schema } from "./db";
 import type { Business, Job, User } from "./db/schema";
 import { loadFeatureFlags } from "./auth/flags";
+import { normalizeLocale, type Locale } from "@/i18n/core";
+import { setLocaleCookie } from "./locale";
 
 const COOKIE = "psa_session";
 const secret = () => new TextEncoder().encode(env().AUTH_SECRET);
@@ -30,6 +32,8 @@ export type Session = {
   approveLimitCents: number | null;
   /** Feature flags from settings `features` (cached 60 s), e.g. `nav.decisions`, `nav.autopilot`. */
   features: Record<string, boolean>;
+  /** Язык интерфейса из `users.locale` (`ru` по умолчанию). */
+  locale?: Locale;
 };
 /** What the JWT carries; everything else is re-read from the DB. */
 export type TokenClaims = Pick<Session, "userId" | "name" | "pv"> & { role: string };
@@ -46,6 +50,7 @@ export async function sessionFromUser(u: User, pv?: string): Promise<Session> {
     flags: { finance: owner || u.canFinance, health: owner || u.canHealth, export: owner || u.canExport, approve: owner || u.canApprove },
     approveLimitCents: u.approveLimitCents ?? null,
     features: await loadFeatureFlags(),
+    locale: normalizeLocale(u.locale),
   };
 }
 
@@ -64,7 +69,8 @@ export async function verifyLogin(email: string, password: string) {
   return (await bcrypt.compare(password, u.passwordHash)) ? u : null;
 }
 
-export async function createSession(s: TokenClaims) {
+export async function createSession(s: TokenClaims, locale?: string | null) {
+  if (locale) await setLocaleCookie(normalizeLocale(locale));
   const token = await new SignJWT(s).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("30d").sign(secret());
   (await cookies()).set(COOKIE, token, {
     httpOnly: true, sameSite: "lax", secure: env().NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 30,

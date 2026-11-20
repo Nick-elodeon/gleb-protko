@@ -22,6 +22,6 @@ export const POST = route(async (req: Request) => {
   if (!(await checkCodeLimited(u.id, code))) throw new HttpError(401, "Код не подошёл. Введите новый код из приложения или резервный код.");
   await clearLoginChallenge();
   if (remember) await rememberDevice(u.id);
-  await createSession({ userId: u.id, role: u.role, name: u.name, pv: ch.pv });
+  await createSession({ userId: u.id, role: u.role, name: u.name, pv: ch.pv }, u.locale);
   return json({ ok: true });
 });

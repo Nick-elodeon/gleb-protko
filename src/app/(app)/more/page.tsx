@@ -5,14 +5,17 @@ import { getScope, scopeBiz } from "@/lib/scope";
 import { navCounts } from "@/lib/nav-counts";
 import { visibleNav, barKey } from "@/lib/nav-role";
 import { can, type CanSession } from "@/lib/auth/can";
-import { NAV_GROUPS, SETTINGS_ITEMS, visible, countFor, menuV2, allSections, ALL_LABEL, MORE_LABEL } from "@/components/nav-config";
+import { NAV_GROUPS, SETTINGS_ITEMS, visible, countFor, menuV2, allSections, allLabel, moreLabel } from "@/components/nav-config";
 import { ScopeSwitch, BADGE_LABEL } from "@/components/nav";
+import { t } from "@/i18n";
+import { initLocale } from "@/i18n/server";
 
 export const dynamic = "force-dynamic";
 
-const JOB_LABEL: Record<string, string> = { owner: "Владелец", admin: "Администратор", manager: "Менеджер", master: "Мастер", smm: "SMM" };
+const JOB_LABEL: Record<string, string> = { get owner() { return t("common.more.vladelec"); }, get admin() { return t("common.more.administrator"); }, get manager() { return t("common.more.menedzher"); }, get master() { return t("common.more.master"); }, smm: "SMM" };
 
 export default async function More() {
+  await initLocale(); // язык пользователя для t(): при переходе между страницами раскладка не перерисовывается
   const [session, scope] = await Promise.all([getSession(), getScope()]);
   const counts = await navCounts(scopeBiz(scope));
   const allowed = visibleNav(session);
@@ -23,10 +26,10 @@ export default async function More() {
   if (session?.features["ui.owner_v2"] === true) return <MoreV2 session={session} scope={scope} counts={counts} allowed={allowed} multi={multi} settings={settings} />;
   return (
     <div className="mx-auto max-w-lg space-y-5">
-      <PageHeader title="Ещё" sub={session ? `${session.name}${session.job ? ` · ${JOB_LABEL[session.job] ?? session.job}` : ""}` : undefined} />
+      <PageHeader title={t("common.common.esche")} sub={session ? `${session.name}${session.job ? ` · ${JOB_LABEL[session.job] ?? session.job}` : ""}` : undefined} />
       {multi && (
-        <section aria-label="Бизнес">
-          <h2 className="mb-1.5 px-1 text-xs font-medium text-muted">Бизнес</h2>
+        <section aria-label={t("common.more.biznes")}>
+          <h2 className="mb-1.5 px-1 text-xs font-medium text-muted">{t("common.more.biznes")}</h2>
           <ScopeSwitch scope={scope} />
         </section>
       )}
@@ -50,8 +53,8 @@ export default async function More() {
         </section>
       ))}
       {settings.length > 0 && (
-        <section aria-label="Настройки">
-          <h2 className="mb-1.5 px-1 text-xs font-medium text-muted">Настройки</h2>
+        <section aria-label={t("common.more.nastroyki")}>
+          <h2 className="mb-1.5 px-1 text-xs font-medium text-muted">{t("common.more.nastroyki")}</h2>
           <div className="card divide-y divide-line">
             {settings.map((i) => (
               <Link key={i.href} href={i.href} className="row-link min-h-[52px]">
@@ -61,7 +64,7 @@ export default async function More() {
               </Link>
             ))}
             <Link href="/settings/profile#telegram" className="row-link min-h-[52px]">
-              <Icon name="telegram" className="h-5 w-5 text-muted" /><span className="flex-1 font-medium">Привязать Telegram</span>
+              <Icon name="telegram" className="h-5 w-5 text-muted" /><span className="flex-1 font-medium">{t("common.more.privyazatTelegram")}</span>
               <Icon name="chevron" className="h-4 w-4 text-muted" />
             </Link>
           </div>
@@ -69,7 +72,7 @@ export default async function More() {
       )}
       <form action="/api/auth/logout" method="post">
         <button className="card flex min-h-[52px] w-full items-center gap-3 px-4 py-3 text-left font-medium text-bad-text hover:bg-stone/70">
-          <Avatar name={session?.name || "?"} size={28} /><span className="flex-1">Выйти</span>
+          <Avatar name={session?.name || "?"} size={28} /><span className="flex-1">{t("common.more.vyyti")}</span>
           {session?.name && <span className="max-w-[50%] truncate text-sm font-normal text-muted">{session.name}</span>}
         </button>
       </form>
@@ -89,16 +92,16 @@ function MoreV2({ session, scope, counts, allowed, multi, settings }: {
   const sections = allSections(allowed, scope, session.features, (a) => can(session as CanSession, a as Parameters<typeof can>[1]));
   return (
     <div className="mx-auto max-w-lg space-y-5">
-      <PageHeader title={ALL_LABEL} sub={`${session.name}${session.job ? ` · ${JOB_LABEL[session.job] ?? session.job}` : ""}`} />
+      <PageHeader title={allLabel()} sub={`${session.name}${session.job ? ` · ${JOB_LABEL[session.job] ?? session.job}` : ""}`} />
       {multi && (
-        <section aria-label="Бизнес">
-          <h2 className="mb-1.5 px-1 text-small font-medium text-muted">Бизнес</h2>
+        <section aria-label={t("common.more.biznes")}>
+          <h2 className="mb-1.5 px-1 text-small font-medium text-muted">{t("common.more.biznes")}</h2>
           <ScopeSwitch scope={scope} />
         </section>
       )}
       {more.length > 0 && (
-        <section aria-label={MORE_LABEL}>
-          <h2 className="mb-1.5 px-1 text-small font-medium text-muted">{MORE_LABEL}</h2>
+        <section aria-label={moreLabel()}>
+          <h2 className="mb-1.5 px-1 text-small font-medium text-muted">{moreLabel()}</h2>
           <div className="card divide-y divide-line">
             {more.map((i) => {
               const n = countFor(counts, i.badge);
@@ -114,7 +117,7 @@ function MoreV2({ session, scope, counts, allowed, multi, settings }: {
           </div>
         </section>
       )}
-      <section aria-label={ALL_LABEL} className="space-y-4">
+      <section aria-label={allLabel()} className="space-y-4">
         {sections.map((g) => (
           <div key={g.id} role="group" aria-label={g.title}>
             <h2 className="mb-1.5 px-1 text-small font-medium text-muted">{g.title}</h2>
@@ -131,8 +134,8 @@ function MoreV2({ session, scope, counts, allowed, multi, settings }: {
         ))}
       </section>
       {allowed.includes("settings") && (
-        <section aria-label="Настройки">
-          <h2 className="mb-1.5 px-1 text-small font-medium text-muted">Настройки</h2>
+        <section aria-label={t("common.more.nastroyki")}>
+          <h2 className="mb-1.5 px-1 text-small font-medium text-muted">{t("common.more.nastroyki")}</h2>
           <div className="card divide-y divide-line">
             {settings.map((i) => (
               <Link key={i.href} href={i.href} className="row-link min-h-[52px]">
@@ -142,7 +145,7 @@ function MoreV2({ session, scope, counts, allowed, multi, settings }: {
               </Link>
             ))}
             <Link href="/settings/profile#telegram" className="row-link min-h-[52px]">
-              <Icon name="telegram" className="h-5 w-5 text-muted" /><span className="flex-1 font-medium">Привязать Telegram</span>
+              <Icon name="telegram" className="h-5 w-5 text-muted" /><span className="flex-1 font-medium">{t("common.more.privyazatTelegram")}</span>
               <Icon name="chevron" className="h-4 w-4 text-muted" />
             </Link>
           </div>
@@ -150,7 +153,7 @@ function MoreV2({ session, scope, counts, allowed, multi, settings }: {
       )}
       <form action="/api/auth/logout" method="post">
         <button className="card flex min-h-[52px] w-full items-center gap-3 px-4 py-3 text-left font-medium text-bad-text hover:bg-stone/70 focus-visible:ring-2 focus-visible:ring-ink">
-          <Avatar name={session.name || "?"} size={28} /><span className="flex-1">Выйти</span>
+          <Avatar name={session.name || "?"} size={28} /><span className="flex-1">{t("common.more.vyyti")}</span>
           {session.name && <span className="max-w-[50%] truncate text-body font-normal text-muted">{session.name}</span>}
         </button>
       </form>

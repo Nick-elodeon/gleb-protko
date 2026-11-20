@@ -1,0 +1,19 @@
+{
+  "decisions.cardModel.drugoyFormat": "Cits formāts",
+  "decisions.cardModel.otkryt": "Atvērt",
+  "decisions.decisionCard.da": "Jā",
+  "decisions.decisionCard.iiPredlozhil": "MI ieteica",
+  "decisions.decisionCard.istekloNichegoNeSdelano": "Termiņš beidzās — nekas netika darīts",
+  "decisions.decisionCard.kommentariy": "Komentārs",
+  "decisions.decisionCard.net": "Nē",
+  "decisions.decisionCard.podrobnee": "Sīkāk",
+  "decisions.decisionCard.praviloPredlozhilo": "Noteikums ieteica",
+  "decisions.decisionCard.voprosKlientaZhdetV": "Klienta jautājums gaida panelī",
+  "decisions.decisionCard.zaplanirovano": "Ieplānots",
+  "decisions.decisions.vse": "Visi",
+  "decisions.execState.opublikovano": "Publicēts",
+  "decisions.execState.sdelano": "Izdarīts",
+  "decisions.kindText.podklyuchenieAkkaunta": "Konta pieslēgšana",
+  "decisions.oneByOne.otkloneno": "Noraidīts",
+  "decisions.verbs.zakrytMesyac": "Slēgt mēnesi"
+}

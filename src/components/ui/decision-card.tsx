@@ -9,28 +9,35 @@ import { StatusBadge, type BadgeTone } from "./status-badge";
  * Карточка решения (SPEC §4.3). Типы модели живут в `src/lib/contracts.ts` (владелец П3); здесь только реэкспорт.
  */
 import { CARD_MAX_VERSION, type DecisionActionId, type DecisionCardModel, type DecisionPayload, type DecisionRisk, type ExecState } from "@/lib/contracts";
+import { t as tl, intlLocale } from "@/i18n";
 export type { ExecState, DecisionRisk, DecisionType, DecisionActionId, DecisionPayload, DecisionCardModel } from "@/lib/contracts";
 export { EXEC_STATES } from "@/lib/contracts";
 
+/** Причины отказа: в базу уходит русский текст (по нему учится ИИ и ведётся журнал), на кнопке — подпись на языке пользователя (`rejectLabel`). */
 export const REJECT_REASONS = ["Не сейчас", "Неверные цифры", "Не наш тон", "Слишком рискованно", "Уже сделано", "Другое"] as const;
+const REJECT_LABELS = [
+  () => tl("decisions.reject.notNow"), () => tl("decisions.reject.wrongNumbers"), () => tl("decisions.reject.wrongTone"),
+  () => tl("decisions.reject.tooRisky"), () => tl("decisions.reject.alreadyDone"), () => tl("decisions.reject.other"),
+];
+export const rejectLabel = (reason: string): string => { const i = (REJECT_REASONS as readonly string[]).indexOf(reason); return i >= 0 ? REJECT_LABELS[i]() : reason; };
 
 export const RISK_VIEW: Record<DecisionRisk, { tone: BadgeTone; word: string; bar: string }> = {
-  good: { tone: "good", word: "Безопасно", bar: "bg-ok" },
-  warn: { tone: "warn", word: "Внимание", bar: "bg-warn" },
-  bad: { tone: "bad", word: "Нельзя вернуть", bar: "bg-bad" },
+  good: { tone: "good", get word() { return tl("decisions.decisionCard.bezopasno"); }, bar: "bg-ok" },
+  warn: { tone: "warn", get word() { return tl("decisions.decisionCard.vnimanie"); }, bar: "bg-warn" },
+  bad: { tone: "bad", get word() { return tl("decisions.decisionCard.nelzyaVernut"); }, bar: "bg-bad" },
 };
 
 export const EXEC_VIEW: Record<ExecState, { tone: BadgeTone; text: string }> = {
-  undo_window: { tone: "progress", text: "Скоро выполнится" },
-  scheduled: { tone: "progress", text: "Запланировано" },
-  needs_manual: { tone: "warn", text: "Записано. Нужен ваш шаг" },
-  done: { tone: "good", text: "Сделано" },
-  done_irreversible: { tone: "good", text: "Сделано · вернуть нельзя" },
-  failed: { tone: "bad", text: "Не удалось. Ничего не выполнено" },
-  cancelled: { tone: "muted", text: "Отменено. Ничего не сделано" },
-  rejected: { tone: "muted", text: "Нет · не сейчас" },
-  expired: { tone: "muted", text: "Истекло — ничего не сделано" },
-  stale: { tone: "warn", text: "Устарело: ИИ подготовит заново" },
+  undo_window: { tone: "progress", get text() { return tl("decisions.decisionCard.skoroVypolnitsya"); } },
+  scheduled: { tone: "progress", get text() { return tl("decisions.decisionCard.zaplanirovano"); } },
+  needs_manual: { tone: "warn", get text() { return tl("decisions.decisionCard.zapisanoNuzhenVashShag"); } },
+  done: { tone: "good", get text() { return tl("common.common.sdelano"); } },
+  done_irreversible: { tone: "good", get text() { return tl("decisions.decisionCard.sdelanoVernutNelzya"); } },
+  failed: { tone: "bad", get text() { return tl("decisions.decisionCard.neUdalosNichegoNe"); } },
+  cancelled: { tone: "muted", get text() { return tl("decisions.decisionCard.otmenenoNichegoNeSdelano"); } },
+  rejected: { tone: "muted", get text() { return tl("decisions.decisionCard.netNeSeychas"); } },
+  expired: { tone: "muted", get text() { return tl("decisions.decisionCard.istekloNichegoNeSdelano"); } },
+  stale: { tone: "warn", get text() { return tl("decisions.decisionCard.ustareloIiPodgotovitZanovo"); } },
 };
 
 export type ActionView = { id: DecisionActionId; label: string; kind: "primary" | "ghost" | "quiet" | "link"; href?: string };
@@ -41,17 +48,17 @@ export function cardActions(m: DecisionCardModel): ActionView[] {
   const primary = m.manualPrimary ? [A("open", m.manualPrimary.label, "primary", m.manualPrimary.href)] : [];
   const s = m.exec?.state;
   if (!s) {
-    if (m.type === "manual") return [...primary, A("done", "Сделано", "ghost"), A("handoff", "Передать исполнителю", "ghost"), A("not_needed", "Не нужно", "quiet")];
+    if (m.type === "manual") return [...primary, A("done", tl("common.common.sdelano"), "ghost"), A("handoff", tl("common.common.peredatIspolnitelyu"), "ghost"), A("not_needed", tl("common.common.neNuzhno"), "quiet")];
     // «Другой формат» — ссылка в студию с теми же фото (`altHref`); без адреса остаётся кнопкой с действием `other_format`
-    return [A("yes", "Да", "primary"), ...(m.altLabel ? [A("other_format", m.altLabel, "ghost", m.altHref)] : []), A("no", "Нет", "ghost"), A("comment", "Комментарий", "ghost")];
+    return [A("yes", tl("decisions.decisionCard.da"), "primary"), ...(m.altLabel ? [A("other_format", m.altLabel, "ghost", m.altHref)] : []), A("no", tl("decisions.decisionCard.net"), "ghost"), A("comment", tl("decisions.decisionCard.kommentariy"), "ghost")];
   }
   switch (s) {
-    case "undo_window": case "scheduled": return [A("undo", "Отменить", "ghost")];
-    case "needs_manual": return [...primary, A("done", "Сделано", "ghost"), A("handoff", "Передать исполнителю", "ghost")];
-    case "done": return m.canRollback ? [A("rollback", "Откатить", "ghost")] : [];
-    case "done_irreversible": return m.openHref ? [A("open", m.openLabel ?? "Открыть", "ghost", m.openHref)] : [];
-    case "failed": return [A("retry", "Повторить", "primary"), A("do_myself", "Сделаю сам", "ghost")];
-    case "rejected": case "expired": return [A("requeue", "Вернуть в ленту", "ghost")];
+    case "undo_window": case "scheduled": return [A("undo", tl("common.common.otmenit"), "ghost")];
+    case "needs_manual": return [...primary, A("done", tl("common.common.sdelano"), "ghost"), A("handoff", tl("common.common.peredatIspolnitelyu"), "ghost")];
+    case "done": return m.canRollback ? [A("rollback", tl("decisions.decisionCard.otkatit"), "ghost")] : [];
+    case "done_irreversible": return m.openHref ? [A("open", m.openLabel ?? tl("common.common.otkryt"), "ghost", m.openHref)] : [];
+    case "failed": return [A("retry", tl("common.common.povtorit"), "primary"), A("do_myself", tl("decisions.decisionCard.sdelayuSam"), "ghost")];
+    case "rejected": case "expired": return [A("requeue", tl("decisions.decisionCard.vernutVLentu"), "ghost")];
     default: return [];
   }
 }
@@ -63,19 +70,19 @@ export function sanitizeExternal(text: string, max = 200): string {
 }
 
 export function sourceLabel(s: DecisionCardModel["source"]): string {
-  return s.kind === "ai" ? "ИИ предложил" : s.kind === "rule" ? "Правило предложило" : `${s.name ?? "Сотрудник"} предложил`;
+  return s.kind === "ai" ? tl("decisions.decisionCard.iiPredlozhil") : s.kind === "rule" ? tl("decisions.decisionCard.praviloPredlozhilo") : tl("decisions.decisionCard.predlozhil", { name: s.name ?? tl("decisions.decisionCard.sotrudnik") });
 }
 
 /** «Было / Стало» версии 2 (03-spec §4.3): ваш комментарий, прежний текст и новый. Чистая разметка, без запросов. */
 export function RevisionBlock({ r }: { r: NonNullable<DecisionCardModel["revision"]> }) {
   const was = r.was.text ?? r.was.title, now = r.now.text ?? r.now.title;
   return (
-    <section aria-label={`Версия ${r.n}`} data-revision={r.n} className="space-y-2">
-      <h4 className="text-body font-semibold text-ink">Версия {r.n} из {CARD_MAX_VERSION}: переделано по вашему комментарию</h4>
-      {r.comment && <p className="text-small text-muted">Вы написали: «{r.comment}»{r.changes ? ` · ${r.changes}` : ""}</p>}
+    <section aria-label={tl("decisions.decisionCard.versiya", { n: r.n })} data-revision={r.n} className="space-y-2">
+      <h4 className="text-body font-semibold text-ink">{tl("decisions.decisionCard.versiyaIzPeredelanoPo", { n: r.n, cardmaxversion: CARD_MAX_VERSION })}</h4>
+      {r.comment && <p className="text-small text-muted">{tl("decisions.decisionCard.vyNapisali", { comment: r.comment })}{r.changes ? ` · ${r.changes}` : ""}</p>}
       <dl className="grid gap-2 sm:grid-cols-2">
-        <div className="rounded-lg bg-surface-sunken p-3"><dt className="text-small font-medium text-muted">Было</dt><dd className="mt-1 whitespace-pre-line text-body text-ink-2">{was}</dd></div>
-        <div className="rounded-lg bg-surface-sunken p-3"><dt className="text-small font-medium text-muted">Стало</dt><dd className="mt-1 whitespace-pre-line text-body text-ink">{now}</dd></div>
+        <div className="rounded-lg bg-surface-sunken p-3"><dt className="text-small font-medium text-muted">{tl("decisions.decisionCard.bylo")}</dt><dd className="mt-1 whitespace-pre-line text-body text-ink-2">{was}</dd></div>
+        <div className="rounded-lg bg-surface-sunken p-3"><dt className="text-small font-medium text-muted">{tl("decisions.decisionCard.stalo")}</dt><dd className="mt-1 whitespace-pre-line text-body text-ink">{now}</dd></div>
       </dl>
     </section>
   );
@@ -84,18 +91,18 @@ export function RevisionBlock({ r }: { r: NonNullable<DecisionCardModel["revisio
 /** «Запомнить как правило: „…“? Да/Нет» (03-spec §7.2 п.3): правило о деньгах, клиентах или рекламе включается только вашим «Да». */
 export function RuleOffer({ text, busy, onAnswer }: { text: string; busy?: boolean; onAnswer: (yes: boolean) => void }) {
   return (
-    <section aria-label="Запомнить как правило" data-rule-offer className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-surface-sunken p-3">
-      <p className="min-w-0 flex-1 basis-60 break-words text-body text-ink">Запомнить как правило: «{text}»?</p>
+    <section aria-label={tl("decisions.decisionCard.zapomnitKakPravilo")} data-rule-offer className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-surface-sunken p-3">
+      <p className="min-w-0 flex-1 basis-60 break-words text-body text-ink">{tl("decisions.decisionCard.zapomnitKakPravilo2", { text })}</p>
       <span className="inline-flex gap-2">
-        <button type="button" className="btn-primary min-h-11 min-w-20" disabled={busy} onClick={() => onAnswer(true)}>Да</button>
-        <button type="button" className="btn-ghost min-h-11 min-w-20" disabled={busy} onClick={() => onAnswer(false)}>Нет</button>
+        <button type="button" className="btn-primary min-h-11 min-w-20" disabled={busy} onClick={() => onAnswer(true)}>{tl("decisions.decisionCard.da")}</button>
+        <button type="button" className="btn-ghost min-h-11 min-w-20" disabled={busy} onClick={() => onAnswer(false)}>{tl("decisions.decisionCard.net")}</button>
       </span>
     </section>
   );
 }
 
 const MENU: { id: DecisionActionId; label: string }[] = [
-  { id: "snooze", label: "Отложить до завтра" }, { id: "mute_kind", label: "Не предлагать такое" }, { id: "auto_level", label: "Решать такое без меня" },
+  { id: "snooze", get label() { return tl("decisions.decisionCard.otlozhitDoZavtra"); } }, { id: "mute_kind", get label() { return tl("decisions.decisionCard.nePredlagatTakoe"); } }, { id: "auto_level", get label() { return tl("decisions.decisionCard.reshatTakoeBezMenya"); } },
 ];
 
 type Props = {
@@ -138,7 +145,7 @@ export function DecisionCard({ model: m, onAction, onRule, busy }: Props) {
           <StatusBadge className="ml-auto" tone={risk.tone} label={risk.word} />
           {!exec && (
             <span className="relative">
-              <button type="button" aria-label="Ещё" aria-haspopup="menu" aria-expanded={mode === "menu"} onClick={() => setMode(mode === "menu" ? "idle" : "menu")} className="btn-quiet -my-1 px-2"><Icon name="more" className="h-4 w-4" /></button>
+              <button type="button" aria-label={tl("common.common.esche")} aria-haspopup="menu" aria-expanded={mode === "menu"} onClick={() => setMode(mode === "menu" ? "idle" : "menu")} className="btn-quiet -my-1 px-2"><Icon name="more" className="h-4 w-4" /></button>
               {mode === "menu" && (
                 <ul role="menu" className="absolute right-0 top-full z-menu mt-1 w-64 rounded-xl border border-line bg-white p-1 shadow-pop">
                   {MENU.map((it) => <li key={it.id} role="none"><button role="menuitem" type="button" className="btn-quiet w-full justify-start text-ink" onClick={() => emit(it.id)}>{it.label}</button></li>)}
@@ -160,10 +167,10 @@ export function DecisionCard({ model: m, onAction, onRule, busy }: Props) {
             {m.preview?.text && <p className="rounded-lg bg-surface-sunken p-3 text-body text-ink">{m.preview.text}</p>}
             {m.preview?.caption && <p className="text-small text-muted">{m.preview.caption}</p>}
             {ext && <blockquote className="rounded-lg border-l-2 border-field-line bg-surface-sunken p-3 text-body text-ink-2"><span className="block text-small font-medium text-muted">{m.external!.label}</span>{ext}</blockquote>}
-            {!ext && m.externalHidden && <p className="text-small text-muted">Вопрос клиента ждёт в панели</p>}
+            {!ext && m.externalHidden && <p className="text-small text-muted">{tl("decisions.decisionCard.voprosKlientaZhdetV")}</p>}
           </div>
         )}
-        {m.amountCents !== undefined && <p className="num text-h text-ink">{new Intl.NumberFormat("ru-RU", { style: "currency", currency: "EUR", maximumFractionDigits: m.amountCents % 100 ? 2 : 0 }).format(m.amountCents / 100)}</p>}
+        {m.amountCents !== undefined && <p className="num text-h text-ink">{new Intl.NumberFormat(intlLocale(), { style: "currency", currency: "EUR", maximumFractionDigits: m.amountCents % 100 ? 2 : 0 }).format(m.amountCents / 100)}</p>}
 
         {exec ? (
           <div role="status" className="rounded-lg bg-surface-sunken p-3">
@@ -171,44 +178,44 @@ export function DecisionCard({ model: m, onAction, onRule, busy }: Props) {
           </div>
         ) : (
           <>
-            <p className="text-body text-ink"><span className="font-semibold">Что будет: </span>{m.effect} {m.undo}{m.effectMore && <InfoTip text={m.effectMore} />}</p>
-            {m.why && <p className="text-body text-ink-2"><span className="font-semibold">Почему: </span>{m.why}{m.whyMore && <InfoTip text={m.whyMore} />}</p>}
+            <p className="text-body text-ink"><span className="font-semibold">{tl("decisions.decisionCard.chtoBudet")}</span>{m.effect} {m.undo}{m.effectMore && <InfoTip text={m.effectMore} />}</p>
+            {m.why && <p className="text-body text-ink-2"><span className="font-semibold">{tl("decisions.decisionCard.pochemu")}</span>{m.why}{m.whyMore && <InfoTip text={m.whyMore} />}</p>}
           </>
         )}
 
         {showRule && <RuleOffer text={m.ruleOffer!.text} busy={busy} onAnswer={(yes) => { setRuleAnswered(true); void onRule!(m.ruleOffer!.lessonId, yes); }} />}
 
         {mode === "confirm" && (
-          <div role="alertdialog" aria-label="Подтверждение" className="space-y-2 rounded-lg border border-bad/30 bg-bad/5 p-3">
-            <p className="text-body font-semibold text-bad-text">Вернуть нельзя. Подтвердить?</p>
+          <div role="alertdialog" aria-label={tl("decisions.decisionCard.podtverzhdenie")} className="space-y-2 rounded-lg border border-bad/30 bg-bad/5 p-3">
+            <p className="text-body font-semibold text-bad-text">{tl("decisions.decisionCard.vernutNelzyaPodtverdit")}</p>
             <p className="text-body text-ink-2">{m.effect}</p>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className="btn min-w-28 bg-bad-text text-white hover:bg-bad-text/90" onClick={() => emit("yes")}>Подтвердить</button>
-              <button type="button" className="btn-ghost min-w-28" onClick={() => setMode("idle")}>Не сейчас</button>
+              <button type="button" className="btn min-w-28 bg-bad-text text-white hover:bg-bad-text/90" onClick={() => emit("yes")}>{tl("decisions.decisionCard.podtverdit")}</button>
+              <button type="button" className="btn-ghost min-w-28" onClick={() => setMode("idle")}>{tl("common.common.neSeychas")}</button>
             </div>
           </div>
         )}
         {mode === "no" && (
           <div className="space-y-2">
-            <p className="text-small font-medium text-muted">Почему нет? Можно не выбирать.</p>
-            <div role="group" aria-label="Причина" className="flex flex-wrap gap-2">
-              {REJECT_REASONS.map((r) => <button key={r} type="button" aria-pressed={reason === r} onClick={() => setReason(r)} className={clsx("chip-btn min-h-8 rounded-full border px-3 py-1 text-small font-medium", reason === r ? "border-ink bg-ink text-white" : "border-field-line bg-white text-ink")}>{r}</button>)}
+            <p className="text-small font-medium text-muted">{tl("decisions.decisionCard.pochemuNetMozhnoNe")}</p>
+            <div role="group" aria-label={tl("common.common.prichina")} className="flex flex-wrap gap-2">
+              {REJECT_REASONS.map((r) => <button key={r} type="button" aria-pressed={reason === r} onClick={() => setReason(r)} className={clsx("chip-btn min-h-8 rounded-full border px-3 py-1 text-small font-medium", reason === r ? "border-ink bg-ink text-white" : "border-field-line bg-white text-ink")}>{rejectLabel(r)}</button>)}
             </div>
-            <label className="label" htmlFor={`dc-no-${m.id}`}>Комментарий</label>
+            <label className="label" htmlFor={`dc-no-${m.id}`}>{tl("decisions.decisionCard.kommentariy")}</label>
             <textarea id={`dc-no-${m.id}`} className="input" rows={2} value={text} onChange={(e) => setText(e.target.value)} />
             <div className="flex flex-wrap gap-2">
-              <button type="button" className="btn-primary min-w-28" onClick={() => { emit("no", { reason: reason ?? undefined, text: text || undefined }); setReason(null); setText(""); }}>Отклонить</button>
-              <button type="button" className="btn-quiet" onClick={() => setMode("idle")}>Назад</button>
+              <button type="button" className="btn-primary min-w-28" onClick={() => { emit("no", { reason: reason ?? undefined, text: text || undefined }); setReason(null); setText(""); }}>{tl("decisions.common.otklonit")}</button>
+              <button type="button" className="btn-quiet" onClick={() => setMode("idle")}>{tl("common.common.nazad")}</button>
             </div>
           </div>
         )}
         {mode === "comment" && (
           <div className="space-y-2">
-            <label className="label" htmlFor={`dc-c-${m.id}`}>Что поменять?</label>
+            <label className="label" htmlFor={`dc-c-${m.id}`}>{tl("decisions.decisionCard.chtoPomenyat")}</label>
             <textarea id={`dc-c-${m.id}`} className="input" rows={2} value={text} onChange={(e) => setText(e.target.value)} />
             <div className="flex flex-wrap gap-2">
-              <button type="button" className="btn-primary min-w-28" disabled={!text.trim()} onClick={() => { emit("comment", { text }); setText(""); }}>Отправить</button>
-              <button type="button" className="btn-quiet" onClick={() => setMode("idle")}>Назад</button>
+              <button type="button" className="btn-primary min-w-28" disabled={!text.trim()} onClick={() => { emit("comment", { text }); setText(""); }}>{tl("decisions.decisionCard.otpravit")}</button>
+              <button type="button" className="btn-quiet" onClick={() => setMode("idle")}>{tl("common.common.nazad")}</button>
             </div>
           </div>
         )}
@@ -222,7 +229,7 @@ export function DecisionCard({ model: m, onAction, onRule, busy }: Props) {
                 ? <a key={a.label} href={a.href} className={clsx(cls, "min-w-24")}>{label}</a>
                 : <button key={a.id} type="button" className={clsx(cls, "min-w-24")} onClick={() => press(a)}>{label}</button>;
             })}
-            {!exec && <button type="button" className="btn-quiet" onClick={() => emit("details")}>Подробнее</button>}
+            {!exec && <button type="button" className="btn-quiet" onClick={() => emit("details")}>{tl("decisions.decisionCard.podrobnee")}</button>}
           </div>
         )}
       </div>

@@ -8,6 +8,7 @@ import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { InfoTip } from "@/components/ui/info-tip";
 import { SOURCE_WORD, type JournalSource } from "@/lib/autopilot/journal-source";
 import type { ExecState } from "@/lib/contracts";
+import { t, intlLocale } from "@/i18n";
 
 export type UnionDTO = {
   id: string; at: string; source: JournalSource; actor: string | null; title: string;
@@ -18,7 +19,7 @@ export type UnionDTO = {
 const EXEC_TONE: Record<ExecState, BadgeTone> = {
   undo_window: "warn", scheduled: "warn", needs_manual: "warn", done: "good", done_irreversible: "good", failed: "bad", cancelled: "muted", rejected: "muted", expired: "muted", stale: "muted",
 };
-const fmtAt = (iso: string) => new Date(iso).toLocaleString("ru-RU", { timeZone: "Europe/Riga", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const fmtAt = (iso: string) => new Date(iso).toLocaleString(intlLocale(), { timeZone: "Europe/Riga", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** «Отменить» в окне уровня 4: сообщение не уйдёт, текст останется в «Отправить вручную». */
 function UndoButton({ undo }: { undo: NonNullable<UnionDTO["undo"]> }) {
@@ -27,24 +28,24 @@ function UndoButton({ undo }: { undo: NonNullable<UnionDTO["undo"]> }) {
   const [busy, setBusy] = useState(false);
   async function go() {
     setBusy(true);
-    try { await api("/api/autopilot/undo", { method: "POST", body: undo }); toast.ok("Отменено"); router.refresh(); }
+    try { await api("/api/autopilot/undo", { method: "POST", body: undo }); toast.ok(t("autopilot.aiTabs.otmeneno")); router.refresh(); }
     catch (e) { toast.error(e); } finally { setBusy(false); }
   }
-  return <button type="button" className="btn-secondary min-h-[44px]" onClick={go} disabled={busy}>Отменить</button>;
+  return <button type="button" className="btn-secondary min-h-[44px]" onClick={go} disabled={busy}>{t("common.common.otmenit")}</button>;
 }
 
 /** «Журнал»: кто и что сделал за неделю. «Отменить» — только пока окно отмены открыто. */
 export function JournalTab({ rows, shadow }: { rows: UnionDTO[]; shadow?: string | null }) {
   return (
-    <section aria-label="Журнал" className="space-y-3">
+    <section aria-label={t("common.common.zhurnal")} className="space-y-3">
       {shadow && (
         <p className="card px-4 py-3 text-body">
-          {shadow} <InfoTip text="ИИ проверяет себя: вчера он записывал, что предложил бы, но вам не показывал. Утром мы сравнили это с тем, что сделали вы и команда." />
+          {shadow} <InfoTip text={t("autopilot.aiTabs.iiProveryaetSebyaVchera")} />
         </p>
       )}
-      {!rows.length ? <p className="card px-4 py-6 text-body text-muted">За неделю ничего не происходило: ни решений, ни действий правил, ни вызовов ИИ.</p> : (
+      {!rows.length ? <p className="card px-4 py-6 text-body text-muted">{t("autopilot.aiTabs.zaNedelyuNichegoNe")}</p> : (
         <>
-          <p className="text-small text-muted">За 7 дней. Метка слева — кто это сделал или решил.</p>
+          <p className="text-small text-muted">{t("autopilot.aiTabs.zaDneyMetkaSleva")}</p>
           <ul className="card divide-y divide-line">
             {rows.map((r) => (
               <li key={r.id} className="flex flex-wrap items-start gap-x-3 gap-y-1 px-4 py-3">
@@ -86,38 +87,38 @@ export function AutoTab({ processes, d }: { processes: AutoProcess[]; d: AutoDTO
   const [busy, setBusy] = useState<PresetKey | null>(null);
   async function choose(p: PresetKey) {
     setBusy(p);
-    try { await api("/api/ai/limits", { method: "PATCH", body: { preset: p } }); toast.ok("Режим сохранён"); router.refresh(); }
+    try { await api("/api/ai/limits", { method: "PATCH", body: { preset: p } }); toast.ok(t("autopilot.aiTabs.rezhimSohranen")); router.refresh(); }
     catch (e) { toast.error(e); } finally { setBusy(null); }
   }
   return (
-    <section aria-label="Без моего «Да»" className="space-y-4">
+    <section aria-label={t("common.common.bezMoegoDa")} className="space-y-4">
       <div className="card px-4 py-4">
-        <h2 className="text-h">Что ИИ делает без вашего «Да»</h2>
+        <h2 className="text-h">{t("autopilot.aiTabs.chtoIiDelaetBez")}</h2>
         <div className="mt-3 grid gap-3 md:grid-cols-3">
           {d.presets.map((p) => {
             const on = p.key === d.preset;
             return (
               <div key={p.key} className={`rounded-lg border px-3 py-3 ${on ? "border-ink" : "border-line"}`}>
-                <p className="text-body font-semibold">{p.title}{on ? " · выбран" : ""} <InfoTip text={p.tip} /></p>
+                <p className="text-body font-semibold">{p.title}{on ? t("autopilot.aiTabs.vybran") : ""} <InfoTip text={p.tip} /></p>
                 <ul className="mt-1 list-disc space-y-1 pl-5 text-small">{p.does.map((x) => <li key={x}>{x}</li>)}</ul>
-                {d.isOwner && !on && <button type="button" className="btn-secondary mt-2 min-h-[44px]" disabled={!!busy} onClick={() => choose(p.key)}>Выбрать</button>}
+                {d.isOwner && !on && <button type="button" className="btn-secondary mt-2 min-h-[44px]" disabled={!!busy} onClick={() => choose(p.key)}>{t("autopilot.aiTabs.vybrat")}</button>}
               </div>
             );
           })}
         </div>
-        {d.preset === "bold" && !d.autonomyOn && <p className="mt-2 text-small text-muted">Самостоятельные действия наружу пока выключены: всё наружу по-прежнему через ваше «Да».</p>}
+        {d.preset === "bold" && !d.autonomyOn && <p className="mt-2 text-small text-muted">{t("autopilot.aiTabs.samostoyatelnyeDeystviyaNaruzhuPoka")}</p>}
       </div>
 
       <div className="card px-4 py-4">
-        <h2 className="text-h">Что бы сделал ИИ <InfoTip text="ИИ записывает, что предложил бы, но не показывает вам и ничего не делает. Так видно, насколько он совпадает с вашими решениями, прежде чем доверять ему больше." /></h2>
-        {d.shadow.line ? <p className="mt-1 text-body">{d.shadow.line}.</p> : <p className="mt-1 text-body text-muted">Пока нечего сравнить: ИИ ещё ничего не записал.</p>}
+        <h2 className="text-h">{t("autopilot.aiTabs.chtoBySdelalIi")}<InfoTip text={t("autopilot.aiTabs.iiZapisyvaetChtoPredlozhil")} /></h2>
+        {d.shadow.line ? <p className="mt-1 text-body">{d.shadow.line}.</p> : <p className="mt-1 text-body text-muted">{t("autopilot.aiTabs.pokaNechegoSravnitIi")}</p>}
         {d.shadow.items.length > 0 && (
           <ul className="mt-2 divide-y divide-line">
             {d.shadow.items.map((x) => (
               <li key={x.id} className="flex flex-wrap items-center gap-2 py-2 text-body">
                 <span className="min-w-0 flex-1">{x.title}{x.business ? <span className="ml-2 text-small text-muted">{BIZ[x.business] ?? x.business}</span> : null}</span>
-                {x.matched === true && <StatusBadge tone="good" label="Вы сделали похоже" />}
-                {x.matched === false && <StatusBadge tone="muted" label="Вы сделали иначе" />}
+                {x.matched === true && <StatusBadge tone="good" label={t("autopilot.aiTabs.vySdelaliPohozhe")} />}
+                {x.matched === false && <StatusBadge tone="muted" label={t("autopilot.aiTabs.vySdelaliInache")} />}
                 <time dateTime={x.at} className="text-small text-muted">{fmtAt(x.at)}</time>
               </li>
             ))}
@@ -126,17 +127,17 @@ export function AutoTab({ processes, d }: { processes: AutoProcess[]; d: AutoDTO
       </div>
 
       <div className="card px-4 py-4">
-        <h2 className="text-h">Лимиты</h2>
+        <h2 className="text-h">{t("common.common.limity")}</h2>
         <ul className="mt-2 space-y-1 text-body">{d.limits.map((l) => <li key={l.label}><span className="text-muted">{l.label}:</span> {l.value}</li>)}</ul>
       </div>
 
       <div className="card px-4 py-4">
-        <h2 className="text-h">Если вас нет на связи</h2>
-        <p className="mt-1 text-body">Заместителя нет. Без вашего ответа карточка истекает, и ничего не делается.</p>
+        <h2 className="text-h">{t("autopilot.aiTabs.esliVasNetNa")}</h2>
+        <p className="mt-1 text-body">{t("autopilot.aiTabs.zamestitelyaNetBezVashego")}</p>
       </div>
 
       <details className="card px-4 py-3">
-        <summary className="min-h-[44px] cursor-pointer py-2 text-body font-semibold">Подробнее: исключения по процессам ({processes.length})</summary>
+        <summary className="min-h-[44px] cursor-pointer py-2 text-body font-semibold">{t("autopilot.aiTabs.podrobneeIsklyucheniyaPoProcessam", { length: processes.length })}</summary>
         <ul className="divide-y divide-line">
           {processes.map((p) => (
             <li key={p.key} className="flex flex-wrap items-center gap-2 py-2 text-body">
@@ -145,7 +146,7 @@ export function AutoTab({ processes, d }: { processes: AutoProcess[]; d: AutoDTO
             </li>
           ))}
         </ul>
-        <Link href="/autopilot?legacy=1" className="link mt-2 inline-block text-small">Изменить режим процесса</Link>
+        <Link href="/autopilot?legacy=1" className="link mt-2 inline-block text-small">{t("autopilot.aiTabs.izmenitRezhimProcessa")}</Link>
       </details>
     </section>
   );
@@ -166,7 +167,7 @@ export function LessonsTab({ lessons, isOwner }: { lessons: LessonDTO[]; isOwner
   const [busy, setBusy] = useState<string | null>(null);
   async function act(id: string, action: "archive" | "activate") {
     setBusy(id);
-    try { await api(`/api/ai/lessons/${id}`, { method: "POST", body: { action } }); toast.ok(action === "archive" ? "Правило убрано" : "Правило включено"); router.refresh(); }
+    try { await api(`/api/ai/lessons/${id}`, { method: "POST", body: { action } }); toast.ok(action === "archive" ? t("autopilot.aiTabs.praviloUbrano") : t("autopilot.aiTabs.praviloVklyucheno")); router.refresh(); }
     catch (e) { toast.error(e); } finally { setBusy(null); }
   }
   const fromManager = lessons.filter((l) => l.status === "candidate" && l.proposedBy);
@@ -174,10 +175,10 @@ export function LessonsTab({ lessons, isOwner }: { lessons: LessonDTO[]; isOwner
   const active = lessons.filter((l) => l.status === "active");
   if (!lessons.length) {
     return (
-      <section aria-label="Чему научился ИИ" className="card px-4 py-6 text-body">
-        <p>Пока ИИ ничему не научился.</p>
-        <p className="mt-1 text-muted">Напишите комментарий к решению, например «не в субботу».</p>
-        <p className="text-muted">Комментарий станет правилом и появится здесь.</p>
+      <section aria-label={t("autopilot.aiTabs.chemuNauchilsyaIi")} className="card px-4 py-6 text-body">
+        <p>{t("autopilot.aiTabs.pokaIiNichemuNe")}</p>
+        <p className="mt-1 text-muted">{t("autopilot.aiTabs.napishiteKommentariyKResheniyu")}</p>
+        <p className="text-muted">{t("autopilot.aiTabs.kommentariyStanetPravilomI")}</p>
       </section>
     );
   }
@@ -186,31 +187,31 @@ export function LessonsTab({ lessons, isOwner }: { lessons: LessonDTO[]; isOwner
       <div className="min-w-0 flex-1">
         <p className="text-body">{l.rule}</p>
         <p className="mt-0.5 text-small text-muted">
-          {[l.proposedBy ? `предложил ${l.proposedBy}` : null, l.business ? BIZ[l.business] ?? l.business : "Polar и HomeStory", l.hard ? "проверяется всегда" : null,
-            l.usedBy.length ? `ИИ учтёт: ${l.usedBy.join(", ")}` : "запомнено, пока не применяется"].filter(Boolean).join(" · ")}
+          {[l.proposedBy ? t("autopilot.aiTabs.predlozhil", { name: l.proposedBy }) : null, l.business ? BIZ[l.business] ?? l.business : t("autopilot.aiTabs.polarIHomestory"), l.hard ? t("autopilot.aiTabs.proveryaetsyaVsegda") : null,
+            l.usedBy.length ? t("autopilot.aiTabs.iiUchtet", { usedBy: l.usedBy.join(", ") }) : t("autopilot.aiTabs.zapomnenoPokaNePrimenyaetsya")].filter(Boolean).join(" · ")}
         </p>
       </div>
-      {isOwner && l.status === "candidate" && <button type="button" className="btn-primary min-h-[44px]" disabled={busy === l.id} onClick={() => act(l.id, "activate")}>{l.proposedBy ? "Принять" : "Запомнить"}</button>}
-      {isOwner && <button type="button" aria-label="Убрать правило" title="Убрать правило" className="btn-secondary min-h-[44px] min-w-[44px]" disabled={busy === l.id} onClick={() => act(l.id, "archive")}>✕</button>}
+      {isOwner && l.status === "candidate" && <button type="button" className="btn-primary min-h-[44px]" disabled={busy === l.id} onClick={() => act(l.id, "activate")}>{l.proposedBy ? t("autopilot.aiTabs.prinyat") : t("autopilot.aiTabs.zapomnit")}</button>}
+      {isOwner && <button type="button" aria-label={t("autopilot.aiTabs.ubratPravilo")} title={t("autopilot.aiTabs.ubratPravilo")} className="btn-secondary min-h-[44px] min-w-[44px]" disabled={busy === l.id} onClick={() => act(l.id, "archive")}>✕</button>}
     </li>
   );
   return (
-    <section aria-label="Чему научился ИИ" className="space-y-4">
+    <section aria-label={t("autopilot.aiTabs.chemuNauchilsyaIi")} className="space-y-4">
       {fromManager.length > 0 && (
         <div>
-          <h2 className="text-h">Предложил менеджер: принять? <InfoTip text="Это комментарии команды к решениям. Правилом они станут только после вашего «Принять»." /></h2>
+          <h2 className="text-h">{t("autopilot.aiTabs.predlozhilMenedzher")} <InfoTip text={t("autopilot.aiTabs.etoKommentariiKomandy")} /></h2>
           <ul className="card mt-2 divide-y divide-line">{fromManager.map(row)}</ul>
         </div>
       )}
       {ask.length > 0 && (
         <div>
-          <h2 className="text-h">Запомнить как правило? <InfoTip text="Это правила про деньги, клиентов или рекламу. ИИ начнёт их учитывать только после вашего «Запомнить»." /></h2>
+          <h2 className="text-h">{t("autopilot.aiTabs.zapomnitKakPravilo")}<InfoTip text={t("autopilot.aiTabs.etoPravilaProDengi")} /></h2>
           <ul className="card mt-2 divide-y divide-line">{ask.map(row)}</ul>
         </div>
       )}
       {active.length > 0 && (
         <div>
-          <h2 className="text-h">Действуют сейчас ({active.length})</h2>
+          <h2 className="text-h">{t("autopilot.aiTabs.deystvuyutSeychas", { length: active.length })}</h2>
           <ul className="card mt-2 divide-y divide-line">{active.map(row)}</ul>
         </div>
       )}
@@ -235,44 +236,44 @@ export function LimitsTab({ d }: { d: LimitsDTO }) {
   async function release(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    try { await api("/api/stop", { method: "POST", body: { action: "release", code: code.trim() || undefined } }); toast.ok("Стоп снят"); setCode(""); router.refresh(); }
+    try { await api("/api/stop", { method: "POST", body: { action: "release", code: code.trim() || undefined } }); toast.ok(t("autopilot.aiTabs.stopSnyat")); setCode(""); router.refresh(); }
     catch (err) { toast.error(err); } finally { setBusy(false); }
   }
   return (
-    <section aria-label="Лимиты" className="space-y-4">
+    <section aria-label={t("common.common.limity")} className="space-y-4">
       <div className="card px-4 py-4">
-        <h2 className="text-h">Стоп всё</h2>
+        <h2 className="text-h">{t("autopilot.aiTabs.stopVse")}</h2>
         {d.stop.active ? (
           <>
-            <p className="mt-1 text-body text-bad-text">Всё остановлено{d.stop.since ? ` с ${fmtAt(d.stop.since)}` : ""}{d.stop.byName ? ` (${d.stop.byName})` : ""}. ИИ, сообщения клиентам, публикации и изменения рекламы на паузе.</p>
+            <p className="mt-1 text-body text-bad-text">{t("common.common.vseOstanovleno")}{d.stop.since ? t("common.common.s", { since: fmtAt(d.stop.since) }) : ""}{d.stop.byName ? ` (${d.stop.byName})` : ""}{t("autopilot.aiTabs.iiSoobscheniyaKlientamPublikacii")}</p>
             {d.isOwner ? (
               <form onSubmit={release} className="mt-3 flex flex-wrap items-end gap-2">
-                <button type="submit" className="btn-primary min-h-[44px]" disabled={busy}>Снять стоп</button>
+                <button type="submit" className="btn-primary min-h-[44px]" disabled={busy}>{t("common.common.snyatStop")}</button>
               </form>
-            ) : <p className="mt-2 text-small text-muted">Снять стоп может только владелец.</p>}
+            ) : <p className="mt-2 text-small text-muted">{t("autopilot.aiTabs.snyatStopMozhetTolko")}</p>}
           </>
         ) : (
           <p className="mt-1 text-body">
-            Не включён. <InfoTip text="Кнопка «Стоп» в шапке останавливает ИИ, сообщения клиентам, публикации и рекламу. Снять стоп сможет только владелец." />
+            {t("autopilot.aiTabs.neVklyuchen")}<InfoTip text={t("autopilot.aiTabs.knopkaStopVShapke")} />
           </p>
         )}
       </div>
       <div className="card px-4 py-4">
-        <h2 className="text-h">Бюджет ИИ</h2>
+        <h2 className="text-h">{t("autopilot.aiTabs.byudzhetIi")}</h2>
         <p className="mt-1 text-body">{d.ai.stateText}</p>
-        <p className="mt-1 text-small text-muted">Потрачено {d.ai.spentText} из {d.ai.limitText} в этом месяце ({Math.round(d.ai.usedPercent)} %).</p>
+        <p className="mt-1 text-small text-muted">{t("autopilot.aiTabs.potrachenoIzVEtom", { spentText: d.ai.spentText, limitText: d.ai.limitText, usedPercent: Math.round(d.ai.usedPercent) })}</p>
         {!!d.agents?.length && (
           <ul className="mt-2 divide-y divide-line text-small">
             {d.agents.map((a) => (
               <li key={a.key} className="flex flex-wrap items-center gap-2 py-1.5">
                 <span className="min-w-0 flex-1">{a.title}</span>
-                <span>{a.spentText}{a.limitText ? ` из ${a.limitText}` : ""}</span>
-                {a.exhausted ? <StatusBadge tone="bad" label="Лимит исчерпан" /> : a.warn ? <StatusBadge tone="warn" label="Почти исчерпан" /> : null}
+                <span>{a.spentText}{a.limitText ? t("autopilot.aiTabs.iz", { limitText: a.limitText }) : ""}</span>
+                {a.exhausted ? <StatusBadge tone="bad" label={t("autopilot.aiTabs.limitIscherpan")} /> : a.warn ? <StatusBadge tone="warn" label={t("autopilot.aiTabs.pochtiIscherpan")} /> : null}
               </li>
             ))}
           </ul>
         )}
-        <Link href="/autopilot/ai" className="link mt-2 inline-block text-small">Расход и лимит ИИ</Link>
+        <Link href="/autopilot/ai" className="link mt-2 inline-block text-small">{t("autopilot.aiTabs.rashodILimitIi")}</Link>
       </div>
     </section>
   );

@@ -13,6 +13,7 @@ import type { AdAccount, AdPlatform, AdsObject } from "@/lib/db/schema";
 import type { CanSession } from "@/lib/auth/can";
 import { NotFound, UserError } from "@/lib/crm/errors";
 import { mutate, userActor, withTx } from "@/lib/mutate";
+import { assertCapsToEnable, businessesOfAccount } from "./caps";
 
 export type MutationsMode = "off" | "test" | "live";
 /** A campaign marked «тест» on a live cabinet spends at most this much a day (runbook: 1 €/день; a little headroom). */
@@ -49,6 +50,8 @@ export async function setMutationsMode(s: CanSession, accountId: string, mode: M
   if (!ownerWithStepUp(s)) throw new UserError("Режим изменений кабинета меняет только владелец, подтвердив кодом 2FA.", 403);
   const [a] = await db().select().from(schema.adAccounts).where(eq(schema.adAccounts.id, accountId));
   if (!a) throw new NotFound("Кабинет не найден.");
+  // S5: без потолка в день и бюджета на месяц изменения в кабинете не включаются (ни «тест», ни «боевой»); выключить можно всегда
+  if (mode !== "off") await assertCapsToEnable(await businessesOfAccount(accountId));
   if (mode === "live" && !a.isTest && !(await testPassed(a.platform))) {
     throw new UserError("Сначала проверьте изменение на тестовом кабинете или тест-кампании (пауза и возврат): без этого боевой режим не включается.", 409);
   }

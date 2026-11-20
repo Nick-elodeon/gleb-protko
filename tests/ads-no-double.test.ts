@@ -47,8 +47,8 @@ describe("/ads: Meta and Google are never added up", () => {
   });
   it("the owner has no second row of tabs behind the flag, and the redirected tabs are gone", () => {
     const layout = readFileSync("src/app/(app)/ads/layout.tsx", "utf8"); const tabs = readFileSync("src/components/ads/tabs.tsx", "utf8");
-    expect(layout).toMatch(/hideRow = features\["ui\.owner_v2"\] === true && s\.role === "owner"/);
-    expect(layout).toContain("{!hideRow && <AdsTabs");
+    expect(layout).toContain("const specialist = await showSpecialist(s, features)");
+    expect(layout).toContain("{specialist && <AdsTabs");
     expect(tabs).toContain('"/ads/ads", "/ads/history"');
   });
 });

@@ -70,6 +70,8 @@ export async function setupActions(o: { mode?: "off" | "test" | "live"; isTest?:
   }
   if (o.ceilingCents !== null) {
     await db().insert(schema.marketingTargets).values({ business: "polar", metric: "budget", monthlyBudgetCents: 100_000, dailyCapCents: o.ceilingCents ?? 10_000, validFrom: "2026-01-01" });
+    // П7 (S5): включить изменения в рекламе можно только при заданных потолках у обоих бизнесов
+    await db().insert(schema.marketingTargets).values({ business: "homestory", metric: "budget", monthlyBudgetCents: 100_000, dailyCapCents: o.ceilingCents ?? 10_000, validFrom: "2026-01-01" });
   }
   return { server, id };
 }

@@ -72,6 +72,8 @@ export async function runCardsEngine(business: Business, now = new Date(), opts:
   // only cards of the rule catalogue belong to the engine: a card a person asked for (e.g. «Предложить ключ» from the competitors screen, rule `KG`) lives until its own expiry
   const gone = live.filter((c) => !firing.has(c.dedupeKey) && c.status !== "prepared" && !stillSnoozed(c) && RULE_BY_KEY.has(c.ruleKey));
   if (gone.length) await db().update(C).set({ status: "expired" }).where(inArray(C.id, gone.map((g) => g.id)));
+  // П7: что панель сама выключить не может (только чтение) — «Сделайте сами» в общей ленте решений
+  await import("@/lib/ads/actions/self-do").then((m) => m.syncSelfDoCards(business, now)).catch(() => 0);
   const [counts] = await db().select({
     active: sql<number>`count(*) filter (where ${C.status} = 'active')::int`, queued: sql<number>`count(*) filter (where ${C.status} = 'queued')::int`,
     urgent: sql<number>`count(*) filter (where ${C.status} = 'active' and ${C.urgency} = 'urgent')::int`,

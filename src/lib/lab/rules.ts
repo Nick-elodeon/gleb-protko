@@ -51,3 +51,24 @@ defineRule({
     return { status: "succeeded", entity: hit.entity, steps: [{ action: "move", status: "ok", output: { applied: res.applied } }] };
   },
 });
+
+/**
+ * П7: итог пробы выбран (масштабировать / доработать / убрать), а решения в ленте нет — кладём `lab.decision` в общую ленту.
+ * Владелец отвечает «Да»/«Нет» там, а не ищет карточку в лаборатории. Повторный проход обновляет то же решение.
+ */
+defineRule({
+  key: "lab.decision_card", title: "Лаборатория: решение по пробе в ленту", business: null, defaultLevel: 4, maxLevel: 4,
+  sweep: async () => {
+    const rows = await db().select({ id: L.id, rid: schema.labReports.id }).from(L).innerJoin(schema.labReports, and(eq(schema.labReports.itemId, L.id), eq(schema.labReports.kind, "decision"), eq(schema.labReports.status, "draft")))
+      .where(and(eq(L.kind, "experiment"), eq(L.step, "decision")));
+    return rows.map((r) => ({ key: `${r.id}:${r.rid}`, entity: { type: "lab_item", id: r.id } }));
+  },
+  runHit: async ({ now }, hit) => {
+    try {
+      const res = await requestMove(null, hit.entity!.id, "closed", { now });
+      return { status: "succeeded", entity: hit.entity, steps: [{ action: "move", status: "ok", output: { applied: res.applied, approvalId: "approvalId" in res ? res.approvalId : null } }] };
+    } catch (e) {
+      return { status: "succeeded", entity: hit.entity, steps: [{ action: "move", status: "skipped", output: { reason: e instanceof Error ? e.message : String(e) } }] };
+    }
+  },
+});

@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { redirectUnlessSpecialist } from "@/lib/ads/specialist";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { marketingScope } from "@/lib/marketing/scope";
@@ -24,6 +25,8 @@ export default async function AssistantPage({ searchParams }: { searchParams: Pr
   const s = await getSession();
   if (!s) redirect("/login");
   if (s.features?.["marketing.assistant"] !== true || !can(s, "marketing.assistant.chat")) redirect("/marketing");
+  // Карточки решений владельца — в общей ленте «Сегодня»; сами правила и пороги — экран специалиста.
+  await redirectUnlessSpecialist(s, "/marketing");
   const sp = await searchParams;
   const ms = await marketingScope(s, sp.biz);
   const aud = cardAudience(s);

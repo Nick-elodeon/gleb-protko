@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { showSpecialist, redirectUnlessSpecialist } from "@/lib/ads/specialist";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { marketingScope } from "@/lib/marketing/scope";
@@ -25,7 +26,9 @@ export default async function ProtectPage({ searchParams }: { searchParams: Prom
   const sp = await searchParams;
   const ms = await marketingScope(s, sp.biz);
   const biz = ms.biz.filter((b) => s.businesses.includes(b)) as Business[];
-  const v = sp.v === "log" || sp.v === "rules" ? sp.v : "now";
+  // Виды «История» и «Пороги» (тонкие настройки) — только специалисту: у владельца с `ui.owner_v2` один экран «Сейчас» без ряда.
+  const specialist = await showSpecialist(s);
+  const v = specialist && (sp.v === "log" || sp.v === "rules") ? sp.v : "now";
   const owner = s.role === "owner";
   const qs = (extra: Record<string, string | null>) => `?${new URLSearchParams(Object.entries({ ...(sp.biz ? { biz: sp.biz } : {}), ...extra }).filter(([, x]) => x != null) as [string, string][]).toString()}`;
   const V = await import("@/lib/ads/protect/view");
@@ -37,9 +40,9 @@ export default async function ProtectPage({ searchParams }: { searchParams: Prom
   return (
     <div className="page-wide space-y-4">
       <MarketingHeader ms={ms} title="Защита" sub="Тревоги по расходу без заявок, автопаузы по вашим правилам и аварийный стоп. Решения о деньгах — через «Решения»." />
-      <nav aria-label="Разделы защиты" className="flex gap-2 text-sm">
+      {specialist && <nav aria-label="Разделы защиты" className="flex gap-2 text-sm">
         {tabs.map(([k, l]) => <a key={k} href={qs({ v: k === "now" ? null : k })} aria-current={v === k ? "page" : undefined} className="inline-flex min-h-[44px] items-center px-3">{l}</a>)}
-      </nav>
+      </nav>}
       <ProtectHealthLine health={health} canRun={canRun} />
       {v === "now" && (
         <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
@@ -91,7 +94,7 @@ export default async function ProtectPage({ searchParams }: { searchParams: Prom
             );
           }))}
         </div>
-      ) : <EmptyState type="first" title="Настройки защиты — у владельца" text="Режимы, пороги и белые списки настраивает владелец с кодом подтверждения. Вы можете отмечать срабатывания как верные или ложные." />)}
+      ) : <EmptyState type="first" title="Настройки защиты — у владельца" text="Режимы и пороги настраивает владелец. Срабатывания можно отмечать верными или ложными." />)}
     </div>
   );
 }

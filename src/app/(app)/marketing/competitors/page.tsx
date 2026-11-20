@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { redirectUnlessSpecialist } from "@/lib/ads/specialist";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { marketingScope } from "@/lib/marketing/scope";
@@ -13,6 +14,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ b
   const s = await getSession();
   if (!s) redirect("/login");
   if (s.features?.["ads.competitors"] !== true || !can(s, "competitors.read")) redirect("/marketing");
+  await redirectUnlessSpecialist(s, "/marketing");
   const sp = await searchParams;
   const ms = await marketingScope(s, sp.biz);
   const sc = await loadCompetitorsScreen(s, ms, sp, ymd(new Date()));

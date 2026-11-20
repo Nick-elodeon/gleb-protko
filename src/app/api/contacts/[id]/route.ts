@@ -5,6 +5,7 @@ import { route, json, parseBody, uuidParam } from "@/lib/http";
 import { db, schema } from "@/lib/db";
 import { normalizePhone, phoneProblem, findDuplicates } from "@/lib/crm/service";
 import { NotFound, UserError } from "@/lib/crm/errors";
+import { assertAnyBiz } from "@/lib/auth/biz-guard";
 import { withTx, userActor } from "@/lib/mutate";
 import { grantConsent, revokeConsent } from "@/lib/consent/service";
 import { MARKETING_PURPOSE } from "@/lib/consent/purposes";
@@ -26,6 +27,8 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const b = await parseBody(req, Body);
   const [cur] = await db().select().from(schema.contacts).where(eq(schema.contacts.id, id));
   if (!cur) throw new NotFound("Клиент не найден: возможно, его уже удалили.");
+  if (s.role === "staff") throw new UserError("Клиентская база вам недоступна.", 403);
+  assertAnyBiz(s, cur.businesses);
   const problem = b.phone ? phoneProblem(b.phone) : null;
   if (problem) throw new UserError(problem, 422);
   const phone = b.phone !== undefined ? normalizePhone(b.phone) : undefined;

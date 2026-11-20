@@ -41,7 +41,7 @@ export function AdminView({ day, endingPasses, firstName }: { day: AdminDay; end
                 <span className="num w-12 shrink-0 text-sm font-semibold">{hm(b.startsAt)}</span>
                 <Link href={`/bookings?booking=${b.id}`} className="min-w-0 flex-1 basis-40"><span className="block truncate text-sm font-semibold">{b.name ?? t("today.common.gost")}{b.isFirstVisit ? t("today.adminView.pervyyVizit") : ""}</span>
                   <span className="block truncate text-xs text-muted">{b.serviceTitle}{b.guests > 1 ? t("today.adminView.gostya", { guests: b.guests }) : ""} · {b.passId ? t("today.adminView.abonement", { passLeft: b.passLeft !== null ? t("today.adminView.ostalos", { passLeft: b.passLeft }) : "" }) : b.paidCents > 0 ? t("today.adminView.oplacheno", { paidCents: fmtMoney(b.paidCents) }) : b.expectCents > 0 ? t("today.adminView.naMeste", { expectCents: fmtMoney(b.expectCents) }) : t("today.adminView.oplataNeUkazana")}</span></Link>
-                {can ? <ArriveButton bookingId={b.id} name={b.name ?? t("today.common.gost")} /> : <span className={clsx("text-sm font-semibold", st.cls)}>{b.origin === "altegio" && b.status === "booked" ? "Altegio" : st.label}</span>}
+                {can ? <ArriveButton bookingId={b.id} name={b.name ?? t("today.common.gost")} /> : <span className={clsx("text-sm font-semibold", st.cls)}>{b.origin === "altegio" && b.status === "booked" ? t("team.altegio.short") : st.label}</span>}
               </li>);
           })}</ul>)}
       </section>

@@ -3,6 +3,7 @@ import { requireSession, HttpError } from "@/lib/auth";
 import { route, json } from "@/lib/http";
 import { bookingAction, BookingError } from "@/lib/crm/bookings";
 import { parseRigaLocal } from "@/lib/time";
+import { assertBookings } from "@/lib/auth/biz-guard";
 import { healthOverrideOf } from "@/lib/health/guard";
 
 const Body = z.discriminatedUnion("action", [
@@ -15,6 +16,7 @@ const Body = z.discriminatedUnion("action", [
 
 export const POST = route(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const s = await requireSession("editor");
+  assertBookings(s);
   const { id } = await params;
   if (!/^[\w-]{1,80}$/.test(id)) throw new HttpError(404, "Запись не найдена");
   let raw: unknown;

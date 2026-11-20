@@ -7,6 +7,7 @@ import { db, schema } from "@/lib/db";
 import { moveOrder, orderMessage, logActivity } from "@/lib/crm/service";
 import { channelConfigured } from "@/lib/crm/channels";
 import { ORDER_STAGE_LABEL } from "@/lib/crm/constants";
+import { assertOrder } from "@/lib/auth/biz-guard";
 import { assertStageForKind, debtCents, stageWarnings, updateOrderFields } from "@/lib/orders";
 import { OrderItemSchema, rigaDate } from "@/lib/homestory-schemas";
 
@@ -37,6 +38,7 @@ async function loadOrder(idRaw: string) {
 export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const s = await requireSession("editor");
   const cur = await loadOrder((await params).id);
+  assertOrder(s, cur);
   const b = Body.parse(await req.json().catch(() => { throw new HttpError(400, "Пустой или повреждённый запрос"); }));
   if (b.stage) assertStageForKind(cur.kind, b.stage); // до любых записей: частично применённого PATCH не бывает
   const { stage, notify, text, manual, ...fields } = b;

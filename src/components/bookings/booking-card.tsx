@@ -12,6 +12,8 @@ import { api, errorMessage, ApiError } from "@/lib/api-client";
 import { fmtMoney, parseMoney } from "@/lib/money";
 import { HealthBadgePill } from "@/components/consent/health-badge";
 import type { BookingCardData } from "./types";
+import { ALTEGIO_APP_URL } from "@/lib/team/altegio";
+import { t } from "@/i18n";
 
 export const hm = (iso: string) => new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Riga", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 export const PAY_LABEL = { onsite: "оплата на месте", paid: "оплачено", pass: "абонемент" } as const;
@@ -70,9 +72,13 @@ export function useBookingActions(b: BookingCardData) {
         footer={<>
           <button type="button" className="btn-ghost" onClick={() => setDlg(null)}>Не отмечать</button>
           {b.contactId && <Link href={`/crm/contacts/${b.contactId}`} className="btn-ghost">Карточка клиента</Link>}
-          <button type="button" className="btn-danger" disabled={busy || !pending} onClick={() => pending && void run({ ...pending.body, confirmHealth: true }, pending.okText)}>Допуск подтверждён, отметить «Пришёл»</button>
+          <button type="button" className="btn-danger" disabled={busy || !pending} onClick={() => pending && void run({ ...pending.body, confirmHealth: true }, pending.okText)}>Подтвердить и отметить</button>
         </>}>
-        <p className="text-sm text-muted">Подтверждение запишется в историю: кто и когда его дал. Подтвердить может владелец или менеджер с правом «Здоровье»; остальным — попросить владельца решить в карточке клиента.</p>
+        <div className="space-y-1 text-sm text-muted">
+          <p>Подтверждение запишется в историю: кто и когда.</p>
+          <p>Подтвердить может владелец или менеджер с правом «Здоровье».</p>
+          <p>Остальным: попросить владельца в карточке клиента.</p>
+        </div>
       </Dialog>
 
       <Dialog open={dlg === "attend"} onClose={() => setDlg(null)} title="Гость пришёл" description={`${b.name ?? "Клиент"}, ${b.serviceTitle}. Оплата на месте: запишем платёж одним действием.`}
@@ -111,10 +117,10 @@ export function BookingCard({ b, policyPrepay, showResource }: { b: BookingCardD
   return (
     <div className={clsx("rounded-xl border p-3 rail rail-polar", b.status === "cancelled" ? "border-dashed border-line bg-white text-muted" : "border-polar/20 bg-polar-soft/50")} data-testid="booking-card">
       <div className="flex items-start gap-2">
-        <Link href={`?booking=${encodeURIComponent(b.id)}`} scroll={false} aria-label={`Открыть запись ${hm(b.startsAt)}`} className="num shrink-0 rounded text-[15px] font-bold leading-6 hover:text-primary">{hm(b.startsAt)}<span className="text-xs font-medium text-muted">–{hm(b.endsAt)}</span></Link>
+        <Link href={`?booking=${encodeURIComponent(b.id)}`} scroll={false} aria-label={`Открыть запись ${hm(b.startsAt)}`} className="num shrink-0 rounded text-body font-bold leading-6 hover:text-primary">{hm(b.startsAt)}<span className="text-xs font-medium text-muted">–{hm(b.endsAt)}</span></Link>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            {b.contactId ? <Link href={`/crm/contacts/${b.contactId}`} className={clsx("truncate text-[15px] font-semibold hover:underline", b.status === "cancelled" && "line-through")}>{b.name || "Клиент без имени"}</Link> : <span className="text-[15px] font-semibold">Клиент не указан</span>}
+            {b.contactId ? <Link href={`/crm/contacts/${b.contactId}`} className={clsx("truncate text-body font-semibold hover:underline", b.status === "cancelled" && "line-through")}>{b.name || "Клиент без имени"}</Link> : <span className="text-body font-semibold">Клиент не указан</span>}
             {b.phone && (telHref(b.phone) ? <a href={telHref(b.phone)!} className="num inline-flex min-h-[44px] items-center text-sm font-medium text-primary hover:underline sm:min-h-0 sm:text-xs">{b.phone}</a> : <span className="num text-xs text-muted" title="В номере меньше 9 цифр: проверьте его в карточке клиента">{b.phone}</span>)}
           </div>
           <div className="mt-0.5 text-xs text-muted">{b.serviceTitle}{showResource ? ` · ${showResource}` : ""}{b.guests > 1 ? ` · гостей: ${b.guests}` : ""}</div>
@@ -128,7 +134,7 @@ export function BookingCard({ b, policyPrepay, showResource }: { b: BookingCardD
             {policyPrepay && b.priorNoShows > 0 && b.status === "booked" && <Pill tone="warn">Предоплата: были неявки ({b.priorNoShows})</Pill>}
             {b.payMode && <Pill tone={b.payMode === "paid" || b.paidCents > 0 ? "ok" : "neutral"}>{b.paidCents > 0 ? `оплачено ${fmtMoney(b.paidCents)}` : PAY_LABEL[b.payMode]}</Pill>}
             {b.hasPass && <Pill tone={b.passLeft === 0 ? "warn" : "neutral"}>{b.passLeft === null ? "абонемент" : `абонемент, осталось ${b.passLeft}`}</Pill>}
-            {b.origin === "altegio" && <span title="Статус меняется в Altegio и подтянется при синхронизации"><Pill>Из Altegio. Изменения вносите там</Pill></span>}
+            {b.origin === "altegio" && <a href={ALTEGIO_APP_URL} target="_blank" rel="noreferrer" title={t("team.altegio.pillTip")} className="inline-flex min-h-[44px] items-center sm:min-h-0"><Pill>{t("team.altegio.pill")}</Pill></a>}
           </div>
           {b.note && <p className="mt-1.5 text-xs text-ink-2">{b.note}</p>}
           {b.cancelReason && <p className="mt-1 text-xs text-muted">Причина отмены: {b.cancelReason}</p>}
@@ -137,8 +143,8 @@ export function BookingCard({ b, policyPrepay, showResource }: { b: BookingCardD
 
       {manual && !done && (
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <button type="button" disabled={busy} onClick={attend} className="btn-primary min-h-[44px] text-[15px]"><Icon name="check" className="h-4 w-4" />Пришёл</button>
-          <button type="button" disabled={busy} onClick={() => void run({ action: "no_show" }, "Отмечено: не пришёл", true)} className="btn-ghost min-h-[44px] text-[15px] text-bad-text">Не пришёл</button>
+          <button type="button" disabled={busy} onClick={attend} className="btn-primary min-h-[44px] text-body"><Icon name="check" className="h-4 w-4" />Пришёл</button>
+          <button type="button" disabled={busy} onClick={() => void run({ action: "no_show" }, "Отмечено: не пришёл", true)} className="btn-ghost min-h-[44px] text-body text-bad-text">Не пришёл</button>
           <button type="button" disabled={busy} onClick={() => { setErr(null); setDlg("move"); }} className="btn-quiet min-h-[44px]">Перенести</button>
           <button type="button" disabled={busy} onClick={() => { setErr(null); setDlg("cancel"); }} className="btn-quiet min-h-[44px]">Отменить</button>
         </div>

@@ -44,7 +44,7 @@ export const POST = route(async (req: Request) => {
     const passwordHash = await hashPassword(b.password);
     await db().update(schema.users).set({ passwordHash }).where(eq(schema.users.id, s.userId));
     // Other sessions are invalidated by the password fingerprint; keep this one signed in.
-    await createSession({ userId: u.id, role: u.role, name: u.name, pv: passwordVersion(passwordHash) });
+    await createSession({ userId: u.id, role: u.role, name: u.name, pv: passwordVersion(passwordHash), sv: u.sessionVersion });
     return json({ ok: true });
   }
   await requireSession("owner");

@@ -1,13 +1,14 @@
 import { randomInt } from "node:crypto";
-import { and, eq, ne, notInArray, sql } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import { db, schema } from "../db";
 import { JOBS, type Business, type Job, type User } from "../db/schema";
 import { hashPassword, normalizeRole, type Role } from "../auth";
 import { env } from "../env";
 import { mutate, userActor, withTx } from "../mutate";
-import { fanoutHandover } from "../notify/fanout";
 import { deliverMany } from "../notify";
 import { NotFound, UserError } from "./errors";
+import { normalizeLocale } from "@/i18n/core";
+import { EMPTY_WORK, notifyReceiver, raiseHandoverCard, resolveHandoverCard, transferWork, workOf, type Work } from "../team/handover";
 
 const ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/l/I
 
@@ -22,7 +23,7 @@ export const JOB_LABEL: Record<Job, string> = { owner: "Владелец", admin
 export const publicUser = (u: User) => ({
   id: u.id, email: u.email, name: u.name, role: normalizeRole(u.role), job: u.job, businesses: u.businesses, active: u.active, createdAt: u.createdAt,
   flags: { finance: u.canFinance, health: u.canHealth, export: u.canExport, approve: u.canApprove }, approveLimitCents: u.approveLimitCents,
-  telegramLinked: !!u.telegramChatId,
+  telegramLinked: !!u.telegramChatId, locale: normalizeLocale(u.locale), lastLoginAt: u.lastLoginAt, disabledAt: u.disabledAt,
 });
 export type PublicUser = ReturnType<typeof publicUser>;
 
@@ -89,12 +90,20 @@ async function otherActiveOwners(exceptId: string) {
 export type UpdateUserInput = {
   role?: User["role"]; active?: boolean; name?: string; resetPassword?: boolean;
   job?: Job; businesses?: Business[]; flags?: Partial<{ finance: boolean; health: boolean; export: boolean; approve: boolean }>; approveLimitCents?: number | null;
+  /** Язык интерфейса человека (RU/LV). */
+  locale?: string;
+  /** Только при `active: false`: кому передать открытые дела. Без этого дела остаются, а владельцу приходит карточка «Передайте дела». */
+  handover?: { to: string } | null;
 };
 
 /**
- * Change role / job / access / name, or reset the password (returns a new temporary password; all sessions of that user stop
+ * Change role / job / access / name / language, or reset the password (returns a new temporary password; all sessions of that user stop
  * working because the password fingerprint changes). The last active owner can be neither deactivated nor demoted, and nobody
- * can deactivate themselves. Deactivation hands open tasks over to an owner (D-54), see handOverTasks().
+ * can deactivate themselves.
+ *
+ * Отключение (`active: false`): входы сбрасываются сразу (`session_version`), привязка Telegram снимается, неиспользованные ссылки
+ * «Задать пароль» отзываются. Открытые дела (задачи, сделки, переписки, заказы) передаются тому, кого выбрал владелец (`handover.to`);
+ * иначе остаются на месте, а владельцам приходит карточка «Передайте дела» (см. team/handover.ts).
  */
 export async function updateUser(id: string, p: UpdateUserInput, actorId: string) {
   const [cur] = await db().select().from(schema.users).where(eq(schema.users.id, id));
@@ -105,6 +114,14 @@ export async function updateUser(id: string, p: UpdateUserInput, actorId: string
     throw new UserError("Это единственный владелец: без него никто не сможет управлять доступом. Сначала назначьте другого владельца.", 409);
   }
   if (p.active === false && id === actorId) throw new UserError("Нельзя отключить собственный доступ. Попросите другого владельца.", 409);
+  const closing = p.active === false && cur.active;
+  const reopening = p.active === true && !cur.active;
+  let target: User | undefined;
+  if (closing && p.handover?.to) {
+    if (p.handover.to === id) throw new UserError("Нельзя передать дела тому, кого отключаете.", 422);
+    [target] = await db().select().from(schema.users).where(eq(schema.users.id, p.handover.to));
+    if (!target || !target.active) throw new UserError("Передать дела можно только тому, у кого доступ открыт.", 422);
+  }
   let pw: string | undefined;
   const set: Partial<typeof schema.users.$inferInsert> = {
     ...(nextRole ? { role: nextRole, ...(!p.job && nextRole !== normalizeRole(cur.role) ? { job: jobFor(nextRole) } : {}) } : {}),
@@ -114,51 +131,37 @@ export async function updateUser(id: string, p: UpdateUserInput, actorId: string
     ...(p.flags?.export !== undefined ? { canExport: p.flags.export } : {}), ...(p.flags?.approve !== undefined ? { canApprove: p.flags.approve } : {}),
     ...(p.approveLimitCents !== undefined ? { approveLimitCents: p.approveLimitCents } : {}),
     ...(p.active !== undefined ? { active: p.active } : {}), ...(p.name ? { name: p.name } : {}),
+    ...(p.locale ? { locale: normalizeLocale(p.locale) } : {}),
   };
+  if (closing) Object.assign(set, { sessionVersion: cur.sessionVersion + 1, disabledAt: new Date(), disabledBy: actorId, telegramChatId: null, telegramLinkCode: null, telegramLinkExpires: null });
+  if (reopening) Object.assign(set, { sessionVersion: cur.sessionVersion + 1, disabledAt: null, disabledBy: null });
   if (p.resetPassword) { pw = tempPassword(); set.passwordHash = await hashPassword(pw); }
-  if (!Object.keys(set).length) return { user: cur, tempPassword: undefined, handedOver: 0 };
+  if (!Object.keys(set).length) return { user: cur, tempPassword: undefined, handedOver: 0, moved: EMPTY_WORK, left: EMPTY_WORK };
   let toDeliver: string[] = [];
-  const { user, handedOver } = await withTx(async (tx) => {
+  let moved: Work = EMPTY_WORK, left: Work = EMPTY_WORK;
+  const user = await withTx(async (tx) => {
     const [user] = await tx.update(schema.users).set(set).where(eq(schema.users.id, id)).returning();
+    const quiet = new Set(["passwordHash", "sessionVersion", "telegramChatId", "telegramLinkCode", "telegramLinkExpires", "disabledAt", "disabledBy"]);
     const changes: Record<string, [unknown, unknown]> = {};
-    for (const k of Object.keys(set)) if (k !== "passwordHash") changes[k] = [(cur as Record<string, unknown>)[k] ?? null, (user as Record<string, unknown>)[k] ?? null];
+    for (const k of Object.keys(set)) if (!quiet.has(k)) changes[k] = [(cur as Record<string, unknown>)[k] ?? null, (user as Record<string, unknown>)[k] ?? null];
     if (p.resetPassword) changes.password = ["", "reset"];
+    if (closing && cur.telegramChatId) changes.telegram = ["linked", null];
     await mutate(tx, { entityType: "user", entityId: id, actor: userActor(actorId), action: p.role || p.job ? "role_change" : "update", changes });
-    let handedOver = 0;
-    if (p.active === false && cur.active) {
-      const r = await handOverTasks(tx, cur, actorId);
-      handedOver = r.count; toDeliver = r.notificationIds;
+    if (closing) {
+      const i = schema.teamInvites;
+      await tx.update(i).set({ revokedAt: new Date(), revokedBy: actorId }).where(and(eq(i.userId, id), eq(i.kind, "reset"), isNull(i.acceptedAt), isNull(i.revokedAt)));
+      if (target) {
+        const r = await transferWork(tx, cur, target, actorId);
+        moved = r.moved; left = r.left;
+        toDeliver = await notifyReceiver(tx, cur, target, moved, actorId);
+      } else left = await workOf(id, tx as never);
+      if (left.total) toDeliver = [...toDeliver, ...(await raiseHandoverCard(tx, cur, left))];
+      else await resolveHandoverCard(tx, id);
     }
-    return { user, handedOver };
+    return user;
   });
   void deliverMany(toDeliver);
-  return { user, tempPassword: pw, handedOver };
-}
-
-/**
- * D-54: open tasks of a deactivated person go to an owner (the acting owner, or the first active one) with the label
- * «от <Имя>» and one FYI notification — no «Решения» item.
- */
-async function handOverTasks(tx: Parameters<Parameters<typeof withTx>[0]>[0], from: User, actorId: string): Promise<{ count: number; notificationIds: string[] }> {
-  const u = schema.users, t = schema.tasks;
-  const [actor] = await tx.select().from(u).where(eq(u.id, actorId));
-  let ownerId = actor && normalizeRole(actor.role) === "owner" && actor.active ? actor.id : null;
-  if (!ownerId) {
-    const [o] = await tx.select({ id: u.id }).from(u).where(and(eq(u.role, "owner"), eq(u.active, true), ne(u.id, from.id))).orderBy(u.createdAt).limit(1);
-    ownerId = o?.id ?? null;
-  }
-  if (!ownerId) return { count: 0, notificationIds: [] };
-  const label = `от ${from.name || from.email}`;
-  const rows = await tx.update(t).set({ assigneeId: ownerId, labels: sql`array_append(array_remove(${t.labels}, ${label}), ${label})`, updatedAt: new Date() })
-    .where(and(eq(t.assigneeId, from.id), notInArray(t.status, ["done", "cancelled"]))).returning({ id: t.id, business: t.business });
-  for (const r of rows) {
-    await mutate(tx, {
-      entityType: "task", entityId: r.id, actor: userActor(actorId), changes: { assigneeId: [from.id, ownerId], labels: [null, label] },
-      event: { name: "task.assigned", data: { from: from.id, to: ownerId }, business: r.business },
-    });
-  }
-  const notificationIds = await fanoutHandover(tx, { to: ownerId, fromName: from.name || from.email, count: rows.length, actorId: ownerId === actorId ? null : actorId });
-  return { count: rows.length, notificationIds };
+  return { user, tempPassword: pw, handedOver: moved.total, moved, left };
 }
 
 /** Что меняет доступ человека: роль, должность, бизнесы, права-флаги, лимит утверждения. Имя, пароль и закрытие доступа — нет. */

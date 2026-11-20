@@ -4,6 +4,7 @@ import { route, json } from "@/lib/http";
 import { createManualBooking, BookingError } from "@/lib/crm/bookings";
 import { parseRigaLocal } from "@/lib/time";
 import { HttpError } from "@/lib/auth";
+import { assertBookings } from "@/lib/auth/biz-guard";
 
 const Body = z.object({
   clientId: z.string().uuid().optional(),
@@ -25,6 +26,7 @@ const Body = z.object({
 
 export const POST = route(async (req: Request) => {
   const s = await requireSession("editor");
+  assertBookings(s);
   let raw: unknown;
   try { raw = await req.json(); } catch { throw new HttpError(400, "Пустой или повреждённый запрос"); }
   const b = Body.parse(raw);

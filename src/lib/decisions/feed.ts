@@ -67,7 +67,7 @@ export function partitionReady(views: ApprovalView[]): { ready: ApprovalView[]; 
   return { ready, blocked };
 }
 
-const MENTION_KINDS: NotificationKind[] = ["mentioned", "assigned"];
+const MENTION_KINDS: NotificationKind[] = ["mentioned", "assigned", "team_handover"];
 /** Covered by a task-derived item (review) — not shown twice. */
 const HIDDEN_KINDS: NotificationKind[] = ["review_requested", "approval_requested", "run_failed"];
 
@@ -131,7 +131,7 @@ async function notificationItems(s: Session, opts: { kinds?: NotificationKind[];
     .orderBy(opts.resolved ? desc(n.resolvedAt) : desc(n.createdAt)).limit(200);
   return rows.map(({ n: x, actorName }) => ({
     id: `n:${x.id}`, notificationId: x.id,
-    kind: x.kind === "mentioned" || x.kind === "commented" ? "mention" as const : x.kind === "assigned" ? "assignment" as const : "info" as const,
+    kind: x.kind === "mentioned" || x.kind === "commented" ? "mention" as const : x.kind === "assigned" || x.kind === "team_handover" ? "assignment" as const : "info" as const,
     title: x.title, body: x.body, at: x.createdAt, href: notificationHref(x), actorName,
     entity: x.entityType && x.entityId ? { type: x.entityType, id: x.entityId } : undefined,
     actions: x.actions, resolvedAt: x.resolvedAt,

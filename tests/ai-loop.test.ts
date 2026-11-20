@@ -235,6 +235,21 @@ describe("autonomy: tiers and limits in one place", () => {
     expect(loop.computeTier({ ...base, effect: "internal", preset: "careful", autonomyFlag: false }).tier).toBe(4);
     expect(loop.computeTier({ ...base, configured: 1 }).tier).toBe(1);
   });
+  it("бюджет ИИ — один источник правды (ai_config): лимиты автономии читают его, старое число в settings не мешает", async () => {
+    const { updateAiConfig, getAiConfig } = await import("@/lib/ai/config");
+    await updateAiConfig({ monthlyCents: 6000, alertPercent: 80 }, { kind: "user", id: ownerId });
+    // как на бою: в settings.autonomy_limits осталось старое 20 €
+    await D().execute(sql`insert into settings (key, business, value) values ('autonomy_limits', null, '{"preset":"normal","aiBudget":{"monthlyCents":2000,"warnPercent":50}}'::jsonb)
+      on conflict (key, (coalesce(business, ''))) do update set value = excluded.value`);
+    expect((await loop.getAutonomyLimits()).aiBudget).toEqual({ monthlyCents: 6000, warnPercent: 80 });
+    const r = await loop.setAutonomyLimits({ preset: "careful", aiBudget: { monthlyCents: 100, warnPercent: 10 } });
+    expect(r.aiBudget).toEqual({ monthlyCents: 6000, warnPercent: 80 });
+    expect((await getAiConfig()).monthlyCents).toBe(6000);
+    const [row] = (await D().execute(sql`select value from settings where key = 'autonomy_limits'`)) as unknown as { value: Record<string, unknown> }[];
+    expect(row.value.aiBudget).toBeUndefined();
+    await updateAiConfig({ monthlyCents: 9000 }, { kind: "user", id: ownerId });
+    expect((await loop.getAutonomyLimits()).aiBudget.monthlyCents).toBe(9000);
+  });
   it("presets: «Обычно» by default, stored and merged; messages only 09–20", async () => {
     expect((await loop.getAutonomyLimits()).preset).toBe("normal");
     await loop.setAutonomyLimits({ preset: "careful" });

@@ -60,6 +60,7 @@ export const LIMITS_DEFAULTS: AutonomyLimits = {
   ads: { stepPct: 20, minHoursBetween: 72, cumulativePct30d: 30, autoPauseLosing: false, monthlyCapCents: null },
   money: { quoteCents: 150_000, discountPct: 10, expenseCents: 10_000, refundCents: 0 },
   night: { fromHour: 21, toHour: 8 },
+  /** Только значение по умолчанию для формы; настоящее число — `ai_config.monthly_cents` (см. `getAutonomyLimits`). */
   aiBudget: { monthlyCents: 6000, warnPercent: 80 },
   expiry: { hours: 48, moneyHours: 24 },
   delegate: null,
@@ -92,18 +93,36 @@ export function mergeLimits(raw: unknown): AutonomyLimits {
   };
 }
 
-export async function getAutonomyLimits(): Promise<AutonomyLimits> {
+/**
+ * Бюджет ИИ — один источник правды: `ai_config` (по нему считает шлюз). В `settings.autonomy_limits` он не хранится;
+ * `aiBudget` здесь всегда читается из `ai_config`, запись идёт туда же (`api/ai/limits`, «ИИ и бюджет»).
+ */
+async function aiBudgetNow(): Promise<AutonomyLimits["aiBudget"]> {
+  const { getAiConfig } = await import("../config");
+  const c = await getAiConfig();
+  return { monthlyCents: c.monthlyCents, warnPercent: c.alertPercent };
+}
+
+async function storedLimits(): Promise<AutonomyLimits> {
   const [row] = await db().select({ v: schema.settings.value }).from(schema.settings).where(and(eq(schema.settings.key, LIMITS_KEY), sql`coalesce(${schema.settings.business}, '') = ''`));
   return mergeLimits(row?.v);
 }
 
+export async function getAutonomyLimits(): Promise<AutonomyLimits> {
+  const [l, aiBudget] = await Promise.all([storedLimits(), aiBudgetNow()]);
+  return { ...l, aiBudget };
+}
+
+/** Лимиты автономии. `aiBudget` сюда не пишется: его хранит `ai_config` (`updateAiConfig`). */
 export async function setAutonomyLimits(patch: Partial<AutonomyLimits>): Promise<AutonomyLimits> {
-  const cur = await getAutonomyLimits();
+  const cur = await storedLimits();
   const next = mergeLimits({ ...cur, ...patch, messages: { ...cur.messages, ...(patch.messages ?? {}) }, posts: { ...cur.posts, ...(patch.posts ?? {}) }, ads: { ...cur.ads, ...(patch.ads ?? {}) }, money: { ...cur.money, ...(patch.money ?? {}) }, night: { ...cur.night, ...(patch.night ?? {}) }, aiBudget: { ...cur.aiBudget, ...(patch.aiBudget ?? {}) }, expiry: { ...cur.expiry, ...(patch.expiry ?? {}) }, delegate: patch.delegate === undefined ? cur.delegate : patch.delegate });
+  const { aiBudget: _budget, ...stored } = next;
+  void _budget;
   await db().execute(sql`
-    insert into settings (key, business, value, updated_at) values (${LIMITS_KEY}, null, ${JSON.stringify(next)}::jsonb, now())
+    insert into settings (key, business, value, updated_at) values (${LIMITS_KEY}, null, ${JSON.stringify(stored)}::jsonb, now())
     on conflict (key, (coalesce(business, ''))) do update set value = excluded.value, updated_at = now()`);
-  return next;
+  return { ...next, aiBudget: await aiBudgetNow() };
 }
 
 // ------------------------------------------------------------------ уровень функции ИИ

@@ -121,7 +121,7 @@ function AccountCard({ a, today, secure, post, apiLive, onDone }: { a: GAccView;
   }
   const refresh = (job: string) => start(async () => { const r = await post(`${API}/sync`, { job, accountId: a.externalId }); if (!r.ok) return fail(r.j); toast.ok("Обновление поставлено в очередь"); });
   return (
-    <div className="card space-y-3 p-4">
+    <div data-biz={a.choice === "polar" || a.choice === "homestory" ? a.choice : undefined} className={a.choice === "polar" || a.choice === "homestory" ? "card space-y-3 border-l-4 border-l-brand p-4" : "card space-y-3 p-4"}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <div className="min-w-0"><p className="truncate font-semibold">{a.name}</p><p className="num text-xs text-muted">{a.externalId} · {a.currency} · {a.timezone}</p></div>
         {a.accessLevel === "test" && <StatusPill tone="problem">Тестовый аккаунт</StatusPill>}

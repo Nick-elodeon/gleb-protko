@@ -18,7 +18,8 @@ import { env } from "@/lib/env";
 import { scriptStatus } from "@/lib/ads/google-script/ingest";
 import { GoogleScriptCard } from "@/components/marketing/google-script-card";
 import { MetaLeadsCard } from "@/components/marketing/meta-leads-card";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
+import { CabinetsByBusiness, type CabinetRow, type PageRow } from "@/components/marketing/cabinets-by-business";
 
 export const dynamic = "force-dynamic";
 
@@ -29,10 +30,16 @@ export default async function Connections() {
   if (!can(s, "integration.manage", {})) redirect("/marketing");
   const [o, rules, g, accs, sv, al, gs, fbPages] = await Promise.all([connectionOverview(), listRules(), googleConnectionOverview(), db().select().from(schema.adAccounts), serpOverview(), currentAdLibrary(), scriptStatus(),
     db().select({ name: schema.socialConnections.username, business: schema.socialConnections.business }).from(schema.socialConnections).where(and(eq(schema.socialConnections.channel, "facebook"), eq(schema.socialConnections.status, "active")))]);
+  const social = await db().select({ channel: schema.socialConnections.channel, name: schema.socialConnections.username, business: schema.socialConnections.business })
+    .from(schema.socialConnections).where(and(eq(schema.socialConnections.status, "active"), isNull(schema.socialConnections.revokedAt)));
   const iso = (d: Date | null) => (d ? d.toISOString() : null);
   return (
     <div className="page-form space-y-5">
       <PageHeader title="Подключения" sub="Рекламные кабинеты. Токены вводит только владелец и только здесь." back={{ href: "/marketing", label: "Маркетинг" }} />
+      <CabinetsByBusiness
+        cabinets={accs.filter((a) => a.status === "active").map((a): CabinetRow => ({ platform: a.platform, name: a.name, externalId: a.externalId, defaultBusiness: (a.defaultBusiness as CabinetRow["defaultBusiness"]) ?? null, syncEnabled: a.syncEnabled, syncState: (a.syncState ?? null) as CabinetRow["syncState"] }))}
+        pages={social.filter((p) => p.business === "polar" || p.business === "homestory").map((p): PageRow => ({ channel: p.channel, name: p.name, business: p.business as PageRow["business"] }))}
+      />
       <Link href="/marketing/connections/tracking" className="card flex min-h-11 items-center justify-between p-4 font-semibold">Сайты и возврат конверсий (Meta CAPI, Google Data Manager)<span aria-hidden>→</span></Link>
       <MetaConnectionPanel
         today={new Date().toISOString().slice(0, 10)}

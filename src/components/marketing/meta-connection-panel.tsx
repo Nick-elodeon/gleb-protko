@@ -159,7 +159,7 @@ function AccountCard({ a, today, secure, post, onDone }: { a: AccView; today: st
   const refresh = (job: string) => start(async () => { const r = await post("/api/integrations/meta-ads/sync", { job, accountId: a.externalId }); if (!r.ok) return fail(r.j); toast.ok("Обновление поставлено в очередь"); });
 
   return (
-    <div className="card space-y-3 p-4">
+    <div data-biz={a.choice === "polar" || a.choice === "homestory" ? a.choice : undefined} className={a.choice === "polar" || a.choice === "homestory" ? "card space-y-3 border-l-4 border-l-brand p-4" : "card space-y-3 p-4"}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <div className="min-w-0"><p className="truncate font-semibold">{a.name}</p><p className="num text-xs text-muted">{a.externalId} · {a.currency} · {a.timezone}{biz ? ` · ${biz}` : ""}</p></div>
         {a.status !== "active" && <StatusPill tone="problem">{a.status === "disabled" ? "Кабинет отключён в Meta" : a.status === "unsettled" ? "Долг по оплате" : a.status}</StatusPill>}

@@ -16,6 +16,8 @@ import { closeDayPlan } from "@/lib/today/close-day";
 import { approvalViews, pendingApprovalsFor } from "@/lib/approvals";
 import { OwnerView } from "@/components/today/owner-view";
 import { AdminView } from "@/components/today/admin-view";
+import { MyLeadsTodayCard } from "@/components/crm/my-leads-today";
+import { myLeadsToday } from "@/lib/crm/my-leads";
 import { MyDayView } from "@/components/today/my-day";
 import { CloseDayScreen, type PlanDTO } from "@/components/today/close-day";
 import type { Business } from "@/lib/db/schema";
@@ -102,6 +104,8 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       twoFaBanner(session),
       aiDay(now), checkedToday(now), aiStatus(now).catch(() => null),
     ]);
+    // менеджер HomeStory: «Мои заявки сегодня» над лентой (П9, 03-spec §3.2); деньги в этом блоке не показываем
+    const myLeads = session.role === "manager" && session.job === "manager" && session.businesses.includes("homestory") ? await myLeadsToday(session.userId, session.businesses.filter((b) => b === "homestory")) : null;
     const ai: AiNow = !st || !st.connected ? { kind: "off" } : st.paused ? { kind: "paused" } : !st.ready ? { kind: "exhausted", limit: eurC(st.monthlyCents) } : { kind: "ok" };
     return (
       <div className="page-wide space-y-6">
@@ -109,6 +113,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
           <div className="sub first-letter:uppercase">{fmt(now, "EEEE, d MMMM")}</div>
           <h1 className="h1 mt-1">{greeting(now)}, {first}</h1>
         </header>
+        {myLeads && <MyLeadsTodayCard data={myLeads} />}
         <OwnerToday
           line={lineModel(total, now, perBiz)} feed={feed} setup={setup} banner={banner} canBatch={holdsAuthority(session, {})}
           burn={burning({ overdueTasks: facts.facts["tasks.overdue"], stuckOrders: facts.facts["orders.stuck"], lateReplies: facts.facts["unanswered.late"] })}

@@ -22,7 +22,6 @@ const BATCH_TIP = "Только то, что не уходит наружу и �
 const needsPanel = (kind: string) => kind.startsWith("data.") || decisionNeeds2fa(kind) || kind === "month.close";
 
 type ApprovalRes = { ok?: boolean; message?: string; approval?: { exec: { state: ExecState; text: string } | null } | null };
-type Cand = { id: string; name: string };
 
 /**
  * Лента «Ждёт вас» (03-spec §4.2): чипы-фильтры, карточки решений, «Ещё N ждут», пакет «Одобрить безопасные».
@@ -37,7 +36,6 @@ export function TodayFeed({ feed, canBatch, expandAll = false, empty, initialChi
   const [local, setLocal] = useState<Record<string, { state: ExecState; text: string }>>({});
   const [gone, setGone] = useState<Set<string>>(new Set());
   const [batchOpen, setBatchOpen] = useState(false);
-  const [handoff, setHandoff] = useState<{ id: string; cands: Cand[] | null } | null>(null);
 
   const list = useMemo(() => feed.cards.filter((c) => !gone.has(c.approvalId) && (chip === "all" || c.chip === chip)), [feed.cards, gone, chip]);
   const hiddenDesktop = more ? 0 : Math.max(0, list.length - 5);
@@ -64,18 +62,14 @@ export function TodayFeed({ feed, canBatch, expandAll = false, empty, initialChi
       case "done": return void decide(m.id, { decision: "reject", reason: "Уже сделано" }, "done", "Отмечено: сделано вами", "Не удалось отметить");
       case "not_needed": return void decide(m.id, { decision: "reject", reason: "Не нужно" }, "rejected", "Нет · не нужно", "Не удалось отметить");
       case "snooze": return void run(async () => { try { await api(`/api/approvals/${m.id}/snooze`, { method: "POST", body: { preset: "tomorrow" } }); toast.ok("Отложено до завтра"); setGone((g) => new Set(g).add(m.id)); router.refresh(); } catch (e) { toast.error(e, "Не удалось отложить"); } });
-      case "handoff": { setHandoff({ id: m.id, cands: null }); void api<{ items: Cand[] }>(`/api/approvals/${m.id}/candidates`, { method: "POST", body: {} }).then((r) => setHandoff({ id: m.id, cands: r.items })).catch(() => setHandoff({ id: m.id, cands: [] })); return; }
+      // «Передать исполнителю»: задача исполнителю с инструкцией, решение уходит к нему (П9, `POST /api/tasks/handoff`)
+      case "handoff": return void run(async () => { try { const r = await api<{ message: string }>("/api/tasks/handoff", { method: "POST", body: { approvalId: m.id } }); toast.ok(r.message); setGone((g) => new Set(g).add(m.id)); router.refresh(); } catch (e) { toast.error(e, "Не удалось передать"); } });
       case "details": return router.push(`/decisions?open=${m.id}`);
       case "undo": case "rollback": return m.openHref ? router.push(m.openHref) : undefined;
       case "mute_kind": case "auto_level": return toast.ok("Эта настройка появится в следующем обновлении. Пока можно отложить до завтра.");
       default: return undefined;
     }
   };
-
-  const give = (id: string, userId: string) => run(async () => {
-    try { await api(`/api/approvals/${id}/handover`, { method: "POST", body: { userId } }); toast.ok("Передано"); setHandoff(null); setGone((g) => new Set(g).add(id)); router.refresh(); }
-    catch (e) { toast.error(e, "Не удалось передать"); }
-  });
 
   const approveSafe = () => run(async () => {
     try {
@@ -124,12 +118,6 @@ export function TodayFeed({ feed, canBatch, expandAll = false, empty, initialChi
         footer={<><button type="button" className="btn-quiet min-h-11" onClick={() => setBatchOpen(false)}>Отмена</button><button type="button" className="btn-primary min-h-11" disabled={busy || feed.safe.length === 0} onClick={approveSafe}>Одобрить {feed.safe.length}</button></>}>
         <p className="mb-2 text-small text-muted">Ничего не уходит наружу и не тратит деньги. После «Одобрить» ещё 10 минут можно отменить: до этого ничего не выполняется.</p>
         <ul className="divide-y divide-line rounded-xl border border-line">{feed.safe.map((s) => <li key={s.id} className="px-3 py-2 text-body">{s.title}</li>)}</ul>
-      </ModalSheet>
-
-      <ModalSheet open={!!handoff} onClose={() => setHandoff(null)} title="Кому передать?">
-        {handoff?.cands === null ? <p className="text-body text-muted">Загрузка…</p>
-          : handoff && handoff.cands!.length === 0 ? <p className="text-body text-muted">Больше некому: нужен сотрудник с правом утверждения. Добавьте его в «Люди».</p>
-            : <ul className="divide-y divide-line">{handoff?.cands?.map((p) => <li key={p.id}><button type="button" className="btn-quiet min-h-11 w-full justify-start" disabled={busy} onClick={() => give(handoff.id, p.id)}>{p.name}</button></li>)}</ul>}
       </ModalSheet>
     </section>
   );

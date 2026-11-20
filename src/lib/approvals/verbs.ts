@@ -80,7 +80,7 @@ export function verbsFor(kind: string, c: VerbCtx = {}): Verbs {
       };
     case "quote.send":
       return {
-        type: "yesno", yes: `Отправить КП${c.amount ? ` на ${c.amount}` : ""} клиенту`, effect: "Клиент получит письмо со ссылкой на КП.", undo: "Клиент получит письмо сразу, вернуть нельзя.",
+        type: "yesno", yes: `Отправить КП${c.amount ? ` на ${c.amount}` : ""} клиенту`, effect: "Клиент получит письмо со ссылкой на КП.", undo: "Отправленное вернуть нельзя.",
         irreversible: true,
       };
     case "campaign.send":

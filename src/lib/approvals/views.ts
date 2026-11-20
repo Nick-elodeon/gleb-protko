@@ -7,6 +7,9 @@ import { entityHref, isEntityType, entityDef } from "@/lib/entities";
 import { batchBlocker, isStale } from "./service";
 import { canDecide, getApprovalPolicy, type ApprovalPolicy } from "./policy";
 import { kindSpec } from "./registry";
+import type { ExecState, KindEffect } from "@/lib/contracts";
+import { execState, manualText } from "./exec-state";
+import { loadCapabilities } from "@/lib/decisions/access";
 
 const A = schema.approvals;
 
@@ -29,6 +32,12 @@ export type ApprovalView = {
   canDecide: boolean;
   /** The person looking at it is the author (can only withdraw). */
   mine: boolean;
+  /** What the action does outside the panel (batch white list, card type). */
+  effect: KindEffect;
+  /** Who proposed it: a person, the AI (a real model call behind it), or a rule. */
+  source: { kind: "ai" | "rule" | "human"; name: string | null };
+  /** What became of it after «Да» (03-spec §4.3); null while it waits for an answer. Computed, never stored. */
+  exec: { state: ExecState; text: string; at: string | null } | null;
 };
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
@@ -67,6 +76,13 @@ export async function approvalViews(s: Session, rows: Approval[], policy?: Appro
   const userIds = [...new Set(rows.flatMap((r) => [r.requestedBy, r.assigneeUserId, r.decidedBy]).filter((x): x is string => !!x))];
   const users = userIds.length ? await db().select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(inArray(schema.users.id, userIds)) : [];
   const name = new Map(users.map((u) => [u.id, u.name]));
+  // Facts for ExecState of the approved ones: delivery time of a post, a manual package, the «Отправить вручную» task of a reply.
+  const approvedIds = rows.filter((r) => r.status === "approved").map((r) => r.id);
+  const deliveries = approvedIds.length ? await db().select({ approvalId: schema.publicationDeliveries.approvalId, at: schema.publicationDeliveries.scheduledAt, channel: schema.publicationDeliveries.channel, status: schema.publicationDeliveries.status })
+    .from(schema.publicationDeliveries).where(inArray(schema.publicationDeliveries.approvalId, approvedIds)) : [];
+  const msgIds = rows.filter((r) => r.status === "approved" && r.kind === "message.send").map((r) => r.id);
+  const outbox = msgIds.length ? await db().select({ k: schema.tasks.refKey, done: schema.tasks.done }).from(schema.tasks).where(inArray(schema.tasks.refKey, msgIds.map((i) => `msg:${i}`))) : [];
+  const caps = approvedIds.length ? await loadCapabilities().catch(() => null) : null;
   return Promise.all(rows.map(async (a): Promise<ApprovalView> => {
     const spec = kindSpec(a.kind);
     const pending = a.status === "pending";
@@ -78,6 +94,14 @@ export async function approvalViews(s: Session, rows: Approval[], policy?: Appro
       try { href = entityHref(a.entityType, a.entityId); } catch { /* keep */ }
       entity = { type: a.entityType, id: a.entityId, label: entityDef(a.entityType).label, href };
     }
+    const dl = deliveries.filter((d) => d.approvalId === a.id);
+    const queued = dl.filter((d) => d.status === "queued" || d.status === "preparing" || d.status === "media_ready").map((d) => d.at).filter((x): x is Date => !!x).sort((x, y) => x.getTime() - y.getTime())[0] ?? null;
+    const manualPkg = dl.some((d) => d.channel.startsWith("manual") && d.status !== "published" && d.status !== "cancelled");
+    const task = outbox.find((o) => o.k === `msg:${a.id}`);
+    const manual = a.kind === "message.send" && !caps?.messageChannel ? { text: manualText(a.kind), done: !!task?.done }
+      : a.kind === "post.publish" && manualPkg ? { text: manualText(a.kind), done: false } : null;
+    const exec = execState({ kind: a.kind, status: a.status, stale, decidedAt: a.decidedAt, undoUntil: a.undoUntil, executedAt: a.executedAt, execError: a.execError, closedReason: a.closedReason,
+      rejectReason: a.rejectReason, reversible: a.reversible === "yes", scheduledAt: queued, manual }, now);
     return {
       id: a.id, kind: a.kind, kindLabel: spec.label, group: spec.group, primary: spec.primary, title: a.title, summary: a.summary, why: a.why,
       business: a.business, risk: a.risk, status: a.status, reversible: a.reversible === "yes", amountCents: a.amountCents,
@@ -87,6 +111,9 @@ export async function approvalViews(s: Session, rows: Approval[], policy?: Appro
       decidedAt: iso(a.decidedAt), decidedByName: a.decidedBy ? name.get(a.decidedBy) ?? null : null, decidedVia: a.decidedVia, comment: a.comment, rejectReason: a.rejectReason,
       closedReason: a.closedReason, executedAt: iso(a.executedAt), execError: a.execError,
       stale, green: pending && !blocker && !stale, notGreenReason: blocker, canDecide: pending && !stale && canDecide(pol, s, a, now), mine: !!a.requestedBy && a.requestedBy === s.userId,
+      effect: spec.effect,
+      source: a.requestedBy ? { kind: "human", name: name.get(a.requestedBy) ?? null } : a.aiRunId ? { kind: "ai", name: null } : { kind: "rule", name: null },
+      exec: exec ? { state: exec.state, text: exec.text, at: exec.at ? exec.at.toISOString() : null } : null,
     };
   }));
 }

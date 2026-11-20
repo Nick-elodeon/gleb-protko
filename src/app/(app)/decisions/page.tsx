@@ -13,6 +13,10 @@ import { eq } from "drizzle-orm";
 import { ApprovalsBoard } from "@/components/approvals/board";
 import { FailureRow } from "@/components/approvals/failures";
 import { PolicyForm } from "@/components/approvals/policy-form";
+import { loadFeatureFlags } from "@/lib/auth/flags";
+import { buildTodayFeed } from "@/lib/decisions/today-feed";
+import { holdsAuthority } from "@/lib/approvals/policy";
+import { TodayFeed } from "@/components/today/today-feed";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +43,10 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
   if (!session) redirect("/login");
   const tab: DecisionTab = (TABS as string[]).includes(sp.tab ?? "") ? (sp.tab as DecisionTab) : "mine";
   const scope = await getScope();
-  const filters = { kind: kindLabel(sp.kind) ? sp.kind : undefined, business: scope === "all" ? undefined : scope };
+  // `ui.owner_v2`: «Ждут меня» shows the same feed as «Сегодня» (03-spec §4.2). `?open=<id>` still opens the full card (code dialogs live there).
+  // TODO(П2): the key is added to FEATURE_DEFAULTS by П2; until then an unknown key is off.
+  const v2 = (await loadFeatureFlags())["ui.owner_v2"] === true && tab === "mine" && !sp.open && !sp.kind;
+  const filters = { kind: kindLabel(sp.kind) ? sp.kind : undefined, business: scope === "all" ? undefined : scope, hideUnmet: v2 };
   await sweepApprovals().catch(() => undefined); // expire what ran out, carry out batches whose undo window passed
   const [items, counts] = await Promise.all([decisionsFeed(session, tab, filters), decisionsTabCounts(session, { business: filters.business })]);
   const now = new Date();
@@ -59,6 +66,7 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
     const [row] = await db().select().from(schema.approvals).where(eq(schema.approvals.id, sp.open));
     if (row && (!row.business || session.businesses.includes(row.business))) extra = (await approvalViews(session, [row]))[0] ?? null;
   }
+  const feed = v2 ? await buildTodayFeed(session, { business: filters.business, now }) : null;
   const batches = tab === "mine" ? (await openBatches(session)).map((b) => ({ batchKey: b.batchKey, count: b.count, undoUntil: b.undoUntil.toISOString() })) : [];
   const policy = owner && tab === "mine" ? await getApprovalPolicy() : null;
   const team = policy ? await db().select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(eq(schema.users.active, true)) : [];
@@ -106,7 +114,12 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
       ) : (
         <div className="space-y-6">
           {section("Сбои автоматики (только вам)", failures.length, <ul className="card divide-y divide-line">{failures.map((i) => <FailureRow key={i.id} it={{ id: i.id, title: i.title, body: i.failure!.body, at: i.at.toISOString(), href: i.href, retry: i.failure!.retry, source: i.failure!.source }} />)}</ul>)}
-          {(approvals.length > 0 || batches.length > 0 || extra) && <ApprovalsBoard items={approvals} mode="pending" owner={owner} openBatches={batches} extra={extra} />}
+          {feed
+            ? <>
+                {batches.length > 0 && <ApprovalsBoard items={[]} mode="pending" owner={owner} openBatches={batches} />}
+                {feed.cards.length > 0 && <TodayFeed feed={{ cards: feed.cards, counts: feed.counts, safe: feed.safe }} canBatch={holdsAuthority(session, {})} expandAll />}
+              </>
+            : (approvals.length > 0 || batches.length > 0 || extra) && <ApprovalsBoard items={approvals} mode="pending" owner={owner} openBatches={batches} extra={extra} />}
           {section("Отправить вручную (канал не подключён)", outbox.length, (
             <ul className="space-y-3">
               {outbox.map((i) => (

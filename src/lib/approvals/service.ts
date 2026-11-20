@@ -19,6 +19,7 @@ import { deliverMany } from "@/lib/notify";
 import { addRigaDays, TZ } from "@/lib/time";
 import { canDecide, delegateAllows, getApprovalPolicy, type ApprovalPolicy } from "./policy";
 import { kindSpec } from "./registry";
+import { BATCH_SAFE_KINDS, isSafeEffect } from "./effects";
 import { isMarketingKind, marketingNeeds2fa, telegramOpenOnly } from "@/lib/auth/danger";
 import { safeMessage } from "@/lib/integrations/redact";
 
@@ -276,6 +277,9 @@ export async function batchBlocker(a: Approval, s: Session, policy: ApprovalPoli
   if (isAdsAction(a.kind) || isMarketingKind(a.kind)) return "реклама: только по одному";
   // Critic P0-5: marketing money actions are approved one by one, on the site, with 2FA and a step-up.
   if (telegramOpenOnly(a.kind)) return marketingNeeds2fa(a.kind) ? "реклама: только по одному, с кодом 2FA" : "возобновление расхода: только по одному";
+  // 03-spec §4.4: the batch is a WHITE list. Only internal effects, only kinds named in `effects.ts`; a new kind is not batchable by default.
+  if (!isSafeEffect(kindSpec(a.kind).effect)) return "наружу: только по одному";
+  if (!BATCH_SAFE_KINDS.includes(a.kind)) return "не из списка безопасных: только по одному";
   if (a.amountCents != null) return "есть сумма: только по одному";
   if (a.checks.some((c) => !c.ok)) return "есть непройденная проверка";
   if (now.getTime() - a.createdAt.getTime() < policy.batch_min_age_min * 60_000) return `моложе ${policy.batch_min_age_min} минут`;

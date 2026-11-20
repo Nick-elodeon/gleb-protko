@@ -25,7 +25,7 @@ export async function ensurePostApproval(postId: string): Promise<string | null>
     }
     const r = await withTx((tx) => requestApproval(tx, {
       kind: "post.publish", entity: { type: "post", id: postId }, title: d.title, summary: d.summary, payload: { when: "slot", channels: ["instagram"] }, preview: d.preview, checks: d.checks,
-      risk: d.risk, requestedBy: author, business: d.business, reversible: true, entityVersion: d.entityVersion, notify: false,
+      risk: d.risk, requestedBy: author, business: d.business, reversible: d.reversible, entityVersion: d.entityVersion, notify: false,
     }));
     return r.id;
   } catch (e) {

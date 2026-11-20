@@ -26,8 +26,9 @@ import { textHasSpecialCategory } from "@/lib/ai/classes";
 import { assertMayHandle, requestApproval, supersedeForRevision } from "./service";
 import { postName } from "./describe";
 import { postFingerprint } from "./registry";
+import { CARD_MAX_VERSION } from "@/lib/contracts";
 
-export const MAX_VERSION = 5;
+export const MAX_VERSION = CARD_MAX_VERSION;
 const MAX_TEXT = 2200;
 
 export const ReviseInput = z.object({ approvalId: z.string().uuid(), comment: z.string().max(2000) });

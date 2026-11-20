@@ -37,6 +37,9 @@ export type DecisionActionId =
   | "open" | "snooze" | "mute_kind" | "auto_level";
 export type DecisionPayload = { reason?: string; text?: string };
 
+/** Сколько версий карточки ИИ делает по комментариям (03-spec §4.3); `approvals/revise.ts` держит тот же предел. */
+export const CARD_MAX_VERSION = 5;
+
 export type CardRevision = {
   /** Номер версии: 2, 3… */
   n: number;

@@ -160,19 +160,18 @@ describe("what is no longer on the owner's home", () => {
 describe("setup block «Настройка · K из 8»", () => {
   const rows = setupRows({ ai: true, telegram: false, twofa: false, instagram: false, metaActive: true, metaWrite: false, googleApi: false, googleData: true, altegio: true, whatsapp: false });
   it("8 rows; K counts only the done ones; partial is not done", () => {
-    expect(rows).toHaveLength(8);
+    expect(rows).toHaveLength(7);
     expect(setupDone(rows)).toBe(2); // ai and altegio; telegram/2fa/instagram are todo, meta/google partial, whatsapp todo
   });
   it("rows carry what it gives and one button", () => {
     expect(rows.find((r) => r.key === "meta")).toMatchObject({ status: "partial", note: expect.stringMatching(/ads_management/) });
     expect(rows.find((r) => r.key === "google")).toMatchObject({ status: "partial", note: expect.stringMatching(/ждёт одобрения Google/) });
     expect(rows.find((r) => r.key === "whatsapp")).toMatchObject({ status: "todo", note: "пока отправляете вы" });
-    expect(rows.find((r) => r.key === "twofa")!.action).toMatchObject({ label: expect.stringMatching(/Включить/) });
   });
   it("is drawn BELOW the feed while not all is connected, and not at all at 8 of 8", () => {
-    expect(html(props({ setup: rows }))).toContain("Настройка: 2 из 8");
+    expect(html(props({ setup: rows }))).toContain("Настройка: 2 из 7");
     const all = setupRows({ ai: true, telegram: true, twofa: true, instagram: true, metaActive: true, metaWrite: true, googleApi: true, googleData: true, altegio: true, whatsapp: true });
-    expect(setupDone(all)).toBe(8);
+    expect(setupDone(all)).toBe(7);
     expect(html(props({ setup: all }))).not.toContain("Настройка:");
   });
 });
@@ -198,7 +197,7 @@ describe("acceptance fixes: order, compact blocks, one counter, no broken tile",
   });
   it("the setup block is ONE collapsed line; the rows are not in the markup until opened", () => {
     const h = norm(html(props({ setup: rows })));
-    expect(h).toContain("Настройка: 2 из 8");
+    expect(h).toContain("Настройка: 2 из 7");
     expect(h).toContain('aria-expanded="false"');
     expect(h).not.toContain("Привязать Telegram");
   });

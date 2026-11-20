@@ -53,10 +53,9 @@ export function DestinationsPanel({ dests, paused }: { dests: DestRow[]; paused:
       <div className={paused ? "rounded border border-bad p-3 text-sm" : "rounded border border-line p-3 text-sm"}>
         <b>{paused ? "Все исходящие конверсии на паузе." : "Исходящие конверсии не на паузе."}</b>{" "}
         {paused
-          ? <button type="button" className="btn-ghost min-h-11" disabled={busy} onClick={() => call(() => api("/api/conversions/pause", { method: "POST", body: { paused: false, code } }), "Пауза снята")}>Снять паузу (нужен код 2FA)</button>
+          ? <button type="button" className="btn-ghost min-h-11" disabled={busy} onClick={() => call(() => api("/api/conversions/pause", { method: "POST", body: { paused: false, code } }), "Пауза снята")}>Снять паузу</button>
           : <button type="button" className="btn-ghost min-h-11" disabled={busy} onClick={() => { const reason = window.prompt("Причина паузы"); if (reason) void call(() => api("/api/conversions/pause", { method: "POST", body: { paused: true, reason } }), "Конверсии на паузе"); }}>Пауза всех исходящих</button>}
       </div>
-      <label className="block text-xs text-muted">Код из приложения-аутентификатора<input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" className="input mt-0.5 block w-40" /></label>
       <ul className="divide-y divide-line text-sm">
         {dests.map((d) => (
           <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2">

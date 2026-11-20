@@ -18,7 +18,7 @@ export async function loadAiStatusModel(): Promise<AiStatusModel | null> {
 /** Плашка сбоя интеграции: только активные подключения (отозванные и ожидающие — не сбой). */
 export async function loadIntegrationIssues(): Promise<IntegrationIssue[]> {
   try {
-    const [creds, social] = await Promise.all([
+    const [creds, social, accRows] = await Promise.all([
       db().select({ provider: schema.integrationCredentials.provider, status: schema.integrationCredentials.status, health: schema.integrationCredentials.health,
         checkedAt: schema.integrationCredentials.healthCheckedAt, expiresAt: schema.integrationCredentials.expiresAt, updatedAt: schema.integrationCredentials.updatedAt })
         .from(schema.integrationCredentials)
@@ -27,7 +27,13 @@ export async function loadIntegrationIssues(): Promise<IntegrationIssue[]> {
         checkedAt: schema.socialConnections.healthCheckedAt, updatedAt: schema.socialConnections.updatedAt })
         .from(schema.socialConnections)
         .where(and(isNull(schema.socialConnections.revokedAt), eq(schema.socialConnections.status, "active"))),
+      db().select({ platform: schema.adAccounts.platform, syncEnabled: schema.adAccounts.syncEnabled, syncState: schema.adAccounts.syncState })
+        .from(schema.adAccounts).where(eq(schema.adAccounts.status, "active")),
     ]);
-    return issuesFrom(creds, social);
+    const accounts = accRows.map((a) => {
+      const oks = Object.values(a.syncState ?? {}).filter((x) => x?.ok && x.at).map((x) => Date.parse(x!.at));
+      return { platform: a.platform, syncEnabled: a.syncEnabled, lastOkAt: oks.length ? new Date(Math.max(...oks)) : null };
+    });
+    return issuesFrom(creds, social, new Date(), accounts);
   } catch { return []; }
 }

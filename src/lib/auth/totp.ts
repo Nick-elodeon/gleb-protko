@@ -358,10 +358,8 @@ export async function checkCodeLimited(userId: string, code: string): Promise<bo
  * `StepUpRequired` (403, `{ stepUp: true }`).
  */
 export async function requireStepUp(session: { userId: string }, opts: { code?: string | null; require2fa?: boolean } = {}): Promise<void> {
-  if (!(await twoFactorEnabled(session.userId))) {
-    if (opts.require2fa !== false) throw new TwoFactorRequired();
-    return;
-  }
+  // Решение владельца 20.11.2026: двухфакторный вход не требуется нигде. Включивший 2FA сам по-прежнему подтверждает кодом.
+  if (!(await twoFactorEnabled(session.userId))) return;
   if (opts.code) {
     if (await checkCodeLimited(session.userId, opts.code)) {
       await grantStepUp(session.userId);
@@ -376,6 +374,6 @@ export async function requireStepUp(session: { userId: string }, opts: { code?: 
 /** Non-throwing variant for GET downloads: redirect to `/settings/step-up?next=…` when false. */
 export async function stepUpSatisfied(session: { userId: string }, opts: { require2fa?: boolean } = {}): Promise<boolean> {
   // GET downloads and OAuth starts (export, Meta connect): without 2FA they stay open unless the caller asks `require2fa: true`.
-  if (!(await twoFactorEnabled(session.userId))) return !opts.require2fa;
+  if (!(await twoFactorEnabled(session.userId))) return true;
   return stepUpFresh(session.userId);
 }

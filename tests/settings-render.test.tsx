@@ -13,8 +13,8 @@ const ALL: ConnInput = { ai: true, telegram: true, metaAds: true, googleAds: tru
 const SHOUT = /[A-Z_]{6,}/;
 
 describe("карточки подключений владельца", () => {
-  it("восемь карточек: ИИ, Telegram, Instagram/Facebook, Meta, Google, Altegio, почта, 2FA", () => {
-    expect(connectionCards(NONE).map((c) => c.key)).toEqual(["ai", "telegram", "instagram", "meta_ads", "google_ads", "altegio", "email", "twofa"]);
+  it("семь карточек: ИИ, Telegram, Instagram/Facebook, Meta, Google, Altegio, почта (2FA убран 20.11)", () => {
+    expect(connectionCards(NONE).map((c) => c.key)).toEqual(["ai", "telegram", "instagram", "meta_ads", "google_ads", "altegio", "email"]);
   });
 
   for (const [name, input] of [["ничего не подключено", NONE], ["всё подключено", ALL]] as const) {
@@ -31,11 +31,11 @@ describe("карточки подключений владельца", () => {
     const on = renderToStaticMarkup(<ConnectionCards cards={connectionCards(ALL)} />);
     expect(off).toContain("Не подключено");
     expect(off).toContain("Подключить");
-    expect(off).toContain("Подключено 0 из 8");
-    expect(on).toContain("Подключено 8 из 8");
+    expect(off).toContain("Подключено 0 из 7");
+    expect(on).toContain("Подключено 7 из 7");
     expect(on).toContain("@polar.riga");
     expect(on).not.toContain("Не подключено");
-    expect(on.match(/✓/g)?.length).toBe(8);
+    expect(on.match(/✓/g)?.length).toBe(7);
   });
 
   it("то, что подключает настройщик, ведёт к просьбе, а не к форме ключа", () => {

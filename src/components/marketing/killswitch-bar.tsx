@@ -29,8 +29,6 @@ export function KillSwitchBar({ items, owner, canSet }: { items: { business: str
           )}
           {i.on && owner && (
             <form className="mt-2 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); send({ action: "release", scope: i.business, code: code || undefined }, "Стоп снят"); }}>
-              <label className="sr-only" htmlFor={`rel-${i.business}`}>Код из приложения</label>
-              <input id={`rel-${i.business}`} className="input min-h-[44px] w-32" inputMode="numeric" autoComplete="one-time-code" placeholder="Код из приложения" value={code} onChange={(e) => setCode(e.target.value)} />
               <button className="btn-ghost min-h-[44px]" type="submit">Снять стоп</button>
             </form>
           )}

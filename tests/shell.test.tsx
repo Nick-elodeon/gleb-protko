@@ -54,7 +54,7 @@ describe("Стоп всё", () => {
   it("диалог: что встанет и кто снимет (§4.1)", () => {
     expect(STOP_DIALOG.title).toBe("Остановить всё?");
     expect(STOP_DIALOG.text).toContain("ИИ, сообщения клиентам, публикации и изменения рекламы встанут на паузу");
-    expect(STOP_DIALOG.text).toContain("только владелец с кодом 2FA");
+    expect(STOP_DIALOG.text).toContain("только владелец.");
     expect([STOP_DIALOG.confirm, STOP_DIALOG.cancel]).toEqual(["Остановить всё", "Отмена"]);
     expect(RELEASE_HREF).toBe("/autopilot?tab=limits");
   });
@@ -74,7 +74,14 @@ describe("плашка сбоя интеграции", () => {
       { channel: "instagram", health: "ok", tokenExpiresAt: h(5), checkedAt: h(1), updatedAt: h(1) },
       { channel: "facebook", health: "broken", tokenExpiresAt: null, checkedAt: null, updatedAt: h(9) },
     ], now);
-    expect(out.map((i) => [i.name, i.kind])).toEqual([["Facebook", "broken"], ["Google Ads", "broken"], ["Google", "expired"], ["Instagram", "expired"], ["Meta", "stale"]]);
+    expect(out.map((i) => [i.name, i.kind])).toEqual([["Facebook", "broken"], ["Google Ads", "broken"], ["Google", "expired"], ["Instagram", "expired"]]);
+  });
+  it("реклама: старая проверка токена — не повод; кабинет без привязки и остановившаяся загрузка — повод", () => {
+    const cred = [{ provider: "meta_ads", status: "active", health: "ok", checkedAt: h(30), expiresAt: null, updatedAt: h(30) }];
+    expect(issuesFrom(cred, [], now, [{ platform: "meta", syncEnabled: true, lastOkAt: h(2) }])).toEqual([]);
+    expect(issuesFrom(cred, [], now, [{ platform: "meta", syncEnabled: false, lastOkAt: h(30) }]).map((i) => [i.name, i.kind])).toEqual([["Реклама Meta", "unbound"]]);
+    expect(issuesFrom([], [], now, [{ platform: "google", syncEnabled: true, lastOkAt: h(40) }]).map((i) => [i.name, i.kind])).toEqual([["Реклама Google", "stale"]]);
+    expect(bannerText([{ key: "x", name: "Реклама Meta", kind: "unbound", since: null }])).toBe("Реклама Meta: кабинет не привязан к бизнесу, данные не читаются. Числа ниже могут быть устаревшими.");
   });
   it("здоровые подключения плашку не рисуют", () => {
     expect(issuesFrom([{ provider: "meta_ads", status: "active", health: "ok", checkedAt: h(2), expiresAt: null, updatedAt: h(2) }], [], now)).toEqual([]);
@@ -84,7 +91,7 @@ describe("плашка сбоя интеграции", () => {
     const issues = [{ key: "a", name: "Meta", kind: "stale" as const, since: "2026-11-18T09:00:00Z" }, { key: "b", name: "Instagram", kind: "broken" as const, since: null }];
     expect(bannerText(issues)).toBe("Meta: данные не обновляются с 18.11. Числа ниже могут быть устаревшими. Ещё: Instagram.");
     const html = renderToStaticMarkup(<IntegrationBanner issues={issues} />);
-    expect(html).toContain("Обновить доступ"); expect(html).toContain("Передать исполнителю"); expect(html).toContain('role="status"');
+    expect(html).toContain("Проверить загрузку"); expect(html).toContain("Передать исполнителю"); expect(html).toContain('role="status"');
   });
 });
 

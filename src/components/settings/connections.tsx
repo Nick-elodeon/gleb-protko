@@ -29,7 +29,6 @@ export function connectionCards(i: ConnInput): ConnectionCard[] {
     { key: "google_ads", title: "Реклама Google", connected: i.googleAds, text: i.googleAds ? "Расход подтягивается каждое утро." : "Подключите кабинет, чтобы видеть расход Google.", cta: { label: i.googleAds ? "Управлять" : "Подключить", href: "/marketing/connections" } },
     { key: "altegio", title: "Altegio (записи Polar)", connected: i.altegio, text: i.altegio ? "Записи и визиты приходят сами." : "Без подключения записи и визиты вносятся вручную.", cta: i.altegio ? null : ASK, helper: !i.altegio },
     { key: "email", title: "Почта", connected: i.email, text: i.email ? "Письма клиентам уходят с вашего адреса." : "Без почты письма клиентам не отправляются.", cta: i.email ? null : ASK, helper: !i.email },
-    { key: "twofa", title: "Вход с кодом", connected: i.twoFa, text: i.twoFa ? "Опасные действия подтверждаются кодом из приложения." : "Без него нельзя снять стоп и менять доступы.", cta: i.twoFa ? { label: "Настроить", href: "/settings/profile#2fa" } : { label: "Включить", href: "/settings/profile#2fa" }, tip: "Код приходит в приложение-аутентификатор на телефоне. Настройка занимает 2 минуты." },
   ];
 }
 

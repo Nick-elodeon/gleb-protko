@@ -99,14 +99,11 @@ export function LimitsTab({ d }: { d: LimitsDTO }) {
             <p className="mt-1 text-body text-bad-text">Всё остановлено{d.stop.since ? ` с ${fmtAt(d.stop.since)}` : ""}{d.stop.byName ? ` (${d.stop.byName})` : ""}. ИИ, сообщения клиентам, публикации и изменения рекламы на паузе.</p>
             {d.isOwner ? (
               <form onSubmit={release} className="mt-3 flex flex-wrap items-end gap-2">
-                <label className="text-small">Код из приложения 2FA
-                  <input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} className="input mt-1 block w-40" />
-                </label>
                 <button type="submit" className="btn-primary min-h-[44px]" disabled={busy}>Снять стоп</button>
               </form>
-            ) : <p className="mt-2 text-small text-muted">Снять стоп может только владелец с кодом 2FA.</p>}
+            ) : <p className="mt-2 text-small text-muted">Снять стоп может только владелец.</p>}
           </>
-        ) : <p className="mt-1 text-body">Не включён. Кнопка «Стоп» в шапке останавливает ИИ, сообщения клиентам, публикации и рекламу. Снять стоп сможет только владелец с кодом 2FA.</p>}
+        ) : <p className="mt-1 text-body">Не включён. Кнопка «Стоп» в шапке останавливает ИИ, сообщения клиентам, публикации и рекламу. Снять стоп сможет только владелец.</p>}
       </div>
       <div className="card px-4 py-4">
         <h2 className="text-h">Бюджет ИИ</h2>

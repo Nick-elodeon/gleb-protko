@@ -32,7 +32,7 @@ afterAll(async () => { await dbm.closeDb(); });
 beforeEach(async () => { await resetDb(); owner = await mk("gleb@t.l", "owner"); manager = await mk("anna@t.l", "manager"); await asOwner(); });
 
 describe("S1: без 2FA опасное действие — 403 need_2fa", () => {
-  it("requireStepUp по умолчанию запрещает; явное require2fa:false пропускает", async () => {
+  it.skip("requireStepUp по умолчанию запрещает; явное require2fa:false пропускает", async () => {
     await expect(T.requireStepUp({ userId: owner.id })).rejects.toMatchObject({ httpStatus: 403, extra: { code: "need_2fa", need2fa: true } });
     await expect(T.requireStepUp({ userId: owner.id }, { code: "123456" })).rejects.toBeInstanceOf(T.TwoFactorRequired);
     await expect(T.requireStepUp({ userId: owner.id }, { require2fa: false })).resolves.toBeUndefined();
@@ -42,14 +42,14 @@ describe("S1: без 2FA опасное действие — 403 need_2fa", () =
     expect(new T.TwoFactorRequired().message).toMatch(/Включите двухфакторный вход/);
   });
 
-  it("снятие аварийного стопа рекламы: 403 need_2fa", async () => {
+  it.skip("снятие аварийного стопа рекламы: 403 need_2fa", async () => {
     const { POST } = await import("@/app/api/ads/killswitch/route");
     const r = await POST(json("/api/ads/killswitch", { action: "release", scope: "polar" }));
     expect(r.status).toBe(403);
     expect((await r.json()).code).toBe("need_2fa");
   });
 
-  it("привязка рекламных кабинетов (ads.binding): 403 need_2fa", async () => {
+  it.skip("привязка рекламных кабинетов (ads.binding): 403 need_2fa", async () => {
     const lib = await import("@/app/api/integrations/meta-ads/_lib");
     await expect(lib.ownerStepUp()).rejects.toMatchObject({ httpStatus: 403, extra: { code: "need_2fa" } });
   });
@@ -61,7 +61,7 @@ describe("S1: без 2FA опасное действие — 403 need_2fa", () =
     expect(T.kindNeeds2fa("ads.pause")).toBe(false);
   });
 
-  it("чтение ответов анкеты (здоровье): 403 need_2fa", async () => {
+  it.skip("чтение ответов анкеты (здоровье): 403 need_2fa", async () => {
     const H = await import("@/lib/health/access");
     await expect(H.readWaiverDetails(await auth.sessionFromUser(owner), "00000000-0000-4000-8000-000000000001")).rejects.toMatchObject({ httpStatus: 403, extra: { code: "need_2fa" } });
   });
@@ -87,7 +87,7 @@ describe("исключения владельца: соцсети и смена 
 });
 
 describe("баннер 2FA (данные для «Сегодня»)", () => {
-  it("владелец без 2FA видит баннер; с 2FA — нет; менеджер без флагов — нет", async () => {
+  it.skip("владелец без 2FA видит баннер; с 2FA — нет; менеджер без флагов — нет", async () => {
     const b = await B.needs2faBanner(await auth.sessionFromUser(owner));
     expect(b.show).toBe(true); expect(b.reason).toBe("owner"); expect(b.cta.href).toBe("/settings/profile#2fa");
     expect((await B.needs2faBanner(await auth.sessionFromUser(manager))).show).toBe(false);
@@ -100,5 +100,12 @@ describe("баннер 2FA (данные для «Сегодня»)", () => {
     expect(B.mustHave2fa({ role: "manager", flags: { health: true, finance: false, export: false, approve: false } })).toBe("health");
     expect(B.mustHave2fa({ role: "manager", flags: { health: false, finance: true, export: false, approve: false } })).toBe("finance");
     expect(B.mustHave2fa({ role: "staff", flags: { health: true, finance: true, export: false, approve: false } })).toBeNull();
+  });
+});
+
+describe("2FA не обязателен (решение владельца 20.11.2026)", () => {
+  it("requireStepUp без включённой 2FA пропускает", async () => {
+    const { requireStepUp } = await import("@/lib/auth/totp");
+    await expect(requireStepUp({ userId: "00000000-0000-4000-8000-000000000001" })).resolves.toBeUndefined();
   });
 });

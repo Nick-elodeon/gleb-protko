@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
 import { db, schema } from "@/lib/db";
 import { env, integrationStatus } from "@/lib/env";
@@ -57,10 +57,14 @@ export default async function Settings() {
       session ? twoFactorEnabled(session.userId) : false,
       isExecutor(session),
     ]);
+    // Instagram/Facebook подключаются по бизнесам (social_connections); старый одиночный ig_account и env — запасной путь.
+    const social = await db().select({ channel: schema.socialConnections.channel, username: schema.socialConnections.username })
+      .from(schema.socialConnections).where(and(eq(schema.socialConnections.status, "active"), isNull(schema.socialConnections.revokedAt)));
+    const igHandles = social.filter((x) => x.channel === "instagram" && x.username).map((x) => x.username as string);
     const cards = connectionCards({
       ai: rows[0][1], telegram: st.telegram, metaAds: st.metaAds || adAcc.some((a) => a.platform === "meta"), googleAds: adAcc.some((a) => a.platform === "google"),
       altegio: st.altegio, email: st.email, twoFa,
-      instagram: { connected: Boolean(ig) || st.instagram, handle: ig ? ig.username ?? ig.igUserId : null, until: ig?.tokenExpiresAt ? formatInTimeZone(ig.tokenExpiresAt, tz, "dd.MM.yyyy") : null },
+      instagram: { connected: social.length > 0 || Boolean(ig) || st.instagram, handle: igHandles.length ? igHandles.join(", @") : ig ? ig.username ?? ig.igUserId : null, until: ig?.tokenExpiresAt ? formatInTimeZone(ig.tokenExpiresAt, tz, "dd.MM.yyyy") : null },
     });
     return (
       <div className="mx-auto max-w-5xl space-y-6">

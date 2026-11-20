@@ -27,6 +27,9 @@ export function mustHave2fa(s: Pick<Session, "role" | "flags">): "owner" | "heal
 }
 
 export async function needs2faBanner(session: Pick<Session, "userId" | "role" | "flags">): Promise<Needs2faBanner> {
+  // 2FA больше не обязателен (решение владельца 20.11.2026): баннер не показываем.
+  void mustHave2fa; void session;
+  return HIDDEN;
   const reason = mustHave2fa(session);
   if (!reason) return HIDDEN;
   if (await twoFactorEnabled(session.userId)) return HIDDEN;

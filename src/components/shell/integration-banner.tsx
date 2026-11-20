@@ -1,16 +1,16 @@
 import Link from "next/link";
 
 /** Подключение, у которого что-то не так. Собирается на сервере (`load.ts`) по существующим статусам. */
-export type IntegrationIssue = { key: string; name: string; kind: "broken" | "expired" | "stale"; /** ISO, с какого момента не работает (если известно) */ since: string | null };
+export type IntegrationIssue = { key: string; name: string; kind: "broken" | "expired" | "stale" | "unbound"; /** ISO, с какого момента не работает (если известно) */ since: string | null };
 
-const KIND_TEXT: Record<IntegrationIssue["kind"], string> = { broken: "подключение сломано", expired: "доступ истёк", stale: "данные не обновляются" };
+const KIND_TEXT: Record<IntegrationIssue["kind"], string> = { broken: "подключение сломано", expired: "доступ истёк", stale: "данные не обновляются", unbound: "кабинет не привязан к бизнесу, данные не читаются" };
 const dm = (iso: string, tz = "Europe/Riga") => new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "numeric", timeZone: tz }).format(new Date(iso));
 
 /** Текст плашки: «⚠ Meta: данные не обновляются с 18.11. Числа рекламы ниже могут быть устаревшими.» */
 export function bannerText(issues: IntegrationIssue[]): string {
   const [a, ...rest] = issues;
   if (!a) return "";
-  const from = a.since ? ` с ${dm(a.since)}` : "";
+  const from = a.since && a.kind !== "unbound" ? ` с ${dm(a.since)}` : "";
   const tail = rest.length ? ` Ещё: ${rest.map((r) => r.name).join(", ")}.` : "";
   return `${a.name}: ${KIND_TEXT[a.kind]}${from}. Числа ниже могут быть устаревшими.${tail}`;
 }
@@ -22,7 +22,7 @@ export function IntegrationBanner({ issues }: { issues: IntegrationIssue[] }) {
     <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-warn/30 bg-warn/10 px-4 py-2 text-small text-ink md:px-6">
       <span className="min-w-0 flex-1"><span aria-hidden className="mr-1.5 text-warn-text">⚠</span>{bannerText(issues)}</span>
       <span className="flex shrink-0 gap-2">
-        <Link href="/settings" className="btn-ghost min-h-[44px] px-3 py-1 text-small focus-visible:ring-2 focus-visible:ring-ink">Обновить доступ</Link>
+        <Link href={issues[0]?.kind === "unbound" || issues[0]?.kind === "stale" ? "/marketing/connections" : "/settings"} className="btn-ghost min-h-[44px] px-3 py-1 text-small focus-visible:ring-2 focus-visible:ring-ink">{issues[0]?.kind === "unbound" ? "Привязать кабинет" : issues[0]?.kind === "stale" ? "Проверить загрузку" : "Обновить доступ"}</Link>
         <Link href="/tasks?new=1" className="btn-quiet min-h-[44px] px-3 py-1 text-small focus-visible:ring-2 focus-visible:ring-ink">Передать исполнителю</Link>
       </span>
     </div>

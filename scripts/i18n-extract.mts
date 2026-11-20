@@ -311,6 +311,10 @@ function nsOf(file: string): string {
   if (/autopilot/.test(r)) return "autopilot";
   if (/src\/(components\/approvals|components\/ui\/decision-card|lib\/approvals|lib\/decisions|app\/\(app\)\/decisions)/.test(r)) return "decisions";
   if (/src\/(components\/today|lib\/today|app\/\(app\)\/page)/.test(r)) return "today";
+  if (/src\/(components\/(inbox|crm)|app\/\(app\)\/(inbox|crm))\//.test(r)) return "clients";
+  if (/src\/(components\/orders|app\/\(app\)\/orders)\//.test(r)) return "orders";
+  if (/src\/(components\/tasks|app\/\(app\)\/tasks)\//.test(r)) return "tasks";
+  if (/src\/app\/\(app\)\/bookings\//.test(r)) return "bookings";
   return "common";
 }
 
@@ -318,7 +322,7 @@ const dictPath = (ns: string) => path.join(ROOT, "src/messages/ru", `${ns}.json`
 const dicts: Record<string, Record<string, string>> = {};
 const loadDict = (ns: string) => (dicts[ns] ??= fs.existsSync(dictPath(ns)) ? JSON.parse(fs.readFileSync(dictPath(ns), "utf8")) : {});
 const allKeys = new Map<string, string>(); // key → text, по всем словарям
-for (const ns of ["common", "nav", "shell", "today", "decisions", "autopilot", "bot"]) for (const [k, v] of Object.entries(loadDict(ns))) allKeys.set(k, v);
+for (const ns of ["common", "nav", "shell", "today", "decisions", "autopilot", "bot", "clients", "orders", "tasks", "bookings"]) for (const [k, v] of Object.entries(loadDict(ns))) allKeys.set(k, v);
 const byText = new Map<string, string>(); // ns|text → key (уже существующие)
 for (const [k, v] of allKeys) byText.set(`${k.split(".")[0]}|${v}`, k);
 

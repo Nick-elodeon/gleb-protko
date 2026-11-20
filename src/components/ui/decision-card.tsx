@@ -9,7 +9,7 @@ import { StatusBadge, type BadgeTone } from "./status-badge";
  * Карточка решения (SPEC §4.3). Типы модели живут в `src/lib/contracts.ts` (владелец П3); здесь только реэкспорт.
  */
 import { CARD_MAX_VERSION, type DecisionActionId, type DecisionCardModel, type DecisionPayload, type DecisionRisk, type ExecState } from "@/lib/contracts";
-import { t as tl } from "@/i18n";
+import { t as tl, intlLocale } from "@/i18n";
 export type { ExecState, DecisionRisk, DecisionType, DecisionActionId, DecisionPayload, DecisionCardModel } from "@/lib/contracts";
 export { EXEC_STATES } from "@/lib/contracts";
 
@@ -170,7 +170,7 @@ export function DecisionCard({ model: m, onAction, onRule, busy }: Props) {
             {!ext && m.externalHidden && <p className="text-small text-muted">{tl("decisions.decisionCard.voprosKlientaZhdetV")}</p>}
           </div>
         )}
-        {m.amountCents !== undefined && <p className="num text-h text-ink">{new Intl.NumberFormat("ru-RU", { style: "currency", currency: "EUR", maximumFractionDigits: m.amountCents % 100 ? 2 : 0 }).format(m.amountCents / 100)}</p>}
+        {m.amountCents !== undefined && <p className="num text-h text-ink">{new Intl.NumberFormat(intlLocale(), { style: "currency", currency: "EUR", maximumFractionDigits: m.amountCents % 100 ? 2 : 0 }).format(m.amountCents / 100)}</p>}
 
         {exec ? (
           <div role="status" className="rounded-lg bg-surface-sunken p-3">

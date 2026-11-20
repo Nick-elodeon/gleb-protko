@@ -14,7 +14,7 @@ import { consequence, levelWord, type Level } from "@/lib/autopilot/levels";
 import type { ProcessView } from "@/lib/autopilot/registry";
 import type { JournalRow } from "@/lib/autopilot/journal";
 import type { Lang, Preview, ProcessTexts } from "@/lib/autopilot/preview";
-import { t as tl } from "@/i18n";
+import { t as tl, intlLocale } from "@/i18n";
 
 export type JournalDTO = Omit<JournalRow, "at" | "undoUntil"> & { at: string; undoUntil: string | null };
 export type ContactOpt = { id: string; name: string; language: Lang };
@@ -22,7 +22,7 @@ type PauseDTO = { until: string | null; by: string | null; at: string } | null;
 
 const TONE: Record<string, StatusTone> = { succeeded: "done", failed: "problem", waiting: "waiting", skipped: "muted", cancelled: "muted", pending: "progress", running: "progress" };
 const LANGS: [Lang, string][] = [["ru", "RU"], ["lv", "LV"], ["en", "EN"]];
-const fmtAt = (iso: string) => new Date(iso).toLocaleString("ru-RU", { timeZone: "Europe/Riga", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const fmtAt = (iso: string) => new Date(iso).toLocaleString(intlLocale(), { timeZone: "Europe/Riga", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export function AutopilotBoard({ processes, journal, contacts, pause, canEdit, tab, summary }: {
   processes: ProcessView[]; journal: JournalDTO[]; contacts: ContactOpt[]; pause: PauseDTO; canEdit: boolean; tab: "processes" | "journal";

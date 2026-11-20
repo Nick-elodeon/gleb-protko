@@ -45,7 +45,7 @@ export function DecisionsQuick() {
           <Icon name="decide" className="h-4 w-4" /><span className="num text-sm font-semibold">{n ?? "…"}</span>
         </button>
       )}
-      <Sheet open={open} onClose={() => setOpen(false)} size="md" title={t("decisions.common.zhdutMenya")} meta={n != null ? t("decisions.quick.t", { n, n2: n === 1 ? t("decisions.quick.reshenie") : t("decisions.quick.resheniy") }) : undefined} expandHref="/decisions"
+      <Sheet open={open} onClose={() => setOpen(false)} size="md" title={t("decisions.common.zhdutMenya")} meta={n != null ? t("decisions.quick.t", { n }) : undefined} expandHref="/decisions"
         footer={<Link href="/decisions" onClick={() => setOpen(false)} className="btn-primary min-h-[44px] w-full">{t("decisions.quick.otkrytResheniya")}</Link>}>
         {items === null ? <EmptyState type="loading" bare rows={4} />
           : items.length === 0 ? <EmptyState type="done" bare title={t("decisions.common.vseResheno")} text={t("decisions.quick.novyhResheniyNet")} />

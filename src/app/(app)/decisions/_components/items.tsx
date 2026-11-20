@@ -7,7 +7,7 @@ import { api } from "@/lib/api-client";
 import { useToast } from "@/components/ui/toast";
 import { useSubmit } from "@/components/crm/use-submit";
 import { Icon } from "@/components/ui";
-import { t } from "@/i18n";
+import { t, intlLocale } from "@/i18n";
 
 export type RowItem = {
   id: string; kind: string; title: string; body?: string; at: string; href: string; actorName?: string | null;
@@ -20,7 +20,7 @@ const ago = (iso: string) => {
   if (m < 60) return t("decisions.items.minNazad", { m });
   const h = Math.round(m / 60);
   if (h < 24) return t("decisions.items.chNazad", { h });
-  return new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Riga", day: "numeric", month: "short" }).format(new Date(iso));
+  return new Intl.DateTimeFormat(intlLocale(), { timeZone: "Europe/Riga", day: "numeric", month: "short" }).format(new Date(iso));
 };
 
 function useAct() {

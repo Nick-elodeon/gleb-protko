@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useSyncExternalStore } from "react";
-import { t as tl } from "@/i18n";
+import { t as tl, intlLocale } from "@/i18n";
 
 /**
  * Состояние «Стоп всё» для шапки и полосы под ней. Контракт П6: `GET /api/stop` → `{ ok, state }`, `POST /api/stop { action: "stop" }` → `{ state }`.
@@ -44,6 +44,6 @@ export function useStop(): StopLite | null {
 /** «Всё остановлено с 14:02 (Глеб)»; null, если стоп не включён. Тот же текст, что у `stopStripText` из `lib/stop`. */
 export function stopText(st: StopLite | null, tz = "Europe/Riga"): string | null {
   if (!st?.active || !st.since) return null;
-  const t = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(new Date(st.since));
+  const t = new Intl.DateTimeFormat(intlLocale(), { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(new Date(st.since));
   return tl("shell.stopStore.vseOstanovlenoS", { t, by: st.by ? ` (${st.by.name})` : "" });
 }

@@ -8,7 +8,7 @@ import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { InfoTip } from "@/components/ui/info-tip";
 import { SOURCE_WORD, type JournalSource } from "@/lib/autopilot/journal-source";
 import type { ExecState } from "@/lib/contracts";
-import { t } from "@/i18n";
+import { t, intlLocale } from "@/i18n";
 
 export type UnionDTO = {
   id: string; at: string; source: JournalSource; actor: string | null; title: string;
@@ -19,7 +19,7 @@ export type UnionDTO = {
 const EXEC_TONE: Record<ExecState, BadgeTone> = {
   undo_window: "warn", scheduled: "warn", needs_manual: "warn", done: "good", done_irreversible: "good", failed: "bad", cancelled: "muted", rejected: "muted", expired: "muted", stale: "muted",
 };
-const fmtAt = (iso: string) => new Date(iso).toLocaleString("ru-RU", { timeZone: "Europe/Riga", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const fmtAt = (iso: string) => new Date(iso).toLocaleString(intlLocale(), { timeZone: "Europe/Riga", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** «Отменить» в окне уровня 4: сообщение не уйдёт, текст останется в «Отправить вручную». */
 function UndoButton({ undo }: { undo: NonNullable<UnionDTO["undo"]> }) {

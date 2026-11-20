@@ -3,7 +3,7 @@
  * Тест рисует экранные части с фиксированными данными и сверяет с файлом `__golden__/i18n-ru.txt`, снятым ДО выноса строк.
  * Файл правится только осознанно: изменился текст на экране — это изменение интерфейса, а не рефакторинг.
  */
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh: () => {}, replace: () => {} }), usePathname: () => "/", useSearchParams: () => new URLSearchParams() }));
@@ -37,6 +37,7 @@ import type { DecisionCardModel } from "@/lib/contracts";
 import type { FeedCard } from "@/lib/decisions/today-feed";
 import type { OwnerLine as OwnerLineData, Num } from "@/lib/numbers";
 import { readFileSync, writeFileSync } from "node:fs";
+import { withLocale } from "@/i18n/server";
 
 const NOW = new Date("2026-11-20T08:00:00Z");
 const per = { from: "2026-11-01", to: "2026-11-20", label: "1–20 ноября" };
@@ -136,11 +137,26 @@ function dump(): string {
 }
 
 describe("ru-экраны не изменились после выноса строк", () => {
+  // карточка считает «осталось N ч» от Date.now: часы фиксируем, иначе снимок плывёт со временем
+  beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-11-20T20:00:00Z")); });
+  afterAll(() => { vi.useRealTimers(); });
   it("снимок всех частей совпадает с золотым файлом", () => {
     const got = dump();
     const file = new URL("./__golden__/i18n-ru.txt", import.meta.url);
     if (process.env.UPDATE_GOLDEN === "1") writeFileSync(file, got);
     const want = readFileSync(file, "utf8");
     expect(got).toBe(want);
+  });
+
+  it("в lv те же экраны рисуются целиком: есть латышский текст там, где перевод есть, ключи наружу не торчат, пустых мест нет", () => {
+    const lv = withLocale("lv", dump);
+    expect(lv).toContain("Apstiprināt drošos (2)");
+    expect(lv).toContain("Gaida jūs");
+    expect(lv).toContain("Šodien");
+    expect(lv).not.toMatch(/(?<![\w/.-])(today|decisions|common|nav|shell|autopilot)\.[a-zA-Z]+\.[a-zA-Z0-9]{3,}(?![\w-])/);
+    expect(lv).not.toContain(">undefined<");
+    // «ИИ» в меню — «MI» (глоссарий), а там, где перевода ещё нет, остаётся русский текст (фолбэк), а не пустота
+    expect(lv).toContain("Ko izdarīja MI");
+    expect(lv.length).toBeGreaterThan(300_000);
   });
 });

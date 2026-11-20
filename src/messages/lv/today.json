@@ -1,1 +1,7 @@
-{}
+{
+  "today.ownerView.pokazatel": "Rādītājs",
+  "today.ownerView.polucheno": "Saņemts",
+  "today.ownerView.zhdutOtveta": "Gaida atbildi",
+  "today.todayFeed.odobritBezopasnye": "Apstiprināt drošos ({length})",
+  "today.todayFeed.zhdetVas": "Gaida jūs"
+}

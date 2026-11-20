@@ -18,7 +18,7 @@ import { listLessons, lessonsWired } from "@/lib/ai/loop/lessons";
 import { aiAutonomyOn } from "@/lib/ai/loop/flags";
 import { agentBudgets } from "@/lib/ai/loop/budget";
 import { AutopilotBoard, type ContactOpt, type JournalDTO } from "@/components/autopilot/board";
-import { t as tl } from "@/i18n";
+import { t as tl, intlLocale } from "@/i18n";
 import { initLocale } from "@/i18n/server";
 
 export const dynamic = "force-dynamic";
@@ -47,7 +47,7 @@ export default async function Autopilot({ searchParams }: { searchParams: Promis
   );
 }
 
-const eur = (cents: number) => `${(cents / 100).toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+const eur = (cents: number) => `${(cents / 100).toLocaleString(intlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 const AI_STATE_TEXT: Record<string, string> = {
   get ok() { return tl("autopilot.autopilot.iiRabotaet"); }, get warn() { return tl("autopilot.autopilot.limitIiPochtiIscherpan"); }, get paused() { return tl("autopilot.autopilot.iiNaPauze"); }, get exhausted() { return tl("autopilot.autopilot.limitIiIscherpanRabotayut"); },
   get not_connected() { return tl("autopilot.autopilot.iiNePodklyuchen"); }, get stopped() { return tl("autopilot.autopilot.vseOstanovlenoKnopkoyStop"); },
@@ -107,7 +107,7 @@ function usedBy(l: { area: string; agentKeys: string[] }): string[] {
 }
 
 function limitLines(l: AutonomyLimits): { label: string; value: string }[] {
-  const e = (c: number) => `${Math.round(c / 100).toLocaleString("ru-RU")} €`;
+  const e = (c: number) => `${Math.round(c / 100).toLocaleString(intlLocale())} €`;
   return [
     { label: tl("autopilot.autopilot.soobscheniyaKlientam"), value: tl("autopilot.autopilot.samTolkoPoShablonam", { fromHour: l.messages.fromHour, toHour: l.messages.toHour, perClientPerDay: l.messages.perClientPerDay, undoMinutes: l.messages.undoMinutes }) },
     { label: tl("autopilot.autopilot.publikacii"), value: l.posts.slotsFromApprovedPlan ? tl("autopilot.autopilot.samVSlotyUtverzhdennogo", { perDay: l.posts.perDay }) : tl("autopilot.autopilot.tolkoCherezVasheDa") },

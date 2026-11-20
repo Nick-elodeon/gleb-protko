@@ -1,5 +1,5 @@
 /** Small pure helpers of the approval screens (safe for server and client). */
-import { t } from "@/i18n";
+import { t, intlLocale } from "@/i18n";
 const TZ = "Europe/Riga";
 
 export const RISK_WORD = { get low() { return t("decisions.format.nizkiy"); }, get medium() { return t("decisions.format.sredniy"); }, get high() { return t("decisions.format.vysokiy"); } } as const;
@@ -20,9 +20,9 @@ export function leftLabel(expiresAt: string | null, now = Date.now()): string | 
 }
 
 export const fmtWhen = (iso: string | null) =>
-  iso ? new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)) : "";
+  iso ? new Intl.DateTimeFormat(intlLocale(), { timeZone: TZ, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)) : "";
 
-export const eur = (cents: number | null) => (cents == null ? "" : `${(cents / 100).toLocaleString("ru-RU", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })} €`);
+export const eur = (cents: number | null) => (cents == null ? "" : `${(cents / 100).toLocaleString(intlLocale(), { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })} €`);
 
 const VIA = { get web() { return t("decisions.format.vBrauzere"); }, get batch() { return t("decisions.format.paketom"); }, get telegram() { return t("decisions.format.vTelegram"); }, get delegate() { return t("decisions.format.poDelegirovaniyu"); }, get system() { return t("decisions.format.avtomaticheski"); } } as const;
 export const viaWord = (v: string | null) => (v ? VIA[v as keyof typeof VIA] ?? v : "");

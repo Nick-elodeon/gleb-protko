@@ -5,7 +5,7 @@
  */
 import type { ExecState } from "@/lib/contracts";
 import type { ApprovalStatus } from "@/lib/db/schema";
-import { t } from "@/i18n";
+import { t, intlLocale } from "@/i18n";
 
 export type ExecInput = {
   kind: string;
@@ -45,11 +45,11 @@ export type ExecView = {
 };
 
 const TZ = "Europe/Riga";
-const hm = (d: Date) => new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(d);
+const hm = (d: Date) => new Intl.DateTimeFormat(intlLocale(), { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(d);
 const dayHm = (d: Date, now: Date) => {
   const day = (x: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: TZ }).format(x);
   if (day(d) === day(now)) return hm(d);
-  return `${new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, day: "numeric", month: "long" }).format(d)} ${hm(d)}`;
+  return `${new Intl.DateTimeFormat(intlLocale(), { timeZone: TZ, day: "numeric", month: "long" }).format(d)} ${hm(d)}`;
 };
 const minus1 = (d: Date) => new Date(d.getTime() - 60_000);
 /** «9:41» до конца окна. */

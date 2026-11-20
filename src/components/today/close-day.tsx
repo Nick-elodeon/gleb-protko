@@ -6,7 +6,7 @@ import clsx from "clsx";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/components/ui/toast";
 import { useSubmit } from "@/components/crm/use-submit";
-import { t as tl } from "@/i18n";
+import { t as tl, intlLocale } from "@/i18n";
 
 export type PlanDTO = {
   day: string; business: "polar" | "homestory"; alreadyClosed: { taskId: string } | null;
@@ -18,7 +18,7 @@ export type PlanDTO = {
   hs: { stageNoMessage: { orderId: string; number: number; name: string; stage: string }[]; draftQuotes: { id: string; number: string }[]; installNoPhoto: { taskId: string; title: string }[] };
 };
 const eur = (c: number) => `${(c / 100).toFixed(2).replace(".", ",")} €`;
-const hm = (iso: string) => new Date(iso).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Riga" });
+const hm = (iso: string) => new Date(iso).toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Riga" });
 
 function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return <section className="card p-4"><h2 className="mb-3 flex items-center gap-2 text-base font-semibold"><span className="grid h-6 w-6 place-items-center rounded-full bg-primary/10 text-xs text-primary">{n}</span>{title}</h2>{children}</section>;

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import clsx from "clsx";
 import { stopText, useStop, type StopLite } from "./stop-store";
-import { t } from "@/i18n";
+import { t, intlLocale } from "@/i18n";
 
 /** Что нужно шапке от состояния ИИ. Собирается на сервере (`load.ts`) из `aiStatus()`; когда П5 даст `getAiStatus()`, меняется только загрузчик. */
 export type AiStatusModel = {
@@ -18,7 +18,7 @@ export type AiStatusView = { tone: AiTone; glyph: "●" | "■" | "○"; text: s
 
 const eur = (cents: number, whole = false) => {
   const v = cents / 100;
-  return `${v.toLocaleString("ru-RU", { minimumFractionDigits: whole && Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })} €`;
+  return `${v.toLocaleString(intlLocale(), { minimumFractionDigits: whole && Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })} €`;
 };
 export const AI_HREF = "/autopilot/ai";
 

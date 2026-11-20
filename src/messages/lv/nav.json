@@ -1,1 +1,25 @@
-{}
+{
+  "nav.common.chtoPoprobovat": "Ko izmēģināt",
+  "nav.common.nastroyki": "Iestatījumi",
+  "nav.common.segodnya": "Šodien",
+  "nav.common.zapisi": "Pieraksti",
+  "nav.navConfig.chemuNauchilsya": "Ko iemācījās",
+  "nav.navConfig.itog": "Kopsavilkums",
+  "nav.navConfig.itogMesyaca": "Mēneša kopsavilkums",
+  "nav.navConfig.materialy": "Materiāli",
+  "nav.navConfig.obyavleniya": "Sludinājumi",
+  "nav.navConfig.opublikovano": "Publicēts",
+  "nav.navConfig.otzyvy": "Atsauksmes",
+  "nav.navConfig.plan": "Plāns",
+  "nav.navConfig.platezhiIDolgi": "Maksājumi un parādi",
+  "nav.navConfig.rashodIi": "MI izmaksas",
+  "nav.navConfig.rashody": "Izdevumi",
+  "nav.navConfig.rassylki": "Ziņu izsūtīšana",
+  "nav.navConfig.scheta": "Rēķini",
+  "nav.navConfig.vseKlienty": "Visi klienti",
+  "nav.navConfig.vseRazdely": "Visas sadaļas",
+  "nav.navConfig.zakazyISdelki": "Pasūtījumi un darījumi",
+  "nav.navConfig.zakazyISdelkiHomestory": "Pasūtījumi un darījumi · HomeStory",
+  "nav.navConfig.zapisiPolar2": "Pieraksti · Polar",
+  "nav.navConfig.zayavkiIPerepiska": "Pieteikumi un sarakste"
+}

@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { t } from "@/i18n";
+import { t, intlLocale } from "@/i18n";
 
 /** Подключение, у которого что-то не так. Собирается на сервере (`load.ts`) по существующим статусам. */
 export type IntegrationIssue = { key: string; name: string; kind: "broken" | "expired" | "stale" | "unbound"; /** ISO, с какого момента не работает (если известно) */ since: string | null };
 
 const KIND_TEXT: Record<IntegrationIssue["kind"], string> = { get broken() { return t("shell.integrationBanner.podklyuchenieSlomano"); }, get expired() { return t("shell.integrationBanner.dostupIstek"); }, get stale() { return t("shell.integrationBanner.dannyeNeObnovlyayutsya"); }, get unbound() { return t("shell.integrationBanner.kabinetNePrivyazanK"); } };
-const dm = (iso: string, tz = "Europe/Riga") => new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "numeric", timeZone: tz }).format(new Date(iso));
+const dm = (iso: string, tz = "Europe/Riga") => new Intl.DateTimeFormat(intlLocale(), { day: "numeric", month: "numeric", timeZone: tz }).format(new Date(iso));
 
 /** Текст плашки: «⚠ Meta: данные не обновляются с 18.11. Числа рекламы ниже могут быть устаревшими.» */
 export function bannerText(issues: IntegrationIssue[]): string {

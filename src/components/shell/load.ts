@@ -1,18 +1,17 @@
 import { and, eq, isNull, or } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
-import { aiStatus } from "@/lib/ai/config";
+import { getAiStatus } from "@/lib/ai/status";
 import type { AiStatusModel } from "./ai-status";
 import { issuesFrom } from "./issues";
 import type { IntegrationIssue } from "./integration-banner";
 
 /**
- * Данные для шапки. ИИ-статус: обёртка над `aiStatus()` из `lib/ai/config`; когда П5 даст `getAiStatus()` (лимит, пауза, исчерпание),
- * заменится одна строка. Ошибка загрузки не должна ронять весь экран: возвращаем «неизвестно» (null), шапка тогда без статуса.
+ * Данные для шапки. ИИ-статус: `getAiStatus()` (П5, `lib/ai/status`). Ошибка загрузки не должна ронять весь экран: возвращаем «неизвестно» (null), шапка тогда без статуса.
  */
 export async function loadAiStatusModel(): Promise<AiStatusModel | null> {
   try {
-    const s = await aiStatus();
-    return { connected: s.connected, paused: s.paused, monthlyCents: s.monthlyCents, spentMonthCents: s.spentMonthCents, usedPercent: s.usedPercent, alertPercent: s.alertPercent };
+    const s = await getAiStatus();
+    return { connected: s.connected, paused: s.paused, monthlyCents: s.limitCents, spentMonthCents: s.spentCents, usedPercent: s.usedPercent, alertPercent: s.alertPercent };
   } catch { return null; }
 }
 

@@ -21,6 +21,7 @@ import { aiAutonomyOn, aiLoopOn } from "@/lib/ai/loop/flags";
 import { FN_TITLE } from "@/lib/ai/loop/shadow";
 import { requestApproval } from "@/lib/approvals/service";
 import { kindLabel } from "@/lib/approvals/kind-text";
+import { t as tl, normalizeLocale, type Locale } from "@/i18n";
 
 export const STREAK = 10;
 /** Эти функции под «Решать без меня» не выносятся никогда. */
@@ -64,6 +65,12 @@ export async function levelAllowed(fn: string, business: Business | null): Promi
   // Уровень 4 ставим только там, где его читает исполнитель.
   if (!FN_SPECS[fn]?.selfDo) return { ok: false, reason: "ИИ пока не умеет делать это сам: будет спрашивать вас." };
   if (!(await aiLoopOn())) return { ok: false, reason: "ИИ-контур выключен: самостоятельных действий нет." };
+  // Автопауза рекламы: только там, где есть реальный исполнитель (право ads_management, ads.actions, потолки, читающий уровень код).
+  if (fn === "ads.pause") {
+    if (!business) return { ok: false, reason: tl("autopilot.adsBacktest.reasonNeedBusiness") };
+    const ex = await (await import("@/lib/ads/backtest/readiness")).adsPauseExecutor(business);
+    if (!ex.ok) return { ok: false, reason: tl("autopilot.adsBacktest.reasonNoExecutor") };
+  }
   if ((await currentLevel(fn, business)) >= 4) return { ok: false, reason: "ИИ уже делает это сам." };
   if (spec.effect === "external_reversible" && !(await aiAutonomyOn())) return { ok: false, reason: "Самостоятельные действия наружу сейчас выключены." };
   const limits = await getAutonomyLimits();
@@ -90,7 +97,7 @@ async function recentlyDeclined(fn: string, business: Business | null, now: Date
 }
 
 /** Записать карточку «Разрешить ИИ … без вашего Да?». Повтор с тем же ключом возвращает ту же карточку. */
-async function createCard(fn: string, business: Business | null, key: string, why: string, n: number): Promise<{ id: string; created: boolean }> {
+async function createCard(fn: string, business: Business | null, key: string, why: string, n: number, o: { title?: string; checks?: { label: string; ok: boolean }[] } = {}): Promise<{ id: string; created: boolean }> {
   const name = titleOf(fn);
   const spec = fnSpec(fn);
   const limits = await getAutonomyLimits();
@@ -99,14 +106,46 @@ async function createCard(fn: string, business: Business | null, key: string, wh
   if (existing) return { id: existing.id, created: false };
   const from = await currentLevel(fn, business);
   const r = await withTx((tx) => requestApproval(tx, {
-    kind: "rule.level_change", entity: null, business, title: short(`Разрешить ИИ «${name}» без вашего Да?`, 90),
+    kind: "rule.level_change", entity: null, business, title: short(o.title ?? `Разрешить ИИ «${name}» без вашего Да?`, 90),
     summary: `${why} Если разрешить, ИИ будет делать это сам и записывать каждое действие в журнал.${outward ? ` Отменить можно в течение ${limits.messages.undoMinutes} мин.` : ""}`,
     payload: { fn, business, fromLevel: from, toLevel: 4, name }, preview: { process: name, from: "спрашивать вас", to: "делать самому" },
     why, risk: "medium", reversible: true, requestedBy: null, assigneeRole: "owner", dedupeKey: key,
-    checks: [{ label: n >= STREAK ? `${n} «Да» подряд без правок` : "Вы сами попросили это", ok: true }, ...(outward ? [{ label: "Действия наружу разрешены: режим «Смело»", ok: true }] : [])],
+    checks: [...(o.checks ?? [{ label: n >= STREAK ? `${n} «Да» подряд без правок` : "Вы сами попросили это", ok: true }]), ...(outward ? [{ label: "Действия наружу разрешены: режим «Смело»", ok: true }] : [])],
   }));
   await deliverMany(r.notificationIds).catch(() => undefined);
   return { id: r.id, created: true };
+}
+
+/** Язык владельца для текстов карточки, созданной воркером. */
+async function ownerLocale(): Promise<Locale> {
+  const [o] = await db().select({ l: schema.users.locale }).from(schema.users).where(eq(schema.users.role, "owner")).limit(1);
+  return normalizeLocale(o?.l);
+}
+
+/**
+ * Карточка «Пусть ИИ сам ставит на паузу убыточное?» по критериям §7.4 (тень + backtest). Зовёт `adsPauseLevelCheck`,
+ * только когда критерии выполнены И исполнитель есть; `levelAllowed` проверяет это ещё раз (и режим «Смело», и `ai.autonomy`).
+ * Одна карточка на бизнес в сутки; «Нет» молчит 30 дней. Возвращает id новой карточки или null.
+ */
+export async function requestAdsPauseLevelCard(business: Business, c: { days: number; n: number; precision: number | null; worseRate: number | null }, now = new Date()): Promise<string | null> {
+  const fn = "ads.pause";
+  if (!(await levelAllowed(fn, business)).ok) return null;
+  if (await openCard(fn, business) || await recentlyDeclined(fn, business, now)) return null;
+  const { withLocale } = await import("@/i18n/server");
+  const pct = (x: number | null) => (x === null ? "—" : String(Math.round(x * 100)));
+  const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Riga" }).format(now);
+  // текст карточки — на языке владельца (воркер пишет её вне запроса)
+  const text = withLocale(await ownerLocale(), () => ({
+    title: tl("autopilot.adsBacktest.cardTitle"),
+    why: tl("autopilot.adsBacktest.cardWhy", { n: c.n, days: c.days, precision: pct(c.precision), worse: pct(c.worseRate) }),
+    checks: [
+      { label: tl("autopilot.adsBacktest.cardCheckCases", { n: c.n }), ok: true },
+      { label: tl("autopilot.adsBacktest.cardCheckRight", { precision: pct(c.precision) }), ok: true },
+      { label: tl("autopilot.adsBacktest.cardCheckCaps"), ok: true },
+    ],
+  }));
+  const r = await createCard(fn, business, `level:${fn}:${business}:crit:${day}`, text.why, 0, { title: text.title, checks: text.checks });
+  return r.created ? r.id : null;
 }
 
 /** После 10 «Да» подряд: положить карточку. Возвращает id карточки или null (рано, нельзя или уже спрашивали). */

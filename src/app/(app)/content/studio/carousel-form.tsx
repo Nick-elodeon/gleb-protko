@@ -89,7 +89,7 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
         <textarea id="car-request" value={request} onChange={(e) => setRequest(e.target.value)} rows={5} className="input resize-y"
           placeholder="Опишите задачу своими словами. Ссылки на товары можно вставить сюда же — система откроет их и возьмёт только то, что нашла на странице." />
         <div className="mt-1.5 flex flex-wrap gap-1.5">
-          {voice && <button type="button" onClick={toggleVoice} className={clsx("chip border px-2 py-1 text-xs", rec ? "border-bad bg-bad/10 text-bad" : "border-line bg-white")}>{rec ? "■ Остановить запись" : "🎤 Надиктовать"}</button>}
+          {voice && <button type="button" onClick={toggleVoice} className={clsx("chip border px-2 py-1 text-xs", rec ? "border-bad bg-bad/10 text-bad-text" : "border-line bg-white")}>{rec ? "■ Остановить запись" : "🎤 Надиктовать"}</button>}
           {HINTS.map((h) => <button key={h} type="button" onClick={() => setRequest((r) => (r ? `${r.trim()}\n${h}.` : `${h}.`))} className="chip border border-line bg-white px-2 py-1 text-xs text-ink-2 hover:bg-stone-2">+ {h}</button>)}
         </div>
       </div>
@@ -106,8 +106,8 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
               return (
                 <li key={u} className="text-xs">
                   <div className="truncate font-semibold text-ink-2">{u}</div>
-                  {r?.ok && <div className="text-ok">Нашли: {r.evidence?.title ?? "товар"}{r.evidence?.offers[0]?.price ? ` · ${r.evidence.offers[0].price} ${r.evidence.offers[0].currency ?? ""}` : ""}{r.evidence?.images.length ? ` · фото: ${r.evidence.images.length}` : ""}{r.reused ? " · из кэша" : ""}</div>}
-                  {r && !r.ok && <div className="text-bad" role="alert">{r.error}</div>}
+                  {r?.ok && <div className="text-ok-text">Нашли: {r.evidence?.title ?? "товар"}{r.evidence?.offers[0]?.price ? ` · ${r.evidence.offers[0].price} ${r.evidence.offers[0].currency ?? ""}` : ""}{r.evidence?.images.length ? ` · фото: ${r.evidence.images.length}` : ""}{r.reused ? " · из кэша" : ""}</div>}
+                  {r && !r.ok && <div className="text-bad-text" role="alert">{r.error}</div>}
                   {!r && <div className="text-muted">Ещё не проверена. Без проверки карусель не сможет взять данные со страницы.</div>}
                 </li>
               );
@@ -122,7 +122,7 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
       {!aiReady && <NotConnected what="Claude" manualAction="кнопка «Собрать» создаст задачу: слайды вы заполните сами по форме, картинки и проверки сделает система." />}
       {aiReady && !geminiReady && <p className="rounded-lg bg-stone-2 px-3 py-2 text-xs text-ink-2">Генерация картинок выключена (нет ключа Gemini): слайды будут типографикой и фото товара со страницы. Своё фото можно поставить на слайд после сборки.</p>}
       {est && aiReady && <p className="text-xs text-muted" data-testid="estimate">Оценка: до <b className="text-ink">{(est.totalCents / 100).toFixed(2)} €</b> (текст {(est.textCents / 100).toFixed(2)} €{est.images ? `, картинки до ${est.images}` : ""}). Точная сумма появится на карточке после сборки.</p>}
-      {error && <p role="alert" className="text-sm font-semibold text-bad">{error}</p>}
+      {error && <p role="alert" className="text-sm font-semibold text-bad-text">{error}</p>}
       <div className="flex flex-col gap-2 sm:flex-row">
         <button disabled={busy || (!request.trim() && !ideaId)} onClick={() => create(!aiReady)} className="btn-primary flex-1">{busy ? "Создаю…" : aiReady ? "Собрать карусель" : "Создать задачу «собрать вручную»"}</button>
         {aiReady && <button disabled={busy || (!request.trim() && !ideaId)} onClick={() => create(true)} className="btn-ghost">Собрать вручную</button>}

@@ -118,11 +118,11 @@ export function PlanBoard({ initialIdeas, businesses, today, aiReady, canWrite, 
 
       {building && (
         <div className="card flex items-center gap-3 p-3 text-sm" role="status">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-info" />
+          <span className="h-2 w-2 animate-pulse rounded-full bg-ink-2" />
           Собираем неделю: {businessesInRun.map((b) => BIZ_NAME[b]).join(", ")}. Можно уйти со страницы — результат появится здесь и в «Решениях».
         </div>
       )}
-      {run?.run.status === "failed" && <div className="card border-bad/40 p-3 text-sm text-bad" role="alert">{run.run.error ?? "Не удалось собрать план."} <button className="btn-quiet" onClick={() => setBuildOpen(true)}>Повторить</button></div>}
+      {run?.run.status === "failed" && <div className="card border-bad/40 p-3 text-sm text-bad-text" role="alert">{run.run.error ?? "Не удалось собрать план."} <button className="btn-quiet" onClick={() => setBuildOpen(true)}>Повторить</button></div>}
       {waiting && run && (
         <div className="card space-y-3 border-primary/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -175,7 +175,7 @@ export function PlanBoard({ initialIdeas, businesses, today, aiReady, canWrite, 
           <ul className="mt-2 space-y-1">
             {dropped.map((d) => (
               <li key={d.id} className="flex items-center justify-between gap-2 text-sm"><span className="truncate text-muted">{d.title}</span>
-                {canWrite && <span className="flex shrink-0 gap-1"><button className="btn-quiet" onClick={() => act("restore", { action: "restore", id: d.id }, "Идея вернулась")}>Вернуть</button>{!d.postId && <button className="btn-quiet text-bad" onClick={() => setConfirmDel(d)}>Удалить</button>}</span>}
+                {canWrite && <span className="flex shrink-0 gap-1"><button className="btn-quiet" onClick={() => act("restore", { action: "restore", id: d.id }, "Идея вернулась")}>Вернуть</button>{!d.postId && <button className="btn-quiet text-bad-text" onClick={() => setConfirmDel(d)}>Удалить</button>}</span>}
               </li>
             ))}
           </ul>
@@ -198,7 +198,7 @@ function IdeaCard({ it, onOpen, draggable, wide }: { it: IdeaView; onOpen: () =>
       className={clsx("w-full rounded-lg border px-2 py-1.5 text-left text-xs hover:border-primary", it.status === "new" ? "border-dashed border-line bg-stone-2/60" : "border-line bg-white", wide && "text-sm")}>
       <span className="flex flex-wrap items-center gap-x-1.5 text-muted"><span className="num font-bold">{it.time ?? ""}</span><span>{FORMAT_LABEL[it.format]}</span>{it.business && <span className="ml-auto">{BIZ_NAME[it.business]}</span>}</span>
       <span className="mt-0.5 block font-semibold leading-snug text-ink">{it.title}</span>
-      <span className="mt-1 flex flex-wrap items-center gap-1"><StatusPill tone={TONE[it.status] ?? "neutral"}>{IDEA_STATUS_LABEL[it.status]}</StatusPill>{it.postId && <span className="text-info">черновик</span>}</span>
+      <span className="mt-1 flex flex-wrap items-center gap-1"><StatusPill tone={TONE[it.status] ?? "neutral"}>{IDEA_STATUS_LABEL[it.status]}</StatusPill>{it.postId && <span className="text-ink-2">черновик</span>}</span>
     </button>
   );
 }
@@ -264,7 +264,7 @@ function IdeaDialog({ it, canWrite, busy, onClose, onAct }: { it: IdeaView; canW
       </> : <button className="btn-quiet min-h-[44px]" onClick={onClose}>Закрыть</button>}>
       <div className="space-y-3 text-sm">
         <label className="block"><span className="mb-1 block font-semibold">Тема</span><input className="input" value={title} maxLength={200} disabled={!canWrite || used} onChange={(e) => setTitle(e.target.value)} /></label>
-        <label className="block"><span className="mb-1 block font-semibold">Заход (первая фраза)</span><textarea className="input min-h-20" value={hook} maxLength={600} disabled={!canWrite || used} onChange={(e) => setHook(e.target.value)} /></label>
+        <label className="block"><span className="mb-1 block font-semibold">Первая фраза</span><textarea className="input min-h-20" value={hook} maxLength={600} disabled={!canWrite || used} onChange={(e) => setHook(e.target.value)} /></label>
         <label className="block"><span className="mb-1 block font-semibold">День</span><input type="date" className="input" value={date} disabled={!canWrite || used} onChange={(e) => setDate(e.target.value)} /></label>
         {it.reason && <p className="text-xs text-muted">Почему: {it.reason}</p>}
         {canWrite && (

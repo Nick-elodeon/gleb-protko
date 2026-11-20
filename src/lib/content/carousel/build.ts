@@ -15,6 +15,7 @@ import { assessVersion, type PostQuality } from "./checks";
 import type { SlideLayout } from "@/lib/content-core/carousel-layout";
 import { patchCopyIntoLayout, applyTitleScale } from "@/lib/content/editor/custom-layout";
 import { withPhotoBackground } from "@/lib/content-core/carousel-layout";
+import { photoFill } from "./photo-fill";
 
 export type BuildInput = {
   postId: string; composition: CarouselComposition; caption: string; source: "ai" | "edit" | "manual" | "revert";
@@ -171,8 +172,11 @@ export async function buildVersion(i: BuildInput): Promise<{ version: number; qu
 }
 
 setCommitter(async (out: ComposerOutput, o) => {
+  const composition = toComposition(out);
+  // «Пост из фото» (origin `photo`): the person's own photos are the backgrounds of the first slides.
+  const fill = o.instruction ? null : await photoFill(o.postId, composition);
   await buildVersion({
-    postId: o.postId, composition: toComposition(out), caption: out.caption, source: o.source === "ai" ? "ai" : "manual",
-    instruction: o.instruction, aiRunId: o.aiRunId, actorId: o.actorId,
+    postId: o.postId, composition: fill?.composition ?? composition, caption: out.caption, source: o.source === "ai" ? "ai" : "manual",
+    instruction: o.instruction, aiRunId: o.aiRunId, actorId: o.actorId, ...(fill ? { forced: fill.forced } : {}),
   });
 });

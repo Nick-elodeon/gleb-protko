@@ -87,7 +87,7 @@ export function TrendsView({ businesses, canWrite, canLab }: { businesses: Biz[]
 
       {d && (tab === "general" || tab === "niche") && (
         <>
-          {sources.length > 0 && <div className="flex flex-wrap gap-1.5 text-xs">{sources.map((s, i) => <span key={i} className={clsx("chip border", s.state === "on" ? "border-ok/30 text-ok" : s.state === "error" ? "border-bad/30 text-bad" : "border-line text-muted")} title={s.reasonText}>{s.label}: {s.state === "on" ? `${s.items}` : s.state === "error" ? "не ответил" : "выключен"}</span>)}</div>}
+          {sources.length > 0 && <div className="flex flex-wrap gap-1.5 text-xs">{sources.map((s, i) => <span key={i} className={clsx("chip border", s.state === "on" ? "border-ok/30 text-ok-text" : s.state === "error" ? "border-bad/30 text-bad-text" : "border-line text-muted")} title={s.reasonText}>{s.label}: {s.state === "on" ? `${s.items}` : s.state === "error" ? "не ответил" : "выключен"}</span>)}</div>}
           {(d.cards as Card[]).length ? (
             <ul className="grid gap-3 md:grid-cols-2">
               {(d.cards as Card[]).map((c) => (
@@ -112,7 +112,7 @@ export function TrendsView({ businesses, canWrite, canLab }: { businesses: Biz[]
               <li key={o.id} className="card space-y-1 p-3 text-sm">
                 <p className="flex items-baseline justify-between gap-2"><span className="font-semibold">{o.name}</span><span className="num text-xs text-muted">{dm.format(new Date(`${o.date}T12:00:00Z`))} · через {o.daysLeft} дн.</span></p>
                 <p className="text-muted">{o.starter}</p>
-                {o.prepare && <p className="text-xs text-warn">Пора готовиться</p>}
+                {o.prepare && <p className="text-xs text-warn-text">Пора готовиться</p>}
                 <Actions r={o.custom && o.cardId ? { type: "card", id: o.cardId } : { type: "occasion", id: o.id }} date={o.date} />
               </li>
             ))}
@@ -135,7 +135,7 @@ export function TrendsView({ businesses, canWrite, canLab }: { businesses: Biz[]
       {d && tab === "video" && (
         <>
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            {sources.map((s, i) => <span key={i} className={clsx("chip border", s.state === "on" ? "border-ok/30 text-ok" : "border-line text-muted")} title={s.reasonText}>{s.label}: {s.state === "on" ? s.items : "выключен"}</span>)}
+            {sources.map((s, i) => <span key={i} className={clsx("chip border", s.state === "on" ? "border-ok/30 text-ok-text" : "border-line text-muted")} title={s.reasonText}>{s.label}: {s.state === "on" ? s.items : "выключен"}</span>)}
             {sources.filter((s) => s.state !== "on" && s.reasonText).map((s, i) => <span key={`r${i}`} className="text-muted">{s.label}: {s.reasonText}</span>)}
             {canWrite && <button className="btn-primary ml-auto px-3" onClick={() => setLinkOpen(true)}>Добавить ссылки на ролики</button>}
           </div>
@@ -147,7 +147,7 @@ export function TrendsView({ businesses, canWrite, canLab }: { businesses: Biz[]
           {(d.links as Link[]).length > 0 && <section className="space-y-2"><h2 className="h2">Ваши ссылки</h2><ul className="grid gap-2 md:grid-cols-2">{(d.links as Link[]).map((v) => (
             <li key={v.id} className="card space-y-1 p-3 text-sm"><p className="font-semibold leading-snug">{v.title}</p><p className="text-xs text-muted"><a className="underline" href={v.url} target="_blank" rel="noopener noreferrer">{host(v.url)}</a>{v.channel ? ` · ${v.channel}` : ""}</p>
               <Actions r={{ type: "viral", id: v.id }} />{canWrite && <button className="btn-quiet text-xs" onClick={async () => { if (await post({ action: "removeVideo", id: v.id })) await load(); }}>Убрать</button>}</li>))}</ul></section>}
-          {!(d.videos as Video[]).length && !(d.links as Link[]).length && <EmptyState type="first" title="Роликов пока нет" text="Автосбор включится, когда появятся ключ YouTube и каналы Telegram. Пока вставьте ссылки на ролики, которые вам понравились: мы возьмём название и подскажем, как повторить идею." />}
+          {!(d.videos as Video[]).length && !(d.links as Link[]).length && <EmptyState type="first" title="Роликов пока нет" text="Вставьте ссылку на ролик, который вам понравился: мы возьмём название и подскажем, как повторить идею. Автосбор включит настройщик." />}
           <p className="text-xs text-muted">Конкуренты в Instagram появятся после одобрения доступа Meta: до тех пор их не опрашиваем.</p>
         </>
       )}
@@ -158,7 +158,7 @@ export function TrendsView({ businesses, canWrite, canLab }: { businesses: Biz[]
           {(d.items as Manual[]).length ? <ul className="grid gap-3 md:grid-cols-2">{(d.items as Manual[]).map((m) => (
             <li key={m.id} className="card space-y-1 p-3 text-sm"><p className="font-semibold">{m.title}</p>{m.note && <p className="text-muted">{m.note}</p>}
               <p className="text-xs text-muted">{m.network}{m.url ? <> · <a className="underline" href={m.url} target="_blank" rel="noopener noreferrer">{host(m.url)}</a></> : null}</p>
-              <Actions r={{ type: "manual", id: m.id }} />{canWrite && <button className="btn-quiet text-xs text-bad" onClick={async () => { if (await post({ action: "removeManual", id: m.id })) await load(); }}>Удалить</button>}</li>))}</ul>
+              <Actions r={{ type: "manual", id: m.id }} />{canWrite && <button className="btn-quiet text-xs text-bad-text" onClick={async () => { if (await post({ action: "removeManual", id: m.id })) await load(); }}>Удалить</button>}</li>))}</ul>
             : <EmptyState type="first" title="Своих трендов пока нет" text="Увидели тренд в TikTok или Instagram? Запишите одной строкой: он попадёт сюда, а оттуда его можно превратить в идею или черновик." />}
         </>
       )}

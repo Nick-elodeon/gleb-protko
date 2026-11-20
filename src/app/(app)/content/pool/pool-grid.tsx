@@ -38,7 +38,7 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
 
   return (
     <div>
-      {err && <div role="alert" className="mb-3 rounded-lg bg-bad/10 p-3 text-sm text-bad">{err}</div>}
+      {err && <div role="alert" className="mb-3 rounded-lg bg-bad/10 p-3 text-sm text-bad-text">{err}</div>}
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
         {items.map((c) => (
           <li key={c.id}>
@@ -47,7 +47,7 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
                 {c.thumb ? <img src={c.thumb} alt="" loading="lazy" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center p-2 text-center text-xs text-muted">{c.kind === "text" ? (c.title ?? c.body ?? "").slice(0, 80) : KIND[c.kind as keyof typeof KIND]}</div>}
               </div>
               <div className="space-y-1 p-2">
-                <div className="text-[11px] text-muted">{KIND[c.kind as keyof typeof KIND]}{c.business ? ` · ${BIZ[c.business]}` : " · без бренда"}</div>
+                <div className="text-micro text-muted">{KIND[c.kind as keyof typeof KIND]}{c.business ? ` · ${BIZ[c.business]}` : " · без бренда"}</div>
                 {c.note && <div className="line-clamp-2 text-xs">{c.note}</div>}
               </div>
             </button>

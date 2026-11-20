@@ -89,7 +89,7 @@ export const MentionInput = forwardRef<MentionInputHandle, {
       <textarea ref={ta} rows={1} value={value.text} disabled={disabled} autoFocus={autoFocus}
         aria-label={placeholder ?? "Комментарий"} placeholder={placeholder ?? "Комментарий… @ упомянуть, # связать"}
         aria-autocomplete="list" aria-expanded={Boolean(sug?.items.length)} aria-controls={sug ? "mention-list" : undefined}
-        className="block max-h-60 min-h-[40px] w-full resize-none bg-transparent px-1 py-2 text-sm text-ink placeholder:text-muted focus:outline-none"
+        className="block max-h-60 min-h-[40px] w-full resize-none bg-transparent px-1 py-2 text-sm text-ink placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ink"
         onChange={(e) => { onChange({ ...value, text: e.target.value }); detect(e.target.value, e.target.selectionStart); }}
         onKeyDown={onKey}
         onBlur={() => setTimeout(() => setSug(null), 150)}
@@ -181,7 +181,7 @@ export function Composer({ type, id, placeholder, parentId, autoFocus, onPosted,
             <span key={f.key} className="relative inline-flex h-14 items-center gap-1 overflow-hidden rounded-lg border border-line bg-surface-sunken pr-6 text-xs">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               {f.preview ? <img src={f.preview} alt="" className="h-14 w-14 object-cover" /> : <span className="max-w-[140px] truncate px-2">{f.name}</span>}
-              <span className={clsx("absolute bottom-0 left-0 bg-white/90 px-1 text-[10px]", f.failed ? "text-bad" : "text-muted")}>
+              <span className={clsx("absolute bottom-0 left-0 bg-white/90 px-1 text-micro", f.failed ? "text-bad-text" : "text-muted")}>
                 {f.failed ? "ошибка" : f.attId ? "✓" : uploads.find((u) => u.key === f.key)?.status === "waiting_net" ? "⇡ ждёт сети" : `${Math.round((uploads.find((u) => u.key === f.key)?.progress ?? 0) * 100)}%`}
               </span>
               <button type="button" aria-label={`Убрать ${f.name}`} className="absolute right-0.5 top-0.5 rounded bg-white/90 px-1" onClick={() => {
@@ -204,7 +204,7 @@ export function Composer({ type, id, placeholder, parentId, autoFocus, onPosted,
       </div>
       <input ref={fileRef} type="file" multiple className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => { if (e.target.files) attach(e.target.files); e.target.value = ""; }} />
       <input ref={camRef} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => { if (e.target.files) attach(e.target.files); e.target.value = ""; }} />
-      <div className="flex items-center justify-between gap-2 border-t border-line/60 px-3 py-1 text-[11px] text-muted">
+      <div className="flex items-center justify-between gap-2 border-t border-line/60 px-3 py-1 text-micro text-muted">
         <span>🔒 Внутреннее, клиент не видит</span>
         <span className="hidden sm:inline">{parentId && onCancel ? <button type="button" className="mr-2 underline" onClick={onCancel}>Отмена</button> : null}<kbd className="kbd">⌘↵</kbd> отправить</span>
         {parentId && onCancel && <button type="button" className="underline sm:hidden" onClick={onCancel}>Отмена</button>}

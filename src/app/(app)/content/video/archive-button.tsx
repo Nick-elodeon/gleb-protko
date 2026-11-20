@@ -13,7 +13,7 @@ export function ArchiveButton({ id }: { id: string }) {
         setBusy(true); setErr("");
         try { await api(`/api/video/projects/${id}`, { method: "PATCH", body: { archived: true } }); router.refresh(); } catch (e) { setErr(errorMessage(e)); } finally { setBusy(false); }
       }}>В архив</button>
-      {err && <span role="alert" className="text-bad">{err}</span>}
+      {err && <span role="alert" className="text-bad-text">{err}</span>}
     </>
   );
 }

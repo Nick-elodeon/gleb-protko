@@ -20,7 +20,7 @@ const FORMATS = [
   { id: "reel", label: "Reels", hint: "видео → монтаж" },
 ] as const;
 
-export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = "polar", aiReady = true, slot = null, carousel = null, initialPreset = null, initialSelected = [], initialBrief = "" }: { initialSelected?: string[]; initialBrief?: string; initialPreset?: string | null; assets: A[]; ideas: Idea[]; initialIdea: Idea | null; defaultBusiness?: "polar" | "homestory"; aiReady?: boolean; slot?: { at: string | null; format: Idea["format"] | null } | null; carousel?: { presets: Preset[]; geminiReady: boolean; voice?: boolean; readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }> } | null }) {
+export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = "polar", aiReady = true, slot = null, carousel = null, initialPreset = null, initialSelected = [], initialBrief = "", v2 = false }: { v2?: boolean; initialSelected?: string[]; initialBrief?: string; initialPreset?: string | null; assets: A[]; ideas: Idea[]; initialIdea: Idea | null; defaultBusiness?: "polar" | "homestory"; aiReady?: boolean; slot?: { at: string | null; format: Idea["format"] | null } | null; carousel?: { presets: Preset[]; geminiReady: boolean; voice?: boolean; readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }> } | null }) {
   const router = useRouter();
   const [business, setBusiness] = useState<"polar" | "homestory">(defaultBusiness);
   const [assets, setAssets] = useState(initial);
@@ -78,7 +78,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
                   className={clsx("group relative aspect-[4/5] overflow-hidden rounded-lg bg-stone-2 ring-offset-2 transition", idx >= 0 ? "ring-2 ring-primary" : "hover:opacity-90")}>
                   {(a.kind === "image" || (a.kind === "video" && still)) && src && <img src={src} alt={a.description ?? ""} loading="lazy" className="h-full w-full object-cover" />}
                   {a.kind === "video" && !still && src && <video src={src} muted playsInline preload="metadata" className="h-full w-full object-cover" />}
-                  {a.kind === "video" && <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-bold text-white">▶ {a.durationSec ? `${Math.round(a.durationSec)} с` : "видео"}</span>}
+                  {a.kind === "video" && <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-micro font-bold text-white">▶ {a.durationSec ? `${Math.round(a.durationSec)} с` : "видео"}</span>}
                   {a.source === "telegram" && <span className="absolute right-1.5 top-1.5 rounded-full bg-white/90 p-1 text-primary"><Icon name="telegram" className="h-3 w-3" /></span>}
                   {idx >= 0 && <span className="absolute left-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">{idx + 1}</span>}
                 </button>
@@ -98,7 +98,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
               <button key={f.id} type="button" onClick={() => setFormat(f.id)}
                 className={clsx("rounded-[10px] border p-2.5 text-left transition", format === f.id ? "border-primary bg-primary/10" : "border-line hover:bg-stone-2")}>
                 <div className="flex items-center gap-1.5 text-sm font-bold"><Icon name={f.id} className="h-4 w-4" />{f.label}</div>
-                <div className="text-[11px] text-muted">{f.hint}</div>
+                <div className="text-micro text-muted">{f.hint}</div>
               </button>
             ))}
           </div>
@@ -128,11 +128,19 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
             <textarea id="brief" value={brief} onChange={(e) => setBrief(e.target.value)} rows={4} className="input resize-y"
               placeholder="О чём контент: событие, оффер, настроение. Без выдуманных цен — AI использует только то, что здесь написано." />
           </div>
-          <div className="text-xs text-muted">Выбрано материалов: <b className="text-ink">{selected.length}</b>{needsVideo && <span className="text-warn"> · для Reels выбери видео</span>}</div>
-          {error && <p role="alert" className="text-sm font-semibold text-bad">{error}</p>}
-          <button disabled={busy || needsVideo} onClick={create} className="btn-primary w-full">
-            {busy ? "Создаю…" : aiReady ? "Сгенерировать" : "Создать черновик вручную"}
-          </button>
+          <div className="text-xs text-muted">Выбрано материалов: <b className="text-ink">{selected.length}</b>{needsVideo && <span className="text-warn-text"> · для Reels выбери видео</span>}</div>
+          {error && <p role="alert" className="text-sm font-semibold text-bad-text">{error}</p>}
+          {/* ui.owner_v2: пустой «черновик вручную» не на главном пути — он под «Ещё»; главный путь — «Пост из фото». */}
+          {v2 && !aiReady ? (
+            <details className="rounded-lg border border-line px-3 py-2">
+              <summary className="cursor-pointer text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Ещё</summary>
+              <button disabled={busy || needsVideo} onClick={create} className="btn-ghost mt-2 w-full">{busy ? "Создаю…" : "Черновик вручную"}</button>
+            </details>
+          ) : (
+            <button disabled={busy || needsVideo} onClick={create} className="btn-primary w-full">
+              {busy ? "Создаю…" : aiReady ? "Сгенерировать" : "Создать черновик вручную"}
+            </button>
+          )}
             </>
           )}
         </div>

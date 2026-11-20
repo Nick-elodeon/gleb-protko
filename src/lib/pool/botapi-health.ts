@@ -38,7 +38,7 @@ export async function checkBotApiHealth(now = new Date()): Promise<BotApiStatus>
   const day = now.toISOString().slice(0, 10);
   if (s.problem) await alertFailure({ title: "Свой Bot API сервер недоступен", body: `${s.problem}. Файлы больше 20 МБ не принимаются. План отката: docs/runbooks/telegram-bot-api.md`, dedupeKey: `botapi-down:${day}` });
   else if (s.volume && s.volume.usedPct >= VOLUME_ALERT_PCT) {
-    await alertFailure({ title: `Диск Bot API сервера занят на ${Math.round(s.volume.usedPct)}%`, body: "Файлы удаляются после подтверждённой записи в хранилище; если они копятся, воркер не справляется или хранилище недоступно. Увеличьте volume или проверьте воркер.", dedupeKey: `botapi-volume:${day}` });
+    await alertFailure({ title: `Место для файлов почти закончилось (${Math.round(s.volume.usedPct)}%)`, body: "Место для файлов почти закончилось. Сообщите настройщику: новые файлы могут не приниматься.", dedupeKey: `botapi-volume:${day}` });
   }
   return s;
 }

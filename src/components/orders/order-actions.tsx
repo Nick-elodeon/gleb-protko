@@ -78,7 +78,7 @@ export function OrderStepper({ id, stages, current, needsQuote, quiet }: { id: s
           ? <button className="btn-ghost min-h-[44px]" disabled={busy} onClick={() => setSkipQuote(next)}>Дальше: {next.label}</button>
           : <button className={quiet ? "btn-ghost min-h-[44px]" : "btn-primary min-h-[44px]"} disabled={busy} onClick={() => go(next)}>Дальше: {next.label}</button>)}
         {current === "cancelled" && <button className={quiet ? "btn-ghost" : "btn-primary"} disabled={busy} onClick={() => go(stages[0])}>Вернуть заказ в работу</button>}
-        {current !== "cancelled" && current !== "done" && <button className="btn-quiet text-bad" disabled={busy} onClick={() => go({ key: "cancelled", label: "Отменён" })}>Отменить заказ</button>}
+        {current !== "cancelled" && current !== "done" && <button className="btn-quiet text-bad-text" disabled={busy} onClick={() => go({ key: "cancelled", label: "Отменён" })}>Отменить заказ</button>}
       </div>
       {ui}
     </div>
@@ -171,7 +171,7 @@ export function OrderFields({ id, o, users, fabricStatuses, phone, completedAt, 
       </div>
       {completedAt && <div><span className="label">Закрыт</span><div className="input bg-stone text-muted" aria-readonly>{completedAt}</div></div>}
       <label className="sm:col-span-2"><span className="label">Заметка для мастерской</span><textarea rows={3} className="input" value={f.note} maxLength={2000} onChange={(e) => set("note", e.target.value)} /></label>
-      {(failed || !online) && <div role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm text-bad sm:col-span-2">Не сохранено: {failed ?? "нет сети"}. Введённое осталось в этом браузере: нажмите «Сохранить» ещё раз, когда связь появится.</div>}
+      {(failed || !online) && <div role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm text-bad-text sm:col-span-2">Не сохранено: {failed ?? "нет сети"}. Введённое осталось в этом браузере: нажмите «Сохранить» ещё раз, когда связь появится.</div>}
       <div className="flex items-center gap-3 sm:col-span-2"><button className="btn-primary" disabled={busy || !dirty}>{busy ? "Сохраняю…" : "Сохранить"}</button><span className="text-sm text-muted">{dirty ? "Есть несохранённые изменения" : "Всё сохранено"}</span></div>
     </form>
   );
@@ -239,7 +239,7 @@ export function NewOrderForm({ contact, dealId }: { contact: { id: string; name:
         <ItemsFields items={items} onChange={setItems} />
         <label className="mt-4 block"><span className="label">Заметка</span><textarea rows={2} className="input" maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ткань, пятна, особенности монтажа" /></label>
       </section>
-      {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+      {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
       <div className="flex gap-2"><button className="btn-primary" disabled={busy}>{busy ? "Создаю…" : "Создать заказ"}</button><a href="/orders" className="btn-quiet">Отмена</a></div>
     </form>
   );

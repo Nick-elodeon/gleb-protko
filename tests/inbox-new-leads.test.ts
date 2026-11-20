@@ -1,0 +1,53 @@
+/** П9: чипы /inbox «Новые заявки · Ждут ответа · Все» (03-spec §10.2): «Новые» = те же люди, что считает crmLeads (lib/numbers). */
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { useTestEnv, resetDb } from "./setup-db";
+
+useTestEnv();
+let dbm: typeof import("@/lib/db");
+let V: typeof import("@/lib/messaging/inbox-views");
+let N: typeof import("@/lib/numbers");
+
+const NOW = new Date();
+const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000);
+let seq = 0;
+async function person(name: string, createdAt: Date, conv: { status?: "open" | "closed"; waiting?: boolean } | null) {
+  const [c] = await dbm.db().insert(dbm.schema.contacts).values({ name, businesses: ["polar"], createdAt, lastActivityAt: createdAt } as never).returning();
+  if (conv) await dbm.db().insert(dbm.schema.conversations).values({ business: "polar", channel: "whatsapp", externalId: `371${++seq}`, contactId: c.id, status: conv.status ?? "open", slaDueAt: conv.waiting ? new Date() : null, unread: conv.waiting ? 1 : 0 }).returning();
+  return c;
+}
+
+beforeAll(async () => { dbm = await import("@/lib/db"); V = await import("@/lib/messaging/inbox-views"); N = await import("@/lib/numbers"); await resetDb(); });
+afterAll(async () => { await dbm.closeDb(); });
+
+describe("inbox chips", () => {
+  it("три чипа в нужном порядке", () => {
+    expect(V.INBOX_VIEWS_V2.map((v) => v.label)).toEqual(["Новые заявки", "Ждут ответа", "Все"]);
+    expect(V.isViewV2("new")).toBe(true);
+    expect(V.isViewV2("open")).toBe(false);
+  });
+
+  it("«Новые заявки»: число на чипе = crmLeads, список = открытые диалоги новых людей", async () => {
+    const fresh = await person("Новый с вопросом", daysAgo(1), { waiting: true });
+    await person("Новый, диалог закрыт", daysAgo(2), { status: "closed" });
+    await person("Давний клиент", daysAgo(40), { waiting: false });
+    await person("Давний, ждёт ответа", daysAgo(50), { waiting: true });
+
+    const chips = await V.inboxChipCounts(["polar"], NOW);
+    const leads = await N.crmLeads({ biz: ["polar"], unassigned: false }, V.newLeadsRange(NOW));
+    expect(chips.new).toBe(leads.value);
+    expect(chips.new).toBe(2); // два новых человека за 7 дней
+    expect(chips.unread).toBe(2); // ждут ответа: «Новый с вопросом» и «Давний, ждёт ответа»
+    expect(chips.all).toBe(3); // открытых диалогов: закрытый не считается
+
+    const cv = dbm.schema.conversations;
+    const rows = await dbm.db().select({ contactId: cv.contactId }).from(cv)
+      .where(and(inArray(cv.business, ["polar"]), ne(cv.status, "closed"), sql`${cv.contactId} in ${V.newPeopleIds(["polar"], V.newLeadsRange(NOW))}`));
+    expect(rows.map((r) => r.contactId)).toEqual([fresh.id]);
+  });
+
+  it("чужой бизнес не попадает в числа", async () => {
+    const chips = await V.inboxChipCounts(["homestory"], NOW);
+    expect(chips).toMatchObject({ new: 0, unread: 0, all: 0 });
+  });
+});

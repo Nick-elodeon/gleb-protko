@@ -29,7 +29,7 @@ export function OutboxCard({ it, onDone }: { it: OutboxItem; onDone?: () => void
     <li id={`task-${it.id}`} className={clsx("card space-y-2.5 p-4", it.highlight && "ring-2 ring-primary")}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <p className="text-sm font-semibold">{heading}</p>
-        <p className={clsx("text-xs", it.overdue ? "font-semibold text-bad" : "text-muted")}>{it.overdue ? `Просрочено: ${it.dueLabel ?? ""}` : (it.dueLabel ?? "без срока")}</p>
+        <p className={clsx("text-xs", it.overdue ? "font-semibold text-bad-text" : "text-muted")}>{it.overdue ? `Просрочено: ${it.dueLabel ?? ""}` : (it.dueLabel ?? "без срока")}</p>
       </div>
       <p className="flex flex-wrap items-center gap-x-2 text-sm">
         {it.contactId ? <a href={`/crm/contacts/${it.contactId}`} className="font-medium hover:text-primary">{it.name ?? "Клиент"}</a> : <span className="font-medium">{it.name ?? "Без клиента"}</span>}
@@ -37,7 +37,7 @@ export function OutboxCard({ it, onDone }: { it: OutboxItem; onDone?: () => void
       </p>
       <textarea aria-label="Текст сообщения" rows={4} className="input min-h-[104px] w-full resize-y text-sm" value={text} onChange={(e) => setText(e.target.value)}
         ref={(el) => { if (el) { el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight + 2, 320)}px`; } }} />
-      {!it.phone && !it.email && <p className="text-xs font-medium text-warn">У клиента нет телефона и почты: скопируйте текст и отправьте вручную.</p>}
+      {!it.phone && !it.email && <p className="text-xs font-medium text-warn-text">У клиента нет телефона и почты: скопируйте текст и отправьте вручную.</p>}
       <div className="flex flex-wrap gap-2">
         {wa && <a className="btn min-h-[44px] w-full bg-[#1f9d55] text-white hover:bg-[#188046] sm:w-auto" href={wa} target="_blank" rel="noreferrer">WhatsApp</a>}
         <button type="button" className="btn-ghost min-h-[44px] max-sm:flex-1" onClick={async () => { toast.show({ text: (await copyText(text)) ? "Текст скопирован" : "Не удалось скопировать, выделите текст вручную", tone: "ok" }); }}>Копировать</button>
@@ -48,7 +48,7 @@ export function OutboxCard({ it, onDone }: { it: OutboxItem; onDone?: () => void
           <div className="absolute right-0 z-20 mt-1 w-60 rounded-xl border border-line bg-white py-1 shadow-pop">
             {tel && <a className="flex min-h-[44px] items-center px-3 text-sm hover:bg-stone" href={tel}>Позвонить</a>}
             <button type="button" className="flex min-h-[44px] w-full items-center px-3 text-left text-sm hover:bg-stone" disabled={busy} onClick={() => act(() => request(`/api/tasks/${it.id}`, { method: "PATCH", body: { postpone: "tomorrow" } }), "Отложено на завтра (в рабочее окно отправки)", "Не удалось отложить")}>Отложить на завтра</button>
-            <button type="button" className="flex min-h-[44px] w-full items-center px-3 text-left text-sm text-bad hover:bg-stone" disabled={busy} onClick={() => setDel(true)}>Не нужно отправлять</button>
+            <button type="button" className="flex min-h-[44px] w-full items-center px-3 text-left text-sm text-bad-text hover:bg-stone" disabled={busy} onClick={() => setDel(true)}>Не нужно отправлять</button>
           </div>
         </details>
       </div>

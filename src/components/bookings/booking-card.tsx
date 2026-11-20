@@ -85,21 +85,21 @@ export function useBookingActions(b: BookingCardData) {
           <div><label className="label" htmlFor={`m-${b.id}`}>Способ</label>
             <select id={`m-${b.id}`} className="input" value={method} onChange={(e) => setMethod(e.target.value as typeof method)}><option value="cash">Наличные</option><option value="card">Карта</option><option value="transfer">Перевод</option></select></div>
         </div>
-        {err && <p role="alert" className="mt-3 text-sm font-semibold text-bad">{err}</p>}
+        {err && <p role="alert" className="mt-3 text-sm font-semibold text-bad-text">{err}</p>}
       </Dialog>
 
       <Dialog open={dlg === "cancel"} onClose={() => setDlg(null)} title="Отменить запись?" description={`${b.name ?? "Клиент"}, ${b.serviceTitle}, ${hm(b.startsAt)}. Если запись была с абонемента, сеанс вернётся.`}
         footer={<><button type="button" className="btn-ghost" onClick={() => setDlg(null)}>Не отменять</button><button type="button" className="btn-danger" disabled={busy} onClick={() => void run({ action: "cancel", reason }, "Запись отменена")}>Отменить запись</button></>}>
         <label className="label" htmlFor={`r-${b.id}`}>Причина (по желанию)</label>
         <textarea id={`r-${b.id}`} rows={2} maxLength={300} className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Например: заболел, перенёс на другую неделю" data-autofocus />
-        {err && <p role="alert" className="mt-3 text-sm font-semibold text-bad">{err}</p>}
+        {err && <p role="alert" className="mt-3 text-sm font-semibold text-bad-text">{err}</p>}
       </Dialog>
 
       <Dialog open={dlg === "move"} onClose={() => setDlg(null)} title="Перенести запись" description="Новое время по Риге. Перенос попадёт в историю клиента."
         footer={<><button type="button" className="btn-ghost" onClick={() => setDlg(null)}>Закрыть</button>
           <button type="button" className="btn-primary" disabled={busy || !when} onClick={() => void run({ action: "reschedule", startsAt: when, acknowledge: force ? ["capacity", "hours", "past", "unconfirmed_hours"] : [] }, "Запись перенесена")}>{force ? "Перенести всё равно" : "Перенести"}</button></>}>
         <DateTimeField label="Новые дата и время" value={when} onChange={(v) => { setWhen(v); setForce(false); setErr(null); }} />
-        {err && <p role="alert" className="mt-3 text-sm font-semibold text-bad">{err}</p>}
+        {err && <p role="alert" className="mt-3 text-sm font-semibold text-bad-text">{err}</p>}
       </Dialog>
     </>
   );
@@ -122,8 +122,8 @@ export function BookingCard({ b, policyPrepay, showResource }: { b: BookingCardD
             {b.status === "attended" && <Pill tone="ok">Пришёл</Pill>}
             {b.status === "no_show" && <Pill tone="bad">Не пришёл</Pill>}
             {b.status === "cancelled" && <Pill>Отменена</Pill>}
-            {b.status === "booked" && <Pill tone="info">Записан</Pill>}
-            {b.isFirstVisit && <Pill tone="info">первый раз</Pill>}
+            {b.status === "booked" && <Pill tone="neutral">Записан</Pill>}
+            {b.isFirstVisit && <Pill tone="neutral">первый раз</Pill>}
             {b.health && b.status !== "cancelled" && <HealthBadgePill badge={b.health} expired={b.healthExpired} needed={b.status === "booked"} />}
             {policyPrepay && b.priorNoShows > 0 && b.status === "booked" && <Pill tone="warn">Предоплата: были неявки ({b.priorNoShows})</Pill>}
             {b.payMode && <Pill tone={b.payMode === "paid" || b.paidCents > 0 ? "ok" : "neutral"}>{b.paidCents > 0 ? `оплачено ${fmtMoney(b.paidCents)}` : PAY_LABEL[b.payMode]}</Pill>}
@@ -138,7 +138,7 @@ export function BookingCard({ b, policyPrepay, showResource }: { b: BookingCardD
       {manual && !done && (
         <div className="mt-3 grid grid-cols-2 gap-2">
           <button type="button" disabled={busy} onClick={attend} className="btn-primary min-h-[44px] text-[15px]"><Icon name="check" className="h-4 w-4" />Пришёл</button>
-          <button type="button" disabled={busy} onClick={() => void run({ action: "no_show" }, "Отмечено: не пришёл", true)} className="btn-ghost min-h-[44px] text-[15px] text-bad">Не пришёл</button>
+          <button type="button" disabled={busy} onClick={() => void run({ action: "no_show" }, "Отмечено: не пришёл", true)} className="btn-ghost min-h-[44px] text-[15px] text-bad-text">Не пришёл</button>
           <button type="button" disabled={busy} onClick={() => { setErr(null); setDlg("move"); }} className="btn-quiet min-h-[44px]">Перенести</button>
           <button type="button" disabled={busy} onClick={() => { setErr(null); setDlg("cancel"); }} className="btn-quiet min-h-[44px]">Отменить</button>
         </div>

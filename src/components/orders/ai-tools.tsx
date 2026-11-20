@@ -61,7 +61,7 @@ export function MeasureParsePanel({ orderId, onAdd }: { orderId: string; onAdd: 
                 {res.rows.map((r, i) => (
                   <li key={i} className={clsx("rounded-md px-2 py-1", r.to_check.length ? "bg-warn/10" : "bg-stone")}>
                     <b>{r.room || "Без названия"}</b> · {r.kind || "—"} · окон {r.windows} · {r.widthCm ?? "?"}×{r.heightCm ?? "?"} см{r.fabric ? ` · ${r.fabric}` : ""}
-                    {r.to_check.length > 0 && <span className="block text-xs font-semibold text-warn">проверить: {r.to_check.join(", ")}</span>}
+                    {r.to_check.length > 0 && <span className="block text-xs font-semibold text-warn-text">проверить: {r.to_check.join(", ")}</span>}
                   </li>
                 ))}
               </ul>

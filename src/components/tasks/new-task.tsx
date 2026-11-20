@@ -39,7 +39,7 @@ export function NewTask({ scope, open }: { scope: Scope; open?: boolean }) {
         <DateTimeField value={due} onChange={setDue} label="Срок" />
         <div className="min-w-[220px] flex-1"><ContactPicker value={contact} onChange={setContact} label="Клиент (необязательно)" /></div>
       </div>
-      {past && <p className="text-xs font-medium text-warn">Срок уже прошёл: задача сразу попадёт в «Просроченные».</p>}
+      {past && <p className="text-xs font-medium text-warn-text">Срок уже прошёл: задача сразу попадёт в «Просроченные».</p>}
       <div className="flex gap-2">
         <button className="btn-primary min-h-[44px]" disabled={busy || !title.trim()}>{busy ? "Сохраняю…" : "Добавить"}</button>
         <button type="button" className="btn-quiet min-h-[44px]" onClick={() => { setShown(false); router.replace("/tasks"); }}>Отмена</button>

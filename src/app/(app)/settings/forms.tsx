@@ -11,7 +11,7 @@ async function post(body: unknown) {
 
 function Status({ s }: { s: { ok: boolean; text: string } | null }) {
   if (!s) return null;
-  return <p role="status" className={`text-sm font-bold ${s.ok ? "text-ok" : "text-bad"}`}>{s.text}</p>;
+  return <p role="status" className={`text-sm font-bold ${s.ok ? "text-ok-text" : "text-bad-text"}`}>{s.text}</p>;
 }
 
 type Slot = { weekday: number; time: string; format: "story" | "post" | "carousel" | "reel" };
@@ -78,7 +78,7 @@ export function BrandForm({ brand, business = "polar" }: { brand: BrandData; bus
               <select className="input w-36" value={sl.format} onChange={(e) => set("postingSlots", b.postingSlots.map((x, j) => (j === i ? { ...x, format: e.target.value as Slot["format"] } : x)))}>
                 <option value="story">Сторис</option><option value="post">Пост</option><option value="carousel">Карусель</option><option value="reel">Reels</option>
               </select>
-              <button type="button" className="min-h-[44px] px-3 text-bad" onClick={() => set("postingSlots", b.postingSlots.filter((_, j) => j !== i))} aria-label="Удалить слот">×</button>
+              <button type="button" className="min-h-[44px] px-3 text-bad-text" onClick={() => set("postingSlots", b.postingSlots.filter((_, j) => j !== i))} aria-label="Удалить слот">×</button>
             </div>
           ))}
           <button type="button" className="btn-ghost py-2" onClick={() => set("postingSlots", [...b.postingSlots, { weekday: 1, time: "12:00", format: "story" }])}>+ Слот</button>
@@ -101,9 +101,9 @@ export function InstagramForm() {
       if (r.ok) router.refresh();
     }}>
       <div className="h2">Подключить Instagram</div>
-      <p className="text-xs text-muted">Business-аккаунт. Токен из Meta for Developers (Instagram API with Instagram Login, права instagram_business_basic + instagram_business_content_publish + instagram_business_manage_insights). Хранится зашифрованным, обновляется автоматически.</p>
-      <input className="input" placeholder="Instagram User ID" value={f.igUserId} onChange={(e) => setF({ ...f, igUserId: e.target.value })} required />
-      <input className="input" placeholder="Long-lived access token" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} required />
+      <p className="text-xs text-muted">Нужен ключ доступа из Meta for Developers с правом публикации. Хранится зашифрованно, обновляется сам.</p>
+      <input className="input" placeholder="Номер аккаунта Instagram" value={f.igUserId} onChange={(e) => setF({ ...f, igUserId: e.target.value })} required />
+      <input className="input" placeholder="Ключ доступа Instagram" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} required />
       <select className="input" value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value as "instagram" })}>
         <option value="instagram">Instagram Login (graph.instagram.com)</option><option value="facebook">Facebook Login (graph.facebook.com)</option>
       </select>
@@ -117,9 +117,9 @@ export function TelegramWebhook({ appUrl }: { appUrl: string }) {
   return (
     <div className="card space-y-3 p-4">
       <div className="h2">Telegram-бот</div>
-      <p className="text-xs text-muted">Привяжет бота к {appUrl}/api/telegram/webhook. Нужен публичный HTTPS-адрес. Потом напиши боту /start — он покажет твой chat id для TELEGRAM_ALLOWED_CHAT_IDS.</p>
+      <p className="text-xs text-muted">Привяжет бота к адресу {appUrl}/api/telegram/webhook. Нужен публичный адрес с https. Потом напишите боту /start: он пришлёт номер чата, его вносит настройщик.</p>
       <div className="flex items-center gap-3">
-        <button className="btn-primary" onClick={async () => { const r = await post({ section: "telegram-webhook" }); setS(r.ok ? { ok: true, text: "Webhook установлен" } : { ok: false, text: r.error ?? "Ошибка" }); }}>Установить webhook</button>
+        <button className="btn-primary" onClick={async () => { const r = await post({ section: "telegram-webhook" }); setS(r.ok ? { ok: true, text: "Telegram-бот подключён" } : { ok: false, text: r.error ?? "Ошибка" }); }}>Подключить бота</button>
         <Status s={s} />
       </div>
     </div>

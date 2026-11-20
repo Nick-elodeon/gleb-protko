@@ -43,7 +43,7 @@ export default async function Privacy() {
                 {r.contactId ? <Link href={`/crm/contacts/${r.contactId}/data`} className="font-semibold text-primary">{r.contactName || "клиент"}</Link> : <span className="text-muted">клиент не выбран</span>}
                 <span className="ml-auto rounded-full bg-stone-2 px-2 py-0.5 text-xs">{STATUS[r.status]}</span></div>
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted"><span>получен {dm(r.receivedAt)}</span><span>срок {dm(r.dueAt)}</span>
-                {r.status !== "done" && r.status !== "rejected" && <span className={r.overdue ? "font-semibold text-bad" : r.daysLeft <= 5 ? "font-semibold text-warn" : ""}>{r.overdue ? "срок вышел" : `осталось дней: ${r.daysLeft}`}</span>}
+                {r.status !== "done" && r.status !== "rejected" && <span className={r.overdue ? "font-semibold text-bad-text" : r.daysLeft <= 5 ? "font-semibold text-warn-text" : ""}>{r.overdue ? "срок вышел" : `осталось дней: ${r.daysLeft}`}</span>}
                 {r.closedAt && <span>закрыт {dm(r.closedAt)}</span>}</div>
               <RequestStatus id={r.id} status={r.status} kind={r.kind} identityChecked={r.identityChecked} />
             </li>))}</ul>)}

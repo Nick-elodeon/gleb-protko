@@ -148,7 +148,7 @@ export function BookingForm({ services, resources, hoursConfirmed, initial, onDo
                   {found.map((c) => (
                     <li key={c.id}><button type="button" onClick={() => { setContact(c); setQ(""); setFound([]); }} className="row-link w-full text-left">
                       <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{c.name || "Без имени"}</span><span className="num block text-xs text-muted">{c.phone ?? "—"}{c.igUsername ? ` · @${c.igUsername}` : ""}</span></span>
-                      {c.passes.length > 0 && <Pill tone="info">абонемент</Pill>}
+                      {c.passes.length > 0 && <Pill tone="neutral">абонемент</Pill>}
                     </button></li>
                   ))}
                 </ul>
@@ -217,7 +217,7 @@ export function BookingForm({ services, resources, hoursConfirmed, initial, onDo
           {payMode === "pass" && (
             <div className="mt-3">
               {!contact ? <p className="text-sm text-muted">Сначала выберите существующего клиента: абонемент привязан к нему.</p>
-                : usable.length === 0 ? <p className="text-sm text-bad">У клиента нет действующих абонементов. Продайте абонемент в карточке клиента или на странице «Абонементы».</p>
+                : usable.length === 0 ? <p className="text-sm text-bad-text">У клиента нет действующих абонементов. Продайте абонемент в карточке клиента или на странице «Абонементы».</p>
                 : (<><label className="label" htmlFor="f-pass">Абонемент</label>
                   <select id="f-pass" className="input" value={passId} onChange={(e) => setPassId(e.target.value)}>
                     {usable.map((p) => <option key={p.id} value={p.id}>{p.title}: {p.remaining === null ? "безлимит" : `осталось ${p.remaining}`}{p.validUntil ? `, до ${p.validUntil.split("-").reverse().join(".")}` : ""}</option>)}
@@ -233,10 +233,10 @@ export function BookingForm({ services, resources, hoursConfirmed, initial, onDo
 
         {warnings.length > 0 && (
           <ul role="status" className="space-y-1.5">
-            {warnings.map((w) => <li key={w.code} className="flex gap-2 rounded-lg border border-warn/30 bg-warn/[0.06] px-3 py-2 text-sm text-ink-2"><Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-warn" />{w.text}</li>)}
+            {warnings.map((w) => <li key={w.code} className="flex gap-2 rounded-lg border border-warn/30 bg-warn/[0.06] px-3 py-2 text-sm text-ink-2"><Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-warn-text" />{w.text}</li>)}
           </ul>
         )}
-        {error && !warnings.some((w) => w.text.slice(0, 25) === error.slice(0, 25)) && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm font-semibold text-bad">{error}</p>}
+        {error && !warnings.some((w) => w.text.slice(0, 25) === error.slice(0, 25)) && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm font-semibold text-bad-text">{error}</p>}
       </div>
 
       <div className={clsx("flex items-center justify-end gap-2 border-t border-line bg-white py-3", sticky && (aboveNav ? "sticky bottom-[64px] lg:bottom-0" : "sticky bottom-0"), sticky && "-mx-1 px-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]")}>

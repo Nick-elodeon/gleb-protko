@@ -1,4 +1,5 @@
-import { desc } from "drizzle-orm";
+import Link from "next/link";
+import { and, desc, eq } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
 import { db, schema } from "@/lib/db";
 import { env, integrationStatus } from "@/lib/env";
@@ -7,6 +8,10 @@ import { getBrand } from "@/lib/posts";
 import { getSession } from "@/lib/auth";
 import { getSetting } from "@/lib/settings";
 import { RulesForm } from "@/components/settings/rules-form";
+import { ConnectionCards, TechPanel, connectionCards } from "@/components/settings/connections";
+import { loadFeatureFlags } from "@/lib/auth/flags";
+import { isExecutor } from "@/lib/crm/executor";
+import { twoFactorEnabled } from "@/lib/auth/totp";
 import { BrandForm, InstagramForm, TelegramWebhook, PasswordForm } from "./forms";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +25,8 @@ export default async function Settings() {
   ).orderBy(desc(schema.postEvents.createdAt)).limit(10);
   const tz = env().TZ_BUSINESS;
   const owner = session?.role === "owner";
+  // `ui.owner_v2` (03-spec §10.2 П9): карточки «Подключено ✓ / Подключить»; имена переменных, адреса и формы токенов — в «Для настройщика».
+  const v2 = (await loadFeatureFlags())["ui.owner_v2"] === true;
 
   const rows: [string, boolean, string][] = [
     ["AI-тексты (Claude)", await aiReady(), "ключ вводится в «Автопилот» → «ИИ и бюджет» или ANTHROPIC_API_KEY"],
@@ -44,6 +51,71 @@ export default async function Settings() {
     ["Altegio", `${app}/api/webhooks/altegio?key=WEBHOOK_KEY`],
   ];
 
+  if (v2) {
+    const [adAcc, twoFa, executor] = await Promise.all([
+      db().select({ platform: schema.adAccounts.platform }).from(schema.adAccounts).where(and(eq(schema.adAccounts.status, "active"), eq(schema.adAccounts.syncEnabled, true))),
+      session ? twoFactorEnabled(session.userId) : false,
+      isExecutor(session),
+    ]);
+    const cards = connectionCards({
+      ai: rows[0][1], telegram: st.telegram, metaAds: st.metaAds || adAcc.some((a) => a.platform === "meta"), googleAds: adAcc.some((a) => a.platform === "google"),
+      altegio: st.altegio, email: st.email, twoFa,
+      instagram: { connected: Boolean(ig) || st.instagram, handle: ig ? ig.username ?? ig.igUserId : null, until: ig?.tokenExpiresAt ? formatInTimeZone(ig.tokenExpiresAt, tz, "dd.MM.yyyy") : null },
+    });
+    return (
+      <div className="mx-auto max-w-5xl space-y-6">
+        <header><h1 className="h1">Настройки</h1></header>
+        <section id="integrations" className="space-y-3">
+          <h2 className="h2">Подключения</h2>
+          <ConnectionCards cards={cards} />
+        </section>
+        <section className="grid gap-3 sm:grid-cols-2">
+          <Link href="/settings/team" className="card block p-4"><span className="font-semibold">Команда</span><span className="block text-small text-muted">Кто чем занимается и что видит.</span></Link>
+          <Link href="/settings/data" className="card block p-4"><span className="font-semibold">Данные</span><span className="block text-small text-muted">Импорт клиентов и выгрузки.</span></Link>
+        </section>
+        {owner && (
+          <details className="card px-4 py-3">
+            <summary className="min-h-[44px] cursor-pointer py-2 font-semibold">Бренд-кит: тон, цвета, время публикаций</summary>
+            <div className="space-y-3 pt-2">
+              <p className="text-sm text-muted">Тон, запреты и призывы попадают в каждый запрос к ИИ. Цвета идут в шаблоны сторис и постов. Время публикаций задаёт календарь.</p>
+              <h3 className="text-sm font-semibold">Polar Recovery Club</h3>
+              <BrandForm business="polar" brand={{ name: brand.name, handle: brand.handle, bookingUrl: brand.bookingUrl, address: brand.address, tone: brand.tone, forbiddenClaims: brand.forbiddenClaims, colors: brand.colors, ctas: brand.ctas, hashtags: brand.hashtags, defaultLanguages: brand.defaultLanguages, postingSlots: brand.postingSlots, logoAssetId: brand.logoAssetId }} />
+              <h3 className="pt-2 text-sm font-semibold">HomeStory</h3>
+              <BrandForm business="homestory" brand={{ name: hsBrand.name, handle: hsBrand.handle, bookingUrl: hsBrand.bookingUrl, address: hsBrand.address, tone: hsBrand.tone, forbiddenClaims: hsBrand.forbiddenClaims, colors: hsBrand.colors, ctas: hsBrand.ctas, hashtags: hsBrand.hashtags, defaultLanguages: hsBrand.defaultLanguages, postingSlots: hsBrand.postingSlots, logoAssetId: hsBrand.logoAssetId }} />
+            </div>
+          </details>
+        )}
+        <section id="rules" className="space-y-3">
+          <h2 className="h2">Автоматические задачи</h2>
+          <p className="text-sm text-muted">Система сама создаёт задачи при событиях: новая заявка, замер, КП, неявка, долг. Здесь можно включить правило, поменять срок и текст.</p>
+          <RulesForm initial={await getSetting("rules")} canEdit={owner} />
+        </section>
+        <section className="space-y-3">
+          <h2 className="h2">Мой пароль</h2>
+          <PasswordForm />
+        </section>
+        {executor && (
+          <TechPanel rows={rows.map(([name, ok, hint]) => ({ name, ok, hint }))} hooks={hooks.map(([name, url]) => ({ name, url }))}>
+            <p className="text-muted">Для Telegram передайте ключ из WEBHOOK_KEY как secret_token при setWebhook. Meta проверяет адрес ключом META_WEBHOOK_VERIFY_TOKEN, подпись сверяется с META_APP_SECRET.</p>
+            <div className="grid gap-3 lg:grid-cols-2"><InstagramForm /><TelegramWebhook appUrl={env().APP_URL} /></div>
+            <div>
+              <h3 className="mb-2 font-semibold">Журнал ошибок</h3>
+              <div className="card divide-y divide-line text-sm">
+                {errors.length === 0 && <div className="p-4 text-muted">Ошибок нет.</div>}
+                {errors.map((e) => (
+                  <a key={e.id} href={`/content/posts/${e.postId}`} className="flex gap-3 px-4 py-2.5 hover:bg-surface-sunken">
+                    <span className="num w-24 shrink-0 text-muted">{formatInTimeZone(e.createdAt, tz, "dd.MM HH:mm")}</span>
+                    <span className="text-bad-text">{e.message}</span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          </TechPanel>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <header><h1 className="h1">Настройки</h1></header>
@@ -60,9 +132,9 @@ export default async function Settings() {
           ))}
         </div>
         <details className="card px-4 py-3 text-sm">
-          <summary className="cursor-pointer font-semibold">Адреса вебхуков для подключения каналов</summary>
+          <summary className="cursor-pointer font-semibold">Адреса для подключения каналов (для настройщика)</summary>
           <dl className="mt-3 space-y-2">{hooks.map(([k, v]) => <div key={k}><dt className="text-muted">{k}</dt><dd className="font-mono text-[13px] break-all">{v}</dd></div>)}</dl>
-          <p className="mt-3 text-muted">Meta проверяет адрес токеном META_WEBHOOK_VERIFY_TOKEN, подпись запросов сверяется с META_APP_SECRET. Для Telegram передайте WEBHOOK_KEY как secret_token при setWebhook.</p>
+          <p className="mt-3 text-muted">Для настройщика: адреса и ключи проверки лежат на сервере. Владельцу вводить ничего не нужно.</p>
         </details>
         {owner && (
           <div className="grid gap-3 lg:grid-cols-2">
@@ -102,7 +174,7 @@ export default async function Settings() {
           {errors.map((e) => (
             <a key={e.id} href={`/content/posts/${e.postId}`} className="flex gap-3 px-4 py-2.5 hover:bg-surface-sunken">
               <span className="num w-24 shrink-0 text-muted">{formatInTimeZone(e.createdAt, tz, "dd.MM HH:mm")}</span>
-              <span className="text-bad">{e.message}</span>
+              <span className="text-bad-text">{e.message}</span>
             </a>
           ))}
         </div>

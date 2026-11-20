@@ -90,7 +90,7 @@ export default async function DealPage({ params, searchParams }: { params: Promi
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0 space-y-4">
             <NextStep situation={situation} primary={primary} others={others} why={stale ? "Сделка дольше нормы в этапе — клиент может остыть." : undefined} />
-            {deal.lostReason && deal.status === "lost" && <p className="rounded-lg bg-bad/5 px-4 py-3 text-sm text-bad">Причина проигрыша: {deal.lostReason}</p>}
+            {deal.lostReason && deal.status === "lost" && <p className="rounded-lg bg-bad/5 px-4 py-3 text-sm text-bad-text">Причина проигрыша: {deal.lostReason}</p>}
             <section className="card p-4" aria-labelledby="key-h">
               <h2 id="key-h" className="h2 mb-2">Ключевое</h2>
               <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">

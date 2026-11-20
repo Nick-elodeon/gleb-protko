@@ -22,7 +22,7 @@ export function MarketingNotifyForm({ initial }: { initial: Row[] }) {
       {rows.map((r) => (
         <li key={r.type} className="flex items-start gap-3 p-4">
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">{r.label}{r.critical && <span className="ml-2 rounded bg-warn/10 px-1.5 py-0.5 text-xs font-normal text-warn">всегда включено</span>}</p>
+            <p className="text-sm font-semibold">{r.label}{r.critical && <span className="ml-2 rounded bg-warn/10 px-1.5 py-0.5 text-xs font-normal text-warn-text">всегда включено</span>}</p>
             <p className="text-sm text-ink-2">{r.hint}</p>
           </div>
           <button type="button" role="switch" aria-checked={r.enabled} aria-label={r.label} disabled={r.critical || busy === r.type} onClick={() => toggle(r)}

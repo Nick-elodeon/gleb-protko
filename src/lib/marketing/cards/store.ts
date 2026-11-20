@@ -46,7 +46,13 @@ export async function runCardsEngine(business: Business, now = new Date(), opts:
   const liveByKey = new Map(live.map((c) => [c.dedupeKey, c]));
   const stillSnoozed = (c: MarketingCard | undefined) => !!c && c.status === "snoozed" && !!c.snoozedUntil && c.snoozedUntil.getTime() > now.getTime();
 
-  const fresh = cards.filter((c) => !isSuppressed(c, business, suppressions, decisions, now) && !stillSnoozed(liveByKey.get(dedupeKey(business, c))));
+  const notSuppressed = cards.filter((c) => !isSuppressed(c, business, suppressions, decisions, now) && !stillSnoozed(liveByKey.get(dedupeKey(business, c))));
+  // Правила владельца («эту не трогай», потолок бюджета) — до показа: такая карточка не создаётся, живая уходит в «истекла».
+  const { cardRuleHits } = await import("./owner-rules");
+  const fresh: typeof notSuppressed = [];
+  for (const c of notSuppressed) {
+    if (!(await cardRuleHits(business, { proposal: c.proposal as never, objectPlatform: c.objectPlatform, objectExternalId: c.objectId ?? null }, now)).length) fresh.push(c);
+  }
   const ranked = selectCards(fresh, limit);
   const expiresAt = new Date(now.getTime() + CARD_TTL_DAYS * 86_400_000);
   let created = 0, updated = 0;

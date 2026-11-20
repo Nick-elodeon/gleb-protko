@@ -53,6 +53,14 @@ export const users = pgTable("users", {
   /** {from: "22:00", to: "08:00"} in Europe/Riga. */
   quietHours: jsonb("quiet_hours").$type<{ from: string; to: string } | null>(),
   locale: text("locale").notNull().default("ru"),
+  /** S13 (волна 3): PIN для денежных решений в Telegram (scrypt `соль:хэш`; это не вход в панель и не 2FA). */
+  tgPinHash: text("tg_pin_hash"),
+  tgPinSetAt: ts("tg_pin_set_at"),
+  /** Последний верный ввод PIN в чате: раз в 7 дней. */
+  tgPinVerifiedAt: ts("tg_pin_verified_at"),
+  tgPinFails: integer("tg_pin_fails").notNull().default(0),
+  /** 5 ошибок подряд: ввод закрыт на 15 минут. */
+  tgPinLockedUntil: ts("tg_pin_locked_until"),
   /** Deactivated users cannot sign in and their live sessions stop working immediately. */
   active: boolean("active").notNull().default(true),
   /** Версия входов: отключение (и повторное включение) увеличивает число, токены с другим числом перестают работать (0026). */

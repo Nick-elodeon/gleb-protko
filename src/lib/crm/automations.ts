@@ -66,6 +66,8 @@ function hasAddress(c: Contact, channel: Automation["channel"]) {
  */
 export async function deliver(a: Automation, contact: Contact, ref: string, vars: Record<string, string>, marketing: boolean, mode: DeliverMode = "auto"): Promise<Delivery> {
   const biz = a.business as Business;
+  // S14: the client asked not to be written to — no automatic message and no «Написать» task for a person either.
+  if (contact.unsubscribedAt) return false;
   const real = marketing ? null : await preferredConversation(contact.id, biz);
   // Marketing goes only through the automation's own channel, and only with consent for it.
   const channel = marketing ? a.channel : real?.channel ?? a.channel;

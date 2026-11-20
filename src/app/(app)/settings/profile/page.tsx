@@ -7,6 +7,8 @@ import { telegramConfigured } from "@/lib/notify/telegram";
 import { PageHeader } from "@/components/ui";
 import { PasswordForm } from "../forms";
 import { ProfileForm, TelegramLink } from "./_components/profile-form";
+import { TelegramPin } from "./_components/telegram-pin";
+import { moneyLimitCents } from "@/lib/tgpult/pin";
 import { twoFactorState } from "@/lib/auth/totp";
 import { TwoFactorSettings } from "@/components/security/two-factor";
 
@@ -26,6 +28,9 @@ export default async function Profile() {
       <section id="telegram" className="space-y-2">
         <h2 className="h2">Telegram</h2>
         <TelegramLink linked={!!u.telegramChatId} configured={telegramConfigured()} />
+      </section>
+      <section id="telegram-pin" className="space-y-2">
+        <TelegramPin pinSet={!!u.tgPinHash} setAt={u.tgPinSetAt?.toISOString() ?? null} limitEuros={Math.round((await moneyLimitCents()) / 100)} isOwner={s.role === "owner"} />
       </section>
       <ProfileForm me={{ name: u.name, locale: u.locale, notifyMode: u.notifyMode, quietHours: u.quietHours }} />
       {can(s, "ads.read") && (

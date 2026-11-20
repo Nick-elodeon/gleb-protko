@@ -1,7 +1,8 @@
 /** Texts and keyboards of the pult (pure: tests compare them as strings). */
 import { dueLabel } from "../quickadd";
 import { esc, linkLine, row, urlButton, type Keyboard } from "./io";
-import { onlyOpen, ruDate } from "./intent";
+import { ruDate } from "./intent";
+import { chatRoute, DEFAULT_MONEY_LIMIT_CENTS, eur, type ChatRoute } from "./money";
 import type { ApprovalView } from "./ports";
 import type { VacationDraft } from "./state";
 import { verbsFor } from "../approvals/verbs";
@@ -56,8 +57,14 @@ export function renderBrief(b: BriefData, dateLabel: string): { html: string; ke
   return { html: lines.join("\n") + linkLine("/"), keyboard };
 }
 
-/** `openOnly`: this reader may not decide it (their own request, over their limit) — «Открыть» only, like client texts and money. */
-export function renderApproval(a: ApprovalView, opts: { openOnly?: boolean; locale?: Locale } = {}): { html: string; keyboard: Keyboard } {
+/** Деньги в чате (D11): лимит и есть ли у читателя PIN. Без этого поля деньги — только «Открыть в панели» (как раньше). */
+export type MoneyCtx = { limitCents: number; pinSet: boolean };
+
+/**
+ * `openOnly`: this reader may not decide it (their own request, over their limit) — «Открыть» only, like client texts.
+ * `money`: лимит денег в чате и наличие PIN у читателя (D11): деньги в пределах лимита с PIN решаются здесь, остальное — в панели.
+ */
+export function renderApproval(a: ApprovalView, opts: { openOnly?: boolean; locale?: Locale; money?: MoneyCtx } = {}): { html: string; keyboard: Keyboard } {
   const L = opts.locale ?? "ru";
   const path = a.href || `/decisions?open=${a.id}`;
   // S7: Polar — no client name or text; HomeStory client text ≤120 signs.
@@ -87,13 +94,25 @@ export function renderApproval(a: ApprovalView, opts: { openOnly?: boolean; loca
   return finishApproval(a, path, lines, opts, L, false);
 }
 
-function finishApproval(a: ApprovalView, path: string, lines: string[], opts: { openOnly?: boolean }, L: Locale, manual: boolean): { html: string; keyboard: Keyboard } {
+/** Строка под карточкой, когда решать в чате нельзя (и почему). */
+function panelNote(r: Extract<ChatRoute, { mode: "panel" }>, L: Locale, limitCents: number): string {
+  if (r.reason === "over_limit") return tr(L, "card.money.over", { limit: eur(limitCents) });
+  if (r.reason === "no_amount") return tr(L, "card.money.noamount");
+  return tr(L, "card.openonly");
+}
+
+function finishApproval(a: ApprovalView, path: string, lines: string[], opts: { openOnly?: boolean; money?: MoneyCtx }, L: Locale, manual: boolean): { html: string; keyboard: Keyboard } {
+  const limit = opts.money?.limitCents ?? DEFAULT_MONEY_LIMIT_CENTS;
+  const route = chatRoute(a, limit, { manual });
+  const moneyOpen = route.mode === "money" && !opts.money?.pinSet;
   const open = urlButton(tr(L, "btn.open"), path);
-  const only = opts.openOnly || onlyOpen(a) || manual;
-  if (only) {
-    lines.push(opts.openOnly && !onlyOpen(a) ? `<i>${esc(tr(L, "card.other.decides"))}</i>` : `<i>${esc(tr(L, "card.openonly"))}</i>`);
-    return { html: lines.join("\n") + linkLine(path), keyboard: [row(open)] };
+  if (route.mode === "panel" || moneyOpen || opts.openOnly) {
+    const money = moneyOpen || (route.mode === "panel" && (route.reason === "over_limit" || route.reason === "no_amount"));
+    const note = route.mode === "panel" ? panelNote(route, L, limit) : opts.openOnly ? tr(L, "card.other.decides") : tr(L, "card.money.nopin");
+    lines.push(`<i>${esc(note)}</i>`);
+    return { html: lines.join("\n") + linkLine(path), keyboard: [row(money ? urlButton(tr(L, "btn.open.panel"), path) : open)] };
   }
+  if (route.mode === "money") lines.push(`<i>${esc(tr(L, "card.money.pin", { amount: eur(route.amountCents) }))}</i>`);
   return {
     html: lines.join("\n") + linkLine(path),
     keyboard: [row(

@@ -41,6 +41,8 @@ export type SettingsMap = {
    * a cost, profit carries cabinet spend + VAT and is marked «≈, допущение». `true`: ads count without VAT.
    */
   "finance.ads_vat_refundable": boolean;
+  /** W3 (Telegram, D11): до какой суммы (в центах) деньги можно решить в чате с PIN. Выше — только в панели. По умолчанию 300 €. */
+  "telegram.money_limit_cents": number;
   /** Чей старый единый Instagram-ключ (`ig_account` или env): `polar`, `homestory` или пусто = не известно (тогда ключ не засчитывается ни одному бизнесу). */
   "content.ig_legacy_business": "" | "polar" | "homestory";
   /** Payment link provider key (`manual` = none; the owner chooses a provider later, DEFERRED). No keys are stored here. */
@@ -118,6 +120,7 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
   ],
   "money.paymentProvider": "manual",
   "finance.ads_vat_refundable": false,
+  "telegram.money_limit_cents": 30000,
   "content.ig_legacy_business": "",
   "data.retention": { enabled: true, conversationsMonths: 36, waiversMonths: 12, leadsMonths: 24, requestDays: 30, reminderDays: 5 },
   "homestory.prepayPercent": 50,

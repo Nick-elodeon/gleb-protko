@@ -41,6 +41,14 @@ export async function clearKeyboard(chatId: string, messageId?: number) {
   await telegramTransport()?.clearKeyboard(chatId, messageId).catch(() => undefined);
 }
 
+/** Delete a message of the chat (the PIN the user typed). False when the transport cannot or Telegram refused. */
+export async function deleteMessage(chatId: string, messageId: number | undefined): Promise<boolean> {
+  if (messageId == null) return false;
+  const t = telegramTransport();
+  if (!t?.deleteMessage) return false;
+  return t.deleteMessage(chatId, messageId).catch(() => false);
+}
+
 type Downloader = (fileId: string) => Promise<{ buf: Buffer; path: string }>;
 const realDownloader: Downloader = (id) => tgm.downloadFile(id);
 let downloader: Downloader = realDownloader;

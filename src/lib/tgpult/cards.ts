@@ -12,7 +12,8 @@ import type { Session } from "../auth";
 import type { User } from "../db/schema";
 import type { Locale } from "../locale";
 import { esc, linkLine, row, say, urlButton } from "./io";
-import { onlyOpen } from "./intent";
+import { chatRoute } from "./money";
+import { moneyLimitCents } from "./pin";
 import { approvalsPort, type ApprovalView } from "./ports";
 import { safeTexts } from "./pii";
 import { localeOf, tr } from "./strings";
@@ -68,7 +69,7 @@ export async function handleCardReply(chatId: string, user: User, session: Sessi
   if (!comment) return true;
   const path = a.href || `/decisions?open=${a.id}`;
   if (a.status === "pending") {
-    if (onlyOpen(a) || !(await canDecide(a))) {
+    if (chatRoute(a, await moneyLimitCents()).mode === "panel" || !(await canDecide(a))) {
       await say(chatId, `${esc(tr(L, "card.openonly"))}${linkLine(path)}`, [row(urlButton(tr(L, "btn.open"), path))]);
       return true;
     }

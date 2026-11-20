@@ -26,7 +26,8 @@ import { journalUnion } from "../autopilot/journal-union";
 import { lastShadowDay, shadowLine } from "../ai/loop/shadow";
 import { addRigaDays, TZ, ymd } from "../time";
 import { revenueCentsOf } from "../today/owner";
-import { onlyOpen } from "../tgpult/intent";
+import { chatRoute } from "../tgpult/money";
+import { moneyLimitCents } from "../tgpult/pin";
 import { safeTexts } from "../tgpult/pii";
 import { ACTIONS_WORD, plural as pluralL, tr } from "../tgpult/strings";
 
@@ -126,12 +127,14 @@ async function headlineOf(lines: string[], facts: Record<string, number>, now: D
 }
 
 /** Карточки для брифа: топ-N ленты «Сегодня» (тот же порядок и те же фильтры), без клиента Polar в заголовке. */
-async function topCards(s: Session, now: Date, locale: Locale): Promise<{ cards: BriefCard[]; total: number; green: number }> {
+async function topCards(s: Session, now: Date, locale: Locale, money: { limitCents: number; pinSet: boolean }): Promise<{ cards: BriefCard[]; total: number; green: number }> {
   const feed = await buildTodayFeed(s, { now });
   const cards = feed.cards.slice(0, BRIEF_MAX_CARDS).map((c): BriefCard => {
     const m = c.model;
     const t = safeTexts({ business: m.business, kind: m.kind, title: m.title }, locale);
-    const open = onlyOpen({ kind: m.kind, amountCents: m.amountCents ?? null, telegramButtons: kindSpec(m.kind).telegramButtons === true, risk: m.risk === "bad" ? "high" : null }) || m.type === "manual";
+    // D11: деньги в пределах лимита решаются в чате (с PIN), если PIN задан; остальное и без PIN — «Открыть».
+    const r = chatRoute({ kind: m.kind, amountCents: m.amountCents ?? null, telegramButtons: kindSpec(m.kind).telegramButtons === true, risk: m.risk === "bad" ? "high" : null }, money.limitCents, { manual: m.type === "manual" });
+    const open = r.mode === "panel" || (r.mode === "money" && !money.pinSet);
     return { id: c.approvalId, title: t.title, deadline: m.deadlineLabel ?? null, kind: m.kind, business: m.business, yesLabel: t.hidden ? null : m.yesLabel ?? null, openOnly: open };
   });
   return { cards, total: feed.cards.length, green: feed.safe.length };
@@ -140,7 +143,7 @@ async function topCards(s: Session, now: Date, locale: Locale): Promise<{ cards:
 export async function buildBrief(user: User, kind: "daily" | "evening", locale: Locale, now = new Date()): Promise<BriefData> {
   const s = await sessionFromUser(user);
   const from = windowStart(now, kind);
-  const [{ cards, total, green }, night, count] = await Promise.all([topCards(s, now, locale), aiActivity(from, now), decisionsCount(s, { hideUnmet: true })]);
+  const [{ cards, total, green }, night, count] = await Promise.all([topCards(s, now, locale, { limitCents: await moneyLimitCents(), pinSet: !!user.tgPinHash }), aiActivity(from, now), decisionsCount(s, { hideUnmet: true })]);
   const decisions = Math.max(total, count);
   if (kind === "evening") {
     const A = schema.approvals;

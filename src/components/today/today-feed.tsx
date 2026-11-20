@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api-client";
-import { marketingNeeds2fa } from "@/lib/auth/danger";
+import { decisionNeeds2fa } from "@/lib/auth/danger";
 import { DecisionCard } from "@/components/ui/decision-card";
 import { FilterChips } from "@/components/ui/filter-chips";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -19,7 +19,7 @@ const SHOW_MS = 5000;
 const CHIPS: { value: Chip | "all"; label: string }[] = [{ value: "all", label: "Все" }, { value: "money", label: "Деньги" }, { value: "clients", label: "Клиенты" }, { value: "content", label: "Контент" }, { value: "ads", label: "Реклама" }];
 const BATCH_TIP = "Только то, что не уходит наружу и не тратит деньги: черновики, планы, задачи. Публикации, ответы клиентам и реклама всегда по одной.";
 /** Решения с кодом (2FA) принимаются в панели решения: там есть окно кода. */
-const needsPanel = (kind: string) => kind.startsWith("data.") || marketingNeeds2fa(kind) || kind === "rule.level_change" || kind === "month.close";
+const needsPanel = (kind: string) => kind.startsWith("data.") || decisionNeeds2fa(kind) || kind === "month.close";
 
 type ApprovalRes = { ok?: boolean; message?: string; approval?: { exec: { state: ExecState; text: string } | null } | null };
 type Cand = { id: string; name: string };
@@ -28,11 +28,11 @@ type Cand = { id: string; name: string };
  * Лента «Ждёт вас» (03-spec §4.2): чипы-фильтры, карточки решений, «Ещё N ждут», пакет «Одобрить безопасные».
  * На виду 5 карточек (телефон 3). Решённая карточка 5 секунд показывает состояние на месте, затем уходит.
  */
-export function TodayFeed({ feed, canBatch, expandAll = false, empty }: { feed: FeedDTO; canBatch: boolean; expandAll?: boolean; empty?: React.ReactNode }) {
+export function TodayFeed({ feed, canBatch, expandAll = false, empty, initialChip }: { feed: FeedDTO; canBatch: boolean; expandAll?: boolean; empty?: React.ReactNode; initialChip?: Chip }) {
   const router = useRouter();
   const toast = useToast();
   const { busy, run } = useSubmit();
-  const [chip, setChip] = useState<Chip | "all">("all");
+  const [chip, setChip] = useState<Chip | "all">(initialChip ?? "all");
   const [more, setMore] = useState(expandAll);
   const [local, setLocal] = useState<Record<string, { state: ExecState; text: string }>>({});
   const [gone, setGone] = useState<Set<string>>(new Set());

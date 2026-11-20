@@ -107,7 +107,7 @@ export function BankUpload({ businesses }: { businesses: ("polar" | "homestory")
         )}
       </div>
       {busy === "check" && <p className="text-sm text-muted" role="status">Проверяю файл…</p>}
-      {err && <p role="alert" className="rounded-xl border border-bad/30 bg-bad/[0.06] px-3 py-2 text-sm text-bad">{err}</p>}
+      {err && <p role="alert" className="rounded-xl border border-bad/30 bg-bad/[0.06] px-3 py-2 text-sm text-bad-text">{err}</p>}
       {prev?.knownFile && <p className="rounded-xl border border-warn/30 bg-warn/[0.06] px-3 py-2 text-sm">Этот файл уже загружен раньше: повторная загрузка ничего не добавит.</p>}
 
       {prev?.csv && mapping && (
@@ -146,12 +146,12 @@ export function BankUpload({ businesses }: { businesses: ("polar" | "homestory")
         </div>
       )}
       {prev?.format === "camt053" && <p className="text-sm">Формат: <b>camt.053 (ISO 20022)</b>{s?.accountIban ? <> · счёт {s.accountIban.slice(0, 4)}…{s.accountIban.slice(-4)}</> : null}</p>}
-      {prev?.error && <p role="alert" className="rounded-xl border border-bad/30 bg-bad/[0.06] px-3 py-2 text-sm text-bad">{prev.error}</p>}
+      {prev?.error && <p role="alert" className="rounded-xl border border-bad/30 bg-bad/[0.06] px-3 py-2 text-sm text-bad-text">{prev.error}</p>}
       {s && !prev?.error && (
         <div className="rounded-xl border border-line bg-stone/40 px-3 py-2 text-sm" data-bank-summary>
           <p>Период: <b>{dmy(s.periodFrom)} – {dmy(s.periodTo)}</b> · операций: <b>{s.count}</b></p>
           <p>Поступления: <b>{eur(s.incomingCents)}</b> ({s.incomingCount}) · списания: <b>{eur(s.outgoingCents)}</b> ({s.outgoingCount}){s.skipped ? ` · служебных строк пропущено: ${s.skipped}` : ""}</p>
-          {s.warnings.map((w, i) => <p key={i} className="mt-1 text-warn">{w}</p>)}
+          {s.warnings.map((w, i) => <p key={i} className="mt-1 text-warn-text">{w}</p>)}
         </div>
       )}
       {prev && (

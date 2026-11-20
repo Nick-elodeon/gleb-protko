@@ -43,7 +43,7 @@ function greeting(d: Date) {
 }
 
 /** «Сегодня» по должности (SPEC §3.1): владелец и менеджер — решения и «горит»; администратор Polar — день; мастер, менеджер HS, SMM — «Мой день». `?close=day` — «Закрыть день». */
-export default async function Today({ searchParams }: { searchParams: Promise<{ close?: string; biz?: string }> }) {
+export default async function Today({ searchParams }: { searchParams: Promise<{ close?: string; biz?: string; f?: string }> }) {
   const [session, scope, sp] = await Promise.all([getSession(), getScope(), searchParams]);
   if (!session) redirect("/login");
   const now = new Date();
@@ -112,7 +112,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
         <OwnerToday
           line={lineModel(total, now, perBiz)} feed={feed} setup={setup} banner={banner} canBatch={holdsAuthority(session, {})}
           burn={burning({ overdueTasks: facts.facts["tasks.overdue"], stuckOrders: facts.facts["orders.stuck"], lateReplies: facts.facts["unanswered.late"] })}
-          agenda={ag.filter((t) => t.at >= now)} aiDay={aiD} checked={checked} ai={ai} now={now}
+          agenda={ag.filter((t) => t.at >= now)} aiDay={aiD} checked={checked} ai={ai} now={now} initialChip={sp.f === "money" || sp.f === "clients" || sp.f === "content" || sp.f === "ads" ? sp.f : undefined}
         />
       </div>
     );

@@ -32,20 +32,20 @@ export function BankStatementActions({ id, exactCount, exactCents, canDelete }: 
   return (
     <div className="flex flex-wrap items-center gap-2" data-statement-actions>
       <button className="btn-primary" onClick={() => { setErr(null); setSkipped([]); setSheet("exact"); }} disabled={exactCount === 0}>Подтвердить все точные{exactCount ? ` (${exactCount})` : ""}</button>
-      {canDelete && <button className="btn-quiet text-bad" onClick={() => { setErr(null); setSheet("delete"); }}>Удалить выписку</button>}
+      {canDelete && <button className="btn-quiet text-bad-text" onClick={() => { setErr(null); setSheet("delete"); }}>Удалить выписку</button>}
       <Sheet open={sheet === "exact"} onClose={() => setSheet(null)} title="Подтвердить все точные" size="md">
         <div className="space-y-3">
           <p className="text-sm">Будет записано оплат: <b>{exactCount}</b> на сумму <b>{eur(exactCents)}</b>.</p>
           <p className="text-sm text-muted">«Точные» — это только строки, где в назначении указан номер счёта и сумма равна остатку по этому счёту до цента. Остальные строки не затрагиваются: их вы разбираете вручную. Каждая оплата — обычный платёж в журнале, источник «банк».</p>
           {skipped.length > 0 && <div className="rounded-xl border border-warn/30 bg-warn/[0.06] px-3 py-2 text-sm"><b>Пропущено:</b><ul className="list-disc pl-5">{[...new Set(skipped)].map((s, i) => <li key={i}>{s}</li>)}</ul></div>}
-          {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+          {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
           <button className="btn-primary w-full" onClick={exact} disabled={busy || exactCount === 0}>{busy ? "Записываю…" : `Подтвердить ${exactCount}`}</button>
         </div>
       </Sheet>
       <Sheet open={sheet === "delete"} onClose={() => setSheet(null)} title="Удалить выписку" size="md">
         <div className="space-y-3">
           <p className="text-sm text-muted">Удаляются файл-запись и все строки выписки. Это нужно, если файл загружен с неверными колонками. Выписку, по которой уже есть применённые платежи и расходы, удалить нельзя.</p>
-          {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+          {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
           <button className="btn-primary w-full" onClick={del} disabled={busy}>{busy ? "Удаляю…" : "Удалить выписку"}</button>
         </div>
       </Sheet>

@@ -90,7 +90,7 @@ export function ExpenseForm({ initial, categories, businesses, aiReady }: { init
           <label><span className="label">Заметка</span><input className="input" maxLength={1000} value={f.note} onChange={(e) => set({ note: e.target.value })} /></label>
           <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" className="mt-1" checked={!!f.correction} onChange={(e) => set({ correction: e.target.checked })} /><span><b>Корректировка</b>: возврат от поставщика или исправление расхода закрытого месяца. Введите суммы положительными: они вычтутся из расходов за дату корректировки. Для закрытого месяца поставьте сегодняшнюю дату.</span></label>
         </section>
-        {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+        {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
         <div className="flex flex-wrap gap-2"><button className="btn-primary" disabled={!!busy}>{busy === "save" ? "Сохраняю…" : "Записать расход"}</button>{f.id && <button type="button" className="btn-quiet" onClick={discard} disabled={!!busy}>Удалить черновик</button>}</div>
       </div>
       {f.receiptUrl && (

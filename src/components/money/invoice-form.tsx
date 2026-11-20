@@ -113,7 +113,7 @@ export function InvoiceForm({ initial, create }: { initial: InvoiceFormInitial; 
         <p className="text-xs text-muted">Суммы и PVN считает система; при сохранении они пересчитываются на сервере.</p>
       </section>
 
-      {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+      {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
       <div className="flex flex-wrap gap-2"><button className="btn-primary" disabled={busy}>{busy ? "Сохраняю…" : create ? "Создать черновик" : "Сохранить черновик"}</button></div>
     </form>
   );

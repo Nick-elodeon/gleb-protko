@@ -68,7 +68,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
             <div className="flex justify-between text-muted"><span>Оплачено</span><span className="num">{eur(inv.paidCents)}</span></div>
             {inv.kind === "invoice" && inv.status !== "void" && <div className="flex justify-between font-semibold"><span>Остаток</span><span className="num">{eur(remaining)}</span></div>}
             <p className="pt-1 text-xs text-muted">{vatLabel}{inv.dueDate ? ` · оплатить до ${inv.dueDate.split("-").reverse().join(".")}` : ""}</p>
-            {inv.voidReason && <p className="text-xs text-bad">Причина: {inv.voidReason}</p>}
+            {inv.voidReason && <p className="text-xs text-bad-text">Причина: {inv.voidReason}</p>}
           </aside>
         </section>
       )}

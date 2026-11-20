@@ -41,7 +41,7 @@ export function CommandBar() {
           <Icon name="mic" />
         </button>
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Спроси Джарвиса: «сколько записей на неделе?», «сделай сторис из последних фото про утренний лёд»"
-          className="min-w-0 flex-1 bg-transparent px-1 text-sm outline-none" />
+          className="min-w-0 flex-1 bg-transparent px-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ink" />
         <button disabled={busy} className="btn-primary px-3 py-2">{busy ? "…" : "Спросить"}</button>
       </form>
       {answer && <p className="whitespace-pre-line border-t border-line px-3 py-3 text-sm text-ink-2">{answer}</p>}

@@ -7,7 +7,7 @@ import { OpenShiftButton, ArriveButton, WritePassesButton } from "./actions";
 import { PASS_STATUS_LABEL } from "@/lib/crm/passes";
 
 const STATUS: Record<string, { label: string; cls: string }> = {
-  booked: { label: "Записан", cls: "text-muted" }, attended: { label: "Пришёл", cls: "text-ok" }, no_show: { label: "Не пришёл", cls: "text-bad" }, cancelled: { label: "Отменена", cls: "text-muted line-through" },
+  booked: { label: "Записан", cls: "text-muted" }, attended: { label: "Пришёл", cls: "text-ok-text" }, no_show: { label: "Не пришёл", cls: "text-bad-text" }, cancelled: { label: "Отменена", cls: "text-muted line-through" },
 };
 
 /** День администратора Polar: состояние ресурсов, что решить сейчас, лента записей с «Пришёл» в 1 тап, смена. */
@@ -26,7 +26,7 @@ export function AdminView({ day, endingPasses, firstName }: { day: AdminDay; end
       </section>
 
       {day.needNow.length > 0 && (
-        <section aria-label="Нужно решить сейчас"><h2 className="mb-2 text-lg font-semibold text-bad">Нужно решить сейчас</h2>
+        <section aria-label="Нужно решить сейчас"><h2 className="mb-2 text-lg font-semibold text-bad-text">Нужно решить сейчас</h2>
           <ul className="card divide-y divide-line border-bad/30">{day.needNow.map((d, i) => <li key={i}><Link href={`/bookings?booking=${d.bookingId}`} className="row-link text-sm">{d.text}</Link></li>)}</ul></section>)}
 
       <section aria-label="Записи дня">

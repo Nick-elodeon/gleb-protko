@@ -57,7 +57,7 @@ export default async function StatementPage({ params, searchParams }: { params: 
                 <span className="min-w-0 flex-1 basis-48"><span className="block truncate text-sm font-semibold">{l.counterparty || "Контрагент не указан"}</span>
                   <span className="line-clamp-2 break-words text-xs text-muted">{l.purpose || "Без назначения"}{l.reference ? ` · реф. ${l.reference}` : ""}</span></span>
                 {l.status === "matched" && <Pill tone="ok">Сопоставлено</Pill>}{l.status === "ignored" && <Pill tone="neutral">Не относится к бизнесу</Pill>}
-                <span className={"num w-28 text-right text-[16px] font-bold " + (l.amountCents < 0 ? "text-bad" : "")}>{l.amountCents < 0 ? "−" : "+"}{fmtMoney(Math.abs(l.amountCents), { decimals: "always" })}{l.currency !== "EUR" ? ` ${l.currency}` : ""}</span>
+                <span className={"num w-28 text-right text-[16px] font-bold " + (l.amountCents < 0 ? "text-bad-text" : "")}>{l.amountCents < 0 ? "−" : "+"}{fmtMoney(Math.abs(l.amountCents), { decimals: "always" })}{l.currency !== "EUR" ? ` ${l.currency}` : ""}</span>
               </div>
               {l.target && <p className="text-sm">→ <Link className="font-semibold text-primary" href={l.target.href}>{l.target.label}</Link></p>}
               {l.status === "ignored" && l.ignoredReason && <p className="text-xs text-muted">{l.ignoredReason}</p>}

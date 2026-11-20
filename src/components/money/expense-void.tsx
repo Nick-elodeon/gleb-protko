@@ -19,6 +19,6 @@ export function ExpenseVoid({ id }: { id: string }) {
     try { await api(`/api/money/expenses/${id}/void`, { method: "POST", body: { reason } }); toast.ok("Расход аннулирован"); router.refresh(); setOpen(false); }
     catch (x) { setErr(errorMessage(x)); } finally { lock.current = false; }
   };
-  if (!open) return <button className="btn-quiet text-bad" onClick={() => setOpen(true)}>Аннулировать</button>;
-  return <form onSubmit={go} className="flex flex-wrap items-center gap-2"><input className="input w-48" aria-label="Причина" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Причина" autoFocus /><button className="btn-ghost">Подтвердить</button>{err && <span role="alert" className="text-sm text-bad">{err}</span>}</form>;
+  if (!open) return <button className="btn-quiet text-bad-text" onClick={() => setOpen(true)}>Аннулировать</button>;
+  return <form onSubmit={go} className="flex flex-wrap items-center gap-2"><input className="input w-48" aria-label="Причина" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Причина" autoFocus /><button className="btn-ghost">Подтвердить</button>{err && <span role="alert" className="text-sm text-bad-text">{err}</span>}</form>;
 }

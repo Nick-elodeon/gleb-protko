@@ -64,7 +64,6 @@ export const SECTIONS: Section[] = [
     { href: "/marketing", label: "Обзор", match: ["/marketing"] },
     { href: "/content", label: "Контент", match: ["/content"] },
     { href: "/ads", label: "Реклама", match: ["/ads"] },
-    { href: "/marketing/assistant", label: "Ассистент", flag: "marketing.assistant" },
     { href: "/marketing/competitors", label: "Конкуренты", flag: "ads.competitors" },
     { href: "/marketing/protect", label: "Защита", flag: "ads.protection" },
     { href: "/campaigns", label: "Рассылки", match: ["/campaigns"] },
@@ -136,7 +135,6 @@ export const BOTTOM_BAR: Record<BarKey, (NavItemId | "camera")[]> = {
 export type FlaggedTab = { href: string; label: string; flag?: string; match?: string[] };
 /** Tabs of «Маркетинг → Контент» (SOCIAL-ASSIST-PORT §4.8). Existing URLs first, in the agreed order. */
 export const CONTENT_TABS: FlaggedTab[] = [
-  { href: "/content/calendar", label: "Календарь" },
   { href: "/content/plan", label: "План", flag: "content.plan" },
   { href: "/content/studio", label: "Студия" },
   { href: "/content/pool", label: "Материалы", flag: "marketing.pool" },
@@ -146,14 +144,11 @@ export const CONTENT_TABS: FlaggedTab[] = [
   { href: "/content/video", label: "Видео", flag: "content.video" },
   { href: "/content/queue", label: "Очередь", flag: "content.queue" },
   { href: "/content/seo", label: "SEO", flag: "content.seo" },
-  { href: "/content/approvals", label: "Согласования" },
 ];
 /** Tabs of «Маркетинг → Реклама» (package F builds the pages; `/ads` exists). */
 export const ADS_TABS: FlaggedTab[] = [
-  { href: "/ads", label: "Обзор" },
-  { href: "/ads/ads", label: "Объявления", flag: "ads.analysis" },
+  { href: "/ads", label: "Итог" },
   { href: "/ads/analysis", label: "Анализ", flag: "ads.analysis" },
-  { href: "/ads/history", label: "История", flag: "ads.analysis" },
   // M0-3: кабинеты (экраны за флагами, по умолчанию выключены); вторая строка «Meta · Google · Анализ · История» (12-ux-screens §1.1)
   { href: "/ads/meta", label: "Meta", flag: "ads.meta" },
   { href: "/ads/google", label: "Google", flag: "ads.google" },
@@ -300,7 +295,7 @@ export const SECTIONS_V2: Section[] = [
     { href: "/finance/invoices", label: "Счета", match: ["/finance/invoices"] }, { href: "/finance/expenses", label: "Расходы", match: ["/finance/expenses"] },
   ], show: ["/finance", "/finance/report", "/finance/invoices", "/finance/expenses"] },
   { id: "ai", label: "Что сделал ИИ", tabs: [
-    { href: "/autopilot", label: "Журнал" }, { href: "/autopilot?tab=limits", label: "Без моего «Да»" }, { href: "/autopilot?tab=lessons", label: "Чему научился" }, { href: "/autopilot/ai", label: "Расход ИИ" },
+    { href: "/autopilot", label: "Журнал" }, { href: "/autopilot?tab=auto", label: "Без моего «Да»" }, { href: "/autopilot?tab=limits", label: "Лимиты" }, { href: "/autopilot/ai", label: "Расход ИИ" },
   ], show: ["/autopilot", "/autopilot/ai"] },
   { id: "content", label: "Контент", tabs: [
     { href: "/content/plan", label: "План", match: ["/content/plan"] }, { href: "/content/pool", label: "Материалы", match: ["/content/pool"] }, { href: "/content/library", label: "Опубликовано", match: ["/content/library"] },

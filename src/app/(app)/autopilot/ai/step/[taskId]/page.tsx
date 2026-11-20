@@ -23,7 +23,7 @@ export default async function AiStepPage({ params }: { params: Promise<{ taskId:
   const ready = await aiReady();
   return (
     <div className="page-form space-y-4">
-      <nav aria-label="Назад"><Link href="/decisions" className="text-[14px] text-info underline">← Решения</Link></nav>
+      <nav aria-label="Назад"><Link href="/decisions" className="text-[14px] text-ink-2 underline">← Решения</Link></nav>
       <h1 className="h1">{step.title}</h1>
       <HumanStep
         taskId={t.id}

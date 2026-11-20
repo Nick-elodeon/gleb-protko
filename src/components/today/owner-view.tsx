@@ -34,7 +34,7 @@ export async function OwnerView({ biz, today, dg, green, money, canEditGoals = f
   return (
     <div className="space-y-6">
       <section aria-label="Утренние решения" className="card flex flex-wrap items-center gap-x-6 gap-y-2 p-4">
-        {green.total === 0 ? <p className="text-sm font-semibold text-ok">Решений нет ✓</p> : (
+        {green.total === 0 ? <p className="text-sm font-semibold text-ok-text">Решений нет ✓</p> : (
           <>
             <div className="min-w-0 flex-1 basis-64">
               <div className="text-base font-semibold">{green.total} {plural(green.total, "ждёт", "ждут", "ждут")} вас · ≈{Math.max(1, Math.round(green.total / 6))} мин</div>
@@ -48,12 +48,12 @@ export async function OwnerView({ biz, today, dg, green, money, canEditGoals = f
 
       <section aria-label="Горит">
         <h2 className="mb-2 text-sm font-semibold text-muted">Горит</h2>
-        {tiles.length === 0 ? <div className="card px-4 py-4 text-sm text-ok">Ничего не горит ✓</div> : (
+        {tiles.length === 0 ? <div className="card px-4 py-4 text-sm text-ok-text">Ничего не горит ✓</div> : (
           <div className="card grid grid-cols-2 divide-line overflow-hidden lg:grid-flow-col lg:auto-cols-fr lg:divide-x">
             {tiles.map((t) => (
               <div key={t.key} className="border-b border-line p-4 lg:border-b-0">
                 <Link href={t.href} className="block">
-                  <div className={clsx("num text-[28px] font-bold leading-none tracking-tight", t.tone === "bad" ? "text-bad" : t.tone === "warn" ? "text-warn" : "text-ink")}>{t.n}</div>
+                  <div className={clsx("num text-[28px] font-bold leading-none tracking-tight", t.tone === "bad" ? "text-bad-text" : t.tone === "warn" ? "text-warn-text" : "text-ink")}>{t.n}</div>
                   <div className="mt-2 text-sm font-semibold">{t.label}</div><div className="min-h-[1rem] text-xs text-muted">{t.hint}</div>
                 </Link>
                 <div className="mt-2">{t.action === "debt" ? (f["debt.remindable"] > 0 ? <RemindDebtsButton n={f["debt.remindable"]} className="btn-ghost min-h-[44px] px-3 text-sm" /> : <span className="text-xs text-muted">Напоминания на сегодня готовы</span>) : <Link href={t.href} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary">{t.action}</Link>}</div>
@@ -66,7 +66,7 @@ export async function OwnerView({ biz, today, dg, green, money, canEditGoals = f
       {money && (
         <Link href="/finance" aria-label="Деньги сегодня" className="card block px-4 py-3 text-sm hover:bg-stone/50">
           <span className="font-semibold">Деньги:</span> сегодня <b className="num">{sgn(f["money.today"])}</b> · вчера <b className="num">{sgn(f["money.yesterday"])}</b> · 7 дней <b className="num">{sgn(f["money.week"])}</b>{f["money.altegio.week"] > 0 && <span className="text-muted"> (в т.ч. визиты Altegio без платежа {eur(f["money.altegio.week"])})</span>}
-          {biz.includes("homestory") && <> · должны <b className="num text-warn">{eur(f["debt.cents"])}</b>{f["debt.late"] > 0 && <> (просрочено <b className="num text-bad">{eur(f["debt.late"])}</b>)</>} ▸</>}
+          {biz.includes("homestory") && <> · должны <b className="num text-warn-text">{eur(f["debt.cents"])}</b>{f["debt.late"] > 0 && <> (просрочено <b className="num text-bad-text">{eur(f["debt.late"])}</b>)</>} ▸</>}
         </Link>
       )}
 
@@ -76,7 +76,7 @@ export async function OwnerView({ biz, today, dg, green, money, canEditGoals = f
             <div className="mb-2 flex items-baseline justify-between"><h2 className="text-lg font-semibold">Мой день</h2><span className="sub">{ag.length ? `${ag.length} в расписании` : ""}</span></div>
             {overdue.total > 0 && (
               <ul className="card mb-3 divide-y divide-line border-bad/30">{overdue.items.map((t) => (
-                <li key={t.id}><Link href={t.href} className="row-link"><Icon name="clock" className="h-4 w-4 shrink-0 text-bad" /><span className="min-w-0 flex-1 truncate text-sm font-medium">{t.title}</span><span className="text-xs text-bad">просрочено {ago(t.dueAt)}</span></Link></li>))}
+                <li key={t.id}><Link href={t.href} className="row-link"><Icon name="clock" className="h-4 w-4 shrink-0 text-bad-text" /><span className="min-w-0 flex-1 truncate text-sm font-medium">{t.title}</span><span className="text-xs text-bad-text">просрочено {ago(t.dueAt)}</span></Link></li>))}
               </ul>)}
             {ag.length === 0 ? <div className="card px-5 py-6 text-sm text-muted">На сегодня нет визитов, выездов и задач. Хорошее время для контента: <Link className="font-semibold text-primary" href="/content/studio?new=1">создать пост</Link>.</div> : (
               <>
@@ -94,7 +94,7 @@ export async function OwnerView({ biz, today, dg, green, money, canEditGoals = f
               <ul className="card divide-y divide-line">{convs.map(({ c, name }) => (
                 <li key={c.id}><Link href={`/inbox/${c.id}`} className="row-link"><Avatar name={name} size={34} biz={c.business} />
                   <span className="min-w-0 flex-1"><span className="flex items-center gap-1.5 text-sm font-semibold"><span className="truncate">{name}</span><ChannelIcon channel={c.channel} className="h-3.5 w-3.5 text-muted" /></span><span className="block truncate text-sm text-muted">{c.lastPreview}</span></span>
-                  <span className={clsx("num shrink-0 text-xs font-semibold", c.slaDueAt && c.slaDueAt < now ? "text-bad" : "text-muted")}>{ago(c.lastMessageAt, now)}</span></Link></li>))}</ul></section>)}
+                  <span className={clsx("num shrink-0 text-xs font-semibold", c.slaDueAt && c.slaDueAt < now ? "text-bad-text" : "text-muted")}>{ago(c.lastMessageAt, now)}</span></Link></li>))}</ul></section>)}
         </div>
 
         <aside className="min-w-0 space-y-6">

@@ -28,7 +28,7 @@ export function ReceiptUpload({ business }: { business: "polar" | "homestory" | 
     <div>
       <input ref={input} type="file" accept="image/*,application/pdf" capture="environment" className="sr-only" id="receipt-file" onChange={(e) => onFile(e.target.files?.[0])} />
       <label htmlFor="receipt-file" className={"btn-primary cursor-pointer " + (busy ? "opacity-60" : "")}>{busy ? "Загружаю…" : "Загрузить чек"}</label>
-      {err && <p role="alert" className="mt-2 text-sm text-bad">{err}</p>}
+      {err && <p role="alert" className="mt-2 text-sm text-bad-text">{err}</p>}
     </div>
   );
 }

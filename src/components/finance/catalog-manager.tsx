@@ -135,7 +135,7 @@ export function CatalogManager({ items, presets: p0, calc: c0, canEdit }: { item
               <label><span className="label">Единица</span><input className="input" list="cat-units" maxLength={20} value={edit.unit ?? ""} onChange={(e) => setEdit({ ...edit, unit: e.target.value })} /><datalist id="cat-units">{QUOTE_UNITS.map((u) => <option key={u} value={u} />)}</datalist></label>
               <label><span className="label">Цена, €</span><input className="input num" inputMode="decimal" value={edit.priceStr ?? ""} onChange={(e) => setEdit({ ...edit, priceStr: e.target.value })} placeholder="18,50" /></label>
             </div>
-            {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+            {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
           </form>
         )}
       </Sheet>

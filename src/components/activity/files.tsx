@@ -159,7 +159,7 @@ export function EntityFiles({ type, id, tags, preset, checklistItemId, compact, 
       <input ref={galleryRef} type="file" multiple accept="image/*,video/*" className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ""; }} />
       <input ref={camRef} data-testid="camera-input" type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => onCamera(e.target.files)} />
 
-      {err && <p className="text-sm text-bad">{err} <button type="button" className="underline" onClick={() => void load()}>Повторить</button></p>}
+      {err && <p className="text-sm text-bad-text">{err} <button type="button" className="underline" onClick={() => void load()}>Повторить</button></p>}
       {!data && !err && <div className="flex gap-2">{[0, 1, 2].map((i) => <div key={i} className="h-24 w-24 animate-pulse rounded-lg bg-surface-sunken" />)}</div>}
 
       {data && (
@@ -205,7 +205,7 @@ function PendingThumb({ u }: { u: UploadItem }) {
     <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-line bg-surface-sunken" title={u.error || u.name} data-status={u.status} data-testid="upload-pending">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {u.preview ? <img src={u.preview} alt="" className="h-full w-full object-cover opacity-60" /> : <span className="flex h-full items-center justify-center px-1 text-center text-[11px] text-muted">{u.name}</span>}
-      <span className={clsx("absolute inset-x-0 bottom-0 bg-white/90 px-1 py-0.5 text-center text-[11px] font-medium", u.status === "error" ? "text-bad" : u.status === "waiting_net" ? "text-warn" : "text-ink")}>{text}</span>
+      <span className={clsx("absolute inset-x-0 bottom-0 bg-white/90 px-1 py-0.5 text-center text-[11px] font-medium", u.status === "error" ? "text-bad-text" : u.status === "waiting_net" ? "text-warn-text" : "text-ink")}>{text}</span>
       {u.status === "uploading" && <span className="absolute left-0 top-0 h-1 bg-primary transition-all" style={{ width: `${Math.round(u.progress * 100)}%` }} />}
       {(u.status === "error" || u.status === "waiting_net") && (
         <span className="absolute right-0.5 top-0.5 flex gap-0.5">

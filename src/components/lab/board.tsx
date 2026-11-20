@@ -88,9 +88,9 @@ export function LabBoard({ board, learnings, view, q, business, canWrite }: { bo
     const c = dragRef.current ? byId.get(dragRef.current) : null;
     setDrag(null); setOverCol(null);
     if (!c || c.column === col) return;
-    if (c.kind === "idea") { toast.show({ text: "Идею превращают в гипотезу кнопкой «Сформулировать гипотезы» в её карточке, а не перетаскиванием.", tone: "info" }); return; }
+    if (c.kind === "idea") { toast.show({ text: "Идею превращают в гипотезу кнопкой «Сформулировать гипотезы» в её карточке, а не перетаскиванием.", tone: "neutral" }); return; }
     const to = targetOf(c, col);
-    if (!to) { toast.show({ text: "Назад по шагам нельзя: эксперимент идёт вперёд или отменяется.", tone: "info" }); return; }
+    if (!to) { toast.show({ text: "Назад по шагам нельзя: эксперимент идёт вперёд или отменяется.", tone: "neutral" }); return; }
     try {
       const r = await api<Move>(`/api/lab/${c.id}/move`, { method: "POST", body: { to } });
       toast.ok(r.applied ? "Готово" : "Отправлено на апрув: ответ придёт в «Решения»");

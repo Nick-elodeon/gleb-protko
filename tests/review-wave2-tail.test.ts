@@ -128,8 +128,8 @@ describe("6. деньги Polar: одна функция, визиты Altegio �
     expect(r.altegioCents).toBe(3500);
     expect(r.cents).toBe(r.paymentsCents + r.altegioCents);
     const fin = readFileSync("src/app/(app)/finance/page.tsx", "utf8");
-    expect(fin).toContain("bizRevenue");
-    expect(fin).toContain("с визитами Altegio без платежа");
+    expect(fin).toContain("altegioUnpaidEstimate");
+    expect(fin).toContain("data-altegio-estimate");
   });
 });
 

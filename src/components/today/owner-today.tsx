@@ -29,6 +29,8 @@ export type OwnerTodayProps = {
   aiDay: AiDay;
   checked: Checked;
   ai: AiNow;
+  /** `?f=content` и т.п.: какой фильтр ленты открыт сразу. */
+  initialChip?: "money" | "clients" | "content" | "ads";
   /** Время проверки для пустой ленты: «07:30». */
   now: Date;
 };
@@ -87,7 +89,7 @@ export function OwnerToday(p: OwnerTodayProps) {
         )}
         {p.line && p.line.items.length > 0 && <OwnerLine line={p.line} />}
         {p.setup && done < p.setup.length && <SetupBlock rows={p.setup} done={done} />}
-        <Feed feed={{ cards: feed.cards, counts: feed.counts, safe: feed.safe }} canBatch={p.canBatch} empty={<FeedEmpty ai={p.ai} checked={p.checked} feed={feed} now={p.now} />} />
+        <Feed feed={{ cards: feed.cards, counts: feed.counts, safe: feed.safe }} canBatch={p.canBatch} initialChip={p.initialChip} empty={<FeedEmpty ai={p.ai} checked={p.checked} feed={feed} now={p.now} />} />
         {feed.blocked.length > 0 && (
           <p className="text-body text-ink-2">
             Не готово к решению: {feed.blocked.length}. {feed.blocked.slice(0, 2).map((b, i) => <span key={b.id}>{i > 0 ? "; " : ""}<Link href={b.href} className="link">{b.title}</Link> ({b.reason})</span>)}

@@ -4,7 +4,8 @@ import clsx from "clsx";
 import { Icon } from "../ui";
 import { errorMessage } from "@/lib/api-client";
 
-type Tone = "ok" | "bad" | "info";
+/** `info` — прежнее имя нейтрального тона (цвета у него нет); новый код пишет `neutral`. */
+type Tone = "ok" | "bad" | "neutral" | "info";
 export type ToastInput = { text: string; tone?: Tone; action?: { label: string; onClick: () => void }; ms?: number };
 type Item = ToastInput & { id: number };
 type Ctx = {
@@ -39,7 +40,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     show, dismiss,
     undo: (text, onUndo, ms = UNDO_MS) => show({
       text, tone: "ok", ms,
-      action: { label: "Отменить", onClick: () => { Promise.resolve(onUndo()).then(() => show({ text: "Отменено", tone: "info", ms: 2500 }), (e) => show({ text: errorMessage(e, "Не удалось отменить"), tone: "bad" })); } },
+      action: { label: "Отменить", onClick: () => { Promise.resolve(onUndo()).then(() => show({ text: "Отменено", tone: "neutral", ms: 2500 }), (e) => show({ text: errorMessage(e, "Не удалось отменить"), tone: "bad" })); } },
     }),
     ok: (text) => void show({ text, tone: "ok" }),
     error: (e, fallback) => void show({ text: errorMessage(e, fallback), tone: "bad" }),
@@ -52,7 +53,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div key={t.id} role={t.tone === "bad" ? "alert" : "status"}
             className={clsx("pointer-events-auto relative flex w-full max-w-md items-start gap-3 overflow-hidden rounded-xl border bg-white px-4 py-3 text-sm shadow-pop",
               t.tone === "bad" ? "border-bad/40" : t.tone === "ok" ? "border-ok/40" : "border-line")}>
-            <Icon name={t.tone === "bad" ? "alert" : t.tone === "ok" ? "check" : "bell"} className={clsx("mt-0.5 h-4 w-4 shrink-0", t.tone === "bad" ? "text-bad" : t.tone === "ok" ? "text-ok" : "text-muted")} />
+            <Icon name={t.tone === "bad" ? "alert" : t.tone === "ok" ? "check" : "bell"} className={clsx("mt-0.5 h-4 w-4 shrink-0", t.tone === "bad" ? "text-bad-text" : t.tone === "ok" ? "text-ok-text" : "text-muted")} />
             <span className="min-w-0 flex-1 text-ink">{t.text}</span>
             {t.action && <button className="shrink-0 min-h-[28px] font-semibold text-primary hover:underline" onClick={() => { t.action!.onClick(); dismiss(t.id); }}>{t.action.label}</button>}
             <button className="shrink-0 text-muted hover:text-ink" aria-label="Закрыть уведомление" onClick={() => dismiss(t.id)}><Icon name="x" className="h-4 w-4" /></button>

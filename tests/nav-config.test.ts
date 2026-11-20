@@ -145,7 +145,7 @@ describe("вкладки разделов (§3.1): один уровень, ≤5
   it("число вкладок и порядок", () => {
     for (const s of SECTIONS_V2) expect(s.tabs.length, s.id).toBeLessThanOrEqual(5);
     expect(labels(SECTIONS_V2.find((s) => s.id === "money")!.tabs)).toEqual(["Итог месяца", "Платежи и долги", "Счета", "Расходы"]);
-    expect(labels(SECTIONS_V2.find((s) => s.id === "ai")!.tabs)).toEqual(["Журнал", "Без моего «Да»", "Чему научился", "Расход ИИ"]);
+    expect(labels(SECTIONS_V2.find((s) => s.id === "ai")!.tabs)).toEqual(["Журнал", "Без моего «Да»", "Лимиты", "Расход ИИ"]);
     expect(labels(SECTIONS_V2.find((s) => s.id === "ads")!.tabs)).toEqual(["Итог", "Объявления", "Что попробовать", "Рассылки", "Отзывы"]);
   });
   it("панель только на страницах-списках", () => {

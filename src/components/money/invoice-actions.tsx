@@ -78,15 +78,15 @@ export function InvoiceActions({ id, status, kind, remainingCents, canSend }: Pr
       {live && <button className="btn-ghost" onClick={copy} disabled={!!busy}>Скопировать ссылку</button>}
       {live && <button className="btn-ghost" onClick={openPaid} disabled={!!busy}>Отметить оплачено</button>}
       {live && <button className="btn-ghost" onClick={paylink} disabled={!!busy}>Платёжная ссылка</button>}
-      {kind === "invoice" && status !== "draft" && status !== "void" && status !== "paid" && <button className="btn-quiet text-bad" onClick={() => { setReason(""); setErr(null); setSheet("void"); }} disabled={!!busy}>Сторно</button>}
-      {err && sheet === null && <p role="alert" className="basis-full text-sm text-bad">{err}</p>}
+      {kind === "invoice" && status !== "draft" && status !== "void" && status !== "paid" && <button className="btn-quiet text-bad-text" onClick={() => { setReason(""); setErr(null); setSheet("void"); }} disabled={!!busy}>Сторно</button>}
+      {err && sheet === null && <p role="alert" className="basis-full text-sm text-bad-text">{err}</p>}
 
       <Sheet open={sheet === "paid"} onClose={() => setSheet(null)} title="Отметить оплачено">
         <form onSubmit={submitPaid} className="space-y-3">
           <label className="block"><span className="label">Сумма, €</span><input className="input num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus /></label>
           <label className="block"><span className="label">Способ</span><select className="input" value={method} onChange={(e) => setMethod(e.target.value)}><option value="transfer">Перевод</option><option value="cash">Наличные</option><option value="card">Карта</option><option value="other">Другое</option></select></label>
           <p className="text-xs text-muted">Остаток по счёту: {eur(remainingCents)}. Платёж попадёт в журнал платежей.</p>
-          {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+          {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
           <button className="btn-primary w-full" disabled={!!busy}>{busy === "paid" ? "Записываю…" : "Записать оплату"}</button>
         </form>
       </Sheet>
@@ -94,7 +94,7 @@ export function InvoiceActions({ id, status, kind, remainingCents, canSend }: Pr
         <form onSubmit={submitVoid} className="space-y-3">
           <p className="text-sm text-muted">Счёт не удаляется: создаётся сторно-документ со своим номером, ссылка клиента закрывается. Если по счёту есть оплаты, сначала отмените платежи.</p>
           <label className="block"><span className="label">Причина</span><input className="input" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus /></label>
-          {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+          {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
           <button className="btn-primary w-full" disabled={!!busy}>{busy === "void" ? "Создаю…" : "Создать сторно"}</button>
         </form>
       </Sheet>

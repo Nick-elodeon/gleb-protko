@@ -16,7 +16,7 @@ import type { Business } from "@/lib/db/schema";
 export const dynamic = "force-dynamic";
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
 const MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
-const STATUS: Record<string, [string, "neutral" | "info" | "warn" | "ok" | "bad"]> = { draft: ["Черновик", "neutral"], needs_approval: ["Ждёт решения", "warn"], confirmed: ["Записан", "ok"], rejected: ["Отклонён", "bad"], void: ["Аннулирован", "bad"] };
+const STATUS: Record<string, [string, "neutral" | "warn" | "ok" | "bad"]> = { draft: ["Черновик", "neutral"], needs_approval: ["Ждёт решения", "warn"], confirmed: ["Записан", "ok"], rejected: ["Отклонён", "bad"], void: ["Аннулирован", "bad"] };
 const METHOD: Record<string, string> = { cash: "наличные", card: "карта", transfer: "перевод", other: "другое" };
 const chip = (on: boolean) => "inline-flex min-h-[36px] items-center rounded-full border px-3 py-1 text-[13px] font-medium " + (on ? "border-primary bg-primary/[0.08] text-primary" : "border-line text-muted hover:bg-stone");
 

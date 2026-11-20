@@ -89,18 +89,18 @@ describe("flags and navigation (M0-3)", () => {
     for (const p of ["/marketing", "/content", "/ads", "/campaigns", "/feedback"]) expect(item.match).toContain(p);
   });
 
-  it("section tabs: Обзор, Контент, Реклама, Ассистент, Конкуренты, Защита, Рассылки, Отзывы; new ones sit behind flags; old URLs unchanged", () => {
+  it("section tabs: Обзор, Контент, Реклама, Конкуренты, Защита, Рассылки, Отзывы; new ones sit behind flags; old URLs unchanged", () => {
     const sec = SECTIONS.find((s) => s.id === "marketing")!;
-    expect(sec.tabs.map((t) => t.label)).toEqual(["Обзор", "Контент", "Реклама", "Ассистент", "Конкуренты", "Защита", "Рассылки", "Отзывы"]);
-    expect(sec.tabs.map((t) => t.href)).toEqual(["/marketing", "/content", "/ads", "/marketing/assistant", "/marketing/competitors", "/marketing/protect", "/campaigns", "/feedback"]);
-    expect(sec.tabs.filter((t) => t.flag).map((t) => t.flag)).toEqual(["marketing.assistant", "ads.competitors", "ads.protection"]);
+    expect(sec.tabs.map((t) => t.label)).toEqual(["Обзор", "Контент", "Реклама", "Конкуренты", "Защита", "Рассылки", "Отзывы"]);
+    expect(sec.tabs.map((t) => t.href)).toEqual(["/marketing", "/content", "/ads", "/marketing/competitors", "/marketing/protect", "/campaigns", "/feedback"]);
+    expect(sec.tabs.filter((t) => t.flag).map((t) => t.flag)).toEqual(["ads.competitors", "ads.protection"]);
     for (const p of ["/marketing", "/marketing/settings/targets", "/ads", "/ads/meta", "/ads/analysis", "/content", "/campaigns", "/feedback"]) expect(sectionFor(p)?.id, p).toBe("marketing");
     expect(sectionFor("/finance")?.id).toBe("money");
   });
 
-  it("Ads sub-tabs: Meta and Google appear only with their flags; the old four stay", () => {
+  it("Ads sub-tabs: Meta and Google appear only with their flags; the old two stay", () => {
     const off = visibleTabs(ADS_TABS, { "ads.analysis": true });
-    expect(off.map((t) => t.href)).toEqual(["/ads", "/ads/ads", "/ads/analysis", "/ads/history"]);
-    expect(visibleTabs(ADS_TABS, { "ads.analysis": true, "ads.meta": true, "ads.google": true }).map((t) => t.href)).toEqual(["/ads", "/ads/ads", "/ads/analysis", "/ads/history", "/ads/meta", "/ads/google"]);
+    expect(off.map((t) => t.href)).toEqual(["/ads", "/ads/analysis"]);
+    expect(visibleTabs(ADS_TABS, { "ads.analysis": true, "ads.meta": true, "ads.google": true }).map((t) => t.href)).toEqual(["/ads", "/ads/analysis", "/ads/meta", "/ads/google"]);
   });
 });

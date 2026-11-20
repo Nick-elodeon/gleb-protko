@@ -21,7 +21,7 @@ export function FailureRow({ it }: { it: FailureRowItem }) {
   return (
     <li className="space-y-1 px-4 py-3">
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-        <Icon name="alert" className="mt-0.5 h-5 w-5 shrink-0 text-bad" />
+        <Icon name="alert" className="mt-0.5 h-5 w-5 shrink-0 text-bad-text" />
         <div className="min-w-0 flex-1">
           <p className="font-medium">{it.title}</p>
           {it.body && <p className="line-clamp-2 text-sm text-ink-2">{it.body}</p>}

@@ -75,28 +75,8 @@ export type DecisionCardModel = {
   exec?: { state: ExecState; /** Точный текст с временем; иначе берём типовой. */ text?: string };
 };
 
-/**
- * Статус ИИ для шапки (§4.1). Данные даёт `getAiStatus()` (П5); тип заморожен здесь.
- * TODO(П5): когда `getAiStatus` появится в ветке, реэкспортировать оттуда.
- */
-export type AiStatus = {
-  state: "ok" | "warn" | "paused" | "exhausted" | "not_connected" | "stopped";
-  spentCents: number;
-  limitCents: number;
-  /** Сколько лимита осталось, %. */
-  leftPct: number;
-  /** ISO, с какого момента пауза / стоп. */
-  since: string | null;
-};
+/** Статус ИИ для шапки (§4.1): источник — `getAiStatus()` (П5). */
+export type { AiStatus } from "@/lib/ai/status";
 
-/**
- * Состояние «Стоп всё» (§4.1). Источник — `lib/stop` (П6).
- * TODO(П6): когда `@/lib/stop` появится в ветке, заменить на `export type { StopState } from "@/lib/stop"`.
- */
-export type StopState = {
-  active: boolean;
-  /** ISO. */
-  since: string | null;
-  byName: string | null;
-  reason: string | null;
-};
+/** Состояние «Стоп всё» (§4.1): источник — `lib/stop` (П6). */
+export type { StopState } from "@/lib/stop";

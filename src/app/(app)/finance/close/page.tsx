@@ -38,7 +38,7 @@ export default async function ClosePage({ searchParams }: { searchParams: Promis
         {months.map((m) => (
           <Link key={m} href={`/finance/close?period=${m}`} aria-current={m === period ? "page" : undefined}
             className={"inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium " + (m === period ? "border-primary bg-primary/[0.08] text-primary" : "border-line text-muted hover:bg-stone")}>
-            {monthLabel(m).split(" ").map((w, i) => (i === 0 ? w.slice(0, 3) : w.slice(2))).join(" ")}{closed.has(m) && <span className="text-xs text-ok">закрыт</span>}
+            {monthLabel(m).split(" ").map((w, i) => (i === 0 ? w.slice(0, 3) : w.slice(2))).join(" ")}{closed.has(m) && <span className="text-xs text-ok-text">закрыт</span>}
           </Link>
         ))}
       </nav>

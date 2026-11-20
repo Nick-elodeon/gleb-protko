@@ -52,7 +52,7 @@ export function LoginForm() {
           <p className="mt-1 text-xs text-muted">6 цифр из приложения-аутентификатора. Нет телефона — введите резервный код.</p>
         </div>
         <label className="flex min-h-[44px] items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={remember} onChange={(e) => setRemember(e.target.checked)} />Запомнить это устройство на 30 дней</label>
-        {error && <p role="alert" className="text-sm font-bold text-bad">{error}</p>}
+        {error && <p role="alert" className="text-sm font-bold text-bad-text">{error}</p>}
         <button disabled={busy || code.trim().length < 6} className="btn-primary w-full">{busy ? "Проверяем…" : "Войти"}</button>
         <button type="button" className="btn-quiet w-full" onClick={() => { setStep("password"); setError(null); }}>Назад</button>
       </form>
@@ -63,7 +63,7 @@ export function LoginForm() {
     <form onSubmit={submit} className="space-y-4">
       <div><label className="label" htmlFor="email">Email</label><input id="email" name="email" type="email" required autoComplete="username" className="input" /></div>
       <div><label className="label" htmlFor="password">Пароль</label><input id="password" name="password" type="password" required autoComplete="current-password" className="input" /></div>
-      {error && <p role="alert" className="text-sm font-bold text-bad">{error}</p>}
+      {error && <p role="alert" className="text-sm font-bold text-bad-text">{error}</p>}
       <button disabled={busy} className="btn-primary w-full">{busy ? "Входим…" : "Войти"}</button>
     </form>
   );

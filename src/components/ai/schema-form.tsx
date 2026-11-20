@@ -95,10 +95,10 @@ function Field({ schema, name, path, value, onChange, errors, disabled, required
   const hint = schema.title && schema.description && schema.description !== schema.title ? schema.description : null;
   const lab = !top && (
     <label htmlFor={id} className="label">
-      {label}{required && !nullable ? <span aria-hidden className="text-bad"> *</span> : null}
+      {label}{required && !nullable ? <span aria-hidden className="text-bad-text"> *</span> : null}
     </label>
   );
-  const errLine = err ? <p role="alert" className="mt-1 text-[13px] text-bad">{err}</p> : null;
+  const errLine = err ? <p role="alert" className="mt-1 text-[13px] text-bad-text">{err}</p> : null;
   const hintLine = hint ? <p className="mt-1 text-caption text-muted">{hint}</p> : null;
 
   if (s.type === "object") {
@@ -123,7 +123,7 @@ function Field({ schema, name, path, value, onChange, errors, disabled, required
       const max = s.maxItems ?? 20;
       return (
         <div className="space-y-2" role="group" aria-label={label}>
-          <p className="label">{label}{required ? <span aria-hidden className="text-bad"> *</span> : null}</p>
+          <p className="label">{label}{required ? <span aria-hidden className="text-bad-text"> *</span> : null}</p>
           {arr.map((x, i) => (
             <div key={i} className="relative rounded-[10px] border border-line bg-surface-sunken/40 p-3">
               <div className="mb-2 flex items-center justify-between text-[13px] text-muted">

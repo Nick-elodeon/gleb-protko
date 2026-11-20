@@ -78,6 +78,6 @@ describe("M3-9: types 5 and 9, unknown outcome", () => {
   it("unknown outcome is critical (type 6) and says nothing is repeated", () => {
     const u = T.unknownOutcome("polar", "meta", "Группа 1");
     expect(isCriticalKind(u.kind)).toBe(true);
-    expect(u.body).toMatch(/НЕ повторяем/);
+    expect(u.body).toMatch(/не повторяли/);
   });
 });

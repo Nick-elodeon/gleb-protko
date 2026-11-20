@@ -9,9 +9,7 @@ import { BizChip } from "@/components/ui";
 import { rigaLocalToIso } from "@/components/ui/datetime";
 import type { ApprovalView } from "@/lib/approvals/views";
 import { useStepUp } from "@/components/security/step-up";
-import { marketingNeeds2fa } from "@/lib/auth/danger";
-// 03-spec §4.3: «Решать без меня» (`rule.level_change`) goes the protected way (code). TODO(П6): replace with `decisionNeeds2fa` from auth/danger when it lands (audit/05-requests.md).
-const kindNeeds2fa = (kind: string) => marketingNeeds2fa(kind) || kind === "rule.level_change" || kind === "month.close";
+import { decisionNeeds2fa as kindNeeds2fa } from "@/lib/auth/danger";
 import { Drop, MenuItem } from "./menu";
 import { RISK_BAR, RISK_TEXT, RISK_WORD, eur, fmtWhen, leftLabel, resultLine } from "./format";
 
@@ -73,7 +71,7 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
     } catch (e) { toast.error(e, "Не удалось утвердить"); }
   });
   // Marketing money actions (ads.* / mkt.*): 2FA required; a user without 2FA gets the «включите 2FA в настройках» message (403), not a bare failure.
-  const approve = a.kind.startsWith("data.") || kindNeeds2fa(a.kind) ? approveGuarded : () => call("decide", { decision: "approve", editedPayload: a.editable.includes("when") ? { when, ...(a.editable.includes("channels") ? { channels: nets } : {}) } : undefined }, "approved", "Не удалось утвердить");
+  const approve = a.kind.startsWith("data.") || kindNeeds2fa(a.kind) || a.kind === "month.close" ? approveGuarded : () => call("decide", { decision: "approve", editedPayload: a.editable.includes("when") ? { when, ...(a.editable.includes("channels") ? { channels: nets } : {}) } : undefined }, "approved", "Не удалось утвердить");
   const reject = () => call("decide", { decision: "reject", reason: reason.trim() || undefined }, "rejected", "Не удалось отклонить");
 
   useEffect(() => { setRejecting(false); setReason(""); }, [a.id]);
@@ -86,7 +84,7 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
       <header className="flex flex-wrap items-start gap-x-2 gap-y-1">
         <span className="chip bg-stone-2 text-ink-2">{a.kindLabel}</span>
         {a.business && <BizChip biz={a.business} />}
-        {left && <span className={clsx("ml-auto text-sm", left === "срок вышел" ? "text-bad" : "text-muted")} suppressHydrationWarning>⏱ {left}</span>}
+        {left && <span className={clsx("ml-auto text-sm", left === "срок вышел" ? "text-bad-text" : "text-muted")} suppressHydrationWarning>⏱ {left}</span>}
       </header>
       <h3 className="mt-2 text-[17px] font-semibold leading-snug">{a.title}</h3>
       {a.requestedByName && <p className="text-sm text-muted">Запросил(а): {a.requestedByName}</p>}
@@ -127,7 +125,7 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
         <section className="mt-3" aria-label="Проверки">
           <h4 className="text-label font-semibold uppercase tracking-wide text-muted">Проверки</h4>
           <ul className="mt-1 space-y-0.5 text-sm">
-            {a.checks.map((c, i) => <li key={i} className={clsx("flex gap-2", !c.ok && "font-medium text-bad")}><span aria-hidden>{c.ok ? "✔" : "✘"}</span><span className="sr-only">{c.ok ? "пройдена:" : "не пройдена:"}</span>{c.label}</li>)}
+            {a.checks.map((c, i) => <li key={i} className={clsx("flex gap-2", !c.ok && "font-medium text-bad-text")}><span aria-hidden>{c.ok ? "✔" : "✘"}</span><span className="sr-only">{c.ok ? "пройдена:" : "не пройдена:"}</span>{c.label}</li>)}
           </ul>
         </section>
       )}
@@ -159,7 +157,7 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
           {a.comment && <p className="text-muted">Комментарий: {a.comment}</p>}
           {a.status === "approved" && a.undoUntil && !a.executedAt && <p className="text-muted">Выполнится после {fmtWhen(a.undoUntil)}: пока можно отменить пакет.</p>}
           {a.execError && (
-            <p className="mt-1 text-bad">Не выполнено: {a.execError}
+            <p className="mt-1 text-bad-text">Не выполнено: {a.execError}
               {owner && <button type="button" className="btn-ghost ml-2 min-h-[44px]" disabled={busy} onClick={() => call("retry", {}, "retried", "Не удалось повторить")}>Повторить</button>}
             </p>
           )}

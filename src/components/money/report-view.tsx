@@ -50,7 +50,7 @@ function Total({ label, cents, prev, strong }: { label: string; cents: number; p
     <div className={"flex flex-wrap items-baseline gap-x-3 px-4 py-2.5 " + (strong ? "bg-stone" : "")}>
       <span className={"min-w-0 flex-1 basis-44 " + (strong ? "text-[16px] font-bold" : "text-[15px] font-semibold")}>{label}
         {prev !== undefined && <span className="block text-xs font-normal text-muted">прошлый период {eur(prev)} · {signed(cents - prev)}</span>}</span>
-      <span className={"num text-right " + (strong ? "text-[19px] font-bold" : "text-[15px] font-bold") + (strong && cents < 0 ? " text-bad" : "")} data-total>{eur(cents)}</span>
+      <span className={"num text-right " + (strong ? "text-[19px] font-bold" : "text-[15px] font-bold") + (strong && cents < 0 ? " text-bad-text" : "")} data-total>{eur(cents)}</span>
     </div>
   );
 }

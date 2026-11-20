@@ -30,7 +30,7 @@ export default async function Seo({ searchParams }: { searchParams: Promise<{ ru
       <SeoStart businesses={s.businesses} defaultUrl={view?.run.url ?? runs[0]?.url ?? ""} activeId={active?.id ?? null} />
       {!view ? <div className="card px-6 py-8 text-sm text-muted">Проверок пока нет. Укажите адрес сайта клиента и нажмите «Проверить сайт»: получите балл, список проблем простыми словами и «как исправить».</div> : (
         <>
-          <div className="mb-4 flex flex-wrap items-center gap-3"><h2 className="text-lg font-semibold">{new URL(view.run.url).host}</h2><Pill tone={view.run.status === "done" ? "ok" : view.run.status === "failed" ? "bad" : "info"}>{STATUS[view.run.status] ?? view.run.status}</Pill>{(view.run.status === "running" || view.run.status === "queued") && <span className="num text-sm text-muted">{view.run.progress}%</span>}</div>
+          <div className="mb-4 flex flex-wrap items-center gap-3"><h2 className="text-lg font-semibold">{new URL(view.run.url).host}</h2><Pill tone={view.run.status === "done" ? "ok" : view.run.status === "failed" ? "bad" : "neutral"}>{STATUS[view.run.status] ?? view.run.status}</Pill>{(view.run.status === "running" || view.run.status === "queued") && <span className="num text-sm text-muted">{view.run.progress}%</span>}</div>
           {view.run.error && <p role="alert" className="card mb-4 p-4 text-sm text-bad-text">{view.run.error}</p>}
           {report && view.result && (
             <>

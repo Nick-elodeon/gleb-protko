@@ -154,7 +154,7 @@ export function Composer({ type, id, placeholder, parentId, autoFocus, onPosted,
     const text = v.text.trim();
     const ready = files.filter((f) => f.attId).map((f) => f.attId!);
     if (!text && !ready.length) { input.current?.focus(); return; }
-    if (pending.length) { toast.show({ text: waitingNet ? "Нет сети: файлы отправятся, когда появится связь. Отправьте комментарий позже." : "Дождитесь загрузки файлов…", tone: "info" }); return; }
+    if (pending.length) { toast.show({ text: waitingNet ? "Нет сети: файлы отправятся, когда появится связь. Отправьте комментарий позже." : "Дождитесь загрузки файлов…", tone: "neutral" }); return; }
     setBusy(true);
     try {
       const mentions = v.mentions.filter((m) => text.includes(`@${m.name}`)).map((m) => m.id);

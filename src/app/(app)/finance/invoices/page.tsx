@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
 const MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
 export const INVOICE_STATUS_LABEL: Record<string, string> = { draft: "Черновик", issued: "Выставлен", partial: "Частично оплачен", paid: "Оплачен", void: "Аннулирован" };
-export const INVOICE_TONE: Record<string, "neutral" | "info" | "warn" | "ok" | "bad"> = { draft: "neutral", issued: "info", partial: "warn", paid: "ok", void: "bad" };
+export const INVOICE_TONE: Record<string, "neutral" | "warn" | "ok" | "bad"> = { draft: "neutral", issued: "neutral", partial: "warn", paid: "ok", void: "bad" };
 const chip = (on: boolean) => "inline-flex min-h-[36px] items-center rounded-full border px-3 py-1 text-[13px] font-medium " + (on ? "border-primary bg-primary/[0.08] text-primary" : "border-line text-muted hover:bg-stone");
 
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ month?: string; status?: string; q?: string; all?: string }> }) {

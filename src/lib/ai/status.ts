@@ -3,7 +3,16 @@
  * Контракт `AiStatus` (`lib/contracts.ts`) заморожен; сверх него отдаём поля, которые нужны шапке без пересчёта.
  * Чистая часть (`computeAiStatus`) не ходит в базу, чтобы её можно было проверить таблицей случаев.
  */
-import type { AiStatus } from "@/lib/contracts";
+/** Контракт статуса ИИ для шапки (03-spec §4.1); реэкспортируется из `lib/contracts.ts`. */
+export type AiStatus = {
+  state: "ok" | "warn" | "paused" | "exhausted" | "not_connected" | "stopped";
+  spentCents: number;
+  limitCents: number;
+  /** Сколько лимита осталось, %. */
+  leftPct: number;
+  /** ISO, с какого момента пауза / стоп. */
+  since: string | null;
+};
 
 export type AiStatusInputs = {
   connected: boolean;

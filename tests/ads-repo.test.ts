@@ -152,7 +152,8 @@ describe("numbers boundary (03-spec §5.1): who may call the raw readers", () =>
     "src/app/(app)/ads/page.tsx", "src/app/(app)/analytics/page.tsx", "src/app/(app)/finance/page.tsx", "src/app/api/finance/export/route.ts",
     "src/lib/ads/actions/verify.ts", "src/lib/ads/analysis.ts", "src/lib/ads/google-view.ts", "src/lib/ads/history.ts", "src/lib/ads/meta-view.ts",
     "src/lib/digest/index.ts", "src/lib/marketing/cards/input.ts", "src/lib/marketing/insights/collect.ts", "src/lib/marketing/summary.ts", "src/lib/marketing/weekly.ts",
-    "src/lib/today/batch.ts", "src/lib/today/owner.ts", "src/lib/tracking/funnel.ts",
+    "src/lib/today/batch.ts", "src/lib/today/owner.ts", "src/lib/today/setup.ts", "src/lib/tracking/funnel.ts", // setup.ts: «есть ли вообще данные Google» (не число для экрана), нужен сырой читатель
+   
   ]);
   const strip = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
   function callers(): string[] {

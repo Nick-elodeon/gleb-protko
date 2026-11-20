@@ -5,9 +5,11 @@
  */
 import type { OwnerLine as OwnerLineData, Num } from "@/lib/numbers";
 import { count, eurC, numCaption, NUM_LABELS, costReasonText } from "@/lib/numbers";
+import { plural } from "@/lib/activity/format";
 import type { NumModel } from "@/components/ui/num";
 import type { OwnerLineModel } from "@/components/ui/owner-line";
 
+const leadsWord = (n: number | null) => (n == null ? count(n) : `${count(n)} ${plural(n, "заявка", "заявки", "заявок")}`);
 const STALE_HOURS = 26;
 const dm = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
 
@@ -35,7 +37,7 @@ export function lineItems(d: OwnerLineData, now: Date): NumModel[] {
   }
   if (d.ads && d.ads.spend.value != null) {
     const cost = d.ads.cost.value != null ? `цена заявки ${eurC(d.ads.cost.value)}` : costReasonText(d.ads.cost) ?? undefined;
-    out.push(model(d.ads.spend, "Реклама", `${eurC(d.ads.spend.value)} → ${count(d.ads.leads.value)}`, [d.ads.leads.value != null ? "→ заявки с рекламы в CRM" : "", cost].filter(Boolean).join("; "), now));
+    out.push(model(d.ads.spend, "Реклама", `${eurC(d.ads.spend.value)} → ${leadsWord(d.ads.leads.value)}`, [d.ads.leads.value != null ? "→ заявки с рекламы в CRM" : "", cost].filter(Boolean).join("; "), now));
   }
   return out;
 }

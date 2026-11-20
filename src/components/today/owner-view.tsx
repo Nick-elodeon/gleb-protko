@@ -14,6 +14,9 @@ import { GoalsBlock } from "@/components/metrics/goals-block";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "auto" });
 const sgn = (c: number) => `${c >= 0 ? "+" : "−"}${eur(Math.abs(c))}`;
+/** «Анна: 1 · без исполнителя: 2» — у каждого числа видно, чьё оно. */
+const teamHint = (team: { name: string; n: number }[]) =>
+  team.slice(0, 3).map((x) => `${x.name === "Без исполнителя" ? "без исполнителя" : x.name.split(" ")[0]}: ${x.n}`).join(" · ");
 const KIND_ICON = { visit: "drop", measure: "pin", pickup: "order", delivery: "order", task: "task" } as const;
 
 export type GreenInfo = { green: number; total: number; groups: { label: string; n: number }[] };
@@ -25,8 +28,8 @@ export async function OwnerView({ biz, today, dg, green, money, canEditGoals = f
   const [ag, overdue, convs, k] = await Promise.all([agenda(biz, now), overdueTasks(biz, 4), latestConversations(biz, 3), kpis(biz, new Date(now.getTime() - 30 * 86_400_000), now)]);
   const upcoming = ag.filter((t) => t.at >= now), past = ag.filter((t) => t.at < now);
   const tiles = [
-    f.unanswered > 0 && { key: "u", n: f.unanswered, label: "ждут ответа", hint: f["unanswered.late"] ? `${f["unanswered.late"]} дольше 15 минут` : "в «Переписке»", tone: f["unanswered.late"] ? "bad" : "ink", href: "/inbox", action: "Открыть" },
-    f["tasks.overdue"] > 0 && { key: "o", n: f["tasks.overdue"], label: "просрочено у команды", hint: today.team.slice(0, 3).map((x) => `${x.name.split(" ")[0]} ${x.n}`).join(" · "), tone: "bad", href: "/tasks?view=overdue", action: "Кому что ▸" },
+    f.unanswered > 0 && { key: "u", n: f.unanswered, label: plural(f.unanswered, "клиент ждёт ответа", "клиента ждут ответа", "клиентов ждут ответа"), hint: f["unanswered.late"] ? `из них ${f["unanswered.late"]} — дольше 15 минут` : "в «Переписке»", tone: f["unanswered.late"] ? "bad" : "ink", href: "/inbox", action: "Открыть" },
+    f["tasks.overdue"] > 0 && { key: "o", n: f["tasks.overdue"], label: plural(f["tasks.overdue"], "задача команды просрочена", "задачи команды просрочены", "задач команды просрочены"), hint: teamHint(today.team), tone: "bad", href: "/tasks?view=overdue", action: "Кому что ▸" },
     f["orders.stuck"] > 0 && { key: "s", n: f["orders.stuck"], label: plural(f["orders.stuck"], "заказ застрял", "заказа застряли", "заказов застряли"), hint: "больше 7 дней на этапе", tone: "warn", href: "/orders", action: "Что мешает ▸" },
     money && f["debt.orders"] > 0 && { key: "d", n: eur(f["debt.cents"]), label: "должны клиенты", hint: `${f["debt.orders"]} ${plural(f["debt.orders"], "заказ", "заказа", "заказов")}${f["debt.late"] ? `, просрочено ${eur(f["debt.late"])}` : ""}`, tone: f["debt.late"] ? "bad" : "warn", href: "/finance#debts", action: "debt" },
   ].filter(Boolean) as { key: string; n: number | string; label: string; hint: string; tone: string; href: string; action: string }[];
@@ -37,7 +40,7 @@ export async function OwnerView({ biz, today, dg, green, money, canEditGoals = f
         {green.total === 0 ? <p className="text-sm font-semibold text-ok-text">Решений нет ✓</p> : (
           <>
             <div className="min-w-0 flex-1 basis-64">
-              <div className="text-base font-semibold">{green.total} {plural(green.total, "ждёт", "ждут", "ждут")} вас · ≈{Math.max(1, Math.round(green.total / 6))} мин</div>
+              <div className="text-base font-semibold">{green.total} {plural(green.total, "решение ждёт", "решения ждут", "решений ждут")} вас · ≈{Math.max(1, Math.round(green.total / 6))} мин</div>
               <div className="mt-0.5 text-xs text-muted">{green.groups.map((g) => `${g.n} ${g.label}`).join(" · ")}</div>
             </div>
             {green.green > 0 && <Link href="/decisions" className="btn-primary min-h-[44px]">Утвердить зелёные ({green.green})</Link>}
@@ -65,7 +68,7 @@ export async function OwnerView({ biz, today, dg, green, money, canEditGoals = f
 
       {money && (
         <Link href="/finance" aria-label="Деньги сегодня" className="card block px-4 py-3 text-sm hover:bg-stone/50">
-          <span className="font-semibold">Деньги:</span> сегодня <b className="num">{sgn(f["money.today"])}</b> · вчера <b className="num">{sgn(f["money.yesterday"])}</b> · 7 дней <b className="num">{sgn(f["money.week"])}</b>{f["money.altegio.week"] > 0 && <span className="text-muted"> (в т.ч. визиты Altegio без платежа {eur(f["money.altegio.week"])})</span>}
+          <span className="font-semibold">Деньги:</span> сегодня <b className="num">{sgn(f["money.today"])}</b> · вчера <b className="num">{sgn(f["money.yesterday"])}</b> · 7 дней <b className="num">{sgn(f["money.week"])}</b>{f["money.altegio.week"] > 0 && <span className="text-muted"> (из них {eur(f["money.altegio.week"])} — визиты Polar в Altegio, где оплата ещё не отмечена)</span>}
           {biz.includes("homestory") && <> · должны <b className="num text-warn-text">{eur(f["debt.cents"])}</b>{f["debt.late"] > 0 && <> (просрочено <b className="num text-bad-text">{eur(f["debt.late"])}</b>)</>} ▸</>}
         </Link>
       )}

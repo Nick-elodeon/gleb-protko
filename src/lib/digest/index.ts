@@ -55,12 +55,12 @@ async function daily(c: Ctx, t: OwnerToday): Promise<{ lines: DigestLine[]; acti
     const v = F(t, "polar.visits.yesterday"), no = F(t, "polar.noshow.yesterday");
     L.push({ key: "polar.yesterday", href: "/bookings", text: `Вчера Polar: ${v} ${plural(v, "визит", "визита", "визитов")}${no ? `, ${no} ${plural(no, "неявка", "неявки", "неявок")}` : ""}` });
   }
-  L.push({ key: "money", href: "/finance", text: `Деньги: сегодня ${signed(F(t, "money.today"))} · вчера ${signed(F(t, "money.yesterday"))} · 7 дней ${signed(F(t, "money.week"))}${F(t, "money.altegio.week") > 0 ? ` (в т.ч. визиты Altegio без платежа ${signed(F(t, "money.altegio.week"))})` : ""}` });
+  L.push({ key: "money", href: "/finance", text: `Деньги: сегодня ${signed(F(t, "money.today"))} · вчера ${signed(F(t, "money.yesterday"))} · 7 дней ${signed(F(t, "money.week"))}${F(t, "money.altegio.week") > 0 ? ` (из них ${signed(F(t, "money.altegio.week"))} — визиты Polar в Altegio, где оплата ещё не отмечена)` : ""}` });
   if (hs) L.push({ key: "debt", href: "/finance#debts", text: F(t, "debt.orders") ? `Должны: ${eur(F(t, "debt.cents"))}, просрочено ${eur(F(t, "debt.late"))} (${F(t, "debt.orders")} ${plural(F(t, "debt.orders"), "заказ", "заказа", "заказов")})` : "Долгов нет" });
   const un = F(t, "unanswered");
-  L.push({ key: "unanswered", href: "/inbox", text: un ? `Ждут ответа: ${un}${F(t, "unanswered.late") ? `, дольше 15 минут: ${F(t, "unanswered.late")}` : ""}` : "Все клиенты получили ответ" });
+  L.push({ key: "unanswered", href: "/inbox", text: un ? `${un} ${plural(un, "клиент ждёт", "клиента ждут", "клиентов ждут")} ответа${F(t, "unanswered.late") ? `, из них ${F(t, "unanswered.late")} — дольше 15 минут` : ""}` : "Все клиенты получили ответ" });
   const od = F(t, "tasks.overdue");
-  if (od) L.push({ key: "overdue", href: "/tasks?view=overdue", text: `Просрочено у команды: ${od}${t.team.length ? ` (${t.team.slice(0, 3).map((x) => `${x.name.split(" ")[0]} ${x.n}`).join(" · ")})` : ""}` });
+  if (od) L.push({ key: "overdue", href: "/tasks?view=overdue", text: `${od} ${plural(od, "задача команды просрочена", "задачи команды просрочены", "задач команды просрочены")}${t.team.length ? ` (${t.team.slice(0, 3).map((x) => `${x.name === "Без исполнителя" ? "без исполнителя" : x.name.split(" ")[0]}: ${x.n}`).join(" · ")})` : ""}` });
   if (hs && F(t, "orders.stuck")) L.push({ key: "stuck", href: "/orders", text: `Заказов застряло: ${F(t, "orders.stuck")}` });
   if (polar && F(t, "passes.ending")) L.push({ key: "passes", href: "/bookings/passes", text: `Абонементы на грани: ${F(t, "passes.ending")}` });
   L.push({ key: "agenda", href: "/", text: `Сегодня в расписании: ${F(t, "agenda.today")}` });
@@ -136,7 +136,7 @@ async function weekly(c: Ctx, t: OwnerToday): Promise<{ lines: DigestLine[]; fac
   const byUser = await db().select({ name: schema.users.name, n: sql<number>`count(*)::int` }).from(tk).innerJoin(schema.users, eq(schema.users.id, tk.assigneeId))
     .where(and(eq(tk.status, "done"), gte(tk.doneAt, p.weekFrom), lt(tk.doneAt, c.now))).groupBy(schema.users.name).orderBy(sql`count(*) desc`).limit(3);
   if (byUser.length || t.team.length) {
-    L.push({ key: "team", href: "/tasks", text: `Команда: закрыто ${byUser.map((u) => `${u.name.split(" ")[0]} ${u.n}`).join(" · ") || "—"}${t.team.length ? `; просрочки ${t.team.slice(0, 3).map((x) => `${x.name.split(" ")[0]} ${x.n}`).join(" · ")}` : ""}` });
+    L.push({ key: "team", href: "/tasks", text: `Команда, закрыто задач: ${byUser.map((u) => `${u.name.split(" ")[0]}: ${u.n}`).join(" · ") || "—"}${t.team.length ? `; просрочено задач — ${t.team.slice(0, 3).map((x) => `${x.name === "Без исполнителя" ? "без исполнителя" : x.name.split(" ")[0]}: ${x.n}`).join(" · ")}` : ""}` });
   }
   return { lines: L, facts, actions: [{ label: "Открыть панель", href: "/" }, { label: "Все цифры", href: "/finance" }] };
 }

@@ -44,7 +44,7 @@ const feedOf = (cards: FeedCard[], over: Partial<TodayFeed> = {}): TodayFeed => 
 const props = (over: Partial<OwnerTodayProps> = {}): OwnerTodayProps => ({
   line: lineModel(data(), NOW), feed: feedOf([card("1"), card("2"), card("3"), card("4"), card("5"), card("6"), card("7")], { safe: [{ id: "9", title: "План" }, { id: "8", title: "Урок" }] }),
   setup: null, banner: null, canBatch: true, burn: [], agenda: [], aiDay: { made: 6, waiting: 1, cancelled: 0, expired: 1 },
-  checked: { lastAt: new Date("2026-11-20T05:30:00Z"), rules: [{ key: "ads_check", n: 1 }] }, ai: { kind: "ok" }, now: NOW, ...over,
+  checked: { lastAt: new Date("2026-11-20T05:30:00Z"), rules: [{ key: "ads_check", title: "Проверка", n: 1 }] }, ai: { kind: "ok" }, now: NOW, ...over,
 });
 const norm = (t: string) => t.replace(/\s/g, " ");
 const html = (p: OwnerTodayProps) => renderToStaticMarkup(<OwnerToday {...p} />);
@@ -58,12 +58,12 @@ describe("OwnerLine: four numbers, each with a period and a source", () => {
     expect(m.items[1].value).not.toMatch(/просрочено/); // the overdue part is a separate line, the value stays one short token
     expect(m.items[1].note).toMatch(/просрочено/);
     expect(m.items[2].value).toBe("5 (2 без ответа)");
-    expect(norm(m.items[3].value)).toBe("2 925 € → 2");
+    expect(norm(m.items[3].value)).toBe("2 925 € → 2 заявки");
     expect(m.items[3].source).toMatch(/мало заявок/);
     for (const i of m.items) expect(i.period).toBeTruthy();
     const h = norm(html(props()));
     expect(h).toContain("1 415 €");
-    expect(h).toContain("2 925 € → 2");
+    expect(h).toContain("2 925 € → 2 заявки");
   });
   it("without rights the number is absent, not zero", () => {
     const m = lineModel(data({ received: null, altegioEstimate: null, owed: null, ads: null }), NOW);
@@ -149,7 +149,7 @@ describe("what is no longer on the owner's home", () => {
   it("no «Факты дня», «Цели», «Цифры за 30 дней», «Давно не были»", () => {
     const h = html(props({ agenda: [], burn: burning({ overdueTasks: 3, stuckOrders: 0, lateReplies: 0 }) }));
     for (const gone of ["Факты дня", "Цели", "Цифры за 30 дней", "Давно не были", "Ассистент не подключён"]) expect(h).not.toContain(gone);
-    expect(h).toContain("просрочено у команды 3");
+    expect(h).toContain("3 задачи команды просрочены");
   });
   it("«Горит» is absent when nothing burns", () => {
     expect(burning({ overdueTasks: 0, stuckOrders: 0, lateReplies: 0 })).toEqual([]);
@@ -217,7 +217,7 @@ describe("acceptance fixes: order, compact blocks, one counter, no broken tile",
     const f = feedOf([card("1"), card("2"), card("3")], { blocked: [{ id: "b", title: "x", reason: "нет файлов", href: "/x" }] });
     const h = html(props({ feed: f, aiDay: { made: 0, waiting: 8, cancelled: 0, expired: 0 } }));
     expect(h).toContain("Ждёт вас · <span class=\"num\">3</span>");
-    expect(norm(h)).toMatch(/ждёт вашего шага 3 \(ещё 1 не готовы\)/);
-    expect(h).not.toMatch(/ждёт вашего шага 8/);
+    expect(norm(h)).toMatch(/3 предложения ждут вашего решения \(ещё 1 готовятся\)/);
+    expect(h).not.toMatch(/8 предложений ждут вашего решения/);
   });
 });

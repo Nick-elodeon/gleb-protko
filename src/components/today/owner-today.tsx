@@ -10,6 +10,18 @@ import type { AiDay, Checked } from "@/lib/today/ai-day";
 import type { Banner2fa } from "@/lib/today/banner";
 import type { SetupRow } from "@/lib/today/setup";
 import { setupDone } from "@/lib/today/setup";
+import { plural } from "@/lib/activity/format";
+
+/** «ИИ за сутки» словами: у каждого числа своё существительное. */
+function aiDayText(d: AiDay, waiting: number, blocked: number): string {
+  const parts = [
+    `выполнено ${d.made} ${plural(d.made, "действие", "действия", "действий")}`,
+    `${waiting} ${plural(waiting, "предложение ждёт", "предложения ждут", "предложений ждут")} вашего решения${blocked > 0 ? ` (ещё ${blocked} готовятся)` : ""}`,
+  ];
+  if (d.cancelled > 0) parts.push(`отменено: ${d.cancelled}`);
+  if (d.expired > 0) parts.push(`${d.expired} ${plural(d.expired, "предложение истекло", "предложения истекли", "предложений истекли")} без ответа`);
+  return parts.join(" · ");
+}
 import type { BurnItem } from "@/lib/today/burning";
 import { BIZ } from "@/lib/scope";
 import { hm } from "@/lib/time";
@@ -51,13 +63,13 @@ export function FeedEmpty({ ai, checked, feed, now }: { ai: AiNow; checked: Chec
   const at = checked.lastAt ? hm(checked.lastAt) : null;
   if (feed.blocked.length > 0) {
     // Pending items exist but none can be decided yet: «Всё решено» here would contradict the menu badge.
-    return <EmptyState kind="done" title="Сейчас решать нечего" text={`${feed.blocked.length} ${feed.blocked.length === 1 ? "предложение ждёт" : "предложения ждут"}, пока будут готовы: строка ниже.`} />;
+    return <EmptyState kind="done" title="Сейчас решать нечего" text={`${feed.blocked.length} ${plural(feed.blocked.length, "предложение ИИ ждёт", "предложения ИИ ждут", "предложений ИИ ждут")}, пока будут готовы: строка ниже.`} />;
   }
   return (
     <EmptyState kind="done" title="Всё решено ✓"
-      checkedAt={at ? `Сегодня в ${at} ИИ проверил: ${checked.rules.slice(0, 4).map((r) => r.key).join(", ")}. Ничего не требует вас.` : "Сегодня проверок ещё не было."}
+      checkedAt={at ? `Сегодня в ${at} ИИ проверил: ${checked.rules.slice(0, 4).map((r) => r.title).join(", ")}. Ничего не требует вас.` : "Сегодня проверок ещё не было."}
       next={`Проверено ${hm(now)}. Следующая сводка завтра в 08:00.`}
-      link={checked.rules.length > 0 ? <details className="text-left"><summary className="link cursor-pointer min-h-11">Что проверено</summary><ul className="mt-1 space-y-0.5 text-small text-ink-2">{checked.rules.map((r) => <li key={r.key}>{r.key}: {r.n}</li>)}</ul></details> : undefined} />
+      link={checked.rules.length > 0 ? <details className="text-left"><summary className="link cursor-pointer min-h-11">Что проверено</summary><ul className="mt-1 space-y-0.5 text-small text-ink-2">{checked.rules.map((r) => <li key={r.key}>{r.title}: {r.n} {plural(r.n, "раз", "раза", "раз")}</li>)}</ul></details> : undefined} />
   );
 }
 
@@ -80,7 +92,7 @@ export function OwnerToday(p: OwnerTodayProps) {
       </section>
       <section aria-label="ИИ за сутки" className="hidden sm:block">
         <h2 className="h2">ИИ за сутки</h2>
-        <p className="text-body text-ink-2">сделал {p.aiDay.made} · ждёт вашего шага {feed.cards.length}{feed.blocked.length > 0 ? ` (ещё ${feed.blocked.length} не готовы)` : ""} · отменено {p.aiDay.cancelled} · истекло {p.aiDay.expired} <Link href="/autopilot" className="link">Журнал</Link></p>
+        <p className="text-body text-ink-2">{aiDayText(p.aiDay, feed.cards.length, feed.blocked.length)} <Link href="/autopilot" className="link">Журнал</Link></p>
       </section>
     </>
   );

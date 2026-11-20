@@ -91,6 +91,27 @@ export const TERMS = {
   journal: { term: "Журнал / Журнал действий", ru: "История действий", tipRu: "Что система сделала и когда. Любое действие можно отменить, пока возможно.", lv: "Darbību vēsture", tipLv: "Ko sistēma izdarīja un kad. Jebkuru darbību var atcelt, kamēr iespējams." },
 } satisfies Record<string, Term>;
 
+/** Слова отчёта «Деньги» для владельца (вне глоссария из 76 строк): тоже доступны как `term.<ключ>` в `InfoTip`. */
+export const REPORT_TERMS = {
+  cash: { term: "Cash", ru: "По поступлениям", tipRu: "Считаем деньги, которые реально пришли и ушли. Подходит, чтобы понять, сколько денег на руках.", lv: "Pēc ienākumiem", tipLv: "Skaitām naudu, kas patiešām ienāca un izgāja." },
+  accrual: { term: "Accrual", ru: "По выставленным счетам", tipRu: "Считаем по счетам и готовым заказам, даже если оплата ещё не пришла. Показывает, сколько заработано за период.", lv: "Pēc izrakstītajiem rēķiniem", tipLv: "Skaitām pēc rēķiniem un gataviem pasūtījumiem, arī ja maksājums vēl nav ienācis." },
+  vatOutput: { term: "PVN начисленный", ru: "НДС с ваших продаж", tipRu: "НДС, который вы включили в счета клиентам. Его нужно будет заплатить государству.", lv: "PVN no jūsu pārdošanas", tipLv: "PVN, ko iekļāvāt klientu rēķinos." },
+  vatInput: { term: "PVN к вычету", ru: "НДС с ваших покупок", tipRu: "НДС, который вы заплатили поставщикам. Часть можно вычесть из налога; решает бухгалтер.", lv: "PVN no jūsu pirkumiem", tipLv: "PVN, ko samaksājāt piegādātājiem. Daļu var atskaitīt; lemj grāmatvedis." },
+  receivables: { term: "Дебиторка", ru: "Нам должны", tipRu: "Деньги, которые клиенты ещё не заплатили. Одно число с «Сегодня»: остаток по заказам HomeStory, включая заказы без счёта.", lv: "Mums parādā", tipLv: "Nauda, ko klienti vēl nav samaksājuši." },
+} satisfies Record<string, Term>;
+
+/** Категории расходов, у которых в настройках нет названия: человеческое слово вместо ключа (`supplies`). */
+export const EXPENSE_CATEGORY_RU: Record<string, string> = {
+  supplies: "Материалы и расходники", materials: "Материалы", rent: "Аренда", utilities: "Коммунальные услуги", salary: "Зарплата", salaries: "Зарплата", taxes: "Налоги",
+  advertising: "Реклама", ads: "Реклама", marketing: "Маркетинг", transport: "Транспорт", fuel: "Топливо", software: "Программы и сервисы", services: "Услуги", equipment: "Оборудование",
+  food: "Питание", office: "Офис", repair: "Ремонт", other: "Прочее", misc: "Прочее", bank: "Банковские комиссии", insurance: "Страховка", cleaning: "Уборка", laundry: "Стирка",
+};
+export function categoryLabel(key: string, given?: string | null): string {
+  const g = (given ?? "").trim();
+  if (g && /[А-Яа-яЁё]/.test(g)) return g;
+  return EXPENSE_CATEGORY_RU[key.toLowerCase()] ?? EXPENSE_CATEGORY_RU[g.toLowerCase()] ?? (g || (/[А-Яа-яЁё]/.test(key) ? key : "Другое"));
+}
+
 export type TermKey = keyof typeof TERMS;
 
 /** Человеческое название термина на языке пользователя (нет LV — RU). */
@@ -109,6 +130,7 @@ export function termTip(key: TermKey, locale: Locale = "ru"): string {
 export function tipDictionary(locale: Locale = "ru"): Record<string, string> {
   const d: Record<string, string> = {};
   for (const k of Object.keys(TERMS) as TermKey[]) d[`term.${k}`] = termTip(k, locale);
+  for (const [k, t] of Object.entries(REPORT_TERMS)) d[`term.${k}`] = (locale === "lv" ? t.tipLv : t.tipRu) || t.tipRu;
   for (const [k, v] of Object.entries(NUM_LABELS)) d[`num.${k}`] = (locale === "lv" ? v.tipLv : v.tipRu) || v.tipRu;
   return d;
 }

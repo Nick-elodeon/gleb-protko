@@ -92,7 +92,9 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
         <div className="card space-y-4 p-4">
           <div className="h2">Сделать из этого</div>
           {slot?.at && <p className="rounded-lg bg-primary/10 px-3 py-2 text-xs text-ink-2">Слот календаря: <b>{fmtDateTime(slot.at, { year: true })}</b> по Риге{slot.format ? `, формат подставлен` : ""}. Пост создастся черновиком на это время.</p>}
-          {!aiReady && <NotConnected what="AI-генерация" manualAction="пост создаётся пустым черновиком: вы вставляете текст и кадры сами и отмечаете «Опубликовано вручную»." />}
+          {!aiReady && (v2
+            ? <p className="rounded-lg bg-warn/10 px-3 py-2 text-sm text-ink-2" data-ai-off>ИИ не подключён: «Пост из фото» соберётся по шаблону, текст впишете сами.</p>
+            : <NotConnected what="ИИ-генерация" manualAction="пост создаётся пустым черновиком: вы вставляете текст и кадры сами и отмечаете «Опубликовано вручную»." />)}
           <div className="grid grid-cols-2 gap-2">
             {FORMATS.map((f) => (
               <button key={f.id} type="button" onClick={() => setFormat(f.id)}
@@ -126,7 +128,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
           <div>
             <label className="label" htmlFor="brief">Бриф</label>
             <textarea id="brief" value={brief} onChange={(e) => setBrief(e.target.value)} rows={4} className="input resize-y"
-              placeholder="О чём контент: событие, оффер, настроение. Без выдуманных цен — AI использует только то, что здесь написано." />
+              placeholder="О чём контент: событие, оффер, настроение. Без выдуманных цен: ИИ использует только то, что здесь написано." />
           </div>
           <div className="text-xs text-muted">Выбрано материалов: <b className="text-ink">{selected.length}</b>{needsVideo && <span className="text-warn-text"> · для Reels выбери видео</span>}</div>
           {error && <p role="alert" className="text-sm font-semibold text-bad-text">{error}</p>}

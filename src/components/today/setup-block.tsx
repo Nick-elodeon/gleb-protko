@@ -13,21 +13,21 @@ export function SetupBlock({ rows, done }: { rows: SetupRow[]; done: number }) {
   useEffect(() => { try { const until = localStorage.getItem(KEY); if (until && until > dayKey(new Date())) setHidden(true); } catch { /* storage unavailable */ } }, []);
   if (hidden || done >= rows.length) return null;
   const todo = rows.filter((r) => r.status !== "done");
-  const shown = open ? todo : todo.slice(0, 2);
   return (
-    <section aria-label="Настройка" className="card px-4 py-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="h2 min-w-0">Настройка · {done} из {rows.length}</h2>
-        <button type="button" className="btn-quiet ml-auto min-h-11" onClick={() => {
+    <section aria-label="Настройка" className="card px-4">
+      <div className="flex items-center gap-x-3">
+        <button type="button" className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-body font-semibold text-ink" aria-expanded={open} onClick={() => setOpen(!open)}>
+          Настройка: {done} из {rows.length} <span aria-hidden className={open ? "rotate-90" : ""}>▸</span>
+        </button>
+        <button type="button" className="btn-quiet min-h-11" onClick={() => {
           try { localStorage.setItem(KEY, dayKey(new Date(Date.now() + 86_400_000))); } catch { /* ignore */ }
           setHidden(true);
         }}>Скрыть до завтра</button>
       </div>
-      <ul className="divide-y divide-line">
-        {shown.map((r) => <SetupItem key={r.key} title={r.title} gives={r.gives} status={r.status} note={r.note} action={r.action} />)}
-      </ul>
-      {todo.length > 2 && (
-        <button type="button" className="link min-h-11" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Свернуть" : `…ещё ${todo.length - 2}`}</button>
+      {open && (
+        <ul className="divide-y divide-line pb-2">
+          {todo.map((r) => <SetupItem key={r.key} title={r.title} gives={r.gives} status={r.status} note={r.note} action={r.action} />)}
+        </ul>
       )}
     </section>
   );

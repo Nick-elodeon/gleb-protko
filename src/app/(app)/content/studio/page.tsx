@@ -81,7 +81,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
           <span className="btn-primary shrink-0">Выбрать фото</span>
         </Link>
       )}
-      <p className="text-sm text-muted">Фото, видео и голосовые из Telegram и с сайта. Выберите материалы, формат и бриф: {ai ? "AI соберёт пост и пришлёт на согласование." : "пост создастся черновиком, текст и кадры вы заполните сами."}</p>
+      <p className="text-sm text-muted">Фото, видео и голосовые из Telegram и с сайта. Выберите материалы, формат и бриф: {ai ? "ИИ соберёт пост и пришлёт на согласование." : v2 ? "пост соберётся по шаблону, текст впишете сами." : "пост создастся черновиком, текст и кадры вы заполните сами."}</p>
       <Studio
         aiReady={ai}
         v2={v2}

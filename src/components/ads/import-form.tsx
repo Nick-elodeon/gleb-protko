@@ -1,4 +1,5 @@
 "use client";
+import { FilePick } from "@/components/ui/file-pick";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { send } from "./api";
@@ -58,7 +59,7 @@ export function AdsImport({ businesses }: { businesses: Biz[] }) {
       {mode === "csv" ? (
         <form onSubmit={upload} className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
           {select}
-          <label className="block text-sm"><span className="mb-1 block text-muted">Файл (до 5 МБ)</span><input name="file" type="file" accept=".csv,text/csv" className="input w-full" /></label>
+          <div className="block text-sm"><span className="mb-1 block text-muted">Файл (до 5 МБ)</span><FilePick name="file" accept=".csv,text/csv" aria-label="Файл CSV" /></div>
           <button className="btn btn-primary" disabled={busy}>{busy ? "Загружаем…" : "Загрузить"}</button>
         </form>
       ) : (

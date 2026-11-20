@@ -222,14 +222,14 @@ describe("owed (definition v1) and ownerLine", () => {
     expect(line.owed).toMatchObject({ value: 40_000 });
     expect(line.leads!.value).toBe(2); // two people: the Polar lead and the HomeStory order contact
     expect(line.ads!.spend.value).toBe(17_000);
-    expect(line.ads!.spend.period.label).toBe("01.11–19.11");
+    expect(line.ads!.spend.period.label).toBe("06.11–19.11"); // ONE default window of ad money: 14 days by yesterday
     expect(line.ads!.leads.value).toBe(1);
     expect(line.ads!.cost.value).toBeNull(); // 1 lead < 5
     expect(line.ads!.cost.reason).toMatch(/цену покажем от 5/);
     expect(line.ranges.money.to).toBe("2026-11-20"); expect(line.ranges.ads.to).toBe("2026-11-19");
     for (const n of [line.received, line.owed, line.leads, line.ads!.spend, line.ads!.leads]) { expect(n!.period.label).toBeTruthy(); expect(n!.source).toBeTruthy(); }
     // the same number as the function the «Реклама» and «Деньги» screens call with the same window
-    expect(line.ads!.spend.value).toBe((await N.adSpend(ALL, N.resolveRange("mtd", TODAY, "yesterday"))).value);
+    expect(line.ads!.spend.value).toBe((await N.adSpend(ALL, N.resolveRange("14d", TODAY, "yesterday"))).value);
     expect(line.received!.value).toBe((await N.received(["polar", "homestory"], N.resolveRange("mtd", TODAY, "today"))).value);
   });
   it("rights are checked inside: SMM gets no money and no ads, a Polar manager without finance flag gets no money", async () => {

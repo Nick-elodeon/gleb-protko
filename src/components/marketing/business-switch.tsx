@@ -8,7 +8,7 @@ import { useToast } from "@/components/ui/toast";
 import type { Business } from "@/lib/db/schema";
 
 type Value = "all" | Business;
-const LABEL: Record<Value, string> = { polar: "Polar", homestory: "HomeStory", all: "Оба" };
+const LABEL: Record<Value, string> = { polar: "Polar", homestory: "HomeStory", all: "Оба бизнеса" };
 
 /**
  * Переключатель бизнеса раздела «Маркетинг» (12-ux-screens §1.2): `[Polar] [HomeStory] [Оба]`, высота 44 px.

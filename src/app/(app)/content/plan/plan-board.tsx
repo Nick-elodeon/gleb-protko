@@ -86,7 +86,7 @@ export function PlanBoard({ initialIdeas, businesses, today, aiReady, canWrite, 
           {businesses.length > 1 && (
             <div role="tablist" aria-label="Бизнес" className="flex gap-1">
               {(["all", ...businesses] as const).map((b) => (
-                <button key={b} role="tab" aria-selected={biz === b} onClick={() => setBiz(b)} className={clsx("chip-btn rounded-full border px-3 py-1 text-sm font-semibold", biz === b ? "border-primary bg-primary/10 text-primary" : "border-line text-muted hover:text-ink")}>{b === "all" ? "Оба" : BIZ_NAME[b]}</button>
+                <button key={b} role="tab" aria-selected={biz === b} onClick={() => setBiz(b)} className={clsx("chip-btn rounded-full border px-3 py-1 text-sm font-semibold", biz === b ? "border-primary bg-primary/10 text-primary" : "border-line text-muted hover:text-ink")}>{b === "all" ? "Оба бизнеса" : BIZ_NAME[b]}</button>
               ))}
             </div>
           )}

@@ -20,7 +20,7 @@ import { notificationHref } from "@/lib/notify/telegram";
 import { approvalViews, decidedApprovals, expiredApprovals, failureItems, pendingApprovalsFor, sortApprovals, type ApprovalView, type FailureItem } from "@/lib/approvals/views";
 import { syncPostApprovals, countUnsyncedPosts } from "@/lib/approvals/posts";
 import { holdsAuthority } from "@/lib/approvals/policy";
-import { unmetReason, unmetRequirement } from "./rank";
+import { dedupeByEntity, rankFeed, unmetReason, unmetRequirement } from "./rank";
 
 export type DecisionTab = "mine" | "mentions" | "all" | "resolved" | "expired";
 export type DecisionKind = "outbox" | "review" | "mention" | "assignment" | "approval" | "failure" | "info" | "ai_step";
@@ -191,12 +191,21 @@ export async function decisionsFeed(s: Session, tab: DecisionTab, filters: Decis
 
 /** Badge «Решения»: everything in «Ждут меня» (send by hand, review, mentions and assignments, approvals, failures). */
 export async function decisionsCount(s: Session, filters: DecisionFilters = {}): Promise<number> {
+  // `hideUnmet` (ui.owner_v2): the SAME definition as the feed on «Сегодня»: approvals that wait AND can be decided now (03-spec §4.3).
+  const hide = filters.hideUnmet === true;
+  if (hide) {
+    // One number everywhere: «Ждёт вас N» on «Сегодня», the badge of the menu, «ИИ за сутки — ждёт шага N», «Ждут меня» of /decisions.
+    const now = new Date();
+    const rows = await pendingApprovalsFor(s, { business: filters.business, now });
+    return dedupeByEntity(rankFeed(partitionReady(await approvalViews(s, rows, undefined, now)).ready, now)).kept.length;
+  }
   const t = schema.tasks, n = schema.notifications;
   const biz = bizOf(filters) ?? s.businesses;
   const [apprs, fails, unsynced] = await Promise.all([
     pendingApprovalsFor(s, { business: filters.business }), filters.business ? Promise.resolve([]) : failureItems(s),
     holdsAuthority(s, {}) ? countUnsyncedPosts(biz.filter((b) => s.businesses.includes(b))) : Promise.resolve(0),
   ]);
+  const apprCount = apprs.length;
   const cnt = sql<number>`count(*)::int`;
   const mine = s.role === "owner" || s.role === "manager" ? or(eq(t.assigneeId, s.userId), isNull(t.assigneeId)) : eq(t.assigneeId, s.userId);
   const steps = await aiStepItems(s, filters);
@@ -207,7 +216,7 @@ export async function decisionsCount(s: Session, filters: DecisionFilters = {}):
     db().select({ n: cnt }).from(n).where(and(eq(n.userId, s.userId), inArray(n.kind, MENTION_KINDS), isNull(n.resolvedAt),
       stepTasks.length ? sql`not (${n.kind} = 'assigned' and ${n.entityType} = 'task' and ${n.entityId} in ${stepTasks})` : undefined)),
   ]);
-  return (a?.n ?? 0) + (b?.n ?? 0) + (c?.n ?? 0) + steps.length + apprs.length + fails.length + unsynced;
+  return (a?.n ?? 0) + (b?.n ?? 0) + (c?.n ?? 0) + steps.length + apprCount + fails.length + unsynced;
 }
 
 /** Counts per tab for the tab bar. */

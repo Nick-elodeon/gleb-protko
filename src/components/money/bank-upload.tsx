@@ -1,4 +1,5 @@
 "use client";
+import { FilePick } from "@/components/ui/file-pick";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/toast";
@@ -95,7 +96,7 @@ export function BankUpload({ businesses }: { businesses: ("polar" | "homestory")
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1 basis-56">
           <label className="label" htmlFor="bank-file">Файл выписки</label>
-          <input ref={input} id="bank-file" type="file" accept=".xml,.csv,.txt,text/csv,text/xml,application/xml" className="input" onChange={(e) => onFile(e.target.files?.[0])} />
+          <FilePick ref={input} id="bank-file" accept=".xml,.csv,.txt,text/csv,text/xml,application/xml" onChange={(e) => onFile(e.target.files?.[0])} />
         </div>
         {businesses.length > 1 && (
           <div className="w-full sm:w-56">

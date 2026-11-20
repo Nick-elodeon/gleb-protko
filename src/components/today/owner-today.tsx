@@ -13,6 +13,8 @@ import { setupDone } from "@/lib/today/setup";
 import type { BurnItem } from "@/lib/today/burning";
 import { BIZ } from "@/lib/scope";
 import { hm } from "@/lib/time";
+import { blockedLine } from "@/lib/decisions/blocked-line";
+
 import { SetupBlock } from "./setup-block";
 import { TodayFeed as Feed } from "./today-feed";
 
@@ -49,7 +51,7 @@ export function FeedEmpty({ ai, checked, feed, now }: { ai: AiNow; checked: Chec
   const at = checked.lastAt ? hm(checked.lastAt) : null;
   if (feed.blocked.length > 0) {
     // Pending items exist but none can be decided yet: «Всё решено» here would contradict the menu badge.
-    return <EmptyState kind="done" title="Сейчас решать нечего" text={`${feed.blocked.length} ${feed.blocked.length === 1 ? "предложение ждёт" : "предложения ждут"}, пока будут готовы: причины ниже.`} />;
+    return <EmptyState kind="done" title="Сейчас решать нечего" text={`${feed.blocked.length} ${feed.blocked.length === 1 ? "предложение ждёт" : "предложения ждут"}, пока будут готовы: строка ниже.`} />;
   }
   return (
     <EmptyState kind="done" title="Всё решено ✓"
@@ -78,26 +80,24 @@ export function OwnerToday(p: OwnerTodayProps) {
       </section>
       <section aria-label="ИИ за сутки" className="hidden sm:block">
         <h2 className="h2">ИИ за сутки</h2>
-        <p className="text-body text-ink-2">сделал {p.aiDay.made} · ждёт вашего шага {p.aiDay.waiting} · отменено {p.aiDay.cancelled} · истекло {p.aiDay.expired} <Link href="/autopilot" className="link">Журнал</Link></p>
+        <p className="text-body text-ink-2">сделал {p.aiDay.made} · ждёт вашего шага {feed.cards.length}{feed.blocked.length > 0 ? ` (ещё ${feed.blocked.length} не готовы)` : ""} · отменено {p.aiDay.cancelled} · истекло {p.aiDay.expired} <Link href="/autopilot" className="link">Журнал</Link></p>
       </section>
     </>
   );
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,880px)_320px]">
       <div className="min-w-0 space-y-6">
-        {p.banner?.show && (
-          <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3">
-            <div className="min-w-0 flex-1 basis-56"><div className="text-body font-semibold text-ink">{p.banner.title}</div><div className="text-small text-ink-2">{p.banner.text}</div></div>
-            <Link href={p.banner.cta.href} className="btn-ghost min-h-11">{p.banner.cta.label}</Link>
-          </div>
-        )}
         {p.line && p.line.items.length > 0 && <OwnerLine line={p.line} />}
-        {p.setup && done < p.setup.length && <SetupBlock rows={p.setup} done={done} />}
         <Feed feed={{ cards: feed.cards, counts: feed.counts, safe: feed.safe }} canBatch={p.canBatch} initialChip={p.initialChip} empty={<FeedEmpty ai={p.ai} checked={p.checked} feed={feed} now={p.now} />} />
-        {feed.blocked.length > 0 && (
-          <p className="text-body text-ink-2">
-            Не готово к решению: {feed.blocked.length}. {feed.blocked.slice(0, 2).map((b, i) => <span key={b.id}>{i > 0 ? "; " : ""}<Link href={b.href} className="link">{b.title}</Link> ({b.reason})</span>)}
-          </p>
+        {blockedLine(feed.blocked) && (
+          <p className="text-body text-ink-2">{blockedLine(feed.blocked)!.text} — <Link href={blockedLine(feed.blocked)!.href} className="link">открыть</Link></p>
+        )}
+        {p.setup && done < p.setup.length && <SetupBlock rows={p.setup} done={done} />}
+        {p.banner?.show && (
+          <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-warn/40 bg-warn/10 px-4 py-2">
+            <span className="min-w-0 flex-1 basis-56 truncate text-body text-ink" title={p.banner.text}>{p.banner.title}</span>
+            <Link href={p.banner.cta.href} className="link min-h-11">{p.banner.cta.label}</Link>
+          </div>
         )}
         {p.burn.length > 0 && (
           <p className="text-body"><span className="font-semibold">Горит: </span>{p.burn.map((b, i) => <span key={b.key}>{i > 0 ? " · " : ""}<Link href={b.href} className="link">{b.text} ▸</Link></span>)}</p>

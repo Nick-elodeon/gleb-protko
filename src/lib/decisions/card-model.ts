@@ -6,6 +6,7 @@ import type { DecisionCardModel, DecisionRisk } from "@/lib/contracts";
 import type { ApprovalView } from "@/lib/approvals/views";
 import { verbsFor, type VerbCtx } from "@/lib/approvals/verbs";
 import type { Capabilities } from "./access";
+import { kindLabel, safeTitle } from "@/lib/approvals/kind-text";
 import { chipOf, CHIP_LABEL } from "./rank";
 
 const TZ = "Europe/Riga";
@@ -73,9 +74,9 @@ export function toCardModel(v: ApprovalView, c: CardCtx): DecisionCardModel {
   const href = v.kind === "post.publish" && v.entity ? v.entity.href : v.entity?.href ?? "/decisions";
   return {
     id: v.id, kind: v.kind, type: verbs.type, business: v.business ?? "all",
-    topic: chip === "other" ? v.kindLabel : CHIP_LABEL[chip],
+    topic: chip === "other" ? (/^[a-z]+\.[a-z_]+$/i.test(v.kindLabel) ? kindLabel(v.kind) : v.kindLabel) : CHIP_LABEL[chip],
     source: v.source.kind === "human" ? { kind: "human", name: v.source.name ?? undefined } : { kind: v.source.kind },
-    title: short(v.title, 90),
+    title: short(safeTitle(v.kind, v.title), 90),
     preview: {
       ...(imageKey ? { imageUrls: [`/api/files/${imageKey}`] } : {}),
       ...(v.kind === "message.send" && text ? { text: short(text, 280) } : {}),

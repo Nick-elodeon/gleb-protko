@@ -48,7 +48,7 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
   const v2 = (await loadFeatureFlags())["ui.owner_v2"] === true && tab === "mine" && !sp.open && !sp.kind;
   const filters = { kind: kindLabel(sp.kind) ? sp.kind : undefined, business: scope === "all" ? undefined : scope, hideUnmet: v2 };
   await sweepApprovals().catch(() => undefined); // expire what ran out, carry out batches whose undo window passed
-  const [items, counts] = await Promise.all([decisionsFeed(session, tab, filters), decisionsTabCounts(session, { business: filters.business })]);
+  const [items, counts] = await Promise.all([decisionsFeed(session, tab, filters), decisionsTabCounts(session, { business: filters.business, hideUnmet: v2 })]);
   const now = new Date();
   const q = (t: DecisionTab) => `?tab=${t}${filters.kind ? `&kind=${filters.kind}` : ""}`;
   const outbox = items.filter((i) => i.kind === "outbox");

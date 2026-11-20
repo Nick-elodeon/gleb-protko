@@ -27,7 +27,7 @@ export function lineItems(d: OwnerLineData, now: Date): NumModel[] {
     out.push(model(d.received, NUM_LABELS.received.ru, eurC(d.received.value), d.altegioEstimate?.value ? `оценка визитов Polar без оплаты: ${eurC(d.altegioEstimate.value)}, в «Получено» не входит` : undefined));
   }
   if (d.owed && d.owed.value != null) {
-    out.push(model(d.owed, NUM_LABELS.owed.ru, d.owed.lateCents > 0 ? `${eurC(d.owed.value)} (просрочено ${eurC(d.owed.lateCents)})` : eurC(d.owed.value)));
+    out.push({ ...model(d.owed, NUM_LABELS.owed.ru, eurC(d.owed.value)), tipId: "num.owed", ...(d.owed.lateCents > 0 ? { note: `просрочено ${eurC(d.owed.lateCents)}` } : {}) });
   }
   if (d.leads && d.leads.value != null) {
     const wait = d.leads.unanswered ?? 0;

@@ -29,14 +29,16 @@ export default async function Ads({ searchParams }: { searchParams: Promise<{ d?
   if (!session) redirect("/login");
   if (!can(session, "ads.read")) redirect("/content");
   const sp = await searchParams;
-  const days = [7, 30, 90].includes(Number(sp.d)) ? Number(sp.d) : 30;
+  const v2 = session.features?.["ui.owner_v2"] === true;
+  // `ui.owner_v2`: ONE default period for every screen with ad money: 14 days by yesterday (same as «Сегодня» and /marketing); others only by choice.
+  const PERIODS = v2 ? [7, 14, 30, 90] : [7, 30, 90];
+  const days = PERIODS.includes(Number(sp.d)) ? Number(sp.d) : v2 ? 14 : 30;
   const ms = await marketingScope(session, sp.biz);
   const biz = ms.biz;
   const scope = adScope(session, ms.isAll ? "all" : ms.scope);
-  const v2 = session.features?.["ui.owner_v2"] === true;
   const today = ymd(new Date());
   // Окно всех чисел экрана: по вчера включительно (сегодняшний день кабинетов неполный); 7 и 30 дней — общий резолвер периодов.
-  const range: NumRange = days === 7 || days === 30 ? resolveRange(days === 7 ? "7d" : "30d", today, "yesterday")
+  const range: NumRange = days === 7 || days === 14 || days === 30 ? resolveRange(`${days}d` as "7d" | "14d" | "30d", today, "yesterday")
     : (() => { const to = dayShift(today, -1), from = dayShift(to, -(days - 1)); return { from, to, days: daysBetween(from, to), label: rangeLabel(from, to), preset: "30d" as const, through: "yesterday" as const }; })();
   const { from, to } = range;
   const connected = integrationStatus().metaAds;
@@ -63,8 +65,8 @@ export default async function Ads({ searchParams }: { searchParams: Promise<{ d?
       <MarketingHeader ms={ms} title="Реклама" sub={connected ? "Meta и Google: данные обновляются каждое утро" : <>Рекламный кабинет не подключён. <Link className="font-semibold text-primary" href="/settings#integrations">Подключить</Link></>} />
       {!showCampaigns && <div className="mb-6"><NotConnected what="Рекламный кабинет Meta" manualAction="расход и показы не отображаем, чтобы не показывать пустые или демо-цифры. Загруженный отчёт, лиды из форм и вручную заведённые сделки учитываются." /></div>}
       {v2
-        ? <FilterChips className="mb-4" label="Период" value={String(days)} options={[7, 30, 90].map((d) => ({ value: String(d), label: `${d} дней` }))} hrefFor={(v) => q(Number(v))} />
-        : <Tabs active={q(days)} items={[7, 30, 90].map((d) => ({ href: q(d), label: `${d} дней` }))} />}
+        ? <FilterChips className="mb-4" label="Период" value={String(days)} options={PERIODS.map((d) => ({ value: String(d), label: `${d} дней` }))} hrefFor={(v) => q(Number(v))} />
+        : <Tabs active={q(days)} items={PERIODS.map((d) => ({ href: q(d), label: `${d} дней` }))} />}
       {showCampaigns && <section className="card mb-6 p-4" aria-label="Итог за период" data-testid="ads-headline">
         <p className="text-body font-semibold">{verdict.text}</p>
         <div className="mt-3 grid gap-4 sm:grid-cols-3">

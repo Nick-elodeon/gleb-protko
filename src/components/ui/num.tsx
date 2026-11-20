@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import { StatusBadge } from "./status-badge";
+import { InfoTip } from "./info-tip";
 
 /**
  * Число с подписью периода и источника (SPEC §5, §6.3). Форматирует П4 (`lib/numbers`), здесь только показ.
@@ -13,6 +14,10 @@ export type NumModel = {
   /** Источник: «Meta Ads», «CRM». */
   source?: string;
   label?: string;
+  /** Короткая добавка под числом («просрочено 1 020 €»): не внутри значения, чтобы вёрстка не ломалась. */
+  note?: string;
+  /** `num.<ключ>` для «?» рядом с названием. */
+  tipId?: string;
   freshness?: "fresh" | "stale";
   /** Текст свежести: «обновлено 09:12» / «данные от 3 дней назад». */
   freshLabel?: string;
@@ -26,8 +31,9 @@ export function Num({ n, size = "body", className }: { n: NumModel; size?: "disp
   if (!n.period?.trim()) return null; // число без периода не показываем (правило единого словаря)
   return (
     <span className={clsx("inline-flex min-w-0 flex-col", className)}>
-      {n.label && <span className="text-small text-muted">{n.label}</span>}
+      {n.label && <span className="text-small text-muted">{n.label}{n.tipId && <InfoTip id={n.tipId} />}</span>}
       <span className={clsx("num min-w-0 break-words text-ink", size === "display" ? "text-display" : "text-body font-semibold")}>{n.value}</span>
+      {n.note && <span className="text-small font-semibold text-bad-text">{n.note}</span>}
       <span className="text-small text-muted">{numCaption(n)}</span>
       {n.freshLabel && <StatusBadge className="mt-1 self-start" tone={n.freshness === "stale" ? "warn" : "muted"} label={n.freshLabel} />}
     </span>

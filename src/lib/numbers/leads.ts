@@ -3,7 +3,7 @@
  *  - `crmLeads`: people / deals confirmed IN THE CRM (the number that is called «Заявки»);
  *  - `platformResults`: what a cabinet counted (Meta: forms and chats; Google: «conversions» of its own model). Platforms are NEVER added up.
  */
-import { and, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, gte, inArray, lt, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { Business } from "../db/schema";
 import { adsLastDay, adsTotals, type AdsScope } from "../ads/repo";
@@ -30,19 +30,30 @@ async function adLeadDeals(biz: Business[], range: NumRange): Promise<number> {
  * New people in the CRM: a person counts ONCE, on the day the contact or his first deal appeared (the earlier of the two), from any channel.
  * `unanswered`: of them, those with an open conversation that has unread messages (nobody answered yet).
  */
-async function newPeople(biz: Business[], range: NumRange): Promise<{ n: number; unanswered: number }> {
-  if (!biz.length) return { n: 0, unanswered: 0 };
-  const { from, to } = rangeBounds(range);
-  const rows = (await db().execute(sql`
-    with first_seen as (
-      select c.id, least(c.created_at, coalesce((select min(d.created_at) from deals d where d.contact_id = c.id and d.business in ${biz}), c.created_at)) as at
+/**
+ * ONE definition of «a new person» (used by «Сегодня» and by the «Новые заявки» list of /inbox): a contact of the businesses, or with a deal,
+ * or with a conversation in them (Meta lead forms arrive as a contact + deal + conversation). `at` = the earlier of the contact and his first deal.
+ */
+export function firstSeenSql(biz: Business[]): SQL {
+  return sql`select c.id, least(c.created_at, coalesce((select min(d.created_at) from deals d where d.contact_id = c.id and d.business in ${biz}), c.created_at)) as at
       from contacts c
       where exists (select 1 from jsonb_array_elements_text(c.businesses) b(x) where b.x in ${biz})
          or exists (select 1 from deals d where d.contact_id = c.id and d.business in ${biz})
-    )
+         or exists (select 1 from conversations v0 where v0.contact_id = c.id and v0.business in ${biz})`;
+}
+
+/** SQL list of ids of the new people of the range (for `where conversations.contact_id in (...)`). */
+export function newPeopleIdsSql(biz: Business[], range: NumRange): SQL {
+  const { from, to } = rangeBounds(range);
+  return sql`(select f.id from (${firstSeenSql(biz)}) f where f.at >= ${from.toISOString()}::timestamptz and f.at < ${to.toISOString()}::timestamptz)`;
+}
+
+async function newPeople(biz: Business[], range: NumRange): Promise<{ n: number; unanswered: number }> {
+  if (!biz.length) return { n: 0, unanswered: 0 };
+  const rows = (await db().execute(sql`
     select count(*)::int as n,
       count(*) filter (where exists (select 1 from conversations v where v.contact_id = f.id and v.business in ${biz} and v.status = 'open' and v.unread > 0))::int as unanswered
-    from first_seen f where f.at >= ${from.toISOString()}::timestamptz and f.at < ${to.toISOString()}::timestamptz`)) as unknown as { n: number; unanswered: number }[];
+    from (select id from ${newPeopleIdsSql(biz, range)} ids(id)) f`)) as unknown as { n: number; unanswered: number }[];
   return { n: rows[0]?.n ?? 0, unanswered: rows[0]?.unanswered ?? 0 };
 }
 

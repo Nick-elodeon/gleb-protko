@@ -13,6 +13,7 @@
  *  expenses by expense date; it is not a declaration. Receivables = issued invoices not yet paid at the end of the period.
  *  Every amount keeps its documents (`docs`); a line's `cents` is exactly the sum of its docs' `cents` (drill-down = total).
  */
+import { categoryLabel } from "@/lib/copy/terms";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { Business } from "../db/schema";
@@ -171,7 +172,7 @@ export function assemblePnl(i: PnlInput): PnlReport {
     if (e.business === null && i.business !== "both") { shared.push(expDoc(e)); continue; }
     if (!wantBiz(e.business)) continue;
     inScopeExp.push(e);
-    addTo(exp, e.category, labels.get(e.category) ?? e.category, expDoc(e));
+    addTo(exp, e.category, categoryLabel(e.category, labels.get(e.category)), expDoc(e));
   }
 
   // VAT (by document date, from invoices and expenses only)
@@ -301,6 +302,8 @@ export async function loadComparison(periodKey: string, mode: Mode, business: Bi
 }
 
 export const modeLabel = (m: Mode) => (m === "cash" ? "Cash (по поступлениям)" : "Accrual (по начислению)");
+/** Owner words (`ui.owner_v2`): no Cash / Accrual on the first screen. */
+export const modeLabelRu = (m: Mode) => (m === "cash" ? "По поступлениям" : "По выставленным счетам");
 export const modeNote = (m: Mode) =>
   m === "cash"
     ? "Cash: поступления по журналу платежей, расходы по дате расхода. PVN из платежей по счетам выделен; платежи без счёта показаны как есть."

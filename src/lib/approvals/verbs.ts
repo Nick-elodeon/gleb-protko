@@ -4,6 +4,7 @@
  * Правило: кнопка называет реальный эффект; если вернуть нельзя, это написано до нажатия.
  */
 import type { DecisionType } from "@/lib/contracts";
+import { KIND_TEXT } from "./kind-text";
 
 export type VerbCtx = {
   /** Публикация: аккаунт Instagram подключён. */
@@ -100,7 +101,7 @@ export function verbsFor(kind: string, c: VerbCtx = {}): Verbs {
     default:
       break;
   }
-  if (/^ads\./.test(kind)) {
+  if (/^ads\./.test(kind) && !KIND_TEXT[kind]) {
     const what = c.name ? `«${c.name}»` : "объект";
     if (!c.adsWrite) {
       return {
@@ -111,5 +112,7 @@ export function verbsFor(kind: string, c: VerbCtx = {}): Verbs {
     }
     return { type: "yesno", yes: `Выполнить в рекламном кабинете: ${what}`, effect: "Изменение уйдёт в рекламный кабинет.", undo: "Вернуть можно в 1 тап (это новое действие)." };
   }
-  return { type: "yesno", yes: "Да", effect: "Решение будет выполнено.", undo: "Что можно отменить, написано в «Подробнее»." };
+  const t = KIND_TEXT[kind];
+  if (t) return { type: "yesno", yes: t.yes, effect: t.effect, undo: t.undo };
+  return { type: "yesno", yes: "Утвердить", effect: "Предложение будет выполнено.", undo: "Что можно отменить, написано в «Подробнее»." };
 }

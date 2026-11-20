@@ -29,8 +29,8 @@ export type OwnerLine = {
 export async function ownerLine(s: Session, today: string, opts: { business?: "polar" | "homestory" | "all" } = {}): Promise<OwnerLine> {
   const scope = adScope(s, opts.business);
   const money = resolveRange("mtd", today, "today");
-  // ads: month by YESTERDAY (the cabinet is incomplete today); on the 1st this is the previous day
-  const adsRange = resolveRange("mtd", today, "yesterday");
+  // ads: ONE default period for every screen with ad money (acceptance defect 6): 14 days by YESTERDAY, as /marketing and /ads
+  const adsRange = resolveRange("14d", today, "yesterday");
   const canMoney = can(s, "finance.read") && scope.biz.length > 0;
   const canAds = can(s, "ads.read") && (scope.biz.length > 0 || scope.unassigned);
   const [rec, est, owed, leads, adSp, adLeads] = await Promise.all([

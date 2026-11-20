@@ -8,6 +8,7 @@ import { db, schema } from "@/lib/db";
 import type { Approval } from "@/lib/db/schema";
 import type { KindEffect } from "@/lib/contracts";
 import { kindEffect } from "./effects";
+import { kindLabel } from "./kind-text";
 
 export type RunContext = { actorName: string | null; actorId: string | null; via: string | null };
 
@@ -31,9 +32,10 @@ export type KindSpec = {
 };
 
 const SPECS = new Map<string, KindSpec>();
+export const registeredKinds = (): string[] => [...SPECS.keys()];
 export const registerKind = (kind: string, spec: KindSpec) => void SPECS.set(kind, spec);
 export function kindSpec(kind: string): KindSpec & { effect: KindEffect } {
-  const spec = SPECS.get(kind) ?? { label: kind, primary: "Утвердить", group: "Прочее" };
+  const spec = SPECS.get(kind) ?? { label: kindLabel(kind), primary: "Утвердить", group: "Прочее" };
   return { ...spec, effect: spec.effect ?? kindEffect(kind) } as KindSpec & { effect: KindEffect };
 }
 

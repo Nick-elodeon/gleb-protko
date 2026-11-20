@@ -1,12 +1,13 @@
 /**
  * /inbox при `ui.owner_v2` (03-spec §10.2 П9): чипы «Новые заявки · Ждут ответа · Все».
- * «Новые заявки» = открытые диалоги людей, которые появились в CRM за последние 7 дней: ТЕ ЖЕ люди, что считает `crmLeads`
+ * «Новые заявки» = открытые диалоги людей, которые появились в CRM за период «Сегодня» (месяц по сегодня): ТЕ ЖЕ люди, что считает `crmLeads`
  * (`lib/numbers`, число «Заявки»): человек считается по самой ранней из дат — контакт или его первая сделка.
  */
 import { sql, type SQL } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { Business } from "../db/schema";
-import { crmLeads, resolveRange, rangeBounds, type CrmLeads } from "../numbers";
+import { crmLeads, resolveRange, type CrmLeads } from "../numbers";
+import { newPeopleIdsSql } from "../numbers/leads";
 import { ymd } from "../time";
 
 export const INBOX_VIEWS_V2 = [
@@ -17,21 +18,12 @@ export const INBOX_VIEWS_V2 = [
 export type InboxViewV2 = (typeof INBOX_VIEWS_V2)[number]["key"];
 export const isViewV2 = (v: string | undefined): v is InboxViewV2 => INBOX_VIEWS_V2.some((x) => x.key === v);
 
-export const NEW_LEADS_DAYS = "7d" as const;
-export const newLeadsRange = (now = new Date()) => resolveRange(NEW_LEADS_DAYS, ymd(now), "today");
+/** The SAME period as «Новые заявки» on «Сегодня» (month by today): the number of the chip = the number on the main screen. */
+export const NEW_LEADS_PRESET = "mtd" as const;
+export const newLeadsRange = (now = new Date()) => resolveRange(NEW_LEADS_PRESET, ymd(now), "today");
 
-/** SQL: контакт — «новый человек» периода (то же определение, что в `crmLeads`). Для `where conversations.contact_id in (...)`. */
-export function newPeopleIds(biz: Business[], range: ReturnType<typeof newLeadsRange>): SQL {
-  const { from, to } = rangeBounds(range);
-  return sql`(
-    select f.id from (
-      select c.id, least(c.created_at, coalesce((select min(d.created_at) from deals d where d.contact_id = c.id and d.business in ${biz}), c.created_at)) as at
-      from contacts c
-      where exists (select 1 from jsonb_array_elements_text(c.businesses) b(x) where b.x in ${biz})
-         or exists (select 1 from deals d where d.contact_id = c.id and d.business in ${biz})
-    ) f where f.at >= ${from.toISOString()}::timestamptz and f.at < ${to.toISOString()}::timestamptz
-  )`;
-}
+/** SQL: «новый человек» периода: ТОТ ЖЕ запрос, что считает `crmLeads` (одна функция в `lib/numbers/leads`). */
+export const newPeopleIds = (biz: Business[], range: ReturnType<typeof newLeadsRange>): SQL => newPeopleIdsSql(biz, range);
 
 export type InboxChipCounts = { new: number; unread: number; all: number; leads: CrmLeads };
 

@@ -2,21 +2,27 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Accent follows the business scope: graphite for "all", ice for Polar, loden for HomeStory. */
-:root { color-scheme: light; --accent: 29 33 38; }
-[data-biz="polar"] { --accent: 30 111 217; }
-[data-biz="homestory"] { --accent: 61 107 82; }
+/* `--accent` = ink всегда (кнопки, фокус, активная вкладка). Бизнес задаёт только `--brand` (rail, точка, чип, графики). */
+:root { color-scheme: light; --accent: 29 33 38; --brand: 29 33 38;
+  --fs-display: 24px; --lh-display: 30px; --fs-title: 20px; --lh-title: 26px; }
+@media (min-width: 640px) { :root { --fs-display: 28px; --lh-display: 34px; --fs-title: 22px; --lh-title: 28px; } }
+[data-biz="polar"] { --brand: 30 111 217; }
+[data-biz="homestory"] { --brand: 61 107 82; }
 html, body { background: theme("colors.surface.DEFAULT"); color: theme("colors.ink.DEFAULT"); }
 .num { font-variant-numeric: tabular-nums; }
 ::selection { background: rgb(var(--accent) / 0.18); }
-/* Видимый фокус с клавиатуры везде: ссылки-карточки, табы, кнопки, summary. Мышь его не показывает. */
-:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; border-radius: 6px; }
-.input:focus-visible { outline: none; } /* у полей свой индикатор: рамка основного цвета + кольцо */
+/* Видимый фокус с клавиатуры везде: ссылки-карточки, табы, кнопки, summary. Мышь его не показывает.
+   Радиус не трогаем: форма рамки следует за элементом. */
+:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; }
+.input:focus-visible { outline: none; } /* у полей свой индикатор: рамка ink + кольцо ink/25 */
+input[type=checkbox], input[type=radio] { accent-color: rgb(var(--accent)); }
 input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { outline-offset: 2px; }
 /* Контраст: приглушённый текст с прозрачностью 60–80 % не дотягивал до 4.5:1, держим сплошной цвет. */
 .text-muted\/60, .text-muted\/70, .text-muted\/80 { color: #5A6068; }
+/* Индикатор фокуса у чип-кнопок и прочих элементов с outline-none в чужих файлах */
+.chip-btn:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; }
 /* Пальцем: цели нажатия не меньше 44 px */
-@media (pointer: coarse) { .btn, .chip-btn { min-height: 44px; } .input { min-height: 44px; } input[type=checkbox], input[type=radio] { min-width: 20px; min-height: 20px; } }
+@media (pointer: coarse) { .btn, .chip-btn, .tap { min-height: 44px; } .input { min-height: 44px; } input[type=checkbox], input[type=radio] { min-width: 20px; min-height: 20px; } }
 /* Панель (Sheet): въезжает справа за 200 мс, на телефоне снизу вверх; reduced-motion ниже отключает */
 @keyframes sheet-in-right { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes sheet-in-up { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -35,21 +41,23 @@ input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { outline-of
   .page-form { @apply mx-auto w-full max-w-[820px]; }
   .page-wide { @apply mx-auto w-full max-w-[1160px]; }
   .card { @apply rounded-xl border border-line bg-white; }
-  .btn { @apply inline-flex items-center justify-center gap-2 rounded-[10px] px-3.5 py-2 text-sm font-semibold transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-[10px] px-3.5 py-2 text-body font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50; }
   .btn-primary { @apply btn bg-primary text-white hover:bg-primary/90; }
   .btn-ghost { @apply btn border border-line bg-white text-ink hover:bg-stone; }
   .btn-quiet { @apply btn px-2.5 text-muted hover:bg-stone-2 hover:text-ink; }
-  .btn-danger { @apply btn border border-bad/30 bg-white text-bad hover:bg-bad/5; }
-  .input { @apply w-full rounded-[10px] border border-line bg-white px-3 py-2 text-sm outline-none placeholder:text-muted/70 focus:border-primary focus:ring-2 focus:ring-primary/15; }
-  .label { @apply mb-1.5 block text-[13px] font-semibold text-muted; }
-  .chip { @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold; }
-  .h1 { @apply text-[26px] font-bold leading-tight tracking-[-0.02em] text-ink md:text-[30px]; }
-  .h2 { @apply text-[15px] font-semibold text-ink; }
-  .sub { @apply text-sm text-muted; }
+  .btn-danger { @apply btn border border-bad/30 bg-white text-bad-text hover:bg-bad/5; }
+  .input { @apply w-full rounded-[10px] border border-field-line bg-white px-3 py-2 text-body outline-none placeholder:text-muted focus:border-ink focus:ring-2 focus:ring-ink/25; }
+  .label { @apply mb-1.5 block text-small font-semibold text-muted; }
+  .chip { @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-micro font-semibold; }
+  .h1 { @apply text-title tracking-[-0.02em] text-ink; }
+  .h2 { @apply text-body font-semibold text-ink; }
+  .sub { @apply text-small text-muted; }
+  /* Голая ссылка в тексте: ink, подчёркивание, видимый фокус */
+  .link { @apply font-medium text-ink underline decoration-ink/40 underline-offset-2 transition-colors hover:decoration-ink; }
   .row-link { @apply flex items-center gap-3 px-4 py-3 transition-colors hover:bg-stone/70; }
   /* The direction rail: a 3px bar on the left edge says which business a row belongs to. */
-  .rail { @apply relative pl-4 before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full; }
-  .rail-polar { @apply before:bg-polar; }
-  .rail-homestory { @apply before:bg-home; }
-  .kbd { @apply rounded border border-line bg-stone px-1.5 py-0.5 text-[11px] font-semibold text-muted; }
+  .rail { @apply relative pl-4 before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-brand; }
+  .rail-polar { --brand: 30 111 217; }
+  .rail-homestory { --brand: 61 107 82; }
+  .kbd { @apply rounded border border-line bg-stone px-1.5 py-0.5 text-micro font-semibold text-muted; }
 }

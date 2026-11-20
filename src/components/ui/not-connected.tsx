@@ -11,7 +11,7 @@ export function NotConnected({ what, manualAction, href = "/settings#integration
 }) {
   return (
     <div role="status" className="flex gap-3 rounded-xl border border-warn/30 bg-warn/[0.06] p-4 text-sm">
-      <Icon name="alert" className="mt-0.5 h-5 w-5 shrink-0 text-warn" />
+      <Icon name="alert" className="mt-0.5 h-5 w-5 shrink-0 text-warn-text" />
       <div className="min-w-0 space-y-1">
         <p className="font-semibold text-ink">{what}: не подключено</p>
         <p className="text-ink-2">Пока вы можете работать вручную: {manualAction}</p>

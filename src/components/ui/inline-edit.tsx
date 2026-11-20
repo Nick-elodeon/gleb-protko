@@ -56,7 +56,7 @@ export function InlineEdit({ value, onSave, label, type = "text", placeholder = 
   useEffect(() => { if (s.phase === "editing") { el.current?.focus(); el.current?.select?.(); } }, [s.phase === "editing"]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const shown = value.trim() === "" ? <span className="text-muted/70">{placeholder}</span> : display ? display(value) : value;
-  const live = <span role="status" aria-live="polite" className={savedVisible && showSaved ? "ml-2 inline-flex items-center gap-0.5 text-xs font-medium text-ok" : "sr-only"}>
+  const live = <span role="status" aria-live="polite" className={savedVisible && showSaved ? "ml-2 inline-flex items-center gap-0.5 text-small font-medium text-ok-text" : "sr-only"}>
     {savedVisible && <><Icon name="check" className="h-3 w-3" />Сохранено</>}
   </span>;
 
@@ -97,7 +97,7 @@ export function InlineEdit({ value, onSave, label, type = "text", placeholder = 
   return (
     <span className={clsx("block w-full", className)}>
       {type === "textarea" ? <textarea rows={3} {...common} /> : <input type={type} inputMode={type === "number" ? "decimal" : undefined} {...common} />}
-      {s.error && <span id={errId} role="alert" className="mt-1 block text-xs text-bad">{s.error}</span>}
+      {s.error && <span id={errId} role="alert" className="mt-1 block text-small text-bad-text">{s.error}</span>}
       {live}
     </span>
   );

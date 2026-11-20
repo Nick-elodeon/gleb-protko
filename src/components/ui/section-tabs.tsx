@@ -31,7 +31,7 @@ export function SectionTabs({ tabs, active, label = "Вкладки раздел
                 className={clsx("-mb-px flex min-h-[44px] items-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-sm font-semibold transition-colors duration-fast",
                   on ? "border-primary text-ink" : "border-transparent text-muted hover:text-ink")}>
                 {t.label}
-                {!!t.count && t.count > 0 && <span className="num rounded-full bg-surface-sunken px-1.5 text-[11px] text-muted">{t.count}</span>}
+                {!!t.count && t.count > 0 && <span className="num rounded-full bg-surface-sunken px-1.5 text-micro text-muted">{t.count}</span>}
               </Link>
             </li>
           );

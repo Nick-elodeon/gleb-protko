@@ -56,7 +56,7 @@ export function DateTimeField({ value, onChange, label, required, disabled, name
   const iso = value ? new Date(value).toISOString() : "";
   return (
     <div className={className}>
-      {label && <label htmlFor={id} className="label">{label}{required && <span aria-hidden className="text-bad"> *</span>}</label>}
+      {label && <label htmlFor={id} className="label">{label}{required && <span aria-hidden className="text-bad-text"> *</span>}</label>}
       <div className="flex gap-2">
         <div className="relative min-w-0 flex-[3]">
           <input id={id} type="text" inputMode="numeric" autoComplete="off" placeholder="ДД.ММ.ГГГГ" maxLength={10} required={required} disabled={disabled}
@@ -75,7 +75,7 @@ export function DateTimeField({ value, onChange, label, required, disabled, name
       </div>
       {name && <input type="hidden" name={name} value={iso} />}
       {hint && (
-        <p id={`${id}-h`} className={"mt-1 text-xs " + (!dateOk || !timeOk ? "text-bad" : "text-muted")}>
+        <p id={`${id}-h`} className={"mt-1 text-small " + (!dateOk || !timeOk ? "text-bad-text" : "text-muted")}>
           {!dateOk ? "Дата в формате ДД.ММ.ГГГГ, например 20.11.2026" : !timeOk ? "Время в формате ЧЧ:ММ, 24 часа, например 14:30" : iso ? `${fmtDateTime(iso, { year: true })} по Риге` : "Время по Риге, 24 часа"}
         </p>
       )}

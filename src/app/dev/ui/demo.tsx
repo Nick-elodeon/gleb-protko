@@ -11,6 +11,7 @@ import { SectionTabs } from "@/components/ui/section-tabs";
 import { KbdHelp } from "@/components/ui/kbd-help";
 import { useToast } from "@/components/ui/toast";
 import { ComingSoon } from "@/components/ui/coming-soon";
+import { Core } from "./core";
 
 const TONE_LABEL: Record<StatusTone, string> = { neutral: "Новая", progress: "В работе", waiting: "Ждёт", done: "Готово", problem: "Проблема", muted: "Отменена" };
 const STATUSES = STATUS_TONES.map((t) => ({ value: t, label: TONE_LABEL[t], tone: t }));
@@ -33,14 +34,15 @@ export function Demo() {
   const rows = ["Позвонить Беловой", "Заказ №1043: замер", "Счёт Ilze"];
   return (
     <div className="mx-auto max-w-4xl space-y-10 px-4 py-8">
-      <PageHeader title="UI-кит волны 0" sub="Только для разработки: /dev/ui. Каждый компонент проверяется с клавиатуры и на 390 px." />
+      <PageHeader title="UI-кит" sub="Только для разработки: /dev/ui. Каждый компонент проверяется с клавиатуры и на 390 px." />
+      <Core />
       <section aria-labelledby="s-status" className="space-y-3">
         <h2 id="s-status" className="h2">StatusPill: 6 тонов и меню статусов</h2>
         <div className="flex flex-wrap items-center gap-2">{STATUS_TONES.map((t) => <StatusPill key={t} tone={t}>{TONE_LABEL[t]}</StatusPill>)}</div>
         <div className="flex items-center gap-3"><span className="sub">Меню (клавиши 1–6):</span>
           <StatusMenu value={status} options={STATUSES} onSelect={async (v) => { await wait(); setStatus(v as StatusTone); }} />
         </div>
-        <div className="flex flex-wrap gap-2"><Pill tone="ok">ok</Pill><Pill tone="warn">warn</Pill><Pill tone="bad">bad</Pill><Pill tone="info">info</Pill><span className="chip bg-ai-soft text-ai"><Icon name="spark" className="h-3 w-3" />ИИ</span>
+        <div className="flex flex-wrap gap-2"><Pill tone="ok">ok</Pill><Pill tone="warn">warn</Pill><Pill tone="bad">bad</Pill><span className="chip bg-ai-soft text-ai"><Icon name="spark" className="h-3 w-3" />ИИ</span>
           <span className="chip bg-risk-low/10 text-risk-low">риск: низкий</span><span className="chip bg-risk-mid/10 text-risk-mid">средний</span><span className="chip bg-risk-high/10 text-risk-high">высокий</span></div>
       </section>
 

@@ -34,7 +34,7 @@ export type PropertyRowProps = Base & (
 export function PropertyList({ title, children, className }: { title?: string; children: ReactNode; className?: string }) {
   return (
     <section className={className}>
-      {title && <h3 className="mb-1 text-label font-semibold uppercase tracking-wide text-muted">{title}</h3>}
+      {title && <h3 className="mb-1 text-label font-semibold text-muted">{title}</h3>}
       <dl className="divide-y divide-line/60">{children}</dl>
     </section>
   );
@@ -128,7 +128,7 @@ function BoolEditor({ p }: { p: Extract<PropertyRowProps, { kind: "bool" }> }) {
         className={clsx("relative inline-flex h-6 w-10 items-center rounded-full transition-colors duration-fast max-sm:h-7 max-sm:w-12", p.value ? "bg-primary" : "bg-stone-3")}>
         <span className={clsx("inline-block h-5 w-5 rounded-full bg-white shadow transition-transform duration-fast", p.value ? "translate-x-[18px] max-sm:translate-x-[24px]" : "translate-x-0.5")} />
       </button>
-      {err && <span role="alert" className="mt-1 block text-xs text-bad">{err}</span>}
+      {err && <span role="alert" className="mt-1 block text-small text-bad-text">{err}</span>}
     </span>
   );
 }
@@ -176,7 +176,7 @@ function DateEditor({ p }: { p: Extract<PropertyRowProps, { kind: "date" | "date
         <button type="button" className="chip bg-surface-sunken text-ink-2 hover:bg-stone-3" onClick={() => quick(7)}>Через неделю</button>
         {p.value && <button type="button" className="chip text-muted hover:text-ink" onClick={() => void save(null)}>Убрать</button>}
       </div>
-      {err && <span role="alert" className="mt-1 block text-xs text-bad">{err}</span>}
+      {err && <span role="alert" className="mt-1 block text-small text-bad-text">{err}</span>}
     </div>
   );
 }
@@ -202,7 +202,7 @@ function OptionPopover({ options, selected, multi, onPick, onClose, label, allow
           else if (e.key === "ArrowUp") { e.preventDefault(); setI((v) => Math.max(0, v - 1)); }
           else if (e.key === "Enter" && list[i]) { e.preventDefault(); onPick(list[i].value); }
         }}>
-        {options.length > 7 && <input ref={input} className="w-full border-b border-line px-3 py-2.5 text-sm outline-none" placeholder="Найти…" aria-label="Поиск по списку" value={q} onChange={(e) => setQ(e.target.value)} />}
+        {options.length > 7 && <input ref={input} className="w-full border-b border-line px-3 py-2.5 text-body outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink" placeholder="Найти…" aria-label="Поиск по списку" value={q} onChange={(e) => setQ(e.target.value)} />}
         {options.length <= 7 && <input ref={input} className="sr-only" aria-label={label} readOnly aria-controls={id} />}
         <ul id={id} role="listbox" aria-multiselectable={multi} className="max-h-64 overflow-y-auto py-1">
           {allowClear && !multi && <li role="option" aria-selected={false} onClick={() => onPick(null)} className="flex min-h-[40px] cursor-pointer items-center px-3 text-sm text-muted hover:bg-stone">Очистить</li>}
@@ -213,7 +213,7 @@ function OptionPopover({ options, selected, multi, onPick, onClose, label, allow
                 className={clsx("flex min-h-[40px] cursor-pointer items-center gap-2 px-3 text-sm", k === i && "bg-stone")}>
                 {multi && <input type="checkbox" readOnly checked={on} tabIndex={-1} className="pointer-events-none" />}
                 <span className="min-w-0 flex-1 truncate"><OptionLabel o={o} /></span>
-                {o.hint && <span className="text-xs text-muted">{o.hint}</span>}
+                {o.hint && <span className="text-small text-muted">{o.hint}</span>}
                 {!multi && on && <Icon name="check" className="h-4 w-4 text-primary" />}
               </li>
             );
@@ -234,7 +234,7 @@ function PickEditor({ p }: { p: Extract<PropertyRowProps, { kind: "select" | "us
     <span className="relative inline-block">
       <button ref={btn} type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`${p.label}: изменить`} onClick={() => setOpen((v) => !v)}
         className="-mx-1.5 rounded-chip px-1.5 py-0.5 text-left transition-colors duration-fast hover:bg-surface-sunken">{shownValue(p)}</button>
-      {err && <span role="alert" className="block text-xs text-bad">{err}</span>}
+      {err && <span role="alert" className="block text-small text-bad-text">{err}</span>}
       {open && <OptionPopover label={p.label} options={p.options} selected={p.value ? [p.value] : []} allowClear={p.clearable}
         onClose={close} onPick={async (v) => { close(); setErr(null); if (v === p.value) return; try { await p.onSave(v); } catch (e) { setErr(e instanceof Error ? e.message : "Не удалось сохранить"); } }} />}
     </span>
@@ -268,7 +268,7 @@ function MultiEditor({ p }: { p: Extract<PropertyRowProps, { kind: "users" | "ta
           {p.value.length ? <Icon name="plus" className="h-3.5 w-3.5" /> : <Empty text={p.placeholder} />}
         </button>
       )}
-      {err && <span role="alert" className="w-full text-xs text-bad">{err}</span>}
+      {err && <span role="alert" className="w-full text-small text-bad-text">{err}</span>}
       {open && hasOptions && <OptionPopover label={p.label} multi options={p.options!} selected={p.value} onClose={() => { setOpen(false); btn.current?.focus(); }} onPick={(v) => v && void toggle(v)} />}
     </span>
   );

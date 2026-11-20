@@ -4,5 +4,6 @@
   "autopilot.aiTabs.predlozhil": "ieteica {name}",
   "autopilot.aiTabs.prinyat": "Pieņemt",
   "autopilot.aiTabs.predlozhilMenedzher": "Ieteica vadītājs: pieņemt?",
-  "autopilot.aiTabs.etoKommentariiKomandy": "Tie ir komandas komentāri lēmumiem. Par noteikumu tie kļūs tikai pēc jūsu «Pieņemt»."
+  "autopilot.aiTabs.etoKommentariiKomandy": "Tie ir komandas komentāri lēmumiem. Par noteikumu tie kļūs tikai pēc jūsu «Pieņemt».",
+  "autopilot.aiTabs.sravnenieUtrom": "MI pierakstīja, ko darītu. Salīdzinājums ar jūsu darbībām būs no rīta."
 }

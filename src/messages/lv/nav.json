@@ -11,7 +11,6 @@
   "nav.navConfig.opublikovano": "Publicēts",
   "nav.navConfig.otzyvy": "Atsauksmes",
   "nav.navConfig.plan": "Plāns",
-  "nav.navConfig.platezhiIDolgi": "Maksājumi un parādi",
   "nav.navConfig.rashodIi": "MI izmaksas",
   "nav.navConfig.rashody": "Izdevumi",
   "nav.navConfig.rassylki": "Ziņu izsūtīšana",
@@ -21,5 +20,6 @@
   "nav.navConfig.zakazyISdelki": "Pasūtījumi un darījumi",
   "nav.navConfig.zakazyISdelkiHomestory": "Pasūtījumi un darījumi · HomeStory",
   "nav.navConfig.zapisiPolar2": "Pieraksti · Polar",
-  "nav.navConfig.zayavkiIPerepiska": "Pieteikumi un sarakste"
+  "nav.navConfig.zayavkiIPerepiska": "Pieteikumi un sarakste",
+  "nav.navConfig.otchet": "Pārskats"
 }

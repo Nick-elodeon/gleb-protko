@@ -144,5 +144,6 @@
   "autopilot.aiTabs.predlozhil": "предложил {name}",
   "autopilot.aiTabs.prinyat": "Принять",
   "autopilot.aiTabs.predlozhilMenedzher": "Предложил менеджер: принять?",
-  "autopilot.aiTabs.etoKommentariiKomandy": "Это комментарии команды к решениям. Правилом они станут только после вашего «Принять»."
+  "autopilot.aiTabs.etoKommentariiKomandy": "Это комментарии команды к решениям. Правилом они станут только после вашего «Принять».",
+  "autopilot.aiTabs.sravnenieUtrom": "ИИ записал, что сделал бы. Сравнение с вашими действиями появится утром."
 }

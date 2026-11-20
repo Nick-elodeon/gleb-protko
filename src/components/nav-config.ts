@@ -257,10 +257,10 @@ export const ALL_SECTIONS: AllSection[] = [
     // lint-copy-allow: название вкладки из словаря 03-spec §3.5
     { href: "/inbox", get label() { return tl("nav.navConfig.zayavkiIPerepiska"); } }, { href: "/crm/contacts", get label() { return tl("nav.navConfig.vseKlienty"); } }] },
   { id: "money", get title() { return tl("common.common.dengi"); }, needs: "money", rows: [
-    { href: "/finance/report", get label() { return tl("nav.navConfig.itogMesyaca"); } }, { href: "/finance", get label() { return tl("nav.navConfig.platezhiIDolgi"); } }, { href: "/finance/invoices", get label() { return tl("nav.navConfig.scheta"); } },
+    { href: "/finance", get label() { return tl("nav.navConfig.itogMesyaca"); } }, { href: "/finance/report", get label() { return tl("nav.navConfig.otchet"); } }, { href: "/finance/invoices", get label() { return tl("nav.navConfig.scheta"); } },
     { href: "/finance/expenses", get label() { return tl("nav.navConfig.rashody"); } }, { href: "/finance/bank", get label() { return tl("nav.navConfig.bank"); }, action: "finance.read", flag: "money.bank" }, { href: "/analytics", get label() { return tl("nav.navConfig.vseCifry"); }, action: "finance.read" }] },
   { id: "ai", get title() { return tl("common.common.chtoSdelalIi"); }, needs: "ai", rows: [
-    { href: "/autopilot", get label() { return tl("common.common.zhurnal"); } }, { href: "/autopilot?tab=limits", get label() { return tl("common.common.bezMoegoDa"); } },
+    { href: "/autopilot", get label() { return tl("common.common.zhurnal"); } }, { href: "/autopilot?tab=auto", get label() { return tl("common.common.bezMoegoDa"); } },
     { href: "/autopilot?tab=lessons", get label() { return tl("nav.navConfig.chemuNauchilsya"); } }, { href: "/autopilot/ai", get label() { return tl("nav.navConfig.rashodIi"); } }] },
   { id: "content", get title() { return tl("common.common.kontent"); }, needs: "content", rows: [
     { href: "/content/plan", get label() { return tl("nav.navConfig.plan"); }, flag: "content.plan" }, { href: "/content/pool", get label() { return tl("nav.navConfig.materialy"); }, flag: "marketing.pool" },
@@ -295,11 +295,11 @@ export const SECTIONS_V2: Section[] = [
   // lint-copy-allow: название вкладки из словаря 03-spec §3.5
   { id: "clients", get label() { return tl("common.common.klienty"); }, tabs: [{ href: "/inbox", get label() { return tl("nav.navConfig.zayavkiIPerepiska"); } }, { href: "/crm/contacts", get label() { return tl("nav.navConfig.vseKlienty"); }, match: ["/crm/contacts"] }], show: ["/inbox", "/crm/contacts"] },
   { id: "money", get label() { return tl("common.common.dengi"); }, tabs: [
-    { href: "/finance/report", get label() { return tl("nav.navConfig.itogMesyaca"); } }, { href: "/finance", get label() { return tl("nav.navConfig.platezhiIDolgi"); } },
+    { href: "/finance", get label() { return tl("nav.navConfig.itogMesyaca"); } }, { href: "/finance/report", get label() { return tl("nav.navConfig.otchet"); } },
     { href: "/finance/invoices", get label() { return tl("nav.navConfig.scheta"); }, match: ["/finance/invoices"] }, { href: "/finance/expenses", get label() { return tl("nav.navConfig.rashody"); }, match: ["/finance/expenses"] },
   ], show: ["/finance", "/finance/report", "/finance/invoices", "/finance/expenses"] },
   { id: "ai", get label() { return tl("common.common.chtoSdelalIi"); }, tabs: [
-    { href: "/autopilot", get label() { return tl("common.common.zhurnal"); } }, { href: "/autopilot?tab=auto", get label() { return tl("common.common.bezMoegoDa"); } }, { href: "/autopilot?tab=limits", get label() { return tl("common.common.limity"); } }, { href: "/autopilot/ai", get label() { return tl("nav.navConfig.rashodIi"); } },
+    { href: "/autopilot", get label() { return tl("common.common.zhurnal"); } }, { href: "/autopilot?tab=auto", get label() { return tl("common.common.bezMoegoDa"); } }, { href: "/autopilot?tab=lessons", get label() { return tl("nav.navConfig.chemuNauchilsya"); } }, { href: "/autopilot?tab=limits", get label() { return tl("common.common.limity"); } }, { href: "/autopilot/ai", get label() { return tl("nav.navConfig.rashodIi"); } },
   ], show: ["/autopilot", "/autopilot/ai"] },
   { id: "content", get label() { return tl("common.common.kontent"); }, tabs: [
     { href: "/content/plan", get label() { return tl("nav.navConfig.plan"); }, match: ["/content/plan"] }, { href: "/content/pool", get label() { return tl("nav.navConfig.materialy"); }, match: ["/content/pool"] }, { href: "/content/library", get label() { return tl("nav.navConfig.opublikovano"); }, match: ["/content/library"] },

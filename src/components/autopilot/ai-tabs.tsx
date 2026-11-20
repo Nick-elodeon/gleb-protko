@@ -111,7 +111,7 @@ export function AutoTab({ processes, d }: { processes: AutoProcess[]; d: AutoDTO
 
       <div className="card px-4 py-4">
         <h2 className="text-h">{t("autopilot.aiTabs.chtoBySdelalIi")}<InfoTip text={t("autopilot.aiTabs.iiZapisyvaetChtoPredlozhil")} /></h2>
-        {d.shadow.line ? <p className="mt-1 text-body">{d.shadow.line}.</p> : <p className="mt-1 text-body text-muted">{t("autopilot.aiTabs.pokaNechegoSravnitIi")}</p>}
+        {d.shadow.line ? <p className="mt-1 text-body">{d.shadow.line}.</p> : <p className="mt-1 text-body text-muted">{d.shadow.items.length > 0 ? t("autopilot.aiTabs.sravnenieUtrom") : t("autopilot.aiTabs.pokaNechegoSravnitIi")}</p>}
         {d.shadow.items.length > 0 && (
           <ul className="mt-2 divide-y divide-line">
             {d.shadow.items.map((x) => (

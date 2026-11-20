@@ -36,6 +36,11 @@ export type SettingsMap = {
   /** Series prefixes by business (Q11: PR- and HS-), default payment term in days, footer text of the PDF. */
   "money.invoice": { seriesPolar: string; seriesHomestory: string; dueDays: number; footer: string };
   "money.expenseCategories": ExpenseCategory[];
+  /**
+   * W2 (П4): is the VAT on ad platform bills (Meta, Google) returned to the business? `false` (default, until the accountant answers Q2): the VAT is
+   * a cost, profit carries cabinet spend + VAT and is marked «≈, допущение». `true`: ads count without VAT.
+   */
+  "finance.ads_vat_refundable": boolean;
   /** Payment link provider key (`manual` = none; the owner chooses a provider later, DEFERRED). No keys are stored here. */
   "money.paymentProvider": string;
   "homestory.prepayPercent": number;
@@ -110,6 +115,7 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
     { key: "taxes", label: "Налоги и сборы" }, { key: "other", label: "Прочее" },
   ],
   "money.paymentProvider": "manual",
+  "finance.ads_vat_refundable": false,
   "data.retention": { enabled: true, conversationsMonths: 36, waiversMonths: 12, leadsMonths: 24, requestDays: 30, reminderDays: 5 },
   "homestory.prepayPercent": 50,
   "homestory.quoteValidDays": 14,

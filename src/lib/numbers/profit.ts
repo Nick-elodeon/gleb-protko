@@ -1,0 +1,53 @@
+/**
+ * «Прибыль» (03-spec §5.2, B4/B7): payments without VAT − confirmed expenses without VAT (without the bills of Meta / Google) − AD MONEY. The ad money
+ * comes from `ads-cost.ts`: the cabinets (or, for a month and platform where the business entered the platform's own bill, the bill: never both) with the
+ * VAT policy `settings.finance.ads_vat_refundable`. The figure IS the cash P&L of the report (`loadPnl`): the report, the «Итог месяца», the
+ * «Сегодня» line, the close snapshot and the accountant package cannot disagree. Cash only: nobody guesses what an unpaid invoice will bring.
+ */
+import type { Business } from "../db/schema";
+import { loadPnl, type BizFilter, type PnlReport } from "../reports/pnl";
+import { monthRange, type NumRange } from "./period";
+import { periodOf, type Num } from "./types";
+
+export type Profit = Num & {
+  /** ≈: ad VAT is an assumption, or the cabinet data is not whole. */
+  approx: boolean;
+  /** The words under the number: «≈, допущение: НДС с рекламы не возвращается». `null` when nothing is assumed. */
+  label: string | null;
+  revenueCents: number;
+  /** Expenses without VAT, AD MONEY INCLUDED; `adsCents` is the part of it. */
+  expensesCents: number; adsCents: number; adsNetCents: number; adsVatCents: number;
+  adsSource: "none" | "cabinet" | "bill" | "mixed";
+  adsRefundable: boolean;
+  /** The ad data is synced up to this day. */
+  adsAsOf: string | null;
+  pnl: PnlReport;
+};
+
+export const ADS_VAT_ASSUMPTION = "допущение: НДС с рекламы не возвращается";
+
+export function profitLabel(r: Pick<PnlReport["ads"], "cents" | "refundable" | "vatAssumed" | "vatCents">): string | null {
+  if (r.cents <= 0) return null;
+  if (r.refundable) return "≈, реклама без НДС: НДС возвращается (ваша настройка)";
+  return r.vatCents > 0 ? `≈, ${ADS_VAT_ASSUMPTION}` : "≈, реклама без НДС: НДС уже в цифре кабинета";
+}
+
+export const filterOf = (biz: Business[]): BizFilter => (biz.length >= 2 ? "both" : (biz[0] ?? "both"));
+
+export function profitFromPnl(pnl: PnlReport, range: NumRange, scope: string): Profit {
+  const a = pnl.ads;
+  const label = profitLabel(a);
+  return {
+    value: pnl.resultCents, unit: "eur", period: periodOf(range), source: "платежи минус расходы и реклама", scope, caveat: label ?? undefined,
+    approx: a.cents > 0, label,
+    revenueCents: pnl.revenue.totalCents, expensesCents: pnl.expenses.totalCents, adsCents: a.cents, adsNetCents: a.netCents, adsVatCents: a.vatCents,
+    adsSource: a.source, adsRefundable: a.refundable, adsAsOf: a.asOf, pnl,
+  };
+}
+
+/** Profit of a month (cash method); the current month ends today (ad data: yesterday). */
+export async function profit(biz: Business[], month: string, today: string, now = new Date()): Promise<Profit> {
+  const range = monthRange(month, today, "today");
+  const pnl = await loadPnl(month, "cash", filterOf(biz), now);
+  return profitFromPnl(pnl, range, [...biz].sort().join("+") || "none");
+}

@@ -21,10 +21,11 @@ import { roundDiv, toCents } from "../money";
 import { getSetting } from "../settings";
 import { ymd } from "../time";
 import { lastDay, parsePeriod, type Period } from "./period";
+import { AD_PLATFORM_LABEL, adCost, billCost, isPlatformBill, loadAdsInput, platformOf, type AdsInput } from "../numbers/ads-cost";
 
 export type Mode = "cash" | "accrual";
 export type BizFilter = Business | "both";
-export type DocKind = "payment" | "invoice" | "credit" | "order" | "expense";
+export type DocKind = "payment" | "invoice" | "credit" | "order" | "expense" | "ads";
 
 export type DocRef = {
   kind: DocKind; id: string; label: string; date: string; party: string; href: string;
@@ -44,10 +45,28 @@ export type Receivables = {
   docs: (DocRef & { dueDate: string | null; overdue: boolean; outstandingCents: number })[];
 };
 
+/**
+ * Ad money inside the expenses (B4/B7). `cents` is what it costs under the VAT policy: `netCents` (cabinet spend, or a platform bill without VAT) plus
+ * `vatCents` when VAT is not refundable. `source`: the cabinets, a platform bill of the business, or both for different months/platforms (never the same euro twice).
+ */
+export type AdsReport = {
+  cents: number; netCents: number; vatCents: number;
+  source: "none" | "cabinet" | "bill" | "mixed";
+  refundable: boolean; vatAssumed: boolean;
+  /** Cabinets bound to no business: only in the view of both businesses. */
+  unassignedCents: number;
+  /** Last day the cabinets are synced for. */
+  asOf: string | null;
+  /** Bills of the platform that replaced the cabinet for a month, and shared bills that did not (shown as a control). */
+  billsUsed: DocRef[]; sharedBills: DocRef[];
+};
+
 export type PnlReport = {
   period: string; periodLabel: string; mode: Mode; business: BizFilter;
   revenue: { lines: Line[]; totalCents: number; /** The part counted without an invoice: its VAT is not split. */ withoutVatSplitCents: number; };
-  expenses: { lines: Line[]; totalCents: number };
+  /** `totalCents` includes the ad line (`ads.cents`): profit = revenue − expenses, ads inside. */
+  expenses: { lines: Line[]; totalCents: number; adsCents: number };
+  ads: AdsReport;
   /** Expenses of no business (shared): left out of a single-business view, shown here so nothing is hidden. */
   sharedExpenses: { cents: number; docs: DocRef[] } | null;
   resultCents: number;
@@ -74,7 +93,7 @@ export type RawInvoice = {
   vat: { mode: string; rate: number }; orderKind: "cleaning" | "sewing" | null; status: string;
 };
 export type RawOrder = { id: string; number: number; completedDay: string; totalCents: number; kind: "cleaning" | "sewing"; party: string };
-export type RawExpense = { id: string; spentOn: string; business: Business | null; amountCents: number; vatCents: number; supplier: string; category: string; note: string };
+export type RawExpense = { id: string; spentOn: string; business: Business | null; amountCents: number; vatCents: number; supplier: string; category: string; note: string; /** The owner marked it as a bill of Meta / Google. */ platformInvoice?: boolean };
 export type RawOpenInvoice = {
   id: string; number: string | null; business: Business; party: string; issueDay: string; dueDate: string | null; totalCents: number; creditsCents: number; paidCents: number;
 };
@@ -82,6 +101,8 @@ export type PnlInput = {
   period: Period; mode: Mode; business: BizFilter; today: string;
   payments: RawPayment[]; invoices: RawInvoice[]; orders: RawOrder[]; expenses: RawExpense[]; open: RawOpenInvoice[];
   categories: { key: string; label: string }[];
+  /** Ad money of the cabinets for the months of the period (absent = none). */
+  ads?: AdsInput;
 };
 
 // ------------------------------------------------------------------ pure assembly
@@ -103,6 +124,7 @@ function paymentCat(p: RawPayment): string {
 const payHref = (p: { orderId: string | null; contactId: string }) => (p.orderId ? `/orders/${p.orderId}` : `/crm/contacts/${p.contactId}`);
 const dmy = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+const fmtEur = (c: number) => `${(c / 100).toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 
 function addTo(map: Map<string, Line>, key: string, label: string, doc: DocRef) {
   const l = map.get(key) ?? { key, label, cents: 0, docs: [] };
@@ -159,7 +181,7 @@ export function assemblePnl(i: PnlInput): PnlReport {
     }
   }
 
-  // expenses: confirmed, by expense date, without VAT
+  // expenses: confirmed, by expense date, without VAT. Bills of the ad platforms are NOT ordinary expenses: they replace the cabinet figure (below).
   const labels = new Map(i.categories.map((c) => [c.key, c.label]));
   const exp = new Map<string, Line>();
   const shared: DocRef[] = [];
@@ -167,13 +189,51 @@ export function assemblePnl(i: PnlInput): PnlReport {
     kind: "expense", id: e.id, label: e.supplier || "Расход без поставщика", date: e.spentOn, party: e.supplier, href: `/finance/expenses?open=${e.id}`,
     cents: e.amountCents - e.vatCents, grossCents: e.amountCents, vatCents: e.vatCents, business: e.business, note: e.note || undefined,
   });
+  const adsIn: AdsInput = i.ads ?? { rows: [], refundable: false, asOf: null };
   const inScopeExp: RawExpense[] = [];
+  const scopeBills: RawExpense[] = [];
+  const sharedBills: DocRef[] = [];
   for (const e of i.expenses) {
+    if (isPlatformBill({ platformInvoice: e.platformInvoice === true, category: e.category, supplier: e.supplier })) {
+      if (e.business === null) sharedBills.push({ ...expDoc(e), cents: billCost(e, adsIn.refundable), note: "общий счёт платформы: не разнесён по бизнесам, в прибыль не входит, реклама взята из кабинетов" });
+      else if (wantBiz(e.business)) scopeBills.push(e);
+      continue;
+    }
     if (e.business === null && i.business !== "both") { shared.push(expDoc(e)); continue; }
     if (!wantBiz(e.business)) continue;
     inScopeExp.push(e);
     addTo(exp, e.category, categoryLabel(e.category, labels.get(e.category)), expDoc(e));
   }
+
+  // ad money: a cabinet row, or the bill of the same business, month and platform when there is one (never both)
+  const billed = new Set(scopeBills.map((e) => `${e.spentOn.slice(0, 7)}:${platformOf(e)}:${e.business}`));
+  const adDocs: DocRef[] = [];
+  let adsNet = 0, adsUnassigned = 0, adsAssumed = false, usedCabinet = false;
+  for (const r of adsIn.rows) {
+    if (!wantBiz(r.business) || billed.has(`${r.month}:${r.platform}:${r.business}`)) continue;
+    const cents = adCost(r, adsIn.refundable);
+    adsNet += r.netCents; usedCabinet = true;
+    if (r.business === null) adsUnassigned += cents;
+    if (!adsIn.refundable && r.vatCents > 0 && r.vatAssumed) adsAssumed = true;
+    adDocs.push({
+      kind: "ads", id: `ads:${r.month}:${r.platform}:${r.business ?? "none"}`, label: `${AD_PLATFORM_LABEL[r.platform]}: расход кабинета`, date: r.to, party: r.business === null ? "кабинеты без привязки к бизнесу" : "кабинет",
+      href: "/marketing", cents, grossCents: r.netCents + r.vatCents, vatCents: adsIn.refundable ? 0 : r.vatCents, business: r.business,
+      note: `${dmy(r.from)}–${dmy(r.to)}, без НДС ${fmtEur(r.netCents)}${adsIn.refundable ? ", НДС возвращается" : r.vatCents > 0 ? ` + НДС ${r.vatPct} % ${fmtEur(r.vatCents)}${r.vatAssumed ? " (допущение)" : ""}, не возвращается` : ""}`,
+    });
+  }
+  for (const e of scopeBills) {
+    const cents = billCost(e, adsIn.refundable);
+    adsNet += e.amountCents - e.vatCents;
+    adDocs.push({ ...expDoc(e), label: `Счёт ${AD_PLATFORM_LABEL[platformOf(e)]}: ${e.supplier || "поставщик не указан"}`, cents, note: "счёт платформы вместо данных кабинета за этот месяц" });
+  }
+  const adsLine: Line | null = adDocs.length ? { key: "ads", label: "Реклама (Meta и Google)", cents: sum(adDocs.map((d) => d.cents)), docs: adDocs.sort((a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label)) } : null;
+  if (adsLine) exp.set("ads", adsLine);
+  const adsCents = adsLine?.cents ?? 0;
+  const adsReport: AdsReport = {
+    cents: adsCents, netCents: adsNet, vatCents: adsCents - adsNet, source: !adsLine ? "none" : scopeBills.length && usedCabinet ? "mixed" : scopeBills.length ? "bill" : "cabinet",
+    refundable: adsIn.refundable, vatAssumed: adsAssumed, unassignedCents: adsUnassigned, asOf: adsIn.asOf,
+    billsUsed: adDocs.filter((d) => d.kind === "expense"), sharedBills,
+  };
 
   // VAT (by document date, from invoices and expenses only)
   const outDocs: DocRef[] = [], inDocs: DocRef[] = [];
@@ -189,7 +249,7 @@ export function assemblePnl(i: PnlInput): PnlReport {
     outDocs.push({ kind: v.kind, id: v.id, label: `${v.kind === "credit" ? "Сторно" : "Счёт"} ${v.number ?? ""}`.trim(), date: v.issueDay, party: v.party, href: `/finance/invoices/${v.id}`,
       cents: v.vatCents, grossCents: v.totalCents, vatCents: v.vatCents, business: v.business, note: v.vat.mode === "off" ? "без PVN" : `${v.vat.rate} %` });
   }
-  for (const e of inScopeExp) {
+  for (const e of [...inScopeExp, ...(adsIn.refundable ? scopeBills : [])]) {
     const base = e.amountCents - e.vatCents;
     const rate = e.vatCents > 0 && base > 0 ? Math.round((e.vatCents * 100) / base) : 0;
     bump(inRates, rate, base, e.vatCents);
@@ -211,7 +271,7 @@ export function assemblePnl(i: PnlInput): PnlReport {
   recDocs.sort((a, b) => Number(b.overdue) - Number(a.overdue) || (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"));
 
   const revenueLines = sortLines(rev, Object.keys(REVENUE_CATEGORIES));
-  const expenseLines = sortLines(exp, i.categories.map((c) => c.key));
+  const expenseLines = sortLines(exp, ["ads", ...i.categories.map((c) => c.key)]);
   const revenueTotal = sum(revenueLines.map((l) => l.cents));
   const expenseTotal = sum(expenseLines.map((l) => l.cents));
   const outputCents = sum(outDocs.map((d) => d.cents)), inputCents = sum(inDocs.map((d) => d.cents));
@@ -219,7 +279,8 @@ export function assemblePnl(i: PnlInput): PnlReport {
   return {
     period: i.period.key, periodLabel: i.period.label, mode: i.mode, business: i.business,
     revenue: { lines: revenueLines, totalCents: revenueTotal, withoutVatSplitCents: withoutSplit },
-    expenses: { lines: expenseLines, totalCents: expenseTotal },
+    expenses: { lines: expenseLines, totalCents: expenseTotal, adsCents },
+    ads: adsReport,
     sharedExpenses: i.business !== "both" && shared.length ? { cents: sum(shared.map((d) => d.cents)), docs: shared } : null,
     resultCents: revenueTotal - expenseTotal,
     vat: { outputCents, inputCents, balanceCents: outputCents - inputCents, outputRates: byRate(outRates), inputRates: byRate(inRates), outputDocs: outDocs, inputDocs: inDocs },
@@ -271,7 +332,7 @@ async function load(period: Period, mode: Mode, business: BizFilter, now: Date):
   }
 
   const expRows = await db().select().from(e).where(and(eq(e.status, "confirmed"), sql`${e.spentOn} >= ${period.from}::date`, sql`${e.spentOn} < ${period.to}::date`));
-  const expenses: RawExpense[] = expRows.map((x) => ({ id: x.id, spentOn: x.spentOn!, business: x.business, amountCents: x.amountCents, vatCents: x.vatCents, supplier: x.supplier, category: x.category, note: x.note }));
+  const expenses: RawExpense[] = expRows.map((x) => ({ id: x.id, spentOn: x.spentOn!, business: x.business, amountCents: x.amountCents, vatCents: x.vatCents, supplier: x.supplier, category: x.category, note: x.note, platformInvoice: x.platformInvoice }));
 
   const openRows = await db().select({
     i: inv, party: c.name, issueDay: sql<string>`${inv.issueDate}::text`,
@@ -284,7 +345,9 @@ async function load(period: Period, mode: Mode, business: BizFilter, now: Date):
     creditsCents: Number(r.credits), paidCents: Number(r.paid),
   }));
 
-  return { period, mode, business, today: ymd(now), payments, invoices, orders, expenses, open, categories: await getSetting("money.expenseCategories") };
+  const today = ymd(now);
+  const ads = await loadAdsInput(period.months, business === "both" ? ["polar", "homestory"] : [business], business === "both", today);
+  return { period, mode, business, today, payments, invoices, orders, expenses, open, categories: await getSetting("money.expenseCategories"), ads };
 }
 
 export async function loadPnl(periodKey: string, mode: Mode, business: BizFilter, now = new Date()): Promise<PnlReport> {

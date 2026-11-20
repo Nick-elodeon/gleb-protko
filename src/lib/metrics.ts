@@ -3,13 +3,21 @@ import { db, schema } from "./db";
 import { formatInTimeZone } from "date-fns-tz";
 import { env } from "./env";
 import { dayAdd, systemTotals, systemSpendByDay } from "./ads/repo";
+import { bizRevenue } from "./overview";
+import { crmLeads } from "./numbers/leads";
+import { MIN_LEADS_FOR_COST } from "./numbers/cost";
+import { rangeLabel } from "./numbers/period";
 
 /** Calendar day in the business timezone (Europe/Riga), not UTC. */
 const bizDay = (d: Date) => formatInTimeZone(d, env().TZ_BUSINESS, "yyyy-MM-dd");
 
 export type PeriodMetrics = {
   from: string; to: string;
-  bookings: number; attended: number; firstVisits: number; noShows: number; cancelled: number; revenue: number;
+  bookings: number; attended: number; firstVisits: number; noShows: number; cancelled: number;
+  /** «Получено»: платёжный журнал обоих бизнесов, евро (одна функция `bizRevenue`, как «Сегодня»). Не сумма цен записей Altegio. */
+  revenue: number;
+  /** Polar: посещённые записи Altegio без внесённой оплаты, оценка по прайсу, евро. В `revenue` не входит. */
+  unpaidVisits: number;
   adSpend: number; adLeads: number; adClicks: number; adImpressions: number; cpl: number | null; costPerFirstVisit: number | null;
   published: Record<string, number>; views: number; reach: number; saves: number; shares: number; interactions: number;
   followersStart: number | null; followersEnd: number | null;
@@ -29,11 +37,16 @@ export async function periodMetrics(from: Date, to: Date): Promise<PeriodMetrics
     first: sql<number>`count(*) filter (where ${schema.bookings.isFirstVisit} and ${schema.bookings.status} <> 'cancelled')`,
     noShow: sql<number>`count(*) filter (where ${schema.bookings.status} = 'no_show')`,
     cancelled: sql<number>`count(*) filter (where ${schema.bookings.status} = 'cancelled')`,
-    revenue: sql<string>`coalesce(sum(${schema.bookings.amount}) filter (where ${schema.bookings.status} in ('attended','booked')),0)`,
   }).from(schema.bookings).where(and(gte(schema.bookings.startsAt, from), lt(schema.bookings.startsAt, to)));
 
   // Реклама: единая точка чтения (`ads/repo`, представление `ads_daily_v`); период [fromDay, toDay), в repo границы включительные.
-  const a = await systemTotals(fromDay, dayAdd(toDay, -1));
+  const lastDay = dayAdd(toDay, -1);
+  const a = await systemTotals(fromDay, lastDay);
+  // «Получено» — журнал платежей (не цены записей); заявки с рекламы — люди/сделки в CRM с меткой рекламы (B1: не результаты кабинетов, Meta и Google не складываются)
+  const [revPolar, revHs, crmAd] = await Promise.all([
+    bizRevenue("polar", from, to), bizRevenue("homestory", from, to),
+    crmLeads({ biz: ["polar", "homestory"], unassigned: true }, { from: fromDay, to: lastDay < fromDay ? fromDay : lastDay, days: 1, label: rangeLabel(fromDay, lastDay < fromDay ? fromDay : lastDay), preset: "7d", through: "today" }, { fromAds: true }),
+  ]);
 
   const pub = await d.select({ format: schema.posts.format, c: sql<number>`count(*)` }).from(schema.posts)
     .where(and(eq(schema.posts.status, "published"), gte(schema.posts.publishedAt, from), lt(schema.posts.publishedAt, to)))
@@ -64,12 +77,13 @@ export async function periodMetrics(from: Date, to: Date): Promise<PeriodMetrics
   const fol = await d.select().from(schema.accountDaily)
     .where(and(gte(schema.accountDaily.day, fromDay), lt(schema.accountDaily.day, toDay))).orderBy(schema.accountDaily.day);
 
-  const spend = a.spendCents / 100, leads = a.leads, first = n(b?.first);
+  const spend = a.spendCents / 100, leads = crmAd.value ?? 0, first = n(b?.first);
   return {
     from: fromDay, to: toDay,
-    bookings: n(b?.total), attended: n(b?.attended), firstVisits: first, noShows: n(b?.noShow), cancelled: n(b?.cancelled), revenue: n(b?.revenue),
+    bookings: n(b?.total), attended: n(b?.attended), firstVisits: first, noShows: n(b?.noShow), cancelled: n(b?.cancelled),
+    revenue: (revPolar.paymentsCents + revHs.paymentsCents) / 100, unpaidVisits: revPolar.altegioCents / 100,
     adSpend: spend, adLeads: leads, adClicks: a.clicks, adImpressions: a.impressions,
-    cpl: leads ? +(spend / leads).toFixed(2) : null, costPerFirstVisit: first && spend ? +(spend / first).toFixed(2) : null,
+    cpl: leads >= MIN_LEADS_FOR_COST && spend > 0 ? +(spend / leads).toFixed(2) : null, costPerFirstVisit: first && spend ? +(spend / first).toFixed(2) : null,
     published: Object.fromEntries(pub.map((p) => [p.format, n(p.c)])),
     views: n(m?.views), reach: n(m?.reach), saves: n(m?.saves), shares: n(m?.shares), interactions: n(m?.interactions),
     followersStart: fol[0]?.followers ?? null, followersEnd: fol[fol.length - 1]?.followers ?? null,

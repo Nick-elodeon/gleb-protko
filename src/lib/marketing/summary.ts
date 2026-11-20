@@ -16,6 +16,16 @@ import { TZ, ymd } from "../time";
 import { resolveTargets } from "./targets";
 import { dayShift } from "./period";
 import type { MarketingScope } from "./scope";
+import { MIN_LEADS_FOR_COST } from "../numbers/cost";
+import { plural } from "../numbers/phrases";
+
+/** B6: the price of a lead exists only from `MIN_LEADS_FOR_COST` CRM leads: spend ÷ one deal is noise («цена заявки 1 086 €» at 0,32 € of the platform). */
+export function cplOf(spendCents: number, leads: number): { cplCents: number | null; cplReason: string | null } {
+  if (spendCents <= 0) return { cplCents: null, cplReason: null };
+  if (leads < MIN_LEADS_FOR_COST) return { cplCents: null, cplReason: `${leadsWord(leads)} · цену покажем от ${MIN_LEADS_FOR_COST}` };
+  return { cplCents: Math.round(spendCents / leads), cplReason: null };
+}
+const leadsWord = (n: number) => `${n} ${plural(n, "заявка", "заявки", "заявок")}`;
 
 export const SUMMARY_PERIODS = [7, 14, 30] as const;
 export const clampSummaryDays = (n: unknown): 7 | 14 | 30 => ((SUMMARY_PERIODS as readonly number[]).includes(Number(n)) ? Number(n) as 7 | 14 | 30 : 7);
@@ -27,8 +37,10 @@ export type BusinessSummary = {
   crmAdLeads: number;
   /** Все новые сделки за период, любой источник (для сравнения). */
   crmAllLeads: number;
-  /** Цена заявки по CRM, центы; `null`, если заявок нет. */
+  /** Цена заявки по CRM, центы; `null`, если заявок меньше порога (B6: цена из одной заявки случайна) или расхода нет. */
   cplCents: number | null;
+  /** Почему цены нет: «2 заявки · цену покажем от 5». */
+  cplReason: string | null;
   targetCplCents: number | null;
   budget: { monthlyCents: number; spentMtdCents: number; assumed: boolean } | null;
 };
@@ -69,7 +81,7 @@ export async function marketingSummary(s: Session, ms: MarketingScope, days: num
     const metaLeads = (await adsTotals({ biz: [b], unassigned: false }, from, to, "meta")).leads; // B1: results of Meta only, Google conversions are another measure
     blocks.push({
       business: b, spendCents: t.spendCents, platformLeads: metaLeads, impressions: t.impressions, clicks: t.clicks,
-      crmAdLeads, crmAllLeads: dl?.all ?? 0, cplCents: crmAdLeads > 0 && t.spendCents > 0 ? Math.round(t.spendCents / crmAdLeads) : null,
+      crmAdLeads, crmAllLeads: dl?.all ?? 0, ...cplOf(t.spendCents, crmAdLeads),
       targetCplCents: targets.values.cplCents,
       budget: targets.values.monthlyBudgetCents ? { monthlyCents: targets.values.monthlyBudgetCents, spentMtdCents: mtd.spendCents, assumed: targets.assumed.monthlyBudgetCents } : null,
     });
@@ -98,7 +110,7 @@ export type BizOverview = {
   funnel: CrmFunnel; prevFunnel: CrmFunnel | null;
   spendCents: number; prevSpendCents: number | null;
   platformLeads: number;
-  cplCents: number | null; targetCplCents: number | null;
+  cplCents: number | null; cplReason: string | null; targetCplCents: number | null;
   /** Revenue / spend; `null` while there is no spend or no payments. */
   returnRatio: number | null;
   series: DayPoint[]; prevSeries: DayPoint[] | null;
@@ -161,7 +173,7 @@ async function bizOverview(b: Business, per: ResolvedPeriod, today: string): Pro
   ];
   return {
     business: b, funnel, prevFunnel, spendCents: spendAll, prevSpendCents: prevTotals ? prevTotals.spendCents + (prevManual?.spendCents ?? 0) : null,
-    platformLeads: metaT.leads, cplCents: funnel.leads > 0 && spendAll > 0 ? Math.round(spendAll / funnel.leads) : null, targetCplCents: targets.values.cplCents,
+    platformLeads: metaT.leads, ...cplOf(spendAll, funnel.leads), targetCplCents: targets.values.cplCents,
     returnRatio: spendAll > 0 && funnel.revenueCents > 0 ? funnel.revenueCents / spendAll : null,
     series: mk(r, spendByDay, leadDays), prevSeries: per.prev && prevSpendByDay && prevLeadDays ? mk(per.prev, prevSpendByDay, prevLeadDays) : null,
     channels, sufficiency: { level: lvl, daysWithData, clicks: totals.clicks }, lastDay: last.lastDay, health: health.level,

@@ -2,20 +2,20 @@
  * Names, short sources and «?» texts of the owner numbers (03-spec §5.2). RU is the source; LV is a draft for a native reader
  * (`01-glossary.csv`). Plain words, no variable names. P10 moves these into `lib/copy/terms.ts`.
  */
-export type NumKey = "received" | "owed" | "newLeads" | "adLeads" | "adSpend" | "costPerLead" | "platformResults" | "revenueNet" | "altegioEstimate";
+export type NumKey = "received" | "owed" | "newLeads" | "adLeads" | "adSpend" | "costPerLead" | "platformResults" | "revenueNet" | "altegioEstimate" | "profit";
 
 export type NumLabel = { ru: string; lv: string; tipRu: string; tipLv: string; sourceRu: string; sourceLv: string };
 
 export const NUM_LABELS: Record<NumKey, NumLabel> = {
   received: {
     ru: "Получено", lv: "Saņemts", sourceRu: "Платежи в журнале", sourceLv: "Maksājumu žurnāls",
-    tipRu: "Деньги, которые пришли: платежи из журнала с PVN, минус возвраты. Визиты Polar без внесённой оплаты сюда не входят, они показаны отдельной строкой как оценка.",
+    tipRu: "Деньги, которые пришли: платежи из журнала с НДС, минус возвраты. Визиты Polar без внесённой оплаты сюда не входят, они показаны отдельной строкой как оценка.",
     tipLv: "Ienākusī nauda: maksājumi no žurnāla ar PVN, atskaitot atmaksas. Polar vizītes bez ievadīta maksājuma šeit neietilpst, tās ir atsevišķi kā novērtējums.",
   },
   owed: {
-    ru: "Нам должны", lv: "Mums parādā", sourceRu: "Заказы HomeStory", sourceLv: "HomeStory pasūtījumi",
-    tipRu: "Остаток к оплате по заказам HomeStory, кроме отменённых. Сюда входят и заказы, по которым счёт ещё не выставлен. Счета Polar не входят.",
-    tipLv: "HomeStory pasūtījumu atlikums apmaksai, izņemot atceltos. Tajā ir arī pasūtījumi, kuriem rēķins vēl nav izrakstīts. Polar rēķini neietilpst.",
+    ru: "Нам должны", lv: "Mums parādā", sourceRu: "Заказы и счета", sourceLv: "Pasūtījumi un rēķini",
+    tipRu: "Сколько клиенты ещё не заплатили: остаток по заказам HomeStory (в том числе без счёта) и счета без заказа. Счёт заказа второй раз не прибавляется.",
+    tipLv: "Cik klienti vēl nav samaksājuši: HomeStory pasūtījumu atlikums (arī bez rēķina) un rēķini bez pasūtījuma. Pasūtījuma rēķins netiek pieskaitīts otrreiz.",
   },
   newLeads: {
     ru: "Новые заявки", lv: "Jauni pieteikumi", sourceRu: "Новые клиенты в CRM", sourceLv: "Jaunie klienti CRM",
@@ -43,12 +43,17 @@ export const NUM_LABELS: Record<NumKey, NumLabel> = {
     tipLv: "Cik pieteikumu saskaitījis pats reklāmas konts. Meta skaita formas un sarakstes, Google skaita «konversijas» pēc sava modeļa. Šos skaitļus nedrīkst summēt.",
   },
   revenueNet: {
-    ru: "Выручка без PVN", lv: "Ieņēmumi bez PVN", sourceRu: "Платежи в журнале, без PVN", sourceLv: "Maksājumu žurnāls, bez PVN",
-    tipRu: "Те же платежи без PVN. Для отчёта и бухгалтера.", tipLv: "Tie paši maksājumi bez PVN. Atskaitei un grāmatvedim.",
+    ru: "Выручка без НДС", lv: "Ieņēmumi bez PVN", sourceRu: "Платежи в журнале, без НДС", sourceLv: "Maksājumu žurnāls, bez PVN",
+    tipRu: "Те же платежи без НДС. Для отчёта и бухгалтера.", tipLv: "Tie paši maksājumi bez PVN. Atskaitei un grāmatvedim.",
   },
   altegioEstimate: {
     ru: "Визиты Polar без внесённой оплаты", lv: "Polar vizītes bez ievadīta maksājuma", sourceRu: "Оценка по прайсу записи", sourceLv: "Novērtējums pēc pieraksta cenas",
     tipRu: "Визиты, которые состоялись, но оплаты в журнале нет. Сумма взята из цены записи в Altegio, это оценка, а не поступления.",
     tipLv: "Vizītes, kas notikušas, bet maksājuma žurnālā nav. Summa ņemta no pieraksta cenas Altegio, tas ir novērtējums, nevis ienākumi.",
+  },
+  profit: {
+    ru: "Прибыль", lv: "Peļņa", sourceRu: "Платежи минус расходы и реклама", sourceLv: "Maksājumi mīnus izdevumi un reklāma",
+    tipRu: "Получено без НДС минус расходы без НДС и реклама. Реклама считается один раз: по кабинету или по счёту платформы. Пока бухгалтер не ответил, НДС с рекламы считаем не возвращаемым: это допущение.",
+    tipLv: "Saņemtais bez PVN mīnus izdevumi bez PVN un reklāma. Reklāma tiek skaitīta vienreiz: pēc konta vai platformas rēķina. Kamēr grāmatvedis nav atbildējis, reklāmas PVN uzskatām par neatgūstamu: tas ir pieņēmums.",
   },
 };

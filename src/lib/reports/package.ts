@@ -59,7 +59,7 @@ export function parseBusiness(v: string | null | undefined): BizFilter | null {
 
 export function pnlDocumentsCsv(r: PnlReport): string {
   const rows: Cell[][] = [];
-  const add = (section: string, line: string, d: DocRef) => rows.push([section, line, d.kind === "payment" ? "Платёж" : d.kind === "invoice" ? "Счёт" : d.kind === "credit" ? "Сторно" : d.kind === "order" ? "Заказ" : "Расход",
+  const add = (section: string, line: string, d: DocRef) => rows.push([section, line, d.kind === "payment" ? "Платёж" : d.kind === "invoice" ? "Счёт" : d.kind === "credit" ? "Сторно" : d.kind === "order" ? "Заказ" : d.kind === "ads" ? "Реклама (кабинет)" : "Расход",
     d.label, fmtDate(d.date), d.party, BIZ_LABEL[d.business ?? "shared"], money(d.cents), money(d.grossCents), money(d.vatCents), d.note ?? "", d.id]);
   for (const l of r.revenue.lines) for (const d of l.docs) add("Выручка", l.label, d);
   for (const l of r.expenses.lines) for (const d of l.docs) add("Расходы", l.label, d);
@@ -72,13 +72,14 @@ export function pnlViewCsv(c: PnlComparison, mode: Mode): string {
   const { current: cur, previous: prev } = c;
   const rows: Cell[][] = [];
   const delta = (a: number, b: number) => money(a - b);
-  const sect = (section: string, a: PnlReport["expenses"], b: PnlReport["expenses"], total: string) => {
+  const sect = (section: string, a: { lines: PnlReport["expenses"]["lines"]; totalCents: number }, b: { lines: PnlReport["expenses"]["lines"]; totalCents: number }, total: string) => {
     for (const l of a.lines) { const pv = b.lines.find((x) => x.key === l.key)?.cents ?? 0; rows.push([section, l.label, money(l.cents), money(pv), delta(l.cents, pv)]); }
     for (const l of b.lines) if (!a.lines.some((x) => x.key === l.key)) rows.push([section, l.label, money(0), money(l.cents), delta(0, l.cents)]);
     rows.push([section, total, money(a.totalCents), money(b.totalCents), delta(a.totalCents, b.totalCents)]);
   };
   sect("Выручка", cur.revenue, prev.revenue, "Итого выручка");
   sect("Расходы", cur.expenses, prev.expenses, "Итого расходы");
+  rows.push(["Расходы", `из них реклама Meta и Google${cur.ads.cents > 0 && !cur.ads.refundable ? " (с НДС: он не возвращается, допущение)" : ""}`, money(cur.ads.cents), money(prev.ads.cents), delta(cur.ads.cents, prev.ads.cents)]);
   rows.push(["Результат", "Результат (выручка − расходы)", money(cur.resultCents), money(prev.resultCents), delta(cur.resultCents, prev.resultCents)]);
   rows.push(["PVN", "PVN начисленный", money(cur.vat.outputCents), money(prev.vat.outputCents), delta(cur.vat.outputCents, prev.vat.outputCents)]);
   rows.push(["PVN", "PVN к вычету", money(cur.vat.inputCents), money(prev.vat.inputCents), delta(cur.vat.inputCents, prev.vat.inputCents)]);

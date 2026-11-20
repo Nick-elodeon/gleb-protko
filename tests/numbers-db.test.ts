@@ -181,8 +181,10 @@ describe("received: the payment journal only; the Altegio estimate is a separate
     expect(est.source).toMatch(/оценка/);
     expect(est.caveat).toMatch(/не поступления/i);
     expect(await N.altegioUnpaidEstimate(["homestory"], range)).toMatchObject({ value: 0 });
-    // the old figure «получено» of /finance (payments + estimate) is still available from bizRevenue, but it is not `received`
-    expect((await overview.bizRevenue("polar", ...Object.values(N.rangeBounds(range)) as [Date, Date])).cents).toBe(146_000 + 91_500);
+    // W2: `bizRevenue().cents` is money that came (= `received`); the estimate is only `altegioCents`
+    const br = await overview.bizRevenue("polar", ...Object.values(N.rangeBounds(range)) as [Date, Date]);
+    expect(br.cents).toBe(146_000);
+    expect(br.altegioCents).toBe(91_500);
   });
   it("revenueNet takes a payment of an invoice as net/total of the invoice", async () => {
     const { contactId } = await mkDeal("polar", { at: "2026-11-01" });

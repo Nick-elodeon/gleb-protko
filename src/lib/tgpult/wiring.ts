@@ -3,7 +3,7 @@
  * by tgpult/index.ts (so the web and the worker both get it). Digest: 2C `digestPortImpl`; pause of outbound: 2C `setPause`.
  * Nothing in this file decides anything: it maps the service's answers to the short texts of the bot.
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { ensurePostApproval } from "../approvals/posts";
 import { db, schema } from "../db";
 import type { Approval } from "../db/schema";
@@ -11,6 +11,8 @@ import { cancelBatch, decide, decideBatch, approvalViews, pendingApprovalsFor, s
 import { mutate, userActor, withTx } from "../mutate";
 import { setPause } from "../autopilot/pause";
 import { digestPortImpl } from "../digest/port";
+import { toCardModel } from "../decisions/card-model";
+import { loadCapabilities } from "../decisions/access";
 import { setApprovalsPort, setDigestPort, setVacationPort, type ApprovalView, type ApprovalsPort, type VacationPort } from "./ports";
 
 const view = (a: Approval): ApprovalView => ({
@@ -19,13 +21,34 @@ const view = (a: Approval): ApprovalView => ({
 });
 
 export const approvalsOverService: ApprovalsPort = {
-  async get(id) {
+  async get(id, session) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
     const [a] = await db().select().from(schema.approvals).where(eq(schema.approvals.id, id));
-    return a ? view(a) : null;
+    if (!a) return null;
+    const v = view(a);
+    if (!session) return v;
+    // The same lines as the panel's card (03-spec §4.3): what happens after «Да», until when it can be undone, why.
+    try {
+      const [full] = await approvalViews(session, [a]);
+      const m = toCardModel(full, { now: new Date(), caps: await loadCapabilities().catch(() => ({ adsWrite: false, messageChannel: false, instagram: { polar: false, homestory: false } })) });
+      v.card = { topic: m.topic, source: m.source, effect: m.effect, undo: m.undo, why: m.why, yesLabel: m.yesLabel, deadlineLabel: m.deadlineLabel, type: m.type, external: m.external, externalHidden: m.externalHidden, risk: m.risk, manualPrimary: m.manualPrimary };
+    } catch (e) { console.error("[pult] card", (e as Error).message); }
+    return v;
+  },
+  async addComment(session, id, text, via) {
+    const comment = text.trim().slice(0, 2000);
+    if (!comment) return "none";
+    // The proposal row is written by the decision hook (`onApprovalDecided`); the comment goes to the same columns, `feedback_to_rule` picks it up.
+    const P = schema.aiProposals;
+    const r = await db().update(P).set({ decisionComment: sql`case when ${P.decisionComment} is null or ${P.decisionComment} = '' then ${comment} else ${P.decisionComment} || E'\n' || ${comment} end`, feedbackState: "pending", updatedAt: new Date() })
+      .where(and(eq(P.approvalId, id), sql`${P.status} not in ('shadow', 'pending')`)).returning({ id: P.id });
+    if (!r.length) return "none";
+    await withTx((tx) => mutate(tx, { entityType: "approval", entityId: id, actor: userActor(session.userId), changes: { comment: [null, comment] } }));
+    void via;
+    return "added";
   },
   async decide(session, id, decision, opts) {
-    const r = await decide(session, id, decision, { via: opts.via, comment: opts.comment ?? undefined, editedPayload: opts.editedPayload });
+    const r = await decide(session, id, decision, { via: opts.via, comment: opts.comment ?? undefined, reason: opts.reason, editedPayload: opts.editedPayload });
     if (r.outcome === "expired") return "Срок вышел: ничего не выполнено";
     if (r.outcome === "stale") return "Устарело: объект изменился, откройте в панели";
     // M3: a cabinet action that was not carried out is said so (no «Одобрено» for nothing)

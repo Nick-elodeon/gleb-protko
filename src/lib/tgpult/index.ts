@@ -13,6 +13,7 @@ import { handleFileCallback } from "./files";
 import { handleTaskUndo } from "./quick";
 import { handleVacationCallback } from "./vacation";
 import { handleStopCallback } from "./stop";
+import { handleJournalCallback } from "./journal";
 import type { TgCallback } from "./types";
 
 export * from "./types";
@@ -26,8 +27,11 @@ export { describeFiles, askTarget, rememberForStudio, handleSearchText } from ".
 export { handleVacationText, isVacationText } from "./vacation";
 export { handleStopCommand, menuKeyboard, stopDoneText } from "./stop";
 export { handlePostButton } from "./approvals";
+export { handleJournal } from "./journal";
+export { handleCardReply, voiceAllowedFor, rememberCard } from "./cards";
+export { canDecide } from "./approvals";
 
-export const PULT_PREFIXES = ["appr", "apprg", "tq", "tf", "vac", "dg", "stop"] as const;
+export const PULT_PREFIXES = ["appr", "apprg", "tq", "tf", "vac", "dg", "stop", "jr"] as const;
 
 /**
  * Buttons of the pult. `user` is the active user linked to the chat (null → «привяжите Telegram»).
@@ -45,6 +49,7 @@ export async function handlePultCallback(q: TgCallback, chatId: string, user: Us
     case "tf": await handleFileCallback(q, chatId, user, session, a1 ?? "", a2); break;
     case "vac": await handleVacationCallback(q, chatId, session, a1 ?? ""); break;
     case "stop": await handleStopCallback(q, chatId, user, a1 ?? ""); break;
+    case "jr": await handleJournalCallback(q, chatId, user, session, a1 ?? "", a2); break;
     case "dg": if (a1 === "dec") await handleDecisionsCallback(q, chatId, session); else await answer(q.id); break;
   }
   return true;

@@ -238,9 +238,9 @@ describe("photo / document → «К чему?» → attachment (T6)", () => {
     await press(IVAN, "tf:x");
   });
 
-  it("the owner's photo keeps the content studio and gets a button to attach it to an object", async () => {
-    expect(bot.formatKeyboard(true).flat().some((b) => b.callback_data === "tf:ask")).toBe(true);
-    expect(bot.formatKeyboard().flat().some((b) => b.callback_data === "tf:ask")).toBe(false);
+  it("the owner's photo goes to the pool: the bot has no format buttons (the format is chosen on the site)", async () => {
+    // Owner decision: the bot only collects materials, the format is chosen on the site: there is no keyboard of formats
+    expect((bot as Record<string, unknown>).formatKeyboard).toBeUndefined();
   });
 });
 
@@ -260,11 +260,11 @@ describe("approvals in Telegram (T3 in the chat; client texts and money only «�
     });
   });
 
-  it("a safe approval: three buttons; «Одобрить» decides through the service as the owner via telegram", async () => {
+  it("a safe approval: «Да / Нет / Комментарий / Открыть»; «Да» decides through the service as the owner via telegram", async () => {
     mk("p1");
     expect(await pult.deliverApproval("p1", [owner.id])).toBe(1);
     const m = lastSent(String(OWNER))!;
-    expect(buttons(m).map((b) => b.callback_data ?? "url")).toEqual(["appr:p1:ok", "appr:p1:no", "url"]);
+    expect(buttons(m).map((b) => b.callback_data ?? "url")).toEqual(["appr:p1:ok", "appr:p1:no", "appr:p1:cm", "url"]);
     await press(OWNER, "appr:p1:ok");
     expect(decided).toEqual([{ id: "p1", decision: "approve", by: owner.id }]);
     expect(lastAnswer()).toBe("Одобрено");

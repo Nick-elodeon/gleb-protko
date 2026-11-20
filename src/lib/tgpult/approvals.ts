@@ -13,10 +13,13 @@ import { answer, clearKeyboard, esc, linkLine, row, say, urlButton } from "./io"
 import { onlyOpen } from "./intent";
 import { approvalsPort, type ApprovalView } from "./ports";
 import { renderApproval } from "./render";
+import { rememberCard, tgTitle } from "./cards";
+import { localeOf, tr } from "./strings";
+import { telegramTransport } from "../notify/telegram";
 import type { TgCallback } from "./types";
 
 /** The same answer as the web (`canDecide` of 2B): own right, or the vacation delegate within the limit. */
-const canDecide = async (s: Session, a: ApprovalView) =>
+export const canDecide = async (s: Session, a: ApprovalView) =>
   can(s, "approval.decide", { authorId: a.authorId, amountCents: a.amountCents, business: a.business })
   || delegateAllows(await getApprovalPolicy(), s, { kind: a.kind, amountCents: a.amountCents, business: a.business, requestedBy: a.authorId });
 const pathOf = (a: Pick<ApprovalView, "id" | "href">) => a.href || `/decisions?open=${a.id}`;
@@ -24,52 +27,89 @@ const pathOf = (a: Pick<ApprovalView, "id" | "href">) => a.href || `/decisions?o
 /** Send one approval to the people who decide it (called by 2B / the engine after `requestApproval` commits). */
 export async function deliverApproval(approvalId: string, userIds: string[]): Promise<number> {
   const port = approvalsPort();
-  const a = port ? await port.get(approvalId) : null;
-  if (!a || a.status !== "pending") return 0;
+  if (!port) return 0;
   let sent = 0;
   for (const uid of new Set(userIds)) {
     const [u] = await db().select().from(schema.users).where(eq(schema.users.id, uid));
     if (!u?.telegramChatId || !u.active) continue;
     const s = await sessionFromUser(u);
+    const a = await port.get(approvalId, s);
+    if (!a || a.status !== "pending") continue;
     // Somebody who cannot decide it (their own request, over their limit) gets «Открыть» only.
-    const m = renderApproval(a, { openOnly: !(await canDecide(s, a)) });
-    if (await say(u.telegramChatId, m.html, m.keyboard)) sent++;
+    const m = renderApproval(a, { openOnly: !(await canDecide(s, a)), locale: localeOf(u) });
+    const mid = await say(u.telegramChatId, m.html, m.keyboard);
+    if (mid != null) { sent++; await rememberCard(u.telegramChatId, mid, { approvalId, mode: "card" }); }
   }
   return sent;
 }
 
-export async function handleApprovalCallback(q: TgCallback, chatId: string, _user: User, session: Session, id: string, action: string) {
+/**
+ * The buttons of one card leave the message: under a single card all of them, under the brief only the rows of this card
+ * (the other cards stay open). Without the current keyboard in the update (or a transport that cannot edit) — all, as before.
+ */
+async function dropCardButtons(q: TgCallback, chatId: string, approvalId: string) {
+  const mid = q.message?.message_id;
+  const kb = q.message?.reply_markup?.inline_keyboard;
+  const t = telegramTransport();
+  const mine = (b: { callback_data?: string }) => (b.callback_data ?? "").startsWith(`appr:${approvalId}:`);
+  const others = kb?.some((r) => r.some((b) => (b.callback_data ?? "").startsWith("appr:") && !mine(b)));
+  if (mid != null && kb && others && t?.editKeyboard) {
+    const next = kb.map((r) => r.filter((b) => !mine(b))).filter((r) => r.length);
+    return void await t.editKeyboard(chatId, mid, next).catch(() => undefined);
+  }
+  await clearKeyboard(chatId, mid);
+}
+
+export async function handleApprovalCallback(q: TgCallback, chatId: string, user: User, session: Session, id: string, action: string) {
   const port = approvalsPort();
+  const L = localeOf(user);
   if (!port) return void await answer(q.id, "Решения пока не подключены");
-  const a = await port.get(id);
+  const a = await port.get(id, session);
   if (!a) return void await answer(q.id, "Элемент не найден: возможно, его удалили");
+  const title = tgTitle(a, L);
   if (action === "open") {
     await answer(q.id);
-    return void await say(chatId, `Откройте в панели: ${esc(a.title)}${linkLine(pathOf(a))}`, [row(urlButton("Открыть", pathOf(a)))]);
+    return void await say(chatId, `Откройте в панели: ${esc(title)}${linkLine(pathOf(a))}`, [row(urlButton(tr(L, "btn.open"), pathOf(a)))]);
+  }
+  // «Подробнее» under a brief line: the full card with «Комментарий» (a reply to it is a comment).
+  if (action === "more") {
+    await answer(q.id);
+    const m = renderApproval(a, { openOnly: a.status !== "pending" || !(await canDecide(session, a)), locale: L });
+    const mid = await say(chatId, m.html, m.keyboard);
+    return void await rememberCard(chatId, mid, { approvalId: id, mode: "card" });
   }
   // M3-3 / H.5: a cabinet pause from Telegram needs a SECOND screen in the same chat (no accidental pause): ok → «Да, пауза» (okc)
   if (action === "no2") { await clearKeyboard(chatId, q.message?.message_id); return void await answer(q.id, "Не ставим"); }
   const cabinet = /^ads\./.test(a.kind);
-  if (action !== "ok" && action !== "no" && !(action === "okc" && cabinet)) return void await answer(q.id);
+  if (action !== "ok" && action !== "no" && action !== "cm" && !(action === "okc" && cabinet)) return void await answer(q.id);
   if (a.status !== "pending") {
-    await clearKeyboard(chatId, q.message?.message_id);
+    await dropCardButtons(q, chatId, id);
     return void await answer(q.id, "Это уже решено");
   }
   if (onlyOpen(a)) {
     await answer(q.id, "Текст клиенту и деньги — только в панели");
-    return void await say(chatId, `Решите в панели: ${esc(a.title)}${linkLine(pathOf(a))}`, [row(urlButton("Открыть", pathOf(a)))]);
+    return void await say(chatId, `Решите в панели: ${esc(title)}${linkLine(pathOf(a))}`, [row(urlButton(tr(L, "btn.open"), pathOf(a)))]);
   }
   if (!(await canDecide(session, a))) return void await answer(q.id, "Нет прав решать это");
+  // «Комментарий»: the answer to THIS message (text or voice) closes the card as «Нет» with the words (reply handler: cards.ts).
+  if (action === "cm") {
+    await answer(q.id);
+    const mid = await say(chatId, esc(tr(L, "card.comment.ask")));
+    return void await rememberCard(chatId, mid, { approvalId: id, mode: "comment" });
+  }
   if (cabinet && action === "ok") {
     await answer(q.id);
-    return void await say(chatId, `Поставить на паузу: ${esc(a.title)}?\nПеред отправкой объект перечитаем; если он изменился — ничего не сделаем.`,
+    return void await say(chatId, `Поставить на паузу: ${esc(title)}?\nПеред отправкой объект перечитаем; если он изменился — ничего не сделаем.`,
       [row({ text: "Да, пауза", callback_data: `appr:${id}:okc` }, { text: "Отмена", callback_data: `appr:${id}:no2` })]);
   }
   try {
-    const msg = await port.decide(session, id, action === "ok" || action === "okc" ? "approve" : "reject", { via: "telegram" });
-    await clearKeyboard(chatId, q.message?.message_id);
+    const yes = action === "ok" || action === "okc";
+    const msg = await port.decide(session, id, yes ? "approve" : "reject", { via: "telegram" });
+    await dropCardButtons(q, chatId, id);
     await answer(q.id, msg.slice(0, 180));
-    await say(chatId, `${action === "ok" || action === "okc" ? "✅ Одобрено" : "❌ Отклонено"} · ${esc(a.title)}`);
+    // A wish after the decision («Да» + комментарий, «Нет» + причина): the answer to this message is added to the decision.
+    const mid = await say(chatId, `${yes ? "✅" : "❌"} ${esc(tr(L, yes ? "card.after.yes" : "card.after.no"))} · ${esc(title)}\n<i>${esc(tr(L, "card.after.ask"))}</i>`);
+    await rememberCard(chatId, mid, { approvalId: id, mode: "after" });
   } catch (e) {
     await answer(q.id, (e as Error).message.slice(0, 180));
   }
@@ -100,7 +140,7 @@ export async function handleGreenCallback(q: TgCallback, chatId: string, session
   if (!list.length) { await clearKeyboard(chatId, q.message?.message_id); return void await answer(q.id, "Зелёных сейчас нет"); }
   if (step === "ask") {
     await answer(q.id);
-    const lines = list.slice(0, 8).map((a) => `• ${esc(a.title)}`);
+    const lines = list.slice(0, 8).map((a) => `• ${esc(tgTitle(a))}`);
     if (list.length > 8) lines.push(`…и ещё ${list.length - 8}`);
     return void await say(chatId, [`<b>Утвердить зелёные: ${list.length}</b>`, ...lines].join("\n"), [row({ text: `Утвердить ${list.length}`, callback_data: "apprg:go" }, { text: "Отмена", callback_data: "apprg:no" })]);
   }
@@ -144,7 +184,7 @@ export async function handlePostButton(q: TgCallback, chatId: string, session: S
     const msg = await port.decide(session, a.id, action === "rej" ? "reject" : "approve", { via: "telegram", editedPayload: action === "pub" ? { when: "now" } : undefined });
     await clearKeyboard(chatId, q.message?.message_id);
     await answer(q.id, msg.slice(0, 180));
-    await say(chatId, `${action === "rej" ? "❌ Отклонено" : action === "pub" ? "🚀 Одобрено: публикуем сейчас" : "🕒 Одобрено: выйдет в ближайший слот"} · ${esc(a.title)}`);
+    await say(chatId, `${action === "rej" ? "❌ Отклонено" : action === "pub" ? "🚀 Одобрено: публикуем сейчас" : "🕒 Одобрено: выйдет в ближайший слот"} · ${esc(tgTitle(a))}`);
   } catch (e) {
     await answer(q.id, (e as Error).message.slice(0, 180));
   }

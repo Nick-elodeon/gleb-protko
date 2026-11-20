@@ -39,9 +39,9 @@ describe("approvals: client texts and money are «Открыть» only", () => 
     expect(onlyOpen({ kind: "post.publish", amountCents: 12000 })).toBe(true);
     for (const k of ["quote.send", "campaign.send", "discount", "message.send", "debt.reminder", "payment.refund"]) expect(onlyOpen({ kind: k, amountCents: null }), k).toBe(true);
   });
-  it("a safe approval has three buttons with ids only; a risky one only «Открыть»", () => {
+  it("a safe approval has «Да / Нет / Комментарий» and «Открыть», ids only; a risky one only «Открыть»", () => {
     const safe = renderApproval({ id: "a1", kind: "post.publish", title: "Пост «Утренний лёд»", amountCents: null, authorId: null, business: null, status: "pending" });
-    expect(safe.keyboard[0].map((b) => b.callback_data ?? b.url)).toEqual(["appr:a1:ok", "appr:a1:no", "https://polar.example.com/decisions?open=a1"]);
+    expect(safe.keyboard[0].map((b) => b.callback_data ?? b.url)).toEqual(["appr:a1:ok", "appr:a1:no", "appr:a1:cm", "https://polar.example.com/decisions?open=a1"]);
     const risky = renderApproval({ id: "a2", kind: "quote.send", title: "КП №12 Беловой", amountCents: 120000, authorId: null, business: null, status: "pending" });
     expect(risky.keyboard[0]).toHaveLength(1);
     expect(risky.keyboard[0][0].url).toContain("/decisions?open=a2");

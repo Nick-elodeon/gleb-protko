@@ -101,7 +101,7 @@ export const inboundTriageAgent = defineAgent({
 
 export type TriageResult =
   | { mode: "ai"; runId: string; output: TriageOutput; approvalId: string | null }
-  | { mode: "manual"; runId: string | null; reason: ManualReason | "disabled" | "no_message"; reasonText: string };
+  | { mode: "manual"; runId: string | null; reason: ManualReason | "disabled" | "no_message" | "polar_no_text"; reasonText: string };
 
 /** Run the triage for the latest client message of a dialog and ask for the approval of the draft. */
 export async function triageConversation(conversationId: string, actor: Actor, opts: { force?: boolean } = {}): Promise<TriageResult> {
@@ -110,6 +110,12 @@ export async function triageConversation(conversationId: string, actor: Actor, o
   if (!last) return { mode: "manual", runId: null, reason: "no_message", reasonText: "В диалоге нет сообщений клиента." };
   const [conv] = await db().select().from(schema.conversations).where(eq(schema.conversations.id, conversationId));
   if (!conv) return { mode: "manual", runId: null, reason: "no_message", reasonText: "Диалог не найден." };
+  // S9 (03-spec §8): the text of a Polar client never goes to the model (health may be in it). Language comes from the contact; the person answers by hand.
+  // One switch brings the old behaviour back: the flag `ai.polar_triage_text` (off by default, health words still stop the model in the gateway).
+  if (conv.business === "polar" && !(await loadFeatureFlags())["ai.polar_triage_text"]) {
+    const [c] = await db().select({ language: schema.contacts.language }).from(schema.contacts).where(eq(schema.contacts.id, conv.contactId));
+    return { mode: "manual", runId: null, reason: "polar_no_text", reasonText: `Клиенты Polar: ИИ их сообщения не читает. Язык клиента: ${(c?.language ?? "lv").toUpperCase()}. Ответьте сами.` };
+  }
   const r = await runRepairing<TriageInput, TriageOutput>("inbound_triage", { type: "conversation", id: conversationId }, { conversationId }, actor,
     { business: conv.business, idempotencyKey: opts.force ? `triage:${last.id}:${Date.now()}` : `triage:${last.id}` });
   if (r.mode === "manual" || !r.output) {

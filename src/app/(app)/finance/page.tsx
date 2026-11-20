@@ -83,7 +83,7 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
           <div className="card p-4"><div className="text-xs text-muted">Расходы за месяц</div><div className="num mt-1 text-title font-bold sm:text-display">{eur(ms.expensesCents)}</div><div className="text-xs text-muted">записей: {ms.expensesCount} · в т.ч. НДС {eur(ms.expensesVatCents)}</div></div>
           <div className="card p-4"><div className="text-xs text-muted">Требует внимания</div><div className="mt-1 text-sm">черновиков чеков: <b>{ms.draftCount}</b><br />ждут решения: <b>{ms.needsApprovalCount}</b></div></div>
         </div>
-        <p className="mt-2 text-xs text-muted">Суммы из счетов, журнала платежей и расходов. Прибыль, НДС и закрытие месяца: вкладки «Отчёт» и «Закрытие месяца».</p>
+        <p className="mt-2 text-xs text-muted">Счета, платежи и расходы. Прибыль и НДС: «Отчёт», «Закрытие месяца».</p>
       </section>
   );
   return (
@@ -117,7 +117,7 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
               {isOwner && remindable > 0 && <RemindDebtsButton n={remindable} className="btn-primary ml-auto" />}
             </div>
           )}
-          {sp.pay === "1" && debtRows.length > 0 && <p className="mb-3 rounded-xl border border-primary/30 bg-primary/[0.05] px-4 py-3 text-sm">Выберите заказ, по которому пришла оплата, и нажмите «Принять оплату». Заказа нет в списке: откройте его в разделе «Заказы».</p>}
+          {sp.pay === "1" && debtRows.length > 0 && <p className="mb-3 rounded-xl border border-primary/30 bg-primary/[0.05] px-4 py-3 text-sm">Выберите заказ и нажмите «Принять оплату». Нет в списке: откройте «Заказы».</p>}
           {v2 && <p className="mb-3 text-xs text-muted" data-owed-caption>{numCaption(owed)}</p>}
           {(v2 ? owed.items.length : debtRows.length) === 0 ? <Empty title="Долгов нет" text="Все заказы и счета оплачены полностью." /> : (
             <ul className="card divide-y divide-line">

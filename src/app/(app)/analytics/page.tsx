@@ -65,7 +65,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
       {polar ? (
       <section className="space-y-3">
         <h2 className="h2">Записи Polar</h2>
-        {!st.altegio && <p className="text-xs text-muted">Altegio не подключён: считаются записи, которые есть в системе (внесённые вручную и ранее загруженные).</p>}
+        {!st.altegio && <p className="text-xs text-muted">Altegio не подключён: считаем записи, что уже есть в системе.</p>}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Kpi label="Записи" value={cur.bookings} delta={dl(cur.bookings, prev.bookings)} />
           <Kpi label="Первые визиты" value={cur.firstVisits} delta={dl(cur.firstVisits, prev.firstVisits)} />
@@ -86,7 +86,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
         </div>
       </section>
 
-      ) : <section className="space-y-3"><h2 className="h2">Записи Polar</h2><p className="card p-4 text-sm text-muted">Записи и загрузка относятся к Polar. Переключите направление на «Polar» или «Все», чтобы их увидеть.</p></section>}
+      ) : <section className="space-y-3"><h2 className="h2">Записи Polar</h2><p className="card p-4 text-sm text-muted">Записи есть только у Polar. Выберите «Polar» или «Все».</p></section>}
 
       <section className="space-y-3">
         <h2 className="h2">Реклама (Meta Ads)</h2>
@@ -124,7 +124,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
 
       <section className="space-y-3">
         <h2 className="h2">Instagram</h2>
-        {!st.instagram ? <NotConnected what="Instagram" manualAction="публикуйте посты вручную и отмечайте их в разделе «Контент»; статистика появится после подключения." /> : !polar ? <p className="card p-4 text-sm text-muted">Статистика Instagram относится к аккаунту Polar. Переключите направление на «Polar» или «Все».</p> : (<>
+        {!st.instagram ? <NotConnected what="Instagram" manualAction="публикуйте посты вручную и отмечайте их в разделе «Контент»; статистика появится после подключения." /> : !polar ? <p className="card p-4 text-sm text-muted">Instagram подключён у Polar. Выберите «Polar» или «Все».</p> : (<>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           <Kpi label="Просмотры" value={cur.views.toLocaleString("ru-RU")} delta={dl(cur.views, prev.views)} />
           <Kpi label="Охват" value={cur.reach.toLocaleString("ru-RU")} delta={dl(cur.reach, prev.reach)} />

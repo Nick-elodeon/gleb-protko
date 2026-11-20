@@ -24,8 +24,8 @@ export function TrendChart({ title, unit, points, prev, fmt = (n) => String(n), 
         <svg viewBox={`0 0 ${W} ${H}`} className="h-24 w-full" role="img" aria-label={alt} preserveAspectRatio="none">
           <line x1={PAD} x2={W - PAD} y1={H - PAD} y2={H - PAD} stroke="currentColor" strokeOpacity="0.15" />
           {prev && prev.length > 1 && <path d={path(prev)} fill="none" stroke="currentColor" strokeOpacity="0.35" strokeWidth="1.5" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />}
-          <path d={path(points)} fill="none" stroke="#1E6FD9" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-          {points.length === 1 && <circle cx={xs(0, 1)} cy={ys(points[0].value)} r="3" fill="#1E6FD9" />}
+          <path d={path(points)} fill="none" stroke="rgb(var(--brand))" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          {points.length === 1 && <circle cx={xs(0, 1)} cy={ys(points[0].value)} r="3" fill="rgb(var(--brand))" />}
         </svg>
       )}
       {points.length > 0 && (

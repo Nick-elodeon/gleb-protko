@@ -27,13 +27,13 @@ export function GoogleKpi({ data }: { data: GoogleScreen }) {
         {m && <Tile label="Цена клика" value={cpc != null ? eur1(cpc) : "—"} sub="средняя" />}
         {m && <Tile label="Заявки (CRM)" value={num(crmTotal)} sub="по названию кампании в сделке" />}
         {m && <Tile label="Цена заявки (CRM)" value={cplCrm != null ? eur1(cplCrm) : "—"} />}
-        <Tile label="Конверсии Google" value={x.conversions > 0 ? dec(x.conversions, 0) : "0"} sub="справочно, не заявки CRM" />
-        <Tile label="Доля показов (Search)" value={pct(x.searchIs, 0)} sub="доля возможных показов" />
-        <Tile label="Потеряно из-за бюджета" value={pct(x.budgetLostIs, 0)} sub="доля показов" />
-        <Tile label="Потеряно из-за рейтинга" value={pct(x.rankLostIs, 0)} sub="ставка и качество" />
+        <Tile label="Результаты по данным Google" value={x.conversions > 0 ? dec(x.conversions, 0) : "0"} sub="справочно, не заявки CRM" />
+        <Tile label="Как часто вас показывали" value={pct(x.searchIs, 0)} sub="от всех возможных показов в поиске" />
+        <Tile label="Не показали: не хватило бюджета" value={pct(x.budgetLostIs, 0)} sub="доля показов" />
+        <Tile label="Не показали: объявление слабее соседей" value={pct(x.rankLostIs, 0)} sub="ставка и качество" />
         <Tile label="Подозрительные клики" value={num(x.invalidClicks)} sub={x.invalidShare != null ? `${pct(x.invalidShare, 1)} от кликов` : "Google их не засчитывает"} />
       </div>
-      {m && <p className="mt-2 text-xs text-muted">Заявки CRM ищутся по названию кампании в сделке (метка gclid и автопометка улучшат связь). Конверсии Google с заявками не суммируются.</p>}
+      {m && <p className="mt-2 text-xs text-muted">Заявки CRM ищутся по названию кампании в сделке (метка gclid и автопометка улучшат связь). Результаты Google с заявками не складываются.</p>}
     </section>
   );
 }

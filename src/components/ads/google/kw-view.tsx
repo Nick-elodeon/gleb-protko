@@ -38,11 +38,11 @@ function CoreList({ b, money, canManage, canIdea }: { b: BizKeywords; money: boo
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="min-w-0 flex-1 basis-40 break-words text-sm font-semibold">{r.text}</span>
                   <span className="chip border border-line text-xs">{LANG_NAME[r.lang]}</span><span className="chip border border-line text-xs">{INTENT[r.intent] ?? r.intent}</span>
-                  {r.gap && <span className="chip bg-warn/10 text-xs font-semibold text-warn">спрос есть, ключа нет</span>}
+                  {r.gap && <span className="chip bg-warn/10 text-xs font-semibold text-warn-text">спрос есть, ключа нет</span>}
                 </div>
                 <p className="mt-0.5 text-xs text-ink-2"><Volume m={r.metric} />{r.metric?.competition ? ` · конкуренция: ${r.metric.competition.toLowerCase()}` : ""}{money && r.metric && (r.metric.bidLowMicros != null || r.metric.bidHighMicros != null) ? ` · ставка верха страницы ${bid(r.metric.bidLowMicros) ?? "—"}–${bid(r.metric.bidHighMicros) ?? "—"}` : ""}</p>
                 <p className="mt-0.5 text-xs text-muted">Google: {ACC[r.accountStatus]} · статус: {ST[r.status] ?? r.status}{r.inAccount ? ` · 30 дней: ${num(r.clicks30)} кл.${money ? `, ${eur(r.spendCents30)}` : ""}, конв. ${r.conv30.toLocaleString("ru-RU", { maximumFractionDigits: 1 })}` : ""}</p>
-                {r.intent === "competitor_brand" && <p className="mt-0.5 text-xs text-warn">Чужой бренд: не использовать в тексте объявления; приоритет низкий.</p>}
+                {r.intent === "competitor_brand" && <p className="mt-0.5 text-xs text-warn-text">Чужой бренд: не использовать в тексте объявления; приоритет низкий.</p>}
                 {canManage && <div className="mt-1.5"><KeywordStatus id={r.id} status={r.status} /></div>}
               </li>
             ))}
@@ -101,7 +101,7 @@ export function KeywordsBusiness({ b, q, money, canManage, canIdea }: { b: BizKe
         <ul className="space-y-3">{(["lv", "ru", "en"] as const).map((l) => { const r = lp(l); return (
           <li key={l} className="text-sm">
             <p className="font-semibold">{LANG_NAME[l]}: ключей {r.keywords}, кампаний и групп {r.accountObjects}, страниц {r.landingPages}</p>
-            {r.problems.length === 0 ? <p className="text-xs text-ok">{r.keywords === 0 ? "Ключей на этом языке нет." : "Замечаний нет."}</p> : r.problems.map((p) => <p key={p} className="text-xs text-warn">{p}</p>)}
+            {r.problems.length === 0 ? <p className="text-xs text-ok-text">{r.keywords === 0 ? "Ключей на этом языке нет." : "Замечаний нет."}</p> : r.problems.map((p) => <p key={p} className="text-xs text-warn-text">{p}</p>)}
             {canManage && r.keywords > 0 && <div className="mt-1"><LandingForm business={b.business} lang={l} /></div>}
           </li>
         ); })}</ul>

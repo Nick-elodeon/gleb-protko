@@ -11,7 +11,7 @@ export function ProtectHealthLine({ health, canRun }: { health: ProtectHealth; c
   if (health.status === "off") return <p className="text-sm text-muted">Защита выключена.</p>;
   const text = health.status === "never" ? "Проверка ещё не выполнялась." : health.status === "failing" ? `Проверка падает с ошибкой (${health.error ?? "—"}).` : health.status === "stale" ? `Проверка идёт, но ${health.error ?? "нет свежих данных кабинета"} — проверьте подключение и токен.` : `Проверка не выполнялась с ${hm(health.lastAt)}.`;
   return (
-    <div role="alert" data-testid="protect-silent" className="flex flex-wrap items-center gap-2 rounded-xl border border-bad/50 bg-bad/[0.07] p-3 text-sm font-semibold text-bad">
+    <div role="alert" data-testid="protect-silent" className="flex flex-wrap items-center gap-2 rounded-xl border border-bad/50 bg-bad/[0.07] p-3 text-sm font-semibold text-bad-text">
       <span>Сбой самой защиты: {text} Пока защита молчит, держите дневные лимиты в кабинетах.</span>
       {canRun && <RunNowButton />}
     </div>

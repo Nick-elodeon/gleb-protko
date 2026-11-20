@@ -72,7 +72,7 @@ export function MetaConnectionPanel({ credential, accounts, rules, today }: { cr
         {credential && live && (
           <div className="flex flex-wrap gap-2">
             <button className="btn min-h-[44px]" disabled={pending} onClick={() => simple({ action: "check" }, "Токен проверен")}>Проверить токен</button>
-            <button className="btn-ghost min-h-[44px] text-bad" disabled={pending} onClick={() => { if (confirm("Отключить Meta? Токен будет удалён, загруженные данные останутся.")) simple({ action: "disconnect" }, "Meta отключена, токен удалён", true); }}>Отключить</button>
+            <button className="btn-ghost min-h-[44px] text-bad-text" disabled={pending} onClick={() => { if (confirm("Отключить Meta? Токен будет удалён, загруженные данные останутся.")) simple({ action: "disconnect" }, "Meta отключена, токен удалён", true); }}>Отключить</button>
           </div>
         )}
       </section>
@@ -189,9 +189,9 @@ function AccountCard({ a, today, secure, post, onDone }: { a: AccView; today: st
         <div className="space-y-1.5">
           <p className="text-xs font-semibold text-muted">Загрузка данных{a.syncedAt ? ` · обновлено ${when(a.syncedAt)}` : ""}</p>
           <ul className="grid grid-cols-1 gap-x-4 gap-y-0.5 text-xs sm:grid-cols-2">
-            {JOBS.map(([k, label]) => { const s = a.syncState?.[k as keyof typeof a.syncState]; return <li key={k} className="flex justify-between gap-2"><span className="text-ink-2">{label}</span><span className={s?.ok === false ? "text-bad" : "text-muted"}>{s ? `${s.ok ? "" : "ошибка · "}${when(s.at)}` : "ещё не было"}</span></li>; })}
+            {JOBS.map(([k, label]) => { const s = a.syncState?.[k as keyof typeof a.syncState]; return <li key={k} className="flex justify-between gap-2"><span className="text-ink-2">{label}</span><span className={s?.ok === false ? "text-bad-text" : "text-muted"}>{s ? `${s.ok ? "" : "ошибка · "}${when(s.at)}` : "ещё не было"}</span></li>; })}
           </ul>
-          {a.lastError && <p className="text-xs text-bad">{a.lastError}</p>}
+          {a.lastError && <p className="text-xs text-bad-text">{a.lastError}</p>}
           <button className="btn min-h-[44px]" disabled={busy} onClick={() => refresh("today")}>Обновить сейчас</button>
         </div>
       )}
@@ -230,7 +230,7 @@ function RulesCard({ rules, secure, post, today, onDone }: { rules: RuleView[]; 
           <li key={r.id} className="flex flex-wrap items-center gap-2 py-2">
             <code className="min-w-0 flex-1 break-all text-xs">{r.pattern}</code><span className="text-sm font-semibold">{BIZ_NAME[r.business]}</span>
             <button className="btn-ghost min-h-[44px]" disabled={busy} onClick={() => setDraft({ id: r.id, pattern: r.pattern ?? "", business: r.business })}>Изменить</button>
-            <button className="btn-ghost min-h-[44px] text-bad" disabled={busy} onClick={() => ask({ type: "rule_delete", id: r.id })}>Удалить</button>
+            <button className="btn-ghost min-h-[44px] text-bad-text" disabled={busy} onClick={() => ask({ type: "rule_delete", id: r.id })}>Удалить</button>
           </li>))}
         {!prefix.length && <li className="py-2 text-sm text-muted">Правил нет: кампании уходят по кабинету или остаются «Не распределено».</li>}
       </ul>

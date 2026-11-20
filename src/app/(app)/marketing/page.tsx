@@ -10,6 +10,10 @@ import { MarketingScopeBar } from "@/components/marketing/scope-bar";
 import { OverviewView } from "@/components/marketing/overview-view";
 import { InsightsPanel } from "@/components/marketing/insights-panel";
 import { loadInsights } from "@/lib/marketing/insights/view";
+import { loadFeatureFlags } from "@/lib/auth/flags";
+import { adScope } from "@/lib/ads/repo";
+import { adsHeadline, resolveRange, type AdsHeadline } from "@/lib/numbers";
+import { ymd } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -22,13 +26,20 @@ export default async function MarketingOverviewPage({ searchParams }: { searchPa
   const params = parseParams(sp);
   const data = await loadOverview(s, ms, params);
   const insights = data.money ? await loadInsights(s, ms.scope).catch((e) => { console.error("[marketing] insights", (e as Error).message); return null; }) : null;
-  const sub = data.money ? `${data.period.label}: ${data.period.range.from} — ${data.period.range.to}, по вчера включительно` : "Контент и материалы";
+  // `ui.owner_v2`: «Итог» = вердикт + строка «потрачено → заявки с рекламы» (числа слоя `lib/numbers`, с периодом и источником).
+  const v2 = (await loadFeatureFlags())["ui.owner_v2"] === true;
+  const today = ymd(new Date());
+  let headline: AdsHeadline | null = null;
+  if (v2 && data.money) headline = await adsHeadline(adScope(s, ms.isAll ? "all" : ms.scope), resolveRange(params.p, today, "yesterday")).catch((e) => { console.error("[marketing] headline", (e as Error).message); return null; });
+  const targetCents = v2 && !ms.isAll ? data.blocks[0]?.targetCplCents ?? null : null;
+  const sub = !data.money ? "Контент и материалы" : v2 ? undefined : `${data.period.label}: ${data.period.range.from} — ${data.period.range.to}, по вчера включительно`;
   return (
     <>
-      <MarketingHeader ms={ms} title="Маркетинг" sub={sub}
+      <MarketingHeader ms={ms} title={v2 && data.money ? "Итог рекламы" : "Маркетинг"} sub={sub}
         actions={can(s, "marketing.targets.read") ? <Link href={`/marketing/settings/targets?biz=${ms.scope}`} className="btn-ghost">Цели и бюджет</Link> : undefined} />
-      {data.money && <MarketingScopeBar biz={ms.scope} params={params} />}
-      <OverviewView data={data} src={params.src} insights={insights ? <InsightsPanel data={insights} /> : null} />
+      {data.money && <MarketingScopeBar biz={ms.scope} params={params} part={v2 ? "period" : "all"} />}
+      <OverviewView data={data} src={params.src} insights={insights ? <InsightsPanel data={insights} /> : null}
+        v2={v2} headline={headline} now={new Date()} targetCents={targetCents} extras={v2 && data.money ? <MarketingScopeBar biz={ms.scope} params={params} part="extras" /> : null} />
     </>
   );
 }

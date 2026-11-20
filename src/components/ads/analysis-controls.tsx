@@ -37,7 +37,7 @@ export function AnalysisControls({ days, business, activeId, businesses }: { day
         <select className="input" value={b} onChange={(e) => setB(e.target.value)} aria-label="Бренд анализа"><option value="all">Все бренды</option>{businesses.map((x) => <option key={x} value={x}>{x === "polar" ? "Polar" : "HomeStory"}</option>)}</select></label>}
       {activeId ? <button className="btn" onClick={cancel} disabled={busy}>Отменить анализ</button> : <button className="btn btn-primary" onClick={() => start(false)} disabled={busy}>{busy ? "Запускаем…" : "Проанализировать"}</button>}
       {activeId && <span role="status" className="text-sm text-muted">Идёт анализ, страница обновится сама.</span>}
-      {err && <span role="alert" className="text-sm text-bad">{err}</span>}
+      {err && <span role="alert" className="text-sm text-bad-text">{err}</span>}
     </div>
   );
 }

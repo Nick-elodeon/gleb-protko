@@ -3,7 +3,7 @@ import { Money, Pill, type Tone } from "@/components/ui";
 import { actionsOf, actionText, isMeasured, verdictOf, friendlyAdName, rankAds, type AdReport, type Verdict } from "@/lib/ads/core";
 import { AssignCampaign } from "./activity-form";
 
-const TONE: Record<Verdict, Tone> = { working: "ok", early: "neutral", attention: "warn", unmeasured: "info" };
+const TONE: Record<Verdict, Tone> = { working: "ok", early: "neutral", attention: "warn", unmeasured: "neutral" };
 const pct = (n: number | null) => (n === null ? "—" : `${n.toFixed(2)}%`);
 const num = (n: number) => n.toLocaleString("ru-RU");
 
@@ -61,7 +61,7 @@ export function AdsTable({ report }: { report: AdReport }) {
       <table className="w-full min-w-[820px] text-sm">
         <thead><tr className="border-b border-line text-left text-[13px] text-muted"><th className="px-4 py-2.5 font-medium">Объявление</th><th className="px-4 py-2.5 font-medium">Кампания</th><th className="px-4 py-2.5 text-right font-medium">Расход</th><th className="px-4 py-2.5 text-right font-medium">CTR</th><th className="px-4 py-2.5 text-right font-medium">{report.kind === "leads" ? "Заявки" : "Покупки"}</th><th className="px-4 py-2.5 text-right font-medium">Цена</th><th className="px-4 py-2.5 text-right font-medium">Частота</th><th className="px-4 py-2.5 font-medium">Вывод</th></tr></thead>
         <tbody className="divide-y divide-line">{ads.map((a) => { const v = verdictOf(a, report.kind, measured); return (
-          <tr key={a.adId}><td className="px-4 py-2.5 font-medium">{friendlyAdName(a)}</td><td className="px-4 py-2.5 text-muted">{a.campaignName}</td><td className="px-4 py-2.5 text-right"><Money value={a.spend} /></td><td className="num px-4 py-2.5 text-right text-muted">{pct(a.ctr)}</td><td className="num px-4 py-2.5 text-right">{a.purchases}</td><td className="px-4 py-2.5 text-right">{a.cpa === null ? "—" : <Money value={a.cpa} />}</td><td className={clsx("num px-4 py-2.5 text-right", a.frequency !== null && a.frequency >= 4 && "font-semibold text-bad")}>{a.frequency ?? "—"}</td>
+          <tr key={a.adId}><td className="px-4 py-2.5 font-medium">{friendlyAdName(a)}</td><td className="px-4 py-2.5 text-muted">{a.campaignName}</td><td className="px-4 py-2.5 text-right"><Money value={a.spend} /></td><td className="num px-4 py-2.5 text-right text-muted">{pct(a.ctr)}</td><td className="num px-4 py-2.5 text-right">{a.purchases}</td><td className="px-4 py-2.5 text-right">{a.cpa === null ? "—" : <Money value={a.cpa} />}</td><td className={clsx("num px-4 py-2.5 text-right", a.frequency !== null && a.frequency >= 4 && "font-semibold text-bad-text")}>{a.frequency ?? "—"}</td>
             <td className="px-4 py-2.5"><Pill tone={TONE[v.verdict]}>{v.word}</Pill></td></tr>); })}</tbody>
       </table>
     </div>
@@ -83,8 +83,8 @@ export function Unassigned({ report, businesses, canAssign }: { report: AdReport
 export function TokenDeferred() {
   return (
     <div className="card mb-8 p-4 text-sm" role="note">
-      <p className="font-semibold">Автоматическая загрузка из Meta пока не подключена</p>
-      <p className="mt-1 text-muted">Нужен токен с правом «ads_read» (только чтение). До этого данные можно загружать из файла или вводить вручную: отчёты, вердикты, анализ и история работают так же. Подключение отложено до выдачи токена владельцем.</p>
+      <p className="font-semibold">Автозагрузка из Meta не подключена</p>
+      <p className="mt-1 text-muted">Автозагрузка заработает, когда вы дадите доступ к Meta (подскажем, как). До этого данные можно загружать из файла или вводить вручную: отчёты и выводы работают так же.</p>
     </div>
   );
 }

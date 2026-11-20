@@ -52,7 +52,7 @@ export function ResumeWizard({ scope, name, owner }: { scope: string; name: stri
                   <input type="checkbox" disabled={!!res} checked={pick.includes(r.objectId)} onChange={() => setPick((p) => (p.includes(r.objectId) ? p.filter((x) => x !== r.objectId) : [...p, r.objectId]))} />
                   <span>{r.platform === "google" ? "Google" : "Meta"} «{r.name}» <span className="text-muted">({/PAUSED/i.test(r.now ?? "") ? "на паузе" : "работает"})</span></span>
                 </label>
-                {res?.[r.objectId] && <p className={res[r.objectId].status === "ok" ? "pl-7 text-ok" : "pl-7 font-semibold text-bad"}>{res[r.objectId].status === "unknown" ? "Неизвестно: проверьте в кабинете" : res[r.objectId].status === "ok" ? "Включено" : res[r.objectId].message}</p>}
+                {res?.[r.objectId] && <p className={res[r.objectId].status === "ok" ? "pl-7 text-ok-text" : "pl-7 font-semibold text-bad-text"}>{res[r.objectId].status === "unknown" ? "Неизвестно: проверьте в кабинете" : res[r.objectId].status === "ok" ? "Включено" : res[r.objectId].message}</p>}
               </li>
             ))}
           </ul>

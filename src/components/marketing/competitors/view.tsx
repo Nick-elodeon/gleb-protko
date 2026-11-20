@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
+import { InfoTip } from "@/components/ui/info-tip";
 import type { BusinessView, CompetitorsScreen, CompetitorsView } from "@/lib/competitors/view";
 import { AddCompetitorForm, AddDomainForm, AuctionUpload, EventButtons, ObservationForm, ProposeKeyButton, RefreshButton, SettingsForm, WatchHotButton, WatchToggle } from "./actions";
 
@@ -21,7 +22,7 @@ function Sources({ b, sc }: { b: BusinessView; sc: CompetitorsScreen }) {
 }
 
 function Feed({ b }: { b: BusinessView }) {
-  if (!b.events.length) return <EmptyState type="first" title="Находок пока нет" text="Когда конкурент появится на ваших ключах, пропадёт из выдачи или заметно изменит долю показов, это появится здесь. Для этого нужны снимки выдачи: подключите поставщика в «Подключениях» и отметьте ключи, за которыми следить." />;
+  if (!b.events.length) return <EmptyState type="first" title="Пока без новостей о конкурентах" text={<>Когда конкурент появится на ваших ключах или заметно изменит долю показов, это будет здесь. <InfoTip label="Что нужно для слежки" text="Нужны снимки поисковой выдачи: подключите поставщика в «Подключениях» и отметьте ключевые слова, за которыми следить." /></>} action={<Link href="/marketing/connections" className="btn-primary">Добавить конкурентов</Link>} />;
   return (
     <ul className="space-y-2">
       {b.digest && <li className="card p-3"><p className="text-xs text-muted">Сводка недели с {b.digest.weekStart} ({b.digest.mode === "ai" ? "ассистент" : "по шаблону"})</p><p className="whitespace-pre-line text-sm">{b.digest.text}</p></li>}
@@ -71,7 +72,7 @@ function AuctionTable({ a }: { a: NonNullable<BusinessView["auction"]> }) {
   return (
     <div className="overflow-x-auto">
       <p className="text-xs text-muted">Период {a.period}, уровень: {a.level}{a.objectName ? `, ${a.objectName}` : ""}</p>
-      {a.warnings.map((w) => <p key={w} className="text-xs text-warn">{w}</p>)}
+      {a.warnings.map((w) => <p key={w} className="text-xs text-warn-text">{w}</p>)}
       <table className="w-full text-sm"><caption className="sr-only">Статистика аукционов</caption>
         <thead><tr><th scope="col" className="text-left">Домен</th><th scope="col">Доля показов</th><th scope="col">Пересечение</th><th scope="col">Выше нас</th><th scope="col">Верх страницы</th><th scope="col">Обходим</th></tr></thead>
         <tbody>{a.rows.map((r) => <tr key={r.domain}><th scope="row" className="text-left font-normal">{r.isUs ? "Мы" : r.competitor ?? r.domain}</th><td>{n(r.impressionShare, r.belowThreshold)}</td><td>{n(r.overlapRate, false)}</td><td>{n(r.positionAboveRate, false)}</td><td>{n(r.topOfPageRate, false)}</td><td>{n(r.outrankingShare, false)}</td></tr>)}</tbody>

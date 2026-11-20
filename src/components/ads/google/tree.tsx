@@ -33,7 +33,7 @@ function Row({ n, money }: { n: GoogleNode; money: boolean }) {
         {n.level === "campaign" && <>
           {n.channelType && <span>Тип: <b>{TYPE[n.channelType] ?? n.channelType}</b></span>}
           {n.bidStrategy && <span>Ставки: <b>{BID[n.bidStrategy] ?? n.bidStrategy}</b></span>}
-          {money && n.budgetDailyCents != null && <span>Бюджет в день: <b className="num">{eur(n.budgetDailyCents)}</b>{n.budgetShared ? <span className="ml-1 chip bg-warn/10 text-warn">общий</span> : null}</span>}
+          {money && n.budgetDailyCents != null && <span>Бюджет в день: <b className="num">{eur(n.budgetDailyCents)}</b>{n.budgetShared ? <span className="ml-1 chip bg-warn/10 text-warn-text">общий</span> : null}</span>}
           <span>Доля показов: <b className="num">{pct(n.searchIs, 0)}</b></span><span>Потеряно (бюджет): <b className="num">{pct(n.budgetLostIs, 0)}</b></span><span>Потеряно (рейтинг): <b className="num">{pct(n.rankLostIs, 0)}</b></span>
           <span>Верх страницы: <b className="num">{pct(n.topImpPct, 0)}</b></span><span>Самый верх: <b className="num">{pct(n.absTopImpPct, 0)}</b></span>
         </>}
@@ -64,7 +64,7 @@ export function GoogleTree({ tree, money, unassigned, isOwner }: { tree: GoogleN
   return (
     <section aria-label="Дерево кампаний" className="mb-6">
       <ul className="card divide-y divide-line">{tree.map((n) => <Node key={n.id} n={n} money={money} depth={0} />)}</ul>
-      {unassigned > 0 && isOwner && <p className="mt-2 text-xs text-warn">Кампаний без привязки к бизнесу: {unassigned}. Привяжите их в «Подключениях».</p>}
+      {unassigned > 0 && isOwner && <p className="mt-2 text-xs text-warn-text">Кампаний без привязки к бизнесу: {unassigned}. Привяжите их в «Подключениях».</p>}
     </section>
   );
 }

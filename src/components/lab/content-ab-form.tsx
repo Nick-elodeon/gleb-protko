@@ -31,7 +31,7 @@ export function ContentAbForm({ posts, businesses, changes, metrics }: { posts: 
       <label className="text-sm"><span className="mb-1 block text-muted">Уточнение (по желанию)</span><input className="input w-full" value={f.changeNote} onChange={(e) => setF({ ...f, changeNote: e.target.value })} maxLength={300} /></label>
       <label className="text-sm"><span className="mb-1 block text-muted">Метрика из статистики поста</span><select className="input w-full" value={f.metric} onChange={(e) => setF({ ...f, metric: e.target.value })}>{Object.entries(metrics).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select><span className="mt-1 block text-xs text-muted">{metrics[f.metric]?.hint}</span></label>
       {sel("Пост A (как обычно)", "a")}{sel("Пост B (с изменением)", "b")}
-      <div className="sm:col-span-2 flex flex-wrap items-center gap-3"><button className="btn btn-primary" disabled={busy}>{busy ? "Создаём…" : "Создать тест"}</button>{err && <span role="alert" className="text-sm text-bad">{err}</span>}<span className="text-xs text-muted">Итог считает код: нужен минимум охвата и 3 дня данных, иначе «пока неясно».</span></div>
+      <div className="sm:col-span-2 flex flex-wrap items-center gap-3"><button className="btn btn-primary" disabled={busy}>{busy ? "Создаём…" : "Создать тест"}</button>{err && <span role="alert" className="text-sm text-bad-text">{err}</span>}<span className="text-xs text-muted">Итог считает код: нужен минимум охвата и 3 дня данных, иначе «пока неясно».</span></div>
     </form>
   );
 }
@@ -39,5 +39,5 @@ export function ContentAbForm({ posts, businesses, changes, metrics }: { posts: 
 export function AttachPost({ itemId, variant, posts, current }: { itemId: string; variant: "A" | "B"; posts: PostOpt[]; current: string | null }) {
   const router = useRouter();
   const [err, setErr] = useState<string | null>(null);
-  return (<span className="inline-flex items-center gap-2"><select className="input" value={current ?? ""} aria-label={`Пост ${variant}`} onChange={async (e) => { setErr(null); const r = await send("/api/lab/content-ab", { attach: { itemId, variant, postId: e.target.value || null } }); if (!r.ok) setErr(r.error); else router.refresh(); }}><option value="">{`Пост ${variant}: не выбран`}</option>{posts.map((p) => <option key={p.id} value={p.id}>{`${variant}: ${p.label}`}</option>)}</select>{err && <span role="alert" className="text-xs text-bad">{err}</span>}</span>);
+  return (<span className="inline-flex items-center gap-2"><select className="input" value={current ?? ""} aria-label={`Пост ${variant}`} onChange={async (e) => { setErr(null); const r = await send("/api/lab/content-ab", { attach: { itemId, variant, postId: e.target.value || null } }); if (!r.ok) setErr(r.error); else router.refresh(); }}><option value="">{`Пост ${variant}: не выбран`}</option>{posts.map((p) => <option key={p.id} value={p.id}>{`${variant}: ${p.label}`}</option>)}</select>{err && <span role="alert" className="text-xs text-bad-text">{err}</span>}</span>);
 }

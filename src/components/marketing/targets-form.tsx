@@ -67,7 +67,7 @@ export function TargetsForm({ initial, canEdit }: { initial: ResolvedTargets; ca
           </div>
         );
       })}
-      {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+      {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
       {canEdit
         ? <button type="submit" className="btn-primary" disabled={pending}>{pending ? "Сохраняем…" : "Сохранить"}</button>
         : <p className="text-sm text-muted">Менять цели может владелец.</p>}

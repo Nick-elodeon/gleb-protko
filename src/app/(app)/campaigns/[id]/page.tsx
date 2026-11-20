@@ -14,7 +14,7 @@ import { CampaignActions } from "@/components/campaigns/forms";
 import { PrepareButton } from "@/components/campaigns/prepare-button";
 
 export const dynamic = "force-dynamic";
-const STATUS = { draft: ["Черновик", "neutral"], scheduled: ["Запланирована", "info"], sending: ["Отправляется", "info"], sent: ["Отправлена", "ok"], failed: ["Ошибка", "bad"], prepared: ["Подготовлена вручную", "info"] } as const;
+const STATUS = { draft: ["Черновик", "neutral"], scheduled: ["Запланирована", "neutral"], sending: ["Отправляется", "neutral"], sent: ["Отправлена", "ok"], failed: ["Ошибка", "bad"], prepared: ["Подготовлена вручную", "neutral"] } as const;
 
 export default async function CampaignPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

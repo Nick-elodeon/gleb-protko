@@ -37,7 +37,7 @@ export function ThresholdForm({ r }: { r: RulesVM }) {
         <select id={id("mode")} className="input min-h-[44px] w-full" value={mode} onChange={(e) => setMode(e.target.value as RulesVM["mode"])}>
           {MODES.filter(([m]) => m !== "auto").map(([m, l]) => <option key={m} value={m}>{l}</option>)}
         </select>
-        <p className="text-sm text-muted">Предупреждать, если за {th.alarmWindowH} часов потрачено больше {Math.round((th.alarmBudgetShare ?? 0.4) * 100)} % дневного бюджета, нет заявок и потрачено не меньше {th.k} целей цены заявки.</p>
+        <p className="text-sm text-muted">Тревога: за {th.alarmWindowH} ч ушло больше {Math.round((th.alarmBudgetShare ?? 0.4) * 100)} % дневного бюджета, а заявок нет.</p>
         {SHOWN.map((k) => (
           <div key={k} className="grid grid-cols-[1fr_6rem] items-center gap-2">
             <label className="text-sm" htmlFor={id(k)}>{r.texts[k]}</label>
@@ -53,7 +53,7 @@ export function ThresholdForm({ r }: { r: RulesVM }) {
 
       <section className="card space-y-2 p-3" aria-label="Режимы по кампаниям">
         <h3 className="font-semibold">Режим по кампании</h3>
-        <p className="text-sm text-muted">«Автопауза» включается только по отдельной кампании, после калибровки и 14 дней зелёного трекинга; процесс «Защита: пауза» в Автопилоте сейчас на уровне {r.processLevel}.</p>
+        <p className="text-sm text-muted">Автопауза включится для кампании, когда система 14 дней убедится, что учёт заявок надёжен.</p>
         {r.campaigns.length === 0 ? <p className="text-sm text-muted">Кампаний пока нет.</p> : r.campaigns.map((c) => (
           <div key={`${c.platform}${c.id}`} className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <label htmlFor={`cm-${c.platform}-${c.id}`} className="min-w-0 flex-1">{c.platform === "google" ? "Google" : "Meta"} «{c.name}» <span className="text-muted">(сейчас: {MODES.find(([m]) => m === c.effective)?.[1]})</span></label>

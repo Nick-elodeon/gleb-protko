@@ -29,7 +29,7 @@ function Row({ n, depth }: { n: TreeNode; depth: number }) {
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-xs text-muted">{LABEL[n.level]}</span>
         <StatusChip status={n.status} />
-        {n.learning && <span className="chip bg-info/10 text-info">реклама учится</span>}
+        {n.learning && <span className="chip bg-stone-2 text-ink-2">● реклама учится</span>}
         {n.lang && n.level === "campaign" && <span className="chip border border-line text-muted">{n.lang.toUpperCase()}</span>}
         {n.level === "campaign" && !n.namingOk && <span className="chip border border-line text-muted" title="Название не по конвенции">нестандартное имя</span>}
       </div>

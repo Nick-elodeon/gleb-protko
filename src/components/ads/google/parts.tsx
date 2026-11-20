@@ -81,7 +81,7 @@ export function GoogleConnectionStrip({ c, isOwner, now }: { c: GoogleConnection
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line px-3 py-2 text-xs text-ink-2">
           <span>Уровень доступа: <b>{c.accessLevel === "test" ? "тестовый (боевых данных нет)" : `рабочий, ${TIER[c.tier] ?? c.tier}`}</b></span>
           <span className="num">Операций за сутки: <b>{num(c.ops.used)} / {num(c.ops.limit)}</b> ({String(c.ops.pct).replace(".", ",")} %)</span>
-          {slow && <span className="font-semibold text-warn">{c.ops.level === "stop" ? "Лимит исчерпан до завтра." : c.ops.level === "essential" ? "Лимит близко: обновляется только главное." : "Лимит близко: синк реже до завтра."}</span>}
+          {slow && <span className="font-semibold text-warn-text">{c.ops.level === "stop" ? "Лимит исчерпан до завтра." : c.ops.level === "essential" ? "Лимит близко: обновляется только главное." : "Лимит близко: синк реже до завтра."}</span>}
         </p>
       )}
       {c.accessLevel === "test" && <p role="alert" className="rounded-xl border border-bad/40 bg-bad/[0.05] px-3 py-2.5 text-sm">Проект Google Cloud ещё на тестовом уровне: рабочие аккаунты отвечают ошибкой доступа. Подайте заявку на уровень Explorer в Google Ads API Center. {isOwner && link("/marketing/connections", "Что делать")}</p>}
@@ -91,7 +91,7 @@ export function GoogleConnectionStrip({ c, isOwner, now }: { c: GoogleConnection
         </p>
       )}
       {c.accounts.some((a) => a.currency !== "EUR") && <p className="text-xs text-muted">Аккаунт не в евро: суммы в таблице кампаний показаны в валюте аккаунта, итоги сверху пересчитаны в евро по курсу дня.</p>}
-      {c.accounts.filter((a) => a.lastError).map((a) => <p key={a.externalId} className="text-xs text-bad">{a.name}: {a.lastError}</p>)}
+      {c.accounts.filter((a) => a.lastError).map((a) => <p key={a.externalId} className="text-xs text-bad-text">{a.name}: {a.lastError}</p>)}
     </div>
   );
 }

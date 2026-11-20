@@ -7,7 +7,7 @@ const FORMAT: Record<string, string> = { video: "видео", image: "карти
 function vs(x: number | null) {
   if (x == null) return null;
   const d = Math.round((x - 1) * 100);
-  return <span className={d >= 0 ? "text-ok" : "text-bad"}>{d >= 0 ? "+" : "−"}{Math.abs(d)}%</span>;
+  return <span className={d >= 0 ? "text-ok-text" : "text-bad-text"}>{d >= 0 ? "+" : "−"}{Math.abs(d)}%</span>;
 }
 
 /**
@@ -38,7 +38,7 @@ export function CreativeGallery({ cards, hasVideoFields, medianCtr, medianHook, 
                 <div><dt className="text-muted">Показы</dt><dd className="num font-semibold">{num(c.impressions)}</dd></div>
                 <div><dt className="text-muted">Клики</dt><dd className="num font-semibold">{pct(c.ctr, 2)} {vs(c.ctrVsMedian)}</dd></div>
                 {c.hook != null ? <div><dt className="text-muted">Хук</dt><dd className="num font-semibold">{pct(c.hook, 0)} {vs(c.hookVsMedian)}</dd></div> : <div />}
-                {c.hold != null && <div><dt className="text-muted">Удержание</dt><dd className="num font-semibold">{pct(c.hold, 0)}</dd></div>}
+                {c.hold != null && <div><dt className="text-muted">Досмотрели видео</dt><dd className="num font-semibold">{pct(c.hold, 0)}</dd></div>}
                 {money && c.spendCents != null && <div><dt className="text-muted">Расход</dt><dd className="num font-semibold">{eur1(c.spendCents)}</dd></div>}
                 {money && c.cplCents != null && <div><dt className="text-muted">Цена заявки</dt><dd className="num font-semibold">{eur1(c.cplCents)}</dd></div>}
               </dl>

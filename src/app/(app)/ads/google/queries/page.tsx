@@ -48,7 +48,7 @@ export default async function QueriesPage({ searchParams }: { searchParams: Prom
             <li key={`${r.campaignId}:${r.term}`} className="px-3 py-2.5">
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span className="min-w-0 flex-1 basis-40 break-words text-sm font-semibold">{r.term}</span>
-                {r.label && <span className={clsx("chip text-xs font-semibold", r.label === "irrelevant" ? "bg-bad/10 text-bad" : r.label === "relevant" ? "bg-ok/10 text-ok" : "bg-warn/10 text-warn")}>{LABEL_RU[r.label]}{r.labelBy === "human" ? " (вы)" : r.labelBy === "ai" ? " (авто)" : ""}</span>}
+                {r.label && <span className={clsx("chip text-xs font-semibold", r.label === "irrelevant" ? "bg-bad/10 text-bad-text" : r.label === "relevant" ? "bg-ok/10 text-ok-text" : "bg-warn/10 text-warn-text")}>{LABEL_RU[r.label]}{r.labelBy === "human" ? " (вы)" : r.labelBy === "ai" ? " (авто)" : ""}</span>}
                 {r.added && <span className="chip border border-line text-xs">уже ключ или минус</span>}
               </div>
               <p className="mt-0.5 text-xs text-muted">{r.campaignName}{r.matchedKeyword ? ` · ключ «${r.matchedKeyword}»${r.matchType ? ` (${r.matchType.toLowerCase()})` : ""}` : r.sourceView === "campaign_search_term_view" ? " · по кампании (PMax)" : ""}</p>

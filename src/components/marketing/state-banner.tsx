@@ -30,12 +30,12 @@ export async function StateBanner() {
   return (
     <div className="mb-3 space-y-2">
       {on.length > 0 ? (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-bad/60 bg-bad/[0.08] p-3 text-sm font-semibold text-bad">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-bad/60 bg-bad/[0.08] p-3 text-sm font-semibold text-bad-text">
           <span>Аварийный стоп включён: {on.map((r) => `${r.name} с ${r.since ? hm(r.since) : "—"}`).join(", ")}. Изменения в кабинетах, кроме пауз, заблокированы.</span>
           <span className="flex flex-wrap gap-2">{on.map((r) => <ResumeWizard key={r.scope} scope={r.scope} name={r.name} owner={s.role === "owner"} />)}</span>
         </div>
       ) : silent ? (
-        <div role="alert" className="rounded-xl border border-bad/50 bg-bad/[0.06] p-3 text-sm font-semibold text-bad">Защита бюджета не работает (молчит или не получает данные кабинета). Откройте «Маркетинг → Защита».</div>
+        <div role="alert" className="rounded-xl border border-bad/50 bg-bad/[0.06] p-3 text-sm font-semibold text-bad-text">Защита бюджета не работает (молчит или не получает данные кабинета). Откройте «Маркетинг → Защита».</div>
       ) : calib ? (
         <div role="status" className="rounded-xl border border-line p-3 text-sm text-muted">Идёт калибровка защиты: пока она только наблюдает и сообщает.</div>
       ) : null}

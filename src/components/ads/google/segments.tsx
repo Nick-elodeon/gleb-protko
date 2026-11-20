@@ -41,8 +41,8 @@ export function GoogleSegments({ s, money }: { s: Segments; money: boolean }) {
                 <tbody>{DOW_ORDER.map((d) => <tr key={d}><th className="pr-1 text-right font-normal text-muted">{DOW[d]}</th>{Array.from({ length: 24 }, (_, h) => { const c = cell.get(`${d}:${h}`); return <td key={h} title={c ? `${DOW[d]} ${h}:00 · ${eur(c.spendCents)} · ${c.clicks} кл. · ${c.conversions} конв.` : "нет данных"} className={clsx("h-5 w-5 min-w-5 rounded-sm", tone(c))} />; })}</tr>)}</tbody>
               </table>
             </div>
-            <p className="mt-2 text-xs text-muted">Красный: конверсия дороже средней в два раза и больше или 0 конверсий при расходе. Серый: мало кликов. Конверсии Google справочные: проверьте часы по CRM.{avg != null && money ? ` Средняя цена конверсии: ${eur1(Math.round(avg))}.` : ""}</p>
-            {s.weeks < 4 && <p className="mt-1 text-xs text-warn">Данных по часам {s.weeks} нед. из 4 нужных: расписание показов пока не предлагаем.</p>}
+            <p className="mt-2 text-xs text-muted">Красный — дорого или без результата. Серый — мало данных.{avg != null && money ? ` Средняя цена результата: ${eur1(Math.round(avg))}.` : ""}</p>
+            {s.weeks < 4 && <p className="mt-1 text-xs text-warn-text">Данных по часам {s.weeks} нед. из 4 нужных: расписание показов пока не предлагаем.</p>}
           </>
         )}
       </div>

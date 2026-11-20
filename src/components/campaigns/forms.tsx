@@ -119,7 +119,7 @@ export function CampaignWizard({ scope, preset, isOwner, editing }: { scope: "al
           <DateTimeField value={when} onChange={setWhen} label="Запланировать (необязательно)" />
           <p className="mt-2 text-xs text-muted">Сообщения уходят только с 09:00 до 20:00 по Риге. Без даты рассылка останется черновиком.</p></div>
       )}
-      {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+      {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
       <div className="flex flex-wrap gap-2">
         <button disabled={!valid || busy} onClick={() => save("draft")} className="btn-ghost min-h-[44px]">{busy ? "Сохраняю…" : when && ready ? "Запланировать" : "Сохранить черновик"}</button>
         {!ready && count && <button disabled={!valid || busy || !count.n} onClick={() => save("prepare")} className="btn-primary min-h-[44px]">Подготовить вручную</button>}
@@ -143,7 +143,7 @@ export function CampaignActions({ id, status, isOwner }: { id: string; status: s
   return (
     <div className="flex shrink-0 gap-1 text-xs">
       <a href={`/campaigns/${id}/edit`} className="btn-quiet min-h-[44px] px-2 font-semibold text-primary">Изменить</a>
-      <button type="button" className="btn-quiet min-h-[44px] px-2 font-semibold text-bad" onClick={() => setDel(true)} disabled={busy}>Удалить</button>
+      <button type="button" className="btn-quiet min-h-[44px] px-2 font-semibold text-bad-text" onClick={() => setDel(true)} disabled={busy}>Удалить</button>
       <Dialog open={del} onClose={() => setDel(false)} title="Удалить рассылку?" description="Рассылка исчезнет из списка. Отправленные ранее сообщения останутся в переписках."
         footer={<><button className="btn-quiet min-h-[44px]" onClick={() => setDel(false)}>Отмена</button>
           <button className="btn-primary min-h-[44px]" disabled={busy} onClick={() => run(async () => { try { await request(`/api/campaigns/${id}`, { method: "DELETE" }); toast.ok("Рассылка удалена"); setDel(false); router.refresh(); } catch (e) { toast.error(e, "Не удалось удалить рассылку"); } })}>Удалить</button></>} />
@@ -236,7 +236,7 @@ export function TemplateItem({ t }: { t: Tpl }) {
         <div className="whitespace-pre-line text-sm text-muted">{t.text}</div>
       </div>
       <button type="button" className="btn-quiet min-h-[44px] px-2 text-xs font-semibold text-primary" onClick={() => setEdit(true)}>Изменить</button>
-      <button type="button" disabled={busy} className="btn-quiet min-h-[44px] px-2 text-xs font-semibold text-bad" onClick={() => setDel(true)}>Удалить</button>
+      <button type="button" disabled={busy} className="btn-quiet min-h-[44px] px-2 text-xs font-semibold text-bad-text" onClick={() => setDel(true)}>Удалить</button>
       <ConfirmDialog open={del} onClose={() => setDel(false)} busy={busy} danger title={`Удалить шаблон «${t.title}»?`} confirmLabel="Удалить"
         onConfirm={() => run(async () => { try { await request(`/api/templates?id=${t.id}`, { method: "DELETE" }); toast.ok("Шаблон удалён"); setDel(false); router.refresh(); } catch (x) { toast.error(x, "Не удалось удалить шаблон"); } })} />
     </li>

@@ -46,10 +46,10 @@ function CardView({ c, onOpen, drag }: { c: BoardCard; onOpen: () => void; drag:
       )}
       {c.verdictLine && <div className="mt-1.5 text-[12px] leading-snug"><VerdictChip verdict={c.verdict ?? "unclear"} word={c.verdictLine.word} /><span className="ml-1.5 text-muted">{c.verdictLine.reason}</span></div>}
       {!c.verdictLine && c.snippet && <p className="mt-1 line-clamp-2 text-[12px] text-muted">{c.snippet}</p>}
-      {c.note && <div className={clsx("mt-1.5 inline-block rounded-md px-1.5 py-0.5 text-[11px] font-semibold", c.noteKind === "approval" ? "bg-warn/10 text-warn" : c.noteKind === "step" ? "bg-ai-soft text-ai" : "bg-stone-2 text-muted")}>{c.note}</div>}
+      {c.note && <div className={clsx("mt-1.5 inline-block rounded-md px-1.5 py-0.5 text-[11px] font-semibold", c.noteKind === "approval" ? "bg-warn/10 text-warn-text" : c.noteKind === "step" ? "bg-ai-soft text-ai" : "bg-stone-2 text-muted")}>{c.note}</div>}
     </>
   );
-  const cls = "block w-full rounded-lg border border-line bg-white p-2.5 text-left shadow-sm transition-colors hover:border-primary/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
+  const cls = "block w-full rounded-lg border border-line bg-white p-2.5 text-left shadow-sm transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink";
   return (
     <div draggable onDragStart={(e) => { e.dataTransfer.setData("text/plain", c.id); drag(c.id); }} onDragEnd={() => drag(null)} data-lab-card={c.code}>
       {href ? <Link href={href} className={cls}>{body}</Link> : <button type="button" onClick={onOpen} className={cls}>{body}</button>}
@@ -131,7 +131,7 @@ export function LabBoard({ board, learnings, view, q, business, canWrite }: { bo
         <>
           {board.waiting.length > 0 && (
             <p className="text-[14px]" data-lab-waiting><span className="font-semibold">Ждут вас:</span>{" "}
-              {board.waiting.map((w, i) => <span key={w.kind}>{i > 0 && " · "}<Link href={w.href} className="text-info underline">{w.count} {w.label}</Link></span>)}
+              {board.waiting.map((w, i) => <span key={w.kind}>{i > 0 && " · "}<Link href={w.href} className="link">{w.count} {w.label}</Link></span>)}
             </p>
           )}
           <div className="flex gap-3 overflow-x-auto pb-2 max-md:snap-x" data-lab-board>

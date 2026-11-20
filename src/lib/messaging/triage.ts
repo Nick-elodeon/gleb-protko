@@ -140,6 +140,11 @@ export async function triageConversation(conversationId: string, actor: Actor, o
     }));
     await deliverMany(ap.notificationIds);
     approvalId = ap.id;
+    // Тень (уровень 1 `reply.draft`): что ИИ ответил бы; утром сравним с тем, что реально отправил человек. Только HomeStory.
+    if (conv.business === "homestory") {
+      await (await import("../ai/loop/shadow-sources")).recordReplyShadow({ business: "homestory", conversationId, messageId: last.id, draft: out.reply, aiRunId: r.runId })
+        .catch((e) => console.error("[triage] shadow", (e as Error).message));
+    }
   }
   return { mode: "ai", runId: r.runId, output: out, approvalId };
 }

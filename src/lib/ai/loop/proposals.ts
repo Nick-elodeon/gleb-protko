@@ -196,6 +196,31 @@ export async function onApprovalDecided(tx: Tx, approval: Approval, d: ApprovalD
   }
 }
 
+/**
+ * Комментарий к УЖЕ принятому решению (ответ на «Одобрено» в боте, позже в панели): дописывается к `decision_comment`,
+ * разбор `feedback_to_rule` подхватит его в воркере. Только для решённых предложений: у ожидающего решения комментарий идёт
+ * вместе с «Нет» (`onApprovalDecided`). Возвращает `false`, если решённого предложения нет (комментарий опоздал или карточка без предложения).
+ * Ссылка — `{ proposalId }` или `{ approvalId }` карточки; запись в журнале аудита ведёт эта же функция.
+ */
+export async function addDecisionComment(
+  ref: { proposalId: string } | { approvalId: string }, comment: string, opts: { actorId?: string | null; via?: string | null; now?: Date } = {},
+): Promise<boolean> {
+  const text = comment.trim().slice(0, 2000);
+  if (!text) return false;
+  const where = "proposalId" in ref ? eq(P().id, ref.proposalId) : eq(P().approvalId, ref.approvalId);
+  const r = await db().update(P()).set({
+    decisionComment: sql`case when ${P().decisionComment} is null or ${P().decisionComment} = '' then ${text} else ${P().decisionComment} || E'\n' || ${text} end`,
+    feedbackState: "pending", updatedAt: opts.now ?? new Date(),
+  }).where(and(where, sql`${P().status} not in ('shadow', 'pending')`)).returning({ id: P().id, approvalId: P().approvalId });
+  const row = r[0];
+  if (!row) return false;
+  if (row.approvalId) {
+    const { mutate, userActor, withTx } = await import("../../mutate");
+    await withTx((tx) => mutate(tx, { entityType: "approval", entityId: row.approvalId!, actor: userActor(opts.actorId), changes: { comment: [null, text] } }));
+  }
+  return true;
+}
+
 // ------------------------------------------------------------------ выполнение и итог
 
 /** Исполнитель сделал действие: `done`, ссылка на результат, срок проверки результата. */

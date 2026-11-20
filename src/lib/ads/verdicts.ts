@@ -121,7 +121,8 @@ export function judgeUnit(u: AdUnit, hasWorkingSibling: boolean, ctx: JudgeCtx):
   const price = `цена заявки ${eur(cpl)} при ${goal} за ${daysWord(w)} по данным ${src}`;
   const than = ctx.targetSource === "median" ? "обычного" : "цели";
   if (ratio > 2) return { ...base, word: "не работает", tone: "bad", rule: "red", more, reason: `${cap(price)}: дороже ${than} более чем вдвое.` };
-  if (ratio > 1) return { ...base, word: "работает", tone: "warn", rule: "over_target", more, reason: `${cap(price)}: заявки идут, но дороже ${than}.` };
+  // Против середины своих же объявлений половина всегда «дороже»: предупреждаем только от +30 %.
+  if (ratio > (ctx.targetSource === "median" ? 1.3 : 1)) return { ...base, word: "работает", tone: "warn", rule: "over_target", more, reason: `${cap(price)}: заявки идут, но дороже ${than}.` };
   const hot = s.freq != null && s.freq >= 2.5;
   return { ...base, word: "работает", tone: "good", rule: "ok", more, reason: `${cap(price)}: в норме${hot ? `, но один человек видит рекламу ${s.freq!.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} раза в день` : ""}.` };
 }

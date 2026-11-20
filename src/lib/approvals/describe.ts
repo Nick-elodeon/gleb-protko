@@ -17,6 +17,13 @@ export type Described = {
 };
 
 const short = (s: string, n = 70) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+/** Имя поста для заголовка карточки: первая строка подписи, иначе заголовок слайда 1, иначе тема (03-spec §4.3). Никогда не «Пост 7». */
+export function postName(p: { caption: string; brief?: string | null; composition?: unknown }, max = 40): string {
+  const first = (t: string | null | undefined) => (t ?? "").split(/\r?\n/).map((x) => x.trim()).find(Boolean) ?? "";
+  const headline = (p.composition as { slides?: { copy?: { headline?: string } }[] } | null | undefined)?.slides?.[0]?.copy?.headline ?? "";
+  const n = first(p.caption) || first(headline) || first(p.brief);
+  return n ? short(n, max) : "без названия";
+}
 const LANG = { ru: "по-русски", lv: "по-латышски", en: "по-английски" } as const;
 
 export async function describePost(postId: string): Promise<Described | null> {
@@ -54,11 +61,14 @@ export async function describePost(postId: string): Promise<Described | null> {
     checks.push({ label: issues.length ? `${targetLabel(t)}: ${issues[0].message}` : `Файлы проходят правила: ${targetLabel(t)}`, ok: issues.length === 0 });
   }
   const bad = checks.some((c) => !c.ok);
+  const manual = targets.length > 0 && targets.every((t) => t.manual);
+  const name = postName(p);
   return {
-    title: `Опубликовать пост: ${short(caption || p.brief || "без текста", 50)}`,
-    summary: `Пост (${p.format}, ${LANG[p.language as keyof typeof LANG] ?? p.language}) уйдёт: ${where.join("; ") || "в Instagram"}. Время — слот сетки или «сейчас», как выберете. Facebook и Threads можно добавить в списке каналов.`,
-    preview: { text: caption, rows: [["Формат", p.format], ["Язык", p.language.toUpperCase()], ...(where.length ? [["Куда", where.join(", ")]] : []), ...(p.hashtags.length ? [["Хештеги", p.hashtags.join(" ")]] : [])], imageKey },
-    checks, risk: bad ? "medium" : "low", amountCents: null, business: p.business, reversible: true,
+    title: manual ? `Опубликуйте сами: «${name}» (пакет готов)` : `Опубликовать «${name}» в Instagram`,
+    summary: `Пост (${p.format}, ${LANG[p.language as keyof typeof LANG] ?? p.language}) уйдёт: ${where.join("; ") || "в Instagram"}. Время: слот сетки или «сейчас». Facebook и Threads можно добавить в списке каналов.`,
+    preview: { text: caption, name, manual, slides: (p.composition as { slides?: unknown[] } | null)?.slides?.length ?? p.outputAssetIds.length, rows: [["Формат", p.format], ["Язык", p.language.toUpperCase()], ...(where.length ? [["Куда", where.join(", ")]] : []), ...(p.hashtags.length ? [["Хештеги", p.hashtags.join(" ")]] : [])], imageKey },
+    // A post that went out cannot be recalled by the panel: it is deleted by hand in Instagram (03-spec §4.3). Before it goes out «Отменить» works (ExecState `scheduled`).
+    checks, risk: bad ? "medium" : "low", amountCents: null, business: p.business, reversible: false,
     entityVersion: postFingerprint(p),
   };
 }
@@ -85,7 +95,7 @@ export async function describeQuote(quoteId: string, policy: ApprovalPolicy): Pr
   const rows: [string, string][] = [["Итого", fmtMoney(t.total, { decimals: "always" })], ["Скидка", `${pct} %${q.discountLabel ? ` · ${q.discountLabel}` : ""}`], ["Предоплата", fmtMoney(t.prepay)]];
   if (q.validUntil) rows.push(["Действует до", q.validUntil]);
   return {
-    title: `Отправить КП №${q.number}${who ? ` · ${who}` : ""}`,
+    title: short(`Отправить КП №${q.number}${who ? ` · ${who}` : ""} на ${fmtMoney(t.total, { decimals: "auto" })}`, 90),
     summary: `Клиенту уйдёт ссылка на КП №${q.number} (${fmtMoney(t.total, { decimals: "always" })}${pct ? `, скидка ${pct} %` : ""}). После отправки КП заморожено.`,
     preview: { text: q.lines.map((l) => `${l.title} — ${l.qty} ${l.unit} × ${l.price} €`).join("\n"), rows },
     checks, risk: overTotal ? "high" : "medium", amountCents: t.total, business: "homestory", reversible: false,
@@ -99,7 +109,7 @@ export async function describeCampaign(campaignId: string): Promise<Described | 
   const { segmentContacts } = await import("@/lib/crm/service");
   const aud = await segmentContacts(c.business, c.segment, c.channel).catch(() => []);
   return {
-    title: `Рассылка «${c.name}»`,
+    title: short(`Отправить рассылку «${c.name}» · ${aud.length} клиентам`, 90),
     summary: `Текст уйдёт ${aud.length} получателям по каналу ${c.channel}. Отправленное не вернуть.`,
     preview: { text: c.text, rows: [["Получателей", String(aud.length)], ["Канал", c.channel]] },
     checks: [{ label: "Есть получатели", ok: aud.length > 0 }, { label: "Текст заполнен", ok: c.text.trim().length > 0 }],

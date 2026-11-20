@@ -6,6 +6,8 @@ import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Approval } from "@/lib/db/schema";
+import type { KindEffect } from "@/lib/contracts";
+import { kindEffect } from "./effects";
 
 export type RunContext = { actorName: string | null; actorId: string | null; via: string | null };
 
@@ -16,6 +18,8 @@ export type KindSpec = {
   primary: string;
   /** Group name in the «Решения» list. */
   group: string;
+  /** What the action does outside the panel; default from `effects.ts` (unknown kind = not batchable). */
+  effect?: KindEffect;
   /** Keys of `payload` the approver may edit before approving. */
   editable?: string[];
   /** Telegram may carry [Одобрить] [Отклонить] for this kind (no client texts, no money). */
@@ -28,8 +32,9 @@ export type KindSpec = {
 
 const SPECS = new Map<string, KindSpec>();
 export const registerKind = (kind: string, spec: KindSpec) => void SPECS.set(kind, spec);
-export function kindSpec(kind: string): KindSpec {
-  return SPECS.get(kind) ?? { label: kind, primary: "Утвердить", group: "Прочее" };
+export function kindSpec(kind: string): KindSpec & { effect: KindEffect } {
+  const spec = SPECS.get(kind) ?? { label: kind, primary: "Утвердить", group: "Прочее" };
+  return { ...spec, effect: spec.effect ?? kindEffect(kind) } as KindSpec & { effect: KindEffect };
 }
 
 export const hash = (v: unknown) => createHash("sha1").update(JSON.stringify(v)).digest("hex").slice(0, 16);

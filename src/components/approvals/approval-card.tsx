@@ -9,7 +9,9 @@ import { BizChip } from "@/components/ui";
 import { rigaLocalToIso } from "@/components/ui/datetime";
 import type { ApprovalView } from "@/lib/approvals/views";
 import { useStepUp } from "@/components/security/step-up";
-import { marketingNeeds2fa as kindNeeds2fa } from "@/lib/auth/danger";
+import { marketingNeeds2fa } from "@/lib/auth/danger";
+// 03-spec §4.3: «Решать без меня» (`rule.level_change`) goes the protected way (code). TODO(П6): replace with `decisionNeeds2fa` from auth/danger when it lands (audit/05-requests.md).
+const kindNeeds2fa = (kind: string) => marketingNeeds2fa(kind) || kind === "rule.level_change" || kind === "month.close";
 import { Drop, MenuItem } from "./menu";
 import { RISK_BAR, RISK_TEXT, RISK_WORD, eur, fmtWhen, leftLabel, resultLine } from "./format";
 

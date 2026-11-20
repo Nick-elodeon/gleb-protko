@@ -1,64 +1,16 @@
 "use client";
 import { useState } from "react";
 import clsx from "clsx";
-import { BizDot, Icon, type Biz } from "../ui";
+import { BizDot, Icon } from "../ui";
 import { InfoTip } from "./info-tip";
 import { StatusBadge, type BadgeTone } from "./status-badge";
 
 /*
- * Карточка решения (SPEC §4.3). Типы объявлены здесь, пока нет `src/lib/contracts.ts`.
- * TODO(П3): перенести `ExecState`/`DecisionCardModel` в contracts и реэкспортировать отсюда.
+ * Карточка решения (SPEC §4.3). Типы модели живут в `src/lib/contracts.ts` (владелец П3); здесь только реэкспорт.
  */
-export type ExecState =
-  | "undo_window" | "scheduled" | "needs_manual" | "done" | "done_irreversible"
-  | "failed" | "cancelled" | "rejected" | "expired" | "stale";
-export const EXEC_STATES: ExecState[] = ["undo_window", "scheduled", "needs_manual", "done", "done_irreversible", "failed", "cancelled", "rejected", "expired", "stale"];
-
-export type DecisionRisk = "good" | "warn" | "bad";
-export type DecisionType = "yesno" | "manual";
-export type DecisionActionId =
-  | "yes" | "other_format" | "no" | "comment" | "details"
-  | "done" | "handoff" | "not_needed"
-  | "undo" | "rollback" | "retry" | "do_myself" | "requeue"
-  | "open" | "snooze" | "mute_kind" | "auto_level";
-export type DecisionPayload = { reason?: string; text?: string };
-
-export type DecisionCardModel = {
-  id: string;
-  kind: string;
-  type: DecisionType;
-  business: Biz | "all";
-  /** Тема: «Контент», «Реклама». */
-  topic: string;
-  source: { kind: "ai" | "rule" | "human"; name?: string };
-  /** ≤90 знаков: глагол реального эффекта + объект + число/время. */
-  title: string;
-  preview?: { imageUrls?: string[]; text?: string; caption?: string };
-  /** Внешний текст (сообщение клиента, название кампании): только цитатой, ≤200 знаков, без ссылок. */
-  external?: { label: string; text: string };
-  /** Polar: текст клиента не показываем. */
-  externalHidden?: boolean;
-  effect: string;
-  undo: string;
-  why?: string;
-  whyMore?: string;
-  /** Текст «?» рядом с «Что будет». */
-  effectMore?: string;
-  amountCents?: number;
-  risk: DecisionRisk;
-  /** Готовая строка срока: «ответ до завтра 18:00». */
-  deadlineLabel?: string;
-  /** Честный глагол на «Да» (describe.ts): «Опубликовать в Instagram завтра 12:00». */
-  yesLabel?: string;
-  /** Тип manual: главное действие-ссылка. */
-  manualPrimary?: { label: string; href: string };
-  /** Кнопка «Другой формат» (только для yesno, если есть вариант). */
-  altLabel?: string;
-  canRollback?: boolean;
-  openHref?: string;
-  openLabel?: string;
-  exec?: { state: ExecState; /** Точный текст с временем; иначе берём типовой. */ text?: string };
-};
+import type { DecisionActionId, DecisionCardModel, DecisionPayload, DecisionRisk, ExecState } from "@/lib/contracts";
+export type { ExecState, DecisionRisk, DecisionType, DecisionActionId, DecisionPayload, DecisionCardModel } from "@/lib/contracts";
+export { EXEC_STATES } from "@/lib/contracts";
 
 export const REJECT_REASONS = ["Не сейчас", "Неверные цифры", "Не наш тон", "Слишком рискованно", "Уже сделано", "Другое"] as const;
 

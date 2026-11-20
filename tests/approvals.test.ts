@@ -33,6 +33,8 @@ beforeAll(async () => {
   ap = await import("@/lib/approvals");
   // A kind with a spy executor and a versioned object.
   ap.registerKind("test.run", { label: "Тест", primary: "Сделать", group: "Тест", run: async (a) => { runs.push(a.id); } });
+  // A kind from the batch white list (03-spec §4.4): internal effect, named in approvals/effects.ts. Unknown kinds are never batched.
+  ap.registerKind("task.stuck", { label: "Застряло", primary: "Принять", group: "Тест", run: async (a) => { runs.push(a.id); } });
   ap.registerKind("test.boom", { label: "Сбой", primary: "Сделать", group: "Тест", run: async () => { throw new Error("канал недоступен"); } });
   ap.registerKind("test.versioned", { label: "Версия", primary: "Сделать", group: "Тест", version: async (id) => (await D().select({ t: S().tasks.title }).from(S().tasks).where(eq(S().tasks.id, id)))[0]?.t ?? null, run: async (a) => { runs.push(a.id); } });
 });
@@ -191,7 +193,7 @@ describe("expiry (fail-closed)", () => {
   });
 
   it("a batch approved in time is still carried out after the undo window (the decision was valid)", async () => {
-    const a = await req({ createdAt: undefined, expiresAt: new Date(Date.now() + 15 * MIN) } as never);
+    const a = await req({ kind: "task.stuck", createdAt: undefined, expiresAt: new Date(Date.now() + 15 * MIN) } as never);
     await D().update(S().approvals).set({ createdAt: new Date(Date.now() - 20 * MIN) }).where(eq(S().approvals.id, a.id));
     const b = await mut.withTx((tx) => ap.batchApprove(tx, [a.id], mut.userActor(ids.owner)));
     expect(b.approved).toHaveLength(1);
@@ -219,7 +221,7 @@ describe("stale", () => {
 
 describe("batch «Утвердить зелёные»", () => {
   const green = async (over: Record<string, unknown> = {}, ageMin = 15) => {
-    const a = await req({ title: `g${Math.random()}`, dedupeKey: `g${Math.random()}`, ...over });
+    const a = await req({ kind: "task.stuck", title: `g${Math.random()}`, dedupeKey: `g${Math.random()}`, ...over });
     await D().update(S().approvals).set({ createdAt: new Date(Date.now() - ageMin * MIN) }).where(eq(S().approvals.id, a.id));
     return a;
   };

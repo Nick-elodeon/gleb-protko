@@ -38,6 +38,7 @@ beforeAll(async () => {
   await resetDb();
   mut = await import("@/lib/mutate");
   ap = await import("@/lib/approvals");
+  ap.registerKind("task.stuck", { label: "Застряло", primary: "Принять", group: "Тест" }); // a kind from the batch white list
   feed = await import("@/lib/decisions/feed");
   auth = await import("@/lib/auth");
 });
@@ -258,7 +259,7 @@ describe("quotes and campaigns: thresholds from settings", () => {
 describe("T3: 12 items to an empty queue in a few taps, a time-out and the author rule", () => {
   it("9 green + 3 others: one batch tap, then 3 single decisions; the queue is empty", async () => {
     for (let i = 0; i < 9; i++) {
-      const a = await mut.withTx((tx) => ap.requestApproval(tx, { kind: "test.a", entity: null, title: `пост ${i}`, payload: {}, risk: "low", requestedBy: null, dedupeKey: `g${i}` }));
+      const a = await mut.withTx((tx) => ap.requestApproval(tx, { kind: "task.stuck", entity: null, title: `пост ${i}`, payload: {}, risk: "low", requestedBy: null, dedupeKey: `g${i}` }));
       await D().update(S().approvals).set({ createdAt: new Date(Date.now() - 20 * MIN) }).where(eq(S().approvals.id, a.id));
     }
     for (let i = 0; i < 2; i++) await mut.withTx((tx) => ap.requestApproval(tx, { kind: "test.b", entity: null, title: `КП ${i}`, payload: {}, risk: "high", amountCents: 200_000, requestedBy: ids.manager, dedupeKey: `r${i}` }));

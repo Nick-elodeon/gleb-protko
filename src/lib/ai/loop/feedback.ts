@@ -66,13 +66,22 @@ export async function applyFeedback(p: AiProposal, out: FeedbackOutput): Promise
   // never_touch только на объект этого предложения: модель не может назначить чужой id
   const safeConstraint = constraint?.type === "never_touch" && constraint.objectId !== p.subjectId ? null : constraint;
   const moneyish = !DIRECT_TOPICS.has(out.topic) || safeConstraint?.type === "never_touch" || safeConstraint?.type === "budget_cap";
-  const direct = out.kind === "preference" || out.kind === "fact" || !moneyish;
+  // Сразу действует только слово владельца. Комментарий менеджера — кандидат: владелец принимает его в «Чему научился ИИ».
+  const byOwner = await decidedByOwner(p.decidedBy);
+  const direct = byOwner && (out.kind === "preference" || out.kind === "fact" || !moneyish);
   const lesson = await createLesson({
     business: (p.business as Business | null) ?? null, area: out.area, rule: out.rule_text, kind: out.kind,
     agentKeys: out.agent_keys.length ? out.agent_keys : [], fns: out.fns, polarity: out.polarity, constraint: safeConstraint,
     skillKey: null, sourceProposalId: p.id, ownerDirect: direct, createdBy: p.decidedBy,
   });
   return lesson.id;
+}
+
+/** Решал владелец (роль `owner`)? Нет пользователя или другая роль — нет. */
+export async function decidedByOwner(userId: string | null | undefined): Promise<boolean> {
+  if (!userId) return false;
+  const [u] = await db().select({ role: schema.users.role }).from(schema.users).where(eq(schema.users.id, userId));
+  return u?.role === "owner";
 }
 
 /** Разобрать один комментарий. */

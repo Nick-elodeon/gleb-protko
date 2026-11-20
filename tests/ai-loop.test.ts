@@ -78,6 +78,24 @@ describe("proposeAction: lifecycle", () => {
     expect(l).toMatchObject({ status: "active", ownerDirect: true, kind: "preference", rule: "Подписи без эмодзи", sourceProposalId: p.id });
   });
 
+  it("комментарий менеджера не становится правилом сразу: кандидат «Предложил менеджер: принять?», включает владелец", async () => {
+    const [m] = await D().insert(S().users).values({ email: "m@t.local", name: "Мария", passwordHash: "x", role: "manager", businesses: ["polar", "homestory"] } as never).returning();
+    const r = await slotProposal("im1", FRI);
+    await D().update(S().aiProposals).set({ status: "rejected", decidedBy: m.id, decidedAt: FRI, decisionComment: "Без эмодзи", feedbackState: "pending" }).where(eq(S().aiProposals.id, r.proposal!.id));
+    client.setFixtureClient(fixture(() => ({ kind: "preference", rule_text: "Подписи без эмодзи (менеджер)", polarity: "dont", area: "caption", topic: "content", agent_keys: ["carousel_composer"], fns: [], constraint: null })).client);
+    expect(await fb.processFeedback(r.proposal!.id)).toBe("done");
+    const [after] = await D().select().from(S().aiProposals).where(eq(S().aiProposals.id, r.proposal!.id));
+    const [l] = await D().select().from(S().designLessons).where(eq(S().designLessons.id, after.lessonIds[0]));
+    expect(l).toMatchObject({ status: "candidate", ownerDirect: false, createdBy: m.id });
+    const { listLessons, activateLesson } = await import("@/lib/ai/loop/lessons");
+    const view = (await listLessons(["polar", "homestory"])).find((x) => x.id === l.id)!;
+    expect(view).toMatchObject({ status: "candidate", proposedBy: "Мария" });
+    expect(await fb.decidedByOwner(m.id)).toBe(false);
+    expect(await fb.decidedByOwner(ownerId)).toBe(true);
+    await activateLesson(l.id);
+    expect((await D().select().from(S().designLessons).where(eq(S().designLessons.id, l.id)))[0].status).toBe("active");
+  });
+
   it("a decided card without a proposal still gets a record (comments are never lost)", async () => {
     const a = await dbm.db().transaction((tx) => ap.requestApproval(tx as never, { kind: "post.publish", entity: { type: "post", id: crypto.randomUUID() }, title: "Пост", payload: {}, risk: "low", requestedBy: null }));
     await ap.decide({ userId: ownerId }, a.id, "reject", { comment: "не сейчас" });

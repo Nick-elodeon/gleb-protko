@@ -65,7 +65,7 @@ async function AutopilotV2({ tab, now, isOwner, businesses }: { tab?: string; no
     body = <AutoTab d={d} processes={procs.map((p) => ({ key: p.key, title: p.title, group: p.group, levelWord: p.enabled ? levelWord(p.level) : "Выключен" }))} />;
   } else if (t === "lessons") {
     const rows = await listLessons(businesses);
-    body = <LessonsTab isOwner={isOwner} lessons={rows.map((l) => ({ id: l.id, rule: l.rule, business: l.business, status: l.status, ownerDirect: l.ownerDirect, hard: l.hard, usedBy: usedBy(l), createdAt: l.createdAt, hits: l.hits }))} />;
+    body = <LessonsTab isOwner={isOwner} lessons={rows.map((l) => ({ id: l.id, rule: l.rule, business: l.business, status: l.status, ownerDirect: l.ownerDirect, hard: l.hard, usedBy: usedBy(l), createdAt: l.createdAt, hits: l.hits, proposedBy: l.proposedBy }))} />;
   } else if (t === "limits") {
     const [stop, ai, agents] = await Promise.all([getStopState(), getAiStatus(now), agentBudgets(now).catch(() => [])]);
     const { getAgent } = await import("@/lib/ai");

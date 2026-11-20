@@ -5,6 +5,7 @@
  *   на виду 5 (телефон 3), остальное «Ещё N ждут»; дубли склеены по объекту; карточка с невыполнимым условием в ленту не попадает.
  */
 import type { ApprovalView } from "@/lib/approvals/views";
+import { decisionNeeds2fa as sensitiveKind } from "@/lib/auth/danger";
 
 export const VISIBLE_DESKTOP = 5;
 export const VISIBLE_PHONE = 3;
@@ -16,13 +17,16 @@ const MIN_AMOUNT_CENTS = 100;
 const NO_DEADLINE_HOURS = 168;
 const MIN_HOURS = 0.25;
 
-type Rankable = Pick<ApprovalView, "amountCents" | "risk" | "expiresAt" | "createdAt">;
+/** Деньги и клиенты выше остального (03-spec §4.3): при равных сумме, риске и сроке такая карточка идёт раньше. */
+export const KIND_WEIGHT: Partial<Record<ApprovalView["effect"], number>> = { money: 2, client_message: 1.5 };
+
+type Rankable = Pick<ApprovalView, "amountCents" | "risk" | "expiresAt" | "createdAt"> & { effect?: ApprovalView["effect"] };
 
 export const hoursLeft = (expiresAt: string | null, now: Date): number =>
   expiresAt ? Math.max(MIN_HOURS, (new Date(expiresAt).getTime() - now.getTime()) / 3_600_000) : NO_DEADLINE_HOURS;
 
 export function rankScore(v: Rankable, now: Date): number {
-  return Math.max(v.amountCents ?? 0, MIN_AMOUNT_CENTS) * RISK_WEIGHT[v.risk] * (1 / hoursLeft(v.expiresAt, now));
+  return Math.max(v.amountCents ?? 0, MIN_AMOUNT_CENTS) * RISK_WEIGHT[v.risk] * (v.effect ? KIND_WEIGHT[v.effect] ?? 1 : 1) * (1 / hoursLeft(v.expiresAt, now));
 }
 
 export function rankFeed<T extends Rankable>(items: T[], now: Date): T[] {
@@ -77,3 +81,6 @@ export function chipOf(v: Pick<ApprovalView, "kind" | "effect">): Chip {
   if (v.effect === "publish" || v.effect === "internal" || v.effect === "internal_reversible") return /^(content|lab|ai|post|idea)\./.test(v.kind) || v.kind === "quote.draft" ? (v.kind === "quote.draft" ? "clients" : "content") : "other";
   return "other";
 }
+
+/** Решения, которые принимаются в полной карточке (`/?open=`), а не одной кнопкой в ленте: данные клиента, закрытие месяца, реклама, уровни ИИ. */
+export const opensFullCard = (kind: string): boolean => kind.startsWith("data.") || kind === "month.close" || sensitiveKind(kind);

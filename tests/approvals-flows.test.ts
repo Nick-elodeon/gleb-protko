@@ -44,10 +44,10 @@ beforeAll(async () => {
 });
 
 // Leave the shared test database clean for the other test files.
-afterAll(async () => { await D().execute(sql`truncate approvals, users, tasks, notifications, audit_log, domain_events, settings, posts, post_events, assets, quotes, orders, contacts, campaigns restart identity cascade`); });
+afterAll(async () => { await D().execute(sql`truncate approvals, ai_proposals, users, tasks, notifications, audit_log, domain_events, settings, posts, post_events, assets, quotes, orders, contacts, campaigns restart identity cascade`); });
 
 beforeEach(async () => {
-  await D().execute(sql`truncate approvals, users, tasks, notifications, audit_log, domain_events, settings, posts, post_events, assets, quotes, orders, contacts, campaigns restart identity cascade`);
+  await D().execute(sql`truncate approvals, ai_proposals, users, tasks, notifications, audit_log, domain_events, settings, posts, post_events, assets, quotes, orders, contacts, campaigns restart identity cascade`);
   enqueued.length = 0;
   await mkUser("owner", { role: "owner" });
   await mkUser("approver", { role: "manager", canApprove: true, approveLimitCents: 500_000 });

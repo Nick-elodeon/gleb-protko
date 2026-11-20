@@ -57,8 +57,9 @@ export type Blocked = { id: string; title: string; reason: string; href: string 
 export function partitionReady(views: ApprovalView[]): { ready: ApprovalView[]; blocked: Blocked[] } {
   const ready: ApprovalView[] = [], blocked: Blocked[] = [];
   for (const v of views) {
-    const href = v.entity?.href ?? `/decisions?open=${v.id}`;
-    if (v.stale) { blocked.push({ id: v.id, title: v.title, reason: "объект изменили после предложения", href: `/decisions?open=${v.id}` }); continue; }
+    if (v.shadow) continue; // «тень» ИИ владельцу не показывается (03-spec §7.4)
+    const href = v.entity?.href ?? `/?open=${v.id}`;
+    if (v.stale) { blocked.push({ id: v.id, title: v.title, reason: "объект изменили после предложения", href: `/?open=${v.id}` }); continue; }
     const unmet = unmetRequirement(v);
     if (unmet) { blocked.push({ id: v.id, title: v.title, reason: unmetReason(unmet), href }); continue; }
     ready.push(v);
@@ -146,7 +147,7 @@ async function approvalItems(s: Session, f: DecisionFilters, mode: "pending" | "
   const all = await approvalViews(s, rows, undefined, now);
   const views = mode === "pending" && f.hideUnmet ? partitionReady(all).ready : all;
   return views.map((v): DecisionItem => ({
-    id: `approval:${v.id}`, kind: "approval", title: v.title, body: v.summary, at: new Date(v.decidedAt ?? v.createdAt), href: `/decisions?open=${v.id}`,
+    id: `approval:${v.id}`, kind: "approval", title: v.title, body: v.summary, at: new Date(v.decidedAt ?? v.createdAt), href: `/?open=${v.id}`,
     entity: { type: "approval", id: v.id }, business: v.business, approval: v, resolvedAt: v.decidedAt ? new Date(v.decidedAt) : null,
     dueAt: v.expiresAt ? new Date(v.expiresAt) : null, actorName: v.requestedByName,
   }));

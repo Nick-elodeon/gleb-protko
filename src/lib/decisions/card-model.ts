@@ -27,7 +27,17 @@ export type CardCtx = {
   caps: Capabilities;
   /** Время выхода поста, если уже известно (слот сетки): ISO. */
   slotAt?: Date | null;
+  /** Правило из комментария, ждёт «Да/Нет» (`pendingRuleFor`). */
+  ruleOffer?: { lessonId: string; text: string } | null;
 };
+
+/** `preview.revision` пишет `approvals/revise.ts`: проверяем форму, чужое в карточку не пускаем. */
+function revisionOf(v: Pick<ApprovalView, "preview">): DecisionCardModel["revision"] {
+  const r = v.preview.revision as { n?: unknown; was?: { title?: unknown; text?: unknown }; now?: { title?: unknown; text?: unknown }; comment?: unknown; changes?: unknown } | undefined;
+  if (!r || typeof r.n !== "number" || typeof r.was?.title !== "string" || typeof r.now?.title !== "string") return undefined;
+  const t = (x: unknown) => (typeof x === "string" && x.trim() ? short(x, 400) : undefined);
+  return { n: r.n, was: { title: short(r.was.title, 120), text: t(r.was.text) }, now: { title: short(r.now.title, 120), text: t(r.now.text) }, comment: short(String(r.comment ?? ""), 300), changes: t(r.changes) };
+}
 
 const riskOf = (v: ApprovalView, irreversible: boolean): DecisionRisk => {
   if (v.risk === "high" || v.effect === "data") return "bad";
@@ -37,9 +47,15 @@ const riskOf = (v: ApprovalView, irreversible: boolean): DecisionRisk => {
 };
 
 const ADS_MANAGER = "https://adsmanager.facebook.com/";
+/** Ссылка на конкретную кампанию или объявление, которую кладёт П7 («Сделайте сами»). Только https: чужой текст не становится ссылкой. */
+const manualHref = (v: Pick<ApprovalView, "preview">): string | null => {
+  const h = v.preview.manualHref;
+  return typeof h === "string" && /^https:\/\//.test(h) ? h : null;
+};
 
 export function verbCtx(v: ApprovalView, c: CardCtx): VerbCtx {
-  const p = v.payload as { name?: string; count?: number; posts?: unknown[]; campaignName?: string };
+  const p = v.payload as { name?: string; count?: number; posts?: unknown[]; campaignName?: string; decision?: string };
+  const href0 = typeof v.preview.manualHref === "string" ? v.preview.manualHref : "";
   const rows = (Array.isArray(v.preview.rows) ? v.preview.rows : []) as [string, string][];
   const people = Number(rows.find((r) => r[0] === "Получателей")?.[1]);
   const when = (v.payload as { when?: unknown }).when;
@@ -56,6 +72,8 @@ export function verbCtx(v: ApprovalView, c: CardCtx): VerbCtx {
     recipients: Number.isFinite(people) ? people : undefined,
     name: p.name ?? p.campaignName ?? (typeof v.preview.name === "string" ? v.preview.name : undefined),
     count: typeof p.count === "number" ? p.count : Array.isArray(p.posts) ? p.posts.length : undefined,
+    decision: typeof p.decision === "string" ? p.decision : undefined,
+    cabinet: /ads\.google\.com/.test(href0) ? "google" : "meta",
   };
 }
 
@@ -92,8 +110,12 @@ export function toCardModel(v: ApprovalView, c: CardCtx): DecisionCardModel {
     risk: manual ? "warn" : riskOf(v, !!verbs.irreversible),
     ...(left ? { deadlineLabel: left <= c.now ? "срок вышел" : `ответ до ${dayLabel(left, c.now)}` } : {}),
     yesLabel: verbs.yes,
-    ...(manual ? { manualPrimary: { label: verbs.manualPrimary ?? "Открыть", href: /^ads\./.test(v.kind) ? ADS_MANAGER : href } } : {}),
+    ...(manual ? { manualPrimary: { label: verbs.manualPrimary ?? "Открыть", href: /^ads\./.test(v.kind) ? manualHref(v) ?? ADS_MANAGER : href } } : {}),
     ...(v.entity ? { openHref: v.entity.href, openLabel: "Открыть в разделе" } : {}),
     ...(v.exec ? { exec: { state: v.exec.state, text: v.exec.text } } : {}),
+    ...(revisionOf(v) ? { revision: revisionOf(v) } : {}),
+    ...(c.ruleOffer ? { ruleOffer: c.ruleOffer } : {}),
+    // Пост из фото: студия открывается с теми же фото (П8, `?proposal=`)
+    ...(v.kind === "post.publish" && v.preview.origin === "photo" && v.proposalId && !manual ? { altLabel: "Другой формат", altHref: `/content/studio?proposal=${v.proposalId}` } : {}),
   };
 }

@@ -11,8 +11,29 @@ import { loadCapabilities, type Capabilities } from "./access";
 import { toCardModel } from "./card-model";
 import { chipOf, dedupeByEntity, rankFeed, type Chip } from "./rank";
 import { partitionReady, type Blocked } from "./feed";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import { aiWillLearn } from "@/lib/ai/loop";
+import { canRevise } from "@/lib/approvals/revise";
 
-export type FeedCard = { model: DecisionCardModel; chip: Chip; approvalId: string; entityHref: string | null };
+/** Правила-кандидаты из комментариев к этим карточкам: «Запомнить как правило: „…“? Да/Нет» (§7.2 п.3). Одним запросом. */
+export async function ruleOffersFor(approvalIds: string[]): Promise<Map<string, { lessonId: string; text: string }>> {
+  const out = new Map<string, { lessonId: string; text: string }>();
+  if (!approvalIds.length) return out;
+  const P = schema.aiProposals, L = schema.designLessons;
+  const rows = await db().select({ approvalId: P.approvalId, lessonId: L.id, rule: L.rule }).from(P)
+    .innerJoin(L, sql`${L.id} = any(${P.lessonIds})`).where(and(inArray(P.approvalId, approvalIds), eq(L.status, "candidate")));
+  for (const r of rows) if (r.approvalId && !out.has(r.approvalId)) out.set(r.approvalId, { lessonId: r.lessonId, text: r.rule });
+  return out;
+}
+
+export type FeedCard = {
+  model: DecisionCardModel; chip: Chip; approvalId: string; entityHref: string | null;
+  /** ИИ реально учтёт комментарий к этому виду (`lessonsFor` подключён): только тогда на карточке можно писать «ИИ учтёт». */
+  learns: boolean;
+  /** ИИ умеет переделать эту карточку по комментарию (версия 2). */
+  revisable: boolean;
+};
 export type BlockedItem = Blocked;
 export type TodayFeed = {
   /** Все карточки в порядке ранга (экран сам показывает 5/3 и «Ещё N»). */
@@ -33,13 +54,17 @@ export async function buildTodayFeed(s: Session, opts: { business?: string; now?
   const views = await approvalViews(s, rows, undefined, now);
   const { ready, blocked } = partitionReady(views);
   const { kept, dropped } = dedupeByEntity(rankFeed(ready, now));
+  const offers = await ruleOffersFor(kept.map((v) => v.id)).catch(() => new Map<string, { lessonId: string; text: string }>());
   const cards = await Promise.all(kept.map(async (v): Promise<FeedCard> => {
     let slotAt: Date | null = null;
     if (v.kind === "post.publish" && (v.payload as { when?: unknown }).when === "slot" && caps.instagram[v.business ?? "polar"]) {
       const fmt = String((v.preview.rows as [string, string][] | undefined)?.find((r) => r[0] === "Формат")?.[1] ?? "carousel");
       try { slotAt = await (await import("@/lib/posts")).nextSlot(fmt as never, now, v.business ?? "polar"); } catch { slotAt = null; }
     }
-    return { model: toCardModel(v, { now, caps, slotAt }), chip: chipOf(v), approvalId: v.id, entityHref: v.entity?.href ?? null };
+    return {
+      model: toCardModel(v, { now, caps, slotAt, ruleOffer: offers.get(v.id) ?? null }), chip: chipOf(v), approvalId: v.id, entityHref: v.entity?.href ?? null,
+      learns: aiWillLearn(v.kind), revisable: canRevise({ kind: v.kind, business: v.business }),
+    };
   }));
   const counts = { all: cards.length, money: 0, clients: 0, content: 0, ads: 0, other: 0 } as TodayFeed["counts"];
   for (const c of cards) counts[c.chip]++;

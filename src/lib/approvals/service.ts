@@ -191,7 +191,7 @@ export async function decideApproval(tx: Tx, id: string, decision: "approve" | "
   const policy = await getApprovalPolicy();
   await authorize(a, actor.id, policy, now);
   if ((a.kind === "data.delete" || a.kind === "data.retention") && (opts.via ?? "web") !== "web") throw new UserError("Это решение принимается только на сайте, владельцем.", 409);
-  // Critic P0-4/P0-5: approving a marketing action (ads.* / mkt.*) never happens from Telegram (the route adds 2FA + step-up).
+  // Critic P0-4/P0-5: approving a marketing action (ads.* / mkt.*) never happens from Telegram (the route adds step-up).
   if (decision === "approve" && telegramOpenOnly(a.kind) && (opts.via ?? "web") !== "web") throw new UserError("Рекламные решения утверждаются только на сайте.", 409);
   // M3 review: from Telegram only a plain low-risk pause (no term with an automatic resume, no shared / unassigned object) — a forged
   // callback cannot get past this whatever the buttons were.
@@ -266,6 +266,20 @@ export async function redoApproval(tx: Tx, id: string, actor: Actor): Promise<Ap
   });
 }
 
+/**
+ * «Версия 2» (revise.ts): старая карточка закрывается как `superseded` с причиной, новую просит вызывающий в той же транзакции.
+ * Решением это не считается: `onApprovalDecided` не вызывается, комментарий записывает `revise.ts`.
+ */
+export async function supersedeForRevision(tx: Tx, id: string, actor: Actor, now = new Date()): Promise<Approval> {
+  const a = await lockApproval(tx, id);
+  if (a.status !== "pending") throw new UserError("Уже не ждёт решения.", 409);
+  const s = await assertMayHandle(a, actor.id, { now });
+  const [old] = await tx.update(A).set({ status: "superseded", closedReason: "Переделано по вашему комментарию: есть версия 2", decidedAt: now, decidedBy: s.userId, decidedVia: "web" }).where(eq(A.id, id)).returning();
+  await audit(tx, old, { status: ["pending", "superseded"] }, actor);
+  await resolveRequestNotifications(tx, id);
+  return old;
+}
+
 // ------------------------------------------------------------------ batch («Утвердить зелёные»)
 
 /** Why this approval cannot go into the green batch (null = it can). */
@@ -276,8 +290,8 @@ export async function batchBlocker(a: Approval, s: Session, policy: ApprovalPoli
   if (a.risk !== "low") return "не зелёное: риск выше низкого";
   // MARKETING-PLAN §1.3: no cabinet action goes into a batch (pauses included: each one is checked against a fresh re-read).
   if (isAdsAction(a.kind) || isMarketingKind(a.kind)) return "реклама: только по одному";
-  // Critic P0-5: marketing money actions are approved one by one, on the site, with 2FA and a step-up.
-  if (telegramOpenOnly(a.kind)) return marketingNeeds2fa(a.kind) ? "реклама: только по одному, с кодом 2FA" : "возобновление расхода: только по одному";
+  // Critic P0-5: marketing money actions are approved one by one, on the site, with a step-up.
+  if (telegramOpenOnly(a.kind)) return marketingNeeds2fa(a.kind) ? "реклама: только по одному" : "возобновление расхода: только по одному";
   // 03-spec §4.4: the batch is a WHITE list. Only internal effects, only kinds named in `effects.ts`; a new kind is not batchable by default.
   if (!isSafeEffect(kindSpec(a.kind).effect)) return "наружу: только по одному";
   if (!BATCH_SAFE_KINDS.includes(a.kind)) return "не из списка безопасных: только по одному";
@@ -452,11 +466,15 @@ export async function decide(session: Pick<Session, "userId">, id: string, decis
   const r = await withTx((tx) => decideApproval(tx, id, decision, userActor(session.userId), opts.comment, opts));
   await deliverMany(r.notificationIds);
   const settled = r.outcome === "approved" ? await settleApproval(id) : "skipped";
+  // 10 «Да» подряд по одной функции → карточка «Решать такое без меня?» (никогда не роняет решение)
+  if (r.outcome === "approved" && r.kind !== "rule.level_change") await (await import("@/lib/decisions/level-change")).afterYes([id]);
   return { ...r, settled };
 }
 
 export async function decideBatch(session: Pick<Session, "userId">, ids: string[], via: "batch" | "telegram" = "batch"): Promise<BatchResult> {
-  return withTx((tx) => batchApprove(tx, ids, userActor(session.userId), { via }));
+  const r = await withTx((tx) => batchApprove(tx, ids, userActor(session.userId), { via }));
+  await (await import("@/lib/decisions/level-change")).afterYes(r.approved.map((a) => a.id));
+  return r;
 }
 
 /** Sessions of people who may decide: used to fill the «Передать» menu. */

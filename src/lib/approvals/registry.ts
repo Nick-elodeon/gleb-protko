@@ -114,7 +114,14 @@ registerKind("expense", {
   },
 });
 registerKind("refund", { label: "Возврат", primary: "Одобрить возврат", group: "Деньги" });
-registerKind("rule.level_change", { label: "Предложение Автопилота", primary: "Принять", group: "Автопилот" });
+registerKind("rule.level_change", {
+  label: "Предложение Автопилота", primary: "Принять", group: "Автопилот",
+  // «Решать без меня» по функции ИИ (payload.fn): после «Да» уровень 4. Карточки процессов автопилота (payload.ruleKey) применяет движок.
+  async run(a, ctx) {
+    const { applyLevelChange } = await import("@/lib/decisions/level-change");
+    await applyLevelChange({ ...a.payload, ...(a.editedPayload ?? {}) }, ctx.actorId);
+  },
+});
 // Wave 5C: `outbox.send` about an invoice delivers it (link + message / task «Отправить вручную»).
 registerKind("outbox.send", {
   label: "Сообщение клиенту", primary: "Отправить", group: "Сообщения клиентам",

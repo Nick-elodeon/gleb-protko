@@ -38,6 +38,10 @@ export type ApprovalView = {
   source: { kind: "ai" | "rule" | "human"; name: string | null };
   /** What became of it after «Да» (03-spec §4.3); null while it waits for an answer. Computed, never stored. */
   exec: { state: ExecState; text: string; at: string | null } | null;
+  /** За карточкой стоит «тень» ИИ (`ai_proposals.status = shadow`): владельцу не показывается. */
+  shadow: boolean;
+  /** Номер предложения ИИ за карточкой (`ai_proposals.id`): ссылка «Другой формат», журнал. */
+  proposalId: string | null;
 };
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
@@ -82,6 +86,10 @@ export async function approvalViews(s: Session, rows: Approval[], policy?: Appro
     .from(schema.publicationDeliveries).where(inArray(schema.publicationDeliveries.approvalId, approvedIds)) : [];
   const msgIds = rows.filter((r) => r.status === "approved" && r.kind === "message.send").map((r) => r.id);
   const outbox = msgIds.length ? await db().select({ k: schema.tasks.refKey, done: schema.tasks.done }).from(schema.tasks).where(inArray(schema.tasks.refKey, msgIds.map((i) => `msg:${i}`))) : [];
+  // Предложения ИИ за карточками: статус исполнения точнее строки решения (окно отмены, откат, ручной шаг), «тень» скрыта.
+  const props = await db().select({ id: schema.aiProposals.id, approvalId: schema.aiProposals.approvalId, status: schema.aiProposals.status, undoUntil: schema.aiProposals.undoUntil, executedAt: schema.aiProposals.executedAt, blockedReason: schema.aiProposals.blockedReason, updatedAt: schema.aiProposals.updatedAt })
+    .from(schema.aiProposals).where(inArray(schema.aiProposals.approvalId, rows.map((r) => r.id)));
+  const propOf = new Map(props.filter((p) => p.approvalId).map((p) => [p.approvalId as string, p]));
   const caps = approvedIds.length ? await loadCapabilities().catch(() => null) : null;
   return Promise.all(rows.map(async (a): Promise<ApprovalView> => {
     const spec = kindSpec(a.kind);
@@ -98,10 +106,12 @@ export async function approvalViews(s: Session, rows: Approval[], policy?: Appro
     const queued = dl.filter((d) => d.status === "queued" || d.status === "preparing" || d.status === "media_ready").map((d) => d.at).filter((x): x is Date => !!x).sort((x, y) => x.getTime() - y.getTime())[0] ?? null;
     const manualPkg = dl.some((d) => d.channel.startsWith("manual") && d.status !== "published" && d.status !== "cancelled");
     const task = outbox.find((o) => o.k === `msg:${a.id}`);
+    const prop = propOf.get(a.id);
     const manual = a.kind === "message.send" && !caps?.messageChannel ? { text: manualText(a.kind), done: !!task?.done }
       : a.kind === "post.publish" && manualPkg ? { text: manualText(a.kind), done: false } : null;
     const exec = execState({ kind: a.kind, status: a.status, stale, decidedAt: a.decidedAt, undoUntil: a.undoUntil, executedAt: a.executedAt, execError: a.execError, closedReason: a.closedReason,
-      rejectReason: a.rejectReason, reversible: a.reversible === "yes", scheduledAt: queued, manual }, now);
+      rejectReason: a.rejectReason, reversible: a.reversible === "yes", scheduledAt: queued, manual,
+      proposal: prop ? { status: prop.status, undoUntil: prop.undoUntil, executedAt: prop.executedAt, error: prop.status === "failed" ? prop.blockedReason : null, at: prop.updatedAt } : null }, now);
     return {
       id: a.id, kind: a.kind, kindLabel: spec.label, group: spec.group, primary: spec.primary, title: a.title, summary: a.summary, why: a.why,
       business: a.business, risk: a.risk, status: a.status, reversible: a.reversible === "yes", amountCents: a.amountCents,
@@ -114,6 +124,7 @@ export async function approvalViews(s: Session, rows: Approval[], policy?: Appro
       effect: spec.effect,
       source: a.requestedBy ? { kind: "human", name: name.get(a.requestedBy) ?? null } : a.aiRunId ? { kind: "ai", name: null } : { kind: "rule", name: null },
       exec: exec ? { state: exec.state, text: exec.text, at: exec.at ? exec.at.toISOString() : null } : null,
+      shadow: prop?.status === "shadow", proposalId: prop?.id ?? null,
     };
   }));
 }
@@ -157,7 +168,7 @@ export async function failureItems(s: Session, now = new Date()): Promise<Failur
   const since = new Date(now.getTime() - 7 * 86_400_000);
   const out: FailureItem[] = [];
   const apprs = await db().select().from(A).where(and(eq(A.status, "approved"), isNotNull(A.execError), isNull(A.executedAt))).orderBy(desc(A.decidedAt)).limit(50);
-  for (const a of apprs) out.push({ id: `approval:${a.id}`, source: "approval", title: `Не выполнено: ${a.title}`, body: a.execError ?? "", at: a.decidedAt ?? a.createdAt, href: `/decisions?open=${a.id}`, retry: true, entity: { type: "approval", id: a.id } });
+  for (const a of apprs) out.push({ id: `approval:${a.id}`, source: "approval", title: `Не выполнено: ${a.title}`, body: a.execError ?? "", at: a.decidedAt ?? a.createdAt, href: `/?open=${a.id}`, retry: true, entity: { type: "approval", id: a.id } });
   const ev = schema.domainEvents;
   const evs = await db().select().from(ev).where(and(isNotNull(ev.failedAt), gt(ev.failedAt, since),
     notExists(db().select({ x: sql`1` }).from(schema.auditLog).where(and(eq(schema.auditLog.entityType, "domain_event"), eq(schema.auditLog.entityId, sql`${ev.id}::text`)))))).orderBy(desc(ev.failedAt)).limit(50);

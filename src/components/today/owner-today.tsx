@@ -7,7 +7,6 @@ import { BizDot } from "@/components/ui";
 import type { TodayFeed } from "@/lib/decisions/today-feed";
 import type { AgendaItem } from "@/lib/overview";
 import type { AiDay, Checked } from "@/lib/today/ai-day";
-import type { Banner2fa } from "@/lib/today/banner";
 import type { SetupRow } from "@/lib/today/setup";
 import { setupDone } from "@/lib/today/setup";
 import { plural } from "@/lib/activity/format";
@@ -36,7 +35,6 @@ export type OwnerTodayProps = {
   line: OwnerLineModel | null;
   feed: TodayFeed;
   setup: SetupRow[] | null;
-  banner: Banner2fa | null;
   canBatch: boolean;
   burn: BurnItem[];
   agenda: AgendaItem[];
@@ -105,12 +103,6 @@ export function OwnerToday(p: OwnerTodayProps) {
           <p className="text-body text-ink-2">{blockedLine(feed.blocked)!.text} — <Link href={blockedLine(feed.blocked)!.href} className="link">открыть</Link></p>
         )}
         {p.setup && done < p.setup.length && <SetupBlock rows={p.setup} done={done} />}
-        {p.banner?.show && (
-          <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-warn/40 bg-warn/10 px-4 py-2">
-            <span className="min-w-0 flex-1 basis-56 truncate text-body text-ink" title={p.banner.text}>{p.banner.title}</span>
-            <Link href={p.banner.cta.href} className="link min-h-11">{p.banner.cta.label}</Link>
-          </div>
-        )}
         {p.burn.length > 0 && (
           <p className="text-body"><span className="font-semibold">Горит: </span>{p.burn.map((b, i) => <span key={b.key}>{i > 0 ? " · " : ""}<Link href={b.href} className="link">{b.text} ▸</Link></span>)}</p>
         )}

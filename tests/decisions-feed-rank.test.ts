@@ -1,6 +1,6 @@
 /** П3: ranking, dedupe, limit and the filter of the feed (03-spec §4.3). Pure. */
 import { describe, it, expect } from "vitest";
-import { rankFeed, rankScore, dedupeByEntity, unmetRequirement, unmetReason, hoursLeft, chipOf, VISIBLE_DESKTOP, VISIBLE_PHONE } from "@/lib/decisions/rank";
+import { rankFeed, rankScore, dedupeByEntity, unmetRequirement, unmetReason, hoursLeft, chipOf, KIND_WEIGHT, VISIBLE_DESKTOP, VISIBLE_PHONE } from "@/lib/decisions/rank";
 import { partitionReady } from "@/lib/decisions/feed";
 import type { ApprovalView } from "@/lib/approvals/views";
 
@@ -66,6 +66,35 @@ describe("filter: unmet condition keeps the card out of the feed", () => {
     expect(ready.map((x) => x.id)).toEqual(["ok"]);
     expect(blocked.map((b) => [b.id, b.reason])).toEqual([["nf", "нет файлов"], ["st", "объект изменили после предложения"]]);
     expect(blocked.some((b) => /Файлы готовы/.test(b.reason))).toBe(false);
+  });
+});
+
+describe("rank W2: деньги и клиенты выше остального", () => {
+  type W = V & { effect: ApprovalView["effect"] };
+  const w = (id: string, effect: ApprovalView["effect"], o: Partial<V> = {}): W => ({ ...v(id, o), effect });
+  it("при равных сумме, риске и сроке: деньги, затем клиенты, затем остальное", () => {
+    const r = rankFeed([w("content", "publish"), w("client", "client_message"), w("money", "money"), w("ads", "ads")], NOW).map((x) => x.id);
+    expect(r.slice(0, 2)).toEqual(["money", "client"]);
+    expect(KIND_WEIGHT).toMatchObject({ money: 2, client_message: 1.5 });
+  });
+  it("формула: сумма × риск × вес вида × срочность", () => {
+    expect(rankScore(w("a", "money", { amountCents: 100_000, risk: "medium", expiresAt: inH(10) }), NOW)).toBeCloseTo(100_000 * 2 * 2 / 10, 5);
+    expect(rankScore(w("b", "client_message", { risk: "high", expiresAt: inH(10) }), NOW)).toBeCloseTo(100 * 4 * 1.5 / 10, 5);
+  });
+  it("большая сумма и близкий срок всё ещё сильнее веса вида", () => {
+    expect(rankFeed([w("money-far", "money", { expiresAt: inH(100) }), w("post-soon", "publish", { risk: "high", amountCents: 50_000, expiresAt: inH(2) })], NOW)[0].id).toBe("post-soon");
+  });
+  it("на виду 5 (3 на телефоне): остальное «Ещё N»", () => {
+    const list = Array.from({ length: 8 }, (_, i) => v(`c${i}`));
+    expect(rankFeed(list, NOW).slice(0, VISIBLE_DESKTOP)).toHaveLength(5);
+    expect(list.length - VISIBLE_PHONE).toBe(5);
+  });
+  it("«тень» ИИ в ленту владельца не попадает и не считается «не готово»", () => {
+    const sh = view([], { id: "sh", shadow: true });
+    const ok = view([], { id: "ok" });
+    const { ready, blocked } = partitionReady([sh, ok]);
+    expect(ready.map((x) => x.id)).toEqual(["ok"]);
+    expect(blocked).toHaveLength(0);
   });
 });
 

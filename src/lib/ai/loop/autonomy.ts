@@ -13,6 +13,7 @@ import { db, schema } from "../../db";
 import type { AiProposalEffect, Business } from "../../db/schema";
 import { aiAutonomyOn } from "./flags";
 import { rigaClock } from "./constraints";
+import { isSafeEffect, kindEffect } from "../../approvals/effects";
 
 export type Preset = "careful" | "normal" | "bold";
 export const PRESETS: Preset[] = ["careful", "normal", "bold"];
@@ -106,8 +107,13 @@ export async function setAutonomyLimits(patch: Partial<AutonomyLimits>): Promise
 
 // ------------------------------------------------------------------ уровень функции ИИ
 
-/** Функция ИИ: эффект и уровень по умолчанию (тень с первого дня для всего, что касается денег и клиентов). */
-export type FnSpec = { effect: AiProposalEffect; defaultLevel: 0 | 1 | 2 | 3 | 4; money?: boolean; client?: boolean };
+/**
+ * Функция ИИ: эффект и уровень по умолчанию (тень с первого дня для всего, что касается денег и клиентов).
+ * `selfDo` — у функции есть исполнитель уровня 4, который читает этот уровень (`tierFor`) и делает сам. Только такие функции
+ * предлагаются карточкой «Разрешить ИИ … без вашего Да?»: уровень, который никто не читает, владельцу не предлагаем.
+ * Исполнители: `content.plan` — `autoAcceptPlan` (src/lib/content/d/plan-run.ts).
+ */
+export type FnSpec = { effect: AiProposalEffect; defaultLevel: 0 | 1 | 2 | 3 | 4; money?: boolean; client?: boolean; selfDo?: boolean };
 export const FN_SPECS: Record<string, FnSpec> = {
   "ads.pause": { effect: "external_reversible", defaultLevel: 1, money: true },
   "ads.budget": { effect: "external_reversible", defaultLevel: 1, money: true },
@@ -121,13 +127,17 @@ export const FN_SPECS: Record<string, FnSpec> = {
   "lead.next_action": { effect: "internal", defaultLevel: 1, client: true },
   "lead.task": { effect: "internal", defaultLevel: 4 },
   "quote.send": { effect: "external_irreversible", defaultLevel: 3, money: true, client: true },
-  "content.plan": { effect: "internal", defaultLevel: 3 },
+  "content.plan": { effect: "internal", defaultLevel: 3, selfDo: true },
   "content.slot": { effect: "internal", defaultLevel: 3 },
   "post.carousel": { effect: "internal", defaultLevel: 4 },
   "post.publish": { effect: "external_irreversible", defaultLevel: 3 },
   "brief.daily": { effect: "internal", defaultLevel: 4 },
 };
-export const fnSpec = (fn: string): FnSpec => FN_SPECS[fn] ?? { effect: "internal", defaultLevel: 3 };
+/**
+ * Неизвестная функция: эффект по виду карточки (`kindEffect`); всё, что не явно внутреннее, — наружу и необратимо
+ * (уровень 4 для неё не включается никогда).
+ */
+export const fnSpec = (fn: string): FnSpec => FN_SPECS[fn] ?? { effect: isSafeEffect(kindEffect(fn)) ? "internal" : "external_irreversible", defaultLevel: 3 };
 
 /** Ключ уровня функции в `automation_rules`: `ai.<fn>`. */
 export const levelKey = (fn: string) => `ai.${fn}`;

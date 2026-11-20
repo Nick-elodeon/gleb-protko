@@ -109,17 +109,40 @@ describe("карточка «Разрешить ИИ … без вашего Д�
     expect((await lc.levelAllowed("month.close", null)).ok).toBe(false);
   });
 
-  it("с внешним эффектом (реклама) — только при включённом ai.autonomy и режиме «Смело»", async () => {
+  it("реклама: у паузы нет исполнителя уровня 4 — не предлагаем даже в режиме «Смело» с ai.autonomy", async () => {
     for (let i = 0; i < 10; i++) await yes("ads.pause");
     expect(await cards()).toHaveLength(0);
-    expect(await lc.levelAllowed("ads.pause", "homestory")).toMatchObject({ ok: false, reason: "Самостоятельные действия наружу сейчас выключены." });
     await flags.setFeatureFlag("ai.autonomy", true); flags.clearFeatureFlagCache();
-    expect(await lc.levelAllowed("ads.pause", "homestory")).toMatchObject({ ok: false, reason: expect.stringMatching(/Режим «Обычно»/) });
     await loop.setAutonomyLimits({ preset: "bold" });
-    expect((await lc.levelAllowed("ads.pause", "homestory")).ok).toBe(true);
-    expect(await lc.levelChangeFor("ads.pause", "homestory")).toBeTruthy();
-    const [c] = await cards();
-    expect(c.summary).toMatch(/Отменить можно в течение 5 мин/);
+    expect(await lc.levelAllowed("ads.pause", "homestory")).toMatchObject({ ok: false, reason: expect.stringMatching(/пока не умеет/) });
+    expect(await lc.levelChangeFor("ads.pause", "homestory")).toBeNull();
+  });
+
+  // Воспроизведение проверяющего (_review_level): виды вне FN_SPECS и деньги/сообщения/КП/счета/включение рекламы.
+  for (const kind of ["message.send", "quote.draft", "ads.resume", "outbox.send", "invoice.send", "ads.budget", "campaign.send", "lab.hypotheses"]) {
+    it(`«${kind}»: 10 «Да» подряд — карточки нет, уровень не ставится`, async () => {
+      await flags.setFeatureFlag("ai.autonomy", true); flags.clearFeatureFlagCache();
+      await loop.setAutonomyLimits({ preset: "bold" });
+      for (let i = 0; i < 10; i++) await yes(kind);
+      expect(await cards()).toHaveLength(0);
+      expect((await lc.levelAllowed(kind, "homestory")).ok).toBe(false);
+      expect(await levelOf(kind)).toBeUndefined();
+    });
+  }
+
+  it("неизвестный вид — наружу и необратимо: уровень 4 не включается, даже если записан", async () => {
+    expect(loop.fnSpec("invoice.send").effect).toBe("external_irreversible");
+    expect(loop.fnSpec("something.new").effect).toBe("external_irreversible");
+    expect(loop.fnSpec("content.lesson").effect).toBe("internal");
+    await flags.setFeatureFlag("ai.autonomy", true); flags.clearFeatureFlagCache();
+    await loop.setAutonomyLimits({ preset: "bold" });
+    await (await import("@/lib/ai/loop/levels")).setFnLevel("invoice.send", "homestory", 4, ownerId);
+    expect((await loop.tierFor("invoice.send", "homestory")).tier).toBe(3);
+  });
+
+  it("каждая функция, которую можно предложить, есть в FN_SPECS с исполнителем уровня 4", () => {
+    const offered = Object.entries(loop.FN_SPECS).filter(([, s]) => s.selfDo).map(([k]) => k);
+    expect(offered).toEqual(["content.plan"]);
   });
 
   it("карточка не входит в пакет «Одобрить безопасные» и называется по-человечески", async () => {
@@ -136,8 +159,10 @@ describe("карточка «Разрешить ИИ … без вашего Д�
     expect(r.ok).toBe(true);
     expect((await cards()).filter((x) => x.status === "pending")).toHaveLength(1);
     expect(await lc.requestLevelChangeNow(id)).toMatchObject({ ok: false, message: "Такой вопрос уже ждёт вас в ленте." });
-    const q = await yes("quote.send");
-    expect(await lc.requestLevelChangeNow(q)).toMatchObject({ ok: false, message: expect.stringMatching(/нельзя отменить/) });
+    const q = await yes("quote.send"); // КП — деньги и клиент: никогда
+    expect(await lc.requestLevelChangeNow(q)).toMatchObject({ ok: false, message: expect.stringMatching(/только по вашему «Да»/) });
+    const p = await yes("post.publish");
+    expect(await lc.requestLevelChangeNow(p)).toMatchObject({ ok: false, message: expect.stringMatching(/нельзя отменить/) });
   });
 
   it("пакетное «Да» тоже считается", async () => {

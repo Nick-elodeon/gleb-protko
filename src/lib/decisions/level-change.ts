@@ -16,15 +16,19 @@ import type { Business } from "@/lib/db/schema";
 import { NotFound } from "@/lib/crm/errors";
 import { withTx } from "@/lib/mutate";
 import { deliverMany } from "@/lib/notify";
-import { computeTier, fnSpec, getAutonomyLimits, levelKey } from "@/lib/ai/loop/autonomy";
-import { aiAutonomyOn } from "@/lib/ai/loop/flags";
+import { computeTier, fnSpec, FN_SPECS, getAutonomyLimits, levelKey } from "@/lib/ai/loop/autonomy";
+import { aiAutonomyOn, aiLoopOn } from "@/lib/ai/loop/flags";
 import { FN_TITLE } from "@/lib/ai/loop/shadow";
 import { requestApproval } from "@/lib/approvals/service";
 import { kindLabel } from "@/lib/approvals/kind-text";
 
 export const STREAK = 10;
 /** Эти функции под «Решать без меня» не выносятся никогда. */
-const NEVER = /^(rule\.|month\.|data\.|refund|discount|expense|outbox\.|ads\.(emergency|ip_exclude|autopause))/;
+/**
+ * Деньги, сообщения клиентам, КП и счета, включение и бюджет рекламы, данные, сами уровни — только по «Да» владельца.
+ * Неизвестный вид и вид без исполнителя уровня 4 тоже не предлагаются (`levelAllowed`).
+ */
+const NEVER = /^(rule\.|ai\.(apply|lesson)|month\.|data\.|refund|discount|expense|payment|invoice|bank\.|money\.|outbox\.|message\.|reply\.|campaign\.|quote\.|lead\.(send|message)|ads\.(resume|enable|start|unpause|budget|bid|emergency|ip_exclude|autopause|create|launch)|mkt\.(resume|enable|budget|launch))/;
 
 const P = () => schema.aiProposals;
 const bizCond = (b: Business | null) => (b ? eq(P().business, b) : isNull(P().business));
@@ -54,10 +58,13 @@ export type LevelVerdict = { ok: true } | { ok: false; reason: string };
 
 /** Можно ли вообще предложить «без вашего Да» для функции. Слова причины годятся для показа владельцу. */
 export async function levelAllowed(fn: string, business: Business | null): Promise<LevelVerdict> {
-  if (NEVER.test(fn)) return { ok: false, reason: "Деньги, данные и сами настройки уровней ИИ делает только по вашему «Да»." };
-  if ((await currentLevel(fn, business)) >= 4) return { ok: false, reason: "ИИ уже делает это сам." };
-  const spec = fnSpec(fn);
+  if (NEVER.test(fn)) return { ok: false, reason: "Деньги, сообщения клиентам, реклама и данные — только по вашему «Да»." };
+  const spec = fnSpec(fn); // неизвестный вид — наружу и необратимо
   if (spec.effect === "external_irreversible") return { ok: false, reason: "Это нельзя отменить после выполнения, поэтому ИИ всегда будет спрашивать." };
+  // Уровень 4 ставим только там, где его читает исполнитель.
+  if (!FN_SPECS[fn]?.selfDo) return { ok: false, reason: "ИИ пока не умеет делать это сам: будет спрашивать вас." };
+  if (!(await aiLoopOn())) return { ok: false, reason: "ИИ-контур выключен: самостоятельных действий нет." };
+  if ((await currentLevel(fn, business)) >= 4) return { ok: false, reason: "ИИ уже делает это сам." };
   if (spec.effect === "external_reversible" && !(await aiAutonomyOn())) return { ok: false, reason: "Самостоятельные действия наружу сейчас выключены." };
   const limits = await getAutonomyLimits();
   const t = computeTier({ fn, effect: spec.effect, configured: 4, preset: limits.preset, autonomyFlag: await aiAutonomyOn(), stopped: false, outboundPaused: false, night: false, requireReview: false });

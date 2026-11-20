@@ -160,7 +160,12 @@ export async function finishPlanBusiness(runId: string, business: Business, draf
   });
   // The card is requested after the commit: the fingerprint of the run («Устарел») is read from the committed row.
   if (out.done) {
+    // Уровень 4 «Контент-план без вашего Да»: исполнитель читает уровень и принимает план сам (только план одного бизнеса).
+    const single = out.businesses.length === 1 ? out.businesses[0]! : null;
+    const auto = single ? await (await import("./plan-run")).autoAcceptPlan(runId, single, Object.values(out.result.perBusiness).flatMap((p) => p.ideaIds)) : { accepted: false, proposalId: null };
+    if (auto.accepted) return { ideaIds: out.ideaIds, done: out.done };
     const r = await withTx((tx) => requestPlanApproval(tx, runId, out.businesses, out.result, out.aiRunId));
+    if (auto.proposalId) await (await import("@/lib/ai/loop/proposals")).linkApproval(auto.proposalId, r.id);
     await deliverMany(r.notificationIds).catch(() => undefined);
   }
   return { ideaIds: out.ideaIds, done: out.done };

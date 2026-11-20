@@ -64,6 +64,8 @@ export const Q = {
   metaLeadEnrich: "meta-lead-enrich",        // hourly at :45: ids of Lead Ads leads that came without a token
   // M7 AI analysis of marketing (read-only: stores text, never touches a cabinet)
   marketingInsights: "marketing-insights",   // daily 05:20 Riga: summary + ideas + hypotheses per brand and for both (rules without a key)
+  // Wave 2 П5: AI loop — { job: outbox|sync|feedback|cards|outcomes|shadow|pool } (keyed schedules, src/lib/ai/loop/jobs.ts)
+  aiLoop: "ai-loop",
 } as const;
 
 /** M6 queues (critic P1-2 / M0-8): no automatic retry, short expiry. */

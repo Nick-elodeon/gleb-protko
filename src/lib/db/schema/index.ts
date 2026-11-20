@@ -62,3 +62,4 @@ export type PriceItem = typeof priceItems.$inferSelect;
 export type Pass = typeof passes.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
 export * from "./mkt-insights";
+export * from "./ai-loop";

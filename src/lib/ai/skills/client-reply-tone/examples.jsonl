@@ -1,0 +1,5 @@
+{"facts":{"business":"homestory","client_language":"ru","topic":"price_curtains","catalog":[]},"expect":{"reply":"Здравствуйте! Цена зависит от ткани и размера окна. Пришлите, пожалуйста, фото окна и ширину карниза — посчитаем и предложим ткани. Когда вам удобен замер?"}}
+{"facts":{"business":"homestory","client_language":"lv","topic":"cleaning_pickup"},"expect":{"language":"lv","questions":1}}
+{"facts":{"business":"homestory","topic":"complaint"},"expect":{"reply":"","next_action":"Позвонить клиенту и разобраться с жалобой"}}
+{"facts":{"business":"homestory","topic":"discount"},"expect":{"reply":"","next_action":"Решить про скидку: передать владельцу"}}
+{"facts":{"business":"polar","topic":"booking_time"},"expect":{"tone":"лёгкий","health_words":0}}

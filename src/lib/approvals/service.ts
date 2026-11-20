@@ -216,6 +216,7 @@ export async function decideApproval(tx: Tx, id: string, decision: "approve" | "
     await tx.update(schema.aiRuns).set({ review: decision === "reject" ? "rejected" : row.editedPayload ? "edited" : "accepted" })
       .where(and(eq(schema.aiRuns.id, row.aiRunId), isNull(schema.aiRuns.review)));
   }
+  await (await import("@/lib/ai/loop/proposals")).onApprovalDecided(tx, row, { decision, actorId: actor.id, via, comment, reasonCode: opts.reason ?? null, edit: row.editedPayload, now }); // П5: ИИ-контур (решение → ai_proposals)
   await audit(tx, row, { status: ["pending", status], ...(comment ? { comment: [null, comment] } : {}) }, actor);
   await emitApproval(tx, "approval.decided", row, { decision, via }, actor, `approval.decided:${row.id}:${now.getTime()}`);
   await resolveRequestNotifications(tx, row.id);
@@ -309,6 +310,7 @@ export async function batchApprove(tx: Tx, ids: string[], actor: Actor, opts: { 
     const [row] = await tx.update(A).set({ status: "approved", decidedBy: s.userId, decidedVia: opts.via ?? "batch", decidedAt: now, batchKey, undoUntil, snoozedUntil: null })
       .where(and(eq(A.id, id), eq(A.status, "pending"))).returning();
     if (!row) { skipped.push({ id, reason: "уже решено" }); continue; }
+    await (await import("@/lib/ai/loop/proposals")).onApprovalDecided(tx, row, { decision: "approve", actorId: s.userId, via: opts.via ?? "batch", now }); // П5: ИИ-контур
     await audit(tx, row, { status: ["pending", "approved"], batchKey: [null, batchKey] }, actor);
     await emitApproval(tx, "approval.decided", row, { decision: "approve", via: "batch", batchKey }, actor, `approval.decided:${row.id}:${now.getTime()}`);
     await resolveRequestNotifications(tx, row.id);

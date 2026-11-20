@@ -15,7 +15,7 @@ import type { Provider } from "./pricing";
 
 export const DEFAULT_CONFIG: Omit<AiConfig, "updatedAt"> & { updatedAt: Date | null } = {
   id: 1, keyCipher: null, keyKid: null, keyHint: null, keySetBy: null, keySetAt: null, paused: false,
-  monthlyCents: 2000, alertPercent: 80, allowSpecialCategory: false, updatedBy: null, updatedAt: null,
+  monthlyCents: 6000, alertPercent: 80, allowSpecialCategory: false, updatedBy: null, updatedAt: null,
   geminiKeyCipher: null, geminiKeyKid: null, geminiKeyHint: null, geminiKeySetBy: null, geminiKeySetAt: null,
   geminiTextModel: "gemini-3.8-flash", geminiImageModel: "gemini-3.1-flash-lite-image", geminiAudioModel: "gemini-3.8-flash",
   maxImagesPerPost: 4, maxImagesPerDay: 20, maxVoicePerHour: 20,

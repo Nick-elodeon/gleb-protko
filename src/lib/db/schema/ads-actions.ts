@@ -18,7 +18,7 @@ export const ADS_ACTION_KINDS = ["pause", "resume", "budget", "negative_add", "k
 export type AdsActionKind = (typeof ADS_ACTION_KINDS)[number];
 export const ADS_ACTION_STATUSES = ["queued", "sent", "ok", "failed", "unknown", "reverted", "cancelled"] as const;
 export type AdsActionStatus = (typeof ADS_ACTION_STATUSES)[number];
-export type AdsActionInitiator = "user" | "autopilot" | "protect" | "stop" | "system";
+export type AdsActionInitiator = "user" | "autopilot" | "protect" | "stop" | "system" | "ai";
 
 /** State of an object as far as an action is concerned (what we change and what we compare after a re-read). */
 export type AdsObjectState = {
@@ -59,6 +59,8 @@ export const adsActions = pgTable("ads_actions", {
   cardId: uuid("card_id"),
   intentId: uuid("intent_id"),
   initiator: text("initiator").$type<AdsActionInitiator>().notNull().default("user"),
+  /** 0025: ai_proposals.id, из которого выросло действие (null — человек или защита). */
+  proposalId: uuid("proposal_id"),
   requestedBy: uuid("requested_by"),
   decidedBy: uuid("decided_by"),
   status: text("status").$type<AdsActionStatus>().notNull().default("queued"),

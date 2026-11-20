@@ -21,6 +21,16 @@ export type CloseSnapshot = {
   /** Closed although some checks failed (the owner confirmed it). */
   forced: boolean;
 };
+/**
+ * 0025 (П4, B6/B7): прибыль на момент закрытия по бизнесам, с рекламой. `assumptions` — допущения расчёта (НДС с рекламы).
+ * Форму наполняет П4 (`lib/numbers`); здесь только хранение.
+ */
+export type ProfitSnapshot = {
+  computedAt: string;
+  byBusiness: Record<string, { revenueCents: number; expensesCents: number; adsSpendCents: number; profitCents: number }>;
+  totalProfitCents: number;
+  assumptions: { adsVatRefundable: boolean; [k: string]: unknown };
+};
 export type CloseHistoryEntry = { at: string; by: string | null; action: "closed" | "reopened"; reason?: string; forced?: boolean };
 
 export const monthCloses = pgTable("month_closes", {
@@ -33,6 +43,8 @@ export const monthCloses = pgTable("month_closes", {
   /** The approval `month.close` that closed it. */
   approvalId: uuid("approval_id"),
   snapshot: jsonb("snapshot").$type<CloseSnapshot>(),
+  /** 0025: прибыль с рекламой на момент закрытия (П4). */
+  profitSnapshot: jsonb("profit_snapshot").$type<ProfitSnapshot>(),
   reopenedAt: ts("reopened_at"),
   reopenedBy: uuid("reopened_by"),
   reopenReason: text("reopen_reason"),

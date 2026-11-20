@@ -10,7 +10,13 @@ import { journalUnion } from "@/lib/autopilot/journal-union";
 import { levelWord } from "@/lib/autopilot/levels";
 import { getAiStatus } from "@/lib/ai/status";
 import { getStopState } from "@/lib/stop";
-import { AutoTab, JournalTab, LimitsTab, type LimitsDTO, type UnionDTO } from "@/components/autopilot/ai-tabs";
+import { AutoTab, JournalTab, LessonsTab, LimitsTab, type AutoDTO, type LimitsDTO, type UnionDTO } from "@/components/autopilot/ai-tabs";
+import type { Business } from "@/lib/db/schema";
+import { getAutonomyLimits, PRESETS, PRESET_TEXT, type AutonomyLimits } from "@/lib/ai/loop/autonomy";
+import { lastShadowDay, shadowItems, shadowLine } from "@/lib/ai/loop/shadow";
+import { listLessons, lessonsWired } from "@/lib/ai/loop/lessons";
+import { aiAutonomyOn } from "@/lib/ai/loop/flags";
+import { agentBudgets } from "@/lib/ai/loop/budget";
 import { AutopilotBoard, type ContactOpt, type JournalDTO } from "@/components/autopilot/board";
 
 export const dynamic = "force-dynamic";
@@ -18,10 +24,11 @@ export const dynamic = "force-dynamic";
 const dto = <T,>(x: T): unknown => JSON.parse(JSON.stringify(x));
 
 /** «Автопилот» (SPEC §3.16): сводка дня, процессы с режимом словами, журнал, пауза всех исходящих. */
-export default async function Autopilot({ searchParams }: { searchParams: Promise<{ tab?: string; rule?: string }> }) {
+export default async function Autopilot({ searchParams }: { searchParams: Promise<{ tab?: string; rule?: string; legacy?: string }> }) {
   const [session, sp] = await Promise.all([getSession(), searchParams]);
   const now = new Date();
-  if ((await loadFeatureFlags())["ui.owner_v2"] === true) return <AutopilotV2 tab={sp.tab} now={now} isOwner={session?.role === "owner"} />;
+  // ?legacy=1 — «Исключения по процессам» (режим каждого процесса) из вкладки «Без моего Да»
+  if ((await loadFeatureFlags())["ui.owner_v2"] === true && sp.legacy !== "1") return <AutopilotV2 tab={sp.tab} now={now} isOwner={session?.role === "owner"} businesses={session?.businesses ?? []} />;
   const tab = sp.tab === "journal" ? "journal" : "processes";
   const [processes, sum, pause, rows, cs] = await Promise.all([
     listProcesses(now), summary(now), getPause(now),
@@ -43,29 +50,67 @@ const AI_STATE_TEXT: Record<string, string> = {
   not_connected: "ИИ не подключён.", stopped: "Всё остановлено кнопкой «Стоп».",
 };
 
-/** `ui.owner_v2`: «Журнал» (по умолчанию) · «Без моего Да» · «Лимиты» (`?tab=journal|auto|limits`). Старый экран ниже не меняется. */
-async function AutopilotV2({ tab, now, isOwner }: { tab?: string; now: Date; isOwner: boolean }) {
-  const t = tab === "auto" || tab === "limits" ? tab : "journal";
+/** `ui.owner_v2`: «Журнал» (по умолчанию) · «Чему научился ИИ» · «Без моего Да» · «Лимиты» (`?tab=journal|lessons|auto|limits`). */
+async function AutopilotV2({ tab, now, isOwner, businesses }: { tab?: string; now: Date; isOwner: boolean; businesses: Business[] }) {
+  const t = tab === "auto" || tab === "limits" || tab === "lessons" ? tab : "journal";
   const dto = <T,>(x: T): unknown => JSON.parse(JSON.stringify(x));
   let body: React.ReactNode;
   if (t === "auto") {
-    const procs = await listProcesses(now);
-    body = <AutoTab processes={procs.map((p) => ({ key: p.key, title: p.title, group: p.group, levelWord: p.enabled ? levelWord(p.level) : "Выключен" }))} />;
+    const [procs, limits, shadowDay, items, autonomyOn] = await Promise.all([listProcesses(now), getAutonomyLimits(), lastShadowDay(), shadowItems(30), aiAutonomyOn()]);
+    const d: AutoDTO = {
+      preset: limits.preset, presets: PRESETS.map((k) => ({ key: k, ...PRESET_TEXT[k] })), limits: limitLines(limits), autonomyOn,
+      shadow: { line: shadowLine(shadowDay), items: items.map((x) => ({ id: x.id, title: x.title, business: x.business, at: x.at, matched: x.matched })) },
+      isOwner,
+    };
+    body = <AutoTab d={d} processes={procs.map((p) => ({ key: p.key, title: p.title, group: p.group, levelWord: p.enabled ? levelWord(p.level) : "Выключен" }))} />;
+  } else if (t === "lessons") {
+    const rows = await listLessons(businesses);
+    body = <LessonsTab isOwner={isOwner} lessons={rows.map((l) => ({ id: l.id, rule: l.rule, business: l.business, status: l.status, ownerDirect: l.ownerDirect, hard: l.hard, usedBy: usedBy(l), createdAt: l.createdAt, hits: l.hits }))} />;
   } else if (t === "limits") {
-    const [stop, ai] = await Promise.all([getStopState(), getAiStatus(now)]);
+    const [stop, ai, agents] = await Promise.all([getStopState(), getAiStatus(now), agentBudgets(now).catch(() => [])]);
+    const { getAgent } = await import("@/lib/ai");
     const d: LimitsDTO = {
       stop: { active: stop.active, since: stop.since, byName: stop.by?.name ?? null, reason: stop.reason },
       ai: { state: ai.state, stateText: AI_STATE_TEXT[ai.state] ?? "", spentText: eur(ai.spentCents), limitText: eur(ai.limitCents), usedPercent: ai.usedPercent },
+      agents: agents.slice(0, 12).map((a) => ({ key: a.agentKey, title: getAgent(a.agentKey)?.title ?? "Другой помощник", spentText: eur(a.spentCents), limitText: a.limitCents ? eur(a.limitCents) : null, warn: a.warn, exhausted: a.exhausted })),
       isOwner, needs2fa: true,
     };
     body = <LimitsTab d={d} />;
   } else {
-    body = <JournalTab rows={dto(await journalUnion({}, now)) as UnionDTO[]} />;
+    const [rows, shadowDay] = await Promise.all([journalUnion({}, now), lastShadowDay()]);
+    body = <JournalTab rows={dto(rows) as UnionDTO[]} shadow={shadowLine(shadowDay)} />;
   }
   return (
     <div className="page-wide space-y-5">
-      <header><h1 className="h1">Что сделал ИИ</h1><p className="sub mt-1">Кто и что сделал за неделю: ИИ, правило или человек.</p></header>
+      <header><h1 className="h1">Что сделал ИИ</h1><p className="sub mt-1">{SUBTITLE[t]}</p></header>
       {body}
     </div>
   );
+}
+
+const SUBTITLE: Record<string, string> = {
+  journal: "Кто и что сделал за неделю: ИИ, правило или человек.",
+  lessons: "Правила из ваших комментариев. ✕ убирает правило сразу.",
+  auto: "Что ИИ делает сам, а что только после вашего «Да».",
+  limits: "Стоп всё и расход на ИИ.",
+};
+
+/** Где правило реально учитывается: только помощники, к которым подключены правила (честность §7.2). */
+const AGENT_WORD: Record<string, string> = { daily_brief: "утренняя сводка", carousel_composer: "посты", content_plan_writer: "контент-план", marketing_insights: "анализ рекламы" };
+const AREA_AGENT: Record<string, string> = { brief: "daily_brief", caption: "carousel_composer", plan: "content_plan_writer", ads: "marketing_insights" };
+function usedBy(l: { area: string; agentKeys: string[] }): string[] {
+  const keys = l.agentKeys.length ? l.agentKeys : [AREA_AGENT[l.area]].filter(Boolean);
+  return [...new Set(keys)].filter((k) => lessonsWired(k)).map((k) => AGENT_WORD[k]);
+}
+
+function limitLines(l: AutonomyLimits): { label: string; value: string }[] {
+  const e = (c: number) => `${Math.round(c / 100).toLocaleString("ru-RU")} €`;
+  return [
+    { label: "Сообщения клиентам", value: `сам — только по шаблонам, с ${l.messages.fromHour}:00 до ${l.messages.toHour}:00, не больше ${l.messages.perClientPerDay} в сутки одному клиенту, отмена ${l.messages.undoMinutes} мин` },
+    { label: "Публикации", value: l.posts.slotsFromApprovedPlan ? `сам в слоты утверждённого плана, не больше ${l.posts.perDay} в день` : "только через ваше «Да»" },
+    { label: "Реклама", value: `бюджет за раз не больше ±${l.ads.stepPct} %, раз в ${l.ads.minHoursBetween} ч; убыточное сам не выключает` },
+    { label: "Деньги", value: `КП дороже ${e(l.money.quoteCents)}, скидка больше ${l.money.discountPct} %, любой возврат — через «Да»` },
+    { label: "Ночь", value: `с ${l.night.fromHour}:00 до ${String(l.night.toHour).padStart(2, "0")}:00 — только внутреннее` },
+    { label: "Расход на ИИ", value: `${e(l.aiBudget.monthlyCents)} в месяц, предупреждение на ${l.aiBudget.warnPercent} %` },
+  ];
 }

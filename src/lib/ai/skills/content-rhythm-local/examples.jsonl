@@ -1,0 +1,5 @@
+{"facts":{"slots":4,"rubrics":["experience","education","results","offer","community"]},"expect":{"rubrics":["education","experience","results","offer"],"offers":1}}
+{"facts":{"slots":3,"history":{"offer":1},"rubrics":["experience","education","offer"]},"expect":{"offers":0,"why":"Предложение уже было на этой неделе"}}
+{"facts":{"slots":2,"occasions":[{"date":"2026-11-18","name":"День провозглашения Латвийской Республики"}]},"expect":{"slot_with_occasion":"2026-11-18 или раньше"}}
+{"facts":{"used_titles":["Как выбрать ткань для спальни"]},"expect":{"not_title":"Как выбрать ткань для спальни"}}
+{"facts":{"owner_rules":[{"ref":"a","rule":"Не публиковать по субботам"}]},"expect":{"why_contains":"{r:a}","no_weekday":6}}

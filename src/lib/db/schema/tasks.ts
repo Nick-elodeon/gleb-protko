@@ -58,7 +58,13 @@ export const tasks = pgTable("tasks", {
   refKey: text("ref_key"),
   /** «В архив» (bulk action, wave 1A): hidden from every list, restorable with «Отменить». */
   archivedAt: ts("archived_at"),
+  /**
+   * 0025 (S4, уровень 4): автоотправка текста `draft` запланирована на этот момент; до него «Отменить» в журнале оставляет
+   * задачу в «Отправить вручную». null — не запланирована (ручная отправка или уже ушло).
+   */
+  sendAfter: ts("send_after"),
 }, (t) => [
+  index("tasks_send_after_idx").on(t.sendAfter).where(sql`${t.sendAfter} is not null`),
   index("tasks_due_idx").on(t.done, t.dueAt),
   uniqueIndex("tasks_ref_key_idx").on(t.refKey).where(sql`${t.refKey} is not null`),
   uniqueIndex("tasks_number_idx").on(t.number),

@@ -31,7 +31,7 @@ describe("verdict words", () => {
   it("G1: too little spend / days → «мало данных»; no target → «мало данных» with the reason", () => {
     expect(V.judgeUnit(unit("new", { spend: 100 }, 3), false, ctx).word).toBe("мало данных");
     const noT = V.judgeUnit(unit("x", { spend: 500, leads: 2 }), false, { today: TODAY, targetCents: null });
-    expect(noT.word).toBe("мало данных"); expect(noT.reason).toMatch(/Цель цены заявки не задана/);
+    expect(noT.word).toBe("мало данных"); expect(noT.reason).toMatch(/цель цены заявки не задана, а объявлений с заявками меньше трёх/);
   });
   it("price within target → «работает» (good); above → warn; more than twice → «не работает»", () => {
     expect(V.judgeUnit(unit("a", { spend: 500, leads: 1 }), false, { today: TODAY, targetCents: 10_000 })).toMatchObject({ word: "работает", tone: "good" });
@@ -78,5 +78,22 @@ describe("the list on the database", () => {
     expect(html).toMatch(/за 14 дн/);
     const empty = renderToStaticMarkup(createElement(C.AdVerdictList, { rows: [], windowDays: 14, platform: "all", word: "all", hrefFor: () => "/ads", sources: [{ business: "polar", state: "none", cabinets: [] }], lastDay: null }));
     expect(empty).toMatch(/Polar рекламного кабинета нет/); expect(empty).not.toContain("<table");
+  });
+});
+
+describe("без цели: сравнение с серединой своих объявлений", () => {
+  it("цена втрое выше середины → «не работает», дешевле → «работает», текст говорит «обычной»", async () => {
+    const { judgeAll, medianCplCents } = await import("@/lib/ads/verdicts");
+    const today = "2026-11-21";
+    const unit = (id: string, spend: number, leads: number) => ({ id, name: id, campaignName: "c", platform: "meta" as const, business: "homestory" as const, groupKey: `g${id}`,
+      days: Array.from({ length: 10 }, (_, i) => ({ date: `2026-11-${String(10 + i).padStart(2, "0")}`, spendCents: spend * 10, impressions: 2000, clicks: 40, leads: i < leads ? 1 : 0, frequency: 1.2 })) });
+    const list = [unit("a", 1000, 10), unit("b", 1000, 9), unit("c", 1000, 8), unit("d", 3000, 2)];
+    const med = medianCplCents(list, "2026-11-07", "2026-11-20");
+    expect(med).toBeGreaterThan(0);
+    const rows = judgeAll(list, { today, targetCents: med, targetSource: "median" });
+    const d = rows.find((r) => r.id === "d")!;
+    expect(d.verdict.word).toBe("не работает");
+    expect(d.verdict.reason).toMatch(/обычн/);
+    expect(rows.find((r) => r.id === "a")!.verdict.word).toBe("работает");
   });
 });

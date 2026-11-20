@@ -49,7 +49,17 @@ export type JudgeCtx = {
   windowDays?: number;
   /** M6: сколько целей расхода без заявок, чтобы признать слабым. */
   spendMult?: number;
+  /** Откуда цель: задал владелец или (если не задал) — середина цены заявки его же объявлений той же платформы. */
+  targetSource?: "owner" | "median";
 };
+
+/** Середина цены заявки по объявлениям с заявками (минимум 3 таких), центы; иначе null. */
+export function medianCplCents(units: Pick<AdUnit, "days">[], from: string, to: string): number | null {
+  const cpl = units.map((u) => sumUnit(u, from, to)).filter((x) => x.leads > 0 && x.spendCents > 0).map((x) => x.spendCents / x.leads).sort((a, b) => a - b);
+  if (cpl.length < 3) return null;
+  const m = cpl.length >> 1;
+  return Math.round(cpl.length % 2 ? cpl[m] : (cpl[m - 1] + cpl[m]) / 2);
+}
 
 const SRC = { meta: "Meta", google: "Google" } as const;
 const eur = (cents: number) => fmtMoney(Math.round(cents));
@@ -99,17 +109,19 @@ export function judgeUnit(u: AdUnit, hasWorkingSibling: boolean, ctx: JudgeCtx):
   }
   if (!t) {
     return { ...base, word: "мало данных", tone: "muted", rule: "no_target", more,
-      reason: `${cap(facts)}. Цель цены заявки не задана: без неё вывода нет.` };
+      reason: `${cap(facts)}. Сравнить не с чем: цель цены заявки не задана, а объявлений с заявками меньше трёх.` };
   }
   if (s.leads === 0) {
     const k = s.spendCents / t;
-    if (k >= 3) return { ...base, word: "не работает", tone: "bad", rule: "red", more, reason: `${cap(facts)}: это ${k.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} цели, заявок нет.` };
+    if (k >= 3) return { ...base, word: "не работает", tone: "bad", rule: "red", more, reason: `${cap(facts)}: это ${k.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ${ctx.targetSource === "median" ? "обычной цены заявки" : "цели"}, заявок нет.` };
     return { ...base, word: "мало данных", tone: "muted", rule: "wait", more, reason: `${cap(facts)}: вывод после ${eur(3 * t)} расхода.` };
   }
   const cpl = s.spendCents / s.leads, ratio = cpl / t;
-  const price = `цена заявки ${eur(cpl)} при цели ${eur(t)} за ${daysWord(w)} по данным ${src}`;
-  if (ratio > 2) return { ...base, word: "не работает", tone: "bad", rule: "red", more, reason: `${cap(price)}: дороже цели более чем вдвое.` };
-  if (ratio > 1) return { ...base, word: "работает", tone: "warn", rule: "over_target", more, reason: `${cap(price)}: заявки идут, но дороже цели.` };
+  const goal = ctx.targetSource === "median" ? `обычной для ваших объявлений ${src} ${eur(t)}` : `цели ${eur(t)}`;
+  const price = `цена заявки ${eur(cpl)} при ${goal} за ${daysWord(w)} по данным ${src}`;
+  const than = ctx.targetSource === "median" ? "обычного" : "цели";
+  if (ratio > 2) return { ...base, word: "не работает", tone: "bad", rule: "red", more, reason: `${cap(price)}: дороже ${than} более чем вдвое.` };
+  if (ratio > 1) return { ...base, word: "работает", tone: "warn", rule: "over_target", more, reason: `${cap(price)}: заявки идут, но дороже ${than}.` };
   const hot = s.freq != null && s.freq >= 2.5;
   return { ...base, word: "работает", tone: "good", rule: "ok", more, reason: `${cap(price)}: в норме${hot ? `, но один человек видит рекламу ${s.freq!.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} раза в день` : ""}.` };
 }

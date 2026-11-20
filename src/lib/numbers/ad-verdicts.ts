@@ -11,7 +11,7 @@ import { loadRuleParams } from "../marketing/cards/store";
 import { ruleDefaults } from "../marketing/rules/catalog";
 import { friendlyAdName } from "../ads/core";
 import { adScope, adsCampaignDays, assertAdsRead, loadAdRows } from "../ads/repo";
-import { judgeAll, type AdUnit, type VerdictRow } from "../ads/verdicts";
+import { judgeAll, medianCplCents, type AdUnit, type VerdictRow } from "../ads/verdicts";
 
 export type AdVerdictsData = { rows: VerdictRow[]; today: string; windowDays: number; lastDay: string | null; targetByBusiness: Record<string, number | null> };
 
@@ -51,7 +51,15 @@ export async function loadAdVerdicts(s: Session, opts: { business?: Business | "
     const target = b ? (await resolveTargets(b, today)).values.cplCents : null;
     targetByBusiness[b ?? "none"] = target;
     const over = b ? (await loadRuleParams(b)).over["M6"]?.params : undefined;
-    rows.push(...judgeAll(list, { today, targetCents: target, windowDays, ...(over?.spendMult ? { spendMult: over.spendMult } : {}) }));
+    const extra = over?.spendMult ? { spendMult: over.spendMult } : {};
+    if (target) { rows.push(...judgeAll(list, { today, targetCents: target, targetSource: "owner", windowDays, ...extra })); continue; }
+    // Цель не задана: сравниваем с серединой цены заявки своих же объявлений той же платформы (Meta и Google считают заявки по-разному).
+    for (const platform of ["meta", "google"] as const) {
+      const part = list.filter((u) => u.platform === platform);
+      if (!part.length) continue;
+      const med = medianCplCents(part, from, to);
+      rows.push(...judgeAll(part, { today, targetCents: med, targetSource: med ? "median" : "owner", windowDays, ...extra }));
+    }
   }
   const rank = { "не работает": 0, "работает": 1, "мало данных": 2 } as const;
   rows.sort((a, b) => rank[a.verdict.word] - rank[b.verdict.word] || b.verdict.spendCents - a.verdict.spendCents);

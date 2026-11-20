@@ -12,6 +12,11 @@ import { loadComparison, modeLabel, modeNote, type BizFilter, type Mode } from "
 import { neighbour, periodOrDefault } from "@/lib/reports/period";
 import { fmtMoney } from "@/lib/money";
 import { resolveBusiness } from "@/lib/reports/package";
+import { adScope } from "@/lib/ads/repo";
+import { monthRange, rangeLabel } from "@/lib/numbers/period";
+import { adSpend } from "@/lib/numbers/spend";
+import { altegioUnpaidEstimate } from "@/lib/numbers/revenue";
+import type { ReportNotes } from "@/components/money/report-view";
 
 export const dynamic = "force-dynamic";
 const chip = (on: boolean) => "inline-flex min-h-[44px] items-center rounded-full border px-3.5 py-1 text-[14px] font-medium " + (on ? "border-primary bg-primary/[0.08] text-primary" : "border-line text-muted hover:bg-stone");
@@ -36,6 +41,18 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const kindTarget = { month: thisMonth, quarter: `${y}-Q${Math.ceil(m / 3)}`, year: String(y) };
   const snap = period.kind === "month" ? closes[0]?.snapshot : null;
   const canClose = can(session, "finance.close") && flags["money.close"];
+  // Подписи периода и источника: тот же период, что у отчёта (месяцы от первого до последнего, текущий — по сегодня); реклама и оценка Altegio отдельными числами.
+  const today = ymd(now);
+  const first = monthRange(period.months[0], today, "today"), last = monthRange(period.months[period.months.length - 1], today, "today");
+  const nRange = { ...first, to: last.to, days: Math.round((Date.parse(`${last.to}T00:00:00Z`) - Date.parse(`${first.from}T00:00:00Z`)) / 86_400_000) + 1, label: rangeLabel(first.from, last.to) };
+  const adsRange = { ...nRange, to: last.to === today ? new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10) : last.to };
+  adsRange.label = rangeLabel(adsRange.from, adsRange.to < adsRange.from ? adsRange.from : adsRange.to);
+  const bizList = biz === "both" ? session.businesses : [biz];
+  const notes: ReportNotes = {
+    period: nRange.label,
+    adSpend: can(session, "ads.read") && adsRange.to >= adsRange.from ? await adSpend(adScope(session, biz === "both" ? "all" : biz), adsRange) : null,
+    altegio: await altegioUnpaidEstimate(bizList, nRange),
+  };
   return (
     <div className="page-wide space-y-5">
       <PageHeader title="Деньги: отчёт" sub="Прибыль и убытки. Числа считает программа по документам, ИИ не используется." />
@@ -65,7 +82,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
           {canClose && period.kind === "month" && period.key < thisMonth && <> <Link className="font-semibold text-primary" href={`/finance/close?period=${period.key}`}>Перейти к закрытию</Link>.</>}</p>
       )}
 
-      <ReportBody cmp={cmp} />
+      <ReportBody cmp={cmp} notes={notes} />
 
       <section aria-label="Выгрузка" className="card flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 text-sm">
         <a className="font-semibold text-primary" href={`/api/money/report?period=${period.key}&mode=${mode}&business=${biz}`}>Экспорт CSV</a>

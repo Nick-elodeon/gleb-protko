@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { fmtMoney } from "@/lib/money";
 import type { DocRef, Line, PnlComparison } from "@/lib/reports/pnl";
+import { numCaption, type Num } from "@/lib/numbers/types";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
 const signed = (c: number) => `${c > 0 ? "+" : ""}${eur(c)}`;
@@ -54,7 +55,10 @@ function Total({ label, cents, prev, strong }: { label: string; cents: number; p
   );
 }
 
-export function ReportBody({ cmp }: { cmp: PnlComparison }) {
+/** Numbers the report prints beside the P&L with their own period and source: ad spend of the cabinets (not in the P&L yet) and the Altegio estimate (not in the revenue). */
+export type ReportNotes = { period: string; adSpend: Num | null; altegio: Num | null };
+
+export function ReportBody({ cmp, notes }: { cmp: PnlComparison; notes?: ReportNotes }) {
   const { current: r, previous: p } = cmp;
   const prevLine = (side: "revenue" | "expenses", key: string) => p[side].lines.find((l) => l.key === key)?.cents ?? 0;
   const orphan = (side: "revenue" | "expenses") => p[side].lines.filter((l) => !r[side].lines.some((x) => x.key === l.key));
@@ -71,7 +75,7 @@ export function ReportBody({ cmp }: { cmp: PnlComparison }) {
           )}
           <div className="border-t border-line"><Total label="Итого выручка" cents={r.revenue.totalCents} prev={p.revenue.totalCents} /></div>
         </div>
-        <p className="mt-1.5 text-xs text-muted">Без PVN там, где есть счёт. Без счёта (PVN не выделен): {eur(r.revenue.withoutVatSplitCents)}.{r.mode === "cash" && r.vatInPaymentsCents !== 0 && <> PVN внутри платежей по счетам: {eur(r.vatInPaymentsCents)} (в выручку не входит).</>}</p>
+        <p className="mt-1.5 text-xs text-muted" data-revenue-caption>{notes ? `${notes.period} · ` : ""}платежи в журнале, без PVN там, где есть счёт. Визиты Polar без внесённой оплаты сюда не входят{notes?.altegio && (notes.altegio.value ?? 0) > 0 ? `: ${eur(notes.altegio.value ?? 0)} (оценка по прайсу записи)` : ""}. Без счёта (PVN не выделен): {eur(r.revenue.withoutVatSplitCents)}.{r.mode === "cash" && r.vatInPaymentsCents !== 0 && <> PVN внутри платежей по счетам: {eur(r.vatInPaymentsCents)} (в выручку не входит).</>}</p>
       </section>
 
       <section aria-labelledby="exp-h" data-section="expenses">
@@ -94,6 +98,7 @@ export function ReportBody({ cmp }: { cmp: PnlComparison }) {
       <section aria-labelledby="res-h" data-section="result">
         <h2 id="res-h" className="sr-only">Результат</h2>
         <div className="card overflow-hidden"><Total strong label="Результат (выручка − расходы)" cents={r.resultCents} prev={p.resultCents} /></div>
+        {notes?.adSpend && <p className="mt-1.5 text-xs text-muted" data-ad-note>Реклама из кабинетов Meta и Google в этот результат пока не входит. За период кабинеты насчитали {eur(notes.adSpend.value ?? 0)} ({numCaption(notes.adSpend)}). Счёт Meta или Google, внесённый в «Расходы», уже учтён выше.</p>}
       </section>
 
       <section aria-labelledby="vat-h" data-section="vat">
@@ -119,7 +124,7 @@ export function ReportBody({ cmp }: { cmp: PnlComparison }) {
             {r.receivables.docs.length ? <Docs docs={r.receivables.docs} /> : <p className="border-t border-line px-4 py-3 text-sm text-muted">Все выставленные счета оплачены.</p>}
           </details>
         </div>
-        <p className="mt-1.5 text-xs text-muted">Только выставленные счета: оплаты и сторно учтены на конец периода. Заказы без счёта смотрите в «Должны нам».</p>
+        <p className="mt-1.5 text-xs text-muted" data-receivables-caption>Счета обоих бизнесов, с PVN, на {dmy(r.receivables.asOf)}: оплаты и сторно учтены на конец периода. Это не то же число, что «Нам должны» на «Сегодня»: там остаток по заказам HomeStory, включая заказы без счёта.</p>
       </section>
     </div>
   );

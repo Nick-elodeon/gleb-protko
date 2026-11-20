@@ -66,8 +66,9 @@ export async function marketingSummary(s: Session, ms: MarketingScope, days: num
     const t = byBiz.byBusiness[b], dl = deals.find((x) => x.business === b);
     const [targets, mtd] = await Promise.all([resolveTargets(b, today), adsTotals({ biz: [b], unassigned: false }, monthStart, today)]);
     const crmAdLeads = dl?.adLeads ?? 0;
+    const metaLeads = (await adsTotals({ biz: [b], unassigned: false }, from, to, "meta")).leads; // B1: results of Meta only, Google conversions are another measure
     blocks.push({
-      business: b, spendCents: t.spendCents, platformLeads: t.leads, impressions: t.impressions, clicks: t.clicks,
+      business: b, spendCents: t.spendCents, platformLeads: metaLeads, impressions: t.impressions, clicks: t.clicks,
       crmAdLeads, crmAllLeads: dl?.all ?? 0, cplCents: crmAdLeads > 0 && t.spendCents > 0 ? Math.round(t.spendCents / crmAdLeads) : null,
       targetCplCents: targets.values.cplCents,
       budget: targets.values.monthlyBudgetCents ? { monthlyCents: targets.values.monthlyBudgetCents, spentMtdCents: mtd.spendCents, assumed: targets.assumed.monthlyBudgetCents } : null,
@@ -160,7 +161,7 @@ async function bizOverview(b: Business, per: ResolvedPeriod, today: string): Pro
   ];
   return {
     business: b, funnel, prevFunnel, spendCents: spendAll, prevSpendCents: prevTotals ? prevTotals.spendCents + (prevManual?.spendCents ?? 0) : null,
-    platformLeads: totals.leads, cplCents: funnel.leads > 0 && spendAll > 0 ? Math.round(spendAll / funnel.leads) : null, targetCplCents: targets.values.cplCents,
+    platformLeads: metaT.leads, cplCents: funnel.leads > 0 && spendAll > 0 ? Math.round(spendAll / funnel.leads) : null, targetCplCents: targets.values.cplCents,
     returnRatio: spendAll > 0 && funnel.revenueCents > 0 ? funnel.revenueCents / spendAll : null,
     series: mk(r, spendByDay, leadDays), prevSeries: per.prev && prevSpendByDay && prevLeadDays ? mk(per.prev, prevSpendByDay, prevLeadDays) : null,
     channels, sufficiency: { level: lvl, daysWithData, clicks: totals.clicks }, lastDay: last.lastDay, health: health.level,

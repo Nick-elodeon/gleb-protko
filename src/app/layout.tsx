@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
+import { getLocale } from "@/lib/locale";
 
 const onest = localFont({
   src: [
@@ -16,9 +17,9 @@ const onest = localFont({
 export const metadata: Metadata = { title: "Gleb Protko", description: "Панель управления Polar Recovery Club и HomeStory" };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#F4F5F2" };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ru" className={onest.variable}>
+    <html lang={await getLocale()} className={onest.variable}>
       <body className="font-sans antialiased">{children}</body>
     </html>
   );

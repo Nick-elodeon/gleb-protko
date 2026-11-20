@@ -34,6 +34,8 @@ beforeEach(async () => {
   await D().execute(sql`truncate posts, post_events, assets, publication_deliveries, social_connections, approvals, users, notifications, audit_log, domain_events, ig_account, settings restart identity cascade`);
   enqueued.length = 0;
   await mkUsers();
+  // старый единый ключ Instagram (env) — аккаунт Polar; посты этих тестов polar
+  await (await import("@/lib/settings")).setSetting("content.ig_legacy_business", "polar");
 });
 
 describe("review 5b: stuck sweep and claims", () => {

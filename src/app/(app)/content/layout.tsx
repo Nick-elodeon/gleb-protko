@@ -5,7 +5,7 @@ import { loadFeatureFlags } from "@/lib/auth/flags";
 export const dynamic = "force-dynamic";
 
 export default async function ContentLayout({ children }: { children: React.ReactNode }) {
-  await guardNav("marketing");
+  await guardNav("content");
   const features = await loadFeatureFlags();
   return (
     <div className="mx-auto max-w-6xl">

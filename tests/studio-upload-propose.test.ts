@@ -59,6 +59,8 @@ beforeEach(async () => {
   process.env.ANTHROPIC_API_KEY = "test"; delete process.env.GEMINI_API_KEY; envm.resetEnvCache();
   await resetAiDb();
   await D().execute(sql`truncate posts, post_events, post_versions, assets, material_items, material_source_files, material_usages, approvals, publication_deliveries, brand restart identity cascade`);
+  // старый единый ключ Instagram (env) — аккаунт Polar: посты этих тестов polar
+  await (await import("@/lib/settings")).setSetting("content.ig_legacy_business", "polar");
   enq.length = 0;
   const pw = await auth.hashPassword("pw-123456");
   [owner] = await D().insert(S().users).values({ email: "o@t.l", name: "Глеб", passwordHash: pw, role: "owner", job: "owner" }).returning();

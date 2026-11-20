@@ -14,7 +14,7 @@ import { runTool, toolDefs, runAssistant, userForChat, READ_TOOLS } from "@/lib/
  */
 export async function POST(req: Request, { params }: { params: Promise<{ name: string }> }) {
   if (!authorized(req)) return Response.json({ error: "unauthorized" }, { status: 401 });
-  if (rateLimited()) return Response.json({ error: "too many requests" }, { status: 429 });
+  if (await rateLimited()) return Response.json({ error: "too many requests" }, { status: 429 });
   const { name } = await params;
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const chatId = env().TELEGRAM_ALLOWED_CHAT_IDS.split(",")[0]?.trim() || null;

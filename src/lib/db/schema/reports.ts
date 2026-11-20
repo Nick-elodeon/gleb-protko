@@ -20,6 +20,10 @@ export type CloseSnapshot = {
   checks: CloseCheckSnapshot[];
   /** Closed although some checks failed (the owner confirmed it). */
   forced: boolean;
+  /** W2 (П4): ad money inside the result and the VAT policy it was counted under. Absent in months closed before W2. */
+  ads?: { cents: number; netCents: number; vatCents: number; source: "none" | "cabinet" | "bill" | "mixed"; refundable: boolean; vatAssumed: boolean; unassignedCents: number; asOf: string | null };
+  /** W2 (П4): profit (cash, ad money inside) per business and in total. Absent in months closed before W2. */
+  profit?: { totalCents: number; polarCents: number; homestoryCents: number; unallocatedCents: number; label: string | null };
 };
 /**
  * 0025 (П4, B6/B7): прибыль на момент закрытия по бизнесам, с рекламой. `assumptions` — допущения расчёта (НДС с рекламы).

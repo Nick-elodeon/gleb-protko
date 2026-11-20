@@ -1,17 +1,15 @@
 /** Guards of the voice webhook (S6): the secret (with rotation) and the rate limit. Pure helpers: the route only calls them. */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { env } from "./env";
+import { clearRate, hitRate } from "./links/rate-limit";
 
 export const MAX_PER_MINUTE = 30;
-const hits: number[] = [];
-/** A sliding window of the last minute; one process (the webhook is one route of the web app). */
-export function rateLimited(now = Date.now()): boolean {
-  while (hits.length && hits[0] <= now - 60_000) hits.shift();
-  if (hits.length >= MAX_PER_MINUTE) return true;
-  hits.push(now);
-  return false;
+const RATE_KEY = "assistant:voice";
+/** Скользящая минута в базе (`rate_limits`): один счётчик на все процессы и перезапуски. `true` — лимит исчерпан, вызов считается и отклоняется. */
+export async function rateLimited(now = new Date()): Promise<boolean> {
+  return !(await hitRate(RATE_KEY, { max: MAX_PER_MINUTE, windowMs: 60_000 }, now)).ok;
 }
-export const resetRateLimit = () => { hits.length = 0; };
+export const resetRateLimit = () => clearRate(RATE_KEY);
 
 const digest = (v: string) => createHash("sha256").update(v).digest();
 export function authorized(req: Request) {

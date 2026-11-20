@@ -205,6 +205,11 @@ export async function executeApproval(ap: Approval): Promise<void> {
   const [a] = await db().select().from(A).where(and(eq(A.approvalId, ap.id), ne(A.status, "cancelled"))).orderBy(sql`${A.createdAt} desc`).limit(1);
   if (!a) throw new Error("К решению не привязано действие: подготовьте заново.");
   if (a.status === "queued" && ap.decidedBy) await db().update(A).set({ decidedBy: ap.decidedBy }).where(eq(A.id, a.id));
+  // П5/П7: действие по карточке помнит предложение ИИ, из которого выросло (журнал ИИ и итог по числам читают эту связь). `initiator` остаётся «user»: решил человек.
+  if (!a.proposalId) {
+    const [prop] = await db().select({ id: schema.aiProposals.id }).from(schema.aiProposals).where(eq(schema.aiProposals.approvalId, ap.id)).limit(1);
+    if (prop) await db().update(A).set({ proposalId: prop.id }).where(eq(A.id, a.id));
+  }
   const r = await executeAction(a.id);
   if (r.status === "ok") return;
   if (r.status === "sent" && r.reason === "already") return;

@@ -6,12 +6,13 @@
  *   lessonsFor(agentKey, business, fn?): Promise<OwnerRule[]>         ≤12 правил Глеба для контекста агента
  *   constraintsFor(business, fn) / violations(list, subject)         жёсткие правила (проверка кодом до показа)
  *   checkAutonomy(category, ctx) / tierFor(fn, business)             лимиты автономии и уровень функции (одно место)
+ *   addDecisionComment(ref, text, opts)                              комментарий к уже принятому решению (бот: ответ на «Одобрено»)
  *   pendingRuleFor(approvalId)                                       строка «Запомнить как правило?» для карточки
  *   aiWillLearn(fn)                                                  можно ли писать «ИИ учтёт» (lessonsFor подключён)
  *   shadowLine(day) / lastShadowDay()                                строка тени для брифа и журнала
  *   markExecuted / markFailed / cancelProposal                       исполнитель: выполнено, сбой, отмена в окне
  */
-export { proposeAction, onApprovalDecided, linkApproval, markExecuted, markFailed, cancelProposal, syncProposals, pendingRuleFor } from "./proposals";
+export { proposeAction, onApprovalDecided, addDecisionComment, linkApproval, markExecuted, markFailed, cancelProposal, syncProposals, pendingRuleFor } from "./proposals";
 export type { ProposeInput, ProposeResult, ApprovalDecision } from "./proposals";
 export { lessonsFor, constraintsFor, archiveLesson, activateLesson, listLessons, createLesson, lessonsWired, agentForFn, LESSON_AGENTS, MAX_LESSONS } from "./lessons";
 export type { OwnerRule, LessonView, NewLesson } from "./lessons";

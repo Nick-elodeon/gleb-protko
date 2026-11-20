@@ -36,16 +36,9 @@ export const approvalsOverService: ApprovalsPort = {
     return v;
   },
   async addComment(session, id, text, via) {
-    const comment = text.trim().slice(0, 2000);
-    if (!comment) return "none";
-    // The proposal row is written by the decision hook (`onApprovalDecided`); the comment goes to the same columns, `feedback_to_rule` picks it up.
-    const P = schema.aiProposals;
-    const r = await db().update(P).set({ decisionComment: sql`case when ${P.decisionComment} is null or ${P.decisionComment} = '' then ${comment} else ${P.decisionComment} || E'\n' || ${comment} end`, feedbackState: "pending", updatedAt: new Date() })
-      .where(and(eq(P.approvalId, id), sql`${P.status} not in ('shadow', 'pending')`)).returning({ id: P.id });
-    if (!r.length) return "none";
-    await withTx((tx) => mutate(tx, { entityType: "approval", entityId: id, actor: userActor(session.userId), changes: { comment: [null, comment] } }));
-    void via;
-    return "added";
+    // Решённое предложение пишет хук решения; комментарий к нему и запись в журнал — официальная функция контура.
+    const { addDecisionComment } = await import("../ai/loop");
+    return (await addDecisionComment({ approvalId: id }, text, { actorId: session.userId, via })) ? "added" : "none";
   },
   async decide(session, id, decision, opts) {
     const r = await decide(session, id, decision, { via: opts.via, comment: opts.comment ?? undefined, reason: opts.reason, editedPayload: opts.editedPayload });

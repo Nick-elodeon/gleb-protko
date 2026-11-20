@@ -61,6 +61,8 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   "ai.thread_summary": true,
   /** Chips «Понимание клиента». */
   "ai.profile_extractor": true,
+  /** Текст клиентов Polar в ИИ-разбор переписки. Выключен: здоровье и анамнез Polar в ИИ не уходят (решение владельца). */
+  "ai.polar_triage_text": false,
   // ---- wave 5C «Деньги-минимум»: ON by default; nothing needs a key (receipt photo → manual form, payment link → «отметить оплачено»).
   /** Invoices: from a quote / order, PDF, `/i/<token>`. */
   "money.invoices": true,

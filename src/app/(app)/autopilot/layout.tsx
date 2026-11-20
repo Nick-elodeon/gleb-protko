@@ -2,8 +2,8 @@ import { guardNav } from "@/lib/page-guard";
 
 export const dynamic = "force-dynamic";
 
-/** Section guard: `can("nav.autopilot")` (see src/lib/page-guard.ts). */
+/** Section guard: `can("nav.ai")` (see src/lib/page-guard.ts). */
 export default async function Layout({ children }: { children: React.ReactNode }) {
-  await guardNav("autopilot");
+  await guardNav("ai");
   return children;
 }

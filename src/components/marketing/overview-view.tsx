@@ -46,7 +46,7 @@ export function FunnelStrip({ b, src }: { b: BizOverview; src: "crm" | "acct" })
     <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6" aria-label="Путь до денег">
       <Cell label="Потрачено" value={fmtMoney(b.spendCents)} change={<Change cur={b.spendCents} prev={b.prevSpendCents} goodWhenUp={false} minBase={100} />} />
       <Cell label={src === "crm" ? "Заявки с рекламы" : "Обращения по данным Meta"} value={String(leads)} change={src === "crm" ? <Change cur={f.leads} prev={p?.leads ?? null} /> : undefined} hint={src === "acct" ? "оценка Meta, не заявки" : "сделки в CRM"} />
-      <Cell label="Цена заявки" value={cpl !== null ? fmtMoney(cpl) : "—"} hint={cpl === null ? `цену покажем от ${MIN_LEADS_FOR_COST} заявок` : b.targetCplCents ? `цель ${fmtMoney(b.targetCplCents)}${cplOver ? ", выше цели" : ""}` : "цель не задана"} />
+      <Cell label="Цена заявки" value={cpl !== null ? fmtMoney(cpl) : "—"} hint={cpl === null ? (b.cplReason ?? `цену покажем от ${MIN_LEADS_FOR_COST} заявок`) : b.targetCplCents ? `цель ${fmtMoney(b.targetCplCents)}${cplOver ? ", выше цели" : ""}` : "цель не задана"} />
       <Cell label={RESULT_LABEL[b.business]} value={String(f.results)} change={<Change cur={f.results} prev={p?.results ?? null} />} />
       <Cell label="Оплатили" value={String(f.paid)} change={<Change cur={f.paid} prev={p?.paid ?? null} />} />
       <Cell label="Выручка без НДС" value={fmtMoney(f.revenueCents)} change={<Change cur={f.revenueCents} prev={p?.revenueCents ?? null} minBase={100} />} hint={b.returnRatio !== null ? `на 1 € расхода ${b.returnRatio.toFixed(2).replace(".", ",")} €` : low ? "мало данных" : undefined} />
@@ -77,7 +77,7 @@ function Business({ b, scope, src, showChip, v2 = false }: { b: BizOverview; sco
         ? <p role="note" className="text-small text-muted">Данных пока мало <InfoTip text={`Расход есть за ${b.sufficiency.daysWithData} дн., кликов ${b.sufficiency.clicks}. Выводы пока предварительные: нужно хотя бы 7 дней и 20 кликов.`} label="Почему мало данных" /></p>
         : <p role="note" className="rounded-lg bg-warn/10 px-3 py-2 text-sm">Мало данных: {b.sufficiency.daysWithData} дн. с расходом и {b.sufficiency.clicks} кликов. Выводы пока предварительные.</p>)}
       {none ? (
-        <EmptyState bare type="first" title="Реклама ещё не загружена" text="Расход появится после загрузки отчёта из Ads Manager или подключения кабинета. Заявки берутся из сделок CRM." action={<Link href="/ads" className="btn-primary">Загрузить отчёт из Ads Manager</Link>} link={<Link href="/marketing/connections" className="link">Подключить Meta</Link>} />
+        <EmptyState bare type="first" title="Реклама ещё не загружена" text="Расход появится после подключения кабинета или загрузки отчёта." action={<Link href="/ads" className="btn-primary">Загрузить отчёт</Link>} link={<Link href="/marketing/connections" className="link">Подключить Meta</Link>} />
       ) : (
         <>
           <FunnelStrip b={b} src={src} />
@@ -142,7 +142,7 @@ export function OverviewView({ data, src = "crm", insights = null, v2 = false, h
       )}
 
       {data.money && data.total && (
-        <div className="card grid grid-cols-2 divide-line sm:divide-x" aria-label="Оба бизнеса: итого">
+        <div className="card grid grid-cols-2 divide-line sm:divide-x" aria-label="Все бизнесы: итого">
           <div className="p-4"><div className="text-xs text-muted">Потрачено, оба бизнеса</div><div className="num mt-1 text-2xl font-bold">{fmtMoney(data.total.spendCents)}</div><div className="text-xs text-muted">цена заявки у каждого бизнеса своя, не складываем</div></div>
           <div className="p-4"><div className="text-xs text-muted">Заявки с рекламы, оба</div><div className="num mt-1 text-2xl font-bold">{data.total.leads}</div></div>
         </div>

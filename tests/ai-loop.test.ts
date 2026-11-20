@@ -222,9 +222,14 @@ describe("autonomy: tiers and limits in one place", () => {
     await loop.setAutonomyLimits({ preset: "careful" });
     expect((await loop.getAutonomyLimits()).preset).toBe("careful");
     expect(loop.mergeLimits({ preset: "wild", messages: { fromHour: 99 } })).toMatchObject({ preset: "normal", messages: { fromHour: 23 } });
+    // «Осторожно»: автосообщения клиентам без «Да» не уходят даже днём (находка 3 проверки W2; раньше тест закреплял ошибку)
+    expect(await loop.checkAutonomy("message", { now: fromZonedTime("2026-11-20T10:00:00", "Europe/Riga") })).toMatchObject({ ok: false, code: "preset" });
+    await loop.setAutonomyLimits({ preset: "normal" });
     expect(await loop.checkAutonomy("message", { now: fromZonedTime("2026-11-20T21:30:00", "Europe/Riga") })).toMatchObject({ ok: false });
     expect(await loop.checkAutonomy("message", { now: fromZonedTime("2026-11-20T10:00:00", "Europe/Riga") })).toMatchObject({ ok: true });
     expect(await loop.checkAutonomy("money", {})).toMatchObject({ ok: false });
+    expect(await loop.checkAutonomy("ads", { now: FRI })).toMatchObject({ ok: false, reason: expect.stringMatching(/Обычно.*реклама только через/) });
+    await loop.setAutonomyLimits({ preset: "bold" });
     expect(await loop.checkAutonomy("ads", { now: FRI })).toMatchObject({ ok: false, reason: expect.stringMatching(/месячный потолок/) });
   });
 });

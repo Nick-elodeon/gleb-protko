@@ -119,7 +119,8 @@ export async function deliverScheduledTask(taskId: string, business: Business, n
   const unqueue = () => db().update(schema.tasks).set({ sendAfter: null, updatedAt: now }).where(eq(schema.tasks.id, taskId));
   const stop = (await import("../ai/loop/autonomy")).checkAutonomy;
   const st = await stop("message", { business, now: new Date(Math.max(now.getTime(), task.sendAfter.getTime())) });
-  if (!st.ok && /Стоп/.test(st.reason)) { await unqueue(); return { sent: false, reason: st.reason }; }
+  // «Стоп всё» или режим «Осторожно», включённые, пока сообщение ждало: не уходит, задача остаётся в «Отправить вручную».
+  if (!st.ok && (st.code === "stop" || st.code === "preset")) { await unqueue(); return { sent: false, reason: st.reason }; }
   const pre = await sendGates(task, business);
   if (!pre.ok) { await unqueue(); return { sent: false, reason: pre.result.reason }; }
   const { preferredConversation, ensureConversation, sendMessage } = await import("../crm/service");

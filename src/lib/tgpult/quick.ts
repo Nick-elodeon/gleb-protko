@@ -57,7 +57,7 @@ export async function handleTaskUndo(q: TgCallback, chatId: string, user: User, 
   const [t] = await db().select().from(schema.tasks).where(eq(schema.tasks.id, taskId));
   if (!t) return void await answer(q.id, "Задача уже удалена");
   if (!can(session, "entity.write", { type: "task", business: t.business, ownerIds: { assigneeId: t.assigneeId, createdBy: t.createdBy } })) {
-    return void await answer(q.id, "Нет доступа к этой задаче");
+    return void await answer(q.id, "Нет доступа к этой задаче. Откройте панель или попросите владельца.");
   }
   if (t.createdBy !== user.id && session.role !== "owner") return void await answer(q.id, "Отменить может только автор");
   if (t.status === "cancelled") { await clearKeyboard(chatId, q.message?.message_id); return void await answer(q.id, "Уже отменена"); }

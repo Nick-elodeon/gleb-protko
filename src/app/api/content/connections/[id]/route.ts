@@ -26,8 +26,8 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   if (!row) throw new HttpError(404, "Аккаунт не найден.");
   assertCan(s, "content.connect", { business: row.business }, "Подключения соцсетей меняет владелец.");
   try {
-    if (a.action === "bind") { await requireStepUp(s, { code: a.stepUpCode }); return json({ ok: true, connection: toView(await bindCandidate(id, a.business, userActor(s.userId))) }); }
-    if (a.action === "revoke") { await requireStepUp(s, { code: a.stepUpCode }); return json({ ok: true, connection: toView(await revokeConnection(id, userActor(s.userId))) }); }
+    if (a.action === "bind") { await requireStepUp(s, { code: a.stepUpCode, require2fa: false }); return json({ ok: true, connection: toView(await bindCandidate(id, a.business, userActor(s.userId))) }); }
+    if (a.action === "revoke") { await requireStepUp(s, { code: a.stepUpCode, require2fa: false }); return json({ ok: true, connection: toView(await revokeConnection(id, userActor(s.userId))) }); }
     if (a.action === "check") return json({ ok: true, connection: await checkHealth(id, userActor(s.userId)) });
     const ok = await refreshConnection(id, userActor(s.userId));
     return json({ ok, message: ok ? "Токен обновлён" : "Этот токен не обновляется или сеть отказала: при необходимости подключите аккаунт заново.", connection: toView((await getConnection(id))!) });

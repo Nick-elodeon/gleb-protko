@@ -31,7 +31,9 @@ export type BatchResult = { approved: number; skipped: number; batchKey?: string
 export type ApprovalsPort = {
   get(id: string): Promise<ApprovalView | null>;
   /** `decideApproval(tx, id, decision, actor, comment)` in a transaction; audit and `decided_via='telegram'` are written by the service. Returns a short answer. */
-  decide(session: Session, id: string, decision: "approve" | "reject", opts: { via: "telegram"; comment?: string | null }): Promise<string>;
+  decide(session: Session, id: string, decision: "approve" | "reject", opts: { via: "telegram"; comment?: string | null; editedPayload?: Record<string, unknown> }): Promise<string>;
+  /** The live `post.publish` approval of a post (created when missing), so the old post buttons go through the same decision path. */
+  forPost?(postId: string): Promise<string | null>;
   /** Green (low-risk, ≥10 min old) approvals the user may decide. */
   listGreen(session: Session): Promise<ApprovalView[]>;
   batchApprove(session: Session, ids: string[], opts: { via: "telegram" }): Promise<BatchResult>;

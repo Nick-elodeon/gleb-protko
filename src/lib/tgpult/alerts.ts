@@ -44,7 +44,7 @@ export async function handleManualTakeover(q: TgCallback, chatId: string, user: 
   let label = row0.title;
   if (row0.entityType && row0.entityId && isEntityType(row0.entityType)) {
     const ent = await loadEntity(row0.entityType, row0.entityId);
-    if (ent && !canOnEntity(session, "entity.read", row0.entityType, ent)) return void await answer(q.id, "Нет доступа к этому объекту");
+    if (ent && !canOnEntity(session, "entity.read", row0.entityType, ent)) return void await answer(q.id, "Нет доступа к этому объекту. Откройте панель или попросите владельца.");
     const ref = ent ? await entityRef(row0.entityType, row0.entityId) : null;
     if (ref) { path = ref.href; label = `${ref.label}: ${ref.title}`; }
   }

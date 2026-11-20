@@ -120,7 +120,7 @@ describe("quick add from the chat (T4)", () => {
     await say(ANNA, "Анне: проверить склад завтра");
     const id = buttons(lastSent(String(ANNA)))[0].callback_data!.split(":")[1];
     await press(IVAN, `tq:${id}:undo`);
-    expect(lastAnswer()).toBe("Нет доступа к этой задаче");
+    expect(lastAnswer()).toBe("Нет доступа к этой задаче. Откройте панель или попросите владельца.");
     expect((await D().select().from(S().tasks).where(eq(S().tasks.id, id)))[0].status).toBe("todo");
   });
 
@@ -206,7 +206,7 @@ describe("photo / document → «К чему?» → attachment (T6)", () => {
     const foreign = await mkTask("Чужая задача", anna, anna);
     await msg(IVAN, { photo: [{ file_id: "p2", file_size: 100 }] });
     await press(IVAN, `tf:k:${foreign.id}`);
-    expect(lastAnswer()).toBe("Нет доступа к этому объекту");
+    expect(lastAnswer()).toBe("Нет доступа к этому объекту. Откройте панель или попросите владельца.");
     expect(await D().select().from(S().attachments).where(eq(S().attachments.entityId, foreign.id))).toHaveLength(0);
     await press(IVAN, "tf:x");
   });
@@ -323,7 +323,7 @@ describe("approvals in Telegram (T3 in the chat; client texts and money only «�
   it("an unlinked chat and a missing service get an honest answer", async () => {
     mk("p4");
     await press(7777, "appr:p4:ok");
-    expect(lastAnswer()).toBe("Привяжите Telegram в Профиле");
+    expect(lastAnswer()).toBe("Привяжите Telegram: Настройки → Профиль → «Привязать Telegram»");
     ports.setApprovalsPort(null);
     await press(OWNER, "appr:p4:ok");
     expect(lastAnswer()).toBe("Решения пока не подключены");

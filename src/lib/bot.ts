@@ -8,7 +8,7 @@ import { intakeMedia, intakeText, hasPoolMedia, MATERIAL_TAG } from "./pool/tg-i
 import { setBatchAnswers, type BatchPeople } from "./pool/collections";
 import { transcribe } from "./stt";
 import { integrationStatus } from "./env";
-import { createPost, approvePost, rejectPost, logEvent, FORMAT_LABEL, getPost, isLocked } from "./posts";
+import { createPost, logEvent, FORMAT_LABEL, getPost, isLocked } from "./posts";
 import { runAssistant, userForChat } from "./assistant";
 import { weeklyReport } from "./reports";
 import { formatInTimeZone } from "date-fns-tz";
@@ -19,7 +19,7 @@ import { safeMessage } from "./content/publish/redact";
 import { runNotificationAction, type NotificationAction } from "./decisions/actions";
 import * as pult from "./tgpult";
 import "./tgpult/wiring";
-import { say as pultSay } from "./tgpult/io";
+import { say as pultSay, row as pultRow, urlButton as pultUrl } from "./tgpult/io";
 import { download as pultDownload } from "./tgpult/io";
 import { MAX_BOT_DOWNLOAD, type TgUpdate } from "./tgpult/types";
 
@@ -46,11 +46,12 @@ export function formatKeyboard(withAttach = false): tgm.Keyboard {
 
 const helpText = () => [
   "<b>Gleb Protko: контент</b>",
-  "• Пришли фото/видео (можно альбомом) и, по желанию, подпись — о чём контент. Потом выбери формат.",
-  "• Голосовое без материалов — команда «Джарвису»: «сколько записей на этой неделе?», «сделай сторис из последних 3 фото про утренний лёд».",
-  "• Фото лучше слать «как файл» (исходное качество, HEIC с iPhone тоже). Альбом = одна съёмка; подпись станет заметкой.",
+  "• Пришлите фото или видео (можно альбомом) и, по желанию, подпись: о чём контент. Дальше всё в панели: Контент → Пул.",
+  "• Голосовое без материалов — просьба помощнику: «сколько записей на этой неделе?», «сделай сторис из последних 3 фото про утренний лёд».",
+  "• Фото лучше присылать «как файл»: качество останется исходным. Альбом считается одной съёмкой, подпись станет заметкой.",
   tgm.localApi() ? "• Видео до 2 ГБ принимаю прямо здесь." : "• Видео до 20 МБ (больше — после подключения своего Bot API сервера): /upload",
   "• Пересланное сохраняю в материалы с пометкой «права не подтверждены». Текст в материалы: «#материал …».",
+  "• /stop — остановить всё сразу: ИИ, сообщения клиентам, рекламу и автопилот. Снять стоп можно только в панели, с кодом.",
   "• /plan — что запланировано, /report — отчёт за неделю, /stats — цифры за 7 дней.",
   "• Задача одной строкой, текстом или голосом: «Анне: позвонить Иванову завтра до 12».",
   "• «Отпуск с 20 по 27, Анна до 100 €» — черновик паузы и делегата.",
@@ -58,7 +59,14 @@ const helpText = () => [
 
 // ------------------------------------------------------------------ personal bot (wave 1C): link, notifications, replies
 
-export const LINK_HINT = "Привяжите аккаунт: в панели откройте Настройки → Профиль → «Привязать Telegram» и нажмите ссылку или пришлите сюда /start КОД.";
+export const LINK_HINT = "Чтобы привязать аккаунт, откройте в панели Настройки → Профиль → «Привязать Telegram». Нажмите ссылку оттуда или пришлите сюда код из панели.";
+/** Reply to a bare /start from a chat that is not linked yet: what to do, with a button to the settings. */
+export const START_HINT = "Привет! Чтобы подключить уведомления, пришлите сюда код из панели (Настройки → Профиль → «Привязать Telegram») или нажмите «Открыть настройки».";
+/** Reply when something went wrong with a button: what to do next. */
+export const FAIL_TEXT = "Не получилось. Попробуйте ещё раз или откройте панель.";
+/** Reply when a button is not for this person. */
+export const NO_ACCESS_TEXT = "Эта кнопка вам недоступна. Откройте панель или попросите владельца открыть доступ.";
+const BARE_CODE = /^[A-Za-z0-9]{6,12}$/;
 const STAFF_HELP = [
   "<b>Gleb Protko</b>",
   "Сюда приходят ваши назначения, упоминания и задачи на проверку.",
@@ -67,9 +75,11 @@ const STAFF_HELP = [
   "• Задача одной строкой, текстом или голосом: «Позвонить Иванову завтра до 12». Фото или файл — выберите, к чему прикрепить.",
 ].join("\n");
 
-async function say(chatId: string, html: string) {
+const tgAnswer = (id: string, text?: string) => telegramTransport()?.answer(id, text) ?? Promise.resolve();
+
+async function say(chatId: string, html: string, keyboard?: tgm.Keyboard) {
   const t = telegramTransport();
-  if (t) await t.send(chatId, html).catch((e) => console.error("[bot]", (e as Error).message));
+  if (t) await t.send(chatId, html, keyboard).catch((e) => console.error("[bot]", (e as Error).message));
 }
 
 /** Active user linked to this chat (null for strangers and deactivated users). */
@@ -81,8 +91,8 @@ async function linkedUser(chatId: string) {
 /** `/start <code>` from Profile. */
 async function linkChat(chatId: string, code: string) {
   const r = await consumeLinkCode(code, chatId);
-  if (r.status === "ok") return say(chatId, `Готово, ${tgm.escapeHtml(r.name || "коллега")}: Telegram привязан ✅\n${STAFF_HELP}`);
-  if (r.status === "expired") return say(chatId, "Код истёк (он действует 10 минут). Получите новый в Профиле: «Привязать Telegram».");
+  if (r.status === "ok") return say(chatId, `Готово, ${tgm.escapeHtml(r.name || "коллега")}: Telegram привязан ✅\n${STAFF_HELP}`, pult.menuKeyboard());
+  if (r.status === "expired") return say(chatId, "Код истёк (он действует 10 минут). Получите новый в панели: Настройки → Профиль → «Привязать Telegram».");
   return say(chatId, `Код не найден или уже использован. ${LINK_HINT}`);
 }
 
@@ -99,7 +109,7 @@ async function handleNotificationCallback(q: NonNullable<TgUpdate["callback_quer
   const answer = (text?: string) => t?.answer(q.id, text).catch(() => undefined);
   // Critic P0-4: the user is the presser (`from.id`), checked against the private chat in handleCallback.
   const user = chatId && q.from && pult.pressedByChatOwner(q) ? await linkedUser(String(q.from.id)) : null;
-  if (!user) return void await answer("Привяжите Telegram в Профиле");
+  if (!user) return void await answer("Привяжите Telegram: Настройки → Профиль → «Привязать Telegram»");
   if (action.startsWith("mk_") || MKT_BUTTONS.includes(action)) {
     // M1-10: buttons under marketing notifications. The presser is already checked above (`pressedByChatOwner`: private chat, Telegram `from.id`).
     const mk = await import("./marketing/notify/send");
@@ -158,10 +168,19 @@ export async function handleUpdate(u: TgUpdate) {
     if (code && !privateChat) return void await say(chatId, "Привязка работает только в личном чате с ботом: откройте бота и пришлите /start КОД там.");
     if (code) return void await linkChat(chatId, code);
     if (linked && !tgm.allowedChat(chatId) && linked.role !== "owner" && linked.job !== "smm") return void await say(chatId, STAFF_HELP);
-    if (!linked && !tgm.allowedChat(chatId)) return void await say(chatId, `Привет! ${LINK_HINT}\nВаш chat id: <code>${chatId}</code>`);
-    await tgm.sendText(chatId, helpText());
+    if (!linked && !tgm.allowedChat(chatId)) return void await pultSay(chatId, `${START_HINT}\nНомер этого чата: <code>${chatId}</code>`, [pultRow(pultUrl("Открыть настройки", "/settings/profile"))]);
+    await pultSay(chatId, helpText(), pult.menuKeyboard());
     return;
   }
+  // A bare code (without /start) from a chat that is not linked links it too: Telegram sometimes loses the /start payload.
+  if (!linked && privateChat && m.text && BARE_CODE.test(m.text.trim())) {
+    if (!tgm.allowedChat(chatId)) return void await linkChat(chatId, m.text.trim());
+    // the owner's allow-listed chat: an ordinary word must not be answered as a wrong code
+    const r = await consumeLinkCode(m.text.trim(), chatId);
+    if (r.status === "ok") return void await say(chatId, `Готово, ${tgm.escapeHtml(r.name || "коллега")}: Telegram привязан ✅\n${STAFF_HELP}`, pult.menuKeyboard());
+  }
+  if (linked && (m.text ?? "").trim().split(/[\s@]/)[0] === "/stop") return void await pult.handleStopCommand(chatId, linked, "telegram");
+  if (linked && (m.text ?? "").trim() === "/menu") return void await pultSay(chatId, "Меню:", pult.menuKeyboard());
   // A chat without a link gets only the hint (on /start, above); other messages from strangers are ignored silently.
   // TELEGRAM_ALLOWED_CHAT_IDS stays the owner's fallback.
   if (!linked && !tgm.allowedChat(chatId)) return;
@@ -291,7 +310,7 @@ export async function handleUpdate(u: TgUpdate) {
   if (linked && psession && !text.startsWith("/") && await pult.handleQuickText({ chatId, user: linked, session: psession, text, via: viaVoice ? "voice" : "text" })) return;
 
   // ---- otherwise: Jarvis
-  if (!(await aiReady())) return void await tgm.sendText(chatId, "AI не подключён: добавьте ключ в «Автопилот» → «ИИ и бюджет».");
+  if (!(await aiReady())) return void await tgm.sendText(chatId, "ИИ пока не подключён. Владелец может добавить ключ: Автопилот → ИИ и бюджет.");
   const answer = await runAssistant(text, { chatId, userId: user?.id });
   await tgm.sendText(chatId, tgm.escapeHtml(answer));
 }
@@ -312,59 +331,51 @@ async function handleCallback(q: NonNullable<TgUpdate["callback_query"]>) {
     if (await pult.handlePultCallback(q, chatId, q.from ? await linkedUser(String(q.from.id)) : null)) return;
   }
   if (action === "pb" && chatId) return handlePoolCallback(q, chatId, a1, a2);
-  if (!chatId || !tgm.allowedChat(chatId)) return void await tgm.answerCallback(q.id, "Нет доступа");
+  if ((action === "pub" || action === "slot" || action === "rej") && chatId && a1) {
+    // One decision path (approval.decide: rights, audit, checks); there is no direct publishing from a button.
+    const u = q.from && pult.pressedByChatOwner(q) ? await linkedUser(String(q.from.id)) : null;
+    if (!u) return void await tgAnswer(q.id, "Привяжите Telegram: Настройки → Профиль → «Привязать Telegram»");
+    return void await pult.handlePostButton(q, chatId, await sessionFromUser(u), action, a1);
+  }
+
+  if (!chatId || !tgm.allowedChat(chatId)) return void await tgAnswer(q.id, NO_ACCESS_TEXT);
   const user = await userForChat(chatId);
   const actor = user?.name || "telegram";
 
   try {
     if (action === "clear") {
       await saveSession(chatId, { pendingAssetIds: [], pendingBrief: "", lastMediaGroupId: null });
-      await tgm.answerCallback(q.id, "Сбросил");
+      await tgAnswer(q.id, "Сбросил");
       return;
     }
     if (action === "fmt") {
       const s = await session(chatId);
       const format = a1 as "story" | "post" | "carousel" | "reel";
-      if (!s.pendingAssetIds.length && format === "reel") return void await tgm.answerCallback(q.id, "Для Reels пришли видео");
+      if (!s.pendingAssetIds.length && format === "reel") return void await tgAnswer(q.id, "Для Reels пришли видео");
       const post = await createPost({ format, language: a2 as "lv" | "ru", brief: s.pendingBrief, assetIds: s.pendingAssetIds, userId: user?.id, telegramChatId: chatId });
       await saveSession(chatId, { pendingAssetIds: [], pendingBrief: "", lastMediaGroupId: null });
-      await tgm.answerCallback(q.id, "Генерирую…");
+      await tgAnswer(q.id, "Генерирую…");
       await tgm.sendText(chatId, `⏳ ${FORMAT_LABEL[post.format]} в работе. ${format === "reel" ? "Монтаж видео займёт 1–3 минуты." : "Превью будет через ~30 секунд."}`);
       return;
     }
     const postId = a1;
-    if (!postId) return void await tgm.answerCallback(q.id);
-    if (action === "pub" || action === "slot") {
-      const r = await approvePost(postId, action === "pub" ? "now" : "slot", actor);
-      await tgm.answerCallback(q.id, r.future ? "Запланировано" : "Публикую");
-      if (q.message) await tgm.editKeyboard(chatId, q.message.message_id, null).catch(() => undefined);
-      await tgm.sendText(chatId, r.future
-        ? `🕒 Запланировано на ${formatInTimeZone(r.at, env().TZ_BUSINESS, "dd.MM HH:mm")}`
-        : "🚀 Публикую…");
-      return;
-    }
+    if (!postId) return void await tgAnswer(q.id);
     if (action === "edit") {
       await saveSession(chatId, { editingPostId: postId });
-      await tgm.answerCallback(q.id);
+      await tgAnswer(q.id);
       await tgm.sendText(chatId, "Напиши или наговори, что поправить (текст, заголовок, тон, другой шаблон…)");
       return;
     }
     if (action === "regen") {
       const p = await getPost(postId).catch(() => null);
-      if (p && isLocked(p.status)) return void await tgm.answerCallback(q.id, "Пост уже запланирован или опубликован");
+      if (p && isLocked(p.status)) return void await tgAnswer(q.id, "Пост уже запланирован или опубликован");
       await enqueue(Q.generatePost, { postId, instruction: "Сделай другой вариант: другой заход, другой хук, другие шаблоны." });
-      await tgm.answerCallback(q.id, "Делаю другой вариант");
+      await tgAnswer(q.id, "Делаю другой вариант");
       return;
     }
-    if (action === "rej") {
-      await rejectPost(postId, actor);
-      if (q.message) await tgm.editKeyboard(chatId, q.message.message_id, null).catch(() => undefined);
-      await tgm.answerCallback(q.id, "Отклонено");
-      return;
-    }
-    await tgm.answerCallback(q.id);
+    await tgAnswer(q.id);
   } catch (e) {
-    await tgm.answerCallback(q.id, "Ошибка").catch(() => undefined);
+    await tgAnswer(q.id, FAIL_TEXT).catch(() => undefined);
     await tgm.sendText(chatId, `⚠️ ${tgm.escapeHtml(safeMessage(e))}`);
   }
 }
@@ -381,29 +392,29 @@ async function handlePoolCallback(q: NonNullable<TgUpdate["callback_query"]>, ch
   const psession = linked ? await sessionFromUser(linked) : null;
   const { can } = await import("./auth/can");
   const allowed = (psession && can(psession, "pool.write")) || (presser !== null && tgm.allowedChat(presser) && (tgm.allowedChat(chatId) || pult.pressedByChatOwner(q)));
-  if (!allowed || !collectionId || !/^[0-9a-f-]{36}$/iu.test(collectionId)) return void await tgm.answerCallback(q.id, "Нет доступа");
+  if (!allowed || !collectionId || !/^[0-9a-f-]{36}$/iu.test(collectionId)) return void await tgAnswer(q.id, NO_ACCESS_TEXT);
   const [own] = await db().select({ chatId: schema.materialCollections.chatId }).from(schema.materialCollections).where(eq(schema.materialCollections.id, collectionId));
-  if (!own || own.chatId !== chatId) return void await tgm.answerCallback(q.id, "Нет доступа");
+  if (!own || own.chatId !== chatId) return void await tgAnswer(q.id, NO_ACCESS_TEXT);
   const user = linked ?? (presser ? await linkedUser(presser) : null);
   const people: Record<string, BatchPeople> = { p0: "none", p1: "present", pk: "ok" };
   const business: Record<string, "polar" | "homestory" | null> = { bp: "polar", bh: "homestory", bg: null };
   try {
     if (code in business) {
       const b = business[code];
-      if (b && psession && !psession.businesses.includes(b)) return void await tgm.answerCallback(q.id, "Нет доступа к этому бизнесу");
-      if (!b && psession && psession.businesses.length < 2) return void await tgm.answerCallback(q.id, "«Общее» выбирает сотрудник обоих бизнесов");
+      if (b && psession && !psession.businesses.includes(b)) return void await tgAnswer(q.id, "Этот бизнес вам недоступен: попросите владельца открыть доступ");
+      if (!b && psession && psession.businesses.length < 2) return void await tgAnswer(q.id, "«Общее» выбирает сотрудник обоих бизнесов");
       await setBatchAnswers(collectionId, { business: b }, { id: user?.id ?? null });
     }
     else if (code in people) await setBatchAnswers(collectionId, { people: people[code] }, { id: user?.id ?? null });
-    else return void await tgm.answerCallback(q.id);
+    else return void await tgAnswer(q.id);
     const [c] = await db().select().from(schema.materialCollections).where(eq(schema.materialCollections.id, collectionId));
     const { batchKeyboard } = await import("./pool/collections");
     if (q.message && c) {
       await tgm.editKeyboard(chatId, q.message.message_id, batchKeyboard(c.id, { business: c.pendingBusiness, people: c.pendingPeople === "ok" ? "present" : c.pendingPeople, peopleOk: c.peopleOk })).catch(() => undefined);
     }
-    await tgm.answerCallback(q.id, code === "pk" ? "Отмечено: люди согласны (только для постов)" : "Записал");
+    await tgAnswer(q.id, code === "pk" ? "Отмечено: люди согласны (только для постов)" : "Записал");
   } catch (e) {
-    await tgm.answerCallback(q.id, "Ошибка").catch(() => undefined);
+    await tgAnswer(q.id, FAIL_TEXT).catch(() => undefined);
     console.error("[bot:pool]", (e as Error).message);
   }
 }

@@ -21,8 +21,9 @@ import { TodayFeed } from "@/components/today/today-feed";
 export const dynamic = "force-dynamic";
 
 type SP = { tab?: string; kind?: string; task?: string; open?: string };
+import { decisionsRedirect } from "@/lib/decisions/redirect";
 const TABS: DecisionTab[] = ["mine", "mentions", "all", "resolved", "expired"];
-const FEED_KINDS: Record<string, string> = { outbox: "Отправить вручную", review: "Проверить задачу", mention: "Упоминания", assignment: "Назначения", approval: "Апрувы", failure: "Сбои автоматики", ai_step: "Шаг для вас" };
+const FEED_KINDS: Record<string, string> = { outbox: "Отправить вручную", review: "Проверить задачу", mention: "Упоминания", assignment: "Назначения", approval: "Решения", failure: "Сбои автоматики", ai_step: "Шаг для вас" };
 /** A feed kind, or an approval kind such as `post.publish` (the old «Согласование постов» redirects there). */
 const kindLabel = (k: string | undefined): string | null => {
   if (!k) return null;
@@ -43,13 +44,18 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
   if (!session) redirect("/login");
   const tab: DecisionTab = (TABS as string[]).includes(sp.tab ?? "") ? (sp.tab as DecisionTab) : "mine";
   const scope = await getScope();
+  const flagV2 = (await loadFeatureFlags())["ui.owner_v2"] === true;
+  // Фаза B: ссылка с `open` ведёт на главную, где карточка открывается в панели (без лишних запросов к ленте)
+  if (flagV2 && sp.open) { const to = decisionsRedirect(sp, 0); if (to) redirect(to); }
   // `ui.owner_v2`: «Ждут меня» shows the same feed as «Сегодня» (03-spec §4.2). `?open=<id>` still opens the full card (code dialogs live there).
   // TODO(П2): the key is added to FEATURE_DEFAULTS by П2; until then an unknown key is off.
-  const v2 = (await loadFeatureFlags())["ui.owner_v2"] === true && tab === "mine" && !sp.open && !sp.kind;
+  const v2 = flagV2 && tab === "mine" && !sp.open && !sp.kind;
   const filters = { kind: kindLabel(sp.kind) ? sp.kind : undefined, business: scope === "all" ? undefined : scope, hideUnmet: v2 };
   await sweepApprovals().catch(() => undefined); // expire what ran out, carry out batches whose undo window passed
   const [items, counts] = await Promise.all([decisionsFeed(session, tab, filters), decisionsTabCounts(session, { business: filters.business, hideUnmet: v2 })]);
   const now = new Date();
+  // Всё, что решается только здесь (не карточки решений): пока оно есть, страница остаётся; нет — главная лента та же самая
+  if (v2) { const to = decisionsRedirect(sp, items.filter((i) => i.kind !== "approval").length); if (to) redirect(to); }
   const q = (t: DecisionTab) => `?tab=${t}${filters.kind ? `&kind=${filters.kind}` : ""}`;
   const outbox = items.filter((i) => i.kind === "outbox");
   const reviews = items.filter((i) => i.kind === "review");

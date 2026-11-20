@@ -56,7 +56,7 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
       onDone(done);
     } catch (e) { toast.error(e, fail); }
   });
-  /** Deleting client data (5E): the owner confirms with a code when 2FA is on; the 403 {stepUp} answer opens the code dialog and retries. */
+  /** Deleting client data (5E): the owner confirms with a code; the 403 {stepUp} answer opens the code dialog and retries. */
   const approveGuarded = () => run(async () => {
     const edited = a.editable.includes("when") ? { when, ...(a.editable.includes("channels") ? { channels: nets } : {}) } : undefined;
     const post = async () => {
@@ -70,7 +70,7 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
       onDone("approved");
     } catch (e) { toast.error(e, "Не удалось утвердить"); }
   });
-  // Marketing money actions (ads.* / mkt.*): 2FA required; a user without 2FA gets the «включите 2FA в настройках» message (403), not a bare failure.
+  // Marketing money actions (ads.* / mkt.*): step-up on the site.
   const approve = a.kind.startsWith("data.") || kindNeeds2fa(a.kind) || a.kind === "month.close" ? approveGuarded : () => call("decide", { decision: "approve", editedPayload: a.editable.includes("when") ? { when, ...(a.editable.includes("channels") ? { channels: nets } : {}) } : undefined }, "approved", "Не удалось утвердить");
   const reject = () => call("decide", { decision: "reject", reason: reason.trim() || undefined }, "rejected", "Не удалось отклонить");
 
@@ -86,7 +86,7 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
         {a.business && <BizChip biz={a.business} />}
         {left && <span className={clsx("ml-auto text-sm", left === "срок вышел" ? "text-bad-text" : "text-muted")} suppressHydrationWarning>⏱ {left}</span>}
       </header>
-      <h3 className="mt-2 text-[17px] font-semibold leading-snug">{a.title}</h3>
+      <h3 className="mt-2 text-body font-semibold leading-snug">{a.title}</h3>
       {a.requestedByName && <p className="text-sm text-muted">Запросил(а): {a.requestedByName}</p>}
 
       {a.stale && pending && (
@@ -97,8 +97,8 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
       )}
 
       <section className="mt-3" aria-label="Что произойдёт">
-        <h4 className="text-label font-semibold uppercase tracking-wide text-muted">Что произойдёт</h4>
-        <p className="mt-1 text-[15px]">{a.summary || a.title}</p>
+        <h4 className="text-label font-semibold text-muted">Что произойдёт</h4>
+        <p className="mt-1 text-body">{a.summary || a.title}</p>
         {imageKey && <img src={`/api/files/${imageKey}`} alt="" className="mt-2 max-h-56 rounded-lg border border-line object-cover" />}
         {text && (
           <div className="mt-2 rounded-lg bg-stone px-3 py-2 text-sm">
@@ -122,8 +122,8 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
       </section>
 
       {a.checks.length > 0 && (
-        <section className="mt-3" aria-label="Проверки">
-          <h4 className="text-label font-semibold uppercase tracking-wide text-muted">Проверки</h4>
+        <section className="mt-3" aria-label="Что проверено">
+          <h4 className="text-label font-semibold text-muted">Что проверено</h4>
           <ul className="mt-1 space-y-0.5 text-sm">
             {a.checks.map((c, i) => <li key={i} className={clsx("flex gap-2", !c.ok && "font-medium text-bad-text")}><span aria-hidden>{c.ok ? "✔" : "✘"}</span><span className="sr-only">{c.ok ? "пройдена:" : "не пройдена:"}</span>{c.label}</li>)}
           </ul>
@@ -171,7 +171,7 @@ export function ApprovalCard({ a, onDone, big, owner, hideActions }: CardProps) 
             <button type="button" className="btn-ghost min-h-[44px]" disabled={busy} onClick={() => call("cancel", {}, "cancelled", "Не удалось отозвать")}>Отозвать запрос</button>
           </div>
         ) : !a.canDecide && !a.stale ? (
-          <p className="mt-4 text-sm text-muted">У вас нет права утвердить это (сумма выше лимита или нет права утверждения). Можно передать тому, кто вправе.</p>
+          <p className="mt-4 text-sm text-muted">У вас нет права утвердить это (сумма выше вашего лимита). Можно передать тому, кто вправе.</p>
         ) : (
           <>
             {rejecting && (

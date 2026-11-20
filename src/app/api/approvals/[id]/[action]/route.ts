@@ -23,6 +23,7 @@ const Decide = z.object({
 /** Kinds that need the owner, the web and a fresh step-up to be APPROVED (a rejection needs nothing). */
 const STEP_UP_KINDS = new Set(["data.delete", "data.retention"]);
 const Snooze = z.object({ preset: z.enum(["tomorrow", "monday"]).optional(), until: z.string().datetime({ offset: true }).optional() }).refine((v) => v.preset || v.until, "Выберите, до когда отложить");
+const Revise = z.object({ comment: z.string().trim().min(2, "Напишите, что поменять").max(2000) });
 const Handover = z.object({ userId: z.string().uuid() });
 
 async function viewOf(s: Awaited<ReturnType<typeof requireSession>>, id: string) {
@@ -30,7 +31,7 @@ async function viewOf(s: Awaited<ReturnType<typeof requireSession>>, id: string)
   return a ? (await approvalViews(s, [a]))[0] : null;
 }
 
-/** POST /api/approvals/:id/(decide|snooze|handover|redo|retry|cancel) */
+/** POST /api/approvals/:id/(decide|snooze|handover|redo|retry|cancel|revise) */
 export const POST = route(async (req: Request, { params }: Ctx) => {
   const s = await requireSession("viewer");
   const p = await params;
@@ -90,6 +91,19 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     case "cancel": {
       await withTx((tx) => cancelApproval(tx, id, actor));
       return json({ ok: true, message: "Запрос отозван" });
+    }
+    case "revise": {
+      // «Комментарий» → версия 2 карточки (ИИ переделывает текст). Виды без правки текста: ok=false, code not_supported (кнопка закрывает как «Нет · нужна правка»).
+      const b = await parseBody(req, Revise);
+      const { reviseApproval } = await import("@/lib/approvals/revise");
+      const r = await reviseApproval(s, id, b.comment);
+      return json(r);
+    }
+    case "level": {
+      // ⋯ «Решать такое без меня»: карточка `rule.level_change` для функции этого предложения (решает только тот, кто вправе менять уровни)
+      if (s.role !== "owner") throw new HttpError(403, "Это решает владелец.");
+      const { requestLevelChangeNow } = await import("@/lib/decisions/level-change");
+      return json(await requestLevelChangeNow(id));
     }
     case "candidates": {
       const [a] = await db().select().from(schema.approvals).where(eq(schema.approvals.id, id));

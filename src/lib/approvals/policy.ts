@@ -97,7 +97,7 @@ export function canDecide(policy: ApprovalPolicy, s: Session, a: Pick<Approval, 
   if (a.kind === "data.delete" || a.kind === "data.retention") return can(s, "data.manage") && (!a.requestedBy || a.requestedBy !== s.userId);
   // Wave 6B: closing a month is decided by the owner only (`finance.close`); the request is made by the owner too, so there is no author rule here.
   if (a.kind === "month.close") return can(s, "finance.close");
-  // M4-8 (D-55): releasing the emergency stop is the owner's (2FA on the site) or the delegate's — never a manager's approve limit.
+  // M4-8 (D-55): releasing the emergency stop is the owner's or the delegate's — never a manager's approve limit.
   if (a.kind === "ads.emergency_stop") return (s.role === "owner" && (!a.requestedBy || a.requestedBy !== s.userId)) || delegateAllows(policy, s, a, now);
   // Critic P0-2: a marketing approval without a business (shared budget / shared set / account level) — owner only.
   if (a.business == null && isMarketingKind(a.kind) && s.role !== "owner") return false;

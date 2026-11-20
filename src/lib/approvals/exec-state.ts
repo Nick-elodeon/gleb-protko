@@ -28,6 +28,11 @@ export type ExecInput = {
   manual?: { text?: string; done?: boolean } | null;
   /** Есть откат (новое действие). */
   canRollback?: boolean;
+  /**
+   * Предложение ИИ за этой карточкой (`ai_proposals`, по `approval_id`): его статус точнее строки решения, когда исполнитель
+   * ведёт запись сам (окно отмены уровня 4, откат, ручной шаг). `shadow` владельцу не показывается.
+   */
+  proposal?: { status: string; undoUntil: Date | null; executedAt: Date | null; error: string | null; at?: Date | null } | null;
 };
 
 export type ExecView = {
@@ -55,6 +60,8 @@ export const countdown = (until: Date, now: Date): string => {
 /** `null` — решение ещё ждёт ответа (состояния выполнения нет). */
 export function execState(a: ExecInput, now: Date = new Date()): ExecView | null {
   const at = a.decidedAt;
+  const pr = a.proposal ?? null;
+  if (pr?.status === "shadow") return null; // тень: Глеб её не видит (03-spec §7.4)
   switch (a.status) {
     case "pending":
       return a.stale ? { state: "stale", text: "Устарело: объект изменили после предложения. ИИ подготовит заново", at: null } : null;
@@ -68,15 +75,29 @@ export function execState(a: ExecInput, now: Date = new Date()): ExecView | null
       return { state: "cancelled", text: `Отменено${at ? ` в ${hm(at)}` : ""} — ничего не сделано`, at };
     case "approved": break;
   }
-  if (a.execError && !a.executedAt) return { state: "failed", text: `Не удалось: ${a.execError.slice(0, 160)}. Ничего не выполнено`, at };
-  if (!a.executedAt) {
+  if (pr) {
+    const when = pr.at ?? at;
+    if (pr.status === "failed") return { state: "failed", text: `Не удалось: ${(pr.error ?? a.execError ?? "исполнитель вернул ошибку").slice(0, 160)}. Ничего не выполнено`, at };
+    if (pr.status === "reverted") return { state: "cancelled", text: `Было сделано и откачено${when ? ` в ${hm(when)}` : ""}`, at: when };
+    if (pr.status === "cancelled") return { state: "cancelled", text: `Отменено${when ? ` в ${hm(when)}` : ""} — ничего не сделано`, at: when };
+    if (pr.status === "needs_manual") return { state: "needs_manual", text: a.manual?.text ?? manualText(a.kind), at };
+    if (pr.status === "executing") {
+      if (pr.undoUntil && pr.undoUntil > now) return { state: "undo_window", text: `Выполнится через ${countdown(pr.undoUntil, now)}`, at: pr.undoUntil };
+      return { state: "scheduled", text: "В очереди: выполнится в ближайшую минуту", at };
+    }
+  }
+  const proposalDone = pr?.status === "done";
+  const executedAt = a.executedAt ?? (proposalDone ? pr!.executedAt ?? at : null);
+  const execError = proposalDone ? null : a.execError;
+  if (execError && !executedAt) return { state: "failed", text: `Не удалось: ${execError.slice(0, 160)}. Ничего не выполнено`, at };
+  if (!executedAt) {
     if (a.undoUntil && a.undoUntil > now) return { state: "undo_window", text: `Выполнится через ${countdown(a.undoUntil, now)}`, at: a.undoUntil };
     if (a.scheduledAt && a.scheduledAt > now) return { state: "scheduled", text: `Запланировано на ${dayHm(a.scheduledAt, now)} · отменить можно до ${hm(minus1(a.scheduledAt))}`, at: a.scheduledAt };
     return { state: "scheduled", text: "В очереди: выполнится в ближайшую минуту", at };
   }
   if (a.scheduledAt && a.scheduledAt > now) return { state: "scheduled", text: `Запланировано на ${dayHm(a.scheduledAt, now)} · отменить можно до ${hm(minus1(a.scheduledAt))}`, at: a.scheduledAt };
   if (a.manual && !a.manual.done) return { state: "needs_manual", text: a.manual.text ?? "Записано. Нужен ваш шаг", at };
-  const when = a.manual?.done || !a.scheduledAt ? a.executedAt : a.scheduledAt;
+  const when = a.manual?.done || !a.scheduledAt ? executedAt : a.scheduledAt;
   if (!a.reversible) return { state: "done_irreversible", text: `${a.kind === "post.publish" ? "Опубликовано" : "Сделано"} ${hm(when)} · вернуть нельзя`, at: when };
   return { state: "done", text: `Сделано ${hm(when)}`, at: when };
 }

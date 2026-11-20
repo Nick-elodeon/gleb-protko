@@ -27,6 +27,10 @@ export type VerbCtx = {
   name?: string;
   /** Сколько постов в плане. */
   count?: number;
+  /** `lab.decision`: что решено по пробе (`scale` | `iterate` | `kill`). */
+  decision?: string;
+  /** Реклама «Сделайте сами»: в каком кабинете (Google Ads, иначе Ads Manager). */
+  cabinet?: "google" | "meta";
 };
 
 export type Verbs = {
@@ -90,8 +94,12 @@ export function verbsFor(kind: string, c: VerbCtx = {}): Verbs {
       };
     case "quote.draft":
       return { type: "yesno", yes: "Создать черновик КП", effect: "В заказе появится черновик КП.", undo: "Клиенту ничего не уйдёт: КП вы отправите сами." };
-    case "lab.decision":
-      return { type: "yesno", yes: c.name ? `Оставить «${c.name}» везде` : "Оставить везде", effect: "Подход станет основным.", undo: "Вернуть можно в разделе «ИИ»." };
+    case "lab.decision": {
+      const n = c.name ? ` «${c.name}»` : "";
+      if (c.decision === "kill") return { type: "yesno", yes: `Убрать${n}`, effect: "Подход уйдёт из плана и больше не будет предлагаться.", undo: "Вернуть можно в разделе «Что попробовать»." };
+      if (c.decision === "iterate") return { type: "yesno", yes: `Доработать${n}`, effect: "Подход вернётся в работу: ИИ предложит новую пробу.", undo: "Вернуть можно в разделе «Что попробовать»." };
+      return { type: "yesno", yes: c.name ? `Оставить «${c.name}» везде` : "Оставить везде", effect: "Подход станет основным.", undo: "Вернуть можно в разделе «Что попробовать»." };
+    }
     case "rule.level_change":
       return { type: "yesno", yes: c.name ? `Разрешить ИИ «${c.name}» без вашего Да` : "Разрешить ИИ без вашего Да", effect: "ИИ начнёт делать это сам.", undo: "Вернуть «спрашивать» можно в любой момент." };
     case "month.close":
@@ -103,10 +111,13 @@ export function verbsFor(kind: string, c: VerbCtx = {}): Verbs {
   }
   if (/^ads\./.test(kind) && !KIND_TEXT[kind]) {
     const what = c.name ? `«${c.name}»` : "объект";
+    const where = c.cabinet === "google" ? "Google Ads" : "Ads Manager";
     if (!c.adsWrite) {
+      const pause = kind === "ads.pause";
       return {
-        type: "manual", yes: `Сделайте в Ads Manager: ${what}`, manualPrimary: "Открыть Ads Manager",
-        effect: "В кабинет не отправится: у панели только право чтения Meta.", undo: "Сделайте в Ads Manager и нажмите «Сделано».",
+        type: "manual", yes: pause ? `Поставьте на паузу ${what} в ${where}` : `Сделайте в ${where}: ${what}`, manualPrimary: `Открыть ${where}`,
+        effect: c.cabinet === "google" ? "В кабинет не отправится: у панели нет права менять Google Ads." : "В кабинет не отправится: у панели только право чтения Meta.",
+        undo: `Сделайте в ${where} и нажмите «Сделано».`,
         more: "Чтобы панель меняла рекламу сама, нужно право ads_management. Его подключает исполнитель.",
       };
     }

@@ -31,7 +31,7 @@ export function setupRows(f: {
   return [
     { key: "ai", title: "ИИ подключён", gives: "предложения «Да/Нет» вместо цифр", status: f.ai ? "done" : "todo", ...(f.ai ? {} : { action: { label: "Подключить", href: "/autopilot/ai" } }) },
     { key: "telegram", title: "Telegram привязан", gives: "решения и фото с телефона", status: f.telegram ? "done" : "todo", ...(f.telegram ? {} : { action: { label: "Привязать", href: "/settings#telegram" } }) },
-    { key: "twofa", title: "Вход с кодом (2FA)", gives: "защита денег и анкет", status: f.twofa ? "done" : "todo", ...(f.twofa ? {} : { action: { label: "Включить: 2 минуты", href: "/settings#security" } }) },
+    { key: "twofa", title: "Вход с кодом (2FA)", gives: "защита денег и анкет", status: f.twofa ? "done" : "todo", ...(f.twofa ? {} : { action: { label: "Включить: 2 минуты", href: "/settings#twofa" } }) },
     { key: "instagram", title: "Instagram: публикация", gives: "посты выходят сами", status: f.instagram ? "done" : "todo", ...(f.instagram ? {} : { action: { label: "Подключить", href: SETTINGS } }) },
     {
       key: "meta", title: "Реклама Meta", gives: "расход и заявки каждый день",

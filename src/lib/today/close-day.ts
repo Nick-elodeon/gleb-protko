@@ -21,6 +21,7 @@ import { arriveTx, type ArriveResult } from "./arrive";
 import { HealthBlockError, HEALTH_BLOCKED } from "../health/guard";
 import { fmtMoney, toCents } from "../money";
 import { dayBounds } from "../overview";
+import { t as tl } from "@/i18n";
 
 export const CASH_TOLERANCE_CENTS = 500;
 
@@ -167,30 +168,30 @@ export async function closeDay(s: Pick<Session, "userId" | "name" | "role" | "jo
     }
 
     // Only what the plan offers this person: visits of the day (Polar only), their own open tasks of this business.
-    if (biz !== "polar" && input.visits?.some((v) => v.action !== "skip")) throw new UserError("Визиты отмечаются только при закрытии дня Polar.", 422);
+    if (biz !== "polar" && input.visits?.some((v) => v.action !== "skip")) throw new UserError(tl("today.closeDay.vizityOtmechayutsyaTolkoPri"), 422);
     const { from: dayFrom, to: dayTo } = dayRange(day);
     const taskIds = [...(input.tasks ?? []), ...(input.outbox ?? [])].filter((x) => x.action !== "keep").map((x) => x.id);
     if (taskIds.length) {
       const t = schema.tasks;
       const mine = await tx.select({ id: t.id, kind: t.kind }).from(t).where(and(mineTasks(s, biz), inArray(t.id, taskIds)));
       const kinds = new Map(mine.map((m) => [m.id, m.kind]));
-      for (const x of input.tasks ?? []) if (x.action !== "keep" && (!kinds.has(x.id) || kinds.get(x.id) === "outbox")) throw new UserError("Задача не из вашего списка на сегодня: обновите страницу.", 422);
-      for (const x of input.outbox ?? []) if (x.action !== "keep" && kinds.get(x.id) !== "outbox") throw new UserError("Сообщение не из вашего списка «Отправить вручную»: обновите страницу.", 422);
+      for (const x of input.tasks ?? []) if (x.action !== "keep" && (!kinds.has(x.id) || kinds.get(x.id) === "outbox")) throw new UserError(tl("today.closeDay.zadachaNeIzVashego"), 422);
+      for (const x of input.outbox ?? []) if (x.action !== "keep" && kinds.get(x.id) !== "outbox") throw new UserError(tl("today.closeDay.soobschenieNeIzVashego"), 422);
     }
 
     let attended = 0, noShow = 0;
     for (const v of input.visits ?? []) {
       if (v.action === "skip") continue;
       const [b] = await tx.select().from(schema.bookings).where(eq(schema.bookings.id, v.id)).for("update");
-      if (!b) throw new NotFound("Запись не найдена: обновите страницу.");
-      if (b.origin !== "manual" || b.startsAt < dayFrom || b.startsAt >= dayTo) throw new UserError("Запись не из этого дня: обновите страницу.", 422);
+      if (!b) throw new NotFound(tl("today.closeDay.zapisNeNaydenaObnovite"));
+      if (b.origin !== "manual" || b.startsAt < dayFrom || b.startsAt >= dayTo) throw new UserError(tl("today.closeDay.zapisNeIzEtogo"), 422);
       if (b.status !== "booked") continue; // уже отмечено кем-то другим
       if (v.action === "attend") {
         const r: ArriveResult = await arriveTx(tx, v.id, { id: s.userId, name: s.name }, { amountCents: v.amountCents }).catch((e) => {
-          if (e instanceof HealthBlockError) throw new UserError(`«${b.serviceTitle}»: по анкете гостя допуск не подтверждён. Отметьте этот визит в карточке записи (с подтверждением) или как «не пришёл».`, 409, { code: HEALTH_BLOCKED });
+          if (e instanceof HealthBlockError) throw new UserError(tl("today.closeDay.poAnketeGostyaDopusk", { serviceTitle: b.serviceTitle }), 409, { code: HEALTH_BLOCKED });
           throw e;
         });
-        if (r.status === "needs_payment") throw new UserError(`«${b.serviceTitle}»: укажите сумму оплаты или отметьте «не пришёл».`, 422);
+        if (r.status === "needs_payment") throw new UserError(tl("today.closeDay.ukazhiteSummuOplatyIli", { serviceTitle: b.serviceTitle }), 422);
         attended++;
         if (r.method === "cash") expected += r.paymentCents;
       } else {
@@ -206,10 +207,10 @@ export async function closeDay(s: Pick<Session, "userId" | "name" | "role" | "jo
     }
 
     if (biz === "polar") {
-      if (input.cashCents == null) throw new UserError("Впишите, сколько наличных в кассе.", 422);
+      if (input.cashCents == null) throw new UserError(tl("today.closeDay.vpishiteSkolkoNalichnyhV"), 422);
       diff = input.cashCents - expected;
       if (Math.abs(diff) > CASH_TOLERANCE_CENTS && !input.cashComment?.trim()) {
-        throw new UserError(`Расхождение кассы ${fmtMoney(diff, { decimals: "always" })}: напишите комментарий.`, 422, { reason: "cash_comment" });
+        throw new UserError(tl("today.closeDay.rashozhdenieKassyNapishiteKommentari", { diff: fmtMoney(diff, { decimals: "always" }) }), 422, { reason: "cash_comment" });
       }
     }
 
@@ -218,7 +219,7 @@ export async function closeDay(s: Pick<Session, "userId" | "name" | "role" | "jo
     for (const x of input.tasks ?? []) {
       if (x.action === "tomorrow") { await postponeTask(tx, x.id, tomorrow, actor); moved++; }
       else if (x.action === "close") {
-        if (!x.reason?.trim()) throw new UserError("Чтобы закрыть задачу, укажите причину.", 422);
+        if (!x.reason?.trim()) throw new UserError(tl("today.closeDay.chtobyZakrytZadachuUkazhite"), 422);
         await mutate(tx, { entityType: "task", entityId: x.id, actor, changes: { closeReason: [null, x.reason.trim()] } });
         await setTaskStatus(tx, x.id, "cancelled", actor);
         closed++;

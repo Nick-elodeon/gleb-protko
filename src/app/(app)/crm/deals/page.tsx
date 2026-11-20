@@ -2,6 +2,8 @@ import Link from "next/link";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getScope, scopeBiz } from "@/lib/scope";
+import { getSession } from "@/lib/auth";
+import { seesTotals } from "@/lib/auth/can";
 import { PIPELINES } from "@/lib/crm/constants";
 import { PageHeader, Tabs, Money } from "@/components/ui";
 import { Board, type BoardCard } from "@/components/crm/board";
@@ -12,6 +14,7 @@ export const dynamic = "force-dynamic";
 export default async function Deals({ searchParams }: { searchParams: Promise<{ p?: string; new?: string }> }) {
   const sp = await searchParams;
   const biz = scopeBiz(await getScope());
+  const totals = seesTotals(await getSession());
   const pipes = PIPELINES.filter((p) => biz.includes(p.business));
   const pipe = pipes.find((p) => p.key === sp.p) ?? pipes[0];
   const rows = await db().select({ d: schema.deals, name: schema.contacts.name }).from(schema.deals)
@@ -31,7 +34,7 @@ export default async function Deals({ searchParams }: { searchParams: Promise<{ 
   const total = cards.reduce((s, c) => s + c.value, 0);
   return (
     <div>
-      <PageHeader title="Сделки" sub={<>В работе {cards.length} на <Money value={total} />, выиграно {won.length}</>}
+      <PageHeader title="Сделки" sub={totals ? <>В работе {cards.length} на <Money value={total} />, выиграно {won.length}</> : <>В работе {cards.length}, выиграно {won.length}</>}
         actions={<Link href="/crm/contacts?new=1" className="btn-ghost min-h-[44px]">Новый контакт</Link>} />
       <NewDeal businesses={biz} pipeline={pipe.key} open={!!sp.new} />
       <Tabs active={`?p=${pipe.key}`} items={pipes.map((p) => ({ href: `?p=${p.key}`, label: p.label, count: rows.filter((r) => r.d.status === "open" && r.d.stage.startsWith(`${p.key}:`)).length }))} />
@@ -40,7 +43,7 @@ export default async function Deals({ searchParams }: { searchParams: Promise<{ 
       <div className="mt-2 grid gap-3 md:grid-cols-2">
         {([["Выиграно", won, "text-ok-text"], ["Проиграно", lost, "text-bad-text"]] as const).map(([label, list, tone]) => (
           <details key={label} className="card px-4 py-3">
-            <summary className="cursor-pointer text-sm font-semibold">{label} <span className={`num ${tone}`}>{list.length}</span>{list.length > 0 && <> · <Money value={list.reduce((s, r) => s + Number(r.d.value), 0)} /></>}</summary>
+            <summary className="cursor-pointer text-sm font-semibold">{label} <span className={`num ${tone}`}>{list.length}</span>{totals && list.length > 0 && <> · <Money value={list.reduce((s, r) => s + Number(r.d.value), 0)} /></>}</summary>
             {list.length === 0 ? <p className="mt-2 text-sm text-muted">Пока нет.</p> : (
               <ul className="mt-2 divide-y divide-line">
                 {[...list].sort(byClosed).slice(0, 50).map(({ d, name }) => (

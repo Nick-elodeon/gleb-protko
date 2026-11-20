@@ -24,8 +24,8 @@ export function TargetsForm({ initial, canEdit }: { initial: ResolvedTargets; ca
   const fields: FieldDef[] = [
     { key: "cplCents", label: "Цена заявки, цель", hint: "Сколько готовы платить за одну заявку, €", kind: "eur" },
     { key: "costPerResultCents", label: b === "polar" ? "Цена записи, цель" : "Цена проведённого замера, цель", hint: b === "polar" ? "Расход на одну запись в Altegio, €" : "Расход на один состоявшийся замер, €", kind: "eur" },
-    { key: "monthlyBudgetCents", label: "Бюджет на месяц", hint: "Потолок рекламы в месяц, € (B1)", kind: "eur" },
-    { key: "dailyCapCents", label: "Потолок в день", hint: "Не больше бюджета на месяц, €", kind: "eur" },
+    { key: "monthlyBudgetCents", label: "Бюджет на месяц", hint: "Сколько всего можно потратить на рекламу за месяц, €", kind: "eur" },
+    { key: "dailyCapCents", label: "Потолок в день", hint: "Сколько можно тратить в день на всю рекламу, €. Нужен, чтобы панель меняла рекламу", kind: "eur" },
     { key: "avgCheckCents", label: b === "polar" ? "Средняя цена сессии" : "Средний чек пошива", hint: b === "polar" ? "С PVN, € (A1)" : "С PVN, € (A5)", kind: "eur" },
     { key: "marginPct", label: "Маржа, %", hint: b === "polar" ? "После затрат на сессию (A3)" : "После ткани, пошива и монтажа (A6)", kind: "pct" },
     { key: "measureCostCents", label: "Стоимость выезда на замер", hint: "Время и бензин, € (A7)", kind: "eur", only: "homestory" },
@@ -57,7 +57,7 @@ export function TargetsForm({ initial, canEdit }: { initial: ResolvedTargets; ca
         const assumed = initial.assumed[f.key] && !touched.has(f.key);
         return (
           <div key={f.key}>
-            <label htmlFor={`t-${f.key}`} className="label">{f.label}{assumed && <span className="ml-1.5 rounded bg-stone-2 px-1.5 py-0.5 text-[11px] font-semibold text-muted">допущение</span>}</label>
+            <label htmlFor={`t-${f.key}`} className="label">{f.label}{assumed && <span className="ml-1.5 rounded bg-stone-2 px-1.5 py-0.5 text-micro font-semibold text-muted">допущение</span>}</label>
             <div className="flex items-center gap-2">
               <input id={`t-${f.key}`} className="input max-w-[200px]" inputMode="decimal" autoComplete="off" disabled={!canEdit} value={vals[f.key] ?? ""}
                 onChange={(e) => { setVals({ ...vals, [f.key]: e.target.value }); setTouched(new Set(touched).add(f.key)); }} aria-describedby={`t-${f.key}-h`} />

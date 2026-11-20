@@ -5,6 +5,7 @@
  */
 import type { DecisionType } from "@/lib/contracts";
 import { KIND_TEXT } from "./kind-text";
+import { t as tl } from "@/i18n";
 
 export type VerbCtx = {
   /** Публикация: аккаунт Instagram подключён. */
@@ -27,6 +28,10 @@ export type VerbCtx = {
   name?: string;
   /** Сколько постов в плане. */
   count?: number;
+  /** `lab.decision`: что решено по пробе (`scale` | `iterate` | `kill`). */
+  decision?: string;
+  /** Реклама «Сделайте сами»: в каком кабинете (Google Ads, иначе Ads Manager). */
+  cabinet?: "google" | "meta";
 };
 
 export type Verbs = {
@@ -55,64 +60,71 @@ export function verbsFor(kind: string, c: VerbCtx = {}): Verbs {
     case "post.publish": {
       if (c.instagram === false) {
         return {
-          type: "manual", yes: "Опубликуйте сами: пакет готов", manualPrimary: "Скачать пакет",
-          effect: "Instagram не подключён: панель не может опубликовать сама. Пакет готов, выложите пост вручную.",
-          undo: "Ничего не уйдёт без вас.",
+          type: "manual", yes: tl("decisions.verbs.opublikuyteSamiPaketGotov"), manualPrimary: tl("decisions.verbs.skachatPaket"),
+          effect: tl("decisions.verbs.instagramNePodklyuchenPanel"),
+          undo: tl("decisions.verbs.nichegoNeUydetBez"),
         };
       }
-      const when = c.slotLabel ?? "в ближайший слот";
+      const when = c.slotLabel ?? tl("decisions.verbs.vBlizhayshiySlot");
       return {
-        type: "yesno", yes: `Опубликовать в Instagram ${when}`, effect: `Пост выйдет в Instagram ${when}.`,
-        undo: c.cancelUntil ? `Отменить можно до ${c.cancelUntil}, после выхода только вручную в Instagram.` : "Отменить можно до выхода, после только вручную в Instagram.",
-        more: "После выхода панель не удаляет пост: его убирают в самом Instagram. До выхода кнопка «Отменить» работает.",
+        type: "yesno", yes: tl("decisions.verbs.opublikovatVInstagram", { when }), effect: tl("decisions.verbs.postVyydetVInstagram", { when }),
+        undo: c.cancelUntil ? tl("decisions.verbs.otmenitMozhnoDoPosle", { cancelUntil: c.cancelUntil }) : tl("decisions.verbs.otmenitMozhnoDoVyhoda"),
+        more: tl("decisions.verbs.posleVyhodaPanelNe"),
         irreversible: true,
       };
     }
     case "content.plan":
       return {
-        type: "yesno", yes: c.count ? `Утвердить план: ${c.count} ${plural(c.count, "пост", "поста", "постов")} на неделю` : "Утвердить план",
-        effect: "Черновики соберутся сами.", undo: "Каждый пост спросит отдельно, пока не включено «План утверждён — публиковать в слоты».",
+        type: "yesno", yes: c.count ? tl("decisions.verbs.utverditPlanPostNa", { count: c.count }) : tl("decisions.verbs.utverditPlan"),
+        effect: tl("decisions.verbs.chernovikiSoberutsyaSami"), undo: tl("decisions.verbs.kazhdyyPostSprositOtdelno"),
       };
     case "message.send":
       return {
-        type: "manual", yes: `Утвердить текст ответа${c.to ? ` ${c.to}` : ""}`, manualPrimary: "Скопировать и открыть",
-        effect: "Текст записан. Клиенту он не уйдёт сам: канала отправки из панели нет.", undo: "Отправите вы: скопируйте текст и отправьте в WhatsApp.",
+        type: "manual", yes: tl("decisions.verbs.utverditTekstOtveta", { to: c.to ? ` ${c.to}` : "" }), manualPrimary: tl("decisions.verbs.skopirovatIOtkryt"),
+        effect: tl("decisions.verbs.tekstZapisanKlientuOn"), undo: tl("decisions.verbs.otpraviteVySkopiruyteTekst"),
       };
     case "quote.send":
       return {
-        type: "yesno", yes: `Отправить КП${c.amount ? ` на ${c.amount}` : ""} клиенту`, effect: "Клиент получит письмо со ссылкой на КП.", undo: "Клиент получит письмо сразу, вернуть нельзя.",
+        type: "yesno", yes: tl("decisions.verbs.otpravitKpKlientu", { amount: c.amount ? tl("decisions.verbs.na", { amount: c.amount }) : "" }), effect: tl("decisions.verbs.klientPoluchitPismoSo"), undo: tl("decisions.common.otpravlennoeVernutNelzya"),
         irreversible: true,
       };
     case "campaign.send":
       return {
-        type: "yesno", yes: c.recipients ? `Отправить рассылку ${c.recipients} ${plural(c.recipients, "клиенту", "клиентам", "клиентам")}` : "Отправить рассылку",
-        effect: "Все получатели получат текст.", undo: "Отправленное вернуть нельзя.", irreversible: true,
+        type: "yesno", yes: c.recipients ? tl("decisions.verbs.otpravitRassylkuKlientu", { recipients: c.recipients }) : tl("decisions.verbs.otpravitRassylku"),
+        effect: tl("decisions.verbs.vsePoluchateliPoluchatTekst"), undo: tl("decisions.common.otpravlennoeVernutNelzya"), irreversible: true,
       };
     case "quote.draft":
-      return { type: "yesno", yes: "Создать черновик КП", effect: "В заказе появится черновик КП.", undo: "Клиенту ничего не уйдёт: КП вы отправите сами." };
-    case "lab.decision":
-      return { type: "yesno", yes: c.name ? `Оставить «${c.name}» везде` : "Оставить везде", effect: "Подход станет основным.", undo: "Вернуть можно в разделе «ИИ»." };
+      return { type: "yesno", yes: tl("decisions.verbs.sozdatChernovikKp"), effect: tl("decisions.verbs.vZakazePoyavitsyaChernovik"), undo: tl("decisions.verbs.klientuNichegoNeUydet") };
+    case "lab.decision": {
+      const n = c.name ? ` «${c.name}»` : "";
+      if (c.decision === "kill") return { type: "yesno", yes: tl("decisions.verbs.ubrat", { n }), effect: tl("decisions.verbs.podhodUydetIzPlana"), undo: tl("decisions.verbs.vernutMozhnoVRazdele") };
+      if (c.decision === "iterate") return { type: "yesno", yes: tl("decisions.verbs.dorabotat", { n }), effect: tl("decisions.verbs.podhodVernetsyaVRabotu"), undo: tl("decisions.verbs.vernutMozhnoVRazdele") };
+      return { type: "yesno", yes: c.name ? tl("decisions.verbs.ostavitVezde", { name: c.name }) : tl("decisions.verbs.ostavitVezde2"), effect: tl("decisions.verbs.podhodStanetOsnovnym"), undo: tl("decisions.verbs.vernutMozhnoVRazdele") };
+    }
     case "rule.level_change":
-      return { type: "yesno", yes: c.name ? `Разрешить ИИ «${c.name}» без вашего Да` : "Разрешить ИИ без вашего Да", effect: "ИИ начнёт делать это сам.", undo: "Вернуть «спрашивать» можно в любой момент." };
+      return { type: "yesno", yes: c.name ? tl("decisions.verbs.razreshitIiBezVashego", { name: c.name }) : tl("decisions.verbs.razreshitIiBezVashego2"), effect: tl("decisions.verbs.iiNachnetDelatEto"), undo: tl("decisions.verbs.vernutSprashivatMozhnoV") };
     case "month.close":
-      return { type: "yesno", yes: c.name ? `Закрыть ${c.name}` : "Закрыть месяц", effect: "Цифры месяца зафиксируются.", undo: "Вернуть нельзя.", irreversible: true };
+      return { type: "yesno", yes: c.name ? tl("decisions.verbs.zakryt", { name: c.name }) : tl("decisions.verbs.zakrytMesyac"), effect: tl("decisions.verbs.cifryMesyacaZafiksiruyutsya"), undo: tl("decisions.common.vernutNelzya"), irreversible: true };
     case "data.delete":
-      return { type: "yesno", yes: "Удалить данные клиента по его запросу", effect: "Данные клиента будут удалены.", undo: "Вернуть нельзя.", irreversible: true };
+      return { type: "yesno", yes: tl("decisions.verbs.udalitDannyeKlientaPo"), effect: tl("decisions.verbs.dannyeKlientaBudutUdaleny"), undo: tl("decisions.common.vernutNelzya"), irreversible: true };
     default:
       break;
   }
   if (/^ads\./.test(kind) && !KIND_TEXT[kind]) {
-    const what = c.name ? `«${c.name}»` : "объект";
+    const what = c.name ? `«${c.name}»` : tl("decisions.verbs.obekt");
+    const where = c.cabinet === "google" ? "Google Ads" : "Ads Manager";
     if (!c.adsWrite) {
+      const pause = kind === "ads.pause";
       return {
-        type: "manual", yes: `Сделайте в Ads Manager: ${what}`, manualPrimary: "Открыть Ads Manager",
-        effect: "В кабинет не отправится: у панели только право чтения Meta.", undo: "Сделайте в Ads Manager и нажмите «Сделано».",
-        more: "Чтобы панель меняла рекламу сама, нужно право ads_management. Его подключает исполнитель.",
+        type: "manual", yes: pause ? tl("decisions.verbs.postavteNaPauzuV", { what, where }) : tl("decisions.verbs.sdelayteV", { where, what }), manualPrimary: tl("decisions.verbs.otkryt", { where }),
+        effect: c.cabinet === "google" ? tl("decisions.verbs.vKabinetNeOtpravitsya") : tl("decisions.verbs.vKabinetNeOtpravitsya2"),
+        undo: tl("decisions.verbs.sdelayteVINazhmite", { where }),
+        more: tl("decisions.verbs.chtobyPanelMenyalaReklamu"),
       };
     }
-    return { type: "yesno", yes: `Выполнить в рекламном кабинете: ${what}`, effect: "Изменение уйдёт в рекламный кабинет.", undo: "Вернуть можно в 1 тап (это новое действие)." };
+    return { type: "yesno", yes: tl("decisions.verbs.vypolnitVReklamnomKabinete", { what }), effect: tl("decisions.verbs.izmenenieUydetVReklamnyy"), undo: tl("decisions.verbs.vernutMozhnoVTap") };
   }
   const t = KIND_TEXT[kind];
   if (t) return { type: "yesno", yes: t.yes, effect: t.effect, undo: t.undo };
-  return { type: "yesno", yes: "Утвердить", effect: "Предложение будет выполнено.", undo: "Что можно отменить, написано в «Подробнее»." };
+  return { type: "yesno", yes: tl("decisions.verbs.utverdit"), effect: tl("decisions.verbs.predlozhenieBudetVypolneno"), undo: tl("decisions.common.chtoMozhnoOtmenitNapisano") };
 }

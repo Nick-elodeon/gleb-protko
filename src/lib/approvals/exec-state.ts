@@ -5,6 +5,7 @@
  */
 import type { ExecState } from "@/lib/contracts";
 import type { ApprovalStatus } from "@/lib/db/schema";
+import { t, intlLocale } from "@/i18n";
 
 export type ExecInput = {
   kind: string;
@@ -28,6 +29,11 @@ export type ExecInput = {
   manual?: { text?: string; done?: boolean } | null;
   /** Есть откат (новое действие). */
   canRollback?: boolean;
+  /**
+   * Предложение ИИ за этой карточкой (`ai_proposals`, по `approval_id`): его статус точнее строки решения, когда исполнитель
+   * ведёт запись сам (окно отмены уровня 4, откат, ручной шаг). `shadow` владельцу не показывается.
+   */
+  proposal?: { status: string; undoUntil: Date | null; executedAt: Date | null; error: string | null; at?: Date | null } | null;
 };
 
 export type ExecView = {
@@ -39,11 +45,11 @@ export type ExecView = {
 };
 
 const TZ = "Europe/Riga";
-const hm = (d: Date) => new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(d);
+const hm = (d: Date) => new Intl.DateTimeFormat(intlLocale(), { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(d);
 const dayHm = (d: Date, now: Date) => {
   const day = (x: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: TZ }).format(x);
   if (day(d) === day(now)) return hm(d);
-  return `${new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, day: "numeric", month: "long" }).format(d)} ${hm(d)}`;
+  return `${new Intl.DateTimeFormat(intlLocale(), { timeZone: TZ, day: "numeric", month: "long" }).format(d)} ${hm(d)}`;
 };
 const minus1 = (d: Date) => new Date(d.getTime() - 60_000);
 /** «9:41» до конца окна. */
@@ -55,36 +61,52 @@ export const countdown = (until: Date, now: Date): string => {
 /** `null` — решение ещё ждёт ответа (состояния выполнения нет). */
 export function execState(a: ExecInput, now: Date = new Date()): ExecView | null {
   const at = a.decidedAt;
+  const pr = a.proposal ?? null;
+  if (pr?.status === "shadow") return null; // тень: Глеб её не видит (03-spec §7.4)
   switch (a.status) {
     case "pending":
-      return a.stale ? { state: "stale", text: "Устарело: объект изменили после предложения. ИИ подготовит заново", at: null } : null;
+      return a.stale ? { state: "stale", text: t("decisions.execState.ustareloObektIzmeniliPosle"), at: null } : null;
     case "superseded":
-      return { state: "stale", text: "Устарело: объект изменили после предложения. ИИ подготовит заново", at };
+      return { state: "stale", text: t("decisions.execState.ustareloObektIzmeniliPosle"), at };
     case "rejected":
-      return { state: "rejected", text: `Нет · ${a.rejectReason?.trim() || "не сейчас"}`, at };
+      return { state: "rejected", text: t("decisions.execState.net", { rejectReason: a.rejectReason?.trim() || t("decisions.execState.neSeychas") }), at };
     case "expired":
-      return { state: "expired", text: "Истекло — ничего не сделано", at };
+      return { state: "expired", text: t("decisions.decisionCard.istekloNichegoNeSdelano"), at };
     case "cancelled":
-      return { state: "cancelled", text: `Отменено${at ? ` в ${hm(at)}` : ""} — ничего не сделано`, at };
+      return { state: "cancelled", text: t("decisions.execState.otmenenoNichegoNeSdelano", { at: at ? t("decisions.execState.v", { at: hm(at) }) : "" }), at };
     case "approved": break;
   }
-  if (a.execError && !a.executedAt) return { state: "failed", text: `Не удалось: ${a.execError.slice(0, 160)}. Ничего не выполнено`, at };
-  if (!a.executedAt) {
-    if (a.undoUntil && a.undoUntil > now) return { state: "undo_window", text: `Выполнится через ${countdown(a.undoUntil, now)}`, at: a.undoUntil };
-    if (a.scheduledAt && a.scheduledAt > now) return { state: "scheduled", text: `Запланировано на ${dayHm(a.scheduledAt, now)} · отменить можно до ${hm(minus1(a.scheduledAt))}`, at: a.scheduledAt };
-    return { state: "scheduled", text: "В очереди: выполнится в ближайшую минуту", at };
+  if (pr) {
+    const when = pr.at ?? at;
+    if (pr.status === "failed") return { state: "failed", text: t("decisions.execState.neUdalosNichegoNe", { error: (pr.error ?? a.execError ?? t("decisions.execState.ispolnitelVernulOshibku")).slice(0, 160) }), at };
+    if (pr.status === "reverted") return { state: "cancelled", text: t("decisions.execState.byloSdelanoIOtkacheno", { when: when ? t("decisions.execState.v2", { when: hm(when) }) : "" }), at: when };
+    if (pr.status === "cancelled") return { state: "cancelled", text: t("decisions.execState.otmenenoNichegoNeSdelano2", { when: when ? t("decisions.execState.v2", { when: hm(when) }) : "" }), at: when };
+    if (pr.status === "needs_manual") return { state: "needs_manual", text: a.manual?.text ?? manualText(a.kind), at };
+    if (pr.status === "executing") {
+      if (pr.undoUntil && pr.undoUntil > now) return { state: "undo_window", text: t("decisions.execState.vypolnitsyaCherez", { undoUntil: countdown(pr.undoUntil, now) }), at: pr.undoUntil };
+      return { state: "scheduled", text: t("decisions.execState.vOcherediVypolnitsyaV"), at };
+    }
   }
-  if (a.scheduledAt && a.scheduledAt > now) return { state: "scheduled", text: `Запланировано на ${dayHm(a.scheduledAt, now)} · отменить можно до ${hm(minus1(a.scheduledAt))}`, at: a.scheduledAt };
-  if (a.manual && !a.manual.done) return { state: "needs_manual", text: a.manual.text ?? "Записано. Нужен ваш шаг", at };
-  const when = a.manual?.done || !a.scheduledAt ? a.executedAt : a.scheduledAt;
-  if (!a.reversible) return { state: "done_irreversible", text: `${a.kind === "post.publish" ? "Опубликовано" : "Сделано"} ${hm(when)} · вернуть нельзя`, at: when };
-  return { state: "done", text: `Сделано ${hm(when)}`, at: when };
+  const proposalDone = pr?.status === "done";
+  const executedAt = a.executedAt ?? (proposalDone ? pr!.executedAt ?? at : null);
+  const execError = proposalDone ? null : a.execError;
+  if (execError && !executedAt) return { state: "failed", text: t("decisions.execState.neUdalosNichegoNe2", { execError: execError.slice(0, 160) }), at };
+  if (!executedAt) {
+    if (a.undoUntil && a.undoUntil > now) return { state: "undo_window", text: t("decisions.execState.vypolnitsyaCherez", { undoUntil: countdown(a.undoUntil, now) }), at: a.undoUntil };
+    if (a.scheduledAt && a.scheduledAt > now) return { state: "scheduled", text: t("decisions.execState.zaplanirovanoNaOtmenitMozhno", { scheduledAt: dayHm(a.scheduledAt, now), scheduledAt2: hm(minus1(a.scheduledAt)) }), at: a.scheduledAt };
+    return { state: "scheduled", text: t("decisions.execState.vOcherediVypolnitsyaV"), at };
+  }
+  if (a.scheduledAt && a.scheduledAt > now) return { state: "scheduled", text: t("decisions.execState.zaplanirovanoNaOtmenitMozhno", { scheduledAt: dayHm(a.scheduledAt, now), scheduledAt2: hm(minus1(a.scheduledAt)) }), at: a.scheduledAt };
+  if (a.manual && !a.manual.done) return { state: "needs_manual", text: a.manual.text ?? t("decisions.decisionCard.zapisanoNuzhenVashShag"), at };
+  const when = a.manual?.done || !a.scheduledAt ? executedAt : a.scheduledAt;
+  if (!a.reversible) return { state: "done_irreversible", text: t("decisions.execState.vernutNelzya", { kind: a.kind === "post.publish" ? t("decisions.execState.opublikovano") : t("decisions.execState.sdelano"), when: hm(when) }), at: when };
+  return { state: "done", text: t("decisions.execState.sdelano2", { when: hm(when) }), at: when };
 }
 
 /** Текст «нужен ваш шаг» по виду (§4.3, таблица `needs_manual`). */
 export function manualText(kind: string): string {
-  if (kind === "message.send") return "Записано. Нужен ваш шаг: отправьте текст сами";
-  if (/^ads\./.test(kind)) return "В кабинет не отправлено: у панели только право чтения Meta. Сделайте в Ads Manager";
-  if (kind === "post.publish") return "Пакет готов. Нужен ваш шаг: опубликуйте сами";
-  return "Записано. Нужен ваш шаг";
+  if (kind === "message.send") return t("decisions.execState.zapisanoNuzhenVashShag");
+  if (/^ads\./.test(kind)) return t("decisions.execState.vKabinetNeOtpravleno");
+  if (kind === "post.publish") return t("decisions.execState.paketGotovNuzhenVash");
+  return t("decisions.decisionCard.zapisanoNuzhenVashShag");
 }

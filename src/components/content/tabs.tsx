@@ -3,12 +3,12 @@ import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import clsx from "clsx";
-import { CONTENT_TABS, visibleTabs } from "@/components/nav-config";
+import { CONTENT_TABS, sectionForV2, visibleTabs } from "@/components/nav-config";
 
 const REDIRECTED = new Set(["/content/calendar", "/content/approvals"]);
 
 /** Tabs of «Контент»: the list and the feature flags live in nav-config (`CONTENT_TABS`, wave 5). On a phone the strip scrolls inside itself and opens on the current tab. */
-export function ContentTabs({ features }: { features?: Record<string, boolean> }) {
+export function ContentTabs({ features, v2 = false }: { features?: Record<string, boolean>; v2?: boolean }) {
   const path = usePathname();
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -19,6 +19,8 @@ export function ContentTabs({ features }: { features?: Record<string, boolean> }
     }
   }, [path]);
   if (/^\/content\/posts\//.test(path)) return null;
+  // ui.owner_v2: на «Плане», «Материалах» и «Опубликовано» вкладки уже рисует оболочка (одна строка). Вторую не добавляем.
+  if (v2 && sectionForV2(path)?.id === "content") return null;
   // «Календарь» и «Согласования» — редиректы (next.config): календарь стал видом «План», согласования — лентой «Решения».
   const tabs = visibleTabs(CONTENT_TABS, features).filter((t) => !REDIRECTED.has(t.href));
   return (

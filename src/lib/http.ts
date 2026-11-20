@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ZodError, type ZodType } from "zod";
 import { HttpError } from "./auth";
+import { withUserLocale } from "@/i18n/server";
 
 /** Russian names of the fields most often seen in validation messages. */
 const FIELD: Record<string, string> = {
@@ -70,7 +71,7 @@ function pgError(err: unknown): PgLike | null {
 export function route<A extends unknown[]>(fn: (...args: A) => Promise<Response>) {
   return async (...args: A): Promise<Response> => {
     try {
-      return await fn(...args);
+      return await withUserLocale(() => fn(...args));
     } catch (err) {
       if (err instanceof HttpError) return NextResponse.json({ error: err.message }, { status: err.status });
       if (err instanceof ZodError) return NextResponse.json({ error: describeZod(err), issues: err.issues }, { status: 400 });

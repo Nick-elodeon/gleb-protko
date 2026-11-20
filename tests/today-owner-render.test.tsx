@@ -27,7 +27,7 @@ const data = (over: Partial<OwnerLineData> = {}): OwnerLineData => ({
 });
 
 const card = (id: string, over: Partial<DecisionCardModel> = {}): FeedCard => ({
-  approvalId: id, chip: "content", entityHref: null,
+  approvalId: id, chip: "content", entityHref: null, learns: false, revisable: false,
   model: {
     id, kind: "post.publish", type: "yesno", business: "homestory", topic: "Контент", source: { kind: "ai" }, title: `Опубликовать «Кухня ${id}» в Instagram`,
     preview: { imageUrls: ["/api/files/a.jpg"], text: "Подпись поста", caption: "Формат: carousel · Язык: LV" },
@@ -43,7 +43,7 @@ const feedOf = (cards: FeedCard[], over: Partial<TodayFeed> = {}): TodayFeed => 
 
 const props = (over: Partial<OwnerTodayProps> = {}): OwnerTodayProps => ({
   line: lineModel(data(), NOW), feed: feedOf([card("1"), card("2"), card("3"), card("4"), card("5"), card("6"), card("7")], { safe: [{ id: "9", title: "План" }, { id: "8", title: "Урок" }] }),
-  setup: null, banner: null, canBatch: true, burn: [], agenda: [], aiDay: { made: 6, waiting: 1, cancelled: 0, expired: 1 },
+  setup: null, canBatch: true, burn: [], agenda: [], aiDay: { made: 6, waiting: 1, cancelled: 0, expired: 1 },
   checked: { lastAt: new Date("2026-11-20T05:30:00Z"), rules: [{ key: "ads_check", title: "Проверка", n: 1 }] }, ai: { kind: "ok" }, now: NOW, ...over,
 });
 const norm = (t: string) => t.replace(/\s/g, " ");
@@ -57,7 +57,7 @@ describe("OwnerLine: four numbers, each with a period and a source", () => {
     expect(m.items[0].source).toMatch(/оценка визитов Polar без оплаты: 915 €, в «Получено» не входит/);
     expect(m.items[1].value).not.toMatch(/просрочено/); // the overdue part is a separate line, the value stays one short token
     expect(m.items[1].note).toMatch(/просрочено/);
-    expect(m.items[2].value).toBe("5 (2 без ответа)");
+    expect(m.items[2].value).toBe("5 новых заявок (2 без ответа)");
     expect(norm(m.items[3].value)).toBe("2 925 € → 2 заявки");
     expect(m.items[3].source).toMatch(/мало заявок/);
     for (const i of m.items) expect(i.period).toBeTruthy();
@@ -176,35 +176,27 @@ describe("setup block «Настройка · K из 8»", () => {
   });
 });
 
-describe("2FA banner", () => {
-  it("is drawn when show", () => {
-    const h = html(props({ banner: { show: true, title: "Включите вход с кодом (2FA)", text: "Защита", cta: { label: "Включить", href: "/settings#security" } } }));
-    expect(h).toContain("Включите вход с кодом (2FA)");
-    expect(html(props({ banner: { show: false, title: "", text: "", cta: { label: "", href: "" } } }))).not.toContain("Включите вход");
+describe("no 2FA anywhere on «Сегодня»", () => {
+  it("nothing about a code login is drawn, whatever the setup rows say", () => {
+    const h = html(props());
+    expect(h).not.toMatch(/2FA|вход с кодом|Включите вход/);
   });
 });
 
 describe("acceptance fixes: order, compact blocks, one counter, no broken tile", () => {
   const rows = setupRows({ ai: true, telegram: false, twofa: false, instagram: false, metaActive: true, metaWrite: false, googleApi: false, googleData: true, altegio: true, whatsapp: false });
-  const banner = { show: true, title: "Включите вход с кодом", text: "Без него нельзя снять стоп.", cta: { label: "Включить", href: "/settings#twofa" } };
-  it("the feed comes right after the line of numbers, ABOVE the setup block and the 2FA banner (desktop and phone: one DOM order)", () => {
-    const h = html(props({ setup: rows, banner }));
-    const iLine = h.indexOf('aria-label="Итоги"'), iFeed = h.indexOf('aria-label="Ждёт вас"'), iSetup = h.indexOf('aria-label="Настройка"'), iBanner = h.indexOf("Включите вход с кодом");
+  it("the feed comes right after the line of numbers, ABOVE the setup block (desktop and phone: one DOM order)", () => {
+    const h = html(props({ setup: rows }));
+    const iLine = h.indexOf('aria-label="Итоги"'), iFeed = h.indexOf('aria-label="Ждёт вас"'), iSetup = h.indexOf('aria-label="Настройка"');
     expect(iLine).toBeGreaterThan(-1);
     expect(iFeed).toBeGreaterThan(iLine);
     expect(iSetup).toBeGreaterThan(iFeed);
-    expect(iBanner).toBeGreaterThan(iFeed);
   });
   it("the setup block is ONE collapsed line; the rows are not in the markup until opened", () => {
     const h = norm(html(props({ setup: rows })));
     expect(h).toContain("Настройка: 2 из 7");
     expect(h).toContain('aria-expanded="false"');
     expect(h).not.toContain("Привязать Telegram");
-  });
-  it("the 2FA banner is one line: a title and a link, the long text only in the tooltip attribute", () => {
-    const h = html(props({ banner }));
-    expect(h).toContain("Включить");
-    expect(h).not.toContain("<div class=\"text-small text-ink-2\">Без него");
   });
   it("«Нам должны»: the value is one token, «просрочено» is a separate line, with a «?»", () => {
     const h = norm(html(props()));
@@ -218,5 +210,16 @@ describe("acceptance fixes: order, compact blocks, one counter, no broken tile",
     expect(h).toContain("Ждёт вас · <span class=\"num\">3</span>");
     expect(norm(h)).toMatch(/3 предложения ждут вашего решения \(ещё 1 готовятся\)/);
     expect(h).not.toMatch(/8 предложений ждут вашего решения/);
+  });
+});
+
+describe("line: profit and nouns (П4 W2)", () => {
+  it("shows the profit with its label and names the leads", async () => {
+    const { lineItems } = await import("@/lib/today/line");
+    const profit = { ...n(50_000, "eur", "выручка минус расходы"), label: "≈, допущение: НДС с рекламы не возвращается" } as never;
+    const items = lineItems(data({ profit }), NOW);
+    const p = items.find((i) => i.label === "Прибыль ≈");
+    expect(p?.source).toContain("допущение");
+    expect(items.find((i) => i.label === "Новые заявки")?.value).toMatch(/новых? заяв|новые заявки/);
   });
 });

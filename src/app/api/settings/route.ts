@@ -9,6 +9,8 @@ import { saveConnection, graph } from "@/lib/instagram";
 import { setWebhook } from "@/lib/telegram";
 import { getBrand } from "@/lib/posts";
 import { requireStepUp } from "@/lib/auth/totp";
+import { setExecutorUserId } from "@/lib/crm/executor";
+import { setSetting } from "@/lib/settings";
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const Brand = z.object({
@@ -27,7 +29,9 @@ const Brand = z.object({
 const Instagram = z.object({ section: z.literal("instagram"), igUserId: z.string().min(3), token: z.string().min(20), mode: z.enum(["instagram", "facebook"]) });
 const Webhook = z.object({ section: z.literal("telegram-webhook") });
 const Password = z.object({ section: z.literal("password"), current: z.string().min(1), password: z.string().min(10) });
-const Body = z.discriminatedUnion("section", [Brand, Instagram, Webhook, Password]);
+const Executor = z.object({ section: z.literal("executor"), userId: z.string().uuid().nullable() });
+const MoneySettings = z.object({ section: z.literal("money"), adsVatRefundable: z.boolean() });
+const Body = z.discriminatedUnion("section", [Brand, Instagram, Webhook, Password, Executor, MoneySettings]);
 
 export const POST = route(async (req: Request) => {
   const b = Body.parse(await req.json());
@@ -44,6 +48,14 @@ export const POST = route(async (req: Request) => {
     return json({ ok: true });
   }
   await requireSession("owner");
+  if (b.section === "money") {
+    await setSetting("finance.ads_vat_refundable", b.adsVatRefundable);
+    return json({ ok: true });
+  }
+  if (b.section === "executor") {
+    await setExecutorUserId(b.userId);
+    return json({ ok: true });
+  }
   if (b.section === "brand") {
     await getBrand(b.business);
     const { section: _s, business, ...rest } = b;

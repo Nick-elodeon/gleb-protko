@@ -53,6 +53,8 @@ async function setup(business: "polar" | "homestory", lang: "ru" | "lv" | "en" =
   contactId = c.id;
   const [v] = await D().insert(S().conversations).values({ business, channel: "whatsapp", externalId: `3712${++seq}`, contactId: c.id }).returning();
   convId = v.id;
+  // S9: the text of a Polar client goes to the model only with this flag; these cases check the agent itself (the default is covered in triage-polar-no-text).
+  await flags.setFeatureFlag("ai.polar_triage_text", true);
 }
 const approvals = (kind: string) => D().select().from(S().approvals).where(eq(S().approvals.kind, kind));
 const runOf = async (id: string) => (await D().select().from(S().aiRuns).where(eq(S().aiRuns.id, id)))[0];

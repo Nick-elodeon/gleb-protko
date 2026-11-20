@@ -8,10 +8,10 @@ import { InfoTip } from "@/components/ui/info-tip";
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
 const signed = (c: number) => `${c > 0 ? "+" : ""}${eur(c)}`;
 const dmy = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
-export const DRILL_CAP = 200;
+export const DRILL_LIMIT = 200;
 
 function Docs({ docs }: { docs: (DocRef & { dueDate?: string | null; overdue?: boolean })[] }) {
-  const shown = docs.slice(0, DRILL_CAP);
+  const shown = docs.slice(0, DRILL_LIMIT);
   return (
     <ul className="divide-y divide-line border-t border-line bg-stone/40 text-sm" data-drill>
       {shown.map((d) => (
@@ -24,7 +24,7 @@ function Docs({ docs }: { docs: (DocRef & { dueDate?: string | null; overdue?: b
           <span className="num text-right font-semibold">{eur(d.cents)}{d.grossCents !== d.cents && <span className="block text-xs font-normal text-muted">документ {eur(d.grossCents)}</span>}</span>
         </li>
       ))}
-      {docs.length > DRILL_CAP && <li className="px-4 py-2 text-xs text-muted">Показаны первые {DRILL_CAP} из {docs.length}. Полный список: «Документы CSV».</li>}
+      {docs.length > shown.length && <li className="px-4 py-2 text-xs text-muted">Показаны первые {shown.length} из {docs.length}. Полный список: «Документы CSV».</li>}
     </ul>
   );
 }
@@ -36,10 +36,10 @@ export function LineRow({ line, prev, tone }: { line: Line; prev?: number; tone?
     <li>
       <details className="group">
         <summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2.5 hover:bg-stone/50">
-          <span className="min-w-0 flex-1 basis-44 text-[15px]"><span className="mr-1.5 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>{line.label}
+          <span className="min-w-0 flex-1 basis-44 text-body"><span className="mr-1.5 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>{line.label}
             <span className="ml-2 text-xs text-muted">{line.docs.length} {line.docs.length === 1 ? "документ" : "док."}</span>
             {d !== null && <span className="block text-xs text-muted">прошлый период {eur(prev!)} · {signed(d)}</span>}</span>
-          <span className={"num text-right text-[15px] font-semibold " + (tone === "expense" ? "" : "")}>{eur(line.cents)}</span>
+          <span className={"num text-right text-body font-semibold " + (tone === "expense" ? "" : "")}>{eur(line.cents)}</span>
         </summary>
         <Docs docs={line.docs} />
       </details>
@@ -50,9 +50,9 @@ export function LineRow({ line, prev, tone }: { line: Line; prev?: number; tone?
 function Total({ label, cents, prev, strong }: { label: string; cents: number; prev?: number; strong?: boolean }) {
   return (
     <div className={"flex flex-wrap items-baseline gap-x-3 px-4 py-2.5 " + (strong ? "bg-stone" : "")}>
-      <span className={"min-w-0 flex-1 basis-44 " + (strong ? "text-[16px] font-bold" : "text-[15px] font-semibold")}>{label}
+      <span className={"min-w-0 flex-1 basis-44 " + (strong ? "text-body font-bold" : "text-body font-semibold")}>{label}
         {prev !== undefined && <span className="block text-xs font-normal text-muted">прошлый период {eur(prev)} · {signed(cents - prev)}</span>}</span>
-      <span className={"num text-right " + (strong ? "text-[19px] font-bold" : "text-[15px] font-bold") + (strong && cents < 0 ? " text-bad-text" : "")} data-total>{eur(cents)}</span>
+      <span className={"num text-right " + (strong ? "text-title font-bold" : "text-body font-bold") + (strong && cents < 0 ? " text-bad-text" : "")} data-total>{eur(cents)}</span>
     </div>
   );
 }
@@ -77,7 +77,7 @@ export function ReportBody({ cmp, notes }: { cmp: PnlComparison; notes?: ReportN
           )}
           <div className="border-t border-line"><Total label="Итого выручка" cents={r.revenue.totalCents} prev={p.revenue.totalCents} /></div>
         </div>
-        <p className="mt-1.5 text-xs text-muted" data-revenue-caption>{notes ? `${notes.period} · ` : ""}платежи в журнале, без PVN там, где есть счёт. Визиты Polar без внесённой оплаты сюда не входят{notes?.altegio && (notes.altegio.value ?? 0) > 0 ? `: ${eur(notes.altegio.value ?? 0)} (оценка по прайсу записи)` : ""}. Без счёта (PVN не выделен): {eur(r.revenue.withoutVatSplitCents)}.{r.mode === "cash" && r.vatInPaymentsCents !== 0 && <> PVN внутри платежей по счетам: {eur(r.vatInPaymentsCents)} (в выручку не входит).</>}</p>
+        <p className="mt-1.5 text-xs text-muted" data-revenue-caption>{notes ? `${notes.period} · ` : ""}платежи в журнале, {notes?.v2 ? "без НДС там, где есть счёт" : "без PVN там, где есть счёт"}. Визиты Polar без внесённой оплаты сюда не входят{notes?.altegio && (notes.altegio.value ?? 0) > 0 ? `: ${eur(notes.altegio.value ?? 0)} (оценка по прайсу записи)` : ""}. Без счёта ({notes?.v2 ? "НДС" : "PVN"} не выделен): {eur(r.revenue.withoutVatSplitCents)}.{r.mode === "cash" && r.vatInPaymentsCents !== 0 && <> {notes?.v2 ? "НДС" : "PVN"} внутри платежей по счетам: {eur(r.vatInPaymentsCents)} (в выручку не входит).</>}</p>
       </section>
 
       <section aria-labelledby="exp-h" data-section="expenses">
@@ -91,7 +91,7 @@ export function ReportBody({ cmp, notes }: { cmp: PnlComparison; notes?: ReportN
           )}
           <div className="border-t border-line"><Total label="Итого расходы" cents={r.expenses.totalCents} prev={p.expenses.totalCents} /></div>
         </div>
-        <p className="mt-1.5 text-xs text-muted">Подтверждённые расходы по дате расхода, без PVN: PVN вынесен в раздел ниже. Если компания не плательщик PVN, входной PVN остаётся расходом: уточните у бухгалтера.</p>
+        <p className="mt-1.5 text-xs text-muted">{notes?.v2 ? "Подтверждённые расходы по дате расхода, без НДС: он вынесен в раздел «Для бухгалтера» ниже. Если компания не плательщик НДС, входной НДС остаётся расходом: уточните у бухгалтера." : "Подтверждённые расходы по дате расхода, без PVN: PVN вынесен в раздел ниже. Если компания не плательщик PVN, входной PVN остаётся расходом: уточните у бухгалтера."}</p>
         {r.sharedExpenses && (
           <details className="card mt-2 overflow-hidden"><summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-sm"><span>Общие расходы без бизнеса (в этот вид не входят): {r.sharedExpenses.docs.length}</span><span className="num font-semibold">{eur(r.sharedExpenses.cents)}</span></summary><Docs docs={r.sharedExpenses.docs} /></details>
         )}
@@ -100,18 +100,18 @@ export function ReportBody({ cmp, notes }: { cmp: PnlComparison; notes?: ReportN
       <section aria-labelledby="res-h" data-section="result">
         <h2 id="res-h" className="sr-only">Результат</h2>
         <div className="card overflow-hidden"><Total strong label="Результат (выручка − расходы)" cents={r.resultCents} prev={p.resultCents} /></div>
-        {notes?.adSpend && <p className="mt-1.5 text-xs text-muted" data-ad-note>Реклама из кабинетов Meta и Google в этот результат пока не входит. За период кабинеты насчитали {eur(notes.adSpend.value ?? 0)} ({numCaption(notes.adSpend)}). Счёт Meta или Google, внесённый в «Расходы», уже учтён выше.</p>}
+        {notes?.adSpend && <p className="mt-1.5 text-xs text-muted" data-ad-note>{r.expenses.adsCents > 0 ? `Реклама Meta и Google уже в расходах: ${eur(r.expenses.adsCents)}${r.ads.vatAssumed ? " (с НДС: он не возвращается, допущение)" : ""}. ` : ""}За период кабинеты насчитали {eur(notes.adSpend.value ?? 0)} ({numCaption(notes.adSpend)}). Кабинет и счёт платформы за один месяц не складываются: берётся один из них.</p>}
       </section>
 
       <section aria-labelledby="vat-h" data-section="vat">
         <h2 id="vat-h" className="mb-1 text-lg font-semibold">{notes?.v2 ? "НДС (PVN)" : "PVN"} <span className="text-sm font-normal text-muted">ориентир для бухгалтера</span>{notes?.v2 && <InfoTip id="term.pvn" />}</h2>
-        <p className="mb-2 text-xs text-muted">Из счетов, сторно и расходов по дате документа, в обоих режимах одинаково. Это не декларация: ставки, обратное налогообложение и пропорцию вычета проверяет бухгалтер.</p>
+        <p className="mb-2 text-xs text-muted">Это не декларация: ставки и вычет проверяет бухгалтер.</p>
         <div className="card overflow-hidden">
           <ul className="divide-y divide-line">
-            <li><details className="group"><summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 px-4 py-2.5 hover:bg-stone/50"><span className="min-w-0 flex-1 basis-44 text-[15px]"><span className="mr-1.5 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>{notes?.v2 ? "НДС с продаж" : "PVN начисленный"} (счета и сторно){notes?.v2 && <InfoTip id="term.vatOutput" />}
-              <span className="block text-xs text-muted">{r.vat.outputRates.map((x) => `${x.rate} %: основа ${eur(x.baseCents)}, PVN ${eur(x.vatCents)}`).join(" · ") || "документов нет"}</span></span><span className="num text-right text-[15px] font-semibold">{eur(r.vat.outputCents)}</span></summary><Docs docs={r.vat.outputDocs} /></details></li>
-            <li><details className="group"><summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 px-4 py-2.5 hover:bg-stone/50"><span className="min-w-0 flex-1 basis-44 text-[15px]"><span className="mr-1.5 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>{notes?.v2 ? "НДС с покупок, можно вычесть" : "PVN к вычету"} (расходы){notes?.v2 && <InfoTip id="term.vatInput" />}
-              <span className="block text-xs text-muted">ставка по расходам расчётная{r.vat.inputRates.length ? `: ${r.vat.inputRates.map((x) => `${x.rate} %: PVN ${eur(x.vatCents)}`).join(" · ")}` : ""}</span></span><span className="num text-right text-[15px] font-semibold">{eur(r.vat.inputCents)}</span></summary><Docs docs={r.vat.inputDocs} /></details></li>
+            <li><details className="group"><summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 px-4 py-2.5 hover:bg-stone/50"><span className="min-w-0 flex-1 basis-44 text-body"><span className="mr-1.5 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>{notes?.v2 ? "НДС с продаж" : "PVN начисленный"} (счета и сторно){notes?.v2 && <InfoTip id="term.vatOutput" />}
+              <span className="block text-xs text-muted">{r.vat.outputRates.map((x) => `${x.rate} %: основа ${eur(x.baseCents)}, PVN ${eur(x.vatCents)}`).join(" · ") || "документов нет"}</span></span><span className="num text-right text-body font-semibold">{eur(r.vat.outputCents)}</span></summary><Docs docs={r.vat.outputDocs} /></details></li>
+            <li><details className="group"><summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 px-4 py-2.5 hover:bg-stone/50"><span className="min-w-0 flex-1 basis-44 text-body"><span className="mr-1.5 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>{notes?.v2 ? "НДС с покупок, можно вычесть" : "PVN к вычету"} (расходы){notes?.v2 && <InfoTip id="term.vatInput" />}
+              <span className="block text-xs text-muted">ставка по расходам расчётная{r.vat.inputRates.length ? `: ${r.vat.inputRates.map((x) => `${x.rate} %: PVN ${eur(x.vatCents)}`).join(" · ")}` : ""}</span></span><span className="num text-right text-body font-semibold">{eur(r.vat.inputCents)}</span></summary><Docs docs={r.vat.inputDocs} /></details></li>
           </ul>
           <div className="border-t border-line"><Total label="Разница (начисленный − к вычету)" cents={r.vat.balanceCents} prev={p.vat.balanceCents} /></div>
         </div>
@@ -126,7 +126,7 @@ export function ReportBody({ cmp, notes }: { cmp: PnlComparison; notes?: ReportN
               <div className="text-small text-muted">{numCaption(notes.owed)}</div>
             </div>
             <details className="card mt-2 overflow-hidden">
-              <summary className="flex min-h-[48px] cursor-pointer list-none items-center gap-2 px-4 py-2.5 text-sm">Выставленные счета без оплаты: {r.receivables.docs.length} на {eur(r.receivables.totalCents)}<InfoTip text="Это отдельный список по счетам обоих бизнесов. Он не равен «Нам должны»: там остаток по заказам HomeStory, включая заказы без счёта." /></summary>
+              <summary className="flex min-h-[48px] cursor-pointer list-none items-center gap-2 px-4 py-2.5 text-sm">Выставленные счета без оплаты: {r.receivables.docs.length} на {eur(r.receivables.totalCents)}<InfoTip text="Только выставленные счета обоих бизнесов. В «Нам должны» к ним добавлены заказы без счёта, а счёт к заказу не считается дважды." /></summary>
               {r.receivables.docs.length ? <Docs docs={r.receivables.docs} /> : <p className="border-t border-line px-4 py-3 text-sm text-muted">Все выставленные счета оплачены.</p>}
             </details>
           </>
@@ -135,12 +135,12 @@ export function ReportBody({ cmp, notes }: { cmp: PnlComparison; notes?: ReportN
         <h2 id="ar-h" className="mb-2 text-lg font-semibold">Дебиторка и непогашенные счета <span className="text-sm font-normal text-muted">на {dmy(r.receivables.asOf)}</span></h2>
         <div className="card overflow-hidden">
           <details className="group" open={r.receivables.docs.length > 0 && r.receivables.docs.length <= 8}>
-            <summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 px-4 py-2.5 hover:bg-stone/50"><span className="min-w-0 flex-1 basis-44 text-[15px]"><span className="mr-1.5 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>Не оплачено клиентами
-              <span className="block text-xs text-muted">счетов: {r.receivables.docs.length} · просрочено {eur(r.receivables.overdueCents)} · прошлый период {eur(p.receivables.totalCents)}</span></span><span className="num text-right text-[15px] font-bold" data-total>{eur(r.receivables.totalCents)}</span></summary>
+            <summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 px-4 py-2.5 hover:bg-stone/50"><span className="min-w-0 flex-1 basis-44 text-body"><span className="mr-1.5 inline-block text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>Не оплачено клиентами
+              <span className="block text-xs text-muted">счетов: {r.receivables.docs.length} · просрочено {eur(r.receivables.overdueCents)} · прошлый период {eur(p.receivables.totalCents)}</span></span><span className="num text-right text-body font-bold" data-total>{eur(r.receivables.totalCents)}</span></summary>
             {r.receivables.docs.length ? <Docs docs={r.receivables.docs} /> : <p className="border-t border-line px-4 py-3 text-sm text-muted">Все выставленные счета оплачены.</p>}
           </details>
         </div>
-        <p className="mt-1.5 text-xs text-muted" data-receivables-caption>Счета обоих бизнесов, с PVN, на {dmy(r.receivables.asOf)}: оплаты и сторно учтены на конец периода. Это не то же число, что «Нам должны» на «Сегодня»: там остаток по заказам HomeStory, включая заказы без счёта.</p>
+        <p className="mt-1.5 text-xs text-muted" data-receivables-caption>Счета обоих бизнесов, с PVN, на {dmy(r.receivables.asOf)}: оплаты и сторно учтены на конец периода. Это список счетов; «Нам должны» (то же число, что на «Сегодня») считает заказы и счета без заказа, без повторов.</p>
           </>
         )}
       </section>

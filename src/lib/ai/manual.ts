@@ -95,7 +95,7 @@ export async function submitManualStep(taskId: string, values: unknown, actor: A
 export async function requestAiForStep(taskId: string, actor: Actor): Promise<RunAgentResult> {
   const { task, step } = await loadStep(taskId);
   if (task.done) throw new UserError("Этот шаг уже выполнен.", 409);
-  if (step.reason === "special_category" || step.reason === "no_ai_contact") {
+  if (step.reason === "special_category" || step.reason === "no_ai_contact" || step.reason === "polar_client") {
     throw new UserError(step.reasonText, 409);
   }
   const r = await runAgent(step.agentKey, step.entity, step.input, actor, { noManualStep: true, business: task.business });
@@ -127,7 +127,7 @@ export async function copyTaskForAi(taskId: string): Promise<string> {
   const def = getAgent(step.agentKey);
   if (!def) throw new UserError(`Агент «${step.agentKey}» больше не существует.`, 409);
   let factsBlock = "";
-  if (step.reason !== "special_category" && step.reason !== "no_ai_contact") {
+  if (step.reason !== "special_category" && step.reason !== "no_ai_contact" && step.reason !== "polar_client") {
     const ctx = await def.context(step.entity, step.input);
     const scan = scanForForbidden(ctx.facts);
     if (!scan.forbiddenKeys.length && !scan.specialText && !ctx.specialCategory) {

@@ -20,7 +20,7 @@ export type {
 } from "./types";
 export { KNOWN_KINDS } from "./types";
 export {
-  requestApproval, decideApproval, batchApprove, cancelBatch, cancelApproval, redoApproval, snoozeApproval, snoozeUntil, handOverApproval,
+  requestApproval, decideApproval, batchApprove, cancelBatch, cancelApproval, redoApproval, supersedeForRevision, snoozeApproval, snoozeUntil, handOverApproval,
   settleApproval, retryApproval, assertMayHandle, expireApprovals, sweepApprovals, decide, decideBatch, handoverCandidates, batchBlocker, isStale, currentVersion,
 } from "./service";
 export { registerKind, kindSpec, type KindSpec } from "./registry";

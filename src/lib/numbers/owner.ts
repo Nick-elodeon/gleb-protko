@@ -7,7 +7,8 @@ import type { Session } from "../auth";
 import { can } from "../auth/can";
 import { adScope } from "../ads/repo";
 import { costPerLead } from "./cost";
-import { owedV1, type Owed } from "./debt";
+import { owed as owedFn, type Owed } from "./debt";
+import { profit as profitFn, type Profit } from "./profit";
 import { crmLeads, type CrmLeads } from "./leads";
 import { resolveRange, type NumRange } from "./period";
 import { altegioUnpaidEstimate, received, type Received } from "./revenue";
@@ -23,6 +24,11 @@ export type OwnerLine = {
   /** New people in the CRM, month by today (`unanswered` inside). */
   leads: CrmLeads | null;
   ads: { spend: AdSpend; leads: CrmLeads; cost: Num } | null;
+  /**
+   * 5th number (W2): «Прибыль ≈» of the month by today, ad money inside; its `label` carries the assumption («≈, допущение: НДС с рекламы не возвращается»).
+   * Needs `finance.read` and `ads.read` together (the ad money is inside the profit), otherwise null.
+   */
+  profit?: Profit | null;
   ranges: { money: NumRange; ads: NumRange };
 };
 
@@ -33,15 +39,17 @@ export async function ownerLine(s: Session, today: string, opts: { business?: "p
   const adsRange = resolveRange("14d", today, "yesterday");
   const canMoney = can(s, "finance.read") && scope.biz.length > 0;
   const canAds = can(s, "ads.read") && (scope.biz.length > 0 || scope.unassigned);
-  const [rec, est, owed, leads, adSp, adLeads] = await Promise.all([
+  const canProfit = canMoney && can(s, "ads.read") && scope.biz.length > 0;
+  const [rec, est, owed, leads, adSp, adLeads, prof] = await Promise.all([
     canMoney ? received(scope.biz, money) : null,
     canMoney ? altegioUnpaidEstimate(scope.biz, money) : null,
-    canMoney ? owedV1(scope.biz, today) : null,
+    canMoney ? owedFn(scope.biz, today) : null,
     scope.biz.length ? crmLeads(scope, money) : null,
     canAds ? adSpend(scope, adsRange) : null,
     canAds ? crmLeads(scope, adsRange, { fromAds: true }) : null,
+    canProfit ? profitFn(scope.biz, money.to.slice(0, 7), today) : null,
   ]);
   const ads = adSp && adLeads ? { spend: adSp, leads: adLeads, cost: costPerLead(adSp, adLeads) } : null;
-  return { received: rec, altegioEstimate: est && (est.value ?? 0) > 0 ? est : null, owed, leads, ads, ranges: { money, ads: adsRange } };
+  return { received: rec, altegioEstimate: est && (est.value ?? 0) > 0 ? est : null, owed, leads, ads, profit: prof, ranges: { money, ads: adsRange } };
 }
 

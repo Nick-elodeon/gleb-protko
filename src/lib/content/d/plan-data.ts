@@ -15,6 +15,8 @@ import { requestApproval } from "@/lib/approvals/service";
 import { deliverMany } from "@/lib/notify";
 import { withTx, type Actor } from "@/lib/mutate";
 import { upcomingOccasions, rigaToday } from "@/lib/content-core/seasonal";
+import { constraintsFor } from "@/lib/ai/loop/lessons";
+import { violations } from "@/lib/ai/loop/constraints";
 import {
   addDaysYmd, daysBetween, normalizeRubrics, occasionHints, rotateWeek, slotsInRange, labelYmd, FORMAT_LABEL,
   type IdeaDraft, type OccasionHint, type PlanIdeaOut, type Rubric, type Slot, type Biz, type PillarKey,
@@ -32,6 +34,8 @@ export type PlanWindowFacts = {
   rubrics: Rubric[];
   /** Free slots of the window (the model chooses one idea per slot by its number). */
   slots: Slot[];
+  /** Слоты сетки, убранные правилами владельца («не в субботу»): в план не попадают. Слова правила — для заметки на экране. */
+  skippedByRules: { date: string; time: string; rule: string }[];
   occupied: string[];
   history: Record<string, number>;
   occasions: OccasionHint[];
@@ -54,7 +58,15 @@ export async function planWindow(business: Business, from: string, days: number)
   const planned = await db().select({ at: schema.contentIdeas.plannedAt }).from(schema.contentIdeas)
     .where(and(eq(schema.contentIdeas.business, business), isNotNull(schema.contentIdeas.plannedAt), gte(schema.contentIdeas.plannedAt, start), lt(schema.contentIdeas.plannedAt, end), inArray(schema.contentIdeas.status, ["new", "planned", "in_work", "done"])));
   const occupied = new Set([...posts, ...planned].map((r) => `${ymd(r.at!)}|${hhmm(r.at!)}`));
-  const slots = all.filter((s) => !occupied.has(`${s.date}|${s.time}`));
+  const free = all.filter((s) => !occupied.has(`${s.date}|${s.time}`));
+  // Жёсткие правила Глеба (`content.slot`: «не в субботу», тихие часы) убирают слоты ДО плана, а не после: ни ИИ, ни ротация их не видят.
+  const cons = await constraintsFor(business, "content.slot").catch(() => []);
+  const skippedByRules: PlanWindowFacts["skippedByRules"] = [];
+  const slots = free.filter((s) => {
+    const hit = violations(cons, { fn: "content.slot", at: parseRigaLocal(`${s.date}T${s.time}`) })[0];
+    if (hit) skippedByRules.push({ date: s.date, time: s.time, rule: hit.text });
+    return !hit;
+  });
 
   // rubric history: 28 days before the window
   const since = parseRigaLocal(addDaysYmd(from, -28));
@@ -98,7 +110,7 @@ export async function planWindow(business: Business, from: string, days: number)
   return {
     business, from, days,
     brand: { name: brand.name, tone: brand.tone, forbiddenClaims: clean(brand.forbiddenClaims), ctas: brand.ctas as Record<string, string>, about: clean(brand.about ?? ""), language },
-    rubrics, slots, occupied: [...occupied], history, occasions: hints, usedTitles: titles.map((t) => t.t), knowledge,
+    rubrics, slots, skippedByRules, occupied: [...occupied], history, occasions: hints, usedTitles: titles.map((t) => t.t), knowledge,
     trends: trendsOut.map((t) => ({ title: t.title, source: t.kind })),
     allowedText: [brand.about, ...Object.values(brand.ctas as Record<string, string>), ...knowledge.map((k) => k.text), ...hints.map((h) => `${h.name} ${h.starter}`)].join(" "),
   };
@@ -148,7 +160,12 @@ export async function finishPlanBusiness(runId: string, business: Business, draf
   });
   // The card is requested after the commit: the fingerprint of the run («Устарел») is read from the committed row.
   if (out.done) {
+    // Уровень 4 «Контент-план без вашего Да»: исполнитель читает уровень и принимает план сам (только план одного бизнеса).
+    const single = out.businesses.length === 1 ? out.businesses[0]! : null;
+    const auto = single ? await (await import("./plan-run")).autoAcceptPlan(runId, single, Object.values(out.result.perBusiness).flatMap((p) => p.ideaIds)) : { accepted: false, proposalId: null };
+    if (auto.accepted) return { ideaIds: out.ideaIds, done: out.done };
     const r = await withTx((tx) => requestPlanApproval(tx, runId, out.businesses, out.result, out.aiRunId));
+    if (auto.proposalId) await (await import("@/lib/ai/loop/proposals")).linkApproval(auto.proposalId, r.id);
     await deliverMany(r.notificationIds).catch(() => undefined);
   }
   return { ideaIds: out.ideaIds, done: out.done };

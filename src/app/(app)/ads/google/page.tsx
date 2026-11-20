@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { showSpecialist } from "@/lib/ads/specialist";
 import { getSession } from "@/lib/auth";
 import { marketingScope } from "@/lib/marketing/scope";
 import { MarketingHeader } from "@/components/marketing/header";
@@ -28,7 +29,9 @@ export default async function GooglePage({ searchParams }: { searchParams: Promi
   if (!access.full) redirect("/marketing");
   const sp = await searchParams;
   const ms = await marketingScope(s, sp.biz);
-  const view: GoogleView = (GOOGLE_VIEWS as readonly string[]).includes(sp.v ?? "") ? (sp.v as GoogleView) : "campaigns";
+  const specialist = await showSpecialist(s);
+  // Второй ряд и виды кабинета — только специалисту: владелец с `ui.owner_v2` видит кампании.
+  const view: GoogleView = specialist && (GOOGLE_VIEWS as readonly string[]).includes(sp.v ?? "") ? (sp.v as GoogleView) : "campaigns";
   const period = resolvePeriod(sp.p);
   const compare = sp.cmp !== "off";
   const isOwner = s.role === "owner";
@@ -53,15 +56,15 @@ export default async function GooglePage({ searchParams }: { searchParams: Promi
     else if (view === "recs") body = <GoogleRecs rows={await loadRecommendations(s, ms)} />;
     else {
       const items = await loadGoogleJournal(s, ms);
-      body = items.length ? <Journal items={items} /> : <div className="card px-5 py-8 text-center text-sm text-muted">Изменений в кабинете за 30 дней нет. Журнал читает историю изменений Google Ads (с задержкой до нескольких минут). Действия панели появятся с M3.</div>;
+      body = items.length ? <Journal items={items} /> : <div className="card px-5 py-8 text-center text-sm text-muted">Изменений в кабинете за 30 дней нет.</div>;
     }
   }
   const insights = view === "campaigns" ? await loadInsights(s, ms.scope, { channel: "google" }).catch(() => null) : null;
   return (
     <div className="page-wide" data-biz={ms.scope}>
-      <MarketingHeader title="Google" sub={ms.isAll ? "Оба бизнеса: расход и результаты суммируются, цена заявки считается по каждому отдельно." : "Кампании, группы и ключи из рекламного кабинета. Только чтение."} ms={ms} />
-      <GoogleSubNav q={q} on="campaigns" />
-      <GoogleViewTabs q={q} view={view} />
+      <MarketingHeader title="Google" sub={ms.isAll ? "Все бизнесы: расход складывается, цена заявки — по каждому отдельно." : "Кампании, группы и ключи из рекламного кабинета. Только чтение."} ms={ms} />
+      {specialist && <GoogleSubNav q={q} on="campaigns" />}
+      {specialist && <GoogleViewTabs q={q} view={view} />}
       {strip}
       {(view === "campaigns" || view === "segments") && <GooglePeriodBar q={q} period={period.key} compare={view === "campaigns" ? compare : undefined} />}
       {body}

@@ -17,6 +17,8 @@ import { env } from "../env";
 import { entityHref, isEntityType } from "../entities";
 import { TZ } from "../time";
 import * as tgm from "../telegram";
+import { telegramSafe } from "./pii";
+import { normalizeLocale } from "../locale";
 
 type Notification = typeof schema.notifications.$inferSelect;
 
@@ -25,12 +27,15 @@ export type TgTransport = {
   send(chatId: string, html: string, keyboard?: TgKeyboard): Promise<{ message_id: number }>;
   answer(callbackId: string, text?: string): Promise<void>;
   clearKeyboard(chatId: string, messageId: number): Promise<void>;
+  /** Replace the buttons under a message (the brief keeps the cards that are still open). Optional: a transport without it clears the keyboard. */
+  editKeyboard?(chatId: string, messageId: number, keyboard: TgKeyboard): Promise<void>;
 };
 
 const realTransport: TgTransport = {
   send: (chatId, html, keyboard) => tgm.sendText(chatId, html, keyboard),
   answer: async (id, text) => { await tgm.answerCallback(id, text); },
   clearKeyboard: async (chatId, messageId) => { await tgm.editKeyboard(chatId, messageId, null); },
+  editKeyboard: async (chatId, messageId, keyboard) => { await tgm.editKeyboard(chatId, messageId, keyboard.length ? keyboard : null); },
 };
 
 let override: TgTransport | null | undefined;
@@ -135,7 +140,7 @@ export async function deliverTelegram(notificationId: string, now = new Date()):
   const [claimed] = await db().update(n).set({ deliveredTgAt: now }).where(and(eq(n.id, notificationId), isNull(n.deliveredTgAt))).returning({ id: n.id });
   if (!claimed) return "already";
   try {
-    const { html, keyboard } = renderNotification(row.n);
+    const { html, keyboard } = renderNotification(await telegramSafe(row.n, normalizeLocale(row.u.locale)));
     const m = await t.send(row.u.telegramChatId, html, keyboard.length ? keyboard : undefined);
     await db().update(n).set({ tgMessageId: String(m.message_id) }).where(eq(n.id, notificationId));
     return "sent";
@@ -188,7 +193,7 @@ export async function flushDeferred(now = new Date()): Promise<{ sent: number; d
     const ids = list.map((p) => p.id);
     const claimed = await db().update(n).set({ deliveredTgAt: now }).where(and(inArray(n.id, ids), isNull(n.deliveredTgAt))).returning({ id: n.id });
     if (!claimed.length) continue;
-    const items = list.filter((p) => claimed.some((c) => c.id === p.id));
+    const items = await Promise.all(list.filter((p) => claimed.some((c) => c.id === p.id)).map((p) => telegramSafe(p, normalizeLocale(u.locale))));
     const html = [`<b>За час: ${items.length}</b>`, ...items.slice(0, 15).map((p) => `• ${tgm.escapeHtml(p.title)}`), items.length > 15 ? `…и ещё ${items.length - 15}` : "", `${appUrl()}/decisions`].filter(Boolean).join("\n");
     try { await t.send(u.telegramChatId!, html); digests++; } catch { await db().update(n).set({ deliveredTgAt: null }).where(inArray(n.id, ids)); }
   }

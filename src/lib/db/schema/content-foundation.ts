@@ -60,14 +60,30 @@ export const postSlideSignals = pgTable("post_slide_signals", {
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [index("post_slide_signals_post_idx").on(t.postId), index("post_slide_signals_biz_idx").on(t.business, t.createdAt)]);
 
-/** Design (and ads) lesson: candidate after ≥3 similar signals, active after «Решения» `content.lesson`. */
+/**
+ * Машинно-проверяемое правило Глеба (03-spec §7.2 п.4): код блокирует предложение, которое его нарушает, до показа.
+ * `quiet_hours`: часы Риги [from, to) и/или дни недели (0 = воскресенье … 6 = суббота).
+ */
+export type LessonConstraint =
+  | { type: "never_touch"; objectId: string; label?: string }
+  | { type: "budget_cap"; maxPerDayCents: number }
+  | { type: "banned_words"; words: string[] }
+  | { type: "quiet_hours"; from?: number; to?: number; weekdays?: number[] }
+  | { type: "require_review"; fn: string };
+export const LESSON_AREAS = ["design", "caption", "ads", "reply", "video", "plan", "leads", "finance", "brief"] as const;
+export type LessonArea = (typeof LESSON_AREAS)[number];
+
+/**
+ * Память правил (одна на всё, 03-spec §7.1): уроки дизайна и рекламы, правила из комментариев Глеба (`feedback_to_rule`).
+ * candidate → active (после «Да» `content.lesson` или сразу, если `owner_direct`) → archived (✕ в «Чему научился ИИ»).
+ */
 export const designLessons = pgTable("design_lessons", {
   id: uuid("id").primaryKey().defaultRandom(),
   /** null = shared between Polar and HomeStory (only with `brand.share_design` on both). */
   business: businessEnum("business"),
   /** brand | shared */
   scope: text("scope").notNull().default("brand"),
-  /** design | caption | ads */
+  /** design | caption | ads | reply | video | plan | leads | finance | brief */
   area: text("area").notNull().default("design"),
   rule: text("rule").notNull(),
   evidence: jsonb("evidence").$type<Record<string, unknown>>().notNull().default({}),
@@ -78,7 +94,33 @@ export const designLessons = pgTable("design_lessons", {
   approvalId: uuid("approval_id"),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
-}, (t) => [index("design_lessons_biz_status_idx").on(t.business, t.status)]);
+  // ---- 0025 ai_loop: правила для агентов
+  /** Каким агентам правило (пусто = по `area`). */
+  agentKeys: text("agent_keys").array().notNull().default(sql`'{}'::text[]`),
+  /** Каким функциям (ads.pause, content.slot…; пусто = всем функциям агента). */
+  fns: text("fns").array().notNull().default(sql`'{}'::text[]`),
+  skillKey: text("skill_key"),
+  /** do | dont */
+  polarity: text("polarity").$type<"do" | "dont">().notNull().default("do"),
+  constraint: jsonb("constraint").$type<LessonConstraint>(),
+  /** one_off | preference | fact | rule (классификация `feedback_to_rule`); null — урок из сигналов. */
+  kind: text("kind").$type<"preference" | "fact" | "rule">(),
+  sourceProposalId: uuid("source_proposal_id"),
+  /** Сколько раз правило ушло в контекст агента. */
+  hits: integer("hits").notNull().default(0),
+  lastAppliedAt: ts("last_applied_at"),
+  /** Какое правило заменило (старое → archived). */
+  supersedes: uuid("supersedes"),
+  /** Слова самого Глеба (preference / fact): включено сразу, видно с ✕. */
+  ownerDirect: boolean("owner_direct").notNull().default(false),
+  expiresAt: ts("expires_at"),
+  createdBy: uuid("created_by"),
+  archivedAt: ts("archived_at"),
+  archivedBy: uuid("archived_by"),
+}, (t) => [
+  index("design_lessons_biz_status_idx").on(t.business, t.status),
+  index("design_lessons_agents_idx").using("gin", t.agentKeys),
+]);
 export type DesignLesson = typeof designLessons.$inferSelect;
 
 // ------------------------------------------------------------------ brand kit, knowledge, catalog (B, C, D)

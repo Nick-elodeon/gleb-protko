@@ -5,7 +5,7 @@
  */
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
-import type { Approval } from "@/lib/db/schema";
+import type { Approval, Business } from "@/lib/db/schema";
 import type { RunContext } from "@/lib/approvals/registry";
 import { mutate, userActor, withTx } from "@/lib/mutate";
 import { draftFromIdea } from "./ideas";
@@ -14,17 +14,40 @@ export async function runPlanApproval(a: Approval, ctx: RunContext): Promise<voi
   const pl = (a.editedPayload ?? a.payload) as { runId?: string; ideaIds?: string[]; createDrafts?: boolean };
   const runId = pl.runId ?? a.entityId;
   if (!runId) return;
-  const ids = pl.ideaIds ?? [];
+  await acceptPlanIdeas(runId, pl.ideaIds ?? [], pl.createDrafts !== false, ctx.actorId ?? null, a.id);
+}
+
+/** The run's proposals become the plan (+ drafts on their days). Shared by the «Да» on the card and the level-4 executor. */
+async function acceptPlanIdeas(runId: string, ids: string[], createDrafts: boolean, by: string | null, approvalId: string | null): Promise<number> {
   const rows = ids.length ? await db().select().from(schema.contentIdeas).where(and(inArray(schema.contentIdeas.id, ids), eq(schema.contentIdeas.planRunId, runId), eq(schema.contentIdeas.status, "new"))) : [];
-  const by = ctx.actorId ?? null;
   for (const idea of rows) {
     await withTx(async (tx) => {
       await tx.update(schema.contentIdeas).set({ status: "planned", used: false, updatedAt: new Date() }).where(eq(schema.contentIdeas.id, idea.id));
-      await mutate(tx, { entityType: "content_idea", entityId: idea.id, actor: userActor(by), changes: { status: ["new", "planned"] } });
+      await mutate(tx, { entityType: "content_idea", entityId: idea.id, actor: by ? userActor(by) : { kind: "system" }, changes: { status: ["new", "planned"] } });
     });
-    if (pl.createDrafts !== false && idea.business) await draftFromIdea({ ...idea, status: "planned" }, by);
+    if (createDrafts && idea.business) await draftFromIdea({ ...idea, status: "planned" }, by);
   }
-  await db().update(schema.planRuns).set({ status: "accepted", approvalId: a.id, finishedAt: new Date() }).where(eq(schema.planRuns.id, runId));
+  await db().update(schema.planRuns).set({ status: "accepted", approvalId, finishedAt: new Date() }).where(eq(schema.planRuns.id, runId));
+  return rows.length;
+}
+
+/**
+ * Исполнитель уровня 4 для `content.plan` (03-spec §7.4): если владелец разрешил «Контент-план без вашего Да» и уровень
+ * сейчас 4 (`tierFor` через `proposeAction`: пресет, стоп, правила владельца), план принимается сам — без карточки, с записью
+ * в журнале ИИ. Иначе — false, и вызывающий кладёт обычную карточку (предложение привязывается к ней через `linkProposal`).
+ */
+export async function autoAcceptPlan(runId: string, business: Business, ideaIds: string[], now = new Date()): Promise<{ accepted: boolean; proposalId: string | null }> {
+  const { tierFor, proposeAction } = await import("@/lib/ai/loop");
+  if ((await tierFor("content.plan", business, { now })).tier < 4) return { accepted: false, proposalId: null };
+  const r = await proposeAction({
+    agentKey: "content_plan_writer", fn: "content.plan", business, subject: { type: "plan_run", id: runId }, source: "ai", effect: "internal",
+    facts: { ideas: ideaIds.length }, payload: { runId, ideaIds }, why: "Вы разрешили ИИ принимать контент-план без вашего «Да».",
+    risk: "low", reversible: true, dedupeKey: `plan:auto:${runId}`, now,
+  });
+  if (!r.autoExecute || !r.proposal) return { accepted: false, proposalId: r.proposal?.status === "pending" ? r.proposal.id : null };
+  await acceptPlanIdeas(runId, ideaIds, true, null, null);
+  await (await import("@/lib/ai/loop")).markExecuted(r.proposal.id, { type: "plan_runs", id: runId });
+  return { accepted: true, proposalId: r.proposal.id };
 }
 
 /** Rejected / cancelled plan: proposals leave the plan but stay restorable (status `dropped`). */

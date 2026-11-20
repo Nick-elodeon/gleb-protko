@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
-import { getLocale } from "@/lib/locale";
+import { initLocale } from "@/i18n/server";
+import { I18nProvider } from "@/i18n/provider";
 
 const onest = localFont({
   src: [
@@ -18,9 +19,10 @@ export const metadata: Metadata = { title: "Gleb Protko", description: "Пане
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#F4F5F2" };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const locale = await initLocale();
   return (
-    <html lang={await getLocale()} className={onest.variable}>
-      <body className="font-sans antialiased">{children}</body>
+    <html lang={locale} className={onest.variable}>
+      <body className="font-sans antialiased"><I18nProvider locale={locale}>{children}</I18nProvider></body>
     </html>
   );
 }

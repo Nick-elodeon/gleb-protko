@@ -20,7 +20,7 @@ export async function received(biz: Business[], range: NumRange): Promise<Receiv
   const { from, to } = rangeBounds(range);
   const per = await Promise.all(biz.map(async (b) => ({ b, r: await bizRevenue(b, from, to) })));
   const parts: Num[] = per.map(({ b, r }) => ({ value: r.paymentsCents, unit: "eur", period: periodOf(range), source: `платежи в журнале, ${BIZ_RU[b]}`, scope: b }));
-  return { value: per.reduce((a, x) => a + x.r.paymentsCents, 0), unit: "eur", period: periodOf(range), source: "платежи в журнале, с PVN", scope: bizKey(biz), parts };
+  return { value: per.reduce((a, x) => a + x.r.paymentsCents, 0), unit: "eur", period: periodOf(range), source: "платежи в журнале, с НДС", scope: bizKey(biz), parts };
 }
 
 /** Polar: visits of Altegio that were attended and have no payment, by the price of the booking. An ESTIMATE, shown apart, never in `received`. */
@@ -45,5 +45,5 @@ export async function revenueNet(biz: Business[], range: NumRange): Promise<Num>
     }).from(p).leftJoin(inv, eq(inv.id, p.invoiceId)).where(and(inArray(p.business, biz), gte(p.paidAt, from), lt(p.paidAt, to), sql`${p.voidedAt} is null`));
     cents = toCents(Number(r?.s ?? 0) / 100);
   }
-  return { value: cents, unit: "eur", period: periodOf(range), source: "платежи в журнале, без PVN", scope: bizKey(biz) };
+  return { value: cents, unit: "eur", period: periodOf(range), source: "платежи в журнале, без НДС", scope: bizKey(biz) };
 }

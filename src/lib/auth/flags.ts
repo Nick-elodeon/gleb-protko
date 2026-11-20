@@ -8,6 +8,11 @@ import { db } from "../db";
 export const FEATURE_DEFAULTS: Record<string, boolean> = {
   /** Пересборка панели (волна 1): меню 4 + «Ещё», новая шапка, «Все разделы». Выключен: всё как раньше. Включается для Глеба и исполнителя (откат одним тумблером). */
   "ui.owner_v2": false,
+  // ---- wave 2 «ИИ-контур» (03-spec §7.4). Added by П9 (flag keeper); П5 reads them.
+  /** ИИ записывает предложения и сверяет себя (тень: Глеб не видит, внешних действий нет). Можно включать. */
+  "ai.loop": true,
+  /** Уровень 4: ИИ сам делает внешнее в лимитах (с журналом и отменой). Выключен, пока владелец не включит. */
+  "ai.autonomy": false,
   /** «Решения» in the menu (wave 1C turns it on). */
   "nav.decisions": true,
   /** «Автопилот» in the menu (wave 2C). */
@@ -56,6 +61,8 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   "ai.thread_summary": true,
   /** Chips «Понимание клиента». */
   "ai.profile_extractor": true,
+  /** Текст клиентов Polar в ИИ-разбор переписки. Выключен: здоровье и анамнез Polar в ИИ не уходят (решение владельца). */
+  "ai.polar_triage_text": false,
   // ---- wave 5C «Деньги-минимум»: ON by default; nothing needs a key (receipt photo → manual form, payment link → «отметить оплачено»).
   /** Invoices: from a quote / order, PDF, `/i/<token>`. */
   "money.invoices": true,
@@ -165,8 +172,24 @@ export async function loadFeatureFlags(): Promise<Record<string, boolean>> {
   return value;
 }
 
-/** Turn a feature on/off (owner settings, scripts, tests). */
+/** Flags that let the panel change an ad cabinet: they may not be turned on before the owner has set the ceilings (S5, 03-spec §8). */
+export const CAPS_GUARDED_FLAGS = ["ads.actions", "ads.actions.google"] as const;
+
+/**
+ * Turn a feature on/off (owner settings, scripts, tests).
+ * Turning on `ads.actions` / `ads.actions.google` goes through `assertCapsToEnable` (the daily ceiling and the monthly budget of every
+ * business with a cabinet): without them the flag stays off and a clear error is thrown. Turning off is always allowed.
+ */
 export async function setFeatureFlag(key: string, on: boolean): Promise<void> {
+  if (on && (CAPS_GUARDED_FLAGS as readonly string[]).includes(key)) {
+    // imported here: caps.ts imports this file (setAdsActionsEnabled), a top-level import would be a cycle
+    const caps = await import("../ads/actions/caps");
+    const rows = (await db().execute(sql`select default_business as b from ad_accounts where sync_enabled = true`)) as unknown as { b: string | null }[];
+    const set = new Set<"polar" | "homestory">();
+    for (const r of rows) { if (r.b === "polar" || r.b === "homestory") set.add(r.b); else { set.add("polar"); set.add("homestory"); } }
+    // no cabinet yet: both businesses must have their ceilings (the safe reading)
+    await caps.assertCapsToEnable(set.size ? [...set] : ["polar", "homestory"]);
+  }
   await db().execute(sql`
     insert into settings (key, business, value, updated_at) values ('features', null, ${JSON.stringify({ [key]: on })}::jsonb, now())
     on conflict (key, (coalesce(business, ''))) do update set value = settings.value || excluded.value, updated_at = now()`);

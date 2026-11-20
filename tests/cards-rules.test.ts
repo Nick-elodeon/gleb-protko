@@ -106,12 +106,27 @@ describe("G5/G6 темп месяца: только по бюджету, кот�
 
 describe("G7 нет показов", () => {
   const camp = (perDay: number, yesterday = 0) => campaign({ days: [...rows(4, 2, { impressions: perDay, spendCents: 300, clicks: 10 }), ...(yesterday ? rows(1, 1, { impressions: yesterday }) : [])] });
+  // «Сейчас» фиксировано: input().today = TODAY (2026-11-18), от реальной даты ничего не зависит.
+  // G7 считает свежесть по платформе: «вчера 0 показов» верно, только если платформа уже отдала данные за вчера (по этой кампании или по другой той же платформы).
+  const live = (platform: "meta" | "google" = "meta") => campaign({ id: "live", name: "Живая", platform, days: rows(4, 1, { impressions: 500, spendCents: 100, clicks: 5 }) });
   it("вчера 0 показов, за 3 дня до этого ≥ 3000: срочная карточка", () => {
-    const c = cards("G7", input({ campaigns: [camp(1000)] }));
+    const zeroYesterday = (perDay: number) => campaign({ days: [...rows(4, 2, { impressions: perDay, spendCents: 300, clicks: 10 }), ...rows(1, 1, { impressions: 0 })] });
+    const c = cards("G7", input({ campaigns: [zeroYesterday(1000)] }));
     expect(c).toHaveLength(1);
     expect(c[0]).toMatchObject({ ruleKey: "G7", urgency: "urgent" });
-    expect(cards("G7", input({ campaigns: [camp(999)] }))).toHaveLength(0);
+    expect(cards("G7", input({ campaigns: [zeroYesterday(999)] }))).toHaveLength(0);
     expect(cards("G7", input({ campaigns: [camp(1000, 5)] }))).toHaveLength(0);
+  });
+  it("строки за вчера у кампании нет, но платформа уже отдала вчерашние данные по другой кампании: карточка есть", () => {
+    const c = cards("G7", input({ campaigns: [camp(1000), live("meta")] }));
+    expect(c).toHaveLength(1);
+    expect(c[0]).toMatchObject({ ruleKey: "G7", objectId: "c1", urgency: "urgent" });
+  });
+  it("свежесть по каждой платформе отдельно: Meta свежая, Google ещё без вчерашних данных — Google молчит", () => {
+    expect(cards("G7", input({ campaigns: [campaign({ id: "g1", platform: "google", days: rows(4, 2, { impressions: 1000, spendCents: 300, clicks: 10 }) }), live("meta")] }))).toHaveLength(0);
+  });
+  it("у платформы вообще нет данных за вчера: это не «нет показов»", () => {
+    expect(cards("G7", input({ campaigns: [camp(1000)] }))).toHaveLength(0);
   });
   it("данные устарели (синк не дошёл до вчера): это не «нет показов»", () => {
     expect(cards("G7", input({ campaigns: [camp(1000)], lastDataDay: d(2) }))).toHaveLength(0);

@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { showSpecialist } from "@/lib/ads/specialist";
 import clsx from "clsx";
 import { desc, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -15,11 +17,15 @@ const STATUS = { draft: ["Черновик", "neutral"], scheduled: ["Запла
 
 export default async function Campaigns({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const sp = await searchParams;
+  const session = await getSession();
+  // `ui.owner_v2`: рассылки без внутренних вкладок. «Автосообщения» живут в «Что сделал ИИ → Без моего Да», «Шаблоны» — в Настройках.
+  const specialist = session ? await showSpecialist(session) : true;
+  if (!specialist && sp.tab === "automations") redirect("/autopilot?tab=limits");
+  if (!specialist && sp.tab === "templates") redirect("/settings/templates");
   const tab = sp.tab ?? "broadcasts";
   const scope = await getScope();
   const biz = scopeBiz(scope);
   await ensureDefaultAutomations();
-  const session = await getSession();
   const [camps, autos, tpls] = await Promise.all([
     db().select().from(schema.campaigns).where(inArray(schema.campaigns.business, biz)).orderBy(desc(schema.campaigns.createdAt)).limit(100),
     db().select().from(schema.automations).where(inArray(schema.automations.business, biz)),
@@ -27,9 +33,9 @@ export default async function Campaigns({ searchParams }: { searchParams: Promis
   ]);
   return (
     <div className="mx-auto max-w-[1000px]">
-      <PageHeader title="Рассылки" sub="Разовые рассылки по базе, автосообщения и шаблоны ответов"
+      <PageHeader title="Рассылки" sub={specialist ? "Разовые рассылки по базе, автосообщения и шаблоны ответов" : "Разовые рассылки по базе клиентов"}
         actions={<Link href="/campaigns/new" className="btn-primary"><Icon name="plus" className="h-4 w-4" />Рассылка</Link>} />
-      <Tabs active={`?tab=${tab}`} items={[{ href: "?tab=broadcasts", label: "Рассылки", count: camps.length }, { href: "?tab=automations", label: "Автосообщения", count: autos.filter((a) => a.enabled).length }, { href: "?tab=templates", label: "Шаблоны ответов", count: tpls.length }]} />
+      {specialist && <Tabs active={`?tab=${tab}`} items={[{ href: "?tab=broadcasts", label: "Рассылки", count: camps.length }, { href: "?tab=automations", label: "Автосообщения", count: autos.filter((a) => a.enabled).length }, { href: "?tab=templates", label: "Шаблоны ответов", count: tpls.length }]} />}
       {tab === "broadcasts" && (camps.length === 0 ? (
         <div className="card p-6">
           <h2 className="h2">Рассылок ещё не было</h2>
@@ -53,7 +59,7 @@ export default async function Campaigns({ searchParams }: { searchParams: Promis
       {tab === "automations" && (
         <>
           <ul className="card divide-y divide-line">{autos.map((a) => <AutomationRow key={a.id} a={a} />)}</ul>
-          <p className="mt-3 text-sm text-muted">Автосообщения уходят с 09:00 до 20:00 по Риге, каждое один раз на визит или заказ. Сообщения о смене этапа заказа отправляются при переносе карточки, с предпросмотром.</p>
+          <p className="mt-3 text-sm text-muted">Автосообщения уходят с 09:00 до 20:00 по Риге, по одному на визит или заказ.</p>
         </>
       )}
       {tab === "templates" && (

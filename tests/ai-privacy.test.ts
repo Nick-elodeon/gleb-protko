@@ -73,7 +73,8 @@ beforeEach(async () => {
   await resetAiDb();
   const [o] = await D().insert(S().users).values({ email: "o@t.l", name: "Глеб", passwordHash: "x", role: "owner", job: "owner" }).returning();
   ownerId = o.id;
-  const [c] = await D().insert(S().contacts).values({ name: PII.name, phone: PII.phones[1], email: PII.emails[0], businesses: ["polar"] }).returning();
+  // Клиент HomeStory: текст клиентов Polar в модель не уходит вовсе (S9, tests/messaging-polar-text.test.ts), здесь проверяется маскирование.
+  const [c] = await D().insert(S().contacts).values({ name: PII.name, phone: PII.phones[1], email: PII.emails[0], businesses: ["homestory"] }).returning();
   contactId = c.id;
   last = {};
 });

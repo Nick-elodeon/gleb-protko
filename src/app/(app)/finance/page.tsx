@@ -14,7 +14,11 @@ import { PayButton } from "@/components/orders/pay-sheet";
 import { ymd } from "@/lib/time";
 import { monthRange } from "@/lib/numbers/period";
 import { received, altegioUnpaidEstimate } from "@/lib/numbers/revenue";
-import { owedV1 } from "@/lib/numbers/debt";
+import { owed as owedFn } from "@/lib/numbers/debt";
+import { monthResult } from "@/lib/numbers/month-result";
+import { MonthResultView } from "@/components/money/month-result";
+import { InfoTip } from "@/components/ui/info-tip";
+import { loadFeatureFlags } from "@/lib/auth/flags";
 import { numCaption } from "@/lib/numbers/types";
 import { monthSummary } from "@/lib/billing/summary";
 import { PhoneCollapse } from "@/components/ui/phone-collapse";
@@ -48,7 +52,13 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
   const today = ymd(new Date());
   const bizList: Business[] = biz ? [biz] : ["polar", "homestory"];
   const range = monthRange(month, today, "today");
-  const [recv, altegio, owed] = await Promise.all([received(bizList, range), altegioUnpaidEstimate(bizList, range), owedV1(bizList, today)]);
+  const flags = await loadFeatureFlags();
+  const v2 = flags["ui.owner_v2"] === true;
+  const [recv, altegio, owed, result] = await Promise.all([
+    received(bizList, range), altegioUnpaidEstimate(bizList, range), owedFn(bizList, today),
+    v2 ? monthResult(session, month, today, new Date(), biz ?? "all") : Promise.resolve(null),
+  ]);
+  const debtByOrder = new Map(debtRows.map((d) => [d.orderId, d]));
   const revTotal = recv.value ?? 0;
   const revAltegio = altegio.value ?? 0;
   const q = (patch: Record<string, string | undefined>) => {
@@ -63,39 +73,53 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
   const remindable = isOwner ? (await remindableDebts(debtRows, new Date())).length : 0;
   const canPay = session.role === "owner" || session.role === "manager";
   const exportBiz = biz ? `&business=${biz}` : "";
-  return (
-    <div className="page-wide space-y-8">
-      <PageHeader title="Финансы" sub="Деньги считаются по журналу платежей: сколько получено и кто должен." />
-      <section aria-label="Итоги" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="card p-4"><div className="text-xs text-muted">Получено за {MONTHS[m - 1]} {y}</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px]">{eur(revTotal)}</div><div className="text-xs text-muted">{numCaption(recv)} · платежей: {all.filter((p) => !p.voidedAt).length}</div>{revAltegio > 0 && <div className="mt-1 text-xs text-muted" data-altegio-estimate>Визиты Polar без внесённой оплаты: {eur(revAltegio)} (оценка по прайсу записи, в «Получено» не входит)</div>}</div>
-        {biz !== "polar" && <div className="card p-4"><div className="text-xs text-muted">Должны нам</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px] text-warn-text">{eur(debtTotal)}</div><div className="text-xs text-muted">{numCaption(owed)} · заказов с остатком: {debtRows.length}</div></div>}
-        {biz !== "polar" && <div className="card p-4"><div className="text-xs text-muted">Из них заказ уже готов</div><div className={"num mt-1 text-[19px] font-bold sm:text-[24px] " + (lateTotal > 0 ? "text-bad-text" : "")}>{eur(lateTotal)}</div><div className="text-xs text-muted">этап «Готово» и дальше</div></div>}
-        <div className="card p-4"><div className="text-xs text-muted">По способам</div><div className="mt-1 space-y-0.5 text-sm">{totalsByMethod(all).length ? totalsByMethod(all).map((t) => <div key={t.method} className="flex flex-wrap justify-between gap-x-2"><span className="text-muted">{t.label}</span><span className="num font-semibold">{eur(t.cents)}</span></div>) : <span className="text-muted">Платежей нет</span>}</div></div>
-      </section>
-
+  const summary = (
       <section aria-label="Сводка месяца: счета и расходы" data-month-summary>
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-lg font-semibold">Сводка месяца: {MONTHS[m - 1]} {y}</h2>
           <span className="flex gap-3 text-sm font-semibold text-primary"><Link href="/finance/invoices">Счета</Link><Link href="/finance/expenses">Расходы</Link>{isOwner && <Link href="/finance/settings">Настройки</Link>}</span></div>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div className="card p-4"><div className="text-xs text-muted">Выставлено счетов</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px]">{eur(ms.invoicedCents)}</div><div className="text-xs text-muted">документов: {ms.invoicedCount}</div></div>
-          <div className="card p-4"><div className="text-xs text-muted">Оплачено по счетам</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px]">{eur(ms.paidOnInvoicesCents)}</div><div className="text-xs text-muted">ждут оплаты: {eur(ms.outstandingCents)}{ms.overdueCents > 0 ? ` · просрочено ${eur(ms.overdueCents)}` : ""}</div></div>
-          <div className="card p-4"><div className="text-xs text-muted">Расходы за месяц</div><div className="num mt-1 text-[19px] font-bold sm:text-[24px]">{eur(ms.expensesCents)}</div><div className="text-xs text-muted">записей: {ms.expensesCount} · в т.ч. PVN {eur(ms.expensesVatCents)}</div></div>
+          <div className="card p-4"><div className="text-xs text-muted">Выставлено счетов</div><div className="num mt-1 text-title font-bold sm:text-display">{eur(ms.invoicedCents)}</div><div className="text-xs text-muted">документов: {ms.invoicedCount}</div></div>
+          <div className="card p-4"><div className="text-xs text-muted">Оплачено по счетам</div><div className="num mt-1 text-title font-bold sm:text-display">{eur(ms.paidOnInvoicesCents)}</div><div className="text-xs text-muted">ждут оплаты: {eur(ms.outstandingCents)}{ms.overdueCents > 0 ? ` · просрочено ${eur(ms.overdueCents)}` : ""}</div></div>
+          <div className="card p-4"><div className="text-xs text-muted">Расходы за месяц</div><div className="num mt-1 text-title font-bold sm:text-display">{eur(ms.expensesCents)}</div><div className="text-xs text-muted">записей: {ms.expensesCount} · в т.ч. НДС {eur(ms.expensesVatCents)}</div></div>
           <div className="card p-4"><div className="text-xs text-muted">Требует внимания</div><div className="mt-1 text-sm">черновиков чеков: <b>{ms.draftCount}</b><br />ждут решения: <b>{ms.needsApprovalCount}</b></div></div>
         </div>
-        <p className="mt-2 text-xs text-muted">Суммы из счетов, журнала платежей и расходов. Прибыль, PVN и закрытие месяца: вкладки «Отчёт» и «Закрытие месяца».</p>
+        <p className="mt-2 text-xs text-muted">Счета, платежи и расходы. Прибыль и НДС: «Отчёт», «Закрытие месяца».</p>
       </section>
+  );
+  return (
+    <div className="page-wide space-y-8">
+      <PageHeader title={v2 && result ? "Деньги" : "Финансы"} sub={v2 && result ? "Итог месяца: сколько заработали, сколько ушло и кто ещё должен." : "Деньги считаются по журналу платежей: сколько получено и кто должен."} />
+      {v2 && result && (
+        <>
+          <div className="flex items-center gap-1" aria-label="Месяц">
+            <Link className="btn-ghost min-h-[44px] px-3" href={q({ month: shiftMonth(month, -1) })} aria-label="Предыдущий месяц">←</Link>
+            <span className="w-40 text-center text-sm font-semibold first-letter:uppercase" data-month>{MONTHS[m - 1]} {y}</span>
+            <Link className="btn-ghost min-h-[44px] px-3" href={q({ month: shiftMonth(month, 1) })} aria-label="Следующий месяц">→</Link>
+          </div>
+          <MonthResultView r={result} monthTitle={`${MONTHS[m - 1]} ${y}`} />
+        </>
+      )}
+      {!(v2 && result) && <section aria-label="Итоги" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="card p-4"><div className="text-xs text-muted">Получено за {MONTHS[m - 1]} {y}</div><div className="num mt-1 text-title font-bold sm:text-display">{eur(revTotal)}</div><div className="text-xs text-muted">{numCaption(recv)} · платежей: {all.filter((p) => !p.voidedAt).length}</div>{revAltegio > 0 && <div className="mt-1 text-xs text-muted" data-altegio-estimate>Визиты Polar без внесённой оплаты: {eur(revAltegio)} (оценка по прайсу записи, в «Получено» не входит)</div>}</div>
+        {biz !== "polar" && <div className="card p-4"><div className="text-xs text-muted">Должны нам</div><div className="num mt-1 text-title font-bold sm:text-display text-warn-text">{eur(debtTotal)}</div><div className="text-xs text-muted">{numCaption(owed)} · заказов с остатком: {debtRows.length}</div></div>}
+        {biz !== "polar" && <div className="card p-4"><div className="text-xs text-muted">Из них заказ уже готов</div><div className={"num mt-1 text-title font-bold sm:text-display " + (lateTotal > 0 ? "text-bad-text" : "")}>{eur(lateTotal)}</div><div className="text-xs text-muted">этап «Готово» и дальше</div></div>}
+        <div className="card p-4"><div className="text-xs text-muted">По способам</div><div className="mt-1 space-y-0.5 text-sm">{totalsByMethod(all).length ? totalsByMethod(all).map((t) => <div key={t.method} className="flex flex-wrap justify-between gap-x-2"><span className="text-muted">{t.label}</span><span className="num font-semibold">{eur(t.cents)}</span></div>) : <span className="text-muted">Платежей нет</span>}</div></div>
+      </section>}
+
+      {!(v2 && result) && summary}
 
       {biz !== "polar" && (
         <section aria-labelledby="debt-h" id="debts">
-          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2 id="debt-h" className="text-lg font-semibold">Должны нам</h2>{isOwner && debtRows.length > 0 && <a className="text-sm font-semibold text-primary" href="/api/finance/export?kind=debts">Скачать список должников (CSV)</a>}</div>
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2 id="debt-h" className="text-lg font-semibold">{v2 ? `Нам должны ${eur(owed.value ?? 0)} · ${owed.phrase}` : "Должны нам"}</h2>{isOwner && debtRows.length > 0 && <a className="text-sm font-semibold text-primary" href="/api/finance/export?kind=debts">Скачать список должников (CSV)</a>}</div>
           {debtRows.length > 0 && (
-            <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-white px-4 py-3 text-[15px]" data-debts-strip>
+            <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-white px-4 py-3 text-body" data-debts-strip>
               <span>Должны: <b>{eur(sumCents(debtRows.map((d) => d.debtCents)))}</b> · заказов: <b>{debtRows.length}</b></span>
               {isOwner && remindable > 0 && <RemindDebtsButton n={remindable} className="btn-primary ml-auto" />}
             </div>
           )}
-          {sp.pay === "1" && debtRows.length > 0 && <p className="mb-3 rounded-xl border border-primary/30 bg-primary/[0.05] px-4 py-3 text-sm">Выберите заказ, по которому пришла оплата, и нажмите «Принять оплату». Заказа нет в списке: откройте его в разделе «Заказы».</p>}
-          {debtRows.length === 0 ? <Empty title="Долгов нет" text="Все заказы с суммой оплачены полностью." /> : (
+          {sp.pay === "1" && debtRows.length > 0 && <p className="mb-3 rounded-xl border border-primary/30 bg-primary/[0.05] px-4 py-3 text-sm">Выберите заказ и нажмите «Принять оплату». Нет в списке: откройте «Заказы».</p>}
+          {v2 && <p className="mb-3 text-xs text-muted" data-owed-caption>{numCaption(owed)}</p>}
+          {(v2 ? owed.items.length : debtRows.length) === 0 ? <Empty title="Долгов нет" text="Все заказы и счета оплачены полностью." /> : (
             <ul className="card divide-y divide-line">
               {debtRows.map((d) => (
                 <li key={d.orderId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
@@ -105,10 +129,19 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
                   </Link>
                   <div className="w-40 text-right text-xs text-muted"><div className="num">{fmtMoney(d.paidCents, { decimals: "auto" })} из {fmtMoney(d.totalCents, { decimals: "auto" })}</div>
                     <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-stone-2" role="progressbar" aria-label="Оплачено" aria-valuemin={0} aria-valuemax={100} aria-valuenow={d.totalCents > 0 ? Math.round((d.paidCents / d.totalCents) * 100) : 0}><div className="h-full bg-warn" style={{ width: `${d.totalCents > 0 ? Math.min(100, Math.round((d.paidCents / d.totalCents) * 100)) : 0}%` }} /></div></div>
-                  <div className="num w-24 text-right text-[17px] font-bold text-warn-text">{eur(d.debtCents)}</div>
+                  <div className="num w-24 text-right text-body font-bold text-warn-text">{eur(d.debtCents)}</div>
                   {canPay && <PayButton orderId={d.orderId} totalCents={d.totalCents} paidCents={d.paidCents} className="btn-primary min-h-[44px] px-3 text-sm" />}
                   <DebtReminder orderId={d.orderId} name={d.name} phone={d.phone} number={d.number}
                     text={fillTemplate(rule.debt.text, { имя: d.name.split(" ")[0], номер: d.number, сумма: eur(d.debtCents) })} />
+                </li>
+              ))}
+              {v2 && owed.items.filter((it) => it.kind === "invoice").map((it) => (
+                <li key={it.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3" data-owed-invoice>
+                  <Link href={it.href} className="min-w-0 flex-1 basis-56 hover:text-primary">
+                    <span className="block truncate text-sm font-semibold">Счёт {it.number} · {it.name}</span>
+                    <span className="block text-xs text-muted">{it.dueDate ? `оплатить до ${it.dueDate}` : "срок не указан"}{it.overdue && <> · <span className="font-semibold text-bad-text">просрочен</span></>}</span>
+                  </Link>
+                  <div className="num w-24 text-right text-body font-bold text-warn-text">{eur(it.debtCents)}</div>
                 </li>
               ))}
             </ul>
@@ -119,11 +152,11 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
       <section aria-labelledby="pay-h">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 id="pay-h" className="text-lg font-semibold">Платежи за период</h2>
-          <div className="flex items-center gap-1">
+          {!(v2 && result) && <div className="flex items-center gap-1">
             <Link className="btn-ghost min-h-[44px] px-3" href={q({ month: shiftMonth(month, -1) })} aria-label="Предыдущий месяц">←</Link>
             <span className="w-36 text-center text-sm font-semibold first-letter:uppercase">{MONTHS[m - 1]} {y}</span>
             <Link className="btn-ghost min-h-[44px] px-3" href={q({ month: shiftMonth(month, 1) })} aria-label="Следующий месяц">→</Link>
-          </div>
+          </div>}
         </div>
         <PhoneCollapse title={<span className="text-sm font-semibold">Фильтры{method || kind || showVoided ? " (включены)" : ""}</span>} className="mb-3" summaryClassName="rounded-xl border border-line bg-white px-3 lg:hidden">
         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm lg:mt-0">
@@ -156,9 +189,22 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
           </>
         )}
       </section>
+
+      {v2 && result && (
+        <details className="card p-4" data-accountant>
+          <summary className="cursor-pointer text-body font-semibold">Для бухгалтера</summary>
+          <div className="mt-4 space-y-4">
+            {summary}
+            <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold text-primary">
+              <Link href="/finance/report">Отчёт</Link><Link href="/finance/close">Закрытие месяца</Link><Link href="/finance/bank">Банк</Link>
+              <Link href="/finance/invoices">Счета</Link><Link href="/finance/expenses">Расходы</Link>
+            </p>
+          </div>
+        </details>
+      )}
     </div>
   );
 }
 
 const plural = (n: number, a: string, b: string, c: string) => { const m = n % 100, d = n % 10; return m >= 11 && m <= 14 ? c : d === 1 ? a : d >= 2 && d <= 4 ? b : c; };
-const chip = (on: boolean) => "inline-flex min-h-[36px] items-center rounded-full border px-3 py-1 text-[13px] font-medium " + (on ? "border-primary bg-primary/[0.08] text-primary" : "border-line text-muted hover:bg-stone");
+const chip = (on: boolean) => "inline-flex min-h-[36px] items-center rounded-full border px-3 py-1 text-small font-medium " + (on ? "border-primary bg-primary/[0.08] text-primary" : "border-line text-muted hover:bg-stone");

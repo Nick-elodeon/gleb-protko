@@ -2,6 +2,7 @@
 import Link from "next/link";
 import clsx from "clsx";
 import { stopText, useStop, type StopLite } from "./stop-store";
+import { t, intlLocale } from "@/i18n";
 
 /** Что нужно шапке от состояния ИИ. Собирается на сервере (`load.ts`) из `aiStatus()`; когда П5 даст `getAiStatus()`, меняется только загрузчик. */
 export type AiStatusModel = {
@@ -17,21 +18,21 @@ export type AiStatusView = { tone: AiTone; glyph: "●" | "■" | "○"; text: s
 
 const eur = (cents: number, whole = false) => {
   const v = cents / 100;
-  return `${v.toLocaleString("ru-RU", { minimumFractionDigits: whole && Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })} €`;
+  return `${v.toLocaleString(intlLocale(), { minimumFractionDigits: whole && Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })} €`;
 };
 export const AI_HREF = "/autopilot/ai";
 
 /** Состояния §4.1. Порядок важен: стоп перекрывает всё, потом «нет ключа», пауза, лимит, предупреждение. */
 export function aiStatusView(m: AiStatusModel, stop?: StopLite | null): AiStatusView {
   const stopped = stopText(stop ?? null);
-  if (stopped) return { tone: "bad", glyph: "■", text: stopped, short: "Стоп", href: AI_HREF };
-  if (!m.connected) return { tone: "muted", glyph: "○", text: "ИИ не подключён", short: "ИИ выкл.", href: AI_HREF };
-  if (m.paused) return { tone: "warn", glyph: "■", text: "ИИ на паузе", short: "ИИ пауза", href: AI_HREF };
+  if (stopped) return { tone: "bad", glyph: "■", text: stopped, short: t("shell.common.stop"), href: AI_HREF };
+  if (!m.connected) return { tone: "muted", glyph: "○", text: t("common.common.iiNePodklyuchen"), short: t("shell.aiStatus.iiVykl"), href: AI_HREF };
+  if (m.paused) return { tone: "warn", glyph: "■", text: t("shell.aiStatus.iiNaPauze"), short: t("shell.aiStatus.iiPauza"), href: AI_HREF };
   if (m.monthlyCents > 0 && m.spentMonthCents >= m.monthlyCents)
-    return { tone: "bad", glyph: "■", text: "Лимит ИИ исчерпан — работают только правила", short: "Лимит ИИ", href: AI_HREF, cta: { label: "Поднять лимит?", href: AI_HREF } };
+    return { tone: "bad", glyph: "■", text: t("shell.aiStatus.limitIiIscherpanRabotayut"), short: t("shell.aiStatus.limitIi"), href: AI_HREF, cta: { label: t("shell.aiStatus.podnyatLimit"), href: AI_HREF } };
   if (m.monthlyCents > 0 && m.usedPercent >= Math.min(80, m.alertPercent || 80))
-    return { tone: "warn", glyph: "●", text: `ИИ: осталось ${Math.max(0, Math.round(100 - m.usedPercent))} %`, short: "ИИ", href: AI_HREF };
-  return { tone: "ok", glyph: "●", text: `ИИ работает · ${eur(m.spentMonthCents)} из ${eur(m.monthlyCents, true)}`, short: "ИИ", href: AI_HREF };
+    return { tone: "warn", glyph: "●", text: t("shell.aiStatus.iiOstalos", { usedPercent: Math.max(0, Math.round(100 - m.usedPercent)) }), short: t("common.common.ii"), href: AI_HREF };
+  return { tone: "ok", glyph: "●", text: t("shell.aiStatus.iiRabotaetIz", { spentMonthCents: eur(m.spentMonthCents), monthlyCents: eur(m.monthlyCents, true) }), short: t("common.common.ii"), href: AI_HREF };
 }
 
 const TONE: Record<AiTone, string> = { ok: "text-ok-text", warn: "text-warn-text", bad: "text-bad-text", muted: "text-muted" };

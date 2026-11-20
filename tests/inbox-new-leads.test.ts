@@ -50,4 +50,28 @@ describe("inbox chips", () => {
     const chips = await V.inboxChipCounts(["homestory"], NOW);
     expect(chips).toMatchObject({ new: 0, unread: 0, all: 0 });
   });
+
+  it("«Новые заявки» = «Сегодня»: то же число и те же люди (форма сайта без сделки, лид Meta, старый лид после импорта)", async () => {
+    const hs = async (name: string, createdAt: Date, o: { deal?: Date; conv?: boolean } = {}) => {
+      const [c] = await dbm.db().insert(dbm.schema.contacts).values({ name, businesses: ["homestory"], createdAt, lastActivityAt: createdAt } as never).returning();
+      if (o.deal) await dbm.db().insert(dbm.schema.deals).values({ contactId: c.id, business: "homestory", title: name, stage: "hs:new", createdAt: o.deal } as never);
+      if (o.conv) await dbm.db().insert(dbm.schema.conversations).values({ business: "homestory", channel: "instagram", externalId: `ig${++seq}`, contactId: c.id, status: "open", slaDueAt: new Date(), unread: 1 });
+      return c;
+    };
+    const form = await hs("Форма сайта, без сделки", daysAgo(2));
+    const meta = await hs("Лид Meta", daysAgo(1), { deal: daysAgo(1), conv: true });
+    await hs("Импорт: контакт старый, сделка сегодня", daysAgo(90), { deal: NOW });
+    await hs("Старый клиент пишет сегодня", daysAgo(60), { conv: true });
+
+    const chips = await V.inboxChipCounts(["homestory"], NOW);
+    const session = { userId: "00000000-0000-4000-8000-0000000000aa", role: "owner", name: "Глеб", job: "owner", businesses: ["homestory"], flags: { finance: true, health: false, export: false, approve: true }, approveLimitCents: null, features: {} } as never;
+    const today = (await import("@/lib/time")).ymd(NOW);
+    const line = await N.ownerLine(session, today, { business: "homestory" });
+    expect(chips.new).toBe(2);
+    expect(line.leads?.value).toBe(chips.new); // одно число на «Сегодня» и на чипе /inbox
+    const people = await N.newPeopleList({ biz: ["homestory"], unassigned: false }, V.newLeadsRange(NOW));
+    expect(people.map((p) => p.id).sort()).toEqual([form.id, meta.id].sort());
+    // «ждут ответа» на «Сегодня» считает тех же новых людей, у кого диалог ждёт
+    expect(line.leads?.unanswered).toBe(1);
+  });
 });

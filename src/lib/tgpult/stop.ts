@@ -10,7 +10,7 @@ import type { TgCallback } from "./types";
 /** Menu of the bot (a message with buttons): decisions waiting, stop, panel. */
 export function menuKeyboard(): Keyboard {
   return [
-    row({ text: "Ждут решения", callback_data: "dg:dec" }, { text: "Стоп", callback_data: "stop:go" }),
+    row({ text: "Ждут решения", callback_data: "dg:dec" }, { text: "Журнал ИИ", callback_data: "jr:list" }, { text: "Стоп", callback_data: "stop:go" }),
     row(urlButton("Открыть панель", "/")),
   ];
 }

@@ -8,5 +8,5 @@ export const maxDuration = 120;
 export const POST = route(async (req: Request) => {
   const s = await requireSession("editor");
   const { text } = z.object({ text: z.string().min(1).max(2000) }).parse(await req.json());
-  return json({ answer: await runAssistant(text, { userId: s.userId }) });
+  return json({ answer: await runAssistant(text, { userId: s.userId, session: s }) });
 });

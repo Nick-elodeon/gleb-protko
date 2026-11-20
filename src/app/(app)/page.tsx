@@ -13,9 +13,14 @@ import { digest } from "@/lib/digest";
 import { adminDay } from "@/lib/today/admin";
 import { myDay } from "@/lib/today/staff";
 import { closeDayPlan } from "@/lib/today/close-day";
-import { approvalViews, pendingApprovalsFor } from "@/lib/approvals";
+import { approvalViews, pendingApprovalsFor, type ApprovalView } from "@/lib/approvals";
+import { ApprovalsBoard } from "@/components/approvals/board";
+import { db, schema } from "@/lib/db";
+import { eq } from "drizzle-orm";
 import { OwnerView } from "@/components/today/owner-view";
 import { AdminView } from "@/components/today/admin-view";
+import { MyLeadsTodayCard } from "@/components/crm/my-leads-today";
+import { myLeadsToday } from "@/lib/crm/my-leads";
 import { MyDayView } from "@/components/today/my-day";
 import { CloseDayScreen, type PlanDTO } from "@/components/today/close-day";
 import type { Business } from "@/lib/db/schema";
@@ -30,25 +35,27 @@ import { aiStatus } from "@/lib/ai";
 import { eurC } from "@/lib/numbers/format";
 import { lineModel } from "@/lib/today/line";
 import { loadSetup } from "@/lib/today/setup";
-import { twoFaBanner } from "@/lib/today/banner";
 import { aiDay, checkedToday } from "@/lib/today/ai-day";
 import { burning } from "@/lib/today/burning";
 import { OwnerToday, type AiNow } from "@/components/today/owner-today";
+import { t as tl } from "@/i18n";
+import { initLocale } from "@/i18n/server";
 
 export const dynamic = "force-dynamic";
 
 function greeting(d: Date) {
   const h = Number(fmt(d, "H"));
-  return h < 5 ? "Доброй ночи" : h < 12 ? "Доброе утро" : h < 18 ? "Добрый день" : "Добрый вечер";
+  return h < 5 ? tl("today.page.dobroyNochi") : h < 12 ? tl("today.page.dobroeUtro") : h < 18 ? tl("today.page.dobryyDen") : tl("today.page.dobryyVecher");
 }
 
 /** «Сегодня» по должности (SPEC §3.1): владелец и менеджер — решения и «горит»; администратор Polar — день; мастер, менеджер HS, SMM — «Мой день». `?close=day` — «Закрыть день». */
-export default async function Today({ searchParams }: { searchParams: Promise<{ close?: string; biz?: string; f?: string }> }) {
+export default async function Today({ searchParams }: { searchParams: Promise<{ close?: string; biz?: string; f?: string; open?: string }> }) {
+  await initLocale(); // язык пользователя для t(): при переходе между страницами раскладка не перерисовывается
   const [session, scope, sp] = await Promise.all([getSession(), getScope(), searchParams]);
   if (!session) redirect("/login");
   const now = new Date();
   const biz = scopeBiz(scope).filter((b) => session.businesses.includes(b));
-  const first = session.name?.split(" ")[0] || "Глеб";
+  const first = session.name?.split(" ")[0] || tl("today.page.gleb");
   const staff = session.role === "staff";
   const admin = session.role !== "owner" && session.job === "admin" && session.businesses.includes("polar");
 
@@ -65,11 +72,11 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       <div className="sub first-letter:uppercase">{fmt(now, "EEEE, d MMMM")}</div>
       <h1 className="h1 mt-1">{greeting(now)}, {first}</h1>
       {!staff && !admin && (
-        <nav aria-label="Быстрые действия" className="mt-4 grid grid-cols-3 gap-2 sm:hidden">
-          <Link href="/inbox/new" className="btn-primary min-h-[56px] flex-col gap-0.5 text-[13px]"><Icon name="chat" className="h-5 w-5" />Звонок</Link>
-          {biz.includes("polar") ? <Link href="/bookings/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-[13px]"><Icon name="drop" className="h-5 w-5" />Запись</Link>
-            : <Link href="/orders/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-[13px]"><Icon name="order" className="h-5 w-5" />Заказ</Link>}
-          <Link href="/finance?pay=1" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-[13px]"><Icon name="euro" className="h-5 w-5" />Оплата</Link>
+        <nav aria-label={tl("today.page.bystryeDeystviya")} className="mt-4 grid grid-cols-3 gap-2 sm:hidden">
+          <Link href="/inbox/new" className="btn-primary min-h-[56px] flex-col gap-0.5 text-small"><Icon name="chat" className="h-5 w-5" />{tl("today.page.zvonok")}</Link>
+          {biz.includes("polar") ? <Link href="/bookings/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="drop" className="h-5 w-5" />{tl("today.page.zapis")}</Link>
+            : <Link href="/orders/new" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="order" className="h-5 w-5" />{tl("today.page.zakaz")}</Link>}
+          <Link href="/finance?pay=1" className="btn-ghost min-h-[56px] flex-col gap-0.5 text-small"><Icon name="euro" className="h-5 w-5" />{tl("today.page.oplata")}</Link>
         </nav>
       )}
     </header>
@@ -86,31 +93,43 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     return <div className="page-wide max-w-xl space-y-4">{header}<MyDayView day={d} closeHref={session.job === "smm" ? null : `/?close=day&biz=${closeBiz}`} /></div>;
   }
 
+  const v2 = (await loadFeatureFlags())["ui.owner_v2"] === true;
+  // Старый вид без `ui.owner_v2` не знает `?open=`: карточка открывается там, где она жила.
+  if (!v2 && sp.open && /^[0-9a-f-]{36}$/i.test(sp.open)) redirect(`/decisions?open=${sp.open}`);
   // `ui.owner_v2` (03-spec §3): the new «Сегодня». TODO(П2): the key is added to FEATURE_DEFAULTS by П2; until then an unknown key is off.
-  if ((await loadFeatureFlags())["ui.owner_v2"] === true) {
+  if (v2) {
     const day = ymd(now);
     const single = biz.length === 1 ? biz[0] : undefined;
     await sweepApprovals().catch(() => undefined); // expire what ran out, carry out batches whose undo window passed
     const owner = session.role === "owner";
-    const [total, perBiz, feed, facts, ag, setup, banner, aiD, checked, st] = await Promise.all([
+    const [total, perBiz, feed, facts, ag, setup, aiD, checked, st] = await Promise.all([
       ownerLine(session, day, { business: single ?? "all" }),
       biz.length > 1 ? Promise.all(biz.map(async (b) => ({ biz: b, name: BIZ[b].short, data: await ownerLine(session, day, { business: b }) }))) : Promise.resolve([]),
       buildTodayFeed(session, { business: single, now }),
       ownerToday(biz, now),
       agenda(biz, now),
       owner ? loadSetup(session, now) : Promise.resolve(null),
-      twoFaBanner(session),
       aiDay(now), checkedToday(now), aiStatus(now).catch(() => null),
     ]);
+    // менеджер HomeStory: «Мои заявки сегодня» над лентой (П9, 03-spec §3.2); деньги в этом блоке не показываем
+    const myLeads = session.role === "manager" && session.job === "manager" && session.businesses.includes("homestory") ? await myLeadsToday(session.userId, session.businesses.filter((b) => b === "homestory")) : null;
     const ai: AiNow = !st || !st.connected ? { kind: "off" } : st.paused ? { kind: "paused" } : !st.ready ? { kind: "exhausted", limit: eurC(st.monthlyCents) } : { kind: "ok" };
+    // `?open=<id>`: полная карточка в панели справа, в том числе уже решённая (старые ссылки из Telegram приходят сюда с `/decisions`)
+    let openView: ApprovalView | null = null;
+    if (sp.open && /^[0-9a-f-]{36}$/i.test(sp.open)) {
+      const [row] = await db().select().from(schema.approvals).where(eq(schema.approvals.id, sp.open));
+      if (row && (!row.business || session.businesses.includes(row.business))) openView = (await approvalViews(session, [row], undefined, now))[0] ?? null;
+    }
     return (
       <div className="page-wide space-y-6">
+        {openView && <ApprovalsBoard items={[]} extra={openView} owner={owner} />}
         <header>
           <div className="sub first-letter:uppercase">{fmt(now, "EEEE, d MMMM")}</div>
           <h1 className="h1 mt-1">{greeting(now)}, {first}</h1>
         </header>
+        {myLeads && <MyLeadsTodayCard data={myLeads} />}
         <OwnerToday
-          line={lineModel(total, now, perBiz)} feed={feed} setup={setup} banner={banner} canBatch={holdsAuthority(session, {})}
+          line={lineModel(total, now, perBiz)} feed={feed} setup={setup} canBatch={holdsAuthority(session, {})}
           burn={burning({ overdueTasks: facts.facts["tasks.overdue"], stuckOrders: facts.facts["orders.stuck"], lateReplies: facts.facts["unanswered.late"] })}
           agenda={ag.filter((t) => t.at >= now)} aiDay={aiD} checked={checked} ai={ai} now={now} initialChip={sp.f === "money" || sp.f === "clients" || sp.f === "content" || sp.f === "ads" ? sp.f : undefined}
         />
@@ -128,7 +147,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       {header}
       <OwnerView biz={biz} today={today} dg={dg} green={green} money={seesMoney(session) && (session.role === "owner" || session.flags.finance)} canEditGoals={session.role === "owner"} />
       <section aria-label="Jarvis">
-        {jarvisReady ? <CommandBar /> : <NotConnected what="Ассистент (AI)" manualAction="все данные доступны в разделах слева, а найти клиента, заказ или задачу можно поиском (⌘K или кнопка «Поиск»)." href="/settings#integrations" hrefLabel="Подключить помощника" />}
+        {jarvisReady ? <CommandBar /> : <NotConnected what={tl("today.page.assistentAi")} manualAction={tl("today.page.vseDannyeDostupnyV")} href="/settings#integrations" hrefLabel={tl("today.page.podklyuchitPomoschnika")} />}
       </section>
     </div>
   );

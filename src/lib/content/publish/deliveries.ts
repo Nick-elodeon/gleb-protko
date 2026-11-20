@@ -25,7 +25,7 @@ import * as ig from "@/lib/instagram";
 import { publicUrl } from "@/lib/storage";
 import { mutate, withTx, emit, SYSTEM, userActor, type Actor, type Tx } from "@/lib/mutate";
 import { adapterFor } from "./adapters";
-import { authOf, activeConnectionFor, connectionState, getConnection, TokenUnreadable, usable, type ConnectionState } from "./connections";
+import { authOf, activeConnectionFor, connectionState, getConnection, instagramPath, TokenUnreadable, usable, type ConnectionState } from "./connections";
 import { PER_DAY, scheduleProblem, windowState, DAY_MS } from "./limits";
 import { redact, safeMessage } from "./redact";
 import {
@@ -110,7 +110,8 @@ export async function checkPost(post: PostRow, network: Network, format: Deliver
 
 // ------------------------------------------------------------------ targets
 
-export type PlannedTarget = { channel: string; network: Network; connectionId: string | null; format: DeliveryFormat; manual: boolean; note: string | null };
+/** `handle` — имя аккаунта подключения («@name») или null, если оно неизвестно: карточка пишет, куда именно уйдёт пост. */
+export type PlannedTarget = { channel: string; network: Network; connectionId: string | null; format: DeliveryFormat; manual: boolean; note: string | null; handle?: string | null };
 
 export const defaultFormat = (post: Pick<PostRow, "format">): DeliveryFormat => (post.format === "story" ? "story" : "feed");
 
@@ -118,7 +119,6 @@ export const defaultFormat = (post: Pick<PostRow, "format">): DeliveryFormat => 
 export async function resolveTargets(post: PostRow, channels: readonly string[], format: DeliveryFormat = defaultFormat(post)): Promise<PlannedTarget[]> {
   const out = new Map<string, PlannedTarget>();
   const media = await loadMedia(post, format);
-  const legacy = await ig.getConnection().catch(() => null);
   for (const raw of channels) {
     const manualWanted = raw.startsWith("manual:");
     const net = channelNetwork(raw);
@@ -130,8 +130,10 @@ export async function resolveTargets(post: PostRow, channels: readonly string[],
       t = { channel: manualChannel(net), network: net, connectionId: null, format, manual: true, note: "сеть не принимает этот формат через API" };
     } else {
       const conn = await activeConnectionFor(post.business, net);
-      if (conn) t = { channel: net, network: net, connectionId: conn.id, format, manual: false, note: null };
-      else if (net === "instagram" && legacy) t = { channel: net, network: net, connectionId: null, format, manual: false, note: "по старому токену Instagram" };
+      // the old single token belongs to ONE business: for the other one the post goes as a package (same rule as the card label)
+      const old = !conn && net === "instagram" ? await instagramPath(post.business) : null;
+      if (conn) t = { channel: net, network: net, connectionId: conn.id, format, manual: false, note: null, handle: handleOf(conn.username) };
+      else if (old?.kind === "legacy") t = { channel: net, network: net, connectionId: null, format, manual: false, note: "по старому токену Instagram", handle: handleOf(old.username) };
       else t = { channel: manualChannel(net), network: net, connectionId: null, format, manual: true, note: "аккаунт не подключён" };
     }
     out.set(targetKey(t.channel, t.connectionId, t.format), t);
@@ -192,8 +194,12 @@ export async function ensureDeliveries(postId: string, opts: { channels: readonl
   return result;
 }
 
-export const targetLabel = (t: { network: Network; manual: boolean; format: DeliveryFormat }) =>
-  `${({ instagram: "Instagram", facebook: "Facebook", threads: "Threads" })[t.network]} · ${t.format === "story" ? "сторис" : "лента"}${t.manual ? " · вручную" : ""}`;
+export const handleOf = (username: string | null | undefined): string | null => {
+  const u = (username ?? "").trim().replace(/^@+/u, "");
+  return u ? `@${u}` : null;
+};
+export const targetLabel = (t: { network: Network; manual: boolean; format: DeliveryFormat; handle?: string | null }) =>
+  `${({ instagram: "Instagram", facebook: "Facebook", threads: "Threads" })[t.network]}${t.handle && !t.manual ? ` ${t.handle}` : ""} · ${t.format === "story" ? "сторис" : "лента"}${t.manual ? " · вручную" : ""}`;
 export const deliveryLabel = (d: Pick<Delivery, "channel" | "format">) => {
   const n = channelNetwork(d.channel);
   return n ? targetLabel({ network: n, manual: isManualChannel(d.channel), format: d.format as DeliveryFormat }) : d.channel;
@@ -323,6 +329,8 @@ export async function runDelivery(id: string, opts: { finalAttempt?: boolean; no
       if (!usable(connState)) return await fail(connState === "revoked" ? "connection_revoked" : "token_expired", connState === "revoked" ? "Подключение отозвано." : "Токен аккаунта истёк или сломан: переподключите аккаунт.");
       try { auth = authOf(conn); } catch (e) { return await fail("token_unreadable", e instanceof TokenUnreadable ? e.message : "Токен нельзя прочитать."); }
     } else if (network === "instagram") {
+      // the old single token is one business's account: a post of the other business never goes there
+      if ((await instagramPath(post.business)).kind !== "legacy") return await fail("no_connection", "Старый ключ Instagram относится не к этому бизнесу: опубликуйте вручную или подключите аккаунт в «Настройки» → «Подключено».");
       const c = await ig.getConnection();
       if (!c) return await fail("no_connection", "Instagram не подключён — зайди в Настройки → Интеграции.");
       auth = { token: c.token, externalId: c.igUserId, mode: c.mode };

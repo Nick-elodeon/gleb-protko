@@ -18,6 +18,7 @@ import { centsToDecimal, fmtMoney, toCents } from "../money";
 import { fmt } from "../format";
 import { assertPeriodOpen } from "../reports/freeze";
 import { ymd } from "../time";
+import { t } from "@/i18n";
 
 export type ArriveActor = { id?: string | null; name?: string };
 export type ArriveResult =
@@ -33,15 +34,15 @@ export type ArriveOpts = { amountCents?: number; method?: PaymentMethod; healthO
 
 /** То же в чужой транзакции («Закрыть день» отмечает пачку визитов вместе с остальным). */
 export async function arriveTx(tx: Tx, bookingId: string, actor: ArriveActor = {}, opts: ArriveOpts = {}): Promise<ArriveResult> {
-  if (opts.method && !PAYMENT_METHODS.includes(opts.method)) throw new BookingError("Неизвестный способ оплаты");
-  if (opts.amountCents !== undefined && (!Number.isInteger(opts.amountCents) || opts.amountCents < 0)) throw new BookingError("Сумма должна быть целым числом центов, не меньше нуля");
+  if (opts.method && !PAYMENT_METHODS.includes(opts.method)) throw new BookingError(t("today.arrive.neizvestnyySposobOplaty"));
+  if (opts.amountCents !== undefined && (!Number.isInteger(opts.amountCents) || opts.amountCents < 0)) throw new BookingError(t("today.arrive.summaDolzhnaBytCelym"));
   {
     const bk = schema.bookings;
     const [b] = await tx.select().from(bk).where(eq(bk.id, bookingId)).for("update");
-    if (!b) throw new BookingError("Запись не найдена: возможно, её уже удалили. Обновите страницу.", 404);
-    if (b.origin !== "manual") throw new BookingError("Эта запись пришла из Altegio: статус меняется там и подтянется при синхронизации.", 409);
-    if (b.status === "attended") throw new BookingError("Визит уже отмечен как состоявшийся", 409);
-    if (b.status === "cancelled") throw new BookingError("Запись отменена: сначала верните её в «Записан»", 409);
+    if (!b) throw new BookingError(t("today.arrive.zapisNeNaydenaVozmozhno"), 404);
+    if (b.origin !== "manual") throw new BookingError(t("today.arrive.etaZapisPrishlaIz"), 409);
+    if (b.status === "attended") throw new BookingError(t("today.arrive.vizitUzheOtmechenKak"), 409);
+    if (b.status === "cancelled") throw new BookingError(t("today.arrive.zapisOtmenenaSnachalaVernite"), 409);
     const cid = b.contactId;
     // Red questionnaire (D-46): no «Пришёл» without a deliberate, logged confirmation.
     await assertVisitAllowed(tx, { contactId: cid, bookingId, visitAt: b.startsAt, override: opts.healthOverride, actor: userActor(actor.id) });
@@ -60,7 +61,7 @@ export async function arriveTx(tx: Tx, bookingId: string, actor: ArriveActor = {
     } else if (b.passId && b.status !== "booked") {
       await assertPassUsable(b.passId, cid, b.startsAt, bookingId, tx).catch((e) => { throw new BookingError(e.message); });
     }
-    if (pay > 0 && !cid) throw new BookingError("У записи нет клиента: оплату некуда записать");
+    if (pay > 0 && !cid) throw new BookingError(t("today.arrive.uZapisiNetKlienta"));
 
     let first = false;
     if (cid) {

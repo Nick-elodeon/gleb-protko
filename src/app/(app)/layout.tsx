@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { getScope, scopeBiz } from "@/lib/scope";
@@ -60,7 +61,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <TopBar scope={scope} v2={{ allowed, user: session.name, ai, showStop: canStop, plusInBar }} />
           <StopStrip />
           <IntegrationBanner issues={issues} />
-          <main id="main" tabIndex={-1} className={MAIN}><SectionTabsV2 scope={scope} features={session.features} />{children}</main>
+          <main id="main" tabIndex={-1} className={MAIN}><Suspense fallback={null}><SectionTabsV2 scope={scope} features={session.features} /></Suspense>{children}</main>
         </div>
         <MobileNavV2 counts={c} scope={scope} allowed={allowed} role={bar} />
         <KbdHelp />

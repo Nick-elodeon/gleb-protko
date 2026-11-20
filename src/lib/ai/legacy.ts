@@ -10,6 +10,7 @@ import { templatesFor, templateById } from "@/templates";
 import type { Brand, Lang } from "../db/schema";
 import type { AiContentBlockParam } from "./client";
 import { callModel, AiUnavailable } from "./gateway";
+import { wrapUntrusted } from "./untrusted";
 import { aiGateForAsset } from "../pool/gate";
 
 /** Legacy callers as agents (for «ИИ и бюджет»; they are not run through runAgent). */
@@ -137,12 +138,15 @@ export async function generatePost(input: GenerateInput): Promise<Generated> {
   const assetsText = input.assets.length
     ? input.assets.map((a) => `#${a.index} ${a.kind}: ${a.description ?? "без описания"}${a.transcript ? ` | речь: «${a.transcript.slice(0, 600)}»` : ""}`).join("\n")
     : "Материалов нет — используй шаблоны без фото.";
+  // S8 (03-spec §8): descriptions and speech of the materials may be forwarded third-party text («#материал …», a forwarded post): it goes to the model
+  // only inside <untrusted>, as data, and the call is an `untrusted` one (the only tool is the forced output tool).
+  const materialsBlock = input.assets.length ? wrapUntrusted([{ source: "материалы владельца (описания и речь)", text: assetsText }]) : assetsText;
 
   const user = [
     `Формат: ${input.format}. Язык: пиши на ${LANG_NAME[input.language]} языке.`,
     formatRules(input.format, input.assets.filter((a) => a.kind === "image").length),
     `Бриф от владельца: ${input.brief || "(пусто — придумай уместный контент по материалам)"}`,
-    `Материалы:\n${assetsText}`,
+    `Материалы:\n${materialsBlock}`,
     `Доступные шаблоны (используй только их, соблюдай лимиты знаков — это жёсткие ограничения макета):\n${JSON.stringify(catalog, null, 1)}`,
     `Призыв по умолчанию: «${input.brand.ctas[input.language]}». Базовые хэштеги бренда: ${input.brand.hashtags.join(" ")}. Всего хэштегов 5–10.`,
     input.previous ? `Предыдущая версия:\n${JSON.stringify(input.previous)}\nЧто изменить: ${input.instruction ?? ""}` : "",
@@ -156,7 +160,7 @@ export async function generatePost(input: GenerateInput): Promise<Generated> {
   let res;
   try {
     ({ message: res } = await callModel({
-    agentKey: "content_writer", tier: "main", dataClasses: ["C0", "C1"],
+    agentKey: "content_writer", tier: "main", dataClasses: ["C0", "C1"], untrusted: true,
     logInput: { format: input.format, language: input.language, brief: input.brief, assets: input.assets.length, images: shown.length },
     inlineImageAssetIds: shown.map((i) => i.assetId),
     maxTokens: 3000,

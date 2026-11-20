@@ -37,6 +37,20 @@ export type DecisionActionId =
   | "open" | "snooze" | "mute_kind" | "auto_level";
 export type DecisionPayload = { reason?: string; text?: string };
 
+/** Сколько версий карточки ИИ делает по комментариям (03-spec §4.3); `approvals/revise.ts` держит тот же предел. */
+export const CARD_MAX_VERSION = 5;
+
+export type CardRevision = {
+  /** Номер версии: 2, 3… */
+  n: number;
+  was: { title: string; text?: string };
+  now: { title: string; text?: string };
+  /** Ваш комментарий, по которому ИИ переделал. */
+  comment: string;
+  /** Что изменилось, одной фразой. */
+  changes?: string;
+};
+
 /** Модель карточки с готовыми строками: форматирование времени и текстов остаётся у сервера (П3). */
 export type DecisionCardModel = {
   id: string;
@@ -70,6 +84,12 @@ export type DecisionCardModel = {
   /** Кнопка «Другой формат» (только для yesno, если есть вариант). */
   altLabel?: string;
   canRollback?: boolean;
+  /** «Версия 2»: что было и что стало после вашего комментария (§4.3). */
+  revision?: CardRevision;
+  /** «Запомнить как правило: „…“? Да/Нет»: правило из комментария, ждёт ответа (§7.2). */
+  ruleOffer?: { lessonId: string; text: string };
+  /** Куда ведёт «Другой формат» (студия с теми же фото). */
+  altHref?: string;
   openHref?: string;
   openLabel?: string;
   exec?: { state: ExecState; /** Точный текст с временем; иначе берём типовой. */ text?: string };

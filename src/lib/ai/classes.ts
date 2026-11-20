@@ -41,6 +41,11 @@ const SPECIAL_WORDS = [
   // en
   "pregnan", "blood pressure", "hypertension", "heart (condition|disease|attack)", "diabet", "epilep", "asthma", "diagnos", "contraindicat",
   "medication", "surgery", "allerg", "pacemaker",
+  // wave 2 (S9): back, spine and joints (the clients of Polar write about these), RU / LV / EN, also in Latin letters
+  "спин(а|ы|у|е|ой|ою)(?![а-яё])", "позвоночник", "позвонк", "грыж[аиу]", "протрузи", "остеохондроз", "сколиоз", "артрит", "артроз", "мигрен", "сустав", "невралги", "онкологи", "химиотерап",
+  "mugurkaul", "mugur[aās]", "mugura sāp", "išiass", "hernij", "skolioz", "artrīt", "artroz", "migrēn", "locītav", "onkoloģ",
+  "back pain", "\\bspine\\b", "spinal", "herniat", "scolios", "arthritis", "arthrosis", "migraine", "joint pain", "cancer", "chemotherap",
+  "bolit spina", "pozvonochnik", "gryzh", "spina bolit", "sustav",
   // wave 4C: purpose of the health consent in `consent_records` and the questionnaire's own names
   "health_data", "waiver:v", "needs_review",
 ];

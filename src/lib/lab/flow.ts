@@ -162,8 +162,8 @@ export async function requestMove(session: Session | null, id: string, to: Targe
     }
     const spec = await previewOf(tx, item, ctx, chk.approval);
     const ap = await requestApproval(tx, {
-      kind: chk.approval, entity: { type: "lab_item", id }, title: `${labCode(item.number)} · ${approvalTitle(chk.approval, item.title)}`,
-      summary: spec.summary, preview: spec.preview, checks: spec.checks, payload: { to, decision: ctx.decision ?? null, reason: opts.reason ?? null },
+      kind: chk.approval, entity: { type: "lab_item", id }, title: `${labCode(item.number)} · ${approvalTitle(chk.approval, item.title, ctx.decision ?? null)}`,
+      summary: spec.summary, preview: spec.preview, checks: spec.checks, payload: { to, decision: ctx.decision ?? null, reason: opts.reason ?? null, name: item.title },
       why: opts.why ?? (chk.why ?? ""), risk: riskOf(ctx, chk.approval), reversible: chk.approval !== LAB_APPROVAL.launch && chk.approval !== LAB_APPROVAL.decision,
       amountCents: d.budget_cents ?? null, requestedBy: session?.userId ?? null, business: item.business, aiRunId: opts.aiRunId ?? null,
     });
@@ -175,8 +175,12 @@ export async function requestMove(session: Session | null, id: string, to: Targe
   return out;
 }
 
-const approvalTitle = (k: LabApprovalKind, t: string) =>
-  ({ [LAB_APPROVAL.hypotheses]: `Принять гипотезу «${t}»`, [LAB_APPROVAL.launch]: `Запустить тест «${t}»`, [LAB_APPROVAL.report]: `Принять итог «${t}»`, [LAB_APPROVAL.decision]: `Применить решение по «${t}»` })[k];
+/** Заголовок решения по-человечески: что именно предлагается сделать с пробой. */
+const DECISION_ASK: Record<DecisionKind, (t: string) => string> = {
+  scale: (t) => `Оставить «${t}» везде?`, iterate: (t) => `Доработать «${t}» и проверить ещё раз?`, kill: (t) => `Убрать «${t}»?`,
+};
+export const approvalTitle = (k: LabApprovalKind, t: string, decision: DecisionKind | null = null) =>
+  ({ [LAB_APPROVAL.hypotheses]: `Принять гипотезу «${t}»`, [LAB_APPROVAL.launch]: `Запустить пробу «${t}»`, [LAB_APPROVAL.report]: `Принять итог «${t}»`, [LAB_APPROVAL.decision]: decision ? DECISION_ASK[decision](t) : `Применить решение по «${t}»` })[k];
 
 /** What a decided approval does (kinds.ts → run). Throws a `UserError` when the card changed so that the move no longer passes. */
 export async function moveApproved(a: Approval, byUserId: string | null): Promise<MoveResult> {

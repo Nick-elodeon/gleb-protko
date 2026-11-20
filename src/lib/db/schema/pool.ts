@@ -145,7 +145,15 @@ export const materialCollections = pgTable("material_collections", {
   lastItemAt: ts("last_item_at").notNull().defaultNow(),
   createdBy: uuid("created_by"),
   createdAt: ts("created_at").notNull().defaultNow(),
+  // ---- 0025 (П8, фото → пост): задача `pool-propose` после тишины берёт пачку один раз
+  /** Когда пачка ушла в «Пост из фото» (null — ещё не предлагали). */
+  proposedAt: ts("proposed_at"),
+  /** ai_proposals.id предложения «Опубликовать» из этой пачки. */
+  proposalId: uuid("proposal_id"),
+  /** posts.id черновика из этой пачки. */
+  postId: uuid("post_id"),
 }, (t) => [
+  index("material_collections_propose_idx").on(t.lastItemAt).where(sql`${t.proposedAt} is null`),
   uniqueIndex("material_collections_source_ref_uq").on(t.sourceRef).where(sql`${t.sourceRef} is not null`),
   index("material_collections_biz_idx").on(t.business, t.createdAt.desc()),
 ]);

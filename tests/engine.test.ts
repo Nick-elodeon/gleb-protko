@@ -340,10 +340,12 @@ describe("failures", () => {
     expect(run.status).toBe("failed");
     expect(run.attempts).toBe(5);
     expect(run.error).toMatch(/500/);
-    const failedEvents = await dbm.db().select().from(T().domainEvents).where(sql`name in ('automation.run_failed', 'event.dispatch_failed')`);
+    // Only what THIS failure produced (entity = the deal): other rules due in the same sweep window (serp.daily has no queue in tests) are not ours.
+    const failedEvents = (await dbm.db().select().from(T().domainEvents).where(sql`name in ('automation.run_failed', 'event.dispatch_failed')`)).filter((e) => e.entityId === d.id);
     expect(failedEvents.map((e) => e.name).sort()).toEqual(["automation.run_failed", "event.dispatch_failed"]);
-    const notes = await dbm.db().select().from(T().notifications).where(and(eq(T().notifications.userId, ownerId), eq(T().notifications.kind, "run_failed")));
-    expect(notes.length).toBe(2); // one per rule and one per event name (aggregated per hour)
+    const notes = (await dbm.db().select().from(T().notifications).where(and(eq(T().notifications.userId, ownerId), eq(T().notifications.kind, "run_failed")))).filter((n) => n.entityId === d.id);
+    expect(notes.length).toBe(2); // one per rule and one per event name (aggregated per hour), none repeated
+    expect(new Set(notes.map((n) => n.dedupeKey)).size).toBe(2);
     await E.updateRule("test.boom", { enabled: false });
   });
 });

@@ -66,6 +66,11 @@ export const aiRuns = pgTable("ai_runs", {
   units: jsonb("units").$type<AiUnits>(),
   /** Worst-case estimate reserved while the call runs (counted in the budget until `cost_cents` is written). */
   reservedCents: numeric("reserved_cents", { precision: 10, scale: 4, mode: "number" }),
+  // ---- 0025 ai_loop
+  /** {"meta-ads-reading":"a1b2c3d4"}: версии скиллов в промпте. */
+  skillVersions: jsonb("skill_versions").$type<Record<string, string>>(),
+  /** design_lessons.id, которые ушли в контекст (`facts.owner_rules`). */
+  rulesApplied: uuid("rules_applied").array(),
 }, (t) => [
   uniqueIndex("ai_runs_idem_idx").on(t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
   index("ai_runs_agent_idx").on(t.agentKey, t.createdAt),
@@ -106,7 +111,8 @@ export const aiConfig = pgTable("ai_config", {
   /** «⏸ Пауза ИИ»: every agent goes manual. */
   paused: boolean("paused").notNull().default(false),
   /** Global monthly budget, cents. 100 % reached → next call is manual. */
-  monthlyCents: integer("monthly_cents").notNull().default(2000),
+  /** 0025: по умолчанию 60 € (03-spec §7.4, решение до ответа Глеба на Q5). */
+  monthlyCents: integer("monthly_cents").notNull().default(6000),
   alertPercent: smallint("alert_percent").notNull().default(80),
   /** `ai.allow_special_category` (privacy R4). Off; the gateway still blocks C3 without per-client consent. */
   allowSpecialCategory: boolean("allow_special_category").notNull().default(false),

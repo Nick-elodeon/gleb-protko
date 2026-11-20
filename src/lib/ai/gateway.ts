@@ -18,6 +18,7 @@
  * 5. timeout, usage, units and cost are written to the same row. For images `ai_runs.input` holds the prompt hash and
  *    asset ids, never bytes.
  */
+import { AGENT_BUDGET_DEFAULTS } from "./loop/budget";
 import { createHash } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
@@ -33,6 +34,7 @@ import { UNTRUSTED_READ_TOOLS, UNTRUSTED_RULE, wrapUntrusted } from "./untrusted
 export { UNTRUSTED_READ_TOOLS };
 import { scanForForbidden, textHasSpecialCategory, type DataClass } from "./classes";
 import { Masker } from "./mask";
+import { polarTextBlocked } from "./polar-text";
 import type { AgentEntity, UntrustedText } from "./define-agent";
 
 export const MAX_CAUSATION_DEPTH = 3;
@@ -47,7 +49,9 @@ export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 export type RefusalReason =
   | "no_key" | "paused" | "disabled" | "budget" | "agent_budget" | "depth"
   // wave 5: data policy and Gemini limits, decided by the gateway
-  | "special_category" | "no_ai_contact" | "asset_class" | "image_limit" | "voice_limit";
+  | "special_category" | "no_ai_contact" | "asset_class" | "image_limit" | "voice_limit"
+  // S9: text of Polar clients never goes to a model (flag `ai.polar_triage_text` is the only way to allow it)
+  | "polar_client";
 
 export const REFUSAL_TEXT: Record<RefusalReason | "ai_failed" | "forced", string> = {
   no_key: "ИИ не подключён — шаг делает человек.",
@@ -61,6 +65,7 @@ export const REFUSAL_TEXT: Record<RefusalReason | "ai_failed" | "forced", string
   asset_class: "Это фото нельзя показывать ИИ (личное или клиентское) — выберите другое или сделайте шаг вручную.",
   image_limit: "Лимит картинок ИИ (на пост или на день) исчерпан — возьмите своё фото или типографику.",
   voice_limit: "Лимит голосовых расшифровок в час исчерпан — введите текст вручную.",
+  polar_client: "Клиент Polar: его переписка не уходит в ИИ — шаг делает человек.",
   ai_failed: "ИИ не справился с шагом — заполните вручную.",
   forced: "Шаг выбран для ручного выполнения.",
 };
@@ -102,9 +107,11 @@ export async function checkPolicy(agentKey: string, opts: {
   const est = opts.estimateCents ?? 0;
   const spent = await spentCents(opts.now, undefined, opts.exec);
   if (spent.month >= cfg.monthlyCents || spent.month + est > cfg.monthlyCents) return { ok: false, reason: "budget" };
-  if (setting?.monthlyCents != null) {
+  // Лимит агента: свой (`agent_settings`) или по умолчанию из ИИ-контура (03-spec §7.4, `AGENT_BUDGET_DEFAULTS`).
+  const agentCap = setting?.monthlyCents ?? AGENT_BUDGET_DEFAULTS[agentKey] ?? null;
+  if (agentCap != null) {
     const mine = await spentCents(opts.now, agentKey, opts.exec);
-    if (mine.month >= setting.monthlyCents || mine.month + est > setting.monthlyCents) return { ok: false, reason: "agent_budget" };
+    if (mine.month >= agentCap || mine.month + est > agentCap) return { ok: false, reason: "agent_budget" };
   }
   const tier = setting?.model ?? opts.tier;
   const model = provider === "gemini" ? geminiModel(cfg, opts.modality ?? "text") : modelFor(tier);
@@ -387,6 +394,7 @@ export async function callModel(c: GatewayCall): Promise<GatewayResult> {
     if (textBlocked([sys, text, c.logInput])) throw new AiUnavailable("special_category", await logRefusal(meta, "special_category"));
   }
   if (await hasNoAiContact(c.contactIds)) throw new AiUnavailable("no_ai_contact", await logRefusal(meta, "no_ai_contact"));
+  if (await polarTextBlocked({ contactIds: c.contactIds })) throw new AiUnavailable("polar_client", await logRefusal(meta, "polar_client"));
   // M0-1: inline images (bytes in the messages) are checked like asset references — no class, no call.
   if (!(await inlineImagesAllowed(c.agentKey, c.inlineImageAssetIds, images))) throw new AiUnavailable("asset_class", await logRefusal(meta, "asset_class"));
   let loaded: LoadedImage[] = [];
@@ -581,6 +589,7 @@ async function geminiDirect(c: GeminiDirect, modality: "image" | "audio", extra:
   const untrustedText = (c.untrusted ?? []).map((u) => u.text);
   if (textBlocked([c.system ?? "", c.prompt, ...untrustedText])) throw new AiUnavailable("special_category", await logRefusal(meta, "special_category"));
   if (await hasNoAiContact(c.contactIds)) throw new AiUnavailable("no_ai_contact", await logRefusal(meta, "no_ai_contact"));
+  if (await polarTextBlocked({ contactIds: c.contactIds })) throw new AiUnavailable("polar_client", await logRefusal(meta, "polar_client"));
   const li = await loadAiImages(extra.refs);
   if (!li.ok) throw new AiUnavailable("asset_class", await logRefusal(meta, "asset_class"));
 

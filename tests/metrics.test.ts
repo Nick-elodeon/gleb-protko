@@ -118,7 +118,7 @@ describe("ОДНА функция: «Сегодня», цели, baseline", () =
     const rev = lights.find((l) => l.slot.key === "polar.revenue")!;
     const wk = await m.metricPeriod("polar.revenue", { from: "2030-01-14", to: "2030-01-20" }, { now: NOW });
     expect(rev.value).toBe(wk.value);
-    expect(rev.value).toBeCloseTo(35.5 + 20 + 40, 4);
+    expect(rev.value).toBeCloseTo(35.5 + 20, 4); // визит Altegio без оплаты в «Получено» не входит (он в unpaidVisits)
     const wkDirect = await ov.bizRevenue("polar", at("2030-01-14", "00:00"), NOW);
     expect(Math.round(rev.value! * 100)).toBe(wkDirect.cents);
 
@@ -129,7 +129,7 @@ describe("ОДНА функция: «Сегодня», цели, baseline", () =
     expect(b.value).toBe(same.value);
     const baseDirect = await ov.bizRevenue("polar", at("2030-01-09", "00:00"), at("2030-01-16", "00:00"));
     expect(Math.round(b.value! * 100)).toBe(baseDirect.cents);
-    expect(b.perWeek).toBe(b.value);
+    expect(b.perWeek).toBeCloseTo(b.value!, 3); // perDay округляется до 4 знаков
   });
 
   it("кэш metric_daily и живой расчёт дают одно число (дни старше окна читаются из кэша)", async () => {

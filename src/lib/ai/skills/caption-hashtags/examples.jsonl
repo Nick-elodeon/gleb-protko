@@ -1,0 +1,5 @@
+{"facts":{"language":"ru","slide1":"Почему в спальне светло в 5 утра?"},"expect":{"first_line":"Блэкаут-ткань закрывает рассвет, а днём комната остаётся уютной.","hashtags_max":5}}
+{"facts":{"language":"lv","business":"polar"},"expect":{"no_health_claims":true,"language":"lv"}}
+{"facts":{"language":"ru","catalog":[]},"expect":{"no_prices":true}}
+{"facts":{"owner_rules":[{"ref":"a","rule":"Подписи короче, до трёх абзацев"}]},"expect":{"paragraphs_max":3}}
+{"facts":{"language":"ru"},"expect":{"cta_count":1,"emoji_max":2}}

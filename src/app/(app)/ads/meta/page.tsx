@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { showSpecialist } from "@/lib/ads/specialist";
 import { getSession } from "@/lib/auth";
 import { marketingScope } from "@/lib/marketing/scope";
 import { MarketingHeader } from "@/components/marketing/header";
@@ -31,13 +32,15 @@ export default async function MetaPage({ searchParams }: { searchParams: Promise
   if (!access.any) redirect("/marketing");
   const sp = await searchParams;
   const ms = await marketingScope(s, sp.biz);
-  const allowed: readonly MetaView[] = access.full ? META_VIEWS : ["creatives"];
+  // Второй ряд («Кампании · Креативы · Разрезы · Журнал») — только специалисту: владелец с `ui.owner_v2` видит кампании без ряда.
+  const specialist = await showSpecialist(s);
+  const allowed: readonly MetaView[] = access.full ? (specialist ? META_VIEWS : ["campaigns"]) : ["creatives"];
   const view: MetaView = (allowed as readonly string[]).includes(sp.v ?? "") ? (sp.v as MetaView) : access.full ? "campaigns" : "creatives";
   const period = resolvePeriod(sp.p);
   const compare = sp.cmp !== "off";
   const q: Q = { biz: sp.biz, p: sp.p, cmp: sp.cmp, v: sp.v, st: sp.st, q: sp.q, prob: sp.prob, lang: sp.lang, dim: sp.dim };
   const isOwner = s.role === "owner";
-  const sub = ms.isAll ? "Оба бизнеса: расход и результаты суммируются, цена заявки считается по каждому отдельно." : "Кампании, группы и объявления из рекламного кабинета.";
+  const sub = ms.isAll ? "Все бизнесы: расход складывается, цена заявки — по каждому отдельно." : "Кампании, группы и объявления из рекламного кабинета.";
 
   let body: React.ReactNode;
   if (view === "creatives") {
@@ -65,7 +68,7 @@ export default async function MetaPage({ searchParams }: { searchParams: Promise
   return (
     <div className="page-wide" data-biz={ms.scope}>
       <MarketingHeader title="Meta" sub={sub} ms={ms} />
-      {allowed.length > 1 && <ViewTabs q={q} view={view} allowed={allowed} />}
+      {specialist && allowed.length > 1 && <ViewTabs q={q} view={view} allowed={allowed} />}
       {view !== "journal" && <PeriodBar q={q} period={period.key} compare={compare && view === "campaigns"} />}
       {body}
       {insights && <div className="mt-4"><InsightsPanel data={insights} compact channelTitle="Meta" /></div>}

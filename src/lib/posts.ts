@@ -23,6 +23,7 @@ import { scheduleProblem } from "./content/publish/limits";
 import type { DeliveryFormat } from "./content/publish/types";
 import { postFingerprint } from "./approvals/registry";
 import { emit, withTx, userActor } from "./mutate";
+import { UserError } from "./crm/errors";
 
 // ------------------------------------------------------------------ brand
 
@@ -267,7 +268,11 @@ export async function nextSlot(format: Post["format"], from = new Date(), busine
   const taken = await db().select({ at: schema.posts.scheduledAt }).from(schema.posts)
     .where(and(inArray(schema.posts.status, ["scheduled", "approved"]), gte(schema.posts.scheduledAt, from), eq(schema.posts.business, business)));
   const takenSet = new Set(taken.map((t) => t.at?.toISOString()));
+  // Правила Глеба («не в субботу», тихие часы) действуют и на «Да» → «в слот»: запрещённое время пропускаем.
+  const rules = await (await import("@/lib/ai/loop/lessons")).constraintsFor(business, "content.slot").catch(() => []);
+  const { violations } = await import("@/lib/ai/loop/constraints");
   const local = toZonedTime(from, tz);
+  let blockedByRules = false;
   for (let d = 0; d < 21; d++) {
     const day = new Date(local);
     day.setDate(local.getDate() + d);
@@ -278,10 +283,23 @@ export async function nextSlot(format: Post["format"], from = new Date(), busine
         return fromZonedTime(`${ymd}T${s.time}:00`, tz);
       })
       .filter((dt) => dt.getTime() > from.getTime() + 5 * 60_000 && !takenSet.has(dt.toISOString()))
+      .filter((dt) => (violations(rules, { fn: "content.slot", at: dt }).length ? ((blockedByRules = true), false) : true))
       .sort((a, b) => a.getTime() - b.getTime());
     if (candidates.length) return candidates[0];
   }
-  return new Date(from.getTime() + 60 * 60_000);
+  // Запасной слот (через час) — тоже по правилам; если свободные слоты бренда закрыты правилами, честно говорим об этом.
+  const fallback = new Date(from.getTime() + 60 * 60_000);
+  const hits = violations(rules, { fn: "content.slot", at: fallback });
+  if (blockedByRules || hits.length) throw new NoSlotError(hits[0]?.text ?? null);
+  return fallback;
+}
+
+/** Все слоты бренда на 3 недели и запасной слот запрещены правилами владельца («не в субботу», тихие часы). */
+export class NoSlotError extends UserError {
+  constructor(readonly ruleText: string | null) {
+    super("Нет свободного слота по вашим правилам. Выберите время сами или измените правило в «Чему научился ИИ».", 409);
+    this.name = "NoSlotError";
+  }
 }
 
 export type ApproveOptions = {

@@ -5,6 +5,7 @@ import { route, json, parseBody } from "@/lib/http";
 import { db, schema } from "@/lib/db";
 import { diff, mutate, userActor, withTx } from "@/lib/mutate";
 import { telegramConfigured } from "@/lib/notify/telegram";
+import { setLocaleCookie, normalizeLocale } from "@/lib/locale";
 
 const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Время в формате ЧЧ:ММ");
 const Body = z.object({
@@ -40,5 +41,6 @@ export const PATCH = route(async (req: Request) => {
     await mutate(tx, { entityType: "user", entityId: s.userId, actor: userActor(s.userId), changes: diff(cur, row, Object.keys(b)) });
     return row;
   });
+  if (b.locale) await setLocaleCookie(normalizeLocale(b.locale));
   return json({ me: view(u) });
 });

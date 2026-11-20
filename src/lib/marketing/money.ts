@@ -105,8 +105,10 @@ async function otherMarketingExpenses(business: Business, from: string, to: stri
     eq(E.business, business), eq(E.category, "marketing"), eq(E.status, "confirmed"), isNull(E.voidedAt), eq(E.platformInvoice, false),
     gte(E.spentOn, from), lte(E.spentOn, to),
   ));
+  // B4: a marketing expense of a supplier named Meta / Facebook / Google is the platform's own bill: the same money as the cabinet figure, so it is NOT added
+  // a second time (it stays in `doubleCount` as a hint «учтено один раз»); the owner can still mark it `platform_invoice` explicitly.
   return {
-    cents: rows.reduce((a, r) => a + r.amountCents, 0),
+    cents: rows.filter((r) => !PLATFORM_SUPPLIER.test(r.supplier)).reduce((a, r) => a + r.amountCents, 0),
     doubleCount: rows.filter((r) => PLATFORM_SUPPLIER.test(r.supplier)).map((r) => ({ id: r.id, supplier: r.supplier, amountCents: r.amountCents, spentOn: r.spentOn })),
   };
 }

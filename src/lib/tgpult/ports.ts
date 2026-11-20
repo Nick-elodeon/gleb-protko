@@ -5,6 +5,7 @@
  * not connected. See docs/council/requests-w2.md («2D → 2B/2C/интегратор»).
  */
 import type { Session } from "../auth";
+import type { DecisionCardModel } from "../contracts";
 import type { Business } from "../db/schema";
 import type { VacationDraft } from "./state";
 
@@ -26,12 +27,17 @@ export type ApprovalView = {
   href?: string | null;
   /** The kind allows [Одобрить] [Отклонить] in Telegram (2B `kindSpec.telegramButtons`). Unknown → by the kind's name. */
   telegramButtons?: boolean;
+  /** Ready lines of the card (03-spec §4.3) when the port knows the reader's session: the same strings as the panel. */
+  card?: Pick<DecisionCardModel, "topic" | "source" | "effect" | "undo" | "why" | "yesLabel" | "deadlineLabel" | "type" | "external" | "externalHidden" | "risk" | "manualPrimary">;
 };
 export type BatchResult = { approved: number; skipped: number; batchKey?: string | null };
 export type ApprovalsPort = {
-  get(id: string): Promise<ApprovalView | null>;
+  /** `session` (the reader) lets the port add `card`: the lines of the panel's card. Without it only the plain fields come. */
+  get(id: string, session?: Session): Promise<ApprovalView | null>;
   /** `decideApproval(tx, id, decision, actor, comment)` in a transaction; audit and `decided_via='telegram'` are written by the service. Returns a short answer. */
-  decide(session: Session, id: string, decision: "approve" | "reject", opts: { via: "telegram"; comment?: string | null; editedPayload?: Record<string, unknown> }): Promise<string>;
+  decide(session: Session, id: string, decision: "approve" | "reject", opts: { via: "telegram"; comment?: string | null; reason?: string; editedPayload?: Record<string, unknown> }): Promise<string>;
+  /** A wish added AFTER the decision («Да» or «Нет» was already pressed): goes to the same place as a comment given with the decision. */
+  addComment?(session: Session, id: string, text: string, via: "telegram"): Promise<"added" | "none">;
   /** The live `post.publish` approval of a post (created when missing), so the old post buttons go through the same decision path. */
   forPost?(postId: string): Promise<string | null>;
   /** Green (low-risk, ≥10 min old) approvals the user may decide. */

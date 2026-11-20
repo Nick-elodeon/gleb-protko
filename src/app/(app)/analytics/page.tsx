@@ -14,6 +14,8 @@ import { adsCampaigns, dayAdd } from "@/lib/ads/repo";
 import { slotLoad } from "@/lib/crm/bookings";
 import { dayRange } from "@/lib/crm/bookings";
 import { ymd } from "@/lib/time";
+import { received, altegioUnpaidEstimate } from "@/lib/numbers/revenue";
+import { dayShift, daysBetween, rangeLabel } from "@/lib/numbers/period";
 import { SyncButtons } from "./sync-buttons";
 import { MetricsTable } from "@/components/metrics/metrics-table";
 
@@ -34,13 +36,18 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
   const st = integrationStatus();
   // Small base: a jump from 3 to 12 is not "+300%". Hide the delta until the previous period has at least 10 units.
   const dl = (a: number, b: number) => (b >= 10 ? delta(a, b) : null);
-  const [rev] = await db().select({ s: sql<string>`coalesce(sum(${schema.payments.amount}) filter (where ${schema.payments.voidedAt} is null),0)::text` }).from(schema.payments)
-    .where(and(gte(schema.payments.paidAt, from), lt(schema.payments.paidAt, now), sql`${schema.payments.business} = ${"polar"}`));
-  const [revPrev] = await db().select({ s: sql<string>`coalesce(sum(${schema.payments.amount}) filter (where ${schema.payments.voidedAt} is null),0)::text` }).from(schema.payments)
-    .where(and(gte(schema.payments.paidAt, prevFrom), lt(schema.payments.paidAt, from), sql`${schema.payments.business} = ${"polar"}`));
+  // «Получено»: одна функция с «Сегодня» и «Деньгами» (`lib/numbers`): платёжный журнал, без визитов Altegio без оплаты; те же дни, что у остальных чисел страницы.
+  const todayDay = ymd(new Date());
+  const winFrom = ymd(from), prevWinFrom = ymd(prevFrom), prevWinTo = dayShift(winFrom, -1);
+  const session = await getSession();
+  const canMoney = !!session && can(session, "finance.read");
+  const mkRange = (f: string, t: string) => ({ from: f, to: t, days: daysBetween(f, t), label: rangeLabel(f, t), preset: "30d" as const, through: "today" as const });
+  const [rev, revPrev, unpaid] = canMoney ? await Promise.all([
+    received(["polar"], mkRange(winFrom, todayDay)), received(["polar"], mkRange(prevWinFrom, prevWinTo)), altegioUnpaidEstimate(["polar"], mkRange(winFrom, todayDay)),
+  ]) : [null, null, null];
+  const periodText = rangeLabel(winFrom, todayDay);
   const load = await slotLoad(dayRange(ymd(new Date())).from, 7);
   // Кампании: единая точка чтения рекламы (`ads/repo`), права до запроса (расходы — `ads.read`), бизнесы только из сессии.
-  const session = await getSession();
   const campaigns = !st.metaAds || !session || !can(session, "ads.read") ? [] : (await adsCampaigns({ biz: biz.filter((b) => session.businesses.includes(b)), unassigned: false },
     formatInTimeZone(from, env().TZ_BUSINESS, "yyyy-MM-dd"), dayAdd(formatInTimeZone(now, env().TZ_BUSINESS, "yyyy-MM-dd"), -1), 10))
     .map((c) => ({ name: c.name, spend: c.spendCents / 100, leads: c.leads, clicks: c.clicks, impressions: c.impressions }));
@@ -58,18 +65,18 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
       {polar ? (
       <section className="space-y-3">
         <h2 className="h2">Записи Polar</h2>
-        {!st.altegio && <p className="text-xs text-muted">Altegio не подключён: считаются записи, которые есть в системе (внесённые вручную и ранее загруженные).</p>}
+        {!st.altegio && <p className="text-xs text-muted">Altegio не подключён: считаем записи, что уже есть в системе.</p>}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Kpi label="Записи" value={cur.bookings} delta={dl(cur.bookings, prev.bookings)} />
           <Kpi label="Первые визиты" value={cur.firstVisits} delta={dl(cur.firstVisits, prev.firstVisits)} />
-          <Kpi label="Оплачено (платежи)" value={Math.round(Number(rev.s)).toLocaleString("ru-RU")} unit="€" delta={dl(Number(rev.s), Number(revPrev.s))} />
+          <Kpi label="Получено (платежи Polar)" value={rev ? Math.round((rev.value ?? 0) / 100).toLocaleString("ru-RU") : null} unit={rev ? "€" : undefined} delta={rev && revPrev ? dl(rev.value ?? 0, revPrev.value ?? 0) : null} hint={rev ? `${periodText} · платежи в журнале${(unpaid?.value ?? 0) > 0 ? `; визиты без оплаты: ${Math.round((unpaid!.value ?? 0) / 100)} € (оценка, не входит)` : ""}` : "нужен доступ к деньгам"} />
           <Kpi label="Неявки" value={cur.noShows} hint={cur.bookings ? `${Math.round((cur.noShows / cur.bookings) * 100)}% от записей` : undefined} />
         </div>
-        <div className="card flex flex-wrap items-baseline gap-x-4 gap-y-1 p-4"><span className="text-xs font-bold uppercase text-muted">Загрузка на 7 дней вперёд</span><span className="num text-2xl font-bold">{load.pct}%</span><span className="num text-sm text-muted">{load.booked} из {load.capacity} ч по расписанию</span></div>
+        <div className="card flex flex-wrap items-baseline gap-x-4 gap-y-1 p-4"><span className="text-xs font-bold text-muted">Загрузка на 7 дней вперёд</span><span className="num text-2xl font-bold">{load.pct}%</span><span className="num text-sm text-muted">{load.booked} из {load.capacity} ч по расписанию</span></div>
         <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
-          <div className="card p-4"><div className="mb-2 text-xs font-bold uppercase text-muted">Записи по дням</div><Bars data={bars} /></div>
+          <div className="card p-4"><div className="mb-2 text-xs font-bold text-muted">Записи по дням</div><Bars data={bars} /></div>
           <div className="card p-4">
-            <div className="mb-2 text-xs font-bold uppercase text-muted">По услугам</div>
+            <div className="mb-2 text-xs font-bold text-muted">По услугам</div>
             {services.length === 0 ? <p className="text-sm text-muted">Нет данных</p> : (
               <table className="w-full text-sm"><tbody>
                 {services.map((s) => <tr key={s.s} className="border-t border-line first:border-0"><td className="py-1.5 pr-2">{s.s || "—"}</td><td className="num text-right font-bold">{s.n}</td><td className="num w-16 text-right text-xs text-muted">{s.first} нов.</td></tr>)}
@@ -79,16 +86,16 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
         </div>
       </section>
 
-      ) : <section className="space-y-3"><h2 className="h2">Записи Polar</h2><p className="card p-4 text-sm text-muted">Записи и загрузка относятся к Polar. Переключите направление на «Polar» или «Все», чтобы их увидеть.</p></section>}
+      ) : <section className="space-y-3"><h2 className="h2">Записи Polar</h2><p className="card p-4 text-sm text-muted">Записи есть только у Polar. Выберите «Polar» или «Все».</p></section>}
 
       <section className="space-y-3">
         <h2 className="h2">Реклама (Meta Ads)</h2>
         {!st.metaAds ? <NotConnected what="Рекламный кабинет Meta" manualAction="цифры здесь не показываем, чтобы не вводить в заблуждение. Заявки с рекламы заводите вручную в сделки с источником «Реклама»." /> : (
           <>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Kpi label="Расход" value={Math.round(cur.adSpend)} unit="€" delta={dl(cur.adSpend, prev.adSpend)} />
-              <Kpi label="Лиды и диалоги" value={cur.adLeads} delta={dl(cur.adLeads, prev.adLeads)} />
-              <Kpi label="Цена лида" value={cur.cpl} unit="€" hint="ниже — лучше" />
+              <Kpi label="Потрачено на рекламу" value={Math.round(cur.adSpend)} unit="€" delta={dl(cur.adSpend, prev.adSpend)} hint={`${periodText} · кабинеты Meta и Google, без НДС`} />
+              <Kpi label="Заявки с рекламы" value={cur.adLeads} delta={dl(cur.adLeads, prev.adLeads)} hint="сделки в CRM с меткой рекламы, не счёт кабинета" />
+              <Kpi label="Цена заявки" value={cur.cpl} unit={cur.cpl === null ? undefined : "€"} hint={cur.cpl === null ? "покажем от 5 заявок" : "ниже — лучше"} />
               <Kpi label="€ за первый визит" value={cur.costPerFirstVisit} unit="€" hint="расход / первые визиты" />
             </div>
             {campaigns.length === 0 && <Empty title="Данных за период нет" text="Кабинет подключён, но за выбранный период расходов не найдено." />}
@@ -97,7 +104,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
         {st.metaAds && campaigns.length > 0 && (
           <div className="card overflow-x-auto">
             <table className="w-full min-w-[560px] text-sm">
-              <thead><tr className="text-left text-xs uppercase text-muted"><th className="p-3">Кампания</th><th className="p-3 text-right">Расход</th><th className="p-3 text-right">Показы</th><th className="p-3 text-right">Клики</th><th className="p-3 text-right">Лиды</th><th className="p-3 text-right">€/лид</th></tr></thead>
+              <thead><tr className="text-left text-xs text-muted"><th className="p-3">Кампания</th><th className="p-3 text-right">Расход</th><th className="p-3 text-right">Показы</th><th className="p-3 text-right">Клики</th><th className="p-3 text-right">Заявки</th><th className="p-3 text-right">€/заявка</th></tr></thead>
               <tbody>
                 {campaigns.map((c) => (
                   <tr key={c.name} className="border-t border-line">
@@ -117,7 +124,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
 
       <section className="space-y-3">
         <h2 className="h2">Instagram</h2>
-        {!st.instagram ? <NotConnected what="Instagram" manualAction="публикуйте посты вручную и отмечайте их в разделе «Контент»; статистика появится после подключения." /> : !polar ? <p className="card p-4 text-sm text-muted">Статистика Instagram относится к аккаунту Polar. Переключите направление на «Polar» или «Все».</p> : (<>
+        {!st.instagram ? <NotConnected what="Instagram" manualAction="публикуйте посты вручную и отмечайте их в разделе «Контент»; статистика появится после подключения." /> : !polar ? <p className="card p-4 text-sm text-muted">Instagram подключён у Polar. Выберите «Polar» или «Все».</p> : (<>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           <Kpi label="Просмотры" value={cur.views.toLocaleString("ru-RU")} delta={dl(cur.views, prev.views)} />
           <Kpi label="Охват" value={cur.reach.toLocaleString("ru-RU")} delta={dl(cur.reach, prev.reach)} />
@@ -127,7 +134,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
         </div>
         <div className="grid gap-3 lg:grid-cols-2">
           <div className="card p-4">
-            <div className="mb-2 text-xs font-bold uppercase text-muted">Рубрики: что работает</div>
+            <div className="mb-2 text-xs font-bold text-muted">Рубрики: что работает</div>
             {cur.byPillar.length === 0 ? <p className="text-sm text-muted">Опубликуй несколько постов — здесь появится сравнение рубрик.</p> : (
               <table className="w-full text-sm"><thead><tr className="text-left text-xs text-muted"><th className="py-1">Рубрика</th><th className="text-right">Постов</th><th className="text-right">Просм./пост</th><th className="text-right">Сохр.</th></tr></thead><tbody>
                 {cur.byPillar.map((p) => <tr key={p.pillar} className="border-t border-line"><td className="py-1.5">{PILLAR[p.pillar] ?? p.pillar}</td><td className="num text-right">{p.posts}</td><td className="num text-right font-bold">{p.posts ? Math.round(p.views / p.posts) : 0}</td><td className="num text-right">{p.saves}</td></tr>)}
@@ -135,7 +142,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
             )}
           </div>
           <div className="card p-4">
-            <div className="mb-2 text-xs font-bold uppercase text-muted">Топ публикаций</div>
+            <div className="mb-2 text-xs font-bold text-muted">Топ публикаций</div>
             {cur.topPosts.length === 0 ? <p className="text-sm text-muted">Нет данных за период.</p> : (
               <ol className="space-y-2 text-sm">
                 {cur.topPosts.map((t, i) => (

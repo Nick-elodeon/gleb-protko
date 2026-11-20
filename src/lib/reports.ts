@@ -28,10 +28,10 @@ export function formatReportHeader(cur: Awaited<ReturnType<typeof periodMetrics>
     `📊 <b>Неделя ${cur.from} — ${cur.to}</b>`,
     line("Записи", cur.bookings, prev.bookings),
     line("Первые визиты", cur.firstVisits, prev.firstVisits),
-    line("Выручка (Altegio)", Math.round(cur.revenue), Math.round(prev.revenue), " €"),
+    line("Получено (платежи)", Math.round(cur.revenue), Math.round(prev.revenue), " €"),
     line("Реклама: расход", Math.round(cur.adSpend), Math.round(prev.adSpend), " €"),
-    line("Лиды из рекламы", cur.adLeads, prev.adLeads),
-    line("Цена лида", cur.cpl, prev.cpl, " €"),
+    line("Заявки с рекламы (CRM)", cur.adLeads, prev.adLeads),
+    line("Цена заявки (от 5 заявок)", cur.cpl, prev.cpl, " €"),
     line("Просмотры IG", cur.views, prev.views),
     line("Сохранения", cur.saves, prev.saves),
   ].join("\n");

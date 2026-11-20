@@ -82,6 +82,8 @@ let img1: string, img2: string, vid: string;
 beforeAll(async () => {
   dbm = await import("@/lib/db");
   await resetDb();
+  // старый единый ключ Instagram (env) — аккаунт Polar: посты этого теста polar
+  await (await import("@/lib/settings")).setSetting("content.ig_legacy_business", "polar");
   (await import("@/lib/instagram")).setFetch(fakeIgFetch as typeof fetch);
   (await import("@/lib/telegram")).setTelegramFetch(fakeTgFetch as typeof fetch);
   posts = await import("@/lib/posts");
@@ -245,7 +247,10 @@ describe("telegram bot", () => {
 });
 
 describe("metrics", () => {
-  it("aggregates bookings and ads for a period", async () => {
+  // Обновлено в W2 fx2: с П4 W2 (7047fa4) «Получено» = журнал платежей (не цены записей Altegio), визиты Altegio без оплаты —
+  // отдельной строкой «ожидается» (`unpaidVisits`), заявки с рекламы — люди в CRM, цена заявки — от 5 заявок (решения §12).
+  // Старый тест ждал revenue = сумму цен записей (50) и cpl по результатам кабинета — это прежнее, отменённое поведение.
+  it("aggregates bookings, payments and ads for a period", async () => {
     const { periodMetrics } = await import("@/lib/metrics");
     const d = dbm.db(), s = dbm.schema;
     const now = new Date();
@@ -253,15 +258,20 @@ describe("metrics", () => {
       { id: "1", startsAt: now, status: "attended", isFirstVisit: true, amount: "25" },
       { id: "2", startsAt: now, status: "booked", amount: "25" },
       { id: "3", startsAt: now, status: "cancelled", amount: "25" },
+      { id: "4", startsAt: now, status: "attended", amount: "30" },
     ]);
+    const [c] = await d.insert(s.contacts).values({ name: "Гость" } as never).returning();
+    await d.insert(s.payments).values({ business: "polar", contactId: c.id, amount: "30", bookingId: "4", paidAt: now } as never);
+    await d.insert(s.payments).values({ business: "homestory", contactId: c.id, amount: "20", paidAt: now } as never);
     const day = now.toISOString().slice(0, 10);
     await d.insert(s.adInsightsDaily).values({ id: `${day}:c1`, day, campaignId: "c1", campaignName: "Test", spend: "30", leads: 3, clicks: 40 });
     const m = await periodMetrics(new Date(now.getTime() - 86_400_000), new Date(now.getTime() + 86_400_000));
-    expect(m.bookings).toBe(2);
+    expect(m.bookings).toBe(3);
     expect(m.firstVisits).toBe(1);
-    expect(m.revenue).toBe(50);
+    expect(m.revenue).toBe(50); // платежи Polar 30 + HomeStory 20; цены записей не складываются
+    expect(m.unpaidVisits).toBe(25); // посещение «1» без оплаты — ожидается, в revenue не входит
     expect(m.adSpend).toBe(30);
-    expect(m.cpl).toBe(10);
+    expect(m.cpl).toBeNull(); // заявок с рекламы в CRM нет (меньше 5) — цену заявки не показываем
     expect(m.published.carousel).toBe(1);
   });
 });

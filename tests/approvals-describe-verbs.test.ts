@@ -26,12 +26,30 @@ describe("verbsFor: pure", () => {
   it("ads.* with read-only access is manual and points to Ads Manager; with write access it is a normal card", () => {
     const m = verbsFor("ads.pause", { adsWrite: false, name: "Lunch offer" });
     expect(m.type).toBe("manual");
-    expect(m.yes).toMatch(/Ads Manager: «Lunch offer»/);
+    expect(m.yes).toBe("Поставьте на паузу «Lunch offer» в Ads Manager");
     expect(m.manualPrimary).toBe("Открыть Ads Manager");
     expect(m.effect).toMatch(/только право чтения Meta/);
     const y = verbsFor("ads.pause", { adsWrite: true, name: "Lunch offer" });
     expect(y.type).toBe("yesno");
     expect(y.undo).toMatch(/1 тап/);
+  });
+  it("«Сделайте сами» по рекламе: ссылка на нужный кабинет, подпись «Поставьте на паузу»", () => {
+    const g = verbsFor("ads.pause", { adsWrite: false, name: "Search brand", cabinet: "google" });
+    expect(g).toMatchObject({ type: "manual", yes: "Поставьте на паузу «Search brand» в Google Ads", manualPrimary: "Открыть Google Ads", undo: "Сделайте в Google Ads и нажмите «Сделано»." });
+    expect(g.effect).not.toMatch(/Meta/);
+    expect(verbsFor("ads.budget", { adsWrite: false, name: "Reels" }).yes).toBe("Сделайте в Ads Manager: «Reels»");
+  });
+  it("lab.decision: подпись «Да» зависит от решения", () => {
+    expect(verbsFor("lab.decision", { name: "карусель с ценой", decision: "scale" }).yes).toBe("Оставить «карусель с ценой» везде");
+    expect(verbsFor("lab.decision", { name: "карусель с ценой", decision: "iterate" }).yes).toBe("Доработать «карусель с ценой»");
+    expect(verbsFor("lab.decision", { name: "карусель с ценой", decision: "kill" }).yes).toBe("Убрать «карусель с ценой»");
+    expect(verbsFor("lab.decision", { name: "x", decision: "kill" }).effect).not.toBe(verbsFor("lab.decision", { name: "x", decision: "scale" }).effect);
+    expect(verbsFor("lab.decision", { name: "x", decision: "kill" }).undo).toMatch(/Что попробовать/);
+  });
+  it("КП: что будет и отмена не повторяют друг друга", () => {
+    const q = verbsFor("quote.send", { amount: "2 300 €" });
+    expect(q.undo).toBe("Отправленное вернуть нельзя.");
+    expect(q.undo).not.toContain(q.effect);
   });
   it("message.send without a sending channel is manual: «Отправите вы»", () => {
     const v = verbsFor("message.send", { to: "Анне" });
@@ -40,7 +58,7 @@ describe("verbsFor: pure", () => {
     expect(v.undo).toMatch(/Отправите вы/);
   });
   it("quote.send and campaign.send say that it cannot be returned", () => {
-    expect(verbsFor("quote.send", { amount: "2 300 €" })).toMatchObject({ yes: "Отправить КП на 2 300 € клиенту", undo: "Клиент получит письмо сразу, вернуть нельзя.", irreversible: true });
+    expect(verbsFor("quote.send", { amount: "2 300 €" })).toMatchObject({ yes: "Отправить КП на 2 300 € клиенту", undo: "Отправленное вернуть нельзя.", irreversible: true });
     const c = verbsFor("campaign.send", { recipients: 48 });
     expect(c.yes).toBe("Отправить рассылку 48 клиентам");
     expect(c.irreversible).toBe(true);

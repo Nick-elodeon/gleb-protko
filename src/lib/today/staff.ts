@@ -9,6 +9,7 @@ import { mutate, withTx, type Tx } from "../mutate";
 import { loadChecklist, setTaskStatus } from "../crm/tasks";
 import { NotFound, UserError } from "../crm/errors";
 import { dayBounds } from "../overview";
+import { t as tl } from "@/i18n";
 
 export type TripStep = "left" | "arrived" | "done";
 export type TripState = "planned" | "left" | "arrived";
@@ -72,11 +73,11 @@ export async function myDay(s: Pick<Session, "userId" | "role">, now = new Date(
 export async function advanceTrip(tx: Tx, s: Pick<Session, "userId" | "role">, taskId: string, step: TripStep): Promise<TripState | "done"> {
   const t = schema.tasks;
   const [cur] = await tx.select().from(t).where(eq(t.id, taskId)).for("update");
-  if (!cur) throw new NotFound("Выезд не найден: обновите страницу.");
+  if (!cur) throw new NotFound(tl("today.staff.vyezdNeNaydenObnovite"));
   const isMine = cur.assigneeId === s.userId || s.role === "owner" || s.role === "manager";
-  if (!isMine) throw new UserError("Это выезд другого сотрудника.", 409);
+  if (!isMine) throw new UserError(tl("today.staff.etoVyezdDrugogoSotrudnika"), 409);
   const state = tripState(cur.data);
-  if (TRIP_BUTTON[state].step !== step) throw new UserError(`Сейчас доступно: «${TRIP_BUTTON[state].label}».`, 409);
+  if (TRIP_BUTTON[state].step !== step) throw new UserError(tl("today.staff.seychasDostupno", { label: TRIP_BUTTON[state].label }), 409);
   const actor = { kind: "user" as const, id: s.userId };
   if (step === "done") { await setTaskStatus(tx, taskId, "done", actor); return "done"; }
   await tx.update(t).set({ data: { ...cur.data, trip: step, [`${step}At`]: new Date().toISOString() }, status: "in_progress", updatedAt: new Date() }).where(eq(t.id, taskId));

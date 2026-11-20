@@ -8,15 +8,16 @@ import { verbsFor, type VerbCtx } from "@/lib/approvals/verbs";
 import type { Capabilities } from "./access";
 import { kindLabel, safeTitle } from "@/lib/approvals/kind-text";
 import { chipOf, CHIP_LABEL } from "./rank";
+import { t as tl, intlLocale } from "@/i18n";
 
 const TZ = "Europe/Riga";
 const day = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: TZ }).format(d);
-export const hmRiga = (d: Date) => new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(d);
+export const hmRiga = (d: Date) => new Intl.DateTimeFormat(intlLocale(), { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(d);
 
 /** «сегодня 12:00», «завтра 12:00», «25 ноября 12:00». */
 export function dayLabel(d: Date, now: Date): string {
   const dd = day(d), today = day(now), tomorrow = day(new Date(now.getTime() + 86_400_000));
-  const date = dd === today ? "сегодня" : dd === tomorrow ? "завтра" : new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, day: "numeric", month: "long" }).format(d);
+  const date = dd === today ? tl("decisions.cardModel.segodnya") : dd === tomorrow ? tl("decisions.cardModel.zavtra") : new Intl.DateTimeFormat(intlLocale(), { timeZone: TZ, day: "numeric", month: "long" }).format(d);
   return `${date} ${hmRiga(d)}`;
 }
 
@@ -27,7 +28,17 @@ export type CardCtx = {
   caps: Capabilities;
   /** Время выхода поста, если уже известно (слот сетки): ISO. */
   slotAt?: Date | null;
+  /** Правило из комментария, ждёт «Да/Нет» (`pendingRuleFor`). */
+  ruleOffer?: { lessonId: string; text: string } | null;
 };
+
+/** `preview.revision` пишет `approvals/revise.ts`: проверяем форму, чужое в карточку не пускаем. */
+function revisionOf(v: Pick<ApprovalView, "preview">): DecisionCardModel["revision"] {
+  const r = v.preview.revision as { n?: unknown; was?: { title?: unknown; text?: unknown }; now?: { title?: unknown; text?: unknown }; comment?: unknown; changes?: unknown } | undefined;
+  if (!r || typeof r.n !== "number" || typeof r.was?.title !== "string" || typeof r.now?.title !== "string") return undefined;
+  const t = (x: unknown) => (typeof x === "string" && x.trim() ? short(x, 400) : undefined);
+  return { n: r.n, was: { title: short(r.was.title, 120), text: t(r.was.text) }, now: { title: short(r.now.title, 120), text: t(r.now.text) }, comment: short(String(r.comment ?? ""), 300), changes: t(r.changes) };
+}
 
 const riskOf = (v: ApprovalView, irreversible: boolean): DecisionRisk => {
   if (v.risk === "high" || v.effect === "data") return "bad";
@@ -37,9 +48,15 @@ const riskOf = (v: ApprovalView, irreversible: boolean): DecisionRisk => {
 };
 
 const ADS_MANAGER = "https://adsmanager.facebook.com/";
+/** Ссылка на конкретную кампанию или объявление, которую кладёт П7 («Сделайте сами»). Только https: чужой текст не становится ссылкой. */
+const manualHref = (v: Pick<ApprovalView, "preview">): string | null => {
+  const h = v.preview.manualHref;
+  return typeof h === "string" && /^https:\/\//.test(h) ? h : null;
+};
 
 export function verbCtx(v: ApprovalView, c: CardCtx): VerbCtx {
-  const p = v.payload as { name?: string; count?: number; posts?: unknown[]; campaignName?: string };
+  const p = v.payload as { name?: string; count?: number; posts?: unknown[]; campaignName?: string; decision?: string };
+  const href0 = typeof v.preview.manualHref === "string" ? v.preview.manualHref : "";
   const rows = (Array.isArray(v.preview.rows) ? v.preview.rows : []) as [string, string][];
   const people = Number(rows.find((r) => r[0] === "Получателей")?.[1]);
   const when = (v.payload as { when?: unknown }).when;
@@ -49,13 +66,15 @@ export function verbCtx(v: ApprovalView, c: CardCtx): VerbCtx {
   return {
     // the post card was described with the real delivery plan (`describePost`): trust it first, then the connections
     instagram: typeof v.preview.manual === "boolean" ? !v.preview.manual : v.business ? c.caps.instagram[v.business] : c.caps.instagram.polar || c.caps.instagram.homestory,
-    slotLabel: when === "now" ? "сейчас" : slotAt ? dayLabel(slotAt, c.now) : undefined,
+    slotLabel: when === "now" ? tl("decisions.cardModel.seychas") : slotAt ? dayLabel(slotAt, c.now) : undefined,
     cancelUntil: when === "now" ? undefined : slotAt ? hmRiga(new Date(slotAt.getTime() - 60_000)) : undefined,
     adsWrite: c.caps.adsWrite, messageChannel: c.caps.messageChannel, to,
-    amount: v.amountCents != null ? `${(v.amountCents / 100).toLocaleString("ru-RU", { minimumFractionDigits: v.amountCents % 100 ? 2 : 0 })} €` : undefined,
+    amount: v.amountCents != null ? `${(v.amountCents / 100).toLocaleString(intlLocale(), { minimumFractionDigits: v.amountCents % 100 ? 2 : 0 })} €` : undefined,
     recipients: Number.isFinite(people) ? people : undefined,
     name: p.name ?? p.campaignName ?? (typeof v.preview.name === "string" ? v.preview.name : undefined),
     count: typeof p.count === "number" ? p.count : Array.isArray(p.posts) ? p.posts.length : undefined,
+    decision: typeof p.decision === "string" ? p.decision : undefined,
+    cabinet: /ads\.google\.com/.test(href0) ? "google" : "meta",
   };
 }
 
@@ -84,16 +103,20 @@ export function toCardModel(v: ApprovalView, c: CardCtx): DecisionCardModel {
       ...(rows.length && v.kind === "post.publish" ? { caption: rows.slice(0, 2).map((r) => `${r[0]}: ${r[1]}`).join(" · ") } : {}),
       ...(v.kind !== "post.publish" && v.kind !== "message.send" && text ? { text: short(text, 220) } : {}),
     },
-    ...(client && !hideClient ? { external: { label: "Из сообщения клиента:", text: client } } : {}),
+    ...(client && !hideClient ? { external: { label: tl("decisions.cardModel.izSoobscheniyaKlienta"), text: client } } : {}),
     ...(hideClient ? { externalHidden: true } : {}),
     effect: verbs.effect, undo: verbs.undo, effectMore: verbs.more,
     ...(firstSentence ? { why: short(firstSentence, 140), ...(why.length > firstSentence.length ? { whyMore: short(why, 240) } : {}) } : {}),
     ...(v.amountCents != null ? { amountCents: v.amountCents } : {}),
     risk: manual ? "warn" : riskOf(v, !!verbs.irreversible),
-    ...(left ? { deadlineLabel: left <= c.now ? "срок вышел" : `ответ до ${dayLabel(left, c.now)}` } : {}),
+    ...(left ? { deadlineLabel: left <= c.now ? tl("decisions.format.srokVyshel") : tl("decisions.cardModel.otvetDo", { left: dayLabel(left, c.now) }) } : {}),
     yesLabel: verbs.yes,
-    ...(manual ? { manualPrimary: { label: verbs.manualPrimary ?? "Открыть", href: /^ads\./.test(v.kind) ? ADS_MANAGER : href } } : {}),
-    ...(v.entity ? { openHref: v.entity.href, openLabel: "Открыть в разделе" } : {}),
+    ...(manual ? { manualPrimary: { label: verbs.manualPrimary ?? tl("decisions.cardModel.otkryt"), href: /^ads\./.test(v.kind) ? manualHref(v) ?? ADS_MANAGER : href } } : {}),
+    ...(v.entity ? { openHref: v.entity.href, openLabel: tl("decisions.cardModel.otkrytVRazdele") } : {}),
     ...(v.exec ? { exec: { state: v.exec.state, text: v.exec.text } } : {}),
+    ...(revisionOf(v) ? { revision: revisionOf(v) } : {}),
+    ...(c.ruleOffer ? { ruleOffer: c.ruleOffer } : {}),
+    // Пост из фото: студия открывается с теми же фото (П8, `?proposal=`)
+    ...(v.kind === "post.publish" && v.preview.origin === "photo" && v.proposalId && !manual ? { altLabel: tl("decisions.cardModel.drugoyFormat"), altHref: `/content/studio?proposal=${v.proposalId}` } : {}),
   };
 }

@@ -26,7 +26,7 @@ import { contactNextStep } from "@/components/crm/contact-next-step";
 import { contactBookings } from "@/components/bookings/data";
 import { BookingSheet } from "@/components/bookings/booking-sheet";
 import type { ContactProfile as Profile } from "@/lib/db/schema";
-import { can as canDo } from "@/lib/auth/can";
+import { can as canDo, seesTotals } from "@/lib/auth/can";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { ConsentsBlock } from "@/components/consent/consents-block";
 import { HealthBlock } from "@/components/consent/health-block";
@@ -64,6 +64,7 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
   const [hsPaid] = await db().select({ s: sql<string>`coalesce(sum(amount),0)::text` }).from(schema.payments).where(and(eq(schema.payments.contactId, id), eq(schema.payments.business, "homestory"), sql`voided_at is null`));
 
   const flags = await loadFeatureFlags();
+  const totals = seesTotals(session);
   const showData = !!session && canDo(session, "data.manage") && flags["data.wizard"] !== false;
   // `ui.owner_v2`: сверху сводка, форма правки свёрнута до нажатия «Изменить данные».
   const v2 = flags["ui.owner_v2"] === true;
@@ -102,7 +103,7 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
         title={<span className="inline-flex items-center gap-3"><Avatar name={contact.name} size={40} /><span>{contact.name || "Без имени"}</span></span>}
         status={<span className="flex flex-wrap items-center gap-1.5"><StatusPill tone={inactive ? "muted" : "done"}>{inactive ? "Неактивный" : "Активный"}</StatusPill>{contact.businesses.map((b) => <BizChip key={b} biz={b} />)}{badge && <HealthBadgePill badge={badge.badge} expired={badge.expired} />}</span>}
         meta={<>
-          <span className="uppercase">{contact.language}</span>
+          <span>{contact.language.toUpperCase()}</span>
           {lastConv && <><span aria-hidden>·</span><span className="inline-flex items-center gap-1"><ChannelIcon channel={lastConv.channel} className="h-3.5 w-3.5" />{CHANNEL_LABEL[lastConv.channel]}</span></>}
           {contact.email && <><span aria-hidden>·</span><span>✉ {contact.email}</span></>}
           {contact.source && <><span aria-hidden>·</span><span>пришёл из: {CHANNEL_LABEL[contact.source]}</span></>}
@@ -116,12 +117,14 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
         </>} />
 
       <p className="-mt-2 mb-4 flex flex-wrap gap-x-3 gap-y-1 text-sm text-ink-2" aria-label="Сводка">
-        <span>LTV <b><Money value={contact.ltv} /></b>{(isPolar && isHs) && <span className="text-muted"> (Polar {fmtMoney(toCents(polarPaid?.s ?? "0"))} · HS {fmtMoney(toCents(hsPaid?.s ?? "0"))})</span>}</span>
-        {isPolar && <><span aria-hidden className="text-muted">·</span><span>визитов <b className="num">{contact.visits || attendedRows.length}</b></span></>}
-        {lastVisit && <><span aria-hidden className="text-muted">·</span><span>последний {dm(lastVisit)}</span></>}
-        <span aria-hidden className="text-muted">·</span><span className={debtCents > 0 ? "font-semibold text-warn-text" : ""}>долг {fmtMoney(debtCents)}</span>
-        {activePass && <><span aria-hidden className="text-muted">·</span><span>абонемент {activePass.total === null ? "безлимит" : `${activePass.attended}/${activePass.total}`}</span></>}
-        <span aria-hidden className="text-muted">·</span><span className="text-muted">активность {ago(contact.lastActivityAt, now)} назад</span>
+        {([
+          totals && <span key="ltv">Оплачено всего <b><Money value={contact.ltv} /></b>{(isPolar && isHs) && <span className="text-muted"> (Polar {fmtMoney(toCents(polarPaid?.s ?? "0"))} · HS {fmtMoney(toCents(hsPaid?.s ?? "0"))})</span>}</span>,
+          isPolar && <span key="visits">визитов <b className="num">{contact.visits || attendedRows.length}</b></span>,
+          lastVisit && <span key="last">последний {dm(lastVisit)}</span>,
+          <span key="debt" className={debtCents > 0 ? "font-semibold text-warn-text" : ""}>долг {fmtMoney(debtCents)}</span>,
+          activePass && <span key="pass">абонемент {activePass.total === null ? "безлимит" : `${activePass.attended}/${activePass.total}`}</span>,
+          <span key="act" className="text-muted">активность {ago(contact.lastActivityAt, now)} назад</span>,
+        ].filter(Boolean) as React.ReactElement[]).flatMap((el, i) => (i === 0 ? [el] : [<span key={`dot${i}`} aria-hidden className="text-muted">·</span>, el]))}
       </p>
 
       <div className="mb-4"><NextStep situation={step.situation} why={step.why} primary={stepAction}
@@ -169,7 +172,7 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
             <ConsentsBlock contactId={contact.id} canEdit={canEditProfile} />
             {isPolar && <HealthBlock contactId={contact.id} />}
             {(deals.length > 0 || convs.length > 0) && (
-              <div className="card p-4"><h3 className="mb-1.5 text-label font-semibold uppercase tracking-wide text-muted">Связано</h3>
+              <div className="card p-4"><h3 className="mb-1.5 text-label font-semibold text-muted">Связано</h3>
                 <div className="flex flex-wrap gap-1.5">
                   {deals.map((d) => <EntityChip key={d.id} type="deal" id={d.id} label={d.title} />)}
                   {convs.slice(0, 3).map((c) => <EntityChip key={c.id} type="conversation" id={c.id} label={`${CHANNEL_LABEL[c.channel]} · ${BIZ[c.business].short}`} />)}

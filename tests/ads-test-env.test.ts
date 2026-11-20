@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { useTestEnv, resetDb } from "./setup-db";
-import { setupActions, author, owner, OWNER_ID } from "./ads-actions-setup";
+import { setupActions, author, owner, OWNER_ID, forceFlag } from "./ads-actions-setup";
 import { googleMutServer } from "./fixtures/ads/google-mut";
 
 useTestEnv();
@@ -121,9 +121,9 @@ describe("Google mutator (REST fixtures)", () => {
 
   it("Google actions need their own flag on top of `ads.actions`", async () => {
     const P = await import("@/lib/ads/actions/platform");
-    await F.setFeatureFlag("ads.actions", true);
+    await forceFlag("ads.actions", true);
     await expect(P.assertActionsEnabled("google")).rejects.toThrow(/ads\.actions\.google/);
-    await F.setFeatureFlag("ads.actions.google", true);
+    await forceFlag("ads.actions.google", true);
     await expect(P.assertActionsEnabled("google")).resolves.toBeUndefined();
   });
 });

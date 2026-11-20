@@ -149,12 +149,41 @@ export async function getConnection(id: string): Promise<Row | null> {
   return r ?? null;
 }
 
-/** The old single Instagram account (`ig_account` or env): status for the UI, no secret. */
-export async function legacyInstagram(): Promise<{ configured: boolean; username: string | null; expiresAt: string | null }> {
+const norm = (u: string | null | undefined) => (u ?? "").trim().replace(/^@+/u, "").toLowerCase();
+
+export type LegacyInstagram = { configured: boolean; username: string | null; expiresAt: string | null; /** Чей это аккаунт; null — определить нельзя. */ business: Business | null };
+
+/**
+ * The old single Instagram account (`ig_account` or env): status for the UI, no secret, and WHICH business it belongs to.
+ * The owner says it once (`content.ig_legacy_business`); otherwise the account name is matched with the brand handle of each
+ * business (exactly one match counts). A key whose owner cannot be told is not counted for any business: posts go as a package.
+ */
+export async function legacyInstagram(): Promise<LegacyInstagram> {
   const [row] = await db().select().from(schema.igAccount).limit(1);
-  if (row) return { configured: true, username: row.username, expiresAt: row.tokenExpiresAt?.toISOString() ?? null };
-  const c = await ig.getConnection().catch(() => null);
-  return { configured: Boolean(c), username: null, expiresAt: null };
+  const c = row ? null : await ig.getConnection().catch(() => null);
+  const configured = Boolean(row) || Boolean(c);
+  if (!configured) return { configured: false, username: null, expiresAt: null, business: null };
+  const { getSetting } = await import("@/lib/settings");
+  const said = await getSetting("content.ig_legacy_business").catch(() => "");
+  let business: Business | null = said === "polar" || said === "homestory" ? said : null;
+  const username = row?.username ?? null;
+  if (!business && norm(username)) {
+    const { loadBrand } = await import("../carousel/brand");
+    const hit: Business[] = [];
+    for (const b of ["polar", "homestory"] as const) if (norm((await loadBrand(b).catch(() => null))?.handle) === norm(username)) hit.push(b);
+    if (hit.length === 1) business = hit[0];
+  }
+  return { configured, username, expiresAt: row?.tokenExpiresAt?.toISOString() ?? null, business };
+}
+
+/** How a post of this business reaches Instagram: its own connection, the old key (only if it is this business's), or a package by hand. */
+export type InstagramPath = { kind: "connection"; connection: Row } | { kind: "legacy"; username: string | null } | { kind: "manual" };
+export async function instagramPath(business: Business, now = new Date()): Promise<InstagramPath> {
+  const own = await activeConnectionFor(business, "instagram", now);
+  if (own) return { kind: "connection", connection: own };
+  const old = await legacyInstagram().catch(() => null);
+  if (old?.configured && old.business === business) return { kind: "legacy", username: old.username };
+  return { kind: "manual" };
 }
 
 // ------------------------------------------------------------------ bind, revoke

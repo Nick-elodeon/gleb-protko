@@ -21,13 +21,13 @@ export const CAMPAIGN_WINDOW_MS = 30 * 60_000;
 export const MORNING_LIMIT = 3;
 
 /** Active users of the business who may see marketing numbers. */
-export async function recipientsFor(business: Business | null, kind: NotificationKind): Promise<User[]> {
+export async function recipientsFor(business: Business | null, kind: NotificationKind, need: "ads.read" | "marketing.assistant.chat" = "ads.read"): Promise<User[]> {
   const rows = await db().select().from(schema.users).where(eq(schema.users.active, true));
   const out: User[] = [];
   for (const u of rows) {
     if (business && !(u.businesses as Business[]).includes(business)) continue;
     const s = await sessionFromUser(u);
-    if (!can(s, "ads.read", business ? { business } : undefined)) continue;
+    if (!can(s, need, business ? { business } : undefined)) continue;
     // M0-9 / M1 review: a matter without a business (unassigned spend, a shared connection) is the owner's only
     if (!business && !can(s, "marketing.view_all")) continue;
     if (!(await prefEnabled(u.id, kind))) continue;
@@ -75,11 +75,12 @@ export async function sendMarketing(m: SendInput): Promise<SendResult> {
 export async function sendDailyRecommendations(business: Business, now = new Date()): Promise<SendResult> {
   const { listCards } = await import("../cards/store");
   const day = ymd(now);
-  const users = await recipientsFor(business, "mkt_recommend");
+  // Everyone who sees cards (the SMM too): `listCards` below hides money cards and money facts from those without `ads.read`.
+  const users = await recipientsFor(business, "mkt_recommend", "marketing.assistant.chat");
   const out: SendResult = { created: [], skipped: [] };
   for (const u of users) {
     const s = await sessionFromUser(u);
-    const cards = await listCards(s, [business], { statuses: ["active"], limit: 50 });
+    const cards = await listCards(s, [business], { statuses: ["active"], limit: 50, now });
     const r = T.recommendations(business, cards.map((c) => ({ title: c.title, objectName: c.objectName, urgent: c.urgency === "urgent", effect: c.effect })), { total: cards.length });
     if (!r) continue;
     const first = cards[0];

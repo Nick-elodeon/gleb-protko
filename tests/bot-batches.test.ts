@@ -71,7 +71,8 @@ describe("batches", () => {
     await Promise.all(Array.from({ length: 8 }, (_, i) => send(`p${i}`, { media_group_id: "PAR" })));
     const col = (await cols()).find((x) => x.sourceRef?.endsWith(":mg:PAR"))!;
     expect(await D().select().from(S().materialCollectionItems).where(eq(S().materialCollectionItems.collectionId, col.id))).toHaveLength(8);
-    expect(tg.sent.filter((m) => m.keyboard?.flat().some((b) => b.callback_data === `pb:bp:${col.id}`))).toHaveLength(1);
+    // Бот только собирает (решение владельца 20.11): одна подсказка без кнопок формата.
+    expect(tg.sent.filter((m) => m.html.startsWith("Получил ✅"))).toHaveLength(1);
     const [s] = await D().select().from(S().telegramSessions).where(eq(S().telegramSessions.chatId, String(CHAT)));
     expect(new Set(s.pendingAssetIds).size).toBe(s.pendingAssetIds.length);
   });

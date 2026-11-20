@@ -18,6 +18,7 @@ import { telegramTransport } from "./notify/telegram";
 import { safeMessage } from "./content/publish/redact";
 import { runNotificationAction, type NotificationAction } from "./decisions/actions";
 import * as pult from "./tgpult";
+import { localeOf, tr } from "./tgpult/strings";
 import "./tgpult/wiring";
 import { say as pultSay, row as pultRow, urlButton as pultUrl } from "./tgpult/io";
 import { download as pultDownload } from "./tgpult/io";
@@ -36,14 +37,6 @@ async function saveSession(chatId: string, patch: Partial<typeof schema.telegram
   await db().update(schema.telegramSessions).set({ ...patch, updatedAt: new Date() }).where(eq(schema.telegramSessions.chatId, chatId));
 }
 
-export function formatKeyboard(withAttach = false): tgm.Keyboard {
-  return [
-    [{ text: "🇱🇻 Сторис", callback_data: "fmt:story:lv" }, { text: "🇱🇻 Пост", callback_data: "fmt:post:lv" }, { text: "🇱🇻 Карусель", callback_data: "fmt:carousel:lv" }, { text: "🇱🇻 Reels", callback_data: "fmt:reel:lv" }],
-    [{ text: "🇷🇺 Сторис", callback_data: "fmt:story:ru" }, { text: "🇷🇺 Пост", callback_data: "fmt:post:ru" }, { text: "🇷🇺 Карусель", callback_data: "fmt:carousel:ru" }, { text: "🇷🇺 Reels", callback_data: "fmt:reel:ru" }],
-    [{ text: "🗑 Сбросить материалы", callback_data: "clear" }, ...(withAttach ? [{ text: "📎 К объекту", callback_data: "tf:ask" }] : [])],
-  ];
-}
-
 const helpText = () => [
   "<b>Gleb Protko: контент</b>",
   "• Пришлите фото или видео (можно альбомом) и, по желанию, подпись: о чём контент. Дальше всё в панели: Контент → Пул.",
@@ -52,6 +45,8 @@ const helpText = () => [
   tgm.localApi() ? "• Видео до 2 ГБ принимаю прямо здесь." : "• Видео до 20 МБ (больше — после подключения своего Bot API сервера): /upload",
   "• Пересланное сохраняю в материалы с пометкой «права не подтверждены». Текст в материалы: «#материал …».",
   "• /stop — остановить всё сразу: ИИ, сообщения клиентам, рекламу и автопилот. Снять стоп можно только в панели, с кодом.",
+  "• /journal — что ИИ и правила сделали за последние 3 дня; пока окно отмены открыто, там есть кнопка «Отменить».",
+  "• Ответьте на карточку решения текстом или голосом: это комментарий, ИИ запомнит его.",
   "• /plan — что запланировано, /report — отчёт за неделю, /stats — цифры за 7 дней.",
   "• Задача одной строкой, текстом или голосом: «Анне: позвонить Иванову завтра до 12».",
   "• «Отпуск с 20 по 27, Анна до 100 €» — черновик паузы и делегата.",
@@ -141,6 +136,9 @@ async function handleNotificationCallback(q: NonNullable<TgUpdate["callback_quer
 
 /** A text reply to a notification: comment in the object (or «Вернуть» with this comment for a review). Returns false if not a reply to a notification. */
 async function handleReply(chatId: string, user: NonNullable<Awaited<ReturnType<typeof linkedUser>>>, replyTo: number, text: string): Promise<boolean> {
+  // A reply to a decision card (or to its «Комментарий» / «Одобрено» message) is a comment on the decision (03-spec §7.2).
+  const session = await sessionFromUser(user);
+  if (await pult.handleCardReply(chatId, user, session, replyTo, text, (a) => pult.canDecide(session, a))) return true;
   const n = schema.notifications;
   const [row] = await db().select().from(n).where(and(eq(n.userId, user.id), eq(n.tgMessageId, String(replyTo)))).orderBy(sql`${n.createdAt} desc`).limit(1);
   if (!row) return false;
@@ -181,6 +179,7 @@ export async function handleUpdate(u: TgUpdate) {
   }
   if (linked && (m.text ?? "").trim().split(/[\s@]/)[0] === "/stop") return void await pult.handleStopCommand(chatId, linked, "telegram");
   if (linked && (m.text ?? "").trim() === "/menu") return void await pultSay(chatId, "Меню:", pult.menuKeyboard());
+  if (linked && (m.text ?? "").trim().split(/[\s@]/)[0] === "/journal") return void await pult.handleJournal(chatId, linked);
   // A chat without a link gets only the hint (on /start, above); other messages from strangers are ignored silently.
   // TELEGRAM_ALLOWED_CHAT_IDS stays the owner's fallback.
   if (!linked && !tgm.allowedChat(chatId)) return;
@@ -238,14 +237,20 @@ export async function handleUpdate(u: TgUpdate) {
   if (voice) {
     if (!integrationStatus().stt) return void await pultSay(chatId, "Распознавание голоса не подключено, пришлите текстом.");
     if ((voice.file_size ?? 0) > MAX_BOT_DOWNLOAD) return void await pultSay(chatId, "Голосовое слишком длинное.");
+    // S10: a voice answer about a Polar client never goes to the outside recognition service.
+    if (linked && psession && m.reply_to_message && !(await pult.voiceAllowedFor(chatId, m.reply_to_message.message_id, psession))) {
+      return void await pultSay(chatId, tgm.escapeHtml(tr(localeOf(linked), "voice.polar")));
+    }
     const { buf, path } = await pultDownload(voice.file_id);
-    const t = await transcribe(buf, path.split("/").pop() ?? "voice.ogg", voice.mime_type ?? "audio/ogg").catch((e) => {
+    const t = await transcribe(buf, path.split("/").pop() ?? "voice.ogg", voice.mime_type ?? "audio/ogg", { userId: linked?.id ?? user?.id ?? null, seconds: voice.duration ?? null }).catch((e) => {
       console.error(e); return null;
     });
     if (!t) return void await pultSay(chatId, "Не удалось распознать голосовое, пришлите текстом.");
     text = t;
     viaVoice = true;
-    await pultSay(chatId, `🎙 <i>${tgm.escapeHtml(t.slice(0, 500))}</i>`);
+    await pultSay(chatId, `🎙 <i>${tgm.escapeHtml(t.slice(0, 500))}</i>\n<i>${tgm.escapeHtml(tr(localeOf(linked ?? user), "voice.label"))}</i>`);
+    // A voice reply to a decision card is a comment (text or voice: the same path).
+    if (linked && m.reply_to_message && t.trim() && await handleReply(chatId, linked, m.reply_to_message.message_id, t.trim())) return;
   }
 
   // ---- other staff: a task from one line, otherwise the short help

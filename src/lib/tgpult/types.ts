@@ -13,7 +13,7 @@ export type TgMessage = {
   photo?: TgFile[]; video?: TgFile; document?: TgFile; voice?: TgFile; audio?: TgFile; video_note?: TgFile;
 };
 export type TgCallback = {
-  id: string; data?: string; message?: { chat: { id: number; type?: string }; message_id: number };
+  id: string; data?: string; message?: { chat: { id: number; type?: string }; message_id: number; /** The keyboard as it is now: the brief drops the row of a decided card and keeps the others. */ reply_markup?: { inline_keyboard: { text: string; callback_data?: string; url?: string }[][] } };
   /** The person who pressed the button (critic P0-4: rights follow the presser, not the chat). */
   from?: { id: number };
 };

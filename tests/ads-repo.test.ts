@@ -138,3 +138,48 @@ describe("single read point", () => {
     expect(sqlText).toMatch(/CREATE TABLE "marketing_targets"/);
   });
 });
+
+describe("numbers boundary (03-spec §5.1): who may call the raw readers", () => {
+  const FNS = ["adsTotals", "adsCampaigns", "loadAdRows", "debts", "receivables", "bizRevenue"];
+  const CALL = new RegExp(`(?<![\\w.])(?:[\\w$]+\\.)?(${FNS.join("|")})\\(`, "g");
+  /** Allowed forever: the numbers layer, the metric resolver and the files that DEFINE the readers. */
+  const ALLOWED = (p: string) => p.startsWith("src/lib/numbers/") || p === "src/lib/metrics/resolve.ts" || p === "src/lib/ads/repo.ts" || p === "src/lib/overview.ts" || p === "src/lib/finance.ts";
+  /**
+   * LEGACY callers, frozen on 2026-11-20 (wave 1). Each one moves to `lib/numbers` in its own package (П3 today, П7 marketing/ads,
+   * П4 finance/reports/analytics) and is deleted from this list then. A NEW file that calls a raw reader fails this test.
+   */
+  const LEGACY = new Set<string>([
+    "src/app/(app)/ads/page.tsx", "src/app/(app)/analytics/page.tsx", "src/app/(app)/finance/page.tsx", "src/app/api/finance/export/route.ts",
+    "src/lib/ads/actions/verify.ts", "src/lib/ads/analysis.ts", "src/lib/ads/google-view.ts", "src/lib/ads/history.ts", "src/lib/ads/meta-view.ts",
+    "src/lib/digest/index.ts", "src/lib/marketing/cards/input.ts", "src/lib/marketing/insights/collect.ts", "src/lib/marketing/summary.ts", "src/lib/marketing/weekly.ts",
+    "src/lib/today/batch.ts", "src/lib/today/owner.ts", "src/lib/tracking/funnel.ts",
+  ]);
+  const strip = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+  function callers(): string[] {
+    const out: string[] = [];
+    const walk = (dir: string) => {
+      for (const f of readdirSync(dir)) {
+        const p = path.join(dir, f);
+        if (statSync(p).isDirectory()) { walk(p); continue; }
+        if (!/\.(ts|tsx)$/.test(f)) continue;
+        const text = strip(readFileSync(p, "utf8"));
+        // a definition (`function debts(`) is not a call
+        const hits = [...text.matchAll(CALL)].filter((m) => !/function\s+$/.test(text.slice(Math.max(0, m.index! - 12), m.index!)));
+        if (hits.length) out.push(p);
+      }
+    };
+    walk("src");
+    return out.sort();
+  }
+  it("no file outside lib/numbers, metrics/resolve and the definitions calls adsTotals, adsCampaigns, loadAdRows, debts, receivables, bizRevenue, except the frozen legacy list", () => {
+    const bad = callers().filter((p) => !ALLOWED(p) && !LEGACY.has(p));
+    expect(bad).toEqual([]);
+  });
+  it("the legacy list has no stale entries (a migrated file must be removed from it)", () => {
+    const now = new Set(callers());
+    expect([...LEGACY].filter((p) => !now.has(p))).toEqual([]);
+  });
+  it("lib/numbers itself is the only reader of the money formulas: it calls them (so the list above can shrink)", () => {
+    expect(callers().filter((p) => p.startsWith("src/lib/numbers/")).length).toBeGreaterThan(0);
+  });
+});

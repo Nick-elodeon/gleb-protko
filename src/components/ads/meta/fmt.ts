@@ -1,6 +1,15 @@
 /** Number formats of the Meta screen: euro with a non-breaking space, Russian separators. */
 export const eur = (cents: number | null | undefined, d = 0) => (cents == null ? "—" : `${(cents / 100).toLocaleString("ru-RU", { minimumFractionDigits: d, maximumFractionDigits: d })} €`);
-export const eur1 = (cents: number | null | undefined) => eur(cents, 1);
+/**
+ * Price of one click, one lead or 1000 views (B5). It used to round to ONE decimal: 1,8 cent became «0,0 €». Now amounts under 10 € keep two decimals
+ * (`eur1(1.8)` = «0,02 €») and a non-zero price that would still show «0,00 €» keeps three («0,004 €»). From 10 € one decimal as before.
+ */
+export const eur1 = (cents: number | null | undefined) => {
+  if (cents == null) return "—";
+  const a = Math.abs(cents);
+  if (a === 0 || a >= 1000) return eur(cents, a === 0 ? 0 : 1);
+  return eur(cents, a < 0.5 ? 3 : 2);
+};
 export const num = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString("ru-RU"));
 export const pct = (x: number | null | undefined, d = 1) => (x == null ? "—" : `${(x * 100).toLocaleString("ru-RU", { minimumFractionDigits: d, maximumFractionDigits: d })} %`);
 export const dec = (x: number | null | undefined, d = 1) => (x == null ? "—" : x.toLocaleString("ru-RU", { minimumFractionDigits: d, maximumFractionDigits: d }));

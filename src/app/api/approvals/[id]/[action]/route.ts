@@ -11,6 +11,7 @@ import { db, schema } from "@/lib/db";
 import { eq } from "drizzle-orm";
 import { isAdsActionKind } from "@/lib/ads/actions/model";
 import { prepareAgain } from "@/lib/ads/actions/service";
+import { assertApprovalId } from "@/lib/auth/biz-guard";
 
 type Ctx = { params: Promise<{ id: string; action: string }> };
 
@@ -36,6 +37,7 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   const s = await requireSession("viewer");
   const p = await params;
   const id = uuidParam(p.id, "Решение");
+  await assertApprovalId(s, id);
   const actor = userActor(s.userId);
   switch (p.action) {
     case "decide": {

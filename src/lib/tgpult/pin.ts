@@ -2,7 +2,8 @@
  * PIN для денег в Telegram (S13, D11). Это НЕ вход в панель и не 2FA: просто подтверждение денег в чате, чтобы потерянный
  * телефон не мог одобрить платёж. PIN задаётся в «Настройки → Профиль», хранится хэшем (scrypt), вводится в чате сообщением
  * (бот сразу его удаляет). Раз в 7 дней: если с последнего верного ввода прошло больше, бот спросит снова.
- * 5 ошибок подряд — ввод закрыт на 15 минут и уведомление в панели.
+ * Ошибки копятся (верный ввод их обнуляет): каждые 5 ошибок — блокировка, и она растёт: 15 мин → 1 ч → 24 ч, уведомление в панели.
+ * Следующие 5 ошибок после третьей блокировки — PIN снимается, владелец получает «PIN сброшен из-за подбора».
  */
 import { randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
@@ -18,7 +19,11 @@ const SCRYPT = { N: 16384, r: 8, p: 1 };
 
 export const PIN_VALID_DAYS = 7;
 export const PIN_MAX_FAILS = 5;
-export const PIN_LOCK_MINUTES = 15;
+/** Длительность 1-й, 2-й и 3-й блокировки, минуты. Первая — прежние 15 минут. */
+export const PIN_LOCK_STEPS_MIN = [15, 60, 24 * 60] as const;
+export const PIN_LOCK_MINUTES = PIN_LOCK_STEPS_MIN[0];
+/** Сколько блокировок подряд терпим; следующая серия ошибок снимает PIN. */
+export const PIN_MAX_LOCKS = PIN_LOCK_STEPS_MIN.length;
 /** Сколько бот ждёт PIN после нажатия «Да». */
 export const PIN_PROMPT_MS = 5 * 60_000;
 export const PIN_RE = /^\d{4,8}$/;
@@ -86,7 +91,9 @@ export type VerifyResult =
   | { ok: true }
   | { ok: false; code: "none" }
   | { ok: false; code: "wrong"; left: number }
-  | { ok: false; code: "locked"; until: Date; justLocked: boolean };
+  | { ok: false; code: "locked"; until: Date; justLocked: boolean; minutes: number; lockNo: number }
+  /** Подбор: после `PIN_MAX_LOCKS` блокировок PIN снят, денежные решения — только в панели, пока человек не задаст новый. */
+  | { ok: false; code: "reset" };
 
 /** Проверить PIN из чата. Счётчик ошибок и блок — в одной транзакции (две параллельные попытки не обходят лимит). */
 export async function verifyUserPin(userId: string, pin: string, now = new Date()): Promise<VerifyResult> {
@@ -98,19 +105,27 @@ export async function verifyUserPin(userId: string, pin: string, now = new Date(
   return withTx(async (tx): Promise<VerifyResult> => {
     const [u] = await tx.select().from(U).where(eq(U.id, userId)).for("update");
     if (!u?.tgPinHash) return { ok: false, code: "none" };
-    if (u.tgPinLockedUntil && u.tgPinLockedUntil.getTime() > now.getTime()) return { ok: false, code: "locked", until: u.tgPinLockedUntil, justLocked: false };
+    const lockNo = Math.floor(u.tgPinFails / PIN_MAX_FAILS);
+    if (u.tgPinLockedUntil && u.tgPinLockedUntil.getTime() > now.getTime()) return { ok: false, code: "locked", until: u.tgPinLockedUntil, justLocked: false, minutes: PIN_LOCK_STEPS_MIN[Math.max(0, Math.min(lockNo, PIN_MAX_LOCKS) - 1)], lockNo };
     if (good && u.tgPinHash === cur.hash) {
       await tx.update(U).set({ tgPinVerifiedAt: now, tgPinFails: 0, tgPinLockedUntil: null }).where(eq(U.id, userId));
       return { ok: true };
     }
+    // Ошибки копятся и после блокировки: следующая серия даёт блок длиннее.
     const fails = u.tgPinFails + 1;
-    if (fails >= PIN_MAX_FAILS) {
-      const until = new Date(now.getTime() + PIN_LOCK_MINUTES * 60_000);
-      await tx.update(U).set({ tgPinFails: 0, tgPinLockedUntil: until }).where(eq(U.id, userId));
-      return { ok: false, code: "locked", until, justLocked: true };
+    if (fails % PIN_MAX_FAILS === 0) {
+      const n = fails / PIN_MAX_FAILS;
+      if (n > PIN_MAX_LOCKS) {
+        await tx.update(U).set({ tgPinHash: null, tgPinSetAt: null, tgPinVerifiedAt: null, tgPinFails: 0, tgPinLockedUntil: null }).where(eq(U.id, userId));
+        return { ok: false, code: "reset" };
+      }
+      const minutes = PIN_LOCK_STEPS_MIN[n - 1];
+      const until = new Date(now.getTime() + minutes * 60_000);
+      await tx.update(U).set({ tgPinFails: fails, tgPinLockedUntil: until }).where(eq(U.id, userId));
+      return { ok: false, code: "locked", until, justLocked: true, minutes, lockNo: n };
     }
     await tx.update(U).set({ tgPinFails: fails }).where(eq(U.id, userId));
-    return { ok: false, code: "wrong", left: PIN_MAX_FAILS - fails };
+    return { ok: false, code: "wrong", left: PIN_MAX_FAILS - (fails % PIN_MAX_FAILS) };
   });
 }
 

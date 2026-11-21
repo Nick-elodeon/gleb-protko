@@ -205,6 +205,47 @@ describe("PIN в чате", () => {
     expect(decided).toHaveLength(1);
   });
 
+  it("W3-fx п.5: ошибки копятся, блок растёт 15 мин → 1 ч → 24 ч; после трёх блоков PIN снят и владелец получает «PIN сброшен из-за подбора»", async () => {
+    const unlock = () => D().update(S().users).set({ tgPinLockedUntil: new Date(Date.now() - 1000) }).where(eq(S().users.id, owner.id));
+    const wrong5 = async () => { let r: Awaited<ReturnType<typeof pin.verifyUserPin>> | null = null; for (let i = 0; i < 5; i++) r = await pin.verifyUserPin(owner.id, "1357"); return r!; };
+    const minutesLeft = async () => Math.round(((await me()).tgPinLockedUntil!.getTime() - Date.now()) / 60_000);
+    expect(await wrong5()).toMatchObject({ code: "locked", justLocked: true, minutes: 15, lockNo: 1 });
+    expect(await minutesLeft()).toBe(15);
+    await unlock();
+    // ошибки не обнулились блоком: следующая ошибка — уже вторая серия
+    expect(await pin.verifyUserPin(owner.id, "1357")).toMatchObject({ code: "wrong", left: 4 });
+    for (let i = 0; i < 3; i++) await pin.verifyUserPin(owner.id, "1357");
+    expect(await pin.verifyUserPin(owner.id, "1357")).toMatchObject({ code: "locked", minutes: 60, lockNo: 2 });
+    expect(await minutesLeft()).toBe(60);
+    await unlock();
+    expect(await wrong5()).toMatchObject({ code: "locked", minutes: 24 * 60, lockNo: 3 });
+    expect(await minutesLeft()).toBe(24 * 60);
+    await unlock();
+    // через бота: пятая ошибка четвёртой серии снимает PIN
+    mk("m1");
+    await press("appr:m1:ok");
+    for (let i = 0; i < 5; i++) await say("1357");
+    expect(last().html).toMatch(/PIN снят, владелец получил уведомление/);
+    const u = await me();
+    expect(u.tgPinHash).toBeNull();
+    expect(u.tgPinFails).toBe(0);
+    const n = await D().select().from(S().notifications).where(eq(S().notifications.kind, "security_alert"));
+    expect(n.some((x) => x.userId === owner.id && x.title === "PIN сброшен из-за подбора")).toBe(true);
+    expect(decided).toHaveLength(0);
+    // без PIN деньги в чате ведут в панель
+    await press("appr:m1:ok");
+    expect(decided).toHaveLength(0);
+  });
+
+  it("верный PIN обнуляет накопленные ошибки: следующий блок снова 15 минут", async () => {
+    for (let i = 0; i < 5; i++) await pin.verifyUserPin(owner.id, "1357");
+    await D().update(S().users).set({ tgPinLockedUntil: new Date(Date.now() - 1000) }).where(eq(S().users.id, owner.id));
+    expect((await pin.verifyUserPin(owner.id, "4821")).ok).toBe(true);
+    let r: Awaited<ReturnType<typeof pin.verifyUserPin>> | null = null;
+    for (let i = 0; i < 5; i++) r = await pin.verifyUserPin(owner.id, "1357");
+    expect(r).toMatchObject({ code: "locked", minutes: 15, lockNo: 1 });
+  });
+
   it("PIN голосом не принимается; ожидание гаснет через 5 минут", async () => {
     mk("m1");
     await press("appr:m1:ok");

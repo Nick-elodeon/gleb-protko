@@ -12,8 +12,8 @@ import { delegateAllows, getApprovalPolicy } from "../approvals/policy";
 import { answer, clearKeyboard, deleteMessage, esc, linkLine, row, say, urlButton } from "./io";
 import { onlyOpen } from "./intent";
 import { chatRoute, eur, type ChatRoute } from "./money";
-import { clearPinPrompt, getPinPrompt, moneyLimitCents, PIN_LOCK_MINUTES, PIN_RE, pinStateOf, setPinPrompt, verifyUserPin } from "./pin";
-import { notifyPinLocked } from "./pin-notify";
+import { clearPinPrompt, getPinPrompt, moneyLimitCents, PIN_RE, pinStateOf, setPinPrompt, verifyUserPin } from "./pin";
+import { notifyPinLocked, notifyPinReset, pinLockDuration } from "./pin-notify";
 import { approvalsPort, type ApprovalView } from "./ports";
 import { renderApproval } from "./render";
 import { rememberCard, tgTitle } from "./cards";
@@ -169,7 +169,7 @@ export async function handleApprovalCallback(q: TgCallback, chatId: string, user
     }
     if (st.state === "locked") {
       await answer(q.id);
-      const why = tr(L, "pin.locked", { time: formatInTimeZone(st.until, TZ, "HH:mm") });
+      const why = tr(L, "pin.locked", { time: formatInTimeZone(st.until, TZ, st.until.getTime() - Date.now() > 12 * 3600_000 ? "dd.MM HH:mm" : "HH:mm") });
       return void await say(chatId, `${esc(why)}\n${esc(title)}${linkLine(path)}`, [panelButton(L, path)]);
     }
     if (st.state === "needed") {
@@ -213,8 +213,12 @@ export async function handlePinText(chatId: string, user: User, m: TgMessage): P
     if (r.code === "wrong") await say(chatId, esc(tr(L, "pin.wrong", { n: r.left })));
     else if (r.code === "locked") {
       await clearPinPrompt(chatId);
-      if (r.justLocked) { await notifyPinLocked(user, r.until); await say(chatId, esc(tr(L, "pin.locked.now", { min: PIN_LOCK_MINUTES }))); }
-      else await say(chatId, esc(tr(L, "pin.locked", { time: formatInTimeZone(r.until, TZ, "HH:mm") })));
+      if (r.justLocked) { await notifyPinLocked(user, r.until, r.minutes); await say(chatId, esc(tr(L, "pin.locked.now", { dur: pinLockDuration(L, r.minutes) }))); }
+      else await say(chatId, esc(tr(L, "pin.locked", { time: formatInTimeZone(r.until, TZ, r.minutes >= 24 * 60 ? "dd.MM HH:mm" : "HH:mm") })));
+    } else if (r.code === "reset") {
+      await clearPinPrompt(chatId);
+      await notifyPinReset(user);
+      await say(chatId, esc(tr(L, "pin.reset")));
     } else { await clearPinPrompt(chatId); await say(chatId, esc(tr(L, "pin.none"))); }
     return true;
   }

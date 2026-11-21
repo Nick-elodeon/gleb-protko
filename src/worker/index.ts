@@ -399,7 +399,7 @@ async function main() {
   // without a key / over budget the same job stores the rule-based analysis. Read-only.
   // S14 + ИИ: серые случаи отписки HomeStory (модель → отписка / ничего / решение). Обработчик идемпотентен по messageId.
   await b.work<{ contactId: string; business: "homestory" | "polar"; channel: string; messageId: string }>(Q.unsubGray, { localConcurrency: 2 }, async (jobs) => {
-    const { handleUnsubGray } = await import("@/lib/consent/unsubscribe");
+    const { handleUnsubGray } = await import("@/lib/messaging/unsubscribe-gray");
     for (const j of jobs) await handleUnsubGray(j.data);
   });
   await b.work(Q.marketingInsights, { localConcurrency: 1 }, async () => { const { runDailyInsights } = await import("@/lib/marketing/insights/generate"); console.log("[marketing-insights]", JSON.stringify(await runDailyInsights())); });

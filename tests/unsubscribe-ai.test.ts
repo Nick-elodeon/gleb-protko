@@ -57,7 +57,7 @@ async function apply(business: "polar" | "homestory", contactId: string, convId:
   const [, data, opts] = sent.mock.calls[0] as unknown as [string, import("@/lib/consent/unsubscribe").UnsubGrayJob, { singletonKey: string }];
   expect(opts.singletonKey).toBe(`unsub:${id}`);
   expect(JSON.stringify(data)).not.toContain(text); // текст клиента в задание не кладём
-  return { id, first, out: await unsub.handleUnsubGray(data) };
+  return { id, first, out: await (await import("@/lib/messaging/unsubscribe-gray")).handleUnsubGray(data) };
 }
 const contactOf = async (id: string) => (await D().select().from(S().contacts).where(eq(S().contacts.id, id)))[0];
 const asks = () => D().select().from(S().approvals).where(eq(S().approvals.kind, "consent.unsubscribe"));
@@ -203,8 +203,8 @@ describe("очередь: приём не ждёт модель", () => {
     const { contactId, convId } = await client_("homestory");
     const id = await message(convId, "Хватит");
     const job = { contactId, business: "homestory" as const, channel: "whatsapp", messageId: id };
-    expect(await unsub.handleUnsubGray(job)).toBe("asked");
-    expect(await unsub.handleUnsubGray(job)).toBe("asked");
+    expect(await (await import("@/lib/messaging/unsubscribe-gray")).handleUnsubGray(job)).toBe("asked");
+    expect(await (await import("@/lib/messaging/unsubscribe-gray")).handleUnsubGray(job)).toBe("asked");
     expect(f.calls).toHaveLength(1);
     expect(await asks()).toHaveLength(1);
   });
@@ -256,7 +256,7 @@ describe("Polar: модель не вызывается никогда, текс
   });
   it("прямой вызов askUnsubAi с Polar — null, модели нет", async () => {
     const f = model(() => ({ unsubscribe: true, confidence: 1, reason: "x" }));
-    const { askUnsubAi } = await import("@/lib/consent/unsubscribe-ai");
+    const { askUnsubAi } = await import("@/lib/messaging/unsubscribe-gray");
     const { contactId, convId } = await client_("polar");
     const id = await message(convId, "Хватит");
     expect(await askUnsubAi({ business: "polar", contactId, messageId: id, text: "Хватит" })).toBeNull();

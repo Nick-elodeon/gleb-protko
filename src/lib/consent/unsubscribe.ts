@@ -13,12 +13,28 @@ import { localeOf } from "../tgpult/strings";
 import { unsubBlockReason, unsubTexts } from "../tgpult/unsub-text";
 import { classifyUnsubscribe, detectUnsubscribe, type UnsubVerdict } from "./unsubscribe-intent";
 import { revokeAllMarketing } from "./service";
-import { askUnsubAi, unsubAiForbidden, UNSUB_AI_MIN_CONFIDENCE } from "./unsubscribe-ai";
 import { UNSUB_KIND } from "./kinds";
 import { t } from "@/i18n";
 
 
 export { detectUnsubscribe, classifyUnsubscribe } from "./unsubscribe-intent";
+
+/**
+ * Модель для серой отписки нельзя: Polar или клиент Polar (поле, диалог, сделка). Флаг `ai.polar_triage_text` здесь не действует.
+ * Своя проверка без модуля ИИ: код согласий модуль ИИ не импортирует (страж 4C); сам разбор моделью — в `messaging/unsubscribe-gray`.
+ */
+export async function unsubAiForbidden(business: Business, contactId: string): Promise<boolean> {
+  if (business !== "homestory") return true;
+  const [byField] = await db().select({ id: schema.contacts.id }).from(schema.contacts)
+    .where(and(eq(schema.contacts.id, contactId), sql`${schema.contacts.businesses} @> '["polar"]'::jsonb`)).limit(1);
+  if (byField) return true;
+  const [byConv] = await db().select({ id: schema.conversations.id }).from(schema.conversations)
+    .where(and(eq(schema.conversations.contactId, contactId), eq(schema.conversations.business, "polar"))).limit(1);
+  if (byConv) return true;
+  const [byDeal] = await db().select({ id: schema.deals.id }).from(schema.deals)
+    .where(and(eq(schema.deals.contactId, contactId), eq(schema.deals.business, "polar"))).limit(1);
+  return Boolean(byDeal);
+}
 
 export async function isUnsubscribed(contactId: string): Promise<boolean> {
   const [c] = await db().select({ at: schema.contacts.unsubscribedAt }).from(schema.contacts).where(eq(schema.contacts.id, contactId));
@@ -35,7 +51,8 @@ async function feedRecipients(business: Business) {
 export type UnsubOutcome = "unsubscribed" | "maybe" | "queued" | "asked" | "none";
 
 /** Остановить автосообщения: флаг на контакте, все маркетинговые согласия сняты, запись в журнале. false — уже было остановлено. */
-async function stopAutoMessages(tx: Tx, contactId: string, via: string, evidence: Record<string, unknown>, actor: Actor): Promise<boolean> {
+/** @internal для `messaging/unsubscribe-gray`. */
+export async function stopAutoMessages(tx: Tx, contactId: string, via: string, evidence: Record<string, unknown>, actor: Actor): Promise<boolean> {
   const [cur] = await tx.select({ at: schema.contacts.unsubscribedAt }).from(schema.contacts).where(eq(schema.contacts.id, contactId)).for("update");
   if (!cur || cur.at) return false;
   await tx.update(schema.contacts).set({ unsubscribedAt: new Date(), unsubscribedVia: via }).where(eq(schema.contacts.id, contactId));
@@ -45,7 +62,8 @@ async function stopAutoMessages(tx: Tx, contactId: string, via: string, evidence
 }
 
 /** Строка в ленте владельцу и менеджерам: «Клиент попросил не писать» (yes) или «Возможно…» (maybe, только Polar и др. без ИИ). */
-async function feed(tx: Tx, business: Business, contactId: string, name: string, yes: boolean, messageId: string): Promise<string[]> {
+/** @internal для `messaging/unsubscribe-gray`. */
+export async function feed(tx: Tx, business: Business, contactId: string, name: string, yes: boolean, messageId: string): Promise<string[]> {
   const out: string[] = [];
   for (const r of await feedRecipients(business)) {
     const txt = unsubTexts(localeOf({ locale: r.locale }), yes, name);
@@ -62,7 +80,8 @@ async function feed(tx: Tx, business: Business, contactId: string, name: string,
  * Решение владельцу или менеджеру HomeStory: «Похоже, клиент просит не писать — остановить автосообщения?» [Да] [Нет].
  * Один раз на сообщение (`dedupeKey`) и одно живое решение на клиента (повтор обновляет то же решение). Текст клиента в карточку не кладём.
  */
-async function askHuman(tx: Tx, p: { business: Business; contactId: string; messageId: string; channel: string; name: string; aiRunId: string | null; rule?: string }) {
+/** @internal для `messaging/unsubscribe-gray`. */
+export async function askHuman(tx: Tx, p: { business: Business; contactId: string; messageId: string; channel: string; name: string; aiRunId: string | null; rule?: string }) {
   const { requestApproval } = await import("../approvals");
   return requestApproval(tx, {
     kind: UNSUB_KIND, entity: { type: "contact", id: p.contactId }, business: p.business, requestedBy: null, risk: "low", reversible: true,
@@ -122,41 +141,8 @@ async function enqueueGray(job: UnsubGrayJob): Promise<void> {
     await enqueue(Q.unsubGray, job, { singletonKey: `unsub:${job.messageId}` });
   } catch (e) {
     console.warn("[unsubscribe] queue unavailable, running in background:", (e as Error).message);
-    void handleUnsubGray(job).catch((err) => console.error("[unsubscribe] gray", err));
+    void import("../messaging/unsubscribe-gray").then((m) => m.handleUnsubGray(job)).catch((err) => console.error("[unsubscribe] gray", err));
   }
-}
-
-/**
- * Обработчик задания `unsub-gray` (воркер): модель → отписка (≥ 0,8) / уверенное «нет» — ничего / иначе решение человеку.
- * Идемпотентен: решение по этому сообщению уже есть — ни модели, ни второго решения; запуск модели с тем же ключом не повторяется.
- */
-export async function handleUnsubGray(job: UnsubGrayJob): Promise<UnsubOutcome> {
-  const [msg] = await db().select({ text: schema.messages.text }).from(schema.messages).where(eq(schema.messages.id, job.messageId));
-  const text = msg?.text?.trim();
-  if (!text || classifyUnsubscribe(text).kind !== "gray") return "none";
-  const [contact] = await db().select().from(schema.contacts).where(eq(schema.contacts.id, job.contactId));
-  if (!contact || contact.unsubscribedAt) return "none";
-  // Polar ещё раз (клиент мог стать клиентом Polar, пока задание ждало): модель не зовём, решение не создаём — только правила.
-  if (await unsubAiForbidden(job.business, job.contactId)) return "none";
-  const [asked] = await db().select({ id: schema.approvals.id }).from(schema.approvals).where(eq(schema.approvals.dedupeKey, `unsub_ask:${job.messageId}`));
-  if (asked) return "asked";
-  const name = contact.name?.trim() || "—";
-  const c = classifyUnsubscribe(text);
-  const ai = await askUnsubAi({ business: job.business, contactId: job.contactId, messageId: job.messageId, text });
-  if (ai && ai.unsubscribe && ai.confidence >= UNSUB_AI_MIN_CONFIDENCE) {
-    let stopped = false;
-    const ids = await withTx(async (tx) => {
-      stopped = await stopAutoMessages(tx, job.contactId, `ai:${c.lang ?? "ru"}`, { channel: job.channel, messageId: job.messageId, aiRunId: ai.runId, confidence: ai.confidence }, { kind: "integration" });
-      return stopped ? feed(tx, job.business, job.contactId, name, true, job.messageId) : [];
-    });
-    if (stopped) await logActivity(job.contactId, "consent", t("decisions.unsub.activityAi"), { business: job.business, actor: "system" }).catch(() => undefined);
-    await deliverMany(ids);
-    return stopped ? "unsubscribed" : "none";
-  }
-  if (ai && !ai.unsubscribe && ai.confidence >= UNSUB_AI_MIN_CONFIDENCE) return "none";
-  const ap = await withTx((tx) => askHuman(tx, { business: job.business, contactId: job.contactId, messageId: job.messageId, channel: job.channel, name, aiRunId: ai?.runId ?? null, rule: c.rule }));
-  await deliverMany(ap.notificationIds);
-  return "asked";
 }
 
 /** «Да» в решении «Остановить автосообщения?»: та же остановка, что у правил, от имени решившего. Повтор и уже остановленный клиент — ничего. */

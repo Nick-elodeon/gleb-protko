@@ -1,5 +1,5 @@
 /**
- * S14 + ИИ: серые случаи отписки (правила не уверены, `classifyUnsubscribe` → gray) для HomeStory разбирает быстрая модель.
+ * S14 + ИИ (вынесено из `consent/`: код согласий не импортирует модуль ИИ, страж 4C): серые случаи отписки (правила не уверены, `classifyUnsubscribe` → gray) для HomeStory разбирает быстрая модель.
  * Только через общий контур ИИ: `runAgent` → шлюз (пауза, ключ, бюджет месяца и агента, журнал `ai_runs`, маскирование имён и телефонов).
  *
  * Polar: модель НЕ вызывается никогда, при любом флаге (`ai.polar_triage_text` здесь не действует): отписка Polar решается только правилами.
@@ -8,10 +8,16 @@
  * Модель недоступна (выключена, бюджет, сбой, неверный ответ) → null: вызывающий ведёт себя как без ИИ (решение человеку).
  */
 import { z } from "zod";
+import { eq } from "drizzle-orm";
+import { db, schema } from "../db";
 import type { Business } from "../db/schema";
+import { withTx } from "../mutate";
+import { deliverMany } from "../notify";
+import { logActivity } from "../crm/activity";
+import { classifyUnsubscribe } from "../consent/unsubscribe-intent";
+import { unsubAiForbidden, stopAutoMessages, feed, askHuman, type UnsubGrayJob, type UnsubOutcome } from "../consent/unsubscribe";
 import { defineAgent } from "../ai/define-agent";
 import { runAgent } from "../ai/run-agent";
-import { hasPolarClient } from "../ai/polar-text";
 import { t } from "@/i18n";
 
 /** Порог: ниже — ИИ не уверен, решает человек. */
@@ -48,11 +54,7 @@ export const unsubscribeIntentAgent = defineAgent<UnsubAiInput, UnsubAiOutput>({
   }),
 });
 
-/** Polar или клиент Polar (диалог, сделка, отметка): модель не зовём. Флаг `ai.polar_triage_text` здесь не учитывается. */
-export async function unsubAiForbidden(business: Business, contactId: string): Promise<boolean> {
-  if (business !== "homestory") return true;
-  return hasPolarClient([contactId]);
-}
+export { unsubAiForbidden };
 
 export type UnsubAiVerdict = UnsubAiOutput & { runId: string };
 
@@ -69,4 +71,37 @@ export async function askUnsubAi(p: { business: Business; contactId: string; mes
     console.error("[unsubscribe-ai]", (e as Error).message);
     return null;
   }
+}
+
+/**
+ * Обработчик задания `unsub-gray` (воркер): модель → отписка (≥ 0,8) / уверенное «нет» — ничего / иначе решение человеку.
+ * Идемпотентен: решение по этому сообщению уже есть — ни модели, ни второго решения; запуск модели с тем же ключом не повторяется.
+ */
+export async function handleUnsubGray(job: UnsubGrayJob): Promise<UnsubOutcome> {
+  const [msg] = await db().select({ text: schema.messages.text }).from(schema.messages).where(eq(schema.messages.id, job.messageId));
+  const text = msg?.text?.trim();
+  if (!text || classifyUnsubscribe(text).kind !== "gray") return "none";
+  const [contact] = await db().select().from(schema.contacts).where(eq(schema.contacts.id, job.contactId));
+  if (!contact || contact.unsubscribedAt) return "none";
+  // Polar ещё раз (клиент мог стать клиентом Polar, пока задание ждало): модель не зовём, решение не создаём — только правила.
+  if (await unsubAiForbidden(job.business, job.contactId)) return "none";
+  const [asked] = await db().select({ id: schema.approvals.id }).from(schema.approvals).where(eq(schema.approvals.dedupeKey, `unsub_ask:${job.messageId}`));
+  if (asked) return "asked";
+  const name = contact.name?.trim() || "—";
+  const c = classifyUnsubscribe(text);
+  const ai = await askUnsubAi({ business: job.business, contactId: job.contactId, messageId: job.messageId, text });
+  if (ai && ai.unsubscribe && ai.confidence >= UNSUB_AI_MIN_CONFIDENCE) {
+    let stopped = false;
+    const ids = await withTx(async (tx) => {
+      stopped = await stopAutoMessages(tx, job.contactId, `ai:${c.lang ?? "ru"}`, { channel: job.channel, messageId: job.messageId, aiRunId: ai.runId, confidence: ai.confidence }, { kind: "integration" });
+      return stopped ? feed(tx, job.business, job.contactId, name, true, job.messageId) : [];
+    });
+    if (stopped) await logActivity(job.contactId, "consent", t("decisions.unsub.activityAi"), { business: job.business, actor: "system" }).catch(() => undefined);
+    await deliverMany(ids);
+    return stopped ? "unsubscribed" : "none";
+  }
+  if (ai && !ai.unsubscribe && ai.confidence >= UNSUB_AI_MIN_CONFIDENCE) return "none";
+  const ap = await withTx((tx) => askHuman(tx, { business: job.business, contactId: job.contactId, messageId: job.messageId, channel: job.channel, name, aiRunId: ai?.runId ?? null, rule: c.rule }));
+  await deliverMany(ap.notificationIds);
+  return "asked";
 }

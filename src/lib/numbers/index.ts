@@ -11,6 +11,6 @@ export { owed, owedV1, owedItems, type Owed, type OwedFull, type OwedItem } from
 export { ownerLine, type OwnerLine } from "./owner";
 export { NUM_LABELS, type NumKey, type NumLabel } from "./labels";
 export { adsHeadline, type AdsHeadline } from "./ads-block";
-export { profit, profitFromPnl, profitLabel, filterOf, ADS_VAT_ASSUMPTION, type Profit } from "./profit";
+export { profit, profitFromPnl, profitLabel, filterOf, adsVatAssumption, type Profit } from "./profit";
 export { monthResult, verdictOf, BIZ_NAME, type MonthResult, type BizResult } from "./month-result";
 export { loadAdsVatRefundable, isPlatformBill, platformOf, adCost, billCost, type RawAdSpend, type AdsInput } from "./ads-cost";

@@ -8,6 +8,7 @@ import type { Business } from "../db/schema";
 import { loadPnl, type BizFilter, type PnlReport } from "../reports/pnl";
 import { monthRange, type NumRange } from "./period";
 import { periodOf, type Num } from "./types";
+import { t } from "@/i18n";
 
 export type Profit = Num & {
   /** ≈: ad VAT is an assumption, or the cabinet data is not whole. */
@@ -24,12 +25,12 @@ export type Profit = Num & {
   pnl: PnlReport;
 };
 
-export const ADS_VAT_ASSUMPTION = "допущение: НДС с рекламы не возвращается";
+export const adsVatAssumption = (): string => t("numbers.profit.assumption");
 
 export function profitLabel(r: Pick<PnlReport["ads"], "cents" | "refundable" | "vatAssumed" | "vatCents">): string | null {
   if (r.cents <= 0) return null;
-  if (r.refundable) return "≈, реклама без НДС: НДС возвращается (ваша настройка)";
-  return r.vatCents > 0 ? `≈, ${ADS_VAT_ASSUMPTION}` : "≈, реклама без НДС: НДС уже в цифре кабинета";
+  if (r.refundable) return t("numbers.profit.refundable");
+  return r.vatCents > 0 ? t("numbers.profit.assumed", { assumption: adsVatAssumption() }) : t("numbers.profit.vatInCabinet");
 }
 
 export const filterOf = (biz: Business[]): BizFilter => (biz.length >= 2 ? "both" : (biz[0] ?? "both"));
@@ -38,7 +39,7 @@ export function profitFromPnl(pnl: PnlReport, range: NumRange, scope: string): P
   const a = pnl.ads;
   const label = profitLabel(a);
   return {
-    value: pnl.resultCents, unit: "eur", period: periodOf(range), source: "платежи минус расходы и реклама", scope, caveat: label ?? undefined,
+    value: pnl.resultCents, unit: "eur", period: periodOf(range), source: t("numbers.profit.source"), scope, caveat: label ?? undefined,
     approx: a.cents > 0, label,
     revenueCents: pnl.revenue.totalCents, expensesCents: pnl.expenses.totalCents, adsCents: a.cents, adsNetCents: a.netCents, adsVatCents: a.vatCents,
     adsSource: a.source, adsRefundable: a.refundable, adsAsOf: a.asOf, pnl,

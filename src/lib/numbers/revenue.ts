@@ -9,6 +9,7 @@ import { bizRevenue } from "../overview";
 import { toCents } from "../money";
 import { rangeBounds, type NumRange } from "./period";
 import { periodOf, type Num } from "./types";
+import { t } from "@/i18n";
 
 const bizKey = (biz: Business[]) => [...biz].sort().join("+") || "none";
 const BIZ_RU: Record<Business, string> = { polar: "Polar", homestory: "HomeStory" };
@@ -19,8 +20,8 @@ export type Received = Num & { parts: Num[] };
 export async function received(biz: Business[], range: NumRange): Promise<Received> {
   const { from, to } = rangeBounds(range);
   const per = await Promise.all(biz.map(async (b) => ({ b, r: await bizRevenue(b, from, to) })));
-  const parts: Num[] = per.map(({ b, r }) => ({ value: r.paymentsCents, unit: "eur", period: periodOf(range), source: `платежи в журнале, ${BIZ_RU[b]}`, scope: b }));
-  return { value: per.reduce((a, x) => a + x.r.paymentsCents, 0), unit: "eur", period: periodOf(range), source: "платежи в журнале, с НДС", scope: bizKey(biz), parts };
+  const parts: Num[] = per.map(({ b, r }) => ({ value: r.paymentsCents, unit: "eur", period: periodOf(range), source: t("numbers.revenue.part", { biz: BIZ_RU[b] }), scope: b }));
+  return { value: per.reduce((a, x) => a + x.r.paymentsCents, 0), unit: "eur", period: periodOf(range), source: t("numbers.revenue.total"), scope: bizKey(biz), parts };
 }
 
 /** Polar: visits of Altegio that were attended and have no payment, by the price of the booking. An ESTIMATE, shown apart, never in `received`. */
@@ -29,8 +30,8 @@ export async function altegioUnpaidEstimate(biz: Business[], range: NumRange): P
   const scope = bizKey(biz.filter((b) => b === "polar"));
   const cents = biz.includes("polar") ? (await bizRevenue("polar", from, to)).altegioCents : 0;
   return {
-    value: cents, unit: "eur", period: periodOf(range), source: "визиты Altegio без внесённой оплаты, оценка по прайсу записи", scope,
-    caveat: "Это не поступления: визит состоялся, но оплаты в журнале нет.",
+    value: cents, unit: "eur", period: periodOf(range), source: t("numbers.revenue.altegio"), scope,
+    caveat: t("numbers.revenue.altegioCaveat"),
   };
 }
 
@@ -45,5 +46,5 @@ export async function revenueNet(biz: Business[], range: NumRange): Promise<Num>
     }).from(p).leftJoin(inv, eq(inv.id, p.invoiceId)).where(and(inArray(p.business, biz), gte(p.paidAt, from), lt(p.paidAt, to), sql`${p.voidedAt} is null`));
     cents = toCents(Number(r?.s ?? 0) / 100);
   }
-  return { value: cents, unit: "eur", period: periodOf(range), source: "платежи в журнале, без НДС", scope: bizKey(biz) };
+  return { value: cents, unit: "eur", period: periodOf(range), source: t("numbers.revenue.net"), scope: bizKey(biz) };
 }

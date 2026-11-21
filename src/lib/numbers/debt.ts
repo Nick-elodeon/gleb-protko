@@ -13,6 +13,7 @@ import type { Business } from "../db/schema";
 import { toCents } from "../money";
 import { atDay, type Num } from "./types";
 import { clientsOwePhrase } from "./phrases";
+import { t, intlLocale } from "@/i18n";
 
 export type OwedItem = {
   kind: "order" | "invoice"; id: string; /** «№12» or the invoice number. */ number: string; business: Business;
@@ -67,7 +68,7 @@ export async function owedItems(biz: Business[], today: string, now = new Date()
     const paid = Number(r.paid), out = r.i.totalCents + Number(r.credits) - paid;
     if (out <= 0) continue;
     items.push({
-      kind: "invoice", id: r.i.id, number: r.i.number ?? "счёт", business: r.i.business, contactId: r.i.contactId, name: r.name ?? r.i.buyer.name, phone: r.phone ?? null, language: r.lang ?? "ru",
+      kind: "invoice", id: r.i.id, number: r.i.number ?? t("numbers.debt.invoiceFallback"), business: r.i.business, contactId: r.i.contactId, name: r.name ?? r.i.buyer.name, phone: r.phone ?? null, language: r.lang ?? "ru",
       totalCents: r.i.totalCents, paidCents: paid, debtCents: out, stage: null, ready: false,
       ageDays: Math.floor((now.getTime() - r.i.createdAt.getTime()) / 86_400_000), dueDate: r.i.dueDate, overdue: !!r.i.dueDate && r.i.dueDate < today, href: `/finance/invoices/${r.i.id}`,
     });
@@ -80,15 +81,15 @@ export async function owed(biz: Business[], today: string, now = new Date()): Pr
   const sumOf = (xs: OwedItem[]) => xs.reduce((a, x) => a + x.debtCents, 0);
   const total = sumOf(items);
   const per = [...biz].sort().map((b) => ({ b, cents: sumOf(items.filter((x) => x.business === b)) }));
-  const parts: Num[] = per.map(({ b, cents }) => ({ value: cents, unit: "eur", period: atDay(today), source: `заказы и счета ${BIZ_RU[b]}`, scope: b }));
+  const parts: Num[] = per.map(({ b, cents }) => ({ value: cents, unit: "eur", period: atDay(today), source: t("numbers.debt.sourceBiz", { biz: BIZ_RU[b] }), scope: b }));
   const clients = new Set(items.map((x) => x.contactId)).size;
   return {
     value: total, unit: "eur", period: atDay(today),
-    source: per.length ? `заказы и счета: ${per.map((p) => `${BIZ_RU[p.b]} ${(p.cents / 100).toLocaleString("ru-RU", { maximumFractionDigits: 2 })} €`).join(", ")}` : "заказы и счета", scope: bizKey(biz), parts, items,
+    source: per.length ? t("numbers.debt.sourceAll", { list: per.map((p) => `${BIZ_RU[p.b]} ${(p.cents / 100).toLocaleString(intlLocale(), { maximumFractionDigits: 2 })} €`).join(", ") }) : t("numbers.debt.sourceNone"), scope: bizKey(biz), parts, items,
     clients, orders: items.filter((x) => x.kind === "order").length, invoices: items.filter((x) => x.kind === "invoice").length,
     readyCents: sumOf(items.filter((x) => x.ready)), overdueCents: sumOf(items.filter((x) => x.overdue)), lateCents: sumOf(items.filter((x) => x.ready || x.overdue)),
     phrase: clientsOwePhrase(clients),
-    caveat: "Остаток по заказам HomeStory (счёт заказа не прибавляется второй раз) и по счетам без заказа. Просрочено: заказ готов, а денег нет, или срок счёта прошёл.",
+    caveat: t("numbers.debt.caveat"),
   };
 }
 

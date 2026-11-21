@@ -10,6 +10,7 @@ import { resolveTargets } from "../marketing/targets";
 import { loadRuleParams } from "../marketing/cards/store";
 import { ruleDefaults } from "../marketing/rules/catalog";
 import { friendlyAdName } from "../ads/core";
+import { t } from "@/i18n";
 import { adScope, adsCampaignDays, assertAdsRead, loadAdRows } from "../ads/repo";
 import { judgeAll, medianCplCents, type AdUnit, type VerdictRow } from "../ads/verdicts";
 
@@ -28,7 +29,7 @@ export async function loadAdVerdicts(s: Session, opts: { business?: Business | "
     if (!r.adId) continue;
     const key = `meta:${r.adId}:${r.business ?? "-"}`;
     const u = units.get(key) ?? {
-      id: r.adId, name: friendlyAdName({ adId: r.adId, adName: r.adName ?? "", adsetName: r.creativeName ?? "", campaignName: r.campaignName ?? "" }, "Объявление"),
+      id: r.adId, name: friendlyAdName({ adId: r.adId, adName: r.adName ?? "", adsetName: r.creativeName ?? "", campaignName: r.campaignName ?? "" }, t("numbers.adVerdicts.adFallback")),
       campaignName: r.campaignName ?? "", platform: "meta" as const, business: r.business ?? null, groupKey: `${r.business ?? "-"}:${r.campaignId}:${r.adsetId ?? ""}`, days: [],
     };
     u.days.push({ date: r.date, spendCents: r.spendCents, impressions: r.impressions, clicks: r.clicks, leads: r.leads, frequency: r.frequency ?? null });

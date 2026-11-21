@@ -151,6 +151,8 @@
   "common.constants.zapros": "Pieprasījums",
   "common.constants.zayavka": "Pieteikums",
   "common.constants.zvonok": "Zvans",
+  "common.infoTip.label": "Paskaidrojums",
+  "common.infoTip.more": "Sīkāk",
   "common.more.administrator": "Administrators",
   "common.more.biznes": "Uzņēmums",
   "common.more.master": "Meistars",

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { getSession } from "@/lib/auth";
 import { getScope, scopeBiz, BIZ } from "@/lib/scope";
 import { seesMoney } from "@/lib/auth/can";
-import { fmt } from "@/lib/format";
+import { fmt, dayLabel } from "@/lib/format";
 import { Icon } from "@/components/ui";
 import { CommandBar } from "@/components/command-bar";
 import { NotConnected } from "@/components/ui/not-connected";
@@ -69,7 +69,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
 
   const header = (
     <header>
-      <div className="sub first-letter:uppercase">{fmt(now, "EEEE, d MMMM")}</div>
+      <div className="sub first-letter:uppercase">{dayLabel(now)}</div>
       <h1 className="h1 mt-1">{greeting(now)}, {first}</h1>
       {!staff && !admin && (
         <nav aria-label={tl("today.page.bystryeDeystviya")} className="mt-4 grid grid-cols-3 gap-2 sm:hidden">
@@ -124,7 +124,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       <div className="page-wide space-y-6">
         {openView && <ApprovalsBoard items={[]} extra={openView} owner={owner} />}
         <header>
-          <div className="sub first-letter:uppercase">{fmt(now, "EEEE, d MMMM")}</div>
+          <div className="sub first-letter:uppercase">{dayLabel(now)}</div>
           <h1 className="h1 mt-1">{greeting(now)}, {first}</h1>
         </header>
         {myLeads && <MyLeadsTodayCard data={myLeads} />}

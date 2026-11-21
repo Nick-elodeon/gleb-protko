@@ -6,6 +6,7 @@
  */
 import type { ApprovalView } from "@/lib/approvals/views";
 import { decisionNeeds2fa as sensitiveKind } from "@/lib/auth/danger";
+import { t as tl } from "@/i18n";
 
 export const VISIBLE_DESKTOP = 5;
 export const VISIBLE_PHONE = 3;
@@ -72,7 +73,9 @@ export function unmetReason(label: string): string {
 }
 
 export type Chip = "money" | "clients" | "content" | "ads" | "other";
-export const CHIP_LABEL: Record<Exclude<Chip, "other">, string> = { money: "Деньги", clients: "Клиенты", content: "Контент", ads: "Реклама" };
+/** Метка категории на карточке решения: на языке текущего запроса. */
+export const chipLabel = (c: Exclude<Chip, "other">): string =>
+  c === "money" ? tl("decisions.rank.chip.money") : c === "clients" ? tl("decisions.rank.chip.clients") : c === "content" ? tl("decisions.rank.chip.content") : tl("decisions.rank.chip.ads");
 
 export function chipOf(v: Pick<ApprovalView, "kind" | "effect">): Chip {
   if (v.effect === "ads") return "ads";

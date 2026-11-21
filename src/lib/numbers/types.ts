@@ -3,6 +3,7 @@
  * line («06.11–19.11 · кабинеты Meta и Google · без НДС»). `value` is null when the number is unknown (no right, no data, too few leads).
  */
 import type { NumRange } from "./period";
+import { t } from "@/i18n";
 
 export type NumUnit = "eur" | "count" | "pct" | "ratio";
 export type NumPeriod = { from: string; to: string; label: string };
@@ -27,7 +28,7 @@ export type Num = {
 
 export const periodOf = (r: Pick<NumRange, "from" | "to" | "label">): NumPeriod => ({ from: r.from, to: r.to, label: r.label });
 /** A snapshot («на 20.11»): one day. */
-export const atDay = (d: string): NumPeriod => ({ from: d, to: d, label: `на ${d.slice(8, 10)}.${d.slice(5, 7)}` });
+export const atDay = (d: string): NumPeriod => ({ from: d, to: d, label: t("numbers.atDay", { d: `${d.slice(8, 10)}.${d.slice(5, 7)}` }) });
 
 export function num(n: Num): Num { return n; }
 

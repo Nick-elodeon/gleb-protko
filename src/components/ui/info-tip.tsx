@@ -2,10 +2,14 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import clsx from "clsx";
 import { tipDictionary } from "@/lib/copy/terms";
+import { currentLocale, t as tl, type Locale } from "@/i18n";
 
 /** Словарь подсказок по `id` (`term.<ключ>`, `num.<ключ>`). Источник — `lib/copy/terms.ts` (П10); `registerTips()` дополняет. */
-const TIP_DICT: Record<string, string> = { ...tipDictionary("ru") };
-export function registerTips(dict: Record<string, string>) { Object.assign(TIP_DICT, dict); }
+const EXTRA_TIPS: Record<string, string> = {};
+const BASE_TIPS: Partial<Record<Locale, Record<string, string>>> = {};
+/** Подсказки на языке запроса (RU или LV); `registerTips` перекрывает словарь. */
+const tipFor = (id: string): string | undefined => EXTRA_TIPS[id] ?? (BASE_TIPS[currentLocale()] ??= tipDictionary(currentLocale()))[id];
+export function registerTips(dict: Record<string, string>) { Object.assign(EXTRA_TIPS, dict); }
 
 export const TIP_MAX = 240;
 /** Подсказка ≤240 знаков: длиннее обрезаем по слову и ставим «…» (длинный текст — в «Подробнее»). */
@@ -17,7 +21,7 @@ export function clampTip(text: string, max = TIP_MAX): string {
   return (sp > max * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s.,;:—-]+$/, "") + "…";
 }
 export function tipText(id?: string, text?: string): string | null {
-  const t = text ?? (id ? TIP_DICT[id] : undefined);
+  const t = text ?? (id ? tipFor(id) : undefined);
   return t ? clampTip(t) : null;
 }
 /** Сдвиг всплывашки по горизонтали, чтобы она не вылезла за экран (поля 8 px). */
@@ -33,7 +37,7 @@ export type InfoTipProps = { id?: string; text?: string; more?: string; label?: 
  * «?» (SPEC §6.3): кружок 20 px в зоне нажатия 44 px. Desktop: наведение и фокус; телефон: тап. Esc закрывает.
  * Всплывашка всегда в DOM (`aria-describedby`), скрыта атрибутом hidden.
  */
-export function InfoTip({ id, text, more, label = "Пояснение", className }: InfoTipProps) {
+export function InfoTip({ id, text, more, label = tl("common.infoTip.label"), className }: InfoTipProps) {
   const body = tipText(id, text);
   const uid = useId();
   const [open, setOpen] = useState(false);
@@ -70,7 +74,7 @@ export function InfoTip({ id, text, more, label = "Пояснение", classNam
       <span ref={pop} id={popId} role="tooltip" hidden={!open} style={style}
         className="absolute left-1/2 top-full z-menu mt-2 w-60 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-xl border border-line bg-white p-3 text-left text-small font-normal text-ink shadow-pop">
         {body}
-        {more && <> <a href={more} className="link">Подробнее</a></>}
+        {more && <> <a href={more} className="link">{tl("common.infoTip.more")}</a></>}
       </span>
     </span>
   );

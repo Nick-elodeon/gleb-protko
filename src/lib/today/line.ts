@@ -4,7 +4,8 @@
  * «Получено» без оценки Altegio: оценка отдельной строкой рядом.
  */
 import type { OwnerLine as OwnerLineData, Num } from "@/lib/numbers";
-import { count, eurC, numCaption, NUM_LABELS, costReasonText } from "@/lib/numbers";
+import { count, eurC, numCaption, costReasonText } from "@/lib/numbers";
+import { numLabelNow } from "@/lib/numbers/labels";
 
 import { leadsPhrase } from "@/lib/numbers/phrases";
 import type { NumModel } from "@/components/ui/num";
@@ -30,14 +31,14 @@ const model = (n: Num, label: string, value: string, extraSource?: string, now?:
 export function lineItems(d: OwnerLineData, now: Date): NumModel[] {
   const out: NumModel[] = [];
   if (d.received && d.received.value != null) {
-    out.push(model(d.received, NUM_LABELS.received.ru, eurC(d.received.value), d.altegioEstimate?.value ? t("today.line.ocenkaVizitovPolarBez", { value: eurC(d.altegioEstimate.value) }) : undefined));
+    out.push(model(d.received, numLabelNow("received"), eurC(d.received.value), d.altegioEstimate?.value ? t("today.line.ocenkaVizitovPolarBez", { value: eurC(d.altegioEstimate.value) }) : undefined));
   }
   if (d.owed && d.owed.value != null) {
-    out.push({ ...model(d.owed, NUM_LABELS.owed.ru, eurC(d.owed.value), clientsNoun(d.owed)), tipId: "num.owed", ...(d.owed.lateCents > 0 ? { note: t("today.line.prosrocheno", { lateCents: eurC(d.owed.lateCents) }) } : {}) });
+    out.push({ ...model(d.owed, numLabelNow("owed"), eurC(d.owed.value), clientsNoun(d.owed)), tipId: "num.owed", ...(d.owed.lateCents > 0 ? { note: t("today.line.prosrocheno", { lateCents: eurC(d.owed.lateCents) }) } : {}) });
   }
   if (d.leads && d.leads.value != null) {
     const wait = d.leads.unanswered ?? 0;
-    out.push(model(d.leads, NUM_LABELS.newLeads.ru, wait > 0 ? t("today.line.bezOtveta", { value: leadsPhrase(d.leads.value), wait }) : leadsPhrase(d.leads.value)));
+    out.push(model(d.leads, numLabelNow("newLeads"), wait > 0 ? t("today.line.bezOtveta", { value: leadsPhrase(d.leads.value), wait }) : leadsPhrase(d.leads.value)));
   }
   if (d.ads && d.ads.spend.value != null) {
     const cost = d.ads.cost.value != null ? t("today.line.cenaZayavki", { value: eurC(d.ads.cost.value) }) : costReasonText(d.ads.cost) ?? undefined;

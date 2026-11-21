@@ -10,6 +10,7 @@ import { owed, type OwedFull } from "./debt";
 import { profit, profitFromPnl, type Profit } from "./profit";
 import { altegioUnpaidEstimate, received, type Received } from "./revenue";
 import type { Num } from "./types";
+import { t, intlLocale } from "@/i18n";
 
 export const BIZ_NAME: Record<Business, string> = { polar: "Polar", homestory: "HomeStory" };
 
@@ -23,17 +24,17 @@ export type MonthResult = {
   verdict: string;
 };
 
-const eur = (c: number) => `${(Math.abs(c) / 100).toLocaleString("ru-RU", { maximumFractionDigits: 0 })} €`;
+const eur = (c: number) => `${(Math.abs(c) / 100).toLocaleString(intlLocale(), { maximumFractionDigits: 0 })} €`;
 
 /** ONE sentence for the owner (pure). */
 export function verdictOf(rows: { name: string; resultCents: number; adsCents: number; resultBeforeAdsCents: number; hasData: boolean }[], totalCents: number): string {
   const live = rows.filter((r) => r.hasData);
-  if (!live.length) return "Платежей и расходов за месяц пока нет.";
+  if (!live.length) return t("numbers.month.none");
   const plus = live.filter((r) => r.resultCents >= 0), minus = live.filter((r) => r.resultCents < 0);
-  if (!minus.length) return live.length > 1 ? `Оба бизнеса в плюсе: вместе ≈ ${eur(totalCents)}.` : `${live[0].name} в плюсе: ≈ ${eur(live[0].resultCents)}.`;
-  const why = (r: (typeof live)[number]) => (r.adsCents > 0 && r.resultBeforeAdsCents >= 0 ? ` из-за рекламы ${eur(r.adsCents)}` : r.adsCents > 0 ? `: расходы больше выручки, в них реклама ${eur(r.adsCents)}` : ": расходы больше выручки");
-  if (!plus.length) return live.length > 1 ? `Оба бизнеса в минусе: вместе ≈ −${eur(totalCents)}.` : `${live[0].name} в минусе${why(live[0])}.`;
-  return `${plus.map((r) => r.name).join(" и ")} в плюсе, ${minus.map((r) => `${r.name} в минусе${why(r)}`).join("; ")}.`;
+  if (!minus.length) return live.length > 1 ? t("numbers.month.bothPlus", { sum: eur(totalCents) }) : t("numbers.month.onePlus", { name: live[0].name, sum: eur(live[0].resultCents) });
+  const why = (r: (typeof live)[number]) => (r.adsCents > 0 && r.resultBeforeAdsCents >= 0 ? t("numbers.month.whyAds", { ads: eur(r.adsCents) }) : r.adsCents > 0 ? t("numbers.month.whyAdsIn", { ads: eur(r.adsCents) }) : t("numbers.month.whyCosts"));
+  if (!plus.length) return live.length > 1 ? t("numbers.month.bothMinus", { sum: eur(totalCents) }) : t("numbers.month.oneMinus", { name: live[0].name, why: why(live[0]) });
+  return t("numbers.month.mixed", { plus: plus.map((r) => r.name).join(t("numbers.month.and")), minus: minus.map((r) => t("numbers.month.minusItem", { name: r.name, why: why(r) })).join("; ") });
 }
 
 /** Needs `finance.read` and `ads.read` (the ad money is inside the profit); without them `null` (the numbers are not even computed). */

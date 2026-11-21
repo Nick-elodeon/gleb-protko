@@ -151,6 +151,8 @@
   "common.constants.zapros": "Запрос",
   "common.constants.zayavka": "Заявка",
   "common.constants.zvonok": "Звонок",
+  "common.infoTip.label": "Пояснение",
+  "common.infoTip.more": "Подробнее",
   "common.more.administrator": "Администратор",
   "common.more.biznes": "Бизнес",
   "common.more.master": "Мастер",

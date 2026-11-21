@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-export const SECTIONS = ["common", "nav", "shell", "today", "decisions", "autopilot", "bot", "clients", "orders", "tasks", "bookings", "team", "media"];
+export const SECTIONS = ["common", "nav", "shell", "today", "decisions", "autopilot", "bot", "clients", "orders", "tasks", "bookings", "team", "media", "numbers"];
 export const CY = /[А-Яа-яЁё]/;
 
 const readJson = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
@@ -81,7 +81,7 @@ export function usedKeys(root = ROOT) {
 }
 
 /** Склонять ли ключ динамически (имя собирается в коде): такие ключи не считаются «неиспользуемыми». */
-export const DYNAMIC_PREFIXES = ["bot.src.", "media."];
+export const DYNAMIC_PREFIXES = ["bot.src.", "media.", "numbers.label."];
 
 /** Список LV на вычитку: ключи без LV (экран показывает RU) и ключи с черновиком LV. */
 export function lvReviewList(root = ROOT, sources = {}) {

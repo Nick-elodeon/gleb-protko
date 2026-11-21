@@ -8,6 +8,7 @@ import { adsLastDay, adsTotals } from "../ads/repo";
 import { manualSpendInRange } from "../marketing/manual-spend";
 import type { NumRange } from "./period";
 import { periodOf, type Num } from "./types";
+import { t } from "@/i18n";
 
 export const ASSUMED_VAT_PCT = 21;
 export const scopeKey = (s: AdsScope): string => [...s.biz].sort().join("+") + (s.unassigned ? "+unassigned" : "") || "none";
@@ -25,12 +26,12 @@ export async function adSpend(scope: AdsScope, range: NumRange, opts: { vat?: "n
   const gross = opts.vat === "gross";
   const k = gross ? 1 + (opts.vatPct ?? ASSUMED_VAT_PCT) / 100 : 1;
   const f = (c: number) => Math.round(c * k);
-  const src = gross ? `кабинеты Meta и Google, с НДС (допущение ${opts.vatPct ?? ASSUMED_VAT_PCT} %)` : "кабинеты Meta и Google, без НДС";
+  const src = gross ? t("numbers.spend.gross", { pct: opts.vatPct ?? ASSUMED_VAT_PCT }) : t("numbers.spend.net");
   const mk = (value: number, source: string, scopeSuffix: string): Num => ({ value: f(value), unit: "eur", period: periodOf(range), source, scope: `${key}:${scopeSuffix}`, asOf: last.lastDay ?? undefined });
-  const m = mk(meta.spendCents, gross ? "кабинет Meta, с НДС (допущение)" : "кабинет Meta, без НДС", "meta");
-  const g = mk(google.spendCents + manualCents, gross ? "кабинет Google, с НДС (допущение)" : "кабинет Google, без НДС", "google");
+  const m = mk(meta.spendCents, gross ? t("numbers.spend.metaGross") : t("numbers.spend.metaNet"), "meta");
+  const g = mk(google.spendCents + manualCents, gross ? t("numbers.spend.googleGross") : t("numbers.spend.googleNet"), "google");
   return {
     value: (m.value ?? 0) + (g.value ?? 0), unit: "eur", period: periodOf(range), source: src, scope: key, asOf: last.lastDay ?? undefined, parts: [m, g],
-    caveat: gross ? "Расход кабинета плюс НДС по допущению, пока бухгалтер не подтвердил, возмещается ли НДС." : undefined,
+    caveat: gross ? t("numbers.spend.caveat") : undefined,
   };
 }

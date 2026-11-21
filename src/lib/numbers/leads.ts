@@ -10,6 +10,7 @@ import { adsLastDay, adsTotals, type AdsScope } from "../ads/repo";
 import { rangeBounds, type NumRange } from "./period";
 import { scopeKey } from "./spend";
 import { periodOf, type Num } from "./types";
+import { t } from "@/i18n";
 
 /** ONE rule for an advertising deal: a Lead Ads form or a campaign label (`gclid`/UTM labels arrive with attribution, wave 2). */
 const adDeal = () => sql`(${schema.deals.source} = 'meta_lead' or ${schema.deals.campaign} is not null)`;
@@ -76,10 +77,10 @@ export type CrmLeads = Num & { unanswered?: number };
 export async function crmLeads(scope: AdsScope, range: NumRange, opts: { fromAds?: boolean } = {}): Promise<CrmLeads> {
   const key = scopeKey(scope);
   if (opts.fromAds) {
-    return { value: await adLeadDeals(scope.biz, range), unit: "count", period: periodOf(range), source: "сделки в CRM с меткой рекламы", scope: key };
+    return { value: await adLeadDeals(scope.biz, range), unit: "count", period: periodOf(range), source: t("numbers.leads.adDeals"), scope: key };
   }
   const p = await newPeople(scope.biz, range);
-  return { value: p.n, unit: "count", period: periodOf(range), source: "новые клиенты в CRM", scope: key, unanswered: p.unanswered };
+  return { value: p.n, unit: "count", period: periodOf(range), source: t("numbers.leads.newClients"), scope: key, unanswered: p.unanswered };
 }
 
 export type PlatformResults = { meta: Num; google: Num };
@@ -89,7 +90,7 @@ export async function platformResults(scope: AdsScope, range: NumRange): Promise
   const key = scopeKey(scope);
   const [meta, google, last] = await Promise.all([adsTotals(scope, range.from, range.to, "meta"), adsTotals(scope, range.from, range.to, "google"), adsLastDay(scope)]);
   return {
-    meta: { value: meta.leads, unit: "count", period: periodOf(range), source: "по данным Meta: формы и переписки", scope: `${key}:meta`, asOf: last.lastDay ?? undefined },
-    google: { value: google.leads, unit: "count", period: periodOf(range), source: "по данным Google: конверсии (модель кабинета)", scope: `${key}:google`, asOf: last.lastDay ?? undefined, caveat: "Конверсии Google не заявки: это оценка кабинета." },
+    meta: { value: meta.leads, unit: "count", period: periodOf(range), source: t("numbers.leads.meta"), scope: `${key}:meta`, asOf: last.lastDay ?? undefined },
+    google: { value: google.leads, unit: "count", period: periodOf(range), source: t("numbers.leads.google"), scope: `${key}:google`, asOf: last.lastDay ?? undefined, caveat: t("numbers.leads.googleCaveat") },
   };
 }

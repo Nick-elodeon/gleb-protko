@@ -239,3 +239,24 @@ describe("карточка «Закрыть месяц?» — только че�
     expect(await D().select().from(S().approvals).where(eq(S().approvals.kind, "month.close"))).toHaveLength(0);
   });
 });
+
+describe("W3-fx п.4: финансы порциями (не больше FINANCE_PORTION вызовов ИИ за запуск)", () => {
+  it("15 расходов, порция 10: первая порция — 10 вызовов и продолжение, вторая — остаток, отчёт и карточка; повтора вопросов к модели нет", async () => {
+    const f = aiCat("materials");
+    for (let i = 1; i <= 15; i++) await exp(`Поставщик ${i}`);
+    const first = await fin.runFinancePortion(NOW, { portion: 10, round: 0 });
+    expect("partial" in first && first.partial).toBe(true);
+    expect(f.calls.length).toBe(10);
+    const second = await fin.runFinancePortion(NOW, { portion: 10, round: 1 });
+    expect("partial" in second).toBe(false);
+    expect(f.calls.length).toBe(16); // 5 оставшихся расходов + одна фраза отчёта месяца
+    if (!("partial" in second)) expect(second.report).toBeTruthy();
+    expect((await proposals()).length).toBe(15);
+  });
+  it("за день не больше maxPerRun: последняя разрешённая порция закрывает день, даже если остались расходы", async () => {
+    aiCat("materials");
+    for (let i = 1; i <= 12; i++) await exp(`Склад ${i}`);
+    const r = await fin.runFinancePortion(NOW, { portion: 10, round: 3 });
+    expect("partial" in r).toBe(false);
+  });
+});

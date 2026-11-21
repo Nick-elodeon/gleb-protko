@@ -129,6 +129,27 @@ export async function offerClose(period: string, report: MonthReport, now = new 
 
 export type FinanceMonthRun = { period: string; categorized: { proposed: number; applied: number; shadow: number }; learned: { corrected: number; lessons: number }; report: MonthReport; close: OfferResult };
 
+/**
+ * Порция ежедневного job для воркера: не больше `portion` расходов (и вызовов ИИ) за запуск. Пока разобраны не все — `{ partial: true }`,
+ * воркер ставит следующую порцию (`round + 1`); отчёт и карточка закрытия — в последней порции. Всего за день не больше `maxPerRun`.
+ */
+export async function runFinancePortion(now = new Date(), opts: { portion: number; round?: number; useAi?: boolean }): Promise<FinanceMonthRun | { partial: true; round: number; categorized: { proposed: number; applied: number; shadow: number } }> {
+  const { thresholds } = await import("../skills/finance-month/thresholds");
+  const round = opts.round ?? 0;
+  const period = prevMonth(now);
+  const last = (round + 1) * opts.portion >= thresholds.maxPerRun;
+  if (round === 0) await (await import("./learn")).learnFromEdits(now);
+  const { categorizeMonth } = await import("./categorize");
+  const prev = await categorizeMonth(period, now, { useAi: opts.useAi, limit: opts.portion });
+  const left = opts.portion - prev.looked;
+  const cur = !prev.more && left > 0 ? await categorizeMonth(ymd(now).slice(0, 7), now, { useAi: opts.useAi, limit: left }) : { proposed: 0, applied: 0, shadow: 0, more: !prev.more && left <= 0 };
+  const categorized = { proposed: prev.proposed + cur.proposed, applied: prev.applied + cur.applied, shadow: prev.shadow + cur.shadow };
+  if (!last && (prev.more || cur.more)) return { partial: true, round, categorized };
+  const report = await buildMonthReport(period, now, { useAi: opts.useAi });
+  const close = await offerClose(period, report, now);
+  return { period, categorized, learned: { corrected: 0, lessons: 0 }, report, close };
+}
+
 /** Ежедневный job: категории, уроки из правок, отчёт прошлого месяца, карточка закрытия (один раз). */
 export async function runFinanceMonth(now = new Date(), opts: { period?: string; useAi?: boolean } = {}): Promise<FinanceMonthRun> {
   const period = opts.period ?? prevMonth(now);

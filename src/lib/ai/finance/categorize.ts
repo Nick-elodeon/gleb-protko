@@ -121,18 +121,22 @@ export async function guessCategory(e: Pick<Expense, "id" | "supplier" | "busine
   return { key: o.category, source: "ai", confidence: o.confidencePct / 100, runId: r.runId };
 }
 
-export type CategorizeRun = { looked: number; proposed: number; applied: number; shadow: number; skipped: number };
+/** `more` — за этот запуск разобраны не все расходы месяца (упёрлись в `limit`): продолжение — следующей порцией. */
+export type CategorizeRun = { looked: number; proposed: number; applied: number; shadow: number; skipped: number; more?: boolean };
 
 /** Расходы месяца, у которых ещё нет предложения категории: предложить; на уровне 4 — поставить самой «Прочее» → найденная. */
-export async function categorizeMonth(period: string, now = new Date(), opts: { useAi?: boolean } = {}): Promise<CategorizeRun> {
+export async function categorizeMonth(period: string, now = new Date(), opts: { useAi?: boolean; limit?: number } = {}): Promise<CategorizeRun> {
   const out: CategorizeRun = { looked: 0, proposed: 0, applied: 0, shadow: 0, skipped: 0 };
+  const limit = Math.max(0, Math.min(opts.limit ?? thresholds.maxPerRun, thresholds.maxPerRun));
   const { proposeAction } = await import("../loop/proposals");
+  // Расходы, по которым предложение уже есть, не берём: иначе следующая порция снова спросит модель о тех же.
   const rows = await db().select().from(schema.expenses).where(and(
     inArray(schema.expenses.status, ["draft", "needs_approval", "confirmed"]), sql`to_char(${schema.expenses.spentOn}, 'YYYY-MM') = ${period}`, sql`${schema.expenses.supplier} <> ''`,
+    sql`not exists (select 1 from ai_proposals p where p.dedupe_key = 'finance.category:' || ${schema.expenses.id}::text)`,
   )).orderBy(schema.expenses.createdAt).limit(thresholds.maxPerRun * 3);
   const keys = (await getSetting("money.expenseCategories")).map((c) => c.key);
-  for (const e of rows) {
-    if (out.looked >= thresholds.maxPerRun) break;
+  for (const [i, e] of rows.entries()) {
+    if (out.looked >= limit) { out.more = rows.slice(i).some((r) => !(r.status === "confirmed" && r.category !== "other")); break; }
     // уже решено человеком: подтверждённый расход с настоящей категорией не трогаем
     if (e.status === "confirmed" && e.category !== "other") { out.skipped++; continue; }
     out.looked++;

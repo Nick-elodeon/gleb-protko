@@ -1,6 +1,6 @@
 export { categorizeMonth, guessCategory, applyCategory, categorizerAgent, lessonPrefix, ruleCategory, historyCategory, lessonCategory, CATEGORIZER_RULES } from "./categorize";
 export { learnFromEdits, rememberSupplier, categoryShadowReport } from "./learn";
-export { buildMonthReport, offerClose, monthFacts, runFinanceMonth, monthReportAgent, prevMonth, MONTH_REPORT_RULES, type MonthReport } from "./month";
+export { buildMonthReport, offerClose, monthFacts, runFinanceMonth, runFinancePortion, monthReportAgent, prevMonth, MONTH_REPORT_RULES, type MonthReport } from "./month";
 
 /** Названия функций P9 для владельца (в тени и журнале). */
 export async function financeFnTitle(fn: string): Promise<string | null> {

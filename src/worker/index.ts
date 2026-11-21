@@ -399,15 +399,27 @@ async function main() {
   // without a key / over budget the same job stores the rule-based analysis. Read-only.
   await b.work(Q.marketingInsights, { localConcurrency: 1 }, async () => { const { runDailyInsights } = await import("@/lib/marketing/insights/generate"); console.log("[marketing-insights]", JSON.stringify(await runDailyInsights())); });
   await b.schedule(Q.marketingInsights, "20 5 * * *", null, { tz });
-  // Wave 2 П5: AI loop (outbox after the undo window, statuses, comments → rules, rule cards, outcomes 08:20, shadow 08:25, photo → post)
-  await b.work<{ job: import("@/lib/ai/loop/jobs").AiLoopJob }>(Q.aiLoop, { localConcurrency: 1 }, async (jobs: Job<{ job: import("@/lib/ai/loop/jobs").AiLoopJob }>[]) => {
-    const { runAiLoopJob } = await import("@/lib/ai/loop/jobs");
-    for (const j of jobs) {
-      const r = await runAiLoopJob(j.data.job);
-      if (j.data.job !== "outbox" && j.data.job !== "sync") console.log(`[ai-loop] ${j.data.job}`, JSON.stringify(r));
+  // Wave 2 П5: AI loop (outbox after the undo window, statuses, comments → rules, rule cards, outcomes 08:20, shadow 08:25, photo → post).
+  // W3-fx: очереди разделены (AI_LOOP_QUEUES): outbox и sync — своя очередь, montage — своя, adsbt и finance (порциями) — тяжёлая.
+  {
+    const { AI_LOOP_SCHEDULES, AI_LOOP_QUEUES, queueOfJob } = await import("@/lib/ai/loop/jobs");
+    type LoopData = { job: import("@/lib/ai/loop/jobs").AiLoopJob; round?: number };
+    for (const q of AI_LOOP_QUEUES) {
+      await b.work<LoopData>(q.name, { localConcurrency: q.concurrency }, async (jobs: Job<LoopData>[]) => {
+        const { runAiLoopJob } = await import("@/lib/ai/loop/jobs");
+        for (const j of jobs) {
+          const r = await runAiLoopJob(j.data.job, new Date(), { round: j.data.round });
+          if (j.data.job !== "outbox" && j.data.job !== "sync") console.log(`[ai-loop] ${j.data.job}`, JSON.stringify(r));
+        }
+      });
     }
-  });
-  { const { AI_LOOP_SCHEDULES } = await import("@/lib/ai/loop/jobs"); for (const [key, cron] of AI_LOOP_SCHEDULES) await b.schedule(Q.aiLoop, cron, { job: key }, { tz, key, retryLimit: 0, expireInSeconds: 10 * 60 }); }
+    for (const [key, cron] of AI_LOOP_SCHEDULES) {
+      const q = queueOfJob(key);
+      await b.schedule(q.name, cron, { job: key }, { tz, key, retryLimit: 0, expireInSeconds: q.expireInSeconds, singletonKey: `ai-loop:${key}` });
+    }
+    // Старая общая очередь: расписания, которые теперь живут в других очередях, снимаем (иначе задача сработала бы дважды).
+    for (const [key] of AI_LOOP_SCHEDULES) if (queueOfJob(key).name !== Q.aiLoop) await b.unschedule(Q.aiLoop, key).catch(() => undefined);
+  }
   await b.schedule(Q.syncInsights, "15 */6 * * *", null, { tz });
   await b.schedule(Q.syncAds, "30 6 * * *", null, { tz });
   await b.schedule(Q.syncBookings, "*/30 * * * *", null, { tz });

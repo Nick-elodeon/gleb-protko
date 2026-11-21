@@ -66,6 +66,10 @@ export const Q = {
   marketingInsights: "marketing-insights",   // daily 05:20 Riga: summary + ideas + hypotheses per brand and for both (rules without a key)
   // Wave 2 П5: AI loop — { job: outbox|sync|feedback|cards|outcomes|shadow|pool } (keyed schedules, src/lib/ai/loop/jobs.ts)
   aiLoop: "ai-loop",
+  // W3-fx: тяжёлые задачи контура вынесены из `ai-loop`, чтобы не держать автоотправку и синхронизацию (раскладка — AI_LOOP_QUEUES в ai/loop/jobs.ts)
+  aiLoopFast: "ai-loop-fast",                // outbox (каждую минуту) и sync (каждые 5 минут): только они
+  aiLoopMontage: "ai-loop-montage",          // montage: сборка ролика ИИ
+  aiLoopHeavy: "ai-loop-heavy",              // adsbt и finance (порциями): много вызовов ИИ и тяжёлые выборки
 } as const;
 
 /** M6 queues (critic P1-2 / M0-8): no automatic retry, short expiry. */

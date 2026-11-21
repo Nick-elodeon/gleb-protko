@@ -157,3 +157,6 @@ for (const [k, spec] of Object.entries(ADS_KINDS)) registerKind(k, spec);
 // M4: emergency stop release, IP exclusions, autopause confirmation
 import { M4_KINDS } from "./kinds/ads-emergency-stop";
 for (const [k, spec] of Object.entries(M4_KINDS)) registerKind(k, spec);
+// Отписка (S14 + ИИ): `consent.unsubscribe` — «Остановить автосообщения?». kinds.ts imports the service lazily (no cycle).
+import { CONSENT_KINDS } from "@/lib/consent/kinds";
+for (const [k, spec] of Object.entries(CONSENT_KINDS)) registerKind(k, spec);

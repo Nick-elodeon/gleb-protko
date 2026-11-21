@@ -95,13 +95,32 @@ describe("в базе: флаг, лента, автосообщения и ру�
     expect((await flagOf(r.contact!.id)).unsubscribedAt).not.toBeNull();
   });
 
-  it("неясное: только строка «Возможно…», флага нет; обычное сообщение — ничего", async () => {
-    const a = await ingest("homestory", "Это спам", "+37120000003");
+  it("неясное у Polar: только строка «Возможно…», флага нет; обычное сообщение — ничего", async () => {
+    const a = await ingest("polar", "Это спам", "+37120000003");
     expect((await flagOf(a.contact!.id)).unsubscribedAt).toBeNull();
     expect((await feedFor(ownerId))[0].title).toBe("Возможно, клиент просит не писать");
     const b = await ingest("homestory", "Здравствуйте, хочу замер", "+37120000004");
     expect((await flagOf(b.contact!.id)).unsubscribedAt).toBeNull();
     expect(await feedFor(ownerId)).toHaveLength(1);
+  });
+
+  it("неясное у HomeStory без ИИ (сбой модели): флага нет, решение «Остановить автосообщения?» вместо строки «Возможно…»", async () => {
+    const client = await import("@/lib/ai/client");
+    client.setFixtureClient({ async create() { throw new Error("offline"); } } as never);
+    try {
+      await D().execute(sql`truncate approvals restart identity cascade`);
+      const a = await ingest("homestory", "Это спам", "+37120000007");
+      // приём только ставит задание в очередь; обработчик воркера вызываем напрямую
+      const q = await import("@/lib/queue");
+      const call = vi.mocked(q.enqueue).mock.calls.find((c) => (c[2] as { singletonKey?: string } | undefined)?.singletonKey === `unsub:${a.message!.id}`);
+      expect(call).toBeTruthy();
+      await unsub.handleUnsubGray(call![1] as never);
+      expect((await flagOf(a.contact!.id)).unsubscribedAt).toBeNull();
+      expect(await feedFor(ownerId)).toHaveLength(0);
+      const ap = await D().select().from(S().approvals).where(eq(S().approvals.kind, "consent.unsubscribe"));
+      expect(ap).toHaveLength(1);
+      expect(ap[0]).toMatchObject({ entityId: a.contact!.id, status: "pending", business: "homestory" });
+    } finally { client.setFixtureClient(null); }
   });
 
   it("автосообщения остановлены (правила, сервисные тоже, напоминания, ночной автоответ); ручное сообщение сотрудника уходит", async () => {

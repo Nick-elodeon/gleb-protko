@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 17283,
+  "total": 17282,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -650,7 +650,6 @@
     "src/lib/consent/purposes.ts": 28,
     "src/lib/consent/service.ts": 14,
     "src/lib/consent/unsubscribe-intent.ts": 1,
-    "src/lib/consent/unsubscribe.ts": 1,
     "src/lib/content-core/carousel-composition.ts": 3,
     "src/lib/content-core/carousel-style-presets.ts": 14,
     "src/lib/content-core/gp-checks.ts": 18,

@@ -34,7 +34,7 @@ const SELF_READS_SIGNAL_LESSONS = new Set(["carousel_composer", "carousel_revisi
  * Агенты, к которым `lessonsFor` подключён (честность §7.2 п.5: «ИИ учтёт» пишем только для них).
  * Подключение — в `run-agent.ts` (`loopContext`), без правки файлов агентов.
  */
-export const LESSON_AGENTS = ["daily_brief", "carousel_composer", "content_plan_writer", "marketing_insights"] as const;
+export const LESSON_AGENTS = ["daily_brief", "carousel_composer", "content_plan_writer", "marketing_insights", "video_edl"] as const;
 export const lessonsWired = (agentKey: string): boolean => (LESSON_AGENTS as readonly string[]).includes(agentKey);
 
 /** Какие агенты учтут правило функции `fn` (для фразы «ИИ учтёт» в карточке). */
@@ -42,6 +42,7 @@ export const FN_AGENT: Record<string, string> = {
   "brief": "daily_brief", "content.plan": "content_plan_writer", "content.slot": "content_plan_writer",
   "post.carousel": "carousel_composer", "post.publish": "carousel_composer", "post.caption": "carousel_composer",
   "ads": "marketing_insights", "marketing": "marketing_insights", "lab": "marketing_insights",
+  "video.publish": "video_edl", "video": "video_edl",
 };
 export function agentForFn(fn: string): string | null {
   if (FN_AGENT[fn]) return FN_AGENT[fn];

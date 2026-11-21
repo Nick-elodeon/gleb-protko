@@ -31,7 +31,8 @@ const Webhook = z.object({ section: z.literal("telegram-webhook") });
 const Password = z.object({ section: z.literal("password"), current: z.string().min(1), password: z.string().min(10) });
 const Executor = z.object({ section: z.literal("executor"), userId: z.string().uuid().nullable() });
 const MoneySettings = z.object({ section: z.literal("money"), adsVatRefundable: z.boolean() });
-const Body = z.discriminatedUnion("section", [Brand, Instagram, Webhook, Password, Executor, MoneySettings]);
+const Palette = z.object({ section: z.literal("palette"), palette: z.enum(["current", "proposal"]) });
+const Body = z.discriminatedUnion("section", [Brand, Instagram, Webhook, Password, Executor, MoneySettings, Palette]);
 
 export const POST = route(async (req: Request) => {
   const b = Body.parse(await req.json());
@@ -50,6 +51,10 @@ export const POST = route(async (req: Request) => {
   await requireSession("owner");
   if (b.section === "money") {
     await setSetting("finance.ads_vat_refundable", b.adsVatRefundable);
+    return json({ ok: true });
+  }
+  if (b.section === "palette") {
+    await setSetting("brand.palette", b.palette);
     return json({ ok: true });
   }
   if (b.section === "executor") {

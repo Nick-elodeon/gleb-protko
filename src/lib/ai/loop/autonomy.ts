@@ -151,6 +151,8 @@ export const FN_SPECS: Record<string, FnSpec> = {
   "content.slot": { effect: "internal", defaultLevel: 3 },
   "post.carousel": { effect: "internal", defaultLevel: 4 },
   "post.publish": { effect: "external_irreversible", defaultLevel: 3 },
+  /** Ролик из видео в боте (монтаж ИИ, публикация только через «Да»). */
+  "video.publish": { effect: "external_irreversible", defaultLevel: 3 },
   "brief.daily": { effect: "internal", defaultLevel: 4 },
 };
 /**

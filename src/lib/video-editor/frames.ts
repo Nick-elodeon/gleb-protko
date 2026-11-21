@@ -52,12 +52,12 @@ export type StoredSheets = { assetIds: string[]; allowed: string[]; refused: num
  * Store the sheets as pool materials of the business. `peopleFree` = the person's explicit confirmation for THESE frames
  * («людей нет», set by a human): only then the material is marked so; the gate still decides with the business setting.
  */
-export async function storeSheets(sheets: Array<{ jpeg: Buffer; times: number[] }>, o: { business: Business; userId: string; peopleFree: boolean }): Promise<StoredSheets> {
+export async function storeSheets(sheets: Array<{ jpeg: Buffer; times: number[] }>, o: { business: Business; userId: string | null; peopleFree: boolean; aiAllowed?: boolean }): Promise<StoredSheets> {
   const assetIds: string[] = [];
   for (const [i, s] of sheets.entries()) {
     const a = await ingestBuffer({ buf: s.jpeg, mime: "image/jpeg", name: `montage-frames-${i + 1}.jpg`, source: "system", userId: o.userId, business: o.business });
     await db().update(schema.materialItems).set({
-      state: "archived", ...(o.peopleFree ? { peopleState: "none" as const, peopleSource: "human" as const } : {}),
+      state: "archived", ...(o.peopleFree ? { peopleState: "none" as const, peopleSource: "human" as const } : {}), ...(o.aiAllowed ? { aiAllowed: true } : {}),
     }).where(eq(schema.materialItems.id, a.materialId));
     assetIds.push(a.id);
   }

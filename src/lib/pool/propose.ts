@@ -18,6 +18,7 @@ import { proposeAction, registerPoolProposer, lessonsFor } from "@/lib/ai/loop";
 import { loadSkills } from "@/lib/ai/skills";
 import { createPostFromPhotos, instagramState, PHOTO_MAX } from "@/lib/content/photo-post";
 import { defaultBusinessFor } from "./collections";
+import { proposeVideoFromPool } from "./propose-video";
 
 const C = schema.materialCollections, I = schema.materialCollectionItems, M = schema.materialItems;
 
@@ -80,5 +81,16 @@ export async function proposePostFromPool(collectionId: string): Promise<PoolPro
   return { postId: r.postId, proposalId, skipped: null };
 }
 
+/**
+ * Пачка из бота: фото → карусель (`proposePostFromPool`), видео → ролик (`proposeVideoFromPool`, очередь монтажа).
+ * Смешанная пачка даёт оба предложения; в пачку записывается предложение фото, если оно есть.
+ */
+export async function proposeFromPool(collectionId: string): Promise<PoolProposeResult> {
+  const video = await proposeVideoFromPool(collectionId).catch((e) => { console.error("[pool-propose] video", (e as Error).message); return null; });
+  const photos = await proposePostFromPool(collectionId);
+  if (photos.postId || photos.proposalId || !video?.proposalId) return photos;
+  return { postId: null, proposalId: video.proposalId, skipped: null };
+}
+
 /** Подключить сборку к задаче `pool` воркера П5. Вызывается при загрузке модуля. */
-registerPoolProposer(proposePostFromPool);
+registerPoolProposer(proposeFromPool);

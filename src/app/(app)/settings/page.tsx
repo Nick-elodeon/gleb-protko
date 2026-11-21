@@ -8,6 +8,8 @@ import { getBrand } from "@/lib/posts";
 import { getSession } from "@/lib/auth";
 import { getSetting } from "@/lib/settings";
 import { RulesForm } from "@/components/settings/rules-form";
+import { PaletteForm } from "@/components/settings/palette-form";
+import { normalizePalette } from "@/lib/brand-palette";
 import { MoneyForm } from "@/components/settings/money-form";
 import { ConnectionCards, TechPanel, connectionCards } from "@/components/settings/connections";
 import { loadFeatureFlags } from "@/lib/auth/flags";
@@ -30,6 +32,7 @@ export default async function Settings() {
   // `ui.owner_v2` (03-spec §10.2 П9): карточки «Подключено ✓ / Подключить»; имена переменных, адреса и формы токенов — в «Для настройщика».
   const v2 = (await loadFeatureFlags())["ui.owner_v2"] === true;
   const vatRefundable = (await getSetting("finance.ads_vat_refundable")) === true;
+  const palette = normalizePalette(await getSetting("brand.palette"));
 
   const rows: [string, boolean, string][] = [
     ["AI-тексты (Claude)", await aiReady(), "ключ вводится в «Автопилот» → «ИИ и бюджет» или ANTHROPIC_API_KEY"],
@@ -86,6 +89,7 @@ export default async function Settings() {
           <Link href="/settings/data" className="card block p-4"><span className="font-semibold">Данные</span><span className="block text-small text-muted">Импорт клиентов и выгрузки.</span></Link>
         </section>
         {owner && <MoneyForm vatRefundable={vatRefundable} canEdit />}
+        {owner && <PaletteForm palette={palette} canEdit />}
         {owner && (
           <details className="card px-4 py-3">
             <summary className="min-h-[44px] cursor-pointer py-2 font-semibold">Бренд-кит: тон, цвета, время публикаций</summary>
@@ -175,6 +179,7 @@ export default async function Settings() {
       )}
 
       {owner && <MoneyForm vatRefundable={vatRefundable} canEdit />}
+      {owner && <PaletteForm palette={palette} canEdit />}
 
       <section id="rules" className="space-y-3">
         <h2 className="h2">Автоматические задачи</h2>

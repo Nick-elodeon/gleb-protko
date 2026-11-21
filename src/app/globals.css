@@ -4,6 +4,8 @@
 
 /* `--accent` = ink всегда (кнопки, фокус, активная вкладка). Бизнес задаёт только `--brand` (rail, точка, чип, графики). */
 :root { color-scheme: light; --accent: 29 33 38; --brand: 29 33 38;
+  /* Цвета брендов (значения «Как сейчас»; «Предложение» переопределяет их по `data-palette`, `lib/brand-palette.ts`) */
+  --polar: 30 111 217; --polar-soft: 230 240 252; --home: 61 107 82; --home-soft: 230 239 233;
   --fs-display: 24px; --lh-display: 30px; --fs-title: 20px; --lh-title: 26px; }
 @media (min-width: 640px) { :root { --fs-display: 28px; --lh-display: 34px; --fs-title: 22px; --lh-title: 28px; } }
 [data-biz="polar"] { --brand: 30 111 217; }

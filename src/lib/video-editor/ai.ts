@@ -10,11 +10,12 @@ import { transcribeAudio, runAgent, AiUnavailable, REFUSAL_TEXT } from "@/lib/ai
 import type { RefusalReason } from "@/lib/ai";
 import { MontagePlannerInput } from "@/lib/ai/agents/montage-planner";
 import type { MontagePlan } from "@/lib/montage/plan-schema";
-import { userActor } from "@/lib/mutate";
+import { userActor, type Actor } from "@/lib/mutate";
+import type { VideoProject } from "@/lib/db/schema";
 import { VIDEO_LIMITS } from "./limits";
 import { getProject, getVersion, stylePackFor } from "./service";
 import { linesForPlanner } from "./transcript";
-import { toProject } from "./doc";
+import { toProject, type MontageDoc } from "./doc";
 import { buildTimeMap } from "@/lib/montage/time-map";
 import { EdlSchema, ruleBasedEdl, type Edl } from "./edl";
 import { VideoEdlInput } from "./edl-agent";
@@ -99,9 +100,19 @@ export type EdlResult =
 export async function edlProject(s: Session, projectId: string, input: EdlRequest): Promise<EdlResult> {
   const { project, doc } = await getVersion(s, projectId, input.version);
   assertCan(s, "content.write", { business: project.business }, "Недостаточно прав для монтажа видео.");
+  return edlCore({ project, doc, input, actor: userActor(s.userId), userId: s.userId });
+}
+
+/**
+ * Ядро «Смонтировать с ИИ»: то же и для кнопки в редакторе (человек подтвердил кадры), и для автомонтажа из бота (`auto.ts`: кадры
+ * идут только если гейт пула пропустил само видео). `ownerNote` — правка владельца к прошлой версии: идёт данными в `brand.ownerCorrections`.
+ */
+export async function edlCore(i: { project: VideoProject; doc: MontageDoc; input: EdlRequest; actor: Actor; userId: string | null; ownerNote?: string | null; aiAllowed?: boolean }): Promise<EdlResult> {
+  const { project, doc, input } = i;
   if (input.frames.length > FRAME_LIMITS.maxFrames) throw new HttpError(413, `Не больше ${FRAME_LIMITS.maxFrames} кадров.`);
   if (input.frames.some((f) => f.jpeg.length > FRAME_LIMITS.maxFrameBytes || !(f.t >= 0) || f.t > doc.duration + 0.5)) throw new HttpError(400, "Кадры не прошли проверку (размер или время).");
   if (input.frames.length && !input.peopleFree) throw new HttpError(400, "Подтвердите, что в кадрах нет людей и ничего о здоровье, или монтируйте без кадров.");
+  const projectId = project.id;
   const { pack, aiNotes } = await stylePackFor(project.business);
   const fallback = (m: ManualFallback, refused = 0): EdlResult => ({
     ...m, framesSent: 0, framesRefused: refused,
@@ -109,18 +120,19 @@ export async function edlProject(s: Session, projectId: string, input: EdlReques
   });
   const language = doc.speechLanguage ?? (project.speechLanguage as "lv" | "ru" | "en" | null) ?? null;
   if (!language) throw new HttpError(400, "Выберите язык речи.");
-  if (!doc.words.length) return fallback(manual("ai_failed", "Сначала нужна расшифровка ролика: ИИ-монтаж опирается на речь. Ниже — черновик без ИИ."));
+  // Речи нет (не расшифрована или без звука) и кадров нет: ИИ решать не на чем. С кадрами монтаж возможен и без речи (автомонтаж из бота).
+  if (!doc.words.length && !input.frames.length) return fallback(manual("ai_failed", "Сначала нужна расшифровка ролика: ИИ-монтаж опирается на речь. Ниже — черновик без ИИ."));
   let stored: StoredSheets = { assetIds: [], allowed: [], refused: 0, times: [] };
-  if (input.frames.length) stored = await storeSheets(await contactSheets(input.frames), { business: project.business, userId: s.userId, peopleFree: input.peopleFree });
+  if (input.frames.length) stored = await storeSheets(await contactSheets(input.frames), { business: project.business, userId: i.userId, peopleFree: input.peopleFree, aiAllowed: i.aiAllowed });
   try {
     const sheetTimes = stored.assetIds.map((id, i) => ({ id, times: stored.times[i]! })).filter((x) => stored.allowed.includes(x.id));
     const parsed = VideoEdlInput.parse({
       projectId, duration: doc.duration, language, goal: input.goal, format: input.format,
       lines: linesForPlanner(doc.words), cuts: (doc.cuts ?? []).map((c) => ({ start: c.start, end: c.end })),
       sheets: sheetTimes.map((x) => x.times), sheetAssetIds: sheetTimes.map((x) => x.id),
-      clip: input.clip ?? {}, brand: safeDeep({ ...videoForPrompt(pack), ...(aiNotes.trim() ? { ownerCorrections: aiNotes.trim() } : {}) }) as Record<string, unknown>,
+      clip: input.clip ?? {}, brand: safeDeep({ ...videoForPrompt(pack), ...([aiNotes.trim(), i.ownerNote?.trim() ?? ""].filter(Boolean).length ? { ownerCorrections: [aiNotes.trim(), i.ownerNote?.trim() ?? ""].filter(Boolean).join("\n") } : {}) }) as Record<string, unknown>,
     });
-    const r = await runAgent<typeof parsed, Edl>("video_edl", { type: "video_project", id: projectId }, parsed, userActor(s.userId), {
+    const r = await runAgent<typeof parsed, Edl>("video_edl", { type: "video_project", id: projectId }, parsed, i.actor, {
       business: project.business, idempotencyKey: input.idempotencyKey ?? null,
     });
     if (r.mode === "manual" || !r.output) return fallback(manual((r.reason as ManualFallback["reason"]) ?? "ai_failed", r.reasonText), stored.refused);

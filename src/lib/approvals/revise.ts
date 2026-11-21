@@ -111,7 +111,7 @@ export const reviseAgent = defineAgent<ReviseInput, ReviseOutput>({
 
 export type ReviseResult =
   | { ok: true; newId: string; version: number; message: string }
-  | { ok: false; code: "not_supported" | "ai_unavailable" | "bad_answer" | "too_many"; message: string };
+  | { ok: false; code: "not_supported" | "ai_unavailable" | "bad_answer" | "too_many" | "busy"; message: string };
 
 const sha = (v: string) => createHash("sha1").update(v).digest("hex").slice(0, 12);
 const shortTitle = (s: string) => (s.length > 90 ? `${s.slice(0, 89)}…` : s);
@@ -127,6 +127,11 @@ export async function reviseApproval(session: Pick<Session, "userId">, approvalI
   if (!a) throw new NotFound(tl("decisions.revise.kartochkaNeNaydena"));
   if (a.status !== "pending") throw new UserError(tl("decisions.revise.kartochkaUzheNeZhdet"), 409);
   await assertMayHandle(a, session.userId, { now });
+  // Ролик из видео в боте: комментарий переделывает монтаж (версия 2), а не подпись (`video-editor/auto.ts`)
+  if (a.kind === "post.publish" && (a.preview as { origin?: unknown } | null)?.origin === "video") {
+    const { reviseMontage } = await import("@/lib/video-editor/auto");
+    return reviseMontage(session, a, comment, now);
+  }
   if (!canRevise(a)) return { ok: false, code: "not_supported", message: "Эту карточку ИИ не переделывает." };
   const prev = (a.preview as { revision?: { n?: number } }).revision;
   const version = (prev?.n ?? 1) + 1;

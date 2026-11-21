@@ -31,6 +31,8 @@ export type TgTransport = {
   editKeyboard?(chatId: string, messageId: number, keyboard: TgKeyboard): Promise<void>;
   /** Delete a message in the chat (the PIN the user typed, S13). Returns false when Telegram refuses. Optional: a transport without it cannot delete. */
   deleteMessage?(chatId: string, messageId: number): Promise<boolean>;
+  /** Send a picture with a short caption (the frame of a montaged video under «Опубликовать ролик?»). Optional: a transport without it sends text only. */
+  sendPhoto?(chatId: string, jpeg: Buffer, caption: string): Promise<{ message_id: number }>;
 };
 
 const realTransport: TgTransport = {
@@ -39,6 +41,7 @@ const realTransport: TgTransport = {
   clearKeyboard: async (chatId, messageId) => { await tgm.editKeyboard(chatId, messageId, null); },
   editKeyboard: async (chatId, messageId, keyboard) => { await tgm.editKeyboard(chatId, messageId, keyboard.length ? keyboard : null); },
   deleteMessage: async (chatId, messageId) => { try { return (await tgm.tg<boolean>("deleteMessage", { chat_id: chatId, message_id: messageId })) === true; } catch { return false; } },
+  sendPhoto: (chatId, jpeg, caption) => tgm.sendPhotoBuffer(chatId, jpeg, caption),
 };
 
 let override: TgTransport | null | undefined;

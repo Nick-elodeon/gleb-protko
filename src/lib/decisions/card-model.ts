@@ -118,5 +118,8 @@ export function toCardModel(v: ApprovalView, c: CardCtx): DecisionCardModel {
     ...(c.ruleOffer ? { ruleOffer: c.ruleOffer } : {}),
     // Пост из фото: студия открывается с теми же фото (П8, `?proposal=`)
     ...(v.kind === "post.publish" && v.preview.origin === "photo" && v.proposalId && !manual ? { altLabel: tl("decisions.cardModel.drugoyFormat"), altHref: `/content/studio?proposal=${v.proposalId}` } : {}),
+    // Ролик из видео в боте: «Другой монтаж» открывает видеоредактор с этим планом (`/content/video/<проект>`), исходник редактор берёт из материалов
+    ...(v.kind === "post.publish" && v.preview.origin === "video" && typeof v.preview.videoHref === "string" && /^\/content\/video\/[0-9a-f-]{36}\?source=[0-9a-f-]{36}$/i.test(v.preview.videoHref)
+      ? { altLabel: tl("media.video.altLabel"), altHref: v.preview.videoHref } : {}),
   };
 }

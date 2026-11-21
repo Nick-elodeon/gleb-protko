@@ -41,6 +41,11 @@ export type SettingsMap = {
    * a cost, profit carries cabinet spend + VAT and is marked «≈, допущение». `true`: ads count without VAT.
    */
   "finance.ads_vat_refundable": boolean;
+  /**
+   * W3 (Q1): цвета брендов в панели. `current` (по умолчанию) = как сейчас: Polar синий, HomeStory зелёный. `proposal` = предложение:
+   * Polar синий `#1E6FD9`, HomeStory «орех» `#6E5A4B` (зелёный путался со статусом «хорошо»). Решения Глеба ещё нет: ничего не меняем сами.
+   */
+  "brand.palette": "current" | "proposal";
   /** W3 (Telegram, D11): до какой суммы (в центах) деньги можно решить в чате с PIN. Выше — только в панели. По умолчанию 300 €. */
   "telegram.money_limit_cents": number;
   /** Чей старый единый Instagram-ключ (`ig_account` или env): `polar`, `homestory` или пусто = не известно (тогда ключ не засчитывается ни одному бизнесу). */
@@ -120,6 +125,7 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
   ],
   "money.paymentProvider": "manual",
   "finance.ads_vat_refundable": false,
+  "brand.palette": "current",
   "telegram.money_limit_cents": 30000,
   "content.ig_legacy_business": "",
   "data.retention": { enabled: true, conversationsMonths: 36, waiversMonths: 12, leadsMonths: 24, requestDays: 30, reminderDays: 5 },

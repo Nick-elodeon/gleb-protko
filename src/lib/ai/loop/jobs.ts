@@ -7,7 +7,8 @@
  *   cards    *\/15 * * * * карточки правил рекламы → предложения (source = rule)
  *   outcomes 20 8 * * *    итог через N дней + автопонижение (после проверки рекламы 08:15)
  *   shadow   25 8 * * *    «ИИ предложил бы N, вы сделали похоже в M»
- *   pool     *\/5 * * * *  фото → пост после 10 минут тишины (обработчик П8)
+ *   pool     *\/5 * * * *  фото → пост после 10 минут тишины (обработчик П8); видео → ролик (предложение и очередь)
+ *   montage  *\/2 * * * *  очередь «видео из бота → ролик»: сборка монтажа ИИ, затем карточка после рендера (`video-editor/auto.ts`)
  *   levels   40 8 * * *    10 «Да» подряд → карточка «Решать такое без меня?» (`levelChangeSweep`, подстраховка к `afterYes`)
  */
 import { aiLoopOn } from "./flags";
@@ -20,6 +21,7 @@ export const AI_LOOP_SCHEDULES = [
   ["outcomes", "20 8 * * *"],
   ["shadow", "25 8 * * *"],
   ["pool", "*/5 * * * *"],
+  ["montage", "*/2 * * * *"],
   ["levels", "40 8 * * *"],
 ] as const;
 export type AiLoopJob = (typeof AI_LOOP_SCHEDULES)[number][0];
@@ -35,6 +37,7 @@ export async function runAiLoopJob(job: AiLoopJob, now = new Date()): Promise<un
     case "outcomes": return (await import("./outcomes")).runOutcomes(now);
     case "shadow": return (await import("./shadow")).shadowCompare(now);
     case "levels": return (await import("../../decisions/level-change")).levelChangeSweep();
+    case "montage": return (await import("../../video-editor/auto")).runMontageJob(now);
     case "pool": await import("../../pool/propose"); return (await import("./pool-propose")).runPoolPropose(now);
   }
 }

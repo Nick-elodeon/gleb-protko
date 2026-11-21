@@ -51,7 +51,7 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
-export function Editor({ project, doc, canWrite, ai, brand, brandStyle }: EditorProps) {
+export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUrl }: EditorProps) {
   const [hist, setHist] = useState<History<MontageDoc>>(() => historyOf(doc));
   const [saved, setSaved] = useState<{ doc: MontageDoc; version: number }>({ doc, version: project.currentVersion });
   const [tab, setTab] = useState<Tab>("text");
@@ -102,9 +102,20 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle }: Editor
   }, [doc.duration, project.id, say]);
   useEffect(() => {
     let live = true;
-    void getFile(sourceKey(project.id)).then((f) => { if (!live) return; if (f) void attach(f, false); else setFileState("missing"); });
+    void getFile(sourceKey(project.id)).then(async (f) => {
+      if (!live) return;
+      if (f) { void attach(f, false); return; }
+      // Ролик собран ИИ из видео в боте (`?source=`): исходник лежит в материалах панели, берём его оттуда и запоминаем в браузере
+      if (sourceUrl) {
+        try {
+          const r = await fetch(sourceUrl);
+          if (r.ok && live) { const blob = await r.blob(); void attach(new File([blob], "source.mp4", { type: blob.type || "video/mp4" }), true); return; }
+        } catch { /* нет доступа или сети: остаётся ручной выбор файла */ }
+      }
+      if (live) setFileState("missing");
+    });
     return () => { live = false; };
-  }, [project.id, attach]);
+  }, [project.id, attach, sourceUrl]);
 
   useEffect(() => {
     if (!file) return;

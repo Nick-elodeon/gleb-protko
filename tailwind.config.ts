@@ -8,8 +8,9 @@ export default {
       colors: {
         stone: { DEFAULT: "#F4F5F2", 2: "#ECEEE9", 3: "#E2E5DF" },
         ink: { DEFAULT: "#1D2126", 2: "#3A4047", 950: "#121519", 900: "#1D2126", 800: "#2A3036", 700: "#3A4047", 600: "#4E555D" },
-        polar: { DEFAULT: "#1E6FD9", soft: "#E6F0FC", ice: "#5ED0E6" },
-        home: { DEFAULT: "#3D6B52", soft: "#E6EFE9", linen: "#C9B89A" },
+        /* polar/home идут из переменных: настройка «Цвета бренда» (`lib/brand-palette.ts`) меняет только их. Значения по умолчанию — в `:root` (globals.css). */
+        polar: { DEFAULT: "rgb(var(--polar) / <alpha-value>)", soft: "rgb(var(--polar-soft) / <alpha-value>)", ice: "#5ED0E6" },
+        home: { DEFAULT: "rgb(var(--home) / <alpha-value>)", soft: "rgb(var(--home-soft) / <alpha-value>)", linen: "#C9B89A" },
         primary: { DEFAULT: "rgb(var(--accent) / <alpha-value>)", soft: "rgb(var(--accent) / 0.08)" },
         /* Бренд бизнеса: только полоса rail, точка и чип. Не для кнопок и текста */
         brand: { DEFAULT: "rgb(var(--brand) / <alpha-value>)", soft: "rgb(var(--brand) / 0.10)" },

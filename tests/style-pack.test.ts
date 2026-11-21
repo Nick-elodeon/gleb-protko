@@ -1,7 +1,7 @@
 /** Brand style pack: defaults, merge of the owner's overrides, styled slide layouts, montage style and the AI-montage EDL (pure). */
 import { describe, it, expect } from "vitest";
 import {
-  STYLE_PACK_DEFAULTS, POLAR_STYLE, HOMESTORY_STYLE, StylePackSchema, resolveStylePack, stylePackOverrides, deepMerge, slideStyleOf, packPaletteList, voiceForPrompt,
+  STYLE_PACK_DEFAULTS, POLAR_STYLE, HOMESTORY_STYLE, cleanMaskTokens, StylePackSchema, resolveStylePack, stylePackOverrides, deepMerge, slideStyleOf, packPaletteList, voiceForPrompt,
 } from "@/lib/content/style-pack";
 import { buildStyledSlideLayout, slideKindOf, listItems, fontWidthFactor, SLIDE_KINDS } from "@/lib/content-core/carousel-styled-layout";
 import { layoutToSvg } from "@/lib/content-core/carousel-layout";
@@ -131,11 +131,13 @@ describe("styled slide layout", () => {
 describe("video style from the pack", () => {
   it("subtitle look, colours, grouping and frame", () => {
     const s = montageStyleFromPack(HOMESTORY_STYLE, "HomeStory", "homestory");
-    expect(s.defaultLook).toBe("block");
-    expect(s.looks.block!.chip).toBeTruthy();
-    expect(s.looks.block!.color).toBe(HOMESTORY_STYLE.video.subtitles.color);
+    // HomeStory Reels: big white caps, no box, centred phrase
+    expect(s.defaultLook).toBe("phrase");
+    expect(s.looks.phrase!.chip).toBeFalsy();
+    expect(s.looks.phrase!.color).toBe("#FFFFFF");
+    expect(s.looks.phrase!.upper).toBe(true);
     expect(s.palette.accent).toBe(HOMESTORY_STYLE.video.plaque.accent);
-    expect(s.group.kind).toBe("sentence");
+    expect(s.group).toEqual({ kind: "phrase", maxWords: 3, maxChars: 18 });
     expect(styleFamilies(s)).toEqual(["Manrope", "Manrope"]);
     const p = montageStyleFromPack(POLAR_STYLE, "Polar", "polar");
     expect(p.defaultLook).toBe("phrase");
@@ -235,5 +237,23 @@ describe("style learning (pure)", async () => {
     const p = resolveStylePack("polar", { carousel: { caps: false } }, learned);
     expect(p.palette.accent).toBe("#00FF00"); expect(p.carousel.caps).toBe(false);
     expect(stylePackOverrides("polar", p, learned)).toEqual({ carousel: { caps: false } });
+  });
+});
+
+describe("masking tokens in a learned pack", () => {
+  it("[HANDLE_n] becomes the brand handle, other tokens go, separators stay tidy", () => {
+    expect(cleanMaskTokens("Pieraksties · Piņķi · [HANDLE_1]", "polar")).toBe("Pieraksties · Piņķi · @polar_recovery_club");
+    expect(cleanMaskTokens("Гость [PERSON_2] · Piņķi", "polar")).toBe("Гость · Piņķi");
+    expect(cleanMaskTokens("[PERSON_1] · Riga · [EMAIL_1]", "homestory")).toBe("Riga");
+    expect(cleanMaskTokens("Без меток [не токен]", "homestory")).toBe("Без меток [не токен]");
+  });
+  it("resolveStylePack cleans the learned pack in force and owner diffs stay empty", () => {
+    const learned = structuredClone(POLAR_STYLE);
+    learned.video.outro.text = "Pieraksties · Piņķi · [HANDLE_1]";
+    learned.voice.rules = ["Упоминать [HANDLE_2] гостя"];
+    const p = resolveStylePack("polar", {}, learned);
+    expect(p.video.outro.text).toBe("Pieraksties · Piņķi · @polar_recovery_club");
+    expect(JSON.stringify(p)).not.toMatch(/\[(HANDLE|PERSON|EMAIL|PHONE|IBAN|CARD|ADDR)_\d+\]/);
+    expect(stylePackOverrides("polar", p, learned)).toEqual({});
   });
 });

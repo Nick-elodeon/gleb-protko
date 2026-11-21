@@ -27,7 +27,7 @@ import { safeMessage } from "@/lib/content/publish/redact";
 import { BUNDLED_FONTS } from "@/lib/content/editor/fonts-catalog";
 import { UserError } from "@/lib/crm/errors";
 import { loadBrand, brandRowId, stylePackOf, safeSentences, safeDeep, aiNotesOf, learnedBaseOf } from "./carousel/brand";
-import { stylePackOverrides } from "./style-pack";
+import { stylePackOverrides, cleanPackTokens } from "./style-pack";
 import { StylePackSchema, STYLE_PACK_VERSION } from "./style-pack";
 
 import {
@@ -222,7 +222,7 @@ export async function learnBrandStyle(business: Business, actor: Actor): Promise
     if (r.mode === "ai" && r.output) {
       const label = `По Instagram · ${at.slice(0, 10)}`;
       const pack = StylePackSchema.safeParse({ ...r.output.pack, version: STYLE_PACK_VERSION, label, provisional: false });
-      if (pack.success) version = { ...version, source: "ai", label, pack: pack.data, summary: r.output.summary, bestCommon: r.output.bestCommon, aiRunId: r.runId };
+      if (pack.success) version = { ...version, source: "ai", label, pack: cleanPackTokens(pack.data, business), summary: cleanPackTokens(r.output.summary, business), bestCommon: cleanPackTokens(r.output.bestCommon, business), aiRunId: r.runId };
     } else if (r.reasonText) version = { ...version, summary: `${version.summary} ИИ не использован: ${r.reasonText}` };
 
     let saved!: LearnedVersion;

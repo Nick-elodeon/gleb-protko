@@ -136,9 +136,16 @@ export const POLAR_STYLE: StylePack = {
   story: { safeTop: 250, safeBottom: 340 },
 };
 
-/** HomeStory Riga — provisional until the Instagram brief: warm light surfaces, deep green accent, serif headlines. */
+/**
+ * HomeStory Riga — carousel still provisional (warm light surfaces, green accent, serif headlines).
+ * Video seeded from @homestory.riga Reels (16 latest, 21.11.2026; best 16,6k «Izpārdošana», 4,3k skit «Когда дизайнера назвали продавщицей»):
+ * real people in the showroom/warehouse/on site, natural light, no grading; talking head with big WHITE bold sans ALL-CAPS
+ * captions, 2 short lines centred on the chest (y≈0.55), no box, soft shadow; skits keep one small sentence-case line;
+ * process clips (installation, renovation) use one short native-style line. Latvian for offers, Russian for skits.
+ * Long takes (27–97 s), cuts on phrases, no zoom effects.
+ */
 export const HOMESTORY_STYLE: StylePack = {
-  version: STYLE_PACK_VERSION, label: "HomeStory — базовый стиль (предварительно)", provisional: true,
+  version: STYLE_PACK_VERSION, label: "HomeStory — видео по Instagram (ноябрь 2026), карусели предварительно", provisional: true,
   palette: { surface: "#F3EFE7", alt: "#E6DED0", ink: "#1F2A24", body: "#3E4A43", accent: "#3D6B52", onAccent: "#FFFFFF", photoInk: "#FFFFFF", overlay: "#1F2A24" },
   fonts: { heading: "Playfair Display", body: "Manrope" },
   carousel: {
@@ -164,18 +171,38 @@ export const HOMESTORY_STYLE: StylePack = {
   },
   video: {
     aspect: "reel", fit: "cover",
-    subtitles: { look: "block", font: "body", sizePct: 4.8, weight: 700, upper: false, color: "#1F2A24", accent: "#3D6B52", box: { color: "#F3EFE7", opacity: 0.92, radiusPct: 1.6, padPct: 2.6 }, stroke: false, shadow: false, y: 0.74, maxLines: 2, maxWords: 6, maxChars: 34, wordMode: "reveal-fade" },
-    plaque: { dark: "#1F2A24", light: "#F3EFE7", text: "#FFFFFF", accent: "#3D6B52" },
-    intro: { hook: true, hold: 2.6, style: "Заголовок-результат на первом кадре интерьера." },
-    outro: { endcard: true, hold: 3.2, text: "Консультация · Brīvības 148A-2 · homestory-riga.com" },
-    pacing: { maxShotSec: 4, targetSec: { min: 15, max: 45 }, zooms: true, notes: "Плавно: детали ткани, свет из окна, до/после." },
-    music: { volume: 0.32, duck: true, duckLevel: 0.3, mood: "тёплый акустический / лаунж" },
-    loudnessLufs: -14, cover: "Готовый интерьер при дневном свете, заголовок в верхней трети.",
+    subtitles: { look: "phrase", font: "body", sizePct: 6.6, weight: 800, upper: true, color: "#FFFFFF", accent: "#FFFFFF", box: null, stroke: false, shadow: true, y: 0.56, maxLines: 2, maxWords: 3, maxChars: 18, wordMode: "static" },
+    plaque: { dark: "#1F2A24", light: "#FFFFFF", text: "#FFFFFF", accent: "#3D6B52" },
+    intro: { hook: true, hold: 2.2, style: "Первые слова крупно капсом поверх живого кадра (ИЗПАРДОШАНА САКАС / тема), без отдельного титульного экрана; у сценки — одна строка-ситуация обычным регистром." },
+    outro: { endcard: true, hold: 2.5, text: "Консультация · Brīvības 148A-2 · homestory-riga.com" },
+    pacing: { maxShotSec: 8, targetSec: { min: 20, max: 60 }, zooms: false, notes: "Живые длинные планы: человек в шоуруме/на складе/на объекте говорит в камеру; резать по фразам, без эффектов и зумов; процесс монтажа — короткие куски с одной подписью." },
+    music: { volume: 0.18, duck: true, duckLevel: 0.2, mood: "фоновая, голос главный; у сценок — оригинальный звук" },
+    loudnessLufs: -14, cover: "Человек в интерьере/шоуруме, 2–3 слова капсом белым по центру.",
   },
   story: { safeTop: 250, safeBottom: 340 },
 };
 
 export const STYLE_PACK_DEFAULTS: Record<Business, StylePack> = { polar: POLAR_STYLE, homestory: HOMESTORY_STYLE };
+
+/** The brands' own public Instagram handles (the learned pack is written by a model that saw them masked). */
+export const BRAND_HANDLES: Record<Business, string> = { polar: "@polar_recovery_club", homestory: "@homestory.riga" };
+
+const MASK_TOKEN = /\[(EMAIL|PHONE|IBAN|CARD|ADDR|HANDLE|PERSON)_\d+\]/g;
+
+/** One string without masking tokens: `[HANDLE_n]` → the brand's own handle, any other token dropped, separators tidied. */
+export function cleanMaskTokens(text: string, business: Business): string {
+  if (!text.includes("[")) return text;
+  return text.replace(MASK_TOKEN, (_m, kind: string) => (kind === "HANDLE" ? BRAND_HANDLES[business] : ""))
+    .replace(/(?:\s*·\s*){2,}/g, " · ").replace(/^\s*·\s*|\s*·\s*$/g, "").replace(/[ \t]{2,}/g, " ").trim();
+}
+
+/** Every string of a learned pack without masking tokens (the model writes `[HANDLE_1]` where it saw a masked @handle). */
+export function cleanPackTokens<T>(value: T, business: Business): T {
+  if (typeof value === "string") return cleanMaskTokens(value, business) as T;
+  if (Array.isArray(value)) return value.map((v) => cleanPackTokens(v, business)) as T;
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, cleanPackTokens(v, business)])) as T;
+  return value;
+}
 
 // ------------------------------------------------------------------ merge
 
@@ -199,7 +226,7 @@ export function deepMerge<T>(base: T, over: unknown): T {
  */
 export function resolveStylePack(business: Business, stored: unknown, learned?: StylePack | null): StylePack {
   // base: the learned pack in force (from the brand's Instagram), else the code default; the owner's overrides win over both
-  const base = learned && StylePackSchema.safeParse(learned).success ? learned : STYLE_PACK_DEFAULTS[business];
+  const base = learned && StylePackSchema.safeParse(learned).success ? cleanPackTokens(learned, business) : STYLE_PACK_DEFAULTS[business];
   if (!isObj(stored)) return base;
   let pack = base;
   for (const [k, v] of Object.entries(stored)) {
@@ -212,7 +239,7 @@ export function resolveStylePack(business: Business, stored: unknown, learned?: 
 
 /** Only the keys that differ from the base (what is stored as the owner's edits). Base = the learned pack in force or the default. */
 export function stylePackOverrides(business: Business, pack: unknown, learned?: StylePack | null): Record<string, unknown> {
-  const base = (learned ?? STYLE_PACK_DEFAULTS[business]) as unknown as Record<string, unknown>;
+  const base = (learned ? cleanPackTokens(learned, business) : STYLE_PACK_DEFAULTS[business]) as unknown as Record<string, unknown>;
   const walk = (b: unknown, p: unknown): unknown => {
     if (isObj(b) && isObj(p)) {
       const o: Record<string, unknown> = {};

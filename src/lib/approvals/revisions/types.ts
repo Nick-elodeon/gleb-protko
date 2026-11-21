@@ -7,7 +7,7 @@
 import type { Approval, ApprovalCheck, ApprovalRisk } from "@/lib/db/schema";
 import type { Tx } from "@/lib/mutate";
 
-export type ReviseCode = "not_supported" | "ai_unavailable" | "bad_answer" | "too_many";
+export type ReviseCode = "not_supported" | "ai_unavailable" | "bad_answer" | "too_many" | "busy";
 
 /** Что станет новой карточкой. Поля, которых нет, берутся из прежней карточки. */
 export type RevisionPlan = {

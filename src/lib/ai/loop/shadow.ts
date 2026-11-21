@@ -137,6 +137,6 @@ export async function shadowItems(limit = 50): Promise<ShadowItem[]> {
 export const FN_TITLE: Record<string, string> = {
   "ads.pause": "Остановить рекламу", "ads.budget": "Изменить бюджет рекламы", "ads.negative": "Добавить минус-слово", "ads.keyword": "Изменить ключевое слово",
   "ads.card": "Совет по рекламе", "reply.draft": "Ответ клиенту", "reply.faq": "Ответ на частый вопрос", "lead.next_action": "Следующий шаг по заявке",
-  "lead.task": "Задача команде по заявке", "content.plan": "Контент-план", "content.slot": "Пост в плане", "post.publish": "Опубликовать пост",
+  "lead.task": "Задача команде по заявке", "content.plan": "Контент-план", "content.slot": "Пост в плане", "post.publish": "Опубликовать пост", "video.publish": "Опубликовать ролик",
   "post.carousel": "Собрать пост", "marketing.idea": "Идея по рекламе", "lab.hypothesis": "Что попробовать", "quote.send": "Отправить КП", "brief.daily": "Утренняя сводка",
 };

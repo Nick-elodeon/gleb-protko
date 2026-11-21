@@ -150,5 +150,10 @@ export type VideoOptions = {
   endCard: boolean;
   musicAssetId?: string | null;
   coverTitle?: string;
+  /**
+   * Монтаж ИИ из видео в боте (`video-editor/auto.ts`): какие куски исходника оставить и куда смотреть при кадрировании 9:16.
+   * Считается ПО ИСХОДНИКУ поста; когда у поста появляется готовый экспорт из редактора, поле снимается (`pushExportToPost`).
+   */
+  cut?: { segments: { start: number; end: number }[]; focusX: number; fit: "cover" | "blur" };
 };
 

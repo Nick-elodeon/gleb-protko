@@ -8,14 +8,16 @@ import { aiStatus } from "@/lib/ai";
 import { getBrand } from "@/lib/posts";
 import { getProject, getVersion, projectDefaults, stylePackFor } from "@/lib/video-editor/service";
 import { HttpError } from "@/lib/auth";
+import { materialOfAsset } from "@/lib/pool/gate";
 import { EditorLoader } from "./editor-loader";
 
 export const dynamic = "force-dynamic";
 
-export default async function VideoProjectPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function VideoProjectPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ source?: string }> }) {
   const s = await guardNav("content");
   if ((await loadFeatureFlags())["content.video"] !== true) notFound();
   const { id } = await params;
+  const { source } = await searchParams;
   let project, doc;
   try {
     project = await getProject(s, id);
@@ -23,6 +25,12 @@ export default async function VideoProjectPage({ params }: { params: Promise<{ i
   } catch (e) {
     if (e instanceof HttpError && e.status === 404) notFound();
     throw e;
+  }
+  // `?source=<файл>`: ролик из видео в боте. Только видео из материалов этого бизнеса, к которым у человека есть доступ.
+  let sourceUrl: string | null = null;
+  if (source && /^[0-9a-f-]{36}$/i.test(source)) {
+    const m = await materialOfAsset(source);
+    if (m && m.kind === "video" && m.business === project.business && can(s, "pool.read", { type: "material", business: m.business })) sourceUrl = `/api/pool/${source}/original`;
   }
   const st = await aiStatus();
   const brand = await getBrand(project.business);
@@ -41,6 +49,7 @@ export default async function VideoProjectPage({ params }: { params: Promise<{ i
           archived: project.status === "archived",
         }}
         doc={doc}
+        sourceUrl={sourceUrl}
         canWrite={can(s, "content.write", { business: project.business }) && project.status !== "archived"}
         ai={{ transcription: Boolean(st.gemini?.connected), planner: Boolean(st.ready) }}
         brandStyle={{ style: defaults.style, frame: defaults.frame, label: pack.label }}

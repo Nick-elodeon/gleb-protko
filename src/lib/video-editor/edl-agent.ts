@@ -39,6 +39,16 @@ export const VIDEO_EDL_RULES = [
   "zooms — 0–4 мягких наезда (1.02–1.05) на важных фразах. music — громкость и приглушение под речь по facts.brand.music. cover — секунда самого выразительного кадра без людей в движении и короткий заголовок обложки (до 5 слов). notes — 1–2 предложения, что и почему сделано.",
 ].join("\n");
 
+async function loadSheets(ids: string[]): Promise<Buffer[]> {
+  if (!ids.length) return [];
+  const { getObject } = await import("@/lib/storage");
+  const { db, schema } = await import("@/lib/db");
+  const { inArray } = await import("drizzle-orm");
+  const rows = await db().select({ id: schema.assets.id, key: schema.assets.storageKey }).from(schema.assets).where(inArray(schema.assets.id, ids));
+  const byId = new Map(rows.map((r) => [r.id, r.key]));
+  return Promise.all(ids.map((id) => getObject(byId.get(id)!)));
+}
+
 export const videoEdlAgent = defineAgent({
   key: "video_edl",
   title: "ИИ-монтаж ролика",
@@ -48,7 +58,7 @@ export const videoEdlAgent = defineAgent({
   input: VideoEdlInput,
   output: EdlSchema,
   instructions: VIDEO_EDL_RULES,
-  context: (_entity, input) => ({
+  context: async (_entity, input) => ({
     facts: {
       duration: input.duration, language: input.language, format: input.format, clip: input.clip, cuts: input.cuts, brand: input.brand,
       frames: input.sheets.map((times, i) => ({ image: i + 1, cellsLeftToRightTopToBottom: times })),
@@ -58,7 +68,10 @@ export const videoEdlAgent = defineAgent({
       { source: "video:transcript", text: JSON.stringify(input.lines.map((l) => ({ from: +l.start.toFixed(2), to: +l.end.toFixed(2), text: l.text }))) },
       ...(input.goal.trim() ? [{ source: "video:goal", text: input.goal }] : []),
     ],
-    imageAssetIds: input.sheetAssetIds,
+    // Листы кадров идут как встроенные картинки, каждая названа своим материалом: шлюз сам спросит гейт пула (`aiMayShowAsset`).
+    // Рабочие листы — личные файлы (C2), поэтому как ссылки на публичные C0/C1 они не прошли бы никогда.
+    images: await loadSheets(input.sheetAssetIds),
+    imageIdsOfInline: input.sheetAssetIds,
     classes: ["C1"],
   }),
   validate: (out, ctx) => {

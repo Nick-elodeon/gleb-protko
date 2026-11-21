@@ -12,6 +12,8 @@ export type EditorProps = {
   /** transcription: a Gemini key is connected; planner: a Claude key is ready. Without them the manual path is shown. */
   ai: { transcription: boolean; planner: boolean };
   brand: { voice: string; rules: string[] };
+  /** Адрес исходного видео в материалах панели (ролик собран из видео в боте): редактор берёт файл оттуда, если в браузере его нет. */
+  sourceUrl?: string | null;
   /** The brand style pack for video: montage style + output frame («Стиль бренда» resets the project to it). */
   brandStyle: { style: MontageStyle; frame: FrameSettings; label: string };
 };

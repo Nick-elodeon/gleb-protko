@@ -183,7 +183,7 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean } 
     const endCard = vo.endCard
       ? (await renderFrame({ templateId: "reel_endcard", fields: endFrame?.fields ?? { title: brand.name, cta: brand.ctas[post.language] }, brand, logo, lang: post.language })).jpeg
       : null;
-    const res = await processReel(raw, { removeSilence: vo.removeSilence, maxDurationSec: vo.maxDurationSec, endCardJpeg: endCard, loudnessLufs: stylePackOf(post.business, brand).video.loudnessLufs });
+    const res = await processReel(raw, { removeSilence: vo.removeSilence, maxDurationSec: vo.maxDurationSec, endCardJpeg: endCard, loudnessLufs: stylePackOf(post.business, brand).video.loudnessLufs, ...(vo.cut ? { cut: vo.cut } : {}) });
     const out = await saveRendered(res.mp4, "video/mp4", "mp4", 1080, 1920, res.duration);
     outputs.push(out.id);
     const coverFrame = post.frames.find((f) => f.template === "reel_cover");

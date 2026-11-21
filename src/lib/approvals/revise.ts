@@ -49,6 +49,11 @@ export async function reviseApproval(session: Pick<Session, "userId">, approvalI
   if (!a) throw new NotFound(tl("decisions.revise.kartochkaNeNaydena"));
   if (a.status !== "pending") throw new UserError(tl("decisions.revise.kartochkaUzheNeZhdet"), 409);
   await assertMayHandle(a, session.userId, { now });
+  // Ролик из видео в боте: комментарий переделывает монтаж (версия 2), а не подпись (`video-editor/auto.ts`)
+  if (a.kind === "post.publish" && (a.preview as { origin?: unknown } | null)?.origin === "video") {
+    const { reviseMontage } = await import("@/lib/video-editor/auto");
+    return reviseMontage(session, a, comment, now);
+  }
   const handler = handlerFor(a);
   if (!handler) return { ok: false, code: "not_supported", message: noReviseReason(a) };
   const prev = (a.preview as { revision?: { n?: number } }).revision;

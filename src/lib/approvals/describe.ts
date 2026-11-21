@@ -64,6 +64,26 @@ export async function describePost(postId: string): Promise<Described | null> {
   const bad = checks.some((c) => !c.ok);
   const manual = targets.length > 0 && targets.every((t) => t.manual);
   const name = postName(p);
+  if (p.origin === "video") {
+    // «Опубликовать ролик?» (видео из бота, `video-editor/auto.ts`): честная метка Instagram этого бизнеса, как смонтировано, «Другой монтаж»
+    const { videoCardInfo, videoEditorHref } = await import("@/lib/video-editor/auto-card");
+    const { cardTexts } = await import("@/lib/video-editor/auto-texts");
+    const v = await videoCardInfo(postId).catch(() => null);
+    const handle = targets.find((x) => !x.manual)?.handle ?? null;
+    const ig = { connected: targets.length > 0 && !manual, handle };
+    const [vp] = v?.projectId ? await db().select({ title: schema.videoProjects.title }).from(schema.videoProjects).where(eq(schema.videoProjects.id, v.projectId)) : [];
+    const vname = caption ? name : short(vp?.title ?? name, 40);
+    const x = cardTexts({ name: vname, manual, ig, how: v?.how ?? "rules", seconds: v?.seconds ?? 0 });
+    return {
+      title: x.title, summary: x.summary,
+      preview: {
+        text: caption, name: vname, manual, origin: "video", videoName: vname, how: v?.how ?? "rules", ig, igLabel: x.ig,
+        ...(v?.projectId ? { videoHref: videoEditorHref(v.projectId, v.assetId) } : {}),
+        rows: [["Формат", p.format], ["Язык", p.language.toUpperCase()], ...(where.length ? [["Куда", where.join(", ")]] : [])], imageKey,
+      },
+      checks, risk: bad ? "medium" : "low", amountCents: null, business: p.business, reversible: false, entityVersion: postFingerprint(p),
+    };
+  }
   return {
     title: manual ? `Опубликуйте сами: «${name}» (пакет готов)` : `Опубликовать «${name}» в Instagram`,
     summary: `Пост (${p.format}, ${LANG[p.language as keyof typeof LANG] ?? p.language}) уйдёт: ${where.join("; ") || "в Instagram"}. Время: слот сетки или «сейчас». Facebook и Threads можно добавить в списке каналов.`,

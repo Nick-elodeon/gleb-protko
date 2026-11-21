@@ -3,6 +3,8 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { initLocale } from "@/i18n/server";
 import { I18nProvider } from "@/i18n/provider";
+import { getSetting } from "@/lib/settings";
+import { normalizePalette, paletteCss } from "@/lib/brand-palette";
 
 const onest = localFont({
   src: [
@@ -20,8 +22,12 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const locale = await initLocale();
+  // Цвета брендов (Q1): «Как сейчас» не добавляет ничего. Без базы (сборка, ошибка) — тоже «как сейчас».
+  const palette = normalizePalette(await getSetting("brand.palette").catch(() => "current"));
+  const css = paletteCss(palette);
   return (
-    <html lang={locale} className={onest.variable}>
+    <html lang={locale} className={onest.variable} {...(css ? { "data-palette": palette } : {})}>
+      {css && <head><style dangerouslySetInnerHTML={{ __html: css }} /></head>}
       <body className="font-sans antialiased"><I18nProvider locale={locale}>{children}</I18nProvider></body>
     </html>
   );

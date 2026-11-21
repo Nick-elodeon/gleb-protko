@@ -237,7 +237,7 @@ export async function markFailed(proposalId: string, error: string, now = new Da
 }
 
 /** Через сколько дней смотреть результат по умолчанию (по первой части fn). */
-export const DEFAULT_HORIZON: Record<string, number> = { ads: 7, post: 7, content: 7, reply: 1, lead: 3, quote: 7, lab: 14, brief: 1 };
+export const DEFAULT_HORIZON: Record<string, number> = { ads: 7, post: 7, video: 7, content: 7, reply: 1, lead: 3, quote: 7, lab: 14, brief: 1 };
 
 /**
  * Окно отмены уровня 4: «Отменить» до `undo_until`. Возвращает false, если окно прошло или уже отменено.

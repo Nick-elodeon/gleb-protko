@@ -199,7 +199,9 @@ export async function linkablePosts(s: Session, business: Business) {
 async function pushExportToPost(postId: string, assetId: string, userId: string) {
   const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));
   if (!post || isLocked(post.status)) return;
-  const vo = { removeSilence: false, maxDurationSec: 90, captions: false, endCard: false, ...(post.videoOptions ?? {}) };
+  const { cut: _autoCut, ...rest } = (post.videoOptions ?? {}) as Partial<NonNullable<typeof post.videoOptions>>;
+  void _autoCut; // the cut of the AI montage is in SOURCE time: the finished export from the editor is already cut
+  const vo = { removeSilence: false, maxDurationSec: 90, captions: false, endCard: false, ...rest };
   await db().update(schema.posts).set({ sourceAssetIds: [assetId], videoOptions: { ...vo, removeSilence: false, captions: false }, status: "draft", error: null, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
   await logEvent(postId, "video_attached", "Смонтированное видео прикреплено к посту", userId);
   await enqueue(Q.renderPost, { postId });

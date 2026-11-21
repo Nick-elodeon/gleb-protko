@@ -77,6 +77,13 @@ export function keepSegments(silences: Segment[], duration: number, pad = 0.15, 
   return merged.length ? merged : [{ start: 0, end: duration }];
 }
 
+/** Куски внутри ролика, по порядку, без нулевой длины (чужой EDL не должен ронять ffmpeg). Пусто → весь ролик. */
+export function clampSegments(segs: Segment[], duration: number): Segment[] {
+  const out = segs.map((s) => ({ start: Math.max(0, Math.min(duration, s.start)), end: Math.max(0, Math.min(duration, s.end)) }))
+    .filter((s) => s.end - s.start >= 0.2).sort((a, b) => a.start - b.start);
+  return out.length ? out : [{ start: 0, end: duration }];
+}
+
 export function capSegments(segs: Segment[], maxDuration: number): Segment[] {
   const out: Segment[] = [];
   let total = 0;
@@ -96,6 +103,11 @@ export type ReelOptions = {
   endCardSec?: number;
   /** Integrated loudness target, LUFS (the brand style pack; Instagram norm -14). */
   loudnessLufs?: number;
+  /**
+   * Готовый монтаж (EDL ИИ-редактора): оставить ровно эти куски исходника, без поиска тишины. `focusX` 0..1 — где в кадре главный объект
+   * при обрезке до 9:16; `fit` — «cover» (обрезать) или «blur» (поля с размытием).
+   */
+  cut?: { segments: Segment[]; focusX?: number; fit?: "cover" | "blur" };
 };
 
 export type ReelResult = { mp4: Buffer; duration: number; segments: Segment[]; cover: Buffer };
@@ -111,15 +123,18 @@ export async function processReel(input: Buffer, opts: ReelOptions): Promise<Ree
     if (info.duration < 1) throw new Error("Видео слишком короткое");
 
     let segs: Segment[] = [{ start: 0, end: info.duration }];
-    if (opts.removeSilence && info.hasAudio) segs = keepSegments(await detectSilences(src), info.duration);
+    if (opts.cut) segs = clampSegments(opts.cut.segments, info.duration);
+    else if (opts.removeSilence && info.hasAudio) segs = keepSegments(await detectSilences(src), info.duration);
     const endSec = opts.endCardJpeg ? (opts.endCardSec ?? 2) : 0;
     segs = capSegments(segs, Math.max(3, opts.maxDurationSec - endSec));
 
     // 1) cut + fit to 9:16 (+ silent track if the source has no audio)
     const landscape = info.width / info.height > 0.62;
-    const fit = landscape
+    const blur = opts.cut?.fit ? opts.cut.fit === "blur" : true;
+    const fx = Math.min(1, Math.max(0, opts.cut?.focusX ?? 0.5));
+    const fit = landscape && blur
       ? `split[a][b];[a]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=30:3,eq=brightness=-0.08[bg];[b]scale=${W}:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2`
-      : `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`;
+      : `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}:(iw-${W})*${fx.toFixed(3)}:(ih-${H})/2`;
     const parts: string[] = [];
     const vIn: string[] = [];
     segs.forEach((s, i) => {

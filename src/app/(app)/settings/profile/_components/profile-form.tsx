@@ -115,7 +115,7 @@ export function ProfileForm({ me }: { me: { name: string; locale: string; notify
           <label className="block"><span className="label">Имя</span><input required maxLength={80} className="input w-full" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
           <label className="block"><span className="label">Язык интерфейса</span>
             <select className="input w-full" value={f.locale} onChange={(e) => setF({ ...f, locale: e.target.value })}>{LANGS.map((l) => <option key={l.v} value={l.v}>{l.l}</option>)}</select>
-            <span className="mt-1 block text-xs text-muted">Панель пока на русском; язык используется для писем и бота.</span></label>
+            <span className="mt-1 block text-xs text-muted">Latviešu: главные экраны, бот и письма. Редкие разделы пока на русском.</span></label>
         </div>
       </section>
       <button className="btn-primary min-h-[48px] w-full sm:w-auto" disabled={busy}>{busy ? "…" : "Сохранить"}</button>

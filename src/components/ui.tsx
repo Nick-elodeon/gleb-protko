@@ -171,8 +171,14 @@ export function ChannelIcon({ channel, className = "h-4 w-4" }: { channel: strin
   return <Icon name={CH_ICON[channel] ?? "chat"} className={className} />;
 }
 
+/** Инициалы: только буквы и цифры, пояснение в скобках не считается («Анна (админ Polar)» → «А», не «А(»). */
+export function avatarInitials(name: string): string {
+  const words = name.replace(/\([^)]*\)?/g, " ").split(/\s+/).map((w) => w.match(/[\p{L}\p{N}]/u)?.[0]).filter((c): c is string => !!c);
+  return words.slice(0, 2).join("").toUpperCase() || "?";
+}
+
 export function Avatar({ name, size = 36, biz }: { name: string; size?: number; biz?: Biz | null }) {
-  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "?";
+  const initials = avatarInitials(name);
   return (
     <span className={clsx("relative inline-flex shrink-0 items-center justify-center rounded-full bg-stone-3 font-semibold text-ink-2")}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }} aria-hidden>

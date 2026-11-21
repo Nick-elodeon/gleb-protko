@@ -4,6 +4,7 @@ import { route, json, parseBody } from "@/lib/http";
 import { once } from "@/lib/crm/claims";
 import { MANUAL_CHANNELS, recordInteraction } from "@/lib/crm/manual";
 import { parseRigaLocal } from "@/lib/time";
+import { assertContactBiz } from "@/lib/auth/biz-guard";
 
 const Contact = z.object({
   name: z.string().trim().min(1).max(120), phone: z.string().max(30).optional(), email: z.string().email().max(120).optional().or(z.literal("")),
@@ -28,6 +29,7 @@ const Body = z.object({
 export const POST = route(async (req: Request) => {
   const s = await requireSession("editor");
   const b = await parseBody(req, Body);
+  await assertContactBiz(s, b.contactId, b.business);
   const r = await once(b.clientKey ? `inbox:${b.clientKey}` : null, async () => {
     const res = await recordInteraction({
       business: b.business, contactId: b.contactId,

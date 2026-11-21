@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireSession } from "@/lib/auth";
 import { route, json, parseBody } from "@/lib/http";
 import { handoffToExecutor } from "@/lib/crm/handoff";
+import { assertApprovalId, assertBiz } from "@/lib/auth/biz-guard";
 
 const Body = z.object({
   approvalId: z.string().uuid().optional(),
@@ -20,6 +21,8 @@ const Body = z.object({
 export const POST = route(async (req: Request) => {
   const s = await requireSession("manager");
   const b = await parseBody(req, Body);
+  assertBiz(s, b.business);
+  await assertApprovalId(s, b.approvalId);
   const r = await handoffToExecutor(s, { approvalId: b.approvalId, title: b.title, instruction: b.instruction, href: b.href, business: b.business ?? null, key: b.key });
   return json({ ok: true, ...r, message: r.already ? `Уже передано: ${r.executorName}, задача T-${r.taskNumber}` : `Передано: ${r.executorName}, задача T-${r.taskNumber}` });
 });

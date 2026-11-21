@@ -73,6 +73,7 @@ const panelButton = (L: ReturnType<typeof localeOf>, path: string) => row(urlBut
 function panelWhy(L: ReturnType<typeof localeOf>, r: Extract<ChatRoute, { mode: "panel" }>, a: ApprovalView, limitCents: number): string {
   if (r.reason === "over_limit") return tr(L, "money.over", { amount: eur(a.amountCents ?? 0), limit: eur(limitCents) });
   if (r.reason === "no_amount") return tr(L, "money.noamount");
+  if (r.reason === "ads_spend") return tr(L, "money.adsPanel");
   return tr(L, "money.panel");
 }
 

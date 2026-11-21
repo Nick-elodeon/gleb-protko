@@ -1,4 +1,8 @@
 {
+  "common.access.bizDeny": "Šis ieraksts attiecas uz uzņēmumu, kas jums nav pieejams.",
+  "common.access.bookingsDeny": "Polar pieraksti jums nav pieejami.",
+  "common.access.notYourOrder": "Šis nav jūsu pasūtījums.",
+  "common.access.ordersDeny": "HomeStory pasūtījumi jums nav pieejami.",
   "common.common.adres": "Adrese",
   "common.common.aktivnost": "Aktivitāte",
   "common.common.avtopilot": "Autopilots",

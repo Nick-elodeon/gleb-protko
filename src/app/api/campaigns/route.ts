@@ -6,6 +6,7 @@ import { segmentContacts } from "@/lib/crm/service";
 import { channelConfigured } from "@/lib/crm/channels";
 import { once } from "@/lib/crm/claims";
 import { SegmentSchema } from "@/lib/crm/schemas";
+import { assertBiz } from "@/lib/auth/biz-guard";
 
 const Body = z.object({
   business: z.enum(["polar", "homestory"]), name: z.string().trim().min(1, "Введите название рассылки").max(120), channel: z.enum(["whatsapp", "email", "telegram", "sms"]),
@@ -19,6 +20,7 @@ const Body = z.object({
 export const POST = route(async (req: Request) => {
   const s = await requireSession("editor");
   const { clientKey, ...b } = await parseBody(req, Body);
+  assertBiz(s, b.business);
   if (b.scheduledAt && s.role !== "owner") throw new HttpError(403, "Планировать отправку может только владелец");
   const audience = await segmentContacts(b.business, b.segment, b.channel);
   const ready = channelConfigured(b.business, b.channel);

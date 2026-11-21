@@ -7,6 +7,7 @@ import { centsToDecimal } from "@/lib/money";
 import { moneyCents } from "@/lib/homestory-schemas";
 
 import { ItemBody } from "@/lib/price-item-schema";
+import { assertBiz } from "@/lib/auth/biz-guard";
 
 /** Каталог HomeStory (автодополнение в КП). Позиции не удаляются: только архив (active=false). */
 export const GET = route(async (req: Request) => {
@@ -17,7 +18,7 @@ export const GET = route(async (req: Request) => {
 });
 
 export const POST = route(async (req: Request) => {
-  await requireSession("editor");
+  assertBiz(await requireSession("editor"), "homestory");
   const b = ItemBody.parse(await req.json().catch(() => { throw new HttpError(400, "Пустой или повреждённый запрос"); }));
   const [item] = await db().insert(schema.priceItems).values({ business: "homestory", group: b.group, name: b.name, unit: b.unit, price: centsToDecimal(b.price), active: b.active, sort: b.sort }).returning();
   return json({ item }, 201);

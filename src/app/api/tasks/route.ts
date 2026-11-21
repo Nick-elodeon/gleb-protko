@@ -13,6 +13,7 @@ import { NotFound } from "@/lib/crm/errors";
 import { loadTarget } from "@/lib/activity/comments";
 import { resolveQuick } from "@/app/api/quickadd/parse/resolve";
 import { taskScope } from "./_lib";
+import { assertLinks } from "@/lib/auth/biz-guard";
 
 const BIZ = z.enum(["polar", "homestory"]);
 const When = z.string().datetime({ offset: true });
@@ -78,6 +79,7 @@ export const POST = route(async (req: Request) => {
       if (!c) throw new NotFound("Комментарий не найден: возможно, его удалили.");
       await loadTarget(s, c);
     }
+    await assertLinks(s, { business: input.business, contactId: input.contactId, dealId: input.dealId, orderId: input.orderId });
     if (input.business) assertCan(s, "entity.write", { type: "task", business: input.business, ownerIds: { createdBy: s.userId } });
     const task = await withTx(async (tx) => {
       if (sourceCommentId) return createTaskFromComment(tx, sourceCommentId, actor, input);

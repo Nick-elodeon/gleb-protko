@@ -10,6 +10,7 @@ import { withTx, userActor } from "@/lib/mutate";
 import { ymd } from "@/lib/time";
 import { kickEngine } from "@/lib/engine/kick";
 import { engineOwns } from "@/lib/engine/flags";
+import { assertOrder } from "@/lib/auth/biz-guard";
 
 const Body = z.object({ orderId: z.string().uuid(), text: z.string().trim().max(2000).optional() });
 
@@ -19,6 +20,7 @@ export const POST = route(async (req: Request) => {
   const b = Body.parse(await req.json().catch(() => { throw new HttpError(400, "Пустой или повреждённый запрос"); }));
   const [o] = await db().select().from(schema.orders).where(eq(schema.orders.id, b.orderId));
   if (!o) throw new HttpError(404, "Заказ не найден: возможно, его удалили. Обновите страницу.");
+  assertOrder(s, o);
   const debt = toCents(o.total) - toCents(o.paid);
   if (debt <= 0) throw new HttpError(409, "По заказу нет долга: он уже оплачен полностью.");
   const refKey = debtReminderRefKey(o.id);

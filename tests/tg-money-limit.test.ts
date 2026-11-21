@@ -30,11 +30,12 @@ describe("chatRoute (чистые правила)", () => {
   });
   it("деньги без суммы: панель (не угадываем)", () => {
     expect(chatRoute({ ...base, kind: "quote.send", amountCents: null })).toEqual({ mode: "panel", reason: "no_amount" });
-    expect(chatRoute({ ...base, kind: "ads.budget", amountCents: null })).toEqual({ mode: "panel", reason: "no_amount" });
+    expect(chatRoute({ ...base, kind: "ads.budget", amountCents: null })).toEqual({ mode: "panel", reason: "ads_spend" });
   });
-  it("бюджет рекламы с суммой в лимите — деньги; пауза рекламы — обычная карточка", () => {
-    expect(chatRoute({ ...base, kind: "ads.budget", amountCents: 20000 }).mode).toBe("money");
-    expect(chatRoute({ ...base, kind: "ads.resume", amountCents: 20000 }).mode).toBe("money");
+  it("бюджет и возобновление рекламы — только панель при любой сумме (сервис не примет «Да» из Telegram); пауза — обычная карточка", () => {
+    expect(chatRoute({ ...base, kind: "ads.budget", amountCents: 20000 })).toEqual({ mode: "panel", reason: "ads_spend" });
+    expect(chatRoute({ ...base, kind: "ads.resume", amountCents: 20000 })).toEqual({ mode: "panel", reason: "ads_spend" });
+    expect(chatRoute({ ...base, kind: "ads.budget", amountCents: 100 })).toEqual({ mode: "panel", reason: "ads_spend" });
     expect(chatRoute({ ...base, kind: "ads.pause", amountCents: null, telegramButtons: true }).mode).toBe("plain");
   });
   it("текст клиенту, высокий риск и ручной шаг — всегда панель, даже с малой суммой", () => {

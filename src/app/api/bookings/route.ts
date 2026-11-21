@@ -5,6 +5,7 @@ import { createManualBooking, BookingError } from "@/lib/crm/bookings";
 import { parseRigaLocal } from "@/lib/time";
 import { HttpError } from "@/lib/auth";
 import { assertBookings } from "@/lib/auth/biz-guard";
+import { assertContactBiz, assertPassId } from "@/lib/auth/biz-guard";
 
 const Body = z.object({
   clientId: z.string().uuid().optional(),
@@ -30,6 +31,8 @@ export const POST = route(async (req: Request) => {
   let raw: unknown;
   try { raw = await req.json(); } catch { throw new HttpError(400, "Пустой или повреждённый запрос"); }
   const b = Body.parse(raw);
+  await assertContactBiz(s, b.contactId);
+  if (b.passId) await assertPassId(s, b.passId);
   let startsAt: Date;
   try { startsAt = parseRigaLocal(b.startsAt); } catch { throw new HttpError(400, "Неверная дата начала: укажите дату и время, например 20.11.2026 14:00"); }
   try {

@@ -51,6 +51,7 @@
   "bot.journal.title": "Ko izdarīja MI",
   "bot.journal.undo.late": "Par vēlu: atcelšanas logs ir aizvērts",
   "bot.journal.undo.ok": "Atcelts: nekas netika nosūtīts",
+  "bot.money.adsPanel": "Reklāmas tēriņus apstiprina tikai panelī.",
   "bot.money.confirm": "Apstiprināt: {title} par {amount}?",
   "bot.money.guard": "Naudu bez PIN neapstiprinām. Nospiediet «Jā» un ievadiet PIN.",
   "bot.money.noamount": "Summa nav norādīta: apstipriniet panelī.",

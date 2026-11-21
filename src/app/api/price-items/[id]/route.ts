@@ -5,9 +5,10 @@ import { route, json } from "@/lib/http";
 import { db, schema } from "@/lib/db";
 import { centsToDecimal } from "@/lib/money";
 import { ItemBody } from "@/lib/price-item-schema";
+import { assertBiz } from "@/lib/auth/biz-guard";
 
 export const PATCH = route(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  await requireSession("editor");
+  assertBiz(await requireSession("editor"), "homestory");
   const { id } = await params;
   if (!z.string().uuid().safeParse(id).success) throw new HttpError(404, "Позиция не найдена");
   const b = ItemBody.partial().parse(await req.json().catch(() => { throw new HttpError(400, "Пустой или повреждённый запрос"); }));

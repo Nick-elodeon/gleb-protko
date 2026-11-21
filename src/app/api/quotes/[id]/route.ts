@@ -5,6 +5,7 @@ import { gateQuoteSend } from "@/lib/approvals";
 import { acceptQuote, appUrlIsLocal, computeTotals, declineQuote, getQuote, newVersion, sendQuote, updateDraft } from "@/lib/quote";
 import { issueQuoteLink, revokeQuoteLinks } from "@/lib/quote-public";
 import { userActor } from "@/lib/mutate";
+import { assertQuoteId } from "@/lib/auth/biz-guard";
 
 const UUID = z.string().uuid();
 const Line = z.object({ title: z.string().max(200), qty: z.number().min(0).max(100000), unit: z.string().max(20), price: z.number().min(0).max(10_000_000) });
@@ -26,16 +27,20 @@ const view = async (q: Awaited<ReturnType<typeof getQuote>>, url: string | null 
 
 /** Автосохранение черновика. Отправленное КП заморожено (409). */
 export const PATCH = route(async (req: Request, ctx: Ctx) => {
-  await requireSession("editor");
+  const s = await requireSession("editor");
+  const id = await idOf(ctx);
+  await assertQuoteId(s, id);
   const b = Draft.parse(await req.json().catch(() => { throw new HttpError(400, "Пустой или повреждённый запрос"); }));
-  return json(await view(await updateDraft(await idOf(ctx), b)));
+  return json(await view(await updateDraft(id, b)));
 });
 
 export const GET = route(async (_req: Request, ctx: Ctx) => {
   const s = await requireSession("viewer");
   // A quote is prices: not for staff (D-42).
   if (s.role === "staff") throw new HttpError(403, "КП вам недоступно.");
-  return json(await view(await getQuote(await idOf(ctx))));
+  const id = await idOf(ctx);
+  await assertQuoteId(s, id);
+  return json(await view(await getQuote(id)));
 });
 
 const Action = z.object({ action: z.enum(["send", "accept", "decline", "new_version", "revoke", "reissue"]) });
@@ -44,6 +49,7 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
   const s = await requireSession("editor");
   const { action } = Action.parse(await req.json().catch(() => { throw new HttpError(400, "Пустой или повреждённый запрос"); }));
   const id = await idOf(ctx);
+  await assertQuoteId(s, id);
   const actor = { id: s.userId, name: s.name };
   switch (action) {
     case "send": {

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireSession, HttpError } from "@/lib/auth";
 import { route, json } from "@/lib/http";
 import { listPasses, sellPass, PassError } from "@/lib/crm/passes";
+import { assertBiz, assertContactBiz, assertPassId } from "@/lib/auth/biz-guard";
 
 export const GET = route(async (req: Request) => {
   const s = await requireSession("viewer");
@@ -29,6 +30,9 @@ export const POST = route(async (req: Request) => {
   let raw: unknown;
   try { raw = await req.json(); } catch { throw new HttpError(400, "Пустой или повреждённый запрос"); }
   const b = Body.parse(raw);
+  assertBiz(s, "polar");
+  await assertContactBiz(s, b.contactId);
+  if (b.id) await assertPassId(s, b.id);
   try {
     const r = await sellPass({ ...b, actor: { id: s.userId, name: s.name } });
     return json({ pass: r.pass, duplicate: r.duplicate });

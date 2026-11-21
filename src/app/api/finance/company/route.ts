@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireSession, HttpError } from "@/lib/auth";
 import { route, json } from "@/lib/http";
 import { getSetting, setSetting } from "@/lib/settings";
+import { assertBiz } from "@/lib/auth/biz-guard";
 
 const txt = (n: number) => z.string().trim().max(n);
 const Texts = z.object({ greeting: txt(500), terms: txt(4000) });
@@ -32,6 +33,7 @@ export const GET = route(async () => {
 export const PUT = route(async (req: Request) => {
   const s = await requireSession("editor");
   const b = Body.parse(await req.json().catch(() => { throw new HttpError(400, "Пустой или повреждённый запрос"); }));
+  assertBiz(s, "homestory");
   const keys = Object.keys(b).filter((k) => (b as Record<string, unknown>)[k] !== undefined);
   if (!keys.length) throw new HttpError(422, "Нечего сохранять");
   if (s.role !== "owner" && keys.some((k) => !EDITOR_KEYS.has(k))) throw new HttpError(403, "Реквизиты, налоги и условия КП может менять только владелец");

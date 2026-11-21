@@ -11,6 +11,7 @@ import { db, schema } from "@/lib/db";
 import { enqueue, Q } from "@/lib/queue";
 import { approvePost, rejectPost, getPost, logEvent, sendPreview, isLocked } from "@/lib/posts";
 import { env } from "@/lib/env";
+import { assertBiz } from "@/lib/auth/biz-guard";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -29,6 +30,7 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
   const body = Patch.parse(await req.json());
   const post = await getPost(id);
+  assertBiz(s, post.business);
   const needsRender = Boolean(body.frames || body.videoOptions);
   if (["publishing", "published"].includes(post.status)) throw new HttpError(409, "Пост уже публикуется или опубликован");
   if (needsRender && isLocked(post.status)) throw new HttpError(409, "Пост запланирован — сначала отклони публикацию, потом правь кадры");
@@ -140,9 +142,10 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
 });
 
 export const DELETE = route(async (_req: Request, { params }: Ctx) => {
-  await requireSession("editor");
+  const s = await requireSession("editor");
   const { id } = await params;
   const post = await getPost(id);
+  assertBiz(s, post.business);
   if (["publishing", "published", "scheduled"].includes(post.status)) throw new HttpError(409, "Сначала отмени публикацию");
   await db().delete(schema.posts).where(eq(schema.posts.id, id));
   return json({ ok: true });

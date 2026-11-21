@@ -51,6 +51,7 @@
   "bot.journal.title": "Что сделал ИИ",
   "bot.journal.undo.late": "Уже поздно: окно отмены закрылось",
   "bot.journal.undo.ok": "Отменено: ничего не ушло",
+  "bot.money.adsPanel": "Расход рекламы подтверждается только в панели.",
   "bot.money.confirm": "Подтвердить: {title} на {amount}?",
   "bot.money.guard": "Деньги без PIN не подтверждаем. Нажмите «Да» и введите PIN.",
   "bot.money.noamount": "Сумма не указана: подтвердите в панели.",

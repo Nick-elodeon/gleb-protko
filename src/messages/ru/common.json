@@ -1,4 +1,8 @@
 {
+  "common.access.bizDeny": "Эта запись относится к предприятию, которое вам недоступно.",
+  "common.access.bookingsDeny": "Записи Polar вам недоступны.",
+  "common.access.notYourOrder": "Это не ваш заказ.",
+  "common.access.ordersDeny": "Заказы HomeStory вам недоступны.",
   "common.common.adres": "Адрес",
   "common.common.aktivnost": "Активность",
   "common.common.avtopilot": "Автопилот",

@@ -4,6 +4,7 @@ import { requireSession, HttpError } from "@/lib/auth";
 import { route, json } from "@/lib/http";
 import { can } from "@/lib/auth/can";
 import { setBinding, getBinding, clearBinding, bindingsOf } from "@/lib/metrics/index";
+import { assertEntityBiz } from "@/lib/auth/biz-guard";
 
 const Body = z.object({
   entityType: z.enum(["post", "campaign", "deal"]),
@@ -18,6 +19,7 @@ export const POST = route(async (req: Request) => {
   const s = await requireSession("editor");
   const b = Body.parse(await req.json());
   if (!can(s, "entity.write", { type: b.entityType === "post" ? "post" : b.entityType })) throw new HttpError(403, "Нет прав на этот объект.");
+  await assertEntityBiz(s, b.entityType, b.entityId);
   return json({ binding: await setBinding({ ...b, actorId: s.userId }) });
 });
 
@@ -35,6 +37,7 @@ export const DELETE = route(async (req: Request) => {
   const s = await requireSession("editor");
   const b = Body.pick({ entityType: true, entityId: true }).parse(await req.json());
   if (!can(s, "entity.write", { type: b.entityType })) throw new HttpError(403, "Нет прав на этот объект.");
+  await assertEntityBiz(s, b.entityType, b.entityId);
   await clearBinding(b.entityType, b.entityId);
   return json({ ok: true });
 });

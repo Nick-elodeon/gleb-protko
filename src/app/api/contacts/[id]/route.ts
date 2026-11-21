@@ -9,6 +9,7 @@ import { assertAnyBiz } from "@/lib/auth/biz-guard";
 import { withTx, userActor } from "@/lib/mutate";
 import { grantConsent, revokeConsent } from "@/lib/consent/service";
 import { MARKETING_PURPOSE } from "@/lib/consent/purposes";
+import { assertBiz } from "@/lib/auth/biz-guard";
 
 const Body = z.object({
   name: z.string().trim().min(1).max(120).optional(), phone: z.string().max(30).nullable().optional(), email: z.string().email().max(120).nullable().optional().or(z.literal("")),
@@ -29,6 +30,8 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   if (!cur) throw new NotFound("Клиент не найден: возможно, его уже удалили.");
   if (s.role === "staff") throw new UserError("Клиентская база вам недоступна.", 403);
   assertAnyBiz(s, cur.businesses);
+  // Добавить или убрать предприятие клиента можно только своё.
+  if (b.businesses) for (const x of new Set([...b.businesses, ...cur.businesses])) if (b.businesses.includes(x) !== cur.businesses.includes(x)) assertBiz(s, x);
   const problem = b.phone ? phoneProblem(b.phone) : null;
   if (problem) throw new UserError(problem, 422);
   const phone = b.phone !== undefined ? normalizePhone(b.phone) : undefined;

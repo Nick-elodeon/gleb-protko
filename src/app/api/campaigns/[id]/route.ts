@@ -9,6 +9,7 @@ import { channelConfigured } from "@/lib/crm/channels";
 import { segmentContacts } from "@/lib/crm/service";
 import { NotFound } from "@/lib/crm/errors";
 import { SegmentSchema } from "@/lib/crm/schemas";
+import { assertBiz } from "@/lib/auth/biz-guard";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -57,6 +58,7 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const id = uuidParam((await params).id, "Рассылка");
   const b = await parseBody(req, Patch);
   const c = await load(id);
+  assertBiz(s, c.business);
   if (!["draft", "scheduled", "prepared"].includes(c.status)) throw new HttpError(409, "Отправленную рассылку изменить нельзя. Создайте новую.");
   if (b.scheduledAt && s.role !== "owner") throw new HttpError(403, "Планировать отправку может только владелец");
   const next = { ...c, ...b, segment: b.segment ?? c.segment, channel: b.channel ?? c.channel };
@@ -70,9 +72,10 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
 });
 
 export const DELETE = route(async (_req: Request, { params }: Ctx) => {
-  await requireSession("editor");
+  const s = await requireSession("editor");
   const id = uuidParam((await params).id, "Рассылка");
   const c = await load(id);
+  assertBiz(s, c.business);
   if (c.status === "sending" || c.status === "sent") throw new HttpError(409, "Отправленную рассылку удалить нельзя: она остаётся в истории.");
   await db().delete(schema.campaigns).where(and(eq(schema.campaigns.id, id), inArray(schema.campaigns.status, ["draft", "scheduled", "prepared", "failed"])));
   return json({ ok: true });

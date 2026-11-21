@@ -6,6 +6,7 @@ import { db, schema } from "@/lib/db";
 import { createOrder, findOrCreateContact } from "@/lib/crm/service";
 import { assertOrder } from "@/lib/auth/biz-guard";
 import { OrderItemSchema, rigaDate } from "@/lib/homestory-schemas";
+import { assertContactBiz, assertDealId } from "@/lib/auth/biz-guard";
 
 const Body = z.object({
   kind: z.enum(["cleaning", "sewing"]),
@@ -20,6 +21,8 @@ export const POST = route(async (req: Request) => {
   const s = await requireSession("editor");
   assertOrder(s, { assigneeId: s.userId });
   const b = Body.parse(await req.json().catch(() => { throw new HttpError(400, "Пустой или повреждённый запрос"); }));
+  await assertContactBiz(s, b.contactId);
+  await assertDealId(s, b.dealId);
   let contactId = b.contactId;
   if (contactId) {
     const [c] = await db().select({ id: schema.contacts.id }).from(schema.contacts).where(eq(schema.contacts.id, contactId));

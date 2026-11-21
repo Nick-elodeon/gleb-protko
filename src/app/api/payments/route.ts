@@ -5,6 +5,7 @@ import { route, json } from "@/lib/http";
 import { db, schema } from "@/lib/db";
 import { PAYMENT_KINDS, PAYMENT_METHODS, PaymentError, recordPayment } from "@/lib/crm/payments";
 import { moneyCents, rigaDate } from "@/lib/homestory-schemas";
+import { assertOrderId } from "@/lib/auth/biz-guard";
 
 const Body = z.object({
   orderId: z.string().uuid(),
@@ -20,6 +21,7 @@ const Body = z.object({
 export const POST = route(async (req: Request) => {
   const s = await requireSession("editor");
   const b = Body.parse(await req.json().catch(() => { throw new HttpError(400, "Пустой или повреждённый запрос"); }));
+  await assertOrderId(s, b.orderId);
   if (b.paidAt && b.paidAt.getTime() > Date.now() + 36 * 3600_000) throw new HttpError(422, "Дата платежа в будущем: проверьте число");
   try {
     const r = await recordPayment({

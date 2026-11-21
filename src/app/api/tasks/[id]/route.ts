@@ -7,6 +7,7 @@ import { withTx, mutate, userActor } from "@/lib/mutate";
 import { route, json, parseBody } from "@/lib/http";
 import { db, schema } from "@/lib/db";
 import { resolveTaskId, loadForWrite, taskCard } from "../_lib";
+import { assertLinks } from "@/lib/auth/biz-guard";
 
 type Ctx = { params: Promise<{ id: string }> };
 const When = z.string().datetime({ offset: true });
@@ -39,6 +40,7 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const id = await resolveTaskId((await params).id);
   const b = await parseBody(req, Body);
   await loadForWrite(s, id);
+  await assertLinks(s, { business: b.business, contactId: b.contactId, dealId: b.dealId, orderId: b.orderId });
   const actor = userActor(s.userId);
   const status = b.status ?? (b.done === undefined ? undefined : b.done ? "done" : "todo");
   const { done: _d, status: _s, postpone, dueAt, remindAt, draft, ...rest } = b;

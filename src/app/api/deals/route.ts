@@ -4,6 +4,7 @@ import { route, json, parseBody } from "@/lib/http";
 import { createDeal } from "@/lib/crm/service";
 import { PIPELINES } from "@/lib/crm/constants";
 import { once } from "@/lib/crm/claims";
+import { assertContactBiz } from "@/lib/auth/biz-guard";
 
 const Body = z.object({
   business: z.enum(["polar", "homestory"]), contactId: z.string().uuid("Выберите клиента"), title: z.string().trim().min(1).max(200),
@@ -15,6 +16,7 @@ const Body = z.object({
 export const POST = route(async (req: Request) => {
   const s = await requireSession("editor");
   const { clientKey, ...b } = await parseBody(req, Body);
+  await assertContactBiz(s, b.contactId, b.business);
   const [pk, sk] = b.stage.split(":");
   if (!PIPELINES.some((p) => p.key === pk && p.business === b.business && p.stages.some((x) => x.key === sk))) throw new HttpError(400, "Этап не относится к выбранному направлению. Выберите воронку из списка.");
   const r = await once(clientKey ? `deal:${clientKey}` : null, async () => ({ deal: await createDeal({ ...b, ownerId: s.userId, actor: s.name }) }));

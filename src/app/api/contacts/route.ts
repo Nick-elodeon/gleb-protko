@@ -8,6 +8,7 @@ import { MANUAL_CHANNELS, createContactChecked } from "@/lib/crm/manual";
 import { once } from "@/lib/crm/claims";
 import { foldLike, digitsOnly } from "@/lib/crm/search";
 import { getScope, scopeBiz } from "@/lib/scope";
+import { assertBiz } from "@/lib/auth/biz-guard";
 
 const Body = z.object({
   business: z.enum(["polar", "homestory"]), name: z.string().trim().min(1).max(120), phone: z.string().max(30).optional(),
@@ -41,8 +42,9 @@ export const GET = route(async (req: Request) => {
 });
 
 export const POST = route(async (req: Request) => {
-  await requireSession("editor");
+  const s = await requireSession("editor");
   const b = await parseBody(req, Body);
+  assertBiz(s, b.business);
   const r = await once(b.clientKey ? `contact:${b.clientKey}` : null, async () => {
     const contact = await createContactChecked(b.business, {
       name: b.name, phone: b.phone, email: b.email || undefined, igUsername: b.igUsername?.replace(/^@/, ""), language: b.language,

@@ -145,6 +145,21 @@ describe("в базе: лимит, комментарий, старые кноп
     expect(decided).toEqual(["post1:approve"]);
   });
 
+  it("W3-fx п.7: старые кнопки поста отвечают на языке человека (lv), а не всегда по-русски", async () => {
+    await D().update(S().users).set({ locale: "lv" }).where(eq(S().users.id, owner.id));
+    try {
+      mk("post1", { kind: "post.publish", amountCents: 15000, title: "Пост" });
+      await press("pub:post-1");
+      expect(answers[answers.length - 1]).toBe("Teksts klientam vai nauda: lēmums panelī.");
+      expect(sent[sent.length - 1].html).toMatch(/Teksts klientam vai nauda/);
+      mk("post1", { kind: "post.publish", amountCents: null, title: "Пост", telegramButtons: true, status: "approved" } as never);
+      await press("pub:post-1");
+      expect(answers[answers.length - 1]).toBe("Tas jau ir izlemts");
+    } finally {
+      await D().update(S().users).set({ locale: "ru" }).where(eq(S().users.id, owner.id));
+    }
+  });
+
   it("ответ-комментарий на карточку с деньгами закрывает её как «Нет», на карточку выше лимита ничего не решает", async () => {
     mk("c1"); mk("c2", { amountCents: 99999 });
     const cards = await import("@/lib/tgpult/cards");

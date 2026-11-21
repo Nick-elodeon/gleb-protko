@@ -16,13 +16,16 @@ const deny = () => t("common.access.bizDeny");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Запись принадлежит предприятию из списка человека (владелец имеет оба). */
-export function assertBiz(s: Pick<Session, "businesses">, business: Biz | string | null | undefined, message?: string): void {
-  if (business && BIZ.has(business) && !s.businesses.includes(business as Biz)) throw new HttpError(403, message ?? deny());
+type Who = Pick<Session, "businesses"> & { role?: Session["role"] };
+/** Владелец видит всё; у остальных — только свои предприятия (нет списка — нет доступа). */
+const mine = (s: Who, b: string) => s.role === "owner" || (s.businesses ?? []).includes(b as Biz);
+export function assertBiz(s: Who, business: Biz | string | null | undefined, message?: string): void {
+  if (business && BIZ.has(business) && !mine(s, business)) throw new HttpError(403, message ?? deny());
 }
 /** Клиент может быть в обоих предприятиях: достаточно пересечения. */
-export function assertAnyBiz(s: Pick<Session, "businesses">, businesses: readonly string[] | null | undefined, message?: string): void {
+export function assertAnyBiz(s: Who, businesses: readonly string[] | null | undefined, message?: string): void {
   const list = (businesses ?? []).filter((b) => BIZ.has(b));
-  if (list.length && !list.some((b) => s.businesses.includes(b as Biz))) throw new HttpError(403, message ?? deny());
+  if (list.length && !list.some((b) => mine(s, b))) throw new HttpError(403, message ?? deny());
 }
 /** Экран записей Polar: админ Polar и владелец; мастер, SMM и менеджер HomeStory — нет. */
 export function assertBookings(s: Session): void {

@@ -301,26 +301,28 @@ export async function handleApprovalNotification(q: TgCallback, chatId: string, 
  * checks of the service) instead of publishing directly. `pub` = «Опубликовать сейчас» (the decision carries `when: now`), `slot` = nearest slot.
  */
 export async function handlePostButton(q: TgCallback, chatId: string, session: Session, action: "pub" | "slot" | "rej", postId: string) {
+  // Ответ — на языке человека (`users.locale` в сессии), а не всегда по-русски.
+  const L = localeOf(session);
   const port = approvalsPort();
-  if (!port?.forPost) return void await answer(q.id, "Решения пока не подключены: откройте панель");
+  if (!port?.forPost) return void await answer(q.id, tr(L, "post.noPort"));
   const id = await port.forPost(postId);
   const a = id ? await port.get(id) : null;
   if (!a) {
     await clearKeyboard(chatId, q.message?.message_id);
-    return void await answer(q.id, "Этот пост уже решён или не ждёт публикации");
+    return void await answer(q.id, tr(L, "post.gone"));
   }
-  if (a.status !== "pending") { await clearKeyboard(chatId, q.message?.message_id); return void await answer(q.id, "Это уже решено"); }
-  if (!(await canDecide(session, a))) return void await answer(q.id, "Это решение за другим человеком. Откройте панель.");
+  if (a.status !== "pending") { await clearKeyboard(chatId, q.message?.message_id); return void await answer(q.id, tr(L, "post.decided")); }
+  if (!(await canDecide(session, a))) return void await answer(q.id, tr(L, "post.notYours"));
   // Старые кнопки поста не обходят правила денег: пост с суммой или другим видом решается только по общим правилам карточки.
   if (chatRoute(a, await moneyLimitCents()).mode !== "plain") {
-    await answer(q.id, tr("ru", "card.openonly"));
-    return void await say(chatId, `${esc(tr("ru", "card.openonly"))}\n${esc(tgTitle(a))}${linkLine(pathOf(a))}`, [row(urlButton(tr("ru", "btn.open"), pathOf(a)))]);
+    await answer(q.id, tr(L, "card.openonly"));
+    return void await say(chatId, `${esc(tr(L, "card.openonly"))}\n${esc(tgTitle(a))}${linkLine(pathOf(a))}`, [row(urlButton(tr(L, "btn.open"), pathOf(a)))]);
   }
   try {
     const msg = await port.decide(session, a.id, action === "rej" ? "reject" : "approve", { via: "telegram", editedPayload: action === "pub" ? { when: "now" } : undefined });
     await clearKeyboard(chatId, q.message?.message_id);
     await answer(q.id, msg.slice(0, 180));
-    await say(chatId, `${action === "rej" ? "❌ Отклонено" : action === "pub" ? "🚀 Одобрено: публикуем сейчас" : "🕒 Одобрено: выйдет в ближайший слот"} · ${esc(tgTitle(a))}`);
+    await say(chatId, `${tr(L, action === "rej" ? "post.rejected" : action === "pub" ? "post.publishNow" : "post.publishSlot")} · ${esc(tgTitle(a))}`);
   } catch (e) {
     await answer(q.id, (e as Error).message.slice(0, 180));
   }

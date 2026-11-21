@@ -4,7 +4,7 @@ import { route, json } from "@/lib/http";
 import { arrive } from "@/lib/today/arrive";
 import { assertFrontDesk, asHttp } from "@/lib/today/guard";
 import { healthOverrideOf } from "@/lib/health/guard";
-import { assertBookings } from "@/lib/auth/biz-guard";
+import { assertBiz } from "@/lib/auth/biz-guard";
 
 const Body = z.object({
   bookingId: z.string().min(1).max(80),
@@ -18,7 +18,8 @@ const Body = z.object({
 export const POST = route(async (req: Request) => {
   const s = await requireSession("staff");
   assertFrontDesk(s);
-  assertBookings(s);
+  // Визиты Polar: администратор Polar (и мастер-админ), менеджер Polar, владелец; HomeStory — нет.
+  assertBiz(s, "polar");
   const b = Body.parse(await req.json().catch(() => { throw new HttpError(400, "Пустой или повреждённый запрос"); }));
   return json(await asHttp(() => arrive(b.bookingId, { id: s.userId, name: s.name }, { amountCents: b.amountCents, method: b.method, healthOverride: healthOverrideOf(s, b.confirmHealth) })));
 });

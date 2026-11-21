@@ -148,7 +148,7 @@
   "tasks.taskCard.zadachaNaProverkeU": "Задача на проверке у постановщика.",
   "tasks.taskCard.zadachaOtmenena": "Задача отменена.",
   "tasks.taskCard.zadachaVArhive": "Задача в архиве",
-  "tasks.taskCard.zadachaZakryta": "Задача закрыта{doneAt}.",
+  "tasks.taskCard.zadachaZakryta": "Задача закрыта{closedOn}.",
   "tasks.taskCard.zadachuVernuliNaDorabotku": "Задачу вернули на доработку. Исправьте и отправьте снова.",
   "tasks.taskList.bezIspolnitelya": "без исполнителя",
   "tasks.taskList.bezIspolnitelya2": "Без исполнителя",

@@ -14,8 +14,8 @@ type Ctx = { params: Promise<{ id: string }> };
 /** Что висит на человеке и кому можно передать. */
 export const GET = route(async (_req: Request, { params }: Ctx) => {
   const s = await requireSession("viewer");
-  assertCan(s, "user.manage", {}, "Передавать дела может только владелец.");
-  const id = uuidParam((await params).id, "Сотрудник");
+  assertCan(s, "user.manage", {}, t("team.api.onlyOwnerHandover"));
+  const id = uuidParam((await params).id, t("team.api.employee"));
   const [u] = await db().select({ id: schema.users.id, name: schema.users.name, email: schema.users.email, active: schema.users.active }).from(schema.users).where(eq(schema.users.id, id));
   if (!u) throw new NotFound(t("team.err.notFound"));
   const work = await workOf(id);
@@ -25,8 +25,8 @@ export const GET = route(async (_req: Request, { params }: Ctx) => {
 /** Передать открытые дела выбранному человеку. */
 export const POST = route(async (req: Request, { params }: Ctx) => {
   const s = await requireSession("viewer");
-  assertCan(s, "user.manage", {}, "Передавать дела может только владелец.");
-  const id = uuidParam((await params).id, "Сотрудник");
+  assertCan(s, "user.manage", {}, t("team.api.onlyOwnerHandover"));
+  const id = uuidParam((await params).id, t("team.api.employee"));
   const { to } = await parseBody(req, z.object({ to: z.string().uuid() }));
   const r = await handOver(id, to, s.userId);
   void deliverMany(r.notificationIds);

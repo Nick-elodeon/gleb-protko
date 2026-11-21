@@ -148,7 +148,7 @@
   "tasks.taskCard.zadachaNaProverkeU": "Uzdevumu pārbauda tā izveidotājs.",
   "tasks.taskCard.zadachaOtmenena": "Uzdevums atcelts.",
   "tasks.taskCard.zadachaVArhive": "Uzdevums arhīvā",
-  "tasks.taskCard.zadachaZakryta": "Uzdevums aizvērts{doneAt}.",
+  "tasks.taskCard.zadachaZakryta": "Uzdevums aizvērts{closedOn}.",
   "tasks.taskCard.zadachuVernuliNaDorabotku": "Uzdevums atgriezts pilnveidošanai. Izlabojiet un nosūtiet vēlreiz.",
   "tasks.taskList.bezIspolnitelya": "bez izpildītāja",
   "tasks.taskList.bezIspolnitelya2": "Bez izpildītāja",

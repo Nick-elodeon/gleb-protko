@@ -6,6 +6,7 @@ import { route, json, parseBody, uuidParam } from "@/lib/http";
 import { JOBS } from "@/lib/db/schema";
 import { changesAccess, publicUser, updateUser } from "@/lib/crm/team";
 import { workLine } from "@/lib/team/handover";
+import { t } from "@/i18n";
 
 const Body = z.object({
   role: z.enum(["owner", "manager", "staff", "viewer", "editor"]).optional(), active: z.boolean().optional(), name: z.string().trim().min(1).max(80).optional(),
@@ -22,8 +23,8 @@ type Ctx = { params: Promise<{ id: string }> };
 
 export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const s = await requireSession("viewer");
-  assertCan(s, "user.manage", {}, "Менять доступ может только владелец.");
-  const id = uuidParam((await params).id, "Сотрудник");
+  assertCan(s, "user.manage", {}, t("team.api.onlyOwnerAccess"));
+  const id = uuidParam((await params).id, t("team.api.employee"));
   const { approveLimitEur, code, ...b } = await parseBody(req, Body);
   // Смена ролей и прав: кто сам включил 2FA, подтверждает кодом; остальным ничего не требуется (решение владельца 20.11).
   if (changesAccess({ ...b, approveLimitEur })) await requireStepUp(s, { code });

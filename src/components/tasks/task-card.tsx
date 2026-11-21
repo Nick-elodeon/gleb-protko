@@ -107,7 +107,7 @@ export function TaskCardBody({ data, people, reload, page, isManager = false }: 
 
   // ---- «Что дальше»
   let next: { situation: string; primary?: { label: string; onClick: () => void }; others?: { label: string; onClick: () => void }[]; why?: string };
-  if (closed(t.status)) next = { situation: t.status === "done" ? tl("tasks.taskCard.zadachaZakryta", { doneAt: t.doneAt ? ` ${fmtDay(t.doneAt)}` : "" }) : tl("tasks.taskCard.zadachaOtmenena"), primary: ro ? undefined : { label: tl("common.common.vernutVRabotu"), onClick: () => setStatus("in_progress") } };
+  if (closed(t.status)) next = { situation: t.status === "done" ? tl("tasks.taskCard.zadachaZakryta", { closedOn: t.doneAt ? ` ${fmtDay(t.doneAt)}` : "" }) : tl("tasks.taskCard.zadachaOtmenena"), primary: ro ? undefined : { label: tl("common.common.vernutVRabotu"), onClick: () => setStatus("in_progress") } };
   else if (t.reviewState === "requested" && data.isReviewer) next = {
     situation: tl("tasks.taskCard.ispolnitelOtpravilZadachuNa"), primary: { label: tl("common.common.prinyat"), onClick: () => review("accept") },
     others: [{ label: tl("tasks.taskCard.vernutSKommentariem"), onClick: () => setReturning(true) }],

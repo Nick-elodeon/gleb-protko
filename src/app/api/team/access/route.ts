@@ -4,11 +4,12 @@ import { assertCan } from "@/lib/auth/can";
 import { route, json, parseBody } from "@/lib/http";
 import { JOBS } from "@/lib/db/schema";
 import { describeAccess } from "@/lib/team/access";
+import { t } from "@/i18n";
 
 /** «Что увидит и сможет человек» для набора настроек, ещё не сохранённых (предпросмотр в форме приглашения и в карточке). */
 export const POST = route(async (req: Request) => {
   const s = await requireSession("viewer");
-  assertCan(s, "user.manage", {}, "Это видит только владелец.");
+  assertCan(s, "user.manage", {}, t("team.api.onlyOwnerSee"));
   const b = await parseBody(req, z.object({
     job: z.enum(JOBS), role: z.enum(["owner", "manager", "staff", "viewer"]).optional(),
     businesses: z.array(z.enum(["polar", "homestory"])).min(1),

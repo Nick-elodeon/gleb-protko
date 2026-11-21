@@ -36,8 +36,13 @@ export function TelegramLink({ linked, configured }: { linked: boolean; configur
         <Icon name="alert" className="mt-0.5 h-5 w-5 shrink-0 text-warn-text" />
         <div className="min-w-0 space-y-1">
           <p className="font-semibold">Telegram не подключён</p>
-          <p className="text-ink-2">Бот панели ещё не настроен на сервере, поэтому привязать чат сейчас нельзя. Уведомления работают здесь: «Решения» в меню.</p>
-          <p className="text-ink-2">Чтобы подключить: владелец создаёт бота у @BotFather, добавляет на сервер <code>TELEGRAM_BOT_TOKEN</code>, <code>TELEGRAM_WEBHOOK_SECRET</code> и <code>TELEGRAM_BOT_USERNAME</code>, затем в Настройках нажимает «Подключить вебхук». После этого здесь появится кнопка «Привязать Telegram».</p>
+          <p className="text-ink-2">Бот ещё не настроен, поэтому чат привязать нельзя.</p>
+          <p className="text-ink-2">Пока уведомления — в «Решениях» в меню.</p>
+          <details className="text-xs text-muted">
+            <summary className="min-h-[44px] cursor-pointer py-2">Для настройщика</summary>
+            <p>Создать бота у @BotFather, добавить на сервер ключ доступа, секрет и имя бота,</p>
+            <p>затем в Настройках нажать «Подключить вебхук». Тогда здесь появится кнопка.</p>
+          </details>
         </div>
       </div>
     );
@@ -58,7 +63,8 @@ export function TelegramLink({ linked, configured }: { linked: boolean; configur
   });
   return (
     <div className="card space-y-3 p-4 text-sm">
-      <p>Назначения, упоминания и задачи на проверку будут приходить в Telegram с кнопками «Готово / Завтра / Открыть». Ответ на уведомление станет комментарием.</p>
+      <p>Сюда придут назначения и упоминания с кнопками «Готово / Завтра / Открыть».</p>
+      <p className="text-muted">Ответ на уведомление станет комментарием.</p>
       {!code || left === 0 ? (
         <button type="button" className="btn-primary min-h-[48px] w-full sm:w-auto" disabled={busy} onClick={issue}>{code ? "Получить новый код" : "Привязать Telegram"}</button>
       ) : (

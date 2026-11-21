@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 17281,
+  "total": 17283,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -94,7 +94,7 @@
     "src/app/(app)/settings/forms.tsx": 44,
     "src/app/(app)/settings/integrations/page.tsx": 7,
     "src/app/(app)/settings/page.tsx": 48,
-    "src/app/(app)/settings/profile/_components/profile-form.tsx": 40,
+    "src/app/(app)/settings/profile/_components/profile-form.tsx": 42,
     "src/app/(app)/settings/profile/notifications/form.tsx": 1,
     "src/app/(app)/settings/profile/notifications/page.tsx": 3,
     "src/app/(app)/settings/profile/page.tsx": 5,

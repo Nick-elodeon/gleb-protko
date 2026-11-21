@@ -178,5 +178,11 @@
   "autopilot.adsBacktest.tip": "Для каждого дня прошлого правило «тратит без заявок» видело данные только до этого дня. Потом смотрим следующие 7 дней: заявки пошли или нет. Это расчёт по прошлому, не обещание.",
   "autopilot.adsBacktest.title": "Если бы ИИ сам ставил на паузу",
   "autopilot.adsBacktest.worseLine": "В {worse, plural, one{1 случае} few{{worse} случаях} many{{worse} случаях} other{{worse} случаях}} пауза отрезала бы заявки: туда они ещё шли.",
-  "autopilot.adsBacktest.worseNone": "Ни разу пауза не отрезала бы работающую рекламу."
+  "autopilot.adsBacktest.worseNone": "Ни разу пауза не отрезала бы работающую рекламу.",
+  "autopilot.runError.badShape": "ИИ ответил не по форме — {next}",
+  "autopilot.runError.noAnswer": "ИИ не ответил — {next}",
+  "autopilot.runError.toPerson": "шаг передан человеку.",
+  "autopilot.runError.toRules": "показан расчёт без ИИ.",
+  "autopilot.runError.techTitle": "Для настройщика",
+  "autopilot.journal.aiTitle": "ИИ: {name}"
 }

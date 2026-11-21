@@ -4,7 +4,7 @@
  * «Получено» без оценки Altegio: оценка отдельной строкой рядом.
  */
 import type { OwnerLine as OwnerLineData, Num } from "@/lib/numbers";
-import { count, eurC, numCaption, costReasonText } from "@/lib/numbers";
+import { count, eurC, numCaption, costReasonText, noSourceHint, noSourceHref } from "@/lib/numbers";
 import { numLabelNow } from "@/lib/numbers/labels";
 
 import { leadsPhrase } from "@/lib/numbers/phrases";
@@ -32,6 +32,10 @@ export function lineItems(d: OwnerLineData, now: Date): NumModel[] {
   const out: NumModel[] = [];
   if (d.received && d.received.value != null) {
     out.push(model(d.received, numLabelNow("received"), eurC(d.received.value), d.altegioEstimate?.value ? t("today.line.ocenkaVizitovPolarBez", { value: eurC(d.altegioEstimate.value) }) : undefined));
+  } else if (d.received?.noSource) {
+    // no source of revenue at all: «нет данных» and what to do, never «0 €» (03-spec §5: no invented numbers)
+    const biz = d.received.scope.split("+").filter((b): b is "polar" | "homestory" => b === "polar" || b === "homestory");
+    out.push({ ...model(d.received, numLabelNow("received"), t("numbers.revenue.noSource")), hint: noSourceHint(biz), link: { href: noSourceHref(biz), label: (biz.includes("polar") ? t("numbers.revenue.noSourceLink") : t("numbers.revenue.noSourceLinkHs")) } });
   }
   if (d.owed && d.owed.value != null) {
     out.push({ ...model(d.owed, numLabelNow("owed"), eurC(d.owed.value), clientsNoun(d.owed)), tipId: "num.owed", ...(d.owed.lateCents > 0 ? { note: t("today.line.prosrocheno", { lateCents: eurC(d.owed.lateCents) }) } : {}) });
@@ -46,6 +50,8 @@ export function lineItems(d: OwnerLineData, now: Date): NumModel[] {
   }
   if (d.profit && d.profit.value != null) {
     out.push(model(d.profit, t("today.line.pribyl"), eurC(d.profit.value), d.profit.label ?? undefined));
+  } else if (d.profit?.noRevenue) {
+    out.push({ ...model(d.profit, t("today.line.pribyl"), "—"), hint: t("numbers.profit.noRevenue") });
   }
   return out;
 }

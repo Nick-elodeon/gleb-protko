@@ -178,5 +178,11 @@
   "autopilot.adsBacktest.tip": "Katrai pagātnes dienai noteikums «tērē bez pieteikumiem» redzēja datus tikai līdz tai dienai. Pēc tam skatāmies nākamās 7 dienas: pieteikumi nāca vai nenāca. Tas ir aprēķins par pagātni, nevis solījums.",
   "autopilot.adsBacktest.title": "Ja MI pats liktu reklāmu pauzē",
   "autopilot.adsBacktest.worseLine": "{worse, plural, one{1 gadījumā} other{{worse} gadījumos}} pauze būtu pārtraukusi pieteikumus: tur tie vēl nāca.",
-  "autopilot.adsBacktest.worseNone": "Neviens pauzes gadījums nebūtu apturējis strādājošu reklāmu."
+  "autopilot.adsBacktest.worseNone": "Neviens pauzes gadījums nebūtu apturējis strādājošu reklāmu.",
+  "autopilot.runError.badShape": "MI atbildēja neatbilstošā formā — {next}",
+  "autopilot.runError.noAnswer": "MI neatbildēja — {next}",
+  "autopilot.runError.toPerson": "solis nodots cilvēkam.",
+  "autopilot.runError.toRules": "parādīts aprēķins bez MI.",
+  "autopilot.runError.techTitle": "Iestatītājam",
+  "autopilot.journal.aiTitle": "MI: {name}"
 }

@@ -18,6 +18,10 @@ export type NumModel = {
   note?: string;
   /** `num.<ключ>` для «?» рядом с названием. */
   tipId?: string;
+  /** Спокойная подсказка под числом (не тревога): «оплаты не подключены: внесите платежи…». */
+  hint?: string;
+  /** Куда идти, чтобы число появилось: ссылка с глаголом. */
+  link?: { href: string; label: string };
   freshness?: "fresh" | "stale";
   /** Текст свежести: «обновлено 09:12» / «данные от 3 дней назад». */
   freshLabel?: string;
@@ -35,6 +39,8 @@ export function Num({ n, size = "body", className }: { n: NumModel; size?: "disp
       {n.label && <span className="text-small text-muted">{n.label}{n.tipId && <InfoTip id={n.tipId} />}</span>}
       <span className={clsx("num min-w-0 break-words text-ink", size === "display" ? (String(n.value).length > 10 ? "text-title" : "text-display") : "text-body font-semibold")}>{n.value}</span>
       {n.note && <span className="text-small font-semibold text-bad-text">{n.note}</span>}
+      {n.hint && <span className="text-small text-muted" data-num-hint>{n.hint}</span>}
+      {n.link && <a className="text-small font-semibold text-primary" href={n.link.href}>{n.link.label}</a>}
       <span className="text-small text-muted">{numCaption(n)}</span>
       {n.freshLabel && <StatusBadge className="mt-1 self-start" tone={n.freshness === "stale" ? "warn" : "muted"} label={n.freshLabel} />}
     </span>

@@ -12,6 +12,7 @@ import { defineAgent, runAgent, type ContextPack } from "../ai";
 import { requestApproval, cancelApproval } from "../approvals";
 
 import { UserError } from "../crm/errors";
+import { t } from "@/i18n";
 import { deliverMany } from "../notify";
 import { mutate, withTx, userActor, SYSTEM, type Actor } from "../mutate";
 import { createExperiment, createIdea } from "../lab/experiments";
@@ -145,8 +146,40 @@ export async function startAnalysis(s: Pick<Session, "userId" | "businesses">, o
     await mutate(tx, { entityType: "ads_analysis_run", entityId: row.id, action: "create", actor: userActor(s.userId), changes: { период: [null, `${from} — ${to}`] } });
     return { run: row, reused: false };
   });
-  if (!res.reused) await (opts.dispatch ?? defaultDispatch)(res.run.id, !!opts.forceManual);
+  if (!res.reused) {
+    await supersedeManualSteps(business, res.run.id).catch((e) => console.error("[ads-analysis] supersede", (e as Error).message));
+    await (opts.dispatch ?? defaultDispatch)(res.run.id, !!opts.forceManual);
+  }
   return res;
+}
+
+/** The note on a replaced manual step (in the language of the run's author request). */
+export const supersededNote = (): string => t("tasks.aiStep.superseded");
+
+/**
+ * A new run replaces the open manual steps («Разобрать рекламу вручную») of earlier runs of the same area, so they do not pile up: the task becomes
+ * «Отменена» with the note, its AI run is cancelled, and the earlier run (still waiting for the person) is cancelled too. Area: the same business;
+ * a run for both businesses (business = null) covers every earlier run. Decisions already sent to «Решения» are not touched.
+ */
+export async function supersedeManualSteps(business: Business | null, newRunId: string): Promise<string[]> {
+  const T = schema.tasks;
+  const open = await db().select({ id: T.id, data: T.data, runId: R.id, aiRunId: sql<string | null>`${T.data}->'aiStep'->>'aiRunId'` })
+    .from(T).innerJoin(R, sql`${R.id}::text = ${T.data}->'aiStep'->'entity'->>'id'`)
+    .where(and(eq(T.kind, "ai_step"), inArray(T.status, ["todo", "in_progress", "waiting"]), sql`${T.data}->'aiStep'->>'agentKey' = 'ads_analyst'`,
+      sql`${R.id} <> ${newRunId}`, business ? eq(R.business, business) : undefined));
+  if (!open.length) return [];
+  const { setTaskStatus } = await import("../crm/tasks");
+  const closed: string[] = [];
+  await withTx(async (tx) => {
+    for (const o of open) {
+      const data = { ...((o.data ?? {}) as Record<string, unknown>), supersededBy: newRunId };
+      await tx.update(T).set({ description: supersededNote(), data: data as never, updatedAt: new Date() }).where(eq(T.id, o.id));
+      if (await setTaskStatus(tx, o.id, "cancelled", SYSTEM, { onlyIfOpen: true })) closed.push(o.id);
+      if (o.aiRunId) await tx.update(schema.aiRuns).set({ status: "cancelled", finishedAt: new Date() }).where(and(eq(schema.aiRuns.id, o.aiRunId), eq(schema.aiRuns.status, "manual_pending")));
+      await tx.update(R).set({ status: "cancelled", finishedAt: new Date(), dedupeKey: null }).where(and(eq(R.id, o.runId), eq(R.status, "manual")));
+    }
+  });
+  return closed;
 }
 
 async function defaultDispatch(runId: string, forceManual: boolean) {

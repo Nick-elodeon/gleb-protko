@@ -10,6 +10,7 @@ import { NotFound } from "@/lib/crm/errors";
 import { loadChecklist, type ChecklistItemView } from "@/lib/crm/tasks";
 import { subscribersOf } from "@/lib/activity/subscriptions";
 import { aiStepOf, aiReady, type AiStepData } from "@/lib/ai";
+import { isStaleReason, stepReasonText } from "@/lib/ai/step-reason";
 
 const NOT_FOUND = "Задача не найдена: возможно, её уже удалили. Обновите страницу.";
 
@@ -73,7 +74,7 @@ const RULE_NAMES: Record<string, string> = {
 };
 
 export async function taskCard(s: Session, id: string): Promise<TaskCard> {
-  const task = await loadForRead(s, id);
+  let task = await loadForRead(s, id);
   const t = schema.tasks;
   const [checklist, subtasks, parentRows, watchers] = await Promise.all([
     loadChecklist(db(), id),
@@ -126,7 +127,10 @@ export async function taskCard(s: Session, id: string): Promise<TaskCard> {
   const step = aiStepOf(task);
   if (step) {
     const [u] = task.assigneeId ? await db().select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, task.assigneeId)) : [];
-    aiStep = { step, assigneeName: u?.name ?? null, aiAvailable: await aiReady() };
+    const aiAvailable = await aiReady();
+    aiStep = { step, assigneeName: u?.name ?? null, aiAvailable };
+    // the reason was written when the step was made; show it by the current state (a stale «ИИ не подключён» once the key is there)
+    if (isStaleReason(step.reason, aiAvailable) && (!task.description || task.description === step.reasonText)) task = { ...task, description: stepReasonText(step.reason, step.reasonText, aiAvailable) };
   }
   return {
     task, checklist, subtasks, parent: parentRows[0] ?? null, links, watchers, source, outbox,

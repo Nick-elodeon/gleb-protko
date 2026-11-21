@@ -4,6 +4,9 @@ import type { DocRef, Line, PnlComparison } from "@/lib/reports/pnl";
 import { numCaption, type Num } from "@/lib/numbers/types";
 import type { Owed } from "@/lib/numbers/debt";
 import { InfoTip } from "@/components/ui/info-tip";
+import { noSourceHref, type RevenueSources } from "@/lib/numbers/revenue";
+import type { Business } from "@/lib/db/schema";
+import { t as tl } from "@/i18n";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
 const signed = (c: number) => `${c > 0 ? "+" : ""}${eur(c)}`;
@@ -58,7 +61,24 @@ function Total({ label, cents, prev, strong }: { label: string; cents: number; p
 }
 
 /** Numbers the report prints beside the P&L with their own period and source: ad spend of the cabinets (not in the P&L yet) and the Altegio estimate (not in the revenue). */
-export type ReportNotes = { period: string; adSpend: Num | null; altegio: Num | null; /** `ui.owner_v2`: owner words and ONE «Нам должны» (same function as «Сегодня»). */ v2?: boolean; owed?: Owed | null };
+export type ReportNotes = {
+  period: string; adSpend: Num | null; altegio: Num | null; /** `ui.owner_v2`: owner words and ONE «Нам должны» (same function as «Сегодня»). */ v2?: boolean; owed?: Owed | null;
+  /** Is there any source of revenue (payments, paid invoices or orders, Altegio). None and the revenue is 0 → no «result» with a minus, a note instead. */
+  revenueSource?: RevenueSources; noSourceBiz?: Business[];
+};
+
+/** No revenue source at all and nothing in the revenue: the result is not a real number (it would be «minus = only the expenses»). */
+export const noRevenueData = (r: PnlComparison["current"], notes?: ReportNotes): boolean => !!notes?.revenueSource && !notes.revenueSource.any && r.revenue.totalCents === 0;
+
+export function NoRevenueNote({ biz }: { biz: Business[] }) {
+  const polar = biz.includes("polar");
+  return (
+    <p className="rounded-xl border border-warn/30 bg-warn/[0.06] px-4 py-3 text-sm" data-no-revenue>
+      {tl("numbers.report.noSource", { altegio: polar ? tl("numbers.report.noSourceAltegio") : "" })}{" "}
+      <Link className="font-semibold text-primary" href={noSourceHref(biz)}>{(polar ? tl("numbers.revenue.noSourceLink") : tl("numbers.revenue.noSourceLinkHs"))}</Link>
+    </p>
+  );
+}
 
 export function ReportBody({ cmp, notes }: { cmp: PnlComparison; notes?: ReportNotes }) {
   const { current: r, previous: p } = cmp;
@@ -99,7 +119,12 @@ export function ReportBody({ cmp, notes }: { cmp: PnlComparison; notes?: ReportN
 
       <section aria-labelledby="res-h" data-section="result">
         <h2 id="res-h" className="sr-only">Результат</h2>
-        <div className="card overflow-hidden"><Total strong label="Результат (выручка − расходы)" cents={r.resultCents} prev={p.resultCents} /></div>
+        {noRevenueData(r, notes) ? (
+          <div className="space-y-2">
+            <NoRevenueNote biz={notes?.noSourceBiz ?? []} />
+            <div className="card overflow-hidden"><div className="flex flex-wrap items-baseline gap-x-3 bg-stone px-4 py-2.5"><span className="min-w-0 flex-1 basis-44 text-body font-bold">{tl("numbers.report.resultNoData")}</span><span className="num text-right text-title font-bold" data-total>—</span></div></div>
+          </div>
+        ) : <div className="card overflow-hidden"><Total strong label="Результат (выручка − расходы)" cents={r.resultCents} prev={p.resultCents} /></div>}
         {notes?.adSpend && <p className="mt-1.5 text-xs text-muted" data-ad-note>{r.expenses.adsCents > 0 ? `Реклама Meta и Google уже в расходах: ${eur(r.expenses.adsCents)}${r.ads.vatAssumed ? " (с НДС: он не возвращается, допущение)" : ""}. ` : ""}За период кабинеты насчитали {eur(notes.adSpend.value ?? 0)} ({numCaption(notes.adSpend)}). Кабинет и счёт платформы за один месяц не складываются: берётся один из них.</p>}
       </section>
 

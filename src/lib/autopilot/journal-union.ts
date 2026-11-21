@@ -10,6 +10,11 @@ import type { ExecState } from "../contracts";
 import { execState } from "../approvals/exec-state";
 import { catalogByKey } from "./catalog";
 import { entityHref } from "./journal";
+import { agentTitle } from "../ai/agent-titles";
+import { getAgent } from "../ai/define-agent";
+import { REFUSAL_TEXT } from "../ai/gateway";
+import { runErrorText } from "../ai/run-error";
+import { t } from "@/i18n";
 
 import type { JournalSource } from "./journal-source";
 export { SOURCE_WORD, type JournalSource } from "./journal-source";
@@ -125,12 +130,13 @@ export function fromAiRun(r: AiRunRow): UnionEntry {
   const human = r.mode === "human";
   let exec: UnionEntry["exec"] = null;
   if (r.status === "succeeded" || r.status === "manual_done") exec = { state: "done", text: human ? `Сделано человеком ${hm(at)}` : `Подготовлено ${hm(at)}` };
-  else if (r.status === "failed") exec = { state: "failed", text: `Не удалось${r.error ? `: ${r.error.slice(0, 160)}` : ""}` };
+  else if (r.status === "failed") exec = { state: "failed", text: runErrorText({ status: r.status, error: r.error ?? "failed", issues: r.issues, reason: r.reason }, getAgent(r.agentKey)?.manualStep !== false).text ?? "" };
   else if (r.status === "cancelled") exec = { state: "cancelled", text: `Отменено в ${hm(at)}` };
   else if (r.status === "manual_pending") exec = { state: "needs_manual", text: "Нужен ваш шаг: ИИ не подключён или недоступен" };
   return {
     id: `ai_run:${r.id}`, origin: "ai_run", at, source: human ? "human" : "ai", actor: null,
-    title: `ИИ: ${r.agentKey}`, exec, note: r.reason ?? null, href: null,
+    // the agent's NAME («Утренняя сводка»), never its key; the reason in words, never its code
+    title: t("autopilot.journal.aiTitle", { name: agentTitle(r.agentKey) }), exec, note: r.reason ? REFUSAL_TEXT[r.reason as keyof typeof REFUSAL_TEXT] ?? null : null, href: null,
   };
 }
 

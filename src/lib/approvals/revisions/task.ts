@@ -12,7 +12,7 @@ import { textHasSpecialCategory } from "@/lib/ai/classes";
 import { addRigaDays, dm } from "@/lib/time";
 import { t as tl } from "@/i18n";
 import { hash } from "../registry";
-import { digitsOf } from "./text";
+import { digitsOf, hasNumber } from "./text";
 import { refuse, type PrepareOutcome, type RevisionHandler } from "./types";
 
 export const TaskReviseInput = z.object({ approvalId: z.string().uuid(), comment: z.string().max(2000) });
@@ -36,7 +36,7 @@ const DUE_WORDS: [RegExp, number][] = [[/послезавтра|day after tomorr
 /** Срок, который комментарий действительно называет (код, не ИИ). */
 export function dueFromComment(days: number, comment: string): boolean {
   if (DUE_WORDS.some(([re, d]) => d === days && re.test(comment))) return true;
-  return digitsOf(comment).has(String(days));
+  return hasNumber(comment, days);
 }
 
 type U = { id: string; name: string };

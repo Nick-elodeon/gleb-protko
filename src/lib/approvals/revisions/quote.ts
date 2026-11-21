@@ -19,7 +19,7 @@ import { normalizeLines, vatSettings } from "@/lib/quote";
 import { t as tl } from "@/i18n";
 import { getApprovalPolicy, type ApprovalPolicy } from "../policy";
 import { describeQuoteState, quoteFingerprint } from "../describe";
-import { digitsOf } from "./text";
+import { hasNumber } from "./text";
 import { refuse, type PrepareOutcome, type RevisionHandler } from "./types";
 
 export const QuoteReviseInput = z.object({ approvalId: z.string().uuid(), comment: z.string().max(2000) });
@@ -47,7 +47,7 @@ export const QUOTE_REVISE_RULES = [
 ].join("\n");
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const numberInComment = (n: number, comment: string) => digitsOf(comment).has(String(n).replace(/\D/g, ""));
+const numberInComment = (n: number, comment: string) => hasNumber(comment, n);
 const ZERO_WORDS = /(без скидк|убер\S* скидк|отмен\S* скидк|сн(?:им|ять|ими)\S* скидк|скидк\S* не нужн|скидк\S* ?(?:0|ноль)|bez atlaid|no discount)/i;
 
 type CatalogItem = { id: string; name: string; unit: string; price: number };

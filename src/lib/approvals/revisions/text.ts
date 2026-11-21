@@ -37,10 +37,26 @@ export const REVISE_RULES = [
   "In `changes` write one short sentence in Russian: what was changed.",
 ].join("\n");
 
-const NUMBERS = /\d[\d\s.,]*\d|\d/g;
+/**
+ * Число в тексте: цифры, тысячи через пробел / неразрывный пробел (ровно по три цифры: «1 500», «15 000»), дробная часть через запятую или
+ * точку («12,5», «0.5»). «2, 15» — два числа (после запятой пробел), «15 %» — одно.
+ */
+const NUMBERS = /\d+(?:[ \u00A0\u202F]\d{3}(?!\d))*(?:[.,]\d+)?/g;
 const LINKS = /https?:\/\/\S+|www\.\S+/gi;
 const PLACEHOLDERS = /\{[^{}\s]{1,30}\}/g;
-export const digitsOf = (s: string) => new Set((s.match(NUMBERS) ?? []).map((x) => x.replace(/\D/g, "")).filter(Boolean));
+/** Значение числа как ключ сравнения: «1 500» = «1500», «12,5» = «12.5». Целое с ведущим нулём («07», «0001») сравнивается как написано. */
+export function numberKey(raw: string): string {
+  const t = raw.replace(/[ \u00A0\u202F]/g, "").replace(",", ".");
+  if (/^0\d+$/.test(t)) return t;
+  const v = Number(t);
+  return Number.isFinite(v) ? String(v) : t;
+}
+/** Все числа текста по значению (ключи `numberKey`). */
+export const numbersOf = (s: string): Set<string> => new Set((s.match(NUMBERS) ?? []).map(numberKey));
+/** Есть ли в тексте ровно это число (по значению, а не по цифрам: 21.5 не найдётся в «2, 15», 1.25 — в «12,5»). */
+export const hasNumber = (s: string, n: number): boolean => numbersOf(s).has(String(n));
+/** Прежнее имя: теперь числа по значению. */
+export const digitsOf = numbersOf;
 const placeholdersOf = (s: string) => (s.match(PLACEHOLDERS) ?? []).sort().join("|");
 
 /** Чистая проверка ответа модели: ничего нового в числах и ссылках, подстановки на месте, текст действительно другой. */

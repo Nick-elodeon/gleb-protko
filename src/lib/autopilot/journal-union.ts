@@ -12,7 +12,7 @@ import { catalogByKey } from "./catalog";
 import { entityHref } from "./journal";
 import { agentTitle } from "../ai/agent-titles";
 import { getAgent } from "../ai/define-agent";
-import { REFUSAL_TEXT } from "../ai/gateway";
+import { REFUSAL_TEXT } from "../ai";
 import { runErrorText } from "../ai/run-error";
 import { t } from "@/i18n";
 

@@ -397,6 +397,11 @@ async function main() {
 
   // M7: the AI analysis of marketing, early morning Riga time, after the night syncs. Cost-capped by the marketing AI budget (feature marketing.insights);
   // without a key / over budget the same job stores the rule-based analysis. Read-only.
+  // S14 + ИИ: серые случаи отписки HomeStory (модель → отписка / ничего / решение). Обработчик идемпотентен по messageId.
+  await b.work<{ contactId: string; business: "homestory" | "polar"; channel: string; messageId: string }>(Q.unsubGray, { localConcurrency: 2 }, async (jobs) => {
+    const { handleUnsubGray } = await import("@/lib/consent/unsubscribe");
+    for (const j of jobs) await handleUnsubGray(j.data);
+  });
   await b.work(Q.marketingInsights, { localConcurrency: 1 }, async () => { const { runDailyInsights } = await import("@/lib/marketing/insights/generate"); console.log("[marketing-insights]", JSON.stringify(await runDailyInsights())); });
   await b.schedule(Q.marketingInsights, "20 5 * * *", null, { tz });
   // Wave 2 П5: AI loop (outbox after the undo window, statuses, comments → rules, rule cards, outcomes 08:20, shadow 08:25, photo → post).

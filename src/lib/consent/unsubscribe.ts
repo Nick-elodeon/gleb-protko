@@ -32,7 +32,7 @@ async function feedRecipients(business: Business) {
     .where(and(eq(U.active, true), or(eq(U.role, "owner"), and(eq(U.role, "manager"), sql`${business} = any(${U.businesses})`))));
 }
 
-export type UnsubOutcome = "unsubscribed" | "maybe" | "asked" | "none";
+export type UnsubOutcome = "unsubscribed" | "maybe" | "queued" | "asked" | "none";
 
 /** Остановить автосообщения: флаг на контакте, все маркетинговые согласия сняты, запись в журнале. false — уже было остановлено. */
 async function stopAutoMessages(tx: Tx, contactId: string, via: string, evidence: Record<string, unknown>, actor: Actor): Promise<boolean> {
@@ -75,7 +75,7 @@ async function askHuman(tx: Tx, p: { business: Business; contactId: string; mess
 /**
  * Разобрать входящее сообщение (после того как оно сохранено). `messageId` — для ключа «один раз на сообщение».
  *   • Правила первые и решающие: ясное «да» — остановка без модели; ясное «нет» — ничего (`classifyUnsubscribe`).
- *   • Серое (правила не уверены) у HomeStory: модель через общий контур ИИ. Отписка, только если уверенность ≥ 0,8; уверенное «нет» — ничего;
+ *   • Серое (правила не уверены) у HomeStory: задание в очередь (`handleUnsubGray`), модель через общий контур ИИ. Отписка, только если уверенность ≥ 0,8; уверенное «нет» — ничего;
  *     иначе (не уверена, ИИ выключен, бюджет, сбой) — решение человеку «Остановить автосообщения?».
  *   • Polar (и клиент Polar в диалоге HomeStory): модель не вызывается никогда, при любом флаге; серое «возможно» — строка в ленте, как раньше.
  */
@@ -107,19 +107,54 @@ export async function applyUnsubscribeIntent(p: { contactId: string; business: B
     return "maybe";
   }
 
-  const ai = await askUnsubAi({ business: p.business, contactId: p.contactId, messageId: p.messageId, text: p.text });
+  // Модель не держит приём сообщения (вебхуки ждут быстрый ответ): серое уходит в очередь воркера, один раз на сообщение.
+  const job: UnsubGrayJob = { contactId: p.contactId, business: p.business, channel: p.channel, messageId: p.messageId };
+  await enqueueGray(job);
+  return "queued";
+}
+
+export type UnsubGrayJob = { contactId: string; business: Business; channel: string; messageId: string };
+
+/** В очередь; очереди нет (разработка, база без pg-boss) — в фоне без await, приём не ждёт. */
+async function enqueueGray(job: UnsubGrayJob): Promise<void> {
+  try {
+    const { enqueue, Q } = await import("../queue");
+    await enqueue(Q.unsubGray, job, { singletonKey: `unsub:${job.messageId}` });
+  } catch (e) {
+    console.warn("[unsubscribe] queue unavailable, running in background:", (e as Error).message);
+    void handleUnsubGray(job).catch((err) => console.error("[unsubscribe] gray", err));
+  }
+}
+
+/**
+ * Обработчик задания `unsub-gray` (воркер): модель → отписка (≥ 0,8) / уверенное «нет» — ничего / иначе решение человеку.
+ * Идемпотентен: решение по этому сообщению уже есть — ни модели, ни второго решения; запуск модели с тем же ключом не повторяется.
+ */
+export async function handleUnsubGray(job: UnsubGrayJob): Promise<UnsubOutcome> {
+  const [msg] = await db().select({ text: schema.messages.text }).from(schema.messages).where(eq(schema.messages.id, job.messageId));
+  const text = msg?.text?.trim();
+  if (!text || classifyUnsubscribe(text).kind !== "gray") return "none";
+  const [contact] = await db().select().from(schema.contacts).where(eq(schema.contacts.id, job.contactId));
+  if (!contact || contact.unsubscribedAt) return "none";
+  // Polar ещё раз (клиент мог стать клиентом Polar, пока задание ждало): модель не зовём, решение не создаём — только правила.
+  if (await unsubAiForbidden(job.business, job.contactId)) return "none";
+  const [asked] = await db().select({ id: schema.approvals.id }).from(schema.approvals).where(eq(schema.approvals.dedupeKey, `unsub_ask:${job.messageId}`));
+  if (asked) return "asked";
+  const name = contact.name?.trim() || "—";
+  const c = classifyUnsubscribe(text);
+  const ai = await askUnsubAi({ business: job.business, contactId: job.contactId, messageId: job.messageId, text });
   if (ai && ai.unsubscribe && ai.confidence >= UNSUB_AI_MIN_CONFIDENCE) {
     let stopped = false;
     const ids = await withTx(async (tx) => {
-      stopped = await stopAutoMessages(tx, p.contactId, `ai:${c.lang ?? "ru"}`, { channel: p.channel, messageId: p.messageId, aiRunId: ai.runId, confidence: ai.confidence }, { kind: "integration" });
-      return stopped ? feed(tx, p.business, p.contactId, name, true, p.messageId) : [];
+      stopped = await stopAutoMessages(tx, job.contactId, `ai:${c.lang ?? "ru"}`, { channel: job.channel, messageId: job.messageId, aiRunId: ai.runId, confidence: ai.confidence }, { kind: "integration" });
+      return stopped ? feed(tx, job.business, job.contactId, name, true, job.messageId) : [];
     });
-    if (stopped) await logActivity(p.contactId, "consent", t("decisions.unsub.activityAi"), { business: p.business, actor: "system" }).catch(() => undefined);
+    if (stopped) await logActivity(job.contactId, "consent", t("decisions.unsub.activityAi"), { business: job.business, actor: "system" }).catch(() => undefined);
     await deliverMany(ids);
     return stopped ? "unsubscribed" : "none";
   }
   if (ai && !ai.unsubscribe && ai.confidence >= UNSUB_AI_MIN_CONFIDENCE) return "none";
-  const ap = await withTx((tx) => askHuman(tx, { business: p.business, contactId: p.contactId, messageId: p.messageId, channel: p.channel, name, aiRunId: ai?.runId ?? null, rule: c.rule }));
+  const ap = await withTx((tx) => askHuman(tx, { business: job.business, contactId: job.contactId, messageId: job.messageId, channel: job.channel, name, aiRunId: ai?.runId ?? null, rule: c.rule }));
   await deliverMany(ap.notificationIds);
   return "asked";
 }

@@ -110,6 +110,11 @@ describe("в базе: флаг, лента, автосообщения и ру�
     try {
       await D().execute(sql`truncate approvals restart identity cascade`);
       const a = await ingest("homestory", "Это спам", "+37120000007");
+      // приём только ставит задание в очередь; обработчик воркера вызываем напрямую
+      const q = await import("@/lib/queue");
+      const call = vi.mocked(q.enqueue).mock.calls.find((c) => (c[2] as { singletonKey?: string } | undefined)?.singletonKey === `unsub:${a.message!.id}`);
+      expect(call).toBeTruthy();
+      await unsub.handleUnsubGray(call![1] as never);
       expect((await flagOf(a.contact!.id)).unsubscribedAt).toBeNull();
       expect(await feedFor(ownerId)).toHaveLength(0);
       const ap = await D().select().from(S().approvals).where(eq(S().approvals.kind, "consent.unsubscribe"));

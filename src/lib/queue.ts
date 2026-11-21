@@ -70,6 +70,8 @@ export const Q = {
   aiLoopFast: "ai-loop-fast",                // outbox (каждую минуту) и sync (каждые 5 минут): только они
   aiLoopMontage: "ai-loop-montage",          // montage: сборка ролика ИИ
   aiLoopHeavy: "ai-loop-heavy",              // adsbt и finance (порциями): много вызовов ИИ и тяжёлые выборки
+  // S14 + ИИ: серый случай отписки HomeStory — модель вне приёма вебхука. { contactId, business, channel, messageId }; singletonKey по messageId
+  unsubGray: "unsub-gray",
 } as const;
 
 /** M6 queues (critic P1-2 / M0-8): no automatic retry, short expiry. */

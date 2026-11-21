@@ -45,9 +45,19 @@ async function message(convId: string, text: string) {
   const [m] = await D().insert(S().messages).values({ conversationId: convId, direction: "in", text, delivery: "delivered" }).returning();
   return m.id;
 }
+/** Приём (синхронно: правила, постановка в очередь) + обработчик задания воркера, вызванный напрямую. */
 async function apply(business: "polar" | "homestory", contactId: string, convId: string, text: string, messageId?: string) {
   const id = messageId ?? (await message(convId, text));
-  return { id, out: await unsub.applyUnsubscribeIntent({ contactId, business, channel: "whatsapp", text, messageId: id }) };
+  const q = await import("@/lib/queue");
+  const sent = vi.mocked(q.enqueue);
+  sent.mockClear();
+  const first = await unsub.applyUnsubscribeIntent({ contactId, business, channel: "whatsapp", text, messageId: id });
+  if (first !== "queued") { expect(sent).not.toHaveBeenCalled(); return { id, first, out: first }; }
+  expect(sent).toHaveBeenCalledTimes(1);
+  const [, data, opts] = sent.mock.calls[0] as unknown as [string, import("@/lib/consent/unsubscribe").UnsubGrayJob, { singletonKey: string }];
+  expect(opts.singletonKey).toBe(`unsub:${id}`);
+  expect(JSON.stringify(data)).not.toContain(text); // текст клиента в задание не кладём
+  return { id, first, out: await unsub.handleUnsubGray(data) };
 }
 const contactOf = async (id: string) => (await D().select().from(S().contacts).where(eq(S().contacts.id, id)))[0];
 const asks = () => D().select().from(S().approvals).where(eq(S().approvals.kind, "consent.unsubscribe"));
@@ -176,6 +186,36 @@ describe("серое у HomeStory: модель", () => {
     expect((await apply("homestory", contactId, convId, "Хватит")).out).toBe("none");
     expect(f.calls).toHaveLength(0);
     expect(await asks()).toHaveLength(0);
+  });
+});
+
+describe("очередь: приём не ждёт модель", () => {
+  it("серое HomeStory при приёме — только постановка в очередь, модель не вызвана, решения ещё нет", async () => {
+    const f = model(() => ({ unsubscribe: true, confidence: 0.5, reason: "x" }));
+    const { contactId, convId } = await client_("homestory");
+    const id = await message(convId, "Хватит");
+    expect(await unsub.applyUnsubscribeIntent({ contactId, business: "homestory", channel: "whatsapp", text: "Хватит", messageId: id })).toBe("queued");
+    expect(f.calls).toHaveLength(0);
+    expect(await asks()).toHaveLength(0);
+  });
+  it("повтор задания: один вызов модели и одно решение, даже после сбоя модели", async () => {
+    const f = model(() => { throw new Error("overloaded"); });
+    const { contactId, convId } = await client_("homestory");
+    const id = await message(convId, "Хватит");
+    const job = { contactId, business: "homestory" as const, channel: "whatsapp", messageId: id };
+    expect(await unsub.handleUnsubGray(job)).toBe("asked");
+    expect(await unsub.handleUnsubGray(job)).toBe("asked");
+    expect(f.calls).toHaveLength(1);
+    expect(await asks()).toHaveLength(1);
+  });
+  it("очереди нет — разбор в фоне без ожидания, решение появляется", async () => {
+    model(() => ({ unsubscribe: true, confidence: 0.5, reason: "x" }));
+    const q = await import("@/lib/queue");
+    vi.mocked(q.enqueue).mockRejectedValueOnce(new Error("no pg-boss"));
+    const { contactId, convId } = await client_("homestory");
+    const id = await message(convId, "Хватит");
+    expect(await unsub.applyUnsubscribeIntent({ contactId, business: "homestory", channel: "whatsapp", text: "Хватит", messageId: id })).toBe("queued");
+    await vi.waitFor(async () => expect(await asks()).toHaveLength(1), { timeout: 5000, interval: 50 });
   });
 });
 

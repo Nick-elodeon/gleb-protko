@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { t } from "@/i18n";
 import { notFound } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
@@ -15,14 +16,15 @@ import { resolveBusiness } from "@/lib/reports/package";
 import { adScope } from "@/lib/ads/repo";
 import { monthRange, rangeLabel } from "@/lib/numbers/period";
 import { adSpend } from "@/lib/numbers/spend";
-import { altegioUnpaidEstimate } from "@/lib/numbers/revenue";
+import { altegioUnpaidEstimate, revenueSources } from "@/lib/numbers/revenue";
+import { rangeBounds } from "@/lib/numbers/period";
 import { owedV1 } from "@/lib/numbers/debt";
 import { InfoTip } from "@/components/ui/info-tip";
 import type { ReportNotes } from "@/components/money/report-view";
 
 export const dynamic = "force-dynamic";
 const chip = (on: boolean) => "inline-flex min-h-[44px] items-center rounded-full border px-3.5 py-1 text-[14px] font-medium " + (on ? "border-primary bg-primary/[0.08] text-primary" : "border-line text-muted hover:bg-stone");
-const BIZ_NAME: Record<BizFilter, string> = { both: "Оба бизнеса", polar: "Polar", homestory: "HomeStory" };
+const BIZ_NAME: Record<BizFilter, string> = { both: "Все бизнесы", polar: "Polar", homestory: "HomeStory" };
 
 export default async function ReportPage({ searchParams }: { searchParams: Promise<{ period?: string; mode?: string; business?: string }> }) {
   const [session, scope, sp, flags] = await Promise.all([getSession(), getScope(), searchParams, loadFeatureFlags()]);
@@ -57,13 +59,15 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
     period: nRange.label,
     adSpend: can(session, "ads.read") && adsRange.to >= adsRange.from ? await adSpend(adScope(session, biz === "both" ? "all" : biz), adsRange) : null,
     altegio: await altegioUnpaidEstimate(bizList, nRange),
+    revenueSource: await revenueSources(bizList, rangeBounds(nRange).to),
+    noSourceBiz: bizList,
   };
   return (
     <div className="page-wide space-y-5">
       <PageHeader title="Деньги: отчёт" sub="Прибыль и убытки. Числа считает программа по документам, ИИ не используется." />
 
       <div className="flex flex-wrap items-center gap-2" aria-label="Период">
-        {(["month", "quarter", "year"] as const).map((k) => <Link key={k} className={chip(period.kind === k)} href={href({ period: period.kind === k ? period.key : kindTarget[k] })}>{k === "month" ? "Месяц" : k === "quarter" ? "Квартал" : "Год"}</Link>)}
+        {(["month", "quarter", "year"] as const).map((k) => <Link key={k} className={chip(period.kind === k)} href={href({ period: period.kind === k ? period.key : kindTarget[k] })}>{k === "month" ? t("numbers.report.kind.month") : k === "quarter" ? t("numbers.report.kind.quarter") : t("numbers.report.kind.year")}</Link>)}
         <span className="ml-1 flex items-center gap-1">
           <Link className="btn-ghost min-h-[44px] px-3" href={href({ period: neighbour(period, -1) })} aria-label="Предыдущий период">←</Link>
           <span className="min-w-32 text-center text-sm font-semibold first-letter:uppercase" data-period>{period.label}</span>
@@ -94,7 +98,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
         <a className="font-semibold text-primary" href={`/api/money/report?period=${period.key}&mode=${mode}&business=${biz}`}>Экспорт CSV</a>
         <a className="font-semibold text-primary" href={`/api/money/report?period=${period.key}&mode=${mode}&business=${biz}&detail=1`}>Документы CSV</a>
         <a className="font-semibold text-primary" href={`/api/money/package?period=${period.key}&business=${biz}`}>Пакет для бухгалтера (ZIP)</a>
-        <span className="text-xs text-muted">CSV: «;», UTF-8, десятичная запятая. Формат под программу бухгалтера выбирает владелец. Скачивания пишутся в журнал.</span>
+        <span className="text-xs text-muted">Скачивания пишутся в журнал.<InfoTip text="CSV: «;», UTF-8, десятичная запятая. Формат под программу бухгалтера выбирает владелец." /></span>
       </section>
     </div>
   );

@@ -1,4 +1,6 @@
 {
+  "tasks.aiStep.aiReadyNow": "ИИ уже подключён — нажмите «Пусть сделает ИИ».",
+  "tasks.aiStep.superseded": "Заменена новым разбором рекламы.",
   "tasks.api.sboyNaServereKod": "Сбой на сервере (код {status}).",
   "tasks.checklist.aaTekst": "Aa Текст",
   "tasks.checklist.chekList": "Чек-лист",

@@ -11,6 +11,7 @@ import type { AiStepPayload } from "@/lib/ai/run-agent";
 import { SchemaForm, normalize, type FieldErrors, type JsonSchema } from "./schema-form";
 import { AISuggestion } from "./ai-suggestion";
 import { submitStepAction, askAiAction, copyForAiAction } from "./actions";
+import { stepReasonText } from "@/lib/ai/step-reason";
 
 export type HumanStepProps = {
   taskId: string;
@@ -80,9 +81,9 @@ export function HumanStep({ taskId, step, assigneeName, dueAt, done, aiAvailable
   return (
     <section aria-label={`Шаг: ${step.title}`} className="space-y-4 rounded-panel border border-line bg-white p-4">
       <header>
-        <p className="text-[15px] font-semibold text-ink">{meta}</p>
-        <p className="mt-0.5 text-caption text-muted">{done ? "Шаг выполнен." : step.reasonText}</p>
-        {step.hint && <p className="mt-2 rounded-[10px] bg-surface-sunken px-3 py-2 text-[14px] text-ink">Подсказка: {step.hint}</p>}
+        <p className="text-body font-semibold text-ink">{meta}</p>
+        <p className="mt-0.5 text-caption text-muted">{done ? "Шаг выполнен." : stepReasonText(step.reason, step.reasonText, aiAvailable)}</p>
+        {step.hint && <p className="mt-2 rounded-[10px] bg-surface-sunken px-3 py-2 text-body text-ink">Подсказка: {step.hint}</p>}
       </header>
 
       {aiState === "loading" ? (
@@ -101,7 +102,7 @@ export function HumanStep({ taskId, step, assigneeName, dueAt, done, aiAvailable
           {aiAllowed && aiState !== "loading" && (
             <button type="button" className="btn-ghost min-h-[44px] text-ai" onClick={askAi}>✦ {draft != null ? "Переделать с ИИ" : "Пусть сделает ИИ"}</button>
           )}
-          <button type="button" className="btn-quiet min-h-[44px]" onClick={copy}>Скопировать задание для ИИ</button>
+          <button type="button" className="btn-quiet min-h-[44px]" onClick={copy}>Скопировать для ИИ</button>
         </div>
       )}
     </section>

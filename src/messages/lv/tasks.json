@@ -1,4 +1,6 @@
 {
+  "tasks.aiStep.aiReadyNow": "MI jau ir pievienots — nospiediet «Lai izdara MI».",
+  "tasks.aiStep.superseded": "Aizstāts ar jaunu reklāmas analīzi.",
   "tasks.api.sboyNaServereKod": "Servera kļūme (kods {status}).",
   "tasks.checklist.aaTekst": "Aa Teksts",
   "tasks.checklist.chekList": "Kontrolsaraksts",

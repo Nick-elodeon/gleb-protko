@@ -3,6 +3,8 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import clsx from "clsx";
+import { t as tl } from "@/i18n";
+import { InfoTip } from "@/components/ui/info-tip";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/toast";
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
@@ -58,7 +60,7 @@ export function AiBudgetBoard({ canEdit, status, keySetAt, agents, recent }: {
             : <StatusPill tone="muted">Не подключён</StatusPill>}
           {status.paused && <StatusPill tone="waiting">ИИ на паузе</StatusPill>}
         </div>
-        <p className="text-[14px] text-muted">
+        <p className="text-body text-muted">
           {status.unreadable ? "Сохранённый ключ не читается (сменился секрет сервера) — введите его заново. "
             : status.connected ? (status.source === "settings"
               ? `Ключ …${status.hint ?? ""} хранится зашифрованным${keySetAt ? `, сохранён ${fmtAt(keySetAt)}` : ""}. Целиком его больше не видно никому.`
@@ -87,7 +89,7 @@ export function AiBudgetBoard({ canEdit, status, keySetAt, agents, recent }: {
             </button>
           )}
         </div>
-        <div className="flex flex-wrap gap-x-6 gap-y-1 text-[15px]">
+        <div className="flex flex-wrap gap-x-6 gap-y-1 text-body">
           <span>Сегодня: <b>{eur(status.spentTodayCents)}</b></span>
           <span>За месяц: <b>{eur(status.spentMonthCents)}</b> из {eur(status.monthlyCents)}</span>
           <span className={clsx(status.usedPercent >= status.alertPercent ? "text-bad-text" : "text-muted")}>{Math.round(status.usedPercent)} %</span>
@@ -96,9 +98,9 @@ export function AiBudgetBoard({ canEdit, status, keySetAt, agents, recent }: {
           <div className={clsx("h-full rounded-full", barTone)} style={{ width: `${pct}%` }} />
         </div>
         {status.usedPercent >= 100
-          ? <p className="text-[14px] text-bad-text">Лимит исчерпан: следующие шаги делают люди, пока вы не поднимете лимит или не начнётся новый месяц.</p>
+          ? <p className="text-body text-bad-text">Лимит исчерпан: шаги делают люди до нового месяца или нового лимита.</p>
           : status.usedPercent >= status.alertPercent
-            ? <p className="text-[14px] text-warn-text">Израсходовано больше {status.alertPercent} % лимита.</p>
+            ? <p className="text-body text-warn-text">Израсходовано больше {status.alertPercent} % лимита.</p>
             : null}
         {canEdit && (
           <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); act(setBudgetAction(Number(limit.replace(",", ".")))); }}>
@@ -112,7 +114,7 @@ export function AiBudgetBoard({ canEdit, status, keySetAt, agents, recent }: {
       </section>
 
       <section aria-label="Агенты">
-        <h2 className="mb-2 text-[13px] font-medium uppercase tracking-wide text-muted">Агенты</h2>
+        <h2 className="mb-2 text-small font-medium text-muted">Агенты</h2>
         <ul className="divide-y divide-line rounded-panel border border-line bg-white">
           {agents.map((a) => {
             const reviewed = a.accepted + a.edited + a.rejected;
@@ -120,7 +122,7 @@ export function AiBudgetBoard({ canEdit, status, keySetAt, agents, recent }: {
               <li key={a.key} className="px-4 py-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="min-w-0 flex-1 basis-full md:basis-auto">
-                    <p className="text-[15px] font-medium text-ink">{a.title} <span className="text-caption font-normal text-muted">· {a.model === "main" ? "основная модель" : "быстрая модель"}</span></p>
+                    <p className="text-body font-medium text-ink">{a.title} <span className="text-caption font-normal text-muted">· {a.model === "main" ? "основная модель" : "быстрая модель"}</span></p>
                     <p className="text-caption text-muted">{a.purpose}</p>
                     <p className="mt-1 text-caption text-muted">
                       За месяц: {eur(a.spentMonthCents)} · ИИ {a.aiRuns} · вручную {a.manualSteps}{a.failed ? ` · ошибок ${a.failed}` : ""}
@@ -138,15 +140,16 @@ export function AiBudgetBoard({ canEdit, status, keySetAt, agents, recent }: {
       </section>
 
       <section aria-label="Последние запуски">
-        <h2 className="mb-2 text-[13px] font-medium uppercase tracking-wide text-muted">Последние запуски</h2>
-        {recent.length === 0 ? <p className="text-[14px] text-muted">Запусков ещё не было.</p> : (
+        <h2 className="mb-2 text-small font-medium text-muted">Последние запуски</h2>
+        {recent.length === 0 ? <p className="text-body text-muted">Запусков ещё не было.</p> : (
           <ul className="divide-y divide-line rounded-panel border border-line bg-white">
             {recent.map((r) => {
               const [word, tone] = STATUS[r.status] ?? [r.status, "muted" as StatusTone];
               return (
-                <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-[14px]">
+                <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-body">
                   <span className="shrink-0 text-muted md:w-[110px]">{fmtAt(r.at)}</span>
-                  <span className="order-last min-w-0 basis-full md:order-none md:basis-auto md:flex-1">{r.agentTitle}{r.reason ? <span className="text-muted"> · {r.reason}</span> : r.error ? <span className="text-muted"> · {r.error}</span> : null}</span>
+                  <span className="order-last min-w-0 basis-full md:order-none md:basis-auto md:flex-1">{r.agentTitle}{r.reason ? <span className="text-muted"> · {r.reason}</span> : r.error ? <span className="text-muted"> · {r.error}</span> : null}
+                    {canEdit && r.errorDetail && <details className="mt-1 text-caption text-muted" data-tech-detail><summary className="cursor-pointer">{tl("autopilot.runError.techTitle")}</summary><span className="block break-words">{r.errorDetail}</span></details>}</span>
                   {r.costCents ? <span className="text-muted">{eur(r.costCents)}</span> : null}
                   <StatusPill tone={tone}>{word}</StatusPill>
                   {r.taskId && r.status === "manual_pending" && <Link href={`/autopilot/ai/step/${r.taskId}`} className="btn-quiet min-h-[44px]">Открыть шаг</Link>}
@@ -170,7 +173,7 @@ function AgentSettings({ a, pending, onSave }: { a: AgentRow; pending: boolean; 
       e.preventDefault();
       onSave({ enabled, model, monthlyEuros: limit.trim() === "" ? null : Number(limit.replace(",", ".")), extraInstructions: extra });
     }}>
-      <label className="flex min-h-[44px] items-center gap-2 text-[15px]"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Агент включён</label>
+      <label className="flex min-h-[44px] items-center gap-2 text-body"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Агент включён</label>
       <div>
         <label htmlFor={`m-${a.key}`} className="label">Модель</label>
         <select id={`m-${a.key}`} className="input" value={model} onChange={(e) => setModel(e.target.value as "fast" | "main")}>
@@ -208,7 +211,7 @@ function GeminiSection({ g, canEdit, pending, act }: {
         <h2 className="text-panel font-semibold text-ink">Ключ Gemini</h2>
         {g.connected ? <StatusPill tone="done">Подключён</StatusPill> : <StatusPill tone="muted">Не подключён</StatusPill>}
       </div>
-      <p className="text-[14px] text-muted">
+      <p className="text-body text-muted">
         {g.unreadable ? "Сохранённый ключ Gemini не читается (сменился секрет сервера) — введите его заново. "
           : g.connected ? (g.source === "settings"
             ? `Ключ …${g.hint ?? ""} хранится зашифрованным${g.keySetAt ? `, сохранён ${fmtAt(g.keySetAt)}` : ""}.`
@@ -216,7 +219,7 @@ function GeminiSection({ g, canEdit, pending, act }: {
           : "Нужен для картинок к слайдам и расшифровки голоса. Без ключа слайды делаются из своих фото, каталога и типографики, голос — текстом."}
         {" "}Фото людей и клиентов (личные файлы) в Gemini не отправляются.
       </p>
-      <p className="text-[14px] text-muted">Сегодня картинок: <b className="text-ink">{g.imagesToday}</b> из {g.maxImagesPerDay} · за месяц на Gemini: <b className="text-ink">{eur(g.spentMonthCents)}</b> (входит в общий лимит)</p>
+      <p className="text-body text-muted">Сегодня картинок: <b className="text-ink">{g.imagesToday}</b> из {g.maxImagesPerDay} · за месяц на Gemini: <b className="text-ink">{eur(g.spentMonthCents)}</b> (входит в общий лимит)</p>
       {canEdit && (
         <>
           <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); act(() => saveGeminiKeyAction(key), () => setKey("")); }}>
@@ -226,7 +229,7 @@ function GeminiSection({ g, canEdit, pending, act }: {
             {g.source === "settings" && <button type="button" className="btn-danger min-h-[44px]" disabled={pending} onClick={() => act(() => clearGeminiKeyAction())}>Удалить ключ</button>}
           </form>
           <details className="rounded-[10px] bg-surface-sunken/50 p-3">
-            <summary className="min-h-[44px] cursor-pointer py-2 text-[15px] font-medium text-ink">Модели и лимиты</summary>
+            <summary className="min-h-[44px] cursor-pointer py-2 text-body font-medium text-ink">Модели и лимиты</summary>
             <form className="mt-2 grid gap-3 md:grid-cols-3" onSubmit={(e) => {
               e.preventDefault();
               act(saveGeminiSettingsAction({
@@ -240,7 +243,7 @@ function GeminiSection({ g, canEdit, pending, act }: {
               <div><label htmlFor="g-pp" className="label">Картинок на пост</label><input id="g-pp" inputMode="numeric" className="input" value={f.maxImagesPerPost} onChange={set("maxImagesPerPost")} /></div>
               <div><label htmlFor="g-pd" className="label">Картинок в день</label><input id="g-pd" inputMode="numeric" className="input" value={f.maxImagesPerDay} onChange={set("maxImagesPerDay")} /></div>
               <div><label htmlFor="g-vh" className="label">Голосовых в час</label><input id="g-vh" inputMode="numeric" className="input" value={f.maxVoicePerHour} onChange={set("maxVoicePerHour")} /></div>
-              <p className="text-caption text-muted md:col-span-3">Картинка стоит около 4 центов; перед запуском сумма резервируется из общего лимита. Неизвестная модель считается по самой дорогой цене.</p>
+              <p className="text-caption text-muted md:col-span-3">Картинка стоит около 4 центов.<InfoTip text="Перед запуском сумма резервируется из общего лимита. Неизвестная модель считается по самой дорогой цене." /></p>
               <div className="md:col-span-3"><button type="submit" className="btn-ghost min-h-[44px]" disabled={pending}>Сохранить</button></div>
             </form>
           </details>

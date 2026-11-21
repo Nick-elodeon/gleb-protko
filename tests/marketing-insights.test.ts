@@ -135,7 +135,8 @@ describe("model answer: schema and checks", () => {
   });
   it("rejects a number written by the model, a number in words, a link, an unknown fact, a bad schema", () => {
     expect(validateOutput({ ...good, summary: "Расход вырос на 20 процентов и достиг {f:hs.spend}." }, f).ok).toBe(false);
-    expect(validateOutput({ ...good, summary: "Заявок стало двадцать, расход {f:hs.spend}, всё хорошо." }, f).ok).toBe(false);
+    // 21.11: a number in words passes only when a count fact has it; 20 leads ARE in these facts, so the invented number here is 37
+    expect(validateOutput({ ...good, summary: "Заявок стало тридцать семь, расход {f:hs.spend}, всё хорошо." }, f).ok).toBe(false);
     expect(validateOutput({ ...good, ideas: [{ ...good.ideas[0], what: "Смотрите https://evil.example/x" }] }, f).ok).toBe(false);
     expect(validateOutput({ ...good, summary: "Расход {f:hs.nothing} за период, всё как обычно." }, f).ok).toBe(false);
     expect(validateOutput({ ...good, hypotheses: [{ ...good.hypotheses[0], durationDays: 0 }] }, f).ok).toBe(false);

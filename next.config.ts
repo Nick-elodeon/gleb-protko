@@ -6,6 +6,8 @@ import type { NextConfig } from "next";
  */
 export const LEGACY_REDIRECTS = [
   { source: "/crm", destination: "/inbox" },
+  // the menu item «Клиенты» leads to /inbox; the address /clients itself is typed by people (live 21.11: it was a page without menu)
+  { source: "/clients", destination: "/inbox" },
   { source: "/ads/ads", destination: "/ads" },
   { source: "/lab/content-ab", destination: "/lab?type=content" },
   { source: "/content", destination: "/content/plan" },

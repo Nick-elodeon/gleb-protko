@@ -6,13 +6,16 @@ import { allAgents } from "./define-agent";
 import { allAgentSettings } from "./config";
 import { LEGACY_AGENTS } from "./legacy";
 import { REFUSAL_TEXT } from "./gateway";
+import { runErrorText } from "./run-error";
+
+const errorOf = (r: { status: string; error: string | null; issues: unknown; reason: string | null }, manualStep: boolean) => {
+  const e = runErrorText(r, manualStep);
+  return { error: e.text, errorDetail: e.detail };
+};
 import "./agents";
 
-/** Wave 5: Gemini calls that are not `defineAgent` agents (generateImage / transcribeAudio) — switch and limit work the same. */
-export const GEMINI_AGENTS = [
-  { key: "slide_image", title: "Картинки для слайдов (Gemini)", purpose: "Рисует фон или иллюстрацию слайда по описанию; фото людей и клиентов не получает.", model: "main" as const },
-  { key: "voice_transcriber", title: "Расшифровка голоса (Gemini)", purpose: "Переводит голосовую заметку в текст для студии.", model: "fast" as const },
-];
+export { GEMINI_AGENTS } from "./agent-titles";
+import { GEMINI_AGENTS, agentTitle } from "./agent-titles";
 
 export type AgentRow = {
   key: string; title: string; purpose: string; defaultModel: "fast" | "main";
@@ -23,7 +26,12 @@ export type AgentRow = {
 
 export type RecentRun = {
   id: string; at: string; agentKey: string; agentTitle: string; mode: "ai" | "human"; status: string;
-  costCents: number | null; reason: string | null; error: string | null; taskId: string | null;
+  costCents: number | null; reason: string | null;
+  /** One human sentence («ИИ ответил не по форме — шаг передан человеку.»), never the raw text. */
+  error: string | null;
+  /** The raw text (validation issues, provider message): only for «Для настройщика», folded. */
+  errorDetail: string | null;
+  taskId: string | null;
 };
 
 export async function aiDashboard(now = new Date()): Promise<{ agents: AgentRow[]; recent: RecentRun[] }> {
@@ -62,10 +70,11 @@ export async function aiDashboard(now = new Date()): Promise<{ agents: AgentRow[
     });
   }
   const titles = new Map(defs.map((d) => [d.key, d.title]));
+  const noPersonStep = new Set(allAgents().filter((a) => a.manualStep === false).map((a) => a.key));
   const rows = await db().select().from(schema.aiRuns).orderBy(desc(schema.aiRuns.createdAt)).limit(30);
   const recent: RecentRun[] = rows.map((r) => ({
-    id: r.id, at: r.createdAt.toISOString(), agentKey: r.agentKey, agentTitle: titles.get(r.agentKey) ?? r.agentKey, mode: r.mode, status: r.status,
-    costCents: r.costCents, reason: r.reason ? REFUSAL_TEXT[r.reason as keyof typeof REFUSAL_TEXT] ?? r.reason : null, error: r.error && Array.isArray(r.issues) && r.issues.length ? `${r.error}: ${(r.issues as unknown[]).slice(0, 4).map((x) => String(x).slice(0, 160)).join("; ")}` : r.error, taskId: r.taskId,
+    id: r.id, at: r.createdAt.toISOString(), agentKey: r.agentKey, agentTitle: titles.get(r.agentKey) ?? agentTitle(r.agentKey), mode: r.mode, status: r.status,
+    costCents: r.costCents, reason: r.reason ? REFUSAL_TEXT[r.reason as keyof typeof REFUSAL_TEXT] ?? r.reason : null, ...errorOf(r, !noPersonStep.has(r.agentKey)), taskId: r.taskId,
   }));
   return { agents, recent };
 }

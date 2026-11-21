@@ -53,10 +53,12 @@ export async function monthResult(s: Session, month: string, today: string, now 
     received(biz, range), owed(biz, today, now),
   ]);
   const businesses: BizResult[] = perBiz.map((x) => ({ ...x, altegio: x.altegio && (x.altegio.value ?? 0) > 0 ? x.altegio : null }));
-  const unallocated = biz.length >= 2 ? businesses.reduce((a, b) => a + (b.profit.value ?? 0), 0) - (total.value ?? 0) : 0;
+  // from the P&L itself: a business without a revenue source has `profit.value = null`, but its expenses still belong to it, not to «nobody»
+  const unallocated = biz.length >= 2 ? businesses.reduce((a, b) => a + b.profit.pnl.resultCents, 0) - total.pnl.resultCents : 0;
   const verdict = verdictOf(businesses.map((b) => ({
     name: b.name, resultCents: b.profit.value ?? 0, adsCents: b.profit.adsCents, resultBeforeAdsCents: (b.profit.value ?? 0) + b.profit.adsCents,
-    hasData: b.profit.revenueCents !== 0 || b.profit.expensesCents !== 0 || (b.received.value ?? 0) !== 0,
+    // no revenue source → the profit is not computed, so the sentence does not call it «в минусе»
+    hasData: b.profit.value != null && (b.profit.revenueCents !== 0 || b.profit.expensesCents !== 0 || (b.received.value ?? 0) !== 0),
   })), total.value ?? 0);
   return { month, today, businesses, total, unallocatedCents: unallocated, receivedTotal: recTotal, owedTotal, verdict };
 }

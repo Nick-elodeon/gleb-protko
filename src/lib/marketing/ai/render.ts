@@ -40,6 +40,40 @@ export function numberWords(text: string): string[] {
   return hits.filter((w) => !["один", "одна", "одно", "one", "viens", "viena", "half", "половина"].includes(w) || /\b(?:один|одна|одно|one|viens|viena)\s+(?:заявк|запис|клик|день|евро|€|lead|click|day|euro|pieteikum|klikšķ|dien)/iu.test(text));
 }
 
+// ---- the value of a number written in words: «две кампании» is fine when the facts have 2 (live 21.11: «две», «ноль» rejected the whole analysis)
+// values in the order of the word lists above (no second copy of the words): null = a word without one value («процент», «вдвое», «тысяч»)
+const RU_VAL: (number | null)[] = [0, 1, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400, 500, null, null, null, null, 1.5, 1.5, 0.5, null, null, null, null, null, null, null, null];
+const RU_STEM_VAL: (number | null)[] = [20, 30, 40, 50, 60, 70, 80, 90, 15, 12, 11, 13, 14, 16, 17, 18, 19, 10, null, null, null, 2, 3, 3, 4, 4, 5, 6, 7, 8, 9];
+const LV_VAL: (number | null)[] = [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6, 7, 8, 9, 10, 11, 12, 20, 30, 40, 50, 100, 100, null, null, 1.5, null, null, null, null];
+const EN_VAL: (number | null)[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 20, 30, 40, 50, 60, 70, 80, 90, 100, null, null, null, null, null, null, 0.5, null, null];
+const VALUE = new Map<string, number | null>([...RU.map((w, i) => [w, RU_VAL[i] ?? null] as const), ...LV.map((w, i) => [w, LV_VAL[i] ?? null] as const), ...EN.map((w, i) => [w, EN_VAL[i] ?? null] as const)]);
+const wordValue = (w: string): number | null => {
+  for (const x of [w, w.replace(/е/g, "ё")]) if (VALUE.has(x)) return VALUE.get(x) ?? null;
+  const i = RU_STEMS.findIndex((s) => w.startsWith(s));
+  return i >= 0 ? RU_STEM_VAL[i] ?? null : null; // «процент», «вдвое», «тысяч»: a word without one value stays a written number
+};
+
+/**
+ * Numbers written in words, each with its value: neighbours add up («сто двадцать пять» = 125). `value` is null when a word has no single value
+ * («вдвое», «процентов», «тысяч»): such a number can never be checked against the facts.
+ */
+export function numberWordValues(text: string): { words: string; value: number | null }[] {
+  const hits = new Set(numberWords(text));
+  if (!hits.size) return [];
+  const words = text.toLowerCase().replace(/ё/g, "е").split(/[^\p{L}-]+/u).filter(Boolean);
+  const out: { words: string; value: number | null }[] = [];
+  let cur: string[] = [];
+  const flush = () => {
+    if (!cur.length) return;
+    const vals = cur.map(wordValue);
+    out.push({ words: cur.join(" "), value: vals.some((v) => v == null) ? null : vals.reduce<number>((a, v) => a + (v as number), 0) });
+    cur = [];
+  };
+  for (const w of words) { if (hits.has(w)) cur.push(w); else flush(); }
+  flush();
+  return out;
+}
+
 // ---- imperatives about money / cabinet actions that the proposal does not contain
 const IMPERATIVES: [RegExp, string][] = [
   [/(?:поднимите|повысьте|увеличьте|удвойте|добавьте бюджет|increase|raise|double|palieliniet|paceliet)/iu, "budget_up"],

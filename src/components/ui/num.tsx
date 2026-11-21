@@ -27,12 +27,13 @@ export function numCaption(n: Pick<NumModel, "period" | "source">): string {
   return n.source ? `${n.period} · ${n.source}` : n.period;
 }
 
+/** Длинное значение («990,67 € → 1 pieteikums») — на ступень меньше, чтобы слово не рвалось в узкой плитке. */
 export function Num({ n, size = "body", className }: { n: NumModel; size?: "display" | "body"; className?: string }) {
   if (!n.period?.trim()) return null; // число без периода не показываем (правило единого словаря)
   return (
     <span className={clsx("inline-flex min-w-0 flex-col", className)}>
       {n.label && <span className="text-small text-muted">{n.label}{n.tipId && <InfoTip id={n.tipId} />}</span>}
-      <span className={clsx("num min-w-0 break-words text-ink", size === "display" ? "text-display" : "text-body font-semibold")}>{n.value}</span>
+      <span className={clsx("num min-w-0 break-words text-ink", size === "display" ? (String(n.value).length > 10 ? "text-title" : "text-display") : "text-body font-semibold")}>{n.value}</span>
       {n.note && <span className="text-small font-semibold text-bad-text">{n.note}</span>}
       <span className="text-small text-muted">{numCaption(n)}</span>
       {n.freshLabel && <StatusBadge className="mt-1 self-start" tone={n.freshness === "stale" ? "warn" : "muted"} label={n.freshLabel} />}

@@ -512,5 +512,16 @@
   "decisions.fin.noFigures": "Skaitļu par mēnesi vēl nav.",
   "decisions.fin.closeQuestion": "Aizvērt {month}?",
   "decisions.fin.fnCategory": "Izdevumu kategorija",
-  "decisions.fin.fnClose": "Aizvērt mēnesi"
+  "decisions.fin.fnClose": "Aizvērt mēnesi",
+  "decisions.kindText.ostanovkaAvtosoobscheniy": "Lūgums nerakstīt",
+  "decisions.kindText.ostanovitAvtosoobscheniya": "Apturēt automātiskās ziņas",
+  "decisions.kindText.avtosoobscheniyaKlientuOstanovyatsya": "Atgādinājumi un ziņu izsūtnes šim klientam beigsies. Rakstīt pašrocīgi var.",
+  "decisions.kindText.snovaRazreshitMozhnoV": "Atkal atļaut var klienta kartītē.",
+  "decisions.unsub.askTitle": "Šķiet, klients lūdz nerakstīt — apturēt automātiskās ziņas?",
+  "decisions.unsub.askSummary": "{name}: pārbaudiet saraksti. Pagaidām automātiskās ziņas turpinās.",
+  "decisions.unsub.agentTitle": "Lūgums nerakstīt",
+  "decisions.unsub.agentPurpose": "Saprast, vai HomeStory klients lūdz pārtraukt automātiskās ziņas, kad noteikumi nav droši.",
+  "decisions.unsub.activityRule": "Klients lūdza nerakstīt: automātiskās ziņas apturētas",
+  "decisions.unsub.activityAi": "Klients lūdza nerakstīt (saprata MI): automātiskās ziņas apturētas",
+  "decisions.unsub.activityDecision": "Automātiskās ziņas apturētas pēc lēmuma: klients lūdza nerakstīt"
 }

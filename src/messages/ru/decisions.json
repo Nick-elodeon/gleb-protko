@@ -512,5 +512,16 @@
   "decisions.fin.noFigures": "Цифр за месяц пока нет.",
   "decisions.fin.closeQuestion": "Закрыть {month}?",
   "decisions.fin.fnCategory": "Категория расхода",
-  "decisions.fin.fnClose": "Закрыть месяц"
+  "decisions.fin.fnClose": "Закрыть месяц",
+  "decisions.kindText.ostanovkaAvtosoobscheniy": "Просьба не писать",
+  "decisions.kindText.ostanovitAvtosoobscheniya": "Остановить автосообщения",
+  "decisions.kindText.avtosoobscheniyaKlientuOstanovyatsya": "Напоминания и рассылки этому клиенту прекратятся. Вручную писать можно.",
+  "decisions.kindText.snovaRazreshitMozhnoV": "Снова разрешить можно в карточке клиента.",
+  "decisions.unsub.askTitle": "Похоже, клиент просит не писать — остановить автосообщения?",
+  "decisions.unsub.askSummary": "{name}: проверьте переписку. Пока автосообщения идут.",
+  "decisions.unsub.agentTitle": "Просьба не писать",
+  "decisions.unsub.agentPurpose": "Понять, просит ли клиент HomeStory прекратить автосообщения, когда правила не уверены.",
+  "decisions.unsub.activityRule": "Клиент попросил не писать: автосообщения остановлены",
+  "decisions.unsub.activityAi": "Клиент попросил не писать (понял ИИ): автосообщения остановлены",
+  "decisions.unsub.activityDecision": "Автосообщения остановлены по решению: клиент просил не писать"
 }

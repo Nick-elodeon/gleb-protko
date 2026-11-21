@@ -13,3 +13,5 @@ export { receiptReaderAgent, ReceiptReaderInput, ReceiptReaderOutput, RECEIPT_RU
 export { searchTermClassifierAgent } from "@/lib/ads/search-terms";
 export { competitorDigestAgent } from "@/lib/competitors/digest";
 export { videoEdlAgent, VideoEdlInput, VIDEO_EDL_RULES } from "@/lib/video-editor/edl-agent";
+// S14 + ИИ: серые случаи отписки HomeStory (Polar — никогда).
+export { unsubscribeIntentAgent } from "@/lib/consent/unsubscribe-ai";

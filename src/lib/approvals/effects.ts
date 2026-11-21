@@ -17,6 +17,7 @@ const EFFECTS: Record<string, KindEffect> = {
   "task.assign": "internal",
   "task.stuck": "internal",
   "lab.decision": "internal_reversible",
+  "consent.unsubscribe": "internal_reversible",
   // наружу
   "post.publish": "publish",
   "lab.launch": "publish",

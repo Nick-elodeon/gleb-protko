@@ -118,7 +118,7 @@ export default async function DealPage({ params, searchParams }: { params: Promi
           <span>{tl("clients.id.sozdana", { createdAt: dm(deal.createdAt) })}{sourceText && tl("clients.id.istochnik", { channellabel: sourceText })}</span>
         </>}
         actions={canEdit ? <DealOutcome id={deal.id} status={deal.status} business={deal.business} contactId={deal.contactId} quiet /> : undefined} />
-      <div className="mb-4"><DealStepper id={deal.id} stages={pipe.stages.filter((s) => s.semantics === "process").map((s) => ({ key: `${pk}:${s.key}`, label: s.label }))} current={deal.stage} status={deal.status} /></div>
+      <div className="mb-4"><DealStepper id={deal.id} stages={pipe.stages.filter((s) => s.semantics === "process").map((s) => ({ key: `${pk}:${s.key}`, label: s.label }))} current={deal.stage} status={deal.status} measureHref={hs && !order && pk === "hs_sewing" ? newOrder : undefined} /></div>
 
       <EntityTabs active={tab} tabs={[{ key: "overview", label: tl("common.common.obzor") }, { key: "quotes", label: tl("clients.common.kp"), count: quotes.length }, { key: "files", label: tl("common.common.fayly") }, { key: "activity", label: tl("common.common.aktivnost") }]} />
 

@@ -15,6 +15,7 @@ import { fmtMoney, lineTotal, quoteTotals, toCents } from "@/lib/money";
 import { fabricMeters, QUOTE_UNITS, type CalcSettings } from "@/lib/pricing";
 import { MoneyInput } from "@/components/orders/money-input";
 import { useDraft, useOnline } from "@/components/orders/use-draft";
+import { t } from "@/i18n";
 
 type Line = { title: string; qty: number; unit: string; price: number };
 type Lang = "ru" | "lv" | "en";
@@ -138,7 +139,7 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
     if (!r) return;
     const pa = r.pendingApproval as { message?: string } | undefined;
     if (pa) { setSendOpen(false); toast.show({ text: pa.message ?? "КП отправлено на утверждение: после решения оно уйдёт клиенту.", tone: "info" }); router.refresh(); return; }
-    if (!r.url) { setSendOpen(false); toast.ok("КП уже отправлено: ссылку можно выпустить в блоке «Ссылка клиенту»"); router.refresh(); return; }
+    if (!r.url) { setSendOpen(false); toast.ok("КП уже отправлено, ссылка — ниже"); router.refresh(); return; }
     setSent({ url: String(r.url) }); router.refresh();
   };
   const copy = async (text: string, what = "Ссылка скопирована") => {
@@ -244,7 +245,7 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
               onChange={(iso) => set("validUntil", iso ? toRigaLocalInput(iso).slice(0, 10) : null)} />
             <label><span className="label">Язык КП</span>
               <select className="input" disabled={frozen} value={p.language} onChange={(e) => changeLang(e.target.value as Lang)}>{(Object.keys(LANG_NAME) as Lang[]).map((k) => <option key={k} value={k}>{LANG_NAME[k]}</option>)}</select>
-              <span className="mt-1 block text-xs text-muted">Условия обновятся на выбранном языке, ваши правки сохраним. Названия позиций остаются как введены.</span>
+              <span className="mt-1 block text-xs text-muted">Условия сменят язык, правки сохранятся. Позиции не переводятся.</span>
               {langMismatch && <span className="mt-1 block rounded-lg bg-warn/10 px-2 py-1.5 text-xs text-ink">{langMismatch}</span>}</label>
             <label className="sm:col-span-2"><span className="label">Условия</span><textarea rows={4} className="input" disabled={frozen} maxLength={4000} value={p.terms} onChange={(e) => set("terms", e.target.value)} /></label>
           </section>
@@ -257,7 +258,7 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
               <div className="flex justify-between"><dt className="text-muted">Подытог</dt><dd className="num">{eur(totals.subtotal)}</dd></div>
               {totals.discount > 0 && <div className="flex justify-between"><dt className="text-muted">Скидка {p.discountPercent}%</dt><dd className="num">−{eur(totals.discount)}</dd></div>}
               {totals.vat && vat.mode !== "off" && vat.showLine && <div className="flex justify-between text-muted"><dt>{vat.mode === "included" ? "в т.ч. НДС (PVN)" : "НДС (PVN)"} {vat.rate}%</dt><dd className="num">{eur(totals.vat.vat)}</dd></div>}
-              <div className="flex justify-between border-t border-line pt-2 text-[17px] font-bold"><dt>Итого</dt><dd className="num">{eur(totals.total)}</dd></div>
+              <div className="flex justify-between border-t border-line pt-2 text-h font-bold"><dt>Итого</dt><dd className="num">{eur(totals.total)}</dd></div>
               {totals.prepay > 0 && <><div className="flex justify-between"><dt className="text-muted">Предоплата {p.prepayPercent}%</dt><dd className="num">{eur(totals.prepay)}</dd></div><div className="flex justify-between"><dt className="text-muted">Остаток</dt><dd className="num">{eur(totals.balance)}</dd></div></>}
             </dl>
             {vat.mode === "excluded" && <p className="mt-2 text-xs text-muted">Цены без НДС (PVN): налог добавляется сверху.</p>}
@@ -289,24 +290,25 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
       <Dialog open={sendOpen} onClose={() => !busy && setSendOpen(false)} persistent={busy} title={sent ? "Ссылка на КП готова" : "Отправить КП клиенту?"}
         description={sent ? "Ссылка активна. Отправьте её клиенту сами: из панели сообщение не уходит, пока не подключён WhatsApp." : "После отправки цены изменить нельзя — можно создать новую версию."}
         footer={sent ? <>
-          {order.stage !== "quote" && order.stage !== "cancelled" && !["prepaid", "in_work", "ready", "delivery", "done"].includes(order.stage) && <button className="btn-ghost" onClick={() => moveStage("quote", "КП")}>Перевести заказ на этап «КП»</button>}
+          {order.stage !== "quote" && order.stage !== "cancelled" && !["prepaid", "in_work", "ready", "delivery", "done"].includes(order.stage) && <button className="btn-ghost" onClick={() => moveStage("quote", "КП")}>На этап «КП»</button>}
           <button className="btn-primary" onClick={() => setSendOpen(false)}>Готово</button></> : <>
           <button className="btn-quiet" onClick={() => setSendOpen(false)} disabled={busy}>Назад к правкам</button>
-          <button className="btn-primary min-h-[44px]" data-autofocus onClick={doSend} disabled={busy || (companyBlocking && !sendAnyway)}>{busy ? "Отправляю…" : "Отправить: получить ссылку"}</button></>}>
+          <button className="btn-primary min-h-[44px]" data-autofocus onClick={doSend} disabled={busy || totals.total <= 0 || (companyBlocking && !sendAnyway)}>{busy ? "Отправляю…" : "Отправить: получить ссылку"}</button></>}>
         {!sent ? (
           <div className="space-y-2 text-sm">
             <p>Итого <b className="num">{eur(totals.total)}</b>{totals.prepay > 0 && <>, предоплата <b className="num">{eur(totals.prepay)}</b></>}. Позиций: {p.lines.length}.</p>
+            {totals.total <= 0 && <p role="alert" className="rounded-lg bg-bad/10 px-3 py-2 text-bad-text">{t("orders.dealSync.quoteZero")}</p>}
             {companyMissing.length > 0 && <p className="rounded-lg bg-warn/10 px-3 py-2">В реквизитах не заполнено: {companyMissing.join(", ")}. Клиент не увидит этих данных. <Link href="/settings/company" className="font-semibold text-primary hover:underline">Заполнить реквизиты</Link></p>}
-            {companyBlocking && <label className="flex items-start gap-2 rounded-lg border border-bad/30 bg-bad/5 px-3 py-2"><input type="checkbox" className="mt-1 h-4 w-4" checked={sendAnyway} onChange={(e) => setSendAnyway(e.target.checked)} /><span>У КП не будет названия компании или контактов, клиенту будет некуда позвонить. Всё равно отправить.</span></label>}
-            {urlIsLocal && <p className="rounded-lg bg-bad/10 px-3 py-2 text-bad-text" title="Переменная APP_URL">Ссылка пока работает только на этом компьютере. Укажите публичный адрес сайта в настройках сервера.</p>}
+            {companyBlocking && <label className="flex items-start gap-2 rounded-lg border border-bad/30 bg-bad/5 px-3 py-2"><input type="checkbox" className="mt-1 h-4 w-4" checked={sendAnyway} onChange={(e) => setSendAnyway(e.target.checked)} /><span>Нет названия компании и контактов: клиенту некуда позвонить. Всё равно отправить.</span></label>}
+            {urlIsLocal && <p className="rounded-lg bg-bad/10 px-3 py-2 text-bad-text">{t("orders.dealSync.linkLocal")}</p>}
           </div>
         ) : (
           <div className="space-y-3 text-sm">
             <label className="block"><span className="label">Ссылка для клиента</span><input readOnly className="input num" value={sent.url} onFocus={(e) => e.currentTarget.select()} /></label>
-            {urlIsLocal && <p className="rounded-lg bg-bad/10 px-3 py-2 text-bad-text" title="Переменная APP_URL">Ссылка пока работает только на этом компьютере: клиент её не откроет. Укажите публичный адрес сайта в настройках сервера.</p>}
+            {urlIsLocal && <p className="rounded-lg bg-bad/10 px-3 py-2 text-bad-text">{t("orders.dealSync.linkLocal")}</p>}
             <div className="flex flex-wrap gap-2">
               <button className="btn-primary" onClick={() => copy(sent.url)}>Скопировать ссылку</button>
-              <button className="btn-ghost" onClick={() => copy(msgText(sent.url), "Текст со ссылкой скопирован")}>Скопировать текст со ссылкой</button>
+              <button className="btn-ghost" onClick={() => copy(msgText(sent.url), "Текст со ссылкой скопирован")}>Копировать текст</button>
               {waHref(order.phone, msgText(sent.url)) ? <a className="btn-ghost" target="_blank" rel="noopener noreferrer" href={waHref(order.phone, msgText(sent.url))!}><Icon name="whatsapp" className="h-4 w-4" />WhatsApp</a> : <span className="self-center text-xs text-muted">У клиента нет пригодного телефона для WhatsApp</span>}
             </div>
           </div>
@@ -320,7 +322,7 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
       <Dialog open={!!acceptedInfo} onClose={() => setAcceptedInfo(null)} title="КП принято" description={acceptedInfo ? `Сумма заказа №${order.number} теперь ${eur(acceptedInfo.total)}.` : undefined}
         footer={<>
           <button className="btn-quiet" onClick={() => setAcceptedInfo(null)}>Позже</button>
-          {order.stage === "quote" || order.stage === "measure" || order.stage === "new" ? <button className="btn-ghost" onClick={async () => { await moveStage("prepaid", "Предоплата"); }}>Перевести на «Предоплата»</button> : null}
+          {order.stage === "quote" || order.stage === "measure" || order.stage === "new" ? <button className="btn-ghost" onClick={async () => { await moveStage("prepaid", "Предоплата"); }}>На этап «Предоплата»</button> : null}
           <button className="btn-primary" onClick={() => router.push(`/orders/${order.id}?pay=1`)}>Принять предоплату{acceptedInfo && acceptedInfo.prepay > 0 ? ` ${eur(acceptedInfo.prepay)}` : ""}</button>
         </>}>
         <p className="text-sm text-muted">Этап заказа сам не меняется: переведите его, когда клиент подтвердит и внесёт предоплату.</p>

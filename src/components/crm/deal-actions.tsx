@@ -11,13 +11,15 @@ import { errorMessage } from "@/lib/api-client";
 import { parseMoney } from "@/lib/money";
 import { t as tl } from "@/i18n";
 
-export function DealStepper({ id, stages, current, status }: { id: string; stages: { key: string; label: string }[]; current: string; status: string }) {
+export function DealStepper({ id, stages, current, status, measureHref }: { id: string; stages: { key: string; label: string }[]; current: string; status: string;
+  /** Заказа ещё нет: «Замер назначен» открывает создание замера с датой (этап сделки встанет сам), а не просто двигает полосу. */
+  measureHref?: string }) {
   const router = useRouter();
   const toast = useToast();
   // Выигранная сделка: все этапы пройдены (полоса не «застревает» на промежуточном этапе).
   const idx = status === "won" ? stages.length : stages.findIndex((s) => s.key === current);
   const { busy, run } = useSubmit();
-  const go = (key: string) => run(async () => {
+  const go = (key: string) => measureHref && key.endsWith(":measure_set") ? router.push(measureHref) : run(async () => {
     try { await request(`/api/deals/${id}`, { method: "PATCH", body: { stage: key } }); router.refresh(); }
     catch (e) { toast.error(e, tl("clients.dealActions.neUdalosPerenestiSdelku")); }
   });

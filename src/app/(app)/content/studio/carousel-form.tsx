@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { api, errorMessage } from "@/lib/api-client";
 import { NotConnected } from "@/components/ui/not-connected";
+import { t as tl } from "@/i18n";
 
 export type Preset = { id: string; label: string; hint: string };
 type Link = { url: string; ok: boolean; researchId: string | null; error: string | null; reused: boolean; review: string; evidence: { title: string | null; images: string[]; offers: { price: string | null; currency: string | null }[] } | null };
@@ -38,10 +39,10 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
         stream.getTracks().forEach((t) => t.stop());
         const fd = new FormData(); fd.append("business", business); fd.append("file", new File(chunks, "voice.webm", { type: r.mimeType || "audio/webm" }));
         try { const res = await fetch("/api/content/voice", { method: "POST", body: fd }); const j = await res.json(); if (!res.ok) throw new Error(j.error); setRequest((x) => `${x}${x ? "\n" : ""}${j.text}`); }
-        catch (e) { setError((e as Error).message || "Не удалось распознать запись."); }
+        catch (e) { setError((e as Error).message || tl("content.carouselForm.neUdalosRaspoznatZapis")); }
       };
       r.start(); setRec(r);
-    } catch { setError("Нет доступа к микрофону."); }
+    } catch { setError(tl("content.carouselForm.netDostupaKMikrofonu")); }
   }
 
   useEffect(() => {
@@ -67,7 +68,7 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
   async function blank() {
     setBusy(true); setError(null);
     try {
-      const j = await api<{ postId: string }>("/api/content/editor/blank", { method: "POST", body: { business, slides: 5, language } });
+      const j = await api<{ postId: string }>("/api/content/editor/blank", { method: "POST", body: { business, slides: 5, language, brief: request.trim() || undefined, assetIds: assetIds.length ? assetIds : undefined } });
       router.push(`/content/posts/${j.postId}/editor`);
     } catch (e) { setError(errorMessage(e)); setBusy(false); }
   }
@@ -75,7 +76,7 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
   return (
     <div className="space-y-4" data-testid="carousel-form">
       <div>
-        <span className="label">Цель карусели</span>
+        <span className="label">{tl("content.carouselForm.celKaruseli")}</span>
         <div className="flex flex-wrap gap-1.5">
           {presets.map((p) => (
             <button key={p.id} type="button" title={p.hint} onClick={() => setPreset(p.id)}
@@ -85,11 +86,11 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
         <p className="mt-1 text-xs text-muted">{presets.find((p) => p.id === preset)?.hint}</p>
       </div>
       <div>
-        <label className="label" htmlFor="car-request">О чём карусель</label>
+        <label className="label" htmlFor="car-request">{tl("content.carouselForm.oChemKarusel")}</label>
         <textarea id="car-request" value={request} onChange={(e) => setRequest(e.target.value)} rows={5} className="input resize-y"
-          placeholder="Опишите задачу своими словами. Ссылки на товары можно вставить сюда же — система откроет их и возьмёт только то, что нашла на странице." />
+          placeholder={tl("content.carouselForm.opishiteZadachuSvoimiSlovami")} />
         <div className="mt-1.5 flex flex-wrap gap-1.5">
-          {voice && <button type="button" onClick={toggleVoice} className={clsx("chip border px-2 py-1 text-xs", rec ? "border-bad bg-bad/10 text-bad-text" : "border-line bg-white")}>{rec ? "■ Остановить запись" : "🎤 Надиктовать"}</button>}
+          {voice && <button type="button" onClick={toggleVoice} className={clsx("chip border px-2 py-1 text-xs", rec ? "border-bad bg-bad/10 text-bad-text" : "border-line bg-white")}>{rec ? tl("content.carouselForm.ostanovitZapis") : tl("content.carouselForm.nadiktovat")}</button>}
           {HINTS.map((h) => <button key={h} type="button" onClick={() => setRequest((r) => (r ? `${r.trim()}\n${h}.` : `${h}.`))} className="chip border border-line bg-white px-2 py-1 text-xs text-ink-2 hover:bg-stone-2">+ {h}</button>)}
         </div>
       </div>
@@ -97,8 +98,8 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
       {urls.length > 0 && (
         <div className="rounded-xl border border-line bg-stone-2/50 p-3" data-testid="links-block">
           <div className="flex items-center justify-between gap-2">
-            <b className="text-sm">Ссылки: {urls.length}</b>
-            <button type="button" onClick={check} disabled={checking} className="btn-ghost px-3 py-1.5 text-xs">{checking ? "Открываю…" : "Проверить ссылки"}</button>
+            <b className="text-sm">{tl("content.carouselForm.ssylki", { length: urls.length })}</b>
+            <button type="button" onClick={check} disabled={checking} className="btn-ghost px-3 py-1.5 text-xs">{checking ? tl("content.carouselForm.otkryvayu") : tl("content.carouselForm.proveritSsylki")}</button>
           </div>
           <ul className="mt-2 space-y-1.5">
             {urls.map((u) => {
@@ -106,9 +107,9 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
               return (
                 <li key={u} className="text-xs">
                   <div className="truncate font-semibold text-ink-2">{u}</div>
-                  {r?.ok && <div className="text-ok-text">Нашли: {r.evidence?.title ?? "товар"}{r.evidence?.offers[0]?.price ? ` · ${r.evidence.offers[0].price} ${r.evidence.offers[0].currency ?? ""}` : ""}{r.evidence?.images.length ? ` · фото: ${r.evidence.images.length}` : ""}{r.reused ? " · из кэша" : ""}</div>}
+                  {r?.ok && <div className="text-ok-text">{tl("content.carouselForm.nashli", { title: r.evidence?.title ?? tl("content.carouselForm.tovar") })}{r.evidence?.offers[0]?.price ? ` · ${r.evidence.offers[0].price} ${r.evidence.offers[0].currency ?? ""}` : ""}{r.evidence?.images.length ? tl("content.carouselForm.foto", { length: r.evidence.images.length }) : ""}{r.reused ? tl("content.carouselForm.izKesha") : ""}</div>}
                   {r && !r.ok && <div className="text-bad-text" role="alert">{r.error}</div>}
-                  {!r && <div className="text-muted">Ещё не проверена. Без проверки карусель не сможет взять данные со страницы.</div>}
+                  {!r && <div className="text-muted">{tl("content.carouselForm.escheNeProverenaBez")}</div>}
                 </li>
               );
             })}
@@ -117,16 +118,16 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
       )}
 
       {rd && !rd.ready && (
-        <p className="rounded-lg bg-warn/10 px-3 py-2 text-xs text-ink-2">Бренд-кит заполнен на {rd.done} из {rd.required}: не хватает — {rd.missing.join(", ") || "данных"}. Карусель соберётся, но будет общее. <a className="font-bold text-primary" href={`/content/knowledge?business=${business}`}>Заполнить</a></p>
+        <p className="rounded-lg bg-warn/10 px-3 py-2 text-xs text-ink-2">{tl("content.carouselForm.firmennyyStilZapolnenNa", { done: rd.done, required: rd.required, missing: rd.missing.join(", ") || tl("content.carouselForm.dannyh") })}<a className="font-bold text-primary" href={`/content/knowledge?business=${business}`}>{tl("content.carouselForm.zapolnit")}</a></p>
       )}
-      {!aiReady && <NotConnected what="Claude" manualAction="кнопка «Собрать» создаст задачу: слайды вы заполните сами по форме, картинки и проверки сделает система." />}
-      {aiReady && !geminiReady && <p className="rounded-lg bg-stone-2 px-3 py-2 text-xs text-ink-2">Генерация картинок выключена (нет ключа Gemini): слайды будут типографикой и фото товара со страницы. Своё фото можно поставить на слайд после сборки.</p>}
-      {est && aiReady && <p className="text-xs text-muted" data-testid="estimate">Оценка: до <b className="text-ink">{(est.totalCents / 100).toFixed(2)} €</b> (текст {(est.textCents / 100).toFixed(2)} €{est.images ? `, картинки до ${est.images}` : ""}). Точная сумма появится на карточке после сборки.</p>}
+      {!aiReady && <NotConnected what={tl("content.common.ii")} manualAction={tl("content.carouselForm.knopkaSozdatZadachuSobrat")} />}
+      {aiReady && !geminiReady && <p className="rounded-lg bg-stone-2 px-3 py-2 text-xs text-ink-2">{tl("content.carouselForm.kartinkiIiVyklyuchenySlaydy")}</p>}
+      {est && aiReady && <p className="text-xs text-muted" data-testid="estimate">{tl("content.carouselForm.ocenkaDo")}<b className="text-ink">{(est.totalCents / 100).toFixed(2)} €</b>{tl("content.carouselForm.tekst", { textCents: (est.textCents / 100).toFixed(2) })}{est.images ? tl("content.carouselForm.kartinkiDo", { images: est.images }) : ""}{tl("content.carouselForm.tochnayaSummaPoyavitsyaNa")}</p>}
       {error && <p role="alert" className="text-sm font-semibold text-bad-text">{error}</p>}
       <div className="flex flex-col gap-2 sm:flex-row">
-        <button disabled={busy || (!request.trim() && !ideaId)} onClick={() => create(!aiReady)} className="btn-primary flex-1">{busy ? "Создаю…" : aiReady ? "Собрать карусель" : "Создать задачу «собрать вручную»"}</button>
-        {aiReady && <button disabled={busy || (!request.trim() && !ideaId)} onClick={() => create(true)} className="btn-ghost">Собрать вручную</button>}
-        <button type="button" disabled={busy} onClick={blank} className="btn-ghost" data-testid="blank-carousel">Пустая карусель без ИИ</button>
+        <button disabled={busy || (!request.trim() && !ideaId)} onClick={() => create(!aiReady)} className="btn-primary flex-1">{busy ? tl("content.common.sozdayu") : aiReady ? tl("content.carouselForm.sobratKarusel") : tl("content.carouselForm.sozdatZadachuSobratVruchnuyu")}</button>
+        {aiReady && <button disabled={busy || (!request.trim() && !ideaId)} onClick={() => create(true)} className="btn-ghost">{tl("content.carouselForm.sobratVruchnuyu")}</button>}
+        <button type="button" disabled={busy} onClick={blank} className="btn-ghost" data-testid="blank-carousel">{busy ? tl("content.carouselForm.sozdayuKaruselEtoNeskolko") : tl("content.carouselForm.pustayaKaruselBezIi")}</button>
       </div>
     </div>
   );

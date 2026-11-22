@@ -44,7 +44,7 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
           <li key={c.id}>
             <button onClick={() => setOpen(c)} className="block w-full overflow-hidden rounded-xl bg-white text-left ring-1 ring-line">
               <div className="aspect-square bg-surface-sunken">
-                {c.thumb ? <img src={c.thumb} alt="" loading="lazy" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center p-2 text-center text-xs text-muted">{c.kind === "text" ? (c.title ?? c.body ?? "").slice(0, 80) : KIND[c.kind as keyof typeof KIND]}</div>}
+                {c.thumb ? <img src={c.thumb} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center p-2 text-center text-xs text-muted">{c.kind === "text" ? (c.title ?? c.body ?? "").slice(0, 80) : KIND[c.kind as keyof typeof KIND]}</div>}
               </div>
               <div className="space-y-1 p-2">
                 <div className="text-micro text-muted">{KIND[c.kind as keyof typeof KIND]}{c.business ? ` · ${BIZ[c.business]}` : " · без бренда"}</div>

@@ -325,7 +325,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
         </div>
 
         <div className="min-w-0 space-y-3">
-          <nav className="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label="Разделы редактора">
+          <nav className="flex flex-wrap gap-x-1 border-b border-line" role="tablist" aria-label="Разделы редактора">
             {TABS.map((x) => (
               <button key={x.id} type="button" role="tab" aria-selected={tab === x.id} data-testid={`tab-${x.id}`} onClick={() => setTab(x.id)}
                 className={clsx("-mb-px min-h-[44px] whitespace-nowrap border-b-2 px-3 text-sm font-semibold", tab === x.id ? "border-primary text-ink" : "border-transparent text-muted hover:text-ink")}>{x.label}</button>

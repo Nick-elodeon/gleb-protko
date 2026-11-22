@@ -3,9 +3,14 @@ import { useState } from "react";
 import { api, errorMessage } from "@/lib/api-client";
 import { applyEdl, EdlSchema, type Edl } from "@/lib/video-editor/edl";
 import type { Ed } from "./ed";
+import { t as tl } from "@/i18n";
 
 type Result = { mode: "ai" | "manual"; edl: Edl; issues?: string[]; text?: string; framesSent: number; framesRefused: number };
-const FORMATS = { reel: "Reels 9:16", portrait: "Лента 4:5", square: "Квадрат 1:1" } as const;
+function plural(n: number, one: string, few: string, many: string) {
+  const m10 = n % 10, m100 = n % 100;
+  return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
+}
+const FORMATS = { reel: "Reels 9:16", get portrait() { return tl("content.panelEdl.lenta"); }, get square() { return tl("content.panelEdl.kvadrat"); } } as const;
 
 /** Small JPEG frames of the local file (≈1 per second, ≤ 64, 320 px wide). Nothing leaves the browser until «Смонтировать». */
 async function sampleFrames(file: File, duration: number, max = 64): Promise<{ t: number; jpeg: string }[]> {
@@ -13,7 +18,7 @@ async function sampleFrames(file: File, duration: number, max = 64): Promise<{ t
   const v = document.createElement("video");
   v.muted = true; v.preload = "auto"; v.src = url;
   try {
-    await new Promise<void>((ok, bad) => { v.onloadeddata = () => ok(); v.onerror = () => bad(new Error("Видео не открылось для кадров.")); });
+    await new Promise<void>((ok, bad) => { v.onloadeddata = () => ok(); v.onerror = () => bad(new Error(tl("content.panelEdl.videoNeOtkrylosDlya"))); });
     const step = Math.max(1, duration / max);
     const c = document.createElement("canvas");
     const k = 320 / Math.max(1, v.videoWidth);
@@ -46,14 +51,14 @@ export function EdlPanel({ ed }: { ed: Ed }) {
   const [warn, setWarn] = useState<string[]>([]);
 
   async function run() {
-    if (ed.dirty) { const v = await ed.save({ note: "Перед ИИ-монтажом" }); if (!v) return; }
-    setBusy("Готовлю кадры…"); setWarn([]);
+    if (ed.dirty) { const v = await ed.save({ note: tl("content.panelEdl.peredIiMontazhom") }); if (!v) return; }
+    setBusy(tl("content.panelEdl.gotovlyuKadry")); setWarn([]);
     try {
       const fr = frames && peopleFree && ed.file ? await sampleFrames(ed.file, ed.proj.duration) : [];
-      setBusy(fr.length ? `Монтирую по ${fr.length} кадрам и речи…` : "Монтирую по речи…");
+      setBusy(fr.length ? tl("content.panelEdl.montiruyuPoKadramI", { length: fr.length }) : tl("content.panelEdl.montiruyuPoRechi"));
       const r = await api<Result>(`/api/video/projects/${ed.projectId}/edl`, { method: "POST", body: { version: ed.savedVersion, goal, format, frames: fr, peopleFree: Boolean(fr.length) && peopleFree } });
       setRes(r); setDraft(r.edl);
-      ed.say(r.mode === "ai" ? "Черновик монтажа готов: проверьте и примените." : (r.text ?? "ИИ недоступен: черновик без ИИ."), r.mode === "ai" ? "ok" : "info");
+      ed.say(r.mode === "ai" ? tl("content.panelEdl.chernovikMontazhaGotovProverte") : (r.text ?? tl("content.panelEdl.iiNedostupenChernovikBez")), r.mode === "ai" ? "ok" : "info");
     } catch (e) { ed.say(errorMessage(e), "bad"); }
     setBusy(null);
   }
@@ -61,11 +66,11 @@ export function EdlPanel({ ed }: { ed: Ed }) {
   function apply() {
     if (!draft) return;
     const parsed = EdlSchema.safeParse(draft);
-    if (!parsed.success) { ed.say(`Черновик не принят: ${parsed.error.issues[0]?.path.join(".")} — ${parsed.error.issues[0]?.message}`, "bad"); return; }
+    if (!parsed.success) { ed.say(tl("content.panelEdl.chernovikNePrinyat", { path: parsed.error.issues[0]?.path.join("."), message: parsed.error.issues[0]?.message }), "bad"); return; }
     let w: string[] = [];
     ed.setProj((p) => { const r = applyEdl(p, parsed.data, ed.brandStyle); w = r.warnings; return r.doc; });
     setWarn(w);
-    ed.say("Монтаж применён к проекту: посмотрите превью, затем сохраните версию и экспортируйте.", "ok");
+    ed.say(tl("content.panelEdl.montazhPrimenenKProektu"), "ok");
   }
 
   const patch = (fn: (d: Edl) => Edl) => setDraft((d) => (d ? fn(structuredClone(d)) : d));
@@ -75,70 +80,71 @@ export function EdlPanel({ ed }: { ed: Ed }) {
   return (
     <div className="space-y-4" data-testid="edl-panel">
       <section className="card space-y-2 p-3">
-        <h3 className="h2">ИИ-монтаж</h3>
-        <p className="text-xs text-muted">Claude смотрит расшифровку и (если разрешите) маленькие кадры ролика и предлагает монтаж в стиле бренда: куски, кадр 9:16, титры, заголовок, плашки, концовку, музыку и обложку. Это черновик: его можно поправить и только потом применить.</p>
-        <label className="block"><span className="label">Задача ролика (необязательно)</span>
-          <textarea className="input resize-y" rows={2} maxLength={1500} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="Например: короткий ролик про первый визит, 20–30 секунд, призыв записаться" /></label>
+        <h3 className="h2">{tl("content.panelEdl.iiMontazh")}</h3>
+        <p className="text-xs text-muted">{tl("content.panelEdl.iiChitaetRasshifrovkuI")}</p>
+        <p className="text-xs text-muted">{tl("content.panelEdl.esliRazreshiteIiPosmotrit")}</p>
+        <label className="block"><span className="label">{tl("content.panelEdl.zadachaRolikaNeobyazatelno")}</span>
+          <textarea className="input resize-y" rows={2} maxLength={1500} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder={tl("content.panelEdl.naprimerKorotkiyRolikPro")} /></label>
         <div className="flex flex-wrap items-end gap-3">
-          <label className="block"><span className="label">Формат</span>
+          <label className="block"><span className="label">{tl("content.panelEdl.format")}</span>
             <select className="input !w-auto" value={format} onChange={(e) => setFormat(e.target.value as keyof typeof FORMATS)}>{Object.entries(FORMATS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={frames} onChange={(e) => setFrames(e.target.checked)} /> Показать ИИ кадры</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={frames} onChange={(e) => setFrames(e.target.checked)} />{tl("content.panelEdl.pokazatKadryIi")}</label>
         </div>
-        {frames && <p className="text-xs text-muted">Кадры уходят маленькими (320 px), после ответа удаляются.</p>}
-        {!ed.file && frames && <p className="text-xs text-warn-text">Видеофайл не подключён на этом компьютере: кадры не отправятся.</p>}
-        <button type="button" className="btn-primary min-h-[44px]" disabled={!ed.canWrite || Boolean(busy) || !ed.proj.words.length} onClick={() => void run()} data-testid="edl-run">{busy ?? "Смонтировать с ИИ"}</button>
-        {!ed.proj.words.length && <p className="text-xs text-muted">Сначала нужна расшифровка (вкладка «Текст и вырезы»).</p>}
-        {!ed.ai.planner && <p className="text-xs text-muted">Claude не подключён (Автопилот → ИИ и бюджет): будет черновик без ИИ.</p>}
-        {res && res.framesRefused > 0 && <p className="text-xs text-warn-text">Кадры не показаны ИИ: не прошли проверку (на кадрах особые данные или материал на удержании).</p>}
+        {frames && <p className="text-xs text-muted">{tl("content.panelEdl.kadryOtpravlyayutsyaVUmenshennom")}</p>}
+        {!ed.file && frames && <p className="text-xs text-warn-text">{tl("content.panelEdl.videofaylNePodklyuchenNa")}</p>}
+        <button type="button" className="btn-primary min-h-[44px]" disabled={!ed.canWrite || Boolean(busy) || !ed.proj.words.length} onClick={() => void run()} data-testid="edl-run">{busy ?? tl("content.panelEdl.smontirovatSIi")}</button>
+        {!ed.proj.words.length && <p className="text-xs text-muted">{tl("content.panelEdl.knopkaZarabotaetKogdaBudet")}</p>}
+                {!ed.ai.planner && <p className="text-xs text-muted">{tl("content.panelEdl.iiNePodklyuchenRazdel")}</p>}
+        {res && res.framesRefused > 0 && <p className="text-xs text-warn-text">{tl("content.panelEdl.kadryNePokazanyIi")}</p>}
         {res?.issues?.length ? <ul className="text-xs text-warn-text">{res.issues.map((i, k) => <li key={k}>{i}</li>)}</ul> : null}
       </section>
 
       {draft && (
         <section className="card space-y-3 p-3" data-testid="edl-draft">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="h2 flex-1">Черновик монтажа</h3>
-            <span className="text-xs text-muted">{draft.segments.length} кусков · {kept.toFixed(1)} с · {FORMATS[draft.format]}</span>
+            <h3 className="h2 flex-1">{tl("content.panelEdl.chernovikMontazha")}</h3>
+            <span className="text-xs text-muted">{tl("content.panelEdl.kusokS", { length: draft.segments.length, kept: kept.toFixed(1), formats: FORMATS[draft.format] })}</span>
           </div>
           {draft.notes && <p className="text-sm">{draft.notes}</p>}
           <div>
-            <div className="label">Куски (секунды исходника)</div>
+            <div className="label">{tl("content.panelEdl.kuskiRolikaSekundyOt")}</div>
             <ul className="space-y-1">
               {draft.segments.map((s, i) => (
                 <li key={i} className="flex flex-wrap items-center gap-2 text-sm">
                   <span className="w-6 text-muted">{i + 1}</span>
-                  <input className="input !w-20" inputMode="decimal" value={s.in} aria-label={`Начало куска ${i + 1}`} onChange={(e) => patch((d) => { d.segments[i]!.in = num(e.target.value); return d; })} />
+                  <input className="input !w-20" inputMode="decimal" value={s.in} aria-label={tl("content.panelEdl.nachaloKuska", { i: i + 1 })} onChange={(e) => patch((d) => { d.segments[i]!.in = num(e.target.value); return d; })} />
                   <span>—</span>
-                  <input className="input !w-20" inputMode="decimal" value={s.out} aria-label={`Конец куска ${i + 1}`} onChange={(e) => patch((d) => { d.segments[i]!.out = num(e.target.value); return d; })} />
+                  <input className="input !w-20" inputMode="decimal" value={s.out} aria-label={tl("content.panelEdl.konecKuska", { i: i + 1 })} onChange={(e) => patch((d) => { d.segments[i]!.out = num(e.target.value); return d; })} />
                   <button type="button" className="btn-quiet !px-2 text-xs" onClick={() => ed.playRange(s.in, s.out)}>▶</button>
-                  {draft.segments.length > 1 && <button type="button" className="btn-quiet !px-2 text-xs text-bad-text" onClick={() => patch((d) => { d.segments.splice(i, 1); return d; })}>Убрать</button>}
+                  {draft.segments.length > 1 && <button type="button" className="btn-quiet !px-2 text-xs text-bad-text" onClick={() => patch((d) => { d.segments.splice(i, 1); return d; })}>{tl("content.panelEdl.ubrat")}</button>}
                   {s.why && <span className="text-xs text-muted">{s.why}</span>}
                 </li>
               ))}
             </ul>
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
-            <label className="block"><span className="label">Заголовок в начале</span>
-              <input className="input" maxLength={80} value={draft.intro?.text ?? ""} placeholder="без заголовка" onChange={(e) => patch((d) => { d.intro = e.target.value.trim() ? { text: e.target.value, tag: d.intro?.tag, hold: d.intro?.hold ?? 2.6 } : null; return d; })} /></label>
-            <label className="block"><span className="label">Концовка</span>
-              <input className="input" maxLength={160} value={draft.outro?.text ?? ""} placeholder="без концовки" onChange={(e) => patch((d) => { d.outro = e.target.value.trim() ? { text: e.target.value, hold: d.outro?.hold ?? 3 } : null; return d; })} /></label>
-            <label className="block"><span className="label">Обложка: секунда</span>
+            <label className="block"><span className="label">{tl("content.panelEdl.zagolovokVNachale")}</span>
+              <input className="input" maxLength={80} value={draft.intro?.text ?? ""} placeholder={tl("content.panelEdl.bezZagolovka")} onChange={(e) => patch((d) => { d.intro = e.target.value.trim() ? { text: e.target.value, tag: d.intro?.tag, hold: d.intro?.hold ?? 2.6 } : null; return d; })} /></label>
+            <label className="block"><span className="label">{tl("content.panelEdl.koncovka")}</span>
+              <input className="input" maxLength={160} value={draft.outro?.text ?? ""} placeholder={tl("content.panelEdl.bezKoncovki")} onChange={(e) => patch((d) => { d.outro = e.target.value.trim() ? { text: e.target.value, hold: d.outro?.hold ?? 3 } : null; return d; })} /></label>
+            <label className="block"><span className="label">{tl("content.panelEdl.oblozhkaSekunda")}</span>
               <input className="input" inputMode="decimal" value={draft.cover?.time ?? ""} onChange={(e) => patch((d) => { d.cover = { time: num(e.target.value), title: d.cover?.title ?? "" }; return d; })} /></label>
-            <label className="block"><span className="label">Обложка: заголовок</span>
+            <label className="block"><span className="label">{tl("content.panelEdl.oblozhkaZagolovok")}</span>
               <input className="input" maxLength={60} value={draft.cover?.title ?? ""} onChange={(e) => patch((d) => { d.cover = { time: d.cover?.time ?? 0, title: e.target.value }; return d; })} /></label>
           </div>
           {draft.plaques.length > 0 && (
             <div>
-              <div className="label">Плашки</div>
+              <div className="label">{tl("content.panelEdl.plashki")}</div>
               <ul className="space-y-1">{draft.plaques.map((p, i) => (
                 <li key={i} className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="chip bg-stone text-xs">{p.kind}</span><span className="text-xs text-muted">{p.start.toFixed(1)}–{p.end.toFixed(1)} с</span>
-                  <input className="input min-w-[180px] flex-1" maxLength={160} value={p.text} onChange={(e) => patch((d) => { d.plaques[i]!.text = e.target.value; return d; })} aria-label={`Текст плашки ${i + 1}`} />
-                  <button type="button" className="btn-quiet !px-2 text-xs text-bad-text" onClick={() => patch((d) => { d.plaques.splice(i, 1); return d; })}>Убрать</button>
+                  <span className="chip bg-stone text-xs">{p.kind}</span><span className="text-xs text-muted">{tl("content.panelEdl.s", { start: p.start.toFixed(1), end: p.end.toFixed(1) })}</span>
+                  <input className="input min-w-[180px] flex-1" maxLength={160} value={p.text} onChange={(e) => patch((d) => { d.plaques[i]!.text = e.target.value; return d; })} aria-label={tl("content.panelEdl.tekstPlashki", { i: i + 1 })} />
+                  <button type="button" className="btn-quiet !px-2 text-xs text-bad-text" onClick={() => patch((d) => { d.plaques.splice(i, 1); return d; })}>{tl("content.panelEdl.ubrat")}</button>
                 </li>))}</ul>
             </div>
           )}
-          <p className="text-xs text-muted">Титры: {draft.subtitles.enabled ? `да, ${draft.subtitles.lines.length ? `${draft.subtitles.lines.length} карточек по смыслу` : "по стилю бренда"}${draft.subtitles.emphasis.length ? `, выделить: ${draft.subtitles.emphasis.join(", ")}` : ""}` : "нет"} · наездов: {draft.zooms.length}{draft.music ? ` · музыка ${Math.round(draft.music.volume * 100)}%${draft.music.duck ? ", тише под речь" : ""}${draft.music.mood ? ` (${draft.music.mood})` : ""}` : ""}</p>
-          <button type="button" className="btn-primary min-h-[44px]" disabled={!ed.canWrite} onClick={apply} data-testid="edl-apply">Применить к проекту</button>
+          <p className="text-xs text-muted">{tl("content.panelEdl.titry")}{draft.subtitles.enabled ? tl("content.panelEdl.da", { length: draft.subtitles.lines.length ? tl("content.panelEdl.kartochekPoSmyslu", { length: draft.subtitles.lines.length }) : tl("content.panelEdl.poStilyuBrenda"), length2: draft.subtitles.emphasis.length ? tl("content.panelEdl.vydelit", { emphasis: draft.subtitles.emphasis.join(", ") }) : "" }) : tl("content.panelEdl.net")}{tl("content.panelEdl.naezdov", { length: draft.zooms.length })}{draft.music ? tl("content.panelEdl.muzyka", { volume: Math.round(draft.music.volume * 100), duck: draft.music.duck ? tl("content.panelEdl.tishePodRech") : "", mood: draft.music.mood ? ` (${draft.music.mood})` : "" }) : ""}</p>
+          <button type="button" className="btn-primary min-h-[44px]" disabled={!ed.canWrite} onClick={apply} data-testid="edl-apply">{tl("content.panelEdl.primenitKProektu")}</button>
           {warn.length > 0 && <ul className="text-xs text-warn-text">{warn.map((w, k) => <li key={k}>{w}</li>)}</ul>}
         </section>
       )}

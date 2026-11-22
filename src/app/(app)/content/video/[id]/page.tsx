@@ -48,7 +48,7 @@ export default async function VideoProjectPage({ params, searchParams }: { param
           exportedVersion: project.exportedVersion, exportAssetId: project.exportAssetId, postId: project.postId, sourceName: project.sourceName, sourceBytes: project.sourceBytes,
           archived: project.status === "archived",
         }}
-        doc={doc}
+        doc={!(doc as { speechLanguage?: string }).speechLanguage && project.speechLanguage ? ({ ...(doc as object), speechLanguage: project.speechLanguage } as typeof doc) : doc}
         sourceUrl={sourceUrl}
         canWrite={can(s, "content.write", { business: project.business }) && project.status !== "archived"}
         ai={{ transcription: Boolean(st.gemini?.connected), planner: Boolean(st.ready) }}

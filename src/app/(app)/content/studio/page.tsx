@@ -18,6 +18,7 @@ import { PhotoToPost } from "./photo-to-post";
 import { instagramState, studioProposal } from "@/lib/content/photo-post";
 import { PHOTO_TEXT as PT } from "@/lib/content/photo-texts";
 import Link from "next/link";
+import { t } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +40,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   // `?proposal=<id>`: «Другой формат» с карточки «Пост из ваших фото»: те же фото уже выбраны, формат выбирает человек.
   const prop = sp.proposal && session ? await studioProposal(sp.proposal, session) : null;
   if (sp.proposal && !prop) {
-    return <div className="card space-y-3 p-5"><p className="text-sm font-semibold">{PT.proposalGone}</p><Link href="/content/studio" className="btn-primary inline-block">Открыть студию</Link></div>;
+    return <div className="card space-y-3 p-5"><p className="text-sm font-semibold">{PT.proposalGone}</p><Link href="/content/studio" className="btn-primary inline-block">{t("content.studio.otkrytStudiyu")}</Link></div>;
   }
   // M0-1: new uploads are private pool materials (thumbs through /api/pool, scoped by the user's businesses; «Общее» for all);
   // older public library uploads stay as they were (their /api/files links keep working).
@@ -91,7 +92,17 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
           <span className="btn-primary shrink-0">{PT.pick}</span>
         </Link>
       )}
-      <p className="text-sm text-muted">Фото, видео и голосовые из Telegram и с сайта. Выберите материалы, формат и бриф: {ai ? "ИИ соберёт пост и пришлёт на согласование." : v2 ? "пост соберётся по шаблону, текст впишете сами." : "пост создастся черновиком, текст и кадры вы заполните сами."}</p>
+      <div className="grid gap-3 sm:grid-cols-2" aria-label={t("content.studio.chtoSdelat")}>
+        <Link href="/content/studio?format=carousel" className="card flex items-center justify-between gap-3 p-4 hover:bg-stone-2" data-testid="tile-carousel">
+          <span><span className="block font-bold">{t("content.common.karusel")}</span><span className="block text-sm text-muted">{t("content.studio.neskolkoSlaydovSTekstom")}</span></span>
+          <span className="btn-ghost shrink-0">{t("content.studio.sozdat")}</span>
+        </Link>
+        <Link href="/content/video" className="card flex items-center justify-between gap-3 p-4 hover:bg-stone-2" data-testid="tile-video">
+          <span><span className="block font-bold">{t("content.studio.video")}</span><span className="block text-sm text-muted">{t("content.studio.montazhRolikaTitryRamka")}</span></span>
+          <span className="btn-ghost shrink-0">{t("content.common.otkryt")}</span>
+        </Link>
+      </div>
+      <p className="text-sm text-muted">{t("content.studio.fotoVideoIGolosovye")}{ai ? t("content.studio.iiSoberetPostI") : v2 ? t("content.studio.postSoberetsyaPoShablonu") : t("content.studio.postSozdastsyaChernovikomTekst")}</p>
       <Studio
         aiReady={ai}
         v2={v2}
@@ -107,7 +118,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         initialIdea={idea ? { id: idea.id, title: idea.title, format: idea.format, hook: idea.hook, cta: idea.cta, pillar: idea.pillar } : null}
       />
       {flags["content.ad_drafts"] && adBiz.length > 0 && (
-        <AdDraftPanel posts={adPosts.map((p) => ({ id: p.id, business: p.business, title: (p.brief || p.caption || "Без текста").slice(0, 60) }))}
+        <AdDraftPanel posts={adPosts.map((p) => ({ id: p.id, business: p.business, title: (p.brief || p.caption || t("content.studio.bezTeksta")).slice(0, 60) }))}
           drafts={adDrafts.map((d) => ({ id: d.id, business: d.business, platform: d.platform, headline: d.headline, primaryText: d.primaryText, cta: d.cta, landingUrl: d.landingUrl, campaignName: d.campaignName, status: d.status, lint: d.lint as never }))} />
       )}
     </div>

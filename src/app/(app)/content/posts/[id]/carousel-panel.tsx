@@ -15,7 +15,7 @@ type Detail = {
   events: { type: string; phase: string | null; message: string }[];
   compare: { captionChanged: boolean; slides: { slide: number; changed: boolean; a?: { headline: string; body: string }; b?: { headline: string; body: string } }[] } | null;
 };
-const PHASES: [string, string][] = [["brief", "Бриф"], ["compose", "Слайды"], ["images", "Картинки"], ["checks", "Проверки"], ["done", "Готово"]];
+const PHASES: [string, string][] = [["brief", "Бриф"], ["compose", "Слайды"], ["images", "Картинки"], ["checks", "Контроль"], ["done", "Готово"]];
 const SRC: Record<string, string> = { ai: "ИИ", edit: "Правка", manual: "Вручную", revert: "Возврат" };
 const eur = (c: number) => `${(c / 100).toFixed(2)} €`;
 
@@ -69,7 +69,7 @@ export function CarouselPanel({ postId, files, aiReady, editor = false }: { post
       {editor && hasSlides && !generating && <Link href={`/content/posts/${postId}/editor`} className="btn-ghost inline-flex min-h-[44px] items-center" data-testid="open-editor">Открыть редактор слайда</Link>}
       {generating && <p className="rounded-lg bg-primary/10 px-3 py-2 text-sm">Собираю карусель… можно закрыть страницу, результат появится здесь.</p>}
       {d.manualTaskId && <p className="rounded-lg bg-warn/10 px-3 py-2 text-sm" role="status">ИИ не участвует: {d.manualReason === "no_key" ? "ключ не подключён" : "шаг отдан человеку"}. <Link href={`/tasks/${d.manualTaskId}`} className="font-bold text-primary">Заполнить слайды вручную →</Link></p>}
-      {p.error && !generating && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm"><b>Что случилось:</b> {p.error}</p>}
+      {p.error && !generating && p.status !== "failed" && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm"><b>Что случилось:</b> {p.error}</p>}
       {err && <p role="alert" className="text-sm font-semibold text-bad-text">{err}</p>}
       {msg && <p role="status" className="text-sm font-semibold text-ok-text">{msg}</p>}
 
@@ -78,7 +78,7 @@ export function CarouselPanel({ postId, files, aiReady, editor = false }: { post
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6" data-testid="slides">
             {p.outputAssetIds.map((id, i) => (
               <button key={id} type="button" onClick={() => setSel(i + 1)} className={clsx("relative aspect-[4/5] overflow-hidden rounded-lg bg-stone-2 ring-offset-2", sel === i + 1 && "ring-2 ring-primary")} aria-label={`Слайд ${i + 1}`}>
-                {files[id] && <img src={`/api/files/${files[id]}`} alt={d.alts[i] ?? `Слайд ${i + 1}`} className="h-full w-full object-cover" />}
+                {files[id] && <img src={`/api/files/${files[id]}`} alt={d.alts[i] ?? `Слайд ${i + 1}`} onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" />}
                 <span className="absolute left-1.5 top-1.5 rounded-full bg-black/60 px-2 py-0.5 text-micro font-bold text-white">{i + 1}</span>
                 {d.notes[i] && <span className="absolute bottom-1 right-1 rounded bg-warn px-1.5 text-micro font-bold text-white" title={d.notes[i] ?? ""}>!</span>}
               </button>
@@ -106,7 +106,7 @@ export function CarouselPanel({ postId, files, aiReady, editor = false }: { post
             </div>
 
             <div className="card space-y-3 p-4">
-              <div className="h2">Проверки</div>
+              <div className="h2">Что не так с каруселью</div>
               {q && q.blocks.length === 0 && q.warns.length === 0 && <p className="text-sm text-ok-text">Все проверки пройдены.</p>}
               <ul className="space-y-1 text-sm" data-testid="checks">
                 {q?.blocks.map((i, n) => <li key={`b${n}`} className="text-bad-text"><b>Стоп:</b> {i.label}{i.slide ? ` (слайд ${i.slide})` : ""}{i.detail ? ` — ${i.detail}` : ""}</li>)}
@@ -119,7 +119,7 @@ export function CarouselPanel({ postId, files, aiReady, editor = false }: { post
                 <a className="btn-ghost" href={`/api/content/carousel/${postId}/export?kind=zip`}>ZIP</a>
                 <a className="btn-ghost" href={`/api/content/carousel/${postId}/export?kind=png&slide=${sel}`}>PNG слайда</a>
                 <a className="btn-ghost" href={`/api/content/carousel/${postId}/export?kind=jpeg&slide=${sel}`}>JPEG слайда</a>
-                <Link className="btn-ghost" href="/content/approvals">Решения</Link>
+                <Link className="btn-ghost" href="/decisions">Что ждёт решения</Link>
               </div>
               <details className="text-xs text-ink-2"><summary className="cursor-pointer font-bold">Описания для скринридеров (alt)</summary><ol className="mt-1 list-decimal pl-5">{d.alts.map((a, i) => <li key={i}>{a}</li>)}</ol></details>
             </div>

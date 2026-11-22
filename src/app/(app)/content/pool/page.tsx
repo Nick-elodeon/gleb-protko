@@ -5,7 +5,7 @@ import { can } from "@/lib/auth/can";
 import { marketingScope } from "@/lib/marketing/scope";
 import { listMaterials, poolCounts, type PoolFilters } from "@/lib/pool/query";
 import { botApiStatus } from "@/lib/pool/botapi-health";
-import { MarketingHeader } from "@/components/marketing/header";
+import { PageHeader } from "@/components/ui";
 import { EmptyState } from "@/components/ui/empty-state";
 import { env } from "@/lib/env";
 import { PoolGrid } from "./pool-grid";
@@ -21,7 +21,8 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
   if (!s) redirect("/login");
   if (s.features?.["marketing.pool"] !== true || !can(s, "pool.read", { type: "material", business: null })) redirect("/marketing");
   const sp = await searchParams;
-  const ms = await marketingScope(s, sp.biz);
+  // Бизнес — из общего переключателя в шапке (cookie), как на остальных страницах «Контента»; своего широкого переключателя здесь нет.
+  const ms = await marketingScope(s, undefined);
   const tab = TABS.some(([k]) => k === sp.tab) ? sp.tab! : "inbox";
   const f: PoolFilters = {
     biz: ms.biz, state: tab === "archive" ? "archived" : null,
@@ -32,7 +33,7 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
     q: sp.q ?? null, unused: sp.unused === "1", collectionId: sp.collection ?? null,
   };
   const counts = await poolCounts(s, ms.biz);
-  const href = (t: string) => `/content/pool?tab=${t}${sp.biz ? `&biz=${sp.biz}` : ""}`;
+  const href = (t: string) => `/content/pool?tab=${t}`;
   const canWrite = can(s, "pool.write", { type: "material", business: null });
   const canConsent = can(s, "pool.consent");
   const bot = tab === "bot" ? await botApiStatus() : null;
@@ -40,7 +41,7 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
   const botName = env().TELEGRAM_BOT_USERNAME;
   return (
     <div className="page-wide">
-      <MarketingHeader title="Материалы" sub="Фото, видео, голос и заметки приходят из Telegram-бота; с компьютера и телефона можно загрузить здесь (запасной путь)." ms={ms} />
+      <PageHeader title="Материалы" sub="Фото, видео, голос и заметки приходят из Telegram-бота; с компьютера и телефона можно загрузить здесь (запасной путь)." />
       <nav className="mb-4 flex gap-1 overflow-x-auto" aria-label="Разделы материалов">
         {TABS.map(([k, label]) => (
           <Link key={k} href={href(k)} aria-current={tab === k ? "page" : undefined}
@@ -49,7 +50,7 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
           </Link>
         ))}
       </nav>
-      {canWrite && ms.biz.length > 0 && <PoolUploadPanel businesses={ms.biz} initial={ms.biz.length === 1 ? ms.biz[0] : null} />}
+      {canWrite && ms.biz.length > 0 && <PoolUploadPanel businesses={ms.biz} initial={ms.biz[0] ?? null} />}
       {bot ? (
         <div className="card space-y-2 p-4 text-sm">
           {bot.mode === "cloud" ? (
@@ -64,13 +65,13 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
               {bot.problem && <p className="text-warn-text">{bot.problem}</p>}
             </>
           )}
-          <p className="text-muted">Как слать: фото лучше «как файл» (исходное качество, HEIC с iPhone), альбом = одна съёмка, подпись = описание.</p>
+          <p className="text-muted">Фото лучше слать «как файл»: так качество выше. Альбом — одна съёмка.</p>
         </div>
       ) : page && page.items.length === 0 ? (
         <EmptyState type="first" title="Материалов пока нет"
           text={<>Пришлите фото или видео боту в Telegram{botName ? <> (<a className="font-bold text-primary" href={`https://t.me/${botName}`}>@{botName}</a>)</> : ""}. Альбом станет одной съёмкой, подпись — описанием.</>} />
       ) : page ? (
-        <PoolGrid initial={page.items} nextCursor={page.nextCursor} query={Object.fromEntries(Object.entries(sp).filter(([, v]) => v) as [string, string][])} canWrite={canWrite} canConsent={canConsent} tab={tab} />
+        <PoolGrid initial={page.items} nextCursor={page.nextCursor} query={Object.fromEntries(Object.entries(sp).filter(([k, v]) => v && k !== "biz") as [string, string][])} canWrite={canWrite} canConsent={canConsent} tab={tab} />
       ) : null}
     </div>
   );

@@ -72,6 +72,8 @@ describe("layers and versions", () => {
     const before = await runs();
     const { postId } = await blankPost();
     const o1 = await outs(postId); expect(o1.length).toBe(3);
+    // w6: пустая заготовка — черновик, а не «Готов» (иначе она попадает в «На проверке» и в счётчики)
+    expect((await D().select().from(S().posts).where(eq(S().posts.id, postId)))[0]!.status).toBe("draft");
     const layers = await layersOf(postId);
     const { setElement } = await import("@/lib/content/editor/layout-ops");
     const edited = setElement(layers[1]!.layout, "headline", { fontSize: 60, fill: "#FFCC00", x: 120, text: "Свой заголовок" });
@@ -86,6 +88,8 @@ describe("layers and versions", () => {
     // the typed text went back into the composition
     const [p] = await D().select().from(S().posts).where(eq(S().posts.id, postId));
     expect((p!.composition as { slides: { copy: { headline: string } }[] }).slides[1]!.copy.headline).toBe("Свой заголовок");
+    // со своим текстом пост уже «Готов»
+    expect(p!.status).toBe("ready");
     // nothing changed → no version
     const again = await ed.saveLayers(postId, [{ slide: 2, layout: (await layersOf(postId))[1]!.layout }], actor());
     expect(again.unchanged).toBe(true); expect((await ver.listVersions(postId)).length).toBe(2);

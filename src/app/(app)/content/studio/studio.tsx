@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { Icon } from "@/components/ui";
@@ -10,16 +10,17 @@ import { PoolUploader, type Uploaded } from "@/components/marketing/pool-uploade
 import { CarouselForm, type Preset } from "./carousel-form";
 import { PHOTO_TEXT as PT } from "@/lib/content/photo-texts";
 import Link from "next/link";
+import { t } from "@/i18n";
 
 /** `thumb` — small private preview of a pool material (/api/pool/…/thumb); `src` — full view (pool preview or public file). */
 type A = { id: string; kind: "image" | "video" | "audio"; key: string; thumb?: string | null; src?: string; description: string | null; transcript: string | null; durationSec: number | null; source: string; createdAt: string };
 type Idea = { id: string; title: string; format: "story" | "post" | "carousel" | "reel"; hook: string; cta: string; pillar: string };
 
 const FORMATS = [
-  { id: "story", label: "Сторис", hint: "1–5 кадров 9:16" },
-  { id: "post", label: "Пост", hint: "1 кадр 4:5 + подпись" },
-  { id: "carousel", label: "Карусель", hint: "4–8 слайдов" },
-  { id: "reel", label: "Reels", hint: "видео → монтаж" },
+  { id: "story", get label() { return t("content.studio.storis"); }, get hint() { return t("content.studio.kadrov"); } },
+  { id: "post", get label() { return t("content.common.post"); }, get hint() { return t("content.studio.kadrPodpis"); } },
+  { id: "carousel", get label() { return t("content.common.karusel"); }, get hint() { return t("content.studio.neskolkoSlaydov"); } },
+  { id: "reel", label: "Reels", get hint() { return t("content.studio.videoMontazhVoVkladke"); } },
 ] as const;
 
 export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = "polar", aiReady = true, slot = null, carousel = null, initialPreset = null, initialSelected = [], initialBrief = "", v2 = false, proposal = null }: { proposal?: { id: string; postId: string | null; count: number } | null; v2?: boolean; initialSelected?: string[]; initialBrief?: string; initialPreset?: string | null; assets: A[]; ideas: Idea[]; initialIdea: Idea | null; defaultBusiness?: "polar" | "homestory"; aiReady?: boolean; slot?: { at: string | null; format: Idea["format"] | null } | null; carousel?: { presets: Preset[]; geminiReady: boolean; voice?: boolean; readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }> } | null }) {
@@ -29,10 +30,12 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
   const [selected, setSelected] = useState<string[]>(initialSelected);
   const [format, setFormat] = useState<Idea["format"]>(initialIdea?.format ?? slot?.format ?? (proposal ? "post" : "story"));
   const [language, setLanguage] = useState<"lv" | "ru" | "en">("lv");
-  const [brief, setBrief] = useState(initialIdea ? `${initialIdea.title}. Хук: ${initialIdea.hook}. Призыв: ${initialIdea.cta}` : initialBrief);
+  const [brief, setBrief] = useState(initialIdea ? t("content.studio.hukPrizyv", { title: initialIdea.title, hook: initialIdea.hook, cta: initialIdea.cta }) : initialBrief);
   const [ideaId, setIdeaId] = useState<string | null>(initialIdea?.id ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Файлы, загруженные за этот заход, встают в сетку в порядке загрузки (1, 2, 3), а не наоборот.
+  const uploadedNow = useRef(0);
 
   const selectedAssets = useMemo(() => selected.map((id) => assets.find((a) => a.id === id)).filter(Boolean) as A[], [selected, assets]);
   const needsVideo = format === "reel" && !selectedAssets.some((a) => a.kind === "video");
@@ -40,7 +43,13 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
   function uploaded(u: Uploaded) {
     if (!u.assetId) return;
     const id = u.assetId;
-    setAssets((prev) => (prev.some((x) => x.id === id) ? prev : [{ id, kind: u.kind === "video" ? "video" : u.kind === "voice" ? "audio" : "image", key: "", thumb: u.kind === "voice" ? null : `/api/pool/${u.materialId}/thumb`, src: u.local, description: null, transcript: null, durationSec: null, source: "web", createdAt: new Date().toISOString() } as A, ...prev]));
+    setAssets((prev) => {
+      if (prev.some((x) => x.id === id)) return prev;
+      const at = Math.min(uploadedNow.current, prev.length);
+      uploadedNow.current += 1;
+      const item = { id, kind: u.kind === "video" ? "video" : u.kind === "voice" ? "audio" : "image", key: "", thumb: u.kind === "voice" ? null : `/api/pool/${u.materialId}/thumb`, src: u.local, description: null, transcript: null, durationSec: null, source: "web", createdAt: new Date().toISOString() } as A;
+      return [...prev.slice(0, at), item, ...prev.slice(at)];
+    });
     setSelected((prev) => (prev.includes(id) ? prev : [...prev, id]));
     router.refresh();
   }
@@ -70,14 +79,14 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
         {/* M1 fix: the bot is the main intake, the upload from the device is the reserve path (video > 20 MB without an own Bot API server). */}
         <PoolUploader business={business} businesses={["polar", "homestory"]} onBusiness={setBusiness} onUploaded={uploaded} />
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white px-4 py-3 text-sm">
-          <span className="text-muted">Основной путь — Telegram-бот: пришлите фото «как файл», так качество выше.</span>
-          <a href="/content/pool" className="font-bold text-primary">Все материалы →</a>
+          <span className="text-muted">{t("content.studio.osnovnoyPutTelegramBot")}</span>
+          <a href="/content/pool" className="font-bold text-primary">{t("content.studio.vseMaterialy")}</a>
         </div>
 
         {assets.length === 0 ? (
           <div className="card space-y-1 p-8 text-center text-sm text-muted">
-            <p>Пока пусто. Загрузите фото или видео выше или пришлите их боту в Telegram.</p>
-            <p>Альбом станет одной серией. Бота нет? «Настройки» → «Профиль» → «Привязать Telegram».</p>
+            <p>{t("content.studio.pokaPustoZagruziteFoto")}</p>
+            <p>{t("content.studio.albomStanetOdnoySeriey")}</p>
           </div>
         ) : (
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-5">
@@ -89,9 +98,9 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
               return (
                 <button key={a.id} type="button" onClick={() => toggle(a.id)} title={a.description ?? ""}
                   className={clsx("group relative aspect-[4/5] overflow-hidden rounded-lg bg-stone-2 ring-offset-2 transition", idx >= 0 ? "ring-2 ring-primary" : "hover:opacity-90")}>
-                  {(a.kind === "image" || (a.kind === "video" && still)) && src && <img src={src} alt={a.description ?? ""} loading="lazy" className="h-full w-full object-cover" />}
+                  {(a.kind === "image" || (a.kind === "video" && still)) && src && <img src={src} alt={a.description ?? ""} loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" />}
                   {a.kind === "video" && !still && src && <video src={src} muted playsInline preload="metadata" className="h-full w-full object-cover" />}
-                  {a.kind === "video" && <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-micro font-bold text-white">▶ {a.durationSec ? `${Math.round(a.durationSec)} с` : "видео"}</span>}
+                  {a.kind === "video" && <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-micro font-bold text-white">▶ {a.durationSec ? t("content.studio.s", { durationSec: Math.round(a.durationSec) }) : t("content.studio.video2")}</span>}
                   {a.source === "telegram" && <span className="absolute right-1.5 top-1.5 rounded-full bg-white/90 p-1 text-primary"><Icon name="telegram" className="h-3 w-3" /></span>}
                   {idx >= 0 && <span className="absolute left-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">{idx + 1}</span>}
                 </button>
@@ -103,11 +112,11 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
 
       <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
         <div className="card space-y-4 p-4">
-          <div className="h2">{proposal ? PT.proposalOther : "Сделать из этого"}</div>
-          {slot?.at && <p className="rounded-lg bg-primary/10 px-3 py-2 text-xs text-ink-2">Слот календаря: <b>{fmtDateTime(slot.at, { year: true })}</b> по Риге{slot.format ? `, формат подставлен` : ""}. Пост создастся черновиком на это время.</p>}
+          <div className="h2">{proposal ? PT.proposalOther : t("content.studio.sdelatIzEtogo")}</div>
+          {slot?.at && <p className="rounded-lg bg-primary/10 px-3 py-2 text-xs text-ink-2">{t("content.studio.slotKalendarya")}<b>{fmtDateTime(slot.at, { year: true })}</b>{t("content.studio.poRige")}{slot.format ? t("content.studio.formatPodstavlen") : ""}{t("content.studio.postSozdastsyaChernovikomNa")}</p>}
           {!aiReady && (v2
-            ? <p className="rounded-lg bg-warn/10 px-3 py-2 text-sm text-ink-2" data-ai-off>ИИ не подключён: «Пост из фото» соберётся по шаблону, текст впишете сами.</p>
-            : <NotConnected what="ИИ-генерация" manualAction="пост создаётся пустым черновиком: вы вставляете текст и кадры сами и отмечаете «Опубликовано вручную»." />)}
+            ? <p className="rounded-lg bg-warn/10 px-3 py-2 text-sm text-ink-2" data-ai-off>{t("content.studio.iiNePodklyuchenPost")}</p>
+            : <NotConnected what={t("content.common.ii")} manualAction={t("content.studio.postSozdaetsyaPustymChernovikom")} />)}
           <div className="grid grid-cols-2 gap-2">
             {FORMATS.map((f) => (
               <button key={f.id} type="button" onClick={() => setFormat(f.id)}
@@ -118,7 +127,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
             ))}
           </div>
           <div>
-            <span className="label">Бизнес</span>
+            <span className="label">{t("content.studio.biznes")}</span>
             <div className="flex gap-1.5">
               {(["polar", "homestory"] as const).map((b) => (
                 <button key={b} type="button" onClick={() => setBusiness(b)} className={clsx("chip border px-3 py-1.5", business === b ? "border-primary bg-primary text-white" : "border-line bg-white")}>{b === "polar" ? "Polar" : "HomeStory"}</button>
@@ -126,7 +135,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
             </div>
           </div>
           <div>
-            <span className="label">Язык</span>
+            <span className="label">{t("content.studio.yazyk")}</span>
             <div className="flex gap-1.5">
               {(["lv", "ru", "en"] as const).map((l) => (
                 <button key={l} type="button" onClick={() => setLanguage(l)} className={clsx("chip border px-3 py-1.5", language === l ? "border-primary bg-primary text-white" : "border-line bg-white")}>{l.toUpperCase()}</button>
@@ -139,21 +148,22 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
           ) : (
             <>
           <div>
-            <label className="label" htmlFor="brief">Бриф</label>
+            <label className="label" htmlFor="brief">{t("content.studio.brif")}</label>
             <textarea id="brief" value={brief} onChange={(e) => setBrief(e.target.value)} rows={4} className="input resize-y"
-              placeholder="О чём пост: событие, предложение, настроение. Цены ИИ берёт только отсюда." />
+              placeholder={t("content.studio.oChemPostSobytie")} />
           </div>
-          <div className="text-xs text-muted">Выбрано материалов: <b className="text-ink">{selected.length}</b>{needsVideo && <span className="text-warn-text"> · для Reels выбери видео</span>}</div>
+          <div className="text-xs text-muted">{t("content.studio.vybranoMaterialov")}<b className="text-ink">{selected.length}</b>{needsVideo && <span className="text-warn-text">{t("content.studio.dlyaReelsVyberiteVideo")}</span>}</div>
+          {format === "reel" && <Link href="/content/video" className="btn-primary block w-full text-center">{t("content.studio.otkrytMontazhVideo")}</Link>}
           {error && <p role="alert" className="text-sm font-semibold text-bad-text">{error}</p>}
           {/* ui.owner_v2: пустой «черновик вручную» не на главном пути — он под «Ещё»; главный путь — «Пост из фото». */}
           {v2 && !aiReady ? (
             <details className="rounded-lg border border-line px-3 py-2">
-              <summary className="cursor-pointer text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Ещё</summary>
-              <button disabled={busy || needsVideo} onClick={create} className="btn-ghost mt-2 w-full">{busy ? "Создаю…" : "Черновик вручную"}</button>
+              <summary className="cursor-pointer text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">{t("content.studio.esche")}</summary>
+              <button disabled={busy || needsVideo} onClick={create} className="btn-ghost mt-2 w-full">{busy ? t("content.common.sozdayu") : t("content.studio.chernovikVruchnuyu")}</button>
             </details>
           ) : (
             <button disabled={busy || needsVideo} onClick={create} className="btn-primary w-full">
-              {busy ? "Создаю…" : aiReady ? "Сгенерировать" : "Создать черновик вручную"}
+              {busy ? t("content.common.sozdayu") : aiReady ? t("content.studio.sgenerirovat") : t("content.studio.sozdatChernovikVruchnuyu")}
             </button>
           )}
             </>
@@ -162,10 +172,10 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
 
         {ideas.length > 0 && (
           <div className="card p-4">
-            <div className="h2 mb-2">Идеи из плейбука</div>
+            <div className="h2 mb-2">{t("content.studio.ideiIzPleybuka")}</div>
             <div className="max-h-72 space-y-1 overflow-auto pr-1">
               {ideas.map((i) => (
-                <button key={i.id} type="button" onClick={() => { setFormat(i.format); setBrief(`${i.title}. Хук: ${i.hook}. Призыв: ${i.cta}`); setIdeaId(i.id); }}
+                <button key={i.id} type="button" onClick={() => { setFormat(i.format); setBrief(t("content.studio.hukPrizyv", { title: i.title, hook: i.hook, cta: i.cta })); setIdeaId(i.id); }}
                   className={clsx("block w-full rounded-lg px-2.5 py-2 text-left text-sm hover:bg-stone-2", ideaId === i.id && "bg-primary/10")}>
                   <span className="font-bold">{i.title}</span>
                   <span className="ml-1.5 text-xs text-muted">{FORMATS.find((f) => f.id === i.format)?.label}</span>

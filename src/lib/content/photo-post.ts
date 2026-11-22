@@ -19,8 +19,11 @@ import { PHOTO_ORIGIN, photoFill } from "./carousel/photo-fill";
 import { instagramPath, type InstagramPath } from "./publish/connections";
 import { handleOf } from "./publish/deliveries";
 import { PHOTO_TEXT as T } from "./photo-texts";
+import { t } from "@/i18n";
 
 export const PHOTO_MAX = T.max;
+const DEFAULT_BRIEF_START = "Пост из ";
+const isDefaultBrief = (b: string) => b.startsWith(DEFAULT_BRIEF_START) && b.includes("без цен, скидок и обещаний результата");
 const MS = schema.materialItems;
 
 /** Photos of the pool the person may turn into a post: live (not hold/trash/archive/deleted), no «особые данные», no possible minors. */
@@ -63,7 +66,7 @@ export async function createPostFromPhotos(i: { business: Business; assetIds: st
   if (!assetIds.length) throw new UserError(T.none, 422);
   const kit = await getKit(i.business);
   const note = i.note?.trim();
-  const request = (note || `Пост из ${assetIds.length} фото для «${kit.name}». Тема по описанию бренда, без цен, скидок и обещаний результата.`).slice(0, 1000);
+  const request = (note || t("content.photoPost.fotoDlyaTemaPo", { defaultbriefstart: DEFAULT_BRIEF_START, length: assetIds.length, name: kit.name })).slice(0, 1000);
   const post = await createCarouselPost({ business: i.business, request, language: i.language, assetIds, origin: PHOTO_ORIGIN, userId: i.userId });
   await recordProposal(post.id, i.business, assetIds, i.source ?? { kind: "upload" });
   const instagram = (await instagramState(i.business)).connected;
@@ -96,7 +99,7 @@ async function recordProposal(postId: string, business: Business, assetIds: stri
     await proposeAction({
       agentKey: "carousel_composer", fn: "post.publish", business, subject: { type: "post", id: postId }, source: "ai", visible: true,
       facts: { photos: assetIds.length, format: "carousel", origin: "upload" }, payload: { kind: "post_from_photos", postId, assetIds, format: "carousel", origin: "upload" },
-      why: `Вы загрузили ${assetIds.length} фото с телефона: собрать карусель в стиле бренда.`, skillVersions,
+      why: t("content.photoPost.vyZagruziliFotoS", { length: assetIds.length }), skillVersions,
       rulesApplied: (await lessonsFor("carousel_composer", business, "post.publish").catch(() => [])).map((r) => r.id), risk: "low", reversible: false, dedupeKey: `upload:${postId}`,
     });
   } catch (e) {
@@ -114,19 +117,23 @@ async function openProposalOf(postId: string) {
 /** Draft from the template: the house layout on the person's photos, placeholder headings, empty caption. No model, no cost, no card. */
 export async function buildPhotoTemplate(postId: string, actorId: string | null): Promise<{ version: number }> {
   const [p] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));
-  if (!p) throw new UserError("Пост не найден.", 400);
+  if (!p) throw new UserError(t("content.photoPost.postNeNayden"), 400);
   const n = Math.max(1, Math.min(PHOTO_MAX, ((p.sourceAssetIds ?? []) as string[]).length));
   const lang = p.language;
-  const word = lang === "lv" ? "Virsraksts" : lang === "en" ? "Headline" : "Заголовок";
+  const word = lang === "lv" ? "Virsraksts" : lang === "en" ? "Headline" : t("content.common.zagolovok");
+  // Бриф человека (не стандартная фраза) — заголовок первого слайда и подпись: без ИИ он не должен пропадать.
+  const brief = p.brief && !isDefaultBrief(p.brief) ? p.brief.trim() : "";
+  const { headlineFromBrief } = await import("./editor/blank");
+  const title = headlineFromBrief(brief);
   const composition = carouselComposition.parse({
-    version: 1, language: lang, humanReviewRequired: true, artDirection: "Ваши фото, спокойный крупный текст бренда",
+    version: 1, language: lang, humanReviewRequired: true, artDirection: t("content.photoPost.vashiFotoSpokoynyyKrupnyy"),
     slides: Array.from({ length: n }, (_, i) => ({
-      number: i + 1, role: i === 0 ? "hook" : i === n - 1 && n > 1 ? "cta" : "benefit", copy: { headline: i === 0 ? `${word}` : `${word} ${i + 1}`, body: "" },
-      visual: { strategy: "typographic", prompt: "Фон бренда без картинки" }, claimsToReview: [],
+      number: i + 1, role: i === 0 ? "hook" : i === n - 1 && n > 1 ? "cta" : "benefit", copy: { headline: i === 0 ? (title || word) : `${word} ${i + 1}`, body: "" },
+      visual: { strategy: "typographic", prompt: t("content.photoPost.fonBrendaBezKartinki") }, claimsToReview: [],
     })),
   });
   const fill = await photoFill(postId, composition);
-  const r = await buildVersion({ postId, composition: fill?.composition ?? composition, caption: "", source: "manual", instruction: "Черновик из шаблона на фото", actorId, ...(fill ? { forced: fill.forced } : {}) });
+  const r = await buildVersion({ postId, composition: fill?.composition ?? composition, caption: brief.slice(0, 2200), source: "manual", instruction: t("content.photoPost.chernovikIzShablonaNa"), actorId, ...(fill ? { forced: fill.forced } : {}) });
   await db().update(schema.posts).set({ status: "draft", updatedAt: new Date() }).where(and(eq(schema.posts.id, postId), eq(schema.posts.status, "ready")));
   return { version: r.version };
 }
@@ -161,8 +168,8 @@ async function notifyCard(approvalId: string): Promise<void> {
     const { notify, deliverMany } = await import("@/lib/notify");
     const { withTx } = await import("@/lib/mutate");
     const ids = await withTx((tx) => notify(tx, {
-      to, kind: "approval_requested", entity: { type: "approval", id: approvalId }, title: `Нужно решение: ${a.title}`, body: a.summary,
-      actorId: null, actions: [{ key: "open", label: "Открыть" }], dedupeKey: `approval:${approvalId}:requested`,
+      to, kind: "approval_requested", entity: { type: "approval", id: approvalId }, title: t("content.photoPost.nuzhnoReshenie", { title: a.title }), body: a.summary,
+      actorId: null, actions: [{ key: "open", label: t("content.common.otkryt") }], dedupeKey: `approval:${approvalId}:requested`,
     }));
     await deliverMany(ids);
   } catch (e) {
@@ -230,7 +237,7 @@ export async function switchPhotoProposal(proposalId: string, s: { businesses: r
   if (!ap) return { closed: false };
   const { cancelApproval } = await import("@/lib/approvals/service");
   const { withTx, userActor } = await import("@/lib/mutate");
-  await withTx((tx) => cancelApproval(tx, ap.id, userActor(s.userId), "Выбран другой формат из тех же фото"));
+  await withTx((tx) => cancelApproval(tx, ap.id, userActor(s.userId), t("content.photoPost.vybranDrugoyFormatIz")));
   await db().update(schema.posts).set({ status: "draft", updatedAt: new Date() }).where(and(eq(schema.posts.id, p.postId), eq(schema.posts.status, "pending_approval")));
   await db().update(schema.aiProposals).set({ status: "superseded", updatedAt: new Date() }).where(and(eq(schema.aiProposals.id, proposalId), eq(schema.aiProposals.status, "pending")));
   return { closed: true };

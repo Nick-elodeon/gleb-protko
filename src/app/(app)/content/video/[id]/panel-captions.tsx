@@ -64,11 +64,11 @@ export function CaptionsPanel({ ed }: { ed: Ed }) {
           ))}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-4">
-          <label className="flex min-h-[44px] items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={frame.fit === "blur"} disabled={!ed.canWrite} onChange={(e) => set((p) => ({ ...p, frame: { ...frame, fit: e.target.checked ? "blur" : "cover" } }))} /> Показать всё кадр целиком на размытом фоне</label>
+          <label className="flex min-h-[44px] items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={frame.fit === "blur"} disabled={!ed.canWrite} onChange={(e) => set((p) => ({ ...p, frame: { ...frame, fit: e.target.checked ? "blur" : "cover" } }))} /> Показывать кадр целиком, а края закрыть размытым фоном</label>
           <label className="flex min-h-[44px] items-center gap-2 text-sm">Сдвиг кадра
             <input type="range" min={0} max={1} step={0.02} value={frame.pan} disabled={!ed.canWrite || frame.fit === "blur"} aria-label="Сдвиг обрезки" onChange={(e) => set((p) => ({ ...p, frame: { ...frame, pan: Number(e.target.value) } }))} /></label>
         </div>
-        <p className="mt-1 text-xs text-muted">Для Reels текст держится внутри безопасной зоны: интерфейс Instagram сверху и снизу его не закроет.</p>
+        <p className="mt-1 text-xs text-muted">Для Reels текст остаётся в безопасной зоне: кнопки Instagram его не закроют.</p>
       </section>
     </div>
   );

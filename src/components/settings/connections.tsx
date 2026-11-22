@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { InfoTip } from "@/components/ui/info-tip";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { t } from "@/i18n";
 
 /**
  * /settings для владельца при `ui.owner_v2` (03-spec §10.2 П9): карточки «Подключено ✓ / Подключить».
@@ -34,7 +35,7 @@ export function connectionCards(i: ConnInput): ConnectionCard[] {
     { key: "instagram", title: "Instagram и Facebook", connected: ig.connected, text: igText(ig), cta: { label: ig.connected ? "Управлять" : "Подключить", href: "/settings/integrations" } },
     { key: "meta_ads", title: "Реклама Meta", connected: i.metaAds, text: i.metaAds ? "Расход и заявки с рекламы подтягиваются каждое утро." : "Подключите кабинет, чтобы видеть расход и заявки.", cta: { label: i.metaAds ? "Управлять" : "Подключить", href: "/marketing/connections" } },
     { key: "google_ads", title: "Реклама Google", connected: i.googleAds, text: i.googleAds ? "Расход подтягивается каждое утро." : "Подключите кабинет, чтобы видеть расход Google.", cta: { label: i.googleAds ? "Управлять" : "Подключить", href: "/marketing/connections" } },
-    { key: "altegio", title: "Altegio (записи Polar)", connected: i.altegio, text: i.altegio ? "Записи и визиты приходят сами." : "Без подключения записи и визиты вносятся вручную.", cta: i.altegio ? null : ASK, helper: !i.altegio },
+    { key: "altegio", title: "Altegio (записи Polar)", connected: i.altegio, text: i.altegio ? "Записи и визиты приходят сами." : "Без подключения записи и визиты вносятся вручную.", cta: { label: i.altegio ? t("altegio.card.manage") : t("altegio.card.connect"), href: "/settings/altegio" } },
     { key: "email", title: "Почта", connected: i.email, text: i.email ? "Письма клиентам уходят с вашего адреса." : "Без почты письма клиентам не отправляются.", cta: i.email ? null : ASK, helper: !i.email },
   ];
 }

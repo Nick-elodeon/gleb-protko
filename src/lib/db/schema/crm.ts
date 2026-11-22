@@ -2,6 +2,7 @@
 import {
   pgTable, uuid, text, integer, jsonb, boolean, numeric, date, index, uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { ts } from "./_helpers";
 import { langEnum, businessEnum, channelEnum, convStatusEnum, msgDirEnum, dealStatusEnum, orderKindEnum, orderStageEnum } from "./core";
 import type { Business } from "./core";
@@ -32,6 +33,11 @@ export const bookings = pgTable("bookings", {
   /** altegio | manual */
   origin: text("origin").notNull().default("altegio"),
   createdBy: uuid("created_by"),
+  // ---- 0029 (Altegio import): visit lines, visit id, the record comment. The comment is C3 for the AI (may hold health), never in `raw`.
+  /** Lines of the visit: [{ id, title, cost, amount, discount }]. */
+  altegioServices: jsonb("altegio_services").$type<{ id: number | null; title: string; cost: number; amount: number; discount: number }[]>().notNull().default([]),
+  altegioVisitId: text("altegio_visit_id"),
+  altegioComment: text("altegio_comment"),
 }, (t) => [index("bookings_starts_idx").on(t.startsAt), index("bookings_res_idx").on(t.startsAt, t.resourceKey)]);
 
 /** `suggestions` — chips «Понимание клиента» proposed by `profile_extractor` (5A), accepted or dismissed by a person; `dismissed` — `field:value` keys never proposed again. */
@@ -192,7 +198,15 @@ export const priceItems = pgTable("price_items", {
   price: numeric("price", { precision: 12, scale: 2 }).notNull().default("0"),
   active: boolean("active").notNull().default(true),
   sort: integer("sort").notNull().default(0),
-});
+  // ---- 0029 (Altegio import, Polar): a service or a product of Altegio; the import updates by these ids
+  altegioServiceId: text("altegio_service_id"),
+  altegioGoodId: text("altegio_good_id"),
+  durationMin: integer("duration_min"),
+  raw: jsonb("raw").$type<Record<string, unknown>>().notNull().default({}),
+}, (t) => [
+  uniqueIndex("price_items_altegio_service_idx").on(t.altegioServiceId).where(sql`${t.altegioServiceId} is not null`),
+  uniqueIndex("price_items_altegio_good_idx").on(t.altegioGoodId).where(sql`${t.altegioGoodId} is not null`),
+]);
 
 /** Polar session packages. Remaining sessions are computed from bookings, never stored. */
 export const passes = pgTable("passes", {
@@ -206,7 +220,19 @@ export const passes = pgTable("passes", {
   status: text("status").notNull().default("active"),
   createdBy: uuid("created_by"),
   createdAt: ts("created_at").notNull().defaultNow(),
-}, (t) => [index("passes_contact_idx").on(t.contactId)]);
+  // ---- 0029 (Altegio import): a sold membership of Altegio. For these passes the remaining sessions come from Altegio (`sessionsLeft`).
+  altegioAbonementId: text("altegio_abonement_id"),
+  altegioTypeId: text("altegio_type_id"),
+  /** Links a payment (`sold_item_id` of a finance transaction) to the pass. */
+  goodsTransactionId: text("goods_transaction_id"),
+  number: text("number"),
+  sessionsLeft: integer("sessions_left"),
+  frozen: boolean("frozen").notNull().default(false),
+  /** Usage events from Altegio: [{ date, slug, title }]. */
+  history: jsonb("history").$type<{ date: string; slug: string; title: string }[]>().notNull().default([]),
+  raw: jsonb("raw").$type<Record<string, unknown>>().notNull().default({}),
+  syncedAt: ts("synced_at"),
+}, (t) => [index("passes_contact_idx").on(t.contactId), uniqueIndex("passes_altegio_idx").on(t.altegioAbonementId).where(sql`${t.altegioAbonementId} is not null`)]);
 
 /** Everything that happened to a contact, for the timeline. */
 export const activities = pgTable("activities", {

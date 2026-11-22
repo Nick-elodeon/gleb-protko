@@ -80,10 +80,12 @@ async function toViews(rows: (Pass & { contactName?: string | null })[], now = n
   }
   return rows.map((r) => {
     const u = usage.get(r.id) ?? { attended: 0, reserved: 0 };
-    const remaining = r.sessionsTotal === null ? null : Math.max(0, r.sessionsTotal - u.attended - u.reserved);
+    // 0029: a membership moved from Altegio keeps the remaining sessions of Altegio (its visits there are not panel bookings)
+    const fromAltegio = r.altegioAbonementId != null && r.sessionsLeft != null;
+    const remaining = fromAltegio ? Math.max(0, r.sessionsLeft! - u.reserved) : r.sessionsTotal === null ? null : Math.max(0, r.sessionsTotal - u.attended - u.reserved);
     const status = passStatus({ stored: r.status, total: r.sessionsTotal, remaining, validUntil: r.validUntil }, now);
     return {
-      id: r.id, contactId: r.contactId, contactName: r.contactName, title: r.title, total: r.sessionsTotal, attended: u.attended, reserved: u.reserved, remaining,
+      id: r.id, contactId: r.contactId, contactName: r.contactName, title: r.title, total: r.sessionsTotal, attended: fromAltegio && r.sessionsTotal != null ? Math.max(0, r.sessionsTotal - r.sessionsLeft!) : u.attended, reserved: u.reserved, remaining,
       validUntil: r.validUntil, daysLeft: r.validUntil ? daysUntil(r.validUntil, now) : null, priceCents: toCents(r.price), paidCents: paid.get(r.id) ?? 0,
       status, createdAt: r.createdAt.toISOString(),
     };

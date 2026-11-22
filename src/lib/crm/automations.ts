@@ -104,6 +104,11 @@ export async function runAutomations(now = new Date()) {
   const BOOKING_URL = await bookingUrl();
   let sent = 0, tasks = 0;
   const count = (r: Delivery) => { if (r === "sent") sent++; else if (r === "task") tasks++; };
+  // 0029: while Altegio sends the messages to Polar clients, its records and clients get nothing from here
+  const { ALTEGIO_OWNED_TRIGGERS, altegioOwnsMessage, altegioSendsClientMessages } = await import("../altegio/messages");
+  const altegioSends = await altegioSendsClientMessages();
+  const ownedBy = async (a: Automation, s: { entity?: { type: string; id: string }; contactId?: string | null }) =>
+    altegioSends && a.business === "polar" && ALTEGIO_OWNED_TRIGGERS.has(a.trigger) && (await altegioOwnsMessage(s, true));
   for (const a of list) {
     if (await legacySilenced(a.key as LegacyKey)) continue; // the engine owns this automation (sweep with an age limit)
     const p = Number(a.param) || 0;
@@ -111,19 +116,19 @@ export async function runAutomations(now = new Date()) {
       const rows = await db().select({ b: schema.bookings, c: schema.contacts }).from(schema.bookings)
         .innerJoin(schema.contacts, eq(schema.contacts.id, schema.bookings.contactId))
         .where(and(eq(schema.bookings.status, "booked"), gte(schema.bookings.startsAt, new Date(now.getTime() + Math.max(1, p - 1) * 3600_000)), lt(schema.bookings.startsAt, new Date(now.getTime() + p * 3600_000))));
-      for (const r of rows) count(await deliver(a, r.c, `auto:${a.key}:${r.b.id}`, { дата: fmt(r.b.startsAt, "d MMMM, HH:mm"), ссылка: BOOKING_URL }, false));
+      for (const r of rows) { if (await ownedBy(a, { entity: { type: "booking", id: r.b.id } })) continue; count(await deliver(a, r.c, `auto:${a.key}:${r.b.id}`, { дата: fmt(r.b.startsAt, "d MMMM, HH:mm"), ссылка: BOOKING_URL }, false)); }
     } else if (a.trigger === "visit_after") {
       const rows = await db().select({ b: schema.bookings, c: schema.contacts }).from(schema.bookings)
         .innerJoin(schema.contacts, eq(schema.contacts.id, schema.bookings.contactId))
         .where(and(eq(schema.bookings.status, "attended"), lt(schema.bookings.startsAt, new Date(now.getTime() - p * 3600_000)), gte(schema.bookings.startsAt, new Date(now.getTime() - (p + 12) * 3600_000))));
-      for (const r of rows) count(await deliver(a, r.c, `auto:${a.key}:${r.b.id}`, { ссылка: BOOKING_URL }, false));
+      for (const r of rows) { if (await ownedBy(a, { entity: { type: "booking", id: r.b.id } })) continue; count(await deliver(a, r.c, `auto:${a.key}:${r.b.id}`, { ссылка: BOOKING_URL }, false)); }
     } else if (a.trigger === "inactive") {
       const rows = await db().select().from(schema.contacts).where(and(
         sql`${schema.contacts.businesses} @> '["polar"]'::jsonb`, gte(schema.contacts.visits, 2),
         lt(schema.contacts.lastVisitAt, new Date(now.getTime() - p * 86_400_000)),
         gte(schema.contacts.lastVisitAt, new Date(now.getTime() - (p + 30) * 86_400_000)),
       ));
-      for (const c of rows) count(await deliver(a, c, `auto:${a.key}:${c.id}:${c.lastVisitAt?.toISOString().slice(0, 10)}`, { ссылка: BOOKING_URL }, true));
+      for (const c of rows) { if (await ownedBy(a, { contactId: c.id })) continue; count(await deliver(a, c, `auto:${a.key}:${c.id}:${c.lastVisitAt?.toISOString().slice(0, 10)}`, { ссылка: BOOKING_URL }, true)); }
     } else if (a.trigger === "order_done_after") {
       const rows = await db().select({ o: schema.orders, c: schema.contacts }).from(schema.orders)
         .innerJoin(schema.contacts, eq(schema.contacts.id, schema.orders.contactId))

@@ -216,6 +216,9 @@ async function onNoShow(e: CrmEvents["booking_no_show"]) {
   if (await legacySilenced("no_show")) return;
   const cfg = await rule("no_show");
   if (!cfg.enabled) return;
+  // 0029: a no-show of an Altegio record while Altegio writes to the clients: no draft from the panel
+  const { altegioOwnsMessage } = await import("../altegio/messages");
+  if (await altegioOwnsMessage({ entity: { type: "booking", id: e.bookingId } })) return;
   await noShowTask(e.bookingId, e.contactId, cfg);
 }
 

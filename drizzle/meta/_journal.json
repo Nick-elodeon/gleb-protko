@@ -204,6 +204,13 @@
       "when": 1795345217905,
       "tag": "0028_bitrix",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795400000000,
+      "tag": "0029_altegio",
+      "breakpoints": true
     }
   ]
 }

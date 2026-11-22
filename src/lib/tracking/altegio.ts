@@ -12,6 +12,7 @@ import { and, eq, gte, inArray, isNotNull, ne } from "drizzle-orm";
 import { db, schema } from "../db";
 import { env } from "../env";
 import { upsertAltegioRecord, syncAltegio, type AltegioRecord } from "../sync";
+import { altegioCompanyId } from "../altegio/creds";
 import { captureFrom, hasSource } from "./capture";
 import { recordTouch } from "./touch";
 import { leadOfContact, lookbackOf, resolveLead } from "./resolve";
@@ -31,7 +32,7 @@ export class ForeignCompany extends Error { constructor() { super("foreign compa
 
 /** Process one webhook envelope. Returns the booking id handled (or null when the resource is not a record). */
 export async function handleAltegioHook(p: AltegioHook): Promise<string | null> {
-  const company = env().ALTEGIO_COMPANY_ID;
+  const company = await altegioCompanyId();
   // M6 review: with a configured company a missing company id is foreign too (Altegio always sends it)
   if (company && (p.company_id === undefined || p.company_id === null || String(p.company_id) !== String(company))) throw new ForeignCompany();
   if (p.resource !== "record" || !p.data || typeof p.data !== "object") return null;
@@ -63,6 +64,8 @@ export async function linkAltegioBookings(o: { since?: Date; ids?: string[] } = 
   const lookback = await lookbackOf("polar");
   let linked = 0, newLeads = 0;
   for (const b of rows) {
+    // 0029: records of the historic import are history, not new leads (nothing of them goes to the ad platforms either)
+    if ((b.raw as Record<string, unknown>)?.historic === true) continue;
     const at = b.createdAtSource ?? b.startsAt;
     const src = fromUrlSource((b.raw as Record<string, unknown>)?.from_url);
     if (src) {

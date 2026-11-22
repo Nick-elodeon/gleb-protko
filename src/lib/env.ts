@@ -143,7 +143,6 @@ export function integrationStatus() {
     telegram: Boolean(e.TELEGRAM_BOT_TOKEN),
     instagram: Boolean(e.IG_USER_ID && e.IG_ACCESS_TOKEN),
     metaAds: Boolean(e.META_ADS_ACCOUNT_ID && (e.META_ADS_ACCESS_TOKEN || e.IG_ACCESS_TOKEN)),
-    altegio: Boolean(e.ALTEGIO_PARTNER_TOKEN && e.ALTEGIO_COMPANY_ID),
     voiceAgent: Boolean(e.ASSISTANT_TOOL_SECRET),
     whatsapp: Boolean(e.WHATSAPP_TOKEN && (e.WHATSAPP_PHONE_ID_POLAR || e.WHATSAPP_PHONE_ID_HOMESTORY)),
     igInbox: Boolean(e.IG_INBOX_TOKEN_POLAR || e.IG_INBOX_TOKEN_HOMESTORY),

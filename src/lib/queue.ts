@@ -58,6 +58,9 @@ export const Q = {
   convDeliverGoogle: "conv-deliver-google",  // hourly at :20 + 03:35: Data Manager events:ingest (and the «click not processed» retries)
   trackingLinkAltegio: "tracking-link-altegio", // after the Altegio sync (every 30 min at :05 / :35): bookings → leads by contact
   altegioReconcileDeep: "altegio-reconcile-deep", // Sunday 04:10: 90-day Altegio reconcile + links
+  // 0029 Polar ← Altegio. Both write rows only (no notifications, no conversions, no AI); a run continues from its cursor.
+  altegioImport: "altegio-import",           // { runId }: «Загрузить всё из Altegio» — works ~10 min, then re-queues itself
+  altegioNightly: "altegio-nightly",         // daily 03:25 Riga: clients / memberships / gift cards / money of the last 7 days
   adsReconDaily: "ads-recon-daily",          // daily 06:40: spend reconciliation R1 / R2 / R6 of yesterday
   trackingPrune: "tracking-prune",           // daily 03:55: ip 7 days, touches 13 months, journal 24 months
   trackingHealth: "tracking-health",         // daily 09:10: tracking health, Telegram type 6 to the owner when red / unknown deliveries

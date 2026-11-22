@@ -1,6 +1,6 @@
 /** Money: payments journal (wave 5: invoices, expenses). */
 import {
-  pgTable, uuid, text, numeric, index, uniqueIndex,
+  pgTable, uuid, text, numeric, jsonb, index, uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { ts } from "./_helpers";
 import { businessEnum } from "./core";
@@ -30,10 +30,17 @@ export const payments = pgTable("payments", {
   voidedAt: ts("voided_at"),
   voidReason: text("void_reason"),
   voidedBy: uuid("voided_by"),
+  // ---- 0029 (Altegio import): `clientKey` = `altegio:tx:<id>`; lines of the sale document (products, memberships, gift cards)
+  source: text("source").notNull().default("panel"),
+  altegioDocumentId: text("altegio_document_id"),
+  altegioAccountId: text("altegio_account_id"),
+  lines: jsonb("lines").$type<{ kind: string; title: string; qty: number; amount: number }[]>().notNull().default([]),
+  raw: jsonb("raw").$type<Record<string, unknown>>().notNull().default({}),
 }, (t) => [
   uniqueIndex("payments_client_key_idx").on(t.clientKey),
   index("payments_order_idx").on(t.orderId),
   index("payments_paid_idx").on(t.paidAt),
   index("payments_contact_idx").on(t.contactId),
   index("payments_invoice_idx").on(t.invoiceId),
+  index("payments_altegio_doc_idx").on(t.altegioDocumentId),
 ]);

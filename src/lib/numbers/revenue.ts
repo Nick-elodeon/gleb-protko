@@ -10,7 +10,7 @@ import { toCents } from "../money";
 import { rangeBounds, type NumRange } from "./period";
 import { periodOf, type Num } from "./types";
 import { t } from "@/i18n";
-import { integrationStatus } from "../env";
+import { altegioConfigured } from "../altegio/creds";
 
 const bizKey = (biz: Business[]) => [...biz].sort().join("+") || "none";
 const BIZ_RU: Record<Business, string> = { polar: "Polar", homestory: "HomeStory" };
@@ -29,7 +29,7 @@ export async function revenueSources(biz: Business[], until?: Date, opts: { alte
   const p = schema.payments, inv = schema.invoices, o = schema.orders, bk = schema.bookings;
   const ex = async (q: Promise<unknown[]>) => (await q).length > 0;
   const polar = biz.includes("polar"), hs = biz.includes("homestory");
-  const altegioOn = polar && (opts.altegio ?? integrationStatus().altegio);
+  const altegioOn = polar && (opts.altegio ?? await altegioConfigured());
   const [payments, invoices, orders, altegioRows] = await Promise.all([
     ex(db().select({ x: sql`1` }).from(p).where(and(inArray(p.business, biz), until ? lt(p.paidAt, until) : undefined, sql`${p.voidedAt} is null`)).limit(1)),
     ex(db().select({ x: sql`1` }).from(inv).where(and(inArray(inv.business, biz), inArray(inv.status, ["paid", "partial"]))).limit(1)),

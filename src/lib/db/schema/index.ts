@@ -35,6 +35,7 @@ export * from "./ads-protect";
 export * from "./tracking";
 export * from "./team";
 export * from "./migration";
+export * from "./altegio";
 
 import type { users, brand } from "./core";
 import type { assets } from "./activity";

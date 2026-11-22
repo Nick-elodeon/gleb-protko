@@ -106,6 +106,8 @@ export const expenses = pgTable("expenses", {
   /** M1-8: an invoice of the ad platform itself (Meta/Google). Left out of the marketing spend of «Деньги» so it is not counted twice with `ads_daily_v`. */
   platformInvoice: boolean("platform_invoice").notNull().default(false),
   suggestion: jsonb("suggestion").$type<ExpenseSuggestion>(),
+  /** 0029: the Altegio finance transaction (source `altegio`), without the client's phone. */
+  raw: jsonb("raw").$type<Record<string, unknown>>().notNull().default({}),
   /** Idempotency key of the form / the bot message: a double submit cannot create two rows. */
   clientKey: text("client_key"),
   createdBy: uuid("created_by"),

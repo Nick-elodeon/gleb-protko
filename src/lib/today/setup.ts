@@ -10,6 +10,7 @@ import { aiReady } from "@/lib/ai";
 import { adScope, adsTotals } from "@/lib/ads/repo";
 import { loadCapabilities } from "@/lib/decisions/access";
 import { ymd } from "@/lib/time";
+import { altegioConfigured } from "@/lib/altegio/creds";
 import { t as tl } from "@/i18n";
 
 export type SetupStatus = "done" | "todo" | "partial" | "check";
@@ -54,7 +55,7 @@ export function setupRows(f: {
 export const setupDone = (rows: SetupRow[]) => rows.filter((r) => r.status === "done").length;
 
 export async function loadSetup(s: Session, now = new Date()): Promise<SetupRow[]> {
-  const [ai, [u], [totp], ig, creds, google, caps] = await Promise.all([
+  const [ai, [u], [totp], ig, creds, google, caps, altegio] = await Promise.all([
     aiReady().catch(() => false),
     db().select({ chat: schema.users.telegramChatId }).from(schema.users).where(eq(schema.users.id, s.userId)),
     db().select({ at: schema.userTotp.enabledAt }).from(schema.userTotp).where(and(eq(schema.userTotp.userId, s.userId), isNotNull(schema.userTotp.enabledAt))),
@@ -63,6 +64,7 @@ export async function loadSetup(s: Session, now = new Date()): Promise<SetupRow[
       .where(and(inArray(schema.integrationCredentials.provider, ["meta_ads", "google_ads"]), eq(schema.integrationCredentials.status, "active"))),
     adsTotals(adScope(s), "2000-01-01", ymd(now), "google").then((t) => t.spendCents > 0 || t.impressions > 0).catch(() => false),
     loadCapabilities().catch(() => null),
+    altegioConfigured(),
   ]);
   const e = env();
   const meta = creds.filter((c) => c.provider === "meta_ads");
@@ -70,6 +72,6 @@ export async function loadSetup(s: Session, now = new Date()): Promise<SetupRow[
     ai, telegram: !!u?.chat, twofa: !!totp, instagram: ig.length > 0 || !!(e.IG_USER_ID && e.IG_ACCESS_TOKEN),
     metaActive: meta.length > 0, metaWrite: meta.some((c) => c.scopes.includes("ads_management")),
     googleApi: creds.some((c) => c.provider === "google_ads"), googleData: google,
-    altegio: !!(e.ALTEGIO_USER_TOKEN && e.ALTEGIO_PARTNER_TOKEN), whatsapp: !!caps?.messageChannel,
+    altegio, whatsapp: !!caps?.messageChannel,
   });
 }

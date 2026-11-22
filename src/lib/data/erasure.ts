@@ -184,6 +184,17 @@ async function orphanAssets(q: Q, c: Ctx) {
 
 const approvalKinds = sql`${schema.approvals.kind} not like 'data.%'`;
 
+/**
+ * 0028: перенесённое из Bitrix по этим записям (контакт, сделки): зашифрованные значения и сырой архив исходника удаляются,
+ * внешний ID остаётся. Пока человек есть в Bitrix, повторный перенос снова создаст его карточку: удалять нужно и в Bitrix.
+ */
+async function dropImported(tx: Tx, ids: string[]) {
+  if (!ids.length) return;
+  await tx.delete(schema.sensitiveValues).where(inArray(schema.sensitiveValues.entityId, ids));
+  await tx.execute(sql`delete from source_archive a using external_refs r where r.system = a.system and r.kind = a.kind and r.external_id = a.external_id
+    and r.local_id in (${sql.join(ids.map((x) => sql`${x}::uuid`), sql`, `)})`);
+}
+
 const STEPS: Step[] = [
   {
     key: "messages", label: "Сообщения", action: "delete", why: "Переписка не нужна для учёта: удаляется целиком.",
@@ -354,13 +365,21 @@ const STEPS: Step[] = [
     key: "deals_keep", label: "Сделки, связанные с заказами и оплатами", action: "pseudonymize", stays: true,
     why: "Сумма, этап и даты остаются; название и причина отказа заменяются.",
     count: async (_q, c) => c.keepDealIds.length,
-    apply: async (tx, c, o) => (c.keepDealIds.length
-      ? (await tx.update(schema.deals).set({ title: `Сделка: ${o.label}`, lostReason: null }).where(inArray(schema.deals.id, c.keepDealIds)).returning({ id: schema.deals.id })).length : 0),
+    apply: async (tx, c, o) => {
+      if (!c.keepDealIds.length) return 0;
+      await dropImported(tx, c.keepDealIds);
+      return (await tx.update(schema.deals).set({ title: `Сделка: ${o.label}`, lostReason: null, custom: {} }).where(inArray(schema.deals.id, c.keepDealIds)).returning({ id: schema.deals.id })).length;
+    },
   },
   {
     key: "deals_drop", label: "Прочие сделки", action: "delete", why: "Без заказов и оплат.",
     count: async (_q, c) => c.dropDealIds.length,
-    apply: async (tx, c) => (c.dropDealIds.length ? (await tx.delete(schema.deals).where(inArray(schema.deals.id, c.dropDealIds)).returning({ id: schema.deals.id })).length : 0),
+    apply: async (tx, c) => {
+      if (!c.dropDealIds.length) return 0;
+      await dropImported(tx, c.dropDealIds);
+      await tx.delete(schema.dealProductRows).where(inArray(schema.dealProductRows.dealId, c.dropDealIds));
+      return (await tx.delete(schema.deals).where(inArray(schema.deals.id, c.dropDealIds)).returning({ id: schema.deals.id })).length;
+    },
   },
   {
     key: "payments", label: "Платежи", action: "pseudonymize", stays: true,
@@ -397,10 +416,11 @@ const STEPS: Step[] = [
     count: async () => 1,
     apply: async (tx, c, o) => {
       const C = schema.contacts;
+      await dropImported(tx, [c.contactId]);
       if (!c.contactStays) return (await tx.delete(C).where(eq(C.id, c.contactId)).returning({ id: C.id })).length;
       return (await tx.update(C).set({
         name: o.label, phone: null, email: null, igUsername: null, igUserId: null, telegramId: null, telegramUsername: null, address: null,
-        note: "", consent: {}, altegioClientId: null, profile: {}, birthday: null, tags: [],
+        note: "", consent: {}, altegioClientId: null, profile: {}, birthday: null, tags: [], phones: [], emails: [], custom: {}, sourceDetail: null,
       }).where(eq(C.id, c.contactId)).returning({ id: C.id })).length;
     },
   },

@@ -6,7 +6,7 @@ import { db, schema } from "@/lib/db";
 import { moveDeal, updateDeal } from "@/lib/crm/service";
 import { NotFound } from "@/lib/crm/errors";
 import { assertBiz } from "@/lib/auth/biz-guard";
-import { PIPELINES } from "@/lib/crm/constants";
+import { processStageOf } from "@/lib/crm/pipelines";
 
 const Body = z.object({
   stage: z.string().max(80).optional(), status: z.enum(["open", "won", "lost"]).optional(), lostReason: z.string().max(300).optional(),
@@ -24,8 +24,7 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   assertBiz(s, cur.business);
   if (s.role === "staff" && cur.ownerId !== s.userId) throw new HttpError(403, "Эта сделка не ваша.");
   if (b.stage) {
-    const [pk, sk] = b.stage.split(":");
-    if (!PIPELINES.some((p) => p.key === pk && p.business === cur.business && p.stages.some((x) => x.key === sk))) throw new HttpError(400, "Этап не относится к воронке этой сделки.");
+    if (!(await processStageOf(cur.business, b.stage))) throw new HttpError(400, "Этап не относится к воронке этой сделки.");
   }
   if (b.title !== undefined || b.value !== undefined || b.expectedAt !== undefined || b.ownerId !== undefined) {
     await updateDeal(id, { title: b.title, value: b.value, ownerId: b.ownerId, expectedAt: b.expectedAt === undefined ? undefined : b.expectedAt ? new Date(b.expectedAt) : null }, s.name);

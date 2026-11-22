@@ -48,13 +48,19 @@ export async function sweepUpcomingBookings(now: Date): Promise<number> {
   return n;
 }
 
+/**
+ * 0028: дела, перенесённые из Bitrix (метка `bitrix`), и перенесённые сделки не будят напоминаний и эскалаций: пока идёт зеркало,
+ * источник правды — Bitrix. После переключения метку снимают одной командой.
+ */
+const notMirrored = (T: typeof schema.tasks) => sql`not (${T.labels} @> array['bitrix']::text[])`;
+
 /** task.due_soon (−1 h before due_at, or remind_at reached) and task.overdue (+24 h → escalate to the owner). */
 export async function sweepTasks(now: Date): Promise<number> {
   const T = schema.tasks;
   let n = 0;
   if (await live("team.task_due_reminder")) {
     const rows = await db().select({ id: T.id, dueAt: T.dueAt, remindAt: T.remindAt, business: T.business }).from(T).where(and(
-      notInArray(T.status, CLOSED_STATUSES), isNotNull(T.assigneeId), sql`${T.archivedAt} is null`,
+      notInArray(T.status, CLOSED_STATUSES), isNotNull(T.assigneeId), sql`${T.archivedAt} is null`, notMirrored(T),
       or(and(gt(T.dueAt, now), lte(T.dueAt, new Date(now.getTime() + H))), and(lte(T.remindAt, now), gt(T.remindAt, new Date(now.getTime() - D)))),
     ));
     for (const r of rows) {
@@ -68,7 +74,7 @@ export async function sweepTasks(now: Date): Promise<number> {
   }
   if (await live("team.task_overdue")) {
     const rows = await db().select({ id: T.id, dueAt: T.dueAt, business: T.business, assigneeId: T.assigneeId }).from(T).where(and(
-      notInArray(T.status, CLOSED_STATUSES), sql`${T.archivedAt} is null`, lt(T.dueAt, now), gt(T.dueAt, new Date(now.getTime() - 7 * D)),
+      notInArray(T.status, CLOSED_STATUSES), sql`${T.archivedAt} is null`, notMirrored(T), lt(T.dueAt, now), gt(T.dueAt, new Date(now.getTime() - 7 * D)),
     ));
     for (const r of rows) {
       const hours = (now.getTime() - r.dueAt!.getTime()) / H;
@@ -103,7 +109,7 @@ export async function sweepDeals(now: Date): Promise<number> {
   const days = Number((await ruleConfig("crm.deal_stale")).params.staleDays) || 7;
   const Dl = schema.deals;
   const rows = await db().select({ id: Dl.id, at: Dl.stageChangedAt, business: Dl.business }).from(Dl)
-    .where(and(eq(Dl.status, "open"), lt(Dl.stageChangedAt, new Date(now.getTime() - days * D)), gt(Dl.stageChangedAt, new Date(now.getTime() - 60 * D))));
+    .where(and(eq(Dl.status, "open"), sql`${Dl.externalSystem} is null`, lt(Dl.stageChangedAt, new Date(now.getTime() - days * D)), gt(Dl.stageChangedAt, new Date(now.getTime() - 60 * D))));
   let n = 0;
   for (const r of rows) {
     if (await put("deal.stale", { data: { days }, entity: { type: "deal", id: r.id }, business: r.business, dedupeKey: `deal.stale:${r.id}:${r.at.toISOString()}` })) n++;

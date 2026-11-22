@@ -25,6 +25,7 @@
   "clients.aiPanel.zhaloba": "Жалоба",
   "clients.board.dn": "{days} дн",
   "clients.board.dneyNaEtape": "Дней на этапе",
+  "clients.board.escheVSpiske": "И ещё {n} — в виде «Список»",
   "clients.board.neUdalosPerenestiKartochku": "Не удалось перенести карточку",
   "clients.board.perenestiNaEtap": "Перенести на этап",
   "clients.clientBrief.chtoDalshe": "Что дальше",

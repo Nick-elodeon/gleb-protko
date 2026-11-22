@@ -1,0 +1,161 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { api as request, ApiError } from "@/lib/api-client";
+import { t } from "@/i18n";
+import {
+  BITRIX_DEALS_URL, BITRIX_KINDS, BITRIX_WINDOW, ackOf, chunkItems, isBitrixOrigin, parseBitrixMessage, BITRIX_ORIGIN,
+  type BitrixAck, type BitrixKind,
+} from "@/lib/import/bitrix/protocol";
+
+type Progress = { received: number; saved: number; skipped: number; failed: number; batches: number; total?: number };
+type Summary = { kinds: Record<string, number>; pipelines: { key: string; name: string; deals: number; sumCents: number }[]; contacts: number; companies: number; people: number; sensitive: number };
+type BatchReply = { saved: number; skipped: number; failed: number; errors: { id: string; code: string }[] };
+
+const EMPTY: Progress = { received: 0, saved: 0, skipped: 0, failed: 0, batches: 0 };
+
+/** Подпись вида данных для владельца. */
+const KIND_LABEL: Record<BitrixKind, () => string> = {
+  users: () => t("orders.bitrix.kind.users"),
+  statuses: () => t("orders.bitrix.kind.statuses"),
+  categories: () => t("orders.bitrix.kind.categories"),
+  fields: () => t("orders.bitrix.kind.fields"),
+  productSections: () => t("orders.bitrix.kind.productSections"),
+  products: () => t("orders.bitrix.kind.products"),
+  companies: () => t("orders.bitrix.kind.companies"),
+  requisites: () => t("orders.bitrix.kind.requisites"),
+  bankDetails: () => t("orders.bitrix.kind.bankDetails"),
+  contacts: () => t("orders.bitrix.kind.contacts"),
+  leads: () => t("orders.bitrix.kind.leads"),
+  deals: () => t("orders.bitrix.kind.deals"),
+  productRows: () => t("orders.bitrix.kind.productRows"),
+  activities: () => t("orders.bitrix.kind.activities"),
+  timelineComments: () => t("orders.bitrix.kind.timelineComments"),
+  smartItems: () => t("orders.bitrix.kind.smartItems"),
+};
+const kindLabel = (k: BitrixKind) => KIND_LABEL[k]();
+const ERR_LABEL: Record<string, () => string> = {
+  no_contact: () => t("orders.bitrix.err.no_contact"), no_owner: () => t("orders.bitrix.err.no_owner"), bad_item: () => t("orders.bitrix.err.bad_item"), failed: () => t("orders.bitrix.err.failed"),
+};
+
+/**
+ * Приёмник переноса: открывает Bitrix в отдельном окне, слушает пачки сборщика (только от портала HomeStory), сохраняет каждую
+ * на сервере и отвечает подтверждением `gp-bitrix-ack` в то окно, откуда пачка пришла. Пачки обрабатываются строго по очереди.
+ */
+export function BitrixImport() {
+  const win = useRef<Window | null>(null);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const [progress, setProgress] = useState<Partial<Record<BitrixKind, Progress>>>({});
+  const [errors, setErrors] = useState<{ kind: BitrixKind; id: string; code: string }[]>([]);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [listening, setListening] = useState(false);
+
+  const bump = (kind: BitrixKind, p: Partial<Progress>) => setProgress((cur) => {
+    const was = cur[kind] ?? EMPTY;
+    const next: Progress = { ...was };
+    for (const [k, v] of Object.entries(p) as [keyof Progress, number][]) next[k] = k === "total" ? v : (was[k] ?? 0) + v;
+    return { ...cur, [kind]: next };
+  });
+
+  const finish = useCallback(async () => {
+    try { setSummary(await request<Summary>("/api/import/bitrix")); } catch { /* сводка не обязательна */ }
+    setDone(true);
+  }, []);
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (!isBitrixOrigin(e.origin)) return; // чужие окна молча игнорируются
+      const msg = parseBitrixMessage(e.data);
+      if (!msg) return;
+      const source = e.source as Window | null;
+      queue.current = queue.current.then(async () => {
+        if (msg.type === "gp-bitrix-done") { await finish(); return; }
+        const { kind, batch, items } = msg;
+        bump(kind, { received: items.length, batches: 1, ...(msg.total !== undefined ? { total: msg.total } : {}) });
+        let ack: BitrixAck;
+        try {
+          let saved = 0, skipped = 0, failed = 0;
+          for (const part of chunkItems(items)) {
+            const r = await request<BatchReply>("/api/import/bitrix", { method: "POST", body: { kind, items: part } });
+            saved += r.saved; skipped += r.skipped; failed += r.failed;
+            if (r.errors.length) setErrors((cur) => [...cur, ...r.errors.map((x) => ({ kind, ...x }))].slice(-200));
+          }
+          bump(kind, { saved, skipped, failed });
+          ack = ackOf(kind, batch, { ok: true, saved: saved + skipped, failed });
+        } catch (x) {
+          const code = x instanceof ApiError && x.code ? x.code : undefined;
+          const text = code === "fields_first" ? t("orders.bitrix.page.fieldsFirst", { kind: kindLabel(kind) }) : x instanceof Error ? x.message : t("orders.bitrix.page.saveFailed");
+          setProblem(text);
+          bump(kind, { failed: items.length });
+          ack = ackOf(kind, batch, { ok: false, error: code ?? text });
+        }
+        source?.postMessage(ack, BITRIX_ORIGIN);
+      });
+    };
+    window.addEventListener("message", onMessage);
+    setListening(true);
+    return () => window.removeEventListener("message", onMessage);
+  }, [finish]);
+
+  const openBitrix = () => { win.current = window.open(BITRIX_DEALS_URL, BITRIX_WINDOW); setDone(false); setProblem(null); };
+  const kinds = BITRIX_KINDS.filter((k) => progress[k]);
+  const firstPipe = summary?.pipelines.find((p) => p.deals > 0)?.key;
+
+  return (
+    <div className="space-y-5">
+      <section className="card space-y-3 p-4">
+        <ol className="list-decimal space-y-1 pl-5 text-sm">
+          <li>{t("orders.bitrix.page.step1")}</li>
+          <li>{t("orders.bitrix.page.step2")}</li>
+          <li>{t("orders.bitrix.page.step3")}</li>
+        </ol>
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" className="btn-primary min-h-[44px]" onClick={openBitrix}>{t("orders.bitrix.page.open")}</button>
+          <span className="text-sm text-muted" aria-live="polite">{listening ? t("orders.bitrix.page.waiting") : ""}</span>
+        </div>
+        <p className="text-xs text-muted">{t("orders.bitrix.page.safety")}</p>
+      </section>
+
+      {problem && <div role="alert" className="rounded-lg bg-bad/10 px-4 py-3 text-sm text-bad-text">{problem}</div>}
+
+      {kinds.length > 0 && (
+        <section className="card p-4" aria-labelledby="bx-progress-h">
+          <h2 id="bx-progress-h" className="h2 mb-2">{t("orders.bitrix.page.progress")}</h2>
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-xs text-muted"><th className="py-1 font-normal">{t("orders.bitrix.page.what")}</th><th className="py-1 text-right font-normal">{t("orders.bitrix.page.received")}</th><th className="py-1 text-right font-normal">{t("orders.bitrix.page.saved")}</th><th className="py-1 text-right font-normal">{t("orders.bitrix.page.failed")}</th></tr></thead>
+            <tbody className="divide-y divide-line">
+              {kinds.map((k) => { const p = progress[k]!; return (
+                <tr key={k}><td className="py-1.5">{kindLabel(k)}</td>
+                  <td className="num py-1.5 text-right">{p.received}{p.total ? ` / ${p.total}` : ""}</td>
+                  <td className="num py-1.5 text-right">{p.saved + p.skipped}</td>
+                  <td className={`num py-1.5 text-right ${p.failed ? "font-semibold text-bad-text" : ""}`}>{p.failed}</td></tr>
+              ); })}
+            </tbody>
+          </table>
+          {errors.length > 0 && (
+            <details className="mt-3">
+              <summary className="min-h-[44px] cursor-pointer py-2 text-sm font-semibold">{t("orders.bitrix.page.errors", { n: errors.length })}</summary>
+              <ul className="space-y-1 text-sm">{errors.slice(0, 100).map((e, i) => <li key={i}>{kindLabel(e.kind)} №{e.id}: {(ERR_LABEL[e.code] ?? ERR_LABEL.failed)()}</li>)}</ul>
+            </details>
+          )}
+        </section>
+      )}
+
+      {done && (
+        <section className="card space-y-3 p-4" aria-labelledby="bx-done-h">
+          <h2 id="bx-done-h" className="h2">{t("orders.bitrix.page.doneTitle")}</h2>
+          {summary ? (
+            <>
+              <p className="text-sm">{t("orders.bitrix.page.doneLine", { contacts: summary.contacts, companies: summary.companies, people: summary.people })}</p>
+              <ul className="space-y-1 text-sm">{summary.pipelines.map((p) => <li key={p.key}>{p.name}: <span className="num">{t("orders.bitrix.page.dealsN", { n: p.deals })}</span></li>)}</ul>
+              {summary.sensitive > 0 && <p className="text-xs text-muted">{t("orders.bitrix.page.sensitiveN", { n: summary.sensitive })}</p>}
+            </>
+          ) : <p className="text-sm text-muted">{t("orders.bitrix.page.noSummary")}</p>}
+          <Link href={firstPipe ? `/crm/deals?p=${firstPipe}` : "/crm/deals"} className="btn-primary inline-flex min-h-[44px]">{t("orders.bitrix.page.openDeals")}</Link>
+        </section>
+      )}
+    </div>
+  );
+}

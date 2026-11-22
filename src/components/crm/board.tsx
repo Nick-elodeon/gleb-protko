@@ -8,7 +8,8 @@ import { api as request, errorMessage } from "@/lib/api-client";
 import { t } from "@/i18n";
 
 export type BoardCard = { id: string; title: string; sub: string; value: number; days: number; late: boolean; stage: string; href: string; flag?: string; biz: "polar" | "homestory" };
-export type BoardColumn = { key: string; label: string };
+/** `count`/`sum` — итоги этапа с сервера, когда на доске показана только часть карточек (большие перенесённые воронки). */
+export type BoardColumn = { key: string; label: string; count?: number; sum?: number };
 
 /** Kanban with drag-and-drop plus a keyboard/mobile-friendly stage select on each card. */
 export function Board({ columns, cards, moveBase, field = "stage", confirmMove }: {
@@ -42,14 +43,15 @@ export function Board({ columns, cards, moveBase, field = "stage", confirmMove }
       <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-4 md:-mx-8 md:px-8">
         {columns.map((col) => {
           const list = items.filter((c) => c.stage === col.key);
-          const sum = list.reduce((s, c) => s + c.value, 0);
+          const sum = col.sum ?? list.reduce((s, c) => s + c.value, 0);
+          const count = col.count ?? list.length;
           return (
             <section key={col.key} aria-label={col.label}
               onDragOver={(e) => { e.preventDefault(); setOver(col.key); }} onDragLeave={() => setOver(null)}
               onDrop={(e) => { e.preventDefault(); setOver(null); move(e.dataTransfer.getData("text/plain"), col.key); }}
               className={clsx("flex w-[272px] shrink-0 flex-col rounded-xl bg-stone-2/70 p-2 transition-colors", over === col.key && "bg-primary/10")}>
               <header className="flex items-baseline justify-between px-1.5 pb-2 pt-1">
-                <h3 className="text-small font-semibold">{col.label} <span className="num font-normal text-muted">{list.length}</span></h3>
+                <h3 className="text-small font-semibold">{col.label} <span className="num font-normal text-muted">{count}</span></h3>
                 {sum > 0 && <Money value={sum} className="text-xs text-muted" />}
               </header>
               <div className="flex min-h-[60px] flex-col gap-2">
@@ -70,6 +72,7 @@ export function Board({ columns, cards, moveBase, field = "stage", confirmMove }
                   </article>
                 ))}
               </div>
+              {count > list.length && <p className="px-1.5 pt-2 text-xs text-muted">{t("clients.board.escheVSpiske", { n: count - list.length })}</p>}
             </section>
           );
         })}

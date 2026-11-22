@@ -2,7 +2,7 @@ import { z } from "zod";
 import { requireSession, HttpError } from "@/lib/auth";
 import { route, json, parseBody } from "@/lib/http";
 import { createDeal } from "@/lib/crm/service";
-import { PIPELINES } from "@/lib/crm/constants";
+import { processStageOf } from "@/lib/crm/pipelines";
 import { once } from "@/lib/crm/claims";
 import { assertContactBiz } from "@/lib/auth/biz-guard";
 
@@ -17,8 +17,7 @@ export const POST = route(async (req: Request) => {
   const s = await requireSession("editor");
   const { clientKey, ...b } = await parseBody(req, Body);
   await assertContactBiz(s, b.contactId, b.business);
-  const [pk, sk] = b.stage.split(":");
-  if (!PIPELINES.some((p) => p.key === pk && p.business === b.business && p.stages.some((x) => x.key === sk))) throw new HttpError(400, "Этап не относится к выбранному направлению. Выберите воронку из списка.");
+  if (!(await processStageOf(b.business, b.stage))) throw new HttpError(400, "Этап не относится к выбранному направлению. Выберите воронку из списка.");
   const r = await once(clientKey ? `deal:${clientKey}` : null, async () => ({ deal: await createDeal({ ...b, ownerId: s.userId, actor: s.name }) }));
   return json(r);
 });

@@ -3,7 +3,8 @@ import { db, schema } from "../db";
 import type { Business, Contact, Conversation, Order, Segment } from "../db/schema";
 import { sendOut, ChannelError, channelConfigured } from "./channels";
 import { claim, unclaim } from "./claims";
-import { ORDER_STAGES, ORDER_STAGE_LABEL, ORDER_STAGE_MESSAGE, ORDER_KIND_LABEL, fillTemplate, stageLabel } from "./constants";
+import { ORDER_STAGES, ORDER_STAGE_LABEL, ORDER_STAGE_MESSAGE, ORDER_KIND_LABEL, fillTemplate } from "./constants";
+import { stageColumns, stageLabelAsync } from "./pipelines";
 import { fmt } from "../format";
 import { emit } from "./events";
 import { NotFound, UserError } from "./errors";
@@ -287,9 +288,10 @@ export async function createDeal(p: { business: Business; contactId: string; tit
   await requireContact(p.contactId);
   const [d] = await db().insert(schema.deals).values({
     business: p.business, contactId: p.contactId, title: p.title, stage: p.stage, value: String(p.value ?? 0),
-    source: p.source ?? null, ownerId: p.ownerId ?? null,
+    source: p.source ?? null, ownerId: p.ownerId ?? null, ...(await stageColumns(p.business, p.stage)),
   }).returning();
-  await logActivity(p.contactId, "deal", `Сделка «${d.title}»: ${stageLabel(d.stage, d.business)}`, { business: p.business, ref: `deal:${d.id}`, actor: p.actor });
+  await db().insert(schema.dealStageHistory).values({ dealId: d.id, fromStage: null, toStage: d.stage, at: d.createdAt, actor: p.actor ?? "system" });
+  await logActivity(p.contactId, "deal", `Сделка «${d.title}»: ${await stageLabelAsync(d.stage, d.business)}`, { business: p.business, ref: `deal:${d.id}`, actor: p.actor });
   return d;
 }
 
@@ -299,17 +301,18 @@ export async function moveDeal(id: string, to: { stage?: string; status?: "open"
   if (to.status === "lost" && !to.lostReason?.trim()) throw new UserError("Укажите причину проигрыша");
   const d = await withTx(async (tx) => {
     const [row] = await tx.update(schema.deals).set({
-      ...(to.stage ? { stage: to.stage, stageChangedAt: now() } : {}),
+      ...(to.stage ? { stage: to.stage, stageChangedAt: now(), ...(await stageColumns(cur.business, to.stage, tx)) } : {}),
       ...(to.status ? { status: to.status, closedAt: to.status === "open" ? null : now(), lostReason: to.status === "lost" ? to.lostReason ?? null : null } : {}),
     }).where(eq(schema.deals.id, id)).returning();
     const from = to.status && to.status !== cur.status ? cur.status : cur.stage;
     const target = to.status && to.status !== cur.status ? to.status : row.stage;
+    if (to.stage && to.stage !== cur.stage) await tx.insert(schema.dealStageHistory).values({ dealId: row.id, fromStage: cur.stage, toStage: row.stage, at: row.stageChangedAt, actor });
     if (from !== target) {
       await emit(tx, "deal.stage_changed", { data: { from, to: target }, entity: { type: "deal", id: row.id }, business: row.business, actor: SYSTEM });
     }
     return row;
   });
-  const what = to.status === "won" ? "выиграна" : to.status === "lost" ? `проиграна: ${to.lostReason}` : stageLabel(d.stage, d.business);
+  const what = to.status === "won" ? "выиграна" : to.status === "lost" ? `проиграна: ${to.lostReason}` : await stageLabelAsync(d.stage, d.business);
   await logActivity(d.contactId, "deal_stage", `Сделка «${d.title}»: ${what}`, { business: d.business, ref: `deal:${d.id}`, actor });
   await kickEngine();
   return d;

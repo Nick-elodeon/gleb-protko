@@ -4,7 +4,10 @@ import { isUuid } from "@/lib/http";
 import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { CHANNEL_LABEL, ORDER_STAGE_LABEL, PIPELINES } from "@/lib/crm/constants";
+import { CHANNEL_LABEL, ORDER_STAGE_LABEL } from "@/lib/crm/constants";
+import { loadPipelines } from "@/lib/crm/pipelines";
+import { dealExtras, isBitrixDeal } from "@/lib/import/bitrix/card";
+import { BitrixCompany, BitrixFields, BitrixHistory, BitrixRows } from "@/components/crm/bitrix-deal";
 import { QUOTE_STATUS_LABEL } from "@/lib/quote";
 import { fmtMoney, toCents } from "@/lib/money";
 import { dm } from "@/lib/time";
@@ -40,8 +43,12 @@ export default async function DealPage({ params, searchParams }: { params: Promi
   ]);
   const quotes = await db().select().from(schema.quotes).where(orders.length ? or(eq(schema.quotes.dealId, id), inArray(schema.quotes.orderId, orders.map((o) => o.id))) : eq(schema.quotes.dealId, id)).orderBy(desc(schema.quotes.createdAt));
   const [pk, sk] = deal.stage.split(":");
-  const pipe = PIPELINES.find((p) => p.key === pk) ?? PIPELINES.find((p) => p.business === deal.business)!;
+  const pipes = await loadPipelines([deal.business]);
+  const pipe = pipes.find((p) => p.key === pk) ?? pipes[0];
   const stageDef = pipe.stages.find((s) => s.key === sk);
+  const bx = isBitrixDeal(deal) ? await dealExtras(deal) : null;
+  const isOwner = session?.role === "owner";
+  const sourceText = deal.sourceDetail ?? (deal.source ? CHANNEL_LABEL[deal.source] : null);
   const now = new Date();
   const tab = pickTab(sp.tab, TABS);
   const canEdit = !!session && session.role !== "viewer";
@@ -77,13 +84,14 @@ export default async function DealPage({ params, searchParams }: { params: Promi
         status={<StatusPill tone={deal.status === "won" ? "done" : deal.status === "lost" ? "problem" : stale ? "waiting" : "progress"}>{deal.status === "won" ? tl("clients.common.vyigrana") : deal.status === "lost" ? tl("clients.common.proigrana") : stageDef?.label ?? deal.stage}</StatusPill>}
         meta={<>
           <BizChip biz={deal.business} />
+          {bx && <HeaderChip title={tl("orders.bitrix.card.badgeHint")}>{bx.number ? tl("orders.bitrix.card.badgeN", { n: bx.number }) : tl("orders.bitrix.fromBitrix")}</HeaderChip>}
           {Number(deal.value) > 0 && <HeaderChip title={tl("common.common.summa")}>{fmtMoney(toCents(deal.value))}</HeaderChip>}
           {owner && <HeaderChip title={tl("common.common.otvetstvennyy")}>@{owner}</HeaderChip>}
           {deal.status === "open" && <HeaderChip tone={stale ? "warn" : undefined} title={tl("clients.id.dneyVEtape")}>{tl("clients.id.dnVEtape", { daysInStage })}</HeaderChip>}
-          <span>{tl("clients.id.sozdana", { createdAt: dm(deal.createdAt) })}{deal.source && tl("clients.id.istochnik", { channellabel: CHANNEL_LABEL[deal.source] })}</span>
+          <span>{tl("clients.id.sozdana", { createdAt: dm(deal.createdAt) })}{sourceText && tl("clients.id.istochnik", { channellabel: sourceText })}</span>
         </>}
         actions={canEdit ? <DealOutcome id={deal.id} status={deal.status} business={deal.business} contactId={deal.contactId} quiet /> : undefined} />
-      <div className="mb-4"><DealStepper id={deal.id} stages={pipe.stages.map((s) => ({ key: `${pk}:${s.key}`, label: s.label }))} current={deal.stage} status={deal.status} /></div>
+      <div className="mb-4"><DealStepper id={deal.id} stages={pipe.stages.filter((s) => s.semantics === "process").map((s) => ({ key: `${pk}:${s.key}`, label: s.label }))} current={deal.stage} status={deal.status} /></div>
 
       <EntityTabs active={tab} tabs={[{ key: "overview", label: tl("common.common.obzor") }, { key: "quotes", label: tl("clients.common.kp"), count: quotes.length }, { key: "files", label: tl("common.common.fayly") }, { key: "activity", label: tl("common.common.aktivnost") }]} />
 
@@ -98,9 +106,12 @@ export default async function DealPage({ params, searchParams }: { params: Promi
                 <div><dt className="text-xs text-muted">{tl("common.common.summa")}</dt><dd className="font-semibold"><Money value={deal.value} /></dd></div>
                 <div><dt className="text-xs text-muted">{tl("clients.common.etap")}</dt><dd className="font-semibold">{stageDef?.label ?? deal.stage}</dd></div>
                 <div><dt className="text-xs text-muted">{tl("common.common.zakazy")}</dt><dd className="font-semibold">{orders.length || "—"}</dd></div>
-                <div><dt className="text-xs text-muted">{tl("clients.common.istochnik")}</dt><dd className="font-semibold">{deal.source ? CHANNEL_LABEL[deal.source] : "—"}{deal.campaign ? <span className="block text-xs font-normal text-muted">{deal.campaign}</span> : null}</dd></div>
+                <div><dt className="text-xs text-muted">{tl("clients.common.istochnik")}</dt><dd className="font-semibold">{sourceText ?? "—"}{deal.campaign ? <span className="block text-xs font-normal text-muted">{deal.campaign}</span> : null}</dd></div>
               </dl>
             </section>
+            {bx && <BitrixFields x={bx} dealId={deal.id} owner={isOwner} />}
+            {bx && <BitrixRows x={bx} />}
+            {bx && <BitrixHistory x={bx} />}
             <section className="card p-4" aria-labelledby="act-h">
               <div className="mb-2 flex items-center justify-between"><h2 id="act-h" className="h2">{tl("common.common.poslednyayaAktivnost")}</h2><Link href="?tab=activity" className="text-sm font-semibold text-primary">{tl("common.common.vsyaAktivnost")}</Link></div>
               <EntityActivity type="deal" id={deal.id} compact />
@@ -112,7 +123,7 @@ export default async function DealPage({ params, searchParams }: { params: Promi
               {convs[0] && <Link href={`/inbox/${convs[0].id}`} className="btn-ghost mt-3 w-full"><Icon name="chat" className="h-4 w-4" />{tl("clients.id.otkrytPerepisku")}</Link>}
             </div>
             <div className="card p-4">
-              <DealProps id={deal.id} title={deal.title} valueCents={toCents(deal.value)} expectedAt={deal.expectedAt?.toISOString() ?? null} source={deal.source ? CHANNEL_LABEL[deal.source] : null} owner={owner} ownerId={deal.ownerId} people={users.filter((u) => u.active || u.id === deal.ownerId).map((u) => ({ value: u.id, label: u.name }))} stage={stageDef?.label ?? deal.stage} canEdit={canEdit && deal.status === "open"} />
+              <DealProps id={deal.id} title={deal.title} valueCents={toCents(deal.value)} expectedAt={deal.expectedAt?.toISOString() ?? null} source={sourceText} owner={owner} ownerId={deal.ownerId} people={users.filter((u) => u.active || u.id === deal.ownerId).map((u) => ({ value: u.id, label: u.name }))} stage={stageDef?.label ?? deal.stage} canEdit={canEdit && deal.status === "open"} />
               <div className="mt-3 border-t border-line pt-3">
                 <h3 className="mb-1.5 text-label font-semibold tracking-wide text-muted">{tl("common.common.svyazano")}</h3>
                 <div className="flex flex-wrap gap-1.5">
@@ -122,6 +133,7 @@ export default async function DealPage({ params, searchParams }: { params: Promi
                 </div>
               </div>
             </div>
+            {bx && <BitrixCompany x={bx} owner={isOwner} />}
             <div className="card p-4"><div className="mb-3 text-sm font-semibold">{tl("clients.id.zadachaIliDeystvie")}</div><ContextActions contactId={contact.id} business={deal.business} contactName={contact.name} dealId={deal.id} /></div>
             {tasks.length > 0 && <div className="card divide-y divide-line">{tasks.map((t) => <TaskCheck key={t.id} id={t.id} done={t.done} title={t.title} sub={t.dueAt ? tl("common.common.do", { dueAt: dm(t.dueAt, true) }) : undefined} overdue={!!t.dueAt && t.dueAt < now} />)}</div>}
           </aside>

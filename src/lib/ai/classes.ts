@@ -25,7 +25,7 @@ export const AI_FIELD_CLASS: Record<string, DataClass> = {
 };
 
 /** Object keys that must never reach a model (C3/C4), matched case-insensitively on the key name. */
-const FORBIDDEN_KEY = /^(health|health_?data|healthNote|health_?badge|health_?details|questionnaire|anketa|anketas?|waivers?|waiver_?\w*|flagged_?items|review_?note(_?enc)?|contraindications?|medical|diagnos[ie]s|pregnan(cy|t)|password(_?hash)?|passwordHash|api_?key|apiKey|secret|token|access_?token|accessToken|key_?cipher|keyCipher)$/i;
+const FORBIDDEN_KEY = /^(health|health_?data|healthNote|health_?badge|health_?details|questionnaire|anketa|anketas?|waivers?|waiver_?\w*|flagged_?items|review_?note(_?enc)?|contraindications?|medical|diagnos[ie]s|pregnan(cy|t)|password(_?hash)?|passwordHash|api_?key|apiKey|secret|token|access_?token|accessToken|key_?cipher|keyCipher|cipher|account_?enc|accountEnc|account_?kid|sensitive_?values?|sensitiveValues|personal_?code|personalCode|passport)$/i;
 
 /**
  * Health / special-category words (RU, LV, EN). Deliberately broad: a false positive sends the step to a human,
@@ -55,6 +55,9 @@ export function textHasSpecialCategory(text: string): boolean {
   return SPECIAL_RE.test(text);
 }
 
+/** Значение своего поля из переноса с пометкой `sensitive` (src/lib/db/schema/migration.ts, CustomValue). */
+const isSensitiveEntry = (v: unknown) => !!v && typeof v === "object" && !Array.isArray(v) && ((v as { sensitive?: unknown }).sensitive === true || (v as { $sensitive?: unknown }).$sensitive === true);
+
 export type ClassScan = { forbiddenKeys: string[]; specialText: boolean };
 
 /** Walk any JSON-ish value: forbidden keys (C3/C4) and special-category words in strings. */
@@ -66,7 +69,8 @@ export function scanForForbidden(value: unknown, path = ""): ClassScan {
     if (v && typeof v === "object" && !(v instanceof Date) && !Buffer.isBuffer(v)) {
       for (const [k, x] of Object.entries(v)) {
         const kp = p ? `${p}.${k}` : k;
-        if (FORBIDDEN_KEY.test(k) || AI_FIELD_CLASS[k] === "C3" || AI_FIELD_CLASS[k] === "C4") out.forbiddenKeys.push(kp);
+        // 0028: своё поле, помеченное чувствительным (персональный код, паспорт, счёт), — как C4, даже без значения
+        if (FORBIDDEN_KEY.test(k) || AI_FIELD_CLASS[k] === "C3" || AI_FIELD_CLASS[k] === "C4" || isSensitiveEntry(x)) out.forbiddenKeys.push(kp);
         else walk(x, kp);
       }
     }

@@ -17,6 +17,7 @@ import { instagramPath, type InstagramPath } from "@/lib/content/publish/connect
 import { handleOf } from "@/lib/content/publish/deliveries";
 import { isExecutor } from "@/lib/crm/executor";
 import { BrandForm, InstagramForm, TelegramWebhook, PasswordForm } from "./forms";
+import { t as tl } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -87,6 +88,7 @@ export default async function Settings() {
         <section className="grid gap-3 sm:grid-cols-2">
           <Link href="/settings/team" className="card block p-4"><span className="font-semibold">Команда</span><span className="block text-small text-muted">Кто чем занимается и что видит.</span></Link>
           <Link href="/settings/data" className="card block p-4"><span className="font-semibold">Данные</span><span className="block text-small text-muted">Импорт клиентов и выгрузки.</span></Link>
+          {owner && <Link href="/settings/import/bitrix" className="card block p-4"><span className="font-semibold">{tl("orders.bitrix.page.title")}</span><span className="block text-small text-muted">{tl("orders.bitrix.page.cardHint")}</span></Link>}
         </section>
         {owner && <MoneyForm vatRefundable={vatRefundable} canEdit />}
         {owner && <PaletteForm palette={palette} canEdit />}
@@ -183,7 +185,7 @@ export default async function Settings() {
 
       <section id="rules" className="space-y-3">
         <h2 className="h2">Автоматические задачи</h2>
-        <p className="text-sm text-muted">Задачи создаются сами: заявка, замер, КП, неявка, долг. Команда и импорт: <a href="/settings/team" className="font-semibold text-primary">Команда</a>, <a href="/settings/data" className="font-semibold text-primary">Данные</a>.</p>
+        <p className="text-sm text-muted">Задачи создаются сами: заявка, замер, КП, неявка, долг. Команда и импорт: <a href="/settings/team" className="font-semibold text-primary">Команда</a>, <a href="/settings/data" className="font-semibold text-primary">Данные</a>{owner && <>, <a href="/settings/import/bitrix" className="font-semibold text-primary">{tl("orders.bitrix.page.title")}</a></>}.</p>
         <RulesForm initial={await getSetting("rules")} canEdit={owner} />
       </section>
 

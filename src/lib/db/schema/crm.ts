@@ -72,6 +72,17 @@ export const contacts = pgTable("contacts", {
   unsubscribedAt: ts("unsubscribed_at"),
   /** Как распознали: `rule:ru` | `rule:lv` | `rule:en` | `staff` (снял/поставил сотрудник). */
   unsubscribedVia: text("unsubscribed_via"),
+  /** 0028: все телефоны (E.164) и почты карточки; `phone`/`email` выше — основные. */
+  phones: jsonb("phones").$type<{ value: string; type?: string }[]>().notNull().default([]),
+  emails: jsonb("emails").$type<{ value: string; type?: string }[]>().notNull().default([]),
+  /** 0028: свои поля из переноса (подписи и значения; чувствительные — без значения). */
+  custom: jsonb("custom").$type<import("./migration").CustomValues>().notNull().default({}),
+  /** 0028: ответственный сотрудник. */
+  ownerId: uuid("owner_id"),
+  /** 0028: подробный источник («Рекомендация дизайнера …»), когда канала мало. */
+  sourceDetail: text("source_detail"),
+  /** 0028: откуда пришла карточка при переносе (`bitrix`); null — создана в панели. */
+  externalSystem: text("external_system"),
 }, (t) => [
   index("contacts_phone_idx").on(t.phone), index("contacts_email_idx").on(t.email),
   index("contacts_ig_idx").on(t.igUserId), index("contacts_activity_idx").on(t.lastActivityAt),
@@ -128,7 +139,18 @@ export const deals = pgTable("deals", {
   stageChangedAt: ts("stage_changed_at").notNull().defaultNow(),
   createdAt: ts("created_at").notNull().defaultNow(),
   closedAt: ts("closed_at"),
-}, (t) => [index("deals_biz_idx").on(t.business, t.status)]);
+  /** 0028: воронка-справочник (pipelines) и ключ этапа в ней; `stage` = `<ключ воронки>:<stage_key>` остаётся для совместимости. */
+  pipelineId: uuid("pipeline_id"),
+  stageKey: text("stage_key"),
+  /** 0028: свои поля (подписи и значения; чувствительные — без значения, см. sensitive_values). */
+  custom: jsonb("custom").$type<import("./migration").CustomValues>().notNull().default({}),
+  companyId: uuid("company_id"),
+  currency: text("currency").notNull().default("EUR"),
+  sourceDetail: text("source_detail"),
+  /** 0028: перенесена из `bitrix`; `external_id` — `deal:<ID>` или `lead:<ID>` источника. */
+  externalSystem: text("external_system"),
+  externalId: text("external_id"),
+}, (t) => [index("deals_biz_idx").on(t.business, t.status), index("deals_pipeline_idx").on(t.pipelineId, t.stageKey)]);
 
 /** Позиция замера. `pleat` (складка) и `note` (примечание) — из таблицы замера карточки заказа (1D), в jsonb без миграции. */
 export type OrderItem = { room: string; windows: number; widthCm?: number; heightCm?: number; fabric?: string; kind: string; price?: number; pleat?: string; note?: string };

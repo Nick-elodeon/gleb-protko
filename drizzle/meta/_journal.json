@@ -189,13 +189,20 @@
       "version": "7",
       "when": 1795215482230,
       "tag": "0026_team",
-        "breakpoints": true
-      },
-      {
+      "breakpoints": true
+    },
+    {
       "idx": 27,
       "version": "7",
       "when": 1795300000000,
       "tag": "0027_tg_pin",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1795345217905,
+      "tag": "0028_bitrix",
       "breakpoints": true
     }
   ]

@@ -14,12 +14,14 @@ describe("вкладки «Контент»: одна строка у владе
   const FLAGS = { "content.plan": true, "marketing.pool": true, "content.library": true, "content.video": true };
   const html = (path: string, v2: boolean) => { pathname = path; return renderToStaticMarkup(<ContentTabs features={FLAGS} v2={v2} />); };
 
-  it("оболочка рисует строку на плане, материалах и «Опубликовано»: вторую не добавляем", () => {
-    for (const p of ["/content/plan", "/content/pool", "/content/library"]) {
-      expect(sectionForV2(p)?.id).toBe("content");
-      expect(html(p, true)).toBe("");
+  it("одна полная строка раздела на всех экранах: Студия (карусели), Видео и остальное не прячутся", () => {
+    expect(SECTIONS_V2.find((s) => s.id === "content")).toBeUndefined();
+    for (const p of ["/content/plan", "/content/pool", "/content/library", "/content/video"]) {
+      expect(sectionForV2(p)).toBeNull();
+      const out = html(p, true);
+      expect((out.match(/<nav/g) ?? []).length).toBe(1);
+      for (const l of ["План", "Студия", "Материалы", "Опубликовано", "Видео"]) expect(out).toContain(l);
     }
-    expect(SECTIONS_V2.find((s) => s.id === "content")!.tabs.map((t) => t.label)).toEqual(["План", "Материалы", "Опубликовано"]);
   });
 
   it("на «Студии», «Видео» и других экранах оболочка вкладок не рисует: остаётся одна строка раздела", () => {

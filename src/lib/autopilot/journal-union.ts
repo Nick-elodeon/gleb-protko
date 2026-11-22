@@ -4,7 +4,7 @@
  * время и `ExecState`. Слов про отмену здесь нет: возврат обещаем только там, где его даёт `ExecState` (окно отмены, откат рекламы).
  * Без миграции: схему ни одна из таблиц не меняет.
  */
-import { and, desc, eq, gte, inArray, lt, ne } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { ExecState } from "../contracts";
 import { execState } from "../approvals/exec-state";
@@ -18,7 +18,7 @@ import { t } from "@/i18n";
 
 import type { JournalSource } from "./journal-source";
 export { SOURCE_WORD, type JournalSource } from "./journal-source";
-export type UnionOrigin = "approval" | "run" | "ads" | "ai_run";
+export type UnionOrigin = "approval" | "run" | "ads" | "ai_run" | "audit";
 
 export type UnionEntry = {
   /** `<origin>:<id>`: уникален среди всех источников. */
@@ -140,9 +140,37 @@ export function fromAiRun(r: AiRunRow): UnionEntry {
   };
 }
 
+// ---- действия людей (журнал изменений CRM): отдельный фильтр «Люди», с ИИ не смешивается
+const ENTITY_WORD: Record<string, string> = { contact: "Клиент", deal: "Сделка", order: "Заказ", task: "Задача", booking: "Запись", payment: "Платёж", quote: "КП", pass: "Абонемент", conversation: "Переписка", post: "Пост", invoice: "Счёт", expense: "Расход" };
+const AUDIT_WORD: Record<string, string> = { create: "создан(а)", update: "изменён(а)", status: "новый этап", delete: "удалён(а)", undo: "отмена действия", role_change: "изменена роль" };
+type AuditRow = typeof schema.auditLog.$inferSelect;
+export function fromAudit(a: AuditRow, userName: string | null): UnionEntry | null {
+  if (a.actorKind !== "user" || !AUDIT_WORD[a.action]) return null;
+  const word = ENTITY_WORD[a.entityType];
+  if (!word) return null;
+  return {
+    id: `audit:${a.id}`, origin: "audit", at: a.createdAt, source: "human", actor: userName,
+    title: `${word}: ${AUDIT_WORD[a.action]}`, exec: null, note: null, href: entityHref(a.entityType, a.entityId)?.href ?? null,
+  };
+}
+
+/** Одинаковые строки подряд (тот же источник, имя, название и итог, с разницей до двух минут) — одна запись: один и тот же вызов не пишется дважды. */
+export function dedupeUnion(rows: UnionEntry[]): UnionEntry[] {
+  const out: UnionEntry[] = [];
+  const last = new Map<string, number>();
+  for (const r of sortUnion(rows)) {
+    const key = [r.source, r.actor ?? "", r.title, r.exec?.state ?? "", r.note ?? "", r.href ?? ""].join("|");
+    const prev = last.get(key);
+    if (prev !== undefined && Math.abs(prev - r.at.getTime()) < 120_000) continue;
+    last.set(key, r.at.getTime());
+    out.push(r);
+  }
+  return out;
+}
+
 /** Собрать вместе, упорядочить, обрезать. Дубли (вызов модели, описанный решением или запуском) снимает `journalUnion` до вызова. */
-export function mergeUnion(parts: { approvals: UnionEntry[]; runs: UnionEntry[]; ads: UnionEntry[]; aiRuns: UnionEntry[] }, limit = 100): UnionEntry[] {
-  return sortUnion([...parts.approvals, ...parts.runs, ...parts.ads, ...parts.aiRuns]).slice(0, limit);
+export function mergeUnion(parts: { approvals: UnionEntry[]; runs: UnionEntry[]; ads: UnionEntry[]; aiRuns: UnionEntry[]; people?: UnionEntry[] }, limit = 100): UnionEntry[] {
+  return dedupeUnion([...parts.approvals, ...parts.runs, ...parts.ads, ...parts.aiRuns, ...(parts.people ?? [])]).slice(0, limit);
 }
 
 export async function journalUnion(f: UnionFilter = {}, now = new Date()): Promise<UnionEntry[]> {
@@ -150,13 +178,17 @@ export async function journalUnion(f: UnionFilter = {}, now = new Date()): Promi
   const from = f.from ?? new Date(now.getTime() - 7 * 86_400_000);
   const a = schema.approvals, r = schema.automationRuns, x = schema.adsActions, ai = schema.aiRuns, u = schema.users;
   const pr = schema.aiProposals;
-  const [apr, runs, ads, aiRows, props] = await Promise.all([
+  const au = schema.auditLog;
+  const [apr, runs, ads, aiRows, props, audits] = await Promise.all([
     db().select({ a, name: u.name }).from(a).leftJoin(u, eq(u.id, a.decidedBy))
       .where(and(ne(a.status, "pending"), gte(a.createdAt, from), f.to ? lt(a.createdAt, f.to) : undefined)).orderBy(desc(a.createdAt)).limit(limit),
     db().select().from(r).where(and(gte(r.startedAt, from), f.to ? lt(r.startedAt, f.to) : undefined)).orderBy(desc(r.startedAt)).limit(limit),
     db().select().from(x).where(and(gte(x.createdAt, from), f.to ? lt(x.createdAt, f.to) : undefined)).orderBy(desc(x.createdAt)).limit(limit),
     db().select().from(ai).where(and(gte(ai.createdAt, from), f.to ? lt(ai.createdAt, f.to) : undefined)).orderBy(desc(ai.createdAt)).limit(limit),
     db().select().from(pr).where(and(gte(pr.createdAt, from), f.to ? lt(pr.createdAt, f.to) : undefined, inArray(pr.status, ["executing", "done", "cancelled"]))).orderBy(desc(pr.createdAt)).limit(limit).catch(() => [] as ProposalRow[]),
+    db().select({ a: au, name: u.name }).from(au).leftJoin(u, sql`${u.id}::text = ${au.actorId}`)
+      .where(and(eq(au.actorKind, "user"), inArray(au.action, ["create", "update", "status", "delete", "undo"]), gte(au.createdAt, from), f.to ? lt(au.createdAt, f.to) : undefined))
+      .orderBy(desc(au.createdAt)).limit(limit * 3).catch(() => [] as { a: AuditRow; name: string | null }[]),
   ]);
   // вызов модели, на который уже ссылается решение или запуск, отдельной строкой не показываем
   const linked = new Set<string>();
@@ -167,6 +199,7 @@ export async function journalUnion(f: UnionFilter = {}, now = new Date()): Promi
     approvals: apr.map(({ a: row, name }) => fromApproval(row, name || null, now)).filter((e): e is UnionEntry => !!e),
     runs: runs.map((row) => fromRun(row, now)).filter((e): e is UnionEntry => !!e),
     ads: ads.map(fromAds),
+    people: audits.map(({ a: row, name }) => fromAudit(row, name || null)).filter((e): e is UnionEntry => !!e), // одна карточка, правленная подряд, склеивается в `dedupeUnion`
     aiRuns: [...aiRows.filter((row) => !linked.has(row.id)).map(fromAiRun), ...props.map((p) => fromProposal(p, now)).filter((e): e is UnionEntry => !!e)],
   }, limit);
 }

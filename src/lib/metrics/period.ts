@@ -14,7 +14,17 @@ import { and, eq, gte, lte } from "drizzle-orm";
 import { db, schema } from "../db";
 import { ymd, addRigaDays } from "../time";
 import { mustMetric, type MetricDef } from "./registry";
-import { resolveDay, type DayValue, type Memo } from "./resolve";
+import { resolveDay as resolveDayRaw, type DayValue, type Memo } from "./resolve";
+
+/** День одной метрики считается один раз на общий `memo`: окно «28 дней» и окно «обычно» перекрываются, а «Аналитика» считает десятки метрик подряд. */
+const resolveDay = (key: string, day: string, memo: Memo): Promise<DayValue> => {
+  const k = `day:${key}:${day}`;
+  const hit = memo.get(k);
+  if (hit) return hit as Promise<DayValue>;
+  const p = resolveDayRaw(key, day, memo);
+  memo.set(k, p);
+  return p;
+};
 
 export const LIVE_DAYS = 8;
 

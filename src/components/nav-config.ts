@@ -178,7 +178,7 @@ export type V2Item = {
 export const V2_ITEMS: Record<V2Id, V2Item> = {
   today: { id: "today", href: "/", get label() { return tl("nav.common.segodnya"); }, icon: "sun", badge: "decisions", match: ["/decisions"], needs: "today", get hint() { return tl("nav.navConfig.chtoZhdetVashegoResheniya"); } },
   clients: { id: "clients", href: "/inbox", get label() { return tl("common.common.klienty"); }, icon: "users", badge: "inbox", match: ["/inbox", "/crm/contacts"], needs: "clients", get hint() { return tl("nav.navConfig.zayavkiPerepiskaVseKlienty"); } },
-  money: { id: "money", href: "/finance/report", get label() { return tl("common.common.dengi"); }, icon: "euro", match: ["/finance", "/analytics"], needs: "money", get hint() { return tl("nav.navConfig.itogMesyacaPlatezhiScheta"); } },
+  money: { id: "money", href: "/finance/report", get label() { return tl("common.common.dengi"); }, icon: "euro", match: ["/finance"], needs: "money", get hint() { return tl("nav.navConfig.itogMesyacaPlatezhiScheta"); } },
   ai: { id: "ai", href: "/autopilot", get label() { return tl("common.common.chtoSdelalIi"); }, icon: "autopilot", match: ["/autopilot"], needs: "ai", get hint() { return tl("nav.navConfig.zhurnalIChtoDovereno"); } },
   content: { id: "content", href: "/content/plan", get label() { return tl("common.common.kontent"); }, icon: "image", match: ["/content"], needs: "content", get hint() { return tl("nav.navConfig.planMaterialyOpublikovano"); } },
   ads: { id: "ads", href: "/marketing", get label() { return tl("common.common.reklama"); }, icon: "megaphone", badge: "approvals", match: ["/marketing", "/ads", "/campaigns", "/feedback", "/lab"], needs: "ads", get hint() { return tl("nav.navConfig.itogObyavleniyaRassylki"); } },
@@ -220,10 +220,15 @@ export function menuV2(role: V2Role, allowed: NavItemId[], scope: Scope): { main
   return { main: pick(m.main), more: pick(m.more) };
 }
 export function barV2(role: V2Role, allowed: NavItemId[], scope: Scope): V2BarSlot[] {
-  return BOTTOM_BAR_V2[role].filter((s) => (s === "plus" || s === "camera" || s === "more" ? true : shownV2(s, allowed, scope)));
+  // Владелец на телефоне: при выбранном бизнесе вместо «ИИ» — главный рабочий раздел этого бизнеса («Записи» у Polar, «Заказы и сделки» у HomeStory). «ИИ» остаётся в «Ещё» и в «Все разделы».
+  const base = BOTTOM_BAR_V2[role].map((s): V2BarSlot => (role === "owner" && s === "ai" ? (scope === "polar" ? "bookings" : scope === "homestory" ? "orders" : s) : s));
+  return base.filter((s) => (s === "plus" || s === "camera" || s === "more" ? true : shownV2(s, allowed, scope)));
 }
 
 export const ALL_SECTIONS_HREF = "/more";
+/** Страницы, у которых нет своего пункта в меню и которые открываются из «Все разделы»: подсвечивается он. */
+export const ALL_SECTIONS_PATHS = ["/more", "/analytics"];
+export const isAllSectionsActive = (path: string) => ALL_SECTIONS_PATHS.some((p) => path === p || path.startsWith(p + "/"));
 export const moreLabel = () => tl("common.common.esche");
 export const allLabel = () => tl("nav.navConfig.vseRazdely");
 

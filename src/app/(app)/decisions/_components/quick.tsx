@@ -42,7 +42,7 @@ export function DecisionsQuick() {
     <>
       {!path.startsWith("/decisions") && (
         <button type="button" onClick={() => setOpen(true)} className="btn-quiet hidden h-9 items-center gap-1.5 md:inline-flex" aria-label={t("decisions.quick.resheniyaZhdutVas", { n: n ?? 0 })} title={t("decisions.quick.resheniyaBystryyProsmotr")}>
-          <Icon name="decide" className="h-4 w-4" /><span className="num text-sm font-semibold">{n ?? "…"}</span>
+          <Icon name="decide" className="h-4 w-4" /><span className="num text-sm font-semibold">{n ?? "…"}</span><span className="hidden text-small font-medium xl:inline">{t("decisions.common.zhdutMenya")}</span>
         </button>
       )}
       <Sheet open={open} onClose={() => setOpen(false)} size="md" title={t("decisions.common.zhdutMenya")} meta={n != null ? t("decisions.quick.t", { n }) : undefined} expandHref="/decisions"

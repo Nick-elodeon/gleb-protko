@@ -6,6 +6,7 @@ import { api } from "@/lib/api-client";
 import { useToast } from "@/components/ui/toast";
 import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { InfoTip } from "@/components/ui/info-tip";
+import { FilterChips } from "@/components/ui/filter-chips";
 import { SOURCE_WORD, type JournalSource } from "@/lib/autopilot/journal-source";
 import type { ExecState } from "@/lib/contracts";
 import { HandoffButton } from "@/components/tasks/handoff-button";
@@ -38,6 +39,10 @@ function UndoButton({ undo }: { undo: NonNullable<UnionDTO["undo"]> }) {
 
 /** «Журнал»: кто и что сделал за неделю. «Отменить» — только пока окно отмены открыто. */
 export function JournalTab({ rows, shadow }: { rows: UnionDTO[]; shadow?: string | null }) {
+  // «ИИ и правила» и «Люди» — раздельно: ответственность видна сразу, действия менеджеров не выглядят работой ИИ
+  const [who, setWho] = useState<"auto" | "people">("auto");
+  const shown = rows.filter((r) => (who === "people" ? r.source === "human" : r.source !== "human"));
+  const nPeople = rows.filter((r) => r.source === "human").length;
   return (
     <section aria-label={t("common.common.zhurnal")} className="space-y-3">
       {shadow && (
@@ -45,11 +50,13 @@ export function JournalTab({ rows, shadow }: { rows: UnionDTO[]; shadow?: string
           {shadow} <InfoTip text={t("autopilot.aiTabs.iiProveryaetSebyaVchera")} />
         </p>
       )}
-      {!rows.length ? <p className="card px-4 py-6 text-body text-muted">{t("autopilot.aiTabs.zaNedelyuNichegoNe")}</p> : (
+      <FilterChips label={t("autopilot.aiTabs.ktoDelal")} value={who} onChange={(v) => setWho(v === "people" ? "people" : "auto")}
+        options={[{ value: "auto", label: t("autopilot.aiTabs.iiIPravila"), count: rows.length - nPeople }, { value: "people", label: t("autopilot.aiTabs.lyudi"), count: nPeople }]} />
+      {!shown.length ? <p className="card px-4 py-6 text-body text-muted">{who === "people" ? t("autopilot.aiTabs.lyudiNichegoNeDelali") : t("autopilot.aiTabs.zaNedelyuNichegoNe")}</p> : (
         <>
-          <p className="text-small text-muted">{t("autopilot.aiTabs.zaDneyMetkaSleva")}</p>
+          <p className="text-small text-muted">{who === "people" ? t("autopilot.aiTabs.lyudiPodskazka") : t("autopilot.aiTabs.zaDneyMetkaSleva")}</p>
           <ul className="card divide-y divide-line">
-            {rows.map((r) => (
+            {shown.map((r) => (
               <li key={r.id} className="flex flex-wrap items-start gap-x-3 gap-y-1 px-4 py-3">
                 <span className="w-20 shrink-0 text-small font-semibold">{r.source === "human" && r.actor ? r.actor : SOURCE_WORD[r.source]}</span>
                 <div className="min-w-0 flex-1">

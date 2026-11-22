@@ -1,11 +1,14 @@
 "use client";
+// lint-copy-disable-file: технические подсказки подключения (внутри «Для исполнителя»/«?»), длинные строки старые
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { StatusPill, useToast, type StatusTone } from "@/components/ui/index";
+import { TechFold, AskExecutor } from "@/components/ui/tech-fold";
 import { useStepUp } from "@/components/security/step-up";
 import type { BindingPreview } from "@/lib/ads/binding";
 import type { CredView } from "./meta-connection-panel";
+import { DateInput } from "@/components/ui/date-input";
 
 type Choice = "polar" | "homestory" | "prefix" | "off";
 export type GAccView = { externalId: string; name: string; currency: string; timezone: string; status: string; lastError: string | null; choice: Choice; needsRate: boolean; campaigns: number; moneyStored: boolean; syncedAt: string | null; accessLevel: string | null; isManager: boolean };
@@ -35,7 +38,7 @@ export function GoogleConnectionPanel({ credential, accounts, ops, today }: { cr
   const connect = (e: React.FormEvent) => { e.preventDefault(); start(async () => {
     const r = await secure(API, { action: "connect", secretText, loginCustomerId: login.trim() || undefined, customerIds: ids.split(/[\s,;]+/).map((x) => x.replace(/\D/g, "")).filter(Boolean), tier, developerToken: devToken.trim() || undefined, consentInProduction: prod });
     if (!r.ok) return fail(r.j);
-    setSecretText(""); setDevToken(""); setWarnings((r.j.warnings as string[]) ?? []); toast.ok("Ключ проверен и сохранён. Теперь привяжите аккаунты к бизнесам."); router.refresh();
+    setSecretText(""); setDevToken(""); setWarnings((r.j.warnings as string[]) ?? []); toast.ok("Ключ сохранён. Привяжите аккаунты."); router.refresh();
   }); };
   const simple = (body: object, ok: string, secured = false) => start(async () => { const r = secured ? await secure(API, body) : await post(API, body); if (!r.ok) return fail(r.j); toast.ok(ok); router.refresh(); });
 
@@ -48,24 +51,29 @@ export function GoogleConnectionPanel({ credential, accounts, ops, today }: { cr
         </div>
         {credential ? (
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-            <dt className="text-muted">Ключ</dt><dd className="num">{credential.secretHint ?? "…"}{credential.unreadable ? " (ключ шифрования сменился: введите ключ заново)" : ""}</dd>
+            <dt className="text-muted">Ключ доступа</dt><dd className="num">{credential.secretHint ?? "…"}{credential.unreadable ? " (доступ нужно выдать заново: попросите исполнителя)" : ""}</dd>
             <dt className="text-muted">Проверен</dt><dd>{when(credential.healthCheckedAt)}</dd>
-            <dt className="text-muted">Операций за сутки</dt><dd className="num">{ops.used.toLocaleString("ru-RU")} / {ops.limit.toLocaleString("ru-RU")} ({String(ops.pct).replace(".", ",")} %, уровень {ops.tier === "basic" ? "Basic" : "Explorer"})</dd>
           </dl>
-        ) : <p className="text-sm text-muted">Пока расход Google вводится вручную на «Обзоре». Подключение даёт кампании, ключи, поисковые запросы и объёмы Keyword Planner. Панель только читает: менять кабинет она не умеет.</p>}
+        ) : <p className="text-sm text-muted">Пока расход Google вводится вручную на «Обзоре». Подключение даёт кампании, ключевые слова, поисковые запросы и объёмы запросов. Панель только читает: менять кабинет она не умеет.</p>}
         {ops.level !== "ok" && credential && <p role="status" className="rounded-lg border border-warn/30 bg-warn/[0.06] p-3 text-sm">{ops.level === "stop" ? "Лимит операций на сегодня исчерпан: обновление продолжится завтра." : ops.level === "essential" ? "Лимит операций близко: обновляется только главное." : "Лимит операций близко: обновление реже до завтра."}</p>}
-        {credential?.health === "expiring" && <p role="status" className="rounded-lg border border-warn/30 bg-warn/[0.06] p-3 text-sm">Вход через пользователя скоро истечёт. Перейдите на сервисный аккаунт или переведите экран согласия в Production.</p>}
+        {credential?.health === "expiring" && <p role="status" className="rounded-lg border border-warn/30 bg-warn/[0.06] p-3 text-sm">Доступ скоро закончится. Попросите исполнителя продлить его.</p>}
         {credential && live && (
           <div className="flex flex-wrap gap-2">
             <button className="btn min-h-[44px]" disabled={pending} onClick={() => simple({ action: "check" }, "Доступ проверен")}>Проверить доступ</button>
             <button className="btn-ghost min-h-[44px] text-bad-text" disabled={pending} onClick={() => { if (confirm("Отключить Google Ads? Ключ будет удалён, загруженные данные останутся.")) simple({ action: "disconnect" }, "Google Ads отключён, ключ удалён", true); }}>Отключить</button>
           </div>
         )}
+        {credential && <TechFold><p className="text-muted">Операций за сутки: {ops.used.toLocaleString("ru-RU")} из {ops.limit.toLocaleString("ru-RU")} ({String(ops.pct).replace(".", ",")} %), уровень {ops.tier === "basic" ? "расширенный" : "базовый"}.</p></TechFold>}
       </section>
 
       {(!credential || !live) && (
-        <form onSubmit={connect} className="card space-y-3 p-4" aria-labelledby="g-connect">
-          <h3 id="g-connect" className="font-semibold">{credential ? "Ввести ключ заново" : "Подключить Google Ads"}</h3>
+        <section className="card space-y-3 p-4" aria-label="Подключить Google Ads">
+          <h3 className="font-semibold">{credential ? "Нужен новый доступ" : "Подключить Google Ads"}</h3>
+          <p className="text-sm text-ink-2">Подключение делает исполнитель, один раз. Нажмите кнопку: появится задача, дальше он всё настроит сам.</p>
+          <AskExecutor />
+          <TechFold>
+        <form onSubmit={connect} className="space-y-3" aria-labelledby="g-connect">
+          <h3 id="g-connect" className="font-semibold">{credential ? "Ввести ключ заново" : "Ключ доступа Google"}</h3>
           <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-2">
             <li>В Google Cloud создайте свой проект (под аккаунтом бизнеса) с подключённой оплатой и включите «Google Ads API».</li>
             <li>Создайте сервисный аккаунт и JSON-ключ. В Google Ads добавьте адрес сервисного аккаунта пользователем с доступом «Только чтение».</li>
@@ -77,12 +85,14 @@ export function GoogleConnectionPanel({ credential, accounts, ops, today }: { cr
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="block"><span className="label">ID управляющего аккаунта (если есть)</span><input className="input w-full" inputMode="numeric" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="123-456-7890" maxLength={20} /></label>
             <label className="block"><span className="label">Только эти аккаунты (ID через запятую)</span><input className="input w-full" value={ids} onChange={(e) => setIds(e.target.value)} placeholder="все найденные" maxLength={200} /></label>
-            <label className="block"><span className="label">Уровень доступа проекта</span><select className="input w-full" value={tier} onChange={(e) => setTier(e.target.value as "explorer" | "basic")}><option value="explorer">Explorer (2 880 операций в сутки)</option><option value="basic">Basic (15 000 операций в сутки)</option></select></label>
-            <label className="block"><span className="label">Developer token (необязательно, свой)</span><input type="password" autoComplete="off" className="input w-full" value={devToken} onChange={(e) => setDevToken(e.target.value)} maxLength={100} /></label>
+            <label className="block"><span className="label">Уровень доступа проекта</span><select className="input w-full" value={tier} onChange={(e) => setTier(e.target.value as "explorer" | "basic")}><option value="explorer">Базовый (2 880 операций в сутки)</option><option value="basic">Расширенный (15 000 операций в сутки)</option></select></label>
+            <label className="block"><span className="label">Ключ разработчика (необязательно)</span><input type="password" autoComplete="off" className="input w-full" value={devToken} onChange={(e) => setDevToken(e.target.value)} maxLength={100} /></label>
           </div>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={prod} onChange={(e) => setProd(e.target.checked)} />Это вход через пользователя, экран согласия в Production</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={prod} onChange={(e) => setProd(e.target.checked)} />Это вход через пользователя, экран согласия в рабочем режиме</label>
           <button className="btn-primary min-h-[44px]" disabled={pending || secretText.trim().length < 20}>{pending ? "Проверяем…" : "Проверить и сохранить"}</button>
         </form>
+          </TechFold>
+        </section>
       )}
       {warnings.length > 0 && <ul className="card space-y-1 p-4 text-sm text-ink-2" role="status">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
 
@@ -133,7 +143,7 @@ function AccountCard({ a, today, secure, post, apiLive, onDone }: { a: GAccView;
         <div className="space-y-2 rounded-xl border border-warn/30 bg-warn/[0.06] p-3 text-sm" role="status">
           <p className="font-semibold">Переедет: кампаний {preview.moved.length}, {eur(preview.spendCents)}, дней {preview.days}.</p>
           {preview.moved.slice(0, 5).map((m) => <p key={m.externalId} className="text-ink-2">{m.name || m.externalId}: {m.from ? BIZ_NAME[m.from] : "не распределено"} → {m.to ? BIZ_NAME[m.to] : "не распределено"}</p>)}
-          <label className="block"><span className="label">Пересчитать с даты</span><input type="date" max={today} value={from} onChange={(e) => setFrom(e.target.value)} className="input w-full max-w-[200px]" /></label>
+          <label className="block"><span className="label">Пересчитать с даты</span><DateInput max={today} value={from} onChange={(e) => setFrom(e.target.value)} className="input w-full max-w-[200px]" /></label>
           <div className="flex flex-wrap gap-2"><button className="btn-primary min-h-[44px]" disabled={busy} onClick={() => start(() => apply(pick, preview.spendCents))}>Пересчитать и сохранить</button><button className="btn-ghost min-h-[44px]" onClick={() => { setPick(null); setPreview(null); }}>Отмена</button></div>
         </div>
       )}

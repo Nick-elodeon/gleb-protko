@@ -21,6 +21,7 @@ import { agentBudgets } from "@/lib/ai/loop/budget";
 import { AutopilotBoard, type ContactOpt, type JournalDTO } from "@/components/autopilot/board";
 import { t as tl, intlLocale } from "@/i18n";
 import { initLocale } from "@/i18n/server";
+import { fmtMoney } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +49,7 @@ export default async function Autopilot({ searchParams }: { searchParams: Promis
   );
 }
 
-const eur = (cents: number) => `${(cents / 100).toLocaleString(intlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+const eur = (cents: number) => fmtMoney(cents); // целые без копеек, иначе с копейками: одно правило на всё приложение
 const AI_STATE_TEXT: Record<string, string> = {
   get ok() { return tl("autopilot.autopilot.iiRabotaet"); }, get warn() { return tl("autopilot.autopilot.limitIiPochtiIscherpan"); }, get paused() { return tl("autopilot.autopilot.iiNaPauze"); }, get exhausted() { return tl("autopilot.autopilot.limitIiIscherpanRabotayut"); },
   get not_connected() { return tl("autopilot.autopilot.iiNePodklyuchen"); }, get stopped() { return tl("autopilot.autopilot.vseOstanovlenoKnopkoyStop"); },

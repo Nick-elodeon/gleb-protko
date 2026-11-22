@@ -6,6 +6,7 @@ import { navCounts } from "@/lib/nav-counts";
 import { Sidebar, SidebarV2, MobileNav, MobileNavV2, TopBar } from "@/components/nav";
 import { ToastProvider } from "@/components/ui/toast";
 import { KbdHelp } from "@/components/ui/kbd-help";
+import { FormMessages } from "@/components/shell/form-messages";
 import { SectionTabsAuto } from "@/components/ui/section-tabs-auto";
 import { SectionTabsV2 } from "@/components/shell/section-tabs-v2";
 import { StopStrip } from "@/components/shell/stop-strip";
@@ -41,6 +42,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </div>
           <MobileNav counts={c} scope={scope} allowed={allowed} bar={bar} />
           <KbdHelp />
+          <FormMessages />
         </div>
       </ToastProvider>
     );
@@ -65,6 +67,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
         <MobileNavV2 counts={c} scope={scope} allowed={allowed} role={bar} />
         <KbdHelp />
+        <FormMessages />
       </div>
     </ToastProvider>
   );

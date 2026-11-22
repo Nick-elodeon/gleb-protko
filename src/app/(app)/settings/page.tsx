@@ -14,6 +14,7 @@ import { MoneyForm } from "@/components/settings/money-form";
 import { ConnectionCards, TechPanel, connectionCards } from "@/components/settings/connections";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { instagramPath, type InstagramPath } from "@/lib/content/publish/connections";
+import { loadConnectionFacts, isLinked } from "@/lib/integrations/status";
 import { handleOf } from "@/lib/content/publish/deliveries";
 import { isExecutor } from "@/lib/crm/executor";
 import { altegioConfigured } from "@/lib/altegio/creds";
@@ -61,10 +62,8 @@ export default async function Settings() {
   ];
 
   if (v2) {
-    const [adAcc, executor] = await Promise.all([
-      db().select({ platform: schema.adAccounts.platform }).from(schema.adAccounts).where(and(eq(schema.adAccounts.status, "active"), eq(schema.adAccounts.syncEnabled, true))),
-      isExecutor(session),
-    ]);
+    // Один источник статуса «подключено» (как на «Сегодня» и в «Подключениях маркетинга»): lib/integrations/status.
+    const [facts, executor] = await Promise.all([session ? loadConnectionFacts(session) : null, isExecutor(session)]);
     // Instagram/Facebook подключаются по бизнесам (social_connections); старый одиночный ig_account и env — запасной путь.
     const social = await db().select({ channel: schema.socialConnections.channel, username: schema.socialConnections.username })
       .from(schema.socialConnections).where(and(eq(schema.socialConnections.status, "active"), isNull(schema.socialConnections.revokedAt)));
@@ -76,9 +75,10 @@ export default async function Settings() {
       return { business, connected: path.kind !== "manual", handle };
     }));
     const cards = connectionCards({
-      ai: rows[0][1], telegram: st.telegram, metaAds: st.metaAds || adAcc.some((a) => a.platform === "meta"), googleAds: adAcc.some((a) => a.platform === "google"),
-      altegio: altegioOn, email: st.email,
-      instagram: { connected: byBusiness.some((b) => b.connected), byBusiness, handle: igHandles.length ? igHandles.join(", @") : ig ? ig.username ?? ig.igUserId : null, until: ig?.tokenExpiresAt ? formatInTimeZone(ig.tokenExpiresAt, tz, "dd.MM.yyyy") : null },
+      ai: facts?.ai ?? rows[0][1], telegram: facts?.telegram ?? st.telegram,
+      metaAds: isLinked(facts?.meta ?? "off"), googleAds: isLinked(facts?.google ?? "off"), metaState: facts?.meta ?? "off", googleState: facts?.google ?? "off",
+      altegio: facts?.altegio ?? altegioOn, email: facts?.email ?? st.email,
+      instagram: { connected: facts?.instagram || byBusiness.some((b) => b.connected), byBusiness, handle: igHandles.length ? igHandles.join(", @") : ig ? ig.username ?? ig.igUserId : null, until: ig?.tokenExpiresAt ? formatInTimeZone(ig.tokenExpiresAt, tz, "dd.MM.yyyy") : null },
     });
     return (
       <div className="mx-auto max-w-5xl space-y-6">

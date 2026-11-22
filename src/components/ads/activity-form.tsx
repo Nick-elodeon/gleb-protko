@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { send } from "./api";
+import { DateInput } from "@/components/ui/date-input";
 
 const CATS: Record<string, string> = { budget: "Бюджет", creative: "Креатив", audience: "Аудитория", placement: "Плейсмент", bid: "Ставка", schedule: "Расписание", status: "Включили или выключили", other: "Другое" };
 
@@ -22,7 +23,7 @@ export function ActivityForm({ businesses }: { businesses: ("polar" | "homestory
   return (
     <form onSubmit={submit} className="card mb-6 grid gap-3 p-4 sm:grid-cols-2">
       <label className="text-sm"><span className="mb-1 block text-muted">Что изменили</span><select className="input w-full" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>{Object.entries(CATS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-      <label className="text-sm"><span className="mb-1 block text-muted">Когда</span><input type="date" className="input w-full" value={f.occurredAt} max={today} onChange={(e) => setF({ ...f, occurredAt: e.target.value })} /></label>
+      <label className="text-sm"><span className="mb-1 block text-muted">Когда</span><DateInput className="input w-full" value={f.occurredAt} max={today} onChange={(e) => setF({ ...f, occurredAt: e.target.value })} /></label>
       <label className="text-sm"><span className="mb-1 block text-muted">Кампания (название)</span><input className="input w-full" value={f.objectName} onChange={(e) => setF({ ...f, objectName: e.target.value })} placeholder="Например, Весенний набор" /></label>
       {businesses.length > 1 && <label className="text-sm"><span className="mb-1 block text-muted">Бренд</span><select className="input w-full" value={f.business} onChange={(e) => setF({ ...f, business: e.target.value })}><option value="">Не указан</option>{businesses.map((b) => <option key={b} value={b}>{b === "polar" ? "Polar" : "HomeStory"}</option>)}</select></label>}
       <label className="text-sm sm:col-span-2"><span className="mb-1 block text-muted">Коротко: что именно</span><input className="input w-full" value={f.what} onChange={(e) => setF({ ...f, what: e.target.value })} placeholder="Бюджет с 10 до 15 € в день" required minLength={3} maxLength={300} /></label>

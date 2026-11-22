@@ -158,19 +158,19 @@ describe("what is no longer on the owner's home", () => {
 });
 
 describe("setup block «Настройка · K из 8»", () => {
-  const rows = setupRows({ ai: true, telegram: false, twofa: false, instagram: false, metaActive: true, metaWrite: false, googleApi: false, googleData: true, altegio: true, whatsapp: false });
+  const rows = setupRows({ ai: true, telegram: false, twofa: false, instagram: false, metaActive: true, metaWrite: false, googleApi: false, googleData: true, altegio: true, email: false });
   it("8 rows; K counts only the done ones; partial is not done", () => {
     expect(rows).toHaveLength(7);
-    expect(setupDone(rows)).toBe(2); // ai and altegio; telegram/2fa/instagram are todo, meta/google partial, whatsapp todo
+    expect(setupDone(rows)).toBe(2); // ai and altegio; telegram/2fa/instagram are todo, meta/google partial, email todo
   });
   it("rows carry what it gives and one button", () => {
-    expect(rows.find((r) => r.key === "meta")).toMatchObject({ status: "partial", note: expect.stringMatching(/ads_management/) });
+    expect(rows.find((r) => r.key === "meta")).toMatchObject({ status: "partial", note: expect.stringMatching(/менять рекламу/) });
     expect(rows.find((r) => r.key === "google")).toMatchObject({ status: "partial", note: expect.stringMatching(/ждёт одобрения Google/) });
-    expect(rows.find((r) => r.key === "whatsapp")).toMatchObject({ status: "todo", note: "пока отправляете вы" });
+    expect(rows.find((r) => r.key === "email")).toMatchObject({ status: "todo", note: "пока письма клиентам не уходят" });
   });
   it("is drawn BELOW the feed while not all is connected, and not at all at 8 of 8", () => {
     expect(html(props({ setup: rows }))).toContain("Настройка: 2 из 7");
-    const all = setupRows({ ai: true, telegram: true, twofa: true, instagram: true, metaActive: true, metaWrite: true, googleApi: true, googleData: true, altegio: true, whatsapp: true });
+    const all = setupRows({ ai: true, telegram: true, twofa: true, instagram: true, metaActive: true, metaWrite: true, googleApi: true, googleData: true, altegio: true, email: true });
     expect(setupDone(all)).toBe(7);
     expect(html(props({ setup: all }))).not.toContain("Настройка:");
   });
@@ -184,7 +184,7 @@ describe("no 2FA anywhere on «Сегодня»", () => {
 });
 
 describe("acceptance fixes: order, compact blocks, one counter, no broken tile", () => {
-  const rows = setupRows({ ai: true, telegram: false, twofa: false, instagram: false, metaActive: true, metaWrite: false, googleApi: false, googleData: true, altegio: true, whatsapp: false });
+  const rows = setupRows({ ai: true, telegram: false, twofa: false, instagram: false, metaActive: true, metaWrite: false, googleApi: false, googleData: true, altegio: true, email: false });
   it("the feed comes right after the line of numbers, ABOVE the setup block (desktop and phone: one DOM order)", () => {
     const h = html(props({ setup: rows }));
     const iLine = h.indexOf('aria-label="Итоги"'), iFeed = h.indexOf('aria-label="Ждёт вас"'), iSetup = h.indexOf('aria-label="Настройка"');

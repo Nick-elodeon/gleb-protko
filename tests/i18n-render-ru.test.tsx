@@ -88,7 +88,7 @@ function dump(): string {
   sec("verbs", J(kinds.map((k) => ({ k, v: ctxs.map((c) => verbsFor(k, c)) }))));
   sec("line", J(lineModel(data(), NOW)));
   sec("line2", J(lineModel(data({ leads: { ...n(1, "count", "x"), unanswered: 0 }, owed: { ...n(0, "eur", "o"), parts: [], lateCents: 0, orders: 0 } as never }), NOW)));
-  const f = (b: boolean) => ({ ai: b, telegram: b, twofa: b, instagram: b, metaActive: b, metaWrite: b, googleApi: b, googleData: b, altegio: b, whatsapp: b });
+  const f = (b: boolean) => ({ ai: b, telegram: b, twofa: b, instagram: b, metaActive: b, metaWrite: b, googleApi: b, googleData: b, altegio: b, email: b });
   sec("setup", J([setupRows(f(false)), setupRows(f(true)), setupRows({ ...f(true), metaWrite: false, googleData: false }), setupDone(setupRows(f(true)))]));
   sec("burning", J([burning({ overdueTasks: 0, stuckOrders: 0, lateReplies: 0 }), burning({ overdueTasks: 1, stuckOrders: 1, lateReplies: 1 }), burning({ overdueTasks: 3, stuckOrders: 2, lateReplies: 5 }), burning({ overdueTasks: 11, stuckOrders: 21, lateReplies: 24 })]));
   sec("setupBlock", R(<SetupBlock rows={setupRows(f(false))} done={0} />) + R(<SetupBlock rows={setupRows({ ...f(true), instagram: false })} done={7} />));

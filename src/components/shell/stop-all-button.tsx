@@ -42,7 +42,7 @@ export function StopAllButton() {
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className="btn-danger min-h-[44px] px-2.5 focus-visible:ring-2 focus-visible:ring-ink" aria-haspopup="dialog">
-        <span aria-hidden>■</span><span className="max-lg:text-micro lg:hidden xl:inline">{t("shell.common.stop")}<span className="hidden xl:inline">{t("shell.stopAllButton.vse")}</span></span>
+        <span aria-hidden>■</span><span className="max-w-[44px] text-micro leading-[1.15] sm:max-w-none sm:text-small lg:hidden xl:inline">{t("shell.common.stop")}{t("shell.stopAllButton.vse")}</span>
       </button>
       <ConfirmDialog open={open} onClose={() => setOpen(false)} onConfirm={stop} busy={busy} danger
         title={STOP_DIALOG.title} description={STOP_DIALOG.text} confirmLabel={STOP_DIALOG.confirm} cancelLabel={STOP_DIALOG.cancel} />

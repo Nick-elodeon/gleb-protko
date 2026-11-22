@@ -3,6 +3,7 @@ import { desc, eq } from "drizzle-orm";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { PageHeader } from "@/components/ui";
+import { TechFold, AskExecutor } from "@/components/ui/tech-fold";
 import { db, schema } from "@/lib/db";
 import { env } from "@/lib/env";
 import { listSites } from "@/lib/tracking/site";
@@ -24,7 +25,13 @@ export default async function TrackingConnections() {
     .from(D).innerJoin(E, eq(E.id, D.conversionEventId)).orderBy(desc(D.updatedAt)).limit(50);
   return (
     <div className="page-form space-y-5">
-      <PageHeader title="Сайты и конверсии" sub="Сбор источника на сайтах и возврат конверсий в рекламные кабинеты. Всё выключено, пока вы не включите." back={{ href: "/marketing/connections", label: "Подключения" }} />
+      <PageHeader title="Сайты и возврат заявок" sub="Откуда пришёл человек и какие заявки дала реклама. Настраивает исполнитель; всё выключено, пока вы не включите." back={{ href: "/marketing/connections", label: "Подключения" }} />
+      <section className="card space-y-3 p-4">
+        <h2 className="font-semibold">Как это работает</h2>
+        <p className="text-sm text-ink-2">На сайте запоминается, из какой рекламы пришёл человек. Когда он станет клиентом, об этом сообщается рекламному кабинету, и реклама учится находить похожих людей. Сайтов подключено: {sites.length}. Отправка сейчас {paused ? "на паузе" : "работает"}.</p>
+        <AskExecutor />
+      </section>
+      <TechFold title="Для исполнителя: сайты, отправка заявок, журнал">
       <SitesPanel sites={sites.map((x) => ({ id: x.id, business: x.business, domain: x.domain, siteKey: x.siteKey, allowedOrigins: x.allowedOrigins, active: x.active, cmpVendor: x.cmpVendor, gtmContainerId: x.gtmContainerId }))} appUrl={env().APP_URL ?? ""} />
       <DestinationsPanel dests={dests.map((d) => ({ id: d.id, business: d.business, platform: d.platform, externalAccountId: d.externalAccountId, mode: d.mode, hasCredential: d.hasCredential, liveAllowedAt: d.liveAllowedAt, actions: d.actions, testEventCode: d.testEventCode }))} paused={paused} />
       <section className="card p-4" aria-label="Журнал отправки">
@@ -33,6 +40,7 @@ export default async function TrackingConnections() {
           <ul className="mt-2 divide-y divide-line text-sm">{journal.map((j) => <li key={j.id} className="flex flex-wrap justify-between gap-2 py-1.5"><span>{j.business === "polar" ? "Polar" : "HomeStory"} · {j.kind} · {j.destination}{j.validateOnly ? " (тест)" : ""} · {j.at.toLocaleDateString("ru-RU")}</span><span className={j.status === "sent" ? "text-ok-text" : j.status === "rejected" || j.status === "unknown" ? "text-bad-text" : "text-muted"}>{STATUS[j.status] ?? j.status}{j.reason ? `: ${j.reason}` : ""}{j.error ? ` (${j.error.slice(0, 120)})` : ""}</span></li>)}</ul>
         )}
       </section>
+      </TechFold>
     </div>
   );
 }

@@ -15,6 +15,7 @@ import type { ProcessView } from "@/lib/autopilot/registry";
 import type { JournalRow } from "@/lib/autopilot/journal";
 import type { Lang, Preview, ProcessTexts } from "@/lib/autopilot/preview";
 import { t as tl, intlLocale } from "@/i18n";
+import { DateInput } from "@/components/ui/date-input";
 
 export type JournalDTO = Omit<JournalRow, "at" | "undoUntil"> & { at: string; undoUntil: string | null };
 export type ContactOpt = { id: string; name: string; language: Lang };
@@ -122,7 +123,7 @@ function PauseControl({ pause, canEdit, onSet, onClear, busy }: { pause: PauseDT
     <span className="ml-auto flex flex-wrap items-center gap-2">
       {asking ? (
         <>
-          <label className="flex items-center gap-2 text-body">{tl("autopilot.board.do2")}<input type="date" value={until} onChange={(e) => setUntil(e.target.value)} className="input min-h-[44px]" /></label>
+          <label className="flex items-center gap-2 text-body">{tl("autopilot.board.do2")}<DateInput value={until} onChange={(e) => setUntil(e.target.value)} className="input min-h-[44px]" /></label>
           <button type="button" className="btn-primary min-h-[44px]" disabled={busy} onClick={() => { onSet(until || null); setAsking(false); }}>{tl("autopilot.board.vklyuchitPauzu")}</button>
           <button type="button" className="btn-quiet min-h-[44px]" onClick={() => setAsking(false)}>{tl("common.common.otmena")}</button>
         </>

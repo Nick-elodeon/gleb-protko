@@ -139,7 +139,7 @@ export const CONTENT_TABS: FlaggedTab[] = [
   { href: "/content/plan", get label() { return tl("nav.navConfig.plan"); }, flag: "content.plan" },
   { href: "/content/studio", get label() { return tl("nav.navConfig.studiya"); } },
   { href: "/content/pool", get label() { return tl("nav.navConfig.materialy"); }, flag: "marketing.pool" },
-  { href: "/content/library", get label() { return tl("nav.navConfig.opublikovano"); }, flag: "content.library" },
+  { href: "/content/library", get label() { return tl("nav.navConfig.biblioteka"); }, flag: "content.library" },
   { href: "/content/knowledge", get label() { return tl("nav.navConfig.znaniya"); }, flag: "content.knowledge" },
   { href: "/content/trends", get label() { return tl("nav.navConfig.trendy"); }, flag: "content.trends" },
   { href: "/content/video", get label() { return tl("nav.navConfig.video"); }, flag: "content.video" },
@@ -264,7 +264,7 @@ export const ALL_SECTIONS: AllSection[] = [
     { href: "/autopilot?tab=lessons", get label() { return tl("nav.navConfig.chemuNauchilsya"); } }, { href: "/autopilot/ai", get label() { return tl("nav.navConfig.rashodIi"); } }] },
   { id: "content", get title() { return tl("common.common.kontent"); }, needs: "content", rows: [
     { href: "/content/plan", get label() { return tl("nav.navConfig.plan"); }, flag: "content.plan" }, { href: "/content/pool", get label() { return tl("nav.navConfig.materialy"); }, flag: "marketing.pool" },
-    { href: "/content/library", get label() { return tl("nav.navConfig.opublikovano"); }, flag: "content.library" }, { href: "/content/studio", get label() { return tl("nav.navConfig.studiya"); } },
+    { href: "/content/library", get label() { return tl("nav.navConfig.biblioteka"); }, flag: "content.library" }, { href: "/content/studio", get label() { return tl("nav.navConfig.studiya"); } },
     { href: "/content/trends", get label() { return tl("nav.navConfig.trendy"); }, flag: "content.trends" }, { href: "/content/queue", get label() { return tl("nav.navConfig.ochered"); }, flag: "content.queue" },
     { href: "/content/video", get label() { return tl("nav.navConfig.video"); }, flag: "content.video" }, { href: "/content/seo", label: "SEO", flag: "content.seo" }] },
   { id: "ads", get title() { return tl("common.common.reklama"); }, needs: "ads", rows: [
@@ -301,7 +301,7 @@ export const SECTIONS_V2: Section[] = [
   { id: "ai", get label() { return tl("common.common.chtoSdelalIi"); }, tabs: [
     { href: "/autopilot", get label() { return tl("common.common.zhurnal"); } }, { href: "/autopilot?tab=auto", get label() { return tl("common.common.bezMoegoDa"); } }, { href: "/autopilot?tab=lessons", get label() { return tl("nav.navConfig.chemuNauchilsya"); } }, { href: "/autopilot?tab=limits", get label() { return tl("common.common.limity"); } }, { href: "/autopilot/ai", get label() { return tl("nav.navConfig.rashodIi"); } },
   ], show: ["/autopilot", "/autopilot/ai"] },
-  // «Контент» здесь нет: его вкладки (План, Студия с каруселями, Материалы, Опубликовано, Видео, Тренды, Очередь…) рисует
+  // «Контент» здесь нет: его вкладки (План, Студия с каруселями, Материалы, Библиотека, Видео, Тренды, Очередь…) рисует
   // ContentTabs по CONTENT_TABS с флагами. Урезанная до трёх вкладок строка прятала конструктор каруселей и видео.
   { id: "ads", get label() { return tl("common.common.reklama"); }, tabs: [
     { href: "/marketing", get label() { return tl("nav.navConfig.itog"); } }, { href: "/ads", get label() { return tl("nav.navConfig.obyavleniya"); }, match: ["/ads"] }, { href: "/lab", get label() { return tl("nav.common.chtoPoprobovat"); }, match: ["/lab"] },

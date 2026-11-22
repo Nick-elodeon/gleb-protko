@@ -129,7 +129,7 @@ export default async function DealPage({ params, searchParams }: { params: Promi
             {amountMismatch && amountRef && (
               <DealAmountCheck id={deal.id} refCents={amountRef.cents} canEdit={canEdit}
                 text={"quote" in amountRef
-                  ? tl(amountRef.draft ? "clients.dealSync.amountQuoteDraft" : "clients.dealSync.amountQuote", { deal: fmtMoney(dealCents, { decimals: "auto" }), ref: fmtMoney(amountRef.cents, { decimals: "auto" }), number: amountRef.quote })
+                  ? (amountRef.draft ? tl("clients.dealSync.amountQuoteDraft", { deal: fmtMoney(dealCents, { decimals: "auto" }), ref: fmtMoney(amountRef.cents, { decimals: "auto" }), number: amountRef.quote }) : tl("clients.dealSync.amountQuote", { deal: fmtMoney(dealCents, { decimals: "auto" }), ref: fmtMoney(amountRef.cents, { decimals: "auto" }), number: amountRef.quote }))
                   : tl("clients.dealSync.amountOrder", { deal: fmtMoney(dealCents, { decimals: "auto" }), ref: fmtMoney(amountRef.cents, { decimals: "auto" }), number: amountRef.order })}
                 label={"quote" in amountRef ? tl("clients.dealSync.takeFromQuote") : tl("clients.dealSync.takeFromOrder")} />
             )}

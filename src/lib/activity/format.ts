@@ -133,7 +133,7 @@ export function impersonalSummary(action: string, typeLabel: string, changes: Fi
   if (action === "delete") return t("common.activity.deleted", { what: typeLabel.toLowerCase() });
   if (changes.length === 1 && changes[0].field.startsWith("consent.")) {
     const what = changes[0].label.replace(/^[^:]+: /, "");
-    return t(changes[0].to === STATUS_LABEL.withdrawn ? "common.activity.consentWithdrawn" : "common.activity.consentGranted", { what });
+    return changes[0].to === STATUS_LABEL.withdrawn ? t("common.activity.consentWithdrawn", { what }) : t("common.activity.consentGranted", { what });
   }
   if (changes.length === 1) return t("common.activity.changedOne", { field: changes[0].label });
   if (!changes.length) return t("common.activity.changedNone");

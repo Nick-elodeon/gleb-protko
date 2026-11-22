@@ -1,9 +1,7 @@
 {
   "shell.aiStatus.iiNaPauze": "MI apturēts",
   "shell.aiStatus.iiOstalos": "MI: atlicis {usedPercent} %",
-  "shell.aiStatus.iiPauza": "MI pauze",
   "shell.aiStatus.iiRabotaetIz": "MI strādā · {spentMonthCents} no {monthlyCents}",
-  "shell.aiStatus.iiVykl": "MI izslēgts",
   "shell.aiStatus.limitIi": "MI limits",
   "shell.aiStatus.limitIiIscherpanRabotayut": "MI limits izsmelts — darbojas tikai noteikumi",
   "shell.aiStatus.podnyatLimit": "Palielināt limitu?",

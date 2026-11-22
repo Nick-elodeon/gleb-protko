@@ -158,6 +158,7 @@ const CASES: Record<string, Case> = {
   "content/brand PUT": hs({ q: () => "business=polar", b: () => ({}) }),
   "content/brand POST": hs({ b: () => ({ business: "polar", url: "https://example.com" }) }),
   "content/brand/style POST": hs({ q: () => "business=polar", b: () => ({ action: "apply" }) }),
+  "content/brand/logo POST": hs({ form: () => ({ business: "polar" }) }),
   "content/carousel/[id] POST": hs({ p: id("pPost"), b: () => ({ action: "x" }) }),
   "content/carousel POST": hs({ b: () => ({ business: "polar" }) }),
   "content/catalog POST": hs({ q: () => "business=polar", b: () => ({ action: "remove", ids: [] }) }),

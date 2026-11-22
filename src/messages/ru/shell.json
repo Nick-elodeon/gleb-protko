@@ -1,9 +1,7 @@
 {
   "shell.aiStatus.iiNaPauze": "ИИ на паузе",
   "shell.aiStatus.iiOstalos": "ИИ: осталось {usedPercent} %",
-  "shell.aiStatus.iiPauza": "ИИ пауза",
   "shell.aiStatus.iiRabotaetIz": "ИИ работает · {spentMonthCents} из {monthlyCents}",
-  "shell.aiStatus.iiVykl": "ИИ выкл.",
   "shell.aiStatus.limitIi": "Лимит ИИ",
   "shell.aiStatus.limitIiIscherpanRabotayut": "Лимит ИИ исчерпан — работают только правила",
   "shell.aiStatus.podnyatLimit": "Поднять лимит?",

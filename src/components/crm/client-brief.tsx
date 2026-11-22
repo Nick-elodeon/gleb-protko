@@ -44,7 +44,8 @@ export async function ClientBrief({ conversationId }: { conversationId: string }
   const prof = PROFILE_LABEL().filter(([k]) => profile[k]);
   const lastVisit = attended[attended.length - 1];
   const polar = contact.businesses.includes("polar") || attended.length > 0;
-  const step = contactNextStep({ debtCents: debt, debtOrderNo: debtOrders[0]?.number ?? null, polar, attended: attended.map((a) => a.at), nextBookingAt: upcoming[0]?.startsAt ?? null, now });
+  const overdue = tasks.find((t) => t.dueAt && t.dueAt < now) ?? null;
+  const step = contactNextStep({ debtCents: debt, debtOrderNo: debtOrders[0]?.number ?? null, polar, attended: attended.map((a) => a.at), nextBookingAt: upcoming[0]?.startsAt ?? null, now, overdueTask: overdue ? { title: overdue.title, dueAt: overdue.dueAt! } : null });
   const bought = [
     attended.length ? tl("clients.clientBrief.polarVizitov", { length: attended.length, lastVisit: lastVisit ? tl("clients.clientBrief.posledniy", { at: dm(lastVisit.at) }) : "" }) : null,
     orders.filter((o) => o.stage === "done").length ? tl("clients.clientBrief.homestoryZakazov", { length: orders.filter((o) => o.stage === "done").length }) : null,
@@ -77,6 +78,7 @@ export async function ClientBrief({ conversationId }: { conversationId: string }
           <div className="text-label font-semibold text-muted">{tl("clients.clientBrief.chtoDalshe")}</div>
           <p className="mt-0.5 font-medium">{step.situation}</p>
           {step.key === "remind_debt" && debtOrders[0] && <Link href={`/orders/${debtOrders[0].id}?tab=payment`} className="mt-1 inline-block font-semibold text-primary">{tl("clients.clientBrief.zakaz", { number: debtOrders[0].number })}</Link>}
+          {step.key === "overdue_task" && overdue && <Link href={`/tasks?task=${overdue.id}`} className="mt-1 inline-block font-semibold text-primary">{step.label}</Link>}
           {step.key === "book_next" || step.key === "winback" ? <Link href={`/bookings/new?contact=${contact.id}`} className="mt-1 inline-block font-semibold text-primary">{tl("clients.clientBrief.zapisat")}</Link> : null}
         </section>
         {bought.length > 0 && <section><h3 className="mb-1 text-xs font-medium text-muted">{tl("clients.clientBrief.chtoPokupal")}</h3><ul className="space-y-0.5">{bought.map((b) => <li key={b}>{b}</li>)}</ul></section>}

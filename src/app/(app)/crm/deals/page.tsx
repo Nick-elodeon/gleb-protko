@@ -58,8 +58,13 @@ export default async function Deals({ searchParams }: { searchParams: Promise<{ 
     </div>
   );
   const header = (
-    <PageHeader title={t("clients.common.sdelki")} sub={totals ? <>{t("clients.deals.vRaboteNa", { length: openAgg.n })}<Money value={openAgg.sum} />{t("clients.deals.vyigrano", { length: wonAgg.n })}</> : <>{t("clients.deals.vRaboteVyigrano", { length: openAgg.n, length2: wonAgg.n })}</>}
+    <PageHeader title={t("clients.common.sdelki")} sub={totals ? <>{pipe.label}: {t("clients.deals.vRaboteNa", { length: openAgg.n })}<Money value={openAgg.sum} />{t("clients.deals.vyigrano", { length: wonAgg.n })}</> : <>{pipe.label}: {t("clients.deals.vRaboteVyigrano", { length: openAgg.n, length2: wonAgg.n })}</>}
       actions={<Link href="/crm/contacts?new=1" className="btn-ghost min-h-[44px]">{t("clients.common.novyyKontakt")}</Link>} />
+  );
+
+  const newDeal = (
+    <NewDeal businesses={biz} pipeline={pipe.key} open={!!sp.new}
+      options={pipes.flatMap((p) => { const f = p.stages.find((s) => s.semantics === "process"); return f ? [{ key: p.key, business: p.business, label: p.label, first: f.key }] : []; })} />
   );
 
   if (sp.view === "list") {
@@ -75,6 +80,7 @@ export default async function Deals({ searchParams }: { searchParams: Promise<{ 
     return (
       <div>
         {header}
+        {newDeal}
         {tabs}
         {views}
         <nav className="mb-3 flex flex-wrap gap-1.5" aria-label={t("orders.bitrix.deals.stages")}>
@@ -88,7 +94,7 @@ export default async function Deals({ searchParams }: { searchParams: Promise<{ 
           <ul className="card divide-y divide-line">
             {rows.map(({ d, name }) => (
               <li key={d.id}><Link href={`/crm/deals/${d.id}`} className="flex items-baseline gap-3 px-4 py-2.5 text-sm hover:text-primary">
-                <span className="min-w-0 flex-1"><span className="block truncate font-medium">{d.title}</span><span className="block truncate text-xs text-muted">{name || t("orders.bitrix.noName")} · {stageLabel(d.stage)}{d.status === "won" ? ` · ${t("clients.common.vyigrana")}` : d.status === "lost" ? ` · ${t("clients.common.proigrana")}` : ""}</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate font-medium">{d.title}</span><span className="block truncate text-xs text-muted">{name || t("orders.bitrix.noName")} · {d.status === "won" && !ext ? t("clients.common.vyigrana") : <>{stageLabel(d.stage)}{d.status === "won" ? ` · ${t("clients.common.vyigrana")}` : d.status === "lost" ? ` · ${t("clients.common.proigrana")}` : ""}</>}</span></span>
                 <span className="shrink-0 text-xs text-muted">{dm(d.closedAt ?? d.stageChangedAt)}</span>
                 {totals && <span className="num w-24 shrink-0 text-right"><Money value={Number(d.value)} /></span>}
               </Link></li>
@@ -138,8 +144,7 @@ export default async function Deals({ searchParams }: { searchParams: Promise<{ 
   return (
     <div>
       {header}
-      <NewDeal businesses={biz} pipeline={pipe.key} open={!!sp.new}
-        options={pipes.flatMap((p) => { const f = p.stages.find((s) => s.semantics === "process"); return f ? [{ key: p.key, business: p.business, label: p.label, first: f.key }] : []; })} />
+      {newDeal}
       {tabs}
       {views}
       {cards.length === 0 && <p className="mb-3 text-sm text-muted">{t("clients.deals.vEtoyVoronkePoka")}</p>}

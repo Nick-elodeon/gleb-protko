@@ -71,8 +71,9 @@ export function EntityActivity({ type, id, compact, defaultFilter = "all", compo
 
   return (
     <section aria-label="Активность" className="min-w-0" data-testid="entity-activity">
-      <div className="mb-2 flex items-center gap-2">
-        <h3 className="text-[15px] font-semibold text-ink">Активность</h3>
+      {/* В кратком виде заголовок даёт карточка («Последняя активность»): второй заголовок «Активность» не нужен. */}
+      <div className={clsx("mb-2 flex items-center gap-2", compact && "justify-end")}>
+        {!compact && <h3 className="text-body font-semibold text-ink">Активность</h3>}
         <WatchButton type={type} id={id} />
       </div>
       <div className="-mx-1 mb-3 flex gap-1 overflow-x-auto px-1 pb-1" role="group" aria-label="Фильтр активности">
@@ -105,7 +106,7 @@ export function EntityActivity({ type, id, compact, defaultFilter = "all", compo
         </ol>
       )}
       <div ref={bottom} />
-      {composer && canComment && <div className="sticky bottom-0 z-sticky mt-3 bg-gradient-to-t from-white via-white pt-2"><Composer type={type} id={id} /></div>}
+      {composer && canComment && <div className={clsx("mt-3", !compact && "sticky bottom-0 z-sticky bg-gradient-to-t from-white via-white pt-2")}><Composer type={type} id={id} /></div>}
       {composer && items && !canComment && <p className="mt-3 text-xs text-muted">Только просмотр: комментировать здесь вы не можете.</p>}
       {box && <Lightbox items={box.list} index={box.i} onIndex={(i) => setBox({ ...box, i })} onClose={() => setBox(null)} onChanged={() => activityChanged({ type, id })} />}
     </section>
@@ -154,6 +155,19 @@ function ChangeRow({ c }: { c: ChangeItem }) {
   const [open, setOpen] = useState(false);
   const first = c.changes[0];
   const rest = c.changes.length - 1;
+  if (c.action === "note") {
+    // Событие истории («Сделка «…»: Замер выполнен», «Оплата 600 €») или изменение без человека: фраза, потом кто и когда.
+    const one = c.changes.length === 1 && !first.field.startsWith("consent.") ? first : null;
+    return (
+      <div className="flex items-start gap-2 text-sm text-ink-2" data-testid="change-row">
+        <span className="mt-0.5 w-7 text-center text-muted" aria-hidden>·</span>
+        <p className="min-w-0">
+          {c.summary}{one && <>: <Val v={one.from} /> → <Val v={one.to} strong /></>}
+          {" "}<time className="text-xs text-muted" title={fullTime(c.at)}>· {c.actor.name ? `${c.actor.name}, ` : ""}{when(c.at)}</time>
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="flex items-start gap-2 text-sm text-ink-2" data-testid="change-row">
       <span className="mt-0.5 w-7 text-center text-muted" aria-hidden>·</span>
@@ -311,7 +325,7 @@ export function WatchButton({ type, id }: { type: string; id: string }) {
     <div className="ml-auto flex items-center gap-2" data-testid="watchers">
       <span className="flex -space-x-1.5" title={st.watchers.length ? `Следят: ${st.watchers.map((w) => w.name).join(", ")}` : "Никто не следит"}>
         {st.watchers.slice(0, 4).map((w) => <Face key={w.id} name={w.name} size={22} className="ring-2 ring-white" />)}
-        {st.watchers.length > 4 && <span className="inline-flex h-[22px] items-center rounded-full bg-surface-sunken px-1.5 text-[10px] text-muted ring-2 ring-white">+{st.watchers.length - 4}</span>}
+        {st.watchers.length > 4 && <span className="inline-flex h-[22px] items-center rounded-full bg-surface-sunken px-1.5 text-micro text-muted ring-2 ring-white">+{st.watchers.length - 4}</span>}
       </span>
       <button type="button" className="btn-quiet !min-h-[32px] !px-2 text-xs" onClick={toggle} aria-pressed={st.watching}>
         <Icon name="bell" className="h-3.5 w-3.5" /> {st.watching ? "Не следить" : "Следить"}

@@ -12,7 +12,9 @@ const post = publicPost({
     agree: formBool.refine((v) => v === true, "Отметьте согласие с предложением."),
   }),
   handle: async (tx, { link, data, actor }) => {
-    await acceptViaLink(tx, link!, data.name, actor);
+    const r = await acceptViaLink(tx, link!, data.name, actor);
+    // Сделка следует за заказом (КП принято): после коммита, без влияния на ответ клиенту.
+    if (!r.already) setTimeout(() => void import("@/lib/orders/deal-sync").then((m) => m.syncDealByQuote(r.quoteId)).catch(() => undefined), 200).unref?.();
     // Воркер подберёт событие за 2 с; в режиме ENGINE_INLINE (ноутбук, тесты) разбираем очередь после коммита.
     setTimeout(() => void kickEngine().catch(() => undefined), 300).unref?.();
   },

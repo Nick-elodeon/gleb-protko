@@ -236,6 +236,11 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
               </li>
             );
           })}
+          {view === "new" && chips && chips.newNoDialog > 0 && (
+            <li className="border-b border-line/70 px-3.5 py-3 text-small text-muted" data-new-no-dialog>
+              {tl("clients.dealSync.newNoDialog", { n: chips.newNoDialog })} <Link href="/crm/contacts" className="font-semibold text-primary hover:underline">{tl("clients.dealSync.openClients")}</Link>
+            </li>
+          )}
           {hasMore && <li className="p-3 text-center"><Link href={`${qs(view)}&n=${limit + PAGE}`} className="btn-ghost w-full">{tl("clients.view.pokazatEsche")}</Link></li>}
         </ul>
       </section>

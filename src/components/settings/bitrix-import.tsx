@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api as request, ApiError } from "@/lib/api-client";
+import { fmtDateTime } from "@/components/ui/datetime";
 import { t } from "@/i18n";
 import {
   BITRIX_DEALS_URL, BITRIX_KINDS, BITRIX_WINDOW, ackOf, chunkItems, isBitrixOrigin, parseBitrixMessage, BITRIX_ORIGIN,
@@ -42,7 +43,9 @@ const ERR_LABEL: Record<string, () => string> = {
  * Приёмник переноса: открывает Bitrix в отдельном окне, слушает пачки сборщика (только от портала HomeStory), сохраняет каждую
  * на сервере и отвечает подтверждением `gp-bitrix-ack` в то окно, откуда пачка пришла. Пачки обрабатываются строго по очереди.
  */
-export function BitrixImport() {
+export type BitrixPrevious = { at: string; contacts: number; deals: number; pipelines: { key: string; name: string; deals: number }[] };
+
+export function BitrixImport({ previous = null }: { previous?: BitrixPrevious | null }) {
   const win = useRef<Window | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const [progress, setProgress] = useState<Partial<Record<BitrixKind, Progress>>>({});
@@ -105,6 +108,14 @@ export function BitrixImport() {
 
   return (
     <div className="space-y-5">
+      {previous && !done && (
+        <section className="card space-y-2 p-4" aria-labelledby="bx-prev-h" data-bitrix-previous>
+          <h2 id="bx-prev-h" className="h2">{t("orders.bitrix.page.prevTitle")}</h2>
+          <p className="text-sm">{t("orders.bitrix.page.prevLine", { date: fmtDateTime(previous.at, { year: true }), deals: previous.deals, contacts: previous.contacts })}</p>
+          {previous.pipelines.length > 0 && <ul className="space-y-0.5 text-sm text-ink-2">{previous.pipelines.map((p) => <li key={p.key}><Link className="hover:text-primary hover:underline" href={`/crm/deals?p=${p.key}`}>{p.name}</Link>: <span className="num">{t("orders.bitrix.page.dealsN", { n: p.deals })}</span></li>)}</ul>}
+          <p className="text-xs text-muted">{t("orders.bitrix.page.prevAgain")}</p>
+        </section>
+      )}
       <section className="card space-y-3 p-4">
         <ol className="list-decimal space-y-1 pl-5 text-sm">
           <li>{t("orders.bitrix.page.step1")}</li>

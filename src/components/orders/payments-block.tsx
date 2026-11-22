@@ -16,8 +16,10 @@ const methodLabel = (k: string) => PAY_METHODS().find(([x]) => x === k)?.[1] ?? 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
 
 /** «Оплата» в заказе: сумма, оплачено, остаток, предоплата; журнал платежей; «Принять оплату» и отмена ошибочного платежа. */
-export function PaymentsBlock({ orderId, totalCents, paidCents, prepaidCents, prepayCents, prepayPercent, payments, canVoid, autoOpen }: {
+export function PaymentsBlock({ orderId, totalCents, paidCents, prepaidCents, prepayCents, prepayPercent, payments, canVoid, autoOpen, expectedFromQuote = null }: {
   autoOpen?: boolean; orderId: string; totalCents: number; paidCents: number; prepaidCents: number; prepayCents: number; prepayPercent: number | null; payments: PaymentView[]; canVoid: boolean;
+  /** Сумма взята из КП, которое клиент ещё не принял (номер КП): остаток считается от неё. */
+  expectedFromQuote?: string | null;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -53,6 +55,7 @@ export function PaymentsBlock({ orderId, totalCents, paidCents, prepaidCents, pr
         <div><div className="text-xs text-muted">{t("orders.common.ostatok")}</div><div className={clsx("num text-h font-semibold", balance > 0 ? "text-warn-text" : balance < 0 ? "text-bad-text" : "text-ok-text")}>{eur(balance)}</div></div>
         {balance < 0 && <p className="col-span-3 text-xs text-bad-text">{t("orders.paymentsBlock.oplachenoBolsheSummyZakaza", { balance: eur(-balance) })}</p>}
         {totalCents === 0 && <p className="col-span-3 text-xs text-muted">{t("orders.paymentsBlock.summaZakazaNeZadana")}</p>}
+        {expectedFromQuote && <p className="col-span-3 text-xs text-muted">{t("orders.dealSync.paymentsByQuote", { number: expectedFromQuote })}</p>}
         {prepayPercent !== null && prepayCents > 0 && (
           <p className="col-span-3 text-xs text-muted">{t("orders.paymentsBlock.predoplata", { prepayPercent, prepayCents: eur(prepayCents) })}{prepayMissing > 0 ? <span className="font-semibold text-warn-text">{t("orders.paymentsBlock.neVneseno", { prepayMissing: eur(prepayMissing) })}</span> : <span className="font-semibold text-ok-text">{t("orders.paymentsBlock.vnesena")}</span>}</p>
         )}

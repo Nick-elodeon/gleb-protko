@@ -295,7 +295,8 @@ export async function createDeal(p: { business: Business; contactId: string; tit
   return d;
 }
 
-export async function moveDeal(id: string, to: { stage?: string; status?: "open" | "won" | "lost"; lostReason?: string }, actor = "system") {
+/** `note` — пояснение в истории клиента («по заказу №1051»), когда сделку двигает не человек, а связанный заказ. */
+export async function moveDeal(id: string, to: { stage?: string; status?: "open" | "won" | "lost"; lostReason?: string }, actor = "system", note?: string) {
   const [cur] = await db().select().from(schema.deals).where(eq(schema.deals.id, id));
   if (!cur) throw new NotFound("Сделка не найдена");
   if (to.status === "lost" && !to.lostReason?.trim()) throw new UserError("Укажите причину проигрыша");
@@ -313,7 +314,7 @@ export async function moveDeal(id: string, to: { stage?: string; status?: "open"
     return row;
   });
   const what = to.status === "won" ? "выиграна" : to.status === "lost" ? `проиграна: ${to.lostReason}` : await stageLabelAsync(d.stage, d.business);
-  await logActivity(d.contactId, "deal_stage", `Сделка «${d.title}»: ${what}`, { business: d.business, ref: `deal:${d.id}`, actor });
+  await logActivity(d.contactId, "deal_stage", `Сделка «${d.title}»: ${what}${note ? ` (${note})` : ""}`, { business: d.business, ref: `deal:${d.id}`, actor });
   await kickEngine();
   return d;
 }
@@ -347,6 +348,7 @@ export async function createOrder(p: Omit<typeof schema.orders.$inferInsert, "nu
     try {
       const [o] = await db().insert(schema.orders).values({ ...values, number: n + 1 }).returning();
       await logActivity(o.contactId, "order", `Заказ №${o.number} создан`, { business: "homestory", ref: `order:${o.id}`, actor });
+      if (o.dealId) await (await import("../orders/deal-sync")).syncDealWithOrder(o.id, actor);
       return o;
     } catch (e) {
       if (attempt === 2) throw e; // unique(number) race: retry
@@ -422,6 +424,7 @@ export async function moveOrder(id: string, stage: Order["stage"], opts: { notif
   }
   await emit("order_stage", { orderId: o.id, contactId: o.contactId, from: cur.stage, to: stage, actor: opts.actor });
   await kickEngine();
+  await (await import("../orders/deal-sync")).syncDealWithOrder(o.id, opts.actor); // сделка следует за заказом
   return { order: o, sent };
 }
 export type OrderSend = { ok: boolean; error?: string | null; manual?: boolean; text?: string; taskId?: string | null };

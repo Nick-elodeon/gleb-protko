@@ -3,7 +3,7 @@
  * for one `(entity_type, entity_id)`, newest first, cursor pages of 50. Changes by one person within 5 minutes are
  * folded into one item. Automation/AI rows (actor automation/agent) go to the «ИИ и автоматика» chip (wave 2+).
  */
-import { and, desc, eq, inArray, isNull, lt, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { Session } from "../auth";
 import { canOnEntity, entityDef, entityRef, isEntityType } from "../entities";
@@ -12,7 +12,7 @@ import { CHANNEL_LABEL } from "../crm/constants";
 import { loadTarget, type EntityKey } from "./comments";
 import { attachmentsByComment, toDTO } from "./files";
 import { usersByIds } from "./subscriptions";
-import { changeSummary, formatChanges } from "./format";
+import { changeSummary, formatChanges, impersonalSummary } from "./format";
 import {
   COMMENT_EDIT_MS, FEED_PAGE, FOLD_MS,
   type ActivityFilter, type ActivityItem, type ActivityPage, type ChangeItem, type CommentItem, type FieldChange,
@@ -54,7 +54,10 @@ export async function activityFeed(session: Session, e: EntityKey, opts: FeedOpt
   const want = (k: ActivityFilter) => filter === "all" || filter === k;
   const lt_ = (col: typeof C.createdAt | typeof L.createdAt | typeof A.createdAt | typeof M.createdAt): SQL | undefined => (before ? lt(col, before) : undefined);
 
-  const [comments, audits, files, msgs] = await Promise.all([
+  // История клиента (этапы сделки и заказа, оплаты, КП) — та же лента, а не вторая ниже (аудит w6 «две ленты»).
+  const histWhere = historyWhere(e.type, e.id, clientOf(e.type, row));
+  const H = schema.activities;
+  const [comments, audits, files, msgs, hist] = await Promise.all([
     want("comments")
       ? db().select().from(C).where(and(eq(C.entityType, e.type), eq(C.entityId, e.id), isNull(C.parentId), lt_(C.createdAt))).orderBy(desc(C.createdAt)).limit(limit + 1)
       : [],
@@ -72,6 +75,10 @@ export async function activityFeed(session: Session, e: EntityKey, opts: FeedOpt
     want("client") && contactId
       ? db().select({ m: M, channel: V.channel, conversationId: V.id }).from(M).innerJoin(V, eq(V.id, M.conversationId))
         .where(and(eq(V.contactId, contactId), lt_(M.createdAt))).orderBy(desc(M.createdAt)).limit(limit + 1)
+      : [],
+    want("changes") && histWhere
+      ? db().select().from(H).where(and(histWhere, seeMoney ? undefined : notInArray(H.kind, ["payment", "quote"]), before ? lt(H.createdAt, before) : undefined))
+        .orderBy(desc(H.createdAt)).limit(limit + 1)
       : [],
   ]);
 
@@ -148,6 +155,11 @@ export async function activityFeed(session: Session, e: EntityKey, opts: FeedOpt
     const changes = formatChanges(raw as typeof l.changes, def.fields, users, e.type);
     const auto = (AUTO_ACTORS as readonly string[]).includes(l.actorKind);
     const actor = { kind: l.actorKind as ActivityItem["actor"]["kind"], id: l.actorId, name: l.actorKind === "user" ? uname(l.actorId) : l.actorKind === "agent" ? "ИИ" : l.actorKind === "automation" ? "Автопилот" : l.actorKind === "integration" ? "Интеграция" : l.actorKind === "client_link" ? "Клиент по ссылке" : "Система" };
+    if (!auto && l.actorKind !== "user") {
+      // Без человека: безличная фраза («Изменено «Срок»», «Согласие на рассылки WhatsApp: дано»), без «Система изменил(а)».
+      items.push({ kind: "change", id: `a${l.id}`, at: l.createdAt.toISOString(), actor, action: "note", summary: impersonalSummary(l.action, def.label, changes), changes: l.action === "create" ? [] : changes, folded: 1 });
+      continue;
+    }
     if (auto) {
       items.push({ kind: l.actorKind === "agent" ? "ai" : "automation", id: `a${l.id}`, at: l.createdAt.toISOString(), actor, text: `${changeSummary(l.action, def.label, changes)}${changes.length ? `: ${changes.map((x) => `${x.label} ${x.from} → ${x.to}`).join("; ")}` : ""}` });
     } else {
@@ -167,17 +179,22 @@ export async function activityFeed(session: Session, e: EntityKey, opts: FeedOpt
     });
   }
 
+  for (const h of hist) {
+    const person = h.actor && h.actor !== "system" ? h.actor : "";
+    items.push({ kind: "change", id: `h${h.id}`, at: h.createdAt.toISOString(), actor: { kind: person ? "user" : "system", id: null, name: person }, action: "note", summary: h.text, changes: [], folded: 1 });
+  }
+
   items.sort((a, b) => b.at.localeCompare(a.at));
   let take = Math.min(limit, items.length);
   // Keep items of the same millisecond together, so the cursor never splits them.
   while (take > 0 && take < items.length && items[take].at === items[take - 1].at) take++;
   const page = items.slice(0, take);
-  const more = items.length > take || comments.length > limit || audits.length > limit || files.length > limit || msgs.length > limit;
+  const more = items.length > take || comments.length > limit || audits.length > limit || files.length > limit || msgs.length > limit || hist.length > limit;
 
   return {
     items: foldChanges(page),
     nextCursor: more && page.length ? page[page.length - 1].at : null,
-    has: await has(session, e, contactId),
+    has: await has(session, e, contactId, histWhere),
     canComment: canOnEntity(session, "comment.create", e.type, row),
   };
 }
@@ -210,10 +227,24 @@ export function foldChanges(items: ActivityItem[]): ActivityItem[] {
   return out;
 }
 
-async function has(_session: Session, e: EntityKey, contactId: string | null): Promise<ActivityPage["has"]> {
+/**
+ * Строки истории клиента (`activities`) для ленты объекта: сделка — её события, заказ — его события и оплаты,
+ * клиент — вся история. Сообщения не берутся: они идут отдельным видом («Клиент»).
+ */
+function historyWhere(type: string, id: string, contactId: string | null): SQL | null {
+  const H = schema.activities;
+  if (!contactId) return null;
+  const base = and(eq(H.contactId, contactId), ne(H.kind, "message"));
+  if (type === "contact") return base ?? null;
+  if (type === "deal") return and(base, eq(H.ref, `deal:${id}`)) ?? null;
+  if (type === "order") return and(base, or(eq(H.ref, `order:${id}`), sql`${H.ref} in (select 'payment:' || p.id::text from payments p where p.order_id = ${id})`)) ?? null;
+  return null;
+}
+
+async function has(_session: Session, e: EntityKey, contactId: string | null, histWhere: SQL | null = null): Promise<ActivityPage["has"]> {
   const C = schema.comments, L = schema.auditLog, A = schema.attachments;
   const one = async (q: Promise<unknown[]>) => (await q).length > 0;
-  const [comments, changes, auto, files, client] = await Promise.all([
+  const [comments, changesAudit, auto, files, client, hist] = await Promise.all([
     one(db().select({ x: sql`1` }).from(C).where(and(eq(C.entityType, e.type), eq(C.entityId, e.id))).limit(1)),
     one(db().select({ x: sql`1` }).from(L).where(and(eq(L.entityType, e.type), eq(L.entityId, e.id), notInArray(L.actorKind, [...AUTO_ACTORS]), notInArray(L.action, [...HIDDEN_ACTIONS]))).limit(1)),
     one(db().select({ x: sql`1` }).from(L).where(and(eq(L.entityType, e.type), eq(L.entityId, e.id), inArray(L.actorKind, [...AUTO_ACTORS]))).limit(1)),
@@ -221,8 +252,9 @@ async function has(_session: Session, e: EntityKey, contactId: string | null): P
     contactId
       ? one(db().select({ x: sql`1` }).from(schema.messages).innerJoin(schema.conversations, eq(schema.conversations.id, schema.messages.conversationId)).where(eq(schema.conversations.contactId, contactId)).limit(1))
       : Promise.resolve(false),
+    histWhere ? one(db().select({ x: sql`1` }).from(schema.activities).where(histWhere).limit(1)) : Promise.resolve(false),
   ]);
-  return { comments, changes, auto, files, client };
+  return { comments, changes: changesAudit || hist, auto, files, client };
 }
 
 /** Plain history (GET /api/entities/:type/:id/history): audit rows only, formatted. */

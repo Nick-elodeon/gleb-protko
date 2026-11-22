@@ -9,7 +9,9 @@ import { t } from "@/i18n";
 
 export type BoardCard = { id: string; title: string; sub: string; value: number; days: number; late: boolean; stage: string; href: string; flag?: string; biz: "polar" | "homestory" };
 /** `count`/`sum` — итоги этапа с сервера, когда на доске показана только часть карточек (большие перенесённые воронки). */
-export type BoardColumn = { key: string; label: string; count?: number; sum?: number };
+/** `color` — цвет этапа из источника (Bitrix красит колонки), полоской над заголовком. */
+export type BoardColumn = { key: string; label: string; count?: number; sum?: number; color?: string | null };
+const HEX = /^#[0-9a-f]{3,8}$/i;
 
 /** Kanban with drag-and-drop plus a keyboard/mobile-friendly stage select on each card. */
 export function Board({ columns, cards, moveBase, field = "stage", confirmMove }: {
@@ -50,6 +52,7 @@ export function Board({ columns, cards, moveBase, field = "stage", confirmMove }
               onDragOver={(e) => { e.preventDefault(); setOver(col.key); }} onDragLeave={() => setOver(null)}
               onDrop={(e) => { e.preventDefault(); setOver(null); move(e.dataTransfer.getData("text/plain"), col.key); }}
               className={clsx("flex w-[272px] shrink-0 flex-col rounded-xl bg-stone-2/70 p-2 transition-colors", over === col.key && "bg-primary/10")}>
+              {col.color && HEX.test(col.color) && <div aria-hidden className="mb-1.5 h-1 rounded-full" style={{ background: col.color }} />}
               <header className="flex items-baseline justify-between px-1.5 pb-2 pt-1">
                 <h3 className="text-small font-semibold">{col.label} <span className="num font-normal text-muted">{count}</span></h3>
                 {sum > 0 && <Money value={sum} className="text-xs text-muted" />}

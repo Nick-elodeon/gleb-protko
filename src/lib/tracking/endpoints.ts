@@ -15,6 +15,7 @@ import { jsonCall } from "../integrations/http";
 import { normalizePhone } from "../crm/service";
 import { grantConsent } from "../consent/service";
 import { createTask } from "../crm/tasks";
+import { newLeadStage, stageColumns } from "../crm/pipelines";
 import { withTx, type Actor } from "../mutate";
 import { captureFrom, clean, hasSource, type CapturedSource } from "./capture";
 import { grantAdMatchingFromForm, mayStoreVisitor, normalizeSnapshot } from "./consent";
@@ -196,8 +197,9 @@ export async function acceptLead(i: AcceptLeadInput, now = new Date()): Promise<
         return { contactId: contact.id, dealId: d.id, leadId: recent.id, eventId: recent.leadEventId, duplicate: true, row: recent, touches: touchIds.length };
       }
     }
+    const leadStage = await newLeadStage(business, tx);
     const [deal] = await tx.insert(schema.deals).values({
-      business, contactId: contact.id, title: `${i.name}: заявка с сайта`, stage: business === "homestory" ? "hs_sewing:lead" : "polar_sales:interest", source: "web",
+      business, contactId: contact.id, title: `${i.name}: заявка с сайта`, stage: leadStage, ...(await stageColumns(business, leadStage, tx)), source: "web",
     }).returning();
     await tx.insert(schema.activities).values({ contactId: contact.id, kind: "deal", text: `Заявка с сайта ${i.site.domain}`, business, actor: "system" });
     await createTask(tx, {

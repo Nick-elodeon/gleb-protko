@@ -99,12 +99,15 @@ export function DealEdit({ id, title, value }: { id: string; title: string; valu
 }
 
 /** Create a deal from the board: client, pipeline, title, amount. */
-export function NewDeal({ businesses, pipeline, open }: { businesses: ("polar" | "homestory")[]; pipeline: string; open?: boolean }) {
+/** `options` — воронки доски с первым рабочим этапом (перенесённые из Bitrix тоже); без них — встроенные воронки. */
+export type NewDealPipe = { key: string; business: "polar" | "homestory"; label: string; first: string };
+export function NewDeal({ businesses, pipeline, open, options }: { businesses: ("polar" | "homestory")[]; pipeline: string; open?: boolean; options?: NewDealPipe[] }) {
   const router = useRouter();
   const toast = useToast();
   const { busy, run } = useSubmit();
   const key = useClientKey();
-  const pipes = PIPELINES.filter((p) => businesses.includes(p.business));
+  const pipes: NewDealPipe[] = options?.length ? options
+    : PIPELINES.filter((p) => businesses.includes(p.business)).map((p) => ({ key: p.key, business: p.business, label: p.label, first: p.stages[0].key }));
   const [shown, setShown] = useState(!!open);
   const [contact, setContact] = useState<PickedContact | null>(null);
   const [pk, setPk] = useState(pipes.find((p) => p.key === pipeline)?.key ?? pipes[0].key);
@@ -120,7 +123,7 @@ export function NewDeal({ businesses, pipeline, open }: { businesses: ("polar" |
       if (!contact) return;
       void run(async () => {
         try {
-          const r = await request<{ deal: { id: string } }>("/api/deals", { method: "POST", body: { business: pipe.business, contactId: contact.id, title: title.trim() || `${pipe.label}: ${contact.name}`, stage: `${pipe.key}:${pipe.stages[0].key}`, value: amount, clientKey: key.get() } });
+          const r = await request<{ deal: { id: string } }>("/api/deals", { method: "POST", body: { business: pipe.business, contactId: contact.id, title: title.trim() || `${pipe.label}: ${contact.name}`, stage: `${pipe.key}:${pipe.first}`, value: amount, clientKey: key.get() } });
           key.renew(); toast.ok(tl("clients.common.sdelkaSozdana")); router.push(r ? `/crm/deals/${r.deal.id}` : "/crm/deals"); router.refresh();
         } catch (x) { toast.error(x, tl("clients.dealActions.neUdalosSozdatSdelku")); }
       });

@@ -3318,7 +3318,7 @@
     "orders.bitrix.dealN: 12 → 17",
     "orders.bitrix.kind.leads: 6 → 10",
     "orders.bitrix.leadN: 12 → 19",
-    "orders.bitrix.leadsPipeline: 6 → 10",
+    "orders.bitrix.leadsPipeline: 4 → 10",
     "orders.bitrix.page.progress: 12 → 16",
     "orders.common.kp: 12 → 24",
     "orders.common.otkrytKp: 10 → 18",

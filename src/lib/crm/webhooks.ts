@@ -5,6 +5,7 @@ import { env } from "../env";
 import type { Business } from "../db/schema";
 import { ingestInbound, findOrCreateContact, createDeal, createTask } from "./service";
 import { onNewLead } from "./automations";
+import { newLeadStage } from "./pipelines";
 import { onInstagram, onMetaLead, onTelegramStart, onWhatsApp, saveMetaLead, type IgReferral, type LeadAdsIds, type WaReferral } from "../tracking/messaging";
 import { redact } from "../integrations/redact";
 
@@ -186,7 +187,7 @@ export async function handleLead(v: { leadgen_id: string; page_id?: string; form
   }
   const contact = await findOrCreateContact(business, "meta_lead", { name, phone: fields.phone_number, email: fields.email });
   const deal = await createDeal({
-    business, contactId: contact.id, title: `${name}: заявка из рекламы`, stage: business === "homestory" ? "hs_sewing:lead" : "polar_sales:interest",
+    business, contactId: contact.id, title: `${name}: заявка из рекламы`, stage: await newLeadStage(business),
     source: "meta_lead",
   });
   if (campaign) await db().update(schema.deals).set({ campaign }).where(eq(schema.deals.id, deal.id));

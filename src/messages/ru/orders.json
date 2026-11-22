@@ -91,7 +91,7 @@
   "orders.bitrix.kind.users": "Сотрудники",
   "orders.bitrix.leadN": "Заявка №{id}",
   "orders.bitrix.leadNote": "Заявка №{id} из Bitrix: {title}",
-  "orders.bitrix.leadsPipeline": "Заявки",
+  "orders.bitrix.leadsPipeline": "Лиды",
   "orders.bitrix.meeting": "Встреча",
   "orders.bitrix.noName": "Без имени",
   "orders.bitrix.page.cardHint": "Сделки и клиенты HomeStory из Bitrix.",

@@ -4,7 +4,7 @@ import { db, schema } from "@/lib/db";
 import { getScope, scopeBiz } from "@/lib/scope";
 import { getSession } from "@/lib/auth";
 import { seesTotals } from "@/lib/auth/can";
-import { loadPipelines, isExternalPipe, type Pipe } from "@/lib/crm/pipelines";
+import { boardPipelines, isExternalPipe, type Pipe } from "@/lib/crm/pipelines";
 import { PageHeader, Tabs, Money, Pill } from "@/components/ui";
 import { Board, type BoardCard } from "@/components/crm/board";
 import { NewDeal } from "@/components/crm/deal-actions";
@@ -36,8 +36,8 @@ export default async function Deals({ searchParams }: { searchParams: Promise<{ 
   const sp = await searchParams;
   const biz = scopeBiz(await getScope());
   const totals = seesTotals(await getSession());
-  const pipes = await loadPipelines(biz);
-  const pipe = pipes.find((p) => p.key === sp.p) ?? pipes[0];
+  const { pipes, defaultKey } = await boardPipelines(biz);
+  const pipe = pipes.find((p) => p.key === sp.p) ?? pipes.find((p) => p.key === defaultKey) ?? pipes[0];
   const D = schema.deals;
   const ext = isExternalPipe(pipe);
   const pk = sql<string>`split_part(${D.stage}, ':', 1)`;
@@ -119,12 +119,12 @@ export default async function Deals({ searchParams }: { searchParams: Promise<{ 
   });
   const columns = pipe.stages.filter((s) => s.semantics === "process").map((s) => {
     const a = agg((r) => r.status === "open" && r.stage === `${pipe.key}:${s.key}`);
-    return { key: `${pipe.key}:${s.key}`, label: s.label, count: a.n, sum: totals ? a.sum : 0 };
+    return { key: `${pipe.key}:${s.key}`, label: s.label, count: a.n, sum: totals ? a.sum : 0, color: s.color ?? null };
   });
   // Сделки, открытые на этапе исхода (так бывает в Bitrix), показываются в колонке этого этапа.
   for (const s of pipe.stages.filter((x) => x.semantics !== "process")) {
     const a = agg((r) => r.status === "open" && r.stage === `${pipe.key}:${s.key}`);
-    if (a.n) columns.push({ key: `${pipe.key}:${s.key}`, label: s.label, count: a.n, sum: totals ? a.sum : 0 });
+    if (a.n) columns.push({ key: `${pipe.key}:${s.key}`, label: s.label, count: a.n, sum: totals ? a.sum : 0, color: s.color ?? null });
   }
   // Закрытые: у перенесённой воронки — по этапам исхода с названиями из Bitrix, у своей — «Выиграно» / «Проиграно».
   const closedGroups: { key: string; label: string; list: Row[]; n: number; sum: number; tone: string; href: string }[] = ext
@@ -138,7 +138,8 @@ export default async function Deals({ searchParams }: { searchParams: Promise<{ 
   return (
     <div>
       {header}
-      <NewDeal businesses={biz} pipeline={pipe.key} open={!!sp.new} />
+      <NewDeal businesses={biz} pipeline={pipe.key} open={!!sp.new}
+        options={pipes.flatMap((p) => { const f = p.stages.find((s) => s.semantics === "process"); return f ? [{ key: p.key, business: p.business, label: p.label, first: f.key }] : []; })} />
       {tabs}
       {views}
       {cards.length === 0 && <p className="mb-3 text-sm text-muted">{t("clients.deals.vEtoyVoronkePoka")}</p>}

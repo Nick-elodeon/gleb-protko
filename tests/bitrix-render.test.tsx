@@ -23,7 +23,7 @@ describe("экраны переноса из Bitrix", () => {
     for (const sp of [{ p: "bx0" }, { p: "bx2" }, { p: "leads" }, { p: "hs_sewing" }, { p: "bx0", view: "list" }, { p: "bx0", view: "list", s: "EXECUTING" }]) {
       const html = renderToStaticMarkup(await Deals({ searchParams: Promise.resolve(sp) }));
       expect(html.length).toBeGreaterThan(100);
-      if (sp.p === "bx0" && !sp.view) { expect(html).toContain("Замеры"); expect(html).toContain("Шторы на заказ"); expect(html).toContain("Заявки"); }
+      if (sp.p === "bx0" && !sp.view) { expect(html).toContain("Замеры"); expect(html).toContain("Шторы на заказ"); expect(html).toContain("Лиды"); }
       if (sp.view === "list") expect(html).toContain("Шторы в гостиную, Elizabetes 10");
     }
     const { db, schema } = await import("@/lib/db");

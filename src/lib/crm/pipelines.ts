@@ -2,7 +2,7 @@
  * Воронки сделок из справочника (0028). Встроенные воронки панели берут подписи из словаря (`PIPELINES`, язык пользователя),
  * перенесённые (Bitrix) — названия этапов из источника. Сделка хранит `stage = "<ключ воронки>:<ключ этапа>"` и `pipeline_id`/`stage_key`.
  */
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { Business, StageSemantics } from "../db/schema";
 import type { Tx } from "../mutate";
@@ -59,3 +59,36 @@ export async function stageLabelAsync(stage: string, business: Business, q: Read
 }
 
 export const isExternalPipe = (p: Pick<Pipe, "source">) => p.source !== "system";
+
+/**
+ * Вкладки доски сделок в том виде, как в источнике. Перенесённые воронки идут первыми: лиды первой вкладкой (как «Лиды»
+ * в Bitrix), затем воронки сделок по порядку из Bitrix. Встроенная воронка без единой сделки скрыта, если без неё есть что
+ * показать. Открывается по умолчанию первая воронка сделок источника (в Bitrix это «Шторы на заказ»), а не лиды.
+ */
+export async function boardPipelines(biz: Business[], q: Reader = db()): Promise<{ pipes: Pipe[]; defaultKey: string }> {
+  const all = await loadPipelines(biz, q);
+  if (!all.length) return { pipes: [], defaultKey: "" };
+  const D = schema.deals;
+  const pk = sql<string>`split_part(${D.stage}, ':', 1)`;
+  const used = await q.select({ business: D.business, pk, n: sql<number>`count(*)::int` }).from(D).where(inArray(D.business, biz)).groupBy(D.business, pk);
+  const hasDeals = (p: Pipe) => used.some((u) => u.business === p.business && u.pk === p.key && u.n > 0);
+  const ext = all.filter((p) => p.source !== "system");
+  const sys = all.filter((p) => p.source === "system" && hasDeals(p));
+  const ordered = [...ext.filter((p) => p.key === LEADS_KEY), ...ext.filter((p) => p.key !== LEADS_KEY), ...sys];
+  const pipes = ordered.length ? ordered : all;
+  const def = pipes.find((p) => p.source !== "system" && p.key !== LEADS_KEY) ?? pipes[0];
+  return { pipes, defaultKey: def.key };
+}
+
+const LEADS_KEY = "leads";
+
+/**
+ * Этап для новой заявки (реклама, сайт). Когда у бизнеса есть перенесённые лиды, заявка встаёт на их первый рабочий этап
+ * (в Bitrix — «Не обработан»), как это делал Bitrix; иначе — на встроенный этап.
+ */
+export async function newLeadStage(business: Business, q: Reader = db()): Promise<string> {
+  const fallback = business === "homestory" ? "hs_sewing:lead" : "polar_sales:interest";
+  const leads = (await loadPipelines([business], q)).find((p) => p.key === LEADS_KEY && p.source !== "system");
+  const first = leads?.stages.find((s) => s.semantics === "process");
+  return leads && first ? `${leads.key}:${first.key}` : fallback;
+}

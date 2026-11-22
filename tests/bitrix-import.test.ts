@@ -125,7 +125,7 @@ describe("импорт фикстуры", () => {
 
   it("воронки и этапы с названиями из Bitrix; сделка в своей воронке и этапе; суммы в центах", async () => {
     const pipes = await db().select().from(S().pipelines).where(eq(S().pipelines.source, "bitrix"));
-    expect(pipes.map((p) => [p.key, p.name]).sort()).toEqual([["bx0", "Шторы на заказ"], ["bx2", "Химчистка штор"], ["leads", "Заявки"]]);
+    expect(pipes.map((p) => [p.key, p.name]).sort()).toEqual([["bx0", "Шторы на заказ"], ["bx2", "Химчистка штор"], ["leads", "Лиды"]]);
     const d101 = await dealByExt("deal:101");
     expect(d101.stage).toBe("bx0:EXECUTING");
     expect(d101.pipelineId).toBe(pipes.find((p) => p.key === "bx0")!.id);
@@ -174,6 +174,19 @@ describe("импорт фикстуры", () => {
     expect(l56.stage).toBe("leads:JUNK");
     expect(l56.status).toBe("lost");
     expect(l56.lostReason).toBe("Некачественный");
+  });
+
+  it("доска как в Bitrix: лиды первой вкладкой, затем воронки Bitrix; пустые встроенные скрыты; открывается «Шторы на заказ»; новая заявка — в лиды", async () => {
+    const { boardPipelines, newLeadStage } = await import("@/lib/crm/pipelines");
+    const { pipes, defaultKey } = await boardPipelines(["homestory"]);
+    expect(pipes[0].key).toBe("leads");
+    expect(pipes.slice(1, 3).map((p) => p.key)).toEqual(["bx0", "bx2"]);
+    for (const p of pipes.filter((x) => x.source === "system")) expect(await count("deals", `stage like '${p.key}:%'`)).toBeGreaterThan(0);
+    expect(defaultKey).toBe("bx0");
+    const st = await newLeadStage("homestory");
+    expect(st.startsWith("leads:")).toBe(true);
+    expect(pipes[0].stages.find((s) => `leads:${s.key}` === st)?.semantics).toBe("process");
+    expect(await newLeadStage("polar")).toBe("polar_sales:interest");
   });
 
   it("контакты: все телефоны в E.164, дубль Bitrix склеен, существующая карточка панели дополнена, поля разложены", async () => {

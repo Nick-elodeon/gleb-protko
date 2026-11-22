@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { t as tl } from "@/i18n";
 import { getSession } from "@/lib/auth";
 import { getScope } from "@/lib/scope";
 import { getSetting } from "@/lib/settings";
@@ -170,7 +171,7 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
           {isOwner && <a className="ml-auto font-semibold text-primary" href={`/api/finance/export?kind=payments&month=${month}${exportBiz}`}>Скачать платежи за месяц (CSV)</a>}
         </div>
         </PhoneCollapse>
-        {shown.length === 0 ? <Empty title="Платежей за период нет" text="Платежи появляются, когда вы принимаете оплату в заказе." /> : (
+        {shown.length === 0 ? <Empty title="Платежей за период нет" text={biz === "polar" ? tl("numbers.payments.emptyPolar") : biz === undefined ? tl("numbers.payments.emptyAll") : "Платежи появляются, когда вы принимаете оплату в заказе."} /> : (
           <>
             <ul className="card divide-y divide-line">
               {shown.map((p) => (

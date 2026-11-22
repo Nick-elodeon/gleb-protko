@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { t as tl } from "@/i18n";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { getScope } from "@/lib/scope";
@@ -56,7 +57,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                 <Link href={`/finance/invoices/${r.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-stone/50">
                   <span className="num w-32 font-semibold">{r.number ?? "Черновик"}</span>
                   <span className="min-w-0 flex-1 basis-40"><span className="block truncate text-sm">{cname.get(r.contactId) ?? r.buyer.name}</span><span className="block text-xs text-muted">{r.business === "polar" ? "Polar" : "HomeStory"}{r.kind === "credit" ? " · сторно" : ""}{r.issueDate ? ` · ${r.issueDate.split("-").reverse().join(".")}` : ""}</span></span>
-                  <Pill tone={INVOICE_TONE[r.status]}>{INVOICE_STATUS_LABEL[r.status]}</Pill>
+                  <Pill tone={INVOICE_TONE[r.status]}>{INVOICE_STATUS_LABEL[r.status] ?? tl("numbers.invoice.statusUnknown")}</Pill>
                   <span className="num w-28 text-right font-semibold">{eur(r.totalCents)}</span>
                 </Link>
               </li>

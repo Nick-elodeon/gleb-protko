@@ -2,6 +2,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { StatusPill, useToast } from "@/components/ui/index";
+import { Dialog } from "@/components/ui/dialog";
 import { InfoTip } from "@/components/ui/info-tip";
 import { useStepUp } from "@/components/security/step-up";
 import { fmtMoney } from "@/lib/money";
@@ -26,6 +27,7 @@ const URL_API = "/api/integrations/altegio";
 /** «Настройки → Altegio (Polar)»: the owner connects Altegio (login + password → a key of Altegio; the password is not stored), checks it and moves everything to the panel. */
 export function AltegioPanel(p: AltegioPanelProps) {
   const router = useRouter(); const toast = useToast(); const { guard, dialog } = useStepUp(); const [pending, start] = useTransition();
+  const [ask, setAsk] = useState<null | "altegio" | "panel">(null);
   const [partner, setPartner] = useState(""); const [company, setCompany] = useState(p.companyId ?? p.defaultCompanyId); const [login, setLogin] = useState(""); const [pass, setPass] = useState("");
   async function post(body: object) {
     const r = await fetch(URL_API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -53,7 +55,7 @@ export function AltegioPanel(p: AltegioPanelProps) {
         {live && <p className="text-sm">{t("altegio.panel.connected", { id: p.companyId ?? "", hint: p.connection?.hint ?? "…" })}</p>}
         {!live && p.envFallback && <p className="text-sm text-muted">{t("altegio.panel.envNote")}</p>}
         {!live && (
-          <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); run({ action: "connect", partnerToken: partner, companyId: company, login, password: pass }, t("altegio.panel.connectedOk"), true, () => setPass("")); }}>
+          <form className="space-y-2" noValidate onSubmit={(e) => { e.preventDefault(); if (!partner.trim() || !company.trim() || !login.trim() || !pass) { toast.show({ text: t("altegio.panel.fillAll"), tone: "bad" }); return; } run({ action: "connect", partnerToken: partner, companyId: company, login, password: pass }, t("altegio.panel.connectedOk"), true, () => setPass("")); }}>
             <label className="block text-xs text-muted" htmlFor="alt-partner">{t("altegio.panel.partner")}</label>
             <input id="alt-partner" className="input w-full" type="password" autoComplete="off" value={partner} onChange={(e) => setPartner(e.target.value)} minLength={8} required />
             <label className="block text-xs text-muted" htmlFor="alt-company">{t("altegio.panel.company")}</label>
@@ -83,13 +85,19 @@ export function AltegioPanel(p: AltegioPanelProps) {
         <fieldset className="space-y-2" disabled={pending}>
           {(["altegio", "panel"] as const).map((v) => (
             <label key={v} className="flex min-h-[44px] items-start gap-2 text-sm">
-              <input type="radio" name="alt-messages" className="mt-1" checked={p.messagesBy === v} onChange={() => run({ action: "messages", by: v }, t("altegio.messages.saved"), false)} />
+              <input type="radio" name="alt-messages" className="mt-1" checked={p.messagesBy === v} onChange={() => { if (v !== p.messagesBy) setAsk(v); }} />
               <span><span className="font-semibold">{v === "altegio" ? t("altegio.messages.altegio") : t("altegio.messages.panel")}</span>
                 <span className="block text-muted">{v === "altegio" ? t("altegio.messages.altegioText") : t("altegio.messages.panelText")}</span></span>
             </label>
           ))}
         </fieldset>
-        {p.messagesBy === "altegio" && !(live || p.envFallback) && <p className="text-xs text-muted">{t("altegio.messages.offline")}</p>}
+        {p.messagesBy === "altegio" && !(live || p.envFallback) && <p role="status" className="text-xs font-semibold text-warn-text">{t("altegio.messages.offline")}</p>}
+        <Dialog open={ask !== null} onClose={() => setAsk(null)} title={ask === "panel" ? t("altegio.messages.askPanelTitle") : t("altegio.messages.askAltegioTitle")}
+          description={ask === "panel" ? t("altegio.messages.askPanelText") : t("altegio.messages.askAltegioText")}
+          footer={<>
+            <button type="button" className="btn-ghost min-h-[44px]" onClick={() => setAsk(null)}>{t("altegio.messages.askNo")}</button>
+            <button type="button" className="btn-primary min-h-[44px]" disabled={pending} onClick={() => { const by = ask; setAsk(null); if (by) run({ action: "messages", by }, t("altegio.messages.saved"), false); }}>{ask === "panel" ? t("altegio.messages.askPanelYes") : t("altegio.messages.askAltegioYes")}</button>
+          </>} />
       </section>
 
       <section className="card space-y-3 p-4" aria-labelledby="alt-p" data-testid="altegio-progress">

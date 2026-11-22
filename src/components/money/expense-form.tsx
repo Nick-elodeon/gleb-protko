@@ -4,6 +4,12 @@ import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/toast";
 import { api, errorMessage } from "@/lib/api-client";
 import { fmtMoney, parseMoney } from "@/lib/money";
+import { DateTimeField } from "@/components/ui/date-time-field";
+import { rigaLocalToIso, toRigaLocalInput } from "@/components/ui/datetime";
+/** Дата `ГГГГ-ММ-ДД` ↔ поле «ДД.ММ.ГГГГ» (одно поле даты во всей панели, без американского формата браузера). */
+const dayIso = (ymd: string) => (/^\d{4}-\d{2}-\d{2}$/.test(ymd) ? rigaLocalToIso(`${ymd}T12:00`) : null);
+const isoDay = (iso: string | null) => (iso ? toRigaLocalInput(iso).slice(0, 10) : "");
+
 
 type Cat = { key: string; label: string };
 export type ExpenseFormInitial = {
@@ -67,7 +73,7 @@ export function ExpenseForm({ initial, categories, businesses, aiReady }: { init
             <h2 className="font-semibold">Распознать чек ИИ (по желанию)</h2>
             {aiReady ? (
               <>
-                <p className="text-sm text-muted">Фото чека уходит во внешнюю модель только если вы включите оба пункта. ИИ лишь предлагает поля: записать расход можете только вы.</p>
+                <p className="text-sm text-muted">Фото уходит в ИИ, только если включены оба пункта. Расход записываете вы.</p>
                 <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={consent} onChange={(e) => setConsent(e.target.checked)} /><span>Разрешаю отправить это фото на распознавание</span></label>
                 <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={attest} onChange={(e) => setAttest(e.target.checked)} /><span>На фото нет людей и данных о здоровье, только чек</span></label>
                 <button type="button" className="btn-ghost" disabled={!consent || !attest || !!busy} onClick={read}>{busy === "read" ? "Читаю чек…" : "Распознать"}</button>
@@ -80,7 +86,7 @@ export function ExpenseForm({ initial, categories, businesses, aiReady }: { init
           </section>
         )}
         <section className="card grid gap-3 p-4 sm:grid-cols-2">
-          <label><span className="label">Дата</span><input className="input" type="date" value={f.spentOn} onChange={(e) => set({ spentOn: e.target.value })} required /></label>
+          <DateTimeField label="Дата" dateOnly required value={dayIso(f.spentOn)} onChange={(v) => set({ spentOn: isoDay(v) })} />
           <label><span className="label">Сумма, €</span><input className="input num" inputMode="decimal" value={f.amount} onChange={(e) => set({ amount: e.target.value })} placeholder="12,50" required /></label>
           <label><span className="label">в т.ч. PVN, €</span><input className="input num" inputMode="decimal" value={f.vat} onChange={(e) => set({ vat: e.target.value })} placeholder="0" /></label>
           <label><span className="label">Поставщик</span><input className="input" maxLength={120} value={f.supplier} onChange={(e) => set({ supplier: e.target.value })} /></label>
@@ -88,7 +94,7 @@ export function ExpenseForm({ initial, categories, businesses, aiReady }: { init
           <label><span className="label">Способ оплаты</span><select className="input" value={f.method} onChange={(e) => set({ method: e.target.value })}>{METHODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
           <label><span className="label">Бизнес</span><select className="input" value={f.business ?? ""} onChange={(e) => set({ business: (e.target.value || null) as ExpenseFormInitial["business"] })}>{businesses.length > 1 && <option value="">Общий</option>}{businesses.map((b) => <option key={b} value={b}>{b === "polar" ? "Polar Recovery Club" : "HomeStory Riga"}</option>)}</select></label>
           <label><span className="label">Заметка</span><input className="input" maxLength={1000} value={f.note} onChange={(e) => set({ note: e.target.value })} /></label>
-          <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" className="mt-1" checked={!!f.correction} onChange={(e) => set({ correction: e.target.checked })} /><span><b>Корректировка</b>: возврат от поставщика или исправление расхода закрытого месяца. Введите суммы положительными: они вычтутся из расходов за дату корректировки. Для закрытого месяца поставьте сегодняшнюю дату.</span></label>
+          <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" className="mt-1" checked={!!f.correction} onChange={(e) => set({ correction: e.target.checked })} /><span><b>Корректировка</b>: возврат или поправка закрытого месяца. Суммы положительные, дата сегодняшняя.</span></label>
         </section>
         {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
         <div className="flex flex-wrap gap-2"><button className="btn-primary" disabled={!!busy}>{busy === "save" ? "Сохраняю…" : "Записать расход"}</button>{f.id && <button type="button" className="btn-quiet" onClick={discard} disabled={!!busy}>Удалить черновик</button>}</div>

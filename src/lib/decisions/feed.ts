@@ -20,7 +20,7 @@ import { notificationHref } from "@/lib/notify/telegram";
 import { approvalViews, decidedApprovals, expiredApprovals, failureItems, pendingApprovalsFor, sortApprovals, type ApprovalView, type FailureItem } from "@/lib/approvals/views";
 import { syncPostApprovals, countUnsyncedPosts } from "@/lib/approvals/posts";
 import { holdsAuthority } from "@/lib/approvals/policy";
-import { dedupeByEntity, rankFeed, unmetReason, unmetRequirement } from "./rank";
+import { chipOf, dedupeByEntity, rankFeed, unmetReason, unmetRequirement } from "./rank";
 
 export type DecisionTab = "mine" | "mentions" | "all" | "resolved" | "expired";
 export type DecisionKind = "outbox" | "review" | "mention" | "assignment" | "approval" | "failure" | "info" | "ai_step";
@@ -191,14 +191,25 @@ export async function decisionsFeed(s: Session, tab: DecisionTab, filters: Decis
 }
 
 /** Badge «Решения»: everything in «Ждут меня» (send by hand, review, mentions and assignments, approvals, failures). */
+/**
+ * Ждущие и решаемые сейчас предложения (то, что видно в ленте «Ждёт вас» на «Сегодня») с разбивкой по чипам.
+ * Одно место для числа в меню у «Сегодня» и у «Рекламы»: бейдж равен числу карточек в ленте.
+ */
+export async function readyApprovalCounts(s: Session, business?: Business): Promise<{ total: number; byChip: Record<string, number> }> {
+  const now = new Date();
+  const rows = await pendingApprovalsFor(s, { business, now });
+  const kept = dedupeByEntity(rankFeed(partitionReady(await approvalViews(s, rows, undefined, now)).ready, now)).kept;
+  const byChip: Record<string, number> = {};
+  for (const v of kept) { const c = chipOf(v); byChip[c] = (byChip[c] ?? 0) + 1; }
+  return { total: kept.length, byChip };
+}
+
 export async function decisionsCount(s: Session, filters: DecisionFilters = {}): Promise<number> {
   // `hideUnmet` (ui.owner_v2): the SAME definition as the feed on «Сегодня»: approvals that wait AND can be decided now (03-spec §4.3).
   const hide = filters.hideUnmet === true;
   if (hide) {
     // One number everywhere: «Ждёт вас N» on «Сегодня», the badge of the menu, «ИИ за сутки — ждёт шага N», «Ждут меня» of /decisions.
-    const now = new Date();
-    const rows = await pendingApprovalsFor(s, { business: filters.business, now });
-    return dedupeByEntity(rankFeed(partitionReady(await approvalViews(s, rows, undefined, now)).ready, now)).kept.length;
+    return (await readyApprovalCounts(s, filters.business as Business | undefined)).total;
   }
   const t = schema.tasks, n = schema.notifications;
   const biz = bizOf(filters) ?? s.businesses;

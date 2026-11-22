@@ -131,7 +131,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
         <OwnerToday
           line={lineModel(total, now, perBiz)} feed={feed} setup={setup} canBatch={holdsAuthority(session, {})}
           burn={burning({ overdueTasks: facts.facts["tasks.overdue"], stuckOrders: facts.facts["orders.stuck"], lateReplies: facts.facts["unanswered.late"] })}
-          agenda={ag.filter((t) => t.at >= now)} aiDay={aiD} checked={checked} ai={ai} now={now} initialChip={sp.f === "money" || sp.f === "clients" || sp.f === "content" || sp.f === "ads" ? sp.f : undefined}
+          agenda={ag.filter((t) => t.kind !== "task" || t.at >= now)} aiDay={aiD} checked={checked} ai={ai} now={now} initialChip={sp.f === "money" || sp.f === "clients" || sp.f === "content" || sp.f === "ads" ? sp.f : undefined}
         />
       </div>
     );

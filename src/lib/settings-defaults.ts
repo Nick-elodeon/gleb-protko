@@ -161,7 +161,7 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
   },
   "polar.hoursConfirmed": false,
   "polar.services": [
-    { key: "cold", name: "Ледяная купель", resourceKey: "cold", durationMin: 60, price: null },
+    { key: "cold", name: "Холодная купель", resourceKey: "cold", durationMin: 60, price: null },
     { key: "sauna", name: "Сауна", resourceKey: "sauna", durationMin: 60, price: null },
     { key: "breath", name: "Дыхание", resourceKey: "breath", durationMin: 60, price: null },
   ],

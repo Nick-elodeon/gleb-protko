@@ -46,9 +46,9 @@ export function BookingSheet({ items, resources = {} }: { items: BookingCardData
 function BookingBody({ b }: { b: BookingCardData }) {
   const { busy, manual, done, run, attend, setDlg, setErr, dialogs } = useBookingActions(b);
   const paidLine = b.paidCents > 0 ? `оплачено ${fmtMoney(b.paidCents)}` : b.hasPass ? (b.passLeft === null ? "с абонемента" : `с абонемента, осталось ${b.passLeft}`) : b.payMode ? PAY_LABEL[b.payMode] : "не указано";
-  const needsPay = b.payMode === "onsite" && b.expectCents > 0 && b.paidCents === 0;
+  const needsPay = b.payMode === "onsite" && b.paidCents === 0;
   const situation = b.status === "booked"
-    ? (needsPay ? `Ждём гостя. Оплата на месте: ${fmtMoney(b.expectCents)}.` : b.hasPass ? "Ждём гостя. Сеанс спишется с абонемента." : b.paidCents > 0 || b.payMode === "paid" ? "Ждём гостя. Оплачено." : "Ждём гостя. Оплата на месте.")
+    ? (needsPay ? (b.expectCents > 0 ? `Ждём гостя. Оплата на месте: ${fmtMoney(b.expectCents)}.` : t("bookings.card.waitNoPrice")) : b.hasPass ? "Ждём гостя. Сеанс спишется с абонемента." : b.paidCents > 0 || b.payMode === "paid" ? "Ждём гостя. Оплачено." : "Ждём гостя. Оплата на месте.")
     : b.status === "attended" ? "Гость был." : b.status === "no_show" ? "Гость не пришёл." : "Запись отменена.";
   const primary: NextStepAction | undefined = manual && !done ? { label: "Пришёл", onClick: attend } : manual && done ? { label: "Вернуть в «Записан»", onClick: () => run({ action: "restore" }, "Статус возвращён: записан") } : undefined;
   const others: NextStepAction[] = manual && !done ? [
@@ -60,13 +60,13 @@ function BookingBody({ b }: { b: BookingCardData }) {
   return (
     <div className="space-y-5" aria-busy={busy}>
       <NextStep situation={b.origin === "altegio" ? t("team.altegio.situation", { situation }) : situation} primary={primary} others={others}
-        why={needsPay ? "«Пришёл» откроет лист оплаты с суммой услуги." : b.origin === "altegio" ? t("team.altegio.why") : undefined} />
+        why={needsPay ? "«Пришёл» откроет лист оплаты: сумму можно поправить или вписать." : b.origin === "altegio" ? t("team.altegio.why") : undefined} />
       {b.origin === "altegio" && <p className="text-small"><a href={ALTEGIO_APP_URL} target="_blank" rel="noreferrer" className="link font-semibold">{t("team.altegio.open")}</a></p>}
       <dl className="divide-y divide-line/60 text-sm">
         <Row k="Клиент">{b.contactId ? <Link href={`/crm/contacts/${b.contactId}`} className="font-semibold text-primary hover:underline">{b.name || "Без имени"}</Link> : "—"}{b.phone && <span className="num ml-2 text-muted">{b.phone}</span>}</Row>
         <Row k="Услуга">{b.serviceTitle || "—"}{b.guests > 1 ? ` · гостей: ${b.guests}` : ""}{b.isFirstVisit && <span className="ml-2"><Pill tone="neutral">первый раз</Pill></span>}</Row>
         {b.health && <Row k="Анкета"><HealthBadgePill badge={b.health} expired={b.healthExpired} needed={b.status === "booked"} />{b.health === "none" && b.status === "booked" && b.contactId && <Link href={`/crm/contacts/${b.contactId}`} className="ml-2 text-sm font-semibold text-primary hover:underline">Отправить ссылку</Link>}</Row>}
-        <Row k="Оплата"><span className={clsx(b.paidCents > 0 || b.hasPass ? "text-ok-text" : needsPay ? "text-warn-text" : "")}>{paidLine}</span>{needsPay && <span className="text-muted"> · к оплате {fmtMoney(b.expectCents)}</span>}</Row>
+        <Row k="Оплата"><span className={clsx(b.paidCents > 0 || b.hasPass ? "text-ok-text" : needsPay ? "text-warn-text" : "")}>{paidLine}</span>{needsPay && b.expectCents > 0 && <span className="text-muted"> · к оплате {fmtMoney(b.expectCents)}</span>}</Row>
         {b.priorNoShows > 0 && <Row k="Неявки"><span className="text-warn-text">раньше не приходил: {b.priorNoShows}</span></Row>}
         <Row k="Откуда узнали?"><HowFoundChips entityType="booking" entityId={b.id} /></Row>
         <Row k="Заметки">{b.note || <span className="text-muted">—</span>}</Row>

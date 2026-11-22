@@ -4,6 +4,12 @@ import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/toast";
 import { api, errorMessage } from "@/lib/api-client";
 import { fmtMoney, parseMoney } from "@/lib/money";
+import { DateTimeField } from "@/components/ui/date-time-field";
+import { rigaLocalToIso, toRigaLocalInput } from "@/components/ui/datetime";
+/** Дата `ГГГГ-ММ-ДД` ↔ поле «ДД.ММ.ГГГГ» (одно поле даты во всей панели, без американского формата браузера). */
+const dayIso = (ymd: string) => (/^\d{4}-\d{2}-\d{2}$/.test(ymd) ? rigaLocalToIso(`${ymd}T12:00`) : null);
+const isoDay = (iso: string | null) => (iso ? toRigaLocalInput(iso).slice(0, 10) : "");
+
 import { invoiceTotals } from "@/lib/billing/totals";
 
 type LineState = { title: string; qty: string; unit: string; price: string };
@@ -87,7 +93,7 @@ export function InvoiceForm({ initial, create }: { initial: InvoiceFormInitial; 
       <section className="grid gap-3 sm:grid-cols-2">
         <label><span className="label">Скидка, %</span><input className="input num" inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} /></label>
         <label><span className="label">Язык счёта</span><select className="input" value={language} onChange={(e) => setLanguage(e.target.value as "ru" | "lv" | "en")}><option value="ru">Русский</option><option value="lv">Latviešu</option><option value="en">English</option></select></label>
-        {!create && <label><span className="label">Оплатить до</span><input className="input" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></label>}
+        {!create && <DateTimeField label="Оплатить до" dateOnly value={dayIso(dueDate)} onChange={(v) => setDueDate(isoDay(v))} />}
         <label className={create ? "sm:col-span-2" : ""}><span className="label">Примечание в счёте</span><input className="input" maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} /></label>
       </section>
 

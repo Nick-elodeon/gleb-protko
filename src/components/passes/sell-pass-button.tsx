@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { t as tl } from "@/i18n";
 import { Icon } from "@/components/ui";
 import { Dialog } from "@/components/ui/dialog";
 import { DateTimeField } from "@/components/ui/date-time-field";
@@ -12,7 +13,8 @@ import { parseMoney, fmtMoney } from "@/lib/money";
 export type PassTypeOpt = { key: string; title: string; sessions: number; validDays: number; price: number | null };
 type Found = { id: string; name: string; phone: string | null };
 
-const inDays = (n: number) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Riga" }).format(new Date(Date.now() + n * 86_400_000 + 12 * 3600_000));
+/** Дата через n дней по Риге (календарные дни, без сдвига часами: вечером прибавка в полдня давала лишний день). */
+const inDays = (n: number) => { const [y, m, d] = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Riga" }).format(new Date()).split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 const isoOf = (ymd: string) => rigaLocalToIso(`${ymd}T00:00`);
 
 /** "Продать абонемент": contact is fixed (card) or chosen by search (list page). Payment goes through recordPayment on the server. */
@@ -56,7 +58,7 @@ export function SellPassButton({ types, contact, label = "Продать або�
     if (!who) { setErr("Выберите клиента."); return; }
     const priceC = price.trim() ? parseMoney(price) : 0, paidC = paid.trim() ? parseMoney(paid) : 0;
     if (priceC === null || paidC === null || priceC < 0 || paidC < 0) { setErr("Сумма указана неверно: введите число, например 100 или 99,50."); return; }
-    if (priceC && paidC && paidC > priceC) { setErr(`Принято больше цены абонемента (${fmtMoney(priceC)}). Проверьте сумму в поле «Принято сейчас».`); return; }
+    if (priceC && paidC && paidC > priceC) { setErr(tl("bookings.passes.paidOverPrice", { price: fmtMoney(priceC) })); return; }
     const n = sessions.trim() ? Number(sessions) : null;
     setBusy(true); setErr(null);
     try {

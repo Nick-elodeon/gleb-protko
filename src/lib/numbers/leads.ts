@@ -44,10 +44,21 @@ export function firstSeenSql(biz: Business[]): SQL {
          ${unowned}`;
 }
 
-/** SQL list of ids of the new people of the range (for `where conversations.contact_id in (...)`). */
+/**
+ * SQL list of ids of the new people between two instants (for `where conversations.contact_id in (...)`): first seen in the period
+ * OR sent an advertising form (a deal with source `meta_lead`) in the period, even if the person was in the CRM before. One id once.
+ * «Заявки из форм Meta» on /ads and «Новые заявки» on «Сегодня» read the same people.
+ */
+export function newPeopleIdsBetween(biz: Business[], from: Date, to: Date): SQL {
+  return sql`(select f.id from (${firstSeenSql(biz)}) f where f.at >= ${from.toISOString()}::timestamptz and f.at < ${to.toISOString()}::timestamptz
+    union select d.contact_id from deals d where d.source = 'meta_lead' and d.business in ${biz} and d.contact_id is not null
+      and d.created_at >= ${from.toISOString()}::timestamptz and d.created_at < ${to.toISOString()}::timestamptz)`;
+}
+
+/** SQL list of ids of the new people of the range. */
 export function newPeopleIdsSql(biz: Business[], range: NumRange): SQL {
   const { from, to } = rangeBounds(range);
-  return sql`(select f.id from (${firstSeenSql(biz)}) f where f.at >= ${from.toISOString()}::timestamptz and f.at < ${to.toISOString()}::timestamptz)`;
+  return newPeopleIdsBetween(biz, from, to);
 }
 
 async function newPeople(biz: Business[], range: NumRange): Promise<{ n: number; unanswered: number }> {
@@ -67,7 +78,7 @@ export async function newPeopleList(scope: AdsScope, range: NumRange): Promise<{
     select f.id, f.name, f.at,
       coalesce((select array_agg(distinct v.channel::text) from conversations v where v.contact_id = f.id and v.business in ${scope.biz}), '{}') as channels
     from (${firstSeenSql(scope.biz)}) f
-    where f.at >= ${from.toISOString()}::timestamptz and f.at < ${to.toISOString()}::timestamptz
+    where f.id in ${newPeopleIdsBetween(scope.biz, from, to)}
     order by f.at desc`)) as unknown as { id: string; name: string; at: Date | string; channels: string[] }[];
   return rows.map((r) => ({ id: r.id, name: r.name, at: new Date(r.at), channels: r.channels }));
 }

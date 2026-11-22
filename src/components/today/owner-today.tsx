@@ -83,7 +83,7 @@ export function OwnerToday(p: OwnerTodayProps) {
         {p.agenda.length === 0 ? <p className="text-body text-muted">{t("today.ownerToday.naSegodnyaNetVizitov")}</p> : (
           <ul className="space-y-1">
             {p.agenda.slice(0, 3).map((it, i) => (
-              <li key={i}><Link href={it.href} className="flex min-h-11 items-center gap-2 text-body"><span className="num w-12 shrink-0 font-semibold">{hm(it.at)}</span><BizDot biz={it.biz} /><span className="min-w-0 truncate">{it.title}{it.sub ? ` · ${it.sub}` : ""}</span></Link></li>
+              <li key={i}><Link href={it.href} className="flex min-h-11 items-center gap-2 text-body"><span className="num w-12 shrink-0 font-semibold">{hm(it.at)}</span><BizDot biz={it.biz} /><span className="min-w-0 truncate">{it.title}{it.sub ? ` · ${it.sub}` : ""}{it.unmarked ? <span className="font-semibold text-warn-text"> · {t("today.ownerToday.neOtmecheno")}</span> : null}</span></Link></li>
             ))}
           </ul>
         )}

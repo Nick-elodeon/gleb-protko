@@ -184,7 +184,7 @@ async function main() {
 
   // ---- Polar bookings (past 21 days + today + next days)
   const polarPeople = PEOPLE.filter((p) => p[3].includes("polar")).map((p) => p[0]);
-  const services = ["Ледяная купель + сауна", "Ледяная купель", "Сауна", "Дыхание + купель"];
+  const services = ["Холодная купель + сауна", "Холодная купель", "Сауна", "Дыхание + купель"];
   let bid = 9_000_000;
   for (let day = -21; day <= 2; day++) {
     const count = day === 0 ? 7 : 3 + ((day * 7 + 21) % 4);
@@ -204,7 +204,7 @@ async function main() {
   }
   // regulars who stopped coming (risk list)
   for (const [name, daysAgo] of [["Edgars Zariņš", 34], ["Дмитрий Орлов", 41]] as const) {
-    for (let v = 0; v < 4; v++) await d.insert(schema.bookings).values({ id: String(++bid), startsAt: at(-(daysAgo + v * 6) * D), serviceTitle: "Ледяная купель + сауна", contactId: C(name), status: "attended", amount: "35", source: "demo" });
+    for (let v = 0; v < 4; v++) await d.insert(schema.bookings).values({ id: String(++bid), startsAt: at(-(daysAgo + v * 6) * D), serviceTitle: "Холодная купель + сауна", contactId: C(name), status: "attended", amount: "35", source: "demo" });
   }
   await d.execute(sql`update contacts c set visits = s.n, last_visit_at = s.last, ltv = s.sum
     from (select contact_id, count(*) filter (where status='attended') n, max(starts_at) filter (where status='attended') last, coalesce(sum(amount) filter (where status='attended'),0) sum from bookings group by contact_id) s

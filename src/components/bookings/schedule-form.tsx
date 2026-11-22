@@ -1,4 +1,5 @@
 "use client";
+import { t } from "@/i18n";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui";
@@ -58,7 +59,7 @@ export function ScheduleForm({ initial, canEdit }: { initial: ScheduleData; canE
       <fieldset disabled={fs} className="space-y-6">
         <section className="card p-4 sm:p-5">
           <h2 className="h2">Ресурсы и вместимость</h2>
-          <p className="sub mb-3">Купель, сауна, дыхание: сколько гостей одновременно. При превышении форма записи предупредит, но не запретит.</p>
+          <p className="sub mb-3">Сколько гостей одновременно. Если больше, форма предупредит, но не запретит.</p>
           <div className="space-y-2">
             {resources.map((r, i) => (
               <div key={r.key} className="grid grid-cols-[1fr_88px_40px] items-center gap-2">
@@ -96,7 +97,8 @@ export function ScheduleForm({ initial, canEdit }: { initial: ScheduleData; canE
 
         <section className="card p-4 sm:p-5">
           <h2 className="h2">Услуги</h2>
-          <p className="sub mb-3">Список для формы записи: длительность определяет время окончания, цена подставляется в оплату.</p>
+          <p className="sub mb-3">Длительность задаёт время окончания, цена подставляется в оплату.</p>
+          {services.length > 0 && services.every((s) => toPrice(s.priceText) === null) && <p role="status" className="mb-3 rounded-xl border border-warn/30 bg-warn/[0.06] px-3 py-2 text-sm text-ink-2">{t("bookings.schedule.noPrices")}</p>}
           <div className="space-y-3">
             {services.map((s, i) => (
               <div key={s.key} className="relative grid grid-cols-2 gap-2 rounded-xl border border-line p-3 sm:grid-cols-[1.4fr_1fr_90px_90px_40px] sm:border-0 sm:p-0">

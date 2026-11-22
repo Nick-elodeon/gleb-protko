@@ -57,7 +57,7 @@ export function useBookingActions(b: BookingCardData) {
   }
 
   function attend() {
-    if (b.payMode === "onsite" && b.expectCents > 0 && b.paidCents === 0) { setDlg("attend"); return; }
+    if (b.payMode === "onsite" && b.paidCents === 0) { setDlg("attend"); return; }
     void run({ action: "attend" }, "Отмечено: пришёл");
   }
   function attendPaid(withPayment: boolean) {
@@ -81,7 +81,7 @@ export function useBookingActions(b: BookingCardData) {
         </div>
       </Dialog>
 
-      <Dialog open={dlg === "attend"} onClose={() => setDlg(null)} title="Гость пришёл" description={`${b.name ?? "Клиент"}, ${b.serviceTitle}. Оплата на месте: запишем платёж одним действием.`}
+      <Dialog open={dlg === "attend"} onClose={() => setDlg(null)} title="Гость пришёл" description={`${b.name ?? "Клиент"}, ${b.serviceTitle}. ${b.expectCents > 0 ? "Оплата на месте: запишем платёж одним действием." : t("bookings.card.attendNoPrice")}`}
         footer={<>
           <button type="button" className="btn-ghost" disabled={busy} onClick={() => attendPaid(false)}>Пришёл, без оплаты</button>
           <button type="button" className="btn-primary" disabled={busy} onClick={() => attendPaid(true)}>Пришёл и оплачено</button>
@@ -114,8 +114,10 @@ export function useBookingActions(b: BookingCardData) {
 
 export function BookingCard({ b, policyPrepay, showResource }: { b: BookingCardData; policyPrepay: boolean; showResource?: string }) {
   const { busy, manual, done, run, attend, setDlg, setErr, dialogs } = useBookingActions(b);
+  // Визит уже прошёл, а статус «Записан» остался: подсвечиваем, чтобы его отметили (иначе он искажает «Последние 7 дней» и число визитов клиента).
+  const unmarked = manual && b.status === "booked" && Date.parse(b.endsAt) < Date.now();
   return (
-    <div className={clsx("rounded-xl border p-3 rail rail-polar", b.status === "cancelled" ? "border-dashed border-line bg-white text-muted" : "border-polar/20 bg-polar-soft/50")} data-testid="booking-card">
+    <div className={clsx("rounded-xl border p-3 rail rail-polar", b.status === "cancelled" ? "border-dashed border-line bg-white text-muted" : unmarked ? "border-warn/50 bg-warn/[0.06]" : "border-polar/20 bg-polar-soft/50")} data-testid="booking-card" data-unmarked={unmarked || undefined}>
       <div className="flex items-start gap-2">
         <Link href={`?booking=${encodeURIComponent(b.id)}`} scroll={false} aria-label={`Открыть запись ${hm(b.startsAt)}`} className="num shrink-0 rounded text-body font-bold leading-6 hover:text-primary">{hm(b.startsAt)}<span className="text-xs font-medium text-muted">–{hm(b.endsAt)}</span></Link>
         <div className="min-w-0 flex-1">
@@ -128,7 +130,7 @@ export function BookingCard({ b, policyPrepay, showResource }: { b: BookingCardD
             {b.status === "attended" && <Pill tone="ok">Пришёл</Pill>}
             {b.status === "no_show" && <Pill tone="bad">Не пришёл</Pill>}
             {b.status === "cancelled" && <Pill>Отменена</Pill>}
-            {b.status === "booked" && <Pill tone="neutral">Записан</Pill>}
+            {b.status === "booked" && (unmarked ? <Pill tone="warn">{t("bookings.card.unmarked")}</Pill> : <Pill tone="neutral">Записан</Pill>)}
             {b.isFirstVisit && <Pill tone="neutral">первый раз</Pill>}
             {b.health && b.status !== "cancelled" && <HealthBadgePill badge={b.health} expired={b.healthExpired} needed={b.status === "booked"} />}
             {policyPrepay && b.priorNoShows > 0 && b.status === "booked" && <Pill tone="warn">Предоплата: были неявки ({b.priorNoShows})</Pill>}

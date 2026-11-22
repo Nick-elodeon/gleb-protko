@@ -1,6 +1,6 @@
 import Link from "next/link";
 import clsx from "clsx";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getScope } from "@/lib/scope";
 import { getSession } from "@/lib/auth";
@@ -40,6 +40,9 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
     db().select({ at: sql<Date | null>`max(${schema.bookings.syncedAt})` }).from(schema.bookings).where(sql`${schema.bookings.origin} = 'altegio'`),
     listPasses({ limit: 300 }),
   ]);
+  // Прошедшие записи, которые так и остались «Записан»: их надо отметить («пришёл» или «не пришёл»), иначе цифры недели и визиты клиента неверны.
+  const [stale] = await db().select({ n: sql<number>`count(*)::int`, first: sql<Date | null>`min(${schema.bookings.startsAt})` }).from(schema.bookings)
+    .where(and(eq(schema.bookings.status, "booked"), eq(schema.bookings.origin, "manual"), lt(schema.bookings.endsAt, new Date()), gte(schema.bookings.startsAt, new Date(Date.now() - 30 * 86_400_000))));
   const ending = allPasses.filter((p) => p.status === "ending");
   const altegio = await altegioConfigured();
   const cards: (BookingCardData & { resourceKey: string })[] = await attachHealth(rows.map((r) => ({
@@ -70,6 +73,14 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
         </div>
       )}
 
+      {stale.n > 0 && (
+        <div role="status" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-warn/30 bg-warn/[0.06] p-3 text-sm">
+          <Icon name="alert" className="h-5 w-5 shrink-0 text-warn-text" />
+          <p className="min-w-0 flex-1 text-ink-2"><b className="text-ink">{t("bookings.bookings.staleTitle", { n: stale.n })}</b> {t("bookings.bookings.staleText")}</p>
+          {stale.first && <Link href={`?d=${ymd(stale.first)}`} className="font-semibold text-primary">{t("bookings.bookings.staleOpen")}</Link>}
+        </div>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
         <section className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -78,7 +89,7 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
             <Link href={`?d=${shift(1)}`} className="btn-ghost min-h-[44px] px-3" aria-label={t("bookings.bookings.sleduyuschiyDen")}><Icon name="chevron" className="h-4 w-4" /></Link>
             <DayPicker day={day} />
             {!isToday && <Link href="/bookings" className="btn-ghost min-h-[44px]">{t("common.common.segodnya")}</Link>}
-            <span className="ml-auto text-sm text-muted">{active} {active === 1 ? t("bookings.bookings.zapis") : t("bookings.bookings.zapisey")}</span>
+            <span className="ml-auto text-sm text-muted">{t("bookings.bookings.count", { n: active })}</span>
           </div>
           {cards.length === 0 ? (
             <Empty title={t("bookings.bookings.zapiseyNet")} text={t("bookings.bookings.naEtotDenNikogo")} action={<div className="flex flex-wrap justify-center gap-2"><NewBookingButton formProps={formProps} day={day} label={t("common.common.zapisat")} /><Link href="/campaigns/new?preset=winback" className="btn-ghost">{t("bookings.bookings.napisatDavnimGostyam")}</Link></div>} />
@@ -88,7 +99,7 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
                 const list = cards.filter((c) => (col.key === "__other" ? !known.has(c.resourceKey) : c.resourceKey === col.key));
                 return (
                   <div key={col.key} className="min-w-0">
-                    <div className="mb-2 flex items-baseline justify-between px-1"><h3 className="text-sm font-semibold">{col.name}</h3><span className="text-xs text-muted">{list.filter((c) => c.status !== "cancelled").length}{col.cap ? t("bookings.bookings.mest", { cap: col.cap }) : ""}</span></div>
+                    <div className="mb-2 flex items-baseline justify-between px-1"><h3 className="text-sm font-semibold">{col.name}</h3><span className="text-xs text-muted" title={col.cap ? t("bookings.bookings.mestTip") : undefined}>{list.filter((c) => c.status !== "cancelled").length}{col.cap ? t("bookings.bookings.mest", { cap: col.cap }) : ""}</span></div>
                     <div className="space-y-2.5">
                       {list.length === 0 && <div className="rounded-xl border border-dashed border-line px-3 py-4 text-center text-xs text-muted">{t("bookings.bookings.svobodnoVesDen")}</div>}
                       {list.map((c) => <BookingCard key={c.id} b={c} policyPrepay={cfg.policy.prepayRequired} />)}
@@ -114,11 +125,11 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
             <h2 className="mb-1 text-lg font-semibold">{t("bookings.bookings.zagruzkaNaNedelyu")}</h2>
             <p className="mb-3 text-xs text-muted">{t("bookings.bookings.zapisiKVmestimostiNa")}</p>
             <div className="card p-4">
-              <div className="flex items-baseline justify-between"><span className="num text-2xl font-bold">{load.pct}%</span><span className="num text-xs text-muted">{t("bookings.bookings.izCh", { booked: load.booked, capacity: load.capacity })}</span></div>
+              <div className="flex items-baseline justify-between"><span className="num text-2xl font-bold">{load.pct}%</span><span className="num text-xs text-muted">{t("bookings.bookings.izCh", { booked: String(load.booked).replace(".", ","), capacity: String(load.capacity).replace(".", ",") })}</span></div>
               <div className="mt-2 grid grid-cols-7 gap-1" aria-label={t("bookings.bookings.zagruzkaPoDnyam")}>
                 {load.perDay.map((d) => {
                   const p = d.capacity ? Math.min(100, Math.round((d.booked / d.capacity) * 100)) : 0;
-                  return (<Link key={d.day} href={`?d=${d.day}`} className="text-center" title={t("bookings.bookings.izCh2", { day: d.day.split("-").reverse().join("."), booked: d.booked, capacity: d.capacity })}>
+                  return (<Link key={d.day} href={`?d=${d.day}`} className="text-center" title={t("bookings.bookings.izCh2", { day: d.day.split("-").reverse().join("."), booked: String(d.booked).replace(".", ","), capacity: String(d.capacity).replace(".", ",") })}>
                     <div className="flex h-12 items-end rounded bg-stone-2"><div className="w-full rounded bg-polar" style={{ height: `${Math.max(p, d.booked ? 8 : 0)}%` }} /></div>
                     <div className="mt-1 text-micro text-muted">{fmt(new Date(`${d.day}T12:00:00Z`), "EEEEEE")}</div></Link>);
                 })}

@@ -168,7 +168,7 @@ export function BookingForm({ services, resources, hoursConfirmed, initial, onDo
                   <button type="button" className="ml-2 font-semibold text-primary" onClick={() => { setContact(dupe); setMode("find"); }}>Выбрать</button>
                 </div>
               )}
-              <button type="button" className="text-sm font-semibold text-primary" onClick={() => { setMode("find"); setDupe(null); }}>← Искать среди существующих</button>
+              <button type="button" className="text-sm font-semibold text-primary" onClick={() => { setMode("find"); setDupe(null); }}>← Выбрать из списка</button>
             </div>
           )}
         </section>
@@ -190,7 +190,7 @@ export function BookingForm({ services, resources, hoursConfirmed, initial, onDo
             <DateTimeField label="Начало" required value={startsAt} onChange={setStartsAt} />
             <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Быстрое время">
               <button type="button" className="min-h-[44px] rounded-full border border-line px-3.5 text-sm font-semibold text-muted hover:bg-stone" onClick={() => { const t = new Date(Math.ceil((Date.now() + 3600_000) / 300_000) * 300_000); setStartsAt(t.toISOString()); }}>Через час</button>
-              <button type="button" className="min-h-[44px] rounded-full border border-line px-3.5 text-sm font-semibold text-muted hover:bg-stone" onClick={() => { const base = startsAt ? new Date(startsAt).getTime() : Date.now() + 3600_000; setStartsAt(new Date(base + 86400_000).toISOString()); }}>Завтра в то же время</button>
+              {startsAt && <button type="button" className="min-h-[44px] rounded-full border border-line px-3.5 text-sm font-semibold text-muted hover:bg-stone" onClick={() => { setStartsAt(new Date(new Date(startsAt).getTime() + 86400_000).toISOString()); }}>Завтра в то же время</button>}
             </div>
           </div>
           <div>
@@ -217,7 +217,7 @@ export function BookingForm({ services, resources, hoursConfirmed, initial, onDo
           {payMode === "pass" && (
             <div className="mt-3">
               {!contact ? <p className="text-sm text-muted">Сначала выберите существующего клиента: абонемент привязан к нему.</p>
-                : usable.length === 0 ? <p className="text-sm text-bad-text">У клиента нет действующих абонементов. Продайте абонемент в карточке клиента или на странице «Абонементы».</p>
+                : usable.length === 0 ? <p className="text-sm text-bad-text">Нет действующих абонементов. Продайте его в карточке клиента.</p>
                 : (<><label className="label" htmlFor="f-pass">Абонемент</label>
                   <select id="f-pass" className="input" value={passId} onChange={(e) => setPassId(e.target.value)}>
                     {usable.map((p) => <option key={p.id} value={p.id}>{p.title}: {p.remaining === null ? "безлимит" : `осталось ${p.remaining}`}{p.validUntil ? `, до ${p.validUntil.split("-").reverse().join(".")}` : ""}</option>)}

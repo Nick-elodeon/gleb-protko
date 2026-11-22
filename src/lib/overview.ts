@@ -6,7 +6,7 @@ import { TZ, ymd } from "./time";
 import { ORDER_STAGE_LABEL } from "./crm/constants";
 import { toCents } from "./money";
 import { dayAdd, systemTotals } from "./ads/repo";
-import { firstSeenSql } from "./numbers/leads";
+import { newPeopleIdsBetween } from "./numbers/leads";
 import { owed } from "./numbers/debt";
 
 const n = sql<number>`count(*)::int`;
@@ -18,7 +18,9 @@ export function dayBounds(d = new Date()) {
   return { from, to };
 }
 
-export type AgendaItem = { at: Date; biz: Business; title: string; sub: string; href: string; kind: "visit" | "measure" | "pickup" | "delivery" | "task" };
+export type AgendaItem = { at: Date; biz: Business; title: string; sub: string; href: string; kind: "visit" | "measure" | "pickup" | "delivery" | "task";
+  /** Визит Polar уже начался, а статус так и остался «Записан»: нужно отметить «пришёл / не пришёл». */
+  unmarked?: boolean };
 
 /** Today's schedule across both businesses: Polar visits, HomeStory visits, tasks due. */
 export async function agenda(biz: Business[], day = new Date()): Promise<AgendaItem[]> {
@@ -32,6 +34,7 @@ export async function agenda(biz: Business[], day = new Date()): Promise<AgendaI
     for (const r of rows) items.push({
       at: r.b.startsAt, biz: "polar", kind: "visit", title: r.name ?? "Клиент Altegio",
       sub: `${r.b.serviceTitle}${r.b.isFirstVisit ? ", первый визит" : ""}`, href: r.cid ? `/crm/contacts/${r.cid}` : "/bookings",
+      unmarked: r.b.status === "booked" && r.b.startsAt < new Date(),
     });
   }
   if (biz.includes("homestory")) {
@@ -53,7 +56,7 @@ export async function agenda(biz: Business[], day = new Date()): Promise<AgendaI
 }
 
 async function newPeopleCount(biz: Business[], from: Date, to: Date): Promise<{ n: number }[]> {
-  const rows = (await db().execute(sql`select count(*)::int as n from (${firstSeenSql(biz)}) f where f.at >= ${from.toISOString()}::timestamptz and f.at < ${to.toISOString()}::timestamptz`)) as unknown as { n: number }[];
+  const rows = (await db().execute(sql`select count(*)::int as n from ${newPeopleIdsBetween(biz, from, to)} ids(id)`)) as unknown as { n: number }[];
   return [{ n: rows[0]?.n ?? 0 }];
 }
 

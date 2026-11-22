@@ -317,7 +317,7 @@ async function load(period: Period, mode: Mode, business: BizFilter, now: Date):
   const invRows = await db().select({
     i: inv, party: c.name, ordKind: o.kind, issueDay: sql<string>`${inv.issueDate}::text`,
   }).from(inv).leftJoin(c, eq(c.id, inv.contactId)).leftJoin(o, eq(o.id, inv.orderId))
-    .where(and(bizI, sql`${inv.status} <> 'draft'`, sql`${inv.issueDate} >= ${period.from}::date`, sql`${inv.issueDate} < ${period.to}::date`));
+    .where(and(bizI, sql`${inv.status} in ('issued','partial','paid','void')`, sql`${inv.issueDate} >= ${period.from}::date`, sql`${inv.issueDate} < ${period.to}::date`));
   const invoices: RawInvoice[] = invRows.map((r) => ({
     id: r.i.id, kind: r.i.kind, number: r.i.number, issueDay: r.issueDay, business: r.i.business, party: r.party || r.i.buyer.name, netCents: r.i.netCents, vatCents: r.i.vatCents,
     totalCents: r.i.totalCents, vat: r.i.vat, orderKind: r.ordKind ?? null, status: r.i.status,
@@ -339,7 +339,7 @@ async function load(period: Period, mode: Mode, business: BizFilter, now: Date):
     credits: sql<string>`coalesce((select sum(cr.total_cents) from invoices cr where cr.reverses_id = ${inv.id} and cr.kind = 'credit' and cr.issue_date < ${period.to}::date), 0)`,
     paid: sql<string>`coalesce((select sum(round(pp.amount * 100)) from payments pp where pp.invoice_id = ${inv.id} and ${day(sql`pp.paid_at`)} < ${period.to}::date and (pp.voided_at is null or ${day(sql`pp.voided_at`)} >= ${period.to}::date)), 0)`,
   }).from(inv).leftJoin(c, eq(c.id, inv.contactId))
-    .where(and(bizI, eq(inv.kind, "invoice"), sql`${inv.status} <> 'draft'`, sql`${inv.issueDate} < ${period.to}::date`));
+    .where(and(bizI, eq(inv.kind, "invoice"), sql`${inv.status} in ('issued','partial','paid')`, sql`${inv.issueDate} < ${period.to}::date`));
   const open: RawOpenInvoice[] = openRows.map((r) => ({
     id: r.i.id, number: r.i.number, business: r.i.business, party: r.party || r.i.buyer.name, issueDay: r.issueDay, dueDate: r.i.dueDate, totalCents: r.i.totalCents,
     creditsCents: Number(r.credits), paidCents: Number(r.paid),

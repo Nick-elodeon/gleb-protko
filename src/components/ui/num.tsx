@@ -31,13 +31,16 @@ export function numCaption(n: Pick<NumModel, "period" | "source">): string {
   return n.source ? `${n.period} · ${n.source}` : n.period;
 }
 
+/** Сумма не рвётся по строкам: «100 100 €» держим неразрывными пробелами (между тысячными и перед «€»). */
+const keepTogether = (v: string): string => String(v).replace(/(\d) (?=\d)/g, "$1\u00a0").replace(/ (?=€)/g, "\u00a0");
+
 /** Длинное значение («990,67 € → 1 pieteikums») — на ступень меньше, чтобы слово не рвалось в узкой плитке. */
 export function Num({ n, size = "body", className }: { n: NumModel; size?: "display" | "body"; className?: string }) {
   if (!n.period?.trim()) return null; // число без периода не показываем (правило единого словаря)
   return (
     <span className={clsx("inline-flex min-w-0 flex-col", className)}>
       {n.label && <span className="text-small text-muted">{n.label}{n.tipId && <InfoTip id={n.tipId} />}</span>}
-      <span className={clsx("num min-w-0 break-words text-ink", size === "display" ? (String(n.value).length > 10 ? "text-title" : "text-display") : "text-body font-semibold")}>{n.value}</span>
+      <span className={clsx("num min-w-0 break-words text-ink", size === "display" ? (String(n.value).length > 10 || /\p{L}{3,}/u.test(String(n.value)) ? "text-title" : "text-display") : "text-body font-semibold")}>{keepTogether(n.value)}</span>
       {n.note && <span className="text-small font-semibold text-bad-text">{n.note}</span>}
       {n.hint && <span className="text-small text-muted" data-num-hint>{n.hint}</span>}
       {n.link && <a className="text-small font-semibold text-primary" href={n.link.href}>{n.link.label}</a>}

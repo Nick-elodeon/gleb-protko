@@ -17,6 +17,8 @@ export type AltegioPanelProps = {
   last: { status: string; step: string; startedAt: string; finishedAt: string | null; counts: Record<string, number>; errors: string[] } | null;
   lastNightly: { status: string; finishedAt: string | null } | null;
   defaultCompanyId: string;
+  /** Who sends the automatic messages to Polar clients. */
+  messagesBy: "altegio" | "panel";
 };
 
 const URL_API = "/api/integrations/altegio";
@@ -71,6 +73,23 @@ export function AltegioPanel(p: AltegioPanelProps) {
             {live && <button className="btn-ghost min-h-[44px]" disabled={pending} onClick={() => run({ action: "disconnect" }, t("altegio.panel.disconnected"), true)}>{t("altegio.panel.disconnect")}</button>}
           </div>
         )}
+      </section>
+
+      <section className="card space-y-3 p-4" aria-labelledby="alt-m" data-testid="altegio-messages">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 id="alt-m" className="text-lg font-semibold">{t("altegio.messages.title")}</h2>
+          <InfoTip text={t("altegio.messages.tip")} />
+        </div>
+        <fieldset className="space-y-2" disabled={pending}>
+          {(["altegio", "panel"] as const).map((v) => (
+            <label key={v} className="flex min-h-[44px] items-start gap-2 text-sm">
+              <input type="radio" name="alt-messages" className="mt-1" checked={p.messagesBy === v} onChange={() => run({ action: "messages", by: v }, t("altegio.messages.saved"), false)} />
+              <span><span className="font-semibold">{v === "altegio" ? t("altegio.messages.altegio") : t("altegio.messages.panel")}</span>
+                <span className="block text-muted">{v === "altegio" ? t("altegio.messages.altegioText") : t("altegio.messages.panelText")}</span></span>
+            </label>
+          ))}
+        </fieldset>
+        {p.messagesBy === "altegio" && !(live || p.envFallback) && <p className="text-xs text-muted">{t("altegio.messages.offline")}</p>}
       </section>
 
       <section className="card space-y-3 p-4" aria-labelledby="alt-p" data-testid="altegio-progress">

@@ -78,6 +78,8 @@ export type SettingsMap = {
   "polar.noShowPolicy": { createTask: boolean; prepayRequired: boolean };
   /** Altegio stays connected in parallel; manual bookings carry origin = 'manual'. */
   "polar.altegioParallel": boolean;
+  /** 0029: who sends the automatic messages to Polar clients (reminders, confirmations, reviews, win-back): `altegio` while it is connected, `panel` from the move day. */
+  "polar.clientMessagesBy": "altegio" | "panel";
   /** Local-time window in which messages/tasks are due (Riga). */
   sendingWindow: { fromHour: number; toHour: number };
   rules: Record<RuleKey, RuleCfg>;
@@ -169,6 +171,7 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
   ],
   "polar.noShowPolicy": { createTask: true, prepayRequired: false },
   "polar.altegioParallel": true,
+  "polar.clientMessagesBy": "altegio",
   sendingWindow: { fromHour: 9, toHour: 20 },
   "content.pillars": [],
   "content.trend_sources": {},

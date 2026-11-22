@@ -119,6 +119,9 @@ async function runRuleForEvent(rule: RuleDef, ev: EventRow, now: Date): Promise<
   if (!cfg.engine || (!cfg.enabled && !rule.runsWhenDisabled?.includes(ev.name))) return; // legacy owns it / switched off
   if (isStale(rule, ev, now)) return;
   const entity = ev.entityType && ev.entityId ? { type: ev.entityType, id: ev.entityId } : null;
+  // 0029: while Altegio sends the messages to Polar clients, the panel stays silent about its records and clients (no run: after the switch to
+  // «панель» the next sweep / event is handled as usual)
+  if (await altegioOwns(rule.key, { entity, contactId: (ev.payload as { contactId?: string } | null)?.contactId ?? null })) return;
   const id = await claimRun({
     rule, idempotencyKey: rule.idempotencyKey ? rule.idempotencyKey(ev) : `${rule.key}:event:${ev.id}`, triggerKind: "event",
     eventId: ev.id, entity, correlationId: ev.correlationId,
@@ -183,6 +186,13 @@ export async function dispatchBatch(limit = 20, now = new Date()): Promise<{ tak
   });
 }
 
+/** 0029: a client message rule of Polar whose subject belongs to Altegio while Altegio sends the messages. */
+async function altegioOwns(ruleKey: string, s: { entity: { type: string; id: string } | null; contactId: string | null }): Promise<boolean> {
+  const m = await import("../altegio/messages");
+  if (!m.ALTEGIO_OWNED_RULES.has(ruleKey)) return false;
+  return m.altegioOwnsMessage(s);
+}
+
 /** Run a rule-level sweep (rules with `sweep` + `runHit`): each hit → one run keyed by the hit key. */
 async function runRuleSweep(rule: RuleDef, now: Date): Promise<number> {
   if (!rule.sweep || !rule.runHit) return 0;
@@ -191,6 +201,7 @@ async function runRuleSweep(rule: RuleDef, now: Date): Promise<number> {
   const ctx: SweepContext = { rule, cfg, now };
   let n = 0;
   for (const hit of await rule.sweep(ctx)) {
+    if (await altegioOwns(rule.key, { entity: hit.entity ?? null, contactId: hit.contactId ?? null })) continue;
     const id = await claimRun({ rule, idempotencyKey: `${rule.key}:${hit.key}`, triggerKind: "sweep", entity: hit.entity, contactId: hit.contactId }, cfg.level);
     if (!id) continue;
     try {

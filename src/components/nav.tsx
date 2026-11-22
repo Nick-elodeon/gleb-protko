@@ -86,7 +86,8 @@ export function ScopeMenu({ scope }: { scope: Scope }) {
       <button ref={btn} type="button" aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}
         className="flex h-10 items-center gap-1.5 rounded-[10px] border border-line bg-white px-2.5 text-small font-semibold text-ink">
         {cur ? <BizDot biz={cur} /> : <span className="flex gap-0.5"><BizDot biz="polar" /><BizDot biz="homestory" /></span>}
-        <span>{SCOPE_LABEL[scope]}</span>
+        {/* На телефоне «HomeStory» переносится на две строки: иначе шапка шире экрана и «Стоп всё» уезжает за край. */}
+        <span className="max-sm:max-w-[44px] max-sm:text-micro max-sm:leading-tight">{scope === "homestory" ? <>Home<wbr />Story</> : SCOPE_LABEL[scope]}</span>
         <Icon name="chevron" className={clsx("h-3.5 w-3.5 text-muted transition-transform", open ? "-rotate-90" : "rotate-90")} />
       </button>
       {open && (

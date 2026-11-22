@@ -6,7 +6,7 @@ import { isPublicMediaKey } from "@/lib/files/keys";
  * Keys are random UUIDs, so URLs are unguessable — Instagram must be able to fetch them without auth to publish.
  * Private attachments (`att/…`) are never served here (404): they go through /api/attachments/[id] with a session.
  */
-const TYPES: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", mp4: "video/mp4", mov: "video/quicktime", ogg: "audio/ogg", mp3: "audio/mpeg", webm: "video/webm" };
+const TYPES: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", mp4: "video/mp4", mov: "video/quicktime", ogg: "audio/ogg", mp3: "audio/mpeg", webm: "video/webm" };
 
 export async function GET(_req: Request, { params }: { params: Promise<{ key: string[] }> }) {
   const { key } = await params;

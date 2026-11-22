@@ -18,7 +18,7 @@ export const POST = route(async (req: Request) => {
   const ext = TYPES[f.type];
   if (!ext) throw new HttpError(422, t("content.logo.logotipDolzhenBytKartinkoy"));
   if (f.size > MAX) throw new HttpError(422, t("content.logo.faylBolsheMbSozhmite"));
-  const key = newKey("brand", ext);
+  const key = newKey("img", ext); // img/… — публичный ключ: /api/files отдаёт только img|vid|aud|out
   await putObject(key, Buffer.from(await f.arrayBuffer()), f.type);
   const [row] = await db().insert(schema.assets).values({
     kind: "image", storageKey: key, mime: f.type, bytes: f.size, source: "web", originalName: f.name.slice(0, 200), dataClass: "C1", visibility: "public", createdBy: s.userId,

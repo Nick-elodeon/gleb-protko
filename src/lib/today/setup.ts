@@ -44,7 +44,8 @@ export function setupRows(f: {
   ];
 }
 
-export const setupDone = (rows: SetupRow[]) => rows.filter((r) => r.status === "done").length;
+/** Сколько подключено: «частично» (только чтение, данные отчётом) тоже подключено — у строки остаётся своя пометка, что можно улучшить. */
+export const setupDone = (rows: SetupRow[]) => rows.filter((r) => r.status !== "todo").length;
 
 export async function loadSetup(s: Session, now = new Date()): Promise<SetupRow[]> {
   // Один источник статуса подключений: `lib/integrations/status` (его же читают «Настройки» и «Подключения»).

@@ -77,7 +77,7 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
         <div role="status" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-warn/30 bg-warn/[0.06] p-3 text-sm">
           <Icon name="alert" className="h-5 w-5 shrink-0 text-warn-text" />
           <p className="min-w-0 flex-1 text-ink-2"><b className="text-ink">{t("bookings.bookings.staleTitle", { n: stale.n })}</b> {t("bookings.bookings.staleText")}</p>
-          {stale.first && <Link href={`?d=${ymd(stale.first)}`} className="font-semibold text-primary">{t("bookings.bookings.staleOpen")}</Link>}
+          {stale.first && <Link href={`?d=${ymd(new Date(stale.first))}`} className="font-semibold text-primary">{t("bookings.bookings.staleOpen")}</Link>}
         </div>
       )}
 

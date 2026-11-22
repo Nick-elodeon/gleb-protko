@@ -95,7 +95,7 @@ export function SellPassButton({ types, contact, label = "Продать або�
             <div><label className="label" htmlFor="sp-paid">Принято сейчас, €</label><input id="sp-paid" className="input num" inputMode="decimal" value={paid} onFocus={(e) => e.target.select()} onChange={(e) => setPaid(e.target.value)} placeholder="0 — оплатит позже" /></div>
             <div><label className="label" htmlFor="sp-m">Способ оплаты</label><select id="sp-m" className="input" value={method} onChange={(e) => setMethod(e.target.value as typeof method)}><option value="cash">Наличные</option><option value="card">Карта</option><option value="transfer">Перевод</option></select></div>
           </div>
-          {err && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm font-semibold text-bad">{err}</p>}
+          {err && <p ref={(el) => el?.scrollIntoView({ block: "nearest" })} role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm font-semibold text-bad">{err}</p>}
         </form>
       </Dialog>
     </>

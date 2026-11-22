@@ -23,8 +23,8 @@ const metaApp = () => ({ id: env().META_APP_ID, secret: env().META_APP_SECRET })
 export function oauthStatus(): Record<OAuthKind, { configured: boolean; reason: string | null }> {
   const m = metaApp(), t = threadsApp();
   return {
-    meta: m.id && m.secret ? { configured: true, reason: null } : { configured: false, reason: "Нужно создать приложение Meta и внести META_APP_ID и META_APP_SECRET в .env сервера." },
-    threads: t.id && t.secret ? { configured: true, reason: null } : { configured: false, reason: "Нужно приложение Threads: THREADS_APP_ID и THREADS_APP_SECRET в .env сервера." },
+    meta: m.id && m.secret ? { configured: true, reason: null } : { configured: false, reason: "Публикацию в Instagram и Facebook ещё не включили на сервере. Это настраивает исполнитель — нажмите «Передать исполнителю»." },
+    threads: t.id && t.secret ? { configured: true, reason: null } : { configured: false, reason: "Публикацию в Threads ещё не включили на сервере. Это настраивает исполнитель — нажмите «Передать исполнителю»." },
   };
 }
 export const redirectUri = () => `${env().APP_URL.replace(/\/$/, "")}/api/integrations/meta/callback`;

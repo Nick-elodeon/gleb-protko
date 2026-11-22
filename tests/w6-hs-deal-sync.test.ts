@@ -135,6 +135,16 @@ describe("сделка следует за заказом (база)", () => {
     expect(acts.some((a) => a.text.includes(`по заказу №${o.number}`))).toBe(true);
   });
 
+  it("одна лента: история сделки (этапы по заказу) видна в «Активности» сделки", async () => {
+    const [d] = await D().select().from(S().deals).where(eq(S().deals.title, "Шторы"));
+    const owner = { userId: "00000000-0000-4000-8000-0000000000aa", role: "owner", name: "Глеб", job: "owner", businesses: ["homestory", "polar"], flags: { finance: true, health: false, export: false, approve: true }, approveLimitCents: null, features: {} } as never;
+    const feed = await import("@/lib/activity/feed");
+    const page = await feed.activityFeed(owner, { type: "deal", id: d.id });
+    const notes = page.items.filter((i) => i.kind === "change" && i.action === "note").map((i) => (i as { summary: string }).summary);
+    expect(notes.some((t) => t.includes("Замер выполнен") && t.includes("по заказу"))).toBe(true);
+    expect(page.has.changes).toBe(true);
+  });
+
   it("назад не двигает; отмена заказа сделку не трогает", async () => {
     const [c] = await D().insert(S().contacts).values({ name: "Клиент Назад", businesses: ["homestory"] }).returning();
     const deal = await svc.createDeal({ business: "homestory", contactId: c.id, title: "Шторы 2", stage: "hs_sewing:quote" });

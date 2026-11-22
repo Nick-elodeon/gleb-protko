@@ -77,7 +77,7 @@ export async function activityFeed(session: Session, e: EntityKey, opts: FeedOpt
         .where(and(eq(V.contactId, contactId), lt_(M.createdAt))).orderBy(desc(M.createdAt)).limit(limit + 1)
       : [],
     want("changes") && histWhere
-      ? db().select().from(H).where(and(histWhere, seeMoney ? undefined : notInArray(H.kind, ["payment", "quote"]), before ? lt(H.createdAt, before) : undefined))
+      ? db().select().from(H).where(and(histWhere, seeMoney ? undefined : and(notInArray(H.kind, ["payment", "quote"]), sql`${H.text} not like '%€%'`), before ? lt(H.createdAt, before) : undefined))
         .orderBy(desc(H.createdAt)).limit(limit + 1)
       : [],
   ]);

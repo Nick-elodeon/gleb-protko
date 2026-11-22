@@ -197,6 +197,13 @@
       "when": 1795300000000,
       "tag": "0027_tg_pin",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1795400000000,
+      "tag": "0029_altegio",
+      "breakpoints": true
     }
   ]
 }

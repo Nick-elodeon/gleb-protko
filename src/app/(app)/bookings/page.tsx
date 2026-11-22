@@ -5,7 +5,7 @@ import { db, schema } from "@/lib/db";
 import { getScope } from "@/lib/scope";
 import { getSession } from "@/lib/auth";
 import { seesTotals } from "@/lib/auth/can";
-import { integrationStatus } from "@/lib/env";
+import { altegioConfigured } from "@/lib/altegio/creds";
 import { ymd, ago, dm, addRigaDays } from "@/lib/time";
 import { fmt } from "@/lib/format";
 import { PageHeader, Money, Icon, Empty } from "@/components/ui";
@@ -41,7 +41,7 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
     listPasses({ limit: 300 }),
   ]);
   const ending = allPasses.filter((p) => p.status === "ending");
-  const altegio = integrationStatus().altegio;
+  const altegio = await altegioConfigured();
   const cards: (BookingCardData & { resourceKey: string })[] = await attachHealth(rows.map((r) => ({
     id: r.id, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), status: r.status, origin: r.origin, serviceTitle: r.serviceTitle, resourceKey: r.resourceKey,
     guests: r.guests, isFirstVisit: r.isFirstVisit, contactId: r.contactId, name: r.name, phone: r.phone, payMode: r.payMode, note: r.note, passLeft: r.passLeft,

@@ -8,9 +8,13 @@ import { hashPersonal } from "./crypto";
 import { redactError } from "./integrations/redact";
 import { activeCredential } from "./integrations/credentials";
 import * as ig from "./instagram";
+import { getSetting } from "./settings";
+import { altegioCall, setAltegioFetch } from "./altegio/client";
+import { altegioCreds } from "./altegio/creds";
 
 let fetchImpl: typeof fetch = (...a) => fetch(...a);
-export function setSyncFetch(f: typeof fetch) { fetchImpl = f; }
+/** Tests: one fake fetch for Meta and Altegio (Altegio goes through `altegio/client`). */
+export function setSyncFetch(f: typeof fetch) { fetchImpl = f; setAltegioFetch(f as never); }
 
 const day = (d: Date) => formatInTimeZone(d, env().TZ_BUSINESS, "yyyy-MM-dd");
 
@@ -126,7 +130,8 @@ export async function syncMetaAds(days = 30) {
 
 type AltegioRecord = {
   id: number; datetime: string; create_date?: string; deleted?: boolean; attendance?: number; visit_attendance?: number;
-  services?: { title: string; cost?: number; cost_to_pay?: number }[]; staff?: { name?: string };
+  services?: { id?: number; title: string; cost?: number; cost_to_pay?: number; amount?: number; discount?: number }[]; staff?: { name?: string };
+  visit_id?: number; resource_instance_ids?: number[]; seance_length?: number; length?: number;
   client?: { id?: number; name?: string; phone?: string; email?: string; visits?: number; success_visits_count?: number } | null;
   paid_full?: number; source?: string; comment?: string;
   // M6-2 (`08` §3.4): kept in `bookings.raw` for attribution (from_url may carry the page) and ordering of webhooks
@@ -139,9 +144,21 @@ export type { AltegioRecord };
  * webhook. Webhooks may arrive out of order and a retry may carry newer data: a record whose `last_change_date` is OLDER than the stored
  * one is ignored (returns false). Only Altegio-owned columns are written.
  */
-export async function upsertAltegioRecord(r: AltegioRecord): Promise<boolean> {
+export type UpsertRecordOpts = {
+  /** The historic import (0029): the row is marked `raw.historic` (sticky) — the conversion scan and the lead linking skip it. */
+  historic?: boolean;
+  /** Schedule resource keys that exist (`polar.resources`); a record's `resource_instance_ids` maps to `alt_<id>` only when it is here. */
+  resourceKeys?: Set<string>;
+  /** The import recomputes contact stats in batches. */
+  skipStats?: boolean;
+};
+
+export async function upsertAltegioRecord(r: AltegioRecord, opts: UpsertRecordOpts = {}): Promise<boolean> {
   const id = String(r.id);
   const [cur] = await db().select({ raw: schema.bookings.raw }).from(schema.bookings).where(eq(schema.bookings.id, id));
+  const historic = opts.historic === true || cur?.raw?.historic === true;
+  const resourceKeys = opts.resourceKeys ?? new Set((await getSetting("polar.resources")).map((x) => x.key));
+  const resourceKey = (r.resource_instance_ids ?? []).map((x) => `alt_${x}`).find((k) => resourceKeys.has(k)) ?? null;
   const incoming = r.last_change_date ? Date.parse(r.last_change_date) : NaN;
   const stored = typeof cur?.raw?.last_change_date === "string" ? Date.parse(cur.raw.last_change_date as string) : NaN;
   if (Number.isFinite(incoming) && Number.isFinite(stored) && incoming < stored) return false;
@@ -158,8 +175,14 @@ export async function upsertAltegioRecord(r: AltegioRecord): Promise<boolean> {
       // `from_url` except the source keys (an e-mail or a phone in a URL is personal data)
       id: r.id, attendance: r.attendance, source: r.source, from_url: sourceUrlOnly(r.from_url), paid_full: r.paid_full ?? null,
       prepaid: r.prepaid ?? null, create_date: r.create_date ?? null, last_change_date: r.last_change_date ?? null, deleted: r.deleted ?? false,
+      visit_attendance: r.visit_attendance ?? null, visit_id: r.visit_id ?? null, resource_instance_ids: r.resource_instance_ids ?? [], seance_length: r.seance_length ?? r.length ?? null,
+      ...(historic ? { historic: true } : {}),
     } as Record<string, unknown>,
     syncedAt: new Date(),
+    // 0029: the lines of the visit, the visit id and the comment (C3 for the AI: a separate column, never in `raw`)
+    altegioServices: (r.services ?? []).map((x) => ({ id: x.id ?? null, title: x.title ?? "", cost: Number(x.cost_to_pay ?? x.cost ?? 0), amount: Number(x.amount ?? 1), discount: Number(x.discount ?? 0) })),
+    altegioVisitId: r.visit_id ? String(r.visit_id) : null,
+    altegioComment: typeof r.comment === "string" && r.comment.trim() ? r.comment.slice(0, 4000) : null,
   };
   // CRM link: the client becomes (or matches) a contact; raw phone lives only in the CRM contact.
   let contactId: string | null = null;
@@ -169,10 +192,10 @@ export async function upsertAltegioRecord(r: AltegioRecord): Promise<boolean> {
     if (!c.altegioClientId && r.client.id) await db().update(schema.contacts).set({ altegioClientId: String(r.client.id) }).where(eq(schema.contacts.id, c.id));
   }
   const full = { ...row, contactId };
-  // Only Altegio-owned columns are overwritten; manual-booking fields (endsAt, guests, resourceKey, serviceKey,
-  // passId, origin, createdBy) are never in `set`, and rows with origin != 'altegio' are not updated at all.
-  await db().insert(schema.bookings).values(full).onConflictDoUpdate({ target: schema.bookings.id, set: full, setWhere: eq(schema.bookings.origin, "altegio") });
-  if (contactId) await refreshVisitStats(contactId);
+  // Only Altegio-owned columns are overwritten; manual-booking fields (endsAt, guests, serviceKey, passId, origin, createdBy) are never in
+  // `set`, and rows with origin != 'altegio' are not updated at all. `resourceKey` is written only when Altegio names a known resource.
+  await db().insert(schema.bookings).values({ ...full, resourceKey }).onConflictDoUpdate({ target: schema.bookings.id, set: resourceKey ? { ...full, resourceKey } : full, setWhere: eq(schema.bookings.origin, "altegio") });
+  if (contactId && !opts.skipStats) await refreshVisitStats(contactId);
   return true;
 }
 
@@ -204,20 +227,24 @@ export async function refreshVisitStats(contactId: string) {
   await recomputeContactStats(contactId);
 }
 
+/**
+ * Records of Altegio for a window (every 30 minutes; the weekly 90-day reconcile). Keys from `altegioCreds()` (the connection in
+ * «Подключения», the environment as the fallback); requests go through the shared limit queue of `altegio/client`.
+ */
 export async function syncAltegio(daysBack = 30, daysForward = 14) {
-  const e = env();
-  if (!e.ALTEGIO_PARTNER_TOKEN || !e.ALTEGIO_COMPANY_ID) return { skipped: "altegio not configured" };
-  const auth = `Bearer ${e.ALTEGIO_PARTNER_TOKEN}${e.ALTEGIO_USER_TOKEN ? `, User ${e.ALTEGIO_USER_TOKEN}` : ""}`;
+  const c = await altegioCreds();
+  if (!c) return { skipped: "altegio not configured" };
   const start = day(new Date(Date.now() - daysBack * 86_400_000));
   const end = day(new Date(Date.now() + daysForward * 86_400_000));
   let page = 1, n = 0;
   for (;;) {
-    const url = `${e.ALTEGIO_BASE_URL.replace(/\/$/, "")}/records/${e.ALTEGIO_COMPANY_ID}?` +
-      new URLSearchParams({ start_date: start, end_date: end, page: String(page), count: "200", include_finance_transactions: "0" });
-    const res = await fetchImpl(url, { headers: { Authorization: auth, Accept: "application/vnd.api.v2+json", "Content-Type": "application/json" } });
-    const body = (await res.json()) as { success?: boolean; data?: AltegioRecord[]; meta?: { message?: string } };
-    if (!res.ok || body.success === false) throw new Error(`Altegio: ${body.meta?.message ?? res.status}`);
-    const rows = body.data ?? [];
+    let rows: AltegioRecord[];
+    try {
+      const body = await altegioCall<AltegioRecord[]>(c, "GET", `/records/${encodeURIComponent(c.companyId)}`, { query: { start_date: start, end_date: end, page, count: 200, include_finance_transactions: 0 } });
+      rows = body.data ?? [];
+    } catch (err) {
+      throw redactError(err, [c.partnerToken, c.userToken], "Altegio: ");
+    }
     for (const r of rows) {
       if (await upsertAltegioRecord(r)) n++;
     }

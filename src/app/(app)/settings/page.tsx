@@ -16,6 +16,7 @@ import { loadFeatureFlags } from "@/lib/auth/flags";
 import { instagramPath, type InstagramPath } from "@/lib/content/publish/connections";
 import { handleOf } from "@/lib/content/publish/deliveries";
 import { isExecutor } from "@/lib/crm/executor";
+import { altegioConfigured } from "@/lib/altegio/creds";
 import { BrandForm, InstagramForm, TelegramWebhook, PasswordForm } from "./forms";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +24,7 @@ export const dynamic = "force-dynamic";
 export default async function Settings() {
   const [brand, hsBrand, session] = await Promise.all([getBrand(), getBrand("homestory"), getSession()]);
   const st = integrationStatus();
+  const altegioOn = await altegioConfigured();
   const [ig] = await db().select().from(schema.igAccount).limit(1);
   const errors = await db().select().from(schema.postEvents).where(
     (await import("drizzle-orm")).inArray(schema.postEvents.type, ["publish_error", "error"]),
@@ -41,7 +43,7 @@ export default async function Settings() {
     ["Telegram-бот", st.telegram, "TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, TELEGRAM_ALLOWED_CHAT_IDS"],
     ["Instagram", Boolean(ig) || st.instagram, ig ? `@${ig.username ?? ig.igUserId}${ig.tokenExpiresAt ? `, токен до ${formatInTimeZone(ig.tokenExpiresAt, tz, "dd.MM.yyyy")}` : ""}` : "форма ниже или IG_USER_ID + IG_ACCESS_TOKEN"],
     ["Meta Ads", st.metaAds, "META_ADS_ACCOUNT_ID + META_ADS_ACCESS_TOKEN (ads_read)"],
-    ["Altegio", st.altegio, "ALTEGIO_PARTNER_TOKEN, ALTEGIO_USER_TOKEN, ALTEGIO_COMPANY_ID"],
+    ["Altegio", altegioOn, "ALTEGIO_PARTNER_TOKEN, ALTEGIO_USER_TOKEN, ALTEGIO_COMPANY_ID"],
     ["Голосовой агент", st.voiceAgent, "ASSISTANT_TOOL_SECRET (для ElevenLabs Agents)"],
     ["WhatsApp (клиенты)", st.whatsapp, "WHATSAPP_TOKEN, WHATSAPP_PHONE_ID_POLAR / _HOMESTORY"],
     ["Instagram Direct", st.igInbox, "IG_INBOX_TOKEN_* и IG_INBOX_ID_* для каждого аккаунта"],
@@ -74,7 +76,7 @@ export default async function Settings() {
     }));
     const cards = connectionCards({
       ai: rows[0][1], telegram: st.telegram, metaAds: st.metaAds || adAcc.some((a) => a.platform === "meta"), googleAds: adAcc.some((a) => a.platform === "google"),
-      altegio: st.altegio, email: st.email,
+      altegio: altegioOn, email: st.email,
       instagram: { connected: byBusiness.some((b) => b.connected), byBusiness, handle: igHandles.length ? igHandles.join(", @") : ig ? ig.username ?? ig.igUserId : null, until: ig?.tokenExpiresAt ? formatInTimeZone(ig.tokenExpiresAt, tz, "dd.MM.yyyy") : null },
     });
     return (

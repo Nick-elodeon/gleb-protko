@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { db, schema } from "@/lib/db";
 import { periodMetrics, delta, dailySeries } from "@/lib/metrics";
 import { env, integrationStatus } from "@/lib/env";
+import { altegioConfigured } from "@/lib/altegio/creds";
 import { formatInTimeZone } from "date-fns-tz";
 import { Kpi, Bars, Empty, PageHeader } from "@/components/ui";
 import { NotConnected } from "@/components/ui/not-connected";
@@ -65,7 +66,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
       {polar ? (
       <section className="space-y-3">
         <h2 className="h2">Записи Polar</h2>
-        {!st.altegio && <p className="text-xs text-muted">Altegio не подключён: считаем записи, что уже есть в системе.</p>}
+        {!(await altegioConfigured()) && <p className="text-xs text-muted">Altegio не подключён: считаем записи, что уже есть в системе.</p>}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Kpi label="Записи" value={cur.bookings} delta={dl(cur.bookings, prev.bookings)} />
           <Kpi label="Первые визиты" value={cur.firstVisits} delta={dl(cur.firstVisits, prev.firstVisits)} />

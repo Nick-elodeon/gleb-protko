@@ -226,6 +226,22 @@ async function main() {
   await b.work(Q.syncInsights, async () => { console.log("[sync] insights", await syncInstagramInsights()); });
   await b.work(Q.syncAds, async () => { console.log("[sync] ads", await syncMetaAds()); });
   await b.work(Q.syncBookings, async () => { console.log("[sync] bookings", await syncAltegio()); });
+  // 0029: the Altegio import and the nightly reconcile (rows only; a run re-queues itself until it is done)
+  await b.work<{ runId: string }>(Q.altegioImport, { localConcurrency: 1 }, async (jobs: Job<{ runId: string }>[]) => {
+    const { runImport } = await import("@/lib/altegio/import");
+    for (const j of jobs) {
+      const r = await runImport(j.data.runId);
+      console.log("[altegio-import]", j.data.runId, JSON.stringify(r));
+      if (r.more) await enqueue(Q.altegioImport, { runId: j.data.runId }, { singletonKey: `altegio-import:${j.data.runId}:${Date.now()}` });
+    }
+  });
+  await b.work(Q.altegioNightly, { localConcurrency: 1 }, async () => {
+    const { createRun, runImport } = await import("@/lib/altegio/import");
+    const run = await createRun("nightly", null);
+    const r = await runImport(run.id, { budgetMs: 12 * 60_000 });
+    console.log("[altegio-nightly]", JSON.stringify(r));
+    if (r.more) await enqueue(Q.altegioImport, { runId: run.id });
+  });
   await b.work(Q.refreshToken, async () => { console.log("[ig] token", await refreshIgToken()); });
   await b.work(Q.weeklyReport, async () => { await weeklyReport({ send: true }); });
   await b.work<{ text: string; chatId?: string }>(Q.notify, async (jobs: Job<{ text: string; chatId?: string }>[]) => {
@@ -428,6 +444,7 @@ async function main() {
   await b.schedule(Q.syncInsights, "15 */6 * * *", null, { tz });
   await b.schedule(Q.syncAds, "30 6 * * *", null, { tz });
   await b.schedule(Q.syncBookings, "*/30 * * * *", null, { tz });
+  await b.schedule(Q.altegioNightly, "25 3 * * *", null, { tz });
   await b.schedule(Q.refreshToken, "0 4 * * 1", null, { tz });
   await b.schedule(Q.weeklyReport, "0 9 * * 1", null, { tz });
 

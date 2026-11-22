@@ -202,6 +202,8 @@ export async function scanConversions(now = new Date()): Promise<{ created: numb
   }
   const B = schema.bookings;
   for (const b of await db().select().from(B).where(and(isNotNull(B.contactId), gte(B.syncedAt, since)))) {
+    // 0029: the historic Altegio import (`raw.historic`) never becomes a conversion
+    if ((b.raw as Record<string, unknown> | null)?.historic === true) continue;
     if (b.status === "booked" || b.status === "attended") await run({ business: "polar", kind: "booked", sourceRef: `booking:${b.id}`, contactId: b.contactId, occurredAt: b.createdAtSource ?? b.syncedAt });
     if (b.status === "attended" && b.startsAt.getTime() <= now.getTime()) await run({ business: "polar", kind: "attended", sourceRef: `booking:${b.id}`, contactId: b.contactId, occurredAt: b.startsAt, valueCents: toCents(b.amount) });
   }

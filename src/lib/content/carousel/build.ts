@@ -29,6 +29,13 @@ export type BuildInput = {
   layouts?: Record<number, SlideLayout>;
 };
 
+const PLACEHOLDER_RE = /^(заголовок|virsraksts|headline)(\s+\d+)?$/iu;
+/** Есть ли в карусели хоть один настоящий текст (не «Заголовок 2»). */
+export function hasRealText(c: CarouselComposition, caption: string): boolean {
+  if (caption.trim()) return true;
+  return c.slides.some((s) => (s.copy.body ?? "").trim() || ((s.copy.headline ?? "").trim() && !PLACEHOLDER_RE.test(s.copy.headline.trim())));
+}
+
 export async function currentLayers(postId: string): Promise<SlideLayer[] | null> {
   const [p] = await db().select({ v: schema.posts.currentVersion }).from(schema.posts).where(eq(schema.posts.id, postId));
   if (!p?.v) return null;
@@ -157,7 +164,9 @@ export async function buildVersion(i: BuildInput): Promise<{ version: number; qu
     await tx.update(schema.posts).set({
       composition: composition as never, caption: i.caption, language: composition.language, outputAssetIds: outputIds, storyAssetIds: storyIds, coverAssetId: outputIds[0] ?? null,
       currentVersion: v, preset: brief.preset, quality: quality as never, error: null, updatedAt: new Date(),
-      ...(["draft", "generating", "rejected", "failed", "pending_approval"].includes(cur?.status ?? "") ? { status: "ready" as const } : {}),
+      ...(["draft", "generating", "rejected", "failed", "pending_approval"].includes(cur?.status ?? "")
+        // Заготовка без единого своего слова не становится «Готов»: иначе она попадает в «На проверке» и в счётчики.
+        ? { status: hasRealText(composition, i.caption) ? "ready" as const : "draft" as const } : {}),
       lessonSnapshot: { lessons: brief.lessons, at: new Date().toISOString() } as never,
     }).where(eq(schema.posts.id, i.postId));
     const actor = i.actorId ? { kind: "user" as const, id: i.actorId } : { kind: "system" as const };

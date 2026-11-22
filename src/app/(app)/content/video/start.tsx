@@ -39,7 +39,7 @@ export function VideoStart({ businesses, defaults, limits }: Props) {
       let firstId = "";
       for (let i = 0; i < files.length; i++) {
         const f = files[i], m = metas[i];
-        const doc = { duration: m.duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: defaults[business]?.style, frame: defaults[business]?.frame ?? { format: "source", fit: "cover", pan: 0.5 } };
+        const doc = { speechLanguage: lang, duration: m.duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: defaults[business]?.style, frame: defaults[business]?.frame ?? { format: "source", fit: "cover", pan: 0.5 } };
         const r = await api<{ id: string }>("/api/video/projects", { method: "POST", body: { business, title: f.name.replace(/\.[^.]+$/, ""), source: { name: f.name, bytes: f.size, durationSec: m.duration }, language: lang, doc } });
         await putFile(sourceKey(r.id), f);
         firstId ||= r.id;

@@ -2,18 +2,23 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api, errorMessage } from "@/lib/api-client";
+import { ConfirmDialog } from "@/components/ui/confirm";
+import { t } from "@/i18n";
 
 export function ArchiveButton({ id }: { id: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [ask, setAsk] = useState(false);
   const [err, setErr] = useState("");
   return (
     <>
-      <button type="button" className="btn-quiet min-h-[36px] !px-2 text-xs" disabled={busy} onClick={async () => {
-        setBusy(true); setErr("");
-        try { await api(`/api/video/projects/${id}`, { method: "PATCH", body: { archived: true } }); router.refresh(); } catch (e) { setErr(errorMessage(e)); } finally { setBusy(false); }
-      }}>В архив</button>
+      <button type="button" className="btn-quiet min-h-[36px] !px-2 text-xs" disabled={busy} onClick={() => setAsk(true)}>{t("content.archiveButton.vArhiv")}</button>
       {err && <span role="alert" className="text-bad-text">{err}</span>}
+      <ConfirmDialog open={ask} onClose={() => setAsk(false)} busy={busy} title={t("content.archiveButton.ubratRolikVArhiv")} description={t("content.archiveButton.izSpiskaOnPropadet")} confirmLabel={t("content.archiveButton.vArhiv")}
+        onConfirm={async () => {
+          setBusy(true); setErr("");
+          try { await api(`/api/video/projects/${id}`, { method: "PATCH", body: { archived: true } }); setAsk(false); router.refresh(); } catch (e) { setErr(errorMessage(e)); setAsk(false); } finally { setBusy(false); }
+        }} />
     </>
   );
 }

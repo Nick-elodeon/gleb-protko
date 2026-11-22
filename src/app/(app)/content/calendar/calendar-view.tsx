@@ -12,6 +12,7 @@ import { Icon } from "@/components/ui";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { upcomingOccasions, rigaToday } from "@/lib/content-core/seasonal";
 import { chipOf } from "@/lib/content/publish/queue-view";
+import { t } from "@/i18n";
 
 const STATUS_DOT: Record<string, string> = { draft: "bg-stone-3", ready: "bg-ink-2", pending_approval: "bg-warn", generating: "bg-ink-2", published: "bg-ok", scheduled: "bg-ink-2", approved: "bg-ok", publishing: "bg-primary", failed: "bg-bad" };
 
@@ -42,15 +43,15 @@ export async function CalendarView({ sp, base = "/content/plan?view=calendar&" }
   const chipsOf = (id: string) => dels.filter((d) => d.postId === id && d.status !== "cancelled").map(chipOf);
   const TONE_CLASS = { ok: "bg-ok", warn: "bg-warn", bad: "bg-bad", info: "bg-ink-2", muted: "bg-stone-3" } as const;
   const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
-  const label = { story: "Сторис", post: "Пост", carousel: "Карусель", reel: "Reels" } as const;
+  const label = { story: t("content.calendarView.storis"), post: t("content.calendarView.post"), carousel: t("content.calendarView.karusel"), reel: "Reels" } as const;
 
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">Пунктир: свободные слоты из бренд-кита. Нажмите на слот: откроется создание поста с этой датой и форматом.</p>
+        <p className="text-sm text-muted">{t("content.calendarView.punktirSVremenemSvobodnoe")}</p>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/content/studio" className="btn-primary px-3">Новый пост</Link>
-          <Link href="/decisions?kind=post.publish" className="btn-ghost px-3">На согласовании</Link>
+          <Link href="/content/studio" className="btn-primary px-3">{t("content.calendarView.novyyPost")}</Link>
+          <Link href="/decisions?kind=post.publish" className="btn-ghost px-3">{t("content.calendarView.naSoglasovanii")}</Link>
           <Link href={`${base}w=${offset - 1}`} className="btn-ghost px-3">←</Link>
           <span className="text-sm font-bold">{fmt(from, "d MMM")} — {fmt(addDays(to, -1), "d MMM")}</span>
           <Link href={`${base}w=${offset + 1}`} className="btn-ghost px-3">→</Link>
@@ -67,7 +68,7 @@ export async function CalendarView({ sp, base = "/content/plan?view=calendar&" }
           return (
             <div key={key} className={clsx("card min-h-40 p-2.5", isToday && "border-primary")}>
               <div className="mb-2 flex items-baseline justify-between px-1">
-                <span className="text-xs font-bold uppercase text-muted">{fmt(fromZonedTime(d, tz), "EEE")}</span>
+                <span className="text-xs font-bold text-muted">{[t("content.calendarView.vs"), t("content.calendarView.pn"), t("content.calendarView.vt"), t("content.calendarView.sr"), t("content.calendarView.cht"), t("content.calendarView.pt"), t("content.calendarView.sb")][d.getDay()]}</span>
                 <span className={clsx("num text-sm", isToday && "text-primary")}>{fmt(fromZonedTime(d, tz), "d")}</span>
               </div>
               <div className="space-y-1.5">
@@ -75,7 +76,7 @@ export async function CalendarView({ sp, base = "/content/plan?view=calendar&" }
                   <Link key={o.id} href="/content/trends?tab=season" className="block truncate rounded-lg bg-warn/10 px-2 py-1 text-xs text-warn-text" title={o.name.ru}>{o.name.ru}</Link>
                 ))}
                 {ideas.filter((i) => fmt(i.plannedAt!, "yyyy-MM-dd") === key).map((i) => (
-                  <Link key={i.id} href="/content/plan" className="flex items-center gap-1.5 rounded-lg border border-dashed border-ink-2/60 bg-stone-2 px-2 py-1.5 text-xs" title="Идея из плана">
+                  <Link key={i.id} href="/content/plan" className="flex items-center gap-1.5 rounded-lg border border-dashed border-ink-2/60 bg-stone-2 px-2 py-1.5 text-xs" title={t("content.calendarView.ideyaIzPlana")}>
                     <Icon name={i.format} className="h-3.5 w-3.5" /><span className="truncate">{i.title}</span>
                   </Link>
                 ))}
@@ -99,10 +100,11 @@ export async function CalendarView({ sp, base = "/content/plan?view=calendar&" }
         })}
       </div>
       <div className="flex flex-wrap gap-4 text-xs text-muted">
-        <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-ink-2" />Запланирован</span>
-        <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-ok" />Опубликован</span>
-        <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-bad" />Ошибка</span>
-        {planOn && <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full border border-dashed border-ink-2" />Идея из плана</span>}
+        <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-ink-2" />{t("content.common.zaplanirovan")}</span>
+        <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-ok" />{t("content.common.opublikovan")}</span>
+        <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-warn" />{t("content.calendarView.naSoglasovanii")}</span>
+        <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-bad" />{t("content.common.oshibka")}</span>
+        {planOn && <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full border border-dashed border-ink-2" />{t("content.calendarView.ideyaIzPlana")}</span>}
       </div>
     </div>
   );

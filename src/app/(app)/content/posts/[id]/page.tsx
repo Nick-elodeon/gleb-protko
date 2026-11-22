@@ -15,6 +15,7 @@ import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { chipOf } from "@/lib/content/publish/queue-view";
 import { DeliveryChip, PackageButton } from "@/components/content/delivery-actions";
+import { RetryPost } from "@/components/content/retry-post";
 import { LintPanel } from "@/components/content/lint-panel";
 import { lintPost } from "@/lib/marketing/creative/post-lint";
 import { ackKey } from "@/lib/marketing/creative/lint";
@@ -56,8 +57,8 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
         {post.igPermalink && <a href={post.igPermalink} target="_blank" rel="noreferrer" className="text-sm font-bold text-primary">Открыть в Instagram ↗</a>}
       </header>
       <LintPanel postId={post.id} items={lintItems} music={post.music} isVideo={post.format === "reel"} canAck={session?.role === "owner" && post.business === "polar"} locked={["publishing", "published"].includes(post.status)} />
-      {post.error && post.status === "failed" && (
-        <div className="rounded-xl border border-bad/30 bg-bad/5 px-4 py-3 text-sm text-ink"><b>Что случилось:</b> {post.error}</div>
+      {post.status === "failed" && can(session, "content.write", { business: post.business }) && (
+        <RetryPost postId={post.id} carousel={carouselMode} aiReady={await aiReady()} reason={post.error} />
       )}
       {chips.length > 0 && (
         <section aria-label="Публикации по сетям" className="card space-y-2 p-4">

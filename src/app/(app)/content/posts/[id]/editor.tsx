@@ -9,6 +9,7 @@ import { DateTimeField } from "@/components/ui/date-time-field";
 import { NotConnected } from "@/components/ui/not-connected";
 import { useToast } from "@/components/ui/toast";
 import { api, errorMessage } from "@/lib/api-client";
+import { t as tl } from "@/i18n";
 
 type Field = { key: string; label: string; max: number; required?: boolean; multiline?: boolean };
 type Tpl = { id: string; title: string; photo: "required" | "optional" | "none"; fields: Field[] };
@@ -17,9 +18,9 @@ type Media = { id: string; kind: "image" | "video" | "audio"; key: string };
 type VO = { removeSilence: boolean; maxDurationSec: number; captions: boolean; endCard: boolean; coverTitle?: string } | null;
 
 const EVENT_TEXT: Record<string, string> = {
-  created: "Создан", generated: "AI сгенерировал", regenerated: "AI переделал", rendered: "Отрендерен", preview_sent: "Превью в Telegram",
-  approved: "Одобрен к публикации", scheduled: "Запланирован", rejected: "Отклонён", published: "Опубликован", publish_error: "Ошибка публикации",
-  error: "Ошибка", edited: "Изменён вручную", edit_requested: "Запрошены правки", skip_publish: "Публикация пропущена",
+  get created() { return tl("content.editor.sozdan"); }, get generated() { return tl("content.editor.iiNapisal"); }, get regenerated() { return tl("content.editor.iiPeredelal"); }, get rendered() { return tl("content.editor.otrenderen"); }, get preview_sent() { return tl("content.editor.prevyuVTelegram"); },
+  get approved() { return tl("content.editor.odobrenKPublikacii"); }, get scheduled() { return tl("content.common.zaplanirovan"); }, get rejected() { return tl("content.editor.otklonen"); }, get published() { return tl("content.common.opublikovan"); }, get publish_error() { return tl("content.editor.oshibkaPublikacii"); },
+  get error() { return tl("content.common.oshibka"); }, get edited() { return tl("content.editor.izmenenVruchnuyu"); }, get edit_requested() { return tl("content.editor.zaproshenyPravki"); }, get skip_publish() { return tl("content.editor.publikaciyaPropuschena"); },
 };
 
 export function PostEditor(props: {
@@ -72,13 +73,13 @@ export function PostEditor(props: {
     await call("save", "PATCH", {
       ...(dirtyFrames ? { frames, ...(vo ? { videoOptions: vo } : {}) } : {}),
       caption, hashtags: tags.split(/\s+/).filter(Boolean).map((t) => (t.startsWith("#") ? t : `#${t}`)),
-    }, dirtyFrames ? "Сохранено, перерисовываю…" : "Сохранено");
+    }, dirtyFrames ? tl("content.editor.sohranenoPererisovyvayu") : tl("content.common.sohraneno"));
   }
 
   async function approve(w: string) {
     if (dirtyFrames || dirtyText) await save();
     const j = await call("approve", "POST", { action: "approve", when: w });
-    if (j) setMsg({ ok: true, text: j.future ? `Запланировано на ${new Date(j.at).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" })}` : "Публикую…" });
+    if (j) setMsg({ ok: true, text: j.future ? tl("content.editor.zaplanirovanoNa", { dateStyle: new Date(j.at).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }) }) : tl("content.editor.publikuyu") });
   }
 
   const tplById = Object.fromEntries(props.templates.map((t) => [t.id, t]));
@@ -93,17 +94,17 @@ export function PostEditor(props: {
           {working && (
             <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-ink/85 text-center text-white">
               <div className="h-8 w-8 animate-spin rounded-full border-2 border-white/30 border-t-polar-ice" />
-              <div className="text-sm font-bold">{post.status === "publishing" ? "Публикую в Instagram…" : post.format === "reel" ? "Слушаю речь… Монтирую… Почти готово" : "Пишу текст и собираю макет…"}</div>
+              <div className="text-sm font-bold">{post.status === "publishing" ? tl("content.editor.publikuyuVInstagram") : post.format === "reel" ? tl("content.editor.slushayuRechMontiruyuPochti") : tl("content.editor.pishuTekstISobirayu")}</div>
             </div>
           )}
-          {images[active]?.kind === "image" && <img src={mediaUrl(images[active])} alt="" className="h-full w-full object-cover" />}
+          {images[active]?.kind === "image" && <img src={mediaUrl(images[active])} alt="" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" />}
           {images[active]?.kind === "video" && <video key={images[active].key} src={mediaUrl(images[active])} controls playsInline className="h-full w-full bg-black object-contain" />}
-          {!images.length && !working && <div className="flex h-full items-center justify-center p-6 text-center text-sm text-white/70">Превью появится после генерации</div>}
+          {!images.length && !working && <div className="flex h-full items-center justify-center p-6 text-center text-sm text-white/70">{tl("content.editor.prevyuPoyavitsyaPosleGeneracii")}</div>}
         </div>
         {images.length > 1 && (
           <div className="flex justify-center gap-1.5">
             {images.map((m, i) => (
-              <button key={m.id} onClick={() => setActive(i)} aria-label={`Кадр ${i + 1}`}
+              <button key={m.id} onClick={() => setActive(i)} aria-label={tl("content.editor.kadr", { i: i + 1 })}
                 className={clsx("h-14 w-10 overflow-hidden rounded-md border-2", i === active ? "border-primary" : "border-transparent opacity-70")}>
                 {m.kind === "image" ? <img src={mediaUrl(m, "thumb")} alt="" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center bg-ink text-white"><Icon name="reel" className="h-4 w-4" /></div>}
               </button>
@@ -112,12 +113,12 @@ export function PostEditor(props: {
         )}
         {props.cover && (
           <div className="flex items-center justify-center gap-3 text-xs text-muted">
-            <img src={`/api/files/${props.cover}`} alt="Обложка" className="h-24 rounded-md" /> Обложка Reels
+            <img src={`/api/files/${props.cover}`} alt={tl("content.editor.oblozhka")} className="h-24 rounded-md" />{tl("content.editor.oblozhkaReels")}
           </div>
         )}
         {props.insights.length > 0 && (
           <div className="card grid grid-cols-3 gap-2 p-3 text-center text-xs">
-            {[["Просмотры", "views"], ["Охват", "reach"], ["Сохр.", "saves"], ["Репосты", "shares"], ["Лайки", "likes"], ["Комм.", "comments"]].map(([l, k]) => (
+            {[[tl("content.editor.prosmotry"), "views"], [tl("content.editor.ohvat"), "reach"], [tl("content.editor.sohr"), "saves"], [tl("content.editor.reposty"), "shares"], [tl("content.editor.layki"), "likes"], [tl("content.editor.komm"), "comments"]].map(([l, k]) => (
               <div key={k}><div className="num text-base">{props.insights.reduce((s, i) => s + (i as Record<string, number>)[k], 0)}</div><div className="text-muted">{l}</div></div>
             ))}
           </div>
@@ -129,54 +130,55 @@ export function PostEditor(props: {
         {!published && (
           <div className="card space-y-3 p-4">
             <div className="flex flex-wrap gap-2">
-              <button disabled={!!busy || working || !images.length} onClick={() => approve("now")} className="btn-primary">Опубликовать сейчас</button>
-              <button disabled={!!busy || working || !images.length} onClick={() => approve("slot")} className="btn-ghost">В ближайший слот</button>
+              <button disabled={!!busy || working || !images.length} onClick={() => approve("now")} className="btn-primary">{tl("content.editor.opublikovatSeychas")}</button>
+              <button disabled={!!busy || working || !images.length} onClick={() => approve("slot")} className="btn-ghost">{tl("content.editor.vBlizhayshiySlot")}</button>
               <div className="flex w-full flex-wrap items-start gap-1.5 sm:w-auto">
                 <DateTimeField value={when} onChange={setWhen} hint={false} className="w-full min-w-0 sm:w-[290px]" />
-                <button disabled={!when || !!busy || working} onClick={() => approve(when!)} className="btn-ghost">Запланировать</button>
+                <button disabled={!when || !!busy || working} onClick={() => approve(when!)} className="btn-ghost">{tl("content.editor.zaplanirovat")}</button>
               </div>
             </div>
+            {!images.length && !working && <p className="text-xs text-muted">{tl("content.editor.publikovatPokaNechegoU")}</p>}
             <div className="flex flex-wrap gap-2">
-              <button disabled={!!busy} onClick={() => call("tg", "POST", { action: "send_preview" }, "Отправлено в Telegram")} className="btn-ghost"><Icon name="telegram" className="h-4 w-4" />Превью в Telegram</button>
-              <button disabled={!!busy} onClick={() => call("reject", "POST", { action: "reject" }, "Отклонено")} className="btn-danger">Отклонить</button>
+              <button disabled={!!busy} onClick={() => call("tg", "POST", { action: "send_preview" }, tl("content.editor.otpravlenoVTelegram"))} className="btn-ghost"><Icon name="telegram" className="h-4 w-4" />{tl("content.editor.prevyuVTelegram")}</button>
+              <button disabled={!!busy} onClick={() => call("reject", "POST", { action: "reject" }, tl("content.editor.otkloneno"))} className="btn-danger">{tl("content.common.otklonit")}</button>
             </div>
-            {post.format === "story" && <p className="text-xs text-muted">Опрос, ссылку и музыку Instagram API не ставит — если нужны, добавь в приложении после публикации.</p>}
+            {post.format === "story" && <p className="text-xs text-muted">{tl("content.editor.oprosSsylkuIMuzyku")}</p>}
             {msg && <p role="status" className={clsx("text-sm font-bold", msg.ok ? "text-ok-text" : "text-bad-text")}>{msg.text}</p>}
           </div>
         )}
 
         {props.stuck && (
           <div className="space-y-2">
-            <NotConnected what={props.aiReady ? "Фоновая обработка (воркер)" : "AI-генерация"} manualAction="остановите задание и заполните текст и кадры ниже сами, затем скачайте файлы и опубликуйте вручную."
-              href={props.aiReady ? "/settings#integrations" : "/settings#integrations"} hrefLabel="Что подключить" />
-            <button type="button" disabled={!!busy} onClick={() => call("draft", "POST", { action: "to_draft" }, "Генерация остановлена: можно править вручную")} className="btn-primary">Остановить и править вручную</button>
+            <NotConnected what={props.aiReady ? tl("content.editor.fonovayaObrabotkaVorker") : tl("content.common.ii")} manualAction={tl("content.editor.ostanoviteZadanieIZapolnite")}
+              href={props.aiReady ? "/settings#integrations" : "/settings#integrations"} hrefLabel={tl("content.editor.chtoPodklyuchit")} />
+            <button type="button" disabled={!!busy} onClick={() => call("draft", "POST", { action: "to_draft" }, tl("content.editor.generaciyaOstanovlenaMozhnoPravit"))} className="btn-primary">{tl("content.editor.pravitVruchnuyu")}</button>
           </div>
         )}
-        {!props.aiReady && !props.stuck && post.status === "draft" && <NotConnected what="AI-генерация" manualAction="впишите подпись и тексты кадров сами; файлы можно скачать и опубликовать вручную." />}
+        {!props.aiReady && !props.stuck && post.status === "draft" && <NotConnected what={tl("content.common.ii")} manualAction={tl("content.editor.vpishitePodpisITeksty")} />}
 
         <div className="card space-y-3 p-4">
-          <div className="h2">Попросить AI переделать</div>
-          {!props.aiReady && <p className="text-xs text-muted">AI не подключён: переделка недоступна, правьте тексты вручную.</p>}
+          <div className="h2">{tl("content.editor.poprositIiPeredelat")}</div>
+          {!props.aiReady && <p className="text-xs text-muted">{tl("content.editor.iiNePodklyuchenPeredelka")}</p>}
           <div className="flex gap-2">
-            <input value={instruction} onChange={(e) => setInstruction(e.target.value)} className="input" placeholder="«Короче», «больше про сауну», «на русском», «сделай оффер на первый визит»…" />
-            <button disabled={!!busy || working || !props.aiReady} onClick={() => call("regen", "POST", { action: "regenerate", instruction }, "Переделываю…")} className="btn-ghost shrink-0">Переделать</button>
+            <input value={instruction} onChange={(e) => setInstruction(e.target.value)} className="input" placeholder={tl("content.editor.korocheBolsheProSaunu")} />
+            <button disabled={!!busy || working || !props.aiReady} onClick={() => call("regen", "POST", { action: "regenerate", instruction }, tl("content.editor.peredelyvayu"))} className="btn-ghost shrink-0">{tl("content.editor.peredelat")}</button>
           </div>
         </div>
 
         {post.format !== "story" && (
           <div className="card space-y-3 p-4">
-            <div className="flex items-center justify-between"><div className="h2">Подпись</div><span className="num text-xs text-muted">{caption.length}/2200</span></div>
+            <div className="flex items-center justify-between"><div className="h2">{tl("content.editor.podpis")}</div><span className="num text-xs text-muted">{caption.length}/2200</span></div>
             <textarea value={caption} onChange={(e) => setCaption(e.target.value)} rows={8} className="input resize-y" />
-            <div><label className="label">Хэштеги</label><input value={tags} onChange={(e) => setTags(e.target.value)} className="input" /></div>
+            <div><label className="label">{tl("content.editor.heshtegi")}</label><input value={tags} onChange={(e) => setTags(e.target.value)} className="input" /></div>
           </div>
         )}
 
         {post.format === "reel" && vo && (
           <div className="card grid gap-3 p-4 sm:grid-cols-2">
-            <div className="h2 sm:col-span-2">Монтаж</div>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={vo.removeSilence} onChange={(e) => setVo({ ...vo, removeSilence: e.target.checked })} />Вырезать паузы</label>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={vo.endCard} onChange={(e) => setVo({ ...vo, endCard: e.target.checked })} />Финальная карточка</label>
-            <label className="text-sm">Макс. длительность, с<input type="number" min={5} max={900} value={vo.maxDurationSec} onChange={(e) => setVo({ ...vo, maxDurationSec: Number(e.target.value) })} className="input mt-1" /></label>
+            <div className="h2 sm:col-span-2">{tl("content.editor.montazh")}</div>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={vo.removeSilence} onChange={(e) => setVo({ ...vo, removeSilence: e.target.checked })} />{tl("content.editor.vyrezatPauzy")}</label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={vo.endCard} onChange={(e) => setVo({ ...vo, endCard: e.target.checked })} />{tl("content.editor.finalnayaKartochka")}</label>
+            <label className="text-sm">{tl("content.editor.maksDlitelnostS")}<input type="number" min={5} max={900} value={vo.maxDurationSec} onChange={(e) => setVo({ ...vo, maxDurationSec: Number(e.target.value) })} className="input mt-1" /></label>
           </div>
         )}
 
@@ -186,16 +188,16 @@ export function PostEditor(props: {
             return (
               <div key={i} className="card space-y-3 p-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="chip bg-stone-2 text-ink">Кадр {i + 1}</span>
+                  <span className="chip bg-stone-2 text-ink">{tl("content.editor.kadr", { i: i + 1 })}</span>
                   <select value={f.template} onChange={(e) => setFrames(frames.map((x, j) => (j === i ? { ...x, template: e.target.value } : x)))} className="input w-auto py-1.5">
                     {props.templates.map((tp) => <option key={tp.id} value={tp.id}>{tp.title}</option>)}
                   </select>
-                  {frames.length > 1 && <button onClick={() => setFrames(frames.filter((_, j) => j !== i))} className="ml-auto text-xs font-bold text-bad-text">Удалить кадр</button>}
+                  {frames.length > 1 && <button onClick={() => setFrames(frames.filter((_, j) => j !== i))} className="ml-auto text-xs font-bold text-bad-text">{tl("content.editor.udalitKadr")}</button>}
                 </div>
                 {t && t.photo !== "none" && props.sources.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {t.photo === "optional" && (
-                      <button onClick={() => setFrames(frames.map((x, j) => (j === i ? { ...x, assetId: null } : x)))} className={clsx("h-14 w-11 rounded-md border-2 text-micro font-bold", !f.assetId ? "border-primary" : "border-line")}>без фото</button>
+                      <button onClick={() => setFrames(frames.map((x, j) => (j === i ? { ...x, assetId: null } : x)))} className={clsx("h-14 w-11 rounded-md border-2 text-micro font-bold", !f.assetId ? "border-primary" : "border-line")}>{tl("content.editor.bezFoto")}</button>
                     )}
                     {props.sources.filter((s) => s.kind !== "audio").map((s) => (
                       <button key={s.id} onClick={() => setFrames(frames.map((x, j) => (j === i ? { ...x, assetId: s.id } : x)))}
@@ -221,51 +223,51 @@ export function PostEditor(props: {
             );
           })}
           {post.format !== "reel" && frames.length < (post.format === "post" ? 1 : 10) && props.templates[0] && (
-            <button onClick={() => setFrames([...frames, { template: props.templates[props.templates.length > 1 ? 1 : 0].id, assetId: null, fields: {} }])} className="btn-ghost w-full">+ Добавить кадр</button>
+            <button onClick={() => setFrames([...frames, { template: props.templates[props.templates.length > 1 ? 1 : 0].id, assetId: null, fields: {} }])} className="btn-ghost w-full">{tl("content.editor.dobavitKadr")}</button>
           )}
         </div>
 
         {(dirtyFrames || dirtyText) && !published && (
           <div className="sticky bottom-20 z-20 flex items-center justify-between rounded-xl bg-ink px-4 py-3 text-white shadow-lg md:bottom-4">
-            <span className="text-sm">Есть несохранённые изменения{dirtyFrames ? " — макет перерисуется" : ""}</span>
-            <button disabled={!!busy} onClick={save} className="rounded-[10px] bg-polar-ice px-4 py-2 text-sm font-bold text-ink">Сохранить</button>
+            <span className="text-sm">{tl("content.editor.estNesohranennyeIzmeneniya")}{dirtyFrames ? tl("content.editor.maketPererisuetsya") : ""}</span>
+            <button disabled={!!busy} onClick={save} className="rounded-[10px] bg-polar-ice px-4 py-2 text-sm font-bold text-ink">{tl("content.common.sohranit")}</button>
           </div>
         )}
 
         {(props.outputs.length > 0 || props.sources.length > 0) && (
           <div className="card space-y-2 p-4">
-            <div className="h2">Файлы для ручной публикации</div>
+            <div className="h2">{tl("content.editor.faylyDlyaRuchnoyPublikacii")}</div>
             <div className="flex flex-wrap gap-2">
               {(props.outputs.length ? props.outputs : props.sources.filter((m) => m.kind !== "audio")).map((m, i) => (
-                <a key={m.id} href={mediaUrl(m, "original")} download className="btn-ghost min-h-[40px] text-sm"><Icon name="down" className="h-4 w-4" />{m.kind === "video" ? "Видео" : "Кадр"} {i + 1}</a>
+                <a key={m.id} href={mediaUrl(m, "original")} download className="btn-ghost min-h-[40px] text-sm"><Icon name="down" className="h-4 w-4" />{m.kind === "video" ? tl("content.editor.video") : tl("content.editor.kadr2")} {i + 1}</a>
               ))}
             </div>
-            <p className="text-xs text-muted">Скачайте файлы, опубликуйте в Instagram вручную и отметьте пост ниже.</p>
+            <p className="text-xs text-muted">{tl("content.editor.skachayteFaylyOpublikuyteV")}</p>
           </div>
         )}
         {!published && post.status !== "publishing" && (
           <div className="card space-y-2 p-4">
-            <div className="h2">Опубликовано вручную</div>
-            <p className="text-xs text-muted">Если вы выложили пост в Instagram сами, отметьте это: он попадёт в календарь как опубликованный.</p>
-            <button type="button" className="btn-ghost" onClick={() => setPubOpen(true)}>Отметить как опубликованный</button>
+            <div className="h2">{tl("content.editor.opublikovanoVruchnuyu")}</div>
+            <p className="text-xs text-muted">{tl("content.editor.vylozhiliPostVInstagram")}</p>
+            <button type="button" className="btn-ghost" onClick={() => setPubOpen(true)}>{tl("content.editor.uzheOpublikovan")}</button>
           </div>
         )}
         {!["publishing", "published", "scheduled"].includes(post.status) && (
-          <div><button type="button" className="btn-danger" onClick={() => setDelOpen(true)}>Удалить пост</button></div>
+          <div><button type="button" className="btn-danger" onClick={() => setDelOpen(true)}>{tl("content.editor.udalitPost")}</button></div>
         )}
-        <Dialog open={pubOpen} onClose={() => setPubOpen(false)} title="Пост опубликован вручную?" description="Статус изменится на «Опубликован». Автопубликации в Instagram не будет."
-          footer={<><button type="button" className="btn-ghost" onClick={() => setPubOpen(false)}>Отмена</button><button type="button" className="btn-primary" disabled={!!busy} onClick={async () => { const r = await call("pub", "POST", { action: "mark_published", url: pubUrl.trim() }, "Отмечено: опубликован вручную"); if (r) setPubOpen(false); }}>Да, опубликован</button></>}>
-          <label className="label" htmlFor="pub-url">Ссылка на пост (по желанию)</label>
+        <Dialog open={pubOpen} onClose={() => setPubOpen(false)} title={tl("content.editor.postOpublikovanVruchnuyu")} description={tl("content.editor.statusIzmenitsyaNaOpublikovan")}
+          footer={<><button type="button" className="btn-ghost" onClick={() => setPubOpen(false)}>{tl("content.common.otmena")}</button><button type="button" className="btn-primary" disabled={!!busy} onClick={async () => { const r = await call("pub", "POST", { action: "mark_published", url: pubUrl.trim() }, tl("content.editor.otmechenoOpublikovanVruchnuyu")); if (r) setPubOpen(false); }}>{tl("content.editor.daOpublikovan")}</button></>}>
+          <label className="label" htmlFor="pub-url">{tl("content.editor.ssylkaNaPostPo")}</label>
           <input id="pub-url" className="input" inputMode="url" placeholder="https://www.instagram.com/p/..." value={pubUrl} onChange={(e) => setPubUrl(e.target.value)} data-autofocus />
           {msg && !msg.ok && <p role="alert" className="mt-2 text-sm font-semibold text-bad-text">{msg.text}</p>}
         </Dialog>
-        <Dialog open={delOpen} onClose={() => setDelOpen(false)} title="Удалить пост?" description="Пост и его история будут удалены без возможности восстановления."
-          footer={<><button type="button" className="btn-ghost" onClick={() => setDelOpen(false)}>Не удалять</button><button type="button" className="btn-danger" disabled={!!busy} onClick={async () => { setBusy("del"); try { await api(`/api/posts/${post.id}`, { method: "DELETE" }); toast.ok("Пост удалён"); router.push("/content/approvals"); } catch (e) { setMsg({ ok: false, text: errorMessage(e) }); setDelOpen(false); } finally { setBusy(null); } }}>Удалить</button></>}>
+        <Dialog open={delOpen} onClose={() => setDelOpen(false)} title={tl("content.editor.udalitPost2")} description={tl("content.editor.postIEgoIstoriya")}
+          footer={<><button type="button" className="btn-ghost" onClick={() => setDelOpen(false)}>{tl("content.editor.neUdalyat")}</button><button type="button" className="btn-danger" disabled={!!busy} onClick={async () => { setBusy("del"); try { await api(`/api/posts/${post.id}`, { method: "DELETE" }); toast.ok(tl("content.editor.postUdalen")); router.push("/content/approvals"); } catch (e) { setMsg({ ok: false, text: errorMessage(e) }); setDelOpen(false); } finally { setBusy(null); } }}>{tl("content.common.udalit")}</button></>}>
           {null}
         </Dialog>
 
         <details className="card p-4">
-          <summary className="cursor-pointer text-sm font-bold">История и бриф</summary>
+          <summary className="cursor-pointer text-sm font-bold">{tl("content.editor.istoriyaIBrif")}</summary>
           {post.brief && <p className="mt-3 whitespace-pre-line rounded-lg bg-stone-2 p-3 text-sm">{post.brief}</p>}
           <ul className="mt-3 space-y-1.5 text-sm">
             {props.events.map((e) => (

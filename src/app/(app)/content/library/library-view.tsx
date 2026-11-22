@@ -19,11 +19,22 @@ const STATUS: Record<string, string> = { draft: "Черновик", generating: 
 const BIZ: Record<string, string> = { polar: "Polar", homestory: "HomeStory" };
 const dm = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Riga", day: "numeric", month: "short" });
 
-export function LibraryView({ businesses, canWrite }: { businesses: string[]; canWrite: boolean }) {
+/** Название поста везде одно: первая строка подписи, а если её нет — тема (так же в «Очереди»). */
+const titleOf = (x: { caption: string; brief: string }) => (x.caption.trim().split("\n")[0] || x.brief.trim() || "Без названия").slice(0, 90);
+
+/** Превью с запасным значком: файл может быть недоступен (удалён, не донесён) — пустая рамка с битой иконкой не нужна. */
+function Thumb({ src, format }: { src: string | null; format: keyof typeof FORMAT_LABEL }) {
+  const [bad, setBad] = useState(false);
+  return src && !bad ? <img src={src} alt="" loading="lazy" onError={() => setBad(true)} className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-muted"><Icon name={format} className="h-8 w-8" /></div>;
+}
+
+export function LibraryView({ businesses, canWrite, scope = "all" }: { businesses: string[]; canWrite: boolean; scope?: string }) {
   const toast = useToast();
   const [data, setData] = useState<Resp | null>(null);
   const [best, setBest] = useState<Best[]>([]);
-  const [q, setQ] = useState(""), [status, setStatus] = useState(""), [format, setFormat] = useState(""), [biz, setBiz] = useState(""), [fav, setFav] = useState(false), [tag, setTag] = useState("");
+  const [q, setQ] = useState(""), [status, setStatus] = useState(""), [format, setFormat] = useState(""), [fav, setFav] = useState(false), [tag, setTag] = useState("");
+  // Бизнес — из общего переключателя в шапке: своего второго фильтра «Оба бизнеса» здесь нет.
+  const biz = scope === "polar" || scope === "homestory" ? scope : "";
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [err, setErr] = useState<string | null>(null);
   const [tagOpen, setTagOpen] = useState(false), [delOpen, setDelOpen] = useState(false), [busy, setBusy] = useState(false);
@@ -49,26 +60,25 @@ export function LibraryView({ businesses, canWrite }: { businesses: string[]; ca
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
         <input className="input max-w-xs" type="search" placeholder="Поиск по теме и тексту" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Поиск" />
-        {businesses.length > 1 && <select className="input w-auto" value={biz} onChange={(e) => setBiz(e.target.value)} aria-label="Бизнес"><option value="">Оба бизнеса</option>{businesses.map((b) => <option key={b} value={b}>{BIZ[b]}</option>)}</select>}
-        <select className="input w-auto" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Статус"><option value="">Любой статус</option>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}{data?.counts[k] ? ` · ${data.counts[k]}` : ""}</option>)}</select>
+               <select className="input w-auto" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Статус"><option value="">Любой статус</option>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}{data?.counts[k] ? ` · ${data.counts[k]}` : ""}</option>)}</select>
         <select className="input w-auto" value={format} onChange={(e) => setFormat(e.target.value)} aria-label="Формат"><option value="">Любой формат</option>{Object.entries(FORMAT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <button className={clsx("btn-ghost px-3", fav && "border-primary text-primary")} aria-pressed={fav} onClick={() => setFav((v) => !v)}>★ Избранное</button>
         {canWrite && <button className="btn-quiet" onClick={() => setTagOpen(true)}>Теги</button>}
       </div>
-      {data && data.tags.length > 0 && (
+      {data && data.tags.some((t) => t.n > 0) && (
         <div className="flex flex-wrap gap-1.5" aria-label="Теги">
-          {data.tags.map((t) => <button key={t.id} onClick={() => setTag(tag === t.id ? "" : t.id)} className={clsx("chip border", tag === t.id ? "border-primary bg-primary/10 text-primary" : "border-line text-muted hover:text-ink")}>{t.name} · {t.n}</button>)}
+          {data.tags.filter((t) => t.n > 0 || t.id === tag).map((t) => <button key={t.id} onClick={() => setTag(tag === t.id ? "" : t.id)} className={clsx("chip border", tag === t.id ? "border-primary bg-primary/10 text-primary" : "border-line text-muted hover:text-ink")}>{t.name} · {t.n}</button>)}
         </div>
       )}
 
       {best.length > 0 && !q && !status && !format && !fav && !tag && (
         <section className="space-y-2">
-          <h2 className="h2">Лучшие</h2>
+          <h2 className="h2">{best.some((b) => b.score !== null) ? "Лучшие" : "Утверждённые и опубликованные"}</h2>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {best.map((b) => (
               <Link key={b.id} href={`/content/posts/${b.id}`} className="card flex flex-col gap-1 p-3 text-sm hover:border-primary">
                 <span className="text-xs text-muted">{BIZ[b.business]} · {FORMAT_LABEL[b.format]}</span>
-                <span className="line-clamp-2 font-semibold">{b.brief}</span>
+                <span className="line-clamp-2 font-semibold">{titleOf(b)}</span>
                 <span className="text-xs text-muted">{b.reason}</span>
               </Link>
             ))}
@@ -96,14 +106,14 @@ export function LibraryView({ businesses, canWrite }: { businesses: string[]; ca
               {data.items.map((it) => (
                 <div key={it.id} className={clsx("card overflow-hidden", sel.has(it.id) && "border-primary ring-2 ring-primary/20")}>
                   <div className="relative aspect-square bg-stone-2">
-                    {it.thumb ? <img src={`/api/files/${it.thumb}`} alt="" loading="lazy" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-muted"><Icon name={it.format} className="h-8 w-8" /></div>}
-                    {canWrite && <input type="checkbox" className="absolute left-2 top-2 h-5 w-5" checked={sel.has(it.id)} onChange={() => toggle(it.id)} aria-label={`Выбрать: ${it.brief}`} />}
+                    <Thumb src={it.thumb ? `/api/files/${it.thumb}` : null} format={it.format} />
+                    {canWrite && <input type="checkbox" className="absolute left-2 top-2 h-5 w-5" checked={sel.has(it.id)} onChange={() => toggle(it.id)} aria-label={`Выбрать: ${titleOf(it)}`} />}
                     <button className={clsx("absolute right-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-sm", it.favorite ? "text-warn-text" : "text-muted")} disabled={!canWrite || busy} aria-pressed={it.favorite} aria-label={it.favorite ? "Убрать из избранного" : "В избранное"}
                       onClick={() => post({ action: "favorite", ids: [it.id], on: !it.favorite }, it.favorite ? "Убрано из избранного" : "В избранном")}>{it.favorite ? "★" : "☆"}</button>
                   </div>
                   <Link href={`/content/posts/${it.id}`} className="block space-y-1 p-2.5 text-sm hover:bg-stone-2/50">
                     <span className="flex items-center gap-1.5 text-xs text-muted"><span>{FORMAT_LABEL[it.format]}</span><span>·</span><span>{STATUS[it.status] ?? it.status}</span><span className="ml-auto">{dm.format(new Date(it.at))}</span></span>
-                    <span className="line-clamp-2 font-semibold leading-snug">{it.brief || it.caption || "Без названия"}</span>
+                    <span className="line-clamp-2 font-semibold leading-snug">{titleOf(it)}</span>
                     {it.tagIds.length > 0 && <span className="flex flex-wrap gap-1">{it.tagIds.slice(0, 3).map((t) => <span key={t} className="chip bg-stone-2 text-muted">{tagName(t)}</span>)}</span>}
                     {it.insights && <span className="block text-xs text-muted">Охват {it.insights.reach} · сохранений {it.insights.saves}</span>}
                   </Link>
@@ -115,7 +125,7 @@ export function LibraryView({ businesses, canWrite }: { businesses: string[]; ca
         )}
 
       {tagOpen && <TagsDialog businesses={businesses} tags={data?.tags ?? []} onClose={() => { setTagOpen(false); void load(); }} />}
-      <ConfirmDialog open={delOpen} onClose={() => setDelOpen(false)} danger busy={busy} title={`Удалить выбранное (${sel.size})?`} description="Удаляются только черновики, отклонённые и неудавшиеся без опубликованных материалов. Остальные останутся." confirmLabel="Удалить"
+      <ConfirmDialog open={delOpen} onClose={() => setDelOpen(false)} danger busy={busy} title={`Удалить выбранное (${sel.size})?`} description="Удалятся только черновики, отклонённые и неудавшиеся. Остальные останутся." confirmLabel="Удалить"
         onConfirm={async () => { await post({ action: "delete", ids }, "Удалено"); setDelOpen(false); }} />
     </div>
   );

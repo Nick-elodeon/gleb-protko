@@ -4,6 +4,7 @@ import { loadFeatureFlags } from "@/lib/auth/flags";
 import { can } from "@/lib/auth/can";
 import { ideaView, listIdeas } from "@/lib/content/d/ideas";
 import { aiReady } from "@/lib/ai";
+import { getScope } from "@/lib/scope";
 import { ymd } from "@/lib/time";
 import { PlanBoard } from "./plan-board";
 import { CalendarView } from "../calendar/calendar-view";
@@ -36,7 +37,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
         {VIEWS.map((v) => <Link key={v.id} href={v.id === "plan" ? "/content/plan" : "/content/plan?view=calendar"} aria-current={v.id === "plan" ? "page" : undefined} className={`chip-btn chip border px-3 py-1.5 ${v.id === "plan" ? "border-primary bg-primary text-white" : "border-line bg-white"}`}>{v.label}</Link>)}
       </nav>
     <PlanBoard
-      initialIdeas={ideas} businesses={s.businesses} today={ymd(new Date())} aiReady={await aiReady()}
+      initialIdeas={ideas} businesses={s.businesses} scope={await getScope()} today={ymd(new Date())} aiReady={await aiReady()}
       canWrite={s.businesses.some((b) => can(s, "content.write", { business: b }))} canApprove={s.role === "owner" || s.flags.approve}
     />
     </div>

@@ -10,7 +10,7 @@ import { canOnEntity } from "@/lib/entities";
 import { getSetting } from "@/lib/settings";
 import { ORDER_STAGES, ORDER_KIND_LABEL, ORDER_STAGE_LABEL } from "@/lib/crm/constants";
 import { FABRIC_STATUSES, hasAcceptedQuote } from "@/lib/orders";
-import { orderBlockers, orderNextStep } from "@/lib/orders/next-step";
+import { orderBlockers, orderNextStep, orderStageBehind } from "@/lib/orders/next-step";
 import { computeTotals, latestQuote, QUOTE_STATUS_LABEL, quotesOfOrder } from "@/lib/quote";
 import { fmtMoney, percentOf, toCents } from "@/lib/money";
 import { dm } from "@/lib/time";
@@ -52,9 +52,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const money = seesMoney(session);
   const tab = pickTab(sp.tab === "payment" && !money ? "overview" : sp.tab, TABS);
   const pays = await db().select().from(schema.payments).where(eq(schema.payments.orderId, id)).orderBy(desc(schema.payments.paidAt));
-  const [[contact], acts, convs, users, quotes, quote, prepayPct, accepted, taskRows, [deal]] = await Promise.all([
+  const [[contact], convs, users, quotes, quote, prepayPct, accepted, taskRows, [deal]] = await Promise.all([
     db().select().from(schema.contacts).where(eq(schema.contacts.id, o.contactId)),
-    db().select().from(schema.activities).where(and(eq(schema.activities.contactId, o.contactId), inArray(schema.activities.ref, [`order:${id}`, ...pays.map((p) => `payment:${p.id}`)]))).orderBy(desc(schema.activities.createdAt)),
     db().select().from(schema.conversations).where(and(eq(schema.conversations.contactId, o.contactId), eq(schema.conversations.business, "homestory"))).orderBy(desc(schema.conversations.lastMessageAt)).limit(1),
     db().select({ id: schema.users.id, name: schema.users.name, email: schema.users.email, active: schema.users.active }).from(schema.users),
     quotesOfOrder(id), latestQuote(id), getSetting("homestory.prepayPercent"), hasAcceptedQuote(id),
@@ -67,10 +66,14 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const userName = new Map(users.map((u) => [u.id, u.name || u.email]));
   const activeUsers = users.filter((u) => u.active).map((u) => ({ id: u.id, name: u.name || u.email }));
   const stages = ORDER_STAGES.filter((s) => s.kinds.includes(o.kind)).map((s) => ({ key: s.key, label: s.label }));
-  const totalCents = toCents(o.total), paidCents = toCents(o.paid), prepaidCents = toCents(o.prepaid);
-  const debt = totalCents - paidCents;
   const live = quotes.find((q) => q.status === "accepted") ?? quotes.find((q) => q.status === "sent") ?? quote;
   const liveTotals = live ? await computeTotals(live) : null;
+  // Пока КП не принято, сумма заказа 0: ожидаемой суммой считаем действующее КП (даже черновик), иначе предоплата по КП
+  // выглядит как переплата («Остаток −600 €, оформите возврат»). Сумма заказа в базе не меняется до «Клиент согласился».
+  const orderTotalCents = toCents(o.total), paidCents = toCents(o.paid), prepaidCents = toCents(o.prepaid);
+  const quoteExpected = orderTotalCents === 0 && live && live.status !== "declined" && liveTotals && liveTotals.total > 0 ? liveTotals.total : 0;
+  const totalCents = orderTotalCents > 0 ? orderTotalCents : quoteExpected;
+  const debt = totalCents - paidCents;
   const prepayPercent = live ? Number(live.prepayPercent) : prepayPct;
   const prepayCents = live && liveTotals ? liveTotals.prepay : percentOf(totalCents, prepayPct);
   const canEdit = session?.role === "owner" || session?.role === "manager";
@@ -91,7 +94,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const title = tl("orders.id.t", { name: contact?.name ?? tl("orders.common.klientNeNayden"), sewing: sewing ? tl("orders.id.poshivShtor") : tl("orders.common.himchistkaShtor") });
 
   const payments = <PaymentsBlock orderId={o.id} totalCents={totalCents} paidCents={paidCents} prepaidCents={prepaidCents} prepayCents={prepayCents} prepayPercent={prepayCents > 0 ? prepayPercent : null}
-    canVoid={canEdit} autoOpen={sp.pay === "1" && canEdit}
+    canVoid={canEdit} autoOpen={sp.pay === "1" && canEdit} expectedFromQuote={quoteExpected > 0 && live ? live.number : null}
     payments={pays.map((p) => ({ id: p.id, paidAt: p.paidAt.toISOString(), amountCents: toCents(p.amount), method: p.method, kind: p.kind, note: p.note, by: p.createdBy ? userName.get(p.createdBy) ?? "" : "", voidedAt: p.voidedAt?.toISOString() ?? null, voidReason: p.voidReason }))} />;
 
   return (
@@ -99,8 +102,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
       <EntityHeader back={{ href: "/orders", label: tl("common.common.zakazy") }} number={`№${o.number}`} title={title}
         status={<StatusPill tone={STAGE_TONE[o.stage] ?? "neutral"}>{ORDER_STAGE_LABEL[o.stage]}</StatusPill>}
         meta={<>
-          <HeaderChip title="HomeStory">HS</HeaderChip>
-          {money && <HeaderChip title={tl("orders.id.summaZakaza")}>{fmtMoney(totalCents)}</HeaderChip>}
+          <HeaderChip title="HomeStory">HomeStory</HeaderChip>
+          {money && totalCents > 0 && <HeaderChip title={quoteExpected ? tl("orders.dealSync.sumByQuoteHint") : tl("orders.id.summaZakaza")}>{quoteExpected ? tl("orders.dealSync.sumByQuote", { sum: fmtMoney(totalCents) }) : fmtMoney(totalCents)}</HeaderChip>}
           {money && <HeaderChip title={tl("orders.common.oplacheno")}>{tl("common.common.oplacheno", { paidCents: fmtMoney(paidCents) })}</HeaderChip>}
           {money && debt > 0 && <HeaderChip tone="warn" title={tl("orders.id.ostatokKOplate")}>{tl("orders.common.dolg", { debt: fmtMoney(debt) })}</HeaderChip>}
           {o.assigneeId && <HeaderChip title={tl("common.common.otvetstvennyy")}>@{userName.get(o.assigneeId)}</HeaderChip>}
@@ -126,7 +129,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
       {tab === "overview" && (
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0 space-y-4">
-            <OrderNextStep orderId={o.id} step={step} stages={stages} current={o.stage} inboxHref={inboxHref} canEdit={canEdit} />
+            <OrderNextStep orderId={o.id} step={step} stages={stages} current={o.stage} inboxHref={inboxHref} canEdit={canEdit} behind={orderStageBehind(stepIn)} />
             {blockers.length > 0 && (
               <section aria-label={tl("orders.id.chtoBlokiruet")} className="rounded-card border border-bad/30 bg-bad/[0.05] px-4 py-2.5 text-sm text-bad-text">
                 <span className="font-semibold">{tl("orders.id.chtoBlokiruet2")}</span>{blockers.map((b, i) => <span key={b}>{i > 0 && " · "}⚠ {b}</span>)}
@@ -282,18 +285,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
 
       {tab === "files" && <EntityFiles type="order" id={o.id} tags={[tl("orders.id.zamer2"), tl("orders.id.tkan2"), tl("orders.id.proizvodstvo2"), tl("orders.id.montazh"), tl("orders.id.dokumenty")]} preset="order" />}
 
-      {tab === "activity" && (
-        <div className="space-y-6">
-          <EntityActivity type="order" id={o.id} />
-          <section>
-            <h3 className="mb-2 text-sm font-semibold">{tl("orders.id.istoriyaZakaza")}</h3>
-            <ol className="card divide-y divide-line">
-              {acts.length === 0 && <li className="px-4 py-3 text-sm text-muted">{tl("orders.id.zdesPoyavyatsyaOplatyI")}</li>}
-              {acts.map((a) => <li key={a.id} className="px-4 py-2.5 text-sm">{a.text}<div className="text-xs text-muted">{dm(a.createdAt, true)}{a.actor !== "system" && `, ${a.actor}`}</div></li>)}
-            </ol>
-          </section>
-        </div>
-      )}
+      {/* Одна лента: комментарии, изменения, оплаты и этапы заказа. */}
+      {tab === "activity" && <EntityActivity type="order" id={o.id} />}
     </div>
   );
 }

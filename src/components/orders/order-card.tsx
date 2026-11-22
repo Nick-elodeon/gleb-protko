@@ -15,8 +15,10 @@ import { t as tl, intlLocale } from "@/i18n";
 type StageRef = { key: string; label: string };
 
 /** «Что дальше» заказа: ключ из next-step.ts → конкретное действие (ссылка, PATCH, смена этапа с диалогом). */
-export function OrderNextStep({ orderId, step, stages, current, inboxHref, canEdit }: {
+export function OrderNextStep({ orderId, step, stages, current, inboxHref, canEdit, behind = null }: {
   orderId: string; step: OrderStep; stages: StageRef[]; current: string; inboxHref: string; canEdit: boolean;
+  /** Этап отстаёт от фактов (КП, оплата): предложить перевести, а не молчать. */
+  behind?: string | null;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -51,6 +53,12 @@ export function OrderNextStep({ orderId, step, stages, current, inboxHref, canEd
   return (
     <>
       <NextStep situation={step.situation} why={step.why} primary={canEdit ? map[step.key] : undefined} others={canEdit ? others : [write]} />
+      {canEdit && behind && (
+        <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-white px-3 py-2 text-sm" data-stage-behind>
+          <span className="min-w-0 flex-1">{tl("orders.dealSync.stageBehind", { current: stage(current).label, stage: stage(behind).label })}</span>
+          <button type="button" className="btn-ghost min-h-[40px]" onClick={() => go(stage(behind))}>{tl("orders.dealSync.moveTo", { stage: stage(behind).label })}</button>
+        </p>
+      )}
       {ui}
     </>
   );

@@ -27,7 +27,7 @@ describe("inbox chips", () => {
     expect(V.isViewV2("open")).toBe(false);
   });
 
-  it("«Новые заявки»: число на чипе = crmLeads, список = открытые диалоги новых людей", async () => {
+  it("«Новые заявки»: число на чипе = строкам списка (открытые диалоги новых людей); остальные новые — «без переписки»", async () => {
     const fresh = await person("Новый с вопросом", daysAgo(1), { waiting: true });
     await person("Новый, диалог закрыт", daysAgo(2), { status: "closed" });
     await person("Давний клиент", daysAgo(40), { waiting: false });
@@ -35,10 +35,12 @@ describe("inbox chips", () => {
 
     const chips = await V.inboxChipCounts(["polar"], NOW);
     const leads = await N.crmLeads({ biz: ["polar"], unassigned: false }, V.newLeadsRange(NOW));
-    expect(chips.new).toBe(leads.value);
-    expect(chips.new).toBe(2); // два новых человека за 7 дней
+    expect(leads.value).toBe(2); // два новых человека за период («Сегодня»)
+    expect(chips.leads.value).toBe(leads.value);
+    expect(chips.new).toBe(1); // а строка в списке одна: у второго диалог закрыт (аудит w6: чип = числу строк)
+    expect(chips.newNoDialog).toBe(1);
     expect(chips.unread).toBe(2); // ждут ответа: «Новый с вопросом» и «Давний, ждёт ответа»
-    expect(chips.all).toBe(3); // открытых диалогов: закрытый не считается
+    expect(chips.all).toBe(4); // «Все» показывает и закрытые диалоги: число = строкам списка
 
     const cv = dbm.schema.conversations;
     const rows = await dbm.db().select({ contactId: cv.contactId }).from(cv)
@@ -67,8 +69,10 @@ describe("inbox chips", () => {
     const session = { userId: "00000000-0000-4000-8000-0000000000aa", role: "owner", name: "Глеб", job: "owner", businesses: ["homestory"], flags: { finance: true, health: false, export: false, approve: true }, approveLimitCents: null, features: {} } as never;
     const today = (await import("@/lib/time")).ymd(NOW);
     const line = await N.ownerLine(session, today, { business: "homestory" });
-    expect(chips.new).toBe(2);
-    expect(line.leads?.value).toBe(chips.new); // одно число на «Сегодня» и на чипе /inbox
+    expect(chips.new).toBe(1); // строка списка одна: «Лид Meta» (у формы сайта нет диалога)
+    expect(line.leads?.value).toBe(2); // «Сегодня» считает людей
+    expect(chips.leads.value).toBe(line.leads?.value); // то же число людей у инбокса…
+    expect(chips.newNoDialog).toBe(1); // …и отдельной строкой «без переписки»: форма сайта не теряется
     const people = await N.newPeopleList({ biz: ["homestory"], unassigned: false }, V.newLeadsRange(NOW));
     expect(people.map((p) => p.id).sort()).toEqual([form.id, meta.id].sort());
     // «ждут ответа» на «Сегодня» считает тех же новых людей, у кого диалог ждёт

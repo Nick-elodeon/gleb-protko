@@ -44,7 +44,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<S
   );
   const header = (sub: string) => (
     <PageHeader title={tl("common.common.zakazyHomestory")} sub={sub}
-      actions={<><Link href="/orders/day" className="btn-ghost"><Icon name="calendar" className="h-4 w-4" />{tl("common.common.listNaDen")}</Link><Link href="/orders/new" className="btn-primary"><Icon name="plus" className="h-4 w-4" />{tl("orders.orders.zakaz")}</Link></>} />
+      actions={<><Link href="/orders/day" className="btn-ghost"><Icon name="calendar" className="h-4 w-4" />{tl("orders.dealSync.dayTitle")}</Link><Link href="/orders/new" className="btn-primary"><Icon name="plus" className="h-4 w-4" />{tl("orders.orders.zakaz")}</Link></>} />
   );
 
   if (archive) {
@@ -80,6 +80,8 @@ export default async function Orders({ searchParams }: { searchParams: Promise<S
       const debt = toCents(x.total) - toCents(x.paid);
       return { id: x.id, title: tl("orders.orders.t", { number: x.number, name: name ?? tl("orders.common.klientUdalen") }), sub: tl("orders.orders.t2", { orderkindlabel: ORDER_KIND_LABEL[x.kind], address: x.address || tl("orders.orders.adresNeUkazan") }), value: money ? toCents(x.total) / 100 : 0, days,
         late: !!st?.slaDays && x.stage !== "done" && days > st.slaDays * 1.5, stage: x.stage, href: `/orders/${x.id}`, biz: "homestory" as const,
+        // Только этапы вида заказа: у химчистки нет «Замера», «КП», «Предоплаты», у пошива — «Забора».
+        allowed: ORDER_STAGES.filter((s) => s.kinds.includes(x.kind)).map((s) => s.key as string),
         flag: !money || x.stage === "done" || debt <= 0 ? undefined : x.stage === "delivery" || x.stage === "ready" ? tl("orders.common.dolg", { debt: fmtMoney(debt) }) : undefined };
     });
   const mine = new Set(rows.map((r) => `/orders/${r.o.id}`));

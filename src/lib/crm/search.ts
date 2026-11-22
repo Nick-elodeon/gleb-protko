@@ -5,8 +5,10 @@ const FROM = "āčēģīķļņšūžõöäüéèêàáâçìíîòóôùúûñł
 const TO = "acegiklnsuzooaueeeaaaciiiooouuunlszzaecnr";
 
 /** Lower-case, strip diacritics, `ё` -> `е`: the same folding as `fold()` in SQL, for the search term. */
+const SHORT_I = String.fromCharCode(0x439);
 export function foldTerm(q: string): string {
-  return q.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/ё/g, "е").replace(/ł/g, "l").replace(/đ/g, "d").replace(/ø/g, "o");
+  // U+0439 (short i) is a letter of its own: NFD would split it and a search for a Russian surname with it found nothing (SQL `fold` keeps it).
+  return q.toLowerCase().replace(/\u0439/g, "\u0000").normalize("NFD").replace(/\p{M}/gu, "").replace(/\u0000/g, SHORT_I).replace(/ё/g, "е").replace(/ł/g, "l").replace(/đ/g, "d").replace(/ø/g, "o");
 }
 
 /** SQL expression: the column lower-cased and without diacritics (so «Berz» finds «Bērziņa»). No extension required. */

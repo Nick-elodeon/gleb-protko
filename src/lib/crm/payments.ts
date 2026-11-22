@@ -104,6 +104,7 @@ export async function recordPayment(input: RecordPaymentInput): Promise<{ paymen
       amountCents: signed, kind, actor: input.actor?.name,
     });
     await kickEngine();
+    if (result.payment.orderId && signed > 0) await (await import("../orders/deal-sync")).syncDealWithOrder(result.payment.orderId, input.actor?.name);
   }
   return result;
 }

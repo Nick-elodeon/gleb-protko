@@ -90,3 +90,29 @@ export function orderBlockers(i: OrderStepInput & { dueAt?: Date | null; assigne
   if (i.assigneeId === null && i.stage !== "new") out.push(t("common.nextStep.neNaznachenOtvetstvennyy"));
   return out;
 }
+
+/** Действующее КП заказа: принятое, иначе отправленное, иначе последнее (`quotes` — новые первыми). */
+export function liveQuoteOf<Q extends { status: string }>(quotes: Q[]): Q | null {
+  return quotes.find((q) => q.status === "accepted") ?? quotes.find((q) => q.status === "sent") ?? quotes[0] ?? null;
+}
+
+/** Куда ведёт кнопка «Что дальше» заказа: вкладка замера, страница КП, оплата или обзор. */
+export function orderStepHref(orderId: string, key: OrderStepKey): string {
+  if (key === "record_measure") return `/orders/${orderId}?tab=measure`;
+  if (["send_quote", "new_quote_version", "quote_waiting", "remind_quote"].includes(key)) return `/orders/${orderId}/quote`;
+  if (key === "build_quote" || key === "request_prepay" || key === "collect_payment") return `/orders/${orderId}?tab=payment`;
+  return `/orders/${orderId}`;
+}
+
+/**
+ * Этап заказа отстаёт от фактов (КП отправлено, а заказ на «Новый»; КП принято и деньги получены, а заказ на «КП»):
+ * какой этап предложить. Сам этап не меняется — его меняет человек (при смене можно написать клиенту). null — не отстаёт.
+ */
+export function orderStageBehind(i: OrderStepInput): OrderStepInput["stage"] | null {
+  if (i.stage === "cancelled" || i.stage === "done") return null;
+  if (i.kind === "cleaning") return i.stage === "new" && i.pickupAt ? "pickup" : null;
+  if (!["new", "measure", "quote"].includes(i.stage)) return null;
+  if (i.quote?.status === "accepted" && (i.paidCents > 0 || i.prepaidCents > 0)) return "prepaid";
+  if ((i.quote?.status === "sent" || i.quote?.status === "accepted") && i.stage !== "quote") return "quote";
+  return null;
+}

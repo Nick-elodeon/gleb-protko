@@ -79,5 +79,6 @@ export async function updateOrderFields(id: string, patch: OrderPatch, actor?: s
   const [o] = await db().update(schema.orders).set(set).where(eq(schema.orders.id, id)).returning();
   if (totalChanged) await logActivity(o.contactId, "order", `Заказ №${o.number}: сумма ${fmtMoney(toCents(cur.total), { decimals: "always" })} → ${fmtMoney(toCents(o.total), { decimals: "always" })}`, { business: "homestory", ref: `order:${o.id}`, actor });
   if (patch.items !== undefined) await logActivity(o.contactId, "order", `Заказ №${o.number}: позиции замера обновлены (${o.items.length})`, { business: "homestory", ref: `order:${o.id}`, actor });
+  if (o.dealId && (patch.items !== undefined || patch.measureAt !== undefined || patch.pickupAt !== undefined)) await (await import("./orders/deal-sync")).syncDealWithOrder(o.id, actor);
   return o;
 }

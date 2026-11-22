@@ -6,7 +6,7 @@ import { db, schema } from "@/lib/db";
 import { findDuplicates } from "@/lib/crm/service";
 import { MANUAL_CHANNELS, createContactChecked } from "@/lib/crm/manual";
 import { once } from "@/lib/crm/claims";
-import { foldLike, digitsOnly } from "@/lib/crm/search";
+import { foldLike, foldWords, digitsOnly } from "@/lib/crm/search";
 import { getScope, scopeBiz } from "@/lib/scope";
 import { assertBiz } from "@/lib/auth/biz-guard";
 
@@ -32,7 +32,8 @@ export const GET = route(async (req: Request) => {
     const digits = /^[\d\s+()-]+$/.test(q) ? digitsOnly(q) : "";
     const biz = scopeBiz(await getScope());
     const rows = await db().select({ id: c.id, name: c.name, phone: c.phone, email: c.email, igUsername: c.igUsername, businesses: c.businesses }).from(c)
-      .where(and(or(foldLike(c.name, q), foldLike(c.email, q), foldLike(c.igUsername, q), foldLike(c.phone, q),
+      // По словам: «Глеб Лид» находит «Глеб Тестовый Лид», «Тестовый» — по второй части имени.
+      .where(and(or(foldWords([c.name, c.email, c.igUsername, c.phone], q),
         digits.length >= 3 ? sql`regexp_replace(coalesce(${c.phone}, ''), '\D', '', 'g') like ${`%${digits}%`}` : undefined),
         sql`${c.businesses} ?| string_to_array(${biz.join(",")}, ',')`)).orderBy(desc(c.lastActivityAt)).limit(8);
     return json({ contacts: rows });

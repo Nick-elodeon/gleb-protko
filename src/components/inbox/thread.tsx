@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { api as request, errorMessage } from "@/lib/api-client";
 import { useClientKey, useSubmit } from "@/components/crm/use-submit";
 import { hm, dm } from "@/lib/time";
+import { parseMoney } from "@/lib/money";
 import { AiPanel } from "./ai-panel";
 import type { TriageView } from "@/lib/messaging/triage";
 import type { SummaryView } from "@/lib/messaging/summary";
@@ -221,8 +222,9 @@ export function ContextActions({ contactId, business, businesses, contactName, d
     setErr(null);
     try {
       if (mode === "deal") {
-        const v = value.trim() ? Number(value.replace(",", ".").replace(/\s/g, "")) : undefined;
-        if (v !== undefined && (!Number.isFinite(v) || v < 0)) { setErr(tl("clients.thread.summaSdelkiVvediteChislo")); return; }
+        const c = value.trim() ? parseMoney(value) : undefined;
+        if (c === null || (c !== undefined && c < 0)) { setErr(tl("clients.thread.summaSdelkiVvediteChislo")); return; }
+        const v = c === undefined ? undefined : c / 100;
         const r = await request<{ deal: { id: string } }>("/api/deals", { method: "POST", body: { business: biz, contactId, title: title.trim() || `${contactName}: ${pipelines.find((p) => p[0] === stage)?.[1]}`, stage, value: v, clientKey: key.get() } });
         key.renew(); toast.ok(tl("clients.common.sdelkaSozdana")); router.push(`/crm/deals/${r.deal.id}`);
       } else {
@@ -233,11 +235,12 @@ export function ContextActions({ contactId, business, businesses, contactName, d
   });
   return (
     <div>
+      {/* На карточке сделки «Сделка» создала бы вторую сделку, а заказ создаётся из «Что дальше»: здесь их нет. */}
       <div className="grid grid-cols-2 gap-1.5">
-        <button onClick={() => setMode(mode === "deal" ? null : "deal")} className="btn-ghost min-h-[44px] px-2 py-1.5 text-small"><Icon name="deal" className="h-4 w-4" />{tl("clients.thread.sdelka")}</button>
-        <button onClick={() => setMode(mode === "task" ? null : "task")} className="btn-ghost min-h-[44px] px-2 py-1.5 text-small"><Icon name="task" className="h-4 w-4" />{tl("common.common.zadacha")}</button>
+        {!dealId && <button onClick={() => setMode(mode === "deal" ? null : "deal")} className="btn-ghost min-h-[44px] px-2 py-1.5 text-small"><Icon name="deal" className="h-4 w-4" />{tl("clients.thread.sdelka")}</button>}
+        <button onClick={() => setMode(mode === "task" ? null : "task")} className={clsx("btn-ghost min-h-[44px] px-2 py-1.5 text-small", dealId && "col-span-2")}><Icon name="task" className="h-4 w-4" />{tl("common.common.zadacha")}</button>
         <a href={`/inbox/new?contact=${contactId}`} className="btn-ghost col-span-2 min-h-[44px] px-2 py-1.5 text-small"><Icon name="chat" className="h-4 w-4" />{tl("clients.common.zapisatZvonokIliSoobschenie")}</a>
-        {biz === "homestory" && <a href={`/orders/new?contact=${contactId}`} className="btn-ghost col-span-2 min-h-[44px] px-2 py-1.5 text-small"><Icon name="order" className="h-4 w-4" />{tl("clients.thread.zakazZamerIliHimchistka")}</a>}
+        {biz === "homestory" && !dealId && <a href={`/orders/new?contact=${contactId}`} className="btn-ghost col-span-2 min-h-[44px] px-2 py-1.5 text-small"><Icon name="order" className="h-4 w-4" />{tl("clients.thread.zakazZamerIliHimchistka")}</a>}
       </div>
       {mode && (
         <form className="mt-2 space-y-2 rounded-xl border border-line bg-stone p-2.5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>

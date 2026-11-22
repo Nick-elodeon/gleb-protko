@@ -4,16 +4,19 @@ import { isUuid } from "@/lib/http";
 import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { CHANNEL_LABEL, ORDER_STAGE_LABEL } from "@/lib/crm/constants";
+import { CHANNEL_LABEL } from "@/lib/crm/constants";
 import { loadPipelines } from "@/lib/crm/pipelines";
 import { dealExtras, isBitrixDeal } from "@/lib/import/bitrix/card";
 import { BitrixCompany, BitrixFields, BitrixHistory, BitrixRows } from "@/components/crm/bitrix-deal";
-import { QUOTE_STATUS_LABEL } from "@/lib/quote";
+import { computeTotals, QUOTE_STATUS_LABEL } from "@/lib/quote";
+import { liveQuoteOf, orderNextStep, orderStepHref } from "@/lib/orders/next-step";
+import { SYNCED_PIPES } from "@/lib/orders/deal-sync";
 import { fmtMoney, toCents } from "@/lib/money";
 import { dm } from "@/lib/time";
-import { BizChip, Money, Avatar, Icon, Pill } from "@/components/ui";
+import { BizChip, Avatar, Icon, Pill } from "@/components/ui";
 import { StatusPill } from "@/components/ui/status-pill";
-import { DealStepper, DealOutcome } from "@/components/crm/deal-actions";
+import { DealStepper, DealOutcome, DealAmountCheck } from "@/components/crm/deal-actions";
+import { HowFoundChips } from "@/components/crm/how-found-chips";
 import { DealProps } from "@/components/crm/deal-card";
 import { TaskCheck } from "@/components/crm/forms";
 import { ContextActions } from "@/components/inbox/thread";
@@ -32,9 +35,8 @@ export default async function DealPage({ params, searchParams }: { params: Promi
   if (!isUuid(id)) notFound();
   const [deal] = await db().select().from(schema.deals).where(eq(schema.deals.id, id));
   if (!deal) notFound();
-  const [[contact], acts, tasks, convs, orders, session, users] = await Promise.all([
+  const [[contact], tasks, convs, orders, session, users] = await Promise.all([
     db().select().from(schema.contacts).where(eq(schema.contacts.id, deal.contactId)),
-    db().select().from(schema.activities).where(and(eq(schema.activities.contactId, deal.contactId))).orderBy(desc(schema.activities.createdAt)).limit(30),
     db().select().from(schema.tasks).where(and(eq(schema.tasks.dealId, id), eq(schema.tasks.done, false))).orderBy(asc(schema.tasks.dueAt)),
     db().select().from(schema.conversations).where(and(eq(schema.conversations.contactId, deal.contactId), eq(schema.conversations.business, deal.business))).orderBy(desc(schema.conversations.lastMessageAt)).limit(1),
     db().select().from(schema.orders).where(eq(schema.orders.dealId, id)).orderBy(desc(schema.orders.createdAt)),
@@ -55,27 +57,52 @@ export default async function DealPage({ params, searchParams }: { params: Promi
   const inbox = convs[0] ? `/inbox/${convs[0].id}` : `/inbox/new?contact=${deal.contactId}`;
   const daysInStage = Math.floor((now.getTime() - deal.stageChangedAt.getTime()) / DAY);
   const stale = deal.status === "open" && !!stageDef?.slaDays && daysInStage > stageDef.slaDays;
-  const order = orders[0];
+  // Действующий заказ сделки: последний неотменённый (иначе последний). «Что дальше» сделки берётся из него.
+  const order = orders.find((o) => o.stage !== "cancelled") ?? orders[0];
   const hs = deal.business === "homestory";
   const newOrder = `/orders/new?contact=${deal.contactId}&deal=${deal.id}`;
   const owner = deal.ownerId ? users.find((u) => u.id === deal.ownerId)?.name ?? null : null;
+  const orderQuotes = order ? quotes.filter((q) => q.orderId === order.id) : [];
+  const oq = liveQuoteOf(orderQuotes);
+  const oStep = order ? orderNextStep({
+    kind: order.kind, stage: order.stage, measured: order.items.some((i) => !!i.widthCm && !!i.heightCm), now,
+    totalCents: toCents(order.total), paidCents: toCents(order.paid), prepaidCents: toCents(order.prepaid), fabricStatus: order.fabricStatus, pickupAt: order.pickupAt,
+    quote: oq ? { status: oq.status as "draft" | "sent" | "accepted" | "declined", sentAt: oq.sentAt, number: oq.number } : null,
+  }) : null;
+  const synced = pk in SYNCED_PIPES;
+
+  // Сверка суммы: сделка против КП (принятого, иначе действующего) или суммы заказа.
+  const acceptedQ = orderQuotes.find((q) => q.status === "accepted");
+  const refQ = acceptedQ ?? (oq && oq.status !== "declined" ? oq : null);
+  const refQCents = acceptedQ && order ? toCents(order.total) : refQ ? (await computeTotals(refQ)).total : 0;
+  const amountRef = refQ && refQCents > 0 ? { cents: refQCents, quote: refQ.number, draft: refQ.status === "draft" }
+    : order && toCents(order.total) > 0 ? { cents: toCents(order.total), order: order.number } : null;
+  const dealCents = toCents(deal.value);
+  const amountMismatch = hs && deal.status !== "lost" && !!amountRef && amountRef.cents !== dealCents;
 
   // «Что дальше» сделки — детерминированно по статусу, бизнесу и связанному заказу.
-  let situation: string, primary: NextStepAction | undefined;
+  let situation: string, primary: NextStepAction | undefined, why: string | undefined;
   const others: NextStepAction[] = [{ label: tl("common.common.napisatKlientu"), href: inbox }];
+  const orderPrimary = order && oStep ? (["ask_review", "reopen"].includes(oStep.key) ? { label: tl("clients.id.otkrytZakaz", { number: order.number }), href: `/orders/${order.id}` } : { label: oStep.label, href: orderStepHref(order.id, oStep.key) }) : undefined;
   if (deal.status === "lost") { situation = tl("clients.id.sdelkaProigrana", { lostReason: deal.lostReason ? `: ${deal.lostReason}` : "" }); }
   else if (deal.status === "won") {
-    situation = hs ? (order ? tl("clients.id.sdelkaVyigranaZakaz", { number: order.number, orderstagelabel: ORDER_STAGE_LABEL[order.stage] }) : tl("clients.id.sdelkaVyigranaZakazaEsche")) : tl("clients.id.sdelkaVyigrana");
-    primary = hs ? (order ? { label: tl("clients.id.otkrytZakaz", { number: order.number }), href: `/orders/${order.id}` } : { label: tl("common.common.sozdatZakaz"), href: newOrder }) : undefined;
+    situation = hs ? (order && oStep ? tl("clients.dealSync.wonOrderSituation", { number: order.number, situation: oStep.situation }) : tl("clients.id.sdelkaVyigranaZakazaEsche")) : tl("clients.id.sdelkaVyigrana");
+    primary = hs ? (orderPrimary ?? { label: tl("common.common.sozdatZakaz"), href: newOrder }) : undefined;
   } else if (hs) {
-    if (order) { situation = tl("clients.id.estZakaz", { number: order.number, orderstagelabel: ORDER_STAGE_LABEL[order.stage] }); primary = { label: tl("clients.id.otkrytZakaz", { number: order.number }), href: `/orders/${order.id}` }; }
+    if (order && oStep) {
+      // Этап сделки может отставать (воронка из Bitrix или заказ старше правила): ситуацию и кнопку даёт заказ, а не этап сделки.
+      situation = tl("clients.dealSync.orderSituation", { number: order.number, situation: oStep.situation });
+      primary = orderPrimary;
+      why = synced ? tl("clients.dealSync.autoNote") : tl("clients.dealSync.bitrixNote");
+      if (primary?.href !== `/orders/${order.id}`) others.unshift({ label: tl("clients.id.otkrytZakaz", { number: order.number }), href: `/orders/${order.id}` });
+    }
     else { situation = tl("clients.id.zakazaSZameromEsche", { label: stageDef?.label ?? tl("clients.common.etap") }); primary = { label: tl("clients.id.sozdatZakazZamer"), href: newOrder }; }
   } else {
     situation = tl("clients.id.t", { label: stageDef?.label ?? tl("clients.common.etap"), expectedAt: deal.expectedAt ? tl("clients.id.sleduyuschiyShag", { expectedAt: dm(deal.expectedAt) }) : "" });
     primary = sk === "interest" || sk === "first_booked" ? { label: tl("clients.id.zapisatNaVizit"), href: `/bookings/new?contact=${deal.contactId}` } : { label: tl("common.common.napisatKlientu"), href: inbox };
     if (primary.href === inbox) others.shift();
   }
-  if (stale) situation += tl("clients.id.vEtapeDnNorma", { daysInStage, slaDays: stageDef!.slaDays });
+  if (stale && !(hs && order)) situation += tl("clients.id.vEtapeDnNorma", { daysInStage, slaDays: stageDef!.slaDays });
   if (hs && deal.status === "open" && order) others.push({ label: tl("clients.id.escheOdinZakaz"), href: newOrder });
 
   return (
@@ -87,28 +114,26 @@ export default async function DealPage({ params, searchParams }: { params: Promi
           {bx && <HeaderChip title={tl("orders.bitrix.card.badgeHint")}>{bx.number ? tl("orders.bitrix.card.badgeN", { n: bx.number }) : tl("orders.bitrix.fromBitrix")}</HeaderChip>}
           {Number(deal.value) > 0 && <HeaderChip title={tl("common.common.summa")}>{fmtMoney(toCents(deal.value))}</HeaderChip>}
           {owner && <HeaderChip title={tl("common.common.otvetstvennyy")}>@{owner}</HeaderChip>}
-          {deal.status === "open" && <HeaderChip tone={stale ? "warn" : undefined} title={tl("clients.id.dneyVEtape")}>{tl("clients.id.dnVEtape", { daysInStage })}</HeaderChip>}
+          {deal.status === "open" && <HeaderChip tone={stale ? "warn" : undefined} title={tl("clients.id.dneyVEtape")}>{daysInStage === 0 ? tl("clients.dealSync.stageToday") : tl("clients.dealSync.daysOnStage", { n: daysInStage })}</HeaderChip>}
           <span>{tl("clients.id.sozdana", { createdAt: dm(deal.createdAt) })}{sourceText && tl("clients.id.istochnik", { channellabel: sourceText })}</span>
         </>}
         actions={canEdit ? <DealOutcome id={deal.id} status={deal.status} business={deal.business} contactId={deal.contactId} quiet /> : undefined} />
-      <div className="mb-4"><DealStepper id={deal.id} stages={pipe.stages.filter((s) => s.semantics === "process").map((s) => ({ key: `${pk}:${s.key}`, label: s.label }))} current={deal.stage} status={deal.status} /></div>
+      <div className="mb-4"><DealStepper id={deal.id} stages={pipe.stages.filter((s) => s.semantics === "process").map((s) => ({ key: `${pk}:${s.key}`, label: s.label }))} current={deal.stage} status={deal.status} measureHref={hs && !order && pk === "hs_sewing" ? newOrder : undefined} /></div>
 
       <EntityTabs active={tab} tabs={[{ key: "overview", label: tl("common.common.obzor") }, { key: "quotes", label: tl("clients.common.kp"), count: quotes.length }, { key: "files", label: tl("common.common.fayly") }, { key: "activity", label: tl("common.common.aktivnost") }]} />
 
       {tab === "overview" && (
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0 space-y-4">
-            <NextStep situation={situation} primary={primary} others={others} why={stale ? tl("clients.id.sdelkaDolsheNormyV") : undefined} />
+            <NextStep situation={situation} primary={primary} others={others} why={why ?? (stale ? tl("clients.id.sdelkaDolsheNormyV") : undefined)} />
+            {amountMismatch && amountRef && (
+              <DealAmountCheck id={deal.id} refCents={amountRef.cents} canEdit={canEdit}
+                text={"quote" in amountRef
+                  ? tl(amountRef.draft ? "clients.dealSync.amountQuoteDraft" : "clients.dealSync.amountQuote", { deal: fmtMoney(dealCents, { decimals: "auto" }), ref: fmtMoney(amountRef.cents, { decimals: "auto" }), number: amountRef.quote })
+                  : tl("clients.dealSync.amountOrder", { deal: fmtMoney(dealCents, { decimals: "auto" }), ref: fmtMoney(amountRef.cents, { decimals: "auto" }), number: amountRef.order })}
+                label={"quote" in amountRef ? tl("clients.dealSync.takeFromQuote") : tl("clients.dealSync.takeFromOrder")} />
+            )}
             {deal.lostReason && deal.status === "lost" && <p className="rounded-lg bg-bad/5 px-4 py-3 text-sm text-bad-text">{tl("clients.id.prichinaProigrysha", { lostReason: deal.lostReason })}</p>}
-            <section className="card p-4" aria-labelledby="key-h">
-              <h2 id="key-h" className="h2 mb-2">{tl("common.common.klyuchevoe")}</h2>
-              <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-                <div><dt className="text-xs text-muted">{tl("common.common.summa")}</dt><dd className="font-semibold"><Money value={deal.value} /></dd></div>
-                <div><dt className="text-xs text-muted">{tl("clients.common.etap")}</dt><dd className="font-semibold">{stageDef?.label ?? deal.stage}</dd></div>
-                <div><dt className="text-xs text-muted">{tl("common.common.zakazy")}</dt><dd className="font-semibold">{orders.length || "—"}</dd></div>
-                <div><dt className="text-xs text-muted">{tl("clients.common.istochnik")}</dt><dd className="font-semibold">{sourceText ?? "—"}{deal.campaign ? <span className="block text-xs font-normal text-muted">{deal.campaign}</span> : null}</dd></div>
-              </dl>
-            </section>
             {bx && <BitrixFields x={bx} dealId={deal.id} owner={isOwner} />}
             {bx && <BitrixRows x={bx} />}
             {bx && <BitrixHistory x={bx} />}
@@ -123,7 +148,11 @@ export default async function DealPage({ params, searchParams }: { params: Promi
               {convs[0] && <Link href={`/inbox/${convs[0].id}`} className="btn-ghost mt-3 w-full"><Icon name="chat" className="h-4 w-4" />{tl("clients.id.otkrytPerepisku")}</Link>}
             </div>
             <div className="card p-4">
-              <DealProps id={deal.id} title={deal.title} valueCents={toCents(deal.value)} expectedAt={deal.expectedAt?.toISOString() ?? null} source={sourceText} owner={owner} ownerId={deal.ownerId} people={users.filter((u) => u.active || u.id === deal.ownerId).map((u) => ({ value: u.id, label: u.name }))} stage={stageDef?.label ?? deal.stage} canEdit={canEdit && deal.status === "open"} />
+              <DealProps id={deal.id} title={deal.title} valueCents={toCents(deal.value)} expectedAt={deal.expectedAt?.toISOString() ?? null} source={sourceText ? `${sourceText}${deal.campaign ? ` · ${deal.campaign}` : ""}` : null} owner={owner} ownerId={deal.ownerId} people={users.filter((u) => u.active || u.id === deal.ownerId).map((u) => ({ value: u.id, label: u.name }))} canEdit={canEdit && deal.status === "open"} />
+              <div className="mt-3 border-t border-line pt-3">
+                <h3 className="mb-1.5 text-label font-semibold tracking-wide text-muted">{tl("common.common.otkudaUznali")}</h3>
+                <HowFoundChips entityType="deal" entityId={deal.id} readOnly={!canEdit} />
+              </div>
               <div className="mt-3 border-t border-line pt-3">
                 <h3 className="mb-1.5 text-label font-semibold tracking-wide text-muted">{tl("common.common.svyazano")}</h3>
                 <div className="flex flex-wrap gap-1.5">
@@ -159,18 +188,8 @@ export default async function DealPage({ params, searchParams }: { params: Promi
 
       {tab === "files" && <EntityFiles type="deal" id={deal.id} />}
 
-      {tab === "activity" && (
-        <div className="space-y-6">
-          <EntityActivity type="deal" id={deal.id} />
-          <section>
-            <h3 className="mb-2 text-sm font-semibold">{tl("clients.common.istoriyaKlienta")}</h3>
-            <ol className="card divide-y divide-line">
-              {acts.length === 0 && <li className="px-4 py-3 text-sm text-muted">{tl("clients.id.pokaPusto")}</li>}
-              {acts.map((a) => <li key={a.id} className="px-4 py-3 text-sm">{a.text}<div className="text-xs text-muted">{dm(a.createdAt, true)}{a.actor !== "system" && `, ${a.actor}`}</div></li>)}
-            </ol>
-          </section>
-        </div>
-      )}
+      {/* Одна лента: комментарии, изменения и история сделки (этапы, заказ, оплаты) — в «Активности». */}
+      {tab === "activity" && <EntityActivity type="deal" id={deal.id} />}
     </div>
   );
 }

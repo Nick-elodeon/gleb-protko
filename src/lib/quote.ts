@@ -153,6 +153,7 @@ export async function sendQuote(id: string, actor?: { id?: string | null; name?:
   await activity(r, `КП №${r.number} отправлено клиенту на ${fmtMoney(t.total, { decimals: "always" })}`, actor?.name);
   const o = r.orderId ? await loadOrder(r.orderId) : null;
   await emit("quote_sent", { quoteId: r.id, orderId: r.orderId, dealId: r.dealId, contactId: o?.contactId ?? null, actor: actor?.name });
+  if (r.orderId) await (await import("./orders/deal-sync")).syncDealWithOrder(r.orderId, actor?.name);
   return { quote: r, already: false };
 }
 
@@ -199,6 +200,7 @@ export async function acceptQuoteTx(tx: Tx, id: string, actor?: { id?: string | 
 /** Клиент согласился (из панели: «Клиент согласился»). */
 export async function acceptQuote(id: string, actor?: { id?: string | null; name?: string }): Promise<{ quote: Quote; totals: Totals }> {
   const r = await withTx((tx) => acceptQuoteTx(tx, id, actor));
+  if (!r.already && r.quote.orderId) await (await import("./orders/deal-sync")).syncDealWithOrder(r.quote.orderId, actor?.name);
   return { quote: r.quote, totals: r.totals };
 }
 

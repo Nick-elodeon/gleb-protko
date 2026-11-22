@@ -9,6 +9,8 @@ import { ORDER_STAGE_LABEL, PIPELINES, CHANNEL_LABEL } from "../crm/constants";
 import type { FieldChange } from "./types";
 import { PURPOSE_LABEL } from "../consent/purposes";
 import type { ConsentPurpose } from "../db/schema/consent";
+import { chipByKey } from "../marketing/attribution-normalize";
+import { t } from "@/i18n";
 
 const STATUS_LABEL: Record<string, string> = {
   ...ORDER_STAGE_LABEL,
@@ -59,6 +61,8 @@ export function fmtValue(v: unknown, meta: FieldMeta | undefined, field: string,
   if (v === null || v === undefined || v === "") return EMPTY;
   if (type === "feedback" && field === "rating") return `${v} из 5`;
   if (type === "feedback" && field === "source") return FEEDBACK_SOURCE[String(v)] ?? String(v);
+  // «Откуда узнали?» (how_found): ключ ответа → его подпись («facebook» → «Facebook / Instagram»).
+  if (field === "how_found" && typeof v === "string") return chipByKey(v)?.label ?? v;
   const kind = meta?.kind ?? (/cents$/i.test(field) ? "money" : /(At|Until)$/.test(field) ? "date" : undefined);
   if (kind === "money") return fmtMoneyValue(v, field);
   if (kind === "date") return typeof v === "string" || v instanceof Date ? fmtWhen(v) : String(v);
@@ -91,7 +95,9 @@ export function fieldLabel(field: string, fields: Record<string, FieldMeta> | un
     checklist: "Чек-лист", needsReview: "Нужна проверка", reviewState: "Проверка", completedAt: "Выполнено", items: "Позиции",
     rating: "Оценка", source: "Источник", publicOk: "Можно публиковать", tags: "Теги", healthOverride: "Допуск по анкете", decision: "Решение по анкете", result: "Результат анкеты", version: "Версия текста",
   };
-  return FALLBACK[field] ?? field;
+  if (field === "how_found") return t("common.activity.howFound");
+  // Неизвестный служебный ключ (how_found, snake_case, camelCase) не показываем как есть.
+  return FALLBACK[field] ?? (/^[a-z]+([A-Z_][a-zA-Z]*)+$/.test(field) ? t("common.activity.someField") : field);
 }
 
 export function formatChanges(changes: Record<string, [unknown, unknown]>, fields: Record<string, FieldMeta> | undefined, users: Map<string, string> = new Map(), type = ""): FieldChange[] {
@@ -117,6 +123,22 @@ const VERB: Record<string, string> = {
 
 const ACC: Record<string, string> = { Задача: "задачу", Сделка: "сделку", Рассылка: "рассылку", Запись: "запись" };
 const acc = (label: string) => ACC[label] ?? label.toLowerCase();
+
+/**
+ * Безличная фраза для изменений без человека (система, интеграция, клиент по ссылке): «Изменено «Сумма»: …»,
+ * «Согласие на рассылки WhatsApp: дано» — без «Система изменил(а)».
+ */
+export function impersonalSummary(action: string, typeLabel: string, changes: FieldChange[]): string {
+  if (action === "create") return t("common.activity.created", { what: typeLabel.toLowerCase() });
+  if (action === "delete") return t("common.activity.deleted", { what: typeLabel.toLowerCase() });
+  if (changes.length === 1 && changes[0].field.startsWith("consent.")) {
+    const what = changes[0].label.replace(/^[^:]+: /, "");
+    return t(changes[0].to === STATUS_LABEL.withdrawn ? "common.activity.consentWithdrawn" : "common.activity.consentGranted", { what });
+  }
+  if (changes.length === 1) return t("common.activity.changedOne", { field: changes[0].label });
+  if (!changes.length) return t("common.activity.changedNone");
+  return t("common.activity.changedMany", { n: changes.length });
+}
 
 /** «создал(а) задачу», «изменил(а) «Сумма»», «изменил(а) 3 поля». */
 export function changeSummary(action: string, typeLabel: string, changes: FieldChange[]): string {

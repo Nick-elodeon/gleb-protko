@@ -7,7 +7,9 @@ import { Money } from "@/components/ui";
 import { api as request, errorMessage } from "@/lib/api-client";
 import { t } from "@/i18n";
 
-export type BoardCard = { id: string; title: string; sub: string; value: number; days: number; late: boolean; stage: string; href: string; flag?: string; biz: "polar" | "homestory" };
+export type BoardCard = { id: string; title: string; sub: string; value: number; days: number; late: boolean; stage: string; href: string; flag?: string; biz: "polar" | "homestory";
+  /** Этапы, куда карточку можно перенести (у химчистки нет «Замера» и «КП», у пошива нет «Забора»). Без списка — любые колонки. */
+  allowed?: string[] };
 /** `count`/`sum` — итоги этапа с сервера, когда на доске показана только часть карточек (большие перенесённые воронки). */
 /** `color` — цвет этапа из источника (Bitrix красит колонки), полоской над заголовком. */
 export type BoardColumn = { key: string; label: string; count?: number; sum?: number; color?: string | null };
@@ -21,6 +23,8 @@ export function Board({ columns, cards, moveBase, field = "stage", confirmMove }
   const router = useRouter();
   const [items, setItems] = useState(cards);
   const [over, setOver] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<BoardCard | null>(null);
+  const can = (c: BoardCard | null | undefined, to: string) => !c?.allowed || c.allowed.includes(to);
   const [err, setErr] = useState<string | null>(null);
   const moving = useRef(new Set<string>());
   // The server is the source of truth: when the page re-renders with fresh props (router.refresh, another user, a stage changed
@@ -31,6 +35,7 @@ export function Board({ columns, cards, moveBase, field = "stage", confirmMove }
   const move = async (id: string, to: string) => {
     const card = items.find((c) => c.id === id);
     if (!card || card.stage === to || moving.current.has(id)) return;
+    if (!can(card, to)) { setErr(t("clients.board.stageNotForCard", { stage: columns.find((c) => c.key === to)?.label ?? to })); return; }
     let extra: Record<string, unknown> = {};
     if (confirmMove) { const r = await confirmMove(card, to); if (r === null) return; extra = r; }
     const before = card;
@@ -49,17 +54,18 @@ export function Board({ columns, cards, moveBase, field = "stage", confirmMove }
           const count = col.count ?? list.length;
           return (
             <section key={col.key} aria-label={col.label}
-              onDragOver={(e) => { e.preventDefault(); setOver(col.key); }} onDragLeave={() => setOver(null)}
-              onDrop={(e) => { e.preventDefault(); setOver(null); move(e.dataTransfer.getData("text/plain"), col.key); }}
-              className={clsx("flex w-[272px] shrink-0 flex-col rounded-xl bg-stone-2/70 p-2 transition-colors", over === col.key && "bg-primary/10")}>
+              onDragOver={(e) => { if (!can(dragging, col.key)) return; e.preventDefault(); setOver(col.key); }} onDragLeave={() => setOver(null)}
+              onDrop={(e) => { e.preventDefault(); setOver(null); setDragging(null); move(e.dataTransfer.getData("text/plain"), col.key); }}
+              className={clsx("flex w-[272px] min-w-[272px] max-w-[272px] shrink-0 flex-col rounded-xl bg-stone-2/70 p-2 transition-colors", over === col.key && "bg-primary/10", dragging && !can(dragging, col.key) && "opacity-40")}>
               {col.color && HEX.test(col.color) && <div aria-hidden className="mb-1.5 h-1 rounded-full" style={{ background: col.color }} />}
-              <header className="flex items-baseline justify-between px-1.5 pb-2 pt-1">
-                <h3 className="text-small font-semibold">{col.label} <span className="num font-normal text-muted">{count}</span></h3>
-                {sum > 0 && <Money value={sum} className="text-xs text-muted" />}
+              {/* Длинные названия этапов (из Bitrix бывают в сотни символов) — две строки и полное название в подсказке. */}
+              <header className="flex items-baseline justify-between gap-2 px-1.5 pb-2 pt-1" title={col.label}>
+                <h3 className="min-w-0 text-small font-semibold"><span className="line-clamp-2 break-words [overflow-wrap:anywhere]">{col.label}</span></h3>
+                <span className="flex shrink-0 items-baseline gap-1.5"><span className="num text-small text-muted">{count}</span>{sum > 0 && <Money value={sum} className="text-xs text-muted" />}</span>
               </header>
               <div className="flex min-h-[60px] flex-col gap-2">
                 {list.map((c) => (
-                  <article key={c.id} draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", c.id)}
+                  <article key={c.id} draggable onDragStart={(e) => { e.dataTransfer.setData("text/plain", c.id); setDragging(c); }} onDragEnd={() => { setDragging(null); setOver(null); }}
                     className={clsx("group cursor-grab rounded-[10px] border border-line bg-white p-3 active:cursor-grabbing rail", c.biz === "polar" ? "rail-polar" : "rail-homestory")}>
                     <Link href={c.href} className="block text-sm font-semibold leading-snug hover:text-primary">{c.title}</Link>
                     <div className="mt-0.5 truncate text-xs text-muted">{c.sub}</div>
@@ -70,7 +76,7 @@ export function Board({ columns, cards, moveBase, field = "stage", confirmMove }
                     </div>
                     <select aria-label={t("clients.board.perenestiNaEtap")} value={c.stage} onChange={(e) => move(c.id, e.target.value)}
                       className="mt-2 w-full rounded-md border border-line bg-stone px-2 py-1 text-xs text-muted md:sr-only md:focus:not-sr-only md:group-hover:not-sr-only">
-                      {columns.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                      {columns.filter((x) => x.key === c.stage || can(c, x.key)).map((x) => <option key={x.key} value={x.key}>{x.label.length > 80 ? `${x.label.slice(0, 79)}…` : x.label}</option>)}
                     </select>
                   </article>
                 ))}

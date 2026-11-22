@@ -70,13 +70,16 @@ export async function boardPipelines(biz: Business[], q: Reader = db()): Promise
   if (!all.length) return { pipes: [], defaultKey: "" };
   const D = schema.deals;
   const pk = sql<string>`split_part(${D.stage}, ':', 1)`;
-  const used = await q.select({ business: D.business, pk, n: sql<number>`count(*)::int` }).from(D).where(inArray(D.business, biz)).groupBy(D.business, pk);
+  const used = await q.select({ business: D.business, pk, n: sql<number>`count(*)::int`, open: sql<number>`count(*) filter (where ${D.status} = 'open')::int` }).from(D).where(inArray(D.business, biz)).groupBy(D.business, pk);
   const hasDeals = (p: Pipe) => used.some((u) => u.business === p.business && u.pk === p.key && u.n > 0);
+  const hasOpen = (p: Pipe) => used.some((u) => u.business === p.business && u.pk === p.key && u.open > 0);
   const ext = all.filter((p) => p.source !== "system");
   const sys = all.filter((p) => p.source === "system" && hasDeals(p));
   const ordered = [...ext.filter((p) => p.key === LEADS_KEY), ...ext.filter((p) => p.key !== LEADS_KEY), ...sys];
   const pipes = ordered.length ? ordered : all;
-  const def = pipes.find((p) => p.source !== "system" && p.key !== LEADS_KEY) ?? pipes[0];
+  const pref = pipes.find((p) => p.source !== "system" && p.key !== LEADS_KEY) ?? pipes[0];
+  // Пустая воронка по умолчанию выглядит как «всё пропало» (аудит w6): открываем первую, где есть открытые сделки.
+  const def = hasOpen(pref) ? pref : [pref, ...pipes].find(hasOpen) ?? pref;
   return { pipes, defaultKey: def.key };
 }
 

@@ -33,16 +33,32 @@ export default async function DaySheet({ searchParams }: { searchParams: Promise
     .filter(([at]) => at && at >= from && at < to).map(([at, label]) => ({ at: at!, label, x, name: name ?? t("orders.common.klientUdalen"), phone })))
     .sort((a, b) => a.at.getTime() - b.at.getTime());
   const shift = (n: number) => ymd(new Date(from.getTime() + n * 86_400_000 + 12 * 3600_000));
+  // Дни с выездами на две недели от сегодня: пустой «сегодня» не тупик, сразу видно, когда ближайшие выезды.
+  const today = ymd(new Date());
+  const winFrom = fromZonedTime(`${today}T00:00:00`, TZ), winTo = new Date(winFrom.getTime() + 15 * 86_400_000);
+  const ahead = await db().select({ m: o.measureAt, p: o.pickupAt, d: o.deliveryAt }).from(o)
+    .where(and(sql`${o.stage} <> 'cancelled'`, or(and(gte(o.measureAt, winFrom), lt(o.measureAt, winTo)), and(gte(o.pickupAt, winFrom), lt(o.pickupAt, winTo)), and(gte(o.deliveryAt, winFrom), lt(o.deliveryAt, winTo))), scopeQuery(session, "order")));
+  const perDay = new Map<string, number>();
+  for (const r of ahead) for (const at of [r.m, r.p, r.d]) if (at && at >= winFrom && at < winTo) perDay.set(ymd(at), (perDay.get(ymd(at)) ?? 0) + 1);
+  const days = [...perDay.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const dayLabel = (d: string) => d === today ? t("common.common.segodnya") : new Intl.DateTimeFormat(intlLocale(), { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).format(fromZonedTime(`${d}T12:00:00`, TZ));
+  const nextDay = days.find(([d]) => d > day)?.[0] ?? null;
   const pretty = new Intl.DateTimeFormat(intlLocale(), { timeZone: TZ, weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(from);
   return (
     <div className="page-form print:max-w-none">
       <PrintChrome />
       <div className="print:hidden">
-        <PageHeader back={{ href: "/orders", label: t("common.common.zakazy") }} title={t("common.common.listNaDen")} sub={pretty}
-          actions={<><Link href={`?date=${shift(-1)}`} className="btn-ghost">{t("orders.day.vchera")}</Link><Link href={`?date=${shift(1)}`} className="btn-ghost">{t("orders.day.zavtra")}</Link><PrintButton /></>} />
+        <PageHeader back={{ href: "/orders", label: t("common.common.zakazy") }} title={t("orders.dealSync.dayTitle")} sub={pretty}
+          actions={<><Link href={`?date=${shift(-1)}`} className="btn-ghost">{t("orders.day.vchera")}</Link>{day !== today && <Link href="?" className="btn-ghost">{t("common.common.segodnya")}</Link>}<Link href={`?date=${shift(1)}`} className="btn-ghost">{t("orders.day.zavtra")}</Link><PrintButton /></>} />
+        {days.length > 0 && (
+          <nav className="-mt-2 mb-4 flex flex-wrap gap-1.5" aria-label={t("orders.dealSync.daysWithVisits")}>
+            <span className="self-center text-xs text-muted">{t("orders.dealSync.daysWithVisits")}:</span>
+            {days.map(([d, n]) => <Link key={d} href={`?date=${d}`} aria-current={d === day ? "date" : undefined} className={d === day ? "btn-primary min-h-[36px] px-3 text-sm" : "btn-ghost min-h-[36px] px-3 text-sm"}>{dayLabel(d)} <span className="num opacity-70">{n}</span></Link>)}
+          </nav>
+        )}
       </div>
       <h1 className="mb-3 hidden text-xl font-bold print:block">{t("orders.day.homestoryListNaDen", { pretty })}</h1>
-      {stops.length === 0 ? <p className="card px-5 py-8 text-center text-sm text-muted print:border-0">{t("orders.day.naEtotDenZamerov")}</p> : (
+      {stops.length === 0 ? <p className="card px-5 py-8 text-center text-sm text-muted print:border-0">{t("orders.day.naEtotDenZamerov")}{nextDay && <> <Link href={`?date=${nextDay}`} className="font-semibold text-primary print:hidden">{t("orders.dealSync.nextVisitDay", { day: dayLabel(nextDay) })}</Link></>}</p> : (
         <ol className="space-y-3">
           {stops.map((s, i) => {
             const debt = toCents(s.x.total) - toCents(s.x.paid);

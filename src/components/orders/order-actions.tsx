@@ -180,15 +180,16 @@ export function OrderFields({ id, o, users, fabricStatuses, phone, completedAt, 
 
 type NewDraft = { kind: "cleaning" | "sewing"; c: { name: string; phone: string }; address: string; when: string | null; items: OrderItem[]; note: string };
 
-export function NewOrderForm({ contact, dealId }: { contact: { id: string; name: string; address: string | null } | null; dealId: string | null }) {
+export function NewOrderForm({ contact, dealId, defaultKind }: { contact: { id: string; name: string; address: string | null } | null; dealId: string | null; /** Вид по воронке сделки (пошив / химчистка). */ defaultKind?: "cleaning" | "sewing" }) {
   const router = useRouter();
   const toast = useToast();
-  const draft = useDraft<NewDraft>(`new-order:${contact?.id ?? "none"}`);
-  const [kind, setKind] = useState<"cleaning" | "sewing">("cleaning");
+  const draft = useDraft<NewDraft>(`new-order:${contact?.id ?? "none"}:${dealId ?? ""}`);
+  const [kind, setKind] = useState<"cleaning" | "sewing">(defaultKind ?? "cleaning");
   const [c, setC] = useState({ name: "", phone: "" });
   const [address, setAddress] = useState(contact?.address ?? "");
   const [when, setWhen] = useState<string | null>(null);
-  const [items, setItems] = useState<OrderItem[]>([{ room: tl("orders.common.gostinaya"), windows: 1, kind: tl("orders.orderActions.portery") }]);
+  // Пустая строка с подсказками, а не готовая «Гостиная / Портьеры»: иначе заказ создаётся с выдуманной позицией.
+  const [items, setItems] = useState<OrderItem[]>([{ room: "", windows: 1, kind: "" }]);
   const [note, setNote] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

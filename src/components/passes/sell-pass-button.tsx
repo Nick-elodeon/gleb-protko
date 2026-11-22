@@ -56,6 +56,7 @@ export function SellPassButton({ types, contact, label = "Продать або�
     if (!who) { setErr("Выберите клиента."); return; }
     const priceC = price.trim() ? parseMoney(price) : 0, paidC = paid.trim() ? parseMoney(paid) : 0;
     if (priceC === null || paidC === null || priceC < 0 || paidC < 0) { setErr("Сумма указана неверно: введите число, например 100 или 99,50."); return; }
+    if (priceC && paidC && paidC > priceC) { setErr(`Принято больше цены абонемента (${fmtMoney(priceC)}). Проверьте сумму в поле «Принято сейчас».`); return; }
     const n = sessions.trim() ? Number(sessions) : null;
     setBusy(true); setErr(null);
     try {
@@ -88,8 +89,8 @@ export function SellPassButton({ types, contact, label = "Продать або�
             <div className="sm:col-span-2"><label className="label" htmlFor="sp-title">Название</label><input id="sp-title" className="input" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
             <div><label className="label" htmlFor="sp-n">Сеансов (пусто = безлимит)</label><input id="sp-n" className="input num" inputMode="numeric" value={sessions} onChange={(e) => setSessions(e.target.value.replace(/\D/g, ""))} /></div>
             <DateTimeField dateOnly label="Действует до" value={until} onChange={setUntil} />
-            <div><label className="label" htmlFor="sp-price">Цена, €</label><input id="sp-price" className="input num" inputMode="decimal" value={price} onChange={(e) => { setPrice(e.target.value); setPaid(e.target.value); }} placeholder="не указана" /></div>
-            <div><label className="label" htmlFor="sp-paid">Принято сейчас, €</label><input id="sp-paid" className="input num" inputMode="decimal" value={paid} onChange={(e) => setPaid(e.target.value)} placeholder="0 — оплатит позже" /></div>
+            <div><label className="label" htmlFor="sp-price">Цена, €</label><input id="sp-price" className="input num" inputMode="decimal" value={price} onFocus={(e) => e.target.select()} onChange={(e) => { setPrice(e.target.value); setPaid(e.target.value); }} placeholder="не указана" /></div>
+            <div><label className="label" htmlFor="sp-paid">Принято сейчас, €</label><input id="sp-paid" className="input num" inputMode="decimal" value={paid} onFocus={(e) => e.target.select()} onChange={(e) => setPaid(e.target.value)} placeholder="0 — оплатит позже" /></div>
             <div><label className="label" htmlFor="sp-m">Способ оплаты</label><select id="sp-m" className="input" value={method} onChange={(e) => setMethod(e.target.value as typeof method)}><option value="cash">Наличные</option><option value="card">Карта</option><option value="transfer">Перевод</option></select></div>
           </div>
           {err && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm font-semibold text-bad">{err}</p>}

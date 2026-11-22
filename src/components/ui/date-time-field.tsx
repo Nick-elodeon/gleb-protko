@@ -43,15 +43,20 @@ export function DateTimeField({ value, onChange, label, required, disabled, name
   const [time, setTime] = useState(t0);
   const [lastLocal, setLastLocal] = useState(local);
   const picker = useRef<HTMLInputElement>(null);
-  if (local !== lastLocal) { setLastLocal(local); setDate(toRu(d0)); setTime(t0); }
+  // Значение, которое поле само только что отдало наверх: когда оно вернётся пропсом, поля не перезаписываем
+  // (иначе неполное время превращалось в «00:00», и ввести другое время было нельзя).
+  const emitted = useRef<string | null>(null);
+  if (local !== lastLocal) { setLastLocal(local); if (local !== emitted.current) { setDate(toRu(d0)); setTime(t0); } }
 
   const dateOk = !date || !!fromRu(date);
   const timeOk = !time || /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
   const commit = (d: string, t: string) => {
     const ymd = fromRu(d);
-    if (!ymd) { onChange(null); return; }
+    if (!ymd) { emitted.current = ""; onChange(null); return; }
     const full = /^([01]\d|2[0-3]):[0-5]\d$/.test(t) ? t : "00:00";
-    onChange(rigaLocalToIso(`${ymd}T${full}`));
+    const iso = rigaLocalToIso(`${ymd}T${full}`);
+    emitted.current = toRigaLocalInput(iso);
+    onChange(iso);
   };
   const iso = value ? new Date(value).toISOString() : "";
   return (

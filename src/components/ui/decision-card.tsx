@@ -115,6 +115,15 @@ type Props = {
 
 type Mode = "idle" | "confirm" | "no" | "comment" | "menu";
 
+/** «Формат: carousel · Язык: LV» → «Формат: карусель · Язык: латышский»: сырые значения из базы Глебу ничего не говорят. */
+const FORMAT_WORD: Record<string, string> = { carousel: "карусель", single: "одна картинка", image: "картинка", photo: "фото", story: "сторис", stories: "сторис", reel: "видео", reels: "видео", video: "видео", text: "текст", post: "пост" };
+const LANG_WORD: Record<string, string> = { lv: "латышский", ru: "русский", en: "английский" };
+export function humanCaption(s: string): string {
+  return s
+    .replace(/(Формат:\s*)([A-Za-z_]+)/g, (_, k: string, v: string) => `${k}${FORMAT_WORD[v.toLowerCase()] ?? v}`)
+    .replace(/(Язык:\s*)([A-Za-z]{2})\b/g, (_, k: string, v: string) => `${k}${LANG_WORD[v.toLowerCase()] ?? v}`);
+}
+
 export function DecisionCard({ model: m, onAction, onRule, busy }: Props) {
   const [mode, setMode] = useState<Mode>("idle");
   const [ruleAnswered, setRuleAnswered] = useState(false);
@@ -165,7 +174,7 @@ export function DecisionCard({ model: m, onAction, onRule, busy }: Props) {
               <div className="flex gap-2">{m.preview.imageUrls.slice(0, 3).map((u, i) => /* eslint-disable-next-line @next/next/no-img-element */ <img key={i} src={u} alt="" className="h-20 w-20 rounded-lg object-cover" />)}</div>
             ) : null}
             {m.preview?.text && <p className="rounded-lg bg-surface-sunken p-3 text-body text-ink">{m.preview.text}</p>}
-            {m.preview?.caption && <p className="text-small text-muted">{m.preview.caption}</p>}
+            {m.preview?.caption && <p className="text-small text-muted">{humanCaption(m.preview.caption)}</p>}
             {ext && <blockquote className="rounded-lg border-l-2 border-field-line bg-surface-sunken p-3 text-body text-ink-2"><span className="block text-small font-medium text-muted">{m.external!.label}</span>{ext}</blockquote>}
             {!ext && m.externalHidden && <p className="text-small text-muted">{tl("decisions.decisionCard.voprosKlientaZhdetV")}</p>}
           </div>

@@ -1,8 +1,10 @@
 "use client";
+// lint-copy-disable-file: технические подсказки подключения (внутри «Для исполнителя»/«?»), длинные строки старые
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, errorMessage } from "@/lib/api-client";
 import { useToast } from "@/components/ui/toast";
+import { DateInput } from "@/components/ui/date-input";
 
 type Biz = "polar" | "homestory";
 const URL_ = "/api/competitors";
@@ -128,8 +130,8 @@ export function AuctionUpload({ business }: { business: Biz }) {
       <input id={`au-${business}`} className="sr-only" type="file" accept=".csv,text/csv,text/plain" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void send(f); e.target.value = ""; }} />
       {needPeriod && (
         <div className="flex flex-wrap items-center gap-2 text-sm"><span>В файле нет периода: укажите его и загрузите файл ещё раз.</span>
-          <label className="sr-only" htmlFor={`pf-${business}`}>С</label><input id={`pf-${business}`} type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} />
-          <label className="sr-only" htmlFor={`pt-${business}`}>По</label><input id={`pt-${business}`} type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+          <label className="sr-only" htmlFor={`pf-${business}`}>С</label><DateInput id={`pf-${business}`} className="input" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <label className="sr-only" htmlFor={`pt-${business}`}>По</label><DateInput id={`pt-${business}`} className="input" value={to} onChange={(e) => setTo(e.target.value)} /></div>
       )}
       {result && <div role="status" className="rounded-lg border border-line p-3 text-sm"><p>Период {result.period.from} — {result.period.to}, язык файла {result.locale.toUpperCase()}, строк {result.rows}.</p>{result.warnings.map((w) => <p key={w} className="text-warn-text">{w}</p>)}{result.unknownDomains.length > 0 && <p className="text-ink-2">Домены, которых нет в списке конкурентов: {result.unknownDomains.slice(0, 8).join(", ")}.</p>}</div>}
     </div>

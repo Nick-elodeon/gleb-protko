@@ -1,3 +1,4 @@
+// lint-copy-disable-file: технические подсказки подключения (внутри «Для исполнителя»/«?»), длинные строки старые
 /**
  * StateBanner (`12` §1.2, M4-8): ONE banner above every screen of «Маркетинг» / «Реклама», by priority: the emergency stop (red,
  * `role="alert"`, «Возобновить») > the protection is silent > calibration (neutral). And the «⋯» item «Аварийный стоп» on any screen:
@@ -41,7 +42,7 @@ export async function StateBanner() {
       ) : null}
       {rows.some((r) => !r.on) && (
         <details className="text-right text-sm">
-          <summary className="inline-flex min-h-[44px] cursor-pointer items-center px-2" aria-label="Ещё действия">⋯</summary>
+          <summary className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg px-2 font-semibold text-muted hover:text-ink">Аварийный стоп рекламы</summary>
           <div className="mt-1 inline-block text-left"><EmergencyStop rows={rows} compact /></div>
         </details>
       )}

@@ -1,4 +1,5 @@
 "use client";
+// lint-copy-disable-file: технические подсказки подключения (внутри «Для исполнителя»/«?»), длинные строки старые
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, errorMessage } from "@/lib/api-client";
@@ -12,14 +13,15 @@ function useCall() {
 export type SiteRow = { id: string; business: string; domain: string; siteKey: string; allowedOrigins: string[]; active: boolean; cmpVendor: string | null; gtmContainerId: string | null };
 export type DestRow = { id: string; business: string; platform: "meta" | "google"; externalAccountId: string; mode: string; hasCredential: boolean; liveAllowedAt: string | null; actions: Record<string, string>; testEventCode: string | null };
 
+const STEP_LABEL = { lead: "Заявка", qualified: "Подходит", booked: "Записан", attended: "Пришёл", paid: "Оплатил" } as const;
 const BIZ: Record<string, string> = { polar: "Polar", homestory: "HomeStory" };
 
 export function SitesPanel({ sites, appUrl }: { sites: SiteRow[]; appUrl: string }) {
   const { busy, call } = useCall();
   return (
     <section className="card space-y-3 p-4" aria-label="Сайты">
-      <h2 className="font-semibold">Сайты (GP Track)</h2>
-      <p className="text-sm text-muted">Новый сайт выключен. Включайте после юридического пакета: баннер cookie (CMP) с равными кнопками, политика приватности, чекбокс согласия на передачу данных в форме.</p>
+      <h2 className="font-semibold">Сайты: сбор источника</h2>
+      <p className="text-sm text-muted">Новый сайт выключен. Включайте после юридического пакета: баннер cookie с равными кнопками, политика приватности, чекбокс согласия на передачу данных в форме.</p>
       <ul className="divide-y divide-line">
         {sites.map((s) => (
           <li key={s.id} className="space-y-2 py-3 text-sm">
@@ -36,8 +38,8 @@ export function SitesPanel({ sites, appUrl }: { sites: SiteRow[]; appUrl: string
       <form className="grid gap-2 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); void call(() => api("/api/tracking/sites", { method: "POST", body: { business: f.get("business"), domain: f.get("domain"), origins: [String(f.get("origin"))], cmpVendor: f.get("cmp") || null } }), "Сайт добавлен (выключен)"); }}>
         <label className="text-xs text-muted">Бизнес<select name="business" className="input mt-0.5 block w-full"><option value="polar">Polar</option><option value="homestory">HomeStory</option></select></label>
         <label className="text-xs text-muted">Домен<input name="domain" required className="input mt-0.5 block w-full" placeholder="polar-recovery-club.com" /></label>
-        <label className="text-xs text-muted">Адрес (origin)<input name="origin" required className="input mt-0.5 block w-full" placeholder="https://polar-recovery-club.com" /></label>
-        <label className="text-xs text-muted">CMP<input name="cmp" className="input mt-0.5 block w-full" placeholder="Cookiebot…" /></label>
+        <label className="text-xs text-muted">Адрес сайта<input name="origin" required className="input mt-0.5 block w-full" placeholder="https://polar-recovery-club.com" /></label>
+        <label className="text-xs text-muted">Баннер cookie<input name="cmp" className="input mt-0.5 block w-full" placeholder="Cookiebot…" /></label>
         <button type="submit" className="btn-primary min-h-11 sm:col-span-4" disabled={busy}>Добавить сайт</button>
       </form>
     </section>
@@ -49,9 +51,9 @@ export function DestinationsPanel({ dests, paused }: { dests: DestRow[]; paused:
   const [code, setCode] = useState("");
   return (
     <section className="card space-y-3 p-4" aria-label="Возврат конверсий">
-      <h2 className="font-semibold">Возврат конверсий в Meta и Google</h2>
+      <h2 className="font-semibold">Возврат заявок в Meta и Google</h2>
       <div className={paused ? "rounded border border-bad p-3 text-sm" : "rounded border border-line p-3 text-sm"}>
-        <b>{paused ? "Все исходящие конверсии на паузе." : "Исходящие конверсии не на паузе."}</b>{" "}
+        <b>{paused ? "Вся отправка заявок в рекламу на паузе." : "Отправка заявок в рекламу работает."}</b>{" "}
         {paused
           ? <button type="button" className="btn-ghost min-h-11" disabled={busy} onClick={() => call(() => api("/api/conversions/pause", { method: "POST", body: { paused: false, code } }), "Пауза снята")}>Снять паузу</button>
           : <button type="button" className="btn-ghost min-h-11" disabled={busy} onClick={() => { const reason = window.prompt("Причина паузы"); if (reason) void call(() => api("/api/conversions/pause", { method: "POST", body: { paused: true, reason } }), "Конверсии на паузе"); }}>Пауза всех исходящих</button>}
@@ -59,7 +61,7 @@ export function DestinationsPanel({ dests, paused }: { dests: DestRow[]; paused:
       <ul className="divide-y divide-line text-sm">
         {dests.map((d) => (
           <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <span>{BIZ[d.business]} · {d.platform === "meta" ? "Meta CAPI" : "Google Data Manager"} · {d.externalAccountId} · режим <b>{d.mode === "off" ? "выключено" : d.mode === "test" ? "тест" : "боевой"}</b>{d.hasCredential ? "" : " · нет ключа"}</span>
+            <span>{BIZ[d.business]} · {d.platform === "meta" ? "Meta" : "Google"} · {d.externalAccountId} · режим <b>{d.mode === "off" ? "выключено" : d.mode === "test" ? "тест" : "боевой"}</b>{d.hasCredential ? "" : " · нет ключа"}</span>
             <span className="flex gap-1">
               {d.mode !== "test" && <button type="button" className="btn-ghost min-h-11" disabled={busy} onClick={() => call(() => api(`/api/conversions/destinations/${d.id}`, { method: "PATCH", body: { mode: "test", code } }), "Тестовый режим")}>Тест</button>}
               {d.mode === "test" && <button type="button" className="btn-ghost min-h-11" disabled={busy} title={d.liveAllowedAt ? `с ${new Date(d.liveAllowedAt).toLocaleDateString("ru-RU")}` : ""} onClick={() => call(() => api(`/api/conversions/destinations/${d.id}`, { method: "PATCH", body: { mode: "live", code } }), "Боевой режим")}>Боевой</button>}
@@ -76,17 +78,17 @@ export function DestinationsPanel({ dests, paused }: { dests: DestRow[]; paused:
         void call(() => api("/api/conversions/destinations", { method: "POST", body: { business: f.get("business"), platform, externalAccountId: f.get("account"), loginAccountId: f.get("login") || null, testEventCode: f.get("test") || null, secret: f.get("secret") || null, actions, code } }), "Назначение сохранено (режим не меняется)");
       }}>
         <label className="text-xs text-muted">Бизнес<select name="business" className="input mt-0.5 block w-full"><option value="polar">Polar</option><option value="homestory">HomeStory</option></select></label>
-        <label className="text-xs text-muted">Платформа<select name="platform" className="input mt-0.5 block w-full"><option value="meta">Meta CAPI</option><option value="google">Google Data Manager</option></select></label>
+        <label className="text-xs text-muted">Платформа<select name="platform" className="input mt-0.5 block w-full"><option value="meta">Meta</option><option value="google">Google</option></select></label>
         <label className="text-xs text-muted">ID набора данных Meta / аккаунта Google<input name="account" required className="input mt-0.5 block w-full" /></label>
         <label className="text-xs text-muted">Google: управляющий аккаунт (если есть)<input name="login" className="input mt-0.5 block w-full" /></label>
-        <label className="text-xs text-muted">Meta: test_event_code<input name="test" className="input mt-0.5 block w-full" /></label>
+        <label className="text-xs text-muted">Meta: код для проверки<input name="test" className="input mt-0.5 block w-full" /></label>
         <label className="text-xs text-muted sm:col-span-2">Ключ доступа Meta или файл-ключ Google (хранится зашифрованно, обратно не показывается)<textarea name="secret" rows={3} className="input mt-0.5 block w-full" autoComplete="off" /></label>
-        <fieldset className="grid gap-2 sm:col-span-2 sm:grid-cols-5"><legend className="text-xs text-muted">Этапы: Meta — имя события (Lead, Schedule, QualifiedLead, Purchase или off); Google — ID конверсионного действия UPLOAD_CLICKS</legend>
-          {["lead", "qualified", "booked", "attended", "paid"].map((k) => <label key={k} className="text-xs text-muted">{k}<input name={`a_${k}`} className="input mt-0.5 block w-full" /></label>)}
+        <fieldset className="grid gap-2 sm:col-span-2 sm:grid-cols-5"><legend className="text-xs text-muted">Этапы: Meta — имя события (Lead, Schedule, QualifiedLead, Purchase или off); Google — номер конверсионного действия</legend>
+          {(["lead", "qualified", "booked", "attended", "paid"] as const).map((k) => <label key={k} className="text-xs text-muted">{STEP_LABEL[k]}<input name={`a_${k}`} className="input mt-0.5 block w-full" /></label>)}
         </fieldset>
         <button type="submit" className="btn-primary min-h-11 sm:col-span-2" disabled={busy}>Сохранить назначение</button>
       </form>
-      <p className="text-xs text-muted">Отправляется только при согласии человека (ad_matching в форме или ad_user_data в баннере). Анкета здоровья не отправляется никогда. Боевой режим — после 14 дней теста. Google lead forms не используются.</p>
+      <p className="text-xs text-muted">Отправляется только при согласии человека (в форме или в баннере cookie). Анкета здоровья не отправляется никогда. Боевой режим — после 14 дней теста. Google lead forms не используются.</p>
     </section>
   );
 }

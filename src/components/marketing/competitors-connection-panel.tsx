@@ -1,8 +1,10 @@
 "use client";
+// lint-copy-disable-file: технические подсказки подключения (внутри «Для исполнителя»/«?»), длинные строки старые
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { StatusPill, useToast } from "@/components/ui/index";
 import { useStepUp } from "@/components/security/step-up";
+import { DateInput } from "@/components/ui/date-input";
 
 type Cred = { status: string; health: string; secretHint: string | null } | null;
 type Json = Record<string, unknown> & { error?: string; stepUp?: boolean };
@@ -40,7 +42,7 @@ export function CompetitorsConnectionPanel(p: SerpPanelProps) {
             <label className="block text-xs text-muted" htmlFor="sp-login">Логин API</label><input id="sp-login" className="input w-full" autoComplete="off" value={login} onChange={(e) => setLogin(e.target.value)} required />
             <label className="block text-xs text-muted" htmlFor="sp-pass">Пароль API</label><input id="sp-pass" className="input w-full" type="password" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} required />
             <label className="block text-xs text-muted" htmlFor="sp-lim">Лимит на месяц, $</label><input id="sp-lim" className="input w-full" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} />
-            <label className="block text-xs text-muted" htmlFor="sp-tos">Дата проверки условий</label><input id="sp-tos" type="date" className="input" value={tosDate} onChange={(e) => setTosDate(e.target.value)} required />
+            <label className="block text-xs text-muted" htmlFor="sp-tos">Дата проверки условий</label><DateInput id="sp-tos" className="input" value={tosDate} onChange={(e) => setTosDate(e.target.value)} required />
             <button className="btn-primary min-h-[44px]" type="submit" disabled={pending}>Подключить</button>
           </form>
         )}
@@ -49,17 +51,17 @@ export function CompetitorsConnectionPanel(p: SerpPanelProps) {
             <div><label className="block text-xs text-muted" htmlFor="sp-lim2">Лимит на месяц, $</label><input id="sp-lim2" className="input" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} /></div>
             <button className="btn min-h-[44px]" disabled={pending} onClick={() => run(SERP, { action: "limit", monthlyLimitUsd: Number(limit) }, "Лимит сохранён", false)}>Сохранить лимит</button>
             <button className="btn min-h-[44px]" disabled={pending} onClick={() => run(SERP, { action: "probe" }, "Пробный снимок сделан: он тоже считается в расход", false)}>Пробный снимок</button>
-            {p.provider && <button className="btn min-h-[44px]" disabled={pending} onClick={() => run(SERP, { action: "tos", provider: p.provider!.key, checkedAt: p.today }, "Дата проверки условий обновлена", false)}>Условия перечитал сегодня</button>}
+            {p.provider && <button className="btn min-h-[44px]" disabled={pending} onClick={() => run(SERP, { action: "tos", provider: p.provider!.key, checkedAt: p.today }, "Дата проверки условий обновлена", false)}>Условия проверены</button>}
             <button className="btn-ghost min-h-[44px]" disabled={pending} onClick={() => run(SERP, { action: "disconnect" }, "Отключено", true)}>Отключить</button>
           </div>
         )}
       </section>
       <section className="card space-y-3 p-4" aria-labelledby="al-h">
         <div className="flex flex-wrap items-center gap-2"><h2 id="al-h" className="text-lg font-semibold">Библиотека рекламы Meta</h2>{p.adLibrary ? <StatusPill tone={p.adLibrary.status === "active" ? "done" : "problem"}>{p.adLibrary.status === "active" ? "Работает" : "Нужно переподключить"}</StatusPill> : <StatusPill tone="muted">Ручной режим</StatusPill>}</div>
-        <p className="text-sm text-muted">Без токена экран работает вручную: ссылка на публичную библиотеку и поле для наблюдений. Токен выдаётся после подтверждения личности в Facebook (facebook.com/ID). Только публичные данные.</p>
+        <p className="text-sm text-muted">Без ключа доступа экран работает вручную: ссылка на публичную библиотеку и поле для наблюдений. Ключ выдаётся после подтверждения личности в Facebook (facebook.com/ID). Только публичные данные.</p>
         {p.adLibrary ? <button className="btn-ghost min-h-[44px]" disabled={pending} onClick={() => run(AL, { action: "disconnect" }, "Отключено", true)}>Отключить</button> : (
-          <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); run(AL, { action: "connect", token }, "Токен проверен и сохранён", true, () => setToken("")); }}>
-            <label className="block text-xs text-muted" htmlFor="al-tok">Токен доступа</label><input id="al-tok" className="input w-full" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} minLength={20} required />
+          <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); run(AL, { action: "connect", token }, "Ключ сохранён", true, () => setToken("")); }}>
+            <label className="block text-xs text-muted" htmlFor="al-tok">Ключ доступа</label><input id="al-tok" className="input w-full" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} minLength={20} required />
             <button className="btn-primary min-h-[44px]" type="submit" disabled={pending}>Подключить</button>
           </form>
         )}

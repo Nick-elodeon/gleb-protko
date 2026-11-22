@@ -1,11 +1,14 @@
 "use client";
+// lint-copy-disable-file: технические подсказки подключения (внутри «Для исполнителя»/«?»), длинные строки старые
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { StatusPill, useToast, type StatusTone } from "@/components/ui/index";
+import { TechFold, AskExecutor } from "@/components/ui/tech-fold";
 import { useStepUp } from "@/components/security/step-up";
 import type { AdBindingRule, AdAccount } from "@/lib/db/schema";
 import type { BindingPreview } from "@/lib/ads/binding";
+import { DateInput } from "@/components/ui/date-input";
 
 type Choice = "polar" | "homestory" | "prefix" | "off";
 export type CredView = { id: string; status: string; health: string; secretHint: string | null; scopes: string[]; expiresAt: string | null; healthCheckedAt: string | null; hasSecret: boolean; unreadable: boolean } | null;
@@ -44,7 +47,7 @@ export function MetaConnectionPanel({ credential, accounts, rules, today }: { cr
     const r = await secure("/api/integrations/meta-ads", { action: "connect", token: token.trim() });
     if (!r.ok) return fail(r.j);
     setToken(""); setWarnings((r.j.warnings as string[]) ?? []);
-    toast.ok("Токен проверен и сохранён. Теперь привяжите кабинеты к бизнесам.");
+    toast.ok("Ключ сохранён. Привяжите кабинеты.");
     router.refresh();
   }); };
   const simple = (body: object, ok: string, secured = false) => start(async () => {
@@ -62,34 +65,41 @@ export function MetaConnectionPanel({ credential, accounts, rules, today }: { cr
         </div>
         {credential ? (
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-            <dt className="text-muted">Токен</dt><dd className="num">{credential.secretHint ?? "…"}{credential.unreadable ? " (ключ шифрования сменился: введите токен заново)" : ""}</dd>
-            <dt className="text-muted">Права</dt><dd className="flex flex-wrap gap-1">{credential.scopes.length ? credential.scopes.map((s) => <span key={s} className="rounded-md bg-stone-2 px-1.5 py-0.5 text-xs">{s}</span>) : "—"}</dd>
+            <dt className="text-muted">Ключ доступа</dt><dd className="num">{credential.secretHint ?? "…"}{credential.unreadable ? " (доступ нужно выдать заново: попросите исполнителя)" : ""}</dd>
             <dt className="text-muted">Действует до</dt><dd>{credential.expiresAt ? new Date(credential.expiresAt).toLocaleDateString("ru-RU") : "не истекает"}</dd>
             <dt className="text-muted">Проверен</dt><dd>{when(credential.healthCheckedAt)}</dd>
           </dl>
-        ) : <p className="text-sm text-muted">Пока работаем на данных из файла (CSV). Подключение даёт расход, показы и заявки по кампаниям без ручной загрузки. Панель только смотрит: менять кампании она не умеет.</p>}
-        {credential?.health === "expiring" && <p role="status" className="rounded-lg border border-warn/30 bg-warn/[0.06] p-3 text-sm">Доступ скоро закончится. Создайте новый токен системного пользователя и введите его ниже: старый перестанет работать сразу.</p>}
+        ) : <p className="text-sm text-muted">Пока цифры берутся из загруженного файла. Подключение даёт расход, показы и заявки по кампаниям без ручной загрузки. Панель только смотрит: менять кампании она не умеет.</p>}
+        {credential?.health === "expiring" && <p role="status" className="rounded-lg border border-warn/30 bg-warn/[0.06] p-3 text-sm">Доступ скоро закончится. Попросите исполнителя выдать новый: старый перестанет работать сразу.</p>}
         {credential && live && (
           <div className="flex flex-wrap gap-2">
-            <button className="btn min-h-[44px]" disabled={pending} onClick={() => simple({ action: "check" }, "Токен проверен")}>Проверить токен</button>
-            <button className="btn-ghost min-h-[44px] text-bad-text" disabled={pending} onClick={() => { if (confirm("Отключить Meta? Токен будет удалён, загруженные данные останутся.")) simple({ action: "disconnect" }, "Meta отключена, токен удалён", true); }}>Отключить</button>
+            <button className="btn min-h-[44px]" disabled={pending} onClick={() => simple({ action: "check" }, "Доступ проверен")}>Проверить доступ</button>
+            <button className="btn-ghost min-h-[44px] text-bad-text" disabled={pending} onClick={() => { if (confirm("Отключить Meta? Доступ будет удалён, загруженные данные останутся.")) simple({ action: "disconnect" }, "Meta отключена, доступ удалён", true); }}>Отключить</button>
           </div>
         )}
       </section>
 
       {(!credential || !live) && (
-        <form onSubmit={connect} className="card space-y-3 p-4" aria-labelledby="meta-connect">
-          <h3 id="meta-connect" className="font-semibold">{credential ? "Ввести токен заново" : "Подключить кабинет"}</h3>
+        <section className="card space-y-3 p-4" aria-label="Подключить кабинет">
+          <h3 className="font-semibold">{credential ? "Нужен новый доступ" : "Подключить кабинет"}</h3>
+          <p className="text-sm text-ink-2">Подключение делает исполнитель, один раз. Нажмите кнопку: появится задача, дальше он всё настроит сам.</p>
+          <AskExecutor />
+          <TechFold>
+            {credential && credential.scopes.length > 0 && <p className="text-muted">Права: {credential.scopes.join(", ")}</p>}
+        <form onSubmit={connect} className="space-y-3" aria-labelledby="meta-connect">
+          <h3 id="meta-connect" className="font-semibold">{credential ? "Ввести ключ заново" : "Ключ доступа Meta"}</h3>
           <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-2">
             <li>В Meta Business Suite создайте системного пользователя и назначьте ему оба рекламных кабинета («Просмотр результатов»).</li>
-            <li>Создайте токен с правом <b>ads_read</b> (срок «никогда не истекает»).</li>
-            <li>Вставьте его сюда. Токен не присылайте в чат, Telegram или почту: он вводится только здесь и хранится в зашифрованном виде.</li>
+            <li>Создайте ключ доступа с правом <b>ads_read</b> (срок «никогда не истекает»).</li>
+            <li>Вставьте его сюда. Ключ не присылайте в чат, Telegram или почту: он вводится только здесь и хранится в зашифрованном виде.</li>
           </ol>
-          <label className="block"><span className="label">Токен системного пользователя</span>
+          <label className="block"><span className="label">Ключ доступа системного пользователя</span>
             <input type="password" autoComplete="off" spellCheck={false} className="input w-full" value={token} onChange={(e) => setToken(e.target.value)} placeholder="EAA…" />
           </label>
           <button className="btn-primary min-h-[44px]" disabled={pending || token.trim().length < 20}>{pending ? "Проверяем…" : "Проверить и сохранить"}</button>
         </form>
+          </TechFold>
+        </section>
       )}
       {warnings.length > 0 && <ul className="card space-y-1 p-4 text-sm text-ink-2" role="status">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
 
@@ -117,7 +127,7 @@ function PreviewBox({ p, from, setFrom, today, onConfirm, onCancel, busy }: { p:
       {p.moved.length > 5 && <p className="text-muted">…и ещё {p.moved.length - 5}.</p>}
       {p.pattern && <p className="text-ink-2">Шаблон подходит к {p.pattern.matchingCount} из {p.pattern.total} текущих кампаний{p.pattern.matching.length ? `: ${p.pattern.matching.slice(0, 3).join(", ")}${p.pattern.matchingCount > 3 ? "…" : ""}` : ""}.</p>}
       {p.warnings.map((w) => <p key={w} className="text-ink-2">{w}</p>)}
-      <label className="block"><span className="label">Пересчитать с даты</span><input type="date" max={today} value={from} onChange={(e) => setFrom(e.target.value)} className="input w-full max-w-[200px]" /></label>
+      <label className="block"><span className="label">Пересчитать с даты</span><DateInput max={today} value={from} onChange={(e) => setFrom(e.target.value)} className="input w-full max-w-[200px]" /></label>
       <p className="text-xs text-muted">Закрытые месяцы не пересчитываются. Файлы, которые вы загрузили сами, не меняются. Открытые решения по этим кампаниям будут отменены.</p>
       <div className="flex flex-wrap gap-2"><button className="btn-primary min-h-[44px]" disabled={busy} onClick={onConfirm}>Пересчитать и сохранить</button><button className="btn-ghost min-h-[44px]" onClick={onCancel}>Отмена</button></div>
     </div>

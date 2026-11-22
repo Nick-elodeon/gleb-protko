@@ -3,6 +3,9 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { PageHeader } from "@/components/ui";
+import { TechFold } from "@/components/ui/tech-fold";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { loadConnectionFacts } from "@/lib/integrations/status";
 import { MetaConnectionPanel } from "@/components/marketing/meta-connection-panel";
 import { connectionOverview } from "@/lib/integrations/meta/accounts";
 import { listRules } from "@/lib/ads/binding";
@@ -36,15 +39,22 @@ export default async function Connections() {
     .from(schema.socialConnections).where(and(eq(schema.socialConnections.status, "active"), isNull(schema.socialConnections.revokedAt)));
   const capBiz = [...new Set(accs.filter((a) => a.syncEnabled).flatMap((a) => (a.defaultBusiness ? [a.defaultBusiness] : ["polar", "homestory"]) as Business[]))];
   const caps: CapsRow[] = await Promise.all(capBiz.map(async (b) => { const c = await capsStatus(b); return { business: b, name: b === "polar" ? "Polar" : "HomeStory", ok: c.ok, line: capsLine(c), text: c.text, href: TARGETS_HREF(b) }; }));
+  const facts = await loadConnectionFacts(s);
+  const word = (v: "off" | "read" | "full") => (v === "full" ? "Подключено" : v === "read" ? "Подключено: только чтение" : "Не подключено");
   const iso = (d: Date | null) => (d ? d.toISOString() : null);
   return (
     <div className="page-form space-y-5">
       <PageHeader title="Подключения" sub="Рекламные кабинеты. Ключи доступа вводит только владелец и только здесь." back={{ href: "/marketing", label: "Маркетинг" }} />
+      <section className="card flex flex-wrap items-center gap-x-6 gap-y-2 p-4" aria-label="Состояние рекламы" data-testid="ads-link-status">
+        <span className="flex items-center gap-2 font-semibold">Реклама Meta <StatusBadge tone={facts.meta === "off" ? "muted" : "good"} label={word(facts.meta)} /></span>
+        <span className="flex items-center gap-2 font-semibold">Реклама Google <StatusBadge tone={facts.google === "off" ? "muted" : "good"} label={word(facts.google)} /></span>
+        <span className="text-small text-muted">Это то же состояние, что в «Настройках» и на «Сегодня».</span>
+      </section>
       <CabinetsByBusiness
         cabinets={accs.filter((a) => a.status === "active").map((a): CabinetRow => ({ platform: a.platform, name: a.name, externalId: a.externalId, defaultBusiness: (a.defaultBusiness as CabinetRow["defaultBusiness"]) ?? null, syncEnabled: a.syncEnabled, syncState: (a.syncState ?? null) as CabinetRow["syncState"] }))}
         pages={social.filter((p) => p.business === "polar" || p.business === "homestory").map((p): PageRow => ({ channel: p.channel, name: p.name, business: p.business as PageRow["business"] }))}
       />
-      <Link href="/marketing/connections/tracking" className="card flex min-h-11 items-center justify-between p-4 font-semibold">Сайты и возврат конверсий (Meta CAPI, Google Data Manager)<span aria-hidden>→</span></Link>
+      <Link href="/marketing/connections/tracking" className="card flex min-h-11 items-center justify-between p-4 font-semibold">Сайты и возврат заявок в рекламу<span aria-hidden>→</span></Link>
       <MetaConnectionPanel
         today={new Date().toISOString().slice(0, 10)}
         credential={o.credential ? { id: o.credential.id, status: o.credential.status, health: o.credential.health, secretHint: o.credential.secretHint, scopes: o.credential.scopes, expiresAt: iso(o.credential.expiresAt), healthCheckedAt: iso(o.credential.healthCheckedAt), hasSecret: o.credential.hasSecret, unreadable: o.credential.unreadable } : null}
@@ -60,6 +70,7 @@ export default async function Connections() {
       />
       <GoogleScriptCard enabled={Boolean(env().GOOGLE_SCRIPT_INGEST_KEY?.trim())} now={new Date().toISOString()} accounts={gs.accounts} />
       {accs.length > 0 && <AccountModes caps={caps} actionsOn={s.features?.["ads.actions"] === true} accounts={accs.map((a) => ({ id: a.id, name: a.name, platform: a.platform, mode: a.mutationsMode, isTest: a.isTest }))} />}
+      <TechFold title="Для исполнителя: данные о конкурентах (поиск Google, библиотека рекламы)">
       <CompetitorsConnectionPanel
         today={new Date().toISOString().slice(0, 10)}
         serp={sv.credential ? { status: sv.credential.status, health: sv.credential.health, secretHint: sv.credential.secretHint } : null}
@@ -67,6 +78,7 @@ export default async function Connections() {
         limitUsd={sv.limitUsd} spentUsd={sv.spentUsd} monthLabel={sv.monthLabel} tos={sv.tos}
         adLibrary={al ? { status: al.status, health: al.health, secretHint: al.secretHint } : null}
       />
+      </TechFold>
     </div>
   );
 }

@@ -57,8 +57,8 @@ export async function OwnerView({ biz, today, dg, green, money, canEditGoals = f
             {tiles.map((t) => (
               <div key={t.key} className="border-b border-line p-4 lg:border-b-0">
                 <Link href={t.href} className="block">
-                  <div className={clsx("num text-display font-bold leading-none tracking-tight", t.tone === "bad" ? "text-bad-text" : t.tone === "warn" ? "text-warn-text" : "text-ink")}>{t.n}</div>
-                  <div className="mt-2 text-sm font-semibold">{t.label}</div><div className="min-h-[1rem] text-xs text-muted">{t.hint}</div>
+                  <div className={clsx("num whitespace-nowrap text-display font-bold leading-none tracking-tight", t.tone === "bad" ? "text-bad-text" : t.tone === "warn" ? "text-warn-text" : "text-ink")}>{t.n}</div>
+                  <div className="mt-2 text-sm font-semibold lg:min-h-[2.5rem]">{t.label}</div><div className="min-h-[1rem] text-xs text-muted">{t.hint}</div>
                 </Link>
                 <div className="mt-2">{t.action === "debt" ? (f["debt.remindable"] > 0 ? <RemindDebtsButton n={f["debt.remindable"]} className="btn-ghost min-h-[44px] px-3 text-sm" /> : <span className="text-xs text-muted">{tl("today.ownerView.napominaniyaNaSegodnyaGotovy")}</span>) : <Link href={t.href} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary">{t.action}</Link>}</div>
               </div>

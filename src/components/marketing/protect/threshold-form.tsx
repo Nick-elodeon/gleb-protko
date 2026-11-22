@@ -10,6 +10,7 @@ import { useToast } from "@/components/ui/toast";
 import { useStepUp } from "@/components/security/step-up";
 import type { RulesVM } from "@/lib/ads/protect/view";
 import { needsStepUp, postJson } from "./post";
+import { DateInput } from "@/components/ui/date-input";
 
 const MODES: [string, string][] = [["off", "Выключена"], ["alert", "Только уведомлять"], ["propose", "Предлагать паузу"], ["auto", "Автопауза на N часов"]];
 const SHOWN = ["minClicks", "spikeX", "ipClicks", "nightShare", "alarmWindowH", "alarmBudgetShare", "k", "overspendGoogle", "overspendMeta", "ipTtlDays"] as const;
@@ -79,8 +80,8 @@ export function ThresholdForm({ r }: { r: RulesVM }) {
           <label className="sr-only" htmlFor={`wl-val-${r.business}`}>Значение</label>
           <input id={`wl-val-${r.business}`} className="input min-h-[44px] flex-1" placeholder="85.254.10.17 / id кампании / partner.lv" value={wl.value} onChange={(e) => setWl({ ...wl, value: e.target.value })} />
           {wl.kind === "period" && <>
-            <label className="sr-only" htmlFor={`wl-from-${r.business}`}>С</label><input id={`wl-from-${r.business}`} type="date" className="input min-h-[44px]" value={wl.from} onChange={(e) => setWl({ ...wl, from: e.target.value })} />
-            <label className="sr-only" htmlFor={`wl-to-${r.business}`}>По</label><input id={`wl-to-${r.business}`} type="date" className="input min-h-[44px]" value={wl.to} onChange={(e) => setWl({ ...wl, to: e.target.value })} />
+            <label className="sr-only" htmlFor={`wl-from-${r.business}`}>С</label><DateInput id={`wl-from-${r.business}`} className="input min-h-[44px]" value={wl.from} onChange={(e) => setWl({ ...wl, from: e.target.value })} />
+            <label className="sr-only" htmlFor={`wl-to-${r.business}`}>По</label><DateInput id={`wl-to-${r.business}`} className="input min-h-[44px]" value={wl.to} onChange={(e) => setWl({ ...wl, to: e.target.value })} />
           </>}
           <label className="sr-only" htmlFor={`wl-note-${r.business}`}>Заметка</label>
           <input id={`wl-note-${r.business}`} className="input min-h-[44px]" placeholder="заметка" value={wl.note} onChange={(e) => setWl({ ...wl, note: e.target.value })} />

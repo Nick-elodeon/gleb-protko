@@ -1,5 +1,6 @@
 import Link from "next/link";
 import clsx from "clsx";
+import { ScrollStrip } from "./scroll-strip";
 
 export type SectionTab = { href: string; label: string; count?: number; /** Дополнительные пути, на которых вкладка считается активной. */ match?: string[]; /** Флаг функции (`session.features`): вкладка видна, только если он включён. */ flag?: string };
 
@@ -24,7 +25,7 @@ export function activeTab(path: string, tabs: SectionTab[], tab?: string | null)
  */
 export function SectionTabs({ tabs, active, label = "Вкладки раздела", className }: { tabs: SectionTab[]; active: string | null; label?: string; className?: string }) {
   return (
-    <nav aria-label={label} className={clsx("-mx-4 mb-5 overflow-x-auto border-b border-line px-4 md:-mx-8 md:px-8", className)}>
+    <ScrollStrip label={label} className={className} watch={active ?? ""}>
       <ul className="flex min-w-max gap-1">
         {tabs.map((t) => {
           const on = active === t.href;
@@ -40,6 +41,6 @@ export function SectionTabs({ tabs, active, label = "Вкладки раздел
           );
         })}
       </ul>
-    </nav>
+    </ScrollStrip>
   );
 }

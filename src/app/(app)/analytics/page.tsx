@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { and, gte, lt, sql, desc } from "drizzle-orm";
 import clsx from "clsx";
@@ -15,9 +16,11 @@ import { adsCampaigns, dayAdd } from "@/lib/ads/repo";
 import { slotLoad } from "@/lib/crm/bookings";
 import { dayRange } from "@/lib/crm/bookings";
 import { ymd } from "@/lib/time";
+import { fmtMoney } from "@/lib/money";
 import { received, altegioUnpaidEstimate } from "@/lib/numbers/revenue";
 import { dayShift, daysBetween, rangeLabel } from "@/lib/numbers/period";
 import { SyncButtons } from "./sync-buttons";
+import { loadConnectionFacts, isLinked } from "@/lib/integrations/status";
 import { MetricsTable } from "@/components/metrics/metrics-table";
 
 export const dynamic = "force-dynamic";
@@ -33,14 +36,17 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
   const scope = await getScope();
   const biz = scopeBiz(scope);
   const polar = biz.includes("polar");
+  const session0 = await getSession();
   const [cur, prev, series] = await Promise.all([periodMetrics(from, now), periodMetrics(prevFrom, from), dailySeries(from, now)]);
   const st = integrationStatus();
+  // Подключена ли реклама Meta: тот же источник, что в «Настройках» и «Подключениях»; плюс если данные за период уже есть, их показываем.
+  const adsOn = cur.adSpend > 0 || prev.adSpend > 0 || (session0 ? isLinked((await loadConnectionFacts(session0)).meta) : st.metaAds);
   // Small base: a jump from 3 to 12 is not "+300%". Hide the delta until the previous period has at least 10 units.
   const dl = (a: number, b: number) => (b >= 10 ? delta(a, b) : null);
   // «Получено»: одна функция с «Сегодня» и «Деньгами» (`lib/numbers`): платёжный журнал, без визитов Altegio без оплаты; те же дни, что у остальных чисел страницы.
   const todayDay = ymd(new Date());
   const winFrom = ymd(from), prevWinFrom = ymd(prevFrom), prevWinTo = dayShift(winFrom, -1);
-  const session = await getSession();
+  const session = session0;
   const canMoney = !!session && can(session, "finance.read");
   const mkRange = (f: string, t: string) => ({ from: f, to: t, days: daysBetween(f, t), label: rangeLabel(f, t), preset: "30d" as const, through: "today" as const });
   const [rev, revPrev, unpaid] = canMoney ? await Promise.all([
@@ -49,7 +55,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
   const periodText = rangeLabel(winFrom, todayDay);
   const load = await slotLoad(dayRange(ymd(new Date())).from, 7);
   // Кампании: единая точка чтения рекламы (`ads/repo`), права до запроса (расходы — `ads.read`), бизнесы только из сессии.
-  const campaigns = !st.metaAds || !session || !can(session, "ads.read") ? [] : (await adsCampaigns({ biz: biz.filter((b) => session.businesses.includes(b)), unassigned: false },
+  const campaigns = !adsOn || !session || !can(session, "ads.read") ? [] : (await adsCampaigns({ biz: biz.filter((b) => session.businesses.includes(b)), unassigned: false },
     formatInTimeZone(from, env().TZ_BUSINESS, "yyyy-MM-dd"), dayAdd(formatInTimeZone(now, env().TZ_BUSINESS, "yyyy-MM-dd"), -1), 10))
     .map((c) => ({ name: c.name, spend: c.spendCents / 100, leads: c.leads, clicks: c.clicks, impressions: c.impressions }));
   const services = await db().select({ s: schema.bookings.serviceTitle, n: sql<number>`count(*)::int`, first: sql<number>`count(*) filter (where ${schema.bookings.isFirstVisit})::int` })
@@ -90,8 +96,9 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
       ) : <section className="space-y-3"><h2 className="h2">Записи Polar</h2><p className="card p-4 text-sm text-muted">Записи есть только у Polar. Выберите «Polar» или «Все».</p></section>}
 
       <section className="space-y-3">
-        <h2 className="h2">Реклама (Meta Ads)</h2>
-        {!st.metaAds ? <NotConnected what="Рекламный кабинет Meta" manualAction="цифры здесь не показываем, чтобы не вводить в заблуждение. Заявки с рекламы заводите вручную в сделки с источником «Реклама»." /> : (
+        <h2 className="h2">Реклама</h2>
+        <p className="text-small text-muted">Период: {periodText}. Те же суммы, что в разделе «Реклама»: там можно выбрать другой период. Заявки ниже — из CRM; «Обращения» в таблице считает сам рекламный кабинет, это не клиенты.</p>
+        {!adsOn ? <NotConnected what="Рекламный кабинет Meta" manualAction="цифры здесь не показываем, чтобы не вводить в заблуждение. Заявки с рекламы заводите вручную в сделки с источником «Реклама»." /> : (
           <>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <Kpi label="Потрачено на рекламу" value={Math.round(cur.adSpend)} unit="€" delta={dl(cur.adSpend, prev.adSpend)} hint={`${periodText} · кабинеты Meta и Google, без НДС`} />
@@ -102,19 +109,19 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
             {campaigns.length === 0 && <Empty title="Данных за период нет" text="Кабинет подключён, но за выбранный период расходов не найдено." />}
           </>
         )}
-        {st.metaAds && campaigns.length > 0 && (
+        {adsOn && campaigns.length > 0 && (
           <div className="card overflow-x-auto">
             <table className="w-full min-w-[560px] text-sm">
-              <thead><tr className="text-left text-xs text-muted"><th className="p-3">Кампания</th><th className="p-3 text-right">Расход</th><th className="p-3 text-right">Показы</th><th className="p-3 text-right">Клики</th><th className="p-3 text-right">Заявки</th><th className="p-3 text-right">€/заявка</th></tr></thead>
+              <thead><tr className="text-left text-xs text-muted"><th className="p-3">Кампания</th><th className="p-3 text-right">Расход</th><th className="p-3 text-right">Показы</th><th className="p-3 text-right">Клики</th><th className="p-3 text-right" title="Так считает рекламный кабинет: нажатия на кнопки и анкеты. Это не клиенты из CRM.">Обращения</th><th className="p-3 text-right">€ за обращение</th></tr></thead>
               <tbody>
                 {campaigns.map((c) => (
                   <tr key={c.name} className="border-t border-line">
                     <td className="p-3 font-bold">{c.name}</td>
-                    <td className="num p-3 text-right">{Number(c.spend).toFixed(2)}</td>
+                    <td className="num p-3 text-right">{fmtMoney(Math.round(Number(c.spend) * 100), { symbol: false })}</td>
                     <td className="num p-3 text-right">{c.impressions.toLocaleString("ru-RU")}</td>
                     <td className="num p-3 text-right">{c.clicks}</td>
                     <td className="num p-3 text-right">{c.leads}</td>
-                    <td className="num p-3 text-right">{c.leads ? (Number(c.spend) / c.leads).toFixed(2) : "—"}</td>
+                    <td className="num p-3 text-right">{c.leads ? fmtMoney(Math.round((Number(c.spend) / c.leads) * 100), { symbol: false }) : "—"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -160,7 +167,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
       </>)}
       </section>
 
-      <MetricsTable />
+      <Suspense fallback={<p className="card p-4 text-sm text-muted" aria-live="polite">Считаем метрики…</p>}><MetricsTable /></Suspense>
 
       <SyncButtons />
     </div>

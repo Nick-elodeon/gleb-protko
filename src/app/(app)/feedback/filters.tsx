@@ -1,5 +1,6 @@
 import type { Business } from "@/lib/db/schema";
 import type { Filters } from "@/lib/feedback";
+import { DateInput } from "@/components/ui/date-input";
 
 const sel = "input min-h-[40px] w-full";
 
@@ -10,7 +11,7 @@ export function FilterForm({ f, businesses }: { f: Filters; businesses: Business
       {businesses.length > 1 && (
         <label><span className="label">Бизнес</span>
           <select name="business" defaultValue={f.business} className={sel}>
-            <option value="">Оба</option><option value="polar">Polar</option><option value="homestory">HomeStory</option>
+            <option value="">Все</option><option value="polar">Polar</option><option value="homestory">HomeStory</option>
           </select>
         </label>
       )}
@@ -31,8 +32,8 @@ export function FilterForm({ f, businesses }: { f: Filters; businesses: Business
         </select>
       </label>
       <div className="grid grid-cols-2 gap-2">
-        <label><span className="label">С</span><input type="date" name="from" defaultValue={f.from} className={sel} /></label>
-        <label><span className="label">По</span><input type="date" name="to" defaultValue={f.to} className={sel} /></label>
+        <label><span className="label">С</span><DateInput  name="from" defaultValue={f.from} className={sel} /></label>
+        <label><span className="label">По</span><DateInput  name="to" defaultValue={f.to} className={sel} /></label>
       </div>
       <div className="col-span-2 flex items-end gap-2 sm:col-span-1">
         <button type="submit" className="btn-primary min-h-[40px] flex-1">Показать</button>

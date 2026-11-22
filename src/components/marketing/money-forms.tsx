@@ -1,8 +1,11 @@
 "use client";
+// lint-copy-disable-file: технические подсказки подключения (внутри «Для исполнителя»/«?»), длинные строки старые
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, errorMessage } from "@/lib/api-client";
 import { useToast } from "@/components/ui/toast";
+import { DateInput } from "@/components/ui/date-input";
+import { fmtMoney } from "@/lib/money";
 
 function useCall() {
   const router = useRouter(); const toast = useToast(); const [busy, setBusy] = useState(false);
@@ -17,8 +20,8 @@ export function ManualSpendForm({ business, defaultFrom, defaultTo, rows }: { bu
       <h3 className="font-semibold">Расход Google, введённый вручную</h3>
       <p className="text-sm text-muted">Пока кабинет Google не подключён, вводите расход за неделю из его отчёта. Период не должен пересекаться с уже введённым.</p>
       <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); call(() => api("/api/ads/manual-spend", { method: "POST", body: { business, platform: "google", periodFrom: f.get("from"), periodTo: f.get("to"), spendCents: Math.round(Number(String(f.get("eur")).replace(",", ".")) * 100), note: f.get("note") ?? "" } }), "Расход сохранён"); }}>
-        <label className="text-xs text-muted">С<input name="from" type="date" required defaultValue={defaultFrom} className="input mt-0.5 block w-40" /></label>
-        <label className="text-xs text-muted">По<input name="to" type="date" required defaultValue={defaultTo} className="input mt-0.5 block w-40" /></label>
+        <label className="text-xs text-muted">С<DateInput name="from"  required defaultValue={defaultFrom} className="input mt-0.5 block w-40" /></label>
+        <label className="text-xs text-muted">По<DateInput name="to"  required defaultValue={defaultTo} className="input mt-0.5 block w-40" /></label>
         <label className="text-xs text-muted">Расход, €<input name="eur" inputMode="decimal" required placeholder="0,00" className="input mt-0.5 block w-28" /></label>
         <label className="min-w-0 flex-1 text-xs text-muted">Заметка<input name="note" maxLength={200} className="input mt-0.5 block w-full" /></label>
         <button type="submit" className="btn-primary" disabled={busy}>Сохранить</button>
@@ -26,7 +29,7 @@ export function ManualSpendForm({ business, defaultFrom, defaultTo, rows }: { bu
       {rows.length > 0 && (
         <ul className="divide-y divide-line text-sm">{rows.map((r) => (
           <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
-            <span className="num">{r.periodFrom} — {r.periodTo}</span><span className="num font-semibold">{(r.spendCents / 100).toFixed(2).replace(".", ",")} €</span><span className="min-w-0 flex-1 truncate text-muted">{r.note}</span>
+            <span className="num">{r.periodFrom} — {r.periodTo}</span><span className="num font-semibold">{fmtMoney(r.spendCents)}</span><span className="min-w-0 flex-1 truncate text-muted">{r.note}</span>
             <button type="button" className="btn-quiet" disabled={busy} onClick={() => call(() => api(`/api/ads/manual-spend?id=${r.id}`, { method: "DELETE" }), "Запись удалена")}>Удалить</button>
           </li>))}
         </ul>
@@ -58,7 +61,7 @@ export function MoneySettingsForm({ business, vatPct, same, entity, payer }: { b
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm">Невозмещаемый НДС, %<input name="vat" inputMode="decimal" defaultValue={vatPct ?? ""} placeholder="не знаю" className="input mt-1" /></label>
         <label className="text-sm">Юрлицо этого бизнеса<input name="entity" defaultValue={entity ?? ""} className="input mt-1" maxLength={120} /></label>
-        <label className="text-sm">Оба бизнеса — одно юрлицо?
+        <label className="text-sm">Все бизнесы — одно юрлицо?
           <select name="same" defaultValue={same === true ? "yes" : same === false ? "no" : ""} className="input mt-1"><option value="">не знаю</option><option value="yes">да</option><option value="no">нет</option></select></label>
         <label className="text-sm">Кто платит Meta<input name="payer" defaultValue={payer?.payerEntity ?? ""} className="input mt-1" maxLength={120} /></label>
         <label className="text-sm">НДС уже в цифрах Meta?

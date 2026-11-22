@@ -286,7 +286,7 @@ describe("F: «Такой страницы нет» and /clients", () => {
     }
   });
   it("an unknown address inside the panel renders the panel's not-found (catch-all → notFound), and /clients goes to /inbox", async () => {
-    const Missing = (await import("@/app/(app)/[...missing]/page")).default;
+    const Missing = (await import("@/app/(shell404)/[...missing]/page")).default;
     expect(() => Missing()).toThrow("NEXT_NOT_FOUND");
     const { LEGACY_REDIRECTS } = await import("../next.config");
     expect(LEGACY_REDIRECTS).toContainEqual({ source: "/clients", destination: "/inbox" });

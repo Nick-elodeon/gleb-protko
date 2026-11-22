@@ -18,7 +18,7 @@ export function OwnerLine({ line }: { line: OwnerLineModel }) {
   const can = !!line.breakdown?.length;
   return (
     <section aria-label={tl("today.ownerLine.title")} className="card p-4">
-      <div className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-4 lg:grid-cols-5">
+      <div className="grid grid-cols-2 items-start gap-x-4 gap-y-4 sm:grid-cols-4 lg:grid-cols-5">
         {items.slice(0, 5).map((n, i) => <Num key={i} n={n} size="display" />)}
       </div>
       {can && (

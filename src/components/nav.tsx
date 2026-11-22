@@ -11,7 +11,7 @@ import { api } from "@/lib/api-client";
 import { DecisionsQuick } from "@/app/(app)/decisions/_components/quick";
 import {
   NAV_GROUPS, SETTINGS_ITEMS, CREATE_ACTIONS, GO_ACTIONS, BOTTOM_BAR, visible, countFor, isCardPath,
-  CREATE_ACTIONS_V2, V2_ITEMS, V2_BAR_LABEL, allLabel, ALL_SECTIONS_HREF, moreLabel, menuV2, barV2, goActionsV2, isV2Active, isInMoreV2,
+  CREATE_ACTIONS_V2, V2_ITEMS, V2_BAR_LABEL, allLabel, ALL_SECTIONS_HREF, isAllSectionsActive, moreLabel, menuV2, barV2, goActionsV2, isV2Active, isInMoreV2,
   type Scope, type Counts, type NavItem, type NavItemId, type BarKey, type Action, type BadgeKey, type V2Item,
 } from "./nav-config";
 import { AiStatus, type AiStatusModel } from "./shell/ai-status";
@@ -120,11 +120,11 @@ type LinkItem = Pick<NavItem, "href" | "label" | "icon" | "badge" | "only">;
 function SideLink({ it, active, scope, counts }: { it: LinkItem; active: boolean; scope: Scope; counts: Counts }) {
   const n = countFor(counts, it.badge);
   return (
-    <Link href={it.href} aria-current={active ? "page" : undefined}
+    <Link href={it.href} aria-current={active ? "page" : undefined} title={it.label}
       className={clsx("flex items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-body font-medium transition-colors",
         active ? "bg-primary/[0.07] text-ink" : "text-ink-2 hover:bg-stone-2")}>
       <Icon name={it.icon} className={clsx("h-[18px] w-[18px]", active ? "text-primary" : "text-muted")} />
-      <span className="flex-1 truncate">{it.label}</span>
+      <span className="min-w-0 flex-1 leading-tight">{it.label}</span>
       {it.only && scope === "all" && <BizDot biz={it.only} />}
       {it.badge && <CountBadge n={n} tone={it.badge === "overdue" ? "bad" : "ink"} label={BADGE_LABEL[it.badge]} />}
     </Link>
@@ -174,7 +174,7 @@ export function Sidebar({ scope, counts, user, allowed }: { scope: Scope; counts
   const tab = useSearchParams().get("tab");
   const activeOf = (it: NavItem) => isNavActive(it, path, tab);
   return (
-    <aside className="sticky top-0 hidden h-screen w-[232px] shrink-0 flex-col border-r border-line bg-white/60 px-3 pb-4 pt-5 lg:flex">
+    <aside className="hidden w-[232px] shrink-0 border-r border-line bg-white/60 lg:block"><div className="sticky top-0 flex h-screen flex-col px-3 pb-4 pt-5">
       <Link href="/" className="mb-5 block px-2.5" aria-label={tl("nav.nav.glebProtkoNaGlavnuyu")}>
         <Wordmark scope={scope} />
       </Link>
@@ -191,7 +191,7 @@ export function Sidebar({ scope, counts, user, allowed }: { scope: Scope; counts
         })}
       </nav>
       <SidebarFooter path={path} scope={scope} user={user} />
-    </aside>
+    </div></aside>
   );
 }
 
@@ -201,11 +201,11 @@ export type V2Props = { role: BarKey };
 export function SidebarV2({ scope, counts, user, allowed, role }: { scope: Scope; counts: Counts; user: string; allowed: NavItemId[]; role: BarKey }) {
   const path = usePathname();
   const menu = menuV2(role, allowed, scope);
-  const inMore = isInMoreV2(menu.more, path);
+  const inMore = isInMoreV2(menu.more, path) || isAllSectionsActive(path);
   const [open, setOpen] = useState(inMore);
   useEffect(() => { if (inMore) setOpen(true); }, [inMore]);
   const moreId = useId();
-  const allActive = path.startsWith(ALL_SECTIONS_HREF);
+  const allActive = isAllSectionsActive(path);
   const allLink = (
     <Link href={ALL_SECTIONS_HREF} aria-current={allActive ? "page" : undefined}
       className={clsx("flex items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-body font-medium transition-colors", allActive ? "bg-primary/[0.07] text-ink" : "text-ink-2 hover:bg-stone-2")}>
@@ -213,7 +213,7 @@ export function SidebarV2({ scope, counts, user, allowed, role }: { scope: Scope
     </Link>
   );
   return (
-    <aside className="sticky top-0 hidden h-screen w-[232px] shrink-0 flex-col border-r border-line bg-white/60 px-3 pb-4 pt-5 lg:flex">
+    <aside className="hidden w-[232px] shrink-0 border-r border-line bg-white/60 lg:block"><div className="sticky top-0 flex h-screen flex-col px-3 pb-4 pt-5">
       <Link href="/" className="mb-5 block px-2.5" aria-label={tl("nav.nav.glebProtkoNaGlavnuyu")}><Wordmark scope={scope} /></Link>
       <div className="mb-4 px-1"><ScopeSwitch scope={scope} compact /></div>
       <nav aria-label={tl("common.common.razdely")} className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
@@ -234,7 +234,7 @@ export function SidebarV2({ scope, counts, user, allowed, role }: { scope: Scope
         ) : <div className="mt-2 border-t border-line/70 pt-2">{allLink}</div>}
       </nav>
       <SidebarFooter path={path} scope={scope} user={user} />
-    </aside>
+    </div></aside>
   );
 }
 
@@ -532,7 +532,7 @@ export function MobileNavV2({ counts, scope, allowed, role }: { counts: Counts; 
         );
         if (slot === "camera") return <Link key="camera" href={BAR_ITEMS.camera.href} className={clsx(base, "text-muted")}><Icon name="camera" />{BAR_ITEMS.camera.label}</Link>;
         if (slot === "more") {
-          const on = path.startsWith(ALL_SECTIONS_HREF);
+          const on = isAllSectionsActive(path);
           return (
             <Link key="more" href={ALL_SECTIONS_HREF} aria-current={on ? "page" : undefined} className={clsx(base, on ? "text-primary" : "text-muted")}>
               <Icon name="menu" />{moreLabel()}

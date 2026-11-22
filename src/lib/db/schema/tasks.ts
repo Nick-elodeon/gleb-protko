@@ -72,6 +72,8 @@ export const tasks = pgTable("tasks", {
   index("tasks_created_by_idx").on(t.createdBy, t.status),
   index("tasks_subject_idx").on(t.subjectType, t.subjectId),
   index("tasks_parent_idx").on(t.parentId),
+  index("tasks_contact_idx").on(t.contactId),
+  index("tasks_deal_idx").on(t.dealId),
   check("tasks_status_check", sql`${t.status} in ('todo', 'in_progress', 'waiting', 'done', 'cancelled')`),
 ]);
 

@@ -38,7 +38,7 @@ export const bookings = pgTable("bookings", {
   altegioServices: jsonb("altegio_services").$type<{ id: number | null; title: string; cost: number; amount: number; discount: number }[]>().notNull().default([]),
   altegioVisitId: text("altegio_visit_id"),
   altegioComment: text("altegio_comment"),
-}, (t) => [index("bookings_starts_idx").on(t.startsAt), index("bookings_res_idx").on(t.startsAt, t.resourceKey)]);
+}, (t) => [index("bookings_starts_idx").on(t.startsAt), index("bookings_res_idx").on(t.startsAt, t.resourceKey), index("bookings_contact_idx").on(t.contactId)]);
 
 /** `suggestions` — chips «Понимание клиента» proposed by `profile_extractor` (5A), accepted or dismissed by a person; `dismissed` — `field:value` keys never proposed again. */
 export type ProfileSuggestion = { id: string; field: "tone" | "best_time" | "decision_maker" | "occasion" | "interest"; value: string; quote: string; runId: string };
@@ -113,6 +113,7 @@ export const conversations = pgTable("conversations", {
 }, (t) => [
   uniqueIndex("conv_ext_idx").on(t.channel, t.externalId, t.business),
   index("conv_last_idx").on(t.lastMessageAt),
+  index("conv_contact_idx").on(t.contactId),
 ]);
 
 export const messages = pgTable("messages", {
@@ -156,7 +157,9 @@ export const deals = pgTable("deals", {
   /** 0028: перенесена из `bitrix`; `external_id` — `deal:<ID>` или `lead:<ID>` источника. */
   externalSystem: text("external_system"),
   externalId: text("external_id"),
-}, (t) => [index("deals_biz_idx").on(t.business, t.status), index("deals_pipeline_idx").on(t.pipelineId, t.stageKey)]);
+}, (t) => [index("deals_biz_idx").on(t.business, t.status), index("deals_pipeline_idx").on(t.pipelineId, t.stageKey),
+  // 0030: после переноса Bitrix (≈10 тыс. сделок) подзапросы «сделки клиента» и доска по `stage like 'pk:%'` шли полным перебором.
+  index("deals_contact_idx").on(t.contactId), index("deals_stage_idx").on(t.business, t.stage.op("text_pattern_ops"))]);
 
 /** Позиция замера. `pleat` (складка) и `note` (примечание) — из таблицы замера карточки заказа (1D), в jsonb без миграции. */
 export type OrderItem = { room: string; windows: number; widthCm?: number; heightCm?: number; fabric?: string; kind: string; price?: number; pleat?: string; note?: string };

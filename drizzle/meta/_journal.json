@@ -211,6 +211,13 @@
       "when": 1795400000000,
       "tag": "0029_altegio",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795368354470,
+      "tag": "0030_speed_indexes",
+      "breakpoints": true
     }
   ]
 }

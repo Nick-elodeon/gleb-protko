@@ -522,7 +522,9 @@ async function importDeal(tx: Tx, ctx: Ctx, d: Raw) {
     const leadRef = await getRef(tx, "lead", str(d.LEAD_ID));
     if (leadRef?.localId) {
       const [ld] = await tx.select({ id: schema.deals.id, stage: schema.deals.stage, externalId: schema.deals.externalId }).from(schema.deals).where(eq(schema.deals.id, leadRef.localId));
-      if (ld) localId = ld.id;
+      // Только если заявку ещё не заняла другая сделка Bitrix: из одной заявки бывает несколько сделок (выигранная и проигранная),
+      // и вторая не должна перезаписать первую.
+      if (ld && !ld.externalId?.startsWith("deal:")) localId = ld.id;
     }
   }
   if (localId) {

@@ -176,6 +176,21 @@ describe("импорт фикстуры", () => {
     expect(l56.lostReason).toBe("Некачественный");
   });
 
+  it("две сделки из одной заявки — две сделки в панели: вторая не перезаписывает первую", async () => {
+    const lost = { ...structuredClone(F.deals[0]), ID: "109", TITLE: "Повтор той же заявки", STAGE_ID: "LOSE", STAGE_SEMANTIC_ID: "F", CLOSED: "Y" };
+    await imp.importBitrixBatch("deals", [lost] as Record<string, unknown>[]);
+    const d101 = await dealByExt("deal:101"), d109 = await dealByExt("deal:109");
+    expect(d109).toBeDefined();
+    expect(d109.id).not.toBe(d101.id);
+    expect(d101.status).toBe("open");
+    expect(d109.status).toBe("lost");
+    // убрать за собой: остальные проверки этого блока считают сделки фикстуры
+    await db().delete(S().dealStageHistory).where(eq(S().dealStageHistory.dealId, d109.id));
+    await db().delete(S().sourceArchive).where(and(eq(S().sourceArchive.kind, "deal"), eq(S().sourceArchive.externalId, "109")));
+    await db().delete(S().externalRefs).where(and(eq(S().externalRefs.kind, "deal"), eq(S().externalRefs.externalId, "109")));
+    await db().delete(S().deals).where(eq(S().deals.id, d109.id));
+  });
+
   it("доска как в Bitrix: лиды первой вкладкой, затем воронки Bitrix; пустые встроенные скрыты; открывается «Шторы на заказ»; новая заявка — в лиды", async () => {
     const { boardPipelines, newLeadStage } = await import("@/lib/crm/pipelines");
     const { pipes, defaultKey } = await boardPipelines(["homestory"]);

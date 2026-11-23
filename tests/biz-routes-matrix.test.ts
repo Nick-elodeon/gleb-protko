@@ -131,6 +131,7 @@ const CASES: Record<string, Case> = {
   "inbox POST": hs({ b: (f) => ({ business: "polar", contactId: f.pc.id, channel: "phone", direction: "in", text: "болит спина" }) }),
   "import/contacts POST": ownerOnly(),
   "import/bitrix POST": ownerOnly(() => ({ kind: "users", items: [] })),
+  "import/bitrix/file POST": ownerOnly(),
   "templates POST": hs({ b: () => ({ business: "polar", title: "x", text: "y" }) }),
   "templates PATCH": hs({ b: (f) => ({ id: f.pTpl.id, title: "z" }) }),
   "templates DELETE": hs({ q: (f) => `id=${f.pTpl.id}` }),

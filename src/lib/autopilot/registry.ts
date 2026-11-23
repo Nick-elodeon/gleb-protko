@@ -10,7 +10,7 @@ import { eq, gte, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { getSetting } from "../settings";
 import { aiReady } from "../ai";
-import { channelConfigured } from "../crm/channels";
+import { channelConfigured, mailboxBusinesses } from "../crm/channels";
 import { CATALOG, catalogByKey, type ProcessMeta } from "./catalog";
 import { clampLevel, effectiveLevel, type Effective, type Level } from "./levels";
 import { getPause } from "./pause";
@@ -68,6 +68,7 @@ export async function listProcesses(now = new Date()): Promise<ProcessView[]> {
       stats.set(r.k, st);
     }
   }
+  const mailOn = await mailboxBusinesses().catch(() => ({}));
   const metas: ProcessMeta[] = [...CATALOG.filter((m) => m.wave <= 5), ...rows.filter((r) => !catalogByKey(r.key)).map((r): ProcessMeta => ({
     key: r.key, title: r.key, group: "Команда", business: null, when: "—", steps: [], does: "выполняет действие", defaultLevel: r.level as Level, maxLevel: 4, wave: 2,
   }))];
@@ -82,7 +83,7 @@ export async function listProcesses(now = new Date()): Promise<ProcessView[]> {
     const business = m.business ?? "polar";
     const effective = effectiveLevel({
       configured: level, maxLevel: m.maxLevel, enabled,
-      channelMissing: channel && !channelConfigured(business, channel) ? { channel, label: channel === "whatsapp" ? "WhatsApp" : "Почта" } : null,
+      channelMissing: channel && !channelConfigured(business, channel, mailOn) ? { channel, label: channel === "whatsapp" ? "WhatsApp" : "Почта" } : null,
       aiMissing: m.needsAi && !aiOn, paused: m.sends ? pause : null,
     });
     const locked = ([4, 3, 2, 1, 0] as Level[]).filter((l) => l > m.maxLevel);

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { segmentContacts } from "@/lib/crm/service";
-import { channelConfigured } from "@/lib/crm/channels";
+import { channelReady } from "@/lib/crm/channels";
 import { CHANNEL_LABEL, fillTemplate } from "@/lib/crm/constants";
 import { isUuid } from "@/lib/http";
 import { getSession } from "@/lib/auth";
@@ -23,7 +23,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   if (!c) notFound();
   const session = await getSession();
   const people = await segmentContacts(c.business, c.segment, c.channel);
-  const ready = channelConfigured(c.business, c.channel);
+  const ready = await channelReady(c.business, c.channel);
   const [label, tone] = STATUS[c.status];
   const shown = people.slice(0, 200);
   const error = (c.stats as { error?: string }).error;
@@ -45,7 +45,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
         <div className="border-b border-line px-5 py-3"><h2 className="font-semibold">Получатели <span className="num font-normal text-muted">{people.length}</span></h2>
           <p className="mt-0.5 text-xs text-muted">Только клиенты, которые дали согласие на рассылки в этом канале.</p></div>
         {people.length === 0 ? (
-          <p className="px-5 py-8 text-center text-sm text-muted">Под условия рассылки никто не попадает. Ослабьте условия или проверьте, что у клиентов отмечено согласие.</p>
+          <p className="px-5 py-8 text-center text-sm text-muted">Под условия рассылки никто не попадает. Ослабьте условия или проверьте согласия.</p>
         ) : (
           <ul className="divide-y divide-line">
             {shown.map((p) => {

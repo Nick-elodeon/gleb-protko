@@ -40,7 +40,7 @@ export function setupRows(f: {
       ...(!f.googleData && !f.googleApi ? { action: { label: tl("today.setup.podklyuchit"), href: SETTINGS } } : {}),
     },
     { key: "altegio", title: tl("today.setup.zapisiPolarAltegio"), gives: tl("today.setup.vizityIOplaty"), status: f.altegio ? "done" : "todo", ...(f.altegio ? {} : { action: { label: tl("today.setup.podklyuchit"), href: SETTINGS } }) },
-    { key: "email", title: tl("today.setup.pochtaDlyaPisemKlientam"), gives: tl("today.setup.pismaUhodyatOtVashegoAdresa"), status: f.email ? "done" : "todo", ...(f.email ? {} : { note: tl("today.setup.pokaPismaNeUhodyat"), action: { label: tl("common.common.peredatIspolnitelyu"), href: "/tasks?new=1" } }) },
+    { key: "email", title: tl("today.setup.pochtaDlyaPisemKlientam"), gives: tl("today.setup.pismaUhodyatOtVashegoAdresa"), status: f.email ? "done" : "todo", ...(f.email ? {} : { note: tl("today.setup.pokaPismaNeUhodyat"), action: { label: tl("today.setup.podklyuchit"), href: "/settings/mail" } }) },
   ];
 }
 

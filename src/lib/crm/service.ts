@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, isNull, lt, or, sql, gte } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { Business, Contact, Conversation, Order, Segment } from "../db/schema";
-import { sendOut, ChannelError, channelConfigured } from "./channels";
+import { sendOut, ChannelError, channelReady } from "./channels";
 import { claim, unclaim } from "./claims";
 import { ORDER_STAGES, ORDER_STAGE_LABEL, ORDER_STAGE_MESSAGE, ORDER_KIND_LABEL, fillTemplate } from "./constants";
 import { stageColumns, stageLabelAsync } from "./pipelines";
@@ -116,8 +116,14 @@ const SLA_MS = 15 * 60_000;
 export async function ingestInbound(p: {
   business: Business; channel: Channel; threadId: string; contact: ContactHint;
   text: string; externalMessageId?: string; at?: Date; attachments?: { url: string; mime: string; name?: string }[];
+  /**
+   * History, not a fresh request (the 30-day import of a newly connected mailbox, a newsletter of a known client): the letter is stored
+   * in the dialog, but nothing reacts to it — no «ждёт ответа», no new-lead task, no `conversation.message_received` (no AI, no auto-reply).
+   */
+  quiet?: boolean;
 }) {
   const at = p.at ?? now();
+  const quiet = Boolean(p.quiet);
   if (p.externalMessageId) {
     const [dup] = await db().select({ id: schema.messages.id }).from(schema.messages).where(eq(schema.messages.externalId, p.externalMessageId));
     if (dup) return { duplicate: true as const };
@@ -128,15 +134,18 @@ export async function ingestInbound(p: {
   const preview = (p.text || (p.attachments?.length ? "Вложение" : "")).slice(0, 140);
   const [conv] = await db().insert(cv).values({
     business: p.business, channel: p.channel, externalId: p.threadId, contactId: contact.id,
-    status: "open", unread: 1, lastMessageAt: at, lastPreview: preview,
-    windowEndsAt: new Date(at.getTime() + WINDOW_MS), slaDueAt: new Date(at.getTime() + SLA_MS),
+    status: "open", unread: quiet ? 0 : 1, lastMessageAt: at, lastPreview: preview,
+    windowEndsAt: new Date(at.getTime() + WINDOW_MS), slaDueAt: quiet ? null : new Date(at.getTime() + SLA_MS),
   }).onConflictDoUpdate({
     target: [cv.channel, cv.externalId, cv.business],
-    set: {
-      status: "open", unread: sql`${cv.unread} + 1`, lastMessageAt: at, lastPreview: preview,
-      windowEndsAt: new Date(at.getTime() + WINDOW_MS),
-      slaDueAt: sql`coalesce(${cv.slaDueAt}, ${new Date(at.getTime() + SLA_MS).toISOString()}::timestamptz)`,
-    },
+    set: quiet
+      // an older letter never moves the dialog back in time and never opens «ждёт ответа»
+      ? { lastMessageAt: sql`greatest(${cv.lastMessageAt}, ${at.toISOString()}::timestamptz)`, lastPreview: sql`case when ${cv.lastMessageAt} is null or ${cv.lastMessageAt} <= ${at.toISOString()}::timestamptz then ${preview} else ${cv.lastPreview} end` }
+      : {
+        status: "open", unread: sql`${cv.unread} + 1`, lastMessageAt: at, lastPreview: preview,
+        windowEndsAt: new Date(at.getTime() + WINDOW_MS),
+        slaDueAt: sql`coalesce(${cv.slaDueAt}, ${new Date(at.getTime() + SLA_MS).toISOString()}::timestamptz)`,
+      },
   }).returning();
   // The message and `conversation.message_received` commit together (wave 2A: consumers crm.new_lead, hs.lead_reply).
   const msg = await withTx(async (tx) => {
@@ -144,7 +153,7 @@ export async function ingestInbound(p: {
       conversationId: conv.id, direction: "in", text: p.text, attachments: p.attachments ?? [],
       externalId: p.externalMessageId ?? null, createdAt: at, delivery: "delivered",
     }).onConflictDoNothing().returning();
-    if (m) {
+    if (m && !quiet) {
       await emit(tx, "conversation.message_received", {
         // `first`: the message opened a new dialog
         data: { conversationId: conv.id, channel: p.channel, lang: contact.language, first: !existing },
@@ -155,6 +164,7 @@ export async function ingestInbound(p: {
     if (m && p.text && isStopMessage(p.text)) await revokeAllMarketing(tx, contact.id, { source: "chat", evidence: { channel: p.channel, messageId: m.id }, actor: { kind: "integration" } });
     return m;
   });
+  if (quiet) return { duplicate: false as const, conversation: conv, message: msg, contact };
   await db().update(schema.contacts).set({ lastActivityAt: at }).where(eq(schema.contacts.id, contact.id));
   // S14: «не пишите мне» / «отпишите» / «nerakstiet vairs» in any wording (rules RU/LV/EN, no model): automatic messages to this client stop.
   if (msg && p.text) await applyUnsubscribeIntent({ contactId: contact.id, business: p.business, channel: p.channel, text: p.text, messageId: msg.id }).catch((e) => console.error("[unsubscribe]", e));
@@ -186,7 +196,7 @@ export async function sendMessage(conversationId: string, text: string, opts: { 
   const manualDialog = isManualConversation(conv);
   if (!opts.note && !opts.manual) {
     if (manualDialog) throw new UserError("Это ручной диалог: отправьте текст сами (WhatsApp, звонок) и нажмите «Отметить отправленным».", 409, { manualRequired: true });
-    if (human && !channelConfigured(conv.business, conv.channel)) {
+    if (human && !(await channelReady(conv.business, conv.channel))) {
       throw new UserError("Канал не подключён: отправьте текст сами (кнопки «WhatsApp» или «Копировать») и нажмите «Отметить отправленным».", 409, { manualRequired: true });
     }
   }
@@ -226,7 +236,7 @@ export async function retryMessage(messageId: string, actor?: string) {
   if (!m) throw new NotFound("Сообщение не найдено");
   if (m.direction !== "out" || m.delivery !== "failed") throw new UserError("Повторить можно только сообщение со статусом «не доставлено».", 409);
   const { conv, contact } = await getConversation(m.conversationId);
-  if (isManualConversation(conv) || !channelConfigured(conv.business, conv.channel)) {
+  if (isManualConversation(conv) || !(await channelReady(conv.business, conv.channel))) {
     throw new UserError("Канал не подключён: отправьте текст сами и нажмите «Отправлено вручную».", 409, { manualRequired: true });
   }
   let delivery = "sent", error: string | null = null, externalId: string | null = null;
@@ -406,7 +416,7 @@ export async function moveOrder(id: string, stage: Order["stage"], opts: { notif
     else {
       const real = await preferredConversation(contact.id, "homestory");
       const channel: Channel = real?.channel ?? (contact.phone ? "whatsapp" : "email");
-      if (!channelConfigured("homestory", channel)) {
+      if (!(await channelReady("homestory", channel))) {
         const task = await createAutoTask({
           refKey: `order:${o.id}:${stage}:msg`, title: `Написать ${contact.name}: заказ №${o.number} — ${ORDER_STAGE_LABEL[stage]}`,
           dueAt: now(), business: "homestory", contactId: contact.id, orderId: o.id, draft: text, channel,
@@ -474,7 +484,7 @@ export async function sendCampaign(id: string, actor = "system") {
   }
   const people = await segmentContacts(camp.business, camp.segment, camp.channel);
   // No connected channel: nothing is sent, no failed dialogs are created, the mailing is prepared for manual sending.
-  if (!channelConfigured(camp.business, camp.channel)) {
+  if (!(await channelReady(camp.business, camp.channel))) {
     const [prep] = await db().update(schema.campaigns).set({ status: "prepared", stats: { ...camp.stats, recipients: people.length, delivered: 0 } }).where(eq(schema.campaigns.id, id)).returning();
     return prep;
   }

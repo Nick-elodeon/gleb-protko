@@ -5,7 +5,7 @@ import { requireSession, HttpError } from "@/lib/auth";
 import { route, json } from "@/lib/http";
 import { db, schema } from "@/lib/db";
 import { moveOrder, orderMessage, logActivity } from "@/lib/crm/service";
-import { channelConfigured } from "@/lib/crm/channels";
+import { channelReady } from "@/lib/crm/channels";
 import { ORDER_STAGE_LABEL } from "@/lib/crm/constants";
 import { assertOrder } from "@/lib/auth/biz-guard";
 import { assertStageForKind, debtCents, stageWarnings, updateOrderFields } from "@/lib/orders";
@@ -63,7 +63,7 @@ export const GET = route(async (req: Request, { params }: Ctx) => {
   try { assertStageForKind(o.kind, st); } catch (e) { allowed = false; reason = (e as Error).message; }
   return json({
     text: c ? orderMessage(o, c, st, await getSetting("homestory.reviewUrl")) : null, label: ORDER_STAGE_LABEL[st], allowed, reason,
-    warnings: stageWarnings(o, st), debtCents: debtCents(o), channelReady: channelConfigured("homestory", c?.phone ? "whatsapp" : "email"),
+    warnings: stageWarnings(o, st), debtCents: debtCents(o), channelReady: await channelReady("homestory", c?.phone ? "whatsapp" : "email"),
     phone: c?.phone ?? null,
   });
 });

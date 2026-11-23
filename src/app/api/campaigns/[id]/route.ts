@@ -5,7 +5,7 @@ import { gateCampaignSend } from "@/lib/approvals";
 import { route, json, parseBody, uuidParam } from "@/lib/http";
 import { enqueue, Q } from "@/lib/queue";
 import { db, schema } from "@/lib/db";
-import { channelConfigured } from "@/lib/crm/channels";
+import { channelReady } from "@/lib/crm/channels";
 import { segmentContacts } from "@/lib/crm/service";
 import { NotFound } from "@/lib/crm/errors";
 import { SegmentSchema } from "@/lib/crm/schemas";
@@ -32,7 +32,7 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     const [p] = await db().update(schema.campaigns).set({ status: "prepared", scheduledAt: null, stats: { ...c.stats, recipients: audience.length } }).where(eq(schema.campaigns.id, id)).returning();
     return json({ campaign: p });
   }
-  if (!channelConfigured(c.business, c.channel)) {
+  if (!(await channelReady(c.business, c.channel))) {
     throw new HttpError(409, "Канал не подключён: автоматически отправить нельзя. Подготовьте рассылку вручную: получите список с готовыми ссылками WhatsApp.");
   }
   // 2B: a sender who cannot approve asks instead (the approved send runs the same update below).

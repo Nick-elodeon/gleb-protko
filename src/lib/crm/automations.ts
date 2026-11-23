@@ -5,7 +5,7 @@ import type { Automation, Business, Contact } from "../db/schema";
 import { ensureConversation, preferredConversation, sendMessage, logActivity } from "./service";
 import { fillTemplate } from "./constants";
 import { claim, unclaim } from "./claims";
-import { channelConfigured } from "./channels";
+import { channelReady } from "./channels";
 import { createAutoTask, inWindow } from "./tasks";
 import { registerRules } from "./rules";
 import { fmt } from "../format";
@@ -76,7 +76,7 @@ export async function deliver(a: Automation, contact: Contact, ref: string, vars
   // «Пауза всех исходящих» (2C): nothing is sent to the client, the text waits in «Отправить вручную».
   if (mode === "auto" && (await isOutboundPaused())) mode = "task";
 
-  if (mode !== "auto" || !channelConfigured(biz, channel)) {
+  if (mode !== "auto" || !(await channelReady(biz, channel))) {
     if (!hasAddress(contact, channel) && !real) return false;
     const task = await createAutoTask({
       refKey: ref, title: `Написать ${contact.name}: ${a.name}`, dueAt: await inWindow(new Date()), business: biz,

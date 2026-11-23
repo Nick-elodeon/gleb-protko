@@ -10,7 +10,7 @@ import { UserError } from "../crm/errors";
 import { holdsAuthority, requestApproval } from "../approvals";
 import { deliverMany } from "../notify";
 import { createTask } from "../crm/tasks";
-import { channelConfigured } from "../crm/channels";
+import { channelReady } from "../crm/channels";
 import { checkSend } from "../consent/gate";
 import { isOutboundPaused } from "../autopilot/pause";
 import { emit, mutate, userActor, withTx, type Actor } from "../mutate";
@@ -35,7 +35,7 @@ export async function deliverInvoice(invoiceId: string, actor: Actor): Promise<D
   const real = await preferredConversation(contact.id, invoice.business);
   const channel = real?.channel ?? (contact.phone ? "whatsapp" : contact.email ? "email" : null);
   const gate = await checkSend({ contactId: contact.id, channel, marketing: false });
-  if (gate.ok && channel && channelConfigured(invoice.business, channel) && !(await isOutboundPaused())) {
+  if (gate.ok && channel && (await channelReady(invoice.business, channel)) && !(await isOutboundPaused())) {
     const conv = real ?? (await ensureConversation(contact, invoice.business, channel));
     if (conv) {
       const r = await sendMessage(conv.id, text, { actor: actor.kind === "user" ? "user" : "automation", authorId: actor.kind === "user" ? actor.id ?? null : null });

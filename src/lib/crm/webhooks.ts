@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { env } from "../env";
 import type { Business } from "../db/schema";
@@ -219,7 +219,7 @@ export async function handleTelegramClient(business: Business, u: { update_id: n
 }
 
 /** Postmark inbound JSON. */
-export async function handleEmail(p: { MessageID: string; FromFull?: { Email: string; Name?: string }; From?: string; FromName?: string; To?: string; ToFull?: { Email: string }[]; Subject?: string; StrippedTextReply?: string; TextBody?: string; Date?: string }) {
+export async function handleEmail(p: { MessageID: string; FromFull?: { Email: string; Name?: string }; From?: string; FromName?: string; To?: string; ToFull?: { Email: string }[]; Subject?: string; StrippedTextReply?: string; TextBody?: string; Date?: string; Headers?: { Name: string; Value: string }[] }) {
   const to = (p.ToFull?.map((t) => t.Email).join(",") ?? p.To ?? "").toLowerCase();
   const addr = (v: string | undefined) => v?.toLowerCase().match(/[^<\s]+@[^>\s]+/)?.[0];
   const hs = addr(e().EMAIL_FROM_HOMESTORY), polar = addr(e().EMAIL_FROM_POLAR);
@@ -236,6 +236,59 @@ export async function handleEmail(p: { MessageID: string; FromFull?: { Email: st
     ]);
     return 0;
   }
-  await ingestInbound({ business, channel: "email", threadId: from.toLowerCase(), contact: { email: from, name: p.FromFull?.Name ?? p.FromName }, text: text.slice(0, 8000), externalMessageId: `em:${p.MessageID}`, at: p.Date ? new Date(p.Date) : undefined });
-  return 1;
+  const r = await ingestEmail({ business, from, fromName: p.FromFull?.Name ?? p.FromName, text, messageId: p.MessageID, at: p.Date ? new Date(p.Date) : undefined, kind: mailKind({ from, headers: p.Headers }) });
+  return r.stored || r.duplicate ? 1 : 0;
+}
+
+/**
+ * What a letter is, from its sender and headers (conservative):
+ *  - `skip`: a robot address (noreply, mailer-daemon, postmaster, bounces) or one of our own boxes: never stored;
+ *  - `bulk`: a newsletter or an automatic reply (List-Unsubscribe / List-Id, Precedence bulk|list|junk, Auto-Submitted): stored quietly
+ *    in the dialog of a client we already know, never creates a client or a request;
+ *  - `normal`: a person wrote.
+ */
+export type MailKind = "normal" | "bulk" | "skip";
+export function mailKind(p: { from: string; headers?: { Name: string; Value: string }[] | Map<string, unknown> | null; own?: Set<string> }): MailKind {
+  const from = (p.from.toLowerCase().match(/[^<\s]+@[^>\s]+/)?.[0] ?? "").trim();
+  if (!from) return "skip";
+  if (p.own?.has(from)) return "skip";
+  const local = from.split("@")[0];
+  if (/^(no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer[-_.]?daemon|postmaster|bounces?)([-+._].*)?$/.test(local)) return "skip";
+  const get = (name: string): string => {
+    const h = p.headers;
+    if (!h) return "";
+    if (h instanceof Map) { const v = h.get(name); return v == null ? "" : typeof v === "string" ? v : JSON.stringify(v); }
+    return h.find((x) => x.Name.toLowerCase() === name)?.Value ?? "";
+  };
+  if (get("list-unsubscribe") || get("list-id")) return "bulk";
+  if (/^(bulk|list|junk|auto_reply)$/i.test(get("precedence").trim())) return "bulk";
+  const auto = get("auto-submitted").trim().toLowerCase();
+  if (auto && auto !== "no" && auto !== "\"no\"") return "bulk";
+  if (get("x-autoreply") || get("x-autorespond")) return "bulk";
+  return "normal";
+}
+
+/**
+ * One inbound letter into «Переписка» of the client (by the sender address). Shared by Postmark (`handleEmail`) and the connected
+ * mailboxes (`lib/mail/inbound`). Dedupe by the message id (`em:<id>`). `quiet`: history, nothing reacts (see `ingestInbound`).
+ */
+export async function ingestEmail(p: {
+  business: Business; from: string; fromName?: string | null; text: string; messageId: string; at?: Date; kind?: MailKind; quiet?: boolean;
+}): Promise<{ stored: boolean; duplicate?: boolean; reason?: "skip" | "bulk_unknown"; conversationId?: string; contactId?: string }> {
+  const kind = p.kind ?? "normal";
+  if (kind === "skip") return { stored: false, reason: "skip" };
+  const email = (p.from.toLowerCase().match(/[^<\s]+@[^>\s]+/)?.[0] ?? p.from).trim().toLowerCase();
+  let quiet = Boolean(p.quiet);
+  if (kind === "bulk") {
+    // a newsletter never creates a client: only into the dialog of someone already known
+    const [known] = await db().select({ id: schema.contacts.id }).from(schema.contacts).where(and(eq(schema.contacts.email, email), sql`not (${schema.contacts.tags} ? 'demo')`)).limit(1);
+    if (!known) return { stored: false, reason: "bulk_unknown" };
+    quiet = true;
+  }
+  const r = await ingestInbound({
+    business: p.business, channel: "email", threadId: email, contact: { email, name: p.fromName || undefined },
+    text: p.text.slice(0, 8000), externalMessageId: `em:${p.messageId}`, at: p.at && !Number.isNaN(p.at.getTime()) ? p.at : undefined, quiet,
+  });
+  if (r.duplicate) return { stored: false, duplicate: true };
+  return { stored: true, conversationId: r.conversation.id, contactId: r.contact.id };
 }

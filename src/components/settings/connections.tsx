@@ -42,7 +42,7 @@ export function connectionCards(i: ConnInput): ConnectionCard[] {
     { key: "meta_ads", title: t("shell.connections.metaTitle"), connected: meta !== "off", partial: meta === "read", text: meta === "off" ? t("shell.connections.metaOff") : meta === "read" ? t("shell.connections.metaRead") : t("shell.connections.metaFull"), cta: { label: meta !== "off" ? t("shell.connections.manage") : t("shell.connections.connect"), href: "/marketing/connections" } },
     { key: "google_ads", title: t("shell.connections.googleTitle"), connected: google !== "off", partial: google === "read", text: google === "off" ? t("shell.connections.googleOff") : google === "read" ? t("shell.connections.googleRead") : t("shell.connections.googleFull"), cta: { label: google !== "off" ? t("shell.connections.manage") : t("shell.connections.connect"), href: "/marketing/connections" } },
     { key: "altegio", title: "Altegio (записи Polar)", connected: i.altegio, text: i.altegio ? "Записи и визиты приходят сами." : "Без подключения записи и визиты вносятся вручную.", cta: { label: i.altegio ? t("altegio.card.manage") : t("altegio.card.connect"), href: "/settings/altegio" } },
-    { key: "email", title: "Почта", connected: i.email, text: i.email ? "Письма клиентам уходят с вашего адреса." : "Без почты письма клиентам не отправляются.", cta: i.email ? null : ASK, helper: !i.email },
+    { key: "email", title: "Почта", connected: i.email, text: i.email ? "Письма клиентам уходят с вашего адреса." : "Без почты письма клиентам не отправляются.", cta: { label: i.email ? t("mail.card.manage") : t("mail.card.connect"), href: "/settings/mail" } },
   ];
 }
 

@@ -12,6 +12,7 @@ bash deploy/backup.sh
 docker pull "$IMAGE"
 docker tag "$IMAGE" gleb-protko:latest
 docker compose up -d --no-build
+docker image prune -af >/dev/null 2>&1 || true  # старые образы от прошлых обновлений забивали диск (34 ГБ за неделю)
 bash deploy/webhooks.sh || true
 docker compose ps
 echo "deployed $(docker image inspect "$IMAGE" --format '{{index .RepoDigests 0}}')"

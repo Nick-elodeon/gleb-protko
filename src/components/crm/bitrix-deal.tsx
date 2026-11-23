@@ -105,7 +105,16 @@ export function BitrixHistory({ x }: { x: DealExtras }) {
       {x.smart.length > 0 && (
         <div className="card p-4 text-sm">
           <h3 className="mb-1.5 font-semibold">{t("orders.bitrix.card.subprocesses")}</h3>
-          <ul className="space-y-1">{x.smart.map((s) => <li key={s.id}>{s.title}{s.stage && <span className="text-muted"> · {s.stage}</span>}</li>)}</ul>
+          <ul className="divide-y divide-line">{x.smart.map((s) => (
+            <li key={s.id} className="py-2 first:pt-0 last:pb-0">
+              <div className="flex items-baseline gap-2">
+                <span className="min-w-0 flex-1 break-words font-semibold">{s.title}</span>
+                {s.amountCents > 0 && <span className="num shrink-0">{fmtMoney(s.amountCents)}</span>}
+              </div>
+              <p className="text-xs text-muted">{[s.type, s.stage].filter(Boolean).join(" · ")}</p>
+              {s.fields.length > 0 && <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs">{s.fields.map((f) => <div key={f.label}><dt className="inline text-muted">{f.label}: </dt><dd className="inline">{f.text}</dd></div>)}</dl>}
+            </li>
+          ))}</ul>
         </div>
       )}
       <p className="text-xs text-muted">{t("orders.bitrix.card.historyNote")} <Link href="?tab=activity" className="font-semibold text-primary">{t("common.common.vsyaAktivnost")}</Link></p>

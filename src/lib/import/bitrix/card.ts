@@ -52,7 +52,7 @@ export type DealExtras = {
   company: (Pick<typeof schema.companies.$inferSelect, "id" | "name" | "regNo" | "legalAddress" | "bank" | "phone" | "email"> & { hasAccount: boolean }) | null;
   rows: (typeof schema.dealProductRows.$inferSelect)[]; rowsTotalCents: number;
   history: { id: string; kind: string; text: string; at: Date }[];
-  smart: { id: string; title: string; stage: string }[];
+  smart: { id: string; type: string | null; title: string; stage: string; amountCents: number; fields: { label: string; text: string }[] }[];
 };
 
 export async function dealExtras(deal: Deal): Promise<DealExtras> {
@@ -99,8 +99,28 @@ export async function dealExtras(deal: Deal): Promise<DealExtras> {
     company: co ? { id: co.id, name: co.name, regNo: co.regNo, legalAddress: co.legalAddress, bank: co.bank, phone: co.phone, email: co.email, hasAccount: !!co.accountEnc } : null,
     rows, rowsTotalCents: rows.reduce((s, r) => s + Math.round(r.priceCents * Number(r.quantity)), 0),
     history,
-    smart: smart.map((s) => { const item = (s.data.item ?? {}) as Record<string, unknown>; const st = str(item.stageId ?? item.STAGE_ID); return { id: s.ext, title: str(item.title ?? item.TITLE) || s.ext, stage: statusName.get(st) ?? st }; }),
+    smart: smart.map((s) => smartLine(s.ext, s.data, statusName)),
   };
+}
+
+/** Смарт-процесс Bitrix у сделки («Оплата по сделке», «Комната», «Химчистка»): название процесса, этап словами, сумма и свои поля с подписями.
+ *  Подписи полей и название процесса сборщик кладёт рядом с записью (_typeTitle, _labels); без них — только то, что есть. */
+function smartLine(ext: string, data: Record<string, unknown>, statusName: Map<string, string>): DealExtras["smart"][number] {
+  const item = (data.item ?? {}) as Record<string, unknown>;
+  const st = str(item.stageId ?? item.STAGE_ID);
+  const labels = (data._labels && typeof data._labels === "object" ? data._labels : {}) as Record<string, string>;
+  const fields: { label: string; text: string }[] = [];
+  for (const [code, v] of Object.entries(item)) {
+    if (!/^ufCrm/i.test(code) || v === null || v === undefined || v === "" || v === "N" || (Array.isArray(v) && !v.length)) continue;
+    const label = labels[code];
+    if (!label) continue;
+    const raw = str(v);
+    const money = /^(-?\d+(?:\.\d+)?)\|([A-Z]{3})$/.exec(raw);
+    const text = money ? fmtMoney(Math.round(Number(money[1]) * 100)) : raw === "Y" ? t("orders.bitrix.yes") : ISO_RE.test(raw) ? dm(raw, false) : typeof v === "object" ? JSON.stringify(v) : raw;
+    fields.push({ label, text });
+  }
+  const amount = Number(str(item.opportunity ?? item.OPPORTUNITY)) || 0;
+  return { id: ext, type: str(data._typeTitle) || null, title: str(item.title ?? item.TITLE) || ext, stage: statusName.get(st) ?? st, amountCents: Math.round(amount * 100), fields };
 }
 
 /** Есть ли у сделки что-то из Bitrix (для бейджа и разделов). */

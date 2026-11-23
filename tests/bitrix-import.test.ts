@@ -191,6 +191,12 @@ describe("импорт фикстуры", () => {
     await db().delete(S().deals).where(eq(S().deals.id, d109.id));
   });
 
+  it("нулевые символы в названиях из Bitrix не ломают сохранение", async () => {
+    const p = { ...structuredClone(F.products[0]), ID: "7893", NAME: "Lappartement CHICAGO \u0000\u0000 36-37 size" };
+    const r = await imp.importBitrixBatch("products", [p] as Record<string, unknown>[]);
+    expect(r.failed).toBe(0);
+  });
+
   it("доска как в Bitrix: лиды первой вкладкой, затем воронки Bitrix; пустые встроенные скрыты; открывается «Шторы на заказ»; новая заявка — в лиды", async () => {
     const { boardPipelines, newLeadStage } = await import("@/lib/crm/pipelines");
     const { pipes, defaultKey } = await boardPipelines(["homestory"]);

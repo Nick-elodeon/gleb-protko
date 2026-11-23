@@ -814,7 +814,16 @@ const HANDLERS: Record<BitrixKind, Handler> = {
 const itemId = (kind: BitrixKind, it: Raw) => str(kind === "productRows" ? it.ownerId : kind === "smartItems" ? (it.item as Raw | undefined)?.id : kind === "fields" ? it.entity : it.ID) || "?";
 
 /** Одна пачка одного вида. Каждая запись — своя транзакция: ошибка одной не откатывает соседей. */
-export async function importBitrixBatch(kind: BitrixKind, items: Raw[]): Promise<BatchResult> {
+/** Нулевой символ (\u0000) Postgres в тексте не принимает, а в Bitrix он встречается в названиях: убираем во всём объекте. */
+function stripNul<T>(v: T): T {
+  if (typeof v === "string") return v.replace(/\u0000/g, "") as T;
+  if (Array.isArray(v)) return v.map(stripNul) as T;
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, stripNul(x)])) as T;
+  return v;
+}
+
+export async function importBitrixBatch(kind: BitrixKind, rawItems: Raw[]): Promise<BatchResult> {
+  const items = rawItems.map(stripNul);
   const need = NEEDS_FIELDS[kind];
   if (need) {
     const [f] = await db().select({ id: schema.customFieldDefs.id }).from(schema.customFieldDefs).where(and(eq(schema.customFieldDefs.system, SYS), eq(schema.customFieldDefs.entity, need))).limit(1);

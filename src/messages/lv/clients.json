@@ -418,5 +418,6 @@
   "clients.view.zapishiteObraschenieVruchnuyu": "Ierakstiet zvanu vai ziņu",
   "clients.view.zdesPusto": "Šeit ir tukšs.",
   "clients.view.zhdutOtveta": "Gaida atbildi",
-  "clients.view.zvonok": "Zvans"
+  "clients.view.zvonok": "Zvans",
+  "clients.board.sdelok": "{count, plural, zero {# darījumu} one {# darījums} other {# darījumi}}"
 }

@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 3824,
-    "lvDraft": 3824,
+    "ru": 3827,
+    "lvDraft": 3827,
     "lvMissing": 0
   },
   "draft": {
@@ -515,6 +515,7 @@
     "clients.board.escheVSpiske": "draft",
     "clients.board.neUdalosPerenestiKartochku": "draft",
     "clients.board.perenestiNaEtap": "draft",
+    "clients.board.sdelok": "draft",
     "clients.board.stageNotForCard": "draft",
     "clients.clientBrief.chtoDalshe": "draft",
     "clients.clientBrief.chtoPokupal": "draft",
@@ -1069,6 +1070,8 @@
     "common.constants.zvonok": "draft",
     "common.infoTip.label": "draft",
     "common.infoTip.more": "draft",
+    "common.money.mln": "draft",
+    "common.money.tys": "draft",
     "common.more.administrator": "draft",
     "common.more.biznes": "draft",
     "common.more.master": "draft",

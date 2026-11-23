@@ -58,7 +58,7 @@ export default async function Deals({ searchParams }: { searchParams: Promise<{ 
     </div>
   );
   const header = (
-    <PageHeader title={t("clients.common.sdelki")} sub={totals ? <>{pipe.label}: {t("clients.deals.vRaboteNa", { length: openAgg.n })}<Money value={openAgg.sum} />{t("clients.deals.vyigrano", { length: wonAgg.n })}</> : <>{pipe.label}: {t("clients.deals.vRaboteVyigrano", { length: openAgg.n, length2: wonAgg.n })}</>}
+    <PageHeader title={t("clients.common.sdelki")} sub={totals ? <>{pipe.label}: {t("clients.deals.vRaboteNa", { length: openAgg.n })}<Money short value={openAgg.sum} />{t("clients.deals.vyigrano", { length: wonAgg.n })}</> : <>{pipe.label}: {t("clients.deals.vRaboteVyigrano", { length: openAgg.n, length2: wonAgg.n })}</>}
       actions={<Link href="/crm/contacts?new=1" className="btn-ghost min-h-[44px]">{t("clients.common.novyyKontakt")}</Link>} />
   );
 

@@ -237,5 +237,7 @@
   "common.time.dn": "{days} дн",
   "common.time.min": "{s} мин",
   "common.time.nevernayaData": "Неверная дата: {value}",
-  "common.time.seychas": "сейчас"
+  "common.time.seychas": "сейчас",
+  "common.money.mln": "{n} млн €",
+  "common.money.tys": "{n} тыс. €"
 }

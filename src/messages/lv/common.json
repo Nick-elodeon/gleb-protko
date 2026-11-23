@@ -237,5 +237,7 @@
   "common.time.dn": "{days} d",
   "common.time.min": "{s} min",
   "common.time.nevernayaData": "Nederīgs datums: {value}",
-  "common.time.seychas": "tikko"
+  "common.time.seychas": "tikko",
+  "common.money.mln": "{n} milj. €",
+  "common.money.tys": "{n} tūkst. €"
 }

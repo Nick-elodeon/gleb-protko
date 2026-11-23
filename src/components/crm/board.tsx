@@ -61,7 +61,7 @@ export function Board({ columns, cards, moveBase, field = "stage", confirmMove }
               {/* Длинные названия этапов (из Bitrix бывают в сотни символов) — две строки и полное название в подсказке. */}
               <header className="flex items-baseline justify-between gap-2 px-1.5 pb-2 pt-1" title={col.label}>
                 <h3 className="min-w-0 text-small font-semibold"><span className="line-clamp-2 break-words [overflow-wrap:anywhere]">{col.label}</span></h3>
-                <span className="flex shrink-0 items-baseline gap-1.5"><span className="num text-small text-muted">{count}</span>{sum > 0 && <Money value={sum} className="text-xs text-muted" />}</span>
+                <span className="flex shrink-0 items-center gap-1.5">{sum > 0 && <Money short value={sum} className="text-xs font-semibold text-ink" />}<span className="num rounded-full bg-white px-1.5 text-micro text-muted" title={t("clients.board.sdelok", { count })}>{count}</span></span>
               </header>
               <div className="flex min-h-[60px] flex-col gap-2">
                 {list.map((c) => (

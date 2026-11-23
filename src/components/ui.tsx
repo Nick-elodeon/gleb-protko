@@ -2,6 +2,7 @@ import clsx from "clsx";
 import type { ReactNode } from "react";
 import type { Post } from "@/lib/db/schema";
 import { fmtMoney, toCents } from "@/lib/money";
+import { t as tl } from "@/i18n";
 import { StatusPill, type StatusTone } from "./ui/status-pill";
 
 const P: Record<string, string> = {
@@ -222,8 +223,20 @@ export function Tabs({ items, active }: { items: { href: string; label: string; 
   );
 }
 
-export function Money({ value, className }: { value: number | string | null | undefined; className?: string }) {
+/** Коротко для больших сумм в шапках и итогах: «1,59 млн €», «157 тыс. €», «12,4 тыс. €»; до 10 000 — как обычно, без центов. */
+export function shortMoney(euros: number): string {
+  const a = Math.abs(euros), sign = euros < 0 ? "−" : "";
+  const num = (x: number, d: number) => x.toFixed(d).replace(/\.?0+$/, "").replace(".", ",");
+  if (a >= 1_000_000) return sign + tl("common.money.mln", { n: num(a / 1_000_000, 2) });
+  if (a >= 10_000) return sign + tl("common.money.tys", { n: num(a / 1_000, a >= 100_000 ? 0 : 1) });
+  return fmtMoney(toCents(Math.round(euros)));
+}
+
+export function Money({ value, className, short }: { value: number | string | null | undefined; className?: string; short?: boolean }) {
   // Копейки не теряем: 1200,5 -> «1 200,50 €», целые суммы без «,00». Считаем в центах (lib/money).
+  // short — для шапок и колонок: большая сумма коротко, точная — в подсказке.
   const n = Number(value ?? 0);
-  return <span className={clsx("num", className)}>{fmtMoney(Number.isFinite(n) ? toCents(n) : 0)}</span>;
+  const full = fmtMoney(Number.isFinite(n) ? toCents(n) : 0);
+  if (short && Number.isFinite(n) && Math.abs(n) >= 10_000) return <span className={clsx("num whitespace-nowrap", className)} title={full}>{shortMoney(n)}</span>;
+  return <span className={clsx("num", className)}>{full}</span>;
 }

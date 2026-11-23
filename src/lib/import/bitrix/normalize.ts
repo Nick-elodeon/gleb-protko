@@ -95,6 +95,15 @@ const IBAN_VALUE_RE = /(?<![A-Z0-9])[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,7}(?:\s?[A
 /** Служебные и мусорные поля: тесты, «A/B/C/D», дубли стадий для отчётов. */
 const SERVICE_RE = /тест|test|^\s*[a-dа-г]\s*$|^\s*[a-d](\s*[/,]\s*[a-d])+\s*$|дубл|для\s*отч[её]т|копия\s*стади|служебн|^\s*поле\s*\d*\s*$|^\s*uf_crm/i;
 
+/** Скрыть в тексте значения, которые выдают себя (персональный код, IBAN): `hit` — было что скрывать. */
+export function maskSensitive(text: string, mark: string): { text: string; hit: boolean } {
+  let hit = false;
+  const out = text
+    .replace(new RegExp(PERSONAL_VALUE_RE.source, "g"), () => { hit = true; return mark; })
+    .replace(new RegExp(IBAN_VALUE_RE.source, "gi"), (m) => (IBAN_VALUE_RE.test(m.toUpperCase()) ? ((hit = true), mark) : m));
+  return { text: out, hit };
+}
+
 export const isSensitiveLabel = (label: string) => PERSONAL_RE.test(label) || ACCOUNT_RE.test(label);
 export const isSensitiveValue = (v: unknown) => typeof v === "string" && (PERSONAL_VALUE_RE.test(v) || IBAN_VALUE_RE.test(v.toUpperCase()));
 export const isServiceLabel = (label: string) => SERVICE_RE.test(label);
@@ -209,6 +218,15 @@ export function channelOf(sourceId: string, sourceName: string): "instagram" | "
   if (/^(CALL|CALLBACK)\b|звон|телефон/i.test(s)) return "phone";
   if (/^(WEB|WEBFORM|STORE)\b|сайт|форм|vietn/i.test(s)) return "web";
   return null;
+}
+
+/** Канал переписки по коннектору открытой линии Bitrix: остальное (онлайн-чат сайта, Viber, Facebook…) — «сайт». */
+export function olChannelOf(connector: unknown): "whatsapp" | "telegram" | "instagram" | "web" {
+  const s = str(connector).toLowerCase();
+  if (/whats\s*app|wazzup|edna|twilio/.test(s)) return "whatsapp";
+  if (/telegram/.test(s)) return "telegram";
+  if (/instagram|^ig\b/.test(s)) return "instagram";
+  return "web";
 }
 
 /** Язык карточки по значению поля «Язык». */

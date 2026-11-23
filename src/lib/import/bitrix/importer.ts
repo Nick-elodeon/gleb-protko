@@ -13,11 +13,11 @@ import type { Tx } from "@/lib/mutate";
 import type { CustomValues, StageSemantics } from "@/lib/db/schema";
 import { currentKid, encrypt, hashPersonal } from "@/lib/crypto";
 import { tr } from "@/i18n";
-import { BITRIX_SYSTEM as SYS, NEEDS_FIELDS, type BitrixKind } from "./protocol";
+import { BITRIX_ORIGIN, BITRIX_SYSTEM as SYS, NEEDS_FIELDS, type BitrixKind } from "./protocol";
 import {
   type Raw, type FieldDef, type Lookups, str, idOf, hashOf, toE164, normEmail, toCents, centsToNumeric, toDate, toDay, htmlToText, bbToText,
   fieldDef, customValue, plainOf, isSensitiveValue, isAccountLabel, semanticsOf, stageKeyOf, dealCategoryOfEntity, pipelineKeyOf, LEADS_PIPELINE,
-  channelOf, langOf, LANG_LABEL_RE, REGNO_LABEL_RE, LEGAL_ADDRESS_LABEL_RE, BANK_LABEL_RE,
+  channelOf, olChannelOf, maskSensitive, langOf, LANG_LABEL_RE, REGNO_LABEL_RE, LEGAL_ADDRESS_LABEL_RE, BANK_LABEL_RE,
 } from "./normalize";
 
 export type ItemError = { id: string; code: "no_contact" | "no_owner" | "bad_item" | "failed"; detail?: string };
@@ -802,16 +802,90 @@ async function importSmartItem(tx: Tx, _ctx: Ctx, s: Raw) {
   await putRef(tx, "smartItem", ext, deal ? "deals" : null, deal?.id ?? null, hashOf(s));
 }
 
+// ------------------------------------------------------------------ переписка открытых линий
+
+const OL_DIR = { client: "in", operator: "out", bot: "out", system: "note" } as const;
+
+/** Клиент переписки: контакт Bitrix, затем сделка или заявка, затем дело открытой линии (его клиент уже найден при переносе дел). */
+async function olContact(tx: Tx, it: Raw): Promise<{ contactId: string; dealId: string | null } | null> {
+  const deal = idOf(it.dealExternalId) ? await dealOf(tx, "D", str(it.dealExternalId)) : idOf(it.leadExternalId) ? await dealOf(tx, "L", str(it.leadExternalId)) : null;
+  const cref = idOf(it.contactExternalId) ? await getRef(tx, "contact", str(it.contactExternalId)) : undefined;
+  if (cref?.localId) return { contactId: cref.localId, dealId: deal?.id ?? null };
+  if (deal) return { contactId: deal.contactId, dealId: deal.id };
+  if (idOf(it.activityExternalId)) {
+    const aref = await getRef(tx, "activity.timeline", str(it.activityExternalId));
+    if (aref?.localId) {
+      const [a] = await tx.select({ contactId: schema.activities.contactId, ref: schema.activities.ref }).from(schema.activities).where(eq(schema.activities.id, aref.localId));
+      if (a?.contactId) return { contactId: a.contactId, dealId: a.ref?.startsWith("deal:") ? a.ref.slice(5) : null };
+    }
+  }
+  return null;
+}
+
+/**
+ * Переписка открытой линии (WhatsApp, Telegram, Instagram, чат сайта через Bitrix): один чат Bitrix — один диалог клиента
+ * (`bitrix:ol:<chatId>`, закрыт, непрочитанных нет), сообщение — по своему ID один раз. Отметка в истории («Чат открытой линии»)
+ * остаётся от переноса дел. Ни уведомлений, ни событий, ни «последней активности» клиента.
+ */
+async function importOlChat(tx: Tx, ctx: Ctx, it: Raw) {
+  const chatId = str(it.chatId);
+  const msgs = Array.isArray(it.messages) ? (it.messages as Raw[]) : [];
+  if (!chatId) throw new SkipItem("bad_item");
+  const who = await olContact(tx, it);
+  if (!who) throw new SkipItem("no_contact");
+  const channel = olChannelOf(it.channel);
+  const mark = tl("orders.bitrix.hiddenValue");
+  const rows = msgs.map((m) => {
+    const files = (Array.isArray(m.files) ? (m.files as Raw[]) : []).map((f) => {
+      const u = str(f.url);
+      const url = /^https:\/\//.test(u) ? u : u.startsWith("/") ? `${BITRIX_ORIGIN}${u}` : "";
+      return { url, mime: str(f.mime) || "application/octet-stream", name: str(f.name) || tl("orders.bitrix.fileN", { n: 1 }) };
+    }).filter((f) => f.url);
+    const raw = bbToText(m.text);
+    const masked = maskSensitive(raw, mark);
+    const text = (masked.text || files.map((f) => f.name).join(", ")).slice(0, 20000);
+    const author = String(m.authorType) as keyof typeof OL_DIR;
+    return {
+      id: str(m.id), at: toDate(m.date) ?? new Date(), direction: OL_DIR[author] ?? "note", text, files, secret: masked.hit ? raw : null,
+      authorId: author === "operator" ? userId(ctx, m.authorId) : null,
+    };
+  }).filter((m) => m.id).sort((a, b) => a.at.getTime() - b.at.getTime());
+  const first = rows[0]?.at ?? new Date(), last = rows.at(-1);
+  const C = schema.conversations;
+  const [conv] = await tx.insert(C).values({
+    business: HS, channel, externalId: `bitrix:ol:${chatId}`, contactId: who.contactId, status: "closed", unread: 0,
+    lastMessageAt: last?.at ?? first, lastPreview: (last?.text ?? "").slice(0, 140), createdAt: first,
+  }).onConflictDoUpdate({ target: [C.channel, C.externalId, C.business], set: { contactId: who.contactId } }).returning({ id: C.id });
+  const M = schema.messages;
+  let added = 0;
+  for (const m of rows) {
+    const [r] = await tx.insert(M).values({
+      conversationId: conv.id, direction: m.direction, text: m.text, attachments: m.files, externalId: `bitrix:ol:${m.id}`, authorId: m.authorId, delivery: "sent", createdAt: m.at,
+    }).onConflictDoNothing({ target: M.externalId }).returning({ id: M.id });
+    if (!r) continue;
+    added++;
+    if (m.secret) await seal(tx, "message", r.id, "text", tl("orders.bitrix.chatText"), m.secret);
+  }
+  // дата и строка диалога — по самому позднему сообщению (пачки одного чата приходят в любом порядке)
+  await tx.execute(sql`update conversations c set last_message_at = m.created_at, last_preview = left(m.text, 140),
+    created_at = least(c.created_at, (select min(created_at) from messages where conversation_id = c.id))
+    from (select created_at, text from messages where conversation_id = ${conv.id} order by created_at desc limit 1) m where c.id = ${conv.id}`);
+  const ext = `${chatId}:${str(it.sessionId) || "-"}:${rows[0]?.id ?? "0"}`;
+  await archive(tx, "olChat", ext, { ...it, messages: rows.map((m) => ({ id: m.id, direction: m.direction, text: m.text, at: m.at.toISOString(), files: m.files })) });
+  await putRef(tx, "olChat", ext, "conversations", conv.id, null);
+  if (!added) return "skipped" as const;
+}
+
 // ------------------------------------------------------------------ вход
 
 type Handler = (tx: Tx, ctx: Ctx, item: Raw) => Promise<void | "skipped">;
 const HANDLERS: Record<BitrixKind, Handler> = {
   users: importUser, statuses: importStatus, categories: importCategory, fields: importFields, productSections: importSection, products: importProduct,
   companies: importCompany, requisites: importRequisite, bankDetails: importBankDetail, contacts: importContact, leads: importLead, deals: importDeal,
-  productRows: importProductRows, activities: importActivity, timelineComments: importComment, smartItems: importSmartItem,
+  productRows: importProductRows, activities: importActivity, timelineComments: importComment, smartItems: importSmartItem, olChats: importOlChat,
 };
 
-const itemId = (kind: BitrixKind, it: Raw) => str(kind === "productRows" ? it.ownerId : kind === "smartItems" ? (it.item as Raw | undefined)?.id : kind === "fields" ? it.entity : it.ID) || "?";
+const itemId = (kind: BitrixKind, it: Raw) => str(kind === "productRows" ? it.ownerId : kind === "smartItems" ? (it.item as Raw | undefined)?.id : kind === "fields" ? it.entity : kind === "olChats" ? it.chatId : it.ID) || "?";
 
 /** Одна пачка одного вида. Каждая запись — своя транзакция: ошибка одной не откатывает соседей. */
 export async function importBitrixBatch(kind: BitrixKind, items: Raw[]): Promise<BatchResult> {

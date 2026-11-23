@@ -36,7 +36,7 @@ const ITEM: Record<BitrixKind, z.ZodType> = {
   statuses: Obj.and(z.object({ ENTITY_ID: z.string().min(1).max(80), STATUS_ID: z.string().min(1).max(80) })),
   fields: z.object({ entity: z.enum(["deal", "lead", "contact", "company"]), fields: z.record(z.string().max(120), Obj) }),
   productRows: z.object({ ownerType: z.enum(["D", "L"]).default("D"), ownerId: Id, rows: z.array(Obj).max(500) }),
-  smartItems: z.object({ entityTypeId: z.number().int().positive(), item: Obj.and(z.object({ id: Id })) }),
+  smartItems: z.object({ entityTypeId: z.number().int().positive(), item: Obj.and(z.object({ id: Id })), _typeTitle: z.string().max(200).optional(), _labels: z.record(z.string(), z.string().max(300)).optional() }),
   olChats: OlChat,
 };
 

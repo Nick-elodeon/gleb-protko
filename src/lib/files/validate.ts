@@ -32,6 +32,37 @@ const T: Record<string, Detected> = {
   heic: { type: "heic", mime: "image/heic", ext: "heic", kind: "document", inline: false },
 };
 
+/** Только для переноса архива (Bitrix): старые Word/Excel, PowerPoint и архивы — хранятся приватно и только скачиваются, без просмотра. */
+const ARCHIVE: Record<string, Detected> = {
+  doc: { type: "doc", mime: "application/msword", ext: "doc", kind: "document", inline: false },
+  xls: { type: "xls", mime: "application/vnd.ms-excel", ext: "xls", kind: "document", inline: false },
+  ppt: { type: "ppt", mime: "application/vnd.ms-powerpoint", ext: "ppt", kind: "document", inline: false },
+  pptx: { type: "pptx", mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation", ext: "pptx", kind: "document", inline: false },
+  odt: { type: "odt", mime: "application/vnd.oasis.opendocument.text", ext: "odt", kind: "document", inline: false },
+  ods: { type: "ods", mime: "application/vnd.oasis.opendocument.spreadsheet", ext: "ods", kind: "document", inline: false },
+  zip: { type: "zip", mime: "application/zip", ext: "zip", kind: "document", inline: false },
+  rar: { type: "rar", mime: "application/vnd.rar", ext: "rar", kind: "document", inline: false },
+  "7z": { type: "7z", mime: "application/x-7z-compressed", ext: "7z", kind: "document", inline: false },
+};
+
+/** Расширенный список для архива: то, что не прошло основной список, но безопасно хранить как приватный файл «скачать». */
+function sniffArchive(b: Buffer, name: string): Detected | null {
+  const ext = (name.split(".").pop() ?? "").toLowerCase();
+  if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]))) {
+    return ext === "xls" ? ARCHIVE.xls : ext === "ppt" ? ARCHIVE.ppt : ARCHIVE.doc;
+  }
+  if (b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04) {
+    const body = b.toString("latin1");
+    if (body.includes("ppt/")) return ARCHIVE.pptx;
+    if (body.includes("application/vnd.oasis.opendocument.text")) return ARCHIVE.odt;
+    if (body.includes("application/vnd.oasis.opendocument.spreadsheet")) return ARCHIVE.ods;
+    return ARCHIVE.zip;
+  }
+  if (b.length >= 6 && ascii(b, 0, 4) === "Rar!") return ARCHIVE.rar;
+  if (b.length >= 6 && b.subarray(0, 6).equals(Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]))) return ARCHIVE["7z"];
+  return null;
+}
+
 const FORBIDDEN_EXT = /\.(svg|svgz|html?|xhtml|xml|xsl|js|mjs|php|exe|bat|cmd|sh)$/i;
 const FORBIDDEN_MIME = /(svg|html|xml|javascript)/i;
 
@@ -77,7 +108,7 @@ export function sniff(b: Buffer, name = ""): Detected | null {
   return null;
 }
 
-export type UploadInput = { buf: Buffer; name?: string | null; mime?: string | null; size?: number; limitBytes?: number };
+export type UploadInput = { buf: Buffer; name?: string | null; mime?: string | null; size?: number; limitBytes?: number; archive?: boolean };
 
 /**
  * Validate an upload; throws UserError (422/413) with a message for the person. Returns what the file really is:
@@ -90,7 +121,7 @@ export function validateUpload(f: UploadInput): Detected {
   if (FORBIDDEN_EXT.test(name) || FORBIDDEN_MIME.test(f.mime ?? "")) {
     throw new UserError(`${name || "Файл"}: такие файлы (SVG, HTML, XML, скрипты) загружать нельзя. Сохраните как PDF или картинку JPG/PNG.`, 422);
   }
-  const d = sniff(f.buf, name);
+  const d = sniff(f.buf, name) ?? (f.archive ? sniffArchive(f.buf, name) : null);
   if (!d) {
     throw new UserError(`${name || "Файл"}: этот формат не поддерживается. Можно: фото (JPG, PNG, WEBP, GIF, HEIC), PDF, Word, Excel, TXT, CSV, видео MP4/MOV, аудио M4A/OGG.`, 422);
   }

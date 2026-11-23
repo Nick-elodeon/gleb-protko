@@ -66,7 +66,7 @@ export async function importBitrixFile(userId: string, f: BitrixFileInput): Prom
     if (att) return { status: "duplicate", attachmentId: att.id, entity: { type: att.entityType as "deal" | "contact", id: att.entityId } };
   }
   const name = (f.name ?? "").trim().slice(0, 255) || null;
-  const d = validateUpload({ buf: f.buf, name, mime: f.mime, limitBytes: MAX_FILE_BYTES });
+  const d = validateUpload({ buf: f.buf, name, mime: f.mime, limitBytes: MAX_FILE_BYTES, archive: true });
   const sha256 = createHash("sha256").update(f.buf).digest("hex");
   const [same] = await db().select({ id: A.id }).from(A).innerJoin(S, eq(S.id, A.assetId))
     .where(and(eq(A.entityType, target.type), eq(A.entityId, target.id), eq(S.sha256, sha256), isNull(A.deletedAt), isNull(S.deletedAt))).limit(1);

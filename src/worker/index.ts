@@ -410,6 +410,13 @@ async function main() {
   await b.schedule(Q.trackingHealth, "10 9 * * *", null, T);
   await b.work(Q.metaLeadEnrich, { localConcurrency: 1 }, async () => { const { enrichMetaLeads } = await import("@/lib/tracking/messaging"); console.log("[meta-lead-enrich]", JSON.stringify(await enrichMetaLeads())); });
   await b.schedule(Q.metaLeadEnrich, "45 * * * *", null, T);
+  // Почта напрямую: ящики Gmail / Google Workspace (Настройки → Почта), INBOX по UID. Только читает: письма попадают в «Переписку», ничего не отправляется.
+  await b.work(Q.mailPoll, { localConcurrency: 1 }, async () => {
+    const { pollMailboxes } = await import("@/lib/mail/inbound");
+    const r = await pollMailboxes();
+    if (r.stored || r.failed || r.errors) console.log("[mail-poll]", JSON.stringify(r));
+  });
+  await b.schedule(Q.mailPoll, "*/2 * * * *", null, { tz, retryLimit: 0, expireInSeconds: 10 * 60, singletonKey: "mail-poll" });
 
   // M7: the AI analysis of marketing, early morning Riga time, after the night syncs. Cost-capped by the marketing AI budget (feature marketing.insights);
   // without a key / over budget the same job stores the rule-based analysis. Read-only.

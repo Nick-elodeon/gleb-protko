@@ -75,6 +75,8 @@ export const Q = {
   aiLoopHeavy: "ai-loop-heavy",              // adsbt и finance (порциями): много вызовов ИИ и тяжёлые выборки
   // S14 + ИИ: серый случай отписки HomeStory — модель вне приёма вебхука. { contactId, business, channel, messageId }; singletonKey по messageId
   unsubGray: "unsub-gray",
+  // Почта напрямую (Gmail / Google Workspace по IMAP): каждые 2 минуты новые письма INBOX каждого подключённого ящика → «Переписка». Ничего не отправляет.
+  mailPoll: "mail-poll",
 } as const;
 
 /** M6 queues (critic P1-2 / M0-8): no automatic retry, short expiry. */
@@ -115,6 +117,8 @@ export async function enqueue(name: QueueName, data: object = {}, opts: { startA
   const b = await boss();
   if (name === Q.adsActions) return b.send(name, data, { ...ADS_ACTIONS_QUEUE_OPTS, ...opts });
   if (TRACKING_QUEUES.has(name)) return b.send(name, data, { ...TRACKING_QUEUE_OPTS, ...opts });
+  // reading the mailboxes is repeated every 2 minutes anyway: no retry, a short life
+  if (name === Q.mailPoll) return b.send(name, data, { retryLimit: 0, expireInSeconds: 10 * 60, ...opts });
   return b.send(name, data, {
     retryLimit: name === Q.publishPost ? 4 : 2,
     retryDelay: 60,

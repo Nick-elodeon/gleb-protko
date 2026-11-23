@@ -127,7 +127,7 @@ describe("OAuth with a fixture Meta", () => {
       m.resetEnvCache();
       const st = oauth.oauthStatus();
       expect(st.meta.configured).toBe(false);
-      expect(st.meta.reason).toMatch(/META_APP_ID/);
+      expect(st.meta.reason).toMatch(/исполнитель/); expect(st.meta.reason).not.toMatch(/META_APP_ID|\.env/);
       expect(st.threads.configured).toBe(false);
       process.env.META_APP_ID = "app1"; process.env.THREADS_APP_ID = "th1"; m.resetEnvCache();
       const u = new URL(oauth.authUrl("meta", "STATE"));

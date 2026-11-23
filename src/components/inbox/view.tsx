@@ -5,7 +5,7 @@ import { db, schema } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { getScope, scopeBiz, BIZ } from "@/lib/scope";
 import { markRead, isManualConversation } from "@/lib/crm/service";
-import { channelConfigured } from "@/lib/crm/channels";
+import { channelReady } from "@/lib/crm/channels";
 import { isUuid } from "@/lib/http";
 import { toCents, fmtMoney } from "@/lib/money";
 import { CHANNEL_LABEL, stageLabel, ORDER_STAGE_LABEL } from "@/lib/crm/constants";
@@ -80,6 +80,7 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
       const msgs = msgsDesc.reverse();
       const names = Object.fromEntries(users.map((u) => [u.id, u.name]));
       const manualDialog = isManualConversation(conv);
+      const canSendChannel = await channelReady(conv.business, conv.channel);
       const openOrder = orders.find((o) => toCents(o.total) - toCents(o.paid) > 0);
       const nextDate = bookings[0]?.startsAt ?? orders.map((o) => o.measureAt ?? o.deliveryAt ?? o.pickupAt).find((d) => d && d > new Date()) ?? null;
       const vars = {
@@ -168,7 +169,7 @@ export async function InboxView({ selectedId, sp, brief }: { selectedId?: string
               contactName={contact.name}
               contactPhone={contact.phone}
               vars={vars}
-              canSend={!manualDialog && channelConfigured(conv.business, conv.channel)}
+              canSend={!manualDialog && canSendChannel}
               channel={conv.channel}
               manualDialog={manualDialog}
               channelLabel={CHANNEL_LABEL[conv.channel]}

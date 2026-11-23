@@ -240,6 +240,7 @@ const CASES: Record<string, Case> = {
   "integrations/meta-ads/leads POST": ownerOnly(() => ({ action: "backfill" })), "integrations/meta-ads POST": ownerOnly(() => ({ action: "disconnect" })),
   "integrations/meta-ads/rules POST": ownerOnly(() => ({ change: { type: "manual_set", campaignExternalId: "c1", business: "polar" } })), "integrations/meta-ads/sync POST": ownerOnly(() => ({})),
   "integrations/serp POST": ownerOnly(() => ({ action: "disconnect" })), "integrations/altegio POST": ownerOnly(() => ({ action: "check" })),
+  "integrations/mail POST": ownerOnly(() => ({ action: "check", id: "00000000-0000-0000-0000-000000000000" })),
   "integrations/meta/data-deletion POST": none(SIGNED), "integrations/meta/deauthorize POST": none(SIGNED),
   "settings POST": ownerOnly(() => ({ section: "palette", palette: "current" })), "sync/[name] POST": ownerOnly(),
   // ---------------------------------------------------------------- деньги

@@ -60,6 +60,15 @@ export async function sendOut(conv: Pick<Conversation, "business" | "channel" | 
       return String(d.result?.message_id ?? "");
     }
     case "email": {
+      // a connected box of the business (Gmail / Google Workspace, SMTP) goes first; without one — Postmark as before
+      const { sendViaMailbox, MailSendError } = await import("../mail/outbound");
+      try {
+        const id = await sendViaMailbox(conv, contact, text);
+        if (id !== null) return id;
+      } catch (err) {
+        if (err instanceof MailSendError) throw new ChannelError(err.message);
+        throw err;
+      }
       const from = e[`EMAIL_FROM_${B}`];
       if (!e.POSTMARK_TOKEN || !from) throw new ChannelError("Почта не подключена", true);
       if (!contact.email) throw new ChannelError("У клиента нет email");
@@ -74,7 +83,28 @@ export async function sendOut(conv: Pick<Conversation, "business" | "channel" | 
   }
 }
 
-export function channelConfigured(business: Business, channel: Conversation["channel"]) {
+/**
+ * Is the channel ready to send for the business. E-mail: a working connected box of the business, or Postmark. Every caller uses this
+ * one (the sync `channelConfigured` sees only the server settings and is kept for code that already knows the boxes).
+ */
+export async function channelReady(business: Business, channel: Conversation["channel"]): Promise<boolean> {
+  if (channel === "email") {
+    const { mailboxReady } = await import("../mail/creds");
+    if (await mailboxReady(business)) return true;
+  }
+  return channelConfigured(business, channel);
+}
+
+/** The businesses with a working connected box (for the sync check below inside a loop). */
+export async function mailboxBusinesses(): Promise<Partial<Record<Business, boolean>>> {
+  const { mailboxReady } = await import("../mail/creds");
+  const [polar, homestory] = await Promise.all([mailboxReady("polar"), mailboxReady("homestory")]);
+  return { polar, homestory };
+}
+
+/** Server settings only, plus `mail` — the result of `mailboxBusinesses()` when the caller has it. Prefer `channelReady`. */
+export function channelConfigured(business: Business, channel: Conversation["channel"], mail?: Partial<Record<Business, boolean>>) {
+  if (channel === "email" && mail?.[business]) return true;
   const e = env();
   const B = up(business);
   switch (channel) {

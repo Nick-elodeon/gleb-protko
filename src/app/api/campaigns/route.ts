@@ -3,7 +3,7 @@ import { requireSession, HttpError } from "@/lib/auth";
 import { route, json, parseBody } from "@/lib/http";
 import { db, schema } from "@/lib/db";
 import { segmentContacts } from "@/lib/crm/service";
-import { channelConfigured } from "@/lib/crm/channels";
+import { channelReady } from "@/lib/crm/channels";
 import { once } from "@/lib/crm/claims";
 import { SegmentSchema } from "@/lib/crm/schemas";
 import { assertBiz } from "@/lib/auth/biz-guard";
@@ -23,7 +23,7 @@ export const POST = route(async (req: Request) => {
   assertBiz(s, b.business);
   if (b.scheduledAt && s.role !== "owner") throw new HttpError(403, "Планировать отправку может только владелец");
   const audience = await segmentContacts(b.business, b.segment, b.channel);
-  const ready = channelConfigured(b.business, b.channel);
+  const ready = await channelReady(b.business, b.channel);
   if (b.preview) return json({ recipients: audience.length, sample: audience.slice(0, 5).map((c) => c.name), channelReady: ready });
   if (b.scheduledAt && !ready) throw new HttpError(409, "Канал не подключён: запланировать автоматическую отправку нельзя. Подготовьте рассылку вручную.");
   const r = await once(clientKey ? `campaign:${clientKey}` : null, async () => {

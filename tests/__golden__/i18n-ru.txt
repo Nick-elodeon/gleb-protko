@@ -2466,8 +2466,8 @@
    "status": "todo",
    "note": "пока письма клиентам не уходят",
    "action": {
-    "label": "Передать исполнителю",
-    "href": "/tasks?new=1"
+    "label": "Подключить",
+    "href": "/settings/mail"
    }
   }
  ],

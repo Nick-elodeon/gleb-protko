@@ -9,7 +9,7 @@ import { and, eq, gt } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { Business, RuleLevel } from "../db/schema";
 import { isOutboundPaused } from "../autopilot/pause";
-import { channelConfigured } from "../crm/channels";
+import { channelReady } from "../crm/channels";
 import { claim, unclaim } from "../crm/claims";
 import { createAutoTask, inWindow } from "../crm/tasks";
 import { isManualConversation, sendMessage } from "../crm/service";
@@ -70,7 +70,7 @@ export async function nightAutoreply(conversationId: string, level: RuleLevel, a
   };
   if (level < 4) return task("уровень «Спросить меня»: текст в «Отправить вручную»");
   if (await isOutboundPaused()) return task("пауза исходящих: текст в «Отправить вручную»");
-  if (!channelConfigured(conv.business, conv.channel)) return task("канал не подключён: текст в «Отправить вручную»");
+  if (!(await channelReady(conv.business, conv.channel))) return task("канал не подключён: текст в «Отправить вручную»");
   if (!(await claim(ref))) return { status: "skipped", reason: "автоответ на эту ночь уже отправлен" };
   const r = await sendMessage(conv.id, text, { actor: "automation" });
   if (r.message.delivery === "failed") { await unclaim(ref); throw new Error(`Канал вернул ошибку: ${r.message.error ?? "неизвестно"}`); }

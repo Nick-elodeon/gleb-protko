@@ -12,6 +12,7 @@ import { aiReady } from "@/lib/ai";
 import { adScope, adsTotals } from "@/lib/ads/repo";
 import { ymd } from "@/lib/time";
 import { altegioConfigured } from "@/lib/altegio/creds";
+import { anyMailboxReady } from "@/lib/mail/creds";
 
 export type AdsLinkState = "off" | "read" | "full";
 export type ConnectionFacts = {
@@ -36,7 +37,7 @@ export function googleState(f: { api: boolean; data: boolean }): AdsLinkState {
 }
 
 export async function loadConnectionFacts(s: Session, now = new Date()): Promise<ConnectionFacts> {
-  const [ai, [u], [totp], ig, creds, googleData, altegio] = await Promise.all([
+  const [ai, [u], [totp], ig, creds, googleData, altegio, mailbox] = await Promise.all([
     aiReady().catch(() => false),
     db().select({ chat: schema.users.telegramChatId }).from(schema.users).where(eq(schema.users.id, s.userId)),
     db().select({ at: schema.userTotp.enabledAt }).from(schema.userTotp).where(and(eq(schema.userTotp.userId, s.userId), isNotNull(schema.userTotp.enabledAt))),
@@ -45,6 +46,7 @@ export async function loadConnectionFacts(s: Session, now = new Date()): Promise
       .where(and(inArray(schema.integrationCredentials.provider, ["meta_ads", "google_ads"]), eq(schema.integrationCredentials.status, "active"))),
     adsTotals(adScope(s), "2000-01-01", ymd(now), "google").then((t) => t.spendCents > 0 || t.impressions > 0).catch(() => false),
     altegioConfigured(),
+    anyMailboxReady(),
   ]);
   const e = env();
   const st = integrationStatus();
@@ -54,6 +56,7 @@ export async function loadConnectionFacts(s: Session, now = new Date()): Promise
     instagram: ig.length > 0 || !!(e.IG_USER_ID && e.IG_ACCESS_TOKEN),
     meta: metaState({ credential: meta.length > 0, write: meta.some((c) => c.scopes.includes("ads_management")), env: st.metaAds }),
     google: googleState({ api: creds.some((c) => c.provider === "google_ads"), data: googleData }),
-    altegio, email: st.email,
+    // почта: рабочий подключённый ящик (Gmail / Google Workspace) ИЛИ Postmark на сервере
+    altegio, email: mailbox || st.email,
   };
 }

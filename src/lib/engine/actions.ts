@@ -11,7 +11,7 @@ import { and, eq, gt, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { Business, RuleLevel, Task } from "../db/schema";
 import { isOutboundPaused } from "../autopilot/pause";
-import { channelConfigured } from "../crm/channels";
+import { channelReady } from "../crm/channels";
 import { claim, unclaim } from "../crm/claims";
 import { closeTasks, setTaskStatus } from "../crm/tasks";
 import { checkSend, type SendCheck, type SendIntent } from "../consent/gate";
@@ -105,7 +105,7 @@ async function sendGates(task: Task | null, business: Business): Promise<Gate> {
     await withTx((tx) => setTaskStatus(tx, task.id, "cancelled", SYSTEM, { onlyIfOpen: true }));
     return { ok: false, result: { sent: false, blocked: true, reason: gate.reason } };
   }
-  if (!channel || !channelConfigured(business, channel)) return { ok: false, result: { sent: false, reason: "канал не подключён — текст в «Отправить вручную»" } };
+  if (!channel || !(await channelReady(business, channel))) return { ok: false, result: { sent: false, reason: "канал не подключён — текст в «Отправить вручную»" } };
   return { ok: true, task: task as Task & { draft: string; contactId: string } };
 }
 

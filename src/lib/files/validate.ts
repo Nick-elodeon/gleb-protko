@@ -43,6 +43,9 @@ const ARCHIVE: Record<string, Detected> = {
   zip: { type: "zip", mime: "application/zip", ext: "zip", kind: "document", inline: false },
   rar: { type: "rar", mime: "application/vnd.rar", ext: "rar", kind: "document", inline: false },
   "7z": { type: "7z", mime: "application/x-7z-compressed", ext: "7z", kind: "document", inline: false },
+  xml: { type: "xml", mime: "application/octet-stream", ext: "xml", kind: "document", inline: false },
+  csvRaw: { type: "csv", mime: "application/octet-stream", ext: "csv", kind: "document", inline: false },
+  txtRaw: { type: "txt", mime: "application/octet-stream", ext: "txt", kind: "document", inline: false },
 };
 
 /** Расширенный список для архива: то, что не прошло основной список, но безопасно хранить как приватный файл «скачать». */
@@ -59,12 +62,17 @@ function sniffArchive(b: Buffer, name: string): Detected | null {
     return ARCHIVE.zip;
   }
   if (b.length >= 6 && ascii(b, 0, 4) === "Rar!") return ARCHIVE.rar;
+  // Выгрузки в старой кодировке (Windows-1257 и т. п.) и XML-счета: текст без нулевых байтов, только скачивание.
+  if (/^(csv|txt|xml)$/.test(ext) && !b.subarray(0, 64 * 1024).includes(0)) return ext === "xml" ? ARCHIVE.xml : ext === "csv" ? ARCHIVE.csvRaw : ARCHIVE.txtRaw;
   if (b.length >= 6 && b.subarray(0, 6).equals(Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]))) return ARCHIVE["7z"];
   return null;
 }
 
 const FORBIDDEN_EXT = /\.(svg|svgz|html?|xhtml|xml|xsl|js|mjs|php|exe|bat|cmd|sh)$/i;
-const FORBIDDEN_MIME = /(svg|html|xml|javascript)/i;
+// Точные типы разметки и скриптов. Не просто «xml» в строке: оно есть в типах Word/Excel (…openxmlformats…), и такие файлы отвергались.
+const FORBIDDEN_MIME = /(^image\/svg|^text\/html|xhtml|javascript|ecmascript|^text\/xml$|^application\/xml$)/i;
+/** В архиве переноса XML-счета (e-rēķins) допустимы: хранятся приватно и отдаются только скачиванием как двоичный файл. */
+const FORBIDDEN_EXT_ARCHIVE = /\.(svg|svgz|html?|xhtml|xsl|js|mjs|php|exe|bat|cmd|sh)$/i;
 
 const ascii = (b: Buffer, from: number, to: number) => b.subarray(from, to).toString("latin1");
 
@@ -118,7 +126,8 @@ export function validateUpload(f: UploadInput): Detected {
   const name = (f.name ?? "").trim();
   const size = f.size ?? f.buf.length;
   if (!size) throw new UserError(`${name || "Файл"}: файл пустой.`, 422);
-  if (FORBIDDEN_EXT.test(name) || FORBIDDEN_MIME.test(f.mime ?? "")) {
+  const forbidden = f.archive ? FORBIDDEN_EXT_ARCHIVE.test(name) || (FORBIDDEN_MIME.test(f.mime ?? "") && !/xml$/i.test(f.mime ?? "")) : FORBIDDEN_EXT.test(name) || FORBIDDEN_MIME.test(f.mime ?? "");
+  if (forbidden) {
     throw new UserError(`${name || "Файл"}: такие файлы (SVG, HTML, XML, скрипты) загружать нельзя. Сохраните как PDF или картинку JPG/PNG.`, 422);
   }
   const d = sniff(f.buf, name) ?? (f.archive ? sniffArchive(f.buf, name) : null);

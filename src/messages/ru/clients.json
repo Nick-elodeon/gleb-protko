@@ -419,5 +419,5 @@
   "clients.view.zdesPusto": "Здесь пусто.",
   "clients.view.zhdutOtveta": "Ждут ответа",
   "clients.view.zvonok": "Звонок",
-  "clients.board.sdelok": "{count, plural, one {# сделка} few {# сделки} many {# сделок} other {# сделки}}"
+  "clients.board.sdelok": "{count, plural, one {{count} сделка} few {{count} сделки} many {{count} сделок} other {{count} сделки}}"
 }

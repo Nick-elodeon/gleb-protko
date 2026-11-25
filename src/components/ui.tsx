@@ -226,7 +226,7 @@ export function Tabs({ items, active }: { items: { href: string; label: string; 
 /** Коротко для больших сумм в шапках и итогах: «1,59 млн €», «157 тыс. €», «12,4 тыс. €»; до 10 000 — как обычно, без центов. */
 export function shortMoney(euros: number): string {
   const a = Math.abs(euros), sign = euros < 0 ? "−" : "";
-  const num = (x: number, d: number) => x.toFixed(d).replace(/\.?0+$/, "").replace(".", ",");
+  const num = (x: number, d: number) => String(Number(x.toFixed(d))).replace(".", ",");
   if (a >= 1_000_000) return sign + tl("common.money.mln", { n: num(a / 1_000_000, 2) });
   if (a >= 10_000) return sign + tl("common.money.tys", { n: num(a / 1_000, a >= 100_000 ? 0 : 1) });
   return fmtMoney(toCents(Math.round(euros)));

@@ -91,6 +91,8 @@ export type MontageStyle = {
   id: string;
   name: string;
   fontFamily: string;
+  /** Claude montage (owner rule): captions without punctuation marks (the transcript keeps them). */
+  noPunctuation?: boolean;
   palette: Palette;
   looks: Record<string, CaptionLook>;
   defaultLook: string;
@@ -121,6 +123,8 @@ export type MontageProject = {
   zooms: Zoom[];
   /** Time ranges where caption cards are suppressed (e.g. a baked-in end card). */
   captionOff: Array<{ start: number; end: number }>;
+  /** Claude montage animations (source time): timing and hand edits; the code is in the plan. */
+  anims?: MontageAnim[];
   style: MontageStyle;
   /** Output frame (format, crop/blur fit, pan). Absent on older projects: the source frame without safe zones. */
   frame?: FrameSettings;
@@ -129,4 +133,15 @@ export type MontageProject = {
 export type Zoom = { start: number; end: number; scale: number };
 
 export type Rect = { x: number; y: number; w: number; h: number };
-export type HitTarget = { type: 'card' | 'overlay'; id: string; rect: Rect };
+export type HitTarget = { type: 'card' | 'overlay' | 'anim'; id: string; rect: Rect };
+
+/** A Claude montage animation on the timeline (source time). Its code lives in the Claude plan (`MontageDoc.claude`). */
+export type MontageAnim = {
+  name: string; label: string; start: number; end: number; fullscreen: boolean;
+  /** where it really paints (frame fractions); captions are never drawn over it */
+  box?: { x: number; y: number; w: number; h: number };
+  /** texts, colours, numbers as edited by hand (defaults: Claude's props) */
+  props?: Record<string, unknown>;
+  /** the layer it is clipped to (frame fractions) */
+  layer?: { x: number; y: number; w: number; h: number };
+};

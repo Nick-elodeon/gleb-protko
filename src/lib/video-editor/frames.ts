@@ -18,7 +18,7 @@ export const FRAME_LIMITS = { maxFrames: 64, maxFrameBytes: 120_000, perSheet: 1
 export type SampledFrame = { t: number; jpeg: Buffer };
 
 /** Timestamp label row (resvg with the bundled Manrope: no system fonts). */
-function label(text: string, width: number): Buffer {
+export function label(text: string, width: number): Buffer {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="28"><rect width="100%" height="100%" fill="#111"/><text x="8" y="20" font-family="Manrope" font-size="18" font-weight="700" fill="#fff">${text}</text></svg>`;
   return Buffer.from(new Resvg(svg, { font: { fontFiles: [path.resolve(process.cwd(), "assets/fonts/Manrope-Bold.ttf")], loadSystemFonts: false, defaultFontFamily: "Manrope" } }).render().asPng());
 }

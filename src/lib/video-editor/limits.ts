@@ -10,7 +10,8 @@ export const VIDEO_LIMITS = {
   /** Versions kept per project (oldest are removed). */
   maxVersions: 60,
   /** One stored montage document, JSON bytes. */
-  maxDocBytes: 1_500_000,
+  /** 4 MB: a Claude montage carries the code of up to 40 animations (≈ 30 KB source + compiled JS each). */
+  maxDocBytes: 4_000_000,
 } as const;
 
 export const ACCEPTED_VIDEO_EXT = /\.(mp4|mov|m4v|webm)$/i;

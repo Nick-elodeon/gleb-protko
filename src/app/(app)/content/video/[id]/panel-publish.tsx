@@ -38,7 +38,11 @@ export function PublishPanel({ ed }: { ed: Ed }) {
     abort.current = new AbortController();
     try {
       const music = ed.proj.music && ed.music ? { audio: ed.music, settings: ed.proj.music } : null;
-      const r = await exportMontageMp4(ed.file, ed.mp, { voice: ed.audio, music, speech: ed.analysis?.spans, onProgress: setProgress, signal: abort.current.signal });
+      const layer = ed.mp.anims?.length && ed.claudeLayer ? await ed.claudeLayer() : null;
+      if (ed.mp.anims?.length && !layer) ed.say("Анимации Claude не попадут в файл: песочница анимаций не готова. Откройте вкладку «Монтаж через Claude» и повторите экспорт.", "bad");
+      let r;
+      try { r = await exportMontageMp4(ed.file, ed.mp, { voice: ed.audio, music, speech: ed.analysis?.spans, onProgress: setProgress, signal: abort.current.signal, overlay: layer?.frame }); }
+      finally { layer?.done(); }
       let seconds = r.expectedSeconds;
       try { const f = new File([r.blob], "check.mp4", { type: "video/mp4" }); seconds = (await probeVideoFile(f)).duration; } catch { /* some browsers cannot play the codec they just wrote */ }
       setExp((old) => { if (old) URL.revokeObjectURL(old.url); return { url: URL.createObjectURL(r.blob), blob: r.blob, version, width: r.width, height: r.height, seconds, expected: r.expectedSeconds, codec: `${r.videoCodec}${r.audioCodec ? ` + ${r.audioCodec}` : ", без звука"}`, warn: !exportMatchesPreview(seconds, r.expectedSeconds) ? `Длина файла ${seconds.toFixed(1)} с, ожидалось ${r.expectedSeconds.toFixed(1)} с — отличается больше чем на 5%. Проверьте ролик перед публикацией.` : "" }; });
@@ -70,7 +74,7 @@ export function PublishPanel({ ed }: { ed: Ed }) {
       <section className="card p-3">
         <div className="flex flex-wrap items-center gap-2"><h3 className="h2 flex-1">Экспорт MP4</h3>
           {serverExport.has && <span className={clsx("chip", stale ? "bg-warn/10 text-warn-text" : "bg-ok/10 text-ok-text")} data-testid="export-state">{stale ? `Экспорт устарел (из v${serverExport.version}, сейчас v${ed.savedVersion})` : `Экспорт актуален (v${serverExport.version})`}</span>}</div>
-        <p className="text-xs text-muted">Монтаж собирается в этом браузере, быстрее реального времени, на сервер ничего не уходит, пока вы не нажмёте «Отправить в пост». Обычно 1–3 минуты на минуту видео.</p>
+        <p className="text-xs text-muted">Файл собирается в этом браузере, на сервер уходит только по «Отправить в пост».</p>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button type="button" className="btn-primary min-h-[44px]" onClick={() => void run()} disabled={!!progress || !ed.file} data-testid="export-btn">{progress ? "Собираю…" : exp ? "Собрать заново" : "Экспорт MP4"}</button>
           {progress && <button type="button" className="btn-ghost min-h-[44px]" onClick={() => abort.current?.abort()} data-testid="export-cancel">Отмена</button>}
@@ -113,7 +117,7 @@ export function PublishPanel({ ed }: { ed: Ed }) {
 
       <section className="card p-3" data-testid="manual-pack">
         <h3 className="h2">Ручной пакет для публикации</h3>
-        <p className="text-xs text-muted">Всё, что нужно, чтобы выложить Reels вручную (или для каналов без подключения): видео, подпись и шаги.</p>
+        <p className="text-xs text-muted">Видео, подпись и шаги, чтобы выложить Reels вручную.</p>
         {!pack ? <p className="mt-2 text-sm text-muted">Пакет появится после первого экспорта.</p> : (
           <>
             {pack.warnings.length > 0 && <ul className="mt-2 space-y-1 text-sm text-warn-text" role="status">{pack.warnings.map((w) => <li key={w.code}>• {w.text}</li>)}</ul>}

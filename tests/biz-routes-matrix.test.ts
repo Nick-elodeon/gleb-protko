@@ -190,6 +190,8 @@ const CASES: Record<string, Case> = {
   "posts POST": hs({ b: () => ({ business: "polar", format: "carousel", brief: "x", autoGenerate: false }) }),
   "seo/[id] POST": none("SEO-проверка по id: `cancelSeoAudit/createSeoTasks(s, id)` сверяют предприятие проверки"),
   "seo POST": hs({ b: () => ({ business: "polar", url: "https://example.com" }) }),
+  "video/projects/[id]/claude POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему"),
+  "video/projects/[id]/claude/style PUT": none("видео-проект: getProject сверяет предприятие проекта, стиль пишется в его предприятие"),
   "video/projects/[id]/edl POST": none("видео-проект: сервисы `@/lib/montage` принимают сессию и сверяют предприятие проекта (tests/video-*.test.ts)"),
   "video/projects/[id]/export POST": none("видео-проект: сервис сверяет предприятие проекта"),
   "video/projects/[id]/link POST": none("видео-проект: сервис сверяет предприятие проекта и поста"),

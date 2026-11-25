@@ -35,4 +35,6 @@ export type Ed = {
   saving: boolean;
   outDur: number;
   map: TimeMap | null;
+  /** Claude montage on: the export draws its animation layer frame by frame (from the sandbox). */
+  claudeLayer?: () => Promise<{ frame: (sourceSec: number) => Promise<ImageBitmap | null>; done: () => void } | null>;
 };

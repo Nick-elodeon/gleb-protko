@@ -26,6 +26,8 @@ import { Timeline } from "./timeline";
 import { clock } from "./util";
 import { BUNDLED_FONTS, bundledFont } from "@/lib/content/editor/fonts-catalog";
 import { styleFamilies } from "@/lib/video-editor/brand-style";
+import { projectFromClaude, type ClaudeMontagePlan } from "@/lib/montage/claude/plan";
+import { useClaudeMontage } from "./claude-montage";
 
 /** The canvas draws with the brand fonts: load the bundled families of the style (the paint loop redraws once they arrive). */
 function useStyleFonts(fontFamily: string) {
@@ -46,7 +48,7 @@ function useStyleFonts(fontFamily: string) {
 }
 
 const TABS = [
-  { id: "text", label: "Текст и вырезы" }, { id: "ai", label: "ИИ-монтаж" }, { id: "captions", label: "Титры и кадр" }, { id: "plaques", label: "Вставки" },
+  { id: "text", label: "Текст и вырезы" }, { id: "ai", label: "Монтаж через Claude" }, { id: "captions", label: "Титры и кадр" }, { id: "plaques", label: "Вставки" },
   { id: "audio", label: "Музыка" }, { id: "versions", label: "Версии" }, { id: "publish", label: "Экспорт и пост" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
@@ -213,6 +215,31 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     if (v.paused) { if (v.currentTime >= projRef.current.duration - 0.05) v.currentTime = 0; void v.play().catch(() => say("Браузер не дал запустить воспроизведение.", "bad")); } else v.pause();
   }, [say]);
 
+  // ---- Claude montage: its cuts, captions and animations go into the document (undo, versions); the code is in `claude`
+  const outSize = useMemo(() => { const f = frameSize(format.format, meta?.width ?? 1080, meta?.height ?? 1920); return { width: f.w, height: f.h }; }, [format.format, meta]);
+  const claudeVideo = useMemo(() => (meta ? { ...outSize, fps: 30, duration: mp.duration } : null), [meta, outSize, mp.duration]);
+  const captionBand = useMemo(() => {
+    const look = mp.style.looks[mp.style.defaultLook];
+    if (!look) return undefined;
+    const h = outSize.width * look.sizePct / 100 * look.lineHeight * Math.min(2, look.maxLines);
+    return { top: Math.max(0, Math.round(look.y * outSize.height - h / 2)), height: Math.max(10, Math.round(h)) };
+  }, [mp.style, outSize]);
+  const applyClaude = useCallback((plan: ClaudeMontagePlan | null) => {
+    setProj((d) => {
+      if (!plan) {
+        const { claude: _c, anims: _a, ...rest } = d;
+        void _c; void _a;
+        return { ...rest, style: { ...d.style, noPunctuation: undefined }, captionOff: [] };
+      }
+      const p = projectFromClaude(toProject(d), plan);
+      return { ...d, cuts: p.cuts, words: p.words, style: p.style, overlays: p.overlays, zooms: p.zooms, anims: p.anims, captionOff: p.captionOff, claude: plan };
+    });
+  }, [setProj]);
+  const claude = useClaudeMontage({
+    projectId: project.id, canWrite, url, words: mp.words, video: claudeVideo, sourceTime: t, fontFamily: mp.style.fontFamily,
+    timing: mp.anims, captionBand, storedPlan: proj.claude, onApply: applyClaude, onSeek: seekSource, say,
+  });
+
   // ---- save
   const savingRef = useRef<Promise<number | null> | null>(null);
   const save = useCallback(async (opts: { note?: string; source?: string; aiRunId?: string; doc?: MontageDoc } = {}): Promise<number | null> => {
@@ -264,7 +291,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     project, proj, mp, setProj, undo: () => setHist(histUndo), redo: () => setHist(histRedo), canUndo: canUndo(hist), canRedo: canRedo(hist),
     t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, audio, analysis, audioState, music, setMusic, say,
     save, savedVersion: saved.version, dirty, saving, outDur, map, replaceDoc: (d: MontageDoc) => setHist((h) => commit(h, d)),
-    projectId: project.id,
+    projectId: project.id, claudeLayer: claude.active ? claude.prepareExport : undefined,
   };
 
   const outT = map ? (sourceToOutput(map, Math.min(t, mp.duration - 1e-6)) ?? 0) : t;
@@ -296,6 +323,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
                   <video ref={videoRef} src={url ?? undefined} className="hidden" playsInline preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} data-testid="video-el"
                     onError={() => say("Браузер не смог воспроизвести этот файл.", "bad")} />
                   <canvas ref={canvasRef} width={size.w} height={size.h} className="h-full w-full object-contain" data-testid="video-canvas" role="img" aria-label="Предпросмотр ролика с титрами" />
+                  {/* Анимации Claude: песочница точно поверх кадра (тот же формат, по центру) */}
+                  <div className="pointer-events-none absolute inset-0 grid place-items-center"><div className="relative h-full max-w-full" style={{ aspectRatio: aspect }}>{claude.overlay}</div></div>
                 </>
               ) : (
                 <div className="flex h-full min-h-[300px] flex-col items-center justify-center gap-3 p-6 text-center text-white">
@@ -332,7 +361,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             ))}
           </nav>
           {tab === "text" && <TranscriptPanel ed={ed} />}
-          {tab === "ai" && <EdlPanel ed={ed} />}
+          {tab === "ai" && <div className="space-y-3">{claude.panel}<details className="card p-0"><summary className="cursor-pointer p-4 text-sm font-semibold">Простой ИИ-монтаж по шаблонам (без анимаций кодом)</summary><div className="p-3 pt-0"><EdlPanel ed={ed} /></div></details></div>}
           {tab === "captions" && <CaptionsPanel ed={ed} />}
           {tab === "plaques" && <PlaquesPanel ed={ed} />}
           {tab === "audio" && <AudioPanel ed={ed} removeMusic={async () => { await deleteFile(musicKey(project.id)); setMusic(null); }} />}

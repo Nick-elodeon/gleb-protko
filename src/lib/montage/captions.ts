@@ -9,10 +9,14 @@ export type CardLayout = { lines: Line[]; fontPx: number; lineH: number; width: 
 const fontString = (look: CaptionLook, family: string, px: number) => `${look.weight} ${px}px ${family}`;
 
 /** Lay out one card: wraps by measured width, shrinking the font until it fits maxLines. */
-export function layoutCard(ctx: Ctx, W: number, words: Word[], card: Card, look: CaptionLook, family: string): CardLayout {
+/** Punctuation the Claude montage keeps out of captions (owner rule): marks go, numbers («16,95», «2.5») and hyphenated words stay. */
+export const stripPunct = (text: string) =>
+  text.replace(/(?<!\d)[.,]|[.,](?!\d)/gu, '').replace(/[!?;:«»"“”„()…—–]+/gu, '').replace(/^-+|-+$/gu, '');
+
+export function layoutCard(ctx: Ctx, W: number, words: Word[], card: Card, look: CaptionLook, family: string, noPunct = false): CardLayout {
   const maxWidth = W * look.maxWidthPct / 100;
   let px = W * look.sizePct / 100;
-  const texts = words.slice(card.from, card.to + 1).map(w => look.upper ? w.text.toUpperCase() : w.text);
+  const texts = words.slice(card.from, card.to + 1).map(w => noPunct ? stripPunct(w.text) : w.text).map(t => look.upper ? t.toUpperCase() : t);
   for (let attempt = 0; attempt < 6; attempt++) {
     ctx.font = fontString(look, family, px);
     const space = ctx.measureText(' ').width;
@@ -35,9 +39,10 @@ export function layoutCard(ctx: Ctx, W: number, words: Word[], card: Card, look:
 }
 
 /** Draws one card at time t and returns its bounding box (for hit-testing and dragging). */
-export function drawCard(ctx: Ctx, W: number, H: number, words: Word[], card: Card, t: number, style: MontageStyle, safe?: Rect): Rect {
+/** Where a card sits (its centre and layout), without drawing it. */
+function placeCard(ctx: Ctx, W: number, H: number, words: Word[], card: Card, style: MontageStyle, safe?: Rect) {
   const look = style.looks[card.look ?? style.defaultLook] ?? style.looks[style.defaultLook];
-  const layout = layoutCard(ctx, W, words, card, look, style.fontFamily);
+  const layout = layoutCard(ctx, W, words, card, look, style.fontFamily, style.noPunctuation);
   let cx = (look.x + (card.offset?.x ?? 0)) * W;
   let cy = (look.y + (card.offset?.y ?? 0)) * H;
   if (safe) {
@@ -47,6 +52,19 @@ export function drawCard(ctx: Ctx, W: number, H: number, words: Word[], card: Ca
     const shift = shiftIntoBounds({ x: x0 - pad, y: cy - layout.height / 2 - pad * 0.6, w: layout.width + pad * 2, h: layout.height + pad * 1.2 }, safe);
     cx += shift.dx; cy += shift.dy;
   }
+  return { look, layout, cx, cy };
+}
+
+/** The box a card covers (with its chip), in pixels of the frame: for the «captions never under an animation» rule. */
+export function cardFootprint(ctx: Ctx, W: number, H: number, words: Word[], card: Card, style: MontageStyle, safe?: Rect): Rect {
+  const { look, layout, cx, cy } = placeCard(ctx, W, H, words, card, style, safe);
+  const pad = look.chip ? W * look.chip.padPct / 100 : 0;
+  const left = look.align === 'center' ? cx - layout.width / 2 : cx;
+  return { x: left - pad, y: cy - layout.height / 2 - pad * 0.6, w: layout.width + pad * 2, h: layout.height + pad * 1.2 };
+}
+
+export function drawCard(ctx: Ctx, W: number, H: number, words: Word[], card: Card, t: number, style: MontageStyle, safe?: Rect): Rect {
+  const { look, layout, cx, cy } = placeCard(ctx, W, H, words, card, style, safe);
   const left = look.align === 'center' ? cx - layout.width / 2 : cx;
   const top = cy - layout.height / 2;
   const rect: Rect = { x: left, y: top, w: layout.width, h: layout.height };

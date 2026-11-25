@@ -22,6 +22,8 @@ export type ExportOptions = {
   speech?: readonly Span[];
   onProgress: (p: ExportProgress) => void;
   signal?: AbortSignal;
+  /** Claude montage: the animation layer at a source second (rendered in the sandbox), drawn on top like in the preview. */
+  overlay?: (sourceSec: number) => Promise<ImageBitmap | null>;
 };
 
 const aborted = () => new DOMException("Aborted", "AbortError");
@@ -97,6 +99,10 @@ export async function exportMontageMp4(file: File, project: MontageProject, o: E
         ctx.clearRect(0, 0, width, height);
         drawFootage(ctx, (r) => sample.draw(ctx, r.dx, r.dy, r.dw, r.dh), srcW, srcH, width, height, frame, zoomScale(t, project.zooms));
         drawMontage(ctx, width, height, t, project);
+        if (o.overlay && project.anims?.some((a) => t >= a.start && t < a.end)) {
+          const bmp = await o.overlay(t);
+          if (bmp) { ctx.drawImage(bmp, 0, 0, width, height); bmp.close(); }
+        }
         await vsource.add(at, visible);
         o.onProgress({ progress: Math.min(0.99, at / expectedSeconds), phase: "video" });
       }

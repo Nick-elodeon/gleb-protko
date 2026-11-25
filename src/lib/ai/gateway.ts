@@ -163,6 +163,9 @@ export type GatewayCall = {
    * (`asset_class`) unless the agent is in `INLINE_IMAGE_AGENTS`.
    */
   inlineImageAssetIds?: string[];
+  /** Anthropic only (Claude montage): adaptive thinking and a JSON-schema answer in a text block instead of a forced tool. */
+  thinking?: AiCreateParams["thinking"];
+  outputConfig?: AiCreateParams["output_config"];
 };
 
 /**
@@ -445,6 +448,7 @@ export async function callModel(c: GatewayCall): Promise<GatewayResult> {
     const params: AiCreateParams = {
       model: policy.model, max_tokens: c.maxTokens, messages,
       ...(system ? { system } : {}), ...(c.tools?.length ? { tools: c.tools } : {}), ...(c.toolChoice ? { tool_choice: c.toolChoice } : {}),
+      ...(c.thinking ? { thinking: c.thinking } : {}), ...(c.outputConfig ? { output_config: c.outputConfig } : {}),
     };
     const send = (pr: AiCreateParams) => withTimeout(timeoutMs, (signal) => modelClient(policy.key).create(pr, { timeoutMs, signal }));
     let message;

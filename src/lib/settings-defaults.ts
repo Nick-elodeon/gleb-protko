@@ -95,6 +95,8 @@ export type SettingsMap = {
    * photos with people / unchecked ones never go to a model (only an explicit per-material `ai_allowed` of the owner).
    */
   "pool.ai": { describePeopleless: boolean };
+  /** Claude montage of the business (per business): style guide, animations the owner approved (few-shot), rules from his corrections. */
+  "video.claudeStyle": { guide: string; examples: { name: string; code: string; props?: Record<string, unknown>; approvedAt?: string }[]; learnedRules: string[] };
   /** M1-6 (A.1.3): the bot of materials. `defaultBusiness`: ask every time (buttons) | a business; `peopleDefault`: what «Люди» is when nobody answers. */
   "pool.bot": { defaultBusiness: "ask" | "polar" | "homestory"; peopleDefault: "unknown" };
   /**
@@ -176,6 +178,7 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
   "content.pillars": [],
   "content.trend_sources": {},
   "pool.ai": { describePeopleless: true },
+  "video.claudeStyle": { guide: "", examples: [], learnedRules: [] },
   "pool.bot": { defaultBusiness: "ask", peopleDefault: "unknown" },
   tracking: {
     conversionsPaused: false, pausedBy: null, pausedAt: null, lookbackPolar: 14, lookbackHomestory: 60, leadHoldMinutes: 60, callNumbers: [],

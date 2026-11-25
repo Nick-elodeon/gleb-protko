@@ -48,10 +48,28 @@ const Style = z.object({
   rules: z.array(z.object({ entity: z.enum(["hook", "price", "stat", "domain", "address", "address+domain"]), overlay: z.enum(["hook", "price", "stat", "endcard", "scene", "iconlabel", "list", "none"]), hold: num.min(0).max(30).optional() })).max(12),
   minGap: num.min(0).max(30), maxPerMinute: num.min(0).max(60),
   emphasis: z.object({ numbers: z.boolean(), terms: z.array(text(60)).max(40) }),
+  noPunctuation: z.boolean().optional(),
 });
 const Cut = z.object({
   start: t, end: t, id: text(40).optional(), wordIds: z.array(z.number().int()).max(3000).optional(), reason: text(300).optional(),
   origin: z.enum(["manual", "ai", "rule"]).optional(),
+});
+
+const Box = z.object({ x: num.min(-1).max(2), y: num.min(-1).max(2), w: num.min(0).max(3), h: num.min(0).max(3) });
+const Props = z.record(z.string().max(60), z.unknown()).refine((o) => Object.keys(o).length <= 60 && JSON.stringify(o).length <= 20_000, "props");
+/** A Claude animation on the timeline (code is in `claude.animations`, matched by name). */
+const Anim = z.object({ name: text(80), label: text(80), start: t, end: t, fullscreen: z.boolean(), box: Box.optional(), layer: Box.optional(), props: Props.optional() });
+const ClaudeRange = z.object({ startSec: num, endSec: num, reason: text(300) });
+/** The Claude montage plan this version came from: code of the animations (runs only in the sandbox iframe) and Claude's settings. */
+export const ClaudePlanSchema = z.object({
+  summary: text(4000),
+  cuts: z.array(ClaudeRange).max(200),
+  captions: z.object({ top: num, uppercase: z.boolean(), accentWords: z.array(text(80)).max(200), fontSize: num, hiddenRanges: z.array(ClaudeRange).max(100).default([]) }),
+  animations: z.array(z.object({
+    name: text(80), title: text(80).optional(), startSec: num, endSec: num, fullscreen: z.boolean(),
+    left: num, top: num, width: num, height: num, props: Props, code: text(30_000), js: text(60_000).optional(),
+    box: Box.optional(), layer: Box.optional(),
+  })).max(40),
 });
 
 export const MusicSettings = z.object({
@@ -82,6 +100,9 @@ export const MontageDocSchema = z.object({
   cover: z.object({ time: t, title: text(60) }).optional(),
   /** The last AI-montage draft (EDL) this version was made from; the owner edits it in «ИИ-монтаж». */
   edl: EdlSchema.optional(),
+  /** Claude montage: animations on the timeline + the plan with their code. */
+  anims: z.array(Anim).max(40).optional(),
+  claude: ClaudePlanSchema.optional(),
 });
 export type MontageDoc = z.infer<typeof MontageDocSchema>;
 
@@ -106,6 +127,7 @@ export function parseDoc(raw: unknown): { ok: true; doc: MontageDoc } | DocProbl
   for (const o of d.overlays) if (o.end <= o.start || o.end > d.duration + 0.5) return { ok: false, error: "Плашка выходит за длительность ролика." };
   for (const c of d.cuts ?? []) if (c.end <= c.start || c.end > d.duration + 0.001) return { ok: false, error: "Вырез выходит за длительность ролика." };
   for (const z of d.zooms) if (z.end <= z.start) return { ok: false, error: "Наезд задан неверно." };
+  for (const a of d.anims ?? []) if (a.end <= a.start || a.end > d.duration + 0.5) return { ok: false, error: "Анимация выходит за длительность ролика." };
   if (!d.style.looks[d.style.defaultLook]) return { ok: false, error: "В стиле титров нет основного вида." };
   return { ok: true, doc: d };
 }

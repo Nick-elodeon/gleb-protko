@@ -1,8 +1,8 @@
-import { drawCard } from './captions';
+import { cardFootprint, drawCard } from './captions';
 import type { Ctx } from './draw-util';
 import { safeRect } from './frame';
 import { drawOverlay } from './overlays';
-import type { HitTarget, MontageProject } from './types';
+import type { HitTarget, MontageProject, Rect } from './types';
 import type { Card } from './types';
 
 const visibleCardsCache = new WeakMap<MontageProject, Card[]>();
@@ -63,6 +63,18 @@ export function drawMontage(ctx: Ctx, W: number, H: number, t: number, p: Montag
   }
   const suppressed = p.captionOff.some(r => t >= r.start && t < r.end);
   const card = suppressed ? undefined : visibleCards(p).find(c => t >= c.start && t < c.end);
-  if (card) hits.push({ type: 'card', id: card.id, rect: drawCard(ctx, W, H, p.words, card, t, p.style, safe) });
+  if (card && !coveredByAnim(ctx, W, H, t, p, card, safe)) hits.push({ type: 'card', id: card.id, rect: drawCard(ctx, W, H, p.words, card, t, p.style, safe) });
   return hits;
+}
+
+/**
+ * Owner rule (Claude montage): captions and Claude's animations never overlap. While an animation that paints where the
+ * card would sit is on screen (or a full-screen one), the card is not drawn.
+ */
+export function coveredByAnim(ctx: Ctx, W: number, H: number, t: number, p: MontageProject, card: Card, safe?: Rect): boolean {
+  const live = (p.anims ?? []).filter(a => t >= a.start && t < a.end && (a.fullscreen || a.box));
+  if (!live.length) return false;
+  if (live.some(a => a.fullscreen)) return true;
+  const c = cardFootprint(ctx, W, H, p.words, card, p.style, safe), gap = W * 0.012;
+  return live.some(({ box }) => box!.x * W < c.x + c.w + gap && (box!.x + box!.w) * W > c.x - gap && box!.y * H < c.y + c.h + gap && (box!.y + box!.h) * H > c.y - gap);
 }

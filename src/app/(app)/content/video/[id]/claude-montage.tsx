@@ -1,0 +1,297 @@
+"use client";
+/**
+ * Монтаж через Claude внутри редактора (как в Social Assist). Браузер берёт стоп-кадры из локального файла и отправляет их
+ * вместе с расшифровкой; видео и звук остаются в браузере. Код анимаций Claude выполняется только в песочнице-iframe
+ * (непрозрачный origin, без сети, кроме шрифтов Google), положенной поверх предпросмотра.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import clsx from "clsx";
+import { api, errorMessage } from "@/lib/api-client";
+import { animLabel, planWithTiming, type ClaudeMontagePlan, type ClaudeWord, type VideoInfo } from "@/lib/montage/claude/plan";
+import type { MontageAnim, Word } from "@/lib/montage/types";
+
+type Issue = { name: string; problems: string[] };
+type Box = { x: number; y: number; w: number; h: number };
+type Measured = { issues: Issue[]; boxes: Record<string, Box> };
+type Plan = ClaudeMontagePlan & { compileErrors?: { name: string; error: string }[] };
+type Result = { plan: Plan; issues: Issue[]; note?: string; costCents: number; framesSent: number; framesRefused: number };
+type Job = { status: "running"; elapsedSec: number } | { status: "done"; elapsedSec: number; result: Result } | { status: "error"; elapsedSec: number; code: string; message: string };
+
+/** moments of a plaque's life where its footprint is read (entrance settled → exit) */
+const FOOTPRINT_AT = [0.2, 0.4, 0.65, 0.9];
+const DEFAULT_REQUEST = "Смонтируй это видео в стиле бренда: современная, динамичная моушн-графика, вставки по смыслу речи.";
+const FRAMES_KEY = "gp.claudeMontage.framesAllowed";
+
+/** each plaque remembers where it really paints (frame fractions); falls back to its declared layer box */
+export function withBoxes(plan: Plan, boxes: Record<string, Box>, video: VideoInfo): Plan {
+  return { ...plan, animations: plan.animations.map((a) => {
+    const layer = a.fullscreen ? { x: 0, y: 0, w: 1, h: 1 } : { x: a.left / video.width, y: a.top / video.height, w: a.width / video.width, h: a.height / video.height };
+    return { ...a, layer, box: a.fullscreen ? layer : boxes[a.name] ?? layer };
+  }) };
+}
+/** a plaque that reaches into the caption band: reported so Claude moves it */
+export function bandIssues(plan: Plan, band: { top: number; height: number } | undefined, video: VideoInfo): Issue[] {
+  if (!band) return [];
+  const top = band.top / video.height, bottom = (band.top + band.height) / video.height;
+  return plan.animations.filter((a) => !a.fullscreen && a.box && a.box.y < bottom && a.box.y + a.box.h > top)
+    .map((a) => ({ name: a.name, problems: [`плашка заходит на полосу титров (${Math.round(band.top)}–${Math.round(band.top + band.height)}px) — перенеси её выше или ниже полосы`] }));
+}
+export function stillTimes(duration: number, count = 26) {
+  const even = Array.from({ length: count }, (_, i) => ((i + 0.5) * duration) / count);
+  return [...new Set([0.2, 0.8, ...even, duration - 2.5, duration - 1.2, duration - 0.3].filter((t) => t >= 0 && t < duration).map((t) => +t.toFixed(2)))].sort((a, b) => a - b).slice(0, 32);
+}
+const mergeIssues = (...lists: Issue[][]) => {
+  const m = new Map<string, Set<string>>();
+  for (const l of lists) for (const i of l) for (const p of i.problems) (m.get(i.name) ?? m.set(i.name, new Set()).get(i.name)!).add(p);
+  return [...m].map(([name, s]) => ({ name, problems: [...s] }));
+};
+const toBase64 = (blob: Blob) => new Promise<string>((ok, fail) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.onerror = () => fail(r.error); r.readAsDataURL(blob); });
+
+/** Stills from the local file (object URL), 360 px wide JPEG. */
+async function grabStills(url: string, times: number[]) {
+  const v = document.createElement("video"); v.muted = true; v.preload = "auto"; v.src = url;
+  await new Promise<void>((ok, fail) => { v.onloadeddata = () => ok(); v.onerror = () => fail(new Error("video")); });
+  const c = document.createElement("canvas"); const w = 360; c.width = w; c.height = Math.round((w * v.videoHeight) / v.videoWidth);
+  const ctx = c.getContext("2d")!; const out: { t: number; jpeg: string }[] = [];
+  for (const t of times) {
+    await new Promise<void>((ok) => { v.onseeked = () => ok(); v.currentTime = t; });
+    ctx.drawImage(v, 0, 0, c.width, c.height);
+    const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/jpeg", 0.72));
+    if (blob) out.push({ t: +t.toFixed(2), jpeg: await toBase64(blob) });
+  }
+  v.removeAttribute("src"); v.load();
+  return out;
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export type ClaudeMontageApi = ReturnType<typeof useClaudeMontage>;
+
+export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say }: {
+  projectId: string; canWrite: boolean; url: string | null; words: Word[]; video: VideoInfo | null; sourceTime: number; fontFamily: string;
+  /** animation timing and hand edits as the project has them */
+  timing: MontageAnim[] | undefined;
+  /** where the editor draws the brand captions (px in the output frame) */
+  captionBand?: { top: number; height: number };
+  /** the plan saved in the current version (code of the animations) */
+  storedPlan: Plan | undefined;
+  /** apply Claude's plan to the project (null = remove the Claude montage) */
+  onApply: (plan: Plan | null) => void;
+  onSeek: (sourceSec: number) => void;
+  say: (text: string, tone?: "ok" | "bad" | "info") => void;
+}) {
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const [ready, setReady] = useState(false);
+  const [issues, setIssues] = useState<Issue[]>([]);
+  const [runtimeErrors, setRuntimeErrors] = useState<Record<string, string>>({});
+  const [phase, setPhase] = useState<"" | "stills" | "running" | "checking" | "fixing">("");
+  const [error, setError] = useState("");
+  const [spent, setSpent] = useState(0);
+  const [request, setRequest] = useState(DEFAULT_REQUEST);
+  const [feedback, setFeedback] = useState("");
+  const [remember, setRemember] = useState(false);
+  const [show, setShow] = useState(true);
+  const [framesAllowed, setFramesAllowed] = useState(false);
+  const [approved, setApproved] = useState<Set<string>>(() => new Set());
+  const [elapsed, setElapsed] = useState(0);
+  const [note, setNote] = useState("");
+  const measureWaiters = useRef(new Map<number, (r: Measured) => void>());
+  const frameWaiters = useRef(new Map<number, (b: ImageBitmap | null) => void>());
+  const familyWaiter = useRef<((list: string[]) => void) | null>(null);
+  const loadWaiter = useRef<((errors: { name: string; error: string }[]) => void) | null>(null);
+  const loadedPlan = useRef<Plan | null>(null);
+  const cw: ClaudeWord[] = useMemo(() => words.filter((w) => !/^\[.*\]$/.test(w.text.trim())).map((w) => ({ w: w.text, s: +w.start.toFixed(2), e: +w.end.toFixed(2) })), [words]);
+  const plan = storedPlan ?? null;
+
+  useEffect(() => { try { setFramesAllowed(localStorage.getItem(FRAMES_KEY) === "1"); } catch { /* storage off */ } }, []);
+  const allowFrames = (on: boolean) => { setFramesAllowed(on); try { localStorage.setItem(FRAMES_KEY, on ? "1" : "0"); } catch { /* storage off */ } };
+
+  useEffect(() => {
+    const onMessage = (ev: MessageEvent) => {
+      if (!frameRef.current || ev.source !== frameRef.current.contentWindow) return;
+      const m = ev.data as { source?: string; type?: string; id?: number; bitmap?: ImageBitmap | null; list?: string[]; issues?: Issue[]; boxes?: Record<string, Box>; errors?: { name: string; error: string }[]; name?: string; error?: string };
+      if (m?.source !== "montage-sandbox") return;
+      if (m.type === "ready") setReady(true);
+      else if (m.type === "loaded") { loadWaiter.current?.(m.errors ?? []); loadWaiter.current = null; }
+      else if (m.type === "measured" && typeof m.id === "number") { measureWaiters.current.get(m.id)?.({ issues: m.issues ?? [], boxes: m.boxes ?? {} }); measureWaiters.current.delete(m.id); }
+      else if (m.type === "frame" && typeof m.id === "number") { frameWaiters.current.get(m.id)?.(m.bitmap ?? null); frameWaiters.current.delete(m.id); }
+      else if (m.type === "families") { familyWaiter.current?.(m.list ?? []); familyWaiter.current = null; }
+      else if (m.type === "runtime-error" && m.name) setRuntimeErrors((e) => ({ ...e, [m.name!]: m.error ?? "" }));
+    };
+    addEventListener("message", onMessage);
+    return () => removeEventListener("message", onMessage);
+  }, []);
+  const post = useCallback((m: unknown) => frameRef.current?.contentWindow?.postMessage(m, "*"), []);
+  const load = useCallback((p: Plan) => new Promise<{ name: string; error: string }[]>((ok) => {
+    if (!video) return ok([]);
+    loadWaiter.current = ok;
+    loadedPlan.current = p;
+    const family = (fontFamily || "").split(",")[0]?.replace(/["']/g, "").trim();
+    post({ type: "load", plan: p, words: cw, video, t: sourceTime, editorCaptions: true, captionFont: fontFamily || "sans-serif", fontsCss: family ? [`https://fonts.googleapis.com/css2?family=${encodeURIComponent(family)}:wght@400;600;800;900&display=swap`] : [] });
+    setTimeout(() => { if (loadWaiter.current === ok) { loadWaiter.current = null; ok([]); } }, 15000);
+  }), [post, cw, video, sourceTime, fontFamily]);
+
+  // a saved plan (reload, another version): load it into the sandbox as soon as it is ready
+  useEffect(() => { if (ready && plan && loadedPlan.current !== plan) void load(plan); if (ready && !plan && loadedPlan.current) { loadedPlan.current = null; post({ type: "enabled", on: false }); } }, [ready, plan, load, post]);
+  useEffect(() => { if (ready && plan) post({ type: "time", t: sourceTime }); }, [ready, plan, sourceTime, post]);
+  useEffect(() => { if (ready && plan) post({ type: "retime", timing: (timing ?? []).map((a) => ({ name: a.name, start: a.start, end: a.end, props: a.props })) }); }, [ready, plan, timing, post]);
+  useEffect(() => { post({ type: "enabled", on: show && Boolean(plan) }); }, [show, plan, post]);
+  useEffect(() => { if (!phase) return; const start = Date.now(); const id = setInterval(() => setElapsed(Math.round((Date.now() - start) / 1000)), 1000); return () => { clearInterval(id); setElapsed(0); }; }, [phase]);
+
+  const current = useMemo(() => (plan ? { ...planWithTiming(plan, timing), compileErrors: plan.compileErrors } : null), [plan, timing]);
+
+  // text checks at settled moments; the visible footprint of every plaque over its whole life (for the caption guard)
+  const measure = useCallback((p: Plan) => new Promise<Measured>((ok) => {
+    const id = Math.floor(Math.random() * 1e9); measureWaiters.current.set(id, ok);
+    post({ type: "measure", id, samples: p.animations.filter((a) => !a.fullscreen).flatMap((a) => FOOTPRINT_AT.map((f) => ({ name: a.name, t: a.startSec + (a.endSec - a.startSec) * f, boxOnly: f !== 0.65 && f !== 0.9 }))) });
+    setTimeout(() => { if (measureWaiters.current.delete(id)) ok({ issues: [], boxes: {} }); }, 20000);
+  }), [post]);
+
+  /** start the job on the server and wait for it (it takes minutes) */
+  const call = useCallback(async (body: object): Promise<Result> => {
+    const { jobId } = await api<{ jobId: string }>(`/api/video/projects/${projectId}/claude`, { method: "POST", body: { video, words: cw, captionBand, framesAllowed, ...body } });
+    for (let misses = 0; ;) {
+      await sleep(3000);
+      let j: Job;
+      try { j = await api<Job>(`/api/video/projects/${projectId}/claude?job=${encodeURIComponent(jobId)}`); misses = 0; }
+      catch (e) { if (++misses > 5) throw e; continue; }
+      if (j.status === "done") { setSpent((s) => s + (j.result.costCents ?? 0)); return j.result; }
+      if (j.status === "error") throw new Error(j.message);
+    }
+  }, [projectId, video, cw, captionBand, framesAllowed]);
+
+  /** load into the sandbox, check frames; if something is off, let Claude fix it (at most two rounds) */
+  const settle = useCallback(async (first: Result) => {
+    let cur = first;
+    for (let round = 0; ; round++) {
+      setPhase("checking");
+      const compileErrors = (cur.plan.compileErrors ?? []).map((e) => ({ name: e.name, problems: [`ошибка кода анимации: ${e.error}`] }));
+      const loadErrors = (await load(cur.plan)).map((e) => ({ name: e.name, problems: [`ошибка кода анимации: ${e.error}`] }));
+      const measured = await measure(cur.plan);
+      const boxed = video ? withBoxes(cur.plan, measured.boxes, video) : cur.plan;
+      const found = mergeIssues(cur.issues ?? [], compileErrors, loadErrors, measured.issues, video ? bandIssues(boxed, captionBand, video) : []);
+      cur = { ...cur, plan: boxed };
+      loadedPlan.current = boxed;
+      setIssues(found); onApply(cur.plan);
+      if (!found.length || round >= 2) return;
+      setPhase("fixing");
+      const frames = url && framesAllowed ? await grabStills(url, found.slice(0, 8).map((i) => { const a = cur.plan.animations.find((x) => x.name === i.name); return a ? a.startSec + (a.endSec - a.startSec) * 0.65 : 0; })) : [];
+      cur = await call({ mode: "revise", plan: cur.plan, issues: found, frames: frames.map((f, k) => ({ name: found[k].name, ...f })) });
+    }
+  }, [load, measure, call, onApply, url, captionBand, video, framesAllowed]);
+
+  const fail = useCallback((e: unknown) => setError(errorMessage(e) || "Не получилось смонтировать. Попробуйте ещё раз."), []);
+
+  const run = useCallback(async () => {
+    if (!canWrite || !url || !video) return;
+    if (!cw.length) { setError("Сначала нужна расшифровка речи (вкладка «Текст и вырезы»)."); return; }
+    setError(""); setRuntimeErrors({}); setNote("");
+    try {
+      setPhase("stills");
+      const stills = framesAllowed ? await grabStills(url, stillTimes(video.duration)) : [];
+      setPhase("running");
+      const r = await call({ mode: "plan", request, stills });
+      if (r.framesRefused) say(`ИИ не получил ${r.framesRefused} лист(а) кадров: их не пропустил гейт материалов.`, "info");
+      await settle(r);
+      say("Монтаж через Claude готов. Проверьте и сохраните версию.", "ok");
+    } catch (e) { fail(e); } finally { setPhase(""); }
+  }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say]);
+
+  async function updateStyle(change: (s: { examples: { name: string; code: string; props?: Record<string, unknown>; approvedAt?: string }[]; learnedRules: string[] }) => object) {
+    const cur = await api<{ style: { examples: { name: string; code: string; props?: Record<string, unknown>; approvedAt?: string }[]; learnedRules: string[] } }>(`/api/video/projects/${projectId}/claude/style`);
+    await api(`/api/video/projects/${projectId}/claude/style`, { method: "PUT", body: change(cur.style) });
+  }
+  const revise = useCallback(async () => {
+    if (!current || !feedback.trim()) return;
+    setError("");
+    try {
+      setPhase("fixing");
+      const r = await call({ mode: "revise", plan: current, feedback: feedback.trim(), issues });
+      setNote(r.note ?? "");
+      await settle(r);
+      if (remember) await updateStyle((s) => ({ learnedRules: [...(s.learnedRules ?? []), feedback.trim()].slice(-40) }));
+      setFeedback("");
+    } catch (e) { fail(e); } finally { setPhase(""); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- updateStyle reads only the project id
+  }, [current, feedback, issues, remember, call, settle, fail]);
+  const approve = async (name: string) => {
+    const a = current?.animations.find((x) => x.name === name);
+    if (!a) return;
+    try {
+      await updateStyle((s) => ({ examples: [...(s.examples ?? []).filter((e) => e.name !== name), { name, code: a.code, props: a.props, approvedAt: new Date().toISOString() }].slice(-24) }));
+      setApproved((x) => new Set(x).add(name));
+    } catch (e) { fail(e); }
+  };
+
+  /** For the MP4 export: the font files the plaques use, then the plaque layer frame by frame. */
+  const prepareExport = useCallback(async () => {
+    if (!ready || !plan) return null;
+    await new Promise<string[]>((ok) => { familyWaiter.current = ok; post({ type: "families" }); setTimeout(() => { if (familyWaiter.current === ok) { familyWaiter.current = null; ok([]); } }, 3000); });
+    const frame = (sec: number) => new Promise<ImageBitmap | null>((ok) => {
+      const id = Math.floor(Math.random() * 1e9); frameWaiters.current.set(id, ok);
+      post({ type: "frame", id, t: sec });
+      setTimeout(() => { if (frameWaiters.current.delete(id)) ok(null); }, 8000);
+    });
+    const done = () => post({ type: "time", t: sourceTime });
+    return { frame, done };
+  }, [ready, plan, post, sourceTime]);
+
+  const reset = () => { setIssues([]); setNote(""); onApply(null); };
+  const busy = Boolean(phase);
+  const busyText = phase === "stills" ? "Готовлю кадры…" : phase === "running" ? "Claude монтирует… обычно 2–5 минут" : phase === "checking" ? "Проверяю кадры…" : phase === "fixing" ? "Claude правит найденное…" : "";
+
+  const overlay = (
+    <iframe ref={frameRef} src="/montage-sandbox/index.html" sandbox="allow-scripts" title="Анимации монтажа" aria-hidden="true" tabIndex={-1} data-testid="claude-sandbox"
+      style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0, pointerEvents: "none", background: "transparent", colorScheme: "normal", display: plan && show ? "block" : "none" }} />
+  );
+
+  const panel = (
+    <div className="card space-y-3 p-4" data-testid="claude-montage">
+      <div>
+        <h3 className="text-base font-semibold">Монтаж через Claude</h3>
+        <p className="mt-1 text-sm text-muted">Склейки, титры и анимации по смыслу речи. Видео и звук остаются в браузере.</p>
+      </div>
+      <label className="block text-sm font-semibold">Что сделать
+        <textarea className="input mt-1 min-h-[80px] font-normal" value={request} maxLength={2000} onChange={(e) => setRequest(e.target.value)} disabled={!canWrite || busy} />
+      </label>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-1" checked={framesAllowed} onChange={(e) => allowFrames(e.target.checked)} disabled={!canWrite || busy} data-testid="claude-frames-ok" />
+        <span>Можно показать ИИ стоп-кадры: в кадре только наши люди, без клиентов и здоровья.</span>
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="btn-primary min-h-[44px]" onClick={() => void run()} disabled={!canWrite || busy || !url || !video} data-testid="claude-run">{plan ? "Смонтировать заново" : "Смонтировать"}</button>
+        {plan && <button type="button" className="btn-ghost min-h-[44px]" onClick={reset} disabled={busy}>Убрать монтаж Claude</button>}
+        {!url && <span className="text-sm text-muted">Сначала подключите видеофайл.</span>}
+      </div>
+      {busyText && <p role="status" className="text-sm">{busyText} {elapsed > 0 && `· ${elapsed} с`}</p>}
+      {error && <p role="alert" className="text-sm text-bad-text">{error}</p>}
+      {spent > 0 && <p className="text-xs text-muted">Потрачено в этом сеансе: {(spent / 100).toFixed(2)} €</p>}
+      {plan && current && (
+        <div className="space-y-3 border-t border-line pt-3">
+          <p className="text-sm">{note || plan.summary}</p>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /> Показывать анимации поверх</label>
+          <p className={clsx("text-sm", issues.length ? "text-warn-text" : "text-muted")} data-testid="claude-issues">
+            {issues.length ? `Автопроверка: ${issues.map((i) => `${i.name} — ${i.problems.join("; ")}`).join(" · ")}` : "Автопроверка: замечаний нет"}
+          </p>
+          <ul className="space-y-1">
+            {current.animations.map((a) => (
+              <li key={a.name} className="flex flex-wrap items-center gap-2 text-sm">
+                <button type="button" className="btn-quiet !px-2" onClick={() => onSeek(a.startSec + 0.01)}>{a.startSec.toFixed(1)}–{a.endSec.toFixed(1)} с · {animLabel(a)}</button>
+                {runtimeErrors[a.name] && <em className="text-bad-text">ошибка анимации</em>}
+                {canWrite && <button type="button" className="btn-ghost !min-h-[32px] !px-2 text-xs" onClick={() => void approve(a.name)} disabled={approved.has(a.name)}>{approved.has(a.name) ? "В стиле бренда" : "В стиль бренда"}</button>}
+              </li>
+            ))}
+          </ul>
+          {canWrite && <>
+            <label className="block text-sm font-semibold">Что поправить
+              <textarea className="input mt-1 min-h-[60px] font-normal" value={feedback} maxLength={2000} onChange={(e) => setFeedback(e.target.value)} disabled={busy} placeholder="Например: первую фразу крупнее, в конце показать адрес" />
+            </label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Запомнить как правило бренда</label>
+            <button type="button" className="btn-ghost min-h-[40px]" onClick={() => void revise()} disabled={busy || !feedback.trim()}>Поправить</button>
+          </>}
+        </div>
+      )}
+    </div>
+  );
+
+  return { overlay, panel, active: Boolean(plan), prepareExport, ready, busy, busyText };
+}

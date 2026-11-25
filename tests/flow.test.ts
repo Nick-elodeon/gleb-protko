@@ -259,6 +259,8 @@ describe("metrics", () => {
       { id: "2", startsAt: now, status: "booked", amount: "25" },
       { id: "3", startsAt: now, status: "cancelled", amount: "25" },
       { id: "4", startsAt: now, status: "attended", amount: "30" },
+      // удалённая в Altegio запись хранится отменённой, но отменой клиента не считается
+      { id: "5", startsAt: now, status: "cancelled", amount: "25", raw: { deleted: true } },
     ]);
     const [c] = await d.insert(s.contacts).values({ name: "Гость" } as never).returning();
     await d.insert(s.payments).values({ business: "polar", contactId: c.id, amount: "30", bookingId: "4", paidAt: now } as never);
@@ -268,6 +270,7 @@ describe("metrics", () => {
     const m = await periodMetrics(new Date(now.getTime() - 86_400_000), new Date(now.getTime() + 86_400_000));
     expect(m.bookings).toBe(3);
     expect(m.firstVisits).toBe(1);
+    expect(m.cancelled).toBe(1);
     expect(m.revenue).toBe(50); // платежи Polar 30 + HomeStory 20; цены записей не складываются
     expect(m.unpaidVisits).toBe(25); // посещение «1» без оплаты — ожидается, в revenue не входит
     expect(m.adSpend).toBe(30);

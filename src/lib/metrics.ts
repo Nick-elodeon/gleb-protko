@@ -36,7 +36,8 @@ export async function periodMetrics(from: Date, to: Date): Promise<PeriodMetrics
     attended: sql<number>`count(*) filter (where ${schema.bookings.status} = 'attended')`,
     first: sql<number>`count(*) filter (where ${schema.bookings.isFirstVisit} and ${schema.bookings.status} <> 'cancelled')`,
     noShow: sql<number>`count(*) filter (where ${schema.bookings.status} = 'no_show')`,
-    cancelled: sql<number>`count(*) filter (where ${schema.bookings.status} = 'cancelled')`,
+    // a record deleted in Altegio (moved, entered twice, removed by the admin) is kept as «cancelled» for history but is not a client's cancellation
+    cancelled: sql<number>`count(*) filter (where ${schema.bookings.status} = 'cancelled' and coalesce(${schema.bookings.raw}->>'deleted', 'false') <> 'true')`,
   }).from(schema.bookings).where(and(gte(schema.bookings.startsAt, from), lt(schema.bookings.startsAt, to)));
 
   // Реклама: единая точка чтения (`ads/repo`, представление `ads_daily_v`); период [fromDay, toDay), в repo границы включительные.

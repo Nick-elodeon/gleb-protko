@@ -92,8 +92,10 @@ export async function publicZone(req: NextRequest): Promise<Response> {
   return res;
 }
 
+// `/api/video/…` (every route checks the session and the flag itself, tests/video-editor.test.ts): the Node middleware broke
+// bodies over ~64 KB at random («Response body object should not be disturbed or locked» → 500): Claude stills, montage versions, audio.
 // File uploads (`/api/import/bitrix/file` — a Bitrix file up to 50 МБ; `/api/pool/upload` chunks of the pool upload; `/api/entities/:type/:id/attachments`, up to 25 МБ / video 500 МБ) bypass the middleware: Next buffers a
 // request body for middleware and cuts it at 10 MB, so bigger files arrived empty («Файл не получен»). The route handler
 // checks the session itself (requireSession → 401).
 // Node.js runtime (Next 15.5): the public gate reads `client_links` from Postgres.
-export const config = { runtime: "nodejs", matcher: ["/((?!_next/static|_next/image|api/entities/[^/]+/[^/]+/attachments|api/video/projects/[^/]+/export|api/pool/upload|api/import/bitrix$|api/import/bitrix/file$|api/content/brand/logo$).*)"] };
+export const config = { runtime: "nodejs", matcher: ["/((?!_next/static|_next/image|api/entities/[^/]+/[^/]+/attachments|api/video/|api/pool/upload|api/import/bitrix$|api/import/bitrix/file$|api/content/brand/logo$).*)"] };

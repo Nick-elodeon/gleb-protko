@@ -27,7 +27,7 @@ import { polarTextBlocked } from "@/lib/ai/polar-text";
 import { aiMayDescribe, describePeoplelessOn, GATE_TEXT } from "@/lib/pool/gate";
 import { ingestBuffer } from "@/lib/assets";
 import { objectToFile } from "@/lib/storage";
-import { extractFrame, probe, type Probe } from "@/lib/video";
+import { probe, type Probe } from "@/lib/video";
 import type { Word } from "@/lib/montage/types";
 import { ANALYSIS_RATE, encodeWav, rmsWindows, speechSpans, type Span } from "./audio";
 import { wordsFromText } from "./transcript";
@@ -117,6 +117,13 @@ function ff(args: string[]): Promise<Buffer> {
     p.on("error", reject);
     p.on("close", (code) => (code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error(`ffmpeg ${code}: ${err.slice(-600)}`))));
   });
+}
+
+/** A still near `t`: only key frames are decoded (4K HEVC from an iPhone: ~0,5 s instead of ~7 s per frame), scaled down at once. */
+async function still(file: string, t: number): Promise<Buffer> {
+  const args = ["-ss", t.toFixed(2), "-i", file, "-frames:v", "1", "-vf", "scale=540:-2", "-f", "image2", "-vcodec", "mjpeg", "-q:v", "3", "pipe:1"];
+  const fast = await ff(["-skip_frame", "nokey", ...args]).catch(() => Buffer.alloc(0));
+  return fast.length ? fast : ff(args); // no key frame after `t` (the very end): decode normally
 }
 
 const pcm = (file: string) => ff(["-i", file, "-vn", "-ac", "1", "-ar", String(ANALYSIS_RATE), "-f", "f32le", "pipe:1"]);
@@ -238,7 +245,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       const n = Math.max(1, Math.min(perClip, Math.ceil(c.probe.duration / 1.5)));
       for (let i = 0; i < n; i++) {
         const t = +(((i + 0.5) * c.probe.duration) / n).toFixed(2);
-        try { c.stills.push({ t, jpeg: await sharp(await extractFrame(c.file, t), { failOn: "none" }).resize(270, 480, { fit: "inside" }).jpeg({ quality: 72 }).toBuffer() }); }
+        try { c.stills.push({ t, jpeg: await sharp(await still(c.file, t), { failOn: "none" }).resize(270, 480, { fit: "inside" }).jpeg({ quality: 72 }).toBuffer() }); }
         catch { /* undecodable frame: skipped */ }
       }
     }

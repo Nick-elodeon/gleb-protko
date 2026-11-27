@@ -1,0 +1,28 @@
+# Own Telegram Bot API server (docker/bot-api): compiling tdlib needs ~4 GB RAM, the 2 GB server can't build it.
+# Built here and pushed to GHCR; the server pulls it: `docker compose --profile bot-api pull bot-api`.
+name: bot-api-image
+on:
+  push: { branches: [main], paths: ["docker/bot-api/**", ".github/workflows/bot-api-image.yml"] }
+  workflow_dispatch: {}
+permissions: { contents: read, packages: write }
+concurrency: { group: bot-api-image, cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}-bot-api" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: docker/bot-api
+          push: true
+          tags: |
+            ${{ steps.name.outputs.image }}:latest
+            ${{ steps.name.outputs.image }}:${{ github.sha }}
+          cache-from: type=gha,scope=bot-api
+          cache-to: type=gha,mode=max,scope=bot-api

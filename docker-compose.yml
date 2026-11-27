@@ -38,6 +38,8 @@ services:
   #   TELEGRAM_API_BASE_URL=http://bot-api:8081  TELEGRAM_FILE_SERVICE_URL=http://bot-api:8082  TELEGRAM_FILE_SERVICE_TOKEN=<same as FILE_SERVICE_TOKEN>
   bot-api:
     profiles: ["bot-api"]
+    # built on GitHub (.github/workflows/bot-api-image.yml): the 2 GB server can't compile tdlib
+    image: ghcr.io/nick-elodeon/gleb-protko-bot-api:latest
     build: { context: docker/bot-api }
     restart: unless-stopped
     environment:

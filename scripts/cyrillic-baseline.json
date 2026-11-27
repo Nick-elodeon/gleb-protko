@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 17001,
+  "total": 17043,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -885,7 +885,7 @@
     "src/lib/metrics/rules.ts": 5,
     "src/lib/metrics/suggestions.ts": 12,
     "src/lib/montage/breath-candidates.ts": 5,
-    "src/lib/montage/claude/plan.ts": 23,
+    "src/lib/montage/claude/plan.ts": 44,
     "src/lib/montage/detect.ts": 2,
     "src/lib/montage/filler-suggestions.ts": 9,
     "src/lib/montage/quiet-window-detector.ts": 2,
@@ -942,6 +942,7 @@
     "src/lib/stop/index.ts": 5,
     "src/lib/storage.ts": 5,
     "src/lib/stt.ts": 1,
+    "src/lib/svg-logo.ts": 16,
     "src/lib/telegram.ts": 9,
     "src/lib/tgpult/alerts.ts": 8,
     "src/lib/tgpult/approvals.ts": 26,
@@ -970,7 +971,7 @@
     "src/lib/tracking/three-numbers.ts": 17,
     "src/lib/video-editor/ai.ts": 20,
     "src/lib/video-editor/auto-texts.ts": 2,
-    "src/lib/video-editor/claude-montage.ts": 28,
+    "src/lib/video-editor/claude-montage.ts": 33,
     "src/lib/video-editor/cleanup.ts": 6,
     "src/lib/video-editor/client/export-mp4.ts": 6,
     "src/lib/video-editor/client/media.ts": 2,

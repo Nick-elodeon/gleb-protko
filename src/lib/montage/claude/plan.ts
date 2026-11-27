@@ -73,10 +73,32 @@ export function ownerRules({ width: W, height: H, fps }: Pick<VideoInfo, 'width'
 - Не используй import/export, сеть, таймеры, Math.random без seed.`;
 }
 
-export function brandSection(brand: { name: string; colors: string[]; headingFont?: string; bodyFont?: string; voice?: string; rules?: string[] }, style: BrandMontageStyle | null | undefined) {
+const ROLE: Record<string, string> = {
+  surface: 'основной фон плашек и карточек', alt: 'второй фон (подложки, полосы)', ink: 'заголовки на фоне surface/alt', body: 'обычный текст на surface/alt',
+  accent: 'акцент: цифры, выделенные слова, линии, кнопка', onAccent: 'текст на accent', photoInk: 'текст прямо поверх видео', overlay: 'затемнение/подложка поверх видео (с прозрачностью)',
+};
+
+export function brandSection(brand: {
+  name: string; colors: string[]; headingFont?: string; bodyFont?: string; voice?: string; rules?: string[];
+  roles?: Record<string, string>; logoAspect?: number | null; plaque?: { dark: string; light: string; text: string; accent: string };
+}, style: BrandMontageStyle | null | undefined) {
   const parts = [`<brand name="${brand.name}">`,
     `Палитра: ${brand.colors.join(', ') || 'не задана'}`,
     `Шрифты: заголовки ${brand.headingFont || '—'}, текст ${brand.bodyFont || '—'}`];
+  if (brand.roles && Object.keys(brand.roles).length) {
+    parts.push(`Цвета по ролям (item.brand.palette): ${Object.entries(brand.roles).map(([k, v]) => `${k} ${v}${ROLE[k] ? ` — ${ROLE[k]}` : ''}`).join('; ')}.`);
+    if (brand.plaque) parts.push(`Плашки поверх видео в этом бренде: фон ${brand.plaque.dark} или ${brand.plaque.light}, текст ${brand.plaque.text}, акцент ${brand.plaque.accent}.`);
+    parts.push([
+      'БРЕНД-КИТ ОБЯЗАТЕЛЕН — это главное требование к анимациям:',
+      '- Компонент получает item.brand = { name, palette: {surface, alt, ink, body, accent, onAccent, photoInk, overlay}, fonts: {heading, body}, logo, logoAspect }. Цвета, шрифты и логотип бери ТОЛЬКО оттуда: const b = item.brand; style={{ background: b.palette.surface, color: b.palette.ink, fontFamily: b.fonts.heading }}.',
+      '- Своих hex, rgb и названий цветов не пиши (кроме #000/#FFF для теней). Прозрачность — через hex с альфой от цвета палитры: b.palette.overlay + "CC".',
+      '- Заголовки и крупные цифры — b.fonts.heading, остальное — b.fonts.body. Другие шрифты (Oswald, Bebas, Montserrat…) запрещены.',
+      '- Акцентный цвет (b.palette.accent) должен быть заметен в каждой плашке: цифра, подчёркивание, полоса, рамка или фон бейджа. Плашки без цвета бренда (просто белый текст) — брак.',
+      brand.logoAspect
+        ? `- Логотип есть (item.brand.logo, PNG, соотношение сторон ${brand.logoAspect}): обязательно в финальной карточке/призыве, по желанию — маленький в углу хука. <img src={b.logo} style={{ height: 72, width: "auto" }} />, не растягивать и не перекрашивать.`
+        : '- Логотипа в бренд-ките нет: название бренда (item.brand.name) набери шрифтом заголовков.',
+    ].join('\n'));
+  }
   if (brand.voice) parts.push(`Голос бренда: ${brand.voice}`);
   if (brand.rules?.length) parts.push(`Правила бренда:\n- ${brand.rules.join('\n- ')}`);
   if (style?.guide?.trim()) parts.push(`<montage_style_guide>\n${style.guide.trim()}\n</montage_style_guide>`);

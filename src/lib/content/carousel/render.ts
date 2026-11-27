@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
+import { pngDataUri, rasterizeLogo } from "@/lib/svg-logo";
 import { Resvg } from "@resvg/resvg-js";
 import {
   buildDefaultSlideLayout, layoutToSvg, hasProductCard, SLIDE_PICTURE, SLIDE_WIDTH, SLIDE_HEIGHT, withPhotoBackground, imageCrop, canvasOf, type SlideLayout, type ImageResolver,
@@ -96,8 +97,8 @@ export function buildLayers(i: LayerInput): SlideLayer[] {
 async function dataUri(assetId: string, max: number): Promise<string | null> {
   const a = await getAsset(assetId);
   if (!a) return null;
-  const buf = await sharp(await assetBuffer(a)).rotate().resize(max, max, { fit: "inside", withoutEnlargement: true }).png().toBuffer();
-  return `data:image/png;base64,${buf.toString("base64")}`;
+  // SVG (logos) is drawn by resvg at the needed size; sharp would draw it at 72 dpi and blur it
+  return pngDataUri(await rasterizeLogo(await assetBuffer(a), max));
 }
 
 /**

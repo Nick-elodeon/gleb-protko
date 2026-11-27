@@ -21,6 +21,8 @@ import {
   type BrandMontageStyle, type ClaudeMontagePlan, type ClaudeWord, type VideoInfo, type RawAnimation, type ClaudeCaptions, type ClaudeCut,
 } from "@/lib/montage/claude/plan";
 import { stylePackFor } from "./service";
+import { getAsset, assetBuffer } from "@/lib/assets";
+import { pngDataUri, rasterizeLogo } from "@/lib/svg-logo";
 import { label, storeSheets, dropSheets, type StoredSheets } from "./frames";
 
 type Block = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: "image/jpeg"; data: string } };
@@ -32,7 +34,7 @@ const TIMEOUT_MS = 600_000;
 
 export type Issue = { name: string; problems: string[] };
 export type Still = { t: number; jpeg: Buffer };
-export type BrandSnapshot = { name: string; colors: string[]; headingFont?: string; bodyFont?: string; voice?: string; rules?: string[] };
+export type BrandSnapshot = { name: string; colors: string[]; headingFont?: string; bodyFont?: string; voice?: string; rules?: string[]; roles?: Record<string, string>; logoAspect?: number | null; plaque?: { dark: string; light: string; text: string; accent: string } };
 export type CaptionBand = { top: number; height: number };
 export type CompiledPlan = ClaudeMontagePlan & { compileErrors: { name: string; error: string }[] };
 
@@ -75,12 +77,88 @@ export async function saveClaudeStyle(business: Business, style: unknown): Promi
 export async function brandFor(business: Business): Promise<BrandSnapshot> {
   const { brand, pack, aiNotes } = await stylePackFor(business);
   const colors = [...new Set(Object.values(pack.palette).filter((c): c is string => typeof c === "string"))];
+  const mb = await montageBrand(business);
   return {
     name: brand.name, colors, headingFont: pack.fonts.heading, bodyFont: pack.fonts.body,
     voice: pack.voice.caption.tone.slice(0, 800),
     rules: [...pack.voice.rules, ...(aiNotes.trim() ? [`Правки владельца: ${aiNotes.trim()}`] : [])].map((r) => r.slice(0, 300)).filter(Boolean).slice(0, 12),
+    roles: mb.palette, logoAspect: mb.logoAspect, plaque: pack.video.plaque,
   };
 }
+
+// ------------------------------------------------------------------ the brand kit inside the sandbox
+
+/**
+ * What every animation gets as `item.brand` in the sandbox: the kit's colours by role, the fonts and the logo (PNG data
+ * URI, SVG drawn by resvg). Claude's code takes colours, fonts and the logo from here, so the plaques are in the brand
+ * even when Claude does not copy a hex right; `brandProblems` checks the code for colours and fonts outside the kit.
+ */
+export type MontageBrand = {
+  name: string;
+  palette: Record<string, string>;
+  fonts: { heading: string; body: string };
+  logo: string | null;
+  /** width / height of the logo */
+  logoAspect: number | null;
+};
+
+const brandCache = new Map<string, { at: number; key: string; v: MontageBrand }>();
+
+export async function montageBrand(business: Business): Promise<MontageBrand> {
+  const { brand, pack } = await stylePackFor(business);
+  const key = `${brand.logoAssetId ?? ""}|${JSON.stringify(pack.palette)}|${pack.fonts.heading}|${pack.fonts.body}|${brand.name}`;
+  const hit = brandCache.get(business);
+  if (hit && hit.key === key && Date.now() - hit.at < 10 * 60_000) return hit.v;
+  let logo: string | null = null, logoAspect: number | null = null;
+  if (brand.logoAssetId) {
+    try {
+      const a = await getAsset(brand.logoAssetId);
+      if (a) {
+        const png = await rasterizeLogo(await assetBuffer(a), 720, 360);
+        const meta = await sharp(png).metadata();
+        logo = pngDataUri(png);
+        logoAspect = meta.width && meta.height ? +(meta.width / meta.height).toFixed(3) : null;
+      }
+    } catch { /* unreadable logo: plaques go without it */ }
+  }
+  const palette = Object.fromEntries(Object.entries(pack.palette).filter(([, v]) => typeof v === "string" && /^#[0-9a-f]{6}$/iu.test(v)).map(([k, v]) => [k, (v as string).toUpperCase()]));
+  const v: MontageBrand = { name: brand.name, palette, fonts: { heading: pack.fonts.heading, body: pack.fonts.body }, logo, logoAspect };
+  brandCache.set(business, { at: Date.now(), key, v });
+  return v;
+}
+
+const HEX = /#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/giu;
+const full = (h: string) => (h.length === 4 ? `#${h[1]}${h[1]}${h[2]}${h[2]}${h[3]}${h[3]}` : h).toUpperCase();
+/** black and white for shadows and scrims are always allowed */
+const NEUTRAL = new Set(["#000000", "#FFFFFF"]);
+
+/** Colours and fonts written into the animations past the brand kit; a brand with a logo must show it somewhere. */
+export function brandProblems(plan: Pick<ClaudeMontagePlan, "animations">, brand: Pick<MontageBrand, "palette" | "fonts" | "logo">): Issue[] {
+  const allowed = new Set([...Object.values(brand.palette).map((c) => c.toUpperCase()), ...NEUTRAL]);
+  const fonts = new Set([brand.fonts.heading, brand.fonts.body].map((f) => f.toLowerCase()));
+  const out: Issue[] = [];
+  for (const a of plan.animations) {
+    const text = `${a.code}\n${JSON.stringify(a.props ?? {})}`;
+    const wrong = [...new Set([...text.matchAll(HEX)].map((m) => full(m[0])).filter((c) => !allowed.has(c)))];
+    const fam = [...text.matchAll(/fontFamily\s*:\s*["'`]([^"'`,]+)/gu)].map((m) => m[1].trim()).filter((f) => !fonts.has(f.toLowerCase()) && !/^(?:inherit|sans-serif|serif)$/iu.test(f));
+    const p: string[] = [];
+    if (wrong.length) p.push(`цвета не из бренд-кита: ${wrong.slice(0, 6).join(", ")} — бери item.brand.palette.*`);
+    if (fam.length) p.push(`шрифт не из бренд-кита: ${[...new Set(fam)].slice(0, 3).join(", ")} — бери item.brand.fonts.heading / .body`);
+    if (p.length) out.push({ name: a.name, problems: p });
+  }
+  const last = plan.animations.at(-1);
+  if (brand.logo && last && !plan.animations.some((a) => /item\.brand\.logo|brand\.logo/u.test(a.code))) {
+    out.push({ name: last.name, problems: ["логотип бренда не показан: добавь <img src={item.brand.logo}> в финальную карточку (не растягивать, соотношение item.brand.logoAspect)"] });
+  }
+  return out;
+}
+
+const issuesOf = async (plan: CompiledPlan, video: VideoInfo, business: Business): Promise<Issue[]> => {
+  const all = [...layoutProblems(plan, video), ...brandProblems(plan, await montageBrand(business))];
+  const by = new Map<string, string[]>();
+  for (const i of all) by.set(i.name, [...(by.get(i.name) ?? []), ...i.problems]);
+  return [...by].map(([name, problems]) => ({ name, problems }));
+};
 
 // ------------------------------------------------------------------ frames → sheets (through the AI gate)
 
@@ -169,7 +247,7 @@ export async function planMontage(c: CallCommon & { stills: Still[]; request: st
   let plan: ClaudeMontagePlan;
   try { plan = fromRawPlan(r.parsed as Parameters<typeof fromRawPlan>[0]); } catch { throw new ClaudeMontageError("BAD_OUTPUT", "Claude вернул ответ не по схеме. Попробуйте ещё раз."); }
   const compiled = compilePlan(pinBand(plan, c.captionBand));
-  return { plan: compiled, issues: layoutProblems(compiled, c.video), costCents: r.costCents, aiRunId: r.aiRunId, framesSent: r.framesSent, framesRefused: r.framesRefused };
+  return { plan: compiled, issues: await issuesOf(compiled, c.video, c.business), costCents: r.costCents, aiRunId: r.aiRunId, framesSent: r.framesSent, framesRefused: r.framesRefused };
 }
 
 export type ReviseResult = PlanResult & { note: string; changed: string[] };
@@ -190,7 +268,7 @@ export async function reviseMontage(c: CallCommon & { plan: ClaudeMontagePlan; f
   const rev = r.parsed as { summary: string; cuts: ClaudeCut[]; captions: ClaudeCaptions; changed: RawAnimation[]; removeNames: string[] };
   if (!rev || !Array.isArray(rev.changed) || !Array.isArray(rev.cuts) || !rev.captions) throw new ClaudeMontageError("BAD_OUTPUT", "Claude вернул правку не по схеме. Попробуйте ещё раз.");
   const merged = compilePlan(pinBand(mergeRevision(c.plan, { ...rev, removeNames: rev.removeNames ?? [] }), c.captionBand));
-  return { plan: merged, note: rev.summary, changed: rev.changed.map((x) => x.name), issues: layoutProblems(merged, c.video), costCents: r.costCents, aiRunId: r.aiRunId, framesSent: r.framesSent, framesRefused: r.framesRefused };
+  return { plan: merged, note: rev.summary, changed: rev.changed.map((x) => x.name), issues: await issuesOf(merged, c.video, c.business), costCents: r.costCents, aiRunId: r.aiRunId, framesSent: r.framesSent, framesRefused: r.framesRefused };
 }
 
 // ------------------------------------------------------------------ background jobs (the call takes minutes)

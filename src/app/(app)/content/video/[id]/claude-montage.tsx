@@ -103,6 +103,13 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const plan = storedPlan ?? null;
 
   useEffect(() => { try { setFramesAllowed(localStorage.getItem(FRAMES_KEY) === "1"); } catch { /* storage off */ } }, []);
+  // the brand kit for the sandbox (item.brand in every animation): colours by role, fonts, logo
+  const [brand, setBrand] = useState<{ fonts?: { heading: string; body: string } } | null>(null);
+  useEffect(() => {
+    let live = true;
+    api<{ brand: { fonts: { heading: string; body: string } } }>(`/api/video/projects/${projectId}/claude/style`).then((r) => { if (live) setBrand(r.brand); }, () => { if (live) setBrand({}); });
+    return () => { live = false; };
+  }, [projectId]);
   const allowFrames = (on: boolean) => { setFramesAllowed(on); try { localStorage.setItem(FRAMES_KEY, on ? "1" : "0"); } catch { /* storage off */ } };
 
   useEffect(() => {
@@ -122,13 +129,14 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   }, []);
   const post = useCallback((m: unknown) => frameRef.current?.contentWindow?.postMessage(m, "*"), []);
   const load = useCallback((p: Plan) => new Promise<{ name: string; error: string }[]>((ok) => {
-    if (!video) return ok([]);
+    if (!video || !brand) return ok([]);
     loadWaiter.current = ok;
     loadedPlan.current = p;
     const family = (fontFamily || "").split(",")[0]?.replace(/["']/g, "").trim();
-    post({ type: "load", plan: p, words: cw, video, t: sourceTime, editorCaptions: true, captionFont: fontFamily || "sans-serif", fontsCss: family ? [`https://fonts.googleapis.com/css2?family=${encodeURIComponent(family)}:wght@400;600;800;900&display=swap`] : [] });
+    const families = [...new Set([family, brand.fonts?.heading, brand.fonts?.body].filter((f): f is string => Boolean(f)))];
+    post({ type: "load", plan: p, words: cw, video, t: sourceTime, editorCaptions: true, captionFont: fontFamily || "sans-serif", brand, fontsCss: families.map((f) => `https://fonts.googleapis.com/css2?family=${encodeURIComponent(f)}:wght@400;600;700;800;900&display=swap`) });
     setTimeout(() => { if (loadWaiter.current === ok) { loadWaiter.current = null; ok([]); } }, 15000);
-  }), [post, cw, video, sourceTime, fontFamily]);
+  }), [post, cw, video, sourceTime, fontFamily, brand]);
 
   // a saved plan (reload, another version): load it into the sandbox as soon as it is ready
   useEffect(() => { if (ready && plan && loadedPlan.current !== plan) void load(plan); if (ready && !plan && loadedPlan.current) { loadedPlan.current = null; post({ type: "enabled", on: false }); } }, [ready, plan, load, post]);

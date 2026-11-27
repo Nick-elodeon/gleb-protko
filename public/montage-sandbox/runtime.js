@@ -101,7 +101,7 @@
       var C = comps[x.i]; if (!C) return null; var a = x.a;
       var off = a.offset || { x: 0, y: 0 }, box = a.fullscreen ? { left: 0, top: 0, width: W, height: H } : { left: a.left + off.x * W, top: a.top + off.y * H, width: a.width, height: a.height };
       return React.createElement(Ctx.Provider, { key: x.i, value: { frame: Math.floor((t - a.startSec) * FPS), fps: FPS, durationInFrames: Math.max(1, Math.round((a.endSec - a.startSec) * FPS)), width: box.width, height: box.height } },
-        React.createElement('div', { 'data-anim': a.name, className: a.font ? 'font-ovr' : undefined, style: Object.assign({ position: 'absolute', overflow: 'hidden' }, a.font ? { '--anim-font': '"' + a.font + '", sans-serif' } : null, box) }, React.createElement(Boundary, { name: a.name }, React.createElement(C, { item: { props: a.props } }))));
+        React.createElement('div', { 'data-anim': a.name, className: a.font ? 'font-ovr' : undefined, style: Object.assign({ position: 'absolute', overflow: 'hidden' }, a.font ? { '--anim-font': '"' + a.font + '", sans-serif' } : null, box) }, React.createElement(Boundary, { name: a.name }, React.createElement(C, { item: { props: a.props, brand: brand } }))));
     });
     var cap = !editorCaptions && !hidden && word ? React.createElement('div', { className: 'cap', style: { top: plan.captions.top, fontSize: plan.captions.fontSize || 72, fontFamily: captionFont, color: accent[clean(word.w).toLowerCase()] ? (plan.accentColor || '#FAB712') : '#fff' } }, plan.captions.uppercase ? clean(word.w).toUpperCase() : clean(word.w)) : null;
     return React.createElement(React.Fragment, null, layers, cap);
@@ -195,6 +195,7 @@
   function loadFamily(f) { var href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(f) + ':wght@400;500;600;700;800;900&display=block'; if (document.querySelector('link[href="' + href + '"]')) return; var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.onload = function () { document.fonts.load('700 40px "' + f + '"').then(render, render); }; document.head.appendChild(l); }
 
   // Load every font family the animations actually use (Google Fonts by name; unknown names are harmless)
+  var brand = { name: '', palette: {}, fonts: { heading: 'sans-serif', body: 'sans-serif' }, logo: null, logoAspect: null };
   var askedFonts = {}, linkLoads = [], usedFaces = {}, brandFaces = {};
   function ensureFonts() {
     stage.querySelectorAll('*').forEach(function (el) {
@@ -221,6 +222,8 @@
     if (m.type === 'load') {
       W = m.video.width; H = m.video.height; FPS = m.video.fps; plan = m.plan; words = m.words || []; errors = [];
       captionFont = m.captionFont || 'sans-serif'; editorCaptions = !!m.editorCaptions;
+      // the brand kit (colours by role, fonts, logo as a data URI): every animation reads item.brand
+      brand = m.brand || brand;
       (m.fontsCss || []).forEach(function (href) { if (/^https:\/\/fonts\.googleapis\.com\//.test(href) && !document.querySelector('link[href="' + href + '"]')) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.appendChild(l); } });
       comps = plan.animations.map(compile); fit(); t = liveT = m.t || 0;
       // the brand's uploaded font files (bytes from the editor), registered under the family Claude's code names

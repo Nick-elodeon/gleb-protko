@@ -96,7 +96,7 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
             <div><span className="label">{tl("content.knowledgeView.logotip")}</span>
               <div className="flex flex-wrap items-center gap-1.5">{logos.map((l) => <button key={l.id} type="button" onClick={() => setKit({ ...kit, logoAssetId: kit.logoAssetId === l.id ? null : l.id })} className={clsx("h-12 w-12 overflow-hidden rounded border bg-stone-2", kit.logoAssetId === l.id ? "ring-2 ring-primary" : "border-line")} aria-label={tl("content.knowledgeView.vybratLogotip")}><img src={`/api/files/${l.key}`} alt="" className="h-full w-full object-contain" /></button>)}
                 <label className={clsx("btn-ghost cursor-pointer px-3", busy && "pointer-events-none opacity-50")}>{tl("content.knowledgeView.zagruzitLogotip")}
-                  <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadLogo(f); }} /></label></div>
+                  <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" className="sr-only" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadLogo(f); }} /></label></div>
               <p className="mt-1 text-xs text-muted">{logos.length ? tl("content.knowledgeView.nazhmiteNaKartinkuChtoby") : tl("content.knowledgeView.logotipaPokaNetZagruzite")}{tl("content.knowledgeView.luchsheVsegoPngS")}</p></div>
           </div>
           <div className="space-y-3">

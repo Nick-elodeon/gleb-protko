@@ -1,6 +1,7 @@
 import satori from "satori";
 import { Resvg } from "@resvg/resvg-js";
 import sharp from "sharp";
+import { pngDataUri, rasterizeLogo } from "@/lib/svg-logo";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { templateById, sanitizeFields, type TemplateCtx } from "@/templates";
@@ -39,8 +40,7 @@ export async function photoDataUri(buf: Buffer, width: number, height: number) {
 }
 
 export async function logoDataUri(buf: Buffer) {
-  const out = await sharp(buf).resize({ height: 160, fit: "inside" }).png().toBuffer();
-  return `data:image/png;base64,${out.toString("base64")}`;
+  return pngDataUri(await rasterizeLogo(buf, 1200, 160)); // PNG/JPEG/WebP scaled, SVG drawn by resvg at this height
 }
 
 export type RenderInput = {

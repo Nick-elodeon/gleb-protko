@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # Starts the file service and `telegram-bot-api --local`. If either dies the container exits (the platform restarts it).
 set -eu
 : "${TELEGRAM_API_ID:?set TELEGRAM_API_ID (my.telegram.org)}"

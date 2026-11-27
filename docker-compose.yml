@@ -41,6 +41,7 @@ services:
     # built on GitHub (.github/workflows/bot-api-image.yml): the 2 GB server can't compile tdlib
     image: ghcr.io/nick-elodeon/gleb-protko-bot-api:latest
     build: { context: docker/bot-api }
+    command: ["bash", "/srv/entrypoint.sh"]  # `wait -n` needs bash (dash in /bin/sh has no -n)
     restart: unless-stopped
     environment:
       TELEGRAM_API_ID: "${TELEGRAM_API_ID:-}"

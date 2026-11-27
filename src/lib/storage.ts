@@ -73,6 +73,19 @@ export async function deleteObject(key: string) {
   await client().send(new DeleteObjectCommand({ Bucket: e.S3_BUCKET, Key: key }));
 }
 
+/**
+ * A local path of the object for tools that need a file (ffmpeg). Local driver: the stored file itself (do not change or delete it);
+ * S3: streamed into `dir` (never held in memory whole), the caller removes `dir`.
+ */
+export async function objectToFile(key: string, dir: string): Promise<string> {
+  const e = env();
+  if (e.STORAGE_DRIVER === "local") return localPath(key);
+  const dest = path.join(dir, randomUUID());
+  const res = await client().send(new GetObjectCommand({ Bucket: e.S3_BUCKET, Key: key }));
+  await pipeline(res.Body as import("node:stream").Readable, createWriteStream(dest));
+  return dest;
+}
+
 /** URL the browser / Instagram can fetch. */
 export async function publicUrl(key: string): Promise<string> {
   const e = env();

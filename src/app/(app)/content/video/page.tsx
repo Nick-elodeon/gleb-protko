@@ -11,6 +11,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { fmtDateTime } from "@/components/ui/datetime";
 import { VideoStart } from "./start";
 import { ArchiveButton } from "./archive-button";
+import { FromMaterials } from "./from-materials";
+import { FROM_MATERIALS, recentVideoMaterials } from "@/lib/video-editor/from-materials";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +24,7 @@ export default async function VideoPage() {
   const projects = await listProjects(s, { business: scope === "all" ? null : scope });
   const defaults = Object.fromEntries(await Promise.all(businesses.map(async (b) => [b, await projectDefaults(b)] as const)));
   const writable = new Set(businesses);
+  const materials = businesses.length ? await recentVideoMaterials(s) : [];
   return (
     <div className="space-y-5">
       <p className="text-sm text-muted">
@@ -32,6 +35,10 @@ export default async function VideoPage() {
         <VideoStart businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} defaults={defaults} limits={{ files: VIDEO_LIMITS.maxFiles, mb: VIDEO_LIMITS.maxBytes / 1048576, seconds: VIDEO_LIMITS.maxTotalSeconds }} />
       ) : (
         <div className="card p-4 text-sm text-muted">Создавать ролики может менеджер, владелец и SMM. Ваши проекты ниже можно только смотреть.</div>
+      )}
+      {businesses.length > 0 && (
+        <FromMaterials businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} maxClips={FROM_MATERIALS.maxClips}
+          materials={materials.map((m) => ({ id: m.id, assetId: m.assetId, name: m.title || m.name || "видео", bytes: m.bytes, durationSec: m.durationSec, business: m.business, createdAt: m.createdAt.toISOString() }))} />
       )}
       <div>
         <h2 className="h2 mb-2">Проекты</h2>

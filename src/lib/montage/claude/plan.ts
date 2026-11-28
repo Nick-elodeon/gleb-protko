@@ -3,6 +3,7 @@
 // never the video or audio. Claude returns cuts, caption placement and custom animation components (code) written for
 // this video. The global owner rules live here; the look (palette, fonts, guide, approved examples) comes from the business.
 import type { MontageAnim, MontageProject } from '../types';
+import { groupWords } from '../grouping';
 
 export type ClaudeWord = { w: string; s: number; e: number };
 export type ClaudeCut = { startSec: number; endSec: number; reason: string };
@@ -190,6 +191,8 @@ export function projectFromClaude(base: MontageProject, plan: ClaudeMontagePlan)
     ...base,
     cuts: plan.cuts.filter(c => c.endSec > c.startSec).map((c, i) => ({ id: `claude-${i}`, ...clip(c.startSec, c.endSec) })).filter(c => c.end > c.start),
     words: accent.size ? base.words.map(w => accent.has(cleanWord(w.text)) ? { ...w, emphasis: true } : w) : base.words,
+    // a project made without the transcription step (a draft from pool videos) has words but no caption cards yet
+    cards: base.cards.length || !base.words.length ? base.cards : groupWords(base.words, base.style.group),
     style: { ...base.style, noPunctuation: true },
     overlays: [], zooms: [], anims, captionOff: quiet,
   };

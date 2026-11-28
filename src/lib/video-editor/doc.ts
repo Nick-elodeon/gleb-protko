@@ -3,6 +3,7 @@
  * Everything here arrives from the browser, so it is validated and bounded before it is stored or used.
  * The footage and the music track themselves are never part of it (they stay in the browser).
  */
+import { groupWords } from "@/lib/montage/grouping";
 import { z } from "zod";
 import type { MontageProject } from "@/lib/montage/types";
 import { VIDEO_LIMITS } from "./limits";
@@ -132,7 +133,11 @@ export function parseDoc(raw: unknown): { ok: true; doc: MontageDoc } | DocProbl
   return { ok: true, doc: d };
 }
 
-export const toProject = (d: MontageDoc): MontageProject => ({ ...d, cuts: d.cuts ?? [], zooms: d.zooms, captionOff: d.captionOff }) as MontageProject;
+/** Doc → editor project. Words without caption cards (a draft from pool videos made before 28.11) get the cards now. */
+export const toProject = (d: MontageDoc): MontageProject => ({
+  ...d, cuts: d.cuts ?? [], zooms: d.zooms, captionOff: d.captionOff,
+  cards: d.cards.length || !d.words.length ? d.cards : groupWords(d.words as MontageProject["words"], (d.style as MontageProject["style"]).group),
+}) as MontageProject;
 
 /** Short facts about a doc for lists and version rows. */
 export function docSummary(d: MontageDoc): { words: number; cuts: number; overlays: number; cards: number; seconds: number } {

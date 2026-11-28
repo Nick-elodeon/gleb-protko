@@ -48,7 +48,7 @@ function useStyleFonts(fontFamily: string) {
 }
 
 const TABS = [
-  { id: "text", label: "Текст и вырезы" }, { id: "ai", label: "Монтаж через Claude" }, { id: "captions", label: "Титры и кадр" }, { id: "plaques", label: "Вставки" },
+  { id: "text", label: "Текст и вырезы" }, { id: "ai", label: "Автомонтаж" }, { id: "captions", label: "Титры и кадр" }, { id: "plaques", label: "Вставки" },
   { id: "audio", label: "Музыка" }, { id: "versions", label: "Версии" }, { id: "publish", label: "Экспорт и пост" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
@@ -348,7 +348,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
                 <span className="w-[92px] text-right text-xs tabular-nums text-muted" data-testid="clock">{clock(outT)} / {clock(outDur)}</span>
               </div>
               <Timeline mp={mp} map={map} t={t} duration={mp.duration} onSeek={seekSource} />
-              <p className="text-micro leading-snug text-muted">Звук и видео не покидают браузер. {audioState === "working" ? "Анализирую звук…" : audioState === "none" ? "У ролика нет звука, который можно прочитать." : analysis ? "Звук проанализирован локально." : ""}</p>
+              {audioState === "working" && <p className="text-micro leading-snug text-muted">Анализирую звук…</p>}{audioState === "none" && <p className="text-micro leading-snug text-muted">У ролика нет звука.</p>}
             </div>
           </div>
         </div>

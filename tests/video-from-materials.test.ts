@@ -30,3 +30,16 @@ describe("ролик из материалов: чистые правила", ()
     expect(words.map((x) => [x.id, x.text, x.start, x.end])).toEqual([[0, "кухня", 0.2, 0.8], [1, "раз", 2.1, 2.5]]);
   });
 });
+
+describe("титры у черновика из материалов", () => {
+  it("слова без карточек титров получают карточки при открытии и после автомонтажа", async () => {
+    const { toProject } = await import("@/lib/video-editor/doc");
+    const { projectFromClaude } = await import("@/lib/montage/claude/plan");
+    const words = [{ id: 0, text: "Честный", start: 0, end: 0.4 }, { id: 1, text: "обзор", start: 0.4, end: 0.8 }, { id: 2, text: "штор", start: 0.9, end: 1.3 }];
+    const base = { duration: 5, words, cards: [], overlays: [], zooms: [], captionOff: [], style: { group: "phrase" }, frame: {} };
+    const p = toProject(base as never);
+    expect(p.cards.length).toBeGreaterThan(0);
+    const c = projectFromClaude({ ...p, cards: [] }, { summary: "", cuts: [], captions: { top: 0.7, uppercase: false, accentWords: [], fontSize: 60, hiddenRanges: [] }, animations: [] } as never);
+    expect(c.cards.length).toBeGreaterThan(0);
+  });
+});

@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
+import { MONTAGE_PRESETS } from "@/lib/montage/presets";
 import { api, errorMessage } from "@/lib/api-client";
 import { animLabel, planWithTiming, type ClaudeMontagePlan, type ClaudeWord, type VideoInfo } from "@/lib/montage/claude/plan";
 import type { MontageAnim, Word } from "@/lib/montage/types";
@@ -19,7 +20,7 @@ type Job = { status: "running"; elapsedSec: number } | { status: "done"; elapsed
 
 /** moments of a plaque's life where its footprint is read (entrance settled → exit) */
 const FOOTPRINT_AT = [0.2, 0.4, 0.65, 0.9];
-const DEFAULT_REQUEST = "Смонтируй это видео в стиле бренда: современная, динамичная моушн-графика, вставки по смыслу речи.";
+const DEFAULT_REQUEST = MONTAGE_PRESETS[0].request;
 const FRAMES_KEY = "gp.claudeMontage.framesAllowed";
 
 /** each plaque remembers where it really paints (frame fractions); falls back to its declared layer box */
@@ -200,7 +201,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       const r = await call({ mode: "plan", request, stills });
       if (r.framesRefused) say(`ИИ не получил ${r.framesRefused} лист(а) кадров: их не пропустил гейт материалов.`, "info");
       await settle(r);
-      say("Монтаж через Claude готов. Проверьте и сохраните версию.", "ok");
+      say("Автомонтаж готов. Проверьте и сохраните версию.", "ok");
     } catch (e) { fail(e); } finally { setPhase(""); }
   }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say]);
 
@@ -255,8 +256,14 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const panel = (
     <div className="card space-y-3 p-4" data-testid="claude-montage">
       <div>
-        <h3 className="text-base font-semibold">Монтаж через Claude</h3>
-        <p className="mt-1 text-sm text-muted">Склейки, титры и анимации по смыслу речи. Видео и звук остаются в браузере.</p>
+        <h3 className="text-base font-semibold">Автомонтаж</h3>
+        <p className="mt-1 text-sm text-muted">Склейки, титры и анимации в стиле бренда. Выберите стиль или опишите свой.</p>
+      </div>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Стиль монтажа">
+        {MONTAGE_PRESETS.map((pr) => (
+          <button key={pr.id} type="button" disabled={!canWrite || busy} aria-pressed={request === pr.request} onClick={() => setRequest(pr.request)}
+            className={`chip min-h-[36px] border px-3 text-sm ${request === pr.request ? "border-primary bg-primary/10 text-ink" : "border-line bg-white hover:bg-stone-2"}`}>{pr.label}</button>
+        ))}
       </div>
       <label className="block text-sm font-semibold">Что сделать
         <textarea className="input mt-1 min-h-[80px] font-normal" value={request} maxLength={2000} onChange={(e) => setRequest(e.target.value)} disabled={!canWrite || busy} />

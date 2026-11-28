@@ -39,7 +39,7 @@ export function PublishPanel({ ed }: { ed: Ed }) {
     try {
       const music = ed.proj.music && ed.music ? { audio: ed.music, settings: ed.proj.music } : null;
       const layer = ed.mp.anims?.length && ed.claudeLayer ? await ed.claudeLayer() : null;
-      if (ed.mp.anims?.length && !layer) ed.say("Анимации Claude не попадут в файл: песочница анимаций не готова. Откройте вкладку «Монтаж через Claude» и повторите экспорт.", "bad");
+      if (ed.mp.anims?.length && !layer) ed.say("Анимации не попадут в файл: они ещё не загрузились. Откройте вкладку «Автомонтаж» и повторите экспорт.", "bad");
       let r;
       try { r = await exportMontageMp4(ed.file, ed.mp, { voice: ed.audio, music, speech: ed.analysis?.spans, onProgress: setProgress, signal: abort.current.signal, overlay: layer?.frame }); }
       finally { layer?.done(); }
@@ -74,7 +74,7 @@ export function PublishPanel({ ed }: { ed: Ed }) {
       <section className="card p-3">
         <div className="flex flex-wrap items-center gap-2"><h3 className="h2 flex-1">Экспорт MP4</h3>
           {serverExport.has && <span className={clsx("chip", stale ? "bg-warn/10 text-warn-text" : "bg-ok/10 text-ok-text")} data-testid="export-state">{stale ? `Экспорт устарел (из v${serverExport.version}, сейчас v${ed.savedVersion})` : `Экспорт актуален (v${serverExport.version})`}</span>}</div>
-        <p className="text-xs text-muted">Файл собирается в этом браузере, на сервер уходит только по «Отправить в пост».</p>
+        
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button type="button" className="btn-primary min-h-[44px]" onClick={() => void run()} disabled={!!progress || !ed.file} data-testid="export-btn">{progress ? "Собираю…" : exp ? "Собрать заново" : "Экспорт MP4"}</button>
           {progress && <button type="button" className="btn-ghost min-h-[44px]" onClick={() => abort.current?.abort()} data-testid="export-cancel">Отмена</button>}
@@ -98,7 +98,7 @@ export function PublishPanel({ ed }: { ed: Ed }) {
 
       <section className="card p-3" data-testid="post-link">
         <h3 className="h2">Пост Reels</h3>
-        {link?.postId ? <p className="mt-1 text-sm">Привязан: <Link className="text-primary underline" href={`/content/posts/${link.postId}`}>открыть пост</Link>. Готовое видео после отправки заменяет исходник поста; публикация идёт обычным путём — через «Решения».</p>
+        {link?.postId ? <><p className="mt-1 text-sm">Ролик связан с <Link className="text-primary underline" href={`/content/posts/${link.postId}`}>постом</Link>. «Отправить в пост» положит туда это видео.</p><p className="text-sm text-muted">Публикация — в «Решениях».</p></>
           : <p className="mt-1 text-sm text-muted">Видео пока не привязано ни к одному посту.</p>}
         {ed.canWrite && !link?.postId && (
           <div className="mt-2 flex flex-wrap items-end gap-2">

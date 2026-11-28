@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, errorMessage } from "@/lib/api-client";
+import { MONTAGE_PRESETS } from "@/lib/montage/presets";
 import { InfoTip } from "@/components/ui/info-tip";
 
 type Biz = { id: "polar" | "homestory"; name: string };
@@ -27,7 +28,7 @@ export function FromMaterials({ businesses, materials, maxClips }: { businesses:
   const [business, setBusiness] = useState<Biz["id"]>(businesses.find((b) => b.id === "homestory")?.id ?? businesses[0].id);
   const [lang, setLang] = useState<"lv" | "ru" | "en">("ru");
   const [picked, setPicked] = useState<string[]>([]);
-  const [request, setRequest] = useState("Обзор объекта: покажи объект целиком и лучшие детали, крючок в первые 2 секунды, итог в конце.");
+  const [request, setRequest] = useState(MONTAGE_PRESETS[0].request);
   const [consent, setConsent] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState("");
@@ -56,7 +57,7 @@ export function FromMaterials({ businesses, materials, maxClips }: { businesses:
   return (
     <section className="card p-4" aria-label="Ролик из материалов" data-testid="from-materials">
       <h2 className="h2">Ролик из видео в боте</h2>
-      <p className="mt-1 text-sm text-muted">Claude выберет куски из длинных видео и соберёт черновик до 60 с.<InfoTip text="Claude смотрит кадры и речь выбранных видео, режет лучшие куски и склеивает. Дальше — обычный монтаж в редакторе." label="Как это работает" /></p>
+      <p className="mt-1 text-sm text-muted">Выберите видео и стиль — панель сама найдёт лучшие куски и соберёт черновик до 60 с.</p>
       <div className="mt-3 flex flex-wrap items-end gap-3">
         {businesses.length > 1 && (
           <label className="block"><span className="label">Бизнес</span>
@@ -93,7 +94,13 @@ export function FromMaterials({ businesses, materials, maxClips }: { businesses:
           })}
         </ul>
       )}
-      <label className="mt-3 block"><span className="label">Что за ролик</span>
+      <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Стиль ролика">
+        {MONTAGE_PRESETS.map((pr) => (
+          <button key={pr.id} type="button" disabled={running} aria-pressed={request === pr.request} onClick={() => setRequest(pr.request)}
+            className={`chip min-h-[36px] border px-3 text-sm ${request === pr.request ? "border-primary bg-primary/10 text-ink" : "border-line bg-white hover:bg-stone-2"}`}>{pr.label}</button>
+        ))}
+      </div>
+      <label className="mt-2 block"><span className="label">Что за ролик</span>
         <textarea className="input min-h-[64px]" value={request} maxLength={2000} disabled={running} onChange={(e) => setRequest(e.target.value)} />
       </label>
       <label className="mt-2 flex items-start gap-2 text-sm">

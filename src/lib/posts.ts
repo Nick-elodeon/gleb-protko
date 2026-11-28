@@ -122,7 +122,7 @@ export async function runGenerate(postId: string, instruction?: string | null) {
     const assetMeta = assets.map((a, i) => ({ index: i, kind: a.kind, description: a.description, transcript: a.transcript }));
     const ai = await aiReady();
     const g = !ai
-      ? fallbackGenerated(post.format, assetMeta, post.brief, brand.ctas[post.language])
+      ? fallbackGenerated(post.format, assetMeta, post.brief, brand.ctas[post.language], brand.name)
       : await generatePost({
       format: post.format,
       language: post.language,

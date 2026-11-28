@@ -20,6 +20,8 @@ const Patch = z.object({
   caption: z.string().max(2200).optional(),
   hashtags: z.array(z.string().max(60)).max(30).optional(),
   language: z.enum(["lv", "ru", "en"]).optional(),
+  /** Planned time of a post that is not in the schedule yet (draft / ready / on approval): the calendar «Перенести». */
+  scheduledAt: z.string().datetime({ offset: true }).nullable().optional(),
   /** M1-9: whose music is in the video. `library` (Instagram library) cannot go into an ad. */
   music: z.enum(["own", "licensed", "none", "library"]).nullable().optional(),
   videoOptions: z.object({
@@ -42,11 +44,15 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   assertBiz(s, post.business);
   const needsRender = Boolean(body.frames || body.videoOptions);
   if (["publishing", "published"].includes(post.status)) throw new HttpError(409, "Пост уже публикуется или опубликован");
-  if (needsRender && isLocked(post.status)) throw new HttpError(409, "Пост запланирован — сначала отклони публикацию, потом правь кадры");
+  if (needsRender && isLocked(post.status)) throw new HttpError(409, "Пост уже в расписании. Нажмите «Снять с расписания», тогда можно менять картинки");
+  if (body.scheduledAt !== undefined && ["approved", "scheduled"].includes(post.status)) throw new HttpError(409, "Пост уже в расписании. Снимите его с расписания и выберите новое время");
+  if (body.scheduledAt && new Date(body.scheduledAt).getTime() < Date.now() - 120_000) throw new HttpError(400, "Это время уже прошло. Выберите время позже");
   // The form sends the options it knows: what it does not send (the AI cut, the music) stays as it was.
   const videoOptions = body.videoOptions ? { ...(post.videoOptions ?? {}), ...body.videoOptions } as NonNullable<typeof post.videoOptions> : undefined;
+  const { scheduledAt: when, ...rest } = body;
   const [after] = await db().update(schema.posts).set({
-    ...body,
+    ...rest,
+    ...(when !== undefined ? { scheduledAt: when ? new Date(when) : null } : {}),
     ...(videoOptions ? { videoOptions } : {}),
     frames: body.frames?.map((f) => ({ ...f, assetId: f.assetId ?? null })),
     status: needsRender ? "generating" : post.status,

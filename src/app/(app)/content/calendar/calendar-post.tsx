@@ -18,15 +18,22 @@ export type CalPost = {
   dot: string; canApprove: boolean; chips: { id: string; label: string; word: string; tone: string }[];
 };
 const TONE_CLASS: Record<string, string> = { ok: "bg-ok", warn: "bg-warn", bad: "bg-bad", info: "bg-ink-2", muted: "bg-stone-3" };
-const MOVABLE = ["approved", "scheduled"];
+const LIVE = ["approved", "scheduled"];
+/** the planned time of these can be changed: live ones by the person who may approve, the rest by any editor */
+const PLANNED = ["draft", "ready", "pending_approval", "rejected"];
 const DELETABLE = ["draft", "ready", "rejected"];
 
 /** approved/scheduled → take off the schedule, then schedule again at the new time. The server refuses a time in the past. */
 function useMove() {
   const router = useRouter();
   const toast = useToast();
-  return async (id: string, iso: string): Promise<boolean> => {
+  return async (id: string, iso: string, status = "scheduled"): Promise<boolean> => {
     if (tooSoon(iso)) { toast.error(new Error(t("content.calendarView.etoVremyaUzheProshlo"))); return false; }
+    if (!LIVE.includes(status)) {
+      // not in the schedule yet (draft / ready / on approval): only the planned time changes
+      try { await api(`/api/posts/${id}`, { method: "PATCH", body: { scheduledAt: iso } }); toast.ok(t("content.calendarView.pereneseno")); router.refresh(); return true; }
+      catch (e) { toast.error(e); return false; }
+    }
     try {
       await api(`/api/posts/${id}`, { method: "POST", body: { action: "unschedule" } });
       try { await api(`/api/posts/${id}`, { method: "POST", body: { action: "approve", when: iso } }); }
@@ -51,9 +58,9 @@ export function DayDrop({ day, className, children }: { day: string; className?:
         const raw = e.dataTransfer.getData("text/post");
         if (!raw) return;
         e.preventDefault();
-        const { id, time } = JSON.parse(raw) as { id: string; time: string };
+        const { id, time, status } = JSON.parse(raw) as { id: string; time: string; status?: string };
         const iso = rigaLocalToIso(`${day}T${time}`);
-        if (iso) void move(id, iso);
+        if (iso) void move(id, iso, status);
       }}>
       {children}
     </div>
@@ -68,12 +75,12 @@ export function CalendarPost({ p }: { p: CalPost }) {
   const [when, setWhen] = useState<string | null>(p.iso);
   const [delOpen, setDelOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const movable = p.canApprove && MOVABLE.includes(p.status);
+  const movable = (p.canApprove && LIVE.includes(p.status)) || PLANNED.includes(p.status);
   const deletable = DELETABLE.includes(p.status);
   const muted = p.status === "rejected";
   return (
     <div className={clsx("rounded-lg bg-stone-2 text-xs", muted && "opacity-60")} data-testid="cal-post" data-status={p.status}>
-      <Link href={`/content/posts/${p.id}`} draggable={movable} onDragStart={(e) => e.dataTransfer.setData("text/post", JSON.stringify({ id: p.id, time: p.time }))}
+      <Link href={`/content/posts/${p.id}`} draggable={movable} onDragStart={(e) => e.dataTransfer.setData("text/post", JSON.stringify({ id: p.id, time: p.time, status: p.status }))}
         className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 hover:bg-primary/10">
         <span className={clsx("h-2 w-2 shrink-0 rounded-full", p.dot)} />
         <span className="num font-bold">{p.time}</span>
@@ -90,7 +97,7 @@ export function CalendarPost({ p }: { p: CalPost }) {
         <div className="space-y-1.5 border-t border-line p-2">
           <DateTimeField value={when} onChange={setWhen} hint={false} />
           <div className="flex gap-2">
-            <button type="button" className="btn-primary px-3 py-1" disabled={busy || !when || when === p.iso} onClick={async () => { setBusy(true); const ok = await move(p.id, when!); setBusy(false); if (ok) setMoveOpen(false); }}>{t("content.calendarView.perenesti")}</button>
+            <button type="button" className="btn-primary px-3 py-1" disabled={busy || !when || when === p.iso} onClick={async () => { setBusy(true); const ok = await move(p.id, when!, p.status); setBusy(false); if (ok) setMoveOpen(false); }}>{t("content.calendarView.perenesti")}</button>
             <button type="button" className="btn-quiet px-3 py-1" onClick={() => setMoveOpen(false)}>{t("content.common.otmena")}</button>
           </div>
         </div>

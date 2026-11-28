@@ -294,6 +294,21 @@ describe("6. draft → approval; changed content cancels queued deliveries", () 
   });
 });
 
+describe("calendar «Перенести» for a post not in the schedule yet", () => {
+  it("PATCH scheduledAt moves a draft; refused for a scheduled post and for the past", async () => {
+    const p = await mkPost({ status: "draft" });
+    await loginAs(U.owner);
+    const R = await import("@/app/api/posts/[id]/route");
+    const at = new Date(Date.now() + 3 * 24 * 3600_000).toISOString();
+    expect((await R.PATCH(req("PATCH", { scheduledAt: at }), ctx(p.id))).status).toBe(200);
+    expect((await post(p.id)).scheduledAt?.toISOString()).toBe(at);
+    expect((await R.PATCH(req("PATCH", { scheduledAt: new Date(Date.now() - 3600_000).toISOString() }), ctx(p.id))).status).toBe(400);
+    const q = await mkPost();
+    await posts.approvePost(q.id, new Date(at));
+    expect((await R.PATCH(req("PATCH", { scheduledAt: at }), ctx(q.id))).status).toBe(409);
+  });
+});
+
 describe("16. a story never inherits the feed ids", () => {
   it("story delivery of a published carousel starts from its own remote ids", async () => {
     const p = await mkPost({ igMediaIds: ["feed-1"] }, 2);

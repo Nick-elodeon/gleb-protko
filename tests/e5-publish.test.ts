@@ -231,7 +231,12 @@ describe("retries only for explicitly safe errors", () => {
     await approve(p.id);
     await expect(posts.publishPost(p.id)).rejects.toThrow(/rate/);
     expect((await deliveries(p.id))[0].status).toBe("queued");
-    expect((await post(p.id)).status).toBe("approved");
+    expect((await post(p.id)).status).toBe("scheduled");
+    // backoff: a rate limit waits at least 15 minutes (the sweep must not burn the attempts)
+    expect((await deliveries(p.id))[0].scheduledAt!.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
+    await posts.publishPost(p.id);
+    expect(igFx.calls).toBe(1);
+    await D().update(S().publicationDeliveries).set({ scheduledAt: new Date(Date.now() - 1000) }).where(eq(S().publicationDeliveries.postId, p.id));
     await posts.publishPost(p.id);
     expect((await deliveries(p.id))[0].status).toBe("published");
     expect(igFx.calls).toBe(2);

@@ -17,7 +17,10 @@ export const LIMITS = {
   igCarouselMin: 2,
   igCarouselMax: 10,
   igStoryVideoSec: 60,
+  igReelMinSec: 3,
   igReelMaxSec: 15 * 60,
+  /** Reels file through the API: up to 300 MB. */
+  igReelBytes: 300 * MB,
   /** API-published posts per rolling 24 h (a carousel counts as one). */
   igPerDay: 100,
   fbMessage: 5000,
@@ -78,7 +81,7 @@ function mediaIssues(network: Network, spec: Pick<PublishSpec, "media" | "format
   const out: LimitIssue[] = [];
   const total = spec.media.reduce((s, m) => s + m.bytes, 0);
   if (!spec.media.length) out.push({ code: "no_media", message: "Нет файлов для публикации." });
-  if (total > LIMITS.carouselBytes) out.push({ code: "too_big", message: "Файлы весят больше 120 МБ вместе." });
+  if (total > LIMITS.carouselBytes && spec.postFormat !== "reel") out.push({ code: "too_big", message: "Файлы весят больше 120 МБ вместе." });
   for (const [i, m] of spec.media.entries()) {
     const n = i + 1;
     if (m.kind === "image" && m.bytes > LIMITS.imageBytes) out.push({ code: "image_big", message: `Картинка ${n} больше 20 МБ.` });
@@ -102,7 +105,16 @@ export function checkInstagram(spec: PublishSpec): LimitIssue[] {
     if (cleanTags(spec.hashtags).length > LIMITS.igHashtags) out.push({ code: "ig_tags", message: `Больше ${LIMITS.igHashtags} хештегов: лишние отрежутся.` });
     if (spec.postFormat === "carousel" && spec.media.length < LIMITS.igCarouselMin && spec.media.length > 0) out.push({ code: "ig_carousel_min", message: "В карусели нужно минимум 2 кадра." });
     if (spec.postFormat === "carousel" && spec.media.length > LIMITS.igCarouselMax) out.push({ code: "ig_carousel_max", message: "В карусели Instagram не больше 10 кадров." });
-    if (spec.postFormat === "reel" && spec.media[0]?.kind !== "video") out.push({ code: "reel_video", message: "Для Reels нужно видео." });
+    if (spec.postFormat === "reel") {
+      const v = spec.media[0];
+      if (v?.kind !== "video") out.push({ code: "reel_video", message: "Для Reels нужно видео." });
+      else {
+        if (v.durationSec != null && v.durationSec < LIMITS.igReelMinSec) out.push({ code: "reel_short", message: `Видео короче ${LIMITS.igReelMinSec} секунд: для Reels нужно от ${LIMITS.igReelMinSec} секунд.` });
+        if (v.durationSec != null && v.durationSec > LIMITS.igReelMaxSec) out.push({ code: "reel_long", message: `Видео длиннее ${LIMITS.igReelMaxSec / 60} минут: Reels принимает не больше ${LIMITS.igReelMaxSec / 60} минут.` });
+        if (v.width && v.height && v.width >= v.height) out.push({ code: "reel_ratio", message: "Видео не вертикальное: для Reels нужен формат 9:16." });
+        if (v.bytes > LIMITS.igReelBytes) out.push({ code: "reel_big", message: "Видео больше 300 МБ: Instagram не примет такой файл для Reels." });
+      }
+    }
     void text;
   }
   return out;
@@ -135,7 +147,9 @@ export function windowState(network: Network, sentAt: readonly Date[], now: Date
 }
 
 /** Is the wanted time acceptable? Returns a reason text when not. */
+export const PAST_TEXT = "Это время уже прошло. Выберите время позже";
 export function scheduleProblem(at: Date, now = new Date()): string | null {
+  if (at.getTime() < now.getTime() - 2 * 60_000) return PAST_TEXT;
   if (at.getTime() > now.getTime() + LIMITS.maxScheduleDays * DAY_MS) return `Слишком далеко: можно планировать не дальше чем на ${LIMITS.maxScheduleDays} дней.`;
   return null;
 }

@@ -3,13 +3,13 @@ import { eq } from "drizzle-orm";
 import { requireSession, HttpError } from "@/lib/auth";
 import { assertCan } from "@/lib/auth/can";
 import { postFingerprint } from "@/lib/approvals/registry";
-import { cancelQueued, markManualPublished } from "@/lib/content/publish/deliveries";
+import { cancelQueued, cancelPublishJobs, markManualPublished, markIdeaDone } from "@/lib/content/publish/deliveries";
 import { ensurePostApproval } from "@/lib/approvals/posts";
 import { and, ne } from "drizzle-orm";
 import { route, json } from "@/lib/http";
 import { db, schema } from "@/lib/db";
 import { enqueue, Q } from "@/lib/queue";
-import { approvePost, rejectPost, getPost, logEvent, sendPreview, isLocked } from "@/lib/posts";
+import { approvePost, rejectPost, unschedulePost, getPost, logEvent, sendPreview, isLocked } from "@/lib/posts";
 import { env } from "@/lib/env";
 import { assertBiz } from "@/lib/auth/biz-guard";
 
@@ -22,7 +22,16 @@ const Patch = z.object({
   language: z.enum(["lv", "ru", "en"]).optional(),
   /** M1-9: whose music is in the video. `library` (Instagram library) cannot go into an ad. */
   music: z.enum(["own", "licensed", "none", "library"]).nullable().optional(),
-  videoOptions: z.object({ removeSilence: z.boolean(), maxDurationSec: z.number().int().min(5).max(900), captions: z.boolean(), endCard: z.boolean(), coverTitle: z.string().max(60).optional() }).optional(),
+  videoOptions: z.object({
+    removeSilence: z.boolean(), maxDurationSec: z.number().int().min(5).max(900), captions: z.boolean(), endCard: z.boolean(), coverTitle: z.string().max(60).optional(),
+    musicAssetId: z.string().uuid().nullish(),
+    /** AI montage (`video-editor/auto.ts`): segments of the SOURCE to keep, where to look when cropping to 9:16. */
+    cut: z.object({
+      segments: z.array(z.object({ start: z.number().min(0).max(36_000), end: z.number().min(0).max(36_000) })).min(1).max(200),
+      focusX: z.number().min(0).max(1),
+      fit: z.enum(["cover", "blur"]),
+    }).optional(),
+  }).optional(),
 });
 
 export const PATCH = route(async (req: Request, { params }: Ctx) => {
@@ -34,18 +43,32 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const needsRender = Boolean(body.frames || body.videoOptions);
   if (["publishing", "published"].includes(post.status)) throw new HttpError(409, "Пост уже публикуется или опубликован");
   if (needsRender && isLocked(post.status)) throw new HttpError(409, "Пост запланирован — сначала отклони публикацию, потом правь кадры");
+  // The form sends the options it knows: what it does not send (the AI cut, the music) stays as it was.
+  const videoOptions = body.videoOptions ? { ...(post.videoOptions ?? {}), ...body.videoOptions } as NonNullable<typeof post.videoOptions> : undefined;
   const [after] = await db().update(schema.posts).set({
     ...body,
+    ...(videoOptions ? { videoOptions } : {}),
     frames: body.frames?.map((f) => ({ ...f, assetId: f.assetId ?? null })),
     status: needsRender ? "generating" : post.status,
     updatedAt: new Date(),
   }).where(eq(schema.posts.id, id)).returning();
-  // Package E: a text edit of an approved/scheduled post makes the approval «Устарел»: the queued publications are cancelled
+  // Package E: a change of an approved/scheduled post makes the approval «Устарел»: the queued publications are cancelled
   // and the post goes back to the decision (the worker also refuses to publish a changed post — request_hash).
-  if (["approved", "scheduled"].includes(post.status) && postFingerprint(after) !== postFingerprint(post)) {
+  // Frames/video options change what will be rendered even when today's fingerprint is the same: cancel in that case too,
+  // otherwise an «approved» post would sit in «generating» with a job that silently skips.
+  const wasLive = ["approved", "scheduled"].includes(post.status);
+  const changed = postFingerprint(after) !== postFingerprint(post);
+  if (wasLive && (changed || needsRender)) {
     await cancelQueued(id, "Пост изменён после одобрения");
-    await db().update(schema.posts).set({ status: "ready", updatedAt: new Date() }).where(and(eq(schema.posts.id, id), ne(schema.posts.status, "publishing")));
-    await ensurePostApproval(id);
+    await cancelPublishJobs(id);
+    if (!needsRender) {
+      await db().update(schema.posts).set({ status: "ready", updatedAt: new Date() }).where(and(eq(schema.posts.id, id), ne(schema.posts.status, "publishing")));
+      await ensurePostApproval(id);
+    } // with a render the post becomes «Готов» + a new approval when the render ends (runRender)
+  } else if (!needsRender && after.outputAssetIds.length) {
+    // A hand-edited draft with a finished render never reached the decision: «Готов» + the approval card. A card that is already open is refreshed.
+    if (post.status === "draft") await db().update(schema.posts).set({ status: "ready", updatedAt: new Date() }).where(and(eq(schema.posts.id, id), eq(schema.posts.status, "draft")));
+    if (["draft", "ready", "pending_approval"].includes(post.status)) await ensurePostApproval(id);
   }
   await logEvent(id, "edited", Object.keys(body).join(", "), s.name || "web");
   if (needsRender) await enqueue(Q.renderPost, { postId: id });
@@ -60,6 +83,8 @@ const Action = z.discriminatedUnion("action", [
     format: z.enum(["feed", "story"]).optional(),
   }),
   z.object({ action: z.literal("reject") }),
+  /** approved/scheduled → ready: the queued publications are cancelled, the planned time stays */
+  z.object({ action: z.literal("unschedule") }),
   z.object({ action: z.literal("lint_ack"), ruleCode: z.string().max(40), term: z.string().max(120), reason: z.string().max(500), evidenceUrl: z.string().max(500) }),
   z.object({ action: z.literal("regenerate"), instruction: z.string().max(2000).default("") }),
   z.object({ action: z.literal("render") }),
@@ -93,6 +118,13 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
       assertCan(s, "content.write", { type: "post", business: cur.business }, "Нет права отклонять публикации.");
       await rejectPost(id, actor);
       return json({ ok: true });
+    }
+    case "unschedule": {
+      const cur = await getPost(id);
+      assertBiz(s, cur.business);
+      assertCan(s, "content.write", { type: "post", business: cur.business }, "Нет права снимать публикации с расписания.");
+      await unschedulePost(id, actor);
+      return json({ ok: true, status: "ready" });
     }
     case "regenerate": {
       const cur = await getPost(id);
@@ -129,6 +161,7 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
         return json({ ok: true, deliveries: manual.length });
       }
       await db().update(schema.posts).set({ status: "published", publishedAt: new Date(), igPermalink: a.url || cur.igPermalink, error: null, updatedAt: new Date() }).where(eq(schema.posts.id, id));
+      await markIdeaDone(id);
       await logEvent(id, "published", "Опубликован вручную" + (a.url ? `: ${a.url}` : ""), actor);
       return json({ ok: true });
     }

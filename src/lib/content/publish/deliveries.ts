@@ -141,6 +141,39 @@ export async function resolveTargets(post: PostRow, channels: readonly string[],
   return [...out.values()];
 }
 
+/**
+ * Where a post goes when nobody picked channels: every network of this business with an active, usable connection
+ * (Instagram + Facebook when both are connected), otherwise Instagram (old key or a package). A network that cannot take this
+ * format through the API (a video story on Facebook) is left out instead of turning into a manual package nobody asked for.
+ */
+export async function defaultChannels(post: PostRow, format: DeliveryFormat = defaultFormat(post)): Promise<string[]> {
+  const out: string[] = [];
+  const media = await loadMedia(post, format);
+  for (const net of ["instagram", "facebook"] as const) {
+    const conn = await activeConnectionFor(post.business, net).catch(() => null);
+    if (!conn) continue;
+    if (net !== "instagram" && !adapterFor(net).supports(format, post.format, media.media)) continue;
+    out.push(net);
+  }
+  return out.length ? out : ["instagram"];
+}
+
+/** A published post closes its content idea (`content_ideas.post_id` or `posts.idea_id`). Never throws into the caller. */
+export async function markIdeaDone(postId: string): Promise<void> {
+  try {
+    await db().update(schema.contentIdeas).set({ status: "done", used: true, postId, updatedAt: new Date() })
+      .where(and(sql`${schema.contentIdeas.status} <> 'done'`, or(eq(schema.contentIdeas.postId, postId), sql`${schema.contentIdeas.id} = (select idea_id from posts where id = ${postId})`)));
+  } catch (e) { console.error("[publish] markIdeaDone", e instanceof Error ? e.message : "failed"); }
+}
+
+/** Best effort: cancel a delayed `publish-post` job that has not started (the worker also refuses a post that is not approved). */
+export async function cancelPublishJobs(postId: string): Promise<void> {
+  try {
+    const { Q } = await import("@/lib/queue");
+    await db().execute(sql`update pgboss.job set state = 'cancelled', completed_on = now() where name = ${Q.publishPost} and data->>'postId' = ${postId} and state in ('created', 'retry')`);
+  } catch { /* no pg-boss tables here (tests) or the job is gone: the status check of publishPost is the safety net */ }
+}
+
 // ------------------------------------------------------------------ plan (idempotent)
 
 export type EnsureResult = { created: Delivery[]; updated: Delivery[]; blocked: { target: PlannedTarget; reason: string }[] };
@@ -164,7 +197,8 @@ export async function ensureDeliveries(postId: string, opts: { channels: readonl
       if (!existing) {
         const prior = await tx.select({ n: sql<number>`count(*)::int` }).from(D).where(and(eq(D.postId, postId), eq(D.channel, t.channel), eq(D.format, t.format), t.connectionId ? eq(D.connectionId, t.connectionId) : isNull(D.connectionId)));
         const salt = (prior[0]?.n ?? 0) === 0 ? "0" : randomUUID();
-        const seed = t.network === "instagram" && !t.manual && post.igMediaIds.length ? post.igMediaIds : [];
+        // a resumed FEED publication of an old Instagram post; a story never inherits the ids of the feed post
+        const seed = t.network === "instagram" && !t.manual && t.format === "feed" && post.igMediaIds.length ? post.igMediaIds : [];
         const [row] = await tx.insert(D).values({
           postId, business: post.business, connectionId: t.connectionId, channel: t.channel, format: t.format, ...base,
           requestKey: keyFor(postId, targetKey(t.channel, t.connectionId, t.format), hash, salt), status: "queued", remoteIds: seed,
@@ -283,6 +317,12 @@ export async function publishingStopped(): Promise<boolean> {
   try { return (await (await import("@/lib/stop")).getStopState()).active; } catch { return true; }
 }
 
+/** Wait before the next safe retry: 2^attempts minutes, at most an hour; a rate limit waits at least 15 minutes. */
+export function retryDelayMs(attempts: number, code: string, _now: Date = new Date()): number {
+  const min = Math.min(2 ** Math.max(1, attempts), 60);
+  return (code === "rate_limited" ? Math.max(min, 15) : min) * 60_000;
+}
+
 /** Claim and run one queued, non-manual delivery. Never throws: the outcome says what happened. */
 export async function runDelivery(id: string, opts: { finalAttempt?: boolean; now?: Date } = {}): Promise<RunOutcome> {
   const now = opts.now ?? new Date();
@@ -357,7 +397,8 @@ export async function runDelivery(id: string, opts: { finalAttempt?: boolean; no
     if (!(await transition(id, ["preparing"], "media_ready", {}))) return { status: "skipped", message: "отменено" };
     let inSubmit = false;
     let submitClaimed = false;
-    const seed = Array.from(new Set([...(d.remoteIds ?? []), ...(network === "instagram" ? post.igMediaIds : [])]));
+    // Stories resume only from THIS delivery's own remote ids (post.igMediaIds holds the feed publication: it would skip the stories).
+    const seed = Array.from(new Set([...(d.remoteIds ?? []), ...(network === "instagram" && d.format === "feed" ? post.igMediaIds : [])]));
     const hooks: PublishHooks = {
       done: seed,
       async beforeSubmit() {
@@ -377,7 +418,7 @@ export async function runDelivery(id: string, opts: { finalAttempt?: boolean; no
         inSubmit = false;
         await withTx(async (tx) => {
           await tx.update(D).set({ remoteIds: sql`${D.remoteIds} || ${JSON.stringify([rid])}::jsonb` }).where(eq(D.id, id));
-          if (network === "instagram") await tx.update(schema.posts).set({ igMediaIds: sql`${schema.posts.igMediaIds} || ${JSON.stringify([rid])}::jsonb` }).where(eq(schema.posts.id, post.id));
+          if (network === "instagram" && !(d.format === "story" && post.format !== "story")) await tx.update(schema.posts).set({ igMediaIds: sql`${schema.posts.igMediaIds} || ${JSON.stringify([rid])}::jsonb` }).where(eq(schema.posts.id, post.id));
         });
       },
     };
@@ -394,8 +435,10 @@ export async function runDelivery(id: string, opts: { finalAttempt?: boolean; no
       if (c.tokenInvalid && d.connectionId) await markBroken(d.connectionId);
       if (c.kind === "unknown") return await fail(c.code, c.message, "unknown");
       if (c.kind === "retry_safe" && !opts.finalAttempt && d.attempts < MAX_ATTEMPTS) {
-        const row = await transition(id, IN_FLIGHT, "queued", { error: c.message.slice(0, 500), errorCode: c.code },
-          { type: "delivery_retry", message: `${deliveryLabel(d)}: временная ошибка, повторим (${c.message})` });
+        // Backoff: the sweep (every minute) must not burn all attempts in five minutes.
+        const wait = retryDelayMs(d.attempts, c.code, now);
+        const row = await transition(id, IN_FLIGHT, "queued", { error: c.message.slice(0, 500), errorCode: c.code, scheduledAt: new Date(now.getTime() + wait) },
+          { type: "delivery_retry", message: `${deliveryLabel(d)}: временная ошибка, повторим через ${Math.round(wait / 60_000)} мин (${c.message})` });
         return { status: row ? "retry" : "skipped", message: c.message, error: new Error(c.message) };
       }
       return await fail(c.kind === "retry_safe" ? "retries_exhausted" : c.code, c.message);
@@ -456,6 +499,7 @@ export async function settlePostStatus(postId: string): Promise<Post["status"] |
     // M1-6: «использовано» — the materials of this post get the publication time.
     await import("../../pool/usage").then((m) => m.markPostPublished(postId, patch.publishedAt ?? new Date())).catch(() => undefined);
     await journal(null, postId, "published", ds.map((d) => d.permalink).filter(Boolean).join(", ") || "опубликован");
+    await markIdeaDone(postId);
     if (post.telegramChatId) {
       const tg = await import("@/lib/telegram");
       const link = patch.igPermalink ?? post.igPermalink;
@@ -473,7 +517,7 @@ export async function publishPostDeliveries(postId: string, opts: { finalAttempt
   const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));
   if (!post) return { retryError: null, failures: [], outcomes: [] };
   const existing = await db().select({ id: D.id }).from(D).where(and(eq(D.postId, postId), sql`${D.status} <> 'cancelled'`)).limit(1);
-  if (!existing.length) await ensureDeliveries(postId, { channels: ["instagram"], at: post.scheduledAt ?? new Date() });
+  if (!existing.length) await ensureDeliveries(postId, { channels: await defaultChannels(post), at: post.scheduledAt ?? new Date() });
   const due = await db().select().from(D).where(and(eq(D.postId, postId), eq(D.status, "queued"), sql`${D.channel} not like 'manual%'`, or(isNull(D.scheduledAt), lte(D.scheduledAt, new Date(Date.now() + EARLY_MS))))).orderBy(asc(D.createdAt));
   const outcomes: RunOutcome[] = [];
   for (const d of due) outcomes.push(await runDelivery(d.id, { finalAttempt: opts.finalAttempt }));

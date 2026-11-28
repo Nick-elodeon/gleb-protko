@@ -39,6 +39,11 @@ export function bootProblems(e: NodeJS.ProcessEnv = process.env): BootProblem[] 
   } else if (derived && auth === derived) {
     out.push({ level: "warn", code: "auth_secret_weak", message: "AUTH_SECRET совпадает с хешем DATABASE_URL: ключ восстановим по строке подключения. Нужна ротация (ENCRYPTION_KEYS с k0 + отдельный HASH_KEY)." });
   }
+  // Instagram downloads the media from APP_URL-based links: localhost or plain http there means every publication fails.
+  const appUrl = e.APP_URL?.trim() ?? "";
+  if (/^http:\/\//i.test(appUrl) || /^https?:\/\/(localhost|127\.|0\.0\.0\.0|\[::1\])/i.test(appUrl)) {
+    out.push({ level: "warn", code: "app_url_local", message: `APP_URL (${appUrl}) — локальный адрес или http: Instagram не сможет скачать файлы для публикации. Задайте публичный адрес https://… в переменных сервиса.` });
+  }
   const keys = encryptionKeys(e);
   if (!keys.length) {
     out.push({ level: "warn", code: "encryption_keys_missing", message: "ENCRYPTION_KEYS не задан: токены и 2FA шифруются ключом от AUTH_SECRET. Запланируйте отдельный ключ (runbook M0-2)." });

@@ -18,7 +18,7 @@ import * as tgm from "./telegram";
 import { templateById } from "@/templates";
 import type { Brand, Business, Frame, Post, Lang, VideoOptions } from "./db/schema";
 import { ensurePostApproval, closePostApproval } from "./approvals/posts";
-import { ensureDeliveries, cancelQueued, publishPostDeliveries, settlePostStatus } from "./content/publish/deliveries";
+import { ensureDeliveries, cancelQueued, publishPostDeliveries, settlePostStatus, defaultChannels, cancelPublishJobs } from "./content/publish/deliveries";
 import { scheduleProblem } from "./content/publish/limits";
 import type { DeliveryFormat } from "./content/publish/types";
 import { postFingerprint } from "./approvals/registry";
@@ -266,7 +266,8 @@ export async function nextSlot(format: Post["format"], from = new Date(), busine
   const slots = brand.postingSlots.filter((s) => s.format === format || (format === "carousel" && s.format === "post"));
   const pool = slots.length ? slots : brand.postingSlots;
   const taken = await db().select({ at: schema.posts.scheduledAt }).from(schema.posts)
-    .where(and(inArray(schema.posts.status, ["scheduled", "approved"]), gte(schema.posts.scheduledAt, from), eq(schema.posts.business, business)));
+    // a planned time of a draft/ready/pending post is a held slot too (the owner chose it; approving «в слот» must not stack on it)
+    .where(and(inArray(schema.posts.status, ["scheduled", "approved", "draft", "ready", "pending_approval"]), gte(schema.posts.scheduledAt, from), eq(schema.posts.business, business)));
   const takenSet = new Set(taken.map((t) => t.at?.toISOString()));
   // Правила Глеба («не в субботу», тихие часы) действуют и на «Да» → «в слот»: запрещённое время пропускаем.
   const rules = await (await import("@/lib/ai/loop/lessons")).constraintsFor(business, "content.slot").catch(() => []);
@@ -315,10 +316,11 @@ export type ApproveOptions = {
 
 export async function approvePost(postId: string, when: "now" | "slot" | Date, actor = "owner", opts: ApproveOptions = {}) {
   const post = await getPost(postId);
-  if (!["ready", "pending_approval", "failed", "approved", "scheduled"].includes(post.status)) {
-    throw new Error(`Нельзя одобрить пост в статусе «${STATUS_LABEL[post.status]}»`);
-  }
-  if (!post.outputAssetIds.length) throw new Error("Пост ещё не отрендерен");
+  // draft/rejected with a finished render may be approved directly (the owner changed his mind, or edited a draft by hand)
+  const okStatus = ["ready", "pending_approval", "failed", "approved", "scheduled"].includes(post.status)
+    || (["draft", "rejected"].includes(post.status) && post.outputAssetIds.length > 0);
+  if (!okStatus) throw new UserError(`Нельзя одобрить пост в статусе «${STATUS_LABEL[post.status]}»`, 409);
+  if (!post.outputAssetIds.length) throw new UserError("Пост ещё не отрендерен", 409);
   // M1-11: the publication gate of pool materials (people without the shoot's «люди согласны», unchecked people, minors, unconfirmed rights).
   await assertPostMaterialsAllowed(postId);
   // Wave 5 (B): a carousel with unresolved stop-checks never goes out, whichever path approves it (card, Telegram, post page, API).
@@ -329,14 +331,16 @@ export async function approvePost(postId: string, when: "now" | "slot" | Date, a
   }
   // M1-9: a text that fails the marketing linter (a promise of cure, a block word; for Polar an unconfirmed warning) never goes out.
   await (await import("./marketing/creative/post-lint")).assertPostLint(post);
-  const at = when === "now" ? new Date() : when === "slot" ? await nextSlot(post.format, new Date(), post.business) : when;
+  // «в слот» keeps the time the owner planned for this post when it is still ahead; only without one the next free slot is taken
+  const planned = post.scheduledAt && post.scheduledAt.getTime() > Date.now() + 60_000 ? post.scheduledAt : null;
+  const at = when === "now" ? new Date() : when === "slot" ? planned ?? await nextSlot(post.format, new Date(), post.business) : when;
   const problem = scheduleProblem(at);
-  if (problem) throw new Error(problem);
+  if (problem) throw new UserError(problem, 400);
   const future = at.getTime() > Date.now() + 60_000;
-  const channels = opts.channels?.length ? opts.channels : ["instagram"];
+  const channels = opts.channels?.length ? opts.channels : await defaultChannels(post, opts.format);
   // Deliveries first (idempotent, under a lock on the post): if every target is blocked (already published, unknown outcome) we stop here.
   const plan = await ensureDeliveries(postId, { channels, format: opts.format, at, approvalId: opts.approvalId ?? null });
-  if (!plan.created.length && !plan.updated.length) throw new Error(plan.blocked[0]?.reason ?? "Нечего публиковать: каналы не выбраны.");
+  if (!plan.created.length && !plan.updated.length) throw new UserError(plan.blocked[0]?.reason ?? "Нечего публиковать: каналы не выбраны.", 409);
   await update(postId, { status: future ? "scheduled" : "approved", scheduledAt: at, error: null, ...(opts.userId ? { approvedBy: opts.userId } : {}) });
   await withTx((tx) => emit(tx, "post.approved", {
     data: { postId, version: post.currentVersion, channels, format: opts.format ?? (post.format === "story" ? "story" : "feed"), when: at.toISOString() },
@@ -352,10 +356,36 @@ export async function approvePost(postId: string, when: "now" | "slot" | Date, a
 }
 
 export async function rejectPost(postId: string, actor = "owner") {
-  await update(postId, { status: "rejected" });
+  // Atomic: a post that is going out right now (or is out) cannot be «rejected» — that would only hide a live publication.
+  const [row] = await db().update(schema.posts).set({ status: "rejected", updatedAt: new Date() })
+    .where(and(eq(schema.posts.id, postId), sql`${schema.posts.status} not in ('publishing', 'published')`)).returning({ id: schema.posts.id });
+  if (!row) {
+    const cur = await getPost(postId);
+    throw new UserError(cur.status === "published" ? "Пост уже опубликован — отклонить его нельзя." : "Пост сейчас публикуется — отклонить его нельзя. Дождитесь результата.", 409);
+  }
   await cancelQueued(postId, "Пост отклонён");
+  await cancelPublishJobs(postId);
   await logEvent(postId, "rejected", "", actor);
   await closePostApproval(postId, "rejected", { name: actor, via: /telegram|tg/i.test(actor) ? "telegram" : "web" });
+}
+
+/**
+ * «Снять с расписания»: an approved/scheduled post goes back to «Готов» with its planned time kept; the queued publications and the
+ * delayed job are cancelled and the post asks for a decision again. Not possible once the publication has started.
+ */
+export async function unschedulePost(postId: string, actor = "owner") {
+  const [row] = await db().update(schema.posts).set({ status: "ready", error: null, updatedAt: new Date() })
+    .where(and(eq(schema.posts.id, postId), inArray(schema.posts.status, ["approved", "scheduled"]))).returning({ id: schema.posts.id });
+  if (!row) {
+    const cur = await getPost(postId);
+    if (cur.status === "published") throw new UserError("Пост уже опубликован — снять его с расписания нельзя.", 409);
+    if (cur.status === "publishing") throw new UserError("Пост сейчас публикуется — снять его с расписания нельзя. Дождитесь результата.", 409);
+    throw new UserError(`Пост не в расписании (статус «${STATUS_LABEL[cur.status]}»).`, 409);
+  }
+  await cancelQueued(postId, "Снят с расписания");
+  await cancelPublishJobs(postId);
+  await logEvent(postId, "unscheduled", "Снят с расписания", actor);
+  await ensurePostApproval(postId); // the decision is open again (the old one was closed by the approval)
 }
 
 // ------------------------------------------------------------------ publish

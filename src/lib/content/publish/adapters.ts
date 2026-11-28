@@ -13,6 +13,25 @@ const overrides = new Map<Network, PublishAdapter>();
 /** Tests: replace an adapter (null = back to the real one). */
 export function setAdapterOverride(n: Network, a: PublishAdapter | null) { if (a) overrides.set(n, a); else overrides.delete(n); }
 
+let preflightOn: boolean | null = null;
+/** Tests: force the media preflight on/off (null = default: on, except under NODE_ENV=test). */
+export function setMediaPreflight(on: boolean | null) { preflightOn = on; }
+export const MEDIA_UNREACHABLE = "Instagram не сможет скачать файл: адрес недоступен";
+/**
+ * Instagram downloads the file itself from our public URL. If that URL does not answer from outside (localhost, http behind a
+ * proxy, a closed bucket), the container fails minutes later with a cryptic code: check it first (Range 0-0, 5 s).
+ * Throws a `fatal` failure BEFORE any container exists, so nothing is retried and nothing is half-created.
+ */
+export async function preflightMedia(url: string): Promise<void> {
+  if (!(preflightOn ?? process.env.NODE_ENV !== "test")) return;
+  try {
+    const res = await fetch(url, { method: "GET", headers: { Range: "bytes=0-0" }, signal: AbortSignal.timeout(5_000), redirect: "follow" });
+    await res.body?.cancel().catch(() => undefined);
+    if (res.status === 200 || res.status === 206) return;
+  } catch { /* unreachable: same outcome */ }
+  throw new PublishFailure(MEDIA_UNREACHABLE, "fatal", "media_unreachable");
+}
+
 const kindOf = (m: MediaItem) => (m.kind === "video" ? "video" : "image") as "video" | "image";
 const igConn = (a: Auth): ig.IgConn => ({ igUserId: a.externalId, token: a.token, mode: a.mode === "instagram" ? "instagram" : "facebook" });
 
@@ -26,6 +45,8 @@ const instagram: PublishAdapter = {
     const conn = igConn(auth);
     const caption = captionFor("instagram", spec.caption, spec.hashtags, spec.format);
     const remote = [...hooks.done];
+    const next = spec.format === "story" ? spec.media[remote.length] : remote.length === 0 ? spec.media[0] : undefined;
+    if (next) await preflightMedia(next.url);
     const unit = async (create: () => Promise<string>, timeoutMs?: number) => {
       const c = await create();
       await ig.waitForContainer(conn, c, timeoutMs ? { timeoutMs } : {});

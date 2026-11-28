@@ -174,7 +174,9 @@ describe("content pipeline", () => {
     await posts.approvePost(p.id, "now");
     igMode = "transient";
     await expect(posts.publishPost(p.id)).rejects.toThrow(/temporarily/);
-    expect((await posts.getPost(p.id)).status).toBe("approved");
+    // the retry waits (backoff): the post is «scheduled» until the new time, which the test brings forward
+    expect((await posts.getPost(p.id)).status).toBe("scheduled");
+    await dbm.db().update(dbm.schema.publicationDeliveries).set({ scheduledAt: new Date(Date.now() - 1000) }).where(eq(dbm.schema.publicationDeliveries.postId, p.id));
     igMode = "fatal";
     tgCalls.length = 0;
     await posts.publishPost(p.id);

@@ -77,6 +77,8 @@ export const Q = {
   unsubGray: "unsub-gray",
   // Почта напрямую (Gmail / Google Workspace по IMAP): каждые 2 минуты новые письма INBOX каждого подключённого ящика → «Переписка». Ничего не отправляет.
   mailPoll: "mail-poll",
+  // Content machine: planned ideas of the next 72 h without a post → written posts (content/d/idea-drafts.ts). Idempotent (claims).
+  contentIdeaDrafts: "content-idea-drafts",
 } as const;
 
 /** M6 queues (critic P1-2 / M0-8): no automatic retry, short expiry. */

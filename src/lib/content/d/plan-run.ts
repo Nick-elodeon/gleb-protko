@@ -1,6 +1,7 @@
 /**
  * Execution of the `content.plan` decision (registered in `content/kinds.ts`, lazily imported there).
- * Approve: the run's proposals become the plan — drafts on their days (`createDrafts`) or just `planned`.
+ * Approve: the run's proposals become the plan — with the AI ready, posts of the next 72 h are written at once and the rest by the
+ * job `content-idea-drafts` (idea-drafts.ts); without the AI, empty drafts on their days (`createDrafts`) or just `planned`.
  * Reject: handled by the consumer in `rules.ts` (`dropPlanIdeas`), proposals go to «убранные» and can be restored.
  */
 import { and, eq, inArray } from "drizzle-orm";
@@ -8,7 +9,11 @@ import { db, schema } from "@/lib/db";
 import type { Approval, Business } from "@/lib/db/schema";
 import type { RunContext } from "@/lib/approvals/registry";
 import { mutate, userActor, withTx } from "@/lib/mutate";
+import { aiReady } from "@/lib/ai";
 import { draftFromIdea } from "./ideas";
+
+/** Ideas within this horizon are written as posts right away (the plan «Да» and the job `content-idea-drafts`). */
+export const DRAFT_AHEAD_MS = 72 * 3_600_000;
 
 export async function runPlanApproval(a: Approval, ctx: RunContext): Promise<void> {
   const pl = (a.editedPayload ?? a.payload) as { runId?: string; ideaIds?: string[]; createDrafts?: boolean };
@@ -20,12 +25,20 @@ export async function runPlanApproval(a: Approval, ctx: RunContext): Promise<voi
 /** The run's proposals become the plan (+ drafts on their days). Shared by the «Да» on the card and the level-4 executor. */
 async function acceptPlanIdeas(runId: string, ids: string[], createDrafts: boolean, by: string | null, approvalId: string | null): Promise<number> {
   const rows = ids.length ? await db().select().from(schema.contentIdeas).where(and(inArray(schema.contentIdeas.id, ids), eq(schema.contentIdeas.planRunId, runId), eq(schema.contentIdeas.status, "new"))) : [];
+  const ai = createDrafts && rows.length ? await aiReady().catch(() => false) : false;
+  const soon = Date.now() + DRAFT_AHEAD_MS;
   for (const idea of rows) {
     await withTx(async (tx) => {
       await tx.update(schema.contentIdeas).set({ status: "planned", used: false, updatedAt: new Date() }).where(eq(schema.contentIdeas.id, idea.id));
       await mutate(tx, { entityType: "content_idea", entityId: idea.id, actor: by ? userActor(by) : { kind: "system" }, changes: { status: ["new", "planned"] } });
     });
-    if (createDrafts && idea.business) await draftFromIdea({ ...idea, status: "planned" }, by);
+    if (!createDrafts || !idea.business) continue;
+    // With the AI ready: the next 72 h become written posts now, later days wait for the job `content-idea-drafts`
+    // (so a post is written close to its day, with fresh materials). Without the AI: empty drafts on their days, as before.
+    if (!ai) await draftFromIdea({ ...idea, status: "planned" }, by);
+    else if (!idea.plannedAt || idea.plannedAt.getTime() <= soon) {
+      await draftFromIdea({ ...idea, status: "planned" }, by, { autoGenerate: true }).catch((e) => console.error("[plan] draft", (e as Error).message));
+    }
   }
   await db().update(schema.planRuns).set({ status: "accepted", approvalId, finishedAt: new Date() }).where(eq(schema.planRuns.id, runId));
   return rows.length;

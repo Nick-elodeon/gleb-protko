@@ -13,7 +13,7 @@ import { parseRigaLocal, ymd } from "@/lib/time";
 import { createPost, getBrand, logEvent } from "@/lib/posts";
 import { createIdea as createLabIdea } from "@/lib/lab/experiments";
 import { assertContent, assertScope, inScope } from "./access";
-import { ideaBrief, isYmd, PILLARS, type PillarKey, type Fmt } from "./pure";
+import { richIdeaBrief, isYmd, PILLARS, type PillarKey, type Fmt } from "./pure";
 
 type Idea = typeof schema.contentIdeas.$inferSelect;
 type S = AuthSession;
@@ -126,32 +126,78 @@ export async function deleteIdea(s: S, id: string): Promise<void> {
   });
 }
 
-/** Core of «idea → draft post» (also used when a plan is accepted): a manual draft on the idea's day, linked both ways. */
-export async function draftFromIdea(idea: Idea, userId: string | null, o: { autoGenerate?: boolean; language?: "lv" | "ru" | "en" } = {}) {
+type Lang = "lv" | "ru" | "en";
+
+/**
+ * Photos / videos of the idea's pool materials (`details.materials.pool_ids`), checked again at draft time: the material is
+ * still live, not on hold, not sensitive, no possible minors. Carousel and post take photos; a reel takes its videos first.
+ */
+export async function ideaAssets(idea: Pick<Idea, "details" | "format" | "business">): Promise<string[]> {
+  const ids = ((idea.details as { materials?: { pool_ids?: unknown } }).materials?.pool_ids ?? []) as unknown[];
+  const mids = ids.filter((x): x is string => typeof x === "string" && UUID.test(x)).slice(0, 10);
+  if (!mids.length) return [];
+  const M = schema.materialItems;
+  const rows = await db().select({ id: M.id, assetId: M.assetId, kind: M.kind, business: M.business }).from(M)
+    .where(and(inArray(M.id, mids), isNull(M.deletedAt), inArray(M.state, ["inbox", "ready"]), eq(M.sensitive, false), eq(M.minorsPossible, false), eq(M.ingestState, "done")));
+  const ordered = mids.map((id) => rows.find((r) => r.id === id)).filter((r): r is (typeof rows)[number] => !!r && !!r.assetId && (!r.business || r.business === idea.business));
+  const photos = ordered.filter((r) => r.kind === "photo").map((r) => r.assetId!);
+  const videos = ordered.filter((r) => r.kind === "video").map((r) => r.assetId!);
+  const list = idea.format === "reel" ? [...videos, ...photos] : photos;
+  return [...new Set(list)].slice(0, idea.format === "carousel" ? 10 : idea.format === "reel" ? 4 : 5);
+}
+
+const langOf = (idea: Idea, o?: Lang): Lang | undefined => {
+  if (o) return o;
+  const l = (idea.details as { language?: unknown }).language;
+  return l === "ru" || l === "lv" ? l : undefined;
+};
+
+/**
+ * Core of «idea → post» (also used when a plan is accepted and by the job `content-idea-drafts`): a post on the idea's day and time,
+ * linked both ways, with the idea's rich brief (angle, hook, scenario/slides/frames, caption draft, CTA, language) and its pool
+ * materials. `autoGenerate` (only when the AI is ready): the text is written at once — a carousel through the carousel pipeline
+ * (composer → slides → checks), other formats through the post writer. Without it: an empty draft for a person.
+ */
+export async function draftFromIdea(idea: Idea, userId: string | null, o: { autoGenerate?: boolean; language?: Lang } = {}) {
   if (!idea.business) throw new UserError("Сначала выберите бизнес для идеи.", 409);
   if (idea.postId) {
     const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, idea.postId));
     if (post) return { post, created: false as const };
   }
-  const brief = ideaBrief({ title: idea.title, hook: idea.hook, cta: idea.cta, details: idea.details });
-  const post = await createPost({
-    format: idea.format, business: idea.business, brief, userId, language: o.language, autoGenerate: o.autoGenerate === true, scheduledAt: idea.plannedAt ?? null,
-  });
-  await db().update(schema.posts).set({ ideaId: idea.id, origin: idea.source === "trend" ? "trend" : idea.source === "occasion" ? "occasion" : "plan", pillar: idea.pillar }).where(eq(schema.posts.id, post.id));
-  await logEvent(post.id, "from_idea", `Из плана: ${clip(idea.title, 120)}`, userId ?? "system");
+  const brief = richIdeaBrief({ title: idea.title, hook: idea.hook, cta: idea.cta, format: idea.format as Fmt, details: idea.details });
+  const assetIds = await ideaAssets(idea);
+  const language = langOf(idea, o.language);
+  const generate = o.autoGenerate === true;
+  const origin = idea.source === "trend" ? "trend" : idea.source === "occasion" ? "occasion" : "plan";
+  let post: Awaited<ReturnType<typeof createPost>>;
+  if (idea.format === "carousel") {
+    const { createCarouselPost } = await import("@/lib/content/carousel/pipeline");
+    post = await createCarouselPost({ business: idea.business, request: brief, language, assetIds, ideaId: idea.id, origin, userId, scheduledAt: idea.plannedAt ?? null });
+  } else {
+    post = await createPost({ format: idea.format, business: idea.business, brief, userId, language, assetIds, autoGenerate: generate, scheduledAt: idea.plannedAt ?? null });
+  }
+  await db().update(schema.posts).set({ ideaId: idea.id, origin, pillar: idea.pillar }).where(eq(schema.posts.id, post.id));
+  await logEvent(post.id, "from_idea", `Из плана: ${clip(idea.title, 120)}${assetIds.length ? ` · материалов: ${assetIds.length}` : ""}`, userId ?? "system");
   await withTx(async (tx) => {
     await tx.update(schema.contentIdeas).set({ postId: post.id, status: "in_work", used: true, updatedAt: new Date() }).where(eq(schema.contentIdeas.id, idea.id));
     await mutate(tx, { entityType: "content_idea", entityId: idea.id, actor: userActor(userId), changes: { status: [idea.status, "in_work"], postId: [null, post.id] } });
   });
-  return { post: { ...post, ideaId: idea.id }, created: true as const };
+  if (generate && idea.format === "carousel") {
+    const { queueGenerate } = await import("@/lib/content/carousel/pipeline");
+    await queueGenerate(post.id, { actorId: userId });
+  }
+  return { post: { ...post, ideaId: idea.id }, created: true as const, generated: generate };
 }
 
-/** Idea → draft post (manual draft, the studio fills it in; `autoGenerate` only when the person asks and AI is on). */
-export async function ideaToDraft(s: S, id: string, o: { autoGenerate?: boolean; language?: "lv" | "ru" | "en" } = {}) {
+/** Idea → post. With the AI ready the post is written at once (the person can still edit it); `autoGenerate: false` — an empty draft. */
+export async function ideaToDraft(s: S, id: string, o: { autoGenerate?: boolean; language?: Lang } = {}) {
   const idea = await getIdea(s, id);
   if (!idea.business) throw new UserError("Сначала выберите бизнес для идеи.", 409);
   assertContent(s, "content.write", idea.business);
-  return draftFromIdea(idea, s.userId, o);
+  const { aiReady } = await import("@/lib/ai");
+  const autoGenerate = o.autoGenerate ?? (await aiReady().catch(() => false));
+  const r = await draftFromIdea(idea, s.userId, { ...o, autoGenerate });
+  return { ...r, postId: r.post.id };
 }
 
 /** Idea → Lab idea (a card with a title; the Lab turns it into a hypothesis). One lab card per idea. */
@@ -190,15 +236,30 @@ export async function replaceIdea(s: S, id: string, request = ""): Promise<Repla
   if (!cur.business) throw new UserError("Сначала выберите бизнес для идеи.", 409);
   assertContent(s, "content.write", cur.business);
   if (cur.status === "in_work" || cur.status === "done") throw new UserError("По идее уже идёт работа: заменить её нельзя. Создайте новую идею.", 409);
+  const history = ((cur.details as { replaced?: unknown[] }).replaced ?? []).slice(-4);
+  const prev = { title: cur.title, hook: cur.hook, cta: cur.cta, at: new Date().toISOString() };
+  // A generated idea keeps the runners-up of its slot: the next one is taken without a model call (a person's wish goes to the model).
+  const alts = ((cur.details as { alternatives?: unknown[] }).alternatives ?? []).filter((a): a is Record<string, unknown> => !!a && typeof a === "object" && typeof (a as { title?: unknown }).title === "string");
+  if (alts.length && !request.trim()) {
+    const [next, ...rest] = alts;
+    const { title, hook, cta, why, ...more } = next as { title: string; hook?: string; cta?: string; why?: string } & Record<string, unknown>;
+    const { loadRubrics } = await import("./plan-data");
+    const rub = (await loadRubrics(cur.business)).find((r) => r.key === more.rubric);
+    const idea = await updateIdea(s, id, {
+      title, hook: hook ?? "", cta: cta ?? "", ...(rub ? { pillar: rub.pillar } : {}),
+      details: { ...more, why: why ?? "", placeholder: false, mode: "ai", alternatives: rest, replaced: [...history, prev] },
+    });
+    return { idea, mode: "ai", note: "Взята запасная идея этого слота — без нового запроса к ИИ." };
+  }
   const { runAgent } = await import("@/lib/ai");
   const { contentIdeaWriter, ReplaceOutput } = await import("./agents");
   void contentIdeaWriter;
   const r = await runAgent("content_idea_writer", { type: "content_idea", id }, { ideaId: id, request: request.slice(0, 400) }, userActor(s.userId), { business: cur.business, idempotencyKey: `replace:${id}:${Date.now()}` });
-  const history = ((cur.details as { replaced?: unknown[] }).replaced ?? []).slice(-4);
-  const prev = { title: cur.title, hook: cur.hook, cta: cur.cta, at: new Date().toISOString() };
+  // The generated plan of the old idea (scenario, caption draft, materials) does not describe the new one.
+  const stale = { angle: null, format_plan: null, caption_draft: null, hook_type: null, evidence_refs: [], materials: null, self_scores: null, alternatives: [] };
   if (r.mode === "ai" && r.output) {
     const o = ReplaceOutput.parse(r.output);
-    const idea = await updateIdea(s, id, { title: o.title, hook: o.hook, cta: o.cta, details: { why: o.why, placeholder: false, mode: "ai", replaced: [...history, prev] } });
+    const idea = await updateIdea(s, id, { title: o.title, hook: o.hook, cta: o.cta, details: { ...stale, why: o.why, placeholder: false, mode: "ai", replaced: [...history, prev] } });
     return { idea, mode: "ai" };
   }
   const { loadRubrics } = await import("./plan-data");
@@ -209,7 +270,7 @@ export async function replaceIdea(s: S, id: string, request = ""): Promise<Repla
   const wish = request.trim();
   const seed = rub?.topics.find((t) => !used.has(t.toLowerCase().trim()));
   if (!wish && !seed) throw new UserError("ИИ сейчас недоступен, а заготовки рубрики закончились. Напишите идею своими словами.", 409);
-  const idea = await updateIdea(s, id, { title: wish || seed!, hook: wish ? cur.hook : "", details: { placeholder: !wish, mode: "manual", replaced: [...history, prev] } });
+  const idea = await updateIdea(s, id, { title: wish || seed!, hook: wish ? cur.hook : "", details: { ...stale, placeholder: !wish, mode: "manual", replaced: [...history, prev] } });
   return { idea, mode: "manual", note: r.reasonText };
 }
 

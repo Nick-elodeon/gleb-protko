@@ -111,6 +111,8 @@ export type IdeaDraft = {
   date: string; time: string; format: Fmt; rubric: string; pillar: PillarKey;
   title: string; hook: string; cta: string; why: string;
   source: "plan" | "occasion"; /** a rotation placeholder to complete by hand */ placeholder: boolean;
+  /** Generated idea (angle, format plan, caption draft, materials, scores, alternatives…) stored in `content_ideas.details`. */
+  details?: Record<string, unknown>;
 };
 
 export type RotationInput = {
@@ -222,7 +224,30 @@ export function resolveSlots(raw: { slot: number; rubric: string; title: string;
   return { ideas: ideas.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)), issues };
 }
 
-export type PlanFacts = { from: string; days: number; rubrics: Rubric[]; slots: Slot[]; forbiddenClaims?: string; allowedText?: string; expectedCount: number };
+export type PlanFacts = { from: string; days: number; rubrics: Rubric[]; slots: Slot[]; forbiddenClaims?: string; allowedText?: string; expectedCount: number; business?: Biz };
+
+/**
+ * Polar (owner's rule): no health or body promises at all — not only «лечит», also immunity, weight loss, detox, «восстановление
+ * организма», blood pressure, illness. HomeStory: no «любое пятно», no «вечная чистота».
+ */
+const POLAR_HEALTH = /(?:иммунитет|похуд|сжига\p{L}*\s+(?:жир|калори)|детокс|восстановлени\p{L}*\s+организм|(?:артериальн|кровян)\p{L}*\s+давлени|давлени\p{L}*\s+(?:крови|норм|сниж|повыш)|болезн|заболеван|лечени|лечебн|оздоров|imunitāt|notievē|tievēšan|detoks|asinsspiedien|slimīb|ārstēšan|ārstniecisk|immunity|weight\s*loss|detox)/iu;
+const HOMESTORY_PROMISE = /(?:любо\p{L}*\s+пятн|вс[её]\s+пятна|вечн\p{L}*\s+чистот|навсегда\s+чист|гарантир\p{L}*\s+выведени|jebkur\p{L}*\s+traip|mūžīg\p{L}*\s+tīrīb)/iu;
+
+/** Claims, money and numbers of ONE text (title + hook + cta + caption…). The same checks as `validatePlan`, per text. */
+export function textIssues(text: string, f: { allowedText?: string; forbiddenClaims?: string; business?: Biz; allowed?: Set<string>; forbidden?: string[] }): string[] {
+  const out: string[] = [];
+  const allowed = f.allowed ?? new Set(numbersOf(f.allowedText ?? ""));
+  const forbidden = f.forbidden ?? (f.forbiddenClaims ?? "").split(/[\n;]+/).map((s) => s.trim().toLowerCase()).filter((s) => s.length >= 4);
+  if (MEDICAL.test(text)) out.push("медицинское обещание");
+  if (f.business === "polar" && POLAR_HEALTH.test(text)) out.push("обещание про здоровье (Polar)");
+  if (f.business === "homestory" && HOMESTORY_PROMISE.test(text)) out.push("обещание «любое пятно / вечная чистота»");
+  for (const c of forbidden) if (text.toLowerCase().includes(c)) { out.push(`запрещено брендом «${c.slice(0, 40)}»`); break; }
+  const money = text.match(PRICE) ?? [];
+  for (const m of money) if (!allowed.has(numbersOf(m)[0] ?? m)) { out.push(`цена ${m.trim()} не из фактов`); break; }
+  // Small numbers («3 совета», «8 марта») and years are fine; anything bigger must come from the facts.
+  for (const num of numbersOf(text)) if (!allowed.has(num) && Number(num) > 31 && !(Number(num) >= 2024 && Number(num) <= 2040)) { out.push(`число ${num} не из фактов`); break; }
+  return out;
+}
 
 /**
  * Checks of an AI plan (numbers come from facts, not from the model): count, dates inside the window, known rubrics and
@@ -245,14 +270,247 @@ export function validatePlan(ideas: PlanIdeaOut[], f: PlanFacts): string[] {
     if (seen.has(dup)) issues.push(`Идея ${n}: повтор названия`);
     seen.add(dup);
     const text = `${it.title} ${it.hook} ${it.cta}`;
-    if (MEDICAL.test(text)) issues.push(`Идея ${n}: медицинское обещание`);
-    for (const c of forbidden) if (text.toLowerCase().includes(c)) { issues.push(`Идея ${n}: запрещено брендом «${c.slice(0, 40)}»`); break; }
-    const money = text.match(PRICE) ?? [];
-    for (const m of money) if (!allowed.has(numbersOf(m)[0] ?? m)) { issues.push(`Идея ${n}: цена ${m.trim()} не из фактов`); break; }
-    // Small numbers («3 совета», «8 марта») and years are fine; anything bigger must come from the facts.
-    for (const num of numbersOf(text)) if (!allowed.has(num) && Number(num) > 31 && !(Number(num) >= 2024 && Number(num) <= 2040)) { issues.push(`Идея ${n}: число ${num} не из фактов`); break; }
+    const t = textIssues(text, { allowed, forbidden, business: f.business });
+    if (t.length) issues.push(`Идея ${n}: ${t[0]}`);
   });
   return issues;
+}
+
+// ------------------------------------------------------------------ idea generator: candidates, dedup, scoring, selection
+
+export const HOOK_TYPES = ["mistake", "contrast", "pov", "question", "myth", "before_after", "process", "number_fact", "local"] as const;
+export type HookType = (typeof HOOK_TYPES)[number];
+export const CTA_TYPES = ["save", "dm_keyword", "book", "ask_measure", "share"] as const;
+export type CtaType = (typeof CTA_TYPES)[number];
+export const EFFORTS = ["low", "medium", "high"] as const;
+
+export type FormatPlan = {
+  reel?: { sec: number; shot: string; onscreen: string; voice: string }[];
+  slides?: { n: number; role: string; headline: string; body: string }[];
+  story?: { frame: number; text: string; sticker: string }[];
+};
+export type SelfScores = { hook: number; specificity: number; proof: number; local: number; novelty: number };
+/** One candidate of `content_idea_generator` (3 per slot). */
+export type IdeaCandidate = {
+  slot: number; rubric: string; language: "ru" | "lv"; title: string; angle: string; hook_type: HookType; hook: string;
+  format_plan: FormatPlan; caption_draft: string; cta: { type: CtaType; text: string }; why_it_works: string; evidence_refs: string[];
+  effort: (typeof EFFORTS)[number]; materials: { pool_ids: string[]; shots_needed: string[] }; self_scores: SelfScores; compliance_notes: string;
+};
+
+/** Lower case letters and digits only (any script), single spaces. */
+const simNorm = (s: string) => s.toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\s+/g, " ").trim();
+/** Character trigrams of a text (with word borders). */
+export function trigrams(s: string): Set<string> {
+  const t = ` ${simNorm(s)} `;
+  const out = new Set<string>();
+  for (let i = 0; i + 3 <= t.length; i++) out.add(t.slice(i, i + 3));
+  return out;
+}
+export function jaccard(a: Set<string>, b: Set<string>): number {
+  if (!a.size || !b.size) return 0;
+  let inter = 0;
+  for (const x of a) if (b.has(x)) inter++;
+  return inter / (a.size + b.size - inter);
+}
+/** Same topic and hook (title + hook), even rephrased: Jaccard of trigrams ≥ this → a duplicate. */
+export const DUP_THRESHOLD = 0.45;
+export const similarity = (a: string, b: string) => jaccard(trigrams(a), trigrams(b));
+const maxSim = (grams: Set<string>, pool: Set<string>[]) => pool.reduce((m, g) => Math.max(m, jaccard(grams, g)), 0);
+
+/** Every text of a candidate that a reader will see (checked for claims and numbers). */
+export function candidateText(c: Pick<IdeaCandidate, "title" | "angle" | "hook" | "caption_draft" | "cta" | "format_plan">): string {
+  const fp = c.format_plan ?? {};
+  return [
+    c.title, c.angle, c.hook, c.caption_draft, c.cta?.text,
+    ...(fp.reel ?? []).flatMap((r) => [r.shot, r.onscreen, r.voice]),
+    ...(fp.slides ?? []).flatMap((r) => [r.headline, r.body]),
+    ...(fp.story ?? []).flatMap((r) => [r.text, r.sticker]),
+  ].filter(Boolean).join(" \n ");
+}
+
+export type SelectContext = {
+  business: Biz;
+  slots: Slot[];
+  rubrics: Rubric[];
+  /** Rubric key → ideas in the recent weeks. */
+  history?: Record<string, number>;
+  /** Titles + hooks of the past (ideas, briefs, first caption lines) and of ideas chosen in earlier weeks. */
+  past: string[];
+  /** Every `ref` of the facts (p1, o2, k3, m4, s1, c2, shot ids…): `evidence_refs` must be among them. */
+  refs: Set<string>;
+  /** Pool refs (m1…) → material kind. */
+  pool: Map<string, { kind: string }>;
+  /** Shot ids the business may ask for. */
+  shots?: Set<string>;
+  /** Format → prior 0..1 from performance (missing = no data → 0.5). */
+  formatPrior?: Partial<Record<Fmt, number>>;
+  /** Performance refs of the top posts (citing them raises the prior). */
+  topRefs?: Set<string>;
+  calendar?: { ref: string; from: string; to: string }[];
+  allowedText?: string;
+  forbiddenClaims?: string;
+  /** Target share of Russian posts (0..1). */
+  ruShare?: number;
+};
+
+const LIMITS = { title: 120, angle: 200, hook: 150, caption: 900, cta: 80, why: 240, notes: 160 } as const;
+const clipTo = (s: unknown, n: number) => String(s ?? "").replace(/[ \t]+/g, " ").trim().slice(0, n);
+
+/** Trim a raw candidate to the schema limits (the zod schema is a little more lenient so one long caption does not lose the week). */
+export function clipCandidate(c: IdeaCandidate): IdeaCandidate {
+  return {
+    ...c, title: clipTo(c.title, LIMITS.title), angle: clipTo(c.angle, LIMITS.angle), hook: clipTo(c.hook, LIMITS.hook), caption_draft: String(c.caption_draft ?? "").trim().slice(0, LIMITS.caption),
+    cta: { type: c.cta?.type ?? "save", text: clipTo(c.cta?.text, LIMITS.cta) }, why_it_works: clipTo(c.why_it_works, LIMITS.why), compliance_notes: clipTo(c.compliance_notes, LIMITS.notes),
+    evidence_refs: [...new Set((c.evidence_refs ?? []).map((r) => String(r).trim()).filter(Boolean))].slice(0, 8),
+    materials: { pool_ids: [...new Set((c.materials?.pool_ids ?? []).map((r) => String(r).trim()).filter(Boolean))].slice(0, 8), shots_needed: [...new Set((c.materials?.shots_needed ?? []).map((r) => String(r).trim()).filter(Boolean))].slice(0, 6) },
+  };
+}
+
+/** Hard checks of one candidate: slot, rubric, claims, numbers not in facts, unknown pool id / evidence ref, a repeat of the past. */
+export function checkCandidate(c: IdeaCandidate, ctx: SelectContext, pastGrams?: Set<string>[]): string[] {
+  const out: string[] = [];
+  const slot = ctx.slots[c.slot - 1];
+  if (!slot) out.push(`слот №${c.slot} не существует`);
+  const rub = ctx.rubrics.find((r) => r.key === c.rubric);
+  if (!rub) out.push(`неизвестная рубрика «${c.rubric}»`);
+  else if (slot && rub.formats?.length && !rub.formats.includes(slot.format)) out.push(`рубрика «${c.rubric}» не для формата ${slot.format}`);
+  if (c.language !== "ru" && c.language !== "lv") out.push("язык не ru/lv");
+  if (!c.title.trim()) out.push("пустое название");
+  out.push(...textIssues(candidateText(c), { allowedText: ctx.allowedText, forbiddenClaims: ctx.forbiddenClaims, business: ctx.business }));
+  for (const id of c.materials.pool_ids) if (!ctx.pool.has(id)) { out.push(`неизвестный материал ${id}`); break; }
+  for (const r of c.evidence_refs) if (!ctx.refs.has(r)) { out.push(`неизвестная ссылка ${r}`); break; }
+  const grams = pastGrams ?? ctx.past.map(trigrams);
+  const s = maxSim(trigrams(`${c.title} ${c.hook}`), grams);
+  if (s >= DUP_THRESHOLD) out.push(`повтор прошлой темы (сходство ${Math.round(s * 100)}%)`);
+  return out;
+}
+
+export type ScoreParts = { self: number; novelty: number; material: number; prior: number; deficit: number; calendar: number; effort: number; total: number };
+
+/**
+ * Score of a candidate (0..1, higher is better): 0.30·self/5 + 0.20·novelty + 0.15·material readiness + 0.15·format prior
+ * + 0.10·rubric share deficit + 0.10·calendar fit − effort penalty (high 0.1). The model's self-scores are only 30%:
+ * the rest is decided by code from facts.
+ */
+export function scoreCandidate(c: IdeaCandidate, ctx: SelectContext, state: { grams: Set<string>[]; counts: Record<string, number>; total: number }): ScoreParts {
+  const s = c.self_scores ?? { hook: 3, specificity: 3, proof: 3, local: 3, novelty: 3 };
+  const vals = [s.hook, s.specificity, s.proof, s.local, s.novelty].map((v) => Math.min(5, Math.max(1, Number(v) || 1)));
+  const self = vals.reduce((a, b) => a + b, 0) / vals.length / 5;
+  const novelty = 1 - maxSim(trigrams(`${c.title} ${c.hook}`), state.grams);
+  const material = c.materials.pool_ids.some((id) => ctx.pool.has(id)) ? 1 : c.materials.shots_needed.length ? 0.4 : 0.2;
+  const slot = ctx.slots[c.slot - 1];
+  let prior = slot ? ctx.formatPrior?.[slot.format] ?? 0.5 : 0.5;
+  if (ctx.topRefs && c.evidence_refs.some((r) => ctx.topRefs!.has(r))) prior = (prior + 1) / 2;
+  const rubrics = ctx.rubrics.filter((r) => r.share > 0);
+  const sum = rubrics.reduce((a, r) => a + r.share, 0) || 1;
+  const rub = rubrics.find((r) => r.key === c.rubric);
+  let deficit = 0;
+  if (rub) {
+    const target = rub.share / sum, actual = (state.counts[rub.key] ?? 0) / (state.total + 1);
+    deficit = Math.min(1, Math.max(0, (target - actual) / target));
+  }
+  let calendar = 0;
+  if (slot) for (const r of c.evidence_refs) {
+    const occ = ctx.calendar?.find((o) => o.ref === r);
+    if (!occ) continue;
+    const fit = slot.date >= addDaysYmd(occ.from, -3) && slot.date <= occ.to ? 1 : 0.3;
+    calendar = Math.max(calendar, fit);
+  }
+  const effort = c.effort === "high" ? 0.1 : 0;
+  const total = 0.3 * self + 0.2 * novelty + 0.15 * material + 0.15 * prior + 0.1 * deficit + 0.1 * calendar - effort;
+  const r3 = (x: number) => Math.round(x * 1000) / 1000;
+  return { self: r3(self), novelty: r3(novelty), material, prior: r3(prior), deficit: r3(deficit), calendar, effort, total: r3(total) };
+}
+
+export type Chosen = { slot: number; candidate: IdeaCandidate; score: ScoreParts; alternatives: { candidate: IdeaCandidate; score: ScoreParts }[] };
+export type Selection = { chosen: Chosen[]; rejected: { slot: number; title: string; issues: string[] }[]; emptySlots: number[] };
+
+/** A post whose rubric is an offer («Предложение»): at most one a week. */
+const isOffer = (c: IdeaCandidate, ctx: SelectContext) => ctx.rubrics.find((r) => r.key === c.rubric)?.pillar === "offer";
+const ownFootage = (c: IdeaCandidate, ctx: SelectContext) => c.materials.pool_ids.some((id) => ctx.pool.get(id)?.kind === "video");
+
+/**
+ * One idea per slot, greedy in time order, with the weekly constraints: a hook type at most twice, at least one reel on own
+ * footage when the week has a reel slot, the RU/LV mix within ±1 of the target, at most one pure offer, never the same rubric
+ * twice in a row. When no candidate of a slot passes, the constraints are relaxed one by one (the offer cap last), so a slot with
+ * a valid candidate is never left empty. Runners-up of the slot become its alternatives («Заменить идею» without a model call).
+ */
+export function selectIdeas(raw: IdeaCandidate[], ctx: SelectContext): Selection {
+  const rejected: Selection["rejected"] = [];
+  const pastGrams = ctx.past.filter(Boolean).map(trigrams);
+  const bySlot = new Map<number, IdeaCandidate[]>();
+  for (const r of raw) {
+    const c = clipCandidate(r);
+    const issues = checkCandidate(c, ctx, pastGrams);
+    if (issues.length) { rejected.push({ slot: c.slot, title: c.title, issues }); continue; }
+    bySlot.set(c.slot, [...(bySlot.get(c.slot) ?? []), c]);
+  }
+  const order = ctx.slots.map((s, i) => ({ s, n: i + 1 })).sort((a, b) => (a.s.date + a.s.time).localeCompare(b.s.date + b.s.time));
+  const counts: Record<string, number> = { ...(ctx.history ?? {}) };
+  let total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const grams = [...pastGrams];
+  const chosen: Chosen[] = [];
+  const emptySlots: number[] = [];
+  const weekOf = (d: string) => mondayOf(d);
+  const hookCount: Record<string, number> = {}, offerCount: Record<string, number> = {}, reelOwn: Record<string, boolean> = {};
+  const slotsInWeek: Record<string, number> = {};
+  for (const { s } of order) slotsInWeek[weekOf(s.date)] = (slotsInWeek[weekOf(s.date)] ?? 0) + 1;
+  const pickedInWeek: Record<string, number> = {}, ruInWeek: Record<string, number> = {};
+  const ruShare = ctx.ruShare ?? 0.6;
+  let prevRubric: string | null = null;
+
+  order.forEach(({ s, n }, idx) => {
+    const wk = weekOf(s.date);
+    const list = (bySlot.get(n) ?? []).filter((c) => maxSim(trigrams(`${c.title} ${c.hook}`), grams.slice(pastGrams.length)) < DUP_THRESHOLD);
+    if (!list.length) { emptySlots.push(n); return; }
+    const scored = list.map((c) => ({ c, sc: scoreCandidate(c, ctx, { grams, counts, total }) })).sort((a, b) => b.sc.total - a.sc.total);
+    const nWeek = slotsInWeek[wk] ?? 1, picked = pickedInWeek[wk] ?? 0, ru = ruInWeek[wk] ?? 0;
+    const ruT = Math.round(nWeek * ruShare), lvT = nWeek - ruT, rem = nWeek - picked - 1;
+    const lastReel = s.format === "reel" && !order.slice(idx + 1).some((o) => o.s.format === "reel" && weekOf(o.s.date) === wk);
+    const reelOwnPossible = scored.some(({ c }) => ownFootage(c, ctx));
+    const checks: ((c: IdeaCandidate) => boolean)[] = [
+      (c) => !(lastReel && !reelOwn[wk] && reelOwnPossible && !ownFootage(c, ctx)),
+      (c) => (hookCount[`${wk}|${c.hook_type}`] ?? 0) < 2,
+      (c) => c.rubric !== prevRubric,
+      (c) => { const ru2 = ru + (c.language === "ru" ? 1 : 0), lv2 = picked + 1 - ru2; return ru2 <= ruT + 1 && ru2 + rem >= ruT - 1 && lv2 <= lvT + 1 && lv2 + rem >= lvT - 1; },
+      (c) => !(isOffer(c, ctx) && (offerCount[wk] ?? 0) >= 1),
+    ];
+    let pick: (typeof scored)[number] | undefined;
+    // relax from the softest: language mix, rubric repeat, hook cap, own-footage reel; the offer cap goes last
+    for (const drop of [[], [3], [3, 2], [3, 2, 1], [3, 2, 1, 0], [0, 1, 2, 3, 4]]) {
+      pick = scored.find(({ c }) => checks.every((f, i) => drop.includes(i) || f(c)));
+      if (pick) break;
+    }
+    pick ??= scored[0]!;
+    const c = pick.c;
+    chosen.push({ slot: n, candidate: c, score: pick.sc, alternatives: scored.filter((x) => x !== pick).slice(0, 2).map((x) => ({ candidate: x.c, score: x.sc })) });
+    counts[c.rubric] = (counts[c.rubric] ?? 0) + 1; total++;
+    grams.push(trigrams(`${c.title} ${c.hook}`));
+    hookCount[`${wk}|${c.hook_type}`] = (hookCount[`${wk}|${c.hook_type}`] ?? 0) + 1;
+    if (isOffer(c, ctx)) offerCount[wk] = (offerCount[wk] ?? 0) + 1;
+    if (s.format === "reel" && ownFootage(c, ctx)) reelOwn[wk] = true;
+    pickedInWeek[wk] = picked + 1;
+    if (c.language === "ru") ruInWeek[wk] = ru + 1;
+    prevRubric = c.rubric;
+  });
+  return { chosen: chosen.sort((a, b) => a.slot - b.slot), rejected, emptySlots };
+}
+
+/** Brief of a post from a generated idea (title, angle, hook, plan of the format, caption draft, CTA, language): the post writer's input. */
+export function richIdeaBrief(i: { title: string; hook?: string | null; cta?: string | null; format: Fmt; details?: Record<string, unknown> | null }): string {
+  const d = (i.details ?? {}) as Partial<IdeaCandidate> & { why?: string; language?: string; cta_type?: string };
+  if (!d.angle && !d.format_plan && !d.caption_draft) return ideaBrief(i, d.language === "lv" ? "lv" : "ru");
+  const fp = (d.format_plan ?? {}) as FormatPlan;
+  const lines: string[] = [`Тема: ${i.title}.`];
+  if (d.angle) lines.push(`Угол: ${d.angle}`);
+  if (i.hook) lines.push(`Крючок (первая строка / первые 1,5 секунды): ${i.hook}`);
+  if (fp.reel?.length) lines.push("Сценарий ролика:", ...fp.reel.slice(0, 12).map((r) => `${r.sec}с — кадр: ${r.shot}; на экране: ${r.onscreen}${r.voice ? `; голос: ${r.voice}` : ""}`));
+  if (fp.slides?.length) lines.push("Слайды:", ...fp.slides.slice(0, 10).map((r) => `${r.n}. [${r.role}] ${r.headline}${r.body ? ` — ${r.body}` : ""}`));
+  if (fp.story?.length) lines.push("Кадры сторис:", ...fp.story.slice(0, 6).map((r) => `${r.frame}. ${r.text}${r.sticker ? ` (стикер: ${r.sticker})` : ""}`));
+  if (d.caption_draft) lines.push(`Черновик подписи: ${d.caption_draft}`);
+  if (i.cta) lines.push(`Призыв${d.cta_type ? ` (${d.cta_type})` : ""}: ${i.cta}`);
+  lines.push(`Язык поста: ${d.language === "lv" ? "латышский (с диакритикой)" : "русский"}. Не выдумывай цены, сроки и обещания.`);
+  return lines.join("\n").slice(0, 3000);
 }
 
 // ------------------------------------------------------------------ briefs («Сделать карусель / видео»)

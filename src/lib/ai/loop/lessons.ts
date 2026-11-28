@@ -22,6 +22,7 @@ export const AGENT_AREAS: Record<string, LessonArea[]> = {
   carousel_composer: ["caption", "design"],
   carousel_revision: ["caption", "design"],
   content_plan_writer: ["plan"],
+  content_idea_generator: ["plan"],
   marketing_insights: ["ads"],
   inbound_triage: ["reply"],
   quote_drafter: ["leads"],
@@ -29,6 +30,8 @@ export const AGENT_AREAS: Record<string, LessonArea[]> = {
   expense_categorizer: ["finance"],
   finance_month_report: ["finance"],
 };
+/** Агенты, которые читают и правила другого агента (тот же продукт, новый исполнитель). */
+const AGENT_ALIASES: Record<string, string[]> = { content_idea_generator: ["content_idea_generator", "content_plan_writer"] };
 /** Агенты, которые сами читают уроки дизайна (`composer.activeLessons`): им даём только правила из комментариев. */
 const SELF_READS_SIGNAL_LESSONS = new Set(["carousel_composer", "carousel_revision"]);
 
@@ -36,7 +39,7 @@ const SELF_READS_SIGNAL_LESSONS = new Set(["carousel_composer", "carousel_revisi
  * Агенты, к которым `lessonsFor` подключён (честность §7.2 п.5: «ИИ учтёт» пишем только для них).
  * Подключение — в `run-agent.ts` (`loopContext`), без правки файлов агентов.
  */
-export const LESSON_AGENTS = ["daily_brief", "carousel_composer", "content_plan_writer", "marketing_insights", "expense_categorizer", "finance_month_report", "video_edl"] as const;
+export const LESSON_AGENTS = ["daily_brief", "carousel_composer", "content_plan_writer", "content_idea_generator", "marketing_insights", "expense_categorizer", "finance_month_report", "video_edl"] as const;
 export const lessonsWired = (agentKey: string): boolean => (LESSON_AGENTS as readonly string[]).includes(agentKey);
 
 /** Какие агенты учтут правило функции `fn` (для фразы «ИИ учтёт» в карточке). */
@@ -67,7 +70,9 @@ function activeWhere(now: Date) {
  */
 export async function lessonsFor(agentKey: string, business: Business | null, fn?: string | null, now = new Date()): Promise<OwnerRule[]> {
   const areas = AGENT_AREAS[agentKey] ?? [];
-  const forAgent = sql`${L().agentKeys} @> ARRAY[${agentKey}]::text[]`;
+  // The idea generator builds the same plan: rules written for «контент-план» (content_plan_writer) reach it too.
+  const keys = AGENT_ALIASES[agentKey] ?? [agentKey];
+  const forAgent = sql`${L().agentKeys} && ARRAY[${sql.join(keys.map((k) => sql`${k}`), sql`, `)}]::text[]`;
   const byArea = areas.length ? sql`(cardinality(${L().agentKeys}) = 0 and ${L().area} = ANY(ARRAY[${sql.join(areas.map((a) => sql`${a}`), sql`, `)}]::text[]))` : sql`false`;
   const fnOk = fn
     ? sql`(cardinality(${L().fns}) = 0 or ${fn} = ANY(${L().fns}) or exists (select 1 from unnest(${L().fns}) f where ${fn} like f || '.%'))`

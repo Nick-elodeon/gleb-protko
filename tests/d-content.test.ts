@@ -110,7 +110,8 @@ describe("plan: with a key and without", () => {
       return { ideas: Array.from({ length: n }, (_, i) => ({ slot: i + 1, rubric: rubs[i % rubs.length], title: topics[i % topics.length] + (i >= topics.length ? " ещё" : ""), hook: "", cta: "", why: "Обучение новичков" })) };
     });
     client.setFixtureClient(f.client);
-    const run = await plan(owner);
+    // the old one-idea-per-slot writer (the default engine is the idea generator: tests/content-idea-machine.test.ts)
+    const run = await plan(owner, { engine: "writer" });
     expect(f.calls.length).toBe(1);
     expect(promptText(f.calls[0])).toMatch(/untrusted/i);
     const ideas = await D().select().from(S().contentIdeas).where(eq(S().contentIdeas.planRunId, run.id));
@@ -197,7 +198,8 @@ describe("ideas → draft, Lab, replace, delete", () => {
   it("idea → draft post (manual, linked) and → Lab once", async () => {
     const { createIdea, ideaToDraft, ideaToLab } = await import("@/lib/content/d/ideas");
     const idea = await createIdea(owner, { title: "Утро в клубе", business: "polar", format: "carousel" });
-    const r = await ideaToDraft(owner, idea.id);
+    // an empty draft on request (with the AI ready the default writes the post: tests/content-idea-machine.test.ts)
+    const r = await ideaToDraft(owner, idea.id, { autoGenerate: false });
     const [post] = await D().select().from(S().posts);
     expect(post.business).toBe("polar");
     expect(post.status).toBe("draft");

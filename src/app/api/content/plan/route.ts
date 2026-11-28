@@ -57,7 +57,8 @@ export const POST = route(async (req: Request) => {
     case "drop": return json({ idea: ideaView(await dropIdea(s, b.id)) });
     case "restore": return json({ idea: ideaView(await restoreIdea(s, b.id)) });
     case "delete": await deleteIdea(s, b.id); return json({ ok: true });
-    case "draft": return json(await ideaToDraft(s, b.id));
+    // `postId` at the top level: the plan screen opens the post (written at once when the AI is ready).
+    case "draft": { const r = await ideaToDraft(s, b.id); return json({ ...r, postId: r.post.id }); }
     case "lab": return json(await ideaToLab(s, b.id));
     case "replace": { const r = await replaceIdea(s, b.id, b.request ?? ""); return json({ ...r, idea: ideaView(r.idea) }); }
     case "build": { const run = await startAndRunPlan(s, b); const v = await runView(s, run.id); return json({ run: { ...v, ideas: v.ideas.map(ideaView) } }); }

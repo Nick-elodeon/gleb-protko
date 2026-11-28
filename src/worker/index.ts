@@ -435,6 +435,16 @@ async function main() {
   });
   await b.work(Q.marketingInsights, { localConcurrency: 1 }, async () => { const { runDailyInsights } = await import("@/lib/marketing/insights/generate"); console.log("[marketing-insights]", JSON.stringify(await runDailyInsights())); });
   await b.schedule(Q.marketingInsights, "20 5 * * *", null, { tz });
+  // Content machine: every 30 min, planned ideas of the next 72 h without a post become written posts (AI ready only; claims make it idempotent).
+  await b.work(Q.contentIdeaDrafts, { localConcurrency: 1 }, async () => {
+    const { runIdeaDrafts } = await import("@/lib/content/d/idea-drafts");
+    const r = await runIdeaDrafts();
+    if (r.drafted.length || r.failed || r.submitted.length) console.log("[content-idea-drafts]", JSON.stringify(r));
+  });
+  {
+    const { IDEA_DRAFTS_CRON } = await import("@/lib/content/d/idea-drafts");
+    await b.schedule(Q.contentIdeaDrafts, IDEA_DRAFTS_CRON, null, { tz, retryLimit: 0, expireInSeconds: 20 * 60, singletonKey: "content-idea-drafts" });
+  }
   // Wave 2 П5: AI loop (outbox after the undo window, statuses, comments → rules, rule cards, outcomes 08:20, shadow 08:25, photo → post).
   // W3-fx: очереди разделены (AI_LOOP_QUEUES): outbox и sync — своя очередь, montage — своя, adsbt и finance (порциями) — тяжёлая.
   {

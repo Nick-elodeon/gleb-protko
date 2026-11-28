@@ -7,8 +7,9 @@ import { withUserLocale } from "@/i18n/server";
 const FIELD: Record<string, string> = {
   name: "Имя", phone: "Телефон", email: "Почта", title: "Название", text: "Текст", value: "Сумма", dueAt: "Срок", business: "Бизнес",
   channel: "Канал", contactId: "Клиент", dealId: "Сделка", orderId: "Заказ", stage: "Этап", language: "Язык", igUsername: "Instagram",
-  note: "Заметка", tags: "Теги", address: "Адрес", direction: "Тип записи", scheduledAt: "Время отправки", password: "Пароль", role: "Роль",
+  note: "Заметка", tags: "Теги", address: "Адрес", direction: "Тип записи", scheduledAt: "Время публикации", password: "Пароль", role: "Роль",
   current: "Текущий пароль", at: "Дата и время", source: "Источник", lostReason: "Причина", segment: "Аудитория", draft: "Текст сообщения",
+  caption: "Подпись", hashtags: "Хэштеги", frames: "Кадры",
   total: "Сумма заказа", price: "Цена", qty: "Количество", id: "Идентификатор", startsAt: "Начало", amount: "Сумма",
 };
 

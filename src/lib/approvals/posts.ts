@@ -16,7 +16,10 @@ export async function ensurePostApproval(postId: string): Promise<string | null>
   try {
     const d = await describePost(postId);
     if (!d) return null;
-    const [p] = await db().select({ createdBy: schema.posts.createdBy }).from(schema.posts).where(eq(schema.posts.id, postId));
+    const [p] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));
+    // The planned time of the post goes into the card (the approver decides «в это время»); without one — the next free slot.
+    const planned = p?.scheduledAt && p.scheduledAt.getTime() > Date.now() + 60_000 ? p.scheduledAt.toISOString() : "slot";
+    const channels = p ? await (await import("@/lib/content/publish/deliveries")).defaultChannels(p) : ["instagram"];
     // The owner decides everything himself: his own posts are not «his request» (can() would forbid him to approve them).
     let author: string | null = p?.createdBy ?? null;
     if (author) {
@@ -24,7 +27,7 @@ export async function ensurePostApproval(postId: string): Promise<string | null>
       if (!u || u.role === "owner") author = null;
     }
     const r = await withTx((tx) => requestApproval(tx, {
-      kind: "post.publish", entity: { type: "post", id: postId }, title: d.title, summary: d.summary, payload: { when: "slot", channels: ["instagram"] }, preview: d.preview, checks: d.checks,
+      kind: "post.publish", entity: { type: "post", id: postId }, title: d.title, summary: d.summary, payload: { when: planned, channels }, preview: d.preview, checks: d.checks,
       risk: d.risk, requestedBy: author, business: d.business, reversible: d.reversible, entityVersion: d.entityVersion, notify: false,
     }));
     return r.id;

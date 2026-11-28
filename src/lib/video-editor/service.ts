@@ -14,6 +14,7 @@ import type { VideoProject, VideoVersion, VideoVersionSource } from "@/lib/db/sc
 import { getAsset, ingestBuffer } from "@/lib/assets";
 import { Q, enqueue } from "@/lib/queue";
 import { createPost, isLocked, getBrand, logEvent } from "@/lib/posts";
+import { cancelQueued, cancelPublishJobs } from "@/lib/content/publish/deliveries";
 import { VIDEO_LIMITS } from "./limits";
 import { docSummary, parseDoc, type MontageDoc } from "./doc";
 import { buildManualPack, type ManualPack } from "./manual-pack";
@@ -171,6 +172,7 @@ export async function linkToPost(s: Session, projectId: string, input: { postId?
     const brief = `Видео «${p.title}» (монтаж в панели).`;
     const post = await createPost({ format: "reel", business: p.business, brief, autoGenerate: false, userId: s.userId, language: (p.speechLanguage as "lv" | "ru" | "en" | null) ?? undefined });
     postId = post.id;
+    await captionFromTranscript(post.id, p.id, p.currentVersion);
   } else throw new HttpError(400, "Укажите пост или создайте новый.");
   await db().transaction(async (tx) => {
     await tx.update(schema.videoProjects).set({ postId, updatedAt: new Date() }).where(eq(schema.videoProjects.id, projectId));
@@ -180,6 +182,33 @@ export async function linkToPost(s: Session, projectId: string, input: { postId?
   // the export made before the link goes to the post as well
   if (p.exportAssetId) await pushExportToPost(postId!, p.exportAssetId, s.userId);
   return { postId: postId! };
+}
+
+/** What the person says in the video (the words of the montage), for the caption of a new Reels post. */
+async function transcriptOf(projectId: string, version: number): Promise<string> {
+  const [v] = await db().select().from(schema.videoVersions).where(and(eq(schema.videoVersions.projectId, projectId), eq(schema.videoVersions.version, version)));
+  const d = v ? parseDoc(v.doc) : null;
+  return d?.ok ? d.doc.words.map((w) => w.text).join(" ").replace(/\s+/g, " ").trim().slice(0, 4000) : "";
+}
+
+/**
+ * A new Reels post made from the editor gets its caption and hashtags from the speech of the video when the AI is connected;
+ * otherwise (or on any failure) the draft stays empty for the person to fill. Never throws: the link must not depend on the AI.
+ */
+async function captionFromTranscript(postId: string, projectId: string, version: number): Promise<void> {
+  try {
+    const { aiReady, generatePost } = await import("@/lib/ai");
+    const transcript = await transcriptOf(projectId, version);
+    if (!transcript || !(await aiReady())) return;
+    const post = await db().select().from(schema.posts).where(eq(schema.posts.id, postId)).then((r) => r[0]);
+    if (!post) return;
+    const brand = await getBrand(post.business);
+    const g = await generatePost({ format: "reel", language: post.language, brief: post.brief, assets: [{ index: 0, kind: "video", description: null, transcript }], brand, previous: null, images: [] });
+    await db().update(schema.posts).set({ caption: g.caption, hashtags: g.hashtags, pillar: g.pillar, updatedAt: new Date() }).where(and(eq(schema.posts.id, postId), eq(schema.posts.caption, "")));
+    await logEvent(postId, "generated", "Подпись составлена по речи в видео");
+  } catch (e) {
+    console.error("[video] caption from transcript", e instanceof Error ? e.message : "failed");
+  }
 }
 
 /** Reels posts of this business that can take the video (not scheduled/published). */
@@ -198,12 +227,17 @@ export async function linkablePosts(s: Session, business: Business) {
  */
 async function pushExportToPost(postId: string, assetId: string, userId: string) {
   const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));
-  if (!post || isLocked(post.status)) return;
+  if (!post) return;
+  // Never skip silently: the screen says «отправлено», the post would keep the old video.
+  if (isLocked(post.status)) throw new HttpError(409, "Пост уже в расписании — сначала снимите его с расписания");
   const { cut: _autoCut, ...rest } = (post.videoOptions ?? {}) as Partial<NonNullable<typeof post.videoOptions>>;
   void _autoCut; // the cut of the AI montage is in SOURCE time: the finished export from the editor is already cut
   const vo = { removeSilence: false, maxDurationSec: 90, captions: false, endCard: false, ...rest };
-  await db().update(schema.posts).set({ sourceAssetIds: [assetId], videoOptions: { ...vo, removeSilence: false, captions: false }, status: "draft", error: null, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
-  await logEvent(postId, "video_attached", "Смонтированное видео прикреплено к посту", userId);
+  // An approved post changes its content: the queued publication is cancelled and the render ends with «Готов» + a new approval.
+  const wasApproved = post.status === "approved";
+  if (wasApproved) { await cancelQueued(postId, "Видео заменено после одобрения"); await cancelPublishJobs(postId); }
+  await db().update(schema.posts).set({ sourceAssetIds: [assetId], videoOptions: { ...vo, removeSilence: false, captions: false }, status: wasApproved ? "generating" : "draft", error: null, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
+  await logEvent(postId, "video_attached", wasApproved ? "Видео заменено: публикацию нужно согласовать заново" : "Смонтированное видео прикреплено к посту", userId);
   await enqueue(Q.renderPost, { postId });
 }
 

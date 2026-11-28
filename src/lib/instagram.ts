@@ -71,6 +71,30 @@ export type MediaSpec =
   | { kind: "image"; url: string; story?: boolean; carouselItem?: boolean }
   | { kind: "video"; url: string; story?: boolean; carouselItem?: boolean; reel?: boolean; coverUrl?: string; shareToFeed?: boolean };
 
+/** Meta container error codes / subcodes → plain Russian (what to do, not a code dump). */
+const CONTAINER_ERRORS: Record<number, string> = {
+  2207026: "Instagram не принял формат видео. Нужен MP4 (H.264, звук AAC).",
+  2207003: "Instagram не смог скачать файл: адрес недоступен или ответил слишком медленно.",
+  2207052: "Instagram не смог скачать файл: адрес недоступен.",
+  9004: "Instagram не смог скачать файл: адрес недоступен.",
+  2207020: "Время обработки файла истекло. Создайте публикацию заново.",
+  2207001: "Instagram не смог обработать файл (сбой на его стороне). Попробуйте позже.",
+  2207004: "Картинка слишком большая для Instagram.",
+  2207005: "Instagram не принял формат картинки. Нужен JPEG.",
+  2207009: "Пропорции файла не подходят для Instagram.",
+  2207010: "Подпись слишком длинная для Instagram.",
+  2207023: "Instagram не распознал тип файла.",
+  2207032: "Instagram не смог создать публикацию. Попробуйте позже.",
+  2207050: "Instagram ограничил аккаунт: публикация сейчас невозможна.",
+  2207057: "Видео для Reels не подходит по длине или размеру.",
+};
+export function containerErrorText(...codes: (number | string | null | undefined)[]): string | null {
+  for (const c of codes) { const n = Number(c); if (CONTAINER_ERRORS[n]) return CONTAINER_ERRORS[n]; }
+  return null;
+}
+/** The numbers of a container status text («… error code 2207026 …»). */
+const codesIn = (text: string) => (text.match(/\b(?:2207\d{3}|9004)\b/g) ?? []).map(Number);
+
 export async function createContainer(conn: IgConn, spec: MediaSpec, caption?: string): Promise<string> {
   const p: Record<string, string | boolean | undefined> = {};
   if (spec.kind === "image") {
@@ -86,8 +110,16 @@ export async function createContainer(conn: IgConn, spec: MediaSpec, caption?: s
   }
   if (spec.carouselItem) p.is_carousel_item = true;
   if (caption && !spec.carouselItem && !spec.story) p.caption = caption;
-  const r = await graph<{ id: string }>(conn, "POST", `${conn.igUserId}/media`, p);
-  return r.id;
+  try {
+    const r = await graph<{ id: string }>(conn, "POST", `${conn.igUserId}/media`, p);
+    return r.id;
+  } catch (e) {
+    if (e instanceof IgError) {
+      const t = containerErrorText(e.subcode, e.code);
+      if (t) throw new IgError(t, e.code, e.subcode, e.transient);
+    }
+    throw e;
+  }
 }
 
 export async function createCarousel(conn: IgConn, children: string[], caption: string) {
@@ -105,7 +137,12 @@ export async function waitForContainer(conn: IgConn, id: string, opts: { timeout
     const r = await graph<{ status_code?: string; status?: string }>(conn, "GET", id, { fields: "status_code,status" });
     const s = r.status_code;
     if (s === "FINISHED" || s === "PUBLISHED") return;
-    if (s === "ERROR" || s === "EXPIRED") throw new IgError(`Контейнер ${id}: ${s}${r.status ? ` (${r.status})` : ""}`);
+    if (s === "EXPIRED") throw new IgError(containerErrorText(2207020)!, undefined, 2207020);
+    if (s === "ERROR") {
+      const found = codesIn(r.status ?? "");
+      const t = containerErrorText(...found);
+      throw new IgError(t ?? `Instagram не смог обработать файл${r.status ? `: ${r.status}` : "."}`, undefined, found[0]);
+    }
     if (Date.now() - started > timeout) throw new IgError(`Контейнер ${id}: истекло время обработки`, undefined, undefined, true);
     await new Promise((res) => setTimeout(res, interval));
   }

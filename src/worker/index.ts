@@ -110,7 +110,14 @@ function startEngine() {
   setInterval(dispatch, POLL_MS).unref();
   setInterval(sweep, 60_000).unref();
   void sweep();
-  // Publishing: stuck deliveries, due ones, manual reminders, token upkeep (single flight; each part is idempotent).
+}
+
+/**
+ * Publishing: stuck deliveries, due ones, manual reminders, token upkeep (single flight; each part is idempotent).
+ * Started by `main()` on its own: it must not depend on the automation engine (a missing `automation_rules` table turns the
+ * engine off, and scheduled posts would then never go out).
+ */
+function startPublishSweep() {
   let publishing = false;
   const publishTick = async () => {
     if (publishing) return;
@@ -149,6 +156,7 @@ async function main() {
     if (seeded) console.log(`[engine] seeded ${seeded} rules (legacy rules start with engine = false)`);
     startEngine();
   } else console.warn("[engine] automation_rules missing (migration 0006 not applied): engine is off, legacy rules run");
+  startPublishSweep();
   const tz = env().TZ_BUSINESS;
   console.log("[worker] started", integrationStatus());
   startHeartbeat();

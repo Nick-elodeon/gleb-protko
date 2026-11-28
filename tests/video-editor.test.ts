@@ -262,11 +262,12 @@ describe("link to a Reels post and export", () => {
     expect(post.sourceAssetIds).toEqual([r.assetId]);
     expect(vi.mocked(queue.enqueue)).toHaveBeenCalledTimes(1);
   });
-  it("a locked (scheduled) post is not touched by a later export", async () => {
+  it("a locked (scheduled) post is not touched by a later export: the person is told to unschedule first (409)", async () => {
     const p = await make();
     const { postId } = await svc.linkToPost(owner(), p.id, { create: true });
     await D().update(S().posts).set({ status: "scheduled" }).where(eq(S().posts.id, postId));
-    await svc.attachExport(owner(), p.id, { buf: Buffer.from("fake-mp4"), mime: "video/mp4", name: "m.mp4", version: 1 });
+    await expect(svc.attachExport(owner(), p.id, { buf: Buffer.from("fake-mp4"), mime: "video/mp4", name: "m.mp4", version: 1 }))
+      .rejects.toMatchObject({ status: 409, message: "Пост уже в расписании — сначала снимите его с расписания" });
     const [post] = await D().select().from(S().posts).where(eq(S().posts.id, postId));
     expect(post.status).toBe("scheduled");
     expect(post.sourceAssetIds ?? []).toEqual([]);

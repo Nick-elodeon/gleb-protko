@@ -15,7 +15,7 @@ type Job =
 const STAGE: Record<string, string> = {
   prepare: "Читаю видео и беру кадры",
   speech: "Расшифровываю речь",
-  choose: "Claude выбирает куски",
+  choose: "ИИ выбирает куски",
   render: "Режу и склеиваю",
   save: "Создаю проект",
 };
@@ -23,11 +23,15 @@ const size = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1).repl
 const dur = (s: number | null) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "—");
 
 /** «Ролик из материалов»: long videos from the bot → Claude picks the pieces → a draft up to 60 s opens in the editor. */
-export function FromMaterials({ businesses, materials, maxClips }: { businesses: Biz[]; materials: VideoMaterial[]; maxClips: number }) {
+export function FromMaterials({ businesses, materials, maxClips, languages, preselectAsset }: { businesses: Biz[]; materials: VideoMaterial[]; maxClips: number; languages?: Record<string, "lv" | "ru" | "en">; preselectAsset?: string }) {
+  // `?asset=` (from the pool or the studio): that video is already ticked, in its own business.
+  const pre = preselectAsset ? materials.find((m) => m.assetId === preselectAsset) ?? null : null;
   const router = useRouter();
-  const [business, setBusiness] = useState<Biz["id"]>(businesses.find((b) => b.id === "homestory")?.id ?? businesses[0].id);
-  const [lang, setLang] = useState<"lv" | "ru" | "en">("ru");
-  const [picked, setPicked] = useState<string[]>([]);
+  const [business, setBusiness] = useState<Biz["id"]>(businesses.find((b) => b.id === pre?.business)?.id ?? businesses.find((b) => b.id === "homestory")?.id ?? businesses[0].id);
+  const [lang, setLangRaw] = useState<"lv" | "ru" | "en">(languages?.[business] ?? "ru");
+  const [langTouched, setLangTouched] = useState(false);
+  const setLang = (l: "lv" | "ru" | "en") => { setLangTouched(true); setLangRaw(l); };
+  const [picked, setPicked] = useState<string[]>(pre ? [pre.id] : []);
   const [request, setRequest] = useState(MONTAGE_PRESETS[0].request);
   const [consent, setConsent] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
@@ -61,7 +65,7 @@ export function FromMaterials({ businesses, materials, maxClips }: { businesses:
       <div className="mt-3 flex flex-wrap items-end gap-3">
         {businesses.length > 1 && (
           <label className="block"><span className="label">Бизнес</span>
-            <select className="input !w-auto min-w-[140px]" value={business} disabled={running} onChange={(e) => { setBusiness(e.target.value as Biz["id"]); setPicked([]); }}>
+            <select className="input !w-auto min-w-[140px]" value={business} disabled={running} onChange={(e) => { const b = e.target.value as Biz["id"]; setBusiness(b); setPicked([]); if (!langTouched) setLangRaw(languages?.[b] ?? "ru"); }}>
               {businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </label>
@@ -105,13 +109,13 @@ export function FromMaterials({ businesses, materials, maxClips }: { businesses:
       </label>
       <label className="mt-2 flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-0.5 h-4 w-4" checked={consent} disabled={running} onChange={(e) => setConsent(e.target.checked)} />
-        <span>Кадры и речь можно показать ИИ: клиентов и здоровья в кадре нет.<InfoTip text="Gemini расшифрует речь, Claude посмотрит стоп-кадры. Листы кадров удаляются сразу после вызова." label="Что уйдёт в ИИ" /></span>
+        <span>Кадры и речь можно показать ИИ: клиентов и здоровья в кадре нет.<InfoTip text="ИИ расшифрует речь и посмотрит стоп-кадры. Кадры сразу удаляются после проверки." label="Что уйдёт в ИИ" /></span>
       </label>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button type="button" className="btn-primary min-h-[44px]" disabled={running || !picked.length || !consent || request.trim().length < 3} onClick={() => void start()}>
           {running ? "Собираю…" : `Собрать черновик из ${picked.length || "…"} видео`}
         </button>
-        <span className="text-xs text-muted">Платно: расшифровка и Claude, обычно до 1 €. Занимает 3–10 минут.</span>
+        <span className="text-xs text-muted">Платно: обычно до 1 €. Займёт 3–10 минут.</span>
       </div>
       {job?.status === "running" && <p className="mt-3 text-sm" role="status">{STAGE[job.stage] ?? job.stage}{job.note ? ` · ${job.note}` : ""} · {job.elapsedSec} с</p>}
       {job?.status === "done" && (

@@ -14,7 +14,8 @@ import { t } from "@/i18n";
 
 /** `thumb` — small private preview of a pool material (/api/pool/…/thumb); `src` — full view (pool preview or public file). */
 type A = { id: string; kind: "image" | "video" | "audio"; key: string; thumb?: string | null; src?: string; description: string | null; transcript: string | null; durationSec: number | null; source: string; createdAt: string };
-type Idea = { id: string; title: string; format: "story" | "post" | "carousel" | "reel"; hook: string; cta: string; pillar: string };
+type Idea = { id: string; title: string; format: "story" | "post" | "carousel" | "reel"; hook: string; cta: string; pillar: string; business?: "polar" | "homestory" | null };
+type Lang = "lv" | "ru" | "en";
 
 const FORMATS = [
   { id: "story", get label() { return t("content.studio.storis"); }, get hint() { return t("content.studio.kadrov"); } },
@@ -23,13 +24,17 @@ const FORMATS = [
   { id: "reel", label: "Reels", get hint() { return t("content.studio.videoMontazhVoVkladke"); } },
 ] as const;
 
-export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = "polar", aiReady = true, slot = null, carousel = null, initialPreset = null, initialSelected = [], initialBrief = "", v2 = false, proposal = null }: { proposal?: { id: string; postId: string | null; count: number } | null; v2?: boolean; initialSelected?: string[]; initialBrief?: string; initialPreset?: string | null; assets: A[]; ideas: Idea[]; initialIdea: Idea | null; defaultBusiness?: "polar" | "homestory"; aiReady?: boolean; slot?: { at: string | null; format: Idea["format"] | null } | null; carousel?: { presets: Preset[]; geminiReady: boolean; voice?: boolean; readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }> } | null }) {
+export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = "polar", aiReady = true, slot = null, carousel = null, initialPreset = null, initialSelected = [], initialBrief = "", v2 = false, proposal = null, languages }: { languages?: Partial<Record<"polar" | "homestory", Lang>>; proposal?: { id: string; postId: string | null; count: number } | null; v2?: boolean; initialSelected?: string[]; initialBrief?: string; initialPreset?: string | null; assets: A[]; ideas: Idea[]; initialIdea: Idea | null; defaultBusiness?: "polar" | "homestory"; aiReady?: boolean; slot?: { at: string | null; format: Idea["format"] | null } | null; carousel?: { presets: Preset[]; geminiReady: boolean; voice?: boolean; readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }> } | null }) {
   const router = useRouter();
   const [business, setBusiness] = useState<"polar" | "homestory">(defaultBusiness);
   const [assets, setAssets] = useState(initial);
   const [selected, setSelected] = useState<string[]>(initialSelected);
   const [format, setFormat] = useState<Idea["format"]>(initialIdea?.format ?? slot?.format ?? (proposal ? "post" : "story"));
-  const [language, setLanguage] = useState<"lv" | "ru" | "en">("lv");
+  const [language, setLanguageRaw] = useState<Lang>(languages?.[defaultBusiness] ?? "ru");
+  const langTouched = useRef(false);
+  const setLanguage = (l: Lang) => { langTouched.current = true; setLanguageRaw(l); };
+  /** The language follows the brand until the person picks one by hand. */
+  function pickBusiness(b: "polar" | "homestory") { setBusiness(b); if (!langTouched.current) setLanguageRaw(languages?.[b] ?? "ru"); }
   const [brief, setBrief] = useState(initialIdea ? t("content.studio.hukPrizyv", { title: initialIdea.title, hook: initialIdea.hook, cta: initialIdea.cta }) : initialBrief);
   const [ideaId, setIdeaId] = useState<string | null>(initialIdea?.id ?? null);
   const [busy, setBusy] = useState(false);
@@ -38,6 +43,9 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
   const uploadedNow = useRef(0);
 
   const selectedAssets = useMemo(() => selected.map((id) => assets.find((a) => a.id === id)).filter(Boolean) as A[], [selected, assets]);
+  // The material and the calendar slot go with the person to the video editor (they used to be dropped on the way).
+  const pickedVideo = selectedAssets.find((a) => a.kind === "video");
+  const reelHref = `/content/video${pickedVideo || slot?.at ? `?${[pickedVideo ? `asset=${pickedVideo.id}` : "", slot?.at ? `at=${encodeURIComponent(slot.at)}` : ""].filter(Boolean).join("&")}` : ""}`;
   const needsVideo = format === "reel" && !selectedAssets.some((a) => a.kind === "video");
 
   function uploaded(u: Uploaded) {
@@ -65,6 +73,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
     } catch (e) { setError(errorMessage(e)); setBusy(false); }
   }
 
+  const ideasHere = ideas.filter((i) => !i.business || i.business === business);
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
   return (
@@ -77,7 +86,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
           </div>
         )}
         {/* M1 fix: the bot is the main intake, the upload from the device is the reserve path (video > 20 MB without an own Bot API server). */}
-        <PoolUploader business={business} businesses={["polar", "homestory"]} onBusiness={setBusiness} onUploaded={uploaded} />
+        <PoolUploader business={business} businesses={["polar", "homestory"]} onBusiness={pickBusiness} onUploaded={uploaded} />
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white px-4 py-3 text-sm">
           <span className="text-muted">{t("content.studio.osnovnoyPutTelegramBot")}</span>
           <a href="/content/pool" className="font-bold text-primary">{t("content.studio.vseMaterialy")}</a>
@@ -130,7 +139,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
             <span className="label">{t("content.studio.biznes")}</span>
             <div className="flex gap-1.5">
               {(["polar", "homestory"] as const).map((b) => (
-                <button key={b} type="button" onClick={() => setBusiness(b)} className={clsx("chip border px-3 py-1.5", business === b ? "border-primary bg-primary text-white" : "border-line bg-white")}>{b === "polar" ? "Polar" : "HomeStory"}</button>
+                <button key={b} type="button" onClick={() => pickBusiness(b)} className={clsx("chip border px-3 py-1.5", business === b ? "border-primary bg-primary text-white" : "border-line bg-white")}>{b === "polar" ? "Polar" : "HomeStory"}</button>
               ))}
             </div>
           </div>
@@ -153,7 +162,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
               placeholder={t("content.studio.oChemPostSobytie")} />
           </div>
           <div className="text-xs text-muted">{t("content.studio.vybranoMaterialov")}<b className="text-ink">{selected.length}</b>{needsVideo && <span className="text-warn-text">{t("content.studio.dlyaReelsVyberiteVideo")}</span>}</div>
-          {format === "reel" && <Link href="/content/video" className="btn-primary block w-full text-center">{t("content.studio.otkrytMontazhVideo")}</Link>}
+          {format === "reel" && <Link href={reelHref} className="btn-primary block w-full text-center">{t("content.studio.otkrytMontazhVideo")}</Link>}
           {error && <p role="alert" className="text-sm font-semibold text-bad-text">{error}</p>}
           {/* ui.owner_v2: пустой «черновик вручную» не на главном пути — он под «Ещё»; главный путь — «Пост из фото». */}
           {v2 && !aiReady ? (
@@ -170,11 +179,11 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
           )}
         </div>
 
-        {ideas.length > 0 && (
+        {ideasHere.length > 0 && (
           <div className="card p-4">
             <div className="h2 mb-2">{t("content.studio.ideiIzPleybuka")}</div>
             <div className="max-h-72 space-y-1 overflow-auto pr-1">
-              {ideas.map((i) => (
+              {ideasHere.map((i) => (
                 <button key={i.id} type="button" onClick={() => { setFormat(i.format); setBrief(t("content.studio.hukPrizyv", { title: i.title, hook: i.hook, cta: i.cta })); setIdeaId(i.id); }}
                   className={clsx("block w-full rounded-lg px-2.5 py-2 text-left text-sm hover:bg-stone-2", ideaId === i.id && "bg-primary/10")}>
                   <span className="font-bold">{i.title}</span>

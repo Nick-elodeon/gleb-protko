@@ -13,8 +13,11 @@ import { loadFeatureFlags } from "@/lib/auth/flags";
 import { upcomingOccasions, rigaToday } from "@/lib/content-core/seasonal";
 import { chipOf } from "@/lib/content/publish/queue-view";
 import { t } from "@/i18n";
+import { getSession } from "@/lib/auth";
+import { can } from "@/lib/auth/can";
+import { CalendarPost, DayDrop } from "./calendar-post";
 
-const STATUS_DOT: Record<string, string> = { draft: "bg-stone-3", ready: "bg-ink-2", pending_approval: "bg-warn", generating: "bg-ink-2", published: "bg-ok", scheduled: "bg-ink-2", approved: "bg-ok", publishing: "bg-primary", failed: "bg-bad" };
+const STATUS_DOT: Record<string, string> = { draft: "bg-stone-3", ready: "bg-ink-2", pending_approval: "bg-warn", generating: "bg-ink-2", published: "bg-ok", scheduled: "bg-ink-2", approved: "bg-ok", publishing: "bg-primary", failed: "bg-bad", rejected: "bg-stone-3" };
 
 /** Неделя-календарь. С 20.11 живёт на `/content/plan?view=calendar` (`base` — куда ведут стрелки); `/content/calendar` — редирект. */
 export async function CalendarView({ sp, base = "/content/plan?view=calendar&" }: { sp: { w?: string }; base?: string }) {
@@ -23,11 +26,12 @@ export async function CalendarView({ sp, base = "/content/plan?view=calendar&" }
   const monday = addDays(startOfWeek(toZonedTime(new Date(), tz), { weekStartsOn: 1 }), offset * 7);
   const from = fromZonedTime(monday, tz), to = fromZonedTime(addDays(monday, 7), tz);
   const scope = await getScope();
+  const session = await getSession();
   const biz = scopeBiz(scope);
   const brand = await getBrand(scope === "homestory" ? "homestory" : "polar");
   const posts = await db().select().from(schema.posts).where(and(
     inArray(schema.posts.business, biz),
-    inArray(schema.posts.status, ["draft", "generating", "ready", "pending_approval", "scheduled", "approved", "publishing", "published", "failed"]),
+    inArray(schema.posts.status, ["draft", "generating", "ready", "pending_approval", "scheduled", "approved", "publishing", "published", "failed", "rejected"]),
     gte(schema.posts.scheduledAt, from), lt(schema.posts.scheduledAt, to),
   ));
   const published = await db().select().from(schema.posts).where(and(inArray(schema.posts.business, biz), inArray(schema.posts.status, ["published"]), gte(schema.posts.publishedAt, from), lt(schema.posts.publishedAt, to)));
@@ -41,7 +45,6 @@ export async function CalendarView({ sp, base = "/content/plan?view=calendar&" }
   const occasions = planOn ? upcomingOccasions(rigaToday(), 120, 40) : [];
   const dels = all.length ? await db().select().from(schema.publicationDeliveries).where(inArray(schema.publicationDeliveries.postId, all.map((p) => p.id))) : [];
   const chipsOf = (id: string) => dels.filter((d) => d.postId === id && d.status !== "cancelled").map(chipOf);
-  const TONE_CLASS = { ok: "bg-ok", warn: "bg-warn", bad: "bg-bad", info: "bg-ink-2", muted: "bg-stone-3" } as const;
   const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   const label = { story: t("content.calendarView.storis"), post: t("content.calendarView.post"), carousel: t("content.calendarView.karusel"), reel: "Reels" } as const;
 
@@ -66,7 +69,7 @@ export async function CalendarView({ sp, base = "/content/plan?view=calendar&" }
           const slots = brand.postingSlots.filter((s) => s.weekday === d.getDay() && !usedTimes.has(s.time));
           const isToday = key === fmt(new Date(), "yyyy-MM-dd");
           return (
-            <div key={key} className={clsx("card min-h-40 p-2.5", isToday && "border-primary")}>
+            <DayDrop key={key} day={key} className={clsx("card min-h-40 p-2.5", isToday && "border-primary")}>
               <div className="mb-2 flex items-baseline justify-between px-1">
                 <span className="text-xs font-bold text-muted">{[t("content.calendarView.vs"), t("content.calendarView.pn"), t("content.calendarView.vt"), t("content.calendarView.sr"), t("content.calendarView.cht"), t("content.calendarView.pt"), t("content.calendarView.sb")][d.getDay()]}</span>
                 <span className={clsx("num text-sm", isToday && "text-primary")}>{fmt(fromZonedTime(d, tz), "d")}</span>
@@ -80,22 +83,24 @@ export async function CalendarView({ sp, base = "/content/plan?view=calendar&" }
                     <Icon name={i.format} className="h-3.5 w-3.5" /><span className="truncate">{i.title}</span>
                   </Link>
                 ))}
-                {items.map((p) => (
-                  <Link key={p.id} href={`/content/posts/${p.id}`} className="flex items-center gap-1.5 rounded-lg bg-stone-2 px-2 py-1.5 text-xs hover:bg-primary/10">
-                    <span className={clsx("h-2 w-2 shrink-0 rounded-full", STATUS_DOT[p.status] ?? "bg-stone-3")} />
-                    <span className="num font-bold">{fmt((p.scheduledAt ?? p.publishedAt)!, "HH:mm")}</span>
-                    <Icon name={p.format} className="h-3.5 w-3.5 text-ink" />
-                    <span className="truncate">{label[p.format]}</span>
-                    {chipsOf(p.id).map((c) => <span key={c.id} title={`${c.label}: ${c.word}`} aria-label={`${c.label}: ${c.word}`} className={clsx("ml-auto h-2 w-2 shrink-0 rounded-sm", TONE_CLASS[c.tone])} />)}
-                  </Link>
-                ))}
+                {items.map((p) => {
+                  const at = (p.scheduledAt ?? p.publishedAt)!;
+                  const title = (p.caption || p.brief || "").split("\n").map((x) => x.trim()).find(Boolean)?.slice(0, 60) || label[p.format];
+                  return (
+                    <CalendarPost key={p.id} p={{
+                      id: p.id, format: p.format, status: p.status, time: fmt(at, "HH:mm"), iso: at.toISOString(), title, dot: STATUS_DOT[p.status] ?? "bg-stone-3",
+                      canApprove: can(session, "approval.decide", { type: "post", business: p.business, authorId: session?.role === "owner" ? null : p.createdBy }),
+                      chips: chipsOf(p.id).map((c) => ({ id: c.id, label: c.label, word: c.word, tone: c.tone })),
+                    }} />
+                  );
+                })}
                 {slots.map((s, i) => (
                   <Link key={i} href={`/content/studio?new=1&at=${key}T${s.time}&format=${s.format}`} className="flex items-center gap-1.5 rounded-lg border border-dashed border-line px-2 py-1.5 text-xs text-muted hover:border-primary hover:text-primary">
                     <span className="num font-bold">{s.time}</span><Icon name={s.format} className="h-3.5 w-3.5" /><span>{label[s.format]}</span>
                   </Link>
                 ))}
               </div>
-            </div>
+            </DayDrop>
           );
         })}
       </div>

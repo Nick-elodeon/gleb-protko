@@ -65,7 +65,7 @@ export function TranscriptPanel({ ed }: { ed: Ed }) {
             const isCut = cutIds.has(w.id) || (proj.cuts ?? []).some((c) => w.start < c.end && w.end > c.start);
             return (
               <button key={w.id} type="button" data-word={w.id} onClick={(e) => pick(w.id, e.shiftKey)}
-                className={clsx("mr-0.5 inline-block rounded px-1 text-[15px] hover:bg-stone-2", selected.has(w.id) && "bg-primary/20 ring-1 ring-primary/50", current === w.id && !selected.has(w.id) && "bg-warn/20",
+                className={clsx("mr-0.5 inline-block rounded px-1 text-body hover:bg-stone-2", selected.has(w.id) && "bg-primary/20 ring-1 ring-primary/50", current === w.id && !selected.has(w.id) && "bg-warn/20",
                   isCut && "text-muted line-through decoration-bad/70", omitted.has(w.id) && !isCut && "italic text-muted")}
                 title={w.raw && w.raw !== w.text ? `Распознано: ${w.raw}` : undefined}>{w.text}</button>
             );
@@ -113,7 +113,7 @@ function CutsList({ ed }: { ed: Ed }) {
   return (
     <section className="card p-3" data-testid="cuts">
       <div className="mb-2 flex items-center gap-2"><h3 className="h2 flex-1">Вырезы</h3><span className="text-xs text-muted">{cuts.length ? `${cuts.length} шт. · −${total.toFixed(1)} с` : "нет"}</span></div>
-      {cuts.length === 0 ? <p className="text-sm text-muted">Выделите слова выше и нажмите «Вырезать» либо запустите очистку. Исходный файл не меняется, любой вырез можно вернуть.</p> : (
+      {cuts.length === 0 ? <p className="text-sm text-muted">Выделите слова и нажмите «Вырезать». Исходный файл не меняется, вырез можно вернуть.</p> : (
         <ul className="divide-y divide-line">
           {[...cuts].sort((a, b) => a.start - b.start).map((c) => (
             <li key={c.id ?? c.start} className="flex flex-wrap items-center gap-2 py-2 text-sm">
@@ -212,27 +212,27 @@ function GetTranscript({ ed, embedded }: { ed: Ed; embedded?: boolean }) {
   const canAi = ed.ai.transcription && ed.canWrite && !!ed.audio && !!lang && consent;
   return (
     <section className={clsx(!embedded && "card p-4", "space-y-4")} data-testid="get-transcript">
-      {!embedded && <div><h3 className="h2">Сначала нужен текст ролика</h3><p className="mt-1 text-sm text-muted">Плеер уже работает. Текст нужен для титров, вырезов по словам и очистки. Выберите один из способов.</p></div>}
+      {!embedded && <div><h3 className="h2">Сначала нужен текст ролика</h3><p className="mt-1 text-sm text-muted">Плеер уже работает. Текст нужен для титров и вырезов. Выберите способ.</p></div>}
       <label className="block max-w-xs"><span className="label">Язык речи</span>
         <select className="input" value={lang} onChange={(e) => setLang(e.target.value as Lang)} data-testid="lang-select" disabled={!ed.canWrite}>
           <option value="">Выберите язык</option><option value="lv">Latviešu</option><option value="ru">Русский</option><option value="en">English</option>
         </select></label>
       <div className="rounded-xl border border-line p-3">
         <h4 className="text-sm font-semibold">Есть текст ролика? Вставьте его</h4>
-        <p className="text-xs text-muted">Обычный текст (слова расставятся по звуку) или субтитры SRT/VTT. Ключ ИИ не нужен, ничего не отправляется.</p>
+        <p className="text-xs text-muted">Обычный текст или субтитры SRT/VTT. ИИ не нужен, ничего не отправляется.</p>
         <textarea className="input mt-2 min-h-[110px]" value={text} onChange={(e) => setText(e.target.value)} placeholder="Вставьте сюда текст, который звучит в ролике" aria-label="Текст ролика" data-testid="paste-text" disabled={!ed.canWrite} />
         <button type="button" className="btn-primary mt-2 min-h-[44px]" disabled={!ed.canWrite || !lang || !text.trim() || busy !== ""} onClick={() => { setBusy("paste"); adopt(wordsFromPaste(text, ed.proj.duration, spans), "paste"); setBusy(""); }} data-testid="paste-apply">Расставить по звуку</button>
       </div>
       <div className="rounded-xl border border-line p-3">
-        <h4 className="text-sm font-semibold">Расшифровать с помощью ИИ (Gemini)</h4>
+        <h4 className="text-sm font-semibold">Расшифровать с помощью ИИ</h4>
         {ed.ai.transcription ? (
           <>
-            <p className="text-xs text-muted">Звук ролика (до {VIDEO_LIMITS.maxTotalSeconds} с, без картинки) уйдёт в Gemini через шлюз панели; запись не хранится. Текст вернётся как обычный текст — проверьте его.</p>
-            <label className="mt-2 flex min-h-[44px] items-start gap-2 text-sm"><input type="checkbox" className="mt-1 h-5 w-5" checked={consent} onChange={(e) => setConsent(e.target.checked)} data-testid="consent" /><span>Согласен отправить звук этого ролика на расшифровку (в записи нет клиентов и чужих личных данных)</span></label>
+            <p className="text-xs text-muted">Звук ролика (до {VIDEO_LIMITS.maxTotalSeconds} с, без картинки) уйдёт на расшифровку ИИ; запись не хранится. Текст вернётся как обычный текст — проверьте его.</p>
+            <label className="mt-2 flex min-h-[44px] items-start gap-2 text-sm"><input type="checkbox" className="mt-1 h-5 w-5" checked={consent} onChange={(e) => setConsent(e.target.checked)} data-testid="consent" /><span>Согласен отправить звук на расшифровку (в записи нет клиентов и чужих данных)</span></label>
             <button type="button" className="btn-primary mt-2 min-h-[44px]" disabled={!canAi || busy !== ""} onClick={() => void ai()} data-testid="ai-transcribe">{busy === "ai" ? "Расшифровываю…" : "Расшифровать"}</button>
             {!ed.audio && <p className="mt-1 text-xs text-muted">{ed.audioState === "working" ? "Звук ещё читается…" : "У файла нет звука, который можно прочитать."}</p>}
           </>
-        ) : <p className="text-xs text-muted">Ключ Gemini не подключён (его вводит владелец в «Автопилот → ИИ и бюджет»). Пока — вставьте текст выше: монтаж работает так же.</p>}
+        ) : <p className="text-xs text-muted">Расшифровка ИИ не подключена. Вставьте текст выше: монтаж работает так же.</p>}
         {note && <p role="alert" className="mt-2 text-sm text-bad-text" data-testid="ai-note">{note}</p>}
       </div>
     </section>

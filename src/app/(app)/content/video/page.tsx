@@ -12,11 +12,13 @@ import { fmtDateTime } from "@/components/ui/datetime";
 import { VideoStart } from "./start";
 import { ArchiveButton } from "./archive-button";
 import { FromMaterials } from "./from-materials";
+import { getBrand } from "@/lib/posts";
 import { FROM_MATERIALS, recentVideoMaterials } from "@/lib/video-editor/from-materials";
 
 export const dynamic = "force-dynamic";
 
-export default async function VideoPage() {
+export default async function VideoPage({ searchParams }: { searchParams: Promise<{ asset?: string; at?: string }> }) {
+  const sp = await searchParams;
   const s = await guardNav("content");
   if ((await loadFeatureFlags())["content.video"] !== true) notFound();
   const scope = await getScope();
@@ -24,20 +26,22 @@ export default async function VideoPage() {
   const projects = await listProjects(s, { business: scope === "all" ? null : scope });
   const defaults = Object.fromEntries(await Promise.all(businesses.map(async (b) => [b, await projectDefaults(b)] as const)));
   const writable = new Set(businesses);
+  // The speech language follows the brand (the first of its languages), not a fixed «lv».
+  const languages = Object.fromEntries(await Promise.all(businesses.map(async (b) => [b, (await getBrand(b)).defaultLanguages[0] ?? "ru"] as const)));
   const materials = businesses.length ? await recentVideoMaterials(s) : [];
   return (
     <div className="space-y-5">
       <p className="text-sm text-muted">
-        Монтаж ролика в браузере: расшифровка, вырезы, титры, музыка.
+        Монтаж ролика: речь в текст, вырезы, титры, музыка
         <InfoTip text="Видео остаётся на этом компьютере и никуда не отправляется, пока вы сами не нажмёте «Отправить в пост»." label="Куда идёт видео" />
       </p>
       {businesses.length > 0 ? (
-        <VideoStart businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} defaults={defaults} limits={{ files: VIDEO_LIMITS.maxFiles, mb: VIDEO_LIMITS.maxBytes / 1048576, seconds: VIDEO_LIMITS.maxTotalSeconds }} />
+        <VideoStart businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} defaults={defaults} languages={languages} limits={{ files: VIDEO_LIMITS.maxFiles, mb: VIDEO_LIMITS.maxBytes / 1048576, seconds: VIDEO_LIMITS.maxTotalSeconds }} />
       ) : (
         <div className="card p-4 text-sm text-muted">Создавать ролики может менеджер, владелец и SMM. Ваши проекты ниже можно только смотреть.</div>
       )}
       {businesses.length > 0 && (
-        <FromMaterials businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} maxClips={FROM_MATERIALS.maxClips}
+        <FromMaterials businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} languages={languages} preselectAsset={sp.asset} maxClips={FROM_MATERIALS.maxClips}
           materials={materials.map((m) => ({ id: m.id, assetId: m.assetId, name: m.title || m.name || "видео", bytes: m.bytes, durationSec: m.durationSec, business: m.business, createdAt: m.createdAt.toISOString() }))} />
       )}
       <div>
@@ -55,7 +59,7 @@ export default async function VideoPage() {
                   </div>
                 </Link>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  {p.exportAssetId && <span className={`chip ${p.exportedVersion === p.currentVersion ? "bg-ok/10 text-ok-text" : "bg-warn/10 text-warn-text"}`}>{p.exportedVersion === p.currentVersion ? "Экспорт актуален" : "Экспорт устарел"}</span>}
+                  {p.exportAssetId && <span className={`chip ${p.exportedVersion === p.currentVersion ? "bg-ok/10 text-ok-text" : "bg-warn/10 text-warn-text"}`}>{p.exportedVersion === p.currentVersion ? "Ролик актуален" : "Ролик устарел"}</span>}
                   {p.postId && <Link href={`/content/posts/${p.postId}`} className="chip bg-stone text-ink">Reels-пост</Link>}
                   {writable.has(p.business) && <ArchiveButton id={p.id} />}
                 </div>

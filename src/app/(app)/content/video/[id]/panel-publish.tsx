@@ -8,6 +8,8 @@ import { probeVideoFile } from "@/lib/video-editor/client/media";
 import type { ManualPack } from "@/lib/video-editor/manual-pack";
 import { VIDEO_LIMITS, exportMatchesPreview } from "@/lib/video-editor/limits";
 import type { Ed } from "./ed";
+import { STATUS_TEXT } from "@/components/ui";
+import { t } from "@/i18n";
 
 type ExportFile = { url: string; blob: Blob; version: number; width: number; height: number; seconds: number; expected: number; codec: string; warn: string };
 type LinkInfo = { postId: string | null; posts: Array<{ id: string; brief: string; status: string; caption: string }> };
@@ -23,6 +25,8 @@ export function PublishPanel({ ed }: { ed: Ed }) {
   const [link, setLink] = useState<LinkInfo | null>(null);
   const [pack, setPack] = useState<ManualPack | null>(null);
   const [postPick, setPostPick] = useState("");
+  const [linking, setLinking] = useState(false);
+  const [linkErr, setLinkErr] = useState("");
 
   const loadLink = useCallback(async () => {
     try { setLink(await api<LinkInfo>(`/api/video/projects/${ed.projectId}/link`)); } catch (e) { setErr(errorMessage(e)); }
@@ -64,14 +68,16 @@ export function PublishPanel({ ed }: { ed: Ed }) {
       fd.set("file", new File([exp.blob], `${ed.project.title || "video"}.mp4`, { type: "video/mp4" })); fd.set("version", String(exp.version));
       const r = await api<{ assetId: string; stale: boolean; postId: string | null }>(`/api/video/projects/${ed.projectId}/export`, { method: "POST", body: fd });
       setServerExport({ version: exp.version, has: true });
-      ed.say(r.postId ? "Видео отправлено в пост Reels: панель приведёт его к 1080×1920 и подготовит обложку." : "Видео сохранено в проекте. Привяжите его к посту Reels ниже.", "ok");
+      ed.say(r.postId ? t("content.videoPublish.videoVPoste") : "Видео сохранено в проекте. Привяжите его к посту Reels ниже.", "ok");
       await loadLink();
     } catch (e) { setErr(errorMessage(e)); } finally { setUploading(false); }
   }
 
-  async function doLink(body: { postId?: string; create?: boolean }) {
-    setErr("");
-    try { await api(`/api/video/projects/${ed.projectId}/link`, { method: "POST", body }); await loadLink(); ed.say("Видео привязано к посту Reels.", "ok"); } catch (e) { setErr(errorMessage(e)); }
+  /** Link to a post (or create one). Linking an already linked post puts the saved video into it again: this is «Отправить в пост» for the saved export. */
+  async function doLink(body: { postId?: string; create?: boolean }, okText = "Видео привязано к посту Reels.") {
+    if (linking) return;
+    setLinking(true); setLinkErr("");
+    try { await api(`/api/video/projects/${ed.projectId}/link`, { method: "POST", body }); await loadLink(); ed.say(okText, "ok"); } catch (e) { setLinkErr(errorMessage(e)); } finally { setLinking(false); }
   }
 
   const stale = serverExport.has && serverExport.version !== ed.savedVersion;
@@ -79,10 +85,10 @@ export function PublishPanel({ ed }: { ed: Ed }) {
     <div className="space-y-4" data-testid="publish-panel">
       <section className="card p-3">
         <div className="flex flex-wrap items-center gap-2"><h3 className="h2 flex-1">Экспорт MP4</h3>
-          {serverExport.has && <span className={clsx("chip", stale ? "bg-warn/10 text-warn-text" : "bg-ok/10 text-ok-text")} data-testid="export-state">{stale ? `Экспорт устарел (из v${serverExport.version}, сейчас v${ed.savedVersion})` : `Экспорт актуален (v${serverExport.version})`}</span>}</div>
+          {serverExport.has && <span className={clsx("chip", stale ? "bg-warn/10 text-warn-text" : "bg-ok/10 text-ok-text")} data-testid="export-state">{stale ? t("content.videoPublish.rolikUstarel") : `Экспорт актуален (v${serverExport.version})`}</span>}</div>
         
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <button type="button" className="btn-primary min-h-[44px]" onClick={() => void run()} disabled={!!progress || !ed.file} data-testid="export-btn">{progress ? "Собираю…" : exp ? "Собрать заново" : "Экспорт MP4"}</button>
+          <button type="button" className="btn-primary min-h-[44px]" onClick={() => void run()} disabled={!!progress || !ed.file} data-testid="export-btn">{progress ? "Собираю…" : exp ? "Собрать заново" : t("content.videoPublish.sobratVideo")}</button>
           {progress && <button type="button" className="btn-ghost min-h-[44px]" onClick={() => abort.current?.abort()} data-testid="export-cancel">Отмена</button>}
           {progress && <div className="min-w-[160px] flex-1" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.progress * 100)} aria-label="Ход экспорта">
             <div className="h-2 overflow-hidden rounded-full bg-stone-2"><div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(progress.progress * 100)}%` }} /></div>
@@ -93,7 +99,10 @@ export function PublishPanel({ ed }: { ed: Ed }) {
           <div className="mt-3 space-y-2 rounded-lg border border-line p-3" data-testid="saved-export">
             <div className="text-sm"><b>Сохранённый ролик</b>{serverExport.version ? ` · версия v${serverExport.version}` : ""}{pack.video.seconds ? ` · ${Math.round(pack.video.seconds)} с` : ""}</div>
             <video src={pack.video.url} controls playsInline preload="metadata" className="max-h-[320px] rounded-lg bg-ink" aria-label="Сохранённый ролик" />
-            <a className="btn-ghost min-h-[44px]" href={pack.video.url} download={pack.video.fileName}>Скачать</a>
+            <div className="flex flex-wrap gap-2">
+              <a className="btn-ghost min-h-[44px]" href={pack.video.url} download={pack.video.fileName}>Скачать</a>
+              {ed.canWrite && link?.postId && <button type="button" className="btn-primary min-h-[44px]" disabled={linking} onClick={() => void doLink({ postId: link.postId! }, t("content.videoPublish.videoVPoste"))} data-testid="send-saved">{linking ? "Отправляю…" : "Отправить в пост"}</button>}
+            </div>
           </div>
         )}
         {exp && (
@@ -111,25 +120,31 @@ export function PublishPanel({ ed }: { ed: Ed }) {
 
       <section className="card p-3" data-testid="post-link">
         <h3 className="h2">Пост Reels</h3>
-        {link?.postId ? <><p className="mt-1 text-sm">Ролик связан с <Link className="text-primary underline" href={`/content/posts/${link.postId}`}>постом</Link>. «Отправить в пост» положит туда это видео.</p><p className="text-sm text-muted">Публикация — в «Решениях».</p></>
-          : <p className="mt-1 text-sm text-muted">Видео пока не привязано ни к одному посту.</p>}
+        {link?.postId ? <>
+          <p className="mt-1 text-sm">Ролик связан с постом. «Отправить в пост» положит туда это видео.</p>
+          <p className="text-sm text-muted">Публикация — в «Решениях».</p>
+          <Link className="btn-primary mt-2 inline-flex min-h-[44px] items-center" href={`/content/posts/${link.postId}`} data-testid="open-post">{t("content.videoPublish.otkrytPostReels")}</Link>
+          {!serverExport.has && !exp && <p className="mt-2 text-sm text-muted">{t("content.videoPublish.soberiteZanovo")}</p>}
+        </>
+          : <p className="mt-1 text-sm text-muted">{t("content.videoPublish.videoPokaBezPosta")}</p>}
+        {linkErr && <p role="alert" className="mt-2 text-sm text-bad-text" data-testid="link-error">{linkErr}</p>}
         {ed.canWrite && !link?.postId && (
           <div className="mt-2 flex flex-wrap items-end gap-2">
             {link && link.posts.length > 0 && (
               <label className="block min-w-[200px] flex-1"><span className="label !mb-0.5">Черновик Reels</span>
                 <select className="input" value={postPick} onChange={(e) => setPostPick(e.target.value)} data-testid="post-select">
                   <option value="">Выберите пост</option>
-                  {link.posts.map((p) => <option key={p.id} value={p.id}>{(p.caption || p.brief || "Без названия").slice(0, 60)} · {p.status}</option>)}
+                  {link.posts.map((p) => <option key={p.id} value={p.id}>{(p.caption || p.brief || "Без названия").slice(0, 60)} · {STATUS_TEXT[p.status as keyof typeof STATUS_TEXT] ?? p.status}</option>)}
                 </select></label>
             )}
-            <button type="button" className="btn-ghost min-h-[44px]" disabled={!postPick} onClick={() => void doLink({ postId: postPick })}>Привязать</button>
-            <button type="button" className="btn-ghost min-h-[44px]" onClick={() => void doLink({ create: true })} data-testid="create-post">Создать черновик Reels</button>
+            <button type="button" className="btn-ghost min-h-[44px]" disabled={!postPick || linking} onClick={() => void doLink({ postId: postPick })}>Привязать</button>
+            <button type="button" className="btn-ghost min-h-[44px]" disabled={linking} onClick={() => void doLink({ create: true })} data-testid="create-post">{linking ? "Создаю…" : t("content.videoPublish.sozdatPostReels")}</button>
           </div>
         )}
       </section>
 
       <section className="card p-3" data-testid="manual-pack">
-        <h3 className="h2">Ручной пакет для публикации</h3>
+        <h3 className="h2">Если выкладываете сами</h3>
         <p className="text-xs text-muted">Видео, подпись и шаги, чтобы выложить Reels вручную.</p>
         {!pack ? <p className="mt-2 text-sm text-muted">Пакет появится после первого экспорта.</p> : (
           <>

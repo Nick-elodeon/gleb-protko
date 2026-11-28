@@ -2,10 +2,11 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PoolCard } from "@/lib/pool/query";
+import { t } from "@/i18n";
 
 const KIND = { photo: "Фото", video: "Видео", voice: "Голос", text: "Заметка" } as const;
 const BIZ: Record<string, string> = { homestory: "HomeStory", polar: "Polar" };
-const FORMATS = [["post", "Пост"], ["carousel", "Карусель"], ["story", "Сторис"], ["reel", "Reels"]] as const;
+const FORMATS = [["post", "пост"], ["carousel", "карусель"], ["story", "сторис"], ["reel", "Reels"]] as const;
 
 export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab }: { initial: PoolCard[]; nextCursor: string | null; query: Record<string, string>; canWrite: boolean; canConsent: boolean; tab: string }) {
   const [items, setItems] = useState(initial);
@@ -73,7 +74,7 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
               </div>
               {open.assetId && (open.kind === "photo" || open.kind === "video") && (
                 <div className="grid grid-cols-2 gap-2">
-                  {FORMATS.map(([f, label]) => <a key={f} className="btn-primary text-center" href={`/content/studio?asset=${open.assetId}&format=${f}`}>{label}</a>)}
+                  {FORMATS.filter(([f]) => f !== "reel" || open.kind === "video").map(([f, label]) => <a key={f} className="btn-primary text-center" href={f === "reel" ? `/content/video?asset=${open.assetId}` : `/content/studio?asset=${open.assetId}&format=${f}`}>{t("content.poolGrid.sdelat")} {label}</a>)}
                 </div>
               )}
               <div className="text-right">

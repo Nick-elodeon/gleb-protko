@@ -1,9 +1,12 @@
 import type { MediaKind } from "@/lib/db/schema";
 import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
-import { formatInTimeZone } from "date-fns-tz";
+import Link from "next/link";
+import { addDays, differenceInCalendarDays, startOfWeek } from "date-fns";
+import { formatInTimeZone, toZonedTime } from "date-fns-tz";
 import { db, schema } from "@/lib/db";
 import { aiReady } from "@/lib/ai";
+import { t as tl } from "@/i18n";
 import { env } from "@/lib/env";
 import { getAssets, getAsset } from "@/lib/assets";
 import { templatesFor } from "@/templates";
@@ -33,9 +36,17 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
     db().select().from(schema.postEvents).where(eq(schema.postEvents.postId, id)).orderBy(desc(schema.postEvents.createdAt)).limit(30),
     post.coverAssetId ? getAsset(post.coverAssetId) : Promise.resolve(null),
   ]);
-  const carouselMode = post.format === "carousel" && Boolean(post.preset) && (await loadFeatureFlags())["content.carousel"];
   const tz = env().TZ_BUSINESS;
   const session = await getSession();
+  const flags = await loadFeatureFlags();
+  // The same rule as the «approve» branch of the API: publishing is a decision, nobody approves their own request.
+  const canApprove = can(session, "approval.decide", { type: "post", business: post.business, authorId: session?.role === "owner" ? null : post.createdBy });
+  const planOn = flags["content.plan"] === true;
+  const carouselMode = post.format === "carousel" && Boolean(post.preset) && flags["content.carousel"];
+  const backWeek = post.scheduledAt ? differenceInCalendarDays(startOfWeek(toZonedTime(post.scheduledAt, tz), { weekStartsOn: 1 }), startOfWeek(toZonedTime(new Date(), tz), { weekStartsOn: 1 })) / 7 : 0;
+  const back = post.scheduledAt || !planOn
+    ? { href: `/content/plan?view=calendar${backWeek ? `&w=${backWeek}` : ""}`, label: tl("content.postPage.kalendar") }
+    : { href: "/content/plan", label: tl("content.postPage.plan") };
   const chips = (await db().select().from(schema.publicationDeliveries).where(eq(schema.publicationDeliveries.postId, id)).orderBy(schema.publicationDeliveries.createdAt))
     .filter((d) => d.status !== "cancelled").map(chipOf);
   const lint = await lintPost(post);
@@ -47,6 +58,7 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
 
   return (
     <div className="space-y-5">
+      <Link href={back.href} className="inline-block text-sm font-bold text-primary" data-testid="back-link">← {back.label}</Link>
       <header className="flex flex-wrap items-center gap-2">
         <h1 className="h1 mr-2">Студия</h1>
         <FormatBadge format={post.format} />
@@ -68,11 +80,11 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
       )}
       {["ready", "approved", "scheduled", "failed", "published"].includes(post.status) && <div><PackageButton postId={post.id} /></div>}
       {carouselMode ? (
-        <CarouselPanel postId={post.id} editor={Boolean((await loadFeatureFlags())["content.editor"]) && can(session, "content.write", { business: post.business })} aiReady={await aiReady()} files={Object.fromEntries(outputs.map((a) => [a.id, a.storageKey]))} />
+        <CarouselPanel postId={post.id} canApprove={canApprove} scheduledAt={post.scheduledAt?.toISOString() ?? null} editor={Boolean(flags["content.editor"]) && can(session, "content.write", { business: post.business })} aiReady={await aiReady()} files={Object.fromEntries(outputs.map((a) => [a.id, a.storageKey]))} />
       ) : (
       <PostEditor
         post={{
-          id: post.id, format: post.format, status: post.status, language: post.language, caption: post.caption, hashtags: post.hashtags,
+          id: post.id, format: post.format, status: post.status, updatedAt: post.updatedAt.toISOString(), language: post.language, caption: post.caption, hashtags: post.hashtags,
           frames: post.frames, brief: post.brief, pillar: post.pillar, videoOptions: post.videoOptions,
         }}
         outputs={outputs.map((a) => ({ id: a.id, kind: a.kind as MediaKind, key: a.storageKey }))}
@@ -81,6 +93,7 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
         templates={tpl}
         events={events.map((e) => ({ id: e.id, type: e.type, message: e.message, actor: e.actor, at: formatInTimeZone(e.createdAt, tz, "dd.MM HH:mm") }))}
         scheduledAt={post.scheduledAt?.toISOString() ?? null}
+        canApprove={canApprove}
         aiReady={await aiReady()}
         stuck={post.status === "generating" && Date.now() - post.updatedAt.getTime() > 120_000}
         insights={insights.map((i) => ({ views: i.views, reach: i.reach, saves: i.saves, shares: i.shares, likes: i.likes, comments: i.comments }))}

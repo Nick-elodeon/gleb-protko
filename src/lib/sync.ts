@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
 import { db, schema } from "./db";
 import { findOrCreateContact } from "./crm/service";
@@ -20,50 +20,154 @@ const day = (d: Date) => formatInTimeZone(d, env().TZ_BUSINESS, "yyyy-MM-dd");
 
 // ------------------------------------------------------------------ Instagram insights
 
-export async function syncInstagramInsights() {
-  const conn = await ig.getConnection();
-  if (!conn) return { skipped: "instagram not connected" };
+type Biz = "polar" | "homestory";
+type Ctx = { conn: ig.IgConn; business: Biz | null; connectionId: string | null };
+type Counts = { media: number; stories: number; facebook: number; skipped: number };
+
+/** Remote id → panel post, from the deliveries (every channel) and the legacy `posts.ig_media_ids`. */
+async function postsByRemoteId(business: Biz | null) {
+  const map = new Map<string, string>();
+  const posts = await db().select({ id: schema.posts.id, ids: schema.posts.igMediaIds, business: schema.posts.business }).from(schema.posts).where(eq(schema.posts.status, "published"));
+  for (const p of posts) if (!business || p.business === business) for (const m of p.ids ?? []) map.set(m, p.id);
+  const dl = await db().select({ postId: schema.publicationDeliveries.postId, ids: schema.publicationDeliveries.remoteIds, business: schema.publicationDeliveries.business })
+    .from(schema.publicationDeliveries).where(eq(schema.publicationDeliveries.status, "published"));
+  for (const d of dl) if (!business || d.business === business) for (const m of d.ids ?? []) map.set(m, d.postId);
+  return map;
+}
+
+async function upsertInsight(row: typeof schema.mediaInsights.$inferInsert, onSkip?: Partial<typeof schema.mediaInsights.$inferInsert>) {
+  await db().insert(schema.mediaInsights).values(row).onConflictDoUpdate({ target: schema.mediaInsights.igMediaId, set: onSkip ?? row });
+}
+
+/** One Instagram account: recent media + our fresh stories + the account's day. Throws only for an auth error (the caller marks the connection broken). */
+async function syncIgAccount(c: Ctx, c2: Counts) {
+  const { conn, business, connectionId } = c;
   const media = await ig.listRecentMedia(conn, 40);
-  const ours = await db().select({ id: schema.posts.id, ids: schema.posts.igMediaIds }).from(schema.posts)
-    .where(eq(schema.posts.status, "published"));
-  const postByMedia = new Map<string, string>();
-  for (const p of ours) for (const m of p.ids) postByMedia.set(m, p.id);
+  const byRemote = await postsByRemoteId(business);
+  const tag = { business, connectionId, channel: "instagram" };
 
   for (const m of media) {
-    const ins = await ig.mediaInsights(conn, m.id);
-    const row = {
-      igMediaId: m.id, postId: postByMedia.get(m.id) ?? null, mediaType: m.media_product_type ?? m.media_type,
-      permalink: m.permalink ?? null, postedAt: m.timestamp ? new Date(m.timestamp) : null,
-      views: ins.views ?? 0, reach: ins.reach ?? 0, likes: m.like_count ?? 0, comments: m.comments_count ?? 0,
-      saves: ins.saved ?? 0, shares: ins.shares ?? 0, interactions: ins.total_interactions ?? 0, raw: ins, fetchedAt: new Date(),
-    };
-    await db().insert(schema.mediaInsights).values(row).onConflictDoUpdate({ target: schema.mediaInsights.igMediaId, set: row });
+    const base = { ...tag, igMediaId: m.id, postId: byRemote.get(m.id) ?? null, mediaType: m.media_product_type ?? m.media_type, permalink: m.permalink ?? null, postedAt: m.timestamp ? new Date(m.timestamp) : null, likes: m.like_count ?? 0, comments: m.comments_count ?? 0 };
+    try {
+      const ins = await ig.mediaInsights(conn, m.id);
+      await upsertInsight({ ...base, views: ins.views ?? 0, reach: ins.reach ?? 0, saves: ins.saved ?? 0, shares: ins.shares ?? 0, interactions: ins.total_interactions ?? 0, raw: ins, fetchedAt: new Date() });
+      c2.media++;
+    } catch (e) {
+      if (ig.isAuthError(e) || !(e instanceof ig.IgError)) throw e;
+      // fresh media / a story with few viewers: keep the counters of the list, never zero the views we already have
+      c2.skipped++;
+      await upsertInsight({ ...base, fetchedAt: new Date() }, { business, connectionId, channel: "instagram", likes: base.likes, comments: base.comments, permalink: base.permalink, postedAt: base.postedAt, ...(base.postId ? { postId: base.postId } : {}) });
+    }
   }
 
-  // Stories are not in /media after 24 h — fetch insights for our published story ids directly.
+  // Stories are not in /media after 24 h: fetch the insights of our published story ids directly.
   const since = new Date(Date.now() - 2 * 86_400_000);
-  const stories = await db().select().from(schema.posts)
+  const storyIds = new Map<string, { postId: string; at: Date | null }>();
+  const stories = await db().select({ id: schema.posts.id, ids: schema.posts.igMediaIds, at: schema.posts.publishedAt, business: schema.posts.business }).from(schema.posts)
     .where(and(eq(schema.posts.format, "story"), eq(schema.posts.status, "published"), gte(schema.posts.publishedAt, since)));
-  for (const s of stories) {
-    for (const id of s.igMediaIds) {
+  for (const s of stories) if (!business || s.business === business) for (const id of s.ids ?? []) storyIds.set(id, { postId: s.id, at: s.at });
+  const dl = await db().select({ postId: schema.publicationDeliveries.postId, ids: schema.publicationDeliveries.remoteIds, at: schema.publicationDeliveries.finishedAt })
+    .from(schema.publicationDeliveries).where(and(
+      eq(schema.publicationDeliveries.channel, "instagram"), eq(schema.publicationDeliveries.format, "story"), eq(schema.publicationDeliveries.status, "published"),
+      gte(schema.publicationDeliveries.finishedAt, since), business ? eq(schema.publicationDeliveries.business, business) : undefined,
+      connectionId ? eq(schema.publicationDeliveries.connectionId, connectionId) : undefined));
+  for (const d of dl) for (const id of d.ids ?? []) storyIds.set(id, { postId: d.postId, at: d.at });
+  for (const [id, s] of storyIds) {
+    try {
       const ins = await ig.mediaInsights(conn, id);
       if (!Object.keys(ins).length) continue;
-      const row = {
-        igMediaId: id, postId: s.id, mediaType: "STORY", permalink: null, postedAt: s.publishedAt,
-        views: ins.views ?? 0, reach: ins.reach ?? 0, likes: 0, comments: 0, saves: 0, shares: ins.shares ?? 0,
-        interactions: ins.total_interactions ?? 0, raw: ins, fetchedAt: new Date(),
-      };
-      await db().insert(schema.mediaInsights).values(row).onConflictDoUpdate({ target: schema.mediaInsights.igMediaId, set: row });
+      await upsertInsight({ ...tag, igMediaId: id, postId: s.postId, mediaType: "STORY", permalink: null, postedAt: s.at, views: ins.views ?? 0, reach: ins.reach ?? 0, likes: 0, comments: 0, saves: 0, shares: ins.shares ?? 0, interactions: ins.total_interactions ?? 0, raw: ins, fetchedAt: new Date() });
+      c2.stories++;
+    } catch (e) {
+      if (ig.isAuthError(e) || !(e instanceof ig.IgError)) throw e;
+      c2.skipped++;
     }
   }
 
   const y = new Date(Date.now() - 86_400_000);
-  const acc = await ig.accountInsights(conn, new Date(y.getTime() - 86_400_000), y).catch(() => null);
+  let acc: Awaited<ReturnType<typeof ig.accountInsights>> | null = null;
+  try { acc = await ig.accountInsights(conn, new Date(y.getTime() - 86_400_000), y); } catch (e) { if (ig.isAuthError(e) || !(e instanceof ig.IgError)) throw e; }
   if (acc) {
-    const r = { day: day(y), followers: acc.followers ?? null, reach: acc.reach ?? null, views: acc.views ?? null, profileLinksTaps: acc.profile_links_taps ?? null, raw: acc as Record<string, unknown> };
-    await db().insert(schema.accountDaily).values(r).onConflictDoUpdate({ target: schema.accountDaily.day, set: r });
+    const r = { day: day(y), business, connectionId, followers: acc.followers ?? null, reach: acc.reach ?? null, views: acc.views ?? null, profileLinksTaps: acc.profile_links_taps ?? null, raw: acc as Record<string, unknown> };
+    await db().insert(schema.accountDaily).values(r).onConflictDoUpdate({ target: [schema.accountDaily.business, schema.accountDaily.day], set: r });
   }
-  return { media: media.length, stories: stories.length };
+}
+
+/** Facebook Page posts the panel published (deliveries, channel facebook, last 60 days): reactions / comments / shares and, where the Graph API allows, impressions and reach. */
+async function syncFbPage(c: Ctx, c2: Counts) {
+  const { conn, business, connectionId } = c;
+  const since = new Date(Date.now() - 60 * 86_400_000);
+  const D = schema.publicationDeliveries;
+  const dl = await db().select({ postId: D.postId, ids: D.remoteIds }).from(D).where(and(
+    eq(D.channel, "facebook"), eq(D.status, "published"), gte(D.finishedAt, since), business ? eq(D.business, business) : undefined, connectionId ? eq(D.connectionId, connectionId) : undefined));
+  for (const d of dl) {
+    for (const id of d.ids ?? []) {
+      try {
+        const f = await ig.facebookPostInsights(conn, id);
+        await upsertInsight({
+          igMediaId: id, business, connectionId, channel: "facebook", postId: d.postId, mediaType: "FACEBOOK_POST", permalink: f.permalink, postedAt: f.createdAt ? new Date(f.createdAt) : null,
+          views: f.impressions ?? 0, reach: f.reach ?? 0, likes: f.reactions, comments: f.comments, saves: 0, shares: f.shares, interactions: f.reactions + f.comments + f.shares,
+          raw: { ...f.raw, impressionsKnown: f.impressions !== null }, fetchedAt: new Date(),
+        });
+        c2.facebook++;
+      } catch (e) {
+        if (ig.isAuthError(e) || !(e instanceof ig.IgError)) throw e;
+        c2.skipped++;
+      }
+    }
+  }
+}
+
+export type InsightsSyncResult = {
+  skipped?: string; media: number; stories: number; facebook: number; skippedItems: number; linked: number;
+  connections: { id: string | null; business: Biz | null; channel: string; ok: boolean; error?: string }[];
+};
+
+/**
+ * Insights of every connected account (`social_connections`, active + usable token) per brand: Instagram media/stories/account day and
+ * Facebook Page posts of our deliveries. The legacy `ig_account` / env key is used only when no Instagram connection exists. An auth
+ * error marks that connection `broken` and the rest go on; other per-media errors are skipped and counted.
+ */
+export async function syncInstagramInsights(): Promise<InsightsSyncResult> {
+  const { connectionState, usable, authOf, markConnectionBroken, legacyInstagram } = await import("./content/publish/connections");
+  const rows = await db().select().from(schema.socialConnections)
+    .where(and(eq(schema.socialConnections.status, "active"), inArray(schema.socialConnections.channel, ["instagram", "facebook"])));
+  const counts: Counts = { media: 0, stories: 0, facebook: 0, skipped: 0 };
+  const out: InsightsSyncResult["connections"] = [];
+  const hasIg = rows.some((r) => r.channel === "instagram");
+
+  const run = async (r: (typeof rows)[number]) => {
+    const rec = { id: r.id as string | null, business: r.business as Biz | null, channel: r.channel, ok: false } as InsightsSyncResult["connections"][number];
+    out.push(rec);
+    if (!usable(connectionState(r))) { rec.error = "connection not usable"; return; }
+    let auth;
+    try { auth = authOf(r); } catch (e) { rec.error = "token unreadable"; await markConnectionBroken(r.id, e instanceof Error ? e.message : "token unreadable"); return; }
+    const c: Ctx = { conn: { igUserId: auth.externalId, token: auth.token, mode: "facebook" }, business: r.business, connectionId: r.id };
+    try {
+      if (r.channel === "instagram") await syncIgAccount(c, counts); else await syncFbPage(c, counts);
+      rec.ok = true;
+    } catch (e) {
+      const msg = redactError(e, [auth.token]).message;
+      rec.error = msg.slice(0, 200);
+      if (ig.isAuthError(e)) await markConnectionBroken(r.id, msg);
+      else console.error(`[sync] insights ${r.channel} ${r.business}:`, msg);
+    }
+  };
+  for (const r of rows) await run(r);
+
+  if (!hasIg) {
+    const legacy = await ig.getConnection().catch(() => null);
+    if (legacy) {
+      const business = (await legacyInstagram().catch(() => null))?.business ?? null;
+      const rec = { id: null, business, channel: "instagram", ok: false } as InsightsSyncResult["connections"][number];
+      out.push(rec);
+      try { await syncIgAccount({ conn: legacy, business, connectionId: null }, counts); rec.ok = true; }
+      catch (e) { rec.error = redactError(e, [legacy.token]).message.slice(0, 200); }
+    }
+  }
+  if (!out.length) return { skipped: "instagram not connected", media: 0, stories: 0, facebook: 0, skippedItems: 0, linked: 0, connections: [] };
+  const linked = await linkInsightsToPosts();
+  return { media: counts.media, stories: counts.stories, facebook: counts.facebook, skippedItems: counts.skipped, linked, connections: out };
 }
 
 // ------------------------------------------------------------------ Meta Ads
@@ -264,10 +368,26 @@ export async function refreshIgToken() {
   return { expiresAt: r?.expiresAt };
 }
 
-export async function linkInsightsToPosts() {
-  const rows = await db().select().from(schema.posts).where(and(eq(schema.posts.status, "published"), isNotNull(schema.posts.publishedAt)));
-  for (const p of rows) {
-    if (!p.igMediaIds.length) continue;
-    await db().update(schema.mediaInsights).set({ postId: p.id }).where(inArray(schema.mediaInsights.igMediaId, p.igMediaIds));
+/**
+ * Bind insight rows to panel posts by the remote ids of the deliveries (any channel) and the legacy `posts.ig_media_ids`; the row takes
+ * the brand of its post when it has none. Returns how many rows changed.
+ */
+export async function linkInsightsToPosts(): Promise<number> {
+  const rows = await db().select({ id: schema.mediaInsights.igMediaId, postId: schema.mediaInsights.postId, business: schema.mediaInsights.business }).from(schema.mediaInsights);
+  if (!rows.length) return 0;
+  const byRemote = new Map<string, string>();
+  const posts = await db().select({ id: schema.posts.id, ids: schema.posts.igMediaIds }).from(schema.posts).where(eq(schema.posts.status, "published"));
+  for (const p of posts) for (const m of p.ids ?? []) byRemote.set(m, p.id);
+  const dl = await db().select({ postId: schema.publicationDeliveries.postId, ids: schema.publicationDeliveries.remoteIds }).from(schema.publicationDeliveries).where(eq(schema.publicationDeliveries.status, "published"));
+  for (const d of dl) for (const m of d.ids ?? []) byRemote.set(m, d.postId);
+  const todo = new Map<string, string[]>();
+  for (const r of rows) { const p = byRemote.get(r.id); if (p && r.postId !== p) todo.set(p, [...(todo.get(p) ?? []), r.id]); }
+  let n = 0;
+  for (const [postId, ids] of todo) {
+    await db().update(schema.mediaInsights).set({ postId }).where(inArray(schema.mediaInsights.igMediaId, ids));
+    n += ids.length;
   }
+  // rows without a brand take the brand of their post
+  await db().execute(sql`update media_insights m set business = p.business from posts p where m.post_id = p.id and m.business is null`);
+  return n;
 }

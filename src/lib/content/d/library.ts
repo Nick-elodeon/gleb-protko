@@ -167,7 +167,7 @@ export async function libraryList(s: Session, f: LibraryFilter = {}): Promise<{ 
   const tagRows = ids.length ? await db().select().from(schema.postTags).where(inArray(schema.postTags.postId, ids)) : [];
   const favRows = ids.length ? await db().select({ postId: schema.postFavorites.postId }).from(schema.postFavorites).where(and(eq(schema.postFavorites.userId, s.userId), inArray(schema.postFavorites.postId, ids))) : [];
   const ideaRows = ids.length ? await db().select({ postId: schema.contentIdeas.postId, title: schema.contentIdeas.title }).from(schema.contentIdeas).where(inArray(schema.contentIdeas.postId, ids)) : [];
-  const insRows = ids.length ? await db().select().from(schema.mediaInsights).where(inArray(schema.mediaInsights.postId, ids)) : [];
+  const insRows = ids.length ? await db().select().from(schema.mediaInsights).where(and(inArray(schema.mediaInsights.postId, ids), eq(schema.mediaInsights.channel, "instagram"))) : [];
   const thumbIds = rows.map((r) => r.coverAssetId ?? r.outputAssetIds?.[0] ?? r.sourceAssetIds?.[0]).filter((x): x is string => Boolean(x));
   const assets = thumbIds.length ? await db().select({ id: schema.assets.id, key: schema.assets.storageKey, kind: schema.assets.kind, vis: schema.assets.visibility }).from(schema.assets).where(inArray(schema.assets.id, thumbIds)) : [];
   const items: LibraryItem[] = rows.map((p) => {
@@ -202,7 +202,7 @@ export type BestPost = { id: string; business: Business; format: Post["format"];
 export async function bestPosts(s: Session, business: Business, limit = 6): Promise<BestPost[]> {
   assertScope(s, business);
   const P = schema.posts;
-  const rows = await db().select({ p: P, i: schema.mediaInsights }).from(P).leftJoin(schema.mediaInsights, eq(schema.mediaInsights.postId, P.id))
+  const rows = await db().select({ p: P, i: schema.mediaInsights }).from(P).leftJoin(schema.mediaInsights, and(eq(schema.mediaInsights.postId, P.id), eq(schema.mediaInsights.channel, "instagram")))
     .where(and(eq(P.business, business), inArray(P.status, ["approved", "scheduled", "publishing", "published"]))).orderBy(desc(P.updatedAt)).limit(120);
   const seen = new Set<string>();
   const scored = rows.map(({ p, i }) => {

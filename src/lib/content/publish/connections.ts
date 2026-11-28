@@ -246,6 +246,14 @@ async function setHealth(row: Row, health: "ok" | "expiring" | "broken", actor: 
   });
 }
 
+/** Another job (insights sync) met an auth error with this account's token: record `broken` (the owner sees «Нужно переподключить»). Never throws. */
+export async function markConnectionBroken(id: string, why: string, actor: Actor = SYSTEM): Promise<void> {
+  try {
+    const row = await getConnection(id);
+    if (row && row.status === "active") await setHealth(row, "broken", actor, why);
+  } catch { /* best effort */ }
+}
+
 /** Ask the network if the account still works. Never throws. */
 export async function checkHealth(id: string, actor: Actor = SYSTEM): Promise<ConnectionView | null> {
   const row = await getConnection(id);

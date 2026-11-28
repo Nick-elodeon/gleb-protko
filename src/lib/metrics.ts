@@ -27,8 +27,14 @@ export type PeriodMetrics = {
 
 const n = (v: unknown) => Number(v ?? 0) || 0;
 
-export async function periodMetrics(from: Date, to: Date): Promise<PeriodMetrics> {
+/**
+ * `business` narrows the Instagram side (posts, insights, followers) to one brand; without it both brands are summed. Instagram
+ * numbers (views/reach/saves, top posts, followers) never mix in Facebook Page rows (`channel = 'facebook'`).
+ */
+export async function periodMetrics(from: Date, to: Date, business?: "polar" | "homestory"): Promise<PeriodMetrics> {
   const d = db();
+  const MI = schema.mediaInsights;
+  const miWhere = and(gte(MI.postedAt, from), lt(MI.postedAt, to), eq(MI.channel, "instagram"), business ? eq(MI.business, business) : undefined);
   const fromDay = bizDay(from), toDay = bizDay(to);
 
   const [b] = await d.select({
@@ -50,7 +56,7 @@ export async function periodMetrics(from: Date, to: Date): Promise<PeriodMetrics
   ]);
 
   const pub = await d.select({ format: schema.posts.format, c: sql<number>`count(*)` }).from(schema.posts)
-    .where(and(eq(schema.posts.status, "published"), gte(schema.posts.publishedAt, from), lt(schema.posts.publishedAt, to)))
+    .where(and(eq(schema.posts.status, "published"), gte(schema.posts.publishedAt, from), lt(schema.posts.publishedAt, to), business ? eq(schema.posts.business, business) : undefined))
     .groupBy(schema.posts.format);
 
   const [m] = await d.select({
@@ -59,10 +65,10 @@ export async function periodMetrics(from: Date, to: Date): Promise<PeriodMetrics
     saves: sql<number>`coalesce(sum(${schema.mediaInsights.saves}),0)`,
     shares: sql<number>`coalesce(sum(${schema.mediaInsights.shares}),0)`,
     interactions: sql<number>`coalesce(sum(${schema.mediaInsights.interactions}),0)`,
-  }).from(schema.mediaInsights).where(and(gte(schema.mediaInsights.postedAt, from), lt(schema.mediaInsights.postedAt, to)));
+  }).from(MI).where(miWhere);
 
-  const top = await d.select().from(schema.mediaInsights)
-    .where(and(gte(schema.mediaInsights.postedAt, from), lt(schema.mediaInsights.postedAt, to)))
+  const top = await d.select().from(MI)
+    .where(miWhere)
     .orderBy(desc(schema.mediaInsights.views)).limit(3);
 
   const pillars = await d.select({
@@ -71,12 +77,20 @@ export async function periodMetrics(from: Date, to: Date): Promise<PeriodMetrics
     views: sql<number>`coalesce(sum(${schema.mediaInsights.views}),0)`,
     saves: sql<number>`coalesce(sum(${schema.mediaInsights.saves}),0)`,
   }).from(schema.posts)
-    .leftJoin(schema.mediaInsights, eq(schema.mediaInsights.postId, schema.posts.id))
-    .where(and(eq(schema.posts.status, "published"), gte(schema.posts.publishedAt, from), lt(schema.posts.publishedAt, to)))
+    .leftJoin(schema.mediaInsights, and(eq(schema.mediaInsights.postId, schema.posts.id), eq(schema.mediaInsights.channel, "instagram")))
+    .where(and(eq(schema.posts.status, "published"), gte(schema.posts.publishedAt, from), lt(schema.posts.publishedAt, to), business ? eq(schema.posts.business, business) : undefined))
     .groupBy(sql`1`);
 
   const fol = await d.select().from(schema.accountDaily)
-    .where(and(gte(schema.accountDaily.day, fromDay), lt(schema.accountDaily.day, toDay))).orderBy(schema.accountDaily.day);
+    .where(and(gte(schema.accountDaily.day, fromDay), lt(schema.accountDaily.day, toDay), business ? eq(schema.accountDaily.business, business) : undefined)).orderBy(schema.accountDaily.day);
+  // followers: first and last day per brand, then summed (two accounts are two audiences, not one series)
+  const perBrand = new Map<string, typeof fol>();
+  for (const f of fol) perBrand.set(f.business ?? "", [...(perBrand.get(f.business ?? "") ?? []), f]);
+  const edge = (pick: (r: typeof fol) => number | null | undefined) => {
+    let sum = 0, any = false;
+    for (const r of perBrand.values()) { const v = pick(r); if (v !== null && v !== undefined) { sum += v; any = true; } }
+    return any ? sum : null;
+  };
 
   const spend = a.spendCents / 100, leads = crmAd.value ?? 0, first = n(b?.first);
   return {
@@ -87,7 +101,7 @@ export async function periodMetrics(from: Date, to: Date): Promise<PeriodMetrics
     cpl: leads >= MIN_LEADS_FOR_COST && spend > 0 ? +(spend / leads).toFixed(2) : null, costPerFirstVisit: first && spend ? +(spend / first).toFixed(2) : null,
     published: Object.fromEntries(pub.map((p) => [p.format, n(p.c)])),
     views: n(m?.views), reach: n(m?.reach), saves: n(m?.saves), shares: n(m?.shares), interactions: n(m?.interactions),
-    followersStart: fol[0]?.followers ?? null, followersEnd: fol[fol.length - 1]?.followers ?? null,
+    followersStart: edge((r) => r[0]?.followers), followersEnd: edge((r) => r[r.length - 1]?.followers),
     topPosts: top.map((t) => ({ igMediaId: t.igMediaId, permalink: t.permalink, mediaType: t.mediaType, views: t.views, saves: t.saves, postId: t.postId })),
     byPillar: pillars.map((p) => ({ pillar: p.pillar, posts: n(p.posts), views: n(p.views), saves: n(p.saves) })),
   };
@@ -99,12 +113,13 @@ export function delta(cur: number | null, prev: number | null) {
 }
 
 /** Bookings per day for sparkline charts. */
-export async function dailySeries(from: Date, to: Date) {
+export async function dailySeries(from: Date, to: Date, business?: "polar" | "homestory") {
+  const bk = business ? sql` and business = ${business}` : sql``;
   const rows = await db().execute(sql`
     with days as (select generate_series(${bizDay(from)}::date, (${bizDay(to)}::date - 1), interval '1 day')::date as d)
     select to_char(days.d,'YYYY-MM-DD') as day,
       (select count(*) from bookings where starts_at::date = days.d and status <> 'cancelled')::int as bookings,
-      (select coalesce(sum(views),0) from media_insights where posted_at::date = days.d)::int as views
+      (select coalesce(sum(views),0) from media_insights where posted_at::date = days.d and channel = 'instagram'${bk})::int as views
     from days order by days.d`);
   const spend = new Map((await systemSpendByDay(bizDay(from), dayAdd(bizDay(to), -1))).map((x) => [x.day, x.spendCents / 100]));
   return (rows as unknown as { day: string; bookings: number; views: number }[]).map((r) => ({ ...r, spend: spend.get(r.day) ?? 0 }));

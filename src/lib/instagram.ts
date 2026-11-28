@@ -152,21 +152,55 @@ export async function listRecentMedia(conn: IgConn, limit = 30) {
   return r.data ?? [];
 }
 
-/** Current (post-2025) metric set: views/reach/saved/shares/total_interactions. */
+/** The token is dead (expired, revoked, password changed): code 190 / 102 or one of the OAuthException subcodes. Never swallowed by insights. */
+export function isAuthError(e: unknown): boolean {
+  if (!(e instanceof IgError)) return false;
+  if (e.code === 190 || e.code === 102) return true;
+  if (e.subcode !== undefined && [458, 459, 460, 463, 467].includes(e.subcode)) return true;
+  return /OAuthException|access token/i.test(e.message);
+}
+
+/**
+ * Current (post-2025) metric set: views/reach/saved/shares/total_interactions. Every error is thrown: the caller tells an auth
+ * error (the connection is broken) from a per-media one (fresh media, stories with few viewers: skipped and counted).
+ */
 export async function mediaInsights(conn: IgConn, mediaId: string) {
   const metrics = ["views", "reach", "saved", "shares", "total_interactions"];
-  try {
-    const r = await graph<{ data: { name: string; values?: { value: number }[]; total_value?: { value: number } }[] }>(
-      conn, "GET", `${mediaId}/insights`, { metric: metrics.join(",") },
-    );
-    const out: Record<string, number> = {};
-    for (const m of r.data ?? []) out[m.name] = m.total_value?.value ?? m.values?.[0]?.value ?? 0;
-    return out;
-  } catch (e) {
-    // Stories with <5 viewers and very fresh media return errors — not fatal.
-    if (e instanceof IgError) return {};
-    throw e;
+  const r = await graph<{ data: { name: string; values?: { value: number }[]; total_value?: { value: number } }[] }>(
+    conn, "GET", `${mediaId}/insights`, { metric: metrics.join(",") },
+  );
+  const out: Record<string, number> = {};
+  for (const m of r.data ?? []) out[m.name] = m.total_value?.value ?? m.values?.[0]?.value ?? 0;
+  return out;
+}
+
+/** Facebook Page post counters. `conn.igUserId` is the Page id, the token a Page token. Metrics are tried newest set first (Meta renamed them in 2025). */
+export type FbPostInsights = { impressions: number | null; reach: number | null; reactions: number; comments: number; shares: number; permalink: string | null; createdAt: string | null; raw: Record<string, unknown> };
+const FB_METRIC_SETS = [["post_media_view", "post_total_media_view_unique"], ["post_impressions", "post_impressions_unique"]];
+
+export async function facebookPostInsights(conn: IgConn, postId: string): Promise<FbPostInsights> {
+  const p = await graph<{ created_time?: string; permalink_url?: string; shares?: { count?: number }; reactions?: { summary?: { total_count?: number } }; comments?: { summary?: { total_count?: number } } }>(
+    conn, "GET", postId, { fields: "created_time,permalink_url,shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)" },
+  );
+  let metrics: Record<string, number> = {};
+  for (const set of FB_METRIC_SETS) {
+    try {
+      const r = await graph<{ data: { name: string; values?: { value: number }[] }[] }>(conn, "GET", `${postId}/insights`, { metric: set.join(",") });
+      for (const m of r.data ?? []) metrics[m.name] = Number(m.values?.[0]?.value ?? 0) || 0;
+      break;
+    } catch (e) {
+      if (!(e instanceof IgError) || isAuthError(e)) throw e;
+      metrics = {};
+      if (e.code !== 100) break; // 100: this metric set is not valid for the post / version, try the next; anything else (no read_insights): counters only
+    }
   }
+  const has = (k: string) => k in metrics;
+  return {
+    impressions: has("post_media_view") ? metrics.post_media_view : has("post_impressions") ? metrics.post_impressions : null,
+    reach: has("post_total_media_view_unique") ? metrics.post_total_media_view_unique : has("post_impressions_unique") ? metrics.post_impressions_unique : null,
+    reactions: p.reactions?.summary?.total_count ?? 0, comments: p.comments?.summary?.total_count ?? 0, shares: p.shares?.count ?? 0,
+    permalink: p.permalink_url ?? null, createdAt: p.created_time ?? null, raw: { ...metrics },
+  };
 }
 
 export async function accountInsights(conn: IgConn, since: Date, until: Date) {

@@ -6,7 +6,13 @@ import { ts } from "./_helpers";
 import { businessEnum } from "./core";
 
 export const mediaInsights = pgTable("media_insights", {
+  /** Remote id of the media: Instagram media id, or the Facebook post id (`<page>_<post>`) when `channel = 'facebook'`. */
   igMediaId: text("ig_media_id").primaryKey(),
+  /** 0031: the brand and the `social_connections` row the numbers came from (null: the legacy `ig_account` / env key of unknown owner). */
+  business: businessEnum("business"),
+  connectionId: uuid("connection_id"),
+  /** instagram | facebook */
+  channel: text("channel").notNull().default("instagram"),
   postId: uuid("post_id"),
   mediaType: text("media_type"),
   permalink: text("permalink"),
@@ -20,16 +26,19 @@ export const mediaInsights = pgTable("media_insights", {
   interactions: integer("interactions").notNull().default(0),
   raw: jsonb("raw").$type<Record<string, unknown>>().notNull().default({}),
   fetchedAt: ts("fetched_at").notNull().defaultNow(),
-});
+}, (t) => [index("media_insights_post_idx").on(t.postId), index("media_insights_biz_idx").on(t.business, t.postedAt)]);
 
+/** 0031: one row per brand and day (`business` null = the legacy key of unknown owner; the unique index treats nulls as equal). */
 export const accountDaily = pgTable("account_daily", {
-  day: date("day").primaryKey(),
+  day: date("day").notNull(),
+  business: businessEnum("business"),
+  connectionId: uuid("connection_id"),
   followers: integer("followers"),
   reach: integer("reach"),
   views: integer("views"),
   profileLinksTaps: integer("profile_links_taps"),
   raw: jsonb("raw").$type<Record<string, unknown>>().notNull().default({}),
-});
+}, (t) => [uniqueIndex("account_daily_biz_day_idx").on(t.business, t.day)]);
 
 export const adInsightsDaily = pgTable("ad_insights_daily", {
   id: text("id").primaryKey(), // `${day}:${campaignId}`

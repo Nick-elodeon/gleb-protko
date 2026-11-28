@@ -218,6 +218,13 @@
       "when": 1795368354470,
       "tag": "0030_speed_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1795908015578,
+      "tag": "0031_insights_business",
+      "breakpoints": true
     }
   ]
 }

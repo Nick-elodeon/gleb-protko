@@ -37,7 +37,7 @@ export function verifyState(state: string, nonce: string | undefined, now = Date
   return verifyStateShared<OAuthKind>(state, nonce, now);
 }
 
-export const META_SCOPES = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "instagram_basic", "instagram_content_publish"];
+export const META_SCOPES = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "instagram_basic", "instagram_content_publish", "instagram_manage_insights", "read_insights"];
 export const THREADS_SCOPES = ["threads_basic", "threads_content_publish"];
 
 export function authUrl(kind: OAuthKind, state: string): string {

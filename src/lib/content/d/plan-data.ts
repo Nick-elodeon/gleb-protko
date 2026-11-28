@@ -14,7 +14,7 @@ import { UserError } from "@/lib/crm/errors";
 import { requestApproval } from "@/lib/approvals/service";
 import { deliverMany } from "@/lib/notify";
 import { withTx, type Actor } from "@/lib/mutate";
-import { upcomingOccasions, rigaToday } from "@/lib/content-core/seasonal";
+import { upcomingOccasionsFor, businessOccasions, rigaToday } from "@/lib/content-core/seasonal";
 import { constraintsFor } from "@/lib/ai/loop/lessons";
 import { violations } from "@/lib/ai/loop/constraints";
 import {
@@ -39,6 +39,8 @@ export type PlanWindowFacts = {
   occupied: string[];
   history: Record<string, number>;
   occasions: OccasionHint[];
+  /** Seasons of the business overlapping the window (`businessOccasions`). Absent in windows frozen before 2026-11-29. */
+  seasons?: { id: string; from: string; to: string; name: string; hint: string; lang?: "ru" | "lv" }[];
   usedTitles: string[];
   knowledge: { title: string; text: string }[];
   /** Trends are web text: only as `untrusted`. */
@@ -82,7 +84,9 @@ export async function planWindow(business: Business, from: string, days: number)
   // occasions (content-core) + the owner's own dates (trend_cards level=season kind=custom)
   const today = rigaToday();
   const horizon = Math.max(0, daysBetween(ymd(today), from)) + days;
-  const hints = occasionHints(upcomingOccasions(today, horizon, 40) as never, from, days);
+  const hints = occasionHints(upcomingOccasionsFor(business as Biz, today, horizon, 40) as never, from, days);
+  // Seasons of this business (a window, not a day): a theme for the model, not a slot of the rotation.
+  const seasons = businessOccasions(business as Biz, from, days).map((o) => ({ id: o.id, from: o.from, to: o.to, name: o.name.ru, hint: o.hint.ru, ...(o.lang ? { lang: o.lang } : {}) }));
   const customs = await db().select().from(schema.trendCards).where(and(eq(schema.trendCards.level, "season"), eq(schema.trendCards.kind, "custom"), or(eq(schema.trendCards.business, business), isNull(schema.trendCards.business)), ne(schema.trendCards.status, "hidden")));
   for (const c of customs) {
     const date = String((c.evidence as { date?: string }).date ?? "");
@@ -91,7 +95,7 @@ export async function planWindow(business: Business, from: string, days: number)
   hints.sort((a, b) => a.date.localeCompare(b.date));
 
   let titles = await db().select({ t: schema.contentIdeas.title }).from(schema.contentIdeas)
-    .where(and(eq(schema.contentIdeas.business, business), gte(schema.contentIdeas.createdAt, new Date(Date.now() - 90 * 86_400_000)), ne(schema.contentIdeas.status, "dropped"))).limit(120);
+    .where(and(eq(schema.contentIdeas.business, business), gte(schema.contentIdeas.createdAt, new Date(Date.now() - 90 * 86_400_000)), ne(schema.contentIdeas.status, "dropped"))).orderBy(sql`${schema.contentIdeas.createdAt} desc`).limit(120);
   let knowledge = (await db().select({ title: schema.knowledgeEntries.title, text: schema.knowledgeEntries.content }).from(schema.knowledgeEntries)
     .where(and(eq(schema.knowledgeEntries.business, business), eq(schema.knowledgeEntries.status, "active"), inArray(schema.knowledgeEntries.kind, ["rule", "lesson"]))).limit(12))
     .map((k) => ({ title: k.title, text: k.text.slice(0, 400) }));
@@ -110,9 +114,9 @@ export async function planWindow(business: Business, from: string, days: number)
   return {
     business, from, days,
     brand: { name: brand.name, tone: brand.tone, forbiddenClaims: clean(brand.forbiddenClaims), ctas: brand.ctas as Record<string, string>, about: clean(brand.about ?? ""), language },
-    rubrics, slots, skippedByRules, occupied: [...occupied], history, occasions: hints, usedTitles: titles.map((t) => t.t), knowledge,
+    rubrics, slots, skippedByRules, occupied: [...occupied], history, occasions: hints, seasons, usedTitles: titles.map((t) => t.t), knowledge,
     trends: trendsOut.map((t) => ({ title: t.title, source: t.kind })),
-    allowedText: [brand.about, ...Object.values(brand.ctas as Record<string, string>), ...knowledge.map((k) => k.text), ...hints.map((h) => `${h.name} ${h.starter}`)].join(" "),
+    allowedText: [brand.about, ...Object.values(brand.ctas as Record<string, string>), ...knowledge.map((k) => k.text), ...hints.map((h) => `${h.name} ${h.starter}`), ...seasons.map((h) => `${h.name} ${h.hint}`)].join(" "),
   };
 }
 
@@ -148,7 +152,7 @@ export async function finishPlanBusiness(runId: string, business: Business, draf
       const [row] = await tx.insert(schema.contentIdeas).values({
         business, title: d.title.slice(0, 200), format: d.format, pillar: d.pillar, hook: d.hook.slice(0, 600), cta: d.cta.slice(0, 200),
         plannedAt: parseRigaLocal(`${d.date}T${d.time}`), status: "new", source: d.source === "occasion" ? "occasion" : "plan", planRunId: runId, updatedAt: new Date(),
-        details: { rubric: d.rubric, why: d.why, placeholder: d.placeholder, mode },
+        details: { ...(d.details ?? {}), rubric: d.rubric, why: d.why, placeholder: d.placeholder, mode },
       }).returning({ id: schema.contentIdeas.id });
       ideaIds.push(row.id);
     }

@@ -1,7 +1,9 @@
 /**
  * Autopilot rules of package D (SPEC §6 «Контент»). Both start at level 0 (by hand) and never publish anything:
- *   content.week_plan    — Monday 09:00 Riga: 1 = a task «Собрать неделю» for the owner, 2–3 = the plan is built (AI or rotation)
- *                          and the card «Утвердить план» lands in «Решения». Ideas stay «new» until a person approves.
+ *   content.week_plan    — Monday 09:00 Riga: 1 = a task «Собрать неделю» for the owner, 2–3 = the plan is built by the idea
+ *                          generator (`content_idea_generator`: 3 candidates a slot, the code picks; without a model — the rotation)
+ *                          and the card «Утвердить план» lands in «Решения». Ideas stay «new» until a person approves; after the «Да»
+ *                          ideas of the next 72 h become posts at once, the rest by the job `content-idea-drafts`.
  *   content.trends_refresh — every morning: trend cards, search suggestions and viral sources (no AI, safeFetch only).
  * Plus a consumer: a rejected plan card drops the run's unreviewed ideas.
  */
@@ -47,7 +49,7 @@ defineRule({
       }, SYSTEM));
       return { status: "succeeded", steps: [{ action: "task", status: "ok" }] };
     }
-    const run = await startPlanRun(null, { businesses: [business], weeks: 1, from: monday });
+    const run = await startPlanRun(null, { businesses: [business], weeks: 1, from: monday, engine: "generator" });
     if (run.status === "queued") await executePlanRun(run.id, SYSTEM);
     return { status: "succeeded", entity: { type: "plan_run", id: run.id }, steps: [{ action: "plan", status: "ok", output: { runId: run.id } }] };
   },

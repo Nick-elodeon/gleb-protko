@@ -13,16 +13,22 @@ import { cancelApproval } from "@/lib/approvals/service";
 import { mutate, userActor, withTx, type Actor } from "@/lib/mutate";
 import { ymd } from "@/lib/time";
 import { assertContent } from "./access";
-import { contentPlanWriter, windowFor, type PlanInput } from "./agents";
-import { failStaleRuns, finishPlanBusiness, rotationFor, type RunResult } from "./plan-data";
-import { addDaysYmd, daysBetween, mondayOf, planReadiness, type Readiness } from "./pure";
+import { contentPlanWriter, contentIdeaGenerator, generatorBundle, forgetGeneratorBundle, windowFor, type PlanInput, type GeneratorInput, type GeneratorOutput } from "./agents";
+import { failStaleRuns, finishPlanBusiness, rotationFor, type PlanWindowFacts, type RunResult } from "./plan-data";
+import { addDaysYmd, daysBetween, mondayOf, planReadiness, rotateWeek, selectIdeas, type Biz, type Chosen, type IdeaCandidate, type IdeaDraft, type PillarKey, type Readiness, type ScoreParts } from "./pure";
+import type { IdeaFactsBundle } from "./idea-facts";
 import { getBrand } from "@/lib/posts";
-void contentPlanWriter;
+void contentPlanWriter; void contentIdeaGenerator;
 
 type PlanRun = typeof schema.planRuns.$inferSelect;
 export const MAX_WEEKS = 4;
-export type StartPlanInput = { businesses: Business[]; weeks?: number; /** any day: the window starts at max(this, today) */ from?: string; trial?: boolean; goal?: string };
-export type PlanParams = { from: string; days: number; weeks: number; trial: boolean; goal: string; remainingWeeks: number; windows?: Record<string, unknown> };
+/**
+ * `generator` (default since 2026-11-29): `content_idea_generator` per week, 3 candidates a slot, the code picks; when the model is
+ * not available for the first week the old `content_plan_writer` path runs (a HumanStep + the rotation). `writer`: the old path only.
+ */
+export type PlanEngine = "generator" | "writer";
+export type StartPlanInput = { businesses: Business[]; weeks?: number; /** any day: the window starts at max(this, today) */ from?: string; trial?: boolean; goal?: string; engine?: PlanEngine };
+export type PlanParams = { from: string; days: number; weeks: number; trial: boolean; goal: string; remainingWeeks: number; windows?: Record<string, unknown>; engine?: PlanEngine };
 
 const todayRiga = () => ymd(new Date());
 
@@ -48,7 +54,7 @@ export async function startPlanRun(s: Session | null, input: StartPlanInput): Pr
   const same = live.find((r) => (r.params as PlanParams).from === win.from && [...r.businesses].sort().join() === [...businesses].sort().join());
   if (same) return same;
   const remainingWeeks = trial ? Math.max(0, Math.min(MAX_WEEKS, Math.trunc(input.weeks ?? 2)) - 1) : 0;
-  const params: PlanParams = { ...win, weeks: win.weeks, trial, goal: (input.goal ?? "").slice(0, 400), remainingWeeks };
+  const params: PlanParams = { ...win, weeks: win.weeks, trial, goal: (input.goal ?? "").slice(0, 400), remainingWeeks, engine: input.engine ?? "generator" };
   const run = await withTx(async (tx) => {
     const [row] = await tx.insert(schema.planRuns).values({ businesses, params: params as never, status: "queued", createdBy: s?.userId ?? null }).returning();
     await mutate(tx, { entityType: "plan_run", entityId: row.id, action: "create", actor: userActor(s?.userId), changes: { businesses: [null, businesses.join(",")], from: [null, win.from] } });
@@ -84,6 +90,10 @@ export async function executePlanRun(id: string, actor: Actor): Promise<PlanRun>
     for (const business of run.businesses as Business[]) {
       const w = await windowFor(id, business, p.from, p.days);
       if (!w.slots.length) { await finishPlanBusiness(id, business, [], "rotation", { rubrics: w.rubrics, note: w.skippedByRules?.length ? "Свободные слоты попали под ваши правила (например, «не в субботу»)." : "Все слоты окна уже заняты." }); continue; }
+      if ((p.engine ?? "generator") === "generator") {
+        const g = await generateWindow(id, business, w, p, actor);
+        if (g) { await finishPlanBusiness(id, business, g.drafts, "ai", { rubrics: w.rubrics, aiRunId: g.aiRunId, note: g.note }); continue; }
+      }
       const input: PlanInput = { planRunId: id, business, from: p.from, days: p.days };
       const r = await runAgent("content_plan_writer", { type: "plan_run", id }, input, actor, { business, idempotencyKey: `plan:${id}:${business}` });
       if (r.mode === "ai") continue;
@@ -102,6 +112,94 @@ export async function executePlanRun(id: string, actor: Actor): Promise<PlanRun>
   }
   const [out] = await db().select().from(schema.planRuns).where(eq(schema.planRuns.id, id));
   return out;
+}
+
+// ------------------------------------------------------------------ generator path
+
+/** Weeks of a window (Monday-based), clipped to the window: the generator is called once per week. */
+export function weeksOf(from: string, days: number): { from: string; days: number }[] {
+  const end = addDaysYmd(from, days), out: { from: string; days: number }[] = [];
+  for (let a = from; a < end;) {
+    const b = addDaysYmd(mondayOf(a), 7) < end ? addDaysYmd(mondayOf(a), 7) : end;
+    out.push({ from: a, days: daysBetween(a, b) });
+    a = b;
+  }
+  return out;
+}
+
+const resolveMaterials = (c: IdeaCandidate, b: IdeaFactsBundle) => {
+  const mats = c.materials.pool_ids.map((r) => b.pool[r]).filter(Boolean);
+  return { pool_refs: c.materials.pool_ids, pool_ids: mats.map((m) => m!.materialId), asset_ids: mats.map((m) => m!.assetId).filter((x): x is string => !!x), shots_needed: c.materials.shots_needed.filter((x) => b.select.shots?.has(x)) };
+};
+/** Everything of a candidate that the idea keeps (also the shape of an alternative). */
+export function ideaDetailsOf(c: IdeaCandidate, score: ScoreParts, b: IdeaFactsBundle) {
+  return {
+    title: c.title, hook: c.hook, cta: c.cta.text, cta_type: c.cta.type, why: c.why_it_works, rubric: c.rubric, language: c.language, angle: c.angle, hook_type: c.hook_type,
+    format_plan: c.format_plan, caption_draft: c.caption_draft, evidence_refs: c.evidence_refs, effort: c.effort, materials: resolveMaterials(c, b),
+    self_scores: c.self_scores, compliance_notes: c.compliance_notes, score: score.total, score_parts: score,
+  };
+}
+function draftOf(ch: Chosen, b: IdeaFactsBundle, w: PlanWindowFacts): IdeaDraft {
+  const s = b.slots[ch.slot - 1]!;
+  const c = ch.candidate;
+  const rub = w.rubrics.find((r) => r.key === c.rubric);
+  const { title: _t, hook: _h, cta: _c, why: _w, ...rest } = ideaDetailsOf(c, ch.score, b);
+  return {
+    date: s.date, time: s.time, format: s.format, rubric: c.rubric, pillar: (rub?.pillar ?? "experience") as PillarKey, title: c.title, hook: c.hook, cta: c.cta.text, why: c.why_it_works,
+    source: "plan", placeholder: false,
+    details: { ...rest, generator: "content_idea_generator", alternatives: ch.alternatives.map((a) => ideaDetailsOf(a.candidate, a.score, b)) },
+  };
+}
+
+/**
+ * The window with `content_idea_generator`, week by week (rubric shares and dedup carry over). A week the model cannot do after
+ * one repair attempt gets the rotation; null when the first week already fails (the caller takes the old path with a HumanStep).
+ */
+async function generateWindow(runId: string, business: Business, w: PlanWindowFacts, p: PlanParams, actor: Actor): Promise<{ drafts: IdeaDraft[]; aiRunId: string; note?: string } | null> {
+  const drafts: IdeaDraft[] = [];
+  const priorRubrics: Record<string, number> = {};
+  const priorTitles: string[] = [];
+  const notes: string[] = [];
+  let aiRunId: string | null = null;
+  const cta = w.brand.ctas[w.brand.language] ?? Object.values(w.brand.ctas).find(Boolean) ?? "";
+  for (const wk of weeksOf(p.from, p.days)) {
+    if (!w.slots.some((s) => s.date >= wk.from && s.date < addDaysYmd(wk.from, wk.days))) continue;
+    const input: GeneratorInput = { planRunId: runId, business, from: wk.from, days: wk.days, priorRubrics: { ...priorRubrics }, priorTitles: priorTitles.slice(-60) };
+    let r = await runAgent<GeneratorInput, GeneratorOutput>("content_idea_generator", { type: "plan_run", id: runId }, input, actor, { business, idempotencyKey: `ideas:${runId}:${business}:${wk.from}`, noManualStep: true });
+    if (r.mode !== "ai" && r.reason === "ai_failed" && r.issues?.length) {
+      r = await runAgent<GeneratorInput, GeneratorOutput>("content_idea_generator", { type: "plan_run", id: runId }, { ...input, repair: `Ответ отклонён: ${r.issues.slice(0, 5).join("; ")}. Исправь именно это.`.slice(0, 1500) }, actor,
+        { business, idempotencyKey: `ideas:${runId}:${business}:${wk.from}:repair`, noManualStep: true });
+    }
+    let b: IdeaFactsBundle | null = null;
+    let sel: ReturnType<typeof selectIdeas> | null = null;
+    if (r.mode === "ai" && r.output) {
+      b = await generatorBundle(input);
+      sel = selectIdeas(r.output.candidates as IdeaCandidate[], b.select);
+      if (!sel.chosen.length) sel = null;
+    }
+    if (!b || !sel) {
+      if (!drafts.length && !aiRunId) { forgetGeneratorBundle(input); return null; }
+      notes.push(`Неделя с ${wk.from}: ${r.reasonText ?? "ИИ не дал годных идей"} — ротация рубрик.`);
+      const slots = w.slots.filter((s) => s.date >= wk.from && s.date < addDaysYmd(wk.from, wk.days));
+      drafts.push(...rotateWeek({ business: business as Biz, rubrics: w.rubrics, slots, history: { ...w.history, ...priorRubrics }, usedTitles: new Set([...w.usedTitles, ...priorTitles]), cta }));
+      continue;
+    }
+    aiRunId ??= r.runId;
+    for (const ch of sel.chosen) {
+      const d = draftOf(ch, b, w);
+      drafts.push(d);
+      priorRubrics[d.rubric] = (priorRubrics[d.rubric] ?? 0) + 1;
+      priorTitles.push(`${d.title} ${d.hook}`.slice(0, 300));
+    }
+    if (sel.emptySlots.length) {
+      const slots = sel.emptySlots.map((n) => b!.slots[n - 1]!).filter(Boolean);
+      drafts.push(...rotateWeek({ business: business as Biz, rubrics: w.rubrics, slots, history: { ...w.history, ...priorRubrics }, usedTitles: new Set([...w.usedTitles, ...priorTitles]), cta }));
+      notes.push(`Неделя с ${wk.from}: ${sel.emptySlots.length} слот(а) без годной идеи — заготовки ротации.`);
+    }
+    forgetGeneratorBundle(input);
+  }
+  if (!aiRunId) return null;
+  return { drafts: drafts.sort((a, b2) => (a.date + a.time).localeCompare(b2.date + b2.time)), aiRunId, note: notes.join(" ") || undefined };
 }
 
 /** Start and run in the background (the request returns at once; the screen polls the run). */

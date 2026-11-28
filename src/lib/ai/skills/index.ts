@@ -41,6 +41,7 @@ export const AGENT_SKILLS: Record<string, SkillKey[]> = {
   carousel_composer: ["carousel-assembly", "caption-hashtags"],
   carousel_revision: ["caption-hashtags"],
   content_plan_writer: ["content-rhythm-local"],
+  content_idea_generator: ["content-rhythm-local"],
   marketing_insights: ["meta-ads-reading"],
   inbound_triage: ["client-reply-tone"],
   quote_drafter: ["lead-to-payment"],

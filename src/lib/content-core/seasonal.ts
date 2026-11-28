@@ -52,3 +52,72 @@ export function rigaToday(now = new Date()) {
   const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Riga' }).format(now).split('-').map(Number);
   return day(y, m, d);
 }
+
+// ------------------------------------------------------------------ per-business occasions (content plan, 2026-11)
+
+export type OccasionBusiness = 'polar' | 'homestory';
+
+/**
+ * Seasons of one business: a date WINDOW (inclusive, calendar days) rather than one day — «темнеет в 16:00» is a theme for weeks.
+ * Hints only describe the season; offer terms, prices and dates are never invented here (the owner's own dates live in
+ * `trend_cards` level=season kind=custom).
+ */
+type BizOccasion = { id: string; business: OccasionBusiness; from: (y: number) => Date; to: (y: number) => Date; name: Loc; hint: Loc; /** only for this audience */ lang?: 'ru' | 'lv' };
+
+export const BUSINESS_OCCASIONS: BizOccasion[] = [
+  // HomeStory
+  { id: 'hs-heating', business: 'homestory', from: y => day(y, 10, 1), to: y => day(y, 10, 31), name: { ru: 'Старт отопительного сезона', lv: 'Apkures sezonas sākums', en: 'Heating season starts' }, hint: { ru: 'Батареи под окном: сухой воздух, желтеет тюль, шторы собирают пыль — уход и чистка тканей.', lv: 'Radiatori zem loga: sauss gaiss, aizkari dzeltē un krāj putekļus — kopšana un tīrīšana.', en: 'Radiators under the window: yellowing tulle, dust — fabric care and cleaning.' } },
+  { id: 'hs-dark-16', business: 'homestory', from: y => day(y, 11, 1), to: y => day(y + 1, 1, 31), name: { ru: 'Темнеет в 16:00', lv: 'Tumst jau 16:00', en: 'Dark at 4 pm' }, hint: { ru: 'Короткий день: вечерний свет, блэкаут в спальне, уют без «аквариума» в окнах.', lv: 'Īsā diena: vakara gaisma, aptumšošana guļamistabā, mājīgums bez «akvārija» logos.', en: 'Short days: evening light, blackout in the bedroom, privacy.' } },
+  { id: 'hs-xmas-cutoff', business: 'homestory', from: y => day(y, 12, 1), to: y => day(y, 12, 10), name: { ru: 'Успеть к Рождеству', lv: 'Paspēt līdz Ziemassvētkiem', en: 'In time for Christmas' }, hint: { ru: 'Новые шторы к праздникам: когда заказать, чтобы успели сшить и повесить — срок только от мастерской, не придумывать.', lv: 'Jauni aizkari svētkiem: kad pasūtīt, lai paspētu — termiņš tikai no darbnīcas.', en: 'New curtains for the holidays: the order cut-off comes from the workshop only.' } },
+  { id: 'hs-spring-clean', business: 'homestory', from: y => day(y, 3, 1), to: y => day(y, 4, 30), name: { ru: 'Весенняя мойка окон и чистка штор', lv: 'Pavasara logu mazgāšana un aizkaru tīrīšana', en: 'Spring windows and curtain cleaning' }, hint: { ru: 'Окна моют — шторы снимают: снять, почистить, повесить за один заход.', lv: 'Logus mazgā — aizkarus noņem: noņemt, iztīrīt, pakārt vienā reizē.', en: 'Windows get washed — curtains come down: take down, clean, rehang.' } },
+  { id: 'hs-newbuild-spring', business: 'homestory', from: y => day(y, 4, 1), to: y => day(y, 6, 30), name: { ru: 'Сдача новостроек', lv: 'Jauno projektu nodošana', en: 'New-build handovers' }, hint: { ru: 'Новая квартира с пустыми окнами: с чего начать — замер, карниз, свет.', lv: 'Jauns dzīvoklis ar tukšiem logiem: no kā sākt — uzmērīšana, karniss, gaisma.', en: 'A new flat with bare windows: measuring, rails, light.' } },
+  { id: 'hs-newbuild-autumn', business: 'homestory', from: y => day(y, 9, 1), to: y => day(y, 11, 30), name: { ru: 'Сдача новостроек', lv: 'Jauno projektu nodošana', en: 'New-build handovers' }, hint: { ru: 'Новая квартира к зиме: шторы до холодов — замер и монтаж.', lv: 'Jauns dzīvoklis ziemai: aizkari pirms aukstuma — uzmērīšana un montāža.', en: 'A new flat before winter: measuring and fitting.' } },
+  // Polar
+  { id: 'pr-first-frost', business: 'polar', from: y => day(y, 11, 1), to: y => day(y, 12, 15), name: { ru: 'Первые морозы и снег', lv: 'Pirmās salnas un sniegs', en: 'First frost and snow' }, hint: { ru: 'Вода в купели теплее воздуха: снег, пар, тишина — показать, как это ощущается.', lv: 'Ūdens kublā siltāks par gaisu: sniegs, tvaiks, klusums.', en: 'The water is warmer than the air: snow, steam, silence.' } },
+  { id: 'pr-dark-mornings', business: 'polar', from: y => day(y, 11, 15), to: y => day(y + 1, 2, 15), name: { ru: 'Тёмные утра', lv: 'Tumšie rīti', en: 'Dark mornings' }, hint: { ru: 'Утро до рассвета: ритуал холода и тепла перед работой, свет, пар, чай.', lv: 'Rīts pirms rītausmas: aukstuma un siltuma rituāls pirms darba.', en: 'Before sunrise: a cold-and-warm ritual before work.' } },
+  { id: 'pr-resolutions', business: 'polar', from: y => day(y, 1, 2), to: y => day(y, 1, 31), name: { ru: 'Новогодние решения', lv: 'Jaungada apņemšanās', en: 'New Year resolutions' }, hint: { ru: 'Новый ритуал недели вместо громких обещаний: как начать и не бросить.', lv: 'Jauns nedēļas rituāls lielu solījumu vietā: kā sākt un neatmest.', en: 'A weekly ritual instead of big promises.' } },
+  { id: 'pr-epiphany', business: 'polar', lang: 'ru', from: y => day(y, 1, 12), to: y => day(y, 1, 19), name: { ru: 'Крещение (19 января)', lv: 'Kristības (19. janvāris, krievvalodīgajiem)', en: 'Epiphany (19 Jan, Orthodox)' }, hint: { ru: 'Традиция окунания: по-нашему — спокойно, с дыханием, с тренером и правилами безопасности.', lv: 'Iegremdēšanās tradīcija: mierīgi, ar elpošanu un drošības noteikumiem.', en: 'The plunge tradition, done calmly with breathing and safety rules.' } },
+  { id: 'pr-marathon', business: 'polar', from: y => day(y, 5, 1), to: y => day(y, 5, 31), name: { ru: 'Рижский марафон', lv: 'Rīgas maratons', en: 'Riga Marathon' }, hint: { ru: 'После забега: холод, тепло и тишина — ощущения и ритуал, без медицинских обещаний.', lv: 'Pēc skrējiena: aukstums, siltums un klusums — sajūtas un rituāls.', en: 'After the race: cold, warmth, silence — sensations, no medical claims.' } },
+  { id: 'pr-jani-pirts', business: 'polar', from: y => day(y, 6, 10), to: y => day(y, 6, 24), name: { ru: 'Jāņi и pirts', lv: 'Jāņi un pirts', en: 'Midsummer and pirts' }, hint: { ru: 'Банная традиция Лиго: пар, венок, холодная вода после — атмосфера и правила.', lv: 'Līgo pirts tradīcija: tvaiks, vainags, auksts ūdens pēc tam.', en: 'Midsummer sauna tradition: steam, wreaths, cold water after.' } },
+];
+
+export type BusinessOccasion = { id: string; business: OccasionBusiness; from: string; to: string; name: Loc; hint: Loc; lang?: 'ru' | 'lv' };
+const ymdOf = (d: Date) => d.toISOString().slice(0, 10);
+
+/** Seasons of a business whose window overlaps [from, from+days) (calendar days YYYY-MM-DD). */
+export function businessOccasions(business: OccasionBusiness, from: string, days: number): BusinessOccasion[] {
+  const start = new Date(`${from}T00:00:00Z`), end = new Date(start.getTime() + days * 86_400_000);
+  const out: BusinessOccasion[] = [];
+  for (const o of BUSINESS_OCCASIONS) {
+    if (o.business !== business) continue;
+    for (const y of [start.getUTCFullYear() - 1, start.getUTCFullYear(), start.getUTCFullYear() + 1]) {
+      const a = o.from(y), b = o.to(y);
+      if (a.getTime() < end.getTime() && b.getTime() >= start.getTime()) out.push({ id: `${o.id}-${y}`, business, from: ymdOf(a), to: ymdOf(b), name: o.name, hint: o.hint, ...(o.lang ? { lang: o.lang } : {}) });
+    }
+  }
+  return out.sort((x, y) => x.from.localeCompare(y.from));
+}
+
+/** Retail days that are not about Polar (a recovery club has no «адрес магазина», «подарки к 1 сентября» or a Black Friday sale). */
+const POLAR_SKIP = new Set(['black-friday', 'cyber-monday', 'knowledge-day', 'fathers-day', 'mothers-day', 'valentine']);
+const POLAR_STARTER: Record<string, Loc> = {
+  'new-year': { ru: 'Новогодняя атмосфера клуба: пар, снег, тишина и пожелание на год. Идея: ', lv: 'Jaungada noskaņa klubā: tvaiks, sniegs, klusums un vēlējums gadam. Ideja: ', en: 'New Year at the club: steam, snow, silence and a wish. Idea: ' },
+  'womens-day': { ru: '8 марта в клубе: время для себя — ритуал, тепло и тишина. Тема: ', lv: '8. marts klubā: laiks sev — rituāls, siltums un klusums. Tēma: ', en: '8 March at the club: time for yourself. Topic: ' },
+  'clocks-spring': { ru: 'Светлые утра: как сдвинуть свой ритуал холода и тепла на весну. Тема: ', lv: 'Gaišie rīti: kā pārcelt savu aukstuma un siltuma rituālu uz pavasari. Tēma: ', en: 'Bright mornings: moving your ritual to spring. Topic: ' },
+  'easter': { ru: 'Пасхальные выходные в клубе: спокойный ритуал и атмосфера. Идея: ', lv: 'Lieldienu brīvdienas klubā: mierīgs rituāls un noskaņa. Ideja: ', en: 'Easter weekend at the club: a calm ritual. Idea: ' },
+  'jani': { ru: 'Лиго и Яновы дни: пар, венки, холодная вода после бани. Идея: ', lv: 'Līgo un Jāņi: tvaiks, vainagi, auksts ūdens pēc pirts. Ideja: ', en: 'Midsummer: steam, wreaths, cold water after the sauna. Idea: ' },
+  'clocks-autumn': { ru: 'Тёмные вечера: тёплый ритуал после работы. Тема: ', lv: 'Tumšie vakari: silts rituāls pēc darba. Tēma: ', en: 'Dark evenings: a warm ritual after work. Topic: ' },
+  'independence': { ru: 'День провозглашения Латвии: тишина, огни, наша природа. Идея: ', lv: 'Latvijas proklamēšanas diena: klusums, gaismas, mūsu daba. Ideja: ', en: "Latvia's Independence Day: silence, lights, nature. Idea: " },
+  'solstice': { ru: 'Самая длинная ночь: пар, свет и холодная вода в темноте. Тема: ', lv: 'Garākā nakts: tvaiks, gaisma un auksts ūdens tumsā. Tēma: ', en: 'The longest night: steam, light and cold water. Topic: ' },
+  'christmas': { ru: 'Рождество в клубе: праздничная атмосфера и сертификат как подарок — условия только из прайса. Тема: ', lv: 'Ziemassvētki klubā: svētku noskaņa un dāvanu karte — nosacījumi tikai no cenrāža. Tēma: ', en: 'Christmas at the club: atmosphere; gift card terms from the price list only. Topic: ' },
+  'new-year-eve': { ru: 'Проводить год: последний ритуал года в клубе. Идея: ', lv: 'Pavadīt gadu: gada pēdējais rituāls klubā. Ideja: ', en: 'Seeing the year out: the last ritual of the year. Idea: ' },
+};
+
+/** `upcomingOccasions` as one business sees them: Polar without retail days and with its own starters; HomeStory as is. */
+export function upcomingOccasionsFor(business: OccasionBusiness, today: Date, horizonDays = 60, limit = 6): UpcomingOccasion[] {
+  const all = upcomingOccasions(today, horizonDays, 99);
+  const list = business === 'polar'
+    ? all.filter((o) => !POLAR_SKIP.has(o.id.replace(/-\d{4}$/, ''))).map((o) => ({ ...o, starter: POLAR_STARTER[o.id.replace(/-\d{4}$/, '')] ?? o.starter }))
+    : all;
+  return list.slice(0, limit);
+}

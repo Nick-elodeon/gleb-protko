@@ -2,7 +2,8 @@ import { and, desc, eq, inArray, isNull, like, ne, notInArray, or } from "drizzl
 import { MEDIA_KINDS, type MediaKind } from "@/lib/db/schema";
 import { db, schema } from "@/lib/db";
 import { Studio } from "./studio";
-import { getScope } from "@/lib/scope";
+import { getScope, scopeBiz } from "@/lib/scope";
+import { getBrand } from "@/lib/posts";
 import { aiReady } from "@/lib/ai";
 import { parseRigaLocal } from "@/lib/time";
 import { integrationStatus } from "@/lib/env";
@@ -63,7 +64,10 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   ].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime()).slice(0, 60 + extra.length);
   // «Сделать пост» from a material card: that file preselected, its note as the brief, its brand.
   const fromPool = sp.asset ? pool.find(({ a }) => a.id === sp.asset) ?? null : null;
-  const ideas = await db().select().from(schema.contentIdeas).where(eq(schema.contentIdeas.used, false)).orderBy(schema.contentIdeas.createdAt).limit(40);
+  // Ideas of the chosen business (and the ones nobody assigned yet), not of everyone.
+  const scopeBusinesses = scopeBiz(scope).filter((b) => !session || session.businesses.includes(b));
+  const ideas = await db().select().from(schema.contentIdeas).where(and(eq(schema.contentIdeas.used, false), or(isNull(schema.contentIdeas.business), inArray(schema.contentIdeas.business, scopeBusinesses)))).orderBy(schema.contentIdeas.createdAt).limit(40);
+  const brands = { polar: await getBrand("polar"), homestory: await getBrand("homestory") };
   const idea = sp.idea ? ideas.find((i) => i.id === sp.idea) ?? null : null;
   let at: string | null = null;
   try { at = sp.at ? parseRigaLocal(sp.at).toISOString() : null; } catch { at = null; }
@@ -106,6 +110,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
       <Studio
         aiReady={ai}
         v2={v2}
+        languages={{ polar: brands.polar.defaultLanguages[0] ?? "ru", homestory: brands.homestory.defaultLanguages[0] ?? "ru" }}
         carousel={carousel}
         slot={at || format ? { at, format } : null}
         initialPreset={preset}
@@ -114,7 +119,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         initialBrief={prop ? prop.note : fromPool?.m.note ?? ""}
         proposal={prop ? { id: prop.id, postId: prop.postId, count: prop.assetIds.length } : null}
         assets={assets.map((a) => ({ id: a.id, kind: a.kind as MediaKind, key: a.storageKey, thumb: a.thumb, src: a.src, description: a.description, transcript: a.transcript, durationSec: a.durationSec, source: a.source, createdAt: a.createdAt.toISOString() }))}
-        ideas={ideas.map((i) => ({ id: i.id, title: i.title, format: i.format, hook: i.hook, cta: i.cta, pillar: i.pillar }))}
+        ideas={ideas.map((i) => ({ id: i.id, title: i.title, format: i.format, hook: i.hook, cta: i.cta, pillar: i.pillar, business: i.business }))}
         initialIdea={idea ? { id: idea.id, title: idea.title, format: idea.format, hook: idea.hook, cta: idea.cta, pillar: idea.pillar } : null}
       />
       {flags["content.ad_drafts"] && adBiz.length > 0 && (

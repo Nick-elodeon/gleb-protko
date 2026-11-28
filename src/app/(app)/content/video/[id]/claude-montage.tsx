@@ -246,7 +246,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
 
   const reset = () => { setIssues([]); setNote(""); onApply(null); };
   const busy = Boolean(phase);
-  const busyText = phase === "stills" ? "Готовлю кадры…" : phase === "running" ? "Claude монтирует… обычно 2–5 минут" : phase === "checking" ? "Проверяю кадры…" : phase === "fixing" ? "Claude правит найденное…" : "";
+  const busyText = phase === "stills" ? "Готовлю кадры…" : phase === "running" ? "ИИ монтирует… обычно 2–5 минут" : phase === "checking" ? "Проверяю кадры…" : phase === "fixing" ? "ИИ правит найденное…" : "";
 
   const overlay = (
     <iframe ref={frameRef} src="/montage-sandbox/index.html" sandbox="allow-scripts" title="Анимации монтажа" aria-hidden="true" tabIndex={-1} data-testid="claude-sandbox"
@@ -274,7 +274,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       </label>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn-primary min-h-[44px]" onClick={() => void run()} disabled={!canWrite || busy || !url || !video} data-testid="claude-run">{plan ? "Смонтировать заново" : "Смонтировать"}</button>
-        {plan && <button type="button" className="btn-ghost min-h-[44px]" onClick={reset} disabled={busy}>Убрать монтаж Claude</button>}
+        {plan && <button type="button" className="btn-ghost min-h-[44px]" onClick={reset} disabled={busy}>Убрать монтаж ИИ</button>}
         {!url && <span className="text-sm text-muted">Сначала подключите видеофайл.</span>}
       </div>
       {busyText && <p role="status" className="text-sm">{busyText} {elapsed > 0 && `· ${elapsed} с`}</p>}

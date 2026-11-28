@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { api } from "@/lib/api-client";
 import { Dialog } from "@/components/ui/dialog";
@@ -29,6 +30,7 @@ const WEEKDAY = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
 export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiReady, canWrite, canApprove }: { initialIdeas: IdeaView[]; businesses: Biz[]; scope?: Biz | "all"; today: string; aiReady: boolean; canWrite: boolean; canApprove: boolean }) {
   const toast = useToast();
+  const router = useRouter();
   const [ideas, setIdeas] = useState(initialIdeas);
   // Бизнес берём из общего переключателя в шапке (cookie), своего второго переключателя на странице нет.
   const biz: Biz | "all" = businesses.length === 1 ? businesses[0] : scope;
@@ -209,8 +211,8 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
 
       {buildOpen && <BuildDialog businesses={biz === "all" ? businesses : [biz]} all={businesses} aiReady={aiReady} onClose={() => setBuildOpen(false)} onStarted={(r) => { setRun(r); setBuildOpen(false); timer.current = setTimeout(poll, 1500); }} />}
       {addOpen && <AddDialog businesses={businesses} defaultBiz={biz === "all" ? businesses[0] : biz} onClose={() => setAddOpen(false)} onSave={async (b) => { const r = await act("create", { action: "create", ...b }, t("content.planBoard.ideyaDobavlena")); if (r) setAddOpen(false); }} />}
-      {edit && <IdeaDialog it={edit} canWrite={canWrite} busy={busy} onClose={() => setEdit(null)}
-        onAct={async (body, ok) => { const r = await act<{ postId?: string; labItemId?: string; idea?: IdeaView; note?: string }>(String(body.action), { ...body, id: edit.id }, ok); if (r) setEdit(null); return r; }} />}
+      {edit && <IdeaDialog it={edit} businesses={businesses} canWrite={canWrite} busy={busy} onClose={() => setEdit(null)}
+        onAct={async (body, ok) => { const r = await act<{ postId?: string; labItemId?: string; idea?: IdeaView; note?: string }>(String(body.action), { ...body, id: edit.id }, ok); if (r) setEdit(null); if (r?.postId && body.action === "draft") router.push(`/content/posts/${r.postId}`); return r; }} />}
       <ConfirmDialog open={!!confirmDel} onClose={() => setConfirmDel(null)} danger title={t("content.planBoard.udalitIdeyuNasovsem")} description={confirmDel?.title} confirmLabel={t("content.common.udalit")} busy={busy === "delete"}
         onConfirm={async () => { if (confirmDel) { await act("delete", { action: "delete", id: confirmDel.id }, t("content.planBoard.udaleno")); setConfirmDel(null); } }} />
     </div>
@@ -279,25 +281,31 @@ function AddDialog({ businesses, defaultBiz, onClose, onSave }: { businesses: Bi
   );
 }
 
-function IdeaDialog({ it, canWrite, busy, onClose, onAct }: { it: IdeaView; canWrite: boolean; busy: string | null; onClose: () => void; onAct: (body: Record<string, unknown>, ok?: string) => Promise<unknown> }) {
+function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct }: { it: IdeaView; businesses: Biz[]; canWrite: boolean; busy: string | null; onClose: () => void; onAct: (body: Record<string, unknown>, ok?: string) => Promise<unknown> }) {
   const [title, setTitle] = useState(it.title), [hook, setHook] = useState(it.hook), [date, setDate] = useState(it.date ?? ""), [request, setRequest] = useState("");
+  const [biz, setBiz] = useState<Biz | "">(it.business ?? "");
   const used = it.status === "in_work" || it.status === "done";
-  const dirty = title !== it.title || hook !== it.hook || date !== (it.date ?? "");
+  const dirty = title !== it.title || hook !== it.hook || date !== (it.date ?? "") || biz !== (it.business ?? "");
   return (
     <Dialog open onClose={onClose} title={`${FORMAT_LABEL[it.format]} · ${IDEA_STATUS_LABEL[it.status]}`} size="lg"
       footer={canWrite ? <>
         <button className="btn-quiet min-h-[44px]" onClick={onClose}>{t("content.planBoard.zakryt")}</button>
-        {dirty && <button className="btn-primary min-h-[44px]" disabled={!!busy} onClick={() => onAct({ action: "update", title, hook, date: date || null }, t("content.common.sohraneno"))}>{t("content.common.sohranit")}</button>}
+        {dirty && <button className="btn-primary min-h-[44px]" disabled={!!busy} onClick={() => onAct({ action: "update", title, hook, date: date || null, ...(biz && biz !== it.business ? { business: biz } : {}) }, t("content.common.sohraneno"))}>{t("content.common.sohranit")}</button>}
       </> : <button className="btn-quiet min-h-[44px]" onClick={onClose}>{t("content.planBoard.zakryt")}</button>}>
       <div className="space-y-3 text-sm">
         <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.tema")}</span><input className="input" value={title} maxLength={200} disabled={!canWrite || used} onChange={(e) => setTitle(e.target.value)} /></label>
-        <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.pervayaFraza")}</span><textarea className="input min-h-20" value={hook} maxLength={600} disabled={!canWrite || used} onChange={(e) => setHook(e.target.value)} /></label>
+        <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.pervayaFraza")}</span><textarea className="input min-h-20" value={hook} maxLength={400} disabled={!canWrite || used} onChange={(e) => setHook(e.target.value)} /></label>
+        {businesses.length > 1 && <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.biznes")}</span>
+          <select className="input" value={biz} disabled={!canWrite || used} onChange={(e) => setBiz(e.target.value as Biz | "")}>
+            {!it.business && <option value="">{t("content.planBoard.vyberiteBiznes")}</option>}
+            {businesses.map((b) => <option key={b} value={b}>{BIZ_NAME[b]}</option>)}
+          </select></label>}
         <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.den")}</span><input type="date" className="input" value={date} disabled={!canWrite || used} onChange={(e) => setDate(e.target.value)} /></label>
         {it.reason && <p className="text-xs text-muted">{t("content.planBoard.pochemu", { reason: it.reason })}</p>}
         {canWrite && (
           <div className="space-y-2 border-t border-line pt-3">
             <div className="flex flex-wrap gap-2">
-              {it.postId ? <Link className="btn-ghost px-3" href={`/content/posts/${it.postId}`}>{t("content.planBoard.otkrytChernovik")}</Link> : <button className="btn-primary px-3" disabled={!!busy || !it.business} onClick={() => onAct({ action: "draft" }, t("content.planBoard.chernovikSozdan"))}>{t("content.planBoard.vChernovik")}</button>}
+              {it.postId ? <Link className="btn-ghost px-3" href={`/content/posts/${it.postId}`}>{t("content.planBoard.otkrytChernovik")}</Link> : <button className="btn-primary px-3" disabled={!!busy || !it.business || dirty} title={!it.business ? t("content.planBoard.vyberiteBiznes") : undefined} onClick={() => onAct({ action: "draft" }, t("content.planBoard.chernovikSozdan"))}>{!it.business ? t("content.planBoard.vyberiteBiznes") : t("content.planBoard.vChernovik")}</button>}
               <button className="btn-ghost px-3" disabled={!!busy} onClick={() => onAct({ action: "lab" }, it.labItemId ? t("content.planBoard.uzheVChtoPoprobovat") : t("content.planBoard.ideyaPeredanaVChto"))}>{it.labItemId ? t("content.planBoard.vChtoPoprobovat") : t("content.planBoard.proveritIdeyu")}</button>
               {it.status === "dropped" ? <button className="btn-ghost px-3" onClick={() => onAct({ action: "restore" }, t("content.planBoard.ideyaVernulas"))}>{t("content.planBoard.vernut")}</button> : !used && <button className="btn-danger px-3" onClick={() => onAct({ action: "drop" }, t("content.planBoard.ideyaUbrana"))}>{t("content.planBoard.ubrat")}</button>}
             </div>

@@ -55,12 +55,12 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
         <div className="card space-y-2 p-4 text-sm">
           {bot.mode === "cloud" ? (
             <>
-              <div className="font-bold">Бот работает через облако Telegram</div>
-              <p className="text-muted">Файлы до 20 МБ. Для больших видео настройщик подключает отдельный сервер.</p>
+              <div className="font-bold">Материалы приходят через бота</div>
+              <p className="text-muted">Через бота можно слать видео до 2 ГБ</p>
             </>
           ) : (
             <>
-              <div className="font-bold">Свой Bot API сервер: {bot.reachable ? "отвечает" : "не отвечает"}{bot.username ? ` (@${bot.username})` : ""}</div>
+              <div className="font-bold">Свой сервер бота: {bot.reachable ? "отвечает" : "не отвечает"}{bot.username ? ` (@${bot.username})` : ""}</div>
               {bot.volume ? <p>Диск: занято {bot.volume.usedPct}%, файлов на сервере {bot.volume.files}. Тревога при 80%.</p> : <p className="text-muted">Файловая служба не настроена или не отвечает.</p>}
               {bot.problem && <p className="text-warn-text">{bot.problem}</p>}
             </>

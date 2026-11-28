@@ -1,8 +1,13 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { api, errorMessage } from "@/lib/api-client";
+import { DateTimeField } from "@/components/ui/date-time-field";
+import { ConfirmDialog } from "@/components/ui/confirm";
+import { fmtWhen, tooSoon } from "@/components/content/post-when";
+import { t } from "@/i18n";
 
 type Issue = { code: string; label: string; detail: string; slide?: number };
 type Detail = {
@@ -15,12 +20,16 @@ type Detail = {
   events: { type: string; phase: string | null; message: string }[];
   compare: { captionChanged: boolean; slides: { slide: number; changed: boolean; a?: { headline: string; body: string }; b?: { headline: string; body: string } }[] } | null;
 };
-const PHASES: [string, string][] = [["brief", "Бриф"], ["compose", "Слайды"], ["images", "Картинки"], ["checks", "Контроль"], ["done", "Готово"]];
+const PHASES: [string, string][] = [["brief", "Задание"], ["compose", "Слайды"], ["images", "Картинки"], ["checks", "Контроль"], ["done", "Готово"]];
 const SRC: Record<string, string> = { ai: "ИИ", edit: "Правка", manual: "Вручную", revert: "Возврат" };
 const eur = (c: number) => `${(c / 100).toFixed(2)} €`;
 
 /** Carousel of a post (rows 8–19): slides, edit one slide, revise by request, versions, export, approval. */
-export function CarouselPanel({ postId, files, aiReady, editor = false }: { postId: string; files: Record<string, string>; aiReady: boolean; editor?: boolean }) {
+export function CarouselPanel({ postId, files, aiReady, editor = false, canApprove = true, scheduledAt = null }: { postId: string; files: Record<string, string>; aiReady: boolean; editor?: boolean; canApprove?: boolean; scheduledAt?: string | null }) {
+  const router = useRouter();
+  const [when, setWhen] = useState<string | null>(scheduledAt);
+  const [delOpen, setDelOpen] = useState(false);
+  const [redoOpen, setRedoOpen] = useState(false);
   const [d, setD] = useState<Detail | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -43,15 +52,32 @@ export function CarouselPanel({ postId, files, aiReady, editor = false }: { post
   const slide = d?.composition?.slides[sel - 1];
   useEffect(() => { if (slide) setEdit({ headline: slide.copy.headline, body: slide.copy.body }); }, [slide?.copy.headline, slide?.copy.body, sel]);  // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function act(body: Record<string, unknown>, ok: string) {
+  /** true — the server took it; the callers clear their input only then. */
+  async function act(body: Record<string, unknown>, ok: string): Promise<boolean> {
     setBusy(true); setErr(null); setMsg(null);
-    try { await api(`/api/content/carousel/${postId}`, { method: "POST", body }); setMsg(ok); await load(); } catch (e) { setErr(errorMessage(e)); }
+    let done = false;
+    try { await api(`/api/content/carousel/${postId}`, { method: "POST", body }); setMsg(ok); await load(); done = true; } catch (e) { setErr(errorMessage(e)); }
     setBusy(false);
+    return done;
+  }
+  /** The post itself (time, delete): the same API as the editor of any other post. */
+  async function postCall(method: "POST" | "DELETE", body: Record<string, unknown> | undefined, ok: string): Promise<boolean> {
+    setBusy(true); setErr(null); setMsg(null);
+    let done = false;
+    try { await api(`/api/posts/${postId}`, { method, body }); setMsg(ok); await load(); router.refresh(); done = true; } catch (e) { setErr(errorMessage(e)); }
+    setBusy(false);
+    return done;
+  }
+  async function planAt() {
+    if (!when) return;
+    if (planned && !(await postCall("POST", { action: "unschedule" }, t("content.editor.snyatoSRaspisaniya")))) return;
+    await postCall("POST", { action: "approve", when }, t("content.carouselPanel.zaplanirovano"));
   }
   if (!d) return <div className="card p-6 text-sm text-muted">{err ?? "Загружаю карусель…"}</div>;
   const p = d.post, q = p.quality, generating = p.status === "generating";
   const done = new Set(d.events.map((e) => e.phase));
   const locked = ["scheduled", "publishing", "published"].includes(p.status);
+  const planned = ["approved", "scheduled"].includes(p.status);
   const hasSlides = p.outputAssetIds.length > 0;
 
   return (
@@ -99,31 +125,56 @@ export function CarouselPanel({ postId, files, aiReady, editor = false }: { post
                 <label className="label" htmlFor="sl-i">Попросить изменить</label>
                 <textarea id="sl-i" className="input resize-y" rows={2} value={instr} onChange={(e) => setInstr(e.target.value)} placeholder={`Например: «сделай слайд ${sel} короче и теплее»`} disabled={locked} />
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <button className="btn-ghost" disabled={busy || locked || instr.trim().length < 2} onClick={() => act({ action: "revise", instruction: instr, slide: sel, manual: !aiReady || undefined }, aiReady ? "Правка запущена" : "Создана задача для человека").then(() => setInstr(""))}>{aiReady ? `Изменить слайд ${sel}` : "Передать человеку"}</button>
-                  <button className="btn-ghost" disabled={busy || locked || instr.trim().length < 2} onClick={() => act({ action: "revise", instruction: instr, manual: !aiReady || undefined }, "Правка запущена").then(() => setInstr(""))}>Изменить всю карусель</button>
+                  <button className="btn-ghost" disabled={busy || locked || instr.trim().length < 2} onClick={() => act({ action: "revise", instruction: instr, slide: sel, manual: !aiReady || undefined }, aiReady ? "Меняю, подождите немного" : "Создана задача для человека").then((ok) => { if (ok) setInstr(""); })}>{aiReady ? `Изменить слайд ${sel}` : "Передать человеку"}</button>
+                  <button className="btn-ghost" disabled={busy || locked || instr.trim().length < 2} onClick={() => act({ action: "revise", instruction: instr, manual: !aiReady || undefined }, "Меняю, подождите немного").then((ok) => { if (ok) setInstr(""); })}>Изменить всю карусель</button>
                 </div>
               </div>
             </div>
 
             <div className="card space-y-3 p-4">
-              <div className="h2">Что не так с каруселью</div>
-              {q && q.blocks.length === 0 && q.warns.length === 0 && <p className="text-sm text-ok-text">Все проверки пройдены.</p>}
-              <ul className="space-y-1 text-sm" data-testid="checks">
-                {q?.blocks.map((i, n) => <li key={`b${n}`} className="text-bad-text"><b>Стоп:</b> {i.label}{i.slide ? ` (слайд ${i.slide})` : ""}{i.detail ? ` — ${i.detail}` : ""}</li>)}
-                {q?.warns.map((i, n) => <li key={`w${n}`} className="text-ink-2">• {i.label}{i.slide ? ` (слайд ${i.slide})` : ""}</li>)}
-              </ul>
+              {q && (q.blocks.length > 0 || q.warns.length > 0) && (
+                <>
+                  <div className="h2">Проверка карусели</div>
+                  <ul className="space-y-1 text-sm" data-testid="checks">
+                    {q.blocks.map((i, n) => <li key={`b${n}`} className="text-bad-text"><b>Стоп:</b> {i.label}{i.slide ? ` (слайд ${i.slide})` : ""}{i.detail ? ` — ${i.detail}` : ""}</li>)}
+                    {q.warns.map((i, n) => <li key={`w${n}`} className="text-ink-2">• {i.label}{i.slide ? ` (слайд ${i.slide})` : ""}</li>)}
+                  </ul>
+                </>
+              )}
               <div><label className="label" htmlFor="cap">Подпись</label>
                 <CaptionEdit key={p.currentVersion} initial={p.caption} disabled={locked || busy} onSave={(c) => act({ action: "caption", caption: c }, "Подпись сохранена")} /></div>
               <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-                <button className="btn-primary" disabled={busy || locked || !q?.pass || generating} onClick={() => act({ action: "submit" }, "Отправлено в «Решения»")}>На согласование</button>
+                <button className="btn-primary" disabled={busy || locked || !q?.pass || generating} onClick={() => act({ action: "submit" }, "Отправлено на согласование")}>На согласование</button>
                 <a className="btn-ghost" href={`/api/content/carousel/${postId}/export?kind=zip`}>ZIP</a>
                 <a className="btn-ghost" href={`/api/content/carousel/${postId}/export?kind=png&slide=${sel}`}>PNG слайда</a>
                 <a className="btn-ghost" href={`/api/content/carousel/${postId}/export?kind=jpeg&slide=${sel}`}>JPEG слайда</a>
                 <Link className="btn-ghost" href="/decisions">Что ждёт решения</Link>
               </div>
-              <details className="text-xs text-ink-2"><summary className="cursor-pointer font-bold">Описания для скринридеров (alt)</summary><ol className="mt-1 list-decimal pl-5">{d.alts.map((a, i) => <li key={i}>{a}</li>)}</ol></details>
+              <details className="text-xs text-ink-2"><summary className="cursor-pointer font-bold">Описание картинок для незрячих</summary><ol className="mt-1 list-decimal pl-5">{d.alts.map((a, i) => <li key={i}>{a}</li>)}</ol></details>
             </div>
           </div>
+
+          <div className="card space-y-3 p-4" data-testid="publish-time">
+            <div className="h2">{t("content.carouselPanel.vremyaPublikacii")}</div>
+            {planned && scheduledAt && <p className="text-sm font-bold">{t("content.editor.vyydet", { when: fmtWhen(scheduledAt) })}</p>}
+            {canApprove ? (
+              <div className="flex flex-wrap items-start gap-2">
+                <DateTimeField value={when} onChange={setWhen} hint={false} disabled={busy || ["publishing", "published"].includes(p.status)} className="w-full min-w-0 sm:w-[290px]" />
+                <button className="btn-primary" disabled={busy || generating || !hasSlides || tooSoon(when) || ["publishing", "published"].includes(p.status)} onClick={() => void planAt()}>{t("content.editor.zaplanirovat")}</button>
+              </div>
+            ) : <p className="text-sm">{t("content.editor.postZhdetResheniya")} <Link href="/decisions?kind=post.publish" className="font-bold text-primary">{t("content.editor.resheniya")}</Link></p>}
+            {canApprove && when && tooSoon(when) && !planned && <p className="text-xs text-muted">{t("content.editor.vybertiteVremyaPozzhe")}</p>}
+            <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+              {planned && canApprove && <button className="btn-ghost" disabled={busy} onClick={() => void postCall("POST", { action: "unschedule" }, t("content.editor.snyatoSRaspisaniya"))}>{t("content.editor.snyatSRaspisaniya")}</button>}
+              <button className="btn-ghost" disabled={busy || locked || generating} onClick={() => setRedoOpen(true)}>{t("content.carouselPanel.sdelatZanovo")}</button>
+              {!locked && <button className="btn-danger" disabled={busy} onClick={() => setDelOpen(true)}>{t("content.common.udalit")}</button>}
+            </div>
+            {p.status === "scheduled" && <p className="text-xs text-muted">{t("content.editor.chtobyUdalitSnachalaSnimite")}</p>}
+          </div>
+          <ConfirmDialog open={redoOpen} onClose={() => setRedoOpen(false)} title={t("content.carouselPanel.sdelatKaruselZanovo")} description={t("content.carouselPanel.slaydyPerezapishutsyaStaryeV")} confirmLabel={t("content.carouselPanel.sdelatZanovo")} busy={busy}
+            onConfirm={async () => { await act({ action: "regenerate", manual: !aiReady || undefined }, t("content.carouselPanel.menyayuPodozhdite")); setRedoOpen(false); }} />
+          <ConfirmDialog open={delOpen} onClose={() => setDelOpen(false)} danger title={t("content.editor.udalitPost2")} description={t("content.editor.postIEgoIstoriya")} confirmLabel={t("content.common.udalit")} busy={busy}
+            onConfirm={async () => { if (await postCall("DELETE", undefined, t("content.carouselPanel.udaleno"))) router.push("/content/plan?view=calendar"); else setDelOpen(false); }} />
 
           <div className="card p-4">
             <div className="h2 mb-2">Версии</div>

@@ -24,19 +24,88 @@ export const LEGACY_AGENTS = [
 
 const LANG_NAME: Record<Lang, string> = { lv: "латышском", ru: "русском", en: "английском" };
 
-export function brandSystemPrompt(brand: Pick<Brand, "name" | "handle" | "address" | "bookingUrl" | "tone" | "forbiddenClaims" | "ctas"> & { kitAssets?: Record<string, unknown> }) {
+type BrandBiz = "polar" | "homestory";
+export type BrandPromptBrand = Pick<Brand, "name" | "handle" | "address" | "bookingUrl" | "tone" | "forbiddenClaims" | "ctas"> & {
+  kitAssets?: Record<string, unknown>; about?: string | null; id?: number; business?: BrandBiz;
+};
+/** Business facts for the system prompt (loaded by `brandPromptFacts`; the brand's own C0/C1 text, health sentences removed). */
+export type BrandPromptExtra = { knowledge?: string; prices?: string[]; topics?: string[] };
+
+/** Which business a brand row is: explicit `business`, the kit row id (1 Polar, 2 HomeStory), else the name. */
+export function businessOfBrand(b: { business?: BrandBiz; id?: number; name?: string; handle?: string }): BrandBiz {
+  if (b.business === "polar" || b.business === "homestory") return b.business;
+  if (b.id === 2) return "homestory";
+  if (b.id === 1) return "polar";
+  return /home\s*story/i.test(`${b.name ?? ""} ${b.handle ?? ""}`) ? "homestory" : "polar";
+}
+
+const DEFAULT_ABOUT: Record<BrandBiz, string> = {
+  polar: "клуб восстановления в Пиньки недалеко от Риги: купели с холодной водой (+4 °C и +7 °C), сауна, дыхательные практики с тренером, чай после сессии; клуб также продаёт и устанавливает домашние купели (home tubs).",
+  homestory: "студия текстиля для дома в Риге: шторы и тюль на заказ, блэкаут, пошив и подшив, карнизы, замер и монтаж, чистка и уход за шторами.",
+};
+
+/**
+ * System prompt of the post writer, per business: who we are (brand kit «about»), tone and voice, knowledge, price facts,
+ * forbidden claims and the topics the brand talks about. HomeStory never gets Polar's plunges; Polar never gets health claims.
+ */
+export function brandSystemPrompt(brand: BrandPromptBrand, extra: BrandPromptExtra = {}) {
+  const biz = businessOfBrand(brand);
   // «Правки для ИИ» of the owner (brand kit): standing corrections for every generated text.
   const notes = typeof brand.kitAssets?.aiNotes === "string" ? brand.kitAssets.aiNotes.trim().slice(0, 2000) : "";
+  const about = (brand.about ?? "").trim().slice(0, 1200) || DEFAULT_ABOUT[biz];
+  const where = brand.address ? `, ${brand.address}` : "";
+  const lines = biz === "homestory"
+    ? [
+      `Ты — контент-ассистент ${brand.name} (${brand.handle})${where}, Рига.`,
+      `Чем занимаемся: ${about}`,
+      "Пиши только о текстиле, шторах, свете и уходе за тканями: у владельца есть другой бренд с другой темой — его услуги, воду и баню в текстах HomeStory не упоминай.",
+      `Заказ и консультация: ${brand.bookingUrl || "в директ"}. Ссылки в сторис через API добавить нельзя — пиши «ссылка в профиле» или «напишите в директ».`,
+      "Не обещай вывести любое пятно и «вечную» чистоту; цены и сроки — только из фактов ниже.",
+    ]
+    : [
+      `Ты — контент-ассистент клуба ${brand.name} (${brand.handle})${where}, недалеко от Риги.`,
+      `Что есть в клубе: ${about}`,
+      `Запись: ${brand.bookingUrl}. Ссылки в сторис через API добавить нельзя — в тексте пиши «запись по ссылке в профиле».`,
+      "Ни слова о лечении, иммунитете, похудении, детоксе, «восстановлении организма», давлении и болезнях: говори об ощущениях, ритуале, дыхании, тишине, температуре, правилах безопасности, атмосфере и команде. Вопросы здоровья — «это к врачу».",
+    ];
+  const knowledge = (extra.knowledge ?? "").trim().slice(0, 2500);
+  const prices = (extra.prices ?? []).slice(0, 25);
+  const topics = (extra.topics ?? []).filter(Boolean).slice(0, 12);
   return [
-    `Ты — контент-ассистент студии восстановления ${brand.name} (${brand.handle}), ${brand.address}, недалеко от Риги.`,
-    "Что есть в клубе: купели с холодной водой (+4 °C и +7 °C), сауна, дыхательные практики с тренером, чай после сессии; клуб также продаёт и устанавливает домашние купели (home tubs).",
-    `Запись: ${brand.bookingUrl}. Ссылки в сторис через API добавить нельзя — в тексте пиши «запись по ссылке в профиле».`,
+    ...lines,
     `Тон: ${brand.tone}`,
     `Запреты: ${brand.forbiddenClaims}`,
+    ...(topics.length ? [`Темы бренда (рубрики): ${topics.join("; ")}.`] : []),
+    ...(prices.length ? [`Цены и услуги (единственный источник цифр):\n${prices.join("\n")}`] : []),
+    ...(knowledge ? [`Знания бренда (факты, можно опираться):\n${knowledge}`] : []),
     ...(notes ? [`Правки владельца (соблюдай всегда): ${notes}`] : []),
-    "Латышский пиши грамотно, с диакритикой (ā, č, ē, ģ, ī, ķ, ļ, ņ, š, ū, ž). Не смешивай языки в одном тексте.",
-    "Никогда не выдумывай факты, цены, скидки, даты и отзывы, которых нет в брифе. Если для оффера нет данных — делай не оффер, а атмосферный/образовательный контент.",
+    "Пиши подпись на языке поста естественно, как носитель, а не переводом. Латышский пиши грамотно, с диакритикой (ā, č, ē, ģ, ī, ķ, ļ, ņ, š, ū, ž). Не смешивай языки в одном тексте.",
+    "Никогда не выдумывай факты, цены, скидки, даты и отзывы, которых нет в брифе или фактах выше. Если для оффера нет данных — делай не оффер, а атмосферный/образовательный контент.",
   ].join("\n");
+}
+
+/** Knowledge (~2500 chars), active price items and rubric labels of a business for `brandSystemPrompt`. Never throws. */
+export async function brandPromptFacts(business: BrandBiz): Promise<BrandPromptExtra> {
+  const out: BrandPromptExtra = {};
+  try {
+    const { knowledgeForPrompt } = await import("../content/carousel/knowledge");
+    const rows = await knowledgeForPrompt(business, 2500);
+    out.knowledge = rows.map((k) => `${k.title}: ${k.text}`.trim()).join("\n").slice(0, 2500);
+  } catch { /* no knowledge */ }
+  try {
+    const { db, schema } = await import("../db");
+    const { and, eq, asc } = await import("drizzle-orm");
+    const P = schema.priceItems;
+    const rows = await db().select({ group: P.group, name: P.name, unit: P.unit, price: P.price, min: P.durationMin }).from(P)
+      .where(and(eq(P.business, business), eq(P.active, true))).orderBy(asc(P.sort), asc(P.name)).limit(25);
+    out.prices = rows.filter((r) => Number(r.price) > 0).map((r) => `${r.group ? `${r.group} · ` : ""}${r.name} — ${Number(r.price)} € / ${r.unit}${r.min ? ` (${r.min} мин)` : ""}`);
+  } catch { /* no prices */ }
+  try {
+    const { getSetting } = await import("../settings");
+    const { normalizeRubrics } = await import("../content/d/pure");
+    out.topics = normalizeRubrics(await getSetting("content.pillars", business), business).map((r) => r.label);
+  } catch { /* defaults are fine */ }
+  return out;
 }
 
 // ------------------------------------------------------------- image description
@@ -108,7 +177,9 @@ export type GenerateInput = {
   language: Lang;
   brief: string;
   assets: { index: number; kind: string; description?: string | null; transcript?: string | null }[];
-  brand: Parameters<typeof brandSystemPrompt>[0] & { hashtags: string[] };
+  brand: BrandPromptBrand & { hashtags: string[] };
+  /** Business facts for the system prompt; loaded by `generatePost` when absent. */
+  facts?: BrandPromptExtra;
   /** For "rewrite": previous output + what to change. */
   previous?: { frames: unknown; caption: string } | null;
   instruction?: string | null;
@@ -126,25 +197,28 @@ function formatRules(format: GenerateInput["format"], assetCount: number) {
     case "carousel":
       return "Сделай карусель из 4–8 слайдов: первый slide_cover, затем slide_point (по одной мысли на слайд), последний slide_cta. Подпись — развёрнутая, с хуком и призывом сохранить/записаться.";
     case "reel":
-      return "Сделай 2 кадра: reel_cover (заголовок обложки ≤40 знаков, assetIndex = видео) и reel_endcard. Подпись — короткая, с хуком и призывом. coverTitle = заголовок обложки.";
+      return "Сделай 2 кадра: reel_cover (заголовок обложки ≤40 знаков, assetIndex = видео) и reel_endcard. coverTitle = заголовок обложки. " +
+        "Подпись к Reels: первая строка — крючок до 125 знаков (видна без «ещё»), всего 150–600 знаков, 1–3 коротких абзаца по тому, что реально сказано и показано в ролике (расшифровка речи ниже), один призыв в конце.";
   }
 }
 
 export async function generatePost(input: GenerateInput): Promise<Generated> {
+  const business = businessOfBrand(input.brand);
+  const facts = input.facts ?? (await brandPromptFacts(business).catch(() => ({})));
   const allowed = templatesFor(input.format);
   const catalog = allowed.map((t) => ({
     id: t.id, title: t.title, about: t.description, photo: t.photo,
     fields: t.fields.map((f) => `${f.key} (≤${f.max}${f.required ? ", обязательно" : ""}${f.multiline ? ", пункты с новой строки" : ""})`),
   }));
   const assetsText = input.assets.length
-    ? input.assets.map((a) => `#${a.index} ${a.kind}: ${a.description ?? "без описания"}${a.transcript ? ` | речь: «${a.transcript.slice(0, 600)}»` : ""}`).join("\n")
+    ? input.assets.map((a) => `#${a.index} ${a.kind}: ${a.description ?? "без описания"}${a.transcript ? ` | речь: «${a.transcript.slice(0, input.format === "reel" ? 4000 : 600)}»` : ""}`).join("\n")
     : "Материалов нет — используй шаблоны без фото.";
   // S8 (03-spec §8): descriptions and speech of the materials may be forwarded third-party text («#материал …», a forwarded post): it goes to the model
   // only inside <untrusted>, as data, and the call is an `untrusted` one (the only tool is the forced output tool).
   const materialsBlock = input.assets.length ? wrapUntrusted([{ source: "материалы владельца (описания и речь)", text: assetsText }]) : assetsText;
 
   const user = [
-    `Формат: ${input.format}. Язык: пиши на ${LANG_NAME[input.language]} языке.`,
+    `Формат: ${input.format}. Язык: пиши на ${LANG_NAME[input.language]} языке — естественно, как пишет носитель, не переводом${input.language === "lv" ? ", с диакритикой" : ""}.`,
     formatRules(input.format, input.assets.filter((a) => a.kind === "image").length),
     `Бриф от владельца: ${input.brief || "(пусто — придумай уместный контент по материалам)"}`,
     `Материалы:\n${materialsBlock}`,
@@ -165,7 +239,7 @@ export async function generatePost(input: GenerateInput): Promise<Generated> {
     logInput: { format: input.format, language: input.language, brief: input.brief, assets: input.assets.length, images: shown.length },
     inlineImageAssetIds: shown.map((i) => i.assetId),
     maxTokens: 3000,
-    system: brandSystemPrompt(input.brand),
+    system: brandSystemPrompt(input.brand, facts),
     tools: [{
       name: "submit_content",
       description: "Отправить готовый контент",
@@ -199,7 +273,7 @@ export async function generatePost(input: GenerateInput): Promise<Generated> {
   } catch (e) {
     // No key / pause / budget: the no-AI draft («заготовка без ИИ», SPEC §7).
     if (e instanceof AiUnavailable) {
-      return { ...fallbackGenerated(input.format, input.assets, input.brief, input.brand.ctas[input.language]), rationale: `Заготовка без ИИ: ${e.message}` };
+      return { ...fallbackGenerated(input.format, input.assets, input.brief, input.brand.ctas[input.language], input.brand.name), rationale: `Заготовка без ИИ: ${e.message}` };
     }
     throw e;
   }
@@ -248,15 +322,18 @@ export async function summarizeWeek(metrics: Record<string, unknown>, brandName:
  * No-AI fallback: sensible default frames from the brief, so the system still
  * works (manual editing in the studio) when no API key is configured.
  */
-export function fallbackGenerated(format: GenerateInput["format"], assets: GenerateInput["assets"], brief: string, cta: string): Generated {
+export function fallbackGenerated(format: GenerateInput["format"], assets: GenerateInput["assets"], brief: string, cta: string, brandName?: string): Generated {
   const imgs = assets.filter((a) => a.kind === "image").map((a) => a.index);
   const vids = assets.filter((a) => a.kind === "video").map((a) => a.index);
-  const title = brief.split(/[.\n!?]/)[0]?.trim().slice(0, 44) || "Polar Recovery Club";
+  // Without a brand name the old callers meant Polar (the only brand of wave 0–2).
+  const name = (brandName ?? "").trim() || "Polar Recovery Club";
+  const polar = businessOfBrand({ name }) === "polar";
+  const title = brief.split(/[.\n!?]/)[0]?.trim().slice(0, 44) || name.slice(0, 44);
   let frames: Generated["frames"];
   if (format === "story") {
     frames = imgs.length
       ? imgs.slice(0, 5).map((i, k) => ({ template: "story_photo_title", assetIndex: i, fields: { title, cta: k === imgs.length - 1 ? cta : "" } }))
-      : [{ template: "story_offer", assetIndex: null, fields: { big: "+4°C", title, cta } }];
+      : polar ? [{ template: "story_offer", assetIndex: null, fields: { big: "+4°C", title, cta } }] : [{ template: "story_question", assetIndex: null, fields: { question: title, hint: cta.slice(0, 60) } }];
   } else if (format === "post") {
     frames = [imgs.length ? { template: "post_photo_title", assetIndex: imgs[0], fields: { title } } : { template: "post_quote", assetIndex: null, fields: { quote: brief.slice(0, 160) || title } }];
   } else if (format === "carousel") {
@@ -268,7 +345,7 @@ export function fallbackGenerated(format: GenerateInput["format"], assets: Gener
   } else {
     frames = [
       { template: "reel_cover", assetIndex: vids[0] ?? null, fields: { title } },
-      { template: "reel_endcard", assetIndex: null, fields: { title: "Polar Recovery Club", cta } },
+      { template: "reel_endcard", assetIndex: null, fields: { title: name.slice(0, 40), cta } },
     ];
   }
   return validateGenerated({ pillar: "experience", frames, caption: brief, hashtags: [], coverTitle: title }, format, assets);

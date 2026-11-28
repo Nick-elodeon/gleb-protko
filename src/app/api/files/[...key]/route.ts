@@ -1,4 +1,4 @@
-import { getObject } from "@/lib/storage";
+import { objectResponse } from "@/lib/storage";
 import { isPublicMediaKey } from "@/lib/files/keys";
 
 /**
@@ -10,15 +10,16 @@ const TYPES: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", p
 /** SVG logos are checked on upload (src/lib/svg-logo.ts); opened directly they still may not run anything. */
 const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
 
-export async function GET(_req: Request, { params }: { params: Promise<{ key: string[] }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ key: string[] }> }) {
   const { key } = await params;
   const k = key.join("/");
   if (!isPublicMediaKey(k)) return new Response("Not found", { status: 404 });
   try {
-    const buf = await getObject(k);
     const ext = k.split(".").pop() ?? "";
-    return new Response(new Uint8Array(buf), {
-      headers: { "content-type": TYPES[ext] ?? "application/octet-stream", "cache-control": "public, max-age=31536000, immutable", "content-length": String(buf.length), "x-content-type-options": "nosniff", ...(ext === "svg" ? { "content-security-policy": SVG_CSP } : {}) },
+    // Range (206): videos play and seek in every browser, Safari included
+    return await objectResponse(req, k, {
+      "content-type": TYPES[ext] ?? "application/octet-stream", "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff",
+      ...(ext === "svg" ? { "content-security-policy": SVG_CSP } : {}),
     });
   } catch {
     return new Response("Not found", { status: 404 });

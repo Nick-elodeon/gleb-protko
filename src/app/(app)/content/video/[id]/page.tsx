@@ -9,6 +9,8 @@ import { getBrand } from "@/lib/posts";
 import { getProject, getVersion, projectDefaults, stylePackFor } from "@/lib/video-editor/service";
 import { HttpError } from "@/lib/auth";
 import { materialOfAsset } from "@/lib/pool/gate";
+import { and, eq, isNull } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
 import { EditorLoader } from "./editor-loader";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +33,14 @@ export default async function VideoProjectPage({ params, searchParams }: { param
   if (source && /^[0-9a-f-]{36}$/i.test(source)) {
     const m = await materialOfAsset(source);
     if (m && m.kind === "video" && m.business === project.business && can(s, "pool.read", { type: "material", business: m.business })) sourceUrl = `/api/pool/${source}/original`;
+  }
+  // Opened from the list (no `?source`): a draft made from pool videos finds its file by business + size.
+  if (!sourceUrl && project.sourceBytes) {
+    const [m] = await db().select({ assetId: schema.assets.id }).from(schema.materialItems)
+      .innerJoin(schema.assets, eq(schema.assets.id, schema.materialItems.assetId))
+      .where(and(eq(schema.materialItems.kind, "video"), eq(schema.materialItems.business, project.business), eq(schema.assets.bytes, project.sourceBytes), isNull(schema.materialItems.deletedAt), isNull(schema.assets.deletedAt)))
+      .limit(1);
+    if (m && can(s, "pool.read", { type: "material", business: project.business })) sourceUrl = `/api/pool/${m.assetId}/original`;
   }
   const st = await aiStatus();
   const brand = await getBrand(project.business);

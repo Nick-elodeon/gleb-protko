@@ -6,6 +6,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { mkdir, readFile, writeFile, rm, stat, open } from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
+import { Readable } from "node:stream";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { env } from "./env";
@@ -84,6 +85,37 @@ export async function objectToFile(key: string, dir: string): Promise<string> {
   const res = await client().send(new GetObjectCommand({ Bucket: e.S3_BUCKET, Key: key }));
   await pipeline(res.Body as import("node:stream").Readable, createWriteStream(dest));
   return dest;
+}
+
+/**
+ * The object as an HTTP response that honours `Range` (206): browsers play and seek a video only so — Safari refuses a
+ * video without it, and a 1,5 GB original must not be read into memory. Local driver: streamed from disk;
+ * S3: read whole (callers redirect big S3 objects to a presigned URL instead).
+ */
+export async function objectResponse(req: Request, key: string, headers: Record<string, string>): Promise<Response> {
+  const e = env();
+  if (e.STORAGE_DRIVER !== "local") {
+    const buf = await getObject(key);
+    return new Response(new Uint8Array(buf), { headers: { ...headers, "content-length": String(buf.length), "accept-ranges": "none" } });
+  }
+  const file = localPath(key);
+  const size = (await stat(file)).size;
+  const m = /^bytes=(\d*)-(\d*)$/u.exec(req.headers.get("range") ?? "");
+  const body = (start: number, end: number) => Readable.toWeb(createReadStream(file, { start, end })) as unknown as ReadableStream;
+  if (!m || (!m[1] && !m[2])) {
+    return new Response(size ? body(0, size - 1) : null, { headers: { ...headers, "content-length": String(size), "accept-ranges": "bytes" } });
+  }
+  let start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+  let end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  if (!m[1]) end = size - 1;
+  if (start >= size || start > end) {
+    return new Response(null, { status: 416, headers: { ...headers, "content-range": `bytes */${size}`, "accept-ranges": "bytes" } });
+  }
+  start = Math.max(0, start);
+  return new Response(body(start, end), {
+    status: 206,
+    headers: { ...headers, "content-length": String(end - start + 1), "content-range": `bytes ${start}-${end}/${size}`, "accept-ranges": "bytes" },
+  });
 }
 
 /** URL the browser / Instagram can fetch. */

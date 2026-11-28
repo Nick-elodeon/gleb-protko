@@ -14,7 +14,7 @@ import { db, schema } from "@/lib/db";
 import type { Session } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { env } from "@/lib/env";
-import { getObject, putObject, signedGetUrl } from "@/lib/storage";
+import { getObject, objectResponse, putObject, signedGetUrl } from "@/lib/storage";
 import { isPoolKey, poolThumbKey } from "@/lib/files/keys";
 import { mutate, userActor, withTx } from "@/lib/mutate";
 import { makePoolPreview, makePoolThumb } from "./media";
@@ -36,7 +36,7 @@ function headers(contentType: string, length: number, name: string): Record<stri
   };
 }
 
-export async function servePoolFile(session: Session | null, id: string, variant: string): Promise<Response> {
+export async function servePoolFile(session: Session | null, id: string, variant: string, req?: Request): Promise<Response> {
   if (!session) return jsonError(401, "Нужно войти");
   if (!UUID.test(id) || !(POOL_VARIANTS as readonly string[]).includes(variant)) return notFound();
   const M = schema.materialItems, A = schema.assets;
@@ -81,8 +81,9 @@ export async function servePoolFile(session: Session | null, id: string, variant
       const buf = await makePoolPreview(await getObject(a.storageKey));
       return new Response(new Uint8Array(buf), { headers: headers("image/jpeg", buf.length, "preview.jpg") });
     }
-    // Original bytes (and the video / voice preview).
-    if (withPeople) {
+    // Original bytes (and the video / voice preview). A player asks for many byte ranges: audit the first one only.
+    const firstRange = !req?.headers.get("range") || /^bytes=0-/u.test(req.headers.get("range") ?? "");
+    if (withPeople && firstRange) {
       await withTx((tx) => mutate(tx, {
         entityType: "material", entityId: m.id, action: "read_original", actor: userActor(session.userId),
         changes: { variant: [null, variant], people_state: [null, m.peopleState] },
@@ -94,8 +95,11 @@ export async function servePoolFile(session: Session | null, id: string, variant
       const url = await signedGetUrl(a.storageKey, { seconds: 300, disposition: `inline; filename="original.${ext}"`, contentType: type });
       return new Response(null, { status: 302, headers: { location: url, "cache-control": "private, no-store" } });
     }
-    const buf = await getObject(a.storageKey);
-    return new Response(new Uint8Array(buf), { headers: headers(type, buf.length, `original.${ext}`) });
+    // .mov from an iPhone is H.264/HEVC in a QuickTime box: as video/mp4 Chrome plays it too (as video/quicktime it refuses)
+    const playable = type === "video/quicktime" ? "video/mp4" : type;
+    const { "content-length": _len, ...h } = headers(playable, 0, `original.${ext}`);
+    void _len;
+    return await objectResponse(req ?? new Request("http://local/"), a.storageKey, h);
   } catch {
     return notFound();
   }

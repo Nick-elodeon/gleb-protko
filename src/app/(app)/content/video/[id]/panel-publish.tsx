@@ -9,11 +9,13 @@ import type { ManualPack } from "@/lib/video-editor/manual-pack";
 import { VIDEO_LIMITS, exportMatchesPreview } from "@/lib/video-editor/limits";
 import type { Ed } from "./ed";
 
+type ExportFile = { url: string; blob: Blob; version: number; width: number; height: number; seconds: number; expected: number; codec: string; warn: string };
 type LinkInfo = { postId: string | null; posts: Array<{ id: string; brief: string; status: string; caption: string }> };
 
 export function PublishPanel({ ed }: { ed: Ed }) {
   const [progress, setProgress] = useState<ExportProgress | null>(null);
-  const [exp, setExp] = useState<{ url: string; blob: Blob; version: number; width: number; height: number; seconds: number; expected: number; codec: string; warn: string } | null>(null);
+  const [exp, setExp] = useState<ExportFile | null>(null);
+  const current = exp;
   const [err, setErr] = useState("");
   const [uploading, setUploading] = useState(false);
   const [serverExport, setServerExport] = useState<{ version: number | null; has: boolean }>({ version: ed.project.exportedVersion, has: !!ed.project.exportAssetId });
@@ -45,11 +47,15 @@ export function PublishPanel({ ed }: { ed: Ed }) {
       finally { layer?.done(); }
       let seconds = r.expectedSeconds;
       try { const f = new File([r.blob], "check.mp4", { type: "video/mp4" }); seconds = (await probeVideoFile(f)).duration; } catch { /* some browsers cannot play the codec they just wrote */ }
-      setExp((old) => { if (old) URL.revokeObjectURL(old.url); return { url: URL.createObjectURL(r.blob), blob: r.blob, version, width: r.width, height: r.height, seconds, expected: r.expectedSeconds, codec: `${r.videoCodec}${r.audioCodec ? ` + ${r.audioCodec}` : ", без звука"}`, warn: !exportMatchesPreview(seconds, r.expectedSeconds) ? `Длина файла ${seconds.toFixed(1)} с, ожидалось ${r.expectedSeconds.toFixed(1)} с — отличается больше чем на 5%. Проверьте ролик перед публикацией.` : "" }; });
+      const done = { url: URL.createObjectURL(r.blob), blob: r.blob, version, width: r.width, height: r.height, seconds, expected: r.expectedSeconds, codec: `${r.videoCodec}${r.audioCodec ? ` + ${r.audioCodec}` : ", без звука"}`, warn: !exportMatchesPreview(seconds, r.expectedSeconds) ? `Длина файла ${seconds.toFixed(1)} с, ожидалось ${r.expectedSeconds.toFixed(1)} с — отличается больше чем на 5%. Проверьте ролик перед публикацией.` : "" };
+      setExp((old) => { if (old) URL.revokeObjectURL(old.url); return done; });
+      // the finished reel is kept in the project at once (it opens later from any device); a post gets it only on «Отправить в пост»
+      if (ed.canWrite && !(ed.project.postId || link?.postId)) await upload(done);
     } catch (e) { setErr(exportErrorText(e)); } finally { setProgress(null); abort.current = null; }
   }
 
-  async function upload() {
+  async function upload(given?: ExportFile) {
+    const exp = given ?? current;
     if (!exp) return;
     if (exp.blob.size > VIDEO_LIMITS.maxExportBytes) { setErr("Готовое видео больше 200 МБ."); return; }
     setUploading(true); setErr("");
@@ -83,6 +89,13 @@ export function PublishPanel({ ed }: { ed: Ed }) {
             <div className="mt-0.5 text-xs text-muted">{progress.phase === "audio" ? "Звук…" : progress.phase === "finish" ? "Завершаю файл…" : `${Math.round(progress.progress * 100)}%`}</div></div>}
         </div>
         {err && <p role="alert" className="mt-2 text-sm text-bad-text" data-testid="publish-error">{err}</p>}
+        {!exp && pack?.video && (
+          <div className="mt-3 space-y-2 rounded-lg border border-line p-3" data-testid="saved-export">
+            <div className="text-sm"><b>Сохранённый ролик</b>{serverExport.version ? ` · версия v${serverExport.version}` : ""}{pack.video.seconds ? ` · ${Math.round(pack.video.seconds)} с` : ""}</div>
+            <video src={pack.video.url} controls playsInline preload="metadata" className="max-h-[320px] rounded-lg bg-ink" aria-label="Сохранённый ролик" />
+            <a className="btn-ghost min-h-[44px]" href={pack.video.url} download={pack.video.fileName}>Скачать</a>
+          </div>
+        )}
         {exp && (
           <div className="mt-3 space-y-2 rounded-lg border border-line p-3" data-testid="export-result">
             <div className="text-sm"><b>Готово:</b> {exp.width}×{exp.height}, {exp.seconds.toFixed(1)} с, {(exp.blob.size / 1048576).toFixed(1)} МБ, версия v{exp.version} <span className="text-xs text-muted">({exp.codec})</span></div>

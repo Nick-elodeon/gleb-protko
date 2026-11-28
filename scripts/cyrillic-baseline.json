@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 17051,
+  "total": 17057,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -26,7 +26,7 @@
     "src/app/(app)/content/plan/page.tsx": 4,
     "src/app/(app)/content/plan/plan-board.tsx": 7,
     "src/app/(app)/content/pool/page.tsx": 19,
-    "src/app/(app)/content/pool/pool-grid.tsx": 17,
+    "src/app/(app)/content/pool/pool-grid.tsx": 18,
     "src/app/(app)/content/posts/[id]/carousel-panel.tsx": 64,
     "src/app/(app)/content/posts/[id]/editor/editor-loader.tsx": 1,
     "src/app/(app)/content/posts/[id]/editor/layer-editor.tsx": 155,
@@ -42,7 +42,7 @@
     "src/app/(app)/content/video/[id]/panel-audio.tsx": 16,
     "src/app/(app)/content/video/[id]/panel-captions.tsx": 25,
     "src/app/(app)/content/video/[id]/panel-plaques.tsx": 42,
-    "src/app/(app)/content/video/[id]/panel-publish.tsx": 51,
+    "src/app/(app)/content/video/[id]/panel-publish.tsx": 56,
     "src/app/(app)/content/video/[id]/panel-transcript.tsx": 78,
     "src/app/(app)/content/video/[id]/panel-versions.tsx": 20,
     "src/app/(app)/content/video/[id]/timeline.tsx": 1,

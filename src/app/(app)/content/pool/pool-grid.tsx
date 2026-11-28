@@ -59,7 +59,9 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
       {open && (
         <div role="dialog" aria-label="Материал" className="fixed inset-x-0 bottom-0 z-40 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-white p-4 shadow-2xl sm:inset-x-auto sm:right-4 sm:w-[380px] sm:rounded-2xl">
           <div className="mb-2 flex items-center justify-between"><div className="font-bold">{KIND[open.kind as keyof typeof KIND]}</div><button onClick={() => setOpen(null)} aria-label="Закрыть" className="px-2 text-lg">×</button></div>
-          {open.thumb && <img src={`/api/pool/${open.id}/preview`} alt="" className="mb-3 max-h-64 w-full rounded-lg object-contain" />}
+          {open.kind === "video" && open.assetId
+            ? <video key={open.id} src={`/api/pool/${open.id}/original`} poster={open.thumb ? `/api/pool/${open.id}/thumb` : undefined} controls playsInline preload="metadata" className="mb-3 max-h-[60vh] w-full rounded-lg bg-ink" aria-label="Видео" />
+            : open.thumb && <img src={`/api/pool/${open.id}/preview`} alt="" className="mb-3 max-h-64 w-full rounded-lg object-contain" />}
           {(open.note || open.body) && <p className="mb-2 whitespace-pre-wrap text-sm">{open.note ?? open.body}</p>}
           {canWrite && (
             <div className="space-y-3">

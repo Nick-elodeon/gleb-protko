@@ -196,8 +196,26 @@ export async function ideaToDraft(s: S, id: string, o: { autoGenerate?: boolean;
   assertContent(s, "content.write", idea.business);
   const { aiReady } = await import("@/lib/ai");
   const autoGenerate = o.autoGenerate ?? (await aiReady().catch(() => false));
-  const r = await draftFromIdea(idea, s.userId, { ...o, autoGenerate });
-  return { ...r, postId: r.post.id };
+  if (!idea.postId) {
+    // a double click or the half-hourly job at the same moment must not make two posts from one idea
+    const claim = new Date();
+    const stale = new Date(claim.getTime() - 10 * 60_000).toISOString();
+    const won = await db().update(schema.contentIdeas).set({ details: sql`${schema.contentIdeas.details} || ${JSON.stringify({ draftClaim: claim.toISOString() })}::jsonb` })
+      .where(and(eq(schema.contentIdeas.id, id), isNull(schema.contentIdeas.postId),
+        sql`(${schema.contentIdeas.details}->>'draftClaim' is null or (${schema.contentIdeas.details}->>'draftClaim')::timestamptz < ${stale}::timestamptz)`))
+      .returning({ id: schema.contentIdeas.id });
+    if (!won.length) {
+      const [now] = await db().select({ postId: schema.contentIdeas.postId }).from(schema.contentIdeas).where(eq(schema.contentIdeas.id, id));
+      if (now?.postId) return { ...(await draftFromIdea({ ...idea, postId: now.postId }, s.userId, { ...o, autoGenerate })), postId: now.postId };
+      throw new UserError("Пост по этой идее уже создаётся. Подождите минуту и обновите страницу.", 409);
+    }
+  }
+  try {
+    const r = await draftFromIdea(idea, s.userId, { ...o, autoGenerate });
+    return { ...r, postId: r.post.id };
+  } finally {
+    await db().update(schema.contentIdeas).set({ details: sql`${schema.contentIdeas.details} - 'draftClaim'` }).where(eq(schema.contentIdeas.id, id));
+  }
 }
 
 /** Idea → Lab idea (a card with a title; the Lab turns it into a hypothesis). One lab card per idea. */
@@ -275,7 +293,14 @@ export async function replaceIdea(s: S, id: string, request = ""): Promise<Repla
 }
 
 /** What the plan screen needs from an idea (Riga day and time as strings, no Date objects across the client boundary). */
-export type IdeaView = { id: string; title: string; format: Fmt; pillar: string; rubric: string | null; status: Idea["status"]; business: Business | null; date: string | null; time: string | null; hook: string; cta: string; postId: string | null; planRunId: string | null; source: string; labItemId: string | null; reason: string | null };
+export type IdeaView = { id: string; title: string; format: Fmt; pillar: string; rubric: string | null; status: Idea["status"]; business: Business | null; date: string | null; time: string | null; hook: string; cta: string; postId: string | null; planRunId: string | null; source: string; labItemId: string | null; reason: string | null; postStatus?: string | null };
+/** Views plus the linked post's status (one query), so the plan card says "ready / scheduled / published" instead of a bare "draft". */
+export async function ideaViewsWithPosts(ideas: Idea[]): Promise<IdeaView[]> {
+  const ids = ideas.map((i) => i.postId).filter((x): x is string => !!x);
+  const rows = ids.length ? await db().select({ id: schema.posts.id, status: schema.posts.status }).from(schema.posts).where(inArray(schema.posts.id, ids)) : [];
+  const byId = new Map(rows.map((r) => [r.id, r.status as string]));
+  return ideas.map((i) => ({ ...ideaView(i), postStatus: i.postId ? byId.get(i.postId) ?? null : null }));
+}
 export function ideaView(i: Idea): IdeaView {
   const d = (i.details ?? {}) as Record<string, unknown>;
   const time = i.plannedAt ? new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Riga", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(i.plannedAt) : null;

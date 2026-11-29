@@ -135,6 +135,7 @@ export const contentIdeaWriter = defineAgent<ReplaceInput, ReplaceOutput>({
     return validatePlan([{ date: "2000-01-01", time: "12:00", rubric: "x", format: "post", ...out }], {
       from: "2000-01-01", days: 1, rubrics: [{ key: "x", label: "", pillar: "experience", share: 0, risk: "low", topics: [] }], slots: [],
       forbiddenClaims: f.brand.forbiddenClaims, allowedText: [f.brand.about, ...Object.values(f.brand.ctas ?? {}), ...f.rules.map((r) => r.text)].join(" "), expectedCount: 1,
+      ...(ctx.business ? { business: ctx.business } : {}),
     });
   },
 });
@@ -148,9 +149,9 @@ export const IDEA_GENERATOR_PROMPT = `Ты — старший контент-с�
 НА КАЖДЫЙ СЛОТ дай 3 РАЗНЫХ кандидата: разные угол, тип крючка и рубрика. Формат слота задан; для reel пиши сценарий по секундам, для carousel — слайды, для story — 3–5 кадров с интерактивом (опрос/вопрос/слайдер).
 
 ЧТО ДЕЛАЕТ ИДЕЮ СИЛЬНОЙ:
-- Конкретика вместо общего: район, тип дома, ткань, температура воды, время суток, реальный вопрос клиента. «Шторы для спальни» — слабо; «Блэкаут в спальне в Пурвциемсе: восток, рассвет в 8:40 — снимаем разницу» — сильно.
+- Конкретика вместо общего: район, тип дома, материал, время суток, погода, реальный вопрос клиента. Пример слабой и сильной идеи именно для этого бренда — в подсказке; не переноси детали одного бренда в другой.
 - Крючок в первые 1,5 секунды/первой строке: контраст, ошибка, «показываем, а не рассказываем», вопрос, который клиент задаёт вслух, неожиданный факт из facts. Запрещено: «Мы рады представить», «Знаете ли вы», «В этом посте».
-- Доказательство: процесс, руки мастера, термометр, до/после в одном ракурсе, ответ тренера/мастера. Опирайся на pool; если материала нет — укажи нужный shot id из shots.
+- Доказательство: процесс, руки специалиста, до/после в одном ракурсе, деталь крупным планом, ответ мастера или сотрудника. Опирайся на pool; если материала нет — укажи нужный shot id из shots.
 - Повторяй механику того, что в performance дало сохранения и репосты; не повторяй тему и крючок из past (даже перефразом).
 - Местность: Рига, районы, латвийский сезон (темнеет в 16:00, отопительный сезон, снег, Jāņi), двуязычная аудитория. Язык поста выбирай под идею (ru или lv), пиши на нём естественно, не переводом; латышский — с диакритикой.
 - Один пост — одно действие (CTA): сохранить, написать в директ слово-ключ, записаться, спросить замер. CTA вытекает из идеи, а не одна фраза на всё.
@@ -220,6 +221,12 @@ export async function generatorBundle(input: GeneratorInput): Promise<IdeaFactsB
 }
 export const forgetGeneratorBundle = (i: Pick<GeneratorInput, "planRunId" | "business" | "from" | "days">) => bundles.delete(bundleKey(i));
 
+/** Brand-specific "weak vs strong" example: a shared example anchored Polar ideas in curtains (audit 30.11). */
+const BRAND_EXAMPLE: Record<Business, string> = {
+  homestory: "Пример для этого бренда: «Шторы для спальни» — слабо; «Блэкаут в спальне в Пурвциемсе: восток, рассвет в 8:40 — снимаем разницу» — сильно.",
+  polar: "Пример для этого бренда: «Приходите в баню» — слабо; «Снег в Piņķi: что слышно в парной между двумя заходами в холодную воду» — сильно (ощущения и атмосфера, без обещаний здоровья).",
+};
+
 export const contentIdeaGenerator = defineAgent<GeneratorInput, GeneratorOutput>({
   key: "content_idea_generator", title: "Придумать идеи недели", feature: "plan", model: "main",
   purpose: "На каждый слот недели — 3 разные идеи со сценарием, черновиком подписи, призывом и опорой на факты; лучшую выбирает код (баллы, новизна, материалы, сезон).",
@@ -230,7 +237,7 @@ export const contentIdeaGenerator = defineAgent<GeneratorInput, GeneratorOutput>
     const b = await generatorBundle(input);
     return {
       business: input.business, classes: ["C1"], untrusted: b.untrusted,
-      hint: `Слотов на неделе: ${b.slots.length}. Нужно ${b.slots.length * 3} кандидатов.`,
+      hint: `Слотов на неделе: ${b.slots.length}. Нужно ${b.slots.length * 3} кандидатов.\n${BRAND_EXAMPLE[input.business]}`,
       facts: { ...b.facts, ...(input.repair ? { repair: input.repair } : {}) },
     };
   },

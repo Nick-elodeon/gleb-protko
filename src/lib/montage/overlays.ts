@@ -164,9 +164,9 @@ export function drawOverlay(ctx: Ctx, W: number, H: number, o: Overlay, t: numbe
   } else if (o.kind === 'scene') {
     ctx.save();
     const bg = ctx.createRadialGradient(W / 2, H * 0.5, 20, W / 2, H * 0.5, H * 0.75);
-    bg.addColorStop(0, '#0d2418'); bg.addColorStop(1, '#040807');
+    bg.addColorStop(0, style.palette.dark); bg.addColorStop(1, '#000000');
     ctx.fillStyle = bg; ctx.fillRect(0, -bleed.top, W, H + bleed.top + bleed.bottom);
-    if ((o.diagram ?? 'grow') === 'grow') drawGrow(ctx, W, H, p, s);
+    if (o.diagram === 'grow') drawGrow(ctx, W, H, p, s);
     ctx.textAlign = 'center'; ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 10 * s;
     if (o.tag) tagLine(ctx, style, o.tag, W / 2, H * 0.085, 20 * s, accent, 'center', s);
     ctx.font = font(style, 800, 52 * s); ctx.fillStyle = style.palette.text;

@@ -18,19 +18,24 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
 
   async function more() {
     if (!cursor) return;
-    setBusy(true);
-    const qs = new URLSearchParams({ ...query, ...(tab === "archive" ? { state: "archived" } : {}), cursor });
-    const r = await fetch(`/api/pool?${qs}`);
-    const j = await r.json();
-    setBusy(false);
-    if (!r.ok) return setErr(j.error ?? "Не загрузилось");
-    setItems((x) => [...x, ...j.items]); setCursor(j.nextCursor);
+    setBusy(true); setErr(null);
+    try {
+      const qs = new URLSearchParams({ ...query, ...(tab === "archive" ? { state: "archived" } : {}), cursor });
+      const r = await fetch(`/api/pool?${qs}`);
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return setErr(j.error ?? "Не загрузилось. Попробуйте ещё раз.");
+      setItems((x) => [...x, ...j.items]); setCursor(j.nextCursor);
+    } catch { setErr("Нет связи с сервером. Проверьте интернет и попробуйте ещё раз."); }
+    finally { setBusy(false); }
   }
   async function patch(id: string, body: Record<string, unknown>) {
-    setErr(null);
-    const r = await fetch(`/api/pool/items/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const j = await r.json();
-    if (!r.ok) return setErr(j.error ?? "Не получилось");
+    if (busy) return;
+    setErr(null); setBusy(true);
+    let r: Response, j: { error?: string; material?: Record<string, unknown> };
+    try { r = await fetch(`/api/pool/items/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); j = await r.json().catch(() => ({})); }
+    catch { setBusy(false); return setErr("Нет связи с сервером. Попробуйте ещё раз."); }
+    setBusy(false);
+    if (!r.ok) return setErr(j.error ?? "Не получилось. Попробуйте ещё раз.");
     const gone = body.state === "archived" || (body.state === "inbox" && tab === "archive");
     setItems((x) => gone ? x.filter((c) => c.id !== id) : x.map((c) => (c.id === id ? { ...c, ...j.material, consent: c.consent } : c)));
     setOpen((o) => (gone || !o || o.id !== id ? null : { ...o, ...j.material, consent: o.consent }));

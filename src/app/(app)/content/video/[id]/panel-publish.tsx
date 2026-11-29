@@ -51,7 +51,7 @@ export function PublishPanel({ ed }: { ed: Ed }) {
       finally { layer?.done(); }
       let seconds = r.expectedSeconds;
       try { const f = new File([r.blob], "check.mp4", { type: "video/mp4" }); seconds = (await probeVideoFile(f)).duration; } catch { /* some browsers cannot play the codec they just wrote */ }
-      const done = { url: URL.createObjectURL(r.blob), blob: r.blob, version, width: r.width, height: r.height, seconds, expected: r.expectedSeconds, codec: `${r.videoCodec}${r.audioCodec ? ` + ${r.audioCodec}` : ", без звука"}`, warn: !exportMatchesPreview(seconds, r.expectedSeconds) ? `Длина файла ${seconds.toFixed(1)} с, ожидалось ${r.expectedSeconds.toFixed(1)} с — отличается больше чем на 5%. Проверьте ролик перед публикацией.` : "" };
+      const done = { url: URL.createObjectURL(r.blob), blob: r.blob, version, width: r.width, height: r.height, seconds, expected: r.expectedSeconds, codec: `${r.videoCodec}${r.audioCodec ? ` + ${r.audioCodec}` : ", без звука"}`, warn: [!r.audioCodec ? "В ролике нет звука: проверьте, что в исходном видео есть звук или добавьте музыку." : "", !exportMatchesPreview(seconds, r.expectedSeconds) ? `Длина файла ${seconds.toFixed(1)} с, ожидалось ${r.expectedSeconds.toFixed(1)} с — отличается больше чем на 5%. Проверьте ролик перед публикацией.` : ""].filter(Boolean).join(" ") };
       setExp((old) => { if (old) URL.revokeObjectURL(old.url); return done; });
       // the finished reel is kept in the project at once (it opens later from any device); a post gets it only on «Отправить в пост»
       if (ed.canWrite && !(ed.project.postId || link?.postId)) await upload(done);

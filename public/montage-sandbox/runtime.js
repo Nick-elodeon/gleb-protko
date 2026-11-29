@@ -103,7 +103,7 @@
       return React.createElement(Ctx.Provider, { key: x.i, value: { frame: Math.floor((t - a.startSec) * FPS), fps: FPS, durationInFrames: Math.max(1, Math.round((a.endSec - a.startSec) * FPS)), width: box.width, height: box.height } },
         React.createElement('div', { 'data-anim': a.name, className: a.font ? 'font-ovr' : undefined, style: Object.assign({ position: 'absolute', overflow: 'hidden' }, a.font ? { '--anim-font': '"' + a.font + '", sans-serif' } : null, box) }, React.createElement(Boundary, { name: a.name }, React.createElement(C, { item: { props: a.props, brand: brand } }))));
     });
-    var cap = !editorCaptions && !hidden && word ? React.createElement('div', { className: 'cap', style: { top: plan.captions.top, fontSize: plan.captions.fontSize || 72, fontFamily: captionFont, color: accent[clean(word.w).toLowerCase()] ? (plan.accentColor || '#FAB712') : '#fff' } }, plan.captions.uppercase ? clean(word.w).toUpperCase() : clean(word.w)) : null;
+    var cap = !editorCaptions && !hidden && word ? React.createElement('div', { className: 'cap', style: { top: plan.captions.top, fontSize: plan.captions.fontSize || 72, fontFamily: captionFont, color: accent[clean(word.w).toLowerCase()] ? (plan.accentColor || (brand.palette && brand.palette.accent) || '#FFFFFF') : '#fff' } }, plan.captions.uppercase ? clean(word.w).toUpperCase() : clean(word.w)) : null;
     return React.createElement(React.Fragment, null, layers, cap);
   }
   // the plaque picked in the editor: a ring outside the stage, so frame snapshots never contain it

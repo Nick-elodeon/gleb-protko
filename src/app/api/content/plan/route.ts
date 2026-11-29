@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { route, json, parseBody } from "@/lib/http";
 import { dSession } from "../_d";
-import { ideaView, listIdeas, createIdea, updateIdea, moveIdea, dropIdea, restoreIdea, deleteIdea, ideaToDraft, ideaToLab, replaceIdea } from "@/lib/content/d/ideas";
+import { ideaView, ideaViewsWithPosts, listIdeas, createIdea, updateIdea, moveIdea, dropIdea, restoreIdea, deleteIdea, ideaToDraft, ideaToLab, replaceIdea } from "@/lib/content/d/ideas";
 import { startAndRunPlan, latestOpenRun, runView, reRequestPlan, planReadinessOf, MAX_WEEKS } from "@/lib/content/d/plan";
 import { loadRubrics } from "@/lib/content/d/plan-data";
 import { normalizeRubrics } from "@/lib/content/d/pure";
@@ -27,7 +27,7 @@ export const GET = route(async (req: Request) => {
     businesses: business === "polar" || business === "homestory" ? [business] : undefined,
     statuses: q.get("status")?.split(",").filter(Boolean), from: from ? new Date(`${from}T00:00:00Z`) : undefined, to: to ? new Date(`${to}T23:59:59Z`) : undefined, q: q.get("q") ?? undefined,
   });
-  return json({ ideas: ideas.map(ideaView) });
+  return json({ ideas: await ideaViewsWithPosts(ideas) });
 });
 
 const Body = z.discriminatedUnion("action", [

@@ -14,9 +14,13 @@ import path from "node:path";
 export type Probe = { duration: number; width: number; height: number; hasAudio: boolean; rotation: number };
 export type Segment = { start: number; end: number };
 
+/** Hard stop for one ffmpeg/ffprobe call: a corrupt or huge file must not hang the worker forever. */
+const RUN_TIMEOUT_MS = 10 * 60_000;
 function run(cmd: string, args: string[], opts: { input?: Buffer } = {}): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe"] });
+    const timer = setTimeout(() => { p.kill("SIGKILL"); reject(new Error(`${cmd} timed out after ${RUN_TIMEOUT_MS / 60_000} min`)); }, RUN_TIMEOUT_MS);
+    p.on("close", () => clearTimeout(timer));
     let stdout = "", stderr = "";
     p.stdout.on("data", (d) => (stdout += d));
     p.stderr.on("data", (d) => (stderr += d));
@@ -174,7 +178,8 @@ export async function processReel(input: Buffer, opts: ReelOptions): Promise<Ree
     const lufs = Math.max(-24, Math.min(-9, opts.loudnessLufs ?? -14));
     const m = await run("ffmpeg", ["-hide_banner", "-nostats", "-i", joined, "-af", `apad=pad_dur=6,loudnorm=I=${lufs}:TP=-1.5:LRA=11:print_format=json`, "-f", "null", "-"]);
     const json = m.stderr.slice(m.stderr.lastIndexOf("{"), m.stderr.lastIndexOf("}") + 1);
-    const ln = JSON.parse(json) as Record<string, string>;
+    let ln: Record<string, string> = {};
+    try { ln = JSON.parse(json) as Record<string, string>; } catch { /* no loudness report (silent or odd audio): keep the level as is */ }
     const finalPath = path.join(dir, "final.mp4");
     const measured = Number.isFinite(Number(ln.input_i)) && Number(ln.input_i) > -70;
     const af = measured
@@ -234,6 +239,8 @@ export async function audioForStt(video: Buffer): Promise<Buffer> {
 function runBuffer(cmd: string, args: string[]): Promise<{ stdout: Buffer }> {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args);
+    const killer = setTimeout(() => { p.kill("SIGKILL"); reject(new Error("ffmpeg timed out")); }, 10 * 60_000);
+    p.on("close", () => clearTimeout(killer));
     const chunks: Buffer[] = [];
     let err = "";
     p.stdout.on("data", (d) => chunks.push(d));

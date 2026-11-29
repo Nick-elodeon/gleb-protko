@@ -119,12 +119,19 @@ export function mixAudio(m: MixInput): Float32Array[] {
     const from = Math.round(seg.sourceStart * m.rate), to = Math.round(seg.sourceEnd * m.rate), at = Math.round(seg.outputStart * m.rate);
     for (let c = 0; c < channels; c++) {
       const src = m.voice[Math.min(c, m.voice.length - 1)];
-      for (let i = 0; i < to - from && at + i < length && from + i < src.length; i++) out[c][at + i] = src[from + i];
+      // 6 ms fade in/out at each cut: no click where two pieces meet
+      const n = Math.min(to - from, length - at, src.length - from), edge = Math.min(Math.round(0.006 * m.rate), Math.floor(n / 2));
+      for (let i = 0; i < n; i++) {
+        const g = edge > 0 ? Math.min(1, i / edge, (n - 1 - i) / edge) : 1;
+        out[c][at + i] = src[from + i] * g;
+      }
     }
   }
   if (m.music?.length && m.music[0].length && m.settings && m.settings.volume > 0) {
     const s = m.settings;
-    const duck = s.duck && m.speech?.length ? duckEnvelope(m.speech, length, m.rate) : null;
+    // no speech spans found but ducking is on: find speech in the voice itself (loudness per 50 ms), so music never covers the voice
+    const spans = m.speech?.length ? m.speech : (s.duck ? voiceSpans(out[0], m.rate) : []);
+    const duck = s.duck && spans.length ? duckEnvelope(spans, length, m.rate) : null;
     const fadeIn = Math.max(0, s.fadeIn) * m.rate, fadeOut = Math.max(0, s.fadeOut) * m.rate;
     for (let c = 0; c < channels; c++) {
       const mus = m.music[Math.min(c, m.music.length - 1)];
@@ -133,11 +140,36 @@ export function mixAudio(m: MixInput): Float32Array[] {
         if (fadeIn > 0 && i < fadeIn) g *= i / fadeIn;
         if (fadeOut > 0 && length - i < fadeOut) g *= (length - i) / fadeOut;
         if (duck) g *= 1 - duck[i] * (1 - s.duckLevel);
-        out[c][i] += mus[i % mus.length] * g;
+        // loop with a 50 ms crossfade so the loop point does not click
+        const L = mus.length, j = i % L, xf = Math.min(Math.round(0.05 * m.rate), Math.floor(L / 4));
+        const v = i >= L && j < xf ? mus[j] * (j / xf) + mus[L - xf + j] * (1 - j / xf) : mus[j];
+        out[c][i] += v * g;
       }
     }
   }
-  for (const ch of out) for (let i = 0; i < ch.length; i++) ch[i] = Math.max(-1, Math.min(1, ch[i]));
+  // peak normalise to -1 dBFS instead of hard clipping (voice + music above full scale distorted)
+  let peak = 0;
+  for (const ch of out) for (let i = 0; i < ch.length; i++) { const a = Math.abs(ch[i]); if (a > peak) peak = a; }
+  const limit = 0.891;
+  if (peak > limit) { const k = limit / peak; for (const ch of out) for (let i = 0; i < ch.length; i++) ch[i] *= k; }
+  return out;
+}
+
+/** Rough speech spans from the voice track: 50 ms windows louder than a third of the median non-silent level. */
+export function voiceSpans(voice: Float32Array, rate: number): Span[] {
+  const win = Math.max(1, Math.round(0.05 * rate)), rms: number[] = [];
+  for (let i = 0; i < voice.length; i += win) {
+    let e = 0; const end = Math.min(voice.length, i + win);
+    for (let k = i; k < end; k++) e += voice[k] * voice[k];
+    rms.push(Math.sqrt(e / Math.max(1, end - i)));
+  }
+  const loud = rms.filter((r) => r > 0.005).sort((a, b) => a - b);
+  if (!loud.length) return [];
+  const th = Math.max(0.005, loud[Math.floor(loud.length / 2)] / 3), out: Span[] = [];
+  for (let w = 0; w < rms.length; w++) if (rms[w] > th) {
+    const start = (w * win) / rate, end = ((w + 1) * win) / rate, last = out.at(-1);
+    if (last && start - last.end < 0.3) last.end = end; else out.push({ start, end });
+  }
   return out;
 }
 

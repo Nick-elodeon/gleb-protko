@@ -181,14 +181,14 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean } 
     const vo = post.videoOptions ?? { removeSilence: true, maxDurationSec: 90, captions: false, endCard: false };
     const endFrame = post.frames.find((f) => f.template === "reel_endcard");
     const endCard = vo.endCard
-      ? (await renderFrame({ templateId: "reel_endcard", fields: endFrame?.fields ?? { title: brand.name, cta: brand.ctas[post.language] }, brand, logo, lang: post.language })).jpeg
+      ? (await renderFrame({ templateId: "reel_endcard", fields: endFrame?.fields ?? { title: brand.name, cta: brand.ctas[post.language] }, brand, logo, lang: post.language, fonts: stylePackOf(post.business, brand).fonts })).jpeg
       : null;
     const res = await processReel(raw, { removeSilence: vo.removeSilence, maxDurationSec: vo.maxDurationSec, endCardJpeg: endCard, loudnessLufs: stylePackOf(post.business, brand).video.loudnessLufs, ...(vo.cut ? { cut: vo.cut } : {}) });
     const out = await saveRendered(res.mp4, "video/mp4", "mp4", 1080, 1920, res.duration);
     outputs.push(out.id);
     const coverFrame = post.frames.find((f) => f.template === "reel_cover");
     const coverJpeg = (await renderFrame({
-      templateId: "reel_cover", fields: coverFrame?.fields ?? { title: vo.coverTitle ?? "" }, photo: res.cover, brand, logo, lang: post.language,
+      templateId: "reel_cover", fields: coverFrame?.fields ?? { title: vo.coverTitle ?? "" }, photo: res.cover, brand, logo, lang: post.language, fonts: stylePackOf(post.business, brand).fonts,
     })).jpeg;
     coverAssetId = (await saveRendered(coverJpeg, "image/jpeg", "jpg", 1080, 1920)).id;
   } else {
@@ -200,7 +200,7 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean } 
       const photoAsset = f.assetId ? await getAsset(f.assetId) : null;
       let photo: Buffer | null = null;
       if (photoAsset) photo = photoAsset.kind === "video" ? await frameFromBuffer(await assetBuffer(photoAsset)) : await assetBuffer(photoAsset);
-      const { jpeg, width, height } = await renderFrame({ templateId: f.template, fields: f.fields, photo, brand, logo, index: i + 1, total, lang: post.language });
+      const { jpeg, width, height } = await renderFrame({ templateId: f.template, fields: f.fields, photo, brand, logo, index: i + 1, total, lang: post.language, fonts: stylePackOf(post.business, brand).fonts });
       outputs.push((await saveRendered(jpeg, "image/jpeg", "jpg", width, height)).id);
     }
     // Video stories: each source video → vertical clip ≤ 59 s.

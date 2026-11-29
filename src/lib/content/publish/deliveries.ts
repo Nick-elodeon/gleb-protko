@@ -323,6 +323,9 @@ export function retryDelayMs(attempts: number, code: string, _now: Date = new Da
   return (code === "rate_limited" ? Math.max(min, 15) : min) * 60_000;
 }
 
+/** How late a queued publication may still go out on its own. */
+const LATE_LIMIT_MS = 6 * 3_600_000;
+
 /** Claim and run one queued, non-manual delivery. Never throws: the outcome says what happened. */
 export async function runDelivery(id: string, opts: { finalAttempt?: boolean; now?: Date } = {}): Promise<RunOutcome> {
   const now = opts.now ?? new Date();
@@ -356,6 +359,9 @@ export async function runDelivery(id: string, opts: { finalAttempt?: boolean; no
       await ensurePostApproval(post.id);
       return await fail("content_changed", "Пост изменён после одобрения: нужно согласовать заново («Устарел»). Ничего не опубликовано.");
     }
+    // 1b. far too late (worker was down): a dated story or promo must not go out days later without a person deciding again
+    if (pre.scheduledAt && now.getTime() - pre.scheduledAt.getTime() > LATE_LIMIT_MS)
+      return await fail("too_late", "Время публикации прошло больше 6 часов назад: ничего не опубликовано. Назначьте новое время.");
     // 2. rights of the approver are re-checked now
     const rp = await rightsProblem(d, post);
     if (rp) return await fail("permission_revoked", rp);
@@ -625,7 +631,7 @@ export async function recoverStuckDeliveries(now = new Date()): Promise<{ unknow
       if (row) { unknown++; await settlePostStatus(d.postId); }
     } else {
       const row = await transition(d.id, ["preparing", "media_ready"], "queued", { error: "Подготовка оборвалась, начнём заново" });
-      if (row) requeued++;
+      if (row) { requeued++; await settlePostStatus(d.postId); }
     }
   }
   return { unknown, requeued };

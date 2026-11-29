@@ -37,6 +37,14 @@ export function bandIssues(plan: Plan, band: { top: number; height: number } | u
   return plan.animations.filter((a) => !a.fullscreen && a.box && a.box.y < bottom && a.box.y + a.box.h > top)
     .map((a) => ({ name: a.name, problems: [`плашка заходит на полосу титров (${Math.round(band.top)}–${Math.round(band.top + band.height)}px) — перенеси её выше или ниже полосы`] }));
 }
+/** Owner-facing wording for a check result (the raw problem text goes to the AI for the fix, not to the screen). */
+function friendlyProblem(problems: string[]): string {
+  const p = problems.join(" ");
+  if (/титров/u.test(p)) return "закрывает титры — сдвиньте выше или ниже";
+  if (/кода анимации/u.test(p)) return "не сработала — ИИ попробует исправить";
+  if (/бренд|цвет|шрифт/iu.test(p)) return "не в цветах бренда";
+  return "требует правки";
+}
 export function stillTimes(duration: number, count = 26) {
   const even = Array.from({ length: count }, (_, i) => ((i + 0.5) * duration) / count);
   return [...new Set([0.2, 0.8, ...even, duration - 2.5, duration - 1.2, duration - 0.3].filter((t) => t >= 0 && t < duration).map((t) => +t.toFixed(2)))].sort((a, b) => a - b).slice(0, 32);
@@ -199,7 +207,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       const stills = framesAllowed ? await grabStills(url, stillTimes(video.duration)) : [];
       setPhase("running");
       const r = await call({ mode: "plan", request, stills });
-      if (r.framesRefused) say(`ИИ не получил ${r.framesRefused} лист(а) кадров: их не пропустил гейт материалов.`, "info");
+      if (r.framesRefused) say(`Часть кадров (${r.framesRefused}) не отправлена ИИ: на них люди без разрешения или материал на удержании.`, "info");
       await settle(r);
       say("Автомонтаж готов. Проверьте и сохраните версию.", "ok");
     } catch (e) { fail(e); } finally { setPhase(""); }
@@ -270,7 +278,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       </label>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-1" checked={framesAllowed} onChange={(e) => allowFrames(e.target.checked)} disabled={!canWrite || busy} data-testid="claude-frames-ok" />
-        <span>Можно показать ИИ стоп-кадры: в кадре только наши люди, без клиентов и здоровья.</span>
+        <span>Можно показать ИИ кадры из видео: в кадре только наши люди, без клиентов и здоровья.</span>
       </label>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn-primary min-h-[44px]" onClick={() => void run()} disabled={!canWrite || busy || !url || !video} data-testid="claude-run">{plan ? "Смонтировать заново" : "Смонтировать"}</button>
@@ -285,14 +293,14 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
           <p className="text-sm">{note || plan.summary}</p>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /> Показывать анимации поверх</label>
           <p className={clsx("text-sm", issues.length ? "text-warn-text" : "text-muted")} data-testid="claude-issues">
-            {issues.length ? `Автопроверка: ${issues.map((i) => `${i.name} — ${i.problems.join("; ")}`).join(" · ")}` : "Автопроверка: замечаний нет"}
+            {issues.length ? `Проверка: ${issues.map((i) => `«${i.name}» ${friendlyProblem(i.problems)}`).join(" · ")}` : "Проверка: всё в порядке"}
           </p>
           <ul className="space-y-1">
             {current.animations.map((a) => (
               <li key={a.name} className="flex flex-wrap items-center gap-2 text-sm">
                 <button type="button" className="btn-quiet !px-2" onClick={() => onSeek(a.startSec + 0.01)}>{a.startSec.toFixed(1)}–{a.endSec.toFixed(1)} с · {animLabel(a)}</button>
-                {runtimeErrors[a.name] && <em className="text-bad-text">ошибка анимации</em>}
-                {canWrite && <button type="button" className="btn-ghost !min-h-[32px] !px-2 text-xs" onClick={() => void approve(a.name)} disabled={approved.has(a.name)}>{approved.has(a.name) ? "В стиле бренда" : "В стиль бренда"}</button>}
+                {runtimeErrors[a.name] && <em className="text-bad-text">не сработала — нажмите «Поправить» или уберите её</em>}
+                {canWrite && <button type="button" className="btn-ghost !min-h-[32px] !px-2 text-xs" onClick={() => void approve(a.name)} disabled={approved.has(a.name)}>{approved.has(a.name) ? "Запомнено как образец" : "Запомнить как образец стиля"}</button>}
               </li>
             ))}
           </ul>

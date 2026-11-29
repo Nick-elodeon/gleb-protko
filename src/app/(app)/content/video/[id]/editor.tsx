@@ -331,7 +331,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
                   {fileState === "loading" ? <p className="text-sm">Ищу видеофайл на этом компьютере…</p> : (
                     <>
                       <Icon name="reel" className="h-8 w-8 opacity-70" />
-                      <p className="max-w-[260px] text-sm">{fileState === "mismatch" ? "Выбран не тот файл." : "Видео хранится только в браузере, где вы его открыли."} {project.sourceName && <>Нужен файл «{project.sourceName}».</>}</p>
+                      <p className="max-w-[260px] text-sm">{fileState === "mismatch" ? "Выбран не тот файл." : "Видео не загружено на этом устройстве."} {project.sourceName && <>Выберите тот же файл «{project.sourceName}», чтобы смотреть и монтировать.</>}</p>
                       <label className="btn-primary min-h-[44px] cursor-pointer">Подключить файл
                         <input type="file" accept="video/*" hidden data-testid="reattach-input" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void attach(f, true); }} />
                       </label>
@@ -361,7 +361,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             ))}
           </nav>
           {tab === "text" && <TranscriptPanel ed={ed} />}
-          {tab === "ai" && <div className="space-y-3">{claude.panel}<details className="card p-0"><summary className="cursor-pointer p-4 text-sm font-semibold">Простой ИИ-монтаж по шаблонам (без анимаций кодом)</summary><div className="p-3 pt-0"><EdlPanel ed={ed} /></div></details></div>}
+          {tab === "ai" && <div className="space-y-3">{claude.panel}<details className="card p-0"><summary className="cursor-pointer p-4 text-sm font-semibold">Быстрый автомонтаж по шаблонам</summary><div className="p-3 pt-0"><EdlPanel ed={ed} /></div></details></div>}
           {tab === "captions" && <CaptionsPanel ed={ed} />}
           {tab === "plaques" && <PlaquesPanel ed={ed} />}
           {tab === "audio" && <AudioPanel ed={ed} removeMusic={async () => { await deleteFile(musicKey(project.id)); setMusic(null); }} />}

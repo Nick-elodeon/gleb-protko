@@ -60,7 +60,7 @@ export async function CalendarView({ sp, base = "/content/plan?view=calendar&" }
           <Link href={`${base}w=${offset + 1}`} className="btn-ghost px-3">→</Link>
         </div>
       </header>
-      <div className="grid gap-3 md:grid-cols-7">
+      <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7">
         {days.map((d) => {
           const key = fmt(fromZonedTime(d, tz), "yyyy-MM-dd");
           const items = all.filter((p) => fmt((p.scheduledAt ?? p.publishedAt)!, "yyyy-MM-dd") === key)

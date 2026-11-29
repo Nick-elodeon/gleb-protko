@@ -234,8 +234,11 @@ describe("audio helpers", () => {
     const map = buildTimeMap(10, [{ start: 2, end: 4 }]);
     const out = mixAudio({ voice, rate, kept: map.kept, outputDuration: map.outputDuration });
     expect(out[0].length).toBe(Math.round(8 * rate));
-    // sample just after the join is the source sample just after the cut
-    expect(out[0][Math.round(2 * rate) + 10]).toBeCloseTo(voice[0][Math.round(4 * rate) + 10], 6);
+    // past the 6 ms anti-click fade, the sample after the join is the source sample after the cut
+    const k = Math.round(0.01 * rate);
+    expect(out[0][Math.round(2 * rate) + k]).toBeCloseTo(voice[0][Math.round(4 * rate) + k], 6);
+    // at the join itself the level starts from silence (no click)
+    expect(Math.abs(out[0][Math.round(2 * rate)])).toBeLessThan(0.01);
   });
   it("music: fades in/out, ducks under speech, never clips", () => {
     const voice = [new Float32Array(rate * 10)];

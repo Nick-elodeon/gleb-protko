@@ -56,8 +56,10 @@ export async function exportMontageMp4(file: File, project: MontageProject, o: E
     let asource: InstanceType<typeof mb.AudioBufferSource> | null = null;
     let mixed: Float32Array[] | null = null;
     let rate = 0;
-    if (o.voice) {
-      rate = o.voice.rate;
+    if (o.voice || o.music) {
+      // music alone (a silent source) is still mixed in
+      const voice = o.voice ?? { rate: o.music!.audio.rate, channels: [new Float32Array(0)], seconds: 0 };
+      rate = voice.rate;
       const kept = map?.kept ?? [{ sourceStart: 0, sourceEnd: project.duration, outputStart: 0, outputEnd: project.duration }];
       let music: Float32Array[] | undefined;
       if (o.music) {
@@ -71,7 +73,7 @@ export async function exportMontageMp4(file: File, project: MontageProject, o: E
         });
       }
       mixed = mixAudio({
-        voice: o.voice.channels, rate, kept, outputDuration: expectedSeconds, music,
+        voice: voice.channels, rate, kept, outputDuration: expectedSeconds, music,
         settings: o.music?.settings, speech: o.music?.settings.duck ? speechInOutput(o.speech ?? [], kept) : undefined,
       });
       const found = await mb.getFirstEncodableAudioCodec(output.format.getSupportedAudioCodecs(), { numberOfChannels: mixed.length, sampleRate: rate });

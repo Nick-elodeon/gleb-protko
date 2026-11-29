@@ -76,7 +76,9 @@ registerKind("post.publish", {
     if (a.entityType !== "post" || !a.entityId) return;
     const { approvePost } = await import("@/lib/posts");
     const p = { ...a.payload, ...(a.editedPayload ?? {}) } as { when?: string; channels?: unknown; format?: unknown };
-    const when = p.when === "now" || p.when === "slot" ? p.when : p.when ? new Date(p.when) : "slot";
+    // a card approved after its planned time has passed: take the next free slot instead of failing with "time is in the past"
+    const at = p.when && p.when !== "now" && p.when !== "slot" ? new Date(p.when) : null;
+    const when = p.when === "now" ? "now" : at && at.getTime() > Date.now() + 60_000 ? at : "slot";
     // Package E: the decision carries the channels and the format; the approval id stays on the deliveries (rights are re-checked then).
     const channels = Array.isArray(p.channels) ? p.channels.filter((c): c is string => typeof c === "string").slice(0, 8) : undefined;
     await approvePost(a.entityId, when, ctx.actorName ?? "approvals", { channels, format: p.format === "story" ? "story" : undefined, approvalId: a.id, userId: ctx.actorId });

@@ -19,6 +19,19 @@ type Run = {
 };
 type Readiness = { ready: boolean; missing: { key: string; label: string; hint: string }[] } | { score?: number; items?: unknown[] } & Record<string, unknown>;
 
+/** What the plan card says about the linked post: the post's real state, not always "draft". */
+function postLabel(st: string | null | undefined, t: (k: string) => string): string {
+  switch (st) {
+    case "ready": case "pending_approval": return t("content.planBoard.postZhdyotOdobreniya");
+    case "approved": case "scheduled": return t("content.planBoard.postZaplanirovan");
+    case "publishing": return t("content.planBoard.postPublikuetsya");
+    case "published": return t("content.planBoard.postOpublikovan");
+    case "failed": return t("content.planBoard.postOshibka");
+    case "generating": return t("content.planBoard.postSobiraetsya");
+    case "rejected": return t("content.planBoard.postOtklonyon");
+    default: return t("content.planBoard.chernovik");
+  }
+}
 const TONE: Record<string, StatusTone> = { new: "waiting", planned: "progress", in_work: "progress", done: "done", dropped: "muted" };
 const BIZ_NAME: Record<string, string> = { polar: "Polar", homestory: "HomeStory" };
 const MODE_WORD: Record<string, string> = { get ai() { return t("content.planBoard.sobranoIi"); }, get rotation() { return t("content.planBoard.poRotaciiBezIi"); }, get manual() { return t("content.planBoard.vruchnuyu"); } };
@@ -153,7 +166,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
         </div>
       )}
 
-      <div className="grid gap-3 md:grid-cols-7">
+      <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7">
         {days.map((d, i) => {
           const items = visible.filter((x) => x.date === d).sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
           return (
@@ -227,7 +240,7 @@ function IdeaCard({ it, today, onOpen, draggable, wide }: { it: IdeaView; today:
       className={clsx("w-full rounded-lg border px-2 py-1.5 text-left text-xs hover:border-primary", it.status === "new" ? "border-dashed border-line bg-stone-2/60" : "border-line bg-white", wide && "text-sm")}>
       <span className="flex flex-wrap items-center gap-x-1.5 text-muted"><span className="num font-bold">{it.time ?? ""}</span><span>{FORMAT_LABEL[it.format]}</span>{it.business && <span className="ml-auto">{BIZ_NAME[it.business]}</span>}</span>
       <span className="mt-0.5 block font-semibold leading-snug text-ink">{it.title}</span>
-      <span className="mt-1 flex flex-wrap items-center gap-1">{missed ? <StatusPill tone="waiting">{t("content.planBoard.neVyshel")}</StatusPill> : <StatusPill tone={TONE[it.status] ?? "neutral"}>{IDEA_STATUS_LABEL[it.status]}</StatusPill>}{it.postId && <span className="text-ink-2">{t("content.planBoard.chernovik")}</span>}</span>
+      <span className="mt-1 flex flex-wrap items-center gap-1">{missed ? <StatusPill tone="waiting">{t("content.planBoard.neVyshel")}</StatusPill> : <StatusPill tone={TONE[it.status] ?? "neutral"}>{IDEA_STATUS_LABEL[it.status]}</StatusPill>}{it.postId && <span className="text-ink-2">{postLabel(it.postStatus, t)}</span>}</span>
     </button>
   );
 }

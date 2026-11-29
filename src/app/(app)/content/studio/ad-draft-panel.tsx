@@ -42,7 +42,7 @@ export function AdDraftPanel({ posts, drafts }: { posts: Post[]; drafts: Draft[]
               {(d.lint.findings ?? []).map((f, i) => <p key={i} className="text-xs text-warn-text">{f.message}</p>)}
               {(d.lint.blockedMaterials ?? []).map((m, i) => <p key={`m${i}`} className="text-xs text-bad-text">{t("content.adDraftPanel.material", { text: m.text })}</p>)}
               {d.lint.naming === false && <p className="text-xs text-warn-text">{t("content.adDraftPanel.nazvanieKampaniiNePo")}</p>}
-              <button type="button" className="btn-ghost min-h-11" onClick={() => { void navigator.clipboard?.writeText([d.headline, d.primaryText, d.cta, d.landingUrl].filter(Boolean).join("\n\n")); toast.ok(t("content.adDraftPanel.skopirovano")); }}>{t("content.adDraftPanel.skopirovat")}</button>
+              <button type="button" className="btn-ghost min-h-11" onClick={() => { const text = [d.headline, d.primaryText, d.cta, d.landingUrl].filter(Boolean).join("\n\n"); (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error("no clipboard"))).then(() => toast.ok(t("content.adDraftPanel.skopirovano")), () => toast.error("Не скопировалось: скопируйте вручную.")); }}>{t("content.adDraftPanel.skopirovat")}</button>
             </li>
           ))}
         </ul>

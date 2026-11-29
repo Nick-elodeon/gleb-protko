@@ -106,6 +106,10 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
   const a = Action.parse(await req.json());
   const actor = s.name || "web";
+  // every action works on one post: someone scoped to one business never touches the other's posts
+  assertBiz(s, (await getPost(id)).business);
+  /** Edits after approval: queued publications of the old version must not go out. */
+  const stopQueued = async (status: string, why: string) => { if (status === "approved") { await cancelQueued(id, why); await cancelPublishJobs(id); } };
   switch (a.action) {
     case "approve": {
       // Publishing is a decision (rights of «Решения»), not an editing right: nobody approves their own request.
@@ -135,6 +139,7 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     case "regenerate": {
       const cur = await getPost(id);
       if (isLocked(cur.status)) throw new HttpError(409, "Пост запланирован или опубликован — сначала отклони публикацию");
+      await stopQueued(cur.status, "пост переделывается");
       await db().update(schema.posts).set({ status: "generating", updatedAt: new Date() }).where(eq(schema.posts.id, id));
       await enqueue(Q.generatePost, { postId: id, instruction: a.instruction || "Сделай другой вариант." });
       return json({ ok: true });
@@ -142,6 +147,7 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     case "render": {
       const cur = await getPost(id);
       if (isLocked(cur.status)) throw new HttpError(409, "Пост запланирован или опубликован — сначала отклони публикацию");
+      await stopQueued(cur.status, "пост пересобирается");
       await db().update(schema.posts).set({ status: "generating", updatedAt: new Date() }).where(eq(schema.posts.id, id));
       await enqueue(Q.renderPost, { postId: id });
       return json({ ok: true });
@@ -149,6 +155,7 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     case "to_draft": {
       const cur = await getPost(id);
       if (isLocked(cur.status)) throw new HttpError(409, "Пост запланирован или опубликован — сначала отклони публикацию");
+      await stopQueued(cur.status, "пост возвращён в черновик");
       await db().update(schema.posts).set({ status: "draft", error: null, updatedAt: new Date() }).where(eq(schema.posts.id, id));
       await logEvent(id, "edited", "Генерация остановлена, правка вручную", actor);
       return json({ ok: true });
@@ -186,6 +193,9 @@ export const DELETE = route(async (_req: Request, { params }: Ctx) => {
   const post = await getPost(id);
   assertBiz(s, post.business);
   if (["publishing", "published", "scheduled"].includes(post.status)) throw new HttpError(409, "Сначала отмени публикацию");
+  if (post.status === "approved") { await cancelQueued(id, "пост удалён"); await cancelPublishJobs(id); }
+  // the idea behind the post goes back to the plan, so the daily job can draft it again
+  await db().update(schema.contentIdeas).set({ postId: null, status: "planned", used: false, updatedAt: new Date() }).where(eq(schema.contentIdeas.postId, id));
   await db().delete(schema.posts).where(eq(schema.posts.id, id));
   return json({ ok: true });
 });

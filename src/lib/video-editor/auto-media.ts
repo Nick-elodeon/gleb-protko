@@ -29,6 +29,8 @@ export type AnalyseOptions = { frames: boolean; audio: boolean; maxFrames?: numb
 function pcmOf(file: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const p = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-i", file, "-vn", "-ac", "1", "-ar", String(ANALYSIS_RATE), "-f", "f32le", "pipe:1"]);
+    const killer = setTimeout(() => { p.kill("SIGKILL"); reject(new Error("ffmpeg timed out")); }, 10 * 60_000);
+    p.on("close", () => clearTimeout(killer));
     const chunks: Buffer[] = [];
     let err = "";
     p.stdout.on("data", (d: Buffer) => chunks.push(d));

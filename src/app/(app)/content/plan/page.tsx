@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireSession } from "@/lib/auth";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { can } from "@/lib/auth/can";
-import { ideaView, listIdeas } from "@/lib/content/d/ideas";
+import { ideaViewsWithPosts, listIdeas } from "@/lib/content/d/ideas";
 import { aiReady } from "@/lib/ai";
 import { getScope } from "@/lib/scope";
 import { ymd } from "@/lib/time";
@@ -30,7 +30,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
       </div>
     );
   }
-  const ideas = (await listIdeas(s, { limit: 400 })).map(ideaView);
+  const ideas = await ideaViewsWithPosts(await listIdeas(s, { limit: 400 }));
   return (
     <div className="space-y-4">
       <nav aria-label="Вид" className="flex gap-1.5">

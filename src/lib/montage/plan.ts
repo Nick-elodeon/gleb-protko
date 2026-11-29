@@ -30,7 +30,8 @@ export function planOverlays(words: Word[], style: MontageStyle, duration: numbe
   const address = byKind('address').filter(e => e.start >= tail).at(-1) ?? byKind('address').at(-1);
   const domain = byKind('domain').filter(e => e.start >= tail).at(-1) ?? byKind('domain').at(-1);
   const closing = ruleFor('address+domain') ?? ruleFor('address') ?? ruleFor('domain');
-  if (closing && closing.overlay !== 'none' && (address || domain)) {
+  // owner, 29.11: no automatic closing card at the end; only when a style explicitly asks for it via a non-endcard overlay
+  if (closing && closing.overlay !== 'none' && closing.overlay !== 'endcard' && (address || domain)) {
     const anchor = (address && domain ? (address.start <= domain.start ? address : domain) : (address ?? domain))!;
     add('endcard', anchor, address?.text ?? domain!.text, address && domain ? domain.text.toUpperCase() : undefined, 'address+domain', closing.hold);
   }

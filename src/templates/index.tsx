@@ -113,7 +113,7 @@ function IceBg({ c, w, h }: { c: TemplateCtx; w: number; h: number }) {
   return (
     <div style={{
       position: "absolute", top: 0, left: 0, width: w, height: h, display: "flex",
-      backgroundImage: `radial-gradient(circle at 80% 10%, ${c.colors.accent}55 0%, transparent 45%), radial-gradient(circle at 10% 95%, ${c.colors.ice}33 0%, transparent 50%), linear-gradient(160deg, ${c.colors.bg} 0%, #050D17 100%)`,
+      backgroundImage: `radial-gradient(circle at 80% 10%, ${c.colors.accent}55 0%, transparent 45%), radial-gradient(circle at 10% 95%, ${c.colors.ice}33 0%, transparent 50%), linear-gradient(160deg, ${c.colors.bg} 0%, #000000 100%)`,
     }} />
   );
 }
@@ -180,7 +180,7 @@ export const templates: TemplateDef[] = [
         <div style={{ position: "absolute", left: 80, right: 80, bottom: 300, display: "flex", flexDirection: "column", gap: 28 }}>
           <Kicker text={f(c, "kicker", 26)} c={c} />
           <div style={{ display: "flex", fontFamily: "Unbounded", color: "#FFFFFF", fontSize: titleSize(f(c, "title", 48), 92), lineHeight: 1.08 }}>{f(c, "title", 48)}</div>
-          {f(c, "subtitle", 90) && <div style={{ display: "flex", color: "#E6F1FA", fontSize: 40, lineHeight: 1.35, fontWeight: 500 }}>{f(c, "subtitle", 90)}</div>}
+          {f(c, "subtitle", 90) && <div style={{ display: "flex", color: "rgba(255,255,255,0.92)", fontSize: 40, lineHeight: 1.35, fontWeight: 500 }}>{f(c, "subtitle", 90)}</div>}
           <div style={{ display: "flex", marginTop: 16 }}><Pill text={f(c, "cta", 26)} c={c} /></div>
         </div>
       </div>
@@ -195,7 +195,7 @@ export const templates: TemplateDef[] = [
         {c.photo && <Photo src={c.photo} w={S.width} h={S.height} />}
         <Shade w={S.width} h={S.height} from={0} to={0.35} />
         <div style={{ position: "absolute", top: 150, left: 80, display: "flex" }}>
-          <div style={{ display: "flex", padding: "18px 30px", borderRadius: 18, background: "rgba(6,16,28,0.72)", color: "#FFFFFF", fontSize: 40, fontWeight: 700 }}>{f(c, "tag", 30)}</div>
+          <div style={{ display: "flex", padding: "18px 30px", borderRadius: 18, background: "rgba(0,0,0,0.6)", color: "#FFFFFF", fontSize: 40, fontWeight: 700 }}>{f(c, "tag", 30)}</div>
         </div>
         <div style={{ position: "absolute", bottom: 230, left: 80, display: "flex" }}><Wordmark c={c} size={26} color="#FFFFFF" /></div>
       </div>
@@ -220,7 +220,7 @@ export const templates: TemplateDef[] = [
           <Kicker text={f(c, "kicker", 26)} c={c} />
           <div style={{ display: "flex", fontFamily: "Unbounded", fontSize: f(c, "big", 8).length > 5 ? 190 : 260, color: c.colors.ice, lineHeight: 1 }}>{f(c, "big", 8)}</div>
           <div style={{ display: "flex", fontFamily: "Unbounded", fontSize: titleSize(f(c, "title", 42), 72), color: "#FFFFFF", lineHeight: 1.1 }}>{f(c, "title", 42)}</div>
-          {f(c, "details", 120) && <div style={{ display: "flex", fontSize: 38, color: "#D5E6F3", lineHeight: 1.4 }}>{f(c, "details", 120)}</div>}
+          {f(c, "details", 120) && <div style={{ display: "flex", fontSize: 38, color: "rgba(255,255,255,0.88)", lineHeight: 1.4 }}>{f(c, "details", 120)}</div>}
         </div>
         <div style={{ position: "absolute", left: 80, bottom: 300, display: "flex" }}><Pill text={f(c, "cta", 26)} c={c} size={38} /></div>
       </div>
@@ -263,9 +263,9 @@ export const templates: TemplateDef[] = [
         <div style={{ position: "absolute", left: 80, right: 80, top: 470, display: "flex", flexDirection: "column", gap: 34 }}>
           <div style={{ display: "flex", fontFamily: "Unbounded", fontSize: 230, color: c.colors.ice, lineHeight: 1 }}>{f(c, "number", 8)}</div>
           <div style={{ display: "flex", fontFamily: "Unbounded", fontSize: titleSize(f(c, "title", 60), 70), color: "#FFFFFF", lineHeight: 1.12 }}>{f(c, "title", 60)}</div>
-          {f(c, "body", 170) && <div style={{ display: "flex", fontSize: 38, color: "#D5E6F3", lineHeight: 1.42 }}>{f(c, "body", 170)}</div>}
+          {f(c, "body", 170) && <div style={{ display: "flex", fontSize: 38, color: "rgba(255,255,255,0.88)", lineHeight: 1.42 }}>{f(c, "body", 170)}</div>}
         </div>
-        {f(c, "source", 60) && <div style={{ position: "absolute", left: 80, bottom: 260, display: "flex", fontSize: 26, color: "#8FA9C0" }}>{f(c, "source", 60)}</div>}
+        {f(c, "source", 60) && <div style={{ position: "absolute", left: 80, bottom: 260, display: "flex", fontSize: 26, color: "rgba(255,255,255,0.68)" }}>{f(c, "source", 60)}</div>}
       </div>
     ),
   },
@@ -327,7 +327,7 @@ export const templates: TemplateDef[] = [
             {f(c, "bullets", 190).split("\n").filter(Boolean).slice(0, 4).map((b, i) => (
               <div key={i} style={{ display: "flex", gap: 22, alignItems: "flex-start" }}>
                 <div style={{ display: "flex", width: 54, height: 54, borderRadius: 999, background: c.colors.ice, color: c.colors.bg, fontWeight: 700, fontSize: 28, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{i + 1}</div>
-                <div style={{ display: "flex", fontSize: 38, color: "#E6F1FA", lineHeight: 1.32, flex: 1 }}>{b.replace(/^[-•\d.\s]+/, "")}</div>
+                <div style={{ display: "flex", fontSize: 38, color: "rgba(255,255,255,0.92)", lineHeight: 1.32, flex: 1 }}>{b.replace(/^[-•\d.\s]+/, "")}</div>
               </div>
             ))}
           </div>
@@ -376,9 +376,9 @@ export const templates: TemplateDef[] = [
         <div style={{ position: "absolute", left: 72, right: 72, top: c.photo ? 650 : 200, display: "flex", flexDirection: "column", gap: 28 }}>
           <div style={{ display: "flex", fontFamily: "Unbounded", fontSize: 44, color: c.colors.accent }}>{String(c.index ?? 1).padStart(2, "0")}</div>
           <div style={{ display: "flex", fontFamily: "Unbounded", fontSize: titleSize(f(c, "title", 50), 60), color: "#FFFFFF", lineHeight: 1.12 }}>{f(c, "title", 50)}</div>
-          <div style={{ display: "flex", fontSize: 36, color: "#D5E6F3", lineHeight: 1.42 }}>{f(c, "body", 220)}</div>
+          <div style={{ display: "flex", fontSize: 36, color: "rgba(255,255,255,0.88)", lineHeight: 1.42 }}>{f(c, "body", 220)}</div>
         </div>
-        {c.total ? <div style={{ position: "absolute", right: 72, bottom: 60, display: "flex", fontSize: 26, color: "#8FA9C0" }}>{`${c.index}/${c.total}`}</div> : null}
+        {c.total ? <div style={{ position: "absolute", right: 72, bottom: 60, display: "flex", fontSize: 26, color: "rgba(255,255,255,0.68)" }}>{`${c.index}/${c.total}`}</div> : null}
       </div>
     ),
   },
@@ -396,12 +396,12 @@ export const templates: TemplateDef[] = [
         {c.photo && <Shade w={F.width} h={F.height} from={0.6} to={0.92} />}
         <div style={{ position: "absolute", left: 72, right: 72, top: 300, display: "flex", flexDirection: "column", gap: 34 }}>
           <div style={{ display: "flex", fontFamily: "Unbounded", fontSize: titleSize(f(c, "title", 50), 76), color: "#FFFFFF", lineHeight: 1.1 }}>{f(c, "title", 50)}</div>
-          {f(c, "body", 120) && <div style={{ display: "flex", fontSize: 38, color: "#D5E6F3", lineHeight: 1.4 }}>{f(c, "body", 120)}</div>}
+          {f(c, "body", 120) && <div style={{ display: "flex", fontSize: 38, color: "rgba(255,255,255,0.88)", lineHeight: 1.4 }}>{f(c, "body", 120)}</div>}
           <div style={{ display: "flex", marginTop: 20 }}><Pill text={f(c, "cta", 30)} c={c} size={38} /></div>
         </div>
         <div style={{ position: "absolute", left: 72, bottom: 72, display: "flex", flexDirection: "column", gap: 10 }}>
           <Wordmark c={c} size={24} />
-          <div style={{ display: "flex", fontSize: 28, color: "#8FA9C0", marginTop: 10 }}>{`${c.handle} · ${c.address}`}</div>
+          <div style={{ display: "flex", fontSize: 28, color: "rgba(255,255,255,0.68)", marginTop: 10 }}>{`${c.handle} · ${c.address}`}</div>
         </div>
       </div>
     ),
@@ -434,7 +434,7 @@ export const templates: TemplateDef[] = [
           <Wordmark c={c} size={54} />
           <div style={{ display: "flex", fontFamily: "Unbounded", fontSize: 64, color: "#FFFFFF", textAlign: "center", lineHeight: 1.15 }}>{f(c, "title", 40)}</div>
           <Pill text={f(c, "cta", 26)} c={c} size={40} />
-          <div style={{ display: "flex", fontSize: 32, color: "#8FA9C0" }}>{c.address}</div>
+          <div style={{ display: "flex", fontSize: 32, color: "rgba(255,255,255,0.68)" }}>{c.address}</div>
         </div>
       </div>
     ),

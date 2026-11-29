@@ -64,12 +64,20 @@ export function cleanTags(tags: readonly string[]): string[] {
   return out;
 }
 
+/** Caption plus as many whole hashtags as fit (never a tag cut in half; the caption itself is checked separately). */
+function fitTags(caption: string, tags: readonly string[], max: number): string {
+  const kept = [...tags];
+  const join = () => [caption, kept.join(" ")].filter(Boolean).join("\n\n");
+  while (kept.length && join().length > max) kept.pop();
+  return join().slice(0, max);
+}
+
 /** Final text of the network: caption + hashtags under that network's rules (Threads takes one topic tag). */
 export function captionFor(network: Network, caption: string, hashtags: readonly string[], format: DeliveryFormat = "feed"): string {
   if (format === "story") return "";
   const tags = cleanTags(hashtags);
-  if (network === "instagram") return [caption.trim(), tags.slice(0, LIMITS.igHashtags).join(" ")].filter(Boolean).join("\n\n").slice(0, LIMITS.igCaption);
-  if (network === "facebook") return [caption.trim(), tags.slice(0, 10).join(" ")].filter(Boolean).join("\n\n").slice(0, LIMITS.fbMessage);
+  if (network === "instagram") return fitTags(caption.trim(), tags.slice(0, LIMITS.igHashtags), LIMITS.igCaption);
+  if (network === "facebook") return fitTags(caption.trim(), tags.slice(0, 10), LIMITS.fbMessage);
   // Threads: one topic tag counts, the text is short.
   const base = caption.trim();
   const tag = tags[0];
@@ -100,9 +108,7 @@ function mediaIssues(network: Network, spec: Pick<PublishSpec, "media" | "format
 export function checkInstagram(spec: PublishSpec): LimitIssue[] {
   const out = mediaIssues("instagram", spec);
   if (spec.format === "feed") {
-    const text = captionFor("instagram", spec.caption, spec.hashtags);
     if (spec.caption.trim().length > LIMITS.igCaption) out.push({ code: "ig_caption", message: `Подпись длиннее ${LIMITS.igCaption} знаков.` });
-    if (cleanTags(spec.hashtags).length > LIMITS.igHashtags) out.push({ code: "ig_tags", message: `Больше ${LIMITS.igHashtags} хештегов: лишние отрежутся.` });
     if (spec.postFormat === "carousel" && spec.media.length < LIMITS.igCarouselMin && spec.media.length > 0) out.push({ code: "ig_carousel_min", message: "В карусели нужно минимум 2 кадра." });
     if (spec.postFormat === "carousel" && spec.media.length > LIMITS.igCarouselMax) out.push({ code: "ig_carousel_max", message: "В карусели Instagram не больше 10 кадров." });
     if (spec.postFormat === "reel") {
@@ -115,7 +121,6 @@ export function checkInstagram(spec: PublishSpec): LimitIssue[] {
         if (v.bytes > LIMITS.igReelBytes) out.push({ code: "reel_big", message: "Видео больше 300 МБ: Instagram не примет такой файл для Reels." });
       }
     }
-    void text;
   }
   return out;
 }

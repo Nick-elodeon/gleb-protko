@@ -278,7 +278,9 @@ export async function manualPack(s: Session, projectId: string): Promise<ManualP
 /** The brand style pack in force for a business (code default + the owner's overrides). */
 export async function stylePackFor(business: Business) {
   const b = await getBrand(business);
-  return { brand: b, pack: stylePackOf(business, b), aiNotes: aiNotesOf(b) };
+  const pack = stylePackOf(business, b);
+  // owner, 29.11: no automatic closing card / address caption at the end of a montage, for any brand (an explicit template field still can)
+  return { brand: b, pack: { ...pack, video: { ...pack.video, outro: { ...pack.video.outro, endcard: false } } }, aiNotes: aiNotesOf(b) };
 }
 
 /** Brand style for the editor: subtitles, plaques and grouping from the brand style pack. */

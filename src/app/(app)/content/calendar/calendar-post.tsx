@@ -20,8 +20,8 @@ export type CalPost = {
 const TONE_CLASS: Record<string, string> = { ok: "bg-ok", warn: "bg-warn", bad: "bg-bad", info: "bg-ink-2", muted: "bg-stone-3" };
 const LIVE = ["approved", "scheduled"];
 /** the planned time of these can be changed: live ones by the person who may approve, the rest by any editor */
-const PLANNED = ["draft", "ready", "pending_approval", "rejected"];
-const DELETABLE = ["draft", "ready", "rejected"];
+const PLANNED = ["draft", "ready", "pending_approval", "rejected", "failed"];
+const DELETABLE = ["draft", "ready", "rejected", "failed"];
 
 /** approved/scheduled → take off the schedule, then schedule again at the new time. The server refuses a time in the past. */
 function useMove() {

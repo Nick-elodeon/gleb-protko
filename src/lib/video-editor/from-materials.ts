@@ -111,6 +111,8 @@ export function wordsOnOutput(segs: readonly ClipSeg[], clipWords: readonly Word
 function ff(args: string[]): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const p = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", ...args]);
+    const killer = setTimeout(() => { p.kill("SIGKILL"); reject(new Error("ffmpeg timed out")); }, 10 * 60_000);
+    p.on("close", () => clearTimeout(killer));
     const chunks: Buffer[] = [];
     let err = "";
     p.stdout.on("data", (d: Buffer) => chunks.push(d));

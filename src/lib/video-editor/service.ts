@@ -232,7 +232,8 @@ async function pushExportToPost(postId: string, assetId: string, userId: string)
   if (isLocked(post.status)) throw new HttpError(409, "Пост уже в расписании — сначала снимите его с расписания");
   const { cut: _autoCut, ...rest } = (post.videoOptions ?? {}) as Partial<NonNullable<typeof post.videoOptions>>;
   void _autoCut; // the cut of the AI montage is in SOURCE time: the finished export from the editor is already cut
-  const vo = { removeSilence: false, maxDurationSec: 90, captions: false, endCard: false, ...rest };
+  // the montage is finished in the editor: no silence cut, no burned captions, no end card on top of it (old post settings included)
+  const vo = { maxDurationSec: 90, ...rest, removeSilence: false, captions: false, endCard: false };
   // An approved post changes its content: the queued publication is cancelled and the render ends with «Готов» + a new approval.
   const wasApproved = post.status === "approved";
   if (wasApproved) { await cancelQueued(postId, "Видео заменено после одобрения"); await cancelPublishJobs(postId); }

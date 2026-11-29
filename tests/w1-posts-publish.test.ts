@@ -369,3 +369,14 @@ describe("13. reels checks and container errors", () => {
     ig.setFetch(((...a: Parameters<typeof fetch>) => fetch(...a)) as never);
   });
 });
+
+describe("templates: another brand never gets the Polar wordmark", () => {
+  it("without a logo HomeStory frames show its own name", async () => {
+    const { templateById } = await import("@/templates");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const ctx = { colors: { bg: "#111111", ice: "#eeeeee", accent: "#875336" } as never, brandName: "HomeStory", handle: "homestory.riga", address: "Rīga", fields: { title: "Итог", cta: "Пишите" } };
+    const html = renderToStaticMarkup(templateById.reel_endcard.render(ctx as never) as never);
+    expect(html).toContain("HOMESTORY");
+    expect(html).not.toMatch(/POLAR|RECOVERY CLUB/u);
+  });
+});

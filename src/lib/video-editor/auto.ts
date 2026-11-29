@@ -262,7 +262,7 @@ export async function buildMontage(row: AiProposal, now = new Date()): Promise<v
 
   // Пост Reels: исходник — само видео; куски и кадрирование лежат в `videoOptions.cut`, рендерит обычный `runRender`.
   const cut = { segments: final.segments.map((s) => ({ start: s.in, end: s.out })), focusX: focusOf(final), fit: pack.video.fit as "cover" | "blur" };
-  const videoOptions = { removeSilence: false, maxDurationSec: 90, captions: false, endCard: final.outro !== null, cut };
+  const videoOptions = { removeSilence: false, maxDurationSec: 90, captions: false, endCard: false, cut }; // no static end card after the montage (owner, 29.11)
   let postId = pay.postId ?? null;
   if (postId) {
     const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));

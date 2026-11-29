@@ -90,7 +90,7 @@ export async function createPost(input: CreatePostInput): Promise<Post> {
     createdBy: input.userId ?? null,
     telegramChatId: input.telegramChatId ?? null,
     hypothesisId: input.hypothesisId ?? null,
-    videoOptions: input.format === "reel" ? { removeSilence: true, maxDurationSec: 90, captions: false, endCard: true } : null,
+    videoOptions: input.format === "reel" ? { removeSilence: true, maxDurationSec: 90, captions: false, endCard: false } : null,
     status: input.autoGenerate === false ? "draft" : "generating",
     scheduledAt: input.scheduledAt ?? null,
     }).returning();
@@ -139,7 +139,7 @@ export async function runGenerate(postId: string, instruction?: string | null) {
       fields: f.fields,
     }));
     const videoOptions: VideoOptions | null = post.format === "reel"
-      ? { ...(post.videoOptions ?? { removeSilence: true, maxDurationSec: 90, captions: false, endCard: true }), coverTitle: g.coverTitle }
+      ? { ...(post.videoOptions ?? { removeSilence: true, maxDurationSec: 90, captions: false, endCard: false }), coverTitle: g.coverTitle }
       : post.videoOptions;
     await update(postId, { frames, caption: g.caption, hashtags: g.hashtags, pillar: g.pillar, videoOptions });
     await logEvent(postId, instruction ? "regenerated" : "generated", ai ? g.rationale ?? "" : "AI не подключён — заполни тексты вручную");
@@ -178,7 +178,7 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean } 
     const video = sources.find((a) => a.kind === "video");
     if (!video) throw new Error("Для Reels нужно видео");
     const raw = await assetBuffer(video);
-    const vo = post.videoOptions ?? { removeSilence: true, maxDurationSec: 90, captions: false, endCard: true };
+    const vo = post.videoOptions ?? { removeSilence: true, maxDurationSec: 90, captions: false, endCard: false };
     const endFrame = post.frames.find((f) => f.template === "reel_endcard");
     const endCard = vo.endCard
       ? (await renderFrame({ templateId: "reel_endcard", fields: endFrame?.fields ?? { title: brand.name, cta: brand.ctas[post.language] }, brand, logo, lang: post.language })).jpeg

@@ -65,6 +65,10 @@ const f = (c: TemplateCtx, key: string, max: number) => clip(c.fields[key], max)
 function Wordmark({ c, size = 30, color }: { c: TemplateCtx; size?: number; color?: string }) {
   if (c.logo) return <img src={c.logo} height={size * 2.2} style={{ objectFit: "contain" }} alt="" />;
   const col = color ?? c.colors.ice;
+  // the snowflake wordmark is Polar's own; any other brand without a logo gets just its name
+  if (!/polar/iu.test(c.brandName)) {
+    return <div style={{ display: "flex", fontFamily: "Unbounded", fontSize: size, color: col, letterSpacing: size * 0.04 }}>{c.brandName.toUpperCase()}</div>;
+  }
   return (
     <div style={{ display: "flex", alignItems: "center", gap: size * 0.45 }}>
       <Flake size={size * 1.25} color={col} />

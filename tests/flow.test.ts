@@ -125,14 +125,14 @@ describe("content pipeline", () => {
     expect(creates[0].params.image_url).toMatch(/^https:\/\/polar\.example\.com\/api\/files\/out\//);
   });
 
-  it("reel: video is cut, normalised, gets end card + cover, publishes as REELS", async () => {
+  it("reel: video is cut, normalised, gets a cover and NO end card by default, publishes as REELS", async () => {
     const p = await posts.createPost({ format: "reel", language: "ru", assetIds: [vid] });
     await posts.runGenerate(p.id);
     const cur = await posts.getPost(p.id);
     expect(cur.status).toBe("ready");
     const [out] = await assets.getAssets(cur.outputAssetIds);
     expect(out.kind).toBe("video");
-    expect(out.durationSec!).toBeGreaterThan(6); // 5 s + 2 s end card
+    expect(out.durationSec!).toBeLessThan(6); // 5 s, no static end card unless the person turns it on (owner, 29.11)
     expect(cur.coverAssetId).toBeTruthy();
     await posts.approvePost(p.id, "now");
     igCalls.length = 0;

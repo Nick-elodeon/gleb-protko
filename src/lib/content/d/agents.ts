@@ -224,7 +224,7 @@ export const contentIdeaGenerator = defineAgent<GeneratorInput, GeneratorOutput>
   key: "content_idea_generator", title: "Придумать идеи недели", feature: "plan", model: "main",
   purpose: "На каждый слот недели — 3 разные идеи со сценарием, черновиком подписи, призывом и опорой на факты; лучшую выбирает код (баллы, новизна, материалы, сезон).",
   input: GeneratorInput, output: GeneratorOutput, approval: null, manualStep: false,
-  budgetHint: { maxInputTokens: 14_000, maxOutputTokens: 16_000, timeoutMs: 240_000 },
+  budgetHint: { maxInputTokens: 14_000, maxOutputTokens: 20_000, timeoutMs: 240_000 },
   instructions: `${IDEA_GENERATOR_PROMPT}\n\n${GENERATOR_FORMAT_RULES}`,
   async context(_e, input): Promise<ContextPack> {
     const b = await generatorBundle(input);

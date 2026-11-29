@@ -65,7 +65,9 @@ export async function CalendarView({ sp, base = "/content/plan?view=calendar&" }
           const key = fmt(fromZonedTime(d, tz), "yyyy-MM-dd");
           const items = all.filter((p) => fmt((p.scheduledAt ?? p.publishedAt)!, "yyyy-MM-dd") === key)
             .sort((a, b) => (a.scheduledAt ?? a.publishedAt!).getTime() - (b.scheduledAt ?? b.publishedAt!).getTime());
-          const usedTimes = new Set(items.map((p) => fmt((p.scheduledAt ?? p.publishedAt)!, "HH:mm")));
+          // a free slot is not free when a post or a planned idea already takes that time
+          const usedTimes = new Set([...items.map((p) => fmt((p.scheduledAt ?? p.publishedAt)!, "HH:mm")),
+            ...ideas.filter((i) => fmt(i.plannedAt!, "yyyy-MM-dd") === key).map((i) => fmt(i.plannedAt!, "HH:mm"))]);
           const slots = brand.postingSlots.filter((s) => s.weekday === d.getDay() && !usedTimes.has(s.time));
           const isToday = key === fmt(new Date(), "yyyy-MM-dd");
           return (

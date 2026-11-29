@@ -45,7 +45,7 @@ export const ideaDate = (i: Pick<Idea, "plannedAt">) => (i.plannedAt ? ymd(i.pla
 
 export async function listIdeas(s: S, o: { businesses?: Business[]; statuses?: string[]; from?: Date; to?: Date; q?: string; limit?: number } = {}): Promise<Idea[]> {
   const biz = (o.businesses ?? s.businesses).filter((b) => s.businesses.includes(b));
-  const cond = [or(inArray(schema.contentIdeas.business, biz.length ? biz : ["polar"]), s.businesses.length > 1 ? isNull(schema.contentIdeas.business) : sql`false`)];
+  const cond = [or(inArray(schema.contentIdeas.business, biz.length ? biz : ["polar"]), /* ideas without a business show only in «Все», not inside one brand */ biz.length > 1 ? isNull(schema.contentIdeas.business) : sql`false`)];
   if (!biz.length) cond.length = 0, cond.push(sql`false`);
   if (o.statuses?.length) cond.push(inArray(schema.contentIdeas.status, o.statuses as Idea["status"][]));
   if (o.from) cond.push(gte(schema.contentIdeas.plannedAt, o.from));

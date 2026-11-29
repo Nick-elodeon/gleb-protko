@@ -151,6 +151,25 @@ function draftOf(ch: Chosen, b: IdeaFactsBundle, w: PlanWindowFacts): IdeaDraft 
   };
 }
 
+/** Slots per generator call: 3 candidates with a script each take ~3k output tokens per slot; a 6-slot week ran past the limit. */
+export const SLOTS_PER_CALL = 3;
+
+/** Weeks cut into runs of whole days with at most `max` slots each (a day with more slots than `max` stays one window). */
+export function generatorWindows(weeks: { from: string; days: number }[], slotDates: string[], max = SLOTS_PER_CALL): { from: string; days: number }[] {
+  const out: { from: string; days: number }[] = [];
+  for (const wk of weeks) {
+    let start = wk.from, len = 0, n = 0;
+    for (let i = 0; i < wk.days; i++) {
+      const day = addDaysYmd(wk.from, i);
+      const k = slotDates.filter((d) => d === day).length;
+      if (len > 0 && n + k > max) { out.push({ from: start, days: len }); start = day; len = 0; n = 0; }
+      len++; n += k;
+    }
+    if (len > 0) out.push({ from: start, days: len });
+  }
+  return out;
+}
+
 /**
  * The window with `content_idea_generator`, week by week (rubric shares and dedup carry over). A week the model cannot do after
  * one repair attempt gets the rotation; null when the first week already fails (the caller takes the old path with a HumanStep).
@@ -162,7 +181,7 @@ async function generateWindow(runId: string, business: Business, w: PlanWindowFa
   const notes: string[] = [];
   let aiRunId: string | null = null;
   const cta = w.brand.ctas[w.brand.language] ?? Object.values(w.brand.ctas).find(Boolean) ?? "";
-  for (const wk of weeksOf(p.from, p.days)) {
+  for (const wk of generatorWindows(weeksOf(p.from, p.days), w.slots.map((s) => s.date))) {
     if (!w.slots.some((s) => s.date >= wk.from && s.date < addDaysYmd(wk.from, wk.days))) continue;
     const input: GeneratorInput = { planRunId: runId, business, from: wk.from, days: wk.days, priorRubrics: { ...priorRubrics }, priorTitles: priorTitles.slice(-60) };
     let r = await runAgent<GeneratorInput, GeneratorOutput>("content_idea_generator", { type: "plan_run", id: runId }, input, actor, { business, idempotencyKey: `ideas:${runId}:${business}:${wk.from}`, noManualStep: true });

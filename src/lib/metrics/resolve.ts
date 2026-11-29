@@ -104,11 +104,12 @@ export async function resolveDay(key: string, day: string, memo?: Memo): Promise
     }
     case "ig.saves": {
       const [r] = await db().select({ s: sql<number>`coalesce(sum(${schema.mediaInsights.saves}), 0)::int` }).from(schema.mediaInsights)
-        .where(and(gte(schema.mediaInsights.postedAt, from), lt(schema.mediaInsights.postedAt, to)));
+        .where(and(gte(schema.mediaInsights.postedAt, from), lt(schema.mediaInsights.postedAt, to), eq(schema.mediaInsights.channel, "instagram")));
       return { value: r.s, n: r.s };
     }
     case "ig.profile_taps": {
-      const [r] = await db().select({ s: schema.accountDaily.profileLinksTaps }).from(schema.accountDaily).where(eq(schema.accountDaily.day, day));
+      // one row per brand and day since the insights per connection: the sum of the brands
+      const [r] = await db().select({ s: sql<number>`coalesce(sum(${schema.accountDaily.profileLinksTaps}), 0)::int` }).from(schema.accountDaily).where(eq(schema.accountDaily.day, day));
       return { value: r?.s ?? 0, n: r?.s ?? 0 };
     }
     // ---- wave 5 (package F)
@@ -116,7 +117,7 @@ export async function resolveDay(key: string, day: string, memo?: Memo): Promise
       const [r] = await db().select({
         reach: sql<number>`coalesce(sum(${schema.mediaInsights.reach}), 0)::int`, saves: sql<number>`coalesce(sum(${schema.mediaInsights.saves}), 0)::int`,
         shares: sql<number>`coalesce(sum(${schema.mediaInsights.shares}), 0)::int`, inter: sql<number>`coalesce(sum(${schema.mediaInsights.interactions}), 0)::int`,
-      }).from(schema.mediaInsights).where(and(gte(schema.mediaInsights.postedAt, from), lt(schema.mediaInsights.postedAt, to)));
+      }).from(schema.mediaInsights).where(and(gte(schema.mediaInsights.postedAt, from), lt(schema.mediaInsights.postedAt, to), eq(schema.mediaInsights.channel, "instagram")));
       if (key === "ig.reach") return { value: r.reach, n: r.reach };
       const k = key === "ig.save_rate" ? r.saves : key === "ig.share_rate" ? r.shares : Math.min(r.reach, r.inter);
       return { value: r.reach ? k / r.reach : 0, n: r.reach };

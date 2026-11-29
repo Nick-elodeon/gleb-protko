@@ -120,7 +120,7 @@ export async function attachPost(s: Session, itemId: string, variant: Variant, p
 /** Статистика поста по метрике теста: по `media_insights` (пост может иметь несколько медиа — карусель/сторис: суммируются). */
 export async function postMetric(postId: string | null | undefined, metric: AbMetric): Promise<{ value: number; n: number } | null> {
   if (!postId) return null;
-  const rows = await db().select().from(schema.mediaInsights).where(eq(schema.mediaInsights.postId, postId));
+  const rows = await db().select().from(schema.mediaInsights).where(and(eq(schema.mediaInsights.postId, postId), eq(schema.mediaInsights.channel, "instagram")));
   if (!rows.length) return null;
   const sum = rows.reduce((t, r) => ({ reach: t.reach + r.reach, saves: t.saves + r.saves, shares: t.shares + r.shares, interactions: t.interactions + r.interactions }), { reach: 0, saves: 0, shares: 0, interactions: 0 });
   return metricOf(metric, sum);

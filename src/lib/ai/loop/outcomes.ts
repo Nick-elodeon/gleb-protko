@@ -39,11 +39,11 @@ async function adsOutcome(p: AiProposal): Promise<OutcomeCheck | null> {
 async function postOutcome(p: AiProposal, now: Date): Promise<OutcomeCheck | null> {
   const postId = p.subjectType === "post" ? p.subjectId : p.actionRef?.type === "posts" ? p.actionRef.id : null;
   if (!postId) return null;
-  const [mine] = await db().select({ reach: schema.mediaInsights.reach, at: schema.mediaInsights.postedAt }).from(schema.mediaInsights).where(eq(schema.mediaInsights.postId, postId));
+  const [mine] = await db().select({ reach: schema.mediaInsights.reach, at: schema.mediaInsights.postedAt }).from(schema.mediaInsights).where(and(eq(schema.mediaInsights.postId, postId), eq(schema.mediaInsights.channel, "instagram")));
   if (!mine) return null;
   const others = await db().select({ reach: schema.mediaInsights.reach }).from(schema.mediaInsights)
     .innerJoin(schema.posts, eq(schema.posts.id, schema.mediaInsights.postId))
-    .where(and(ne(schema.mediaInsights.postId, postId), p.business ? eq(schema.posts.business, p.business) : undefined, isNotNull(schema.mediaInsights.postedAt), lte(schema.mediaInsights.postedAt, mine.at ?? now)))
+    .where(and(eq(schema.mediaInsights.channel, "instagram"), ne(schema.mediaInsights.postId, postId), p.business ? eq(schema.posts.business, p.business) : undefined, isNotNull(schema.mediaInsights.postedAt), lte(schema.mediaInsights.postedAt, mine.at ?? now)))
     .orderBy(desc(schema.mediaInsights.postedAt)).limit(10);
   const base = median(others.map((o) => o.reach));
   return { at: now.toISOString(), horizonDays: 7, source: "media_insights", metric: "reach", before: base, after: mine.reach, verdict: postVerdict(mine.reach, base, others.length) };

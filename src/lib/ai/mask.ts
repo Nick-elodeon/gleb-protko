@@ -14,12 +14,18 @@ export class Masker {
   count = 0;
   private names: RegExp | null;
 
-  constructor(names: string[] = []) {
+  /** Normalised public values that are never masked (the brand's own phone, address, handle: published on its profile). */
+  private keep: Set<string>;
+
+  constructor(names: string[] = [], keep: string[] = []) {
     const parts = [...new Set(names.flatMap(nameVariants))].sort((a, b) => b.length - a.length).map(escapeRe);
     this.names = parts.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${parts.join("|")})(?![\\p{L}\\p{N}])`, "giu") : null;
+    this.keep = new Set(keep.map(normPublic).filter((v) => v.length >= 4));
   }
 
   private token(kind: TokenKind, value: string): string {
+    const n = normPublic(value);
+    if ([...this.keep].some((k) => k === n || (n.length >= 8 && (k.startsWith(n) || n.startsWith(k))))) return value;
     const norm = `${kind}:${value.toLowerCase().replace(/\s+/g, "")}`;
     const hit = this.byValue.get(norm);
     this.count++;
@@ -68,6 +74,17 @@ const CARD_RE = /\b(?:\d[ -]?){13,19}\b/g;
 const PHONE_RE = /(?<![\w+])(?:(?:\+|00)\d{1,3}[\s.-]?(?:\(?\d{1,4}\)?[\s.-]?){1,5}\d{2,4}|[26]\d(?: ?\d){6}|8[\s(-]*9\d{2}[\s)-]*\d{3}[\s-]?\d{2}[\s-]?\d{2})(?![\w-])/g;
 const ADDR_RE = /[\p{Lu}][\p{L}.-]+(?:\s[\p{Lu}][\p{L}.-]+)?\s(?:iela|ielā|prospekts|prospektā|bulvāris|gatve|gatvē|šoseja|laukums|aleja|ул\.?|улица|проспект)\s?\d+[a-zA-Z]?(?:[-/ ]?(?:k-?|dz\.?\s?|dzīvoklis\s?)?\d+)?/gu;
 const HANDLE_RE = /(^|[\s(,;:])(@[A-Za-z0-9_.]{3,30})(?![\w@])/g;
+
+/** Compare public values loosely: case, spaces, dashes and a leading "+" / "@" do not matter. */
+function normPublic(s: string) {
+  return s.toLowerCase().replace(/[\s.()+@-]/gu, "");
+}
+
+/** Phones, e-mails, addresses and @handles found in a public text (the brand kit), to keep them unmasked. */
+export function publicValuesIn(text: string): string[] {
+  return [...text.matchAll(PHONE_RE), ...text.matchAll(EMAIL_RE), ...text.matchAll(ADDR_RE)].map((m) => m[0].trim())
+    .concat([...text.matchAll(HANDLE_RE)].map((m) => m[2]));
+}
 
 function digits(s: string) {
   return s.replace(/\D/g, "").length;

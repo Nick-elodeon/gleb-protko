@@ -105,8 +105,14 @@ function mediaIssues(network: Network, spec: Pick<PublishSpec, "media" | "format
   return out;
 }
 
+/** A masked value ("[PHONE_1]") left in the text by the AI must never be published. */
+const MASK_TOKEN = /\[(?:EMAIL|PHONE|IBAN|CARD|ADDR|HANDLE|PERSON)_\d+\]/u;
+function maskIssues(spec: PublishSpec): LimitIssue[] {
+  return MASK_TOKEN.test(spec.caption) ? [{ code: "mask_token", message: "В подписи осталась заглушка вроде [PHONE_1]: впишите настоящий телефон или адрес." }] : [];
+}
+
 export function checkInstagram(spec: PublishSpec): LimitIssue[] {
-  const out = mediaIssues("instagram", spec);
+  const out = [...mediaIssues("instagram", spec), ...maskIssues(spec)];
   if (spec.format === "feed") {
     if (spec.caption.trim().length > LIMITS.igCaption) out.push({ code: "ig_caption", message: `Подпись длиннее ${LIMITS.igCaption} знаков.` });
     if (spec.postFormat === "carousel" && spec.media.length < LIMITS.igCarouselMin && spec.media.length > 0) out.push({ code: "ig_carousel_min", message: "В карусели нужно минимум 2 кадра." });
@@ -125,7 +131,7 @@ export function checkInstagram(spec: PublishSpec): LimitIssue[] {
   return out;
 }
 export function checkFacebook(spec: PublishSpec): LimitIssue[] {
-  const out = mediaIssues("facebook", spec);
+  const out = [...mediaIssues("facebook", spec), ...maskIssues(spec)];
   if (spec.format === "feed" && spec.media.filter((m) => m.kind === "image").length > LIMITS.fbPhotos) out.push({ code: "fb_photos", message: "В посте Facebook не больше 10 фото." });
   if (spec.format === "story" && spec.media.some((m) => m.kind === "video")) out.push({ code: "fb_story_video", message: "Видео-сторис Facebook пока выгружаются вручную." });
   return out;

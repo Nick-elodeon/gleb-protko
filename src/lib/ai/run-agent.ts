@@ -16,7 +16,7 @@ import { createTask } from "../crm/tasks";
 import { addRigaDays } from "../time";
 import { getAgent, type AgentDef, type AgentEntity, type ContextPack } from "./define-agent";
 import { scanForForbidden, textHasSpecialCategory, type DataClass } from "./classes";
-import { Masker } from "./mask";
+import { Masker, publicValuesIn } from "./mask";
 import { consentState } from "../consent/service";
 import { wrapUntrusted } from "./untrusted";
 import { callModel, AiUnavailable, markInvalid, setRunOutput, REFUSAL_TEXT, type RefusalReason } from "./gateway";
@@ -172,6 +172,16 @@ export async function runAgent<I = unknown, O = unknown>(
   return execute(def, entity, parsed, actor, opts);
 }
 
+async function brandPublicValues(business: Business): Promise<string[]> {
+  try {
+    const [b] = await db().select({ address: schema.brand.address, handle: schema.brand.handle, about: schema.brand.about, ctas: schema.brand.ctas, site: schema.brand.websiteUrl })
+      .from(schema.brand).where(eq(schema.brand.id, business === "polar" ? 1 : 2));
+    if (!b) return [];
+    const text = [b.address, b.handle, b.about, JSON.stringify(b.ctas ?? {}), b.site].filter(Boolean).join("\n");
+    return [...publicValuesIn(text), b.address ?? "", b.handle ?? ""].filter(Boolean);
+  } catch { return []; }
+}
+
 async function execute<I, O>(def: AgentDef<I, O>, entity: AgentEntity, input: I, actor: Actor, opts: RunAgentOptions): Promise<RunAgentResult<O>> {
   const ctx = await def.context(entity, input);
   const business = opts.business ?? ctx.business ?? null;
@@ -179,7 +189,9 @@ async function execute<I, O>(def: AgentDef<I, O>, entity: AgentEntity, input: I,
   // ИИ-контур (03-spec §7.2–7.3): скиллы в system, правила Глеба в facts.owner_rules (≤12, ссылки {r:a}…).
   const loop = await loopContext(def.key, business);
   if (loop.ownerRules.length) ctx.facts = { ...ctx.facts, owner_rules: loop.ownerRules.map((r) => ({ ref: r.ref, rule: r.rule, type: r.polarity })) };
-  const masker = new Masker(ctx.names ?? []);
+  // the brand's own published contacts (phone, address, @handle) are public facts, not PII: they stay readable for the model
+  // and in what it writes (a post must say "+371 …", never "[PHONE_1]")
+  const masker = new Masker(ctx.names ?? [], business ? await brandPublicValues(business) : []);
   const facts = masker.value(ctx.facts);
   const untrusted = (ctx.untrusted ?? []).map((u) => ({ source: masker.text(u.source), text: masker.text(u.text) }));
   const classes = [...new Set<DataClass>([...(ctx.classes ?? ["C1"]), ...(masker.count ? ["C2" as const] : [])])];

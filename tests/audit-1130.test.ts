@@ -29,3 +29,16 @@ describe("audit 30.11", () => {
     expect(s[0].end).toBeCloseTo(2, 1);
   });
 });
+
+import { Masker, publicValuesIn } from "@/lib/ai/mask";
+describe("brand public contacts are not masked", () => {
+  it("keeps the brand phone and address, masks a client's phone", () => {
+    const keep = publicValuesIn("Salons: Brīvības iela 148A-2, Rīga, +371 22 523 399");
+    const m = new Masker([], keep);
+    const out = m.text("Zvaniet +371 22523399, Brīvības iela 148a. Klients: +371 29 111 222");
+    expect(out).toContain("+371 22523399");
+    expect(out).toContain("Brīvības iela 148a");
+    expect(out).toContain("[PHONE_1]");
+    expect(out).not.toContain("29 111 222");
+  });
+});

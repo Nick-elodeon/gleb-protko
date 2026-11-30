@@ -146,9 +146,10 @@ export function brandProblems(plan: Pick<ClaudeMontagePlan, "animations">, brand
     if (fam.length) p.push(`шрифт не из бренд-кита: ${[...new Set(fam)].slice(0, 3).join(", ")} — бери item.brand.fonts.heading / .body`);
     if (p.length) out.push({ name: a.name, problems: p });
   }
+  // owner, 29.11: no logo or brand card at the end of a reel; the last animation must not show the logo or the brand name as a sign-off
   const last = plan.animations.at(-1);
-  if (brand.logo && last && !plan.animations.some((a) => /item\.brand\.logo|brand\.logo/u.test(a.code))) {
-    out.push({ name: last.name, problems: ["логотип бренда не показан: добавь <img src={item.brand.logo}> в финальную карточку (не растягивать, соотношение item.brand.logoAspect)"] });
+  if (last && plan.animations.length > 1 && /item\.brand\.logo|brand\.logo/u.test(last.code)) {
+    out.push({ name: last.name, problems: ["логотип в конце ролика: владелец запретил финальные карточки с логотипом — убери логотип из последней анимации"] });
   }
   return out;
 }

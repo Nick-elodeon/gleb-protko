@@ -93,11 +93,12 @@ export function brandSection(brand: {
       'БРЕНД-КИТ ОБЯЗАТЕЛЕН — это главное требование к анимациям:',
       '- Компонент получает item.brand = { name, palette: {surface, alt, ink, body, accent, onAccent, photoInk, overlay}, fonts: {heading, body}, logo, logoAspect }. Цвета, шрифты и логотип бери ТОЛЬКО оттуда: const b = item.brand; style={{ background: b.palette.surface, color: b.palette.ink, fontFamily: b.fonts.heading }}.',
       '- Своих hex, rgb и названий цветов не пиши (кроме #000/#FFF для теней). Прозрачность — через hex с альфой от цвета палитры: b.palette.overlay + "CC".',
-      '- Заголовки и крупные цифры — b.fonts.heading, остальное — b.fonts.body. Другие шрифты (Oswald, Bebas, Montserrat…) запрещены.',
+      '- Заголовки и крупные цифры — b.fonts.heading, остальное — b.fonts.body. Любые другие шрифты, кроме этих двух, запрещены.',
       '- Акцентный цвет (b.palette.accent) должен быть заметен в каждой плашке: цифра, подчёркивание, полоса, рамка или фон бейджа. Плашки без цвета бренда (просто белый текст) — брак.',
+      '- Финальных карточек, «подписей бренда» и логотипа в конце ролика НЕ делай (решение владельца): ролик заканчивается живым кадром или последней фразой.',
       brand.logoAspect
-        ? `- Логотип есть (item.brand.logo, PNG, соотношение сторон ${brand.logoAspect}): обязательно в финальной карточке/призыве, по желанию — маленький в углу хука. <img src={b.logo} style={{ height: 72, width: "auto" }} />, не растягивать и не перекрашивать.`
-        : '- Логотипа в бренд-ките нет: название бренда (item.brand.name) набери шрифтом заголовков.',
+        ? `- Логотип (item.brand.logo, PNG, соотношение сторон ${brand.logoAspect}) — только по желанию и только маленький в углу хука в первые секунды. <img src={b.logo} style={{ height: 56, width: "auto" }} />, не растягивать и не перекрашивать.`
+        : '- Логотипа в бренд-ките нет: не рисуй название бренда как логотип.',
     ].join('\n'));
   }
   if (brand.voice) parts.push(`Голос бренда: ${brand.voice}`);

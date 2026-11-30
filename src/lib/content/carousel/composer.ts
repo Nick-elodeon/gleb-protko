@@ -153,7 +153,7 @@ export async function loadBrief(input: ComposerInput): Promise<Brief> {
     .where(and(eq(schema.posts.business, post.business), isNotNull(schema.posts.composition), ne(schema.posts.id, post.id))).orderBy(desc(schema.posts.createdAt)).limit(10);
   const recentHeadlines = recent.map((r) => (r.composition as unknown as CarouselComposition | null)?.slides?.[0]?.copy?.headline).filter((h): h is string => Boolean(h));
   const allowed = [
-    ...(request.match(PRICE) ?? []), ...(plan.match(PRICE) ?? []),
+    ...(request.match(PRICE) ?? []), ...(plan.match(PRICE) ?? []), ...((kit.about ?? "").match(PRICE) ?? []),
     ...(catalog?.items ?? []).flatMap((i) => (i.priceCents != null ? [`${(i.priceCents / 100).toFixed(2).replace(/\.00$/u, "")} €`, `${(i.priceCents / 100).toFixed(2)} €`, `${(i.priceCents / 100).toFixed(2).replace(".", ",")} €`] : [])),
     ...evidence.flatMap((e) => e.offers.flatMap((o) => (o.price ? [`${o.price} €`, `${o.price.replace(".", ",")} €`] : []))),
   ];
@@ -176,6 +176,8 @@ export function slideRangeOf(b: Pick<Brief, "preset" | "kit">): SlideRange {
 export function validationBrief(b: Brief, revisionInstructions?: string) {
   return {
     request: b.request, plan: b.plan, revisionInstructions, language: b.language,
+    // facts the owner wrote in the brand kit (about: prices, phone, hours, years) are the owner's own words, like the brief
+    productNotes: [b.kit.about, b.kit.address, b.kit.websiteUrl].filter(Boolean).join(" "),
     // The cover must be a picture only while pictures can be made.
     ...(b.imagesAvailable ? { compositionPolicy: carouselCompositionPolicy(b.language, slideRangeOf(b)) } : {}),
     brandSnapshot: { kit: { name: b.kit.name } },

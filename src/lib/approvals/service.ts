@@ -236,9 +236,11 @@ export async function decideApproval(tx: Tx, id: string, decision: "approve" | "
 export async function cancelApproval(tx: Tx, id: string, actor: Actor, reason = "Отозвано автором"): Promise<Approval> {
   const a = await lockApproval(tx, id);
   if (a.status !== "pending") throw new UserError(t("decisions.service.uzheNeZhdetResheniya2"), 409);
-  const s = actor.id ? await sessionOf(actor.id) : null;
-  if (!s || (a.requestedBy !== s.userId && s.role !== "owner")) throw new UserError(t("decisions.service.otozvatMozhetAvtorZaprosa"), 409);
-  const [row] = await tx.update(A).set({ status: "cancelled", closedReason: reason, decidedAt: new Date(), decidedBy: s.userId, decidedVia: "web" }).where(eq(A.id, id)).returning();
+  // the system itself withdraws its own stale request (a plan replaced by a newer one): no person needed
+  const system = actor.kind === "system";
+  const s = !system && actor.id ? await sessionOf(actor.id) : null;
+  if (!system && (!s || (a.requestedBy !== s.userId && s.role !== "owner"))) throw new UserError(t("decisions.service.otozvatMozhetAvtorZaprosa"), 409);
+  const [row] = await tx.update(A).set({ status: "cancelled", closedReason: reason, decidedAt: new Date(), decidedBy: s?.userId ?? null, decidedVia: system ? "system" : "web" }).where(eq(A.id, id)).returning();
   await audit(tx, row, { status: ["pending", "cancelled"] }, actor);
   await resolveRequestNotifications(tx, id);
   return row;

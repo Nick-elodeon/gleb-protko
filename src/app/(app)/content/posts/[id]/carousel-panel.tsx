@@ -94,7 +94,7 @@ export function CarouselPanel({ postId, files, aiReady, editor = false, canAppro
       </div>
       {editor && hasSlides && !generating && <Link href={`/content/posts/${postId}/editor`} className="btn-ghost inline-flex min-h-[44px] items-center" data-testid="open-editor">Открыть редактор слайда</Link>}
       {generating && <p className="rounded-lg bg-primary/10 px-3 py-2 text-sm">Собираю карусель… можно закрыть страницу, результат появится здесь.</p>}
-      {d.manualTaskId && <p className="rounded-lg bg-warn/10 px-3 py-2 text-sm" role="status">ИИ не участвует: {d.manualReason === "no_key" ? "ключ не подключён" : "шаг отдан человеку"}. <Link href={`/tasks/${d.manualTaskId}`} className="font-bold text-primary">Заполнить слайды вручную →</Link></p>}
+      {d.manualTaskId && !hasSlides && <p className="rounded-lg bg-warn/10 px-3 py-2 text-sm" role="status">ИИ не участвует: {d.manualReason === "no_key" ? "ключ не подключён" : "шаг отдан человеку"}. <Link href={`/tasks/${d.manualTaskId}`} className="font-bold text-primary">Заполнить слайды вручную →</Link></p>}
       {p.error && !generating && p.status !== "failed" && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm"><b>Что случилось:</b> {p.error}</p>}
       {err && <p role="alert" className="text-sm font-semibold text-bad-text">{err}</p>}
       {msg && <p role="status" className="text-sm font-semibold text-ok-text">{msg}</p>}

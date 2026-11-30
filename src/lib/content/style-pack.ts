@@ -106,7 +106,7 @@ export const POLAR_STYLE: StylePack = {
     headline: { max: 112, min: 64, lineHeight: 1.0, weight: 700, tracking: 0, maxLines: 4 },
     body: { size: 36, min: 28, lineHeight: 1.34, weight: 400, maxLines: 5 },
     kicker: { show: true, bar: false, pill: true, size: 26, tracking: 1 },
-    mark: { text: "POLAR™", position: "top-center", size: 30 },
+    mark: { text: "POLAR", position: "top-center", size: 30 },
     margin: { side: 84, top: 130, bottom: 90 },
     position: { cover: "top", content: "top", list: "top", quote: "center", cta: "center" },
     surfaces: { cover: "photo", content: "surface", list: "surface", quote: "alt", cta: "photo" },

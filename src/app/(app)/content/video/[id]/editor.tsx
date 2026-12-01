@@ -53,6 +53,34 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
+/**
+ * The source file from the panel, in 8 MB range requests with a retry each: one long download of a big video was cut off by the
+ * network now and then ("Failed to fetch"), and the player stayed empty.
+ */
+async function fetchInParts(url: string): Promise<Blob | null> {
+  const part = 8 * 1024 * 1024;
+  const parts: Blob[] = [];
+  let type = "video/mp4", size = Infinity;
+  for (let start = 0; start < size; start += part) {
+    let ok = false;
+    for (let attempt = 0; attempt < 3 && !ok; attempt++) {
+      try {
+        const r = await fetch(url, { headers: { range: `bytes=${start}-${start + part - 1}` } });
+        if (r.status === 200) return await r.blob(); // the server ignored the range: the whole file came
+        if (r.status !== 206) return null;
+        const total = Number(/\/(\d+)$/u.exec(r.headers.get("content-range") ?? "")?.[1]);
+        if (Number.isFinite(total)) size = total;
+        type = r.headers.get("content-type") ?? type;
+        parts.push(await r.blob());
+        ok = true;
+      } catch { /* retry this part */ }
+    }
+    if (!ok) return null;
+    if (size === Infinity) break;
+  }
+  return new Blob(parts, { type });
+}
+
 export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUrl }: EditorProps) {
   const [hist, setHist] = useState<History<MontageDoc>>(() => historyOf(doc));
   const [saved, setSaved] = useState<{ doc: MontageDoc; version: number }>({ doc, version: project.currentVersion });
@@ -110,8 +138,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       // Ролик собран ИИ из видео в боте (`?source=`): исходник лежит в материалах панели, берём его оттуда и запоминаем в браузере
       if (sourceUrl) {
         try {
-          const r = await fetch(sourceUrl);
-          if (r.ok && live) { const blob = await r.blob(); void attach(new File([blob], "source.mp4", { type: blob.type || "video/mp4" }), true); return; }
+          const blob = await fetchInParts(sourceUrl);
+          if (blob && live) { void attach(new File([blob], "source.mp4", { type: blob.type || "video/mp4" }), true); return; }
         } catch { /* нет доступа или сети: остаётся ручной выбор файла */ }
       }
       if (live) setFileState("missing");

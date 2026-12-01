@@ -577,6 +577,8 @@
   "content.studio.postSozdaetsyaPustymChernovikom": "ieraksts tiek izveidots kā tukšs melnraksts: jūs ielīmējat tekstu un kadrus paši un atzīmējat «Publicēts pašrocīgi».",
   "content.studio.postSozdastsyaChernovikomNa": ". Ieraksts tiks izveidots kā melnraksts uz šo laiku.",
   "content.studio.postSozdastsyaChernovikomTekst": "ieraksts tiks izveidots kā melnraksts, tekstu un kadrus aizpildīsiet paši.",
+  "content.studio.remix": "Remikss",
+  "content.studio.remixText": "Savs video → divas trīs atšķirīgas versijas melnrakstos",
   "content.studio.s": "{durationSec} s",
   "content.studio.sdelatIzEtogo": "Izveidot no šī",
   "content.studio.sgenerirovat": "Izveidot ierakstu ar MI",

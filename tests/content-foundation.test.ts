@@ -116,9 +116,9 @@ describe("platform registration", () => {
     expect(can({ ...manager, businesses: ["polar"] }, "content.write", { business: "homestory" })).toBe(false);
   });
 
-  it("feature flags of wave 5: integrated packages on, remix and shared lessons off; tabs follow their flag", async () => {
+  it("feature flags of wave 5: integrated packages (remix too) on, shared lessons off; tabs follow their flag", async () => {
     const { FEATURE_DEFAULTS, CONTENT_FLAGS, loadFeatureFlags, setFeatureFlag } = await import("@/lib/auth/flags");
-    const OFF = ["content.remix", "content.shared_lessons"];
+    const OFF = ["content.shared_lessons"];
     for (const f of CONTENT_FLAGS) expect(FEATURE_DEFAULTS[f], f).toBe(!OFF.includes(f));
     const nav = await import("@/components/nav-config");
     const flags = await loadFeatureFlags();

@@ -81,6 +81,9 @@ export const Q = {
   contentIdeaDrafts: "content-idea-drafts",
   contentDigest: "content-digest",
   contentReminders: "content-reminders",
+  // «Ремикс»: { runId } one own pool video → 2–3 draft video projects of the same business (src/lib/remix/run.ts). Never retried
+  // automatically (a run is claimed once; a cut-off run shows «прервалась» and the person starts it again).
+  remixRun: "remix-run",
 } as const;
 
 /** M6 queues (critic P1-2 / M0-8): no automatic retry, short expiry. */
@@ -123,6 +126,8 @@ export async function enqueue(name: QueueName, data: object = {}, opts: { startA
   if (TRACKING_QUEUES.has(name)) return b.send(name, data, { ...TRACKING_QUEUE_OPTS, ...opts });
   // reading the mailboxes is repeated every 2 minutes anyway: no retry, a short life
   if (name === Q.mailPoll) return b.send(name, data, { retryLimit: 0, expireInSeconds: 10 * 60, ...opts });
+  // ffmpeg work of minutes: no retry (the run is claimed once), long enough life for three renders
+  if (name === Q.remixRun) return b.send(name, data, { retryLimit: 0, expireInSeconds: 60 * 60, ...opts });
   return b.send(name, data, {
     retryLimit: name === Q.publishPost ? 4 : 2,
     retryDelay: 60,

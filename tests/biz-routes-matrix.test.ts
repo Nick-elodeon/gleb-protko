@@ -201,6 +201,7 @@ const CASES: Record<string, Case> = {
   "video/projects/[id]/versions/[n] POST": none("видео-проект: сервис сверяет предприятие проекта"),
   "video/projects/[id]/versions POST": none("видео-проект: сервис сверяет предприятие проекта"),
   "video/projects POST": hs({ b: () => ({ business: "polar", title: "x", doc: {} }) }),
+  "video/remix POST": hs({ b: () => ({ business: "polar", materialId: "00000000-0000-4000-8000-000000000001" }) }),
   "video/from-materials POST": hs({ b: () => ({ business: "polar", materialIds: ["00000000-0000-4000-8000-000000000001"], language: "lv", request: "обзор объекта", aiConsent: true }) }),
   // ---------------------------------------------------------------- маркетинг, конкуренты, трекинг, пул
   "competitors/auction POST": hs({ b: () => ({ business: "polar", text: "Campaign,Impr. share\nA,10%\nB,20%", level: "campaign" }) }),

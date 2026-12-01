@@ -170,6 +170,11 @@ async function main() {
     const { executeSeoAudit } = await import("@/lib/seo/runs");
     for (const j of jobs) await executeSeoAudit(j.data.runId);
   });
+  // «Ремикс»: one run at a time (ffmpeg is heavy); the run claims itself, so a second delivery does nothing.
+  await b.work<{ runId: string }>(Q.remixRun, { localConcurrency: 1 }, async (jobs: Job<{ runId: string }>[]) => {
+    const { executeRemixRun } = await import("@/lib/remix/run");
+    for (const j of jobs) await executeRemixRun(j.data.runId);
+  });
   await b.work<{ assetId: string }>(Q.ingestAsset, { localConcurrency: 2 }, async (jobs: Job<{ assetId: string }>[]) => {
     for (const j of jobs) await ingestAsset(j.data);
   });

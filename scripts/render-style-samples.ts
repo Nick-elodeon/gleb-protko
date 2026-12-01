@@ -40,7 +40,7 @@ function kitOf(biz: Biz): Kit {
   return {
     business: biz, name: b.name, handle: b.handle, address: b.address, websiteUrl: b.websiteUrl, bookingUrl: b.bookingUrl, locale: "ru", palette: packPaletteList(style), colors: b.colors,
     logoAssetId: null, tone: b.tone, rules: [], forbiddenClaims: b.forbiddenClaims, about: "", typography: {}, nicheKeywords: [], trendGeo: "LV", competitors: [], ctas: b.ctas,
-    hashtags: b.hashtags, shareDesign: false, defaultLanguages: b.defaultLanguages, style, styleCustomized: false, styleOwnerSections: [], aiNotes: "",
+    hashtags: b.hashtags, shareDesign: false, defaultLanguages: b.defaultLanguages, style, styleCustomized: false, styleOwnerSections: [], aiNotes: "", carouselDesign: { mode: "style" },
   };
 }
 

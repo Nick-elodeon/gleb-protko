@@ -16,6 +16,12 @@ import type { SlideLayout } from "@/lib/content-core/carousel-layout";
 import { patchCopyIntoLayout, applyTitleScale } from "@/lib/content/editor/custom-layout";
 import { withPhotoBackground } from "@/lib/content-core/carousel-layout";
 import { photoFill } from "./photo-fill";
+import { defaultPostDesign, postDesignOfLayers } from "./design-store";
+import type { PostDesign } from "./design";
+import { gateSlide } from "./pixel-qa";
+import { metricsFontResolver } from "@/lib/content-core/font-metrics";
+import { checkLayout } from "@/lib/content-core/carousel-design/layout-qa";
+import { createHash } from "node:crypto";
 
 export type BuildInput = {
   postId: string; composition: CarouselComposition; caption: string; source: "ai" | "edit" | "manual" | "revert";
@@ -27,6 +33,8 @@ export type BuildInput = {
   brief?: Brief;
   /** Layer editor: the exact layout of some slides (by index). Such slides are marked `custom`. */
   layouts?: Record<number, SlideLayout>;
+  /** The look to build with («Дизайн»). Default: the look of the previous version; a new carousel gets the brand's default. */
+  design?: PostDesign;
 };
 
 const PLACEHOLDER_RE = /^(заголовок|virsraksts|headline)(\s+\d+)?$/iu;
@@ -86,6 +94,8 @@ async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[
 /** jsonb does not keep key order: compare layouts with sorted keys. */
 const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 
+const layoutKey = (layout: SlideLayout) => createHash("sha1").update(canon(layout)).digest("hex").slice(0, 20);
+
 async function storeSlide(png: Buffer, name: string, createdBy: string | null): Promise<string> {
   const jpg = await toJpeg(png);
   const key = newKey("out", "jpg");
@@ -114,7 +124,10 @@ export async function buildVersion(i: BuildInput): Promise<{ version: number; qu
   const prev = i.prevLayers === undefined ? await currentLayers(i.postId) : i.prevLayers;
   const composition = withDerivedAlt(i.composition);
   const backgrounds = await resolveBackgrounds({ ...i, composition }, brief, prev);
-  const built = buildLayers({ composition, kit: brief.kit, preset: brief.preset, evidence: brief.evidence, backgrounds });
+  const design: PostDesign | null = i.design ?? (prev?.length ? postDesignOfLayers(prev) : await defaultPostDesign(brief.kit));
+  const layerInput = { composition, kit: brief.kit, preset: brief.preset, evidence: brief.evidence, backgrounds, design };
+  const built = buildLayers(layerInput);
+  const designed = (l: SlideLayer) => Boolean(l.design && l.design.mode !== "style" && !l.custom);
   const titleScale = Number((brief.kit.typography as { titleScale?: unknown }).titleScale) || undefined;
   const layers = built.map((l, idx): SlideLayer => {
     const ov = i.layouts?.[idx];
@@ -128,6 +141,12 @@ export async function buildVersion(i: BuildInput): Promise<{ version: number; qu
         return { ...l, layout: lay, custom: true };
       } catch { return { ...l, note: "Текст не поместился в ваш макет слайда — слайд собран заново по шаблону." }; }
     }
+    if (titleScale && designed(l)) {
+      // A designed slide was fitted by its design: the owner's title scale only shrinks it, and only when the layout QA stays clean.
+      if (titleScale >= 1) return l;
+      const scaled = applyTitleScale(l.layout, titleScale);
+      return checkLayout(scaled, { fonts: metricsFontResolver, contrast: false }).some((x) => x.severity === "error") ? l : { ...l, layout: scaled };
+    }
     return titleScale ? { ...l, layout: applyTitleScale(l.layout, titleScale) } : l;
   });
   // Pictures of unchanged slides are reused as-is (same layout + same background) so a copy edit on slide 2 leaves the others byte-identical.
@@ -137,13 +156,29 @@ export async function buildVersion(i: BuildInput): Promise<{ version: number; qu
   const prevOut = prevPost[0]?.out ?? [];
   const prevStory = prevPost[0]?.story ?? [];
   for (let idx = 0; idx < layers.length; idx++) {
-    const l = layers[idx]!, o = prev?.[idx];
-    if (o && prevOut[idx] && canon(o.layout) === canon(l.layout) && o.backgroundAssetId === l.backgroundAssetId) {
+    let l = layers[idx]!;
+    const o = prev?.[idx];
+    // A slide the pixel gate changed last time is unchanged when it would be built the same way again (`gatedFrom`): it keeps its look.
+    const same = o && (canon(o.layout) === canon(l.layout) || (o.gatedFrom && o.gatedFrom === layoutKey(l.layout)));
+    if (o && same && o.gatedFrom && canon(o.layout) !== canon(l.layout)) l = layers[idx] = { ...l, layout: o.layout, gatedFrom: o.gatedFrom, qa: o.qa ?? l.qa };
+    if (o && prevOut[idx] && same && o.backgroundAssetId === l.backgroundAssetId) {
       outputIds.push(prevOut[idx]!);
       storyIds.push(prevStory.length === prevOut.length && prevStory[idx] ? prevStory[idx]! : await storeStory(await renderLayer(l, { business: brief.business }), `story-${idx + 1}.jpg`, i.actorId, brief.kit.style?.story));
       continue;
     }
-    const png = await renderLayer(l, { business: brief.business });
+    let png = await renderLayer(l, { business: brief.business });
+    if (designed(l)) {
+      // G2, the pixel gate: copy that cannot be read on the real picture gets a plate, then the design's safe variant.
+      const gate = await gateSlide({
+        slide: idx + 1, layout: l.layout, png, classic: false, fonts: metricsFontResolver,
+        render: (layout) => renderLayer({ ...l, layout }, { business: brief.business }),
+        alternatives: l.design?.mode === "unique" ? [() => ({ stage: "safe" as const, layout: buildLayers({ ...layerInput, safe: [idx] })[idx]!.layout })] : [],
+      });
+      if (gate.stage !== "ok" && gate.stage !== "skipped") {
+        layers[idx] = { ...l, layout: gate.layout, gatedFrom: layoutKey(l.layout), qa: { ...(l.qa ?? { ok: true, issues: 0, fixes: 0 }), fallback: `pixel-${gate.stage}` } };
+        png = gate.png;
+      }
+    }
     outputIds.push(await storeSlide(png, `slide-${idx + 1}.jpg`, i.actorId));
     storyIds.push(await storeStory(png, `story-${idx + 1}.jpg`, i.actorId, brief.kit.style?.story));
   }

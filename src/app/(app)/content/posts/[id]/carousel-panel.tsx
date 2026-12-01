@@ -19,6 +19,8 @@ type Detail = {
   spent: { cents: number; runs: number }; estimate: { totalCents: number };
   events: { type: string; phase: string | null; message: string }[];
   compare: { captionChanged: boolean; slides: { slide: number; changed: boolean; a?: { headline: string; body: string }; b?: { headline: string; body: string } }[] } | null;
+  design?: { mode: "style" | "unique" | "template"; template?: string; variant?: number; archetype?: string | null } | null;
+  templates?: string[];
 };
 const PHASES: [string, string][] = [["brief", "Задание"], ["compose", "Слайды"], ["images", "Картинки"], ["checks", "Контроль"], ["done", "Готово"]];
 const SRC: Record<string, string> = { ai: "ИИ", edit: "Правка", manual: "Вручную", revert: "Возврат" };
@@ -101,6 +103,8 @@ export function CarouselPanel({ postId, files, aiReady, editor = false, canAppro
 
       {hasSlides && d.composition && (
         <>
+          <DesignCard design={d.design ?? null} templates={d.templates ?? []} disabled={busy || locked || generating}
+            onPick={(choice, pin) => act({ action: "design", choice, ...(pin ? { pin: true } : {}) }, pin ? t("content.design.pinned") : t("content.design.changed"))} />
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6" data-testid="slides">
             {p.outputAssetIds.map((id, i) => (
               <button key={id} type="button" onClick={() => setSel(i + 1)} className={clsx("relative aspect-[4/5] overflow-hidden rounded-lg bg-stone-2 ring-offset-2", sel === i + 1 && "ring-2 ring-primary")} aria-label={`Слайд ${i + 1}`}>
@@ -212,6 +216,42 @@ function CaptionEdit({ initial, onSave, disabled }: { initial: string; onSave: (
     <div className="space-y-1.5">
       <textarea id="cap" className="input resize-y" rows={3} value={v} maxLength={2200} onChange={(e) => setV(e.target.value)} disabled={disabled} />
       <div className="flex items-center justify-between text-xs text-muted"><span>{v.length} / 2200</span><button className="font-bold text-primary" disabled={disabled || v === initial} onClick={() => onSave(v)}>Сохранить подпись</button></div>
+    </div>
+  );
+}
+
+/** «Дизайн» of the carousel: the brand's own design (re-roll), a template, or the brand style layout. Free: text and pictures stay. */
+function DesignCard({ design, templates, disabled, onPick }: { design: Detail["design"]; templates: string[]; disabled: boolean; onPick: (choice: string, pin?: boolean) => void }) {
+  const ARCH: Record<string, string> = {
+    masthead: t("content.design.archMasthead"), "poster-stack": t("content.design.archPosterStack"), "split-field": t("content.design.archSplitField"),
+    "arch-window": t("content.design.archArchWindow"), "giant-numeral": t("content.design.archGiantNumeral"), "card-float": t("content.design.archCardFloat"),
+    "center-axis": t("content.design.archCenterAxis"), "sticker-collage": t("content.design.archStickerCollage"), "frame-print": t("content.design.archFramePrint"),
+    "diagonal-band": t("content.design.archDiagonalBand"), ledger: t("content.design.archLedger"), "halftone-hero": t("content.design.archHalftoneHero"),
+  };
+  const TPL: Record<string, string> = {
+    editorial: t("content.design.tplEditorial"), "split-panel": t("content.design.tplSplitPanel"), "float-card": t("content.design.tplFloatCard"),
+    minimal: t("content.design.tplMinimal"), pop: t("content.design.tplPop"), "gallery-frame": t("content.design.tplGalleryFrame"),
+    steps: t("content.design.tplSteps"), "dark-premium": t("content.design.tplDarkPremium"), aurora: t("content.design.tplAurora"),
+  };
+  const now = !design || design.mode === "style" ? t("content.design.styleNow")
+    : design.mode === "template" ? t("content.design.templateNow", { name: TPL[design.template ?? ""] ?? design.template ?? "" })
+    : t("content.design.uniqueNow", { name: ARCH[design.archetype ?? ""] ?? "", n: design.variant ?? 1 });
+  const value = !design || design.mode === "style" ? "style" : design.mode === "template" ? design.template ?? "" : "auto";
+  return (
+    <div className="card flex flex-wrap items-center gap-2 p-3 text-sm" data-testid="design">
+      <span className="font-bold">{t("content.design.title")}</span>
+      <span className="text-ink-2">{now}</span>
+      <div className="ml-auto flex flex-wrap items-center gap-2">
+        <label className="sr-only" htmlFor="design-pick">{t("content.design.pickLabel")}</label>
+        <select id="design-pick" className="input w-auto py-1.5 text-sm" value={value} disabled={disabled} onChange={(e) => onPick(e.target.value)}>
+          <option value="auto">{t("content.design.auto")}</option>
+          <option value="style">{t("content.design.style")}</option>
+          {templates.map((id) => <option key={id} value={id}>{TPL[id] ?? id}</option>)}
+        </select>
+        <button className="btn-ghost px-3 py-1.5 text-xs" disabled={disabled} onClick={() => onPick("reroll")}>{t("content.design.reroll")}</button>
+        <button className="btn-ghost px-3 py-1.5 text-xs" disabled={disabled} title={t("content.design.pinHint")}
+          onClick={() => onPick("current", true)}>{t("content.design.pin")}</button>
+      </div>
     </div>
   );
 }

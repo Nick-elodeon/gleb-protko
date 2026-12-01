@@ -7,6 +7,7 @@
  */
 import { layoutToSvg, fitCtaButton, updateLayoutElement, type SlideLayout, type LayoutElement } from "@/lib/content-core/carousel-layout";
 import type { CarouselComposition } from "@/lib/content-core";
+import { designBody } from "@/lib/content/carousel/design";
 
 const textEl = (l: SlideLayout, id: string) => l.elements.find((e): e is Extract<LayoutElement, { kind: "text" }> => e.id === id && e.kind === "text" && !e.hidden);
 const same = (a: string, b: string) => a.trim().toUpperCase() === b.trim().toUpperCase();
@@ -21,7 +22,8 @@ export function syncCopyFromLayouts(composition: CarouselComposition, layouts: R
     const h = textEl(l, "headline");
     if (h && h.text.trim() && !same(h.text, s.copy.headline)) copy.headline = cut(h.text, 180);
     const b = textEl(l, "body");
-    if (b && !same(b.text, s.copy.body)) copy.body = cut(b.text, 1200);
+    // A design joins a list body into one paragraph (`designBody`): unchanged text keeps the list as written.
+    if (b && !same(b.text, s.copy.body) && !same(b.text, designBody(s.copy.body))) copy.body = cut(b.text, 1200);
     // A brand list slide draws the body as items (`item-1…`): one item per line.
     const items = l.elements.filter((e): e is Extract<LayoutElement, { kind: "text" }> => e.kind === "text" && !e.hidden && /^item-\d+$/u.test(e.id)).map((e) => e.text.trim()).filter(Boolean);
     if (!b && items.length && items.join("\n") !== s.copy.body.split(/\r?\n/u).map((x) => x.replace(/^\s*(?:[-•–—*]|\d{1,2}[.)])\s*/u, "").trim()).filter(Boolean).join("\n")) copy.body = cut(items.join("\n"), 1200);

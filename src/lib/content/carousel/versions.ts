@@ -15,6 +15,9 @@ import { isLocked } from "@/lib/posts";
 import type { Actor } from "@/lib/mutate";
 import { buildVersion, currentLayers } from "./build";
 import type { SlideLayer } from "./render";
+import { getKit } from "./brand";
+import { PICKABLE_TEMPLATES, rerollDesign, resolveBrandDesign, type BrandDesign, type PostDesign } from "./design";
+import { designBrandOf, otherDesignBrand, pinBrandDesign, postDesignOfLayers } from "./design-store";
 
 export async function listVersions(postId: string) {
   const rows = await db().select({
@@ -112,4 +115,37 @@ export async function compareVersions(postId: string, a: number, b: number): Pro
     slides.push({ slide: i + 1, changed: JSON.stringify(x) !== JSON.stringify(y), a: x && { headline: x.headline, body: x.body }, b: y && { headline: y.headline, body: y.body } });
   }
   return { captionChanged: A.caption !== B.caption, slides };
+}
+
+/** «Дизайн» of a carousel: «Авто» (the brand's default look), `current` (keep it; with `pin` = make it the brand's default), «Стиль бренда» (the style pack layout), a template, or «Другой вариант». */
+export const DesignChoice = z.object({
+  choice: z.union([z.literal("auto"), z.literal("style"), z.literal("reroll"), z.literal("current"), z.enum(PICKABLE_TEMPLATES as [string, ...string[]])]),
+  /** Also make it the brand's default for new carousels. */
+  pin: z.boolean().optional(),
+}).strict();
+
+const designLabel = (d: PostDesign) => (d.mode === "unique" ? `свой дизайн бренда, вариант ${d.reroll + 1}` : d.mode === "template" ? `шаблон ${d.template}` : "стиль бренда");
+
+/**
+ * Re-lays the slides in another look. Free and local: the text and the pictures stay (same picture signatures), only the
+ * arrangement changes; slides arranged by hand in the layer editor keep their layout. A new version records it (`edit`).
+ */
+export async function setDesign(postId: string, input: z.infer<typeof DesignChoice>, actor: Actor) {
+  const { choice, pin } = DesignChoice.parse(input);
+  const { composition, post } = await editable(postId);
+  const kit = await getKit(post.business);
+  const brand = designBrandOf(kit), other = await otherDesignBrand(post.business);
+  const prev = await currentLayers(postId);
+  const current = postDesignOfLayers(prev);
+  let design: PostDesign;
+  if (choice === "auto") design = resolveBrandDesign(kit.carouselDesign, brand, other);
+  else if (choice === "style") design = { mode: "style" };
+  else if (choice === "current") design = current ?? resolveBrandDesign(kit.carouselDesign, brand, other);
+  else if (choice === "reroll") design = rerollDesign(current, brand, kit.carouselDesign, other);
+  else design = { mode: "template", template: choice as (typeof PICKABLE_TEMPLATES)[number] };
+  if (pin) {
+    const value: BrandDesign = design.mode === "unique" ? { mode: "unique", reroll: design.reroll } : design;
+    await pinBrandDesign(post.business, value, actor);
+  }
+  return buildVersion({ postId, composition, caption: post.caption, source: "edit", instruction: `Дизайн: ${designLabel(design)}`, actorId: actor.id ?? null, design });
 }

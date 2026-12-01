@@ -4,12 +4,21 @@ import { db, schema } from "@/lib/db";
 import { route, json, uuidParam } from "@/lib/http";
 import { guard, postBusiness } from "@/lib/content/carousel/guard";
 import { cancelCarousel, queueGenerate, submitCarousel, phaseOf } from "@/lib/content/carousel/pipeline";
-import { editSlide, editCaption, restoreVersion, setSlideBackground, listVersions, compareVersions, SlideCopyPatch } from "@/lib/content/carousel/versions";
+import { editSlide, editCaption, restoreVersion, setSlideBackground, listVersions, compareVersions, SlideCopyPatch, setDesign, DesignChoice } from "@/lib/content/carousel/versions";
+import { postDesignOfLayers } from "@/lib/content/carousel/design-store";
+import { ARCHETYPE_OF, PICKABLE_TEMPLATES } from "@/lib/content/carousel/design";
 import { postSpentCents, estimateCarousel } from "@/lib/content/carousel/estimate";
 import { carouselAltTexts } from "@/lib/content-core/carousel-alt-text";
 import { carouselComposition } from "@/lib/content-core";
 
 type Ctx = { params: Promise<{ id: string }> };
+
+/** The look of the latest version for the «Дизайн» card: mode, template or archetype and the variant number. */
+function designView(layers: { design?: unknown }[] | null) {
+  const d = postDesignOfLayers(layers);
+  if (!d) return null;
+  return { mode: d.mode, ...(d.mode === "template" ? { template: d.template } : {}), ...(d.mode === "unique" ? { variant: d.reroll + 1, archetype: ARCHETYPE_OF(d) } : {}) };
+}
 
 export const GET = route(async (req: Request, ctx: Ctx) => {
   const id = uuidParam((await ctx.params).id);
@@ -27,6 +36,7 @@ export const GET = route(async (req: Request, ctx: Ctx) => {
   return json({
     manualTaskId: step?.taskId ?? null, manualReason: step?.reason ?? null,
     post: { id: p.id, status: p.status, caption: p.caption, hashtags: p.hashtags, language: p.language, currentVersion: p.currentVersion, quality: p.quality, error: p.error, outputAssetIds: p.outputAssetIds, preset: p.preset, brief: p.brief },
+    design: designView(ver?.layers as { design?: unknown }[] | null), templates: PICKABLE_TEMPLATES,
     composition, alts: composition ? carouselAltTexts(composition) : [], notes: ((ver?.layers as { note?: string }[] | null) ?? []).map((l) => l.note ?? null),
     versions, spent: await postSpentCents(id), estimate: await estimateCarousel({ preset: p.preset ?? undefined, postId: id }),
     events: events.map((e) => ({ type: e.type, phase: phaseOf(e.type), message: e.message, at: e.createdAt })),
@@ -41,6 +51,7 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("caption"), caption: z.string().max(4000), hashtags: z.array(z.string().max(60)).max(30).optional() }),
   z.object({ action: z.literal("background"), slide: z.number().int().min(1).max(12), assetId: z.string().uuid().nullable() }),
   z.object({ action: z.literal("restore"), version: z.number().int().min(1) }),
+  z.object({ action: z.literal("design"), ...DesignChoice.shape }),
   z.object({ action: z.literal("submit") }),
   z.object({ action: z.literal("cancel") }),
 ]);
@@ -56,6 +67,7 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
     case "caption": { const r = await editCaption(id, a.caption, a.hashtags, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
     case "background": { const r = await setSlideBackground(id, a.slide, a.assetId, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
     case "restore": { const r = await restoreVersion(id, a.version, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
+    case "design": { const r = await setDesign(id, { choice: a.choice, pin: a.pin }, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
     case "submit": return json({ ok: true, ...(await submitCarousel(id, actor)) });
     case "cancel": await cancelCarousel(id, actor); return json({ ok: true });
   }

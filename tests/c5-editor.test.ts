@@ -334,12 +334,12 @@ describe("one picture again", () => {
     expect(layers.filter((l) => l.strategy === "generated-context" && !l.backgroundAssetId).length).toBe(2);   // both pictures failed → typographic with a note
     // the retry runs only with the flag; here we call it the way the pipeline does
     failing = false;
-    const textBefore = JSON.stringify(layers.map((l) => l.layout.elements.filter((e) => e.kind === "text").map((e) => (e as { text: string }).text)));
+    const textBefore = JSON.stringify(layers.map((l) => l.layout.elements.filter((e) => e.kind === "text" && !e.id.startsWith("deco-")).map((e) => (e as { text: string }).text)));
     const r = await regen.autoRegenerate(post.id, actor());
     expect(r.tried.length).toBe(2); expect(r.fixed.length).toBe(2);
     layers = await layersOf(post.id);
     expect(layers.filter((l) => l.strategy === "generated-context" && l.backgroundAssetId).length).toBe(2);
-    const textAfter = JSON.stringify(layers.map((l) => l.layout.elements.filter((e) => e.kind === "text").map((e) => (e as { text: string }).text)));
+    const textAfter = JSON.stringify(layers.map((l) => l.layout.elements.filter((e) => e.kind === "text" && !e.id.startsWith("deco-")).map((e) => (e as { text: string }).text)));
     expect(textAfter.replace(/\d\d \/ \d\d/g, "")).toBe(textBefore.replace(/\d\d \/ \d\d/g, ""));
     // never twice for the same version, and nothing for a version a person made
     expect((await regen.autoRegenerate(post.id, actor())).tried).toEqual([]);

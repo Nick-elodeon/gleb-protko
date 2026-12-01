@@ -10,7 +10,7 @@ import sharp from "sharp";
 import { pngDataUri, rasterizeLogo } from "@/lib/svg-logo";
 import { Resvg } from "@resvg/resvg-js";
 import {
-  buildDefaultSlideLayout, layoutToSvg, hasProductCard, SLIDE_PICTURE, SLIDE_WIDTH, SLIDE_HEIGHT, withPhotoBackground, imageCrop, canvasOf, type SlideLayout, type ImageResolver,
+  buildDefaultSlideLayout, layoutToSvg, hasProductCard, SLIDE_PICTURE, SLIDE_WIDTH, SLIDE_HEIGHT, withPhotoBackground, imageCrop, canvasOf, type SlideLayout, type ImageResolver, type PhotoGradeMode,
 } from "@/lib/content-core/carousel-layout";
 import type { Business } from "@/lib/db/schema";
 import { fontFilesFor } from "@/lib/content/editor/font-store";
@@ -22,6 +22,7 @@ import type { Kit } from "./brand";
 import { buildStyledSlideLayout } from "@/lib/content-core/carousel-styled-layout";
 import { slideStyleOf } from "@/lib/content/style-pack";
 import type { ProductPageEvidence } from "./evidence";
+import { designSlideLayout, designBody, type PostDesign } from "./design";
 
 export type LayerOrigin = "product" | "ai" | "user" | null;
 /** `post_versions.layers[]` — one per slide. `signature` identifies the picture request, so an unchanged slide reuses its picture. */
@@ -31,6 +32,12 @@ export type SlideLayer = {
   note?: string; overflow?: boolean;
   /** The person arranged this slide in the layer editor: a later text edit patches the text, it does not rebuild the layout. */
   custom?: boolean;
+  /** The carousel's look (same on every layer of a version; absent on carousels made before designs = the brand style layout). */
+  design?: PostDesign;
+  /** Layout QA of a designed slide: what the automatic check found and fixed (never shown as copy). */
+  qa?: { ok: boolean; issues: number; fixes: number; fallback?: string };
+  /** The pixel gate replaced the layout: key of the layout it replaced (an unchanged rebuild keeps the gated look). */
+  gatedFrom?: string;
 };
 
 let fonts: Promise<string[]> | null = null;
@@ -57,6 +64,10 @@ export type LayerInput = {
   composition: CarouselComposition; kit: Kit; preset: StylePresetId; evidence: ProductPageEvidence[];
   /** Per slide: picture asset and where it came from (null = typography). */
   backgrounds: Array<{ assetId: string | null; origin: LayerOrigin; note?: string }>;
+  /** The look; absent or `style` = the brand style pack layout. */
+  design?: PostDesign | null;
+  /** Slide indexes to build in the design's safe variant (the pixel gate asks for it when copy was unreadable on the picture). */
+  safe?: number[];
 };
 
 /** Layers for every slide of a composition; an overflowing text is cut for the picture and flagged (`overflow`). */
@@ -73,6 +84,30 @@ export function buildLayers(i: LayerInput): SlideLayer[] {
     } as const;
     let overflow = false;
     const style = i.kit.style ? slideStyleOf(i.kit.style, i.kit.palette) : null;
+    const design = i.design && i.design.mode !== "style" && i.kit.style ? i.design : null;
+    if (design) {
+      // A designed slide: the engine fits the copy itself (shrinks, rewraps, falls back to safer looks); a user photo on a
+      // typographic slide is a photo slide for the design. Only copy that even the house layout cannot set is shortened below.
+      const input = { ...base, strategy: bg.assetId && base.strategy === "typographic" ? "generated-context" as const : base.strategy, headline: s.copy.headline, body: designBody(s.copy.body) };
+      const short = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+      let built: ReturnType<typeof designSlideLayout> | null = null;
+      try { built = designSlideLayout(input, design, i.kit.style!, { safe: i.safe?.includes(idx) }); }
+      catch {
+        overflow = true;
+        try { built = designSlideLayout({ ...input, headline: s.copy.headline.split(/\s+/u).slice(0, i.kit.style!.voice.headlineMaxWords).join(" "), body: short(input.body, Math.min(110, i.kit.style!.voice.bodyMaxChars)) }, design, i.kit.style!, { safe: i.safe?.includes(idx) }); }
+        catch { built = null; }
+      }
+      if (built) {
+        const q = built.qa;
+        return {
+          slide: idx + 1, layout: built.layout, backgroundAssetId: bg.assetId, origin: bg.origin, strategy: s.visual.strategy, design,
+          qa: { ok: q.ok, issues: q.issues.length, fixes: q.fixes.length, ...(q.fallback ? { fallback: q.fallback } : {}) },
+          signature: slideSignature(s.visual as never, i.composition.artDirection), ...(bg.note ? { note: bg.note } : {}),
+          ...(overflow ? { overflow: true, note: bg.note ?? "Текст не поместился в макет — сократите заголовок или текст слайда." } : {}),
+        };
+      }
+      overflow = false;
+    }
     // The brand style pack draws the slide; a kit without a pack (old callers, tests) keeps the house layout.
     const make = (headline: string, body: string) => style
       ? buildStyledSlideLayout({ ...base, headline, body, handle: i.kit.handle || undefined, style })
@@ -88,7 +123,7 @@ export function buildLayers(i: LayerInput): SlideLayer[] {
     }
     if (bg.assetId && !hasProductCard(layout) && bg.origin === "user") layout = withPhotoBackground(layout);
     return {
-      slide: idx + 1, layout, backgroundAssetId: bg.assetId, origin: bg.origin, strategy: s.visual.strategy,
+      slide: idx + 1, layout, backgroundAssetId: bg.assetId, origin: bg.origin, strategy: s.visual.strategy, ...(i.design ? { design: i.design } : {}),
       signature: slideSignature(s.visual as never, i.composition.artDirection), ...(bg.note ? { note: bg.note } : {}), ...(overflow ? { overflow: true, note: bg.note ?? "Текст не поместился в макет — сократите заголовок или текст слайда." } : {}),
     };
   });
@@ -113,7 +148,25 @@ export async function backgroundCanvas(buf: Buffer, layout: SlideLayout): Promis
   const crop = imageCrop(natural, size, "cover", layout.background.zoom, layout.background.focusX, layout.background.focusY);
   const w = Math.max(size.width, Math.round(crop.width)), h = Math.max(size.height, Math.round(crop.height));
   const left = Math.min(w - size.width, Math.max(0, Math.round(-crop.x))), top = Math.min(h - size.height, Math.max(0, Math.round(-crop.y)));
-  return sharp(buf).rotate().resize(w, h, { fit: "fill" }).extract({ left, top, width: size.width, height: size.height }).removeAlpha().png().toBuffer();
+  const src = layout.background.grade ? await gradePhoto(sharp(buf).rotate(), layout.background.grade, layout.background.gradeTint).png().toBuffer() : buf;
+  return sharp(src).rotate().resize(w, h, { fit: "fill" }).extract({ left, top, width: size.width, height: size.height }).removeAlpha().png().toBuffer();
+}
+
+/**
+ * Colour grade of the background photo asked by a design (`background.grade`; ported from Social Assist). Runs on the photo only,
+ * never on the layout's own layers; product-card pictures are never graded (a product keeps its true colours).
+ */
+export function gradePhoto(image: ReturnType<typeof sharp>, grade: PhotoGradeMode | undefined, tint?: string): ReturnType<typeof sharp> {
+  switch (grade) {
+    case "mono": return image.grayscale().linear(1.06, -6);
+    case "duotone": return image.grayscale().linear(1.1, -10).tint(tint && /^#[0-9a-fA-F]{6}$/u.test(tint) ? tint : "#7C5CFF");
+    case "warm": return image.recomb([[1.07, 0.03, 0], [0, 1, 0], [0, 0, 0.88]]).modulate({ saturation: 1.08 });
+    case "cool": return image.recomb([[0.9, 0, 0], [0, 1, 0.03], [0, 0.02, 1.1]]);
+    case "high-key": return image.linear(0.82, 52).modulate({ saturation: 0.9 });
+    case "faded": return image.linear(0.8, 40).modulate({ saturation: 0.7 });
+    case "contrast": return image.linear(1.22, -30).modulate({ saturation: 1.08 });
+    default: return image;
+  }
 }
 
 /** One slide as PNG 1080×1350. `business` lets the renderer find the brand's own fonts used by the layout. */

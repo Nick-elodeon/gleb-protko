@@ -63,6 +63,22 @@ export async function autoAcceptPlan(runId: string, business: Business, ideaIds:
   return { accepted: true, proposalId: r.proposal.id };
 }
 
+/**
+ * The weekly autopilot at level 3 (owner, 01.12: no SMM, the owner approves only finished posts in the bot): the whole proposal
+ * becomes the plan without a plan card; a pending card of this run is withdrawn by the system. Returns the accepted ideas.
+ */
+export async function acceptRunBySystem(runId: string): Promise<number> {
+  const ideas = await db().select({ id: schema.contentIdeas.id }).from(schema.contentIdeas).where(and(eq(schema.contentIdeas.planRunId, runId), eq(schema.contentIdeas.status, "new")));
+  if (!ideas.length) return 0;
+  const n = await acceptPlanIdeas(runId, ideas.map((i) => i.id), true, null, null);
+  const [ap] = await db().select().from(schema.approvals).where(and(eq(schema.approvals.kind, "content.plan"), eq(schema.approvals.entityId, runId), eq(schema.approvals.status, "pending")));
+  if (ap) {
+    const { cancelApproval } = await import("@/lib/approvals/service");
+    await withTx((tx) => cancelApproval(tx, ap.id, { kind: "system" }, "План принят автопилотом: одобряются готовые посты"));
+  }
+  return n;
+}
+
 /** Rejected / cancelled plan: proposals leave the plan but stay restorable (status `dropped`). */
 export async function dropPlanIdeas(runId: string, status: "rejected" | "cancelled" = "rejected"): Promise<number> {
   const rows = await db().update(schema.contentIdeas).set({ status: "dropped", used: true, updatedAt: new Date() })

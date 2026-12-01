@@ -229,7 +229,7 @@ export function approvalKeyboard(postId: string): tgm.Keyboard {
   ];
 }
 
-export async function sendPreview(postId: string, chatId: string) {
+export async function sendPreview(postId: string, chatId: string, opts: { keyboard?: tgm.Keyboard; title?: string } = {}) {
   const post = await getPost(postId);
   const outs = await getAssets(post.outputAssetIds);
   const bufs = await Promise.all(outs.map((a) => assetBuffer(a)));
@@ -251,7 +251,7 @@ export async function sendPreview(postId: string, chatId: string) {
     else if (images.length === 1) await tgm.sendPhotoBuffer(chatId, images[0]);
     for (const v of videos) await tgm.sendVideoBuffer(chatId, v);
   }
-  const msg = await tgm.sendText(chatId, text, approvalKeyboard(postId));
+  const msg = await tgm.sendText(chatId, opts.title ? `${opts.title}\n${text}` : text, opts.keyboard ?? approvalKeyboard(postId));
   await update(postId, { status: "pending_approval", telegramChatId: chatId, telegramMessageId: msg.message_id });
   await ensurePostApproval(postId);
   await logEvent(postId, "preview_sent", "Telegram");

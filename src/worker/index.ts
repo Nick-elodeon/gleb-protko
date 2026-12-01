@@ -445,6 +445,18 @@ async function main() {
     const { IDEA_DRAFTS_CRON } = await import("@/lib/content/d/idea-drafts");
     await b.schedule(Q.contentIdeaDrafts, IDEA_DRAFTS_CRON, null, { tz, retryLimit: 0, expireInSeconds: 20 * 60, singletonKey: "content-idea-drafts" });
   }
+  // Content autopilot (01.12): evening digest of tomorrow's posts and reminders before a slot — only to the owners' private bot chat.
+  await b.work(Q.contentDigest, { localConcurrency: 1 }, async () => {
+    const { runEveningDigest } = await import("@/lib/content/d/digest");
+    console.log("[content-digest]", JSON.stringify(await runEveningDigest()));
+  });
+  await b.schedule(Q.contentDigest, "0 19 * * *", null, { tz, retryLimit: 1, expireInSeconds: 30 * 60, singletonKey: "content-digest" });
+  await b.work(Q.contentReminders, { localConcurrency: 1 }, async () => {
+    const { runSlotReminders } = await import("@/lib/content/d/digest");
+    const r = await runSlotReminders();
+    if (r.reminded || r.moved) console.log("[content-reminders]", JSON.stringify(r));
+  });
+  await b.schedule(Q.contentReminders, "5 8-21 * * *", null, { tz, retryLimit: 0, expireInSeconds: 20 * 60, singletonKey: "content-reminders" });
   // Wave 2 П5: AI loop (outbox after the undo window, statuses, comments → rules, rule cards, outcomes 08:20, shadow 08:25, photo → post).
   // W3-fx: очереди разделены (AI_LOOP_QUEUES): outbox и sync — своя очередь, montage — своя, adsbt и finance (порциями) — тяжёлая.
   {

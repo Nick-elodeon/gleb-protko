@@ -7,7 +7,7 @@
  *   content.trends_refresh — every morning: trend cards, search suggestions and viral sources (no AI, safeFetch only).
  * Plus a consumer: a rejected plan card drops the run's unreviewed ideas.
  */
-import { and, eq, gte, notInArray } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, notInArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Business } from "@/lib/db/schema";
 import { withTx } from "@/lib/mutate";
@@ -17,7 +17,7 @@ import { defineConsumer, ownerIds } from "@/lib/engine/consumers";
 import { SYSTEM } from "@/lib/mutate";
 import { mondayOf } from "./pure";
 import { executePlanRun, startPlanRun } from "./plan";
-import { dropPlanIdeas } from "./plan-run";
+import { acceptRunBySystem, dropPlanIdeas } from "./plan-run";
 import { refreshTrends } from "./trends";
 
 const hourRiga = (d: Date) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Riga", hour: "2-digit", hourCycle: "h23" }).format(d));
@@ -27,10 +27,18 @@ const BUSINESSES: Business[] = ["polar", "homestory"];
 defineRule({
   key: "content.week_plan", title: "Собрать контент-план недели", business: null, defaultLevel: 0, maxLevel: 3,
   requires: ["ИИ (без ключа — по ротации и шаг человеку)"],
+  // Thursday from 10:00: the NEXT week (posts are written 72 h ahead, the owner sees them the evening before). Monday from 09:00:
+  // the current week, only when nobody built it (a missed Thursday). The run-time check below skips a week that already has a plan.
   sweep: async ({ now }) => {
-    if (hourRiga(now) < 9) return [];
     const today = dayRiga(now);
-    if (today !== mondayOf(today)) return [];
+    const dow = new Date(`${today}T12:00:00Z`).getUTCDay();
+    const monday = mondayOf(today);
+    if (dow === 4 && hourRiga(now) >= 10) {
+      const next = new Date(`${monday}T12:00:00Z`); next.setUTCDate(next.getUTCDate() + 7);
+      const m = next.toISOString().slice(0, 10);
+      return BUSINESSES.map((b) => ({ key: `${b}:${m}`, data: { business: b, monday: m } }));
+    }
+    if (today !== monday || hourRiga(now) < 9) return [];
     return BUSINESSES.map((b) => ({ key: `${b}:${today}`, data: { business: b, monday: today } }));
   },
   runHit: async ({ cfg, now }, hit) => {
@@ -39,6 +47,10 @@ defineRule({
     // The week already has a plan (made by hand or earlier): do not build a second one.
     const recent = await db().select().from(schema.planRuns).where(and(gte(schema.planRuns.createdAt, new Date(now.getTime() - 5 * 86_400_000)), notInArray(schema.planRuns.status, ["failed", "rejected", "cancelled"])));
     if (recent.some((r) => (r.businesses as string[]).includes(business) && String((r.params as { from?: string }).from ?? "") >= monday)) return { status: "skipped", reason: "plan-exists" };
+    // ideas already planned for that week (made by hand): no second plan
+    const end = new Date(`${monday}T00:00:00Z`); end.setUTCDate(end.getUTCDate() + 7);
+    const planned = await db().select({ id: schema.contentIdeas.id }).from(schema.contentIdeas).where(and(eq(schema.contentIdeas.business, business), inArray(schema.contentIdeas.status, ["planned", "in_work", "done"]), gte(schema.contentIdeas.plannedAt, new Date(`${monday}T00:00:00Z`)), lt(schema.contentIdeas.plannedAt, end)));
+    if (planned.length >= 3) return { status: "skipped", reason: "week-planned" };
     if (cfg.level <= 0) return { status: "skipped", reason: "manual" };
     if (cfg.level === 1) {
       const owners = await ownerIds();
@@ -51,7 +63,9 @@ defineRule({
     }
     const run = await startPlanRun(null, { businesses: [business], weeks: 1, from: monday, engine: "generator" });
     if (run.status === "queued") await executePlanRun(run.id, SYSTEM);
-    return { status: "succeeded", entity: { type: "plan_run", id: run.id }, steps: [{ action: "plan", status: "ok", output: { runId: run.id } }] };
+    // level 3: the plan is accepted at once; the owner approves each finished post in the bot the evening before
+    const accepted = cfg.level >= 3 ? await acceptRunBySystem(run.id) : 0;
+    return { status: "succeeded", entity: { type: "plan_run", id: run.id }, steps: [{ action: "plan", status: "ok", output: { runId: run.id, accepted } }] };
   },
 });
 

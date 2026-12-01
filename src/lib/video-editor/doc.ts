@@ -15,7 +15,7 @@ const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/u);
 const color = z.string().max(64);
 const text = (max: number) => z.string().max(max);
 
-const Word = z.object({ id: z.number().int().min(0), text: text(80), start: t, end: t, emphasis: z.boolean().optional(), raw: text(80).optional() });
+const Word = z.object({ id: z.number().int().min(0), text: text(80), start: t, end: t, emphasis: z.boolean().optional(), raw: text(80).optional(), emphasisSet: z.boolean().optional() });
 const Card = z.object({
   id: text(24), from: z.number().int().min(0), to: z.number().int().min(0), start: t, end: t,
   look: text(24).optional(), offset: z.object({ x: num.min(-1).max(1), y: num.min(-1).max(1) }).optional(), hidden: z.boolean().optional(),
@@ -32,7 +32,7 @@ const Look = z.object({
   color, accent: color, strokeColor: color.optional(), strokePct: num.min(0).max(40).optional(), shadow: z.boolean().optional(),
   chip: z.object({ color, padPct: num.min(0).max(20), radiusPct: num.min(0).max(20) }).optional(),
   align: z.enum(["center", "left"]), y: num.min(0).max(1), x: num.min(0).max(1), maxWidthPct: num.min(20).max(100), maxLines: z.number().int().min(1).max(6),
-  wordMode: z.enum(["static", "karaoke", "reveal-pop", "reveal-fade", "reveal-slide"]), enter: z.enum(["none", "fade", "pop", "slide-up"]), exit: z.enum(["none", "fade"]),
+  wordMode: z.enum(["static", "karaoke", "reveal-pop", "reveal-fade", "reveal-slide", "single"]), enter: z.enum(["none", "fade", "pop", "slide-up"]), exit: z.enum(["none", "fade"]),
 });
 const Group = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("word") }),

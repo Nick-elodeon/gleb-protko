@@ -67,6 +67,7 @@ export function markEmphasis(words: Word[], style: MontageStyle): Word[] {
   return words.map(w => {
     const t = w.text.replace(/[.,;:!?…"'«»]/gu, '').toLowerCase();
     const emph = (style.emphasis.numbers && /\d/u.test(t)) || terms.includes(t);
+    if (w.emphasisSet) return w;
     return emph === !!w.emphasis ? w : { ...w, emphasis: emph };
   });
 }

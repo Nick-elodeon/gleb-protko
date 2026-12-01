@@ -5,6 +5,8 @@ import { MONTAGE_KITS, applyKit, type KitId } from "@/lib/video-editor/templates
 import { GROUP_PRESETS, groupWords } from "@/lib/montage/grouping";
 import { FRAME_FORMATS, type FrameFormat } from "@/lib/montage/frame";
 import { applyStyleTweak } from "@/lib/montage/style-tweak";
+import { setCardLook, setCaptionBox } from "@/lib/video-editor/engine";
+import { BUNDLED_FONTS, primaryFamily } from "@/lib/content/editor/fonts-catalog";
 import type { Ed } from "./ed";
 
 const FORMAT_LABEL: Record<FrameFormat, string> = { reel: "Reels 9:16", portrait: "Лента 4:5", square: "Квадрат 1:1", source: "Как в файле" };
@@ -54,6 +56,7 @@ export function CaptionsPanel({ ed }: { ed: Ed }) {
             </select></label>
         </div>
       </section>
+      <CaptionLook ed={ed} set={set} />
       <section className="card p-3">
         <h3 className="h2">Кадр</h3>
         <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Формат кадра">
@@ -71,5 +74,45 @@ export function CaptionsPanel({ ed }: { ed: Ed }) {
         <p className="mt-1 text-xs text-muted">Для Reels текст остаётся в безопасной зоне: кнопки Instagram его не закроют.</p>
       </section>
     </div>
+  );
+}
+
+/** Look of the captions: font, size, height, punctuation and the look of the caption under the playhead. */
+function CaptionLook({ ed, set }: { ed: Ed; set: (fn: (p: ReturnType<typeof toProject>) => ReturnType<typeof toProject>) => void }) {
+  const { proj } = ed;
+  const look = proj.style.looks[proj.style.defaultLook];
+  const family = primaryFamily(proj.style.fontFamily) ?? "";
+  const fonts = BUNDLED_FONTS.some((f) => f.family === family) ? BUNDLED_FONTS.map((f) => f.family) : [family, ...BUNDLED_FONTS.map((f) => f.family)].filter(Boolean);
+  const card = proj.cards.find((c) => ed.t >= c.start && ed.t < c.end);
+  const off = !ed.canWrite || !proj.words.length;
+  return (
+    <section className="card p-3" data-testid="caption-look">
+      <h3 className="h2">Вид титров</h3>
+      <p className="text-xs text-muted">Шрифт, размер и высота — для всех титров. Слова цветом — на вкладке «Текст и вырезы».</p>
+      <div className="mt-2 flex flex-wrap items-end gap-3">
+        <label className="block"><span className="label">Шрифт титров</span>
+          <select className="input !w-auto" value={family} disabled={!ed.canWrite} data-testid="caption-font"
+            onChange={(e) => set((p) => ({ ...p, style: { ...p.style, fontFamily: `"${e.target.value}", "${primaryFamily(p.style.fontFamily.split(",").slice(1).join(",")) ?? "Manrope"}", sans-serif` } }))}>
+            {fonts.map((f) => <option key={f} value={f}>{f}</option>)}
+          </select></label>
+        <span className="flex items-center gap-1" role="group" aria-label="Размер титров">
+          <button type="button" className="btn-ghost min-h-[44px]" disabled={off} onClick={() => set((p) => setCaptionBox(p, { sizeFactor: 0.9 }) as ReturnType<typeof toProject>)} data-testid="caption-smaller">Мельче</button>
+          <button type="button" className="btn-ghost min-h-[44px]" disabled={off} onClick={() => set((p) => setCaptionBox(p, { sizeFactor: 1.1 }) as ReturnType<typeof toProject>)} data-testid="caption-bigger">Крупнее</button>
+        </span>
+        <label className="flex min-h-[44px] items-center gap-2 text-sm">Высота
+          <input type="range" min={0.4} max={0.85} step={0.01} value={look?.y ?? 0.66} disabled={off} aria-label="Высота титров"
+            onChange={(e) => set((p) => setCaptionBox(p, { y: Number(e.target.value) }) as ReturnType<typeof toProject>)} /></label>
+        <label className="flex min-h-[44px] items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={!!proj.style.noPunctuation} disabled={!ed.canWrite}
+          onChange={(e) => set((p) => ({ ...p, style: { ...p.style, noPunctuation: e.target.checked || undefined } }))} data-testid="no-punct" /> Без знаков препинания</label>
+      </div>
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <label className="block"><span className="label">Этот титр{card ? "" : " (поставьте метку на титр)"}</span>
+          <select className="input !w-auto" value={card?.look ?? ""} disabled={!ed.canWrite || !card} data-testid="card-look"
+            onChange={(e) => card && set((p) => setCardLook(p, card.id, e.target.value || undefined) as ReturnType<typeof toProject>)}>
+            <option value="">Как по умолчанию</option>
+            {Object.values(proj.style.looks).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select></label>
+      </div>
+    </section>
   );
 }

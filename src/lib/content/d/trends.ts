@@ -27,6 +27,10 @@ export const TREND_GEOS: Record<string, { label: string; wiki: string; hl: strin
   LV: { label: "Латвия", wiki: "lv", hl: "lv-lv" }, LT: { label: "Литва", wiki: "lt", hl: "lt-lt" }, EE: { label: "Эстония", wiki: "et", hl: "ee-et" },
   FI: { label: "Финляндия", wiki: "fi", hl: "fi-fi" }, PL: { label: "Польша", wiki: "pl", hl: "pl-pl" }, DE: { label: "Германия", wiki: "de", hl: "de-de" },
   GB: { label: "Великобритания", wiki: "en", hl: "uk-en" }, US: { label: "США", wiki: "en", hl: "us-en" },
+  // markets added from Social Assist (nov 2026): search suggestions and Wikipedia follow the brand's country
+  SE: { label: "Швеция", wiki: "sv", hl: "se-sv" }, FR: { label: "Франция", wiki: "fr", hl: "fr-fr" }, ES: { label: "Испания", wiki: "es", hl: "es-es" },
+  IT: { label: "Италия", wiki: "it", hl: "it-it" }, NL: { label: "Нидерланды", wiki: "nl", hl: "nl-nl" }, IE: { label: "Ирландия", wiki: "en", hl: "ie-en" },
+  CA: { label: "Канада", wiki: "en", hl: "ca-en" }, AU: { label: "Австралия", wiki: "en", hl: "au-en" }, AE: { label: "ОАЭ", wiki: "en", hl: "wt-wt" }, KZ: { label: "Казахстан", wiki: "ru", hl: "wt-wt" },
 };
 export const isGeo = (v: unknown): v is string => typeof v === "string" && v in TREND_GEOS;
 
@@ -95,19 +99,41 @@ const googleMsg = (e: unknown) => (e instanceof SafeFetchError ? e.code : e inst
 
 let suggestBudget = { day: "", used: 0 };
 const SUGGEST_PER_DAY = 200;
-/** What people type for the brand's niche words (public autocomplete, no key). A daily cap keeps our address out of bans. */
-export async function fetchSuggestions(words: string[], geo: string, fetcher: Fetcher): Promise<{ word: string; items: string[] }[]> {
+const SUGGEST_TTL = 6 * 3_600_000;
+const suggestCache = new Map<string, { at: number; items: string[] }>();
+const suggestInflight = new Map<string, Promise<string[]>>();
+/** Test hook: forget the remembered suggestions and the daily count. */
+export function resetSuggestCache() { suggestCache.clear(); suggestInflight.clear(); suggestBudget = { day: "", used: 0 }; }
+
+async function suggestFor(word: string, geo: string, fetcher: Fetcher): Promise<string[]> {
+  const key = `${geo}:${word.toLowerCase()}`, hit = suggestCache.get(key);
+  if (hit && Date.now() - hit.at < SUGGEST_TTL) return hit.items; // empty answers are remembered too: random words cannot force repeated calls
+  const pending = suggestInflight.get(key);
+  if (pending) return pending;
   const day = new Date().toISOString().slice(0, 10);
   if (suggestBudget.day !== day) suggestBudget = { day, used: 0 };
-  const out: { word: string; items: string[] }[] = [];
-  for (const word of [...new Set(words.map((w) => w.trim()).filter((w) => w.length >= 2 && w.length <= 40))].slice(0, 8)) {
-    if (suggestBudget.used >= SUGGEST_PER_DAY) break;
-    suggestBudget.used++;
+  if (suggestBudget.used >= SUGGEST_PER_DAY) return [];
+  suggestBudget.used++;
+  const request = (async () => {
+    let items: string[] = [];
     try {
       const r = await get(fetcher, `https://duckduckgo.com/ac/?type=list&kl=${(TREND_GEOS[geo] ?? TREND_GEOS.LV).hl}&q=${encodeURIComponent(word)}`, /json|javascript|text\/plain/i, 200_000);
-      const items = parseSuggestions(JSON.parse(r.text()), word);
-      if (items.length) out.push({ word, items });
+      items = parseSuggestions(JSON.parse(r.text()), word);
     } catch { /* a failing word is skipped */ }
+    suggestCache.set(key, { at: Date.now(), items });
+    if (suggestCache.size > 1000) suggestCache.delete(suggestCache.keys().next().value as string);
+    return items;
+  })().finally(() => suggestInflight.delete(key));
+  suggestInflight.set(key, request);
+  return request;
+}
+
+/** What people type for the brand's niche words (public autocomplete, no key). A daily cap and a 6 hour memory keep our address out of bans. */
+export async function fetchSuggestions(words: string[], geo: string, fetcher: Fetcher): Promise<{ word: string; items: string[] }[]> {
+  const out: { word: string; items: string[] }[] = [];
+  for (const word of [...new Set(words.map((w) => w.trim()).filter((w) => w.length >= 2 && w.length <= 40))].slice(0, 8)) {
+    const items = await suggestFor(word, geo, fetcher);
+    if (items.length) out.push({ word, items });
   }
   return out;
 }

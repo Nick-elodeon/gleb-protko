@@ -4,12 +4,16 @@
  */
 import { callModel, type GatewayCall } from "./gateway";
 
-export type JsonCall = Omit<GatewayCall, "tools" | "toolChoice" | "thinking" | "outputConfig"> & { schema: Record<string, unknown> };
+export type JsonCall = Omit<GatewayCall, "tools" | "toolChoice" | "thinking" | "outputConfig"> & {
+  schema: Record<string, unknown>;
+  /** "low": a short, cheap answer without thinking (suggestions); the default is adaptive thinking with high effort (montage). */
+  effort?: "low";
+};
 export type JsonAnswer = { text: string; stopReason: string | null; costCents: number; aiRunId: string; model: string };
 
 export async function askJson(c: JsonCall): Promise<JsonAnswer> {
-  const { schema, ...call } = c;
-  const r = await callModel({ ...call, thinking: { type: "adaptive" }, outputConfig: { effort: "high", format: { type: "json_schema", schema } } });
+  const { schema, effort, ...call } = c;
+  const r = await callModel({ ...call, ...(effort === "low" ? {} : { thinking: { type: "adaptive" as const } }), outputConfig: { effort: effort ?? "high", format: { type: "json_schema", schema } } });
   const text = r.message.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("");
   return { text, stopReason: r.message.stop_reason ?? null, costCents: r.costCents, aiRunId: r.aiRunId, model: r.model };
 }

@@ -60,7 +60,7 @@ export const VideoStyleSchema = z.object({
     sizePct: z.number().min(3).max(12), weight: z.number().int().min(400).max(900), upper: z.boolean(),
     color: hex, accent: hex, box: z.object({ color: hex, opacity: z.number().min(0).max(1), radiusPct: z.number().min(0).max(10), padPct: z.number().min(0).max(10) }).nullable(),
     stroke: z.boolean(), shadow: z.boolean(), y: z.number().min(0.4).max(0.9), maxLines: z.number().int().min(1).max(4), maxWords: z.number().int().min(1).max(10), maxChars: z.number().int().min(8).max(60),
-    wordMode: z.enum(["static", "karaoke", "reveal-pop", "reveal-fade", "reveal-slide"]),
+    wordMode: z.enum(["static", "karaoke", "reveal-pop", "reveal-fade", "reveal-slide", "single"]),
   }),
   plaque: z.object({ dark: hex, light: hex, text: hex, accent: hex }),
   intro: z.object({ hook: z.boolean(), hold: z.number().min(0).max(6), style: z.string().max(300) }),

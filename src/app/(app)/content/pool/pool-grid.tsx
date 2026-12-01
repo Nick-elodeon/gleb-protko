@@ -3,6 +3,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PoolCard } from "@/lib/pool/query";
 import { t } from "@/i18n";
+import { DateSections } from "@/components/ui/date-sections";
+import { fmtDate } from "@/lib/ui/fmt-date";
 
 const KIND = { photo: "Фото", video: "Видео", voice: "Голос", text: "Заметка" } as const;
 const BIZ: Record<string, string> = { homestory: "HomeStory", polar: "Polar" };
@@ -45,9 +47,8 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
   return (
     <div>
       {err && <div role="alert" className="mb-3 rounded-lg bg-bad/10 p-3 text-sm text-bad-text">{err}</div>}
-      <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-        {items.map((c) => (
-          <li key={c.id}>
+      <DateSections items={items} at={(c) => c.at} keyOf={(c) => c.id} gridClass="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5"
+        render={(c) => (
             <button onClick={() => setOpen(c)} className="block w-full overflow-hidden rounded-xl bg-white text-left ring-1 ring-line">
               <div className="aspect-square bg-surface-sunken">
                 {c.thumb ? <img src={c.thumb} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center p-2 text-center text-xs text-muted">{c.kind === "text" ? (c.title ?? c.body ?? "").slice(0, 80) : KIND[c.kind as keyof typeof KIND]}</div>}
@@ -57,9 +58,7 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
                 {c.note && <div className="line-clamp-2 text-xs">{c.note}</div>}
               </div>
             </button>
-          </li>
-        ))}
-      </ul>
+        )} />
       {cursor && <button disabled={busy} onClick={more} className="btn-secondary mt-4 w-full">{busy ? "Загружаю…" : "Ещё"}</button>}
 
       {open && (
@@ -68,6 +67,7 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
           {open.kind === "video" && open.assetId
             ? <video key={open.id} src={`/api/pool/${open.id}/original`} poster={open.thumb ? `/api/pool/${open.id}/thumb` : undefined} controls playsInline preload="metadata" className="mb-3 max-h-[60vh] w-full rounded-lg bg-ink" aria-label="Видео" />
             : open.thumb && <img src={`/api/pool/${open.id}/preview`} alt="" className="mb-3 max-h-64 w-full rounded-lg object-contain" />}
+          <p className="mb-2 text-xs text-muted">{open.capturedAt ? `Снято ${fmtDate(open.capturedAt)} · ` : ""}Добавлено {fmtDate(open.createdAt)}</p>
           {(open.note || open.body) && <p className="mb-2 whitespace-pre-wrap text-sm">{open.note ?? open.body}</p>}
           {canWrite && (
             <div className="space-y-3">

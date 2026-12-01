@@ -26,11 +26,15 @@ export type PoolFilters = {
   to?: string | null;
   orientation?: string | null;
   season?: string | null;
+  /** Which date the list is sorted and grouped by: when it was shot (default; the add date when unknown) or when it was added. */
+  sort?: "captured" | "added" | null;
 };
 
 export type PoolCard = {
   id: string; kind: string; business: Business | null; state: string; holdReason: string | null; peopleState: PeopleState; rights: MaterialRights;
   authorLabel: string | null; title: string | null; note: string | null; body: string | null; capturedAt: string | null; usesCount: number; ingestState: string;
+  /** When added; `at` is the date the list is sorted by (shot or added, see `PoolFilters.sort`). */
+  createdAt: string; at: string;
   minorsPossible: boolean; sensitive: boolean; aiAllowed: boolean; orientation: string | null; tags: string[];
   thumb: string | null;
   assetId: string | null;
@@ -50,6 +54,10 @@ export function decodeCursor(c: string | null | undefined): { at: Date; id: stri
 }
 
 const M = schema.materialItems;
+
+/** The date a list is sorted, grouped and filtered by. */
+export const dateOf = (f: Pick<PoolFilters, "sort">): SQL<Date> =>
+  f.sort === "added" ? sql<Date>`${M.createdAt}` : sql<Date>`coalesce(${M.capturedAt}, ${M.createdAt})`;
 
 function where(session: Session, f: PoolFilters): SQL {
   const mine = (f.biz?.length ? f.biz : session.businesses).filter((b) => session.businesses.includes(b));
@@ -80,8 +88,9 @@ function where(session: Session, f: PoolFilters): SQL {
     const like = `%${f.q.trim().replace(/[%_\\]/g, "\\$&")}%`;
     parts.push(or(ilike(M.note, like), ilike(M.body, like), ilike(M.title, like), ilike(M.description, like)));
   }
-  if (f.from) parts.push(sql`${M.capturedAt} >= ${f.from}::timestamptz`);
-  if (f.to) parts.push(sql`${M.capturedAt} < (${f.to}::date + 1)`);
+  const d = dateOf(f);
+  if (f.from) parts.push(sql`${d} >= (${f.from}::date::timestamp at time zone 'Europe/Riga')`);
+  if (f.to) parts.push(sql`${d} < ((${f.to}::date + 1)::timestamp at time zone 'Europe/Riga')`);
   if (f.collectionId) parts.push(sql`${M.id} in (select material_id from material_collection_items where collection_id = ${f.collectionId})`);
   return and(...parts.filter(Boolean) as SQL[]) as SQL;
 }
@@ -90,13 +99,14 @@ export async function listMaterials(session: Session, f: PoolFilters, o: { curso
   if (!can(session, "pool.read", { type: "material", business: null })) return { items: [], nextCursor: null };
   const limit = Math.min(Math.max(o.limit ?? 48, 1), 100);
   const cur = decodeCursor(o.cursor);
-  const keyset = cur ? or(lt(M.capturedAt, cur.at), and(eq(M.capturedAt, cur.at), lt(M.id, cur.id))) : undefined;
+  const d = dateOf(f);
+  const keyset = cur ? sql`(${d}, ${M.id}) < (${cur.at.toISOString()}::timestamptz, ${cur.id}::uuid)` : undefined;
   // A viewer never gets materials with people (13): they only see `people_state = none`.
   // M1 review: nor possible minors, nor notes with special data (health), nor text/voice bodies.
   const viewerOnly = !can(session, "pool.read", { type: "material", business: null, dataClass: "C2" })
     ? and(eq(M.peopleState, "none"), eq(M.minorsPossible, false), eq(M.sensitive, false), inArray(M.kind, ["photo", "video"])) : undefined;
-  const rows = await db().select().from(M).where(and(where(session, f), keyset, viewerOnly))
-    .orderBy(desc(M.capturedAt), desc(M.id)).limit(limit + 1);
+  const rows = (await db().select({ m: M, at: sql<string>`${d}` }).from(M).where(and(where(session, f), keyset, viewerOnly))
+    .orderBy(desc(d), desc(M.id)).limit(limit + 1)).map((r) => ({ ...r.m, sortAt: new Date(r.at) }));
   const page = rows.slice(0, limit);
   const ids = page.map((r) => r.id);
   const organic = new Map((await checkMaterials(ids, "organic")).map((c) => [c.id, c.outcome]));
@@ -106,7 +116,7 @@ export async function listMaterials(session: Session, f: PoolFilters, o: { curso
     const pending = m.state === "hold" || m.rights === "unknown" || (m.rights === "third_party" && !m.rightsConfirmedAt) || m.peopleState === "unknown";
     return {
       id: m.id, kind: m.kind, business: m.business, state: m.state, holdReason: m.holdReason, peopleState: m.peopleState, rights: m.rights,
-      authorLabel: m.authorLabel, title: m.title, note: m.note, body: m.body, capturedAt: m.capturedAt?.toISOString() ?? null, usesCount: m.usesCount,
+      authorLabel: m.authorLabel, title: m.title, note: m.note, body: m.body, capturedAt: m.capturedAt?.toISOString() ?? null, createdAt: m.createdAt.toISOString(), at: m.sortAt.toISOString(), usesCount: m.usesCount,
       ingestState: m.ingestState, minorsPossible: m.minorsPossible, sensitive: m.sensitive, aiAllowed: m.aiAllowed, orientation: m.orientation,
       tags: [...(m.tagsManual ?? []), ...(m.tagsAi ?? [])],
       assetId: m.assetId ?? null,
@@ -116,7 +126,7 @@ export async function listMaterials(session: Session, f: PoolFilters, o: { curso
     };
   });
   const last = page[page.length - 1];
-  return { items, nextCursor: rows.length > limit && last ? encodeCursor(last.capturedAt, last.id) : null };
+  return { items, nextCursor: rows.length > limit && last ? encodeCursor(last.sortAt, last.id) : null };
 }
 
 /** Counts of the tabs of the pool page (for the same scope). */
@@ -129,3 +139,13 @@ export async function poolCounts(session: Session, biz?: readonly Business[]) {
 }
 
 export { consentsFor };
+
+/** Months that have materials under these filters (no date filter), newest first: for the month jump bar. */
+export async function poolMonths(session: Session, f: PoolFilters): Promise<{ month: string; n: number }[]> {
+  if (!can(session, "pool.read", { type: "material", business: null })) return [];
+  const d = dateOf(f);
+  const m = sql<string>`to_char(${d} at time zone 'Europe/Riga', 'YYYY-MM')`;
+  const rows = await db().select({ month: m, n: sql<number>`count(*)::int` }).from(M)
+    .where(where(session, { ...f, from: null, to: null })).groupBy(m).orderBy(desc(m));
+  return rows.map((r) => ({ month: String(r.month), n: Number(r.n) }));
+}

@@ -58,9 +58,9 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     // A video gets its poster from the worker; until then the tile shows only the «▶ видео» badge (no original in the grid).
     ...pool.map(({ a, m }) => {
       const noPoster = a.kind !== "image" && a.kind !== "video" && !a.thumbKey; // a video poster is made on the first request
-      return { ...a, thumb: noPoster ? null : `/api/pool/${m.id}/thumb`, src: noPoster ? "" : `/api/pool/${m.id}/preview` };
+      return { ...a, createdAt: m.createdAt, capturedAt: m.capturedAt, thumb: noPoster ? null : `/api/pool/${m.id}/thumb`, src: noPoster ? "" : `/api/pool/${m.id}/preview` };
     }),
-    ...legacy.map((a) => ({ ...a, thumb: null as string | null, src: `/api/files/${a.storageKey}` })),
+    ...legacy.map((a) => ({ ...a, capturedAt: null as Date | null, thumb: null as string | null, src: `/api/files/${a.storageKey}` })),
   ].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime()).slice(0, 60 + extra.length);
   // «Сделать пост» from a material card: that file preselected, its note as the brief, its brand.
   const fromPool = sp.asset ? pool.find(({ a }) => a.id === sp.asset) ?? null : null;
@@ -122,7 +122,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         initialSelected={prop ? prop.assetIds : fromPool ? [fromPool.a.id] : []}
         initialBrief={prop ? prop.note : fromPool?.m.note ?? ""}
         proposal={prop ? { id: prop.id, postId: prop.postId, count: prop.assetIds.length } : null}
-        assets={assets.map((a) => ({ id: a.id, kind: a.kind as MediaKind, key: a.storageKey, thumb: a.thumb, src: a.src, description: a.description, transcript: a.transcript, durationSec: a.durationSec, source: a.source, createdAt: a.createdAt.toISOString() }))}
+        assets={assets.map((a) => ({ id: a.id, kind: a.kind as MediaKind, key: a.storageKey, thumb: a.thumb, src: a.src, description: a.description, transcript: a.transcript, durationSec: a.durationSec, source: a.source, createdAt: a.createdAt.toISOString(), capturedAt: a.capturedAt?.toISOString() ?? null }))}
         ideas={ideas.map((i) => ({ id: i.id, title: i.title, format: i.format, hook: i.hook, cta: i.cta, pillar: i.pillar, business: i.business }))}
         initialIdea={idea ? { id: idea.id, title: idea.title, format: idea.format, hook: idea.hook, cta: idea.cta, pillar: idea.pillar } : null}
       />

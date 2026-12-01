@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { Icon } from "@/components/ui";
 import { SelectionBar } from "@/components/ui/selection-bar";
+import { DateSections } from "@/components/ui/date-sections";
 import { FORMAT_LABEL } from "@/lib/content/d/pure";
 
 type Item = { id: string; business: string; format: keyof typeof FORMAT_LABEL; status: string; brief: string; caption: string; at: string; tagIds: string[]; favorite: boolean; thumb: string | null; assetCount: number; ideaTitle: string | null; insights: { views: number; reach: number; saves: number; shares: number } | null };
@@ -102,9 +103,11 @@ export function LibraryView({ businesses, canWrite, scope = "all" }: { businesse
         : !data.items.length ? <EmptyState type={q || status || format || fav || tag ? "filtered" : "first"} title={q || status || format || fav || tag ? undefined : "Библиотека пуста"} text={q || status || format || fav || tag ? undefined : "Здесь появятся все посты клуба: черновики, готовые и опубликованные."} action={<Link href="/content/studio" className="btn-primary px-3">Новый пост</Link>} />
         : (
           <>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
-              {data.items.map((it) => (
-                <div key={it.id} className={clsx("card overflow-hidden", sel.has(it.id) && "border-primary ring-2 ring-primary/20")}>
+            <DateSections items={[...data.items].sort((x, y) => y.at.localeCompare(x.at))} at={(it) => it.at} keyOf={(it) => it.id} gridClass="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4"
+              dayPicked={canWrite ? (xs) => { const n = xs.filter((x) => sel.has(x.id)).length; return n === 0 ? "none" : n === xs.length ? "all" : "some"; } : undefined}
+              onPickDay={canWrite ? (xs, on) => setSel((cur) => { const n = new Set(cur); xs.forEach((x) => (on ? n.add(x.id) : n.delete(x.id))); return n; }) : undefined}
+              render={(it) => (
+                <div className={clsx("card overflow-hidden", sel.has(it.id) && "border-primary ring-2 ring-primary/20")}>
                   <div className="relative aspect-square bg-stone-2">
                     <Thumb src={it.thumb ? `/api/files/${it.thumb}` : null} format={it.format} />
                     {canWrite && <input type="checkbox" className="absolute left-2 top-2 h-5 w-5" checked={sel.has(it.id)} onChange={() => toggle(it.id)} aria-label={`Выбрать: ${titleOf(it)}`} />}
@@ -118,8 +121,7 @@ export function LibraryView({ businesses, canWrite, scope = "all" }: { businesse
                     {it.insights && <span className="block text-xs text-muted">Охват {it.insights.reach} · сохранений {it.insights.saves}</span>}
                   </Link>
                 </div>
-              ))}
-            </div>
+              )} />
             <p className="text-xs text-muted">Показано {data.items.length} из {data.total}</p>
           </>
         )}

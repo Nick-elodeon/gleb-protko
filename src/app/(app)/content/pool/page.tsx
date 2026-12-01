@@ -3,7 +3,8 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { marketingScope } from "@/lib/marketing/scope";
-import { listMaterials, poolCounts, type PoolFilters } from "@/lib/pool/query";
+import { listMaterials, poolCounts, poolMonths, type PoolFilters } from "@/lib/pool/query";
+import { monthLabel, monthRange } from "@/lib/ui/date-groups";
 import { botApiStatus } from "@/lib/pool/botapi-health";
 import { PageHeader } from "@/components/ui";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -13,7 +14,7 @@ import { PoolUploadPanel } from "./upload-panel";
 
 export const dynamic = "force-dynamic";
 
-type SP = { biz?: string; tab?: string; kind?: string; people?: string; rights?: string; q?: string; business?: string; unused?: string; collection?: string };
+type SP = { sort?: string; month?: string; biz?: string; tab?: string; kind?: string; people?: string; rights?: string; q?: string; business?: string; unused?: string; collection?: string };
 const TABS = [["inbox", "Все"], ["archive", "Архив"], ["bot", "Бот"]] as const;
 
 export default async function PoolPage({ searchParams }: { searchParams: Promise<SP> }) {
@@ -31,13 +32,25 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
     rights: (["own", "third_party", "unknown"] as const).find((k) => k === sp.rights) ?? null,
     business: (["polar", "homestory", "common"] as const).find((k) => k === sp.business) ?? null,
     q: sp.q ?? null, unused: sp.unused === "1", collectionId: sp.collection ?? null,
+    sort: sp.sort === "added" ? "added" : "captured",
   };
+  const mr = sp.month ? monthRange(sp.month) : null;
+  if (mr) { f.from = mr.from; f.to = mr.to; }
   const counts = await poolCounts(s, ms.biz);
   const href = (t: string) => `/content/pool?tab=${t}`;
   const canWrite = can(s, "pool.write", { type: "material", business: null });
   const canConsent = can(s, "pool.consent");
   const bot = tab === "bot" ? await botApiStatus() : null;
   const page = tab === "bot" ? null : await listMaterials(s, f);
+  const months = tab === "bot" ? [] : await poolMonths(s, f);
+  // links keep the other filters and change one
+  const withParam = (k: string, v: string | null) => {
+    const q = new URLSearchParams(Object.entries(sp).filter(([kk, vv]) => vv && kk !== k) as [string, string][]);
+    if (v) q.set(k, v);
+    const str = q.toString();
+    return `/content/pool${str ? `?${str}` : ""}`;
+  };
+  const chip = (on: boolean) => `whitespace-nowrap rounded-full px-3 py-1 text-sm ${on ? "bg-ink text-white" : "bg-white text-ink-2 ring-1 ring-line hover:bg-stone-2"}`;
   const botName = env().TELEGRAM_BOT_USERNAME;
   return (
     <div className="page-wide">
@@ -50,6 +63,23 @@ export default async function PoolPage({ searchParams }: { searchParams: Promise
           </Link>
         ))}
       </nav>
+      {tab !== "bot" && (months.length > 0 || mr) && (
+        <div className="mb-4 space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5 text-sm" role="group" aria-label="По какой дате">
+            <span className="mr-1 text-muted">По дате</span>
+            <Link href={withParam("sort", null)} className={chip(f.sort !== "added")} aria-current={f.sort !== "added" ? "true" : undefined}>съёмки</Link>
+            <Link href={withParam("sort", "added")} className={chip(f.sort === "added")} aria-current={f.sort === "added" ? "true" : undefined}>добавления</Link>
+          </div>
+          <nav className="flex gap-1.5 overflow-x-auto pb-1" aria-label="Месяцы">
+            <Link href={withParam("month", null)} className={chip(!mr)}>Все месяцы</Link>
+            {months.map((m) => (
+              <Link key={m.month} href={withParam("month", m.month)} className={chip(sp.month === m.month)} aria-current={sp.month === m.month ? "true" : undefined}>
+                {monthLabel(m.month)} <span className="opacity-60">{m.n}</span>
+              </Link>
+            ))}
+          </nav>
+        </div>
+      )}
       {canWrite && ms.biz.length > 0 && <PoolUploadPanel businesses={ms.biz} initial={ms.biz[0] ?? null} />}
       {bot ? (
         <div className="card space-y-2 p-4 text-sm">

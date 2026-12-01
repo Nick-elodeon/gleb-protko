@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { Icon } from "@/components/ui";
 import { NotConnected } from "@/components/ui/not-connected";
 import { SelectionBar } from "@/components/ui/selection-bar";
+import { DateSections } from "@/components/ui/date-sections";
 import { fmtDateTime } from "@/components/ui/datetime";
 import { api, errorMessage } from "@/lib/api-client";
 import { PoolUploader, type Uploaded } from "@/components/marketing/pool-uploader";
@@ -14,7 +15,7 @@ import Link from "next/link";
 import { t } from "@/i18n";
 
 /** `thumb` — small private preview of a pool material (/api/pool/…/thumb); `src` — full view (pool preview or public file). */
-type A = { id: string; kind: "image" | "video" | "audio"; key: string; thumb?: string | null; src?: string; description: string | null; transcript: string | null; durationSec: number | null; source: string; createdAt: string };
+type A = { id: string; kind: "image" | "video" | "audio"; key: string; thumb?: string | null; src?: string; description: string | null; transcript: string | null; durationSec: number | null; source: string; createdAt: string; capturedAt?: string | null };
 type Idea = { id: string; title: string; format: "story" | "post" | "carousel" | "reel"; hook: string; cta: string; pillar: string; business?: "polar" | "homestory" | null };
 type Lang = "lv" | "ru" | "en";
 
@@ -76,6 +77,10 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
 
   const ideasHere = ideas.filter((i) => !i.business || i.business === business);
   const pickable = useMemo(() => assets.filter((a) => a.kind !== "audio"), [assets]);
+  // grouped by day: when it was added (default, what was just sent) or when it was shot
+  const [dateBy, setDateBy] = useState<"added" | "captured">("added");
+  const dateOfA = useCallback((a: A) => (dateBy === "captured" ? a.capturedAt ?? a.createdAt : a.createdAt), [dateBy]);
+  const byDate = useMemo(() => [...pickable].sort((x, y) => dateOfA(y).localeCompare(dateOfA(x))), [pickable, dateOfA]);
   const clearSel = useCallback(() => setSelected([]), []);
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
@@ -101,14 +106,24 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
             <p>{t("content.studio.albomStanetOdnoySeriey")}</p>
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-5">
-            {assets.filter((a) => a.kind !== "audio").map((a) => {
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-1.5 text-sm" role="group" aria-label="По какой дате">
+              <span className="mr-1 text-muted">По дате</span>
+              {(["added", "captured"] as const).map((k) => (
+                <button key={k} type="button" onClick={() => setDateBy(k)} aria-pressed={dateBy === k}
+                  className={clsx("rounded-full px-3 py-1", dateBy === k ? "bg-ink text-white" : "bg-white text-ink-2 ring-1 ring-line hover:bg-stone-2")}>{k === "added" ? "добавления" : "съёмки"}</button>
+              ))}
+            </div>
+            <DateSections items={byDate} at={(a) => dateOfA(a)} keyOf={(a) => a.id} gridClass="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-5"
+              dayPicked={(xs) => { const n = xs.filter((x) => selected.includes(x.id)).length; return n === 0 ? "none" : n === xs.length ? "all" : "some"; }}
+              onPickDay={(xs, on) => setSelected((cur) => on ? [...cur, ...xs.map((x) => x.id).filter((id) => !cur.includes(id))] : cur.filter((id) => !xs.some((x) => x.id === id)))}
+              render={(a) => {
               const idx = selected.indexOf(a.id);
               const local = (a as A & { local?: string }).local;
               const src = local ?? a.thumb ?? a.src ?? (a.key ? `/api/files/${a.key}` : "");
               const still = Boolean(!local && a.thumb); // a pool preview is a JPEG even for a video
               return (
-                <button key={a.id} type="button" onClick={() => toggle(a.id)} title={a.description ?? ""}
+                <button type="button" onClick={() => toggle(a.id)} title={a.description ?? ""}
                   className={clsx("group relative aspect-[4/5] overflow-hidden rounded-lg bg-stone-2 ring-offset-2 transition", idx >= 0 ? "ring-2 ring-primary" : "hover:opacity-90")}>
                   {(a.kind === "image" || (a.kind === "video" && still)) && src && <img src={src} alt={a.description ?? ""} loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" />}
                   {a.kind === "video" && !still && src && <video src={src.includes("#") ? src : `${src}#t=0.5`} muted playsInline preload="metadata" className="h-full w-full object-cover" />}
@@ -117,7 +132,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
                   {idx >= 0 && <span className="absolute left-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">{idx + 1}</span>}
                 </button>
               );
-            })}
+              }} />
           </div>
         )}
       </div>

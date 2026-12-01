@@ -36,5 +36,12 @@ export type Ed = {
   outDur: number;
   map: TimeMap | null;
   /** Claude montage on: the export draws its animation layer frame by frame (from the sandbox). */
+  /** The plaque of the Claude montage picked on the preview or in the list (its name), or null. */
+  selAnim: string | null;
+  setSelAnim: (name: string | null) => void;
+  /** Where the preview shows plaques (the Claude layer is on): hand edits of fonts and positions make sense. */
+  plaquesShown: boolean;
+  /** The caption band as fractions of the frame height; a dragged plaque never enters it. */
+  captionBand: { y0: number; y1: number } | null;
   claudeLayer?: () => Promise<{ frame: (sourceSec: number) => Promise<ImageBitmap | null>; done: () => void } | null>;
 };

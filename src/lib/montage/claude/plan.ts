@@ -212,12 +212,15 @@ export function projectFromClaude(base: MontageProject, plan: ClaudeMontagePlan)
   };
 }
 
-/** Claude's plan as the owner left it on the timeline: timing and edited props; animations removed there are dropped. */
-export function planWithTiming(plan: ClaudeMontagePlan, timing: MontageAnim[] | undefined): ClaudeMontagePlan {
+/**
+ * Claude's plan as the owner left it on the timeline: timing and edited props; animations removed there are dropped.
+ * Given the frame size, plaques moved by hand carry their move into the plan (so a revision starts from where the plaque really is).
+ */
+export function planWithTiming(plan: ClaudeMontagePlan, timing: MontageAnim[] | undefined, frame?: { width: number; height: number } | null): ClaudeMontagePlan {
   if (!timing) return plan;
   const by = new Map(timing.map(t => [t.name, t]));
   return { ...plan, animations: plan.animations.filter(a => by.has(a.name)).map(a => {
-    const t = by.get(a.name)!;
-    return { ...a, startSec: t.start, endSec: t.end, props: t.props ?? a.props };
+    const t = by.get(a.name)!, off = frame && t.offset && !a.fullscreen ? t.offset : null;
+    return { ...a, startSec: t.start, endSec: t.end, props: t.props ?? a.props, ...(off ? { left: Math.round(a.left + off.x * frame!.width), top: Math.round(a.top + off.y * frame!.height) } : {}) };
   }) };
 }

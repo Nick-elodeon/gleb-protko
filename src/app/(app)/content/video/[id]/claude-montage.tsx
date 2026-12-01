@@ -10,6 +10,8 @@ import { MONTAGE_PRESETS } from "@/lib/montage/presets";
 import { api, errorMessage } from "@/lib/api-client";
 import { animLabel, planWithTiming, type ClaudeMontagePlan, type ClaudeWord, type VideoInfo } from "@/lib/montage/claude/plan";
 import type { MontageAnim, Word } from "@/lib/montage/types";
+import { bundledFaceData, isBundledFamily } from "@/lib/video-editor/client/fonts";
+import { primaryFamily } from "@/lib/content/editor/fonts-catalog";
 
 type Issue = { name: string; problems: string[] };
 type Box = { x: number; y: number; w: number; h: number };
@@ -105,6 +107,9 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const [note, setNote] = useState("");
   const measureWaiters = useRef(new Map<number, (r: Measured) => void>());
   const frameWaiters = useRef(new Map<number, (b: ImageBitmap | null) => void>());
+  const hitWaiters = useRef(new Map<number, (name: string | null) => void>());
+  const faceWaiters = useRef(new Map<number, () => void>());
+  const sentFaces = useRef(new Map<string, Promise<void>>());
   const familyWaiter = useRef<((list: string[]) => void) | null>(null);
   const loadWaiter = useRef<((errors: { name: string; error: string }[]) => void) | null>(null);
   const loadedPlan = useRef<Plan | null>(null);
@@ -130,6 +135,8 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       else if (m.type === "loaded") { loadWaiter.current?.(m.errors ?? []); loadWaiter.current = null; }
       else if (m.type === "measured" && typeof m.id === "number") { measureWaiters.current.get(m.id)?.({ issues: m.issues ?? [], boxes: m.boxes ?? {} }); measureWaiters.current.delete(m.id); }
       else if (m.type === "frame" && typeof m.id === "number") { frameWaiters.current.get(m.id)?.(m.bitmap ?? null); frameWaiters.current.delete(m.id); }
+      else if (m.type === "hit" && typeof m.id === "number") { hitWaiters.current.get(m.id)?.(m.name ?? null); hitWaiters.current.delete(m.id); }
+      else if (m.type === "faces-ready" && typeof m.id === "number") { faceWaiters.current.get(m.id)?.(); faceWaiters.current.delete(m.id); }
       else if (m.type === "families") { familyWaiter.current?.(m.list ?? []); familyWaiter.current = null; }
       else if (m.type === "runtime-error" && m.name) setRuntimeErrors((e) => ({ ...e, [m.name!]: m.error ?? "" }));
     };
@@ -150,11 +157,33 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   // a saved plan (reload, another version): load it into the sandbox as soon as it is ready
   useEffect(() => { if (ready && plan && loadedPlan.current !== plan) void load(plan); if (ready && !plan && loadedPlan.current) { loadedPlan.current = null; post({ type: "enabled", on: false }); } }, [ready, plan, load, post]);
   useEffect(() => { if (ready && plan) post({ type: "time", t: sourceTime }); }, [ready, plan, sourceTime, post]);
-  useEffect(() => { if (ready && plan) post({ type: "retime", timing: (timing ?? []).map((a) => ({ name: a.name, start: a.start, end: a.end, props: a.props })) }); }, [ready, plan, timing, post]);
+  useEffect(() => { if (ready && plan) post({ type: "retime", timing: (timing ?? []).map((a) => ({ name: a.name, start: a.start, end: a.end, props: a.props, font: a.font, offset: a.offset })) }); }, [ready, plan, timing, post]);
   useEffect(() => { post({ type: "enabled", on: show && Boolean(plan) }); }, [show, plan, post]);
+
+  /** The files of bundled brand fonts for the sandbox (it has no network): sent once per family, resolves when the sandbox has them registered. */
+  const sendFaces = useCallback(async (families: string[]) => {
+    const wanted = [...new Set(families.filter(isBundledFamily))];
+    const fresh = wanted.filter((f) => !sentFaces.current.has(f));
+    if (fresh.length) {
+      const batch = (async () => {
+        const data = (await Promise.all(fresh.map((f) => bundledFaceData(f)))).flat();
+        if (!data.length) { fresh.forEach((f) => sentFaces.current.delete(f)); return; }
+        await new Promise<void>((ok) => {
+          const id = Math.floor(Math.random() * 1e9); faceWaiters.current.set(id, ok);
+          post({ type: "faces", id, fontFaces: data.map((f) => ({ ...f, data: f.data.slice(0) })) });
+          setTimeout(() => { if (faceWaiters.current.delete(id)) ok(); }, 5000);
+        });
+      })();
+      fresh.forEach((f) => sentFaces.current.set(f, batch));
+    }
+    await Promise.all(wanted.map((f) => sentFaces.current.get(f)));
+  }, [post]);
+  // fonts the owner picked for plaques: their files go to the sandbox as soon as it is ready (the preview draws them like the export)
+  const pickedFonts = [...new Set((timing ?? []).map((a) => a.font).filter((f): f is string => Boolean(f)))].sort().join("|");
+  useEffect(() => { if (ready && plan && pickedFonts) void sendFaces(pickedFonts.split("|")); }, [ready, plan, pickedFonts, sendFaces]);
   useEffect(() => { if (!phase) return; const start = Date.now(); const id = setInterval(() => setElapsed(Math.round((Date.now() - start) / 1000)), 1000); return () => { clearInterval(id); setElapsed(0); }; }, [phase]);
 
-  const current = useMemo(() => (plan ? { ...planWithTiming(plan, timing), compileErrors: plan.compileErrors } : null), [plan, timing]);
+  const current = useMemo(() => (plan ? { ...planWithTiming(plan, timing, video), compileErrors: plan.compileErrors } : null), [plan, timing, video]);
 
   // text checks at settled moments; the visible footprint of every plaque over its whole life (for the caption guard)
   const measure = useCallback((p: Plan) => new Promise<Measured>((ok) => {
@@ -242,7 +271,10 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   /** For the MP4 export: the font files the plaques use, then the plaque layer frame by frame. */
   const prepareExport = useCallback(async () => {
     if (!ready || !plan) return null;
-    await new Promise<string[]>((ok) => { familyWaiter.current = ok; post({ type: "families" }); setTimeout(() => { if (familyWaiter.current === ok) { familyWaiter.current = null; ok([]); } }, 3000); });
+    const list = await new Promise<string[]>((ok) => { familyWaiter.current = ok; post({ type: "families" }); setTimeout(() => { if (familyWaiter.current === ok) { familyWaiter.current = null; ok([]); } }, 3000); });
+    // a frame snapshot cannot load fonts from the network: every bundled family the plaques use is embedded from its file
+    const used = [...list, ...(timing ?? []).map((a) => a.font), brand?.fonts?.heading, brand?.fonts?.body, primaryFamily(fontFamily)].map((f) => primaryFamily(f ?? undefined)).filter((f): f is string => Boolean(f));
+    await sendFaces(used);
     const frame = (sec: number) => new Promise<ImageBitmap | null>((ok) => {
       const id = Math.floor(Math.random() * 1e9); frameWaiters.current.set(id, ok);
       post({ type: "frame", id, t: sec });
@@ -250,7 +282,17 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     });
     const done = () => post({ type: "time", t: sourceTime });
     return { frame, done };
-  }, [ready, plan, post, sourceTime]);
+  }, [ready, plan, post, sourceTime, timing, brand, fontFamily, sendFaces]);
+
+  /** Which plaque is under a point of the preview (x, y in 0..1 of the frame); null when none is drawn there. */
+  const hit = useCallback((x: number, y: number) => new Promise<string | null>((ok) => {
+    if (!ready || !plan || !show) return ok(null);
+    const id = Math.floor(Math.random() * 1e9); hitWaiters.current.set(id, ok);
+    post({ type: "hit", id, x, y });
+    setTimeout(() => { if (hitWaiters.current.delete(id)) ok(null); }, 1000);
+  }), [ready, plan, show, post]);
+  /** A ring around the plaque picked in the editor (never part of the export). */
+  const select = useCallback((name: string | null) => post({ type: "select", name }), [post]);
 
   const reset = () => { setIssues([]); setNote(""); onApply(null); };
   const busy = Boolean(phase);
@@ -316,5 +358,5 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     </div>
   );
 
-  return { overlay, panel, active: Boolean(plan), prepareExport, ready, busy, busyText };
+  return { overlay, panel, active: Boolean(plan), prepareExport, hit, select, ready, busy, busyText, shown: show && Boolean(plan) };
 }

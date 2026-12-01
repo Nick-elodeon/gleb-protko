@@ -18,3 +18,13 @@ export function redo<T>(h: History<T>): History<T> {
   if (!h.future.length) return h;
   return { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) };
 }
+
+/** A change that is not an undo step yet (a drag in progress): the present moves, the past stays. */
+export function setLive<T>(h: History<T>, next: T): History<T> {
+  return Object.is(next, h.present) ? h : { ...h, present: next };
+}
+/** The end of a live change: one undo step back to `before`, if anything changed since. */
+export function commitSince<T>(h: History<T>, before: T, limit = HISTORY_LIMIT): History<T> {
+  if (Object.is(before, h.present)) return h;
+  return { past: [...h.past, before].slice(-limit), present: h.present, future: [] };
+}

@@ -2,14 +2,16 @@
 import { useState } from "react";
 import { api, errorMessage } from "@/lib/api-client";
 import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
-import { adoptPlan, addOverlay, patchOverlay, removeOverlay } from "@/lib/video-editor/engine";
+import { adoptPlan, patchOverlay, removeOverlay } from "@/lib/video-editor/engine";
+import { ADDABLE_KINDS, FONT_GROUPS, KIND_LABEL, clampMove, moveAnim, plaqueFontOptions, resetAnimOffset, setAnimFont, type AddableKind } from "@/lib/video-editor/plaques";
+import { FontPicker } from "@/components/ui/font-picker";
+import { InfoTip } from "@/components/ui/info-tip";
+import { addPlaqueAtPlayhead } from "./graphics-menu";
 import { FIELD_LABEL, TEMPLATES, TEMPLATE_IDS, applyTemplate, type FieldKey, type TemplateFields, type TemplateId } from "@/lib/video-editor/templates";
 import type { MontagePlan } from "@/lib/montage/plan-schema";
-import type { OverlayKind } from "@/lib/montage/types";
 import type { Ed } from "./ed";
 import { clock } from "./util";
 
-const KIND_LABEL: Record<OverlayKind, string> = { hook: "Заголовок", price: "Цена", stat: "Цифра", endcard: "Финальная карточка", scene: "Сцена", iconlabel: "Иконка с подписью", list: "Список" };
 type PlanReply = { mode: "ai"; plan: MontagePlan; runId: string; issues: string[] } | { mode: "manual"; text: string };
 
 export function PlaquesPanel({ ed }: { ed: Ed }) {
@@ -44,6 +46,7 @@ export function PlaquesPanel({ ed }: { ed: Ed }) {
           </ul>
         )}
       </section>
+      <AnimPlaques ed={ed} />
       <Zooms ed={ed} />
     </div>
   );
@@ -58,19 +61,64 @@ function NumberField({ label, value, max, disabled, onChange }: { label: string;
 }
 
 function AddPlaque({ ed }: { ed: Ed }) {
-  const [kind, setKind] = useState<OverlayKind>("iconlabel");
+  const [kind, setKind] = useState<AddableKind>("iconlabel");
   return (
     <div className="flex items-center gap-2">
       <label className="sr-only" htmlFor="addkind">Тип плашки</label>
-      <select id="addkind" className="input !w-auto" value={kind} onChange={(e) => setKind(e.target.value as OverlayKind)}>
-        {(Object.keys(KIND_LABEL) as OverlayKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+      <select id="addkind" className="input !w-auto" value={kind} onChange={(e) => setKind(e.target.value as AddableKind)}>
+        {ADDABLE_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
       </select>
-      <button type="button" className="btn-ghost min-h-[44px]" data-testid="add-plaque" onClick={() => {
-        const start = Math.min(ed.t, Math.max(0, ed.proj.duration - 1.5));
-        const hold = kind === "endcard" ? 3 : kind === "scene" || kind === "list" ? 4 : 2.4;
-        ed.setProj((p) => addOverlay(toProject(p), { kind, start, end: Math.min(p.duration, start + hold), x: kind === "hook" ? 0.08 : 0.5, y: kind === "hook" ? 0.1 : kind === "endcard" ? 0.7 : 0.4, text: kind === "hook" ? "ЗАГОЛОВОК\nВторая строка" : "Текст" }) as MontageDoc);
-      }}>+ Добавить</button>
+      <button type="button" className="btn-ghost min-h-[44px]" data-testid="add-plaque" onClick={() => { addPlaqueAtPlayhead(ed, kind); }}>+ Добавить</button>
     </div>
+  );
+}
+
+/** Plaques of the auto edit: pick one here or by a click on the preview, give it a font of the brand, drag it on the preview (or nudge it here). */
+function AnimPlaques({ ed }: { ed: Ed }) {
+  const anims = ed.mp.anims ?? [];
+  if (!anims.length) return null;
+  const sel = anims.find((a) => a.name === ed.selAnim);
+  const step = (name: string, dx: number, dy: number) => {
+    const a = anims.find((x) => x.name === name);
+    const c = clampMove(a?.box ?? a?.layer, { dx, dy }, ed.captionBand);
+    if (c.dx || c.dy) ed.setProj((p) => moveAnim(p, name, c.dx, c.dy));
+  };
+  return (
+    <section className="card p-3" data-testid="anim-plaques">
+      <h3 className="h2">Плашки автомонтажа</h3>
+      <p className="text-xs text-muted">Нажмите на плашку в предпросмотре и потяните, чтобы подвинуть. На полосу титров плашка не встанет.{!ed.plaquesShown && " Сейчас анимации скрыты: включите «Показывать анимации поверх» на вкладке «Автомонтаж»."}</p>
+      <ul className="mt-2 divide-y divide-line">
+        {anims.map((a) => (
+          <li key={a.name} className="py-1.5" data-testid="anim-row">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <button type="button" className={`min-h-[40px] rounded-md px-2 text-left ${a.name === ed.selAnim ? "bg-primary/10 font-semibold" : "hover:bg-stone-2"}`} aria-pressed={a.name === ed.selAnim}
+                onClick={() => { ed.setSelAnim(a.name === ed.selAnim ? null : a.name); ed.seekSource(a.start + 0.01); }}>{clock(a.start)}–{clock(a.end)} · {a.label}</button>
+              {a.font && <span className="chip bg-stone-2 text-ink" style={{ fontFamily: `"${a.font}", sans-serif` }}>{a.font}</span>}
+              {a.offset && <span className="text-xs text-muted">сдвинута вручную</span>}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {sel && (
+        <div className="mt-2 space-y-2 border-t border-line pt-2" data-testid="anim-inspector">
+          <div className="max-w-[300px]">
+            <FontPicker label="Шрифт плашки" value={sel.font ?? ""} disabled={!ed.canWrite} testId="anim-font" options={plaqueFontOptions()} groups={FONT_GROUPS}
+              defaultOption={{ label: "Как в монтаже", hint: "Шрифт, который выбрал автомонтаж" }}
+              onChange={(f) => ed.setProj((p) => setAnimFont(p, sel.name, f || undefined))} />
+          </div>
+          {!sel.fullscreen && ed.canWrite && (
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Положение плашки">
+              <span className="mr-1 text-sm text-muted">Положение</span>
+              {([["←", -0.01, 0, "Левее"], ["→", 0.01, 0, "Правее"], ["↑", 0, -0.01, "Выше"], ["↓", 0, 0.01, "Ниже"]] as const).map(([sym, dx, dy, name]) => (
+                <button key={sym} type="button" className="btn-ghost min-h-[44px] min-w-[44px]" aria-label={name} onClick={() => step(sel.name, dx, dy)} data-testid={`nudge-${sym}`}>{sym}</button>
+              ))}
+              <button type="button" className="btn-ghost min-h-[44px]" disabled={!sel.offset} onClick={() => ed.setProj((p) => resetAnimOffset(p, sel.name))} data-testid="anim-reset">Вернуть на место</button>
+            </div>
+          )}
+          {sel.fullscreen && <p className="text-xs text-muted">Эта вставка на весь кадр: двигать её не нужно.</p>}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -96,7 +144,7 @@ function TemplateBox({ ed }: { ed: Ed }) {
   return (
     <section className="card p-3" data-testid="templates">
       <h3 className="h2">Шаблоны композиции</h3>
-      <p className="text-xs text-muted">Восемь готовых раскладок. Тексты — только ваши: цену, срок и отзыв шаблон не придумывает. Плашки встанут по времени ролика.</p>
+      <p className="text-xs text-muted">Восемь готовых раскладок. Тексты — только ваши. <InfoTip text="Цену, срок и отзыв шаблон не придумывает. Плашки встанут по времени ролика." /></p>
       <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Шаблон">
         {TEMPLATE_IDS.map((t) => (
           <button key={t} type="button" role="radio" aria-checked={id === t} onClick={() => setId(t)} data-testid={`tpl-${t}`}
@@ -143,14 +191,14 @@ function SmartPlan({ ed }: { ed: Ed }) {
       <h3 className="h2">Смысловые вставки (ИИ)</h3>
       {ed.ai.planner ? (
         <>
-          <p className="text-xs text-muted">В модель уходит только текст ролика с таймингами и ваша подсказка — без звука и картинки. Числа на экране могут быть только из речи или подсказки.</p>
+          <p className="text-xs text-muted">В модель уходит только текст ролика и ваша подсказка. <InfoTip text="Вместе с таймингами слов, без звука и картинки. Числа на экране могут быть только из речи или подсказки." /></p>
           <label className="mt-2 block"><span className="label !mb-0.5">Подсказка (по желанию)</span>
             <textarea className="input min-h-[60px]" value={brief} maxLength={1500} onChange={(e) => setBrief(e.target.value)} placeholder="Например: упор на запись и свободные часы" disabled={!ed.canWrite} data-testid="plan-brief" /></label>
           <button type="button" className="btn-primary mt-2 min-h-[44px]" disabled={!ed.canWrite || !hasText || busy} onClick={() => void run()} data-testid="plan-run">{busy ? "Думаю…" : "Предложить вставки"}</button>
           {!hasText && <p className="mt-1 text-xs text-muted">Нужны текст ролика и язык речи.</p>}
         </>
       ) : (
-        <p className="mt-1 text-sm text-muted" data-testid="plan-unavailable">ИИ не подключён (ключ вводит владелец в «Автопилот → ИИ и бюджет»), поэтому смысловые вставки недоступны. Всё остальное работает: шаблоны и ручные плашки ниже.</p>
+        <p className="mt-1 text-sm text-muted" data-testid="plan-unavailable">ИИ не подключён, смысловые вставки недоступны. Шаблоны и ручные плашки работают. <InfoTip text="Ключ вводит владелец в «Автопилот → ИИ и бюджет»." /></p>
       )}
       {note && <p role="alert" className="mt-2 text-sm text-bad-text" data-testid="plan-note">{note}</p>}
     </section>

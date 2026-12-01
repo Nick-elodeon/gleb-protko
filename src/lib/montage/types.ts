@@ -145,6 +145,10 @@ export type MontageAnim = {
   box?: { x: number; y: number; w: number; h: number };
   /** texts, colours, numbers as edited by hand (defaults: Claude's props) */
   props?: Record<string, unknown>;
-  /** the layer it is clipped to (frame fractions) */
+  /** the layer it is clipped to (frame fractions); after a hand edit of font or position the caption guard uses it (the measured box may be stale) */
   layer?: { x: number; y: number; w: number; h: number };
+  /** font the owner picked for this plaque (a bundled brand family; overrides the one in Claude's code) */
+  font?: string;
+  /** hand-dragged shift from where the plaque was planned (fractions of the frame width/height); the same in preview and export */
+  offset?: { x: number; y: number };
 };

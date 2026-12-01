@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { MontageProject } from "@/lib/montage/types";
 import { VIDEO_LIMITS } from "./limits";
 import { EdlSchema } from "./edl";
+import { BUNDLED_FONTS } from "@/lib/content/editor/fonts-catalog";
 
 const num = z.number().finite();
 const t = z.number().finite().min(0).max(3600);
@@ -59,7 +60,12 @@ const Cut = z.object({
 const Box = z.object({ x: num.min(-1).max(2), y: num.min(-1).max(2), w: num.min(0).max(3), h: num.min(0).max(3) });
 const Props = z.record(z.string().max(60), z.unknown()).refine((o) => Object.keys(o).length <= 60 && JSON.stringify(o).length <= 20_000, "props");
 /** A Claude animation on the timeline (code is in `claude.animations`, matched by name). */
-const Anim = z.object({ name: text(80), label: text(80), start: t, end: t, fullscreen: z.boolean(), box: Box.optional(), layer: Box.optional(), props: Props.optional() });
+const Anim = z.object({
+  name: text(80), label: text(80), start: t, end: t, fullscreen: z.boolean(), box: Box.optional(), layer: Box.optional(), props: Props.optional(),
+  /** only the app's bundled brand fonts (no uploads, no names from outside) */
+  font: z.string().max(40).refine((f) => BUNDLED_FONTS.some((b) => b.family === f), "font").optional(),
+  offset: z.object({ x: num.min(-1).max(1), y: num.min(-1).max(1) }).optional(),
+});
 const ClaudeRange = z.object({ startSec: num, endSec: num, reason: text(300) });
 /** The Claude montage plan this version came from: code of the animations (runs only in the sandbox iframe) and Claude's settings. */
 export const ClaudePlanSchema = z.object({

@@ -7,6 +7,8 @@ import { FRAME_FORMATS, type FrameFormat } from "@/lib/montage/frame";
 import { applyStyleTweak } from "@/lib/montage/style-tweak";
 import { setCardLook, setCaptionBox } from "@/lib/video-editor/engine";
 import { BUNDLED_FONTS, primaryFamily } from "@/lib/content/editor/fonts-catalog";
+import { FontPicker } from "@/components/ui/font-picker";
+import { FONT_GROUPS, plaqueFontOptions } from "@/lib/video-editor/plaques";
 import type { Ed } from "./ed";
 
 const FORMAT_LABEL: Record<FrameFormat, string> = { reel: "Reels 9:16", portrait: "Лента 4:5", square: "Квадрат 1:1", source: "Как в файле" };
@@ -82,7 +84,7 @@ function CaptionLook({ ed, set }: { ed: Ed; set: (fn: (p: ReturnType<typeof toPr
   const { proj } = ed;
   const look = proj.style.looks[proj.style.defaultLook];
   const family = primaryFamily(proj.style.fontFamily) ?? "";
-  const fonts = BUNDLED_FONTS.some((f) => f.family === family) ? BUNDLED_FONTS.map((f) => f.family) : [family, ...BUNDLED_FONTS.map((f) => f.family)].filter(Boolean);
+  const fonts = BUNDLED_FONTS.some((f) => f.family === family) || !family ? plaqueFontOptions() : [{ family, group: "own" }, ...plaqueFontOptions()];
   const card = proj.cards.find((c) => ed.t >= c.start && ed.t < c.end);
   const off = !ed.canWrite || !proj.words.length;
   return (
@@ -90,11 +92,10 @@ function CaptionLook({ ed, set }: { ed: Ed; set: (fn: (p: ReturnType<typeof toPr
       <h3 className="h2">Вид титров</h3>
       <p className="text-xs text-muted">Шрифт, размер и высота — для всех титров. Слова цветом — на вкладке «Текст и вырезы».</p>
       <div className="mt-2 flex flex-wrap items-end gap-3">
-        <label className="block"><span className="label">Шрифт титров</span>
-          <select className="input !w-auto" value={family} disabled={!ed.canWrite} data-testid="caption-font"
-            onChange={(e) => set((p) => ({ ...p, style: { ...p.style, fontFamily: `"${e.target.value}", "${primaryFamily(p.style.fontFamily.split(",").slice(1).join(",")) ?? "Manrope"}", sans-serif` } }))}>
-            {fonts.map((f) => <option key={f} value={f}>{f}</option>)}
-          </select></label>
+        <div className="w-[240px] max-w-full">
+          <FontPicker label="Шрифт титров" value={family} disabled={!ed.canWrite} testId="caption-font" options={fonts} groups={FONT_GROUPS}
+            onChange={(f) => set((p) => ({ ...p, style: { ...p.style, fontFamily: `"${f}", "${primaryFamily(p.style.fontFamily.split(",").slice(1).join(",")) ?? "Manrope"}", sans-serif` } }))} />
+        </div>
         <span className="flex items-center gap-1" role="group" aria-label="Размер титров">
           <button type="button" className="btn-ghost min-h-[44px]" disabled={off} onClick={() => set((p) => setCaptionBox(p, { sizeFactor: 0.9 }) as ReturnType<typeof toProject>)} data-testid="caption-smaller">Мельче</button>
           <button type="button" className="btn-ghost min-h-[44px]" disabled={off} onClick={() => set((p) => setCaptionBox(p, { sizeFactor: 1.1 }) as ReturnType<typeof toProject>)} data-testid="caption-bigger">Крупнее</button>

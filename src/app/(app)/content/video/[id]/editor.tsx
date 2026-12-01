@@ -7,8 +7,9 @@ import { drawMontage } from "@/lib/montage/compose";
 import { DEFAULT_FRAME, drawFootage, frameSize } from "@/lib/montage/frame";
 import { zoomScale } from "@/lib/montage/zoom";
 import { buildTimeMap, outputToSource, sourceToOutput } from "@/lib/montage/time-map";
-import type { MontageProject } from "@/lib/montage/types";
-import { commit, redo as histRedo, undo as histUndo, canRedo, canUndo, historyOf, type History } from "@/lib/video-editor/history";
+import type { MontageProject, Rect } from "@/lib/montage/types";
+import { commit, commitSince, redo as histRedo, setLive, undo as histUndo, canRedo, canUndo, historyOf, type History } from "@/lib/video-editor/history";
+import { bandFractions, clampMove, keepFonts, moveAnim } from "@/lib/video-editor/plaques";
 import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
 import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { decodeAudio, analyzeAudio, probeVideoFile, type AudioAnalysis, type DecodedAudio } from "@/lib/video-editor/client/media";
@@ -24,27 +25,17 @@ import { VersionsPanel } from "./panel-versions";
 import { PublishPanel } from "./panel-publish";
 import { Timeline } from "./timeline";
 import { clock } from "./util";
-import { BUNDLED_FONTS, bundledFont } from "@/lib/content/editor/fonts-catalog";
+import { loadBundledFace } from "@/lib/video-editor/client/fonts";
 import { styleFamilies } from "@/lib/video-editor/brand-style";
 import { projectFromClaude, type ClaudeMontagePlan } from "@/lib/montage/claude/plan";
 import { useClaudeMontage } from "./claude-montage";
 import { BrandSuggestCard } from "./panel-brand-suggest";
+import { GraphicsMenu } from "./graphics-menu";
 
 /** The canvas draws with the brand fonts: load the bundled families of the style (the paint loop redraws once they arrive). */
 function useStyleFonts(fontFamily: string) {
   useEffect(() => {
-    if (typeof document === "undefined" || !("fonts" in document)) return;
-    for (const fam of styleFamilies({ fontFamily })) {
-      const f = bundledFont(fam);
-      if (!f || !BUNDLED_FONTS.includes(f)) continue;
-      for (const w of [400, 700] as const) {
-        const id = `${f.family}:${w}`;
-        if ([...document.fonts].some((x) => `${x.family.replace(/["']/gu, "")}:${x.weight}` === id)) continue;
-        const face = new FontFace(f.family, `url(/api/content/editor/fonts/file?dir=${encodeURIComponent(f.dir)}&w=${w})`, { weight: String(w) });
-        document.fonts.add(face);
-        void face.load().catch(() => undefined);
-      }
-    }
+    for (const fam of styleFamilies({ fontFamily })) { void loadBundledFace(fam, 400); void loadBundledFace(fam, 700); }
   }, [fontFamily]);
 }
 
@@ -106,6 +97,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const [playing, setPlaying] = useState(false);
   const stopAt = useRef<number | null>(null);
 
+  const histRef = useRef(hist);
+  histRef.current = hist;
   const proj = hist.present;
   useStyleFonts(proj.style.fontFamily);
   const mp = useMemo(() => toProject(proj), [proj]);
@@ -261,13 +254,54 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
         return { ...rest, style: { ...d.style, noPunctuation: undefined }, captionOff: [] };
       }
       const p = projectFromClaude(toProject(d), plan);
-      return { ...d, cuts: p.cuts, words: p.words, style: p.style, overlays: p.overlays, zooms: p.zooms, anims: p.anims, captionOff: p.captionOff, claude: plan };
+      // a revision rebuilds the plaques: the font the owner picked for one stays with it (a move is already in the plan's own position)
+      return { ...d, cuts: p.cuts, words: p.words, style: p.style, overlays: p.overlays, zooms: p.zooms, anims: keepFonts(d.anims, p.anims), captionOff: p.captionOff, claude: plan };
     });
   }, [setProj]);
   const claude = useClaudeMontage({
     projectId: project.id, canWrite, url, words: mp.words, video: claudeVideo, sourceTime: t, fontFamily: mp.style.fontFamily,
     timing: mp.anims, captionBand, storedPlan: proj.claude, onApply: applyClaude, onSeek: seekSource, say,
   });
+
+  // ---- plaques on the preview: pick one by a click, drag it by hand (the move is stored as a frame fraction, the export draws the same)
+  const [selAnim, setSelAnim] = useState<string | null>(null);
+  const selAnimLive = selAnim && mp.anims?.some((a) => a.name === selAnim) ? selAnim : null;
+  const bandFrac = useMemo(() => bandFractions(captionBand, outSize.height), [captionBand, outSize.height]);
+  const bandRef = useRef(bandFrac);
+  bandRef.current = bandFrac;
+  const { select: claudeSelect, hit: claudeHit, shown: plaquesShown } = claude;
+  useEffect(() => { claudeSelect(plaquesShown ? selAnimLive : null); }, [claudeSelect, plaquesShown, selAnimLive]);
+  const held = useRef(false);
+  const drag = useRef<{ name: string; x: number; y: number; before: MontageDoc; wantX: number; wantY: number; box: Rect | undefined } | null>(null);
+  const frac = (e: React.PointerEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
+  const onCanvasDown = (e: React.PointerEvent) => {
+    if (!plaquesShown) return;
+    held.current = true;
+    try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
+    const start = frac(e), before = histRef.current.present;
+    void claudeHit(start.x, start.y).then((name) => {
+      const a = histRef.current.present.anims?.find((x) => x.name === name);
+      if (!name || !a) { setSelAnim(null); return; }
+      setSelAnim(name); setTab("plaques");
+      if (canWrite && held.current && !a.fullscreen) drag.current = { name, x: start.x, y: start.y, before, wantX: 0, wantY: 0, box: a.box ?? a.layer };
+    });
+  };
+  const onCanvasMove = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    const now = frac(e);
+    // the plaque follows the pointer from where the drag began; where the caption band or the frame stops it, it catches up when the pointer comes back
+    const c = clampMove(d.box, { dx: now.x - d.x - d.wantX, dy: now.y - d.y - d.wantY }, bandRef.current);
+    if (!c.dx && !c.dy) return;
+    d.wantX += c.dx; d.wantY += c.dy;
+    if (d.box) d.box = { ...d.box, x: d.box.x + c.dx, y: d.box.y + c.dy };
+    setHist((h) => setLive(h, moveAnim(h.present, d.name, c.dx, c.dy)));
+  };
+  const onCanvasUp = () => {
+    held.current = false;
+    const d = drag.current; drag.current = null;
+    if (d) setHist((h) => commitSince(h, d.before));
+  };
 
   // ---- save
   const savingRef = useRef<Promise<number | null> | null>(null);
@@ -320,6 +354,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     project, proj, mp, setProj, undo: () => setHist(histUndo), redo: () => setHist(histRedo), canUndo: canUndo(hist), canRedo: canRedo(hist),
     t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, audio, analysis, audioState, music, setMusic, say,
     save, savedVersion: saved.version, dirty, saving, outDur, map, replaceDoc: (d: MontageDoc) => setHist((h) => commit(h, d)),
+    selAnim: selAnimLive, setSelAnim, plaquesShown, captionBand: bandFrac,
     projectId: project.id, claudeLayer: claude.active ? claude.prepareExport : undefined,
   };
 
@@ -351,7 +386,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
                 <>
                   <video ref={videoRef} src={url ?? undefined} className="hidden" playsInline preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} data-testid="video-el"
                     onError={() => say("Браузер не смог воспроизвести этот файл.", "bad")} />
-                  <canvas ref={canvasRef} width={size.w} height={size.h} className="h-full w-full object-contain" data-testid="video-canvas" role="img" aria-label="Предпросмотр ролика с титрами" />
+                  <canvas ref={canvasRef} width={size.w} height={size.h} className="h-full w-full object-contain" data-testid="video-canvas" role="img" aria-label="Предпросмотр ролика с титрами"
+                    style={plaquesShown ? { touchAction: "none" } : undefined} onPointerDown={onCanvasDown} onPointerMove={onCanvasMove} onPointerUp={onCanvasUp} onPointerCancel={onCanvasUp} />
                   {/* Анимации Claude: песочница точно поверх кадра (тот же формат, по центру) */}
                   <div className="pointer-events-none absolute inset-0 grid place-items-center"><div className="relative h-full max-w-full" style={{ aspectRatio: aspect }}>{claude.overlay}</div></div>
                 </>
@@ -377,6 +413,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
                 <span className="w-[92px] text-right text-xs tabular-nums text-muted" data-testid="clock">{clock(outT)} / {clock(outDur)}</span>
               </div>
               <Timeline mp={mp} map={map} t={t} duration={mp.duration} onSeek={seekSource} />
+              {canWrite && <div className="flex flex-wrap items-center gap-2"><GraphicsMenu ed={ed} onAdded={() => setTab("plaques")} /></div>}
               {audioState === "working" && <p className="text-micro leading-snug text-muted">Анализирую звук…</p>}{audioState === "none" && <p className="text-micro leading-snug text-muted">У ролика нет звука.</p>}
             </div>
           </div>

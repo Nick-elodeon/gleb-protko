@@ -191,8 +191,6 @@
     return img.decode().then(function () { var c = new OffscreenCanvas(W, H); c.getContext('2d').drawImage(img, 0, 0, W, H); return createImageBitmap(c); });
   }
 
-  // a family the owner picked in the editor (Google Fonts by name)
-  function loadFamily(f) { var href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(f) + ':wght@400;500;600;700;800;900&display=block'; if (document.querySelector('link[href="' + href + '"]')) return; var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.onload = function () { document.fonts.load('700 40px "' + f + '"').then(render, render); }; document.head.appendChild(l); }
 
   // Load every font family the animations actually use (Google Fonts by name; unknown names are harmless)
   var brand = { name: '', palette: {}, fonts: { heading: 'sans-serif', body: 'sans-serif' }, logo: null, logoAspect: null };
@@ -204,6 +202,8 @@
       // Google splits fonts by script (latin / cyrillic …): load the face for the very text shown, not just a latin probe
       var face = cs.fontWeight + ' 40px "' + f + '"', txt = (el.textContent || '').slice(0, 200);
       usedFaces[face] = (usedFaces[face] || '') + txt;
+      // a font the owner picked for a plaque is a bundled brand font: its files come from the editor ('faces'), never from the network
+      if (el.closest('.font-ovr')) return;
       if (askedFonts[f]) return; askedFonts[f] = 1;
       var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(f) + ':wght@400;500;600;700;800;900&display=block';
       linkLoads.push(new Promise(function (ok) { l.onload = ok; l.onerror = ok; }));
@@ -232,7 +232,7 @@
     // timing and edited props from the editor (drag, inspector, undo): [{name, start, end, props}]; animations not listed are switched off
     else if (m.type === 'retime' && plan) {
       var map = {}; (m.timing || []).forEach(function (x) { map[x.name] = x; });
-      plan.animations.forEach(function (a) { var x = map[a.name]; a.off = !x; if (x) { a.startSec = x.start; a.endSec = x.end; if (x.props) a.props = x.props; a.font = x.font || null; a.offset = x.offset || null; if (a.font) loadFamily(a.font); } });
+      plan.animations.forEach(function (a) { var x = map[a.name]; a.off = !x; if (x) { a.startSec = x.start; a.endSec = x.end; if (x.props) a.props = x.props; a.font = x.font || null; a.offset = x.offset || null; } });
       render();
     }
     else if (m.type === 'enabled') { enabled = !!m.on; render(); }
@@ -297,7 +297,7 @@
       }
       send({ type: 'textAt', id: m.id, hit: out });
     }
-    else if (m.type === 'faces') { addFaces(m.fontFaces || []).then(render); }
+    else if (m.type === 'faces') { addFaces(m.fontFaces || []).then(function () { render(); send({ type: 'faces-ready', id: m.id }); }); }
     else if (m.type === 'frame' && plan) {
       // export: the layer at source time m.t, shown or not in the preview; the preview time is restored by the editor afterwards
       var was = enabled; enabled = true; t = m.t; ReactDOM.flushSync(render); enabled = was;

@@ -251,7 +251,7 @@ export function QuoteEditor({ quote, order, versions, catalog, vat, presets, cal
           </section>
         </div>
 
-        <aside className="space-y-4 lg:sticky lg:top-4 lg:self-start">
+        <aside className="space-y-4 side-sticky">
           <section className="card p-4" aria-label="Итоги">
             <h2 className="h2 mb-3">Итоги</h2>
             <dl className="space-y-1.5 text-sm">

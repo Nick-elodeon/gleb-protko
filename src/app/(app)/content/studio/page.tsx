@@ -53,11 +53,11 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const missing = prop ? prop.assetIds.filter((id) => !pool.some(({ a }) => a.id === id)) : [];
   const extra = missing.length ? await db().select({ a: A, m: M }).from(M).innerJoin(A, eq(A.id, M.assetId)).where(and(inArray(A.id, missing), isNull(M.deletedAt), isNull(A.deletedAt))) : [];
   pool.push(...extra);
-  const legacy = await db().select().from(A).where(and(ne(A.source, "render"), eq(A.visibility, "public"), inArray(A.kind, [...MEDIA_KINDS]), isNull(A.deletedAt))).orderBy(desc(A.createdAt)).limit(60);
+  const legacy = await db().select().from(A).where(and(notInArray(A.source, ["render", "ai"]), eq(A.visibility, "public"), inArray(A.kind, [...MEDIA_KINDS]), isNull(A.deletedAt))).orderBy(desc(A.createdAt)).limit(60);
   const assets = [
     // A video gets its poster from the worker; until then the tile shows only the «▶ видео» badge (no original in the grid).
     ...pool.map(({ a, m }) => {
-      const noPoster = a.kind !== "image" && !a.thumbKey;
+      const noPoster = a.kind !== "image" && a.kind !== "video" && !a.thumbKey; // a video poster is made on the first request
       return { ...a, thumb: noPoster ? null : `/api/pool/${m.id}/thumb`, src: noPoster ? "" : `/api/pool/${m.id}/preview` };
     }),
     ...legacy.map((a) => ({ ...a, thumb: null as string | null, src: `/api/files/${a.storageKey}` })),

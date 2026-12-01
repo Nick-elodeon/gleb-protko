@@ -1,9 +1,10 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { Icon } from "@/components/ui";
 import { NotConnected } from "@/components/ui/not-connected";
+import { SelectionBar } from "@/components/ui/selection-bar";
 import { fmtDateTime } from "@/components/ui/datetime";
 import { api, errorMessage } from "@/lib/api-client";
 import { PoolUploader, type Uploaded } from "@/components/marketing/pool-uploader";
@@ -74,6 +75,8 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
   }
 
   const ideasHere = ideas.filter((i) => !i.business || i.business === business);
+  const pickable = useMemo(() => assets.filter((a) => a.kind !== "audio"), [assets]);
+  const clearSel = useCallback(() => setSelected([]), []);
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
   return (
@@ -108,7 +111,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
                 <button key={a.id} type="button" onClick={() => toggle(a.id)} title={a.description ?? ""}
                   className={clsx("group relative aspect-[4/5] overflow-hidden rounded-lg bg-stone-2 ring-offset-2 transition", idx >= 0 ? "ring-2 ring-primary" : "hover:opacity-90")}>
                   {(a.kind === "image" || (a.kind === "video" && still)) && src && <img src={src} alt={a.description ?? ""} loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" />}
-                  {a.kind === "video" && !still && src && <video src={src} muted playsInline preload="metadata" className="h-full w-full object-cover" />}
+                  {a.kind === "video" && !still && src && <video src={src.includes("#") ? src : `${src}#t=0.5`} muted playsInline preload="metadata" className="h-full w-full object-cover" />}
                   {a.kind === "video" && <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-micro font-bold text-white">▶ {a.durationSec ? t("content.studio.s", { durationSec: Math.round(a.durationSec) }) : t("content.studio.video2")}</span>}
                   {a.source === "telegram" && <span className="absolute right-1.5 top-1.5 rounded-full bg-white/90 p-1 text-primary"><Icon name="telegram" className="h-3 w-3" /></span>}
                   {idx >= 0 && <span className="absolute left-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">{idx + 1}</span>}
@@ -119,7 +122,11 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
         )}
       </div>
 
-      <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
+      <SelectionBar count={selected.length} total={pickable.length} onAll={() => setSelected((s) => [...s, ...pickable.map((a) => a.id).filter((id) => !s.includes(id))])} onClear={clearSel}>
+        <button type="button" className="btn-primary px-3 lg:hidden" onClick={() => document.getElementById("studio-actions")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Дальше</button>
+      </SelectionBar>
+
+      <aside id="studio-actions" className="space-y-4 side-sticky">
         <div className="card space-y-4 p-4">
           <div className="h2">{proposal ? PT.proposalOther : t("content.studio.sdelatIzEtogo")}</div>
           {slot?.at && <p className="rounded-lg bg-primary/10 px-3 py-2 text-xs text-ink-2">{t("content.studio.slotKalendarya")}<b>{fmtDateTime(slot.at, { year: true })}</b>{t("content.studio.poRige")}{slot.format ? t("content.studio.formatPodstavlen") : ""}{t("content.studio.postSozdastsyaChernovikomNa")}</p>}

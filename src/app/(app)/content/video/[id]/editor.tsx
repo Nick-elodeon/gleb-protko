@@ -379,7 +379,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       </div>}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
-        <div className="space-y-3 lg:sticky lg:top-3 lg:self-start">
+        <div className="space-y-3 lg:sticky lg:top-[68px] lg:self-start">
           <div className="card overflow-hidden p-0">
             <div className="relative mx-auto w-full bg-ink" style={{ aspectRatio: aspect, maxHeight: "68vh" }}>
               {fileState === "ready" ? (

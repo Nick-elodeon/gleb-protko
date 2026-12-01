@@ -54,7 +54,7 @@ export default async function ProtectPage({ searchParams }: { searchParams: Prom
               return alerts.map((a) => <AlertCard key={a.id} a={a} showBiz={ms.biz.length > 1} owner={owner} />);
             })()}
           </section>
-          <aside className="space-y-3 lg:order-2 lg:sticky lg:top-4 lg:self-start">
+          <aside className="space-y-3 lg:order-2 side-sticky">
             <ProtectStatus items={status} showBiz={ms.biz.length > 1} />
             <EmergencyStop rows={stops} />
           </aside>

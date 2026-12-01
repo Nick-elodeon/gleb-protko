@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { Icon } from "@/components/ui";
+import { SelectionBar } from "@/components/ui/selection-bar";
 import { FORMAT_LABEL } from "@/lib/content/d/pure";
 
 type Item = { id: string; business: string; format: keyof typeof FORMAT_LABEL; status: string; brief: string; caption: string; at: string; tagIds: string[]; favorite: boolean; thumb: string | null; assetCount: number; ideaTitle: string | null; insights: { views: number; reach: number; saves: number; shares: number } | null };
@@ -53,6 +54,7 @@ export function LibraryView({ businesses, canWrite, scope = "all" }: { businesse
     catch (e) { toast.error(e); return false; } finally { setBusy(false); }
   }
   const ids = [...sel];
+  const clearSel = useCallback(() => setSel(new Set()), []);
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const tagName = (id: string) => data?.tags.find((t) => t.id === id)?.name ?? "";
 
@@ -87,14 +89,12 @@ export function LibraryView({ businesses, canWrite, scope = "all" }: { businesse
       )}
 
       {sel.size > 0 && canWrite && (
-        <div className="sticky top-2 z-10 card flex flex-wrap items-center gap-2 border-primary/40 bg-white p-2.5 text-sm shadow-sm" role="region" aria-label="Выбрано">
-          <span className="font-semibold">Выбрано: {sel.size}</span>
+        <SelectionBar count={sel.size} total={data?.items.length} onAll={() => setSel(new Set(data?.items.map((i) => i.id) ?? []))} onClear={clearSel}>
           <button className="btn-ghost px-3" disabled={busy} onClick={() => post({ action: "favorite", ids, on: true }, "Добавлено в избранное")}>★ В избранное</button>
           <button className="btn-ghost px-3" disabled={busy} onClick={() => post({ action: "favorite", ids, on: false }, "Убрано из избранного")}>Убрать из избранного</button>
           {data?.tags.map((t) => <button key={t.id} className="chip border border-line hover:border-primary" disabled={busy} onClick={() => post({ action: "addTag", ids, tagId: t.id }, `Тег «${t.name}» добавлен`)}>+ {t.name}</button>)}
           <button className="btn-danger px-3" disabled={busy} onClick={() => setDelOpen(true)}>Удалить черновики</button>
-          <button className="btn-quiet ml-auto" onClick={() => setSel(new Set())}>Снять выбор</button>
-        </div>
+        </SelectionBar>
       )}
 
       {err ? <EmptyState type="error" text={err} action={<button className="btn-primary px-3" onClick={() => load()}>Повторить</button>} />

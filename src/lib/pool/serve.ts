@@ -14,7 +14,7 @@ import { db, schema } from "@/lib/db";
 import type { Session } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { env } from "@/lib/env";
-import { getObject, objectResponse, putObject, signedGetUrl } from "@/lib/storage";
+import { getObject, objectResponse, objectToFile, putObject, signedGetUrl } from "@/lib/storage";
 import { isPoolKey, poolThumbKey } from "@/lib/files/keys";
 import { mutate, userActor, withTx } from "@/lib/mutate";
 import { makePoolPreview, makePoolThumb } from "./media";
@@ -73,6 +73,11 @@ export async function servePoolFile(session: Session | null, id: string, variant
         await putObject(key, t, "image/jpeg");
         await db().update(A).set({ thumbKey: key }).where(eq(A.id, a.id));
       }
+      if (!key && a.kind === "video") {
+        // A video whose poster the intake never made (montage results, remix versions, old uploads): one frame, once.
+        key = await makeVideoPoster(a.storageKey, a.durationSec ?? null).catch(() => null);
+        if (key) await db().update(A).set({ thumbKey: key }).where(eq(A.id, a.id));
+      }
       if (!key) return notFound();
       const buf = await getObject(key);
       return new Response(new Uint8Array(buf), { headers: headers("image/jpeg", buf.length, "thumb.jpg") });
@@ -103,4 +108,21 @@ export async function servePoolFile(session: Session | null, id: string, variant
   } catch {
     return notFound();
   }
+}
+
+async function makeVideoPoster(storageKey: string, durationSec: number | null): Promise<string | null> {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const path = await import("node:path");
+  const { extractFrame } = await import("@/lib/video");
+  const dir = await mkdtemp(path.join(tmpdir(), "poster-"));
+  try {
+    const file = await objectToFile(storageKey, dir);
+    const at = durationSec ? Math.min(1, durationSec / 2) : 0.5;
+    const t = await makePoolThumb(await extractFrame(file, at));
+    if (!t) return null;
+    const key = poolThumbKey(storageKey);
+    await putObject(key, t, "image/jpeg");
+    return key;
+  } finally { await rm(dir, { recursive: true, force: true }).catch(() => {}); }
 }

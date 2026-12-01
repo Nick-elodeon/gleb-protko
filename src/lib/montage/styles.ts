@@ -14,7 +14,8 @@ export const withAccent = (style: MontageStyle, accent: string): MontageStyle =>
 /** Starter styles. In the product these are saved per brand; presets are plain data. */
 export function euroledStyle(): MontageStyle {
   const looks: Record<string, CaptionLook> = {
-    word: { ...base, id: 'word', name: 'По слову', sizePct: 8.6, maxLines: 1, wordMode: 'static', enter: 'pop', exit: 'none' },
+    // same look as the phrase, one spoken word at a time: picking «по слову» must not change the style
+    word: { ...base, id: 'word', name: 'По слову', sizePct: 7.2, maxLines: 1, wordMode: 'single', y: 0.665, strokePct: 0, enter: 'pop', exit: 'none' },
     phrase: { ...base, id: 'phrase', name: 'Фраза (слова по ходу речи)', sizePct: 5.6, maxLines: 2, wordMode: 'reveal-fade', y: 0.665, strokePct: 0, enter: 'none', exit: 'fade' },
     karaoke: { ...base, id: 'karaoke', name: 'Фраза с подсветкой слова', sizePct: 6.4, maxLines: 2, wordMode: 'karaoke', y: 0.72 },
     block: { ...base, id: 'block', name: 'Блок', sizePct: 5.2, upper: false, weight: 700, maxLines: 3, maxWidthPct: 84, wordMode: 'reveal-fade', y: 0.74,

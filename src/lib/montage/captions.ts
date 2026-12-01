@@ -12,11 +12,12 @@ const fontString = (look: CaptionLook, family: string, px: number) => `${look.we
 /** Punctuation the Claude montage keeps out of captions (owner rule): marks go, numbers («16,95», «2.5») and hyphenated words stay. */
 export const stripPunct = (text: string) =>
   text.replace(/(?<!\d)[.,]|[.,](?!\d)/gu, '').replace(/[!?;:«»"“”„()…—–]+/gu, '').replace(/^-+|-+$/gu, '');
+export const stripPunctuation = stripPunct;
 
 export function layoutCard(ctx: Ctx, W: number, words: Word[], card: Card, look: CaptionLook, family: string, noPunct = false): CardLayout {
   const maxWidth = W * look.maxWidthPct / 100;
   let px = W * look.sizePct / 100;
-  const texts = words.slice(card.from, card.to + 1).map(w => noPunct ? stripPunct(w.text) : w.text).map(t => look.upper ? t.toUpperCase() : t);
+  const texts = words.slice(card.from, card.to + 1).map(w => { const t = noPunct ? stripPunct(w.text) : w.text; return look.upper ? t.toUpperCase() : t; });
   for (let attempt = 0; attempt < 6; attempt++) {
     ctx.font = fontString(look, family, px);
     const space = ctx.measureText(' ').width;
@@ -38,36 +39,50 @@ export function layoutCard(ctx: Ctx, W: number, words: Word[], card: Card, look:
   throw new Error('unreachable');
 }
 
-/** Draws one card at time t and returns its bounding box (for hit-testing and dragging). */
-/** Where a card sits (its centre and layout), without drawing it. */
 function placeCard(ctx: Ctx, W: number, H: number, words: Word[], card: Card, style: MontageStyle, safe?: Rect) {
   const look = style.looks[card.look ?? style.defaultLook] ?? style.looks[style.defaultLook];
   const layout = layoutCard(ctx, W, words, card, look, style.fontFamily, style.noPunctuation);
   let cx = (look.x + (card.offset?.x ?? 0)) * W;
   let cy = (look.y + (card.offset?.y ?? 0)) * H;
+  const pad = look.chip ? W * look.chip.padPct / 100 : 0;
   if (safe) {
     // Keep the whole block (and its chip padding) inside the safe area of the chosen frame.
-    const pad = look.chip ? W * look.chip.padPct / 100 : 0;
     const x0 = look.align === 'center' ? cx - layout.width / 2 : cx;
     const shift = shiftIntoBounds({ x: x0 - pad, y: cy - layout.height / 2 - pad * 0.6, w: layout.width + pad * 2, h: layout.height + pad * 1.2 }, safe);
     cx += shift.dx; cy += shift.dy;
   }
-  return { look, layout, cx, cy };
-}
-
-/** The box a card covers (with its chip), in pixels of the frame: for the «captions never under an animation» rule. */
-export function cardFootprint(ctx: Ctx, W: number, H: number, words: Word[], card: Card, style: MontageStyle, safe?: Rect): Rect {
-  const { look, layout, cx, cy } = placeCard(ctx, W, H, words, card, style, safe);
-  const pad = look.chip ? W * look.chip.padPct / 100 : 0;
-  const left = look.align === 'center' ? cx - layout.width / 2 : cx;
-  return { x: left - pad, y: cy - layout.height / 2 - pad * 0.6, w: layout.width + pad * 2, h: layout.height + pad * 1.2 };
-}
-
-export function drawCard(ctx: Ctx, W: number, H: number, words: Word[], card: Card, t: number, style: MontageStyle, safe?: Rect): Rect {
-  const { look, layout, cx, cy } = placeCard(ctx, W, H, words, card, style, safe);
   const left = look.align === 'center' ? cx - layout.width / 2 : cx;
   const top = cy - layout.height / 2;
   const rect: Rect = { x: left, y: top, w: layout.width, h: layout.height };
+  // everything the card paints: chip, shadow and the pop/slide motion around the text
+  const grow = Math.max(pad, layout.fontPx * 0.25);
+  const footprint: Rect = { x: rect.x - grow, y: rect.y - grow - layout.lineH * 0.6, w: rect.w + grow * 2, h: rect.h + grow * 2 + layout.lineH * 0.6 };
+  return { look, layout, cx, cy, left, top, rect, footprint };
+}
+
+/** Where a card would paint (text, chip, shadow, entrance motion), without drawing it. */
+export function cardFootprint(ctx: Ctx, W: number, H: number, words: Word[], card: Card, style: MontageStyle, safe?: Rect): Rect {
+  return placeCard(ctx, W, H, words, card, style, safe).footprint;
+}
+
+/** Draws one card at time t and returns its bounding box (for hit-testing and dragging). */
+/** «По слову»: projects saved before 'single' existed carry the word look as 'static'. */
+export const isSingleWordLook = (look: { id: string; wordMode: string }) => look.wordMode === 'single' || look.id === 'word';
+
+/** The part of a card to paint at time t: for a one-word look only the word being spoken (the last one started). */
+export function cardAt(words: Word[], card: Card, t: number, style: MontageStyle): Card {
+  const look = style.looks[card.look ?? style.defaultLook] ?? style.looks[style.defaultLook];
+  if (!look || !isSingleWordLook(look) || card.to <= card.from) return card;
+  let i = card.from;
+  for (let k = card.from; k <= card.to; k++) if (t >= words[k].start - 0.02) i = k;
+  const start = i === card.from ? card.start : Math.max(card.start, words[i].start - 0.02);
+  const end = i === card.to ? card.end : Math.min(card.end, words[i + 1].start - 0.02);
+  return { ...card, from: i, to: i, start, end };
+}
+
+export function drawCard(ctx: Ctx, W: number, H: number, words: Word[], whole: Card, t: number, style: MontageStyle, safe?: Rect): Rect {
+  const card = cardAt(words, whole, t, style);
+  const { look, layout, cx, cy, left, top, rect } = placeCard(ctx, W, H, words, card, style, safe);
 
   const age = t - card.start, left_ = card.end - t;
   let alpha = 1, scale = 1, dy = 0;

@@ -3,7 +3,9 @@ import type { FrameSettings } from './frame';
 import type { CutRange } from './time-map';
 
 /** `raw` is what speech recognition heard; `text` is what is shown. They differ once a word is corrected. */
-export type Word = { id: number; text: string; start: number; end: number; emphasis?: boolean; raw?: string };
+export type Word = { id: number; text: string; start: number; end: number; emphasis?: boolean; raw?: string;
+  /** The person set the emphasis by hand (the rules for numbers and brand terms no longer change it). */
+  emphasisSet?: boolean };
 
 export type GroupMode =
   | { kind: 'word' }
@@ -26,7 +28,8 @@ export type Card = {
   hidden?: boolean;
 };
 
-export type WordMode = 'static' | 'karaoke' | 'reveal-pop' | 'reveal-fade' | 'reveal-slide';
+/** 'single' shows only the word being spoken now (one word on screen at a time). */
+export type WordMode = 'static' | 'karaoke' | 'reveal-pop' | 'reveal-fade' | 'reveal-slide' | 'single';
 
 export type CaptionLook = {
   id: string;

@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import clsx from "clsx";
 import { api, errorMessage } from "@/lib/api-client";
-import { cutWords, fixCaptionWord, omitCaptionWords, restoreCut, setCuts, showCaptionWords, withWords } from "@/lib/video-editor/engine";
+import { cutWords, fixCaptionWord, omitCaptionWords, restoreCut, setCuts, setWordEmphasis, showCaptionWords, withWords } from "@/lib/video-editor/engine";
 import { wordsFromPaste } from "@/lib/video-editor/transcript";
 import { wavForTranscription } from "@/lib/video-editor/client/media";
 import { applySuggestions, buildCleanup, CLEANUP_KIND_LABEL, suggestionSummary, type CleanupSuggestion } from "@/lib/video-editor/cleanup";
@@ -66,7 +66,7 @@ export function TranscriptPanel({ ed }: { ed: Ed }) {
             return (
               <button key={w.id} type="button" data-word={w.id} onClick={(e) => pick(w.id, e.shiftKey)}
                 className={clsx("mr-0.5 inline-block rounded px-1 text-body hover:bg-stone-2", selected.has(w.id) && "bg-primary/20 ring-1 ring-primary/50", current === w.id && !selected.has(w.id) && "bg-warn/20",
-                  isCut && "text-muted line-through decoration-bad/70", omitted.has(w.id) && !isCut && "italic text-muted")}
+                  isCut && "text-muted line-through decoration-bad/70", omitted.has(w.id) && !isCut && "italic text-muted", w.emphasis && !isCut && "font-bold text-primary")}
                 title={w.raw && w.raw !== w.text ? `Распознано: ${w.raw}` : undefined}>{w.text}</button>
             );
           })}
@@ -77,6 +77,10 @@ export function TranscriptPanel({ ed }: { ed: Ed }) {
             <button type="button" className="btn-ghost min-h-[44px]" disabled={!one} onClick={() => setFixing(one ? one.text : null)} data-testid="fix-btn">Исправить титр</button>
             <button type="button" className="btn-ghost min-h-[44px]" disabled={!sel} onClick={() => { if (!range) return; const allOmitted = range.ids.every((i) => omitted.has(i)); ed.setProj((p) => (allOmitted ? showCaptionWords(toProject(p), range.ids) : omitCaptionWords(toProject(p), range.ids)) as MontageDoc); }}>
               {range && range.ids.every((i) => omitted.has(i)) ? "Показать в титрах" : "Скрыть из титров"}
+            </button>
+            <button type="button" className="btn-ghost min-h-[44px]" disabled={!sel} data-testid="emphasis-btn"
+              onClick={() => { if (!range) return; const allOn = range.words.every((w) => w.emphasis); ed.setProj((p) => setWordEmphasis(toProject(p), range.ids, !allOn) as MontageDoc); }}>
+              {range && range.words.every((w) => w.emphasis) ? "Снять цвет со слов" : "Выделить цветом"}
             </button>
             <button type="button" className="btn-quiet min-h-[44px]" disabled={!range} onClick={() => range && ed.playRange(range.words[0].start - 0.2, range.words.at(-1)!.end + 0.2)}>Послушать</button>
             <span className="ml-auto flex gap-1">

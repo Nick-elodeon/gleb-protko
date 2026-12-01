@@ -28,6 +28,7 @@ import { BUNDLED_FONTS, bundledFont } from "@/lib/content/editor/fonts-catalog";
 import { styleFamilies } from "@/lib/video-editor/brand-style";
 import { projectFromClaude, type ClaudeMontagePlan } from "@/lib/montage/claude/plan";
 import { useClaudeMontage } from "./claude-montage";
+import { BrandSuggestCard } from "./panel-brand-suggest";
 
 /** The canvas draws with the brand fonts: load the bundled families of the style (the paint loop redraws once they arrive). */
 function useStyleFonts(fontFamily: string) {
@@ -389,7 +390,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             ))}
           </nav>
           {tab === "text" && <TranscriptPanel ed={ed} />}
-          {tab === "ai" && <div className="space-y-3">{claude.panel}<details className="card p-0"><summary className="cursor-pointer p-4 text-sm font-semibold">Быстрый автомонтаж по шаблонам</summary><div className="p-3 pt-0"><EdlPanel ed={ed} /></div></details></div>}
+          {tab === "ai" && <div className="space-y-3">{claude.panel}<BrandSuggestCard ed={ed} /><details className="card p-0"><summary className="cursor-pointer p-4 text-sm font-semibold">Быстрый автомонтаж по шаблонам</summary><div className="p-3 pt-0"><EdlPanel ed={ed} /></div></details></div>}
           {tab === "captions" && <CaptionsPanel ed={ed} />}
           {tab === "plaques" && <PlaquesPanel ed={ed} />}
           {tab === "audio" && <AudioPanel ed={ed} removeMusic={async () => { await deleteFile(musicKey(project.id)); setMusic(null); }} />}

@@ -21,7 +21,9 @@ export function montageStyleFromPack(pack: StylePack, name: string, id: string):
   const v = pack.video, sub = v.subtitles;
   const family = sub.font === "heading" ? pack.fonts.heading : pack.fonts.body;
   const brandLook: Partial<CaptionLook> = {
-    sizePct: sub.sizePct, weight: sub.weight, upper: sub.upper, color: sub.color, accent: sub.accent, y: sub.y, maxLines: sub.maxLines, wordMode: sub.wordMode,
+    sizePct: sub.sizePct, weight: sub.weight, upper: sub.upper, color: sub.color, accent: sub.accent, y: sub.y, maxLines: sub.maxLines,
+    // «По слову»: one spoken word at a time (older packs stored it as a static look)
+    wordMode: sub.look === "word" && sub.wordMode === "static" ? "single" : sub.wordMode,
     strokeColor: sub.stroke ? "rgba(0,0,0,.55)" : undefined, strokePct: sub.stroke ? 10 : 0, shadow: sub.shadow,
     chip: sub.box ? { color: rgba(sub.box.color, sub.box.opacity), padPct: sub.box.padPct, radiusPct: sub.box.radiusPct } : undefined,
   };

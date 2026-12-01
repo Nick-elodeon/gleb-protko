@@ -44,6 +44,25 @@ export function fixCaptionWord(p: MontageProject, wordId: number, text: string):
 export const omitCaptionWords = (p: MontageProject, ids: number[]): MontageProject => ({ ...p, captionOmittedWordIds: captionOmissionForSelection(p.captionOmittedWordIds, ids) });
 export const showCaptionWords = (p: MontageProject, ids: number[]): MontageProject => ({ ...p, captionOmittedWordIds: restoreCaptionWords(p.captionOmittedWordIds, ids) });
 
+/** Per-word styling: the chosen words get the brand accent colour in the captions (or lose it). The rules for numbers and brand terms no longer touch them. */
+export function setWordEmphasis(p: MontageProject, ids: number[], on: boolean): MontageProject {
+  const set = new Set(ids);
+  return { ...p, words: p.words.map((w) => (set.has(w.id) ? { ...w, emphasis: on, emphasisSet: true } : w)) };
+}
+
+/** Look of one caption card (empty = the default look of the style). */
+export function setCardLook(p: MontageProject, cardId: string, look: string | undefined): MontageProject {
+  return { ...p, cards: p.cards.map((c) => (c.id === cardId ? { ...c, look: look && p.style.looks[look] ? look : undefined } : c)) };
+}
+
+/** Caption size and height for every look of the style: `size` is a factor of the look's own size, `y` the vertical centre (0.3..0.9). */
+export function setCaptionBox(p: MontageProject, o: { sizeFactor?: number; y?: number }): MontageProject {
+  const looks = Object.fromEntries(Object.entries(p.style.looks).map(([k, l]) => [k, {
+    ...l, ...(o.sizeFactor ? { sizePct: Math.max(2, Math.min(14, +(l.sizePct * o.sizeFactor).toFixed(2))) } : {}), ...(o.y !== undefined ? { y: Math.max(0.3, Math.min(0.9, o.y)) } : {}),
+  }]));
+  return { ...p, style: { ...p.style, looks } };
+}
+
 export function setOverlays(p: MontageProject, overlays: Overlay[]): MontageProject {
   return { ...p, overlays: [...overlays].sort((a, b) => a.start - b.start).map((o, i) => ({ ...o, id: o.id || `o${i}` })) };
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { cleanSegments, speechWindows, wordsOnOutput } from "@/lib/video-editor/from-materials";
+import { cleanSegments, phrasesOf, snapToPhrases, speechWindows, wordsOnOutput } from "@/lib/video-editor/from-materials";
 
 describe("ролик из материалов: чистые правила", () => {
   it("речь режется на куски до 20 с, близкие отрезки склеиваются", () => {
@@ -15,10 +15,19 @@ describe("ролик из материалов: чистые правила", ()
       { clip: 0, start: -2, end: 4 }, { clip: 0, start: 3, end: 6 }, { clip: 5, start: 0, end: 3 }, { clip: 1, start: 10, end: 10.3 },
       { clip: 1, start: 20, end: 70 }, { clip: 1, start: 80, end: 99 },
     ], d);
+    // a piece that would pass 58 s is left out whole (never cut mid-phrase)
     expect(out).toEqual([
-      { clip: 0, start: 0, end: 4 }, { clip: 0, start: 4, end: 6 }, { clip: 1, start: 20, end: 70 }, { clip: 1, start: 80, end: 82 },
+      { clip: 0, start: 0, end: 4 }, { clip: 0, start: 4, end: 6 }, { clip: 1, start: 20, end: 70 },
     ]);
-    expect(out.reduce((n, s) => n + s.end - s.start, 0)).toBeCloseTo(58);
+    expect(out.reduce((n, s) => n + s.end - s.start, 0)).toBeCloseTo(56);
+  });
+
+  it("куски начинаются и кончаются на паузах: целые фразы", () => {
+    const phrases = phrasesOf([{ start: 1, end: 2 }, { start: 2.2, end: 4 }, { start: 5, end: 8 }, { start: 9, end: 12 }]);
+    expect(phrases).toEqual([{ start: 1, end: 4 }, { start: 5, end: 8 }, { start: 9, end: 12 }]);
+    // start inside phrase 1, end inside phrase 2 → whole phrases, padded but never into the neighbours
+    expect(snapToPhrases({ clip: 0, start: 2.5, end: 6 }, phrases, 20)).toEqual({ clip: 0, start: 0.85, end: 8.15 });
+    expect(snapToPhrases({ clip: 0, start: 8.9, end: 12.5 }, phrases, 12.6)).toEqual({ clip: 0, start: 8.75, end: 12.6 });
   });
 
   it("слова переносятся на новую шкалу, слова вне кусков выпадают", () => {
@@ -41,5 +50,15 @@ describe("титры у черновика из материалов", () => {
     expect(p.cards.length).toBeGreaterThan(0);
     const c = projectFromClaude({ ...p, cards: [] }, { summary: "", cuts: [], captions: { top: 0.7, uppercase: false, accentWords: [], fontSize: 60, hiddenRanges: [] }, animations: [] } as never);
     expect(c.cards.length).toBeGreaterThan(0);
+  });
+});
+
+import { wholeWords } from "@/lib/montage/claude/plan";
+describe("вырезы монтажа не режут слова", () => {
+  const words = [{ start: 0, end: 0.5 }, { start: 0.6, end: 1.2 }, { start: 2, end: 2.6 }];
+  it("край внутри слова уходит на границу слова", () => {
+    expect(wholeWords({ start: 0.45, end: 2.1 }, words)).toEqual({ start: 0.5, end: 2 });
+    expect(wholeWords({ start: 0.7, end: 1.1 }, words)).toEqual({ start: 0.6, end: 1.2 });
+    expect(wholeWords({ start: 1.3, end: 1.9 }, words)).toEqual({ start: 1.3, end: 1.9 });
   });
 });

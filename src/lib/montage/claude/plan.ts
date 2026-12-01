@@ -57,7 +57,7 @@ export function ownerRules({ width: W, height: H, fps }: Pick<VideoInfo, 'width'
 - Один заметный приём на смысловой бит; разные формы под содержание (разлёт предметов, число, схема, цитата, freeze-подпись товара, полноэкранная вставка). Быстрые, выразительные, полноэкранные моменты.
 - Во время полноэкранной анимации речевые титры скрыты.
 - Тексты анимаций только по смыслу речи, без выдуманных фактов, цен и обещаний; никаких медицинских утверждений.
-- Склейки: убирай только явные паузы > 0.5 с, оговорки и повторы; смысл речи не теряй.
+- Склейки: режь только паузы МЕЖДУ фразами длиннее 0.7 с и явные оговорки/повторы; внутри фразы не режь никогда, оставляй 0.15 с воздуха до и после слов. Речь после склеек должна звучать естественно, без рывков; смысл и связки («поэтому», «а вот») не теряй.
 - Вшитый текст исходника (хук в начале, адрес/контакты/логотип в финале, цены на экране) — смотри на стоп-кадры. Речевые титры не накладываются на вшитый текст: на это время скрой их (captions.hiddenRanges) или поставь так, чтобы не пересекались. Анимации не закрывают вшитый текст; адрес и контакты в финале всегда остаются видимыми и читаемыми.
 
 Жёсткие правила раскладки (проверяются автоматически после тебя):
@@ -175,6 +175,19 @@ export function animLabel(a: Pick<ClaudeAnimation, 'name' | 'title' | 'props'>):
 const cleanWord = (w: string) => w.replace(/[.,!?;:«»"()…—–-]+/g, '').toLowerCase();
 
 /**
+ * A cut never takes half a word: an edge inside a word moves out of it — the start to the word's end, the end to the word's
+ * start (a cut that removes whole words, a slip or a repeat, keeps them whole). Without words the cut stays as it is.
+ */
+export function wholeWords(c: { start: number; end: number }, words: readonly { start: number; end: number }[]): { start: number; end: number } {
+  let { start, end } = c;
+  const atStart = words.find(w => start > w.start + 0.02 && start < w.end - 0.02);
+  if (atStart) start = (atStart.start + atStart.end) / 2 < start ? atStart.end : atStart.start;
+  const atEnd = words.find(w => end > w.start + 0.02 && end < w.end - 0.02);
+  if (atEnd) end = (atEnd.start + atEnd.end) / 2 > end ? atEnd.start : atEnd.end;
+  return { start, end: Math.max(start, end) };
+}
+
+/**
  * The editor project for a Claude plan: Claude's cuts and animations (timing on the timeline), the brand captions of the
  * editor stay (they are editable and exported) but are hidden where Claude hides them and under full-screen inserts;
  * Claude's accent words become caption emphasis. The editor's own rule-based plaques and zooms step aside.
@@ -190,7 +203,7 @@ export function projectFromClaude(base: MontageProject, plan: ClaudeMontagePlan)
   const accent = new Set(plan.captions.accentWords.map(cleanWord).filter(Boolean));
   return {
     ...base,
-    cuts: plan.cuts.filter(c => c.endSec > c.startSec).map((c, i) => ({ id: `claude-${i}`, ...clip(c.startSec, c.endSec) })).filter(c => c.end > c.start),
+    cuts: plan.cuts.filter(c => c.endSec > c.startSec).map(c => wholeWords(clip(c.startSec, c.endSec), base.words)).filter(c => c.end - c.start >= 0.05).map((c, i) => ({ id: `claude-${i}`, ...c })),
     words: accent.size ? base.words.map(w => accent.has(cleanWord(w.text)) ? { ...w, emphasis: true } : w) : base.words,
     // a project made without the transcription step (a draft from pool videos) has words but no caption cards yet
     cards: base.cards.length || !base.words.length ? base.cards : groupWords(base.words, base.style.group),

@@ -41,7 +41,8 @@ function slots(id: TemplateId, f: TemplateFields, d: number): Slot[] {
   const hook = (text: string) => text && out.push({ kind: "hook", at: 0.1, hold: 2.6, o: { text: text.toUpperCase().replace(/ /u, "\n"), tag: brand } });
   const end = () => {
     const parts = [cut(f.cta, 40), cut(f.address, 60), cut(f.domain, 40)].filter(Boolean);
-    if (parts.length) out.push({ kind: "endcard", at: Math.max(0, d - 3.4), hold: 3.3, o: { text: parts.join("\n") } });
+    // never an end card (owner's rule): the call to action is a small label in the middle of the video, while the person still watches
+    if (parts.length) out.push({ kind: "iconlabel", at: Math.max(0, d * 0.62), hold: 2.6, o: { text: parts.join(" · ").slice(0, 60), icon: "map-pin" } });
   };
   switch (id) {
     case "product": hook(title); if (f.price) out.push({ kind: "price", at: d * 0.42, hold: 2.4, o: { text: cut(f.price, 20), chip: cut(f.priceNote, 40) || undefined } }); end(); break;

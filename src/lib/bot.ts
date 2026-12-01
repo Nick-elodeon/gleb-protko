@@ -22,7 +22,8 @@ import { localeOf, tr } from "./tgpult/strings";
 import "./tgpult/wiring";
 import { say as pultSay, row as pultRow, urlButton as pultUrl } from "./tgpult/io";
 import { download as pultDownload } from "./tgpult/io";
-import { MAX_BOT_DOWNLOAD, type TgUpdate } from "./tgpult/types";
+import { MAX_BOT_DOWNLOAD, type TgMessage, type TgUpdate } from "./tgpult/types";
+import * as groups from "./pool/tg-groups";
 
 export type { TgUpdate } from "./tgpult/types";
 
@@ -154,9 +155,15 @@ async function handleReply(chatId: string, user: NonNullable<Awaited<ReturnType<
 
 export async function handleUpdate(u: TgUpdate) {
   if (u.callback_query) return handleCallback(u.callback_query);
-  const m = u.message;
+  if (u.my_chat_member) return handleBotAdded(u.my_chat_member);
+  const m = u.message ?? u.channel_post;
   if (!m) return;
   const chatId = String(m.chat.id);
+  // ---- the team materials group / channel (owner, 01.12): handled before anything else, never acts as a linked user
+  if (!pult.isPrivateChat(m.chat)) {
+    if (await handleGroupMessage(m, chatId)) return;
+    if (u.channel_post) return;
+  }
   // Critic P0-4: a group chat never acts as a linked user (anyone in the group could write as the owner). Old group links
   // stay in the database but are ignored; the content studio of an allow-listed chat keeps working as before.
   const privateChat = pult.isPrivateChat(m.chat) && (m.from?.id == null || String(m.from.id) === chatId);
@@ -328,6 +335,8 @@ const GROUP_SAFE_CALLBACKS = new Set(["clear", "fmt", "edit", "regen"]);
 async function handleCallback(q: NonNullable<TgUpdate["callback_query"]>) {
   const chatId = String(q.message?.chat.id ?? "");
   const [action, a1, a2] = (q.data ?? "").split(":");
+  if (action === "pg") return handleGroupBrand(q, chatId, a1, a2);
+  if (action === "mg") return handleConnectButton(q, a1, a2);
   // Critic P0-4: the button acts for the person who pressed it, and only in their own private chat with the bot. In a group
   // anyone could press «Одобрить» / «Опубликовать» as the linked owner: there only drafting buttons work.
   if (!pult.pressedByChatOwner(q) && !GROUP_SAFE_CALLBACKS.has(action)) {
@@ -417,4 +426,110 @@ async function handlePoolCallback(q: NonNullable<TgUpdate["callback_query"]>, ch
     await tgAnswer(q.id, FAIL_TEXT).catch(() => undefined);
     console.error("[bot:pool]", (e as Error).message);
   }
+}
+
+
+// ------------------------------------------------------------------ team materials group (owner, 01.12)
+
+async function canManageMaterials(fromId: number | undefined): Promise<{ id: string; name: string | null } | null> {
+  if (fromId == null) return null;
+  const u = await linkedUser(String(fromId));
+  if (!u) return null;
+  if (u.role === "owner") return { id: u.id, name: u.name ?? null };
+  const ps = await sessionFromUser(u);
+  const { can } = await import("./auth/can");
+  return can(ps, "pool.write") ? { id: u.id, name: u.name ?? null } : null;
+}
+
+function whoSent(m: TgMessage): string {
+  if (m.sender_chat && !m.from?.id) return m.sender_chat.title ?? m.chat.title ?? "канал";
+  return [m.from?.first_name, m.from?.last_name].filter(Boolean).join(" ") || m.from?.username || "коллега";
+}
+
+/** Returns true when the message belonged to the team materials flow (a command or a message of a connected group). */
+async function handleGroupMessage(m: TgMessage, chatId: string): Promise<boolean> {
+  const thread = m.is_topic_message ? m.message_thread_id ?? null : null;
+  const reply = groups.replyExtra(m);
+  const cmd = groups.materialsCommand(m.text);
+  if (cmd) {
+    const who = await canManageMaterials(m.from?.id);
+    if (!who) {
+      await tgm.sendText(chatId, "Подключить группу для материалов может только владелец (Telegram должен быть привязан в панели: Настройки → Профиль).", undefined, reply).catch(() => undefined);
+      return true;
+    }
+    if (cmd === "off") {
+      const ok = await groups.unregisterIntakeChat(chatId, thread);
+      await tgm.sendText(chatId, ok ? "Отключил: материалы отсюда больше не собираю." : "Эта группа и так не подключена.", undefined, reply).catch(() => undefined);
+      return true;
+    }
+    const business = cmd === "ask" ? null : cmd;
+    await groups.registerIntakeChat({ chatId, thread, title: m.chat.title ?? "группа", business, addedBy: who.id });
+    const sees = await groups.botSeesEverything(chatId);
+    const where = thread ? "в этой теме" : "в эту группу";
+    const brand = business ? `Всё, что пришлют ${where}, — материалы <b>${groups.BRAND_LABEL[business]}</b>.` : `Бренд выбирается при загрузке: подпись <b>#polar</b> или <b>#homestory</b>, иначе под файлами появятся кнопки [Polar] [HomeStory].`;
+    await tgm.sendText(chatId, [
+      `✅ Подключено. Фото, видео и файлы ${where} попадут в панель: <b>Контент → Материалы</b> и пойдут в карусели, сториз и ролики.`,
+      brand,
+      "Описание можно писать в подписи к файлу. Видео до 2 ГБ. Фото лучше отправлять «как файл» — без сжатия.",
+      sees ? "" : "\n⚠️ Сейчас я вижу в группе только команды. Сделайте меня <b>администратором группы</b> (права можно не давать никакие) — иначе фото и видео до меня не дойдут.",
+    ].filter(Boolean).join("\n"), undefined, reply).catch((e) => console.error("[group]", (e as Error).message));
+    return true;
+  }
+  const reg = await groups.intakeChatFor(chatId, thread);
+  if (!reg) return false;
+  if (m.from?.is_bot) return true;
+  const linked = m.from?.id != null ? await linkedUser(String(m.from.id)) : null;
+  const business = reg.business ?? groups.businessFromText(m.caption ?? m.text);
+  const g = { business, reply, who: whoSent(m) };
+  const user = { id: linked?.id ?? null, businesses: null };
+  if (hasPoolMedia(m)) { await intakeMedia(m, chatId, user, g); return true; }
+  if (m.text && MATERIAL_TAG.test(m.text)) { await intakeText(m, chatId, user, g); return true; }
+  return true; // ordinary chat in the group: silent
+}
+
+/** [Polar] [HomeStory] under a batch of the team group: anyone in the connected group may answer. */
+async function handleGroupBrand(q: NonNullable<TgUpdate["callback_query"]>, chatId: string, code: string, collectionId: string) {
+  const business = code === "p" ? "polar" as const : code === "h" ? "homestory" as const : null;
+  if (!business || !/^[0-9a-f-]{36}$/iu.test(collectionId ?? "")) return void await tgAnswer(q.id, NO_ACCESS_TEXT);
+  const [own] = await db().select({ chatId: schema.materialCollections.chatId }).from(schema.materialCollections).where(eq(schema.materialCollections.id, collectionId));
+  if (!own || own.chatId !== chatId || !(await groups.intakeChats()).some((c) => c.chatId === chatId)) return void await tgAnswer(q.id, NO_ACCESS_TEXT);
+  const by = q.from ? await linkedUser(String(q.from.id)) : null;
+  try {
+    await setBatchAnswers(collectionId, { business }, { id: by?.id ?? null });
+    await tgAnswer(q.id, `Записал: ${groups.BRAND_LABEL[business]}`);
+    if (q.message) await tgm.editText(chatId, q.message.message_id, `✅ В материалы <b>${groups.BRAND_LABEL[business]}</b>.`, null).catch(() => undefined);
+  } catch (e) {
+    console.error("[group:brand]", (e as Error).message);
+    await tgAnswer(q.id, FAIL_TEXT).catch(() => undefined);
+  }
+}
+
+/** The bot was added to a group or a channel: the owner who added it gets a question in the private chat. */
+async function handleBotAdded(u: NonNullable<TgUpdate["my_chat_member"]>) {
+  const st = u.new_chat_member?.status;
+  if (!st || !["member", "administrator"].includes(st) || pult.isPrivateChat(u.chat)) return;
+  const who = await canManageMaterials(u.from?.id);
+  if (!who || !u.from) return;
+  const id = String(u.chat.id);
+  if ((await groups.intakeChats()).some((c) => c.chatId === id)) return;
+  await tgm.sendText(String(u.from.id), `Меня добавили в «${tgm.escapeHtml(u.chat.title ?? "группу")}». Собирать оттуда материалы для контента?`, [
+    [{ text: "Да, бренд выбирать при загрузке", callback_data: `mg:a:${id}` }],
+    [{ text: "Только Polar", callback_data: `mg:p:${id}` }, { text: "Только HomeStory", callback_data: `mg:h:${id}` }],
+    [{ text: "Нет", callback_data: `mg:x:${id}` }],
+  ]).catch((e) => console.error("[group:added]", (e as Error).message));
+}
+
+async function handleConnectButton(q: NonNullable<TgUpdate["callback_query"]>, code: string, chatId: string) {
+  if (!pult.pressedByChatOwner(q) || !/^-\d+$/u.test(chatId ?? "")) return void await tgAnswer(q.id, NO_ACCESS_TEXT);
+  const who = await canManageMaterials(q.from?.id);
+  if (!who) return void await tgAnswer(q.id, NO_ACCESS_TEXT);
+  const here = String(q.message?.chat.id ?? "");
+  if (code === "x") { await tgAnswer(q.id, "Хорошо"); if (q.message) await tgm.editText(here, q.message.message_id, "Не подключаю.", null).catch(() => undefined); return; }
+  const business = code === "p" ? "polar" as const : code === "h" ? "homestory" as const : null;
+  const chat = await tgm.tg<{ title?: string }>("getChat", { chat_id: chatId }).catch(() => ({} as { title?: string }));
+  await groups.registerIntakeChat({ chatId, thread: null, title: chat.title ?? "группа", business, addedBy: who.id });
+  const sees = await groups.botSeesEverything(chatId);
+  await tgAnswer(q.id, "Подключено");
+  if (q.message) await tgm.editText(here, q.message.message_id, `✅ «${tgm.escapeHtml(chat.title ?? "группа")}» подключена: материалы попадут в Контент → Материалы${business ? ` (${groups.BRAND_LABEL[business]})` : ", бренд выбирается при загрузке"}.${sees ? "" : "\n⚠️ Сделайте меня администратором группы, иначе я не вижу фото и видео."}`, null).catch(() => undefined);
+  await tgm.sendText(chatId, `Привет! Кидайте сюда фото и видео для контента — я сохраню их в панель.${business ? "" : " Бренд: подпись #polar или #homestory, или кнопка под файлами."}`).catch(() => undefined);
 }

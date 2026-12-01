@@ -58,14 +58,17 @@ export const hasPoolMedia = (m: TgMessage) => poolItems(m).length > 0;
 
 export type IntakeResult = { handled: boolean; collectionId?: string; duplicates?: number };
 
-export async function intakeMedia(m: TgMessage, chatId: string, user: IntakeUser): Promise<IntakeResult> {
+/** The team group (tg-groups.ts): the brand is known or asked with buttons, replies go to the same topic as a reply. */
+export type GroupIntake = { business: Business | null; reply: Record<string, unknown>; who: string };
+
+export async function intakeMedia(m: TgMessage, chatId: string, user: IntakeUser, group?: GroupIntake): Promise<IntakeResult> {
   const items = poolItems(m);
   if (!items.length) return { handled: false };
   const fwd = forwardOf(m);
   const caption = (m.caption ?? "").replace(MATERIAL_TAG, "").trim() || null;
   const coll = await resolveCollection({ chatId, messageId: m.message_id, mediaGroupId: m.media_group_id ?? null, userId: user?.id ?? null });
   await setCollectionNote(coll.id, caption);
-  const business = await defaultBusinessFor(user?.businesses);
+  const business = group ? group.business : await defaultBusinessFor(user?.businesses);
   const S = schema.materialSourceFiles;
   let dups = 0;
   const ids: { id: string; big: boolean }[] = [];
@@ -90,7 +93,16 @@ export async function intakeMedia(m: TgMessage, chatId: string, user: IntakeUser
     }
     ids.push({ id: row.id, big: isBig(it.file.file_size) });
   }
-  if (await claimPrompt(coll.id)) {
+  if (group) {
+    if (await claimPrompt(coll.id)) {
+      const { brandButtons, BRAND_LABEL } = await import("./tg-groups");
+      const text = business
+        ? `✅ ${tgm.escapeHtml(group.who)}: в материалы <b>${BRAND_LABEL[business]}</b>.`
+        : `✅ ${tgm.escapeHtml(group.who)}: получил. Для какого бренда?`;
+      const sent = await tgm.sendText(chatId, text, business ? undefined : brandButtons(coll.id), group.reply).catch((e) => { console.error("[intake:group]", (e as Error).message); return null; }) as { message_id?: number } | null;
+      if (sent?.message_id) await setPromptMessage(coll.id, sent.message_id);
+    }
+  } else if (await claimPrompt(coll.id)) {
     const hint = items.some((i) => i.compressed) ? "\n<i>Фото «как файл» сохранят исходное качество.</i>" : "";
     // No buttons: whose it is, people in frame and the format are decided in the panel (Контент → Пул).
     const sent = await tgm.sendText(chatId, `${BATCH_PROMPT}${fwd ? `\n<i>Пересылка: ${tgm.escapeHtml(fwd.label)}. Права не подтверждены, решит владелец.</i>` : ""}${hint}`).catch(() => null) as { message_id?: number } | null;
@@ -104,14 +116,14 @@ export async function intakeMedia(m: TgMessage, chatId: string, user: IntakeUser
 }
 
 /** A text material: `#материал текст`, `#заметка …`, or a forwarded text. Returns the id or null when the message is not one. */
-export async function intakeText(m: TgMessage, chatId: string, user: IntakeUser): Promise<string | null> {
+export async function intakeText(m: TgMessage, chatId: string, user: IntakeUser, group?: GroupIntake): Promise<string | null> {
   const raw = m.text?.trim() ?? "";
   const fwd = forwardOf(m);
   const tagged = MATERIAL_TAG.test(raw);
   if (!raw || (!tagged && !fwd) || raw.startsWith("/")) return null;
   const body = raw.replace(MATERIAL_TAG, "").trim();
   if (!body) return null;
-  const business = await defaultBusinessFor(user?.businesses);
+  const business = group ? group.business : await defaultBusinessFor(user?.businesses);
   const id = await withTx(async (tx) => {
     const [x] = await tx.insert(schema.materialItems).values({
       kind: "text", business, body, note: null, title: body.split("\n")[0].slice(0, 80), sourceKind: "telegram",
@@ -121,7 +133,7 @@ export async function intakeText(m: TgMessage, chatId: string, user: IntakeUser)
     await mutate(tx, { entityType: "material", entityId: x.id, action: "create", actor: userActor(user?.id), changes: { source: [null, "telegram"], kind: [null, "text"] } });
     return x.id;
   });
-  await tgm.sendText(chatId, "Записал в материалы ✅");
+  await tgm.sendText(chatId, "Записал в материалы ✅", undefined, group?.reply ?? {});
   return id;
 }
 

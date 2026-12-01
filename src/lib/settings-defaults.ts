@@ -100,6 +100,11 @@ export type SettingsMap = {
   /** M1-6 (A.1.3): the bot of materials. `defaultBusiness`: ask every time (buttons) | a business; `peopleDefault`: what «Люди» is when nobody answers. */
   "pool.bot": { defaultBusiness: "ask" | "polar" | "homestory"; peopleDefault: "unknown" };
   /**
+   * Telegram groups / channels / forum topics where the whole team drops materials (owner, 01.12). `business` null: the bot asks
+   * under every batch (buttons Polar / HomeStory) unless the caption has #polar / #homestory. `thread`: one topic of a forum group.
+   */
+  "pool.groups": { chats: Array<{ chatId: string; thread: number | null; title: string; business: "polar" | "homestory" | null; addedBy: string | null; at: string }> };
+  /**
    * M6 (MARKETING-PLAN G, `08`, `11` §4.3): attribution and conversion return. `conversionsPaused` — the emergency switch «пауза всех исходящих
    * конверсий» (deliveries wait, nothing is lost); lookbacks of the last paid touch; `leadHoldMinutes` — anti-spam hold of a lead before CAPI /
    * Data Manager (`13` P1-19); `callNumbers` — static numbers per source (owner's decision); retention in days / months (`11` §9.2 п.5).
@@ -180,6 +185,7 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
   "pool.ai": { describePeopleless: true },
   "video.claudeStyle": { guide: "", examples: [], learnedRules: [] },
   "pool.bot": { defaultBusiness: "ask", peopleDefault: "unknown" },
+  "pool.groups": { chats: [] },
   tracking: {
     conversionsPaused: false, pausedBy: null, pausedAt: null, lookbackPolar: 14, lookbackHomestory: 60, leadHoldMinutes: 60, callNumbers: [],
     retention: { ipDays: 7, touchMonths: 13, conversionMonths: 24, callMonths: 13 },

@@ -3,7 +3,11 @@ export type TgFile = { file_id: string; /** Stable between bots and time: the ke
 /** `forward_origin` of the Bot API 7+ (and the legacy `forward_*` fields): where a forwarded message came from. */
 export type TgForwardOrigin = { type: "user" | "hidden_user" | "chat" | "channel"; sender_user?: { first_name?: string; last_name?: string; username?: string }; sender_user_name?: string; sender_chat?: { title?: string; username?: string }; chat?: { title?: string; username?: string } };
 export type TgMessage = {
-  message_id: number; chat: { id: number; type?: string }; from?: { id?: number; first_name?: string };
+  message_id: number; chat: { id: number; type?: string; title?: string }; from?: { id?: number; first_name?: string; last_name?: string; username?: string; is_bot?: boolean };
+  /** Forum groups: the topic the message is in. */
+  message_thread_id?: number; is_topic_message?: boolean;
+  /** A post in a channel / an anonymous admin: the chat that sent it. */
+  sender_chat?: { id: number; title?: string };
   /** Unix seconds (Telegram always sends it; optional here for hand-made test updates). */
   date?: number;
   /** A reply to a bot message: a reply to a notification becomes a comment (1C.4). */
@@ -28,7 +32,13 @@ export const isPrivateChat = (chat: { id: number | string; type?: string } | und
  */
 export const pressedByChatOwner = (q: TgCallback): boolean =>
   !!q.from && !!q.message && isPrivateChat(q.message.chat) && String(q.from.id) === String(q.message.chat.id);
-export type TgUpdate = { update_id: number; message?: TgMessage; callback_query?: TgCallback };
+export type TgUpdate = {
+  update_id: number; message?: TgMessage; callback_query?: TgCallback;
+  /** Posts of a channel the bot is an admin of (the materials channel). */
+  channel_post?: TgMessage;
+  /** The bot was added to / removed from a group or channel. */
+  my_chat_member?: { chat: { id: number; type?: string; title?: string }; from?: { id: number }; new_chat_member?: { status?: string } };
+};
 
 /** A file the user sent, remembered by Telegram `file_id` until it is attached somewhere. */
 export type FileDesc = { fileId: string; name: string; mime: string; size: number };

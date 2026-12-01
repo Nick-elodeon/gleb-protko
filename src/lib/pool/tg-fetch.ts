@@ -44,6 +44,8 @@ export async function finishBatch(collectionId: string | null, chatId: string | 
   if (!(await claimSummary(collectionId))) return;
   const [{ n }] = await db().select({ n: sql<number>`count(*)::int` }).from(S()).where(and(eq(S().collectionId, collectionId), eq(S().compressed, true), eq(S().state, "live")));
   const hint = n > 0 ? "\nСовет: чтобы сохранить исходное качество, отправляйте фото «как файл»." : "";
+  // the team group: the brand line under the batch is enough; a summary only when something was not saved (no chat noise)
+  if (chatId?.startsWith("-") && p.failed + p.skipped === 0) return;
   await notify(chatId, `${summaryText(p)}${hint}`);
 }
 

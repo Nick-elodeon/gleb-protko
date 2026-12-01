@@ -49,10 +49,10 @@ export async function tg<T = unknown>(method: string, payload: Record<string, un
 
 export const kb = (rows: Keyboard) => ({ inline_keyboard: rows });
 
-export function sendText(chatId: string | number, text: string, keyboard?: Keyboard) {
+export function sendText(chatId: string | number, text: string, keyboard?: Keyboard, extra: Record<string, unknown> = {}) {
   return tg<{ message_id: number }>("sendMessage", {
     chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true,
-    ...(keyboard ? { reply_markup: kb(keyboard) } : {}),
+    ...(keyboard ? { reply_markup: kb(keyboard) } : {}), ...extra,
   });
 }
 
@@ -219,8 +219,15 @@ export const logOut = () => tg<boolean>("logOut", {});
 export const getWebhookInfo = () => tg<{ url: string; pending_update_count: number; last_error_message?: string; last_error_date?: number }>("getWebhookInfo", {});
 export const getMe = () => tg<{ id: number; username?: string }>("getMe", {});
 
+/** Updates the work bot receives: messages, buttons, posts of the materials channel, the bot added to a group. */
+export const BOT_UPDATES = ["message", "callback_query", "channel_post", "my_chat_member"] as const;
+
+export function editText(chatId: string | number, messageId: number, html: string, keyboard?: Keyboard | null) {
+  return tg("editMessageText", { chat_id: chatId, message_id: messageId, text: html, parse_mode: "HTML", reply_markup: keyboard ? kb(keyboard) : { inline_keyboard: [] } });
+}
+
 export function setWebhook(url: string, secret: string) {
-  return tg("setWebhook", { url, secret_token: secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: false });
+  return tg("setWebhook", { url, secret_token: secret, allowed_updates: [...BOT_UPDATES], drop_pending_updates: false });
 }
 
 export function allowedChat(chatId: string | number) {

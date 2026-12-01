@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 set -a; source .env; set +a
 hook() { # token url secret
   [[ -n "$1" ]] || return 0
-  curl -fsS "https://api.telegram.org/bot$1/setWebhook" -d "url=$2" -d "secret_token=$3" -d 'allowed_updates=["message","callback_query"]' >/dev/null \
+  curl -fsS "https://api.telegram.org/bot$1/setWebhook" -d "url=$2" -d "secret_token=$3" -d 'allowed_updates=["message","callback_query","channel_post","my_chat_member"]' >/dev/null \
     && echo "  Telegram-вебхук: $2" || echo "  Не удалось поставить вебхук: $2"
 }
 # The work bot on our own Bot API server (TELEGRAM_API_BASE_URL): its webhook lives there and survives restarts.

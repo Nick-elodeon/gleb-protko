@@ -105,6 +105,10 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
           <span><span className="block font-bold">{t("content.studio.video")}</span><span className="block text-sm text-muted">{t("content.studio.montazhRolikaTitryRamka")}</span></span>
           <span className="btn-ghost shrink-0">{t("content.common.otkryt")}</span>
         </Link>
+        {flags["content.video"] && flags["content.remix"] && <Link href="/content/video/remix" className="card flex items-center justify-between gap-3 p-4 hover:bg-stone-2" data-testid="tile-remix">
+          <span><span className="block font-bold">{t("content.studio.remix")}</span><span className="block text-sm text-muted">{t("content.studio.remixText")}</span></span>
+          <span className="btn-ghost shrink-0">{t("content.common.otkryt")}</span>
+        </Link>}
       </div>
       <p className="text-sm text-muted">{t("content.studio.fotoVideoIGolosovye")}{ai ? t("content.studio.iiSoberetPostI") : v2 ? t("content.studio.postSoberetsyaPoShablonu") : t("content.studio.postSozdastsyaChernovikomTekst")}</p>
       <Studio

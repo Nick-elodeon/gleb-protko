@@ -577,6 +577,8 @@
   "content.studio.postSozdaetsyaPustymChernovikom": "пост создаётся пустым черновиком: вы вставляете текст и кадры сами и отмечаете «Опубликовано вручную».",
   "content.studio.postSozdastsyaChernovikomNa": ". Пост создастся черновиком на это время.",
   "content.studio.postSozdastsyaChernovikomTekst": "пост создастся черновиком, текст и кадры вы заполните сами.",
+  "content.studio.remix": "Ремикс",
+  "content.studio.remixText": "Своё видео → две-три разные версии в черновики",
   "content.studio.s": "{durationSec} с",
   "content.studio.sdelatIzEtogo": "Сделать из этого",
   "content.studio.sgenerirovat": "Сделать пост с ИИ",

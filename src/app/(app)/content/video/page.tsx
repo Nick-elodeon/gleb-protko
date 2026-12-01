@@ -20,7 +20,8 @@ export const dynamic = "force-dynamic";
 export default async function VideoPage({ searchParams }: { searchParams: Promise<{ asset?: string; at?: string }> }) {
   const sp = await searchParams;
   const s = await guardNav("content");
-  if ((await loadFeatureFlags())["content.video"] !== true) notFound();
+  const flags = await loadFeatureFlags();
+  if (flags["content.video"] !== true) notFound();
   const scope = await getScope();
   const businesses = scopeBiz(scope).filter((b) => s.businesses.includes(b) && can(s, "content.write", { business: b }));
   const projects = await listProjects(s, { business: scope === "all" ? null : scope });
@@ -43,6 +44,12 @@ export default async function VideoPage({ searchParams }: { searchParams: Promis
       {businesses.length > 0 && (
         <FromMaterials businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} languages={languages} preselectAsset={sp.asset} maxClips={FROM_MATERIALS.maxClips}
           materials={materials.map((m) => ({ id: m.id, assetId: m.assetId, name: m.title || m.name || "видео", bytes: m.bytes, durationSec: m.durationSec, business: m.business, createdAt: m.createdAt.toISOString() }))} />
+      )}
+      {businesses.length > 0 && flags["content.remix"] === true && (
+        <Link href="/content/video/remix" className="card flex items-center justify-between gap-3 p-4 hover:bg-stone-2" data-testid="video-remix">
+          <span><span className="block font-bold">Ремикс</span><span className="block text-sm text-muted">Своё видео → две-три разные версии-черновика</span></span>
+          <span className="btn-ghost shrink-0">Открыть</span>
+        </Link>
       )}
       <div>
         <h2 className="h2 mb-2">Проекты</h2>

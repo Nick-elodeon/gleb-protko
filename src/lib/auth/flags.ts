@@ -19,7 +19,7 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   "nav.autopilot": true,
   // ---- wave 5 «Контент». Integrated packages (B, D, E, F, V) are ON: the owner wants to see everything in production. Safe without keys:
   // no Gemini/Claude key → manual twin of every AI step; no Meta/Threads connection → manual package «Опубликовать вручную».
-  // Off: packages that are not part of this build (C editor, remix) and Q5 «shared lessons between brands».
+  // Off: Q5 «shared lessons between brands».
   /** Studio v2: «Создать», carousel composition, versions, checks (B). */
   "content.carousel": true,
   /** Slide editor (layers v2), fonts, own photos modes, design lessons (C). */
@@ -36,8 +36,8 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   "content.queue": true,
   /** Video editor (V): works in the browser; speech to text only on explicit consent or pasted text. */
   "content.video": true,
-  /** Reels remix (V, deferred). */
-  "content.remix": false,
+  /** «Ремикс»: own pool video → 2–3 different draft video projects of the same business (src/lib/remix). Manual planner, no publishing. */
+  "content.remix": true,
   /** SEO audit (F). */
   "content.seo": true,
   /** Ads: ad level, verdicts, analysis, history (F). */

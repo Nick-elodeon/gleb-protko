@@ -18,6 +18,8 @@ export const KNOWN_KINDS = [
   "ads.pause", "ads.resume", "ads.budget", "ads.negative", "ads.keyword", "ads.revert",
   // M4: budget protection
   "ads.ip_exclude", "ads.autopause_confirm", "ads.emergency_stop",
+  // запуск рекламы из панели: создать на паузе, затем включить (owner, web + 2FA)
+  "ads.create", "ads.launch",
 ] as const;
 /** Known kinds plus any `domain.action` string a later package introduces. */
 export type ApprovalKind = (typeof KNOWN_KINDS)[number] | `${string}.${string}`;

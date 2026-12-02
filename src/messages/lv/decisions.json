@@ -523,5 +523,13 @@
   "decisions.unsub.agentPurpose": "Saprast, vai HomeStory klients lūdz pārtraukt automātiskās ziņas, kad noteikumi nav droši.",
   "decisions.unsub.activityRule": "Klients lūdza nerakstīt: automātiskās ziņas apturētas",
   "decisions.unsub.activityAi": "Klients lūdza nerakstīt (saprata MI): automātiskās ziņas apturētas",
-  "decisions.unsub.activityDecision": "Automātiskās ziņas apturētas pēc lēmuma: klients lūdza nerakstīt"
+  "decisions.unsub.activityDecision": "Automātiskās ziņas apturētas pēc lēmuma: klients lūdza nerakstīt",
+  "decisions.kindText.sozdatReklamuNaPauze": "Jauna reklāma pauzē",
+  "decisions.kindText.sozdatVKabineteNaPauze": "Izveidot pauzē",
+  "decisions.kindText.vKabinetePoyavitsyaKampaniyaNaPauze": "Reklāmas kontā parādīsies kampaņa, grupa un sludinājums pauzē. Naudu netērē.",
+  "decisions.kindText.kampaniyuNaPauzeMozhnoUdalit": "Kampaņu pauzē var izdzēst Ads Manager.",
+  "decisions.kindText.zapuskReklamy": "Reklāmas palaišana",
+  "decisions.kindText.zapustitReklamu": "Palaist reklāmu",
+  "decisions.kindText.reklamaNachnetTratitDoPotolka": "Reklāma sāks rādīties un tērēt naudu: ne vairāk par summu kartītē, līdz beigu datumam.",
+  "decisions.kindText.postavitNaPauzuMozhnoVPaneli": "Apturēt var panelī ar vienu pogu."
 }

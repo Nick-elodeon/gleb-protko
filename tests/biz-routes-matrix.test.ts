@@ -56,6 +56,8 @@ const CASES: Record<string, Case> = {
   "ads/google/queries POST": hs({ b: () => ({ action: "label", business: "polar", term: "x", label: "relevant" }) }),
   "ads/import POST": hs({ b: () => ({ business: "polar", row: { date: "2026-11-01", spend: 1 } }) }),
   "ads/killswitch POST": none(SAFE_STOP),
+  "ads/launches POST": hs({ b: () => ({ business: "polar", accountId: "act_1", spec: {} }) }),
+  "ads/launches/[id] POST": hs({ p: id("pLaunch"), b: () => ({ action: "request_launch" }), hides: "запуск чужого предприятия не выдаём: 404" }),
   "ads/lessons POST": none("урок из бэктеста: `proposeLesson` берёт предприятие бэктеста и проверяет права (tests/ads-backtest.test.ts)"),
   "ads/manual-spend POST": hs({ b: () => ({ business: "polar", periodFrom: "2026-10-01", periodTo: "2026-10-31", spendCents: 100 }) }),
   "ads/manual-spend DELETE": none("удаление ручного расхода: `deleteManualSpend(s, id)` проверяет предприятие строки (tests/ads-repo.test.ts)"),
@@ -394,6 +396,7 @@ beforeAll(async () => {
   f.hLine = await ins("bankLines", { statementId: f.hStatement.id, bookedOn: "2026-11-01", amountCents: 100, dedupeKey: "d1" });
   f.pLead = await ins("leadAttribution", { business: "polar", contactId: f.pc.id, leadKind: "form", sourceRef: "s1", leadAt: new Date() });
   f.pSocial = await ins("socialConnections", { business: "polar", channel: "instagram", externalId: "ig-1" });
+  f.pLaunch = await ins("adsLaunches", { business: "polar", accountId: "act_1", spec: { campaignName: "x" }, specHash: "h" });
   f.pDelivery = await ins("publicationDeliveries", { business: "polar", postId: f.pPost.id, channel: "instagram", requestKey: "rk1" });
 }, 120_000);
 afterAll(async () => { await dbm.closeDb(); });

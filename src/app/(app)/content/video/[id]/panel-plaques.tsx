@@ -10,6 +10,7 @@ import { addPlaqueAtPlayhead } from "./graphics-menu";
 import { FIELD_LABEL, TEMPLATES, TEMPLATE_IDS, applyTemplate, type FieldKey, type TemplateFields, type TemplateId } from "@/lib/video-editor/templates";
 import type { MontagePlan } from "@/lib/montage/plan-schema";
 import type { Ed } from "./ed";
+import { plaqueSlots } from "@/lib/video-editor/caption-text";
 import { clock } from "./util";
 
 type PlanReply = { mode: "ai"; plan: MontagePlan; runId: string; issues: string[] } | { mode: "manual"; text: string };
@@ -116,6 +117,7 @@ function AnimPlaques({ ed }: { ed: Ed }) {
             </div>
           )}
           {sel.fullscreen && <p className="text-xs text-muted">Эта вставка на весь кадр: двигать её не нужно.</p>}
+          <PlaqueTexts ed={ed} name={sel.name} />
         </div>
       )}
     </section>
@@ -202,5 +204,34 @@ function SmartPlan({ ed }: { ed: Ed }) {
       )}
       {note && <p role="alert" className="mt-2 text-sm text-bad-text" data-testid="plan-note">{note}</p>}
     </section>
+  );
+}
+
+/** The words on the plaque, editable in place (titles, lines, kicker): changes show in the preview at once. */
+function PlaqueTexts({ ed, name }: { ed: Ed; name: string }) {
+  const idx = (ed.proj.anims ?? []).findIndex((a) => a.name === name);
+  if (idx < 0) return null;
+  const one = { anims: [(ed.proj.anims ?? [])[idx]] };
+  const { slots, texts } = plaqueSlots(one);
+  if (!slots.length) return null;
+  const setText = (k: number, v: string) => ed.setProj((p) => {
+    const anims = [...(p.anims ?? [])];
+    const s = slots[k];
+    const props = { ...(anims[idx].props ?? {}) };
+    if (s.idx === null) props[s.key] = v;
+    else { const arr = [...(props[s.key] as unknown[])]; arr[s.idx] = v; props[s.key] = arr; }
+    anims[idx] = { ...anims[idx], props };
+    // the plan keeps the same props: a later revision starts from the edited text
+    const claude = p.claude ? { ...p.claude, animations: p.claude.animations.map((a) => (a.name === name ? { ...a, props: { ...a.props, [s.key]: props[s.key] } } : a)) } : p.claude;
+    return { ...p, anims, claude };
+  });
+  return (
+    <div className="space-y-1.5" data-testid="plaque-texts">
+      <div className="text-sm font-semibold">Текст на плашке</div>
+      {slots.map((s, k) => (
+        <input key={`${s.key}-${s.idx ?? ""}`} className="input" value={texts[k]} maxLength={200} disabled={!ed.canWrite}
+          aria-label={`Текст ${k + 1}`} onChange={(e) => setText(k, e.target.value)} />
+      ))}
+    </div>
   );
 }

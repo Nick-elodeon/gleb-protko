@@ -76,7 +76,9 @@ async function fetchInParts(url: string): Promise<Blob | null> {
 export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUrl }: EditorProps) {
   const [hist, setHist] = useState<History<MontageDoc>>(() => historyOf(doc));
   const [saved, setSaved] = useState<{ doc: MontageDoc; version: number }>({ doc, version: project.currentVersion });
-  const [tab, setTab] = useState<Tab>("text");
+  // ?revise=… from the post page: open «Автомонтаж» with the request in the edit box (only the parts it names will change)
+  const [reviseText] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("revise") ?? "").slice(0, 2000));
+  const [tab, setTab] = useState<Tab>(reviseText ? "ai" : "text");
   const [msg, setMsg] = useState<{ tone: "ok" | "bad" | "info"; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [title, setTitle] = useState(project.title);
@@ -260,7 +262,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   }, [setProj]);
   const claude = useClaudeMontage({
     projectId: project.id, canWrite, url, words: mp.words, video: claudeVideo, sourceTime: t, fontFamily: mp.style.fontFamily,
-    timing: mp.anims, captionBand, storedPlan: proj.claude, onApply: applyClaude, onSeek: seekSource, say,
+    timing: mp.anims, captionBand, storedPlan: proj.claude, onApply: applyClaude, onSeek: seekSource, say, initialFeedback: reviseText || undefined,
   });
 
   // ---- plaques on the preview: pick one by a click, drag it by hand (the move is stored as a frame fraction, the export draws the same)

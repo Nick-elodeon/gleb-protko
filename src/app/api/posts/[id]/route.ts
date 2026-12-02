@@ -154,10 +154,11 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
         if (lang && /титр|субтитр|caption|subtit/iu.test(a.instruction)) {
           const { translateCaptions } = await import("@/lib/video-editor/translate-captions");
           const r = await translateCaptions(m.projectId, lang, s.userId).catch((e: Error) => ({ error: e.message }));
-          if ("version" in r) return json({ ok: false, montage: m.url, message: `Титры переведены, монтаж не менялся (версия ${r.version}). Проверьте и нажмите «Экспорт и пост».` });
+          if ("version" in r) return json({ ok: false, montage: m.url, message: `Титры и надписи переведены, склейки и тайминг не менялись (версия ${r.version}). Проверьте и нажмите «Экспорт и пост».` });
           return json({ ok: false, montage: m.url, message: `Титры не перевелись: ${r.error} Открываю монтаж.` });
         }
-        return json({ ok: false, montage: m.url, message: "Титры, монтаж, длина и музыка меняются в монтаже ролика, видео здесь не пересобирается. Открываю монтаж: там все версии." });
+        const sep = m.url.includes("?") ? "&" : "?";
+        return json({ ok: false, montage: `${m.url}${sep}revise=${encodeURIComponent(a.instruction.slice(0, 1500))}`, message: "Открываю монтаж с вашей правкой: нажмите «Поправить». Изменится только то, о чём просите, остальное останется как было." });
       }
       await stopQueued(cur.status, "пост переделывается");
       await db().update(schema.posts).set({ status: "generating", updatedAt: new Date() }).where(eq(schema.posts.id, id));

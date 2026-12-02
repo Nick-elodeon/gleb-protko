@@ -17,7 +17,7 @@ import { askJson, AiUnavailable } from "@/lib/ai";
 import { escapeUntrusted } from "@/lib/ai/untrusted";
 import { getSetting, setSetting } from "@/lib/settings";
 import {
-  PLAN_SCHEMA, REVISE_SCHEMA, brandSection, fromRawPlan, layoutProblems, mergeRevision, ownerRules,
+  PLAN_SCHEMA, REVISE_SCHEMA, brandSection, fromRawPlan, layoutProblems, mergeRevision, ownerRules, reviseScope, lockToScope, type ReviseScope,
   type BrandMontageStyle, type ClaudeMontagePlan, type ClaudeWord, type VideoInfo, type RawAnimation, type ClaudeCaptions, type ClaudeCut,
 } from "@/lib/montage/claude/plan";
 import { stylePackFor } from "./service";
@@ -264,12 +264,21 @@ export async function reviseMontage(c: CallCommon & { plan: ClaudeMontagePlan; f
     + (frames.length ? `Кадры предпросмотра на листах — по порядку: ${frames.map((f) => `${f.name} (t=${f.t.toFixed(1)} с)`).join(", ")}.\n\n` : "")
     + (issues.length ? `Автопроверка кадров нашла нарушения:\n${issues.map((i) => `- ${i.name}: ${i.problems.join("; ")}`).join("\n")}\n\n` : "")
     + (c.feedback ? `Правка владельца:\n${wishes(c.feedback)}\n\n` : "")
+    + (c.feedback ? scopeNote(reviseScope(c.feedback)) : "")
     + "Исправь всё найденное. В changed верни только новые или переписанные анимации целиком (сохраняй name, если это та же анимация); не трогай то, что в порядке. cuts и captions верни полностью. В summary — коротко, что изменено.";
   const r = await ask({ ...c, schema: REVISE_SCHEMA, head: [], frames, frameNote: "Кадры предпросмотра с анимациями", tail, mode: "revise" });
   const rev = r.parsed as { summary: string; cuts: ClaudeCut[]; captions: ClaudeCaptions; changed: RawAnimation[]; removeNames: string[] };
   if (!rev || !Array.isArray(rev.changed) || !Array.isArray(rev.cuts) || !rev.captions) throw new ClaudeMontageError("BAD_OUTPUT", "Claude вернул правку не по схеме. Попробуйте ещё раз.");
-  const merged = compilePlan(pinBand(mergeRevision(c.plan, { ...rev, removeNames: rev.removeNames ?? [] }), c.captionBand));
+  // only what the owner asked about may change; issues from the frame check may fix plaques too
+  const scope = c.feedback ? reviseScope(c.feedback) : { cuts: true, captions: true, animations: true };
+  if (issues.length) scope.animations = true;
+  const merged = compilePlan(pinBand(lockToScope(c.plan, mergeRevision(c.plan, { ...rev, removeNames: rev.removeNames ?? [] }), scope), c.captionBand));
   return { plan: merged, note: rev.summary, changed: rev.changed.map((x) => x.name), issues: await issuesOf(merged, c.video, c.business), costCents: r.costCents, aiRunId: r.aiRunId, framesSent: r.framesSent, framesRefused: r.framesRefused };
+}
+
+function scopeNote(sc: ReviseScope): string {
+  const keep = [!sc.cuts && "склейки и длину (cuts верни без изменений)", !sc.captions && "вид титров (captions верни без изменений)", !sc.animations && "плашки и анимации (changed пустой, removeNames пустой)"].filter(Boolean);
+  return keep.length ? `Правка касается только того, о чём просит владелец. НЕ МЕНЯЙ: ${keep.join("; ")}.\n\n` : "";
 }
 
 // ------------------------------------------------------------------ background jobs (the call takes minutes)

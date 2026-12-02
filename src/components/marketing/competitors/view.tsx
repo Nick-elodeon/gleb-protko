@@ -3,9 +3,10 @@ import type { ReactNode } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InfoTip } from "@/components/ui/info-tip";
 import type { BusinessView, CompetitorsScreen, CompetitorsView } from "@/lib/competitors/view";
-import { AddCompetitorForm, AddDomainForm, AuctionUpload, EventButtons, ObservationForm, ProposeKeyButton, RefreshButton, SettingsForm, WatchHotButton, WatchToggle } from "./actions";
+import { AddCompetitorForm, AddDomainForm, AuctionUpload, EventButtons, ObservationForm, ProposeKeyButton, RadarPageForm, RadarRefreshButton, RefreshButton, SettingsForm, WatchHotButton, WatchToggle } from "./actions";
+import { offerLabel } from "@/lib/competitors/adlibrary/radar";
 
-const TABS: { v: CompetitorsView; label: string }[] = [{ v: "feed", label: "Лента" }, { v: "list", label: "Конкуренты" }, { v: "keys", label: "Ключи" }];
+const TABS: { v: CompetitorsView; label: string }[] = [{ v: "feed", label: "Лента" }, { v: "radar", label: "Реклама в Meta" }, { v: "list", label: "Конкуренты" }, { v: "keys", label: "Ключи" }];
 const pct = (n: number | null) => (n === null ? "нет данных" : `${n}%`);
 const TREND = { up: "растёт", down: "падает", flat: "без изменений" } as const;
 
@@ -22,6 +23,7 @@ function Sources({ b, sc }: { b: BusinessView; sc: CompetitorsScreen }) {
 }
 
 function Feed({ b }: { b: BusinessView }) {
+  // lint-copy-allow: старый текст пустого состояния
   if (!b.events.length) return <EmptyState type="first" title="Пока без новостей о конкурентах" text={<>Когда конкурент появится на ваших ключах или заметно изменит долю показов, это будет здесь. <InfoTip label="Что нужно для слежки" text="Нужны снимки поисковой выдачи: подключите поставщика в «Подключениях» и отметьте ключевые слова, за которыми следить." /></>} action={<Link href="/marketing/connections" className="btn-primary">Добавить конкурентов</Link>} />;
   return (
     <ul className="space-y-2">
@@ -39,9 +41,64 @@ function Feed({ b }: { b: BusinessView }) {
   );
 }
 
+const LANG: Record<string, string> = { lv: "латышский", ru: "русский", en: "английский", lt: "литовский", et: "эстонский", de: "немецкий" };
+const PLATFORM: Record<string, string> = { facebook: "Facebook", instagram: "Instagram", messenger: "Messenger", audience_network: "сайты партнёров", threads: "Threads", whatsapp: "WhatsApp" };
+
+/** «Реклама в Meta» (радар из Social Assist): что конкуренты показывают сейчас, сколько дней, с какими предложениями. Только библиотека рекламы Meta. */
+export function RadarTab({ b, sc }: { b: BusinessView; sc: CompetitorsScreen }) {
+  const r = b.radar;
+  const active = r ? r.ads.filter((a) => a.active) : [];
+  const pagesMissing = b.competitors.filter((c) => c.kind !== "person" && c.metaPageIds.length === 0);
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {sc.canRun && sc.adLibraryApi && <RadarRefreshButton business={b.business} />}
+        <span className="text-xs text-muted">{sc.adLibraryApi ? `Библиотека читается по понедельникам${r?.lastRead ? `, последний раз ${r.lastRead}` : ""}.` : "Доступ к библиотеке рекламы не подключён: владелец подключает его в «Подключениях». Пока можно добавлять наблюдения вручную."}</span>
+      </div>
+      <p className="text-xs text-muted">Только тексты, даты, языки и площадки. <InfoTip label="Что видно в библиотеке" text="Бюджетов, аудиторий и результатов в библиотеке нет. «Идёт 30+ дней» значит «наверное, работает», это не факт." /></p>
+      {r && r.signals.length > 0 && (
+        <div className="card p-3"><h3 className="text-sm font-semibold">Что заметно</h3>
+          <ul className="space-y-1 text-sm">{r.signals.slice(0, 12).map((x, i) => <li key={i}><span className="text-xs text-muted">{x.day} · </span>{x.text}</li>)}</ul>
+        </div>
+      )}
+      {r && r.competitors.length > 0 && (
+        <ul className="grid gap-2 sm:grid-cols-2" aria-label="Конкуренты в Meta">
+          {r.competitors.map((c) => (
+            <li key={c.competitorId ?? c.name} className="card space-y-1 p-3 text-sm">
+              <h3 className="font-semibold">{c.name}</h3>
+              <p>Идёт сейчас: {c.active} из {c.total}{c.longest !== null ? ` · самое долгое ${c.longest} дн.` : ""}</p>
+              {c.offers.length > 0 && <p className="text-xs">Предложения: {c.offers.map(offerLabel).join(", ")}</p>}
+              {c.languages.length > 0 && <p className="text-xs text-muted">Языки: {c.languages.map(([l, n]) => `${LANG[l] ?? l} ${n}`).join(", ")}</p>}
+              {c.platforms.length > 0 && <p className="text-xs text-muted">Где: {c.platforms.map((p) => PLATFORM[p] ?? p).join(", ")}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {active.length === 0 ? <EmptyState type="first" title="Активной рекламы конкурентов не видно" text="Добавьте конкурентам страницы Facebook." /> : (
+        <ul className="space-y-2" aria-label="Объявления конкурентов">
+          {active.slice(0, 60).map((a) => (
+            <li key={a.id} className="card space-y-1 p-3 text-sm">
+              <p className="text-xs text-muted">{a.competitor} · {a.days !== null ? `идёт ${a.days} дн.` : "срок неизвестен"}{a.deliveryStart ? ` · с ${a.deliveryStart}` : ""}{a.language ? ` · ${LANG[a.language] ?? a.language}` : ""}{a.longRunner && <span className="ml-2 rounded bg-ok/10 px-1.5 text-ok-text">наверное, работает</span>}</p>
+              {a.title && <p className="font-semibold">{a.title}</p>}
+              {a.text && <p className="whitespace-pre-line text-ink-2">{a.text.slice(0, 400)}</p>}
+              <p className="text-xs text-muted">{a.offers.length ? `Предложения: ${a.offers.map(offerLabel).join(", ")}` : ""}{a.domains.length ? `${a.offers.length ? " · " : ""}ведёт на ${a.domains.join(", ")}` : ""}{a.url && <> · <a className="underline" href={a.url} target="_blank" rel="noopener noreferrer">в библиотеке</a></>}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {sc.canRun && pagesMissing.length > 0 && (
+        <details className="card p-3"><summary className="min-h-[44px] cursor-pointer text-sm font-semibold">Страницы Facebook конкурентов ({pagesMissing.length} без страницы)</summary>
+          <div className="space-y-2 pt-2">{pagesMissing.map((c) => <RadarPageForm key={c.id} business={b.business} id={c.id} name={c.name} />)}</div>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function List({ b, sel, canRun }: { b: BusinessView; sel: string | null; canRun: boolean }) {
   return (
     <div className="space-y-3">
+      {/* lint-copy-allow: старый текст пустого состояния */}
       {b.competitors.length === 0 && <EmptyState type="first" title="Конкурентов пока нет" text="Добавьте сайты конкурентов: так мы отличим их от других рекламодателей в выдаче. Только публичные данные: выдача, публичная библиотека рекламы и ваши отчёты." />}
       {b.competitors.map((c) => (
         <article key={c.id} className="card space-y-1 p-3">
@@ -111,6 +168,7 @@ export function CompetitorsBody({ sc, view, c, k }: { sc: CompetitorsScreen; vie
           {sc.businesses.length > 1 && <h2 className="text-base font-semibold">{b.business === "polar" ? "Polar" : "HomeStory"}</h2>}
           <Sources b={b} sc={sc} />
           {view === "feed" && <Feed b={b} />}
+          {view === "radar" && <RadarTab b={b} sc={sc} />}
           {view === "list" && <List b={b} sel={c} canRun={sc.canRun} />}
           {view === "keys" && <Keys b={b} canRun={sc.canRun} />}
         </section>

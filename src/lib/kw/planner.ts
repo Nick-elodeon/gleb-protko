@@ -19,7 +19,7 @@ import { googleOpsState } from "../ads/sync/google";
 import { normalizeKeyword } from "./normalize";
 
 export const PLANNER_GEO = { id: "2428", name: "Latvia", country: "LV" } as const;
-export const PLANNER_LANG: Record<KwLang, { id: string; code: string }> = { lv: { id: "1020", code: "lv" }, ru: { id: "1031", code: "ru" }, en: { id: "1000", code: "en" } };
+export const PLANNER_LANG: Record<KwLang, { id: string; code: string }> = { lv: { id: "1028", code: "lv" }, ru: { id: "1031", code: "ru" }, en: { id: "1000", code: "en" } };
 export const CHUNK = 500;
 export const PACE_MS = 1_000;
 

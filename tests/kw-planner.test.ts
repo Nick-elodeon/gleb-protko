@@ -32,7 +32,7 @@ describe("constants are verified before any Planner call", () => {
     const c = ctx();
     expect(await P.verifyConstants(c.ctx)).toEqual({ ok: true });
     expect(c.ops.ops).toBe(2);
-    expect(calls.map((x) => x.query ?? "").join("\n")).toMatch(/geo_target_constant\.id = 2428[\s\S]*language_constant\.id IN \(1020, 1031, 1000\)/);
+    expect(calls.map((x) => x.query ?? "").join("\n")).toMatch(/geo_target_constant\.id = 2428[\s\S]*language_constant\.id IN \(1028, 1031, 1000\)/);
   });
   it("a geo id that is not Latvia stops the monthly run: no Planner request, no row written, a plain reason", async () => {
     await store.loadStarterCore(null, "polar");
@@ -44,10 +44,10 @@ describe("constants are verified before any Planner call", () => {
   });
   it("a language id with another code stops the run the same way (also for «Идеи»)", async () => {
     await store.loadStarterCore(null, "polar");
-    const langs = (_c: string, q: string) => (/FROM language_constant/.test(q) ? [{ languageConstant: { id: "1020", code: "lt" } }, { languageConstant: { id: "1031", code: "ru" } }, { languageConstant: { id: "1000", code: "en" } }] : undefined);
+    const langs = (_c: string, q: string) => (/FROM language_constant/.test(q) ? [{ languageConstant: { id: "1028", code: "lt" } }, { languageConstant: { id: "1031", code: "ru" } }, { languageConstant: { id: "1000", code: "en" } }] : undefined);
     use({ planner: historical, gaql: langs });
     const r = await P.runPlannerMonthly({ now: NOW, ctx: ctx(), sleep: async () => undefined });
-    expect(r.ok).toBe(false); expect(r.error).toMatch(/1020 \(lv\).*«lv»/);
+    expect(r.ok).toBe(false); expect(r.error).toMatch(/1028 \(lv\).*«lv»/);
     const i = await P.fetchIdeas("polar", { lang: "lv", seeds: ["ledus vanna"] }, { ctx: ctx(), sleep: async () => undefined });
     expect(i.ok).toBe(false); expect(i.ideas).toEqual([]);
     expect(plannerCalls()).toHaveLength(0);

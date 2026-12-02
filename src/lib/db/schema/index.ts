@@ -36,6 +36,7 @@ export * from "./tracking";
 export * from "./team";
 export * from "./migration";
 export * from "./altegio";
+export * from "./search";
 
 import type { users, brand } from "./core";
 import type { assets } from "./activity";

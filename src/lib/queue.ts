@@ -84,6 +84,9 @@ export const Q = {
   // «Ремикс»: { runId } one own pool video → 2–3 draft video projects of the same business (src/lib/remix/run.ts). Never retried
   // automatically (a run is claimed once; a cut-off run shows «прервалась» and the person starts it again).
   remixRun: "remix-run",
+  // SEO «по запросам и топам»: { siteId? } Search Console rows of the connected sites (hourly at :50 — only due sites run: 22 h since the last
+  // sync or an unfinished 16-month backfill). Without GOOGLE_SERVICE_ACCOUNT_FILE / the flag nothing is called.
+  gscSync: "gsc-sync",
 } as const;
 
 /** M6 queues (critic P1-2 / M0-8): no automatic retry, short expiry. */

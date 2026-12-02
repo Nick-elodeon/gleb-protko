@@ -79,6 +79,23 @@ const schema = z.object({
   GOOGLE_ADS_API_VERSION: z.string().default("v26"),
   /** Shared secret of the token-less Google Ads Script feed (POST /api/ads/google/ingest): `openssl rand -hex 32`. Unset = the endpoint answers 404. */
   GOOGLE_SCRIPT_INGEST_KEY: z.string().optional(),
+  /**
+   * Search demand and Search Console (port of Social Assist): PATH to the JSON key of the Google service account on the server
+   * (e.g. /run/secrets/google-sa.json, mounted read-only into the containers). The key itself is never in env, code or the database.
+   * Unset = Search Console and the service-account path of Keyword Planner show «не подключено».
+   */
+  GOOGLE_SERVICE_ACCOUNT_FILE: z.string().optional(),
+  /** Keyword Planner through the service account when no cabinet is bound in the panel: the Google Ads account (10 digits) the SA was added to. */
+  GOOGLE_ADS_CUSTOMER_ID: z.string().optional(),
+  /** Manager (MCC) account above it, if any. */
+  GOOGLE_ADS_LOGIN_CUSTOMER_ID: z.string().optional(),
+  /** Optional developer token of the advertiser (Google ties the access level to the Cloud project since 09.09.2026). */
+  GOOGLE_ADS_DEVELOPER_TOKEN: z.string().optional(),
+  /** Daily caps of the keyword sources (calls per UTC day): a run stops gracefully at the cap. */
+  KEYWORD_GOOGLE_DAILY_OPS: z.coerce.number().int().min(0).max(15000).default(300),
+  KEYWORD_BING_DAILY_OPS: z.coerce.number().int().min(0).max(10000).default(200),
+  /** Optional Bing Webmaster API key (Settings → API access): Bing impressions of a phrase as a second, separate number. */
+  BING_WEBMASTER_API_KEY: z.string().optional(),
 
   // Altegio (bookings)
   ALTEGIO_PARTNER_TOKEN: z.string().optional(),

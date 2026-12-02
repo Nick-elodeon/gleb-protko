@@ -21,7 +21,8 @@ services:
     env_file: .env
     restart: unless-stopped
     depends_on: { migrate: { condition: service_completed_successfully } }
-    volumes: [storage:/app/storage]
+    # ./secrets (git- and docker-ignored): files the owner puts on the server, e.g. the Google service-account key → GOOGLE_SERVICE_ACCOUNT_FILE=/run/secrets/gp/google-sa.json
+    volumes: [storage:/app/storage, ./secrets:/run/secrets/gp:ro]
     expose: ["3000"]
     healthcheck: { test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""], interval: 30s, retries: 3 }
 
@@ -31,7 +32,7 @@ services:
     command: ["npm", "run", "worker"]
     restart: unless-stopped
     depends_on: { migrate: { condition: service_completed_successfully } }
-    volumes: [storage:/app/storage]
+    volumes: [storage:/app/storage, ./secrets:/run/secrets/gp:ro]
 
   # M1-7 (optional, `docker compose --profile bot-api up -d bot-api`): own Telegram Bot API server, files up to 2 GB. See docs/runbooks/telegram-bot-api.md.
   # Only the file service (8082) is reachable from web/worker inside the compose network; neither port is published. Set in .env:

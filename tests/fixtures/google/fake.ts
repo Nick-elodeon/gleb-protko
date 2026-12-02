@@ -123,7 +123,7 @@ export function fakeGoogle(server: GServer = {}) {
       if (/segments\.hour/.test(query)) return j([{ results: hours(query) }]);
       if (/segments\.(device|geo)/.test(query) || /FROM geographic_view/.test(query)) return j([{ results: [] }]);
       if (/FROM geo_target_constant/.test(query)) return j([{ results: [{ geoTargetConstant: { id: "2428", name: "Latvia", countryCode: "LV", targetType: "Country" } }] }]);
-      if (/FROM language_constant/.test(query)) return j([{ results: [{ languageConstant: { id: "1020", code: "lv", name: "Latvian" } }, { languageConstant: { id: "1031", code: "ru", name: "Russian" } }, { languageConstant: { id: "1000", code: "en", name: "English" } }] }]);
+      if (/FROM language_constant/.test(query)) return j([{ results: [{ languageConstant: { id: "1028", code: "lv", name: "Latvian" } }, { languageConstant: { id: "1031", code: "ru", name: "Russian" } }, { languageConstant: { id: "1000", code: "en", name: "English" } }] }]);
       if (/segments\.date BETWEEN/.test(query) && /metrics\.cost_micros/.test(query) && !/search_term/.test(query)) return j([{ results: insights(query) }]);
       for (const [k, fn] of Object.entries(defaults)) if (query.includes(k)) return j([{ results: fn(query, m[1]) }]);
       return j({ error: { code: 400, message: "fake: unknown query", status: "INVALID_ARGUMENT", details: [{ errors: [{ errorCode: { queryError: "UNRECOGNIZED_FIELD" }, message: "fake" }] }] } }, 400);

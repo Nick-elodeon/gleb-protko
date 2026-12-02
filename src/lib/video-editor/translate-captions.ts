@@ -10,7 +10,7 @@ import { AiUnavailable, askJson } from "@/lib/ai";
 import { escapeUntrusted } from "@/lib/ai/untrusted";
 import { HttpError } from "@/lib/auth";
 import { CLAUDE_MONTAGE_AGENT } from "./claude-montage";
-import { parseDoc } from "./doc";
+import { parseDoc, toProject, type MontageDoc } from "./doc";
 import { applyCardTexts, cardTexts, type CapLang } from "./caption-text";
 export { applyCardTexts, cardTexts, type CapLang };
 
@@ -47,7 +47,8 @@ export async function translateCaptions(projectId: string, lang: CapLang, userId
   const [v] = await db().select().from(schema.videoVersions).where(and(eq(schema.videoVersions.projectId, projectId), eq(schema.videoVersions.version, p.currentVersion)));
   const parsed = v ? parseDoc(v.doc) : null;
   if (!parsed?.ok) throw new HttpError(400, "Не удалось прочитать монтаж.");
-  const doc = parsed.doc;
+  // drafts made before 28.11 keep words without cards: the editor groups them on open, so do we
+  const doc = { ...parsed.doc, cards: parsed.doc.cards.length ? parsed.doc.cards : (toProject(parsed.doc) as unknown as MontageDoc).cards };
   const lines = cardTexts(doc);
   const out = await translateLines({ projectId, business: p.business, userId }, lines, lang);
   const next = applyCardTexts(doc, out, lang);

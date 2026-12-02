@@ -197,7 +197,7 @@ function formatRules(format: GenerateInput["format"], assetCount: number) {
     case "carousel":
       return "Сделай карусель из 4–8 слайдов: первый slide_cover, затем slide_point (по одной мысли на слайд), последний slide_cta. Подпись — развёрнутая, с хуком и призывом сохранить/записаться.";
     case "reel":
-      return "Сделай 2 кадра: reel_cover (заголовок обложки ≤40 знаков, assetIndex = видео) и reel_endcard. coverTitle = заголовок обложки. " +
+      return "Сделай 1 кадр: reel_cover (заголовок обложки ≤40 знаков, assetIndex = видео). Финальной карточки нет никогда. coverTitle = заголовок обложки. " +
         "Подпись к Reels: первая строка — крючок до 125 знаков (видна без «ещё»), всего 150–600 знаков, 1–3 коротких абзаца по тому, что реально сказано и показано в ролике (расшифровка речи ниже), один призыв в конце.";
   }
 }
@@ -345,7 +345,6 @@ export function fallbackGenerated(format: GenerateInput["format"], assets: Gener
   } else {
     frames = [
       { template: "reel_cover", assetIndex: vids[0] ?? null, fields: { title } },
-      { template: "reel_endcard", assetIndex: null, fields: { title: name.slice(0, 40), cta } },
     ];
   }
   return validateGenerated({ pillar: "experience", frames, caption: brief, hashtags: [], coverTitle: title }, format, assets);

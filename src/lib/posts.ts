@@ -133,7 +133,7 @@ export async function runGenerate(postId: string, instruction?: string | null) {
       instruction,
       images,
     });
-    const frames: Frame[] = g.frames.map((f) => ({
+    const frames: Frame[] = g.frames.filter((f) => f.template !== "reel_endcard").map((f) => ({
       template: f.template,
       assetId: f.assetIndex !== null && f.assetIndex !== undefined ? assets[f.assetIndex]?.id ?? null : null,
       fields: f.fields,
@@ -143,7 +143,8 @@ export async function runGenerate(postId: string, instruction?: string | null) {
       : post.videoOptions;
     await update(postId, { frames, caption: g.caption, hashtags: g.hashtags, pillar: g.pillar, videoOptions });
     await logEvent(postId, instruction ? "regenerated" : "generated", ai ? g.rationale ?? "" : "AI не подключён — заполни тексты вручную");
-    await runRender(postId);
+    // A text redo of a Reels never touches the video: the montage, cuts and captions stay as they are (owner, 02.12).
+    await runRender(postId, { keepVideo: post.format === "reel" && Boolean(instruction) });
   } catch (err) {
     await update(postId, { status: "failed", error: (err as Error).message });
     await logEvent(postId, "error", (err as Error).message);
@@ -165,7 +166,7 @@ async function saveRendered(buf: Buffer, mime: string, ext: string, w?: number, 
 }
 
 /** Render all frames (and process video for reels / video stories). */
-export async function runRender(postId: string, opts: { sendPreview?: boolean } = {}) {
+export async function runRender(postId: string, opts: { sendPreview?: boolean; keepVideo?: boolean } = {}) {
   const post = await getPost(postId);
   if (isLocked(post.status)) { await logEvent(postId, "skip_render", `статус ${post.status}`); return; }
   const brand = await getBrand(post.business);
@@ -177,18 +178,32 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean } 
     const sources = await getAssets(post.sourceAssetIds);
     const video = sources.find((a) => a.kind === "video");
     if (!video) throw new Error("Для Reels нужно видео");
-    const raw = await assetBuffer(video);
     const vo = post.videoOptions ?? { removeSilence: true, maxDurationSec: 90, captions: false, endCard: false };
-    const endFrame = post.frames.find((f) => f.template === "reel_endcard");
-    const endCard = vo.endCard
-      ? (await renderFrame({ templateId: "reel_endcard", fields: endFrame?.fields ?? { title: brand.name, cta: brand.ctas[post.language] }, brand, logo, lang: post.language, fonts: stylePackOf(post.business, brand).fonts })).jpeg
-      : null;
-    const res = await processReel(raw, { removeSilence: vo.removeSilence, maxDurationSec: vo.maxDurationSec, endCardJpeg: endCard, loudnessLufs: stylePackOf(post.business, brand).video.loudnessLufs, ...(vo.cut ? { cut: vo.cut } : {}) });
-    const out = await saveRendered(res.mp4, "video/mp4", "mp4", 1080, 1920, res.duration);
-    outputs.push(out.id);
+    // The video of a Reels is the montage: kept on a text redo; a finished export of the linked montage project is used as is.
+    const [proj] = await db().select({ exportAssetId: schema.videoProjects.exportAssetId }).from(schema.videoProjects).where(eq(schema.videoProjects.postId, postId)).limit(1);
+    const kept = opts.keepVideo ? (await getAssets(post.outputAssetIds)).find((a) => a.kind === "video") ?? null : null;
+    const exported = !kept && proj?.exportAssetId && post.sourceAssetIds[0] === proj.exportAssetId ? video : null;
+    let coverSource: Buffer | null = null;
+    if (kept || exported) {
+      const v = (kept ?? exported)!;
+      if (exported) {
+        // re-encode only to the brand loudness, never cut: no silence removal, no length cap, no end card
+        const res = await processReel(await assetBuffer(v), { removeSilence: false, maxDurationSec: 900, endCardJpeg: null, loudnessLufs: stylePackOf(post.business, brand).video.loudnessLufs });
+        outputs.push((await saveRendered(res.mp4, "video/mp4", "mp4", 1080, 1920, res.duration)).id);
+        coverSource = res.cover;
+      } else {
+        outputs.push(v.id);
+        coverSource = await frameFromBuffer(await assetBuffer(v));
+      }
+    } else {
+      // never an end card (owner's rule)
+      const res = await processReel(await assetBuffer(video), { removeSilence: vo.removeSilence, maxDurationSec: vo.maxDurationSec, endCardJpeg: null, loudnessLufs: stylePackOf(post.business, brand).video.loudnessLufs, ...(vo.cut ? { cut: vo.cut } : {}) });
+      outputs.push((await saveRendered(res.mp4, "video/mp4", "mp4", 1080, 1920, res.duration)).id);
+      coverSource = res.cover;
+    }
     const coverFrame = post.frames.find((f) => f.template === "reel_cover");
     const coverJpeg = (await renderFrame({
-      templateId: "reel_cover", fields: coverFrame?.fields ?? { title: vo.coverTitle ?? "" }, photo: res.cover, brand, logo, lang: post.language, fonts: stylePackOf(post.business, brand).fonts,
+      templateId: "reel_cover", fields: coverFrame?.fields ?? { title: vo.coverTitle ?? "" }, photo: coverSource, brand, logo, lang: post.language, fonts: stylePackOf(post.business, brand).fonts,
     })).jpeg;
     coverAssetId = (await saveRendered(coverJpeg, "image/jpeg", "jpg", 1080, 1920)).id;
   } else {
@@ -216,6 +231,11 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean } 
   await update(postId, { outputAssetIds: outputs, coverAssetId, status: "ready" });
   await ensurePostApproval(postId); // 2B: «Решения» → kind post.publish
   await logEvent(postId, "rendered", `Файлов: ${outputs.length}`);
+  // every Reels has its montage project with versions in «Видео» (owner, 02.12)
+  if (post.format === "reel") {
+    try { await (await import("@/lib/video-editor/service")).ensureProjectForPost(postId, null); }
+    catch (e) { console.error("[reel] montage project", (e as Error).message); }
+  }
   if (opts.sendPreview !== false && post.telegramChatId) await sendPreview(postId, post.telegramChatId);
 }
 

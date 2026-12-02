@@ -7,6 +7,7 @@ import { cancelQueued, cancelPublishJobs, markManualPublished, markIdeaDone } fr
 import { ensurePostApproval } from "@/lib/approvals/posts";
 import { and, ne } from "drizzle-orm";
 import { route, json } from "@/lib/http";
+import { VIDEO_CHANGE_RE, ensureProjectForPost } from "@/lib/video-editor/service";
 import { db, schema } from "@/lib/db";
 import { enqueue, Q } from "@/lib/queue";
 import { approvePost, rejectPost, unschedulePost, getPost, logEvent, sendPreview, isLocked } from "@/lib/posts";
@@ -93,6 +94,7 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("unschedule") }),
   z.object({ action: z.literal("lint_ack"), ruleCode: z.string().max(40), term: z.string().max(120), reason: z.string().max(500), evidenceUrl: z.string().max(500) }),
   z.object({ action: z.literal("regenerate"), instruction: z.string().max(2000).default("") }),
+  z.object({ action: z.literal("montage") }),
   z.object({ action: z.literal("render") }),
   z.object({ action: z.literal("send_preview") }),
   /** stop a stuck/finished generation and edit by hand */
@@ -136,9 +138,19 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
       await unschedulePost(id, actor);
       return json({ ok: true, status: "ready" });
     }
+    case "montage": {
+      const cur = await getPost(id);
+      assertCan(s, "content.write", { type: "post", business: cur.business }, "Нет права на монтаж.");
+      return json({ ok: true, ...(await ensureProjectForPost(id, s.userId)) });
+    }
     case "regenerate": {
       const cur = await getPost(id);
       if (isLocked(cur.status)) throw new HttpError(409, "Пост запланирован или опубликован — сначала отклони публикацию");
+      // Reels: the AI redo changes only the texts and the cover. Captions, cuts, length and music are the montage: open it instead.
+      if (cur.format === "reel" && VIDEO_CHANGE_RE.test(a.instruction)) {
+        const m = await ensureProjectForPost(id, s.userId);
+        return json({ ok: false, montage: m.url, message: "Титры, монтаж, длина и музыка меняются в монтаже ролика, видео здесь не пересобирается. Открываю монтаж: там все версии." });
+      }
       await stopQueued(cur.status, "пост переделывается");
       await db().update(schema.posts).set({ status: "generating", updatedAt: new Date() }).where(eq(schema.posts.id, id));
       await enqueue(Q.generatePost, { postId: id, instruction: a.instruction || "Сделай другой вариант." });

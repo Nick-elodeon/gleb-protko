@@ -8,7 +8,7 @@ import { db, schema } from "@/lib/db";
 import { HttpError, type Session } from "@/lib/auth";
 import { assertCan, can } from "@/lib/auth/can";
 import { loadFeatureFlags } from "@/lib/auth/flags";
-import { mutate, userActor } from "@/lib/mutate";
+import { SYSTEM, mutate, userActor } from "@/lib/mutate";
 import type { Business } from "@/lib/db/schema";
 import type { VideoProject, VideoVersion, VideoVersionSource } from "@/lib/db/schema";
 import { getAsset, ingestBuffer } from "@/lib/assets";
@@ -297,4 +297,42 @@ export async function projectDefaults(business: Business) {
     frame: frameFromPack(pack),
     music: { volume: pack.video.music.volume, fadeIn: 1, fadeOut: 1.5, duck: pack.video.music.duck, duckLevel: pack.video.music.duckLevel },
   };
+}
+
+// ------------------------------------------------------------------ every Reels has its montage project
+
+/** A request about the video itself (captions, cuts, length, music, language of the titles): goes to the montage, never to a text redo. */
+export const VIDEO_CHANGE_RE = /титр|субтитр|caption|subtit|монтаж|обреж|обрез|вырез|сократ|длин|ролик короче|короче ролик|видео короче|музык|звук|склейк|кадр|наезд|плашк|перевед|на латыш|на русск|на англ|латышск|tekst.*video|subtitr/iu;
+
+/**
+ * The montage project of a Reels post: the linked one, or a new one from the post's video (version 1 = the video as is, with
+ * its speech words when the source material has a transcript). So the versions of the montage are always in «Видео».
+ */
+export async function ensureProjectForPost(postId: string, userId: string | null): Promise<{ projectId: string; url: string; created: boolean }> {
+  const [linked] = await db().select().from(schema.videoProjects).where(eq(schema.videoProjects.postId, postId)).orderBy(desc(schema.videoProjects.updatedAt)).limit(1);
+  const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));
+  if (!post || post.format !== "reel") throw new HttpError(404, "Пост Reels не найден.");
+  const srcId = post.sourceAssetIds[0] ?? null;
+  if (linked) return { projectId: linked.id, url: `/content/video/${linked.id}${srcId ? `?source=${srcId}` : ""}`, created: false };
+  const [asset] = srcId ? await db().select().from(schema.assets).where(eq(schema.assets.id, srcId)) : [];
+  if (!asset || asset.kind !== "video") throw new HttpError(400, "У поста нет видео для монтажа.");
+  const duration = +Math.min(asset.durationSec ?? 0, VIDEO_LIMITS.maxTotalSeconds).toFixed(3);
+  if (duration <= 0) throw new HttpError(400, "Не удалось узнать длину видео.");
+  const defaults = await projectDefaults(post.business);
+  const lang = (["lv", "ru", "en"] as const).find((l) => l === post.language) ?? "ru";
+  const doc = { speechLanguage: lang, duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame };
+  const parsed = parseDoc(doc);
+  if (!parsed.ok) throw new HttpError(400, parsed.error);
+  const title = (post.brief.split("\n")[0] ?? "").replace(/^Тема:\s*/u, "").slice(0, 120) || asset.originalName?.replace(/\.[^.]+$/, "") || "Ролик";
+  const p = await db().transaction(async (tx) => {
+    const [p] = await tx.insert(schema.videoProjects).values({
+      business: post.business, title, postId, sourceName: (asset.originalName ?? "video.mp4").slice(0, 200), sourceBytes: asset.bytes, durationSec: duration,
+      speechLanguage: lang, currentVersion: 1, createdBy: userId,
+    }).returning();
+    await tx.insert(schema.videoVersions).values({ projectId: p.id, version: 1, doc: parsed.doc as Record<string, unknown>, source: "import", note: "Видео поста как есть", createdBy: userId });
+    await mutate(tx, { entityType: "video_project", entityId: p.id, action: "create", actor: userId ? userActor(userId) : SYSTEM, changes: { postId: [null, postId] } });
+    return p;
+  });
+  await logEvent(postId, "video_linked", `Проект монтажа «${title}»: версии в «Видео»`, userId ?? undefined);
+  return { projectId: p.id, url: `/content/video/${p.id}?source=${srcId}`, created: true };
 }

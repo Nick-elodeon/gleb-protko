@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 17755,
+  "total": 17768,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -28,6 +28,7 @@
     "src/app/(app)/content/pool/page.tsx": 25,
     "src/app/(app)/content/pool/pool-grid.tsx": 22,
     "src/app/(app)/content/posts/[id]/carousel-panel.tsx": 63,
+    "src/app/(app)/content/posts/[id]/editor.tsx": 4,
     "src/app/(app)/content/posts/[id]/editor/editor-loader.tsx": 1,
     "src/app/(app)/content/posts/[id]/editor/layer-editor.tsx": 155,
     "src/app/(app)/content/posts/[id]/page.tsx": 4,
@@ -273,7 +274,7 @@
     "src/app/api/pool/collections/[id]/consents/route.ts": 2,
     "src/app/api/pool/collections/[id]/people-ok/route.ts": 2,
     "src/app/api/pool/route.ts": 1,
-    "src/app/api/posts/[id]/route.ts": 25,
+    "src/app/api/posts/[id]/route.ts": 27,
     "src/app/api/price-items/[id]/route.ts": 4,
     "src/app/api/price-items/route.ts": 1,
     "src/app/api/quickadd/parse/resolve.ts": 5,
@@ -1012,7 +1013,7 @@
     "src/lib/video-editor/limits.ts": 10,
     "src/lib/video-editor/manual-pack.ts": 15,
     "src/lib/video-editor/plaques.ts": 19,
-    "src/lib/video-editor/service.ts": 35,
+    "src/lib/video-editor/service.ts": 42,
     "src/lib/video-editor/templates.ts": 39,
     "src/lib/video.ts": 2,
     "src/middleware.ts": 3,

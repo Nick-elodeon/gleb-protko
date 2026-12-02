@@ -191,8 +191,13 @@ export function PostEditor(props: {
           {!props.aiReady && <p className="text-xs text-muted">{tl("content.editor.iiNePodklyuchenPeredelka")}</p>}
           <div className="flex gap-2">
             <input value={instruction} onChange={(e) => setInstruction(e.target.value)} className="input" placeholder={tl("content.editor.korocheBolsheProSaunu")} />
-            <button disabled={!!busy || working || !props.aiReady} onClick={() => call("regen", "POST", { action: "regenerate", instruction }, tl("content.editor.peredelyvayu"))} className="btn-ghost shrink-0">{tl("content.editor.peredelat")}</button>
+            <button disabled={!!busy || working || !props.aiReady} onClick={async () => {
+              const j = await call("regen", "POST", { action: "regenerate", instruction }, post.format === "reel" ? undefined : tl("content.editor.peredelyvayu"));
+              if (j?.montage) { setMsg({ ok: true, text: String(j.message ?? "") }); router.push(String(j.montage)); }
+              else if (j && post.format === "reel") setMsg({ ok: true, text: "Переделываю подпись и обложку. Видео не трогаю." });
+            }} className="btn-ghost shrink-0">{tl("content.editor.peredelat")}</button>
           </div>
+          {post.format === "reel" && <p className="text-xs text-muted">Здесь — подпись и обложка. Титры и монтаж — в монтаже ролика.</p>}
         </div>
 
         {post.format !== "story" && (
@@ -205,15 +210,17 @@ export function PostEditor(props: {
 
         {post.format === "reel" && vo && (
           <div className="card grid gap-3 p-4 sm:grid-cols-2">
-            <div className="h2 sm:col-span-2">{tl("content.editor.montazh")}</div>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={vo.removeSilence} onChange={(e) => setVo({ ...vo, removeSilence: e.target.checked })} />{tl("content.editor.vyrezatPauzy")}</label>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={vo.endCard} onChange={(e) => setVo({ ...vo, endCard: e.target.checked })} />{tl("content.editor.finalnayaKartochka")}</label>
-            <label className="text-sm">{tl("content.editor.maksDlitelnostS")}<input type="number" min={5} max={900} value={vo.maxDurationSec} onChange={(e) => setVo({ ...vo, maxDurationSec: Number(e.target.value) })} className="input mt-1" /></label>
+            <div className="flex items-center justify-between gap-2 sm:col-span-2">
+              <div className="h2">{tl("content.editor.montazh")}</div>
+              <button type="button" className="btn-primary px-3" disabled={!!busy} onClick={async () => { const j = await call("montage", "POST", { action: "montage" }); if (j?.url) router.push(String(j.url)); }}>Открыть монтаж и версии</button>
+            </div>
+            <p className="text-xs text-muted sm:col-span-2">Каждая правка монтажа — отдельная версия, к любой можно вернуться.</p>
           </div>
         )}
 
         <div className="space-y-3">
           {frames.map((f, i) => {
+            if (f.template === "reel_endcard") return null; // no end cards (owner's rule)
             const t = tplById[f.template];
             return (
               <div key={i} className="card space-y-3 p-4">

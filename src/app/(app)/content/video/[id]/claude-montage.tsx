@@ -77,7 +77,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type ClaudeMontageApi = ReturnType<typeof useClaudeMontage>;
 
-export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say }: {
+export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback }: {
+  /** a request brought from the post page («Попросить ИИ изменить»): prefilled, the person presses «Поправить» */
+  initialFeedback?: string;
   projectId: string; canWrite: boolean; url: string | null; words: Word[]; video: VideoInfo | null; sourceTime: number; fontFamily: string;
   /** animation timing and hand edits as the project has them */
   timing: MontageAnim[] | undefined;
@@ -98,7 +100,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const [error, setError] = useState("");
   const [spent, setSpent] = useState(0);
   const [request, setRequest] = useState(DEFAULT_REQUEST);
-  const [feedback, setFeedback] = useState("");
+  const [feedback, setFeedback] = useState(initialFeedback ?? "");
   const [remember, setRemember] = useState(false);
   const [show, setShow] = useState(true);
   const [framesAllowed, setFramesAllowed] = useState(false);

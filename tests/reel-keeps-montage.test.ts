@@ -27,3 +27,27 @@ describe("caption translation keeps the montage", () => {
     expect(out.cuts).toEqual(doc.cuts);
   });
 });
+
+import { reviseScope, lockToScope } from "@/lib/montage/claude/plan";
+import { applyPlaqueTexts, plaqueSlots } from "@/lib/video-editor/caption-text";
+describe("a request changes only what it names", () => {
+  it("captions request locks cuts and plaques", () => {
+    expect(reviseScope("сделай титры на латышском")).toEqual({ cuts: false, captions: true, animations: false });
+    expect(reviseScope("обрежь начало")).toEqual({ cuts: true, captions: false, animations: false });
+    expect(reviseScope("поменяй плашку в конце")).toEqual({ cuts: false, captions: false, animations: true });
+    expect(reviseScope("сделай лучше")).toEqual({ cuts: true, captions: true, animations: true });
+    const plan = { summary: "a", cuts: [{ startSec: 1, endSec: 2, reason: "x" }], captions: { top: 1 }, animations: [{ name: "A" }] } as never;
+    const next = { summary: "b", cuts: [], captions: { top: 2 }, animations: [] } as never;
+    const out = lockToScope(plan, next, reviseScope("титры крупнее")) as unknown as { cuts: unknown[]; captions: { top: number }; animations: unknown[] };
+    expect(out.cuts).toHaveLength(1); expect(out.animations).toHaveLength(1); expect(out.captions.top).toBe(2);
+  });
+  it("plaque words are translated, numbers and colours are not", () => {
+    const doc = { anims: [{ props: { dur: 2, words: ["ЧЕСТНЫЙ", "ОБЗОР"], color: "#fff", kicker: "Итог" } }] };
+    const p = plaqueSlots(doc);
+    expect(p.texts).toEqual(["ЧЕСТНЫЙ", "ОБЗОР", "Итог"]);
+    const out = applyPlaqueTexts(doc, p.slots, ["godīgs", "apskats", "Secinājums"]) as { anims: { props: Record<string, unknown> }[] };
+    expect(out.anims[0].props.words).toEqual(["GODĪGS", "APSKATS"]);
+    expect(out.anims[0].props.kicker).toBe("Secinājums");
+    expect(out.anims[0].props.color).toBe("#fff");
+  });
+});

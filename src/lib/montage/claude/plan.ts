@@ -165,6 +165,31 @@ export function mergeRevision(plan: ClaudeMontagePlan, rev: { summary: string; c
   return { summary: plan.summary, cuts: rev.cuts, captions: { ...rev.captions, hiddenRanges: rev.captions.hiddenRanges ?? [] }, animations: [...byName.values()].sort((a, b) => a.startSec - b.startSec) };
 }
 
+export type ReviseScope = { cuts: boolean; captions: boolean; animations: boolean };
+
+/**
+ * What a request is about (owner, 02.12: «попросил про титры — он всё перемонтировал»). Only the parts named in the request may
+ * change; everything else stays exactly as in the current version. A request that names nothing specific may touch everything.
+ */
+export function reviseScope(text: string | null | undefined): ReviseScope {
+  const t = (text ?? "").toLowerCase();
+  const cuts = /обреж|обрез|вырез|сократ|короче|длинн|длин[аы]|склейк|порядок|переставь|начало|в начале ролик|концовк|пауз|убери (кусок|фрагмент|фразу|момент)|добавь (кусок|фрагмент|момент)|темп|монтаж(?! титр)/u.test(t);
+  const captions = /титр|субтитр|caption|subtit|шрифт|перевед|на латыш|на русск|на англ|латышск|язык/u.test(t);
+  const animations = /плашк|анимац|графи|заголов|хук|надпис|иконк|цифр|числ|логотип|стрелк|выноск/u.test(t);
+  if (!cuts && !captions && !animations) return { cuts: true, captions: true, animations: true };
+  return { cuts, captions, animations };
+}
+
+/** Parts outside the scope are taken from the current plan unchanged. */
+export function lockToScope(plan: ClaudeMontagePlan, next: ClaudeMontagePlan, scope: ReviseScope): ClaudeMontagePlan {
+  return {
+    ...next,
+    cuts: scope.cuts ? next.cuts : plan.cuts,
+    captions: scope.captions ? next.captions : plan.captions,
+    animations: scope.animations ? next.animations : plan.animations,
+  };
+}
+
 /** Timeline label: Claude's title, else the first short text prop, else the component name. */
 export function animLabel(a: Pick<ClaudeAnimation, 'name' | 'title' | 'props'>): string {
   if (a.title?.trim()) return a.title.trim();

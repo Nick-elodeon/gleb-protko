@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { applyCardTexts, cardTexts } from "@/lib/video-editor/caption-text";
+import { applyCardTexts, applyPlaqueTexts, cardTexts, plaqueSlots } from "@/lib/video-editor/caption-text";
 import clsx from "clsx";
 import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
 import { MONTAGE_KITS, applyKit, type KitId } from "@/lib/video-editor/templates";
@@ -131,11 +131,13 @@ function TranslateCaptions({ ed }: { ed: Ed }) {
     setBusy(lang);
     try {
       const doc = proj as MontageDoc;
-      const r = await fetch(`/api/video/projects/${ed.project.id}/translate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lang, lines: cardTexts(doc) }) });
+      const cards = cardTexts(doc), pl = plaqueSlots(doc as { anims?: unknown });
+      const r = await fetch(`/api/video/projects/${ed.project.id}/translate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lang, lines: [...cards, ...pl.texts] }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error ?? "Не удалось перевести");
-      ed.setProj((p) => applyCardTexts(p as MontageDoc, j.lines as string[], lang));
-      ed.say("Титры переведены. Монтаж не менялся. Сохраните версию и сделайте экспорт.", "ok");
+      const all = j.lines as string[];
+      ed.setProj((p) => applyPlaqueTexts(applyCardTexts(p as MontageDoc, all.slice(0, cards.length), lang), pl.slots, all.slice(cards.length)));
+      ed.say("Титры и надписи переведены, склейки не менялись. Сохраните версию и сделайте экспорт.", "ok");
     } catch (e) { ed.say((e as Error).message, "bad"); } finally { setBusy(null); }
   };
   return (
@@ -148,7 +150,7 @@ function TranslateCaptions({ ed }: { ed: Ed }) {
           </button>
         ))}
       </div>
-      <p className="mt-1 text-xs text-muted">{polar ? "Речь Polar не уходит в ИИ: правьте титры в «Расшифровке»." : "Склейки и тайминг не меняются. Получится новая версия."}</p>
+      <p className="mt-1 text-xs text-muted">{polar ? "Речь Polar не уходит в ИИ: правьте титры в «Расшифровке»." : "Титры и надписи на плашках. Склейки не меняются."}</p>
     </div>
   );
 }

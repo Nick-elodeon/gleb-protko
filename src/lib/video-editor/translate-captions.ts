@@ -11,7 +11,7 @@ import { escapeUntrusted } from "@/lib/ai/untrusted";
 import { HttpError } from "@/lib/auth";
 import { CLAUDE_MONTAGE_AGENT } from "./claude-montage";
 import { parseDoc, toProject, type MontageDoc } from "./doc";
-import { applyCardTexts, cardTexts, type CapLang } from "./caption-text";
+import { applyCardTexts, applyPlaqueTexts, cardTexts, plaqueSlots, type CapLang } from "./caption-text";
 export { applyCardTexts, cardTexts, type CapLang };
 
 const NAME: Record<CapLang, string> = { lv: "латышский", ru: "русский", en: "английский" };
@@ -53,8 +53,11 @@ export async function translateCaptions(projectId: string, lang: CapLang, userId
   // drafts made before 28.11 keep words without cards: the editor groups them on open, so do we
   const doc = { ...parsed.doc, cards: parsed.doc.cards.length ? parsed.doc.cards : (toProject(parsed.doc) as unknown as MontageDoc).cards };
   const lines = cardTexts(doc);
-  const out = await translateLines({ projectId, business: p.business, userId }, lines, lang);
-  const next = applyCardTexts(doc, out, lang);
+  const plaques = plaqueSlots(doc as { anims?: unknown });
+  const all = await translateLines({ projectId, business: p.business, userId }, [...lines, ...plaques.texts], lang);
+  const out = all.slice(0, lines.length);
+  // captions and the words on the plaques, nothing else: cuts, timing, music and the look stay
+  const next = applyPlaqueTexts(applyCardTexts(doc, out, lang), plaques.slots, all.slice(lines.length));
   const check = parseDoc(next);
   if (!check.ok) throw new HttpError(500, check.error);
   return db().transaction(async (tx) => {

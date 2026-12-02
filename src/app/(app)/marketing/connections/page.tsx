@@ -28,6 +28,14 @@ import { CabinetsByBusiness, type CabinetRow, type PageRow } from "@/components/
 
 export const dynamic = "force-dynamic";
 
+/** The freshest script upload across Google accounts: fresh = within 26 h (the script runs hourly). */
+function scriptFeed(accounts: { lastIngestAt?: string | Date | null }[]): { lastAt: string | null; fresh: boolean } {
+  const ts = accounts.map((a) => (a.lastIngestAt ? new Date(a.lastIngestAt).getTime() : 0)).filter(Boolean);
+  if (!ts.length) return { lastAt: null, fresh: false };
+  const last = Math.max(...ts);
+  return { lastAt: new Date(last).toISOString(), fresh: Date.now() - last < 26 * 3_600_000 };
+}
+
 /** «Подключения» маркетинга (M1-1). Только владелец: токен вводится здесь, секреты в браузер не уходят (виден хвост «…a3f9»). */
 export default async function Connections() {
   const s = await getSession();
@@ -67,6 +75,7 @@ export default async function Connections() {
         credential={g.credential ? { id: g.credential.id, status: g.credential.status, health: g.credential.health, secretHint: g.credential.secretHint, scopes: g.credential.scopes, expiresAt: iso(g.credential.expiresAt), healthCheckedAt: iso(g.credential.healthCheckedAt), hasSecret: g.credential.hasSecret, unreadable: g.credential.unreadable } : null}
         ops={{ used: g.ops.used, limit: g.ops.limit, pct: g.ops.pct, level: g.ops.level, tier: g.ops.tier }}
         accounts={g.accounts.map((a) => ({ externalId: a.externalId, name: a.name, currency: a.currency, timezone: a.timezone, status: a.status, lastError: a.lastError, choice: a.choice, needsRate: a.needsRate, campaigns: a.campaigns, moneyStored: a.moneyStored, syncedAt: iso(a.syncedAt), accessLevel: a.accessLevel ?? null, isManager: Boolean((a.meta as { manager?: boolean } | null)?.manager) }))}
+        script={scriptFeed(gs.accounts)}
       />
       <GoogleScriptCard enabled={Boolean(env().GOOGLE_SCRIPT_INGEST_KEY?.trim())} now={new Date().toISOString()} accounts={gs.accounts} />
       {accs.length > 0 && <AccountModes caps={caps} actionsOn={s.features?.["ads.actions"] === true} accounts={accs.map((a) => ({ id: a.id, name: a.name, platform: a.platform, mode: a.mutationsMode, isTest: a.isTest }))} />}

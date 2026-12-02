@@ -24,7 +24,9 @@ type Json = Record<string, unknown> & { error?: string; stepUp?: boolean };
 const API = "/api/integrations/google-ads";
 
 /** «Подключения → Google Ads» (M2-1): the JSON key of a service account is pasted HERE (step-up first), never into a chat. Read only: the panel changes nothing in the cabinet. */
-export function GoogleConnectionPanel({ credential, accounts, ops, today }: { credential: CredView; accounts: GAccView[]; ops: OpsView; today: string }) {
+export function GoogleConnectionPanel({ credential, accounts, ops, today, script }: { credential: CredView; accounts: GAccView[]; ops: OpsView; today: string;
+  /** data comes from the Google Ads script (no key): then Google IS connected, read only; the key below is an optional extra */
+  script?: { lastAt: string | null; fresh: boolean } }) {
   const router = useRouter(); const toast = useToast(); const { guard, dialog } = useStepUp(); const [pending, start] = useTransition();
   const [secretText, setSecretText] = useState(""); const [login, setLogin] = useState(""); const [ids, setIds] = useState(""); const [tier, setTier] = useState<"explorer" | "basic">("explorer");
   const [devToken, setDevToken] = useState(""); const [prod, setProd] = useState(false); const [warnings, setWarnings] = useState<string[]>([]);
@@ -47,14 +49,17 @@ export function GoogleConnectionPanel({ credential, accounts, ops, today }: { cr
       <section className="card space-y-3 p-4" aria-labelledby="g-status">
         <div className="flex flex-wrap items-center gap-2">
           <h2 id="g-status" className="text-lg font-semibold">Google Ads</h2>
-          {credential ? <StatusPill tone={TONE[credential.health] ?? "muted"}>{credential.status === "broken" ? HEALTH.broken : HEALTH[credential.health] ?? "—"}</StatusPill> : <StatusPill tone="muted">Не подключено</StatusPill>}
+          {credential ? <StatusPill tone={TONE[credential.health] ?? "muted"}>{credential.status === "broken" ? HEALTH.broken : HEALTH[credential.health] ?? "—"}</StatusPill>
+            : script?.lastAt ? <StatusPill tone={script.fresh ? "done" : "waiting"}>{script.fresh ? "Подключено через скрипт" : "Скрипт молчит"}</StatusPill>
+            : <StatusPill tone="muted">Не подключено</StatusPill>}
         </div>
         {credential ? (
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted">Ключ доступа</dt><dd className="num">{credential.secretHint ?? "…"}{credential.unreadable ? " (доступ нужно выдать заново: попросите исполнителя)" : ""}</dd>
             <dt className="text-muted">Проверен</dt><dd>{when(credential.healthCheckedAt)}</dd>
           </dl>
-        ) : <p className="text-sm text-muted">Пока расход Google вводится вручную на «Обзоре». Подключение даёт кампании, ключевые слова, поисковые запросы и объёмы запросов. Панель только читает: менять кабинет она не умеет.</p>}
+        ) : script?.lastAt ? <p className="text-sm text-muted">Данные идут из кабинета через скрипт Google Ads: кампании, группы, ключевые слова, поисковые запросы. Последняя загрузка {when(script.lastAt)}. Ключ API ниже нужен только для объёмов запросов (Keyword Planner); без него всё остальное работает.</p>
+        : <p className="text-sm text-muted">Пока расход Google вводится вручную на «Обзоре». Подключение даёт кампании, ключевые слова, поисковые запросы и объёмы запросов. Панель только читает: менять кабинет она не умеет.</p>}
         {ops.level !== "ok" && credential && <p role="status" className="rounded-lg border border-warn/30 bg-warn/[0.06] p-3 text-sm">{ops.level === "stop" ? "Лимит операций на сегодня исчерпан: обновление продолжится завтра." : ops.level === "essential" ? "Лимит операций близко: обновляется только главное." : "Лимит операций близко: обновление реже до завтра."}</p>}
         {credential?.health === "expiring" && <p role="status" className="rounded-lg border border-warn/30 bg-warn/[0.06] p-3 text-sm">Доступ скоро закончится. Попросите исполнителя продлить его.</p>}
         {credential && live && (

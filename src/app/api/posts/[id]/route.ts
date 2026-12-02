@@ -149,6 +149,14 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
       // Reels: the AI redo changes only the texts and the cover. Captions, cuts, length and music are the montage: open it instead.
       if (cur.format === "reel" && VIDEO_CHANGE_RE.test(a.instruction)) {
         const m = await ensureProjectForPost(id, s.userId);
+        // «титры на латышском»: the captions of the montage are translated into a new version right away, the montage is untouched
+        const lang = /латыш|latv|lv\b/iu.test(a.instruction) ? "lv" : /русск|\bru\b/iu.test(a.instruction) ? "ru" : /англ|engl|\ben\b/iu.test(a.instruction) ? "en" : null;
+        if (lang && /титр|субтитр|caption|subtit/iu.test(a.instruction)) {
+          const { translateCaptions } = await import("@/lib/video-editor/translate-captions");
+          const r = await translateCaptions(m.projectId, lang, s.userId).catch((e: Error) => ({ error: e.message }));
+          if ("version" in r) return json({ ok: false, montage: m.url, message: `Титры переведены, монтаж не менялся (версия ${r.version}). Проверьте и нажмите «Экспорт и пост».` });
+          return json({ ok: false, montage: m.url, message: `Титры не перевелись: ${r.error} Открываю монтаж.` });
+        }
         return json({ ok: false, montage: m.url, message: "Титры, монтаж, длина и музыка меняются в монтаже ролика, видео здесь не пересобирается. Открываю монтаж: там все версии." });
       }
       await stopQueued(cur.status, "пост переделывается");

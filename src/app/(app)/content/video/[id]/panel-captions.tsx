@@ -1,4 +1,6 @@
 "use client";
+import { useState } from "react";
+import { applyCardTexts, cardTexts } from "@/lib/video-editor/caption-text";
 import clsx from "clsx";
 import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
 import { MONTAGE_KITS, applyKit, type KitId } from "@/lib/video-editor/templates";
@@ -89,6 +91,7 @@ function CaptionLook({ ed, set }: { ed: Ed; set: (fn: (p: ReturnType<typeof toPr
   const off = !ed.canWrite || !proj.words.length;
   return (
     <section className="card p-3" data-testid="caption-look">
+      <TranslateCaptions ed={ed} />
       <h3 className="h2">Вид титров</h3>
       <p className="text-xs text-muted">Шрифт, размер и высота — для всех титров. Слова цветом — на вкладке «Текст и вырезы».</p>
       <div className="mt-2 flex flex-wrap items-end gap-3">
@@ -115,5 +118,37 @@ function CaptionLook({ ed, set }: { ed: Ed; set: (fn: (p: ReturnType<typeof toPr
           </select></label>
       </div>
     </section>
+  );
+}
+
+/** «Титры на другом языке»: the same cards, times and montage; only the words on screen change. Saved as a new version. */
+function TranslateCaptions({ ed }: { ed: Ed }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const { proj } = ed;
+  if (!proj.cards.length) return null;
+  const polar = ed.project.business === "polar";
+  const go = async (lang: "lv" | "ru" | "en") => {
+    setBusy(lang);
+    try {
+      const doc = proj as MontageDoc;
+      const r = await fetch(`/api/video/projects/${ed.project.id}/translate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lang, lines: cardTexts(doc) }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error ?? "Не удалось перевести");
+      ed.setProj((p) => applyCardTexts(p as MontageDoc, j.lines as string[], lang));
+      ed.say("Титры переведены. Монтаж не менялся. Сохраните версию и сделайте экспорт.", "ok");
+    } catch (e) { ed.say((e as Error).message, "bad"); } finally { setBusy(null); }
+  };
+  return (
+    <div className="mb-3 rounded-xl border border-line p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-semibold">Титры на языке</span>
+        {(["lv", "ru", "en"] as const).map((l) => (
+          <button key={l} type="button" className="btn-ghost min-h-[36px] px-3 text-sm" disabled={!ed.canWrite || !!busy || polar} onClick={() => void go(l)}>
+            {busy === l ? "Перевожу…" : l.toUpperCase()}
+          </button>
+        ))}
+      </div>
+      <p className="mt-1 text-xs text-muted">{polar ? "Речь Polar не уходит в ИИ: правьте титры в «Расшифровке»." : "Склейки и тайминг не меняются. Получится новая версия."}</p>
+    </div>
   );
 }

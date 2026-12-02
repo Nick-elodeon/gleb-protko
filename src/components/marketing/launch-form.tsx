@@ -78,7 +78,7 @@ export function LaunchList({ rows }: { rows: LaunchRowView[] }) {
   );
 }
 
-export function LaunchForm({ setup, posts, drafts, today, preDraft, prePost }: { setup: LaunchSetup; posts: PostView[]; drafts: DraftView[]; today: string; preDraft: string | null; prePost: string | null }) {
+export function LaunchForm({ setup, posts, drafts, today, preDraft, prePost, prefill }: { setup: LaunchSetup; posts: PostView[]; drafts: DraftView[]; today: string; preDraft: string | null; prePost: string | null; prefill?: { campaignName?: string; primaryText?: string; headline?: string; note?: string } | null }) {
   const { run, busy } = useLaunchAction();
   const d0 = drafts.find((d) => d.id === preDraft) ?? null;
   const [accountId, setAccountId] = useState(setup.accounts[0]?.id ?? "");
@@ -88,7 +88,7 @@ export function LaunchForm({ setup, posts, drafts, today, preDraft, prePost }: {
   const post = useMemo(() => posts.find((p) => p.id === postId) ?? null, [posts, postId]);
   const [imageId, setImageId] = useState<string>(post?.images[0]?.id ?? "");
   const [f, setF] = useState({
-    objective: "traffic", campaignName: d0?.campaignName ?? "", primaryText: d0?.primaryText ?? post?.caption ?? "", headline: d0?.headline ?? "", description: "", cta: d0 ? ctaOf(d0.cta) : "LEARN_MORE",
+    objective: "traffic", campaignName: d0?.campaignName ?? prefill?.campaignName ?? "", primaryText: d0?.primaryText ?? prefill?.primaryText ?? post?.caption ?? "", headline: d0?.headline ?? prefill?.headline ?? "", description: "", cta: d0 ? ctaOf(d0.cta) : "LEARN_MORE",
     link: d0?.link ?? "", budget: "5", startDate: today, endDate: plusDays(today, 6), where: "country", countries: "LV", lat: "56.9496", lng: "24.1052", km: "15", place: "Рига",
     ageMin: "18", ageMax: "65", gender: "all", beneficiary: setup.name, payer: setup.accounts[0]?.payer ?? "",
   });
@@ -117,8 +117,9 @@ export function LaunchForm({ setup, posts, drafts, today, preDraft, prePost }: {
   };
   const label = "text-xs text-muted";
   return (
-    <details className="card space-y-3 p-4" open={!!preDraft || !!prePost}>
+    <details className="card space-y-3 p-4" open={!!preDraft || !!prePost || !!prefill}>
       <summary className="cursor-pointer font-semibold">Новая реклама {setup.name}</summary>
+      {prefill?.note && <p className="text-sm text-muted">{prefill.note}</p>}
       <Checklist s={setup} account={account} />
       {posts.length === 0 ? <p className="text-sm text-muted">Нет постов с картинкой: сделайте пост в «Студии». Видео — через Ads Manager.</p> : (
         <form className="grid gap-2 sm:grid-cols-2" onSubmit={submit}>

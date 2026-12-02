@@ -82,7 +82,7 @@ async function setup(o: { mode?: "off" | "test" | "live"; isTest?: boolean; bind
 }
 
 const spec = (assetId: string, p: Record<string, unknown> = {}) => ({
-  campaignName: "prc_meta_traffic_pinki_ru_ritual_2612", primaryText: "Утренний ритуал холода в Piņķi. Запишитесь на первое погружение.", headline: "Ритуал холода", cta: "BOOK_NOW",
+  campaignName: "prc_meta_traffic_pinki_ru_ritual_2612", primaryText: "Утренний ритуал холода в Piņķi. Запишитесь на первое погружение.", headline: "Ритуал холода", cta: "BOOK_NOW" as const,
   link: "https://polar.lv/ritual", imageAssetId: assetId, countries: ["LV"], dailyBudgetCents: 500, startDate: today(), endDate: plus(today(), 6), ...p,
 });
 

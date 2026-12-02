@@ -36,7 +36,7 @@ export default async function MarketingOverviewPage({ searchParams }: { searchPa
   return (
     <>
       <MarketingHeader ms={ms} title={v2 && data.money ? "Итог рекламы" : "Маркетинг"} sub={sub}
-        actions={can(s, "marketing.targets.read") ? <Link href={`/marketing/settings/targets?biz=${ms.scope}`} className="btn-ghost">Цели и бюджет</Link> : undefined} />
+        actions={<>{data.money && <Link href={`/marketing/ads?biz=${ms.scope}`} className="btn-ghost">Реклама Meta</Link>}{can(s, "marketing.targets.read") && <Link href={`/marketing/settings/targets?biz=${ms.scope}`} className="btn-ghost">Цели и бюджет</Link>}</>} />
       {data.money && <MarketingScopeBar biz={ms.scope} params={params} part={v2 ? "period" : "all"} />}
       <OverviewView data={data} src={params.src} insights={insights ? <InsightsPanel data={insights} /> : null}
         v2={v2} headline={headline} now={new Date()} targetCents={targetCents} extras={v2 && data.money ? <MarketingScopeBar biz={ms.scope} params={params} part="extras" /> : null} />

@@ -45,7 +45,7 @@ const LANG: Record<string, string> = { lv: "латышский", ru: "русск
 const PLATFORM: Record<string, string> = { facebook: "Facebook", instagram: "Instagram", messenger: "Messenger", audience_network: "сайты партнёров", threads: "Threads", whatsapp: "WhatsApp" };
 
 /** «Реклама в Meta» (радар из Social Assist): что конкуренты показывают сейчас, сколько дней, с какими предложениями. Только библиотека рекламы Meta. */
-function RadarTab({ b, sc }: { b: BusinessView; sc: CompetitorsScreen }) {
+export function RadarTab({ b, sc }: { b: BusinessView; sc: CompetitorsScreen }) {
   const r = b.radar;
   const active = r ? r.ads.filter((a) => a.active) : [];
   const pagesMissing = b.competitors.filter((c) => c.kind !== "person" && c.metaPageIds.length === 0);

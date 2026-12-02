@@ -276,6 +276,7 @@ export const ALL_SECTIONS: AllSection[] = [
     { href: "/marketing", get label() { return tl("nav.navConfig.itog"); } }, { href: "/ads", get label() { return tl("nav.navConfig.obyavleniya"); } }, { href: "/lab", get label() { return tl("nav.common.chtoPoprobovat"); }, needs: "lab" },
     { href: "/campaigns", get label() { return tl("nav.navConfig.rassylki"); } }, { href: "/feedback", get label() { return tl("nav.navConfig.otzyvy"); } },
     { href: "/marketing/competitors", get label() { return tl("nav.navConfig.konkurenty"); }, flag: "ads.competitors" }, { href: "/marketing/protect", get label() { return tl("nav.navConfig.zaschitaByudzheta"); }, flag: "ads.protection" },
+    { href: "/marketing/ads", get label() { return tl("nav.navConfig.reklamaMeta"); }, action: "ads.read" },
     { href: "/marketing/launch", get label() { return tl("nav.navConfig.zapuskReklamy"); }, action: "ads.propose" },
     { href: "/ads/analysis", get label() { return tl("nav.navConfig.razbor"); }, flag: "ads.analysis" }, { href: "/ads/meta", get label() { return tl("nav.navConfig.kabinetMeta"); }, flag: "ads.meta" },
     { href: "/ads/google", get label() { return tl("nav.navConfig.kabinetGoogle"); }, flag: "ads.google" }, { href: "/ads/money", get label() { return tl("nav.navConfig.dengiReklamy"); }, flag: "ads.funnel" },

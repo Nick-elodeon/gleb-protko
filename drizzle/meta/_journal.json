@@ -232,6 +232,13 @@
       "when": 1796230202747,
       "tag": "0032_ads_launch",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796232903752,
+      "tag": "0033_search_console",
+      "breakpoints": true
     }
   ]
 }

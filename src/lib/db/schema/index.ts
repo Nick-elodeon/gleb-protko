@@ -30,6 +30,7 @@ export * from "./mkt-cards";
 export * from "./ads-google";
 export * from "./kw";
 export * from "./ads-actions";
+export * from "./ads-launch";
 export * from "./competitors";
 export * from "./ads-protect";
 export * from "./tracking";

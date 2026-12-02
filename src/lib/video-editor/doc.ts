@@ -91,6 +91,18 @@ export const DEFAULT_MUSIC: Omit<MusicSettings, "name"> = { volume: 0.35, fadeIn
 export const MontageDocSchema = z.object({
   duration: num.positive().max(3600),
   speechLanguage: z.enum(["lv", "ru", "en"]).optional(),
+  /** Language of the subtitles on screen when it differs from the speech (Russian speech, Latvian subtitles). */
+  captionLanguage: z.enum(["lv", "ru", "en"]).optional(),
+  /**
+   * Stored subtitle tracks: the words on screen and the plaque texts per language. Switching the language takes them from here at
+   * once (no AI, no re-montage); the original transcript is kept as the track of the speech language.
+   */
+  tracks: z.partialRecord(z.enum(["lv", "ru", "en"]), z.object({
+    words: z.array(text(80)).max(3000),
+    plaques: z.record(text(80), Props).optional(),
+    /** which transcript the track belongs to (word count + timings): a new transcript makes old tracks unusable */
+    key: text(40).optional(),
+  })).optional(),
   cuts: z.array(Cut).max(500).optional(),
   captionOmittedWordIds: z.array(z.number().int()).max(3000).optional(),
   words: z.array(Word).max(3000),

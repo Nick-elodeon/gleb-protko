@@ -2,7 +2,9 @@ import Link from "next/link";
 import clsx from "clsx";
 import type { ReactNode } from "react";
 import type { CampaignSummary, DayPoint, FunnelStep, GDerived, GoogleOverview, GTotals } from "@/lib/ads/google-overview";
-import { change, funnel } from "@/lib/ads/google-overview";
+import { change, derive, funnel } from "@/lib/ads/google-overview";
+import { logHeight } from "@/lib/ads/board/model";
+import { Funnel as BoardFunnel } from "@/components/marketing/ads-board/client";
 import { TrendChart } from "@/components/marketing/trend-chart";
 import { BIZ_LABEL } from "./labels";
 import { dec, eur, eur1, num, pct, statusRu } from "../meta/fmt";
@@ -60,28 +62,18 @@ export function Charts({ series, prev, money }: { series: DayPoint[]; prev: DayP
   );
 }
 
-/** Impressions → clicks → Google conversions; bar height on a log scale (otherwise the small steps are invisible). */
-export function Funnel({ t }: { t: GTotals }) {
+/** Impressions → clicks → Google conversions: the same funnel as the Meta board (log-scale bars, a step opens its details). */
+export function Funnel({ t, money = true }: { t: GTotals; money?: boolean }) {
   const steps: FunnelStep[] = funnel(t);
-  const max = Math.log10(Math.max(10, t.impressions));
-  const h = (v: number) => (v <= 0 ? 2 : Math.max(6, (Math.log10(Math.max(1, v)) / max) * 100));
-  return (
-    <section aria-label="Путь от показа до конверсии" className="card mb-4 p-4">
-      <h2 className="text-base font-semibold">Путь от показа до конверсии</h2>
-      <p className="text-sm text-muted">Данные Google за период: сколько людей дошло до каждого шага.</p>
-      <ol className="mt-3 grid grid-cols-3 gap-3">
-        {steps.map((s, i) => (
-          <li key={s.key} className="flex min-w-0 flex-col">
-            <span className="text-xs text-muted">{i + 1}. {s.label}</span>
-            <span className="num text-xl font-bold">{s.key === "conversions" ? dec(s.value, s.value % 1 ? 1 : 0) : num(s.value)}</span>
-            <span className="text-xs text-muted">{pct(s.ofStart, s.ofStart != null && s.ofStart < 0.01 ? 2 : 1)} от показов{s.ofPrev != null ? ` · ${pct(s.ofPrev, 1)} от шага раньше` : ""}</span>
-            <div className="mt-2 flex h-28 items-end rounded-xl bg-stone-2/60" aria-hidden><div className="w-full rounded-xl bg-primary/70" style={{ height: `${h(s.value)}%` }} /></div>
-          </li>
-        ))}
-      </ol>
-      <p className="mt-2 text-xs text-muted">Высота полос — в логарифмической шкале. Конверсии — оценка Google, не продажи.</p>
-    </section>
-  );
+  const max = Math.max(1, ...steps.map((s) => s.value));
+  const d = derive(t);
+  const detail: Record<FunnelStep["key"], string[]> = {
+    impressions: [`Показы объявлений за период: ${num(t.impressions)}.`, ...(money && d.cpmCents != null ? [`Тысяча показов стоила ${eur1(Math.round(d.cpmCents))}.`] : [])],
+    clicks: [`Кликабельность: ${pct(d.ctr, 2)} — столько из показов закончились кликом.`, ...(money && d.cpcCents != null ? [`Клик в среднем стоил ${eur1(Math.round(d.cpcCents))}.`] : [])],
+    conversions: [`Из кликов в конверсию: ${pct(d.convRate, 1)}.`, ...(money && d.cpaCents != null ? [`Одна конверсия стоила ${eur1(Math.round(d.cpaCents))}.`] : []), "Конверсии — оценка Google по действиям кабинета, не продажи."],
+  };
+  return <BoardFunnel title="Путь от показа до конверсии" lead="Данные Google за период: сколько людей дошло до каждого шага."
+    steps={steps.map((s) => ({ key: s.key, label: s.label, value: Math.round(s.value * 10) / 10, pctOfStart: (s.ofStart ?? 0) * 100, height: logHeight(s.value, max), detail: detail[s.key] }))} />;
 }
 
 export function ShareTiles({ o }: { o: GoogleOverview }) {
@@ -158,7 +150,7 @@ export function GoogleOverviewView({ o, money, q, showTitle }: { o: GoogleOvervi
         {o.prev && <p className="mt-2 text-xs text-muted">Сравнение с {ruDay(o.period.prevFrom)}–{ruDay(o.period.prevTo)}: зелёное — лучше, красное — хуже.</p>}
       </div>
       <Charts series={o.series} prev={o.prevSeries} money={money} />
-      <Funnel t={t} />
+      <Funnel t={t} money={money} />
       <ShareTiles o={o} />
       <CampaignTable rows={o.campaigns} money={money} q={q} />
       <div className="grid gap-3 md:grid-cols-2">

@@ -64,3 +64,20 @@ describe("subtitles in another language go by whole sentences", () => {
     expect(out.every((x) => x.length > 0)).toBe(true);
   });
 });
+
+import { hasTrack, rememberTrack, switchTrack } from "@/lib/video-editor/caption-text";
+describe("stored subtitle tracks: one press switches RU ⇄ LV", () => {
+  it("keeps both languages and switches words and plaque texts without AI", () => {
+    const ru = { speechLanguage: "ru" as const, words: [{ text: "Так," }, { text: "обзор" }], anims: [{ name: "Hook", props: { words: ["ЧЕСТНЫЙ", "ОБЗОР"], dur: 2 } }] };
+    const saved = rememberTrack(ru);
+    const lv = { ...saved, captionLanguage: "lv" as const, words: [{ text: "Tātad," }, { text: "apskats" }], anims: [{ name: "Hook", props: { words: ["GODĪGS", "APSKATS"], dur: 2 } }] };
+    const both = rememberTrack(lv);
+    expect(hasTrack(both, "ru") && hasTrack(both, "lv")).toBe(true);
+    const back = switchTrack(both, "ru")!;
+    expect(back.words.map((w) => w.text)).toEqual(["Так,", "обзор"]);
+    expect((back.anims as { props: { words: string[]; dur: number } }[])[0].props).toEqual({ words: ["ЧЕСТНЫЙ", "ОБЗОР"], dur: 2 });
+    expect(back.captionLanguage).toBe("ru");
+    const again = switchTrack(back, "lv")!;
+    expect(again.words.map((w) => w.text)).toEqual(["Tātad,", "apskats"]);
+  });
+});

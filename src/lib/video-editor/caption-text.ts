@@ -20,7 +20,8 @@ export function applyCardTexts(doc: MontageDoc, texts: string[], lang: CapLang):
       w.text = part.join(" ").slice(0, 80);
     }
   });
-  return { ...doc, words, speechLanguage: lang };
+  // the speech keeps its language; only the subtitles on screen change
+  return { ...doc, words, captionLanguage: lang };
 }
 
 export const cardTexts = (doc: MontageDoc) => doc.cards.map((c) => doc.words.slice(c.from, c.to + 1).map((w) => w.text).join(" ").replace(/\s+/gu, " ").trim());
@@ -93,3 +94,54 @@ export function spreadOverCards(cards: string[], groups: number[][], translated:
   });
   return res;
 }
+
+
+// ------------------------------------------------------------------ stored tracks (one button switches the language)
+
+type TrackDoc = { words: { text: string; start?: number }[]; anims?: unknown; speechLanguage?: CapLang; captionLanguage?: CapLang; tracks?: Partial<Record<CapLang, { words: string[]; plaques?: Record<string, Record<string, unknown>>; key?: string }>> };
+
+/** Identity of the transcript a track was made for: word count and timings. */
+export function transcriptKey(d: { words: { start?: number }[] }): string {
+  let h = 0;
+  for (const w of d.words) h = (h * 31 + Math.round((w.start ?? 0) * 100)) % 1_000_000_007;
+  return `${d.words.length}:${h}`;
+}
+
+/** Language shown on screen now. */
+export const shownLanguage = (d: TrackDoc): CapLang | null => d.captionLanguage ?? d.speechLanguage ?? null;
+
+/** The words and plaque texts on screen now, as a track. */
+export function currentTrack(d: TrackDoc): { words: string[]; plaques: Record<string, Record<string, unknown>>; key: string } {
+  const plaques: Record<string, Record<string, unknown>> = {};
+  const anims = Array.isArray(d.anims) ? (d.anims as { name: string; props?: Record<string, unknown> }[]) : [];
+  const { slots } = plaqueSlots(d);
+  for (const sl of slots) {
+    const an = anims[sl.a];
+    if (!an?.name) continue;
+    (plaques[an.name] ??= {})[sl.key] = an.props?.[sl.key];
+  }
+  return { words: d.words.map((w) => w.text), plaques, key: transcriptKey(d) };
+}
+
+/** Saves what is on screen as the track of its language (before a switch or a translation). */
+export function rememberTrack<T extends TrackDoc>(d: T): T {
+  const lang = shownLanguage(d);
+  if (!lang) return d;
+  return { ...d, tracks: { ...(d.tracks ?? {}), [lang]: currentTrack(d) } };
+}
+
+/** Switches the subtitles and plaque texts to a stored track. Null when there is no usable track for that language. */
+export function switchTrack<T extends TrackDoc>(d: T, lang: CapLang): T | null {
+  const tr = d.tracks?.[lang];
+  if (!tr || !usable(d, tr)) return null;
+  const saved = rememberTrack(d);
+  const words = saved.words.map((w, i) => ({ ...w, text: tr.words[i] ?? w.text }));
+  const anims = Array.isArray(saved.anims)
+    ? (saved.anims as { name: string; props?: Record<string, unknown> }[]).map((a) => (tr.plaques?.[a.name] ? { ...a, props: { ...(a.props ?? {}), ...tr.plaques[a.name] } } : a))
+    : saved.anims;
+  return { ...saved, words, anims, captionLanguage: lang } as T;
+}
+
+const usable = (d: TrackDoc, tr: { words: string[]; key?: string } | undefined) =>
+  !!tr && tr.words.length === d.words.length && (!tr.key || tr.key === transcriptKey(d));
+export const hasTrack = (d: TrackDoc, lang: CapLang) => usable(d, d.tracks?.[lang]);

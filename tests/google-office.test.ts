@@ -219,7 +219,7 @@ describe("«Офис маркетологов»", () => {
     const ask = fakeAsk();
     await OR.executeOffice(r1.report.id, { ask: ask as never });
     expect(ask).toHaveBeenCalledTimes(6);
-    const tiers = Object.fromEntries(ask.mock.calls.map(([c]) => [String((c as { logInput: { role: string } }).logInput.role), (c as { tier: string }).tier]));
+    const tiers = Object.fromEntries(ask.mock.calls.map(([c]) => [String(c.logInput?.role), c.tier]));
     expect(tiers).toEqual({ ppc: "main", performance: "fast", analyst: "main", local: "fast", devil: "main", chief: "main" });
     const done = await OR.getOffice(u.owner, r1.report.id);
     expect(done).toMatchObject({ status: "done", mode: "ai", progress: 100 });

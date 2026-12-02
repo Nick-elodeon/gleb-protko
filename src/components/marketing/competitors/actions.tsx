@@ -137,3 +137,23 @@ export function AuctionUpload({ business }: { business: Biz }) {
     </div>
   );
 }
+
+/** Радар: прочитать библиотеку рекламы Meta сейчас (не чаще 3 раз в час). */
+export function RadarRefreshButton({ business }: { business: Biz }) {
+  const { run, busy } = useAction();
+  return <button type="button" className="btn-ghost min-h-[44px]" disabled={busy} onClick={() => void run<{ fetched: number; created: number; stopped: string | null }>({ action: "radar_refresh", business }, (r) => r.stopped && r.stopped !== "no_pages" ? "Библиотека не ответила, попробуйте позже" : `Прочитано объявлений: ${r.fetched}, новых: ${r.created}`)}>{busy ? "Читаем…" : "Обновить сейчас"}</button>;
+}
+
+/** Радар: страница Facebook конкурента по ссылке или номеру. */
+export function RadarPageForm({ business, id, name }: { business: Biz; id: string; name: string }) {
+  const { run, busy } = useAction();
+  const [link, setLink] = useState("");
+  return (
+    <form className="flex flex-wrap items-end gap-2" onSubmit={async (e) => { e.preventDefault(); const r = await run({ action: "radar_page", business, id, link }, () => "Страница добавлена"); if (r) setLink(""); }}>
+      <label className="min-w-0 flex-1 text-xs text-muted" htmlFor={`rp-${id}`}>{name}: ссылка на страницу Facebook или её номер
+        <input id={`rp-${id}`} className="input mt-0.5 w-full" value={link} onChange={(e) => setLink(e.target.value)} maxLength={300} required placeholder="facebook.com/profile.php?id=123" />
+      </label>
+      <button className="btn-primary min-h-[44px]" type="submit" disabled={busy}>Добавить</button>
+    </form>
+  );
+}

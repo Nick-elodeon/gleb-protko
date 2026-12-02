@@ -38,10 +38,13 @@ describe("ad library api", () => {
   });
   it("sync is idempotent, the first run is a baseline, the second brings a finding; a person keeps no text; the token never lands in the data", async () => {
     await A.connectAdLibrary({ token: TOKEN, actor });
-    ads = [ad("1", "111"), ad("9", "222", "private person text")];
+    ads = [{ ...ad("1", "111"), publisher_platforms: ["facebook", "instagram"], ad_creation_time: "2026-10-31T10:00:00+0000", ad_creative_link_captions: ["miers.lv"] }, { ...ad("9", "222", "private person text"), publisher_platforms: ["instagram"] }];
     const r1 = await A.syncAdLibrary("polar", { now: new Date("2026-11-09T05:00:00Z") });
     expect(r1.created).toBe(2); expect((await rows(sql`select 1 from competitor_events where kind = 'new_ads'`)).length).toBe(0);
-    const person = await rows<{ text_untrusted: string }>(sql`select text_untrusted from ad_library_items where external_id = '9'`); expect(person[0]!.text_untrusted).toBe("");
+    const person = await rows<{ text_untrusted: string; details: unknown }>(sql`select text_untrusted, details from ad_library_items where external_id = '9'`); expect(person[0]!.text_untrusted).toBe(""); expect(person[0]!.details).toEqual({});
+    // радар: площадки, день создания и подпись ссылки бизнеса-конкурента сохраняются
+    const biz = await rows<{ details: { platforms?: string[]; createdOn?: string; captions?: string[] } }>(sql`select details from ad_library_items where external_id = '1'`);
+    expect(biz[0]!.details).toMatchObject({ platforms: ["facebook", "instagram"], createdOn: "2026-10-31", captions: ["miers.lv"] });
     const r1b = await A.syncAdLibrary("polar", { now: new Date("2026-11-09T06:00:00Z") }); expect(r1b.created).toBe(0); expect(r1b.updated).toBe(2);
     ads = [ad("1", "111"), ad("2", "111", "Jauns piedāvājums")];
     const r2 = await A.syncAdLibrary("polar", { now: new Date("2026-11-16T05:00:00Z") }); expect(r2.created).toBe(1);

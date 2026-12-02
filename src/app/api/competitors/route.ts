@@ -26,6 +26,9 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("propose_key"), business: Biz, keywordId: z.string().uuid() }),
   z.object({ action: z.literal("refresh"), business: Biz }),
   z.object({ action: z.literal("purge_ads"), business: Biz, competitorId: z.string().uuid().optional() }),
+  // радар (из Social Assist): страница Facebook по ссылке и чтение библиотеки сейчас (а не только по понедельникам)
+  z.object({ action: z.literal("radar_page"), business: Biz, id: z.string().uuid(), link: z.string().trim().min(3).max(300) }),
+  z.object({ action: z.literal("radar_refresh"), business: Biz }),
 ]);
 
 /**
@@ -55,6 +58,21 @@ export const POST = route(async (req: Request) => {
       // the same slot again only fills the keywords that have no snapshot yet; the monthly limit is checked before every call
       await enqueue(Q.serpDaily, { slot: "morning", businesses: [b.business] }, { singletonKey: `serp-manual:${b.business}:${new Date().toISOString().slice(0, 13)}` });
       return json({ ok: true, queued: true });
+    }
+    case "radar_page": {
+      const { parsePageInput } = await import("@/lib/competitors/adlibrary/radar");
+      const p = parsePageInput(b.link);
+      if (!p) throw new HttpError(422, "Это не ссылка на страницу Facebook и не её номер.");
+      if (p.kind === "vanity") throw new HttpError(422, "По такой ссылке номер страницы не виден. Откройте страницу → «Информация» → «Прозрачность страницы» и вставьте номер.");
+      await addPage(b.business, b.id, { platform: "meta", externalId: p.pageId }, actor);
+      return json({ ok: true, pageId: p.pageId });
+    }
+    case "radar_refresh": {
+      const r = await hitRate(`adlib-refresh:${s.userId}`, { max: 3, windowMs: 60 * 60_000 });
+      if (!r.ok) throw new RateLimited(r.retryAfterSec);
+      const { syncAdLibrary } = await import("@/lib/competitors/adlibrary/api");
+      const run = await syncAdLibrary(b.business);
+      return json({ ok: true, fetched: run.fetched, created: run.created, stopped: run.stopped });
     }
     case "purge_ads": assertCan(s, "integration.manage", {}, "Данные Meta Ad Library удаляет владелец."); return json({ ok: true, deleted: await purgeAdLibrary(b.business, { competitorId: b.competitorId, actor }) });
   }

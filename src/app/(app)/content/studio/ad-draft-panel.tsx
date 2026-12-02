@@ -8,7 +8,7 @@ import { t } from "@/i18n";
 type Post = { id: string; business: string; title: string };
 type Draft = { id: string; business: string; platform: string; headline: string; primaryText: string; cta: string; landingUrl: string; campaignName: string; status: string; lint: { block?: number; warn?: number; naming?: boolean | null; blockedMaterials?: { text: string }[]; findings?: { message: string }[] } };
 
-/** M6-8: «Для объявления» — ad copy + link with UTM from a studio post. Nothing is sent to an ad cabinet: copy it by hand. */
+/** M6-8: «Для объявления» — ad copy + link with UTM from a studio post. Copy it by hand, or «Запустить из панели» (Meta: through «Решения», created paused). */
 export function AdDraftPanel({ posts, drafts }: { posts: Post[]; drafts: Draft[] }) {
   const router = useRouter(); const toast = useToast(); const [busy, setBusy] = useState(false);
   const save = async (body: Record<string, unknown>) => {
@@ -42,6 +42,7 @@ export function AdDraftPanel({ posts, drafts }: { posts: Post[]; drafts: Draft[]
               {(d.lint.findings ?? []).map((f, i) => <p key={i} className="text-xs text-warn-text">{f.message}</p>)}
               {(d.lint.blockedMaterials ?? []).map((m, i) => <p key={`m${i}`} className="text-xs text-bad-text">{t("content.adDraftPanel.material", { text: m.text })}</p>)}
               {d.lint.naming === false && <p className="text-xs text-warn-text">{t("content.adDraftPanel.nazvanieKampaniiNePo")}</p>}
+              {d.platform === "meta" && <a className="btn-primary min-h-11" href={`/marketing/launch?biz=${d.business}&draft=${d.id}`}>Запустить из панели</a>}
               <button type="button" className="btn-ghost min-h-11" onClick={() => { const text = [d.headline, d.primaryText, d.cta, d.landingUrl].filter(Boolean).join("\n\n"); (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error("no clipboard"))).then(() => toast.ok(t("content.adDraftPanel.skopirovano")), () => toast.error("Не скопировалось: скопируйте вручную.")); }}>{t("content.adDraftPanel.skopirovat")}</button>
             </li>
           ))}

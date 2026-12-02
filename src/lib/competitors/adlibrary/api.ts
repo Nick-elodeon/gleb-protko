@@ -17,12 +17,12 @@ import type { Actor } from "@/lib/mutate";
 import { ymd } from "@/lib/time";
 import { weekKey } from "../events";
 
-export const AD_LIBRARY_FIELDS = "id,ad_creation_time,ad_delivery_start_time,ad_delivery_stop_time,ad_creative_bodies,ad_creative_link_titles,ad_snapshot_url,languages,page_id,page_name,eu_total_reach";
+export const AD_LIBRARY_FIELDS = "id,ad_creation_time,ad_delivery_start_time,ad_delivery_stop_time,ad_creative_bodies,ad_creative_link_titles,ad_creative_link_captions,ad_creative_link_descriptions,ad_snapshot_url,languages,publisher_platforms,page_id,page_name,eu_total_reach";
 /** Rate-limit / app-limit codes of the Graph API: stop the run, do not retry. */
 const LIMIT_CODES = new Set([4, 17, 32, 613, 80000, 80004]);
 const MAX_PAGES_PER_RUN = 8, PAGE_SIZE = 50;
 
-type ApiAd = { id?: string; ad_delivery_start_time?: string; ad_delivery_stop_time?: string; ad_creative_bodies?: string[]; ad_creative_link_titles?: string[]; ad_snapshot_url?: string; languages?: string[]; page_id?: string; page_name?: string; eu_total_reach?: number };
+type ApiAd = { id?: string; ad_creation_time?: string; ad_creative_link_captions?: string[]; ad_creative_link_descriptions?: string[]; publisher_platforms?: string[]; ad_delivery_start_time?: string; ad_delivery_stop_time?: string; ad_creative_bodies?: string[]; ad_creative_link_titles?: string[]; ad_snapshot_url?: string; languages?: string[]; page_id?: string; page_name?: string; eu_total_reach?: number };
 type ApiPage = { data?: ApiAd[]; paging?: { cursors?: { after?: string }; next?: string } };
 
 const clean = (s: unknown, n: number) => String(s ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").replace(/\s{3,}/g, "  ").trim().slice(0, n);
@@ -89,8 +89,10 @@ export async function syncAdLibrary(business: Business, o: { now?: Date; maxPage
       const person = pg.kind === "person";
       const v = { business, platform: "meta" as const, competitorId: pg.competitorId, externalId: String(ad.id), source: "api" as const, firstSeen: today, lastSeen: today, deliveryStart: dayOf(ad.ad_delivery_start_time), deliveryStop: dayOf(ad.ad_delivery_stop_time),
         textUntrusted: person ? "" : clean(ad.ad_creative_bodies?.[0], 2000), title: person ? "" : clean(ad.ad_creative_link_titles?.[0], 300), snapshotUrl: clean(ad.ad_snapshot_url, 600).replace(/access_token=[^&]+/g, "access_token=x"), pageName: person ? "" : clean(ad.page_name, 120),
-        languages: (ad.languages ?? []).map(String).slice(0, 5), reachedCountries: ["LV"], euReach: typeof ad.eu_total_reach === "number" ? Math.round(ad.eu_total_reach) : null };
-      const [row] = await db().insert(I).values(v).onConflictDoUpdate({ target: [I.business, I.platform, I.externalId], set: { lastSeen: today, deliveryStop: v.deliveryStop, euReach: v.euReach, snapshotUrl: v.snapshotUrl } }).returning({ created: sql<boolean>`(xmax = 0)` });
+        languages: (ad.languages ?? []).map(String).slice(0, 5), reachedCountries: ["LV"], euReach: typeof ad.eu_total_reach === "number" ? Math.round(ad.eu_total_reach) : null,
+        // радар (из Social Assist): площадки, день создания, подписи ссылки — у частного лица не храним ничего, кроме ссылки
+        details: person ? {} : { platforms: (ad.publisher_platforms ?? []).map((x) => clean(x, 24).toLowerCase()).slice(0, 8), createdOn: dayOf(ad.ad_creation_time), captions: (ad.ad_creative_link_captions ?? []).map((x) => clean(x, 200)).slice(0, 4), descriptions: (ad.ad_creative_link_descriptions ?? []).map((x) => clean(x, 300)).slice(0, 4) } };
+      const [row] = await db().insert(I).values(v).onConflictDoUpdate({ target: [I.business, I.platform, I.externalId], set: { lastSeen: today, deliveryStop: v.deliveryStop, euReach: v.euReach, snapshotUrl: v.snapshotUrl, details: v.details } }).returning({ created: sql<boolean>`(xmax = 0)` });
       if (row?.created) { res.created++; if (had.has(pg.competitorId)) newBy.set(pg.competitorId, (newBy.get(pg.competitorId) ?? 0) + 1); } else res.updated++;
     }
     after = page.paging?.cursors?.after;

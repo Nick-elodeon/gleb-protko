@@ -17,13 +17,21 @@ export function ghref(path: string, base: GQ, patch: Partial<GQ>, defaults: Reco
 }
 export const chip = (on: boolean) => clsx("inline-flex min-h-[44px] shrink-0 items-center rounded-xl px-3 text-sm font-semibold", on ? "bg-ink text-white" : "bg-stone-2 text-ink-2 hover:bg-stone-3");
 
-/** Кампании · Ключевые слова · Поисковые запросы (MARKETING-PLAN Р-2). */
-export function GoogleSubNav({ q, on }: { q: GQ; on: "campaigns" | "keywords" | "queries" }) {
-  const keep = { biz: q.biz };
-  const items = [["campaigns", "Кампании", "/ads/google"], ["keywords", "Ключевые слова", "/ads/google/keywords"], ["queries", "Поисковые запросы", "/ads/google/queries"]] as const;
+export type GoogleSection = "overview" | "campaigns" | "keywords" | "queries" | "breakdowns" | "office";
+/**
+ * Обзор · Кампании · Ключевые слова · Поисковые запросы · Разрезы · Офис маркетологов (MARKETING-PLAN Р-2 + порт раздела Meta).
+ * `specialist = false` (владелец с `ui.owner_v2`): без экранов специалиста (ключи и запросы видны внутри кампании).
+ */
+export function GoogleSubNav({ q, on, specialist = true }: { q: GQ; on: GoogleSection; specialist?: boolean }) {
+  const keep = { biz: q.biz, p: q.p };
+  const items: [GoogleSection, string, string, boolean][] = [
+    ["overview", "Обзор", "/ads/google/overview", true], ["campaigns", "Кампании", "/ads/google", true],
+    ["keywords", "Ключевые слова", "/ads/google/keywords", specialist], ["queries", "Поисковые запросы", "/ads/google/queries", specialist],
+    ["breakdowns", "Дни, часы, устройства", "/ads/google/breakdowns", true], ["office", "Офис маркетологов", "/ads/google/office", true],
+  ];
   return (
     <nav aria-label="Разделы Google" className="-mx-4 mb-3 flex gap-1.5 overflow-x-auto px-4 md:mx-0 md:px-0">
-      {items.map(([k, label, to]) => <Link key={k} href={ghref(to, keep, {})} aria-current={on === k ? "page" : undefined} className={chip(on === k)}>{label}</Link>)}
+      {items.filter((i) => i[3]).map(([k, label, to]) => <Link key={k} href={ghref(to, k === "keywords" ? { biz: q.biz } : keep, {})} aria-current={on === k ? "page" : undefined} className={chip(on === k)}>{label}</Link>)}
     </nav>
   );
 }
@@ -81,15 +89,16 @@ export function GoogleConnectionStrip({ c, isOwner, now }: { c: GoogleConnection
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line px-3 py-2 text-xs text-ink-2">
           <span>Уровень доступа: <b>{c.accessLevel === "test" ? "тестовый (боевых данных нет)" : `рабочий, ${TIER[c.tier] ?? c.tier}`}</b></span>
           <span className="num">Операций за сутки: <b>{num(c.ops.used)} / {num(c.ops.limit)}</b> ({String(c.ops.pct).replace(".", ",")} %)</span>
-          {slow && <span className="font-semibold text-warn-text">{c.ops.level === "stop" ? "Лимит исчерпан до завтра." : c.ops.level === "essential" ? "Лимит близко: обновляется только главное." : "Лимит близко: синк реже до завтра."}</span>}
+          {slow && <span className="font-semibold text-warn-text">{c.ops.level === "stop" ? "Лимит исчерпан до завтра." : c.ops.level === "essential" ? "Лимит близко: обновляется только главное." : "Лимит близко: обновление реже до завтра."}</span>}
         </p>
       )}
       {c.accessLevel === "test" && <p role="alert" className="rounded-xl border border-bad/40 bg-bad/[0.05] px-3 py-2.5 text-sm">Проект Google Cloud ещё на тестовом уровне: рабочие аккаунты отвечают ошибкой доступа. Подайте заявку на уровень Explorer в Google Ads API Center. {isOwner && link("/marketing/connections", "Что делать")}</p>}
       {c.autoApply?.on && (
         <p role="alert" className="rounded-xl border border-warn/40 bg-warn/[0.07] px-3 py-2.5 text-sm">
-          <span className="font-semibold">Включено автоприменение рекомендаций Google ({c.autoApply.types.length}).</span> Google может менять бюджеты, ключи и объявления без вас. Отключите: «Рекомендации → Автоприменение» и снимите все флажки.
+          {/* lint-copy-allow: текст M2-3 */}<span className="font-semibold">Включено автоприменение рекомендаций Google ({c.autoApply.types.length}).</span> Google может менять бюджеты, ключи и объявления без вас. Отключите: «Рекомендации → Автоприменение» и снимите все флажки.
         </p>
       )}
+      {/* lint-copy-allow: текст M2-3 */}
       {c.accounts.some((a) => a.currency !== "EUR") && <p className="text-xs text-muted">Аккаунт не в евро: суммы в таблице кампаний показаны в валюте аккаунта, итоги сверху пересчитаны в евро по курсу дня.</p>}
       {c.accounts.filter((a) => a.lastError).map((a) => <p key={a.externalId} className="text-xs text-bad-text">{a.name}: {a.lastError}</p>)}
     </div>

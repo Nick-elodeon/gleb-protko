@@ -10,17 +10,17 @@ import type { AdAccount } from "@/lib/db/schema";
 import { closedPeriods, loadBindingContext } from "../binding";
 import { microsToCents } from "../google-units";
 import type { ProviderQuality, ProviderSearchTerm } from "../providers/google";
-import type { ProviderStat } from "../providers/types";
+import type { ProviderBreakdown, ProviderStat } from "../providers/types";
 import { localDay } from "../sync/shared";
 import { openMonths } from "../sync/run";
-import { campaignBusinessIds, ensureGoogleObjects, pruneSearchTerms, upsertGoogleStats, upsertKeywordQuality, upsertSearchTerms } from "../sync/google-store";
+import { campaignBusinessIds, ensureGoogleObjects, pruneSearchTerms, upsertGoogleBreakdowns, upsertGoogleStats, upsertKeywordQuality, upsertSearchTerms } from "../sync/google-store";
 import type { IngestPayloadT } from "./payload";
 
 export class IngestRefused extends Error {
   constructor(message: string, readonly status: number) { super(message); this.name = "IngestRefused"; }
 }
 
-export type IngestResult = { account: string; days: number; stats: number; searchTerms: number; keywords: number; campaigns: number };
+export type IngestResult = { account: string; days: number; stats: number; searchTerms: number; keywords: number; campaigns: number; breakdowns: number };
 export type ScriptMeta = { mode: "script"; lastIngestAt: string; lastDay: string; ingests: number; rows: number; lastBytes: number };
 
 const fmtId = (d: string) => `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}`;
@@ -66,9 +66,19 @@ export async function ingestPayload(p: IngestPayloadT, o: { bytes: number; now?:
   const stats: ProviderStat[] = [];
   const terms: ProviderSearchTerm[] = [];
   const quality: { date: string; q: ProviderQuality }[] = [];
+  // device / hour: the same table and the same rule as the API sync (`leads` of a Google breakdown = Google conversions, rounded)
+  const breakdowns: ProviderBreakdown[] = [];
   let keywordRows = 0;
   for (const d of p.days) {
-    for (const c of d.campaigns) stats.push({ ...base(d.date, c), level: "campaign", objectExternalId: c.id, campaignExternalId: c.id, adsetExternalId: null, names: { campaign: names.get(c.id) ?? c.name } });
+    for (const c of d.campaigns) stats.push({
+      ...base(d.date, c), level: "campaign", objectExternalId: c.id, campaignExternalId: c.id, adsetExternalId: null, names: { campaign: names.get(c.id) ?? c.name },
+      // share of the search auction (null when the script did not send it: older script or not a search campaign)
+      searchIs: c.searchIs ?? null, searchBudgetLostIs: c.searchBudgetLostIs ?? null, searchRankLostIs: c.searchRankLostIs ?? null, topImpPct: c.topImpPct ?? null, absTopImpPct: c.absTopImpPct ?? null,
+    });
+    for (const b of d.breakdowns) breakdowns.push({
+      objectExternalId: b.campaignId, campaignExternalId: b.campaignId, date: d.date, dimension: b.dimension, value: b.value, currency: cur,
+      spendCents: microsToCents(b.costMicros), impressions: Math.round(num(b.impressions)), reach: null, clicks: Math.round(num(b.clicks)), leads: Math.round(num(b.conversions)),
+    });
     for (const g of d.adGroups) stats.push({ ...base(d.date, g), level: "ad_group", objectExternalId: g.id, campaignExternalId: g.campaignId, adsetExternalId: g.id, names: { campaign: names.get(g.campaignId), adset: g.name } });
     for (const k of d.keywords) {
       const ext = `${k.adGroupId}~${k.id}`;
@@ -83,7 +93,7 @@ export async function ingestPayload(p: IngestPayloadT, o: { bytes: number; now?:
   }
 
   await ensureGoogleObjects(account, stats, bc);
-  const ids = [...new Set([...stats.map((s) => s.campaignExternalId), ...terms.map((t) => t.campaignExternalId)])];
+  const ids = [...new Set([...stats.map((s) => s.campaignExternalId), ...terms.map((t) => t.campaignExternalId), ...breakdowns.map((b) => b.campaignExternalId)])];
   const biz = await campaignBusinessIds(account, ids, bc, names);
 
   // the latest known status / budget / name of each campaign (the placeholder objects carry none)
@@ -99,6 +109,7 @@ export async function ingestPayload(p: IngestPayloadT, o: { bytes: number; now?:
   // a closed month is frozen: the feed never rewrites or adds its numbers
   const nStats = await upsertGoogleStats(account, openMonths(stats, closed), biz, now);
   const nTerms = await upsertSearchTerms(account, openMonths(terms, closed), biz, now);
+  const nBreak = breakdowns.length ? await upsertGoogleBreakdowns(account, openMonths(breakdowns, closed), biz, now) : 0;
   const byDay = new Map<string, ProviderQuality[]>();
   for (const x of quality) byDay.set(x.date, [...(byDay.get(x.date) ?? []), x.q]);
   for (const [date, rows] of byDay) await upsertKeywordQuality(account, rows, biz, date, now);
@@ -119,8 +130,8 @@ export async function ingestPayload(p: IngestPayloadT, o: { bytes: number; now?:
     syncState: sql`coalesce(${schema.adAccounts.syncState}, '{}'::jsonb) || ${JSON.stringify({ script: { at: now.toISOString(), ok: true, rows: nStats + nTerms } })}::jsonb`,
   }).where(eq(schema.adAccounts.id, account.id));
   // observability without the body: counts only (ads_api_usage is the API quota counter, a script call is not an API operation)
-  console.info("[google-script]", JSON.stringify({ account: account.externalId, days: p.days.length, stats: nStats, terms: nTerms, keywords: keywordRows, bytes: o.bytes }));
-  return { account: account.externalId, days: p.days.length, stats: nStats, searchTerms: nTerms, keywords: keywordRows, campaigns: camps.size };
+  console.info("[google-script]", JSON.stringify({ account: account.externalId, days: p.days.length, stats: nStats, terms: nTerms, keywords: keywordRows, breakdowns: nBreak, bytes: o.bytes }));
+  return { account: account.externalId, days: p.days.length, stats: nStats, searchTerms: nTerms, keywords: keywordRows, campaigns: camps.size, breakdowns: nBreak };
 }
 
 export type ScriptStatus = { accounts: { externalId: string; name: string; lastIngestAt: string | null; lastDay: string | null; ingests: number }[]; lastIngestAt: string | null };

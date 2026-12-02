@@ -1,7 +1,8 @@
 /**
  * Панель -> «Google Ads через скрипт». Google Ads Script (ES5), копировать целиком в редактор скриптов кабинета.
  *
- * Что делает: читает статистику кабинета (кампании, группы, ключи, поисковые запросы) и отправляет её на панель
+ * Что делает: читает статистику кабинета (кампании с долей показов, группы, ключи, поисковые запросы, разрезы по устройствам и часам)
+ * и отправляет её на панель
  * подписанным запросом POST. Каждый час: последние 3 дня; раз в сутки (в час DAILY_FULL_HOUR по времени кабинета): последние 30 дней.
  * Ничего в кабинете не меняет (только чтение). Повторная отправка тех же дней безопасна: данные перезаписываются, не удваиваются.
  *
@@ -40,11 +41,14 @@ function main() {
 
   var problems = [];
   var records = [];
-  collect(records, problems, 'campaigns', campaignQuery(from, to), mapCampaign);
+  collectCampaigns(records, problems, from, to);
   collect(records, problems, 'adGroups', adGroupQuery(from, to), mapAdGroup);
   collectKeywords(records, problems, from, to);
   collect(records, problems, 'searchTerms', searchTermQuery(from, to), mapSearchTerm);
   collect(records, problems, 'searchTerms', pmaxTermQuery(from, to), mapPmaxTerm, true);
+  // разрезы необязательны: если Google их не отдал, остальные данные всё равно уходят
+  collect(records, problems, 'breakdowns', breakdownQuery(from, to, 'segments.device'), mapDevice, true);
+  collect(records, problems, 'breakdowns', breakdownQuery(from, to, 'segments.hour'), mapHour, true);
 
   if (problems.length && records.length === 0) {
     throw new Error('Данные не прочитаны: ' + problems.join('; '));
@@ -71,8 +75,13 @@ function main() {
 var METRICS = 'metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions, metrics.conversions_value';
 function between(from, to) { return "segments.date BETWEEN '" + from + "' AND '" + to + "'"; }
 
-function campaignQuery(from, to) {
-  return 'SELECT campaign.id, campaign.name, campaign.status, campaign_budget.amount_micros, segments.date, ' + METRICS +
+var SHARE = 'metrics.search_impression_share, metrics.search_budget_lost_impression_share, metrics.search_rank_lost_impression_share, metrics.top_impression_percentage, metrics.absolute_top_impression_percentage';
+function campaignQuery(from, to, withShare) {
+  return 'SELECT campaign.id, campaign.name, campaign.status, campaign_budget.amount_micros, segments.date, ' + METRICS + (withShare ? ', ' + SHARE : '') +
+    " FROM campaign WHERE " + between(from, to) + " AND campaign.status != 'REMOVED'";
+}
+function breakdownQuery(from, to, segment) {
+  return 'SELECT campaign.id, segments.date, ' + segment + ', metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions' +
     " FROM campaign WHERE " + between(from, to) + " AND campaign.status != 'REMOVED'";
 }
 function adGroupQuery(from, to) {
@@ -107,7 +116,31 @@ function mapCampaign(r) {
   if (!active(r.metrics)) { return null; }
   var item = extend({ id: s(r.campaign.id), name: s(r.campaign.name), status: s(r.campaign.status) }, metricsOf(r.metrics));
   if (r.campaignBudget && r.campaignBudget.amountMicros !== undefined) { item.budgetMicros = Math.round(n(r.campaignBudget.amountMicros)); }
+  share(item, r.metrics);
   return { date: s(r.segments.date), kind: 'campaigns', item: item };
+}
+// доля показов в поиске (0..1); у кампаний не в поиске Google её не даёт — тогда поля нет
+function share(item, m) {
+  var map = { searchIs: 'searchImpressionShare', searchBudgetLostIs: 'searchBudgetLostImpressionShare', searchRankLostIs: 'searchRankLostImpressionShare', topImpPct: 'topImpressionPercentage', absTopImpPct: 'absoluteTopImpressionPercentage' };
+  for (var k in map) {
+    if (map.hasOwnProperty(k) && m[map[k]] !== undefined && m[map[k]] !== null && m[map[k]] !== '') {
+      var v = Number(m[map[k]]);
+      if (isFinite(v) && v >= 0 && v <= 1) { item[k] = v; }
+    }
+  }
+}
+function mapBreakdown(r, dimension, value) {
+  var m = r.metrics;
+  if (!active(m) || value === '' || value === 'undefined') { return null; }
+  return { date: s(r.segments.date), kind: 'breakdowns', item: {
+    campaignId: s(r.campaign.id), dimension: dimension, value: value, costMicros: Math.round(n(m.costMicros)), impressions: n(m.impressions), clicks: n(m.clicks), conversions: n(m.conversions) } };
+}
+function mapDevice(r) { return mapBreakdown(r, 'device', s(r.segments.device)); }
+function mapHour(r) {
+  var h = r.segments.hour;
+  if (h === undefined || h === null || h === '' || !isFinite(Number(h))) { return null; }
+  var x = String(Number(h));
+  return mapBreakdown(r, 'hour', x.length < 2 ? '0' + x : x);
 }
 function mapAdGroup(r) {
   if (!active(r.metrics)) { return null; }
@@ -164,6 +197,12 @@ function collect(records, problems, label, query, mapper, optional) {
     if (!optional) { problems.push(label + ': ' + e); }
   }
 }
+function collectCampaigns(records, problems, from, to) {
+  // сначала во временный список: при сбое на середине строки не задвоятся
+  try { var tmp = []; readAll(campaignQuery(from, to, true), mapCampaign, tmp); for (var i = 0; i < tmp.length; i++) { records.push(tmp[i]); } return; }
+  catch (e1) { Logger.log('Доля показов недоступна, повторяю без неё: ' + e1); }
+  collect(records, problems, 'campaigns', campaignQuery(from, to, false), mapCampaign);
+}
 function collectKeywords(records, problems, from, to) {
   var mapper = function (r) { return mapKeyword(r, to); };
   try { readAll(keywordQuery(from, to, true), mapper, records); return; }
@@ -208,7 +247,7 @@ function build(recs, head) {
   var byDate = {}, order = [];
   for (var i = 0; i < recs.length; i++) {
     var r = recs[i];
-    if (!byDate[r.date]) { byDate[r.date] = { date: r.date, campaigns: [], adGroups: [], keywords: [], searchTerms: [] }; order.push(r.date); }
+    if (!byDate[r.date]) { byDate[r.date] = { date: r.date, campaigns: [], adGroups: [], keywords: [], searchTerms: [], breakdowns: [] }; order.push(r.date); }
     byDate[r.date][r.kind].push(r.item);
   }
   var days = [];

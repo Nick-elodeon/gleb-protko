@@ -20,8 +20,17 @@ const metrics = {
   conversions: z.number().finite().min(0).max(1e12).default(0), conversionsValue: z.number().finite().min(0).max(1e15).default(0),
 };
 
+/** Share of the search auction, 0..1 (sent by script versions with the share fields; older scripts omit them). */
+const share = z.number().finite().min(0).max(1).optional().nullable();
 const campaign = z.object({
   id, name: z.string().max(300), status: z.string().max(40).optional().nullable(), budgetMicros: micros.optional().nullable(), ...metrics,
+  searchIs: share, searchBudgetLostIs: share, searchRankLostIs: share, topImpPct: share, absTopImpPct: share,
+});
+/** Campaign × device / hour of a day (optional: older scripts do not send it). Hour is "00".."23" in the cabinet time zone. */
+export const BREAKDOWN_DIMS = ["device", "hour"] as const;
+const breakdown = z.object({
+  campaignId: id, dimension: z.enum(BREAKDOWN_DIMS), value: z.string().min(1).max(40).regex(/^[A-Za-z0-9_]+$/u),
+  costMicros: micros, impressions: count, clicks: count, conversions: z.number().finite().min(0).max(1e12).default(0),
 });
 const adGroup = z.object({ id, campaignId: id, name: z.string().max(300).default(""), campaignName: z.string().max(300).optional(), status: z.string().max(40).optional().nullable(), ...metrics });
 const keyword = z.object({
@@ -48,6 +57,7 @@ export const IngestPayload = z.object({
     adGroups: z.array(adGroup).max(20000).optional().default([]),
     keywords: z.array(keyword).max(40000).optional().default([]),
     searchTerms: z.array(searchTerm).max(40000).optional().default([]),
+    breakdowns: z.array(breakdown).max(40000).optional().default([]),
   })).min(1).max(40),
 });
 export type IngestPayloadT = z.infer<typeof IngestPayload>;

@@ -19,6 +19,7 @@ export const LEGACY_AGENTS = [
   { key: "content_writer", title: "Тексты постов", purpose: "Пишет кадры и подпись поста по брифу и материалам (уходит на согласование).", model: "main" as const },
   { key: "weekly_report", title: "Недельный отчёт", purpose: "Короткий разбор недели по цифрам для владельца.", model: "main" as const },
   { key: "assistant", title: "Джарвис", purpose: "Команды текстом и голосом: цифры, планы, создание контента на согласование.", model: "main" as const },
+  { key: "ads_office", title: "Офис маркетологов (Google Ads)", purpose: "Несколько ролей (PPC-специалист, перформанс-маркетолог, аналитик, эксперт по рынку Риги, адвокат дьявола) разбирают цифры кабинета Google и сводят один отчёт с действиями. Кабинет не меняется.", model: "main" as const },
   { key: "video_claude_montage", title: "Автомонтаж ролика (Claude)", purpose: "По стоп-кадрам и расшифровке речи монтирует ролик: склейки, титры и свои анимации кодом под смысл ролика.", model: "main" as const },
 ];
 

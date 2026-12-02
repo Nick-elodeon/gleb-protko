@@ -63,7 +63,7 @@ export default async function GooglePage({ searchParams }: { searchParams: Promi
   return (
     <div className="page-wide" data-biz={ms.scope}>
       <MarketingHeader title="Google" sub={ms.isAll ? "Все бизнесы: расход складывается, цена заявки — по каждому отдельно." : "Кампании, группы и ключи из рекламного кабинета. Только чтение."} ms={ms} />
-      {specialist && <GoogleSubNav q={q} on="campaigns" />}
+      <GoogleSubNav q={q} on="campaigns" specialist={specialist} />
       {specialist && <GoogleViewTabs q={q} view={view} />}
       {strip}
       {(view === "campaigns" || view === "segments") && <GooglePeriodBar q={q} period={period.key} compare={view === "campaigns" ? compare : undefined} />}

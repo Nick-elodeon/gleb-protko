@@ -170,6 +170,11 @@ async function main() {
     const { executeSeoAudit } = await import("@/lib/seo/runs");
     for (const j of jobs) await executeSeoAudit(j.data.runId);
   });
+  // «Офис маркетологов»: one report at a time (several model calls); the row claims itself, so a second delivery does nothing.
+  await b.work<{ id: string }>(Q.adsOffice, { localConcurrency: 1 }, async (jobs: Job<{ id: string }>[]) => {
+    const { executeOffice } = await import("@/lib/ads/office/run");
+    for (const j of jobs) await executeOffice(j.data.id);
+  });
   // «Ремикс»: one run at a time (ffmpeg is heavy); the run claims itself, so a second delivery does nothing.
   await b.work<{ runId: string }>(Q.remixRun, { localConcurrency: 1 }, async (jobs: Job<{ runId: string }>[]) => {
     const { executeRemixRun } = await import("@/lib/remix/run");

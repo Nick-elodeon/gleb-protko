@@ -54,6 +54,7 @@ const CASES: Record<string, Case> = {
   "ads/google/ingest POST": none(SIGNED),
   "ads/google/keywords POST": none("ключевые слова: `googleSession` + `need(s, \"kw.write\", business)` (tests/kw-*.test.ts)"),
   "ads/google/queries POST": hs({ b: () => ({ action: "label", business: "polar", term: "x", label: "relevant" }) }),
+  "ads/google/office POST": hs({ b: () => ({ business: "polar", p: "30d" }) }),
   "ads/import POST": hs({ b: () => ({ business: "polar", row: { date: "2026-11-01", spend: 1 } }) }),
   "ads/killswitch POST": none(SAFE_STOP),
   "ads/lessons POST": none("урок из бэктеста: `proposeLesson` берёт предприятие бэктеста и проверяет права (tests/ads-backtest.test.ts)"),

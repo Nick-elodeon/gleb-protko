@@ -523,5 +523,13 @@
   "decisions.unsub.agentPurpose": "Понять, просит ли клиент HomeStory прекратить автосообщения, когда правила не уверены.",
   "decisions.unsub.activityRule": "Клиент попросил не писать: автосообщения остановлены",
   "decisions.unsub.activityAi": "Клиент попросил не писать (понял ИИ): автосообщения остановлены",
-  "decisions.unsub.activityDecision": "Автосообщения остановлены по решению: клиент просил не писать"
+  "decisions.unsub.activityDecision": "Автосообщения остановлены по решению: клиент просил не писать",
+  "decisions.kindText.sozdatReklamuNaPauze": "Новая реклама на паузе",
+  "decisions.kindText.sozdatVKabineteNaPauze": "Создать на паузе",
+  "decisions.kindText.vKabinetePoyavitsyaKampaniyaNaPauze": "В рекламном кабинете появятся кампания, группа и объявление на паузе. Денег не тратят.",
+  "decisions.kindText.kampaniyuNaPauzeMozhnoUdalit": "Кампанию на паузе можно удалить в Ads Manager.",
+  "decisions.kindText.zapuskReklamy": "Запуск рекламы",
+  "decisions.kindText.zapustitReklamu": "Запустить рекламу",
+  "decisions.kindText.reklamaNachnetTratitDoPotolka": "Реклама начнёт показываться и тратить деньги: не больше суммы на карточке, до даты окончания.",
+  "decisions.kindText.postavitNaPauzuMozhnoVPaneli": "Поставить на паузу можно в панели одной кнопкой."
 }

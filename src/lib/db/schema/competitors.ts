@@ -151,6 +151,8 @@ export const adLibraryItems = pgTable("ad_library_items", {
   reachedCountries: jsonb("reached_countries").$type<string[]>().notNull().default([]),
   euReach: integer("eu_reach"),
   note: text("note").notNull().default(""),
+  /** 0032 (радар из Social Assist): площадки, день создания, подписи ссылки — факты библиотеки, без людей. */
+  details: jsonb("details").$type<{ platforms?: string[]; createdOn?: string | null; captions?: string[]; descriptions?: string[] }>().notNull().default({}),
   createdBy: uuid("created_by"),
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [uniqueIndex("ad_library_items_key_idx").on(t.business, t.platform, t.externalId), index("ad_library_items_comp_idx").on(t.competitorId, t.lastSeen)]);

@@ -13,12 +13,13 @@ import { dayShift } from "@/lib/marketing/period";
 import { isAdBlock } from "./serp/ingest";
 import { getScannerSettings, type ScannerSettings } from "./store";
 import { libraryLink } from "./adlibrary/manual";
+import { buildRadar, type Radar } from "./adlibrary/radar";
 import { lastImport } from "./auction/import";
 import { serpOverview } from "./serp/connect";
 import { activeCredential } from "@/lib/integrations/credentials";
 
-export type CompetitorsView = "feed" | "list" | "keys";
-export const VIEWS: CompetitorsView[] = ["feed", "list", "keys"];
+export type CompetitorsView = "feed" | "radar" | "list" | "keys";
+export const VIEWS: CompetitorsView[] = ["feed", "radar", "list", "keys"];
 
 export type EventRowView = { id: string; kind: CompetitorEvent["kind"]; ruleKey: string | null; cluster: string; text: string; day: string; competitor: string | null; seen: boolean; fresh: boolean };
 export type CompetitorRowView = {
@@ -39,7 +40,9 @@ export type BusinessView = {
   competitors: CompetitorRowView[]; unknownAdvertisers: { domain: string; share: number }[];
   map: { clusters: string[]; rows: MapRow[] }; gaps: GapRow[]; auction: { period: string; level: string; objectName: string; rows: AuctionRowView[]; warnings: string[] } | null;
   keyList: { id: string; text: string; lang: string; cluster: string; intent: string; watch: boolean; ourAdShare: number | null; advertisers: number | null }[];
-  snapshots: SnapshotRowView[]; selectedKeyword: string | null; selectedCompetitor: { id: string; headlines: string[]; metaItems: { id: string; text: string; title: string; url: string; firstSeen: string; lastSeen: string; source: string }[]; history: { day: string; n: number }[] } | null;
+  snapshots: SnapshotRowView[]; selectedKeyword: string | null;
+  /** «Реклама в Meta» (радар из Social Assist): активные объявления конкурентов, сколько дней идут, предложения, сигналы. */
+  radar: Radar | null; selectedCompetitor: { id: string; headlines: string[]; metaItems: { id: string; text: string; title: string; url: string; firstSeen: string; lastSeen: string; source: string }[]; history: { day: string; n: number }[] } | null;
 };
 export type CompetitorsScreen = {
   view: CompetitorsView; money: boolean; canRun: boolean; isOwner: boolean;
@@ -196,6 +199,15 @@ async function loadBusiness(business: Business, s: Session, view: CompetitorsVie
     const rows = await db().select().from(schema.auctionInsightsRows).where(eq(schema.auctionInsightsRows.importId, li.id));
     auction = { period: `${li.periodFrom} — ${li.periodTo}`, level: li.level, objectName: li.objectName, warnings: li.warnings, rows: rows.sort((a, b) => Number(b.isUs) - Number(a.isUs) || (b.impressionShare ?? 0) - (a.impressionShare ?? 0)).map((r) => ({ domain: r.isUs ? "Мы" : r.domain, competitor: r.competitorId ? compById.get(r.competitorId)?.name ?? null : null, isUs: r.isUs, impressionShare: r.impressionShare, overlapRate: r.overlapRate, positionAboveRate: r.positionAboveRate, topOfPageRate: r.topOfPageRate, outrankingShare: r.outrankingShare, belowThreshold: r.belowThreshold })) };
   }
+    // radar of the Meta Ad Library (only on its tab: one more query)
+  let radar: Radar | null = null;
+  if (view === "radar") {
+    const rows = await db().select().from(A).where(and(eq(A.business, business), eq(A.platform, "meta"), gte(A.lastSeen, dayShift(today, -120)))).orderBy(desc(A.lastSeen)).limit(400);
+    radar = buildRadar(rows.filter((r) => !r.competitorId || compById.get(r.competitorId)?.kind !== "person").map((r) => ({
+      id: r.id, competitorId: r.competitorId, competitor: (r.competitorId ? compById.get(r.competitorId)?.name : null) ?? (r.pageName || "Без названия"), externalId: r.externalId, title: r.title, text: r.textUntrusted, url: r.snapshotUrl,
+      firstSeen: r.firstSeen, lastSeen: r.lastSeen, deliveryStart: r.deliveryStart, deliveryStop: r.deliveryStop, languages: r.languages, platforms: r.details?.platforms ?? [], captions: r.details?.captions ?? [], createdOn: r.details?.createdOn ?? null, euReach: r.euReach,
+    })), today);
+  }
   const lastDay = snaps.reduce((m, x) => (x.day > m ? x.day : m), "");
   const [libLast] = await db().select({ d: sql<string | null>`max(${A.lastSeen})::text`, api: sql<number>`count(*) filter (where ${A.source} = 'api')::int` }).from(A).where(eq(A.business, business));
   return {
@@ -203,7 +215,7 @@ async function loadBusiness(business: Business, s: Session, view: CompetitorsVie
     freshness: { serpLastDay: lastDay || null, auction: li ? { periodTo: li.periodTo, uploadedAt: li.createdAt.toISOString() } : null, adLibraryLast: libLast?.d ?? null, adLibrarySource: !libLast?.d ? "none" : (libLast.api ?? 0) > 0 ? "api" : "manual" },
     snapshots30: snaps.length, watchedKeys: kws.filter((k) => k.watchSerp).length, totalKeys: kws.length,
     events, newEvents: events.filter((e) => e.fresh).length, digest: dg ? { weekStart: dg.weekStart, mode: dg.mode, text: dg.text } : null,
-    competitors: compRows, unknownAdvertisers: unknown, map: { clusters, rows: mapRows }, gaps: gaps.slice(0, 12), auction, keyList, snapshots, selectedKeyword: selK, selectedCompetitor,
+    competitors: compRows, unknownAdvertisers: unknown, map: { clusters, rows: mapRows }, gaps: gaps.slice(0, 12), auction, keyList, snapshots, selectedKeyword: selK, selectedCompetitor, radar,
   };
 }
 

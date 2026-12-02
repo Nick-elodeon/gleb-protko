@@ -86,6 +86,9 @@ export const Q = {
   remixRun: "remix-run",
   // «Офис маркетологов» (Google Ads): { id } one ads_office_reports row — experts → devil's advocate → chief. Claimed once, never retried.
   adsOffice: "ads-office",
+  // SEO «по запросам и топам»: { siteId? } Search Console rows of the connected sites (hourly at :50 — only due sites run: 22 h since the last
+  // sync or an unfinished 16-month backfill). Without GOOGLE_SERVICE_ACCOUNT_FILE / the flag nothing is called.
+  gscSync: "gsc-sync",
 } as const;
 
 /** M6 queues (critic P1-2 / M0-8): no automatic retry, short expiry. */

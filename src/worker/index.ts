@@ -373,6 +373,18 @@ async function main() {
     console.log("[kw-planner]", await runPlannerMonthly());
   });
   await b.schedule(Q.kwPlannerMonthly, "20 5 5 * *", null, { tz });
+  // SEO «по запросам и топам»: Search Console rows of the connected sites. Hourly; only due sites run (22 h / unfinished backfill), the
+  // key file and the flag `content.seo_search` are checked inside. A click on «Обновить» sends { siteId } for one site.
+  await b.work<{ siteId?: string }>(Q.gscSync, { localConcurrency: 1 }, async (jobs: Job<{ siteId?: string }>[]) => {
+    const { loadFeatureFlags } = await import("@/lib/auth/flags");
+    if ((await loadFeatureFlags())["content.seo_search"] !== true) return;
+    const { runDueSyncs, syncSite } = await import("@/lib/search/gsc-sync");
+    for (const j of jobs) {
+      const r = j.data?.siteId ? { results: [await syncSite(j.data.siteId)] } : await runDueSyncs();
+      if ((r as { results: unknown[] }).results.length) console.log("[gsc-sync]", JSON.stringify(r));
+    }
+  });
+  await b.schedule(Q.gscSync, "50 * * * *", null, { tz, retryLimit: 0, expireInSeconds: 20 * 60, singletonKey: "gsc-sync" });
   // M3: cabinet actions — the reconciler and the automatic returns every 5 min, effect checks daily, the journal chain nightly, the weekly
   // report on Monday. retryLimit 0 (ADS_ACTIONS_QUEUE_OPTS): each job is idempotent, a money action is never repeated by the queue.
   await b.work<{ job: string }>(Q.adsActions, { localConcurrency: 1 }, async (jobs: Job<{ job: string }>[]) => {

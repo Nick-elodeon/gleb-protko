@@ -40,6 +40,11 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   "content.remix": true,
   /** SEO audit (F). */
   "content.seo": true,
+  /**
+   * «SEO → Позиции / Спрос / Конкуренты в поиске / Подключение Google» (port of Social Assist «по запросам и топам»). ON: without the Google
+   * key file every screen says «не подключено» and shows what is stored; nothing calls Google until the owner puts the key on the server.
+   */
+  "content.seo_search": true,
   /** Ads: ad level, verdicts, analysis, history (F). */
   "ads.analysis": true,
   // ---- wave 5 (package E): «Данные клиента». ON by default: it is a legal duty (GDPR Art. 15/17/20), nothing runs without the owner.
@@ -152,7 +157,7 @@ export const MONEY_FLAGS = ["money.invoices", "money.expenses", "money.paylink",
 /** Wave 5 content flags — for the owner's switch list and tests. */
 export const CONTENT_FLAGS = [
   "content.carousel", "content.editor", "content.plan", "content.library", "content.trends", "content.knowledge",
-  "content.queue", "content.video", "content.remix", "content.seo", "ads.analysis", "content.shared_lessons",
+  "content.queue", "content.video", "content.remix", "content.seo", "content.seo_search", "ads.analysis", "content.shared_lessons",
 ] as const;
 
 const TTL_MS = 60_000;

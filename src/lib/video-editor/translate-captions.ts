@@ -11,7 +11,7 @@ import { escapeUntrusted } from "@/lib/ai/untrusted";
 import { HttpError } from "@/lib/auth";
 import { CLAUDE_MONTAGE_AGENT } from "./claude-montage";
 import { parseDoc, toProject, type MontageDoc } from "./doc";
-import { applyCardTexts, applyPlaqueTexts, cardTexts, plaqueSlots, sentencesOf, spreadOverCards, type CapLang } from "./caption-text";
+import { applyCardTexts, applyPlaqueTexts, cardTexts, plaqueSlots, rememberTrack, sentencesOf, spreadOverCards, switchTrack, type CapLang } from "./caption-text";
 export { applyCardTexts, cardTexts, type CapLang };
 
 /** Card lines → translated card lines through whole sentences (see `sentencesOf`). */
@@ -62,17 +62,32 @@ export async function translateCaptions(projectId: string, lang: CapLang, userId
   const doc = { ...parsed.doc, cards: parsed.doc.cards.length ? parsed.doc.cards : (toProject(parsed.doc) as unknown as MontageDoc).cards };
   const lines = cardTexts(doc);
   const plaques = plaqueSlots(doc as { anims?: unknown });
+  // a stored track: switch at once, no AI
+  const stored = switchTrack(doc as never, lang);
+  if (stored) return saveVersionOf(projectId, stored, `Титры: ${NAME[lang]} (сохранённые)`, userId);
   const tr = await translateCards({ projectId, business: p.business, userId }, lines, plaques.texts, lang);
   const out = tr.cards;
   // captions and the words on the plaques, nothing else: cuts, timing, music and the look stay
-  const next = applyPlaqueTexts(applyCardTexts(doc, out, lang), plaques.slots, tr.extra);
+  const next = rememberTrack(applyPlaqueTexts(applyCardTexts(rememberTrack(doc as never), out, lang), plaques.slots, tr.extra) as never);
   const check = parseDoc(next);
   if (!check.ok) throw new HttpError(500, check.error);
   return db().transaction(async (tx) => {
     const [cur] = await tx.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, projectId)).for("update");
     const version = cur.currentVersion + 1;
     await tx.insert(schema.videoVersions).values({ projectId, version, doc: check.doc as Record<string, unknown>, source: "edit", note: `Титры: ${NAME[lang]}`, createdBy: userId });
-    await tx.update(schema.videoProjects).set({ currentVersion: version, speechLanguage: lang, updatedAt: new Date() }).where(eq(schema.videoProjects.id, projectId));
+    await tx.update(schema.videoProjects).set({ currentVersion: version, updatedAt: new Date() }).where(eq(schema.videoProjects.id, projectId));
     return { version, cards: lines.length };
+  });
+}
+
+async function saveVersionOf(projectId: string, doc: unknown, note: string, userId: string | null): Promise<{ version: number; cards: number }> {
+  const check = parseDoc(doc);
+  if (!check.ok) throw new HttpError(500, check.error);
+  return db().transaction(async (tx) => {
+    const [cur] = await tx.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, projectId)).for("update");
+    const version = cur.currentVersion + 1;
+    await tx.insert(schema.videoVersions).values({ projectId, version, doc: check.doc as Record<string, unknown>, source: "edit", note, createdBy: userId });
+    await tx.update(schema.videoProjects).set({ currentVersion: version, updatedAt: new Date() }).where(eq(schema.videoProjects.id, projectId));
+    return { version, cards: check.doc.cards.length };
   });
 }

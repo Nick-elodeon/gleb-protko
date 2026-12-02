@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { applyCardTexts, applyPlaqueTexts, cardTexts, plaqueSlots } from "@/lib/video-editor/caption-text";
+import { applyCardTexts, applyPlaqueTexts, cardTexts, hasTrack, plaqueSlots, rememberTrack, shownLanguage, switchTrack } from "@/lib/video-editor/caption-text";
 import clsx from "clsx";
 import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
 import { MONTAGE_KITS, applyKit, type KitId } from "@/lib/video-editor/templates";
@@ -127,7 +127,12 @@ function TranslateCaptions({ ed }: { ed: Ed }) {
   const { proj } = ed;
   if (!proj.cards.length) return null;
   const polar = ed.project.business === "polar";
+  const shown = shownLanguage(proj as never);
   const go = async (lang: "lv" | "ru" | "en") => {
+    if (lang === shown) return;
+    // a stored track: one press, no AI
+    const stored = switchTrack(proj as never, lang);
+    if (stored) { ed.setProj(() => stored as MontageDoc); ed.say("Титры и надписи переключены. Сохраните версию и сделайте экспорт.", "ok"); return; }
     setBusy(lang);
     try {
       const doc = proj as MontageDoc;
@@ -135,7 +140,7 @@ function TranslateCaptions({ ed }: { ed: Ed }) {
       const r = await fetch(`/api/video/projects/${ed.project.id}/translate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lang, lines: cards, extra: pl.texts }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error ?? "Не удалось перевести");
-      ed.setProj((p) => applyPlaqueTexts(applyCardTexts(p as MontageDoc, j.lines as string[], lang), pl.slots, (j.extra ?? []) as string[]));
+      ed.setProj((p) => rememberTrack(applyPlaqueTexts(applyCardTexts(rememberTrack(p as never) as MontageDoc, j.lines as string[], lang), pl.slots, (j.extra ?? []) as string[]) as never) as MontageDoc);
       ed.say("Титры и надписи переведены, склейки не менялись. Сохраните версию и сделайте экспорт.", "ok");
     } catch (e) { ed.say((e as Error).message, "bad"); } finally { setBusy(null); }
   };
@@ -144,12 +149,12 @@ function TranslateCaptions({ ed }: { ed: Ed }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold">Титры на языке</span>
         {(["lv", "ru", "en"] as const).map((l) => (
-          <button key={l} type="button" className="btn-ghost min-h-[36px] px-3 text-sm" disabled={!ed.canWrite || !!busy || polar} onClick={() => void go(l)}>
-            {busy === l ? "Перевожу…" : l.toUpperCase()}
+          <button key={l} type="button" aria-pressed={shown === l} className={clsx("min-h-[36px] rounded-lg px-3 text-sm", shown === l ? "bg-ink text-white" : "btn-ghost")} disabled={!ed.canWrite || !!busy || (polar && !hasTrack(proj as never, l))} onClick={() => void go(l)}>
+            {busy === l ? "Перевожу…" : l.toUpperCase()}{shown !== l && hasTrack(proj as never, l) ? " ✓" : ""}
           </button>
         ))}
       </div>
-      <p className="mt-1 text-xs text-muted">{polar ? "Речь Polar не уходит в ИИ: правьте титры в «Расшифровке»." : "Титры и надписи на плашках. Склейки не меняются."}</p>
+      <p className="mt-1 text-xs text-muted">{polar ? "Речь Polar не уходит в ИИ: правьте титры в «Расшифровке»." : `Речь: ${(proj.speechLanguage ?? "—").toUpperCase()}. ✓ — язык уже сохранён, переключение мгновенно.`}</p>
     </div>
   );
 }

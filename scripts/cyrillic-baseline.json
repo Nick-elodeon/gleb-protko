@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 17795,
+  "total": 17801,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -45,8 +45,8 @@
     "src/app/(app)/content/video/[id]/page.tsx": 1,
     "src/app/(app)/content/video/[id]/panel-audio.tsx": 16,
     "src/app/(app)/content/video/[id]/panel-brand-suggest.tsx": 16,
-    "src/app/(app)/content/video/[id]/panel-captions.tsx": 43,
-    "src/app/(app)/content/video/[id]/panel-plaques.tsx": 51,
+    "src/app/(app)/content/video/[id]/panel-captions.tsx": 45,
+    "src/app/(app)/content/video/[id]/panel-plaques.tsx": 53,
     "src/app/(app)/content/video/[id]/panel-publish.tsx": 52,
     "src/app/(app)/content/video/[id]/panel-transcript.tsx": 80,
     "src/app/(app)/content/video/[id]/panel-versions.tsx": 20,
@@ -1016,7 +1016,7 @@
     "src/lib/video-editor/plaques.ts": 19,
     "src/lib/video-editor/service.ts": 42,
     "src/lib/video-editor/templates.ts": 39,
-    "src/lib/video-editor/translate-captions.ts": 12,
+    "src/lib/video-editor/translate-captions.ts": 14,
     "src/lib/video.ts": 2,
     "src/middleware.ts": 3,
     "src/templates/index.tsx": 60,

@@ -87,6 +87,14 @@ describe("health: expiring and 190 notify the owner exactly once", () => {
     expect((await notes()).filter((t) => /сбой подключения/.test(t))).toHaveLength(1);
     expect((await rows<{ status: string }>(sql`select status from integration_credentials`))[0].status).toBe("broken");
   });
+  it("a cabinet assigned later appears on «Проверить доступ»; existing bindings stay", async () => {
+    await useMeta(); const r = await C.connectMetaAds({ token: TOKEN, actor: ACTOR });
+    await dbm.db().execute(sql`update ad_accounts set default_business = 'homestory' where external_id = 'act_111'`);
+    await useMeta({ accounts: { data: [...ACCOUNTS.data, { id: "act_333", account_id: "333", name: "Polar new", currency: "EUR", timezone_name: "Europe/Riga", account_status: 1, business: { id: "b1", name: "Glebs Portfolio" } }] } });
+    expect((await C.checkMetaCredential(r.credential.id)).health).toBe("ok");
+    const accs = await rows<{ external_id: string; default_business: string | null }>(sql`select external_id, default_business from ad_accounts order by external_id`);
+    expect(accs).toEqual([{ external_id: "act_111", default_business: "homestory" }, { external_id: "act_222", default_business: null }, { external_id: "act_333", default_business: null }]);
+  });
   it("disconnect deletes the ciphertext", async () => {
     await useMeta(); await C.connectMetaAds({ token: TOKEN, actor: ACTOR });
     expect(await A.disconnectMeta(ACTOR)).toBe(1);

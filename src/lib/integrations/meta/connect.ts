@@ -73,13 +73,18 @@ export async function connectMetaAds(i: { token: string; actor: Actor; provider?
   await db().update(schema.integrationCredentials).set({ health: h, healthCheckedAt: new Date() }).where(eq(schema.integrationCredentials.id, credential.id));
   for (const o of old) if (o.id !== credential.id) await revokeCredential(o.id, i.actor);
 
-  for (const a of accounts) {
-    const t = schema.adAccounts;
-    await db().insert(t).values({ platform: "meta", externalId: a.externalId, name: a.name, currency: a.currency, timezone: a.timezone, status: a.status, credentialId: credential.id, accessLevel: a.accessLevel ?? null, meta: a.meta })
-      .onConflictDoUpdate({ target: [t.platform, t.externalId], set: { name: a.name, currency: a.currency, timezone: a.timezone, status: a.status, credentialId: credential.id, meta: a.meta, lastError: null } });
-  }
+  await upsertAccounts(accounts, credential.id);
   await seedDefaultRules(i.actor);
   return { credential: { ...credential, health: h }, token: { scopes: info.scopes, expiresAt: info.expiresAt, type: info.type ?? null }, accounts, warnings: tokenWarnings(info) };
+}
+
+/** Saves the cabinets the token sees; a binding to a business is never touched. */
+async function upsertAccounts(accounts: ProviderAccount[], credentialId: string): Promise<void> {
+  const t = schema.adAccounts;
+  for (const a of accounts) {
+    await db().insert(t).values({ platform: "meta", externalId: a.externalId, name: a.name, currency: a.currency, timezone: a.timezone, status: a.status, credentialId, accessLevel: a.accessLevel ?? null, meta: a.meta })
+      .onConflictDoUpdate({ target: [t.platform, t.externalId], set: { name: a.name, currency: a.currency, timezone: a.timezone, status: a.status, credentialId, meta: a.meta, lastError: null } });
+  }
 }
 
 /** The token cannot be used any more (190): the connection is `broken`, the owner is asked to reconnect (once). */
@@ -103,6 +108,8 @@ export async function checkMetaCredential(credentialId: string, o: { provider?: 
   const health = healthOf(info, now);
   if (health === "broken") { await markCredentialBroken(credentialId); return { health, expiresAt: null }; }
   await db().update(schema.integrationCredentials).set({ health, healthCheckedAt: now, scopes: info.scopes, expiresAt: info.expiresAt, updatedAt: now }).where(eq(schema.integrationCredentials.id, credentialId));
+  // a cabinet assigned to the system user later shows up here, ready to be bound to a business
+  try { await upsertAccounts(await provider.listAccounts(token, o.throttle ?? new BucThrottle()), credentialId); } catch { /* the token check itself passed; the list waits for the next check */ }
   if (health === "expiring" && info.expiresAt) {
     const days = Math.max(0, Math.ceil((info.expiresAt.getTime() - now.getTime()) / 86_400_000));
     await (await import("@/lib/marketing/notify/send")).sendConnectionFailure({ business: null, platform: "Meta", problem: "token_expiring", daysLeft: days, now }).catch(() => undefined);

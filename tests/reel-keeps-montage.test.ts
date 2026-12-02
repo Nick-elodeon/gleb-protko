@@ -51,3 +51,16 @@ describe("a request changes only what it names", () => {
     expect(out.anims[0].props.color).toBe("#fff");
   });
 });
+
+import { sentencesOf, spreadOverCards } from "@/lib/video-editor/caption-text";
+describe("subtitles in another language go by whole sentences", () => {
+  it("joins cards into sentences and spreads the translation back over the same cards", () => {
+    const cards = ["Так, у нас", "честный обзор на связь.", "Нам говорят,", "что дешевле."];
+    const g = sentencesOf(cards);
+    expect(g).toEqual([[0, 1], [2, 3]]);
+    const out = spreadOverCards(cards, g, ["Tātad, mūsu godīgais apskats.", "Mums saka, ka lētāk."]);
+    expect(out).toHaveLength(4);
+    expect(out.join(" ")).toBe("Tātad, mūsu godīgais apskats. Mums saka, ka lētāk.");
+    expect(out.every((x) => x.length > 0)).toBe(true);
+  });
+});

@@ -132,11 +132,10 @@ function TranslateCaptions({ ed }: { ed: Ed }) {
     try {
       const doc = proj as MontageDoc;
       const cards = cardTexts(doc), pl = plaqueSlots(doc as { anims?: unknown });
-      const r = await fetch(`/api/video/projects/${ed.project.id}/translate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lang, lines: [...cards, ...pl.texts] }) });
+      const r = await fetch(`/api/video/projects/${ed.project.id}/translate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lang, lines: cards, extra: pl.texts }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error ?? "Не удалось перевести");
-      const all = j.lines as string[];
-      ed.setProj((p) => applyPlaqueTexts(applyCardTexts(p as MontageDoc, all.slice(0, cards.length), lang), pl.slots, all.slice(cards.length)));
+      ed.setProj((p) => applyPlaqueTexts(applyCardTexts(p as MontageDoc, j.lines as string[], lang), pl.slots, (j.extra ?? []) as string[]));
       ed.say("Титры и надписи переведены, склейки не менялись. Сохраните версию и сделайте экспорт.", "ok");
     } catch (e) { ed.say((e as Error).message, "bad"); } finally { setBusy(null); }
   };

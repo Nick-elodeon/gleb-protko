@@ -59,3 +59,37 @@ export function applyPlaqueTexts<T extends { anims?: unknown }>(doc: T, slots: S
   });
   return { ...doc, anims };
 }
+
+/**
+ * Subtitles in another language than the speech: cards are joined into whole sentences (up to . ! ?), each sentence is
+ * translated as a whole, then its words are laid back over the same cards in proportion to the original words — so the
+ * timing and the cut points stay and the text reads as one phrase, not as word-by-word fragments.
+ */
+export function sentencesOf(cards: string[]): number[][] {
+  const out: number[][] = [];
+  let cur: number[] = [];
+  cards.forEach((t, i) => {
+    cur.push(i);
+    if (/[.!?…]["»)]?\s*$/u.test(t) || cur.length >= 6) { out.push(cur); cur = []; }
+  });
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+export function spreadOverCards(cards: string[], groups: number[][], translated: string[]): string[] {
+  const res = [...cards];
+  groups.forEach((g, gi) => {
+    const words = (translated[gi] ?? "").replace(/\s+/gu, " ").trim().split(" ").filter(Boolean);
+    if (!words.length) return;
+    const weights = g.map((i) => Math.max(1, cards[i].split(/\s+/u).filter(Boolean).length));
+    const total = weights.reduce((a, b) => a + b, 0);
+    let pos = 0, acc = 0;
+    g.forEach((i, k) => {
+      acc += weights[k];
+      const end = k === g.length - 1 ? words.length : Math.max(pos + 1, Math.round((acc / total) * words.length));
+      res[i] = words.slice(pos, Math.min(end, words.length)).join(" ") || words[words.length - 1];
+      pos = Math.min(end, words.length);
+    });
+  });
+  return res;
+}

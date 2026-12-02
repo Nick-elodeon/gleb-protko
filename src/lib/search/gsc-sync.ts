@@ -56,7 +56,7 @@ export async function ourDomains(business: Business): Promise<string[]> {
 export type Discovery = { configured: boolean; error: GscError["code"] | null; sites: (GscSiteEntry & { suggested: boolean; takenBy: Business | null })[] };
 /** Properties the service account sees, the ones that match this business's domains first. Never connects anything by itself. */
 export async function discoverSites(business: Business): Promise<Discovery> {
-  if (!saConfigured()) return { configured: false, error: "NOT_CONFIGURED", sites: [] };
+  if (!(await saConfigured())) return { configured: false, error: "NOT_CONFIGURED", sites: [] };
   let sites: GscSiteEntry[];
   try { sites = await listGscSites(); } catch (e) { return { configured: true, error: e instanceof GscError ? e.code : "UNAVAILABLE", sites: [] }; }
   const domains = await ourDomains(business);
@@ -161,7 +161,7 @@ const RETRY_AFTER_MS = 55 * 60_000;
 
 /** The worker job: every active site that is due (not synced for 22 h, or its backfill is unfinished), failures retried hourly at most. */
 export async function runDueSyncs(o: { now?: Date; deps?: SyncDeps } = {}): Promise<{ skipped?: string; results: SyncResult[] }> {
-  if (!saConfigured()) return { skipped: "NOT_CONFIGURED", results: [] };
+  if (!(await saConfigured())) return { skipped: "NOT_CONFIGURED", results: [] };
   const now = o.now ?? new Date();
   const sites = await db().select().from(schema.gscSites).where(eq(schema.gscSites.status, "active"));
   const results: SyncResult[] = [];

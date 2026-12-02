@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import clsx from "clsx";
 import { send } from "@/components/ads/api";
+import { useStepUp } from "@/components/security/step-up";
 
 type Biz = "polar" | "homestory";
 
@@ -188,4 +189,39 @@ export function CheckAccess() {
 export function CopyText({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   return <button className="btn btn-sm" onClick={async () => { try { await navigator.clipboard.writeText(text); setDone(true); } catch { setDone(false); } }}>{done ? "Скопировано" : "Скопировать"}</button>;
+}
+
+/**
+ * The owner picks the downloaded JSON key on his computer; it is read in the browser and sent once (step-up first). The page never shows it
+ * again: only the public address of the service account.
+ */
+export function UploadSaKey({ email }: { email: string | null }) {
+  const router = useRouter();
+  const { guard, dialog } = useStepUp();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  async function post(body: object) {
+    const r = await fetch("/api/seo/search/key", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { ok: r.ok, status: r.status, j: (await r.json().catch(() => ({}))) as { error?: string; stepUp?: boolean; email?: string } };
+  }
+  async function pick(f: File | undefined) {
+    if (!f) return;
+    setBusy(true); setMsg(null);
+    const key = await f.text();
+    const r = await guard(() => post({ action: "upload", key }), (x) => x.status === 403 && x.j.stepUp === true);
+    setBusy(false);
+    if (!r.ok) return setMsg({ ok: false, text: r.j.error ?? "Не получилось загрузить ключ." });
+    setMsg({ ok: true, text: `Ключ загружен: ${r.j.email}. Файл с компьютера можно удалить.` });
+    router.refresh();
+  }
+  return (
+    <div className="mt-3 flex flex-col gap-2">
+      <label className={clsx("btn btn-primary min-h-[44px] self-start", busy && "pointer-events-none opacity-60")}>
+        {busy ? "Загружаем…" : email ? "Заменить файл ключа" : "Выбрать файл ключа (.json)"}
+        <input type="file" accept=".json,application/json" className="sr-only" disabled={busy} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
+      </label>
+      {msg && <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "text-sm text-ok-text" : "text-sm text-bad-text"}>{msg.text}</p>}
+      {dialog}
+    </div>
+  );
 }

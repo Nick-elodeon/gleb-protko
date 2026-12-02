@@ -138,7 +138,7 @@ export type ContextResolver = () => Promise<DemandCtx | null>;
 /** Service-account path: the key file + the Google Ads account id from env. */
 export async function serviceAccountContext(): Promise<DemandCtx | null> {
   const customer = digits(env().GOOGLE_ADS_CUSTOMER_ID ?? "");
-  if (!saConfigured() || customer.length < 6) return null;
+  if (customer.length < 6 || !(await saConfigured())) return null;
   const token = await saToken(ADS_SCOPE);
   const login = digits(env().GOOGLE_ADS_LOGIN_CUSTOMER_ID ?? "") || null;
   return { via: "service_account", ctx: { token, account: { externalId: customer, currency: "EUR", timezone: "Europe/Riga" }, throttle: new GoogleOps(), google: { loginCustomerId: login, developerToken: await saDeveloperToken() } } };
@@ -153,7 +153,7 @@ export const defaultResolver: ContextResolver = async () => {
 export async function googleAccess(): Promise<GoogleAccess> {
   const [a] = await db().select({ id: schema.adAccounts.id }).from(schema.adAccounts).where(and(eq(schema.adAccounts.platform, "google"), eq(schema.adAccounts.syncEnabled, true))).limit(1);
   if (a) return "panel";
-  return saConfigured() && digits(env().GOOGLE_ADS_CUSTOMER_ID ?? "").length >= 6 ? "service_account" : "none";
+  return digits(env().GOOGLE_ADS_CUSTOMER_ID ?? "").length >= 6 && (await saConfigured()) ? "service_account" : "none";
 }
 
 const verified = new Map<string, number>();

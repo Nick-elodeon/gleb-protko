@@ -62,6 +62,39 @@ describe("pure plan helpers", () => {
   });
 });
 
+describe("service account key uploaded in the panel (encrypted in integration_credentials)", () => {
+  const upload = async (text = saJson()) => {
+    const creds = await import("@/lib/integrations/credentials");
+    const pub = sa.inspectSaKey(text);
+    await creds.saveCredential({ provider: "google_sa", authMode: "service_account", secret: text, status: "active", meta: { email: pub.email, projectId: pub.projectId }, actor: { kind: "system" } });
+    sa.resetSaCache();
+  };
+  it("without a file path the uploaded key works; the row holds ciphertext only", async () => {
+    setSa(false);
+    expect(await sa.saConfigured()).toBe(false);
+    await upload();
+    expect(await sa.saConfigured()).toBe(true);
+    expect(await sa.serviceAccountState()).toMatchObject({ configured: true, ok: true, email: SA_EMAIL });
+    const [r] = await rows<{ secret_cipher: string }>(sql`select secret_cipher from integration_credentials where provider = 'google_sa'`);
+    expect(r.secret_cipher).not.toContain("PRIVATE KEY");
+  });
+  it("the uploaded key wins over a broken file path; revoking it falls back to the file", async () => {
+    setSa(true, "not json");
+    expect((await sa.serviceAccountState()).error).toBe("KEY_INVALID");
+    await upload();
+    expect((await sa.serviceAccountState()).ok).toBe(true);
+    const creds = await import("@/lib/integrations/credentials");
+    const [r] = await rows<{ id: string }>(sql`select id from integration_credentials where provider = 'google_sa'`);
+    await creds.revokeCredential(r.id, { kind: "system" }); sa.resetSaCache();
+    expect((await sa.serviceAccountState()).error).toBe("KEY_INVALID");
+  });
+  it("inspectSaKey refuses anything that is not a service-account JSON", () => {
+    expect(() => sa.inspectSaKey("not json")).toThrow();
+    expect(() => sa.inspectSaKey(JSON.stringify({ type: "authorized_user", client_id: "x", client_secret: "y", refresh_token: "z" }))).toThrow();
+    expect(sa.inspectSaKey(saJson()).email).toBe(SA_EMAIL);
+  });
+});
+
 describe("service account key from a file path", () => {
   it("not configured without the path; never reads a file then", async () => {
     setSa(false);

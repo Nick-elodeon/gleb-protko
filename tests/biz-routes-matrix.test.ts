@@ -196,6 +196,7 @@ const CASES: Record<string, Case> = {
   "seo/search/demand POST": hs({ b: () => ({ mode: "refresh", business: "polar" }) }),
   "seo/search/sync POST": hs({ b: () => ({ business: "polar" }) }),
   "seo/search/sites POST": ownerOnly(() => ({ action: "discover", business: "polar" })),
+  "seo/search/key POST": ownerOnly(() => ({ action: "remove" })),
   "seo/search/check POST": ownerOnly(() => ({})),
   "video/projects/[id]/translate POST": none("видео-проект: getProject сверяет предприятие, assertCan content.write по нему; возвращает только перевод строк, ничего не пишет"),
   "video/projects/[id]/brand-suggest POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему, бренд пишется только в его предприятие"),

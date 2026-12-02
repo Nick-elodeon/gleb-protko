@@ -32,11 +32,12 @@ export default async function Positions({ searchParams }: { searchParams: Promis
       {site && <SyncButton business={business} />}
     </div>
   );
-  if (!saConfigured() || !site) return (
+  const saOk = await saConfigured();
+  if (!saOk || !site) return (
     <div>{head}
       <div className="card p-6 text-sm">
         <h2 className="mb-2 text-lg font-semibold">Позиции в Google пока не подключены</h2>
-        <p className="text-ink-2">{!saConfigured() ? "Нужен сервисный аккаунт Google на сервере." : `К бренду ${BIZ_LABEL[business]} не подключён сайт в Search Console.`}</p>
+        <p className="text-ink-2">{!saOk ? "Нужен сервисный аккаунт Google: загрузите ключ в «Подключение Google»." : `К бренду ${BIZ_LABEL[business]} не подключён сайт в Search Console.`}</p>
         <p className="mt-1 text-ink-2">Мы ничего не придумываем: без Search Console позиций здесь нет.</p>
         {owner ? <Link href={`/content/seo/setup?biz=${business}`} className="btn btn-primary mt-3 inline-block">Подключить Google</Link> : <p className="mt-2 text-muted">Попросите владельца подключить Google.</p>}
       </div>

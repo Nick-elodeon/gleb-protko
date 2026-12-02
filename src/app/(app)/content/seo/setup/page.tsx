@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Pill } from "@/components/ui";
-import { CheckAccess, ConnectSites, CopyText } from "@/components/seo/search";
+import { CheckAccess, ConnectSites, CopyText, UploadSaKey } from "@/components/seo/search";
 import { searchPage, BIZ_LABEL } from "@/lib/search/page";
 import { readSetup } from "@/lib/search/setup";
 import { SA_ERROR_TEXT } from "@/lib/search/google-sa";
@@ -31,7 +31,7 @@ export default async function Setup({ searchParams }: { searchParams: Promise<{ 
       <div className="card mb-4 p-4 text-sm">
         <h2 className="mb-1 text-lg font-semibold">Подключение Google: 15 минут, бесплатно</h2>
         <p className="text-ink-2">Панель будет только читать: позиции сайта, спрос на запросы. Ничего не меняет.</p>
-        <p className="text-ink-2">Карта и платёжный аккаунт не нужны. Ключ кладёт на сервер исполнитель, не в чат.</p>
+        <p className="text-ink-2">Карта и платёжный аккаунт не нужны. Ключ загружается здесь, в чат его не присылайте.</p>
       </div>
       <ol className="grid gap-3">
         {/* lint-copy-off: пошаговая инструкция настройщика Google Cloud (названия кнопок консоли как в интерфейсе Google) */}
@@ -58,14 +58,14 @@ export default async function Setup({ searchParams }: { searchParams: Promise<{ 
           </ol>
           {st.sa.email && <p className="mt-2 flex flex-wrap items-center gap-2">Адрес вашего аккаунта: <code className="break-all">{st.sa.email}</code><CopyText text={st.sa.email} /></p>}
         </Step>
-        <Step n={4} done={st.sa.configured ? st.sa.ok : false} title="Ключ (секретный файл) → на сервер">
+        <Step n={4} done={st.sa.configured ? st.sa.ok : false} title="Ключ (секретный файл): загрузить сюда">
           <ol className="list-decimal space-y-1 pl-5 text-ink-2">
             <li>Нажмите на аккаунт → вкладка <b>Keys</b> → <b>Add key</b> → <b>Create new key</b> → <b>JSON</b> → <b>Create</b>. Скачается файл.</li>
-            <li><b>Не присылайте его в чат и никуда не загружайте</b>: это пароль. Передайте исполнителю так же, как пароль от сервера.</li>
-            <li>Исполнитель кладёт файл на сервер (AWS Lightsail) в папку <code>/opt/gleb-protko/secrets/google-sa.json</code>, права только на чтение приложению, и вписывает путь в файл настроек сервера (см. «Для настройщика» ниже), затем перезапускает панель.</li>
-            <li>После этого удалите файл со своего компьютера.</li>
+            <li>Нажмите кнопку ниже и выберите этот файл в «Загрузках». Панель хранит его зашифрованным и больше не показывает.</li>
+            <li>После этого удалите файл со своего компьютера. В чат его не присылайте: это пароль.</li>
             <li>Ошибка «Service account key creation is disabled»: аккаунт в организации Google Workspace с запретом ключей. Создайте проект под обычным @gmail.com или попросите админа снять запрет для проекта.</li>
           </ol>
+          <UploadSaKey email={st.sa.ok ? st.sa.email : null} />
           {st.sa.configured && !st.sa.ok && st.sa.error && <p role="alert" className="mt-2 text-bad-text">{SA_ERROR_TEXT[st.sa.error]}</p>}
         </Step>
         <Step n={5} done={st.sites.some((x) => x.status === "active") ? true : null} title="Доступ к сайтам в Search Console (только чтение)">

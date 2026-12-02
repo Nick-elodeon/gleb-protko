@@ -97,9 +97,11 @@ export const MontageDocSchema = z.object({
    * Stored subtitle tracks: the words on screen and the plaque texts per language. Switching the language takes them from here at
    * once (no AI, no re-montage); the original transcript is kept as the track of the speech language.
    */
-  tracks: z.record(z.enum(["lv", "ru", "en"]), z.object({
+  tracks: z.partialRecord(z.enum(["lv", "ru", "en"]), z.object({
     words: z.array(text(80)).max(3000),
     plaques: z.record(text(80), Props).optional(),
+    /** which transcript the track belongs to (word count + timings): a new transcript makes old tracks unusable */
+    key: text(40).optional(),
   })).optional(),
   cuts: z.array(Cut).max(500).optional(),
   captionOmittedWordIds: z.array(z.number().int()).max(3000).optional(),

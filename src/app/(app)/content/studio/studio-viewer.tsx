@@ -50,7 +50,7 @@ export function StudioViewer({ items, index, onIndex, onClose, selected, onToggl
   const when = it.capturedAt ? `Снято ${fmtDateTime(it.capturedAt)}` : `Добавлено ${fmtDateTime(it.createdAt)}`;
 
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="Просмотр материала" className="fixed inset-0 z-dialog flex flex-col bg-ink-950/95 text-white"
+    <div role="dialog" aria-modal="true" aria-label="Просмотр материала" className="fixed inset-0 z-dialog flex flex-col bg-black/95 text-white"
       onTouchStart={(e) => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
       onTouchEnd={(e) => {
         const t0 = touch.current; touch.current = null;

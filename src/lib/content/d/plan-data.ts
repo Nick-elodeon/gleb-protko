@@ -15,6 +15,7 @@ import { requestApproval } from "@/lib/approvals/service";
 import { deliverMany } from "@/lib/notify";
 import { withTx, type Actor } from "@/lib/mutate";
 import { upcomingOccasionsFor, businessOccasions, rigaToday } from "@/lib/content-core/seasonal";
+import { notThreadsFeedRow } from "./threads-sql";
 import { constraintsFor } from "@/lib/ai/loop/lessons";
 import { violations } from "@/lib/ai/loop/constraints";
 import {
@@ -58,7 +59,7 @@ export async function planWindow(business: Business, from: string, days: number)
   const posts = await db().select({ at: schema.posts.scheduledAt }).from(schema.posts)
     .where(and(eq(schema.posts.business, business), isNotNull(schema.posts.scheduledAt), gte(schema.posts.scheduledAt, start), lt(schema.posts.scheduledAt, end), ne(schema.posts.status, "rejected")));
   const planned = await db().select({ at: schema.contentIdeas.plannedAt }).from(schema.contentIdeas)
-    .where(and(eq(schema.contentIdeas.business, business), isNotNull(schema.contentIdeas.plannedAt), gte(schema.contentIdeas.plannedAt, start), lt(schema.contentIdeas.plannedAt, end), inArray(schema.contentIdeas.status, ["new", "planned", "in_work", "done"])));
+    .where(and(eq(schema.contentIdeas.business, business), isNotNull(schema.contentIdeas.plannedAt), gte(schema.contentIdeas.plannedAt, start), lt(schema.contentIdeas.plannedAt, end), inArray(schema.contentIdeas.status, ["new", "planned", "in_work", "done"]), notThreadsFeedRow));
   const occupied = new Set([...posts, ...planned].map((r) => `${ymd(r.at!)}|${hhmm(r.at!)}`));
   const free = all.filter((s) => !occupied.has(`${s.date}|${s.time}`));
   // Жёсткие правила Глеба (`content.slot`: «не в субботу», тихие часы) убирают слоты ДО плана, а не после: ни ИИ, ни ротация их не видят.
@@ -73,7 +74,7 @@ export async function planWindow(business: Business, from: string, days: number)
   // rubric history: 28 days before the window
   const since = parseRigaLocal(addDaysYmd(from, -28));
   const past = await db().select({ pillar: schema.contentIdeas.pillar, details: schema.contentIdeas.details }).from(schema.contentIdeas)
-    .where(and(eq(schema.contentIdeas.business, business), gte(schema.contentIdeas.plannedAt, since), lt(schema.contentIdeas.plannedAt, start), inArray(schema.contentIdeas.status, ["planned", "in_work", "done"])));
+    .where(and(eq(schema.contentIdeas.business, business), gte(schema.contentIdeas.plannedAt, since), lt(schema.contentIdeas.plannedAt, start), inArray(schema.contentIdeas.status, ["planned", "in_work", "done"]), notThreadsFeedRow));
   const history: Record<string, number> = {};
   for (const r of past) {
     const key = (r.details as { rubric?: string })?.rubric;
@@ -95,7 +96,7 @@ export async function planWindow(business: Business, from: string, days: number)
   hints.sort((a, b) => a.date.localeCompare(b.date));
 
   let titles = await db().select({ t: schema.contentIdeas.title }).from(schema.contentIdeas)
-    .where(and(eq(schema.contentIdeas.business, business), gte(schema.contentIdeas.createdAt, new Date(Date.now() - 90 * 86_400_000)), ne(schema.contentIdeas.status, "dropped"))).orderBy(sql`${schema.contentIdeas.createdAt} desc`).limit(120);
+    .where(and(eq(schema.contentIdeas.business, business), gte(schema.contentIdeas.createdAt, new Date(Date.now() - 90 * 86_400_000)), ne(schema.contentIdeas.status, "dropped"), notThreadsFeedRow)).orderBy(sql`${schema.contentIdeas.createdAt} desc`).limit(120);
   let knowledge = (await db().select({ title: schema.knowledgeEntries.title, text: schema.knowledgeEntries.content }).from(schema.knowledgeEntries)
     .where(and(eq(schema.knowledgeEntries.business, business), eq(schema.knowledgeEntries.status, "active"), inArray(schema.knowledgeEntries.kind, ["rule", "lesson"]))).limit(12))
     .map((k) => ({ title: k.title, text: k.text.slice(0, 400) }));

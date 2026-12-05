@@ -185,6 +185,7 @@ const CASES: Record<string, Case> = {
   "content/plan POST": hs({ b: () => ({ action: "create", title: "x", business: "polar" }) }),
   "content/research POST": hs({ b: () => ({ business: "polar", urls: ["https://example.com"] }) }),
   "content/research PATCH": hs({ b: (f) => ({ business: "homestory", id: f.pResearch.id, review: "accepted" }) }),
+  "content/threads POST": hs({ b: () => ({ action: "generate", business: "polar", weekStart: "2026-12-07", language: "ru" }) }),
   "content/trends POST": hs({ b: () => ({ action: "addManual", business: "polar", title: "x" }) }),
   "content/voice POST": hs({ form: () => ({ business: "polar", file: file("a.webm") }) }),
   "posts/[id] PATCH": hs({ p: id("pPost"), b: () => ({ caption: "y" }) }),

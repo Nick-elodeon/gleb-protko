@@ -52,6 +52,8 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   "data.wizard": true,
   /** Daily retention report (dry run) → approval `data.retention`. Never deletes by itself. */
   "data.retention": true,
+  /** «Лента Threads» → «Опубликовать»: only creates a normal post + approval card. OFF until the owner allows it. */
+  "content.threads_publish": false,
   /** Lessons shared between Polar and HomeStory (Q5: off). */
   "content.shared_lessons": false,
   // ---- wave 5, package 5A «Агенты переписки и замера». ON by default: without a key every one of them goes to the manual path

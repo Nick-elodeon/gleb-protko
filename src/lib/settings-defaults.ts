@@ -89,6 +89,10 @@ export type SettingsMap = {
   "content.pillars": import("./content/d/pure").Rubric[];
   /** Wave 5 (package D): result of the last refresh per trend source (honest empty states). */
   "content.trend_sources": Record<string, { at: string; state: "on" | "off" | "error"; reason?: string; items: number }>;
+  /** SA5: YouTube niche queries of a business (read with the business argument); empty = the niche words of the brand. */
+  "content.trend_prefs": { youtubeQueries: string[] };
+  /** SA5: topic plan of the SEO calendar of a business (read with the business argument): topics with date and status. */
+  "seo.calendar": { topics: import("./search/calendar-pure").SeoTopic[]; updatedAt: string | null };
   /**
    * M0-1 (MARKETING-PLAN A.0-1): pool materials and AI, read with the business argument (null = «Общее»). `describePeopleless`:
    * the AI may describe a material whose `people_state = none` was confirmed by a person or the local detector. Off by default;
@@ -182,6 +186,8 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
   sendingWindow: { fromHour: 9, toHour: 20 },
   "content.pillars": [],
   "content.trend_sources": {},
+  "content.trend_prefs": { youtubeQueries: [] },
+  "seo.calendar": { topics: [], updatedAt: null },
   "pool.ai": { describePeopleless: true },
   "video.claudeStyle": { guide: "", examples: [], learnedRules: [] },
   "pool.bot": { defaultBusiness: "ask", peopleDefault: "unknown" },

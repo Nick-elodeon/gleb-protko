@@ -295,7 +295,11 @@ export type IdeaCandidate = {
   slot: number; rubric: string; language: "ru" | "lv"; title: string; angle: string; hook_type: HookType; hook: string;
   format_plan: FormatPlan; caption_draft: string; cta: { type: CtaType; text: string }; why_it_works: string; evidence_refs: string[];
   effort: (typeof EFFORTS)[number]; materials: { pool_ids: string[]; shots_needed: string[] }; self_scores: SelfScores; compliance_notes: string;
+  /** Idea engine (generator text version 1): this candidate develops a leader (`leader_ref` = L1…). Absent on V1 candidates. */
+  lineage?: "none" | "leader-rework" | "leader-similar"; leader_ref?: string;
 };
+/** A candidate that develops a leader is preferred in its slot (the leader already beat the brand's usual post). */
+export const LEADER_BONUS = 0.15;
 
 /** Lower case letters and digits only (any script), single spaces. */
 const simNorm = (s: string) => s.toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\s+/g, " ").trim();
@@ -417,7 +421,8 @@ export function scoreCandidate(c: IdeaCandidate, ctx: SelectContext, state: { gr
     calendar = Math.max(calendar, fit);
   }
   const effort = c.effort === "high" ? 0.1 : 0;
-  const total = 0.3 * self + 0.2 * novelty + 0.15 * material + 0.15 * prior + 0.1 * deficit + 0.1 * calendar - effort;
+  const leader = c.lineage === "leader-rework" || c.lineage === "leader-similar" ? LEADER_BONUS : 0;
+  const total = 0.3 * self + 0.2 * novelty + 0.15 * material + 0.15 * prior + 0.1 * deficit + 0.1 * calendar - effort + leader;
   const r3 = (x: number) => Math.round(x * 1000) / 1000;
   return { self: r3(self), novelty: r3(novelty), material, prior: r3(prior), deficit: r3(deficit), calendar, effort, total: r3(total) };
 }

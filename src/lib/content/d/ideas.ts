@@ -15,6 +15,7 @@ import { createIdea as createLabIdea } from "@/lib/lab/experiments";
 import { assertContent, assertScope, inScope } from "./access";
 import { notThreadsFeedRow } from "./threads-sql";
 import { richIdeaBrief, isYmd, PILLARS, type PillarKey, type Fmt } from "./pure";
+import { parseIdeaEngineMeta, type IdeaEngineMeta } from "../ie/schema";
 
 type Idea = typeof schema.contentIdeas.$inferSelect;
 type S = AuthSession;
@@ -162,6 +163,7 @@ const langOf = (idea: Idea, o?: Lang): Lang | undefined => {
  */
 export async function draftFromIdea(idea: Idea, userId: string | null, o: { autoGenerate?: boolean; language?: Lang } = {}) {
   if (!idea.business) throw new UserError("Сначала выберите бизнес для идеи.", 409);
+  if (idea.source === "threads") throw new UserError("Это пост для Threads: он пишется и одобряется в «Ленте Threads».", 409);
   if (idea.postId) {
     const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, idea.postId));
     if (post) return { post, created: false as const };
@@ -295,7 +297,15 @@ export async function replaceIdea(s: S, id: string, request = ""): Promise<Repla
 }
 
 /** What the plan screen needs from an idea (Riga day and time as strings, no Date objects across the client boundary). */
-export type IdeaView = { id: string; title: string; format: Fmt; pillar: string; rubric: string | null; status: Idea["status"]; business: Business | null; date: string | null; time: string | null; hook: string; cta: string; postId: string | null; planRunId: string | null; source: string; labItemId: string | null; reason: string | null; postStatus?: string | null };
+export type IdeaView = {
+  id: string; title: string; format: Fmt; pillar: string; rubric: string | null; status: Idea["status"]; business: Business | null; date: string | null; time: string | null; hook: string; cta: string; postId: string | null; planRunId: string | null; source: string; labItemId: string | null; reason: string | null; postStatus?: string | null;
+  /** Idea engine (unified plan): analysis, three scores and channels; null for ideas made before it (they render as before). */
+  ie?: IdeaEngineMeta | null;
+  /** leader-rework | leader-similar and the leader's own idea. */
+  lineage?: string | null; parentIdeaId?: string | null;
+  /** A Threads post (source `threads`): what the Threads week keeps in `details.threads`. */
+  threads?: { kind: string; text: string; topicTag: string; pollOptions?: string[]; photoBrief?: string; replyIdea?: string; weekStart: string; planKey?: string; slot?: string; ideaId?: string } | null;
+};
 /** Views plus the linked post's status (one query), so the plan card says "ready / scheduled / published" instead of a bare "draft". */
 export async function ideaViewsWithPosts(ideas: Idea[]): Promise<IdeaView[]> {
   const ids = ideas.map((i) => i.postId).filter((x): x is string => !!x);
@@ -309,5 +319,17 @@ export function ideaView(i: Idea): IdeaView {
   return {
     id: i.id, title: i.title, format: i.format as Fmt, pillar: i.pillar, rubric: typeof d.rubric === "string" ? d.rubric : null, status: i.status, business: i.business, date: ideaDate(i), time,
     hook: i.hook, cta: i.cta, postId: i.postId, planRunId: i.planRunId, source: i.source, labItemId: typeof d.labItemId === "string" ? d.labItemId : null, reason: typeof d.reason === "string" ? d.reason : null,
+    ie: parseIdeaEngineMeta(d), lineage: i.lineage ?? null, parentIdeaId: i.parentIdeaId ?? null, threads: threadsOf(i.source, d.threads),
+  };
+}
+function threadsOf(source: string, raw: unknown): IdeaView["threads"] {
+  if (source !== "threads" || !raw || typeof raw !== "object") return null;
+  const t = raw as Record<string, unknown>;
+  const str = (k: string) => (typeof t[k] === "string" ? (t[k] as string) : undefined);
+  return {
+    kind: str("kind") ?? "question", text: str("text") ?? "", topicTag: str("topicTag") ?? "", weekStart: str("weekStart") ?? "",
+    ...(Array.isArray(t.pollOptions) ? { pollOptions: t.pollOptions.filter((x): x is string => typeof x === "string") } : {}),
+    ...(str("photoBrief") ? { photoBrief: str("photoBrief") } : {}), ...(str("replyIdea") ? { replyIdea: str("replyIdea") } : {}),
+    ...(str("planKey") ? { planKey: str("planKey") } : {}), ...(str("slot") ? { slot: str("slot") } : {}), ...(str("ideaId") ? { ideaId: str("ideaId") } : {}),
   };
 }

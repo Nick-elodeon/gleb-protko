@@ -7,7 +7,7 @@
  * `draftFromIdea` itself refuses a second post for an idea. Without the AI (no key, pause, budget) nothing happens and the next
  * run tries again; a gateway error on one idea releases its claim and the job goes on.
  */
-import { and, eq, gt, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { aiReady, AiUnavailable } from "@/lib/ai";
 import { UserError } from "@/lib/crm/errors";
@@ -39,7 +39,8 @@ export async function runIdeaDrafts(now = new Date()): Promise<IdeaDraftsResult>
   const out: IdeaDraftsResult = { drafted: [], failed: 0, submitted: [] };
   if (!(await aiReady().catch(() => false))) return { ...out, skipped: "ai" };
   const rows = await db().select().from(CI())
-    .where(and(eq(CI().status, "planned"), isNull(CI().postId), isNotNull(CI().business), isNotNull(CI().plannedAt), gt(CI().plannedAt, now), lte(CI().plannedAt, new Date(now.getTime() + DRAFT_AHEAD_MS))))
+    // Threads posts are written and approved in the Threads week, never turned into Instagram posts here.
+    .where(and(eq(CI().status, "planned"), isNull(CI().postId), isNotNull(CI().business), isNotNull(CI().plannedAt), gt(CI().plannedAt, now), lte(CI().plannedAt, new Date(now.getTime() + DRAFT_AHEAD_MS)), ne(CI().source, "threads")))
     .orderBy(CI().plannedAt).limit(MAX_PER_RUN);
   for (const idea of rows) {
     if (!(await claimIdea(idea.id, now))) continue;

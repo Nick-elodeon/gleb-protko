@@ -40,7 +40,9 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("draft"), id: z.string().uuid() }),
   z.object({ action: z.literal("lab"), id: z.string().uuid() }),
   z.object({ action: z.literal("replace"), id: z.string().uuid(), request: z.string().max(300).optional() }),
-  z.object({ action: z.literal("build"), businesses: z.array(Biz).min(1), weeks: z.number().int().min(1).max(MAX_WEEKS).optional(), from: Ymd.optional(), trial: z.boolean().optional(), goal: z.string().max(400).optional() }),
+  z.object({ action: z.literal("build"), businesses: z.array(Biz).min(1), weeks: z.number().int().min(1).max(MAX_WEEKS).optional(), from: Ymd.optional(), trial: z.boolean().optional(), goal: z.string().max(400).optional(),
+    /** Unified plan (idea engine): analysis, scores, Facebook / Threads drafts. Default on; `false` = the plan as before. */
+    ie: z.boolean().optional(), networks: z.array(z.enum(["instagram", "facebook", "threads"])).max(3).optional() }),
   z.object({ action: z.literal("rerequest"), runId: z.string().uuid() }),
   z.object({ action: z.literal("readiness"), business: Biz }),
   z.object({ action: z.literal("rubrics"), business: Biz }),
@@ -61,7 +63,7 @@ export const POST = route(async (req: Request) => {
     case "draft": { const r = await ideaToDraft(s, b.id); return json({ ...r, postId: r.post.id }); }
     case "lab": return json(await ideaToLab(s, b.id));
     case "replace": { const r = await replaceIdea(s, b.id, b.request ?? ""); return json({ ...r, idea: ideaView(r.idea) }); }
-    case "build": { const run = await startAndRunPlan(s, b); const v = await runView(s, run.id); return json({ run: { ...v, ideas: v.ideas.map(ideaView) } }); }
+    case "build": { const run = await startAndRunPlan(s, { ...b, ie: b.ie ?? true }); const v = await runView(s, run.id); return json({ run: { ...v, ideas: v.ideas.map(ideaView) } }); }
     case "rerequest": await reRequestPlan(s, b.runId); return json({ ok: true });
     case "readiness": assertScope(s, b.business); return json({ readiness: await planReadinessOf(b.business) });
     case "rubrics": assertScope(s, b.business); return json({ rubrics: await loadRubrics(b.business) });

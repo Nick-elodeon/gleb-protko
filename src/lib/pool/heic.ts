@@ -10,7 +10,7 @@
  * (the bot sends it to the chat, the panel shows it on the material).
  */
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -87,18 +87,49 @@ export async function convertHeicToJpeg(input: Buffer): Promise<Buffer> {
     const src = path.join(dir, "in.heic");
     await writeFile(src, input);
     let tried = 0;
+    const isJpeg = (b: Buffer | null): b is Buffer => Boolean(b && b.length > 100 && b[0] === 0xff && b[1] === 0xd8);
     for (const c of override ?? CONVERTERS) {
       const out = path.join(dir, `out-${c.id}.jpg`);
       const r = await run(c.bin, c.args(src, out));
       if (r === "missing") continue;
       tried++;
-      if (r.code === 0) {
-        const jpg = await readFile(out).catch(() => null);
-        if (jpg && jpg.length > 100 && jpg[0] === 0xff && jpg[1] === 0xd8) return jpg;
-      }
+      // iPhone files carry auxiliary images (HDR gain map, depth): `heif-convert` may write the main picture and still exit with an error
+      // on an auxiliary one, or name the main picture `out-…-1.jpg` when the file has several. A valid main JPEG is used whatever the code.
+      const jpg = await readFile(out).catch(() => null);
+      if (isJpeg(jpg)) return jpg;
+      const stem = `out-${c.id}`;
+      const extra = (await readdir(dir).catch(() => [] as string[]))
+        .filter((f) => f.startsWith(stem) && f.endsWith(".jpg") && !/(depth|aux|gain|alpha|hdr)/i.test(f)).sort();
+      for (const f of extra) { const b = await readFile(path.join(dir, f)).catch(() => null); if (isJpeg(b)) return b; }
     }
+    // Last resort: libheif built to WebAssembly (no system package needed), the same decoder iOS files are made for.
+    const wasm = await decodeWithWasm(input).catch(() => null);
+    if (wasm) return wasm;
     throw new HeicUnsupportedError(tried ? `${HEIC_HINT} (Сервер не смог открыть этот файл.)` : `${HEIC_HINT} (На сервере нет декодера HEIC.)`);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+type WasmImage = { get_width(): number; get_height(): number; display(d: { data: Uint8ClampedArray; width: number; height: number }, cb: (r: unknown) => void): void };
+let wasmOff = false;
+/** Tests: switch the WebAssembly fallback off (to check the «no decoder» message). */
+export function setHeicWasm(on: boolean) { wasmOff = !on; }
+
+/** Primary image of a HEIC → JPEG with libheif-js (WebAssembly). Null when it cannot be decoded. */
+async function decodeWithWasm(input: Buffer): Promise<Buffer | null> {
+  if (wasmOff) return null;
+  const mod = (await import("libheif-js/wasm-bundle")) as unknown as { default?: { HeifDecoder: new () => { decode(b: Buffer): WasmImage[] } }; HeifDecoder?: new () => { decode(b: Buffer): WasmImage[] } };
+  const lib = mod.HeifDecoder ? mod : mod.default;
+  if (!lib?.HeifDecoder) return null;
+  const images = new lib.HeifDecoder().decode(input);
+  const img = images[0];
+  if (!img) return null;
+  const width = img.get_width(), height = img.get_height();
+  if (!width || !height || width * height > 80_000_000) return null;
+  const data = new Uint8ClampedArray(width * height * 4);
+  const ok = await new Promise<boolean>((resolve) => img.display({ data, width, height }, (r) => resolve(Boolean(r))));
+  if (!ok) return null;
+  const { default: sharp } = await import("sharp");
+  return sharp(Buffer.from(data.buffer), { raw: { width, height, channels: 4 } }).jpeg({ quality: 92 }).toBuffer();
 }

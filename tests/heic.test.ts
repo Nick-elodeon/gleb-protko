@@ -51,22 +51,40 @@ describe("conversion", () => {
       expect(n.capturedAt?.toISOString()).toBe("2026-11-12T07:41:07.000Z");
     });
 
-  it("without any decoder: HeicUnsupportedError with the hint (what to do on the iPhone)", async () => {
+  it("a converter that writes the picture but exits with an error (auxiliary image of an iPhone file) still gives the JPEG", async () => {
+    H.setHeicConverters([{ id: "half", bin: "sh", args: (i, o) => ["-c", `heif-convert -q 90 '${i}' '${o}' >/dev/null 2>&1 || true; exit 1`] }]);
+    try {
+      const n = await N.normalizeImage(FIX, { mime: "image/heic", name: "IMG.HEIC" });
+      expect((await sharp(n.buf).metadata()).format).toBe("jpeg");
+    } finally { H.setHeicConverters(undefined); }
+  });
+
+  it("no system decoder at all: the WebAssembly libheif decodes it", async () => {
     H.setHeicConverters([]);
+    try {
+      const n = await N.normalizeImage(FIX, { mime: "image/heic", name: "IMG.HEIC" });
+      expect(n.heic).toBe(true);
+      expect(n.width).toBe(640);
+      expect((await sharp(n.buf).metadata()).format).toBe("jpeg");
+    } finally { H.setHeicConverters(undefined); }
+  });
+
+  it("without any decoder: HeicUnsupportedError with the hint (what to do on the iPhone)", async () => {
+    H.setHeicConverters([]); H.setHeicWasm(false);
     try {
       await expect(N.normalizeImage(FIX, { mime: "image/heic", name: "IMG.HEIC" })).rejects.toBeInstanceOf(H.HeicUnsupportedError);
       await N.normalizeImage(FIX, { name: "IMG.HEIC" }).catch((e) => {
         expect(e.userMessage).toContain("Наиболее совместимые");
         expect(e.userMessage).toContain("нет декодера");
       });
-    } finally { H.setHeicConverters(undefined); }
+    } finally { H.setHeicConverters(undefined); H.setHeicWasm(true); }
   });
 
   it("a decoder that fails is reported, not swallowed", async () => {
-    H.setHeicConverters([{ id: "broken", bin: "false" }]);
+    H.setHeicConverters([{ id: "broken", bin: "false" }]); H.setHeicWasm(false);
     try {
       await expect(H.convertHeicToJpeg(FIX)).rejects.toThrow(/не смог открыть/);
-    } finally { H.setHeicConverters(undefined); }
+    } finally { H.setHeicConverters(undefined); H.setHeicWasm(true); }
   });
 
   it("an ordinary JPEG passes through untouched by the HEIC path", async () => {

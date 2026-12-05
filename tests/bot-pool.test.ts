@@ -139,10 +139,12 @@ describe("bot intake of the pool", () => {
     expect(t.rights).toBe("own");
   });
 
-  it("HEIC without a converter is refused with a hint, never silently", async () => {
+  it("HEIC with no decoder at all is refused with a hint; after the fix «retry» brings the same file into the pool", async () => {
     const heic = await import("@/lib/pool/heic");
+    const fetch = await import("@/lib/pool/tg-fetch");
     const { readFileSync } = await import("node:fs");
-    heic.setHeicConverters([]);
+    heic.setHeicConverters([]); heic.setHeicWasm(false);
+    let id: string;
     try {
       tg.addFile("h1", readFileSync("tests/fixtures/heic/iphone.heic"), { unique: "Uh1", path: "documents/h1.heic" });
       const before = (await materials()).length;
@@ -152,6 +154,16 @@ describe("bot intake of the pool", () => {
       expect(sf.state).toBe("failed");
       expect(sf.skipReason).toMatch(/HEIC/);
       expect(tg.sent.map((m) => m.text).join("\n")).toMatch(/HEIC/);
+      id = sf.id;
+    } finally { heic.setHeicConverters(undefined); heic.setHeicWasm(true); }
+    // no system decoder still: the WebAssembly one opens it
+    heic.setHeicConverters([]);
+    try {
+      expect(await fetch.retryFailedSources({ chatId: String(CHAT) })).toBe(1);
+      expect(await fetch.processSourceFile(id)).toBe("live");
+      const [sf] = await D().select().from(S().materialSourceFiles).where(eq(S().materialSourceFiles.id, id));
+      expect(sf.state).toBe("live");
+      expect(sf.skipReason).toBeNull();
     } finally { heic.setHeicConverters(undefined); }
   });
 

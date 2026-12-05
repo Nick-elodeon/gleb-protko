@@ -396,6 +396,8 @@ async function main() {
   }
   // catch up overdue returns once at start — by the rules of the intended state (no later actions, stop off), critic P0-1 (3)
   void import("@/lib/ads/actions/jobs").then((m) => m.runAdsActionsJob("startup")).catch((e) => console.error("[ads-actions] startup", e));
+  // files that failed before the HEIC fix go back to the queue once (they reach the pool / the chat as if sent now)
+  void import("@/lib/pool/tg-fetch").then((m) => m.retryFailedOnce()).then((n) => { if (n) console.log(`[tg-fetch] re-queued ${n} failed files`); }).catch((e) => console.error("[tg-fetch] retry", e));
 
   // M5: competitors (all jobs are gated by the flag `ads.competitors` inside; the SERP spend is capped by the monthly limit before every call)
   await b.work<{ slot: "morning" | "noon" | "evening"; businesses?: ("polar" | "homestory")[] }>(Q.serpDaily, { localConcurrency: 1 }, async (jobs: Job<{ slot: "morning" | "noon" | "evening"; businesses?: ("polar" | "homestory")[] }>[]) => {

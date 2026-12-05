@@ -21,7 +21,7 @@ export const LEGACY_REDIRECTS = [
 const nextConfig: NextConfig = {
   // No `output: "standalone"`: the image ships the whole tree (node_modules, src, scripts) for the worker and migrations anyway,
   // and Railway/`next start` warns that the two do not work together.
-  serverExternalPackages: ["@resvg/resvg-js", "pg-boss", "postgres", "imapflow", "mailparser", "nodemailer"],
+  serverExternalPackages: ["@resvg/resvg-js", "libheif-js", "pg-boss", "postgres", "imapflow", "mailparser", "nodemailer"],
   // middleware buffers request bodies up to 10 MB by default: bigger ones (Claude montage stills, the exported MP4 up to 200 MB)
   // reached the route «disturbed or locked» → 500
   experimental: { serverActions: { bodySizeLimit: "200mb" }, middlewareClientMaxBodySize: "220mb" },

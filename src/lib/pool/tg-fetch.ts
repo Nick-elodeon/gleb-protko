@@ -127,3 +127,25 @@ export async function runTgFetchJob(d: { sourceFileId?: string; collectionId?: s
   }
 }
 export { batchKeyboard, BATCH_PROMPT };
+
+/**
+ * Files that failed earlier (HEIC the server could not open, a fetch that gave up) go back to the queue: same row, attempts from zero,
+ * the reason cleared. Only rows that still have a Telegram `file_id`. Returns how many were queued.
+ */
+export async function retryFailedSources(opts: { before?: Date; chatId?: string } = {}): Promise<number> {
+  const conds = [eq(S().state, "failed"), sql`${S().fileId} is not null`];
+  if (opts.before) conds.push(lt(S().lastSeenAt, opts.before));
+  if (opts.chatId) conds.push(eq(S().chatId, opts.chatId));
+  const rows = await db().update(S()).set({ state: "queued", attempts: 0, skipReason: null, lastSeenAt: new Date() }).where(and(...conds)).returning({ id: S().id });
+  for (const r of rows) await enqueue(Q.tgFetch, { sourceFileId: r.id }).catch(() => undefined);
+  return rows.length;
+}
+
+const RETRY_ONCE_KEY = "pool.retry_failed_heic_2026_12_05";
+/** Once per install: the files that failed before the HEIC fix are fetched again (the settings row remembers it ran). */
+export async function retryFailedOnce(): Promise<number> {
+  const t = schema.settings;
+  const done = await db().insert(t).values({ key: RETRY_ONCE_KEY, business: null, value: { at: new Date().toISOString() } }).onConflictDoNothing().returning({ id: t.id });
+  if (!done.length) return 0;
+  return retryFailedSources({ before: new Date() });
+}

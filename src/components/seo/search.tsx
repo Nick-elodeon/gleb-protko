@@ -13,6 +13,7 @@ const TABS = [
   { href: "/content/seo", label: "Аудит сайта", exact: true },
   { href: "/content/seo/positions", label: "Позиции" },
   { href: "/content/seo/demand", label: "Спрос" },
+  { href: "/content/seo/calendar", label: "Календарь" },
   { href: "/content/seo/rivals", label: "Конкуренты в поиске" },
   { href: "/content/seo/setup", label: "Подключение Google" },
 ];

@@ -16,6 +16,7 @@ import { parseGoogleTrendsRss, parseWikipediaTop, parseSuggestions, safeTrends, 
 import { parseYoutubeViral, parseTelegramPreview, normalizeTelegramChannel, robotsAllowsPreview } from "@/lib/content-core/viral-parsers";
 import { rankViral, isBrandSafe, extractHashtags, type ViralNetwork, type ViralVideo } from "@/lib/content-core/viral-videos";
 import { ymd } from "@/lib/time";
+import { fetchYoutubeNiche, fetchYoutubePopular, nicheTag, youtubeQueriesOf } from "./trends-youtube";
 import { assertContent, assertScope } from "./access";
 import { mondayOf } from "./pure";
 
@@ -39,7 +40,7 @@ export const SOURCE_LABEL: Record<string, string> = {
 };
 const REASON: Record<string, string> = {
   "no-key": "Нужен ключ YouTube Data API: пока источник выключен.", "approval": "Нужен доступ Meta (App Review): пока источник выключен.", "no-channels": "Не указаны каналы для наблюдения.",
-  error: "Источник не ответил. Попробуйте позже.", robots: "Сайт запрещает чтение роботам.",
+  quota: "Дневной лимит запросов YouTube исчерпан: продолжим завтра.", error: "Источник не ответил. Попробуйте позже.", robots: "Сайт запрещает чтение роботам.",
 };
 export const reasonText = (r?: string) => (r ? REASON[r] ?? r : "");
 
@@ -179,7 +180,7 @@ export async function refreshTrends(o: { fetcher?: Fetcher; now?: Date; force?: 
   await note("google_trends", failed("google_trends") && !anyGoogle ? "error" : "on", anyGoogle, failed("google_trends") && !anyGoogle ? "error" : undefined);
   await note("wikipedia", failed("wikipedia") && !anyWiki ? "error" : "on", anyWiki, failed("wikipedia") && !anyWiki ? "error" : undefined);
   await note("suggest", "on", report.suggestions);
-  report.viral = await refreshViral({ fetcher, now });
+  report.viral = await refreshViral({ fetcher, now, businesses: o.businesses });
   // expired cards are removed after two weeks so the table does not grow
   await db().delete(schema.trendCards).where(and(lt(schema.trendCards.expiresAt, new Date(now.getTime() - 14 * DAY)), ne(schema.trendCards.level, "season")));
   return report;
@@ -278,7 +279,7 @@ export async function removeViral(s: Session, id: string): Promise<void> {
 }
 
 /** Telegram channels the person asked to watch (public preview, robots checked) + YouTube charts when a key exists. */
-export async function refreshViral(o: { fetcher?: Fetcher; now?: Date } = {}): Promise<number> {
+export async function refreshViral(o: { fetcher?: Fetcher; now?: Date; businesses?: Business[] } = {}): Promise<number> {
   const fetcher = o.fetcher ?? safeFetch, now = (o.now ?? new Date()).getTime();
   const brands = await db().select().from(schema.brand);
   const channels = [...new Set(brands.flatMap((b) => ((b.kitAssets as { telegramChannels?: string[] })?.telegramChannels ?? []).map((c) => normalizeTelegramChannel(c)).filter((c): c is string => Boolean(c))))].slice(0, 8);
@@ -301,12 +302,24 @@ export async function refreshViral(o: { fetcher?: Fetcher; now?: Date } = {}): P
   const key = process.env.YOUTUBE_API_KEY;
   if (!key) await note("youtube", "off", 0, "no-key");
   else {
-    try {
-      const r = await get(fetcher, `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails&chart=mostPopular&regionCode=LV&maxResults=50&key=${encodeURIComponent(key)}`, /json/i, 3_000_000);
-      const vids = parseYoutubeViral(JSON.parse(r.text()), { now, region: "LV", source: "youtube:mostPopular" });
-      for (const v of vids) { await saveVideo(v); n++; }
-      await note("youtube", "on", vids.length);
-    } catch { await note("youtube", "error", 0, "error"); }
+    let total = 0, failed = 0, quota = false;
+    const targets = brands.filter((b) => !o.businesses || o.businesses.includes(b.id === 2 ? "homestory" : "polar"));
+    const geos = [...new Set((targets.length ? targets : brands).map((b) => (isGeo(b.trendGeo) ? b.trendGeo : "LV")))];
+    for (const geo of geos) {
+      try { const vids = await fetchYoutubePopular({ key, geo, now, fetcher }); for (const v of vids) { await saveVideo(v); total++; } } catch (e) { failed++; quota ||= e instanceof Error && e.message === "QUOTA"; }
+    }
+    // the brand's niche: one OR-query over its niche words (or the owner's own YouTube queries), tagged with the business
+    for (const b of targets) {
+      const business: Business = b.id === 2 ? "homestory" : "polar";
+      const geo = isGeo(b.trendGeo) ? b.trendGeo : "LV";
+      try {
+        const r = await fetchYoutubeNiche({ key, queries: await youtubeQueriesOf(business, (b.nicheKeywords ?? []) as string[]), geo, language: TREND_GEOS[geo].wiki, now, fetcher });
+        if (r.skipped === "quota") quota = true;
+        for (const v of r.videos) { await saveVideo({ ...v, hashtags: [...v.hashtags, nicheTag(business)] }); total++; }
+      } catch (e) { failed++; quota ||= e instanceof Error && e.message === "QUOTA"; }
+    }
+    await note("youtube", failed && !total ? (quota ? "off" : "error") : "on", total, failed && !total ? (quota ? "quota" : "error") : undefined);
+    n += total;
   }
   await note("instagram", "off", 0, "approval");
   // the cache keeps the newest 500 rows
@@ -317,6 +330,10 @@ export async function refreshViral(o: { fetcher?: Fetcher; now?: Date } = {}): P
 async function saveVideo(v: ViralVideo) {
   await db().insert(schema.viralVideos).values({
     network: v.network, externalId: v.id, title: v.title, url: v.url, channel: v.author ?? null, views: v.views ?? null, velocity: v.velocity, publishedAt: new Date(v.publishedAt), tags: v.hashtags, brandSafe: isBrandSafe(v),
-  }).onConflictDoUpdate({ target: [schema.viralVideos.network, schema.viralVideos.externalId], set: { views: v.views ?? null, velocity: v.velocity, fetchedAt: new Date(), title: v.title } });
+  }).onConflictDoUpdate({ target: [schema.viralVideos.network, schema.viralVideos.externalId], set: {
+    views: v.views ?? null, velocity: v.velocity, fetchedAt: new Date(), title: v.title,
+    // tags of two refreshes are merged: a video found for both businesses keeps both niche markers
+    tags: sql`(select coalesce(jsonb_agg(distinct x), '[]'::jsonb) from jsonb_array_elements(${schema.viralVideos.tags} || excluded.tags) x)`,
+  } });
 }
 export { rankViral };

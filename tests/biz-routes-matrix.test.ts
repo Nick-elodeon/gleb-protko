@@ -194,6 +194,7 @@ const CASES: Record<string, Case> = {
   "posts POST": hs({ b: () => ({ business: "polar", format: "carousel", brief: "x", autoGenerate: false }) }),
   "seo/[id] POST": none("SEO-проверка по id: `cancelSeoAudit/createSeoTasks(s, id)` сверяют предприятие проверки"),
   "seo POST": hs({ b: () => ({ business: "polar", url: "https://example.com" }) }),
+  "seo/search/calendar POST": hs({ b: () => ({ action: "build", business: "polar" }) }),
   "seo/search/demand POST": hs({ b: () => ({ mode: "refresh", business: "polar" }) }),
   "seo/search/sync POST": hs({ b: () => ({ business: "polar" }) }),
   "seo/search/sites POST": ownerOnly(() => ({ action: "discover", business: "polar" })),

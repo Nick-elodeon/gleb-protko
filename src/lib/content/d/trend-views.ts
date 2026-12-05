@@ -17,7 +17,10 @@ import { getSetting } from "@/lib/settings";
 import { ymd } from "@/lib/time";
 import { assertContent, assertScope } from "./access";
 import { createIdea } from "./ideas";
-import { isGeo, networkOf } from "./trends";
+import { isGeo, networkOf, fetchSuggestions } from "./trends";
+import { nicheTag, saveYoutubeQueries, youtubeQueriesOf } from "./trends-youtube";
+import { instagramRivals, type InstagramRivals } from "@/lib/search/instagram-rivals";
+import { safeFetch } from "@/lib/safe-fetch";
 import { addDaysYmd, isYmd, mondayOf, trendBrief, type BriefLang } from "./pure";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -117,11 +120,14 @@ export async function viralView(s: Session, business: Business): Promise<ViralVi
   const brand = await getBrand(business);
   const rows = await db().select().from(schema.viralVideos).orderBy(desc(schema.viralVideos.fetchedAt)).limit(400);
   const now = Date.now();
-  const withStats = rows.filter((r) => r.views !== null && r.publishedAt && r.url).map((r) => ({
-    id: r.id, network: r.network as ViralNetwork, title: r.title, url: r.url!, views: r.views!, publishedAt: r.publishedAt!.toISOString(), hashtags: r.tags, velocity: r.velocity ?? 0,
-    source: "db", fetchedAt: r.fetchedAt.toISOString(), author: r.channel ?? undefined,
+  // a niche video found for the OTHER business never shows here (brands are never mixed)
+  const otherNiche = (tags: string[]) => tags.some((t) => t.startsWith("~niche:")) && !tags.includes(nicheTag(business));
+  const withStats = rows.filter((r) => r.views !== null && r.publishedAt && r.url && !otherNiche(r.tags)).map((r) => ({
+    id: r.id, network: r.network as ViralNetwork, title: r.title, url: r.url!, views: r.views!, publishedAt: r.publishedAt!.toISOString(), hashtags: r.tags.filter((t) => !t.startsWith("~")), velocity: r.velocity ?? 0,
+    source: r.tags.includes(nicheTag(business)) ? "youtube:search" : "db", fetchedAt: r.fetchedAt.toISOString(), author: r.channel ?? undefined,
   }));
-  const videos = rankViral(withStats, { keywords: (brand.nicheKeywords ?? []) as string[], now, limit: 12 });
+  const keywords = await youtubeQueriesOf(business, (brand.nicheKeywords ?? []) as string[]);
+  const videos = rankViral(withStats, { keywords: [...new Set([...keywords, ...((brand.nicheKeywords ?? []) as string[])])], now, limit: 12 });
   const links = rows.filter((r) => (r.views === null || !r.publishedAt) && r.url && r.brandSafe).slice(0, 30).map((r) => ({ id: r.id, network: r.network as ViralNetwork, title: r.title, url: r.url!, channel: r.channel, brandSafe: r.brandSafe }));
   const st = await getSetting("content.trend_sources");
   const sources: ViralSourceStatus[] = (["youtube", "telegram"] as const).map((n) => ({ network: n, state: st[n]?.state ?? "off", reason: (st[n]?.reason ?? (st[n] ? undefined : n === "youtube" ? "no-key" : "no-channels")) as ViralSourceStatus["reason"], items: st[n]?.items ?? 0 }));
@@ -130,7 +136,7 @@ export async function viralView(s: Session, business: Business): Promise<ViralVi
 
 // ------------------------------------------------------------------ brand trend settings
 
-export async function updateTrendSettings(s: Session, business: Business, o: { geo?: string; keywords?: string[]; competitors?: string[]; telegramChannels?: string[] }) {
+export async function updateTrendSettings(s: Session, business: Business, o: { geo?: string; keywords?: string[]; competitors?: string[]; telegramChannels?: string[]; youtubeQueries?: string[] }) {
   assertContent(s, "content.write", business);
   assertScope(s, business);
   const brand = await getBrand(business);
@@ -142,11 +148,27 @@ export async function updateTrendSettings(s: Session, business: Business, o: { g
     const ch = [...new Set(o.telegramChannels.map((c) => normalizeTelegramChannel(c)).filter((c): c is string => Boolean(c)))].slice(0, 8);
     set.kitAssets = { ...(brand.kitAssets as Record<string, unknown>), telegramChannels: ch };
   }
+  if (o.youtubeQueries) await saveYoutubeQueries(business, o.youtubeQueries);
   await withTx(async (tx) => {
     await tx.update(schema.brand).set(set).where(eq(schema.brand.id, business === "homestory" ? 2 : 1));
     await mutate(tx, { entityType: "brand", entityId: String(business === "homestory" ? 2 : 1), actor: userActor(s.userId), changes: Object.fromEntries(Object.keys(set).filter((k) => k !== "updatedAt").map((k) => [k, [null, "updated"]])) });
   }).catch(async () => { await db().update(schema.brand).set(set).where(eq(schema.brand.id, business === "homestory" ? 2 : 1)); });
   return getBrand(business);
+}
+
+/** What people type for the niche words of the business (public autocomplete, no key): a preview for the settings and the niche tab. */
+export async function nicheSuggest(s: Session, business: Business, words?: string[], fetcher: typeof safeFetch = safeFetch) {
+  assertScope(s, business);
+  const brand = await getBrand(business);
+  const list = (words?.length ? words : ((brand.nicheKeywords ?? []) as string[])).map((w) => w.trim()).filter(Boolean).slice(0, 6);
+  const geo = isGeo(brand.trendGeo) ? brand.trendGeo : "LV";
+  return { geo, groups: list.length ? await fetchSuggestions(list, geo, fetcher) : [] };
+}
+
+/** Best recent posts of the competitors (Instagram business_discovery, read-only, with the business's own connected account). Never stored, never sent to a model. */
+export async function competitorPosts(s: Session, business: Business): Promise<InstagramRivals> {
+  assertScope(s, business);
+  return instagramRivals(business);
 }
 
 // ------------------------------------------------------------------ «Сделать карусель / видео / идею»

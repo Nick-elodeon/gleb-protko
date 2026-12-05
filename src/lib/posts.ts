@@ -111,9 +111,15 @@ export function isLocked(status: string) { return (LOCKED_STATUSES as readonly s
 export async function runGenerate(postId: string, instruction?: string | null) {
   const current = await getPost(postId);
   if (isLocked(current.status)) { await logEvent(postId, "skip_generate", `статус ${current.status}`); return; }
-  const post = await update(postId, { status: "generating", error: null });
+  let post = await update(postId, { status: "generating", error: null });
   try {
     const brand = await getBrand(post.business);
+    // A plan idea's Reel with no footage (made before the pool fallback, or the pool was empty then): take the business's own videos now.
+    if (post.format === "reel" && !post.sourceAssetIds.length && post.ideaId) {
+      const { ideaFootage } = await import("@/lib/content/d/ideas");
+      const ids = await ideaFootage(post.ideaId).catch(() => [] as string[]);
+      if (ids.length) post = await update(postId, { sourceAssetIds: ids });
+    }
     const assets = await getAssets(post.sourceAssetIds);
     // M0-1: only photos the pool gate / library rule lets through are shown to the model (people, unchecked, C2 → text only).
     const imgs: typeof assets = [];

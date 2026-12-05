@@ -135,10 +135,10 @@ type Lang = "lv" | "ru" | "en";
  * Photos / videos of the idea's pool materials (`details.materials.pool_ids`), checked again at draft time: the material is
  * still live, not on hold, not sensitive, no possible minors. Carousel and post take photos; a reel takes its videos first.
  */
-export async function ideaAssets(idea: Pick<Idea, "details" | "format" | "business">): Promise<string[]> {
+export async function ideaAssets(idea: Pick<Idea, "details" | "format" | "business"> & { title?: string; hook?: string }): Promise<string[]> {
   const ids = ((idea.details as { materials?: { pool_ids?: unknown } }).materials?.pool_ids ?? []) as unknown[];
   const mids = ids.filter((x): x is string => typeof x === "string" && UUID.test(x)).slice(0, 10);
-  if (!mids.length) return [];
+  if (!mids.length) return pickPoolFor(idea);
   const M = schema.materialItems;
   const rows = await db().select({ id: M.id, assetId: M.assetId, kind: M.kind, business: M.business }).from(M)
     .where(and(inArray(M.id, mids), isNull(M.deletedAt), inArray(M.state, ["inbox", "ready"]), eq(M.sensitive, false), eq(M.minorsPossible, false), eq(M.ingestState, "done")));
@@ -147,6 +147,35 @@ export async function ideaAssets(idea: Pick<Idea, "details" | "format" | "busine
   const videos = ordered.filter((r) => r.kind === "video").map((r) => r.assetId!);
   const list = idea.format === "reel" ? [...videos, ...photos] : photos;
   return [...new Set(list)].slice(0, idea.format === "carousel" ? 10 : idea.format === "reel" ? 4 : 5);
+}
+
+const words = (t: string) => new Set((t.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []).map((w) => w.slice(0, 5)));
+
+/**
+ * An idea without chosen materials (a plan idea) still gets real footage: the business's own pool items, best word overlap of the
+ * AI description with the idea's title and hook, then the newest. A Reel needs a video, so it takes videos first; other formats photos.
+ * Same safety filters as chosen materials (not sensitive, no minors, ingested); never another business's items.
+ */
+async function pickPoolFor(idea: Pick<Idea, "details" | "format" | "business"> & { title?: string; hook?: string }): Promise<string[]> {
+  if (!idea.business) return [];
+  const M = schema.materialItems;
+  const kinds: ("video" | "photo")[] = idea.format === "reel" ? ["video", "photo"] : ["photo"];
+  const rows = await db().select({ assetId: M.assetId, kind: M.kind, description: M.description, at: M.capturedAt, created: M.createdAt }).from(M)
+    .where(and(eq(M.business, idea.business), isNull(M.deletedAt), inArray(M.state, ["inbox", "ready"]), eq(M.sensitive, false), eq(M.minorsPossible, false), eq(M.ingestState, "done"), inArray(M.kind, kinds)))
+    .orderBy(desc(M.createdAt)).limit(300);
+  const want = words(`${idea.title ?? ""} ${idea.hook ?? ""}`);
+  const score = (d: string | null) => { if (!d) return 0; let n = 0; for (const w of words(d)) if (want.has(w)) n++; return n; };
+  const ranked = rows.filter((r) => r.assetId).map((r, i) => ({ r, s: score(r.description) * 10 - i / 1000 })).sort((a, b) => b.s - a.s).map((x) => x.r);
+  const videos = ranked.filter((r) => r.kind === "video").map((r) => r.assetId!);
+  const photos = ranked.filter((r) => r.kind === "photo").map((r) => r.assetId!);
+  if (idea.format === "reel") return videos.length ? videos.slice(0, 3) : [];
+  return photos.slice(0, idea.format === "carousel" ? 6 : idea.format === "story" ? 3 : 1);
+}
+
+/** Footage for an idea by id (used when a linked post has none). */
+export async function ideaFootage(ideaId: string): Promise<string[]> {
+  const [idea] = await db().select().from(schema.contentIdeas).where(eq(schema.contentIdeas.id, ideaId));
+  return idea ? ideaAssets(idea as never) : [];
 }
 
 const langOf = (idea: Idea, o?: Lang): Lang | undefined => {

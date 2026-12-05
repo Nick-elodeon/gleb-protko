@@ -13,6 +13,7 @@ import { CarouselForm, type Preset } from "./carousel-form";
 import { PHOTO_TEXT as PT } from "@/lib/content/photo-texts";
 import Link from "next/link";
 import { t } from "@/i18n";
+import { StudioViewer } from "./studio-viewer";
 
 /** `thumb` — small private preview of a pool material (/api/pool/…/thumb); `src` — full view (pool preview or public file). */
 type A = { id: string; kind: "image" | "video" | "audio"; key: string; thumb?: string | null; src?: string; description: string | null; transcript: string | null; durationSec: number | null; source: string; createdAt: string; capturedAt?: string | null };
@@ -40,6 +41,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
   const [brief, setBrief] = useState(initialIdea ? t("content.studio.hukPrizyv", { title: initialIdea.title, hook: initialIdea.hook, cta: initialIdea.cta }) : initialBrief);
   const [ideaId, setIdeaId] = useState<string | null>(initialIdea?.id ?? null);
   const [busy, setBusy] = useState(false);
+  const [viewing, setViewing] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Файлы, загруженные за этот заход, встают в сетку в порядке загрузки (1, 2, 3), а не наоборот.
   const uploadedNow = useRef(0);
@@ -123,19 +125,27 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
               const src = local ?? a.thumb ?? a.src ?? (a.key ? `/api/files/${a.key}` : "");
               const still = Boolean(!local && a.thumb); // a pool preview is a JPEG even for a video
               return (
+                <div className="group relative">
                 <button type="button" onClick={() => toggle(a.id)} title={a.description ?? ""}
-                  className={clsx("group relative aspect-[4/5] overflow-hidden rounded-lg bg-stone-2 ring-offset-2 transition", idx >= 0 ? "ring-2 ring-primary" : "hover:opacity-90")}>
+                  className={clsx("relative block aspect-[4/5] w-full overflow-hidden rounded-lg bg-stone-2 ring-offset-2 transition", idx >= 0 ? "ring-2 ring-primary" : "hover:opacity-90")}>
                   {(a.kind === "image" || (a.kind === "video" && still)) && src && <img src={src} alt={a.description ?? ""} loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" />}
                   {a.kind === "video" && !still && src && <video src={src.includes("#") ? src : `${src}#t=0.5`} muted playsInline preload="metadata" className="h-full w-full object-cover" />}
                   {a.kind === "video" && <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-micro font-bold text-white">▶ {a.durationSec ? t("content.studio.s", { durationSec: Math.round(a.durationSec) }) : t("content.studio.video2")}</span>}
                   {a.source === "telegram" && <span className="absolute right-1.5 top-1.5 rounded-full bg-white/90 p-1 text-primary"><Icon name="telegram" className="h-3 w-3" /></span>}
                   {idx >= 0 && <span className="absolute left-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">{idx + 1}</span>}
                 </button>
+                <button type="button" onClick={() => setViewing(byDate.findIndex((x) => x.id === a.id))} aria-label="Открыть на весь экран" title="Открыть на весь экран"
+                  className="absolute bottom-1.5 right-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"><Icon name="expand" className="h-4 w-4" /></button>
+                </div>
               );
               }} />
           </div>
         )}
       </div>
+
+      {viewing !== null && viewing >= 0 && (
+        <StudioViewer items={byDate} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} selected={selected} onToggle={toggle} />
+      )}
 
       <SelectionBar count={selected.length} total={pickable.length} onAll={() => setSelected((s) => [...s, ...pickable.map((a) => a.id).filter((id) => !s.includes(id))])} onClear={clearSel}>
         <button type="button" className="btn-primary px-3 lg:hidden" onClick={() => document.getElementById("studio-actions")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Дальше</button>

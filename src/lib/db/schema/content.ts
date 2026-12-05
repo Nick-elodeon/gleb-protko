@@ -102,6 +102,11 @@ export const contentIdeas = pgTable("content_ideas", {
   postId: uuid("post_id"),
   planRunId: uuid("plan_run_id"),
   updatedAt: ts("updated_at"),
+  // ---- 0035 idea engine (IE3): an idea that develops a leader (an earlier idea whose post beat the brand's norm).
+  /** The leader's own idea; null for every other idea. */
+  parentIdeaId: uuid("parent_idea_id"),
+  /** leader-rework | leader-similar; null = not a leader development. */
+  lineage: text("lineage"),
 }, (t) => [index("content_ideas_plan_idx").on(t.business, t.plannedAt)]);
 export const CONTENT_IDEA_STATUSES = ["new", "planned", "in_work", "done", "dropped"] as const;
 export type ContentIdeaStatus = (typeof CONTENT_IDEA_STATUSES)[number];

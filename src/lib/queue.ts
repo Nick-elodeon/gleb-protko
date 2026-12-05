@@ -79,6 +79,8 @@ export const Q = {
   mailPoll: "mail-poll",
   // Content machine: planned ideas of the next 72 h without a post → written posts (content/d/idea-drafts.ts). Idempotent (claims).
   contentIdeaDrafts: "content-idea-drafts",
+  /** Idea engine IE3: measure published posts at their windows, weekly leaders (read-only, from media_insights). */
+  ideaOutcomes: "idea-outcomes",
   contentDigest: "content-digest",
   contentReminders: "content-reminders",
   // «Ремикс»: { runId } one own pool video → 2–3 draft video projects of the same business (src/lib/remix/run.ts). Never retried

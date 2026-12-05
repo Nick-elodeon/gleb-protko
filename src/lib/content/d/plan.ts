@@ -13,12 +13,15 @@ import { cancelApproval } from "@/lib/approvals/service";
 import { mutate, userActor, withTx, type Actor } from "@/lib/mutate";
 import { ymd } from "@/lib/time";
 import { assertContent } from "./access";
-import { contentPlanWriter, contentIdeaGenerator, generatorBundle, forgetGeneratorBundle, windowFor, type PlanInput, type GeneratorInput, type GeneratorOutput } from "./agents";
+import { contentPlanWriter, contentIdeaGenerator, generatorBundle, forgetGeneratorBundle, windowFor, type PlanInput, type GeneratorInput } from "./agents";
 import { failStaleRuns, finishPlanBusiness, rotationFor, type PlanWindowFacts, type RunResult } from "./plan-data";
 import { addDaysYmd, daysBetween, mondayOf, planReadiness, rotateWeek, selectIdeas, type Biz, type Chosen, type IdeaCandidate, type IdeaDraft, type PillarKey, type Readiness, type ScoreParts } from "./pure";
 import type { IdeaFactsBundle } from "./idea-facts";
 import { getBrand } from "@/lib/posts";
-void contentPlanWriter; void contentIdeaGenerator;
+import { contentIdeaGeneratorIe, contentIdeaAnalyst, contentIdeaJudge, type AnyGeneratorOutput, type GeneratorIeInput } from "./idea-engine-agents";
+import { DEFAULT_IE_NETWORKS, enrichPlanIdeas, leaderFacts, normalizeNetworks, readPlanLeaders, type PlanLeader } from "./idea-engine";
+import type { IdeaNetwork } from "../ie/taxonomy";
+void contentPlanWriter; void contentIdeaGenerator; void contentIdeaGeneratorIe; void contentIdeaAnalyst; void contentIdeaJudge;
 
 type PlanRun = typeof schema.planRuns.$inferSelect;
 export const MAX_WEEKS = 4;
@@ -27,8 +30,13 @@ export const MAX_WEEKS = 4;
  * not available for the first week the old `content_plan_writer` path runs (a HumanStep + the rotation). `writer`: the old path only.
  */
 export type PlanEngine = "generator" | "writer";
-export type StartPlanInput = { businesses: Business[]; weeks?: number; /** any day: the window starts at max(this, today) */ from?: string; trial?: boolean; goal?: string; engine?: PlanEngine };
-export type PlanParams = { from: string; days: number; weeks: number; trial: boolean; goal: string; remainingWeeks: number; windows?: Record<string, unknown>; engine?: PlanEngine };
+export type StartPlanInput = {
+  businesses: Business[]; weeks?: number; /** any day: the window starts at max(this, today) */ from?: string; trial?: boolean; goal?: string; engine?: PlanEngine;
+  /** Idea engine (unified plan: analysis, three scores, Facebook / Threads drafts). Only with `true` (the plan screen sends it); otherwise as before. */
+  ie?: boolean; networks?: IdeaNetwork[];
+};
+/** `ie` present = a unified-plan run (idea engine policy 2); runs created before it have none and behave exactly as before. */
+export type PlanParams = { from: string; days: number; weeks: number; trial: boolean; goal: string; remainingWeeks: number; windows?: Record<string, unknown>; engine?: PlanEngine; ie?: { networks: IdeaNetwork[] } };
 
 const todayRiga = () => ymd(new Date());
 
@@ -54,7 +62,10 @@ export async function startPlanRun(s: Session | null, input: StartPlanInput): Pr
   const same = live.find((r) => (r.params as PlanParams).from === win.from && [...r.businesses].sort().join() === [...businesses].sort().join());
   if (same) return same;
   const remainingWeeks = trial ? Math.max(0, Math.min(MAX_WEEKS, Math.trunc(input.weeks ?? 2)) - 1) : 0;
-  const params: PlanParams = { ...win, weeks: win.weeks, trial, goal: (input.goal ?? "").slice(0, 400), remainingWeeks, engine: input.engine ?? "generator" };
+  const engine = input.engine ?? "generator";
+  // Opt-in: the plan screen asks for the unified plan; the weekly autopilot rule and old callers keep the plan exactly as before.
+  const ie = engine === "generator" && input.ie === true ? { networks: input.networks ? normalizeNetworks(input.networks) : DEFAULT_IE_NETWORKS } : undefined;
+  const params: PlanParams = { ...win, weeks: win.weeks, trial, goal: (input.goal ?? "").slice(0, 400), remainingWeeks, engine, ...(ie ? { ie } : {}) };
   const run = await withTx(async (tx) => {
     const [row] = await tx.insert(schema.planRuns).values({ businesses, params: params as never, status: "queued", createdBy: s?.userId ?? null }).returning();
     await mutate(tx, { entityType: "plan_run", entityId: row.id, action: "create", actor: userActor(s?.userId), changes: { businesses: [null, businesses.join(",")], from: [null, win.from] } });
@@ -91,8 +102,17 @@ export async function executePlanRun(id: string, actor: Actor): Promise<PlanRun>
       const w = await windowFor(id, business, p.from, p.days);
       if (!w.slots.length) { await finishPlanBusiness(id, business, [], "rotation", { rubrics: w.rubrics, note: w.skippedByRules?.length ? "Свободные слоты попали под ваши правила (например, «не в субботу»)." : "Все слоты окна уже заняты." }); continue; }
       if ((p.engine ?? "generator") === "generator") {
-        const g = await generateWindow(id, business, w, p, actor);
-        if (g) { await finishPlanBusiness(id, business, g.drafts, "ai", { rubrics: w.rubrics, aiRunId: g.aiRunId, note: g.note }); continue; }
+        const leaders = p.ie ? await readPlanLeaders(business).catch(() => [] as PlanLeader[]) : [];
+        const g = await generateWindow(id, business, w, p, actor, leaders);
+        if (g) {
+          let drafts = g.drafts, note = g.note;
+          if (p.ie) {
+            const e = await enrichPlanIdeas(id, business, g.drafts, { networks: p.ie.networks, actor, leaders }).catch((err) => { console.error("[plan] idea engine", err); return null; });
+            if (e) { drafts = e.drafts; note = [note, e.note].filter(Boolean).join(" ") || undefined; }
+          }
+          await finishPlanBusiness(id, business, drafts, "ai", { rubrics: w.rubrics, aiRunId: g.aiRunId, note });
+          continue;
+        }
       }
       const input: PlanInput = { planRunId: id, business, from: p.from, days: p.days };
       const r = await runAgent("content_plan_writer", { type: "plan_run", id }, input, actor, { business, idempotencyKey: `plan:${id}:${business}` });
@@ -137,6 +157,8 @@ export function ideaDetailsOf(c: IdeaCandidate, score: ScoreParts, b: IdeaFactsB
     title: c.title, hook: c.hook, cta: c.cta.text, cta_type: c.cta.type, why: c.why_it_works, rubric: c.rubric, language: c.language, angle: c.angle, hook_type: c.hook_type,
     format_plan: c.format_plan, caption_draft: c.caption_draft, evidence_refs: c.evidence_refs, effort: c.effort, materials: resolveMaterials(c, b),
     self_scores: c.self_scores, compliance_notes: c.compliance_notes, score: score.total, score_parts: score,
+    // idea engine: a leader development keeps its link until the idea engine resolves it (`enrichPlanIdeas`)
+    ...(c.lineage && c.lineage !== "none" && c.leader_ref ? { lineage: c.lineage, leader_ref: c.leader_ref } : {}),
   };
 }
 function draftOf(ch: Chosen, b: IdeaFactsBundle, w: PlanWindowFacts): IdeaDraft {
@@ -174,19 +196,24 @@ export function generatorWindows(weeks: { from: string; days: number }[], slotDa
  * The window with `content_idea_generator`, week by week (rubric shares and dedup carry over). A week the model cannot do after
  * one repair attempt gets the rotation; null when the first week already fails (the caller takes the old path with a HumanStep).
  */
-async function generateWindow(runId: string, business: Business, w: PlanWindowFacts, p: PlanParams, actor: Actor): Promise<{ drafts: IdeaDraft[]; aiRunId: string; note?: string } | null> {
+async function generateWindow(runId: string, business: Business, w: PlanWindowFacts, p: PlanParams, actor: Actor, leaders: PlanLeader[] = []): Promise<{ drafts: IdeaDraft[]; aiRunId: string; note?: string } | null> {
   const drafts: IdeaDraft[] = [];
   const priorRubrics: Record<string, number> = {};
   const priorTitles: string[] = [];
   const notes: string[] = [];
   let aiRunId: string | null = null;
   const cta = w.brand.ctas[w.brand.language] ?? Object.values(w.brand.ctas).find(Boolean) ?? "";
+  // Idea engine runs use the versioned generator (V1 text + «Развитие лидера»); leaders go to the first call only (1 improved + 2 similar per leader).
+  const agentKey = p.ie ? "content_idea_generator_ie" : "content_idea_generator";
+  let leadersLeft = p.ie ? leaderFacts(leaders) : [];
   for (const wk of generatorWindows(weeksOf(p.from, p.days), w.slots.map((s) => s.date))) {
     if (!w.slots.some((s) => s.date >= wk.from && s.date < addDaysYmd(wk.from, wk.days))) continue;
-    const input: GeneratorInput = { planRunId: runId, business, from: wk.from, days: wk.days, priorRubrics: { ...priorRubrics }, priorTitles: priorTitles.slice(-60) };
-    let r = await runAgent<GeneratorInput, GeneratorOutput>("content_idea_generator", { type: "plan_run", id: runId }, input, actor, { business, idempotencyKey: `ideas:${runId}:${business}:${wk.from}`, noManualStep: true });
+    const base: GeneratorInput = { planRunId: runId, business, from: wk.from, days: wk.days, priorRubrics: { ...priorRubrics }, priorTitles: priorTitles.slice(-60) };
+    const input: GeneratorInput | GeneratorIeInput = p.ie ? { ...base, leaders: leadersLeft } : base;
+    leadersLeft = [];
+    let r = await runAgent<typeof input, AnyGeneratorOutput>(agentKey, { type: "plan_run", id: runId }, input, actor, { business, idempotencyKey: `ideas:${runId}:${business}:${wk.from}`, noManualStep: true });
     if (r.mode !== "ai" && r.reason === "ai_failed" && r.issues?.length) {
-      r = await runAgent<GeneratorInput, GeneratorOutput>("content_idea_generator", { type: "plan_run", id: runId }, { ...input, repair: `Ответ отклонён: ${r.issues.slice(0, 5).join("; ")}. Исправь именно это.`.slice(0, 1500) }, actor,
+      r = await runAgent<typeof input, AnyGeneratorOutput>(agentKey, { type: "plan_run", id: runId }, { ...input, repair: `Ответ отклонён: ${r.issues.slice(0, 5).join("; ")}. Исправь именно это.`.slice(0, 1500) }, actor,
         { business, idempotencyKey: `ideas:${runId}:${business}:${wk.from}:repair`, noManualStep: true });
     }
     let b: IdeaFactsBundle | null = null;

@@ -21,6 +21,7 @@ import {
   addDaysYmd, daysBetween, normalizeRubrics, occasionHints, rotateWeek, slotsInRange, labelYmd, FORMAT_LABEL,
   type IdeaDraft, type OccasionHint, type PlanIdeaOut, type Rubric, type Slot, type Biz, type PillarKey,
 } from "./pure";
+import { writeIdeaEngineRows } from "./idea-engine";
 
 const hhmm = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Riga", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
 
@@ -57,8 +58,9 @@ export async function planWindow(business: Business, from: string, days: number)
 
   const posts = await db().select({ at: schema.posts.scheduledAt }).from(schema.posts)
     .where(and(eq(schema.posts.business, business), isNotNull(schema.posts.scheduledAt), gte(schema.posts.scheduledAt, start), lt(schema.posts.scheduledAt, end), ne(schema.posts.status, "rejected")));
+  // Threads posts (source `threads`: the Threads week and the children of a unified plan) have their own rhythm: they never take an Instagram slot.
   const planned = await db().select({ at: schema.contentIdeas.plannedAt }).from(schema.contentIdeas)
-    .where(and(eq(schema.contentIdeas.business, business), isNotNull(schema.contentIdeas.plannedAt), gte(schema.contentIdeas.plannedAt, start), lt(schema.contentIdeas.plannedAt, end), inArray(schema.contentIdeas.status, ["new", "planned", "in_work", "done"])));
+    .where(and(eq(schema.contentIdeas.business, business), isNotNull(schema.contentIdeas.plannedAt), gte(schema.contentIdeas.plannedAt, start), lt(schema.contentIdeas.plannedAt, end), inArray(schema.contentIdeas.status, ["new", "planned", "in_work", "done"]), ne(schema.contentIdeas.source, "threads")));
   const occupied = new Set([...posts, ...planned].map((r) => `${ymd(r.at!)}|${hhmm(r.at!)}`));
   const free = all.filter((s) => !occupied.has(`${s.date}|${s.time}`));
   // Жёсткие правила Глеба (`content.slot`: «не в субботу», тихие часы) убирают слоты ДО плана, а не после: ни ИИ, ни ротация их не видят.
@@ -155,6 +157,8 @@ export async function finishPlanBusiness(runId: string, business: Business, draf
         details: { ...(d.details ?? {}), rubric: d.rubric, why: d.why, placeholder: d.placeholder, mode },
       }).returning({ id: schema.contentIdeas.id });
       ideaIds.push(row.id);
+      // Idea engine (unified plan): analysis row, lineage, Threads children. Ideas without `details.ie` are untouched.
+      if ((d.details as { ie?: unknown } | undefined)?.ie) await writeIdeaEngineRows(tx, { runId, business, ideaId: row.id, pillar: d.pillar, date: d.date, details: d.details ?? {} });
     }
     const prev = (run.result as RunResult | null) ?? { perBusiness: {} };
     const result: RunResult = { ...prev, perBusiness: { ...prev.perBusiness, [business]: { mode, ideaIds, note: o.note } } };

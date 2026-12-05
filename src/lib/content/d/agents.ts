@@ -160,7 +160,7 @@ export const IDEA_GENERATOR_PROMPT = `Ты — старший контент-с�
 
 САМООЦЕНКА: для каждого кандидата честно поставь баллы 1–5 (hook, specificity, proof, local, novelty) и коротко объясни, почему сработает — со ссылкой на performance, search_demand или calendar, если есть.`;
 
-const GENERATOR_FORMAT_RULES = [
+export const GENERATOR_FORMAT_RULES = [
   "ФОРМА ОТВЕТА: candidates — ровно 3 кандидата на каждый номер slot из facts.slots (expected_candidates). Бренд — facts.brand (rules_for_brand — для этого бренда).",
   "rubric — key из facts.rubrics (с учётом formats рубрики и долей share_percent/rubric_history; risk=high — не больше одного в неделю). language — ru или lv; держи долю ru около languages.target_ru_percent.",
   "evidence_refs — только ref из facts (p…, o…, k…, m…, s…, c…, id шотов вроде P-03/H-06); materials.pool_ids — только ref материалов из facts.pool (m…); materials.shots_needed — id из facts.shots.",
@@ -171,7 +171,7 @@ const GENERATOR_FORMAT_RULES = [
 const HookEnum = z.enum(HOOK_TYPES);
 const Score = z.number().int().min(1).max(5);
 // Limits are ~1.5× the spec on purpose: one long caption must not cost the whole week; the code trims to the spec (`clipCandidate`).
-const Candidate = z.object({
+export const Candidate = z.object({
   slot: z.number().int().min(1).meta({ description: "Номер слота из facts.slots" }),
   rubric: z.string().min(2).max(40).meta({ description: "key рубрики" }),
   language: z.enum(["ru", "lv"]),
@@ -222,7 +222,7 @@ export async function generatorBundle(input: GeneratorInput): Promise<IdeaFactsB
 export const forgetGeneratorBundle = (i: Pick<GeneratorInput, "planRunId" | "business" | "from" | "days">) => bundles.delete(bundleKey(i));
 
 /** Brand-specific "weak vs strong" example: a shared example anchored Polar ideas in curtains (audit 30.11). */
-const BRAND_EXAMPLE: Record<Business, string> = {
+export const BRAND_EXAMPLE: Record<Business, string> = {
   homestory: "Пример для этого бренда: «Шторы для спальни» — слабо; «Блэкаут в спальне в Пурвциемсе: восток, рассвет в 8:40 — снимаем разницу» — сильно.",
   polar: "Пример для этого бренда: «Приходите в баню» — слабо; «Снег в Piņķi: что слышно в парной между двумя заходами в холодную воду» — сильно (ощущения и атмосфера, без обещаний здоровья).",
 };

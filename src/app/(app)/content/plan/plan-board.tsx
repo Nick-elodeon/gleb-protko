@@ -12,9 +12,17 @@ import { ConfirmDialog } from "@/components/ui/confirm";
 import { FORMAT_LABEL, IDEA_STATUS_LABEL, addDaysYmd, mondayOf, labelYmd, type Biz } from "@/lib/content/d/pure";
 import type { IdeaView } from "@/lib/content/d/ideas";
 import { t } from "@/i18n";
+import { FilterChips } from "@/components/ui/filter-chips";
+import { IdeaInsight } from "@/components/content/ie/idea-insight";
+import { IdeaScoreMini } from "@/components/content/ie/idea-score-bars";
+import { IdeaBoard } from "@/components/content/ie/idea-board";
+import { PlanAutopilot } from "@/components/content/ie/plan-autopilot";
+import { ideaStarters } from "@/lib/content/ie/starters";
+import { enumLabel, IE_TEXT } from "@/lib/content/ie/labels";
+import type { IdeaNetwork } from "@/lib/content/ie/taxonomy";
 
 type Run = {
-  run: { id: string; status: string; businesses: Biz[]; params: { from: string; days: number; weeks: number; trial: boolean; remainingWeeks: number }; result: { perBusiness?: Record<string, { mode: string; ideaIds: string[]; note?: string }> } | null; error: string | null };
+  run: { id: string; status: string; businesses: Biz[]; params: { from: string; days: number; weeks: number; trial: boolean; remainingWeeks: number; ie?: { networks: string[] } }; result: { perBusiness?: Record<string, { mode: string; ideaIds: string[]; note?: string }> } | null; error: string | null };
   ideas: IdeaView[]; approvalId: string | null; approvalStatus: string | null;
 };
 type Readiness = { ready: boolean; missing: { key: string; label: string; hint: string }[] } | { score?: number; items?: unknown[] } & Record<string, unknown>;
@@ -58,6 +66,8 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
   const [edit, setEdit] = useState<IdeaView | null>(null);
   const [confirmDel, setConfirmDel] = useState<IdeaView | null>(null);
   const [readiness, setReadiness] = useState<Record<string, Readiness>>({});
+  // «По дням» — the week grid as before; «По сетям» — the same week grouped by network (unified plan).
+  const [view, setView] = useState<"days" | "networks">("days");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const monday = addDaysYmd(mondayOf(today), offset * 7);
@@ -143,7 +153,10 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
       {building && (
         <div className="card flex items-center gap-3 p-3 text-sm" role="status">
           <span className="h-2 w-2 animate-pulse rounded-full bg-ink-2" />
-          {t("content.planBoard.sobiraemNedelyuMozhnoUyti", { b: businessesInRun.map((b) => BIZ_NAME[b]).join(", ") })}
+          <span className="min-w-0">
+            {t("content.planBoard.sobiraemNedelyuMozhnoUyti", { b: businessesInRun.map((b) => BIZ_NAME[b]).join(", ") })}
+            {run?.run.params.ie && <span className="block text-micro text-muted">Единый план: идеи, разбор и три оценки, тексты для {run.run.params.ie.networks.map((n) => enumLabel("network", n)).join(", ")}. Обычно до трёх минут.</span>}
+          </span>
         </div>
       )}
       {run?.run.status === "failed" && <div className="card border-bad/40 p-3 text-sm text-bad-text" role="alert">{run.run.error ?? t("content.planBoard.neUdalosSobratPlan")} <button className="btn-quiet" onClick={() => setBuildOpen(true)}>{t("content.planBoard.povtorit")}</button></div>}
@@ -166,6 +179,13 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
         </div>
       )}
 
+      <FilterChips label="Вид недели" value={view} onChange={(v) => setView(v as "days" | "networks")}
+        options={[{ value: "days", label: "По дням" }, { value: "networks", label: "По сетям" }]} />
+
+      {canWrite && <PlanAutopilot ideas={visible.filter((x) => !x.date || (x.date >= monday && x.date <= addDaysYmd(monday, 6)) || x.planRunId === run?.run.id)} busy={busy === "draft"}
+        onMake={async (idea) => { const r = await act<{ postId?: string }>("draft", { action: "draft", id: idea.id }, t("content.planBoard.chernovikSozdan")); if (r?.postId) router.push(`/content/posts/${r.postId}`); }} />}
+
+      {view === "networks" ? <NetworkColumns ideas={visible.filter((x) => x.date && x.date >= monday && x.date <= addDaysYmd(monday, 6))} today={today} onOpen={setEdit} /> : (
       <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7">
         {days.map((d, i) => {
           const items = visible.filter((x) => x.date === d).sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
@@ -178,13 +198,14 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
                 <span className={clsx("num text-sm", d === today && "text-primary")}>{Number(d.slice(8))}</span>
               </div>
               <div className="space-y-1.5">
-                {items.map((it) => <IdeaCard key={it.id} it={it} today={today} onOpen={() => setEdit(it)} draggable={canWrite} />)}
+                {items.map((it) => <IdeaCard key={it.id} it={it} today={today} onOpen={() => setEdit(it)} draggable={canWrite && !it.threads} />)}
                 {!items.length && <p className="px-1 text-xs text-muted/70">—</p>}
               </div>
             </div>
           );
         })}
       </div>
+      )}
 
       <section className="space-y-2">
         <h2 className="h2">{t("content.planBoard.ideiBezDaty")}</h2>
@@ -208,6 +229,8 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
           </>
         ) : <EmptyState bare type="first" title={t("content.planBoard.ideyBezDatyNet")} text={canWrite ? t("content.planBoard.nazhmiteSobratNedelyuIli") : undefined} />}
       </section>
+
+      {(biz === "all" ? businesses : [biz]).map((b) => <IdeaBoard key={b} business={b} />)}
 
       {dropped.length > 0 && (
         <details className="card p-3">
@@ -238,8 +261,11 @@ function IdeaCard({ it, today, onOpen, draggable, wide }: { it: IdeaView; today:
   return (
     <button type="button" onClick={onOpen} draggable={draggable} onDragStart={(e) => e.dataTransfer.setData("text/idea", it.id)}
       className={clsx("w-full rounded-lg border px-2 py-1.5 text-left text-xs hover:border-primary", it.status === "new" ? "border-dashed border-line bg-stone-2/60" : "border-line bg-white", wide && "text-sm")}>
-      <span className="flex flex-wrap items-center gap-x-1.5 text-muted"><span className="num font-bold">{it.time ?? ""}</span><span>{FORMAT_LABEL[it.format]}</span>{it.business && <span className="ml-auto">{BIZ_NAME[it.business]}</span>}</span>
+      <span className="flex flex-wrap items-center gap-x-1.5 text-muted"><span className="num font-bold">{it.time ?? ""}</span><span>{it.threads ? `Threads · ${enumLabel("kind", it.threads.kind)}` : FORMAT_LABEL[it.format]}</span>{it.business && <span className="ml-auto">{BIZ_NAME[it.business]}</span>}</span>
       <span className="mt-0.5 block font-semibold leading-snug text-ink">{it.title}</span>
+      {it.ie && !it.threads && <IdeaScoreMini ie={it.ie} />}
+      {it.ie?.lineage && !it.threads && <span className="mt-1 block text-micro text-warn-text">{it.ie.lineage === "leader-rework" ? IE_TEXT.lineageRework : IE_TEXT.lineageSimilar}</span>}
+      {it.ie?.planLeader && !it.threads && <span className="mt-1 block text-micro font-semibold text-ink">{IE_TEXT.planLeader}</span>}
       <span className="mt-1 flex flex-wrap items-center gap-1">{missed ? <StatusPill tone="waiting">{t("content.planBoard.neVyshel")}</StatusPill> : <StatusPill tone={TONE[it.status] ?? "neutral"}>{IDEA_STATUS_LABEL[it.status]}</StatusPill>}{it.postId && <span className="text-ink-2">{postLabel(it.postStatus, t)}</span>}</span>
     </button>
   );
@@ -251,10 +277,11 @@ function BuildDialog({ businesses, all, aiReady, onClose, onStarted }: { busines
   const [weeks, setWeeks] = useState(2);
   const [trial, setTrial] = useState(true);
   const [goal, setGoal] = useState("");
+  const [networks, setNetworks] = useState<IdeaNetwork[]>(["instagram", "facebook", "threads"]);
   const [busy, setBusy] = useState(false);
   async function go() {
     setBusy(true);
-    try { const r = await api<{ run: Run }>("/api/content/plan", { method: "POST", body: { action: "build", businesses: sel, weeks, trial: trial && weeks > 1, goal: goal || undefined } }); onStarted(r.run); }
+    try { const r = await api<{ run: Run }>("/api/content/plan", { method: "POST", body: { action: "build", businesses: sel, weeks, trial: trial && weeks > 1, goal: goal || undefined, networks } }); onStarted(r.run); }
     catch (e) { toast.error(e); setBusy(false); }
   }
   return (
@@ -269,8 +296,24 @@ function BuildDialog({ businesses, all, aiReady, onClose, onStarted }: { busines
         <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.naSkolkoNedel")}</span>
           <select className="input" value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
         {weeks > 1 && <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={trial} onChange={(e) => setTrial(e.target.checked)} /><span>{t("content.planBoard.snachalaProbnayaNedelyaOstalnye")}</span></label>}
+        <fieldset>
+          <legend className="mb-1 font-semibold">Сети</legend>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Сети плана">
+            {(["instagram", "facebook", "threads"] as const).map((n) => {
+              const on = networks.includes(n), fixed = n === "instagram";
+              return <button key={n} type="button" aria-pressed={on} disabled={fixed} title={fixed ? "Instagram есть в каждом плане" : undefined}
+                onClick={() => setNetworks((x) => on ? x.filter((y) => y !== n) : [...x, n])} className={clsx("chip-btn rounded-full border px-3 py-1 text-small", on ? "border-ink bg-ink text-white" : "border-field-line bg-white")}>{enumLabel("network", n)}</button>;
+            })}
+          </div>
+          <p className="mt-1 text-micro text-muted">К каждой идее — анализ, три оценки и тексты для выбранных сетей. Публикаций нет.</p>
+        </fieldset>
         <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.celNedeliNeobyazatelno")}</span>
-          <input className="input" maxLength={400} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder={t("content.planBoard.naprimerZapolnitBudni")} /></label>
+          <input id="plan-goal" className="input" maxLength={400} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder={t("content.planBoard.naprimerZapolnitBudni")} /></label>
+        {!goal.trim() && (
+          <div role="group" aria-label="Готовые цели" className="flex flex-wrap gap-1.5">
+            {ideaStarters(sel).map((st) => <button key={st.label} type="button" className="chip-btn rounded-full border border-field-line bg-white px-3 py-1 text-small hover:bg-stone" onClick={() => { setGoal(st.goal); requestAnimationFrame(() => document.getElementById("plan-goal")?.focus()); }}>{st.label}</button>)}
+          </div>
+        )}
       </div>
     </Dialog>
   );
@@ -297,10 +340,11 @@ function AddDialog({ businesses, defaultBiz, onClose, onSave }: { businesses: Bi
 function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct }: { it: IdeaView; businesses: Biz[]; canWrite: boolean; busy: string | null; onClose: () => void; onAct: (body: Record<string, unknown>, ok?: string) => Promise<unknown> }) {
   const [title, setTitle] = useState(it.title), [hook, setHook] = useState(it.hook), [date, setDate] = useState(it.date ?? ""), [request, setRequest] = useState("");
   const [biz, setBiz] = useState<Biz | "">(it.business ?? "");
-  const used = it.status === "in_work" || it.status === "done";
+  // A Threads post is edited in the Threads week: here it is read-only.
+  const used = it.status === "in_work" || it.status === "done" || !!it.threads;
   const dirty = title !== it.title || hook !== it.hook || date !== (it.date ?? "") || biz !== (it.business ?? "");
   return (
-    <Dialog open onClose={onClose} title={`${FORMAT_LABEL[it.format]} · ${IDEA_STATUS_LABEL[it.status]}`} size="lg"
+    <Dialog open onClose={onClose} title={`${it.threads ? "Threads" : FORMAT_LABEL[it.format]} · ${IDEA_STATUS_LABEL[it.status]}`} size="lg"
       footer={canWrite ? <>
         <button className="btn-quiet min-h-[44px]" onClick={onClose}>{t("content.planBoard.zakryt")}</button>
         {dirty && <button className="btn-primary min-h-[44px]" disabled={!!busy} onClick={() => onAct({ action: "update", title, hook, date: date || null, ...(biz && biz !== it.business ? { business: biz } : {}) }, t("content.common.sohraneno"))}>{t("content.common.sohranit")}</button>}
@@ -315,7 +359,9 @@ function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct }: { it: Id
           </select></label>}
         <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.den")}</span><input type="date" className="input" value={date} disabled={!canWrite || used} onChange={(e) => setDate(e.target.value)} /></label>
         {it.reason && <p className="text-xs text-muted">{t("content.planBoard.pochemu", { reason: it.reason })}</p>}
-        {canWrite && (
+        {it.ie && !it.threads && <IdeaInsight ie={it.ie} />}
+        {it.threads && <ThreadsBlock th={it.threads} />}
+        {canWrite && !it.threads && (
           <div className="space-y-2 border-t border-line pt-3">
             <div className="flex flex-wrap gap-2">
               {it.postId ? <Link className="btn-ghost px-3" href={`/content/posts/${it.postId}`}>{t("content.planBoard.otkrytChernovik")}</Link> : <button className="btn-primary px-3" disabled={!!busy || !it.business || dirty} title={!it.business ? t("content.planBoard.vyberiteBiznes") : undefined} onClick={() => onAct({ action: "draft" }, t("content.planBoard.chernovikSozdan"))}>{!it.business ? t("content.planBoard.vyberiteBiznes") : t("content.planBoard.vChernovik")}</button>}
@@ -332,5 +378,46 @@ function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct }: { it: Id
         )}
       </div>
     </Dialog>
+  );
+}
+
+/** A Threads post of a unified plan: the ready text and what to attach. It is edited and approved in the Threads week. */
+function ThreadsBlock({ th }: { th: NonNullable<IdeaView["threads"]> }) {
+  return (
+    <div className="space-y-1.5 rounded-lg border border-line bg-stone/40 p-3">
+      <p className="text-micro font-semibold text-muted">Threads · {enumLabel("kind", th.kind)}{th.topicTag ? ` · тема: ${th.topicTag}` : ""}</p>
+      <p className="whitespace-pre-line">{th.text}</p>
+      {th.pollOptions?.length ? <p className="text-micro text-muted">Варианты опроса: {th.pollOptions.join(" · ")}</p> : null}
+      {th.photoBrief && <p className="text-micro text-muted">Какое фото приложить: {th.photoBrief}</p>}
+      {th.replyIdea && <p className="text-micro text-muted">Ответ под постом: {th.replyIdea}</p>}
+      <p className="text-micro text-muted">Правится и одобряется в «Ленте Threads». Публикации отсюда нет.</p>
+    </div>
+  );
+}
+
+const NETWORK_COLS: { key: IdeaNetwork; label: string }[] = [{ key: "instagram", label: "Instagram" }, { key: "facebook", label: "Facebook" }, { key: "threads", label: "Threads" }];
+
+/** «По сетям»: the week of the unified plan in three columns. Old ideas without analysis are Instagram posts. */
+function NetworkColumns({ ideas, today, onOpen }: { ideas: IdeaView[]; today: string; onOpen: (it: IdeaView) => void }) {
+  const on = (it: IdeaView, n: IdeaNetwork) => (it.threads ? n === "threads" : n === "instagram" ? true : !!it.ie?.channels.some((c) => c.network === n));
+  const sorted = [...ideas].sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
+  return (
+    <div className="grid gap-3 md:grid-cols-3">
+      {NETWORK_COLS.map((c) => {
+        const list = sorted.filter((it) => on(it, c.key));
+        return (
+          <section key={c.key} className="card space-y-1.5 p-2.5" aria-label={c.label}>
+            <h3 className="flex items-baseline justify-between px-1 text-small font-bold">{c.label}<span className="num text-micro text-muted">{list.length}</span></h3>
+            {list.map((it) => (
+              <div key={it.id}>
+                <p className="px-1 text-micro text-muted">{it.date ? labelYmd(it.date) : ""}</p>
+                <IdeaCard it={it} today={today} onOpen={() => onOpen(it)} wide />
+              </div>
+            ))}
+            {!list.length && <p className="px-1 text-xs text-muted/70">{c.key === "instagram" ? "На этой неделе идей нет" : "Нет идей для этой сети"}</p>}
+          </section>
+        );
+      })}
+    </div>
   );
 }

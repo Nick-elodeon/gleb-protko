@@ -469,6 +469,17 @@ async function main() {
     const { IDEA_DRAFTS_CRON } = await import("@/lib/content/d/idea-drafts");
     await b.schedule(Q.contentIdeaDrafts, IDEA_DRAFTS_CRON, null, { tz, retryLimit: 0, expireInSeconds: 20 * 60, singletonKey: "content-idea-drafts" });
   }
+  // Idea engine (IE3): hourly, published posts are measured at their windows (Instagram/Facebook counters already synced in media_insights,
+  // no Meta call) and the weekly leaders are decided as of Monday 06:00 Riga. Read-only; idempotent by (remote id, window).
+  await b.work(Q.ideaOutcomes, { localConcurrency: 1 }, async () => {
+    const { runIdeaOutcomes } = await import("@/lib/content/d/idea-outcomes");
+    const r = await runIdeaOutcomes();
+    if (r.measured || r.leaders || r.expired) console.log("[idea-outcomes]", JSON.stringify(r));
+  });
+  {
+    const { IDEA_OUTCOMES_CRON } = await import("@/lib/content/d/idea-outcomes");
+    await b.schedule(Q.ideaOutcomes, IDEA_OUTCOMES_CRON, null, { tz, retryLimit: 0, expireInSeconds: 20 * 60, singletonKey: "idea-outcomes" });
+  }
   // Content autopilot (01.12): evening digest of tomorrow's posts and reminders before a slot — only to the owners' private bot chat.
   await b.work(Q.contentDigest, { localConcurrency: 1 }, async () => {
     const { runEveningDigest } = await import("@/lib/content/d/digest");

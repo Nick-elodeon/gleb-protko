@@ -49,9 +49,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Wave 5: a post with versions is also fingerprinted by its version and composition (SOCIAL-ASSIST-PORT §4.4). Posts without
  * versions keep the wave 2 fingerprint, so approvals that already wait do not turn «Устарел» after the migration.
  */
-export function postFingerprint(p: { caption: string; hashtags: string[]; outputAssetIds: string[]; coverAssetId: string | null; format: string; language: string; currentVersion: number; composition: unknown }): string {
+export function postFingerprint(p: { caption: string; hashtags: string[]; outputAssetIds: string[]; coverAssetId: string | null; format: string; language: string; currentVersion: number; composition: unknown; videoOptions?: { metaAudio?: unknown } | null }): string {
   const base = [p.caption, p.hashtags, p.outputAssetIds, p.coverAssetId, p.format, p.language];
-  return hash(p.currentVersion > 0 ? [...base, p.currentVersion, p.composition] : base);
+  // A Meta sound of a Reel is part of what was approved (only when set: posts without it keep their fingerprint).
+  const audio = p.videoOptions?.metaAudio ? [["metaAudio", p.videoOptions.metaAudio]] : [];
+  return hash(p.currentVersion > 0 ? [...base, p.currentVersion, p.composition, ...audio] : [...base, ...audio]);
 }
 async function postVersion(id: string) {
   if (!UUID.test(id)) return null;

@@ -34,7 +34,7 @@ import { wordsFromText } from "./transcript";
 import { groupWords } from "@/lib/montage/grouping";
 import { label, storeSheets, dropSheets, type StoredSheets } from "./frames";
 import { brandFor, CLAUDE_MONTAGE_AGENT } from "./claude-montage";
-import { createProject, projectDefaults } from "./service";
+import { createProject, projectDefaults, startMusic } from "./service";
 import { VIDEO_LIMITS } from "./limits";
 
 export const FROM_MATERIALS = {
@@ -405,7 +405,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     const project = await createProject(s, {
       business: input.business, title, language: input.language,
       source: { name: `${title}.mp4`, bytes: buf.length, durationSec: duration },
-      doc: { speechLanguage: input.language, duration, cuts: [], words: words.filter((w) => w.end <= duration), cards: groupWords(words.filter((w) => w.end <= duration), defaults.style.group), overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame },
+      doc: { speechLanguage: input.language, duration, cuts: [], words: words.filter((w) => w.end <= duration), cards: groupWords(words.filter((w) => w.end <= duration), defaults.style.group), overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...startMusic(defaults) },
     });
     return {
       projectId: project.id, assetId: asset.id, url: `/content/video/${project.id}?source=${asset.id}`, title, summary: (picks.summary ?? "").slice(0, 600),

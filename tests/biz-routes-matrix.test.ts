@@ -212,6 +212,9 @@ const CASES: Record<string, Case> = {
   "video/projects/[id]/transcribe POST": none("видео-проект: сервис сверяет предприятие проекта"),
   "video/projects/[id]/versions/[n] POST": none("видео-проект: сервис сверяет предприятие проекта"),
   "video/projects/[id]/versions POST": none("видео-проект: сервис сверяет предприятие проекта"),
+  "video/music POST": hs({ form: () => ({ business: "polar", file: file("a.mp3") }) }),
+  "video/music/[id] PATCH": hs({ p: id("pMusicP"), b: () => ({ name: "y" }), hides: "трек чужого предприятия не показываем" }),
+  "video/music/[id] DELETE": hs({ p: id("pMusicD"), hides: "трек чужого предприятия не показываем" }),
   "video/projects POST": hs({ b: () => ({ business: "polar", title: "x", doc: {} }) }),
   "video/remix POST": hs({ b: () => ({ business: "polar", materialId: "00000000-0000-4000-8000-000000000001" }) }),
   "video/from-materials POST": hs({ b: () => ({ business: "polar", materialIds: ["00000000-0000-4000-8000-000000000001"], language: "lv", request: "обзор объекта", aiConsent: true }) }),
@@ -388,6 +391,8 @@ beforeAll(async () => {
   f.pTpl = await ins("replyTemplates", { business: "polar", title: "x", text: "y" });
   f.pApproval = await ins("approvals", { kind: "task.generic", title: "Решение Polar", business: "polar", status: "pending" });
   f.pResearch = await ins("productResearch", { business: "polar", url: "https://example.com/p" });
+  f.pMusicP = await ins("musicTracks", { business: "polar", assetId: "00000000-0000-4000-8000-0000000000aa", name: "Трек P" });
+  f.pMusicD = await ins("musicTracks", { business: "polar", assetId: "00000000-0000-4000-8000-0000000000ab", name: "Трек D" });
   f.pPost = await ins("posts", { business: "polar", format: "carousel", brief: "x" });
   f.hPrice = await ins("priceItems", { business: "homestory", group: "g", name: "x", unit: "шт", price: "1" });
   f.hLink = await ins("clientLinks", { tokenHash: "h-9001", purpose: "order", refType: "order", refId: f.hOrder.id });

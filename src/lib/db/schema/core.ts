@@ -151,6 +151,11 @@ export type VideoOptions = {
   musicAssetId?: string | null;
   coverTitle?: string;
   /**
+   * Звук из библиотеки Instagram для Reels (Instagram Audio API, `audio_configuration` при публикации). Меняется отдельно от
+   * видео и ничего не перерисовывает; схема и проверки — `content/publish/meta-audio.ts`.
+   */
+  metaAudio?: { id: string; title: string; artist?: string; type?: "music" | "original_sound"; audioVolume?: number; videoVolume?: number; fallbackWithoutAudio?: boolean };
+  /**
    * Монтаж ИИ из видео в боте (`video-editor/auto.ts`): какие куски исходника оставить и куда смотреть при кадрировании 9:16.
    * Считается ПО ИСХОДНИКУ поста; когда у поста появляется готовый экспорт из редактора, поле снимается (`pushExportToPost`).
    */

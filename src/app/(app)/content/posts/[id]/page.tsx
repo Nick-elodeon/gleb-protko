@@ -84,7 +84,7 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
       ) : (
       <PostEditor
         post={{
-          id: post.id, format: post.format, status: post.status, updatedAt: post.updatedAt.toISOString(), language: post.language, caption: post.caption, hashtags: post.hashtags,
+          id: post.id, business: post.business, format: post.format, status: post.status, updatedAt: post.updatedAt.toISOString(), language: post.language, caption: post.caption, hashtags: post.hashtags,
           frames: post.frames, brief: post.brief, pillar: post.pillar, videoOptions: post.videoOptions,
         }}
         outputs={outputs.map((a) => ({ id: a.id, kind: a.kind as MediaKind, key: a.storageKey }))}

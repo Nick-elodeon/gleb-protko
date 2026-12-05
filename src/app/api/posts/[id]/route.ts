@@ -13,6 +13,7 @@ import { enqueue, Q } from "@/lib/queue";
 import { approvePost, rejectPost, unschedulePost, getPost, logEvent, sendPreview, isLocked } from "@/lib/posts";
 import { env } from "@/lib/env";
 import { assertBiz } from "@/lib/auth/biz-guard";
+import { MetaAudioSchema } from "@/lib/content/publish/meta-audio";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -25,6 +26,8 @@ const Patch = z.object({
   scheduledAt: z.string().datetime({ offset: true }).nullable().optional(),
   /** M1-9: whose music is in the video. `library` (Instagram library) cannot go into an ad. */
   music: z.enum(["own", "licensed", "none", "library"]).nullable().optional(),
+  /** Instagram sound for a Reel (Audio API, `content/publish/meta-audio.ts`); null removes it. Does not re-render the video. */
+  metaAudio: MetaAudioSchema.nullable().optional(),
   videoOptions: z.object({
     removeSilence: z.boolean(), maxDurationSec: z.number().int().min(5).max(900), captions: z.boolean(), endCard: z.boolean(), coverTitle: z.string().max(60).optional(),
     musicAssetId: z.string().uuid().nullish(),
@@ -44,13 +47,20 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const post = await getPost(id);
   assertBiz(s, post.business);
   const needsRender = Boolean(body.frames || body.videoOptions);
+  if (body.metaAudio && post.format !== "reel") throw new HttpError(400, "Музыку Instagram можно добавить только к Reels: к фото и каруселям её добавляют в самом приложении.");
   if (["publishing", "published"].includes(post.status)) throw new HttpError(409, "Пост уже публикуется или опубликован");
   if (needsRender && isLocked(post.status)) throw new HttpError(409, "Пост уже в расписании. Нажмите «Снять с расписания», тогда можно менять картинки");
   if (body.scheduledAt !== undefined && ["approved", "scheduled"].includes(post.status)) throw new HttpError(409, "Пост уже в расписании. Снимите его с расписания и выберите новое время");
   if (body.scheduledAt && new Date(body.scheduledAt).getTime() < Date.now() - 120_000) throw new HttpError(400, "Это время уже прошло. Выберите время позже");
   // The form sends the options it knows: what it does not send (the AI cut, the music) stays as it was.
-  const videoOptions = body.videoOptions ? { ...(post.videoOptions ?? {}), ...body.videoOptions } as NonNullable<typeof post.videoOptions> : undefined;
-  const { scheduledAt: when, ...rest } = body;
+  let videoOptions = body.videoOptions ? { ...(post.videoOptions ?? {}), ...body.videoOptions } as NonNullable<typeof post.videoOptions> : undefined;
+  if (body.metaAudio !== undefined && post.format === "reel") {
+    const { metaAudio: _old, ...others } = (videoOptions ?? post.videoOptions ?? { removeSilence: true, maxDurationSec: 90, captions: false, endCard: false }) as NonNullable<typeof post.videoOptions>;
+    void _old;
+    videoOptions = (body.metaAudio ? { ...others, metaAudio: body.metaAudio } : others) as NonNullable<typeof post.videoOptions>;
+  }
+  const { scheduledAt: when, metaAudio: _audio, ...rest } = body;
+  void _audio;
   const [after] = await db().update(schema.posts).set({
     ...rest,
     ...(when !== undefined ? { scheduledAt: when ? new Date(when) : null } : {}),

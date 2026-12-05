@@ -28,6 +28,9 @@ export type Ed = {
   audioState: "idle" | "working" | "none";
   music: DecodedAudio | null;
   setMusic: (m: DecodedAudio | null) => void;
+  /** A library track is being fetched / could not be fetched (text for the person). */
+  musicLoading: boolean;
+  musicError: string;
   say: (text: string, tone?: "ok" | "bad" | "info") => void;
   save: (opts?: { note?: string; source?: string; aiRunId?: string; doc?: MontageDoc }) => Promise<number | null>;
   savedVersion: number;

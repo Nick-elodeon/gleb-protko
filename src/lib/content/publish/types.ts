@@ -29,6 +29,8 @@ export type PublishSpec = {
   hashtags: string[];
   media: MediaItem[];
   cover: MediaItem | null;
+  /** Instagram Reels only: the Meta sound chosen for the post (`videoOptions.metaAudio`). Other formats and networks never get it. */
+  metaAudio?: import("./meta-audio").MetaAudio | null;
 };
 
 /** What an adapter needs to talk to a network. The token is used in memory only. */

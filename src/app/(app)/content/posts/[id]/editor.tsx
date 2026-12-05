@@ -12,13 +12,14 @@ import { ConfirmDialog } from "@/components/ui/confirm";
 import { fmtWhen, tooSoon } from "@/components/content/post-when";
 import { useToast } from "@/components/ui/toast";
 import { api, errorMessage } from "@/lib/api-client";
+import { MetaAudioPicker, type PickedAudio } from "@/components/content/meta-audio-picker";
 import { t as tl } from "@/i18n";
 
 type Field = { key: string; label: string; max: number; required?: boolean; multiline?: boolean };
 type Tpl = { id: string; title: string; photo: "required" | "optional" | "none"; fields: Field[] };
 type Frame = { template: string; assetId?: string | null; fields: Record<string, string> };
 type Media = { id: string; kind: "image" | "video" | "audio"; key: string };
-type VO = { removeSilence: boolean; maxDurationSec: number; captions: boolean; endCard: boolean; coverTitle?: string } | null;
+type VO = { removeSilence: boolean; maxDurationSec: number; captions: boolean; endCard: boolean; coverTitle?: string; metaAudio?: PickedAudio } | null;
 
 const EVENT_TEXT: Record<string, string> = {
   get created() { return tl("content.editor.sozdan"); }, get generated() { return tl("content.editor.iiNapisal"); }, get regenerated() { return tl("content.editor.iiPeredelal"); }, get rendered() { return tl("content.editor.otrenderen"); }, get preview_sent() { return tl("content.editor.prevyuVTelegram"); },
@@ -27,7 +28,7 @@ const EVENT_TEXT: Record<string, string> = {
 };
 
 export function PostEditor(props: {
-  post: { id: string; format: "story" | "post" | "carousel" | "reel"; status: string; updatedAt: string; language: string; caption: string; hashtags: string[]; frames: Frame[]; brief: string; pillar: string | null; videoOptions: VO };
+  post: { id: string; business: "polar" | "homestory"; format: "story" | "post" | "carousel" | "reel"; status: string; updatedAt: string; language: string; caption: string; hashtags: string[]; frames: Frame[]; brief: string; pillar: string | null; videoOptions: VO };
   outputs: Media[]; cover: string | null; sources: Media[]; templates: Tpl[];
   events: { id: string; type: string; message: string; actor: string; at: string }[];
   insights: { views: number; reach: number; saves: number; shares: number; likes: number; comments: number }[];
@@ -216,6 +217,11 @@ export function PostEditor(props: {
             </div>
             <p className="text-xs text-muted sm:col-span-2">Каждая правка монтажа — отдельная версия, к любой можно вернуться.</p>
           </div>
+        )}
+
+        {post.format === "reel" && (
+          <MetaAudioPicker business={post.business} value={vo?.metaAudio ?? null} disabled={["publishing", "published"].includes(post.status)} busy={busy === "audio"}
+            onChange={(v) => call("audio", "PATCH", { metaAudio: v }, v ? "Музыка выбрана. Пост нужно согласовать заново." : "Музыка убрана.")} />
         )}
 
         <div className="space-y-3">

@@ -4,7 +4,8 @@
  * document (words, cuts, captions, plaques, style) is stored, as numbered versions. The exported MP4 is an `assets` row.
  * Migration: drizzle/0012_video.sql. Owner of this file: package V.
  */
-import { pgTable, uuid, text, integer, jsonb, real, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { pgTable, uuid, text, integer, jsonb, real, boolean, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { ts } from "./_helpers";
 import { businessEnum } from "./core";
 
@@ -51,4 +52,31 @@ export const videoVersions = pgTable("video_versions", {
 }, (t) => [uniqueIndex("video_versions_project_version_idx").on(t.projectId, t.version)]);
 export type VideoVersion = typeof videoVersions.$inferSelect;
 
-export const VIDEO_TABLES = ["video_projects", "video_versions"] as const;
+/**
+ * Music library of a business (migration 0036): tracks for the video editor, kept on the server so that any device can
+ * preview and export with them. The file is a private `att/…` asset (class C2); at most one non-deleted default per business.
+ */
+export const musicTracks = pgTable("music_tracks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  business: businessEnum("business").notNull(),
+  /** Private asset with the audio file (served only by `/api/video/music/[id]/file`). */
+  assetId: uuid("asset_id").notNull(),
+  name: text("name").notNull(),
+  /** Free tags: mood, genre («спокойная», «энергичная»…). */
+  tags: jsonb("tags").$type<string[]>().notNull().default([]),
+  durationSec: real("duration_sec"),
+  bytes: integer("bytes").notNull().default(0),
+  mime: text("mime").notNull().default("audio/mpeg"),
+  /** The default track of new projects of this business. */
+  isDefault: boolean("is_default").notNull().default(false),
+  uploadedBy: uuid("uploaded_by"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+  deletedAt: ts("deleted_at"),
+}, (t) => [
+  index("music_tracks_biz_idx").on(t.business, t.deletedAt),
+  uniqueIndex("music_tracks_default_idx").on(t.business).where(sql`${t.isDefault} and ${t.deletedAt} is null`),
+]);
+export type MusicTrack = typeof musicTracks.$inferSelect;
+
+export const VIDEO_TABLES = ["video_projects", "video_versions", "music_tracks"] as const;

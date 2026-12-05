@@ -10,8 +10,13 @@ import { Icon } from "@/components/ui";
 
 type Biz = { id: "polar" | "homestory"; name: string };
 /** Per business: the brand style pack's montage style, output frame and music settings (`projectDefaults`). */
-type Defaults = { style: unknown; frame: { format: string; fit: string; pan: number }; music: Record<string, unknown> };
+type Defaults = { style: unknown; frame: { format: string; fit: string; pan: number }; music: Record<string, unknown>; defaultTrack?: { id: string; name: string } | null };
 type Props = { businesses: Biz[]; defaults: Record<string, Defaults>; languages?: Record<string, "lv" | "ru" | "en">; limits: { files: number; mb: number; seconds: number } };
+
+/** The default track of the business (library) goes into a new project's music settings; nothing when none is set. */
+function startMusicDoc(d?: Defaults) {
+  return d?.defaultTrack ? { music: { name: d.defaultTrack.name.slice(0, 200), trackId: d.defaultTrack.id, ...d.music } } : {};
+}
 
 /** New project: pick up to 3 files (≤ 100 MB each, ≤ 60 s in total); every file becomes its own project. Nothing is uploaded. */
 export function VideoStart({ businesses, defaults, languages, limits }: Props) {
@@ -41,7 +46,7 @@ export function VideoStart({ businesses, defaults, languages, limits }: Props) {
       let firstId = "";
       for (let i = 0; i < files.length; i++) {
         const f = files[i], m = metas[i];
-        const doc = { speechLanguage: lang, duration: m.duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: defaults[business]?.style, frame: defaults[business]?.frame ?? { format: "source", fit: "cover", pan: 0.5 } };
+        const doc = { speechLanguage: lang, duration: m.duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: defaults[business]?.style, frame: defaults[business]?.frame ?? { format: "source", fit: "cover", pan: 0.5 }, ...startMusicDoc(defaults[business]) };
         const r = await api<{ id: string }>("/api/video/projects", { method: "POST", body: { business, title: f.name.replace(/\.[^.]+$/, ""), source: { name: f.name, bytes: f.size, durationSec: m.duration }, language: lang, doc } });
         await putFile(sourceKey(r.id), f);
         firstId ||= r.id;

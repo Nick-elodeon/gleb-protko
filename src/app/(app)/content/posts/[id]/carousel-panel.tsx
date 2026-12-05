@@ -174,6 +174,7 @@ export function CarouselPanel({ postId, files, aiReady, editor = false, canAppro
               {!locked && <button className="btn-danger" disabled={busy} onClick={() => setDelOpen(true)}>{t("content.common.udalit")}</button>}
             </div>
             {p.status === "scheduled" && <p className="text-xs text-muted">{t("content.editor.chtobyUdalitSnachalaSnimite")}</p>}
+            <p className="text-xs text-muted" data-testid="carousel-music-hint">Музыку к карусели Instagram позволяет добавить только в приложении.</p>
           </div>
           <ConfirmDialog open={redoOpen} onClose={() => setRedoOpen(false)} title={t("content.carouselPanel.sdelatKaruselZanovo")} description={t("content.carouselPanel.slaydyPerezapishutsyaStaryeV")} confirmLabel={t("content.carouselPanel.sdelatZanovo")} busy={busy}
             onConfirm={async () => { await act({ action: "regenerate", manual: !aiReady || undefined }, t("content.carouselPanel.menyayuPodozhdite")); setRedoOpen(false); }} />

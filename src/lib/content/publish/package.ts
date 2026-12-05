@@ -69,6 +69,8 @@ export async function describePackage(postId: string, networks: readonly Network
   if (nets.includes("instagram") && assets.some((a) => a.kind === "image" && !/jpe?g/i.test(a.mime))) warnings.push("Instagram лучше принимает JPEG: PNG может загрузиться хуже.");
   if (nets.includes("threads") && fmt === "story") warnings.push("В Threads нет сторис.");
   if (nets.includes("threads") && post.caption.trim().length > LIMITS.threadsText) warnings.push("Текст длиннее 500 знаков: для Threads он обрезан.");
+  const ma = post.format === "reel" ? post.videoOptions?.metaAudio : null;
+  if (ma && nets.includes("instagram")) warnings.push(`К Reels выбран трек Instagram «${ma.title}${ma.artist ? ` — ${ma.artist}` : ""}»: при ручной публикации добавьте его в приложении (Аудио → поиск).`);
   return { postId, networks: nets, format: fmt, files, texts, warnings, zipName: `post-${postId.slice(0, 8)}-${nets.length === 3 ? "all" : nets.join("-")}.zip`, mediaBytes };
 }
 

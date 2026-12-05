@@ -21,6 +21,7 @@ import { buildManualPack, type ManualPack } from "./manual-pack";
 import { brandMontageStyle, frameFromPack } from "./brand-style";
 import { stylePackOf, aiNotesOf } from "@/lib/content/carousel/brand";
 import { VIDEO_VERSION_SOURCES } from "@/lib/db/schema/video";
+import { defaultTrackOf, trackBelongs } from "./music-library";
 
 /** Key-order-independent JSON (jsonb does not keep the key order). */
 function canon(v: unknown): string {
@@ -30,6 +31,15 @@ function canon(v: unknown): string {
 }
 
 const NOT_FOUND = () => new HttpError(404, "Проект не найден");
+
+/** A music reference (`music.trackId`) must point to a live track of THIS business; anything else is dropped (the name stays as a hint). */
+async function withCheckedMusic(doc: MontageDoc, business: Business): Promise<MontageDoc> {
+  const id = doc.music?.trackId;
+  if (!id || (await trackBelongs(id, business))) return doc;
+  const { trackId: _drop, ...music } = doc.music!;
+  void _drop;
+  return { ...doc, music };
+}
 
 /** 404 while the flag `content.video` is off (the demo has it on). */
 export async function assertVideoEnabled(): Promise<void> {
@@ -67,6 +77,7 @@ export async function createProject(s: Session, input: CreateInput): Promise<Vid
   assertCan(s, "content.write", { business: input.business }, "Недостаточно прав для монтажа видео.");
   const parsed = parseDoc(input.doc);
   if (!parsed.ok) throw new HttpError(400, parsed.error);
+  parsed.doc = await withCheckedMusic(parsed.doc, input.business);
   if (input.source) {
     if (input.source.bytes > VIDEO_LIMITS.maxBytes) throw new HttpError(413, "Файл больше 100 МБ.");
     if (input.source.durationSec > VIDEO_LIMITS.maxTotalSeconds + 0.05) throw new HttpError(413, `Ролик длиннее ${VIDEO_LIMITS.maxTotalSeconds} с.`);
@@ -91,9 +102,10 @@ export type SaveInput = { doc: unknown; baseVersion: number; source?: VideoVersi
  * that saved in between gets 409 instead of silently overwriting. An unchanged document does not create a version.
  */
 export async function saveVersion(s: Session, projectId: string, input: SaveInput): Promise<{ version: number; changed: boolean }> {
-  await writable(s, projectId);
+  const project = await writable(s, projectId);
   const parsed = parseDoc(input.doc);
   if (!parsed.ok) throw new HttpError(400, parsed.error);
+  parsed.doc = await withCheckedMusic(parsed.doc, project.business);
   if (parsed.doc.duration > VIDEO_LIMITS.maxTotalSeconds + 0.05) throw new HttpError(413, `Ролик длиннее ${VIDEO_LIMITS.maxTotalSeconds} с.`);
   const source = VIDEO_VERSION_SOURCES.includes(input.source as never) ? (input.source as VideoVersionSource) : "edit";
   return db().transaction(async (tx) => {
@@ -292,11 +304,19 @@ export async function styleForProject(business: Business) {
 /** Defaults of a new project of this business: montage style, output frame (Reels 9:16) and music settings of the pack. */
 export async function projectDefaults(business: Business) {
   const { brand: b, pack } = await stylePackFor(business);
+  const track = await defaultTrackOf(business);
   return {
     style: brandMontageStyle({ name: b.name, colors: b.colors, typography: b.typography }, business, pack),
     frame: frameFromPack(pack),
     music: { volume: pack.video.music.volume, fadeIn: 1, fadeOut: 1.5, duck: pack.video.music.duck, duckLevel: pack.video.music.duckLevel },
+    /** The business's default track: a new project starts with it (`startMusic`); null = the music block stays empty. */
+    defaultTrack: track,
   };
+}
+
+/** The `music` part of a NEW project's document: the default track of the business with the pack's settings, or nothing. */
+export function startMusic(d: Awaited<ReturnType<typeof projectDefaults>>): { music: MontageDoc["music"] } | Record<string, never> {
+  return d.defaultTrack ? { music: { name: d.defaultTrack.name.slice(0, 200), trackId: d.defaultTrack.id, ...d.music } } : {};
 }
 
 // ------------------------------------------------------------------ every Reels has its montage project
@@ -320,7 +340,7 @@ export async function ensureProjectForPost(postId: string, userId: string | null
   if (duration <= 0) throw new HttpError(400, "Не удалось узнать длину видео.");
   const defaults = await projectDefaults(post.business);
   const lang = (["lv", "ru", "en"] as const).find((l) => l === post.language) ?? "ru";
-  const doc = { speechLanguage: lang, duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame };
+  const doc = { speechLanguage: lang, duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...startMusic(defaults) };
   const parsed = parseDoc(doc);
   if (!parsed.ok) throw new HttpError(400, parsed.error);
   const title = (post.brief.split("\n")[0] ?? "").replace(/^Тема:\s*/u, "").slice(0, 120) || asset.originalName?.replace(/\.[^.]+$/, "") || "Ролик";

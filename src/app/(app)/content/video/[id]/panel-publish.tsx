@@ -9,10 +9,11 @@ import type { ManualPack } from "@/lib/video-editor/manual-pack";
 import { VIDEO_LIMITS, exportMatchesPreview } from "@/lib/video-editor/limits";
 import type { Ed } from "./ed";
 import { STATUS_TEXT } from "@/components/ui";
+import { MetaAudioPicker, type PickedAudio } from "@/components/content/meta-audio-picker";
 import { t } from "@/i18n";
 
 type ExportFile = { url: string; blob: Blob; version: number; width: number; height: number; seconds: number; expected: number; codec: string; warn: string };
-type LinkInfo = { postId: string | null; posts: Array<{ id: string; brief: string; status: string; caption: string }> };
+type LinkInfo = { postId: string | null; posts: Array<{ id: string; brief: string; status: string; caption: string }>; metaAudio?: PickedAudio | null; postStatus?: string | null };
 
 export function PublishPanel({ ed }: { ed: Ed }) {
   const [progress, setProgress] = useState<ExportProgress | null>(null);
@@ -27,6 +28,7 @@ export function PublishPanel({ ed }: { ed: Ed }) {
   const [postPick, setPostPick] = useState("");
   const [linking, setLinking] = useState(false);
   const [linkErr, setLinkErr] = useState("");
+  const [audioBusy, setAudioBusy] = useState(false);
 
   const loadLink = useCallback(async () => {
     try { setLink(await api<LinkInfo>(`/api/video/projects/${ed.projectId}/link`)); } catch (e) { setErr(errorMessage(e)); }
@@ -71,6 +73,17 @@ export function PublishPanel({ ed }: { ed: Ed }) {
       ed.say(r.postId ? t("content.videoPublish.videoVPoste") : "Видео сохранено в проекте. Привяжите его к посту Reels ниже.", "ok");
       await loadLink();
     } catch (e) { setErr(errorMessage(e)); } finally { setUploading(false); }
+  }
+
+  /** The Meta sound goes into the linked Reel post (it is published with it); a change sends the post to the decision again. */
+  async function setAudio(v: PickedAudio | null) {
+    if (!link?.postId || audioBusy) return;
+    setAudioBusy(true); setLinkErr("");
+    try {
+      await api(`/api/posts/${link.postId}`, { method: "PATCH", body: { metaAudio: v } });
+      setLink((l) => (l ? { ...l, metaAudio: v } : l));
+      ed.say(v ? "Музыка Instagram выбрана. Пост нужно согласовать заново." : "Музыка Instagram убрана.", "ok");
+    } catch (e) { setLinkErr(errorMessage(e)); } finally { setAudioBusy(false); }
   }
 
   /** Link to a post (or create one). Linking an already linked post puts the saved video into it again: this is «Отправить в пост» for the saved export. */
@@ -142,6 +155,15 @@ export function PublishPanel({ ed }: { ed: Ed }) {
           </div>
         )}
       </section>
+
+      {link?.postId ? (
+        <MetaAudioPicker business={ed.project.business} value={link.metaAudio ?? null} onChange={setAudio} busy={audioBusy} disabled={!ed.canWrite || ["publishing", "published"].includes(link.postStatus ?? "")} />
+      ) : (
+        <section className="card p-3" data-testid="meta-audio-nopost">
+          <h3 className="h2">Музыка Instagram</h3>
+          <p className="mt-1 text-sm text-muted">Трек Instagram выбирают для поста Reels: сначала привяжите ролик к посту.</p>
+        </section>
+      )}
 
       <section className="card p-3" data-testid="manual-pack">
         <h3 className="h2">Если выкладываете сами</h3>

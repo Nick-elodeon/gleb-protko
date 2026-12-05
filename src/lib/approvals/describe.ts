@@ -61,6 +61,9 @@ export async function describePost(postId: string): Promise<Described | null> {
     const issues = await checkPost(p, t.network, t.format).catch(() => []);
     checks.push({ label: issues.length ? `${targetLabel(t)}: ${issues[0].message}` : `Файлы проходят правила: ${targetLabel(t)}`, ok: issues.length === 0 });
   }
+  // The Meta sound chosen for a Reel is part of what the person approves.
+  const ma = p.format === "reel" ? p.videoOptions?.metaAudio : undefined;
+  const audioRows: string[][] = ma ? [["Музыка Instagram", `${ma.title}${ma.artist ? ` — ${ma.artist}` : ""}${ma.fallbackWithoutAudio ? " (без музыки, если Meta не примет)" : ""}`]] : [];
   const bad = checks.some((c) => !c.ok);
   const manual = targets.length > 0 && targets.every((t) => t.manual);
   const name = postName(p);
@@ -79,7 +82,7 @@ export async function describePost(postId: string): Promise<Described | null> {
       preview: {
         text: caption, name: vname, manual, origin: "video", videoName: vname, how: v?.how ?? "rules", ig, igLabel: x.ig,
         ...(v?.projectId ? { videoHref: videoEditorHref(v.projectId, v.assetId) } : {}),
-        rows: [["Формат", p.format], ["Язык", p.language.toUpperCase()], ...(where.length ? [["Куда", where.join(", ")]] : [])], imageKey,
+        rows: [["Формат", p.format], ["Язык", p.language.toUpperCase()], ...(where.length ? [["Куда", where.join(", ")]] : []), ...audioRows], imageKey,
       },
       checks, risk: bad ? "medium" : "low", amountCents: null, business: p.business, reversible: false, entityVersion: postFingerprint(p),
     };
@@ -87,7 +90,7 @@ export async function describePost(postId: string): Promise<Described | null> {
   return {
     title: manual ? `Опубликуйте сами: «${name}» (пакет готов)` : `Опубликовать «${name}» в Instagram`,
     summary: `Пост (${p.format}, ${LANG[p.language as keyof typeof LANG] ?? p.language}) уйдёт: ${where.join("; ") || "в Instagram"}. Время: слот сетки или «сейчас». Facebook и Threads можно добавить в списке каналов.`,
-    preview: { text: caption, name, manual, origin: p.origin ?? null, slides: (p.composition as { slides?: unknown[] } | null)?.slides?.length ?? p.outputAssetIds.length, rows: [["Формат", p.format], ["Язык", p.language.toUpperCase()], ...(where.length ? [["Куда", where.join(", ")]] : []), ...(p.hashtags.length ? [["Хештеги", p.hashtags.join(" ")]] : [])], imageKey },
+    preview: { text: caption, name, manual, origin: p.origin ?? null, slides: (p.composition as { slides?: unknown[] } | null)?.slides?.length ?? p.outputAssetIds.length, rows: [["Формат", p.format], ["Язык", p.language.toUpperCase()], ...(where.length ? [["Куда", where.join(", ")]] : []), ...audioRows, ...(p.hashtags.length ? [["Хештеги", p.hashtags.join(" ")]] : [])], imageKey },
     // A post that went out cannot be recalled by the panel: it is deleted by hand in Instagram (03-spec §4.3). Before it goes out «Отменить» works (ExecState `scheduled`).
     checks, risk: bad ? "medium" : "low", amountCents: null, business: p.business, reversible: false,
     entityVersion: postFingerprint(p),

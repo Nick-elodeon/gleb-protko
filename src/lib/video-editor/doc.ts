@@ -1,7 +1,7 @@
 /**
  * The stored montage document (what `video_versions.doc` holds): `MontageProject` of the engine plus music settings.
  * Everything here arrives from the browser, so it is validated and bounded before it is stored or used.
- * The footage and the music track themselves are never part of it (they stay in the browser).
+ * The footage and the music file are never part of it: the footage stays in the browser, the music is a local file or a reference (`music.trackId`) to the business's library.
  */
 import { groupWords } from "@/lib/montage/grouping";
 import { z } from "zod";
@@ -80,8 +80,10 @@ export const ClaudePlanSchema = z.object({
 });
 
 export const MusicSettings = z.object({
-  /** File name only (a hint for «подключите трек снова»); the track stays in the browser. */
-  name: text(200), volume: num.min(0).max(1), fadeIn: num.min(0).max(10), fadeOut: num.min(0).max(10),
+  /** Track name (a hint for «подключите трек снова» when the file is local only). */
+  name: text(200),
+  /** A track of the business's music library (`music_tracks.id`): any device fetches it from the server. Without it the track is a local file of this browser. */
+  trackId: z.string().uuid().optional(), volume: num.min(0).max(1), fadeIn: num.min(0).max(10), fadeOut: num.min(0).max(10),
   /** Lower the music under speech. */
   duck: z.boolean(), duckLevel: num.min(0).max(1),
 });

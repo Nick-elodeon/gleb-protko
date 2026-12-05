@@ -49,7 +49,7 @@ let fetchImpl: FetchLike = (...a) => fetch(...a);
 export function setFetch(f: FetchLike) { fetchImpl = f; }
 
 export async function graph<T = Record<string, unknown>>(
-  conn: IgConn, method: "GET" | "POST", path: string, params: Record<string, string | number | boolean | undefined> = {},
+  conn: IgConn, method: "GET" | "POST", path: string, params: Record<string, string | number | boolean | undefined> = {}, opts: { timeoutMs?: number } = {},
 ): Promise<T> {
   const url = new URL(`${base(conn.mode)}/${path.replace(/^\//, "")}`);
   const body = new URLSearchParams();
@@ -57,7 +57,7 @@ export async function graph<T = Record<string, unknown>>(
     if (v === undefined) continue;
     if (method === "GET") url.searchParams.set(k, String(v)); else body.set(k, String(v));
   }
-  const signal = AbortSignal.timeout(60_000);
+  const signal = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
   const res = await fetchImpl(url, method === "POST" ? { method, body, signal } : { method, signal });
   const data = (await res.json().catch(() => ({}))) as { error?: { message: string; code?: number; error_subcode?: number; is_transient?: boolean } } & T;
   if (!res.ok || data.error) {
@@ -69,7 +69,9 @@ export async function graph<T = Record<string, unknown>>(
 
 export type MediaSpec =
   | { kind: "image"; url: string; story?: boolean; carouselItem?: boolean }
-  | { kind: "video"; url: string; story?: boolean; carouselItem?: boolean; reel?: boolean; coverUrl?: string; shareToFeed?: boolean };
+  | { kind: "video"; url: string; story?: boolean; carouselItem?: boolean; reel?: boolean; coverUrl?: string; shareToFeed?: boolean;
+      /** Instagram Audio API: `audio_configuration` of a Reel, a ready JSON string (`content/publish/meta-audio.ts`). */
+      audioConfiguration?: string };
 
 /** Meta container error codes / subcodes → plain Russian (what to do, not a code dump). */
 const CONTAINER_ERRORS: Record<number, string> = {
@@ -106,6 +108,7 @@ export async function createContainer(conn: IgConn, spec: MediaSpec, caption?: s
     if (!spec.story && !spec.carouselItem) {
       if (spec.coverUrl) p.cover_url = spec.coverUrl;
       p.share_to_feed = spec.shareToFeed ?? true;
+      if (spec.reel && spec.audioConfiguration) p.audio_configuration = spec.audioConfiguration;
     }
   }
   if (spec.carouselItem) p.is_carousel_item = true;

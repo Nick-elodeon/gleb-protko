@@ -14,6 +14,7 @@ import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
 import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { decodeAudio, analyzeAudio, probeVideoFile, type AudioAnalysis, type DecodedAudio } from "@/lib/video-editor/client/media";
 import { deleteFile, getFile, musicKey, putFile, sourceKey } from "@/lib/video-editor/client/idb";
+import { fetchLibraryTrack } from "@/lib/video-editor/client/music";
 import type { EditorProps } from "./editor-types";
 import type { Ed } from "./ed";
 import { TranscriptPanel } from "./panel-transcript";
@@ -167,12 +168,25 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   }, [file]);
 
   // ---- music track (local too)
+  // A library track (`music.trackId`) is fetched from the private route on any device; without it the track is the local file of this browser.
   const [music, setMusic] = useState<DecodedAudio | null>(null);
+  const [musicState, setMusicState] = useState<{ loading: boolean; error: string }>({ loading: false, error: "" });
+  const trackId = proj.music?.trackId;
   useEffect(() => {
     let live = true;
-    void getFile(musicKey(project.id)).then(async (f) => { if (f && live) setMusic(await decodeAudio(f)); });
-    return () => { live = false; };
-  }, [project.id]);
+    const ctl = new AbortController();
+    if (trackId) {
+      setMusicState({ loading: true, error: "" });
+      void fetchLibraryTrack(trackId, ctl.signal).then((r) => {
+        if (!live) return;
+        if ("audio" in r) { setMusic(r.audio); setMusicState({ loading: false, error: "" }); } else { setMusic(null); setMusicState({ loading: false, error: r.error }); }
+      });
+    } else {
+      setMusicState({ loading: false, error: "" });
+      void getFile(musicKey(project.id)).then(async (f) => { if (live) setMusic(f ? await decodeAudio(f) : null); });
+    }
+    return () => { live = false; ctl.abort(); };
+  }, [project.id, trackId]);
 
   // ---- preview: the same painter as the export (footage + captions + plaques)
   const format = proj.frame ?? DEFAULT_FRAME;
@@ -354,7 +368,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
 
   const ed: Ed = {
     project, proj, mp, setProj, undo: () => setHist(histUndo), redo: () => setHist(histRedo), canUndo: canUndo(hist), canRedo: canRedo(hist),
-    t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, audio, analysis, audioState, music, setMusic, say,
+    t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, audio, analysis, audioState, music, setMusic, musicLoading: musicState.loading, musicError: musicState.error, say,
     save, savedVersion: saved.version, dirty, saving, outDur, map, replaceDoc: (d: MontageDoc) => setHist((h) => commit(h, d)),
     selAnim: selAnimLive, setSelAnim, plaquesShown, captionBand: bandFrac,
     projectId: project.id, claudeLayer: claude.active ? claude.prepareExport : undefined,

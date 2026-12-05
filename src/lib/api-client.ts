@@ -33,7 +33,7 @@ function describe(status: number, body: unknown): ApiError {
   const code = typeof b.code === "string" ? b.code : undefined;
   const server = typeof b.error === "string" && b.error.trim() ? b.error.trim() : "";
   if (status === 401) return new ApiError(server && server !== "Нужно войти" ? server : "Сессия истекла. Войдите снова — введённое не потеряется, пока вы не закроете страницу.", 401, "auth");
-  if (status === 403) return new ApiError(server || "Недостаточно прав для этого действия. Обратитесь к владельцу.", 403, "forbidden");
+  if (status === 403) return new ApiError(server || "Недостаточно прав для этого действия. Обратитесь к владельцу.", 403, "forbidden", undefined, code);
   if (status === 404) return new ApiError(server || "Запись не найдена: возможно, её уже удалили. Обновите страницу.", 404, "not_found");
   if (status === 409) return new ApiError(server || "Конфликт: запись уже изменена. Обновите страницу и повторите.", 409, "conflict", undefined, code);
   if (status === 400 || status === 422) {

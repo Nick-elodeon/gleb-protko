@@ -6,6 +6,7 @@
 import * as ig from "@/lib/instagram";
 import { metaCall, graphBase, waitFor } from "./meta-http";
 import { captionFor, CHECKERS } from "./limits";
+import { audioRefusedText, buildAudioConfiguration, isAudioContainerError } from "./meta-audio";
 import type { Auth, DeliveryFormat, HealthResult, MediaItem, Network, PublishAdapter, PublishHooks, PublishResult, PublishSpec, RecentItem } from "./types";
 import { MetaApiError, PublishFailure } from "./types";
 
@@ -66,7 +67,7 @@ const instagram: PublishAdapter = {
         await Promise.all(children.map((ch) => ig.waitForContainer(conn, ch)));
         await unit(() => ig.createCarousel(conn, children, caption));
       } else if (spec.postFormat === "reel") {
-        await unit(() => ig.createContainer(conn, { kind: "video", url: spec.media[0].url, reel: true, shareToFeed: true, coverUrl: spec.cover?.url }, caption), 15 * 60_000);
+        await unit(() => createReelContainer(conn, auth, spec, caption), 15 * 60_000);
       } else {
         await unit(() => ig.createContainer(conn, { kind: kindOf(spec.media[0]), url: spec.media[0].url }, caption));
       }
@@ -96,6 +97,28 @@ const instagram: PublishAdapter = {
     return { used: q.used, total: q.total };
   },
 };
+
+/**
+ * The Reels container, with the chosen Meta sound (`audio_configuration`) when the post has one. If Meta refuses the sound the
+ * delivery fails with a clear text (nothing is created, nothing is dropped silently); only when the person agreed
+ * (`fallbackWithoutAudio`) the Reel is created again without the sound.
+ */
+export async function createReelContainer(conn: ig.IgConn, auth: Pick<Auth, "mode">, spec: PublishSpec, caption: string): Promise<string> {
+  const base = { kind: "video" as const, url: spec.media[0].url, reel: true, shareToFeed: true, coverUrl: spec.cover?.url };
+  const audio = spec.metaAudio;
+  if (!audio) return ig.createContainer(conn, base, caption);
+  if (auth.mode === "instagram") {
+    if (audio.fallbackWithoutAudio) return ig.createContainer(conn, base, caption);
+    throw new PublishFailure("Музыка Instagram доступна только при подключении через Facebook. Уберите музыку или переподключите аккаунт; публикация без музыки — только с вашего разрешения.", "fatal", "audio_login_mode");
+  }
+  try {
+    return await ig.createContainer(conn, { ...base, audioConfiguration: buildAudioConfiguration(audio) }, caption);
+  } catch (e) {
+    if (!isAudioContainerError(e)) throw e;
+    if (audio.fallbackWithoutAudio) return ig.createContainer(conn, base, caption);
+    throw new PublishFailure(audioRefusedText(e), "fatal", "audio_refused");
+  }
+}
 
 function failedHealth(e: unknown): HealthResult {
   const code = e instanceof MetaApiError ? e.code : e instanceof ig.IgError ? e.code : undefined;

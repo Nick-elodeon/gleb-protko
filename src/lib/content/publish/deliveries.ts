@@ -13,6 +13,7 @@
  *    published» (rate limit, an error before the final request) are retried.
  *  - Tokens are decrypted for one call, never stored in a delivery, an event or a message (everything goes through `redact`).
  */
+import { MetaAudioSchema } from "./meta-audio";
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -97,8 +98,10 @@ export async function loadMedia(post: Pick<PostRow, "outputAssetIds" | "storyAss
   return { media, cover };
 }
 
-export function specFor(post: Pick<PostRow, "format" | "caption" | "hashtags">, network: Network, format: DeliveryFormat, m: { media: MediaItem[]; cover: MediaItem | null }): PublishSpec {
-  return { network, format, postFormat: post.format, caption: post.caption, hashtags: post.hashtags, media: m.media, cover: m.cover };
+export function specFor(post: Pick<PostRow, "format" | "caption" | "hashtags"> & { videoOptions?: PostRow["videoOptions"] }, network: Network, format: DeliveryFormat, m: { media: MediaItem[]; cover: MediaItem | null }): PublishSpec {
+  // The Meta sound goes only into an Instagram feed Reel (the Audio API cannot add music to photos, carousels or stories).
+  const audio = network === "instagram" && format === "feed" && post.format === "reel" ? MetaAudioSchema.safeParse(post.videoOptions?.metaAudio) : null;
+  return { network, format, postFormat: post.format, caption: post.caption, hashtags: post.hashtags, media: m.media, cover: m.cover, ...(audio?.success ? { metaAudio: audio.data } : {}) };
 }
 
 /** Problems of this post for this network and format before anybody decides (the approval card shows them). */

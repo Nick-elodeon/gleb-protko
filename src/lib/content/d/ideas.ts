@@ -13,6 +13,7 @@ import { parseRigaLocal, ymd } from "@/lib/time";
 import { createPost, getBrand, logEvent } from "@/lib/posts";
 import { createIdea as createLabIdea } from "@/lib/lab/experiments";
 import { assertContent, assertScope, inScope } from "./access";
+import { notThreadsFeedRow } from "./threads-sql";
 import { richIdeaBrief, isYmd, PILLARS, type PillarKey, type Fmt } from "./pure";
 
 type Idea = typeof schema.contentIdeas.$inferSelect;
@@ -47,6 +48,7 @@ export async function listIdeas(s: S, o: { businesses?: Business[]; statuses?: s
   const biz = (o.businesses ?? s.businesses).filter((b) => s.businesses.includes(b));
   const cond = [or(inArray(schema.contentIdeas.business, biz.length ? biz : ["polar"]), /* ideas without a business show only in «Все», not inside one brand */ biz.length > 1 ? isNull(schema.contentIdeas.business) : sql`false`)];
   if (!biz.length) cond.length = 0, cond.push(sql`false`);
+  cond.push(notThreadsFeedRow);
   if (o.statuses?.length) cond.push(inArray(schema.contentIdeas.status, o.statuses as Idea["status"][]));
   if (o.from) cond.push(gte(schema.contentIdeas.plannedAt, o.from));
   if (o.to) cond.push(lt(schema.contentIdeas.plannedAt, o.to));

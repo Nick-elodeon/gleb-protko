@@ -1,0 +1,327 @@
+"use client";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import clsx from "clsx";
+import { api } from "@/lib/api-client";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ConfirmDialog } from "@/components/ui/confirm";
+import { StatusPill } from "@/components/ui/status-pill";
+import { useToast } from "@/components/ui/toast";
+import { addDaysYmd } from "@/lib/content/d/pure";
+import { THREADS_MAX_BYTES, THREADS_WEEK, mondayOf, threadsKindLabel, threadsPostKinds, threadsProblemText, threadsRuleProblems, utf8Bytes, type ThreadsPostKind } from "@/lib/content/threads-rules";
+import type { ThreadsPostView } from "@/lib/content/d/threads-week";
+import type { ReplyTask } from "@/lib/content/threads-replies";
+
+type Biz = "polar" | "homestory";
+type Lang = "ru" | "lv" | "en";
+type Week = { business: Biz; weekStart: string; posts: ThreadsPostView[]; replyTasks: { day: number; tasks: ReplyTask[] }[]; publishEnabled: boolean };
+type Gen = { saved: number; keptApproved: number; keptPlan: number; rejected: { slot: string; problems: string[] }[] };
+type Filter = "all" | "draft" | "approved" | "queued";
+
+const BIZ_NAME: Record<Biz, string> = { polar: "Polar", homestory: "HomeStory" };
+const DAYS = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"];
+const LANGS: { id: Lang; label: string }[] = [{ id: "ru", label: "Русский" }, { id: "lv", label: "Latviešu" }, { id: "en", label: "English" }];
+const dm = new Intl.DateTimeFormat("ru-RU", { timeZone: "UTC", day: "numeric", month: "short" });
+const dayLabel = (iso: string) => dm.format(new Date(`${iso}T00:00:00Z`));
+const thisMonday = () => mondayOf(new Date());
+
+export function ThreadsView({ businesses, scope = "all", languages, canWrite, publishEnabled }: { businesses: Biz[]; scope?: Biz | "all"; languages: Partial<Record<Biz, Lang>>; canWrite: boolean; publishEnabled: boolean }) {
+  const toast = useToast();
+  const [pick, setPick] = useState<Biz>(businesses[0] ?? "polar");
+  // Бизнес берём из общего переключателя в шапке; свой переключатель нужен только когда виден «Все».
+  const business: Biz = businesses.length === 1 ? businesses[0] : scope === "all" ? pick : scope;
+  const [weekStart, setWeekStart] = useState(thisMonday());
+  const [lang, setLang] = useState<Lang>(languages[business] ?? "ru");
+  const [data, setData] = useState<Week | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [confirmGen, setConfirmGen] = useState(false);
+  const [focus, setFocus] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [note, setNote] = useState<string | null>(null);
+
+  useEffect(() => { setLang(languages[business] ?? "ru"); }, [business, languages]);
+
+  const load = useCallback(async () => {
+    try { setData(await api<Week>(`/api/content/threads?business=${business}&week=${weekStart}`)); setErr(null); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Не загрузилось"); }
+  }, [business, weekStart]);
+  useEffect(() => { setData(null); void load(); }, [load]);
+
+  const posts = data?.posts ?? [];
+  const own = posts.filter((p) => !p.fromPlan);
+  const approved = posts.filter((p) => p.status === "approved");
+  const withProblems = posts.filter((p) => p.problems.length).length;
+  const shown = posts.filter((p) => filter === "all" || (filter === "queued" ? p.queued : filter === "approved" ? p.status === "approved" && !p.queued : p.status === "draft"));
+  const hasDrafts = own.some((p) => p.status === "draft");
+  const past = weekStart < thisMonday();
+
+  async function act(id: string, body: Record<string, unknown>, ok?: string) {
+    setBusy(id);
+    try { await api("/api/content/threads", { method: "POST", body: { id, ...body } }); if (ok) toast.ok(ok); await load(); return true; }
+    catch (e) { toast.error(e); return false; } finally { setBusy(null); }
+  }
+
+  async function generate() {
+    setConfirmGen(false); setGenerating(true); setNote(null);
+    try {
+      const r = await api<Gen>("/api/content/threads", { method: "POST", body: { action: "generate", business, weekStart, language: lang, focus: focus.trim() || undefined } });
+      const bits = [`Готово: ${r.saved} ${r.saved === 1 ? "пост" : "постов"}.`];
+      if (r.keptApproved) bits.push(`Одобренные остались: ${r.keptApproved}.`);
+      if (r.keptPlan) bits.push(`Из плана: ${r.keptPlan}.`);
+      if (r.rejected.length) bits.push(`Не прошли проверку и пусты: ${r.rejected.length}. Напишите их сами или соберите заново.`);
+      setNote(bits.join(" ")); toast.ok("Неделя собрана");
+      await load();
+    } catch (e) { toast.error(e); } finally { setGenerating(false); }
+  }
+
+  async function approveAll() {
+    const ok = posts.filter((p) => p.status === "draft" && !p.problems.length && !p.queued);
+    for (const p of ok) if (!(await act(p.id, { action: "approve" }))) return;
+    toast.ok(ok.length ? `Одобрено: ${ok.length}` : "Нечего одобрять");
+  }
+
+  const copyText = (p: ThreadsPostView) => [p.text, ...(p.kind === "poll" && p.pollOptions.length ? ["", ...p.pollOptions.map((o, i) => `${i + 1}. ${o}`)] : [])].join("\n");
+  const copy = (text: string, what: string) => { navigator.clipboard.writeText(text).then(() => toast.ok(`${what} скопирован`)).catch(() => toast.error(new Error("Не получилось скопировать"))); };
+  const copyWeek = () => copy(posts.map((p) => `${DAYS[p.day]} ${p.time}\n${copyText(p)}`).join("\n\n———\n\n"), "Текст недели");
+
+  const days = useMemo(() => DAYS.map((name, day) => {
+    const date = addDaysYmd(weekStart, day);
+    const items = shown.filter((p) => p.day === day);
+    const empty = THREADS_WEEK.filter((s) => s.day === day && !posts.some((p) => p.slot === s.key || (p.fromPlan && p.day === day && p.time === s.time)));
+    return { day, name, date, items, empty };
+  }), [shown, posts, weekStart]);
+
+  return (
+    <div className="space-y-4 pb-24">
+      <header className="card space-y-3 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1" role="group" aria-label="Неделя">
+            <button className="btn-ghost px-3" aria-label="Предыдущая неделя" onClick={() => setWeekStart(addDaysYmd(weekStart, -7))}>‹</button>
+            <div className="min-w-[10.5rem] px-2 text-center text-body font-semibold tabular-nums">{dayLabel(weekStart)} – {dayLabel(addDaysYmd(weekStart, 6))}</div>
+            <button className="btn-ghost px-3" aria-label="Следующая неделя" onClick={() => setWeekStart(addDaysYmd(weekStart, 7))}>›</button>
+          </div>
+          {weekStart !== thisMonday() && <button className="btn-quiet" onClick={() => setWeekStart(thisMonday())}>Эта неделя</button>}
+          {businesses.length > 1 && scope === "all" && (
+            <div className="flex gap-1.5" role="group" aria-label="Бизнес">
+              {businesses.map((b) => <button key={b} aria-pressed={b === business} onClick={() => setPick(b)} className={clsx("chip-btn chip border px-3 py-1.5", b === business ? "border-primary bg-primary text-white" : "border-line bg-white")}>{BIZ_NAME[b]}</button>)}
+            </div>
+          )}
+          <div className="flex gap-1.5" role="group" aria-label="Язык постов">
+            {LANGS.map((l) => <button key={l.id} aria-pressed={l.id === lang} onClick={() => setLang(l.id)} className={clsx("chip-btn chip border px-3 py-1.5", l.id === lang ? "border-primary bg-primary/10 text-primary" : "border-line bg-white text-muted")}>{l.label}</button>)}
+          </div>
+        </div>
+        <p className="text-small text-muted">11 коротких постов на неделю. Ничего не уходит в Threads без вашего решения.</p>
+        {canWrite && (
+          <div className="space-y-2">
+            <input className="input" value={focus} maxLength={600} onChange={(e) => setFocus(e.target.value)} placeholder="Пожелание на неделю (необязательно): тема, повод, что не повторять" aria-label="Пожелание на неделю" />
+            <div className="flex flex-wrap items-center gap-2">
+              <button className="btn-primary min-h-[44px]" disabled={generating || past} onClick={() => (hasDrafts ? setConfirmGen(true) : void generate())}>{generating ? "Собираем…" : hasDrafts ? "Перегенерировать неделю" : "Собрать неделю"}</button>
+              {posts.length > 0 && <button className="btn-ghost min-h-[44px]" onClick={copyWeek}>Копировать неделю</button>}
+              {past && <span className="text-small text-muted">Неделя прошла: собрать можно текущую или следующую.</span>}
+            </div>
+          </div>
+        )}
+        {note && <p role="status" className="text-small text-ink-2">{note}</p>}
+      </header>
+
+      {generating && (
+        <div role="status" aria-busy="true" className="card space-y-2 p-4">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-stone-2"><div className="h-full w-1/3 animate-pulse rounded-full bg-primary" /></div>
+          <p className="text-body font-semibold">Пишем неделю постов</p>
+          <p className="text-small text-muted">Обычно до двух минут. Не закрывайте вкладку.</p>
+        </div>
+      )}
+
+      {err && <EmptyState kind="error" title="Не загрузилось" text={err} action={<button className="btn-primary" onClick={() => void load()}>Повторить</button>} />}
+      {!err && !data && <EmptyState kind="loading" rows={4} />}
+
+      {data && !err && (
+        <>
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Фильтр постов">
+            {([["all", "Все"], ["draft", "Черновики"], ["approved", "Одобренные"], ["queued", "Отправлены"]] as [Filter, string][]).map(([id, label]) => (
+              <button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)} className={clsx("chip-btn chip border px-3 py-1.5", filter === id ? "border-primary bg-primary/10 text-primary" : "border-line bg-white text-muted")}>{label}</button>
+            ))}
+            <span className="ml-auto text-small text-muted">{posts.length ? `Постов: ${posts.length} · одобрено ${approved.length}${withProblems ? ` · замечаний: ${withProblems}` : ""}` : ""}</span>
+          </div>
+
+          {!posts.length && !generating && (
+            <EmptyState kind="first" title="На этой неделе постов пока нет" text="Нажмите «Собрать неделю»: потом одобрите, поправите или уберёте каждый пост." />
+          )}
+
+          <div className="space-y-5">
+            {days.map((d) => (d.items.length || (filter === "all" && d.empty.length) || d.day === 6) ? (
+              <section key={d.day} aria-label={d.name} className="space-y-2">
+                <h2 className="h2 flex items-baseline gap-2">{d.name}<span className="text-small font-normal text-muted">{dayLabel(d.date)}</span></h2>
+                {d.items.map((p) => (
+                  <PostCard key={p.id} post={p} busy={busy === p.id} canWrite={canWrite} publishEnabled={data.publishEnabled || publishEnabled}
+                    onAct={(body, ok) => act(p.id, body, ok)} onCopy={() => copy(copyText(p), "Текст")} />
+                ))}
+                {filter === "all" && d.empty.map((s) => (
+                  <div key={s.key} className="rounded-xl border border-dashed border-line px-4 py-3 text-small text-muted">{s.time} · {threadsKindLabel[s.kind]} — пока пусто</div>
+                ))}
+                {d.day === 6 && !d.items.length && <p className="text-small text-muted">Постов нет: только ответы на комментарии.</p>}
+              </section>
+            ) : null)}
+          </div>
+
+          <ReplyTasks business={business} weekStart={weekStart} tasks={data.replyTasks} posts={posts} />
+        </>
+      )}
+
+      {data && posts.length > 0 && canWrite && (
+        <div className="sticky z-fab mx-auto flex w-full max-w-[720px] flex-wrap items-center gap-2 rounded-2xl border border-line bg-white/95 px-3 py-2 shadow-pop backdrop-blur bottom-[calc(80px+env(safe-area-inset-bottom))] sm:bottom-4" role="region" aria-label="Действия с неделей">
+          <span className="text-small"><b>{approved.length}</b> из {posts.length} одобрено{withProblems ? `, замечаний: ${withProblems}` : ""}</span>
+          <span className="flex-1" />
+          <button className="btn-primary min-h-[44px]" disabled={!!busy || !posts.some((p) => p.status === "draft" && !p.problems.length && !p.queued)} onClick={() => void approveAll()}>Одобрить без замечаний</button>
+        </div>
+      )}
+
+      <ConfirmDialog open={confirmGen} onClose={() => setConfirmGen(false)} onConfirm={generate} title="Перегенерировать неделю?"
+        description="Заменятся только черновики. Одобренные и посты из плана останутся." confirmLabel="Перегенерировать" />
+    </div>
+  );
+}
+
+function PostCard({ post: p, busy, canWrite, publishEnabled, onAct, onCopy }: { post: ThreadsPostView; busy: boolean; canWrite: boolean; publishEnabled: boolean; onAct: (body: Record<string, unknown>, ok?: string) => Promise<boolean>; onCopy: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [confirmDel, setConfirmDel] = useState(false);
+  const [confirmPub, setConfirmPub] = useState(false);
+  const locked = p.queued;
+  return (
+    <article className={clsx("card space-y-2 p-4", p.status === "approved" && "border-ok-text/40")} aria-label={`${p.time} ${p.kindLabel}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="chip border border-line bg-white tabular-nums">{p.time || "—"}</span>
+        <span className="text-small font-semibold">{p.kindLabel}</span>
+        {p.fromPlan && <span className="chip border border-primary/40 bg-primary/10 text-primary">Из плана</span>}
+        <span className="flex-1" />
+        <StatusPill tone={p.queued ? "progress" : p.status === "approved" ? "done" : "waiting"}>{p.queued ? "Отправлен на публикацию" : p.status === "approved" ? "Одобрен" : "Черновик"}</StatusPill>
+      </div>
+      {editing && !locked
+        ? <Editor post={p} busy={busy} onCancel={() => setEditing(false)} onSave={async (body) => { if (await onAct({ action: "update", ...body }, "Сохранено")) setEditing(false); }} />
+        : (
+          <>
+            {p.hook && <p className="text-small text-muted">Первая строка: {p.hook}</p>}
+            <p className="whitespace-pre-wrap break-words text-body">{p.text}</p>
+            <Meta post={p} />
+          </>
+        )}
+      {!editing && p.problems.length > 0 && <Problems codes={p.problems.map((x) => x.text)} />}
+      {canWrite && !editing && (
+        <div className="flex flex-wrap gap-2 pt-1">
+          {!locked && (p.status === "approved"
+            ? <button className="btn-ghost min-h-[44px]" disabled={busy} onClick={() => void onAct({ action: "approve", approved: false })}>Снять одобрение</button>
+            : <button className="btn-primary min-h-[44px]" disabled={busy || p.problems.length > 0} onClick={() => void onAct({ action: "approve" }, "Одобрено")}>Одобрить</button>)}
+          {!locked && <button className="btn-ghost min-h-[44px]" disabled={busy} onClick={() => setEditing(true)}>Изменить</button>}
+          <button className="btn-quiet min-h-[44px]" onClick={onCopy}>Копировать</button>
+          {publishEnabled && p.status === "approved" && !locked && p.canPublishKind && <button className="btn-ghost min-h-[44px]" disabled={busy} onClick={() => setConfirmPub(true)}>Опубликовать</button>}
+          {!locked && <button className="btn-quiet min-h-[44px] text-bad-text" disabled={busy} onClick={() => setConfirmDel(true)}>Убрать</button>}
+        </div>
+      )}
+      <ConfirmDialog open={confirmDel} onClose={() => setConfirmDel(false)} onConfirm={async () => { setConfirmDel(false); await onAct({ action: "remove" }, "Убрано"); }} title="Убрать пост из недели?"
+        description={p.fromPlan ? "Идея вернётся в статус «убрана» в плане, её можно восстановить там." : "Черновик будет удалён."} confirmLabel="Убрать" danger />
+      <ConfirmDialog open={confirmPub} onClose={() => setConfirmPub(false)} onConfirm={async () => { setConfirmPub(false); await onAct({ action: "publish" }, "Создан пост и карточка в «Решениях»"); }} title="Отправить на публикацию?"
+        description="Мы создадим пост и карточку решения. В Threads он уйдёт только после вашего одобрения там." confirmLabel="Создать пост" />
+    </article>
+  );
+}
+
+function Meta({ post: p }: { post: ThreadsPostView }) {
+  const over = p.bytes > THREADS_MAX_BYTES;
+  return (
+    <div className="space-y-1.5 text-small">
+      <div className="flex flex-wrap items-center gap-2 text-muted">
+        <span className={clsx("tabular-nums", over && "font-semibold text-bad-text")} aria-label="Размер текста">{p.bytes} / {THREADS_MAX_BYTES} байт</span>
+        {p.topicTag && <span className="chip border border-line bg-white">Тема: {p.topicTag}</span>}
+      </div>
+      {p.kind === "poll" && p.pollOptions.length > 0 && <ol className="list-decimal space-y-0.5 pl-5">{p.pollOptions.map((o, i) => <li key={i}>{o}</li>)}</ol>}
+      {p.photoBrief && <p className="rounded-lg bg-surface-sunken px-3 py-2"><b>Какое фото приложить:</b> {p.photoBrief}</p>}
+      {p.replyIdea && <p className="rounded-lg bg-surface-sunken px-3 py-2"><b>Ответ автора под постом:</b> {p.replyIdea}</p>}
+    </div>
+  );
+}
+
+function Problems({ codes }: { codes: string[] }) {
+  return <ul role="alert" className="space-y-0.5 text-small text-bad-text">{codes.map((c, i) => <li key={i}>• {c}</li>)}</ul>;
+}
+
+function Editor({ post: p, busy, onSave, onCancel }: { post: ThreadsPostView; busy: boolean; onSave: (body: Record<string, unknown>) => void; onCancel: () => void }) {
+  const [text, setText] = useState(p.text);
+  const [kind, setKind] = useState<ThreadsPostKind>(p.kind);
+  const [tag, setTag] = useState(p.topicTag);
+  const [poll, setPoll] = useState<string[]>(p.pollOptions.length ? p.pollOptions : ["", ""]);
+  const [photo, setPhoto] = useState(p.photoBrief ?? "");
+  const [reply, setReply] = useState(p.replyIdea ?? "");
+  const options = kind === "poll" ? poll.map((x) => x.trim()).filter(Boolean) : null;
+  const problems = threadsRuleProblems({ text, kind, pollOptions: options, photoBrief: kind === "photo" ? photo.trim() : null });
+  const bytes = utf8Bytes(text);
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Тип поста">
+        {threadsPostKinds.map((k) => <button key={k} type="button" aria-pressed={k === kind} onClick={() => setKind(k)} className={clsx("chip-btn chip border px-2.5 py-1.5", k === kind ? "border-primary bg-primary/10 text-primary" : "border-line bg-white text-muted")}>{threadsKindLabel[k]}</button>)}
+      </div>
+      <div>
+        <textarea className="input min-h-[120px]" value={text} onChange={(e) => setText(e.target.value)} aria-label="Текст поста" />
+        <div className={clsx("mt-1 text-small tabular-nums", bytes > THREADS_MAX_BYTES ? "font-semibold text-bad-text" : "text-muted")}>{bytes} / {THREADS_MAX_BYTES} байт</div>
+      </div>
+      <label className="block text-small">Тег темы (один, без «#»)
+        <input className="input mt-1" value={tag} maxLength={50} onChange={(e) => setTag(e.target.value)} />
+      </label>
+      {kind === "poll" && (
+        <div className="space-y-1.5">
+          <div className="text-small">Варианты опроса (2–4, до 25 знаков)</div>
+          {poll.map((o, i) => <input key={i} className="input" maxLength={25} value={o} aria-label={`Вариант ${i + 1}`} onChange={(e) => setPoll(poll.map((x, j) => (j === i ? e.target.value : x)))} />)}
+          {poll.length < 4 && <button type="button" className="btn-quiet" onClick={() => setPoll([...poll, ""])}>Добавить вариант</button>}
+        </div>
+      )}
+      {kind === "photo" && <label className="block text-small">Какое фото приложить<textarea className="input mt-1 min-h-[64px]" value={photo} onChange={(e) => setPhoto(e.target.value)} /></label>}
+      <label className="block text-small">Ответ автора под постом<textarea className="input mt-1 min-h-[64px]" value={reply} onChange={(e) => setReply(e.target.value)} /></label>
+      {problems.length > 0 && <Problems codes={problems.map((c) => threadsProblemText[c])} />}
+      <div className="flex flex-wrap gap-2">
+        <button className="btn-primary min-h-[44px]" disabled={busy || !text.trim()} onClick={() => onSave({ text, kind, topicTag: tag, pollOptions: options, photoBrief: kind === "photo" ? photo : null, replyIdea: reply })}>Сохранить</button>
+        <button className="btn-quiet min-h-[44px]" onClick={onCancel}>Отмена</button>
+      </div>
+    </div>
+  );
+}
+
+/** «Задания на ответы»: ответы важнее постов, но уходят только руками человека. Отметки хранятся в браузере. */
+function ReplyTasks({ business, weekStart, tasks, posts }: { business: Biz; weekStart: string; tasks: Week["replyTasks"]; posts: ThreadsPostView[] }) {
+  const key = `threads-replies:${business}:${weekStart}`;
+  const [done, setDone] = useState<Set<string>>(new Set());
+  useEffect(() => { try { setDone(new Set(JSON.parse(localStorage.getItem(key) ?? "[]"))); } catch { setDone(new Set()); } }, [key]);
+  const flip = (id: string) => setDone((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); try { localStorage.setItem(key, JSON.stringify([...n])); } catch { /* private mode */ } return n; });
+  const withIdea = posts.filter((p) => p.replyIdea);
+  return (
+    <details className="card p-4">
+      <summary className="h2 cursor-pointer">Задания на ответы</summary>
+      <p className="mt-2 text-small text-muted">Ответы растят канал лучше лишних постов. Отвечайте сами, в течение 2 рабочих часов.</p>
+      <div className="mt-3 space-y-4">
+        {tasks.map((d) => (
+          <div key={d.day}>
+            <div className="text-small font-semibold">{DAYS[d.day]}, {dayLabel(addDaysYmd(weekStart, d.day))}</div>
+            <ul className="mt-1 space-y-1.5">
+              {d.tasks.map((t, i) => {
+                const id = `${d.day}:${i}`;
+                return (
+                  <li key={id}>
+                    <label className="flex min-h-[44px] items-start gap-2.5 py-1">
+                      <input type="checkbox" className="mt-1" checked={done.has(id)} onChange={() => flip(id)} />
+                      <span className={clsx("text-body", done.has(id) && "text-muted line-through")}><b className="tabular-nums">{t.time}</b> {t.title}<span className="block text-small text-muted">{t.hint}</span></span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+        {withIdea.length > 0 && (
+          <div>
+            <div className="text-small font-semibold">Идеи ответов автора под своими постами</div>
+            <ul className="mt-1 space-y-1 text-body">{withIdea.map((p) => <li key={p.id}><b className="tabular-nums">{DAYS[p.day].slice(0, 2)} {p.time}</b> — {p.replyIdea}</li>)}</ul>
+          </div>
+        )}
+      </div>
+    </details>
+  );
+}

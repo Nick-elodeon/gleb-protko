@@ -255,7 +255,9 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       setPhase("stills");
       const stills = framesAllowed ? await grabStills(url, stillTimes(video.duration)) : [];
       setPhase("running");
-      const r = await call({ mode: "plan", request, stills });
+      const r0 = await call({ mode: "plan", request, stills });
+      // a fresh cut from materials is already cut once on the server: a second cut here made the picture ragged (06.12)
+      const r = auto ? { ...r0, plan: { ...r0.plan, cuts: [] } } : r0;
       if (r.framesRefused) say(`Часть кадров (${r.framesRefused}) не отправлена ИИ: на них люди без разрешения или материал на удержании.`, "info");
       await settle(r);
       if (auto && onAutoDone) onAutoDone(); else say("Автомонтаж готов. Проверьте и сохраните версию.", "ok");

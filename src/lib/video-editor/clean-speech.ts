@@ -83,3 +83,51 @@ export function bleepFilter(ranges: readonly Span[], duration: number): string |
   const on = r.map((x) => `between(t,${x.start.toFixed(3)},${x.end.toFixed(3)})`).join("+");
   return `[0:a]volume=0:enable='${on}'[m];sine=f=1000:sample_rate=48000:d=${duration.toFixed(3)},aformat=channel_layouts=stereo,volume=0.25,volume=0:enable='not(${on})'[b];[m][b]amix=inputs=2:duration=first:normalize=0[a]`;
 }
+
+export type TimedWord = { start: number; end: number; text: string; raw?: string };
+
+/** A word the montage must not keep: a swear word by the dictionary or flagged by the AI (raw starts with "**"). */
+export function isBadWord(w: TimedWord): boolean {
+  return (w.raw ?? "").startsWith("**") || isProfane(w.raw ?? w.text);
+}
+
+/**
+ * Speech without pauses, by the recognised words (not by loudness, which split noisy shots into 0.3 s shreds):
+ * a piece with speech is cut only where the gap between two words is longer than `maxGap`; swear words are cut out
+ * whole; every kept part keeps `pad` of air and is at least `minPiece` long. Pieces without words stay as they are.
+ */
+export function tightenByWords(segs: readonly Seg[], wordsOf: (clip: number) => readonly TimedWord[], maxGap = 0.6, pad = 0.12, minPiece = 0.8): Seg[] {
+  const out: Seg[] = [];
+  for (const s of segs) {
+    const inside = wordsOf(s.clip).filter((w) => w.end > s.start && w.start < s.end);
+    if (!inside.length) { out.push({ ...s }); continue; }
+    const runs: Span[] = [];
+    let cur: Span | null = null;
+    for (const w of inside) {
+      if (isBadWord(w)) { if (cur) { runs.push(cur); cur = null; } continue; }
+      if (cur && w.start - cur.end <= maxGap) cur.end = Math.max(cur.end, w.end);
+      else { if (cur) runs.push(cur); cur = { start: w.start, end: w.end }; }
+    }
+    if (cur) runs.push(cur);
+    if (!runs.length) continue;
+    const bad = inside.filter(isBadWord);
+    const parts = runs.map((r, i) => {
+      // air around the words, never into a neighbouring swear word or past the piece
+      const prevBad = bad.filter((b) => b.end <= r.start).pop();
+      const nextBad = bad.find((b) => b.start >= r.end);
+      let start = Math.max(s.start, r.start - pad, prevBad ? prevBad.end + 0.02 : -1);
+      let end = Math.min(s.end, r.end + pad, nextBad ? nextBad.start - 0.02 : Infinity);
+      if (i === 0 && !prevBad && r.start - s.start <= maxGap) start = s.start;
+      if (i === runs.length - 1 && !nextBad && s.end - r.end <= maxGap) end = s.end;
+      return { start, end };
+    });
+    for (const p of parts) {
+      if (p.end - p.start < minPiece) {
+        const grow = (minPiece - (p.end - p.start)) / 2;
+        p.start = Math.max(s.start, p.start - grow); p.end = Math.min(s.end, p.end + grow);
+      }
+      out.push({ clip: s.clip, start: +p.start.toFixed(3), end: +p.end.toFixed(3), why: s.why });
+    }
+  }
+  return out;
+}

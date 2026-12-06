@@ -18,7 +18,39 @@ export async function whisperAvailable(): Promise<boolean> {
   try { await access(WHISPER_BIN, constants.X_OK); await access(WHISPER_MODEL, constants.R_OK); return true; } catch { return false; }
 }
 
-type WhisperJson = { result?: { language?: string }; transcription?: Array<{ offsets: { from: number; to: number }; text: string }> };
+type WhisperToken = { text: string; offsets?: { from: number; to: number }; t_dtw?: number };
+type WhisperJson = { result?: { language?: string }; transcription?: Array<{ offsets: { from: number; to: number }; text: string; tokens?: WhisperToken[] }> };
+
+/**
+ * Full JSON with DTW token times (`-ojf -dtw`): a word starts at the DTW time of its first token — accurate to ~50 ms,
+ * unlike segment offsets that drift by seconds on noisy speech. Falls back to segment offsets without tokens.
+ */
+export function wordsFromWhisperTokens(j: WhisperJson): { words: LocalWord[]; language: string | null } | null {
+  const toks: Array<{ text: string; t: number; end: number }> = [];
+  for (const seg of j.transcription ?? []) {
+    for (const tk of seg.tokens ?? []) {
+      if (!tk.text || /^\[_|^<\|/.test(tk.text)) continue;
+      const t = typeof tk.t_dtw === "number" && tk.t_dtw >= 0 ? tk.t_dtw / 100 : (tk.offsets?.from ?? seg.offsets.from) / 1000;
+      toks.push({ text: tk.text, t, end: (tk.offsets?.to ?? seg.offsets.to) / 1000 });
+    }
+  }
+  if (!toks.length) return null;
+  const words: LocalWord[] = [];
+  for (const tk of toks) {
+    const clean = tk.text.replace(/\[[^\]]*\]/g, "");
+    if (!clean.trim()) continue;
+    const prev = words[words.length - 1];
+    if (prev && (!/^\s/.test(clean) || !/[\p{L}\p{N}]/u.test(clean))) { prev.text += clean.trim(); continue; }
+    words.push({ text: clean.trim(), start: +tk.t.toFixed(3), end: +tk.t.toFixed(3) });
+  }
+  // a word ends where the next one starts (at most 1 s later), the last one where its segment ends
+  const lastEnd = toks[toks.length - 1].end;
+  for (let i = 0; i < words.length; i++) {
+    const next = words[i + 1]?.start ?? Math.max(lastEnd, words[i].start + 0.3);
+    words[i].end = +Math.max(words[i].start + 0.08, Math.min(next, words[i].start + 1.0)).toFixed(3);
+  }
+  return { words: words.filter((w) => w.text), language: j.result?.language ?? null };
+}
 
 /** whisper.cpp JSON (one segment per word: `-ml 1 -sow`) → words; pieces without letters/digits are glued to the previous word. */
 export function wordsFromWhisperJson(j: WhisperJson): { words: LocalWord[]; language: string | null } {
@@ -43,8 +75,9 @@ export async function whisperWords(samples: Float32Array, rate: number, language
   await writeFile(wav, Buffer.from(encodeWav16(samples)));
   try {
     await run(WHISPER_BIN, ["-m", WHISPER_MODEL, "-f", wav, "-l", language, "-t", String(Number(process.env.WHISPER_THREADS ?? 2)),
-      "-bs", "1", "-bo", "1", "-ml", "1", "-sow", "-oj", "-of", base, "-np"]);
-    return wordsFromWhisperJson(JSON.parse(await readFile(`${base}.json`, "utf8")) as WhisperJson);
+      "-bs", "1", "-bo", "1", "-dtw", "small", "-ojf", "-of", base, "-np"]);
+    const j = JSON.parse(await readFile(`${base}.json`, "utf8")) as WhisperJson;
+    return wordsFromWhisperTokens(j) ?? wordsFromWhisperJson(j);
   } finally {
     await rm(wav, { force: true }); await rm(`${base}.json`, { force: true });
   }

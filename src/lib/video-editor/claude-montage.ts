@@ -204,7 +204,8 @@ export class ClaudeMontageError extends Error {
  */
 export function newPlanVersion(env: NodeJS.ProcessEnv = process.env): PlanVersion {
   const v = (env.MONTAGE_PLAN_VERSION ?? "").trim().toLowerCase();
-  return v === "v1" ? PLAN_VERSION_V1 : v === "v2" ? PLAN_VERSION_V2 : PLAN_VERSION_V3;
+  // SA prod (OWNER-REQUESTS MV1, 03.12): MONTAGE_MEMORY=1 → V2; punch zooms (MG8) still wait for the owner → not on
+  return v === "v1" ? PLAN_VERSION_V1 : v === "v3" ? PLAN_VERSION_V3 : PLAN_VERSION_V2;
 }
 const versionOf = (plan: Pick<ClaudeMontagePlan, "planVersion">): PlanVersion => plan.planVersion === PLAN_VERSION_V3 ? PLAN_VERSION_V3 : plan.planVersion === PLAN_VERSION_V2 ? PLAN_VERSION_V2 : PLAN_VERSION_V1;
 

@@ -122,8 +122,8 @@ describe("prompts carry the owner's rules and SA's memory", () => {
     expect(memoryCraft()).toContain("## 7. Twelve anti-patterns");
   });
   it("a new plan is V3 unless the operator says otherwise", () => {
-    expect(newPlanVersion({} as NodeJS.ProcessEnv)).toBe(PLAN_VERSION_V3);
-    expect(newPlanVersion({ MONTAGE_PLAN_VERSION: "v2" } as unknown as NodeJS.ProcessEnv)).toBe(PLAN_VERSION_V2);
+    expect(newPlanVersion({} as NodeJS.ProcessEnv)).toBe(PLAN_VERSION_V2);
+    expect(newPlanVersion({ MONTAGE_PLAN_VERSION: "v3" } as unknown as NodeJS.ProcessEnv)).toBe(PLAN_VERSION_V3);
     expect(newPlanVersion({ MONTAGE_PLAN_VERSION: "v1" } as unknown as NodeJS.ProcessEnv)).toBe(PLAN_VERSION_V1);
   });
 });

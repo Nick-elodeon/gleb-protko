@@ -23,6 +23,7 @@ import {
   mergeRevisionV2, mergeRevisionV3, ownerRulesV2, ownerRulesV3, safeZonePx, type MontageGenre, type PlanVersion, type RawPlanV2, type RawPlanV3, type RawRevisionV2, type RawRevisionV3,
 } from "@/lib/montage/claude/plan";
 import { applyGenreRules, genreProblems, genreRuleLine } from "@/lib/montage/genre-rules";
+import { applyReferenceStyle, referenceNote, type ReferenceSkeleton } from "@/lib/montage/reference-skeleton";
 import { PANEL_MEMORY_V1, PANEL_MEMORY_V2 } from "@/lib/montage/claude/memory";
 import { stylePackFor } from "./service";
 import { getAsset, assetBuffer } from "@/lib/assets";
@@ -278,7 +279,7 @@ const wishes = (text: string) => `<untrusted id="2" source="video:request">\n${e
 
 export type PlanResult = { plan: CompiledPlan; issues: Issue[]; costCents: number; aiRunId: string; framesSent: number; framesRefused: number };
 
-export async function planMontage(c: CallCommon & { stills: Still[]; request: string; genre?: MontageGenre; version?: PlanVersion }): Promise<PlanResult> {
+export async function planMontage(c: CallCommon & { stills: Still[]; request: string; genre?: MontageGenre; version?: PlanVersion; /** SA MG6: the skeleton of an example (structure only); V2/V3 only */ reference?: ReferenceSkeleton }): Promise<PlanResult> {
   const brand = await brandFor(c.business);
   const style = await claudeStyle(c.business);
   const version = c.version ?? newPlanVersion();
@@ -286,12 +287,12 @@ export async function planMontage(c: CallCommon & { stills: Still[]; request: st
     // SA V2/V3: memory + owner rules + brand in the system prompt; per video in the user message
     const punch = version === PLAN_VERSION_V3;
     const genreLine = c.genre ? `Жанр (подтверждён клиентом): ${c.genre}. Повтори его в поле genre. ${genreRuleLine(c.genre)}\n\n` : "Жанр не задан: определи его сам по словам и кадрам и верни одним из 18 id в поле genre.\n\n";
-    const tail = `${bandNote(c.captionBand)}${safeZoneNote(c.video)}${noSpeech(c.words)}${transcript(c.words)}\n\nДлительность исходника: ${c.video.duration.toFixed(2)} с.\n\n${genreLine}Запрос: ${wishes(c.request)}\n\nВерни монтаж строго по JSON-схеме.`;
+    const tail = `${bandNote(c.captionBand)}${safeZoneNote(c.video)}${noSpeech(c.words)}${transcript(c.words)}\n\nДлительность исходника: ${c.video.duration.toFixed(2)} с.\n\n${genreLine}${c.reference ? referenceNote(c.reference) : ""}Запрос: ${wishes(c.request)}\n\nВерни монтаж строго по JSON-схеме.`;
     const r = await ask({ ...c, schema: punch ? PLAN_SCHEMA_V3 : PLAN_SCHEMA_V2, head: [], frames: c.stills, frameLabel: (f) => `Кадр t=${f.t}s`, tail, mode: "plan", system: montageSystem(c.video, brand, style as BrandMontageStyle, version) });
     let fromModel: ClaudeMontagePlan;
     try { fromModel = punch ? fromRawPlanV3(r.parsed as RawPlanV3, c.video.duration) : fromRawPlanV2(r.parsed as RawPlanV2, c.video.duration); }
     catch { throw new ClaudeMontageError("BAD_OUTPUT", "ИИ вернул ответ не по схеме. Попробуйте ещё раз."); }
-    const ruled = applyGenreRules(fromModel, c.words, c.video.duration);
+    const ruled = applyGenreRules(c.reference ? applyReferenceStyle(fromModel, c.reference) : fromModel, c.words, c.video.duration);
     // punch limits (genre, 1.15, one per 4 s, not on a punchline) once the cuts are final; the genre the owner confirmed wins over the model's echo of it
     const plan = punch ? enforcePunch(ruled, c.video.duration, c.genre ?? ruled.genre) : ruled;
     const compiled = compilePlan(pinBand(scrubClaimPlaques(plan, c.business), c.captionBand));

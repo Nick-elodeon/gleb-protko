@@ -19,6 +19,8 @@ import { ASK_TEXT, applyLocalTip, montageScoreV1, type JudgeRubric, type Montage
 import { animationTexts } from "@/lib/montage/plan-facts";
 import { GenreGuideBrowser, MontageScores, ShootTips } from "./montage-scores";
 import { guideText } from "@/lib/montage/genre-guide";
+import { referenceReport } from "@/lib/montage/reference-skeleton";
+import { ReferenceApplied, ReferenceDrop, useMontageReference } from "./reference-drop";
 import { measureSceneRate } from "@/lib/montage/frame-signals";
 import { genreLimits, genreName, genrePreview, genreText, genreWhy } from "@/lib/montage/genre-copy";
 
@@ -105,13 +107,15 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type ClaudeMontageApi = ReturnType<typeof useClaudeMontage>;
 
-export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun, autoFrames, initialRequest, onAutoDone, waitWords, onNeedWords, initialGenre }: {
+export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun, autoFrames, initialRequest, onAutoDone, waitWords, onNeedWords, initialGenre, referenceEnabled }: {
   /** the editor is still reading the speech in the browser: the automatic run waits for the words */
   waitWords?: boolean;
   /** SA onNeedWords: the plan needs the speech and there is none yet — the editor recognises it in the browser (true = words are coming, the run starts by itself) */
   onNeedWords?: () => Promise<boolean>;
   /** SA MG7: the genre picked on a Reels idea; preselected in the genre step (one tap confirms), sent with an automatic run */
   initialGenre?: MontageGenre;
+  /** SA MG6: the server switch MONTAGE_REFERENCE is on; off = no example zone and the montage request is unchanged */
+  referenceEnabled?: boolean;
   /** the person already allowed the stills for these videos (the consent of «Ролик из материалов»): this run sends them */
   autoFrames?: boolean;
   /** an automatic run finished and its result is in the project: the editor saves a version */
@@ -169,6 +173,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const [genreStatus, setGenreStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const genreRun = useRef(0);
   const pendingRun = useRef(false);
+  const reference = useMontageReference({ enabled: Boolean(referenceEnabled), projectId });
   const detectGenre = useCallback(async () => {
     if (!url || !video) return;
     const run = ++genreRun.current;
@@ -362,7 +367,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       const stills = framesAllowed ? await grabStills(url, stillTimes(video.duration, stillCountForGenre(genre ?? (auto ? initialGenre : null), video.duration))) : [];
       setPhase("running");
       const chosen = genre ?? (auto ? initialGenre ?? null : null);
-      const r0 = await call({ mode: "plan", request, stills, ...(chosen ? { genre: chosen } : {}) });
+      const r0 = await call({ mode: "plan", request, stills, ...(chosen ? { genre: chosen } : {}), ...(reference.skeleton ? { reference: reference.skeleton } : {}) });
       // a fresh cut from materials is already cut once on the server: a second cut here made the picture ragged (06.12)
       const r = auto ? { ...r0, plan: { ...r0.plan, cuts: [] } } : r0;
       if (r.framesRefused) say(`Часть кадров (${r.framesRefused}) не отправлена ИИ: на них люди без разрешения или материал на удержании.`, "info");
@@ -371,7 +376,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       void rate(r.plan);
       if (auto && onAutoDone) onAutoDone(); else say("Автомонтаж готов. Проверьте и сохраните версию.", "ok");
     } catch (e) { fail(e); } finally { setPhase(""); }
-  }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say, onAutoDone, onNeedWords, genre, rate, initialGenre]);
+  }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say, onAutoDone, onNeedWords, genre, rate, initialGenre, reference.skeleton]);
   // the words the editor recognised for a pressed «Смонтировать» have arrived: the plan call follows (SA)
   useEffect(() => { if (pendingRun.current && cw.length && !phase && !genreBlocks) { pendingRun.current = false; void run(false); } }, [cw.length, phase, genreBlocks, run]);
   // `?auto=claude` (a fresh cut from materials): starts once everything it needs is here — the sandbox, the brand kit (the
@@ -467,6 +472,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const busyText = !phase && autoWaiting ? t("montage.auto.waiting") : phase === "stills" ? "Готовлю кадры…" : phase === "running" ? "ИИ монтирует… обычно 2–5 минут" : phase === "checking" ? "Проверяю кадры…" : phase === "fixing" ? "ИИ правит найденное…" : "";
 
   // SA GenrePick (components/montage/genre-pick.tsx) with the panel's chips: confident — chosen in advance with spares; unsure — three equal chips; «Другой» lists all
+  const refReport = reference.skeleton && current && video ? referenceReport(reference.skeleton, current, video.duration) : null;
   const genreSelectable = selectableGenres(detection?.speechless ?? false);
   const genreSuggested = (detection?.top ?? []).map((c) => c.genre).filter((g) => genreSelectable.includes(g));
   const genreLead = detection?.top[0];
@@ -521,6 +527,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       </label>
       {!plan && genrePick}
       {!plan && <GenreGuideBrowser language={lang} />}
+      {!plan && referenceEnabled && canWrite && <ReferenceDrop language={lang} r={reference} />}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn-primary min-h-[44px]" onClick={() => void run(false)} disabled={!canWrite || busy || !url || !video || genreBlocks} data-testid="claude-run">{plan ? "Смонтировать заново" : "Смонтировать"}</button>
         {plan && <button type="button" className="btn-ghost min-h-[44px]" onClick={reset} disabled={busy}>Убрать монтаж ИИ</button>}
@@ -532,6 +539,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       {plan && current && (
         <div className="space-y-3 border-t border-line pt-3">
           <p className="text-sm">{note || plan.summary}</p>
+          {refReport && <ReferenceApplied language={lang} report={refReport} />}
           {scores && <MontageScores language={lang} scores={scores} judging={judging} busy={tipBusy || busy} readOnly={!canWrite} onApply={(tip) => void applyTip(tip)} />}
           {!!plan.limits?.length && <p className="text-xs text-muted" data-testid="claude-limits">{t("montage.claude.limits")}: {plan.limits.join(" · ")}</p>}
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /> Показывать анимации поверх</label>

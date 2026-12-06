@@ -214,7 +214,9 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   // The words of a fresh cut come from the server (whisper.cpp, text corrected and fitted to the sound). In a browser with WebGPU the
   // automatic montage first re-times them on the device, as Social Assist does (whisper-webgpu word times + alignScript keeps the text):
   // captions then follow the speech to the frame. Without WebGPU, with translated captions or on any failure the server's words stay.
-  const [retime, setRetime] = useState<"" | "running" | "done">(() => (autoClaude ? "" : "done"));
+  // Off for the automatic run (06.12): Whisper in the page froze the tab for minutes; the server words are DTW-timed and fitted
+  // to the sound already. The person can still re-time by hand («Распознать»).
+  const [retime, setRetime] = useState<"" | "running" | "done">("done");
   useEffect(() => {
     if (retime) return;
     if (audioState === "none") { setRetime("done"); return; }

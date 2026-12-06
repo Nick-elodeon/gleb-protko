@@ -93,3 +93,21 @@ describe("жанр до плана (SA MG2)", () => {
     expect(frames.storeSheets).not.toHaveBeenCalled();
   });
 });
+
+describe("титры без знаков препинания — функция SA", () => {
+  it("слово из одних знаков остаётся как было, тире по краям уходят, числа целы", async () => {
+    const { stripPunctuation } = await import("@/lib/montage/captions");
+    expect(["форма,", "«5500»", "16,95", "—да—", "светло-серый", "конец."].map(stripPunctuation)).toEqual(["форма", "5500", "16,95", "да", "светло-серый", "конец"]);
+  });
+});
+
+describe("песочница: текст полноэкранных вставок проверяется на safe zone (SA)", () => {
+  it("редактор шлёт safe и замеры полноэкранных на 0.65/0.9; песочница проверяет текст", () => {
+    const hook = readFileSync("src/app/(app)/content/video/[id]/claude-montage.tsx", "utf8");
+    expect(hook).toContain('post({ type: "measure", id, safe: SAFE_ZONE');
+    expect(hook).toContain("!a.fullscreen || f === 0.65 || f === 0.9");
+    expect(hook).toContain("found.filter((i) => cur.plan.animations.some((x) => x.name === i.name)).slice(0, 8)");
+    const runtime = readFileSync("public/montage-sandbox/runtime.js", "utf8");
+    expect(runtime).toContain("safeText(s.name, m.safe)");
+  });
+});

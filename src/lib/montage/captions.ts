@@ -9,15 +9,14 @@ export type CardLayout = { lines: Line[]; fontPx: number; lineH: number; width: 
 const fontString = (look: CaptionLook, family: string, px: number) => `${look.weight} ${px}px ${family}`;
 
 /** Lay out one card: wraps by measured width, shrinking the font until it fits maxLines. */
-/** Punctuation the Claude montage keeps out of captions (owner rule): marks go, numbers («16,95», «2.5») and hyphenated words stay. */
-export const stripPunct = (text: string) =>
-  text.replace(/(?<!\d)[.,]|[.,](?!\d)/gu, '').replace(/[!?;:«»"“”„()…—–]+/gu, '').replace(/^-+|-+$/gu, '');
-export const stripPunctuation = stripPunct;
+/** Punctuation marks around a caption word (the owner's Claude montage rule: captions without punctuation). Copied from SA. */
+export const stripPunctuation = (text: string) => text.replace(/[.,](?!\d)|(?<!\d)[.,]/gu, '').replace(/[!?;:«»"“”„()…]+/gu, '').replace(/^[—–-]+|[—–-]+$/gu, '').trim();
+export const stripPunct = stripPunctuation;
 
 export function layoutCard(ctx: Ctx, W: number, words: Word[], card: Card, look: CaptionLook, family: string, noPunct = false): CardLayout {
   const maxWidth = W * look.maxWidthPct / 100;
   let px = W * look.sizePct / 100;
-  const texts = words.slice(card.from, card.to + 1).map(w => { const t = noPunct ? stripPunct(w.text) : w.text; return look.upper ? t.toUpperCase() : t; });
+  const texts = words.slice(card.from, card.to + 1).map(w => { const t = noPunct ? stripPunctuation(w.text) || w.text : w.text; return look.upper ? t.toUpperCase() : t; });
   for (let attempt = 0; attempt < 6; attempt++) {
     ctx.font = fontString(look, family, px);
     const space = ctx.measureText(' ').width;

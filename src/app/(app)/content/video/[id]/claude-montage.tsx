@@ -274,7 +274,8 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   // text checks at settled moments; the visible footprint of every plaque over its whole life (for the caption guard)
   const measure = useCallback((p: Plan) => new Promise<Measured>((ok) => {
     const id = Math.floor(Math.random() * 1e9); measureWaiters.current.set(id, ok);
-    post({ type: "measure", id, samples: p.animations.filter((a) => !a.fullscreen).flatMap((a) => FOOTPRINT_AT.map((f) => ({ name: a.name, t: a.startSec + (a.endSec - a.startSec) * f, boxOnly: f !== 0.65 && f !== 0.9 }))) });
+    // SA: full-screen inserts are measured for their text only (safe zones); their footprint is the whole frame anyway
+    post({ type: "measure", id, safe: SAFE_ZONE, samples: p.animations.flatMap((a) => FOOTPRINT_AT.filter((f) => !a.fullscreen || f === 0.65 || f === 0.9).map((f) => ({ name: a.name, t: a.startSec + (a.endSec - a.startSec) * f, boxOnly: f !== 0.65 && f !== 0.9 }))) });
     setTimeout(() => { if (measureWaiters.current.delete(id)) ok({ issues: [], boxes: {} }); }, 20000);
   }), [post]);
 
@@ -308,9 +309,11 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       setIssues(found); onApply(cur.plan);
       if (!found.length || round >= 2) return;
       setPhase("fixing");
-      const frames = url && framesAllowed ? await grabStills(url, found.slice(0, 8).map((i) => { const a = cur.plan.animations.find((x) => x.name === i.name); return a ? a.startSec + (a.endSec - a.startSec) * 0.65 : 0; })) : [];
+      // SA: genre-rule remarks (pace, a second CTA) belong to the plan, not to one plaque: only the plaques' remarks get a frame
+      const framed = found.filter((i) => cur.plan.animations.some((x) => x.name === i.name)).slice(0, 8);
+      const frames = url && framesAllowed ? await grabStills(url, framed.map((i) => { const a = cur.plan.animations.find((x) => x.name === i.name)!; return a.startSec + (a.endSec - a.startSec) * 0.65; })) : [];
       // a revise that never comes back must not hang the editor (06.12: «ИИ правит…» for 15 min): the applied plan stays
-      try { cur = await call({ mode: "revise", plan: cur.plan, issues: found, frames: frames.map((f, k) => ({ name: found[k].name, ...f })) }); }
+      try { cur = await call({ mode: "revise", plan: cur.plan, issues: found, frames: frames.map((f, k) => ({ name: framed[k].name, ...f })) }); }
       catch (e) { say(`Мелкие правки не пришли (${errorMessage(e)}). Монтаж готов — можно сохранить или нажать «Поправить».`, "info"); return; }
     }
   }, [load, measure, call, onApply, url, captionBand, video, framesAllowed, say]);

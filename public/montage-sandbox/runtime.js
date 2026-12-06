@@ -146,6 +146,21 @@
     return Object.keys(out);
   }
 
+  // SA (owner 03.12): the text of EVERY animation, full-screen inserts too, stays inside the social-network safe zones (frame fractions in z)
+  function safeText(name, z) {
+    var layer = stage.querySelector('[data-anim="' + CSS.escape(name) + '"]'); if (!layer) return [];
+    var S = stage.getBoundingClientRect(), out = {}, walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT), n;
+    while ((n = walker.nextNode())) {
+      var txt = n.textContent.trim(); if (!txt) continue;
+      var cs = getComputedStyle(n.parentElement); if (+cs.opacity === 0 || cs.visibility === 'hidden') continue;
+      var range = document.createRange(); range.selectNodeContents(n); var R = range.getBoundingClientRect(); if (!R.width) continue;
+      var x0 = (R.left - S.left) / S.width, x1 = (R.right - S.left) / S.width, y0 = (R.top - S.top) / S.height, y1 = (R.bottom - S.top) / S.height, e = 0.004;
+      var right = 1 - (y1 > z.rightFrom ? z.right : z.side);
+      if (x0 < z.side - e || x1 > right + e || y0 < z.top - e || y1 > 1 - z.bottom + e) out['текст «' + txt.slice(0, 30) + '» вне safe zone соцсетей — перенеси его внутрь'] = 1;
+    }
+    return Object.keys(out);
+  }
+
   // Visible footprint of one layer in frame fractions: text, filled/bordered/shadowed boxes, images, svg (clipped to the layer).
   var paintRe = /rgba?\((?:\s*\d+\s*,){3}\s*0\s*\)|transparent/;
   function footprint(name) {
@@ -314,6 +329,7 @@
         samples.forEach(function (s) {
           t = s.t; ReactDOM.flushSync(render);
           if (!s.boxOnly) measure(s.name).forEach(function (p) { (res[s.name] = res[s.name] || {})[p] = 1; });
+          if (!s.boxOnly && m.safe) safeText(s.name, m.safe).forEach(function (p) { (res[s.name] = res[s.name] || {})[p] = 1; });
           var f = footprint(s.name), b = boxes[s.name];
           if (f) boxes[s.name] = b ? { x: Math.min(b.x, f.x), y: Math.min(b.y, f.y), w: Math.max(b.x + b.w, f.x + f.w) - Math.min(b.x, f.x), h: Math.max(b.y + b.h, f.y + f.h) - Math.min(b.y, f.y) } : f;
         });

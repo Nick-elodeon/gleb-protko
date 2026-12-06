@@ -68,6 +68,8 @@ export type RenderInput = {
   lang?: "lv" | "ru" | "en";
   /** The brand's heading and text fonts (style pack); bundled free fonts only, others fall back to the defaults. */
   fonts?: { heading?: string; body?: string };
+  /** reel_cover: title position chosen so it does not cover the face */
+  layout?: "top" | "middle" | "bottom";
 };
 
 /** Render a frame to JPEG (Instagram accepts JPEG only for images). */
@@ -86,6 +88,7 @@ export async function renderFrame(input: RenderInput): Promise<{ jpeg: Buffer; w
     index: input.index,
     total: input.total,
     lang: input.lang,
+    layout: input.layout,
   };
   const svg = await satori(t.render(ctx) as Parameters<typeof satori>[0], {
     width: t.width,

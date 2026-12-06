@@ -30,6 +30,8 @@ const EVENT_TEXT: Record<string, string> = {
 export function PostEditor(props: {
   post: { id: string; business: "polar" | "homestory"; format: "story" | "post" | "carousel" | "reel"; status: string; updatedAt: string; language: string; caption: string; hashtags: string[]; frames: Frame[]; brief: string; pillar: string | null; videoOptions: VO };
   outputs: Media[]; cover: string | null; sources: Media[]; templates: Tpl[];
+  /** Reels: the cover variants (2–3) and which one is the cover now */
+  coverId?: string | null; coverOptions?: { id: string; key: string; why: string }[];
   events: { id: string; type: string; message: string; actor: string; at: string }[];
   insights: { views: number; reach: number; saves: number; shares: number; likes: number; comments: number }[];
   scheduledAt?: string | null; stuck?: boolean; aiReady?: boolean; canApprove?: boolean;
@@ -134,7 +136,26 @@ export function PostEditor(props: {
             ))}
           </div>
         )}
-        {props.cover && (
+        {(props.coverOptions?.length ?? 0) > 1 && (
+          <div className="card space-y-2 p-3" data-testid="cover-options">
+            <div className="text-sm font-bold">{tl("content.editor.coverPick")}</div>
+            <div className="grid grid-cols-3 gap-2">
+              {props.coverOptions!.map((o, i) => {
+                const on = o.id === props.coverId;
+                return (
+                  <button key={o.id} type="button" disabled={!!busy || on} title={o.why || undefined} aria-pressed={on}
+                    onClick={() => call("cover", "POST", { action: "pick_cover", assetId: o.id }, tl("content.editor.coverPicked"))}
+                    className={clsx("relative overflow-hidden rounded-lg border-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2", on ? "border-primary" : "border-transparent hover:border-line")}>
+                    <img src={`/api/files/${o.key}`} alt={tl("content.editor.coverVariant", { n: i + 1 })} className="aspect-[9/16] w-full object-cover" />
+                    {on && <span className="absolute left-1 top-1 rounded bg-primary px-1.5 py-0.5 text-[11px] font-bold text-white">{tl("content.editor.coverChosen")}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-xs text-muted">{tl("content.editor.coverHint")}</p>
+          </div>
+        )}
+        {props.cover && !((props.coverOptions?.length ?? 0) > 1) && (
           <div className="flex items-center justify-center gap-3 text-xs text-muted">
             <img src={`/api/files/${props.cover}`} alt={tl("content.editor.oblozhka")} className="h-24 rounded-md" />{tl("content.editor.oblozhkaReels")}
           </div>

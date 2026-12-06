@@ -160,5 +160,7 @@ export type VideoOptions = {
    * Считается ПО ИСХОДНИКУ поста; когда у поста появляется готовый экспорт из редактора, поле снимается (`pushExportToPost`).
    */
   cut?: { segments: { start: number; end: number }[]; focusX: number; fit: "cover" | "blur" };
+  /** Reels cover variants made after the render (2–3, the person picks one; `content/reel-covers.ts`). */
+  coverOptions?: { assetId: string; t: number; pos: "top" | "middle" | "bottom"; why?: string }[];
 };
 

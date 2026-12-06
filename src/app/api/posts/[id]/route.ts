@@ -109,6 +109,8 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("send_preview") }),
   /** stop a stuck/finished generation and edit by hand */
   z.object({ action: z.literal("to_draft") }),
+  /** Reels: one of the cover variants made after the render becomes the cover */
+  z.object({ action: z.literal("pick_cover"), assetId: z.string().uuid() }),
   /** manual mode: the post was published by hand in Instagram */
   z.object({ action: z.literal("mark_published"), url: z.string().url().max(500).regex(/^https?:\/\//i).optional().or(z.literal("")) }),
 ]);
@@ -181,6 +183,14 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
       await stopQueued(cur.status, "пост пересобирается");
       await db().update(schema.posts).set({ status: "generating", updatedAt: new Date() }).where(eq(schema.posts.id, id));
       await enqueue(Q.renderPost, { postId: id });
+      return json({ ok: true });
+    }
+    case "pick_cover": {
+      const cur = await getPost(id);
+      if (isLocked(cur.status)) throw new HttpError(409, "Пост запланирован или опубликован — сначала отклони публикацию");
+      if (!(cur.videoOptions?.coverOptions ?? []).some((o) => o.assetId === a.assetId)) throw new HttpError(400, "Такого варианта обложки у поста нет.");
+      await db().update(schema.posts).set({ coverAssetId: a.assetId, updatedAt: new Date() }).where(eq(schema.posts.id, id));
+      await logEvent(id, "edited", "Выбрана другая обложка", actor);
       return json({ ok: true });
     }
     case "to_draft": {

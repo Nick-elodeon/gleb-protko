@@ -25,6 +25,8 @@ export type TemplateCtx = {
   lang?: "lv" | "ru" | "en";
   index?: number; // slide number (1-based)
   total?: number;
+  /** reel_cover: where the title stands so it does not cover the face (picked from the frame) */
+  layout?: "top" | "middle" | "bottom";
 };
 
 export type TemplateDef = {
@@ -413,8 +415,10 @@ export const templates: TemplateDef[] = [
     render: (c) => (
       <div style={root(S.width, S.height, c.colors.bg)}>
         {c.photo && <Photo src={c.photo} w={S.width} h={S.height} />}
-        <Shade w={S.width} h={S.height} from={0.1} to={0.6} />
-        <div style={{ position: "absolute", left: 80, right: 80, top: 760, display: "flex", flexDirection: "column", gap: 24 }}>
+        {c.layout === "top" || c.layout === "bottom"
+          ? <div style={{ position: "absolute", top: 0, left: 0, width: S.width, height: S.height, display: "flex", backgroundImage: c.layout === "top" ? "linear-gradient(180deg, rgba(6,16,28,0) 8%, rgba(6,16,28,0.62) 22%, rgba(6,16,28,0.0) 48%)" : "linear-gradient(180deg, rgba(6,16,28,0) 52%, rgba(6,16,28,0.62) 76%, rgba(6,16,28,0.0) 92%)" }} />
+          : <Shade w={S.width} h={S.height} from={0.1} to={0.6} />}
+        <div style={{ position: "absolute", left: 80, right: 80, ...(c.layout === "top" ? { top: 330 } : c.layout === "bottom" ? { bottom: 330 } : { top: 760 }), display: "flex", flexDirection: "column", gap: 24 }}>
           <div style={{ display: "flex", fontFamily: "Unbounded", fontSize: titleSize(f(c, "title", 40), 96), color: "#FFFFFF", lineHeight: 1.08 }}>{f(c, "title", 40)}</div>
         </div>
       </div>

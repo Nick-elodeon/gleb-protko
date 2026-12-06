@@ -604,5 +604,10 @@
   "content.editor.stuckRestart": "Запустить заново",
   "content.editor.stuckRestarted": "Запущено заново",
   "content.studio.montageClaude": "Смонтировать рилс",
-  "content.studio.montageClaudeHint": "Нарежем выбранные видео, поставим подсъёмы поверх речи, добавим титры и графику в стиле бренда. Дальше — проверить и «Экспорт и пост»."
+  "content.studio.montageClaudeHint": "Нарежем выбранные видео, поставим подсъёмы поверх речи, добавим титры и графику в стиле бренда. Дальше — проверить и «Экспорт и пост».",
+  "content.editor.coverPick": "Обложка: выберите вариант",
+  "content.editor.coverPicked": "Обложка выбрана",
+  "content.editor.coverVariant": "Вариант обложки {n}",
+  "content.editor.coverChosen": "Обложка",
+  "content.editor.coverHint": "Кадры с лучшим выражением лица, надпись поставлена так, чтобы не закрывать лицо. Нажмите на вариант, чтобы сделать его обложкой."
 }

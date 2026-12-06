@@ -604,5 +604,10 @@
   "content.editor.stuckRestart": "Palaist vēlreiz",
   "content.editor.stuckRestarted": "Palaists vēlreiz",
   "content.studio.montageClaude": "Samontēt rīlu",
-  "content.studio.montageClaudeHint": "Sagriezīsim izvēlētos video, ieliksim papildkadrus pāri runai, pievienosim titrus un grafiku zīmola stilā. Pēc tam — pārbaudīt un «Eksports un ieraksts»."
+  "content.studio.montageClaudeHint": "Sagriezīsim izvēlētos video, ieliksim papildkadrus pāri runai, pievienosim titrus un grafiku zīmola stilā. Pēc tam — pārbaudīt un «Eksports un ieraksts».",
+  "content.editor.coverPick": "Vāks: izvēlieties variantu",
+  "content.editor.coverPicked": "Vāks izvēlēts",
+  "content.editor.coverVariant": "Vāka variants {n}",
+  "content.editor.coverChosen": "Vāks",
+  "content.editor.coverHint": "Kadri ar labāko sejas izteiksmi, uzraksts novietots tā, lai neaizsegtu seju. Nospiediet variantu, lai to padarītu par vāku."
 }

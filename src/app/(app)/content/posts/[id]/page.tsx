@@ -89,6 +89,8 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
         }}
         outputs={outputs.map((a) => ({ id: a.id, kind: a.kind as MediaKind, key: a.storageKey }))}
         cover={cover ? cover.storageKey : null}
+        coverId={post.coverAssetId}
+        coverOptions={(await getAssets((post.videoOptions?.coverOptions ?? []).map((o) => o.assetId))).map((a) => ({ id: a.id, key: a.storageKey, why: post.videoOptions?.coverOptions?.find((o) => o.assetId === a.id)?.why ?? "" }))}
         sources={sources.map((a) => ({ id: a.id, kind: a.kind as MediaKind, key: a.storageKey }))}
         templates={tpl}
         events={events.map((e) => ({ id: e.id, type: e.type, message: e.message, actor: e.actor, at: formatInTimeZone(e.createdAt, tz, "dd.MM HH:mm") }))}

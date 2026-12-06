@@ -208,10 +208,17 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean; k
       coverSource = res.cover;
     }
     const coverFrame = post.frames.find((f) => f.template === "reel_cover");
-    const coverJpeg = (await renderFrame({
-      templateId: "reel_cover", fields: coverFrame?.fields ?? { title: vo.coverTitle ?? "" }, photo: coverSource, brand, logo, lang: post.language, fonts: stylePackOf(post.business, brand).fonts,
-    })).jpeg;
-    coverAssetId = (await saveRendered(coverJpeg, "image/jpeg", "jpg", 1080, 1920)).id;
+    const coverFields = coverFrame?.fields ?? { title: vo.coverTitle ?? "" };
+    const drawCover = async (photo: Buffer | null, layout?: "top" | "middle" | "bottom") => (await saveRendered((await renderFrame({
+      templateId: "reel_cover", fields: coverFields, photo, brand, logo, lang: post.language, fonts: stylePackOf(post.business, brand).fonts, layout,
+    })).jpeg, "image/jpeg", "jpg", 1080, 1920)).id;
+    // 2–3 cover variants: frames where the face looks good, the title placed off the face (owner, 06.12); the first is suggested
+    const options = await (await import("@/lib/content/reel-covers")).makeCoverOptions({
+      postId, business: post.business, title: coverFields.title ?? "", videoAssetId: outputs[0], sourceAssetIds: post.sourceAssetIds,
+      render: (frame, pos) => drawCover(frame, pos),
+    }).catch((e: Error) => { console.warn("[reel-cover] options", e.message.slice(0, 200)); return []; });
+    coverAssetId = options[0]?.assetId ?? await drawCover(coverSource);
+    await update(postId, { videoOptions: { ...vo, ...(post.videoOptions ?? {}), coverOptions: options } });
   } else {
     const total = post.frames.length;
     for (let i = 0; i < post.frames.length; i++) {

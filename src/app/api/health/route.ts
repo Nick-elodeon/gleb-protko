@@ -10,6 +10,14 @@ export const dynamic = "force-dynamic";
  * worker is required (production) — the worker heartbeat is older than WORKER_STALE_MINUTES (critic P0-1).
  * A young web process gets a grace period, so a deploy's healthcheck is not failed by the worker that is still starting.
  */
+/** Montage jobs running in this web process (they live in memory): the auto-update waits while any runs. */
+function busyJobs(): number {
+  const g = globalThis as unknown as { __gpFromMaterials?: Map<string, { status: string }>; __gpClaudeJobs?: Map<string, { status: string }> };
+  let n = 0;
+  for (const m of [g.__gpFromMaterials, g.__gpClaudeJobs]) for (const j of m?.values() ?? []) if (j.status === "running") n++;
+  return n;
+}
+
 export async function GET() {
   const boot = bootProblems();
   try {
@@ -23,7 +31,7 @@ export async function GET() {
   const fatal = boot.some((p) => p.level === "fatal");
   const ok = !fatal && !workerBad;
   return Response.json({
-    ok, db: true, ...(ok && boot.length ? { warning: true } : {}),
+    ok, db: true, busy: busyJobs(), ...(ok && boot.length ? { warning: true } : {}),
     worker: worker ? { status: worker.status, lastAt: worker.lastAt, ageSec: worker.ageSec, required } : { status: "unknown", required },
     ...(boot.length ? { boot: boot.map((p) => ({ level: p.level, code: p.code })) } : {}),
   }, { status: ok ? 200 : 503 });

@@ -50,14 +50,23 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
     try {
       const { jobId } = await api<{ jobId: string }>("/api/video/from-materials", { method: "POST", body: { business, materialIds: picked, language: lang, request, aiConsent: consent } });
       setJob({ status: "running", stage: "prepare", elapsedSec: 0 });
+      let misses = 0;
       timer.current = setInterval(async () => {
         try {
           const st = await api<Job>(`/api/video/from-materials?job=${jobId}`);
+          misses = 0;
           setJob(st);
           if (st.status !== "running" && timer.current) { clearInterval(timer.current); timer.current = null; }
           // done: straight into the editor, where Claude adds graphics and captions by itself
           if (st.status === "done") router.push(`${st.result.url}${st.result.url.includes("?") ? "&" : "?"}auto=claude&req=${encodeURIComponent(request.slice(0, 1500))}`);
-        } catch (e) { setError(errorMessage(e)); if (timer.current) { clearInterval(timer.current); timer.current = null; } }
+        } catch (e) {
+          // a short server restart is not a failure: keep asking for ~2 minutes; a job the server no longer knows is lost
+          const lost = /404|не найден/iu.test(errorMessage(e));
+          if (!lost && ++misses <= 40) return;
+          setJob(null);
+          setError(lost ? "Сборка прервалась: сервер перезапускался. Нажмите ещё раз — выбор и задача сохранены." : errorMessage(e));
+          if (timer.current) { clearInterval(timer.current); timer.current = null; }
+        }
       }, 3000);
     } catch (e) { setError(errorMessage(e)); }
   }

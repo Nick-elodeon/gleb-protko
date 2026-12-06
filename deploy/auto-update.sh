@@ -10,5 +10,13 @@ docker pull -q "$IMAGE" >/dev/null
 NEW="$(docker image inspect "$IMAGE" --format '{{.Id}}')"
 CUR="$(docker image inspect gleb-protko:latest --format '{{.Id}}' 2>/dev/null || true)"
 [ "$NEW" = "$CUR" ] && exit 0
+# a montage is being built in the web process (its job lives in memory): wait for the next run, at most 45 minutes
+BUSY="$(docker compose exec -T web node -e "fetch('http://localhost:3000/api/health').then(r=>r.json()).then(j=>console.log(j.busy||0)).catch(()=>console.log(0))" 2>/dev/null || echo 0)"
+WAIT_FILE=/tmp/gleb-protko-auto-update.waiting
+if [ "${BUSY:-0}" != "0" ]; then
+  [ -f "$WAIT_FILE" ] || date +%s > "$WAIT_FILE"
+  if [ $(( $(date +%s) - $(cat "$WAIT_FILE") )) -lt 2700 ]; then echo "auto-update: montage running ($BUSY), later"; exit 0; fi
+fi
+rm -f "$WAIT_FILE"
 echo "auto-update: new image $NEW (was ${CUR:-none})"
 SUDO_USER="${AUTO_UPDATE_USER:-ubuntu}" bash deploy/pull-update.sh

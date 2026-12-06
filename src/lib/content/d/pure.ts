@@ -509,8 +509,15 @@ export function selectIdeas(raw: IdeaCandidate[], ctx: SelectContext): Selection
 }
 
 /** Brief of a post from a generated idea (title, angle, hook, plan of the format, caption draft, CTA, language): the post writer's input. */
+/** SA components/plan-autopilot.tsx `ideaBrief`, as is. */
+export function saIdeaBrief(idea: { title: string; hook: string; audience: string; emotion: string; cta: string }) {
+  return [idea.title, idea.hook, idea.audience, idea.emotion, idea.cta].join("\n\n");
+}
+
 export function richIdeaBrief(i: { title: string; hook?: string | null; cta?: string | null; format: Fmt; details?: Record<string, unknown> | null }): string {
-  const d = (i.details ?? {}) as Partial<IdeaCandidate> & { why?: string; language?: string; cta_type?: string };
+  const d = (i.details ?? {}) as Partial<IdeaCandidate> & { why?: string; language?: string; cta_type?: string; generator?: string; audience?: string; emotion?: string };
+  // Social Assist «Создать карусель» from a plan idea (plan-autopilot ideaBrief): title, hook, audience, emotion and CTA, one per paragraph.
+  if (d.generator === "sa_two_step" && i.format === "carousel") return saIdeaBrief({ title: i.title, hook: i.hook ?? "", audience: d.audience ?? "", emotion: d.emotion ?? "", cta: i.cta ?? "" });
   if (!d.angle && !d.format_plan && !d.caption_draft) return ideaBrief(i, d.language === "lv" ? "lv" : "ru");
   const fp = (d.format_plan ?? {}) as FormatPlan;
   const lines: string[] = [`Тема: ${i.title}.`];

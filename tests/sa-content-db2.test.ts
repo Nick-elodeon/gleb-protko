@@ -9,6 +9,8 @@ import { resetAiDb, fixture } from "./ai-setup";
 import { scenePng } from "./scene-png";
 
 useTestEnv();
+// the panel's earlier idea-engine path (slot generator + analyst); «Собрать неделю» now runs SA's two-step plan (tests/sa-plan-db.test.ts)
+process.env.PLAN_SA_TWO_STEP = "0";
 vi.mock("@/lib/queue", () => ({ Q: { generatePost: "generate-post", generateCarousel: "generate-carousel" }, enqueue: vi.fn(async () => "job"), boss: vi.fn(), stopBoss: vi.fn(), useWorkerBoss: vi.fn() }));
 
 let dbm: typeof import("@/lib/db");

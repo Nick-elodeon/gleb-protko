@@ -10,6 +10,8 @@ import { useTestEnv } from "./setup-db";
 import { resetAiDb, fixture } from "./ai-setup";
 
 useTestEnv();
+// the panel's earlier idea-engine path (slot generator + analyst); «Собрать неделю» now runs SA's two-step plan (tests/sa-plan-db.test.ts)
+process.env.PLAN_SA_TWO_STEP = "0";
 const MEMORY_HASH = "8cd18bd082ecf95bb1bd845ead4e03aeb68d0d8c233fe61730152fe75eac29f6";
 const enqueue = vi.fn(async () => "job");
 vi.mock("@/lib/queue", () => ({ Q: { generatePost: "generate-post", generateCarousel: "generate-carousel", ideaAnalyse: "idea-analyse" }, enqueue: (...a: unknown[]) => (enqueue as (...x: unknown[]) => unknown)(...a), boss: vi.fn(), stopBoss: vi.fn(), useWorkerBoss: vi.fn() }));

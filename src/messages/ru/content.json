@@ -598,5 +598,9 @@
   "content.videoPublish.sobratVideo": "Собрать видео",
   "content.videoPublish.sozdatPostReels": "Создать пост Reels",
   "content.videoPublish.videoPokaBezPosta": "Видео пока без поста",
-  "content.videoPublish.videoVPoste": "Видео в посте Reels. Осталось проверить подпись и выбрать время"
+  "content.videoPublish.videoVPoste": "Видео в посте Reels. Осталось проверить подпись и выбрать время",
+  "content.editor.stuckTitle": "Готовится дольше обычного",
+  "content.editor.stuckText": "Похоже, задание прервалось (например, при обновлении панели). Запустите его заново или правьте вручную.",
+  "content.editor.stuckRestart": "Запустить заново",
+  "content.editor.stuckRestarted": "Запущено заново"
 }

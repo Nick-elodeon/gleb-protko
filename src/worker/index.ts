@@ -1,4 +1,4 @@
-import { and, eq, lt } from "drizzle-orm";
+import { and, eq, gt, lt } from "drizzle-orm";
 import { boss, enqueue, Q, stopBoss, useWorkerBoss, ADS_ACTIONS_QUEUE_OPTS, TRACKING_QUEUE_OPTS } from "@/lib/queue";
 import { assertStorageReady } from "@/lib/storage";
 import { env, integrationStatus } from "@/lib/env";
@@ -75,6 +75,18 @@ async function ingestAsset({ assetId }: { assetId: string }) {
     await db().update(schema.materialItems).set({ description: patch.description, tagsAi: patch.tags ?? [], updatedAt: new Date() })
       .where(eq(schema.materialItems.assetId, assetId));
   }
+}
+
+/** At startup: posts left in "generating" by the previous process (restart during an update) are queued again. */
+async function resumeGenerating(bootAt: Date) {
+  const rows = await db().select({ id: schema.posts.id, format: schema.posts.format }).from(schema.posts)
+    .where(and(eq(schema.posts.status, "generating"), lt(schema.posts.updatedAt, bootAt), gt(schema.posts.updatedAt, new Date(bootAt.getTime() - 24 * 3600_000))));
+  for (const r of rows) {
+    const key = `gen-resume:${r.id}:${bootAt.getTime()}`;
+    if (r.format === "carousel") await enqueue(Q.generateCarousel, { postId: r.id, actorId: null }, { singletonKey: key });
+    else await enqueue(Q.generatePost, { postId: r.id }, { singletonKey: key });
+  }
+  if (rows.length) console.log(`[worker] resumed generating=${rows.length}`);
 }
 
 /** Posts stuck in "publishing" (worker crash) go back to the queue. */
@@ -521,6 +533,7 @@ async function main() {
   await b.schedule(Q.weeklyReport, "0 9 * * 1", null, { tz });
 
   await recoverStuck();
+  void resumeGenerating(new Date(Date.now() - 5_000)).catch((e) => console.error("[worker] resume", e));
   setInterval(() => recoverStuck().catch(console.error), 10 * 60_000).unref();
 
   const shutdown = async () => {

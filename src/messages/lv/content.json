@@ -598,5 +598,9 @@
   "content.videoPublish.sobratVideo": "Salikt video",
   "content.videoPublish.sozdatPostReels": "Izveidot Reels ierakstu",
   "content.videoPublish.videoPokaBezPosta": "Video pagaidām bez ieraksta",
-  "content.videoPublish.videoVPoste": "Video ir Reels ierakstā. Atliek pārbaudīt parakstu un izvēlēties laiku"
+  "content.videoPublish.videoVPoste": "Video ir Reels ierakstā. Atliek pārbaudīt parakstu un izvēlēties laiku",
+  "content.editor.stuckTitle": "Gatavojas ilgāk nekā parasti",
+  "content.editor.stuckText": "Šķiet, uzdevums tika pārtraukts (piemēram, paneļa atjauninājuma laikā). Palaidiet to vēlreiz vai labojiet manuāli.",
+  "content.editor.stuckRestart": "Palaist vēlreiz",
+  "content.editor.stuckRestarted": "Palaists vēlreiz"
 }

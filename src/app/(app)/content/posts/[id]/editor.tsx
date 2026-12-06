@@ -180,9 +180,18 @@ export function PostEditor(props: {
 
         {props.stuck && (
           <div className="space-y-2">
-            <NotConnected what={props.aiReady ? tl("content.editor.fonovayaObrabotkaVorker") : tl("content.common.ii")} manualAction={tl("content.editor.ostanoviteZadanieIZapolnite")}
-              href={props.aiReady ? "/settings#integrations" : "/settings#integrations"} hrefLabel={tl("content.editor.chtoPodklyuchit")} />
-            <button type="button" disabled={!!busy} onClick={() => call("draft", "POST", { action: "to_draft" }, tl("content.editor.generaciyaOstanovlenaMozhnoPravit"))} className="btn-primary">{tl("content.editor.pravitVruchnuyu")}</button>
+            {props.aiReady ? (
+              <div role="status" className="rounded-xl border border-warn/30 bg-warn/[0.06] p-4 text-sm">
+                <p className="font-semibold">{tl("content.editor.stuckTitle")}</p>
+                <p className="mt-1 text-muted">{tl("content.editor.stuckText")}</p>
+              </div>
+            ) : (
+              <NotConnected what={tl("content.common.ii")} manualAction={tl("content.editor.ostanoviteZadanieIZapolnite")} href="/settings#integrations" hrefLabel={tl("content.editor.chtoPodklyuchit")} />
+            )}
+            <div className="flex flex-wrap gap-2">
+              {props.aiReady && <button type="button" disabled={!!busy} onClick={() => call("regen", "POST", { action: "regenerate", instruction: "" }, tl("content.editor.stuckRestarted"))} className="btn-primary">{tl("content.editor.stuckRestart")}</button>}
+              <button type="button" disabled={!!busy} onClick={() => call("draft", "POST", { action: "to_draft" }, tl("content.editor.generaciyaOstanovlenaMozhnoPravit"))} className={props.aiReady ? "btn-ghost" : "btn-primary"}>{tl("content.editor.pravitVruchnuyu")}</button>
+            </div>
           </div>
         )}
         {!props.aiReady && !props.stuck && post.status === "draft" && <NotConnected what={tl("content.common.ii")} manualAction={tl("content.editor.vpishitePodpisITeksty")} />}

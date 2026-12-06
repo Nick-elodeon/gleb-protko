@@ -49,12 +49,12 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const pool: { a: typeof schema.assets.$inferSelect; m: typeof schema.materialItems.$inferSelect }[] = session && can(session, "pool.read") ? await db().select({ a: A, m: M }).from(M).innerJoin(A, eq(A.id, M.assetId))
     .where(and(isNull(M.deletedAt), isNull(A.deletedAt), like(A.storageKey, "pool/%"), notInArray(M.state, ["trashed", "archived"]), inArray(A.kind, [...MEDIA_KINDS]),
       or(isNull(M.business), inArray(M.business, session.businesses))))
-    .orderBy(desc(M.createdAt)).limit(60) : [];
-  // фото серии могут быть старше последних 60: добавляем их отдельно
+    .orderBy(desc(M.createdAt)).limit(2000) : [];
+  // фото серии могут быть вне выборки: добавляем их отдельно
   const missing = prop ? prop.assetIds.filter((id) => !pool.some(({ a }) => a.id === id)) : [];
   const extra = missing.length ? await db().select({ a: A, m: M }).from(M).innerJoin(A, eq(A.id, M.assetId)).where(and(inArray(A.id, missing), isNull(M.deletedAt), isNull(A.deletedAt))) : [];
   pool.push(...extra);
-  const legacy = await db().select().from(A).where(and(notInArray(A.source, ["render", "ai"]), eq(A.visibility, "public"), inArray(A.kind, [...MEDIA_KINDS]), isNull(A.deletedAt))).orderBy(desc(A.createdAt)).limit(60);
+  const legacy = await db().select().from(A).where(and(notInArray(A.source, ["render", "ai"]), eq(A.visibility, "public"), inArray(A.kind, [...MEDIA_KINDS]), isNull(A.deletedAt))).orderBy(desc(A.createdAt)).limit(500);
   const assets = [
     // A video gets its poster from the worker; until then the tile shows only the «▶ видео» badge (no original in the grid).
     ...pool.map(({ a, m }) => {
@@ -62,7 +62,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
       return { ...a, createdAt: m.createdAt, capturedAt: m.capturedAt, thumb: noPoster ? null : `/api/pool/${m.id}/thumb`, src: noPoster ? "" : `/api/pool/${m.id}/preview` };
     }),
     ...legacy.map((a) => ({ ...a, capturedAt: null as Date | null, thumb: null as string | null, src: `/api/files/${a.storageKey}` })),
-  ].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime()).slice(0, 60 + extra.length);
+  ].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime());
   // «Сделать пост» from a material card: that file preselected, its note as the brief, its brand.
   const fromPool = sp.asset ? pool.find(({ a }) => a.id === sp.asset) ?? null : null;
   // Ideas of the chosen business (and the ones nobody assigned yet), not of everyone.

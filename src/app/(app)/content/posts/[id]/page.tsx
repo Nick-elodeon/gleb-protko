@@ -95,7 +95,7 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
         scheduledAt={post.scheduledAt?.toISOString() ?? null}
         canApprove={canApprove}
         aiReady={await aiReady()}
-        stuck={post.status === "generating" && Date.now() - post.updatedAt.getTime() > 120_000}
+        stuck={post.status === "generating" && Date.now() - post.updatedAt.getTime() > (post.format === "reel" ? 15 : 5) * 60_000}
         insights={insights.map((i) => ({ views: i.views, reach: i.reach, saves: i.saves, shares: i.shares, likes: i.likes, comments: i.comments }))}
       />
       )}

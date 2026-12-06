@@ -26,12 +26,14 @@ export async function GET() {
     return Response.json({ ok: false, db: false }, { status: 503 });
   }
   const worker = await workerHealth().catch(() => null);
+  // a week plan being built (worker, minutes of AI calls) also holds the auto-update: a restart killed it on 07.12
+  const plans = await db().execute(sql`select count(*)::int as n from plan_runs where status in ('queued','running') and created_at > now() - interval '30 minutes'`).then((r) => Number((r as unknown as { n: number }[])[0]?.n ?? 0)).catch(() => 0);
   const required = workerRequired();
   const workerBad = required && (!worker || workerDown(worker));
   const fatal = boot.some((p) => p.level === "fatal");
   const ok = !fatal && !workerBad;
   return Response.json({
-    ok, db: true, busy: busyJobs(), ...(ok && boot.length ? { warning: true } : {}),
+    ok, db: true, busy: busyJobs() + plans, ...(ok && boot.length ? { warning: true } : {}),
     worker: worker ? { status: worker.status, lastAt: worker.lastAt, ageSec: worker.ageSec, required } : { status: "unknown", required },
     ...(boot.length ? { boot: boot.map((p) => ({ level: p.level, code: p.code })) } : {}),
   }, { status: ok ? 200 : 503 });

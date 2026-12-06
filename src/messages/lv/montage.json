@@ -62,5 +62,6 @@
   "montage.ins.photo": "Foto",
   "montage.ins.video": "Video",
   "montage.ins.close": "Aizvērt",
-  "montage.ins.selected": "Ieliktnis «{name}»"
+  "montage.ins.selected": "Ieliktnis «{name}»",
+  "montage.inline.aria": "Plāksnītes teksts: Enter — gatavs, Esc — aizvērt"
 }

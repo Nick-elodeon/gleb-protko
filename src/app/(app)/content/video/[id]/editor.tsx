@@ -29,7 +29,7 @@ import { clock } from "./util";
 import { loadBundledFace } from "@/lib/video-editor/client/fonts";
 import { styleFamilies } from "@/lib/video-editor/brand-style";
 import { projectFromClaude, type ClaudeMontagePlan } from "@/lib/montage/claude/plan";
-import { useClaudeMontage } from "./claude-montage";
+import { useClaudeMontage, type TextHit } from "./claude-montage";
 import { BrandSuggestCard } from "./panel-brand-suggest";
 import { TimelineTools } from "./timeline-tools";
 import { dipOutputSpans, mutedOutputSpans, removeItem, type TlRef } from "@/lib/video-editor/timeline";
@@ -354,6 +354,22 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     if (d.box) d.box = { ...d.box, x: d.box.x + c.dx, y: d.box.y + c.dy };
     setHist((h) => setLive(h, moveAnim(h.present, d.name, c.dx, c.dy)));
   };
+  // double click on a plaque's text: edit that text in place (B5, as in Social Assist)
+  const [inlineEdit, setInlineEdit] = useState<TextHit | null>(null);
+  const onCanvasDouble = (e: React.MouseEvent) => {
+    if (!plaquesShown || !canWrite) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    void claude.textAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height).then((h) => {
+      if (!h || !histRef.current.present.anims?.some((a) => a.name === h.name)) return;
+      setSelAnim(h.name); setTab("plaques"); setInlineEdit(h);
+    });
+  };
+  const editAnimText = (name: string, key: string, value: string | number) => setProj((d) => ({
+    ...d,
+    anims: (d.anims ?? []).map((a) => (a.name === name ? { ...a, props: { ...(a.props ?? {}), [key]: value } } : a)),
+    // the plan keeps the same props: a later revision starts from the edited text
+    ...(d.claude ? { claude: { ...d.claude, animations: d.claude.animations.map((a) => (a.name === name ? { ...a, props: { ...a.props, [key]: value } } : a)) } } : {}),
+  }));
   const onCanvasUp = () => {
     held.current = false;
     const d = drag.current; drag.current = null;
@@ -469,9 +485,27 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
                   <video ref={videoRef} src={url ?? undefined} className="hidden" playsInline preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} data-testid="video-el"
                     onError={() => say("Браузер не смог воспроизвести этот файл.", "bad")} />
                   <canvas ref={canvasRef} width={size.w} height={size.h} className="h-full w-full object-contain" data-testid="video-canvas" role="img" aria-label="Предпросмотр ролика с титрами"
-                    style={plaquesShown ? { touchAction: "none" } : undefined} onPointerDown={onCanvasDown} onPointerMove={onCanvasMove} onPointerUp={onCanvasUp} onPointerCancel={onCanvasUp} />
+                    style={plaquesShown ? { touchAction: "none" } : undefined} onPointerDown={onCanvasDown} onPointerMove={onCanvasMove} onPointerUp={onCanvasUp} onPointerCancel={onCanvasUp} onDoubleClick={onCanvasDouble} />
                   {/* Анимации Claude: песочница точно поверх кадра (тот же формат, по центру) */}
-                  <div className="pointer-events-none absolute inset-0 grid place-items-center"><div className="relative h-full max-w-full" style={{ aspectRatio: aspect }}>{claude.overlay}</div></div>
+                  <div className="pointer-events-none absolute inset-0 grid place-items-center"><div className="relative h-full max-w-full" style={{ aspectRatio: aspect }}>{claude.overlay}
+                    {inlineEdit && (() => {
+                      const a = mp.anims?.find((x) => x.name === inlineEdit.name);
+                      if (!a) return null;
+                      const cur = a.props?.[inlineEdit.key];
+                      const value = String(cur ?? "");
+                      const w = Math.min(0.92, Math.max(0.42, inlineEdit.w + 0.08)), cx = inlineEdit.x + inlineEdit.w / 2;
+                      const frameH = canvasRef.current?.getBoundingClientRect().height ?? 600;
+                      return (
+                        <textarea className="pointer-events-auto absolute rounded-md border-2 border-primary bg-white/95 p-1 font-semibold leading-tight text-ink shadow-lg" autoFocus value={value}
+                          aria-label={tl("montage.inline.aria")} data-testid="inline-edit" rows={Math.max(1, value.split("\n").length)}
+                          style={{ left: `${Math.min(1 - w, Math.max(0, cx - w / 2)) * 100}%`, width: `${w * 100}%`, top: `${Math.max(0, inlineEdit.y - 0.01) * 100}%`, fontSize: Math.max(14, inlineEdit.fs * frameH), textAlign: (["left", "right", "center"].includes(inlineEdit.align) ? inlineEdit.align : "center") as "left" | "right" | "center" }}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onChange={(e) => editAnimText(inlineEdit.name, inlineEdit.key, typeof cur === "number" && e.target.value.trim() !== "" && !Number.isNaN(Number(e.target.value)) ? Number(e.target.value) : e.target.value.slice(0, 200))}
+                          onKeyDown={(e) => { if ((e.key === "Enter" && !e.shiftKey) || e.key === "Escape") { e.preventDefault(); setInlineEdit(null); } }}
+                          onBlur={() => setInlineEdit(null)} />
+                      );
+                    })()}
+                  </div></div>
                 </>
               ) : (
                 <div className="flex h-full min-h-[300px] flex-col items-center justify-center gap-3 p-6 text-center text-white">

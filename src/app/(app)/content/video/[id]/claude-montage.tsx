@@ -15,6 +15,8 @@ import { primaryFamily } from "@/lib/content/editor/fonts-catalog";
 import { t } from "@/i18n";
 
 type Issue = { name: string; problems: string[] };
+/** A text of a plaque under the pointer: the prop it shows and where it is (frame fractions; font size as a share of the height). */
+export type TextHit = { name: string; key: string; x: number; y: number; w: number; h: number; fs: number; align: string };
 type Box = { x: number; y: number; w: number; h: number };
 type Measured = { issues: Issue[]; boxes: Record<string, Box> };
 type Plan = ClaudeMontagePlan & { compileErrors?: { name: string; error: string }[] };
@@ -121,6 +123,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const measureWaiters = useRef(new Map<number, (r: Measured) => void>());
   const frameWaiters = useRef(new Map<number, (b: ImageBitmap | null) => void>());
   const hitWaiters = useRef(new Map<number, (name: string | null) => void>());
+  const textWaiters = useRef(new Map<number, (hit: TextHit | null) => void>());
   const faceWaiters = useRef(new Map<number, () => void>());
   const sentFaces = useRef(new Map<string, Promise<void>>());
   const familyWaiter = useRef<((list: string[]) => void) | null>(null);
@@ -149,6 +152,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       else if (m.type === "measured" && typeof m.id === "number") { measureWaiters.current.get(m.id)?.({ issues: m.issues ?? [], boxes: m.boxes ?? {} }); measureWaiters.current.delete(m.id); }
       else if (m.type === "frame" && typeof m.id === "number") { frameWaiters.current.get(m.id)?.(m.bitmap ?? null); frameWaiters.current.delete(m.id); }
       else if (m.type === "hit" && typeof m.id === "number") { hitWaiters.current.get(m.id)?.(m.name ?? null); hitWaiters.current.delete(m.id); }
+      else if (m.type === "textAt" && typeof m.id === "number") { textWaiters.current.get(m.id)?.((m as { hit?: TextHit | null }).hit ?? null); textWaiters.current.delete(m.id); }
       else if (m.type === "faces-ready" && typeof m.id === "number") { faceWaiters.current.get(m.id)?.(); faceWaiters.current.delete(m.id); }
       else if (m.type === "families") { familyWaiter.current?.(m.list ?? []); familyWaiter.current = null; }
       else if (m.type === "runtime-error" && m.name) setRuntimeErrors((e) => ({ ...e, [m.name!]: m.error ?? "" }));
@@ -322,6 +326,13 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     post({ type: "hit", id, x, y });
     setTimeout(() => { if (hitWaiters.current.delete(id)) ok(null); }, 1000);
   }), [ready, plan, show, post]);
+  /** Which text of which plaque is under a point (double click → edit it in place); null when there is none. */
+  const textAt = useCallback((x: number, y: number) => new Promise<TextHit | null>((ok) => {
+    if (!ready || !plan || !show) return ok(null);
+    const id = Math.floor(Math.random() * 1e9); textWaiters.current.set(id, ok);
+    post({ type: "textAt", id, x, y });
+    setTimeout(() => { if (textWaiters.current.delete(id)) ok(null); }, 1000);
+  }), [ready, plan, show, post]);
   /** A ring around the plaque picked in the editor (never part of the export). */
   const select = useCallback((name: string | null) => post({ type: "select", name }), [post]);
 
@@ -389,5 +400,5 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     </div>
   );
 
-  return { overlay, panel, active: Boolean(plan), prepareExport, hit, select, ready, busy, busyText, shown: show && Boolean(plan) };
+  return { overlay, panel, active: Boolean(plan), prepareExport, hit, textAt, select, ready, busy, busyText, shown: show && Boolean(plan) };
 }

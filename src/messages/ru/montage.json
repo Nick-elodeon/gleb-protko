@@ -62,5 +62,6 @@
   "montage.ins.photo": "Фото",
   "montage.ins.video": "Видео",
   "montage.ins.close": "Закрыть",
-  "montage.ins.selected": "Вставка «{name}»"
+  "montage.ins.selected": "Вставка «{name}»",
+  "montage.inline.aria": "Текст плашки: Enter — готово, Esc — закрыть"
 }

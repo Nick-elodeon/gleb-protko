@@ -35,7 +35,7 @@ export function MusicCatalog({ business, onAdded }: { business: "polar" | "homes
       <audio ref={audio} preload="none" onEnded={() => setPlaying(null)} className="hidden" />
       <div>
         <h2 className="text-base font-bold">Бесплатная музыка из каталога</h2>
-        <p className="text-sm text-muted">Только треки, которые можно использовать в рекламе и монтаже. Если лицензия просит указать автора, он сам добавится в подпись поста.</p>
+        <p className="text-sm text-muted">Только треки, разрешённые для рекламы. Автора, если нужно, добавим в подпись.</p>
       </div>
       <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void search(); }}>
         <input className="input min-w-[200px] flex-1" value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} aria-label="Настроение или жанр (по-английски)" placeholder="calm ambient, energetic, cinematic" />

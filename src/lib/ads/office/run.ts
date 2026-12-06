@@ -14,7 +14,7 @@ import type { Session } from "@/lib/auth";
 import { HttpError } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { AiUnavailable, askJson } from "@/lib/ai";
-import { REFUSAL_TEXT } from "@/lib/ai/gateway";
+import { REFUSAL_TEXT } from "@/lib/ai";
 import { ymd } from "@/lib/time";
 import { dayAdd } from "../repo";
 import { resolveGPeriod } from "../google-overview";

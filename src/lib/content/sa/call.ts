@@ -6,7 +6,7 @@
  * and limits keep working.
  */
 import type { Business } from "@/lib/db/schema";
-import { AiUnavailable, callModel } from "@/lib/ai/gateway";
+import { AiUnavailable, callModel } from "@/lib/ai";
 import type { AgentModelTier } from "@/lib/db/schema/ai";
 
 export type SaCall = {

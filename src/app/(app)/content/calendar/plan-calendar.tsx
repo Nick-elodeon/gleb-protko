@@ -18,6 +18,7 @@ import { rigaLocalToIso, toRigaLocalInput } from "@/components/ui/datetime";
 import { MakeChoices } from "@/components/content/idea-make";
 import { IdeaScoreMini, IdeaScoreStrip } from "@/components/content/ie/idea-score-bars";
 import { IdeaAnalyseButton } from "@/components/content/ie/idea-analyse-button";
+import { ThreadsFromIdeaButton } from "@/components/content/ie/threads-from-idea-button";
 import { DragGhost, dropClass, useCalendarDrag } from "@/components/content/calendar-drag";
 import { api, errorMessage } from "@/lib/api-client";
 import { LIVE_POST, dragRule, hourRange, planMove, sortDay, type CalItem, type DragRule, type DropTarget, type LockReason } from "@/lib/content/d/calendar-move";
@@ -336,6 +337,7 @@ function CardDialog({ c, rule, canWrite, onClose, onMove }: { c: CalCard; rule: 
           <div className="space-y-2 border-t border-line pt-3">
             <p className="font-bold">{t("content.planCal.make")}</p>
             <MakeChoices idea={{ id: c.id, title: c.title, format: c.format, business: c.business, hook: c.hook, postId: c.postId }} />
+            <ThreadsFromIdeaButton ideaId={c.id} />
           </div>
         )}
         {c.kind === "post" && canWrite && DELETABLE.includes(c.status) && (

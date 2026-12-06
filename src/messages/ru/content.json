@@ -674,5 +674,12 @@
   "content.ieAnalyse.progressHint": "Можно уйти со страницы — разбор идёт на сервере.",
   "content.ieAnalyse.stale": "Текст идеи изменился после разбора.",
   "content.ieAnalyse.saveFirst": "Сначала сохраните изменения",
-  "content.ieAnalyse.section": "Разбор и оценки"
+  "content.ieAnalyse.section": "Разбор и оценки",
+  "content.threadsFromIdea.button": "Сделать пост Threads",
+  "content.threadsFromIdea.working": "Создаём…",
+  "content.threadsFromIdea.created": "Черновик Threads создан",
+  "content.threadsFromIdea.exists": "Черновик Threads для этой идеи уже есть",
+  "content.threadsFromIdea.inWeek": "Черновик в Ленте Threads, неделя с {week}.",
+  "content.threadsFromIdea.open": "Открыть Ленту",
+  "content.threadsFromIdea.hint": "Без ИИ: текст из разбора идеи или её первая фраза. Ничего не публикуется."
 }

@@ -132,3 +132,37 @@ describe("plan goal reaches the idea generator (SA strategist «Customer input»
     expect(IDEA_GENERATOR_PROMPT).toContain("facts.goal");
   });
 });
+
+describe("round 2: rewrite selection, carousel brief, vision helpers, Threads from idea", () => {
+  it("weak ideas: under 60 on selling power or shareability, never a leader development, weakest first, at most 4", async () => {
+    const { weakForRewrite, WEAK_BELOW } = await import("@/lib/content/d/idea-engine");
+    expect(WEAK_BELOW).toBe(60);
+    const w = weakForRewrite([
+      { key: 0, sell: 80, viral: 70 }, { key: 1, sell: 40, viral: 70 }, { key: 2, sell: 30, viral: 20 }, { key: 3, sell: 10, viral: 10, lineage: "leader-rework" },
+      { key: 4, sell: 55, viral: 59 }, { key: 5, sell: 59, viral: 50 }, { key: 6, sell: 58, viral: 58 },
+    ]);
+    expect(w.map((x) => x.key)).toEqual([2, 1, 5, 4]);
+    expect(w[0]!.weak).toEqual(["selling power", "shareability"]);
+    expect(w[1]!.weak).toEqual(["selling power"]);
+    expect(weakForRewrite([{ key: 0, sell: 10, viral: 10 }], 0)).toEqual([]);
+  });
+  it("the carousel brief from an idea carries audience and emotion (SA ideaBrief), never the planner's proof (without analysis: as before)", async () => {
+    const { ideaPlanLine } = await import("@/lib/content/carousel/composer");
+    expect(ideaPlanLine({ title: "Блэкаут в спальне", hook: "Светло в 5 утра?", cta: "Напишите", details: {} })).toBe("Блэкаут в спальне. Хук: Светло в 5 утра?. Призыв: Напишите");
+  });
+  it("vision helpers: boxes are sanity-checked, batches of 4, hints are gate-safe", async () => {
+    const pv = await import("@/lib/content/carousel/picture-vision");
+    expect(pv.sensibleBox({ x0: 10, y0: 10, x1: 90, y1: 80 })).toEqual({ x0: 0.1, y0: 0.1, x1: 0.9, y1: 0.8 });
+    expect(pv.sensibleBox({ x0: 50, y0: 50, x1: 52, y1: 52 })).toBeUndefined();
+    expect(pv.sensibleBox({ x0: 60, y0: 10, x1: 20, y1: 80 })).toBeUndefined();
+    expect(pv.visionBatches([1, 2, 3, 4, 5, 6, 7, 8, 9]).map((b) => b.length)).toEqual([4, 4, 1]);
+    expect(Object.values(pv.VISION_REDRAW_HINT).some(textHasSpecialCategory)).toBe(false);
+    expect(pv.imageVisionCheckEnabled({ CAROUSEL_IMAGE_CHECK: "0" })).toBe(false);
+    expect(pv.imageVisionCheckEnabled({})).toBe(true);
+  });
+  it("Threads from idea: the analyst's text when there is one, else the hook, else the title", async () => {
+    const { threadsDraftOf } = await import("@/lib/content/d/threads-from-idea");
+    expect(threadsDraftOf({ title: "Заголовок", hook: "  Первая фраза  ", details: {} })).toMatchObject({ kind: "tip", text: "Первая фраза" });
+    expect(threadsDraftOf({ title: "Заголовок", hook: "", details: null }).text).toBe("Заголовок");
+  });
+});

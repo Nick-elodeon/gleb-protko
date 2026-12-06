@@ -11,6 +11,9 @@ import { newKey, putObject } from "@/lib/storage";
 import { getAsset, assetBuffer } from "@/lib/assets";
 import { generateSlidePicture, downloadProductPicture, isGeminiImageReady } from "./images";
 import { drawWithCheck } from "./picture-check";
+import { VISION_REDRAW_HINT, imageVisionCheckEnabled, visionBatches, visionProblems, type PictureVisionInput, type PictureVisionOutput } from "./picture-vision";
+import { runAgent } from "@/lib/ai";
+import { userActor } from "@/lib/mutate";
 import { imageAllowance } from "@/lib/ai";
 import { setCommitter, loadBrief, toComposition, qualityBriefOf, type ComposerOutput, type Brief } from "./composer";
 import { buildLayers, renderLayer, toJpeg, toStoryJpeg, slideSignature, type SlideLayer } from "./render";
@@ -74,6 +77,8 @@ async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[
   const missing: number[] = [];
   /** Difference hashes of the pictures drawn for this carousel (picture-check.ts: a repeated picture is drawn again once). */
   const drawn: string[] = [];
+  /** Pictures drawn in this build (not reused): the vision check looks at them after the loop. */
+  const drewNow: { idx: number; assetId: string; subject: string }[] = [];
   for (let idx = 0; idx < i.composition.slides.length; idx++) {
     const s = i.composition.slides[idx]!;
     const sig = slideSignature(s.visual as never, i.composition.artDirection);
@@ -103,12 +108,14 @@ async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[
         (hint) => generateSlidePicture({ prompt: hint ? `${v.prompt}\n${hint}` : v.prompt, artDirection: i.composition.artDirection, referenceAssetId: reference, postId: i.postId, business: brief.business, createdBy: i.actorId, infographic: v.strategy === "infographic" }),
         (asset) => assetBuffer(asset), drawn, () => redrawFits(i.postId, generatedAfter(i.composition.slides, idx)));
       out.push({ assetId: a.id, origin: "ai" });
+      drewNow.push({ idx, assetId: a.id, subject: `${s.copy.headline}. ${v.prompt}`.slice(0, 300) });
     } catch {
       // generation failed: the slide stays a designed slide (type and template graphics), without an error mark
       missing.push(idx);
       out.push({ assetId: null, origin: null });
     }
   }
+  if (drewNow.length && imageVisionCheckEnabled()) await visionRecheck(i, brief, out, drewNow);
   if (missing.length) {
     try {
       const used = [...out.map((b) => b.assetId), ...(prev ?? []).map((l) => l.backgroundAssetId), ...Object.values(i.forced ?? {}).map((f) => f.assetId)].filter((x): x is string => Boolean(x));
@@ -117,6 +124,33 @@ async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[
     } catch { /* no materials to take: the slides stay typographic */ }
   }
   return out;
+}
+
+/**
+ * SA vision check (picture-vision.ts): the pictures drawn in this build, 4 per call; a picture with text, a cut or wrong subject, a frame,
+ * a slab or a defect is drawn once more with the reason, only within the image allowance. Any fault keeps the pictures as they are.
+ */
+async function visionRecheck(i: BuildInput, brief: Brief, out: Bg[], drewNow: { idx: number; assetId: string; subject: string }[]): Promise<void> {
+  for (const [b, batch] of visionBatches(drewNow).entries()) {
+    let problems: Map<number, string[]>;
+    try {
+      const input: PictureVisionInput = { postId: i.postId, pictures: batch.map((p) => ({ slide: p.idx + 1, assetId: p.assetId, subject: p.subject })) };
+      const r = await runAgent<PictureVisionInput, PictureVisionOutput>("slide_picture_check", { type: "post", id: i.postId }, input, userActor(i.actorId),
+        { business: brief.business, idempotencyKey: `pic-check:${i.postId}:${batch.map((p) => p.assetId).join(",")}:${b}`, noManualStep: true });
+      if (r.mode !== "ai" || !r.output) continue;
+      problems = visionProblems(r.output, input.pictures.map((p) => p.slide));
+    } catch (e) { console.warn("[carousel] vision check skipped", (e as Error).message); continue; }
+    for (const p of batch) {
+      const list = (problems.get(p.idx + 1) ?? []) as (keyof typeof VISION_REDRAW_HINT)[];
+      if (!list.length || out[p.idx]?.assetId !== p.assetId) continue;
+      try {
+        if (!(await redrawFits(i.postId, 0))) continue;
+        const v = i.composition.slides[p.idx]!.visual as { prompt: string; strategy: string };
+        const a = await generateSlidePicture({ prompt: `${v.prompt}\n${list.map((k) => VISION_REDRAW_HINT[k]).join(" ")}`, artDirection: i.composition.artDirection, referenceAssetId: null, postId: i.postId, business: brief.business, createdBy: i.actorId, infographic: v.strategy === "infographic" });
+        out[p.idx] = { assetId: a.id, origin: "ai" };
+      } catch { /* the first picture stays */ }
+    }
+  }
 }
 
 /** jsonb does not keep key order: compare layouts with sorted keys. */

@@ -674,5 +674,12 @@
   "content.ieAnalyse.progressHint": "Lapu var aizvērt — analīze notiek serverī.",
   "content.ieAnalyse.stale": "Idejas teksts mainījās pēc analīzes.",
   "content.ieAnalyse.saveFirst": "Vispirms saglabājiet izmaiņas",
-  "content.ieAnalyse.section": "Analīze un vērtējumi"
+  "content.ieAnalyse.section": "Analīze un vērtējumi",
+  "content.threadsFromIdea.button": "Izveidot Threads ierakstu",
+  "content.threadsFromIdea.working": "Veidojam…",
+  "content.threadsFromIdea.created": "Threads melnraksts izveidots",
+  "content.threadsFromIdea.exists": "Šai idejai Threads melnraksts jau ir",
+  "content.threadsFromIdea.inWeek": "Melnraksts Threads lentē, nedēļa no {week}.",
+  "content.threadsFromIdea.open": "Atvērt lenti",
+  "content.threadsFromIdea.hint": "Bez MI: teksts no idejas analīzes vai tās pirmā frāze. Nekas netiek publicēts."
 }

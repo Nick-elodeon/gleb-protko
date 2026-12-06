@@ -204,3 +204,57 @@ export const contentIdeaJudge = defineAgent<JudgeInput, JudgeOutput>({
     };
   },
 });
+
+// ------------------------------------------------------------------ rewrite: one pass for the weak ideas (SA plan-two-step «REWRITE TASK»)
+
+export const RewriteInput = z.object({
+  planRunId: z.string().uuid(), business: BizEnum,
+  ideas: z.array(z.object({
+    n: z.number().int().min(1), format: z.enum(["story", "post", "carousel", "reel"]), language: z.enum(["ru", "lv"]), date: s(10),
+    title: s(200), hook: s(300), hook_type: s(40).nullable(), motive: s(40).nullable(), proof: s(40).nullable(), cta: s(200), caption: s(900),
+    weak: z.array(z.enum(["selling power", "shareability"])).min(1).max(2),
+  })).min(1).max(6),
+});
+export type RewriteInput = z.infer<typeof RewriteInput>;
+export const RewriteOutput = z.object({
+  ideas: z.array(z.object({
+    n: z.number().int().min(1),
+    title: z.string().trim().min(3).max(180), angle: z.string().trim().max(300), hook: z.string().trim().min(2).max(230),
+    cta: z.string().trim().min(1).max(120), caption_draft: z.string().trim().min(1).max(1400),
+    format_plan: Candidate.shape.format_plan,
+  })).min(1).max(6),
+});
+export type RewriteOutput = z.infer<typeof RewriteOutput>;
+
+/** SA rewritePrompt, adapted: the panel keeps the format, date and language of the slot; texts are rewritten together with the idea. */
+export const IE_REWRITE_PROMPT = `ЗАДАЧА ПЕРЕПИСАТЬ. Каждая идея из facts.ideas получила меньше 60 по одной из шкал (weak: "selling power" — продажи, "shareability" — повод переслать/сохранить). Перепиши каждую идею ОДИН раз, в том же порядке и с тем же n, сохраняя бизнес, формат, дату и язык (language):
+- сильнее первая строка (hook) и её тип; один ясный мотив; конкретное честное доказательство (процесс, деталь, до/после, ответ мастера); один лёгкий следующий шаг (cta) — по критериям памяти идей (раздел 1);
+- не превращай идею в рекламу и не выдумывай факты, цены, сроки, скидки, отзывы, статистику и дефицит;
+- caption_draft — новая подпись на языке идеи (≤900 знаков), первая строка — новый hook; format_plan — под формат идеи: reel — 4–8 строк по секундам до 30 с, carousel — 5–8 слайдов, story — 3–5 кадров с интерактивом, post — пусто;
+- title ≤120, angle ≤200 (чем новый угол сильнее), hook ≤150, cta ≤80 знаков.
+@polar — соблюдай блок ниже.
+${POLAR_ETHICS}
+ @homestory: не обещай вывести любое пятно и «вечную» чистоту.`;
+
+export const contentIdeaRewrite = defineAgent<RewriteInput, RewriteOutput>({
+  key: "content_idea_rewrite", version: IE_TEXT_VERSION, title: "Переписать слабые идеи плана", feature: "plan", model: "main",
+  purpose: "Один проход по идеям плана с оценкой ниже 60: сильнее первая фраза, один мотив, честное доказательство и простой шаг. Остаётся лучшая из двух версий.",
+  input: RewriteInput, output: RewriteOutput, approval: null, manualStep: false,
+  budgetHint: { maxInputTokens: 8_000, maxOutputTokens: 12_000, timeoutMs: 150_000 },
+  instructions: `${IDEA_MEMORY_V1}\n\n${IE_REWRITE_PROMPT}`,
+  async context(_e, input): Promise<ContextPack> {
+    const brand = await getBrand(input.business);
+    return {
+      business: input.business, classes: ["C1"], hint: `Идей: ${input.ideas.length}.\n${BRAND_EXAMPLE[input.business]}`,
+      facts: {
+        brand: { name: brand.name, tone: clean(brand.tone), about: clean(brand.about ?? "").slice(0, 1200), forbidden_claims: clean(brand.forbiddenClaims).slice(0, 600) },
+        ideas: input.ideas.map((i) => ({ ...i, title: clean(i.title), hook: clean(i.hook), cta: clean(i.cta), caption: clean(i.caption) })),
+      },
+    };
+  },
+  validate(out, ctx) {
+    const want = new Set((ctx.facts as { ideas: { n: number }[] }).ideas.map((i) => i.n));
+    const stray = out.ideas.filter((i) => !want.has(i.n));
+    return stray.length ? [`Лишние идеи: ${stray.map((i) => i.n).join(", ")}`] : [];
+  },
+});

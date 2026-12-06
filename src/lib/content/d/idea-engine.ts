@@ -27,7 +27,7 @@ import { getSetting } from "@/lib/settings";
 import { emotionAllowed } from "../health-claims";
 import { nicheTag } from "./trends-youtube";
 // types only: the agents module imports agents.ts, which imports plan-data.ts, which imports this file
-import type { AnalystInput, AnalystOutput, JudgeInput, JudgeOutput, LeaderFact } from "./idea-engine-agents";
+import type { AnalystInput, AnalystOutput, JudgeInput, JudgeOutput, LeaderFact, RewriteInput, RewriteOutput } from "./idea-engine-agents";
 import type { IdeaDraft } from "./pure";
 
 type Idea = typeof schema.contentIdeas.$inferSelect;
@@ -285,6 +285,70 @@ export function swapWithAlternative(d: IdeaDraft, altIndex: number, pillarOf: (r
 
 // ------------------------------------------------------------------ enrichment of the chosen ideas (plan run)
 
+// ------------------------------------------------------------------ rewrite of weak ideas (SA plan-two-step, WEAK_BELOW 60)
+
+export const WEAK_BELOW = 60;
+export const REWRITE_MAX = 4;
+/** Value of one idea on its own raw scores (no plan stretching): the two versions of one idea are compared on it (SA preparedValue). */
+export const rawValue = (r: RawScores) => 0.4 * r.sell.raw + 0.35 * r.viral.raw + 0.25 * r.trend.raw;
+
+/** Which ideas get the rewrite pass: under 60 on selling power or shareability, never a leader development; the weakest first, at most 4. */
+export function weakForRewrite(items: readonly { key: number; sell: number; viral: number; lineage?: string | null }[], max = REWRITE_MAX): { key: number; weak: ("selling power" | "shareability")[] }[] {
+  return items.filter((x) => Math.min(x.sell, x.viral) < WEAK_BELOW && x.lineage !== "leader-rework" && x.lineage !== "leader-similar")
+    .sort((a, b) => Math.min(a.sell, a.viral) - Math.min(b.sell, b.viral)).slice(0, Math.max(0, max))
+    .map((x) => ({ key: x.key, weak: [...(x.sell < WEAK_BELOW ? ["selling power" as const] : []), ...(x.viral < WEAK_BELOW ? ["shareability" as const] : [])] }));
+}
+
+type WorkItem = { d: IdeaDraft; i: number; n: number };
+/**
+ * One rewrite call for the weak ideas, then the analyst + judge on the rewrites; a rewrite replaces the idea only when its own value is higher.
+ * Date, time, format, rubric and alternatives stay. Never throws: a failed pass keeps the originals. Returns how many ideas were replaced.
+ */
+async function rewriteWeakIdeas(ctx: AnalyseCtx, runId: string, business: Business, work: WorkItem[], scored: Map<number, ScoredItem>): Promise<number> {
+  if (process.env.PLAN_REWRITE === "0") return 0;
+  const inPlan = work.filter((w) => scored.has(w.n));
+  if (!inPlan.length) return 0;
+  const finals = finalizePlanScores(inPlan.map((w) => scored.get(w.n)!.raw));
+  const weak = weakForRewrite(inPlan.map((w, k) => ({ key: k, sell: finals[k]!.sell, viral: finals[k]!.viral, lineage: ((w.d.details ?? {}) as Details).lineage ?? null })));
+  if (!weak.length) return 0;
+  try {
+    const input: RewriteInput = {
+      planRunId: runId, business: business as RewriteInput["business"],
+      ideas: weak.map((x, j) => {
+        const w = inPlan[x.key]!, det = (w.d.details ?? {}) as Details, card = scored.get(w.n)!.card;
+        return { n: j + 1, format: w.d.format as RewriteInput["ideas"][number]["format"], language: det.language === "lv" ? "lv" : "ru", date: w.d.date, title: w.d.title.slice(0, 200), hook: w.d.hook.slice(0, 300),
+          hook_type: card.hook.type ?? null, motive: card.motive ?? null, proof: card.proofKind ?? null, cta: w.d.cta.slice(0, 200), caption: String(det.caption_draft ?? "").slice(0, 900), weak: x.weak };
+      }),
+    };
+    const r = await runAgent<RewriteInput, RewriteOutput>("content_idea_rewrite", { type: "plan_run", id: runId }, input, ctx.actor, { business, idempotencyKey: `ie-rewrite:${runId}:${business}`, noManualStep: true });
+    if (r.mode !== "ai" || !r.output) return 0;
+    const fresh = weak.map((x, j) => ({ x, out: r.output!.ideas.find((o) => o.n === j + 1) })).filter((f): f is { x: typeof weak[number]; out: RewriteOutput["ideas"][number] } => Boolean(f.out));
+    if (!fresh.length) return 0;
+    const drafts = fresh.map(({ x, out }) => {
+      const w = inPlan[x.key]!;
+      const det = (w.d.details ?? {}) as Details;
+      return { ...w.d, title: out.title.slice(0, 120), hook: out.hook.slice(0, 150), cta: out.cta.slice(0, 80), details: { ...det, angle: out.angle.slice(0, 200), caption_draft: out.caption_draft.slice(0, 900), format_plan: out.format_plan, rewritten: { from: { title: w.d.title, hook: w.d.hook } } } } as IdeaDraft;
+    });
+    const again = await analyseItems({ ...ctx, key: `${ctx.key}:rewrite` }, drafts.map((d, k) => itemOf(k + 1, d, (d.details ?? {}) as Details, true)));
+    let replaced = 0;
+    fresh.forEach(({ x }, k) => {
+      const p = again.scored.get(k + 1);
+      const w = inPlan[x.key]!;
+      const old = scored.get(w.n)!;
+      if (!p || rawValue(p.raw) <= rawValue(old.raw)) return;
+      const slot = work.findIndex((y) => y.n === w.n);
+      if (slot < 0) return;
+      work[slot] = { ...work[slot]!, d: drafts[k]! };
+      scored.set(w.n, { ...p, n: w.n });
+      replaced++;
+    });
+    return replaced;
+  } catch (e) {
+    console.warn("[plan] rewrite of weak ideas skipped", (e as Error).message);
+    return 0;
+  }
+}
+
 export type EnrichResult = { drafts: IdeaDraft[]; note?: string; analysed: number; judge: "ok" | "unavailable" | "none"; swapped?: number };
 
 const itemOf = (n: number, d: { title: string; hook: string; format: string; rubric: string; cta: string; date: string }, det: Details, texts: boolean): AnalyseItem => ({
@@ -365,6 +429,9 @@ export async function enrichPlanIdeas(runId: string, business: Business, drafts:
     });
   }
 
+  // SA plan-two-step «REWRITE TASK»: one pass for the chosen ideas still under 60 on selling power or shareability; the better version stays.
+  const rewritten = await rewriteWeakIdeas(ctx, runId, business, work, first.scored);
+
   // Leader development: only for a real unused leader of this business, at most 1 improved + 2 similar.
   const leaders = o.leaders ?? [];
   const lineageLeft = new Map(leaders.map((l, i) => [`L${i + 1}`, { rework: 1, similar: 2, leader: l }]));
@@ -396,6 +463,7 @@ export async function enrichPlanIdeas(runId: string, business: Business, drafts:
     first.analystNote && done < targets.length ? `Не у всех идей есть анализ: ${first.analystNote}.` : "",
     first.judge === "unavailable" ? "Оценка по правилам: проверяющий ИИ был недоступен." : "",
     swapped ? `Заменено на более сильную запасную идею слота: ${swapped}.` : "",
+    rewritten ? `Переписано слабых идей (ниже 60): ${rewritten}.` : "",
     dropped ? `Черновиков Threads не прошли правила: ${dropped}.` : "",
   ].filter(Boolean);
   if (!done) return { drafts, analysed: 0, judge: "none", note: `Анализ идей не получился: ${first.analystNote ?? "нет ответа"}. План без оценок.` };
@@ -408,7 +476,7 @@ type Tx = Parameters<Parameters<typeof withTx>[0]>[0];
 const rigaHm = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Riga", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
 
 /** Threads week slots already taken in `weekStart` (by the studio's slot rows or earlier plan children): `weekStart|key`. */
-async function takenThreadsSlots(tx: Tx, business: Business, weekStart: string): Promise<{ used: Set<string>; planKeys: number }> {
+export async function takenThreadsSlots(tx: Tx, business: Business, weekStart: string): Promise<{ used: Set<string>; planKeys: number }> {
   const I = schema.contentIdeas;
   const rows = await tx.select({ details: I.details, plannedAt: I.plannedAt }).from(I)
     .where(and(eq(I.business, business), eq(I.source, "threads"), ne(I.status, "dropped"), sql`${I.details}->'threads'->>'weekStart' = ${weekStart}`));

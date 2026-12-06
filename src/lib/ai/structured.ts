@@ -6,8 +6,9 @@ import { callModel, type GatewayCall } from "./gateway";
 
 export type JsonCall = Omit<GatewayCall, "tools" | "toolChoice" | "thinking" | "outputConfig"> & {
   schema: Record<string, unknown>;
-  /** "low": a short, cheap answer without thinking (suggestions); the default is adaptive thinking with high effort (montage). */
-  effort?: "low";
+  /** "low": a short, cheap answer without thinking (suggestions); "medium": adaptive thinking, medium effort (a montage revision, as in SA);
+   * the default is adaptive thinking with high effort (montage). */
+  effort?: "low" | "medium";
 };
 export type JsonAnswer = { text: string; stopReason: string | null; costCents: number; aiRunId: string; model: string };
 

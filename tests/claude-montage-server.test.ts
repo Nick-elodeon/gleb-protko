@@ -127,7 +127,8 @@ describe("монтаж через Claude", () => {
     expect(r.note).toBe("убрал угол");
     const text = JSON.stringify(f.calls[0].params.messages);
     expect(text).toContain("убери плашку в углу");
-    expect(text).toContain("не закрывать адрес");
+    // V2/V3 (as in SA): the brand block with the learned rules is in the system prompt, after the memory and the owner's rules
+    expect(`${JSON.stringify(f.calls[0].params.system)}${text}`).toContain("не закрывать адрес");
     expect(text).toContain("current_plan");
   });
 

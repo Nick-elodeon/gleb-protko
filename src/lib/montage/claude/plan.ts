@@ -4,12 +4,36 @@
 // this video. The global owner rules live here; the look (palette, fonts, guide, approved examples) comes from the business.
 import { POLAR_ETHICS, claimHitIn } from '@/lib/content/health-claims';
 import { MONTAGE_OWNER_RULES, ownerRulesBlock } from '@/lib/content/owner-rules';
-import type { MontageAnim, MontageProject } from '../types';
-import { groupWords } from '../grouping';
+import type { MontageAnim, MontageProject, Zoom } from '../types';
+import { GROUP_PRESETS, groupWords } from '../grouping';
+import { MAX_ZOOM, PUNCH_MAX, PUNCH_MIN, clampFocus } from '../zoom';
 
 export type ClaudeWord = { w: string; s: number; e: number };
 export type ClaudeCut = { startSec: number; endSec: number; reason: string };
-export type ClaudeCaptions = { top: number; uppercase: boolean; accentWords: string[]; fontSize: number; hiddenRanges: ClaudeCut[] };
+// ---- Plan V2 vocabulary (Social Assist MONTAGE-GENRES §3, §7.4). Shared by the schema, the memory text and the editor. ----
+export const MONTAGE_GENRES = ['talking_head', 'expert_tip', 'listicle', 'myth_truth', 'news_reaction', 'tutorial', 'product_review', 'before_after', 'case_result', 'process_asmr', 'comedy_sketch', 'meme_trend', 'story', 'vlog', 'ugc_ad', 'promo', 'interview_clip', 'bts'] as const;
+export type MontageGenre = (typeof MONTAGE_GENRES)[number];
+export const HOOK_PATTERNS = ['question', 'number', 'mistake', 'result_first', 'conflict', 'pov', 'promise', 'myth', 'story_peak', 'product_reveal'] as const;
+export const BEAT_KINDS = ['hook', 'setup', 'turn', 'payoff', 'demo', 'cta'] as const;
+export type BeatKind = (typeof BEAT_KINDS)[number];
+export const CAPTION_LOOKS = ['word', 'phrase', 'karaoke', 'block'] as const;
+export type CaptionLookId = (typeof CAPTION_LOOKS)[number];
+/** Keys of GROUP_PRESETS (grouping.ts): the editor's own grouping modes. */
+export const CAPTION_GROUPS = ['word', 'count2', 'count3', 'phrase', 'pause', 'sentence'] as const;
+export type CaptionGroupId = (typeof CAPTION_GROUPS)[number];
+export type PlanVersion = 'owner-rules-v1' | 'owner-rules-v2' | 'owner-rules-v3';
+export const PLAN_VERSION_V1: PlanVersion = 'owner-rules-v1';
+export const PLAN_VERSION_V2: PlanVersion = 'owner-rules-v2';
+/** V2 plus punch zooms (owner decision in SA 03.12). V1 and V2 plans keep their own rules, schema and rendering. */
+export const PLAN_VERSION_V3: PlanVersion = 'owner-rules-v3';
+/** V2 and V3 share the genre/beat/keepPauses machinery; only the zoom rules and the texts differ. */
+export const isV2Plan = (version: PlanVersion | undefined) => version === PLAN_VERSION_V2 || version === PLAN_VERSION_V3;
+export type ClaudeBeat = { startSec: number; endSec: number; pattern?: string; burnedIn?: boolean };
+export type ClaudeBeats = Partial<Record<BeatKind, ClaudeBeat>>;
+/** V2: the model also picks the caption look and grouping. */
+export type ClaudeCaptions = { top: number; uppercase: boolean; accentWords: string[]; fontSize: number; hiddenRanges: ClaudeCut[]; look?: CaptionLookId; group?: CaptionGroupId };
+/** V3: `snap` marks a punch (jump-zoom) and `focus` is a point of the footage (0..1 of the source picture). Without them it is the smooth push about the centre. */
+export type ClaudeZoom = { startSec: number; endSec: number; scale: number; snap?: boolean; focus?: { x: number; y: number } };
 export type ClaudeAnimation = {
   name: string;
   /** short human label for the timeline (in the video's language) */
@@ -26,7 +50,17 @@ export type ClaudeAnimation = {
   /** the whole layer the animation is clipped to (frame fractions): nothing it draws can leave it */
   layer?: { x: number; y: number; w: number; h: number };
 };
-export type ClaudeMontagePlan = { summary: string; cuts: ClaudeCut[]; captions: ClaudeCaptions; animations: ClaudeAnimation[] };
+/** Plan V2 adds the optional fields below. A plan without `planVersion` is V1 and behaves exactly as before. */
+export type ClaudeMontagePlan = {
+  summary: string; cuts: ClaudeCut[]; captions: ClaudeCaptions; animations: ClaudeAnimation[];
+  planVersion?: PlanVersion; genre?: MontageGenre; beats?: ClaudeBeats;
+  /** pushes (<= 1.05) and, in V3, punches (1.10..1.15 with a focus), source seconds */
+  zooms?: ClaudeZoom[];
+  /** source intervals the model asked to keep intact (a pause that is part of the joke, the process, the story); cuts never reach into them */
+  keepPauses?: { startSec: number; endSec: number }[];
+  /** what the genre needs but the renderer cannot do (language of the video), shown to the owner */
+  limits?: string[];
+};
 export type VideoInfo = { width: number; height: number; fps: number; duration: number };
 
 /** Approved montage look for one business (settings `video.claudeStyle`). */
@@ -40,6 +74,16 @@ export type BrandMontageStyle = {
 };
 
 export const SAFE = { top: 220, bottom: 380, right: 140 } as const;
+/**
+ * Social-network safe zones as frame fractions (Reels/TikTok/Shorts UI, 1080x1920 reference): top and bottom bands, the side margins
+ * that feed crops and rounded phone corners eat, and the wider right margin of the like/comment/share column in the lower half.
+ * Every text of every animation (full-screen ones too) and every non-full-screen plaque must stay inside. (SA, owner 03.12)
+ */
+export const SAFE_ZONE = { top: 220 / 1920, bottom: 380 / 1920, side: 64 / 1080, right: 140 / 1080, rightFrom: 0.55 } as const;
+/** Pixel bounds of the safe zone for a frame (what the model and the editor's check are told). */
+export function safeZonePx(W: number, H: number) {
+  return { top: Math.round(SAFE_ZONE.top * H), bottom: Math.round(H - SAFE_ZONE.bottom * H), left: Math.round(SAFE_ZONE.side * W), right: Math.round(W - SAFE_ZONE.side * W), rightLow: Math.round(W - SAFE_ZONE.right * W), lowFrom: Math.round(SAFE_ZONE.rightFrom * H) };
+}
 export const MIN_WIDTH_RATIO = 0.74;
 export const MIN_TEXT_PX = 34;
 
@@ -294,12 +338,41 @@ export function wholeWords(c: { start: number; end: number }, words: readonly { 
   return { start, end: Math.max(start, end) };
 }
 
+/** No kept piece of the finished video shorter than this (owner, 06.12: «без рваных обрывков»): a shorter piece between two cuts goes with them. */
+export const MIN_KEPT_PIECE = 0.8;
+
+/**
+ * Cuts after which no kept piece is shorter than `min` seconds: a short piece between two cuts (or between a cut and the start/end of the
+ * video) is removed together with them, so the finished video never flashes a 0.3 s shred. Cuts are merged and sorted. Pure.
+ */
+export function withoutShreds(cuts: readonly { start: number; end: number }[], duration: number, min = MIN_KEPT_PIECE): { start: number; end: number }[] {
+  const merged: { start: number; end: number }[] = [];
+  for (const c of [...cuts].filter((c) => c.end > c.start).sort((a, b) => a.start - b.start)) {
+    const last = merged.at(-1);
+    if (last && c.start <= last.end + 1e-6) last.end = Math.max(last.end, c.end);
+    else merged.push({ start: c.start, end: c.end });
+  }
+  const out: { start: number; end: number }[] = [];
+  for (const c of merged) {
+    const last = out.at(-1);
+    if (last && c.start - last.end < min) last.end = Math.max(last.end, c.end);
+    else if (!last && c.start > 0 && c.start < min) out.push({ start: 0, end: c.end });
+    else out.push({ ...c });
+  }
+  const tail = out.at(-1);
+  if (tail && tail.end < duration && duration - tail.end < min && tail.start > 0) tail.end = duration;
+  // never the whole video
+  return out.filter((c) => !(c.start <= 0 && c.end >= duration));
+}
+
 /**
  * The editor project for a Claude plan: Claude's cuts and animations (timing on the timeline), the brand captions of the
  * editor stay (they are editable and exported) but are hidden where Claude hides them and under full-screen inserts;
- * Claude's accent words become caption emphasis. The editor's own rule-based plaques and zooms step aside.
+ * Claude's accent words become caption emphasis. The editor's own rule-based plaques step aside.
+ * V2/V3 (as in SA): the plan's zooms (pushes <= 1.05, punches checked again by enforcePunch) and, unless the person set them by hand,
+ * its caption look and grouping. Cuts never take half a word and never leave a piece shorter than 0.8 s.
  */
-export function projectFromClaude(base: MontageProject, plan: ClaudeMontagePlan): MontageProject {
+export function projectFromClaude(base: MontageProject, plan: ClaudeMontagePlan, options: { /** the person changed the caption look/grouping by hand: the plan's choice must not overwrite it */ keepStyle?: boolean } = {}): MontageProject {
   const D = base.duration;
   const clip = (s: number, e: number) => ({ start: Math.max(0, Math.min(D, s)), end: Math.max(0, Math.min(D, e)) });
   const anims: MontageAnim[] = plan.animations.filter(a => a.endSec > a.startSec && a.startSec < D)
@@ -308,14 +381,23 @@ export function projectFromClaude(base: MontageProject, plan: ClaudeMontagePlan)
     .filter(r => r.end > r.start).sort((a, b) => a.start - b.start)
     .reduce<Array<{ start: number; end: number }>>((out, r) => { const last = out.at(-1); if (last && r.start <= last.end + 0.05) last.end = Math.max(last.end, r.end); else out.push({ ...r }); return out; }, []);
   const accent = new Set(plan.captions.accentWords.map(cleanWord).filter(Boolean));
+  const v2 = isV2Plan(plan.planVersion);
+  const zooms: Zoom[] = plan.planVersion === PLAN_VERSION_V3
+    ? (enforcePunch({ ...plan, zooms: normalizeZoomsV3(plan.zooms, D) }, D).zooms ?? []).map(z => ({ start: z.startSec, end: z.endSec, scale: z.scale, ...(z.snap ? { snap: true } : {}), ...(z.focus ? { focus: z.focus } : {}) }))
+    : v2 ? normalizeZooms(plan.zooms, D).map(z => ({ start: z.startSec, end: z.endSec, scale: z.scale })) : [];
+  const look = v2 && !options.keepStyle && plan.captions.look && base.style.looks[plan.captions.look] ? plan.captions.look : null;
+  const group = v2 && !options.keepStyle && plan.captions.group ? GROUP_PRESETS[plan.captions.group] ?? null : null;
+  const regroup = group && JSON.stringify(group) !== JSON.stringify(base.style.group);
+  const cuts = withoutShreds(plan.cuts.filter(c => c.endSec > c.startSec).map(c => wholeWords(clip(c.startSec, c.endSec), base.words)).filter(c => c.end - c.start >= 0.05), D);
+  const words = accent.size ? base.words.map(w => accent.has(cleanWord(w.text)) ? { ...w, emphasis: true } : w) : base.words;
   return {
     ...base,
-    cuts: plan.cuts.filter(c => c.endSec > c.startSec).map(c => wholeWords(clip(c.startSec, c.endSec), base.words)).filter(c => c.end - c.start >= 0.05).map((c, i) => ({ id: `claude-${i}`, ...c })),
-    words: accent.size ? base.words.map(w => accent.has(cleanWord(w.text)) ? { ...w, emphasis: true } : w) : base.words,
+    cuts: cuts.map((c, i) => ({ id: `claude-${i}`, ...c })),
+    words,
     // a project made without the transcription step (a draft from pool videos) has words but no caption cards yet
-    cards: base.cards.length || !base.words.length ? base.cards : groupWords(base.words, base.style.group),
-    style: { ...base.style, noPunctuation: true },
-    overlays: [], zooms: [], anims, captionOff: quiet,
+    cards: regroup ? groupWords(words, group) : base.cards.length || !base.words.length ? base.cards : groupWords(base.words, base.style.group),
+    style: { ...base.style, noPunctuation: true, ...(look ? { defaultLook: look } : {}), ...(group ? { group } : {}) },
+    overlays: [], zooms, anims, captionOff: quiet,
   };
 }
 
@@ -330,4 +412,281 @@ export function planWithTiming(plan: ClaudeMontagePlan, timing: MontageAnim[] | 
     const t = by.get(a.name)!, off = frame && t.offset && !a.fullscreen ? t.offset : null;
     return { ...a, startSec: t.start, endSec: t.end, props: t.props ?? a.props, ...(off ? { left: Math.round(a.left + off.x * frame!.width), top: Math.round(a.top + off.y * frame!.height) } : {}) };
   }) };
+}
+
+// =====================================================================================================================
+// V2/V3 — ported from Social Assist (lib/montage/claude/plan.ts, 06.12.2026). The texts are SA's word for word, built on the panel's
+// V1 text (which already carries the owner's standing rules, the brand kit and Polar ethics). Only change: the pause line speaks of
+// «правило про вырезание пауз» because the panel's V1 states the pause threshold itself (0.6 s, owner-rules.ts).
+// =====================================================================================================================
+
+/** The V1 sentence the renderer cannot honour (it has no freeze frame); V2 states what really happens. */
+const V1_FREEZE = 'freeze-подпись товара';
+const V2_FREEZE = 'подпись товара поверх кадра (стоп-кадра рендер не умеет)';
+
+/**
+ * OWNER_RULES_V2: the V1 text word for word (except the freeze-frame wording) plus one paragraph that says how the owner's rules apply per
+ * genre. The long genre knowledge lives in the cached MONTAGE_MEMORY_V1 block, which comes before this one in the system prompt.
+ */
+export function ownerRulesV2(video: Pick<VideoInfo, 'width' | 'height' | 'fps'>) {
+  const base = ownerRules(video);
+  if (!base.includes(V1_FREEZE)) throw new Error('ownerRules V1 changed: ownerRulesV2 must be rebuilt from the pinned text');
+  return `${base.replace(V1_FREEZE, V2_FREEZE)}
+
+Как правила владельца применяются по жанрам (дополнение к правилам выше; в остальном они действуют как есть):
+- Жанр ролика и его нормы описаны в блоке MONTAGE MEMORY выше. Если жанр передан в задаче, повтори его в поле genre; если нет, определи сам по словам и кадрам.
+- Хук-надпись из 2–3 слов обязательна в жанрах семейств «речь в камеру» (talking_head, expert_tip, listicle, myth_truth, news_reaction) и «продажа» (ugc_ad, promo).
+- В process_asmr и meme_trend хук — тонкая надпись-контекст или ничего. В comedy_sketch — только надпись-ситуация в начале, никогда не панчлайн; на самом панчлайне на экране ничего нового.
+- Правило про вырезание пауз не применяется к паузам, которые ты отметил в keepPauses (process_asmr, comedy_sketch, story и пауза перед панчлайном или поворотом): их не режь.
+- «Числа прокручиваются» — только когда число действительно прозвучало в речи или есть в запросе.
+- Зумы: только плавные, scale не больше 1.05, по центру кадра; не на панчлайн и не во время полноэкранной анимации.
+- Чего рендер не умеет (музыка, звуковые эффекты, перестановка кусков, ускорение, перебивки, сплит-экран, стоп-кадр), того не делай и не имитируй: опиши заменой в summary и коротко в limits на языке ролика.`;
+}
+
+const beatSchema = obj({
+  kind: { type: 'string', enum: [...BEAT_KINDS] }, startSec: num, endSec: num,
+  pattern: { type: 'string', enum: [...HOOK_PATTERNS, 'none'], description: 'hook only: which of the ten hook patterns the first seconds use; none for other beats' },
+  burnedIn: { type: 'boolean', description: 'hook only: the source video already has a baked-in text hook in the first two seconds' },
+});
+const zoomSchema = obj({ startSec: num, endSec: num, scale: { type: 'number', description: 'between 1.02 and 1.05' } });
+const pauseSchema = obj({ startSec: num, endSec: num });
+const captionsV2 = obj({
+  top: num, uppercase: { type: 'boolean' }, accentWords: { type: 'array', items: str }, fontSize: num, hiddenRanges: { type: 'array', items: range },
+  look: { type: 'string', enum: [...CAPTION_LOOKS], description: 'caption look for this genre' },
+  group: { type: 'string', enum: [...CAPTION_GROUPS], description: 'how words are grouped on screen' },
+});
+const v2Fields = {
+  zooms: { type: 'array', items: zoomSchema, description: 'smooth push-ins in source seconds, scale 1.02-1.05' },
+  keepPauses: { type: 'array', items: pauseSchema, description: 'source intervals that must not be cut' },
+  limits: { type: 'array', items: str, description: 'what this genre needs but the renderer cannot do, in the language of the video' },
+};
+export const PLAN_SCHEMA_V2 = obj({
+  genre: { type: 'string', enum: [...MONTAGE_GENRES] }, summary: str, beats: { type: 'array', items: beatSchema },
+  cuts, captions: captionsV2, animations: { type: 'array', items: animation }, ...v2Fields,
+});
+export const REVISE_SCHEMA_V2 = obj({
+  summary: str, cuts, captions: captionsV2,
+  changed: { type: 'array', items: animation, description: 'new or rewritten animations (full objects); matched by name' },
+  removeNames: { type: 'array', items: str }, ...v2Fields,
+});
+
+type RawBeat = { kind: string; startSec: number; endSec: number; pattern?: string; burnedIn?: boolean };
+export type RawPlanV2 = { genre?: string; summary: string; beats?: RawBeat[]; cuts: ClaudeCut[]; captions: ClaudeCaptions; animations: RawAnimation[]; zooms?: ClaudeZoom[]; keepPauses?: { startSec: number; endSec: number }[]; limits?: string[] };
+export type RawRevisionV2 = { summary: string; cuts: ClaudeCut[]; captions: ClaudeCaptions; changed: RawAnimation[]; removeNames: string[]; zooms?: ClaudeZoom[]; keepPauses?: { startSec: number; endSec: number }[]; limits?: string[] };
+
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const oneOf = <T extends string>(list: readonly T[], value: unknown): T | undefined => typeof value === 'string' && (list as readonly string[]).includes(value) ? value as T : undefined;
+const interval = (s: unknown, e: unknown, duration: number) => {
+  if (!finite(s) || !finite(e)) return null;
+  const start = Math.max(0, Math.min(duration, s)), end = Math.max(0, Math.min(duration, e));
+  return end > start ? { startSec: +start.toFixed(3), endSec: +end.toFixed(3) } : null;
+};
+
+/** Zooms the renderer can draw: inside the video, a push of 1.01..1.05 (the owner's house limit), at most 40, in time order. Anything else is dropped. */
+export function normalizeZooms(raw: unknown, duration: number): ClaudeZoom[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ClaudeZoom[] = [];
+  for (const item of raw.slice(0, 40)) {
+    const z = item as Partial<ClaudeZoom> | null;
+    const span = interval(z?.startSec, z?.endSec, duration);
+    if (!span || !finite(z?.scale)) continue;
+    const scale = Math.min(MAX_ZOOM, z.scale);
+    if (scale >= 1.01) out.push({ ...span, scale: +scale.toFixed(3) });
+  }
+  return out.sort((a, b) => a.startSec - b.startSec);
+}
+
+export function normalizeKeepPauses(raw: unknown, duration: number): { startSec: number; endSec: number }[] {
+  if (!Array.isArray(raw)) return [];
+  const spans = raw.slice(0, 40).map(item => interval((item as { startSec?: unknown })?.startSec, (item as { endSec?: unknown })?.endSec, duration)).filter((span): span is { startSec: number; endSec: number } => span !== null);
+  return spans.sort((a, b) => a.startSec - b.startSec);
+}
+
+/** Cuts with every kept pause carved out (a cut crossing a kept pause is split around it; pieces under 50 ms are dropped). */
+export function cutsAroundPauses(cuts: ClaudeCut[], keep: { startSec: number; endSec: number }[]): ClaudeCut[] {
+  if (!keep.length) return cuts;
+  const out: ClaudeCut[] = [];
+  for (const cut of cuts) {
+    let pieces: ClaudeCut[] = [cut];
+    for (const k of keep) pieces = pieces.flatMap(piece => {
+      if (k.endSec <= piece.startSec || k.startSec >= piece.endSec) return [piece];
+      const parts: ClaudeCut[] = [];
+      if (k.startSec > piece.startSec) parts.push({ ...piece, endSec: k.startSec });
+      if (k.endSec < piece.endSec) parts.push({ ...piece, startSec: k.endSec });
+      return parts;
+    });
+    out.push(...pieces.filter(piece => piece.endSec - piece.startSec >= 0.05));
+  }
+  return out;
+}
+
+export function normalizeBeats(raw: unknown, duration: number): ClaudeBeats | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const beats: ClaudeBeats = {};
+  for (const item of raw.slice(0, 12)) {
+    const b = item as Partial<RawBeat> | null;
+    const kind = oneOf(BEAT_KINDS, b?.kind);
+    const span = interval(b?.startSec, b?.endSec, duration);
+    if (!kind || !span || beats[kind]) continue;
+    const pattern = kind === 'hook' ? oneOf(HOOK_PATTERNS, b?.pattern) : undefined;
+    beats[kind] = { ...span, ...(pattern ? { pattern } : {}), ...(kind === 'hook' ? { burnedIn: b?.burnedIn === true } : {}) };
+  }
+  return Object.keys(beats).length ? beats : undefined;
+}
+
+const cleanLimits = (raw: unknown) => Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string').map(x => x.replace(/\s+/g, ' ').trim().slice(0, 200)).filter(Boolean).slice(0, 8) : [];
+
+const captionsV2Of = (raw: ClaudeCaptions): ClaudeCaptions => {
+  const look = oneOf(CAPTION_LOOKS, raw.look), group = oneOf(CAPTION_GROUPS, raw.group);
+  return { top: raw.top, uppercase: raw.uppercase, accentWords: raw.accentWords, fontSize: raw.fontSize, hiddenRanges: raw.hiddenRanges ?? [], ...(look ? { look } : {}), ...(group ? { group } : {}) };
+};
+
+/** The model's V2 answer as a plan the editor can use: validated enums, zooms inside 1.05, cuts that spare the kept pauses. Unknown or unsupported parts are dropped, never rejected. */
+export function fromRawPlanV2(raw: RawPlanV2, duration: number): ClaudeMontagePlan {
+  const keepPauses = normalizeKeepPauses(raw.keepPauses, duration);
+  const genre = oneOf(MONTAGE_GENRES, raw.genre), beats = normalizeBeats(raw.beats, duration), limits = cleanLimits(raw.limits);
+  return {
+    summary: raw.summary, cuts: cutsAroundPauses(raw.cuts ?? [], keepPauses), captions: captionsV2Of(raw.captions),
+    animations: (raw.animations ?? []).map(fromRawAnimation).sort((a, b) => a.startSec - b.startSec),
+    planVersion: PLAN_VERSION_V2, ...(genre ? { genre } : {}), ...(beats ? { beats } : {}), zooms: normalizeZooms(raw.zooms, duration), keepPauses, limits,
+  };
+}
+
+/** A V2 revision merged into the V2 plan it revises: genre and beats stay, everything else the model returns replaces the old parts. */
+export function mergeRevisionV2(plan: ClaudeMontagePlan, rev: RawRevisionV2, duration: number): ClaudeMontagePlan {
+  const byName = new Map(plan.animations.map(a => [a.name, a]));
+  for (const n of rev.removeNames ?? []) byName.delete(n);
+  for (const c of rev.changed ?? []) byName.set(c.name, fromRawAnimation(c));
+  const keepPauses = normalizeKeepPauses(rev.keepPauses, duration);
+  return {
+    ...plan, summary: plan.summary, cuts: cutsAroundPauses(rev.cuts ?? [], keepPauses), captions: captionsV2Of(rev.captions),
+    animations: [...byName.values()].sort((a, b) => a.startSec - b.startSec),
+    planVersion: PLAN_VERSION_V2, zooms: normalizeZooms(rev.zooms, duration), keepPauses, limits: cleanLimits(rev.limits),
+  };
+}
+
+// =====================================================================================================================
+// V3 (MONTAGE-GENRES MG8, PUNCH). Everything above is V1/V2 and stays as it is. Behind MONTAGE_PUNCH=1 (default off) a new plan uses
+// OWNER_RULES_V3, MONTAGE_MEMORY_V2 and PLAN_SCHEMA_V3, which let the model ask for punch zooms (owner decision 2026-12-03, §8.1):
+// a jump-zoom of 1.10..1.15 on a point of the footage, only in the genres below, at most once per 4 s of the finished video.
+// The limits are enforced in code (enforcePunch), not left to the prompt.
+// =====================================================================================================================
+
+/** Genres 1, 2, 7, 11, 15 of MONTAGE-GENRES §3 (decision §8.1). */
+export const PUNCH_GENRES: readonly MontageGenre[] = ['talking_head', 'expert_tip', 'product_review', 'comedy_sketch', 'ugc_ad'];
+/** Between the starts of two punches, in seconds of the FINISHED video (cuts removed). */
+export const PUNCH_GAP_SEC = 4;
+/** A punch holds 0.8..2.5 s. */
+export const PUNCH_LEN: readonly [number, number] = [0.8, 2.5];
+/** A punch starting this close to the end of a cut is moved onto the cut: the jump-zoom lands on the join, where the eye already expects a jump. */
+const PUNCH_SNAP_TO_CUT = 0.4;
+/** Comedy: no punch from this long before the punchline until this long after it (the reaction may punch from 0.3 s after). */
+const PUNCH_BEFORE_PUNCHLINE = 0.4;
+const PUNCH_AFTER_PUNCHLINE = 0.3;
+
+/** The second of the finished video that source second `t` lands on (the kept time before it). */
+function outputSeconds(cuts: readonly { startSec: number; endSec: number }[], t: number): number {
+  const merged: { s: number; e: number }[] = [];
+  for (const c of [...cuts].filter(c => Number.isFinite(c.startSec) && Number.isFinite(c.endSec) && c.endSec > c.startSec).sort((a, b) => a.startSec - b.startSec)) {
+    const last = merged.at(-1);
+    if (last && c.startSec <= last.e) last.e = Math.max(last.e, c.endSec); else merged.push({ s: c.startSec, e: c.endSec });
+  }
+  return t - merged.reduce((sum, m) => sum + Math.max(0, Math.min(t, m.e) - m.s), 0);
+}
+
+const overlaps = (a: { startSec: number; endSec: number }, b: { startSec: number; endSec: number }) => a.startSec < b.endSec && b.startSec < a.endSec;
+
+/** Zoom the model asked for in V3: the same smooth push as V2 (<= 1.05) or a punch (kind 'punch', or a stored plan's `snap`), whose scale, length and focus are clamped. */
+export type RawZoomV3 = { startSec: number; endSec: number; scale: number; kind?: string; focusX?: number; focusY?: number; snap?: boolean; focus?: { x?: number; y?: number } };
+
+/** V3 zooms the renderer can draw. A punch is kept at 1.10..1.15 and 0.8..2.5 s with a focus inside the picture (default: the centre); a push is exactly what V2 allows. At most 40. */
+export function normalizeZoomsV3(raw: unknown, duration: number): ClaudeZoom[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ClaudeZoom[] = [];
+  for (const item of raw.slice(0, 40)) {
+    const z = item as Partial<RawZoomV3> | null;
+    const span = interval(z?.startSec, z?.endSec, duration);
+    if (!span || !finite(z?.scale)) continue;
+    if (z?.kind === 'punch' || z?.snap === true) {
+      const length = Math.min(PUNCH_LEN[1], Math.max(PUNCH_LEN[0], span.endSec - span.startSec));
+      const endSec = Math.min(duration, span.startSec + length);
+      if (endSec - span.startSec < 0.5) continue;
+      const focus = clampFocus(z?.focus ?? { x: z?.focusX, y: z?.focusY });
+      out.push({ startSec: span.startSec, endSec: +endSec.toFixed(3), scale: +Math.min(PUNCH_MAX, Math.max(PUNCH_MIN, z.scale)).toFixed(3), snap: true, focus: { x: +focus.x.toFixed(3), y: +focus.y.toFixed(3) } });
+    } else {
+      const scale = Math.min(MAX_ZOOM, z.scale);
+      if (scale >= 1.01) out.push({ ...span, scale: +scale.toFixed(3) });
+    }
+  }
+  return out.sort((a, b) => a.startSec - b.startSec);
+}
+
+/**
+ * The code side of the punch rules for a V3 plan (the prompt only asks): punches exist only for PUNCH_GENRES, never under a full-screen animation,
+ * never on a comedy punchline, scale 1.10..1.15, and at most one per PUNCH_GAP_SEC of the finished video (the earlier one stays). A punch that starts near
+ * the end of a cut moves onto it. Pushes are not touched. `genre` overrides plan.genre (the genre the client confirmed). Plans that are not V3 come back as they are.
+ */
+export function enforcePunch(plan: ClaudeMontagePlan, duration: number, genre: MontageGenre | undefined = plan.genre): ClaudeMontagePlan {
+  if (plan.planVersion !== PLAN_VERSION_V3) return plan;
+  const allowed = genre !== undefined && PUNCH_GENRES.includes(genre);
+  const fullscreen = plan.animations.filter(a => a.fullscreen);
+  const payoff = genre === 'comedy_sketch' ? plan.beats?.payoff : undefined;
+  const out: ClaudeZoom[] = [];
+  let lastAt = -Infinity;
+  for (const z of [...(plan.zooms ?? [])].sort((a, b) => a.startSec - b.startSec)) {
+    if (z.snap !== true) { out.push(z); continue; }
+    if (!allowed) continue;
+    const join = plan.cuts.map(c => c.endSec).filter(e => e <= duration && Math.abs(e - z.startSec) <= PUNCH_SNAP_TO_CUT).sort((a, b) => Math.abs(a - z.startSec) - Math.abs(b - z.startSec))[0];
+    const startSec = join ?? z.startSec;
+    const endSec = Math.min(duration, Math.max(z.endSec, startSec + PUNCH_LEN[0]), startSec + PUNCH_LEN[1]);
+    if (endSec - startSec < 0.5) continue;
+    const punch: ClaudeZoom = { startSec: +startSec.toFixed(3), endSec: +endSec.toFixed(3), scale: +Math.min(PUNCH_MAX, Math.max(PUNCH_MIN, z.scale)).toFixed(3), snap: true, focus: clampFocus(z.focus) };
+    if (fullscreen.some(a => overlaps(punch, a))) continue;
+    if (payoff && punch.startSec < payoff.endSec + PUNCH_AFTER_PUNCHLINE && punch.endSec > payoff.startSec - PUNCH_BEFORE_PUNCHLINE) continue;
+    const at = outputSeconds(plan.cuts, punch.startSec);
+    if (at - lastAt < PUNCH_GAP_SEC) continue;
+    lastAt = at;
+    out.push(punch);
+  }
+  return { ...plan, zooms: out.sort((a, b) => a.startSec - b.startSec) };
+}
+
+/**
+ * OWNER_RULES_V3: OWNER_RULES_V2 word for word, except the one zoom line, which V2 states as «only smooth, never above 1.05, centre» and V3 widens
+ * for the punch genres. Built from the pinned V2 text the way V2 is built from V1, so the immutable texts stay untouched.
+ */
+const V2_ZOOM_LINE = '- Зумы: только плавные, scale не больше 1.05, по центру кадра; не на панчлайн и не во время полноэкранной анимации.';
+const V3_ZOOM_LINE = `- Зумы бывают двух видов. Плавный пуш: kind push, scale 1.02–1.05, по центру кадра. Резкий зум (punch): kind punch, scale 1.10–1.15, мгновенно, с точкой фокуса focusX/focusY (0..1 по исходному кадру, который ты видишь на кадрах: лицо говорящего или товар; без уверенности ставь 0.5 и 0.4), 1–2 с, лучше на склейке. Punch разрешён только в жанрах ${PUNCH_GENRES.join(', ')}, не чаще одного раза в ${PUNCH_GAP_SEC} секунды готового ролика, только на смену мысли или главный акцент; в остальных жанрах только плавные пуши. Ни тот ни другой не на панчлайн (в comedy_sketch punch допустим не раньше чем через 0.3 с после панчлайна, на реакцию) и не во время полноэкранной анимации. Код отбросит лишнее.`;
+export function ownerRulesV3(video: Pick<VideoInfo, 'width' | 'height' | 'fps'>) {
+  const base = ownerRulesV2(video);
+  if (!base.includes(V2_ZOOM_LINE)) throw new Error('ownerRulesV2 changed: ownerRulesV3 must be rebuilt from the pinned text');
+  return base.replace(V2_ZOOM_LINE, V3_ZOOM_LINE);
+}
+
+const zoomSchemaV3 = obj({
+  startSec: num, endSec: num,
+  kind: { type: 'string', enum: ['push', 'punch'], description: 'push: smooth, scale 1.02-1.05, about the centre. punch: instant jump-zoom, scale 1.10-1.15, only in the genres the memory allows, at most one per 4 seconds' },
+  scale: { type: 'number', description: 'push 1.02-1.05; punch 1.10-1.15' },
+  focusX: { type: 'number', description: 'punch only: x of the point to zoom into, 0..1 of the source picture as seen in the frames (a face or a product); 0.5 otherwise' },
+  focusY: { type: 'number', description: 'punch only: y of that point, 0..1 from the top (a face is usually 0.3-0.45); 0.5 otherwise' },
+});
+const v3Fields = { ...v2Fields, zooms: { type: 'array', items: zoomSchemaV3, description: 'smooth push-ins and, in the genres that allow it, punch zooms; source seconds' } };
+export const PLAN_SCHEMA_V3 = obj({
+  genre: { type: 'string', enum: [...MONTAGE_GENRES] }, summary: str, beats: { type: 'array', items: beatSchema },
+  cuts, captions: captionsV2, animations: { type: 'array', items: animation }, ...v3Fields,
+});
+export const REVISE_SCHEMA_V3 = obj({
+  summary: str, cuts, captions: captionsV2,
+  changed: { type: 'array', items: animation, description: 'new or rewritten animations (full objects); matched by name' },
+  removeNames: { type: 'array', items: str }, ...v3Fields,
+});
+export type RawPlanV3 = Omit<RawPlanV2, 'zooms'> & { zooms?: RawZoomV3[] };
+export type RawRevisionV3 = Omit<RawRevisionV2, 'zooms'> & { zooms?: RawZoomV3[] };
+
+/** The model's V3 answer: everything as in V2, with the zooms read by normalizeZoomsV3. The genre/overlap/spacing limits are applied by enforcePunch once the cuts are final. */
+export function fromRawPlanV3(raw: RawPlanV3, duration: number): ClaudeMontagePlan {
+  return { ...fromRawPlanV2({ ...raw, zooms: undefined }, duration), planVersion: PLAN_VERSION_V3, zooms: normalizeZoomsV3(raw.zooms, duration) };
+}
+export function mergeRevisionV3(plan: ClaudeMontagePlan, rev: RawRevisionV3, duration: number): ClaudeMontagePlan {
+  return { ...mergeRevisionV2(plan, { ...rev, zooms: undefined }, duration), planVersion: PLAN_VERSION_V3, zooms: normalizeZoomsV3(rev.zooms, duration) };
 }

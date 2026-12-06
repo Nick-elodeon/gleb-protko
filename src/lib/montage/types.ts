@@ -122,7 +122,7 @@ export type MontageProject = {
   words: Word[];
   cards: Card[];
   overlays: Overlay[];
-  /** Gentle punch/push zooms on the footage (scale <= 1.05 by house rule). */
+  /** Zooms on the footage: gentle pushes (scale <= 1.05 by house rule) and, from plan V3, punch zooms (see Zoom). */
   zooms: Zoom[];
   /** Time ranges where caption cards are suppressed (e.g. a baked-in end card). */
   captionOff: Array<{ start: number; end: number }>;
@@ -133,7 +133,12 @@ export type MontageProject = {
   frame?: FrameSettings;
 };
 
-export type Zoom = { start: number; end: number; scale: number };
+/**
+ * A zoom on the footage, in source seconds. Without `focus`/`snap` it is the smooth push about the centre of the frame (scale <= 1.05 by house rule).
+ * PUNCH (as in Social Assist, plan V3): `snap` makes it a jump-zoom (1.10..1.15, the scale is there from the first frame, it eases out at the end)
+ * and `focus` is the point of the FOOTAGE (0..1 of the source picture: a face, a product) that stays where it is while the picture grows around it.
+ */
+export type Zoom = { start: number; end: number; scale: number; focus?: { x: number; y: number }; snap?: boolean };
 
 export type Rect = { x: number; y: number; w: number; h: number };
 export type HitTarget = { type: 'card' | 'overlay' | 'anim'; id: string; rect: Rect };

@@ -57,6 +57,32 @@ export function scaleAboutCentre(r: { dx: number; dy: number; dw: number; dh: nu
   return { dx: cx + (r.dx - cx) * scale, dy: cy + (r.dy - cy) * scale, dw: r.dw * scale, dh: r.dh * scale };
 }
 
+type DrawRect = { dx: number; dy: number; dw: number; dh: number };
+
+/** Scales a rectangle about a point of the frame (px): that point stays where it is while the rest grows away from it (the punch-in on a face or a product). */
+export function scaleAboutPoint(r: DrawRect, px: number, py: number, scale: number): DrawRect {
+  return { dx: px + (r.dx - px) * scale, dy: py + (r.dy - py) * scale, dw: r.dw * scale, dh: r.dh * scale };
+}
+
+/** Moves a rectangle the shortest way so that it covers the whole frame (never an empty edge). A rectangle already covering it is returned as it is. */
+export function coverFrame(r: DrawRect, W: number, H: number): DrawRect {
+  const axis = (pos: number, size: number, span: number) => size <= span ? (span - size) / 2 : Math.min(0, Math.max(span - size, pos));
+  return { dx: axis(r.dx, r.dw, W), dy: axis(r.dy, r.dh, H), dw: r.dw, dh: r.dh };
+}
+
+/**
+ * Where the footage goes for a zoom of `zoom` (>= 1) at `focus` (a point of the FOOTAGE, 0..1 of the source picture; none = the centre of the frame).
+ * The focus stays at the screen position it has before the zoom (clamped into the frame when the crop hides it) and the result is moved, if at all,
+ * so that a covering picture still covers the frame: a zoom never shows an empty edge. Without a focus this is exactly scaleAboutCentre.
+ */
+export function zoomPlacement(base: DrawRect, W: number, H: number, zoom: number, focus?: { x: number; y: number }, covers = true): DrawRect {
+  if (!focus) return scaleAboutCentre(base, W, H, zoom);
+  const px = Math.min(W, Math.max(0, base.dx + Math.min(1, Math.max(0, focus.x)) * base.dw));
+  const py = Math.min(H, Math.max(0, base.dy + Math.min(1, Math.max(0, focus.y)) * base.dh));
+  const zoomed = scaleAboutPoint(base, px, py, zoom);
+  return covers ? coverFrame(zoomed, W, H) : zoomed;
+}
+
 export type SafeInsets = { top: number; bottom: number; side: number };
 
 /**
@@ -89,7 +115,7 @@ export function shiftIntoBounds(rect: Rect, bounds: Rect): { dx: number; dy: num
  * Paints the footage (via `draw`) into the frame: cover-crop, or contained over a blurred copy.
  * Shared by the live preview and the export so both show the same picture.
  */
-export function drawFootage(ctx: Ctx, draw: (r: { dx: number; dy: number; dw: number; dh: number }) => void, srcW: number, srcH: number, W: number, H: number, frame: FrameSettings, zoom = 1) {
+export function drawFootage(ctx: Ctx, draw: (r: { dx: number; dy: number; dw: number; dh: number }) => void, srcW: number, srcH: number, W: number, H: number, frame: FrameSettings, zoom = 1, focus?: { x: number; y: number }) {
   if (frame.fit === 'blur' && !sameAspect(srcW, srcH, W, H)) {
     const bg = scaleAboutCentre(placeVideo('cover', srcW, srcH, W, H), W, H, 1.12);
     ctx.save();
@@ -97,8 +123,8 @@ export function drawFootage(ctx: Ctx, draw: (r: { dx: number; dy: number; dw: nu
     draw(bg);
     ctx.restore();
     ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fillRect(0, 0, W, H);
-    draw(scaleAboutCentre(placeVideo('contain', srcW, srcH, W, H), W, H, zoom));
+    draw(zoomPlacement(placeVideo('contain', srcW, srcH, W, H), W, H, zoom, focus, false));
     return;
   }
-  draw(scaleAboutCentre(placeVideo('cover', srcW, srcH, W, H, frame.pan), W, H, zoom));
+  draw(zoomPlacement(placeVideo('cover', srcW, srcH, W, H, frame.pan), W, H, zoom, focus));
 }

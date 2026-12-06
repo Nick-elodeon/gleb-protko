@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { MONTAGE_PRESETS } from "@/lib/montage/presets";
 import { api, errorMessage } from "@/lib/api-client";
-import { animLabel, planWithTiming, type ClaudeMontagePlan, type ClaudeWord, type VideoInfo } from "@/lib/montage/claude/plan";
+import { SAFE_ZONE, animLabel, planWithTiming, safeZonePx, type ClaudeMontagePlan, type ClaudeWord, type VideoInfo } from "@/lib/montage/claude/plan";
 import type { MontageAnim, Word } from "@/lib/montage/types";
 import { bundledFaceData, isBundledFamily } from "@/lib/video-editor/client/fonts";
 import { primaryFamily } from "@/lib/content/editor/fonts-catalog";
@@ -42,11 +42,24 @@ export function bandIssues(plan: Plan, band: { top: number; height: number } | u
   return plan.animations.filter((a) => !a.fullscreen && a.box && a.box.y < bottom && a.box.y + a.box.h > top)
     .map((a) => ({ name: a.name, problems: [`плашка заходит на полосу титров (${Math.round(band.top)}–${Math.round(band.top + band.height)}px) — перенеси её выше или ниже полосы`] }));
 }
+/** a plaque painted outside the social-network safe zone (edge to edge, under the top bar, the caption area or the button column) — as in SA */
+export function safeZoneIssues(plan: Plan, video: VideoInfo | null): Issue[] {
+  if (!video) return [];
+  const z = safeZonePx(video.width, video.height), e = 0.004;
+  return plan.animations.flatMap((a) => {
+    const b = a.box;
+    if (a.fullscreen || !b) return [];
+    const right = 1 - (b.y + b.h > SAFE_ZONE.rightFrom ? SAFE_ZONE.right : SAFE_ZONE.side);
+    const off = b.x < SAFE_ZONE.side - e || b.x + b.w > right + e || b.y < SAFE_ZONE.top - e || b.y + b.h > 1 - SAFE_ZONE.bottom + e;
+    return off ? [{ name: a.name, problems: [`плашка вне safe zone соцсетей — перенеси её внутрь (x ${z.left}–${b.y + b.h > SAFE_ZONE.rightFrom ? z.rightLow : z.right}px, y ${z.top}–${z.bottom}px)`] }] : [];
+  });
+}
 /** Owner-facing wording for a check result (the raw problem text goes to the AI for the fix, not to the screen). */
 function friendlyProblem(problems: string[]): string {
   const p = problems.join(" ");
   if (/дублирует титры/u.test(p)) return "повторяет титры — ИИ заменит на факт или цифру";
   if (/слишком (коротко|долго|часто)|перекрывает хук|много текста|последней секунде/u.test(p)) return "не по ритму ролика — ИИ поправит";
+  if (/safe zone/u.test(p)) return t("montage.claude.outsideSafe");
   if (/титров/u.test(p)) return "закрывает титры — сдвиньте выше или ниже";
   if (/кода анимации/u.test(p)) return "не сработала — ИИ попробует исправить";
   if (/бренд|цвет|шрифт/iu.test(p)) return "не в цветах бренда";
@@ -233,7 +246,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       const loadErrors = (await load(cur.plan)).map((e) => ({ name: e.name, problems: [`ошибка кода анимации: ${e.error}`] }));
       const measured = await measure(cur.plan);
       const boxed = video ? withBoxes(cur.plan, measured.boxes, video) : cur.plan;
-      const found = mergeIssues(cur.issues ?? [], compileErrors, loadErrors, measured.issues, video ? bandIssues(boxed, captionBand, video) : []);
+      const found = mergeIssues(cur.issues ?? [], compileErrors, loadErrors, measured.issues, video ? bandIssues(boxed, captionBand, video) : [], safeZoneIssues(boxed, video));
       cur = { ...cur, plan: boxed };
       loadedPlan.current = boxed;
       setIssues(found); onApply(cur.plan);
@@ -379,6 +392,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       {plan && current && (
         <div className="space-y-3 border-t border-line pt-3">
           <p className="text-sm">{note || plan.summary}</p>
+          {!!plan.limits?.length && <p className="text-xs text-muted" data-testid="claude-limits">{t("montage.claude.limits")}: {plan.limits.join(" · ")}</p>}
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /> Показывать анимации поверх</label>
           <p className={clsx("text-sm", issues.length ? "text-warn-text" : "text-muted")} data-testid="claude-issues">
             {issues.length ? `Проверка: ${issues.map((i) => `«${i.name}» ${friendlyProblem(i.problems)}`).join(" · ")}` : "Проверка: всё в порядке"}

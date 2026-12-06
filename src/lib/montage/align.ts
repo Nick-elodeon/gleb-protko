@@ -11,7 +11,8 @@ const MATCH_FLOOR = 0.45;
  * `pairs` lists what recognition heard for each matched word, for hidden learning.
  */
 export function alignScript(heard: Word[], script: string): { words: Word[]; pairs: Array<[string, string]> } {
-  const tokens = script.split(/\s+/u).filter(Boolean);
+  // a lone dash or bullet from a transcript is not a word: it would otherwise become a caption of its own
+  const tokens = script.split(/\s+/u).filter(t => /[\p{L}\p{N}]/u.test(t));
   const n = tokens.length, m = heard.length;
   if (!n || !m) return { words: heard, pairs: [] };
   const tk = tokens.map(keyOf), hk = heard.map(w => keyOf(w.text));
@@ -59,6 +60,11 @@ export function alignScript(heard: Word[], script: string): { words: Word[]; pai
       at += len;
     }
     i = e;
+  }
+  // timings never run backwards: a gap filler squeezed between close neighbours must not start before the word ahead of it
+  for (let k = 1; k < out.length; k++) {
+    if (out[k].start < out[k - 1].start) out[k] = { ...out[k], start: out[k - 1].start };
+    if (out[k].end < out[k].start) out[k] = { ...out[k], end: out[k].start + 0.05 };
   }
   return { words: out.map((w, k) => ({ ...w, id: k })), pairs };
 }

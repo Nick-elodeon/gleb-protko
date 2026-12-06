@@ -34,3 +34,13 @@ describe("whisper.cpp full json (DTW) → words", () => {
     expect(r.words[0].start).toBeCloseTo(0.52); expect(r.words[1].start).toBeCloseTo(1.04); expect(r.words[0].end).toBeCloseTo(1.04);
   });
 });
+
+describe("whisper tokens with split letters", () => {
+  it("letters come from the segment text, times from the tokens", () => {
+    const r = wordsFromWhisperTokens({ transcription: [{ offsets: { from: 0, to: 2000 }, text: " Brauksim nākamnedēļ", tokens: [
+      { text: " Brauk", t_dtw: 10 }, { text: "sim", t_dtw: 40 }, { text: " nākamned", t_dtw: 80 }, { text: "�", t_dtw: 120 }, { text: "�", t_dtw: 125 },
+    ] }] })!;
+    expect(r.words.map((w) => w.text)).toEqual(["Brauksim", "nākamnedēļ"]);
+    expect(r.words[1].start).toBeCloseTo(0.8);
+  });
+});

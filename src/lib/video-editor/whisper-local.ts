@@ -35,6 +35,9 @@ export function wordsFromWhisperTokens(j: WhisperJson): { words: LocalWord[]; la
     }
   }
   if (!toks.length) return null;
+  // whisper's tokens are byte pieces: a Latvian letter split between two tokens comes out as «�». The segment text is whole,
+  // so the words take their letters from it and only their times from the tokens.
+  const segWords = (j.transcription ?? []).map((sg) => sg.text.replace(/\[[^\]]*\]/g, "")).join(" ").split(/\s+/u).filter((w) => /[\p{L}\p{N}]/u.test(w));
   const words: LocalWord[] = [];
   for (const tk of toks) {
     const clean = tk.text.replace(/\[[^\]]*\]/g, "");
@@ -43,6 +46,9 @@ export function wordsFromWhisperTokens(j: WhisperJson): { words: LocalWord[]; la
     if (prev && (!/^\s/.test(clean) || !/[\p{L}\p{N}]/u.test(clean))) { prev.text += clean.trim(); continue; }
     words.push({ text: clean.trim(), start: +tk.t.toFixed(3), end: +tk.t.toFixed(3) });
   }
+  const tokenWords = words.filter((w) => w.text);
+  if (segWords.length === tokenWords.length) tokenWords.forEach((w, i) => { w.text = segWords[i]; });
+  else for (const w of tokenWords) w.text = w.text.replace(/\uFFFD+/gu, "");
   // a word ends where the next one starts (at most 1 s later), the last one where its segment ends
   const lastEnd = toks[toks.length - 1].end;
   for (let i = 0; i < words.length; i++) {

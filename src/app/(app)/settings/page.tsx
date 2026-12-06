@@ -39,7 +39,7 @@ export default async function Settings() {
   const palette = normalizePalette(await getSetting("brand.palette"));
 
   const rows: [string, boolean, string][] = [
-    ["AI-тексты (Claude)", await aiReady(), "ключ вводится в «Автопилот» → «ИИ и бюджет» или ANTHROPIC_API_KEY"],
+    ["ИИ-тексты", await aiReady(), "ключ вводится в «Автопилот» → «ИИ и бюджет» или ANTHROPIC_API_KEY"],
     ["Распознавание речи", st.stt, "STT_PROVIDER + ключ OpenAI или ElevenLabs"],
     ["Публичное хранилище", st.storagePublic, "S3_* + S3_PUBLIC_BASE_URL (Instagram скачивает медиа по ссылке)"],
     ["Telegram-бот", st.telegram, "TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, TELEGRAM_ALLOWED_CHAT_IDS"],

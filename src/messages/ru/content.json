@@ -603,6 +603,6 @@
   "content.editor.stuckText": "Похоже, задание прервалось (например, при обновлении панели). Запустите его заново или правьте вручную.",
   "content.editor.stuckRestart": "Запустить заново",
   "content.editor.stuckRestarted": "Запущено заново",
-  "content.studio.montageClaude": "Смонтировать через Claude",
-  "content.studio.montageClaudeHint": "Claude нарежет выбранные видео, поставит подсъёмы поверх речи, затем сам добавит титры и графику. Дальше — проверить и «Экспорт и пост»."
+  "content.studio.montageClaude": "Смонтировать рилс",
+  "content.studio.montageClaudeHint": "Нарежем выбранные видео, поставим подсъёмы поверх речи, добавим титры и графику в стиле бренда. Дальше — проверить и «Экспорт и пост»."
 }

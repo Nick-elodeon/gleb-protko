@@ -270,7 +270,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
   assertCan(s, "content.write", { business: input.business }, "Недостаточно прав для монтажа видео.");
   const ids = [...new Set(input.materialIds)];
   if (!ids.length || ids.length > FROM_MATERIALS.maxClips) throw new HttpError(400, `Выберите от 1 до ${FROM_MATERIALS.maxClips} видео.`);
-  if (!input.aiConsent) throw new HttpError(400, "Подтвердите, что кадры и речь этих видео можно показать ИИ: без этого Claude не выберет куски.");
+  if (!input.aiConsent) throw new HttpError(400, "Подтвердите, что кадры и речь этих видео можно показать ИИ: без этого ИИ не выберет куски.");
   const rows = await db().select({ m: schema.materialItems, a: schema.assets }).from(schema.materialItems)
     .innerJoin(schema.assets, eq(schema.assets.id, schema.materialItems.assetId))
     .where(and(inArray(schema.materialItems.id, ids), isNull(schema.materialItems.deletedAt), isNull(schema.assets.deletedAt)));
@@ -385,8 +385,8 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
         logInput: { mode: "pick", clips: clips.length, frames: framesSent, refused: stored.refused, pieces: clips.reduce((n, c) => n + c.texts.length, 0) },
       } as Parameters<typeof askJson>[0]);
       costCents += r.costCents;
-      if (r.stopReason === "max_tokens") throw new HttpError(502, "Ответ Claude оборвался. Запустите ещё раз.");
-      try { picks = JSON.parse(r.text); } catch { throw new HttpError(502, "Claude вернул ответ не по схеме. Запустите ещё раз."); }
+      if (r.stopReason === "max_tokens") throw new HttpError(502, "Ответ ИИ оборвался. Запустите ещё раз.");
+      try { picks = JSON.parse(r.text); } catch { throw new HttpError(502, "ИИ вернул ответ не по схеме. Запустите ещё раз."); }
     } catch (e) {
       if (e instanceof AiUnavailable) throw new HttpError(503, e.message || "ИИ сейчас недоступен (ключ, бюджет или пауза).");
       throw e;
@@ -395,7 +395,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     }
     const segments = cleanSegments((picks.segments ?? []).map((sg) => clips[sg.clip] ? snapToPhrases(sg, phrasesOf(clips[sg.clip].spans), clips[sg.clip].probe.duration) : sg), clips.map((c) => c.probe.duration));
     const seconds = +segments.reduce((n, x) => n + x.end - x.start, 0).toFixed(2);
-    if (seconds < FROM_MATERIALS.minOut) throw new HttpError(502, `Claude выбрал слишком мало (${seconds} с). Уточните задачу и запустите ещё раз.`);
+    if (seconds < FROM_MATERIALS.minOut) throw new HttpError(502, `ИИ выбрал слишком мало (${seconds} с). Уточните задачу и запустите ещё раз.`);
     const broll = cleanBroll(picks.broll ?? [], clips.map((c) => c.probe.duration), seconds);
 
     // 4. cut, bring to 1080×1920, join

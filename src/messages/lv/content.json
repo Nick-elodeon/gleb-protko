@@ -603,6 +603,6 @@
   "content.editor.stuckText": "Šķiet, uzdevums tika pārtraukts (piemēram, paneļa atjauninājuma laikā). Palaidiet to vēlreiz vai labojiet manuāli.",
   "content.editor.stuckRestart": "Palaist vēlreiz",
   "content.editor.stuckRestarted": "Palaists vēlreiz",
-  "content.studio.montageClaude": "Montēt ar Claude",
-  "content.studio.montageClaudeHint": "Claude sagriezīs izvēlētos video, ieliks papildkadrus pāri runai, tad pats pievienos titrus un grafiku. Pēc tam — pārbaudīt un «Eksports un ieraksts»."
+  "content.studio.montageClaude": "Samontēt rīlu",
+  "content.studio.montageClaudeHint": "Sagriezīsim izvēlētos video, ieliksim papildkadrus pāri runai, pievienosim titrus un grafiku zīmola stilā. Pēc tam — pārbaudīt un «Eksports un ieraksts»."
 }

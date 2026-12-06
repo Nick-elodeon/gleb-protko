@@ -222,9 +222,9 @@ async function ask(c: CallCommon & { schema: object; head: Block[]; frames: Stil
       logInput: { mode: c.mode, words: c.words.length, sheets: sheets.length, refused: stored.refused, video: c.video },
     });
     const text = r.text;
-    if (r.stopReason === "max_tokens") throw new ClaudeMontageError("BAD_OUTPUT", "Ответ Claude оборвался: слишком длинный монтаж. Попробуйте ещё раз или сократите пожелания.");
+    if (r.stopReason === "max_tokens") throw new ClaudeMontageError("BAD_OUTPUT", "Ответ ИИ оборвался: слишком длинный монтаж. Попробуйте ещё раз или сократите пожелания.");
     let parsed: unknown;
-    try { parsed = JSON.parse(text); } catch { throw new ClaudeMontageError("BAD_OUTPUT", "Claude вернул ответ не по схеме. Попробуйте ещё раз."); }
+    try { parsed = JSON.parse(text); } catch { throw new ClaudeMontageError("BAD_OUTPUT", "ИИ вернул ответ не по схеме. Попробуйте ещё раз."); }
     return { parsed, costCents: r.costCents, aiRunId: r.aiRunId, framesSent: sheets.reduce((n, s) => n + s.times.length, 0), framesRefused: stored.refused };
   } catch (e) {
     if (e instanceof AiUnavailable) throw new ClaudeMontageError("AI_UNAVAILABLE", e.message || "ИИ сейчас недоступен (ключ, бюджет или пауза).");
@@ -246,7 +246,7 @@ export async function planMontage(c: CallCommon & { stills: Still[]; request: st
   const tail = `${b}\n\n${examples ? `Одобренные анимации этого бренда (образец уровня и стиля кода, не копировать содержание):\n${examples}\n\n` : ""}${bandNote(c.captionBand)}Пословная расшифровка речи (w — слово, s/e — начало и конец, секунды исходника):\n${transcript(c.words)}\n\nДлительность исходника: ${c.video.duration.toFixed(2)} с.\n\nЗадача монтажёру:\n${wishes(c.request)}\n\nВерни монтаж строго по JSON-схеме.`;
   const r = await ask({ ...c, schema: PLAN_SCHEMA, head: [], frames: c.stills, frameNote: "Стоп-кадры ролика", tail, mode: "plan" });
   let plan: ClaudeMontagePlan;
-  try { plan = fromRawPlan(r.parsed as Parameters<typeof fromRawPlan>[0]); } catch { throw new ClaudeMontageError("BAD_OUTPUT", "Claude вернул ответ не по схеме. Попробуйте ещё раз."); }
+  try { plan = fromRawPlan(r.parsed as Parameters<typeof fromRawPlan>[0]); } catch { throw new ClaudeMontageError("BAD_OUTPUT", "ИИ вернул ответ не по схеме. Попробуйте ещё раз."); }
   const compiled = compilePlan(pinBand(plan, c.captionBand));
   return { plan: compiled, issues: await issuesOf(compiled, c.video, c.business), costCents: r.costCents, aiRunId: r.aiRunId, framesSent: r.framesSent, framesRefused: r.framesRefused };
 }
@@ -268,7 +268,7 @@ export async function reviseMontage(c: CallCommon & { plan: ClaudeMontagePlan; f
     + "Исправь всё найденное. В changed верни только новые или переписанные анимации целиком (сохраняй name, если это та же анимация); не трогай то, что в порядке. cuts и captions верни полностью. В summary — коротко, что изменено.";
   const r = await ask({ ...c, schema: REVISE_SCHEMA, head: [], frames, frameNote: "Кадры предпросмотра с анимациями", tail, mode: "revise" });
   const rev = r.parsed as { summary: string; cuts: ClaudeCut[]; captions: ClaudeCaptions; changed: RawAnimation[]; removeNames: string[] };
-  if (!rev || !Array.isArray(rev.changed) || !Array.isArray(rev.cuts) || !rev.captions) throw new ClaudeMontageError("BAD_OUTPUT", "Claude вернул правку не по схеме. Попробуйте ещё раз.");
+  if (!rev || !Array.isArray(rev.changed) || !Array.isArray(rev.cuts) || !rev.captions) throw new ClaudeMontageError("BAD_OUTPUT", "ИИ вернул правку не по схеме. Попробуйте ещё раз.");
   // only what the owner asked about may change; issues from the frame check may fix plaques too
   const scope = c.feedback ? reviseScope(c.feedback) : { cuts: true, captions: true, animations: true };
   if (issues.length) scope.animations = true;

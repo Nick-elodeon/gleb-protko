@@ -11,8 +11,8 @@ import type { ThreadsLanguage, ThreadsSlot } from "../threads-rules";
 import type { IdeaEngineMeta } from "../ie/schema";
 import { ownInstagramStats, trendCardsForScoring } from "../d/idea-engine";
 import { runTwoStepPlan } from "./two-step";
-import { brandSnapshot } from "./panel-plan";
-import type { IdeaV2, PlanTrendCard } from "./plan-v2";
+import { brandSnapshot, saPlanTrends } from "./panel-plan";
+import type { IdeaV2 } from "./plan-v2";
 
 /** SA lib/threads-studio-copy.ts, as is. */
 export function threadsDefaultGoal(language: ThreadsLanguage, brandName: string, weekLabel: string): string {
@@ -34,8 +34,8 @@ export type SaThreadsPost = { slot: string; kind: ThreadsSlot["kind"]; hook: str
 
 export async function saThreadsWeek(o: { business: Business; weekStart: string; language: ThreadsLanguage; focus: string; slots: ThreadsSlot[]; createdBy?: string | null }): Promise<SaThreadsPost[]> {
   const brand = await getBrand(o.business);
-  const cards = await trendCardsForScoring(o.business).catch(() => []);
-  const trends: PlanTrendCard[] = cards.map((c) => ({ id: c.id, brand: o.business, source: c.source, title: c.title, date: c.date, strength: c.strength, ...(c.note ? { note: c.note } : {}) }));
+  await trendCardsForScoring(o.business).catch(() => []);
+  const trends = await saPlanTrends(o.business);
   const own = await ownInstagramStats(o.business).catch(() => null);
   const ideaCount = Math.max(3, Math.min(11, o.slots.length));
   const { plan } = await runTwoStepPlan({

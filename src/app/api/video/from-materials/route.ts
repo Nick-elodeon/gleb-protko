@@ -14,6 +14,7 @@ const Body = z.object({
   aiConsent: z.boolean().default(false),
   /** Polar: the client agreed that the speech may be transcribed by the AI (one tick; kept in the task and the montage) */
   speechConsent: z.boolean().default(false),
+  deviceWords: z.record(z.string().uuid(), z.array(z.object({ text: z.string().max(80), start: z.number().min(0).max(3600), end: z.number().min(0).max(3600) })).max(3000)).optional(),
 });
 
 /** «Ролик из материалов»: Claude picks the pieces of several long pool videos; the draft (≤ 60 s) opens in the editor. */

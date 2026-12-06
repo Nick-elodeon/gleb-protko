@@ -5,6 +5,8 @@ import { api, errorMessage } from "@/lib/api-client";
 import { MONTAGE_PRESETS } from "@/lib/montage/presets";
 import { InfoTip } from "@/components/ui/info-tip";
 import { t } from "@/i18n";
+import { decodeAudio } from "@/lib/video-editor/client/media";
+import { asrErrorMessage, transcribeLocal, type AsrProgress } from "@/lib/video-editor/client/asr";
 
 type Biz = { id: "polar" | "homestory"; name: string };
 export type VideoMaterial = { id: string; assetId: string; name: string; bytes: number; durationSec: number | null; business: string | null; createdAt: string };
@@ -39,6 +41,9 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
   const [request, setRequest] = useState(preBrief?.trim() ? `${preBrief.trim()}\n\n${MONTAGE_PRESETS[0].request}` : MONTAGE_PRESETS[0].request);
   // Polar: the client agreed that the speech goes to the AI (kept in the task and the montage)
   const [job, setJob] = useState<Job | null>(null);
+  // speech is recognised on this computer (Whisper in the browser, as in Social Assist): fast and free; the server only cuts
+  const [speech, setSpeech] = useState<"lv" | "ru" | "en">(preLang ?? languages?.[business] ?? "lv");
+  const [local, setLocal] = useState<{ clip: number; of: number; p: AsrProgress | null } | null>(null);
   const [error, setError] = useState("");
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
@@ -46,10 +51,31 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
   const usable = materials.filter((m) => !m.business || m.business === business);
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= maxClips ? p : [...p, id]));
 
+  async function recogniseHere(): Promise<Record<string, { text: string; start: number; end: number }[]> | undefined> {
+    if (typeof navigator === "undefined" || !("gpu" in navigator)) return undefined;
+    const out: Record<string, { text: string; start: number; end: number }[]> = {};
+    for (const [i, id] of picked.entries()) {
+      setLocal({ clip: i + 1, of: picked.length, p: null });
+      try {
+        const blob = await (await fetch(`/api/pool/${id}/original`)).blob();
+        const audio = await decodeAudio(new File([blob], "clip"));
+        if (!audio) continue;
+        const words = await transcribeLocal(audio, speech, "small", (p) => setLocal({ clip: i + 1, of: picked.length, p }));
+        if (words.length) out[id] = words.map((w) => ({ text: w.text.slice(0, 80), start: Math.max(0, w.start), end: Math.max(w.start, w.end) }));
+      } catch (e) {
+        // no WebGPU, no model, a file the browser cannot read: the server recognises this clip itself
+        if (i === 0 && /WebGPU|WEBGPU/u.test(String(e))) { setError(asrErrorMessage(e)); break; }
+      }
+    }
+    setLocal(null);
+    return Object.keys(out).length ? out : undefined;
+  }
+
   async function start() {
     setError(""); setJob(null);
     try {
-      const { jobId } = await api<{ jobId: string }>("/api/video/from-materials", { method: "POST", body: { business, materialIds: picked, language: lang, request, aiConsent: true, speechConsent: true } });
+      const deviceWords = await recogniseHere();
+      const { jobId } = await api<{ jobId: string }>("/api/video/from-materials", { method: "POST", body: { business, materialIds: picked, language: lang, request, aiConsent: true, speechConsent: true, deviceWords } });
       setJob({ status: "running", stage: "prepare", elapsedSec: 0 });
       let misses = 0;
       timer.current = setInterval(async () => {
@@ -72,7 +98,7 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
     } catch (e) { setError(errorMessage(e)); }
   }
 
-  const running = job?.status === "running";
+  const running = job?.status === "running" || !!local;
   return (
     <section id="from-materials" className="card scroll-mt-4 p-4" aria-label="Ролик из материалов" data-testid="from-materials">
       <h2 className="h2">Ролик из видео в боте</h2>
@@ -85,6 +111,11 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
             </select>
           </label>
         )}
+        <label className="block"><span className="label">Язык речи</span>
+          <select className="input !w-auto min-w-[140px]" value={speech} disabled={running} onChange={(e) => setSpeech(e.target.value as "lv" | "ru" | "en")}>
+            <option value="lv">Latviešu</option><option value="ru">Русский</option><option value="en">English</option>
+          </select>
+        </label>
         <label className="block" title={t("montage.fromMat.captionLangHint")}><span className="label">{t("montage.fromMat.captionLang")}</span>
           <select className="input !w-auto min-w-[140px]" value={lang} disabled={running} onChange={(e) => setLang(e.target.value as "lv" | "ru" | "en")}>
             <option value="lv">Latviešu</option><option value="ru">Русский</option><option value="en">English</option>
@@ -126,8 +157,9 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
         <button type="button" className="btn-primary min-h-[44px]" disabled={running || !picked.length || request.trim().length < 3} onClick={() => void start()}>
           {running ? "Собираю…" : `Собрать черновик из ${picked.length || "…"} видео`}
         </button>
-        <span className="text-xs text-muted">Платно: обычно до 1 €. Займёт 3–10 минут.</span>
+        <span className="text-xs text-muted">Речь распознаётся на этом компьютере. Обычно 3–10 минут.</span>
       </div>
+      {local && <p className="mt-3 text-sm" role="status">Распознаю речь на этом компьютере: видео {local.clip} из {local.of}{local.p?.phase === "download" ? ` · модель ${Math.round(local.p.progress * 100)}% (один раз)` : ""}. Не закрывайте вкладку.</p>}
       {job?.status === "running" && <p className="mt-3 text-sm" role="status">{STAGE[job.stage] ?? job.stage}{job.note ? ` · ${job.note}` : ""} · {job.elapsedSec} с</p>}
       {job?.status === "done" && (
         <div className="mt-3 rounded-xl bg-ok/10 p-3 text-sm" role="status">

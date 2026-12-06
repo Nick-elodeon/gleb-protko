@@ -215,7 +215,10 @@ export type Stage = "prepare" | "speech" | "choose" | "render" | "save";
  * with Latvian captions is a normal case). `speechConsent` — Polar: the client agreed that the speech goes to the AI (one tick at
  * the start); kept in the task and in the montage, the owner's flag is not touched.
  */
-export type FromMaterialsInput = { business: Business; materialIds: string[]; language: Lang; request: string; aiConsent: boolean; speechConsent?: boolean };
+export type DeviceWord = { text: string; start: number; end: number };
+export type FromMaterialsInput = { business: Business; materialIds: string[]; language: Lang; request: string; aiConsent: boolean; speechConsent?: boolean;
+  /** words recognised on the person's computer (Whisper in the browser, as in Social Assist): per material id; the server then skips its own slow recognition */
+  deviceWords?: Record<string, DeviceWord[]> };
 export type FromMaterialsResult = {
   projectId: string; assetId: string; url: string; title: string; summary: string; seconds: number;
   segments: ClipSeg[]; broll: BrollSeg[]; costCents: number; framesSent: number;
@@ -365,8 +368,20 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     }
 
     // 2. speech on our own server (whisper.cpp, no paid API): timed words of every clip with a voice
+    // words from the person's computer first (fast, as in Social Assist); the server's whisper only for clips without them
+    for (const c of clips) {
+      const dw = input.deviceWords?.[c.m.id];
+      if (!dw?.length || !c.pcm) continue;
+      const heard = fitWordsToSound(dw.map((w) => ({ text: w.text, start: w.start, end: w.end })), speechRegions(c.pcm, ANALYSIS_RATE));
+      c.words = heard.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
+      c.words = await fixRecognition(c.words, input.business, c.m.id, s.userId, (n) => { costCents += n; });
+      for (const w of speechWindows(c.spans)) {
+        const text = c.words.filter((x) => x.start >= w.start - 0.2 && x.start < w.end).map((x) => x.text).join(" ").trim();
+        if (text) c.texts.push({ start: w.start, end: w.end, text });
+      }
+    }
     if (await whisperAvailable()) {
-      const voiced = clips.filter((c) => c.pcm && c.spans.length);
+      const voiced = clips.filter((c) => c.pcm && c.spans.length && !c.words.length);
       let done = 0;
       for (const c of voiced) {
         onStage("speech", `${++done}/${voiced.length}`);

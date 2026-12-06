@@ -113,9 +113,13 @@ export async function importOpenverse(business: Business, id: string, userId: st
 /** For a new montage without a track of its own: the first fitting catalogue track by the mood of the task (null when the catalogue is down). */
 export async function autoTrack(business: Business, request: string, userId: string | null): Promise<{ id: string; name: string; credit: string | null } | null> {
   try {
-    const list = await searchOpenverse(moodQuery(business, request), { pageSize: 10 });
-    for (const t of list.slice(0, 4)) {
-      try { return await importOpenverse(business, t.id, userId); } catch { /* next one */ }
+    // Openverse matches all words of a query: a three-word mood finds nothing, so each word is asked on its own
+    const words = [...moodQuery(business, request).split(/\s+/u), "upbeat", "ambient"];
+    for (const q of [...new Set(words)]) {
+      const list = await searchOpenverse(q, { pageSize: 10 }).catch(() => []);
+      for (const t of list.slice(0, 4)) {
+        try { return await importOpenverse(business, t.id, userId); } catch { /* next one */ }
+      }
     }
   } catch (e) { console.warn("[openverse] auto track", (e as Error).message.slice(0, 160)); }
   return null;

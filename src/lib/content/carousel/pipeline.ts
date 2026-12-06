@@ -78,6 +78,12 @@ export async function generateCarousel(postId: string, actor: Actor, o: { instru
       await phase(postId, "manual", r.reasonText ?? (r.reason ? REFUSAL_TEXT[r.reason] : "Задача для человека"));
       return { mode: "manual", taskId: r.aiStepTaskId, reason: r.reason, reasonText: r.reasonText, version: after?.v ?? 0 };
     }
+    // a run shared from another (a restart left it «running») commits nothing: the post must not stay «generating» for ever
+    if (r.reused && (after?.status === "generating")) {
+      await db().update(schema.posts).set({ status: p.currentVersion > 0 ? "ready" : "failed", error: "Сборка прервалась (сервер перезапускался). Нажмите «Собрать заново».", updatedAt: new Date() }).where(and(eq(schema.posts.id, postId), eq(schema.posts.status, "generating")));
+      await phase(postId, "failed", "Сборка прервалась");
+      return { mode: "ai", version: p.currentVersion, error: "interrupted" };
+    }
     await phase(postId, "done");
     if (revise) await (await import("../editor/signals")).recordRevision(postId, o.slide ?? null, o.instruction ?? "", actor.id ?? null);
     // Package C: a slide that lost its picture gets ONE more try (within the image allowance); text and layout stay.

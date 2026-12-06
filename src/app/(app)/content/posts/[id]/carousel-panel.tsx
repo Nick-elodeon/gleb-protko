@@ -17,7 +17,7 @@ type Detail = {
   alts: string[]; notes: (string | null)[]; sources?: ("photo" | "ai" | "design")[];
   versions: { version: number; source: string; instruction: string | null; createdAt: string; headline: string; slides: number }[];
   spent: { cents: number; runs: number }; estimate: { totalCents: number };
-  events: { type: string; phase: string | null; message: string }[];
+  events: { type: string; phase: string | null; message: string; at?: string }[];
   compare: { captionChanged: boolean; slides: { slide: number; changed: boolean; a?: { headline: string; body: string }; b?: { headline: string; body: string } }[] } | null;
   design?: { mode: "style" | "unique" | "template"; template?: string; variant?: number; archetype?: string | null } | null;
   templates?: string[];
@@ -100,6 +100,9 @@ export function CarouselPanel({ postId, files, aiReady, editor = false, canAppro
   const locked = ["scheduled", "publishing", "published"].includes(p.status);
   const planned = ["approved", "scheduled"].includes(p.status);
   const hasSlides = p.outputAssetIds.length > 0;
+  // a build cut off by a server restart stays «generating» with nothing new: after 6 min offer a fresh start (07.12)
+  const lastAt = d.events.reduce((m, e) => Math.max(m, e.at ? Date.parse(e.at) : 0), 0);
+  const stale = generating && lastAt > 0 && Date.now() - lastAt > 6 * 60_000;
 
   return (
     <section className="space-y-4" data-testid="carousel-panel">
@@ -111,10 +114,11 @@ export function CarouselPanel({ postId, files, aiReady, editor = false, canAppro
           <span>Потрачено: <b className="text-ink">{eur(d.spent.cents)}</b>{d.spent.runs ? ` · запусков ИИ: ${d.spent.runs}` : ""}</span>
           {!hasSlides && <span>Оценка: до {eur(d.estimate.totalCents)}</span>}
           {generating && <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy} onClick={() => act({ action: "cancel" }, "Остановлено")}>Остановить</button>}
+          {(stale || (!generating && !hasSlides && !d.manualTaskId)) && <button className="btn-primary px-3 py-1.5 text-xs" disabled={busy} onClick={() => act({ action: "regenerate" }, "Собираю заново")} data-testid="carousel-restart">Собрать заново</button>}
         </div>
       </div>
       {editor && hasSlides && !generating && <Link href={`/content/posts/${postId}/editor`} className="btn-ghost inline-flex min-h-[44px] items-center" data-testid="open-editor">Открыть редактор слайда</Link>}
-      {generating && <p className="rounded-lg bg-primary/10 px-3 py-2 text-sm">Собираю карусель… можно закрыть страницу, результат появится здесь.</p>}
+      {generating && <p className="rounded-lg bg-primary/10 px-3 py-2 text-sm">{stale ? "Сборка идёт дольше обычного — вероятно, сервер перезапускался. Нажмите «Собрать заново»." : "Собираю карусель… можно закрыть страницу, результат появится здесь."}</p>}
       {d.manualTaskId && !hasSlides && <p className="rounded-lg bg-warn/10 px-3 py-2 text-sm" role="status">ИИ не участвует: {d.manualReason === "no_key" ? "ключ не подключён" : "шаг отдан человеку"}. <Link href={`/tasks/${d.manualTaskId}`} className="font-bold text-primary">Заполнить слайды вручную →</Link></p>}
       {p.error && !generating && p.status !== "failed" && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm"><b>Что случилось:</b> {p.error}</p>}
       {err && <p role="alert" className="text-sm font-semibold text-bad-text">{err}</p>}

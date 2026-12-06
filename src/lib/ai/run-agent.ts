@@ -161,8 +161,9 @@ export async function runAgent<I = unknown, O = unknown>(
     const p = (async () => {
       const [ex] = await db().select().from(schema.aiRuns).where(and(
         eq(schema.aiRuns.agentKey, key), eq(schema.aiRuns.entityType, entity!.type), eq(schema.aiRuns.entityId, entity!.id),
-        inArray(schema.aiRuns.status, ["queued", "running"]), gt(schema.aiRuns.createdAt, new Date(Date.now() - 10 * 60_000)),
+        inArray(schema.aiRuns.status, ["queued", "running"]), gt(schema.aiRuns.createdAt, new Date(Date.now() - Math.max(3 * 60_000, 2 * (def.budgetHint?.timeoutMs ?? 60_000)))),
       )).limit(1);
+      // a run cut off by a restart stays «running» for ever: only a run young enough to still be alive is shared (07.12)
       if (ex) return resultFromRow(ex);
       return execute(def, entity, parsed, actor, opts) as Promise<RunAgentResult<unknown>>;
     })();

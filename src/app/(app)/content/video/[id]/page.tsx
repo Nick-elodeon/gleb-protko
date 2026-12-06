@@ -13,6 +13,8 @@ import { materialOfAsset } from "@/lib/pool/gate";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { EditorLoader } from "./editor-loader";
+import { montageReferenceEnabled } from "@/lib/video-editor/montage-reference";
+import { newPlanVersion } from "@/lib/video-editor/claude-montage";
 
 export const dynamic = "force-dynamic";
 
@@ -82,6 +84,7 @@ export default async function VideoProjectPage({ params, searchParams }: { param
         }}
         doc={!(doc as { speechLanguage?: string }).speechLanguage && project.speechLanguage ? ({ ...(doc as object), speechLanguage: project.speechLanguage } as typeof doc) : doc}
         sourceUrl={sourceUrl}
+        referenceEnabled={montageReferenceEnabled(process.env, newPlanVersion())}
         canWrite={can(s, "content.write", { business: project.business }) && project.status !== "archived"}
         ai={{ transcription: Boolean(st.gemini?.connected), planner: Boolean(st.ready) }}
         brandStyle={{ style: defaults.style, frame: defaults.frame, label: pack.label }}

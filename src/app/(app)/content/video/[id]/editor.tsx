@@ -83,7 +83,7 @@ async function fetchInParts(url: string): Promise<Blob | null> {
   return new Blob(parts, { type });
 }
 
-export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUrl }: EditorProps) {
+export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUrl, referenceEnabled }: EditorProps) {
   const [hist, setHist] = useState<History<MontageDoc>>(() => historyOf(doc));
   const [saved, setSaved] = useState<{ doc: MontageDoc; version: number }>({ doc, version: project.currentVersion });
   // ?revise=… from the post page: open «Автомонтаж» with the request in the edit box (only the parts it names will change)
@@ -352,7 +352,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   }, [setProj]);
   const claude = useClaudeMontage({
     projectId: project.id, canWrite, url, words: mp.words, video: claudeVideo, sourceTime: t, fontFamily: mp.style.fontFamily,
-    timing: mp.anims, captionBand, storedPlan: proj.claude, onApply: applyClaude, onSeek: seekSource, say, initialFeedback: reviseText || undefined, autoRun: autoClaude, initialRequest: autoReq || undefined, initialGenre,
+    timing: mp.anims, captionBand, storedPlan: proj.claude, onApply: applyClaude, onSeek: seekSource, say, initialFeedback: reviseText || undefined, autoRun: autoClaude, initialRequest: autoReq || undefined, initialGenre, referenceEnabled,
     autoFrames, waitWords, onAutoDone: () => setAutoSave(true),
     // SA onNeedWords: «Смонтировать» with no speech yet recognises it here, in the browser, then the plan call follows
     onNeedWords: () => recognise(proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru"),

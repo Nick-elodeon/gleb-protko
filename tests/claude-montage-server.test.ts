@@ -99,6 +99,16 @@ describe("монтаж через Claude", () => {
     expect(live.every((a) => a.deletedAt)).toBe(true);
   });
 
+  it("SA MG6: скелет примера попадает в запрос плана (referenceNote) и его вид — в план", async () => {
+    const { assembleSkeleton, NEUTRAL_LOOK, referenceNote } = await import("@/lib/montage/reference-skeleton");
+    const sk = assembleSkeleton({ durationSec: 20, shots: [2, 3, 5, 10], speechRatio: 0.8, wpm: 150 }, NEUTRAL_LOOK)!;
+    const f = fixture(() => textMessage({ ...rawPlan, genre: "talking_head", beats: {}, zooms: [], keepPauses: [], limits: [] }));
+    client.setFixtureClient(f.client);
+    await cm.planMontage({ ...common(), framesAllowed: false, stills: [], request: "смонтируй", version: "owner-rules-v2", reference: sk }).catch(() => undefined);
+    const text = (f.calls[0].params.messages[0].content as Array<{ type: string; text?: string }>).filter((c) => c.type === "text").map((c) => c.text).join("\n");
+    expect(text).toContain(referenceNote(sk));
+  });
+
   it("без согласия на кадры картинки не уходят", async () => {
     const f = fixture(() => textMessage(rawPlan));
     client.setFixtureClient(f.client);

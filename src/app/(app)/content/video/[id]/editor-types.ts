@@ -3,6 +3,8 @@ import type { MontageStyle } from "@/lib/montage/types";
 import type { FrameSettings } from "@/lib/montage/frame";
 
 export type EditorProps = {
+  /** SA MG6: «монтаж по примеру» is on (MONTAGE_REFERENCE, on by default as on SA prod; needs a V2/V3 plan) */
+  referenceEnabled?: boolean;
   project: {
     id: string; title: string; business: "polar" | "homestory"; businessName: string; currentVersion: number; exportedVersion: number | null;
     exportAssetId: string | null; postId: string | null; sourceName: string | null; sourceBytes: number | null; archived: boolean;

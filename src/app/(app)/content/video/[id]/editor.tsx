@@ -120,6 +120,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   }, [canWrite, say]);
 
   // ---- load the file from IndexedDB
+  const uploadedSrc = useRef(false);
   const attach = useCallback(async (f: File, remember: boolean) => {
     try {
       const m = await probeVideoFile(f);
@@ -127,8 +128,16 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       if (f.size > VIDEO_LIMITS.maxBytes) { say("Файл больше 100 МБ.", "bad"); return; }
       if (remember) await putFile(sourceKey(project.id), f);
       setFile(f); setMeta({ width: m.width, height: m.height }); setFileState("ready");
+      // a file picked on this device and not on the server yet: it goes to the business's materials, so the project opens on any device
+      // (also a file kept only in this browser's storage: the device that edited the project uploads it once)
+      if (!sourceUrl && canWrite && !uploadedSrc.current) {
+        uploadedSrc.current = true;
+        void import("@/components/marketing/pool-uploader").then(({ uploadFile }) => uploadFile(f, project.business, () => undefined))
+          .then(() => say("Исходник сохранён в материалах: проект откроется на любом устройстве.", "ok"))
+          .catch(() => say("Исходник не удалось сохранить на сервере: на других устройствах файл придётся выбрать заново.", "bad"));
+      }
     } catch (e) { setFileState("missing"); say(errorMessage(e), "bad"); }
-  }, [doc.duration, project.id, say]);
+  }, [doc.duration, project.id, project.business, sourceUrl, canWrite, say]);
   useEffect(() => {
     let live = true;
     void getFile(sourceKey(project.id)).then(async (f) => {

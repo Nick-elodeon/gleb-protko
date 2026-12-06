@@ -48,8 +48,9 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
 
   const selectedAssets = useMemo(() => selected.map((id) => assets.find((a) => a.id === id)).filter(Boolean) as A[], [selected, assets]);
   // The material and the calendar slot go with the person to the video editor (they used to be dropped on the way).
-  const pickedVideo = selectedAssets.find((a) => a.kind === "video");
-  const reelHref = `/content/video${pickedVideo || slot?.at ? `?${[pickedVideo ? `asset=${pickedVideo.id}` : "", slot?.at ? `at=${encodeURIComponent(slot.at)}` : ""].filter(Boolean).join("&")}` : ""}`;
+  // All picked videos, the brand, the language and the brief go along to the montage.
+  const pickedVideos = selectedAssets.filter((a) => a.kind === "video");
+  const reelHref = `/content/video?${[pickedVideos.length ? `asset=${pickedVideos.map((a) => a.id).join(",")}` : "", `biz=${business}`, `lang=${language}`, brief.trim() ? `brief=${encodeURIComponent(brief.trim().slice(0, 1500))}` : "", slot?.at ? `at=${encodeURIComponent(slot.at)}` : ""].filter(Boolean).join("&")}#from-materials`;
   const needsVideo = format === "reel" && !selectedAssets.some((a) => a.kind === "video");
 
   function uploaded(u: Uploaded) {

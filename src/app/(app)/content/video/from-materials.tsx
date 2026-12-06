@@ -23,16 +23,19 @@ const size = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1).repl
 const dur = (s: number | null) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "—");
 
 /** «Ролик из материалов»: long videos from the bot → Claude picks the pieces → a draft up to 60 s opens in the editor. */
-export function FromMaterials({ businesses, materials, maxClips, languages, preselectAsset }: { businesses: Biz[]; materials: VideoMaterial[]; maxClips: number; languages?: Record<string, "lv" | "ru" | "en">; preselectAsset?: string }) {
+export function FromMaterials({ businesses, materials, maxClips, languages, preselectAsset, preBusiness, preLang, preBrief }: { businesses: Biz[]; materials: VideoMaterial[]; maxClips: number; languages?: Record<string, "lv" | "ru" | "en">; preselectAsset?: string; preBusiness?: string; preLang?: "lv" | "ru" | "en"; preBrief?: string }) {
   // `?asset=` (from the pool or the studio): that video is already ticked, in its own business.
-  const pre = preselectAsset ? materials.find((m) => m.assetId === preselectAsset) ?? null : null;
+  // `?asset=a,b,c` from the studio: every picked video is ticked; `?biz=`, `?lang=`, `?brief=` carry the studio's choices.
+  const preIds = (preselectAsset ?? "").split(",").filter(Boolean);
+  const preList = preIds.map((id) => materials.find((m) => m.assetId === id)).filter((m): m is VideoMaterial => !!m).slice(0, maxClips);
+  const pre = preList[0] ?? null;
   const router = useRouter();
-  const [business, setBusiness] = useState<Biz["id"]>(businesses.find((b) => b.id === pre?.business)?.id ?? businesses.find((b) => b.id === "homestory")?.id ?? businesses[0].id);
-  const [lang, setLangRaw] = useState<"lv" | "ru" | "en">(languages?.[business] ?? "ru");
-  const [langTouched, setLangTouched] = useState(false);
+  const [business, setBusiness] = useState<Biz["id"]>(businesses.find((b) => b.id === preBusiness)?.id ?? businesses.find((b) => b.id === pre?.business)?.id ?? businesses.find((b) => b.id === "homestory")?.id ?? businesses[0].id);
+  const [lang, setLangRaw] = useState<"lv" | "ru" | "en">(preLang ?? languages?.[business] ?? "ru");
+  const [langTouched, setLangTouched] = useState(!!preLang);
   const setLang = (l: "lv" | "ru" | "en") => { setLangTouched(true); setLangRaw(l); };
-  const [picked, setPicked] = useState<string[]>(pre ? [pre.id] : []);
-  const [request, setRequest] = useState(MONTAGE_PRESETS[0].request);
+  const [picked, setPicked] = useState<string[]>(preList.map((m) => m.id));
+  const [request, setRequest] = useState(preBrief?.trim() ? `${preBrief.trim()}\n\n${MONTAGE_PRESETS[0].request}` : MONTAGE_PRESETS[0].request);
   const [consent, setConsent] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState("");
@@ -59,7 +62,7 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
 
   const running = job?.status === "running";
   return (
-    <section className="card p-4" aria-label="Ролик из материалов" data-testid="from-materials">
+    <section id="from-materials" className="card scroll-mt-4 p-4" aria-label="Ролик из материалов" data-testid="from-materials">
       <h2 className="h2">Ролик из видео в боте</h2>
       <p className="mt-1 text-sm text-muted">Выберите видео и стиль — панель сама найдёт лучшие куски и соберёт черновик до 60 с.</p>
       <div className="mt-3 flex flex-wrap items-end gap-3">

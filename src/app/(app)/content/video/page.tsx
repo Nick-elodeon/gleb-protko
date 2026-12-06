@@ -17,7 +17,7 @@ import { FROM_MATERIALS, recentVideoMaterials } from "@/lib/video-editor/from-ma
 
 export const dynamic = "force-dynamic";
 
-export default async function VideoPage({ searchParams }: { searchParams: Promise<{ asset?: string; at?: string }> }) {
+export default async function VideoPage({ searchParams }: { searchParams: Promise<{ asset?: string; at?: string; biz?: string; lang?: string; brief?: string }> }) {
   const sp = await searchParams;
   const s = await guardNav("content");
   const flags = await loadFeatureFlags();
@@ -29,7 +29,7 @@ export default async function VideoPage({ searchParams }: { searchParams: Promis
   const writable = new Set(businesses);
   // The speech language follows the brand (the first of its languages), not a fixed «lv».
   const languages = Object.fromEntries(await Promise.all(businesses.map(async (b) => [b, (await getBrand(b)).defaultLanguages[0] ?? "ru"] as const)));
-  const materials = businesses.length ? await recentVideoMaterials(s) : [];
+  const materials = businesses.length ? await recentVideoMaterials(s, 300) : [];
   return (
     <div className="space-y-5">
       <p className="text-sm text-muted">
@@ -42,7 +42,7 @@ export default async function VideoPage({ searchParams }: { searchParams: Promis
         <div className="card p-4 text-sm text-muted">Создавать ролики может менеджер, владелец и SMM. Ваши проекты ниже можно только смотреть.</div>
       )}
       {businesses.length > 0 && (
-        <FromMaterials businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} languages={languages} preselectAsset={sp.asset} maxClips={FROM_MATERIALS.maxClips}
+        <FromMaterials businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} languages={languages} preselectAsset={sp.asset} preBusiness={sp.biz} preLang={sp.lang === "lv" || sp.lang === "ru" || sp.lang === "en" ? sp.lang : undefined} preBrief={sp.brief} maxClips={FROM_MATERIALS.maxClips}
           materials={materials.map((m) => ({ id: m.id, assetId: m.assetId, name: m.title || m.name || "видео", bytes: m.bytes, durationSec: m.durationSec, business: m.business, createdAt: m.createdAt.toISOString() }))} />
       )}
       <Link href="/content/video/music" className="card flex items-center justify-between gap-3 p-4 hover:bg-stone-2" data-testid="video-music">

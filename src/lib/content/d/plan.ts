@@ -126,12 +126,37 @@ export async function executePlanRun(id: string, actor: Actor): Promise<PlanRun>
         await db().update(schema.planRuns).set({ params: { ...prm, humanSteps: { ...(prm.humanSteps ?? {}), [business]: r.aiStepTaskId } } as never }).where(eq(schema.planRuns.id, id));
       }
     }
+    if (p.ie?.networks.includes("threads")) await fillThreadsForRun(id, run.businesses as Business[], p);
   } catch (e) {
     await db().update(schema.planRuns).set({ status: "failed", error: (e instanceof UserError ? e.message : "Не удалось собрать план. Попробуйте ещё раз.").slice(0, 300), finishedAt: new Date() }).where(eq(schema.planRuns.id, id));
     console.error("[plan]", e);
   }
   const [out] = await db().select().from(schema.planRuns).where(eq(schema.planRuns.id, id));
   return out;
+}
+
+/**
+ * Threads texts of the plan's weeks (`fillThreadsWeekForPlan`): ready texts in the brand's main language, only for weeks whose Threads
+ * feed is still empty. A model failure never fails the plan; the counts go to `params.threadsFilled` (not `result`: the approval card
+ * fingerprint covers the result).
+ */
+/** A Threads week that the model does not finish in this time is left empty: the plan never hangs on it. */
+const THREADS_FILL_MS = 150_000;
+async function fillThreadsForRun(id: string, businesses: Business[], p: PlanParams): Promise<void> {
+  const { fillThreadsWeekForPlan } = await import("./threads-week");
+  const filled: Record<string, number> = {};
+  const thisMonday = mondayOf(todayRiga());
+  for (const business of businesses) {
+    const brand = await getBrand(business).catch(() => null);
+    const first = (brand?.defaultLanguages?.[0] ?? "lv") as string;
+    const language = first === "ru" || first === "en" ? first : "lv";
+    for (const wk of [...new Set(weeksOf(p.from, p.days).map((w) => mondayOf(w.from)))].filter((m) => m >= thisMonday)) {
+      const n = await Promise.race([fillThreadsWeekForPlan(business, wk, language, p.goal), new Promise<number>((_, no) => setTimeout(() => no(new Error("timeout")), THREADS_FILL_MS).unref?.())]).catch((e) => { console.warn("[plan] threads week", business, wk, (e as Error).message); return 0; });
+      filled[`${business}:${wk}`] = n;
+    }
+  }
+  const [cur] = await db().select({ params: schema.planRuns.params }).from(schema.planRuns).where(eq(schema.planRuns.id, id));
+  if (cur) await db().update(schema.planRuns).set({ params: { ...(cur.params as object), threadsFilled: filled } as never }).where(eq(schema.planRuns.id, id));
 }
 
 // ------------------------------------------------------------------ generator path

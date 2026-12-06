@@ -107,7 +107,19 @@ export async function updateIdea(s: S, id: string, patch: IdeaPatch): Promise<Id
   });
 }
 
-export const moveIdea = (s: S, id: string, date: string | null) => updateIdea(s, id, { date });
+/**
+ * Drag on the plan / calendar: a new day (and time). The same rules as the screen (`calendar-move.ts` dragRule): an idea with a post
+ * moves with its post (the post is dragged), a Threads text lives in «Лента Threads», a done idea stays where it was; no past days.
+ */
+export async function moveIdea(s: S, id: string, date: string | null, time?: string | null): Promise<Idea> {
+  const cur = await getIdea(s, id);
+  if (cur.source === "threads") throw new UserError("Это текст для Threads: его время меняется в «Ленте Threads».", 409);
+  if (cur.postId || cur.status === "in_work") throw new UserError("По идее уже есть пост: перенесите сам пост в календаре.", 409);
+  if (cur.status === "done" || cur.status === "dropped") throw new UserError("Эта идея уже не в плане: переносить нечего.", 409);
+  if (date && date < ymd(new Date())) throw new UserError("Этот день уже прошёл. Выберите сегодня или позже.", 400);
+  if (time !== undefined && time !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new UserError("Неверное время: ожидается ЧЧ:ММ.", 400);
+  return updateIdea(s, id, { date, ...(time ? { time } : {}) });
+}
 
 /** «Убрать»: the idea leaves the plan but can be restored (nothing is lost). */
 export const dropIdea = (s: S, id: string) => updateIdea(s, id, { status: "dropped" });
@@ -207,7 +219,7 @@ export async function draftFromIdea(idea: Idea, userId: string | null, o: { auto
     const { createCarouselPost } = await import("@/lib/content/carousel/pipeline");
     post = await createCarouselPost({ business: idea.business, request: brief, language, assetIds, ideaId: idea.id, origin, userId, scheduledAt: idea.plannedAt ?? null });
   } else {
-    post = await createPost({ format: idea.format, business: idea.business, brief, userId, language, assetIds, autoGenerate: generate, scheduledAt: idea.plannedAt ?? null });
+    post = await createPost({ format: idea.format, business: idea.business, brief, userId, language, assetIds, autoGenerate: generate, scheduledAt: idea.plannedAt ?? null, ideaId: idea.id, origin, pillar: idea.pillar as never });
   }
   await db().update(schema.posts).set({ ideaId: idea.id, origin, pillar: idea.pillar }).where(eq(schema.posts.id, post.id));
   await logEvent(post.id, "from_idea", `Из плана: ${clip(idea.title, 120)}${assetIds.length ? ` · материалов: ${assetIds.length}` : ""}`, userId ?? "system");

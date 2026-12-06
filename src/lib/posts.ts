@@ -74,6 +74,10 @@ export type CreatePostInput = {
   business?: Business;
   /** planned slot (draft stays a draft; the calendar shows it) */
   scheduledAt?: Date | null;
+  /** plan idea of the post: written in the same insert, so the generate job (queued right after) already sees it (Reels footage) */
+  ideaId?: string | null;
+  origin?: string | null;
+  pillar?: Post["pillar"] | null;
 };
 
 export async function createPost(input: CreatePostInput): Promise<Post> {
@@ -93,6 +97,9 @@ export async function createPost(input: CreatePostInput): Promise<Post> {
     videoOptions: input.format === "reel" ? { removeSilence: true, maxDurationSec: 90, captions: false, endCard: false } : null,
     status: input.autoGenerate === false ? "draft" : "generating",
     scheduledAt: input.scheduledAt ?? null,
+    ...(input.ideaId ? { ideaId: input.ideaId } : {}),
+    ...(input.origin ? { origin: input.origin } : {}),
+    ...(input.pillar ? { pillar: input.pillar } : {}),
     }).returning();
     await recordPostUsage(tx, row.id, input.assetIds ?? [], "source");
     return row;
@@ -107,6 +114,9 @@ export async function createPost(input: CreatePostInput): Promise<Post> {
 /** Statuses in which content must not be regenerated/re-rendered (would clobber a scheduled/published post). */
 export const LOCKED_STATUSES = ["scheduled", "publishing", "published"] as const;
 export function isLocked(status: string) { return (LOCKED_STATUSES as readonly string[]).includes(status); }
+
+/** A plan Reels with no video of the business at all: what the person sees on the post (and on the calendar card). */
+export const NO_REEL_VIDEO = "Тексты готовы, но для Reels нет видео: в материалах бизнеса не нашлось подходящего ролика. Загрузите видео в «Материалы» или в монтаж и нажмите «Повторить».";
 
 export async function runGenerate(postId: string, instruction?: string | null) {
   const current = await getPost(postId);
@@ -149,6 +159,13 @@ export async function runGenerate(postId: string, instruction?: string | null) {
       : post.videoOptions;
     await update(postId, { frames, caption: g.caption, hashtags: g.hashtags, pillar: g.pillar, videoOptions });
     await logEvent(postId, instruction ? "regenerated" : "generated", ai ? g.rationale ?? "" : "AI не подключён — заполни тексты вручную");
+    // A Reels without any video: the texts are kept, the post says plainly what is missing (no crash, no job retries that would
+    // write the same texts again). «Повторить» works once a video is added.
+    if (post.format === "reel" && !assets.some((a) => a.kind === "video")) {
+      await update(postId, { status: "failed", error: NO_REEL_VIDEO });
+      await logEvent(postId, "error", NO_REEL_VIDEO);
+      return;
+    }
     // A text redo of a Reels never touches the video: the montage, cuts and captions stay as they are (owner, 02.12).
     await runRender(postId, { keepVideo: post.format === "reel" && Boolean(instruction) });
   } catch (err) {

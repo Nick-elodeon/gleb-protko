@@ -11,6 +11,7 @@
  * Privacy: no contacts, conversations, reviews, health data or Altegio visits are read here. Every text goes through the same
  * sentence filter as the plan (`textHasSpecialCategory`): a health word never reaches the model.
  */
+import { ruShareOf } from "./plan-mix";
 import { and, desc, eq, gte, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Business } from "@/lib/db/schema";
@@ -206,11 +207,10 @@ export async function ideaFacts(business: Business, w: PlanWindowFacts, o: IdeaF
   ].map((x, i) => ({ ref: `c${i + 1}`, ...x }));
   for (const c of calendar) allowed.push(`${c.name} ${c.hint}`);
 
-  // languages: RU ≈ 60% unless the brand says otherwise (kit `ruShare`, or a brand without one of the languages)
+  // languages: the brand's main language is the majority (kit `ruShare` wins; a brand without one of the languages = 0 / 1)
   const langs = (brand.defaultLanguages ?? []) as string[];
-  let ruShare = typeof kit.ruShare === "number" && kit.ruShare >= 0 && kit.ruShare <= 1 ? kit.ruShare : 0.6;
-  if (langs.length && !langs.includes("ru")) ruShare = 0;
-  else if (langs.length && !langs.includes("lv")) ruShare = 1;
+  // the first language of the brand settings is the main one (HomeStory / Polar: LV), plan-mix.ts
+  const ruShare = ruShareOf(langs, kit.ruShare, business as "polar" | "homestory");
 
   const rubricsPrior: Record<string, number> = { ...w.history };
   for (const [k, n] of Object.entries(o.priorRubrics ?? {})) rubricsPrior[k] = (rubricsPrior[k] ?? 0) + n;

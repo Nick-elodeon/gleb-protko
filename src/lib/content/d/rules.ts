@@ -61,7 +61,8 @@ defineRule({
       }, SYSTEM));
       return { status: "succeeded", steps: [{ action: "task", status: "ok" }] };
     }
-    const run = await startPlanRun(null, { businesses: [business], weeks: 1, from: monday, engine: "generator" });
+    // unified plan (idea engine): analysis, three scores and Threads texts like the plan screen (sa-gap A1); publishing stays off
+    const run = await startPlanRun(null, { businesses: [business], weeks: 1, from: monday, engine: "generator", ie: true });
     if (run.status === "queued") await executePlanRun(run.id, SYSTEM);
     // level 3: the plan is accepted at once; the owner approves each finished post in the bot the evening before
     const accepted = cfg.level >= 3 ? await acceptRunBySystem(run.id) : 0;

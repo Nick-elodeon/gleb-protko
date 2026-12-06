@@ -15,6 +15,7 @@ import { requestApproval } from "@/lib/approvals/service";
 import { deliverMany } from "@/lib/notify";
 import { withTx, type Actor } from "@/lib/mutate";
 import { upcomingOccasionsFor, businessOccasions, rigaToday } from "@/lib/content-core/seasonal";
+import { PLAN_MIX, planSlotsOf, withFormatMix } from "./plan-mix";
 import { notThreadsFeedRow } from "./threads-sql";
 import { constraintsFor } from "@/lib/ai/loop/lessons";
 import { violations } from "@/lib/ai/loop/constraints";
@@ -54,7 +55,9 @@ export type PlanWindowFacts = {
 export async function planWindow(business: Business, from: string, days: number): Promise<PlanWindowFacts> {
   const brand = await getBrand(business);
   const rubrics = await loadRubrics(business);
-  const all = slotsInRange((brand.postingSlots ?? []) as never, from, days);
+  // the brand's slots + whatever the week needs to reach the business's format mix (stories / carousels / Reels; plan-mix.ts)
+  const grid = planSlotsOf(business as Biz, brand.postingSlots as never);
+  const all = grid.explicit ? slotsInRange(grid.slots as never, from, days) : withFormatMix(slotsInRange(grid.slots as never, from, days), from, days, PLAN_MIX[business as Biz] ?? {});
   const start = parseRigaLocal(from), end = parseRigaLocal(addDaysYmd(from, days));
 
   const posts = await db().select({ at: schema.posts.scheduledAt }).from(schema.posts)

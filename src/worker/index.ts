@@ -95,7 +95,7 @@ async function recoverStuck() {
     .where(and(eq(schema.posts.status, "publishing"), lt(schema.posts.updatedAt, new Date(Date.now() - 75 * 60_000))))
     .returning({ id: schema.posts.id });
   for (const s of stuck) await enqueue(Q.publishPost, { postId: s.id }, { singletonKey: `publish:${s.id}:recover` });
-  const gen = await db().update(schema.posts).set({ status: "failed", error: "Генерация прервалась — нажми «Сгенерировать заново»" })
+  const gen = await db().update(schema.posts).set({ status: "failed", error: "Сборка поста прервалась (сервер перезапускался или задание не уложилось в час). Нажмите «Повторить» — тексты и материалы на месте." })
     .where(and(eq(schema.posts.status, "generating"), lt(schema.posts.updatedAt, new Date(Date.now() - 60 * 60_000))))
     .returning({ id: schema.posts.id });
   if (stuck.length || gen.length) console.log(`[worker] recovered publishing=${stuck.length} generating=${gen.length}`);

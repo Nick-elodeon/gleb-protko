@@ -278,6 +278,22 @@ export async function generateThreadsWeek(s: Session, input: { business: Busines
   return saveThreadsWeek(s, input.business, input.weekStart, input.language, out.posts, out.rejected);
 }
 
+/**
+ * Unified plan (owner, 06.12: «Threads-тексты сразу в плане»): a week of the plan gets ready Threads texts when its Threads week has no
+ * feed drafts yet. A person's drafts are never replaced (any feed row = the week is left alone); nothing is published (flag
+ * `content.threads_publish`). Returns how many texts were saved.
+ */
+export async function fillThreadsWeekForPlan(business: Business, weekStart: string, language: ThreadsLanguage, focus = ""): Promise<number> {
+  assertWeek(weekStart);
+  const rows = await weekRows(business, weekStart);
+  if (rows.some((r) => !isPlanOrigin(r.details))) return 0;
+  const free = await freeSlots(business, weekStart);
+  if (!free.slots.length) return 0;
+  const out = await writeThreadsWeek(null, { business, weekStart, language, focus, slots: free.slots, recent: await recentTexts(business) });
+  if (!out.posts.length) return 0;
+  return (await saveThreadsWeek(null, business, weekStart, language, out.posts, out.rejected)).saved;
+}
+
 /** Slots of the rhythm that a (re)generation may fill. */
 export async function freeSlots(business: Business, weekStart: string) {
   const rows = await weekRows(business, weekStart);

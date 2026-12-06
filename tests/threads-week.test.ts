@@ -8,6 +8,8 @@ import { useTestEnv } from "./setup-db";
 import { resetAiDb, fixture } from "./ai-setup";
 
 useTestEnv();
+// the panel's earlier one-call Threads writer; the SA plan-engine week is tested in tests/sa-threads-week.test.ts
+process.env.PLAN_SA_TWO_STEP = "0";
 vi.mock("@/lib/queue", () => ({ Q: { generatePost: "generate-post", generateCarousel: "generate-carousel" }, enqueue: vi.fn(async () => "job"), boss: vi.fn(), stopBoss: vi.fn(), useWorkerBoss: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }), headers: async () => new Headers() }));

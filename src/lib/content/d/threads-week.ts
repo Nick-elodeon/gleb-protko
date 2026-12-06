@@ -203,6 +203,19 @@ export function checkGenerated(post: GeneratedThreadsPost, slot: ThreadsSlot, bu
  * (the slot stays empty, the person writes it or presses «Перегенерировать»). A model that is not available → a clear UserError.
  */
 export async function writeThreadsWeek(s: Session | null, input: { business: Business; weekStart: string; language: ThreadsLanguage; focus: string; slots: ThreadsSlot[]; recent: string[] }) {
+  if (process.env.PLAN_SA_TWO_STEP !== "0") {
+    // Social Assist: a Threads week is built by the plan engine (strategist → judge → select → copywriter + blind check)
+    const { saThreadsWeek } = await import("../sa/threads-week");
+    let posts: Awaited<ReturnType<typeof saThreadsWeek>>;
+    try {
+      posts = await saThreadsWeek({ business: input.business, weekStart: input.weekStart, language: input.language, focus: input.focus, slots: input.slots, createdBy: s?.userId ?? null });
+    } catch (e) {
+      if ((e as Error).name === "AiUnavailable") throw new UserError((e as Error).message, 409);
+      throw new UserError("ИИ не дал годного ответа: неделю собрать не получилось. Попробуйте ещё раз.", 409);
+    }
+    const got = new Set(posts.map((p) => p.slot));
+    return { posts: posts as (GeneratedThreadsPost & { ie?: unknown })[], rejected: input.slots.filter((x) => !got.has(x.key)).map((x) => ({ slot: x.key, problems: ["NO_POST"] })) };
+  }
   const actor = userActor(s?.userId);
   const nonce = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const base: ThreadsWeekInput = { business: input.business, weekStart: input.weekStart, language: input.language, focus: input.focus, recent: input.recent.slice(0, 40), slots: input.slots.map((x) => ({ key: x.key, kind: x.kind, day: x.day, time: x.time })) };
@@ -237,7 +250,7 @@ export async function writeThreadsWeek(s: Session | null, input: { business: Bus
     bad = take(second.out, bad.map((b) => b.slot));
     for (const b of bad) rejected.push({ slot: b.slot.key, problems: b.problems });
   }
-  return { posts: [...accepted.values()], rejected };
+  return { posts: [...accepted.values()] as (GeneratedThreadsPost & { ie?: unknown })[], rejected };
 }
 
 // ------------------------------------------------------------------ rows of a week
@@ -335,7 +348,7 @@ export async function freeSlots(business: Business, weekStart: string) {
  * Replaces the draft rows of the week with the generated posts. Never touches approved/queued rows or rows with origin 'plan'
  * (even when they carry source 'threads').
  */
-export async function saveThreadsWeek(s: Session | null, business: Business, weekStart: string, language: ThreadsLanguage, posts: GeneratedThreadsPost[], rejected: { slot: string; problems: string[] }[] = []): Promise<GenerateResult> {
+export async function saveThreadsWeek(s: Session | null, business: Business, weekStart: string, language: ThreadsLanguage, posts: (GeneratedThreadsPost & { ie?: unknown })[], rejected: { slot: string; problems: string[] }[] = []): Promise<GenerateResult> {
   assertWeek(weekStart);
   const week = await threadsWeekFor(business);
   return withTx(async (tx) => {
@@ -352,7 +365,7 @@ export async function saveThreadsWeek(s: Session | null, business: Business, wee
       if (!slot || takenSlots.has(slot.key)) continue;
       const at = slotInstant(weekStart, slot);
       if (takenTimes.has(at.getTime())) continue;
-      const t: ThreadsDetails = { weekStart, slot: slot.key, origin: "feed", kind: slot.kind, hook: p.hook, text: p.text, topicTag: p.topicTag, pollOptions: p.pollOptions ?? null, photoBrief: p.photoBrief ?? null, replyIdea: p.replyIdea ?? null, status: "draft", language };
+      const t: ThreadsDetails = { weekStart, slot: slot.key, origin: "feed", kind: slot.kind, hook: p.hook, text: p.text, topicTag: p.topicTag, pollOptions: p.pollOptions ?? null, photoBrief: p.photoBrief ?? null, replyIdea: p.replyIdea ?? null, status: "draft", language, ...(p.ie ? { ie: p.ie } : {}) } as ThreadsDetails;
       const [row] = await tx.insert(C).values({
         title: p.hook.slice(0, 200), format: "post", pillar: "experience", hook: p.text.slice(0, 600), cta: "", business, status: "planned", plannedAt: at, source: THREADS_SOURCE,
         details: { threads: t, language }, updatedAt: new Date(),

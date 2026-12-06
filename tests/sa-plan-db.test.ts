@@ -101,7 +101,7 @@ describe("«Собрать неделю» = SA two-step plan", () => {
     expect(ideas.filter((i) => i.source === "threads").length).toBeGreaterThan(0);
     expect((await D().select().from(S().ideaAnalysis)).length).toBe(sa.length);
     // SA's calls: strategist on the main model with effort medium + JSON schema; copywriter on the fast model with effort low
-    const strat = f.calls.filter((c) => text(c.params).startsWith("STRATEGIST TASK"));
+    const strat = f.calls.filter((c) => text(c.params).startsWith("STRATEGIST TASK") && text(c.params).includes("PANEL SLOTS MODE"));
     expect(strat.length).toBe(2); // LV and RU slots of one week
     expect(strat[0]!.params.output_config.effort).toBe("medium");
     expect(strat[0]!.params.output_config.format.type).toBe("json_schema");

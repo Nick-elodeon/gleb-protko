@@ -132,7 +132,7 @@ const slotCost = (slot: ThreadsSlot, kind: string, day: number) => (slot.kind ==
  * then the nearest weekday, so one idea cannot take the slot another fits better. The idea then takes the slot's kind and weekday, so the
  * copywriter writes the post that slot needs. Ideas beyond the number of slots (the caller prevents it) stay as they are.
  */
-export function assignThreadsSlots(drafts: readonly DraftIdea[], slots: readonly ThreadsSlot[]): DraftIdea[] {
+export function assignThreadsSlots(drafts: readonly DraftIdea[], slots: readonly ThreadsSlot[]): (DraftIdea & { slotIndex?: number })[] {
   const pairs: { draft: number; slot: number; cost: number }[] = [];
   drafts.forEach((draft, d) => {
     const kind = draft.ie.channels.find(channel => channel.network === 'threads')?.kind ?? 'question';
@@ -148,7 +148,8 @@ export function assignThreadsSlots(drafts: readonly DraftIdea[], slots: readonly
     const slot = chosen.has(d) ? slots[chosen.get(d)!] : null;
     const channel = draft.ie.channels.find(item => item.network === 'threads');
     if (!slot || !channel || channel.network !== 'threads') return draft;
-    return { ...draft, plannedOffsetDays: slot.day, ie: { ...draft.ie, channels: [{ ...channel, kind: slot.kind, pollOptions: null, photoBrief: null }] } };
+    // panel: `slotIndex` says which slot of the week the post took (two slots may share a day and a kind)
+    return { ...draft, plannedOffsetDays: slot.day, slotIndex: chosen.get(d), ie: { ...draft.ie, channels: [{ ...channel, kind: slot.kind, pollOptions: null, photoBrief: null }] } };
   });
 }
 

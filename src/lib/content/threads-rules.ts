@@ -15,8 +15,21 @@ export const THREADS_MAX_BYTES = THREADS_MAX_CHARS;
 export const THREADS_TARGET_CHARS = 280;
 
 /** Length as Threads counts it: Unicode characters, an emoji = its UTF-8 bytes. */
-export const threadsLength = (text: string) =>
-  [...text].reduce((n, ch) => n + (/\p{Extended_Pictographic}/u.test(ch) ? new TextEncoder().encode(ch).length : 1), 0);
+/**
+ * Social Assist `threadsChars`: characters as typed (letters with diacritics, Cyrillic and punctuation are 1 each); an emoji counts by its
+ * UTF-8 size, its parts too (variation selector, joiner, keycap mark), so the figure never understates what Threads counts for it.
+ */
+const PICTO = /\p{Extended_Pictographic}/u;
+const utf8 = new TextEncoder();
+export function threadsLength(text: string): number {
+  let total = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0)!;
+    const heavy = code > 0xffff || code === 0x200d || code === 0x20e3 || code === 0xfe0f || (code >= 0x2190 && PICTO.test(char));
+    total += heavy ? utf8.encode(char).length : 1;
+  }
+  return total;
+}
 
 export const threadsPostKinds = ["question", "tip", "opinion", "poll", "story", "photo", "light"] as const;
 export type ThreadsPostKind = (typeof threadsPostKinds)[number];

@@ -197,6 +197,36 @@ function evidenceText(source: { evidence?: { title?: string | null; description?
     .filter(Boolean).join(' ');
 }
 
+/**
+ * CQ-1 round 2: the person asks for no pictures in the whole carousel («только текст, без фото», «bez foto», «no photos»). The cover is not an exception:
+ * the cover rule «slide 1 has a picture» yields to a direct request. A request that names one slide («последний слайд без фото», «last slide without a photo»)
+ * or the cover alone is not this: it is handled per slide, and an opposite wish («не надо без фото», «do not … no photos») never counts.
+ */
+export function explicitlyRequestsNoPictures(value: string) {
+  // «фото» as a word or its plural forms: not «фотошоп», «фотограф», «фотосессия».
+  const photo = '(?:фото(?![\\p{L}])|фотографи(?:и|й|ями|ях|ям)(?![\\p{L}])|изображени\\p{L}*|картинк\\p{L}*|иллюстраци\\p{L}*|визуал\\p{L}*|(?:photos?|pictures?|images?|visuals?|illustrations?)(?![\\p{L}])|foto(?![\\p{L}])|attēl\\p{L}*|vizuāl\\p{L}*|ilustrācij\\p{L}*)';
+  const none = new RegExp(`(?:без\\s+${photo}|только\\s+(?:из\\s+)?текст(?:а|ом)?(?![\\p{L}])|(?:text|type)[- ]only|(?:no|without)\\s+(?:any\\s+)?${photo}|only\\s+text|bez\\s+${photo}|tikai\\s+(?:ar\\s+)?tekst\\p{L}*)`, 'iu');
+  // one slide, a role of a slide, a part of the post, or a kind of picture: not the whole carousel
+  const oneSlide = /(?:cover|opening|first|last|closing|final|slide\s*(?:no\.?\s*)?\d|\d\s*-?\s*(?:й|я|го|ой|ом)?\s*слайд|слайд\p{L}*\s*(?:№|#)?\s*\d|обложк\p{L}*|перв\p{L}*|последн\p{L}*|заключительн\p{L}*|финальн\p{L}*|vāk\p{L}*|pirm\p{L}*|pēdēj\p{L}*|noslēdz\p{L}*|slaid\p{L}*\s*\d)/iu;
+  const role = /(?<![\p{L}])(?:cta|call[- ]to[- ]action|caption|hashtag|people|person|faces?|rest|others?|except|кроме|людей|paraksts|izņemot)(?![\p{L}])|(?<![\p{L}])(?:призыв|действи|отзыв|цитат|подпис|хэштег|хештег|люд|лиц|человек|остальн|atsauksm|aicinājum|parakst|cilvēk|pārējā)\p{L}*/iu;
+  const withPhotos = new RegExp(`(?:(?:^|[^\\p{L}])с\\s+${photo}|with\\s+(?:the\\s+)?${photo}|(?:^|[^\\p{L}])ar\\s+${photo})`, 'iu');
+  const against = /(?<![\p{L}])(?:do\s+not|don't|avoid|not|не|nevajag|neveido|nē)(?![\p{L}])[^.!?\n]{0,30}$/iu;
+  // Explicit whole-carousel scope, or a phrase that stands alone. Any other word around it (a preposition, an end of the post, a group of people) narrows it to a part.
+  const wholeScope = /(?:карусел\p{L}*|все\s+слайд\p{L}*|(?:на|во?)\s+всех\s+слайд\p{L}*|целиком|весь\s+пост|whole|entire|all\s+(?:the\s+)?slides|visi\s+slaid\p{L}*|visa\s+karuseļ\p{L}*|karuseļ\p{L}*)/iu;
+  const narrowing = /(?<![\p{L}])(?:для|в|во|на|с|со|к|по|о|об|от|у|about|финал\p{L}*|конц\p{L}*|начал\p{L}*|end|ending|start|beginning|of|for|in|on|at|with|to|from|team|staff|слайд\p{L}*|slide\p{L}*|цен\p{L}*|price\p{L}*|priekš|uz|ar|no|par|galā|beigās|sākumā|komand\p{L}*|slaid\p{L}*|cen\p{L}*)(?![\p{L}])/iu;
+  const text = value.toLocaleLowerCase();
+  if (withPhotos.test(text)) return false;
+  return text.split(/[.!?;\n,]+/u).some(segment => {
+    const found = none.exec(segment);
+    if (!found || oneSlide.test(segment) || role.test(segment) || against.test(segment.slice(0, found.index))) return false;
+    if (wholeScope.test(segment)) return !narrowing.test(segment.replace(wholeScope, ' ').replace(none, ' '));
+    // Standalone phrase: any word right after it («без фото продукции», «no photos of staff») narrows it to a part, except politeness and emphasis.
+    const after = segment.slice(found.index + found[0].length).trim();
+    if (after && !/^(?:(?:пожалуйста|вообще|совсем|please|at all|just|lūdzu|vispār)\s*)+$/iu.test(after)) return false;
+    return !narrowing.test(segment.replace(none, ' ').replace(/(?:пожалуйста|вообще|совсем|please|at all|just|lūdzu|vispār)/giu, ' '));
+  });
+}
+
 function explicitlyRequestsNonVisualCover(value: string) {
   const clauses = value.toLocaleLowerCase().split(/[.!?;\n]+/u);
   const cover = '(?:cover|opening slide|first slide|обложк\\p{L}*|перв\\p{L}*\\s+слайд\\p{L}*|vāks|pirm\\p{L}*\\s+slaid\\p{L}*)';
@@ -319,6 +349,8 @@ export function validateCarouselCompositionForBrief(value: unknown, briefValue: 
     language: z.enum(['lv', 'ru', 'en']).optional(),
     /** A hand-built canvas carousel: its pictures are the person's own photos, so no picture cover is required. */
     canvasDoc: z.unknown().optional(),
+    /** CQ-1 round 3b: slides (1-based) that are text slides only because their picture could not be made now. A missing cover picture is then no fault of the plan. */
+    picturesMissing: z.array(z.number().int().min(1).max(20)).max(20).optional().catch(undefined),
     brandSnapshot: z.object({ kit: z.unknown().nullable().optional() }).passthrough().optional(),
     productEvidence: z.array(z.object({
       url: z.string().url(), status: z.string(),
@@ -339,7 +371,8 @@ export function validateCarouselCompositionForBrief(value: unknown, briefValue: 
     const firstSlide = composition.slides[0];
     const coverRequest = [brief.request, brief.plan, brief.revisionInstructions].filter(Boolean).join('\n');
     if (firstSlide && !['catalog-image', 'generated-context'].includes(firstSlide.visual.strategy)
-      && !explicitlyRequestsNonVisualCover(coverRequest)) {
+      && !brief.picturesMissing?.includes(1)
+      && !explicitlyRequestsNonVisualCover(coverRequest) && !explicitlyRequestsNoPictures([brief.request, brief.revisionInstructions].filter(Boolean).join('\n'))) {
       throw new Error('COMPOSITION_COVER_VISUAL_REQUIRED');
     }
   }

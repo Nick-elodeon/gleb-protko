@@ -76,6 +76,34 @@ const instructionsV11 = [
   'Slide count: the usual 3–4 applies only when no purpose preset sets a range. When the request carries stylePreset.slideRange, create a count inside that range (teaching and comparison content needs more slides) without padding: every slide must add a distinct step. An explicit slide count in the user request still wins. Never exceed the schema limit.',
 ] as const;
 
+// V12 (OB5, 2026-12): the same rules for a personal blog. Only requests of a CREATOR brand are given this version; BUSINESS stays on V11.
+const instructionsV12 = [
+  ...instructionsV11,
+  'This brief is for a personal blog, not a company: write as the author talking to their followers, in the author’s tone. These blog rules replace any earlier line that mentions a store, shop, catalogue, products or buying. Do not mention a store, shop or catalogue unless the request itself names one.',
+  'On the closing slide copy.cta, when a next step serves the goal, is a short invitation in the content language to save the post, follow the author, share it, or answer in the comments. Never a store, shop, catalogue, price, discount or purchase prompt. The closing slide carries the author’s handle from the saved profile; never invent a handle, link or number.',
+  'Write only what the request and the saved profile say about the author. Never state or imply facts about the person that they did not give: family, age, income, health, location or personal history.',
+] as const;
+
+// V13/V14 (CQ-1, 2026-12): picture rules. V13 = V11 + these lines (BUSINESS); V14 = V12 + the same lines (CREATOR). V1–V12 stay untouched.
+const pictureRulesCq1 = [
+  'A slide that names or shows a dish, product, place, person, step or menu item gets a picture (generated-context or catalog-image visual). Leave a slide without a picture only when the person explicitly asked to remove the picture from that slide or from all slides, or when the slide is text by nature (a closing call to action, a quote, a single big figure). When the person asks for a picture of every dish or step, every such slide gets one. Use at most 10 slides with a generated picture per carousel.',
+  'The picture matches the caption: visual.prompt starts with the main object that this slide’s kicker or headline names, and that object dominates the frame. A cup, laptop or table may appear as a minor detail on at most one slide of the carousel. No two scenes of one carousel may share the same main object, shot size and angle.',
+  'copy.kicker is at most 18 characters including spaces: one to three short words. Replace a long compound word (Latvian or Russian) with a shorter synonym; never use an abbreviation with a full stop.',
+] as const;
+
+const instructionsV13 = [...instructionsV11, ...pictureRulesCq1] as const;
+const instructionsV14 = [...instructionsV12, ...pictureRulesCq1] as const;
+
+// V15/V16 (CQ-1 round 2, 2026-12): what the picture must not contain, where the subject sits, and the no-picture request. V15 = V13 + these lines (BUSINESS); V16 = V14 + the same lines (CREATOR). V1–V14 stay untouched.
+const pictureRulesCq1Round2 = [
+  'visual.prompt never asks for lettering inside the picture: no words, numbers, prices, discounts, menus, signboards, posters or labels, and never the names of dishes or products as writing. If a board, menu or sign belongs in the scene, describe it as blank or turned away from the camera. All words on the slide come from the slide renderer, not from the picture.',
+  'visual.prompt names the framing of the dominant object: it is shown whole, fully inside the frame, with space around it, in the middle or upper-middle of the picture and never at the bottom edge, because a text block covers the lower part of the slide and a window may show only the middle band. Do not describe the object partly out of frame, cropped, or tiny.',
+  'When the person asks for no photos or only text for the whole carousel, every slide, the cover included, gets a typographic visual. Never write stand-in copy such as a quote slide with an invented or empty guest name, «your review here» or «here will be»: when the person supplied no quote, name, number or review, write a true statement about the brand from the request instead.',
+] as const;
+
+const instructionsV15 = [...instructionsV13, ...pictureRulesCq1Round2] as const;
+const instructionsV16 = [...instructionsV14, ...pictureRulesCq1Round2] as const;
+
 // The v5 number rule was amended in place (2026-11-14, catalog prices and step labels).
 // Briefs saved before that keep the original wording and must stay valid for revisions.
 const legacyInstructionVariants: ReadonlyMap<string, readonly string[]> = new Map([
@@ -84,12 +112,12 @@ const legacyInstructionVariants: ReadonlyMap<string, readonly string[]> = new Ma
 const instructionMatches = (actual: string, expected: string) => actual === expected || (legacyInstructionVariants.get(expected)?.includes(actual) ?? false);
 
 export const carouselCompositionPolicySchema = z.object({
-  version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11)]),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16)]),
   language: z.enum(['lv', 'ru', 'en']),
   slideCount: z.object({ typicalMin: z.number().int().min(1).max(20), typicalMax: z.number().int().min(1).max(20), maximum: z.literal(20) }).strict(),
   instructions: z.array(z.string().min(1).max(700)),
 }).strict().superRefine((policy, context) => {
-  const expected = policy.version === 1 ? instructionsV1 : policy.version === 2 ? instructionsV2 : policy.version === 3 ? instructionsV3 : policy.version === 4 ? instructionsV4 : policy.version === 5 ? instructionsV5 : policy.version === 6 ? instructionsV6 : policy.version === 7 ? instructionsV7 : policy.version === 8 ? instructionsV8 : policy.version === 9 ? instructionsV9 : policy.version === 10 ? instructionsV10 : instructionsV11;
+  const expected = policy.version === 1 ? instructionsV1 : policy.version === 2 ? instructionsV2 : policy.version === 3 ? instructionsV3 : policy.version === 4 ? instructionsV4 : policy.version === 5 ? instructionsV5 : policy.version === 6 ? instructionsV6 : policy.version === 7 ? instructionsV7 : policy.version === 8 ? instructionsV8 : policy.version === 9 ? instructionsV9 : policy.version === 10 ? instructionsV10 : policy.version === 11 ? instructionsV11 : policy.version === 12 ? instructionsV12 : policy.version === 13 ? instructionsV13 : policy.version === 14 ? instructionsV14 : policy.version === 15 ? instructionsV15 : instructionsV16;
   const { typicalMin, typicalMax } = policy.slideCount;
   if (typicalMin > typicalMax || (policy.version <= 10 && (typicalMin !== 3 || typicalMax !== 4))) {
     context.addIssue({ code: 'custom', path: ['slideCount'], message: 'Slide count range does not match this policy version.' });
@@ -102,11 +130,12 @@ export const carouselCompositionPolicySchema = z.object({
 export type CarouselCompositionPolicy = z.infer<typeof carouselCompositionPolicySchema>;
 
 /** Immutable, provider-neutral composition rules attached to every new generation brief. */
-export function carouselCompositionPolicy(language: 'lv' | 'ru' | 'en', slideRange: { min: number; max: number } = { min: 3, max: 4 }): CarouselCompositionPolicy {
+export function carouselCompositionPolicy(language: 'lv' | 'ru' | 'en', slideRange: { min: number; max: number } = { min: 3, max: 4 }, kind?: 'BUSINESS' | 'CREATOR' | null): CarouselCompositionPolicy {
+  const creator = kind === 'CREATOR';
   return carouselCompositionPolicySchema.parse({
-    version: 11,
+    version: creator ? 16 : 15,
     language,
     slideCount: { typicalMin: slideRange.min, typicalMax: slideRange.max, maximum: 20 },
-    instructions: [...instructionsV11],
+    instructions: creator ? [...instructionsV16] : [...instructionsV15],
   });
 }

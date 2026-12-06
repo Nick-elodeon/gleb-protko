@@ -157,3 +157,19 @@ describe("carousel from an SA plan idea", () => {
     expect(brief).toBe("T\n\nH\n\nA\n\nE\n\nC");
   });
 });
+
+describe("carousel composer = SA text", () => {
+  it.skipIf(!haveSa)("CAROUSEL_SYSTEM_V2 byte for byte, policy V15 as SA business, task rules from SA", async () => {
+    const { CAROUSEL_SYSTEM_V2, saTaskRules } = await import("@/lib/content/carousel/sa-system");
+    const src = readFileSync(`${SA}/server/carousel-memory.ts`, "utf8");
+    const a = src.indexOf("export const CAROUSEL_SYSTEM_V2 = ["), b = src.indexOf("].join('\\n');", a);
+    const lines = [...src.slice(a, b).matchAll(/^  '((?:[^'\\]|\\.)*)',$/gmu)].map((m) => m[1]!.replace(/\\'/g, "'"));
+    expect(CAROUSEL_SYSTEM_V2.split("\n")).toEqual(lines);
+    const { carouselCompositionPolicy } = await import("@/lib/content-core/carousel-composition-policy");
+    expect(carouselCompositionPolicy("lv").version).toBe(15);
+    const { INSTRUCTIONS } = await import("@/lib/content/carousel/composer");
+    expect(INSTRUCTIONS).toContain(CAROUSEL_SYSTEM_V2);
+    const composer = readFileSync(`${SA}/server/anthropic-carousel-composer.ts`, "utf8");
+    for (const line of saTaskRules({ designKnowledge: true, catalog: true, revisionInstructions: "x", revisionBase: true })) expect(composer.replace(/\\'/g, "'")).toContain(line);
+  });
+});

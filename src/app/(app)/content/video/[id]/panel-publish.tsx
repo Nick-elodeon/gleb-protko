@@ -53,6 +53,7 @@ export function PublishPanel({ ed }: { ed: Ed }) {
       // the screen stays on and the person knows the tab must stay: the plaque layer is drawn by this page
       let lock: { release: () => Promise<void> } | null = null;
       try { lock = await (navigator as unknown as { wakeLock?: { request: (k: string) => Promise<{ release: () => Promise<void> }> } }).wakeLock?.request("screen") ?? null; } catch { /* not allowed: fine */ }
+      const exportStarted = performance.now();
       let wentHidden = false;
       const onVis = () => { if (document.hidden) wentHidden = true; };
       document.addEventListener("visibilitychange", onVis);
@@ -71,6 +72,7 @@ export function PublishPanel({ ed }: { ed: Ed }) {
       try { const f = new File([r.blob], "check.mp4", { type: "video/mp4" }); seconds = (await probeVideoFile(f)).duration; } catch { /* some browsers cannot play the codec they just wrote */ }
       const done = { url: URL.createObjectURL(r.blob), blob: r.blob, version, width: r.width, height: r.height, seconds, expected: r.expectedSeconds, codec: `${r.videoCodec}${r.audioCodec ? ` + ${r.audioCodec}` : ", без звука"}`, warn: [!r.audioCodec ? "В ролике нет звука: проверьте, что в исходном видео есть звук или добавьте музыку." : "", !exportMatchesPreview(seconds, r.expectedSeconds) ? `Длина файла ${seconds.toFixed(1)} с, ожидалось ${r.expectedSeconds.toFixed(1)} с — отличается больше чем на 5%. Проверьте ролик перед публикацией.` : ""].filter(Boolean).join(" ") };
       setExp((old) => { if (old) URL.revokeObjectURL(old.url); return done; });
+      ed.reportExport?.({ exportSec: (performance.now() - exportStarted) / 1000, outputSec: seconds, cuts: (ed.proj.cuts ?? []).length, animations: ed.proj.claude?.animations?.length ?? 0, zooms: (ed.proj.zooms ?? []).length, captionCards: (ed.mp as { cards?: unknown[] }).cards?.length ?? 0 });
       // the finished reel is kept in the project at once (it opens later from any device); a post gets it only on «Отправить в пост»
       if (ed.canWrite && !(ed.project.postId || link?.postId)) await upload(done);
     } catch (e) { setErr(exportErrorText(e)); } finally { setProgress(null); abort.current = null; }

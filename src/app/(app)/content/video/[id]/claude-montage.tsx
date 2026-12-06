@@ -15,6 +15,8 @@ import { primaryFamily } from "@/lib/content/editor/fonts-catalog";
 import { t, currentLocale } from "@/i18n";
 import { MONTAGE_GENRES, type MontageGenre } from "@/lib/montage/claude/plan";
 import { computeSignals, detectByRules, rulesAreSure, selectableGenres, speechRequired, stillCountForGenre, type GenreDetection } from "@/lib/montage/genre-detect";
+import { applyOutcomeData, dataScalesOf, type MontageBrandData } from "@/lib/montage/outcome-scores";
+import { wordSignature } from "@/lib/montage/link-match";
 import { ASK_TEXT, applyLocalTip, montageScoreV1, type JudgeRubric, type MontageScoreSet, type Tip } from "@/lib/montage/scores";
 import { animationTexts } from "@/lib/montage/plan-facts";
 import { GenreGuideBrowser, MontageScores, ShootTips } from "./montage-scores";
@@ -30,7 +32,7 @@ export type TextHit = { name: string; key: string; x: number; y: number; w: numb
 type Box = { x: number; y: number; w: number; h: number };
 type Measured = { issues: Issue[]; boxes: Record<string, Box> };
 type Plan = ClaudeMontagePlan & { compileErrors?: { name: string; error: string }[] };
-type Result = { plan: Plan; issues: Issue[]; note?: string; costCents: number; framesSent: number; framesRefused: number };
+type Result = { planId?: string; plan: Plan; issues: Issue[]; note?: string; costCents: number; framesSent: number; framesRefused: number };
 type Job = { status: "running"; elapsedSec: number } | { status: "done"; elapsedSec: number; result: Result } | { status: "error"; elapsedSec: number; code: string; message: string };
 
 /** moments of a plaque's life where its footprint is read (entrance settled → exit) */
@@ -288,7 +290,12 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const [judging, setJudging] = useState(false);
   const [tipBusy, setTipBusy] = useState(false);
   const judgeOff = useRef(false);
-  const scores = useMemo<MontageScoreSet | null>(() => (current && video ? montageScoreV1({ plan: current, words: cw, duration: video.duration, sourceText: `${cw.map((w) => w.w).join(" ")} ${request}`, judge }) : null), [current, video, cw, request, judge]);
+  // SA MG5: what the business's own published montages earned (numbers from the server); nothing until 3 are linked and measured
+  const [brandData, setBrandData] = useState<MontageBrandData | null>(null);
+  useEffect(() => { let live = true; api<MontageBrandData>(`/api/video/projects/${projectId}/outcomes`).then((d) => { if (live) setBrandData(d); }, () => undefined); return () => { live = false; }; }, [projectId]);
+  const scores = useMemo<MontageScoreSet | null>(() => (current && video ? applyOutcomeData(montageScoreV1({ plan: current, words: cw, duration: video.duration, sourceText: `${cw.map((w) => w.w).join(" ")} ${request}`, judge }), brandData) : null), [current, video, cw, request, judge, brandData]);
+  /** SA MG0: the plan's id from the server — revisions and the export are counted on it */
+  const [planId, setPlanId] = useState<string | null>(null);
   /** One cheap text-only rating of the opening and the content (SA MONTAGE_JUDGE, on as on SA prod). Never blocks. */
   const rate = useCallback(async (p: ClaudeMontagePlan) => {
     if (judgeOff.current) return;
@@ -346,7 +353,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       const framed = found.filter((i) => cur.plan.animations.some((x) => x.name === i.name)).slice(0, 8);
       const frames = url && framesAllowed ? await grabStills(url, framed.map((i) => { const a = cur.plan.animations.find((x) => x.name === i.name)!; return a.startSec + (a.endSec - a.startSec) * 0.65; })) : [];
       // a revise that never comes back must not hang the editor (06.12: «ИИ правит…» for 15 min): the applied plan stays
-      try { cur = await call({ mode: "revise", plan: cur.plan, issues: found, frames: frames.map((f, k) => ({ name: framed[k].name, ...f })) }); }
+      try { cur = await call({ mode: "revise", plan: cur.plan, issues: found, frames: frames.map((f, k) => ({ name: framed[k].name, ...f })), ...(cur.planId ? { planId: cur.planId } : {}) }); }
       catch (e) { say(`Мелкие правки не пришли (${errorMessage(e)}). Монтаж готов — можно сохранить или нажать «Поправить».`, "info"); return; }
     }
   }, [load, measure, call, onApply, url, captionBand, video, framesAllowed, say]);
@@ -367,16 +374,18 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       const stills = framesAllowed ? await grabStills(url, stillTimes(video.duration, stillCountForGenre(genre ?? (auto ? initialGenre : null), video.duration))) : [];
       setPhase("running");
       const chosen = genre ?? (auto ? initialGenre ?? null : null);
-      const r0 = await call({ mode: "plan", request, stills, ...(chosen ? { genre: chosen } : {}), ...(reference.skeleton ? { reference: reference.skeleton } : {}) });
+      const picked = chosen ? detection?.top.find((c) => c.genre === chosen) : undefined;
+      const genreFields = chosen ? { genre: chosen, genreSource: detection?.decided && detection.top[0]?.genre === chosen ? "confirmed" : "changed", ...(picked ? { genreConfidence: picked.confidence } : {}) } : {};
+      const r0 = await call({ mode: "plan", request, stills, ...genreFields, ...(reference.skeleton ? { reference: reference.skeleton } : {}) });
       // a fresh cut from materials is already cut once on the server: a second cut here made the picture ragged (06.12)
       const r = auto ? { ...r0, plan: { ...r0.plan, cuts: [] } } : r0;
       if (r.framesRefused) say(`Часть кадров (${r.framesRefused}) не отправлена ИИ: на них люди без разрешения или материал на удержании.`, "info");
-      setJudge(null);
+      setJudge(null); setPlanId(r0.planId ?? null);
       await settle(r);
       void rate(r.plan);
       if (auto && onAutoDone) onAutoDone(); else say("Автомонтаж готов. Проверьте и сохраните версию.", "ok");
     } catch (e) { fail(e); } finally { setPhase(""); }
-  }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say, onAutoDone, onNeedWords, genre, rate, initialGenre, reference.skeleton]);
+  }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say, onAutoDone, onNeedWords, genre, rate, initialGenre, reference.skeleton, detection]);
   // the words the editor recognised for a pressed «Смонтировать» have arrived: the plan call follows (SA)
   useEffect(() => { if (pendingRun.current && cw.length && !phase && !genreBlocks) { pendingRun.current = false; void run(false); } }, [cw.length, phase, genreBlocks, run]);
   // `?auto=claude` (a fresh cut from materials): starts once everything it needs is here — the sandbox, the brand kit (the
@@ -408,14 +417,14 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     setError("");
     try {
       setPhase("fixing");
-      const r = await call({ mode: "revise", plan: current, feedback: wording, issues });
+      const r = await call({ mode: "revise", plan: current, feedback: wording, issues, ...(planId ? { planId } : {}) });
       setNote(r.note ?? "");
       await settle(r);
       if (asked === undefined && remember) await updateStyle((s) => ({ learnedRules: [...(s.learnedRules ?? []), wording].slice(-40) }));
       if (asked === undefined) setFeedback("");
     } catch (e) { fail(e); } finally { setPhase(""); }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- updateStyle reads only the project id
-  }, [current, feedback, issues, remember, call, settle, fail]);
+  }, [current, feedback, issues, remember, call, settle, fail, planId]);
   /** SA: one tap on «Что поднять» — a local tip edits the plan here (no model); an «ai» tip is an ordinary edit in words. */
   const applyTip = useCallback(async (tip: Tip) => {
     if (!current || tipBusy || phase) return;
@@ -467,7 +476,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   /** A ring around the plaque picked in the editor (never part of the export). */
   const select = useCallback((name: string | null) => post({ type: "select", name }), [post]);
 
-  const reset = () => { setJudge(null); setIssues([]); setNote(""); onApply(null); };
+  const reset = () => { setJudge(null); setPlanId(null); setIssues([]); setNote(""); onApply(null); };
   const busy = Boolean(phase);
   const busyText = !phase && autoWaiting ? t("montage.auto.waiting") : phase === "stills" ? "Готовлю кадры…" : phase === "running" ? "ИИ монтирует… обычно 2–5 минут" : phase === "checking" ? "Проверяю кадры…" : phase === "fixing" ? "ИИ правит найденное…" : "";
 
@@ -567,5 +576,16 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     </div>
   );
 
-  return { overlay, panel, active: Boolean(plan), prepareExport, hit, textAt, select, ready, busy, busyText, shown: show && Boolean(plan) };
+  /** SA MG0/MG5: tell the server this montage was exported (numbers only); never blocks or fails the export. */
+  const reportExport = useCallback((info: { exportSec: number; outputSec: number; cuts: number; animations: number; zooms: number; captionCards: number }) => {
+    if (!planId || !plan) return;
+    const { exportSec, ...final } = info;
+    const shown = scores;
+    const claimed = shown ? dataScalesOf(shown) : null;
+    const summary = shown ? { hook: shown.scores.hook.value, tempo: shown.scores.tempo.value, sell: shown.scores.sell.value, judge: shown.judge === "used", tips: shown.tips.length, warnings: shown.warnings.length, ...(claimed?.hook ? { hookData: true } : {}), ...(claimed?.sell ? { sellData: true } : {}) } : undefined;
+    const wordSig = wordSignature(cw.map((w) => w.w).join(" "));
+    void api(`/api/video/projects/${projectId}/runs/${planId}`, { method: "PATCH", body: { exportSec, final, ...(summary ? { scores: summary } : {}), ...(wordSig.length ? { wordSig } : {}) } }).catch(() => undefined);
+  }, [planId, plan, scores, cw, projectId]);
+
+  return { reportExport, overlay, panel, active: Boolean(plan), prepareExport, hit, textAt, select, ready, busy, busyText, shown: show && Boolean(plan) };
 }

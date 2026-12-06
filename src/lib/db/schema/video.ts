@@ -85,3 +85,42 @@ export const musicTracks = pgTable("music_tracks", {
 export type MusicTrack = typeof musicTracks.$inferSelect;
 
 export const VIDEO_TABLES = ["video_projects", "video_versions", "music_tracks"] as const;
+
+/**
+ * SA MONTAGE-GENRES MG0/MG5 `MontageRun` (prisma → drizzle, 07.12): one row per auto-montage plan — genre, version, cost, revisions,
+ * export, scores at export and the link to the published Reels the person confirmed with one tap. Numbers and short enum words ONLY:
+ * never the words of the speech, the frames, the plan text or animation code (`word_sig` holds 20-bit hashes of speech words).
+ */
+export const montageRuns = pgTable("montage_runs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  business: businessEnum("business").notNull(),
+  projectId: uuid("project_id").notNull(),
+  userId: uuid("user_id"),
+  planId: uuid("plan_id").notNull(),
+  genre: text("genre").notNull(),
+  /** auto | confirmed | changed | reference */
+  genreSource: text("genre_source").notNull(),
+  genreConfidence: real("genre_confidence"),
+  planVersion: text("plan_version").notNull(),
+  /** ReferenceSkeleton of MG6 (numbers and enums only) */
+  reference: jsonb("reference").$type<Record<string, unknown>>(),
+  features: jsonb("features").$type<Record<string, number | string | boolean>>().notNull().default({}),
+  scores: jsonb("scores").$type<Record<string, unknown>>().notNull().default({}),
+  /** the panel counts cost in euro cents (SA: micro-USD) */
+  costCents: real("cost_cents").notNull().default(0),
+  revisions: integer("revisions").notNull().default(0),
+  exportedAt: ts("exported_at"),
+  exportSec: real("export_sec"),
+  remoteId: text("remote_id"),
+  linkedAt: ts("linked_at"),
+  wordSig: jsonb("word_sig").$type<number[]>().notNull().default([]),
+  remotePublishedAt: ts("remote_published_at"),
+  linkCandidate: jsonb("link_candidate").$type<Record<string, unknown>>(),
+  linkDeclined: jsonb("link_declined").$type<string[]>().notNull().default([]),
+  linkCheckedAt: ts("link_checked_at"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("montage_runs_plan_idx").on(t.planId), index("montage_runs_biz_created_idx").on(t.business, t.createdAt),
+  index("montage_runs_remote_idx").on(t.remoteId), index("montage_runs_biz_exported_idx").on(t.business, t.exportedAt),
+]);
+export type MontageRun = typeof montageRuns.$inferSelect;

@@ -19,13 +19,14 @@ import { getSetting, setSetting } from "@/lib/settings";
 import {
   PLAN_SCHEMA, REVISE_SCHEMA, brandSection, fromRawPlan, scrubClaimPlaques, layoutProblems, duplicateProblems, rhythmProblems, mergeRevision, ownerRules, reviseScope, lockToScope, type ReviseScope,
   type BrandMontageStyle, type ClaudeMontagePlan, type ClaudeWord, type VideoInfo, type RawAnimation, type ClaudeCaptions, type ClaudeCut,
-  PLAN_SCHEMA_V2, PLAN_SCHEMA_V3, REVISE_SCHEMA_V2, REVISE_SCHEMA_V3, PLAN_VERSION_V1, PLAN_VERSION_V2, PLAN_VERSION_V3, enforcePunch, fromRawPlanV2, fromRawPlanV3, isV2Plan,
+  montageLeadersBlockV1, type MontageLeaderTraits, PLAN_SCHEMA_V2, PLAN_SCHEMA_V3, REVISE_SCHEMA_V2, REVISE_SCHEMA_V3, PLAN_VERSION_V1, PLAN_VERSION_V2, PLAN_VERSION_V3, enforcePunch, fromRawPlanV2, fromRawPlanV3, isV2Plan,
   mergeRevisionV2, mergeRevisionV3, ownerRulesV2, ownerRulesV3, safeZonePx, type MontageGenre, type PlanVersion, type RawPlanV2, type RawPlanV3, type RawRevisionV2, type RawRevisionV3,
 } from "@/lib/montage/claude/plan";
 import { applyGenreRules, genreProblems, genreRuleLine } from "@/lib/montage/genre-rules";
 import { applyReferenceStyle, referenceNote, type ReferenceSkeleton } from "@/lib/montage/reference-skeleton";
 import { PANEL_MEMORY_V1, PANEL_MEMORY_V2 } from "@/lib/montage/claude/memory";
 import { stylePackFor } from "./service";
+import { montageLeadersEnabled, readMontageLeaderTraits } from "./montage-run";
 import { getAsset, assetBuffer } from "@/lib/assets";
 import { pngDataUri, rasterizeLogo } from "@/lib/svg-logo";
 import { label, storeSheets, dropSheets, type StoredSheets } from "./frames";
@@ -214,11 +215,13 @@ const versionOf = (plan: Pick<ClaudeMontagePlan, "planVersion">): PlanVersion =>
  * V2/V3 system prompt, in SA's fixed order: [0] the montage memory (craft knowledge, the same for everyone), [1] the owner's rules for
  * this frame size, [2] the brand block (card, style guide, learned rules, approved animations as code). Everything per video goes to the user message.
  */
-export function montageSystem(video: Pick<VideoInfo, "width" | "height" | "fps">, brand: BrandSnapshot, style: BrandMontageStyle | null | undefined, version: PlanVersion): string {
+export function montageSystem(video: Pick<VideoInfo, "width" | "height" | "fps">, brand: BrandSnapshot, style: BrandMontageStyle | null | undefined, version: PlanVersion, leaders?: readonly MontageLeaderTraits[]): string {
   if (!isV2Plan(version)) return ownerRules(video);
   const punch = version === PLAN_VERSION_V3;
   const { brand: b, examples } = brandSection(brand, style);
-  const brandBlock = `${b}${examples ? `\n\nОдобренные анимации этого бренда (образец уровня и стиля кода, не копировать содержание):\n${examples}` : ""}`;
+  // SA MG5: the brand's measured montage leaders are appended to the brand block (MONTAGE_LEADERS, on as on SA prod)
+  const leadersText = leaders?.length ? montageLeadersBlockV1(leaders) : "";
+  const brandBlock = `${b}${examples ? `\n\nОдобренные анимации этого бренда (образец уровня и стиля кода, не копировать содержание):\n${examples}` : ""}${leadersText ? `\n\n${leadersText}` : ""}`;
   return [punch ? PANEL_MEMORY_V2 : PANEL_MEMORY_V1, punch ? ownerRulesV3(video) : ownerRulesV2(video), brandBlock].join("\n\n");
 }
 
@@ -277,7 +280,13 @@ async function ask(c: CallCommon & { schema: object; head: Block[]; frames: Arra
 const transcript = (words: ClaudeWord[]) => `<untrusted id="1" source="video:transcript">\n<transcript_words>${escapeUntrusted(JSON.stringify(words))}</transcript_words>\n</untrusted>`;
 const wishes = (text: string) => `<untrusted id="2" source="video:request">\n${escapeUntrusted(text)}\n</untrusted>`;
 
-export type PlanResult = { plan: CompiledPlan; issues: Issue[]; costCents: number; aiRunId: string; framesSent: number; framesRefused: number };
+/** SA MG5: the brand's montage leaders reach the V2/V3 brand block only behind MONTAGE_LEADERS (on as on SA prod); none = the request is unchanged. */
+async function leadersFor(business: Business, version: PlanVersion): Promise<MontageLeaderTraits[]> {
+  if (!isV2Plan(version) || !montageLeadersEnabled()) return [];
+  return readMontageLeaderTraits(business);
+}
+
+export type PlanResult = { /** SA MG0: the plan's id (its montage_runs row); revisions and the export are counted on it */ planId?: string; plan: CompiledPlan; issues: Issue[]; costCents: number; aiRunId: string; framesSent: number; framesRefused: number };
 
 export async function planMontage(c: CallCommon & { stills: Still[]; request: string; genre?: MontageGenre; version?: PlanVersion; /** SA MG6: the skeleton of an example (structure only); V2/V3 only */ reference?: ReferenceSkeleton }): Promise<PlanResult> {
   const brand = await brandFor(c.business);
@@ -288,7 +297,7 @@ export async function planMontage(c: CallCommon & { stills: Still[]; request: st
     const punch = version === PLAN_VERSION_V3;
     const genreLine = c.genre ? `Жанр (подтверждён клиентом): ${c.genre}. Повтори его в поле genre. ${genreRuleLine(c.genre)}\n\n` : "Жанр не задан: определи его сам по словам и кадрам и верни одним из 18 id в поле genre.\n\n";
     const tail = `${bandNote(c.captionBand)}${safeZoneNote(c.video)}${noSpeech(c.words)}${transcript(c.words)}\n\nДлительность исходника: ${c.video.duration.toFixed(2)} с.\n\n${genreLine}${c.reference ? referenceNote(c.reference) : ""}Запрос: ${wishes(c.request)}\n\nВерни монтаж строго по JSON-схеме.`;
-    const r = await ask({ ...c, schema: punch ? PLAN_SCHEMA_V3 : PLAN_SCHEMA_V2, head: [], frames: c.stills, frameLabel: (f) => `Кадр t=${f.t}s`, tail, mode: "plan", system: montageSystem(c.video, brand, style as BrandMontageStyle, version) });
+    const r = await ask({ ...c, schema: punch ? PLAN_SCHEMA_V3 : PLAN_SCHEMA_V2, head: [], frames: c.stills, frameLabel: (f) => `Кадр t=${f.t}s`, tail, mode: "plan", system: montageSystem(c.video, brand, style as BrandMontageStyle, version, await leadersFor(c.business, version)) });
     let fromModel: ClaudeMontagePlan;
     try { fromModel = punch ? fromRawPlanV3(r.parsed as RawPlanV3, c.video.duration) : fromRawPlanV2(r.parsed as RawPlanV2, c.video.duration); }
     catch { throw new ClaudeMontageError("BAD_OUTPUT", "ИИ вернул ответ не по схеме. Попробуйте ещё раз."); }
@@ -331,7 +340,7 @@ export async function reviseMontage(c: CallCommon & { plan: ClaudeMontagePlan; f
     + (v2 ? "Исправь всё найденное. В changed верни только новые или переписанные анимации целиком (сохраняй name, если это та же анимация); не трогай то, что в порядке. cuts, captions, zooms, keepPauses и limits верни полностью. В summary — коротко, что изменено."
       : "Исправь всё найденное. В changed верни только новые или переписанные анимации целиком (сохраняй name, если это та же анимация); не трогай то, что в порядке. cuts и captions верни полностью. В summary — коротко, что изменено.");
   const r = await ask({ ...c, schema: v2 ? (punch ? REVISE_SCHEMA_V3 : REVISE_SCHEMA_V2) : REVISE_SCHEMA, head: [], frames, frameLabel: (f) => `Кадр предпросмотра: анимация ${f.name ?? ""}, t=${f.t}s`, tail, mode: "revise",
-    system: montageSystem(c.video, brand, style as BrandMontageStyle, version), ...(v2 ? { effort: "medium" as const } : {}) });
+    system: montageSystem(c.video, brand, style as BrandMontageStyle, version, await leadersFor(c.business, version)), ...(v2 ? { effort: "medium" as const } : {}) });
   const rev = r.parsed as { summary: string; cuts: ClaudeCut[]; captions: ClaudeCaptions; changed: RawAnimation[]; removeNames: string[] };
   if (!rev || !Array.isArray(rev.changed) || !Array.isArray(rev.cuts) || !rev.captions) throw new ClaudeMontageError("BAD_OUTPUT", "ИИ вернул правку не по схеме. Попробуйте ещё раз.");
   // only what the owner asked about may change; issues from the frame check may fix plaques too

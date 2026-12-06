@@ -82,6 +82,8 @@ export async function runIdeaOutcomes(now = new Date()): Promise<OutcomesResult>
       measured += rows.length;
     }
   }
+  // SA MG5 (MONTAGE_LINK, on as on SA prod): propose the published Reels of exported montages; a failing pass never stops the measurements
+  try { const { proposeMontageLinks } = await import("@/lib/video-editor/montage-run"); await proposeMontageLinks(now); } catch (e) { console.error("[idea-outcomes] montage links failed", (e as Error)?.name); }
   const { leaders, weekStart } = await decideLeaders(now);
   const L = schema.ideaLeaders;
   const expired = await db().update(L).set({ status: "expired" }).where(and(eq(L.status, "candidate"), lt(L.createdAt, new Date(now.getTime() - LEADER_TTL_DAYS * 86_400_000)))).returning({ id: L.id });

@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 
 export const WHISPER_BIN = process.env.WHISPER_BIN ?? "/usr/local/bin/whisper-cli";
-export const WHISPER_MODEL = process.env.WHISPER_MODEL ?? "/opt/whisper/ggml-small-q5_1.bin";
+export const WHISPER_MODEL = process.env.WHISPER_MODEL ?? "/opt/whisper/ggml-large-v3-turbo-q5_0.bin";
 
 export type LocalWord = { text: string; start: number; end: number };
 

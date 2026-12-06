@@ -65,7 +65,7 @@ export type IdeaScores = z.infer<typeof ideaScores>;
 export const ideaEngineMeta = z.object({
   policy: z.literal(IE_POLICY_VERSION),
   /** Version of the prompt text inside policy 2 (1 = the panel's first idea engine text). */
-  textVersion: z.number().int().min(1).max(9),
+  textVersion: z.number().int().min(1).max(30),
   /** This idea develops a leader (an earlier post that beat the brand's norm). `leaderId` is the idea_leaders row. */
   lineage: z.enum(["leader-rework", "leader-similar"]).optional(), leaderId: z.string().max(40).optional(),
   /** The plan run the idea came from. */
@@ -74,6 +74,8 @@ export const ideaEngineMeta = z.object({
   planLeader: z.boolean().optional(),
   channels: z.array(ideaChannel).min(1).max(8),
   analysis: analysisCard, scores: ideaScores, scoreBasis,
+  /** Social Assist IE2.5: who wrote the channel texts and, when the shadow check ran, which texts the blind reviewer preferred for this idea. */
+  copy: z.object({ writer: z.string().max(60), shadow: z.object({ model: z.string().max(60), verdict: z.enum(["writer", "shadow", "tie"]) }).optional() }).optional(),
 });
 export type IdeaEngineMeta = z.infer<typeof ideaEngineMeta>;
 

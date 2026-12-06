@@ -101,6 +101,22 @@ export async function executePlanRun(id: string, actor: Actor): Promise<PlanRun>
     for (const business of run.businesses as Business[]) {
       const w = await windowFor(id, business, p.from, p.days);
       if (!w.slots.length) { await finishPlanBusiness(id, business, [], "rotation", { rubrics: w.rubrics, note: w.skippedByRules?.length ? "Свободные слоты попали под ваши правила (например, «не в субботу»)." : "Все слоты окна уже заняты." }); continue; }
+      if ((p.engine ?? "generator") === "generator" && p.ie && process.env.PLAN_SA_TWO_STEP !== "0") {
+        // Social Assist's two-step plan (strategist → judge → select → rewrite → copywriter + blind check), sa/panel-plan.ts
+        const leaders = await readPlanLeaders(business).catch(() => [] as PlanLeader[]);
+        const { planWindowSa } = await import("../sa/panel-plan");
+        const r = await planWindowSa({ runId: id, business, w, from: p.from, days: p.days, goal: p.goal, networks: p.ie.networks, actor, leaders });
+        if (r.filled) {
+          const cta = w.brand.ctas[w.brand.language] ?? Object.values(w.brand.ctas).find(Boolean) ?? "";
+          const rest = r.empty.length ? rotateWeek({ business: business as Biz, rubrics: w.rubrics, slots: r.empty, history: w.history, usedTitles: new Set([...w.usedTitles, ...r.drafts.map((d) => d.title)]), cta }) : [];
+          const note = [...r.notes, rest.length ? `${rest.length} слот(а) без годной идеи — заготовки ротации.` : ""].filter(Boolean).join(" ") || undefined;
+          await finishPlanBusiness(id, business, [...r.drafts, ...rest].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)), "ai", { rubrics: w.rubrics, note });
+          continue;
+        }
+        // nothing usable (no key, budget, model failure): the rubric rotation, as SA leaves the old plan and says why
+        await finishPlanBusiness(id, business, rotationFor(w), "rotation", { rubrics: w.rubrics, note: r.notes.join(" ") || "ИИ не дал годного плана — заготовки ротации." });
+        continue;
+      }
       if ((p.engine ?? "generator") === "generator") {
         const leaders = p.ie ? await readPlanLeaders(business).catch(() => [] as PlanLeader[]) : [];
         const g = await generateWindow(id, business, w, p, actor, leaders);

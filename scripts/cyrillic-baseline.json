@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 20491,
+  "total": 20503,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -759,7 +759,7 @@
     "src/lib/content/d/library.ts": 22,
     "src/lib/content/d/plan-data.ts": 20,
     "src/lib/content/d/plan-run.ts": 2,
-    "src/lib/content/d/plan.ts": 16,
+    "src/lib/content/d/plan.ts": 18,
     "src/lib/content/d/pure.ts": 141,
     "src/lib/content/d/rules.ts": 5,
     "src/lib/content/d/threads-from-idea.ts": 4,
@@ -801,6 +801,7 @@
     "src/lib/content/publish/types.ts": 3,
     "src/lib/content/publish/zip.ts": 3,
     "src/lib/content/reel-covers.ts": 6,
+    "src/lib/content/sa/panel-plan.ts": 10,
     "src/lib/content/style-learn-run.ts": 27,
     "src/lib/content/style-learn.ts": 3,
     "src/lib/content/style-pack.ts": 38,

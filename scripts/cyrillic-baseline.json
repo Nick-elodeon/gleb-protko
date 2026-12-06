@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 20744,
+  "total": 20738,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -716,7 +716,7 @@
     "src/lib/consent/purposes.ts": 28,
     "src/lib/consent/service.ts": 14,
     "src/lib/consent/unsubscribe-intent.ts": 1,
-    "src/lib/content-core/carousel-composition.ts": 3,
+    "src/lib/content-core/carousel-composition.ts": 7,
     "src/lib/content-core/carousel-design/auto.ts": 107,
     "src/lib/content-core/carousel-design/dna/frame.ts": 22,
     "src/lib/content-core/carousel-design/dna/generate.ts": 16,
@@ -733,7 +733,7 @@
     "src/lib/content/carousel/brand.ts": 32,
     "src/lib/content/carousel/build.ts": 2,
     "src/lib/content/carousel/catalog.ts": 22,
-    "src/lib/content/carousel/composer.ts": 79,
+    "src/lib/content/carousel/composer.ts": 68,
     "src/lib/content/carousel/export.ts": 4,
     "src/lib/content/carousel/guard.ts": 3,
     "src/lib/content/carousel/images.ts": 8,
@@ -745,6 +745,7 @@
     "src/lib/content/carousel/pipeline.ts": 19,
     "src/lib/content/carousel/render.ts": 2,
     "src/lib/content/carousel/research.ts": 9,
+    "src/lib/content/carousel/sa-system.ts": 1,
     "src/lib/content/carousel/site-profile.ts": 3,
     "src/lib/content/carousel/versions.ts": 34,
     "src/lib/content/d/access.ts": 2,

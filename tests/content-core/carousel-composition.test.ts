@@ -92,7 +92,7 @@ describe('carousel composition contract', () => {
 
   it('keeps old composition-policy snapshots compatible', () => {
     const textCover = composition({ strategy: 'typographic', prompt: 'Editorial typography.' });
-    expect(validateCarouselCompositionForBrief(textCover, { ...brief, compositionPolicy: { ...carouselCompositionPolicy('en'), version: 3, instructions: carouselCompositionPolicy('en').instructions.slice(0, -11) } })).toEqual(textCover);
+    expect(validateCarouselCompositionForBrief(textCover, { ...brief, compositionPolicy: { ...carouselCompositionPolicy('en'), version: 3, instructions: carouselCompositionPolicy('en').instructions.slice(0, -17) } })).toEqual(textCover);
   });
 
   it('accepts catalog images and product claims only when they match the reviewed evidence', () => {

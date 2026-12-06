@@ -20,10 +20,10 @@ describe('preset slide counts and themes', () => {
 
   it('puts the range into the v11 policy and keeps v10 policies readable', () => {
     const policy = carouselCompositionPolicy('en', presetSlideRange('education'));
-    expect(policy).toMatchObject({ version: 11, slideCount: { typicalMin: 7, typicalMax: 10, maximum: 20 } });
-    expect(policy.instructions.at(-1)).toContain('slideRange');
+    expect(policy).toMatchObject({ version: 15, slideCount: { typicalMin: 7, typicalMax: 10, maximum: 20 } });
+    expect(policy.instructions.at(-7)).toContain('slideRange');
     expect(carouselCompositionPolicySchema.safeParse(policy).success).toBe(true);
-    const v10 = { ...carouselCompositionPolicy('en'), version: 10, instructions: carouselCompositionPolicy('en').instructions.slice(0, -1) };
+    const v10 = { ...carouselCompositionPolicy('en'), version: 10, instructions: carouselCompositionPolicy('en').instructions.slice(0, -7) };
     expect(carouselCompositionPolicySchema.safeParse(v10).success).toBe(true);
     expect(carouselCompositionPolicySchema.safeParse({ ...v10, slideCount: { typicalMin: 7, typicalMax: 10, maximum: 20 } }).success).toBe(false);
     expect(carouselCompositionPolicySchema.safeParse({ ...policy, slideCount: { typicalMin: 9, typicalMax: 4, maximum: 20 } }).success).toBe(false);

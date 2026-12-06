@@ -55,6 +55,8 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
           const st = await api<Job>(`/api/video/from-materials?job=${jobId}`);
           setJob(st);
           if (st.status !== "running" && timer.current) { clearInterval(timer.current); timer.current = null; }
+          // done: straight into the editor, where Claude adds graphics and captions by itself
+          if (st.status === "done") router.push(`${st.result.url}${st.result.url.includes("?") ? "&" : "?"}auto=claude`);
         } catch (e) { setError(errorMessage(e)); if (timer.current) { clearInterval(timer.current); timer.current = null; } }
       }, 3000);
     } catch (e) { setError(errorMessage(e)); }

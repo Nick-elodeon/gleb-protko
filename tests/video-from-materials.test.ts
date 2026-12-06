@@ -62,3 +62,20 @@ describe("вырезы монтажа не режут слова", () => {
     expect(wholeWords({ start: 1.3, end: 1.9 }, words)).toEqual({ start: 1.3, end: 1.9 });
   });
 });
+
+describe("cleanBroll", () => {
+  it("keeps inserts inside the output, after the hook, without overlaps", async () => {
+    const { cleanBroll } = await import("@/lib/video-editor/from-materials");
+    const r = cleanBroll([
+      { clip: 1, start: 2, end: 5, at: 0.5 },
+      { clip: 1, start: 4, end: 20, at: 3 },
+      { clip: 0, start: 1, end: 3, at: 7 },
+      { clip: 9, start: 0, end: 2, at: 12 },
+      { clip: 0, start: 1, end: 3, at: 29.5 },
+    ], [30, 10], 30);
+    expect(r[0]).toMatchObject({ clip: 1, at: 1.5 });
+    expect(r.some((b) => b.clip === 9)).toBe(false);
+    for (const b of r) { expect(b.end - b.start).toBeLessThanOrEqual(5); expect(b.at + (b.end - b.start)).toBeLessThanOrEqual(29.71); }
+    for (let i = 1; i < r.length; i++) expect(r[i].at).toBeGreaterThanOrEqual(r[i - 1].at + (r[i - 1].end - r[i - 1].start));
+  });
+});

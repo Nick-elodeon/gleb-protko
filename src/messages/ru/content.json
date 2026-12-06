@@ -602,5 +602,7 @@
   "content.editor.stuckTitle": "Готовится дольше обычного",
   "content.editor.stuckText": "Похоже, задание прервалось (например, при обновлении панели). Запустите его заново или правьте вручную.",
   "content.editor.stuckRestart": "Запустить заново",
-  "content.editor.stuckRestarted": "Запущено заново"
+  "content.editor.stuckRestarted": "Запущено заново",
+  "content.studio.montageClaude": "Смонтировать через Claude",
+  "content.studio.montageClaudeHint": "Claude нарежет выбранные видео, поставит подсъёмы поверх речи, затем сам добавит титры и графику. Дальше — проверить и «Экспорт и пост»."
 }

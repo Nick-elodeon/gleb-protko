@@ -77,9 +77,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type ClaudeMontageApi = ReturnType<typeof useClaudeMontage>;
 
-export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback }: {
+export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun }: {
   /** a request brought from the post page («Попросить ИИ изменить»): prefilled, the person presses «Поправить» */
   initialFeedback?: string;
+  /** `?auto=claude` (a fresh cut from materials): Claude's montage with graphics starts by itself once the video and words are loaded */
+  autoRun?: boolean;
   projectId: string; canWrite: boolean; url: string | null; words: Word[]; video: VideoInfo | null; sourceTime: number; fontFamily: string;
   /** animation timing and hand edits as the project has them */
   timing: MontageAnim[] | undefined;
@@ -228,6 +230,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   }, [load, measure, call, onApply, url, captionBand, video, framesAllowed]);
 
   const fail = useCallback((e: unknown) => setError(errorMessage(e) || "Не получилось смонтировать. Попробуйте ещё раз."), []);
+  const autoStarted = useRef(false);
 
   const run = useCallback(async () => {
     if (!canWrite || !url || !video) return;
@@ -243,6 +246,11 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       say("Автомонтаж готов. Проверьте и сохраните версию.", "ok");
     } catch (e) { fail(e); } finally { setPhase(""); }
   }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say]);
+  useEffect(() => {
+    if (!autoRun || autoStarted.current || !ready || !canWrite || !url || !video || !cw.length || plan || phase) return;
+    autoStarted.current = true;
+    void run();
+  }, [autoRun, ready, canWrite, url, video, cw.length, plan, phase, run]);
 
   async function updateStyle(change: (s: { examples: { name: string; code: string; props?: Record<string, unknown>; approvedAt?: string }[]; learnedRules: string[] }) => object) {
     const cur = await api<{ style: { examples: { name: string; code: string; props?: Record<string, unknown>; approvedAt?: string }[]; learnedRules: string[] } }>(`/api/video/projects/${projectId}/claude/style`);

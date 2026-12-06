@@ -205,10 +205,15 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
               placeholder={t("content.studio.oChemPostSobytie")} />
           </div>
           <div className="text-xs text-muted">{t("content.studio.vybranoMaterialov")}<b className="text-ink">{selected.length}</b>{needsVideo && <span className="text-warn-text">{t("content.studio.dlyaReelsVyberiteVideo")}</span>}</div>
-          {format === "reel" && <Link href={reelHref} className="btn-primary block w-full text-center">{t("content.studio.otkrytMontazhVideo")}</Link>}
+          {format === "reel" && (
+            <div className="space-y-1">
+              <Link href={reelHref} aria-disabled={needsVideo} className={clsx("btn-primary block w-full text-center", needsVideo && "pointer-events-none opacity-50")} data-testid="reel-claude">{t("content.studio.montageClaude")}</Link>
+              <p className="text-xs text-muted">{t("content.studio.montageClaudeHint")}</p>
+            </div>
+          )}
           {error && <p role="alert" className="text-sm font-semibold text-bad-text">{error}</p>}
           {/* ui.owner_v2: пустой «черновик вручную» не на главном пути — он под «Ещё»; главный путь — «Пост из фото». */}
-          {v2 && !aiReady ? (
+          {format === "reel" ? null : v2 && !aiReady ? (
             <details className="rounded-lg border border-line px-3 py-2">
               <summary className="cursor-pointer text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">{t("content.studio.esche")}</summary>
               <button disabled={busy || needsVideo} onClick={create} className="btn-ghost mt-2 w-full">{busy ? t("content.common.sozdayu") : t("content.studio.chernovikVruchnuyu")}</button>

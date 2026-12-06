@@ -85,7 +85,7 @@ async function translateOnce(c: { projectId: string; business: string; userId: s
   return out;
 }
 
-export async function translateCaptions(projectId: string, lang: CapLang, userId: string | null, opts: { consent?: boolean } = {}): Promise<{ version: number; cards: number }> {
+export async function translateCaptions(projectId: string, lang: CapLang, userId: string | null, opts: { consent?: boolean; force?: boolean } = {}): Promise<{ version: number; cards: number }> {
   const [p] = await db().select().from(schema.videoProjects).where(eq(schema.videoProjects.id, projectId));
   if (!p) throw new HttpError(404, "Проект не найден.");
   const [v] = await db().select().from(schema.videoVersions).where(and(eq(schema.videoVersions.projectId, projectId), eq(schema.videoVersions.version, p.currentVersion)));
@@ -96,7 +96,7 @@ export async function translateCaptions(projectId: string, lang: CapLang, userId
   const lines = cardTexts(doc);
   const plaques = plaqueSlots(doc as { anims?: unknown });
   // a stored track: switch at once, no AI
-  const stored = switchTrack(doc as never, lang);
+  const stored = opts.force ? null : switchTrack(doc as never, lang);
   if (stored) return saveVersionOf(projectId, stored, `Титры: ${NAME[lang]} (сохранённые)`, userId);
   const consent = opts.consent || Boolean((doc as { speechConsent?: unknown }).speechConsent);
   const tr = await translateCards({ projectId, business: p.business, userId, consent }, lines, plaques.texts, lang);

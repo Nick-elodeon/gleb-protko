@@ -550,9 +550,11 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       },
     });
     let captionNote = "";
-    if (kept.length && speechLanguage !== input.language) {
+    // owner (06.12): «русских слов в латышских титрах быть не должно» — any word in another script forces a translation pass
+    const foreign = kept.filter((w) => (input.language === "ru" ? /^[A-Za-zĀ-ž]+$/u : /[А-Яа-яЁё]/u).test(w.text)).length;
+    if (kept.length && (speechLanguage !== input.language || foreign > 0)) {
       onStage("save", "перевод титров");
-      try { await (await import("./translate-captions")).translateCaptions(project.id, input.language, s.userId, { consent: input.speechConsent }); }
+      try { await (await import("./translate-captions")).translateCaptions(project.id, input.language, s.userId, { consent: input.speechConsent, force: foreign > 0 }); }
       catch (e) { captionNote = ` Титры не переведены (${e instanceof HttpError ? e.message : "ошибка перевода"}): переключите язык во вкладке «Титры и кадр».`; }
     }
     return {

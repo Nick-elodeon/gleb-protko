@@ -195,12 +195,12 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     const [asr, setAsr] = useState<{ busy: boolean; progress: AsrProgress | null; error: string }>({ busy: false, progress: null, error: "" });
   const asrRun = useRef<AbortController | null>(null);
   const recognise = useCallback(async (lang: "lv" | "ru" | "en") => {
-    if (!audio || asrRun.current) return false;
+    if (!file || asrRun.current) return false;
     const ctl = new AbortController();
     asrRun.current = ctl;
     setAsr({ busy: true, progress: null, error: "" });
     try {
-      const words = await transcribeLocal(audio, lang, "small", (p) => setAsr((a) => ({ ...a, progress: p })), ctl.signal);
+      const words = await transcribeLocal(file, lang, "small", (p) => setAsr((a) => ({ ...a, progress: p })), ctl.signal);
       if (!words.length) { setAsr({ busy: false, progress: null, error: "В звуке не найдено речи." }); return false; }
       // the text the project already has (server-corrected, hand-edited) keeps; only its times come from this recognition (SA alignScript)
       setProj((p) => withWords(toProject(p), retimeWords(words, p.words, lang).words, lang) as MontageDoc);
@@ -210,7 +210,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       setAsr({ busy: false, progress: null, error: asrErrorMessage(e) });
       return false;
     } finally { asrRun.current = null; }
-  }, [audio, setProj]);
+  }, [file, setProj]);
   // The words of a fresh cut come from the server (whisper.cpp, text corrected and fitted to the sound). In a browser with WebGPU the
   // automatic montage first re-times them on the device, as Social Assist does (whisper-webgpu word times + alignScript keeps the text):
   // captions then follow the speech to the frame. Without WebGPU, with translated captions or on any failure the server's words stay.
@@ -351,6 +351,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     projectId: project.id, canWrite, url, words: mp.words, video: claudeVideo, sourceTime: t, fontFamily: mp.style.fontFamily,
     timing: mp.anims, captionBand, storedPlan: proj.claude, onApply: applyClaude, onSeek: seekSource, say, initialFeedback: reviseText || undefined, autoRun: autoClaude, initialRequest: autoReq || undefined,
     autoFrames, waitWords, onAutoDone: () => setAutoSave(true),
+    // SA onNeedWords: «Смонтировать» with no speech yet recognises it here, in the browser, then the plan call follows
+    onNeedWords: () => recognise(proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru"),
   });
 
   // ---- plaques on the preview: pick one by a click, drag it by hand (the move is stored as a frame fraction, the export draws the same)

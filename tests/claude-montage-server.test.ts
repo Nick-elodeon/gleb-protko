@@ -61,7 +61,7 @@ describe("монтаж через Claude", () => {
     expect(cm.compileAnimation("function C(){return <b>").error).toBeTruthy();
   });
 
-  it("план: шлюз, рассуждение и схема, кадры листами через гейт и удаляются, речь недоверенная, раскладка проверяется", async () => {
+  it("план: шлюз, рассуждение и схема, кадры по одному через гейт и удаляются, речь недоверенная, раскладка проверяется", async () => {
     const f = fixture(() => textMessage(rawPlan));
     client.setFixtureClient(f.client);
     const stills = Array.from({ length: 12 }, (_, i) => ({ t: i * 0.8, jpeg }));
@@ -73,8 +73,14 @@ describe("монтаж через Claude", () => {
     expect(p.output_config.format.type).toBe("json_schema");
     expect(p.tools).toBeUndefined();
     const content = p.messages[0].content as Array<{ type: string; text?: string }>;
-    expect(content.filter((c) => c.type === "image")).toHaveLength(2); // 12 кадров → 2 листа по 8
+    // как в SA: каждый кадр — отдельная картинка с подписью «Кадр t=…s» перед ней (не листы)
+    expect(content.filter((c) => c.type === "image")).toHaveLength(12);
+    expect(content[0]).toEqual({ type: "text", text: "Кадр t=0s" });
+    expect(content[1].type).toBe("image");
+    expect(content[2]).toEqual({ type: "text", text: "Кадр t=0.8s" });
     const text = content.filter((c) => c.type === "text").map((c) => c.text).join("\n");
+    expect(text).toContain("<transcript_words>");
+    expect(text).toContain("Запрос: <untrusted");
     expect(text).toContain('<untrusted id="1" source="video:transcript">');
     expect(text).toContain("смонтируй живо");
     expect(String(p.system)).toContain("<untrusted>");

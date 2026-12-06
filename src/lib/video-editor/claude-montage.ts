@@ -169,7 +169,8 @@ const issuesOf = async (plan: CompiledPlan, video: VideoInfo, business: Business
 // ------------------------------------------------------------------ frames → sheets (through the AI gate)
 
 const SHEET = { cols: 4, rows: 2, w: 270, h: 480 } as const;
-export const MAX_STILLS = SHEET.cols * SHEET.rows * 4;
+/** SA: the server takes at most 40 stills, each its own 360 px image («Кадр t=…s»). */
+export const MAX_STILLS = 40;
 
 /** Stills → sheets of 4×2 vertical cells (270×480, the second under each cell). */
 export async function stillSheets(frames: Still[]): Promise<Array<{ jpeg: Buffer; times: number[] }>> {
@@ -231,19 +232,21 @@ const pinBand = (plan: ClaudeMontagePlan, b?: CaptionBand): ClaudeMontagePlan =>
 
 type CallCommon = { business: Business; projectId: string; userId: string | null; video: VideoInfo; words: ClaudeWord[]; captionBand?: CaptionBand; framesAllowed: boolean };
 
-async function ask(c: CallCommon & { schema: object; head: Block[]; frames: Still[]; frameNote: string; tail: string; mode: "plan" | "revise"; system: string; effort?: "medium" }) {
+async function ask(c: CallCommon & { schema: object; head: Block[]; frames: Array<Still & { name?: string }>; frameLabel: (f: Still & { name?: string }) => string; tail: string; mode: "plan" | "revise"; system: string; effort?: "medium" }) {
   let stored: StoredSheets = { assetIds: [], allowed: [], refused: 0, times: [] };
   try {
-    if (c.frames.length && c.framesAllowed) stored = await storeSheets(await stillSheets(c.frames), { business: c.business, userId: c.userId, peopleFree: false, aiAllowed: true });
-    const sheets = stored.assetIds.map((id, i) => ({ id, times: stored.times[i]! })).filter((x) => stored.allowed.includes(x.id));
+    // SA: every still is its own image (the browser's 360 px JPEG), each preceded by its label; the panel's asset gate decides which the AI may see
+    const frames = c.frames.slice(0, MAX_STILLS);
+    if (frames.length && c.framesAllowed) stored = await storeSheets(frames.map((f) => ({ jpeg: f.jpeg, times: [f.t] })), { business: c.business, userId: c.userId, peopleFree: false, aiAllowed: true });
+    const sheets = stored.assetIds.map((id, i) => ({ id, times: stored.times[i]!, frame: frames[i]! })).filter((x) => stored.allowed.includes(x.id));
     const { getObject } = await import("@/lib/storage");
     const { db, schema } = await import("@/lib/db");
     const { inArray } = await import("drizzle-orm");
     const rows = sheets.length ? await db().select({ id: schema.assets.id, key: schema.assets.storageKey }).from(schema.assets).where(inArray(schema.assets.id, sheets.map((x) => x.id))) : [];
     const keyOf = new Map(rows.map((r) => [r.id, r.key]));
     const content: Block[] = [...c.head];
-    for (const [i, s] of sheets.entries()) {
-      content.push({ type: "text", text: `${c.frameNote} — лист ${i + 1}, кадры слева направо и сверху вниз, секунды исходника: ${s.times.join(", ")}` });
+    for (const s of sheets) {
+      content.push({ type: "text", text: c.frameLabel(s.frame) });
       content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: (await getObject(keyOf.get(s.id)!)).toString("base64") } });
     }
     if (!sheets.length) content.push({ type: "text", text: "Стоп-кадров нет (не разрешены): раскладку решай по правилам safe zones, анимации — полноэкранные или над полосой титров." });
@@ -259,7 +262,7 @@ async function ask(c: CallCommon & { schema: object; head: Block[]; frames: Stil
     if (r.stopReason === "max_tokens") throw new ClaudeMontageError("BAD_OUTPUT", "Ответ ИИ оборвался: слишком длинный монтаж. Попробуйте ещё раз или сократите пожелания.");
     let parsed: unknown;
     try { parsed = JSON.parse(text); } catch { throw new ClaudeMontageError("BAD_OUTPUT", "ИИ вернул ответ не по схеме. Попробуйте ещё раз."); }
-    return { parsed, costCents: r.costCents, aiRunId: r.aiRunId, framesSent: sheets.reduce((n, s) => n + s.times.length, 0), framesRefused: stored.refused };
+    return { parsed, costCents: r.costCents, aiRunId: r.aiRunId, framesSent: sheets.length, framesRefused: stored.refused };
   } catch (e) {
     if (e instanceof AiUnavailable) throw new ClaudeMontageError("AI_UNAVAILABLE", e.message || "ИИ сейчас недоступен (ключ, бюджет или пауза).");
     throw e;
@@ -268,7 +271,8 @@ async function ask(c: CallCommon & { schema: object; head: Block[]; frames: Stil
   }
 }
 
-const transcript = (words: ClaudeWord[]) => `<untrusted id="1" source="video:transcript">\n${escapeUntrusted(JSON.stringify(words))}\n</untrusted>`;
+/** SA's <transcript_words> block, inside the panel's untrusted wrapper (the gateway's rule for text from a recording). */
+const transcript = (words: ClaudeWord[]) => `<untrusted id="1" source="video:transcript">\n<transcript_words>${escapeUntrusted(JSON.stringify(words))}</transcript_words>\n</untrusted>`;
 const wishes = (text: string) => `<untrusted id="2" source="video:request">\n${escapeUntrusted(text)}\n</untrusted>`;
 
 export type PlanResult = { plan: CompiledPlan; issues: Issue[]; costCents: number; aiRunId: string; framesSent: number; framesRefused: number };
@@ -280,9 +284,9 @@ export async function planMontage(c: CallCommon & { stills: Still[]; request: st
   if (isV2Plan(version)) {
     // SA V2/V3: memory + owner rules + brand in the system prompt; per video in the user message
     const punch = version === PLAN_VERSION_V3;
-    const genreLine = c.genre ? `Жанр (подтверждён владельцем): ${c.genre}. Повтори его в поле genre. ${genreRuleLine(c.genre)}\n\n` : "Жанр не задан: определи его сам по словам и кадрам и верни одним из 18 id в поле genre.\n\n";
-    const tail = `${bandNote(c.captionBand)}${safeZoneNote(c.video)}${noSpeech(c.words)}Пословная расшифровка речи (w — слово, s/e — начало и конец, секунды исходника):\n${transcript(c.words)}\n\nДлительность исходника: ${c.video.duration.toFixed(2)} с.\n\n${genreLine}Запрос:\n${wishes(c.request)}\n\nВерни монтаж строго по JSON-схеме.`;
-    const r = await ask({ ...c, schema: punch ? PLAN_SCHEMA_V3 : PLAN_SCHEMA_V2, head: [], frames: c.stills, frameNote: "Стоп-кадры ролика", tail, mode: "plan", system: montageSystem(c.video, brand, style as BrandMontageStyle, version) });
+    const genreLine = c.genre ? `Жанр (подтверждён клиентом): ${c.genre}. Повтори его в поле genre. ${genreRuleLine(c.genre)}\n\n` : "Жанр не задан: определи его сам по словам и кадрам и верни одним из 18 id в поле genre.\n\n";
+    const tail = `${bandNote(c.captionBand)}${safeZoneNote(c.video)}${noSpeech(c.words)}${transcript(c.words)}\n\nДлительность исходника: ${c.video.duration.toFixed(2)} с.\n\n${genreLine}Запрос: ${wishes(c.request)}\n\nВерни монтаж строго по JSON-схеме.`;
+    const r = await ask({ ...c, schema: punch ? PLAN_SCHEMA_V3 : PLAN_SCHEMA_V2, head: [], frames: c.stills, frameLabel: (f) => `Кадр t=${f.t}s`, tail, mode: "plan", system: montageSystem(c.video, brand, style as BrandMontageStyle, version) });
     let fromModel: ClaudeMontagePlan;
     try { fromModel = punch ? fromRawPlanV3(r.parsed as RawPlanV3, c.video.duration) : fromRawPlanV2(r.parsed as RawPlanV2, c.video.duration); }
     catch { throw new ClaudeMontageError("BAD_OUTPUT", "ИИ вернул ответ не по схеме. Попробуйте ещё раз."); }
@@ -293,8 +297,8 @@ export async function planMontage(c: CallCommon & { stills: Still[]; request: st
     return { plan: compiled, issues: await issuesOf(compiled, c.video, c.business, c.words), costCents: r.costCents, aiRunId: r.aiRunId, framesSent: r.framesSent, framesRefused: r.framesRefused };
   }
   const { brand: b, examples } = brandSection(brand, style as BrandMontageStyle);
-  const tail = `${b}\n\n${examples ? `Одобренные анимации этого бренда (образец уровня и стиля кода, не копировать содержание):\n${examples}\n\n` : ""}${bandNote(c.captionBand)}${noSpeech(c.words)}Пословная расшифровка речи (w — слово, s/e — начало и конец, секунды исходника):\n${transcript(c.words)}\n\nДлительность исходника: ${c.video.duration.toFixed(2)} с.\n\nЗадача монтажёру:\n${wishes(c.request)}\n\nВерни монтаж строго по JSON-схеме.`;
-  const r = await ask({ ...c, schema: PLAN_SCHEMA, head: [], frames: c.stills, frameNote: "Стоп-кадры ролика", tail, mode: "plan", system: ownerRules(c.video) });
+  const tail = `${b}\n\n${examples ? `Одобренные анимации этого бренда (образец уровня и стиля кода, не копировать содержание):\n${examples}\n\n` : ""}${bandNote(c.captionBand)}${noSpeech(c.words)}${transcript(c.words)}\n\nДлительность исходника: ${c.video.duration.toFixed(2)} с.\n\nЗапрос: ${wishes(c.request)}\n\nВерни монтаж строго по JSON-схеме.`;
+  const r = await ask({ ...c, schema: PLAN_SCHEMA, head: [], frames: c.stills, frameLabel: (f) => `Кадр t=${f.t}s`, tail, mode: "plan", system: ownerRules(c.video) });
   let plan: ClaudeMontagePlan;
   try { plan = fromRawPlan(r.parsed as Parameters<typeof fromRawPlan>[0]); } catch { throw new ClaudeMontageError("BAD_OUTPUT", "ИИ вернул ответ не по схеме. Попробуйте ещё раз."); }
   const compiled = compilePlan(pinBand(scrubClaimPlaques(plan, c.business), c.captionBand));
@@ -317,15 +321,14 @@ export async function reviseMontage(c: CallCommon & { plan: ClaudeMontagePlan; f
   };
   const issues = (c.issues ?? []).filter((i) => i.problems.length);
   const frames = c.frames ?? [];
-  const tail = `${v2 ? "" : `${b}\n\n`}Это правка уже собранного монтажа. Текущий план:\n<current_plan>${JSON.stringify(current)}</current_plan>\n\n${bandNote(c.captionBand)}${v2 ? safeZoneNote(c.video) : ""}${noSpeech(c.words)}Пословная расшифровка речи:\n${transcript(c.words)}\n\n`
-    + (frames.length ? `Кадры предпросмотра на листах — по порядку: ${frames.map((f) => `${f.name} (t=${f.t.toFixed(1)} с)`).join(", ")}.\n\n` : "")
+  const tail = `${v2 ? "" : `${b}\n\n`}Это правка уже собранного монтажа. Текущий план:\n<current_plan>${JSON.stringify(current)}</current_plan>\n\n${bandNote(c.captionBand)}${v2 ? safeZoneNote(c.video) : ""}${noSpeech(c.words)}${transcript(c.words)}\n\n`
     + (issues.length ? `Автопроверка кадров нашла нарушения:\n${issues.map((i) => `- ${i.name}: ${i.problems.join("; ")}`).join("\n")}\n\n` : "")
-    + (c.feedback ? `Правка владельца:\n${wishes(c.feedback)}\n\n` : "")
+    + (c.feedback ? `Правка владельца: ${wishes(c.feedback)}\n\n` : "")
     + (c.feedback ? scopeNote(reviseScope(c.feedback)) : "")
     + (v2 && c.plan.genre ? `${genreRuleLine(c.plan.genre)}\n\n` : "")
     + (v2 ? "Исправь всё найденное. В changed верни только новые или переписанные анимации целиком (сохраняй name, если это та же анимация); не трогай то, что в порядке. cuts, captions, zooms, keepPauses и limits верни полностью. В summary — коротко, что изменено."
       : "Исправь всё найденное. В changed верни только новые или переписанные анимации целиком (сохраняй name, если это та же анимация); не трогай то, что в порядке. cuts и captions верни полностью. В summary — коротко, что изменено.");
-  const r = await ask({ ...c, schema: v2 ? (punch ? REVISE_SCHEMA_V3 : REVISE_SCHEMA_V2) : REVISE_SCHEMA, head: [], frames, frameNote: "Кадры предпросмотра с анимациями", tail, mode: "revise",
+  const r = await ask({ ...c, schema: v2 ? (punch ? REVISE_SCHEMA_V3 : REVISE_SCHEMA_V2) : REVISE_SCHEMA, head: [], frames, frameLabel: (f) => `Кадр предпросмотра: анимация ${f.name ?? ""}, t=${f.t}s`, tail, mode: "revise",
     system: montageSystem(c.video, brand, style as BrandMontageStyle, version), ...(v2 ? { effort: "medium" as const } : {}) });
   const rev = r.parsed as { summary: string; cuts: ClaudeCut[]; captions: ClaudeCaptions; changed: RawAnimation[]; removeNames: string[] };
   if (!rev || !Array.isArray(rev.changed) || !Array.isArray(rev.cuts) || !rev.captions) throw new ClaudeMontageError("BAD_OUTPUT", "ИИ вернул правку не по схеме. Попробуйте ещё раз.");

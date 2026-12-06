@@ -5,7 +5,6 @@ import { api, errorMessage } from "@/lib/api-client";
 import { MONTAGE_PRESETS } from "@/lib/montage/presets";
 import { InfoTip } from "@/components/ui/info-tip";
 import { t } from "@/i18n";
-import { decodeAudio } from "@/lib/video-editor/client/media";
 import { asrErrorMessage, transcribeLocal, type AsrProgress } from "@/lib/video-editor/client/asr";
 
 type Biz = { id: "polar" | "homestory"; name: string };
@@ -58,9 +57,7 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
       setLocal({ clip: i + 1, of: picked.length, p: null });
       try {
         const blob = await (await fetch(`/api/pool/${id}/original`)).blob();
-        const audio = await decodeAudio(new File([blob], "clip"));
-        if (!audio) continue;
-        const words = await transcribeLocal(audio, speech, "small", (p) => setLocal({ clip: i + 1, of: picked.length, p }));
+        const words = await transcribeLocal(new File([blob], "clip", { type: blob.type || "video/mp4" }), speech, "small", (p) => setLocal({ clip: i + 1, of: picked.length, p }));
         if (words.length) out[id] = words.map((w) => ({ text: w.text.slice(0, 80), start: Math.max(0, w.start), end: Math.max(w.start, w.end) }));
       } catch (e) {
         // no WebGPU, no model, a file the browser cannot read: the server recognises this clip itself

@@ -1,58 +1,80 @@
-"use client";
-/**
- * Word-timed speech recognition in the browser (WebGPU Whisper), as in Social Assist: the sound never leaves the
- * device, only the public model files are downloaded (cached by the browser after the first run). No Gemini, no money.
- */
-import { prepareWhisperModel } from "./asr-model-cache";
-import { mixToMono, resampleLinear } from "../audio";
-import type { DecodedAudio } from "./media";
+// Copied from Social Assist src/lib/montage/asr.ts (parity 07.12): same model fallback (small → base), same 16 kHz resampling of the file.
+'use client';
 
-export type AsrModel = "base" | "small";
-export type AsrProgress = { phase: "download" | "decode" | "model-load" | "transcribe"; progress: number };
+import { prepareWhisperModel, releaseMemoryModelCache } from './asr-model-cache';
+
+export type AsrModel = 'base' | 'small';
 export type AsrWord = { id: number; text: string; raw: string; start: number; end: number };
+export type AsrProgress = { phase: 'download' | 'decode' | 'model-load' | 'transcribe'; progress: number };
 
 class ModelPreparationError extends Error {
-  constructor(cause: unknown) { super("Local speech model preparation failed", { cause }); this.name = "ModelPreparationError"; }
+  constructor(cause: unknown) {
+    super('Local speech model preparation failed', { cause });
+    this.name = 'ModelPreparationError';
+  }
 }
 
 export function asrErrorMessage(error: unknown): string {
-  if (error instanceof DOMException && error.name === "AbortError") return "Распознавание отменено. Ролик не изменён.";
+  if (error instanceof DOMException && error.name === 'AbortError') return 'Распознавание отменено. Видео и проект не изменены.';
   if (error instanceof ModelPreparationError) {
-    if (error.cause instanceof DOMException && error.cause.name === "QuotaExceededError") return "В браузере не хватило места для модели распознавания. Освободите место или вставьте текст ролика вручную.";
-    return "Не удалось загрузить модель распознавания. Проверьте интернет и повторите.";
+    if (error.cause instanceof DOMException && error.cause.name === 'QuotaExceededError') {
+      return 'В браузере не хватило места для модели распознавания. Освободите место или добавьте готовую расшифровку в разделе «Есть текст ролика?».';
+    }
+    if (error.cause instanceof Error && /Could not download|Failed to fetch|HTTP \d{3}|Load failed/i.test(error.cause.message)) return 'Не удалось подготовить модель распознавания. Проверьте подключение к интернету и повторите попытку. Видео и звук остаются в браузере.';
+    return 'Не удалось загрузить или сохранить модель распознавания. Проверьте подключение и доступность хранилища сайта в браузере либо добавьте готовую расшифровку. Видео и звук остаются в браузере.';
   }
   const message = error instanceof Error ? error.message : String(error);
-  if (message.startsWith("WEBGPU_REQUIRED:")) return "Распознавание в этом браузере недоступно. Откройте редактор в свежем Chrome или Edge (нужен WebGPU) или вставьте текст вручную.";
-  if (/Could not download|Failed to fetch|HTTP \d{3}|model cache is required/i.test(message)) return "Не удалось подготовить модель распознавания. Проверьте интернет и повторите.";
-  return "Распознавание не завершилось. Закройте лишние вкладки и повторите.";
+  if (message === 'CLOUD_CAPTIONS_UNAVAILABLE') return 'Распознавание речи сейчас недоступно. Титры можно сделать позже или вставить текст ролика в разделе «Есть текст ролика?» — тогда титры появятся сразу.';
+  if (message === 'CLOUD_CAPTIONS_FAILED') return 'Не получилось сделать титры: связь с сервером прервалась. Проверьте интернет и нажмите ещё раз.';
+  if (message.startsWith('WEBGPU_REQUIRED:')) return 'Локальное распознавание недоступно в этом браузере. Откройте редактор в актуальном Chrome или Edge с поддержкой WebGPU либо добавьте готовую расшифровку в разделе «Есть текст ролика?».';
+  if (/Could not download|Failed to fetch|HTTP \d{3}|model cache is required/i.test(message)) return 'Не удалось подготовить модель распознавания. Проверьте подключение к интернету и повторите попытку. Видео и звук остаются в браузере.';
+  if (/decode|audio|demux|unsupported format/i.test(message)) return 'Не удалось прочитать звуковую дорожку этого видео. Проверьте файл или добавьте готовую расшифровку в разделе «Есть текст ролика?».';
+  return 'Локальное распознавание не завершилось. Проверьте свободную память и поддержку WebGPU, затем повторите попытку. Файл видео остаётся в браузере.';
 }
 
-/** Whisper in the browser: the decoded track → words with times (seconds of the source). */
-export async function transcribeLocal(a: DecodedAudio, language: string, model: AsrModel, onProgress: (p: AsrProgress) => void, signal?: AbortSignal): Promise<AsrWord[]> {
-  const whisper = await import("@remotion/whisper-webgpu");
+/** Panel name of SA's transcribeWords (same code): kept for the callers of the panel. */
+export const transcribeLocal = (file: File, language: string, model: AsrModel, onProgress: (p: AsrProgress) => void, signal?: AbortSignal) => transcribeWords(file, language, model, onProgress, signal);
+
+/**
+ * Word-timed speech recognition in the visitor's browser (WebGPU Whisper).
+ * Audio is decoded and processed locally; only public model files are downloaded.
+ */
+export async function transcribeWords(file: File, language: string, model: AsrModel, onProgress: (p: AsrProgress) => void, signal?: AbortSignal, onWaveform?: (mono16k: Float32Array) => void): Promise<AsrWord[]> {
+  const whisper = await import('@remotion/whisper-webgpu');
   try {
-    signal?.throwIfAborted();
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     const gpu = await whisper.canUseWhisperWebGpu();
     if (!gpu.supported) throw new Error(`WEBGPU_REQUIRED: ${gpu.reason}`);
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    // Audio first: the caller can send it for accurate text while the on-device model is prepared and runs (both in parallel).
+    onProgress({ phase: 'decode', progress: 0 });
+    const waveform = await whisper.resampleTo16Khz({ file });
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    onWaveform?.(waveform);
+    const prepare = (m: AsrModel) => prepareWhisperModel(onProgress => whisper.downloadWhisperModel({ model: m, signal, onProgress }), m,
+      progress => onProgress({ phase: 'download', progress }), signal);
     try {
-      await prepareWhisperModel((cb) => whisper.downloadWhisperModel({ model, signal, onProgress: cb }), model, (progress) => onProgress({ phase: "download", progress }), signal);
+      await prepare(model);
     } catch (error) {
-      signal?.throwIfAborted();
-      if (error instanceof DOMException && error.name === "AbortError") throw error;
-      throw new ModelPreparationError(error);
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      if (error instanceof DOMException && error.name === 'AbortError') throw error;
+      // 2026-12-03 prod: the large «accurate» model (~350 MB encoder) can fail to download/cache in some browsers while the
+      // fast one works. Rather than stop the person, fall back once to the fast model; only if that fails too is it an error.
+      if (model !== 'small') throw new ModelPreparationError(error);
+      try { await prepare('base'); model = 'base'; } catch (fallbackError) {
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        throw new ModelPreparationError(fallbackError);
+      }
     }
-    onProgress({ phase: "decode", progress: 0 });
-    const waveform = resampleLinear(mixToMono(a.channels), a.rate, 16_000);
-    signal?.throwIfAborted();
-    onProgress({ phase: "transcribe", progress: 0 });
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    onProgress({ phase: 'transcribe', progress: 0 });
     const out = await whisper.transcribe({
       channelWaveform: waveform, model, language, chunkLengthInSeconds: 15, strideLengthInSeconds: 3, signal,
-      onModelLoadProgress: (v) => onProgress({ phase: "model-load", progress: (v as { progress?: number }).progress ?? 0 }),
+      onModelLoadProgress: v => onProgress({ phase: 'model-load', progress: v.progress ?? 0 }),
     });
-    return out.words
-      .map((w, i) => ({ id: i, text: w.text.trim(), raw: w.text.trim(), start: w.startInSeconds, end: Math.max(w.endInSeconds, w.startInSeconds + 0.05) }))
-      .filter((w) => w.text);
+    return out.words.map((w, i) => ({ id: i, text: w.text.trim(), raw: w.text.trim(), start: w.startInSeconds, end: Math.max(w.endInSeconds, w.startInSeconds + 0.05) })).filter(w => w.text);
   } finally {
     await whisper.disposeWhisperModel({ model }).catch(() => undefined);
+    releaseMemoryModelCache(); // a model that was only kept in memory (browser storage refused it) is freed with the run
   }
 }

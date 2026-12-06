@@ -12,7 +12,11 @@ import { SAFE_ZONE, animLabel, planWithTiming, safeZonePx, type ClaudeMontagePla
 import type { MontageAnim, Word } from "@/lib/montage/types";
 import { bundledFaceData, isBundledFamily } from "@/lib/video-editor/client/fonts";
 import { primaryFamily } from "@/lib/content/editor/fonts-catalog";
-import { t } from "@/i18n";
+import { t, currentLocale } from "@/i18n";
+import { MONTAGE_GENRES, type MontageGenre } from "@/lib/montage/claude/plan";
+import { computeSignals, detectByRules, rulesAreSure, selectableGenres, stillCountForGenre, type GenreDetection } from "@/lib/montage/genre-detect";
+import { measureSceneRate } from "@/lib/montage/frame-signals";
+import { genreLimits, genreName, genrePreview, genreText, genreWhy } from "@/lib/montage/genre-copy";
 
 type Issue = { name: string; problems: string[] };
 /** A text of a plaque under the pointer: the prop it shows and where it is (frame fractions; font size as a share of the height). */
@@ -65,9 +69,11 @@ function friendlyProblem(problems: string[]): string {
   if (/бренд|цвет|шрифт/iu.test(p)) return "не в цветах бренда";
   return "требует правки";
 }
-export function stillTimes(duration: number, count = 26) {
+/** SA stillTimes (components/montage/claude-montage.tsx): 24 even stills (more for the dense genres) plus the edges; at most 40, thinned evenly keeping the first and the last. */
+export function stillTimes(duration: number, count = 24) {
   const even = Array.from({ length: count }, (_, i) => ((i + 0.5) * duration) / count);
-  return [...new Set([0.2, 0.8, ...even, duration - 2.5, duration - 1.2, duration - 0.3].filter((t) => t >= 0 && t < duration).map((t) => +t.toFixed(2)))].sort((a, b) => a - b).slice(0, 32);
+  const all = [...new Set([0.2, 0.8, ...even, duration - 2.5, duration - 1.2, duration - 0.3].filter((t) => t >= 0 && t < duration).map((t) => +t.toFixed(2)))].sort((a, b) => a - b);
+  return all.length <= 40 ? all : Array.from({ length: 40 }, (_, i) => all[Math.round((i * (all.length - 1)) / 39)]);
 }
 const mergeIssues = (...lists: Issue[][]) => {
   const m = new Map<string, Set<string>>();
@@ -76,11 +82,11 @@ const mergeIssues = (...lists: Issue[][]) => {
 };
 const toBase64 = (blob: Blob) => new Promise<string>((ok, fail) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.onerror = () => fail(r.error); r.readAsDataURL(blob); });
 
-/** Stills from the local file (object URL), 360 px wide JPEG. */
-async function grabStills(url: string, times: number[]) {
+/** Stills from the local file (object URL), 360 px wide JPEG (256 px for the genre check), as in SA. */
+async function grabStills(url: string, times: number[], width = 360) {
   const v = document.createElement("video"); v.muted = true; v.preload = "auto"; v.src = url;
   await new Promise<void>((ok, fail) => { v.onloadeddata = () => ok(); v.onerror = () => fail(new Error("video")); });
-  const c = document.createElement("canvas"); const w = 360; c.width = w; c.height = Math.round((w * v.videoHeight) / v.videoWidth);
+  const c = document.createElement("canvas"); const w = width; c.width = w; c.height = Math.round((w * v.videoHeight) / v.videoWidth);
   const ctx = c.getContext("2d")!; const out: { t: number; jpeg: string }[] = [];
   for (const t of times) {
     await new Promise<void>((ok) => { v.onseeked = () => ok(); v.currentTime = t; });
@@ -95,9 +101,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type ClaudeMontageApi = ReturnType<typeof useClaudeMontage>;
 
-export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun, autoFrames, initialRequest, onAutoDone, waitWords }: {
+export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun, autoFrames, initialRequest, onAutoDone, waitWords, onNeedWords }: {
   /** the editor is still reading the speech in the browser: the automatic run waits for the words */
   waitWords?: boolean;
+  /** SA onNeedWords: the plan needs the speech and there is none yet — the editor recognises it in the browser (true = words are coming, the run starts by itself) */
+  onNeedWords?: () => Promise<boolean>;
   /** the person already allowed the stills for these videos (the consent of «Ролик из материалов»): this run sends them */
   autoFrames?: boolean;
   /** an automatic run finished and its result is in the project: the editor saves a version */
@@ -146,6 +154,52 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const loadedPlan = useRef<Plan | null>(null);
   const cw: ClaudeWord[] = useMemo(() => words.filter((w) => !/^\[.*\]$/.test(w.text.trim())).map((w) => ({ w: w.text, s: +w.start.toFixed(2), e: +w.end.toFixed(2) })), [words]);
   const plan = storedPlan ?? null;
+  const lang = currentLocale() === "lv" ? "lv" : "ru";
+
+  // SA MG2: the genre is detected and confirmed with one tap BEFORE the plan call. Rules in code first (free, instant);
+  // the server asks a cheap model only when they are unsure. Not for the automatic run (SA autoDetectGenre: !auto): the model picks it there.
+  const [genre, setGenre] = useState<MontageGenre | null>(null);
+  const [detection, setDetection] = useState<GenreDetection | null>(null);
+  const [genreStatus, setGenreStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const genreRun = useRef(0);
+  const pendingRun = useRef(false);
+  const detectGenre = useCallback(async () => {
+    if (!url || !video) return;
+    const run = ++genreRun.current;
+    setGenreStatus("loading"); setDetection(null); setGenre(null);
+    let rules: GenreDetection | null = null;
+    try {
+      const scene = await measureSceneRate(url, video.duration);
+      const signals = computeSignals({ words: cw, durationSec: video.duration, width: video.width, height: video.height, request, sceneRate: scene?.sceneRate ?? null });
+      rules = detectByRules(signals);
+      if (rulesAreSure(rules)) {
+        if (run === genreRun.current) { setDetection(rules); setGenre(rules.top[0].genre); setGenreStatus("ready"); }
+        return;
+      }
+      const times = Array.from({ length: 6 }, (_, i) => +(((i + 0.5) * video.duration) / 6).toFixed(2));
+      const frames = framesAllowed ? await grabStills(url, times, 256).catch(() => []) : [];
+      const result = await api<GenreDetection>(`/api/video/projects/${projectId}/genre`, { method: "POST", body: { language: lang, signals, words: cw.slice(0, 400), ...(request.trim() ? { request: request.trim().slice(0, 1000) } : {}), stills: frames.map((f) => f.jpeg), framesAllowed } });
+      if (!Array.isArray(result?.top) || !result.top.length || !result.top.every((c) => (MONTAGE_GENRES as readonly string[]).includes(c.genre) && typeof c.confidence === "number")) throw new Error("GENRE");
+      if (run !== genreRun.current) return;
+      setDetection(result); setGenre(result.decided ? result.top[0].genre : null); setGenreStatus("ready");
+    } catch {
+      // SA §4.3 fallback: only the rules; the person sees three chips and chooses
+      if (run === genreRun.current) { setDetection(rules ? { ...rules, decided: false } : null); setGenre(null); setGenreStatus("error"); }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one detection per video (SA); the request is read as it is at that moment
+  }, [url, video, cw, projectId, framesAllowed, lang]);
+  // a different video means a different genre; speech that appears or disappears re-arms the detection (SA)
+  useEffect(() => { genreRun.current++; setGenreStatus("idle"); setDetection(null); setGenre(null); }, [url]);
+  const hasWords = cw.length > 0;
+  const hadWords = useRef(hasWords);
+  useEffect(() => {
+    if (hadWords.current === hasWords) return;
+    hadWords.current = hasWords;
+    if (genreStatus !== "idle") { genreRun.current++; setGenreStatus("idle"); setDetection(null); setGenre(null); }
+  }, [hasWords, genreStatus]);
+  useEffect(() => { if (!autoRun && canWrite && url && video && genreStatus === "idle") void detectGenre(); }, [autoRun, canWrite, url, video, genreStatus, detectGenre]);
+  /** SA: the start button waits while the genre is looked for, and when the rules were unsure until the person has picked one */
+  const genreBlocks = !autoRun && (genreStatus === "loading" || ((genreStatus === "ready" || genreStatus === "error") && !genre && Boolean(detection)));
 
   useEffect(() => { if (autoRun && autoFrames) { setFramesAllowed(true); return; } try { setFramesAllowed(localStorage.getItem(FRAMES_KEY) === "1"); } catch { /* storage off */ } }, [autoRun, autoFrames]);
   // the brand kit for the sandbox (item.brand in every animation): colours by role, fonts, logo
@@ -266,20 +320,26 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
 
   const run = useCallback(async (auto = false) => {
     if (!canWrite || !url || !video) return;
-    if (!cw.length) { setError("Сначала нужна расшифровка речи (вкладка «Текст и вырезы»)."); return; }
+    if (!cw.length) {
+      // SA: Автомонтаж needs the speech — recognition runs first (in the browser) and the plan call follows by itself
+      if (!auto && onNeedWords) { setError(""); pendingRun.current = true; const ok = await onNeedWords(); if (!ok) pendingRun.current = false; return; }
+      setError("Сначала нужна расшифровка речи (вкладка «Текст и вырезы»)."); return;
+    }
     setError(""); setRuntimeErrors({}); setNote("");
     try {
       setPhase("stills");
-      const stills = framesAllowed ? await grabStills(url, stillTimes(video.duration)) : [];
+      const stills = framesAllowed ? await grabStills(url, stillTimes(video.duration, stillCountForGenre(genre, video.duration))) : [];
       setPhase("running");
-      const r0 = await call({ mode: "plan", request, stills });
+      const r0 = await call({ mode: "plan", request, stills, ...(genre ? { genre } : {}) });
       // a fresh cut from materials is already cut once on the server: a second cut here made the picture ragged (06.12)
       const r = auto ? { ...r0, plan: { ...r0.plan, cuts: [] } } : r0;
       if (r.framesRefused) say(`Часть кадров (${r.framesRefused}) не отправлена ИИ: на них люди без разрешения или материал на удержании.`, "info");
       await settle(r);
       if (auto && onAutoDone) onAutoDone(); else say("Автомонтаж готов. Проверьте и сохраните версию.", "ok");
     } catch (e) { fail(e); } finally { setPhase(""); }
-  }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say, onAutoDone]);
+  }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say, onAutoDone, onNeedWords, genre]);
+  // the words the editor recognised for a pressed «Смонтировать» have arrived: the plan call follows (SA)
+  useEffect(() => { if (pendingRun.current && cw.length && !phase && !genreBlocks) { pendingRun.current = false; void run(false); } }, [cw.length, phase, genreBlocks, run]);
   // `?auto=claude` (a fresh cut from materials): starts once everything it needs is here — the sandbox, the brand kit (the
   // plaques are drawn in it), the video and the words. The address loses `auto` at once: a reload never pays for a second run.
   const [autoWaiting, setAutoWaiting] = useState(Boolean(autoRun));
@@ -361,6 +421,34 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const busy = Boolean(phase);
   const busyText = !phase && autoWaiting ? t("montage.auto.waiting") : phase === "stills" ? "Готовлю кадры…" : phase === "running" ? "ИИ монтирует… обычно 2–5 минут" : phase === "checking" ? "Проверяю кадры…" : phase === "fixing" ? "ИИ правит найденное…" : "";
 
+  // SA GenrePick (components/montage/genre-pick.tsx) with the panel's chips: confident — chosen in advance with spares; unsure — three equal chips; «Другой» lists all
+  const genreSelectable = selectableGenres(detection?.speechless ?? false);
+  const genreSuggested = (detection?.top ?? []).map((c) => c.genre).filter((g) => genreSelectable.includes(g));
+  const genreLead = detection?.top[0];
+  const genreDecided = genreStatus === "ready" && Boolean(detection?.decided && genreLead);
+  const genreWhyText = genreDecided && genreLead ? (genreLead.why ?? genreWhy(lang, genreLead.whyCode)) : null;
+  const genrePick = autoRun || genreStatus === "idle" ? null : genreStatus === "loading" ? (
+    <p role="status" className="text-sm text-muted" data-testid="genre-pick" data-status="loading">{genreText(lang, "looking")}</p>
+  ) : (
+    <div className="space-y-1.5" data-testid="genre-pick" data-status={genreStatus} data-decided={genreDecided ? "yes" : "no"}>
+      <p className="text-sm font-semibold">{genreStatus === "error" ? `${genreText(lang, "error")}:` : genreDecided && genreLead ? <>{genreText(lang, "likely")}: <b>{genreName(lang, genreLead.genre)}</b></> : `${genreText(lang, detection?.speechless ? "askNoSpeech" : "ask")}:`}</p>
+      {genreWhyText && <p className="text-xs text-muted">{genreText(lang, "why")}: {genreWhyText}</p>}
+      <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={genreText(lang, "groupLabel")}>
+        {genreSuggested.map((g) => (
+          <button key={g} type="button" role="radio" aria-checked={genre === g} disabled={!canWrite || busy} onClick={() => setGenre(g)} data-genre={g}
+            className={`chip min-h-[36px] border px-3 text-sm ${genre === g ? "border-primary bg-primary/10 text-ink" : "border-line bg-white hover:bg-stone-2"}`}>{genreName(lang, g)}</button>
+        ))}
+        <select className="input !w-auto min-h-[36px] text-sm" aria-label={genreText(lang, "otherLabel")} value={genre && !genreSuggested.includes(genre) ? genre : ""} disabled={!canWrite || busy}
+          onChange={(e) => { if (e.target.value) setGenre(e.target.value as MontageGenre); }} data-testid="genre-pick-other">
+          <option value="">{genreText(lang, "other")}</option>
+          {genreSelectable.map((g) => <option key={g} value={g}>{genreName(lang, g)}</option>)}
+        </select>
+      </div>
+      {genre && <p className="text-xs" data-testid="genre-pick-preview"><b>{genreText(lang, "willGet")}:</b> {genrePreview(lang, genre)}</p>}
+      {genre && genreLimits(lang, genre) && <p className="text-xs text-muted"><b>{genreText(lang, "wontHave")}:</b> {genreLimits(lang, genre)}</p>}
+    </div>
+  );
+
   const overlay = (
     <iframe ref={frameRef} src="/montage-sandbox/index.html" sandbox="allow-scripts" title="Анимации монтажа" aria-hidden="true" tabIndex={-1} data-testid="claude-sandbox"
       style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0, pointerEvents: "none", background: "transparent", colorScheme: "normal", display: plan && show ? "block" : "none" }} />
@@ -385,8 +473,9 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
         <input type="checkbox" className="mt-1" checked={framesAllowed} onChange={(e) => allowFrames(e.target.checked)} disabled={!canWrite || busy} data-testid="claude-frames-ok" />
         <span>Можно показать ИИ кадры из видео: в кадре только наши люди, без клиентов и здоровья.</span>
       </label>
+      {genrePick}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="btn-primary min-h-[44px]" onClick={() => void run(false)} disabled={!canWrite || busy || !url || !video} data-testid="claude-run">{plan ? "Смонтировать заново" : "Смонтировать"}</button>
+        <button type="button" className="btn-primary min-h-[44px]" onClick={() => void run(false)} disabled={!canWrite || busy || !url || !video || genreBlocks} data-testid="claude-run">{plan ? "Смонтировать заново" : "Смонтировать"}</button>
         {plan && <button type="button" className="btn-ghost min-h-[44px]" onClick={reset} disabled={busy}>Убрать монтаж ИИ</button>}
         {!url && <span className="text-sm text-muted">Сначала подключите видеофайл.</span>}
       </div>

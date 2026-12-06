@@ -60,9 +60,9 @@ export type ClipText = { start: number; end: number; text: string };
 
 // ------------------------------------------------------------------ pure helpers (tests)
 
-/** Polar speech goes to the AI only with the client's consent (the tick) or the owner's flag; other businesses always. */
+/** Polar speech goes to the AI only when the owner's flag allows it AND the client agreed (the tick); other businesses always. */
 export function speechBlockedFor(business: Business, consent: boolean, blockedByFlag: boolean): boolean {
-  return business === "polar" && !consent && blockedByFlag;
+  return business === "polar" && (!consent || blockedByFlag);
 }
 
 /** Voiced spans → transcription pieces of ≤ `max` s: neighbouring spans are joined while the piece fits, a long span is cut. */

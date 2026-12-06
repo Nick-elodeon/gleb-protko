@@ -57,8 +57,9 @@ describe("translation answer check", () => {
   });
   it("Polar speech goes to the AI only with the consent or the owner's flag", () => {
     expect(speechBlockedFor("polar", false, true)).toBe(true);
-    expect(speechBlockedFor("polar", true, true)).toBe(false);
-    expect(speechBlockedFor("polar", false, false)).toBe(false);
+    expect(speechBlockedFor("polar", true, true)).toBe(true);
+    expect(speechBlockedFor("polar", true, false)).toBe(false);
+    expect(speechBlockedFor("polar", false, false)).toBe(true);
     expect(speechBlockedFor("homestory", false, true)).toBe(false);
   });
 });

@@ -107,7 +107,8 @@ export async function executePlanRun(id: string, actor: Actor): Promise<PlanRun>
         if (g) {
           let drafts = g.drafts, note = g.note;
           if (p.ie) {
-            const e = await enrichPlanIdeas(id, business, g.drafts, { networks: p.ie.networks, actor, leaders }).catch((err) => { console.error("[plan] idea engine", err); return null; });
+            const pillarOf = (key: string) => w.rubrics.find((r) => r.key === key)?.pillar as IdeaDraft["pillar"] | undefined;
+            const e = await enrichPlanIdeas(id, business, g.drafts, { networks: p.ie.networks, actor, leaders, pillarOf }).catch((err) => { console.error("[plan] idea engine", err); return null; });
             if (e) { drafts = e.drafts; note = [note, e.note].filter(Boolean).join(" ") || undefined; }
           }
           await finishPlanBusiness(id, business, drafts, "ai", { rubrics: w.rubrics, aiRunId: g.aiRunId, note });

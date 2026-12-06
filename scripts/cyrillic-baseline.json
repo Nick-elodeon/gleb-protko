@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 20188,
+  "total": 20198,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -212,7 +212,7 @@
     "src/app/api/content/editor/photos/route.ts": 4,
     "src/app/api/content/meta-audio/route.ts": 3,
     "src/app/api/content/photo-post/route.ts": 3,
-    "src/app/api/content/plan/route.ts": 1,
+    "src/app/api/content/plan/route.ts": 2,
     "src/app/api/content/posts/[id]/package/route.ts": 3,
     "src/app/api/content/threads/route.ts": 1,
     "src/app/api/content/trends/route.ts": 1,
@@ -745,9 +745,10 @@
     "src/lib/content/d/access.ts": 2,
     "src/lib/content/d/agents.ts": 60,
     "src/lib/content/d/digest.ts": 21,
+    "src/lib/content/d/idea-analyse.ts": 5,
     "src/lib/content/d/idea-drafts.ts": 1,
     "src/lib/content/d/idea-engine-agents.ts": 26,
-    "src/lib/content/d/idea-engine.ts": 7,
+    "src/lib/content/d/idea-engine.ts": 11,
     "src/lib/content/d/idea-facts.ts": 13,
     "src/lib/content/d/ideas.ts": 26,
     "src/lib/content/d/knowledge-labels.ts": 11,

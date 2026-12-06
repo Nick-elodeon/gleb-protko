@@ -147,5 +147,7 @@ export async function setDesign(postId: string, input: z.infer<typeof DesignChoi
     const value: BrandDesign = design.mode === "unique" ? { mode: "unique", reroll: design.reroll } : design;
     await pinBrandDesign(post.business, value, actor);
   }
-  return buildVersion({ postId, composition, caption: post.caption, source: "edit", instruction: `Дизайн: ${designLabel(design)}`, actorId: actor.id ?? null, design });
+  // A new design applies to EVERY slide (owner, 06.12): slides arranged by hand or with a swapped photo keep their pictures, not their old layout.
+  const prevLayers = prev ? prev.map((l) => ({ ...l, custom: false })) : prev;
+  return buildVersion({ postId, composition, caption: post.caption, source: "edit", instruction: `Дизайн: ${designLabel(design)}`, actorId: actor.id ?? null, design, prevLayers });
 }

@@ -155,16 +155,18 @@ export async function buildVersion(i: BuildInput): Promise<{ version: number; qu
   const prevPost = await db().select({ out: schema.posts.outputAssetIds, story: schema.posts.storyAssetIds }).from(schema.posts).where(eq(schema.posts.id, i.postId));
   const prevOut = prevPost[0]?.out ?? [];
   const prevStory = prevPost[0]?.story ?? [];
-  for (let idx = 0; idx < layers.length; idx++) {
+  // slides are drawn 3 at a time (a design switch redraws all of them: one by one it took a minute and looked frozen)
+  const outArr: string[] = new Array(layers.length), storyArr: string[] = new Array(layers.length);
+  const drawOne = async (idx: number) => {
     let l = layers[idx]!;
     const o = prev?.[idx];
     // A slide the pixel gate changed last time is unchanged when it would be built the same way again (`gatedFrom`): it keeps its look.
     const same = o && (canon(o.layout) === canon(l.layout) || (o.gatedFrom && o.gatedFrom === layoutKey(l.layout)));
     if (o && same && o.gatedFrom && canon(o.layout) !== canon(l.layout)) l = layers[idx] = { ...l, layout: o.layout, gatedFrom: o.gatedFrom, qa: o.qa ?? l.qa };
     if (o && prevOut[idx] && same && o.backgroundAssetId === l.backgroundAssetId) {
-      outputIds.push(prevOut[idx]!);
-      storyIds.push(prevStory.length === prevOut.length && prevStory[idx] ? prevStory[idx]! : await storeStory(await renderLayer(l, { business: brief.business }), `story-${idx + 1}.jpg`, i.actorId, brief.kit.style?.story));
-      continue;
+      outArr[idx] = prevOut[idx]!;
+      storyArr[idx] = prevStory.length === prevOut.length && prevStory[idx] ? prevStory[idx]! : await storeStory(await renderLayer(l, { business: brief.business }), `story-${idx + 1}.jpg`, i.actorId, brief.kit.style?.story);
+      return;
     }
     let png = await renderLayer(l, { business: brief.business });
     if (designed(l)) {
@@ -179,9 +181,13 @@ export async function buildVersion(i: BuildInput): Promise<{ version: number; qu
         png = gate.png;
       }
     }
-    outputIds.push(await storeSlide(png, `slide-${idx + 1}.jpg`, i.actorId));
-    storyIds.push(await storeStory(png, `story-${idx + 1}.jpg`, i.actorId, brief.kit.style?.story));
-  }
+    outArr[idx] = await storeSlide(png, `slide-${idx + 1}.jpg`, i.actorId);
+    storyArr[idx] = await storeStory(png, `story-${idx + 1}.jpg`, i.actorId, brief.kit.style?.story);
+  };
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(3, layers.length) }, async () => { while (next < layers.length) await drawOne(next++); }));
+  outputIds.push(...outArr);
+  storyIds.push(...storyArr);
   const manual = i.source !== "ai";
   const quality = assessVersion({
     composition, caption: i.caption, layers, version: 0, manual, brandColors: brief.kit.palette,

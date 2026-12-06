@@ -1,13 +1,15 @@
 import { z } from "zod";
 import { route, json, parseBody } from "@/lib/http";
 import { dSession } from "../_d";
-import { ideaView, ideaViewsWithPosts, listIdeas, createIdea, updateIdea, moveIdea, dropIdea, restoreIdea, deleteIdea, ideaToDraft, ideaToLab, replaceIdea } from "@/lib/content/d/ideas";
+import { getIdea, ideaView, ideaViewsWithPosts, listIdeas, createIdea, updateIdea, moveIdea, dropIdea, restoreIdea, deleteIdea, ideaToDraft, ideaToLab, replaceIdea } from "@/lib/content/d/ideas";
 import { startAndRunPlan, latestOpenRun, runView, reRequestPlan, planReadinessOf, MAX_WEEKS } from "@/lib/content/d/plan";
 import { loadRubrics } from "@/lib/content/d/plan-data";
 import { normalizeRubrics } from "@/lib/content/d/pure";
 import { setSetting } from "@/lib/settings";
 import { assertContent, assertScope } from "@/lib/content/d/access";
 import type { Business } from "@/lib/db/schema";
+import { ANALYSE_MAX, requestIdeaAnalysis } from "@/lib/content/d/idea-analyse";
+import { UserError } from "@/lib/crm/errors";
 
 const Biz = z.enum(["polar", "homestory"]);
 const Ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -18,6 +20,9 @@ export const GET = route(async (req: Request) => {
   const s = await dSession("content.plan");
   const q = new URL(req.url).searchParams;
   const run = q.get("run");
+  // one idea (the «Разобрать идею» button outside the plan polls it)
+  const one = q.get("id");
+  if (one) return json({ idea: ideaView(await getIdea(s, one)) });
   const rv = (v: Awaited<ReturnType<typeof runView>> | null) => (v ? { ...v, ideas: v.ideas.map(ideaView) } : null);
   if (run === "open") return json({ run: rv(await latestOpenRun(s)) });
   if (run) return json({ run: rv(await runView(s, run)) });
@@ -43,6 +48,8 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("build"), businesses: z.array(Biz).min(1), weeks: z.number().int().min(1).max(MAX_WEEKS).optional(), from: Ymd.optional(), trial: z.boolean().optional(), goal: z.string().max(400).optional(),
     /** Unified plan (idea engine): analysis, scores, Facebook / Threads drafts. Default on; `false` = the plan as before. */
     ie: z.boolean().optional(), networks: z.array(z.enum(["instagram", "facebook", "threads"])).max(3).optional() }),
+  /** A6: analysis + three scores + Facebook / Threads drafts for ideas already in the plan (one idea or the visible week), in the worker. */
+  z.object({ action: z.literal("analyse"), id: z.string().uuid().optional(), ids: z.array(z.string().uuid()).max(ANALYSE_MAX).optional() }),
   z.object({ action: z.literal("rerequest"), runId: z.string().uuid() }),
   z.object({ action: z.literal("readiness"), business: Biz }),
   z.object({ action: z.literal("rubrics"), business: Biz }),
@@ -62,8 +69,19 @@ export const POST = route(async (req: Request) => {
     // `postId` at the top level: the plan screen opens the post (written at once when the AI is ready).
     case "draft": { const r = await ideaToDraft(s, b.id); return json({ ...r, postId: r.post.id }); }
     case "lab": return json(await ideaToLab(s, b.id));
-    case "replace": { const r = await replaceIdea(s, b.id, b.request ?? ""); return json({ ...r, idea: ideaView(r.idea) }); }
+    case "replace": {
+      const r = await replaceIdea(s, b.id, b.request ?? "");
+      // A6: the new idea gets its analysis and scores at once (the old ones described the previous idea)
+      const a = await requestIdeaAnalysis(s, [r.idea.id]).catch(() => null);
+      const idea = a?.queued.length ? await getIdea(s, r.idea.id) : r.idea;
+      return json({ ...r, idea: ideaView(idea) });
+    }
     case "build": { const run = await startAndRunPlan(s, { ...b, ie: b.ie ?? true }); const v = await runView(s, run.id); return json({ run: { ...v, ideas: v.ideas.map(ideaView) } }); }
+    case "analyse": {
+      const ids = [...(b.id ? [b.id] : []), ...(b.ids ?? [])];
+      if (!ids.length) throw new UserError("Нет идей для разбора.");
+      return json(await requestIdeaAnalysis(s, ids));
+    }
     case "rerequest": await reRequestPlan(s, b.runId); return json({ ok: true });
     case "readiness": assertScope(s, b.business); return json({ readiness: await planReadinessOf(b.business) });
     case "rubrics": assertScope(s, b.business); return json({ rubrics: await loadRubrics(b.business) });

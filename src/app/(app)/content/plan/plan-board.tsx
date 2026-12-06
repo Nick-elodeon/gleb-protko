@@ -124,6 +124,26 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
     } catch { /* the banner just stays as it was */ }
   }, [reload]);
   useEffect(() => { void poll(); return () => { if (timer.current) clearTimeout(timer.current); }; }, [poll]);
+
+  // A6: «Разобрать идею» / «Оценить неделю» run in the worker; while any idea is being analysed the board refreshes itself.
+  const [batch, setBatch] = useState<{ ids: string[] } | null>(null);
+  const anyQueued = ideas.some((i) => i.ieQueued);
+  useEffect(() => {
+    if (!anyQueued) return;
+    const h = setTimeout(() => { void reload().catch(() => {}); }, 4000);
+    return () => clearTimeout(h);
+  }, [anyQueued, ideas, reload]);
+  // the open idea follows the reloaded list (its scores appear in the open window)
+  useEffect(() => { setEdit((e) => (e ? ideas.find((x) => x.id === e.id) ?? e : e)); }, [ideas]);
+  async function analyse(ids: string[], week = false) {
+    setBusy(week ? "analyseWeek" : "analyse");
+    try {
+      const r = await api<{ queued: string[]; skipped: number }>("/api/content/plan", { method: "POST", body: { action: "analyse", ids } });
+      if (!r.queued.length) toast.show({ text: t("content.ieAnalyse.skipped"), tone: "neutral" });
+      else if (week) { setBatch({ ids: r.queued }); toast.ok(t("content.ieAnalyse.weekStarted", { n: r.queued.length })); }
+      await reload();
+    } catch (e) { toast.error(e); } finally { setBusy(null); }
+  }
   useEffect(() => {
     if (!canWrite) return; // review-5b: readiness is a write-side check (403 for a viewer)
     for (const b of businesses) api<{ readiness: Readiness }>("/api/content/plan", { method: "POST", body: { action: "readiness", business: b } }).then((r) => setReadiness((x) => ({ ...x, [b]: r.readiness }))).catch(() => {});
@@ -220,6 +240,31 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
       {canWrite && <PlanAutopilot ideas={visible.filter((x) => !x.date || (x.date >= monday && x.date <= addDaysYmd(monday, 6)) || x.planRunId === run?.run.id)} busy={busy === "draft"}
         onMake={async (idea) => { const r = await act<{ postId?: string }>("draft", { action: "draft", id: idea.id }, t("content.planBoard.chernovikSozdan")); if (r?.postId) router.push(`/content/posts/${r.postId}`); }} />}
 
+      {canWrite && (() => {
+        const week = visible.filter((x) => !x.threads && x.business && x.date && x.date >= monday && x.date <= addDaysYmd(monday, 6));
+        const todo = week.filter((x) => (!x.ie || x.ieStale) && !x.ieQueued);
+        const queued = week.filter((x) => x.ieQueued);
+        const mine = batch ? batch.ids.filter((id) => ideas.some((x) => x.id === id)) : [];
+        const left = mine.filter((id) => ideas.find((x) => x.id === id)?.ieQueued).length;
+        const total = mine.length || queued.length;
+        const doneN = mine.length ? mine.length - left : 0;
+        if (!todo.length && !queued.length) return null;
+        return (
+          <div className="card sticky top-2 z-10 flex flex-wrap items-center gap-3 p-3 text-sm" data-testid="plan-analyse-week">
+            {queued.length ? (
+              <div className="min-w-0 flex-1 space-y-1" role="status">
+                <p className="flex items-center gap-2"><span className="h-2 w-2 animate-pulse rounded-full bg-ink-2" />{mine.length ? t("content.ieAnalyse.progress", { done: doneN, total }) : t("content.ieAnalyse.progressN", { n: queued.length })}</p>
+                {mine.length > 0 && <div className="h-1.5 overflow-hidden rounded-full bg-stone-2"><div className="h-full bg-ink transition-all" style={{ width: `${Math.round((doneN / Math.max(1, total)) * 100)}%` }} /></div>}
+                <p className="text-micro text-muted">{t("content.ieAnalyse.progressHint")}</p>
+              </div>
+            ) : (
+              <p className="min-w-0 flex-1">{t("content.ieAnalyse.weekTodo", { n: todo.length })}<span className="block text-micro text-muted">{t("content.ieAnalyse.weekHint")}</span></p>
+            )}
+            {todo.length > 0 && <button type="button" className="btn-primary px-3" disabled={!!busy} onClick={() => analyse(todo.map((x) => x.id), true)}>{busy === "analyseWeek" ? "…" : t("content.ieAnalyse.week", { n: todo.length })}</button>}
+          </div>
+        );
+      })()}
+
       {view === "month" ? <MonthGrid ideas={visible} monday={monday} today={today} onOpen={setEdit} dnd={dnd} bindIdea={bindIdea} /> : view === "networks" ? <NetworkColumns ideas={visible.filter((x) => x.date && x.date >= monday && x.date <= addDaysYmd(monday, 6))} today={today} onOpen={setEdit} /> : (
       <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7">
         {days.map((d, i) => {
@@ -281,7 +326,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
 
       {buildOpen && <BuildDialog businesses={biz === "all" ? businesses : [biz]} all={businesses} aiReady={aiReady} onClose={() => setBuildOpen(false)} onStarted={(r) => { setRun(r); setBuildOpen(false); timer.current = setTimeout(poll, 1500); }} />}
       {addOpen && <AddDialog businesses={businesses} defaultBiz={biz === "all" ? businesses[0] : biz} onClose={() => setAddOpen(false)} onSave={async (b) => { const r = await act("create", { action: "create", ...b }, t("content.planBoard.ideyaDobavlena")); if (r) setAddOpen(false); }} />}
-      {edit && <IdeaDialog it={edit} businesses={businesses} canWrite={canWrite} busy={busy} onClose={() => setEdit(null)}
+      {edit && <IdeaDialog it={edit} businesses={businesses} canWrite={canWrite} busy={busy} onClose={() => setEdit(null)} onAnalyse={() => analyse([edit.id])}
         onAct={async (body, ok) => { const r = await act<{ postId?: string; labItemId?: string; idea?: IdeaView; note?: string }>(String(body.action), { ...body, id: edit.id }, ok); if (r) setEdit(null); if (r?.postId && body.action === "draft") router.push(`/content/posts/${r.postId}`); return r; }} />}
       <DragGhost drag={dnd.drag} allowed={dnd.allowed} where={dnd.drag?.target ? (dnd.allowed ? (dnd.drag.target.day ? labelYmd(dnd.drag.target.day) : t("content.planBoard.ideiBezDaty")) : t("content.planCal.notHere")) : undefined} />
       <ConfirmDialog open={!!confirmDel} onClose={() => setConfirmDel(null)} danger title={t("content.planBoard.udalitIdeyuNasovsem")} description={confirmDel?.title} confirmLabel={t("content.common.udalit")} busy={busy === "delete"}
@@ -299,6 +344,7 @@ function IdeaCard({ it, today, onOpen, bind, dragging, wide }: { it: IdeaView; t
       <span className="flex flex-wrap items-center gap-x-1.5 text-muted"><span className="num font-bold">{it.time ?? ""}</span><span>{it.threads ? `Threads · ${enumLabel("kind", it.threads.kind)}` : FORMAT_LABEL[it.format]}</span>{it.business && <span className="ml-auto">{BIZ_NAME[it.business]}</span>}</span>
       <span className="mt-0.5 block font-semibold leading-snug text-ink">{it.title}</span>
       {it.ie && !it.threads && <IdeaScoreMini ie={it.ie} />}
+      {it.ieQueued && <span className="mt-1 flex items-center gap-1 text-micro text-muted"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ink-2" />{t("content.ieAnalyse.cardWorking")}</span>}
       {it.ie?.lineage && !it.threads && <span className="mt-1 block text-micro text-warn-text">{it.ie.lineage === "leader-rework" ? IE_TEXT.lineageRework : IE_TEXT.lineageSimilar}</span>}
       {it.ie?.planLeader && !it.threads && <span className="mt-1 block text-micro font-semibold text-ink">{IE_TEXT.planLeader}</span>}
       <span className="mt-1 flex flex-wrap items-center gap-1">{missed ? <StatusPill tone="waiting">{t("content.planBoard.neVyshel")}</StatusPill> : <StatusPill tone={TONE[it.status] ?? "neutral"}>{IDEA_STATUS_LABEL[it.status]}</StatusPill>}{it.postId && <span className="text-ink-2">{postLabel(it.postStatus, t)}</span>}</span>
@@ -372,7 +418,7 @@ function AddDialog({ businesses, defaultBiz, onClose, onSave }: { businesses: Bi
   );
 }
 
-function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct }: { it: IdeaView; businesses: Biz[]; canWrite: boolean; busy: string | null; onClose: () => void; onAct: (body: Record<string, unknown>, ok?: string) => Promise<unknown> }) {
+function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct, onAnalyse }: { it: IdeaView; businesses: Biz[]; canWrite: boolean; busy: string | null; onClose: () => void; onAct: (body: Record<string, unknown>, ok?: string) => Promise<unknown>; onAnalyse: () => void }) {
   const [title, setTitle] = useState(it.title), [hook, setHook] = useState(it.hook), [date, setDate] = useState(it.date ?? ""), [request, setRequest] = useState("");
   const [biz, setBiz] = useState<Biz | "">(it.business ?? "");
   // A Threads post is edited in the Threads week: here it is read-only.
@@ -394,7 +440,7 @@ function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct }: { it: Id
           </select></label>}
         <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.den")}</span><input type="date" className="input" value={date} disabled={!canWrite || used} onChange={(e) => setDate(e.target.value)} /></label>
         {it.reason && <p className="text-xs text-muted">{t("content.planBoard.pochemu", { reason: it.reason })}</p>}
-        {it.ie && !it.threads && <IdeaInsight ie={it.ie} />}
+        {!it.threads && <IdeaAnalysisBlock it={it} canWrite={canWrite && !!it.business && it.status !== "dropped"} dirty={dirty} busy={busy} onAnalyse={onAnalyse} />}
         {it.threads && <ThreadsBlock th={it.threads} />}
         {canWrite && !it.threads && it.business && (
           <div className="space-y-2 border-t border-line pt-3">
@@ -420,6 +466,38 @@ function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct }: { it: Id
         )}
       </div>
     </Dialog>
+  );
+}
+
+/** A6: the analysis of the idea in its window — the scores with «?», or the button that makes them (and the state while it runs). */
+function IdeaAnalysisBlock({ it, canWrite, dirty, busy, onAnalyse }: { it: IdeaView; canWrite: boolean; dirty: boolean; busy: string | null; onAnalyse: () => void }) {
+  const button = (again: boolean) => (
+    <button type="button" className={again ? "btn-quiet" : "btn-primary px-3"} disabled={!!busy || dirty} title={dirty ? t("content.ieAnalyse.saveFirst") : undefined} onClick={onAnalyse}>
+      {busy === "analyse" ? "…" : again ? t("content.ieAnalyse.again") : t("content.ieAnalyse.button")}
+    </button>
+  );
+  return (
+    <section className="space-y-2" aria-label={t("content.ieAnalyse.section")} data-testid="idea-analysis">
+      {it.ieQueued && <p role="status" className="flex items-center gap-2 rounded-lg border border-line bg-stone/40 px-3 py-2 text-small"><span className="h-2 w-2 animate-pulse rounded-full bg-ink-2" />{t("content.ieAnalyse.wait")}</p>}
+      {!it.ieQueued && it.ieError && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-small">{it.ieError}</p>}
+      {it.ie ? (
+        <>
+          <IdeaInsight ie={it.ie} />
+          {canWrite && !it.ieQueued && (
+            <div className="flex flex-wrap items-center gap-2">
+              {it.ieStale && <span className="text-micro text-warn-text">{t("content.ieAnalyse.stale")}</span>}
+              {button(true)}
+            </div>
+          )}
+        </>
+      ) : !it.ieQueued && (
+        <div className="space-y-2 rounded-lg border border-dashed border-line p-3">
+          <p className="font-semibold">{t("content.ieAnalyse.none")}</p>
+          <p className="text-micro text-muted">{t("content.ieAnalyse.what")}</p>
+          {canWrite && button(false)}
+        </div>
+      )}
+    </section>
   );
 }
 

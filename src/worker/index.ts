@@ -492,6 +492,16 @@ async function main() {
     const { IDEA_OUTCOMES_CRON } = await import("@/lib/content/d/idea-outcomes");
     await b.schedule(Q.ideaOutcomes, IDEA_OUTCOMES_CRON, null, { tz, retryLimit: 0, expireInSeconds: 20 * 60, singletonKey: "idea-outcomes" });
   }
+  // A6: «Разобрать идею» / «Оценить неделю» on the plan — one job per request, the ideas carry `details.ieQueued` until done.
+  await b.work(Q.ideaAnalyse, { localConcurrency: 1 }, async (jobs) => {
+    const { analyseStoredIdeas } = await import("@/lib/content/d/idea-analyse");
+    for (const j of jobs) {
+      const d = (j.data ?? {}) as { ids?: string[]; actorId?: string; batch?: string };
+      if (!d.ids?.length) continue;
+      const r = await analyseStoredIdeas(d.ids, d.actorId ? { kind: "user", id: d.actorId } : { kind: "system" }, d.batch);
+      console.log("[idea-analyse]", JSON.stringify(r));
+    }
+  });
   // Content autopilot (01.12): evening digest of tomorrow's posts and reminders before a slot — only to the owners' private bot chat.
   await b.work(Q.contentDigest, { localConcurrency: 1 }, async () => {
     const { runEveningDigest } = await import("@/lib/content/d/digest");

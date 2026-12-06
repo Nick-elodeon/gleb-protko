@@ -19,6 +19,7 @@ import {
 } from "../ie/taxonomy";
 import { THREADS_TARGET_CHARS } from "../threads-rules";
 import { THREADS_FORMAT_RULES } from "../threads-format";
+import { IDEA_MEMORY_V1 } from "./idea-memory";
 import { BRAND_EXAMPLE, Candidate, GENERATOR_FORMAT_RULES, GeneratorInput, IDEA_GENERATOR_PROMPT, generatorBundle, type GeneratorOutput } from "./agents";
 
 const BizEnum = z.enum(["polar", "homestory"]);
@@ -52,8 +53,9 @@ export const contentIdeaGeneratorIe = defineAgent<GeneratorIeInput, GeneratorIeO
   key: "content_idea_generator_ie", version: IE_TEXT_VERSION, title: "Придумать идеи недели (единый план)", feature: "plan", model: "main",
   purpose: "То же, что «Придумать идеи недели», плюс развитие лидеров: улучшенная и похожие версии постов, которые сработали лучше обычного.",
   input: GeneratorIeInput, output: GeneratorIeOutput, approval: null, manualStep: false,
-  budgetHint: { maxInputTokens: 15_000, maxOutputTokens: 20_000, timeoutMs: 240_000 },
-  instructions: `${IDEA_GENERATOR_PROMPT}\n\n${IE_GENERATOR_ADDENDUM}\n\n${GENERATOR_FORMAT_RULES}`,
+  budgetHint: { maxInputTokens: 21_000, maxOutputTokens: 20_000, timeoutMs: 240_000 },
+  // A5: the shared craft block first (the same text for both brands and every call: no brand data in it)
+  instructions: `${IDEA_MEMORY_V1}\n\n${IDEA_GENERATOR_PROMPT}\n\n${IE_GENERATOR_ADDENDUM}\n\n${GENERATOR_FORMAT_RULES}`,
   async context(_e, input): Promise<ContextPack> {
     const b = await generatorBundle(input);
     return {
@@ -82,6 +84,8 @@ const s = (max: number) => z.string().max(max);
 export const AnalystIdeaIn = z.object({
   n: z.number().int().min(1), title: s(200), hook: s(300), format: z.enum(["story", "post", "carousel", "reel"]), rubric: s(60), language: z.enum(["ru", "lv"]),
   caption: s(900), cta: s(200), date: s(10),
+  /** false = a runner-up of the slot: the analysis card only, facebook and threads must be null (A4). */
+  texts: z.boolean().optional(),
 });
 export const AnalystInput = z.object({
   planRunId: z.string().uuid(), business: BizEnum, chunk: z.number().int().min(0).max(20),
@@ -131,6 +135,7 @@ export const IE_ANALYST_PROMPT = `Ты — аналитик поведения �
    risks — только реальные риски; trendRefs — коды карточек трендов (T1…) из входящих текстов, если идея ПРАВДА с ними связана (тот же бренд, тема или сезон), иначе [].
    topicClass — класс темы из списка. mix: "pattern" — проверенный приём, "base" — обычная тема, "experiment" — новый тип первой фразы или угол.
 2. facebook — если сеть разрешена (facts.networks) и идея там уместна: свой текст для Facebook (не копия подписи Instagram, без стены хэштегов, вопрос в конце). Иначе null.
+   Если у идеи texts=false (запасная идея слота) — facebook и threads всегда null: нужен только разбор.
 3. threads — если сеть разрешена и идея родная для разговора: один готовый пост Threads вида kind. Иначе null.
    Вёрстка текста Threads — по блоку THREADS FORMAT в конце.
    Правила Threads: до ${THREADS_TARGET_CHARS} знаков (жёстко ≤500 байт), без ссылок и адресов сайтов, без хэштегов в тексте, без просьб лайкнуть, репостнуть, подписаться, отметить друга или поставить «+»; заканчивается открытым вопросом или позицией, с которой можно спорить. poll — 2–4 варианта до 25 знаков; photo — photoBrief: что именно сфотографировать (реальное фото, не сгенерированное). replyIdea — что бренд ответит под своим постом. topicTag — одно-два слова без # . &.
@@ -146,8 +151,8 @@ export const contentIdeaAnalyst = defineAgent<AnalystInput, AnalystOutput>({
   key: "content_idea_analyst", version: IE_TEXT_VERSION, title: "Разобрать идеи плана", feature: "plan", model: "main",
   purpose: "Для выбранных идей плана: кому, зачем и как зацепит, повод поделиться, один призыв, риски — и готовые тексты для Facebook и Threads.",
   input: AnalystInput, output: AnalystOutput, approval: null, manualStep: false,
-  budgetHint: { maxInputTokens: 8_000, maxOutputTokens: 16_000, timeoutMs: 180_000 },
-  instructions: IE_ANALYST_PROMPT,
+  budgetHint: { maxInputTokens: 14_000, maxOutputTokens: 16_000, timeoutMs: 180_000 },
+  instructions: `${IDEA_MEMORY_V1}\n\n${IE_ANALYST_PROMPT}`,
   async context(_e, input): Promise<ContextPack> {
     const brand = await getBrand(input.business);
     return {

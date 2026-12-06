@@ -92,6 +92,21 @@ export async function planTrendCards(business: Business, now = new Date()): Prom
   return [...own, ...general].slice(0, TREND_CARDS_IN_PLAN).map((c, i) => ({ ...c, code: `T${i + 1}` }));
 }
 
+/**
+ * Trend cards for scoring. With no fresh card at all (the morning rule `content.trends_refresh` is off by default and nobody pressed
+ * «Обновить» on the Trends page) the sources are read once first — no AI, open sources only, at most 60 s — so «Трендовость» has
+ * real cards behind it. Still nothing → [] and the scores say honestly «нет карточек трендов».
+ */
+export async function trendCardsForScoring(business: Business, now = new Date()): Promise<PlanTrendCard[]> {
+  const cards = await planTrendCards(business, now).catch(() => [] as PlanTrendCard[]);
+  if (cards.length || process.env.NODE_ENV === "test") return cards;
+  try {
+    const { refreshTrends } = await import("./trends");
+    await Promise.race([refreshTrends({ now, businesses: [business] }), new Promise((_, no) => setTimeout(() => no(new Error("timeout")), 60_000).unref?.())]);
+  } catch (e) { console.warn("[idea-engine] trends refresh", business, (e as Error).message); }
+  return planTrendCards(business, now).catch(() => [] as PlanTrendCard[]);
+}
+
 // ------------------------------------------------------------------ the brand's own Instagram posts (media_insights, read-only)
 
 const ownCache = new Map<string, { at: number; stats: OwnPostStats }>();
@@ -137,116 +152,254 @@ export const leaderFacts = (leaders: readonly PlanLeader[]): LeaderFact[] => lea
   first_phrase_type: l.hookType, topic: l.topicClass, motive: l.motive, possible_reasons: l.reasons.map((r) => `${r.kind}: ${r.value}`).slice(0, 4),
 }));
 
-// ------------------------------------------------------------------ enrichment of the chosen ideas
+// ------------------------------------------------------------------ analysis core (plan ideas, alternatives, stored ideas)
 
 const ANALYST_CHUNK = 8;
 const JUDGE_CHUNK = 12;
-type Details = Record<string, unknown> & { generator?: string; caption_draft?: string; language?: string; format_plan?: Parameters<typeof instagramTextOf>[2]; lineage?: string; leader_ref?: string };
+/** Analyst / judge chunks run side by side, at most this many at a time (a plan with alternatives has ~3× the ideas). */
+const PARALLEL = 3;
+type Details = Record<string, unknown> & { generator?: string; caption_draft?: string; language?: string; format_plan?: Parameters<typeof instagramTextOf>[2]; lineage?: string; leader_ref?: string; alternatives?: unknown[] };
 
-export type EnrichResult = { drafts: IdeaDraft[]; note?: string; analysed: number; judge: "ok" | "unavailable" | "none" };
+/** One idea for the analyst. `texts: false` = analysis only (an alternative of a slot): no Facebook / Threads drafts are written. */
+export type AnalyseItem = AnalystInput["ideas"][number];
+export type ScoredItem = {
+  n: number; card: AnalysisCard; raw: RawScores; rubric: ScoreRubric | null; out: AnalystOutput["ideas"][number];
+  trends: IdeaEngineMeta["scoreBasis"]["trends"]; nOwn: number; ownLift: { format: string; lift: number } | undefined;
+};
+type AnalyseCtx = { ref: { type: string; id: string }; key: string; inputId: string; business: Business; networks: IdeaNetwork[]; actor: Actor; cards: PlanTrendCard[]; own: OwnPostStats | null };
+
+async function pooled<T>(tasks: (() => Promise<T>)[], limit = PARALLEL): Promise<T[]> {
+  const out: T[] = new Array(tasks.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, async () => { while (next < tasks.length) { const i = next++; out[i] = await tasks[i](); } }));
+  return out;
+}
 
 /**
- * `details.ie` for every AI idea of one business of a run. Rotation placeholders are left alone. Pure functions do the numbers; the
- * two agents only write words and rubric values. Never throws for a model problem.
+ * The analyst (card + drafts) and the judge (rubric 1–5) for any list of ideas of ONE business, then the raw scores by code
+ * (trend cards of this business only, its own Instagram posts). Never throws for a model problem: an idea without an answer is
+ * simply missing from `scored`.
  */
-export async function enrichPlanIdeas(runId: string, business: Business, drafts: IdeaDraft[], o: { networks: IdeaNetwork[]; actor: Actor; leaders?: PlanLeader[]; now?: Date }): Promise<EnrichResult> {
-  const now = o.now ?? new Date();
-  const targets = drafts.map((d, i) => ({ d, i })).filter(({ d }) => !d.placeholder && (d.details as Details | undefined)?.generator);
-  if (!targets.length) return { drafts, analysed: 0, judge: "none" };
-  const cards = await planTrendCards(business, now).catch(() => [] as PlanTrendCard[]);
-  const own = await ownInstagramStats(business).catch(() => null);
-  const byCode = new Map(cards.map((c) => [c.code, c]));
-  const items: AnalystInput["ideas"] = targets.map(({ d }, k) => {
-    const det = (d.details ?? {}) as Details;
-    return { n: k + 1, title: d.title.slice(0, 200), hook: d.hook.slice(0, 300), format: d.format, rubric: d.rubric.slice(0, 60), language: det.language === "lv" ? "lv" : "ru", caption: String(det.caption_draft ?? "").slice(0, 900), cta: d.cta.slice(0, 200), date: d.date };
-  });
-
+export async function analyseItems(c: AnalyseCtx, items: AnalyseItem[]): Promise<{ scored: Map<number, ScoredItem>; judge: "ok" | "unavailable"; analystNote?: string }> {
+  const byCode = new Map(c.cards.map((t) => [t.code, t]));
   const analysed = new Map<number, AnalystOutput["ideas"][number]>();
   let analystNote: string | undefined;
-  for (let c = 0; c * ANALYST_CHUNK < items.length; c++) {
-    const part = items.slice(c * ANALYST_CHUNK, (c + 1) * ANALYST_CHUNK);
-    const input: AnalystInput = { planRunId: runId, business: business as AnalystInput["business"], chunk: c, networks: o.networks, ideas: part, trends: cards.map((t) => ({ code: t.code, title: t.title, source: t.source })) };
+  const chunks = Array.from({ length: Math.ceil(items.length / ANALYST_CHUNK) }, (_, k) => items.slice(k * ANALYST_CHUNK, (k + 1) * ANALYST_CHUNK));
+  await pooled(chunks.map((part, k) => async () => {
+    const input: AnalystInput = { planRunId: c.inputId, business: c.business as AnalystInput["business"], chunk: Math.min(20, k), networks: c.networks, ideas: part, trends: c.cards.map((t) => ({ code: t.code, title: t.title, source: t.source })) };
     try {
-      const r = await runAgent<AnalystInput, AnalystOutput>("content_idea_analyst", { type: "plan_run", id: runId }, input, o.actor, { business, idempotencyKey: `ie-analyst:${runId}:${business}:${c}`, noManualStep: true });
+      const r = await runAgent<AnalystInput, AnalystOutput>("content_idea_analyst", c.ref, input, c.actor, { business: c.business, idempotencyKey: `ie-analyst:${c.key}:${k}`, noManualStep: true });
       if (r.mode === "ai" && r.output) { for (const x of r.output.ideas) if (part.some((p) => p.n === x.n)) analysed.set(x.n, x); }
       else analystNote = r.reasonText ?? "ИИ не разобрал идеи";
     } catch (e) { analystNote = (e as Error).message.slice(0, 120); }
-  }
-  if (!analysed.size) return { drafts, analysed: 0, judge: "none", note: `Анализ идей не получился: ${analystNote ?? "нет ответа"}. План без оценок.` };
-
+  }));
   const rubrics = new Map<number, ScoreRubric>();
   let judge: "ok" | "unavailable" = "ok";
   const judged = items.filter((i) => analysed.has(i.n));
-  for (let c = 0; c * JUDGE_CHUNK < judged.length; c++) {
-    const part = judged.slice(c * JUDGE_CHUNK, (c + 1) * JUDGE_CHUNK);
-    const input: JudgeInput = { planRunId: runId, business: business as JudgeInput["business"], chunk: c, items: part.map((i) => ({ n: i.n, format: i.format, title: i.title, first_phrase: i.hook, cta: i.cta, text: i.caption.slice(0, 500) })) };
+  const jchunks = Array.from({ length: Math.ceil(judged.length / JUDGE_CHUNK) }, (_, k) => judged.slice(k * JUDGE_CHUNK, (k + 1) * JUDGE_CHUNK));
+  await pooled(jchunks.map((part, k) => async () => {
+    const input: JudgeInput = { planRunId: c.inputId, business: c.business as JudgeInput["business"], chunk: Math.min(20, k), items: part.map((i) => ({ n: i.n, format: i.format, title: i.title, first_phrase: i.hook, cta: i.cta, text: i.caption.slice(0, 500) })) };
     try {
-      const r = await runAgent<JudgeInput, JudgeOutput>("content_idea_judge", { type: "plan_run", id: runId }, input, o.actor, { business, idempotencyKey: `ie-judge:${runId}:${business}:${c}`, noManualStep: true });
+      const r = await runAgent<JudgeInput, JudgeOutput>("content_idea_judge", c.ref, input, c.actor, { business: c.business, idempotencyKey: `ie-judge:${c.key}:${k}`, noManualStep: true });
       if (r.mode === "ai" && r.output) for (const x of r.output.scores) { const { n, ...rest } = x; rubrics.set(n, rest); }
       else judge = "unavailable";
     } catch { judge = "unavailable"; }
+  }));
+  const scored = new Map<number, ScoredItem>();
+  for (const item of items) {
+    const out0 = analysed.get(item.n);
+    if (!out0) continue;
+    // an alternative is analysed only: drafts it may still have written are never kept
+    const out = item.texts === false ? { ...out0, facebook: null, threads: null } : out0;
+    const card0 = normalizeAnalysis(out.analysis, { knownTrendIds: new Set(byCode.keys()) });
+    // Polar never aims at anxiety or anger (pressure, experts 06.12 П-1 §4)
+    const card = emotionAllowed(c.business, card0.emotionKind) ? card0 : { ...card0, emotionKind: null };
+    const modelIds = card.trendRefs.map((code) => byCode.get(code)!.id);
+    const matches = matchTrendCards({ brand: c.business, title: item.title, hook: item.hook, category: item.rubric, topicClass: card.topicClass, extra: [item.caption.slice(0, 300)] }, c.cards.map((t): MatchCard => ({ id: t.id, brand: t.business, title: t.title, note: t.note, strength: t.strength })));
+    const refs = mergeTrendRefs(modelIds, matches);
+    const used = refs.map((id) => c.cards.find((t) => t.id === id)!).filter(Boolean);
+    card.trendRefs = refs;
+    const rubric = rubrics.get(item.n) ?? null;
+    let raw = rawScores(card, rubric, used.map((t) => t.strength));
+    const ownData = ownDataFor(c.own, measureFormatOf("instagram", item.format));
+    if (ownData) raw = { ...raw, viral: blendOwnData(raw.viral, ownData.viral, ownData.nOwn), sell: blendOwnData(raw.sell, ownData.sell, ownData.nOwn) };
+    scored.set(item.n, {
+      n: item.n, card, raw, rubric, out, nOwn: ownData?.nOwn ?? 0, ownLift: ownData?.lift != null ? { format: ownData.format, lift: Math.round(ownData.lift * 10) / 10 } : undefined,
+      trends: used.map((t) => ({ id: t.id, title: t.title.slice(0, 120), source: t.source.slice(0, 24), via: modelIds.includes(t.id) ? "model" as const : "keywords" as const })),
+    });
+  }
+  return { scored, judge, analystNote };
+}
+
+/** `details.ie` of one analysed idea (validated; null if the shape is off). */
+function ieOf(p: ScoredItem, scores: IdeaEngineMeta["scores"], o: { family: string; format: PanelFormat; instagramText: string; networks: IdeaNetwork[]; business: Business; noTrends: boolean; planLeader?: boolean; lineage?: { lineage: NonNullable<IdeaEngineMeta["lineage"]>; leaderId: string } }): { ie: IdeaEngineMeta | null; dropped: number } {
+  const { channels, dropped } = buildChannels({ format: o.format, instagramText: o.instagramText, facebook: p.out.facebook, threads: p.out.threads, networks: o.networks, business: o.business });
+  const ie = {
+    policy: IE_POLICY_VERSION, textVersion: IE_TEXT_VERSION, family: o.family.slice(0, 64), mix: o.lineage ? "pattern" as const : p.out.mix,
+    ...(o.lineage ? o.lineage : {}), ...(o.planLeader ? { planLeader: true } : {}),
+    channels, analysis: p.card, scores,
+    scoreBasis: scoreBasisOf(p.raw, { judge: p.rubric ? "ok" : "unavailable", rubric: p.rubric, trends: p.trends, nOwn: p.nOwn, own: p.ownLift, noTrends: o.noTrends }),
+  };
+  const parsed = ideaEngineMeta.safeParse(ie);
+  return { ie: parsed.success ? parsed.data : null, dropped: dropped.length };
+}
+
+/** `details.ie` of a stored idea analysed again («Разобрать идею», «Оценить неделю»). */
+export function ieOfStored(p: ScoredItem, scores: IdeaEngineMeta["scores"], o: { family: string; format: PanelFormat; caption: string; formatPlan: Parameters<typeof instagramTextOf>[2]; networks: IdeaNetwork[]; business: Business; noTrends: boolean; planLeader?: boolean; lineage?: { lineage: NonNullable<IdeaEngineMeta["lineage"]>; leaderId: string } }): IdeaEngineMeta | null {
+  return ieOf(p, scores, { ...o, instagramText: instagramTextOf(o.format, o.caption, o.formatPlan) }).ie;
+}
+
+// ------------------------------------------------------------------ A4: the slot's idea by value among its alternatives
+
+/** One candidate of a slot: the chosen idea (index 0) and its alternatives, with the weighted plan value of each (null = not analysed). */
+export type SlotChoice = { values: (number | null)[] };
+/**
+ * Index of the candidate that wins the slot: the highest 0.4·sell + 0.35·viral + 0.25·trend. The generator's choice (index 0) stays
+ * unless an alternative is better by at least `margin` points (a tie or noise never swaps). No value for the chosen idea → no swap.
+ */
+/** At most this many ideas of one first-phrase type in a plan (Social Assist `select.ts`, MAX_PER_HOOK). */
+export const MAX_PER_HOOK = 2;
+export function pickByValue(values: readonly (number | null)[], margin = 2.5): number {
+  const base = values[0];
+  if (base == null) return 0;
+  let best = 0, bestV = -Infinity;
+  values.forEach((v, i) => { if (i > 0 && v != null && v > bestV) { best = i; bestV = v; } });
+  return best > 0 && bestV >= base + margin ? best : 0;
+}
+
+/** The slot's draft with alternative `alt` in its place; the old idea goes first among the alternatives. Date, time and format stay. */
+export function swapWithAlternative(d: IdeaDraft, altIndex: number, pillarOf: (rubric: string) => IdeaDraft["pillar"] | undefined): IdeaDraft {
+  const det = (d.details ?? {}) as Details;
+  const alts = (det.alternatives ?? []) as Record<string, unknown>[];
+  const alt = alts[altIndex];
+  if (!alt || typeof alt.title !== "string") return d;
+  const { generator, alternatives: _a, ie: _ie, ...restChosen } = det as Details & { ie?: unknown };
+  const asAlt = { title: d.title, hook: d.hook, cta: d.cta, why: d.why, rubric: d.rubric, ...restChosen };
+  const { title, hook, cta, why, ...altRest } = alt as Record<string, unknown> & { title: string; hook?: string; cta?: string; why?: string };
+  const rubric = typeof altRest.rubric === "string" ? altRest.rubric : d.rubric;
+  return {
+    ...d, title, hook: hook ?? "", cta: cta ?? "", why: why ?? "", rubric, pillar: pillarOf(rubric) ?? d.pillar,
+    details: { ...altRest, generator, alternatives: [asAlt, ...alts.filter((_, i) => i !== altIndex)] },
+  };
+}
+
+// ------------------------------------------------------------------ enrichment of the chosen ideas (plan run)
+
+export type EnrichResult = { drafts: IdeaDraft[]; note?: string; analysed: number; judge: "ok" | "unavailable" | "none"; swapped?: number };
+
+const itemOf = (n: number, d: { title: string; hook: string; format: string; rubric: string; cta: string; date: string }, det: Details, texts: boolean): AnalyseItem => ({
+  n, title: d.title.slice(0, 200), hook: d.hook.slice(0, 300), format: d.format as AnalyseItem["format"], rubric: d.rubric.slice(0, 60), language: det.language === "lv" ? "lv" : "ru",
+  caption: String(det.caption_draft ?? "").slice(0, 900), cta: d.cta.slice(0, 200), date: d.date, ...(texts ? {} : { texts: false }),
+});
+
+/**
+ * `details.ie` for every AI idea of one business of a run. Rotation placeholders are left alone. Pure functions do the numbers; the
+ * two agents only write words and rubric values. A4: the slot's alternatives are analysed too (analysis only, no drafts) and the
+ * slot takes the candidate with the highest 0.4·sell + 0.35·viral + 0.25·trend; a winner from the alternatives gets its Facebook /
+ * Threads drafts in one more short analyst call. Never throws for a model problem.
+ */
+export async function enrichPlanIdeas(runId: string, business: Business, drafts: IdeaDraft[], o: { networks: IdeaNetwork[]; actor: Actor; leaders?: PlanLeader[]; now?: Date; pillarOf?: (rubric: string) => IdeaDraft["pillar"] | undefined; alternatives?: boolean }): Promise<EnrichResult> {
+  const now = o.now ?? new Date();
+  const targets = drafts.map((d, i) => ({ d, i })).filter(({ d }) => !d.placeholder && (d.details as Details | undefined)?.generator);
+  if (!targets.length) return { drafts, analysed: 0, judge: "none" };
+  const cards = await trendCardsForScoring(business, now);
+  const own = await ownInstagramStats(business).catch(() => null);
+  const ctx: AnalyseCtx = { ref: { type: "plan_run", id: runId }, key: `${runId}:${business}`, inputId: runId, business, networks: o.networks, actor: o.actor, cards, own };
+
+  // items 1..T: the chosen ideas (with drafts); then the alternatives of each slot (analysis only)
+  const items: AnalyseItem[] = targets.map(({ d }, k) => itemOf(k + 1, d, (d.details ?? {}) as Details, true));
+  const altOf: { t: number; a: number; n: number }[] = [];
+  if (o.alternatives !== false) {
+    targets.forEach(({ d }, t) => {
+      const alts = (((d.details ?? {}) as Details).alternatives ?? []) as Record<string, unknown>[];
+      alts.forEach((alt, a) => {
+        if (!alt || typeof alt.title !== "string") return;
+        const n = items.length + 1;
+        items.push(itemOf(n, { title: alt.title, hook: String(alt.hook ?? ""), format: d.format, rubric: String(alt.rubric ?? d.rubric), cta: String(alt.cta ?? ""), date: d.date }, alt as Details, false));
+        altOf.push({ t, a, n });
+      });
+    });
+  }
+  const first = await analyseItems(ctx, items);
+  if (!first.scored.size) return { drafts, analysed: 0, judge: "none", note: `Анализ идей не получился: ${first.analystNote ?? "нет ответа"}. План без оценок.` };
+
+  // A4: compare every slot's candidates on one scale (the whole pool finalised together)
+  const pool = [...first.scored.values()];
+  const poolFinal = finalizePlanScores(pool.map((p) => p.raw));
+  const valueOfN = new Map(pool.map((p, i) => [p.n, planValue(poolFinal[i])]));
+  const pillarOf = o.pillarOf ?? (() => undefined);
+  const work = targets.map(({ d, i }, t) => ({ d, i, n: t + 1 }));
+  let swapped = 0;
+  // SA select.ts rules kept: a leader development stays in; at most MAX_PER_HOOK ideas of one first-phrase type per plan
+  const hookOf = (n: number) => first.scored.get(n)?.card.hook.type ?? null;
+  const hookCount = new Map<string, number>();
+  for (const w of work) { const h = hookOf(w.n); if (h) hookCount.set(h, (hookCount.get(h) ?? 0) + 1); }
+  for (let t = 0; t < work.length; t++) {
+    const mine = altOf.filter((x) => x.t === t);
+    if (!mine.length) continue;
+    const ld = ((work[t].d.details ?? {}) as Details).lineage;
+    if (ld === "leader-rework" || ld === "leader-similar") continue;
+    const own = hookOf(work[t].n);
+    const capped = (n: number) => { const h = hookOf(n); return !!h && h !== own && (hookCount.get(h) ?? 0) >= MAX_PER_HOOK; };
+    const values = [valueOfN.get(t + 1) ?? null, ...mine.map((x) => (capped(x.n) ? null : valueOfN.get(x.n) ?? null))];
+    const win = pickByValue(values);
+    if (win === 0) continue;
+    const alt = mine[win - 1];
+    const prev = values[0]!;
+    const nd = swapWithAlternative(work[t].d, alt.a, pillarOf);
+    nd.details = { ...nd.details, pickedBy: { formula: "0.4·sell+0.35·viral+0.25·trend", value: Math.round(values[win]!), replaced: Math.round(prev) } };
+    const h0 = own, h1 = hookOf(alt.n);
+    if (h0) hookCount.set(h0, (hookCount.get(h0) ?? 1) - 1);
+    if (h1) hookCount.set(h1, (hookCount.get(h1) ?? 0) + 1);
+    work[t] = { ...work[t], d: nd, n: alt.n };
+    swapped++;
+  }
+  // winners from the alternatives: their Facebook / Threads drafts (one short call; without it they keep the Instagram text only)
+  const needTexts = work.filter((w) => w.n > targets.length && first.scored.has(w.n));
+  if (needTexts.length && o.networks.some((x) => x !== "instagram")) {
+    const again = await analyseItems({ ...ctx, key: `${ctx.key}:winners` }, needTexts.map((w, k) => itemOf(k + 1, w.d, (w.d.details ?? {}) as Details, true)));
+    needTexts.forEach((w, k) => {
+      const p = again.scored.get(k + 1);
+      const cur = first.scored.get(w.n)!;
+      if (p) first.scored.set(w.n, { ...cur, out: { ...cur.out, facebook: p.out.facebook, threads: p.out.threads, mix: p.out.mix } });
+    });
   }
 
   // Leader development: only for a real unused leader of this business, at most 1 improved + 2 similar.
   const leaders = o.leaders ?? [];
   const lineageLeft = new Map(leaders.map((l, i) => [`L${i + 1}`, { rework: 1, similar: 2, leader: l }]));
-  type Prepared = { k: number; card: AnalysisCard; raw: RawScores; trends: IdeaEngineMeta["scoreBasis"]["trends"]; nOwn: number; ownLift: { format: string; lift: number } | undefined; rubric: ScoreRubric | null; out: AnalystOutput["ideas"][number] };
-  const prepared: Prepared[] = [];
-  for (const item of items) {
-    const out = analysed.get(item.n);
-    if (!out) continue;
-    const { d } = targets[item.n - 1];
-    const card0 = normalizeAnalysis(out.analysis, { knownTrendIds: new Set(byCode.keys()) });
-    // Polar never aims at anxiety or anger (pressure, experts 06.12 П-1 §4)
-    const card = emotionAllowed(business, card0.emotionKind) ? card0 : { ...card0, emotionKind: null };
-    const modelIds = card.trendRefs.map((code) => byCode.get(code)!.id);
-    const matches = matchTrendCards({ brand: business, title: d.title, hook: d.hook, category: d.rubric, topicClass: card.topicClass, extra: [item.caption.slice(0, 300)] }, cards.map((c): MatchCard => ({ id: c.id, brand: c.business, title: c.title, note: c.note, strength: c.strength })));
-    const refs = mergeTrendRefs(modelIds, matches);
-    const used = refs.map((id) => cards.find((c) => c.id === id)!).filter(Boolean);
-    card.trendRefs = refs;
-    const rubric = rubrics.get(item.n) ?? null;
-    let raw = rawScores(card, rubric, used.map((c) => c.strength));
-    const ownData = ownDataFor(own, measureFormatOf("instagram", d.format));
-    if (ownData) raw = { ...raw, viral: blendOwnData(raw.viral, ownData.viral, ownData.nOwn), sell: blendOwnData(raw.sell, ownData.sell, ownData.nOwn) };
-    prepared.push({
-      k: item.n, card, raw, rubric, out, nOwn: ownData?.nOwn ?? 0, ownLift: ownData?.lift != null ? { format: ownData.format, lift: Math.round(ownData.lift * 10) / 10 } : undefined,
-      trends: used.map((c) => ({ id: c.id, title: c.title.slice(0, 120), source: c.source.slice(0, 24), via: modelIds.includes(c.id) ? "model" as const : "keywords" as const })),
-    });
-  }
-  const finals = finalizePlanScores(prepared.map((p) => p.raw));
+  const finalsIn = work.filter((w) => first.scored.has(w.n));
+  const finals = finalizePlanScores(finalsIn.map((w) => first.scored.get(w.n)!.raw));
   const values = finals.map(planValue);
   const best = values.length ? values.indexOf(Math.max(...values)) : -1;
   const next = [...drafts];
+  for (const w of work) next[w.i] = w.d;
   let dropped = 0, done = 0;
-  prepared.forEach((p, idx) => {
-    const { d, i } = targets[p.k - 1];
+  finalsIn.forEach((w, idx) => {
+    const p = first.scored.get(w.n)!;
+    const d = w.d;
     const det = (d.details ?? {}) as Details;
-    const { channels, dropped: lost } = buildChannels({ format: d.format as PanelFormat, instagramText: instagramTextOf(d.format as PanelFormat, String(det.caption_draft ?? ""), det.format_plan), facebook: p.out.facebook, threads: p.out.threads, networks: o.networks, business });
-    dropped += lost.length;
-    let lineage: IdeaEngineMeta["lineage"], leader: PlanLeader | undefined;
+    let lineage: { lineage: NonNullable<IdeaEngineMeta["lineage"]>; leaderId: string } | undefined, leader: PlanLeader | undefined;
     const slot = det.leader_ref ? lineageLeft.get(det.leader_ref) : undefined;
     if (slot && (det.lineage === "leader-rework" || det.lineage === "leader-similar")) {
       const key = det.lineage === "leader-rework" ? "rework" : "similar";
-      if (slot[key] > 0) { slot[key]--; lineage = det.lineage; leader = slot.leader; }
+      if (slot[key] > 0) { slot[key]--; lineage = { lineage: det.lineage, leaderId: slot.leader.leaderId }; leader = slot.leader; }
     }
-    const ie = {
-      policy: IE_POLICY_VERSION, textVersion: IE_TEXT_VERSION, family: runId, mix: lineage ? "pattern" as const : p.out.mix,
-      ...(lineage && leader ? { lineage, leaderId: leader.leaderId } : {}), ...(idx === best ? { planLeader: true } : {}),
-      channels, analysis: p.card, scores: finals[idx],
-      scoreBasis: scoreBasisOf(p.raw, { judge: p.rubric ? "ok" : "unavailable", rubric: p.rubric, trends: p.trends, nOwn: p.nOwn, own: p.ownLift, noTrends: cards.length === 0 }),
-    };
-    const parsed = ideaEngineMeta.safeParse(ie);
-    if (!parsed.success) return;
+    const r = ieOf(p, finals[idx], { family: runId, format: d.format as PanelFormat, instagramText: instagramTextOf(d.format as PanelFormat, String(det.caption_draft ?? ""), det.format_plan), networks: o.networks, business, noTrends: cards.length === 0, planLeader: idx === best, lineage });
+    dropped += r.dropped;
+    if (!r.ie) return;
     done++;
     const { lineage: _l, leader_ref: _r, ...rest } = det;
-    next[i] = { ...d, details: { ...rest, ie: parsed.data, ...(leader ? { parentIdeaId: leader.ideaId } : {}) } };
+    next[w.i] = { ...d, details: { ...rest, ie: r.ie, ...(leader ? { parentIdeaId: leader.ideaId } : {}) } };
   });
   const notes = [
-    analystNote && done < targets.length ? `Не у всех идей есть анализ: ${analystNote}.` : "",
-    judge === "unavailable" ? "Оценка по правилам: проверяющий ИИ был недоступен." : "",
+    first.analystNote && done < targets.length ? `Не у всех идей есть анализ: ${first.analystNote}.` : "",
+    first.judge === "unavailable" ? "Оценка по правилам: проверяющий ИИ был недоступен." : "",
+    swapped ? `Заменено на более сильную запасную идею слота: ${swapped}.` : "",
     dropped ? `Черновиков Threads не прошли правила: ${dropped}.` : "",
   ].filter(Boolean);
-  return { drafts: next, analysed: done, judge, note: notes.join(" ") || undefined };
+  if (!done) return { drafts, analysed: 0, judge: "none", note: `Анализ идей не получился: ${first.analystNote ?? "нет ответа"}. План без оценок.` };
+  return { drafts: next, analysed: done, judge: first.judge, swapped, note: notes.join(" ") || undefined };
 }
 
 // ------------------------------------------------------------------ writing (inside finishPlanBusiness' transaction)
@@ -278,7 +431,7 @@ async function takenThreadsSlots(tx: Tx, business: Business, weekStart: string):
  * After a plan idea row is inserted: its `idea_analysis` row, its lineage columns, the leader marked used, and one `content_ideas`
  * row (source `threads`, status `new`) per Threads draft. Children are not part of the plan card: the Threads week studio approves them.
  */
-export async function writeIdeaEngineRows(tx: Tx, o: { runId: string; business: Business; ideaId: string; pillar: Idea["pillar"]; date: string; details: Record<string, unknown> }): Promise<{ children: string[] }> {
+export async function writeIdeaEngineRows(tx: Tx, o: { runId: string | null; business: Business; ideaId: string; pillar: Idea["pillar"]; date: string | null; details: Record<string, unknown>; noThreads?: boolean }): Promise<{ children: string[] }> {
   const ie = parseIdeaEngineMeta(o.details);
   if (!ie) return { children: [] };
   const parentIdeaId = typeof o.details.parentIdeaId === "string" ? o.details.parentIdeaId : null;
@@ -290,13 +443,15 @@ export async function writeIdeaEngineRows(tx: Tx, o: { runId: string; business: 
     await tx.update(schema.contentIdeas).set({ lineage: ie.lineage, parentIdeaId }).where(eq(schema.contentIdeas.id, o.ideaId));
     if (ie.leaderId) await tx.update(schema.ideaLeaders).set({ status: "used", usedInIdeaIds: sql`${schema.ideaLeaders.usedInIdeaIds} || ${JSON.stringify([o.ideaId])}::jsonb` }).where(eq(schema.ideaLeaders.id, ie.leaderId));
   }
-  const threads = ie.channels.filter((c): c is ThreadsChannel => c.network === "threads");
+  // an idea without a day, or one whose Threads text is already in the feed (approved, edited), gets no new Threads row
+  const threads = o.noThreads || !o.date ? [] : ie.channels.filter((c): c is ThreadsChannel => c.network === "threads");
+  const date = o.date ?? "";
   const children: string[] = [];
   const week = threads.length ? threadsWeekOf(await getSetting("content.threads_week", o.business).catch(() => [])) : [];
   for (const ch of threads) {
-    const weekStart = weekStartOf(o.date);
+    const weekStart = weekStartOf(date);
     const taken = await takenThreadsSlots(tx, o.business, weekStart);
-    const slot = threadsSlotFor(o.date, ch.kind, taken.used, week);
+    const slot = threadsSlotFor(date, ch.kind, taken.used, week);
     const planKey = `plan-${taken.planKeys + 1}`;
     const firstLine = ch.text.split("\n").map((x) => x.trim()).find(Boolean) ?? ch.text;
     const [row] = await tx.insert(schema.contentIdeas).values({

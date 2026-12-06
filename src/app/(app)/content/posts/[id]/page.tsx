@@ -20,6 +20,7 @@ import { chipOf } from "@/lib/content/publish/queue-view";
 import { DeliveryChip, PackageButton } from "@/components/content/delivery-actions";
 import { RetryPost } from "@/components/content/retry-post";
 import { IdeaScoreBars } from "@/components/content/ie/idea-score-bars";
+import { IdeaAnalyseButton } from "@/components/content/ie/idea-analyse-button";
 import { parseIdeaEngineMeta } from "@/lib/content/ie/schema";
 import { LintPanel } from "@/components/content/lint-panel";
 import { lintPost } from "@/lib/marketing/creative/post-lint";
@@ -81,6 +82,12 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
           <div className="mt-3 max-w-md"><IdeaScoreBars ie={forecast} /></div>
           <p className="mt-2 text-xs text-muted">Оценка из плана: тренды, свои посты, разбор.</p>
         </details>
+      )}
+      {!forecast && post.ideaId && ideaRow && can(session, "content.write", { business: post.business }) && (
+        <div className="card flex flex-wrap items-center gap-3 p-4" data-testid="post-forecast-none">
+          <p className="min-w-0 flex-1 text-sm text-muted">{tl("content.ieAnalyse.postNone")}</p>
+          <IdeaAnalyseButton ideaId={post.ideaId} />
+        </div>
       )}
       {post.status === "failed" && can(session, "content.write", { business: post.business }) && (
         <RetryPost postId={post.id} carousel={carouselMode} aiReady={await aiReady()} reason={post.error} />

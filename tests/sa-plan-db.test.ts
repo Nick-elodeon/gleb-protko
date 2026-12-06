@@ -111,4 +111,31 @@ describe("«Собрать неделю» = SA two-step plan", () => {
     // the plan card waits in «Решения»
     expect((await D().select().from(S().approvals).where(eq(S().approvals.kind, "content.plan"))).length).toBe(1);
   });
+
+  it("a photo post of an SA idea keeps the copywriter's caption (planCaptionOf); other formats and other ideas do not", async () => {
+    const ins = async (details: Record<string, unknown>, format: "post" | "reel" = "post") => (await D().insert(S().contentIdeas).values({ business: "polar", title: "T", format, pillar: "experience", hook: "h", status: "planned", source: "plan", details }).returning())[0]!.id;
+    const posts = await import("@/lib/posts");
+    const ie = { channels: [{ network: "instagram", format: "photo", text: "Rīts klubā: tvaiks virs ūdens." }] };
+    expect(await posts.planCaptionOf(await ins({ generator: "sa_two_step", ie }))).toBe("Rīts klubā: tvaiks virs ūdens.");
+    expect(await posts.planCaptionOf(await ins({ generator: "content_idea_generator", ie }))).toBeNull();
+    expect(await posts.planCaptionOf(await ins({ generator: "sa_two_step", ie: { channels: [{ network: "instagram", format: "reel", text: "brief" }] } }, "reel"))).toBeNull();
+  });
+
+  it("trend cards the SA way: 45 days, at most 8, the owner's and the niche's first, no ageing twice, no health sentences", async () => {
+    const { saPlanTrends } = await import("@/lib/content/sa/panel-plan");
+    const now = new Date("2026-12-07T10:00:00Z");
+    const day = (n: number) => new Date(now.getTime() - n * 86_400_000);
+    await D().insert(S().trendCards).values([
+      ...Array.from({ length: 8 }, (_, i) => ({ business: null, level: "general", kind: "google", title: `Vispārēja tēma ${i}`, observedAt: day(i + 1), evidence: { traffic: "10K+" } })),
+      { business: "polar" as const, level: "niche", kind: "google", title: "Ziemas peldes Piņķos", observedAt: day(30), evidence: {} },
+      { business: "polar" as const, level: "niche", kind: "google", title: "Veca tēma", observedAt: day(50), evidence: {} },
+      { business: "polar" as const, level: "niche", kind: "google", title: "Как снизить давление после бани", observedAt: day(2), evidence: {} },
+    ]);
+    const cards = await saPlanTrends("polar", now);
+    expect(cards).toHaveLength(8);
+    expect(cards[0]!.title).toBe("Ziemas peldes Piņķos");
+    expect(cards.some((c) => c.title === "Veca tēma" || /давлен/.test(c.title))).toBe(false);
+    expect(cards.every((c) => c.brand === "polar")).toBe(true);
+  });
 });
+

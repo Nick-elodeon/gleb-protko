@@ -118,6 +118,15 @@ export function isLocked(status: string) { return (LOCKED_STATUSES as readonly s
 /** A plan Reels with no video of the business at all: what the person sees on the post (and on the calendar card). */
 export const NO_REEL_VIDEO = "Тексты готовы, но для Reels нет видео: в материалах бизнеса не нашлось подходящего ролика. Загрузите видео в «Материалы» или в монтаж и нажмите «Повторить».";
 
+/** The Instagram caption the SA plan copywriter wrote for a photo idea (`details.ie.channels`), or null. */
+export async function planCaptionOf(ideaId: string): Promise<string | null> {
+  const [idea] = await db().select({ details: schema.contentIdeas.details }).from(schema.contentIdeas).where(eq(schema.contentIdeas.id, ideaId));
+  const d = (idea?.details ?? {}) as { generator?: string; ie?: { channels?: { network: string; format?: string; text?: string }[] } };
+  if (d.generator !== "sa_two_step") return null;
+  const ig = d.ie?.channels?.find((c) => c.network === "instagram" && c.format === "photo");
+  return ig?.text?.trim() ? ig.text.trim() : null;
+}
+
 export async function runGenerate(postId: string, instruction?: string | null) {
   const current = await getPost(postId);
   if (isLocked(current.status)) { await logEvent(postId, "skip_generate", `статус ${current.status}`); return; }
@@ -157,7 +166,9 @@ export async function runGenerate(postId: string, instruction?: string | null) {
     const videoOptions: VideoOptions | null = post.format === "reel"
       ? { ...(post.videoOptions ?? { removeSilence: true, maxDurationSec: 90, captions: false, endCard: false }), coverTitle: g.coverTitle }
       : post.videoOptions;
-    await update(postId, { frames, caption: g.caption, hashtags: g.hashtags, pillar: g.pillar, videoOptions });
+    // Social Assist: a photo post of a plan idea keeps the caption the plan's copywriter wrote (SA never rewrites it); a text redo writes anew.
+    const saCaption = !instruction && post.format === "post" && post.ideaId ? await planCaptionOf(post.ideaId).catch(() => null) : null;
+    await update(postId, { frames, caption: saCaption ?? g.caption, hashtags: g.hashtags, pillar: g.pillar, videoOptions });
     await logEvent(postId, instruction ? "regenerated" : "generated", ai ? g.rationale ?? "" : "AI не подключён — заполни тексты вручную");
     // A Reels without any video: the texts are kept, the post says plainly what is missing (no crash, no job retries that would
     // write the same texts again). «Повторить» works once a video is added.

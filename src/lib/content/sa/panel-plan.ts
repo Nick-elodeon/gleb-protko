@@ -15,7 +15,13 @@ import { ethicsFor } from "../health-claims";
 import { ruShareOf } from "../d/plan-mix";
 import { addDaysYmd, daysBetween, type IdeaDraft, type PillarKey, type Rubric, type Slot } from "../d/pure";
 import type { PlanWindowFacts } from "../d/plan-data";
-import { ownInstagramStats, trendCardsForScoring, type PlanLeader } from "../d/idea-engine";
+import { ownInstagramStats, trendCardsForScoring, youtubeStrength, type PlanLeader } from "../d/idea-engine";
+import { and, desc, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import { textHasSpecialCategory } from "@/lib/ai/classes";
+import { trendCardStrength } from "../ie/scores";
+import { nicheTag } from "../d/trends-youtube";
+import { ymd } from "@/lib/time";
 import type { IdeaNetwork } from "../ie/taxonomy";
 import { runTwoStepPlan, PlanPipelineError } from "./two-step";
 import type { PlanBrandSnapshot } from "./prompts";
@@ -137,6 +143,44 @@ export function automaticPlanGoal(input: { business: Business; name: string; key
   return [`Regular content for ${span}${brandPart ? ` for ${brandPart}` : ""}: awareness, consideration and decision.`, nicheJoined && `Topics: ${nicheJoined}.`, occasionJoined && `Upcoming occasions: ${occasionJoined}.`].filter(Boolean).join(" ");
 }
 
+/** SA readPlanTrends: cards younger than 45 days, 8 per brand, deduplicated by id. */
+export const SA_TRENDS_PER_BRAND = 8;
+export const SA_TREND_MAX_DAYS = 45;
+/**
+ * SA `readPlanTrends` on the panel's sources, in SA's order: manual (the owner's), niche, competitors (none until Meta review), video
+ * (the niche's YouTube), then the country's general ones. Strength is the card's own signal (`trendCardStrength`); SA ages it later
+ * (`trendFreshness` in prepareScoresV2), so it is not aged twice here. Health sentences never pass. Never throws.
+ */
+export async function saPlanTrends(business: Business, now = new Date()): Promise<PlanTrendCard[]> {
+  try {
+    const since = new Date(now.getTime() - SA_TREND_MAX_DAYS * 86_400_000);
+    const C = schema.trendCards, M = schema.manualTrends, V = schema.viralVideos;
+    const [cards, manual, vids] = await Promise.all([
+      db().select().from(C).where(and(inArray(C.level, ["general", "niche", "manual", "video"]), ne(C.status, "hidden"), gte(C.observedAt, since), or(eq(C.business, business), isNull(C.business)), or(isNull(C.expiresAt), gte(C.expiresAt, now)))).orderBy(desc(C.observedAt)).limit(80),
+      db().select().from(M).where(and(or(eq(M.business, business), isNull(M.business)), gte(M.createdAt, since))).orderBy(desc(M.createdAt)).limit(20),
+      db().select({ id: V.id, title: V.title, network: V.network, velocity: V.velocity, publishedAt: V.publishedAt, fetchedAt: V.fetchedAt }).from(V)
+        .where(and(eq(V.brandSafe, true), gte(V.fetchedAt, since), sql`${V.tags} @> ${JSON.stringify([nicheTag(business)])}::jsonb`)).orderBy(sql`${V.velocity} desc nulls last`).limit(20).catch(() => []),
+    ]);
+    const card = (id: string, source: string, title: string, date: string, strength: number, note?: string): PlanTrendCard => ({ id, brand: business, source, title: title.slice(0, 120), date, strength, ...(note ? { note: note.slice(0, 160) } : {}) });
+    const evOf = (r: typeof cards[number]) => (r.evidence ?? {}) as { traffic?: unknown; date?: unknown };
+    const fromRow = (r: typeof cards[number]) => card(r.id, r.kind, r.title, typeof evOf(r).date === "string" ? String(evOf(r).date) : ymd(r.observedAt), trendCardStrength({ source: r.kind, traffic: typeof evOf(r).traffic === "string" ? String(evOf(r).traffic) : undefined, note: r.level === "manual" ? "manual" : undefined }));
+    const pooled: PlanTrendCard[] = [
+      ...manual.map((m) => card(m.id, m.network, m.title, ymd(m.createdAt), trendCardStrength({ source: "tiktok", note: "manual" }), m.note ?? undefined)),
+      ...cards.filter((r) => r.level === "manual").map(fromRow),
+      ...cards.filter((r) => r.level === "niche" && r.business === business).map(fromRow),
+      ...vids.filter((v) => v.title.trim()).map((v) => card(v.id, v.network || "youtube", v.title, ymd(v.publishedAt ?? v.fetchedAt), youtubeStrength(v.velocity))),
+      ...cards.filter((r) => r.level === "video").map(fromRow),
+      ...cards.filter((r) => r.level === "general" || (r.level === "niche" && r.business !== business)).map(fromRow),
+    ];
+    const seen = new Set<string>();
+    return pooled.filter((c) => {
+      const time = Date.parse(c.date);
+      if (seen.has(c.id) || textHasSpecialCategory(`${c.title} ${c.note ?? ""}`) || (Number.isFinite(time) && now.getTime() - time > SA_TREND_MAX_DAYS * 86_400_000)) return false;
+      seen.add(c.id); return true;
+    }).slice(0, SA_TRENDS_PER_BRAND);
+  } catch { return []; }
+}
+
 export type SaWindowResult = { drafts: IdeaDraft[]; filled: number; empty: Slot[]; notes: string[] };
 
 /**
@@ -148,8 +192,9 @@ export async function planWindowSa(o: { runId: string; business: Business; w: Pl
   const kit = (brand.kitAssets ?? {}) as Record<string, unknown>;
   const languages = slotLanguages(o.w.slots, ruShareOf((brand.defaultLanguages ?? []) as string[], kit.ruShare, o.business as "polar" | "homestory"));
   const groups = saGroups(o.w.slots, languages, o.from, o.days);
-  const cards = await trendCardsForScoring(o.business, o.now).catch(() => []);
-  const trends: PlanTrendCard[] = cards.map((c) => ({ id: c.id, brand: o.business, source: c.source, title: c.title, date: c.date, strength: c.strength, ...(c.note ? { note: c.note } : {}) }));
+  // the cards are read once (with a one-off refresh when there is none at all), then picked the SA way
+  await trendCardsForScoring(o.business, o.now).catch(() => []);
+  const trends = await saPlanTrends(o.business, o.now);
   const own = await ownInstagramStats(o.business).catch(() => null);
   const ownMap = new Map(own ? [[o.business as string, own]] : []);
   const leaders = o.leaders.map((l) => ({ ...l, brand: o.business as string }));

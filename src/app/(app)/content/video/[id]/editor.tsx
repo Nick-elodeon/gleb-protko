@@ -15,6 +15,8 @@ import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { decodeAudio, analyzeAudio, probeVideoFile, type AudioAnalysis, type DecodedAudio } from "@/lib/video-editor/client/media";
 import { deleteFile, getFile, musicKey, putFile, sourceKey } from "@/lib/video-editor/client/idb";
 import { fetchLibraryTrack } from "@/lib/video-editor/client/music";
+import { asrErrorMessage, transcribeLocal, type AsrProgress } from "@/lib/video-editor/client/asr";
+import { withWords } from "@/lib/video-editor/engine";
 import type { EditorProps } from "./editor-types";
 import type { Ed } from "./ed";
 import { TranscriptPanel } from "./panel-transcript";
@@ -187,6 +189,34 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     return () => { live = false; };
   }, [file]);
 
+  // ---- speech in the browser (Whisper, as in Social Assist): no Gemini, nothing leaves the device.
+  // A fresh cut (`?auto=claude`) without words reads its speech first; then the AI montage starts by itself.
+  const [asr, setAsr] = useState<{ busy: boolean; progress: AsrProgress | null; error: string }>({ busy: false, progress: null, error: "" });
+  const asrRun = useRef<AbortController | null>(null);
+  const recognise = useCallback(async (lang: "lv" | "ru" | "en") => {
+    if (!audio || asrRun.current) return false;
+    const ctl = new AbortController();
+    asrRun.current = ctl;
+    setAsr({ busy: true, progress: null, error: "" });
+    try {
+      const words = await transcribeLocal(audio, lang, "small", (p) => setAsr((a) => ({ ...a, progress: p })), ctl.signal);
+      if (!words.length) { setAsr({ busy: false, progress: null, error: "В звуке не найдено речи." }); return false; }
+      setProj((p) => withWords(toProject(p), words, lang) as MontageDoc);
+      setAsr({ busy: false, progress: null, error: "" });
+      return true;
+    } catch (e) {
+      setAsr({ busy: false, progress: null, error: asrErrorMessage(e) });
+      return false;
+    } finally { asrRun.current = null; }
+  }, [audio, setProj]);
+  const autoAsrTried = useRef(false);
+  useEffect(() => {
+    if (!autoClaude || autoAsrTried.current || !canWrite || !audio || proj.words?.length) return;
+    autoAsrTried.current = true;
+    void recognise((proj.speechLanguage ?? "lv") as "lv" | "ru" | "en");
+  }, [autoClaude, canWrite, audio, proj.words?.length, proj.speechLanguage, recognise]);
+  const waitWords = autoClaude && !proj.words?.length && (asr.busy || audioState === "working" || (!!audio && !autoAsrTried.current));
+
   // ---- music track (local too)
   // A library track (`music.trackId`) is fetched from the private route on any device; without it the track is the local file of this browser.
   const [music, setMusic] = useState<DecodedAudio | null>(null);
@@ -307,7 +337,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const claude = useClaudeMontage({
     projectId: project.id, canWrite, url, words: mp.words, video: claudeVideo, sourceTime: t, fontFamily: mp.style.fontFamily,
     timing: mp.anims, captionBand, storedPlan: proj.claude, onApply: applyClaude, onSeek: seekSource, say, initialFeedback: reviseText || undefined, autoRun: autoClaude, initialRequest: autoReq || undefined,
-    autoFrames, onAutoDone: () => setAutoSave(true),
+    autoFrames, waitWords, onAutoDone: () => setAutoSave(true),
   });
 
   // ---- plaques on the preview: pick one by a click, drag it by hand (the move is stored as a frame fraction, the export draws the same)
@@ -447,7 +477,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
 
   const ed: Ed = {
     project, proj, mp, setProj, undo: () => setHist(histUndo), redo: () => setHist(histRedo), canUndo: canUndo(hist), canRedo: canRedo(hist),
-    t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, audio, analysis, audioState, music, setMusic, musicLoading: musicState.loading, musicError: musicState.error, say,
+    t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, audio, analysis, audioState, asr, recognise, music, setMusic, musicLoading: musicState.loading, musicError: musicState.error, say,
     save, savedVersion: saved.version, dirty, saving, outDur, map, replaceDoc: (d: MontageDoc) => setHist((h) => commit(h, d)),
     selAnim: selAnimLive, setSelAnim, plaquesShown, captionBand: bandFrac,
     projectId: project.id, claudeLayer: claude.active ? claude.prepareExport : undefined,
@@ -532,7 +562,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
                 onSelect={pickTl} onSeekOutput={seekOutput}
                 onLive={(d) => setHist((h) => setLive(h, d))} onCommit={(before) => setHist((h) => commitSince(h, before))} />
               <TimelineTools ed={ed} selected={tlSel} setSelected={pickTl} onGraphicAdded={() => setTab("plaques")} />
-              {audioState === "working" && <p className="text-micro leading-snug text-muted">Анализирую звук…</p>}{audioState === "none" && <p className="text-micro leading-snug text-muted">У ролика нет звука.</p>}
+              {audioState === "working" && <p className="text-micro leading-snug text-muted">Анализирую звук…</p>}{asr.busy && <p className="text-micro leading-snug text-muted" data-testid="asr-progress">{asrLabel(asr.progress)}</p>}{asr.error && <p className="text-micro leading-snug text-bad-text">{asr.error}</p>}{audioState === "none" && <p className="text-micro leading-snug text-muted">У ролика нет звука.</p>}
             </div>
           </div>
         </div>
@@ -557,4 +587,12 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       </div>
     </div>
   );
+}
+
+function asrLabel(p: AsrProgress | null): string {
+  if (!p) return "Распознаю речь в браузере…";
+  const pct = Math.round(Math.min(1, Math.max(0, p.progress)) * 100);
+  if (p.phase === "download") return `Загружаю модель распознавания (один раз): ${pct}%`;
+  if (p.phase === "model-load") return `Готовлю модель: ${pct}%`;
+  return "Распознаю речь в браузере…";
 }

@@ -82,7 +82,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type ClaudeMontageApi = ReturnType<typeof useClaudeMontage>;
 
-export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun, autoFrames, initialRequest, onAutoDone }: {
+export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun, autoFrames, initialRequest, onAutoDone, waitWords }: {
+  /** the editor is still reading the speech in the browser: the automatic run waits for the words */
+  waitWords?: boolean;
   /** the person already allowed the stills for these videos (the consent of «Ролик из материалов»): this run sends them */
   autoFrames?: boolean;
   /** an automatic run finished and its result is in the project: the editor saves a version */
@@ -265,7 +267,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   useEffect(() => {
     if (!autoRun || autoStarted.current || !canWrite) return;
     if (plan) { autoStarted.current = true; setAutoWaiting(false); return; }
-    if (!ready || !brand || !url || !video || phase) return;
+    if (!ready || !brand || !url || !video || phase || waitWords) return;
     if (!cw.length) {
       // the words come with the draft; a draft without speech (Polar without consent, no voice) gets no graphics by itself
       const id = setTimeout(() => { if (!autoStarted.current) { autoStarted.current = true; setAutoWaiting(false); setError(t("montage.auto.noWords")); } }, 4000);
@@ -275,7 +277,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     setAutoWaiting(false);
     try { const u = new URL(window.location.href); u.searchParams.delete("auto"); u.searchParams.delete("req"); u.searchParams.delete("frames"); window.history.replaceState(window.history.state, "", u.toString()); } catch { /* old browser: harmless */ }
     void run(true);
-  }, [autoRun, ready, brand, canWrite, url, video, cw.length, plan, phase, run]);
+  }, [autoRun, ready, brand, canWrite, url, video, cw.length, plan, phase, run, waitWords]);
 
   async function updateStyle(change: (s: { examples: { name: string; code: string; props?: Record<string, unknown>; approvedAt?: string }[]; learnedRules: string[] }) => object) {
     const cur = await api<{ style: { examples: { name: string; code: string; props?: Record<string, unknown>; approvedAt?: string }[]; learnedRules: string[] } }>(`/api/video/projects/${projectId}/claude/style`);

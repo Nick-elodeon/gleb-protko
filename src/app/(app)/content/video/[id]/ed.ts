@@ -26,6 +26,9 @@ export type Ed = {
   audio: DecodedAudio | null;
   analysis: AudioAnalysis | null;
   audioState: "idle" | "working" | "none";
+  /** speech recognition in the browser (Whisper): state and start */
+  asr: { busy: boolean; progress: { phase: string; progress: number } | null; error: string };
+  recognise: (lang: "lv" | "ru" | "en") => Promise<boolean>;
   music: DecodedAudio | null;
   setMusic: (m: DecodedAudio | null) => void;
   /** A library track is being fetched / could not be fetched (text for the person). */

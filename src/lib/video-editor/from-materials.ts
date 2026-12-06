@@ -301,7 +301,8 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     const g = aiMayDescribe({ ...r.m, aiAllowed: true }, { describePeopleless, assetClass: r.a.dataClass });
     if (!g.ok) throw new HttpError(400, `«${r.a.originalName ?? "видео"}»: ${GATE_TEXT[g.reason]}`);
   }
-  const speechBlocked = speechBlockedFor(input.business, true, false);
+  // montage runs on Claude only: speech is recognised in the browser (Whisper, as in Social Assist) when the editor opens
+  const speechBlocked = speechBlockedFor(input.business, true, false) || true;
   const dir = await mkdtemp(path.join(tmpdir(), "from-mat-"));
   let costCents = 0;
   try {

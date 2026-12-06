@@ -1,7 +1,7 @@
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm_config_onnxruntime_node_install=skip npm ci
 
 FROM deps AS build
 WORKDIR /app

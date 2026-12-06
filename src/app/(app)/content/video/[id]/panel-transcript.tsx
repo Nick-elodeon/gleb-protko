@@ -228,6 +228,12 @@ function GetTranscript({ ed, embedded }: { ed: Ed; embedded?: boolean }) {
         <button type="button" className="btn-primary mt-2 min-h-[44px]" disabled={!ed.canWrite || !lang || !text.trim() || busy !== ""} onClick={() => { setBusy("paste"); adopt(wordsFromPaste(text, ed.proj.duration, spans), "paste"); setBusy(""); }} data-testid="paste-apply">Расставить по звуку</button>
       </div>
       <div className="rounded-xl border border-line p-3">
+        <h4 className="text-sm font-semibold">Распознать речь в браузере</h4>
+        <p className="text-xs text-muted">Бесплатно, звук не уходит с устройства. Модель грузится один раз.</p>
+        <button type="button" className="btn-primary mt-2 min-h-[44px]" disabled={!ed.canWrite || !ed.audio || !lang || ed.asr.busy || busy !== ""} onClick={() => { if (lang) void ed.recognise(lang); }} data-testid="local-transcribe">{ed.asr.busy ? "Распознаю…" : "Распознать"}</button>
+        {ed.asr.error && <p role="alert" className="mt-2 text-sm text-bad-text">{ed.asr.error}</p>}
+      </div>
+      <div className="rounded-xl border border-line p-3">
         <h4 className="text-sm font-semibold">Расшифровать с помощью ИИ</h4>
         {ed.ai.transcription ? (
           <>

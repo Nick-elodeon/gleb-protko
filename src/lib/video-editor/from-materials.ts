@@ -6,7 +6,8 @@
  *   3. ffmpeg режет куски, приводит к 1080×1920 30 к/с и склеивает; файл ложится в пул материалом этого бизнеса;
  *   4. создаётся проект «Видео» с расшифровкой на новой шкале — дальше «Монтаж через Claude» в редакторе.
  * Кадры и речь уходят в ИИ только с явного подтверждения человека (как флажок кадров в редакторе) и только через гейт пула:
- * дети, особые данные, удержание, классы C3/C4 — никогда. Речь Polar в ИИ не уходит. Листы кадров удаляются после вызова.
+ * дети, особые данные, удержание, классы C3/C4 — никогда. Речь Polar в ИИ — только с галочкой «клиент согласен» (или флагом
+ * владельца). Листы кадров удаляются после вызова. Язык речи распознаётся по словам; титры сразу переводятся на язык ролика.
  * Задача долгая (минуты): маршрут запускает её в фоне, страница опрашивает этап. Одна сборка на сервер за раз (ffmpeg тяжёлый).
  */
 import { spawn } from "node:child_process";
@@ -37,6 +38,7 @@ import { brandFor, CLAUDE_MONTAGE_AGENT } from "./claude-montage";
 import { createProject, projectDefaults, startMusic } from "./service";
 import { VIDEO_LIMITS } from "./limits";
 import { tightenPauses, remapTime, isProfane, maskProfanity, bleepFilter } from "./clean-speech";
+import { detectLanguage } from "./caption-text";
 
 export const FROM_MATERIALS = {
   maxClips: 8,
@@ -57,6 +59,11 @@ export type ClipSeg = { clip: number; start: number; end: number; why?: string }
 export type ClipText = { start: number; end: number; text: string };
 
 // ------------------------------------------------------------------ pure helpers (tests)
+
+/** Polar speech goes to the AI only when the owner's flag allows it AND the client agreed (the tick); other businesses always. */
+export function speechBlockedFor(business: Business, consent: boolean, blockedByFlag: boolean): boolean {
+  return business === "polar" && (!consent || blockedByFlag);
+}
 
 /** Voiced spans → transcription pieces of ≤ `max` s: neighbouring spans are joined while the piece fits, a long span is cut. */
 export function speechWindows(spans: readonly Span[], max: number = FROM_MATERIALS.windowSec, gap = 1.2): Span[] {
@@ -184,7 +191,12 @@ async function renderPiece(src: string, hasAudio: boolean, s: ClipSeg, out: stri
 // ------------------------------------------------------------------ the run
 
 export type Stage = "prepare" | "speech" | "choose" | "render" | "save";
-export type FromMaterialsInput = { business: Business; materialIds: string[]; language: Lang; request: string; aiConsent: boolean };
+/**
+ * `language` is the language of the captions the owner wants; the speech language is recognised from the words (Russian speech
+ * with Latvian captions is a normal case). `speechConsent` — Polar: the client agreed that the speech goes to the AI (one tick at
+ * the start); kept in the task and in the montage, the owner's flag is not touched.
+ */
+export type FromMaterialsInput = { business: Business; materialIds: string[]; language: Lang; request: string; aiConsent: boolean; speechConsent?: boolean };
 export type FromMaterialsResult = {
   projectId: string; assetId: string; url: string; title: string; summary: string; seconds: number;
   segments: ClipSeg[]; broll: BrollSeg[]; costCents: number; framesSent: number;
@@ -254,12 +266,12 @@ async function sheetsOf(clipNo: number, stills: Clip["stills"]): Promise<Array<{
 
 const system = (lang: Lang) => `Ты — режиссёр монтажа коротких вертикальных роликов (Reels, 9:16) для бренда. Тебе дают несколько исходных видео: стоп-кадры с подписью «клип N · секунда» и расшифровку речи по отрезкам. Выбери куски, из которых получится цельный ролик по задаче владельца.
 Правила:
-- Итог ${FROM_MATERIALS.minOut}–${FROM_MATERIALS.maxOut} с (лучше 35–55). Куски в порядке показа; один клип можно брать несколько раз, но куски не повторяются.
+- Итог ${FROM_MATERIALS.minOut}–${FROM_MATERIALS.maxOut} с (лучше 20–35 с: хук → ценность → вывод; до 45 с только для объяснения с сильным хуком). Куски в порядке показа; один клип можно брать несколько раз, но куски не повторяются.
 - Речь — главное. Расшифровка дана по ФРАЗАМ с точным временем: кусок с речью — это одна или несколько ЦЕЛЫХ фраз подряд (start = начало первой фразы, end = конец последней). Никогда не начинай и не заканчивай кусок внутри фразы.
 - Мат и грубые слова: фразы с ними не бери, если без них мысль понятна; если фраза нужна — бери, мат автоматически запикается, а в титрах будет закрыт звёздочками.
 - Динамика: паузы внутри кусков потом вырезаются автоматически, поэтому выбирай по смыслу, а не по паузам.
 - Сохраняй смысл и контекст: если фраза продолжает или объясняет предыдущую («поэтому», «а вот», «и он»), бери их вместе. Лучше меньше склеек и куски по 4–15 с, чем много коротких обрывков: зритель должен понять мысль, не услышав пропущенного.
-- Первые 2 секунды — сильный кадр или фраза-крючок. Дальше логика обзора: что за объект → детали → итог.
+- Первые 2 секунды — сильный кадр или фраза-крючок (движение, взгляд в камеру, крупная деталь; без вступлений «привет», «сегодня расскажу»). Если лучшая фраза или кадр в середине исходника — ставь её первой; в конце возвращайся к хуку (ролик смотрится по кругу). Дальше логика обзора: что за объект → детали → итог.
 - Куски без речи (общий план, детали) — 1,5–4 с, только между фразами. Тряску, расфокус, пол/потолок, случайные кадры не бери.
 - clip — номер клипа с нуля (клип 1 = 0). start/end — секунды ИСХОДНОГО клипа.
 - ПОДСЪЁМЫ (broll) — обязательная часть монтажа, если клипов больше одного или в клипе есть хорошие кадры без речи: картинка из другого клипа (или другого места того же клипа) ставится ПОВЕРХ идущей речи, звук речи продолжается. Как у профессионального монтажёра: человек говорит о предмете — зритель видит этот предмет, деталь, процесс, атмосферу.
@@ -289,7 +301,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     const g = aiMayDescribe({ ...r.m, aiAllowed: true }, { describePeopleless, assetClass: r.a.dataClass });
     if (!g.ok) throw new HttpError(400, `«${r.a.originalName ?? "видео"}»: ${GATE_TEXT[g.reason]}`);
   }
-  const speechBlocked = input.business === "polar" ? await polarTextBlocked({ business: input.business }) : false;
+  const speechBlocked = speechBlockedFor(input.business, input.speechConsent ?? false, input.business === "polar" ? await polarTextBlocked({ business: input.business }) : false);
   const dir = await mkdtemp(path.join(tmpdir(), "from-mat-"));
   let costCents = 0;
   try {
@@ -338,7 +350,8 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
           const wav = Buffer.from(encodeWav(samples, ANALYSIS_RATE));
           if (wav.length > VIDEO_LIMITS.maxAudioBytes) continue;
           const r = await transcribeAudio({
-            agentKey: "voice_transcriber", feature: "montage", audio: wav, mime: "audio/wav", seconds: Math.ceil(w.end - w.start), language: input.language,
+            // no language hint: «язык ролика» is the caption language; a hint in another language than the speech made the model translate
+            agentKey: "voice_transcriber", feature: "montage", audio: wav, mime: "audio/wav", seconds: Math.ceil(w.end - w.start),
             entity: { type: "material", id: c.m.id }, business: input.business, createdBy: s.userId,
           } as Parameters<typeof transcribeAudio>[0]);
           costCents += r.costCents ?? 0;
@@ -476,13 +489,25 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     const auto = defaults.defaultTrack ? null : await (await import("./openverse")).autoTrack(input.business, input.request, s.userId);
     const music = auto ? { music: { name: auto.name.slice(0, 200), trackId: auto.id, ...defaults.music } } : startMusic(defaults);
     const duration = +Math.min(outProbe.duration, VIDEO_LIMITS.maxTotalSeconds).toFixed(3);
+    const kept = words.filter((w) => w.end <= duration);
+    // the speech language from the words themselves; the captions are put into the asked language right away
+    const speechLanguage = detectLanguage(kept.map((w) => w.raw ?? w.text)) ?? input.language;
     const project = await createProject(s, {
-      business: input.business, title, language: input.language,
+      business: input.business, title, language: speechLanguage,
       source: { name: `${title}.mp4`, bytes: buf.length, durationSec: duration },
-      doc: { speechLanguage: input.language, duration, cuts: [], words: words.filter((w) => w.end <= duration), cards: groupWords(words.filter((w) => w.end <= duration), defaults.style.group), overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...music },
+      doc: {
+        speechLanguage, duration, cuts: [], words: kept, cards: groupWords(kept, defaults.style.group), overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...music,
+        sourceAssetId: asset.id, ...(input.business === "polar" && input.speechConsent ? { speechConsent: { at: new Date().toISOString() } } : {}),
+      },
     });
+    let captionNote = "";
+    if (kept.length && speechLanguage !== input.language) {
+      onStage("save", "перевод титров");
+      try { await (await import("./translate-captions")).translateCaptions(project.id, input.language, s.userId, { consent: input.speechConsent }); }
+      catch (e) { captionNote = ` Титры не переведены (${e instanceof HttpError ? e.message : "ошибка перевода"}): переключите язык во вкладке «Титры и кадр».`; }
+    }
     return {
-      projectId: project.id, assetId: asset.id, url: `/content/video/${project.id}?source=${asset.id}`, title, summary: (picks.summary ?? "").slice(0, 600),
+      projectId: project.id, assetId: asset.id, url: `/content/video/${project.id}?source=${asset.id}`, title, summary: `${(picks.summary ?? "").slice(0, 600)}${captionNote}`,
       seconds: tight, segments, broll, costCents, framesSent,
     };
   } finally {

@@ -79,6 +79,17 @@ export const ClaudePlanSchema = z.object({
   })).max(40),
 });
 
+/**
+ * The owner's own material over the montage (a photo or a video of the business's materials): the picture covers the frame from
+ * `start` to `end` (source seconds, like plaques); `from` is where a video insert begins inside its file. The speech keeps
+ * running under it (B-roll) unless `mute` is on — then the source sound is silent there and only the music plays («в разрез»).
+ */
+export const InsertSchema = z.object({
+  id: text(40), assetId: z.string().uuid(), kind: z.enum(["photo", "video"]), name: text(200),
+  start: t, end: t, from: t.optional(), mute: z.boolean().optional(),
+});
+export type MontageInsert = z.infer<typeof InsertSchema>;
+
 export const MusicSettings = z.object({
   /** Track name (a hint for «подключите трек снова» when the file is local only). */
   name: text(200),
@@ -124,6 +135,17 @@ export const MontageDocSchema = z.object({
   /** Claude montage: animations on the timeline + the plan with their code. */
   anims: z.array(Anim).max(40).optional(),
   claude: ClaudePlanSchema.optional(),
+  /** Music quieter on a stretch («Приглушить музыку здесь»): source seconds, `level` 0..1 of the track volume. */
+  musicDips: z.array(z.object({ start: t, end: t, level: num.min(0).max(1) })).max(40).optional(),
+  /** Photos / videos of the business's materials over the montage («Свой материал»). */
+  inserts: z.array(InsertSchema).max(30).optional(),
+  /** The source as a material of the business (pool asset): any device loads the footage from the server. */
+  sourceAssetId: z.string().uuid().optional(),
+  /**
+   * Polar: the person confirmed the client agreed that the speech may be transcribed and translated by the AI (one tick at the
+   * start of the montage). Kept with the montage so the caption language can be switched later; the owner's flag is not touched.
+   */
+  speechConsent: z.object({ at: text(40) }).optional(),
 });
 export type MontageDoc = z.infer<typeof MontageDocSchema>;
 
@@ -149,6 +171,8 @@ export function parseDoc(raw: unknown): { ok: true; doc: MontageDoc } | DocProbl
   for (const c of d.cuts ?? []) if (c.end <= c.start || c.end > d.duration + 0.001) return { ok: false, error: "Вырез выходит за длительность ролика." };
   for (const z of d.zooms) if (z.end <= z.start) return { ok: false, error: "Наезд задан неверно." };
   for (const a of d.anims ?? []) if (a.end <= a.start || a.end > d.duration + 0.5) return { ok: false, error: "Анимация выходит за длительность ролика." };
+  for (const x of d.musicDips ?? []) if (x.end <= x.start) return { ok: false, error: "Приглушение музыки задано неверно." };
+  for (const x of d.inserts ?? []) if (x.end <= x.start || x.end > d.duration + 0.5) return { ok: false, error: "Вставка выходит за длительность ролика." };
   if (!d.style.looks[d.style.defaultLook]) return { ok: false, error: "В стиле титров нет основного вида." };
   return { ok: true, doc: d };
 }

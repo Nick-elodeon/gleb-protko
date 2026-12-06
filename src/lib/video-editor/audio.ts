@@ -93,6 +93,10 @@ export type MixInput = {
   settings?: Pick<MusicSettings, "volume" | "fadeIn" | "fadeOut" | "duck" | "duckLevel">;
   /** Speech intervals in OUTPUT time (for ducking). */
   speech?: readonly Span[];
+  /** OUTPUT spans where the source sound is off (own material put in «в разрез»): only the music plays there, not ducked. */
+  mute?: readonly Span[];
+  /** OUTPUT spans where the music is lowered by hand: the music gain there is multiplied by `level` (40 ms ramps). */
+  dips?: readonly (Span & { level: number })[];
 };
 
 /** Smooth 0..1 "speech present" envelope: fast attack (80 ms), slow release (350 ms). */
@@ -127,11 +131,21 @@ export function mixAudio(m: MixInput): Float32Array[] {
       }
     }
   }
+  // muted spans: the source sound fades out over 30 ms and back in after
+  for (const sp of m.mute ?? []) {
+    const a = Math.max(0, Math.round(sp.start * m.rate)), b = Math.min(length, Math.round(sp.end * m.rate)), f = Math.round(0.03 * m.rate);
+    for (const ch of out) for (let i = Math.max(0, a - f); i < Math.min(length, b + f); i++) {
+      const g = i < a ? (a - i) / f : i >= b ? (i - b) / f : 0;
+      ch[i] *= Math.min(1, g);
+    }
+  }
   if (m.music?.length && m.music[0].length && m.settings && m.settings.volume > 0) {
     const s = m.settings;
     // no speech spans found but ducking is on: find speech in the voice itself (loudness per 50 ms), so music never covers the voice
-    const spans = m.speech?.length ? m.speech : (s.duck ? voiceSpans(out[0], m.rate) : []);
+    const all = m.speech?.length ? m.speech : (s.duck ? voiceSpans(out[0], m.rate) : []);
+    const spans = m.mute?.length ? withoutSpans(all, m.mute) : all;
     const duck = s.duck && spans.length ? duckEnvelope(spans, length, m.rate) : null;
+    const dipGain = m.dips?.length ? dipEnvelope(m.dips, length, m.rate) : null;
     const fadeIn = Math.max(0, s.fadeIn) * m.rate, fadeOut = Math.max(0, s.fadeOut) * m.rate;
     for (let c = 0; c < channels; c++) {
       const mus = m.music[Math.min(c, m.music.length - 1)];
@@ -140,6 +154,7 @@ export function mixAudio(m: MixInput): Float32Array[] {
         if (fadeIn > 0 && i < fadeIn) g *= i / fadeIn;
         if (fadeOut > 0 && length - i < fadeOut) g *= (length - i) / fadeOut;
         if (duck) g *= 1 - duck[i] * (1 - s.duckLevel);
+        if (dipGain) g *= dipGain[i];
         // loop with a 50 ms crossfade so the loop point does not click
         const L = mus.length, j = i % L, xf = Math.min(Math.round(0.05 * m.rate), Math.floor(L / 4));
         const v = i >= L && j < xf ? mus[j] * (j / xf) + mus[L - xf + j] * (1 - j / xf) : mus[j];
@@ -152,6 +167,32 @@ export function mixAudio(m: MixInput): Float32Array[] {
   for (const ch of out) for (let i = 0; i < ch.length; i++) { const a = Math.abs(ch[i]); if (a > peak) peak = a; }
   const limit = 0.891;
   if (peak > limit) { const k = limit / peak; for (const ch of out) for (let i = 0; i < ch.length; i++) ch[i] *= k; }
+  return out;
+}
+
+/** Gain per sample for hand-lowered music stretches (1 outside, `level` inside, 40 ms linear ramps at the edges). */
+export function dipEnvelope(dips: readonly (Span & { level: number })[], length: number, rate: number): Float32Array {
+  const env = new Float32Array(length).fill(1);
+  const ramp = Math.max(1, Math.round(0.04 * rate));
+  for (const d of dips) {
+    const a = Math.max(0, Math.round(d.start * rate)), b = Math.min(length, Math.round(d.end * rate));
+    const lv = Math.max(0, Math.min(1, d.level));
+    for (let i = Math.max(0, a - ramp); i < Math.min(length, b + ramp); i++) {
+      const k = i < a ? (a - i) / ramp : i >= b ? (i - b + 1) / ramp : 0;
+      env[i] = Math.min(env[i], lv + (1 - lv) * Math.min(1, k));
+    }
+  }
+  return env;
+}
+
+/** Parts of `spans` outside `cut` (speech under a muted insert is not heard, so the music is not ducked there). */
+export function withoutSpans(spans: readonly Span[], cut: readonly Span[]): Span[] {
+  const out: Span[] = [];
+  for (const s of spans) {
+    let parts: Span[] = [{ start: s.start, end: s.end }];
+    for (const c of cut) parts = parts.flatMap((p) => (c.end <= p.start || c.start >= p.end ? [p] : [...(c.start > p.start ? [{ start: p.start, end: c.start }] : []), ...(c.end < p.end ? [{ start: c.end, end: p.end }] : [])]));
+    out.push(...parts);
+  }
   return out;
 }
 

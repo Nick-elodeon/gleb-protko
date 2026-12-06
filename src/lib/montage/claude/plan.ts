@@ -51,12 +51,19 @@ export function ownerRules({ width: W, height: H, fps }: Pick<VideoInfo, 'width'
 Правила владельца (собраны из его прошлых запросов; соблюдать всегда):
 - Титры пословные, без знаков препинания; ключевые слова можно выделять акцентом; иногда капсом. Стоят у границы нижней трети, не перекрывают лицо и руки.
 - В начале крупный хук из 2–3 слов: каждое слово на своей строке, строки одинаковой видимой ширины за счёт размера шрифта (буквы не растягивать).
+- Первые 2 секунды решают всё: на первом кадре уже есть движение, взгляд в камеру или крупная деталь (не логотип, не пустой общий план); текст хука виден с первого кадра (вход не дольше 0.15 с); хук — 2–3 слова, обещает конкретное или открывает вопрос; без «привет», «сегодня расскажу», «друзья». Если речь начинается со вступления — режь до сути (cuts).
+- Длина итога лучше 20–35 с: хук → ценность → вывод; до 45 с только для объяснения с сильным хуком.
+- Темп: смена плана или приём каждые 2–4 с; ни один статичный кусок не идёт дольше 4 с без зума или плашки.
+- Плотность плашек: не больше одной за 4 с и не больше пяти на 30 с; плашка живёт от 1.4 до 3 с (не меньше 0.6 с + 0.3 с на слово); не раньше 1.2 с (пока виден хук, кроме самого хука) и не в последней секунде.
+- Текст плашки ≤6 слов и ≤36 знаков, запас 30% по ширине: перевод на латышский длиннее, плашка не должна ломаться. Переносы только по словам.
+- Концовка: последняя фраза возвращает к хуку или даёт вывод (ролик смотрится по кругу); никаких «подписывайтесь» и финальных карточек без прямой просьбы владельца.
 - Анимации не закрывают голову: ставь их в пустое место кадра (часто над головой или полноэкранно), внутри safe zones Reels/TikTok (верх ${SAFE.top}px, низ ${SAFE.bottom}px, правый край ${SAFE.right}px свободны от важного текста).
 - Крупно, по центру, читаемо. Не мелкие плашки по углам.
 - Числа в анимациях «прокручиваются» до значения.
 - Один заметный приём на смысловой бит; разные формы под содержание (разлёт предметов, число, схема, цитата, freeze-подпись товара, полноэкранная вставка). Быстрые, выразительные, полноэкранные моменты.
 - Во время полноэкранной анимации речевые титры скрыты.
 - Тексты анимаций только по смыслу речи, без выдуманных фактов, цен и обещаний; никаких медицинских утверждений.
+- Плашки дополняют титры, а не повторяют их: на плашке факт, цифра, вывод или название (2–5 слов), а не дословная фраза, которую в этот момент произносят (её уже показывают титры). Плашка дословно повторяет титры — брак.
 - Склейки: речь без пауз ради динамики — режь все паузы между фразами и словами длиннее 0.3 с, оговорки, «ээ», повторы; оставляй 0.08 с воздуха у слов, внутри слова не режь. Смысл и связки («поэтому», «а вот») не теряй.
 - Мат и грубые слова: вырезай их (кусок с матом — в cuts), если без них фраза понятна; если нет — оставь, в титрах закрой звёздочками (б***), звук запикивается.
 - Вшитый текст исходника (хук в начале, адрес/контакты/логотип в финале, цены на экране) — смотри на стоп-кадры. Речевые титры не накладываются на вшитый текст: на это время скрой их (captions.hiddenRanges) или поставь так, чтобы не пересекались. Анимации не закрывают вшитый текст; адрес и контакты в финале всегда остаются видимыми и читаемыми.
@@ -148,6 +155,52 @@ export function layoutProblems(plan: ClaudeMontagePlan, video: Pick<VideoInfo, '
     if (p.length) out.push({ name: a.name, problems: p });
   }
   return out;
+}
+
+const tokens = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3 || /\p{N}/u.test(w));
+
+/**
+ * Plaques that repeat the captions (owner, 06.12: «плашки не дублируют титры, а дополняют»): the words of a plaque's text props are
+ * mostly the words spoken during it (±1 s). Short labels (fewer than 3 words) and numbers alone are fine — a number on a plaque is
+ * the point of it.
+ */
+export function duplicateProblems(plan: Pick<ClaudeMontagePlan, 'animations'>, words: readonly { w: string; s: number; e: number }[]) {
+  const out: { name: string; problems: string[] }[] = [];
+  for (const a of plan.animations) {
+    const text = Object.entries(a.props ?? {}).filter(([k]) => !/color|colou?r|accent|bg|font|icon|src|url|logo/iu.test(k))
+      .flatMap(([, v]) => (Array.isArray(v) ? v : [v])).filter((v): v is string => typeof v === 'string' && /\p{L}/u.test(v) && !/^#|^rgb|^https?:/iu.test(v)).join(' ');
+    const mine = tokens(text).filter((w) => !/^\p{N}+$/u.test(w));
+    if (mine.length < 3) continue;
+    const spoken = new Set(words.filter((w) => w.e > a.startSec - 1 && w.s < a.endSec + 1).flatMap((w) => tokens(w.w)));
+    if (!spoken.size) continue;
+    const same = mine.filter((w) => spoken.has(w)).length;
+    if (same / mine.length >= 0.6) out.push({ name: a.name, problems: ['дублирует титры: на плашке дословно то, что сейчас говорят — дай факт, цифру или вывод в 2–5 словах вместо повтора фразы'] });
+  }
+  return out;
+}
+
+/**
+ * Density and timing of plaques (experts 06.12, К-2.3): a non-fullscreen plaque lives 1.4–3 s, does not start under the hook
+ * (before 1.2 s, unless it is the hook itself) or in the last second, at most one starts per 4 s, text ≤ 6 words.
+ */
+export function rhythmProblems(plan: Pick<ClaudeMontagePlan, 'animations'>, duration: number) {
+  const out = new Map<string, string[]>();
+  const add = (n: string, m: string) => out.set(n, [...(out.get(n) ?? []), m]);
+  const plaques = plan.animations.filter((a) => !a.fullscreen).sort((a, b) => a.startSec - b.startSec);
+  plaques.forEach((a, i) => {
+    const len = a.endSec - a.startSec;
+    const hook = i === 0 && a.startSec < 1.2 && /hook|хук/iu.test(`${a.name} ${a.title ?? ''}`);
+    if (len < 1.4 - 1e-6 && !hook) add(a.name, `слишком коротко: ${len.toFixed(1)} с — плашка живёт 1.4–3 с`);
+    if (len > 3 + 1e-6 && !hook) add(a.name, `слишком долго: ${len.toFixed(1)} с — плашка живёт 1.4–3 с`);
+    if (a.startSec < 1.2 && !hook) add(a.name, 'перекрывает хук: не раньше 1.2 с');
+    if (duration > 3 && a.startSec > duration - 1) add(a.name, 'в последней секунде ролика');
+    const prev = plaques[i - 1];
+    if (prev && a.startSec - prev.startSec < 4 - 1e-6) add(a.name, `слишком часто: ${(a.startSec - prev.startSec).toFixed(1)} с после «${prev.name}» — не больше одной плашки за 4 с`);
+    const words = Object.entries(a.props ?? {}).filter(([k]) => !/color|colou?r|accent|bg|font|icon|src|url|logo/iu.test(k))
+      .flatMap(([, v]) => (Array.isArray(v) ? v : [v])).filter((v): v is string => typeof v === 'string' && /\p{L}/u.test(v)).join(' ').split(/\s+/u).filter(Boolean);
+    if (words.length > 6) add(a.name, `много текста: ${words.length} слов — не больше 6`);
+  });
+  return [...out].map(([name, problems]) => ({ name, problems }));
 }
 
 export type RawAnimation = Omit<ClaudeAnimation, 'props' | 'js'> & { propsJson: string };

@@ -227,8 +227,10 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   /** start the job on the server and wait for it (it takes minutes) */
   const call = useCallback(async (body: object): Promise<Result> => {
     const { jobId } = await api<{ jobId: string }>(`/api/video/projects/${projectId}/claude`, { method: "POST", body: { video, words: cw, captionBand, framesAllowed, ...body } });
+    const deadline = Date.now() + 12 * 60_000;
     for (let misses = 0; ;) {
       await sleep(3000);
+      if (Date.now() > deadline) throw new Error("ИИ не ответил за 12 минут. Монтаж, который уже есть, сохранён — можно запустить правку ещё раз.");
       let j: Job;
       try { j = await api<Job>(`/api/video/projects/${projectId}/claude?job=${encodeURIComponent(jobId)}`); misses = 0; }
       catch (e) { if (++misses > 5) throw e; continue; }
@@ -253,9 +255,11 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       if (!found.length || round >= 2) return;
       setPhase("fixing");
       const frames = url && framesAllowed ? await grabStills(url, found.slice(0, 8).map((i) => { const a = cur.plan.animations.find((x) => x.name === i.name); return a ? a.startSec + (a.endSec - a.startSec) * 0.65 : 0; })) : [];
-      cur = await call({ mode: "revise", plan: cur.plan, issues: found, frames: frames.map((f, k) => ({ name: found[k].name, ...f })) });
+      // a revise that never comes back must not hang the editor (06.12: «ИИ правит…» for 15 min): the applied plan stays
+      try { cur = await call({ mode: "revise", plan: cur.plan, issues: found, frames: frames.map((f, k) => ({ name: found[k].name, ...f })) }); }
+      catch (e) { say(`Мелкие правки не пришли (${errorMessage(e)}). Монтаж готов — можно сохранить или нажать «Поправить».`, "info"); return; }
     }
-  }, [load, measure, call, onApply, url, captionBand, video, framesAllowed]);
+  }, [load, measure, call, onApply, url, captionBand, video, framesAllowed, say]);
 
   const fail = useCallback((e: unknown) => setError(errorMessage(e) || "Не получилось смонтировать. Попробуйте ещё раз."), []);
   const autoStarted = useRef(false);

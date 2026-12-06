@@ -43,7 +43,7 @@ export async function whisperWords(samples: Float32Array, rate: number, language
   await writeFile(wav, Buffer.from(encodeWav16(samples)));
   try {
     await run(WHISPER_BIN, ["-m", WHISPER_MODEL, "-f", wav, "-l", language, "-t", String(Number(process.env.WHISPER_THREADS ?? 2)),
-      "-ml", "1", "-sow", "-oj", "-of", base, "-np"]);
+      "-bs", "1", "-bo", "1", "-ml", "1", "-sow", "-oj", "-of", base, "-np"]);
     return wordsFromWhisperJson(JSON.parse(await readFile(`${base}.json`, "utf8")) as WhisperJson);
   } finally {
     await rm(wav, { force: true }); await rm(`${base}.json`, { force: true });
@@ -55,7 +55,7 @@ function run(bin: string, args: string[]): Promise<void> {
     const p = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"] });
     let err = "";
     p.stderr.on("data", (d: Buffer) => { err = (err + d.toString()).slice(-2000); });
-    const timer = setTimeout(() => p.kill("SIGKILL"), 10 * 60_000);
+    const timer = setTimeout(() => p.kill("SIGKILL"), 20 * 60_000);
     p.on("error", (e) => { clearTimeout(timer); reject(e); });
     p.on("close", (code) => { clearTimeout(timer); if (code === 0) resolve(); else reject(new Error(`whisper exited ${code}: ${err.slice(-300)}`)); });
   });

@@ -206,10 +206,21 @@ export function storyPlacement(safe: { safeTop: number; safeBottom: number } = {
   return { width, height, left: Math.round((1080 - width) / 2), top: safe.safeTop + Math.round((room - height) / 2) };
 }
 
-/** A 4:5 slide on a 1080×1920 story canvas: the slide itself inside the safe zones, its own blurred copy behind (nothing is cropped). */
+/**
+ * Social Assist `src/server/story-frame.ts` renderStoryFrame, as is: a 4:5 slide on a 1080×1920 story canvas, kept whole inside the zone
+ * the profile bar and the reply bar do not cover, its own blurred and darkened copy behind; a slide that is already 9:16 is the frame itself.
+ * Panel: `safe` (the brand's safe zones) may move the box; SA's 250 / 340 px are the default.
+ */
 export async function toStoryJpeg(slide: Buffer, safe?: { safeTop: number; safeBottom: number }): Promise<Buffer> {
-  const at = storyPlacement(safe);
-  const bg = await sharp(slide).resize(1080, 1920, { fit: "cover" }).blur(40).modulate({ brightness: 0.55 }).toBuffer();
-  const front = await sharp(slide).resize(at.width, at.height, { fit: "fill" }).toBuffer();
-  return sharp(bg).composite([{ input: front, top: at.top, left: at.left }]).jpeg({ quality: 90, chromaSubsampling: "4:4:4" }).toBuffer();
+  const width = 1080, height = 1920;
+  const top0 = safe?.safeTop ?? 250, boxHeight = height - top0 - (safe?.safeBottom ?? 340);
+  const shape = await sharp(slide).metadata();
+  if (shape.width && shape.height && Math.abs(shape.height / shape.width - height / width) < 0.02) {
+    return sharp(slide).resize(width, height, { fit: "cover" }).flatten({ background: "#ffffff" }).toColourspace("srgb").jpeg({ quality: 90, mozjpeg: true, chromaSubsampling: "4:4:4" }).toBuffer();
+  }
+  const background = await sharp(slide).resize(width, height, { fit: "cover", position: "centre" }).blur(36).modulate({ brightness: 0.55, saturation: 0.9 }).toBuffer();
+  const foreground = await sharp(slide).resize(width, boxHeight, { fit: "inside", withoutEnlargement: false }).toBuffer({ resolveWithObject: true });
+  const left = Math.round((width - foreground.info.width) / 2);
+  const top = top0 + Math.round((boxHeight - foreground.info.height) / 2);
+  return sharp(background).composite([{ input: foreground.data, left, top }]).jpeg({ quality: 90, mozjpeg: true, chromaSubsampling: "4:4:4" }).toBuffer();
 }

@@ -8,6 +8,7 @@ import { withTx, mutate, emit, diff } from "@/lib/mutate";
 import type { CarouselComposition } from "@/lib/content-core";
 import { withDerivedAlt } from "@/lib/content-core/carousel-alt-text";
 import { newKey, putObject } from "@/lib/storage";
+import { getAsset, assetBuffer } from "@/lib/assets";
 import { REFUSAL_TEXT, AiUnavailable, generateSlidePicture, downloadProductPicture, isGeminiImageReady } from "./images";
 import { setCommitter, loadBrief, toComposition, qualityBriefOf, type ComposerOutput, type Brief } from "./composer";
 import { buildLayers, renderLayer, toJpeg, toStoryJpeg, slideSignature, type SlideLayer } from "./render";
@@ -16,6 +17,8 @@ import type { SlideLayout } from "@/lib/content-core/carousel-layout";
 import { patchCopyIntoLayout, applyTitleScale } from "@/lib/content/editor/custom-layout";
 import { withPhotoBackground } from "@/lib/content-core/carousel-layout";
 import { photoFill } from "./photo-fill";
+import { pickBrandPhotos } from "./brand-photos";
+import { recordPostUsage } from "@/lib/pool/usage";
 import { defaultPostDesign, postDesignOfLayers } from "./design-store";
 import type { PostDesign } from "./design";
 import { gateSlide } from "./pixel-qa";
@@ -51,11 +54,15 @@ export async function currentLayers(postId: string): Promise<SlideLayer[] | null
   return (row?.layers as SlideLayer[] | null) ?? null;
 }
 
-type Bg = { assetId: string | null; origin: SlideLayer["origin"]; note?: string };
+type Bg = { assetId: string | null; origin: SlideLayer["origin"]; note?: string; /** A photo of the brand's materials stands in for the picture that could not be made. */ fromPool?: boolean };
+
+const POOL_NOTE = "Картинку сделать не удалось — на слайде фото из материалов бренда (без людей). Можно выбрать своё фото.";
 
 async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[] | null): Promise<Bg[]> {
   let geminiReady: boolean | null = null;
   const out: Bg[] = [];
+  /** Slides whose picture could not be made: they get a photo of the brand's materials after the loop (typography when there is none). */
+  const missing: number[] = [];
   for (let idx = 0; idx < i.composition.slides.length; idx++) {
     const s = i.composition.slides[idx]!;
     const sig = slideSignature(s.visual as never, i.composition.artDirection);
@@ -74,7 +81,7 @@ async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[
     }
     // generated-context / infographic: Gemini through the gateway
     geminiReady ??= await isGeminiImageReady(i.postId);
-    if (!geminiReady) { out.push({ assetId: null, origin: null, note: "Генерация картинок недоступна (нет ключа Gemini или исчерпан лимит) — слайд сделан типографикой. Можно загрузить своё фото." }); continue; }
+    if (!geminiReady) { missing.push(idx); out.push({ assetId: null, origin: null, note: "Генерация картинок недоступна (нет ключа Gemini или исчерпан лимит) — слайд сделан типографикой. Можно загрузить своё фото." }); continue; }
     try {
       let reference: string | null = null;
       if (v.strategy === "generated-context" && v.referenceProduct) {
@@ -85,8 +92,16 @@ async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[
       out.push({ assetId: a.id, origin: "ai" });
     } catch (e) {
       const note = e instanceof AiUnavailable ? (REFUSAL_TEXT[e.reason as keyof typeof REFUSAL_TEXT] ?? "Картинку сделать не удалось") : "Картинку сделать не удалось";
+      missing.push(idx);
       out.push({ assetId: null, origin: null, note: `${note} — слайд сделан типографикой.` });
     }
+  }
+  if (missing.length) {
+    try {
+      const used = [...out.map((b) => b.assetId), ...(prev ?? []).map((l) => l.backgroundAssetId), ...Object.values(i.forced ?? {}).map((f) => f.assetId)].filter((x): x is string => Boolean(x));
+      const picks = await pickBrandPhotos(brief.business, missing.map((k) => { const v = i.composition.slides[k]!.visual; return `${v.prompt} ${i.composition.slides[k]!.copy.headline}`; }), used);
+      missing.forEach((k, j) => { const ph = picks[j]; if (ph) out[k] = { assetId: ph.assetId, origin: "user", note: POOL_NOTE, fromPool: true }; });
+    } catch { /* no materials to take: the slides stay typographic */ }
   }
   return out;
 }
@@ -107,6 +122,11 @@ async function storeSlide(png: Buffer, name: string, createdBy: string | null): 
   return row!.id;
 }
 
+/** The stored picture of a rendered slide (null when it cannot be read: the caller draws the slide again). */
+async function storedSlideBuffer(assetId: string): Promise<Buffer | null> {
+  try { const a = await getAsset(assetId); return a ? await assetBuffer(a) : null; } catch { return null; }
+}
+
 /** The 9:16 frame of a rendered slide (`posts.story_asset_ids`, used by package E for stories). */
 async function storeStory(png: Buffer, name: string, createdBy: string | null, safe?: { safeTop: number; safeBottom: number }): Promise<string> {
   const jpg = await toStoryJpeg(png, safe);
@@ -125,6 +145,7 @@ export async function buildVersion(i: BuildInput): Promise<{ version: number; qu
   const composition = withDerivedAlt(i.composition);
   const backgrounds = await resolveBackgrounds({ ...i, composition }, brief, prev);
   const design: PostDesign | null = i.design ?? (prev?.length ? postDesignOfLayers(prev) : await defaultPostDesign(brief.kit));
+  const poolPhotos = backgrounds.flatMap((b, idx) => (b.fromPool && b.assetId ? [{ idx, assetId: b.assetId }] : []));
   const layerInput = { composition, kit: brief.kit, preset: brief.preset, evidence: brief.evidence, backgrounds, design };
   const built = buildLayers(layerInput);
   const designed = (l: SlideLayer) => Boolean(l.design && l.design.mode !== "style" && !l.custom);
@@ -165,7 +186,8 @@ export async function buildVersion(i: BuildInput): Promise<{ version: number; qu
     if (o && same && o.gatedFrom && canon(o.layout) !== canon(l.layout)) l = layers[idx] = { ...l, layout: o.layout, gatedFrom: o.gatedFrom, qa: o.qa ?? l.qa };
     if (o && prevOut[idx] && same && o.backgroundAssetId === l.backgroundAssetId) {
       outArr[idx] = prevOut[idx]!;
-      storyArr[idx] = prevStory.length === prevOut.length && prevStory[idx] ? prevStory[idx]! : await storeStory(await renderLayer(l, { business: brief.business }), `story-${idx + 1}.jpg`, i.actorId, brief.kit.style?.story);
+      // The 9:16 frame of an unchanged slide: kept, or cut from its stored picture (no second render of the layout).
+      storyArr[idx] = prevStory.length === prevOut.length && prevStory[idx] ? prevStory[idx]! : await storeStory(await storedSlideBuffer(prevOut[idx]!) ?? await renderLayer(l, { business: brief.business }), `story-${idx + 1}.jpg`, i.actorId, brief.kit.style?.story);
       return;
     }
     let png = await renderLayer(l, { business: brief.business });
@@ -218,6 +240,8 @@ export async function buildVersion(i: BuildInput): Promise<{ version: number; qu
     await emit(tx, "post.version_created", { data: { postId: i.postId, version: v, source: i.source }, entity: { type: "post", id: i.postId }, business: brief.business, actor, dedupeKey: `post.version:${i.postId}:${v}` });
     return v;
   });
+  // The brand's photos that stood in for pictures are recorded as used by these slides (the pool shows where a material went).
+  for (const p of poolPhotos) await recordPostUsage(db(), i.postId, [p.assetId], "slide_bg", p.idx).catch(() => undefined);
   return { version, quality, layers, outputAssetIds: outputIds };
 }
 

@@ -78,8 +78,8 @@ export function buildGalleryFrame(input: DesignInput): SlideLayout {
 
   const ink = captionInk;
   if (!product) {
-    const measure = measureOf(ctx.fonts, ctx.head, 700, 22, 4);
-    b.text('brand-name', ellipsize(kickerText(ctx), 640, measure), WIN_X, capTop - 16, { size: 22, weight: 700, fill: kickerInk, family: ctx.head, ls: 4, wrap: 700, maxLines: 1 });
+    const measure = measureOf(ctx.fonts, ctx.head, 700, 24, 4);
+    b.text('brand-name', ellipsize(kickerText(ctx), 640, measure), WIN_X, capTop - 16, { size: 24, weight: 700, fill: kickerInk, family: ctx.head, ls: 4, wrap: 700, maxLines: 1 });
   } else {
     const title = input.product?.title?.trim(), price = input.product?.price?.trim();
     if (title) b.text('product-title', ellipsize(title, price ? 540 : 800, measureOf(ctx.fonts, ctx.body, 700, 28, 0)), WIN_X, winBottom + 52, { size: 28, weight: 700, fill: INK, family: ctx.body, wrap: price ? 560 : 800, maxLines: 1 });

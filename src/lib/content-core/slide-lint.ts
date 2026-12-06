@@ -21,8 +21,8 @@ export type SlideLintOptions = {
 
 const MIN_FONT_SIZE = 24;
 const EDGE = 48;
-const MAX_HEADLINE_WORDS = 9;
-const MAX_BODY_CHARS = 170;
+const MAX_HEADLINE_WORDS = 6;
+const MAX_BODY_CHARS = 120;
 const MIN_HIERARCHY = 1.6;
 const FOOTER_IDS = new Set(['counter', 'brand-footer', 'brand-address']);
 

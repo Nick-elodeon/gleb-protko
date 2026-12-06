@@ -83,7 +83,7 @@ export function framePrint(f: Frame) {
     // the caption written on the foot of the print
     if (front.foot >= 64) {
       const a = front.tilt * Math.PI / 180, fy = front.h / 2 - front.foot / 2;
-      const px = front.cx - fy * Math.sin(a), py = front.cy + fy * Math.cos(a), size = Math.max(20, Math.min(32, Math.round(front.foot * 0.3)));
+      const px = front.cx - fy * Math.sin(a), py = front.cy + fy * Math.cos(a), size = Math.max(24, Math.min(32, Math.round(front.foot * 0.3)));
       const room = front.w - 2 * front.bd - 10, ls = 3;
       // a name too long for the foot is replaced by the counter rather than cut short
       const fits = f.measure(f.headFamily, 700, size, ls)(o.caption) <= room;

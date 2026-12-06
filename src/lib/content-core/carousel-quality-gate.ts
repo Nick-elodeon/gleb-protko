@@ -30,7 +30,7 @@ export function similarity(a: string, b: string) {
 const SALE = /скидк|распродаж|акци[яию]|sale\b|discount|atlaid|izpārdoš|akcij|(?<![\w])[-−–]\s?\d{1,2}\s?%/iu;
 const URGENCY = /только сегодня|последний день|последние дни|осталось\s+\d|ограниченн|limited (?:time|offer|stock)|only today|last chance|today only|tikai šodien|pēdējās dienas|pēdējā diena|ierobežots/iu;
 const PLACEHOLDER = /lorem ipsum|\[\s*(?:\.\.\.|…|[A-Za-zА-Яа-я ]{1,20})\s*\]|\{\{|\bTODO\b|\bundefined\b|\bnull\b|\bNaN\b/iu;
-const GENERIC_HOOK = /^(?:откройте для себя|представляем|добро пожаловать|не упустите|atklājiet|iepazīstiet|discover|introducing|welcome to)/iu;
+const GENERIC_HOOK = /^(?:откройте для себя|представляем|добро пожаловать|не упустите|atklājiet|iepazīstiet|discover|introducing|welcome to|знаете ли вы|в этом посте|мы рады|сегодня (?:расскажем|поговорим)|привет|друзья|zinājāt vai|šajā ierakstā|mēs priecājamies|sveiki)/iu;
 const CYRILLIC = /\p{Script=Cyrillic}/u;
 const LATIN = /\p{Script=Latin}/u;
 
@@ -69,8 +69,8 @@ export function assessCarouselQuality(composition: CarouselComposition, caption:
 
   for (const item of composition.slides) {
     const headline = item.copy.headline;
-    if (headline.length > 45 || words(headline).length > 7) add('HEADLINE_LONG', 'warn', 'the headline is long for a slide', item.number);
-    if (item.copy.body.length > 170) add('BODY_LONG', 'warn', 'the body text is long for a slide', item.number);
+    if (headline.length > 40 || words(headline).length > 6) add('HEADLINE_LONG', 'warn', 'the headline is long for a slide', item.number);
+    if (item.copy.body.length > 120) add('BODY_LONG', 'warn', 'the body text is long for a slide', item.number);
     const letters = (headline + ' ' + item.copy.body).replace(/[^\p{L}]/gu, '');
     const latin = (letters.match(/\p{Script=Latin}/gu) ?? []).length;
     const cyr = (letters.match(/\p{Script=Cyrillic}/gu) ?? []).length;

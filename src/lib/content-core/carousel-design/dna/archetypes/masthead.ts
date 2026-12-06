@@ -22,8 +22,8 @@ function mastTitle(f: Frame, emit = true): number {
   const lineY = base + descent(size) + 14;
   if (emit) f.rect('deco-rule-2', M, lineY, width, 2, g.ink, { opacity: 0.9 });
   const kicker = f.input.kicker?.trim();
-  if (kicker && emit) f.text('deco-kicker', ellipsize(kicker.toUpperCase(), width * 0.7, f.measure(f.bodyFamily, 700, 20, 3)), M, lineY + 38, { size: 20, weight: 700, fill: g.accent, family: f.bodyFamily, ls: 3, wrap: width * 0.7, maxLines: 1, qa: 'text-meta' });
-  if (emit) f.text('deco-issue', `№ ${String(f.index + 1).padStart(2, '0')}`, W - M, lineY + 38, { size: 20, weight: 700, fill: g.ink, family: f.bodyFamily, ls: 3, anchor: 'end', opacity: 0.7, qa: 'text-meta' });
+  if (kicker && emit) f.text('deco-kicker', ellipsize(kicker.toUpperCase(), width * 0.7, f.measure(f.bodyFamily, 700, 24, 3)), M, lineY + 38, { size: 24, weight: 700, fill: g.accent, family: f.bodyFamily, ls: 3, wrap: width * 0.7, maxLines: 1, qa: 'text-meta' });
+  if (emit) f.text('deco-issue', `№ ${String(f.index + 1).padStart(2, '0')}`, W - M, lineY + 38, { size: 24, weight: 700, fill: g.ink, family: f.bodyFamily, ls: 3, anchor: 'end', opacity: 0.7, qa: 'text-meta' });
   return lineY + 62;
 }
 

@@ -83,7 +83,7 @@ export function buildDarkPremium(input: DesignInput): SlideLayout {
   if (!photo && !product) void 0;
   const kickerY = photo || product ? blockTop + 16 : blockTop + 26;
   const kickerFill = accentOver(b, t.ACI, { x: 300, y: kickerY - 24, width: 480, height: 30 }, 4.8);
-  b.text('brand-name', ellipsize(kickerText(ctx), 640, measureOf(ctx.fonts, ctx.head, 700, 22, 10)), CX + 5, kickerY, { size: 22, weight: 700, fill: kickerFill, family: ctx.head, ls: 10, anchor: 'middle', wrap: 700, maxLines: 1 });
+  b.text('brand-name', ellipsize(kickerText(ctx), 640, measureOf(ctx.fonts, ctx.head, 700, 24, 10)), CX + 5, kickerY, { size: 24, weight: 700, fill: kickerFill, family: ctx.head, ls: 10, anchor: 'middle', wrap: 700, maxLines: 1 });
   if (!photo && !product) ornament(b, 'rule-m', kickerY + 38, t.AC);
   const stack = stackAt(blockTop + kickerH, fit.head, fit.body, options);
   addHeadline(b, ctx, fit.head, stack.firstHead, { x: CX, anchor: 'middle', fill: t.TX, wrap, ls: -0.5, maxLines: headRange.lines, accentFill: accentOver(b, t.AT === t.TX ? t.ACI : t.AT, { x: CX - wrap / 2, y: stack.firstHead - fit.head.size, width: wrap, height: stack.lastHead - stack.firstHead + fit.head.size }, 4.6) });

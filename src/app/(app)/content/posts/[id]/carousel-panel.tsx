@@ -24,6 +24,8 @@ type Detail = {
 };
 const PHASES: [string, string][] = [["brief", "Задание"], ["compose", "Слайды"], ["images", "Картинки"], ["checks", "Контроль"], ["done", "Готово"]];
 const SRC: Record<string, string> = { ai: "ИИ", edit: "Правка", manual: "Вручную", revert: "Возврат" };
+/** The server redraws every slide of a design switch; past this the page stops waiting (the work may still finish). */
+const DESIGN_TIMEOUT_MS = 120_000;
 const eur = (c: number) => `${(c / 100).toFixed(2)} €`;
 
 /** Carousel of a post (rows 8–19): slides, edit one slide, revise by request, versions, export, approval. */
@@ -41,6 +43,11 @@ export function CarouselPanel({ postId, files, aiReady, editor = false, canAppro
   const [instr, setInstr] = useState("");
   const [cmp, setCmp] = useState<[number, number] | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** A second click while a request is running is ignored at once (state updates arrive a frame too late). */
+  const inflight = useRef(false);
+  /** The design being applied right now: the select shows it at once, the slides show «Меняю дизайн…». */
+  const [designing, setDesigning] = useState<string | null>(null);
+  const [slow, setSlow] = useState(false);
 
   const load = useCallback(async () => {
     try { setD(await api<Detail>(`/api/content/carousel/${postId}${cmp ? `?compare=${cmp[0]}..${cmp[1]}` : ""}`)); } catch (e) { setErr(errorMessage(e)); }
@@ -56,10 +63,22 @@ export function CarouselPanel({ postId, files, aiReady, editor = false, canAppro
 
   /** true — the server took it; the callers clear their input only then. */
   async function act(body: Record<string, unknown>, ok: string): Promise<boolean> {
+    if (inflight.current) return false;
+    inflight.current = true;
+    const isDesign = body.action === "design";
     setBusy(true); setErr(null); setMsg(null);
+    if (isDesign) { setDesigning(String(body.choice)); setSlow(false); }
+    // A design switch redraws every slide (seconds): the page must not look frozen, and a hung request must not block it for good.
+    const ctrl = new AbortController();
+    const abort = setTimeout(() => ctrl.abort(), isDesign ? DESIGN_TIMEOUT_MS : 600_000);
+    const hint = isDesign ? setTimeout(() => setSlow(true), 8000) : null;
     let done = false;
-    try { await api(`/api/content/carousel/${postId}`, { method: "POST", body }); setMsg(ok); await load(); done = true; } catch (e) { setErr(errorMessage(e)); }
-    setBusy(false);
+    try { await api(`/api/content/carousel/${postId}`, { method: "POST", body, signal: ctrl.signal }); setMsg(ok); await load(); done = true; }
+    catch (e) {
+      if ((e as { name?: string })?.name === "AbortError") { setErr(t("content.design.timeout")); await load(); } else setErr(errorMessage(e));
+    }
+    clearTimeout(abort); if (hint) clearTimeout(hint);
+    inflight.current = false; setDesigning(null); setSlow(false); setBusy(false);
     return done;
   }
   /** The post itself (time, delete): the same API as the editor of any other post. */
@@ -103,9 +122,9 @@ export function CarouselPanel({ postId, files, aiReady, editor = false, canAppro
 
       {hasSlides && d.composition && (
         <>
-          <DesignCard design={d.design ?? null} templates={d.templates ?? []} disabled={busy || locked || generating}
+          <DesignCard design={d.design ?? null} templates={d.templates ?? []} disabled={busy || locked || generating} pending={designing} slow={slow}
             onPick={(choice, pin) => act({ action: "design", choice, ...(pin ? { pin: true } : {}) }, pin ? t("content.design.pinned") : t("content.design.changed"))} />
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6" data-testid="slides">
+          <div className={clsx("relative grid grid-cols-2 gap-2 transition-opacity sm:grid-cols-4 lg:grid-cols-6", designing && "pointer-events-none opacity-50")} aria-busy={Boolean(designing)} data-testid="slides">
             {p.outputAssetIds.map((id, i) => (
               <button key={id} type="button" onClick={() => setSel(i + 1)} className={clsx("relative aspect-[4/5] overflow-hidden rounded-lg bg-stone-2 ring-offset-2", sel === i + 1 && "ring-2 ring-primary")} aria-label={`Слайд ${i + 1}`}>
                 {files[id] && <img src={`/api/files/${files[id]}`} alt={d.alts[i] ?? `Слайд ${i + 1}`} onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" />}
@@ -222,7 +241,7 @@ function CaptionEdit({ initial, onSave, disabled }: { initial: string; onSave: (
 }
 
 /** «Дизайн» of the carousel: the brand's own design (re-roll), a template, or the brand style layout. Free: text and pictures stay. */
-function DesignCard({ design, templates, disabled, onPick }: { design: Detail["design"]; templates: string[]; disabled: boolean; onPick: (choice: string, pin?: boolean) => void }) {
+function DesignCard({ design, templates, disabled, pending, slow, onPick }: { design: Detail["design"]; templates: string[]; disabled: boolean; pending: string | null; slow: boolean; onPick: (choice: string, pin?: boolean) => void }) {
   const ARCH: Record<string, string> = {
     masthead: t("content.design.archMasthead"), "poster-stack": t("content.design.archPosterStack"), "split-field": t("content.design.archSplitField"),
     "arch-window": t("content.design.archArchWindow"), "giant-numeral": t("content.design.archGiantNumeral"), "card-float": t("content.design.archCardFloat"),
@@ -237,7 +256,9 @@ function DesignCard({ design, templates, disabled, onPick }: { design: Detail["d
   const now = !design || design.mode === "style" ? t("content.design.styleNow")
     : design.mode === "template" ? t("content.design.templateNow", { name: TPL[design.template ?? ""] ?? design.template ?? "" })
     : t("content.design.uniqueNow", { name: ARCH[design.archetype ?? ""] ?? "", n: design.variant ?? 1 });
-  const value = !design || design.mode === "style" ? "style" : design.mode === "template" ? design.template ?? "" : "auto";
+  const current = !design || design.mode === "style" ? "style" : design.mode === "template" ? design.template ?? "" : "auto";
+  // while a switch runs the select already shows the new look (a re-roll / pin keeps the current one)
+  const value = pending && pending !== "reroll" && pending !== "current" ? pending : current;
   return (
     <div className="card flex flex-wrap items-center gap-2 p-3 text-sm" data-testid="design">
       <span className="font-bold">{t("content.design.title")}</span>
@@ -253,6 +274,16 @@ function DesignCard({ design, templates, disabled, onPick }: { design: Detail["d
         <button className="btn-ghost px-3 py-1.5 text-xs" disabled={disabled} title={t("content.design.pinHint")}
           onClick={() => onPick("current", true)}>{t("content.design.pin")}</button>
       </div>
+      {pending && (
+        <div className="basis-full" role="status" aria-live="polite" data-testid="design-busy">
+          <div className="flex items-center gap-2 font-semibold text-primary">
+            <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-hidden />
+            {t("content.design.busy")}
+          </div>
+          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-primary/15" aria-hidden><div className="h-full w-1/3 animate-pulse rounded-full bg-primary" /></div>
+          {slow && <p className="mt-1 text-xs text-muted">{t("content.design.busyLong")}</p>}
+        </div>
+      )}
     </div>
   );
 }

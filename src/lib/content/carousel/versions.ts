@@ -131,6 +131,14 @@ const designLabel = (d: PostDesign) => (d.mode === "unique" ? `свой диза
  * arrangement changes; slides arranged by hand in the layer editor keep their layout. A new version records it (`edit`).
  */
 export async function setDesign(postId: string, input: z.infer<typeof DesignChoice>, actor: Actor) {
+  // One switch per carousel at a time: a second click while the slides are being redrawn would build a second version over the first.
+  if (designing.has(postId)) throw new UserError("Дизайн этой карусели уже меняется — подождите несколько секунд.", 409);
+  designing.add(postId);
+  try { return await setDesignNow(postId, input, actor); } finally { designing.delete(postId); }
+}
+const designing = new Set<string>();
+
+async function setDesignNow(postId: string, input: z.infer<typeof DesignChoice>, actor: Actor) {
   const { choice, pin } = DesignChoice.parse(input);
   const { composition, post } = await editable(postId);
   const kit = await getKit(post.business);

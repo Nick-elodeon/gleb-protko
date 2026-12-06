@@ -29,8 +29,8 @@ export function ledger(f: Frame) {
   const rule = (x: number, y: number, w: number, thick = 2) => f.rect('deco-rule', x, y, w, thick, g.ink, { opacity: thick > 3 ? 0.9 : 0.4, blend });
   const vrule = (x: number, ya: number, yb: number) => f.rect('deco-vrule', x, ya, 2, Math.max(0, yb - ya), g.ink, { opacity: 0.4, blend });
   const label = (id: string, text: string, x: number, y: number, anchor: 'start' | 'end', room: number) => {
-    const m = f.measure(mono, 700, 20, 3);
-    f.text(id, ellipsize(text, room, m), x, y, { size: 20, weight: 700, fill: g.ink, family: mono, ls: 3, anchor, wrap: Math.round(room) + 12, maxLines: 1, qa: 'text-label' });
+    const m = f.measure(mono, 700, 24, 3);
+    f.text(id, ellipsize(text, room, m), x, y, { size: 24, weight: 700, fill: g.ink, family: mono, ls: 3, anchor, wrap: Math.round(room) + 12, maxLines: 1, qa: 'text-label' });
   };
   /** The head of the table: counter at the left, the site (or the name) at the right. */
   const meta = (y: number) => {

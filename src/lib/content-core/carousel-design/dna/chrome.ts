@@ -101,7 +101,7 @@ export function numbering(f: Frame, ink: string, x: number) {
     const sweep = Math.max(0.04, (i + 1) / total) * Math.PI * 2;
     for (let k = 0; k <= 36; k++) { const a = -Math.PI / 2 + (sweep * k) / 36; pts.push(`${k ? 'L' : 'M'}${(r + Math.cos(a) * r).toFixed(1)} ${(r + Math.sin(a) * r).toFixed(1)}`); }
     f.path('deco-ring-fill', { d: pts.join(''), width: r * 2, height: r * 2 }, cx - r, cy - r, { stroke: signal, strokeWidth: 4, cap: 'round' });
-    f.text('deco-ring-n', String(i + 1), cx, cy + 8, { size: 22, weight: 700, fill: ink, anchor: 'middle', family: 'Arial,sans-serif', qa: 'decor' });
+    f.text('deco-ring-n', String(i + 1), cx, cy + 8, { size: 24, weight: 700, fill: ink, anchor: 'middle', family: 'Arial,sans-serif', qa: 'decor' });
   } else if (style === 'tab') {
     f.rect('deco-tab', x, f.metaY - 36, 128, 48, signal, { rx: radiusFor(f, 48), qa: 'obstacle' });
     f.text('deco-tab-n', label, x + 64, f.metaY - 2, { size: 24, weight: 700, fill: bestTextOn(signal), ls: 1, anchor: 'middle', family: 'Arial,sans-serif', qa: 'decor' });

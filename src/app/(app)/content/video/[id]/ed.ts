@@ -49,5 +49,7 @@ export type Ed = {
   plaquesShown: boolean;
   /** The caption band as fractions of the frame height; a dragged plaque never enters it. */
   captionBand: { y0: number; y1: number } | null;
+  /** SA MG0/MG5: the export of an auto-montage is reported to the server (numbers only) */
+  reportExport?: (info: { exportSec: number; outputSec: number; cuts: number; animations: number; zooms: number; captionCards: number }) => void;
   claudeLayer?: () => Promise<{ frame: (sourceSec: number) => Promise<ImageBitmap | null>; done: () => void } | null>;
 };

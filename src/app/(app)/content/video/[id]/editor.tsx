@@ -498,7 +498,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, audio, analysis, audioState, asr, recognise, music, setMusic, musicLoading: musicState.loading, musicError: musicState.error, say,
     save, savedVersion: saved.version, dirty, saving, outDur, map, replaceDoc: (d: MontageDoc) => setHist((h) => commit(h, d)),
     selAnim: selAnimLive, setSelAnim, plaquesShown, captionBand: bandFrac,
-    projectId: project.id, claudeLayer: claude.active ? claude.prepareExport : undefined,
+    projectId: project.id, claudeLayer: claude.active ? claude.prepareExport : undefined, reportExport: claude.reportExport,
   };
 
   const outT = map ? (sourceToOutput(map, Math.min(t, mp.duration - 1e-6)) ?? 0) : t;

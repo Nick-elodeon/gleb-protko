@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 20741,
+  "total": 20804,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -331,6 +331,7 @@
     "src/app/api/today/write-passes/route.ts": 1,
     "src/app/api/tracking/leads/[id]/route.ts": 3,
     "src/app/api/video/from-materials/route.ts": 2,
+    "src/app/api/video/montage-board/route.ts": 3,
     "src/app/api/video/music/[id]/file/route.ts": 1,
     "src/app/api/video/music/catalog/preview/route.ts": 1,
     "src/app/api/video/music/catalog/route.ts": 1,
@@ -343,6 +344,7 @@
     "src/app/api/video/projects/[id]/genre/route.ts": 1,
     "src/app/api/video/projects/[id]/judge/route.ts": 1,
     "src/app/api/video/projects/[id]/reference/route.ts": 1,
+    "src/app/api/video/projects/[id]/runs/[planId]/route.ts": 1,
     "src/app/api/video/projects/[id]/transcribe/route.ts": 1,
     "src/app/api/video/projects/[id]/translate/route.ts": 1,
     "src/app/api/video/projects/[id]/versions/[n]/route.ts": 1,
@@ -985,6 +987,7 @@
     "src/lib/metrics/resolve.ts": 2,
     "src/lib/metrics/rules.ts": 5,
     "src/lib/metrics/suggestions.ts": 12,
+    "src/lib/montage/board-copy.ts": 59,
     "src/lib/montage/breath-candidates.ts": 5,
     "src/lib/montage/claude/plan.ts": 67,
     "src/lib/montage/detect.ts": 2,

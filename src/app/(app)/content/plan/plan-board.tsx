@@ -1,4 +1,5 @@
 "use client";
+import { MontageBoard } from "@/components/content/ie/montage-board";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -311,6 +312,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
       </section>
 
       {(biz === "all" ? businesses : [biz]).map((b) => <IdeaBoard key={b} business={b} />)}
+      {(biz === "all" ? businesses : [biz]).map((b) => <MontageBoard key={`m-${b}`} business={b} />)}
 
       {dropped.length > 0 && (
         <details className="card p-3">

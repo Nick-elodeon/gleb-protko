@@ -47,7 +47,7 @@ async function syncIgAccount(c: Ctx, c2: Counts) {
   const tag = { business, connectionId, channel: "instagram" };
 
   for (const m of media) {
-    const base = { ...tag, igMediaId: m.id, postId: byRemote.get(m.id) ?? null, mediaType: m.media_product_type ?? m.media_type, permalink: m.permalink ?? null, postedAt: m.timestamp ? new Date(m.timestamp) : null, likes: m.like_count ?? 0, comments: m.comments_count ?? 0 };
+    const base = { ...tag, igMediaId: m.id, postId: byRemote.get(m.id) ?? null, mediaType: m.media_product_type ?? m.media_type, permalink: m.permalink ?? null, caption: m.caption?.slice(0, 2200) ?? null, thumbnailUrl: m.thumbnail_url && /^https:\/\//u.test(m.thumbnail_url) ? m.thumbnail_url.slice(0, 2000) : null, postedAt: m.timestamp ? new Date(m.timestamp) : null, likes: m.like_count ?? 0, comments: m.comments_count ?? 0 };
     try {
       const ins = await ig.mediaInsights(conn, m.id);
       await upsertInsight({ ...base, views: ins.views ?? 0, reach: ins.reach ?? 0, saves: ins.saved ?? 0, shares: ins.shares ?? 0, interactions: ins.total_interactions ?? 0, raw: ins, fetchedAt: new Date() });

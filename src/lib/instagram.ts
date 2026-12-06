@@ -183,11 +183,11 @@ export async function refreshLongLivedToken(conn: IgConn) {
 
 // ------------------------------------------------------------- insights
 
-export type MediaItem = { id: string; media_type: string; media_product_type?: string; permalink?: string; timestamp?: string; like_count?: number; comments_count?: number };
+export type MediaItem = { id: string; media_type: string; media_product_type?: string; permalink?: string; timestamp?: string; like_count?: number; comments_count?: number; caption?: string; thumbnail_url?: string };
 
 export async function listRecentMedia(conn: IgConn, limit = 30) {
   const r = await graph<{ data: MediaItem[] }>(conn, "GET", `${conn.igUserId}/media`, {
-    fields: "id,media_type,media_product_type,permalink,timestamp,like_count,comments_count", limit,
+    fields: "id,media_type,media_product_type,permalink,timestamp,like_count,comments_count,caption,thumbnail_url", limit,
   });
   return r.data ?? [];
 }

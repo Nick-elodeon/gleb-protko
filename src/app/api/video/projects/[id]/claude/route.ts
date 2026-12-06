@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireSession, HttpError } from "@/lib/auth";
 import { assertCan } from "@/lib/auth/can";
@@ -5,6 +6,7 @@ import { route, json, parseBody, uuidParam } from "@/lib/http";
 import { assertVideoEnabled, getProject } from "@/lib/video-editor/service";
 import { ClaudePlanSchema } from "@/lib/video-editor/doc";
 import { referenceFor } from "@/lib/video-editor/montage-reference";
+import { planFeatures, recordMontageRevision, recordMontageRun } from "@/lib/video-editor/montage-run";
 import { MAX_STILLS, newPlanVersion, jobState, planMontage, reviseMontage, startJob } from "@/lib/video-editor/claude-montage";
 import { MONTAGE_GENRES, type ClaudeMontagePlan } from "@/lib/montage/claude/plan";
 
@@ -21,8 +23,8 @@ const common = {
   framesAllowed: z.boolean().default(false),
 };
 const Body = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("plan"), ...common, request: z.string().trim().min(3).max(2000), genre: z.enum(MONTAGE_GENRES).optional(), reference: z.unknown().optional(), stills: z.array(z.object({ t: z.number().min(0).max(3600), jpeg })).max(MAX_STILLS).default([]) }),
-  z.object({ mode: z.literal("revise"), ...common, plan: ClaudePlanSchema, feedback: z.string().trim().max(2000).optional(), issues: z.array(issue).max(40).optional(),
+  z.object({ mode: z.literal("plan"), ...common, request: z.string().trim().min(3).max(2000), genre: z.enum(MONTAGE_GENRES).optional(), genreSource: z.enum(["confirmed", "changed"]).optional(), genreConfidence: z.number().min(0).max(1).optional(), reference: z.unknown().optional(), stills: z.array(z.object({ t: z.number().min(0).max(3600), jpeg })).max(MAX_STILLS).default([]) }),
+  z.object({ mode: z.literal("revise"), ...common, plan: ClaudePlanSchema, feedback: z.string().trim().max(2000).optional(), planId: z.string().uuid().optional(), issues: z.array(issue).max(40).optional(),
     frames: z.array(z.object({ name: z.string().max(80), t: z.number().min(0).max(3600), jpeg })).max(16).optional() }),
 ]);
 const toJpeg = (b64: string) => {
@@ -41,10 +43,25 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   const base = { business: project.business, projectId: project.id, userId: s.userId, video: b.video, words: b.words, captionBand: b.captionBand, framesAllowed: b.framesAllowed };
   if (b.mode === "plan") {
     const stills = b.stills.map((f) => ({ t: f.t, jpeg: toJpeg(f.jpeg) }));
-    return json({ jobId: startJob(project.id, s.userId, "plan", () => planMontage({ ...base, stills, request: b.request, genre: b.genre, ...referenceFor(b.reference, newPlanVersion()) })) });
+    const version = newPlanVersion();
+    const ref = referenceFor(b.reference, version);
+    // SA MG0: one montage_runs row per plan (numbers and enum words only); a failed write never touches the answer
+    const planId = randomUUID();
+    return json({ jobId: startJob(project.id, s.userId, "plan", async () => {
+      const r = await planMontage({ ...base, stills, request: b.request, genre: b.genre, version, ...ref });
+      const speechSec = b.words.reduce((sum, w) => sum + Math.max(0, w.e - w.s), 0);
+      await recordMontageRun({ planId, business: project.business, projectId: project.id, userId: s.userId, genre: r.plan.genre, genreSource: ref.reference ? "reference" : b.genreSource ?? (b.genre ? "confirmed" : "auto"), genreConfidence: b.genreConfidence ?? null,
+        planVersion: r.plan.planVersion ?? version, reference: (ref.reference as unknown as Record<string, unknown>) ?? null, costCents: r.costCents,
+        features: planFeatures(r.plan, { durationSec: b.video.duration, wordCount: b.words.length, stillCount: r.framesSent, speechSec }, r.costCents) });
+      return { ...r, planId };
+    }) });
   }
   const frames = (b.frames ?? []).map((f) => ({ name: f.name, t: f.t, jpeg: toJpeg(f.jpeg) }));
-  return json({ jobId: startJob(project.id, s.userId, "revise", () => reviseMontage({ ...base, plan: b.plan as ClaudeMontagePlan, feedback: b.feedback, issues: b.issues, frames })) });
+  return json({ jobId: startJob(project.id, s.userId, "revise", async () => {
+    const r = await reviseMontage({ ...base, plan: b.plan as ClaudeMontagePlan, feedback: b.feedback, issues: b.issues, frames });
+    if (b.planId) await recordMontageRevision({ planId: b.planId, business: project.business, costCents: r.costCents, manual: Boolean(b.feedback) });
+    return { ...r, ...(b.planId ? { planId: b.planId } : {}) };
+  }) });
 });
 
 /** Job status: running (with seconds), done (the plan) or error (text for the person). */

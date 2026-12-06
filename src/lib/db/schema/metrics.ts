@@ -16,6 +16,9 @@ export const mediaInsights = pgTable("media_insights", {
   postId: uuid("post_id"),
   mediaType: text("media_type"),
   permalink: text("permalink"),
+  /** SA MG5: the caption and the thumbnail of the media (to recognise which Reels an exported montage became) */
+  caption: text("caption"),
+  thumbnailUrl: text("thumbnail_url"),
   postedAt: ts("posted_at"),
   views: integer("views").notNull().default(0),
   reach: integer("reach").notNull().default(0),

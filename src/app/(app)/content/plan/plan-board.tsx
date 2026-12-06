@@ -432,15 +432,24 @@ function NetworkColumns({ ideas, today, onOpen }: { ideas: IdeaView[]; today: st
 
 /** «Месяц»: the whole month of the shown week; every idea is a chip that opens «что сделать» → the studio with the idea prefilled. */
 function MonthGrid({ ideas, monday, today, onOpen }: { ideas: IdeaView[]; monday: string; today: string; onOpen: (it: IdeaView) => void }) {
-  const first = `${monday.slice(0, 7)}-01`;
+  // the month of the shown week is the month of its Thursday (a week «30 ноя — 6 дек» belongs to December); ‹ › move by months
+  const [shift, setShift] = useState(0);
+  const base = addDaysYmd(monday, 3);
+  const bd = new Date(Date.UTC(Number(base.slice(0, 4)), Number(base.slice(5, 7)) - 1 + shift, 1));
+  const month = bd.toISOString().slice(0, 7);
+  const first = `${month}-01`;
   const start = mondayOf(first);
-  const month = monday.slice(0, 7);
   const cells = Array.from({ length: 42 }, (_, i) => addDaysYmd(start, i));
   const weeks = Array.from({ length: 6 }, (_, w) => cells.slice(w * 7, w * 7 + 7)).filter((w) => w.some((d) => d.slice(0, 7) === month));
   const name = new Date(`${first}T12:00:00Z`).toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
   return (
     <section className="space-y-2" aria-label={`Календарь идей: ${name}`}>
-      <h3 className="h2 capitalize">{name}</h3>
+      <div className="flex items-center gap-2">
+        <button type="button" className="btn-ghost px-3" onClick={() => setShift((x) => x - 1)} aria-label="Прошлый месяц">‹</button>
+        <h3 className="h2 min-w-40 text-center capitalize">{name}</h3>
+        <button type="button" className="btn-ghost px-3" onClick={() => setShift((x) => x + 1)} aria-label="Следующий месяц">›</button>
+        {shift !== 0 && <button type="button" className="btn-quiet" onClick={() => setShift(0)}>К неделе</button>}
+      </div>
       <div className="hidden grid-cols-7 gap-2 text-xs font-bold text-muted md:grid">{WEEKDAY.map((w) => <span key={w} className="px-1">{w}</span>)}</div>
       <div className="grid gap-2 md:grid-cols-7">
         {weeks.flat().map((d) => {

@@ -19,6 +19,8 @@ import { can } from "@/lib/auth/can";
 import { chipOf } from "@/lib/content/publish/queue-view";
 import { DeliveryChip, PackageButton } from "@/components/content/delivery-actions";
 import { RetryPost } from "@/components/content/retry-post";
+import { IdeaScoreBars } from "@/components/content/ie/idea-score-bars";
+import { parseIdeaEngineMeta } from "@/lib/content/ie/schema";
 import { LintPanel } from "@/components/content/lint-panel";
 import { lintPost } from "@/lib/marketing/creative/post-lint";
 import { ackKey } from "@/lib/marketing/creative/lint";
@@ -56,6 +58,10 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
     ? await db().select().from(schema.mediaInsights).where(eq(schema.mediaInsights.postId, id))
     : [];
 
+  // E2 (sa-gap): the forecast of the plan idea the post came from (three scores and their basis)
+  const [ideaRow] = post.ideaId ? await db().select({ title: schema.contentIdeas.title, details: schema.contentIdeas.details }).from(schema.contentIdeas).where(eq(schema.contentIdeas.id, post.ideaId)).limit(1) : [];
+  const forecast = ideaRow ? parseIdeaEngineMeta(ideaRow.details) : null;
+  const forecastIdea = ideaRow?.title?.slice(0, 80) ?? "";
   return (
     <div className="space-y-5">
       <Link href={back.href} className="inline-block text-sm font-bold text-primary" data-testid="back-link">← {back.label}</Link>
@@ -69,6 +75,13 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
         {post.igPermalink && <a href={post.igPermalink} target="_blank" rel="noreferrer" className="text-sm font-bold text-primary">Открыть в Instagram ↗</a>}
       </header>
       <LintPanel postId={post.id} items={lintItems} music={post.music} isVideo={post.format === "reel"} canAck={session?.role === "owner" && post.business === "polar"} locked={["publishing", "published"].includes(post.status)} />
+      {forecast && (
+        <details className="card p-4" data-testid="post-forecast">
+          <summary className="cursor-pointer text-sm font-semibold">Прогноз идеи из плана{forecastIdea ? ` · ${forecastIdea}` : ""}</summary>
+          <div className="mt-3 max-w-md"><IdeaScoreBars ie={forecast} /></div>
+          <p className="mt-2 text-xs text-muted">Оценка из плана: тренды, свои посты, разбор.</p>
+        </details>
+      )}
       {post.status === "failed" && can(session, "content.write", { business: post.business }) && (
         <RetryPost postId={post.id} carousel={carouselMode} aiReady={await aiReady()} reason={post.error} />
       )}

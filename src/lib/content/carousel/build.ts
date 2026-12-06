@@ -10,6 +10,8 @@ import { withDerivedAlt } from "@/lib/content-core/carousel-alt-text";
 import { newKey, putObject } from "@/lib/storage";
 import { getAsset, assetBuffer } from "@/lib/assets";
 import { generateSlidePicture, downloadProductPicture, isGeminiImageReady } from "./images";
+import { drawWithCheck } from "./picture-check";
+import { imageAllowance } from "@/lib/ai";
 import { setCommitter, loadBrief, toComposition, qualityBriefOf, type ComposerOutput, type Brief } from "./composer";
 import { buildLayers, renderLayer, toJpeg, toStoryJpeg, slideSignature, type SlideLayer } from "./render";
 import { assessVersion, type PostQuality } from "./checks";
@@ -54,6 +56,14 @@ export async function currentLayers(postId: string): Promise<SlideLayer[] | null
   return (row?.layers as SlideLayer[] | null) ?? null;
 }
 
+/** Slides after `idx` that will ask the image model for a picture. */
+const generatedAfter = (slides: CarouselComposition["slides"], idx: number) => slides.slice(idx + 1).filter((s) => s.visual.strategy === "generated-context" || s.visual.strategy === "infographic").length;
+/** A redraw is allowed only when the post and the day keep room for the slides that still need a picture. */
+async function redrawFits(postId: string, still: number): Promise<boolean> {
+  const left = await imageAllowance({ type: "post", id: postId });
+  return left.todayLeft >= still + 1 && (left.perPostLeft === null || left.perPostLeft >= still + 1);
+}
+
 type Bg = { assetId: string | null; origin: SlideLayer["origin"]; note?: string; /** A photo of the brand's materials stands in for the picture that could not be made. */ fromPool?: boolean };
 
 
@@ -62,6 +72,8 @@ async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[
   const out: Bg[] = [];
   /** Slides whose picture could not be made: they get a photo of the brand's materials after the loop (typography when there is none). */
   const missing: number[] = [];
+  /** Difference hashes of the pictures drawn for this carousel (picture-check.ts: a repeated picture is drawn again once). */
+  const drawn: string[] = [];
   for (let idx = 0; idx < i.composition.slides.length; idx++) {
     const s = i.composition.slides[idx]!;
     const sig = slideSignature(s.visual as never, i.composition.artDirection);
@@ -87,7 +99,9 @@ async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[
         const r = await downloadProductPicture(v.referenceProduct.imageUrl, i.actorId);
         if ("asset" in r) reference = r.asset.id;
       }
-      const a = await generateSlidePicture({ prompt: v.prompt, artDirection: i.composition.artDirection, referenceAssetId: reference, postId: i.postId, business: brief.business, createdBy: i.actorId, infographic: v.strategy === "infographic" });
+      const { picture: a } = await drawWithCheck(
+        (hint) => generateSlidePicture({ prompt: hint ? `${v.prompt}\n${hint}` : v.prompt, artDirection: i.composition.artDirection, referenceAssetId: reference, postId: i.postId, business: brief.business, createdBy: i.actorId, infographic: v.strategy === "infographic" }),
+        (asset) => assetBuffer(asset), drawn, () => redrawFits(i.postId, generatedAfter(i.composition.slides, idx)));
       out.push({ assetId: a.id, origin: "ai" });
     } catch {
       // generation failed: the slide stays a designed slide (type and template graphics), without an error mark

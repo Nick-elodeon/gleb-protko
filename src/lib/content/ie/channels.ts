@@ -6,6 +6,7 @@
  */
 import { THREADS_WEEK, threadsRuleProblems, type ThreadsPostKind, type ThreadsRuleProblem, type ThreadsSlot } from "../threads-rules";
 import { claimHit } from "../health-claims";
+import { capEmojis, emojiCount, keepPostLines, stripDecorations } from "../threads-format";
 import { facebookFormats, ideaThreadsKinds, instagramFormatOf, isOneOf, type IdeaNetwork, type PanelFormat } from "./taxonomy";
 import type { IdeaChannel, IdeaEngineMeta, ThreadsChannel } from "./schema";
 
@@ -23,11 +24,17 @@ export type DroppedChannel = { network: IdeaNetwork; problems: ThreadsRuleProble
 export function threadsChannelOf(raw: unknown, business?: string | null): { channel: ThreadsChannel | null; problems: DroppedChannel["problems"] } {
   const o = asObject(raw);
   const kind = isOneOf(ideaThreadsKinds, o.kind) ? o.kind : null;
-  const text = clip(o.text, 1000);
+  // THR-FMT: the layout (lines, paragraphs, keycap list) is kept; at most one decorative emoji; over the limit only because of emojis → without them.
+  let text = typeof o.text === "string" ? keepPostLines(capEmojis(o.text), 1000) : "";
   if (!kind || !text) return { channel: null, problems: ["EMPTY"] };
   const pollOptions = kind === "poll" && Array.isArray(o.pollOptions) ? [...new Set(o.pollOptions.map((x) => clip(x, 25)).filter(Boolean))].slice(0, 4) : null;
   const photoBrief = kind === "photo" ? clip(o.photoBrief, 300) || null : null;
-  const problems = threadsRuleProblems({ text, kind, pollOptions, photoBrief }, business);
+  let problems = threadsRuleProblems({ text, kind, pollOptions, photoBrief }, business);
+  if (problems.length === 1 && problems[0] === "TOO_LONG" && emojiCount(text) > 0) {
+    const bare = stripDecorations(text);
+    const again = threadsRuleProblems({ text: bare, kind, pollOptions, photoBrief }, business);
+    if (!again.length) { text = bare; problems = again; }
+  }
   if (problems.length) return { channel: null, problems };
   return {
     channel: { network: "threads", kind, text, topicTag: cleanTopicTag(o.topicTag), pollOptions: pollOptions && pollOptions.length >= 2 ? pollOptions : null, photoBrief, replyIdea: clip(o.replyIdea, 300) || null },

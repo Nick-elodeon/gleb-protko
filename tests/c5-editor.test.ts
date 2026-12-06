@@ -10,6 +10,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 import { useTestEnv } from "./setup-db";
+import { scenePng } from "./scene-png";
 import { resetAiDb, fixture } from "./ai-setup";
 
 useTestEnv();
@@ -21,6 +22,7 @@ let dbm: typeof import("@/lib/db"), ai: typeof import("@/lib/ai"), client: typeo
 const D = () => dbm.db();
 const S = () => dbm.schema;
 let ownerId = "", PNG: Buffer;
+let SCENES: Buffer[] = [];
 const actor = () => ({ kind: "user" as const, id: ownerId });
 const FONT = (n: string) => readFileSync(path.resolve("assets/fonts/free", n.split("_")[0]!, n));
 
@@ -36,7 +38,7 @@ const output = () => ({
 });
 const gfix = (fail: () => boolean = () => false) => {
   const calls: unknown[] = [];
-  return { calls, client: { async generateContent(_m: string, req: unknown) { calls.push(req); if (fail()) throw new Error("model said no"); return { candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: PNG.toString("base64") } }] } }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 1290, candidatesTokensDetails: [{ modality: "IMAGE", tokenCount: 1290 }] } }; } } };
+  return { calls, client: { async generateContent(_m: string, req: unknown) { calls.push(req); if (fail()) throw new Error("model said no"); return { candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: SCENES[calls.length % SCENES.length]!.toString("base64") } }] } }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 1290, candidatesTokensDetails: [{ modality: "IMAGE", tokenCount: 1290 }] } }; } } };
 };
 const runs = async () => Number(((await D().execute(sql`select count(*)::int as n from ai_runs`)) as unknown as { n: number }[])[0]!.n);
 const jpegWithExif = () => sharp({ create: { width: 900, height: 600, channels: 3, background: "#a33" } }).withExif({ IFD0: { Copyright: "secret-owner", Make: "PhoneCo" }, IFD3: { GPSLatitudeRef: "N", GPSLatitude: "56/1 57/1 0/1", GPSLongitudeRef: "E", GPSLongitude: "24/1 6/1 0/1" } }).jpeg().toBuffer();
@@ -51,6 +53,7 @@ beforeAll(async () => {
   sig = await import("@/lib/content/editor/signals"); regen = await import("@/lib/content/editor/regen"); pipe = await import("@/lib/content/carousel/pipeline"); ver = await import("@/lib/content/carousel/versions");
   render = await import("@/lib/content/carousel/render"); comp = await import("@/lib/content/carousel/composer");
   PNG = await sharp({ create: { width: 1080, height: 1350, channels: 3, background: "#335577" } }).png().toBuffer();
+  SCENES = await Promise.all(Array.from({ length: 12 }, (_, i) => scenePng(i)));
 });
 afterAll(async () => { gem.setGeminiFixture(null); client.setFixtureClient(null); await dbm.closeDb(); });
 beforeEach(async () => {

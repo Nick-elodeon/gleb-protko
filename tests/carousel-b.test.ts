@@ -6,6 +6,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vites
 import { eq, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { useTestEnv } from "./setup-db";
+import { scenePng } from "./scene-png";
 import { resetAiDb, fixture } from "./ai-setup";
 
 useTestEnv();
@@ -19,6 +20,7 @@ const S = () => dbm.schema;
 const actor = (id: string) => ({ kind: "user" as const, id });
 let ownerId = "";
 let PNG: Buffer;
+let SCENES: Buffer[] = [];
 
 const SLIDES = [
   { role: "hook", headline: "Тёплый вечер дома", body: "Как создать уют за один вечер", kicker: "Идея", accent: "Тёплый", cta: "", visual: "generated-context", visualPrompt: "Уютная гостиная вечером, мягкий свет" },
@@ -33,7 +35,7 @@ const output = (headline = "Тёплый вечер дома") => ({
 });
 const gfix = () => {
   const calls: unknown[] = [];
-  return { calls, client: { async generateContent(_m: string, req: unknown) { calls.push(req); return { candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: PNG.toString("base64") } }] } }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 1290, candidatesTokensDetails: [{ modality: "IMAGE", tokenCount: 1290 }] } }; } } };
+  return { calls, client: { async generateContent(_m: string, req: unknown) { calls.push(req); return { candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: SCENES[calls.length % SCENES.length]!.toString("base64") } }] } }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 1290, candidatesTokensDetails: [{ modality: "IMAGE", tokenCount: 1290 }] } }; } } };
 };
 const runs = async () => Number(((await D().execute(sql`select count(*)::int as n from ai_runs`)) as unknown as { n: number }[])[0]!.n);
 
@@ -45,6 +47,7 @@ beforeAll(async () => {
   dbm = await import("@/lib/db"); ai = await import("@/lib/ai"); client = await import("@/lib/ai/client"); gem = await import("@/lib/ai/gemini-client"); envm = await import("@/lib/env");
   pipe = await import("@/lib/content/carousel/pipeline"); ver = await import("@/lib/content/carousel/versions"); comp = await import("@/lib/content/carousel/composer");
   PNG = await sharp({ create: { width: 1080, height: 1350, channels: 3, background: "#335577" } }).png().toBuffer();
+  SCENES = await Promise.all(Array.from({ length: 12 }, (_, i) => scenePng(i)));
 });
 afterAll(async () => { gem.setGeminiFixture(null); client.setFixtureClient(null); await dbm.closeDb(); });
 beforeEach(async () => {

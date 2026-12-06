@@ -6,6 +6,7 @@
  * Everything goes through the gateway (`defineAgent` / `runAgent`): no key, pause, budget, C2/C3 photos → a task for a person.
  */
 import { withSeedLessons } from "./design-lessons-seed";
+import { CAROUSEL_MEMORY, brandMemoryFacts, loadCarouselBrandMemory, type CarouselBrandMemory } from "./memory";
 import { ethicsFor } from "@/lib/content/health-claims";
 import { and, desc, eq, inArray, ne, isNotNull } from "drizzle-orm";
 import { z } from "zod";
@@ -120,6 +121,8 @@ export type Brief = {
   lessons: { id: string; rule: string; scope: string }[];
   knowledge: Awaited<ReturnType<typeof knowledgeForPrompt>>;
   base: { composition: CarouselComposition; caption: string } | null;
+  /** Leader carousels and recurring edit requests of this business (memory.ts). */
+  memory: CarouselBrandMemory;
 };
 
 const PRICE = /(?:€\s?\d[\d\s.,]*|\d[\d\s.,]*\s?(?:€|eur\b|euro|евро|eiro))/giu;
@@ -170,6 +173,7 @@ export async function loadBrief(input: ComposerInput): Promise<Brief> {
     post, business: post.business, language: post.language, request, plan, preset: (post.preset as StylePresetId | null) ?? "auto", evidence, catalog,
     forbiddenClaims: kit.forbiddenClaims, allowedPrices: allowed, recentHeadlines, imagesAvailable: await isGeminiImageReady(post.id),
     kit, lessons: await activeLessons(post.business), knowledge: await knowledgeForPrompt(post.business), base,
+    memory: await loadCarouselBrandMemory(post.business, post.id),
   };
 }
 
@@ -229,7 +233,7 @@ export function checkAnswer(out: ComposerOutput, b: Brief, revisionInstructions?
 
 // ------------------------------------------------------------------ context pack
 
-const INSTRUCTIONS = [
+const RULES = [
   "Ты — арт-директор и копирайтер каруселей для Instagram. Делаешь связную раскадровку: каждый слайд добавляет новый шаг истории. Следуй facts.policy.instructions и facts.preset.",
   "Весь текст слайдов и подпись — на языке facts.language. Тон и запреты — только из facts.brand (tone, rules, forbiddenClaims). Не выдумывай цены, скидки, срочность, отзывы, сроки, характеристики и результаты.",
   "Любая цифра в тексте должна быть либо в facts.request/plan, либо в данных страницы (untrusted, источник web:…) с записью в claims (source product-evidence и sourceUrl ровно этой страницы), либо подтверждённой ценой из facts.catalog (source brand-kit, имя товара в тексте). Иначе пиши без цифры.",
@@ -242,6 +246,9 @@ const INSTRUCTIONS = [
   "Если facts.images = false, картинки ИИ недоступны: используй typographic и catalog-image.",
 ].join("\n");
 
+/** The shared craft memory first (SA CAROUSEL_MEMORY_V1), then the panel's own rules: their limits win (the memory says so). */
+export const INSTRUCTIONS = `${CAROUSEL_MEMORY}\n\n# ПРАВИЛА ПАНЕЛИ (строже памяти выше)\n${RULES}`;
+
 function planFacts(b: Brief, input: ComposerInput, task: "compose" | "revise") {
   const range = slideRangeOf(b);
   return {
@@ -250,6 +257,7 @@ function planFacts(b: Brief, input: ComposerInput, task: "compose" | "revise") {
     brand: kitForPrompt(b.kit), ...(b.kit.style ? { brandStyle: safeDeep(voiceForPrompt(b.kit.style)) } : {}), knowledge: b.knowledge.length ? b.knowledge : undefined, lessons: b.lessons.length ? b.lessons.map((l) => ({ scope: l.scope, rule: l.rule })) : undefined,
     catalog: b.catalog, images: b.imagesAvailable, sources: b.evidence.map((e) => e.sourceUrl),
     policy: carouselCompositionPolicy(b.language, range),
+    ...brandMemoryFacts(b.memory),
     ...(b.base ? { currentCarousel: { composition: b.base.composition, caption: b.base.caption } } : {}),
     ...(input.revisionInstructions ? { revisionInstructions: input.revisionInstructions } : {}),
     ...(input.slide ? { onlySlide: input.slide } : {}),

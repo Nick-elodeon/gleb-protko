@@ -28,6 +28,7 @@ import {
   type ThreadsLanguage, type ThreadsPostKind, type ThreadsRuleProblem, type ThreadsSlot,
 } from "../threads-rules";
 import { threadsPublishGate } from "../threads-limit";
+import { THREADS_FORMAT_RULES, capEmojis, emojiCount, keepPostLines, stripDecorations } from "../threads-format";
 import { threadsReplyTasks, type ReplyTask } from "../threads-replies";
 
 type Row = typeof schema.contentIdeas.$inferSelect;
@@ -145,7 +146,9 @@ export const THREADS_WEEK_PROMPT = `Ты пишешь короткие пост�
 
 ЗАПРЕТЫ БИЗНЕСА: @polar — соблюдай блок ниже.
 ${POLAR_ETHICS}
- @homestory — не обещай вывести любое пятно и вечную чистоту; шторы, ткани, замеры и уход — только по facts. Факты одного бизнеса никогда не переносятся в другой.`;
+ @homestory — не обещай вывести любое пятно и вечную чистоту; шторы, ткани, замеры и уход — только по facts. Факты одного бизнеса никогда не переносятся в другой.
+
+${THREADS_FORMAT_RULES}`;
 
 export const threadsWeekWriter = defineAgent<ThreadsWeekInput, ThreadsWeekOutput>({
   key: "threads_week_writer", title: "Написать неделю постов для Threads", feature: "plan", model: "main",
@@ -182,8 +185,15 @@ const problemLine = (codes: string[]) => codes.map((c) => (c in threadsProblemTe
 
 /** Checks one generated post against its slot: kind and extras are forced by the slot, then the pure rules run. */
 export function checkGenerated(post: GeneratedThreadsPost, slot: ThreadsSlot, business?: string | null): { post: GeneratedThreadsPost; problems: string[] } {
-  const fixed: GeneratedThreadsPost = { ...post, kind: slot.kind, photoBrief: slot.kind === "photo" ? post.photoBrief ?? null : null, pollOptions: slot.kind === "poll" ? post.pollOptions ?? null : null };
-  const problems: string[] = threadsRuleProblems(fixed, business);
+  // THR-FMT (SA): keep the lines of the layout, at most one decorative emoji; over the limit only because of emojis → one try without them.
+  const text = keepPostLines(capEmojis(post.text), 1000);
+  const fixed: GeneratedThreadsPost = { ...post, text, kind: slot.kind, photoBrief: slot.kind === "photo" ? post.photoBrief ?? null : null, pollOptions: slot.kind === "poll" ? post.pollOptions ?? null : null };
+  let problems: string[] = threadsRuleProblems(fixed, business);
+  if (problems.length === 1 && problems[0] === "TOO_LONG" && emojiCount(text) > 0) {
+    const bare = stripDecorations(text);
+    const again = threadsRuleProblems({ ...fixed, text: bare }, business);
+    if (!again.length) { fixed.text = bare; problems = again; }
+  }
   if (!isValidTopicTag(fixed.topicTag)) problems.push("TAG_CHARS");
   return { post: fixed, problems };
 }
@@ -373,7 +383,7 @@ export async function editThreadsPost(s: Session, id: string, patch: ThreadsPatc
   const { row, t } = await getRow(s, id);
   guardOpen(row, t);
   const next: ThreadsDetails = { ...t, edited: true, status: "draft" };
-  if (patch.text !== undefined) { const x = patch.text.trim(); if (x.length < 1) throw new UserError("Текст поста не может быть пустым.", 400); next.text = x.slice(0, 1000); }
+  if (patch.text !== undefined) { const x = keepPostLines(patch.text, 1000); if (x.length < 1) throw new UserError("Текст поста не может быть пустым.", 400); next.text = x.slice(0, 1000); }
   if (patch.hook !== undefined) next.hook = patch.hook.trim().slice(0, 120);
   if (patch.kind) next.kind = patch.kind;
   if (patch.topicTag !== undefined) { const tag = patch.topicTag.trim().replace(/^#+/, ""); if (!isValidTopicTag(tag)) throw new UserError("Тег темы: 1–50 знаков, без точки и «&».", 400); next.topicTag = tag; }

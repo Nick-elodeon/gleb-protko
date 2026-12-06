@@ -38,6 +38,7 @@ import { createProject, projectDefaults, startMusic } from "./service";
 import { VIDEO_LIMITS } from "./limits";
 import { tightenPauses, remapTime, isProfane, maskProfanity, bleepFilter } from "./clean-speech";
 import { detectLanguage } from "./caption-text";
+import { whisperAvailable, whisperWords } from "./whisper-local";
 
 export const FROM_MATERIALS = {
   maxClips: 8,
@@ -202,7 +203,7 @@ export type FromMaterialsResult = {
   segments: ClipSeg[]; broll: BrollSeg[]; costCents: number; framesSent: number;
 };
 
-type Clip = { m: MaterialItem; name: string; file: string; probe: Probe; spans: Span[]; texts: ClipText[]; words: Word[]; stills: Array<{ t: number; jpeg: Buffer }> };
+type Clip = { m: MaterialItem; name: string; file: string; probe: Probe; spans: Span[]; pcm?: Float32Array; texts: ClipText[]; words: Word[]; stills: Array<{ t: number; jpeg: Buffer }> };
 
 const PICK_SCHEMA = {
   type: "object", additionalProperties: false, required: ["title", "summary", "segments", "broll"],
@@ -318,14 +319,15 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       total += info.duration;
       if (total > FROM_MATERIALS.maxTotalSec) throw new HttpError(413, `Вместе больше ${FROM_MATERIALS.maxTotalSec / 60} мин видео.`);
       let spans: Span[] = [];
+      let samples: Float32Array | undefined;
       if (info.hasAudio) {
         const raw = await pcm(file).catch(() => Buffer.alloc(0));
         if (raw.length >= 4 * ANALYSIS_RATE) {
-          const samples = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length - (raw.length % 4)));
+          samples = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length - (raw.length % 4)));
           spans = speechSpans(rmsWindows(samples, ANALYSIS_RATE));
         }
       }
-      clips.push({ m: r.m, name: r.a.originalName ?? `clip${clips.length + 1}`, file, probe: info, spans, texts: [], words: [], stills: [] });
+      clips.push({ m: r.m, name: r.a.originalName ?? `clip${clips.length + 1}`, file, probe: info, spans, pcm: samples, texts: [], words: [], stills: [] });
     }
     const perClip = Math.max(6, Math.min(FROM_MATERIALS.framesPerClip, Math.floor(FROM_MATERIALS.maxFrames / clips.length)));
     for (const c of clips) {
@@ -337,7 +339,23 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       }
     }
 
-    // 2. speech by pieces (the text of a piece is laid over its voiced parts)
+    // 2. speech on our own server (whisper.cpp, no paid API): timed words of every clip with a voice
+    if (await whisperAvailable()) {
+      const voiced = clips.filter((c) => c.pcm && c.spans.length);
+      let done = 0;
+      for (const c of voiced) {
+        onStage("speech", `${++done}/${voiced.length}`);
+        try {
+          const r = await whisperWords(c.pcm as Float32Array, ANALYSIS_RATE, "auto");
+          c.words = r.words.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
+          for (const w of speechWindows(c.spans)) {
+            const text = c.words.filter((x) => x.start >= w.start - 0.2 && x.start < w.end).map((x) => x.text).join(" ").trim();
+            if (text) c.texts.push({ start: w.start, end: w.end, text });
+          }
+        } catch (e) { console.error("[from-materials] whisper", (e as Error).message); }
+      }
+    }
+    for (const c of clips) c.pcm = undefined;
     if (!speechBlocked) {
       const jobs = clips.flatMap((c, ci) => speechWindows(c.spans).map((w) => ({ ci, w })));
       let done = 0;

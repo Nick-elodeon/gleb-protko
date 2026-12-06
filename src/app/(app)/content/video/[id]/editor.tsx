@@ -190,8 +190,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   }, [file]);
 
   // ---- speech in the browser (Whisper, as in Social Assist): no Gemini, nothing leaves the device.
-  // A fresh cut (`?auto=claude`) without words reads its speech first; then the AI montage starts by itself.
-  const [asr, setAsr] = useState<{ busy: boolean; progress: AsrProgress | null; error: string }>({ busy: false, progress: null, error: "" });
+    const [asr, setAsr] = useState<{ busy: boolean; progress: AsrProgress | null; error: string }>({ busy: false, progress: null, error: "" });
   const asrRun = useRef<AbortController | null>(null);
   const recognise = useCallback(async (lang: "lv" | "ru" | "en") => {
     if (!audio || asrRun.current) return false;
@@ -209,13 +208,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       return false;
     } finally { asrRun.current = null; }
   }, [audio, setProj]);
-  const autoAsrTried = useRef(false);
-  useEffect(() => {
-    if (!autoClaude || autoAsrTried.current || !canWrite || !audio || proj.words?.length) return;
-    autoAsrTried.current = true;
-    void recognise((proj.speechLanguage ?? "lv") as "lv" | "ru" | "en");
-  }, [autoClaude, canWrite, audio, proj.words?.length, proj.speechLanguage, recognise]);
-  const waitWords = autoClaude && !proj.words?.length && (asr.busy || audioState === "working" || (!!audio && !autoAsrTried.current));
+  // the words of a fresh cut come from the server (whisper there); the browser recogniser is the manual button only
+  const waitWords = false;
 
   // ---- music track (local too)
   // A library track (`music.trackId`) is fetched from the private route on any device; without it the track is the local file of this browser.

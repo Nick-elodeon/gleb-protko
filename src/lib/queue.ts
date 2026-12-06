@@ -81,6 +81,8 @@ export const Q = {
   contentIdeaDrafts: "content-idea-drafts",
   /** Idea engine IE3: measure published posts at their windows, weekly leaders (read-only, from media_insights). */
   ideaOutcomes: "idea-outcomes",
+  /** A6: «Разобрать идею» / «Оценить неделю» — { ids, actorId, batch } analysis + three scores + drafts for stored ideas. Never retried. */
+  ideaAnalyse: "idea-analyse",
   contentDigest: "content-digest",
   contentReminders: "content-reminders",
   // «Ремикс»: { runId } one own pool video → 2–3 draft video projects of the same business (src/lib/remix/run.ts). Never retried
@@ -136,6 +138,8 @@ export async function enqueue(name: QueueName, data: object = {}, opts: { startA
   // ffmpeg work of minutes: no retry (the run is claimed once), long enough life for three renders
   if (name === Q.remixRun) return b.send(name, data, { retryLimit: 0, expireInSeconds: 60 * 60, ...opts });
   if (name === Q.adsOffice) return b.send(name, data, { retryLimit: 0, expireInSeconds: 30 * 60, ...opts });
+  // AI calls per idea: a cut-off job leaves the «разбираем» mark to expire (30 min), the person presses again; no paid retry
+  if (name === Q.ideaAnalyse) return b.send(name, data, { retryLimit: 0, expireInSeconds: 30 * 60, ...opts });
   return b.send(name, data, {
     retryLimit: name === Q.publishPost ? 4 : 2,
     retryDelay: 60,

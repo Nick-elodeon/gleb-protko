@@ -16,6 +16,7 @@ import { assertContent, assertScope, inScope } from "./access";
 import { notThreadsFeedRow } from "./threads-sql";
 import { richIdeaBrief, isYmd, PILLARS, type PillarKey, type Fmt } from "./pure";
 import { parseIdeaEngineMeta, type IdeaEngineMeta } from "../ie/schema";
+import { queuedMark } from "./idea-queued";
 
 type Idea = typeof schema.contentIdeas.$inferSelect;
 type S = AuthSession;
@@ -89,6 +90,9 @@ export async function updateIdea(s: S, id: string, patch: IdeaPatch): Promise<Id
   if (patch.cta !== undefined) set.cta = clip(patch.cta, 200);
   if (patch.business) set.business = patch.business;
   if (patch.details) set.details = { ...cur.details, ...patch.details };
+  // The analysis described the old words: the plan shows «идея изменилась — разобрать заново» (the scores stay until then).
+  const words = (patch.title !== undefined && clip(patch.title, 200) !== cur.title) || (patch.hook !== undefined && clip(patch.hook, 600) !== cur.hook);
+  if (words && !patch.details && (cur.details as { ie?: unknown } | null)?.ie) set.details = { ...cur.details, ieStale: true };
   if (patch.date !== undefined) {
     const keepTime = cur.plannedAt ? new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Riga", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(cur.plannedAt) : TIME_DEFAULT;
     set.plannedAt = plannedAtOf(patch.date, patch.time ?? keepTime);
@@ -310,7 +314,7 @@ export async function replaceIdea(s: S, id: string, request = ""): Promise<Repla
     const rub = (await loadRubrics(cur.business)).find((r) => r.key === more.rubric);
     const idea = await updateIdea(s, id, {
       title, hook: hook ?? "", cta: cta ?? "", ...(rub ? { pillar: rub.pillar } : {}),
-      details: { ...more, why: why ?? "", placeholder: false, mode: "ai", alternatives: rest, replaced: [...history, prev] },
+      details: { ...more, why: why ?? "", placeholder: false, mode: "ai", alternatives: rest, replaced: [...history, prev], ie: null, ieStale: null, pickedBy: null },
     });
     return { idea, mode: "ai", note: "Взята запасная идея этого слота — без нового запроса к ИИ." };
   }
@@ -319,7 +323,7 @@ export async function replaceIdea(s: S, id: string, request = ""): Promise<Repla
   void contentIdeaWriter;
   const r = await runAgent("content_idea_writer", { type: "content_idea", id }, { ideaId: id, request: request.slice(0, 400) }, userActor(s.userId), { business: cur.business, idempotencyKey: `replace:${id}:${Date.now()}` });
   // The generated plan of the old idea (scenario, caption draft, materials) does not describe the new one.
-  const stale = { angle: null, format_plan: null, caption_draft: null, hook_type: null, evidence_refs: [], materials: null, self_scores: null, alternatives: [] };
+  const stale = { angle: null, format_plan: null, caption_draft: null, hook_type: null, evidence_refs: [], materials: null, self_scores: null, alternatives: [], ie: null, ieStale: null, pickedBy: null };
   if (r.mode === "ai" && r.output) {
     const o = ReplaceOutput.parse(r.output);
     const idea = await updateIdea(s, id, { title: o.title, hook: o.hook, cta: o.cta, details: { ...stale, why: o.why, placeholder: false, mode: "ai", replaced: [...history, prev] } });
@@ -346,6 +350,8 @@ export type IdeaView = {
   lineage?: string | null; parentIdeaId?: string | null;
   /** A Threads post (source `threads`): what the Threads week keeps in `details.threads`. */
   threads?: { kind: string; text: string; topicTag: string; pollOptions?: string[]; photoBrief?: string; replyIdea?: string; weekStart: string; planKey?: string; slot?: string; ideaId?: string } | null;
+  /** A6: «Разобрать идею» in work (ISO time it was asked), the last failure, the words changed after the analysis. */
+  ieQueued?: string | null; ieError?: string | null; ieStale?: boolean;
 };
 /** Views plus the linked post's status (one query), so the plan card says "ready / scheduled / published" instead of a bare "draft". */
 export async function ideaViewsWithPosts(ideas: Idea[]): Promise<IdeaView[]> {
@@ -360,7 +366,7 @@ export function ideaView(i: Idea): IdeaView {
   return {
     id: i.id, title: i.title, format: i.format as Fmt, pillar: i.pillar, rubric: typeof d.rubric === "string" ? d.rubric : null, status: i.status, business: i.business, date: ideaDate(i), time,
     hook: i.hook, cta: i.cta, postId: i.postId, planRunId: i.planRunId, source: i.source, labItemId: typeof d.labItemId === "string" ? d.labItemId : null, reason: typeof d.reason === "string" ? d.reason : null,
-    ie: parseIdeaEngineMeta(d), lineage: i.lineage ?? null, parentIdeaId: i.parentIdeaId ?? null, threads: threadsOf(i.source, d.threads),
+    ie: parseIdeaEngineMeta(d), ieQueued: queuedMark(d)?.at ?? null, ieError: typeof d.ieError === "string" ? d.ieError : null, ieStale: d.ieStale === true, lineage: i.lineage ?? null, parentIdeaId: i.parentIdeaId ?? null, threads: threadsOf(i.source, d.threads),
   };
 }
 function threadsOf(source: string, raw: unknown): IdeaView["threads"] {

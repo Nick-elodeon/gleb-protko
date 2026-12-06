@@ -16,7 +16,8 @@ import { DateTimeField } from "@/components/ui/date-time-field";
 import { useToast } from "@/components/ui/toast";
 import { rigaLocalToIso, toRigaLocalInput } from "@/components/ui/datetime";
 import { MakeChoices } from "@/components/content/idea-make";
-import { IdeaScoreMini } from "@/components/content/ie/idea-score-bars";
+import { IdeaScoreMini, IdeaScoreStrip } from "@/components/content/ie/idea-score-bars";
+import { IdeaAnalyseButton } from "@/components/content/ie/idea-analyse-button";
 import { DragGhost, dropClass, useCalendarDrag } from "@/components/content/calendar-drag";
 import { api, errorMessage } from "@/lib/api-client";
 import { LIVE_POST, dragRule, hourRange, planMove, sortDay, type CalItem, type DragRule, type DropTarget, type LockReason } from "@/lib/content/d/calendar-move";
@@ -315,7 +316,12 @@ function CardDialog({ c, rule, canWrite, onClose, onMove }: { c: CalCard; rule: 
       <div className="space-y-4 text-sm">
         {c.hook && <p className="text-muted">{c.hook}</p>}
         {c.error && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2">{c.error}</p>}
-        {c.ie && <IdeaScoreMini ie={c.ie} />}
+        {c.ie ? <IdeaScoreStrip ie={c.ie} /> : c.kind === "idea" && canWrite && c.business ? (
+          <div className="space-y-1.5 rounded-lg border border-dashed border-line p-2.5">
+            <p className="text-micro text-muted">{t("content.ieAnalyse.none")}</p>
+            <IdeaAnalyseButton ideaId={c.id} onDone={onClose} />
+          </div>
+        ) : null}
         <div className="space-y-1.5 border-t border-line pt-3">
           <p className="font-bold">{t("content.planCal.moveTo")}</p>
           {rule.draggable ? (

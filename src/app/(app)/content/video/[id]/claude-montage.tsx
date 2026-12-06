@@ -77,11 +77,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type ClaudeMontageApi = ReturnType<typeof useClaudeMontage>;
 
-export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun }: {
+export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun, initialRequest }: {
   /** a request brought from the post page («Попросить ИИ изменить»): prefilled, the person presses «Поправить» */
   initialFeedback?: string;
   /** `?auto=claude` (a fresh cut from materials): Claude's montage with graphics starts by itself once the video and words are loaded */
   autoRun?: boolean;
+  /** the owner's task brought from the studio (motion style, caption language, what goes at the end) */
+  initialRequest?: string;
   projectId: string; canWrite: boolean; url: string | null; words: Word[]; video: VideoInfo | null; sourceTime: number; fontFamily: string;
   /** animation timing and hand edits as the project has them */
   timing: MontageAnim[] | undefined;
@@ -101,7 +103,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const [phase, setPhase] = useState<"" | "stills" | "running" | "checking" | "fixing">("");
   const [error, setError] = useState("");
   const [spent, setSpent] = useState(0);
-  const [request, setRequest] = useState(DEFAULT_REQUEST);
+  const [request, setRequest] = useState(initialRequest?.trim() ? `${initialRequest.trim()}\n\n${DEFAULT_REQUEST}` : DEFAULT_REQUEST);
   const [feedback, setFeedback] = useState(initialFeedback ?? "");
   const [remember, setRemember] = useState(false);
   const [show, setShow] = useState(true);

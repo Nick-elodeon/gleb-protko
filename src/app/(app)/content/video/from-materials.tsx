@@ -56,7 +56,7 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
           setJob(st);
           if (st.status !== "running" && timer.current) { clearInterval(timer.current); timer.current = null; }
           // done: straight into the editor, where Claude adds graphics and captions by itself
-          if (st.status === "done") router.push(`${st.result.url}${st.result.url.includes("?") ? "&" : "?"}auto=claude`);
+          if (st.status === "done") router.push(`${st.result.url}${st.result.url.includes("?") ? "&" : "?"}auto=claude&req=${encodeURIComponent(request.slice(0, 1500))}`);
         } catch (e) { setError(errorMessage(e)); if (timer.current) { clearInterval(timer.current); timer.current = null; } }
       }, 3000);
     } catch (e) { setError(errorMessage(e)); }

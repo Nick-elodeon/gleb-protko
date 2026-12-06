@@ -38,14 +38,14 @@ import { createProject, projectDefaults, startMusic } from "./service";
 import { VIDEO_LIMITS } from "./limits";
 
 export const FROM_MATERIALS = {
-  maxClips: 6,
+  maxClips: 8,
   maxClipSec: 600,
   maxTotalSec: 900,
   /** Output: what the editor accepts (60 s) minus a margin for its own cuts. */
   minOut: 15,
   maxOut: 58,
   framesPerClip: 24,
-  maxFrames: 96,
+  maxFrames: 128,
   /** Speech is transcribed in pieces of up to this length: the text of a piece gets its time. */
   windowSec: 20,
   minSegment: 0.8,

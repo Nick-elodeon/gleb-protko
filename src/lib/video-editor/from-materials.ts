@@ -10,7 +10,7 @@
  * Задача долгая (минуты): маршрут запускает её в фоне, страница опрашивает этап. Одна сборка на сервер за раз (ffmpeg тяжёлый).
  */
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -36,6 +36,7 @@ import { label, storeSheets, dropSheets, type StoredSheets } from "./frames";
 import { brandFor, CLAUDE_MONTAGE_AGENT } from "./claude-montage";
 import { createProject, projectDefaults, startMusic } from "./service";
 import { VIDEO_LIMITS } from "./limits";
+import { tightenPauses, remapTime, isProfane, maskProfanity, bleepFilter } from "./clean-speech";
 
 export const FROM_MATERIALS = {
   maxClips: 8,
@@ -255,6 +256,8 @@ const system = (lang: Lang) => `Ты — режиссёр монтажа кор�
 Правила:
 - Итог ${FROM_MATERIALS.minOut}–${FROM_MATERIALS.maxOut} с (лучше 35–55). Куски в порядке показа; один клип можно брать несколько раз, но куски не повторяются.
 - Речь — главное. Расшифровка дана по ФРАЗАМ с точным временем: кусок с речью — это одна или несколько ЦЕЛЫХ фраз подряд (start = начало первой фразы, end = конец последней). Никогда не начинай и не заканчивай кусок внутри фразы.
+- Мат и грубые слова: фразы с ними не бери, если без них мысль понятна; если фраза нужна — бери, мат автоматически запикается, а в титрах будет закрыт звёздочками.
+- Динамика: паузы внутри кусков потом вырезаются автоматически, поэтому выбирай по смыслу, а не по паузам.
 - Сохраняй смысл и контекст: если фраза продолжает или объясняет предыдущую («поэтому», «а вот», «и он»), бери их вместе. Лучше меньше склеек и куски по 4–15 с, чем много коротких обрывков: зритель должен понять мысль, не услышав пропущенного.
 - Первые 2 секунды — сильный кадр или фраза-крючок. Дальше логика обзора: что за объект → детали → итог.
 - Куски без речи (общий план, детали) — 1,5–4 с, только между фразами. Тряску, расфокус, пол/потолок, случайные кадры не бери.
@@ -396,7 +399,12 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     const segments = cleanSegments((picks.segments ?? []).map((sg) => clips[sg.clip] ? snapToPhrases(sg, phrasesOf(clips[sg.clip].spans), clips[sg.clip].probe.duration) : sg), clips.map((c) => c.probe.duration));
     const seconds = +segments.reduce((n, x) => n + x.end - x.start, 0).toFixed(2);
     if (seconds < FROM_MATERIALS.minOut) throw new HttpError(502, `ИИ выбрал слишком мало (${seconds} с). Уточните задачу и запустите ещё раз.`);
-    const broll = cleanBroll(picks.broll ?? [], clips.map((c) => c.probe.duration), seconds);
+    const brollRaw = cleanBroll(picks.broll ?? [], clips.map((c) => c.probe.duration), seconds);
+    // owner's rules (06.12): speech without pauses — every gap over 0.3 s inside a voiced piece is cut; b-roll follows its moment
+    const chosen = segments.slice();
+    segments.splice(0, segments.length, ...tightenPauses(chosen, (ci) => clips[ci]?.spans ?? []));
+    const tight = +segments.reduce((n, x) => n + x.end - x.start, 0).toFixed(2);
+    const broll = cleanBroll(brollRaw.map((b) => ({ ...b, at: remapTime(b.at, chosen, segments) })), clips.map((c) => c.probe.duration), tight);
 
     // 4. cut, bring to 1080×1920, join
     const out = path.join(dir, "out.mp4");
@@ -434,6 +442,17 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       }
       if ((await stat(out)).size <= VIDEO_LIMITS.maxBytes * 0.95) break;
     }
+    // swear words: bleeped in the sound (their time on the output timeline from the word timing)
+    const bad = wordsOnOutput(segments, clips.map((c) => c.words)).filter((w) => isProfane(w.raw ?? w.text)).map((w) => ({ start: w.start, end: w.end }));
+    if (bad.length) {
+      const dur = (await probe(out)).duration;
+      const fc = bleepFilter(bad, dur);
+      if (fc) {
+        const bleeped = path.join(dir, "bleeped.mp4");
+        await ff(["-y", "-i", out, "-filter_complex", fc, "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", bleeped]);
+        await rename(bleeped, out);
+      }
+    }
     const buf = await readFile(out);
     if (buf.length > VIDEO_LIMITS.maxBytes) throw new HttpError(413, "Черновик вышел больше 100 МБ. Выберите меньше видео.");
     const outProbe = await probe(out);
@@ -451,7 +470,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       ...(third ? { rights: third.rights, authorKind: third.authorKind, authorLabel: third.authorLabel } : {}),
       title: `Сборка: ${title}`.slice(0, 120), description: (picks.summary ?? "").slice(0, 1000),
     }).where(eq(schema.materialItems.id, asset.materialId));
-    const words = wordsOnOutput(segments, clips.map((c) => c.words));
+    const words = wordsOnOutput(segments, clips.map((c) => c.words)).map((w) => ({ ...w, text: maskProfanity(w.text) }));
     const defaults = await projectDefaults(input.business);
     const duration = +Math.min(outProbe.duration, VIDEO_LIMITS.maxTotalSeconds).toFixed(3);
     const project = await createProject(s, {
@@ -461,7 +480,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     });
     return {
       projectId: project.id, assetId: asset.id, url: `/content/video/${project.id}?source=${asset.id}`, title, summary: (picks.summary ?? "").slice(0, 600),
-      seconds, segments, broll, costCents, framesSent,
+      seconds: tight, segments, broll, costCents, framesSent,
     };
   } finally {
     await rm(dir, { recursive: true, force: true });

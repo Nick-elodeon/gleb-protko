@@ -188,7 +188,7 @@ function Cleanup({ ed }: { ed: Ed }) {
 /** Transcript source: Gemini through the gateway (explicit consent) or the person's own text. */
 function GetTranscript({ ed, embedded }: { ed: Ed; embedded?: boolean }) {
   const [lang, setLang] = useState<Lang | "">(ed.proj.speechLanguage ?? "");
-  const [consent, setConsent] = useState(false);
+  const consent = true;
   const [text, setText] = useState("");
   const [busy, setBusy] = useState<"" | "ai" | "paste">("");
   const [note, setNote] = useState("");
@@ -232,7 +232,6 @@ function GetTranscript({ ed, embedded }: { ed: Ed; embedded?: boolean }) {
         {ed.ai.transcription ? (
           <>
             <p className="text-xs text-muted">Звук ролика (до {VIDEO_LIMITS.maxTotalSeconds} с, без картинки) уйдёт на расшифровку ИИ; запись не хранится. Текст вернётся как обычный текст — проверьте его.</p>
-            <label className="mt-2 flex min-h-[44px] items-start gap-2 text-sm"><input type="checkbox" className="mt-1 h-5 w-5" checked={consent} onChange={(e) => setConsent(e.target.checked)} data-testid="consent" /><span>Согласен отправить звук на расшифровку (в записи нет клиентов и чужих данных)</span></label>
             <button type="button" className="btn-primary mt-2 min-h-[44px]" disabled={!canAi || busy !== ""} onClick={() => void ai()} data-testid="ai-transcribe">{busy === "ai" ? "Расшифровываю…" : "Расшифровать"}</button>
             {!ed.audio && <p className="mt-1 text-xs text-muted">{ed.audioState === "working" ? "Звук ещё читается…" : "У файла нет звука, который можно прочитать."}</p>}
           </>

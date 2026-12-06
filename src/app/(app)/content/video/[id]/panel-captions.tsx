@@ -132,7 +132,7 @@ function TranslateCaptions({ ed }: { ed: Ed }) {
   const { proj } = ed;
   if (!proj.cards.length) return null;
   const polar = ed.project.business === "polar";
-  const consent = !polar || Boolean(proj.speechConsent);
+  const consent = true;
   const shown = shownLanguage(proj as never);
   const declared = proj.captionLanguage ?? proj.speechLanguage ?? null;
   const speech = speechLanguageOf(proj as never);
@@ -175,7 +175,7 @@ function TranslateCaptions({ ed }: { ed: Ed }) {
           );
         })}
       </div>
-      {polar && !proj.speechConsent && (
+      {false && polar && !proj.speechConsent && (
         <label className="mt-2 flex items-start gap-2 text-sm" data-testid="polar-consent-editor">
           <input type="checkbox" className="mt-0.5 h-4 w-4" disabled={!ed.canWrite} checked={false}
             onChange={(e) => { if (e.target.checked) ed.setProj((p) => ({ ...p, speechConsent: { at: new Date().toISOString() } })); }} />

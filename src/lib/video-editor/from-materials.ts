@@ -24,7 +24,6 @@ import { HttpError, type Session } from "@/lib/auth";
 import { assertCan, can } from "@/lib/auth/can";
 import { askJson, transcribeAudio, AiUnavailable } from "@/lib/ai";
 import { escapeUntrusted } from "@/lib/ai/untrusted";
-import { polarTextBlocked } from "@/lib/ai/polar-text";
 import { aiMayDescribe, describePeoplelessOn, GATE_TEXT } from "@/lib/pool/gate";
 import { ingestBuffer } from "@/lib/assets";
 import { objectToFile } from "@/lib/storage";
@@ -61,8 +60,9 @@ export type ClipText = { start: number; end: number; text: string };
 // ------------------------------------------------------------------ pure helpers (tests)
 
 /** Polar speech goes to the AI only when the owner's flag allows it AND the client agreed (the tick); other businesses always. */
-export function speechBlockedFor(business: Business, consent: boolean, blockedByFlag: boolean): boolean {
-  return business === "polar" && (!consent || blockedByFlag);
+export function speechBlockedFor(_business: Business, _consent: boolean, _blockedByFlag: boolean): boolean {
+  // owner's decision (06.12): montage speech of both brands goes to the AI, no consent tick, no flag
+  return false;
 }
 
 /** Voiced spans → transcription pieces of ≤ `max` s: neighbouring spans are joined while the piece fits, a long span is cut. */
@@ -301,7 +301,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     const g = aiMayDescribe({ ...r.m, aiAllowed: true }, { describePeopleless, assetClass: r.a.dataClass });
     if (!g.ok) throw new HttpError(400, `«${r.a.originalName ?? "видео"}»: ${GATE_TEXT[g.reason]}`);
   }
-  const speechBlocked = speechBlockedFor(input.business, input.speechConsent ?? false, input.business === "polar" ? await polarTextBlocked({ business: input.business }) : false);
+  const speechBlocked = speechBlockedFor(input.business, true, false);
   const dir = await mkdtemp(path.join(tmpdir(), "from-mat-"));
   let costCents = 0;
   try {

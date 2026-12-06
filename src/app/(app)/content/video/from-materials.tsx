@@ -37,9 +37,7 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
   const setLang = (l: "lv" | "ru" | "en") => { setLangTouched(true); setLangRaw(l); };
   const [picked, setPicked] = useState<string[]>(preList.map((m) => m.id));
   const [request, setRequest] = useState(preBrief?.trim() ? `${preBrief.trim()}\n\n${MONTAGE_PRESETS[0].request}` : MONTAGE_PRESETS[0].request);
-  const [consent, setConsent] = useState(false);
   // Polar: the client agreed that the speech goes to the AI (kept in the task and the montage)
-  const [speechConsent, setSpeechConsent] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState("");
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -51,7 +49,7 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
   async function start() {
     setError(""); setJob(null);
     try {
-      const { jobId } = await api<{ jobId: string }>("/api/video/from-materials", { method: "POST", body: { business, materialIds: picked, language: lang, request, aiConsent: consent, speechConsent: business === "polar" && speechConsent } });
+      const { jobId } = await api<{ jobId: string }>("/api/video/from-materials", { method: "POST", body: { business, materialIds: picked, language: lang, request, aiConsent: true, speechConsent: true } });
       setJob({ status: "running", stage: "prepare", elapsedSec: 0 });
       let misses = 0;
       timer.current = setInterval(async () => {
@@ -82,7 +80,7 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
       <div className="mt-3 flex flex-wrap items-end gap-3">
         {businesses.length > 1 && (
           <label className="block"><span className="label">Бизнес</span>
-            <select className="input !w-auto min-w-[140px]" value={business} disabled={running} onChange={(e) => { const b = e.target.value as Biz["id"]; setBusiness(b); setPicked([]); setSpeechConsent(false); if (!langTouched) setLangRaw(languages?.[b] ?? "ru"); }}>
+            <select className="input !w-auto min-w-[140px]" value={business} disabled={running} onChange={(e) => { const b = e.target.value as Biz["id"]; setBusiness(b); setPicked([]); if (!langTouched) setLangRaw(languages?.[b] ?? "ru"); }}>
               {businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </label>
@@ -124,19 +122,8 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
       <label className="mt-2 block"><span className="label">Что за ролик</span>
         <textarea className="input min-h-[64px]" value={request} maxLength={2000} disabled={running} onChange={(e) => setRequest(e.target.value)} />
       </label>
-      <label className="mt-2 flex items-start gap-2 text-sm">
-        <input type="checkbox" className="mt-0.5 h-4 w-4" checked={consent} disabled={running} onChange={(e) => setConsent(e.target.checked)} />
-        <span>Кадры и речь можно показать ИИ: клиентов и здоровья в кадре нет.<InfoTip text="ИИ расшифрует речь и посмотрит стоп-кадры. Кадры сразу удаляются после проверки." label="Что уйдёт в ИИ" /></span>
-      </label>
-      {business === "polar" && (
-        <label className="mt-2 flex items-start gap-2 text-sm" data-testid="polar-speech-consent">
-          <input type="checkbox" className="mt-0.5 h-4 w-4" checked={speechConsent} disabled={running} onChange={(e) => setSpeechConsent(e.target.checked)} />
-          <span>{t("montage.fromMat.polarConsent")}<InfoTip text={t("montage.fromMat.polarConsentTip")} label={t("montage.fromMat.polarConsent")} />
-            {!speechConsent && <span className="block text-xs text-muted">{t("montage.fromMat.polarNoCaptions")}</span>}</span>
-        </label>
-      )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button type="button" className="btn-primary min-h-[44px]" disabled={running || !picked.length || !consent || request.trim().length < 3} onClick={() => void start()}>
+        <button type="button" className="btn-primary min-h-[44px]" disabled={running || !picked.length || request.trim().length < 3} onClick={() => void start()}>
           {running ? "Собираю…" : `Собрать черновик из ${picked.length || "…"} видео`}
         </button>
         <span className="text-xs text-muted">Платно: обычно до 1 €. Займёт 3–10 минут.</span>

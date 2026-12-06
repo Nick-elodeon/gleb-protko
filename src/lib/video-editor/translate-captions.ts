@@ -10,7 +10,6 @@ import { db, schema } from "@/lib/db";
 import { AiUnavailable, askJson } from "@/lib/ai";
 import { escapeUntrusted } from "@/lib/ai/untrusted";
 import { HttpError } from "@/lib/auth";
-import { polarTextBlocked } from "@/lib/ai/polar-text";
 import { CLAUDE_MONTAGE_AGENT } from "./claude-montage";
 import { parseDoc, toProject, type MontageDoc } from "./doc";
 import { applyCardTexts, applyPlaqueTexts, cardTexts, detectLanguage, looksLike, plaqueSlots, rememberTrack, sentencesOf, spreadOverCards, switchTrack, type CapLang } from "./caption-text";
@@ -52,8 +51,6 @@ const IN_LANG: Record<CapLang, string> = { lv: "латышском", ru: "рус
  * and asked again from the main model. Polar only with the person's consent (the client agreed that the speech goes to the AI).
  */
 export async function translateLines(c: { projectId: string; business: string; userId: string | null; consent?: boolean }, lines: string[], lang: CapLang): Promise<string[]> {
-  if (c.business === "polar" && !c.consent) throw new HttpError(400, "Речь Polar уходит в ИИ только с согласия клиента: отметьте галочку «клиент согласен» или исправьте титры вручную.");
-  if (c.business === "polar" && (await polarTextBlocked({ business: "polar" }))) throw new HttpError(400, "Речь Polar в ИИ выключена владельцем. Исправьте титры вручную в «Расшифровке».");
   if (!lines.length) throw new HttpError(400, "В монтаже нет титров. Сначала сделайте расшифровку.");
   let out: string[] = [];
   let problem: ReturnType<typeof translationProblem> = null;

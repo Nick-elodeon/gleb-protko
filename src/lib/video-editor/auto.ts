@@ -22,7 +22,6 @@ import type { AiProposal, Approval, Business, VideoProject } from "@/lib/db/sche
 import { assetBuffer, getAsset } from "@/lib/assets";
 import { aiReady, transcribeAudio } from "@/lib/ai";
 import { textHasSpecialCategory } from "@/lib/ai/classes";
-import { polarTextBlocked } from "@/lib/ai/polar-text";
 import { linkApproval, markFailed } from "@/lib/ai/loop";
 import { aiGateForAsset } from "@/lib/pool/gate";
 import { createPost, getBrand, logEvent } from "@/lib/posts";
@@ -207,7 +206,7 @@ export async function buildMontage(row: AiProposal, now = new Date()): Promise<v
   const gate = await aiGateForAsset(pay.assetId);
   const claude = await aiReady().catch(() => false);
   const aiMay = gate.ok && claude;
-  const speechBlocked = business === "polar" ? await polarTextBlocked({ business }) : false;
+  const speechBlocked = false; // owner's decision: montage speech of both brands goes to the AI
   const a = await analyseVideo(buf, { frames: aiMay, audio: aiMay && !speechBlocked });
   if (a.probe.duration < 1) throw new Error(t("media.video.skipNone"));
   if (a.probe.duration > VIDEO_LIMITS.maxTotalSeconds + 0.05) throw new Error(t("media.video.skipTooLong", { max: VIDEO_LIMITS.maxTotalSeconds }));

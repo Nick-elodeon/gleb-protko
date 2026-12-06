@@ -92,6 +92,8 @@ function geminiModel(cfg: Cfg, modality: AiModality): string {
 export async function checkPolicy(agentKey: string, opts: {
   tier: AgentModelTier; estimateCents?: number; depth?: number; now?: Date;
   provider?: Provider; modality?: AiModality; exec?: Exec;
+  /** A Gemini model named by the caller (SA montage captions: their own model ids); default = the config's model of the modality. */
+  model?: string;
   /** Review 5A: inside `reserve()` every read goes through the open transaction — a second pool connection per waiting
    *  call exhausted the pool (max 10) and deadlocked the whole server with ≥10 parallel calls. */
   reader?: DbReader;
@@ -114,7 +116,7 @@ export async function checkPolicy(agentKey: string, opts: {
     if (mine.month >= agentCap || mine.month + est > agentCap) return { ok: false, reason: "agent_budget" };
   }
   const tier = setting?.model ?? opts.tier;
-  const model = provider === "gemini" ? geminiModel(cfg, opts.modality ?? "text") : modelFor(tier);
+  const model = provider === "gemini" ? opts.model ?? geminiModel(cfg, opts.modality ?? "text") : modelFor(tier);
   return { ok: true, key: k.key, tier, model, extraInstructions: setting?.extraInstructions ?? null, provider };
 }
 
@@ -275,6 +277,8 @@ type Reserve = {
   meta: RunMeta; tier: AgentModelTier; estimateCents: number; promptHash: (model: string) => string;
   input?: Record<string, unknown> | null; dataClasses?: DataClass[]; redactions?: number; idempotencyKey?: string | null;
   units?: AiUnits | null;
+  /** Gemini model chosen by the caller (see checkPolicy) */
+  model?: string;
 };
 
 const BUDGET_LOCK = 7_255_001;
@@ -286,7 +290,7 @@ const BUDGET_LOCK = 7_255_001;
 async function reserve(r: Reserve): Promise<{ ok: true; policy: Extract<PolicyResult, { ok: true }>; aiRunId: string } | { ok: false; reason: RefusalReason }> {
   return db().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${BUDGET_LOCK})`);
-    const policy = await checkPolicy(r.meta.agentKey, { tier: r.tier, estimateCents: r.estimateCents, depth: r.meta.depth, provider: r.meta.provider, modality: r.meta.modality, exec: tx, reader: tx });
+    const policy = await checkPolicy(r.meta.agentKey, { tier: r.tier, estimateCents: r.estimateCents, depth: r.meta.depth, provider: r.meta.provider, modality: r.meta.modality, model: r.model, exec: tx, reader: tx });
     if (!policy.ok) return policy;
     if (r.meta.provider === "gemini" && (r.meta.modality === "image" || r.meta.modality === "audio")) {
       const cfg = await getAiConfig(tx);
@@ -557,6 +561,8 @@ type GeminiDirect = {
   runId?: string | null;
   idempotencyKey?: string | null;
   timeoutMs?: number;
+  /** A Gemini model id instead of the config's model of the modality (SA montage captions); must look like «gemini-…». */
+  model?: string;
 };
 
 export type GenerateImageCall = GeminiDirect & {
@@ -584,7 +590,7 @@ const LANG_WORD: Record<string, string> = { lv: "латышском", ru: "ру�
 
 async function geminiDirect(c: GeminiDirect, modality: "image" | "audio", extra: {
   parts: GeminiPart[]; refs: string[]; units: AiUnits; maxOutputTokens: number; estimateExtra?: { images?: number; audioSeconds?: number };
-  responseModalities?: ("TEXT" | "IMAGE")[]; logExtra?: Record<string, unknown>;
+  responseModalities?: ("TEXT" | "IMAGE")[]; logExtra?: Record<string, unknown>; temperature?: number;
 }): Promise<{ out: GeminiResponse; aiRunId: string; model: string; started: number; policyModel: string }> {
   const meta: RunMeta = {
     agentKey: c.agentKey, agentVersion: c.agentVersion, entity: c.entity, business: c.business, contactIds: c.contactIds, depth: c.depth,
@@ -606,12 +612,12 @@ async function geminiDirect(c: GeminiDirect, modality: "image" | "audio", extra:
   if (userText) parts.push({ text: userText });
 
   const cfg = await getAiConfig();
-  const model = geminiModel(cfg, modality);
+  const model = c.model && /^gemini-[a-z0-9][a-z0-9.-]{1,60}$/u.test(c.model) ? c.model : geminiModel(cfg, modality);
   const estimate = estimateGeminiCents(model, {
     inputTokens: estimateTokens(system + userText, li.images.length), maxOutputTokens: extra.maxOutputTokens, modality, ...extra.estimateExtra,
   });
   const res = await reserve({
-    meta, tier: "main", estimateCents: estimate, idempotencyKey: c.idempotencyKey, units: extra.units,
+    meta, tier: "main", estimateCents: estimate, idempotencyKey: c.idempotencyKey, units: extra.units, ...(model !== geminiModel(cfg, modality) ? { model } : {}),
     // Journal: masked prompt hash and asset ids, never image or audio bytes.
     input: { promptHash: sha(system + userText), referenceAssetIds: extra.refs, ...(extra.logExtra ?? {}) },
     dataClasses: masker.count ? ["C1", "C2"] : ["C1"], redactions: masker.count,
@@ -621,7 +627,7 @@ async function geminiDirect(c: GeminiDirect, modality: "image" | "audio", extra:
   const req: GeminiRequest = {
     contents: [{ role: "user", parts }],
     ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
-    generationConfig: { maxOutputTokens: extra.maxOutputTokens, ...(extra.responseModalities ? { responseModalities: extra.responseModalities } : {}) },
+    generationConfig: { maxOutputTokens: extra.maxOutputTokens, ...(extra.temperature !== undefined ? { temperature: extra.temperature } : {}), ...(extra.responseModalities ? { responseModalities: extra.responseModalities } : {}) },
   };
   const started = Date.now();
   const timeoutMs = c.timeoutMs ?? (modality === "image" ? IMAGE_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
@@ -684,6 +690,28 @@ export async function transcribeAudio(c: TranscribeAudioCall): Promise<Transcrib
     const usage = geminiUsage(out);
     const cost = geminiCostCents(model, usage, { modality: "audio" });
     await settle(aiRunId, { inputTokens: usage.input, outputTokens: usage.output + usage.thoughts, costCents: cost, latencyMs: Date.now() - started, units: { audioSeconds: seconds } });
+    return { text, aiRunId, costCents: cost, model };
+  } catch (e) {
+    await fail(aiRunId, (e as Error).message, Date.now() - started);
+    throw e;
+  }
+}
+
+/**
+ * SA montage captions (CAP1/CAP1.1): one prompt over one piece of audio, the answer as plain text. The caller names the model and the
+ * prompt (SA's, word for word); the gateway keeps its policy, budget, refusals and journal (never the audio bytes).
+ */
+export async function geminiAudioText(c: Omit<GeminiDirect, "untrusted"> & { audio: Buffer; mime: string; seconds: number; maxOutputTokens: number; temperature?: number }): Promise<{ text: string; aiRunId: string; costCents: number; model: string }> {
+  if (!c.audio.length || c.audio.length > MAX_AUDIO_BYTES) throw new Error("Запись пустая или слишком длинная.");
+  const { out, aiRunId, model, started } = await geminiDirect(c, "audio", {
+    parts: [{ inlineData: { mimeType: c.mime, data: c.audio.toString("base64") } }], refs: [], units: { audioSeconds: c.seconds },
+    maxOutputTokens: c.maxOutputTokens, estimateExtra: { audioSeconds: c.seconds }, temperature: c.temperature, logExtra: { audio: `${c.mime}, ${c.audio.length} байт` },
+  });
+  try {
+    const text = geminiText(out);
+    const usage = geminiUsage(out);
+    const cost = geminiCostCents(model, usage, { modality: "audio" });
+    await settle(aiRunId, { inputTokens: usage.input, outputTokens: usage.output + usage.thoughts, costCents: cost, latencyMs: Date.now() - started, units: { audioSeconds: c.seconds } });
     return { text, aiRunId, costCents: cost, model };
   } catch (e) {
     await fail(aiRunId, (e as Error).message, Date.now() - started);

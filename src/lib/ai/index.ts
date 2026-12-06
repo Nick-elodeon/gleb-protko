@@ -33,7 +33,7 @@ export type { Generated, GenerateInput } from "./legacy";
 // functions; text agents choose Gemini with `defineAgent({ provider: "gemini", … })`. Refusals throw `AiUnavailable`
 // (reason: no_key | paused | budget | agent_budget | disabled | depth | special_category | no_ai_contact | asset_class |
 // image_limit | voice_limit) — the caller offers the manual path (own photo, typing).
-export { generateImage, transcribeAudio, imageAllowance, AiUnavailable, REFUSAL_TEXT, AI_ASSET_CLASSES } from "./gateway";
+export { generateImage, transcribeAudio, geminiAudioText, imageAllowance, AiUnavailable, REFUSAL_TEXT, AI_ASSET_CLASSES } from "./gateway";
 export { askJson, type JsonCall, type JsonAnswer } from "./structured";
 export type { GenerateImageCall, GenerateImageResult, GeneratedImage, TranscribeAudioCall, TranscribeAudioResult, RefusalReason } from "./gateway";
 export type { GeminiStatus } from "./config";

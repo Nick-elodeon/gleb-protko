@@ -206,6 +206,7 @@ const CASES: Record<string, Case> = {
   "video/projects/[id]/claude/style PUT": none("видео-проект: getProject сверяет предприятие проекта, стиль пишется в его предприятие"),
   "video/projects/[id]/judge POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему"),
   "video/projects/[id]/reference POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему"),
+  "video/projects/[id]/transcript POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему; Polar — только с галочкой согласия или флагом владельца"),
   "video/projects/[id]/runs/[planId] PATCH": none("видео-проект: getProject сверяет предприятие проекта, строка montage_runs пишется только своего предприятия"),
   "video/montage-board POST": none("предприятие берётся из строки montage_runs и сверяется с правами сессии (404 для чужого), assertCan content.write по нему"),
   "video/projects/[id]/genre POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему"),

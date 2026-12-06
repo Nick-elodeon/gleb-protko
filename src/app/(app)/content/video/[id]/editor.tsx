@@ -15,7 +15,11 @@ import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { decodeAudio, analyzeAudio, probeVideoFile, type AudioAnalysis, type DecodedAudio } from "@/lib/video-editor/client/media";
 import { deleteFile, getFile, musicKey, putFile, sourceKey } from "@/lib/video-editor/client/idb";
 import { fetchLibraryTrack } from "@/lib/video-editor/client/music";
-import { asrErrorMessage, transcribeLocal, type AsrProgress } from "@/lib/video-editor/client/asr";
+import { asrErrorMessage, transcribeWords, type AsrProgress } from "@/lib/video-editor/client/asr";
+import { cloudCaptionWords, refineCaptionWords, startEarlyTranscript, type CloudAsrConfig } from "@/lib/montage/cloud-asr";
+import { CLOUD_ASR_CHUNK_MAX_SEC, CLOUD_ASR_MAX_VIDEO_SEC } from "@/lib/montage/cloud-asr-shared";
+import { loadGlossary } from "@/lib/montage/glossary";
+import type { Word } from "@/lib/montage/types";
 import { withWords } from "@/lib/video-editor/engine";
 import { retimeWords } from "@/lib/video-editor/retime";
 import { isMontageGenre } from "@/lib/montage/genre-guide";
@@ -83,7 +87,7 @@ async function fetchInParts(url: string): Promise<Blob | null> {
   return new Blob(parts, { type });
 }
 
-export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUrl, referenceEnabled }: EditorProps) {
+export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUrl, referenceEnabled, cloudAsr }: EditorProps) {
   const [hist, setHist] = useState<History<MontageDoc>>(() => historyOf(doc));
   const [saved, setSaved] = useState<{ doc: MontageDoc; version: number }>({ doc, version: project.currentVersion });
   // ?revise=… from the post page: open «Автомонтаж» with the request in the edit box (only the parts it names will change)
@@ -194,16 +198,45 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     return () => { live = false; };
   }, [file]);
 
-  // ---- speech in the browser (Whisper, as in Social Assist): no Gemini, nothing leaves the device.
-    const [asr, setAsr] = useState<{ busy: boolean; progress: AsrProgress | null; error: string }>({ busy: false, progress: null, error: "" });
+  // ---- speech (SA recognize + CAP1): Whisper in the browser gives the word times; with MONTAGE_CLOUD_ASR (on as on SA prod) the server hears
+  // the same audio in pieces and writes the words right (Gemini, brand spellings, numbers re-checked); alignScript puts them on Whisper's
+  // times. Polar: only with the consent tick or the owner's switch. Any failure of the server keeps Whisper's words, and the editor says so.
+  const [asr, setAsr] = useState<{ busy: boolean; progress: AsrProgress | null; error: string }>({ busy: false, progress: null, error: "" });
   const asrRun = useRef<AbortController | null>(null);
+  const [speechConsent, setSpeechConsentRaw] = useState(() => { try { return typeof window !== "undefined" && localStorage.getItem(`gp.speechConsent.${project.id}`) === "1"; } catch { return false; } });
+  const setSpeechConsent = useCallback((on: boolean) => { setSpeechConsentRaw(on); try { localStorage.setItem(`gp.speechConsent.${project.id}`, on ? "1" : "0"); } catch { /* storage off */ } }, [project.id]);
+  const cloudOn = Boolean(cloudAsr?.enabled) && (project.business !== "polar" || cloudAsr?.polarAllowed === true || speechConsent);
   const recognise = useCallback(async (lang: "lv" | "ru" | "en") => {
     if (!file || asrRun.current) return false;
     const ctl = new AbortController();
     asrRun.current = ctl;
     setAsr({ busy: true, progress: null, error: "" });
+    const config: CloudAsrConfig = { projectId: project.id, consent: speechConsent };
+    const terms = Object.values(loadGlossary(project.business).terms ?? {}).map(String);
+    const dur = doc.duration;
     try {
-      const words = await transcribeLocal(file, lang, "small", (p) => setAsr((a) => ({ ...a, progress: p })), ctl.signal);
+      let wave: Float32Array | null = null;
+      let early: Promise<string | null> | null = null;
+      let words: Word[] = [];
+      try {
+        // SA speed: with the cloud text the on-device model only gives timings — the fast «base» model for one-piece recordings
+        const timingsOnly = cloudOn && dur > 0 && dur <= CLOUD_ASR_CHUNK_MAX_SEC;
+        words = await transcribeWords(file, lang, timingsOnly ? "base" : "small", (p) => setAsr((a) => ({ ...a, progress: p })), ctl.signal, (w) => {
+          wave = w;
+          if (cloudOn && dur <= CLOUD_ASR_MAX_VIDEO_SEC) early = startEarlyTranscript(w, { config, brandId: "", language: lang, terms, signal: ctl.signal });
+        });
+      } catch (e) {
+        if (ctl.signal.aborted || !cloudOn || dur > CLOUD_ASR_MAX_VIDEO_SEC) throw e;
+        // SA CAP-IOS: no WebGPU or the on-device model failed — the text comes from the server, timings estimated from loudness
+        const w = wave ?? await (await import("@remotion/whisper-webgpu")).resampleTo16Khz({ file });
+        words = await cloudCaptionWords(w, { config, brandId: "", language: lang, terms, signal: ctl.signal });
+      }
+      const waveNow = wave as Float32Array | null;
+      if (cloudOn && waveNow && words.length && dur <= CLOUD_ASR_MAX_VIDEO_SEC) {
+        const refined = await refineCaptionWords(words, waveNow, { config, brandId: "", language: lang, terms, signal: ctl.signal, early }).catch(() => null);
+        if (refined) words = refined.words;
+        else say("Точный текст титров сейчас недоступен: титры по распознаванию в браузере, проверьте слова.", "info");
+      }
       if (!words.length) { setAsr({ busy: false, progress: null, error: "В звуке не найдено речи." }); return false; }
       // the text the project already has (server-corrected, hand-edited) keeps; only its times come from this recognition (SA alignScript)
       setProj((p) => withWords(toProject(p), retimeWords(words, p.words, lang).words, lang) as MontageDoc);
@@ -213,7 +246,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       setAsr({ busy: false, progress: null, error: asrErrorMessage(e) });
       return false;
     } finally { asrRun.current = null; }
-  }, [file, setProj]);
+  }, [file, setProj, cloudOn, speechConsent, project.id, project.business, doc.duration, say]);
   // The words of a fresh cut come from the server (whisper.cpp, text corrected and fitted to the sound). In a browser with WebGPU the
   // automatic montage first re-times them on the device, as Social Assist does (whisper-webgpu word times + alignScript keeps the text):
   // captions then follow the speech to the frame. Without WebGPU, with translated captions or on any failure the server's words stay.
@@ -353,6 +386,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const claude = useClaudeMontage({
     projectId: project.id, canWrite, url, words: mp.words, video: claudeVideo, sourceTime: t, fontFamily: mp.style.fontFamily,
     timing: mp.anims, captionBand, storedPlan: proj.claude, onApply: applyClaude, onSeek: seekSource, say, initialFeedback: reviseText || undefined, autoRun: autoClaude, initialRequest: autoReq || undefined, initialGenre, referenceEnabled,
+    speechConsent: project.business === "polar" && cloudAsr?.enabled && !cloudAsr.polarAllowed ? { on: speechConsent, set: setSpeechConsent } : undefined,
     autoFrames, waitWords, onAutoDone: () => setAutoSave(true),
     // SA onNeedWords: «Смонтировать» with no speech yet recognises it here, in the browser, then the plan call follows
     onNeedWords: () => recognise(proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru"),

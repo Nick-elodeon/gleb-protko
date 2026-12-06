@@ -109,7 +109,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type ClaudeMontageApi = ReturnType<typeof useClaudeMontage>;
 
-export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun, autoFrames, initialRequest, onAutoDone, waitWords, onNeedWords, initialGenre, referenceEnabled }: {
+export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun, autoFrames, initialRequest, onAutoDone, waitWords, onNeedWords, initialGenre, referenceEnabled, speechConsent }: {
   /** the editor is still reading the speech in the browser: the automatic run waits for the words */
   waitWords?: boolean;
   /** SA onNeedWords: the plan needs the speech and there is none yet — the editor recognises it in the browser (true = words are coming, the run starts by itself) */
@@ -118,6 +118,8 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   initialGenre?: MontageGenre;
   /** SA MG6: the server switch MONTAGE_REFERENCE is on; off = no example zone and the montage request is unchanged */
   referenceEnabled?: boolean;
+  /** Polar (owner's rule): the tick that lets the client's speech go to the AI for accurate captions (SA CAP1); absent = not asked here */
+  speechConsent?: { on: boolean; set: (on: boolean) => void };
   /** the person already allowed the stills for these videos (the consent of «Ролик из материалов»): this run sends them */
   autoFrames?: boolean;
   /** an automatic run finished and its result is in the project: the editor saves a version */
@@ -530,6 +532,12 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       <label className="block text-sm font-semibold">Что сделать
         <textarea className="input mt-1 min-h-[80px] font-normal" value={request} maxLength={2000} onChange={(e) => setRequest(e.target.value)} disabled={!canWrite || busy} />
       </label>
+      {speechConsent && (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={speechConsent.on} onChange={(e) => speechConsent.set(e.target.checked)} disabled={!canWrite || busy} data-testid="speech-consent" />
+          <span>Клиент согласен: его речь распознаёт ИИ для точных титров.</span>
+        </label>
+      )}
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-1" checked={framesAllowed} onChange={(e) => allowFrames(e.target.checked)} disabled={!canWrite || busy} data-testid="claude-frames-ok" />
         <span>Можно показать ИИ кадры из видео: в кадре только наши люди, без клиентов и здоровья.</span>

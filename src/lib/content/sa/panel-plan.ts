@@ -168,7 +168,7 @@ export async function planWindowSa(o: { runId: string; business: Business; w: Pl
     const goal = ownGoal || automaticPlanGoal({ business: o.business, name: brand.name, keywords: (brand.nicheKeywords ?? []) as string[], weeks, language: g.language, today: new Date(`${g.from}T00:00:00Z`) });
     const specSlots = g.slots.map((s) => ({ day: Math.max(0, daysBetween(g.from, s.date)), time: s.time, format: s.format }));
     // leaders: only the first call of the business develops them (1 improved + 2 similar per leader, as SA asks once per plan)
-    const myLeaders = !leaderGiven && leaders.length && count >= 3 ? leaders : [];
+    const myLeaders = !leaderGiven ? leaders.slice(0, Math.floor(count / 4)) : [];
     if (myLeaders.length) leaderGiven = true;
     try {
       const { plan } = await runTwoStepPlan({

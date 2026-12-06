@@ -103,7 +103,8 @@ export async function executePlanRun(id: string, actor: Actor): Promise<PlanRun>
       if (!w.slots.length) { await finishPlanBusiness(id, business, [], "rotation", { rubrics: w.rubrics, note: w.skippedByRules?.length ? "Свободные слоты попали под ваши правила (например, «не в субботу»)." : "Все слоты окна уже заняты." }); continue; }
       if ((p.engine ?? "generator") === "generator" && p.ie && process.env.PLAN_SA_TWO_STEP !== "0") {
         // Social Assist's two-step plan (strategist → judge → select → rewrite → copywriter + blind check), sa/panel-plan.ts
-        const leaders = await readPlanLeaders(business).catch(() => [] as PlanLeader[]);
+        // SA reads floor(ideaCount / 4) leaders per plan (each one asks for 3 ideas); they go to the first call of the business
+        const leaders = await readPlanLeaders(business, Math.max(1, Math.floor(w.slots.length / 4))).catch(() => [] as PlanLeader[]);
         const { planWindowSa } = await import("../sa/panel-plan");
         const r = await planWindowSa({ runId: id, business, w, from: p.from, days: p.days, goal: p.goal, networks: p.ie.networks, actor, leaders });
         if (r.filled) {

@@ -18,6 +18,7 @@ import { fetchLibraryTrack } from "@/lib/video-editor/client/music";
 import { asrErrorMessage, transcribeLocal, type AsrProgress } from "@/lib/video-editor/client/asr";
 import { withWords } from "@/lib/video-editor/engine";
 import { retimeWords } from "@/lib/video-editor/retime";
+import { isMontageGenre } from "@/lib/montage/genre-guide";
 import { detectLanguage } from "@/lib/video-editor/caption-text";
 import type { EditorProps } from "./editor-types";
 import type { Ed } from "./ed";
@@ -88,6 +89,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   // ?revise=… from the post page: open «Автомонтаж» with the request in the edit box (only the parts it names will change)
   const [autoClaude] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("auto") === "claude");
   const [autoReq] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("req") ?? "").slice(0, 1500));
+  // SA MG7: the genre picked on a Reels idea (`?genre=`) is preselected and confirmed by one tap
+  const [initialGenre] = useState(() => { const g = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("genre"); return isMontageGenre(g) ? g : undefined; });
   const [reviseText] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("revise") ?? "").slice(0, 2000));
   const [autoFrames] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("frames") === "1");
   const [tab, setTab] = useState<Tab>(reviseText || autoClaude ? "ai" : "text");
@@ -349,7 +352,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   }, [setProj]);
   const claude = useClaudeMontage({
     projectId: project.id, canWrite, url, words: mp.words, video: claudeVideo, sourceTime: t, fontFamily: mp.style.fontFamily,
-    timing: mp.anims, captionBand, storedPlan: proj.claude, onApply: applyClaude, onSeek: seekSource, say, initialFeedback: reviseText || undefined, autoRun: autoClaude, initialRequest: autoReq || undefined,
+    timing: mp.anims, captionBand, storedPlan: proj.claude, onApply: applyClaude, onSeek: seekSource, say, initialFeedback: reviseText || undefined, autoRun: autoClaude, initialRequest: autoReq || undefined, initialGenre,
     autoFrames, waitWords, onAutoDone: () => setAutoSave(true),
     // SA onNeedWords: «Смонтировать» with no speech yet recognises it here, in the browser, then the plan call follows
     onNeedWords: () => recognise(proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru"),

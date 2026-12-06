@@ -17,6 +17,8 @@ import { buildVersion, currentLayers } from "./build";
 import type { SlideLayer } from "./render";
 import { getKit } from "./brand";
 import { PICKABLE_TEMPLATES, rerollDesign, resolveBrandDesign, type BrandDesign, type PostDesign } from "./design";
+import { generateSlidePicture, isGeminiImageReady } from "./images";
+import { pickBrandPhotos } from "./brand-photos";
 import { designBrandOf, otherDesignBrand, pinBrandDesign, postDesignOfLayers } from "./design-store";
 
 export async function listVersions(postId: string) {
@@ -158,4 +160,36 @@ async function setDesignNow(postId: string, input: z.infer<typeof DesignChoice>,
   // A new design applies to EVERY slide (owner, 06.12): slides arranged by hand or with a swapped photo keep their pictures, not their old layout.
   const prevLayers = prev ? prev.map((l) => ({ ...l, custom: false })) : prev;
   return buildVersion({ postId, composition, caption: post.caption, source: "edit", instruction: `Дизайн: ${designLabel(design)}`, actorId: actor.id ?? null, design, prevLayers });
+}
+
+/**
+ * «Что за фоном слайда»: the person changes the planned source of one slide. `design` — a designed slide without a photo;
+ * `ai` — a generated picture (only when generation is available, otherwise a plain refusal); `brand-photo` — the next suitable photo of the
+ * brand's materials (same rules as the automatic fallback: this brand or «Общее», no people, ready). The other slides keep their pictures.
+ */
+export async function setSlideSource(postId: string, slide: number, source: "design" | "ai" | "brand-photo", actor: Actor) {
+  const { composition, post } = await editable(postId);
+  const s = composition.slides[slide - 1];
+  if (!s) throw new UserError(`Слайда ${slide} нет в карусели.`, 400);
+  if (source === "design") return setSlideBackground(postId, slide, null, actor);
+  const prev = await currentLayers(postId);
+  const keep: Record<number, { assetId: string | null; origin: SlideLayer["origin"] }> = Object.fromEntries((prev ?? []).map((l, i) => [i, { assetId: l.backgroundAssetId, origin: l.origin }]));
+  let next = composition;
+  if (source === "ai") {
+    if (!(await isGeminiImageReady(postId))) throw new UserError("Картинки сейчас сделать нельзя: нет ключа или исчерпан лимит. Слайд остаётся дизайнерским.", 409);
+    const visual = s.visual.strategy === "generated-context" || s.visual.strategy === "infographic" ? s.visual : { strategy: "generated-context" as const, depictsExactProduct: false as const, prompt: `${s.copy.headline}. ${s.copy.body}`.trim().slice(0, 400) };
+    next = carouselComposition.parse({ ...composition, slides: composition.slides.map((x, i) => (i === slide - 1 ? { ...x, visual } : x)) });
+    try {
+      const a = await generateSlidePicture({ prompt: visual.prompt, artDirection: composition.artDirection, referenceAssetId: null, postId, business: post.business, createdBy: actor.id ?? null, infographic: visual.strategy === "infographic" });
+      keep[slide - 1] = { assetId: a.id, origin: "ai" };
+    } catch { throw new UserError("Картинку сделать не удалось — слайд остаётся как был.", 409); }
+  } else {
+    const used = Object.values(keep).map((k) => k.assetId).filter((x): x is string => Boolean(x));
+    const [pick] = await pickBrandPhotos(post.business, [`${s.copy.headline} ${s.copy.body}`], used);
+    if (!pick) throw new UserError("В материалах бренда нет подходящего фото без людей.", 409);
+    keep[slide - 1] = { assetId: pick.assetId, origin: "user" };
+  }
+  const built = await buildVersion({ postId, composition: next, caption: post.caption, source: "edit", instruction: `Слайд ${slide}: фон — ${source === "ai" ? "картинка" : "фото из материалов"}`, actorId: actor.id ?? null, forced: keep as never });
+  if (source === "brand-photo") await replaceSlideBackground(db(), postId, slide - 1, keep[slide - 1]!.assetId);
+  return built;
 }

@@ -113,3 +113,31 @@ describe("design switch reaches every slide", () => {
     expect(layers[2]!.origin).toBe("user");
   }, 240_000);
 });
+
+describe("the person changes what is behind one slide", () => {
+  it("design / generated picture / brand photo; the other slides keep their pictures", async () => {
+    const { id, photo } = await mixedPost();
+    const before = (await build.currentLayers(id))!;
+    await ver.setSlideSource(id, 4, "ai", actor(ownerId));
+    let l = (await build.currentLayers(id))!;
+    expect(l[3]!.origin).toBe("ai"); expect(l[3]!.backgroundAssetId).toBeTruthy();
+    expect(l[0]!.backgroundAssetId).toBe(before[0]!.backgroundAssetId); expect(l[2]!.backgroundAssetId).toBe(photo);
+    await ver.setSlideSource(id, 4, "design", actor(ownerId));
+    l = (await build.currentLayers(id))!;
+    expect(l[3]!.backgroundAssetId).toBeNull(); expect(l[2]!.backgroundAssetId).toBe(photo);
+    await expect(ver.setSlideSource(id, 4, "brand-photo", actor(ownerId))).rejects.toThrow(/нет подходящего фото/);
+    const st = await import("@/lib/storage");
+    const key = `pool/2026/12/${Math.random()}.png`; await st.putObject(key, PNG, "image/png");
+    const [a] = await D().insert(S().assets).values({ kind: "image", storageKey: key, mime: "image/png", bytes: 10, dataClass: "C2", visibility: "private" }).returning();
+    await D().insert(S().materialItems).values({ kind: "photo", assetId: a!.id, business: "polar", state: "ready", peopleState: "none", peopleSource: "human", rights: "own" });
+    await ver.setSlideSource(id, 4, "brand-photo", actor(ownerId));
+    l = (await build.currentLayers(id))!;
+    expect(l[3]).toMatchObject({ origin: "user", backgroundAssetId: a!.id });
+  }, 120_000);
+  it("generation unavailable: a clear refusal, the slide is untouched", async () => {
+    const { id } = await mixedPost();
+    delete process.env.GEMINI_API_KEY; envm.resetEnvCache(); gem.setGeminiFixture(null);
+    await expect(ver.setSlideSource(id, 4, "ai", actor(ownerId))).rejects.toThrow(/сейчас сделать нельзя/);
+    expect((await build.currentLayers(id))![3]!.backgroundAssetId).toBeNull();
+  }, 120_000);
+});

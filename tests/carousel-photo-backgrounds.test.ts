@@ -58,16 +58,45 @@ async function publicPhoto(): Promise<string> {
   return a!.id;
 }
 
-describe("photos picked in the studio become backgrounds", () => {
-  it("slide N gets photo N (origin user, house photo layout); the other slides keep their own plan", async () => {
+describe("photos picked in the studio become backgrounds (planned layout)", () => {
+  it("2 photos of 4 slides: the cover has the first, the second goes to a middle slide (spread, not in a row); the closing slide stays design", async () => {
     const [p1, p2] = [await publicPhoto(), await publicPhoto()];
     const post = await pipe.createCarouselPost({ business: "polar", request: "Карусель про уют", language: "ru", userId: ownerId, assetIds: [p1, p2] });
     await pipe.generateCarousel(post.id, actor(ownerId));
     const layers = (await build.currentLayers(post.id))!;
     expect(layers.length).toBe(4);
     expect(layers[0]).toMatchObject({ backgroundAssetId: p1, origin: "user" });
-    expect(layers[1]).toMatchObject({ backgroundAssetId: p2, origin: "user" });
-    expect(layers[2]!.backgroundAssetId).toBeNull();
+    expect(layers[2]).toMatchObject({ backgroundAssetId: p2, origin: "user" });
+    expect(layers[1]!.backgroundAssetId).toBeNull();   // generation is off: a designed slide, not an error
+    expect(layers[1]!.note).toBeUndefined();
+    expect(layers[3]!.backgroundAssetId).toBeNull();
+  });
+  it("generation available: the slides without a photo that are not design slides get a generated picture, the closing slide stays design", async () => {
+    process.env.GEMINI_API_KEY = "AIzaSyTEST_0123456789abcdefghijklmnopqrs"; envm.resetEnvCache();
+    gem.setGeminiFixture({ async generateContent() { return { candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: PNG.toString("base64") } }] } }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1290, candidatesTokensDetails: [{ modality: "IMAGE", tokenCount: 1290 }] } }; } } as never);
+    const [p1, p2] = [await publicPhoto(), await publicPhoto()];
+    const post = await pipe.createCarouselPost({ business: "polar", request: "Карусель про уют", language: "ru", userId: ownerId, assetIds: [p1, p2] });
+    await pipe.generateCarousel(post.id, actor(ownerId));
+    const layers = (await build.currentLayers(post.id))!;
+    expect(layers.map((l) => l.origin)).toEqual(["user", "ai", "user", null]);
+    expect(layers[3]!.backgroundAssetId).toBeNull();
+  });
+  it("generation fails: the slide falls back to design, no error note", async () => {
+    process.env.GEMINI_API_KEY = "AIzaSyTEST_0123456789abcdefghijklmnopqrs"; envm.resetEnvCache();
+    gem.setGeminiFixture({ async generateContent() { throw new Error("boom"); } } as never);
+    const p1 = await publicPhoto();
+    const post = await pipe.createCarouselPost({ business: "polar", request: "Карусель про уют", language: "ru", userId: ownerId, assetIds: [p1] });
+    await pipe.generateCarousel(post.id, actor(ownerId));
+    const layers = (await build.currentLayers(post.id))!;
+    expect(layers[0]!.origin).toBe("user");
+    expect(layers.slice(1).every((l) => l.backgroundAssetId === null && !l.note)).toBe(true);
+  });
+  it("«Пост из фото»: slide N = photo N", async () => {
+    const [p1, p2] = [await publicPhoto(), await publicPhoto()];
+    const post = await pipe.createCarouselPost({ business: "polar", request: "Карусель про уют", language: "ru", userId: ownerId, assetIds: [p1, p2], origin: "photo" });
+    await pipe.generateCarousel(post.id, actor(ownerId));
+    const layers = (await build.currentLayers(post.id))!;
+    expect([layers[0]!.backgroundAssetId, layers[1]!.backgroundAssetId]).toEqual([p1, p2]);
   });
 });
 
@@ -91,7 +120,6 @@ describe("no pictures available: brand materials stand in", () => {
     const bgs = layers.map((l) => l.backgroundAssetId);
     expect(layers[0]).toMatchObject({ origin: "user", backgroundAssetId: good.assetId });      // best match for the slide's request
     expect(layers[1]).toMatchObject({ origin: "user", backgroundAssetId: shared.assetId });    // the only other allowed one
-    expect(layers[0]!.note).toMatch(/материалов бренда/);
     expect(bgs[2]).toBeNull(); expect(bgs[3]).toBeNull();                                        // typographic slides stay typographic
     expect(new Set(bgs.filter(Boolean)).size).toBe(2);
     // the usage is recorded for the pool
@@ -109,7 +137,7 @@ describe("no pictures available: brand materials stand in", () => {
     await pipe.generateCarousel(post.id, actor(ownerId));
     const layers = (await build.currentLayers(post.id))!;
     expect(layers[0]!.backgroundAssetId).toBeNull();
-    expect(layers[0]!.note).toMatch(/недоступна|ключа/);
+    expect(layers[0]!.note).toBeUndefined();   // a designed slide, no error mark
   });
 
   it("pickBrandPhotos: one photo per slide, never the excluded ones", async () => {

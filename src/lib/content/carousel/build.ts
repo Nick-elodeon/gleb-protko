@@ -9,7 +9,7 @@ import type { CarouselComposition } from "@/lib/content-core";
 import { withDerivedAlt } from "@/lib/content-core/carousel-alt-text";
 import { newKey, putObject } from "@/lib/storage";
 import { getAsset, assetBuffer } from "@/lib/assets";
-import { REFUSAL_TEXT, AiUnavailable, generateSlidePicture, downloadProductPicture, isGeminiImageReady } from "./images";
+import { generateSlidePicture, downloadProductPicture, isGeminiImageReady } from "./images";
 import { setCommitter, loadBrief, toComposition, qualityBriefOf, type ComposerOutput, type Brief } from "./composer";
 import { buildLayers, renderLayer, toJpeg, toStoryJpeg, slideSignature, type SlideLayer } from "./render";
 import { assessVersion, type PostQuality } from "./checks";
@@ -56,7 +56,6 @@ export async function currentLayers(postId: string): Promise<SlideLayer[] | null
 
 type Bg = { assetId: string | null; origin: SlideLayer["origin"]; note?: string; /** A photo of the brand's materials stands in for the picture that could not be made. */ fromPool?: boolean };
 
-const POOL_NOTE = "Картинку сделать не удалось — на слайде фото из материалов бренда (без людей). Можно выбрать своё фото.";
 
 async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[] | null): Promise<Bg[]> {
   let geminiReady: boolean | null = null;
@@ -81,7 +80,7 @@ async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[
     }
     // generated-context / infographic: Gemini through the gateway
     geminiReady ??= await isGeminiImageReady(i.postId);
-    if (!geminiReady) { missing.push(idx); out.push({ assetId: null, origin: null, note: "Генерация картинок недоступна (нет ключа Gemini или исчерпан лимит) — слайд сделан типографикой. Можно загрузить своё фото." }); continue; }
+    if (!geminiReady) { missing.push(idx); out.push({ assetId: null, origin: null }); continue; }   // no picture to make: a designed slide, not an error
     try {
       let reference: string | null = null;
       if (v.strategy === "generated-context" && v.referenceProduct) {
@@ -90,17 +89,17 @@ async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[
       }
       const a = await generateSlidePicture({ prompt: v.prompt, artDirection: i.composition.artDirection, referenceAssetId: reference, postId: i.postId, business: brief.business, createdBy: i.actorId, infographic: v.strategy === "infographic" });
       out.push({ assetId: a.id, origin: "ai" });
-    } catch (e) {
-      const note = e instanceof AiUnavailable ? (REFUSAL_TEXT[e.reason as keyof typeof REFUSAL_TEXT] ?? "Картинку сделать не удалось") : "Картинку сделать не удалось";
+    } catch {
+      // generation failed: the slide stays a designed slide (type and template graphics), without an error mark
       missing.push(idx);
-      out.push({ assetId: null, origin: null, note: `${note} — слайд сделан типографикой.` });
+      out.push({ assetId: null, origin: null });
     }
   }
   if (missing.length) {
     try {
       const used = [...out.map((b) => b.assetId), ...(prev ?? []).map((l) => l.backgroundAssetId), ...Object.values(i.forced ?? {}).map((f) => f.assetId)].filter((x): x is string => Boolean(x));
       const picks = await pickBrandPhotos(brief.business, missing.map((k) => { const v = i.composition.slides[k]!.visual; return `${v.prompt} ${i.composition.slides[k]!.copy.headline}`; }), used);
-      missing.forEach((k, j) => { const ph = picks[j]; if (ph) out[k] = { assetId: ph.assetId, origin: "user", note: POOL_NOTE, fromPool: true }; });
+      missing.forEach((k, j) => { const ph = picks[j]; if (ph) out[k] = { assetId: ph.assetId, origin: "user", fromPool: true }; });
     } catch { /* no materials to take: the slides stay typographic */ }
   }
   return out;
@@ -248,7 +247,7 @@ export async function buildVersion(i: BuildInput): Promise<{ version: number; qu
 setCommitter(async (out: ComposerOutput, o) => {
   const composition = toComposition(out);
   // «Пост из фото» (origin `photo`): the person's own photos are the backgrounds of the first slides.
-  const fill = o.instruction ? null : await photoFill(o.postId, composition);
+  const fill = o.instruction ? null : await photoFill(o.postId, composition, { canGenerate: await isGeminiImageReady(o.postId) });
   await buildVersion({
     postId: o.postId, composition: fill?.composition ?? composition, caption: out.caption, source: o.source === "ai" ? "ai" : "manual",
     instruction: o.instruction, aiRunId: o.aiRunId, actorId: o.actorId, ...(fill ? { forced: fill.forced } : {}),

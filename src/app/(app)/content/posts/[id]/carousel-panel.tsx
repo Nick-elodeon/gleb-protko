@@ -14,7 +14,7 @@ type Detail = {
   manualTaskId: string | null; manualReason: string | null;
   post: { id: string; status: string; caption: string; hashtags: string[]; currentVersion: number; error: string | null; outputAssetIds: string[]; quality: { pass: boolean; blocks: Issue[]; warns: Issue[] } | null };
   composition: { slides: { role: string; copy: { headline: string; body: string; kicker?: string; accent?: string; cta?: string } }[] } | null;
-  alts: string[]; notes: (string | null)[];
+  alts: string[]; notes: (string | null)[]; sources?: ("photo" | "ai" | "design")[];
   versions: { version: number; source: string; instruction: string | null; createdAt: string; headline: string; slides: number }[];
   spent: { cents: number; runs: number }; estimate: { totalCents: number };
   events: { type: string; phase: string | null; message: string }[];
@@ -129,6 +129,7 @@ export function CarouselPanel({ postId, files, aiReady, editor = false, canAppro
               <button key={id} type="button" onClick={() => setSel(i + 1)} className={clsx("relative aspect-[4/5] overflow-hidden rounded-lg bg-stone-2 ring-offset-2", sel === i + 1 && "ring-2 ring-primary")} aria-label={`Слайд ${i + 1}`}>
                 {files[id] && <img src={`/api/files/${files[id]}`} alt={d.alts[i] ?? `Слайд ${i + 1}`} onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" />}
                 <span className="absolute left-1.5 top-1.5 rounded-full bg-black/60 px-2 py-0.5 text-micro font-bold text-white">{i + 1}</span>
+                {d.sources?.[i] && <span className="absolute bottom-1 left-1.5 rounded-full bg-white/90 px-2 py-0.5 text-micro font-bold text-ink" data-testid={`source-${i + 1}`}>{t(`content.slideSource.${d.sources[i]}`)}</span>}
                 {d.notes[i] && <span className="absolute bottom-1 right-1 rounded bg-warn px-1.5 text-micro font-bold text-white" title={d.notes[i] ?? ""}>!</span>}
               </button>
             ))}
@@ -138,6 +139,17 @@ export function CarouselPanel({ postId, files, aiReady, editor = false, canAppro
             <div className="card space-y-3 p-4">
               <div className="h2">Слайд {sel}{slide ? ` · ${slide.role}` : ""}</div>
               {d.notes[sel - 1] && <p className="text-xs text-warn-text">{d.notes[sel - 1]}</p>}
+              {d.sources?.[sel - 1] && (
+                <div className="rounded-lg border border-line p-2.5" data-testid="slide-source">
+                  <div className="flex flex-wrap items-center gap-2 text-xs"><b>{t("content.slideSource.title")}:</b><span className="chip border border-line px-2 py-0.5">{t(`content.slideSource.${d.sources[sel - 1]!}`)}</span></div>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {d.sources[sel - 1] !== "design" && <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy || locked} onClick={() => act({ action: "source", slide: sel, source: "design" }, t("content.slideSource.changed"))}>{t("content.slideSource.toDesign")}</button>}
+                    {d.sources[sel - 1] !== "ai" && <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy || locked} onClick={() => act({ action: "source", slide: sel, source: "ai" }, t("content.slideSource.changed"))}>{t("content.slideSource.toAi")}</button>}
+                    <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy || locked} onClick={() => act({ action: "source", slide: sel, source: "brand-photo" }, t("content.slideSource.changed"))}>{t("content.slideSource.toPhoto")}</button>
+                  </div>
+                  <p className="mt-1.5 text-xs text-muted">{t("content.slideSource.hint")}</p>
+                </div>
+              )}
               <div><label className="label" htmlFor="sl-h">Заголовок</label><input id="sl-h" className="input" value={edit.headline} maxLength={120} onChange={(e) => setEdit({ ...edit, headline: e.target.value })} disabled={locked} /></div>
               <div><label className="label" htmlFor="sl-b">Текст</label><textarea id="sl-b" className="input resize-y" rows={3} value={edit.body} maxLength={400} onChange={(e) => setEdit({ ...edit, body: e.target.value })} disabled={locked} /></div>
               <div className="flex flex-wrap gap-2">

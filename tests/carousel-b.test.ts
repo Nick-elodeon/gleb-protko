@@ -148,7 +148,7 @@ describe("without a key (manual mode)", () => {
     const [v] = await D().select().from(S().postVersions).where(eq(S().postVersions.postId, post.id));
     const layers = v!.layers as { note?: string; backgroundAssetId: string | null }[];
     expect(layers[0]!.backgroundAssetId).toBeNull();
-    expect(layers[0]!.note).toMatch(/недоступна|ключа/);
+    expect(layers[0]!.note).toBeUndefined();   // a designed slide instead of an error mark
   });
 });
 

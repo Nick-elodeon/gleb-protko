@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 
 export const WHISPER_BIN = process.env.WHISPER_BIN ?? "/usr/local/bin/whisper-cli";
-export const WHISPER_MODEL = process.env.WHISPER_MODEL ?? "/opt/whisper/ggml-small-q5_1.bin";
+export const WHISPER_MODEL = process.env.WHISPER_MODEL ?? "/opt/whisper/ggml-large-v3-turbo-q5_0.bin";
 
 export type LocalWord = { text: string; start: number; end: number };
 
@@ -82,7 +82,7 @@ export async function whisperWords(samples: Float32Array, rate: number, language
       lang = m && ["lv", "ru", "en"].includes(m[1]) ? m[1] : "lv";
     }
     await run(WHISPER_BIN, ["-m", WHISPER_MODEL, "-f", wav, "-l", lang, "-t", String(Number(process.env.WHISPER_THREADS ?? 2)),
-      "-bs", "1", "-bo", "1", "-dtw", "small", "-ojf", "-of", base, "-np"]);
+      "-bs", "1", "-bo", "1", "-dtw", "large.v3.turbo", "-ojf", "-of", base, "-np"]);
     const j = JSON.parse(await readFile(`${base}.json`, "utf8")) as WhisperJson;
     const r = wordsFromWhisperTokens(j) ?? wordsFromWhisperJson(j);
     return { ...r, language: lang === "auto" ? r.language : lang };

@@ -31,3 +31,13 @@ describe("owner's speech rules", () => {
     expect(d).toBeGreaterThan(3.9);
   });
 });
+
+describe("free catalogue music", () => {
+  it("credit only for CC BY, mood from the task", async () => {
+    const { creditOf, moodQuery } = await import("@/lib/video-editor/openverse");
+    expect(creditOf({ title: "Ice", creator: "Ann", license: "cc0", licenseVersion: "1.0" })).toBeNull();
+    expect(creditOf({ title: "Ice", creator: "Ann", license: "by", licenseVersion: "4.0" })).toBe("Music: «Ice» — Ann (CC BY 4.0)");
+    expect(moodQuery("polar", "динамичный отзыв")).toMatch(/energetic/);
+    expect(moodQuery("homestory", "")).toMatch(/acoustic/);
+  });
+});

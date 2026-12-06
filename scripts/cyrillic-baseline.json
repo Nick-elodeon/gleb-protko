@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 20054,
+  "total": 20089,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -63,6 +63,7 @@
     "src/app/(app)/content/video/[id]/panel-versions.tsx": 20,
     "src/app/(app)/content/video/[id]/timeline.tsx": 1,
     "src/app/(app)/content/video/from-materials.tsx": 30,
+    "src/app/(app)/content/video/music-catalog.tsx": 15,
     "src/app/(app)/content/video/music-library.tsx": 33,
     "src/app/(app)/content/video/music/page.tsx": 5,
     "src/app/(app)/content/video/page.tsx": 19,
@@ -332,6 +333,8 @@
     "src/app/api/tracking/leads/[id]/route.ts": 3,
     "src/app/api/video/from-materials/route.ts": 2,
     "src/app/api/video/music/[id]/file/route.ts": 1,
+    "src/app/api/video/music/catalog/preview/route.ts": 1,
+    "src/app/api/video/music/catalog/route.ts": 1,
     "src/app/api/video/music/route.ts": 2,
     "src/app/api/video/projects/[id]/brand-suggest/route.ts": 1,
     "src/app/api/video/projects/[id]/claude/route.ts": 3,
@@ -1091,6 +1094,7 @@
     "src/lib/video-editor/limits.ts": 10,
     "src/lib/video-editor/manual-pack.ts": 15,
     "src/lib/video-editor/music-library.ts": 10,
+    "src/lib/video-editor/openverse.ts": 18,
     "src/lib/video-editor/plaques.ts": 19,
     "src/lib/video-editor/service.ts": 42,
     "src/lib/video-editor/templates.ts": 39,

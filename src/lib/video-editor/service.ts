@@ -251,7 +251,24 @@ async function pushExportToPost(postId: string, assetId: string, userId: string)
   if (wasApproved) { await cancelQueued(postId, "Видео заменено после одобрения"); await cancelPublishJobs(postId); }
   await db().update(schema.posts).set({ sourceAssetIds: [assetId], videoOptions: { ...vo, removeSilence: false, captions: false }, status: wasApproved ? "generating" : "draft", error: null, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
   await logEvent(postId, "video_attached", wasApproved ? "Видео заменено: публикацию нужно согласовать заново" : "Смонтированное видео прикреплено к посту", userId);
+  await appendMusicCredit(postId).catch((e: Error) => console.warn("[video] music credit", e.message.slice(0, 160)));
   await enqueue(Q.renderPost, { postId });
+}
+
+/** A catalogue track under CC BY needs its author: the line goes to the end of the caption once (owner, 06.12). */
+async function appendMusicCredit(postId: string): Promise<void> {
+  const [proj] = await db().select().from(schema.videoProjects).where(eq(schema.videoProjects.postId, postId)).orderBy(desc(schema.videoProjects.updatedAt)).limit(1);
+  if (!proj) return;
+  const [v] = await db().select().from(schema.videoVersions).where(and(eq(schema.videoVersions.projectId, proj.id), eq(schema.videoVersions.version, proj.exportedVersion ?? proj.currentVersion)));
+  const d = v ? parseDoc(v.doc) : null;
+  const trackId = d?.ok ? d.doc.music?.trackId : null;
+  if (!trackId) return;
+  const credits = await (await import("./openverse")).creditsOf([trackId]);
+  if (!credits.length) return;
+  const [post] = await db().select({ caption: schema.posts.caption }).from(schema.posts).where(eq(schema.posts.id, postId));
+  if (!post || credits.every((c) => post.caption.includes(c))) return;
+  const caption = `${post.caption.trimEnd()}\n\n${credits.join("\n")}`.trim().slice(0, 2200);
+  await db().update(schema.posts).set({ caption, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
 }
 
 export type ExportInput = { buf: Buffer; mime: string; name: string; version: number };

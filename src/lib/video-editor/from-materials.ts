@@ -472,11 +472,14 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     }).where(eq(schema.materialItems.id, asset.materialId));
     const words = wordsOnOutput(segments, clips.map((c) => c.words)).map((w) => ({ ...w, text: maskProfanity(w.text) }));
     const defaults = await projectDefaults(input.business);
+    // no track of the business: a free catalogue track by the mood of the task (CC0 / CC BY; the author goes to the caption)
+    const auto = defaults.defaultTrack ? null : await (await import("./openverse")).autoTrack(input.business, input.request, s.userId);
+    const music = auto ? { music: { name: auto.name.slice(0, 200), trackId: auto.id, ...defaults.music } } : startMusic(defaults);
     const duration = +Math.min(outProbe.duration, VIDEO_LIMITS.maxTotalSeconds).toFixed(3);
     const project = await createProject(s, {
       business: input.business, title, language: input.language,
       source: { name: `${title}.mp4`, bytes: buf.length, durationSec: duration },
-      doc: { speechLanguage: input.language, duration, cuts: [], words: words.filter((w) => w.end <= duration), cards: groupWords(words.filter((w) => w.end <= duration), defaults.style.group), overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...startMusic(defaults) },
+      doc: { speechLanguage: input.language, duration, cuts: [], words: words.filter((w) => w.end <= duration), cards: groupWords(words.filter((w) => w.end <= duration), defaults.style.group), overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...music },
     });
     return {
       projectId: project.id, assetId: asset.id, url: `/content/video/${project.id}?source=${asset.id}`, title, summary: (picks.summary ?? "").slice(0, 600),

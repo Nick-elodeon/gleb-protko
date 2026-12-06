@@ -213,6 +213,7 @@ const CASES: Record<string, Case> = {
   "video/projects/[id]/versions/[n] POST": none("видео-проект: сервис сверяет предприятие проекта"),
   "video/projects/[id]/versions POST": none("видео-проект: сервис сверяет предприятие проекта"),
   "video/music POST": hs({ form: () => ({ business: "polar", file: file("a.mp3") }) }),
+  "video/music/catalog POST": hs({ b: () => ({ business: "polar", id: "11111111-1111-4111-8111-111111111111" }) }),
   "video/music/[id] PATCH": hs({ p: id("pMusicP"), b: () => ({ name: "y" }), hides: "трек чужого предприятия не показываем" }),
   "video/music/[id] DELETE": hs({ p: id("pMusicD"), hides: "трек чужого предприятия не показываем" }),
   "video/projects POST": hs({ b: () => ({ business: "polar", title: "x", doc: {} }) }),

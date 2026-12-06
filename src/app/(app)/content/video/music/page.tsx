@@ -5,7 +5,8 @@ import { can } from "@/lib/auth/can";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { BIZ, getScope, scopeBiz } from "@/lib/scope";
 import { canReadMusic } from "@/lib/video-editor/music-library";
-import { MusicLibrary, LICENSE_NOTE } from "../music-library";
+import { LICENSE_NOTE } from "../music-library";
+import { LibraryWithCatalog } from "../music-catalog";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,7 @@ export default async function MusicLibraryPage() {
       ) : businesses.map((b) => (
         <section key={b} className="card space-y-3 p-4" aria-label={`Музыка: ${BIZ[b].name}`} data-testid={`music-${b}`}>
           <h2 className="h2">{BIZ[b].name}</h2>
-          <MusicLibrary business={b} canWrite={can(s, "content.write", { business: b })} mode="manage" />
+          <LibraryWithCatalog business={b} canWrite={can(s, "content.write", { business: b })} />
         </section>
       ))}
     </div>

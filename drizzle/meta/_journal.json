@@ -260,6 +260,13 @@
       "when": 1796507173730,
       "tag": "0036_music_library",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796552303174,
+      "tag": "0037_music_credit",
+      "breakpoints": true
     }
   ]
 }

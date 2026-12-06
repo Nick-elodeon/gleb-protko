@@ -70,6 +70,11 @@ export const musicTracks = pgTable("music_tracks", {
   /** The default track of new projects of this business. */
   isDefault: boolean("is_default").notNull().default(false),
   uploadedBy: uuid("uploaded_by"),
+  /** Where a track came from: null = uploaded by a person; «openverse» = the open catalogue (CC0 / CC BY). */
+  source: text("source"),
+  sourceId: text("source_id"),
+  /** Attribution the licence asks for («Music: Title — Author (CC BY 4.0)»): added to the caption of every post with this track. */
+  credit: text("credit"),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
   deletedAt: ts("deleted_at"),

@@ -173,3 +173,19 @@ describe("carousel composer = SA text", () => {
     for (const line of saTaskRules({ designKnowledge: true, catalog: true, revisionInstructions: "x", revisionBase: true })) expect(composer.replace(/\\'/g, "'")).toContain(line);
   });
 });
+
+describe("story frame = SA renderStoryFrame", () => {
+  it("a 4:5 slide sits whole between 250 and 1580 px on a blurred copy; a 9:16 slide is the frame itself", async () => {
+    const sharp = (await import("sharp")).default;
+    const { toStoryJpeg } = await import("@/lib/content/carousel/render");
+    const red = await sharp({ create: { width: 1080, height: 1350, channels: 3, background: "#ff0000" } }).png().toBuffer();
+    const out = await toStoryJpeg(red);
+    const meta = await sharp(out).metadata();
+    expect([meta.width, meta.height, meta.format]).toEqual([1080, 1920, "jpeg"]);
+    const px = async (x: number, y: number) => { const { data } = await sharp(out).extract({ left: x, top: y, width: 1, height: 1 }).raw().toBuffer({ resolveWithObject: true }); return [...data]; };
+    expect((await px(540, 900))[0]).toBeGreaterThan(200); // the slide itself
+    expect((await px(540, 100))[0]).toBeLessThan(200); // darkened copy above the safe zone
+    const tall = await sharp({ create: { width: 1080, height: 1920, channels: 3, background: "#00ff00" } }).png().toBuffer();
+    expect((await sharp(await toStoryJpeg(tall)).extract({ left: 540, top: 50, width: 1, height: 1 }).raw().toBuffer())[1]).toBeGreaterThan(200);
+  });
+});

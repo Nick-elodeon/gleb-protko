@@ -5,7 +5,7 @@ import { api, errorMessage } from "@/lib/api-client";
 import { Icon } from "@/components/ui";
 import { drawMontage } from "@/lib/montage/compose";
 import { DEFAULT_FRAME, drawFootage, frameSize } from "@/lib/montage/frame";
-import { zoomScale } from "@/lib/montage/zoom";
+import { footageZoom } from "@/lib/montage/zoom";
 import { buildTimeMap, outputToSource, sourceToOutput } from "@/lib/montage/time-map";
 import type { MontageProject, Rect } from "@/lib/montage/types";
 import { commit, commitSince, redo as histRedo, setLive, undo as histUndo, canRedo, canUndo, historyOf, type History } from "@/lib/video-editor/history";
@@ -17,6 +17,8 @@ import { deleteFile, getFile, musicKey, putFile, sourceKey } from "@/lib/video-e
 import { fetchLibraryTrack } from "@/lib/video-editor/client/music";
 import { asrErrorMessage, transcribeLocal, type AsrProgress } from "@/lib/video-editor/client/asr";
 import { withWords } from "@/lib/video-editor/engine";
+import { retimeWords } from "@/lib/video-editor/retime";
+import { detectLanguage } from "@/lib/video-editor/caption-text";
 import type { EditorProps } from "./editor-types";
 import type { Ed } from "./ed";
 import { TranscriptPanel } from "./panel-transcript";
@@ -200,7 +202,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     try {
       const words = await transcribeLocal(audio, lang, "small", (p) => setAsr((a) => ({ ...a, progress: p })), ctl.signal);
       if (!words.length) { setAsr({ busy: false, progress: null, error: "В звуке не найдено речи." }); return false; }
-      setProj((p) => withWords(toProject(p), words, lang) as MontageDoc);
+      // the text the project already has (server-corrected, hand-edited) keeps; only its times come from this recognition (SA alignScript)
+      setProj((p) => withWords(toProject(p), retimeWords(words, p.words, lang).words, lang) as MontageDoc);
       setAsr({ busy: false, progress: null, error: "" });
       return true;
     } catch (e) {
@@ -208,8 +211,22 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       return false;
     } finally { asrRun.current = null; }
   }, [audio, setProj]);
-  // the words of a fresh cut come from the server (whisper there); the browser recogniser is the manual button only
-  const waitWords = false;
+  // The words of a fresh cut come from the server (whisper.cpp, text corrected and fitted to the sound). In a browser with WebGPU the
+  // automatic montage first re-times them on the device, as Social Assist does (whisper-webgpu word times + alignScript keeps the text):
+  // captions then follow the speech to the frame. Without WebGPU, with translated captions or on any failure the server's words stay.
+  const [retime, setRetime] = useState<"" | "running" | "done">(() => (autoClaude ? "" : "done"));
+  useEffect(() => {
+    if (retime) return;
+    if (audioState === "none") { setRetime("done"); return; }
+    if (!audio || audioState !== "idle") return;
+    const words = proj.words ?? [];
+    const lang = proj.speechLanguage;
+    const gpu = typeof navigator !== "undefined" && "gpu" in navigator;
+    if (!words.length || !lang || !gpu || !canWrite || detectLanguage(words.map((w) => w.raw ?? w.text)) !== lang) { setRetime("done"); return; }
+    setRetime("running");
+    void recognise(lang).finally(() => setRetime("done"));
+  }, [retime, audio, audioState, proj.words, proj.speechLanguage, canWrite, recognise]);
+  const waitWords = autoClaude && retime !== "done";
 
   // ---- music track (local too)
   // A library track (`music.trackId`) is fetched from the private route on any device; without it the track is the local file of this browser.
@@ -259,7 +276,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     const time = v?.currentTime ?? 0;
     const own = previewFrame(insertCache.current, insertsRef.current, time, !!v && !v.paused);
     if (own) drawFootage(ctx, (r) => ctx.drawImage(own.el, r.dx, r.dy, r.dw, r.dh), own.w, own.h, c.width, c.height, { ...(p.frame ?? DEFAULT_FRAME), fit: "cover", pan: 0.5 }, 1);
-    else if (v && v.readyState >= 2 && meta) drawFootage(ctx, (r) => ctx.drawImage(v, r.dx, r.dy, r.dw, r.dh), meta.width, meta.height, c.width, c.height, p.frame ?? DEFAULT_FRAME, zoomScale(time, p.zooms));
+    else if (v && v.readyState >= 2 && meta) { const z = footageZoom(time, p.zooms, meta.width, meta.height); drawFootage(ctx, (r) => ctx.drawImage(v, r.dx, r.dy, r.dw, r.dh), meta.width, meta.height, c.width, c.height, p.frame ?? DEFAULT_FRAME, z.zoom, z.focus); }
     drawMontage(ctx, c.width, c.height, time, p);
   }, [meta]);
 

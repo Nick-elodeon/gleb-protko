@@ -8,7 +8,7 @@ import type { MontageProject } from "@/lib/montage/types";
 import { buildTimeMap, sourceToOutput } from "@/lib/montage/time-map";
 import { DEFAULT_FRAME, drawFootage, frameSize } from "@/lib/montage/frame";
 import { drawMontage } from "@/lib/montage/compose";
-import { zoomScale } from "@/lib/montage/zoom";
+import { footageZoom } from "@/lib/montage/zoom";
 import { mixAudio, speechInOutput, type Span } from "../audio";
 import type { DecodedAudio } from "./media";
 import type { MontageInsert, MusicSettings } from "../doc";
@@ -116,7 +116,7 @@ export async function exportMontageMp4(file: File, project: MontageProject, o: E
         ctx.clearRect(0, 0, width, height);
         const own = o.inserts ? await o.inserts(t) : null;
         if (own) drawFootage(ctx, (r) => own.draw(ctx, r), own.w, own.h, width, height, { ...frame, fit: "cover", pan: 0.5 }, 1);
-        else drawFootage(ctx, (r) => sample.draw(ctx, r.dx, r.dy, r.dw, r.dh), srcW, srcH, width, height, frame, zoomScale(t, project.zooms));
+        else { const z = footageZoom(t, project.zooms, srcW, srcH); drawFootage(ctx, (r) => sample.draw(ctx, r.dx, r.dy, r.dw, r.dh), srcW, srcH, width, height, frame, z.zoom, z.focus); }
         drawMontage(ctx, width, height, t, project);
         if (o.overlay && project.anims?.some((a) => t >= a.start && t < a.end)) {
           overlayFrames++;

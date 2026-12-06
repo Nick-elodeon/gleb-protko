@@ -63,5 +63,7 @@
   "montage.ins.video": "Video",
   "montage.ins.close": "Aizvērt",
   "montage.ins.selected": "Ieliktnis «{name}»",
-  "montage.inline.aria": "Plāksnītes teksts: Enter — gatavs, Esc — aizvērt"
+  "montage.inline.aria": "Plāksnītes teksts: Enter — gatavs, Esc — aizvērt",
+  "montage.claude.limits": "Ko montāža šajā video nevar",
+  "montage.claude.outsideSafe": "iziet ārpus sociālo tīklu drošās zonas — pārvietojiet to kadra iekšpusē"
 }

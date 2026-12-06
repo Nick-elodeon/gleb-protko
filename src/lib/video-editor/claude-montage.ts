@@ -19,7 +19,11 @@ import { getSetting, setSetting } from "@/lib/settings";
 import {
   PLAN_SCHEMA, REVISE_SCHEMA, brandSection, fromRawPlan, scrubClaimPlaques, layoutProblems, duplicateProblems, rhythmProblems, mergeRevision, ownerRules, reviseScope, lockToScope, type ReviseScope,
   type BrandMontageStyle, type ClaudeMontagePlan, type ClaudeWord, type VideoInfo, type RawAnimation, type ClaudeCaptions, type ClaudeCut,
+  PLAN_SCHEMA_V2, PLAN_SCHEMA_V3, REVISE_SCHEMA_V2, REVISE_SCHEMA_V3, PLAN_VERSION_V1, PLAN_VERSION_V2, PLAN_VERSION_V3, enforcePunch, fromRawPlanV2, fromRawPlanV3, isV2Plan,
+  mergeRevisionV2, mergeRevisionV3, ownerRulesV2, ownerRulesV3, safeZonePx, type MontageGenre, type PlanVersion, type RawPlanV2, type RawPlanV3, type RawRevisionV2, type RawRevisionV3,
 } from "@/lib/montage/claude/plan";
+import { applyGenreRules, genreProblems, genreRuleLine } from "@/lib/montage/genre-rules";
+import { PANEL_MEMORY_V1, PANEL_MEMORY_V2 } from "@/lib/montage/claude/memory";
 import { stylePackFor } from "./service";
 import { getAsset, assetBuffer } from "@/lib/assets";
 import { pngDataUri, rasterizeLogo } from "@/lib/svg-logo";
@@ -155,7 +159,8 @@ export function brandProblems(plan: Pick<ClaudeMontagePlan, "animations">, brand
 }
 
 const issuesOf = async (plan: CompiledPlan, video: VideoInfo, business: Business, words: ClaudeWord[] = []): Promise<Issue[]> => {
-  const all = [...layoutProblems(plan, video), ...duplicateProblems(plan, words), ...rhythmProblems(plan, video.duration), ...brandProblems(plan, await montageBrand(business))];
+  // SA's planProblems (layout + the genre's own post-check) plus the panel's checks (plaques repeating captions, rhythm, brand kit)
+  const all = [...layoutProblems(plan, video), ...genreProblems(plan, video, words), ...duplicateProblems(plan, words), ...rhythmProblems(plan, video.duration), ...brandProblems(plan, await montageBrand(business))];
   const by = new Map<string, string[]>();
   for (const i of all) by.set(i.name, [...(by.get(i.name) ?? []), ...i.problems]);
   return [...by].map(([name, problems]) => ({ name, problems }));
@@ -191,13 +196,42 @@ export class ClaudeMontageError extends Error {
   constructor(readonly code: "AI_UNAVAILABLE" | "BAD_OUTPUT" | "FAILED", message: string) { super(message); }
 }
 
+/**
+ * The generation a NEW plan is made with (SA: V1 by default, V2 with MONTAGE_MEMORY=1, V3 with MONTAGE_PUNCH=1 too). The panel makes V3 —
+ * the genre memory, the genre rules and punch zooms, as the owner's SA montage — unless MONTAGE_PLAN_VERSION says v1 or v2.
+ * Plans already made keep their own generation (plan.planVersion; none = V1).
+ */
+export function newPlanVersion(env: NodeJS.ProcessEnv = process.env): PlanVersion {
+  const v = (env.MONTAGE_PLAN_VERSION ?? "").trim().toLowerCase();
+  return v === "v1" ? PLAN_VERSION_V1 : v === "v2" ? PLAN_VERSION_V2 : PLAN_VERSION_V3;
+}
+const versionOf = (plan: Pick<ClaudeMontagePlan, "planVersion">): PlanVersion => plan.planVersion === PLAN_VERSION_V3 ? PLAN_VERSION_V3 : plan.planVersion === PLAN_VERSION_V2 ? PLAN_VERSION_V2 : PLAN_VERSION_V1;
+
+/**
+ * V2/V3 system prompt, in SA's fixed order: [0] the montage memory (craft knowledge, the same for everyone), [1] the owner's rules for
+ * this frame size, [2] the brand block (card, style guide, learned rules, approved animations as code). Everything per video goes to the user message.
+ */
+export function montageSystem(video: Pick<VideoInfo, "width" | "height" | "fps">, brand: BrandSnapshot, style: BrandMontageStyle | null | undefined, version: PlanVersion): string {
+  if (!isV2Plan(version)) return ownerRules(video);
+  const punch = version === PLAN_VERSION_V3;
+  const { brand: b, examples } = brandSection(brand, style);
+  const brandBlock = `${b}${examples ? `\n\nОдобренные анимации этого бренда (образец уровня и стиля кода, не копировать содержание):\n${examples}` : ""}`;
+  return [punch ? PANEL_MEMORY_V2 : PANEL_MEMORY_V1, punch ? ownerRulesV3(video) : ownerRulesV2(video), brandBlock].join("\n\n");
+}
+
+/** Every animation is laid out inside the social-network safe zones (SA, owner 03.12). Per call, so the pinned rule texts stay as they are. */
+export const safeZoneNote = (video: Pick<VideoInfo, "width" | "height">) => { const z = safeZonePx(video.width, video.height); return `Safe zones соцсетей (обязательно для КАЖДОЙ анимации, и полноэкранной тоже): весь текст и все плашки только внутри прямоугольника x ${z.left}–${z.right}px, y ${z.top}–${z.bottom}px; ниже ${z.lowFrom}px правая граница ${z.rightLow}px (колонка кнопок лайк/комментарий). Ничего важного от края до края: полоса или плашка во всю ширину обрежется при публикации. Полноэкранная вставка может залить фон до краёв, но её текст и элементы — внутри этого прямоугольника.\n\n`; };
+/** A video without speech has no words; the model is told so instead of seeing an empty list and guessing (SA MG2). */
+export const NO_SPEECH_NOTE = "В ролике нет речи (слов нет): монтируй по кадрам. Не придумывай реплики и титры речи, не вырезай паузы и тишину, надписи только из запроса и бренда.\n\n";
+const noSpeech = (words: ClaudeWord[]) => (words.length ? "" : NO_SPEECH_NOTE);
+
 const bandNote = (b?: CaptionBand) => b ? `Речевые титры рисует редактор бренда (тебе их рисовать не нужно), их полоса в кадре: от ${Math.round(b.top)}px до ${Math.round(b.top + b.height)}px по вертикали. Неполноэкранные анимации эту полосу не перекрывают; во время полноэкранных титры скрыты.\n\n` : "";
 /** The editor draws the brand captions itself: Claude's caption box is pinned to the band the editor reported. */
 const pinBand = (plan: ClaudeMontagePlan, b?: CaptionBand): ClaudeMontagePlan => b ? { ...plan, captions: { ...plan.captions, top: Math.round(b.top), fontSize: Math.round(b.height / 1.4) } } : plan;
 
 type CallCommon = { business: Business; projectId: string; userId: string | null; video: VideoInfo; words: ClaudeWord[]; captionBand?: CaptionBand; framesAllowed: boolean };
 
-async function ask(c: CallCommon & { schema: object; head: Block[]; frames: Still[]; frameNote: string; tail: string; mode: "plan" | "revise" }) {
+async function ask(c: CallCommon & { schema: object; head: Block[]; frames: Still[]; frameNote: string; tail: string; mode: "plan" | "revise"; system: string; effort?: "medium" }) {
   let stored: StoredSheets = { assetIds: [], allowed: [], refused: 0, times: [] };
   try {
     if (c.frames.length && c.framesAllowed) stored = await storeSheets(await stillSheets(c.frames), { business: c.business, userId: c.userId, peopleFree: false, aiAllowed: true });
@@ -215,7 +249,7 @@ async function ask(c: CallCommon & { schema: object; head: Block[]; frames: Stil
     if (!sheets.length) content.push({ type: "text", text: "Стоп-кадров нет (не разрешены): раскладку решай по правилам safe zones, анимации — полноэкранные или над полосой титров." });
     content.push({ type: "text", text: c.tail });
     const r = await askJson({
-      agentKey: CLAUDE_MONTAGE_AGENT, tier: "main", feature: "montage", system: ownerRules(c.video),
+      agentKey: CLAUDE_MONTAGE_AGENT, tier: "main", feature: "montage", system: c.system, ...(c.effort ? { effort: c.effort } : {}),
       messages: [{ role: "user", content }], maxTokens: MAX_TOKENS, timeoutMs: TIMEOUT_MS, untrusted: true, schema: c.schema as Record<string, unknown>,
       entity: { type: "video_project", id: c.projectId }, business: c.business, createdBy: c.userId, dataClasses: ["C1"],
       inlineImageAssetIds: sheets.map((x) => x.id),
@@ -239,12 +273,28 @@ const wishes = (text: string) => `<untrusted id="2" source="video:request">\n${e
 
 export type PlanResult = { plan: CompiledPlan; issues: Issue[]; costCents: number; aiRunId: string; framesSent: number; framesRefused: number };
 
-export async function planMontage(c: CallCommon & { stills: Still[]; request: string }): Promise<PlanResult> {
+export async function planMontage(c: CallCommon & { stills: Still[]; request: string; genre?: MontageGenre; version?: PlanVersion }): Promise<PlanResult> {
   const brand = await brandFor(c.business);
   const style = await claudeStyle(c.business);
+  const version = c.version ?? newPlanVersion();
+  if (isV2Plan(version)) {
+    // SA V2/V3: memory + owner rules + brand in the system prompt; per video in the user message
+    const punch = version === PLAN_VERSION_V3;
+    const genreLine = c.genre ? `Жанр (подтверждён владельцем): ${c.genre}. Повтори его в поле genre. ${genreRuleLine(c.genre)}\n\n` : "Жанр не задан: определи его сам по словам и кадрам и верни одним из 18 id в поле genre.\n\n";
+    const tail = `${bandNote(c.captionBand)}${safeZoneNote(c.video)}${noSpeech(c.words)}Пословная расшифровка речи (w — слово, s/e — начало и конец, секунды исходника):\n${transcript(c.words)}\n\nДлительность исходника: ${c.video.duration.toFixed(2)} с.\n\n${genreLine}Запрос:\n${wishes(c.request)}\n\nВерни монтаж строго по JSON-схеме.`;
+    const r = await ask({ ...c, schema: punch ? PLAN_SCHEMA_V3 : PLAN_SCHEMA_V2, head: [], frames: c.stills, frameNote: "Стоп-кадры ролика", tail, mode: "plan", system: montageSystem(c.video, brand, style as BrandMontageStyle, version) });
+    let fromModel: ClaudeMontagePlan;
+    try { fromModel = punch ? fromRawPlanV3(r.parsed as RawPlanV3, c.video.duration) : fromRawPlanV2(r.parsed as RawPlanV2, c.video.duration); }
+    catch { throw new ClaudeMontageError("BAD_OUTPUT", "ИИ вернул ответ не по схеме. Попробуйте ещё раз."); }
+    const ruled = applyGenreRules(fromModel, c.words, c.video.duration);
+    // punch limits (genre, 1.15, one per 4 s, not on a punchline) once the cuts are final; the genre the owner confirmed wins over the model's echo of it
+    const plan = punch ? enforcePunch(ruled, c.video.duration, c.genre ?? ruled.genre) : ruled;
+    const compiled = compilePlan(pinBand(scrubClaimPlaques(plan, c.business), c.captionBand));
+    return { plan: compiled, issues: await issuesOf(compiled, c.video, c.business, c.words), costCents: r.costCents, aiRunId: r.aiRunId, framesSent: r.framesSent, framesRefused: r.framesRefused };
+  }
   const { brand: b, examples } = brandSection(brand, style as BrandMontageStyle);
-  const tail = `${b}\n\n${examples ? `Одобренные анимации этого бренда (образец уровня и стиля кода, не копировать содержание):\n${examples}\n\n` : ""}${bandNote(c.captionBand)}Пословная расшифровка речи (w — слово, s/e — начало и конец, секунды исходника):\n${transcript(c.words)}\n\nДлительность исходника: ${c.video.duration.toFixed(2)} с.\n\nЗадача монтажёру:\n${wishes(c.request)}\n\nВерни монтаж строго по JSON-схеме.`;
-  const r = await ask({ ...c, schema: PLAN_SCHEMA, head: [], frames: c.stills, frameNote: "Стоп-кадры ролика", tail, mode: "plan" });
+  const tail = `${b}\n\n${examples ? `Одобренные анимации этого бренда (образец уровня и стиля кода, не копировать содержание):\n${examples}\n\n` : ""}${bandNote(c.captionBand)}${noSpeech(c.words)}Пословная расшифровка речи (w — слово, s/e — начало и конец, секунды исходника):\n${transcript(c.words)}\n\nДлительность исходника: ${c.video.duration.toFixed(2)} с.\n\nЗадача монтажёру:\n${wishes(c.request)}\n\nВерни монтаж строго по JSON-схеме.`;
+  const r = await ask({ ...c, schema: PLAN_SCHEMA, head: [], frames: c.stills, frameNote: "Стоп-кадры ролика", tail, mode: "plan", system: ownerRules(c.video) });
   let plan: ClaudeMontagePlan;
   try { plan = fromRawPlan(r.parsed as Parameters<typeof fromRawPlan>[0]); } catch { throw new ClaudeMontageError("BAD_OUTPUT", "ИИ вернул ответ не по схеме. Попробуйте ещё раз."); }
   const compiled = compilePlan(pinBand(scrubClaimPlaques(plan, c.business), c.captionBand));
@@ -253,26 +303,42 @@ export async function planMontage(c: CallCommon & { stills: Still[]; request: st
 
 export type ReviseResult = PlanResult & { note: string; changed: string[] };
 
+/** A revision uses the generation the plan was made with (plan.planVersion; none = V1), never today's setting (SA). */
 export async function reviseMontage(c: CallCommon & { plan: ClaudeMontagePlan; feedback?: string; issues?: Issue[]; frames?: Array<Still & { name: string }> }): Promise<ReviseResult> {
   const brand = await brandFor(c.business);
   const style = await claudeStyle(c.business);
+  const version = versionOf(c.plan);
+  const v2 = isV2Plan(version), punch = version === PLAN_VERSION_V3;
   const { brand: b } = brandSection(brand, style as BrandMontageStyle);
-  const current = { summary: c.plan.summary, cuts: c.plan.cuts, captions: c.plan.captions, animations: c.plan.animations.map(({ props, js: _js, box: _b, layer: _l, ...a }) => { void _js; void _b; void _l; return { ...a, propsJson: JSON.stringify(props) }; }) };
+  const current = {
+    summary: c.plan.summary, ...(v2 ? { genre: c.plan.genre, beats: c.plan.beats } : {}), cuts: c.plan.cuts, captions: c.plan.captions,
+    animations: c.plan.animations.map(({ props, js: _js, box: _b, layer: _l, ...a }) => { void _js; void _b; void _l; return { ...a, propsJson: JSON.stringify(props) }; }),
+    ...(v2 ? { zooms: punch ? (c.plan.zooms ?? []).map(({ startSec, endSec, scale, snap, focus }) => ({ startSec, endSec, scale, kind: snap ? "punch" : "push", focusX: focus?.x ?? 0.5, focusY: focus?.y ?? 0.5 })) : c.plan.zooms ?? [], keepPauses: c.plan.keepPauses ?? [], limits: c.plan.limits ?? [] } : {}),
+  };
   const issues = (c.issues ?? []).filter((i) => i.problems.length);
   const frames = c.frames ?? [];
-  const tail = `${b}\n\nЭто правка уже собранного монтажа. Текущий план:\n<current_plan>${JSON.stringify(current)}</current_plan>\n\n${bandNote(c.captionBand)}Пословная расшифровка речи:\n${transcript(c.words)}\n\n`
+  const tail = `${v2 ? "" : `${b}\n\n`}Это правка уже собранного монтажа. Текущий план:\n<current_plan>${JSON.stringify(current)}</current_plan>\n\n${bandNote(c.captionBand)}${v2 ? safeZoneNote(c.video) : ""}${noSpeech(c.words)}Пословная расшифровка речи:\n${transcript(c.words)}\n\n`
     + (frames.length ? `Кадры предпросмотра на листах — по порядку: ${frames.map((f) => `${f.name} (t=${f.t.toFixed(1)} с)`).join(", ")}.\n\n` : "")
     + (issues.length ? `Автопроверка кадров нашла нарушения:\n${issues.map((i) => `- ${i.name}: ${i.problems.join("; ")}`).join("\n")}\n\n` : "")
     + (c.feedback ? `Правка владельца:\n${wishes(c.feedback)}\n\n` : "")
     + (c.feedback ? scopeNote(reviseScope(c.feedback)) : "")
-    + "Исправь всё найденное. В changed верни только новые или переписанные анимации целиком (сохраняй name, если это та же анимация); не трогай то, что в порядке. cuts и captions верни полностью. В summary — коротко, что изменено.";
-  const r = await ask({ ...c, schema: REVISE_SCHEMA, head: [], frames, frameNote: "Кадры предпросмотра с анимациями", tail, mode: "revise" });
+    + (v2 && c.plan.genre ? `${genreRuleLine(c.plan.genre)}\n\n` : "")
+    + (v2 ? "Исправь всё найденное. В changed верни только новые или переписанные анимации целиком (сохраняй name, если это та же анимация); не трогай то, что в порядке. cuts, captions, zooms, keepPauses и limits верни полностью. В summary — коротко, что изменено."
+      : "Исправь всё найденное. В changed верни только новые или переписанные анимации целиком (сохраняй name, если это та же анимация); не трогай то, что в порядке. cuts и captions верни полностью. В summary — коротко, что изменено.");
+  const r = await ask({ ...c, schema: v2 ? (punch ? REVISE_SCHEMA_V3 : REVISE_SCHEMA_V2) : REVISE_SCHEMA, head: [], frames, frameNote: "Кадры предпросмотра с анимациями", tail, mode: "revise",
+    system: montageSystem(c.video, brand, style as BrandMontageStyle, version), ...(v2 ? { effort: "medium" as const } : {}) });
   const rev = r.parsed as { summary: string; cuts: ClaudeCut[]; captions: ClaudeCaptions; changed: RawAnimation[]; removeNames: string[] };
   if (!rev || !Array.isArray(rev.changed) || !Array.isArray(rev.cuts) || !rev.captions) throw new ClaudeMontageError("BAD_OUTPUT", "ИИ вернул правку не по схеме. Попробуйте ещё раз.");
   // only what the owner asked about may change; issues from the frame check may fix plaques too
   const scope = c.feedback ? reviseScope(c.feedback) : { cuts: true, captions: true, animations: true };
   if (issues.length) scope.animations = true;
-  const merged = compilePlan(pinBand(scrubClaimPlaques(lockToScope(c.plan, mergeRevision(c.plan, { ...rev, removeNames: rev.removeNames ?? [] }), scope), c.business), c.captionBand));
+  let next: ClaudeMontagePlan;
+  if (v2) {
+    const merged = punch ? mergeRevisionV3(c.plan, { ...(rev as unknown as RawRevisionV3), removeNames: rev.removeNames ?? [] }, c.video.duration) : mergeRevisionV2(c.plan, { ...(rev as unknown as RawRevisionV2), removeNames: rev.removeNames ?? [] }, c.video.duration);
+    const ruled = applyGenreRules(merged, c.words, c.video.duration);
+    next = punch ? enforcePunch(ruled, c.video.duration) : ruled;
+  } else next = mergeRevision(c.plan, { ...rev, removeNames: rev.removeNames ?? [] });
+  const merged = compilePlan(pinBand(scrubClaimPlaques(lockToScope(c.plan, next, scope), c.business), c.captionBand));
   return { plan: merged, note: rev.summary, changed: rev.changed.map((x) => x.name), issues: await issuesOf(merged, c.video, c.business, c.words), costCents: r.costCents, aiRunId: r.aiRunId, framesSent: r.framesSent, framesRefused: r.framesRefused };
 }
 

@@ -3,6 +3,7 @@
  * Everything here arrives from the browser, so it is validated and bounded before it is stored or used.
  * The footage and the music file are never part of it: the footage stays in the browser, the music is a local file or a reference (`music.trackId`) to the business's library.
  */
+import { BEAT_KINDS, CAPTION_GROUPS, CAPTION_LOOKS, MONTAGE_GENRES, PLAN_VERSION_V1, PLAN_VERSION_V2, PLAN_VERSION_V3 } from "@/lib/montage/claude/plan";
 import { groupWords } from "@/lib/montage/grouping";
 import { z } from "zod";
 import type { MontageProject } from "@/lib/montage/types";
@@ -71,12 +72,19 @@ const ClaudeRange = z.object({ startSec: num, endSec: num, reason: text(300) });
 export const ClaudePlanSchema = z.object({
   summary: text(4000),
   cuts: z.array(ClaudeRange).max(200),
-  captions: z.object({ top: num, uppercase: z.boolean(), accentWords: z.array(text(80)).max(200), fontSize: num, hiddenRanges: z.array(ClaudeRange).max(100).default([]) }),
+  captions: z.object({ top: num, uppercase: z.boolean(), accentWords: z.array(text(80)).max(200), fontSize: num, hiddenRanges: z.array(ClaudeRange).max(100).default([]),
+    look: z.enum(CAPTION_LOOKS).optional(), group: z.enum(CAPTION_GROUPS).optional() }),
   animations: z.array(z.object({
     name: text(80), title: text(80).optional(), startSec: num, endSec: num, fullscreen: z.boolean(),
     left: num, top: num, width: num, height: num, props: Props, code: text(30_000), js: text(60_000).optional(),
     box: Box.optional(), layer: Box.optional(),
   })).max(40),
+  // Plan V2/V3 (as in SA): all optional, a V1 plan has none of them. planVersion decides which rules and schema a revision uses.
+  planVersion: z.enum([PLAN_VERSION_V1, PLAN_VERSION_V2, PLAN_VERSION_V3]).optional(), genre: z.enum(MONTAGE_GENRES).optional(),
+  beats: z.partialRecord(z.enum(BEAT_KINDS), z.object({ startSec: num, endSec: num, pattern: text(40).optional(), burnedIn: z.boolean().optional() })).optional(),
+  zooms: z.array(z.object({ startSec: num, endSec: num, scale: num, snap: z.boolean().optional(), focus: z.object({ x: num.min(0).max(1), y: num.min(0).max(1) }).optional() })).max(40).optional(),
+  keepPauses: z.array(z.object({ startSec: num, endSec: num })).max(40).optional(),
+  limits: z.array(text(200)).max(8).optional(),
 });
 
 /**
@@ -121,7 +129,9 @@ export const MontageDocSchema = z.object({
   words: z.array(Word).max(3000),
   cards: z.array(Card).max(3000),
   overlays: z.array(Overlay).max(80),
-  zooms: z.array(z.object({ start: t, end: t, scale: num.min(1).max(1.05) })).max(60),
+  zooms: z.array(z.object({ start: t, end: t, scale: num.min(1).max(1.15), snap: z.boolean().optional(), focus: z.object({ x: num.min(0).max(1), y: num.min(0).max(1) }).optional() })
+    // a smooth push stays within the house limit 1.05; only a punch (snap) may go to 1.15
+    .refine((z0) => z0.snap === true || z0.scale <= 1.05, "zoom")).max(60),
   captionOff: z.array(z.object({ start: t, end: t })).max(40),
   style: Style,
   frame: z.object({ format: z.enum(["reel", "square", "portrait", "source"]), fit: z.enum(["cover", "blur"]), pan: num.min(0).max(1) }).optional(),

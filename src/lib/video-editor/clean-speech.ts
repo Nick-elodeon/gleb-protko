@@ -11,17 +11,20 @@ const PROFANITY = [
   // ru
   "хуй", "хуе", "хуё", "хуя", "хуи", "пизд", "ебат", "ебан", "ебал", "ебло", "ёб", "еби", "ебу", "ебё", "заеб", "заёб", "уеб", "уёб", "выеб", "наеб", "наёб", "проеб", "отъеб",
   "бля", "блят", "сука", "суки", "сучк", "мудак", "мудил", "гандон", "пидор", "пидар", "залуп", "дроч", "шлюх",
+  "нахер", "нахрен", "похер", "охер", "херов", "хера", "херн", "ёпт", "епт", "ёпэ", "мудо", "долбо", "уебок", "ебуч", "ебич",
   // lv
   "pimp", "pizd", "dirst", "maukas", "mauka", "pidar", "huj", "hui", "bļa", "blja", "nahuj",
   // en
   "fuck", "shit", "bitch", "cunt", "dick", "asshole", "bastard", "motherf",
 ];
 /** Short roots match only at the start of the word (so «судак», «дирижёр» stay clean). */
-const PREFIX_ONLY = new Set(["dirst", "dick", "ёб", "еби", "ебу", "ебё", "huj", "hui", "pimp"]);
+const PREFIX_ONLY = new Set(["dirst", "dick", "ёб", "еби", "ебу", "ебё", "huj", "hui", "pimp", "хера", "херн", "херов", "мудо", "долбо", "епт", "ёпт", "ёпэ"]);
 /** Whole words only (their roots are parts of clean words: «sūdzība», «sudrabs»). */
 const EXACT = new Set(["sūds", "sūdi", "sūdu", "sūdā", "suds", "sudi", "dirsa", "dirsu", "dirsā", "kuce", "kuces"]);
 
 export function isProfane(word: string): boolean {
+  // the recogniser itself sometimes writes a swear word censored («б***», «f**k»): a word with stars inside is a swear word
+  if (/\p{L}\*+/u.test(word)) return true;
   const w = word.toLowerCase().replace(/[^\p{L}]/gu, "");
   if (w.length < 3) return false;
   if (EXACT.has(w)) return true;
@@ -92,42 +95,98 @@ export function isBadWord(w: TimedWord): boolean {
 }
 
 /**
- * Speech without pauses, by the recognised words (not by loudness, which split noisy shots into 0.3 s shreds):
- * a piece with speech is cut only where the gap between two words is longer than `maxGap`; swear words are cut out
- * whole; every kept part keeps `pad` of air and is at least `minPiece` long. Pieces without words stay as they are.
+ * Speech without pauses, by the recognised words (not by loudness, which split noisy shots into 0.3 s shreds) — the montage
+ * norms of Social Assist (MONTAGE MEMORY §4) in code:
+ *  - a piece with speech is cut only where the gap between two words is longer than `maxGap` (owner-rules.ts: 0.6 s), never inside a word;
+ *  - swear words are cut out whole (and nothing grows back into them);
+ *  - every kept part keeps `pad` of air (80–120 ms: a breath that leads into the word stays);
+ *  - no kept part is shorter than `minPiece` (owner: «без рваных обрывков»): a short part first takes air from the silence around it,
+ *    then joins its neighbour across a pause; a part walled in by swear words and still too short is dropped;
+ *  - parts never overlap. Pieces without words stay as they are.
  */
 export function tightenByWords(segs: readonly Seg[], wordsOf: (clip: number) => readonly TimedWord[], maxGap = 0.6, pad = 0.12, minPiece = 0.8): Seg[] {
   const out: Seg[] = [];
   for (const s of segs) {
-    const inside = wordsOf(s.clip).filter((w) => w.end > s.start && w.start < s.end);
+    // a word belongs to the piece when its middle is inside (a word cut in half by the piece edge is not a word of it)
+    const inside = wordsOf(s.clip).filter((w) => (w.start + w.end) / 2 > s.start && (w.start + w.end) / 2 < s.end).sort((a, b) => a.start - b.start);
     if (!inside.length) { out.push({ ...s }); continue; }
-    const runs: Span[] = [];
-    let cur: Span | null = null;
+    type Run = { start: number; end: number; lo: number; hi: number };
+    const runs: Run[] = [];
+    let cur: { start: number; end: number } | null = null;
+    const close = () => { if (cur) runs.push({ ...cur, lo: s.start, hi: s.end }); cur = null; };
     for (const w of inside) {
-      if (isBadWord(w)) { if (cur) { runs.push(cur); cur = null; } continue; }
+      if (isBadWord(w)) { close(); continue; }
       if (cur && w.start - cur.end <= maxGap) cur.end = Math.max(cur.end, w.end);
-      else { if (cur) runs.push(cur); cur = { start: w.start, end: w.end }; }
+      else { close(); cur = { start: w.start, end: w.end }; }
     }
-    if (cur) runs.push(cur);
+    close();
     if (!runs.length) continue;
     const bad = inside.filter(isBadWord);
+    // the room each run may use: up to the swear word next to it, the piece edge, or half of the pause to the next run
+    runs.forEach((r, i) => {
+      const prevBad = bad.filter((b) => b.end <= r.start + 1e-6).pop();
+      const nextBad = bad.find((b) => b.start >= r.end - 1e-6);
+      const prev = runs[i - 1], next = runs[i + 1];
+      r.lo = Math.max(s.start, prevBad ? prevBad.end + 0.02 : -Infinity, prev ? (prev.end + r.start) / 2 : -Infinity);
+      r.hi = Math.min(s.end, nextBad ? nextBad.start - 0.02 : Infinity, next ? (r.end + next.start) / 2 : Infinity);
+    });
     const parts = runs.map((r, i) => {
-      // air around the words, never into a neighbouring swear word or past the piece
-      const prevBad = bad.filter((b) => b.end <= r.start).pop();
-      const nextBad = bad.find((b) => b.start >= r.end);
-      let start = Math.max(s.start, r.start - pad, prevBad ? prevBad.end + 0.02 : -1);
-      let end = Math.min(s.end, r.end + pad, nextBad ? nextBad.start - 0.02 : Infinity);
+      const prevBad = bad.some((b) => b.end <= r.start + 1e-6 && (i === 0 || b.start >= runs[i - 1].end));
+      const nextBad = bad.some((b) => b.start >= r.end - 1e-6 && (i === runs.length - 1 || b.end <= runs[i + 1].start));
+      let start = Math.max(r.lo, r.start - pad), end = Math.min(r.hi, r.end + pad);
+      // the piece starts/ends on its own edges when speech is right there (no clipped first/last syllable)
       if (i === 0 && !prevBad && r.start - s.start <= maxGap) start = s.start;
       if (i === runs.length - 1 && !nextBad && s.end - r.end <= maxGap) end = s.end;
-      return { start, end };
+      return { start, end, lo: r.lo, hi: r.hi };
     });
-    for (const p of parts) {
-      if (p.end - p.start < minPiece) {
-        const grow = (minPiece - (p.end - p.start)) / 2;
-        p.start = Math.max(s.start, p.start - grow); p.end = Math.min(s.end, p.end + grow);
-      }
-      out.push({ clip: s.clip, start: +p.start.toFixed(3), end: +p.end.toFixed(3), why: s.why });
+    // short parts: first more air from the silence around them, then join a neighbour across a pause (never across a swear word)
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      if (p.end - p.start >= minPiece) continue;
+      const grow = (minPiece - (p.end - p.start)) / 2;
+      p.start = Math.max(p.lo, p.start - grow); p.end = Math.min(p.hi, p.end + grow);
+      if (p.end - p.start < minPiece) { const more = minPiece - (p.end - p.start); p.start = Math.max(p.lo, p.start - more); p.end = Math.min(p.hi, p.end + more); }
     }
+    const joined: typeof parts = [];
+    for (const p of parts) {
+      const last = joined.at(-1);
+      const swearBetween = last ? bad.some((b) => b.start >= last.end - 1e-6 && b.end <= p.start + 1e-6) : true;
+      if (last && !swearBetween && (last.end - last.start < minPiece - 1e-6 || p.end - p.start < minPiece - 1e-6)) { last.end = p.end; last.hi = p.hi; continue; }
+      joined.push({ ...p });
+    }
+    for (const p of joined) {
+      if (p.end - p.start < minPiece - 1e-6) continue; // walled in by swear words and still a shred: dropped
+      const prev = out.at(-1);
+      const start = prev && prev.clip === s.clip && prev.end > p.start ? prev.end : p.start;
+      if (p.end - start >= minPiece - 1e-6) out.push({ clip: s.clip, start: +start.toFixed(3), end: +p.end.toFixed(3), why: s.why });
+    }
+  }
+  return out;
+}
+
+/**
+ * Word times fitted to the sound (the montage side of SA's on-device timing, lib/montage/vad-timings.ts): whisper.cpp's DTW gives a good
+ * START of each word but no end — the end used to run on to the next word (up to 1 s), so captions hung in the pauses, the pause cutter
+ * did not see pauses under a second, and the last word of a piece fell out of the captions. Here every word ends where its stretch of
+ * speech ends, and a start that sits in silence moves (at most 0.4 s) onto the speech. Ends only shrink, starts only move forward.
+ * `regions`: spoken stretches of the same audio (speechRegions). Without regions the words come back as they are.
+ */
+export function fitWordsToSound<W extends { start: number; end: number }>(words: readonly W[], regions: readonly Span[]): W[] {
+  if (!regions.length) return words.map((w) => ({ ...w }));
+  const at = (t: number) => regions.find((r) => t >= r.start - 0.06 && t <= r.end + 0.06);
+  const out = words.map((w) => ({ ...w }));
+  for (let i = 0; i < out.length; i++) {
+    const w = out[i], nextStart = out[i + 1]?.start ?? Infinity;
+    let start = w.start;
+    if (!at(start)) {
+      const r = regions.find((x) => x.start > start && x.start - start <= 0.4 && x.start < Math.min(w.end, nextStart));
+      if (r) start = r.start;
+    }
+    const own = at(start);
+    let end = w.end;
+    if (own && own.end + 0.05 < end) end = own.end + 0.05;
+    end = Math.min(end, nextStart);
+    out[i] = { ...w, start: +start.toFixed(3), end: +Math.max(start + 0.08, end).toFixed(3) };
   }
   return out;
 }

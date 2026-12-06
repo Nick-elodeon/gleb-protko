@@ -63,5 +63,7 @@
   "montage.ins.video": "Видео",
   "montage.ins.close": "Закрыть",
   "montage.ins.selected": "Вставка «{name}»",
-  "montage.inline.aria": "Текст плашки: Enter — готово, Esc — закрыть"
+  "montage.inline.aria": "Текст плашки: Enter — готово, Esc — закрыть",
+  "montage.claude.limits": "Чего монтаж не умеет в этом ролике",
+  "montage.claude.outsideSafe": "вылезает за безопасную зону соцсетей — сдвиньте внутрь кадра"
 }

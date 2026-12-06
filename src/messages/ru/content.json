@@ -609,5 +609,8 @@
   "content.editor.coverPicked": "Обложка выбрана",
   "content.editor.coverVariant": "Вариант обложки {n}",
   "content.editor.coverChosen": "Обложка",
-  "content.editor.coverHint": "Кадры с лучшим выражением лица, надпись поставлена так, чтобы не закрывать лицо. Нажмите на вариант, чтобы сделать его обложкой."
+  "content.editor.coverHint": "Кадры с лучшим выражением лица, надпись поставлена так, чтобы не закрывать лицо. Нажмите на вариант, чтобы сделать его обложкой.",
+  "content.editor.coverFull": "Открыть обложку на весь экран",
+  "content.editor.coverMake": "Сделать обложкой",
+  "content.editor.coverClose": "Закрыть"
 }

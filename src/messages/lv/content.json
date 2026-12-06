@@ -609,5 +609,8 @@
   "content.editor.coverPicked": "Vāks izvēlēts",
   "content.editor.coverVariant": "Vāka variants {n}",
   "content.editor.coverChosen": "Vāks",
-  "content.editor.coverHint": "Kadri ar labāko sejas izteiksmi, uzraksts novietots tā, lai neaizsegtu seju. Nospiediet variantu, lai to padarītu par vāku."
+  "content.editor.coverHint": "Kadri ar labāko sejas izteiksmi, uzraksts novietots tā, lai neaizsegtu seju. Nospiediet variantu, lai to padarītu par vāku.",
+  "content.editor.coverFull": "Atvērt vāku pilnekrānā",
+  "content.editor.coverMake": "Izvēlēties par vāku",
+  "content.editor.coverClose": "Aizvērt"
 }

@@ -74,6 +74,7 @@ export function PostEditor(props: {
   const published = post.status === "published";
   const planned = ["approved", "scheduled"].includes(post.status);
 
+  const [coverView, setCoverView] = useState<number | null>(null);
   async function call(label: string, method: string, body?: unknown, okText?: string) {
     if (busy) return null;
     setBusy(label); setMsg(null);
@@ -148,6 +149,9 @@ export function PostEditor(props: {
                     className={clsx("relative overflow-hidden rounded-lg border-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2", on ? "border-primary" : "border-transparent hover:border-line")}>
                     <img src={`/api/files/${o.key}`} alt={tl("content.editor.coverVariant", { n: i + 1 })} className="aspect-[9/16] w-full object-cover" />
                     {on && <span className="absolute left-1 top-1 rounded bg-primary px-1.5 py-0.5 text-micro font-bold text-white">{tl("content.editor.coverChosen")}</span>}
+                    <span role="button" tabIndex={0} aria-label={tl("content.editor.coverFull")} onClick={(e) => { e.stopPropagation(); setCoverView(i); }}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); setCoverView(i); } }}
+                      className="absolute bottom-1 right-1 rounded bg-black/60 px-1.5 py-0.5 text-micro font-bold text-white">⤢</span>
                   </button>
                 );
               })}
@@ -155,6 +159,27 @@ export function PostEditor(props: {
             <p className="text-xs text-muted">{tl("content.editor.coverHint")}</p>
           </div>
         )}
+        {coverView !== null && props.coverOptions?.[coverView] && (() => {
+          const list = props.coverOptions!, o = list[coverView];
+          const go = (d: number) => setCoverView((v) => (v === null ? v : (v + d + list.length) % list.length));
+          return (
+            <div role="dialog" aria-modal="true" aria-label={tl("content.editor.coverVariant", { n: coverView + 1 })} tabIndex={-1} autoFocus
+              onKeyDown={(e) => { if (e.key === "Escape") setCoverView(null); if (e.key === "ArrowRight") go(1); if (e.key === "ArrowLeft") go(-1); }}
+              className="fixed inset-0 z-dialog flex flex-col items-center justify-center gap-3 bg-black/95 p-4 text-white" onClick={() => setCoverView(null)}>
+              <img src={`/api/files/${o.key}`} alt={tl("content.editor.coverVariant", { n: coverView + 1 })} className="max-h-[80vh] max-w-full rounded-lg object-contain" onClick={(e) => e.stopPropagation()} />
+              <div className="flex flex-wrap items-center justify-center gap-2" onClick={(e) => e.stopPropagation()}>
+                {list.length > 1 && <button type="button" className="btn-ghost min-h-[44px] !text-white" aria-label="←" onClick={() => go(-1)}>←</button>}
+                <span className="text-sm">{coverView + 1} / {list.length}</span>
+                {list.length > 1 && <button type="button" className="btn-ghost min-h-[44px] !text-white" aria-label="→" onClick={() => go(1)}>→</button>}
+                <button type="button" className="btn-primary min-h-[44px]" disabled={!!busy || o.id === props.coverId}
+                  onClick={() => { void call("cover", "POST", { action: "pick_cover", assetId: o.id }, tl("content.editor.coverPicked")); setCoverView(null); }}>
+                  {o.id === props.coverId ? tl("content.editor.coverChosen") : tl("content.editor.coverMake")}
+                </button>
+                <button type="button" className="btn-ghost min-h-[44px] !text-white" onClick={() => setCoverView(null)}>{tl("content.editor.coverClose")}</button>
+              </div>
+            </div>
+          );
+        })()}
         {props.cover && !((props.coverOptions?.length ?? 0) > 1) && (
           <div className="flex items-center justify-center gap-3 text-xs text-muted">
             <img src={`/api/files/${props.cover}`} alt={tl("content.editor.oblozhka")} className="h-24 rounded-md" />{tl("content.editor.oblozhkaReels")}

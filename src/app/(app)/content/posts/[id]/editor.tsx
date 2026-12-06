@@ -147,7 +147,7 @@ export function PostEditor(props: {
                     onClick={() => call("cover", "POST", { action: "pick_cover", assetId: o.id }, tl("content.editor.coverPicked"))}
                     className={clsx("relative overflow-hidden rounded-lg border-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2", on ? "border-primary" : "border-transparent hover:border-line")}>
                     <img src={`/api/files/${o.key}`} alt={tl("content.editor.coverVariant", { n: i + 1 })} className="aspect-[9/16] w-full object-cover" />
-                    {on && <span className="absolute left-1 top-1 rounded bg-primary px-1.5 py-0.5 text-[11px] font-bold text-white">{tl("content.editor.coverChosen")}</span>}
+                    {on && <span className="absolute left-1 top-1 rounded bg-primary px-1.5 py-0.5 text-micro font-bold text-white">{tl("content.editor.coverChosen")}</span>}
                   </button>
                 );
               })}

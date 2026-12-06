@@ -62,15 +62,15 @@ beforeEach(async () => {
 });
 
 describe("«Лента Threads»: неделя", () => {
-  it("generates 11 valid posts in Riga time; one repair call fixes a post with a link", async () => {
+  it("generates the 5 posts of the default rhythm in Riga time; one repair call fixes a post with a link", async () => {
     const f = fixture((p) => reply(p, ["tue-am"]));
     client.setFixtureClient(f.client);
     const r = await tw.generateThreadsWeek(owner, { business: "homestory", weekStart: WEEK, language: "ru" });
-    expect(r.saved).toBe(11);
+    expect(r.saved).toBe(5);
     expect(r.rejected).toEqual([]);
     expect(f.calls).toHaveLength(2); // week + repair of one slot
     const rows = await threadsRows();
-    expect(rows).toHaveLength(11);
+    expect(rows).toHaveLength(5);
     const mon = rows.find((x) => (x.details as any).threads.slot === "mon-am")!;
     expect(mon.plannedAt!.toISOString()).toBe("2099-01-05T07:00:00.000Z"); // 09:00 Riga, UTC+2
     expect(mon.source).toBe("threads");
@@ -80,11 +80,11 @@ describe("«Лента Threads»: неделя", () => {
   });
 
   it("a post that stays invalid after the repair is dropped, the rest is saved", async () => {
-    const f = fixture((p) => { const r = reply(p); if (slotsOf(p).slots.some((s) => s.slot === "sat-am")) r.posts = r.posts.map((x) => (x.slot === "sat-am" ? { ...x, text: "Пишите на www.example.com всем?" } : x)); return r; });
+    const f = fixture((p) => { const r = reply(p); if (slotsOf(p).slots.some((s) => s.slot === "fri-pm")) r.posts = r.posts.map((x) => (x.slot === "fri-pm" ? { ...x, text: "Пишите на www.example.com всем?" } : x)); return r; });
     client.setFixtureClient(f.client);
     const r = await tw.generateThreadsWeek(owner, { business: "polar", weekStart: WEEK, language: "lv" });
-    expect(r.saved).toBe(10);
-    expect(r.rejected.map((x) => x.slot)).toEqual(["sat-am"]);
+    expect(r.saved).toBe(4);
+    expect(r.rejected.map((x) => x.slot)).toEqual(["fri-pm"]);
   });
 
   it("regenerate keeps approved posts and plan rows, replaces only drafts", async () => {
@@ -93,9 +93,9 @@ describe("«Лента Threads»: неделя", () => {
     const view = await tw.listThreadsWeek(owner, "homestory", WEEK);
     const wed = view.posts.find((p) => p.slot === "wed-am")!;
     await tw.approveThreadsPost(owner, wed.id, true);
-    // a row from the unified plan (shape: details.threads with planKey and origin 'plan') in the slot of thu-am
+    // a row from the unified plan (shape: details.threads with planKey and origin 'plan') in the slot of thu-noon (12:00 Riga)
     const [planRow] = await D().insert(S().contentIdeas).values({
-      title: "Из плана", format: "post", pillar: "experience", business: "homestory", status: "planned", source: "threads", plannedAt: new Date("2099-01-08T07:00:00Z"),
+      title: "Из плана", format: "post", pillar: "experience", business: "homestory", status: "planned", source: "threads", plannedAt: new Date("2099-01-08T10:00:00Z"),
       details: { threads: { weekStart: WEEK, planKey: `${WEEK}:plan-1`, origin: "plan", kind: "story", hook: "h", text: "История из плана: что скажете об этом?", topicTag: "шторы", status: "draft" } },
     }).returning();
     const draftIds = view.posts.filter((p) => p.id !== wed.id).map((p) => p.id);
@@ -106,13 +106,13 @@ describe("«Лента Threads»: неделя", () => {
     expect(r.keptApproved).toBe(1);
     expect(r.keptPlan).toBe(1);
     expect(f.calls[0] && slotsOf(f.calls[0].params).slots.map((s) => s.slot)).not.toContain("wed-am"); // approved slot is not rewritten
-    expect(slotsOf(f.calls[0].params).slots.map((s) => s.slot)).not.toContain("thu-am"); // plan row owns its slot
+    expect(slotsOf(f.calls[0].params).slots.map((s) => s.slot)).not.toContain("thu-noon"); // plan row owns its slot
     const after = await threadsRows();
     expect(after.find((x) => x.id === wed.id)).toBeTruthy();
     expect(after.find((x) => x.id === planRow.id)).toBeTruthy();
     expect((after.find((x) => x.id === planRow.id)!.details as any).threads.text).toBe("История из плана: что скажете об этом?");
     for (const id of draftIds) expect(after.find((x) => x.id === id)).toBeUndefined(); // old drafts are gone
-    expect(after.filter((x) => (x.details as any).threads.origin === "feed" || !(x.details as any).threads.origin)).toHaveLength(10 - 1 + 1 - 1 + 1 - 1 + 1); // 9 new drafts + approved
+    expect(after.filter((x) => (x.details as any).threads.origin === "feed" || !(x.details as any).threads.origin)).toHaveLength(3 + 1); // 5 slots − approved − plan row = 3 new drafts, + the approved one
     const view2 = await tw.listThreadsWeek(owner, "homestory", WEEK);
     expect(view2.posts.find((p) => p.id === planRow.id)?.fromPlan).toBe(true);
     expect(view2.posts.find((p) => p.id === wed.id)?.status).toBe("approved");
@@ -175,8 +175,8 @@ describe("«Опубликовать» выключено по умолчани�
     expect(p.hashtags).toEqual(["шторы"]);
     expect((await D().select().from(S().approvals).where(and(eq(S().approvals.kind, "post.publish"), eq(S().approvals.entityId, r.postId)))).length).toBe(1);
     await expect(tw.publishThreadsPost(owner, post.id)).rejects.toThrow(/уже отправлен/);
-    // mon-noon is only 3 h later: allowed; but a photo post is not sent as text
-    const noon = (await tw.listThreadsWeek(owner, "homestory", WEEK)).posts.find((x) => x.slot === "mon-noon")!;
+    // a photo post (thu-noon in the 5-slot rhythm) is not sent as text
+    const noon = (await tw.listThreadsWeek(owner, "homestory", WEEK)).posts.find((x) => x.slot === "thu-noon")!;
     await tw.approveThreadsPost(owner, noon.id, true);
     await expect(tw.publishThreadsPost(owner, noon.id)).rejects.toThrow(/фото/);
   });

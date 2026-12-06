@@ -5,6 +5,7 @@
  * `validateCarouselCompositionForBrief` + the GP checks reject numbers and sources that are not in the brief.
  * Everything goes through the gateway (`defineAgent` / `runAgent`): no key, pause, budget, C2/C3 photos → a task for a person.
  */
+import { ethicsFor } from "@/lib/content/health-claims";
 import { and, desc, eq, inArray, ne, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { defineAgent, type ContextPack } from "@/lib/ai/define-agent";
@@ -202,7 +203,7 @@ export function qualityBriefOf(b: Brief, extraRequest = "") {
   const sourceText = [b.request, b.plan, extraRequest, ...b.evidence.map((e) => JSON.stringify(e))].filter(Boolean).join("\n");
   return {
     language: b.language, requestText: sourceText, recentHeadlines: b.recentHeadlines, catalogHasSale: Boolean(b.catalog?.items.some((i) => i.discountPercent)),
-    forbiddenClaims: b.forbiddenClaims, allowedPrices: b.allowedPrices,
+    forbiddenClaims: b.forbiddenClaims, allowedPrices: b.allowedPrices, business: b.business,
   };
 }
 
@@ -231,6 +232,7 @@ const INSTRUCTIONS = [
   "facts.brandStyle — как этот бренд ведёт Instagram: формула обложки (coverFormula), порядок слайдов (slideArc), число слайдов, лимиты заголовка и текста, призыв (ctaPattern), подпись (caption) и styleRules. Следуй им (они строже общих лимитов выше), если запрос или пресет прямо не просит иного. facts.brand.ownerCorrections — правки владельца: соблюдай всегда, они важнее brandStyle.",
   "Для визуала каждого слайда один общий artDirection: среда, свет, палитра, фактура. На картинках нет читаемого текста, логотипов и водяных знаков (текст рисует система).",
   "Медицинских, оздоровительных и результативных обещаний нет, даже если бренд про восстановление. Если фраза нужна по запросу, перечисли её в claims с source generated-claim.",
+  "Этика бренда — в facts.ethics: соблюдай её буквально (для Polar это жёсткий блок: ни тела, ни здоровья, ни давления).",
   "Если facts.images = false, картинки ИИ недоступны: используй typographic и catalog-image.",
 ].join("\n");
 
@@ -259,7 +261,7 @@ async function contextOf(input: ComposerInput, task: "compose" | "revise"): Prom
     inArray(schema.assets.id, sourceIds), eq(schema.assets.kind, "image"), eq(schema.assets.visibility, "public"), inArray(schema.assets.dataClass, ["C0", "C1"]),
   )) : [];
   return {
-    facts: planFacts(b, input, task) as Record<string, unknown>,
+    facts: { ...(planFacts(b, input, task) as Record<string, unknown>), ethics: ethicsFor(b.business) },
     untrusted: b.evidence.map((e) => ({ source: `web:${new URL(e.sourceUrl).hostname}`, text: JSON.stringify({ sourceUrl: e.sourceUrl, title: e.title, description: e.description, offers: e.offers, images: e.images }) })),
     imageAssetIds: allowed.map((a) => a.id).slice(0, 4),
     business: b.business, brief: b,

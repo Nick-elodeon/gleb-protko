@@ -4,7 +4,8 @@
  * reason is kept for the plan note. Threads children are written as `content_ideas` rows of source `threads` (shape below), so
  * the Threads week studio reads them next to its own slot rows (those carry `details.threads.slot` instead of `planKey`).
  */
-import { THREADS_WEEK, threadsRuleProblems, type ThreadsPostKind, type ThreadsRuleProblem } from "../threads-rules";
+import { THREADS_WEEK, threadsRuleProblems, type ThreadsPostKind, type ThreadsRuleProblem, type ThreadsSlot } from "../threads-rules";
+import { claimHit } from "../health-claims";
 import { facebookFormats, ideaThreadsKinds, instagramFormatOf, isOneOf, type IdeaNetwork, type PanelFormat } from "./taxonomy";
 import type { IdeaChannel, IdeaEngineMeta, ThreadsChannel } from "./schema";
 
@@ -19,14 +20,14 @@ export function cleanTopicTag(value: unknown): string {
 export type DroppedChannel = { network: IdeaNetwork; problems: ThreadsRuleProblem[] | ["EMPTY"] };
 
 /** The analyst's Threads draft → a valid channel, or the rule problems that keep it out. */
-export function threadsChannelOf(raw: unknown): { channel: ThreadsChannel | null; problems: DroppedChannel["problems"] } {
+export function threadsChannelOf(raw: unknown, business?: string | null): { channel: ThreadsChannel | null; problems: DroppedChannel["problems"] } {
   const o = asObject(raw);
   const kind = isOneOf(ideaThreadsKinds, o.kind) ? o.kind : null;
   const text = clip(o.text, 1000);
   if (!kind || !text) return { channel: null, problems: ["EMPTY"] };
   const pollOptions = kind === "poll" && Array.isArray(o.pollOptions) ? [...new Set(o.pollOptions.map((x) => clip(x, 25)).filter(Boolean))].slice(0, 4) : null;
   const photoBrief = kind === "photo" ? clip(o.photoBrief, 300) || null : null;
-  const problems = threadsRuleProblems({ text, kind, pollOptions, photoBrief });
+  const problems = threadsRuleProblems({ text, kind, pollOptions, photoBrief }, business);
   if (problems.length) return { channel: null, problems };
   return {
     channel: { network: "threads", kind, text, topicTag: cleanTopicTag(o.topicTag), pollOptions: pollOptions && pollOptions.length >= 2 ? pollOptions : null, photoBrief, replyIdea: clip(o.replyIdea, 300) || null },
@@ -38,16 +39,18 @@ export function threadsChannelOf(raw: unknown): { channel: ThreadsChannel | null
  * All channels of one idea. Instagram is always there (the panel idea is an Instagram post of its format); Facebook and Threads only
  * when the network is allowed for the run and the analyst wrote a usable draft (a forced copy everywhere is worse than no channel).
  */
-export function buildChannels(input: { format: PanelFormat; instagramText: string; facebook: unknown; threads: unknown; networks: readonly IdeaNetwork[] }): { channels: IdeaChannel[]; dropped: DroppedChannel[] } {
+export function buildChannels(input: { format: PanelFormat; instagramText: string; facebook: unknown; threads: unknown; networks: readonly IdeaNetwork[]; business?: string | null }): { channels: IdeaChannel[]; dropped: DroppedChannel[] } {
   const channels: IdeaChannel[] = [{ network: "instagram", format: instagramFormatOf(input.format), text: clip(input.instagramText, 1200) }];
   const dropped: DroppedChannel[] = [];
   if (input.networks.includes("facebook") && input.facebook) {
     const fb = asObject(input.facebook);
     const text = clip(fb.text, 1200);
-    if (text) channels.push({ network: "facebook", format: isOneOf(facebookFormats, fb.format) ? fb.format : "post", text });
+    // the same brand-claim rule as every text path (Polar health / pressure): such a draft is not kept
+    if (text && claimHit(input.business, text)) dropped.push({ network: "facebook", problems: ["BRAND_CLAIM"] as DroppedChannel["problems"] });
+    else if (text) channels.push({ network: "facebook", format: isOneOf(facebookFormats, fb.format) ? fb.format : "post", text });
   }
   if (input.networks.includes("threads") && input.threads) {
-    const r = threadsChannelOf(input.threads);
+    const r = threadsChannelOf(input.threads, input.business);
     if (r.channel) channels.push(r.channel);
     else dropped.push({ network: "threads", problems: r.problems });
   }
@@ -83,9 +86,9 @@ const dayIndexOf = (ymd: string) => (utcOf(ymd).getUTCDay() + 6) % 7;
  * Day and time of a Threads child: the week rhythm slot of its kind on the parent's day, else any free slot that day, else the first
  * free slot of its kind in the week, else 09:00 on the parent's day (Sunday has no slots). `used` holds `weekStart|key` taken already.
  */
-export function threadsSlotFor(parentDate: string, kind: ThreadsPostKind, used: Set<string>): { weekStart: string; date: string; time: string; slotKey: string | null } {
+export function threadsSlotFor(parentDate: string, kind: ThreadsPostKind, used: Set<string>, week: readonly ThreadsSlot[] = THREADS_WEEK): { weekStart: string; date: string; time: string; slotKey: string | null } {
   const weekStart = weekStartOf(parentDate), day = dayIndexOf(parentDate);
-  const free = THREADS_WEEK.filter((s) => !used.has(`${weekStart}|${s.key}`));
+  const free = week.filter((s) => !used.has(`${weekStart}|${s.key}`));
   const slot = free.find((s) => s.day === day && s.kind === kind) ?? free.find((s) => s.day === day) ?? free.find((s) => s.kind === kind) ?? null;
   if (!slot) return { weekStart, date: parentDate, time: "09:00", slotKey: null };
   used.add(`${weekStart}|${slot.key}`);

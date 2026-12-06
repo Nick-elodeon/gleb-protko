@@ -4,6 +4,7 @@
  * functions degrade the way the callers already handle a missing key: empty description, the no-AI draft, an error
  * for the weekly report (the caller prints «AI-разбор недоступен: …»).
  */
+import { POLAR_ETHICS, claimHitIn } from "@/lib/content/health-claims";
 import sharp from "sharp";
 import { z } from "zod";
 import { templatesFor, templateById } from "@/templates";
@@ -68,7 +69,7 @@ export function brandSystemPrompt(brand: BrandPromptBrand, extra: BrandPromptExt
       `Ты — контент-ассистент клуба ${brand.name} (${brand.handle})${where}, недалеко от Риги.`,
       `Что есть в клубе: ${about}`,
       `Запись: ${brand.bookingUrl}. Ссылки в сторис через API добавить нельзя — в тексте пиши «запись по ссылке в профиле».`,
-      "Ни слова о лечении, иммунитете, похудении, детоксе, «восстановлении организма», давлении и болезнях: говори об ощущениях, ритуале, дыхании, тишине, температуре, правилах безопасности, атмосфере и команде. Вопросы здоровья — «это к врачу».",
+      POLAR_ETHICS,
     ];
   const knowledge = (extra.knowledge ?? "").trim().slice(0, 2500);
   const prices = (extra.prices ?? []).slice(0, 25);
@@ -185,6 +186,8 @@ export type GenerateInput = {
   /** For "rewrite": previous output + what to change. */
   previous?: { frames: unknown; caption: string } | null;
   instruction?: string | null;
+  /** internal: this call is the one redo after a brand-claim hit (health-claims.ts) */
+  claimRedo?: boolean;
   /** Up to 2 images to show the model directly (first frames). M0-1: each names its asset; the gateway checks the class. */
   images?: { assetId: string; data: Buffer }[];
 };
@@ -225,7 +228,7 @@ export async function generatePost(input: GenerateInput): Promise<Generated> {
     `Бриф от владельца: ${input.brief || "(пусто — придумай уместный контент по материалам)"}`,
     `Материалы:\n${materialsBlock}`,
     `Доступные шаблоны (используй только их, соблюдай лимиты знаков — это жёсткие ограничения макета):\n${JSON.stringify(catalog, null, 1)}`,
-    `Призыв по умолчанию: «${input.brand.ctas[input.language]}». Базовые хэштеги бренда: ${input.brand.hashtags.join(" ")}. Всего хэштегов 5–10.`,
+    `Призыв по умолчанию: «${input.brand.ctas[input.language]}». Базовые хэштеги бренда: ${input.brand.hashtags.join(" ")}. Всего хэштегов не больше 5.`,
     input.previous ? `Предыдущая версия:\n${JSON.stringify(input.previous)}\nЧто изменить: ${input.instruction ?? ""}` : "",
   ].filter(Boolean).join("\n\n");
 
@@ -282,7 +285,14 @@ export async function generatePost(input: GenerateInput): Promise<Generated> {
   const block = res.content.find((b) => b.type === "tool_use");
   if (!block || !("input" in block)) throw new Error("AI не вернул контент");
   const parsed = GeneratedSchema.parse(block.input);
-  return validateGenerated(parsed, input.format, input.assets);
+  const out = validateGenerated(parsed, input.format, input.assets);
+  // One rule for every text path (content/health-claims.ts): a Polar health / pressure claim or a HomeStory «любое пятно» gets ONE redo
+  // with the exact fragment named; if it is still there, the post is written but the person sees why it needs a hand.
+  const hit = claimHitIn(business, [out.caption, out.coverTitle, ...out.frames.flatMap((f) => Object.values(f.fields))]);
+  if (hit && !input.claimRedo) {
+    return generatePost({ ...input, claimRedo: true, previous: { frames: out.frames as never, caption: out.caption }, instruction: `${input.instruction ? `${input.instruction}. ` : ""}Убери обещание, которое бренд не даёт: «${hit}». Перепиши эти места про ощущения, ритуал, атмосферу.` });
+  }
+  return hit ? { ...out, rationale: `Проверьте текст: осталась формулировка «${hit}», которую бренд не использует.` } : out;
 }
 
 /** Drop unknown templates, fix asset indexes, enforce photo requirements. */
@@ -301,7 +311,7 @@ export function validateGenerated(g: Generated, format: GenerateInput["format"],
     })
     .filter((f) => !(templateById[f.template].photo === "required" && f.assetIndex === null));
   if (!frames.length) throw new Error("AI вернул кадры, которые нельзя отрендерить");
-  const hashtags = [...new Set(g.hashtags.map((h) => (h.startsWith("#") ? h : `#${h}`).replace(/\s+/g, "")))].slice(0, 10);
+  const hashtags = [...new Set(g.hashtags.map((h) => (h.startsWith("#") ? h : `#${h}`).replace(/\s+/g, "")))].slice(0, 5);
   return { ...g, frames, hashtags, caption: g.caption.slice(0, 2100) };
 }
 

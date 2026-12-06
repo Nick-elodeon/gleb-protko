@@ -185,7 +185,8 @@ describe("channels and Threads children", () => {
     expect(bad.dropped[0].problems).toEqual(expect.arrayContaining(["HAS_LINK", "HAS_HASHTAG", "ENGAGEMENT_BAIT"]));
     expect(threadsChannelOf({ kind: "poll", text: "Что выберете?", pollOptions: ["Один"] }).problems).toContain("POLL_OPTIONS");
     expect(threadsChannelOf({ kind: "photo", text: "Посмотрите" }).problems).toContain("PHOTO_BRIEF");
-    expect(threadsChannelOf({ kind: "tip", text: "я".repeat(260) }).problems).toContain("TOO_LONG");
+    expect(threadsChannelOf({ kind: "tip", text: "я".repeat(501) }).problems).toContain("TOO_LONG");
+    expect(threadsChannelOf({ kind: "tip", text: "я".repeat(300) + "?" }).problems).not.toContain("TOO_LONG"); // characters, not bytes (experts 06.12)
     expect(utf8Bytes("я")).toBe(2);
     expect(threadsRuleProblems({ kind: "question", text: "Что важнее в спальне: темнота или воздух?" })).toEqual([]);
     expect(cleanTopicTag("#шторы.и&ткани")).toBe("шторы и ткани");
@@ -194,9 +195,10 @@ describe("channels and Threads children", () => {
   it("week slots: same day and kind first, then any free slot that day, then the kind elsewhere; children carry the agreed shape", () => {
     expect(weekStartOf("2026-12-09")).toBe("2026-12-07");
     const used = new Set<string>();
-    expect(threadsSlotFor("2026-12-09", "poll", used)).toMatchObject({ weekStart: "2026-12-07", date: "2026-12-09", time: "15:30", slotKey: "wed-pm" });
-    expect(threadsSlotFor("2026-12-09", "poll", used)).toMatchObject({ date: "2026-12-09", time: "09:00", slotKey: "wed-am" });
-    // the only poll slot of the week is taken and Wednesday is full: the parent's day at 09:00, no rhythm slot
+    // the 5-slot default week: Wednesday has only the 09:00 opinion slot, the poll is on Friday 15:30
+    expect(threadsSlotFor("2026-12-09", "poll", used)).toMatchObject({ weekStart: "2026-12-07", date: "2026-12-09", time: "09:00", slotKey: "wed-am" });
+    expect(threadsSlotFor("2026-12-09", "poll", used)).toMatchObject({ date: "2026-12-11", time: "15:30", slotKey: "fri-pm" });
+    // Wednesday is full and the only poll slot is taken: the parent's day at 09:00, no rhythm slot
     expect(threadsSlotFor("2026-12-09", "poll", used)).toMatchObject({ date: "2026-12-09", time: "09:00", slotKey: null });
     expect(THREADS_WEEK.filter((x) => x.kind === "poll").length).toBe(1);
     const d = threadsChildDetails({ network: "threads", kind: "poll", text: "Что?", topicTag: "шторы", pollOptions: ["А", "Б"], photoBrief: null, replyIdea: null }, { weekStart: "2026-12-07", planKey: "plan-1", hook: "Что?", ideaId: "x" });

@@ -3,6 +3,7 @@
  * week grid, plan validation, briefs for «Сделать карусель / видео», tag names, brand readiness.
  * Everything that code can decide is decided here; the model only formulates ideas (agent `content_plan_writer`).
  */
+import { claimHit } from "../health-claims";
 import { easter } from "../../content-core/seasonal";
 
 export type Biz = "polar" | "homestory";
@@ -98,11 +99,18 @@ export function slotsInRange(slots: BrandSlot[], from: string, days: number): Sl
 
 export type OccasionHint = { id: string; date: string; name: string; preset: string; starter: string };
 
-/** Occasions whose date lies inside [from, from+days): the plan puts one idea on or just before the date. */
+/**
+ * Lead time (days) of the big dates (experts 06.12, М-3): a «подарок / шторы к гостям» post must go out before the week of the date,
+ * so these occasions reach the plan that many days earlier. The idea goes on the nearest slot before the date.
+ */
+export const OCCASION_LEAD_DAYS: Record<string, number> = { christmas: 18, "new-year-eve": 10, solstice: 3, "new-year": 3, independence: 7 };
+export const MAX_OCCASION_LEAD = Math.max(...Object.values(OCCASION_LEAD_DAYS));
+
+/** Occasions whose date (minus its lead time) lies inside [from, from+days): the plan puts one idea on or just before the date. */
 export function occasionHints(occasions: { id: string; date: Date; name: { ru: string }; preset: string; starter: { ru: string } }[], from: string, days: number): OccasionHint[] {
   const to = addDaysYmd(from, days);
   return occasions.map((o) => ({ id: o.id, date: toYmd(o.date), name: o.name.ru, preset: o.preset, starter: o.starter.ru }))
-    .filter((o) => o.date >= from && o.date < to);
+    .filter((o) => o.date >= from && addDaysYmd(o.date, -(OCCASION_LEAD_DAYS[o.id] ?? 0)) < to);
 }
 
 // ------------------------------------------------------------------ rotation (no key: deterministic plan)
@@ -230,8 +238,7 @@ export type PlanFacts = { from: string; days: number; rubrics: Rubric[]; slots: 
  * Polar (owner's rule): no health or body promises at all — not only «лечит», also immunity, weight loss, detox, «восстановление
  * организма», blood pressure, illness. HomeStory: no «любое пятно», no «вечная чистота».
  */
-const POLAR_HEALTH = /(?:иммунитет|похуд|сжига\p{L}*\s+(?:жир|калори)|детокс|восстановлени\p{L}*\s+организм|(?:артериальн|кровян)\p{L}*\s+давлени|давлени\p{L}*\s+(?:крови|норм|сниж|повыш)|болезн|заболеван|лечени|лечебн|оздоров|imunitāt|notievē|tievēšan|detoks|asinsspiedien|slimīb|ārstēšan|ārstniecisk|immunity|weight\s*loss|detox)/iu;
-const HOMESTORY_PROMISE = /(?:любо\p{L}*\s+пятн|вс[её]\s+пятна|вечн\p{L}*\s+чистот|навсегда\s+чист|гарантир\p{L}*\s+выведени|jebkur\p{L}*\s+traip|mūžīg\p{L}*\s+tīrīb)/iu;
+// POLAR_HEALTH / HOMESTORY_PROMISE / pressure: one module for every text path (content/health-claims.ts).
 
 /** Claims, money and numbers of ONE text (title + hook + cta + caption…). The same checks as `validatePlan`, per text. */
 export function textIssues(text: string, f: { allowedText?: string; forbiddenClaims?: string; business?: Biz; allowed?: Set<string>; forbidden?: string[] }): string[] {
@@ -239,8 +246,8 @@ export function textIssues(text: string, f: { allowedText?: string; forbiddenCla
   const allowed = f.allowed ?? new Set(numbersOf(f.allowedText ?? ""));
   const forbidden = f.forbidden ?? (f.forbiddenClaims ?? "").split(/[\n;]+/).map((s) => s.trim().toLowerCase()).filter((s) => s.length >= 4);
   if (MEDICAL.test(text)) out.push("медицинское обещание");
-  if (f.business === "polar" && POLAR_HEALTH.test(text)) out.push("обещание про здоровье (Polar)");
-  if (f.business === "homestory" && HOMESTORY_PROMISE.test(text)) out.push("обещание «любое пятно / вечная чистота»");
+  const hit = claimHit(f.business, text);
+  if (hit) out.push(f.business === "polar" ? `обещание про здоровье или давление (Polar): «${hit.slice(0, 40)}»` : "обещание «любое пятно / вечная чистота»");
   for (const c of forbidden) if (text.toLowerCase().includes(c)) { out.push(`запрещено брендом «${c.slice(0, 40)}»`); break; }
   const money = text.match(PRICE) ?? [];
   for (const m of money) if (!allowed.has(numbersOf(m)[0] ?? m)) { out.push(`цена ${m.trim()} не из фактов`); break; }

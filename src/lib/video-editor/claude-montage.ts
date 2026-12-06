@@ -17,7 +17,7 @@ import { askJson, AiUnavailable } from "@/lib/ai";
 import { escapeUntrusted } from "@/lib/ai/untrusted";
 import { getSetting, setSetting } from "@/lib/settings";
 import {
-  PLAN_SCHEMA, REVISE_SCHEMA, brandSection, fromRawPlan, layoutProblems, mergeRevision, ownerRules, reviseScope, lockToScope, type ReviseScope,
+  PLAN_SCHEMA, REVISE_SCHEMA, brandSection, fromRawPlan, scrubClaimPlaques, layoutProblems, mergeRevision, ownerRules, reviseScope, lockToScope, type ReviseScope,
   type BrandMontageStyle, type ClaudeMontagePlan, type ClaudeWord, type VideoInfo, type RawAnimation, type ClaudeCaptions, type ClaudeCut,
 } from "@/lib/montage/claude/plan";
 import { stylePackFor } from "./service";
@@ -247,7 +247,7 @@ export async function planMontage(c: CallCommon & { stills: Still[]; request: st
   const r = await ask({ ...c, schema: PLAN_SCHEMA, head: [], frames: c.stills, frameNote: "Стоп-кадры ролика", tail, mode: "plan" });
   let plan: ClaudeMontagePlan;
   try { plan = fromRawPlan(r.parsed as Parameters<typeof fromRawPlan>[0]); } catch { throw new ClaudeMontageError("BAD_OUTPUT", "ИИ вернул ответ не по схеме. Попробуйте ещё раз."); }
-  const compiled = compilePlan(pinBand(plan, c.captionBand));
+  const compiled = compilePlan(pinBand(scrubClaimPlaques(plan, c.business), c.captionBand));
   return { plan: compiled, issues: await issuesOf(compiled, c.video, c.business), costCents: r.costCents, aiRunId: r.aiRunId, framesSent: r.framesSent, framesRefused: r.framesRefused };
 }
 
@@ -272,7 +272,7 @@ export async function reviseMontage(c: CallCommon & { plan: ClaudeMontagePlan; f
   // only what the owner asked about may change; issues from the frame check may fix plaques too
   const scope = c.feedback ? reviseScope(c.feedback) : { cuts: true, captions: true, animations: true };
   if (issues.length) scope.animations = true;
-  const merged = compilePlan(pinBand(lockToScope(c.plan, mergeRevision(c.plan, { ...rev, removeNames: rev.removeNames ?? [] }), scope), c.captionBand));
+  const merged = compilePlan(pinBand(scrubClaimPlaques(lockToScope(c.plan, mergeRevision(c.plan, { ...rev, removeNames: rev.removeNames ?? [] }), scope), c.business), c.captionBand));
   return { plan: merged, note: rev.summary, changed: rev.changed.map((x) => x.name), issues: await issuesOf(merged, c.video, c.business), costCents: r.costCents, aiRunId: r.aiRunId, framesSent: r.framesSent, framesRefused: r.framesRefused };
 }
 

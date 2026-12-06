@@ -6,6 +6,7 @@
  * - the brand's own `forbiddenClaims` (free text, one claim per line or «;»).
  * Results use the same `QualityIssue` shape and merge into the approval card `checks`.
  */
+import { claimHit, forbiddenStemHit } from '../content/health-claims';
 import type { CarouselComposition } from './carousel-composition';
 import { assessCarouselQuality, type QualityBrief, type QualityIssue, type QualityReport } from './carousel-quality-gate';
 
@@ -14,6 +15,8 @@ export type GpBrief = QualityBrief & {
   forbiddenClaims?: string;
   /** Prices that may appear (from the brief or catalog facts), e.g. ["24,99 €", "35 €"]. */
   allowedPrices?: string[];
+  /** Business of the carousel: Polar health / pressure and HomeStory «любое пятно» block (content/health-claims.ts). */
+  business?: string | null;
 };
 
 const MEDICAL = /(?:лечит|вылеч|излеч|исцел|избав(?:ит|ляет)\s+от\s+(?:болезн|боли|депресс)|гарантир\p{L}*\s+(?:результат|выздоров|похуд)|укрепля\p{L}*\s+иммунитет|омолажива|cures?\b|heals?\b|treats?\s+(?:disease|depression|anxiety)|guaranteed\s+results?|boosts?\s+(?:your\s+)?immun|ārstē|izārstē|dziedina|garantēt\p{L}*\s+rezultāt|stiprina\s+imunitāt)/iu;
@@ -37,6 +40,11 @@ export function gpContentIssues(c: CarouselComposition, caption: string, brief: 
   const request = brief.requestText ?? '';
   const all = texts(c, caption);
   for (const t of all) if (MEDICAL.test(t.text) && !MEDICAL.test(request)) { add('MEDICAL_PROMISE', 'block', 'a medical / health promise that the brand must not make', t.slide); break; }
+  // the shared brand rule (health-claims.ts): Polar never names a body / health effect or pushes; the person's own request does not lift it
+  if (!out.some((i) => i.code === 'MEDICAL_PROMISE')) for (const t of all) {
+    const hit = claimHit(brief.business, t.text);
+    if (hit) { add(brief.business === 'polar' ? 'MEDICAL_PROMISE' : 'BRAND_FORBIDDEN', 'block', `contains a claim the brand never makes: «${hit.slice(0, 40)}»`, t.slide); break; }
+  }
   const allowed = new Set([...(brief.allowedPrices ?? []), ...(request.match(PRICE) ?? [])].map(norm));
   for (const t of all) {
     const found = (t.text.match(PRICE) ?? []).filter(p => !allowed.has(norm(p)));
@@ -46,10 +54,9 @@ export function gpContentIssues(c: CarouselComposition, caption: string, brief: 
     const joined = all.map(t => t.text).join(' ');
     if (joined.replace(/[^\p{L}]/gu, '').length >= 30 && !LV_DIACRITIC.test(joined) && LV_PLAIN.test(joined)) add('LV_NO_DIACRITICS', 'warn', 'Latvian text without diacritics (ā, č, ē, ģ, ī, ķ, ļ, ņ, š, ū, ž)');
   }
-  const forbidden = (brief.forbiddenClaims ?? '').split(/[\n;]+/).map(s => s.trim().toLowerCase()).filter(s => s.length >= 4);
-  for (const f of forbidden) {
-    const hit = all.find(t => t.text.toLowerCase().includes(f));
-    if (hit) { add('BRAND_FORBIDDEN', 'block', `contains a claim the brand forbids: «${f.slice(0, 40)}»`, hit.slide); break; }
+  for (const t of all) {
+    const f = forbiddenStemHit(brief.forbiddenClaims, t.text);
+    if (f) { add('BRAND_FORBIDDEN', 'block', `contains a claim the brand forbids: «${f.slice(0, 40)}»`, t.slide); break; }
   }
   return out;
 }

@@ -6,6 +6,7 @@
  * Everything goes through the gateway (`defineAgent` / `runAgent`): no key, pause, budget, C2/C3 photos → a task for a person.
  */
 import { withSeedLessons } from "./design-lessons-seed";
+import { parseIdeaEngineMeta } from "@/lib/content/ie/schema";
 import { CAROUSEL_MEMORY, brandMemoryFacts, loadCarouselBrandMemory, type CarouselBrandMemory } from "./memory";
 import { ethicsFor } from "@/lib/content/health-claims";
 import { and, desc, eq, inArray, ne, isNotNull } from "drizzle-orm";
@@ -147,6 +148,18 @@ async function approvedLessons(business: Business): Promise<Brief["lessons"]> {
   return [...own, ...shared];
 }
 
+/**
+ * The plan idea as the carousel brief sees it (SA plan-autopilot ideaBrief: title, hook, audience, emotion, cta). Audience and emotion come
+ * from the idea's analysis card; the planner's `proof` is left out on purpose (an invented number must not pass as the person's fact).
+ */
+export function ideaPlanLine(idea: { title: string; hook: string | null; cta: string | null; details: unknown }): string {
+  const ie = parseIdeaEngineMeta(idea.details);
+  const who = ie?.analysis.segment.who?.trim();
+  const emotion = ie?.analysis.emotionKind ?? null;
+  return [idea.title, idea.hook && `Хук: ${idea.hook}`, who && `Для кого: ${who}`, emotion && `Эмоция: ${EMOTION_RU[emotion] ?? emotion}`, idea.cta && `Призыв: ${idea.cta}`].filter(Boolean).join(". ");
+}
+const EMOTION_RU: Record<string, string> = { awe: "восхищение", humor: "улыбка", joy: "радость", pride: "гордость", curiosity: "любопытство", anxiety: "тревога", anger: "возмущение" };
+
 export async function loadBrief(input: ComposerInput): Promise<Brief> {
   const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, input.postId));
   if (!post) throw new Error("Пост не найден.");
@@ -154,7 +167,7 @@ export async function loadBrief(input: ComposerInput): Promise<Brief> {
   let plan = "";
   if (post.ideaId) {
     const [idea] = await db().select().from(schema.contentIdeas).where(eq(schema.contentIdeas.id, post.ideaId));
-    if (idea) plan = [idea.title, idea.hook && `Хук: ${idea.hook}`, idea.cta && `Призыв: ${idea.cta}`].filter(Boolean).join(". ");
+    if (idea) plan = ideaPlanLine(idea);
   }
   const request = post.brief;
   const evidence = await evidenceForRequest(`${request}\n${plan}`);

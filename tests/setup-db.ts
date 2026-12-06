@@ -21,6 +21,8 @@ export function useTestEnv() {
   process.env.IG_USER_ID = "17841400000000000";
   process.env.IG_ACCESS_TOKEN = "IGTEST";
   process.env.ANTHROPIC_API_KEY = "test";
+  // the vision check of drawn slide pictures (carousel/picture-vision.ts) is one more model call: off by default in tests, on where tested
+  process.env.CAROUSEL_IMAGE_CHECK ??= "0";
 }
 
 export async function resetDb() {

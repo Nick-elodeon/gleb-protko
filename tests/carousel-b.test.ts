@@ -58,6 +58,34 @@ beforeEach(async () => {
   gem.setGeminiFixture(null); client.setFixtureClient(null);
 });
 
+describe("vision check of drawn pictures (SA carousel-image-check)", () => {
+  it("a picture with text in it is drawn once more with the reason; a fault of the check keeps the picture", async () => {
+    process.env.CAROUSEL_IMAGE_CHECK = "1";
+    try {
+      const f = fixture((params) => (JSON.stringify(params.system ?? "").includes("You check pictures for a social media carousel")
+        ? { pictures: [{ slide: 1, showsSubject: true, text: true, cut: false, box: null, framed: false, slab: false, defect: "none" }] }
+        : output()));
+      client.setFixtureClient(f.client as never);
+      const g = gfix(); gem.setGeminiFixture(g.client as never);
+      const post = await newPost();
+      await pipe.generateCarousel(post.id, actor(ownerId));
+      const checks = f.calls.filter((c) => JSON.stringify(c.params.system ?? "").includes("You check pictures"));
+      expect(checks).toHaveLength(1);
+      expect((checks[0]!.params.messages[0].content as { type: string }[]).filter((b) => b.type === "image")).toHaveLength(1);
+      expect(g.calls).toHaveLength(2);
+      expect(JSON.stringify(g.calls[1])).toContain("никакого читаемого текста");
+      // the check is down: the first picture stays, no redraw
+      const f2 = fixture((params) => { if (JSON.stringify(params.system ?? "").includes("You check pictures")) throw new Error("down"); return output("Другой вечер дома"); });
+      client.setFixtureClient(f2.client as never);
+      const g2 = gfix(); gem.setGeminiFixture(g2.client as never);
+      const post2 = await newPost("Сделай карусель про вечер дома ещё раз");
+      const r2 = await pipe.generateCarousel(post2.id, actor(ownerId));
+      expect(r2).toMatchObject({ mode: "ai" });
+      expect(g2.calls).toHaveLength(1);
+    } finally { process.env.CAROUSEL_IMAGE_CHECK = "0"; }
+  });
+});
+
 describe("full cycle with a key", () => {
   it("request → composition → pictures → checks → version → local edit with 0 ai_runs → approval", async () => {
     const f = fixture(() => output()); client.setFixtureClient(f.client as never);

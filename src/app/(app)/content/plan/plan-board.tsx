@@ -10,6 +10,7 @@ import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import { useToast } from "@/components/ui/toast";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { MakeChoices, IdeaMakeChip } from "@/components/content/idea-make";
+import { ThreadsFromIdeaButton } from "@/components/content/ie/threads-from-idea-button";
 import { FORMAT_LABEL, IDEA_STATUS_LABEL, addDaysYmd, mondayOf, labelYmd, type Biz } from "@/lib/content/d/pure";
 import type { IdeaView } from "@/lib/content/d/ideas";
 import { t } from "@/i18n";
@@ -447,6 +448,7 @@ function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct, onAnalyse 
             <p className="text-sm font-bold">Сделать материал в студии</p>
             <MakeChoices idea={{ id: it.id, title: it.title, format: it.format, business: it.business, hook: it.hook, postId: it.postId }} />
             <p className="text-xs text-muted">Идея, бренд и дата уже будут в запросе — останется выбрать фото или видео.</p>
+            <ThreadsFromIdeaButton ideaId={it.id} />
           </div>
         )}
         {canWrite && !it.threads && (

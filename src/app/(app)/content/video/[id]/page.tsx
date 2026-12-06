@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { isPublicMediaKey } from "@/lib/files/keys";
 import { guardNav } from "@/lib/page-guard";
 import { can } from "@/lib/auth/can";
 import { loadFeatureFlags } from "@/lib/auth/flags";
@@ -9,7 +10,7 @@ import { getBrand } from "@/lib/posts";
 import { getProject, getVersion, projectDefaults, stylePackFor } from "@/lib/video-editor/service";
 import { HttpError } from "@/lib/auth";
 import { materialOfAsset } from "@/lib/pool/gate";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { EditorLoader } from "./editor-loader";
 
@@ -41,6 +42,21 @@ export default async function VideoProjectPage({ params, searchParams }: { param
       .where(and(eq(schema.materialItems.kind, "video"), eq(schema.materialItems.business, project.business), eq(schema.assets.bytes, project.sourceBytes), isNull(schema.materialItems.deletedAt), isNull(schema.assets.deletedAt)))
       .limit(1);
     if (m && can(s, "pool.read", { type: "material", business: project.business })) sourceUrl = `/api/pool/${m.assetId}/original`;
+  }
+  // A project made from a post: the source is the post's video on the server (same size), so the montage opens on any device.
+  if (!sourceUrl && project.postId) {
+    const [post] = await db().select({ src: schema.posts.sourceAssetIds, out: schema.posts.outputAssetIds, business: schema.posts.business }).from(schema.posts).where(eq(schema.posts.id, project.postId));
+    const ids = [...(post?.src ?? []), ...(post?.out ?? [])].filter((x) => /^[0-9a-f-]{36}$/i.test(x));
+    if (post && post.business === project.business && ids.length) {
+      const vids = await db().select({ id: schema.assets.id, key: schema.assets.storageKey, bytes: schema.assets.bytes }).from(schema.assets)
+        .where(and(inArray(schema.assets.id, ids), eq(schema.assets.kind, "video"), isNull(schema.assets.deletedAt)));
+      const v = vids.find((a) => project.sourceBytes && a.bytes === project.sourceBytes) ?? (vids.length === 1 && !project.sourceBytes ? vids[0] : undefined);
+      if (v) {
+        const m = await materialOfAsset(v.id);
+        if (m && m.kind === "video" && can(s, "pool.read", { type: "material", business: m.business })) sourceUrl = `/api/pool/${v.id}/original`;
+        else if (isPublicMediaKey(v.key)) sourceUrl = `/api/files/${v.key}`;
+      }
+    }
   }
   const st = await aiStatus();
   const brand = await getBrand(project.business);

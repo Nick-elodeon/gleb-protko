@@ -14,7 +14,11 @@ import { bundledFaceData, isBundledFamily } from "@/lib/video-editor/client/font
 import { primaryFamily } from "@/lib/content/editor/fonts-catalog";
 import { t, currentLocale } from "@/i18n";
 import { MONTAGE_GENRES, type MontageGenre } from "@/lib/montage/claude/plan";
-import { computeSignals, detectByRules, rulesAreSure, selectableGenres, stillCountForGenre, type GenreDetection } from "@/lib/montage/genre-detect";
+import { computeSignals, detectByRules, rulesAreSure, selectableGenres, speechRequired, stillCountForGenre, type GenreDetection } from "@/lib/montage/genre-detect";
+import { ASK_TEXT, applyLocalTip, montageScoreV1, type JudgeRubric, type MontageScoreSet, type Tip } from "@/lib/montage/scores";
+import { animationTexts } from "@/lib/montage/plan-facts";
+import { GenreGuideBrowser, MontageScores, ShootTips } from "./montage-scores";
+import { guideText } from "@/lib/montage/genre-guide";
 import { measureSceneRate } from "@/lib/montage/frame-signals";
 import { genreLimits, genreName, genrePreview, genreText, genreWhy } from "@/lib/montage/genre-copy";
 
@@ -101,11 +105,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type ClaudeMontageApi = ReturnType<typeof useClaudeMontage>;
 
-export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun, autoFrames, initialRequest, onAutoDone, waitWords, onNeedWords }: {
+export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun, autoFrames, initialRequest, onAutoDone, waitWords, onNeedWords, initialGenre }: {
   /** the editor is still reading the speech in the browser: the automatic run waits for the words */
   waitWords?: boolean;
   /** SA onNeedWords: the plan needs the speech and there is none yet — the editor recognises it in the browser (true = words are coming, the run starts by itself) */
   onNeedWords?: () => Promise<boolean>;
+  /** SA MG7: the genre picked on a Reels idea; preselected in the genre step (one tap confirms), sent with an automatic run */
+  initialGenre?: MontageGenre;
   /** the person already allowed the stills for these videos (the consent of «Ролик из материалов»): this run sends them */
   autoFrames?: boolean;
   /** an automatic run finished and its result is in the project: the editor saves a version */
@@ -168,12 +174,14 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     const run = ++genreRun.current;
     setGenreStatus("loading"); setDetection(null); setGenre(null);
     let rules: GenreDetection | null = null;
+    // SA: a genre from the idea wins when it is selectable for this video
+    const preset = (d: GenreDetection, found: MontageGenre | null) => (initialGenre && selectableGenres(d.speechless).includes(initialGenre) ? initialGenre : found);
     try {
       const scene = await measureSceneRate(url, video.duration);
       const signals = computeSignals({ words: cw, durationSec: video.duration, width: video.width, height: video.height, request, sceneRate: scene?.sceneRate ?? null });
       rules = detectByRules(signals);
       if (rulesAreSure(rules)) {
-        if (run === genreRun.current) { setDetection(rules); setGenre(rules.top[0].genre); setGenreStatus("ready"); }
+        if (run === genreRun.current) { setDetection(rules); setGenre(preset(rules, rules.top[0].genre)); setGenreStatus("ready"); }
         return;
       }
       const times = Array.from({ length: 6 }, (_, i) => +(((i + 0.5) * video.duration) / 6).toFixed(2));
@@ -181,13 +189,13 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       const result = await api<GenreDetection>(`/api/video/projects/${projectId}/genre`, { method: "POST", body: { language: lang, signals, words: cw.slice(0, 400), ...(request.trim() ? { request: request.trim().slice(0, 1000) } : {}), stills: frames.map((f) => f.jpeg), framesAllowed } });
       if (!Array.isArray(result?.top) || !result.top.length || !result.top.every((c) => (MONTAGE_GENRES as readonly string[]).includes(c.genre) && typeof c.confidence === "number")) throw new Error("GENRE");
       if (run !== genreRun.current) return;
-      setDetection(result); setGenre(result.decided ? result.top[0].genre : null); setGenreStatus("ready");
+      setDetection(result); setGenre(preset(result, result.decided ? result.top[0].genre : null)); setGenreStatus("ready");
     } catch {
       // SA §4.3 fallback: only the rules; the person sees three chips and chooses
-      if (run === genreRun.current) { setDetection(rules ? { ...rules, decided: false } : null); setGenre(null); setGenreStatus("error"); }
+      if (run === genreRun.current) { setDetection(rules ? { ...rules, decided: false } : null); setGenre(rules ? preset(rules, null) : null); setGenreStatus("error"); }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one detection per video (SA); the request is read as it is at that moment
-  }, [url, video, cw, projectId, framesAllowed, lang]);
+  }, [url, video, cw, projectId, framesAllowed, lang, initialGenre]);
   // a different video means a different genre; speech that appears or disappears re-arms the detection (SA)
   useEffect(() => { genreRun.current++; setGenreStatus("idle"); setDetection(null); setGenre(null); }, [url]);
   const hasWords = cw.length > 0;
@@ -270,6 +278,26 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   useEffect(() => { if (!phase) return; const start = Date.now(); const id = setInterval(() => setElapsed(Math.round((Date.now() - start) / 1000)), 1000); return () => { clearInterval(id); setElapsed(0); }; }, [phase]);
 
   const current = useMemo(() => (plan ? { ...planWithTiming(plan, timing, video), compileErrors: plan.compileErrors } : null), [plan, timing, video]);
+  // SA MG4: the scores are measured by code on the plan as the person left it (timeline timing, cuts), never by the model; the judge only adds two rubrics
+  const [judge, setJudge] = useState<JudgeRubric | null>(null);
+  const [judging, setJudging] = useState(false);
+  const [tipBusy, setTipBusy] = useState(false);
+  const judgeOff = useRef(false);
+  const scores = useMemo<MontageScoreSet | null>(() => (current && video ? montageScoreV1({ plan: current, words: cw, duration: video.duration, sourceText: `${cw.map((w) => w.w).join(" ")} ${request}`, judge }) : null), [current, video, cw, request, judge]);
+  /** One cheap text-only rating of the opening and the content (SA MONTAGE_JUDGE, on as on SA prod). Never blocks. */
+  const rate = useCallback(async (p: ClaudeMontagePlan) => {
+    if (judgeOff.current) return;
+    const early = p.animations.filter((a) => a.startSec < 3).flatMap((a) => animationTexts(a));
+    const hookText = [cw.slice(0, 12).map((w) => w.w).join(" "), ...early].join(" ").trim();
+    const bodyText = [...p.animations.flatMap((a) => animationTexts(a)), cw.slice(12, 200).map((w) => w.w).join(" ")].join(" ").trim();
+    if (!hookText) return;
+    setJudging(true);
+    try {
+      const answer = await api<{ enabled?: boolean; rubric?: JudgeRubric | null }>(`/api/video/projects/${projectId}/judge`, { method: "POST", body: { language: lang, hookText: hookText.slice(0, 800), bodyText: bodyText.slice(0, 3000) } });
+      if (answer.enabled === false) judgeOff.current = true;
+      else if (answer.rubric) setJudge(answer.rubric);
+    } catch { /* the scores simply stay without the reviewer */ } finally { setJudging(false); }
+  }, [cw, projectId, lang]);
 
   // text checks at settled moments; the visible footprint of every plaque over its whole life (for the caption guard)
   const measure = useCallback((p: Plan) => new Promise<Measured>((ok) => {
@@ -323,7 +351,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
 
   const run = useCallback(async (auto = false) => {
     if (!canWrite || !url || !video) return;
-    if (!cw.length) {
+    if (!cw.length && speechRequired(genre)) {
       // SA: Автомонтаж needs the speech — recognition runs first (in the browser) and the plan call follows by itself
       if (!auto && onNeedWords) { setError(""); pendingRun.current = true; const ok = await onNeedWords(); if (!ok) pendingRun.current = false; return; }
       setError("Сначала нужна расшифровка речи (вкладка «Текст и вырезы»)."); return;
@@ -331,16 +359,19 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     setError(""); setRuntimeErrors({}); setNote("");
     try {
       setPhase("stills");
-      const stills = framesAllowed ? await grabStills(url, stillTimes(video.duration, stillCountForGenre(genre, video.duration))) : [];
+      const stills = framesAllowed ? await grabStills(url, stillTimes(video.duration, stillCountForGenre(genre ?? (auto ? initialGenre : null), video.duration))) : [];
       setPhase("running");
-      const r0 = await call({ mode: "plan", request, stills, ...(genre ? { genre } : {}) });
+      const chosen = genre ?? (auto ? initialGenre ?? null : null);
+      const r0 = await call({ mode: "plan", request, stills, ...(chosen ? { genre: chosen } : {}) });
       // a fresh cut from materials is already cut once on the server: a second cut here made the picture ragged (06.12)
       const r = auto ? { ...r0, plan: { ...r0.plan, cuts: [] } } : r0;
       if (r.framesRefused) say(`Часть кадров (${r.framesRefused}) не отправлена ИИ: на них люди без разрешения или материал на удержании.`, "info");
+      setJudge(null);
       await settle(r);
+      void rate(r.plan);
       if (auto && onAutoDone) onAutoDone(); else say("Автомонтаж готов. Проверьте и сохраните версию.", "ok");
     } catch (e) { fail(e); } finally { setPhase(""); }
-  }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say, onAutoDone, onNeedWords, genre]);
+  }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say, onAutoDone, onNeedWords, genre, rate, initialGenre]);
   // the words the editor recognised for a pressed «Смонтировать» have arrived: the plan call follows (SA)
   useEffect(() => { if (pendingRun.current && cw.length && !phase && !genreBlocks) { pendingRun.current = false; void run(false); } }, [cw.length, phase, genreBlocks, run]);
   // `?auto=claude` (a fresh cut from materials): starts once everything it needs is here — the sandbox, the brand kit (the
@@ -365,19 +396,30 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     const cur = await api<{ style: { examples: { name: string; code: string; props?: Record<string, unknown>; approvedAt?: string }[]; learnedRules: string[] } }>(`/api/video/projects/${projectId}/claude/style`);
     await api(`/api/video/projects/${projectId}/claude/style`, { method: "PUT", body: change(cur.style) });
   }
-  const revise = useCallback(async () => {
-    if (!current || !feedback.trim()) return;
+  /** asked: the wording of an «ai» tip (SA applyTip); without it the person's own words from «Что поправить» */
+  const revise = useCallback(async (asked?: string) => {
+    const wording = (asked ?? feedback).trim();
+    if (!current || !wording) return;
     setError("");
     try {
       setPhase("fixing");
-      const r = await call({ mode: "revise", plan: current, feedback: feedback.trim(), issues });
+      const r = await call({ mode: "revise", plan: current, feedback: wording, issues });
       setNote(r.note ?? "");
       await settle(r);
-      if (remember) await updateStyle((s) => ({ learnedRules: [...(s.learnedRules ?? []), feedback.trim()].slice(-40) }));
-      setFeedback("");
+      if (asked === undefined && remember) await updateStyle((s) => ({ learnedRules: [...(s.learnedRules ?? []), wording].slice(-40) }));
+      if (asked === undefined) setFeedback("");
     } catch (e) { fail(e); } finally { setPhase(""); }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- updateStyle reads only the project id
   }, [current, feedback, issues, remember, call, settle, fail]);
+  /** SA: one tap on «Что поднять» — a local tip edits the plan here (no model); an «ai» tip is an ordinary edit in words. */
+  const applyTip = useCallback(async (tip: Tip) => {
+    if (!current || tipBusy || phase) return;
+    if (tip.ai && tip.ask) { await revise(ASK_TEXT[tip.ask]); return; }
+    const next = applyLocalTip(current, tip);
+    if (!next) return;
+    setTipBusy(true);
+    try { await Promise.race([load(next), new Promise<void>((ok) => setTimeout(ok, 5000))]); onApply(next); } finally { setTipBusy(false); }
+  }, [current, tipBusy, phase, revise, load, onApply]);
   const approve = async (name: string) => {
     const a = current?.animations.find((x) => x.name === name);
     if (!a) return;
@@ -420,7 +462,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   /** A ring around the plaque picked in the editor (never part of the export). */
   const select = useCallback((name: string | null) => post({ type: "select", name }), [post]);
 
-  const reset = () => { setIssues([]); setNote(""); onApply(null); };
+  const reset = () => { setJudge(null); setIssues([]); setNote(""); onApply(null); };
   const busy = Boolean(phase);
   const busyText = !phase && autoWaiting ? t("montage.auto.waiting") : phase === "stills" ? "Готовлю кадры…" : phase === "running" ? "ИИ монтирует… обычно 2–5 минут" : phase === "checking" ? "Проверяю кадры…" : phase === "fixing" ? "ИИ правит найденное…" : "";
 
@@ -448,6 +490,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
         </select>
       </div>
       {genre && <p className="text-xs" data-testid="genre-pick-preview"><b>{genreText(lang, "willGet")}:</b> {genrePreview(lang, genre)}</p>}
+      {genre && <details className="text-xs" data-testid="genre-pick-shoot"><summary className="cursor-pointer">{guideText(lang, "filmTitle")}</summary><ShootTips language={lang} genre={genre} /></details>}
       {genre && genreLimits(lang, genre) && <p className="text-xs text-muted"><b>{genreText(lang, "wontHave")}:</b> {genreLimits(lang, genre)}</p>}
     </div>
   );
@@ -476,7 +519,8 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
         <input type="checkbox" className="mt-1" checked={framesAllowed} onChange={(e) => allowFrames(e.target.checked)} disabled={!canWrite || busy} data-testid="claude-frames-ok" />
         <span>Можно показать ИИ кадры из видео: в кадре только наши люди, без клиентов и здоровья.</span>
       </label>
-      {genrePick}
+      {!plan && genrePick}
+      {!plan && <GenreGuideBrowser language={lang} />}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn-primary min-h-[44px]" onClick={() => void run(false)} disabled={!canWrite || busy || !url || !video || genreBlocks} data-testid="claude-run">{plan ? "Смонтировать заново" : "Смонтировать"}</button>
         {plan && <button type="button" className="btn-ghost min-h-[44px]" onClick={reset} disabled={busy}>Убрать монтаж ИИ</button>}
@@ -488,6 +532,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       {plan && current && (
         <div className="space-y-3 border-t border-line pt-3">
           <p className="text-sm">{note || plan.summary}</p>
+          {scores && <MontageScores language={lang} scores={scores} judging={judging} busy={tipBusy || busy} readOnly={!canWrite} onApply={(tip) => void applyTip(tip)} />}
           {!!plan.limits?.length && <p className="text-xs text-muted" data-testid="claude-limits">{t("montage.claude.limits")}: {plan.limits.join(" · ")}</p>}
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /> Показывать анимации поверх</label>
           <p className={clsx("text-sm", issues.length ? "text-warn-text" : "text-muted")} data-testid="claude-issues">

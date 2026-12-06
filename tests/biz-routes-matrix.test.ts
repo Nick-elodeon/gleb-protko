@@ -204,6 +204,7 @@ const CASES: Record<string, Case> = {
   "video/projects/[id]/brand-suggest POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему, бренд пишется только в его предприятие"),
   "video/projects/[id]/claude POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему"),
   "video/projects/[id]/claude/style PUT": none("видео-проект: getProject сверяет предприятие проекта, стиль пишется в его предприятие"),
+  "video/projects/[id]/judge POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему"),
   "video/projects/[id]/genre POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему"),
   "video/projects/[id]/edl POST": none("видео-проект: сервисы `@/lib/montage` принимают сессию и сверяют предприятие проекта (tests/video-*.test.ts)"),
   "video/projects/[id]/export POST": none("видео-проект: сервис сверяет предприятие проекта"),

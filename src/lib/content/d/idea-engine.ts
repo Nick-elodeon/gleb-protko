@@ -22,7 +22,10 @@ import { matchTrendCards, mergeTrendRefs, type MatchCard } from "../ie/trend-mat
 import { buildChannels, instagramTextOf, threadsChildDetails, threadsSlotFor, weekStartOf } from "../ie/channels";
 import { leaderReasons, type LeaderBrief } from "../ie/outcomes";
 import { IE_POLICY_VERSION, IE_TEXT_VERSION, ideaNetworks, isOneOf, measureFormatOf, type IdeaNetwork, type PanelFormat } from "../ie/taxonomy";
-import { THREADS_WEEK } from "../threads-rules";
+import { THREADS_WEEK_FULL, threadsWeekOf } from "../threads-rules";
+import { getSetting } from "@/lib/settings";
+import { emotionAllowed } from "../health-claims";
+import { nicheTag } from "./trends-youtube";
 // types only: the agents module imports agents.ts, which imports plan-data.ts, which imports this file
 import type { AnalystInput, AnalystOutput, JudgeInput, JudgeOutput, LeaderFact } from "./idea-engine-agents";
 import type { IdeaDraft } from "./pure";
@@ -38,6 +41,10 @@ export const normalizeNetworks = (v: unknown): IdeaNetwork[] => {
 
 export type PlanTrendCard = { id: string; code: string; business: Business | null; title: string; source: string; date: string; strength: number; note?: string };
 export const TREND_CARDS_IN_PLAN = 12;
+/** Niche YouTube videos among the plan's trend cards (the rest are search / wiki / manual cards). */
+export const YOUTUBE_IN_PLAN = 4;
+/** Strength of a niche video from its views per hour: ~40 for a quiet one, ~70 for 100k views a day. */
+export const youtubeStrength = (velocity: number | null | undefined) => trendCardStrength({ source: "youtube", traffic: String(Math.max(0, Math.round((velocity ?? 0) * 24))) });
 const TREND_DAYS = 14;
 
 /**
@@ -65,6 +72,19 @@ export async function planTrendCards(business: Business, now = new Date()): Prom
     if (textHasSpecialCategory(`${m.title} ${m.note ?? ""}`)) continue;
     const date = ymd(m.createdAt);
     out.push({ id: m.id, business: m.business, title: m.title.slice(0, 200), source: m.network, date, note: m.note?.slice(0, 200) ?? undefined, strength: Math.round(trendCardStrength({ source: "tiktok", note: "manual" }) * trendFreshness(date, now)) });
+  }
+  // YouTube videos of the business's niche (trends-youtube.ts, tagged `~niche:<business>`): a fast-growing video is a trend card of
+  // the business too. Only brand-safe ones, by views per hour; the other brand's niche never comes in.
+  const V = schema.viralVideos;
+  const vids = await db().select({ id: V.id, title: V.title, network: V.network, velocity: V.velocity, publishedAt: V.publishedAt, fetchedAt: V.fetchedAt }).from(V)
+    .where(and(eq(V.brandSafe, true), gte(V.fetchedAt, since), sql`${V.tags} @> ${JSON.stringify([nicheTag(business)])}::jsonb`))
+    .orderBy(sql`${V.velocity} desc nulls last`).limit(YOUTUBE_IN_PLAN * 3).catch(() => []);
+  let nv = 0;
+  for (const v of vids) {
+    if (nv >= YOUTUBE_IN_PLAN || !v.title.trim() || textHasSpecialCategory(v.title)) continue;
+    const date = ymd(v.publishedAt ?? v.fetchedAt);
+    out.push({ id: v.id, business, title: v.title.slice(0, 200), source: v.network || "youtube", date, strength: Math.round(youtubeStrength(v.velocity) * trendFreshness(date, now)) });
+    nv++;
   }
   // the business's own cards first, then the strongest general ones
   const own = out.filter((c) => c.business === business).sort((a, b) => b.strength - a.strength);
@@ -176,7 +196,9 @@ export async function enrichPlanIdeas(runId: string, business: Business, drafts:
     const out = analysed.get(item.n);
     if (!out) continue;
     const { d } = targets[item.n - 1];
-    const card = normalizeAnalysis(out.analysis, { knownTrendIds: new Set(byCode.keys()) });
+    const card0 = normalizeAnalysis(out.analysis, { knownTrendIds: new Set(byCode.keys()) });
+    // Polar never aims at anxiety or anger (pressure, experts 06.12 П-1 §4)
+    const card = emotionAllowed(business, card0.emotionKind) ? card0 : { ...card0, emotionKind: null };
     const modelIds = card.trendRefs.map((code) => byCode.get(code)!.id);
     const matches = matchTrendCards({ brand: business, title: d.title, hook: d.hook, category: d.rubric, topicClass: card.topicClass, extra: [item.caption.slice(0, 300)] }, cards.map((c): MatchCard => ({ id: c.id, brand: c.business, title: c.title, note: c.note, strength: c.strength })));
     const refs = mergeTrendRefs(modelIds, matches);
@@ -199,7 +221,7 @@ export async function enrichPlanIdeas(runId: string, business: Business, drafts:
   prepared.forEach((p, idx) => {
     const { d, i } = targets[p.k - 1];
     const det = (d.details ?? {}) as Details;
-    const { channels, dropped: lost } = buildChannels({ format: d.format as PanelFormat, instagramText: instagramTextOf(d.format as PanelFormat, String(det.caption_draft ?? ""), det.format_plan), facebook: p.out.facebook, threads: p.out.threads, networks: o.networks });
+    const { channels, dropped: lost } = buildChannels({ format: d.format as PanelFormat, instagramText: instagramTextOf(d.format as PanelFormat, String(det.caption_draft ?? ""), det.format_plan), facebook: p.out.facebook, threads: p.out.threads, networks: o.networks, business });
     dropped += lost.length;
     let lineage: IdeaEngineMeta["lineage"], leader: PlanLeader | undefined;
     const slot = det.leader_ref ? lineageLeft.get(det.leader_ref) : undefined;
@@ -245,7 +267,7 @@ async function takenThreadsSlots(tx: Tx, business: Business, weekStart: string):
     if (t.planKey) { const n = Number(/^plan-(\d+)$/.exec(t.planKey)?.[1] ?? 0); planKeys = Math.max(planKeys, n); }
     if (r.plannedAt) {
       const date = ymd(r.plannedAt), time = rigaHm(r.plannedAt);
-      const s = THREADS_WEEK.find((x) => x.time === time && weekStartOf(date) === weekStart && (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7 === x.day);
+      const s = THREADS_WEEK_FULL.find((x) => x.time === time && weekStartOf(date) === weekStart && (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7 === x.day);
       if (s) used.add(`${weekStart}|${s.key}`);
     }
   }
@@ -270,10 +292,11 @@ export async function writeIdeaEngineRows(tx: Tx, o: { runId: string; business: 
   }
   const threads = ie.channels.filter((c): c is ThreadsChannel => c.network === "threads");
   const children: string[] = [];
+  const week = threads.length ? threadsWeekOf(await getSetting("content.threads_week", o.business).catch(() => [])) : [];
   for (const ch of threads) {
     const weekStart = weekStartOf(o.date);
     const taken = await takenThreadsSlots(tx, o.business, weekStart);
-    const slot = threadsSlotFor(o.date, ch.kind, taken.used);
+    const slot = threadsSlotFor(o.date, ch.kind, taken.used, week);
     const planKey = `plan-${taken.planKeys + 1}`;
     const firstLine = ch.text.split("\n").map((x) => x.trim()).find(Boolean) ?? ch.text;
     const [row] = await tx.insert(schema.contentIdeas).values({

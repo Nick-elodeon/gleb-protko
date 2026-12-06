@@ -15,12 +15,13 @@ import { requestApproval } from "@/lib/approvals/service";
 import { deliverMany } from "@/lib/notify";
 import { withTx, type Actor } from "@/lib/mutate";
 import { upcomingOccasionsFor, businessOccasions, rigaToday } from "@/lib/content-core/seasonal";
+import { PLAN_MIX, planSlotsOf, withFormatMix } from "./plan-mix";
 import { notThreadsFeedRow } from "./threads-sql";
 import { constraintsFor } from "@/lib/ai/loop/lessons";
 import { violations } from "@/lib/ai/loop/constraints";
 import {
   addDaysYmd, daysBetween, normalizeRubrics, occasionHints, rotateWeek, slotsInRange, labelYmd, FORMAT_LABEL,
-  type IdeaDraft, type OccasionHint, type PlanIdeaOut, type Rubric, type Slot, type Biz, type PillarKey,
+  MAX_OCCASION_LEAD, type IdeaDraft, type OccasionHint, type PlanIdeaOut, type Rubric, type Slot, type Biz, type PillarKey,
 } from "./pure";
 import { writeIdeaEngineRows } from "./idea-engine";
 
@@ -54,7 +55,9 @@ export type PlanWindowFacts = {
 export async function planWindow(business: Business, from: string, days: number): Promise<PlanWindowFacts> {
   const brand = await getBrand(business);
   const rubrics = await loadRubrics(business);
-  const all = slotsInRange((brand.postingSlots ?? []) as never, from, days);
+  // the brand's slots + whatever the week needs to reach the business's format mix (stories / carousels / Reels; plan-mix.ts)
+  const grid = planSlotsOf(business as Biz, brand.postingSlots as never);
+  const all = grid.explicit ? slotsInRange(grid.slots as never, from, days) : withFormatMix(slotsInRange(grid.slots as never, from, days), from, days, PLAN_MIX[business as Biz] ?? {});
   const start = parseRigaLocal(from), end = parseRigaLocal(addDaysYmd(from, days));
 
   const posts = await db().select({ at: schema.posts.scheduledAt }).from(schema.posts)
@@ -87,7 +90,8 @@ export async function planWindow(business: Business, from: string, days: number)
   // occasions (content-core) + the owner's own dates (trend_cards level=season kind=custom)
   const today = rigaToday();
   const horizon = Math.max(0, daysBetween(ymd(today), from)) + days;
-  const hints = occasionHints(upcomingOccasionsFor(business as Biz, today, horizon, 40) as never, from, days);
+  // + the longest lead time: Christmas reaches a plan 18 days before (occasionHints)
+  const hints = occasionHints(upcomingOccasionsFor(business as Biz, today, horizon + MAX_OCCASION_LEAD, 40) as never, from, days);
   // Seasons of this business (a window, not a day): a theme for the model, not a slot of the rotation.
   const seasons = businessOccasions(business as Biz, from, days).map((o) => ({ id: o.id, from: o.from, to: o.to, name: o.name.ru, hint: o.hint.ru, ...(o.lang ? { lang: o.lang } : {}) }));
   const customs = await db().select().from(schema.trendCards).where(and(eq(schema.trendCards.level, "season"), eq(schema.trendCards.kind, "custom"), or(eq(schema.trendCards.business, business), isNull(schema.trendCards.business)), ne(schema.trendCards.status, "hidden")));

@@ -7,13 +7,14 @@ import { ConfirmDialog } from "@/components/ui/confirm";
 import { StatusPill } from "@/components/ui/status-pill";
 import { useToast } from "@/components/ui/toast";
 import { addDaysYmd } from "@/lib/content/d/pure";
-import { THREADS_MAX_BYTES, THREADS_WEEK, mondayOf, threadsKindLabel, threadsPostKinds, threadsProblemText, threadsRuleProblems, utf8Bytes, type ThreadsPostKind } from "@/lib/content/threads-rules";
+import { THREADS_MAX_CHARS, THREADS_WEEK, mondayOf, threadsKindLabel, threadsLength, threadsPostKinds, threadsProblemText, threadsRuleProblems, type ThreadsPostKind, type ThreadsSlot } from "@/lib/content/threads-rules";
+import { IdeaScoreBars } from "@/components/content/ie/idea-score-bars";
 import type { ThreadsPostView } from "@/lib/content/d/threads-week";
 import type { ReplyTask } from "@/lib/content/threads-replies";
 
 type Biz = "polar" | "homestory";
 type Lang = "ru" | "lv" | "en";
-type Week = { business: Biz; weekStart: string; posts: ThreadsPostView[]; replyTasks: { day: number; tasks: ReplyTask[] }[]; publishEnabled: boolean };
+type Week = { business: Biz; weekStart: string; posts: ThreadsPostView[]; replyTasks: { day: number; tasks: ReplyTask[] }[]; publishEnabled: boolean; slots?: ThreadsSlot[] };
 type Gen = { saved: number; keptApproved: number; keptPlan: number; rejected: { slot: string; problems: string[] }[] };
 type Filter = "all" | "draft" | "approved" | "queued";
 
@@ -88,9 +89,9 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
   const days = useMemo(() => DAYS.map((name, day) => {
     const date = addDaysYmd(weekStart, day);
     const items = shown.filter((p) => p.day === day);
-    const empty = THREADS_WEEK.filter((s) => s.day === day && !posts.some((p) => p.slot === s.key || (p.fromPlan && p.day === day && p.time === s.time)));
+    const empty = (data?.slots ?? THREADS_WEEK).filter((s) => s.day === day && !posts.some((p) => p.slot === s.key || (p.fromPlan && p.day === day && p.time === s.time)));
     return { day, name, date, items, empty };
-  }), [shown, posts, weekStart]);
+  }), [shown, posts, weekStart, data?.slots]);
 
   return (
     <div className="space-y-4 pb-24">
@@ -154,7 +155,7 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
               <section key={d.day} aria-label={d.name} className="space-y-2">
                 <h2 className="h2 flex items-baseline gap-2">{d.name}<span className="text-small font-normal text-muted">{dayLabel(d.date)}</span></h2>
                 {d.items.map((p) => (
-                  <PostCard key={p.id} post={p} busy={busy === p.id} canWrite={canWrite} publishEnabled={data.publishEnabled || publishEnabled}
+                  <PostCard key={p.id} post={p} business={business} busy={busy === p.id} canWrite={canWrite} publishEnabled={data.publishEnabled || publishEnabled}
                     onAct={(body, ok) => act(p.id, body, ok)} onCopy={() => copy(copyText(p), "Текст")} />
                 ))}
                 {filter === "all" && d.empty.map((s) => (
@@ -183,7 +184,7 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
   );
 }
 
-function PostCard({ post: p, busy, canWrite, publishEnabled, onAct, onCopy }: { post: ThreadsPostView; busy: boolean; canWrite: boolean; publishEnabled: boolean; onAct: (body: Record<string, unknown>, ok?: string) => Promise<boolean>; onCopy: () => void }) {
+function PostCard({ post: p, busy, canWrite, publishEnabled, onAct, onCopy, business }: { post: ThreadsPostView; business?: Biz; busy: boolean; canWrite: boolean; publishEnabled: boolean; onAct: (body: Record<string, unknown>, ok?: string) => Promise<boolean>; onCopy: () => void }) {
   const [editing, setEditing] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const [confirmPub, setConfirmPub] = useState(false);
@@ -198,7 +199,7 @@ function PostCard({ post: p, busy, canWrite, publishEnabled, onAct, onCopy }: { 
         <StatusPill tone={p.queued ? "progress" : p.status === "approved" ? "done" : "waiting"}>{p.queued ? "Отправлен на публикацию" : p.status === "approved" ? "Одобрен" : "Черновик"}</StatusPill>
       </div>
       {editing && !locked
-        ? <Editor post={p} busy={busy} onCancel={() => setEditing(false)} onSave={async (body) => { if (await onAct({ action: "update", ...body }, "Сохранено")) setEditing(false); }} />
+        ? <Editor post={p} business={business} busy={busy} onCancel={() => setEditing(false)} onSave={async (body) => { if (await onAct({ action: "update", ...body }, "Сохранено")) setEditing(false); }} />
         : (
           <>
             {p.hook && <p className="text-small text-muted">Первая строка: {p.hook}</p>}
@@ -227,16 +228,17 @@ function PostCard({ post: p, busy, canWrite, publishEnabled, onAct, onCopy }: { 
 }
 
 function Meta({ post: p }: { post: ThreadsPostView }) {
-  const over = p.bytes > THREADS_MAX_BYTES;
+  const over = p.bytes > THREADS_MAX_CHARS;
   return (
     <div className="space-y-1.5 text-small">
       <div className="flex flex-wrap items-center gap-2 text-muted">
-        <span className={clsx("tabular-nums", over && "font-semibold text-bad-text")} aria-label="Размер текста">{p.bytes} / {THREADS_MAX_BYTES} байт</span>
+        <span className={clsx("tabular-nums", over && "font-semibold text-bad-text")} aria-label="Длина текста">{p.bytes} / {THREADS_MAX_CHARS} знаков</span>
         {p.topicTag && <span className="chip border border-line bg-white">Тема: {p.topicTag}</span>}
       </div>
       {p.kind === "poll" && p.pollOptions.length > 0 && <ol className="list-decimal space-y-0.5 pl-5">{p.pollOptions.map((o, i) => <li key={i}>{o}</li>)}</ol>}
       {p.photoBrief && <p className="rounded-lg bg-surface-sunken px-3 py-2"><b>Какое фото приложить:</b> {p.photoBrief}</p>}
       {p.replyIdea && <p className="rounded-lg bg-surface-sunken px-3 py-2"><b>Ответ автора под постом:</b> {p.replyIdea}</p>}
+      {p.ie && <details className="rounded-lg border border-line px-3 py-2"><summary className="cursor-pointer font-semibold">Прогноз</summary><div className="mt-2"><IdeaScoreBars ie={p.ie} /></div></details>}
     </div>
   );
 }
@@ -245,7 +247,7 @@ function Problems({ codes }: { codes: string[] }) {
   return <ul role="alert" className="space-y-0.5 text-small text-bad-text">{codes.map((c, i) => <li key={i}>• {c}</li>)}</ul>;
 }
 
-function Editor({ post: p, busy, onSave, onCancel }: { post: ThreadsPostView; busy: boolean; onSave: (body: Record<string, unknown>) => void; onCancel: () => void }) {
+function Editor({ post: p, busy, onSave, onCancel, business }: { post: ThreadsPostView; business?: Biz; busy: boolean; onSave: (body: Record<string, unknown>) => void; onCancel: () => void }) {
   const [text, setText] = useState(p.text);
   const [kind, setKind] = useState<ThreadsPostKind>(p.kind);
   const [tag, setTag] = useState(p.topicTag);
@@ -253,8 +255,8 @@ function Editor({ post: p, busy, onSave, onCancel }: { post: ThreadsPostView; bu
   const [photo, setPhoto] = useState(p.photoBrief ?? "");
   const [reply, setReply] = useState(p.replyIdea ?? "");
   const options = kind === "poll" ? poll.map((x) => x.trim()).filter(Boolean) : null;
-  const problems = threadsRuleProblems({ text, kind, pollOptions: options, photoBrief: kind === "photo" ? photo.trim() : null });
-  const bytes = utf8Bytes(text);
+  const problems = threadsRuleProblems({ text, kind, pollOptions: options, photoBrief: kind === "photo" ? photo.trim() : null }, business);
+  const bytes = threadsLength(text);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Тип поста">
@@ -262,7 +264,7 @@ function Editor({ post: p, busy, onSave, onCancel }: { post: ThreadsPostView; bu
       </div>
       <div>
         <textarea className="input min-h-[120px]" value={text} onChange={(e) => setText(e.target.value)} aria-label="Текст поста" />
-        <div className={clsx("mt-1 text-small tabular-nums", bytes > THREADS_MAX_BYTES ? "font-semibold text-bad-text" : "text-muted")}>{bytes} / {THREADS_MAX_BYTES} байт</div>
+        <div className={clsx("mt-1 text-small tabular-nums", bytes > THREADS_MAX_CHARS ? "font-semibold text-bad-text" : "text-muted")}>{bytes} / {THREADS_MAX_CHARS} знаков</div>
       </div>
       <label className="block text-small">Тег темы (один, без «#»)
         <input className="input mt-1" value={tag} maxLength={50} onChange={(e) => setTag(e.target.value)} />

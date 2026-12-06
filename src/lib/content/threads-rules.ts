@@ -4,8 +4,19 @@
  * the idea engine and the Threads studio use the same checks.
  */
 
-export const THREADS_MAX_BYTES = 500;
+import { claimHit } from "./health-claims";
+
+/**
+ * Threads limit: 500 characters; only emoji count by their UTF-8 bytes (experts 06.12, К-1). Kept under the old name for callers:
+ * the number is characters now, not bytes (a Cyrillic / Latvian post of 270 characters used to fail as «≈520 bytes»).
+ */
+export const THREADS_MAX_CHARS = 500;
+export const THREADS_MAX_BYTES = THREADS_MAX_CHARS;
 export const THREADS_TARGET_CHARS = 280;
+
+/** Length as Threads counts it: Unicode characters, an emoji = its UTF-8 bytes. */
+export const threadsLength = (text: string) =>
+  [...text].reduce((n, ch) => n + (/\p{Extended_Pictographic}/u.test(ch) ? new TextEncoder().encode(ch).length : 1), 0);
 
 export const threadsPostKinds = ["question", "tip", "opinion", "poll", "story", "photo", "light"] as const;
 export type ThreadsPostKind = (typeof threadsPostKinds)[number];
@@ -15,10 +26,20 @@ export type ThreadsLanguage = (typeof threadsLanguages)[number];
 export type ThreadsSlot = { key: string; day: number; time: string; kind: ThreadsPostKind };
 
 /**
- * Weekly rhythm from the playbook: 1–2 original posts on weekdays (morning text, midday photo, afternoon poll/question),
- * one light post on Saturday, none on Sunday. 11 posts a week, ≥2 h apart, never 23:00–06:00. day: 0 = Monday.
+ * Weekly rhythm (experts 06.12, М-2): 5 posts by default — Mon question, Tue tip, Wed opinion, Thu photo, Fri poll; the author's replies
+ * are the growth driver. A brand can set its own rhythm (setting `content.threads_week`, any slots of THREADS_WEEK_FULL or new keys).
+ * day: 0 = Monday.
  */
 export const THREADS_WEEK: readonly ThreadsSlot[] = Object.freeze([
+  { key: "mon-am", day: 0, time: "09:00", kind: "question" },
+  { key: "tue-am", day: 1, time: "09:00", kind: "tip" },
+  { key: "wed-am", day: 2, time: "09:00", kind: "opinion" },
+  { key: "thu-noon", day: 3, time: "12:00", kind: "photo" },
+  { key: "fri-pm", day: 4, time: "15:30", kind: "poll" },
+] as ThreadsSlot[]);
+
+/** The playbook's maximum (11 posts: 1–2 a weekday, a light one on Saturday). Old rows keep their keys from here. */
+export const THREADS_WEEK_FULL: readonly ThreadsSlot[] = Object.freeze([
   { key: "mon-am", day: 0, time: "09:00", kind: "question" },
   { key: "mon-noon", day: 0, time: "12:00", kind: "photo" },
   { key: "tue-am", day: 1, time: "09:00", kind: "tip" },
@@ -32,8 +53,22 @@ export const THREADS_WEEK: readonly ThreadsSlot[] = Object.freeze([
   { key: "sat-am", day: 5, time: "11:00", kind: "light" },
 ] as ThreadsSlot[]);
 
+/** The rhythm of a brand: its own valid slots (setting), else the 5-slot default. Never more than 3 a day, never 23:00–06:00. */
+export function threadsWeekOf(custom: unknown): ThreadsSlot[] {
+  const list = Array.isArray(custom) ? custom : [];
+  const ok = list.filter((x): x is ThreadsSlot => !!x && typeof x === "object" && typeof (x as ThreadsSlot).key === "string" && /^[a-z0-9-]{2,20}$/.test((x as ThreadsSlot).key)
+    && Number.isInteger((x as ThreadsSlot).day) && (x as ThreadsSlot).day >= 0 && (x as ThreadsSlot).day <= 6
+    && /^(0[6-9]|1\d|2[0-2]):[0-5]\d$/.test(String((x as ThreadsSlot).time)) && (threadsPostKinds as readonly string[]).includes((x as ThreadsSlot).kind));
+  const perDay = new Map<number, number>();
+  const out = ok.filter((x, i) => ok.findIndex((y) => y.key === x.key) === i && (perDay.set(x.day, (perDay.get(x.day) ?? 0) + 1).get(x.day)! <= 3));
+  return out.length ? out.sort((a, b) => a.day - b.day || a.time.localeCompare(b.time)) : [...THREADS_WEEK];
+}
+/** A slot by key: the brand's rhythm first, then the full playbook list (rows written under the old 11-slot rhythm). */
+export const threadsSlotByKey = (key: string | null | undefined, week: readonly ThreadsSlot[] = THREADS_WEEK) =>
+  key ? week.find((x) => x.key === key) ?? THREADS_WEEK_FULL.find((x) => x.key === key) ?? null : null;
+
 export const threadsKindLabel: Record<ThreadsPostKind, string> = {
-  question: "Вопрос-выбор", tip: "Совет / ошибка", opinion: "Мнение", poll: "Опрос", story: "История клиента", photo: "Фото + текст", light: "Лёгкий пост",
+  question: "Вопрос-выбор", tip: "Совет / ошибка", opinion: "Мнение", poll: "Опрос", story: "История места / команды", photo: "Фото + текст", light: "Лёгкий пост",
 };
 
 const URL_PATTERN = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(lv|com|ru|eu|net|org|shop|store)\b)/i;
@@ -48,12 +83,14 @@ export const isValidTopicTag = (tag: string) => {
   return t.length >= 1 && t.length <= 50 && !/[.&#]/.test(t);
 };
 
-export type ThreadsRuleProblem = "TOO_LONG" | "HAS_LINK" | "HAS_HASHTAG" | "ENGAGEMENT_BAIT" | "POLL_OPTIONS" | "PHOTO_BRIEF";
+export type ThreadsRuleProblem = "TOO_LONG" | "HAS_LINK" | "HAS_HASHTAG" | "ENGAGEMENT_BAIT" | "POLL_OPTIONS" | "PHOTO_BRIEF" | "BRAND_CLAIM";
 
 /** The generator rules a post must pass before it is saved (playbook «Правила генератора» 1–4, 7). */
-export function threadsRuleProblems(post: { text: string; kind: ThreadsPostKind; pollOptions?: string[] | null; photoBrief?: string | null }): ThreadsRuleProblem[] {
+export function threadsRuleProblems(post: { text: string; kind: ThreadsPostKind; pollOptions?: string[] | null; photoBrief?: string | null }, business?: string | null): ThreadsRuleProblem[] {
   const problems: ThreadsRuleProblem[] = [];
-  if (utf8Bytes(post.text) > THREADS_MAX_BYTES) problems.push("TOO_LONG");
+  if (threadsLength(post.text) > THREADS_MAX_CHARS) problems.push("TOO_LONG");
+  // Polar health / pressure, HomeStory «любое пятно» (content/health-claims.ts): the same rule as every other text path
+  if (business && claimHit(business, `${post.text} ${(post.pollOptions ?? []).join(" ")}`)) problems.push("BRAND_CLAIM");
   if (URL_PATTERN.test(post.text)) problems.push("HAS_LINK");
   if (/(^|\s)#[\p{L}\p{N}_]/u.test(post.text)) problems.push("HAS_HASHTAG");
   if (BAIT_PATTERN.test(post.text)) problems.push("ENGAGEMENT_BAIT");
@@ -63,12 +100,13 @@ export function threadsRuleProblems(post: { text: string; kind: ThreadsPostKind;
 }
 
 export const threadsProblemText: Record<ThreadsRuleProblem, string> = {
-  TOO_LONG: "Длиннее 500 байт — Threads не примет",
+  TOO_LONG: "Длиннее 500 знаков (эмодзи считаются по байтам) — Threads не примет",
   HAS_LINK: "Ссылка в основном посте режет охват — перенесите в ответ",
   HAS_HASHTAG: "Хэштеги в тексте не нужны — у поста один тег темы",
   ENGAGEMENT_BAIT: "Похоже на «накрутку» (лайк/репост/подпишись) — Meta понижает такие посты",
   POLL_OPTIONS: "У опроса нужно 2–4 варианта",
   PHOTO_BRIEF: "Опишите, какое реальное фото приложить",
+  BRAND_CLAIM: "Обещание, которое бренд не даёт (Polar: здоровье, тело, давление; HomeStory: «любое пятно»)",
 };
 
 /** Monday (YYYY-MM-DD) of the week containing `date`, in UTC calendar terms. */

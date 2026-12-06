@@ -21,6 +21,13 @@ import { PlanAutopilot } from "@/components/content/ie/plan-autopilot";
 import { ideaStarters } from "@/lib/content/ie/starters";
 import { enumLabel, IE_TEXT } from "@/lib/content/ie/labels";
 import type { IdeaNetwork } from "@/lib/content/ie/taxonomy";
+import { DragGhost, dropClass, useCalendarDrag } from "@/components/content/calendar-drag";
+import { dragRule, planMove, type CalItem, type DropTarget } from "@/lib/content/d/calendar-move";
+import { toRigaLocalInput } from "@/components/ui/datetime";
+import { lockText } from "../calendar/plan-calendar";
+
+const asItem = (it: IdeaView): CalItem => ({ kind: "idea", id: it.id, status: it.status, date: it.date, time: it.time, postId: it.postId, threads: !!it.threads });
+type Bind = Record<string, unknown>;
 
 type Run = {
   run: { id: string; status: string; businesses: Biz[]; params: { from: string; days: number; weeks: number; trial: boolean; remainingWeeks: number; ie?: { networks: string[] } }; result: { perBusiness?: Record<string, { mode: string; ideaIds: string[]; note?: string }> } | null; error: string | null };
@@ -70,6 +77,33 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
   // «По дням» — the week grid as before; «По сетям» — the same week grouped by network (unified plan).
   const [view, setView] = useState<"days" | "networks" | "month">("days");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Drag-and-drop (mouse and finger): a day keeps the idea's time, «Идеи без даты» takes the date away. Optimistic, with «Отменить».
+  async function shift(it: IdeaView, date: string | null, time: string | null, undo = false) {
+    setIdeas((l) => l.map((x) => (x.id === it.id ? { ...x, date, time } : x)));
+    try {
+      await api("/api/content/plan", { method: "POST", body: { action: "move", id: it.id, date, ...(date && time ? { time } : {}) } });
+      await reload();
+      if (!undo) toast.undo(date ? t("content.planCal.moved", { when: `${labelYmd(date)}${time ? `, ${time}` : ""}` }) : t("content.planCal.undated"), () => shift({ ...it, date, time }, it.date, it.time, true));
+    } catch (e) {
+      setIdeas((l) => l.map((x) => (x.id === it.id ? { ...x, date: it.date, time: it.time } : x)));
+      if (undo) throw e;
+      toast.error(e);
+    }
+  }
+  const dnd = useCalendarDrag({
+    onDrop: (id, to: DropTarget) => {
+      const it = ideas.find((x) => x.id === id);
+      if (!it) return;
+      const rule = dragRule(asItem(it), { canWrite, canApprove: false });
+      if (!rule.draggable) { toast.show({ text: lockText(rule.reason), tone: "neutral" }); return; }
+      const plan = planMove(asItem(it), to, toRigaLocalInput(new Date()));
+      if (!plan.ok) { if (plan.problem === "past") toast.show({ text: t("content.planCal.past"), tone: "bad" }); return; }
+      void shift(it, plan.date, plan.time);
+    },
+    isAllowed: (id, to) => { const it = ideas.find((x) => x.id === id); return !!it && planMove(asItem(it), to, toRigaLocalInput(new Date())).ok; },
+  });
+  const bindIdea = (it: IdeaView): Bind => dnd.bind({ key: it.id, label: it.title }, dragRule(asItem(it), { canWrite, canApprove: false }).draggable);
 
   const monday = addDaysYmd(mondayOf(today), offset * 7);
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDaysYmd(monday, i)), [monday]);
@@ -186,20 +220,18 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
       {canWrite && <PlanAutopilot ideas={visible.filter((x) => !x.date || (x.date >= monday && x.date <= addDaysYmd(monday, 6)) || x.planRunId === run?.run.id)} busy={busy === "draft"}
         onMake={async (idea) => { const r = await act<{ postId?: string }>("draft", { action: "draft", id: idea.id }, t("content.planBoard.chernovikSozdan")); if (r?.postId) router.push(`/content/posts/${r.postId}`); }} />}
 
-      {view === "month" ? <MonthGrid ideas={visible} monday={monday} today={today} onOpen={setEdit} /> : view === "networks" ? <NetworkColumns ideas={visible.filter((x) => x.date && x.date >= monday && x.date <= addDaysYmd(monday, 6))} today={today} onOpen={setEdit} /> : (
+      {view === "month" ? <MonthGrid ideas={visible} monday={monday} today={today} onOpen={setEdit} dnd={dnd} bindIdea={bindIdea} /> : view === "networks" ? <NetworkColumns ideas={visible.filter((x) => x.date && x.date >= monday && x.date <= addDaysYmd(monday, 6))} today={today} onOpen={setEdit} /> : (
       <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7">
         {days.map((d, i) => {
           const items = visible.filter((x) => x.date === d).sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
           return (
-            <div key={d} className={clsx("card min-h-32 p-2.5", d === today && "border-primary")}
-              onDragOver={(e) => canWrite && e.preventDefault()}
-              onDrop={(e) => { const id = e.dataTransfer.getData("text/idea"); if (id && canWrite) void act("move", { action: "move", id, date: d }, t("content.planBoard.pereneseno")); }}>
+            <div key={d} data-drop-day={d} className={clsx("card min-h-32 p-2.5 transition-colors", d === today && "border-primary", dropClass(dnd.drag, d, dnd.allowed))}>
               <div className="mb-2 flex items-baseline justify-between px-1">
                 <span className="text-xs font-bold text-muted">{WEEKDAY[i]}</span>
                 <span className={clsx("num text-sm", d === today && "text-primary")}>{Number(d.slice(8))}</span>
               </div>
               <div className="space-y-1.5">
-                {items.map((it) => <IdeaCard key={it.id} it={it} today={today} onOpen={() => setEdit(it)} draggable={canWrite && !it.threads} />)}
+                {items.map((it) => <IdeaCard key={it.id} it={it} today={today} onOpen={() => setEdit(it)} bind={bindIdea(it)} dragging={dnd.drag?.payload.key === it.id} />)}
                 {!items.length && <p className="px-1 text-xs text-muted/70">—</p>}
               </div>
             </div>
@@ -208,8 +240,9 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
       </div>
       )}
 
-      <section className="space-y-2">
+      <section data-drop-day="" className={clsx("space-y-2 rounded-xl transition-colors", dropClass(dnd.drag, null, dnd.allowed))}>
         <h2 className="h2">{t("content.planBoard.ideiBezDaty")}</h2>
+        {dnd.drag && <p className="text-xs text-muted">{t("content.planCal.dropUndated")}</p>}
         {undated.length ? (
           <>
             {undated.length > 6 && (
@@ -221,7 +254,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
               const list = showAllUndated || q ? found : found.slice(0, 6);
               return (
                 <>
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{list.map((it) => <IdeaCard key={it.id} it={it} today={today} onOpen={() => setEdit(it)} draggable={canWrite} wide />)}</div>
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{list.map((it) => <IdeaCard key={it.id} it={it} today={today} onOpen={() => setEdit(it)} bind={bindIdea(it)} dragging={dnd.drag?.payload.key === it.id} wide />)}</div>
                   {!q && found.length > 6 && <button type="button" className="btn-ghost px-3" onClick={() => setShowAllUndated((v) => !v)}>{showAllUndated ? t("content.planBoard.svernut") : t("content.planBoard.pokazatVse", { length: found.length })}</button>}
                   {q && !found.length && <p className="text-sm text-muted">{t("content.planBoard.nichegoNeNashlos")}</p>}
                 </>
@@ -250,18 +283,19 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
       {addOpen && <AddDialog businesses={businesses} defaultBiz={biz === "all" ? businesses[0] : biz} onClose={() => setAddOpen(false)} onSave={async (b) => { const r = await act("create", { action: "create", ...b }, t("content.planBoard.ideyaDobavlena")); if (r) setAddOpen(false); }} />}
       {edit && <IdeaDialog it={edit} businesses={businesses} canWrite={canWrite} busy={busy} onClose={() => setEdit(null)}
         onAct={async (body, ok) => { const r = await act<{ postId?: string; labItemId?: string; idea?: IdeaView; note?: string }>(String(body.action), { ...body, id: edit.id }, ok); if (r) setEdit(null); if (r?.postId && body.action === "draft") router.push(`/content/posts/${r.postId}`); return r; }} />}
+      <DragGhost drag={dnd.drag} allowed={dnd.allowed} where={dnd.drag?.target ? (dnd.allowed ? (dnd.drag.target.day ? labelYmd(dnd.drag.target.day) : t("content.planBoard.ideiBezDaty")) : t("content.planCal.notHere")) : undefined} />
       <ConfirmDialog open={!!confirmDel} onClose={() => setConfirmDel(null)} danger title={t("content.planBoard.udalitIdeyuNasovsem")} description={confirmDel?.title} confirmLabel={t("content.common.udalit")} busy={busy === "delete"}
         onConfirm={async () => { if (confirmDel) { await act("delete", { action: "delete", id: confirmDel.id }, t("content.planBoard.udaleno")); setConfirmDel(null); } }} />
     </div>
   );
 }
 
-function IdeaCard({ it, today, onOpen, draggable, wide }: { it: IdeaView; today: string; onOpen: () => void; draggable?: boolean; wide?: boolean }) {
+function IdeaCard({ it, today, onOpen, bind, dragging, wide }: { it: IdeaView; today: string; onOpen: () => void; bind?: Bind; dragging?: boolean; wide?: boolean }) {
   // Дата уже прошла, а пост не отмечен как готовый: не пишем «В плане», а честно «Не вышел».
   const missed = !!it.date && it.date < today && (it.status === "planned" || it.status === "new");
   return (
-    <button type="button" onClick={onOpen} draggable={draggable} onDragStart={(e) => e.dataTransfer.setData("text/idea", it.id)}
-      className={clsx("w-full rounded-lg border px-2 py-1.5 text-left text-xs hover:border-primary", it.status === "new" ? "border-dashed border-line bg-stone-2/60" : "border-line bg-white", wide && "text-sm")}>
+    <button type="button" {...bind} onClick={onOpen}
+      className={clsx("w-full select-none rounded-lg border px-2 py-1.5 text-left text-xs hover:border-primary", it.status === "new" ? "border-dashed border-line bg-stone-2/60" : "border-line bg-white", wide && "text-sm", bind?.["data-drag"] === "on" && "cursor-grab", dragging && "opacity-40 ring-2 ring-primary")}>
       <span className="flex flex-wrap items-center gap-x-1.5 text-muted"><span className="num font-bold">{it.time ?? ""}</span><span>{it.threads ? `Threads · ${enumLabel("kind", it.threads.kind)}` : FORMAT_LABEL[it.format]}</span>{it.business && <span className="ml-auto">{BIZ_NAME[it.business]}</span>}</span>
       <span className="mt-0.5 block font-semibold leading-snug text-ink">{it.title}</span>
       {it.ie && !it.threads && <IdeaScoreMini ie={it.ie} />}
@@ -431,7 +465,7 @@ function NetworkColumns({ ideas, today, onOpen }: { ideas: IdeaView[]; today: st
 }
 
 /** «Месяц»: the whole month of the shown week; every idea is a chip that opens «что сделать» → the studio with the idea prefilled. */
-function MonthGrid({ ideas, monday, today, onOpen }: { ideas: IdeaView[]; monday: string; today: string; onOpen: (it: IdeaView) => void }) {
+function MonthGrid({ ideas, monday, today, onOpen, dnd, bindIdea }: { ideas: IdeaView[]; monday: string; today: string; onOpen: (it: IdeaView) => void; dnd: ReturnType<typeof useCalendarDrag>; bindIdea: (it: IdeaView) => Bind }) {
   // the month of the shown week is the month of its Thursday (a week «30 ноя — 6 дек» belongs to December); ‹ › move by months
   const [shift, setShift] = useState(0);
   const base = addDaysYmd(monday, 3);
@@ -456,11 +490,11 @@ function MonthGrid({ ideas, monday, today, onOpen }: { ideas: IdeaView[]; monday
           const items = ideas.filter((x) => x.date === d).sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
           const other = d.slice(0, 7) !== month;
           return (
-            <div key={d} className={clsx("card min-h-24 space-y-1 p-2", other && "opacity-50", d === today && "border-primary", !items.length && "hidden md:block")}>
+            <div key={d} data-drop-day={d} className={clsx("card min-h-24 space-y-1 p-2 transition-colors", other && "opacity-50", d === today && "border-primary", !items.length && !dnd.drag && "hidden md:block", dropClass(dnd.drag, d, dnd.allowed))}>
               <div className={clsx("num px-1 text-xs font-bold", d === today ? "text-primary" : "text-muted")}>{labelYmd(d)}</div>
               {items.map((it) => it.threads || !it.business
                 ? <button key={it.id} type="button" onClick={() => onOpen(it)} className="block w-full truncate rounded-lg bg-stone-2 px-2 py-1 text-left text-xs text-muted">{it.threads ? "Threads · " : ""}{it.title}</button>
-                : <IdeaMakeChip key={it.id} time={it.time ?? undefined} idea={{ id: it.id, title: it.title, format: it.format, business: it.business, hook: it.hook, postId: it.postId }} />)}
+                : <div key={it.id} {...bindIdea(it)} className={clsx("select-none", dnd.drag?.payload.key === it.id && "opacity-40")}><IdeaMakeChip time={it.time ?? undefined} idea={{ id: it.id, title: it.title, format: it.format, business: it.business, hook: it.hook, postId: it.postId }} /></div>)}
             </div>
           );
         })}

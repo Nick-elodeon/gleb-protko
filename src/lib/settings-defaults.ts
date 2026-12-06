@@ -87,6 +87,8 @@ export type SettingsMap = {
   "data.retention": DataRetentionCfg;
   /** Wave 5 (package D): content rubrics of a business (read with the business argument); empty = defaults of `content/d/pure`. */
   "content.pillars": import("./content/d/pure").Rubric[];
+  /** Threads rhythm of a business (read with the business argument); empty = the 5-slot default of `content/threads-rules`. */
+  "content.threads_week": import("./content/threads-rules").ThreadsSlot[];
   /** Wave 5 (package D): result of the last refresh per trend source (honest empty states). */
   "content.trend_sources": Record<string, { at: string; state: "on" | "off" | "error"; reason?: string; items: number }>;
   /** SA5: YouTube niche queries of a business (read with the business argument); empty = the niche words of the brand. */
@@ -185,6 +187,7 @@ export const SETTINGS_DEFAULTS: SettingsMap = {
   "polar.clientMessagesBy": "altegio",
   sendingWindow: { fromHour: 9, toHour: 20 },
   "content.pillars": [],
+  "content.threads_week": [],
   "content.trend_sources": {},
   "content.trend_prefs": { youtubeQueries: [] },
   "seo.calendar": { topics: [], updatedAt: null },

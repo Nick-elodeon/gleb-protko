@@ -2,6 +2,7 @@
 // Claude edits a talking-head video like in ChatCut. Only stills (through the AI gate) + speech text leave the browser,
 // never the video or audio. Claude returns cuts, caption placement and custom animation components (code) written for
 // this video. The global owner rules live here; the look (palette, fonts, guide, approved examples) comes from the business.
+import { POLAR_ETHICS, claimHitIn } from '@/lib/content/health-claims';
 import type { MontageAnim, MontageProject } from '../types';
 import { groupWords } from '../grouping';
 
@@ -64,6 +65,8 @@ export function ownerRules({ width: W, height: H, fps }: Pick<VideoInfo, 'width'
 - Во время полноэкранной анимации речевые титры скрыты.
 - Тексты анимаций только по смыслу речи, без выдуманных фактов, цен и обещаний; никаких медицинских утверждений.
 - Плашки дополняют титры, а не повторяют их: на плашке факт, цифра, вывод или название (2–5 слов), а не дословная фраза, которую в этот момент произносят (её уже показывают титры). Плашка дословно повторяет титры — брак.
+- Для Polar действует этика бренда (ниже): плашка с обещанием про тело и здоровье или с нажимом на человека будет удалена автоматически.
+${POLAR_ETHICS}
 - Склейки: речь без пауз ради динамики — режь все паузы между фразами и словами длиннее 0.3 с, оговорки, «ээ», повторы; оставляй 0.08 с воздуха у слов, внутри слова не режь. Смысл и связки («поэтому», «а вот») не теряй.
 - Мат и грубые слова: вырезай их (кусок с матом — в cuts), если без них фраза понятна; если нет — оставь, в титрах закрой звёздочками (б***), звук запикивается.
 - Вшитый текст исходника (хук в начале, адрес/контакты/логотип в финале, цены на экране) — смотри на стоп-кадры. Речевые титры не накладываются на вшитый текст: на это время скрой их (captions.hiddenRanges) или поставь так, чтобы не пересекались. Анимации не закрывают вшитый текст; адрес и контакты в финале всегда остаются видимыми и читаемыми.
@@ -207,6 +210,29 @@ export type RawAnimation = Omit<ClaudeAnimation, 'props' | 'js'> & { propsJson: 
 const parseProps = (json: string) => { try { const v = JSON.parse(json || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {}; } catch { return {}; } };
 export const fromRawAnimation = ({ propsJson, ...a }: RawAnimation): ClaudeAnimation => ({ ...a, props: parseProps(propsJson) });
 export const toRawAnimation = ({ props, js: _js, ...a }: ClaudeAnimation): RawAnimation => { void _js; return { ...a, propsJson: JSON.stringify(props) }; };
+
+/** Texts of an animation's props (strings, nested arrays / objects). */
+function propTexts(v: unknown, out: string[] = []): string[] {
+  if (typeof v === 'string') out.push(v);
+  else if (Array.isArray(v)) for (const x of v) propTexts(x, out);
+  else if (v && typeof v === 'object') for (const x of Object.values(v)) propTexts(x, out);
+  return out;
+}
+
+/**
+ * The shared brand rule on plaques (content/health-claims.ts): an animation whose texts make a claim the brand never makes (Polar: body /
+ * health / pressure; HomeStory: «любое пятно») is removed, and the summary says which and why. Pure.
+ */
+export function scrubClaimPlaques(plan: ClaudeMontagePlan, business: string | null | undefined): ClaudeMontagePlan {
+  const removed: string[] = [];
+  const animations = plan.animations.filter((a) => {
+    const hit = claimHitIn(business, [a.title, ...propTexts(a.props)]);
+    if (hit) removed.push(`${a.title || a.name} («${hit}»)`);
+    return !hit;
+  });
+  if (!removed.length) return plan;
+  return { ...plan, animations, summary: `${plan.summary}\nУбраны плашки с обещанием, которое бренд не даёт: ${removed.join(', ')}.`.trim() };
+}
 
 export function fromRawPlan(raw: { summary: string; cuts: ClaudeCut[]; captions: ClaudeCaptions; animations: RawAnimation[] }): ClaudeMontagePlan {
   return { summary: raw.summary, cuts: raw.cuts, captions: { ...raw.captions, hiddenRanges: raw.captions.hiddenRanges ?? [] }, animations: raw.animations.map(fromRawAnimation).sort((a, b) => a.startSec - b.startSec) };

@@ -33,7 +33,7 @@ export const GET = route(async (req: Request) => {
 const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("create"), title: z.string().trim().min(1, "Напишите тему").max(200), business: Biz, format: Fmt.optional(), pillar: z.string().optional(), hook: z.string().max(400).optional(), cta: z.string().max(200).optional(), date: Ymd.nullable().optional(), time: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional() }),
   z.object({ action: z.literal("update"), id: z.string().uuid(), title: z.string().trim().min(1).max(200).optional(), format: Fmt.optional(), pillar: z.string().optional(), hook: z.string().max(400).optional(), cta: z.string().max(200).optional(), date: Ymd.nullable().optional(), time: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(), business: Biz.optional() }),
-  z.object({ action: z.literal("move"), id: z.string().uuid(), date: Ymd.nullable() }),
+  z.object({ action: z.literal("move"), id: z.string().uuid(), date: Ymd.nullable(), time: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional() }),
   z.object({ action: z.literal("drop"), id: z.string().uuid() }),
   z.object({ action: z.literal("restore"), id: z.string().uuid() }),
   z.object({ action: z.literal("delete"), id: z.string().uuid() }),
@@ -55,7 +55,7 @@ export const POST = route(async (req: Request) => {
   switch (b.action) {
     case "create": { const { action: _a, ...rest } = b; return json({ idea: ideaView(await createIdea(s, rest as never)) }); }
     case "update": { const { action: _a, id, ...patch } = b; return json({ idea: ideaView(await updateIdea(s, id, patch as never)) }); }
-    case "move": return json({ idea: ideaView(await moveIdea(s, b.id, b.date)) });
+    case "move": return json({ idea: ideaView(await moveIdea(s, b.id, b.date, b.time)) });
     case "drop": return json({ idea: ideaView(await dropIdea(s, b.id)) });
     case "restore": return json({ idea: ideaView(await restoreIdea(s, b.id)) });
     case "delete": await deleteIdea(s, b.id); return json({ ok: true });

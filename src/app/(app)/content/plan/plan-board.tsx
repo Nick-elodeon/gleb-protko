@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import { useToast } from "@/components/ui/toast";
 import { ConfirmDialog } from "@/components/ui/confirm";
+import { MakeChoices, IdeaMakeChip } from "@/components/content/idea-make";
 import { FORMAT_LABEL, IDEA_STATUS_LABEL, addDaysYmd, mondayOf, labelYmd, type Biz } from "@/lib/content/d/pure";
 import type { IdeaView } from "@/lib/content/d/ideas";
 import { t } from "@/i18n";
@@ -67,7 +68,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
   const [confirmDel, setConfirmDel] = useState<IdeaView | null>(null);
   const [readiness, setReadiness] = useState<Record<string, Readiness>>({});
   // «По дням» — the week grid as before; «По сетям» — the same week grouped by network (unified plan).
-  const [view, setView] = useState<"days" | "networks">("days");
+  const [view, setView] = useState<"days" | "networks" | "month">("days");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const monday = addDaysYmd(mondayOf(today), offset * 7);
@@ -179,13 +180,13 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
         </div>
       )}
 
-      <FilterChips label="Вид недели" value={view} onChange={(v) => setView(v as "days" | "networks")}
-        options={[{ value: "days", label: "По дням" }, { value: "networks", label: "По сетям" }]} />
+      <FilterChips label="Вид недели" value={view} onChange={(v) => setView(v as "days" | "networks" | "month")}
+        options={[{ value: "days", label: "По дням" }, { value: "networks", label: "По сетям" }, { value: "month", label: "Месяц" }]} />
 
       {canWrite && <PlanAutopilot ideas={visible.filter((x) => !x.date || (x.date >= monday && x.date <= addDaysYmd(monday, 6)) || x.planRunId === run?.run.id)} busy={busy === "draft"}
         onMake={async (idea) => { const r = await act<{ postId?: string }>("draft", { action: "draft", id: idea.id }, t("content.planBoard.chernovikSozdan")); if (r?.postId) router.push(`/content/posts/${r.postId}`); }} />}
 
-      {view === "networks" ? <NetworkColumns ideas={visible.filter((x) => x.date && x.date >= monday && x.date <= addDaysYmd(monday, 6))} today={today} onOpen={setEdit} /> : (
+      {view === "month" ? <MonthGrid ideas={visible} monday={monday} today={today} onOpen={setEdit} /> : view === "networks" ? <NetworkColumns ideas={visible.filter((x) => x.date && x.date >= monday && x.date <= addDaysYmd(monday, 6))} today={today} onOpen={setEdit} /> : (
       <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7">
         {days.map((d, i) => {
           const items = visible.filter((x) => x.date === d).sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
@@ -361,6 +362,13 @@ function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct }: { it: Id
         {it.reason && <p className="text-xs text-muted">{t("content.planBoard.pochemu", { reason: it.reason })}</p>}
         {it.ie && !it.threads && <IdeaInsight ie={it.ie} />}
         {it.threads && <ThreadsBlock th={it.threads} />}
+        {canWrite && !it.threads && it.business && (
+          <div className="space-y-2 border-t border-line pt-3">
+            <p className="text-sm font-bold">Сделать материал в студии</p>
+            <MakeChoices idea={{ id: it.id, title: it.title, format: it.format, business: it.business, hook: it.hook, postId: it.postId }} />
+            <p className="text-xs text-muted">Идея, бренд и дата уже будут в запросе — останется выбрать фото или видео.</p>
+          </div>
+        )}
         {canWrite && !it.threads && (
           <div className="space-y-2 border-t border-line pt-3">
             <div className="flex flex-wrap gap-2">
@@ -419,5 +427,36 @@ function NetworkColumns({ ideas, today, onOpen }: { ideas: IdeaView[]; today: st
         );
       })}
     </div>
+  );
+}
+
+/** «Месяц»: the whole month of the shown week; every idea is a chip that opens «что сделать» → the studio with the idea prefilled. */
+function MonthGrid({ ideas, monday, today, onOpen }: { ideas: IdeaView[]; monday: string; today: string; onOpen: (it: IdeaView) => void }) {
+  const first = `${monday.slice(0, 7)}-01`;
+  const start = mondayOf(first);
+  const month = monday.slice(0, 7);
+  const cells = Array.from({ length: 42 }, (_, i) => addDaysYmd(start, i));
+  const weeks = Array.from({ length: 6 }, (_, w) => cells.slice(w * 7, w * 7 + 7)).filter((w) => w.some((d) => d.slice(0, 7) === month));
+  const name = new Date(`${first}T12:00:00Z`).toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
+  return (
+    <section className="space-y-2" aria-label={`Календарь идей: ${name}`}>
+      <h3 className="h2 capitalize">{name}</h3>
+      <div className="hidden grid-cols-7 gap-2 text-xs font-bold text-muted md:grid">{WEEKDAY.map((w) => <span key={w} className="px-1">{w}</span>)}</div>
+      <div className="grid gap-2 md:grid-cols-7">
+        {weeks.flat().map((d) => {
+          const items = ideas.filter((x) => x.date === d).sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
+          const other = d.slice(0, 7) !== month;
+          return (
+            <div key={d} className={clsx("card min-h-24 space-y-1 p-2", other && "opacity-50", d === today && "border-primary", !items.length && "hidden md:block")}>
+              <div className={clsx("num px-1 text-xs font-bold", d === today ? "text-primary" : "text-muted")}>{labelYmd(d)}</div>
+              {items.map((it) => it.threads || !it.business
+                ? <button key={it.id} type="button" onClick={() => onOpen(it)} className="block w-full truncate rounded-lg bg-stone-2 px-2 py-1 text-left text-xs text-muted">{it.threads ? "Threads · " : ""}{it.title}</button>
+                : <IdeaMakeChip key={it.id} time={it.time ?? undefined} idea={{ id: it.id, title: it.title, format: it.format, business: it.business, hook: it.hook, postId: it.postId }} />)}
+            </div>
+          );
+        })}
+      </div>
+      <p className="text-xs text-muted">Нажмите на идею → выберите, что сделать → откроется студия с готовым запросом.</p>
+    </section>
   );
 }

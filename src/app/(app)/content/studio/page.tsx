@@ -1,3 +1,4 @@
+import { richIdeaBrief } from "@/lib/content/d/pure";
 import { and, desc, eq, inArray, isNull, like, ne, notInArray, or } from "drizzle-orm";
 import { MEDIA_KINDS, type MediaKind } from "@/lib/db/schema";
 import { db, schema } from "@/lib/db";
@@ -68,12 +69,20 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const scopeBusinesses = scopeBiz(scope).filter((b) => !session || session.businesses.includes(b));
   const ideas = await db().select().from(schema.contentIdeas).where(and(eq(schema.contentIdeas.used, false), or(isNull(schema.contentIdeas.business), inArray(schema.contentIdeas.business, scopeBusinesses)))).orderBy(schema.contentIdeas.createdAt).limit(40);
   const brands = { polar: await getBrand("polar"), homestory: await getBrand("homestory") };
-  const idea = sp.idea ? ideas.find((i) => i.id === sp.idea) ?? null : null;
+  // «Сделать материал» from the plan / calendar: the idea by id (also a used one), only of the user's businesses.
+  let idea = sp.idea ? ideas.find((i) => i.id === sp.idea) ?? null : null;
+  if (!idea && sp.idea && /^[0-9a-f-]{36}$/i.test(sp.idea)) {
+    const [row] = await db().select().from(schema.contentIdeas).where(eq(schema.contentIdeas.id, sp.idea));
+    if (row && (row.business === null || scopeBusinesses.includes(row.business))) idea = row;
+  }
   let at: string | null = null;
   try { at = sp.at ? parseRigaLocal(sp.at).toISOString() : null; } catch { at = null; }
+  // the post lands on the idea's day and time unless the link says otherwise (only a future time: a past one would be refused)
+  if (!at && idea?.plannedAt && idea.plannedAt.getTime() > Date.now()) at = idea.plannedAt.toISOString();
+  const ideaBrief = idea ? richIdeaBrief({ title: idea.title, hook: idea.hook, cta: idea.cta, format: idea.format, details: idea.details }) : "";
   // `?preset=<id>` (from «Тренды → Стили → Создать в этом стиле», package D): a carousel with that goal preset preselected.
   const preset = STYLE_PRESET_IDS.find((id) => id === sp.preset) ?? null;
-  const format = (["story", "post", "carousel", "reel"] as const).find((f) => f === sp.format) ?? (preset ? "carousel" : null);
+  const format = (["story", "post", "carousel", "reel"] as const).find((f) => f === sp.format) ?? (preset ? "carousel" : null) ?? (idea ? idea.format : null);
   const ai = await aiReady();
   const carousel = flags["content.carousel"] ? {
     presets: STYLE_PRESET_IDS.map((id) => ({ id, label: STYLE_PRESETS[id].label.ru, hint: STYLE_PRESETS[id].hint.ru })),
@@ -118,13 +127,13 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         carousel={carousel}
         slot={at || format ? { at, format } : null}
         initialPreset={preset}
-        defaultBusiness={prop?.business ?? fromPool?.m.business ?? (scope === "homestory" ? "homestory" : "polar")}
+        defaultBusiness={prop?.business ?? fromPool?.m.business ?? idea?.business ?? (scope === "homestory" ? "homestory" : "polar")}
         initialSelected={prop ? prop.assetIds : fromPool ? [fromPool.a.id] : []}
-        initialBrief={prop ? prop.note : fromPool?.m.note ?? ""}
+        initialBrief={prop ? prop.note : fromPool?.m.note ?? ideaBrief}
         proposal={prop ? { id: prop.id, postId: prop.postId, count: prop.assetIds.length } : null}
         assets={assets.map((a) => ({ id: a.id, kind: a.kind as MediaKind, key: a.storageKey, thumb: a.thumb, src: a.src, description: a.description, transcript: a.transcript, durationSec: a.durationSec, source: a.source, createdAt: a.createdAt.toISOString(), capturedAt: a.capturedAt?.toISOString() ?? null }))}
         ideas={ideas.map((i) => ({ id: i.id, title: i.title, format: i.format, hook: i.hook, cta: i.cta, pillar: i.pillar, business: i.business }))}
-        initialIdea={idea ? { id: idea.id, title: idea.title, format: idea.format, hook: idea.hook, cta: idea.cta, pillar: idea.pillar } : null}
+        initialIdea={idea ? { id: idea.id, title: idea.title, format: format ?? idea.format, hook: idea.hook, cta: idea.cta, pillar: idea.pillar, business: idea.business } : null}
       />
       {flags["content.ad_drafts"] && adBiz.length > 0 && (
         <AdDraftPanel posts={adPosts.map((p) => ({ id: p.id, business: p.business, title: (p.brief || p.caption || t("content.studio.bezTeksta")).slice(0, 60) }))}

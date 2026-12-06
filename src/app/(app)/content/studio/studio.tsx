@@ -38,7 +38,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
   const setLanguage = (l: Lang) => { langTouched.current = true; setLanguageRaw(l); };
   /** The language follows the brand until the person picks one by hand. */
   function pickBusiness(b: "polar" | "homestory") { setBusiness(b); if (!langTouched.current) setLanguageRaw(languages?.[b] ?? "ru"); }
-  const [brief, setBrief] = useState(initialIdea ? t("content.studio.hukPrizyv", { title: initialIdea.title, hook: initialIdea.hook, cta: initialIdea.cta }) : initialBrief);
+  const [brief, setBrief] = useState(initialBrief || (initialIdea ? t("content.studio.hukPrizyv", { title: initialIdea.title, hook: initialIdea.hook, cta: initialIdea.cta }) : ""));
   const [ideaId, setIdeaId] = useState<string | null>(initialIdea?.id ?? null);
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
@@ -93,6 +93,16 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
           <div className="card flex flex-wrap items-center justify-between gap-3 p-4" data-proposal={proposal.id}>
             <span><span className="block font-bold">{PT.proposalTitle}</span><span className="block text-sm text-muted">{PT.proposalLead(proposal.count, Boolean(proposal.postId))}</span></span>
             {proposal.postId && <Link href={`/content/posts/${proposal.postId}`} className="btn-ghost shrink-0">{PT.proposalOpen}</Link>}
+          </div>
+        )}
+        {initialIdea && ideaId === initialIdea.id && (
+          <div className="card flex flex-wrap items-center justify-between gap-3 border-primary/40 bg-primary/5 p-4" data-idea-banner>
+            <span className="min-w-0">
+              <span className="block text-xs font-bold text-primary">Идея из плана · {business === "homestory" ? "HomeStory" : "Polar"} · {FORMATS.find((f) => f.id === format)?.label}</span>
+              <span className="block font-bold">{initialIdea.title}</span>
+              <span className="block text-sm text-muted">Запрос уже заполнен по идее. Осталось выбрать фото или видео ниже и нажать «Сделать».</span>
+            </span>
+            <Link href="/content/plan" className="btn-quiet shrink-0">К плану</Link>
           </div>
         )}
         {/* M1 fix: the bot is the main intake, the upload from the device is the reserve path (video > 20 MB without an own Bot API server). */}

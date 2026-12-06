@@ -16,6 +16,7 @@ import { t } from "@/i18n";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { CalendarPost, DayDrop } from "./calendar-post";
+import { IdeaMakeChip } from "@/components/content/idea-make";
 
 const STATUS_DOT: Record<string, string> = { draft: "bg-stone-3", ready: "bg-ink-2", pending_approval: "bg-warn", generating: "bg-ink-2", published: "bg-ok", scheduled: "bg-ink-2", approved: "bg-ok", publishing: "bg-primary", failed: "bg-bad", rejected: "bg-stone-3" };
 
@@ -80,10 +81,8 @@ export async function CalendarView({ sp, base = "/content/plan?view=calendar&" }
                 {occasions.filter((o) => fmt(o.date, "yyyy-MM-dd") === key).map((o) => (
                   <Link key={o.id} href="/content/trends?tab=season" className="block truncate rounded-lg bg-warn/10 px-2 py-1 text-xs text-warn-text" title={o.name.ru}>{o.name.ru}</Link>
                 ))}
-                {ideas.filter((i) => fmt(i.plannedAt!, "yyyy-MM-dd") === key).map((i) => (
-                  <Link key={i.id} href="/content/plan" className="flex items-center gap-1.5 rounded-lg border border-dashed border-ink-2/60 bg-stone-2 px-2 py-1.5 text-xs" title={t("content.calendarView.ideyaIzPlana")}>
-                    <Icon name={i.format} className="h-3.5 w-3.5" /><span className="truncate">{i.title}</span>
-                  </Link>
+                {ideas.filter((i) => fmt(i.plannedAt!, "yyyy-MM-dd") === key && i.source !== "threads").map((i) => (
+                  <IdeaMakeChip key={i.id} time={fmt(i.plannedAt!, "HH:mm")} idea={{ id: i.id, title: i.title, format: i.format, business: i.business, hook: i.hook, postId: i.postId }} />
                 ))}
                 {items.map((p) => {
                   const at = (p.scheduledAt ?? p.publishedAt)!;

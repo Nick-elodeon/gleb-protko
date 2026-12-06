@@ -138,7 +138,7 @@ export type FlaggedTab = { href: string; label: string; flag?: string; match?: s
 export const CONTENT_TABS: FlaggedTab[] = [
   { href: "/content/plan", get label() { return tl("nav.navConfig.plan"); }, flag: "content.plan" },
   { href: "/content/studio", get label() { return tl("nav.navConfig.studiya"); } },
-  { href: "/content/threads", label: "Лента Threads", flag: "content.plan" },
+  { href: "/content/threads", get label() { return tl("nav.navConfig.lentaThreads"); }, flag: "content.plan" },
   { href: "/content/pool", get label() { return tl("nav.navConfig.materialy"); }, flag: "marketing.pool" },
   { href: "/content/library", get label() { return tl("nav.navConfig.biblioteka"); }, flag: "content.library" },
   { href: "/content/knowledge", get label() { return tl("nav.navConfig.znaniya"); }, flag: "content.knowledge" },

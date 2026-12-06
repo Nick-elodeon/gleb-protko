@@ -3,7 +3,7 @@
  * the exported MP4 (an asset) and the link to a Reels post. Every function takes the session and checks `can()` itself:
  * business scope (`session.businesses`), `content.write` for changes. Feature flag `content.video` is checked by pages and routes.
  */
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { HttpError, type Session } from "@/lib/auth";
 import { assertCan, can } from "@/lib/auth/can";
@@ -39,6 +39,22 @@ async function withCheckedMusic(doc: MontageDoc, business: Business): Promise<Mo
   const { trackId: _drop, ...music } = doc.music!;
   void _drop;
   return { ...doc, music };
+}
+
+/**
+ * Brands never mix: an insert (own material over the montage) and the stored source must be materials of this business (or common);
+ * a reference to anything else is dropped before the version is stored.
+ */
+async function withCheckedMaterials(doc: MontageDoc, business: Business): Promise<MontageDoc> {
+  const ids = [...new Set([...(doc.inserts ?? []).map((x) => x.assetId), ...(doc.sourceAssetId ? [doc.sourceAssetId] : [])])];
+  if (!ids.length) return doc;
+  const rows = await db().select({ assetId: schema.materialItems.assetId, business: schema.materialItems.business, kind: schema.materialItems.kind })
+    .from(schema.materialItems).where(and(inArray(schema.materialItems.assetId, ids), isNull(schema.materialItems.deletedAt)));
+  const ok = new Set(rows.filter((r) => (!r.business || r.business === business) && (r.kind === "photo" || r.kind === "video")).map((r) => r.assetId));
+  const inserts = doc.inserts?.filter((x) => ok.has(x.assetId));
+  const next = { ...doc, ...(doc.inserts ? { inserts } : {}) };
+  if (doc.sourceAssetId && !ok.has(doc.sourceAssetId)) delete next.sourceAssetId;
+  return next;
 }
 
 /** 404 while the flag `content.video` is off (the demo has it on). */
@@ -77,7 +93,7 @@ export async function createProject(s: Session, input: CreateInput): Promise<Vid
   assertCan(s, "content.write", { business: input.business }, "Недостаточно прав для монтажа видео.");
   const parsed = parseDoc(input.doc);
   if (!parsed.ok) throw new HttpError(400, parsed.error);
-  parsed.doc = await withCheckedMusic(parsed.doc, input.business);
+  parsed.doc = await withCheckedMaterials(await withCheckedMusic(parsed.doc, input.business), input.business);
   if (input.source) {
     if (input.source.bytes > VIDEO_LIMITS.maxBytes) throw new HttpError(413, "Файл больше 100 МБ.");
     if (input.source.durationSec > VIDEO_LIMITS.maxTotalSeconds + 0.05) throw new HttpError(413, `Ролик длиннее ${VIDEO_LIMITS.maxTotalSeconds} с.`);
@@ -105,7 +121,7 @@ export async function saveVersion(s: Session, projectId: string, input: SaveInpu
   const project = await writable(s, projectId);
   const parsed = parseDoc(input.doc);
   if (!parsed.ok) throw new HttpError(400, parsed.error);
-  parsed.doc = await withCheckedMusic(parsed.doc, project.business);
+  parsed.doc = await withCheckedMaterials(await withCheckedMusic(parsed.doc, project.business), project.business);
   if (parsed.doc.duration > VIDEO_LIMITS.maxTotalSeconds + 0.05) throw new HttpError(413, `Ролик длиннее ${VIDEO_LIMITS.maxTotalSeconds} с.`);
   const source = VIDEO_VERSION_SOURCES.includes(input.source as never) ? (input.source as VideoVersionSource) : "edit";
   return db().transaction(async (tx) => {
@@ -357,7 +373,7 @@ export async function ensureProjectForPost(postId: string, userId: string | null
   if (duration <= 0) throw new HttpError(400, "Не удалось узнать длину видео.");
   const defaults = await projectDefaults(post.business);
   const lang = (["lv", "ru", "en"] as const).find((l) => l === post.language) ?? "ru";
-  const doc = { speechLanguage: lang, duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...startMusic(defaults) };
+  const doc = { speechLanguage: lang, duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...startMusic(defaults), sourceAssetId: asset.id };
   const parsed = parseDoc(doc);
   if (!parsed.ok) throw new HttpError(400, parsed.error);
   const title = (post.brief.split("\n")[0] ?? "").replace(/^Тема:\s*/u, "").slice(0, 120) || asset.originalName?.replace(/\.[^.]+$/, "") || "Ролик";

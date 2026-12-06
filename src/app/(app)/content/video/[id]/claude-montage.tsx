@@ -12,6 +12,7 @@ import { animLabel, planWithTiming, type ClaudeMontagePlan, type ClaudeWord, typ
 import type { MontageAnim, Word } from "@/lib/montage/types";
 import { bundledFaceData, isBundledFamily } from "@/lib/video-editor/client/fonts";
 import { primaryFamily } from "@/lib/content/editor/fonts-catalog";
+import { t } from "@/i18n";
 
 type Issue = { name: string; problems: string[] };
 type Box = { x: number; y: number; w: number; h: number };
@@ -42,6 +43,8 @@ export function bandIssues(plan: Plan, band: { top: number; height: number } | u
 /** Owner-facing wording for a check result (the raw problem text goes to the AI for the fix, not to the screen). */
 function friendlyProblem(problems: string[]): string {
   const p = problems.join(" ");
+  if (/дублирует титры/u.test(p)) return "повторяет титры — ИИ заменит на факт или цифру";
+  if (/слишком (коротко|долго|часто)|перекрывает хук|много текста|последней секунде/u.test(p)) return "не по ритму ролика — ИИ поправит";
   if (/титров/u.test(p)) return "закрывает титры — сдвиньте выше или ниже";
   if (/кода анимации/u.test(p)) return "не сработала — ИИ попробует исправить";
   if (/бренд|цвет|шрифт/iu.test(p)) return "не в цветах бренда";
@@ -77,7 +80,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type ClaudeMontageApi = ReturnType<typeof useClaudeMontage>;
 
-export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun, initialRequest }: {
+export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun, autoFrames, initialRequest, onAutoDone }: {
+  /** the person already allowed the stills for these videos (the consent of «Ролик из материалов»): this run sends them */
+  autoFrames?: boolean;
+  /** an automatic run finished and its result is in the project: the editor saves a version */
+  onAutoDone?: () => void;
   /** a request brought from the post page («Попросить ИИ изменить»): prefilled, the person presses «Поправить» */
   initialFeedback?: string;
   /** `?auto=claude` (a fresh cut from materials): Claude's montage with graphics starts by itself once the video and words are loaded */
@@ -122,7 +129,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const cw: ClaudeWord[] = useMemo(() => words.filter((w) => !/^\[.*\]$/.test(w.text.trim())).map((w) => ({ w: w.text, s: +w.start.toFixed(2), e: +w.end.toFixed(2) })), [words]);
   const plan = storedPlan ?? null;
 
-  useEffect(() => { try { setFramesAllowed(localStorage.getItem(FRAMES_KEY) === "1"); } catch { /* storage off */ } }, []);
+  useEffect(() => { if (autoRun && autoFrames) { setFramesAllowed(true); return; } try { setFramesAllowed(localStorage.getItem(FRAMES_KEY) === "1"); } catch { /* storage off */ } }, [autoRun, autoFrames]);
   // the brand kit for the sandbox (item.brand in every animation): colours by role, fonts, logo
   const [brand, setBrand] = useState<{ fonts?: { heading: string; body: string } } | null>(null);
   useEffect(() => {
@@ -234,7 +241,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const fail = useCallback((e: unknown) => setError(errorMessage(e) || "Не получилось смонтировать. Попробуйте ещё раз."), []);
   const autoStarted = useRef(false);
 
-  const run = useCallback(async () => {
+  const run = useCallback(async (auto = false) => {
     if (!canWrite || !url || !video) return;
     if (!cw.length) { setError("Сначала нужна расшифровка речи (вкладка «Текст и вырезы»)."); return; }
     setError(""); setRuntimeErrors({}); setNote("");
@@ -245,14 +252,26 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       const r = await call({ mode: "plan", request, stills });
       if (r.framesRefused) say(`Часть кадров (${r.framesRefused}) не отправлена ИИ: на них люди без разрешения или материал на удержании.`, "info");
       await settle(r);
-      say("Автомонтаж готов. Проверьте и сохраните версию.", "ok");
+      if (auto && onAutoDone) onAutoDone(); else say("Автомонтаж готов. Проверьте и сохраните версию.", "ok");
     } catch (e) { fail(e); } finally { setPhase(""); }
-  }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say]);
+  }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say, onAutoDone]);
+  // `?auto=claude` (a fresh cut from materials): starts once everything it needs is here — the sandbox, the brand kit (the
+  // plaques are drawn in it), the video and the words. The address loses `auto` at once: a reload never pays for a second run.
+  const [autoWaiting, setAutoWaiting] = useState(Boolean(autoRun));
   useEffect(() => {
-    if (!autoRun || autoStarted.current || !ready || !canWrite || !url || !video || !cw.length || plan || phase) return;
+    if (!autoRun || autoStarted.current || !canWrite) return;
+    if (plan) { autoStarted.current = true; setAutoWaiting(false); return; }
+    if (!ready || !brand || !url || !video || phase) return;
+    if (!cw.length) {
+      // the words come with the draft; a draft without speech (Polar without consent, no voice) gets no graphics by itself
+      const id = setTimeout(() => { if (!autoStarted.current) { autoStarted.current = true; setAutoWaiting(false); setError(t("montage.auto.noWords")); } }, 4000);
+      return () => clearTimeout(id);
+    }
     autoStarted.current = true;
-    void run();
-  }, [autoRun, ready, canWrite, url, video, cw.length, plan, phase, run]);
+    setAutoWaiting(false);
+    try { const u = new URL(window.location.href); u.searchParams.delete("auto"); u.searchParams.delete("req"); u.searchParams.delete("frames"); window.history.replaceState(window.history.state, "", u.toString()); } catch { /* old browser: harmless */ }
+    void run(true);
+  }, [autoRun, ready, brand, canWrite, url, video, cw.length, plan, phase, run]);
 
   async function updateStyle(change: (s: { examples: { name: string; code: string; props?: Record<string, unknown>; approvedAt?: string }[]; learnedRules: string[] }) => object) {
     const cur = await api<{ style: { examples: { name: string; code: string; props?: Record<string, unknown>; approvedAt?: string }[]; learnedRules: string[] } }>(`/api/video/projects/${projectId}/claude/style`);
@@ -308,7 +327,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
 
   const reset = () => { setIssues([]); setNote(""); onApply(null); };
   const busy = Boolean(phase);
-  const busyText = phase === "stills" ? "Готовлю кадры…" : phase === "running" ? "ИИ монтирует… обычно 2–5 минут" : phase === "checking" ? "Проверяю кадры…" : phase === "fixing" ? "ИИ правит найденное…" : "";
+  const busyText = !phase && autoWaiting ? t("montage.auto.waiting") : phase === "stills" ? "Готовлю кадры…" : phase === "running" ? "ИИ монтирует… обычно 2–5 минут" : phase === "checking" ? "Проверяю кадры…" : phase === "fixing" ? "ИИ правит найденное…" : "";
 
   const overlay = (
     <iframe ref={frameRef} src="/montage-sandbox/index.html" sandbox="allow-scripts" title="Анимации монтажа" aria-hidden="true" tabIndex={-1} data-testid="claude-sandbox"
@@ -335,7 +354,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
         <span>Можно показать ИИ кадры из видео: в кадре только наши люди, без клиентов и здоровья.</span>
       </label>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="btn-primary min-h-[44px]" onClick={() => void run()} disabled={!canWrite || busy || !url || !video} data-testid="claude-run">{plan ? "Смонтировать заново" : "Смонтировать"}</button>
+        <button type="button" className="btn-primary min-h-[44px]" onClick={() => void run(false)} disabled={!canWrite || busy || !url || !video} data-testid="claude-run">{plan ? "Смонтировать заново" : "Смонтировать"}</button>
         {plan && <button type="button" className="btn-ghost min-h-[44px]" onClick={reset} disabled={busy}>Убрать монтаж ИИ</button>}
         {!url && <span className="text-sm text-muted">Сначала подключите видеофайл.</span>}
       </div>

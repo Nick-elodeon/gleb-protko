@@ -11,10 +11,16 @@ import { drawMontage } from "@/lib/montage/compose";
 import { zoomScale } from "@/lib/montage/zoom";
 import { mixAudio, speechInOutput, type Span } from "../audio";
 import type { DecodedAudio } from "./media";
-import type { MusicSettings } from "../doc";
+import type { MontageInsert, MusicSettings } from "../doc";
+import { insertAt } from "../timeline";
+import { insertUrl } from "./inserts";
 
-export type ExportProgress = { progress: number; phase: "audio" | "video" | "finish" };
-export type ExportResult = { blob: Blob; ms: number; width: number; height: number; expectedSeconds: number; videoCodec: string; audioCodec: string | null };
+export type ExportProgress = { progress: number; phase: "prepare" | "audio" | "video" | "finish"; etaSec?: number };
+export type ExportResult = {
+  blob: Blob; ms: number; width: number; height: number; expectedSeconds: number; videoCodec: string; audioCodec: string | null;
+  /** frames where a plaque should be on screen but the animation layer did not come (after one retry) */
+  missedOverlayFrames: number; overlayFrames: number;
+};
 
 export type ExportOptions = {
   voice: DecodedAudio | null;
@@ -24,6 +30,12 @@ export type ExportOptions = {
   signal?: AbortSignal;
   /** Claude montage: the animation layer at a source second (rendered in the sandbox), drawn on top like in the preview. */
   overlay?: (sourceSec: number) => Promise<ImageBitmap | null>;
+  /** Own material over the montage: the picture at a source second (called with non-decreasing seconds). */
+  inserts?: (sourceSec: number) => Promise<{ draw: (ctx: OffscreenCanvasRenderingContext2D, r: { dx: number; dy: number; dw: number; dh: number }) => void; w: number; h: number } | null>;
+  /** OUTPUT spans where the source sound is off (inserts «в разрез»). */
+  mute?: readonly Span[];
+  /** OUTPUT spans where the music is lowered by hand. */
+  dips?: readonly (Span & { level: number })[];
 };
 
 const aborted = () => new DOMException("Aborted", "AbortError");
@@ -75,6 +87,7 @@ export async function exportMontageMp4(file: File, project: MontageProject, o: E
       mixed = mixAudio({
         voice: voice.channels, rate, kept, outputDuration: expectedSeconds, music,
         settings: o.music?.settings, speech: o.music?.settings.duck ? speechInOutput(o.speech ?? [], kept) : undefined,
+        mute: o.mute, dips: o.dips,
       });
       const found = await mb.getFirstEncodableAudioCodec(output.format.getSupportedAudioCodecs(), { numberOfChannels: mixed.length, sampleRate: rate });
       if (found) { acodec = found; asource = new mb.AudioBufferSource({ codec: found, bitrate: mb.QUALITY_HIGH }); output.addAudioTrack(asource); }
@@ -90,6 +103,8 @@ export async function exportMontageMp4(file: File, project: MontageProject, o: E
     }
     const sink = new mb.VideoSampleSink(track);
     const lastFrame = 1 / 30;
+    let missed = 0, overlayFrames = 0;
+    const startedVideo = performance.now();
     for await (const sample of sink.samples()) {
       if (o.signal?.aborted) { sample.close(); await output.cancel(); throw aborted(); }
       const t = sample.timestamp;
@@ -99,14 +114,19 @@ export async function exportMontageMp4(file: File, project: MontageProject, o: E
       const visible = seg ? Math.min(sample.duration || lastFrame, seg.sourceEnd - t) : sample.duration || lastFrame;
       if (visible > 0) {
         ctx.clearRect(0, 0, width, height);
-        drawFootage(ctx, (r) => sample.draw(ctx, r.dx, r.dy, r.dw, r.dh), srcW, srcH, width, height, frame, zoomScale(t, project.zooms));
+        const own = o.inserts ? await o.inserts(t) : null;
+        if (own) drawFootage(ctx, (r) => own.draw(ctx, r), own.w, own.h, width, height, { ...frame, fit: "cover", pan: 0.5 }, 1);
+        else drawFootage(ctx, (r) => sample.draw(ctx, r.dx, r.dy, r.dw, r.dh), srcW, srcH, width, height, frame, zoomScale(t, project.zooms));
         drawMontage(ctx, width, height, t, project);
         if (o.overlay && project.anims?.some((a) => t >= a.start && t < a.end)) {
-          const bmp = await o.overlay(t);
-          if (bmp) { ctx.drawImage(bmp, 0, 0, width, height); bmp.close(); }
+          overlayFrames++;
+          // the layer is drawn in the sandbox: one slow answer is asked again before the frame goes without its plaque
+          const bmp = (await o.overlay(t)) ?? (await o.overlay(t));
+          if (bmp) { ctx.drawImage(bmp, 0, 0, width, height); bmp.close(); } else missed++;
         }
         await vsource.add(at, visible);
-        o.onProgress({ progress: Math.min(0.99, at / expectedSeconds), phase: "video" });
+        const done = Math.min(0.99, at / expectedSeconds), spent = (performance.now() - startedVideo) / 1000;
+        o.onProgress({ progress: done, phase: "video", etaSec: done > 0.03 ? Math.round((spent / done) * (1 - done)) : undefined });
       }
       sample.close();
     }
@@ -114,7 +134,7 @@ export async function exportMontageMp4(file: File, project: MontageProject, o: E
     await output.finalize();
     const buffer = target.buffer;
     if (!buffer) throw new Error("EXPORT_EMPTY");
-    return { blob: new Blob([buffer], { type: "video/mp4" }), ms: performance.now() - began, width, height, expectedSeconds, videoCodec: vcodec, audioCodec: acodec };
+    return { blob: new Blob([buffer], { type: "video/mp4" }), ms: performance.now() - began, width, height, expectedSeconds, videoCodec: vcodec, audioCodec: acodec, missedOverlayFrames: missed, overlayFrames };
   } finally {
     input.dispose?.();
   }
@@ -127,6 +147,60 @@ export function exportErrorText(e: unknown): string {
   if (m === "NO_VIDEO_ENCODER") return "Этот браузер не умеет кодировать видео. Откройте редактор в актуальном Chrome или Edge.";
   if (m === "NO_VIDEO_TRACK") return "В файле нет видеодорожки.";
   if (m === "CANVAS_UNAVAILABLE") return "Браузер не дал создать холст для экспорта.";
+  if (m === "INSERT_LOAD") return `Не удалось загрузить свой материал «${(e as { material?: string }).material ?? ""}» из материалов. Проверьте связь и нажмите «Собрать заново».`;
+  if (/fetch|network/i.test(m)) return "Пропала связь при сборке. Нажмите «Собрать заново» — проект не изменился.";
   if (/memory|alloc/i.test(m)) return "Не хватило памяти для экспорта. Закройте лишние вкладки или сократите ролик.";
   return "Экспорт не удался. Попробуйте ещё раз или откройте редактор в Chrome/Edge.";
+}
+
+// ------------------------------------------------------------------ own material (inserts) for the export
+
+type InsertSource = { draw: (ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D, r: { dx: number; dy: number; dw: number; dh: number }) => void; w: number; h: number };
+
+/**
+ * Frames of the inserts for the MP4 export. `at(t)` must be called with non-decreasing source seconds (the export goes forward).
+ * Throws INSERT_LOAD when a file of the materials cannot be read (the person sees which one).
+ */
+export async function exportInserts(inserts: readonly MontageInsert[] | undefined, signal?: AbortSignal) {
+  const list = inserts ?? [];
+  const mb = list.some((x) => x.kind === "video") ? await import("mediabunny") : null;
+  const photos = new Map<string, ImageBitmap>();
+  type Vid = { it: AsyncGenerator<import("mediabunny").VideoSample, void, unknown>; cur: import("mediabunny").VideoSample | null; next: import("mediabunny").VideoSample | null; done: boolean; w: number; h: number; dispose: () => void };
+  const vids = new Map<string, Vid>();
+  for (const x of list) {
+    const key = x.id;
+    const r = await fetch(insertUrl(x, true), { signal });
+    if (!r.ok) throw Object.assign(new Error("INSERT_LOAD"), { material: x.name });
+    const blob = await r.blob();
+    if (x.kind === "photo") { photos.set(key, await createImageBitmap(blob)); continue; }
+    const input = new mb!.Input({ source: new mb!.BlobSource(blob), formats: mb!.ALL_FORMATS });
+    const track = await input.getPrimaryVideoTrack();
+    if (!track) throw Object.assign(new Error("INSERT_LOAD"), { material: x.name });
+    const sink = new mb!.VideoSampleSink(track);
+    const from = x.from ?? 0;
+    vids.set(key, { it: sink.samples(from, from + (x.end - x.start) + 0.5), cur: null, next: null, done: false, w: track.displayWidth, h: track.displayHeight, dispose: () => input.dispose?.() });
+  }
+  const at = async (t: number): Promise<InsertSource | null> => {
+    const x = insertAt(list, t);
+    if (!x) return null;
+    const p = photos.get(x.id);
+    if (p) return { w: p.width, h: p.height, draw: (ctx, r) => ctx.drawImage(p, r.dx, r.dy, r.dw, r.dh) };
+    const v = vids.get(x.id);
+    if (!v) return null;
+    const want = (x.from ?? 0) + (t - x.start);
+    // move forward until the next sample starts after `want`
+    for (;;) {
+      if (!v.next && !v.done) { const n = await v.it.next(); if (n.done) v.done = true; else v.next = n.value; }
+      if (v.next && v.next.timestamp <= want + 1e-3) { v.cur?.close(); v.cur = v.next; v.next = null; continue; }
+      break;
+    }
+    const s = v.cur ?? v.next;
+    if (!s) return null;
+    return { w: v.w, h: v.h, draw: (ctx, r) => s.draw(ctx as never, r.dx, r.dy, r.dw, r.dh) };
+  };
+  const done = () => {
+    for (const b of photos.values()) b.close();
+    for (const v of vids.values()) { v.cur?.close(); v.next?.close(); void v.it.return?.(undefined); v.dispose(); }
+  };
+  return { at, done, count: list.length };
 }

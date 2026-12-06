@@ -31,7 +31,11 @@ import { styleFamilies } from "@/lib/video-editor/brand-style";
 import { projectFromClaude, type ClaudeMontagePlan } from "@/lib/montage/claude/plan";
 import { useClaudeMontage } from "./claude-montage";
 import { BrandSuggestCard } from "./panel-brand-suggest";
-import { GraphicsMenu } from "./graphics-menu";
+import { TimelineTools } from "./timeline-tools";
+import { dipOutputSpans, mutedOutputSpans, removeItem, type TlRef } from "@/lib/video-editor/timeline";
+import { previewFrame, previewMedia, type PreviewMedia } from "@/lib/video-editor/client/inserts";
+import { useMusicPreview } from "@/lib/video-editor/client/music-preview";
+import { t as tl } from "@/i18n";
 
 /** The canvas draws with the brand fonts: load the bundled families of the style (the paint loop redraws once they arrive). */
 function useStyleFonts(fontFamily: string) {
@@ -81,7 +85,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const [autoClaude] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("auto") === "claude");
   const [autoReq] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("req") ?? "").slice(0, 1500));
   const [reviseText] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("revise") ?? "").slice(0, 2000));
-  const [tab, setTab] = useState<Tab>(reviseText ? "ai" : "text");
+  const [autoFrames] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("frames") === "1");
+  const [tab, setTab] = useState<Tab>(reviseText || autoClaude ? "ai" : "text");
   const [msg, setMsg] = useState<{ tone: "ok" | "bad" | "info"; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [title, setTitle] = useState(project.title);
@@ -133,7 +138,11 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       if (!sourceUrl && canWrite && !uploadedSrc.current) {
         uploadedSrc.current = true;
         void import("@/components/marketing/pool-uploader").then(({ uploadFile }) => uploadFile(f, project.business, () => undefined))
-          .then(() => say("Исходник сохранён в материалах: проект откроется на любом устройстве.", "ok"))
+          .then((u) => {
+            // the montage remembers its source: the page finds it on any device even when the size check would not
+            if (u.assetId) setHist((h) => commit(h, { ...h.present, sourceAssetId: u.assetId! }));
+            say("Исходник сохранён в материалах: проект откроется на любом устройстве.", "ok");
+          })
           .catch(() => say("Исходник не удалось сохранить на сервере: на других устройствах файл придётся выбрать заново.", "bad"));
       }
     } catch (e) { setFileState("missing"); say(errorMessage(e), "bad"); }
@@ -207,6 +216,14 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     return { w: Math.round((s.w * k) / 2) * 2, h: Math.round((s.h * k) / 2) * 2 };
   }, [format.format, meta]);
 
+  // own material over the montage: elements for the preview (photos, videos following the playhead)
+  const insertCache = useRef(new Map<string, PreviewMedia>());
+  const insertsRef = useRef(proj.inserts);
+  insertsRef.current = proj.inserts;
+  const [, bumpInserts] = useState(0);
+  useEffect(() => { previewMedia(insertCache.current, proj.inserts, () => bumpInserts((n) => n + 1)); }, [proj.inserts]);
+  useEffect(() => () => { previewMedia(insertCache.current, [], () => undefined); }, []);
+
   const paint = useCallback(() => {
     const c = canvasRef.current, v = videoRef.current;
     if (!c) return;
@@ -216,7 +233,9 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     ctx.clearRect(0, 0, c.width, c.height);
     ctx.fillStyle = "#0b0d10"; ctx.fillRect(0, 0, c.width, c.height);
     const time = v?.currentTime ?? 0;
-    if (v && v.readyState >= 2 && meta) drawFootage(ctx, (r) => ctx.drawImage(v, r.dx, r.dy, r.dw, r.dh), meta.width, meta.height, c.width, c.height, p.frame ?? DEFAULT_FRAME, zoomScale(time, p.zooms));
+    const own = previewFrame(insertCache.current, insertsRef.current, time, !!v && !v.paused);
+    if (own) drawFootage(ctx, (r) => ctx.drawImage(own.el, r.dx, r.dy, r.dw, r.dh), own.w, own.h, c.width, c.height, { ...(p.frame ?? DEFAULT_FRAME), fit: "cover", pan: 0.5 }, 1);
+    else if (v && v.readyState >= 2 && meta) drawFootage(ctx, (r) => ctx.drawImage(v, r.dx, r.dy, r.dw, r.dh), meta.width, meta.height, c.width, c.height, p.frame ?? DEFAULT_FRAME, zoomScale(time, p.zooms));
     drawMontage(ctx, c.width, c.height, time, p);
   }, [meta]);
 
@@ -288,11 +307,22 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const claude = useClaudeMontage({
     projectId: project.id, canWrite, url, words: mp.words, video: claudeVideo, sourceTime: t, fontFamily: mp.style.fontFamily,
     timing: mp.anims, captionBand, storedPlan: proj.claude, onApply: applyClaude, onSeek: seekSource, say, initialFeedback: reviseText || undefined, autoRun: autoClaude, initialRequest: autoReq || undefined,
+    autoFrames, onAutoDone: () => setAutoSave(true),
   });
 
   // ---- plaques on the preview: pick one by a click, drag it by hand (the move is stored as a frame fraction, the export draws the same)
   const [selAnim, setSelAnim] = useState<string | null>(null);
   const selAnimLive = selAnim && mp.anims?.some((a) => a.name === selAnim) ? selAnim : null;
+  // what is picked on the timeline (a plaque picked there is also the plaque picked on the frame and in «Вставки»)
+  const [tlSelRaw, setTlSel] = useState<TlRef | null>(null);
+  const tlSel: TlRef | null = selAnimLive ? { kind: "anim", key: selAnimLive } : tlSelRaw?.kind === "anim" ? null : tlSelRaw;
+  const tlSelRef = useRef(tlSel);
+  tlSelRef.current = tlSel;
+  const pickTl = useCallback((r: TlRef | null) => {
+    setTlSel(r);
+    setSelAnim(r?.kind === "anim" ? r.key : null);
+    if (r?.kind === "anim" || r?.kind === "overlay") setTab("plaques");
+  }, []);
   const bandFrac = useMemo(() => bandFractions(captionBand, outSize.height), [captionBand, outSize.height]);
   const bandRef = useRef(bandFrac);
   bandRef.current = bandFrac;
@@ -353,6 +383,14 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const savedRef = useRef(saved);
   savedRef.current = saved;
 
+  // an automatic montage (`?auto=claude`) is stored as a version as soon as it is in the project: the owner opens a finished reel
+  const [autoSave, setAutoSave] = useState(false);
+  useEffect(() => {
+    if (!autoSave) return;
+    setAutoSave(false);
+    void save({ doc: hist.present, source: "ai_plan", note: "Автомонтаж" }).then((v) => { if (v !== null) say(tl("montage.auto.saved"), "ok"); });
+  }, [autoSave, hist.present, save, say]);
+
   // autosave: 20 s after the last change (explicit «Сохранить версию» adds a note)
   useEffect(() => {
     if (!canWrite || !dirty) return;
@@ -372,10 +410,24 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); setHist((h) => (e.shiftKey ? histRedo(h) : histUndo(h))); }
       else if (e.key === " " && !(el instanceof HTMLButtonElement)) { e.preventDefault(); toggle(); }
+      else if ((e.key === "Delete" || e.key === "Backspace") && canWrite) {
+        // the item picked on the timeline or on the frame goes; captions are removed in «Текст и вырезы»
+        const sel = tlSelRef.current;
+        if (!sel || sel.kind === "card") return;
+        e.preventDefault();
+        setHist((h) => commit(h, removeItem(h.present as never, sel) as MontageDoc));
+        setTlSel(null); setSelAnim(null);
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        // one frame (1/30 s), a second with Shift
+        if (el?.getAttribute("role") === "slider") return;
+        e.preventDefault();
+        const v = videoRef.current;
+        if (v) { v.pause(); seekSource(v.currentTime + (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 1 : 1 / 30)); }
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle]);
+  }, [toggle, canWrite, seekSource]);
 
   const ed: Ed = {
     project, proj, mp, setProj, undo: () => setHist(histUndo), redo: () => setHist(histRedo), canUndo: canUndo(hist), canRedo: canRedo(hist),
@@ -386,6 +438,9 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   };
 
   const outT = map ? (sourceToOutput(map, Math.min(t, mp.duration - 1e-6)) ?? 0) : t;
+  const dips = useMemo(() => dipOutputSpans(proj), [proj]);
+  const muted = useMemo(() => mutedOutputSpans(proj), [proj]);
+  useMusicPreview({ music, settings: proj.music, map, duration: mp.duration, speech: analysis?.spans, dips, mute: muted, playing, outT });
   const aspect = `${size.w} / ${size.h}`;
 
   return (
@@ -439,8 +494,10 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
                   onChange={(e) => seekOutput(Number(e.target.value))} aria-label="Позиция в ролике" />
                 <span className="w-[92px] text-right text-xs tabular-nums text-muted" data-testid="clock">{clock(outT)} / {clock(outDur)}</span>
               </div>
-              <Timeline mp={mp} map={map} t={t} duration={mp.duration} onSeek={seekSource} />
-              {canWrite && <div className="flex flex-wrap items-center gap-2"><GraphicsMenu ed={ed} onAdded={() => setTab("plaques")} /></div>}
+              <Timeline doc={proj} mp={mp} map={map} t={t} selected={tlSel} canWrite={canWrite}
+                onSelect={pickTl} onSeekOutput={seekOutput}
+                onLive={(d) => setHist((h) => setLive(h, d))} onCommit={(before) => setHist((h) => commitSince(h, before))} />
+              <TimelineTools ed={ed} selected={tlSel} setSelected={pickTl} onGraphicAdded={() => setTab("plaques")} />
               {audioState === "working" && <p className="text-micro leading-snug text-muted">Анализирую звук…</p>}{audioState === "none" && <p className="text-micro leading-snug text-muted">У ролика нет звука.</p>}
             </div>
           </div>

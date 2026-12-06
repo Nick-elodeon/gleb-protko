@@ -35,6 +35,12 @@ export default async function VideoProjectPage({ params, searchParams }: { param
     const m = await materialOfAsset(source);
     if (m && m.kind === "video" && m.business === project.business && can(s, "pool.read", { type: "material", business: m.business })) sourceUrl = `/api/pool/${source}/original`;
   }
+  // The source stored with the montage (uploaded once from the device that edited it, or the draft made from materials).
+  const storedSrc = (doc as { sourceAssetId?: string }).sourceAssetId;
+  if (!sourceUrl && storedSrc && /^[0-9a-f-]{36}$/i.test(storedSrc)) {
+    const m = await materialOfAsset(storedSrc);
+    if (m && m.kind === "video" && (!m.business || m.business === project.business) && can(s, "pool.read", { type: "material", business: m.business })) sourceUrl = `/api/pool/${storedSrc}/original`;
+  }
   // Opened from the list (no `?source`): a draft made from pool videos finds its file by business + size.
   if (!sourceUrl && project.sourceBytes) {
     const [m] = await db().select({ assetId: schema.assets.id }).from(schema.materialItems)

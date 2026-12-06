@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { api, errorMessage } from "@/lib/api-client";
 import { MONTAGE_PRESETS } from "@/lib/montage/presets";
 import { InfoTip } from "@/components/ui/info-tip";
+import { t } from "@/i18n";
 
 type Biz = { id: "polar" | "homestory"; name: string };
 export type VideoMaterial = { id: string; assetId: string; name: string; bytes: number; durationSec: number | null; business: string | null; createdAt: string };
@@ -37,6 +38,8 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
   const [picked, setPicked] = useState<string[]>(preList.map((m) => m.id));
   const [request, setRequest] = useState(preBrief?.trim() ? `${preBrief.trim()}\n\n${MONTAGE_PRESETS[0].request}` : MONTAGE_PRESETS[0].request);
   const [consent, setConsent] = useState(false);
+  // Polar: the client agreed that the speech goes to the AI (kept in the task and the montage)
+  const [speechConsent, setSpeechConsent] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState("");
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -48,7 +51,7 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
   async function start() {
     setError(""); setJob(null);
     try {
-      const { jobId } = await api<{ jobId: string }>("/api/video/from-materials", { method: "POST", body: { business, materialIds: picked, language: lang, request, aiConsent: consent } });
+      const { jobId } = await api<{ jobId: string }>("/api/video/from-materials", { method: "POST", body: { business, materialIds: picked, language: lang, request, aiConsent: consent, speechConsent: business === "polar" && speechConsent } });
       setJob({ status: "running", stage: "prepare", elapsedSec: 0 });
       let misses = 0;
       timer.current = setInterval(async () => {
@@ -58,7 +61,7 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
           setJob(st);
           if (st.status !== "running" && timer.current) { clearInterval(timer.current); timer.current = null; }
           // done: straight into the editor, where Claude adds graphics and captions by itself
-          if (st.status === "done") router.push(`${st.result.url}${st.result.url.includes("?") ? "&" : "?"}auto=claude&req=${encodeURIComponent(request.slice(0, 1500))}`);
+          if (st.status === "done") router.push(`${st.result.url}${st.result.url.includes("?") ? "&" : "?"}auto=claude&frames=1&req=${encodeURIComponent(request.slice(0, 1500))}`);
         } catch (e) {
           // a short server restart is not a failure: keep asking for ~2 minutes; a job the server no longer knows is lost
           const lost = /404|не найден/iu.test(errorMessage(e));
@@ -79,12 +82,12 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
       <div className="mt-3 flex flex-wrap items-end gap-3">
         {businesses.length > 1 && (
           <label className="block"><span className="label">Бизнес</span>
-            <select className="input !w-auto min-w-[140px]" value={business} disabled={running} onChange={(e) => { const b = e.target.value as Biz["id"]; setBusiness(b); setPicked([]); if (!langTouched) setLangRaw(languages?.[b] ?? "ru"); }}>
+            <select className="input !w-auto min-w-[140px]" value={business} disabled={running} onChange={(e) => { const b = e.target.value as Biz["id"]; setBusiness(b); setPicked([]); setSpeechConsent(false); if (!langTouched) setLangRaw(languages?.[b] ?? "ru"); }}>
               {businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </label>
         )}
-        <label className="block"><span className="label">Язык ролика</span>
+        <label className="block" title={t("montage.fromMat.captionLangHint")}><span className="label">{t("montage.fromMat.captionLang")}</span>
           <select className="input !w-auto min-w-[140px]" value={lang} disabled={running} onChange={(e) => setLang(e.target.value as "lv" | "ru" | "en")}>
             <option value="lv">Latviešu</option><option value="ru">Русский</option><option value="en">English</option>
           </select>
@@ -125,6 +128,13 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
         <input type="checkbox" className="mt-0.5 h-4 w-4" checked={consent} disabled={running} onChange={(e) => setConsent(e.target.checked)} />
         <span>Кадры и речь можно показать ИИ: клиентов и здоровья в кадре нет.<InfoTip text="ИИ расшифрует речь и посмотрит стоп-кадры. Кадры сразу удаляются после проверки." label="Что уйдёт в ИИ" /></span>
       </label>
+      {business === "polar" && (
+        <label className="mt-2 flex items-start gap-2 text-sm" data-testid="polar-speech-consent">
+          <input type="checkbox" className="mt-0.5 h-4 w-4" checked={speechConsent} disabled={running} onChange={(e) => setSpeechConsent(e.target.checked)} />
+          <span>{t("montage.fromMat.polarConsent")}<InfoTip text={t("montage.fromMat.polarConsentTip")} label={t("montage.fromMat.polarConsent")} />
+            {!speechConsent && <span className="block text-xs text-muted">{t("montage.fromMat.polarNoCaptions")}</span>}</span>
+        </label>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button type="button" className="btn-primary min-h-[44px]" disabled={running || !picked.length || !consent || request.trim().length < 3} onClick={() => void start()}>
           {running ? "Собираю…" : `Собрать черновик из ${picked.length || "…"} видео`}

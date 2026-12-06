@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { applyCardTexts, applyPlaqueTexts, cardTexts, hasTrack, plaqueSlots, rememberTrack, shownLanguage, switchTrack } from "@/lib/video-editor/caption-text";
+import { applyCardTexts, applyPlaqueTexts, cardTexts, hasTrack, plaqueSlots, rememberTrack, shownLanguage, speechLanguageOf, switchTrack } from "@/lib/video-editor/caption-text";
+import { t } from "@/i18n";
 import clsx from "clsx";
 import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
 import { MONTAGE_KITS, applyKit, type KitId } from "@/lib/video-editor/templates";
@@ -121,40 +122,68 @@ function CaptionLook({ ed, set }: { ed: Ed; set: (fn: (p: ReturnType<typeof toPr
   );
 }
 
-/** «Титры на другом языке»: the same cards, times and montage; only the words on screen change. Saved as a new version. */
+/**
+ * «Титры на другом языке»: the same cards, times and montage; only the words on screen change. The pressed button is the
+ * language the words on screen are really in (not only the stored mark), so a wrongly marked montage can still be switched.
+ * Every switch is saved as a version at once.
+ */
 function TranslateCaptions({ ed }: { ed: Ed }) {
   const [busy, setBusy] = useState<string | null>(null);
   const { proj } = ed;
   if (!proj.cards.length) return null;
   const polar = ed.project.business === "polar";
+  const consent = !polar || Boolean(proj.speechConsent);
   const shown = shownLanguage(proj as never);
+  const declared = proj.captionLanguage ?? proj.speechLanguage ?? null;
+  const speech = speechLanguageOf(proj as never);
+  const apply = async (raw: MontageDoc, text: string) => {
+    // a wrong speech mark (the caption language taken for the speech) is corrected from the spoken words
+    const next = speech && raw.speechLanguage !== speech ? { ...raw, speechLanguage: speech } : raw;
+    ed.replaceDoc(next);
+    const v = await ed.save({ doc: next, note: `${t("montage.captions.title")}: ${(next.captionLanguage ?? "").toUpperCase()}` });
+    if (v !== null) ed.say(text, "ok");
+  };
   const go = async (lang: "lv" | "ru" | "en") => {
     if (lang === shown) return;
-    // a stored track: one press, no AI
-    const stored = switchTrack(proj as never, lang);
-    if (stored) { ed.setProj(() => stored as MontageDoc); ed.say("Титры и надписи переключены. Сохраните версию и сделайте экспорт.", "ok"); return; }
+    // a stored track (or the speech itself): one press, no AI
+    const stored = switchTrack(proj as never, lang) as MontageDoc | null;
+    if (stored) { await apply(stored, t("montage.captions.switched")); return; }
     setBusy(lang);
     try {
       const doc = proj as MontageDoc;
       const cards = cardTexts(doc), pl = plaqueSlots(doc as { anims?: unknown });
-      const r = await fetch(`/api/video/projects/${ed.project.id}/translate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lang, lines: cards, extra: pl.texts }) });
+      const r = await fetch(`/api/video/projects/${ed.project.id}/translate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lang, lines: cards, extra: pl.texts, consent: polar && consent }) });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error ?? "Не удалось перевести");
-      ed.setProj((p) => rememberTrack(applyPlaqueTexts(applyCardTexts(rememberTrack(p as never) as MontageDoc, j.lines as string[], lang), pl.slots, (j.extra ?? []) as string[]) as never) as MontageDoc);
-      ed.say("Титры и надписи переведены, склейки не менялись. Сохраните версию и сделайте экспорт.", "ok");
+      if (!r.ok) throw new Error(j.error ?? t("montage.captions.failed"));
+      // the words on screen now are stored under their real language first, then the translation under its own
+      const before = { ...doc, captionLanguage: shown ?? doc.captionLanguage } as MontageDoc;
+      const next = rememberTrack(applyPlaqueTexts(applyCardTexts(rememberTrack(before as never) as MontageDoc, j.lines as string[], lang), pl.slots, (j.extra ?? []) as string[]) as never) as MontageDoc;
+      await apply(next, t("montage.captions.translated"));
     } catch (e) { ed.say((e as Error).message, "bad"); } finally { setBusy(null); }
   };
   return (
-    <div className="mb-3 rounded-xl border border-line p-3">
+    <div className="mb-3 rounded-xl border border-line p-3" data-testid="caption-language">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-semibold">Титры на языке</span>
-        {(["lv", "ru", "en"] as const).map((l) => (
-          <button key={l} type="button" aria-pressed={shown === l} className={clsx("min-h-[36px] rounded-lg px-3 text-sm", shown === l ? "bg-ink text-white" : "btn-ghost")} disabled={!ed.canWrite || !!busy || (polar && !hasTrack(proj as never, l))} onClick={() => void go(l)}>
-            {busy === l ? "Перевожу…" : l.toUpperCase()}{shown !== l && hasTrack(proj as never, l) ? " ✓" : ""}
-          </button>
-        ))}
+        <span className="text-sm font-semibold">{t("montage.captions.title")}</span>
+        {(["lv", "ru", "en"] as const).map((l) => {
+          const ready = hasTrack(proj as never, l) || (l === speech && proj.words.some((w) => w.raw));
+          return (
+            <button key={l} type="button" aria-pressed={shown === l} data-testid={`caption-lang-${l}`} className={clsx("min-h-[36px] rounded-lg px-3 text-sm", shown === l ? "bg-ink text-white" : "btn-ghost")}
+              disabled={!ed.canWrite || !!busy || (!consent && !ready)} onClick={() => void go(l)}>
+              {busy === l ? t("montage.captions.translating") : l.toUpperCase()}{shown !== l && ready ? " ✓" : ""}
+            </button>
+          );
+        })}
       </div>
-      <p className="mt-1 text-xs text-muted">{polar ? "Речь Polar не уходит в ИИ: правьте титры в «Расшифровке»." : `Речь: ${(proj.speechLanguage ?? "—").toUpperCase()}. ✓ — язык уже сохранён, переключение мгновенно.`}</p>
+      {polar && !proj.speechConsent && (
+        <label className="mt-2 flex items-start gap-2 text-sm" data-testid="polar-consent-editor">
+          <input type="checkbox" className="mt-0.5 h-4 w-4" disabled={!ed.canWrite} checked={false}
+            onChange={(e) => { if (e.target.checked) ed.setProj((p) => ({ ...p, speechConsent: { at: new Date().toISOString() } })); }} />
+          <span>{t("montage.fromMat.polarConsent")}</span>
+        </label>
+      )}
+      <p className="mt-1 text-xs text-muted">{!consent ? t("montage.captions.polarNeedConsent") : t("montage.captions.hint", { speech: (speech ?? "—").toUpperCase() })}</p>
+      {declared && shown && declared !== shown && <p className="mt-1 text-xs text-warn-text" role="status">{t("montage.captions.mismatch", { declared: declared.toUpperCase(), seen: shown.toUpperCase() })}</p>}
     </div>
   );
 }

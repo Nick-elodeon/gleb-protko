@@ -17,7 +17,7 @@ import { askJson, AiUnavailable } from "@/lib/ai";
 import { escapeUntrusted } from "@/lib/ai/untrusted";
 import { getSetting, setSetting } from "@/lib/settings";
 import {
-  PLAN_SCHEMA, REVISE_SCHEMA, brandSection, fromRawPlan, layoutProblems, mergeRevision, ownerRules, reviseScope, lockToScope, type ReviseScope,
+  PLAN_SCHEMA, REVISE_SCHEMA, brandSection, fromRawPlan, layoutProblems, duplicateProblems, rhythmProblems, mergeRevision, ownerRules, reviseScope, lockToScope, type ReviseScope,
   type BrandMontageStyle, type ClaudeMontagePlan, type ClaudeWord, type VideoInfo, type RawAnimation, type ClaudeCaptions, type ClaudeCut,
 } from "@/lib/montage/claude/plan";
 import { stylePackFor } from "./service";
@@ -154,8 +154,8 @@ export function brandProblems(plan: Pick<ClaudeMontagePlan, "animations">, brand
   return out;
 }
 
-const issuesOf = async (plan: CompiledPlan, video: VideoInfo, business: Business): Promise<Issue[]> => {
-  const all = [...layoutProblems(plan, video), ...brandProblems(plan, await montageBrand(business))];
+const issuesOf = async (plan: CompiledPlan, video: VideoInfo, business: Business, words: ClaudeWord[] = []): Promise<Issue[]> => {
+  const all = [...layoutProblems(plan, video), ...duplicateProblems(plan, words), ...rhythmProblems(plan, video.duration), ...brandProblems(plan, await montageBrand(business))];
   const by = new Map<string, string[]>();
   for (const i of all) by.set(i.name, [...(by.get(i.name) ?? []), ...i.problems]);
   return [...by].map(([name, problems]) => ({ name, problems }));
@@ -248,7 +248,7 @@ export async function planMontage(c: CallCommon & { stills: Still[]; request: st
   let plan: ClaudeMontagePlan;
   try { plan = fromRawPlan(r.parsed as Parameters<typeof fromRawPlan>[0]); } catch { throw new ClaudeMontageError("BAD_OUTPUT", "ИИ вернул ответ не по схеме. Попробуйте ещё раз."); }
   const compiled = compilePlan(pinBand(plan, c.captionBand));
-  return { plan: compiled, issues: await issuesOf(compiled, c.video, c.business), costCents: r.costCents, aiRunId: r.aiRunId, framesSent: r.framesSent, framesRefused: r.framesRefused };
+  return { plan: compiled, issues: await issuesOf(compiled, c.video, c.business, c.words), costCents: r.costCents, aiRunId: r.aiRunId, framesSent: r.framesSent, framesRefused: r.framesRefused };
 }
 
 export type ReviseResult = PlanResult & { note: string; changed: string[] };
@@ -273,7 +273,7 @@ export async function reviseMontage(c: CallCommon & { plan: ClaudeMontagePlan; f
   const scope = c.feedback ? reviseScope(c.feedback) : { cuts: true, captions: true, animations: true };
   if (issues.length) scope.animations = true;
   const merged = compilePlan(pinBand(lockToScope(c.plan, mergeRevision(c.plan, { ...rev, removeNames: rev.removeNames ?? [] }), scope), c.captionBand));
-  return { plan: merged, note: rev.summary, changed: rev.changed.map((x) => x.name), issues: await issuesOf(merged, c.video, c.business), costCents: r.costCents, aiRunId: r.aiRunId, framesSent: r.framesSent, framesRefused: r.framesRefused };
+  return { plan: merged, note: rev.summary, changed: rev.changed.map((x) => x.name), issues: await issuesOf(merged, c.video, c.business, c.words), costCents: r.costCents, aiRunId: r.aiRunId, framesSent: r.framesSent, framesRefused: r.framesRefused };
 }
 
 function scopeNote(sc: ReviseScope): string {

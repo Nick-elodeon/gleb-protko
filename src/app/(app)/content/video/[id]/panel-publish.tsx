@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
 import { api, errorMessage } from "@/lib/api-client";
-import { exportErrorText, exportMontageMp4, type ExportProgress } from "@/lib/video-editor/client/export-mp4";
+import { exportErrorText, exportInserts, exportMontageMp4, type ExportProgress } from "@/lib/video-editor/client/export-mp4";
 import { probeVideoFile } from "@/lib/video-editor/client/media";
 import type { ManualPack } from "@/lib/video-editor/manual-pack";
 import { VIDEO_LIMITS, exportMatchesPreview } from "@/lib/video-editor/limits";
@@ -11,6 +11,7 @@ import type { Ed } from "./ed";
 import { STATUS_TEXT } from "@/components/ui";
 import { MetaAudioPicker, type PickedAudio } from "@/components/content/meta-audio-picker";
 import { t } from "@/i18n";
+import { dipOutputSpans, mutedOutputSpans } from "@/lib/video-editor/timeline";
 
 type ExportFile = { url: string; blob: Blob; version: number; width: number; height: number; seconds: number; expected: number; codec: string; warn: string };
 type LinkInfo = { postId: string | null; posts: Array<{ id: string; brief: string; status: string; caption: string }>; metaAudio?: PickedAudio | null; postStatus?: string | null };
@@ -48,9 +49,24 @@ export function PublishPanel({ ed }: { ed: Ed }) {
       const music = ed.proj.music && ed.music ? { audio: ed.music, settings: ed.proj.music } : null;
       const layer = ed.mp.anims?.length && ed.claudeLayer ? await ed.claudeLayer() : null;
       if (ed.mp.anims?.length && !layer) ed.say("Анимации не попадут в файл: они ещё не загрузились. Откройте вкладку «Автомонтаж» и повторите экспорт.", "bad");
+      setProgress({ progress: 0, phase: "prepare" });
+      // the screen stays on and the person knows the tab must stay: the plaque layer is drawn by this page
+      let lock: { release: () => Promise<void> } | null = null;
+      try { lock = await (navigator as unknown as { wakeLock?: { request: (k: string) => Promise<{ release: () => Promise<void> }> } }).wakeLock?.request("screen") ?? null; } catch { /* not allowed: fine */ }
+      let wentHidden = false;
+      const onVis = () => { if (document.hidden) wentHidden = true; };
+      document.addEventListener("visibilitychange", onVis);
+      let own: Awaited<ReturnType<typeof exportInserts>> | null = null;
       let r;
-      try { r = await exportMontageMp4(ed.file, ed.mp, { voice: ed.audio, music, speech: ed.analysis?.spans, onProgress: setProgress, signal: abort.current.signal, overlay: layer?.frame }); }
-      finally { layer?.done(); }
+      try {
+        own = ed.proj.inserts?.length ? await exportInserts(ed.proj.inserts, abort.current.signal) : null;
+        r = await exportMontageMp4(ed.file, ed.mp, {
+          voice: ed.audio, music, speech: ed.analysis?.spans, onProgress: setProgress, signal: abort.current.signal, overlay: layer?.frame,
+          inserts: own?.at, mute: mutedOutputSpans(ed.proj), dips: dipOutputSpans(ed.proj),
+        });
+      } finally { layer?.done(); own?.done(); document.removeEventListener("visibilitychange", onVis); void lock?.release().catch(() => undefined); }
+      if (r.missedOverlayFrames > 0) setErr(t("montage.export.missed", { n: r.missedOverlayFrames, total: r.overlayFrames }));
+      else if (wentHidden && r.overlayFrames) ed.say(t("montage.export.hidden"), "info");
       let seconds = r.expectedSeconds;
       try { const f = new File([r.blob], "check.mp4", { type: "video/mp4" }); seconds = (await probeVideoFile(f)).duration; } catch { /* some browsers cannot play the codec they just wrote */ }
       const done = { url: URL.createObjectURL(r.blob), blob: r.blob, version, width: r.width, height: r.height, seconds, expected: r.expectedSeconds, codec: `${r.videoCodec}${r.audioCodec ? ` + ${r.audioCodec}` : ", без звука"}`, warn: [!r.audioCodec ? "В ролике нет звука: проверьте, что в исходном видео есть звук или добавьте музыку." : "", !exportMatchesPreview(seconds, r.expectedSeconds) ? `Длина файла ${seconds.toFixed(1)} с, ожидалось ${r.expectedSeconds.toFixed(1)} с — отличается больше чем на 5%. Проверьте ролик перед публикацией.` : ""].filter(Boolean).join(" ") };
@@ -105,9 +121,11 @@ export function PublishPanel({ ed }: { ed: Ed }) {
           {progress && <button type="button" className="btn-ghost min-h-[44px]" onClick={() => abort.current?.abort()} data-testid="export-cancel">Отмена</button>}
           {progress && <div className="min-w-[160px] flex-1" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.progress * 100)} aria-label="Ход экспорта">
             <div className="h-2 overflow-hidden rounded-full bg-stone-2"><div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(progress.progress * 100)}%` }} /></div>
-            <div className="mt-0.5 text-xs text-muted">{progress.phase === "audio" ? "Звук…" : progress.phase === "finish" ? "Завершаю файл…" : `${Math.round(progress.progress * 100)}%`}</div></div>}
+            <div className="mt-0.5 text-xs text-muted">{progress.phase === "prepare" ? t("montage.export.prepare") : progress.phase === "audio" ? "Звук…" : progress.phase === "finish" ? "Завершаю файл…" : `${Math.round(progress.progress * 100)}%${progress.etaSec ? ` · ${t("montage.export.eta", { s: progress.etaSec })}` : ""}`}</div></div>}
         </div>
-        {err && <p role="alert" className="mt-2 text-sm text-bad-text" data-testid="publish-error">{err}</p>}
+        {progress && <p className="mt-1 text-xs text-muted" role="status">{t("montage.export.keepOpen")}</p>}
+        {err && <div className="mt-2 flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-bad-text" data-testid="publish-error">{err}</p>
+          {!progress && ed.file && <button type="button" className="btn-ghost min-h-[40px]" onClick={() => void run()} data-testid="export-retry">{t("montage.export.retry")}</button>}</div>}
         {!exp && pack?.video && (
           <div className="mt-3 space-y-2 rounded-lg border border-line p-3" data-testid="saved-export">
             <div className="text-sm"><b>Сохранённый ролик</b>{serverExport.version ? ` · версия v${serverExport.version}` : ""}{pack.video.seconds ? ` · ${Math.round(pack.video.seconds)} с` : ""}</div>

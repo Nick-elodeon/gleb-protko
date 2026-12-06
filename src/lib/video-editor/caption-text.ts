@@ -107,8 +107,62 @@ export function transcriptKey(d: { words: { start?: number }[] }): string {
   return `${d.words.length}:${h}`;
 }
 
-/** Language shown on screen now. */
-export const shownLanguage = (d: TrackDoc): CapLang | null => d.captionLanguage ?? d.speechLanguage ?? null;
+// ------------------------------------------------------------------ which language the words really are in
+
+const LV_WORDS = new Set(["un", "ir", "ar", "no", "uz", "kas", "par", "es", "mēs", "jūs", "tas", "tā", "šis", "šī", "bet", "lai", "jā", "nē", "vai", "kā", "ka", "arī", "jau", "tikai", "mums", "jums", "šeit", "ļoti", "labi", "paldies", "aizkari", "mājas"]);
+const EN_WORDS = new Set(["the", "and", "is", "you", "to", "of", "we", "it", "this", "that", "for", "with", "are", "our", "your", "in", "on", "what", "how", "so", "be", "have", "do", "not", "my", "can", "just", "very", "here", "curtains", "home"]);
+
+/**
+ * The language the given texts are written in, from their letters (06.12: «Язык ролика: LV» was taken for the speech language
+ * while the speech was Russian — the LV button looked pressed and did nothing, and Russian words were stored as the LV track).
+ * Cyrillic → ru; Latin with Latvian letters or Latvian function words → lv; Latin with English function words → en. Null when unclear.
+ */
+export function detectLanguage(texts: readonly string[]): CapLang | null {
+  let cyr = 0, lat = 0, lvMarks = 0, enMarks = 0;
+  for (const raw of texts) {
+    for (const tok of raw.toLowerCase().split(/[^\p{L}]+/u)) {
+      if (!tok) continue;
+      if (/[\u0400-\u04FF]/u.test(tok)) { cyr++; continue; }
+      if (!/[a-zāčēģīķļņšūž]/u.test(tok)) continue;
+      lat++;
+      if (/[āčēģīķļņšūž]/u.test(tok) || LV_WORDS.has(tok)) lvMarks++;
+      if (EN_WORDS.has(tok)) enMarks++;
+    }
+  }
+  if (cyr + lat < 2) return null;
+  if (cyr > lat) return "ru";
+  if (lat < cyr * 2) return null;
+  if (lvMarks > enMarks && lvMarks >= Math.max(1, lat * 0.08)) return "lv";
+  if (enMarks > lvMarks && enMarks >= Math.max(1, lat * 0.08)) return "en";
+  return null;
+}
+
+/** Do these texts look written in `lang` (same alphabet; for lv/en also not clearly the other one)? Unclear texts pass. */
+export function looksLike(texts: readonly string[], lang: CapLang): boolean {
+  const d = detectLanguage(texts);
+  if (!d) {
+    // short or mixed text: only the alphabet is checked
+    const words = texts.join(" ").split(/[^\p{L}]+/u).filter(Boolean);
+    const cyr = words.filter((w) => /[\u0400-\u04FF]/u.test(w)).length;
+    return lang === "ru" ? cyr >= words.length / 2 || !words.length : cyr <= words.length / 3;
+  }
+  return d === lang;
+}
+
+/** Language shown on screen now: the stored mark, unless the words on screen plainly say otherwise. */
+export const shownLanguage = (d: TrackDoc): CapLang | null => {
+  const declared = d.captionLanguage ?? d.speechLanguage ?? null;
+  const seen = detectLanguage(d.words.map((w) => w.text));
+  if (!seen) return declared;
+  if (!declared) return seen;
+  return seen === declared ? declared : seen;
+};
+
+/** Language of the speech: the stored mark, unless the spoken words (`raw` of translated ones) plainly say otherwise. */
+export const speechLanguageOf = (d: TrackDoc): CapLang | null => {
+  const seen = detectLanguage(d.words.map((w) => (w as { raw?: string }).raw ?? w.text));
+  return seen ?? d.speechLanguage ?? null;
+};
 
 /** The words and plaque texts on screen now, as a track. */
 export function currentTrack(d: TrackDoc): { words: string[]; plaques: Record<string, Record<string, unknown>>; key: string } {
@@ -133,7 +187,15 @@ export function rememberTrack<T extends TrackDoc>(d: T): T {
 /** Switches the subtitles and plaque texts to a stored track. Null when there is no usable track for that language. */
 export function switchTrack<T extends TrackDoc>(d: T, lang: CapLang): T | null {
   const tr = d.tracks?.[lang];
-  if (!tr || !usable(d, tr)) return null;
+  if (!tr || !usable(d, tr, lang)) {
+    // back to the language of the speech: the spoken words are kept in `raw`, no AI needed
+    if (lang === speechLanguageOf(d) && d.words.some((w) => (w as { raw?: string }).raw)) {
+      const saved = rememberTrack(d);
+      const words = saved.words.map((w) => { const r = (w as { raw?: string }).raw; return r ? { ...w, text: r } : w; });
+      return { ...saved, words, captionLanguage: lang } as T;
+    }
+    return null;
+  }
   const saved = rememberTrack(d);
   const words = saved.words.map((w, i) => ({ ...w, text: tr.words[i] ?? w.text }));
   const anims = Array.isArray(saved.anims)
@@ -142,6 +204,7 @@ export function switchTrack<T extends TrackDoc>(d: T, lang: CapLang): T | null {
   return { ...saved, words, anims, captionLanguage: lang } as T;
 }
 
-const usable = (d: TrackDoc, tr: { words: string[]; key?: string } | undefined) =>
-  !!tr && tr.words.length === d.words.length && (!tr.key || tr.key === transcriptKey(d));
-export const hasTrack = (d: TrackDoc, lang: CapLang) => usable(d, d.tracks?.[lang]);
+/** A track fits the transcript and is really written in its language (a track stored under a wrong mark is not used). */
+const usable = (d: TrackDoc, tr: { words: string[]; key?: string } | undefined, lang?: CapLang) =>
+  !!tr && tr.words.length === d.words.length && (!tr.key || tr.key === transcriptKey(d)) && (!lang || looksLike(tr.words, lang));
+export const hasTrack = (d: TrackDoc, lang: CapLang) => usable(d, d.tracks?.[lang], lang);

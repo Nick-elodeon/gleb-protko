@@ -663,13 +663,14 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     onStage("render", "подсъёмы");
     const smooth = smoothBroll(broll, words, Math.min(outProbe.duration, VIDEO_LIMITS.maxTotalSeconds), clips.map((c) => c.probe.duration));
     const inserts: MontageInsert[] = [];
+    let brollFailed = 0;
     for (const [i, b] of smooth.entries()) {
       const c = clips[b.clip];
       try {
         const name = `${(c.m.title || c.name).replace(/\.[^.]+$/u, "").slice(0, 60)} · ${b.start.toFixed(1)} с`;
         const clip = await storeBrollClip({ file: c.file, sourceDur: c.probe.duration, start: b.start, end: b.end, business: input.business, userId: s.userId, name, source: c.m, dir });
         inserts.push({ id: `broll-${i}-${Date.now().toString(36)}`, assetId: clip.assetId, kind: "video", name, start: b.at, end: +(b.at + b.end - b.start).toFixed(3), from: clip.from, srcDur: clip.srcDur, fade: true });
-      } catch (e) { console.error("[from-materials] b-roll clip", (e as Error).message); }
+      } catch (e) { brollFailed++; console.error("[from-materials] b-roll clip", (e as Error).message); }
     }
     const defaults = await projectDefaults(input.business);
     // no track of the business: a free catalogue track by the mood of the task (CC0 / CC BY; the author goes to the caption)
@@ -690,13 +691,14 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
         autoMontage: { request: input.request.slice(0, 2000), ...(genre ? { genre } : {}), frames: true, at: new Date().toISOString() },
       },
     });
-    let captionNote = "";
+    // a b-roll that could not be cut is said in the result, never silently missing
+    let captionNote = brollFailed ? ` Подсъёмов не удалось подготовить: ${brollFailed} из ${smooth.length} — добавьте их в редакторе («Свой материал»).` : "";
     // owner (06.12): «русских слов в латышских титрах быть не должно» — any word in another script forces a translation pass
     const foreign = kept.filter((w) => (input.language === "ru" ? /^[A-Za-zĀ-ž]+$/u : /[А-Яа-яЁё]/u).test(w.text)).length;
     if (kept.length && (speechLanguage !== input.language || foreign > 0)) {
       onStage("save", "перевод титров");
       try { await (await import("./translate-captions")).translateCaptions(project.id, input.language, s.userId, { consent: input.speechConsent, force: foreign > 0 }); }
-      catch (e) { captionNote = ` Титры не переведены (${e instanceof HttpError ? e.message : "ошибка перевода"}): переключите язык во вкладке «Титры и кадр».`; }
+      catch (e) { captionNote += ` Титры не переведены (${e instanceof HttpError ? e.message : "ошибка перевода"}): переключите язык во вкладке «Титры и кадр».`; }
     }
     return {
       projectId: project.id, assetId: asset.id, url: `/content/video/${project.id}?source=${asset.id}`, title, summary: `${(picks.summary ?? "").slice(0, 600)}${captionNote}`,

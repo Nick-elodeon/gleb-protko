@@ -44,7 +44,7 @@ function reply(p: Record<string, any>) {
     return msg(JSON.stringify({ ideas: Array.from({ length: n }, (_, i) => {
       const k = serial++;
       return {
-        brand: "polar", title: `${lang === "ru" ? "Пар и тишина утром" : "Tvaiks un klusums rītā"} ${String.fromCharCode(65 + (k % 26))}${Math.floor(k / 26) ? String.fromCharCode(97 + Math.floor(k / 26)) : ""}`, hook: lang === "ru" ? "Что слышно между заходами" : "Ko dzird starp iegājieniem", audience: "Rīgas apkaimes iedzīvotāji", emotion: "calm curiosity",
+        brand: "polar", title: `${lang === "ru" ? "Пар и тишина утром" : lang === "en" ? "Steam and silence at dawn" : "Tvaiks un klusums rītā"} ${String.fromCharCode(65 + (k % 26))}${Math.floor(k / 26) ? String.fromCharCode(97 + Math.floor(k / 26)) : ""}`, hook: lang === "ru" ? "Что слышно между заходами" : "Ko dzird starp iegājieniem", audience: "Rīgas apkaimes iedzīvotāji", emotion: "calm curiosity",
         proof: "a real photo of the pool", category: "rituāls", buyerStage: "awareness", cta: "Piesakies", plannedOffsetDays: i % 7, mix: "base",
         targets: [{ network: "instagram", format: FMT[i % 4] }, ...(i % 2 ? [{ network: "threads", kind: "question" }] : [{ network: "facebook", format: "post" }])],
         analysis: { segment: { who: "pilsētnieki", buyingPower: "mid", priceSensitivity: null }, motive: "curiosity", awareness: "problem", hook: { text: "Ko dzird", type: HOOKS[k % HOOKS.length] }, triggers: ["emotion"], emotionKind: "awe", behaviorFit: { motivation: 4, ability: 4, prompt: 3 }, cta: { kind: "dm", text: "Raksti" }, proofKind: "real_photo", whyItWorks: "Sajūtas.", risks: [], trendRefs: [], topicClass: "behind_scenes" },
@@ -94,15 +94,18 @@ describe("«Собрать неделю» = SA two-step plan", () => {
       expect(ie.copy?.writer).toBeTruthy();
       expect(typeof ie.scores.sell).toBe("number");
     }
-    // both languages of the brand (Polar 50 % RU)
+    // ONE language per run: nothing chosen = the brand default (lv for both brands), no Russian idea in the plan
     const langs = new Set(sa.map((i) => (i.details as { language: string }).language));
-    expect([...langs].sort()).toEqual(["lv", "ru"]);
+    expect([...langs]).toEqual(["lv"]);
+    expect((done.params as { language?: string }).language).toBe("lv");
+    expect(plan.some((i) => /[\u0400-\u04FF]/u.test(`${i.title} ${i.hook} ${i.cta}`))).toBe(false);
     // Threads drafts of the plan became Threads rows; analysis rows exist
     expect(ideas.filter((i) => i.source === "threads").length).toBeGreaterThan(0);
     expect((await D().select().from(S().ideaAnalysis)).length).toBe(sa.length);
     // SA's calls: strategist on the main model with effort medium + JSON schema; copywriter on the fast model with effort low
     const strat = f.calls.filter((c) => text(c.params).startsWith("STRATEGIST TASK") && text(c.params).includes("PANEL SLOTS MODE"));
-    expect(strat.length).toBe(2); // LV and RU slots of one week
+    expect(strat.length).toBeGreaterThanOrEqual(1);
+    expect(strat.every((c) => /Output language of every title[^:]*: lv\b/.test(text(c.params)))).toBe(true); // never a second (RU) call
     expect(strat[0]!.params.output_config.effort).toBe("medium");
     expect(strat[0]!.params.output_config.format.type).toBe("json_schema");
     expect(strat[0]!.params.model).toBe(envm.env().ANTHROPIC_MODEL);
@@ -139,3 +142,74 @@ describe("«Собрать неделю» = SA two-step plan", () => {
   });
 });
 
+
+const sessOf = async () => {
+  const owner = (await D().insert(S().users).values({ email: "o@t.l", name: "o", passwordHash: "x", role: "owner", job: "owner" as never }).returning())[0]!;
+  return { owner, sess: { userId: owner.id, role: "owner", name: "T", job: "owner", businesses: ["polar", "homestory"], flags: { finance: false, health: false, export: false, approve: true }, approveLimitCents: null, features: {} } as never };
+};
+const promptLangs = (calls: { params: Record<string, any> }[]) => calls.map((c) => text(c.params)).filter((t) => t.startsWith("STRATEGIST TASK")).map((t) => /Output language of every title[^:]*: (\w+)/.exec(t)![1]);
+
+describe("one output language per plan run (07.12, SA input.language)", () => {
+  for (const lang of ["lv", "ru", "en"] as const) {
+    it(`language ${lang}: every idea, every strategist call and the Threads week are in ${lang}; params keep it`, async () => {
+      const f = fixture((p) => reply(p));
+      client.setFixtureClient(f.client);
+      const pl = await import("@/lib/content/d/plan");
+      const { owner, sess } = await sessOf();
+      const run = await pl.startPlanRun(sess, { businesses: ["polar"], weeks: 1, from: "2026-12-14", ie: true, networks: ["instagram", "facebook", "threads"], language: lang });
+      expect((run.params as { language?: string }).language).toBe(lang);
+      const done = await pl.executePlanRun(run.id, { kind: "user", id: owner.id });
+      expect(done.status).toBe("done");
+      const plan = (await D().select().from(S().contentIdeas).where(eq(S().contentIdeas.planRunId, run.id))).filter((i) => i.source === "plan");
+      expect(plan.length).toBeGreaterThan(0);
+      expect(new Set(plan.map((i) => (i.details as { language: string }).language))).toEqual(new Set([lang]));
+      if (lang !== "ru") expect(plan.some((i) => /[\u0400-\u04FF]/u.test(`${i.title} ${i.hook} ${i.cta} ${(i.details as { caption_draft?: string }).caption_draft ?? ""}`))).toBe(false);
+      // plan calls and the Threads week (a later call of the same run) use the plan language
+      const langs = promptLangs(f.calls);
+      expect(langs.length).toBeGreaterThanOrEqual(2);
+      expect(new Set(langs)).toEqual(new Set([lang]));
+    });
+  }
+
+  it("no model answer at all: the rotation placeholders keep the plan usable (marked with the plan's language, the note says they are Russian prompts); nothing is mixed into a plan that has real ideas", async () => {
+    client.setFixtureClient(fixture(() => msg("{}")).client);
+    const pl = await import("@/lib/content/d/plan");
+    const { owner, sess } = await sessOf();
+    for (const lang of ["lv", "ru"] as const) {
+      const run = await pl.startPlanRun(sess, { businesses: ["polar"], weeks: 1, from: lang === "lv" ? "2026-12-14" : "2026-12-21", ie: true, language: lang });
+      const done = await pl.executePlanRun(run.id, { kind: "user", id: owner.id });
+      expect(done.status).toBe("done");
+      const rows = (await D().select().from(S().contentIdeas).where(eq(S().contentIdeas.planRunId, run.id))).filter((i) => i.source !== "threads");
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.every((i) => (i.details as { language?: string }).language === lang)).toBe(true);
+      const note = JSON.stringify((done.result as { perBusiness: Record<string, { note?: string }> }).perBusiness.polar);
+      expect(/по-русски/.test(note)).toBe(lang === "lv");
+    }
+  });
+
+  it("rotateIn: a plan in lv / en never gets Russian placeholders between real ideas; ru does (tagged ru)", async () => {
+    const { rotateIn } = await import("@/lib/content/d/plan-data");
+    const pure = await import("@/lib/content/d/pure");
+    const input = { business: "polar" as const, rubrics: pure.DEFAULT_RUBRICS.polar, slots: [{ date: "2026-12-15", time: "19:00", format: "post" as const }], usedTitles: new Set<string>(), cta: "" };
+    expect(rotateIn("lv", input)).toEqual([]);
+    expect(rotateIn("en", input)).toEqual([]);
+    const ru = rotateIn("ru", input);
+    expect(ru).toHaveLength(1);
+    expect((ru[0]!.details as { language: string }).language).toBe("ru");
+  });
+
+  it("default selection: nothing chosen = the brand's first language, else lv; a choice wins; old runs without language keep working", async () => {
+    const { resolvePlanLanguage } = await import("@/lib/content/d/plan-language");
+    expect(resolvePlanLanguage(undefined, undefined)).toBe("lv");
+    expect(resolvePlanLanguage(null, [])).toBe("lv");
+    expect(resolvePlanLanguage(undefined, ["ru", "lv"])).toBe("ru");
+    expect(resolvePlanLanguage("en", ["ru"])).toBe("en");
+    expect(resolvePlanLanguage("de", ["en"])).toBe("en");
+    const pl = await import("@/lib/content/d/plan");
+    const { sess } = await sessOf();
+    for (const biz of ["polar", "homestory"] as const) {
+      const run = await pl.startPlanRun(sess, { businesses: [biz], weeks: 1, from: biz === "polar" ? "2026-12-28" : "2027-01-04" });
+      expect((run.params as { language?: string }).language).toBe("lv");
+    }
+  });
+});

@@ -205,7 +205,7 @@ export async function ideaFootage(ideaId: string): Promise<string[]> {
 const langOf = (idea: Idea, o?: Lang): Lang | undefined => {
   if (o) return o;
   const l = (idea.details as { language?: unknown }).language;
-  return l === "ru" || l === "lv" ? l : undefined;
+  return l === "ru" || l === "lv" || l === "en" ? l : undefined;
 };
 
 /**
@@ -221,9 +221,12 @@ export async function draftFromIdea(idea: Idea, userId: string | null, o: { auto
     const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, idea.postId));
     if (post) return { post, created: false as const };
   }
-  const brief = richIdeaBrief({ title: idea.title, hook: idea.hook, cta: idea.cta, format: idea.format as Fmt, details: idea.details });
-  const assetIds = await ideaAssets(idea);
+  // The post's language: the person's choice, else the idea's own (auto drafts and old callers pass none). A choice other than the idea's
+  // language writes the post in that language: the idea's texts and CTA in the other language are not passed on (richIdeaBrief).
   const language = langOf(idea, o.language);
+  const brandCta = language ? ((await getBrand(idea.business).catch(() => null))?.ctas as Record<string, string> | undefined)?.[language] ?? "" : "";
+  const brief = richIdeaBrief({ title: idea.title, hook: idea.hook, cta: idea.cta, format: idea.format as Fmt, details: idea.details }, { language: o.language, cta: brandCta });
+  const assetIds = await ideaAssets(idea);
   const generate = o.autoGenerate === true;
   const origin = idea.source === "trend" ? "trend" : idea.source === "occasion" ? "occasion" : "plan";
   let post: Awaited<ReturnType<typeof createPost>>;
@@ -352,6 +355,8 @@ export async function replaceIdea(s: S, id: string, request = ""): Promise<Repla
 /** What the plan screen needs from an idea (Riga day and time as strings, no Date objects across the client boundary). */
 export type IdeaView = {
   id: string; title: string; format: Fmt; pillar: string; rubric: string | null; status: Idea["status"]; business: Business | null; date: string | null; time: string | null; hook: string; cta: string; postId: string | null; planRunId: string | null; source: string; labItemId: string | null; reason: string | null; postStatus?: string | null;
+  /** Language of the idea's texts (`details.language`); null for an idea without it (the post then follows the brand). */
+  language?: "lv" | "ru" | "en" | null;
   /** Idea engine (unified plan): analysis, three scores and channels; null for ideas made before it (they render as before). */
   ie?: IdeaEngineMeta | null;
   /** leader-rework | leader-similar and the leader's own idea. */
@@ -377,6 +382,7 @@ export function ideaView(i: Idea): IdeaView {
   return {
     id: i.id, title: i.title, format: i.format as Fmt, pillar: i.pillar, rubric: typeof d.rubric === "string" ? d.rubric : null, status: i.status, business: i.business, date: ideaDate(i), time,
     hook: i.hook, cta: i.cta, postId: i.postId, planRunId: i.planRunId, source: i.source, labItemId: typeof d.labItemId === "string" ? d.labItemId : null, reason: typeof d.reason === "string" ? d.reason : null,
+    language: d.language === "lv" || d.language === "ru" || d.language === "en" ? d.language : null,
     ie: parseIdeaEngineMeta(d), ieQueued: queuedMark(d)?.at ?? null, ieError: typeof d.ieError === "string" ? d.ieError : null, ieStale: d.ieStale === true, lineage: i.lineage ?? null, parentIdeaId: i.parentIdeaId ?? null, threads: threadsOf(i.source, d.threads),
   };
 }

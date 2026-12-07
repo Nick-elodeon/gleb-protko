@@ -3,6 +3,7 @@
  * (AI, rotation or a person's form) into `content_ideas` + `plan_runs` + the `content.plan` approval. Shared by the agent
  * (`agents.ts`), the runner (`plan.ts`) and the rule (`rules.ts`).
  */
+import { resolvePlanLanguage } from "./plan-language";
 import { textHasSpecialCategory } from "@/lib/ai/classes";
 import { and, eq, gte, inArray, isNotNull, lt, ne, or, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -110,7 +111,8 @@ export async function planWindow(business: Business, from: string, days: number)
     .where(and(inArray(schema.trendCards.level, ["general", "niche", "manual"]), eq(schema.trendCards.status, "new"), or(eq(schema.trendCards.business, business), isNull(schema.trendCards.business)), or(isNull(schema.trendCards.expiresAt), gte(schema.trendCards.expiresAt, new Date()))))
     .orderBy(sql`${schema.trendCards.observedAt} desc`).limit(8);
 
-  const language = (brand.defaultLanguages?.[0] ?? "ru") as string;
+  // the plan run overrides it (windowFor); the brand's first language, else lv, is only the default of a window read without a run
+  const language = resolvePlanLanguage(null, brand.defaultLanguages);
   // The gateway sends a step to a person when the text mentions health (a false positive is cheap there). A brand note like
   // «для противопоказаний — к врачу» must not make the plan unreachable for the model: such sentences are left out of the facts
   // (the checks in `validatePlan` still run on the full text).
@@ -129,8 +131,24 @@ export async function planWindow(business: Business, from: string, days: number)
 
 /** Deterministic plan (no key, or the model failed): rubric rotation by shares + occasions. */
 export function rotationFor(f: PlanWindowFacts): IdeaDraft[] {
-  const cta = f.brand.ctas[f.brand.language] ?? Object.values(f.brand.ctas).find(Boolean) ?? "";
-  return rotateWeek({ business: f.business as Biz, rubrics: f.rubrics, slots: f.slots, history: f.history, occasions: f.occasions, usedTitles: new Set(f.usedTitles), cta });
+  // the WHOLE plan has no model answer (no key, budget, failure): the rubric placeholders are the owner's prompts to write by hand
+  // (placeholder = true, a HumanStep); they are worded in Russian, the post made from one is written in the plan's language
+  return rotateWeek({ business: f.business as Biz, rubrics: f.rubrics, slots: f.slots, history: f.history, occasions: f.occasions, usedTitles: new Set(f.usedTitles), cta: ctaOf(f.brand) }).map((d) => ({ ...d, details: { ...(d.details ?? {}), language: f.brand.language } }));
+}
+
+/** CTA of the plan language only: a CTA written in another language never leaks into the plan (no «first non-empty» fallback). */
+export function ctaOf(brand: { ctas: Record<string, string>; language: string }): string {
+  return brand.ctas[brand.language] ?? "";
+}
+
+/**
+ * Slots that the model left without an idea INSIDE a plan that has real ideas: the rubric rotation is worded in Russian only, so a plan in
+ * another language gets NO Russian placeholders between its real ideas: those slots stay empty and the plan note says so (SA leaves a slot
+ * without an idea the same way). A plan with no model answer at all keeps the placeholders (`rotationFor`).
+ */
+export function rotateIn(language: string, input: Parameters<typeof rotateWeek>[0]): IdeaDraft[] {
+  if (language !== "ru") return [];
+  return rotateWeek(input).map((d) => ({ ...d, details: { ...(d.details ?? {}), language: "ru" } }));
 }
 
 export type Mode = "ai" | "rotation" | "manual";

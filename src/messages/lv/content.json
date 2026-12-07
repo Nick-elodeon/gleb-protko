@@ -687,5 +687,16 @@
   "content.reelState.text": "Nepieciešama montāža: šis ir oriģinālais video bez runas griezumiem, titriem, plāksnēm un mūzikas. Atveriet montāžu (poga zemāk), eksportējiet — un ieraksts būs gatavs.",
   "content.planBoard.postNeedsFix": "Ir apturošas pārbaudes",
   "content.carouselForm.imagesNote": "Attēli netiks zīmēti: {note} Slaidi būs ar jūsu fotogrāfijām no materiāliem (pēc tēmas) vai tipogrāfiski.",
-  "content.digest.needsMontage": "nepieciešama montāža"
+  "content.digest.needsMontage": "nepieciešama montāža",
+  "content.planBoard.yazykPlana": "Plāna valoda",
+  "content.planBoard.yazykPlanaPodskazka": "Visas šī plāna idejas, parakstus un Threads tekstus rakstīsim vienā valodā. Valodas nesajaucam.",
+  "content.planBoard.yazykPosta": "Ieraksta valoda",
+  "content.planBoard.yazykPostaIdei": "Ideja uzrakstīta valodā {lang}. Izvēloties citu valodu, viss ieraksta teksts būs tajā.",
+  "content.brief.langRu": "krievu",
+  "content.brief.langLv": "latviešu (ar diakritiskajām zīmēm)",
+  "content.brief.langEn": "angļu",
+  "content.brief.postLanguage": "Ieraksta valoda: {lang}. Neizdomā cenas, termiņus un solījumus.",
+  "content.brief.switched": "Tēma un ievads iepriekš ir citā valodā ({own}): pārnes jēgu, bet VISU tekstu (parakstu, slaidus, kadrus, aicinājumu, Threads) raksti tikai valodā «{lang}», bez citas valodas vārdiem.",
+  "content.plan.emptySlotsOtherLanguage": "{n} slota(-u) bez derīgas idejas atstāti tukši: rotācijas sagataves ir tikai krieviski, bet plāna valoda — {lang}.",
+  "content.plan.rotationRussian": "Sagataves rakstītas krieviski — tās ir norādes jums; ieraksts no idejas būs plāna valodā ({lang})."
 }

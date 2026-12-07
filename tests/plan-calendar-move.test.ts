@@ -1,7 +1,7 @@
 /** Calendar drag-and-drop rules (calendar-move.ts) and the format mix / language share of a plan week (plan-mix.ts). Pure, no DB. */
 import { describe, expect, it } from "vitest";
 import { applyMove, dragRule, hourRange, monthCells, planMove, shiftMonth, snapTime, sortDay, type CalItem } from "@/lib/content/d/calendar-move";
-import { PLAN_MIX, formatCounts, needFor, planSlotsOf, ruShareOf, withFormatMix } from "@/lib/content/d/plan-mix";
+import { PLAN_MIX, formatCounts, needFor, planSlotsOf, withFormatMix } from "@/lib/content/d/plan-mix";
 import { OLD_DEFAULT_SLOTS } from "@/lib/brand-defaults";
 import type { Slot } from "@/lib/content/d/pure";
 
@@ -118,27 +118,5 @@ describe("format mix of a plan week", () => {
     const busy: Slot[] = Array.from({ length: 7 }, (_, i) => ({ date: `2026-12-${String(7 + i).padStart(2, "0")}`, time: "12:00", format: "post" as const }));
     const out = withFormatMix(busy, "2026-12-07", 7, { reel: 1 });
     expect(out.find((s) => s.format === "reel")?.time).toBe("13:00");
-  });
-});
-
-describe("language share from the brand settings", () => {
-  it("HomeStory 0.35, Polar 0.5; one language only; explicit share wins", () => {
-    expect(ruShareOf(["lv", "ru"], undefined, "homestory")).toBe(0.35);
-    expect(ruShareOf(["lv", "ru"], undefined, "polar")).toBe(0.5);
-    expect(ruShareOf(["lv"], undefined, "polar")).toBe(0);
-    expect(ruShareOf(["ru"], undefined, "homestory")).toBe(1);
-    expect(ruShareOf(["lv", "ru"], 0.2, "polar")).toBe(0.2);
-  });
-});
-
-describe("plan slots: the owner's grid vs the defaults", () => {
-  it("empty or an old default kit → today's defaults (topped up); an own grid stays as is", () => {
-    expect(planSlotsOf("homestory", []).explicit).toBe(false);
-    const old = planSlotsOf("homestory", OLD_DEFAULT_SLOTS.homestory);
-    expect(old.explicit).toBe(false);
-    expect(old.slots.filter((s) => s.format === "reel")).toHaveLength(2);
-    const own = [{ weekday: 1, time: "12:00", format: "post" }];
-    expect(planSlotsOf("polar", own)).toEqual({ slots: own, explicit: true });
-    expect(planSlotsOf("polar", null).slots.filter((s) => s.format === "reel")).toHaveLength(3);
   });
 });

@@ -19,6 +19,7 @@ import { FilterChips } from "@/components/ui/filter-chips";
 import { IdeaInsight } from "@/components/content/ie/idea-insight";
 import { IdeaScoreMini } from "@/components/content/ie/idea-score-bars";
 import { IdeaBoard } from "@/components/content/ie/idea-board";
+import { LanguagePicker, type LangCode } from "@/components/content/language-picker";
 import { PlanAutopilot } from "@/components/content/ie/plan-autopilot";
 import { ideaStarters } from "@/lib/content/ie/starters";
 import { enumLabel, IE_TEXT } from "@/lib/content/ie/labels";
@@ -61,7 +62,7 @@ function plural(n: number, one: string, few: string, many: string) {
 }
 const WEEKDAY = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
-export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiReady, canWrite, canApprove }: { initialIdeas: IdeaView[]; businesses: Biz[]; scope?: Biz | "all"; today: string; aiReady: boolean; canWrite: boolean; canApprove: boolean }) {
+export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiReady, canWrite, canApprove, defaultLanguage = "lv" }: { defaultLanguage?: LangCode; initialIdeas: IdeaView[]; businesses: Biz[]; scope?: Biz | "all"; today: string; aiReady: boolean; canWrite: boolean; canApprove: boolean }) {
   const toast = useToast();
   const router = useRouter();
   const [ideas, setIdeas] = useState(initialIdeas);
@@ -242,7 +243,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
         options={[{ value: "days", label: "По дням" }, { value: "networks", label: "По сетям" }, { value: "month", label: "Месяц" }]} />
 
       {canWrite && <PlanAutopilot ideas={visible.filter((x) => !x.date || (x.date >= monday && x.date <= addDaysYmd(monday, 6)) || x.planRunId === run?.run.id)} busy={busy === "draft"}
-        onMake={async (idea) => { const r = await act<{ postId?: string }>("draft", { action: "draft", id: idea.id }, t("content.planBoard.chernovikSozdan")); if (r?.postId) router.push(`/content/posts/${r.postId}`); }} />}
+        onMake={async (idea, language) => { const r = await act<{ postId?: string }>("draft", { action: "draft", id: idea.id, ...(language ? { language } : {}) }, t("content.planBoard.chernovikSozdan")); if (r?.postId) router.push(`/content/posts/${r.postId}`); }} />}
 
       {canWrite && (() => {
         const week = visible.filter((x) => !x.threads && x.business && x.date && x.date >= monday && x.date <= addDaysYmd(monday, 6));
@@ -329,7 +330,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
         </details>
       )}
 
-      {buildOpen && <BuildDialog businesses={biz === "all" ? businesses : [biz]} all={businesses} aiReady={aiReady} onClose={() => setBuildOpen(false)} onStarted={(r) => { setRun(r); setBuildOpen(false); timer.current = setTimeout(poll, 1500); }} />}
+      {buildOpen && <BuildDialog businesses={biz === "all" ? businesses : [biz]} all={businesses} aiReady={aiReady} defaultLanguage={defaultLanguage} onClose={() => setBuildOpen(false)} onStarted={(r) => { setRun(r); setBuildOpen(false); timer.current = setTimeout(poll, 1500); }} />}
       {addOpen && <AddDialog businesses={businesses} defaultBiz={biz === "all" ? businesses[0] : biz} onClose={() => setAddOpen(false)} onSave={async (b) => { const r = await act("create", { action: "create", ...b }, t("content.planBoard.ideyaDobavlena")); if (r) setAddOpen(false); }} />}
       {edit && <IdeaDialog it={edit} businesses={businesses} canWrite={canWrite} busy={busy} onClose={() => setEdit(null)} onAnalyse={() => analyse([edit.id])}
         onAct={async (body, ok) => { const r = await act<{ postId?: string; labItemId?: string; idea?: IdeaView; note?: string }>(String(body.action), { ...body, id: edit.id }, ok); if (r) setEdit(null); if (r?.postId && body.action === "draft") router.push(`/content/posts/${r.postId}`); return r; }} />}
@@ -357,17 +358,18 @@ function IdeaCard({ it, today, onOpen, bind, dragging, wide }: { it: IdeaView; t
   );
 }
 
-function BuildDialog({ businesses, all, aiReady, onClose, onStarted }: { businesses: Biz[]; all: Biz[]; aiReady: boolean; onClose: () => void; onStarted: (r: Run) => void }) {
+function BuildDialog({ businesses, all, aiReady, defaultLanguage = "lv", onClose, onStarted }: { businesses: Biz[]; all: Biz[]; aiReady: boolean; defaultLanguage?: LangCode; onClose: () => void; onStarted: (r: Run) => void }) {
   const toast = useToast();
   const [sel, setSel] = useState<Biz[]>(businesses);
   const [weeks, setWeeks] = useState(2);
   const [trial, setTrial] = useState(true);
   const [goal, setGoal] = useState("");
   const [networks, setNetworks] = useState<IdeaNetwork[]>(["instagram", "facebook", "threads"]);
+  const [language, setLanguage] = useState<LangCode>(defaultLanguage);
   const [busy, setBusy] = useState(false);
   async function go() {
     setBusy(true);
-    try { const r = await api<{ run: Run }>("/api/content/plan", { method: "POST", body: { action: "build", businesses: sel, weeks, trial: trial && weeks > 1, goal: goal || undefined, networks } }); onStarted(r.run); }
+    try { const r = await api<{ run: Run }>("/api/content/plan", { method: "POST", body: { action: "build", businesses: sel, weeks, trial: trial && weeks > 1, goal: goal || undefined, networks, language } }); onStarted(r.run); }
     catch (e) { toast.error(e); setBusy(false); }
   }
   return (
@@ -379,6 +381,7 @@ function BuildDialog({ businesses, all, aiReady, onClose, onStarted }: { busines
             {all.map((b) => <label key={b} className="flex items-center gap-1.5"><input type="checkbox" checked={sel.includes(b)} onChange={(e) => setSel((s) => e.target.checked ? [...s, b] : s.filter((x) => x !== b))} />{BIZ_NAME[b]}</label>)}
           </fieldset>
         )}
+        <LanguagePicker label={t("content.planBoard.yazykPlana")} hint={t("content.planBoard.yazykPlanaPodskazka")} value={language} onChange={setLanguage} />
         <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.naSkolkoNedel")}</span>
           <select className="input" value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
         {weeks > 1 && <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={trial} onChange={(e) => setTrial(e.target.checked)} /><span>{t("content.planBoard.snachalaProbnayaNedelyaOstalnye")}</span></label>}
@@ -426,6 +429,8 @@ function AddDialog({ businesses, defaultBiz, onClose, onSave }: { businesses: Bi
 function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct, onAnalyse }: { it: IdeaView; businesses: Biz[]; canWrite: boolean; busy: string | null; onClose: () => void; onAct: (body: Record<string, unknown>, ok?: string) => Promise<unknown>; onAnalyse: () => void }) {
   const [title, setTitle] = useState(it.title), [hook, setHook] = useState(it.hook), [date, setDate] = useState(it.date ?? ""), [request, setRequest] = useState("");
   const [biz, setBiz] = useState<Biz | "">(it.business ?? "");
+  // the post is written in the idea's language unless the person picks another one (an idea without a language: the brand's default)
+  const [draftLang, setDraftLang] = useState<LangCode | "">(it.language ?? "");
   // A Threads post is edited in the Threads week: here it is read-only.
   const used = it.status === "in_work" || it.status === "done" || !!it.threads;
   const dirty = title !== it.title || hook !== it.hook || date !== (it.date ?? "") || biz !== (it.business ?? "");
@@ -457,8 +462,9 @@ function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct, onAnalyse 
         )}
         {canWrite && !it.threads && (
           <div className="space-y-2 border-t border-line pt-3">
+            {!it.postId && it.business && <LanguagePicker label={t("content.planBoard.yazykPosta")} hint={it.language ? t("content.planBoard.yazykPostaIdei", { lang: it.language.toUpperCase() }) : undefined} value={draftLang || "lv"} onChange={setDraftLang} compact />}
             <div className="flex flex-wrap gap-2">
-              {it.postId ? <Link className="btn-ghost px-3" href={`/content/posts/${it.postId}`}>{t("content.planBoard.otkrytChernovik")}</Link> : <button className="btn-primary px-3" disabled={!!busy || !it.business || dirty} title={!it.business ? t("content.planBoard.vyberiteBiznes") : undefined} onClick={() => onAct({ action: "draft" }, t("content.planBoard.chernovikSozdan"))}>{!it.business ? t("content.planBoard.vyberiteBiznes") : t("content.planBoard.vChernovik")}</button>}
+              {it.postId ? <Link className="btn-ghost px-3" href={`/content/posts/${it.postId}`}>{t("content.planBoard.otkrytChernovik")}</Link> : <button className="btn-primary px-3" disabled={!!busy || !it.business || dirty} title={!it.business ? t("content.planBoard.vyberiteBiznes") : undefined} onClick={() => onAct({ action: "draft", ...((draftLang || "lv") !== it.language ? { language: draftLang || "lv" } : {}) }, t("content.planBoard.chernovikSozdan"))}>{!it.business ? t("content.planBoard.vyberiteBiznes") : t("content.planBoard.vChernovik")}</button>}
               <button className="btn-ghost px-3" disabled={!!busy} onClick={() => onAct({ action: "lab" }, it.labItemId ? t("content.planBoard.uzheVChtoPoprobovat") : t("content.planBoard.ideyaPeredanaVChto"))}>{it.labItemId ? t("content.planBoard.vChtoPoprobovat") : t("content.planBoard.proveritIdeyu")}</button>
               {it.status === "dropped" ? <button className="btn-ghost px-3" onClick={() => onAct({ action: "restore" }, t("content.planBoard.ideyaVernulas"))}>{t("content.planBoard.vernut")}</button> : !used && <button className="btn-danger px-3" onClick={() => onAct({ action: "drop" }, t("content.planBoard.ideyaUbrana"))}>{t("content.planBoard.ubrat")}</button>}
             </div>

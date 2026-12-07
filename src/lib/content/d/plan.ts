@@ -14,10 +14,12 @@ import { mutate, userActor, withTx, type Actor } from "@/lib/mutate";
 import { ymd } from "@/lib/time";
 import { assertContent } from "./access";
 import { contentPlanWriter, contentIdeaGenerator, generatorBundle, forgetGeneratorBundle, windowFor, type PlanInput, type GeneratorInput } from "./agents";
-import { failStaleRuns, finishPlanBusiness, rotationFor, type PlanWindowFacts, type RunResult } from "./plan-data";
+import { failStaleRuns, finishPlanBusiness, rotationFor, rotateIn, ctaOf, type PlanWindowFacts, type RunResult } from "./plan-data";
 import { addDaysYmd, daysBetween, mondayOf, planReadiness, rotateWeek, selectIdeas, type Biz, type Chosen, type IdeaCandidate, type IdeaDraft, type PillarKey, type Readiness, type ScoreParts } from "./pure";
 import type { IdeaFactsBundle } from "./idea-facts";
 import { getBrand } from "@/lib/posts";
+import { tr } from "@/i18n/core";
+import { resolvePlanLanguage, type PlanLanguage } from "./plan-language";
 import { contentIdeaGeneratorIe, contentIdeaAnalyst, contentIdeaJudge, type AnyGeneratorOutput, type GeneratorIeInput } from "./idea-engine-agents";
 import { DEFAULT_IE_NETWORKS, enrichPlanIdeas, leaderFacts, normalizeNetworks, readPlanLeaders, type PlanLeader } from "./idea-engine";
 import type { IdeaNetwork } from "../ie/taxonomy";
@@ -34,10 +36,14 @@ export type StartPlanInput = {
   businesses: Business[]; weeks?: number; /** any day: the window starts at max(this, today) */ from?: string; trial?: boolean; goal?: string; engine?: PlanEngine;
   /** Idea engine (unified plan: analysis, three scores, Facebook / Threads drafts). Only with `true` (the plan screen sends it); otherwise as before. */
   ie?: boolean; networks?: IdeaNetwork[];
+  /** ONE output language of the whole plan run (SA `input.language`). Without it: the brand's default (lv for both brands). */
+  language?: PlanLanguage;
 };
 /** `ie` present = a unified-plan run (idea engine policy 2); runs created before it have none and behave exactly as before. */
-export type PlanParams = { from: string; days: number; weeks: number; trial: boolean; goal: string; remainingWeeks: number; windows?: Record<string, unknown>; engine?: PlanEngine; ie?: { networks: IdeaNetwork[] } };
+export type PlanParams = { from: string; days: number; weeks: number; trial: boolean; goal: string; remainingWeeks: number; /** output language of the whole run; runs created before it have none = the brand default */ language?: PlanLanguage; windows?: Record<string, unknown>; engine?: PlanEngine; ie?: { networks: IdeaNetwork[] } };
 
+/** Stored plan notes are Russian (the owner's language), whoever starts the run. */
+const tl = (key: string, params?: Record<string, string | number>) => tr("ru", key, params);
 const todayRiga = () => ymd(new Date());
 
 /** Window of a run: from the chosen day (not before today) to the end of the last week. */
@@ -59,13 +65,15 @@ export async function startPlanRun(s: Session | null, input: StartPlanInput): Pr
   const win = planWindowOf({ from: input.from, weeks: trial ? 1 : input.weeks });
   // The same window is already being built: show it instead of starting (and paying for) a second run.
   const live = await db().select().from(schema.planRuns).where(and(inArray(schema.planRuns.status, ["queued", "running"]), gte(schema.planRuns.createdAt, new Date(Date.now() - 15 * 60_000))));
-  const same = live.find((r) => (r.params as PlanParams).from === win.from && [...r.businesses].sort().join() === [...businesses].sort().join());
+  const same = live.find((r) => (r.params as PlanParams).from === win.from && (!input.language || (r.params as PlanParams).language === input.language) && [...r.businesses].sort().join() === [...businesses].sort().join());
   if (same) return same;
   const remainingWeeks = trial ? Math.max(0, Math.min(MAX_WEEKS, Math.trunc(input.weeks ?? 2)) - 1) : 0;
   const engine = input.engine ?? "generator";
   // Opt-in: the plan screen asks for the unified plan; the weekly autopilot rule and old callers keep the plan exactly as before.
   const ie = engine === "generator" && input.ie === true ? { networks: input.networks ? normalizeNetworks(input.networks) : DEFAULT_IE_NETWORKS } : undefined;
-  const params: PlanParams = { ...win, weeks: win.weeks, trial, goal: (input.goal ?? "").slice(0, 400), remainingWeeks, engine, ...(ie ? { ie } : {}) };
+  // ONE language per run: the chosen one, else the brand default (a person never has to choose; the autopilot never does)
+  const language = resolvePlanLanguage(input.language, (await Promise.all(businesses.map((b) => getBrand(b).catch(() => null)))).flatMap((br) => (br?.defaultLanguages ?? []).slice(0, 1)));
+  const params: PlanParams = { ...win, weeks: win.weeks, language, trial, goal: (input.goal ?? "").slice(0, 400), remainingWeeks, engine, ...(ie ? { ie } : {}) };
   const run = await withTx(async (tx) => {
     const [row] = await tx.insert(schema.planRuns).values({ businesses, params: params as never, status: "queued", createdBy: s?.userId ?? null }).returning();
     await mutate(tx, { entityType: "plan_run", entityId: row.id, action: "create", actor: userActor(s?.userId), changes: { businesses: [null, businesses.join(",")], from: [null, win.from] } });
@@ -100,22 +108,23 @@ export async function executePlanRun(id: string, actor: Actor): Promise<PlanRun>
   try {
     for (const business of run.businesses as Business[]) {
       const w = await windowFor(id, business, p.from, p.days);
+      const language = resolvePlanLanguage(p.language, w.brand.language ? [w.brand.language] : []);
       if (!w.slots.length) { await finishPlanBusiness(id, business, [], "rotation", { rubrics: w.rubrics, note: w.skippedByRules?.length ? "Свободные слоты попали под ваши правила (например, «не в субботу»)." : "Все слоты окна уже заняты." }); continue; }
       if ((p.engine ?? "generator") === "generator" && p.ie && process.env.PLAN_SA_TWO_STEP !== "0") {
         // Social Assist's two-step plan (strategist → judge → select → rewrite → copywriter + blind check), sa/panel-plan.ts
         // SA reads floor(ideaCount / 4) leaders per plan (each one asks for 3 ideas); they go to the first call of the business
         const leaders = await readPlanLeaders(business, Math.max(1, Math.floor(w.slots.length / 4))).catch(() => [] as PlanLeader[]);
         const { planWindowSa } = await import("../sa/panel-plan");
-        const r = await planWindowSa({ runId: id, business, w, from: p.from, days: p.days, goal: p.goal, networks: p.ie.networks, actor, leaders });
+        const r = await planWindowSa({ runId: id, business, w, from: p.from, days: p.days, goal: p.goal, networks: p.ie.networks, actor, leaders, language });
         if (r.filled) {
-          const cta = w.brand.ctas[w.brand.language] ?? Object.values(w.brand.ctas).find(Boolean) ?? "";
-          const rest = r.empty.length ? rotateWeek({ business: business as Biz, rubrics: w.rubrics, slots: r.empty, history: w.history, usedTitles: new Set([...w.usedTitles, ...r.drafts.map((d) => d.title)]), cta }) : [];
-          const note = [...r.notes, rest.length ? `${rest.length} слот(а) без годной идеи — заготовки ротации.` : ""].filter(Boolean).join(" ") || undefined;
+          const cta = ctaOf(w.brand);
+          const rest = r.empty.length ? rotateIn(language, { business: business as Biz, rubrics: w.rubrics, slots: r.empty, history: w.history, usedTitles: new Set([...w.usedTitles, ...r.drafts.map((d) => d.title)]), cta }) : [];
+          const note = [...r.notes, rest.length ? `${rest.length} слот(а) без годной идеи — заготовки ротации.` : r.empty.length ? tl("content.plan.emptySlotsOtherLanguage", { n: r.empty.length, lang: language.toUpperCase() }) : ""].filter(Boolean).join(" ") || undefined;
           await finishPlanBusiness(id, business, [...r.drafts, ...rest].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)), "ai", { rubrics: w.rubrics, note });
           continue;
         }
         // nothing usable (no key, budget, model failure): the rubric rotation, as SA leaves the old plan and says why
-        await finishPlanBusiness(id, business, rotationFor(w), "rotation", { rubrics: w.rubrics, note: r.notes.join(" ") || "ИИ не дал годного плана — заготовки ротации." });
+        await finishPlanBusiness(id, business, rotationFor(w), "rotation", { rubrics: w.rubrics, note: [r.notes.join(" ") || "ИИ не дал годного плана — заготовки ротации.", language !== "ru" ? tl("content.plan.rotationRussian", { lang: language.toUpperCase() }) : ""].filter(Boolean).join(" ") });
         continue;
       }
       if ((p.engine ?? "generator") === "generator") {
@@ -154,7 +163,7 @@ export async function executePlanRun(id: string, actor: Actor): Promise<PlanRun>
 }
 
 /**
- * Threads texts of the plan's weeks (`fillThreadsWeekForPlan`): ready texts in the brand's main language, only for weeks whose Threads
+ * Threads texts of the plan's weeks (`fillThreadsWeekForPlan`): ready texts in the plan's language, only for weeks whose Threads
  * feed is still empty. A model failure never fails the plan; the counts go to `params.threadsFilled` (not `result`: the approval card
  * fingerprint covers the result).
  */
@@ -165,9 +174,8 @@ async function fillThreadsForRun(id: string, businesses: Business[], p: PlanPara
   const filled: Record<string, number> = {};
   const thisMonday = mondayOf(todayRiga());
   for (const business of businesses) {
-    const brand = await getBrand(business).catch(() => null);
-    const first = (brand?.defaultLanguages?.[0] ?? "lv") as string;
-    const language = first === "ru" || first === "en" ? first : "lv";
+    // Threads week follows the plan language (SA: the Threads channel of a plan is written in `input.language`)
+    const language = resolvePlanLanguage(p.language, (await getBrand(business).catch(() => null))?.defaultLanguages);
     for (const wk of [...new Set(weeksOf(p.from, p.days).map((w) => mondayOf(w.from)))].filter((m) => m >= thisMonday)) {
       const n = await Promise.race([fillThreadsWeekForPlan(business, wk, language, p.goal), new Promise<number>((_, no) => setTimeout(() => no(new Error("timeout")), THREADS_FILL_MS).unref?.())]).catch((e) => { console.warn("[plan] threads week", business, wk, (e as Error).message); return 0; });
       filled[`${business}:${wk}`] = n;
@@ -245,7 +253,7 @@ async function generateWindow(runId: string, business: Business, w: PlanWindowFa
   const priorTitles: string[] = [];
   const notes: string[] = [];
   let aiRunId: string | null = null;
-  const cta = w.brand.ctas[w.brand.language] ?? Object.values(w.brand.ctas).find(Boolean) ?? "";
+  const cta = ctaOf(w.brand);
   // Idea engine runs use the versioned generator (V1 text + «Развитие лидера»); leaders go to the first call only (1 improved + 2 similar per leader).
   const agentKey = p.ie ? "content_idea_generator_ie" : "content_idea_generator";
   let leadersLeft = p.ie ? leaderFacts(leaders) : [];
@@ -270,7 +278,7 @@ async function generateWindow(runId: string, business: Business, w: PlanWindowFa
       if (!drafts.length && !aiRunId) { forgetGeneratorBundle(input); return null; }
       notes.push(`Неделя с ${wk.from}: ${r.reasonText ?? "ИИ не дал годных идей"} — ротация рубрик.`);
       const slots = w.slots.filter((s) => s.date >= wk.from && s.date < addDaysYmd(wk.from, wk.days));
-      drafts.push(...rotateWeek({ business: business as Biz, rubrics: w.rubrics, slots, history: { ...w.history, ...priorRubrics }, usedTitles: new Set([...w.usedTitles, ...priorTitles]), cta }));
+      drafts.push(...rotateIn(w.brand.language, { business: business as Biz, rubrics: w.rubrics, slots, history: { ...w.history, ...priorRubrics }, usedTitles: new Set([...w.usedTitles, ...priorTitles]), cta }));
       continue;
     }
     aiRunId ??= r.runId;
@@ -282,7 +290,7 @@ async function generateWindow(runId: string, business: Business, w: PlanWindowFa
     }
     if (sel.emptySlots.length) {
       const slots = sel.emptySlots.map((n) => b!.slots[n - 1]!).filter(Boolean);
-      drafts.push(...rotateWeek({ business: business as Biz, rubrics: w.rubrics, slots, history: { ...w.history, ...priorRubrics }, usedTitles: new Set([...w.usedTitles, ...priorTitles]), cta }));
+      drafts.push(...rotateIn(w.brand.language, { business: business as Biz, rubrics: w.rubrics, slots, history: { ...w.history, ...priorRubrics }, usedTitles: new Set([...w.usedTitles, ...priorTitles]), cta }));
       notes.push(`Неделя с ${wk.from}: ${sel.emptySlots.length} слот(а) без годной идеи — заготовки ротации.`);
     }
     forgetGeneratorBundle(input);

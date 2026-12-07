@@ -82,7 +82,7 @@ export type AnyGeneratorOutput = GeneratorOutput | GeneratorIeOutput;
 
 const s = (max: number) => z.string().max(max);
 export const AnalystIdeaIn = z.object({
-  n: z.number().int().min(1), title: s(200), hook: s(300), format: z.enum(["story", "post", "carousel", "reel"]), rubric: s(60), language: z.enum(["ru", "lv"]),
+  n: z.number().int().min(1), title: s(200), hook: s(300), format: z.enum(["story", "post", "carousel", "reel"]), rubric: s(60), language: z.enum(["ru", "lv", "en"]),
   caption: s(900), cta: s(200), date: s(10),
   /** false = a runner-up of the slot: the analysis card only, facebook and threads must be null (A4). */
   texts: z.boolean().optional(),
@@ -210,7 +210,7 @@ export const contentIdeaJudge = defineAgent<JudgeInput, JudgeOutput>({
 export const RewriteInput = z.object({
   planRunId: z.string().uuid(), business: BizEnum,
   ideas: z.array(z.object({
-    n: z.number().int().min(1), format: z.enum(["story", "post", "carousel", "reel"]), language: z.enum(["ru", "lv"]), date: s(10),
+    n: z.number().int().min(1), format: z.enum(["story", "post", "carousel", "reel"]), language: z.enum(["ru", "lv", "en"]), date: s(10),
     title: s(200), hook: s(300), hook_type: s(40).nullable(), motive: s(40).nullable(), proof: s(40).nullable(), cta: s(200), caption: s(900),
     weak: z.array(z.enum(["selling power", "shareability"])).min(1).max(2),
   })).min(1).max(6),

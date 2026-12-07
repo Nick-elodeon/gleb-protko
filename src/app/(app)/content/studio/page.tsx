@@ -79,7 +79,11 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   try { at = sp.at ? parseRigaLocal(sp.at).toISOString() : null; } catch { at = null; }
   // the post lands on the idea's day and time unless the link says otherwise (only a future time: a past one would be refused)
   if (!at && idea?.plannedAt && idea.plannedAt.getTime() > Date.now()) at = idea.plannedAt.toISOString();
-  const ideaBrief = idea ? richIdeaBrief({ title: idea.title, hook: idea.hook, cta: idea.cta, format: idea.format, details: idea.details }) : "";
+  // The idea's own language (its brief and the post follow it); the person may switch it in the studio: then the brief is rebuilt in that language
+  const ideaLangRaw = (idea?.details as { language?: unknown } | null)?.language;
+  const ideaLanguage = ideaLangRaw === "lv" || ideaLangRaw === "ru" || ideaLangRaw === "en" ? ideaLangRaw : undefined;
+  const ideaBriefs = idea ? Object.fromEntries((["lv", "ru", "en"] as const).map((l) => [l, richIdeaBrief({ title: idea.title, hook: idea.hook, cta: idea.cta, format: idea.format, details: idea.details }, { language: l, cta: (idea.business ? (brands[idea.business].ctas as Record<string, string>)[l] : "") ?? "" })])) as Record<"lv" | "ru" | "en", string> : null;
+  const ideaBrief = ideaBriefs ? ideaBriefs[ideaLanguage ?? "lv"] : "";
   // `?preset=<id>` (from «Тренды → Стили → Создать в этом стиле», package D): a carousel with that goal preset preselected.
   const preset = STYLE_PRESET_IDS.find((id) => id === sp.preset) ?? null;
   const format = (["story", "post", "carousel", "reel"] as const).find((f) => f === sp.format) ?? (preset ? "carousel" : null) ?? (idea ? idea.format : null);
@@ -123,7 +127,8 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
       <Studio
         aiReady={ai}
         v2={v2}
-        languages={{ polar: brands.polar.defaultLanguages[0] ?? "ru", homestory: brands.homestory.defaultLanguages[0] ?? "ru" }}
+        languages={{ polar: brands.polar.defaultLanguages[0] ?? "lv", homestory: brands.homestory.defaultLanguages[0] ?? "lv" }}
+        ideaLanguage={ideaLanguage} ideaBriefs={ideaBriefs}
         carousel={carousel}
         slot={at || format ? { at, format } : null}
         initialPreset={preset}

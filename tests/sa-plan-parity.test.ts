@@ -9,7 +9,7 @@ import { setSaCallFake, type SaCall } from "@/lib/content/sa/call";
 import { runTwoStepPlan, assignPanelSlots, maxTokens } from "@/lib/content/sa/two-step";
 import { judgePrompt, judgeSystem } from "@/lib/content/sa/idea-judge";
 import { strategistPrompt, copywriterPrompt, rewritePrompt, poolSize } from "@/lib/content/sa/prompts";
-import { slotLanguages, saGroups } from "@/lib/content/sa/panel-plan";
+import { saGroups } from "@/lib/content/sa/panel-plan";
 import { textHasSpecialCategory } from "@/lib/ai/classes";
 import { IDEA_MEMORY_V1 } from "@/lib/content/d/idea-memory";
 import type { PlanRequest } from "@/lib/content/sa/plan-v2";
@@ -138,15 +138,13 @@ describe("SA texts byte for byte", () => {
 });
 
 describe("panel grid: languages and calls", () => {
-  it("RU share spread inside each format; at most 16 slots a call", () => {
-    const slots = Array.from({ length: 10 }, (_, i) => ({ date: `2026-12-${String(7 + (i % 7)).padStart(2, "0")}`, time: `1${i % 10}:00`, format: (["story", "story", "post", "carousel", "reel"] as const)[i % 5] }));
-    const langs = slotLanguages(slots, 0.5);
-    expect(langs.filter((l) => l === "ru")).toHaveLength(5);
-    expect(slotLanguages(slots, 0).every((l) => l === "lv")).toBe(true);
+  it("one language for every call; at most 16 slots a call; no slot lost", () => {
     const many = Array.from({ length: 40 }, (_, i) => ({ date: `2026-12-${String(7 + Math.floor(i / 2)).padStart(2, "0")}`, time: i % 2 ? "18:00" : "10:00", format: "story" as const }));
-    const groups = saGroups(many, many.map(() => "lv" as const), "2026-12-07", 28);
-    expect(groups.every((g) => g.slots.length <= 16)).toBe(true);
-    expect(groups.reduce((n, g) => n + g.slots.length, 0)).toBe(40);
+    for (const lang of ["lv", "ru", "en"] as const) {
+      const groups = saGroups(many, lang, "2026-12-07", 28);
+      expect(groups.every((g) => g.language === lang && g.slots.length <= 16)).toBe(true);
+      expect(groups.reduce((n, g) => n + g.slots.length, 0)).toBe(40);
+    }
   });
 });
 

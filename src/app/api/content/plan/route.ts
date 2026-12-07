@@ -43,16 +43,17 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("drop"), id: z.string().uuid() }),
   z.object({ action: z.literal("restore"), id: z.string().uuid() }),
   z.object({ action: z.literal("delete"), id: z.string().uuid() }),
-  z.object({ action: z.literal("draft"), id: z.string().uuid() }),
+  z.object({ action: z.literal("draft"), id: z.string().uuid(), /** the language of the post; without it the idea's own */ language: z.enum(["lv", "ru", "en"]).optional() }),
   z.object({ action: z.literal("lab"), id: z.string().uuid() }),
   z.object({ action: z.literal("replace"), id: z.string().uuid(), request: z.string().max(300).optional() }),
   z.object({ action: z.literal("build"), businesses: z.array(Biz).min(1), weeks: z.number().int().min(1).max(MAX_WEEKS).optional(), from: Ymd.optional(), trial: z.boolean().optional(), goal: z.string().max(400).optional(),
+    /** ONE output language of the whole plan; without it the brand default (lv) */ language: z.enum(["lv", "ru", "en"]).optional(),
     /** Unified plan (idea engine): analysis, scores, Facebook / Threads drafts. Default on; `false` = the plan as before. */
     ie: z.boolean().optional(), networks: z.array(z.enum(["instagram", "facebook", "threads"])).max(3).optional() }),
   /** A6: analysis + three scores + Facebook / Threads drafts for ideas already in the plan (one idea or the visible week), in the worker. */
   z.object({ action: z.literal("analyse"), id: z.string().uuid().optional(), ids: z.array(z.string().uuid()).max(ANALYSE_MAX).optional() }),
   /** SA CAL D4: a Threads draft from the idea, no AI (the analyst's Threads text or the idea's own words); one per idea. */
-  z.object({ action: z.literal("threads"), id: z.string().uuid() }),
+  z.object({ action: z.literal("threads"), id: z.string().uuid(), language: z.enum(["lv", "ru", "en"]).optional() }),
   z.object({ action: z.literal("rerequest"), runId: z.string().uuid() }),
   z.object({ action: z.literal("readiness"), business: Biz }),
   z.object({ action: z.literal("rubrics"), business: Biz }),
@@ -70,7 +71,7 @@ export const POST = route(async (req: Request) => {
     case "restore": return json({ idea: ideaView(await restoreIdea(s, b.id)) });
     case "delete": await deleteIdea(s, b.id); return json({ ok: true });
     // `postId` at the top level: the plan screen opens the post (written at once when the AI is ready).
-    case "draft": { const r = await ideaToDraft(s, b.id); return json({ ...r, postId: r.post.id }); }
+    case "draft": { const r = await ideaToDraft(s, b.id, { language: b.language }); return json({ ...r, postId: r.post.id }); }
     case "lab": return json(await ideaToLab(s, b.id));
     case "replace": {
       const r = await replaceIdea(s, b.id, b.request ?? "");
@@ -85,7 +86,7 @@ export const POST = route(async (req: Request) => {
       if (!ids.length) throw new UserError("Нет идей для разбора.");
       return json(await requestIdeaAnalysis(s, ids));
     }
-    case "threads": return json(await threadsFromIdea(s, b.id));
+    case "threads": return json(await threadsFromIdea(s, b.id, new Date(), { language: b.language }));
     case "rerequest": await reRequestPlan(s, b.runId); return json({ ok: true });
     case "readiness": assertScope(s, b.business); return json({ readiness: await planReadinessOf(b.business) });
     case "rubrics": assertScope(s, b.business); return json({ rubrics: await loadRubrics(b.business) });

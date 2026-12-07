@@ -4,6 +4,7 @@ import { loadFeatureFlags } from "@/lib/auth/flags";
 import { can } from "@/lib/auth/can";
 import { ideaViewsWithPosts, listIdeas } from "@/lib/content/d/ideas";
 import { aiReady } from "@/lib/ai";
+import { getBrand } from "@/lib/posts";
 import { getScope } from "@/lib/scope";
 import { ymd } from "@/lib/time";
 import { PlanBoard } from "./plan-board";
@@ -30,6 +31,10 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
       </div>
     );
   }
+  // the language of a new plan: the brand default (lv for both brands); with two businesses in the scope — lv
+  const only = s.businesses.length === 1 ? await getBrand(s.businesses[0]!).catch(() => null) : null;
+  const first = only?.defaultLanguages?.[0];
+  const defaultLanguage = first === "ru" || first === "en" ? first : "lv";
   const ideas = await ideaViewsWithPosts(await listIdeas(s, { limit: 400 }));
   return (
     <div className="space-y-4">
@@ -38,7 +43,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
       </nav>
     <PlanBoard
       initialIdeas={ideas} businesses={s.businesses} scope={await getScope()} today={ymd(new Date())} aiReady={await aiReady()}
-      canWrite={s.businesses.some((b) => can(s, "content.write", { business: b }))} canApprove={s.role === "owner" || s.flags.approve}
+      defaultLanguage={defaultLanguage} canWrite={s.businesses.some((b) => can(s, "content.write", { business: b }))} canApprove={s.role === "owner" || s.flags.approve}
     />
     </div>
   );

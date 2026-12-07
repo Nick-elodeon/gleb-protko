@@ -3,6 +3,7 @@
  * week grid, plan validation, briefs for «Сделать карусель / видео», tag names, brand readiness.
  * Everything that code can decide is decided here; the model only formulates ideas (agent `content_plan_writer`).
  */
+import { tr } from "@/i18n/core";
 import { claimHit } from "../health-claims";
 import { easter } from "../../content-core/seasonal";
 
@@ -299,7 +300,7 @@ export type FormatPlan = {
 export type SelfScores = { hook: number; specificity: number; proof: number; local: number; novelty: number };
 /** One candidate of `content_idea_generator` (3 per slot). */
 export type IdeaCandidate = {
-  slot: number; rubric: string; language: "ru" | "lv"; title: string; angle: string; hook_type: HookType; hook: string;
+  slot: number; rubric: string; language: "ru" | "lv" | "en"; title: string; angle: string; hook_type: HookType; hook: string;
   format_plan: FormatPlan; caption_draft: string; cta: { type: CtaType; text: string }; why_it_works: string; evidence_refs: string[];
   effort: (typeof EFFORTS)[number]; materials: { pool_ids: string[]; shots_needed: string[] }; self_scores: SelfScores; compliance_notes: string;
   /** Idea engine (generator text version 1): this candidate develops a leader (`leader_ref` = L1…). Absent on V1 candidates. */
@@ -360,8 +361,8 @@ export type SelectContext = {
   calendar?: { ref: string; from: string; to: string }[];
   allowedText?: string;
   forbiddenClaims?: string;
-  /** Target share of Russian posts (0..1). */
-  ruShare?: number;
+  /** ONE output language of the plan run: a candidate in another language is rejected. */
+  language?: "ru" | "lv" | "en";
 };
 
 const LIMITS = { title: 120, angle: 200, hook: 150, caption: 900, cta: 80, why: 240, notes: 160 } as const;
@@ -385,7 +386,8 @@ export function checkCandidate(c: IdeaCandidate, ctx: SelectContext, pastGrams?:
   const rub = ctx.rubrics.find((r) => r.key === c.rubric);
   if (!rub) out.push(`неизвестная рубрика «${c.rubric}»`);
   else if (slot && rub.formats?.length && !rub.formats.includes(slot.format)) out.push(`рубрика «${c.rubric}» не для формата ${slot.format}`);
-  if (c.language !== "ru" && c.language !== "lv") out.push("язык не ru/lv");
+  if (c.language !== "ru" && c.language !== "lv" && c.language !== "en") out.push("язык не ru/lv/en");
+  else if (ctx.language && c.language !== ctx.language) out.push(`язык плана ${ctx.language}, а у идеи ${c.language}`);
   if (!c.title.trim()) out.push("пустое название");
   out.push(...textIssues(candidateText(c), { allowedText: ctx.allowedText, forbiddenClaims: ctx.forbiddenClaims, business: ctx.business }));
   for (const id of c.materials.pool_ids) if (!ctx.pool.has(id)) { out.push(`неизвестный материал ${id}`); break; }
@@ -467,29 +469,24 @@ export function selectIdeas(raw: IdeaCandidate[], ctx: SelectContext): Selection
   const hookCount: Record<string, number> = {}, offerCount: Record<string, number> = {}, reelOwn: Record<string, boolean> = {};
   const slotsInWeek: Record<string, number> = {};
   for (const { s } of order) slotsInWeek[weekOf(s.date)] = (slotsInWeek[weekOf(s.date)] ?? 0) + 1;
-  const pickedInWeek: Record<string, number> = {}, ruInWeek: Record<string, number> = {};
-  const ruShare = ctx.ruShare ?? 0.6;
-  let prevRubric: string | null = null;
+    let prevRubric: string | null = null;
 
   order.forEach(({ s, n }, idx) => {
     const wk = weekOf(s.date);
     const list = (bySlot.get(n) ?? []).filter((c) => maxSim(trigrams(`${c.title} ${c.hook}`), grams.slice(pastGrams.length)) < DUP_THRESHOLD);
     if (!list.length) { emptySlots.push(n); return; }
     const scored = list.map((c) => ({ c, sc: scoreCandidate(c, ctx, { grams, counts, total }) })).sort((a, b) => b.sc.total - a.sc.total);
-    const nWeek = slotsInWeek[wk] ?? 1, picked = pickedInWeek[wk] ?? 0, ru = ruInWeek[wk] ?? 0;
-    const ruT = Math.round(nWeek * ruShare), lvT = nWeek - ruT, rem = nWeek - picked - 1;
-    const lastReel = s.format === "reel" && !order.slice(idx + 1).some((o) => o.s.format === "reel" && weekOf(o.s.date) === wk);
+        const lastReel = s.format === "reel" && !order.slice(idx + 1).some((o) => o.s.format === "reel" && weekOf(o.s.date) === wk);
     const reelOwnPossible = scored.some(({ c }) => ownFootage(c, ctx));
     const checks: ((c: IdeaCandidate) => boolean)[] = [
       (c) => !(lastReel && !reelOwn[wk] && reelOwnPossible && !ownFootage(c, ctx)),
       (c) => (hookCount[`${wk}|${c.hook_type}`] ?? 0) < 2,
       (c) => c.rubric !== prevRubric,
-      (c) => { const ru2 = ru + (c.language === "ru" ? 1 : 0), lv2 = picked + 1 - ru2; return ru2 <= ruT + 1 && ru2 + rem >= ruT - 1 && lv2 <= lvT + 1 && lv2 + rem >= lvT - 1; },
       (c) => !(isOffer(c, ctx) && (offerCount[wk] ?? 0) >= 1),
     ];
     let pick: (typeof scored)[number] | undefined;
-    // relax from the softest: language mix, rubric repeat, hook cap, own-footage reel; the offer cap goes last
-    for (const drop of [[], [3], [3, 2], [3, 2, 1], [3, 2, 1, 0], [0, 1, 2, 3, 4]]) {
+    // relax from the softest: rubric repeat, hook cap, own-footage reel; the offer cap goes last (the plan has ONE language: no language balance)
+    for (const drop of [[], [2], [2, 1], [2, 1, 0], [0, 1, 2, 3]]) {
       pick = scored.find(({ c }) => checks.every((f, i) => drop.includes(i) || f(c)));
       if (pick) break;
     }
@@ -501,8 +498,6 @@ export function selectIdeas(raw: IdeaCandidate[], ctx: SelectContext): Selection
     hookCount[`${wk}|${c.hook_type}`] = (hookCount[`${wk}|${c.hook_type}`] ?? 0) + 1;
     if (isOffer(c, ctx)) offerCount[wk] = (offerCount[wk] ?? 0) + 1;
     if (s.format === "reel" && ownFootage(c, ctx)) reelOwn[wk] = true;
-    pickedInWeek[wk] = picked + 1;
-    if (c.language === "ru") ruInWeek[wk] = ru + 1;
     prevRubric = c.rubric;
   });
   return { chosen: chosen.sort((a, b) => a.slot - b.slot), rejected, emptySlots };
@@ -514,21 +509,40 @@ export function saIdeaBrief(idea: { title: string; hook: string; audience: strin
   return [idea.title, idea.hook, idea.audience, idea.emotion, idea.cta].join("\n\n");
 }
 
-export function richIdeaBrief(i: { title: string; hook?: string | null; cta?: string | null; format: Fmt; details?: Record<string, unknown> | null }): string {
+const tl = (key: string, params?: Record<string, string | number>) => tr("ru", key, params);
+const briefLang = (l: "ru" | "lv" | "en") => (l === "lv" ? tl("content.brief.langLv") : l === "en" ? tl("content.brief.langEn") : tl("content.brief.langRu"));
+
+/**
+ * `o.language`: the language the post is WRITTEN in. When it differs from the idea's own language (a Russian idea made as Latvian), the
+ * idea only gives the topic: its caption draft, scenario/slides texts and CTA are in another language and must not leak, so they are
+ * left out; the CTA of the target language comes from the caller (`o.cta`, the brand's CTA in that language, may be empty).
+ */
+export function richIdeaBrief(i: { title: string; hook?: string | null; cta?: string | null; format: Fmt; details?: Record<string, unknown> | null }, o: { language?: "ru" | "lv" | "en"; cta?: string | null } = {}): string {
   const d = (i.details ?? {}) as Partial<IdeaCandidate> & { why?: string; language?: string; cta_type?: string; generator?: string; audience?: string; emotion?: string };
+  const own = d.language === "ru" || d.language === "lv" || d.language === "en" ? d.language : (/[\u0400-\u04FF]/u.test(i.title) ? "ru" : "lv");
+  const lang = o.language ?? own;
+  // another language than the idea's: the idea gives the topic only; its texts and CTA in the other language never reach the writer
+  const switched = !!o.language && o.language !== own;
+  const cta = switched ? (o.cta ?? "") : (i.cta ?? "");
+  const langLine = tl("content.brief.postLanguage", { lang: briefLang(lang) });
+  const switchLine = switched ? tl("content.brief.switched", { own: briefLang(own), lang: briefLang(lang) }) : "";
   // Social Assist «Создать карусель» from a plan idea (plan-autopilot ideaBrief): title, hook, audience, emotion and CTA, one per paragraph.
-  if (d.generator === "sa_two_step" && i.format === "carousel") return saIdeaBrief({ title: i.title, hook: i.hook ?? "", audience: d.audience ?? "", emotion: d.emotion ?? "", cta: i.cta ?? "" });
-  if (!d.angle && !d.format_plan && !d.caption_draft) return ideaBrief(i, d.language === "lv" ? "lv" : "ru");
-  const fp = (d.format_plan ?? {}) as FormatPlan;
+  if (d.generator === "sa_two_step" && i.format === "carousel") {
+    const base = saIdeaBrief({ title: i.title, hook: i.hook ?? "", audience: switched ? "" : d.audience ?? "", emotion: switched ? "" : d.emotion ?? "", cta });
+    return switched ? `${base}\n\n${switchLine}\n${langLine}` : base;
+  }
+  if (!d.angle && !d.format_plan && !d.caption_draft) return ideaBrief({ ...i, cta, ...(switched ? { details: null } : {}) }, lang) + (switched ? `\n${switchLine}` : "");
+  const fp = (switched ? {} : d.format_plan ?? {}) as FormatPlan;
   const lines: string[] = [`Тема: ${i.title}.`];
-  if (d.angle) lines.push(`Угол: ${d.angle}`);
-  if (i.hook) lines.push(`Крючок (первая строка / первые 1,5 секунды): ${i.hook}`);
+  if (d.angle && !switched) lines.push(`Угол: ${d.angle}`);
+  if (i.hook) lines.push(switched ? `Смысл крючка (написать заново на нужном языке, не копировать): ${i.hook}` : `Крючок (первая строка / первые 1,5 секунды): ${i.hook}`);
   if (fp.reel?.length) lines.push("Сценарий ролика:", ...fp.reel.slice(0, 12).map((r) => `${r.sec}с — кадр: ${r.shot}; на экране: ${r.onscreen}${r.voice ? `; голос: ${r.voice}` : ""}`));
   if (fp.slides?.length) lines.push("Слайды:", ...fp.slides.slice(0, 10).map((r) => `${r.n}. [${r.role}] ${r.headline}${r.body ? ` — ${r.body}` : ""}`));
   if (fp.story?.length) lines.push("Кадры сторис:", ...fp.story.slice(0, 6).map((r) => `${r.frame}. ${r.text}${r.sticker ? ` (стикер: ${r.sticker})` : ""}`));
-  if (d.caption_draft) lines.push(`Черновик подписи: ${d.caption_draft}`);
-  if (i.cta) lines.push(`Призыв${d.cta_type ? ` (${d.cta_type})` : ""}: ${i.cta}`);
-  lines.push(`Язык поста: ${d.language === "lv" ? "латышский (с диакритикой)" : "русский"}. Не выдумывай цены, сроки и обещания.`);
+  if (d.caption_draft && !switched) lines.push(`Черновик подписи: ${d.caption_draft}`);
+  if (cta) lines.push(`Призыв${d.cta_type && !switched ? ` (${d.cta_type})` : ""}: ${cta}`);
+  if (switchLine) lines.push(switchLine);
+  lines.push(langLine);
   return lines.join("\n").slice(0, 3000);
 }
 

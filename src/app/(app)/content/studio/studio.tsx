@@ -27,17 +27,22 @@ const FORMATS = [
   { id: "reel", label: "Reels", get hint() { return t("content.studio.videoMontazhVoVkladke"); } },
 ] as const;
 
-export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = "polar", aiReady = true, slot = null, carousel = null, initialPreset = null, initialSelected = [], initialBrief = "", v2 = false, proposal = null, languages }: { languages?: Partial<Record<"polar" | "homestory", Lang>>; proposal?: { id: string; postId: string | null; count: number } | null; v2?: boolean; initialSelected?: string[]; initialBrief?: string; initialPreset?: string | null; assets: A[]; ideas: Idea[]; initialIdea: Idea | null; defaultBusiness?: "polar" | "homestory"; aiReady?: boolean; slot?: { at: string | null; format: Idea["format"] | null } | null; carousel?: { presets: Preset[]; geminiReady: boolean; voice?: boolean; readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }> } | null }) {
+export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = "polar", aiReady = true, slot = null, carousel = null, initialPreset = null, initialSelected = [], initialBrief = "", v2 = false, proposal = null, languages, ideaLanguage, ideaBriefs = null }: { ideaLanguage?: Lang; /** the idea's brief written for each language (the person may pick another language than the idea's) */ ideaBriefs?: Record<Lang, string> | null; languages?: Partial<Record<"polar" | "homestory", Lang>>; proposal?: { id: string; postId: string | null; count: number } | null; v2?: boolean; initialSelected?: string[]; initialBrief?: string; initialPreset?: string | null; assets: A[]; ideas: Idea[]; initialIdea: Idea | null; defaultBusiness?: "polar" | "homestory"; aiReady?: boolean; slot?: { at: string | null; format: Idea["format"] | null } | null; carousel?: { presets: Preset[]; geminiReady: boolean; voice?: boolean; readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }> } | null }) {
   const router = useRouter();
   const [business, setBusiness] = useState<"polar" | "homestory">(defaultBusiness);
   const [assets, setAssets] = useState(initial);
   const [selected, setSelected] = useState<string[]>(initialSelected);
   const [format, setFormat] = useState<Idea["format"]>(initialIdea?.format ?? slot?.format ?? (proposal ? "post" : "story"));
-  const [language, setLanguageRaw] = useState<Lang>(languages?.[defaultBusiness] ?? "ru");
-  const langTouched = useRef(false);
-  const setLanguage = (l: Lang) => { langTouched.current = true; setLanguageRaw(l); };
+  const [language, setLanguageRaw] = useState<Lang>(ideaLanguage ?? languages?.[defaultBusiness] ?? "lv");
+  const langTouched = useRef(ideaLanguage !== undefined);
+  // another language for an idea: the brief that has not been edited by hand is rebuilt in it (no text of the other language goes to the writer)
+  const setLanguage = (l: Lang) => {
+    langTouched.current = true;
+    if (ideaBriefs && ideaBriefs[language] === brief) setBrief(ideaBriefs[l]);
+    setLanguageRaw(l);
+  };
   /** The language follows the brand until the person picks one by hand. */
-  function pickBusiness(b: "polar" | "homestory") { setBusiness(b); if (!langTouched.current) setLanguageRaw(languages?.[b] ?? "ru"); }
+  function pickBusiness(b: "polar" | "homestory") { setBusiness(b); if (!langTouched.current) setLanguageRaw(languages?.[b] ?? "lv"); }
   const [brief, setBrief] = useState(initialBrief || (initialIdea ? t("content.studio.hukPrizyv", { title: initialIdea.title, hook: initialIdea.hook, cta: initialIdea.cta }) : ""));
   const [ideaId, setIdeaId] = useState<string | null>(initialIdea?.id ?? null);
   const [busy, setBusy] = useState(false);

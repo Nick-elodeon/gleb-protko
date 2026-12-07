@@ -64,7 +64,7 @@ describe("rewrite of weak plan ideas (SA plan-two-step REWRITE TASK)", () => {
         return { scores: (factsOf(params).items as { n: number; title: string }[]).map((i) => { const v = i.title.startsWith("Сильная") ? 5 : 1; return { n: i.n, hook: v, concrete: v, share: v, step: v, brandFit: v, season: v }; }) };
       }
       if (JSON.stringify(params.tools ?? []).includes("candidates")) {
-        return { candidates: (factsOf(params).slots as { slot: number; format: string }[]).flatMap((sl) => [0, 1, 2].map((j) => { const t = `${TOPICS[topic++ % TOPICS.length]} ${topic}`; return { slot: sl.slot, rubric: "experience", language: "ru", title: t, angle: "угол", hook_type: ["question", "process", "local"][j], hook: `${t}: как есть`, format_plan: {}, caption_draft: `${t}.`, cta: { type: "save", text: "Сохраните" }, why_it_works: "потому что", evidence_refs: [], effort: "low", materials: { pool_ids: [], shots_needed: [] }, self_scores: { hook: 4, specificity: 4, proof: 3, local: 4, novelty: 4 }, compliance_notes: "" }; })) };
+        return { candidates: (factsOf(params).slots as { slot: number; format: string }[]).flatMap((sl) => [0, 1, 2].map((j) => { const t = `${TOPICS[topic++ % TOPICS.length]} ${topic}`; return { slot: sl.slot, rubric: "experience", language: (factsOf(params).languages?.output ?? "lv"), title: t, angle: "угол", hook_type: ["question", "process", "local"][j], hook: `${t}: как есть`, format_plan: {}, caption_draft: `${t}.`, cta: { type: "save", text: "Сохраните" }, why_it_works: "потому что", evidence_refs: [], effort: "low", materials: { pool_ids: [], shots_needed: [] }, self_scores: { hook: 4, specificity: 4, proof: 3, local: 4, novelty: 4 }, compliance_notes: "" }; })) };
       }
       return { ideas: [] };
     });

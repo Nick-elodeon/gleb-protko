@@ -12,7 +12,7 @@ import type { Business } from "@/lib/db/schema";
 import type { Actor } from "@/lib/mutate";
 import { getBrand } from "@/lib/posts";
 import { ethicsFor } from "../health-claims";
-import { ruShareOf } from "../d/plan-mix";
+import type { PlanLanguage } from "../d/plan-language";
 import { addDaysYmd, daysBetween, type IdeaDraft, type PillarKey, type Rubric, type Slot } from "../d/pure";
 import type { PlanWindowFacts } from "../d/plan-data";
 import { ownInstagramStats, trendCardsForScoring, youtubeStrength, type PlanLeader } from "../d/idea-engine";
@@ -30,32 +30,17 @@ import { upcomingOccasionsFor } from "@/lib/content-core/seasonal";
 
 export const MAX_IDEAS_PER_CALL = 16;
 export const MIN_IDEAS_PER_CALL = 3;
-/** Calls of one business at the same time (two languages of one week run side by side). */
+/** Calls of one business at the same time (calls of one language, side by side). */
 const PARALLEL = 2;
 
-export type SaGroup = { language: "lv" | "ru"; from: string; days: number; slots: Slot[] };
+export type SaGroup = { language: PlanLanguage; from: string; days: number; slots: Slot[] };
 
-/** Languages of the slots: the RU share of the brand spread evenly over the window (the main language — LV — is the majority). */
-export function slotLanguages(slots: readonly Slot[], ruShare: number): ("lv" | "ru")[] {
-  const share = Math.max(0, Math.min(1, ruShare));
-  // stories and posts are more numerous than Reels: spread inside each format so every format has both languages
-  const out: ("lv" | "ru")[] = new Array(slots.length).fill("lv");
-  const byFormat = new Map<string, number[]>();
-  slots.forEach((s, i) => byFormat.set(s.format, [...(byFormat.get(s.format) ?? []), i]));
-  let carry = 0;
-  for (const idx of byFormat.values()) {
-    idx.forEach((i, k) => { const before = Math.floor(k * share + carry), after = Math.floor((k + 1) * share + carry); if (after > before) out[i] = "ru"; });
-    carry = (carry + idx.length * share) % 1;
-  }
-  return out;
-}
-
-/** Slots grouped by language, then cut into runs of whole weeks of at most MAX_IDEAS_PER_CALL slots. */
-export function saGroups(slots: readonly Slot[], languages: readonly ("lv" | "ru")[], from: string, days: number): SaGroup[] {
+/** The slots of ONE language (the plan's), cut into calls of at most MAX_IDEAS_PER_CALL slots in date order. */
+export function saGroups(slots: readonly Slot[], language: PlanLanguage, from: string, days: number): SaGroup[] {
   const end = addDaysYmd(from, days);
   const out: SaGroup[] = [];
-  for (const language of ["lv", "ru"] as const) {
-    const mine = slots.filter((_, i) => languages[i] === language).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  {
+    const mine = [...slots].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
     let cur: Slot[] = [];
     const flush = () => {
       if (!cur.length) return;
@@ -109,7 +94,7 @@ export function rubricFor(idea: { category: string; title: string }, format: str
 }
 
 /** One SA idea in its slot → the panel's plan idea (details.ie keeps every text and score). */
-export function draftOfSaIdea(idea: IdeaV2 & { slotIndex?: number }, slot: Slot, language: "lv" | "ru", rubric: Rubric | null, leaders: readonly PlanLeader[]): IdeaDraft {
+export function draftOfSaIdea(idea: IdeaV2 & { slotIndex?: number }, slot: Slot, language: PlanLanguage, rubric: Rubric | null, leaders: readonly PlanLeader[]): IdeaDraft {
   const instagram = idea.ie.channels.find((c) => c.network === "instagram");
   const leader = idea.ie.leaderId ? leaders.find((l) => l.leaderId === idea.ie.leaderId || l.id === idea.ie.leaderId) : undefined;
   const ie = leader ? { ...idea.ie, leaderId: leader.leaderId } : (({ lineage: _l, leaderId: _i, ...rest }) => rest)(idea.ie);
@@ -187,11 +172,9 @@ export type SaWindowResult = { drafts: IdeaDraft[]; filled: number; empty: Slot[
  * All free slots of one business through SA's pipeline. Never throws for a model failure: a call that fails leaves its slots in `empty`
  * (the caller fills them with the rubric rotation) and a note. A spent budget stops the remaining calls.
  */
-export async function planWindowSa(o: { runId: string; business: Business; w: PlanWindowFacts; from: string; days: number; goal: string; networks: IdeaNetwork[]; actor: Actor; leaders: PlanLeader[]; now?: Date }): Promise<SaWindowResult> {
+export async function planWindowSa(o: { runId: string; business: Business; w: PlanWindowFacts; from: string; days: number; goal: string; networks: IdeaNetwork[]; actor: Actor; leaders: PlanLeader[]; language: PlanLanguage; now?: Date }): Promise<SaWindowResult> {
   const brand = await getBrand(o.business);
-  const kit = (brand.kitAssets ?? {}) as Record<string, unknown>;
-  const languages = slotLanguages(o.w.slots, ruShareOf((brand.defaultLanguages ?? []) as string[], kit.ruShare, o.business as "polar" | "homestory"));
-  const groups = saGroups(o.w.slots, languages, o.from, o.days);
+  const groups = saGroups(o.w.slots, o.language, o.from, o.days);
   // the cards are read once (with a one-off refresh when there is none at all), then picked the SA way
   await trendCardsForScoring(o.business, o.now).catch(() => []);
   const trends = await saPlanTrends(o.business, o.now);

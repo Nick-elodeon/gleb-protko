@@ -11,7 +11,7 @@
  * Privacy: no contacts, conversations, reviews, health data or Altegio visits are read here. Every text goes through the same
  * sentence filter as the plan (`textHasSpecialCategory`): a health word never reaches the model.
  */
-import { ruShareOf } from "./plan-mix";
+import { isPlanLanguage, type PlanLanguage } from "./plan-language";
 import { and, desc, eq, gte, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Business } from "@/lib/db/schema";
@@ -208,10 +208,8 @@ export async function ideaFacts(business: Business, w: PlanWindowFacts, o: IdeaF
   ].map((x, i) => ({ ref: `c${i + 1}`, ...x }));
   for (const c of calendar) allowed.push(`${c.name} ${c.hint}`);
 
-  // languages: the brand's main language is the majority (kit `ruShare` wins; a brand without one of the languages = 0 / 1)
-  const langs = (brand.defaultLanguages ?? []) as string[];
-  // the first language of the brand settings is the main one (HomeStory / Polar: LV), plan-mix.ts
-  const ruShare = ruShareOf(langs, kit.ruShare, business as "polar" | "homestory");
+  // ONE output language per plan run (`windowFor` put the run's choice into `brand.language`)
+  const language = (isPlanLanguage(w.brand.language) ? w.brand.language : "lv") as PlanLanguage;
 
   const rubricsPrior: Record<string, number> = { ...w.history };
   for (const [k, n] of Object.entries(o.priorRubrics ?? {})) rubricsPrior[k] = (rubricsPrior[k] ?? 0) + n;
@@ -227,7 +225,7 @@ export async function ideaFacts(business: Business, w: PlanWindowFacts, o: IdeaF
     slots: slots.map((s, i) => ({ slot: i + 1, date: s.date, day: labelYmd(s.date), time: s.time, format: s.format })),
     rubrics: w.rubrics.map((r) => ({ key: r.key, label: r.label, share_percent: r.share, risk: r.risk, formats: r.formats ?? "любой" })),
     rubric_history: rubricsPrior,
-    languages: { allowed: ["ru", "lv"], target_ru_percent: Math.round(ruShare * 100) },
+    languages: { output: language, allowed: [language] },
     performance: perf.block,
     offers: offers.length ? offers : { note: "Цен в фактах нет: не называй цены и сроки." },
     knowledge,
@@ -259,7 +257,7 @@ export async function ideaFacts(business: Business, w: PlanWindowFacts, o: IdeaF
     business: business as Biz, slots, rubrics: w.rubrics, history: rubricsPrior, past: pastAll, refs,
     pool: new Map(Object.entries(pool).map(([ref, p]) => [ref, { kind: p.kind }])), shots: new Set(shots.map((s) => s.id)),
     formatPrior: perf.prior, topRefs: perf.top, calendar: calendar.map((c) => ({ ref: c.ref, from: c.from, to: c.to })),
-    allowedText: allowed.join(" ; "), forbiddenClaims: brand.forbiddenClaims, ruShare,
+    allowedText: allowed.join(" ; "), forbiddenClaims: brand.forbiddenClaims, language,
   };
   return { facts, untrusted, select, pool, slots };
 }

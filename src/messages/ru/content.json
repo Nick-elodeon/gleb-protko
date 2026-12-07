@@ -687,5 +687,20 @@
   "content.reelState.text": "Нужен монтаж: это исходное видео без нарезки речи, титров, плашек и музыки. Откройте монтаж (кнопка ниже), экспортируйте — и пост станет готовым.",
   "content.planBoard.postNeedsFix": "Есть стоп-проверки",
   "content.carouselForm.imagesNote": "Картинки не будут нарисованы: {note} Слайды получатся с вашими фото из материалов (по теме) или оформлены типографикой.",
-  "content.digest.needsMontage": "нужен монтаж"
+  "content.digest.needsMontage": "нужен монтаж",
+  "content.planBoard.yazykPlana": "Язык плана",
+  "content.planBoard.yazykPlanaPodskazka": "Все идеи, подписи и тексты для Threads этого плана — на одном языке. Языки не смешиваются.",
+  "content.planBoard.yazykPosta": "Язык поста",
+  "content.planBoard.yazykPostaIdei": "Идея написана на {lang}. Другой язык — текст поста будет целиком на нём.",
+  "content.brief.langRu": "русский",
+  "content.brief.langLv": "латышский (с диакритикой)",
+  "content.brief.langEn": "английский",
+  "content.brief.postLanguage": "Язык поста: {lang}. Не выдумывай цены, сроки и обещания.",
+  "content.brief.switched": "Тема и крючок выше записаны на другом языке ({own}): передай смысл, а ВЕСЬ текст (подпись, слайды, кадры, призыв, Threads) пиши только на языке «{lang}», без слов другого языка.",
+  "content.plan.emptySlotsOtherLanguage": "{n} слот(а) без годной идеи оставлены пустыми: заготовки ротации только на русском, а язык плана — {lang}.",
+  "content.plan.rotationEmpty": "Слоты остались без идей: ИИ не ответил, а заготовки ротации бывают только на русском, язык плана — {lang}. Повторите сборку, когда ИИ будет доступен, или добавьте идеи вручную.",
+  "content.threadsFromIdea.topicOnly": "Одна запись о теме (текст идеи на другом языке не используй), язык поста: {lang}. Тема:",
+  "content.threadsFromIdea.noSlot": "В этой неделе Threads нет свободного места для нового поста.",
+  "content.threadsFromIdea.noPost": "ИИ не дал годного поста Threads. Попробуйте ещё раз.",
+  "content.threadsFromIdea.leak": "В тексте остались слова другого языка. Попробуйте ещё раз."
 }

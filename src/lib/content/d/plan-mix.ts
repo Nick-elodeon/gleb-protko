@@ -86,17 +86,3 @@ export function formatCounts(list: { format: string }[]): Record<string, number>
   for (const x of list) c[x.format] = (c[x.format] ?? 0) + 1;
   return c;
 }
-
-/**
- * Russian share of a plan week: an explicit `ruShare` of the brand kit wins; a brand with one language only = 0 / 1; otherwise HomeStory
- * 0.35 (LV main), Polar and the rest 0.5 (experts 06.12).
- */
-export function ruShareOf(languages: readonly string[], kitShare?: unknown, business?: Biz): number {
-  if (typeof kitShare === "number" && kitShare >= 0 && kitShare <= 1) return kitShare;
-  const langs = languages.filter((l) => l === "ru" || l === "lv");
-  if (langs.length && !langs.includes("ru")) return 0;
-  if (langs.length && !langs.includes("lv")) return 1;
-  // experts 06.12 М-4: HomeStory LV-first audience 0.35, Polar 0.5, default 0.5
-  if (business === "homestory") return 0.35;
-  return 0.5;
-}

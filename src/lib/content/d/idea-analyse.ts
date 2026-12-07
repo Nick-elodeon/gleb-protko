@@ -66,9 +66,9 @@ const det = (i: Idea) => (i.details ?? {}) as Record<string, unknown>;
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** The analyst's input for a stored idea (its own caption draft / scenario if the plan wrote one). */
-export function storedItem(n: number, i: Idea, fallbackLanguage: "ru" | "lv"): AnalyseItem {
+export function storedItem(n: number, i: Idea, fallbackLanguage: "ru" | "lv" | "en"): AnalyseItem {
   const d = det(i);
-  const lang = d.language === "lv" || d.language === "ru" ? d.language : fallbackLanguage;
+  const lang = d.language === "lv" || d.language === "ru" || d.language === "en" ? d.language : fallbackLanguage;
   return {
     n, title: i.title.slice(0, 200), hook: (i.hook || i.title).slice(0, 300), format: (["story", "post", "carousel", "reel"].includes(i.format) ? i.format : "post") as AnalyseItem["format"],
     rubric: (str(d.rubric) || i.pillar).slice(0, 60), language: lang, caption: str(d.caption_draft).slice(0, 900), cta: (i.cta || "").slice(0, 200), date: ideaDate(i) ?? ymd(new Date()),
@@ -98,7 +98,7 @@ export async function analyseStoredIdeas(ids: string[], actor: Actor, batch: str
     try {
       const brand = await getBrand(business).catch(() => null);
       const first = brand?.defaultLanguages?.[0];
-      const lang: "ru" | "lv" = first === "ru" ? "ru" : "lv";
+      const lang: "ru" | "lv" | "en" = first === "ru" || first === "en" ? first : "lv";
       const cards = await trendCardsForScoring(business);
       const own = await ownInstagramStats(business).catch(() => null);
       const items = list.map((r, k) => storedItem(k + 1, r, lang));

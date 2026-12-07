@@ -18,6 +18,7 @@ import { userByJob } from "@/lib/lab/core";
 import { finishPlanBusiness, planWindow, type PlanWindowFacts } from "./plan-data";
 import { resolveSlots, validatePlan, labelYmd, FORMAT_LABEL, HOOK_TYPES, CTA_TYPES, EFFORTS, type Biz } from "./pure";
 import { ideaFacts, type IdeaFactsBundle } from "./idea-facts";
+import { isPlanLanguage } from "./plan-language";
 
 const BizEnum = z.enum(["polar", "homestory"]);
 const Ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -39,11 +40,14 @@ export type PlanOutput = z.infer<typeof PlanOutput>;
 /** Facts of a window are frozen on the run (`params.windows`) so slot numbers stay valid until the plan is decided. */
 export async function windowFor(runId: string, business: Business, from: string, days: number): Promise<PlanWindowFacts> {
   const [run] = await db().select({ params: schema.planRuns.params }).from(schema.planRuns).where(eq(schema.planRuns.id, runId));
-  const saved = (run?.params as { windows?: Record<string, PlanWindowFacts> } | undefined)?.windows?.[business];
-  if (saved && saved.from === from && saved.days === days) return saved;
+  const pr = run?.params as { windows?: Record<string, PlanWindowFacts>; language?: string } | undefined;
+  // ONE output language per run (SA `input.language`): the CTA, the rotation and the generator read it from `brand.language`
+  const withLang = (x: PlanWindowFacts): PlanWindowFacts => (isPlanLanguage(pr?.language) ? { ...x, brand: { ...x.brand, language: pr!.language! } } : x);
+  const saved = pr?.windows?.[business];
+  if (saved && saved.from === from && saved.days === days) return withLang(saved);
   const w = await planWindow(business, from, days);
   if (run) await db().update(schema.planRuns).set({ params: { ...run.params, windows: { ...((run.params as { windows?: object }).windows ?? {}), [business]: w } } }).where(eq(schema.planRuns.id, runId));
-  return w;
+  return withLang(w);
 }
 
 const smmOrOwner = async (business: Business) => {
@@ -156,7 +160,7 @@ export const IDEA_GENERATOR_PROMPT = `Ты — старший контент-с�
 - Крючок в первые 1,5 секунды/первой строке: контраст, ошибка, «показываем, а не рассказываем», вопрос, который клиент задаёт вслух, неожиданный факт из facts. Запрещено: «Мы рады представить», «Знаете ли вы», «В этом посте».
 - Доказательство: процесс, руки специалиста, до/после в одном ракурсе, деталь крупным планом, ответ мастера или сотрудника. Опирайся на pool; если материала нет — укажи нужный shot id из shots.
 - Повторяй механику того, что в performance дало сохранения и репосты; не повторяй тему и крючок из past (даже перефразом).
-- Местность: Рига, районы, латвийский сезон (темнеет в 16:00, отопительный сезон, снег, Jāņi), двуязычная аудитория. Язык поста выбирай под идею (ru или lv), пиши на нём естественно, не переводом; латышский — с диакритикой.
+- Местность: Рига, районы, латвийский сезон (темнеет в 16:00, отопительный сезон, снег, Jāņi), Язык ВСЕХ текстов плана один: facts.languages.output (поле language каждой идеи = он же); пиши на нём естественно, не переводом; латышский — с диакритикой. Тексты на другом языке (в том числе название, крючок и призыв) недопустимы.
 - Один пост — одно действие (CTA): сохранить, написать в директ слово-ключ, записаться, спросить замер. CTA вытекает из идеи, а не одна фраза на всё.
 
 ЗАПРЕТЫ: никаких цен, сроков, скидок, чисел, отзывов и имён, которых нет в facts. Не называй людей и клиентов. @polar — соблюдай блок ниже.
@@ -167,7 +171,7 @@ ${POLAR_ETHICS}
 
 export const GENERATOR_FORMAT_RULES = [
   "ФОРМА ОТВЕТА: candidates — ровно 3 кандидата на каждый номер slot из facts.slots (expected_candidates). Бренд — facts.brand (rules_for_brand — для этого бренда).",
-  "rubric — key из facts.rubrics (с учётом formats рубрики и долей share_percent/rubric_history; risk=high — не больше одного в неделю). language — ru или lv; держи долю ru около languages.target_ru_percent.",
+  "rubric — key из facts.rubrics (с учётом formats рубрики и долей share_percent/rubric_history; risk=high — не больше одного в неделю). language — всегда facts.languages.output (один язык на весь план).",
   "evidence_refs — только ref из facts (p…, o…, k…, m…, s…, c…, id шотов вроде P-03/H-06); materials.pool_ids — только ref материалов из facts.pool (m…); materials.shots_needed — id из facts.shots.",
   "format_plan: для reel — reel [{sec, shot, onscreen, voice}] 4–8 строк до 30 с; для carousel — slides [{n, role, headline, body}] 5–8 слайдов; для story — story [{frame, text, sticker}] 3–5 кадров; для post — slides из 1 элемента или пусто.",
   "title ≤120, angle ≤200, hook ≤150, caption_draft ≤900 (на языке поста), cta.text ≤80, why_it_works ≤240, compliance_notes ≤160 знаков.",
@@ -179,7 +183,7 @@ const Score = z.number().int().min(1).max(5);
 export const Candidate = z.object({
   slot: z.number().int().min(1).meta({ description: "Номер слота из facts.slots" }),
   rubric: z.string().min(2).max(40).meta({ description: "key рубрики" }),
-  language: z.enum(["ru", "lv"]),
+  language: z.enum(["ru", "lv", "en"]),
   title: z.string().min(3).max(180).meta({ description: "≤120 знаков" }),
   angle: z.string().max(300).meta({ description: "≤200 знаков: чем этот угол отличается" }),
   hook_type: HookEnum,

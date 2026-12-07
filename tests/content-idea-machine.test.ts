@@ -47,7 +47,7 @@ const cand = (over: Partial<Cand> & { slot: number; title: string }): Cand => ({
   ...over,
 });
 function ctxOf(slots: import("@/lib/content/d/pure").Slot[], over: Partial<import("@/lib/content/d/pure").SelectContext> = {}): import("@/lib/content/d/pure").SelectContext {
-  return { business: "polar", slots, rubrics: pure.DEFAULT_RUBRICS.polar, history: {}, past: [], refs: new Set(["p1", "c1", "m1", "m2"]), pool: new Map([["m1", { kind: "video" }], ["m2", { kind: "photo" }]]), ruShare: 0.6, allowedText: "", ...over };
+  return { business: "polar", slots, rubrics: pure.DEFAULT_RUBRICS.polar, history: {}, past: [], refs: new Set(["p1", "c1", "m1", "m2"]), pool: new Map([["m1", { kind: "video" }], ["m2", { kind: "photo" }]]), allowedText: "", ...over };
 }
 /** The facts JSON the model saw (runAgent puts it in the user message). */
 const factsOf = (params: Record<string, any>) => {
@@ -65,7 +65,7 @@ function generatorReply(params: Record<string, any>) {
   return {
     candidates: f.slots.flatMap((s) => [0, 1, 2].map((j) => {
       const t = TOPICS[k % TOPICS.length] + (k >= TOPICS.length ? ` ${k}` : "");
-      const c = cand({ slot: s.slot, title: t, hook: `${t}: показываем, как есть`, rubric: RUB_FOR[s.format][j], hook_type: HOOKS[(k + j) % HOOKS.length], language: k % 3 === 2 ? "lv" : "ru",
+      const c = cand({ slot: s.slot, title: t, hook: `${t}: показываем, как есть`, rubric: RUB_FOR[s.format][j], hook_type: HOOKS[(k + j) % HOOKS.length], language: ((f as { languages?: { output?: string } }).languages?.output ?? "lv") as "lv",
         format_plan: s.format === "reel" ? { reel: [{ sec: 0, shot: "пар", onscreen: t, voice: "" }] } : s.format === "carousel" ? { slides: [{ n: 1, role: "hook", headline: t, body: "" }] } : {},
         caption_draft: `${t}. Подпись.`, self_scores: { hook: 5 - j, specificity: 4, proof: 3, local: 4, novelty: 4 } });
       k++;
@@ -135,8 +135,6 @@ describe("selection (pure)", () => {
     expect(Math.max(...Object.values(hooks))).toBeLessThanOrEqual(2);
     expect(ch.filter((c) => c.rubric === "offer").length).toBeLessThanOrEqual(1);
     for (let i = 1; i < ch.length; i++) expect(ch[i].rubric).not.toBe(ch[i - 1].rubric);
-    const ru = ch.filter((c) => c.language === "ru").length;
-    expect(Math.abs(ru - Math.round(5 * 0.6))).toBeLessThanOrEqual(1);
     expect(sel.chosen.every((c) => c.alternatives.length === 2)).toBe(true);
   });
 
@@ -219,8 +217,12 @@ describe("ideaFacts privacy", () => {
     expect(text).not.toContain("Люди в сауне");
     expect(Object.keys(b.pool)).toHaveLength(1);
     expect(text).toContain("Сеанс в купели");
-    expect(pure.checkCandidate(cand({ slot: 1, title: "Сеанс в купели за 35 € — 60 минут тишины" }), b.select)).toEqual([]);
-    expect((b.facts.languages as { target_ru_percent: number }).target_ru_percent).toBe(50); // Polar 0.5 (experts 06.12; HomeStory 0.35)
+    expect(pure.checkCandidate(cand({ slot: 1, title: "Сеанс в купели за 35 € — 60 минут тишины", language: b.select.language }), b.select)).toEqual([]);
+    // a candidate in another language than the plan's is rejected (ONE language per plan)
+    expect(pure.checkCandidate(cand({ slot: 1, title: "Сеанс в купели за 35 € — 60 минут тишины", language: b.select.language === "lv" ? "ru" : "lv" }), b.select).join(" ")).toMatch(/язык плана/);
+    // ONE output language per run (no ru/lv mix): the window's language, lv for a brand without a saved one
+    expect((b.facts.languages as { output: string; allowed: string[] }).allowed).toHaveLength(1);
+    expect((b.facts.languages as { output: string }).output).toBe(b.select.language);
     expect(JSON.stringify(b.facts.calendar)).toMatch(/мороз|Тёмные утра/);
   });
 });
@@ -251,7 +253,7 @@ describe("plan: content_idea_generator", () => {
     const d = ideas[0].details as Record<string, any>;
     expect(d.generator).toBe("content_idea_generator");
     expect(d.alternatives.length).toBe(2);
-    expect(["ru", "lv"]).toContain(d.language);
+    expect(["ru", "lv", "en"]).toContain(d.language);
     expect(typeof d.score).toBe("number");
   });
 

@@ -123,10 +123,12 @@ export { isMachineReel, reelNeedsMontage, needsMontageText };
 export const NO_REEL_VIDEO = "Тексты готовы, но для Reels нет видео: в материалах бизнеса не нашлось подходящего ролика. Загрузите видео в «Материалы» или в монтаж и нажмите «Повторить».";
 
 /** The Instagram caption the SA plan copywriter wrote for a photo idea (`details.ie.channels`), or null. */
-export async function planCaptionOf(ideaId: string): Promise<string | null> {
+/** `language`: the post's language; a caption written in ANOTHER language (a Russian idea made as Latvian, or the other way round) is never taken. */
+export async function planCaptionOf(ideaId: string, language?: string): Promise<string | null> {
   const [idea] = await db().select({ details: schema.contentIdeas.details }).from(schema.contentIdeas).where(eq(schema.contentIdeas.id, ideaId));
-  const d = (idea?.details ?? {}) as { generator?: string; ie?: { channels?: { network: string; format?: string; text?: string }[] } };
+  const d = (idea?.details ?? {}) as { generator?: string; language?: string; ie?: { channels?: { network: string; format?: string; text?: string }[] } };
   if (d.generator !== "sa_two_step") return null;
+  if (language && d.language && d.language !== language) return null;
   const ig = d.ie?.channels?.find((c) => c.network === "instagram" && c.format === "photo");
   return ig?.text?.trim() ? ig.text.trim() : null;
 }
@@ -171,7 +173,7 @@ export async function runGenerate(postId: string, instruction?: string | null) {
       ? { ...(post.videoOptions ?? { removeSilence: true, maxDurationSec: 90, captions: false, endCard: false }), coverTitle: g.coverTitle }
       : post.videoOptions;
     // Social Assist: a photo post of a plan idea keeps the caption the plan's copywriter wrote (SA never rewrites it); a text redo writes anew.
-    const planCaption = !instruction && post.format === "post" && post.ideaId ? await planCaptionOf(post.ideaId).catch(() => null) : null;
+    const planCaption = !instruction && post.format === "post" && post.ideaId ? await planCaptionOf(post.ideaId, post.language).catch(() => null) : null;
     // …unless it carries a foreign-language word (owner rule: no Russian in a Latvian caption): then the guarded text of the post writer stands
     const saCaption = planCaption && !languageLeak(post.language, [planCaption]) ? planCaption : null;
     await update(postId, { frames, caption: saCaption ?? g.caption, hashtags: g.hashtags, pillar: g.pillar, videoOptions });

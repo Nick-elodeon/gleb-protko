@@ -58,7 +58,7 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
    * and the person is told why (no silent fallback): no WebGPU, no fp16 for the accurate model, a model that would not load.
    */
   async function recogniseHere(): Promise<Record<string, { text: string; start: number; end: number }[]> | undefined> {
-    const serverNote = (why: string, left: number) => setNote(`${why} ${t("montage.fromMat.serverRest").replace("{n}", String(left))}`);
+    const serverNote = (why: string, left: number) => setNote(`${why} ${t("montage.fromMat.serverRest", { n: left })}`);
     if (typeof navigator === "undefined" || !("gpu" in navigator)) { serverNote(t("montage.fromMat.noWebGpu"), picked.length); return undefined; }
     // Latvian: small hears nonsense («Suizdarīšu, a cēlāk»), so the accurate large-v3-turbo runs here (≈1,6 GB once, then cached)
     const model = speech === "lv" ? "large-v3-turbo" as const : "small" as const;
@@ -180,7 +180,7 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
         </button>
         <span className="text-xs text-muted">{speech === "lv" ? t("montage.fromMat.hintLv") : t("montage.fromMat.hintOther")}</span>
       </div>
-      {local && <p className="mt-3 text-sm" role="status">{t("montage.fromMat.localClip").replace("{i}", String(local.clip)).replace("{n}", String(local.of))}{local.p ? ` · ${local.p.phase === "download" ? t("montage.fromMat.phaseDownload").replace("{p}", String(Math.round(local.p.progress * 100))) : local.p.phase === "model-load" ? t("montage.fromMat.phaseLoad") : local.p.phase === "decode" ? t("montage.fromMat.phaseDecode") : t("montage.fromMat.phaseHear")}` : ""}. {t("montage.fromMat.keepTab")}</p>}
+      {local && <p className="mt-3 text-sm" role="status">{t("montage.fromMat.localClip", { i: local.clip, n: local.of })}{local.p ? ` · ${local.p.phase === "download" ? t("montage.fromMat.phaseDownload", { p: Math.round(local.p.progress * 100) }) : local.p.phase === "model-load" ? t("montage.fromMat.phaseLoad") : local.p.phase === "decode" ? t("montage.fromMat.phaseDecode") : t("montage.fromMat.phaseHear")}` : ""}. {t("montage.fromMat.keepTab")}</p>}
       {note && <p className="mt-3 text-sm text-muted" role="status" data-testid="asr-note">{note}</p>}
       {job?.status === "running" && <p className="mt-3 text-sm" role="status">{STAGE[job.stage] ?? job.stage}{job.note ? ` · ${job.note}` : ""} · {job.elapsedSec} с</p>}
       {job?.status === "done" && (

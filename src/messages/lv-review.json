@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 4431,
-    "lvDraft": 4431,
+    "ru": 4439,
+    "lvDraft": 4439,
     "lvMissing": 0
   },
   "draft": {
@@ -1987,6 +1987,9 @@
     "content.planList.viewLabel": "draft",
     "content.planList.viewList": "draft",
     "content.planList.viewWeek": "draft",
+    "content.planStudio.addAudience": "draft",
+    "content.planStudio.audience": "draft",
+    "content.planStudio.audiencePlaceholder": "draft",
     "content.planStudio.back": "draft",
     "content.planStudio.canClose": "draft",
     "content.planStudio.checkFail": "draft",
@@ -2008,6 +2011,11 @@
     "content.planStudio.goalShortBtn": "draft",
     "content.planStudio.hintAi": "draft",
     "content.planStudio.hintNoAi": "draft",
+    "content.planStudio.ideas": "draft",
+    "content.planStudio.ideasAll": "draft",
+    "content.planStudio.ideasHint": "draft",
+    "content.planStudio.ideasLess": "draft",
+    "content.planStudio.ideasMore": "draft",
     "content.planStudio.ideasTitle": "draft",
     "content.planStudio.instagramFixed": "draft",
     "content.planStudio.kbd": "draft",
@@ -4612,6 +4620,7 @@
     "content.planList.usedAll: 8 → 12",
     "content.planStudio.goalShort: 29 → 39",
     "content.planStudio.goalShortBtn: 28 → 38",
+    "content.planStudio.ideas: 4 → 12",
     "content.planStudio.retryHint: 76 → 102",
     "content.planStudio.stage2: 10 → 14",
     "content.queue.zaDneyZapiseyNet: 21 → 29",

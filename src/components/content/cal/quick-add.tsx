@@ -77,7 +77,7 @@ export function QuickAdd({ t, locale, zone, day, minutes, brands, defaultBrand, 
       const time = clock(onHour ? minutes : 12 * 60);
       // a Threads text is made from a plain idea (the same «Threads из идеи» of the plan window): the idea first, then its text on the same day
       const planFormat = format === 'threads' ? 'post' : format;
-      const created = await api<{ idea: { id: string; business: string | null } }>('/api/content/plan', { method: 'POST', body: { action: 'create', title: idea.slice(0, 200), business: brand, format: planFormat, date: day, time } });
+      const created = await api<{ idea: { id: string; business: string | null } }>('/api/content/plan', { method: 'POST', body: { action: 'create', title: idea.slice(0, 200), business: brand, format: planFormat, date: day, time, ...(onHour ? { timeSet: true } : {}) } });
       const saved = { id: created.idea.id, brand: created.idea.business ?? brand, plannedAt };
       let threadsId: string | null = null, threadsWeek = '';
       if (format === 'threads') { const made = await api<{ id: string; weekStart: string }>('/api/content/plan', { method: 'POST', body: { action: 'threads', id: saved.id } }); threadsId = made.id; threadsWeek = made.weekStart; }

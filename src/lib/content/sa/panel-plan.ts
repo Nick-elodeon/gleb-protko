@@ -172,7 +172,7 @@ export type SaWindowResult = { drafts: IdeaDraft[]; filled: number; empty: Slot[
  * All free slots of one business through SA's pipeline. Never throws for a model failure: a call that fails leaves its slots in `empty`
  * (the caller fills them with the rubric rotation) and a note. A spent budget stops the remaining calls.
  */
-export async function planWindowSa(o: { runId: string; business: Business; w: PlanWindowFacts; from: string; days: number; goal: string; networks: IdeaNetwork[]; actor: Actor; leaders: PlanLeader[]; language: PlanLanguage; now?: Date }): Promise<SaWindowResult> {
+export async function planWindowSa(o: { runId: string; business: Business; w: PlanWindowFacts; from: string; days: number; goal: string; audienceNotes?: string; networks: IdeaNetwork[]; actor: Actor; leaders: PlanLeader[]; language: PlanLanguage; now?: Date }): Promise<SaWindowResult> {
   const brand = await getBrand(o.business);
   const groups = saGroups(o.w.slots, o.language, o.from, o.days);
   // the cards are read once (with a one-off refresh when there is none at all), then picked the SA way
@@ -201,7 +201,7 @@ export async function planWindowSa(o: { runId: string; business: Business; w: Pl
     try {
       const { plan } = await runTwoStepPlan({
         call: { business: o.business, entity: { type: "plan_run", id: o.runId }, createdBy: o.actor.kind === "user" ? o.actor.id ?? null : null },
-        input: { brand: o.business, ideaCount: count, weeks, goal: goal.slice(0, 1200), audienceNotes: "", language: g.language, networks: o.networks },
+        input: { brand: o.business, ideaCount: count, weeks, goal: goal.slice(0, 1200), audienceNotes: (o.audienceNotes ?? "").slice(0, 2400), language: g.language, networks: o.networks },
         snapshots: [brandSnapshot(o.business, brand as never, g.language)], brands: [o.business],
         research: researchText(o.w, o.business, g.from, g.days), trends, leaders: myLeaders, own: ownMap, family: o.runId, now: o.now,
         slots: { slots: specSlots },

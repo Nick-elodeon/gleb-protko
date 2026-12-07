@@ -38,9 +38,13 @@ export type StartPlanInput = {
   ie?: boolean; networks?: IdeaNetwork[];
   /** ONE output language of the whole plan run (SA `input.language`). Without it: the brand's default (lv for both brands). */
   language?: PlanLanguage;
+  /** SA `audienceNotes`: who the plan is for and what matters when choosing (to the strategist as written). */
+  audienceNotes?: string;
+  /** SA «Идей» (3..16): at most this many ideas per business — the first free slots of the window; without it every free slot is filled. */
+  ideaCount?: number;
 };
 /** `ie` present = a unified-plan run (idea engine policy 2); runs created before it have none and behave exactly as before. */
-export type PlanParams = { from: string; days: number; weeks: number; trial: boolean; goal: string; remainingWeeks: number; /** output language of the whole run; runs created before it have none = the brand default */ language?: PlanLanguage; windows?: Record<string, unknown>; engine?: PlanEngine; ie?: { networks: IdeaNetwork[] } };
+export type PlanParams = { from: string; days: number; weeks: number; trial: boolean; goal: string; remainingWeeks: number; audienceNotes?: string; ideaCount?: number; /** output language of the whole run; runs created before it have none = the brand default */ language?: PlanLanguage; windows?: Record<string, unknown>; engine?: PlanEngine; ie?: { networks: IdeaNetwork[] } };
 
 /** Stored plan notes are Russian (the owner's language), whoever starts the run. */
 const tl = (key: string, params?: Record<string, string | number>) => tr("ru", key, params);
@@ -73,7 +77,9 @@ export async function startPlanRun(s: Session | null, input: StartPlanInput): Pr
   const ie = engine === "generator" && input.ie === true ? { networks: input.networks ? normalizeNetworks(input.networks) : DEFAULT_IE_NETWORKS } : undefined;
   // ONE language per run: the chosen one, else the brand default (a person never has to choose; the autopilot never does)
   const language = resolvePlanLanguage(input.language, (await Promise.all(businesses.map((b) => getBrand(b).catch(() => null)))).flatMap((br) => (br?.defaultLanguages ?? []).slice(0, 1)));
-  const params: PlanParams = { ...win, weeks: win.weeks, language, trial, goal: (input.goal ?? "").slice(0, 400), remainingWeeks, engine, ...(ie ? { ie } : {}) };
+  const params: PlanParams = { ...win, weeks: win.weeks, language, trial, goal: (input.goal ?? "").slice(0, 400), remainingWeeks, engine, ...(ie ? { ie } : {}),
+    ...(input.audienceNotes?.trim() ? { audienceNotes: input.audienceNotes.trim().slice(0, 2400) } : {}),
+    ...(input.ideaCount ? { ideaCount: Math.min(16, Math.max(3, Math.trunc(input.ideaCount))) } : {}) };
   const run = await withTx(async (tx) => {
     const [row] = await tx.insert(schema.planRuns).values({ businesses, params: params as never, status: "queued", createdBy: s?.userId ?? null }).returning();
     await mutate(tx, { entityType: "plan_run", entityId: row.id, action: "create", actor: userActor(s?.userId), changes: { businesses: [null, businesses.join(",")], from: [null, win.from] } });
@@ -107,7 +113,9 @@ export async function executePlanRun(id: string, actor: Actor): Promise<PlanRun>
   const p = run.params as PlanParams;
   try {
     for (const business of run.businesses as Business[]) {
-      const w = await windowFor(id, business, p.from, p.days);
+      const w0 = await windowFor(id, business, p.from, p.days);
+      // «Идей»: the first free slots only (by day and time), the rest of the window stays free
+      const w = p.ideaCount && w0.slots.length > p.ideaCount ? { ...w0, slots: [...w0.slots].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).slice(0, p.ideaCount) } : w0;
       const language = resolvePlanLanguage(p.language, w.brand.language ? [w.brand.language] : []);
       if (!w.slots.length) { await finishPlanBusiness(id, business, [], "rotation", { rubrics: w.rubrics, note: w.skippedByRules?.length ? "Свободные слоты попали под ваши правила (например, «не в субботу»)." : "Все слоты окна уже заняты." }); continue; }
       if ((p.engine ?? "generator") === "generator" && p.ie && process.env.PLAN_SA_TWO_STEP !== "0") {
@@ -115,7 +123,7 @@ export async function executePlanRun(id: string, actor: Actor): Promise<PlanRun>
         // SA reads floor(ideaCount / 4) leaders per plan (each one asks for 3 ideas); they go to the first call of the business
         const leaders = await readPlanLeaders(business, Math.max(1, Math.floor(w.slots.length / 4))).catch(() => [] as PlanLeader[]);
         const { planWindowSa } = await import("../sa/panel-plan");
-        const r = await planWindowSa({ runId: id, business, w, from: p.from, days: p.days, goal: p.goal, networks: p.ie.networks, actor, leaders, language });
+        const r = await planWindowSa({ runId: id, business, w, from: p.from, days: p.days, goal: p.goal, audienceNotes: p.audienceNotes, networks: p.ie.networks, actor, leaders, language });
         if (r.filled) {
           const cta = ctaOf(w.brand);
           const rest = r.empty.length ? rotateIn(language, { business: business as Biz, rubrics: w.rubrics, slots: r.empty, history: w.history, usedTitles: new Set([...w.usedTitles, ...r.drafts.map((d) => d.title)]), cta }) : [];

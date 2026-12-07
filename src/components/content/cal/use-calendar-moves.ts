@@ -23,7 +23,7 @@ async function post(url: string, method: 'POST' | 'PATCH', body: unknown): Promi
 
 /**
  * The write of one move, by kind of entry. An idea goes through the plan (day and time of the display zone); a post that is only planned gets a new time;
- * a post that stands in the schedule is taken off it and put back at the new moment (the person confirmed it before this runs).
+ * a post that stands in the schedule moves in one server step to the new moment (the person confirmed it before this runs).
  */
 async function send(entry: CalendarEntry, next: Date, dayKey: string, zone: string, timeSet?: boolean): Promise<Sent> {
   if (entry.move === 'idea' && entry.ideaId) {
@@ -33,10 +33,9 @@ async function send(entry: CalendarEntry, next: Date, dayKey: string, zone: stri
   if (entry.move === 'publication' && entry.contentId) {
     const url = `/api/posts/${encodeURIComponent(entry.contentId)}`;
     if (entry.live) {
-      const off = await post(url, 'POST', { action: 'unschedule' });
-      if (!off.ok) return { ok: false, status: off.status };
-      const on = await post(url, 'POST', { action: 'approve', when: next.toISOString() });
-      return on.ok ? { ok: true } : { ok: false, status: on.status === 409 ? 500 : on.status };
+      // one server step: same post, channels and format, only the time; a refusal leaves the post as it was
+      const answer = await post(url, 'POST', { action: 'reschedule', when: next.toISOString() });
+      return answer.ok ? { ok: true } : { ok: false, status: answer.status };
     }
     const answer = await post(url, 'PATCH', { scheduledAt: next.toISOString() });
     return answer.ok ? { ok: true } : { ok: false, status: answer.status };
@@ -111,7 +110,8 @@ export function useCalendarMoves(calendar: Calendar) {
       const sent = await send(entry, next, dayKey, zone, options.timeSet);
       if (!sent.ok) {
         put(key, before);
-        if (sent.status === 409) { setNotice({ tone: 'error', key: 'cal.move.stale' }); void calendar.reload(); } else setNotice({ tone: 'error', key: 'cal.move.fail' });
+        if (sent.status === 409) setNotice({ tone: 'error', key: 'cal.move.stale' }); else setNotice({ tone: 'error', key: 'cal.move.fail' });
+        void calendar.reload();
         return;
       }
       put(key, { at: next.toISOString(), rev: next.toISOString(), ...flag });

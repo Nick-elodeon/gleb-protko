@@ -166,7 +166,7 @@ export function PlanList({ ideas, setIdeas, params, onParams, canWrite, today, p
                           <input type="date" className="input w-auto" name="idea-date" min={today} value={it.date ?? ""} aria-label={`${t("content.planList.moveTo")}: ${it.title}`}
                             onChange={(e) => { const v = e.target.value; if (v && v !== it.date) void move(it, v); }} /></label>
                       )}
-                      <button type="button" className="btn-ghost px-3" aria-pressed={!!it.used} title={t("content.planList.usedHint")} onClick={() => void mark(it, !it.used)}>
+                      <button type="button" className="btn-ghost px-3" aria-pressed={!!it.used} disabled={it.status === "in_work" || it.status === "done"} title={t("content.planList.usedHint")} onClick={() => void mark(it, !it.used)}>
                         {it.used ? t("content.planList.isUsed") : t("content.planList.markUsed")}
                       </button>
                     </div>

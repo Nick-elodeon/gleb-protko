@@ -415,6 +415,7 @@ beforeAll(async () => {
   f.pLead = await ins("leadAttribution", { business: "polar", contactId: f.pc.id, leadKind: "form", sourceRef: "s1", leadAt: new Date() });
   f.pSocial = await ins("socialConnections", { business: "polar", channel: "instagram", externalId: "ig-1" });
   f.pLaunch = await ins("adsLaunches", { business: "polar", accountId: "act_1", spec: { campaignName: "x" }, specHash: "h" });
+  f.hIdea = await ins("contentIdeas", { business: "homestory", title: "Идея HS", format: "carousel", pillar: "education", hook: "h", cta: "c", status: "planned", source: "manual" });
   f.pDelivery = await ins("publicationDeliveries", { business: "polar", postId: f.pPost.id, channel: "instagram", requestKey: "rk1" });
 }, 120_000);
 afterAll(async () => { await dbm.closeDb(); });
@@ -478,6 +479,21 @@ describe("подтверждённые дыры: чужое — 403, своё и
       expect(boss.status, boss.text).toBeLessThan(300);
     });
   }
+  // «Отметить использованной» (content/plan POST, action used): another business never gets through; the own business and the owner do
+  it("content/plan POST used: чужое предприятие — отказ, своё и владелец — ок", async () => {
+    const b = (f: F) => ({ action: "used", id: f.hIdea.id, used: true });
+    const foreign = await call("content/plan POST", actors.pol, { b });
+    expect([403, 404], foreign.text).toContain(foreign.status);
+    const mine = await call("content/plan POST", actors.hs, { b });
+    expect(mine.status, mine.text).toBeLessThan(300);
+    const boss = await call("content/plan POST", actors.owner, { b });
+    expect(boss.status, boss.text).toBeLessThan(300);
+  });
+  it("setIdeaUsed проверяет право записи по предприятию идеи (наблюдатель этого предприятия — отказ)", async () => {
+    const viewer = await mkUser("viewer-hs@t.l", "viewer", "viewer", ["homestory"]);
+    const { setIdeaUsed } = await import("@/lib/content/d/ideas");
+    await expect(setIdeaUsed(viewer as never, (f.hIdea as { id: string }).id, true)).rejects.toThrow();
+  });
   it("текст отказа — на языке человека (lv)", async () => {
     const { withLocale } = await import("@/i18n/server");
     const { tr } = await import("@/i18n");

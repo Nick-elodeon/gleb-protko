@@ -14,7 +14,7 @@ import type { IdeaNetwork } from "@/lib/content/ie/taxonomy";
 import type { IdeaView } from "@/lib/content/d/ideas";
 import type { Biz } from "@/lib/content/d/pure";
 import { ideasAsText } from "@/lib/content/plan-list";
-import { parseDraft, stageIndex, stagePercent, type StudioDraft, GOAL_MAX } from "./studio-state";
+import { parseDraft, stageIndex, stagePercent, stepIdeas, type StudioDraft, type StudioHandoff, GOAL_MAX, audienceLimit } from "./studio-state";
 
 type RunView = {
   run: { id: string; status: string; businesses: Biz[]; params: { weeks: number; trial: boolean; ie?: { networks: string[] } }; result: { perBusiness?: Record<string, { mode: string; ideaIds: string[]; note?: string }> } | null; error: string | null };
@@ -23,12 +23,12 @@ type RunView = {
 const BIZ: Record<string, string> = { polar: "Polar", homestory: "HomeStory" };
 const NETWORKS = ["instagram", "facebook", "threads"] as const;
 
-export function PlanStudio({ businesses, scope, aiReady, defaultLanguage, canWrite, userId }: { businesses: Biz[]; scope: Biz | "all"; aiReady: boolean; defaultLanguage: LangCode; canWrite: boolean; userId: string }) {
+export function PlanStudio({ businesses, scope, aiReady, defaultLanguage, canWrite, userId, handoff = null }: { businesses: Biz[]; scope: Biz | "all"; aiReady: boolean; defaultLanguage: LangCode; canWrite: boolean; userId: string; handoff?: StudioHandoff | null }) {
   const locale = useLocale();
   const toast = useToast();
   const draftKey = `gp-plan-studio:${userId}`;
   const initialSel: Biz[] = businesses.length === 1 ? businesses : scope === "all" ? businesses : [scope];
-  const [draft, setDraft] = useState<StudioDraft>({ businesses: initialSel, weeks: 2, trial: true, goal: "", networks: ["instagram", "facebook", "threads"], language: defaultLanguage, at: 0 });
+  const [draft, setDraft] = useState<StudioDraft>({ businesses: initialSel, weeks: 2, trial: true, goal: "", networks: ["instagram", "facebook", "threads"], language: defaultLanguage, audience: "", ideaCount: null, at: 0 });
   const [storageError, setStorageError] = useState(false);
   const [restored, setRestored] = useState(false);
   const [run, setRun] = useState<RunView | null>(null);
@@ -44,10 +44,19 @@ export function PlanStudio({ businesses, scope, aiReady, defaultLanguage, canWri
 
   // the draft lives in the tab for 24 hours; a blocked storage is said out loud and guards the exit
   useEffect(() => {
+    let base: StudioDraft | null = null;
     try {
       const d = parseDraft(window.sessionStorage.getItem(draftKey), Date.now());
-      if (d) { setDraft({ ...d, businesses: d.businesses.filter((b) => businesses.includes(b)).length ? d.businesses.filter((b) => businesses.includes(b)) : initialSel }); }
+      if (d) base = { ...d, businesses: d.businesses.filter((b) => businesses.includes(b)).length ? d.businesses.filter((b) => businesses.includes(b)) : initialSel };
     } catch { setStorageError(true); }
+    // the home composer hands over goal, business and language in the address: that beats the tab draft, and nothing starts until a click
+    if (handoff) {
+      const next: StudioDraft = { ...(base ?? draft), businesses: [handoff.business], language: handoff.language, goal: handoff.goal, at: Date.now() };
+      setDraft(next);
+      try { window.sessionStorage.setItem(draftKey, JSON.stringify(next)); } catch { setStorageError(true); }
+      try { const url = new URL(window.location.href); for (const k of ["build", "goal", "biz", "lang"]) url.searchParams.delete(k); window.history.replaceState(window.history.state, "", url.toString()); } catch { /* optional */ }
+      requestAnimationFrame(() => goalRef.current?.focus());
+    } else if (base) setDraft(base);
     setRestored(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -103,7 +112,7 @@ export function PlanStudio({ businesses, scope, aiReady, defaultLanguage, canWri
     if (!canStart) return;
     setStarting(true); setError("");
     try {
-      const r = await api<{ run: RunView }>("/api/content/plan", { method: "POST", body: { action: "build", businesses: sel, weeks: draft.weeks, trial: draft.trial && draft.weeks > 1, goal: goal || undefined, networks: draft.networks, language: draft.language } });
+      const r = await api<{ run: RunView }>("/api/content/plan", { method: "POST", body: { action: "build", businesses: sel, weeks: draft.weeks, trial: draft.trial && draft.weeks > 1, goal: goal || undefined, networks: draft.networks, language: draft.language, ...(draft.audience.trim() ? { audienceNotes: draft.audience.trim() } : {}), ...(draft.ideaCount ? { ideaCount: draft.ideaCount } : {}) } });
       setRun(r.run); setChecked(true);
       timer.current = setTimeout(() => void poll(), 1500);
     } catch (e) { setError(e instanceof Error && e.message ? e.message : t("content.planStudio.uncertain")); toast.error(e); }
@@ -153,7 +162,23 @@ export function PlanStudio({ businesses, scope, aiReady, defaultLanguage, canWri
             <div role="group" aria-label={t("content.planStudio.quickGoals")} className="flex flex-wrap gap-1.5">
               {starters.map((st) => <button key={st.label} type="button" className="chip-btn rounded-full border border-field-line bg-white px-3 py-1 text-small hover:bg-stone" onClick={() => addGoal(st.goal)}>{st.label}</button>)}
             </div>
+            <details className="rounded-lg border border-line p-2" open={!!draft.audience}>
+              <summary className="cursor-pointer text-sm font-semibold">{t("content.planStudio.addAudience")}</summary>
+              <label className="mt-2 block"><span className="sr-only">{t("content.planStudio.audience")}</span>
+                <textarea name="planAudience" className="input min-h-[72px]" rows={3} maxLength={audienceLimit} value={draft.audience} onChange={(e) => update({ audience: e.target.value })} placeholder={t("content.planStudio.audiencePlaceholder")} />
+              </label>
+              {draft.audience.length > audienceLimit * 0.8 && <span className="num text-micro text-muted">{`${draft.audience.length} / ${audienceLimit}`}</span>}
+            </details>
             <div className="grid gap-4 sm:grid-cols-2">
+              <div role="group" aria-label={t("content.planStudio.ideas")}>
+                <span className="mb-1 block font-semibold">{t("content.planStudio.ideas")}</span>
+                <div className="flex items-center gap-2">
+                  <button type="button" className="btn-ghost min-h-[44px] min-w-[44px] px-3" aria-label={t("content.planStudio.ideasLess")} disabled={draft.ideaCount === null} onClick={() => update({ ideaCount: stepIdeas(draft.ideaCount, -1) })}>−</button>
+                  <output className="num min-w-16 text-center font-semibold" aria-live="polite">{draft.ideaCount ?? t("content.planStudio.ideasAll")}</output>
+                  <button type="button" className="btn-ghost min-h-[44px] min-w-[44px] px-3" aria-label={t("content.planStudio.ideasMore")} disabled={draft.ideaCount === 16} onClick={() => update({ ideaCount: stepIdeas(draft.ideaCount, 1) })}>+</button>
+                </div>
+                <p className="mt-1 text-micro text-muted">{t("content.planStudio.ideasHint")}</p>
+              </div>
               <label className="block"><span className="mb-1 block font-semibold">{t("content.planStudio.length")}</span>
                 <select className="input" name="weeks" value={draft.weeks} onChange={(e) => update({ weeks: Number(e.target.value) })}>
                   {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{t("content.planStudio.weeks", { n })}</option>)}

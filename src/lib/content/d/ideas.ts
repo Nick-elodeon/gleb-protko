@@ -27,6 +27,8 @@ type S = AuthSession;
 
 const clip = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
 const USED = new Set(["in_work", "done", "dropped"]);
+/** The person's own «использована» mark (details.usedManual); the column `used` is this OR a status that implies use. */
+export const manualUsed = (details: unknown) => !!details && typeof details === "object" && (details as { usedManual?: unknown }).usedManual === true;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TIME_DEFAULT = "12:00";
 
@@ -107,7 +109,8 @@ export async function updateIdea(s: S, id: string, patch: IdeaPatch): Promise<Id
     if (!["new", "planned", "in_work", "done", "dropped"].includes(patch.status)) throw new UserError("Неизвестный статус идеи.");
     set.status = patch.status;
   }
-  if (set.status) set.used = USED.has(set.status);
+  // a manual «использована» survives status changes: used = the person's mark OR a status that implies use
+  if (set.status) set.used = USED.has(set.status) || manualUsed(cur.details);
   return withTx(async (tx) => {
     const [row] = await tx.update(schema.contentIdeas).set(set).where(eq(schema.contentIdeas.id, id)).returning();
     await mutate(tx, { entityType: "content_idea", entityId: id, actor: userActor(s.userId), changes: diff(cur as never, row as never, ["title", "format", "pillar", "hook", "cta", "business", "plannedAt", "status"]) });
@@ -129,11 +132,14 @@ export async function moveIdea(s: S, id: string, date: string | null, time?: str
   return updateIdea(s, id, { date, ...(time ? { time } : {}), ...(timeSet !== undefined ? { details: { timeSet } } : {}) });
 }
 
-/** «Отметить использованной» / undo: only the `used` mark; the status and the date stay as they were. */
+/** «Отметить использованной» / undo: the person's mark only; status and date stay, and a later status change never clears it. */
 export async function setIdeaUsed(s: S, id: string, used: boolean): Promise<Idea> {
-  await getIdea(s, id);
+  const cur = await getIdea(s, id);
+  assertContent(s, "content.write", cur.business);
   return withTx(async (tx) => {
-    const [row] = await tx.update(schema.contentIdeas).set({ used, updatedAt: new Date() }).where(eq(schema.contentIdeas.id, id)).returning();
+    const [row] = await tx.update(schema.contentIdeas)
+      .set({ used: used || USED.has(cur.status), details: { ...(cur.details as Record<string, unknown> | null), usedManual: used }, updatedAt: new Date() })
+      .where(eq(schema.contentIdeas.id, id)).returning();
     return row;
   });
 }

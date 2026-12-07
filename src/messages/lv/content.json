@@ -1023,5 +1023,13 @@
   "content.planStudio.leaveRunning": "Plāns vēl tiek savākts. Rezultāts parādīsies plāna lapā arī pēc aiziešanas. Vai aiziet?",
   "content.planStudio.leaveDraft": "Melnraksts nav saglabāts pārlūkā. Vai aiziet un zaudēt izmaiņas?",
   "content.planStudio.leaveYes": "Atstāt lapu",
-  "content.planStudio.leaveStay": "Palikt lapā"
+  "content.planStudio.leaveStay": "Palikt lapā",
+  "content.planStudio.addAudience": "Pievienot auditoriju (neobligāti)",
+  "content.planStudio.audience": "Auditorija",
+  "content.planStudio.audiencePlaceholder": "Kam piedāvājam un kas ir svarīgi izvēlē…",
+  "content.planStudio.ideas": "Ideju skaits",
+  "content.planStudio.ideasAll": "visas",
+  "content.planStudio.ideasLess": "Mazāk ideju",
+  "content.planStudio.ideasMore": "Vairāk ideju",
+  "content.planStudio.ideasHint": "No 3 līdz 16: idejas aizņem pirmos brīvos laikus. «Visas» aizpilda visus loga brīvos laikus."
 }

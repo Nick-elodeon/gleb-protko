@@ -463,6 +463,45 @@ export async function rejectPost(postId: string, actor = "owner") {
   await closePostApproval(postId, "rejected", { name: actor, via: /telegram|tg/i.test(actor) ? "telegram" : "web" });
 }
 
+/** A live post moves to a moment at least this far ahead (the approver's calendar move); anything closer is «now», not a plan. */
+export const RESCHEDULE_MIN_MS = 10 * 60_000;
+
+/**
+ * Move an approved/scheduled post to a new moment in ONE step: the same post, the same channels, format and approval, only the time changes.
+ * Everything is checked on the server (status, nothing started, the moment ≥ 10 minutes ahead) and written in one transaction;
+ * on any failure the post stays exactly as it was. Replaces the calendar's old «unschedule, then approve again».
+ */
+export async function reschedulePost(postId: string, at: Date, actor = "owner", now = new Date()) {
+  if (!Number.isFinite(at.getTime())) throw new UserError("Неверное время.", 400);
+  if (at.getTime() < now.getTime() + RESCHEDULE_MIN_MS) throw new UserError("Новое время должно быть минимум через 10 минут.", 400);
+  const problem = scheduleProblem(at);
+  if (problem) throw new UserError(problem, 400);
+  const D = schema.publicationDeliveries;
+  const before = await withTx(async (tx) => {
+    const [post] = await tx.select().from(schema.posts).where(eq(schema.posts.id, postId)).for("update");
+    if (!post) throw new UserError("Пост не найден.", 409);
+    if (!["approved", "scheduled"].includes(post.status)) throw new UserError(`Пост не в расписании (статус «${STATUS_LABEL[post.status]}»).`, 409);
+    const rows = await tx.select().from(D).where(and(eq(D.postId, postId), sql`${D.status} <> 'cancelled'`));
+    if (!rows.length) throw new UserError("У поста нет публикаций в очереди.", 409);
+    if (rows.some((r) => r.status !== "queued")) throw new UserError("Публикация уже началась или завершилась: время не изменить.", 409);
+    await tx.update(D).set({ scheduledAt: at }).where(and(eq(D.postId, postId), eq(D.status, "queued")));
+    await tx.update(schema.posts).set({ status: "scheduled", scheduledAt: at, error: null, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
+    return { status: post.status, scheduledAt: post.scheduledAt, deliveryIds: rows.map((r) => r.id), n: rows.length };
+  });
+  try {
+    await cancelPublishJobs(postId);
+    await enqueue(Q.publishPost, { postId }, { startAfter: at, singletonKey: `publish:${postId}:${at.toISOString()}` });
+  } catch (e) {
+    // the new job did not go in: put the old time back, so the post is not left without a job
+    await db().update(schema.posts).set({ status: before.status, scheduledAt: before.scheduledAt, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
+    await db().update(D).set({ scheduledAt: before.scheduledAt }).where(and(inArray(D.id, before.deliveryIds), eq(D.status, "queued")));
+    if (before.scheduledAt) await enqueue(Q.publishPost, { postId }, { startAfter: before.scheduledAt, singletonKey: `publish:${postId}:${before.scheduledAt.toISOString()}` }).catch(() => undefined);
+    throw e;
+  }
+  await logEvent(postId, "rescheduled", `${at.toISOString()} · ${before.n} публикац.`, actor);
+  return { at, deliveries: before.n };
+}
+
 /**
  * «Снять с расписания»: an approved/scheduled post goes back to «Готов» with its planned time kept; the queued publications and the
  * delayed job are cancelled and the post asks for a decision again. Not possible once the publication has started.

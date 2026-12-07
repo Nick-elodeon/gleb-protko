@@ -100,7 +100,8 @@ export function canMove(entry: Pick<CalendarEntry, 'move' | 'at' | 'threads' | '
   if (entry.move === 'publication' || entry.move === 'reel') {
     const next = options.at ?? movedPlannedAtInZone(entry.at, dayKey, options.zone);
     if (!Number.isFinite(next.getTime()) || next.getTime() < options.now.getTime() + MIN_LEAD_SECONDS * 1000) return { ok: false, reason: 'PAST' };
-    if (entry.move === 'publication' && entry.live && new Date(entry.at).getTime() < options.now.getTime() + DELAYED_AFTER_MS) return { ok: false, reason: 'TOO_SOON' };
+    // a live post: due within 10 minutes it is about to go out; and it may only be put at least 10 minutes ahead (the server re-checks)
+    if (entry.move === 'publication' && entry.live && (new Date(entry.at).getTime() < options.now.getTime() + DELAYED_AFTER_MS || next.getTime() < options.now.getTime() + DELAYED_AFTER_MS)) return { ok: false, reason: 'TOO_SOON' };
   }
   return { ok: true };
 }

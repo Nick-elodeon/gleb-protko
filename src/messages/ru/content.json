@@ -1023,5 +1023,13 @@
   "content.planStudio.leaveRunning": "План ещё собирается. Результат появится на странице плана и после выхода. Выйти?",
   "content.planStudio.leaveDraft": "Черновик не сохранён в браузере. Выйти и потерять изменения?",
   "content.planStudio.leaveYes": "Выйти со страницы",
-  "content.planStudio.leaveStay": "Остаться на странице"
+  "content.planStudio.leaveStay": "Остаться на странице",
+  "content.planStudio.addAudience": "Добавить аудиторию (необязательно)",
+  "content.planStudio.audience": "Аудитория",
+  "content.planStudio.audiencePlaceholder": "Кому предлагаем и что важно при выборе…",
+  "content.planStudio.ideas": "Идей",
+  "content.planStudio.ideasAll": "все",
+  "content.planStudio.ideasLess": "Меньше идей",
+  "content.planStudio.ideasMore": "Больше идей",
+  "content.planStudio.ideasHint": "От 3 до 16: идеи встают на первые свободные слоты. «Все» заполняет все свободные слоты окна."
 }

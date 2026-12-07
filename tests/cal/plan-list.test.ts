@@ -74,3 +74,33 @@ describe('plan studio state', () => {
     expect(stagePercent(10, true)).toBe(100);
   });
 });
+
+import { parseHandoff } from '@/app/(app)/content/plan/studio/studio-state';
+describe('home composer hand-off to the studio', () => {
+  it('needs build=1 and a business of the person, clamps goal, defaults the language to lv', () => {
+    expect(parseHandoff({ build: '1', biz: 'polar', lang: 'ru', goal: '  Fill weekdays  ' }, ['polar'])).toEqual({ business: 'polar', language: 'ru', goal: 'Fill weekdays' });
+    expect(parseHandoff({ build: '1', biz: 'polar', lang: 'xx' }, ['polar', 'homestory'])).toEqual({ business: 'polar', language: 'lv', goal: '' });
+    expect(parseHandoff({ build: '1', biz: 'homestory' }, ['polar'])).toBeNull();
+    expect(parseHandoff({ biz: 'polar' }, ['polar'])).toBeNull();
+    expect(parseHandoff({ build: '1', biz: 'evil' }, ['polar'])).toBeNull();
+    expect(parseHandoff({ build: '1', biz: 'polar', goal: 'x'.repeat(900) }, ['polar'])!.goal.length).toBe(400);
+  });
+});
+
+import { stepIdeas } from '@/app/(app)/content/plan/studio/studio-state';
+describe('studio «Идей» stepper and audience in the draft', () => {
+  it('goes 3..16 and back to «all»', () => {
+    expect(stepIdeas(null, 1)).toBe(8);
+    expect(stepIdeas(null, -1)).toBeNull();
+    expect(stepIdeas(3, -1)).toBeNull();
+    expect(stepIdeas(16, 1)).toBe(16);
+    expect(stepIdeas(8, -1)).toBe(7);
+  });
+  it('the draft keeps audience and a valid count only', () => {
+    const now = Date.now();
+    const d = parseDraft(JSON.stringify({ at: now, businesses: ['polar'], audience: 'riga families', ideaCount: 12 }), now)!;
+    expect(d.audience).toBe('riga families');
+    expect(d.ideaCount).toBe(12);
+    expect(parseDraft(JSON.stringify({ at: now, businesses: ['polar'], ideaCount: 99 }), now)!.ideaCount).toBeNull();
+  });
+});

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import clsx from "clsx";
 import { t } from "@/i18n";
 import { Icon } from "@/components/ui";
 import { bizName, type Tag } from "./library-types";
@@ -16,13 +17,14 @@ export function LibraryBulkBar({ count, visibleCount, deletableCount, busy, resu
 }) {
   const [tagId, setTagId] = useState("");
   const [name, setName] = useState("");
+  const [tagsOpen, setTagsOpen] = useState(false);
   const selected = tags.some((x) => x.id === tagId) ? tagId : "";
   const off = busy || !count;
   useEffect(() => {
     const prev = document.body.style.paddingBottom;
-    document.body.style.paddingBottom = "168px";
+    document.body.style.paddingBottom = count ? "168px" : "88px";
     return () => { document.body.style.paddingBottom = prev; };
-  }, []);
+  }, [count]);
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.key === "Escape" && !(e.target as HTMLElement)?.closest?.("input,textarea,select,[role=dialog]")) onClear(); };
     window.addEventListener("keydown", h);
@@ -36,12 +38,14 @@ export function LibraryBulkBar({ count, visibleCount, deletableCount, busy, resu
         <strong aria-live="polite" className="flex h-7 min-w-7 items-center justify-center rounded-full bg-primary px-2 text-xs font-bold text-white">{count}</strong>
         <span className="font-semibold">{label}</span>
         <button type="button" className="btn-quiet" disabled={busy || !visibleCount} onClick={onSelectAll}>{t("content.libraryView.vybratVse")}</button>
+        {count > 0 && (<>
         <button type="button" className="btn-quiet gap-1" disabled={off} onClick={onCopy}><Icon name="copy" className="h-4 w-4" />{t("content.libraryView.skopirovatZaprosy")}</button>
         <button type="button" className="btn-quiet" disabled={off} onClick={() => onFavorite(true)}>{t("content.libraryView.vIzbrannoe")}</button>
         <button type="button" className="btn-quiet" disabled={off} onClick={() => onFavorite(false)}>{t("content.libraryView.ubratIzIzbrannogo")}</button>
         <button type="button" className="btn-danger gap-1 px-3" disabled={busy || !deletableCount} onClick={onDelete}><Icon name="trash" className="h-4 w-4" />{busy ? t("content.libraryView.udalyaem") : t("content.libraryView.udalitVybrannye")}</button>
         <button type="button" className="btn-quiet" disabled={off} onClick={onClear}>{t("content.libraryView.snyatVybor")}</button>
-        <div className="flex w-full flex-wrap items-center gap-2 border-t border-line pt-2">
+        <button type="button" className="btn-quiet sm:hidden" aria-expanded={tagsOpen} onClick={() => setTagsOpen((v) => !v)}>{t("content.libraryView.tegi")}</button>
+        <div className={clsx("w-full flex-wrap items-center gap-2 border-t border-line pt-2 sm:flex", tagsOpen ? "flex" : "hidden")}>
           <label className="flex items-center gap-1.5 text-muted"><span>{t("content.libraryView.teg")}</span>
             <select className="input w-auto py-1" name="bulk-tag" value={selected} onChange={(e) => setTagId(e.target.value)} aria-label={t("content.libraryView.teg")}>
               <option value="">{t("content.libraryView.vyberiteTeg")}</option>
@@ -56,6 +60,7 @@ export function LibraryBulkBar({ count, visibleCount, deletableCount, busy, resu
             <button type="submit" className="btn-ghost px-3" disabled={off || !name.trim()}>{t("content.libraryView.sozdatIDobavit")}</button>
           </form>
         </div>
+        </>)}
       </div>
     </div>
   );

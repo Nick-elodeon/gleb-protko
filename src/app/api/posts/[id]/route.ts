@@ -153,7 +153,10 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     case "montage": {
       const cur = await getPost(id);
       assertCan(s, "content.write", { type: "post", business: cur.business }, "Нет права на монтаж.");
-      return json({ ok: true, ...(await ensureProjectForPost(id, s.userId)) });
+      const m = await ensureProjectForPost(id, s.userId);
+      // SA MG7: a plan Reels idea opens the montage with the genre of its hook type already chosen (?genre=, one tap to confirm)
+      const genre = cur.ideaId ? await ideaGenre(cur.ideaId).catch(() => null) : null;
+      return json({ ok: true, ...m, ...(genre ? { url: `${m.url}${m.url.includes("?") ? "&" : "?"}genre=${genre}` } : {}) });
     }
     case "regenerate": {
       const cur = await getPost(id);
@@ -240,3 +243,13 @@ export const DELETE = route(async (_req: Request, { params }: Ctx) => {
   await db().delete(schema.posts).where(eq(schema.posts.id, id));
   return json({ ok: true });
 });
+
+/** The montage genre of a plan idea's hook type (`details.hook_type`), or null when the idea has none. */
+async function ideaGenre(ideaId: string): Promise<string | null> {
+  const { db, schema } = await import("@/lib/db");
+  const { eq } = await import("drizzle-orm");
+  const { genreForHook } = await import("@/lib/montage/genre-guide");
+  const [idea] = await db().select({ details: schema.contentIdeas.details }).from(schema.contentIdeas).where(eq(schema.contentIdeas.id, ideaId));
+  const hook = (idea?.details as { hook_type?: unknown } | undefined)?.hook_type;
+  return typeof hook === "string" && hook ? genreForHook(hook) : null;
+}

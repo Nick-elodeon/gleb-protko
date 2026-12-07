@@ -1,4 +1,5 @@
 import { canvasOf, approximateTextWidth, wrapLines, type LayoutElement, type SlideLayout } from './carousel-layout';
+import { metricsFont } from './font-metrics';
 
 /**
  * Deterministic slide checks over the stored layers (no model, no pixels).
@@ -49,6 +50,13 @@ function textLayout(element: TextElement, options: SlideLintOptions) {
     try { lines = wrapLines(element.text, element.fontSize, element.wrapWidth, measure); }
     catch { lines = [element.text]; overflow = true; }
     if (element.maxLines && lines.length > element.maxLines) overflow = true;
+    // «Не помещается» is a stop, so it is decided with the bundled font's real widths (the table the design engine fits copy with)
+    // when the face has one: the rough estimate measures a condensed face (Oswald) as a wide one and stops a headline that fits.
+    const font = !options.measure && overflow ? metricsFont(element.fontFamily, element.weight ?? 400) : undefined;
+    if (font) {
+      try { const real = wrapLines(element.text, element.fontSize, element.wrapWidth, (v) => font.measure(v, element.fontSize, spacing)); overflow = Boolean(element.maxLines && real.length > element.maxLines); }
+      catch { /* a word wider than the box: overflow stays */ }
+    }
   } else lines = [element.text];
   const widthOf = (value: string) => measure ? measure(value) : approximateTextWidth(value, element.fontSize);
   const width = Math.max(...lines.map(widthOf));

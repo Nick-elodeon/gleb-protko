@@ -42,3 +42,15 @@ describe('lintSlideLayouts', () => {
     expect(found).toContain('COUNTER_SEQUENCE');
   });
 });
+
+describe("TEXT_OVERFLOW with the bundled font's real widths", () => {
+  it("does not stop a condensed headline that fits", async () => {
+    const { approximateTextWidth } = await import("@/lib/content-core/carousel-layout");
+    const { metricsFont } = await import("@/lib/content-core/font-metrics");
+    const text = "ПОСМОТРИТЕ";
+    const est = approximateTextWidth(text, 80), real = metricsFont("Oswald", 700)!.measure(text, 80, 0);
+    expect(real).toBeLessThan(est);
+    const layout = { width: 1080, height: 1350, elements: [{ id: "headline", kind: "text", text, x: 100, y: 400, fontSize: 80, weight: 700, fill: "#111111", wrapWidth: Math.round((est + real) / 2), maxLines: 1, fontFamily: "Oswald, sans-serif" }] } as never;
+    expect(lintSlideLayouts([layout]).filter((i) => i.rule === "TEXT_OVERFLOW")).toEqual([]);
+  });
+});

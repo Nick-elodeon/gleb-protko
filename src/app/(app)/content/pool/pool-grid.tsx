@@ -1,10 +1,16 @@
 "use client";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PoolCard } from "@/lib/pool/query";
 import { t } from "@/i18n";
 import { DateSections } from "@/components/ui/date-sections";
 import { fmtDate } from "@/lib/ui/fmt-date";
+import clsx from "clsx";
+import { Icon } from "@/components/ui";
+import { SelectionBar } from "@/components/ui/selection-bar";
+import { useToast } from "@/components/ui/toast";
+
+const LAYOUT_KEY = "gp-pool-layout";
 
 const KIND = { photo: "Фото", video: "Видео", voice: "Голос", text: "Заметка" } as const;
 const BIZ: Record<string, string> = { homestory: "HomeStory", polar: "Polar" };
@@ -17,6 +23,33 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const router = useRouter();
+  const toast = useToast();
+  // «Плитки / Список» и режим «Выбрать» с закреплённой панелью действий (SA library toolbar); выбор не теряется при догрузке «Ещё».
+  const [layout, setLayout] = useState<"grid" | "list">("grid");
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  useEffect(() => { try { const v = localStorage.getItem(LAYOUT_KEY); if (v === "list" || v === "grid") setLayout(v); } catch { /* optional */ } }, []);
+  const chooseLayout = (v: "grid" | "list") => { setLayout(v); try { localStorage.setItem(LAYOUT_KEY, v); } catch { /* optional */ } };
+  const toggle = (id: string) => setPicked((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const clearPicked = useCallback(() => setPicked(new Set()), []);
+
+  /** One PATCH per material (the same endpoint as the card); a summary and «Отменить» that puts every changed material back. */
+  async function bulk(body: (c: PoolCard) => Record<string, unknown>, undo: (c: PoolCard) => Record<string, unknown>, doneText: string) {
+    const cards = items.filter((c) => picked.has(c.id));
+    if (!cards.length || bulkBusy) return;
+    setBulkBusy(true); setErr(null);
+    const send = async (id: string, b: Record<string, unknown>) => { const r = await fetch(`/api/pool/items/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }); if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "fail"); };
+    const ok: PoolCard[] = []; let failed = 0;
+    for (const c of cards) { try { await send(c.id, body(c)); ok.push(c); } catch { failed += 1; } }
+    setBulkBusy(false);
+    const gone = new Set(ok.filter((c) => body(c).state !== undefined).map((c) => c.id));
+    setItems((x) => x.filter((c) => !gone.has(c.id)));
+    setPicked((cur) => new Set([...cur].filter((id) => !ok.some((c) => c.id === id))));
+    router.refresh();
+    const text = failed ? `${t("content.poolView.gotovoN", { n: ok.length })} ${t("content.poolView.neSpravilis", { n: failed })}` : doneText.replace("{n}", String(ok.length));
+    if (ok.length) toast.undo(text, async () => { for (const c of ok) await send(c.id, undo(c)); router.refresh(); window.location.reload(); }); else setErr(t("content.poolView.neSpravilis", { n: failed }));
+  }
 
   async function more() {
     if (!cursor) return;
@@ -46,11 +79,23 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
 
   return (
     <div>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="inline-flex overflow-hidden rounded-[10px] border border-line" role="group" aria-label={t("content.poolView.vid")}>
+          {(["grid", "list"] as const).map((l) => (
+            <button key={l} type="button" aria-pressed={layout === l} aria-label={l === "grid" ? t("content.poolView.plitki") : t("content.poolView.spisok")} title={l === "grid" ? t("content.poolView.plitki") : t("content.poolView.spisok")} onClick={() => chooseLayout(l)}
+              className={clsx("flex min-h-[40px] w-10 items-center justify-center", layout === l ? "bg-ink text-white" : "bg-white text-muted hover:bg-stone-2")}><Icon name={l === "grid" ? "grid" : "list"} className="h-4 w-4" /></button>
+          ))}
+        </div>
+        {canWrite && items.length > 0 && <button type="button" className={clsx("btn-ghost px-3", selecting && "border-primary text-primary")} aria-pressed={selecting} onClick={() => { setSelecting((v) => !v); setPicked(new Set()); }}>{selecting ? t("content.poolView.zakonchitVybor") : t("content.poolView.vybrat")}</button>}
+      </div>
       {err && <div role="alert" className="mb-3 rounded-lg bg-bad/10 p-3 text-sm text-bad-text">{err}</div>}
-      <DateSections items={items} at={(c) => c.at} keyOf={(c) => c.id} gridClass="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5"
+      <DateSections items={items} at={(c) => c.at} keyOf={(c) => c.id} gridClass={layout === "grid" ? "grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" : "grid grid-cols-1 gap-2"}
+        dayPicked={selecting ? (xs) => { const n = xs.filter((x) => picked.has(x.id)).length; return n === 0 ? "none" : n === xs.length ? "all" : "some"; } : undefined}
+        onPickDay={selecting ? (xs, on) => setPicked((cur) => { const n = new Set(cur); xs.forEach((x) => (on ? n.add(x.id) : n.delete(x.id))); return n; }) : undefined}
         render={(c) => (
-            <button onClick={() => setOpen(c)} className="block w-full overflow-hidden rounded-xl bg-white text-left ring-1 ring-line">
-              <div className="aspect-square bg-surface-sunken">
+            <button onClick={() => (selecting ? toggle(c.id) : setOpen(c))} aria-pressed={selecting ? picked.has(c.id) : undefined} className={clsx("relative block w-full overflow-hidden rounded-xl bg-white text-left ring-1", layout === "list" && "flex items-stretch", picked.has(c.id) ? "ring-2 ring-primary" : "ring-line")}>
+              {selecting && <input type="checkbox" tabIndex={-1} readOnly checked={picked.has(c.id)} aria-label={t("content.poolView.vybratMaterial")} className="pointer-events-none absolute left-2 top-2 z-10 h-5 w-5" />}
+              <div className={clsx("bg-surface-sunken", layout === "grid" ? "aspect-square" : "h-20 w-24 shrink-0")}>
                 {c.thumb ? <img src={c.thumb} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center p-2 text-center text-xs text-muted">{c.kind === "text" ? (c.title ?? c.body ?? "").slice(0, 80) : KIND[c.kind as keyof typeof KIND]}</div>}
               </div>
               <div className="space-y-1 p-2">
@@ -59,6 +104,14 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
               </div>
             </button>
         )} />
+      {selecting && picked.size > 0 && (
+        <SelectionBar count={picked.size} total={items.length} onAll={() => setPicked(new Set(items.map((c) => c.id)))} onClear={clearPicked}>
+          {tab === "archive"
+            ? <button className="btn-ghost px-3" disabled={bulkBusy} onClick={() => void bulk(() => ({ state: "inbox" }), () => ({ state: "archived" }), t("content.poolView.vernuliN"))}>{t("content.poolView.vernutIzArhiva")}</button>
+            : <button className="btn-ghost px-3" disabled={bulkBusy} onClick={() => void bulk(() => ({ state: "archived" }), () => ({ state: "inbox" }), t("content.poolView.vArhivN"))}>{t("content.poolView.vArhiv")}</button>}
+          {(["homestory", "polar"] as const).map((b) => <button key={b} className="btn-ghost px-3" disabled={bulkBusy} onClick={() => void bulk(() => ({ business: b }), (c) => ({ business: c.business }), t("content.poolView.brendN", { biz: BIZ[b] }))}>{BIZ[b]}</button>)}
+        </SelectionBar>
+      )}
       {cursor && <button disabled={busy} onClick={more} className="btn-secondary mt-4 w-full">{busy ? "Загружаю…" : "Ещё"}</button>}
 
       {open && (

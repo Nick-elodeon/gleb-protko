@@ -12,6 +12,7 @@ import { UserError, NotFound } from "@/lib/crm/errors";
 import { mutate, userActor, withTx } from "@/lib/mutate";
 import { assertContent, assertScope } from "./access";
 import { normalizeTagName } from "./pure";
+import { NO_DELIVERIES, buildPercent, isDeletableStatus, shownStatus, sortRows, type DeliverySum, type LibrarySort } from "./library-status";
 
 type Post = typeof schema.posts.$inferSelect;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -136,20 +137,42 @@ export async function organize(s: Session, postIds: string[], o: OrganizeOp): Pr
 
 export type LibraryFilter = {
   businesses?: Business[]; statuses?: string[]; formats?: string[]; tagIds?: string[]; favorite?: boolean; q?: string; assetId?: string;
-  pillar?: string; from?: Date; to?: Date; sort?: "new" | "date"; limit?: number; offset?: number;
+  pillar?: string; from?: Date; to?: Date; sort?: LibrarySort; limit?: number; offset?: number;
 };
 
 export type LibraryItem = {
   post: Post; tagIds: string[]; favorite: boolean; thumbAssetId: string | null; assetCount: number; ideaTitle: string | null;
   insights: { views: number; reach: number; saves: number; shares: number } | null;
+  /** What the card shows: the post's status corrected by its deliveries («Опубликован частично», «Не подтверждён», «Не создался»). */
+  shown: string; deletable: boolean; hasOutput: boolean; progress: number | null;
 };
+
+/** What each post's (not cancelled) deliveries say, in one query for the given posts. */
+async function deliverySums(postIds: string[]): Promise<Map<string, DeliverySum>> {
+  const out = new Map<string, DeliverySum>();
+  if (!postIds.length) return out;
+  const D = schema.publicationDeliveries;
+  const rows = await db().select({ postId: D.postId, status: D.status, n: sql<number>`count(*)::int` }).from(D).where(and(inArray(D.postId, postIds), sql`${D.status} <> 'cancelled'`)).groupBy(D.postId, D.status);
+  for (const r of rows) {
+    const s = out.get(r.postId) ?? { ...NO_DELIVERIES };
+    s.total += r.n;
+    if (r.status === "published") s.published += r.n;
+    else if (r.status === "failed") s.failed += r.n;
+    else if (r.status === "unknown") s.unknown += r.n;
+    else if (r.status === "preparing" || r.status === "media_ready" || r.status === "submitting") s.sending += r.n;
+    else if (r.status === "queued") s.queued += r.n;
+    out.set(r.postId, s);
+  }
+  return out;
+}
+
+const outputCount = (p: { outputAssetIds: string[] | null }) => p.outputAssetIds?.length ?? 0;
 
 export async function libraryList(s: Session, f: LibraryFilter = {}): Promise<{ items: LibraryItem[]; total: number; counts: Record<string, number> }> {
   const biz = (f.businesses ?? s.businesses).filter((b) => s.businesses.includes(b));
   if (!biz.length) return { items: [], total: 0, counts: {} };
   const P = schema.posts;
   const cond = [inArray(P.business, biz)];
-  if (f.statuses?.length) cond.push(inArray(P.status, f.statuses as Post["status"][]));
   if (f.formats?.length) cond.push(inArray(P.format, f.formats as Post["format"][]));
   if (f.pillar) cond.push(eq(P.pillar, f.pillar as never));
   if (f.from) cond.push(gte(P.createdAt, f.from));
@@ -158,30 +181,73 @@ export async function libraryList(s: Session, f: LibraryFilter = {}): Promise<{ 
   if (f.assetId && UUID.test(f.assetId)) cond.push(sql`(${P.sourceAssetIds} @> ${JSON.stringify([f.assetId])}::jsonb or ${P.outputAssetIds} @> ${JSON.stringify([f.assetId])}::jsonb or ${P.coverAssetId} = ${f.assetId})`);
   if (f.tagIds?.length) cond.push(sql`exists (select 1 from post_tags pt where pt.post_id = ${P.id} and pt.tag_id in (${sql.join(f.tagIds.filter((t) => UUID.test(t)).map((t) => sql`${t}::uuid`), sql`, `)}))`);
   if (f.favorite) cond.push(sql`exists (select 1 from post_favorites pf where pf.post_id = ${P.id} and pf.user_id = ${s.userId})`);
-  const where = and(...cond);
-  const [{ total }] = await db().select({ total: sql<number>`count(*)::int` }).from(P).where(where);
-  const countRows = await db().select({ status: P.status, n: sql<number>`count(*)::int` }).from(P).where(and(inArray(P.business, biz))).groupBy(P.status);
-  const rows = await db().select().from(P).where(where)
-    .orderBy(f.sort === "date" ? sql`coalesce(${P.scheduledAt}, ${P.publishedAt}, ${P.createdAt}) desc` : desc(P.createdAt)).limit(Math.min(f.limit ?? 48, 100)).offset(f.offset ?? 0);
-  const ids = rows.map((r) => r.id);
+
+  // Light rows of every post in scope: the status counts (over the whole scope, as the chips show) and the shown status of the filtered ones.
+  const light = await db().select({ id: P.id, status: P.status, out: P.outputAssetIds, createdAt: P.createdAt, updatedAt: P.updatedAt, scheduledAt: P.scheduledAt, publishedAt: P.publishedAt }).from(P).where(inArray(P.business, biz));
+  const sums = await deliverySums(light.map((r) => r.id));
+  const shownOf = new Map(light.map((r) => [r.id, shownStatus(r.status, (r.out?.length ?? 0) > 0, sums.get(r.id))] as const));
+  const counts: Record<string, number> = {};
+  for (const sh of shownOf.values()) counts[sh] = (counts[sh] ?? 0) + 1;
+  const matching = new Set((await db().select({ id: P.id }).from(P).where(and(...cond))).map((r) => r.id));
+  const wanted = f.statuses?.length ? new Set(f.statuses) : null;
+  const rows = sortRows(
+    light.filter((r) => matching.has(r.id) && (!wanted || wanted.has(shownOf.get(r.id)!))).map((r) => ({ ...r, shown: shownOf.get(r.id)!, at: (r.updatedAt ?? r.createdAt).getTime(), scheduleAt: (r.scheduledAt ?? r.publishedAt ?? r.createdAt).getTime() })),
+    f.sort ?? "new",
+  );
+  const total = rows.length;
+  const pageIds = rows.slice(f.offset ?? 0, (f.offset ?? 0) + Math.min(f.limit ?? 48, 100)).map((r) => r.id);
+  const full = pageIds.length ? await db().select().from(P).where(inArray(P.id, pageIds)) : [];
+  const byId = new Map(full.map((p) => [p.id, p]));
+  const pageRows = pageIds.map((id) => byId.get(id)).filter((p): p is Post => !!p);
+  const ids = pageRows.map((r) => r.id);
   const tagRows = ids.length ? await db().select().from(schema.postTags).where(inArray(schema.postTags.postId, ids)) : [];
   const favRows = ids.length ? await db().select({ postId: schema.postFavorites.postId }).from(schema.postFavorites).where(and(eq(schema.postFavorites.userId, s.userId), inArray(schema.postFavorites.postId, ids))) : [];
   const ideaRows = ids.length ? await db().select({ postId: schema.contentIdeas.postId, title: schema.contentIdeas.title }).from(schema.contentIdeas).where(inArray(schema.contentIdeas.postId, ids)) : [];
   const insRows = ids.length ? await db().select().from(schema.mediaInsights).where(and(inArray(schema.mediaInsights.postId, ids), eq(schema.mediaInsights.channel, "instagram"))) : [];
-  const thumbIds = rows.map((r) => r.coverAssetId ?? r.outputAssetIds?.[0] ?? r.sourceAssetIds?.[0]).filter((x): x is string => Boolean(x));
+  const thumbIds = pageRows.map((r) => r.coverAssetId ?? r.outputAssetIds?.[0] ?? r.sourceAssetIds?.[0]).filter((x): x is string => Boolean(x));
   const assets = thumbIds.length ? await db().select({ id: schema.assets.id, key: schema.assets.storageKey, kind: schema.assets.kind, vis: schema.assets.visibility }).from(schema.assets).where(inArray(schema.assets.id, thumbIds)) : [];
-  const items: LibraryItem[] = rows.map((p) => {
+  const building = pageRows.filter((p) => p.status === "generating").map((p) => p.id);
+  const progress = await buildProgress(building);
+  const items: LibraryItem[] = pageRows.map((p) => {
     const thumb = p.coverAssetId ?? p.outputAssetIds?.[0] ?? p.sourceAssetIds?.[0] ?? null;
     const a = assets.find((x) => x.id === thumb);
     const ins = insRows.find((i) => i.postId === p.id);
+    const sum = sums.get(p.id) ?? NO_DELIVERIES;
     return {
       post: p, tagIds: tagRows.filter((t) => t.postId === p.id).map((t) => t.tagId), favorite: favRows.some((f2) => f2.postId === p.id),
       thumbAssetId: a && a.kind === "image" && a.vis === "public" ? a.id : null, assetCount: new Set([...(p.sourceAssetIds ?? []), ...(p.outputAssetIds ?? [])]).size,
       ideaTitle: ideaRows.find((i) => i.postId === p.id)?.title ?? null,
       insights: ins ? { views: ins.views, reach: ins.reach, saves: ins.saves, shares: ins.shares } : null,
+      shown: shownOf.get(p.id)!, hasOutput: (p.outputAssetIds?.length ?? 0) > 0, progress: progress.get(p.id) ?? null,
+      // the same rule the bulk delete applies on the server: a draft/rejected/failed post that is not out on a network
+      deletable: isDeletableStatus(p.status) && !p.igMediaIds?.length && !sum.published && !sum.unknown && !sum.sending,
     };
   });
-  return { items, total, counts: Object.fromEntries(countRows.map((c) => [c.status, c.n])) };
+  return { items, total, counts };
+}
+
+/** How far each building carousel is: the phases its events have reached (null = no event yet). */
+export async function buildProgress(postIds: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (!postIds.length) return out;
+  const E = schema.postEvents;
+  const rows = await db().select({ postId: E.postId, type: E.type }).from(E).where(and(inArray(E.postId, postIds), sql`${E.type} like 'carousel.%'`));
+  const reached = new Map<string, string[]>();
+  for (const r of rows) reached.set(r.postId, [...(reached.get(r.postId) ?? []), r.type.slice(9)]);
+  for (const id of postIds) out.set(id, buildPercent(reached.get(id) ?? []));
+  return out;
+}
+
+/** Live state of the cards that were building: for the page's poll (status + percent), only for posts the person may see. */
+export async function libraryProgress(s: Session, ids: string[]): Promise<Record<string, { status: string; shown: string; percent: number | null }>> {
+  const unique = [...new Set(ids)].filter((i) => UUID.test(i)).slice(0, 100);
+  if (!unique.length) return {};
+  const P = schema.posts;
+  const rows = await db().select({ id: P.id, status: P.status, business: P.business, out: P.outputAssetIds }).from(P).where(inArray(P.id, unique));
+  const mine = rows.filter((r) => s.businesses.includes(r.business));
+  const sums = await deliverySums(mine.map((r) => r.id));
+  const pr = await buildProgress(mine.filter((r) => r.status === "generating").map((r) => r.id));
+  return Object.fromEntries(mine.map((r) => [r.id, { status: r.status, shown: shownStatus(r.status, (r.out?.length ?? 0) > 0, sums.get(r.id)), percent: pr.get(r.id) ?? null }]));
 }
 
 /** Key of the public file of an asset (for `<img src="/api/files/…">`). */

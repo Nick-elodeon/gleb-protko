@@ -1,6 +1,6 @@
 import { recordPostUsage } from "./pool/usage";
 import { assertPostMaterialsAllowed } from "./pool/consent";
-import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { fromZonedTime, toZonedTime, formatInTimeZone } from "date-fns-tz";
 import { db, schema } from "./db";
 import { env } from "./env";
@@ -80,9 +80,11 @@ export type CreatePostInput = {
   ideaId?: string | null;
   origin?: string | null;
   pillar?: Post["pillar"] | null;
+  /** Home composer request id: with the same person and business the existing post is returned (`reused`), nothing new is written or queued. */
+  launchKey?: string | null;
 };
 
-export async function createPost(input: CreatePostInput): Promise<Post> {
+export async function createPost(input: CreatePostInput): Promise<Post & { reused?: true }> {
   const business = input.business ?? "polar";
   const brand = await getBrand(business);
   // M1-6: the post and the usages of its pool materials are written together (`material_usages`, «использовано в N постах»).
@@ -102,10 +104,19 @@ export async function createPost(input: CreatePostInput): Promise<Post> {
     ...(input.ideaId ? { ideaId: input.ideaId } : {}),
     ...(input.origin ? { origin: input.origin } : {}),
     ...(input.pillar ? { pillar: input.pillar } : {}),
-    }).returning();
+    ...(input.launchKey ? { launchKey: input.launchKey } : {}),
+    }).onConflictDoNothing().returning();
+    // race-safe: a second insert of the same (person, business, launch key) hits the unique index (0041) and writes nothing
+    if (!row) return null;
     await recordPostUsage(tx, row.id, input.assetIds ?? [], "source");
     return row;
   });
+  if (!p) {
+    const P = schema.posts;
+    const [existing] = await db().select().from(P).where(and(eq(P.business, business), eq(P.launchKey, input.launchKey ?? ""), input.userId ? eq(P.createdBy, input.userId) : isNull(P.createdBy)));
+    if (!existing) throw new Error("posts: insert refused without a launch-key twin");
+    return { ...existing, reused: true };
+  }
   await logEvent(p.id, "created", `${FORMAT_LABEL[p.format]}, материалов: ${p.sourceAssetIds.length}`, input.userId ?? "system");
   if (input.autoGenerate !== false) await enqueue(Q.generatePost, { postId: p.id });
   return p;

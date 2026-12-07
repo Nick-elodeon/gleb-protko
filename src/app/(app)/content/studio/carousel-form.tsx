@@ -17,13 +17,18 @@ export const launchMarker = (key: string) => `gp-launch:${key}`;
  * live searchParams): «Назад» restores the cached server tree with the old prop, but the address no longer has the flag. And only once
  * per request in this tab (marker). Returns the post to reopen when the request was already started.
  */
-export function autostartDecision(href: string, handoff: Handoff | null, storage: Pick<Storage, "getItem"> | null): { start: boolean; reopen: string | null } {
+/** A «pending» marker older than this (tab closed mid-request) is stale: start again — the server returns the carousel if it was made. */
+export const PENDING_STALE_MS = 2 * 60_000;
+export function autostartDecision(href: string, handoff: Handoff | null, storage: Pick<Storage, "getItem"> | null, now = Date.now()): { start: boolean; reopen: string | null } {
   if (!handoff?.autostart) return { start: false, reopen: null };
   let live = false;
   try { live = new URL(href).searchParams.get("autostart") === "1"; } catch { live = false; }
   if (!live) return { start: false, reopen: null };
   const done = handoff.launch && storage ? (() => { try { return storage.getItem(launchMarker(handoff.launch!)); } catch { return null; } })() : null;
-  if (done) return { start: false, reopen: /^[0-9a-f-]{36}$/u.test(done) ? done : null };
+  if (done && /^[0-9a-f-]{36}$/u.test(done)) return { start: false, reopen: done };
+  const since = done?.startsWith("pending:") ? Number(done.slice(8)) : NaN;
+  // only a fresh «pending» waits; a stale or unreadable marker lets the start go to the server (it returns the carousel if it exists)
+  if (done && Number.isFinite(since) && now - since <= PENDING_STALE_MS) return { start: false, reopen: null };
   return { start: true, reopen: null };
 }
 type Link = { url: string; ok: boolean; researchId: string | null; error: string | null; reused: boolean; review: string; evidence: { title: string | null; images: string[]; offers: { price: string | null; currency: string | null }[] } | null };
@@ -101,7 +106,7 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
     if (busy) return;
     setBusy(true); setError(null);
     const mark = (v: string) => { if (launchKey) try { window.sessionStorage.setItem(launchMarker(launchKey), v); } catch { /* storage may be blocked */ } };
-    mark("pending");
+    mark(`pending:${Date.now()}`);
     try {
       const j = await api<{ id: string }>("/api/content/carousel", { method: "POST", body: { business, request, language, preset, assetIds, ideaId, manual: manual || undefined, scheduledAt: scheduledAt ?? undefined, origin: handoff?.origin, design: handoff?.design, launchKey } });
       mark(j.id);

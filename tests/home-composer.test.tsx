@@ -173,7 +173,11 @@ describe("D1: «Назад» never starts the home request again (live address, 
   it("a request already started in this tab reopens its carousel (or waits while it is being created) instead of creating a second", () => {
     const id = "11111111-2222-3333-4444-555555555555";
     expect(F.autostartDecision("http://x/s?autostart=1", handoff, store({ [F.launchMarker(handoff.launch)]: id }))).toEqual({ start: false, reopen: id });
-    expect(F.autostartDecision("http://x/s?autostart=1", handoff, store({ [F.launchMarker(handoff.launch)]: "pending" }))).toEqual({ start: false, reopen: null });
+    const now = 1_000_000_000;
+    expect(F.autostartDecision("http://x/s?autostart=1", handoff, store({ [F.launchMarker(handoff.launch)]: `pending:${now - 10_000}` }), now)).toEqual({ start: false, reopen: null });
+    // a tab closed mid-request leaves «pending»: after 2 min it is stale and the start goes to the server, which returns the carousel if it exists
+    expect(F.autostartDecision("http://x/s?autostart=1", handoff, store({ [F.launchMarker(handoff.launch)]: `pending:${now - F.PENDING_STALE_MS - 1}` }), now)).toEqual({ start: true, reopen: null });
+    expect(F.autostartDecision("http://x/s?autostart=1", handoff, store({ [F.launchMarker(handoff.launch)]: "pending" }), now)).toEqual({ start: true, reopen: null });
   });
   it("the studio link carries one launch id per request", () => {
     const q = new URL(B.studioHref({ business: "polar", language: "lv", brief: "x", autostart: true, launch: handoff.launch }), "http://x").searchParams;

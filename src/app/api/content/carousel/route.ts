@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { route, json } from "@/lib/http";
 import { guard, BusinessId } from "@/lib/content/carousel/guard";
-import { createCarouselPost, findLaunchedPost, queueGenerate } from "@/lib/content/carousel/pipeline";
+import { createCarouselPost, queueGenerate } from "@/lib/content/carousel/pipeline";
 import { extractUrls } from "@/lib/content/carousel/evidence";
 import { researchLinks } from "@/lib/content/carousel/research";
 
@@ -15,10 +15,9 @@ const Body = z.object({
 export const POST = route(async (req: Request) => {
   const b = Body.parse(await req.json());
   const { s, actor } = await guard(b.business);
-  // A home request is created once: «Назад», a second tab or a double start returns the same carousel instead of paying twice.
-  const again = b.launchKey ? await findLaunchedPost(b.launchKey, s.userId) : null;
-  if (again) return json({ id: again, links: [], reused: true });
   const post = await createCarouselPost({ ...b, userId: s.userId, scheduledAt: b.scheduledAt ? new Date(b.scheduledAt) : null });
+  // A home request is created once per person and business (unique index, race-safe): the twin gets the same carousel, no second build.
+  if (post.reused) return json({ id: post.id, links: [], reused: true });
   const urls = extractUrls(b.request);
   const links = urls.length ? await researchLinks(urls, { business: b.business, userId: s.userId }) : [];
   await queueGenerate(post.id, { actorId: actor.id ?? null, forceManual: b.manual });

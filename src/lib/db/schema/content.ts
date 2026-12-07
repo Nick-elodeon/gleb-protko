@@ -1,7 +1,8 @@
 /** Content and marketing: posts, IG account, ideas, campaigns. */
 import {
-  pgTable, uuid, text, integer, jsonb, boolean, index,
+  pgTable, uuid, text, integer, jsonb, boolean, index, uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { ts } from "./_helpers";
 import { postFormatEnum, postStatusEnum, pillarEnum, langEnum, businessEnum, channelEnum, campaignStatusEnum } from "./core";
 import type { Frame, VideoOptions, Lang } from "./core";
@@ -54,11 +55,14 @@ export const posts = pgTable("posts", {
   music: text("music"),
   createdBy: uuid("created_by"),
   approvedBy: uuid("approved_by"),
+  /** Home composer request id (0041): one person + one business + one request = at most one carousel (race-safe, ON CONFLICT). */
+  launchKey: text("launch_key"),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 }, (t) => [
   index("posts_status_idx").on(t.status),
   index("posts_scheduled_idx").on(t.scheduledAt),
+  uniqueIndex("posts_launch_key_idx").on(t.createdBy, t.business, t.launchKey).where(sql`${t.launchKey} is not null`),
 ]);
 
 export const postEvents = pgTable("post_events", {

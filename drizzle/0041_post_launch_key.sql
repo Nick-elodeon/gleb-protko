@@ -1,0 +1,2 @@
+ALTER TABLE "posts" ADD COLUMN "launch_key" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "posts_launch_key_idx" ON "posts" USING btree ("created_by","business","launch_key") WHERE "posts"."launch_key" is not null;

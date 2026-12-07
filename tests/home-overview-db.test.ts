@@ -128,4 +128,24 @@ describe("D1: one home request = at most one carousel (server idempotency)", () 
     const posts = await D().select().from(S().posts);
     expect(posts).toHaveLength(4);
   });
+
+  it("F1: two parallel requests with the same key make one post and one build (unique index, ON CONFLICT)", async () => {
+    const [u] = await D().insert(S().users).values({ email: "c@t.l", name: "c", passwordHash: "x", role: "owner" } as never).returning();
+    const { POST } = await import("@/app/api/content/carousel/route");
+    const key = "a3c2b1d0-0f1e-4d2c-9b8a-7f6e5d4c3b2a";
+    const req = (business: string) => POST(new Request("http://x/api/content/carousel", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ business, request: "Pirts rituāls ziemā, trīs slaidi", language: "lv", launchKey: key }) }));
+    enqueue.mockClear();
+    who.id = u!.id;
+    const rs = await Promise.all([req("polar"), req("polar"), req("polar")]);
+    const ids = await Promise.all(rs.map(async (r) => { expect(r.status).toBe(200); return ((await r.json()) as { id: string }).id; }));
+    expect(new Set(ids).size).toBe(1);
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(await D().select().from(S().posts)).toHaveLength(1);
+    // F2: the same key for the other business is another request: a new HomeStory post, never Polar's
+    const hs = (await (await req("homestory")).json()) as { id: string };
+    expect(hs.id).not.toBe(ids[0]);
+    const [row] = await D().select().from(S().posts).where(eq(S().posts.id, hs.id));
+    expect(row!.business).toBe("homestory");
+    expect(enqueue).toHaveBeenCalledTimes(2);
+  });
 });

@@ -101,7 +101,13 @@ describe("lessonsFor и план ИИ", () => {
   it("без ИИ-ключа (ротация) суббота тоже не планируется; если все слоты под правилом — честная заметка", async () => {
     delete process.env.ANTHROPIC_API_KEY; envm.resetEnvCache();
     await noSaturday();
-    const run = await pl.startPlanRun(owner, { businesses: ["polar"], weeks: 1, from });
+    // rotation placeholders exist only in Russian: a ru plan gets them, an lv plan stays empty with a note (owner 07.12, as in SA)
+    const lvRun = await pl.startPlanRun(owner, { businesses: ["polar"], weeks: 1, from, language: "lv" } as never);
+    const lvDone = await pl.executePlanRun(lvRun.id, { kind: "user", id: owner.userId });
+    const lvIdeas = await D().select().from(S().contentIdeas).where(eq(S().contentIdeas.planRunId, lvDone.id));
+    expect(lvIdeas).toHaveLength(0);
+    await D().execute(sql`truncate content_ideas, plan_runs restart identity cascade`);
+    const run = await pl.startPlanRun(owner, { businesses: ["polar"], weeks: 1, from, language: "ru" } as never);
     const done = await pl.executePlanRun(run.id, { kind: "user", id: owner.userId });
     const ideas = await D().select().from(S().contentIdeas).where(eq(S().contentIdeas.planRunId, done.id));
     expect(ideas.length).toBeGreaterThan(0);
@@ -109,7 +115,7 @@ describe("lessonsFor и план ИИ", () => {
     // правило «все дни» оставляет пустое окно, и заметка говорит почему
     await D().execute(sql`truncate design_lessons, content_ideas, plan_runs restart identity cascade`);
     await loop.createLesson({ business: "polar", area: "plan", rule: "Не публиковать никогда", kind: "rule", fns: ["content.slot"], constraint: { type: "quiet_hours", weekdays: [0, 1, 2, 3, 4, 5, 6] }, ownerDirect: true });
-    const run2 = await pl.startPlanRun(owner, { businesses: ["polar"], weeks: 1, from });
+    const run2 = await pl.startPlanRun(owner, { businesses: ["polar"], weeks: 1, from, language: "ru" } as never);
     const done2 = await pl.executePlanRun(run2.id, { kind: "user", id: owner.userId });
     const res = done2.result as { perBusiness: Record<string, { note?: string; ideaIds: string[] }> };
     expect(res.perBusiness.polar.ideaIds).toHaveLength(0);

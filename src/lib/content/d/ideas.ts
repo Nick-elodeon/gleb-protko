@@ -20,6 +20,7 @@ import { queuedMark } from "./idea-queued";
 import { reelNeedsMontage } from "@/lib/content/reel-state";
 import { topicScore } from "@/lib/pool/topic-match";
 import { autoPickPeopleOk, notPanelOutput, notPublishedImport } from "@/lib/pool/published-import";
+import { ideaLanguageOf } from "./plan-language";
 
 type Idea = typeof schema.contentIdeas.$inferSelect;
 type S = AuthSession;
@@ -204,8 +205,8 @@ export async function ideaFootage(ideaId: string): Promise<string[]> {
 
 const langOf = (idea: Idea, o?: Lang): Lang | undefined => {
   if (o) return o;
-  const l = (idea.details as { language?: unknown }).language;
-  return l === "ru" || l === "lv" || l === "en" ? l : undefined;
+  // an idea without a stored language (manual, trend, occasion, old): by its title — a Russian idea never silently becomes lv
+  return ideaLanguageOf(idea.details, idea.title);
 };
 
 /**

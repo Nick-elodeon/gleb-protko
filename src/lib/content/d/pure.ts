@@ -535,7 +535,7 @@ export function richIdeaBrief(i: { title: string; hook?: string | null; cta?: st
   const fp = (switched ? {} : d.format_plan ?? {}) as FormatPlan;
   const lines: string[] = [`Тема: ${i.title}.`];
   if (d.angle && !switched) lines.push(`Угол: ${d.angle}`);
-  if (i.hook) lines.push(`Крючок (первая строка / первые 1,5 секунды): ${i.hook}`);
+  if (i.hook) lines.push(switched ? `Смысл крючка (написать заново на нужном языке, не копировать): ${i.hook}` : `Крючок (первая строка / первые 1,5 секунды): ${i.hook}`);
   if (fp.reel?.length) lines.push("Сценарий ролика:", ...fp.reel.slice(0, 12).map((r) => `${r.sec}с — кадр: ${r.shot}; на экране: ${r.onscreen}${r.voice ? `; голос: ${r.voice}` : ""}`));
   if (fp.slides?.length) lines.push("Слайды:", ...fp.slides.slice(0, 10).map((r) => `${r.n}. [${r.role}] ${r.headline}${r.body ? ` — ${r.body}` : ""}`));
   if (fp.story?.length) lines.push("Кадры сторис:", ...fp.story.slice(0, 6).map((r) => `${r.frame}. ${r.text}${r.sticker ? ` (стикер: ${r.sticker})` : ""}`));

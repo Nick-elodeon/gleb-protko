@@ -18,7 +18,7 @@ export const DEFAULT_RULES: EstimateRules = {
     tulle: { fold: 2, allowance: 0.18, workHeight: 2, workMeters: 2, workPrice: 300, workCost: 150, tape: true, hooks: true },
     curtain: { fold: 2, allowance: 0.25, workHeight: 4, workMeters: 3, workPrice: 350, workCost: 175, tape: true, hooks: true },
     blackout: { fold: 1.5, allowance: 0.25, workHeight: 4, workMeters: 3, workPrice: 350, workCost: 175, tape: true, hooks: true },
-    roman: { fold: 1, allowance: 0, romanAdd: 0.35, workHeight: 0, workMeters: 0, workPrice: 2850, workCost: 1400, tape: false, hooks: false },
+    roman: { fold: 1, allowance: 0, romanAdd: 0.35, workHeight: 0, workMeters: 0, workPrice: 3000, workCost: 1400, tape: false, hooks: false },
     other: { fold: 1, allowance: 0, workHeight: 0, workMeters: 0, workPrice: 0, workCost: 0, tape: false, hooks: false },
   },
   tapeExtra: 0.1,

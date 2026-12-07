@@ -296,6 +296,13 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
           <h2 className="line-clamp-2 break-words text-lg font-bold" title={title}>{title}</h2>
         </div>
         <div className="ml-auto flex items-center gap-2">
+          {/* the design is changed for the whole carousel in one click from the header (SA: the template switch sits on the workspace, not inside a tab) */}
+          {!readOnly && !locked && (
+            <button type="button" className="btn-ghost min-h-[40px] max-w-[220px] px-3 text-sm" disabled={busy || running || dirty.length > 0}
+              title={dirty.length > 0 ? t("content.le.saveFirst") : t("content.cw.changeDesign")} onClick={() => setGalleryOpen(true)} data-testid="cw-design-header">
+              <span className="truncate"><span className="hidden sm:inline">{t("content.design.title")}: </span><b>{designName}</b> ▾</span>
+            </button>
+          )}
           <Pop label={t("content.cw.versionPicker")} testid="cw-versions" trigger={<><span className="hidden sm:inline">{t("content.cw.version")} </span><b>{viewVersion ?? p.currentVersion}</b> ▾</>}>
             {(close) => (
               <div role="radiogroup" aria-label={t("content.cw.versionPicker")} className="grid gap-0.5">

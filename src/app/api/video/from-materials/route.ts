@@ -30,7 +30,15 @@ export const POST = route(async (req: Request) => {
 export const GET = route(async (req: Request) => {
   const s = await requireSession("viewer");
   await assertVideoEnabled();
-  const st = fromMaterialsState(new URL(req.url).searchParams.get("job") ?? "", s.userId);
+  const url = new URL(req.url);
+  // ?ready=1: asked before the browser spends minutes recognising speech — can Claude answer right now?
+  if (url.searchParams.get("ready")) {
+    const { aiReadyFor } = await import("@/lib/ai/gateway");
+    const { CLAUDE_MONTAGE_AGENT } = await import("@/lib/video-editor/claude-montage");
+    const reason = await aiReadyFor(CLAUDE_MONTAGE_AGENT, "main");
+    return json({ ok: !reason, reason });
+  }
+  const st = fromMaterialsState(url.searchParams.get("job") ?? "", s.userId);
   if (!st) throw new HttpError(404, "Сборка не найдена (сервер перезапускался?). Запустите ещё раз.");
   return json(st);
 });

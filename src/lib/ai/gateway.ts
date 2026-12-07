@@ -51,7 +51,9 @@ export type RefusalReason =
   // wave 5: data policy and Gemini limits, decided by the gateway
   | "special_category" | "no_ai_contact" | "asset_class" | "image_limit" | "voice_limit"
   // S9: text of Polar clients never goes to a model (flag `ai.polar_triage_text` is the only way to allow it)
-  | "polar_client";
+  | "polar_client"
+  // the provider account has no money (Anthropic «credit balance is too low», Gemini 402/RESOURCE_EXHAUSTED): every call fails
+  | "no_credit" | "no_credit_gemini";
 
 export const REFUSAL_TEXT: Record<RefusalReason | "ai_failed" | "forced", string> = {
   no_key: "ИИ не подключён — шаг делает человек.",
@@ -66,6 +68,8 @@ export const REFUSAL_TEXT: Record<RefusalReason | "ai_failed" | "forced", string
   image_limit: "Лимит картинок ИИ (на пост или на день) исчерпан — возьмите своё фото или типографику.",
   voice_limit: "Лимит голосовых расшифровок в час исчерпан — введите текст вручную.",
   polar_client: "Клиент Polar: его переписка не уходит в ИИ — шаг делает человек.",
+  no_credit: "На счёте Anthropic (Claude) закончились деньги — пополните баланс в console.anthropic.com → Billing, затем повторите.",
+  no_credit_gemini: "На счёте Gemini закончились деньги — пополните баланс Google AI Studio, затем повторите.",
   ai_failed: "ИИ не справился с шагом — заполните вручную.",
   forced: "Шаг выбран для ручного выполнения.",
 };
@@ -76,6 +80,30 @@ export class AiUnavailable extends Error {
     this.name = "AiUnavailable";
   }
 }
+
+/**
+ * A provider account without money answers every call with the same error. After the first one the gateway refuses at once for
+ * 10 minutes (no 20-minute job that fails at its last step) and says plainly what to do. Topping up clears it after ≤ 10 min.
+ */
+const NO_CREDIT_HOLD_MS = 10 * 60_000;
+const noCreditAt = new Map<Provider, number>();
+export function creditRefusal(provider: Provider, e: unknown): RefusalReason | null {
+  const m = String((e as Error)?.message ?? e);
+  const out = provider === "gemini"
+    ? /RESOURCE_EXHAUSTED|\b402\b|prepayment|billing|credits? (are|is) (depleted|exhausted)/iu.test(m)
+    : /credit balance is too low|purchase credits|Plans ?& ?Billing/iu.test(m);
+  if (!out) return null;
+  noCreditAt.set(provider, Date.now());
+  return provider === "gemini" ? "no_credit_gemini" : "no_credit";
+}
+/** null while the provider's account is usable as far as the gateway knows; the refusal otherwise. */
+export function noCreditNow(provider: Provider): RefusalReason | null {
+  const at = noCreditAt.get(provider);
+  if (!at || Date.now() - at > NO_CREDIT_HOLD_MS) return null;
+  return provider === "gemini" ? "no_credit_gemini" : "no_credit";
+}
+/** Test hook. */
+export function _resetNoCredit(): void { noCreditAt.clear(); }
 
 export type PolicyResult =
   | { ok: true; key: string; tier: AgentModelTier; model: string; extraInstructions: string | null; provider: Provider }
@@ -105,6 +133,8 @@ export async function checkPolicy(agentKey: string, opts: {
   if (setting && !setting.enabled) return { ok: false, reason: "disabled" };
   const k = await resolveProviderKey(provider, cfg);
   if (!k.key) return { ok: false, reason: "no_key" };
+  const broke = noCreditNow(provider);
+  if (broke) return { ok: false, reason: broke };
   if ((opts.depth ?? 0) > MAX_CAUSATION_DEPTH) return { ok: false, reason: "depth" };
   const est = opts.estimateCents ?? 0;
   const spent = await spentCents(opts.now, undefined, opts.exec);
@@ -475,6 +505,8 @@ export async function callModel(c: GatewayCall): Promise<GatewayResult> {
     return { message, aiRunId, costCents: cost, model: policy.model, provider };
   } catch (e) {
     await fail(aiRunId, (e as Error).message, Date.now() - started);
+    const broke = creditRefusal(provider, e);
+    if (broke) throw new AiUnavailable(broke, aiRunId);
     throw e instanceof TimeoutError ? new Error(e.message) : e;
   }
 }
@@ -636,6 +668,8 @@ async function geminiDirect(c: GeminiDirect, modality: "image" | "audio", extra:
     return { out, aiRunId: res.aiRunId, model: res.policy.model, started, policyModel: res.policy.model };
   } catch (e) {
     await fail(res.aiRunId, (e as Error).message, Date.now() - started);
+    const broke = creditRefusal("gemini", e);
+    if (broke) throw new AiUnavailable(broke, res.aiRunId);
     throw e instanceof TimeoutError ? new Error(e.message) : e;
   }
 }
@@ -667,6 +701,8 @@ export async function generateImage(c: GenerateImageCall): Promise<GenerateImage
     return { images, text, aiRunId, costCents: cost, model };
   } catch (e) {
     await fail(aiRunId, (e as Error).message, Date.now() - started);
+    const broke = creditRefusal("gemini", e);
+    if (broke) throw new AiUnavailable(broke, aiRunId);
     throw e;
   }
 }
@@ -693,6 +729,8 @@ export async function transcribeAudio(c: TranscribeAudioCall): Promise<Transcrib
     return { text, aiRunId, costCents: cost, model };
   } catch (e) {
     await fail(aiRunId, (e as Error).message, Date.now() - started);
+    const broke = creditRefusal("gemini", e);
+    if (broke) throw new AiUnavailable(broke, aiRunId);
     throw e;
   }
 }
@@ -715,6 +753,8 @@ export async function geminiAudioText(c: Omit<GeminiDirect, "untrusted"> & { aud
     return { text, aiRunId, costCents: cost, model };
   } catch (e) {
     await fail(aiRunId, (e as Error).message, Date.now() - started);
+    const broke = creditRefusal("gemini", e);
+    if (broke) throw new AiUnavailable(broke, aiRunId);
     throw e;
   }
 }
@@ -746,4 +786,24 @@ export async function markInvalid(aiRunId: string, issues: unknown[], output: un
 
 export async function setRunOutput(aiRunId: string, output: unknown): Promise<void> {
   await db().update(schema.aiRuns).set({ output: output as never }).where(eq(schema.aiRuns.id, aiRunId));
+}
+
+const readyOkAt = new Map<string, number>();
+/**
+ * Before a long job (a montage from materials takes minutes of recognition and cutting before its first big AI call): can Claude
+ * answer for this agent right now? Policy (pause, key, budget, agent switch) and, at most every 2 minutes, a one-token ping that
+ * catches an account without money. null = go; otherwise the text for the person. A network hiccup never blocks (null).
+ */
+export async function aiReadyFor(agentKey: string, tier: AgentModelTier = "fast"): Promise<string | null> {
+  const p = await checkPolicy(agentKey, { tier });
+  if (!p.ok) return REFUSAL_TEXT[p.reason];
+  if (Date.now() - (readyOkAt.get(agentKey) ?? 0) < 2 * 60_000) return null;
+  try {
+    await withTimeout(15_000, (signal) => modelClient(p.key).create({ model: p.model, max_tokens: 1, messages: [{ role: "user", content: "ok" }] }, { timeoutMs: 15_000, signal }));
+    readyOkAt.set(agentKey, Date.now());
+    return null;
+  } catch (e) {
+    const broke = creditRefusal("anthropic", e);
+    return broke ? REFUSAL_TEXT[broke] : null;
+  }
 }

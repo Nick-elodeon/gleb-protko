@@ -23,6 +23,7 @@ import type { MaterialItem } from "@/lib/db/schema/pool";
 import { HttpError, type Session } from "@/lib/auth";
 import { assertCan, can } from "@/lib/auth/can";
 import { askJson, transcribeAudio, AiUnavailable } from "@/lib/ai";
+import { aiReadyFor } from "@/lib/ai/gateway";
 import { escapeUntrusted } from "@/lib/ai/untrusted";
 import { aiMayDescribe, describePeoplelessOn, GATE_TEXT } from "@/lib/pool/gate";
 import { ingestBuffer } from "@/lib/assets";
@@ -335,6 +336,9 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
   const dir = await mkdtemp(path.join(tmpdir(), "from-mat-"));
   let costCents = 0;
   try {
+    // 0. Claude must be able to answer before minutes of downloading and recognition (an empty account failed only at the end)
+    const notReady = await aiReadyFor(CLAUDE_MONTAGE_AGENT, "main");
+    if (notReady) throw new HttpError(503, notReady);
     // 1. files, probe, frames, voiced spans
     onStage("prepare");
     const clips: Clip[] = [];
@@ -607,7 +611,10 @@ export function startFromMaterials(s: Session, input: FromMaterialsInput): strin
   void buildFromMaterials(s, input, onStage).then(
     (result) => { jobs().set(id, { status: "done", startedAt, result, userId: s.userId, finishedAt: Date.now() }); },
     (e: unknown) => {
-      const message = e instanceof HttpError ? e.message : "Не получилось собрать ролик. Попробуйте ещё раз.";
+      // the reason stays visible (one line): a bare «не получилось» hid an empty AI account for 20 minutes
+      const message = e instanceof HttpError ? e.message
+        : e instanceof AiUnavailable ? e.message
+        : `Не получилось собрать ролик: ${String((e as Error)?.message ?? e).replace(/\s+/gu, " ").slice(0, 200)}`;
       if (!(e instanceof HttpError)) console.error("[from-materials]", (e as Error)?.message ?? e);
       jobs().set(id, { status: "error", startedAt, message, userId: s.userId, finishedAt: Date.now() });
     },
@@ -654,7 +661,11 @@ async function fixRecognition(words: Word[], business: Business, materialId: str
     cost(r.costCents ?? 0);
     const j = JSON.parse(r.text) as { text?: string; swear?: string[] };
     return correctedWords(words, j.text ?? "", j.swear ?? []);
-  } catch { return words; }
+  } catch (e) {
+    // an account without money is not a reason to keep the heard words and fail 10 minutes later: stop now, with the reason
+    if (e instanceof AiUnavailable && (e.reason === "no_credit" || e.reason === "budget" || e.reason === "paused")) throw new HttpError(503, e.message);
+    return words;
+  }
 }
 
 /**

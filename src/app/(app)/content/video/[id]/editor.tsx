@@ -395,7 +395,15 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     speechConsent: undefined,
     autoFrames, waitWords, onAutoDone: () => setAutoSave(true),
     // the run has started: this browser never starts it again, and the request leaves the document (the saved version cannot re-run it)
-    onAutoStart: () => { markAutoMontageStarted(project.id, proj.autoMontage?.at); if (proj.autoMontage) setProj(({ autoMontage: _a, ...rest }) => { void _a; return rest as MontageDoc; }); },
+    onAutoStart: async () => {
+      const at = proj.autoMontage?.at;
+      if (!at) return "claimed"; // an old `?auto=claude` link without a stored request
+      // whatever the answer, this copy of the document drops the request: a later autosave must not bring it back
+      markAutoMontageStarted(project.id, at);
+      setProj(({ autoMontage: _a, ...rest }) => { void _a; return rest as MontageDoc; });
+      try { return (await api<{ claimed: boolean }>(`/api/video/projects/${project.id}/auto-claim`, { method: "POST", body: { at } })).claimed ? "claimed" : "taken"; }
+      catch { return "failed"; }
+    },
     // SA onNeedWords: «Смонтировать» with no speech yet recognises it here, in the browser, then the plan call follows
     onNeedWords: () => recognise(proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru"),
   });

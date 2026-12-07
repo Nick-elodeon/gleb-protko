@@ -13,6 +13,7 @@ import type { MontagePlan } from "@/lib/montage/plan-schema";
 import { userActor, type Actor } from "@/lib/mutate";
 import type { VideoProject } from "@/lib/db/schema";
 import { VIDEO_LIMITS } from "./limits";
+import { cloudAudioAllowedFor, POLAR_AUDIO_LOCAL } from "./montage-asr";
 import { getProject, getVersion, stylePackFor } from "./service";
 import { linesForPlanner } from "./transcript";
 import { toProject, type MontageDoc } from "./doc";
@@ -36,6 +37,9 @@ export async function transcribeProject(s: Session, projectId: string, input: Tr
   if (!input.audio.length) throw new HttpError(400, "Звук не получен.");
   if (input.audio.length > VIDEO_LIMITS.maxAudioBytes) throw new HttpError(413, "Запись слишком длинная для расшифровки.");
   if (!(input.seconds > 0) || input.seconds > VIDEO_LIMITS.maxTotalSeconds + 0.5) throw new HttpError(413, `Длительность больше ${VIDEO_LIMITS.maxTotalSeconds} с.`);
+  // owner (07.12): a Polar client's voice goes to a cloud model only with the server switch MONTAGE_CLOUD_ASR_POLAR=1 — a browser's
+  // `consent=1` never opens it; the person recognises the speech on the computer («Распознать»)
+  if (!cloudAudioAllowedFor(p.business)) return manual("forced", POLAR_AUDIO_LOCAL);
   try {
     const r = await transcribeAudio({
       agentKey: "voice_transcriber", feature: "montage", audio: input.audio, mime: input.mime, seconds: Math.ceil(input.seconds),

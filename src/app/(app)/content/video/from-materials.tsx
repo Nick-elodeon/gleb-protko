@@ -47,7 +47,9 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
   /** what this computer could not do and the server does instead (shown, never silent) */
   const [note, setNote] = useState("");
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-  useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
+  const asrAbort = useRef<AbortController | null>(null);
+  const left = useRef(false);
+  useEffect(() => () => { left.current = true; if (timer.current) clearInterval(timer.current); asrAbort.current?.abort(); }, []);
 
   const usable = materials.filter((m) => !m.business || m.business === business);
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= maxClips ? p : [...p, id]));
@@ -64,24 +66,35 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
     const model = speech === "lv" ? "large-v3-turbo" as const : "small" as const;
     if (!(await gpuSupports(model))) { serverNote(asrErrorMessage(new Error("WEBGPU_NO_F16")), picked.length); return undefined; }
     const out: Record<string, { text: string; start: number; end: number }[]> = {};
+    const serverClips: number[] = [];
+    // leaving the page stops the recognition (the GPU and the model are freed in finally)
+    const ctl = new AbortController();
+    asrAbort.current = ctl;
     try {
       for (const [i, id] of picked.entries()) {
+        if (ctl.signal.aborted) return undefined;
         setLocal({ clip: i + 1, of: picked.length, p: null });
-        const res = await fetch(`/api/pool/${id}/audio`);
+        const res = await fetch(`/api/pool/${id}/audio`, { signal: ctl.signal });
         if (res.status === 404) continue; // no sound in this video: nothing to recognise (never the 1.5 GB original instead)
-        if (!res.ok) continue; // this clip only: the server recognises it
+        // this clip only: the server recognises it — said, not silent (≈5 min on the server)
+        if (!res.ok) { serverClips.push(i + 1); setNote(t("montage.fromMat.audioFailed", { list: serverClips.join(", ") })); continue; }
         const blob = await res.blob();
         try {
-          const words = await transcribeLocal(new File([blob], "speech.wav", { type: "audio/wav" }), speech, model, (p) => setLocal({ clip: i + 1, of: picked.length, p }), undefined, { keepModel: true });
+          const words = await transcribeLocal(new File([blob], "speech.wav", { type: "audio/wav" }), speech, model, (p) => setLocal({ clip: i + 1, of: picked.length, p }), ctl.signal, { keepModel: true });
           if (words.length) out[id] = words.map((w) => ({ text: w.text.slice(0, 80), start: Math.max(0, w.start), end: Math.max(w.start, w.end) }));
         } catch (e) {
+          if (ctl.signal.aborted) return undefined;
           // a sound this browser cannot decode: that clip goes to the server; anything else (model, GPU, memory) stops the computer's part
           if (/decode|demux|unsupported format|audio file is empty/iu.test(String((e as Error)?.message ?? e))) continue;
           serverNote(asrErrorMessage(e), picked.length - i);
           break;
         }
       }
+    } catch (e) {
+      if (ctl.signal.aborted) return undefined;
+      throw e;
     } finally {
+      if (asrAbort.current === ctl) asrAbort.current = null;
       await releaseAsrModel().catch(() => undefined);
       setLocal(null);
     }
@@ -95,6 +108,7 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
       const ready = await api<{ ok: boolean; reason: string | null }>("/api/video/from-materials?ready=1");
       if (!ready.ok) { setError(ready.reason ?? "ИИ сейчас недоступен."); return; }
       const deviceWords = await recogniseHere();
+      if (left.current) return; // the person left the page: no paid build for nobody
       const { jobId } = await api<{ jobId: string }>("/api/video/from-materials", { method: "POST", body: { business, materialIds: picked, language: lang, speechLanguage: speech, request, aiConsent: true, speechConsent: true, deviceWords } });
       setJob({ status: "running", stage: "prepare", elapsedSec: 0 });
       let misses = 0;

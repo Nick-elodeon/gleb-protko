@@ -124,8 +124,9 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   autoFrames?: boolean;
   /** an automatic run finished and its result is in the project: the editor saves a version */
   onAutoDone?: () => void;
-  /** an automatic run has just started (paid): the editor marks it so a reload or the saved version never starts it again */
-  onAutoStart?: () => void;
+  /** an automatic run is about to start (paid): the editor claims it on the server first — "taken" (another tab, browser or person
+   *  already runs it) and "failed" (the claim did not reach the server) stop it, so it is never paid twice */
+  onAutoStart?: () => Promise<"claimed" | "taken" | "failed">;
   /** a request brought from the post page («Попросить ИИ изменить»): prefilled, the person presses «Поправить» */
   initialFeedback?: string;
   /** `?auto=claude` (a fresh cut from materials): Claude's montage with graphics starts by itself once the video and words are loaded */
@@ -388,7 +389,11 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       await settle(r);
       void rate(r.plan);
       if (auto && onAutoDone) onAutoDone(); else say("Автомонтаж готов. Проверьте и сохраните версию.", "ok");
-    } catch (e) { fail(e); } finally { setPhase(""); }
+    } catch (e) {
+      fail(e);
+      // the automatic run is claimed once: after a failure the person retries by hand, with the same task and genre
+      if (auto) say(t("montage.auto.retry"), "info");
+    } finally { setPhase(""); }
   }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say, onAutoDone, onNeedWords, genre, rate, initialGenre, reference.skeleton, detection, autoRun]);
   // the words the editor recognised for a pressed «Смонтировать» have arrived: the plan call follows (SA)
   useEffect(() => { if (pendingRun.current && cw.length && !phase && !genreBlocks) { pendingRun.current = false; void run(false); } }, [cw.length, phase, genreBlocks, run]);
@@ -409,8 +414,12 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     autoStarted.current = true;
     setAutoWaiting(false);
     try { const u = new URL(window.location.href); u.searchParams.delete("auto"); u.searchParams.delete("req"); u.searchParams.delete("frames"); window.history.replaceState(window.history.state, "", u.toString()); } catch { /* old browser: harmless */ }
-    onAutoStartRef.current?.();
-    void run(true);
+    void (async () => {
+      const claim = onAutoStartRef.current ? await onAutoStartRef.current() : "claimed";
+      if (claim === "taken") { setError(t("montage.auto.taken")); return; }
+      if (claim === "failed") { setError(t("montage.auto.claimFailed")); return; }
+      void run(true);
+    })();
   }, [autoRun, ready, brand, canWrite, url, video, cw.length, plan, phase, run, waitWords]);
 
   async function updateStyle(change: (s: { examples: { name: string; code: string; props?: Record<string, unknown>; approvedAt?: string }[]; learnedRules: string[] }) => object) {

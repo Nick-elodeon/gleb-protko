@@ -66,12 +66,6 @@ export type ClipText = { start: number; end: number; text: string };
 
 // ------------------------------------------------------------------ pure helpers (tests)
 
-/** Polar speech goes to the AI only when the owner's flag allows it AND the client agreed (the tick); other businesses always. */
-export function speechBlockedFor(_business: Business, _consent: boolean, _blockedByFlag: boolean): boolean {
-  // owner's decision (06.12): montage speech of both brands goes to the AI, no consent tick, no flag
-  return false;
-}
-
 /** Voiced spans → transcription pieces of ≤ `max` s: neighbouring spans are joined while the piece fits, a long span is cut. */
 export function speechWindows(spans: readonly Span[], max: number = FROM_MATERIALS.windowSec, gap = 1.2): Span[] {
   const out: Span[] = [];
@@ -412,7 +406,8 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     if (!g.ok) throw new HttpError(400, `«${r.a.originalName ?? "видео"}»: ${GATE_TEXT[g.reason]}`);
   }
   // montage runs on Claude only: speech is recognised in the browser (Whisper, as in Social Assist) when the editor opens
-  const speechBlocked = speechBlockedFor(input.business, true, false) || true;
+  // the sound of these clips never goes to a cloud transcriber here (both brands): speech is recognised in the browser or by whisper.cpp
+  const speechBlocked = true;
   const dir = await mkdtemp(path.join(tmpdir(), "from-mat-"));
   let costCents = 0;
   try {
@@ -477,7 +472,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     let fixedN = 0;
     if (heardClips.length) onStage("speech", `проверяю текст 0/${heardClips.length}`);
     await eachLimit(heardClips, 3, async (c) => {
-      c.words = await fixRecognition(c.words, input.business, c.m.id, s.userId, (n) => { costCents += n; }, input.request);
+      c.words = await fixRecognition(c.words, input.business, c.m.id, s.userId, (n) => { costCents += n; }, input.request, input.speechLanguage);
       onStage("speech", `проверяю текст ${++fixedN}/${heardClips.length}`);
     });
     for (const c of heardClips) {
@@ -728,7 +723,7 @@ export async function recentVideoMaterials(s: Session, limit = 30) {
  * (lib/montage/align.ts: text from the script, time from recognition; a word whisper split or merged is no problem). Swear words are
  * named by the model too and marked (raw starts with "**") so the cutter takes them out. Any failure keeps the raw words.
  */
-async function fixRecognition(words: Word[], business: Business, materialId: string, userId: string | null, cost: (cents: number) => void, request = ""): Promise<Word[]> {
+async function fixRecognition(words: Word[], business: Business, materialId: string, userId: string | null, cost: (cents: number) => void, request = "", speechLanguage?: Lang): Promise<Word[]> {
   if (words.length < 2 || words.length > 1500) return words;
   try {
     // the main model (owner 07.12: the fast one left «drauksim nakama de» for «brauksim nākamnedēļ» and a nonsense hook);
@@ -744,12 +739,27 @@ async function fixRecognition(words: Word[], business: Business, materialId: str
     });
     cost(r.costCents ?? 0);
     const j = JSON.parse(r.text) as { text?: string; swear?: string[] };
-    return correctedWords(words, j.text ?? "", j.swear ?? []);
+    // a rejected correction is logged (the heard words stay, the swear marks are still added): visible in the server log, never silent
+    return correctedWords(words, j.text ?? "", j.swear ?? [], (why) => console.warn("[from-materials] recognition correction rejected", { materialId, why, words: words.length }), speechLanguage);
   } catch (e) {
     // an account without money is not a reason to keep the heard words and fail 10 minutes later: stop now, with the reason
     if (e instanceof AiUnavailable && (e.reason === "no_credit" || e.reason === "budget" || e.reason === "paused")) throw new HttpError(503, e.message);
     return words;
   }
+}
+
+export type CorrectionRejected = "length" | "translated" | "unrelated";
+/**
+ * The floor under the correction (controller 07.12): not SA's missing gate and not the old 34% one (it kept garbled Latvian at 0.29),
+ * but a guard against an answer that is not this speech at all — written in another language than what was heard (a translation), or
+ * sharing almost no word with it (< 10% matched: an invented text of the same length). Pure.
+ */
+export function correctionFloor(heard: readonly Word[], text: string, matched: number, expected?: Lang): CorrectionRejected | null {
+  // the language the owner set («Язык речи») wins over the heard words: Latvian misheard as Russian-looking syllables is not a translation
+  const was = expected ?? detectLanguage(heard.map((w) => w.raw ?? w.text)), now = detectLanguage([text]);
+  if (was && now && was !== now) return "translated";
+  if (matched < 0.1) return "unrelated";
+  return null;
 }
 
 /**
@@ -758,11 +768,13 @@ async function fixRecognition(words: Word[], business: Business, materialId: str
  * No «share of matched words» gate (SA has none): the worse the recognition, the fewer heard words look like the right ones — a gate kept
  * exactly the garbled Latvian («Suizdarīšu, a cēlāk») that the correction exists for. Unmatched words share the heard time (alignScript).
  */
-export function correctedWords(heard: readonly Word[], text: string, swear: readonly string[]): Word[] {
+export function correctedWords(heard: readonly Word[], text: string, swear: readonly string[], onReject?: (why: CorrectionRejected) => void, expected?: Lang): Word[] {
   const tokens = text.split(/\s+/u).filter((t) => /[\p{L}\p{N}]/u.test(t)).length;
   const plausible = tokens >= 2 && tokens >= heard.length * 0.4 && tokens <= heard.length * 2.5 + 3;
   const aligned = plausible ? alignWords(heard, text) : null;
-  const base: Word[] = aligned && aligned.words.length ? aligned.words.map((w) => ({ ...w, raw: w.text })) : heard.map((w) => ({ ...w }));
+  const why = !plausible ? "length" : correctionFloor(heard, text, aligned?.matched ?? 0, expected);
+  if (why) onReject?.(why);
+  const base: Word[] = !why && aligned && aligned.words.length ? aligned.words.map((w) => ({ ...w, raw: w.text })) : heard.map((w) => ({ ...w }));
   const bad = new Set(swear.map(keyOf).filter((k) => k.length >= 2));
   return base.map((w, i) => ({ ...w, id: i, ...(bad.has(keyOf(w.text)) || isProfane(w.text) ? { raw: `**${w.raw ?? w.text}` } : {}) }));
 }

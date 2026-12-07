@@ -16,6 +16,7 @@
  * данные, не дети). Иначе монтаж без ИИ: убраны паузы и кадр 9:16. Речь Polar в ИИ не уходит вообще (там бывает здоровье).
  * «Комментарий» к карточке → версия 2 монтажа по правке; правка становится уроком (`area=video`) и попадает в `lessonsFor`.
  */
+import { cloudAudioAllowedFor } from "./montage-asr";
 import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { AiProposal, Approval, Business, VideoProject } from "@/lib/db/schema";
@@ -206,7 +207,8 @@ export async function buildMontage(row: AiProposal, now = new Date()): Promise<v
   const gate = await aiGateForAsset(pay.assetId);
   const claude = await aiReady().catch(() => false);
   const aiMay = gate.ok && claude;
-  const speechBlocked = false; // owner's decision: montage speech of both brands goes to the AI
+  // owner (07.12): a Polar voice reaches the cloud transcriber only with MONTAGE_CLOUD_ASR_POLAR=1; without it the montage goes by frames and pauses
+  const speechBlocked = !cloudAudioAllowedFor(business);
   const a = await analyseVideo(buf, { frames: aiMay, audio: aiMay && !speechBlocked });
   if (a.probe.duration < 1) throw new Error(t("media.video.skipNone"));
   if (a.probe.duration > VIDEO_LIMITS.maxTotalSeconds + 0.05) throw new Error(t("media.video.skipTooLong", { max: VIDEO_LIMITS.maxTotalSeconds }));

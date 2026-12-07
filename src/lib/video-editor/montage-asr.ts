@@ -17,6 +17,8 @@ export const montageCloudAsrEnabled = (env: NodeJS.ProcessEnv = process.env) => 
 export const polarCloudAsrAllowed = (env: NodeJS.ProcessEnv = process.env) => env.MONTAGE_CLOUD_ASR_POLAR === "1";
 /** May the speech AUDIO of this business go to a cloud speech model? Polar: only by the owner's server switch, never by a browser's word. */
 export const cloudAudioAllowedFor = (business: Business, env: NodeJS.ProcessEnv = process.env) => business !== "polar" || polarCloudAsrAllowed(env);
+/** What the person sees when a Polar recording is refused by the cloud: the speech is recognised on this computer. */
+export const POLAR_AUDIO_LOCAL = "Речь клиентов Polar в облачную расшифровку не отправляется: нажмите «Распознать» — речь распознается на этом компьютере.";
 export const MONTAGE_ASR_MODEL = (env: NodeJS.ProcessEnv = process.env) => env.MONTAGE_ASR_MODEL?.trim() || "gemini-3.5-flash";
 export const MONTAGE_ASR_NUMBERS_MODEL = (env: NodeJS.ProcessEnv = process.env) => env.MONTAGE_ASR_NUMBERS_MODEL?.trim() || "gemini-3.1-pro-preview";
 export const montageNumberCheckEnabled = (env: NodeJS.ProcessEnv = process.env) => env.MONTAGE_ASR_NUMBER_CHECK !== "0";

@@ -173,3 +173,40 @@ describe("a Polar-like run end to end through the real timing chain (7 clips: gr
     expect(out.at(-1)!.end).toBeLessThanOrEqual(cut.seconds + 1e-6);
   });
 });
+
+describe("the floor under the recognition correction (controller 07.12)", async () => {
+  const { correctionFloor } = await import("@/lib/video-editor/from-materials");
+  const heard = [w("Suizdarīšu,", 0.2, 0.8, 0), w("a", 0.85, 0.95, 1), w("cēlāk", 1.0, 1.5, 2), w("drauksim", 2.0, 2.5, 3), w("nakama", 2.55, 2.9, 4), w("de", 2.95, 3.2, 5)];
+  it("the owner's case still passes: «drauksim nakama de» → «brauksim nākamnedēļ»", () => {
+    const why = vi.fn();
+    expect(correctedWords(heard, "Es izdarīšu, un pēc tam brauksim nākamnedēļ", [], why).map((x) => x.text).join(" ")).toContain("brauksim nākamnedēļ");
+    expect(why).not.toHaveBeenCalled();
+  });
+  it("a translation (Russian for Latvian speech) is rejected: the heard words stay, the swear marks still come", () => {
+    const why = vi.fn();
+    const out = correctedWords(heard, "Я сделаю, а потом поедем на следующей неделе", ["drauksim"], why);
+    expect(why).toHaveBeenCalledWith("translated");
+    expect(out.map((x) => x.text)).toEqual(heard.map((x) => x.text));
+    expect(out[3].raw).toBe("**drauksim");
+  });
+  it("an invented text of the same length and language is rejected", () => {
+    const why = vi.fn();
+    const out = correctedWords(heard, "Šodien laiks ir ļoti silts ārā", [], why);
+    expect(why).toHaveBeenCalledWith("unrelated");
+    expect(out.map((x) => x.text)).toEqual(heard.map((x) => x.text));
+  });
+  it("the floor itself: same speech passes, translation and unrelated do not", () => {
+    expect(correctionFloor(heard, "Es izdarīšu, un pēc tam brauksim nākamnedēļ", 0.29)).toBeNull();
+    expect(correctionFloor(heard, "I will do it and then we go next week", 0.29)).toBe("translated");
+    expect(correctionFloor(heard, "Šodien laiks ir ļoti silts", 0.05)).toBe("unrelated");
+  });
+});
+
+describe("the floor knows the language the owner set", async () => {
+  const { correctionFloor } = await import("@/lib/video-editor/from-materials");
+  it("Latvian heard as Russian-looking syllables, corrected into Latvian with «Язык речи» = lv: kept", () => {
+    const heard = [w("сузда", 0, 0.5, 0), w("рышу", 0.5, 0.9, 1), w("брау", 1, 1.4, 2), w("ксим", 1.4, 1.8, 3)];
+    expect(correctionFloor(heard, "Es izdarīšu, brauksim nākamnedēļ", 0.2, "lv")).toBeNull();
+    expect(correctionFloor(heard, "Es izdarīšu, brauksim nākamnedēļ", 0.2)).toBe("translated");
+  });
+});

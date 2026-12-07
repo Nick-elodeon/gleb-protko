@@ -149,6 +149,8 @@ export const MontageDocSchema = z.object({
   /** Claude montage: animations on the timeline + the plan with their code. */
   anims: z.array(Anim).max(40).optional(),
   claude: ClaudePlanSchema.optional(),
+  /** SA removedPunches: punch zooms the person removed (source seconds); an AI revision never brings them back. Undo of the removal drops the entry with it. */
+  removedPunches: z.array(z.object({ start: t, end: t })).max(100).optional(),
   /** Music quieter on a stretch («Приглушить музыку здесь»): source seconds, `level` 0..1 of the track volume. */
   musicDips: z.array(z.object({ start: t, end: t, level: num.min(0).max(1) })).max(40).optional(),
   /** Photos / videos of the business's materials over the montage («Свой материал»). */

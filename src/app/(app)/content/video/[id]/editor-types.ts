@@ -8,7 +8,7 @@ export type EditorProps = {
   /** SA CAP1: accurate caption text from the server (MONTAGE_CLOUD_ASR, on as on SA prod); `polarAllowed` = the owner switched it on for Polar without a tick */
   cloudAsr?: { enabled: boolean; polarAllowed: boolean };
   project: {
-    id: string; title: string; business: "polar" | "homestory"; businessName: string; currentVersion: number; exportedVersion: number | null;
+    id: string; title: string; business: "polar" | "homestory"; businessName: string; /** short business name for the chip in the top bar */ businessShort?: string; currentVersion: number; exportedVersion: number | null;
     exportAssetId: string | null; postId: string | null; sourceName: string | null; sourceBytes: number | null; archived: boolean;
   };
   doc: MontageDoc;

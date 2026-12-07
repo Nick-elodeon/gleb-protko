@@ -30,11 +30,11 @@ function Thumb({ src, format }: { src: string | null; format: keyof typeof FORMA
   return src && !bad ? <img src={src} alt="" loading="lazy" onError={() => setBad(true)} className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-muted"><Icon name={format} className="h-8 w-8" /></div>;
 }
 
-export function LibraryView({ businesses, canWrite, scope = "all" }: { businesses: string[]; canWrite: boolean; scope?: string }) {
+export function LibraryView({ businesses, canWrite, scope = "all", initialStatus = "" }: { businesses: string[]; canWrite: boolean; scope?: string; initialStatus?: string }) {
   const toast = useToast();
   const [data, setData] = useState<Resp | null>(null);
   const [best, setBest] = useState<Best[]>([]);
-  const [q, setQ] = useState(""), [status, setStatus] = useState(""), [format, setFormat] = useState(""), [fav, setFav] = useState(false), [tag, setTag] = useState("");
+  const [q, setQ] = useState(""), [status, setStatus] = useState(initialStatus), [format, setFormat] = useState(""), [fav, setFav] = useState(false), [tag, setTag] = useState("");
   // Бизнес — из общего переключателя в шапке: своего второго фильтра «Оба бизнеса» здесь нет.
   const biz = scope === "polar" || scope === "homestory" ? scope : "";
   const [sel, setSel] = useState<Set<string>>(new Set());

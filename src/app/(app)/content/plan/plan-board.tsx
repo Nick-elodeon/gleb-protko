@@ -62,7 +62,7 @@ function plural(n: number, one: string, few: string, many: string) {
 }
 const WEEKDAY = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
-export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiReady, canWrite, canApprove, defaultLanguage = "lv" }: { defaultLanguage?: LangCode; initialIdeas: IdeaView[]; businesses: Biz[]; scope?: Biz | "all"; today: string; aiReady: boolean; canWrite: boolean; canApprove: boolean }) {
+export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiReady, canWrite, canApprove, defaultLanguage = "lv", initialBuild = null }: { /** home composer «Контент-план» (SA `/create/plan?goal&brand&language`): «Собрать неделю» opens filled in; nothing starts without confirmation */ initialBuild?: { business: Biz; language: LangCode; goal: string } | null; defaultLanguage?: LangCode; initialIdeas: IdeaView[]; businesses: Biz[]; scope?: Biz | "all"; today: string; aiReady: boolean; canWrite: boolean; canApprove: boolean }) {
   const toast = useToast();
   const router = useRouter();
   const [ideas, setIdeas] = useState(initialIdeas);
@@ -74,7 +74,9 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
   const [offset, setOffset] = useState(0);
   const [run, setRun] = useState<Run | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [buildOpen, setBuildOpen] = useState(false);
+  const [buildOpen, setBuildOpen] = useState(Boolean(initialBuild && canWrite));
+  // The hand-off opens the dialog once; the address loses it, so a reload does not open it again.
+  useEffect(() => { if (initialBuild) router.replace("/content/plan", { scroll: false }); }, [initialBuild, router]);
   const [addOpen, setAddOpen] = useState(false);
   const [edit, setEdit] = useState<IdeaView | null>(null);
   const [confirmDel, setConfirmDel] = useState<IdeaView | null>(null);
@@ -330,7 +332,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
         </details>
       )}
 
-      {buildOpen && <BuildDialog businesses={biz === "all" ? businesses : [biz]} all={businesses} aiReady={aiReady} defaultLanguage={defaultLanguage} onClose={() => setBuildOpen(false)} onStarted={(r) => { setRun(r); setBuildOpen(false); timer.current = setTimeout(poll, 1500); }} />}
+      {buildOpen && <BuildDialog businesses={initialBuild ? [initialBuild.business] : biz === "all" ? businesses : [biz]} all={businesses} aiReady={aiReady} defaultLanguage={initialBuild?.language ?? defaultLanguage} initialGoal={initialBuild?.goal} onClose={() => setBuildOpen(false)} onStarted={(r) => { setRun(r); setBuildOpen(false); timer.current = setTimeout(poll, 1500); }} />}
       {addOpen && <AddDialog businesses={businesses} defaultBiz={biz === "all" ? businesses[0] : biz} onClose={() => setAddOpen(false)} onSave={async (b) => { const r = await act("create", { action: "create", ...b }, t("content.planBoard.ideyaDobavlena")); if (r) setAddOpen(false); }} />}
       {edit && <IdeaDialog it={edit} businesses={businesses} canWrite={canWrite} busy={busy} onClose={() => setEdit(null)} onAnalyse={() => analyse([edit.id])}
         onAct={async (body, ok) => { const r = await act<{ postId?: string; labItemId?: string; idea?: IdeaView; note?: string }>(String(body.action), { ...body, id: edit.id }, ok); if (r) setEdit(null); if (r?.postId && body.action === "draft") router.push(`/content/posts/${r.postId}`); return r; }} />}
@@ -358,12 +360,12 @@ function IdeaCard({ it, today, onOpen, bind, dragging, wide }: { it: IdeaView; t
   );
 }
 
-function BuildDialog({ businesses, all, aiReady, defaultLanguage = "lv", onClose, onStarted }: { businesses: Biz[]; all: Biz[]; aiReady: boolean; defaultLanguage?: LangCode; onClose: () => void; onStarted: (r: Run) => void }) {
+function BuildDialog({ businesses, all, aiReady, defaultLanguage = "lv", initialGoal = "", onClose, onStarted }: { businesses: Biz[]; all: Biz[]; aiReady: boolean; defaultLanguage?: LangCode; initialGoal?: string; onClose: () => void; onStarted: (r: Run) => void }) {
   const toast = useToast();
   const [sel, setSel] = useState<Biz[]>(businesses);
   const [weeks, setWeeks] = useState(2);
   const [trial, setTrial] = useState(true);
-  const [goal, setGoal] = useState("");
+  const [goal, setGoal] = useState(initialGoal.slice(0, 400));
   const [networks, setNetworks] = useState<IdeaNetwork[]>(["instagram", "facebook", "threads"]);
   const [language, setLanguage] = useState<LangCode>(defaultLanguage);
   const [busy, setBusy] = useState(false);

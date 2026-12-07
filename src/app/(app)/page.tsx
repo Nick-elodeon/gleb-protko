@@ -40,6 +40,8 @@ import { burning } from "@/lib/today/burning";
 import { OwnerToday, type AiNow } from "@/components/today/owner-today";
 import { t as tl } from "@/i18n";
 import { initLocale } from "@/i18n/server";
+import { HomeBoard, HomeComposer } from "@/components/today/content-home";
+import { homeContentProps } from "@/lib/content/home-props";
 
 export const dynamic = "force-dynamic";
 
@@ -90,6 +92,9 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   if (staff) {
     const d = await myDay(session, now);
     const closeBiz = session.businesses.includes("homestory") ? "homestory" : "polar";
+    // SMM: the content home (SA «Главная»: composer, «Ваша работа», two lists) above the day.
+    const home = session.job === "smm" ? await homeContentProps(session, scope) : null;
+    if (home) return <div className="page-wide space-y-6">{header}{home.composer && <HomeComposer {...home.composer} />}<HomeBoard {...home.board} /><div className="max-w-xl"><MyDayView day={d} closeHref={null} /></div></div>;
     return <div className="page-wide max-w-xl space-y-4">{header}<MyDayView day={d} closeHref={session.job === "smm" ? null : `/?close=day&biz=${closeBiz}`} /></div>;
   }
 
@@ -102,14 +107,14 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     const single = biz.length === 1 ? biz[0] : undefined;
     await sweepApprovals().catch(() => undefined); // expire what ran out, carry out batches whose undo window passed
     const owner = session.role === "owner";
-    const [total, perBiz, feed, facts, ag, setup, aiD, checked, st] = await Promise.all([
+    const [total, perBiz, feed, facts, ag, setup, aiD, checked, st, home] = await Promise.all([
       ownerLine(session, day, { business: single ?? "all" }),
       biz.length > 1 ? Promise.all(biz.map(async (b) => ({ biz: b, name: BIZ[b].short, data: await ownerLine(session, day, { business: b }) }))) : Promise.resolve([]),
       buildTodayFeed(session, { business: single, now }),
       ownerToday(biz, now),
       agenda(biz, now),
       owner ? loadSetup(session, now) : Promise.resolve(null),
-      aiDay(now), checkedToday(now), aiStatus(now).catch(() => null),
+      aiDay(now), checkedToday(now), aiStatus(now).catch(() => null), homeContentProps(session, scope),
     ]);
     // менеджер HomeStory: «Мои заявки сегодня» над лентой (П9, 03-spec §3.2); деньги в этом блоке не показываем
     const myLeads = session.role === "manager" && session.job === "manager" && session.businesses.includes("homestory") ? await myLeadsToday(session.userId, session.businesses.filter((b) => b === "homestory")) : null;
@@ -128,11 +133,13 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
           <h1 className="h1 mt-1">{greeting(now)}, {first}</h1>
         </header>
         {myLeads && <MyLeadsTodayCard data={myLeads} />}
+        {home?.composer && <HomeComposer {...home.composer} />}
         <OwnerToday
           line={lineModel(total, now, perBiz)} feed={feed} setup={setup} canBatch={holdsAuthority(session, {})}
           burn={burning({ overdueTasks: facts.facts["tasks.overdue"], stuckOrders: facts.facts["orders.stuck"], lateReplies: facts.facts["unanswered.late"] })}
           agenda={ag.filter((t) => t.kind !== "task" || t.at >= now)} aiDay={aiD} checked={checked} ai={ai} now={now} initialChip={sp.f === "money" || sp.f === "clients" || sp.f === "content" || sp.f === "ads" ? sp.f : undefined}
         />
+        {home && <HomeBoard {...home.board} />}
       </div>
     );
   }
@@ -141,11 +148,13 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const [dg, pending] = await Promise.all([digest("daily", { biz, now, session, today }), pendingApprovalsFor(session)]);
   const views = await approvalViews(session, pending);
   const green = { green: views.filter((v) => v.green).length, total: today.facts.decisions ?? 0, groups: today.decisionGroups.map((g) => ({ label: g.label, n: g.n })) };
-  const jarvisReady = await aiReady();
+  const [jarvisReady, home] = await Promise.all([aiReady(), homeContentProps(session, scope)]);
   return (
     <div className="page-wide space-y-6">
       {header}
+      {home?.composer && <HomeComposer {...home.composer} />}
       <OwnerView biz={biz} today={today} dg={dg} green={green} money={seesMoney(session) && (session.role === "owner" || session.flags.finance)} canEditGoals={session.role === "owner"} />
+      {home && <HomeBoard {...home.board} />}
       <section aria-label="Jarvis">
         {jarvisReady ? <CommandBar /> : <NotConnected what={tl("today.page.assistentAi")} manualAction={tl("today.page.vseDannyeDostupnyV")} href="/settings#integrations" hrefLabel={tl("today.page.podklyuchitPomoschnika")} />}
       </section>

@@ -24,7 +24,7 @@ import { withPhotoBackground } from "@/lib/content-core/carousel-layout";
 import { photoFill } from "./photo-fill";
 import { pickBrandPhotos } from "./brand-photos";
 import { recordPostUsage } from "@/lib/pool/usage";
-import { defaultPostDesign, postDesignOfLayers } from "./design-store";
+import { requestedPostDesign, postDesignOfLayers } from "./design-store";
 import type { PostDesign } from "./design";
 import { gateSlide } from "./pixel-qa";
 import { metricsFontResolver } from "@/lib/content-core/font-metrics";
@@ -201,7 +201,7 @@ export async function buildVersion(i: BuildInput): Promise<{ version: number; qu
   const prev = i.prevLayers === undefined ? await currentLayers(i.postId) : i.prevLayers;
   const composition = withDerivedAlt(i.composition);
   const backgrounds = await resolveBackgrounds({ ...i, composition }, brief, prev);
-  const design: PostDesign | null = i.design ?? (prev?.length ? postDesignOfLayers(prev) : await defaultPostDesign(brief.kit));
+  const design: PostDesign | null = i.design ?? (prev?.length ? postDesignOfLayers(prev) : await requestedPostDesign(i.postId, brief.kit));
   const poolPhotos = backgrounds.flatMap((b, idx) => (b.fromPool && b.assetId ? [{ idx, assetId: b.assetId }] : []));
   const layerInput = { composition, kit: brief.kit, preset: brief.preset, evidence: brief.evidence, backgrounds, design };
   const built = buildLayers(layerInput);

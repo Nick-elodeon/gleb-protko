@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { readStashedBrief, shouldAutostart } from "@/lib/content/home-brief";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { api, errorMessage } from "@/lib/api-client";
@@ -7,6 +8,8 @@ import { NotConnected } from "@/components/ui/not-connected";
 import { t as tl } from "@/i18n";
 
 export type Preset = { id: string; label: string; hint: string };
+/** From the home composer: start at once (SA `autostart=1`), a long brief kept in sessionStorage (`briefRef`), where it came from, the design picked. */
+export type Handoff = { autostart: boolean; briefRef: string | null; origin?: string; design?: string };
 type Link = { url: string; ok: boolean; researchId: string | null; error: string | null; reused: boolean; review: string; evidence: { title: string | null; images: string[]; offers: { price: string | null; currency: string | null }[] } | null };
 type Estimate = { slides: number; images: number; totalCents: number; textCents: number; imageCents: number; imagesAvailable: boolean; imagesNote?: string | null };
 
@@ -14,7 +17,7 @@ const HINTS = ["Покажи товар крупно, без скидок", "С�
 const URL_RE = /https?:\/\/[^\s<>"')]+/giu;
 
 /** Carousel request (rows 1, 3, 5, 6, 17): brief, goal preset, links with per-link explanations, estimate, manual twin without a key. */
-export function CarouselForm({ business, language, ideaId, assetIds, presets, initialBrief, aiReady, geminiReady, readiness, scheduledAt, voice = false, initialPreset }: { initialPreset?: string;
+export function CarouselForm({ business, language, ideaId, assetIds, presets, initialBrief, aiReady, geminiReady, readiness, scheduledAt, voice = false, initialPreset, handoff = null }: { initialPreset?: string; handoff?: Handoff | null;
   business: "polar" | "homestory"; language: "lv" | "ru" | "en"; ideaId: string | null; assetIds: string[]; presets: Preset[]; initialBrief: string; aiReady: boolean; geminiReady: boolean;
   readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }>; scheduledAt?: string | null; voice?: boolean;
 }) {
@@ -50,6 +53,26 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
     return () => clearTimeout(t);
   }, [business, preset, request]);
 
+  // Home hand-off: the long brief arrives from sessionStorage after mount; then, once, the creation starts by itself (SA studio autostart).
+  // `autostart` is taken off the address first, so «Назад» or a reload never starts a second carousel.
+  const [handoffReady, setHandoffReady] = useState(!handoff?.briefRef);
+  useEffect(() => {
+    if (!handoff?.briefRef) return;
+    const text = readStashedBrief(window.sessionStorage, handoff.briefRef);
+    if (text) setRequest(text.slice(0, 4000));
+    setHandoffReady(true);
+  }, [handoff?.briefRef]);
+  const started = useRef(false);
+  useEffect(() => {
+    if (!handoff?.autostart || !handoffReady || started.current) return;
+    started.current = true;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("autostart");
+    window.history.replaceState(window.history.state, "", url.toString());
+    if (shouldAutostart({ request, aiReady })) void create(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handoff?.autostart, handoffReady]);
+
   async function check() {
     setChecking(true); setError(null);
     try { setLinks((await api<{ links: Link[] }>("/api/content/research", { method: "POST", body: { business, urls, fresh: false } })).links); }
@@ -60,7 +83,7 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
     if (busy) return;
     setBusy(true); setError(null);
     try {
-      const j = await api<{ id: string }>("/api/content/carousel", { method: "POST", body: { business, request, language, preset, assetIds, ideaId, manual: manual || undefined, scheduledAt: scheduledAt ?? undefined } });
+      const j = await api<{ id: string }>("/api/content/carousel", { method: "POST", body: { business, request, language, preset, assetIds, ideaId, manual: manual || undefined, scheduledAt: scheduledAt ?? undefined, origin: handoff?.origin, design: handoff?.design } });
       router.push(`/content/posts/${j.id}`);
     } catch (e) { setError(errorMessage(e)); setBusy(false); }
   }

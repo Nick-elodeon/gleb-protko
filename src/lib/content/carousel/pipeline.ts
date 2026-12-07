@@ -13,17 +13,22 @@ import { loadFeatureFlags } from "@/lib/auth/flags";
 import type { Actor } from "@/lib/mutate";
 import { enqueue, Q } from "@/lib/queue";
 import "./build";
+import { DESIGN_REQUEST_EVENT, isRequestableDesign } from "./design-store";
 import { carouselComposer, carouselRevision } from "./composer";
 import type { PostQuality } from "./checks";
 
 export type CreateCarouselInput = {
   business: Business; request: string; language?: Lang; preset?: string; assetIds?: string[]; ideaId?: string | null; origin?: string; userId: string | null; scheduledAt?: Date | null;
+  /** The design picked before creation (home composer «Дизайн»): `style` or a template id; «auto»/absent = the brand default. */
+  design?: string | null;
 };
 
 export async function createCarouselPost(i: CreateCarouselInput): Promise<Post> {
   if (!i.request.trim() && !i.ideaId) throw new UserError("Опишите, что показать в карусели, или выберите идею.", 400);
   const p = await createPost({ format: "carousel", business: i.business, language: i.language, brief: i.request.trim(), assetIds: i.assetIds, userId: i.userId, autoGenerate: false, scheduledAt: i.scheduledAt });
   const [row] = await db().update(schema.posts).set({ preset: i.preset ?? "auto", origin: i.origin ?? "manual", ideaId: i.ideaId ?? null }).where(eq(schema.posts.id, p.id)).returning();
+  // The first build reads it (`requestedPostDesign`): the carousel is drawn in that look at once, no second rebuild.
+  if (i.design && isRequestableDesign(i.design)) await logEvent(p.id, DESIGN_REQUEST_EVENT, i.design);
   return row!;
 }
 

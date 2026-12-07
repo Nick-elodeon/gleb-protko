@@ -9,7 +9,7 @@ import { DateSections } from "@/components/ui/date-sections";
 import { fmtDateTime } from "@/components/ui/datetime";
 import { api, errorMessage } from "@/lib/api-client";
 import { PoolUploader, type Uploaded } from "@/components/marketing/pool-uploader";
-import { CarouselForm, type Preset } from "./carousel-form";
+import { CarouselForm, type Handoff, type Preset } from "./carousel-form";
 import { PHOTO_TEXT as PT } from "@/lib/content/photo-texts";
 import Link from "next/link";
 import { t } from "@/i18n";
@@ -27,14 +27,14 @@ const FORMATS = [
   { id: "reel", label: "Reels", get hint() { return t("content.studio.videoMontazhVoVkladke"); } },
 ] as const;
 
-export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = "polar", aiReady = true, slot = null, carousel = null, initialPreset = null, initialSelected = [], initialBrief = "", v2 = false, proposal = null, languages, ideaLanguage, ideaBriefs = null }: { ideaLanguage?: Lang; /** the idea's brief written for each language (the person may pick another language than the idea's) */ ideaBriefs?: Record<Lang, string> | null; languages?: Partial<Record<"polar" | "homestory", Lang>>; proposal?: { id: string; postId: string | null; count: number } | null; v2?: boolean; initialSelected?: string[]; initialBrief?: string; initialPreset?: string | null; assets: A[]; ideas: Idea[]; initialIdea: Idea | null; defaultBusiness?: "polar" | "homestory"; aiReady?: boolean; slot?: { at: string | null; format: Idea["format"] | null } | null; carousel?: { presets: Preset[]; geminiReady: boolean; voice?: boolean; readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }> } | null }) {
+export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = "polar", aiReady = true, slot = null, carousel = null, initialPreset = null, initialSelected = [], initialBrief = "", v2 = false, proposal = null, languages, ideaLanguage, ideaBriefs = null, initialLanguage, handoff = null }: { initialLanguage?: Lang; /** home composer hand-off: start at once, long brief from sessionStorage, origin, design */ handoff?: Handoff | null; ideaLanguage?: Lang; /** the idea's brief written for each language (the person may pick another language than the idea's) */ ideaBriefs?: Record<Lang, string> | null; languages?: Partial<Record<"polar" | "homestory", Lang>>; proposal?: { id: string; postId: string | null; count: number } | null; v2?: boolean; initialSelected?: string[]; initialBrief?: string; initialPreset?: string | null; assets: A[]; ideas: Idea[]; initialIdea: Idea | null; defaultBusiness?: "polar" | "homestory"; aiReady?: boolean; slot?: { at: string | null; format: Idea["format"] | null } | null; carousel?: { presets: Preset[]; geminiReady: boolean; voice?: boolean; readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }> } | null }) {
   const router = useRouter();
   const [business, setBusiness] = useState<"polar" | "homestory">(defaultBusiness);
   const [assets, setAssets] = useState(initial);
   const [selected, setSelected] = useState<string[]>(initialSelected);
   const [format, setFormat] = useState<Idea["format"]>(initialIdea?.format ?? slot?.format ?? (proposal ? "post" : "story"));
-  const [language, setLanguageRaw] = useState<Lang>(ideaLanguage ?? languages?.[defaultBusiness] ?? "lv");
-  const langTouched = useRef(ideaLanguage !== undefined);
+  const [language, setLanguageRaw] = useState<Lang>(ideaLanguage ?? initialLanguage ?? languages?.[defaultBusiness] ?? "lv");
+  const langTouched = useRef(ideaLanguage !== undefined || initialLanguage !== undefined);
   // another language for an idea: the brief that has not been edited by hand is rebuilt in it (no text of the other language goes to the writer)
   const setLanguage = (l: Lang) => {
     langTouched.current = true;
@@ -201,7 +201,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
           </div>
           {carousel && format === "carousel" ? (
             <CarouselForm business={business} language={language} ideaId={ideaId} assetIds={selected} presets={carousel.presets} initialBrief={brief} aiReady={aiReady}
-              geminiReady={carousel.geminiReady} voice={carousel.voice} readiness={carousel.readiness} scheduledAt={slot?.at} initialPreset={initialPreset ?? undefined} />
+              geminiReady={carousel.geminiReady} voice={carousel.voice} readiness={carousel.readiness} scheduledAt={slot?.at} initialPreset={initialPreset ?? undefined} handoff={handoff} />
           ) : (
             <>
           <div>

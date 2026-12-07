@@ -30,8 +30,9 @@ import { ackKey } from "@/lib/marketing/creative/lint";
 
 export const dynamic = "force-dynamic";
 
-export default async function PostPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function PostPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<{ returnTo?: string }> }) {
   const { id } = await params;
+  const returnTo = (await searchParams)?.returnTo;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, id));
   if (!post) notFound();
@@ -49,7 +50,9 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
   const planOn = flags["content.plan"] === true;
   const carouselMode = post.format === "carousel" && Boolean(post.preset) && flags["content.carousel"];
   const backWeek = post.scheduledAt ? differenceInCalendarDays(startOfWeek(toZonedTime(post.scheduledAt, tz), { weekStartsOn: 1 }), startOfWeek(toZonedTime(new Date(), tz), { weekStartsOn: 1 })) / 7 : 0;
-  const back = post.scheduledAt || !planOn
+  // `?returnTo=/` (home «Ближайшие / Недавние», SA `returnTo`): «Назад» leads back to «Сегодня». Only known in-panel places.
+  const back = returnTo === "/" ? { href: "/", label: tl("content.home.backToday") }
+    : post.scheduledAt || !planOn
     ? { href: `/content/plan?view=calendar${backWeek ? `&w=${backWeek}` : ""}`, label: tl("content.postPage.kalendar") }
     : { href: "/content/plan", label: tl("content.postPage.plan") };
   const chips = (await db().select().from(schema.publicationDeliveries).where(eq(schema.publicationDeliveries.postId, id)).orderBy(schema.publicationDeliveries.createdAt))

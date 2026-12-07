@@ -8,7 +8,7 @@ import { researchLinks } from "@/lib/content/carousel/research";
 const Body = z.object({
   business: BusinessId, request: z.string().max(4000).default(""), language: z.enum(["lv", "ru", "en"]).optional(), preset: z.string().max(40).optional(),
   assetIds: z.array(z.string().uuid()).max(20).default([]), ideaId: z.string().uuid().nullish(), origin: z.string().max(20).optional(),
-  manual: z.boolean().optional(), scheduledAt: z.string().datetime({ offset: true }).nullish(),
+  manual: z.boolean().optional(), scheduledAt: z.string().datetime({ offset: true }).nullish(), design: z.string().max(40).nullish(),
 });
 
 /** Create a carousel post and start composing. Links in the request are researched first (so the composer sees reviewed evidence). */

@@ -1,0 +1,97 @@
+/**
+ * WP1: «Ваша работа» / «Ближайшие публикации» / «Недавние материалы» read from the panel's posts and plan (SA buildWorkspaceOverview),
+ * one business at a time (a HomeStory post never counts for Polar); and the «Дизайн» picked on the home composer is the look
+ * of the first build (no second rebuild). Private test DB.
+ */
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
+import { eq } from "drizzle-orm";
+import { useTestEnv, resetDb } from "./setup-db";
+
+useTestEnv();
+vi.mock("@/lib/queue", () => ({ Q: new Proxy({}, { get: (_t, k) => String(k) }), enqueue: vi.fn(async () => "job"), boss: vi.fn(), stopBoss: vi.fn(), useWorkerBoss: vi.fn() }));
+
+let dbm: typeof import("@/lib/db");
+let O: typeof import("@/lib/content/home-overview");
+const D = () => dbm.db();
+const S = () => dbm.schema;
+type Sess = import("@/lib/auth").Session;
+const sess = (businesses: ("polar" | "homestory")[]): Sess => ({ userId: "00000000-0000-0000-0000-000000000001", role: "owner", name: "T", job: "owner", businesses, flags: { finance: false, health: false, export: false, approve: true }, approveLimitCents: null, features: {} } as unknown as Sess);
+const NOW = new Date("2026-12-07T12:00:00Z");
+const ago = (d: number) => new Date(NOW.getTime() - d * 86_400_000);
+
+beforeAll(async () => { dbm = await import("@/lib/db"); O = await import("@/lib/content/home-overview"); });
+afterAll(async () => { await dbm.closeDb(); });
+beforeEach(async () => { await resetDb(); });
+
+async function seed() {
+  const [img] = await D().insert(S().assets).values({ kind: "image", storageKey: "out/cover.jpg", mime: "image/jpeg", bytes: 1, source: "render", visibility: "public" }).returning();
+  const [priv] = await D().insert(S().assets).values({ kind: "image", storageKey: "pool/x.jpg", mime: "image/jpeg", bytes: 1, source: "web", visibility: "private" }).returning();
+  const p = (o: Record<string, unknown>) => ({ format: "carousel" as const, business: "polar" as const, brief: "b", caption: "", ...o });
+  await D().insert(S().posts).values([
+    p({ status: "pending_approval", caption: "Review one\nsecond line", updatedAt: ago(0.1), coverAssetId: img!.id }),
+    p({ status: "pending_approval", updatedAt: ago(5) }),
+    p({ status: "scheduled", scheduledAt: new Date(NOW.getTime() + 3 * 3_600_000), brief: "Soon", updatedAt: ago(2), outputAssetIds: [priv!.id] }),
+    p({ status: "scheduled", scheduledAt: new Date(NOW.getTime() + 48 * 3_600_000), brief: "Later", updatedAt: ago(3) }),
+    p({ status: "scheduled", scheduledAt: ago(1), brief: "Past (missed)", updatedAt: ago(4) }),
+    p({ status: "published", publishedAt: ago(1), updatedAt: ago(6) }),
+    p({ status: "published", publishedAt: ago(2), updatedAt: ago(6) }),
+    p({ status: "published", publishedAt: ago(9), updatedAt: ago(9) }),
+    // HomeStory: never in Polar's numbers
+    p({ business: "homestory", status: "pending_approval", updatedAt: ago(0) }),
+    p({ business: "homestory", status: "scheduled", scheduledAt: new Date(NOW.getTime() + 3_600_000), updatedAt: ago(0) }),
+  ] as never);
+  await D().insert(S().contentIdeas).values([
+    { title: "i1", business: "polar", status: "new" }, { title: "i2", business: "polar", status: "planned" },
+    { title: "i3", business: "polar", status: "done" }, { title: "i4", business: "homestory", status: "new" }, { title: "old", business: null, status: "new" },
+  ].map((i) => ({ format: "carousel", pillar: "experience", ...i })) as never);
+}
+
+describe("contentOverview", () => {
+  it("Polar only: counts, the week delta, future scheduled in time order, recent by change, covers only public pictures", async () => {
+    await seed();
+    const o = await O.contentOverview(sess(["polar", "homestory"]), "polar", NOW);
+    expect(o.reviewCount).toBe(2);
+    expect(o.scheduledCount).toBe(2); // the missed past one is not «upcoming»
+    expect(o.ideaCount).toBe(2); // done is out; the business-less idea shows only under «Все»
+    expect(o.published).toEqual({ week: 2, prevWeek: 1 });
+    expect(o.upcoming.map((u) => u.title)).toEqual(["Soon", "Later"]);
+    expect(o.upcoming.every((u) => u.business === "polar")).toBe(true);
+    expect(o.recent).toHaveLength(4);
+    expect(o.recent[0]!.title).toBe("Review one");
+    expect(o.recent[0]!.coverUrl).toBe("/api/files/out/cover.jpg");
+    expect(o.upcoming[0]!.coverUrl).toBeNull(); // a private pool file is not shown as a cover
+    expect(O.contentOverviewSchema.safeParse(o).success).toBe(true);
+  });
+
+  it("«Все» for a person with both businesses adds HomeStory and the business-less idea; a one-business person never sees the other", async () => {
+    await seed();
+    const all = await O.contentOverview(sess(["polar", "homestory"]), "all", NOW);
+    expect(all.reviewCount).toBe(3);
+    expect(all.scheduledCount).toBe(3);
+    expect(all.ideaCount).toBe(4);
+    const hsOnly = await O.contentOverview(sess(["homestory"]), "polar", NOW);
+    expect(hsOnly).toEqual({ reviewCount: 0, ideaCount: 0, scheduledCount: 0, published: { week: 0, prevWeek: 0 }, upcoming: [], recent: [] });
+    const hsAll = await O.contentOverview(sess(["homestory"]), "all", NOW);
+    expect(hsAll.reviewCount).toBe(1);
+    expect(hsAll.ideaCount).toBe(1);
+  });
+});
+
+describe("design picked on the home composer", () => {
+  it("a template / the brand style is recorded at creation and is the look of the first build; «auto» and unknown values are ignored", async () => {
+    const pipe = await import("@/lib/content/carousel/pipeline");
+    const store = await import("@/lib/content/carousel/design-store");
+    const brand = await import("@/lib/content/carousel/brand");
+    const tpl = (await import("@/lib/content/carousel/design")).PICKABLE_TEMPLATES[0]!;
+    const kit = await brand.getKit("polar");
+    const mk = async (design?: string) => pipe.createCarouselPost({ business: "polar", request: "Pirts rituāls ziemā", language: "lv", userId: null, design });
+    const a = await mk(tpl), b = await mk("style"), c = await mk("auto"), d = await mk("bogus");
+    expect(await store.requestedPostDesign(a.id, kit)).toEqual({ mode: "template", template: tpl });
+    expect(await store.requestedPostDesign(b.id, kit)).toEqual({ mode: "style" });
+    const def = await store.defaultPostDesign(kit);
+    expect(await store.requestedPostDesign(c.id, kit)).toEqual(def);
+    expect(await store.requestedPostDesign(d.id, kit)).toEqual(def);
+    const ev = await D().select().from(S().postEvents).where(eq(S().postEvents.postId, d.id));
+    expect(ev.some((e) => e.type === store.DESIGN_REQUEST_EVENT)).toBe(false);
+  });
+});

@@ -23,8 +23,10 @@ import Link from "next/link";
 import { t } from "@/i18n";
 
 export const dynamic = "force-dynamic";
+/** Where a home composer request came from (posts.origin). */
+const homeOrigins = ["style", "occasion", "trend", "niche", "best"];
 
-export default async function InboxPage({ searchParams }: { searchParams: Promise<{ proposal?: string; from?: string; idea?: string; new?: string; at?: string; format?: string; preset?: string; asset?: string }> }) {
+export default async function InboxPage({ searchParams }: { searchParams: Promise<{ proposal?: string; from?: string; idea?: string; new?: string; at?: string; format?: string; preset?: string; asset?: string; brief?: string; briefRef?: string; biz?: string; lang?: string; assets?: string; autostart?: string; design?: string }> }) {
   const sp = await searchParams;
   const scope = await getScope();
   const session = await getSession();
@@ -88,6 +90,16 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const preset = STYLE_PRESET_IDS.find((id) => id === sp.preset) ?? null;
   const format = (["story", "post", "carousel", "reel"] as const).find((f) => f === sp.format) ?? (preset ? "carousel" : null) ?? (idea ? idea.format : null);
   const ai = await aiReady();
+  // Home composer hand-off (SA `/create/carousel?brief|briefRef&brand&language&preset&autostart=1&from=`): the business must be the person's,
+  // photos only of that business (never mixed), the request read as is (never translated or shortened beyond the API limit).
+  const homeBiz = (sp.biz === "polar" || sp.biz === "homestory") && session?.businesses.includes(sp.biz) ? sp.biz : null;
+  const homeLang = sp.lang === "lv" || sp.lang === "ru" || sp.lang === "en" ? sp.lang : undefined;
+  const homeAssets = homeBiz && sp.assets ? sp.assets.split(",").filter((id) => pool.some(({ a, m }) => a.id === id && (m.business === homeBiz || m.business === null))).slice(0, 20) : [];
+  const handoff = sp.format === "carousel" && (sp.brief || sp.briefRef) ? {
+    autostart: sp.autostart === "1", briefRef: sp.briefRef && /^[a-z0-9-]{8,64}$/u.test(sp.briefRef) ? sp.briefRef : null,
+    origin: (sp.from ?? "").split(",").find((o) => homeOrigins.includes(o)) ?? undefined,
+    design: sp.design && sp.design.length <= 40 ? sp.design : undefined,
+  } : null;
   const carousel = flags["content.carousel"] ? {
     presets: STYLE_PRESET_IDS.map((id) => ({ id, label: STYLE_PRESETS[id].label.ru, hint: STYLE_PRESETS[id].hint.ru })),
     geminiReady: await isGeminiImageReady(), voice: integrationStatus().stt,
@@ -132,9 +144,10 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         carousel={carousel}
         slot={at || format ? { at, format } : null}
         initialPreset={preset}
-        defaultBusiness={prop?.business ?? fromPool?.m.business ?? idea?.business ?? (scope === "homestory" ? "homestory" : "polar")}
-        initialSelected={prop ? prop.assetIds : fromPool ? [fromPool.a.id] : []}
-        initialBrief={prop ? prop.note : fromPool?.m.note ?? ideaBrief}
+        defaultBusiness={prop?.business ?? fromPool?.m.business ?? idea?.business ?? homeBiz ?? (scope === "homestory" ? "homestory" : "polar")}
+        initialSelected={prop ? prop.assetIds : fromPool ? [fromPool.a.id] : homeAssets}
+        initialBrief={prop ? prop.note : fromPool?.m.note ?? (handoff && sp.brief ? sp.brief.slice(0, 4000) : ideaBrief)}
+        initialLanguage={homeLang} handoff={handoff}
         proposal={prop ? { id: prop.id, postId: prop.postId, count: prop.assetIds.length } : null}
         assets={assets.map((a) => ({ id: a.id, kind: a.kind as MediaKind, key: a.storageKey, thumb: a.thumb, src: a.src, description: a.description, transcript: a.transcript, durationSec: a.durationSec, source: a.source, createdAt: a.createdAt.toISOString(), capturedAt: a.capturedAt?.toISOString() ?? null }))}
         ideas={ideas.map((i) => ({ id: i.id, title: i.title, format: i.format, hook: i.hook, cta: i.cta, pillar: i.pillar, business: i.business }))}

@@ -3,12 +3,12 @@
  * (stored on its version layers). Never mixes brands: a brand's design is built from that brand's kit only; the other brand is
  * read only to keep the two looks apart.
  */
-import { eq } from "drizzle-orm";
-import { schema } from "@/lib/db";
+import { and, desc, eq } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
 import type { Business } from "@/lib/db/schema";
 import { withTx, mutate, type Actor } from "@/lib/mutate";
 import { BUSINESSES, brandRowId, getKit, loadBrand, type Kit } from "./brand";
-import { brandDesign, readPostDesign, resolveBrandDesign, type BrandDesign, type DesignBrand, type PostDesign } from "./design";
+import { PICKABLE_TEMPLATES, brandDesign, readPostDesign, resolveBrandDesign, type BrandDesign, type DesignBrand, type PostDesign } from "./design";
 
 export const designBrandOf = (k: Kit): DesignBrand => ({
   business: k.business, name: k.name, palette: k.palette, style: k.style, hasLogo: Boolean(k.logoAssetId), websiteUrl: k.websiteUrl, nicheKeywords: k.nicheKeywords,
@@ -24,6 +24,20 @@ export async function otherDesignBrand(business: Business): Promise<DesignBrand 
 /** The look a new carousel of the brand gets («Авто»). */
 export async function defaultPostDesign(kit: Kit): Promise<PostDesign> {
   return resolveBrandDesign(kit.carouselDesign, designBrandOf(kit), await otherDesignBrand(kit.business));
+}
+
+/** Post event that carries the look chosen before creation (home composer «Дизайн»). */
+export const DESIGN_REQUEST_EVENT = "design.request";
+export const isRequestableDesign = (v: string) => v === "style" || (PICKABLE_TEMPLATES as readonly string[]).includes(v);
+
+/** The look of a new carousel: the one asked for at creation (`style` or a template), else the brand default («Авто»). */
+export async function requestedPostDesign(postId: string, kit: Kit): Promise<PostDesign> {
+  const [ev] = await db().select({ message: schema.postEvents.message }).from(schema.postEvents)
+    .where(and(eq(schema.postEvents.postId, postId), eq(schema.postEvents.type, DESIGN_REQUEST_EVENT))).orderBy(desc(schema.postEvents.createdAt)).limit(1);
+  const want = ev?.message ?? "";
+  if (want === "style") return { mode: "style" };
+  if ((PICKABLE_TEMPLATES as readonly string[]).includes(want)) return { mode: "template", template: want as (typeof PICKABLE_TEMPLATES)[number] };
+  return defaultPostDesign(kit);
 }
 
 /** The look of an existing carousel: from its layers; a carousel made before designs keeps the brand style layout. */

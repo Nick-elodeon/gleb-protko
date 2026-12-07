@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 const VIEWS = [{ id: "plan", label: "План" }, { id: "calendar", label: "Календарь" }] as const;
 
 /** `?view=calendar` — неделя с постами и слотами (бывший `/content/calendar`). Без флага плана «План» показывает календарь: страница не пустая. */
-export default async function PlanPage({ searchParams }: { searchParams: Promise<{ view?: string; w?: string }> }) {
+export default async function PlanPage({ searchParams }: { searchParams: Promise<{ view?: string; w?: string; build?: string; goal?: string; biz?: string; lang?: string }> }) {
   const sp = await searchParams;
   const s = await requireSession("viewer");
   const planOn = (await loadFeatureFlags())["content.plan"] === true;
@@ -36,6 +36,10 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   const first = only?.defaultLanguages?.[0];
   const defaultLanguage = first === "ru" || first === "en" ? first : "lv";
   const ideas = await ideaViewsWithPosts(await listIdeas(s, { limit: 400 }));
+  // Home composer «Контент-план»: the goal, the business (one of the person's) and the language of the plan.
+  const buildBiz: "polar" | "homestory" | null = sp.build === "1" && (sp.biz === "polar" || sp.biz === "homestory") && s.businesses.includes(sp.biz) ? sp.biz : null;
+  const buildLang: "lv" | "ru" | "en" = sp.lang === "ru" || sp.lang === "en" ? sp.lang : "lv";
+  const initialBuild = buildBiz ? { business: buildBiz, language: buildLang, goal: (sp.goal ?? "").slice(0, 400) } : null;
   return (
     <div className="space-y-4">
       <nav aria-label="Вид" className="flex gap-1.5">
@@ -43,7 +47,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
       </nav>
     <PlanBoard
       initialIdeas={ideas} businesses={s.businesses} scope={await getScope()} today={ymd(new Date())} aiReady={await aiReady()}
-      defaultLanguage={defaultLanguage} canWrite={s.businesses.some((b) => can(s, "content.write", { business: b }))} canApprove={s.role === "owner" || s.flags.approve}
+      defaultLanguage={defaultLanguage} initialBuild={initialBuild} canWrite={s.businesses.some((b) => can(s, "content.write", { business: b }))} canApprove={s.role === "owner" || s.flags.approve}
     />
     </div>
   );

@@ -4,7 +4,7 @@ import { EstimateDoc, type BlockInput, type BlockKind, type EstimateRules, type 
 
 export const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
-const line = (o: Partial<LineInput> = {}): LineInput => ({ name: "", qty: null, price: null, discount: 0, cost: null, ...o });
+const line = (o: Partial<LineInput> = {}): LineInput => ({ name: "", qty: null, price: null, discount: null, cost: null, ...o });
 
 /** A curtain block (Audums / Darbs / Lenta / Furnitūra). Tape name follows the fold («1:2», «1:1.5»). */
 export function newBlock(kind: BlockKind = "curtain", o: { fabric?: string; fold?: number | null; tape?: string } = {}, rules: EstimateRules = DEFAULT_RULES): BlockInput {

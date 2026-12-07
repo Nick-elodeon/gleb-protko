@@ -7,6 +7,7 @@ Tkalns: purchase prices (EUR ex VAT -> cost cents incl. 21% VAT is NOT applied: 
 import glob, json, re, sys, collections
 
 dump, tk, out = sys.argv[1:4]
+cfile = sys.argv[4] if len(sys.argv) > 4 else None  # office/smety/C-catalog.json (analyst C): fabrics, items
 fab = collections.defaultdict(collections.Counter); tape = collections.defaultdict(collections.Counter); extra = collections.defaultdict(collections.Counter)
 extra_unit = collections.defaultdict(collections.Counter); fab_rows = collections.Counter()
 SKIP = {'Audums','Darbs','Lenta','Furnitūra','Nosaukums','Papildus pakalpojumi:','Summa, eiro','Iepirkuma cena, eiro)','Название','Ткань','Работа','Лента','Фурнитура'}
@@ -46,8 +47,19 @@ items = []
 def add(kind, code, name, unit, price, cost=None, data=None, sort=0):
     items.append({'kind': kind, 'code': f'{kind}:{code.lower()}', 'name': name, 'unit': unit, 'price': price, 'cost': cost, 'data': data or {}, 'sort': sort})
 
-# fabrics used at least twice (or once with a code-like name) — modal price; ties → the higher count / later
-for name, cn in sorted(fab.items(), key=lambda kv: -sum(kv[1].values())):
+CAT = {'тюль': 'tulle', 'плотные': 'blackout', 'бархат': 'curtain', 'подкладка (Odere)': 'curtain', 'другие ткани': None, 'klienta': 'curtain'}
+C = json.load(open(cfile, encoding='utf8')) if cfile else None
+if C:
+    for f in C['fabrics']:
+        if not f.get('current_list_price') and f['category'] != 'klienta': continue
+        short = re.sub(r'\s*\(.*\)$', '', f['name']).strip()
+        disc = f.get('current_discount') or 0
+        steady = disc and f.get('n_with_discount', 0) >= 0.8 * f.get('n_lines', 1)
+        add('fabric', short, short, 'm', round((f.get('current_list_price') or 0) * 100) if f['category'] != 'klienta' else 0, None,
+            {'blockKind': CAT.get(f['category']) or kind_of(short), 'category': f['category'], 'aliases': f.get('aliases', [])[:20], 'uses': f.get('n_lines'),
+             'discount': round(disc * 100) if steady else 0, 'src': f.get('current_list_price_src'), 'mode': f.get('mode_price')}, -f.get('n_lines', 0))
+else:
+  for name, cn in sorted(fab.items(), key=lambda kv: -sum(kv[1].values())):
     n = sum(cn.values())
     if n < 2: continue
     price = cn.most_common(1)[0][0]
@@ -57,22 +69,32 @@ for name, cn in sorted(tape.items(), key=lambda kv: -sum(kv[1].values())):
     if n < 2: continue
     add('tape', name, name, 'm', round(cn.most_common(1)[0][0] * 100), None, {'uses': n}, -n)
 RAIL = re.compile(r'^(sliede|sliedes|karnīze|karnīzes|stang|profil)', re.I)
-for name, cn in sorted(extra.items(), key=lambda kv: -sum(kv[1].values())):
+KIND = {'жалюзи': 'blind', 'рулонные': 'blind', 'римские': 'roman_mech', 'карнизы': 'service', 'штанги': 'service', 'комплектующие': 'hardware', 'услуги': 'service', 'другое': 'service'}
+if C:
+    for it in C['items']:
+        if not it.get('current_price') or it.get('n_lines', 0) < 2: continue
+        name = re.sub(r'\s*\(.*\)$', '', it['name']).strip()
+        rail = bool(re.match(r'^sliede', name, re.I))
+        unit = 'm' if rail or (it.get('typical_qty_unit') or '').startswith('m') else 'gab.'
+        k = 'rail' if rail else KIND.get(it['category'], 'service')
+        if k == 'roman_mech': k = 'service'
+        add(k, name, name, unit, round(it['current_price'] * 100), None, {'category': it['category'], 'aliases': it.get('aliases', [])[:20], 'uses': it.get('n_lines'), 'src': it.get('current_price_src')}, -it.get('n_lines', 0))
+else:
+  for name, cn in sorted(extra.items(), key=lambda kv: -sum(kv[1].values())):
     n = sum(cn.values())
     if n < 3: continue
     unit = extra_unit[name].most_common(1)[0][0]
     rail = bool(RAIL.match(name))
     k = 'rail' if rail else ('blind' if re.search(r'žalūzij|rullo|plis|roman|romie', name, re.I) else 'service')
-    add(k, name, name, 'm' if rail else unit, round(cn.most_common(1)[0][0] * 100), None, {'uses': n, 'prices': sorted({round(p, 2) for p in cn})[:6]}, -n)
-
+    add(k, name, name, 'm' if rail else unit, round(cn.most_common(1)[0][0] * 100), None, {'uses': n}, -n)
 t = json.load(open(tk, encoding='utf8'))
 for i, p in enumerate(t['products']):
     price = p.get('price_eur_ex_vat')
     if price is None: continue
     code = f"{p['section'][:40]}|{p['article']}|{p.get('colour_variant') or ''}"
-    add('tkalns', code, f"{p['article']} — {p['description']}"[:200], p.get('unit') or 'gab', None, round(price * 100),
+    add('tkalns', code, f"{p['article']} — {p['description']}"[:200], p.get('unit') or 'gab', round(price * 242), round(price * 100),
         {'section': p['section'], 'article': p['article'], 'variant': p.get('colour_variant'), 'costColoured': round(p['price_coloured_eur_ex_vat'] * 100) if p.get('price_coloured_eur_ex_vat') else None,
-         'lengthMin': p.get('length_min_cm'), 'lengthMax': p.get('length_max_cm'), 'vat': 'ex', 'source': 'Tkalns 01.08.2022', 'uncertain': p.get('uncertain')}, i)
+         'lengthMin': p.get('length_min_cm'), 'lengthMax': p.get('length_max_cm'), 'vat': 'ex', 'source': 'Tkalns 01.08.2022', 'uncertain': p.get('uncertain'), 'sell': 'purchase ex VAT x 2.42 (D-rules markup)'}, i)
 for j, m in enumerate(t['matrices']):
     if 'cells' not in m: continue  # the third table is cut off in the photo (see tkalns-2022.json note)
     add('roman_mech', f"{m['section'][:40]}|{m['title']}", f"{m['title']}", 'gab', None, None,

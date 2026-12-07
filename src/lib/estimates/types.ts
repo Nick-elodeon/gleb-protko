@@ -32,8 +32,8 @@ export const LineInput = z.object({
   name: str(160).default(""),
   qty: qty.default(null),
   price: cents.nullable().default(null),
-  /** Per-line discount, % (the «ar atlaide» sheet, column J). */
-  discount: pct.default(0),
+  /** Per-line discount, % (column J «Atlaide»). null = automatic: the fabric's steady discount from the catalog (Peri Tull, Deko BO 50 %). */
+  discount: pct.nullable().default(null),
   /** Purchase price per unit (internal cost section); null = from the catalog / rules. */
   cost: cents.nullable().default(null),
 });

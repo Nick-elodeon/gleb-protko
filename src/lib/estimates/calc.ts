@@ -15,7 +15,7 @@ export type LineResult = {
   key: LineKey; name: string;
   qtyAuto: number; qty: number; qtyManual: boolean;
   priceAuto: Cents; price: Cents; priceManual: boolean;
-  discount: number; total: Cents;
+  discount: number; discountManual: boolean; total: Cents;
   costUnit: Cents; cost: Cents;
 };
 export type BlockResult = { id: string; kind: BlockKind; fold: number; base: number; lines: LineResult[]; total: Cents; vat: Cents; cost: Cents };
@@ -65,7 +65,8 @@ export function findItem(catalog: readonly CatalogItem[], kinds: readonly Catalo
   let best: CatalogItem | null = null;
   let bestLen = 0;
   for (const c of list) {
-    for (const key of [c.code, c.name]) {
+    const aliases = Array.isArray(c.data?.aliases) ? (c.data.aliases as unknown[]).filter((a): a is string => typeof a === "string") : [];
+    for (const key of [c.code.replace(/^[a-z_]+:/, ""), c.name, ...aliases]) {
       const k = norm(key);
       if (!k) continue;
       if (k === n) return c;
@@ -110,15 +111,15 @@ export function autoQuantities(b: Pick<BlockInput, "kind" | "fold">, p: Pick<Pos
   return { fold, fabric, work, tape, hooks };
 }
 
-function autoPrices(b: BlockInput, rules: EstimateRules, catalog: readonly CatalogItem[]): Record<LineKey, { price: Cents; cost: Cents; found: boolean }> {
+function autoPrices(b: BlockInput, rules: EstimateRules, catalog: readonly CatalogItem[]): Record<LineKey, { price: Cents; cost: Cents; found: boolean; discount: number }> {
   const k = rules.kinds[b.kind];
   const fab = findItem(catalog, ["fabric"], b.lines.fabric.name);
   const tape = findItem(catalog, ["tape"], b.lines.tape.name || rules.tapeName);
   return {
-    fabric: { price: fab?.price ?? 0, cost: fab?.cost ?? 0, found: !!fab?.price },
-    work: { price: k.workPrice, cost: k.workCost, found: true },
-    tape: { price: tape?.price ?? rules.tapePrice, cost: tape?.cost ?? rules.tapeCost, found: true },
-    hooks: { price: rules.hookPrice, cost: rules.hookCost, found: true },
+    fabric: { price: fab?.price ?? 0, cost: fab?.cost ?? 0, found: !!fab?.price, discount: typeof fab?.data?.discount === "number" ? (fab.data.discount as number) : 0 },
+    work: { price: k.workPrice, cost: k.workCost, found: true, discount: 0 },
+    tape: { price: tape?.price ?? rules.tapePrice, cost: tape?.cost ?? rules.tapeCost, found: true, discount: 0 },
+    hooks: { price: rules.hookPrice, cost: rules.hookCost, found: true, discount: 0 },
   };
 }
 
@@ -129,11 +130,12 @@ export function calcBlock(b: BlockInput, p: PositionInput, rules: EstimateRules,
     const l = b.lines[key];
     const qty = l.qty ?? q[key];
     const price = l.price ?? pr[key].price;
-    const total = discounted(lineTotal(qty, price), l.discount);
+    const discount = l.discount ?? pr[key].discount;
+    const total = discounted(lineTotal(qty, price), discount);
     const costUnit = l.cost ?? pr[key].cost;
     return {
       key, name: l.name, qtyAuto: q[key], qty, qtyManual: l.qty !== null, priceAuto: pr[key].price, price, priceManual: l.price !== null,
-      discount: l.discount, total, costUnit, cost: lineTotal(qty, costUnit),
+      discount, discountManual: l.discount !== null, total, costUnit, cost: lineTotal(qty, costUnit),
     };
   });
   const total = lines.reduce((s, l) => s + l.total, 0);

@@ -134,3 +134,20 @@ describe("estimate calculator (sheet formulas)", () => {
     expect(calcEstimate(c, DEFAULT_RULES, CATALOG).total).toBe(calcEstimate(d, DEFAULT_RULES, CATALOG).total);
   });
 });
+
+describe("catalog seed (C-catalog + Tkalns)", () => {
+  it("Peri Tull carries the steady 50 % line discount; aliases resolve; Tkalns sell = purchase × 2.42", async () => {
+    const seed = (await import("@/lib/estimates/seed-catalog.json")).default as { items: { kind: CatalogItem["kind"]; code: string; name: string; unit: string; price: number | null; cost: number | null; data: Record<string, unknown> }[] };
+    const cat2: CatalogItem[] = seed.items.map((i) => ({ id: i.code, ...i }));
+    const doc = newDoc();
+    doc.positions[0].width = 2; doc.positions[0].height = 2.5;
+    doc.positions[0].blocks = [newBlock("tulle", { fabric: "Peri Tull" })];
+    const l = calcEstimate(doc, DEFAULT_RULES, cat2).positions[0].blocks[0].lines[0];
+    expect(l).toMatchObject({ price: 1500, discount: 50, discountManual: false });
+    expect(l.total).toBe(Math.round(l.qty * 1500 / 2));
+    expect(findItem(cat2, ["fabric"], "Blek 43 col 04")?.price).toBe(7200);
+    expect(findItem(cat2, ["rail"], "Sliedes")?.price).toBe(2000);
+    const kr = cat2.find((c) => c.kind === "tkalns" && /Kr 10/.test(c.name));
+    expect(kr && kr.price).toBe(Math.round((kr!.cost ?? 0) * 2.42));
+  });
+});

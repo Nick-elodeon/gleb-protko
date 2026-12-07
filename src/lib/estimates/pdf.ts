@@ -158,7 +158,7 @@ export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { comp
 
   // ---- Detalizēti parametri, per position
   const cols = { name: M + 4, kind: M + 92, qty: M + W - 230, price: M + W - 150, disc: M + W - 92, sum: M + W - 4 };
-  const anyDisc = doc.positions.some((p) => p.blocks.some((b) => Object.values(b.lines).some((l) => l.discount > 0)) || p.extras.some((e) => e.discount > 0));
+  const anyDisc = r.positions.some((p) => p.blocks.some((b) => b.lines.some((l) => l.discount > 0))) || doc.positions.some((p) => p.extras.some((e) => e.discount > 0));
   const head = () => {
     pdf.rect(M, y - 5, W, 17, SOFT);
     pdf.text(bold, 7.5, cols.name, y, t.name, { color: MUTED });

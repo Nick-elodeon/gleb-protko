@@ -130,7 +130,7 @@ export async function boss(): Promise<PgBoss> {
   return g.__bossStarted;
 }
 
-export async function enqueue(name: QueueName, data: object = {}, opts: { startAfter?: Date; singletonKey?: string } = {}) {
+export async function enqueue(name: QueueName, data: object = {}, opts: { startAfter?: Date; singletonKey?: string; singletonSeconds?: number } = {}) {
   const b = await boss();
   if (name === Q.adsActions) return b.send(name, data, { ...ADS_ACTIONS_QUEUE_OPTS, ...opts });
   if (TRACKING_QUEUES.has(name)) return b.send(name, data, { ...TRACKING_QUEUE_OPTS, ...opts });
@@ -138,6 +138,8 @@ export async function enqueue(name: QueueName, data: object = {}, opts: { startA
   if (name === Q.mailPoll) return b.send(name, data, { retryLimit: 0, expireInSeconds: 10 * 60, ...opts });
   // ffmpeg work of minutes: no retry (the run is claimed once), long enough life for three renders
   if (name === Q.remixRun) return b.send(name, data, { retryLimit: 0, expireInSeconds: 60 * 60, ...opts });
+  // background pre-recognition of materials: one try more at most (a paid provider call), one job per asset (the caller's singletonKey)
+  if (name === Q.transcribeAsset) return b.send(name, data, { retryLimit: 1, retryDelay: 120, expireInSeconds: 30 * 60, ...opts });
   if (name === Q.adsOffice) return b.send(name, data, { retryLimit: 0, expireInSeconds: 30 * 60, ...opts });
   // AI calls per idea: a cut-off job leaves the «разбираем» mark to expire (30 min), the person presses again; no paid retry
   if (name === Q.ideaAnalyse) return b.send(name, data, { retryLimit: 0, expireInSeconds: 30 * 60, ...opts });

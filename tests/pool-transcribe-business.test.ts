@@ -49,7 +49,7 @@ describe("pool transcription waits for the business", () => {
   it("brand tapped HomeStory: the transcription is queued, and the job stores the transcript", async () => {
     const b = await batch();
     await coll.setBatchAnswers(b.collectionId, { business: "homestory" }, { id: null });
-    expect(m.enqueue).toHaveBeenCalledWith("transcribe-asset", { assetId: b.assetId });
+    expect(m.enqueue).toHaveBeenCalledWith("transcribe-asset", { assetId: b.assetId }, expect.objectContaining({ singletonKey: `transcribe:${b.assetId}` }));
     expect(await tr.transcribeMaterialAudio(b.assetId)).toBe("transcribed");
     const [a] = await dbm.db().select().from(dbm.schema.assets).where(eq(dbm.schema.assets.id, b.assetId));
     expect(a.transcript).toBe("Sveiki");
@@ -70,6 +70,6 @@ describe("pool transcription waits for the business", () => {
     const { patchMaterial } = await import("@/lib/pool/actions");
     const owner = { userId: null, role: "owner", job: "owner", businesses: ["polar", "homestory"], flags: {}, features: {} } as never;
     await patchMaterial(owner, b.materialId, { business: "homestory" });
-    expect(m.enqueue).toHaveBeenCalledWith("transcribe-asset", { assetId: b.assetId });
+    expect(m.enqueue).toHaveBeenCalledWith("transcribe-asset", { assetId: b.assetId }, expect.objectContaining({ singletonKey: `transcribe:${b.assetId}` }));
   });
 });

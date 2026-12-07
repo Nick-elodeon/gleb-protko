@@ -40,15 +40,16 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
     const cards = items.filter((c) => picked.has(c.id));
     if (!cards.length || bulkBusy) return;
     setBulkBusy(true); setErr(null);
-    const send = async (id: string, b: Record<string, unknown>) => { const r = await fetch(`/api/pool/items/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }); if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "fail"); };
-    const ok: PoolCard[] = []; let failed = 0;
-    for (const c of cards) { try { await send(c.id, body(c)); ok.push(c); } catch { failed += 1; } }
+    const send = async (id: string, b: Record<string, unknown>) => { const r = await fetch(`/api/pool/items/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }); if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "fail"); return r.json().catch(() => ({})) as Promise<{ transcriptionQueued?: number }>; };
+    const ok: PoolCard[] = []; let failed = 0, recognising = 0;
+    for (const c of cards) { try { recognising += (await send(c.id, body(c))).transcriptionQueued ?? 0; ok.push(c); } catch { failed += 1; } }
     setBulkBusy(false);
     const gone = new Set(ok.filter((c) => body(c).state !== undefined).map((c) => c.id));
     setItems((x) => x.filter((c) => !gone.has(c.id)));
     setPicked((cur) => new Set([...cur].filter((id) => !ok.some((c) => c.id === id))));
     router.refresh();
-    const text = failed ? `${t("content.poolView.gotovoN", { n: ok.length })} ${t("content.poolView.neSpravilis", { n: failed })}` : doneText.replace("{n}", String(ok.length));
+    const base = failed ? `${t("content.poolView.gotovoN", { n: ok.length })} ${t("content.poolView.neSpravilis", { n: failed })}` : doneText.replace("{n}", String(ok.length));
+    const text = recognising ? `${base} ${t("content.poolView.raspoznavanieN", { n: recognising })}` : base;
     if (ok.length) toast.undo(text, async () => { for (const c of ok) await send(c.id, undo(c)); router.refresh(); window.location.reload(); }); else setErr(t("content.poolView.neSpravilis", { n: failed }));
   }
 

@@ -194,6 +194,10 @@ export async function finishUpload(s: Session, id: string): Promise<UploadResult
     }
     const [m] = await db().select({ assetId: schema.materialItems.assetId, kind: schema.materialItems.kind, people: schema.materialItems.peopleState })
       .from(schema.materialItems).where(eq(schema.materialItems.id, res.materialId));
+    // a file that arrives with a brand is recognised in the background (the one-at-a-time queue), like after a brand change
+    if (res.status === "created" && (meta.business === "homestory" || meta.business === "polar")) {
+      await (await import("./transcribe")).queueMaterialTranscription([res.materialId], meta.business).catch((e) => console.error("[pool] transcription queue", (e as Error).message));
+    }
     return {
       status: res.status, materialId: res.materialId, assetId: m?.assetId ?? null, kind: m?.kind === "photo" || m?.kind === "video" || m?.kind === "voice" ? m.kind : null,
       ...(res.status === "duplicate" ? { duplicateOf: res.materialId } : {}), rights: "own", peopleState: m?.people ?? "unknown", name: meta.name,

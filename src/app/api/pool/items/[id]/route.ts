@@ -22,7 +22,7 @@ export const PATCH = route(async (req: Request, ctx: { params: Promise<{ id: str
     const { code, ...patch } = Body.parse(await req.json());
     // Показать материал ИИ (с людьми или без) — решение владельца с кодом: S1, `ai_allow` пула.
     if (patch.aiAllowed === true) await requireStepUp(s, { code, require2fa: true });
-    return json({ material: await patchMaterial(s, id, patch) });
+    { const { transcriptionQueued, ...material } = await patchMaterial(s, id, patch); return json({ material, transcriptionQueued }); }
   }
   catch (e) { if (e instanceof PoolActionError) return json({ error: e.message }, e.status); throw e; }
 });

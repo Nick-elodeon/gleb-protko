@@ -1122,6 +1122,7 @@
   "content.libraryView.zakryt": "Закрыть",
   "content.libraryView.zaprosySkopirovany": "Запросы скопированы.",
   "content.libraryView.zdesPoyavyatsya": "Здесь появятся все посты клуба: черновики, готовые и опубликованные.",
+  "content.poolView.raspoznavanieN": "Речь отправлена на распознавание: {n}.",
   "content.poolView.brendN": "Бренд {biz}: изменено {n}.",
   "content.poolView.gotovoN": "Готово: {n}.",
   "content.poolView.neSpravilis": "Не получилось: {n}. Проверьте соединение и повторите.",

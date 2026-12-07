@@ -18,6 +18,8 @@ export const assets = pgTable("assets", {
   source: text("source").notNull().default("web"), // web | telegram | render | system
   originalName: text("original_name"),
   transcript: text("transcript"),
+  /** Why no transcript was made on purpose (`no_audio`: a video without a sound track): the queue does not try this asset again. */
+  transcriptSkip: text("transcript_skip"),
   /** AI description of the image (used to pick templates and write copy). */
   description: text("description"),
   tags: jsonb("tags").$type<string[]>().notNull().default([]),

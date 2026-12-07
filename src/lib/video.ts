@@ -237,6 +237,21 @@ export async function audioForStt(video: Buffer): Promise<Buffer> {
   }
 }
 
+/** Like `audioForStt`, but one temp file for the check and the extraction: null when the video has no sound track (nothing to recognise). */
+export async function audioForSttIfAny(video: Buffer): Promise<Buffer | null> {
+  const dir = await mkdtemp(path.join(tmpdir(), "aud-"));
+  try {
+    const f = path.join(dir, "v");
+    await writeFile(f, video);
+    if (!(await probe(f)).hasAudio) return null;
+    const out = path.join(dir, "a.mp3");
+    await run("ffmpeg", ["-y", "-hide_banner", "-i", f, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", out]);
+    return await readFile(out);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 function runBuffer(cmd: string, args: string[]): Promise<{ stdout: Buffer }> {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args);

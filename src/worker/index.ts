@@ -6,7 +6,7 @@ import { db, schema, closeDb } from "@/lib/db";
 import { getAsset, assetBuffer } from "@/lib/assets";
 import { describeImage, aiReady } from "@/lib/ai";
 import { frameFromBuffer } from "@/lib/video";
-import { transcribeMaterialAudio } from "@/lib/pool/transcribe";
+import { queueAssetTranscriptionIfAllowed, transcribeMaterialAudio, TRANSCRIBE_WORKER } from "@/lib/pool/transcribe";
 import { putObject } from "@/lib/storage";
 import { isPoolKey, poolThumbKey } from "@/lib/files/keys";
 import { makePoolThumb } from "@/lib/pool/media";
@@ -59,8 +59,8 @@ async function ingestAsset({ assetId }: { assetId: string }) {
     if (d.description || d.tags.length) { patch.description = d.description; patch.tags = d.tags; }
   }
   // the sound goes to cloud STT only when the material's business allows it NOW (a bot batch has no business yet: it is queued when the
-  // brand is tapped — lib/pool/transcribe.ts); the transcript is written there
-  if (a.kind === "video" || a.kind === "audio") await transcribeMaterialAudio(a.id, buf).catch((e) => console.error("[ingest] transcript", (e as Error).message));
+  // brand is tapped — lib/pool/transcribe.ts); it goes to the one-at-a-time queue `transcribe-asset`, never runs here (ingest runs two files at once)
+  if (a.kind === "video" || a.kind === "audio") await queueAssetTranscriptionIfAllowed(a.id).catch((e) => console.error("[ingest] transcript", (e as Error).message));
   if (a.kind === "video") {
     if (ai && frame) {
       const d = await describeImage(frame, { assetId }).catch(() => null);
@@ -193,7 +193,9 @@ async function main() {
     for (const j of jobs) await ingestAsset(j.data);
   });
   // a pool video/voice whose business was set after ingest (bot brand button, panel): its transcript now, if the business allows the cloud
-  await b.work<{ assetId: string }>(Q.transcribeAsset, { localConcurrency: 1 }, async (jobs: Job<{ assetId: string }>[]) => {
+  // ONE file at a time (localConcurrency 1 + batchSize 1: bulk brand changes never start parallel recognitions); the montage does not use
+  // this queue (whisper.cpp / the browser), so it never waits behind it
+  await b.work<{ assetId: string }>(Q.transcribeAsset, { ...TRANSCRIBE_WORKER }, async (jobs: Job<{ assetId: string }>[]) => {
     for (const j of jobs) await transcribeMaterialAudio(j.data.assetId);
   });
   // M1-6/M1-7: large Telegram files (own Bot API server) and the summary of a quiet batch; health of the Bot API server volume.

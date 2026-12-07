@@ -16,7 +16,7 @@ export type MaterialPatch = {
   confirmRights?: boolean; rights?: MaterialItem["rights"]; minorsPossible?: boolean; aiAllowed?: boolean;
 };
 
-export async function patchMaterial(session: Session, id: string, p: MaterialPatch): Promise<MaterialItem> {
+export async function patchMaterial(session: Session, id: string, p: MaterialPatch): Promise<MaterialItem & { transcriptionQueued: number }> {
   const M = schema.materialItems;
   const [cur] = await db().select().from(M).where(and(eq(M.id, id), isNull(M.deletedAt)));
   if (!cur || !can(session, "pool.read", { type: "material", business: cur.business })) throw new PoolActionError("Материал не найден", 404);
@@ -59,7 +59,8 @@ export async function patchMaterial(session: Session, id: string, p: MaterialPat
     return row;
   }).then(async (row) => {
     // «Общее» / another brand → a brand that allows the cloud: the transcript the ingest skipped is made now
-    if (p.business !== undefined && p.business !== cur.business) await (await import("./transcribe")).queueMaterialTranscription([id], p.business).catch((e) => console.error("[pool] transcription queue", (e as Error).message));
-    return row;
+    let transcriptionQueued = 0;
+    if (p.business !== undefined && p.business !== cur.business) transcriptionQueued = await (await import("./transcribe")).queueMaterialTranscription([id], p.business).catch((e) => { console.error("[pool] transcription queue", (e as Error).message); return 0; });
+    return Object.assign(row, { transcriptionQueued });
   });
 }

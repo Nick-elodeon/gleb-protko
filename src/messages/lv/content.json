@@ -1122,6 +1122,7 @@
   "content.libraryView.zakryt": "Aizvērt",
   "content.libraryView.zaprosySkopirovany": "Pieprasījumi nokopēti.",
   "content.libraryView.zdesPoyavyatsya": "Šeit parādīsies visi kluba ieraksti: melnraksti, gatavie un publicētie.",
+  "content.poolView.raspoznavanieN": "Runa nosūtīta atpazīšanai: {n}.",
   "content.poolView.brendN": "Zīmols {biz}: mainīts {n}.",
   "content.poolView.gotovoN": "Gatavs: {n}.",
   "content.poolView.neSpravilis": "Neizdevās: {n}. Pārbaudiet savienojumu un mēģiniet vēlreiz.",

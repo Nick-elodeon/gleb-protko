@@ -60,7 +60,7 @@ describe("/api/content/voice", () => {
 describe("worker ingest (source)", () => {
   it("the worker transcribes only through lib/pool/transcribe (business of the material, null = no cloud), never stt directly", () => {
     const w = readFileSync("src/worker/index.ts", "utf8");
-    expect(w).toContain("await transcribeMaterialAudio(a.id, buf)");
+    expect(w).toContain("await queueAssetTranscriptionIfAllowed(a.id)");
     expect(w).toContain("Q.transcribeAsset");
     expect(w).not.toMatch(/from "@\/lib\/stt"/u);
     const t = readFileSync("src/lib/pool/transcribe.ts", "utf8");

@@ -3,7 +3,7 @@ import { requireSession, HttpError } from "@/lib/auth";
 import { assertCan } from "@/lib/auth/can";
 import { route, json, parseBody } from "@/lib/http";
 import { assertVideoEnabled } from "@/lib/video-editor/service";
-import { FROM_MATERIALS, fromMaterialsState, startFromMaterials } from "@/lib/video-editor/from-materials";
+import { FROM_MATERIALS, fromMaterialsState, startFromMaterials, storedSpeechMaterialIds } from "@/lib/video-editor/from-materials";
 
 const Body = z.object({
   business: z.enum(["polar", "homestory"]),
@@ -38,6 +38,15 @@ export const GET = route(async (req: Request) => {
     const { CLAUDE_MONTAGE_AGENT } = await import("@/lib/video-editor/claude-montage");
     const reason = await aiReadyFor(CLAUDE_MONTAGE_AGENT, "main");
     return json({ ok: !reason, reason });
+  }
+  // ?stored=id,id&lang=lv&business=…: which of these videos already have recognised speech on the server (background queue / an earlier montage)
+  // — the browser skips recognising them (the server reuses the stored words); only existence is answered, never text
+  if (url.searchParams.get("stored")) {
+    const business = z.enum(["polar", "homestory"]).parse(url.searchParams.get("business"));
+    assertCan(s, "content.write", { business }, "Недостаточно прав для монтажа видео.");
+    const ids = z.array(z.string().uuid()).max(FROM_MATERIALS.maxClips).parse((url.searchParams.get("stored") ?? "").split(",").filter(Boolean));
+    const lang = z.enum(["lv", "ru", "en"]).parse(url.searchParams.get("lang"));
+    return json({ ids: await storedSpeechMaterialIds(business, ids, lang) });
   }
   const st = fromMaterialsState(url.searchParams.get("job") ?? "", s.userId);
   if (!st) throw new HttpError(404, "Сборка не найдена (сервер перезапускался?). Запустите ещё раз.");

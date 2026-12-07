@@ -73,6 +73,7 @@
   "montage.fromMat.phaseHear": "klausos runu",
   "montage.fromMat.keepTab": "Neaizveriet cilni.",
   "montage.fromMat.noWebGpu": "Šajā pārlūkā nav WebGPU (vajag jaunu Chrome vai Edge).",
+  "montage.fromMat.alreadyHeard": "Šo video runa jau atpazīta serverī ({n}): atkārtoti neatpazīstu.",
   "montage.fromMat.serverRest": "{n} video runu atpazīs serveris: tas ir ilgāk, apmēram 5 minūtes uz video.",
   "montage.auto.taken": "Šī video automātiskā montāža jau notiek citā cilnē vai pie kolēģa — otrreiz tā netiek palaista. Atjaunojiet lapu pēc pāris minūtēm.",
   "montage.auto.claimFailed": "Neizdevās sākt automātisko montāžu: nav savienojuma ar serveri. Nospiediet «Montēt» — uzdevums un žanrs jau ir ievietoti.",

@@ -1,0 +1,36 @@
+/**
+ * Stored speech of pool assets (table `asset_speech`): timed words from the server's whisper.cpp, made once — in the background queue
+ * (`transcribe-asset`) or by the first montage that needed them — and reused by every later montage. The sound never leaves the server.
+ */
+import path from "node:path";
+import { eq, inArray } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import { WHISPER_MODEL, type LocalWord } from "./whisper-local";
+
+export type SpeechLang = "lv" | "ru" | "en";
+/** Words of another engine / model are not reused (they are recognised again). */
+export const WHISPER_ENGINE = `whisper.cpp:${path.basename(WHISPER_MODEL)}`;
+
+/** Stored words per asset, only those of this engine and (when given) this language. */
+export async function storedSpeech(assetIds: readonly string[], language?: string | null): Promise<Map<string, { words: LocalWord[]; language: string }>> {
+  const out = new Map<string, { words: LocalWord[]; language: string }>();
+  if (!assetIds.length) return out;
+  const rows = await db().select().from(schema.assetSpeech).where(inArray(schema.assetSpeech.assetId, [...assetIds]));
+  for (const r of rows) {
+    if (r.engine !== WHISPER_ENGINE) continue;
+    if (language && language !== "auto" && r.language !== language) continue;
+    out.set(r.assetId, { words: r.words, language: r.language });
+  }
+  return out;
+}
+
+export async function saveSpeech(assetId: string, language: string, words: LocalWord[]): Promise<void> {
+  const row = { assetId, language, engine: WHISPER_ENGINE, words: words.map((w) => ({ text: w.text, start: w.start, end: w.end })), createdAt: new Date() };
+  await db().insert(schema.assetSpeech).values(row).onConflictDoUpdate({ target: schema.assetSpeech.assetId, set: { language: row.language, engine: row.engine, words: row.words, createdAt: row.createdAt } });
+}
+
+export async function hasSpeech(assetId: string, language: string): Promise<boolean> {
+  return (await storedSpeech([assetId], language)).has(assetId);
+}
+
+export const forgetSpeech = (assetId: string) => db().delete(schema.assetSpeech).where(eq(schema.assetSpeech.assetId, assetId));

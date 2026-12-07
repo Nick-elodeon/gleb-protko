@@ -299,8 +299,8 @@
     {
       "idx": 42,
       "version": "7",
-      "when": 1796680153444,
-      "tag": "0042_asset_transcript_skip",
+      "when": 1796681573868,
+      "tag": "0042_asset_speech_words",
       "breakpoints": true
     }
   ]

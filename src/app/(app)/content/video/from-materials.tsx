@@ -67,12 +67,16 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
     if (!(await gpuSupports(model))) { serverNote(asrErrorMessage(new Error("WEBGPU_NO_F16")), picked.length); return undefined; }
     const out: Record<string, { text: string; start: number; end: number }[]> = {};
     const serverClips: number[] = [];
+    // already recognised on the server in the background (same language): nothing to do here, the server reuses those words
+    const ready = new Set((await api<{ ids: string[] }>(`/api/video/from-materials?stored=${picked.join(",")}&lang=${speech}&business=${business}`).catch(() => ({ ids: [] as string[] }))).ids);
+    if (ready.size === picked.length) { setNote(t("montage.fromMat.alreadyHeard", { n: ready.size })); return undefined; }
     // leaving the page stops the recognition (the GPU and the model are freed in finally)
     const ctl = new AbortController();
     asrAbort.current = ctl;
     try {
       for (const [i, id] of picked.entries()) {
         if (ctl.signal.aborted) return undefined;
+        if (ready.has(id)) continue;
         setLocal({ clip: i + 1, of: picked.length, p: null });
         const res = await fetch(`/api/pool/${id}/audio`, { signal: ctl.signal });
         if (res.status === 404) continue; // no sound in this video: nothing to recognise (never the 1.5 GB original instead)

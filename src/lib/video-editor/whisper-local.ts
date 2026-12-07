@@ -74,8 +74,48 @@ export function wordsFromWhisperJson(j: WhisperJson): { words: LocalWord[]; lang
   return { words, language: j.result?.language ?? null };
 }
 
-/** 16 kHz mono float samples → words. `language`: "auto" detects it. Runs one whisper process (2 threads). */
-export async function whisperWords(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en" = "auto"): Promise<{ words: LocalWord[]; language: string | null }> {
+export type WhisperPriority = "montage" | "background";
+
+/** In this process: at most one whisper run at a time; montage requests are served before the background ones. */
+const slot: { busy: boolean; waiting: Array<{ prio: WhisperPriority; go: () => void }> } = { busy: false, waiting: [] };
+const ADVISORY_KEY = 7_340_017; // one whisper.cpp for the whole server: the worker (background) and the web process (montage) share this key
+
+function releaseLocal() {
+  const next = slot.waiting.findIndex((w) => w.prio === "montage");
+  const [w] = slot.waiting.splice(next >= 0 ? next : 0, 1);
+  if (w) w.go(); else slot.busy = false;
+}
+
+/**
+ * Never two whisper.cpp processes at once (7 GB server): an in-process priority queue (montage first) and, across the web and worker
+ * processes, a Postgres advisory lock held in a transaction while `fn` runs. The background job only TRIES the advisory lock (every few
+ * seconds), so a montage that waits for it always gets it first; the montage waits on the lock itself.
+ */
+export async function withWhisperSlot<T>(prio: WhisperPriority, fn: () => Promise<T>, opts: { pollMs?: number; useDb?: boolean } = {}): Promise<T> {
+  if (slot.busy) await new Promise<void>((go) => slot.waiting.push({ prio, go }));
+  else slot.busy = true;
+  try {
+    if (opts.useDb === false || process.env.WHISPER_NO_DB_LOCK === "1") return await fn();
+    const { db } = await import("@/lib/db");
+    const { sql } = await import("drizzle-orm");
+    return await db().transaction(async (tx) => {
+      if (prio === "montage") await tx.execute(sql`select pg_advisory_xact_lock(${ADVISORY_KEY})`);
+      else for (;;) {
+        const r = await tx.execute(sql`select pg_try_advisory_xact_lock(${ADVISORY_KEY}) as ok`) as unknown as Array<{ ok: boolean }>;
+        if (r[0]?.ok) break;
+        await new Promise((res) => setTimeout(res, opts.pollMs ?? 4000));
+      }
+      return fn();
+    });
+  } finally { releaseLocal(); }
+}
+
+/** 16 kHz mono float samples → words. `language`: "auto" detects it. One whisper run at a time (montage priority, see `withWhisperSlot`). */
+export const whisperWords = (samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en" = "auto", prio: WhisperPriority = "montage") =>
+  withWhisperSlot(prio, () => whisperWordsRaw(samples, rate, language));
+
+/** The recognition itself, without the slot (callers hold `withWhisperSlot`). */
+export async function whisperWordsRaw(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en" = "auto"): Promise<{ words: LocalWord[]; language: string | null }> {
   if (rate !== 16_000) throw new Error("whisper needs 16 kHz");
   const base = path.join(tmpdir(), `wh-${randomUUID()}`);
   const wav = `${base}.wav`;

@@ -46,7 +46,8 @@ import { detectLanguage } from "./caption-text";
 import { smoothBroll } from "./broll";
 import { storeBrollClip } from "./broll-clip";
 import type { MontageInsert } from "./doc";
-import { whisperAvailable, whisperWords } from "./whisper-local";
+import { whisperAvailable, whisperWords, type LocalWord } from "./whisper-local";
+import { saveSpeech, storedSpeech } from "./speech-store";
 import { MONTAGE_OWNER_RULES, ownerRulesBlock } from "@/lib/content/owner-rules";
 
 export const FROM_MATERIALS = {
@@ -557,19 +558,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       const heard = fitWordsToSound(dw.map((w) => ({ text: w.text, start: w.start, end: w.end })), speechRegions(c.pcm, ANALYSIS_RATE));
       c.words = heard.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
     }
-    if (await whisperAvailable()) {
-      const voiced = clips.filter((c) => c.pcm && c.spans.length && !c.words.length);
-      let done = 0;
-      for (const c of voiced) {
-        onStage("speech", `на сервере ${++done}/${voiced.length}`);
-        try {
-          const r = await whisperWords(c.pcm as Float32Array, ANALYSIS_RATE, input.speechLanguage ?? "auto");
-          // word ends fitted to the sound (whisper.cpp gives the starts; a word used to run on into the pause)
-          const heard = fitWordsToSound(r.words, speechRegions(c.pcm as Float32Array, ANALYSIS_RATE));
-          c.words = heard.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
-        } catch (e) { console.error("[from-materials] whisper", (e as Error).message); }
-      }
-    }
+    await recogniseClips(clips, input.speechLanguage, (n, of) => onStage("speech", `на сервере ${n}/${of}`));
     // the main model writes the heard speech right — several clips at once (one after another took ~20 s × 7 clips with no stage shown)
     const heardClips = clips.filter((c) => c.words.length);
     let fixedN = 0;
@@ -886,4 +875,45 @@ export function correctedWords(heard: readonly Word[], text: string, swear: read
   const base: Word[] = !why && aligned && aligned.words.length ? aligned.words.map((w) => ({ ...w, raw: w.text })) : heard.map((w) => ({ ...w }));
   const bad = new Set(swear.map(keyOf).filter((k) => k.length >= 2));
   return base.map((w, i) => ({ ...w, id: i, ...(bad.has(keyOf(w.text)) || isProfane(w.text) ? { raw: `**${w.raw ?? w.text}` } : {}) }));
+}
+
+/** The part of a clip that speech recognition needs (and fills). */
+type SpeechClip = { m: { assetId: string | null }; pcm?: Float32Array; spans: unknown[]; words: Word[] };
+
+/**
+ * Words for the clips that have none yet: first those the background queue (or an earlier montage) already stored on this server
+ * (same language, same whisper model — nothing is recognised again), then whisper.cpp for the rest, montage first (a background job waits
+ * behind it, never beside it), and the new words are stored for the next montage. fixRecognition / correctionFloor run afterwards on all.
+ */
+export async function recogniseClips(clips: SpeechClip[], speechLanguage: Lang | undefined, onProgress: (n: number, of: number) => void = () => undefined): Promise<void> {
+  const stored = await storedSpeech(clips.filter((c) => c.pcm && c.spans.length && !c.words.length && c.m.assetId).map((c) => c.m.assetId as string), speechLanguage ?? null).catch(() => new Map<string, { words: LocalWord[]; language: string }>());
+  for (const c of clips) {
+    const sp = c.m.assetId ? stored.get(c.m.assetId) : undefined;
+    if (!sp || c.words.length || !c.pcm) continue;
+    const heard = fitWordsToSound(sp.words, speechRegions(c.pcm, ANALYSIS_RATE));
+    c.words = heard.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
+  }
+  if (!(await whisperAvailable())) return;
+  const voiced = clips.filter((c) => c.pcm && c.spans.length && !c.words.length && !(c.m.assetId && stored.has(c.m.assetId)));
+  let done = 0;
+  for (const c of voiced) {
+    onProgress(++done, voiced.length);
+    try {
+      const r = await whisperWords(c.pcm as Float32Array, ANALYSIS_RATE, speechLanguage ?? "auto", "montage");
+      if (c.m.assetId && (r.language === "lv" || r.language === "ru" || r.language === "en")) await saveSpeech(c.m.assetId, r.language, r.words).catch(() => undefined);
+      // word ends fitted to the sound (whisper.cpp gives the starts; a word used to run on into the pause)
+      const heard = fitWordsToSound(r.words, speechRegions(c.pcm as Float32Array, ANALYSIS_RATE));
+      c.words = heard.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
+    } catch (e) { console.error("[from-materials] whisper", (e as Error).message); }
+  }
+}
+
+/** Of these materials (of this business), the ids whose speech is already recognised on the server in this language — the browser skips them. */
+export async function storedSpeechMaterialIds(business: Business, materialIds: readonly string[], language: string): Promise<string[]> {
+  if (!materialIds.length) return [];
+  const rows = await db().select({ id: schema.materialItems.id, assetId: schema.materialItems.assetId, business: schema.materialItems.business }).from(schema.materialItems)
+    .where(and(inArray(schema.materialItems.id, [...materialIds]), isNull(schema.materialItems.deletedAt)));
+  const mine = rows.filter((r) => r.assetId && (!r.business || r.business === business));
+  const stored = await storedSpeech(mine.map((r) => r.assetId as string), language);
+  return mine.filter((r) => stored.has(r.assetId as string)).map((r) => r.id);
 }

@@ -237,16 +237,19 @@ export async function audioForStt(video: Buffer): Promise<Buffer> {
   }
 }
 
-/** Like `audioForStt`, but one temp file for the check and the extraction: null when the video has no sound track (nothing to recognise). */
-export async function audioForSttIfAny(video: Buffer): Promise<Buffer | null> {
+/**
+ * 16 kHz mono float samples of a file's sound for whisper.cpp (the same format the montage analyses). null = no sound track at all
+ * (a silent video: one probe on the same temp file, nothing to recognise). `isAudioFile`: a voice file is known to have sound.
+ */
+export async function speechPcmIfAny(bytes: Buffer, isAudioFile = false): Promise<Float32Array | null> {
   const dir = await mkdtemp(path.join(tmpdir(), "aud-"));
   try {
     const f = path.join(dir, "v");
-    await writeFile(f, video);
-    if (!(await probe(f)).hasAudio) return null;
-    const out = path.join(dir, "a.mp3");
-    await run("ffmpeg", ["-y", "-hide_banner", "-i", f, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", out]);
-    return await readFile(out);
+    await writeFile(f, bytes);
+    if (!isAudioFile && !(await probe(f)).hasAudio) return null;
+    const { stdout } = await runBuffer("ffmpeg", ["-hide_banner", "-loglevel", "error", "-i", f, "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1"]);
+    if (stdout.length < 4 * 16_000) return null;
+    return new Float32Array(stdout.buffer.slice(stdout.byteOffset, stdout.byteOffset + stdout.length - (stdout.length % 4)));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

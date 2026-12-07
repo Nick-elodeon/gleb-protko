@@ -1,1 +1,0 @@
-ALTER TABLE "assets" ADD COLUMN "transcript_skip" text;

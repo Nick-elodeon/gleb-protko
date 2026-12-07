@@ -1,5 +1,5 @@
 {
-  "id": "79c46838-eb7e-4a19-a0d2-65c4d46559b6",
+  "id": "0c480af4-b89e-4e6b-ba01-f1bc4af7da82",
   "prevId": "0af77497-6c7d-477b-8948-5e4acf1669a0",
   "version": "7",
   "dialect": "postgresql",
@@ -3005,6 +3005,64 @@
           "value": "\"tasks\".\"status\" in ('todo', 'in_progress', 'waiting', 'done', 'cancelled')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.asset_speech": {
+      "name": "asset_speech",
+      "schema": "",
+      "columns": {
+        "asset_id": {
+          "name": "asset_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "language": {
+          "name": "language",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "engine": {
+          "name": "engine",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "words": {
+          "name": "words",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "asset_speech_asset_id_assets_id_fk": {
+          "name": "asset_speech_asset_id_assets_id_fk",
+          "tableFrom": "asset_speech",
+          "tableTo": "assets",
+          "columnsFrom": [
+            "asset_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.assets": {

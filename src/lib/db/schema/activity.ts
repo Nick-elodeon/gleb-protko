@@ -35,6 +35,20 @@ export const assets = pgTable("assets", {
   deletedAt: ts("deleted_at"),
 }, (t) => [index("assets_created_idx").on(t.createdAt), index("assets_sha256_idx").on(t.sha256)]);
 
+/**
+ * Timed words of an asset's speech from our own whisper.cpp (the SAME engine the montage uses): recognised once in the background
+ * (queue `transcribe-asset`) or by the first montage that needed it, then reused. One row per asset; a row of another language or engine
+ * is not reused (re-recognised). `words` = raw recognition before the montage fits them to the sound / corrects them.
+ */
+export const assetSpeech = pgTable("asset_speech", {
+  assetId: uuid("asset_id").primaryKey().references(() => assets.id, { onDelete: "cascade" }),
+  language: text("language").notNull(),
+  /** `whisper.cpp:<model file>` — words of another model are recognised again */
+  engine: text("engine").notNull(),
+  words: jsonb("words").$type<{ text: string; start: number; end: number }[]>().notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
 /** Content media kinds (Instagram); document/other are private attachments only. */
 export const MEDIA_KINDS = ["image", "video", "audio"] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];

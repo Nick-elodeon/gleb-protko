@@ -148,4 +148,38 @@ describe("D1: one home request = at most one carousel (server idempotency)", () 
     expect(row!.business).toBe("homestory");
     expect(enqueue).toHaveBeenCalledTimes(2);
   });
+
+  it("a twin of a request whose first call died after the insert resumes the build once; a running or finished one is not re-queued", async () => {
+    const [u] = await D().insert(S().users).values({ email: "d@t.l", name: "d", passwordHash: "x", role: "owner" } as never).returning();
+    const { POST } = await import("@/app/api/content/carousel/route");
+    const call = (key: string) => POST(new Request("http://x/api/content/carousel", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ business: "polar", request: "Pirts rituāls ziemā, trīs slaidi", language: "lv", launchKey: key }) }));
+    who.id = u!.id;
+    enqueue.mockClear();
+    // 1) the queue refuses on the first call: the post stays a draft (not a «generating» ghost)
+    enqueue.mockImplementationOnce(async () => { throw new Error("queue down"); });
+    const key = "5d4c3b2a-1f0e-4d9c-8b7a-6e5f4d3c2b1a";
+    const r1 = await call(key);
+    expect(r1.status).toBeGreaterThanOrEqual(500);
+    const [dead] = await D().select().from(S().posts);
+    expect(dead!.status).toBe("draft");
+    // 2) the retry with the same key resumes it: the build is queued once; parallel retries still queue once
+    enqueue.mockClear();
+    const rs = await Promise.all([call(key), call(key)]);
+    const bodies = await Promise.all(rs.map((r) => r.json() as Promise<{ id: string; resumed: boolean }>));
+    expect(bodies.every((b) => b.id === dead!.id)).toBe(true);
+    expect(bodies.filter((b) => b.resumed)).toHaveLength(1);
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect((await D().select().from(S().posts).where(eq(S().posts.id, dead!.id)))[0]!.status).toBe("generating");
+    // 3) a build in progress or finished is never queued again
+    enqueue.mockClear();
+    const again = (await (await call(key)).json()) as { resumed: boolean };
+    expect(again.resumed).toBe(false);
+    await D().update(S().posts).set({ status: "ready", currentVersion: 1 }).where(eq(S().posts.id, dead!.id));
+    expect(((await (await call(key)).json()) as { resumed: boolean }).resumed).toBe(false);
+    // a draft that already has build steps (stopped by a person) is left alone too
+    await D().update(S().posts).set({ status: "draft", currentVersion: 0 }).where(eq(S().posts.id, dead!.id));
+    await D().insert(S().postEvents).values({ postId: dead!.id, type: "carousel.cancelled", message: "" });
+    expect(((await (await call(key)).json()) as { resumed: boolean }).resumed).toBe(false);
+    expect(enqueue).not.toHaveBeenCalled();
+  });
 });

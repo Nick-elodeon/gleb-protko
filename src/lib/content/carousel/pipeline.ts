@@ -2,7 +2,7 @@
  * The carousel cycle (rows 8–15, 17): request → post → composition (AI via the gateway, or a task for a human) → pictures → checks
  * → version → approval. Phases are written to `post_events` so the studio shows where it is; cancel stops before the next phase.
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Business, Lang, Post } from "@/lib/db/schema";
 import { runAgent, REFUSAL_TEXT, type ManualReason } from "@/lib/ai";
@@ -115,9 +115,37 @@ export async function generateCarousel(postId: string, actor: Actor, o: { instru
 
 /** Queue form for the studio button (the page returns at once; progress comes from `post_events`). */
 export async function queueGenerate(postId: string, o: { instruction?: string; slide?: number; actorId: string | null; forceManual?: boolean }) {
-  await load(postId);
+  const p = await load(postId);
   await db().update(schema.posts).set({ status: "generating", error: null, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
-  await enqueue(Q.generateCarousel, { postId, ...o });
+  try { await enqueue(Q.generateCarousel, { postId, ...o }); }
+  catch (e) {
+    // the queue refused: the post must not look «generating» for ever (no job will finish it); back to what it was, so a retry can start it
+    await db().update(schema.posts).set({ status: p.status === "generating" ? (p.currentVersion > 0 ? "ready" : "draft") : p.status, updatedAt: new Date() })
+      .where(and(eq(schema.posts.id, postId), eq(schema.posts.status, "generating")));
+    throw e;
+  }
+}
+
+/**
+ * Start the build of a home request (first call or a twin found again by its launch key), queued at most once.
+ * A home request found again by its launch key: when the first call died after the insert (research or the queue failed),
+ * the post is a draft with no version and no build step yet. Then the build is started now — claimed by a conditional update,
+ * so parallel retries queue it once. A post whose build is running, done, stopped or failed is left as it is (false).
+ */
+export async function resumeLaunchedPost(post: Post, o: { actorId: string | null; forceManual?: boolean }): Promise<boolean> {
+  if (post.status !== "draft" || post.currentVersion > 0) return false;
+  const [step] = await db().select({ id: schema.postEvents.id }).from(schema.postEvents)
+    .where(and(eq(schema.postEvents.postId, post.id), like(schema.postEvents.type, "carousel.%"))).limit(1);
+  if (step) return false;
+  const [claimed] = await db().update(schema.posts).set({ status: "generating", error: null, updatedAt: new Date() })
+    .where(and(eq(schema.posts.id, post.id), eq(schema.posts.status, "draft"), eq(schema.posts.currentVersion, 0))).returning({ id: schema.posts.id });
+  if (!claimed) return false;
+  try { await enqueue(Q.generateCarousel, { postId: post.id, ...o }); }
+  catch (e) {
+    await db().update(schema.posts).set({ status: "draft", updatedAt: new Date() }).where(and(eq(schema.posts.id, post.id), eq(schema.posts.status, "generating")));
+    throw e;
+  }
+  return true;
 }
 
 export async function cancelCarousel(postId: string, actor: Actor) {

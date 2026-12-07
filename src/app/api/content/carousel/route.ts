@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { route, json } from "@/lib/http";
 import { guard, BusinessId } from "@/lib/content/carousel/guard";
-import { createCarouselPost, queueGenerate } from "@/lib/content/carousel/pipeline";
+import { createCarouselPost, queueGenerate, resumeLaunchedPost } from "@/lib/content/carousel/pipeline";
 import { extractUrls } from "@/lib/content/carousel/evidence";
 import { researchLinks } from "@/lib/content/carousel/research";
 
@@ -17,9 +17,17 @@ export const POST = route(async (req: Request) => {
   const { s, actor } = await guard(b.business);
   const post = await createCarouselPost({ ...b, userId: s.userId, scheduledAt: b.scheduledAt ? new Date(b.scheduledAt) : null });
   // A home request is created once per person and business (unique index, race-safe): the twin gets the same carousel, no second build.
-  if (post.reused) return json({ id: post.id, links: [], reused: true });
+  // A twin whose first call died after the insert (a draft that never started) is resumed here; a running or finished one is not touched.
   const urls = extractUrls(b.request);
+  if (post.reused) {
+    const dead = post.status === "draft" && post.currentVersion === 0;
+    const links = dead && urls.length ? await researchLinks(urls, { business: b.business, userId: s.userId }) : [];
+    const resumed = dead ? await resumeLaunchedPost(post, { actorId: actor.id ?? null, forceManual: b.manual }) : false;
+    return json({ id: post.id, links, reused: true, resumed });
+  }
   const links = urls.length ? await researchLinks(urls, { business: b.business, userId: s.userId }) : [];
-  await queueGenerate(post.id, { actorId: actor.id ?? null, forceManual: b.manual });
+  // with a launch key the first call and a parallel twin race for the same draft: the conditional claim lets exactly one of them queue it
+  if (b.launchKey) await resumeLaunchedPost(post, { actorId: actor.id ?? null, forceManual: b.manual });
+  else await queueGenerate(post.id, { actorId: actor.id ?? null, forceManual: b.manual });
   return json({ id: post.id, links });
 });

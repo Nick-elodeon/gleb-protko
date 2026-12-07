@@ -71,12 +71,12 @@ describe("layout CSS (SA grid mapped to panel tokens)", () => {
     expect(css).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) clamp\(380px, 34vw, 560px\)/);
     expect(css).toContain('grid-template-areas: "top top" "center side" "bottom bottom"');
   });
-  it("full viewport over the panel shell: fixed, inset 0, above the bottom nav (z 40), under dialogs (60) and toasts (70)", () => {
+  it("full viewport over the panel shell: fixed, inset 0, above the sticky top bar (z-menu 50) and phone sheet (55), under dialogs (60) and toasts (70)", () => {
     const shell = /\.ed-shell\s*\{([^}]*)\}/.exec(css)![1];
     expect(shell).toMatch(/position:\s*fixed/);
     expect(shell).toMatch(/inset:\s*0/);
     const z = Number(/z-index:\s*(\d+)/.exec(shell)![1]);
-    expect(z).toBeGreaterThan(40);
+    expect(z).toBeGreaterThan(55);
     expect(z).toBeLessThan(60);
   });
   it("timeline geometry is SA's: ruler 24, names 112, handles 8, sticky ruler; phone 56 / 44 / 84 / 20", () => {

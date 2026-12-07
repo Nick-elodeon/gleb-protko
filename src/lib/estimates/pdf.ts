@@ -29,7 +29,7 @@ const L = {
     posTotal: "Kopējā summa", perWindow: "par logu", notes: "Piezīmes", delivery: "Piegāde uz adresi", self: "Klients patstāvīgi", company: "Uzņēmums piegādā",
     noMontage: "Bez montāžas", withMontage: "Ar montāžu", agree: "Pasūtījums sastādīts pareizi, izmēriem un veidam piekrītu", master: "Uzvārds, meistara paraksts",
     customer: "Uzvārds, pasūtītāja paraksts", prepay: "Priekšapmaksa", date: "Datums", amount: "Summa, EUR", balance: "Atlikums, EUR", masterSign: "Meistara paraksts",
-    designer: "Dizainera paraksts", page: "Lapa", m: "m",
+    designer: "Dizainera paraksts", page: "Lapa", m: "m", floors: "Stāvu skaits",
     lines: { fabric: "Audums", work: "Darbs", tape: "Lenta", hooks: "Furnitūra" },
   },
   ru: {
@@ -42,7 +42,7 @@ const L = {
     posTotal: "Общая сумма", perWindow: "за окно", notes: "Примечания", delivery: "Доставка по адресу", self: "Клиент самостоятельно", company: "Доставляет компания",
     noMontage: "Без монтажа", withMontage: "С монтажом", agree: "Заказ составлен верно, с размерами и видом согласен(-на)", master: "Фамилия, подпись мастера",
     customer: "Фамилия, подпись заказчика", prepay: "Предоплата", date: "Дата", amount: "Сумма, EUR", balance: "Остаток, EUR", masterSign: "Подпись мастера",
-    designer: "Подпись дизайнера", page: "Стр.", m: "м",
+    designer: "Подпись дизайнера", page: "Стр.", m: "м", floors: "Количество этажей",
     lines: { fabric: "Ткань", work: "Работа", tape: "Лента", hooks: "Фурнитура" },
   },
   en: {
@@ -55,7 +55,7 @@ const L = {
     posTotal: "Total", perWindow: "per window", notes: "Notes", delivery: "Delivery to the address", self: "Customer collects", company: "Company delivers",
     noMontage: "Without installation", withMontage: "With installation", agree: "The order is drawn up correctly; I agree with the sizes and type", master: "Surname, master's signature",
     customer: "Surname, customer's signature", prepay: "Prepayment", date: "Date", amount: "Amount, EUR", balance: "Balance, EUR", masterSign: "Master's signature",
-    designer: "Designer's signature", page: "Page", m: "m",
+    designer: "Designer's signature", page: "Page", m: "m", floors: "Floors",
     lines: { fabric: "Fabric", work: "Work", tape: "Tape", hooks: "Hardware" },
   },
 } as const;
@@ -154,7 +154,10 @@ export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { comp
   row(lx, by, t.windows, String(r.windows)); row(rx, by, t.discount, doc.discount ? `${fmtQty(doc.discount)} % (−${money(r.discount)})` : "—"); by -= 15;
   row(lx, by, t.montage, doc.montageMode === "with" ? money(r.montage) : t.noMontage); row(rx, by, t.totalDisc, `${money(r.totalWithDiscount)} €`, true); by -= 15;
   row(lx, by, t.transport, doc.delivery.mode === "client" ? t.self : money(r.delivery)); row(rx, by, t.vatIn, money(r.vat));
-  y -= boxH + 22;
+  y -= boxH + 8;
+  for (const f of doc.fees.filter((x) => x.price > 0)) { pdf.text(regular, 9, lx, y, f.name || "—", { color: MUTED }); pdf.text(regular, 9.5, lx + W / 2 - 24, y, money(f.price), { align: "right" }); y -= 13; }
+  if (doc.floors > 1) { pdf.text(regular, 9, lx, y, `${t.floors}: ${doc.floors}`, { color: MUTED }); y -= 13; }
+  y -= 14;
 
   // ---- Detalizēti parametri, per position
   const cols = { name: M + 4, kind: M + 92, qty: M + W - 230, price: M + W - 150, disc: M + W - 92, sum: M + W - 4 };

@@ -37,6 +37,8 @@ export type EstimateResult = {
   windows: number;
   montage: Cents;
   positionsTotal: Cents;
+  /** Header fee lines (measurement, designer visit). */
+  fees: Cents;
   delivery: Cents;
   deliveryManual: boolean;
   total: Cents;
@@ -197,8 +199,10 @@ export function calcEstimate(doc: EstimateDoc, rules: EstimateRules, catalog: re
   if (!doc.positions.length) warnings.push({ code: "no_positions" });
   const d = deliveryPrice(doc, rules);
   if (doc.delivery.mode === "company" && doc.delivery.price === null && rules.delivery.find((x) => x.key === doc.delivery.zone)?.price == null) warnings.push({ code: "delivery_manual" });
-  const positionsTotal = positions.reduce((s, p) => s + p.total, 0);
-  const total = positionsTotal + d.price;
+  const floors = Math.max(1, doc.floors || 1);
+  const positionsTotal = positions.reduce((s, p) => s + p.total, 0) * floors;
+  const fees = doc.fees.reduce((s, f) => s + (f.price || 0), 0);
+  const total = positionsTotal + d.price + fees;
   const discount = doc.discount > 0 ? percentOf(total, doc.discount) : 0;
   const totalWithDiscount = total - discount;
   const vat = vatInside(totalWithDiscount, rules.vatRate);
@@ -224,12 +228,12 @@ export function calcEstimate(doc: EstimateDoc, rules: EstimateRules, catalog: re
   if (doc.costOther) rows.push({ key: "other", name: "", qty: 1, unit: doc.costOther, total: doc.costOther });
   const costTotal = rows.reduce((s, r) => s + r.total, 0);
   // Purchase prices are ex-VAT (Tkalns «prices WITHOUT 21% VAT»): margin is counted from the net revenue without delivery.
-  const revenueNet = totalWithDiscount - d.price - vatInside(totalWithDiscount - d.price, rules.vatRate);
+  const revenueNet = totalWithDiscount - d.price - fees - vatInside(totalWithDiscount - d.price - fees, rules.vatRate);
   const margin = revenueNet - costTotal;
   const types = [...new Set(doc.positions.map((p) => p.productType.trim()).filter(Boolean))];
   return {
-    positions, windows: positions.reduce((s, p) => s + p.windows, 0), montage: positions.reduce((s, p) => s + p.montage * p.windows, 0),
-    positionsTotal, delivery: d.price, deliveryManual: d.manual, total, discount, totalWithDiscount, vat, net: totalWithDiscount - vat,
+    positions, windows: positions.reduce((s, p) => s + p.windows, 0) * floors, montage: positions.reduce((s, p) => s + p.montage * p.windows, 0) * floors,
+    positionsTotal, fees, delivery: d.price, deliveryManual: d.manual, total, discount, totalWithDiscount, vat, net: totalWithDiscount - vat,
     payments, paid, balance: totalWithDiscount - paid,
     cost: { rows, total: costTotal, margin, marginPercent: revenueNet > 0 ? Math.round((margin / revenueNet) * 1000) / 10 : null, revenueNet },
     productType: doc.productType.trim() || types.join(", "),

@@ -1,0 +1,183 @@
+/**
+ * «Умная смета» (smart): what a person says per window → the lines Gleb writes in Tame.xlsx, with the same numbers.
+ * Pure data types (no DB). Money: integer cents (VAT 21 % inside, as in every sheet). Sizes: metres.
+ * The model and every rule with its evidence: office/smety/F-model.md.
+ */
+import type { PositionInput } from "../types";
+
+/** Role of a curtain fabric: decides allowance, sewing passes and defaults. «velvet» is cut in drops (roll 1.40 m). */
+export type CurtainRole = "tulle" | "curtain" | "blackout" | "velvet";
+export type BlindType = "koka" | "plise" | "kasete" | "rullo" | "alu" | "zebra" | "vert" | "other";
+
+/** One opening (window) of a position: «Loga platums» = cornice / curtain width, «Loga augstums» = finished height. */
+export type Opening = { width: number; height: number };
+
+export type CurtainItem = {
+  type: "curtain";
+  /** Omitted → from the fabric family (Yildiz → tulle, Blek → blackout, MV → velvet), else «curtain». */
+  role?: CurtainRole;
+  fabric: string;
+  /** Gathering ratio of the tape «1:k». */
+  ratio?: number;
+  /** 1 = one panel to one side, 2 = a pair. */
+  panels?: 1 | 2;
+  /** Indices into position.openings this curtain covers (several windows → one fabric line). Default: all. */
+  openings?: number[];
+  /** Force the cut: «width» = railroaded (roll height covers the curtain), «height» = drops sewn together. */
+  cut?: "width" | "height";
+  /** Number of drops in «height» cut (default: from width × ratio / roll width). */
+  drops?: number;
+  /** Lining fabric name (Odere); true = default blackout lining. Sewing ×2. */
+  lining?: string | boolean;
+  /** Hand overrides. */
+  price?: number; discountPct?: number; workPrice?: number; tape?: string; tapePrice?: number; fabricQty?: number;
+};
+
+export type RomanItem = {
+  type: "roman";
+  fabric: string;
+  openings?: number[];
+  lining?: string | boolean;
+  /** Mechanism «Paceļamā sistēma» (default true). */
+  mechanism?: boolean;
+  /** Ball chain colour surcharge (Tkalns: antique/gold +4.03, black +5.75 ex VAT). */
+  chain?: "gold" | "black" | null;
+  price?: number; discountPct?: number; sewingRate?: number; mechanismPrice?: number;
+};
+
+export type BlindItem = {
+  type: "blind";
+  blind: BlindType;
+  /** «Veids»: series / code / colour as said («13NS, 25mm», «Sona Bo graphite»). */
+  veids?: string;
+  openings?: number[];
+  /** Pieces (default: one per covered opening). */
+  qty?: number;
+  /** Price per piece, cents. Without it the line gets a €/m² hint and is marked «needs price». */
+  price?: number;
+  discountPct?: number;
+};
+
+export type CorniceItem = {
+  type: "cornice";
+  /** Profile key or text: «KS balts», «KS melns», «Cabin», «U», «Alex», «Alex zelts», «CRS 20», «CRS 28». */
+  profile: string;
+  /** Rails in the cornice: 2 = tulle + curtain (default when the position has both), 1 = one. */
+  rows?: 1 | 2;
+  openings?: number[];
+  /** Cornice length, m (default: Σ widths of the covered openings). */
+  length?: number;
+  /** Brackets: false = none (ceiling mount); qty/veids/price override. */
+  brackets?: false | { qty?: number; veids?: string; price?: number };
+  /** Cord with runners «Aukla, ar slīdposmiem» (6.5 €/m of rail). */
+  runners?: boolean;
+  bends?: number; connectors?: number;
+  price?: number; discountPct?: number;
+};
+
+export type ExtraItem = { type: "extra"; name: string; veids?: string; qty: number; unit?: string; price: number; discountPct?: number };
+
+export type SmartItem = CurtainItem | RomanItem | BlindItem | CorniceItem | ExtraItem;
+
+export type SmartPosition = {
+  /** Room: «Virtuve», «Guļamistaba»… */
+  title?: string;
+  /** «Logu skaits»: identical windows; quantities are for ONE window and the position total is × windows. */
+  windows?: number;
+  /** false = Logu skaits is only a count for the client (quantities already cover all windows) — as in 233 sheet blocks. */
+  multiply?: boolean;
+  openings: Opening[];
+  items: SmartItem[];
+  montage?: {
+    /** Fixed price, cents (overrides everything). */
+    price?: number;
+    /** Extra fixed euros on top of «rail m × 16» (sheet: +25/+30/+50/+60/+75/+90 for lifting, hard access…). */
+    addEur?: number;
+    /** Curtains hung on an existing cornice: 6 €/m of width (`=D38*6`). */
+    existingCornice?: boolean;
+    /** Montage per blind / roman blind, € (default 30, owner minimum 25). */
+    perBlindEur?: number;
+  };
+};
+
+export type DeliveryInput = {
+  /** «Юрмала», «Mārupe», «Rīga»… → zone. */
+  place?: string;
+  zone?: "riga" | "near" | "manual" | "none";
+  /** Manual price, cents. */
+  price?: number;
+};
+
+export type SmartInput = {
+  positions: SmartPosition[];
+  /** Montage at all («Ar montāžu» / «Bez montāžas»). Default true. */
+  montage?: boolean;
+  delivery?: DeliveryInput;
+  /** Discount on the whole order, % (old template «Tāme 1 (ar atlaide)» J13). */
+  orderDiscountPct?: number;
+};
+
+export type LineKind =
+  | "fabric" | "work" | "tape" | "hooks" | "lining"
+  | "roman_fabric" | "roman_work" | "mechanism"
+  | "blind" | "rail" | "bracket" | "runners" | "bend" | "connector" | "extra"
+  | "montage" | "delivery";
+
+export type SmartLine = {
+  kind: LineKind;
+  /** «Nosaukums» as in the sheet: Audums / Darbs / Lenta / Furnitūra / Sliedes / Kronšteini / Paceļamā sistēma … */
+  name: string;
+  /** «Veids»: fabric code, tape «1:2», «KS, balts», «0.93X1.55»… */
+  veids: string;
+  qty: number;
+  unit: string;
+  /** Price per unit, cents (VAT inside). */
+  price: number;
+  discountPct: number;
+  /** qty × price × (1 − discount), cents. */
+  sum: number;
+  /** Short Russian explanation of the number. */
+  why: string;
+  /** The value is a guess the person must confirm («price» = no price known, «choice» = default of a human choice). */
+  needs?: "price" | "choice";
+  /** Index of the input item the line comes from (−1 = position level). */
+  item: number;
+};
+
+/** A default the model took for a human choice, with the question the UI should ask. */
+export type Assumption = {
+  key: string;
+  position?: number;
+  item?: number;
+  text: string;
+  /** Options to offer as chips (value → label). */
+  options?: { value: string; label: string }[];
+};
+
+export type SmartPositionResult = {
+  title: string;
+  windows: number;
+  multiply: boolean;
+  lines: SmartLine[];
+  montage: SmartLine | null;
+  /** Σ lines + montage, cents (one window). */
+  subtotal: number;
+  /** subtotal × windows (when multiply). */
+  total: number;
+};
+
+export type CostRow = { name: string; qty: number; unitCost: number | null; sum: number | null; why: string };
+
+export type SmartResult = {
+  positions: SmartPositionResult[];
+  /** Order-level extra lines (none today; kept for the sheet's free rows). */
+  extras: SmartLine[];
+  montage: { total: number };
+  delivery: SmartLine | null;
+  totals: { positions: number; delivery: number; gross: number; orderDiscountPct: number; orderDiscount: number; total: number; vat: number; net: number };
+  assumptions: Assumption[];
+  /** Internal «Pašizmaksas aprēķins»: known purchase prices only (hooks 0.02, Tkalns items ÷ 2.42); never in the client PDF. */
+  cost: { rows: CostRow[]; known: number; unknownRows: number };
+  /** The same estimate as editor positions (builder's document model): explicit qty / price so calcEstimate reproduces the sums. */
+  doc: { positions: PositionInput[]; why: Record<string, string> };
+};

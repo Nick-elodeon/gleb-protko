@@ -105,6 +105,10 @@ export const EstimateDoc = z.object({
     place: str(120).default(""),
   }).default({ mode: "company", zone: "riga", price: null, place: "" }),
   montageMode: z.enum(["with", "without"]).default("with"),
+  /** Header fee lines under transport (sheet variant B1, D19: measurement, designer visit…), cents, added to the total. */
+  fees: z.array(z.object({ name: str(120).default(""), price: cents.default(0) })).max(6).default([]),
+  /** «Stāvu skaits» (variant B2, D13): optional multiplier of all positions (identical floors). 1 = off. */
+  floors: z.number().int().min(1).max(50).default(1),
   discount: pct.default(0),
   notes: str(4000).default(""),
   payments: z.array(PaymentRow).max(6).default([]),

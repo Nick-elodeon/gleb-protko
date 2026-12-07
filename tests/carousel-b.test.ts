@@ -179,7 +179,7 @@ describe("without a key (manual mode)", () => {
     const [v] = await D().select().from(S().postVersions).where(eq(S().postVersions.postId, post.id));
     const layers = v!.layers as { note?: string; backgroundAssetId: string | null }[];
     expect(layers[0]!.backgroundAssetId).toBeNull();
-    expect(layers[0]!.note).toBeUndefined();   // a designed slide instead of an error mark
+    expect(layers[0]!.note).toMatch(/нарисовать не удалось.*не подключён/s);   // a designed slide, and the person is told why
   });
 });
 

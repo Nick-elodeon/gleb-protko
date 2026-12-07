@@ -22,7 +22,7 @@ export type BrandPhoto = { assetId: string; materialId: string };
  * Up to `n` photos for slides, best first: topic fit with the slide's picture request (tags, description; any language), then the least used. A photo that does not fit the topic is never taken.
  * `exclude` = assets already on this carousel. `hints[i]` is the text of the i-th wanted slide.
  */
-export async function pickBrandPhotos(business: Business, hints: string[], exclude: string[] = []): Promise<Array<BrandPhoto | null>> {
+export async function pickBrandPhotos(business: Business, hints: string[], exclude: string[] = [], opts: { anyFits?: boolean } = {}): Promise<Array<BrandPhoto | null>> {
   if (!hints.length) return [];
   const rows = await db().select({ m: schema.materialItems, dataClass: schema.assets.dataClass, visibility: schema.assets.visibility, mime: schema.assets.mime, kind: schema.assets.kind })
     .from(schema.materialItems).innerJoin(schema.assets, eq(schema.assets.id, schema.materialItems.assetId))
@@ -40,8 +40,9 @@ export async function pickBrandPhotos(business: Business, hints: string[], exclu
   const pool = ok.map((r) => ({ id: r.m.id, assetId: r.m.assetId!, text: [r.m.description ?? "", ...(r.m.tagsAi ?? []), ...(r.m.tagsManual ?? [])].join(" ") }));
   const out: Array<BrandPhoto | null> = [];
   for (const hint of hints) {
-    // a photo stands in for a missing picture ONLY when it fits the slide's topic (topic-match.ts): no match = the slide stays typography
-    let best = -1, bestScore = 0;
+    // a photo stands in for a missing picture ONLY when it fits the slide's topic (topic-match.ts): no match = the slide stays typography (unless a person asked for it)
+    // `anyFits`: the person asked for «фото из материалов» for this very slide — the best peopleless photo is taken even with no topic overlap
+    let best = -1, bestScore = opts.anyFits ? -1 : 0;
     pool.forEach((p, i) => { if (p.assetId === "") return; const s = topicScore(hint, p.text); if (s > bestScore) { best = i; bestScore = s; } });
     if (best < 0) { out.push(null); continue; }
     const p = pool[best]!;

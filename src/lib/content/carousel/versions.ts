@@ -18,6 +18,7 @@ import type { SlideLayer } from "./render";
 import { getKit } from "./brand";
 import { PICKABLE_TEMPLATES, rerollDesign, resolveBrandDesign, type BrandDesign, type PostDesign } from "./design";
 import { generateSlidePicture, isGeminiImageReady } from "./images";
+import { AiUnavailable } from "@/lib/ai";
 import { pickBrandPhotos } from "./brand-photos";
 import { designBrandOf, otherDesignBrand, pinBrandDesign, postDesignOfLayers } from "./design-store";
 
@@ -182,10 +183,10 @@ export async function setSlideSource(postId: string, slide: number, source: "des
     try {
       const a = await generateSlidePicture({ prompt: visual.prompt, artDirection: composition.artDirection, referenceAssetId: null, postId, business: post.business, createdBy: actor.id ?? null, infographic: visual.strategy === "infographic" });
       keep[slide - 1] = { assetId: a.id, origin: "ai" };
-    } catch { throw new UserError("Картинку сделать не удалось — слайд остаётся как был.", 409); }
+    } catch (e) { throw new UserError(`Картинку сделать не удалось${e instanceof AiUnavailable ? `: ${e.message}` : ""} — слайд остаётся как был.`, 409); }
   } else {
     const used = Object.values(keep).map((k) => k.assetId).filter((x): x is string => Boolean(x));
-    const [pick] = await pickBrandPhotos(post.business, [`${s.copy.headline} ${s.copy.body}`], used);
+    const [pick] = await pickBrandPhotos(post.business, [`${s.copy.headline} ${s.copy.body}`], used, { anyFits: true });
     if (!pick) throw new UserError("В материалах бренда нет подходящего фото без людей.", 409);
     keep[slide - 1] = { assetId: pick.assetId, origin: "user" };
   }

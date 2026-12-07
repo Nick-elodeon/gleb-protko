@@ -3,7 +3,7 @@ import { requireSession, HttpError } from "@/lib/auth";
 import { assertCan } from "@/lib/auth/can";
 import { route, json, uuidParam } from "@/lib/http";
 import { assertVideoEnabled, getProject, stylePackFor } from "@/lib/video-editor/service";
-import { MontageAsrError, montageCloudAsrEnabled, polarCloudAsrAllowed, transcribePiece } from "@/lib/video-editor/montage-asr";
+import { MontageAsrError, cloudAudioAllowedFor, montageCloudAsrEnabled, transcribePiece } from "@/lib/video-editor/montage-asr";
 import { CLOUD_ASR_LANGUAGES, CLOUD_ASR_MAX_WAV_BYTES, readWavHeader } from "@/lib/montage/cloud-asr-shared";
 
 // SA CAP1 (POST .../montage/transcript): one piece of mono 16 kHz WAV (≤ ~100 s) in, plain text out. The audio is held in memory for this
@@ -40,7 +40,9 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   if (!parsed.success) throw new HttpError(400, "INVALID");
   const m = parsed.data;
   // owner's rule: Polar client speech goes to the AI only with an explicit tick or the owner's switch; otherwise the browser's text stays
-  if (project.business === "polar" && !m.consent && !polarCloudAsrAllowed()) throw new HttpError(403, "CONSENT_REQUIRED");
+  // owner 06.12–07.12: no consent ticks; a Polar client's voice reaches a cloud model only with the owner's server switch
+  // (MONTAGE_CLOUD_ASR_POLAR=1). A `consent=1` from a browser (an old stored tick, a crafted request) no longer opens it.
+  if (!cloudAudioAllowedFor(project.business)) throw new HttpError(403, "CONSENT_REQUIRED");
   const audio = form.get("audio");
   if (!audio || typeof audio === "string") throw new HttpError(400, "INVALID_AUDIO");
   if (audio.size > CLOUD_ASR_MAX_WAV_BYTES) throw new HttpError(413, "AUDIO_TOO_LARGE");

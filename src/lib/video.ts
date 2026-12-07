@@ -118,11 +118,12 @@ export type ReelResult = { mp4: Buffer; duration: number; segments: Segment[]; c
 
 const W = 1080, H = 1920, FPS = 30;
 
-export async function processReel(input: Buffer, opts: ReelOptions): Promise<ReelResult> {
+/** `input`: the bytes, or `{ path }` of a file on disk — an iPhone original of 0.4–1.5 GB is never read into memory (the worker has ~7 GB shared). */
+export async function processReel(input: Buffer | { path: string }, opts: ReelOptions): Promise<ReelResult> {
   const dir = await mkdtemp(path.join(tmpdir(), "reel-"));
   try {
-    const src = path.join(dir, "src");
-    await writeFile(src, input);
+    let src = path.join(dir, "src");
+    if (Buffer.isBuffer(input)) await writeFile(src, input); else src = input.path;
     const info = await probe(src);
     if (info.duration < 1) throw new Error("Видео слишком короткое");
 

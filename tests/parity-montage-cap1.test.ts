@@ -12,12 +12,13 @@ import { readWavHeader } from "@/lib/montage/cloud-asr-shared";
 const ctx = { business: "homestory" as const, projectId: "11111111-1111-4111-8111-111111111111", userId: null, wav: Buffer.from(encodeWav(new Float32Array(16_000))), seconds: 1, language: "lv" as const };
 
 describe("CAP1 (SA)", () => {
-  it("включено по умолчанию; Polar — только флагом владельца или галочкой", () => {
+  it("включено по умолчанию; Polar — только флагом владельца (галочек нет с 06.12, согласие из браузера не открывает облако)", () => {
     expect(montageCloudAsrEnabled({} as NodeJS.ProcessEnv)).toBe(true);
     expect(montageCloudAsrEnabled({ MONTAGE_CLOUD_ASR: "0" } as unknown as NodeJS.ProcessEnv)).toBe(false);
     expect(polarCloudAsrAllowed({} as NodeJS.ProcessEnv)).toBe(false);
     const route = readFileSync("src/app/api/video/projects/[id]/transcript/route.ts", "utf8");
-    expect(route).toContain('if (project.business === "polar" && !m.consent && !polarCloudAsrAllowed()) throw new HttpError(403, "CONSENT_REQUIRED")');
+    expect(route).toContain('if (!cloudAudioAllowedFor(project.business)) throw new HttpError(403, "CONSENT_REQUIRED")');
+    expect(route).not.toMatch(/m\.consent/u);
   });
   it("промпт SA дословно, бренд — только для написания", () => {
     const p = montageAsrPrompt({ language: "lv", brand: { name: "HomeStory", terms: ["blekauts"] }, draft: "aizkari", part: { index: 1, count: 3 } });

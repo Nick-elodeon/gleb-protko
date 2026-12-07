@@ -36,6 +36,8 @@ export function translationProblem(input: readonly string[], out: readonly strin
   if (out.length !== input.length) return "count";
   if (out.some((x, i) => !x.trim() && input[i].trim())) return "empty";
   if (!looksLike(out, lang)) return "language";
+  // owner 06.12: «русских слов в латышских титрах быть не должно» — one Cyrillic word in a Latvian/English line is a failed answer, not «mostly Latvian»
+  if (lang !== "ru" && out.some((x) => /[\u0400-\u04FF]/u.test(x))) return "language";
   const src = detectLanguage(input);
   if (src && src !== lang) {
     const same = out.filter((x, i) => x.trim().toLowerCase() === input[i].trim().toLowerCase() && /\p{L}{3}/u.test(x)).length;

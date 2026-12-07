@@ -22,8 +22,7 @@ import type { Business } from "@/lib/db/schema";
 import type { MaterialItem } from "@/lib/db/schema/pool";
 import { HttpError, type Session } from "@/lib/auth";
 import { assertCan, can } from "@/lib/auth/can";
-import { askJson, transcribeAudio, AiUnavailable } from "@/lib/ai";
-import { aiReadyFor } from "@/lib/ai/gateway";
+import { askJson, transcribeAudio, AiUnavailable, aiReadyFor } from "@/lib/ai";
 import { escapeUntrusted } from "@/lib/ai/untrusted";
 import { aiMayDescribe, describePeoplelessOn, GATE_TEXT } from "@/lib/pool/gate";
 import { ingestBuffer } from "@/lib/assets";
@@ -42,6 +41,7 @@ import { speechRegions } from "@/lib/montage/vad-timings";
 import { alignWords } from "@/lib/montage/align-words";
 import { keyOf } from "@/lib/montage/glossary";
 import { memoryCraft } from "@/lib/montage/claude/memory";
+import { MONTAGE_GENRES, type MontageGenre } from "@/lib/montage/claude/plan";
 import { detectLanguage } from "./caption-text";
 import { whisperAvailable, whisperWords } from "./whisper-local";
 import { MONTAGE_OWNER_RULES, ownerRulesBlock } from "@/lib/content/owner-rules";
@@ -61,16 +61,10 @@ export const FROM_MATERIALS = {
 } as const;
 
 export type Lang = "lv" | "ru" | "en";
-export type ClipSeg = { clip: number; start: number; end: number; why?: string };
+export type ClipSeg = { clip: number; start: number; end: number; why?: string; /** the speaker on screen matters here (interview, answer, the hook said to camera): no b-roll over it */ keepFace?: boolean };
 export type ClipText = { start: number; end: number; text: string };
 
 // ------------------------------------------------------------------ pure helpers (tests)
-
-/** Polar speech goes to the AI only when the owner's flag allows it AND the client agreed (the tick); other businesses always. */
-export function speechBlockedFor(_business: Business, _consent: boolean, _blockedByFlag: boolean): boolean {
-  // owner's decision (06.12): montage speech of both brands goes to the AI, no consent tick, no flag
-  return false;
-}
 
 /** Voiced spans → transcription pieces of ≤ `max` s: neighbouring spans are joined while the piece fits, a long span is cut. */
 export function speechWindows(spans: readonly Span[], max: number = FROM_MATERIALS.windowSec, gap = 1.2): Span[] {
@@ -99,7 +93,7 @@ export function cleanSegments(raw: readonly ClipSeg[], durations: readonly numbe
     if (end - start < FROM_MATERIALS.minSegment) continue;
     // a piece that does not fit is left out whole: cutting its end would cut a phrase in the middle
     if (total + (end - start) > maxOut) continue;
-    out.push({ clip: r.clip, start: +start.toFixed(2), end: +end.toFixed(2), ...(r.why ? { why: r.why.slice(0, 200) } : {}) });
+    out.push({ clip: r.clip, start: +start.toFixed(2), end: +end.toFixed(2), ...(r.why ? { why: r.why.slice(0, 200) } : {}), ...(r.keepFace ? { keepFace: true } : {}) });
     total += end - start;
   }
   return out;
@@ -170,6 +164,19 @@ export function wordsOnOutput(segs: readonly ClipSeg[], clipWords: readonly Word
   return out;
 }
 
+/** Runs `fn` over `items`, at most `limit` at a time; the first failure is thrown after the running ones settle. */
+export async function eachLimit<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0, failure: unknown = null;
+  const worker = async () => {
+    while (next < items.length && !failure) {
+      const item = items[next++];
+      try { await fn(item); } catch (e) { failure ??= e; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+  if (failure) throw failure;
+}
+
 // ------------------------------------------------------------------ ffmpeg
 
 function ff(args: string[]): Promise<Buffer> {
@@ -230,15 +237,17 @@ export type FromMaterialsResult = {
 type Clip = { m: MaterialItem; name: string; file: string; probe: Probe; spans: Span[]; pcm?: Float32Array; texts: ClipText[]; words: Word[]; stills: Array<{ t: number; jpeg: Buffer }> };
 
 const PICK_SCHEMA = {
-  type: "object", additionalProperties: false, required: ["title", "summary", "segments", "broll"],
+  type: "object", additionalProperties: false, required: ["title", "summary", "genre", "segments", "broll"],
   properties: {
     title: { type: "string" },
     summary: { type: "string" },
+    // the genre the director built the cut on: the automatic montage in the editor gets it (no «Не уверены» chooser afterwards)
+    genre: { type: "string", enum: [...MONTAGE_GENRES] },
     segments: {
       type: "array",
       items: {
-        type: "object", additionalProperties: false, required: ["clip", "start", "end", "why"],
-        properties: { clip: { type: "integer" }, start: { type: "number" }, end: { type: "number" }, why: { type: "string" } },
+        type: "object", additionalProperties: false, required: ["clip", "start", "end", "why", "keepFace"],
+        properties: { clip: { type: "integer" }, start: { type: "number" }, end: { type: "number" }, why: { type: "string" }, keepFace: { type: "boolean" } },
       },
     },
     broll: {
@@ -270,6 +279,65 @@ export function cleanBroll(raw: readonly BrollSeg[], durations: readonly number[
   return out;
 }
 
+/**
+ * Where the speaker must stay on screen, on the OUTPUT timeline after the pauses were cut: every kept part that comes from a source
+ * range the director marked `keepFace` (an interview question and answer, the hook said to camera). Pure.
+ */
+export function faceRangesOnOutput(faces: readonly ClipSeg[], tight: readonly ClipSeg[]): Array<{ start: number; end: number }> {
+  const out: Array<{ start: number; end: number }> = [];
+  let off = 0;
+  for (const p of tight) {
+    const len = p.end - p.start;
+    for (const f of faces) {
+      if (f.clip !== p.clip) continue;
+      const a = Math.max(p.start, f.start), b = Math.min(p.end, f.end);
+      if (b - a > 0.05) out.push({ start: +(off + a - p.start).toFixed(3), end: +(off + b - p.start).toFixed(3) });
+    }
+    off += len;
+  }
+  return out;
+}
+
+/**
+ * B-roll never covers the speaker where the director said the face matters (owner 07.12: the interview «Robert, ko vari pateikt?» …
+ * stays whole and visible). An insert that overlaps such a range is shortened to the free part before it (kept when ≥ 1 s) or dropped. Pure.
+ */
+export function brollOffFaces(broll: readonly BrollSeg[], faces: readonly { start: number; end: number }[]): BrollSeg[] {
+  const out: BrollSeg[] = [];
+  for (const b of broll) {
+    let end = b.at + (b.end - b.start);
+    let drop = false;
+    for (const f of faces) {
+      if (f.end <= b.at + 1e-6 || f.start >= end - 1e-6) continue;
+      if (f.start <= b.at + 1e-6) { drop = true; break; }
+      end = Math.min(end, f.start - 0.1);
+    }
+    if (drop || end - b.at < 1) continue;
+    out.push({ ...b, end: +(b.start + (end - b.at)).toFixed(3) });
+  }
+  return out;
+}
+
+/**
+ * The director's picks → the cut that is rendered (pure; the whole timing chain of «Ролик из материалов», tested on a Polar-like case):
+ * pieces snapped to phrase edges (word-exact when there are words) → valid pieces → pauses over 0.6 s and swear words cut → b-roll moved
+ * onto the tightened timeline → b-roll off the faces the director marked. `chosenSec`: length before the pauses were cut.
+ */
+export function assembleCut(picks: { segments?: ClipSeg[]; broll?: BrollSeg[] }, clips: ReadonlyArray<{ duration: number; words: readonly Word[]; spans: readonly Span[] }>) {
+  const durations = clips.map((c) => c.duration);
+  const phrasesOfClip = (c: (typeof clips)[number]) => (c.words.length ? phrasesFromWords(c.words) : phrasesOf(c.spans));
+  const chosen = cleanSegments((picks.segments ?? []).map((sg) => clips[sg.clip] ? snapToPhrases(sg, phrasesOfClip(clips[sg.clip]), clips[sg.clip].duration) : sg), durations);
+  const chosenSec = +chosen.reduce((n, x) => n + x.end - x.start, 0).toFixed(2);
+  const brollRaw = cleanBroll(picks.broll ?? [], durations, chosenSec);
+  // owner's rules (06.12): speech without pauses; b-roll follows its moment
+  const segments = tightenByWords(chosen, (ci) => clips[ci]?.words ?? []);
+  const seconds = +segments.reduce((n, x) => n + x.end - x.start, 0).toFixed(2);
+  // the speaker stays visible where the director said so (interview, the hook to camera): b-roll is cut back or dropped there
+  const faces = faceRangesOnOutput(chosen.filter((x) => x.keepFace), segments);
+  const broll = brollOffFaces(cleanBroll(brollRaw.map((b) => ({ ...b, at: remapTime(b.at, chosen, segments) })), durations, seconds), faces);
+  return { chosen, chosenSec, segments, seconds, broll, faces };
+}
+
 const SHEET = { cols: 4, rows: 2, w: 270, h: 480 } as const;
 
 async function sheetsOf(clipNo: number, stills: Clip["stills"]): Promise<Array<{ jpeg: Buffer; times: number[] }>> {
@@ -298,6 +366,8 @@ export const pickSystem = (lang: Lang) => `Ты — режиссёр монта�
 - Сохраняй смысл и контекст: если фраза продолжает или объясняет предыдущую («поэтому», «а вот», «и он»), бери их вместе. Лучше меньше склеек и куски по 4–15 с, чем много коротких обрывков: зритель должен понять мысль, не услышав пропущенного.
 - Понятность: фраза, которая в расшифровке выглядит бессмысленно, обрывочно или с явными ошибками распознавания (несуществующие слова, обрывки), — НЕ хук и не главная мысль; такую фразу не бери совсем, если без неё ролик понятен. Хук — только ясная, осмысленная фраза или сильный кадр без речи.
 - Основа и подсъёмы: если в материалах есть общий план, где люди вместе (компания, атмосфера места), — он основа ролика со своим звуком, а детали, процесс и крупные планы ставь ПОВЕРХ него подсъёмами. Интервью/диалог (вопрос → ответ) вставляй целиком: вопрос и ответ до конца мысли, не обрывая на середине.
+- keepFace у куска = true, если зритель должен видеть говорящего: интервью (вопрос и ответ), фраза-крючок в камеру, призыв в конце. Поверх таких кусков подсъёмы не ставятся (код это проверяет и уберёт подсъём). Для общего плана с речью за кадром и для кусков без речи — false.
+- genre — жанр, по которому ты собрал ролик (один из id памяти монтажа): с ним дальше делается графика.
 - Первые 2 секунды — сильный кадр или фраза-крючок (движение, взгляд в камеру, крупная деталь; без вступлений «привет», «сегодня расскажу»). Если лучшая фраза или кадр в середине исходника — ставь её первой; в конце возвращайся к хуку (ролик смотрится по кругу). Дальше логика обзора: что за объект → детали → итог.
 - Куски без речи (общий план, детали) — 1,5–4 с, только между фразами. Тряску, расфокус, пол/потолок, случайные кадры не бери.
 - clip — номер клипа с нуля (клип 1 = 0). start/end — секунды ИСХОДНОГО клипа.
@@ -336,7 +406,8 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     if (!g.ok) throw new HttpError(400, `«${r.a.originalName ?? "видео"}»: ${GATE_TEXT[g.reason]}`);
   }
   // montage runs on Claude only: speech is recognised in the browser (Whisper, as in Social Assist) when the editor opens
-  const speechBlocked = speechBlockedFor(input.business, true, false) || true;
+  // the sound of these clips never goes to a cloud transcriber here (both brands): speech is recognised in the browser or by whisper.cpp
+  const speechBlocked = true;
   const dir = await mkdtemp(path.join(tmpdir(), "from-mat-"));
   let costCents = 0;
   try {
@@ -375,35 +446,39 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       }
     }
 
-    // 2. speech on our own server (whisper.cpp, no paid API): timed words of every clip with a voice
-    // words from the person's computer first (fast, as in Social Assist); the server's whisper only for clips without them
+    // 2. speech: words from the person's computer first (Whisper in the browser, as in Social Assist); the server's whisper.cpp
+    //    (no paid API, the sound never leaves the server) only for clips without them
     for (const c of clips) {
       const dw = input.deviceWords?.[c.m.id];
       if (!dw?.length || !c.pcm) continue;
       const heard = fitWordsToSound(dw.map((w) => ({ text: w.text, start: w.start, end: w.end })), speechRegions(c.pcm, ANALYSIS_RATE));
       c.words = heard.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
-      c.words = await fixRecognition(c.words, input.business, c.m.id, s.userId, (n) => { costCents += n; }, input.request);
-      for (const w of speechWindows(c.spans)) {
-        const text = c.words.filter((x) => x.start >= w.start - 0.2 && x.start < w.end).map((x) => x.text).join(" ").trim();
-        if (text) c.texts.push({ start: w.start, end: w.end, text });
-      }
     }
     if (await whisperAvailable()) {
       const voiced = clips.filter((c) => c.pcm && c.spans.length && !c.words.length);
       let done = 0;
       for (const c of voiced) {
-        onStage("speech", `${++done}/${voiced.length}`);
+        onStage("speech", `на сервере ${++done}/${voiced.length}`);
         try {
           const r = await whisperWords(c.pcm as Float32Array, ANALYSIS_RATE, input.speechLanguage ?? "auto");
           // word ends fitted to the sound (whisper.cpp gives the starts; a word used to run on into the pause)
           const heard = fitWordsToSound(r.words, speechRegions(c.pcm as Float32Array, ANALYSIS_RATE));
           c.words = heard.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
-          c.words = await fixRecognition(c.words, input.business, c.m.id, s.userId, (n) => { costCents += n; }, input.request);
-          for (const w of speechWindows(c.spans)) {
-            const text = c.words.filter((x) => x.start >= w.start - 0.2 && x.start < w.end).map((x) => x.text).join(" ").trim();
-            if (text) c.texts.push({ start: w.start, end: w.end, text });
-          }
         } catch (e) { console.error("[from-materials] whisper", (e as Error).message); }
+      }
+    }
+    // the main model writes the heard speech right — several clips at once (one after another took ~20 s × 7 clips with no stage shown)
+    const heardClips = clips.filter((c) => c.words.length);
+    let fixedN = 0;
+    if (heardClips.length) onStage("speech", `проверяю текст 0/${heardClips.length}`);
+    await eachLimit(heardClips, 3, async (c) => {
+      c.words = await fixRecognition(c.words, input.business, c.m.id, s.userId, (n) => { costCents += n; }, input.request, input.speechLanguage);
+      onStage("speech", `проверяю текст ${++fixedN}/${heardClips.length}`);
+    });
+    for (const c of heardClips) {
+      for (const w of speechWindows(c.spans)) {
+        const text = c.words.filter((x) => x.start >= w.start - 0.2 && x.start < w.end).map((x) => x.text).join(" ").trim();
+        if (text) c.texts.push({ start: w.start, end: w.end, text });
       }
     }
     for (const c of clips) c.pcm = undefined;
@@ -439,7 +514,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     // 3. Claude chooses the pieces
     onStage("choose");
     let stored: StoredSheets = { assetIds: [], allowed: [], refused: 0, times: [] };
-    let picks: { title: string; summary: string; segments: ClipSeg[]; broll?: BrollSeg[] };
+    let picks: { title: string; summary: string; genre?: string; segments: ClipSeg[]; broll?: BrollSeg[] };
     let framesSent = 0;
     try {
       const sheets: Array<{ clip: number; jpeg: Buffer; times: number[] }> = [];
@@ -480,16 +555,11 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       await dropSheets(stored.assetIds).catch(() => undefined);
     }
     // pieces start and end on phrase edges; with words the phrases are word-exact (never inside a word), without them by loudness
-    const phrasesOfClip = (c: Clip) => (c.words.length ? phrasesFromWords(c.words) : phrasesOf(c.spans));
-    const segments = cleanSegments((picks.segments ?? []).map((sg) => clips[sg.clip] ? snapToPhrases(sg, phrasesOfClip(clips[sg.clip]), clips[sg.clip].probe.duration) : sg), clips.map((c) => c.probe.duration));
-    const seconds = +segments.reduce((n, x) => n + x.end - x.start, 0).toFixed(2);
-    if (seconds < FROM_MATERIALS.minOut) throw new HttpError(502, `ИИ выбрал слишком мало (${seconds} с). Уточните задачу и запустите ещё раз.`);
-    const brollRaw = cleanBroll(picks.broll ?? [], clips.map((c) => c.probe.duration), seconds);
-    // owner's rules (06.12): speech without pauses — every gap over 0.3 s inside a voiced piece is cut; b-roll follows its moment
-    const chosen = segments.slice();
-    segments.splice(0, segments.length, ...tightenByWords(chosen, (ci) => clips[ci]?.words ?? []));
-    const tight = +segments.reduce((n, x) => n + x.end - x.start, 0).toFixed(2);
-    const broll = cleanBroll(brollRaw.map((b) => ({ ...b, at: remapTime(b.at, chosen, segments) })), clips.map((c) => c.probe.duration), tight);
+    const cut = assembleCut(picks, clips.map((c) => ({ duration: c.probe.duration, words: c.words, spans: c.spans })));
+    if (cut.chosenSec < FROM_MATERIALS.minOut) throw new HttpError(502, `ИИ выбрал слишком мало (${cut.chosenSec} с). Уточните задачу и запустите ещё раз.`);
+    const { segments, broll } = cut;
+    const tight = cut.seconds;
+    const genre = (MONTAGE_GENRES as readonly string[]).includes(picks.genre ?? "") ? picks.genre as MontageGenre : undefined;
 
     // 4. cut, bring to 1080×1920, join
     const out = path.join(dir, "out.mp4");
@@ -570,6 +640,8 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       doc: {
         speechLanguage, duration, cuts: [], words: kept, cards: groupWords(kept, defaults.style.group), overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...music,
         sourceAssetId: asset.id, ...(input.business === "polar" && input.speechConsent ? { speechConsent: { at: new Date().toISOString() } } : {}),
+        // the automatic montage (plaques, zooms, captions) runs by itself when the project is opened — from any link, with this task and genre
+        autoMontage: { request: input.request.slice(0, 2000), ...(genre ? { genre } : {}), frames: true, at: new Date().toISOString() },
       },
     });
     let captionNote = "";
@@ -651,7 +723,7 @@ export async function recentVideoMaterials(s: Session, limit = 30) {
  * (lib/montage/align.ts: text from the script, time from recognition; a word whisper split or merged is no problem). Swear words are
  * named by the model too and marked (raw starts with "**") so the cutter takes them out. Any failure keeps the raw words.
  */
-async function fixRecognition(words: Word[], business: Business, materialId: string, userId: string | null, cost: (cents: number) => void, request = ""): Promise<Word[]> {
+async function fixRecognition(words: Word[], business: Business, materialId: string, userId: string | null, cost: (cents: number) => void, request = "", speechLanguage?: Lang): Promise<Word[]> {
   if (words.length < 2 || words.length > 1500) return words;
   try {
     // the main model (owner 07.12: the fast one left «drauksim nakama de» for «brauksim nākamnedēļ» and a nonsense hook);
@@ -667,7 +739,8 @@ async function fixRecognition(words: Word[], business: Business, materialId: str
     });
     cost(r.costCents ?? 0);
     const j = JSON.parse(r.text) as { text?: string; swear?: string[] };
-    return correctedWords(words, j.text ?? "", j.swear ?? []);
+    // a rejected correction is logged (the heard words stay, the swear marks are still added): visible in the server log, never silent
+    return correctedWords(words, j.text ?? "", j.swear ?? [], (why) => console.warn("[from-materials] recognition correction rejected", { materialId, why, words: words.length }), speechLanguage);
   } catch (e) {
     // an account without money is not a reason to keep the heard words and fail 10 minutes later: stop now, with the reason
     if (e instanceof AiUnavailable && (e.reason === "no_credit" || e.reason === "budget" || e.reason === "paused")) throw new HttpError(503, e.message);
@@ -675,15 +748,43 @@ async function fixRecognition(words: Word[], business: Business, materialId: str
   }
 }
 
+export type CorrectionRejected = "length" | "translated" | "unrelated";
+/**
+ * The floor under the correction (controller 07.12): not SA's missing gate and not the old 34% one (it kept garbled Latvian at 0.29),
+ * but a guard against an answer that is not this speech at all — written in another language than what was heard (a translation), or
+ * sharing almost no word with it (< 10% matched: an invented text of the same length). Pure.
+ */
+export function correctionFloor(heard: readonly Word[], text: string, matched: number, expected?: Lang): CorrectionRejected | null {
+  // the language the owner set («Язык речи») wins over the heard words: Latvian misheard as Russian-looking syllables is not a translation
+  const was = expected ?? detectLanguage(heard.map((w) => w.raw ?? w.text)), now = detectLanguage([text]);
+  if (was && now && was !== now) return "translated";
+  // Latvian heard as Cyrillic syllables («сузда рышу брау ксим»), written right in Latvian: words of two alphabets cannot match, so the
+  // share says nothing — the owner's «Язык речи» equal to the text's language decides (the token-count plausibility still applies)
+  const crossScript = scriptOf(heard.map((w) => w.raw ?? w.text)) !== scriptOf([text]) && Boolean(expected) && now === expected;
+  if (matched < 0.1 && !crossScript) return "unrelated";
+  return null;
+}
+
+/** The alphabet most letters are written in. */
+function scriptOf(texts: readonly string[]): "cyr" | "lat" | null {
+  const all = texts.join(" ");
+  const cyr = (all.match(/[\u0400-\u04FF]/gu) ?? []).length, lat = (all.match(/[A-Za-zĀ-ž]/gu) ?? []).length;
+  return cyr + lat === 0 ? null : cyr > lat ? "cyr" : "lat";
+}
+
 /**
  * The corrected text on the heard timings (alignScript, as SA does with its accurate cloud text) and the swear words marked. A text that is
  * implausibly short or long for what was heard (SA's plausibleText) is ignored: the heard words stay, only the swear marks are added. Pure.
+ * No «share of matched words» gate (SA has none): the worse the recognition, the fewer heard words look like the right ones — a gate kept
+ * exactly the garbled Latvian («Suizdarīšu, a cēlāk») that the correction exists for. Unmatched words share the heard time (alignScript).
  */
-export function correctedWords(heard: readonly Word[], text: string, swear: readonly string[]): Word[] {
+export function correctedWords(heard: readonly Word[], text: string, swear: readonly string[], onReject?: (why: CorrectionRejected) => void, expected?: Lang): Word[] {
   const tokens = text.split(/\s+/u).filter((t) => /[\p{L}\p{N}]/u.test(t)).length;
   const plausible = tokens >= 2 && tokens >= heard.length * 0.4 && tokens <= heard.length * 2.5 + 3;
   const aligned = plausible ? alignWords(heard, text) : null;
-  const base: Word[] = aligned && aligned.matched >= 0.34 ? aligned.words.map((w) => ({ ...w, raw: w.text })) : heard.map((w) => ({ ...w }));
+  const why = !plausible ? "length" : correctionFloor(heard, text, aligned?.matched ?? 0, expected);
+  if (why) onReject?.(why);
+  const base: Word[] = !why && aligned && aligned.words.length ? aligned.words.map((w) => ({ ...w, raw: w.text })) : heard.map((w) => ({ ...w }));
   const bad = new Set(swear.map(keyOf).filter((k) => k.length >= 2));
   return base.map((w, i) => ({ ...w, id: i, ...(bad.has(keyOf(w.text)) || isProfane(w.text) ? { raw: `**${w.raw ?? w.text}` } : {}) }));
 }

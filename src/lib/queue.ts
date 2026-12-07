@@ -4,6 +4,7 @@ import { env } from "./env";
 /** Job names and payloads — single source of truth for app + worker. */
 export const Q = {
   ingestAsset: "ingest-asset",        // { assetId } describe image / transcribe audio+video
+  transcribeAsset: "transcribe-asset", // { assetId } cloud STT of a pool video/voice once its business allows it (lib/pool/transcribe.ts)
   generatePost: "generate-post",      // { postId, instruction? }
   renderPost: "render-post",          // { postId }
   processVideo: "process-video",      // { postId }

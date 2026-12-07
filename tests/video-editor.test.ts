@@ -301,7 +301,8 @@ describe("transcription through the gateway (Gemini fixture; network forbidden)"
   const gfix = (reply: () => ReturnType<typeof textReply>) => { const calls: unknown[] = []; return { calls, client: { async generateContent(model: string, req: unknown) { calls.push({ model, req }); return reply(); } } }; };
 
   it("with a key: text comes back, ai_runs has a succeeded audio row tied to the project, audio is not stored in the log", async () => {
-    const p = await make();
+    // Polar audio never reaches the cloud without MONTAGE_CLOUD_ASR_POLAR (montage-polar-audio.test.ts): the cloud path is tested on HomeStory
+    const p = await make(owner(), "homestory");
     const f = gfix(() => textReply("Sveiki, šodien ir jauna kolekcija"));
     gem.setGeminiFixture(f.client as never);
     const a = audio();
@@ -320,7 +321,8 @@ describe("transcription through the gateway (Gemini fixture; network forbidden)"
     expect(f.calls.length).toBe(0);
   });
   it("without a Gemini key: manual mode with a reason, no request, no crash", async () => {
-    const p = await make();
+    // Polar audio never reaches the cloud without MONTAGE_CLOUD_ASR_POLAR (montage-polar-audio.test.ts): the cloud path is tested on HomeStory
+    const p = await make(owner(), "homestory");
     delete process.env.GEMINI_API_KEY; envm.resetEnvCache();
     const f = gfix(() => textReply("x"));
     gem.setGeminiFixture(f.client as never);
@@ -330,7 +332,8 @@ describe("transcription through the gateway (Gemini fixture; network forbidden)"
     expect(f.calls.length).toBe(0);
   });
   it("an empty recognition or a provider error falls back to manual paste", async () => {
-    const p = await make();
+    // Polar audio never reaches the cloud without MONTAGE_CLOUD_ASR_POLAR (montage-polar-audio.test.ts): the cloud path is tested on HomeStory
+    const p = await make(owner(), "homestory");
     gem.setGeminiFixture(gfix(() => textReply("   ")).client as never);
     expect(await vai.transcribeProject(owner(), p.id, audio())).toMatchObject({ mode: "manual", reason: "ai_failed" });
     gem.setGeminiFixture({ generateContent: async () => { throw new Error("overloaded"); } } as never);

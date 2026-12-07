@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { detectLanguage, hasTrack, looksLike, rememberTrack, shownLanguage, speechLanguageOf, switchTrack } from "@/lib/video-editor/caption-text";
 import { translationProblem } from "@/lib/video-editor/translate-captions";
-import { speechBlockedFor } from "@/lib/video-editor/from-materials";
+import { cloudAudioAllowedFor } from "@/lib/video-editor/montage-asr";
 import { cutRange, dipOutputSpans, dragRange, insertAt, itemsOf, mutedOutputSpans, rangeAt, removeItem, setRange, sourceRangeForOutput } from "@/lib/video-editor/timeline";
 import { dipEnvelope, mixAudio, withoutSpans } from "@/lib/video-editor/audio";
 import { duplicateProblems, rhythmProblems } from "@/lib/montage/claude/plan";
@@ -55,12 +55,10 @@ describe("translation answer check", () => {
     expect(translationProblem(ru, ["Sveiki"], "lv")).toBe("count");
     expect(translationProblem(ru, ["Sveiki, šie ir mūsu aizkari.", ""], "lv")).toBe("empty");
   });
-  it("Polar speech goes to the AI only with the consent or the owner's flag", () => {
-    expect(speechBlockedFor("polar", false, true)).toBe(false);
-    expect(speechBlockedFor("polar", true, true)).toBe(false);
-    expect(speechBlockedFor("polar", true, false)).toBe(false);
-    expect(speechBlockedFor("polar", false, false)).toBe(false);
-    expect(speechBlockedFor("homestory", false, true)).toBe(false);
+  it("Polar voice to a cloud model only by the owner's switch (07.12: no ticks, flag only)", () => {
+    expect(cloudAudioAllowedFor("polar", {} as NodeJS.ProcessEnv)).toBe(false);
+    expect(cloudAudioAllowedFor("polar", { MONTAGE_CLOUD_ASR_POLAR: "1" } as unknown as NodeJS.ProcessEnv)).toBe(true);
+    expect(cloudAudioAllowedFor("homestory", {} as NodeJS.ProcessEnv)).toBe(true);
   });
 });
 

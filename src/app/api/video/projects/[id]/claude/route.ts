@@ -9,6 +9,7 @@ import { referenceFor } from "@/lib/video-editor/montage-reference";
 import { planFeatures, recordMontageRevision, recordMontageRun } from "@/lib/video-editor/montage-run";
 import { MAX_STILLS, newPlanVersion, jobState, planMontage, reviseMontage, startJob } from "@/lib/video-editor/claude-montage";
 import { MONTAGE_GENRES, type ClaudeMontagePlan } from "@/lib/montage/claude/plan";
+import { detectLanguage } from "@/lib/video-editor/caption-text";
 
 type Ctx = { params: Promise<{ id: string }> };
 const jpeg = z.string().min(100).max(400_000).regex(/^[A-Za-z0-9+/=]+$/u);
@@ -21,6 +22,8 @@ const common = {
   captionBand: z.object({ top: z.number().min(0), height: z.number().min(10).max(1200) }).optional(),
   /** the person confirmed the stills may be shown to the AI (only our own people on screen, nothing about health) */
   framesAllowed: z.boolean().default(false),
+  /** the language of the captions on screen (the plaques are written in it); without it the server reads it from the words */
+  language: z.enum(["lv", "ru", "en"]).optional(),
 };
 const Body = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("plan"), ...common, request: z.string().trim().min(3).max(2000), genre: z.enum(MONTAGE_GENRES).optional(), genreSource: z.enum(["confirmed", "changed"]).optional(), genreConfidence: z.number().min(0).max(1).optional(), reference: z.unknown().optional(), stills: z.array(z.object({ t: z.number().min(0).max(3600), jpeg })).max(MAX_STILLS).default([]) }),
@@ -40,7 +43,8 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   const project = await getProject(s, uuidParam((await params).id));
   assertCan(s, "content.write", { business: project.business }, "Недостаточно прав для монтажа видео.");
   const b = await parseBody(req, Body);
-  const base = { business: project.business, projectId: project.id, userId: s.userId, video: b.video, words: b.words, captionBand: b.captionBand, framesAllowed: b.framesAllowed };
+  const language = b.language ?? detectLanguage(b.words.map((w) => w.w)) ?? undefined;
+  const base = { business: project.business, projectId: project.id, userId: s.userId, video: b.video, words: b.words, captionBand: b.captionBand, framesAllowed: b.framesAllowed, language };
   if (b.mode === "plan") {
     const stills = b.stills.map((f) => ({ t: f.t, jpeg: toJpeg(f.jpeg) }));
     const version = newPlanVersion();

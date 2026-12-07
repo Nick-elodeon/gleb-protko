@@ -1,6 +1,7 @@
 import { and, eq, gt, sql } from "drizzle-orm";
 import { env } from "./env";
 import { db, schema } from "./db";
+import { cloudAudioAllowedFor } from "./polar-audio";
 
 /**
  * Speech-to-text for voice notes and raw video audio.
@@ -32,6 +33,8 @@ export async function transcribe(audio: Buffer, filename = "audio.ogg", mime = "
   const e = env();
   if (e.STT_PROVIDER === "none") return null;
   if (e.STT_PROVIDER === "openai" ? !e.OPENAI_API_KEY : !e.ELEVENLABS_API_KEY) return null;
+  // owner (07.12): a Polar voice reaches OpenAI / ElevenLabs only with MONTAGE_CLOUD_ASR_POLAR=1 — same rule as Gemini; null = «not recognised»
+  if (!cloudAudioAllowedFor(meta.business)) return null;
   // The hourly limit protects against voice notes of people; the audio of uploaded videos (worker) is only recorded.
   if (meta.userId) {
     const A = schema.aiRuns;

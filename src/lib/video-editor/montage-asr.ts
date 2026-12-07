@@ -14,7 +14,10 @@ import type { CloudAsrLanguage } from "@/lib/montage/cloud-asr-shared";
 export const MONTAGE_ASR_AGENT = "video_montage_asr";
 export const montageCloudAsrEnabled = (env: NodeJS.ProcessEnv = process.env) => env.MONTAGE_CLOUD_ASR !== "0";
 /** Polar (owner's rule): a client's speech reaches the AI only with the person's consent tick or this owner switch. */
-export const polarCloudAsrAllowed = (env: NodeJS.ProcessEnv = process.env) => env.MONTAGE_CLOUD_ASR_POLAR === "1";
+// one rule for every cloud speech model (Gemini here, OpenAI / ElevenLabs in stt.ts): src/lib/polar-audio.ts
+export { polarCloudAsrAllowed, cloudAudioAllowedFor } from "@/lib/polar-audio";
+/** What the person sees when a Polar recording is refused by the cloud: the speech is recognised on this computer. */
+export const POLAR_AUDIO_LOCAL = "Речь клиентов Polar в облачную расшифровку не отправляется: нажмите «Распознать» — речь распознается на этом компьютере.";
 export const MONTAGE_ASR_MODEL = (env: NodeJS.ProcessEnv = process.env) => env.MONTAGE_ASR_MODEL?.trim() || "gemini-3.5-flash";
 export const MONTAGE_ASR_NUMBERS_MODEL = (env: NodeJS.ProcessEnv = process.env) => env.MONTAGE_ASR_NUMBERS_MODEL?.trim() || "gemini-3.1-pro-preview";
 export const montageNumberCheckEnabled = (env: NodeJS.ProcessEnv = process.env) => env.MONTAGE_ASR_NUMBER_CHECK !== "0";

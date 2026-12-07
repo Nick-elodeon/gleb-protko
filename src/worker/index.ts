@@ -5,8 +5,8 @@ import { env, integrationStatus } from "@/lib/env";
 import { db, schema, closeDb } from "@/lib/db";
 import { getAsset, assetBuffer } from "@/lib/assets";
 import { describeImage, aiReady } from "@/lib/ai";
-import { transcribe } from "@/lib/stt";
-import { audioForStt, frameFromBuffer } from "@/lib/video";
+import { frameFromBuffer } from "@/lib/video";
+import { transcribeMaterialAudio } from "@/lib/pool/transcribe";
 import { putObject } from "@/lib/storage";
 import { isPoolKey, poolThumbKey } from "@/lib/files/keys";
 import { makePoolThumb } from "@/lib/pool/media";
@@ -58,17 +58,14 @@ async function ingestAsset({ assetId }: { assetId: string }) {
     const d = await describeImage(buf, { assetId });
     if (d.description || d.tags.length) { patch.description = d.description; patch.tags = d.tags; }
   }
+  // the sound goes to cloud STT only when the material's business allows it NOW (a bot batch has no business yet: it is queued when the
+  // brand is tapped — lib/pool/transcribe.ts); the transcript is written there
+  if (a.kind === "video" || a.kind === "audio") await transcribeMaterialAudio(a.id, buf).catch((e) => console.error("[ingest] transcript", (e as Error).message));
   if (a.kind === "video") {
-    const tr = await transcribe(await audioForStt(buf), "audio.mp3", "audio/mpeg").catch(() => null);
-    if (tr) patch.transcript = tr;
     if (ai && frame) {
       const d = await describeImage(frame, { assetId }).catch(() => null);
       if (d && (d.description || d.tags.length)) { patch.description = `Видео ${Math.round(a.durationSec ?? 0)} с. ${d.description}`; patch.tags = d.tags; }
     }
-  }
-  if (a.kind === "audio") {
-    const tr = await transcribe(buf, a.originalName ?? "audio.ogg", a.mime).catch(() => null);
-    if (tr) patch.transcript = tr;
   }
   if (Object.keys(patch).length) await db().update(schema.assets).set(patch).where(eq(schema.assets.id, assetId));
   if (patch.description !== undefined) {
@@ -194,6 +191,10 @@ async function main() {
   });
   await b.work<{ assetId: string }>(Q.ingestAsset, { localConcurrency: 2 }, async (jobs: Job<{ assetId: string }>[]) => {
     for (const j of jobs) await ingestAsset(j.data);
+  });
+  // a pool video/voice whose business was set after ingest (bot brand button, panel): its transcript now, if the business allows the cloud
+  await b.work<{ assetId: string }>(Q.transcribeAsset, { localConcurrency: 1 }, async (jobs: Job<{ assetId: string }>[]) => {
+    for (const j of jobs) await transcribeMaterialAudio(j.data.assetId);
   });
   // M1-6/M1-7: large Telegram files (own Bot API server) and the summary of a quiet batch; health of the Bot API server volume.
   await b.work<{ sourceFileId?: string; collectionId?: string }>(Q.tgFetch, { localConcurrency: 2 }, async (jobs: Job<{ sourceFileId?: string; collectionId?: string }>[]) => {

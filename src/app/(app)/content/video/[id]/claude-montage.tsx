@@ -18,7 +18,7 @@ import { computeSignals, detectByRules, rulesAreSure, selectableGenres, speechRe
 import { applyOutcomeData, dataScalesOf, type MontageBrandData } from "@/lib/montage/outcome-scores";
 import { wordSignature } from "@/lib/montage/link-match";
 import { ASK_TEXT, applyLocalTip, montageScoreV1, type JudgeRubric, type MontageScoreSet, type Tip } from "@/lib/montage/scores";
-import { animationTexts } from "@/lib/montage/plan-facts";
+import { judgeInput } from "@/lib/video-editor/judge-input";
 import { GenreGuideBrowser, MontageScores, ShootTips } from "./montage-scores";
 import { guideText } from "@/lib/montage/genre-guide";
 import { referenceReport } from "@/lib/montage/reference-skeleton";
@@ -109,7 +109,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type ClaudeMontageApi = ReturnType<typeof useClaudeMontage>;
 
-export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun, autoFrames, initialRequest, onAutoDone, waitWords, onNeedWords, initialGenre, referenceEnabled, speechConsent }: {
+export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun, autoFrames, initialRequest, onAutoDone, onAutoStart, waitWords, onNeedWords, initialGenre, referenceEnabled, speechConsent }: {
   /** the editor is still reading the speech in the browser: the automatic run waits for the words */
   waitWords?: boolean;
   /** SA onNeedWords: the plan needs the speech and there is none yet — the editor recognises it in the browser (true = words are coming, the run starts by itself) */
@@ -124,6 +124,9 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   autoFrames?: boolean;
   /** an automatic run finished and its result is in the project: the editor saves a version */
   onAutoDone?: () => void;
+  /** an automatic run is about to start (paid): the editor claims it on the server first — "taken" (another tab, browser or person
+   *  already runs it) and "failed" (the claim did not reach the server) stop it, so it is never paid twice */
+  onAutoStart?: () => Promise<"claimed" | "taken" | "failed">;
   /** a request brought from the post page («Попросить ИИ изменить»): prefilled, the person presses «Поправить» */
   initialFeedback?: string;
   /** `?auto=claude` (a fresh cut from materials): Claude's montage with graphics starts by itself once the video and words are loaded */
@@ -301,13 +304,12 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   /** One cheap text-only rating of the opening and the content (SA MONTAGE_JUDGE, on as on SA prod). Never blocks. */
   const rate = useCallback(async (p: ClaudeMontagePlan) => {
     if (judgeOff.current) return;
-    const early = p.animations.filter((a) => a.startSec < 3).flatMap((a) => animationTexts(a));
-    const hookText = [cw.slice(0, 12).map((w) => w.w).join(" "), ...early].join(" ").trim();
-    const bodyText = [...p.animations.flatMap((a) => animationTexts(a)), cw.slice(12, 200).map((w) => w.w).join(" ")].join(" ").trim();
-    if (!hookText) return;
+    // the opening after the plan's cuts, in the language of the words on screen (not the panel's UI language)
+    const input = judgeInput(p, cw, lang);
+    if (!input.hookText) return;
     setJudging(true);
     try {
-      const answer = await api<{ enabled?: boolean; rubric?: JudgeRubric | null }>(`/api/video/projects/${projectId}/judge`, { method: "POST", body: { language: lang, hookText: hookText.slice(0, 800), bodyText: bodyText.slice(0, 3000) } });
+      const answer = await api<{ enabled?: boolean; rubric?: JudgeRubric | null }>(`/api/video/projects/${projectId}/judge`, { method: "POST", body: input });
       if (answer.enabled === false) judgeOff.current = true;
       else if (answer.rubric) setJudge(answer.rubric);
     } catch { /* the scores simply stay without the reviewer */ } finally { setJudging(false); }
@@ -373,9 +375,10 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     setError(""); setRuntimeErrors({}); setNote("");
     try {
       setPhase("stills");
-      const stills = framesAllowed ? await grabStills(url, stillTimes(video.duration, stillCountForGenre(genre ?? (auto ? initialGenre : null), video.duration))) : [];
+      // the genre the person confirmed, else the one brought with the task (a Reels idea, the director of «Ролик из материалов»)
+      const chosen = genre ?? (auto || autoRun ? initialGenre ?? null : null);
+      const stills = framesAllowed ? await grabStills(url, stillTimes(video.duration, stillCountForGenre(chosen, video.duration))) : [];
       setPhase("running");
-      const chosen = genre ?? (auto ? initialGenre ?? null : null);
       const picked = chosen ? detection?.top.find((c) => c.genre === chosen) : undefined;
       const genreFields = chosen ? { genre: chosen, genreSource: detection?.decided && detection.top[0]?.genre === chosen ? "confirmed" : "changed", ...(picked ? { genreConfidence: picked.confidence } : {}) } : {};
       const r0 = await call({ mode: "plan", request, stills, ...genreFields, ...(reference.skeleton ? { reference: reference.skeleton } : {}) });
@@ -386,13 +389,19 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       await settle(r);
       void rate(r.plan);
       if (auto && onAutoDone) onAutoDone(); else say("Автомонтаж готов. Проверьте и сохраните версию.", "ok");
-    } catch (e) { fail(e); } finally { setPhase(""); }
-  }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say, onAutoDone, onNeedWords, genre, rate, initialGenre, reference.skeleton, detection]);
+    } catch (e) {
+      fail(e);
+      // the automatic run is claimed once: after a failure the person retries by hand, with the same task and genre
+      if (auto) say(t("montage.auto.retry"), "info");
+    } finally { setPhase(""); }
+  }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say, onAutoDone, onNeedWords, genre, rate, initialGenre, reference.skeleton, detection, autoRun]);
   // the words the editor recognised for a pressed «Смонтировать» have arrived: the plan call follows (SA)
   useEffect(() => { if (pendingRun.current && cw.length && !phase && !genreBlocks) { pendingRun.current = false; void run(false); } }, [cw.length, phase, genreBlocks, run]);
   // `?auto=claude` (a fresh cut from materials): starts once everything it needs is here — the sandbox, the brand kit (the
   // plaques are drawn in it), the video and the words. The address loses `auto` at once: a reload never pays for a second run.
   const [autoWaiting, setAutoWaiting] = useState(Boolean(autoRun));
+  const onAutoStartRef = useRef(onAutoStart);
+  onAutoStartRef.current = onAutoStart;
   useEffect(() => {
     if (!autoRun || autoStarted.current || !canWrite) return;
     if (plan) { autoStarted.current = true; setAutoWaiting(false); return; }
@@ -405,7 +414,12 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     autoStarted.current = true;
     setAutoWaiting(false);
     try { const u = new URL(window.location.href); u.searchParams.delete("auto"); u.searchParams.delete("req"); u.searchParams.delete("frames"); window.history.replaceState(window.history.state, "", u.toString()); } catch { /* old browser: harmless */ }
-    void run(true);
+    void (async () => {
+      const claim = onAutoStartRef.current ? await onAutoStartRef.current() : "claimed";
+      if (claim === "taken") { setError(t("montage.auto.taken")); return; }
+      if (claim === "failed") { setError(t("montage.auto.claimFailed")); return; }
+      void run(true);
+    })();
   }, [autoRun, ready, brand, canWrite, url, video, cw.length, plan, phase, run, waitWords]);
 
   async function updateStyle(change: (s: { examples: { name: string; code: string; props?: Record<string, unknown>; approvedAt?: string }[]; learnedRules: string[] }) => object) {

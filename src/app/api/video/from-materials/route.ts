@@ -34,7 +34,7 @@ export const GET = route(async (req: Request) => {
   const url = new URL(req.url);
   // ?ready=1: asked before the browser spends minutes recognising speech — can Claude answer right now?
   if (url.searchParams.get("ready")) {
-    const { aiReadyFor } = await import("@/lib/ai/gateway");
+    const { aiReadyFor } = await import("@/lib/ai");
     const { CLAUDE_MONTAGE_AGENT } = await import("@/lib/video-editor/claude-montage");
     const reason = await aiReadyFor(CLAUDE_MONTAGE_AGENT, "main");
     return json({ ok: !reason, reason });

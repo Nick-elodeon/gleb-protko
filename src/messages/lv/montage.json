@@ -2,8 +2,6 @@
   "montage.fromMat.captionLang": "Titru valoda",
   "montage.fromMat.captionLangHint": "Runas valodu panelis nosaka pati; titri un uzraksti uzreiz būs šajā valodā.",
   "montage.fromMat.polarConsent": "Klients piekrīt: runu drīkst atšifrēt",
-  "montage.fromMat.polarConsentTip": "Bez atzīmes Polar klienta runa netiek sūtīta MI: video tiks salikts pēc kadriem, bez titriem. Piekrišana tiek saglabāta šajā uzdevumā un montāžā.",
-  "montage.fromMat.polarNoCaptions": "Bez klienta piekrišanas titru nebūs: Polar runa netiek atšifrēta.",
   "montage.captions.title": "Titri valodā",
   "montage.captions.translating": "Tulkoju…",
   "montage.captions.switched": "Titri un uzraksti uz plāksnītēm pārslēgti, versija saglabāta.",
@@ -65,5 +63,15 @@
   "montage.ins.selected": "Ieliktnis «{name}»",
   "montage.inline.aria": "Plāksnītes teksts: Enter — gatavs, Esc — aizvērt",
   "montage.claude.limits": "Ko montāža šajā video nevar",
-  "montage.claude.outsideSafe": "iziet ārpus sociālo tīklu drošās zonas — pārvietojiet to kadra iekšpusē"
+  "montage.claude.outsideSafe": "iziet ārpus sociālo tīklu drošās zonas — pārvietojiet to kadra iekšpusē",
+  "montage.fromMat.hintLv": "Runa tiek atpazīta šajā datorā ar precīzo modeli: pirmajā reizē tas tiek lejupielādēts (≈1,6 GB), pēc tam ņemts no pārlūka kešatmiņas.",
+  "montage.fromMat.hintOther": "Runa tiek atpazīta šajā datorā, parasti mazāk par minūti uz video.",
+  "montage.fromMat.localClip": "Atpazīstu runu šajā datorā: video {i} no {n}",
+  "montage.fromMat.phaseDownload": "lejupielādēju modeli {p}% (vienu reizi)",
+  "montage.fromMat.phaseLoad": "ielādēju modeli videokartē",
+  "montage.fromMat.phaseDecode": "lasu skaņu",
+  "montage.fromMat.phaseHear": "klausos runu",
+  "montage.fromMat.keepTab": "Neaizveriet cilni.",
+  "montage.fromMat.noWebGpu": "Šajā pārlūkā nav WebGPU (vajag jaunu Chrome vai Edge).",
+  "montage.fromMat.serverRest": "{n} video runu atpazīs serveris: tas ir ilgāk, apmēram 5 minūtes uz video."
 }

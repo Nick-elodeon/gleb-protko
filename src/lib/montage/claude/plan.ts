@@ -213,6 +213,37 @@ const tokens = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w
  * mostly the words spoken during it (±1 s). Short labels (fewer than 3 words) and numbers alone are fine — a number on a plaque is
  * the point of it.
  */
+export type PlaqueLanguage = 'lv' | 'ru' | 'en';
+const LANGUAGE_RU: Record<PlaqueLanguage, string> = { lv: 'латышском', ru: 'русском', en: 'английском' };
+/** The line the plan and the revision get: every word on screen in the caption language (the owner's task is often in Russian for a Latvian video). */
+export const plaqueLanguageNote = (lang?: PlaqueLanguage) => lang
+  ? `Язык ролика (титры и все надписи на плашках, в анимациях, в limits): ${LANGUAGE_RU[lang]}. Запрос владельца может быть на другом языке — это не язык надписей. ${lang === 'ru' ? '' : 'Ни одного слова кириллицей на экране.'}\n\n`
+  : '';
+
+/**
+ * Plaques written in another alphabet than the video (owner 06.12: «русских слов в латышских титрах быть не должно» — the plaques are on
+ * screen too): a Cyrillic word on a Latvian/English plaque, or a Latin-only plaque in a Russian video. Props and JSX text are read. Pure.
+ */
+export function languageProblems(plan: Pick<ClaudeMontagePlan, 'animations'>, lang?: PlaqueLanguage) {
+  const out: { name: string; problems: string[] }[] = [];
+  if (!lang) return out;
+  for (const a of plan.animations) {
+    const texts: string[] = [];
+    const walk = (v: unknown, d: number) => {
+      if (typeof v === 'string') { if (/\p{L}{2}/u.test(v) && !/^(#|rgba?\(|hsla?\(|https?:|data:|var\()/iu.test(v.trim())) texts.push(v); }
+      else if (d < 3 && Array.isArray(v)) v.slice(0, 20).forEach((x) => walk(x, d + 1));
+      else if (d < 3 && v && typeof v === 'object') Object.entries(v).filter(([k]) => !/color|colou?r|font|icon|src|url|logo/iu.test(k)).slice(0, 30).forEach(([, x]) => walk(x, d + 1));
+    };
+    walk(a.props ?? {}, 0);
+    for (const m of (a.code ?? '').matchAll(/>([^<>{}]*\p{L}[^<>{}]*)</gu)) texts.push(m[1]);
+    const words = texts.join(' ').split(/[^\p{L}]+/u).filter((w) => w.length >= 2);
+    const cyr = words.filter((w) => /[\u0400-\u04FF]/u.test(w));
+    if (lang !== 'ru' && cyr.length) out.push({ name: a.name, problems: [`надпись не на ${LANGUAGE_RU[lang]}: «${cyr.slice(0, 4).join(' ')}» — весь текст плашки на ${LANGUAGE_RU[lang]}, без кириллицы`] });
+    if (lang === 'ru' && words.length >= 2 && !cyr.length && words.some((w) => /[a-zāčēģīķļņšūž]{3}/iu.test(w) && /[āčēģīķļņšūž]/iu.test(w))) out.push({ name: a.name, problems: ['надпись по-латышски в русском ролике — весь текст плашки на русском'] });
+  }
+  return out;
+}
+
 export function duplicateProblems(plan: Pick<ClaudeMontagePlan, 'animations'>, words: readonly { w: string; s: number; e: number }[]) {
   const out: { name: string; problems: string[] }[] = [];
   for (const a of plan.animations) {

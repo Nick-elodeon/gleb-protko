@@ -23,6 +23,7 @@ import type { Word } from "@/lib/montage/types";
 import { withWords } from "@/lib/video-editor/engine";
 import { retimeWords } from "@/lib/video-editor/retime";
 import { isMontageGenre } from "@/lib/montage/genre-guide";
+import { markAutoMontageStarted, pendingAutoMontage } from "@/lib/video-editor/auto-montage";
 import { detectLanguage } from "@/lib/video-editor/caption-text";
 import type { EditorProps } from "./editor-types";
 import type { Ed } from "./ed";
@@ -91,12 +92,16 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const [hist, setHist] = useState<History<MontageDoc>>(() => historyOf(doc));
   const [saved, setSaved] = useState<{ doc: MontageDoc; version: number }>({ doc, version: project.currentVersion });
   // ?revise=… from the post page: open «Автомонтаж» with the request in the edit box (only the parts it names will change)
-  const [autoClaude] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("auto") === "claude");
-  const [autoReq] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("req") ?? "").slice(0, 1500));
-  // SA MG7: the genre picked on a Reels idea (`?genre=`) is preselected and confirmed by one tap
-  const [initialGenre] = useState(() => { const g = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("genre"); return isMontageGenre(g) ? g : undefined; });
+  // The automatic montage the owner already asked for: stored in the project by «Ролик из материалов» (`doc.autoMontage`), so it runs
+  // on any link that opens the project the first time (07.12: opened from the list or «Открыть в редакторе», the owner had to press
+  // «Смонтировать» and guess a genre). `?auto=claude` (older links) still works. Started once per project on this browser.
+  const [pending] = useState(() => pendingAutoMontage(doc, project.id, canWrite));
+  const [autoClaude] = useState(() => Boolean(pending) || (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("auto") === "claude"));
+  const [autoReq] = useState(() => (pending?.request ?? (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("req") ?? "")).slice(0, 1500));
+  // SA MG7: the genre picked on a Reels idea (`?genre=`) or by the director of «Ролик из материалов» is preselected
+  const [initialGenre] = useState(() => { const g = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("genre"); return isMontageGenre(g) ? g : pending?.genre; });
   const [reviseText] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("revise") ?? "").slice(0, 2000));
-  const [autoFrames] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("frames") === "1");
+  const [autoFrames] = useState(() => Boolean(pending?.frames) || (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("frames") === "1"));
   const [tab, setTab] = useState<Tab>(reviseText || autoClaude ? "ai" : "text");
   const [msg, setMsg] = useState<{ tone: "ok" | "bad" | "info"; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -203,15 +208,14 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   // times. Polar: only with the consent tick or the owner's switch. Any failure of the server keeps Whisper's words, and the editor says so.
   const [asr, setAsr] = useState<{ busy: boolean; progress: AsrProgress | null; error: string }>({ busy: false, progress: null, error: "" });
   const asrRun = useRef<AbortController | null>(null);
-  const [speechConsent, setSpeechConsentRaw] = useState(() => { try { return typeof window !== "undefined" && localStorage.getItem(`gp.speechConsent.${project.id}`) === "1"; } catch { return false; } });
-  const setSpeechConsent = useCallback((on: boolean) => { setSpeechConsentRaw(on); try { localStorage.setItem(`gp.speechConsent.${project.id}`, on ? "1" : "0"); } catch { /* storage off */ } }, [project.id]);
-  const cloudOn = Boolean(cloudAsr?.enabled) && (project.business !== "polar" || cloudAsr?.polarAllowed === true || speechConsent);
+  // Polar: the owner's server switch only (an old stored consent tick from before 06.12 does not open the cloud)
+  const cloudOn = Boolean(cloudAsr?.enabled) && (project.business !== "polar" || cloudAsr?.polarAllowed === true);
   const recognise = useCallback(async (lang: "lv" | "ru" | "en") => {
     if (!file || asrRun.current) return false;
     const ctl = new AbortController();
     asrRun.current = ctl;
     setAsr({ busy: true, progress: null, error: "" });
-    const config: CloudAsrConfig = { projectId: project.id, consent: speechConsent };
+    const config: CloudAsrConfig = { projectId: project.id, consent: false };
     const terms = Object.values(loadGlossary(project.business).terms ?? {}).map(String);
     const dur = doc.duration;
     try {
@@ -246,7 +250,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       setAsr({ busy: false, progress: null, error: asrErrorMessage(e) });
       return false;
     } finally { asrRun.current = null; }
-  }, [file, setProj, cloudOn, speechConsent, project.id, project.business, doc.duration, say]);
+  }, [file, setProj, cloudOn, project.id, project.business, doc.duration, say]);
   // The words of a fresh cut come from the server (whisper.cpp, text corrected and fitted to the sound). In a browser with WebGPU the
   // automatic montage first re-times them on the device, as Social Assist does (whisper-webgpu word times + alignScript keeps the text):
   // captions then follow the speech to the frame. Without WebGPU, with translated captions or on any failure the server's words stay.
@@ -390,6 +394,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     // is switched on for the whole server only (MONTAGE_CLOUD_ASR_POLAR=1), never per clip by a tick.
     speechConsent: undefined,
     autoFrames, waitWords, onAutoDone: () => setAutoSave(true),
+    // the run has started: this browser never starts it again, and the request leaves the document (the saved version cannot re-run it)
+    onAutoStart: () => { markAutoMontageStarted(project.id, proj.autoMontage?.at); if (proj.autoMontage) setProj(({ autoMontage: _a, ...rest }) => { void _a; return rest as MontageDoc; }); },
     // SA onNeedWords: «Смонтировать» with no speech yet recognises it here, in the browser, then the plan call follows
     onNeedWords: () => recognise(proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru"),
   });

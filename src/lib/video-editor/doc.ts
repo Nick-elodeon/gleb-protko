@@ -156,6 +156,12 @@ export const MontageDocSchema = z.object({
    * start of the montage). Kept with the montage so the caption language can be switched later; the owner's flag is not touched.
    */
   speechConsent: z.object({ at: text(40) }).optional(),
+  /**
+   * An automatic montage the owner already asked for («Ролик из материалов»): the editor runs it by itself the first time the project
+   * opens on any link (not only right after the redirect), with the owner's task, the genre the director chose and the frames already
+   * allowed. The editor drops the field when the run starts, so the saved version never starts a second paid run.
+   */
+  autoMontage: z.object({ request: text(2000), genre: z.enum(MONTAGE_GENRES).optional(), frames: z.boolean(), at: text(40) }).optional(),
 });
 export type MontageDoc = z.infer<typeof MontageDocSchema>;
 

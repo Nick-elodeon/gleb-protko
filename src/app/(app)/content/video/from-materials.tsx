@@ -5,7 +5,7 @@ import { api, errorMessage } from "@/lib/api-client";
 import { MONTAGE_PRESETS } from "@/lib/montage/presets";
 import { InfoTip } from "@/components/ui/info-tip";
 import { t } from "@/i18n";
-import { asrErrorMessage, transcribeLocal, type AsrProgress } from "@/lib/video-editor/client/asr";
+import { asrErrorMessage, gpuSupports, releaseAsrModel, transcribeLocal, type AsrProgress } from "@/lib/video-editor/client/asr";
 
 type Biz = { id: "polar" | "homestory"; name: string };
 export type VideoMaterial = { id: string; assetId: string; name: string; bytes: number; durationSec: number | null; business: string | null; createdAt: string };
@@ -44,39 +44,52 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
   const [speech, setSpeech] = useState<"lv" | "ru" | "en">(preLang ?? languages?.[business] ?? "lv");
   const [local, setLocal] = useState<{ clip: number; of: number; p: AsrProgress | null } | null>(null);
   const [error, setError] = useState("");
+  /** what this computer could not do and the server does instead (shown, never silent) */
+  const [note, setNote] = useState("");
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
 
   const usable = materials.filter((m) => !m.business || m.business === business);
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= maxClips ? p : [...p, id]));
 
+  /**
+   * Speech of every picked video on this computer (Whisper on the GPU, as in Social Assist), clip after clip with the model kept loaded.
+   * Only the sound is fetched (a small WAV cut on the server), never the original. What this computer cannot do goes to the server,
+   * and the person is told why (no silent fallback): no WebGPU, no fp16 for the accurate model, a model that would not load.
+   */
   async function recogniseHere(): Promise<Record<string, { text: string; start: number; end: number }[]> | undefined> {
-    if (typeof navigator === "undefined" || !("gpu" in navigator)) return undefined;
-    // Latvian: small hears nonsense («Suizdarīšu, a cēlāk»), so the accurate large-v3-turbo runs here on the GPU (downloaded once,
-    // then cached). If this computer cannot load it, the server recognises the clips with the same model.
+    const serverNote = (why: string, left: number) => setNote(`${why} ${t("montage.fromMat.serverRest").replace("{n}", String(left))}`);
+    if (typeof navigator === "undefined" || !("gpu" in navigator)) { serverNote(t("montage.fromMat.noWebGpu"), picked.length); return undefined; }
+    // Latvian: small hears nonsense («Suizdarīšu, a cēlāk»), so the accurate large-v3-turbo runs here (≈1,6 GB once, then cached)
     const model = speech === "lv" ? "large-v3-turbo" as const : "small" as const;
+    if (!(await gpuSupports(model))) { serverNote(asrErrorMessage(new Error("WEBGPU_NO_F16")), picked.length); return undefined; }
     const out: Record<string, { text: string; start: number; end: number }[]> = {};
-    for (const [i, id] of picked.entries()) {
-      setLocal({ clip: i + 1, of: picked.length, p: null });
-      try {
-        // only the sound (a few MB of WAV cut on the server), never the whole original: an iPhone .MOV is up to 1.5 GB
+    try {
+      for (const [i, id] of picked.entries()) {
+        setLocal({ clip: i + 1, of: picked.length, p: null });
         const res = await fetch(`/api/pool/${id}/audio`);
-        const blob = res.ok ? await res.blob() : await (await fetch(`/api/pool/${id}/original`)).blob();
-        const words = await transcribeLocal(new File([blob], "clip", { type: blob.type || "video/mp4" }), speech, model, (p) => setLocal({ clip: i + 1, of: picked.length, p }));
-        if (words.length) out[id] = words.map((w) => ({ text: w.text.slice(0, 80), start: Math.max(0, w.start), end: Math.max(w.start, w.end) }));
-      } catch (e) {
-        // no WebGPU, no model, a file the browser cannot read: the server recognises this clip itself
-        if (i === 0 && /WebGPU|WEBGPU/u.test(String(e))) { setError(asrErrorMessage(e)); break; }
-        // the accurate model did not load on this computer: the server does all clips (no half-and-half, no retry per clip)
-        if (model === "large-v3-turbo" && e instanceof Error && /model|prepar|download|cache/iu.test(`${e.name} ${e.message}`)) { setLocal(null); return undefined; }
+        if (res.status === 404) continue; // no sound in this video: nothing to recognise (never the 1.5 GB original instead)
+        if (!res.ok) continue; // this clip only: the server recognises it
+        const blob = await res.blob();
+        try {
+          const words = await transcribeLocal(new File([blob], "speech.wav", { type: "audio/wav" }), speech, model, (p) => setLocal({ clip: i + 1, of: picked.length, p }), undefined, { keepModel: true });
+          if (words.length) out[id] = words.map((w) => ({ text: w.text.slice(0, 80), start: Math.max(0, w.start), end: Math.max(w.start, w.end) }));
+        } catch (e) {
+          // a sound this browser cannot decode: that clip goes to the server; anything else (model, GPU, memory) stops the computer's part
+          if (/decode|demux|unsupported format|audio file is empty/iu.test(String((e as Error)?.message ?? e))) continue;
+          serverNote(asrErrorMessage(e), picked.length - i);
+          break;
+        }
       }
+    } finally {
+      await releaseAsrModel().catch(() => undefined);
+      setLocal(null);
     }
-    setLocal(null);
     return Object.keys(out).length ? out : undefined;
   }
 
   async function start() {
-    setError(""); setJob(null);
+    setError(""); setNote(""); setJob(null);
     try {
       // first: can Claude answer at all (key, pause, budget, money on the account)? — not after minutes of recognition
       const ready = await api<{ ok: boolean; reason: string | null }>("/api/video/from-materials?ready=1");
@@ -92,7 +105,8 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
           setJob(st);
           if (st.status !== "running" && timer.current) { clearInterval(timer.current); timer.current = null; }
           // done: straight into the editor, where Claude adds graphics and captions by itself
-          if (st.status === "done") router.push(`${st.result.url}${st.result.url.includes("?") ? "&" : "?"}auto=claude&frames=1&req=${encodeURIComponent(request.slice(0, 1500))}`);
+          // (the request, the genre and the frames consent travel in the project itself: any link that opens it runs the montage once)
+          if (st.status === "done") router.push(st.result.url);
         } catch (e) {
           // a short server restart is not a failure: keep asking for ~2 minutes; a job the server no longer knows is lost
           const lost = /404|не найден/iu.test(errorMessage(e));
@@ -164,9 +178,10 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
         <button type="button" className="btn-primary min-h-[44px]" disabled={running || !picked.length || request.trim().length < 3} onClick={() => void start()}>
           {running ? "Собираю…" : `Собрать черновик из ${picked.length || "…"} видео`}
         </button>
-        <span className="text-xs text-muted">{speech === "lv" ? "Речь распознаётся на этом компьютере точной моделью (первый раз она скачивается ~1 ГБ)." : "Речь распознаётся на этом компьютере. Обычно 3–10 минут."}</span>
+        <span className="text-xs text-muted">{speech === "lv" ? t("montage.fromMat.hintLv") : t("montage.fromMat.hintOther")}</span>
       </div>
-      {local && <p className="mt-3 text-sm" role="status">Распознаю речь на этом компьютере: видео {local.clip} из {local.of}{local.p?.phase === "download" ? ` · модель ${Math.round(local.p.progress * 100)}% (один раз)` : ""}. Не закрывайте вкладку.</p>}
+      {local && <p className="mt-3 text-sm" role="status">{t("montage.fromMat.localClip").replace("{i}", String(local.clip)).replace("{n}", String(local.of))}{local.p ? ` · ${local.p.phase === "download" ? t("montage.fromMat.phaseDownload").replace("{p}", String(Math.round(local.p.progress * 100))) : local.p.phase === "model-load" ? t("montage.fromMat.phaseLoad") : local.p.phase === "decode" ? t("montage.fromMat.phaseDecode") : t("montage.fromMat.phaseHear")}` : ""}. {t("montage.fromMat.keepTab")}</p>}
+      {note && <p className="mt-3 text-sm text-muted" role="status" data-testid="asr-note">{note}</p>}
       {job?.status === "running" && <p className="mt-3 text-sm" role="status">{STAGE[job.stage] ?? job.stage}{job.note ? ` · ${job.note}` : ""} · {job.elapsedSec} с</p>}
       {job?.status === "done" && (
         <div className="mt-3 rounded-xl bg-ok/10 p-3 text-sm" role="status">

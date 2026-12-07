@@ -199,6 +199,17 @@ async function saveRendered(buf: Buffer, mime: string, ext: string, w?: number, 
   return a;
 }
 
+/**
+ * processReel straight from the stored file: on local storage the file itself, on S3 streamed to a temp file — an iPhone original of
+ * 0.4–1.5 GB is never read whole into the worker's memory (it was: `assetBuffer` + writeFile, twice the size in RAM and disk).
+ */
+async function reelFromAsset(a: { storageKey: string }, opts: Parameters<typeof processReel>[1]) {
+  const [{ mkdtemp, rm }, { tmpdir }, path, { objectToFile }] = await Promise.all([import("node:fs/promises"), import("node:os"), import("node:path"), import("./storage")]);
+  const dir = await mkdtemp(path.join(tmpdir(), "reel-src-"));
+  try { return await processReel({ path: await objectToFile(a.storageKey, dir) }, opts); }
+  finally { await rm(dir, { recursive: true, force: true }).catch(() => undefined); }
+}
+
 /** Render all frames (and process video for reels / video stories). */
 export async function runRender(postId: string, opts: { sendPreview?: boolean; keepVideo?: boolean } = {}) {
   const post = await getPost(postId);
@@ -222,7 +233,7 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean; k
       const v = (kept ?? exported)!;
       if (exported) {
         // re-encode only to the brand loudness, never cut: no silence removal, no length cap, no end card
-        const res = await processReel(await assetBuffer(v), { removeSilence: false, maxDurationSec: 900, endCardJpeg: null, loudnessLufs: stylePackOf(post.business, brand).video.loudnessLufs });
+        const res = await reelFromAsset(v, { removeSilence: false, maxDurationSec: 900, endCardJpeg: null, loudnessLufs: stylePackOf(post.business, brand).video.loudnessLufs });
         outputs.push((await saveRendered(res.mp4, "video/mp4", "mp4", 1080, 1920, res.duration)).id);
         coverSource = res.cover;
       } else {
@@ -231,7 +242,7 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean; k
       }
     } else {
       // never an end card (owner's rule)
-      const res = await processReel(await assetBuffer(video), { removeSilence: vo.removeSilence, maxDurationSec: vo.maxDurationSec, endCardJpeg: null, loudnessLufs: stylePackOf(post.business, brand).video.loudnessLufs, ...(vo.cut ? { cut: vo.cut } : {}) });
+      const res = await reelFromAsset(video, { removeSilence: vo.removeSilence, maxDurationSec: vo.maxDurationSec, endCardJpeg: null, loudnessLufs: stylePackOf(post.business, brand).video.loudnessLufs, ...(vo.cut ? { cut: vo.cut } : {}) });
       outputs.push((await saveRendered(res.mp4, "video/mp4", "mp4", 1080, 1920, res.duration)).id);
       coverSource = res.cover;
     }
@@ -262,7 +273,7 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean; k
     // Video stories: each source video → vertical clip ≤ 59 s.
     if (post.format === "story") {
       for (const v of (await getAssets(post.sourceAssetIds)).filter((a) => a.kind === "video")) {
-        const res = await processReel(await assetBuffer(v), { removeSilence: false, maxDurationSec: 59, endCardJpeg: null, loudnessLufs: stylePackOf(post.business, brand).video.loudnessLufs });
+        const res = await reelFromAsset(v, { removeSilence: false, maxDurationSec: 59, endCardJpeg: null, loudnessLufs: stylePackOf(post.business, brand).video.loudnessLufs });
         outputs.push((await saveRendered(res.mp4, "video/mp4", "mp4", 1080, 1920, res.duration)).id);
       }
     }

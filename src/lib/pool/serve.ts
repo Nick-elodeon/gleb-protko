@@ -19,7 +19,7 @@ import { isPoolKey, poolThumbKey } from "@/lib/files/keys";
 import { mutate, userActor, withTx } from "@/lib/mutate";
 import { makePoolPreview, makePoolThumb } from "./media";
 
-export const POOL_VARIANTS = ["thumb", "preview", "original"] as const;
+export const POOL_VARIANTS = ["thumb", "preview", "original", "audio"] as const;
 export type PoolVariant = (typeof POOL_VARIANTS)[number];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -57,7 +57,7 @@ export async function servePoolFile(session: Session | null, id: string, variant
   if (viewerOnly && (variant !== "thumb" || m.minorsPossible || m.sensitive)) {
     return jsonError(403, "Наблюдателю доступны только миниатюры материалов без людей.");
   }
-  const isOriginalBytes = variant === "original" || (variant === "preview" && a.kind !== "image");
+  const isOriginalBytes = variant === "original" || variant === "audio" || (variant === "preview" && a.kind !== "image");
   if (isOriginalBytes && withPeople && !can(session, "pool.read", { type: "material", business: m.business, dataClass: "C2" })) {
     return jsonError(403, "Оригинал материала с людьми доступен только сотрудникам с правом работы с материалами.");
   }
@@ -85,6 +85,15 @@ export async function servePoolFile(session: Session | null, id: string, variant
     if (variant === "preview" && a.kind === "image") {
       const buf = await makePoolPreview(await getObject(a.storageKey));
       return new Response(new Uint8Array(buf), { headers: headers("image/jpeg", buf.length, "preview.jpg") });
+    }
+    // The sound of a video only (speech recognition in the browser): mono 16 kHz WAV, ~2 MB a minute instead of a 1.5 GB .MOV
+    // that the browser had to download and decode whole before recognising a word.
+    if (variant === "audio") {
+      if (a.kind !== "video" && a.kind !== "audio") return notFound();
+      if (withPeople) await withTx((tx) => mutate(tx, { entityType: "material", entityId: m.id, action: "read_original", actor: userActor(session.userId), changes: { variant: [null, "audio"], people_state: [null, m.peopleState] } }));
+      const wav = await speechAudio(a.storageKey);
+      if (!wav) return notFound();
+      return new Response(new Uint8Array(wav), { headers: headers("audio/wav", wav.length, "speech.wav") });
     }
     // Original bytes (and the video / voice preview). A player asks for many byte ranges: audit the first one only.
     const firstRange = !req?.headers.get("range") || /^bytes=0-/u.test(req.headers.get("range") ?? "");
@@ -125,4 +134,24 @@ async function makeVideoPoster(storageKey: string, durationSec: number | null): 
     await putObject(key, t, "image/jpeg");
     return key;
   } finally { await rm(dir, { recursive: true, force: true }).catch(() => {}); }
+}
+
+/** Mono 16 kHz 16-bit WAV of a stored video's sound (ffmpeg reads only the audio stream), or null when it has none. */
+async function speechAudio(storageKey: string): Promise<Buffer | null> {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const path = await import("node:path");
+  const { spawn } = await import("node:child_process");
+  const dir = await mkdtemp(path.join(tmpdir(), "speech-"));
+  try {
+    const file = await objectToFile(storageKey, dir);
+    return await new Promise<Buffer | null>((resolve) => {
+      const p = spawn("ffmpeg", ["-nostdin", "-v", "error", "-i", file, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-f", "wav", "pipe:1"]);
+      const out: Buffer[] = [];
+      const killer = setTimeout(() => p.kill("SIGKILL"), 5 * 60_000);
+      p.stdout.on("data", (b: Buffer) => out.push(b));
+      p.on("error", () => resolve(null));
+      p.on("close", (code) => { clearTimeout(killer); const buf = Buffer.concat(out); resolve(code === 0 && buf.length > 44 ? buf : null); });
+    });
+  } finally { await rm(dir, { recursive: true, force: true }).catch(() => undefined); }
 }

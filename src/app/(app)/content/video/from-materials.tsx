@@ -56,7 +56,9 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
     for (const [i, id] of picked.entries()) {
       setLocal({ clip: i + 1, of: picked.length, p: null });
       try {
-        const blob = await (await fetch(`/api/pool/${id}/original`)).blob();
+        // only the sound (a few MB of WAV cut on the server), never the whole original: an iPhone .MOV is up to 1.5 GB
+        const res = await fetch(`/api/pool/${id}/audio`);
+        const blob = res.ok ? await res.blob() : await (await fetch(`/api/pool/${id}/original`)).blob();
         const words = await transcribeLocal(new File([blob], "clip", { type: blob.type || "video/mp4" }), speech, "small", (p) => setLocal({ clip: i + 1, of: picked.length, p }));
         if (words.length) out[id] = words.map((w) => ({ text: w.text.slice(0, 80), start: Math.max(0, w.start), end: Math.max(w.start, w.end) }));
       } catch (e) {

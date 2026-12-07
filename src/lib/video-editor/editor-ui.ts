@@ -8,12 +8,13 @@ import type { MontageDoc } from "./doc";
 
 /**
  * Grid of the edit mode (SA `.ed[data-mode=edit]` at ≥901 px: rows 68 / 1fr / 236, columns center + side clamp(380px,34vw,560px)).
- * Panel: the timeline row grows to 32vh (256–320 px, the box is 12 px shorter) because the panel has five lanes (SA three); the
+ * Panel: the timeline row grows to 32vh (264–320 px, the box is 12 px shorter) because the panel has five lanes (SA three); the
  * center column takes the rest of the width (SA capped it at 820 px and centred the grid: the timeline then did not span the screen).
  */
-export const ED_GRID = { topPx: 68, bottomMinPx: 256, bottomVh: 32, bottomMaxPx: 320, bottomGapPx: 12, sideMinPx: 380, sideVw: 34, sideMaxPx: 560, gutterPx: 24, wideFromPx: 901, phoneToPx: 640 } as const;
+export const ED_GRID = { topPx: 68, bottomMinPx: 264, bottomVh: 32, bottomMaxPx: 320, bottomGapPx: 12, sideMinPx: 380, sideVw: 34, sideMaxPx: 560, gutterPx: 24, wideFromPx: 901, phoneToPx: 640 } as const;
 /** Timeline geometry (SA: lane 44 px, item 32 px, ruler 24 px, names 112 px, handles 8 px; panel lanes 40 px so five fit in the row). */
-export const TL_GEOMETRY = { rulerPx: 24, lanePx: 40, itemPx: 30, namesPx: 112, handlePx: 8, headPx: 42, phoneLanePx: 56, phoneItemPx: 44, phoneNamesPx: 84, phoneHandlePx: 20 } as const;
+/** `shortLanePx`: lanes on screens ≤ 820 px tall (1366×768, 1280×800), so five lanes still fit the 264 px row. */
+export const TL_GEOMETRY = { rulerPx: 24, lanePx: 40, shortLanePx: 36, shortFromVh: 820, itemPx: 30, namesPx: 112, handlePx: 8, headPx: 42, phoneLanePx: 56, phoneItemPx: 44, phoneNamesPx: 84, phoneHandlePx: 20 } as const;
 /** Auto-fit keeps a clip readable: ≥30 px per second (SA 24; 30 makes a 2 s b-roll ≥60 px), ≤160; «Весь ролик» squeezes to ≥8. */
 export const TL_FIT_FLOOR = 30;
 export const TL_FIT_MAX = 160;
@@ -30,6 +31,14 @@ export function fitPps(scrollerWidth: number, outputDuration: number, floor = TL
 export const tickStep = (pps: number) => (pps > 90 ? 1 : pps > 45 ? 2 : pps > 20 ? 5 : 10);
 
 /** Where the regions land at a viewport size (mirrors the CSS grid; used by the acceptance numbers). */
+/** Lane height at a viewport height (short screens get 36 px lanes). */
+export const laneHeight = (vh: number) => (vh <= TL_GEOMETRY.shortFromVh ? TL_GEOMETRY.shortLanePx : TL_GEOMETRY.lanePx);
+
+/** SA removedPunches: punch zooms the person removed stay removed when a revision rebuilds the zooms. */
+export function dropRemovedPunches<Z extends { start: number; snap?: boolean }>(zooms: Z[], removed: ReadonlyArray<{ start: number }>): Z[] {
+  return removed.length ? zooms.filter((z) => !(z.snap === true && removed.some((g) => Math.abs(g.start - z.start) < 0.5))) : zooms;
+}
+
 export function editorGeometry(vw: number, vh: number) {
   const g = ED_GRID;
   if (vw < g.wideFromPx) {
@@ -83,6 +92,8 @@ export function editorKey(e: EdKey, target: "field" | "control" | "page"): EdAct
 export function keyTarget(el: { closest: (sel: string) => unknown } | null): "field" | "control" | "page" {
   if (!el) return "page";
   if (el.closest("input,textarea,select,[contenteditable],[contenteditable=true]")) return "field";
+  // a timeline block takes focus on a click: the editor keys (Space, Delete, J/K/L, frame step…) still work on it; its own ←/→ move it
+  if (el.closest("[data-tl-key]")) return "page";
   if (el.closest("button,a[href],summary,[role=button],[role=tab],[role=radio],[role=slider],[role=menuitem],[role=option],dialog,[role=dialog],video")) return "control";
   return "page";
 }
@@ -118,7 +129,8 @@ export type EdTab = "text" | "ai" | "captions" | "plaques" | "audio" | "versions
 export function tabForSelection(r: TlRef | null): EdTab | null {
   if (!r) return null;
   if (r.kind === "anim" || r.kind === "overlay") return "plaques";
-  return null; // card, insert, zoom, quiet, dip: the selection pane over the side panel (SA `timelineOnly` pane)
+  if (r.kind === "card") return "captions"; // SA: a caption opens «Титры» with its row expanded
+  return null; // insert, zoom, quiet, dip: the selection pane over the side panel (SA `timelineOnly` pane)
 }
 
 /** SA auto-run dialog steps: speech → genre → montage → render (SA `AutoStep` order prepare…done). */

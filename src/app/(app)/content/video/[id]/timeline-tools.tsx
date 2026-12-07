@@ -55,17 +55,17 @@ export function TimelineToolbar({ ed, setSelected, onGraphicAdded, gfxOpen, setG
       <button type="button" className="btn-ghost" data-testid="tl-zoom" title={tl("montage.tl.zoomTip")} onClick={() => { const n = proj.zooms.length; ed.setProj((p) => ({ ...p, zooms: [...p.zooms, { ...rangeAt(ed.t, p.duration, 2.5), scale: 1.04 }] })); setSelected({ kind: "zoom", key: String(n) }); }}>{tl("montage.tl.zoomHere")}</button>
       <button type="button" className="btn-ghost" data-testid="tl-quiet" title={tl("montage.tl.quietTip")} onClick={() => { const next = [...proj.captionOff, at].sort((a, b) => a.start - b.start); ed.setProj((p) => ({ ...p, captionOff: [...p.captionOff, at].sort((a, b) => a.start - b.start) })); setSelected({ kind: "quiet", key: String(next.indexOf(at)) }); }}>{tl("montage.tl.quietHere")}</button>
       {music && <button type="button" className="btn-ghost" data-testid="tl-dip" onClick={() => { const n = (proj.musicDips ?? []).length; ed.setProj((p) => ({ ...p, musicDips: [...(p.musicDips ?? []), { ...rangeAt(ed.t, p.duration, 3), level: 0.2 }] })); setSelected({ kind: "dip", key: String(n) }); }}>{tl("montage.tl.dipHere")}</button>}
-      {music && <button type="button" className="btn-quiet" data-testid="tl-music-mute" aria-pressed={music.volume === 0} onClick={() => ed.setProj((p) => ({ ...p, music: { ...p.music!, volume: p.music!.volume > 0 ? 0 : lastVolume.current } }))}>
+      {music && <button type="button" className="btn-quiet" data-testid="tl-music-mute" aria-pressed={music.volume === 0} title={`${tl("montage.tl.musicVolume")}: ${Math.round(music.volume * 100)}%`} onClick={() => ed.setProj((p) => ({ ...p, music: { ...p.music!, volume: p.music!.volume > 0 ? 0 : lastVolume.current } }))}>
         {music.volume > 0 ? tl("montage.tl.musicMute") : tl("montage.tl.musicOn")}</button>}
     </>
   );
 }
 
 /** The inspector of a timeline selection (null when nothing that has one is picked). */
-export function SelectionInspector({ ed, selected, onClose }: { ed: Ed; selected: TlRef; onClose: () => void }) {
+export function SelectionInspector({ ed, selected, onClose, onBeforeRemove }: { ed: Ed; selected: TlRef; onClose: () => void; /** SA removedPunches: the editor remembers a removed punch zoom */ onBeforeRemove?: (r: TlRef) => void }) {
   const { proj } = ed;
   const off = !ed.canWrite;
-  const remove = () => { ed.setProj((p) => removeItem(p as never, selected) as MontageDoc); onClose(); };
+  const remove = () => { onBeforeRemove?.(selected); ed.setProj((p) => removeItem(p as never, selected) as MontageDoc); onClose(); };
   const del = !off && selected.kind !== "card" && (
     <div className="ed-insp-actions"><button type="button" className="btn-quiet del" onClick={remove} data-testid="tl-remove"><Icon name="x" className="mr-1 inline h-4 w-4" />{tl("montage.tl.remove")}</button></div>
   );
@@ -138,6 +138,45 @@ export function SelectionInspector({ ed, selected, onClose }: { ed: Ed; selected
     return <div className="ed-insp" data-testid="insp-quiet">{head(tl("montage.insp.quiet"), r)}<p className="text-xs text-muted">{tl("montage.insp.quietHint")}</p>{del}</div>;
   }
   return null;
+}
+
+/**
+ * SA «Титры» list (`leftTab === 'cards'`): a row per caption card (time + words; the live one marked, a hidden one dimmed), the
+ * inspector opens under the picked row (the same as a pick on the timeline), «Сделать титры заново», and the empty state with
+ * «Сделать титры» / «Автомонтаж».
+ */
+export function CaptionList({ ed, selected, onSelect, onRedo, onMake, onAuto }: { ed: Ed; selected: string | null; onSelect: (id: string | null) => void; onRedo: () => void; onMake: () => void; onAuto: () => void }) {
+  const { proj } = ed;
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (selected) list.current?.querySelector(`[data-card="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: "nearest" }); }, [selected]);
+  if (!proj.cards.length) {
+    return (
+      <div className="ed-empty" data-testid="empty-captions">
+        <strong>{tl("montage.list.emptyTitle")}</strong><p>{proj.words.length ? tl("montage.list.emptyGrouped") : tl("montage.list.empty")}</p>
+        {ed.canWrite && !proj.words.length && <div className="ed-empty-actions">
+          <button type="button" className="btn-primary" disabled={ed.asr.busy || !ed.file} onClick={onMake} data-testid="make-captions">{tl("montage.list.make")}</button>
+          <button type="button" className="btn-ghost" onClick={onAuto} data-testid="make-automontage">{tl("montage.ed.tab.ai")}</button>
+        </div>}
+      </div>
+    );
+  }
+  return (
+    <div className="ed-list" ref={list} data-testid="caption-list">
+      {ed.canWrite && <div className="ed-list-tools"><button type="button" className="btn-quiet" disabled={ed.asr.busy || !ed.file} onClick={onRedo} data-testid="redo-captions">↻ {tl("montage.list.redo")}</button></div>}
+      {proj.cards.map((c) => {
+        const on = selected === c.id, live = ed.t >= c.start && ed.t < c.end;
+        return (
+          <Fragment key={`${c.id}:${c.from}:${c.to}`}>
+            <button type="button" data-card={c.id} aria-expanded={on} className={`ed-row${on ? " on" : ""}${live ? " live" : ""}${c.hidden ? " off" : ""}`}
+              onClick={() => { onSelect(on ? null : c.id); ed.seekSource(c.start + 0.01); }}>
+              <time>{clock(c.start)}</time><span>{proj.words.slice(c.from, c.to + 1).map((w) => w.text).join(" ")}{c.hidden ? ` · ${tl("montage.list.hidden")}` : ""}</span>
+            </button>
+            {on && <div className="ed-insp inline" data-testid="row-insp"><CardInspector ed={ed} cardId={c.id} /></div>}
+          </Fragment>
+        );
+      })}
+    </div>
+  );
 }
 
 /** SA cardInsp: the words of the caption (text on blur, accent star, split after a word), its look, merge, reset position, hide. */

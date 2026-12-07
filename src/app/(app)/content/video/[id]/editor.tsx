@@ -42,11 +42,13 @@ import { styleFamilies } from "@/lib/video-editor/brand-style";
 import { projectFromClaude, type ClaudeMontagePlan } from "@/lib/montage/claude/plan";
 import { useClaudeMontage, type TextHit } from "./claude-montage";
 import { BrandSuggestCard } from "./panel-brand-suggest";
-import { InsertPicker, SelectionInspector, TimelineToolbar } from "./timeline-tools";
+import { CaptionList, InsertPicker, SelectionInspector, TimelineToolbar } from "./timeline-tools";
+import { ConfirmDialog } from "@/components/ui/confirm";
+import { isPunchZoom } from "@/lib/montage/zoom";
 import { AutoRunDialog } from "./auto-run";
 import type { ExportState } from "./panel-publish";
 import type { AutoPhase } from "@/lib/video-editor/editor-ui";
-import { editorKey, hideCard, keyTarget, tabForSelection } from "@/lib/video-editor/editor-ui";
+import { dropRemovedPunches, editorKey, hideCard, keyTarget, tabForSelection } from "@/lib/video-editor/editor-ui";
 import "./editor-layout.css";
 import { dipOutputSpans, mutedOutputSpans, removeItem, type TlRef } from "@/lib/video-editor/timeline";
 import { previewFrame, previewMedia, type PreviewMedia } from "@/lib/video-editor/client/inserts";
@@ -64,10 +66,10 @@ function useStyleFonts(fontFamily: string) {
 
 /** Side tabs (SA: «Титры», «Графика», «Стиль», «Автомонтаж»; the panel keeps its own seven sections, short names, full name in the tooltip). */
 const TABS = [
-  { id: "text", label: "montage.ed.tab.text", full: "montage.ed.tab.textFull" }, { id: "ai", label: "montage.ed.tab.ai", full: "montage.ed.tab.ai" },
-  { id: "captions", label: "montage.ed.tab.captions", full: "montage.ed.tab.captionsFull" }, { id: "plaques", label: "montage.ed.tab.plaques", full: "montage.ed.tab.plaquesFull" },
-  { id: "audio", label: "montage.ed.tab.audio", full: "montage.ed.tab.audio" }, { id: "versions", label: "montage.ed.tab.versions", full: "montage.ed.tab.versions" },
-  { id: "publish", label: "montage.ed.tab.publish", full: "montage.ed.tab.publishFull" },
+  { id: "text", label: () => tl("montage.ed.tab.text"), full: () => tl("montage.ed.tab.textFull") }, { id: "ai", label: () => tl("montage.ed.tab.ai"), full: () => tl("montage.ed.tab.ai") },
+  { id: "captions", label: () => tl("montage.ed.tab.captions"), full: () => tl("montage.ed.tab.captionsFull") }, { id: "plaques", label: () => tl("montage.ed.tab.plaques"), full: () => tl("montage.ed.tab.plaquesFull") },
+  { id: "audio", label: () => tl("montage.ed.tab.audio"), full: () => tl("montage.ed.tab.audio") }, { id: "versions", label: () => tl("montage.ed.tab.versions"), full: () => tl("montage.ed.tab.versions") },
+  { id: "publish", label: () => tl("montage.ed.tab.publish"), full: () => tl("montage.ed.tab.publishFull") },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
@@ -382,7 +384,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     const v = videoRef.current;
     if (!v) return;
     stopAt.current = null;
-    if (v.paused) { if (v.currentTime >= projRef.current.duration - 0.05) v.currentTime = 0; void v.play().catch(() => say("Браузер не дал запустить воспроизведение.", "bad")); } else v.pause();
+    if (v.paused) { v.playbackRate = 1; if (v.currentTime >= projRef.current.duration - 0.05) v.currentTime = 0; void v.play().catch(() => say("Браузер не дал запустить воспроизведение.", "bad")); } else v.pause();
   }, [say]);
 
   // ---- Claude montage: its cuts, captions and animations go into the document (undo, versions); the code is in `claude`
@@ -394,6 +396,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     const h = outSize.width * look.sizePct / 100 * look.lineHeight * Math.min(2, look.maxLines);
     return { top: Math.max(0, Math.round(look.y * outSize.height - h / 2)), height: Math.max(10, Math.round(h)) };
   }, [mp.style, outSize]);
+  const removedPunches = useRef<Array<{ start: number; end: number }>>([]);
+  const rememberPunch = useCallback((r: TlRef, d: MontageDoc) => { if (r.kind !== "zoom") return; const z = d.zooms[Number(r.key)]; if (z && isPunchZoom(z)) removedPunches.current.push({ start: z.start, end: z.end }); }, []);
   const applyClaude = useCallback((plan: ClaudeMontagePlan | null) => {
     setProj((d) => {
       if (!plan) {
@@ -402,6 +406,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
         return { ...rest, style: { ...d.style, noPunctuation: undefined }, captionOff: [] };
       }
       const p = projectFromClaude(toProject(d), plan);
+      // SA MG8: a punch zoom the person removed does not come back with a revision
+      p.zooms = dropRemovedPunches(p.zooms, removedPunches.current);
       // a revision rebuilds the plaques: the font the owner picked for one stays with it (a move is already in the plan's own position)
       return { ...d, cuts: p.cuts, words: p.words, style: p.style, overlays: p.overlays, zooms: p.zooms, anims: keepFonts(d.anims, p.anims), captionOff: p.captionOff, claude: plan };
     });
@@ -420,8 +426,9 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       // whatever the answer, this copy of the document drops the request: a later autosave must not bring it back
       markAutoMontageStarted(project.id, at);
       setProj(({ autoMontage: _a, ...rest }) => { void _a; return rest as MontageDoc; });
-      try { return (await api<{ claimed: boolean }>(`/api/video/projects/${project.id}/auto-claim`, { method: "POST", body: { at } })).claimed ? "claimed" : "taken"; }
-      catch { return "failed"; }
+      // taken in another window / claim failed: the dialog closes (nothing runs here), the reason shows in «Автомонтаж»
+      try { const ok = (await api<{ claimed: boolean }>(`/api/video/projects/${project.id}/auto-claim`, { method: "POST", body: { at } })).claimed; if (!ok) setAutoOpen(false); return ok ? "claimed" : "taken"; }
+      catch { setAutoOpen(false); return "failed"; }
     },
     // SA onNeedWords: «Смонтировать» with no speech yet recognises it here, in the browser, then the plan call follows
     onNeedWords: () => recognise(proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru"),
@@ -438,7 +445,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const pickTl = useCallback((r: TlRef | null) => {
     setTlSel(r);
     setSelAnim(r?.kind === "anim" ? r.key : null);
-    if (r?.kind === "anim" || r?.kind === "overlay") setTab("plaques");
+    const to = tabForSelection(r);
+    if (to) setTab(to);
   }, []);
   const bandFrac = useMemo(() => bandFractions(captionBand, outSize.height), [captionBand, outSize.height]);
   const bandRef = useRef(bandFrac);
@@ -520,9 +528,10 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const [autoSave, setAutoSave] = useState(false);
   // SA auto-run: the montage is stored, then rendered in this tab (the dialog shows the reel when it is ready)
   // a project that already has its montage (an old `?auto=claude` link) opens the editor, not the dialog
-  const [autoOpen, setAutoOpen] = useState(autoClaude && !doc.claude && canWrite);
+  const [autoOpen, setAutoOpen] = useState(autoClaude && !doc.claude && canWrite && ai.planner);
   const [autoRender, setAutoRender] = useState(false);
   const [exportSignal, setExportSignal] = useState(0);
+  const [cancelSignal, setCancelSignal] = useState(0);
   const [exportState, setExportState] = useState<ExportState | null>(null);
   const startRender = useCallback(() => { setExportState((x) => (x ? { ...x, url: null, error: "" } : x)); setVisited((v) => (v.has("publish") ? v : new Set(v).add("publish"))); setAutoRender(true); setExportSignal((n) => n + 1); }, []);
   useEffect(() => {
@@ -566,7 +575,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
           e.preventDefault();
           if (!v) break;
           if (!v.paused) v.playbackRate = v.playbackRate >= 2 ? 1 : 2;
-          else { v.playbackRate = 1; toggle(); }
+          else toggle();
           break;
         case "back": e.preventDefault(); if (v) { v.pause(); seekSource(v.currentTime - a.sec); } break;
         case "step": e.preventDefault(); if (v) { v.pause(); seekSource(v.currentTime + a.sec); } break;
@@ -579,6 +588,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
           const sel = tlSelRef.current;
           if (!sel || !canWrite) break;
           e.preventDefault();
+          rememberPunch(sel, histRef.current.present);
           setHist((h) => commit(h, (sel.kind === "card" ? hideCard(h.present, sel.key) : removeItem(h.present as never, sel)) as MontageDoc));
           if (sel.kind !== "card") { setTlSel(null); setSelAnim(null); }
           break;
@@ -588,21 +598,30 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, canWrite, seekSource, seekOutput]);
+  }, [toggle, canWrite, seekSource, seekOutput, rememberPunch]);
 
   // ---- full-viewport edit mode (SA `.ed[data-mode=edit]`): the page under it does not scroll; «←» leads back to the list
+  const shellRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = document.documentElement, prev = el.style.overflow;
     el.style.overflow = "hidden";
-    return () => { el.style.overflow = prev; };
+    // the panel under the editor leaves the Tab order and screen readers (`inert` on every sibling up the tree); toasts stay live
+    const made: HTMLElement[] = [];
+    for (let node: HTMLElement | null = shellRef.current; node && node !== document.body; node = node.parentElement) {
+      for (const sib of Array.from(node.parentElement?.children ?? [])) {
+        if (sib === node || !(sib instanceof HTMLElement) || sib.inert || sib.matches("[aria-live],script,style")) continue;
+        sib.inert = true; made.push(sib);
+      }
+    }
+    return () => { el.style.overflow = prev; for (const x of made) x.inert = false; };
   }, []);
   const router = useRouter();
   const [leaving, setLeaving] = useState(false);
-  const leave = async () => {
+  const leave = async (to = "/content/video") => {
     setLeaving(true);
     // unsaved edits are stored as a version first (autosave would do it in 20 s; the way out must not lose them)
     if (canWrite && dirty) { const v = await save({ source: "edit", note: tl("montage.ed.savedOnLeave") }); if (v === null) { setLeaving(false); return; } }
-    router.push("/content/video");
+    router.push(to);
   };
 
   const ed: Ed = {
@@ -628,6 +647,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const [picker, setPicker] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
+  const [redoAsk, setRedoAsk] = useState(false);
+  const speechLang = () => (proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru");
   const moreRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!moreOpen) return;
@@ -641,7 +662,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const saveState = saving ? tl("montage.ed.saving") : dirty ? tl("montage.ed.unsaved") : tl("montage.ed.saved", { v: saved.version });
 
   return (
-    <div className="ed-shell" data-testid="video-editor">
+    <div className="ed-shell" data-testid="video-editor" ref={shellRef}>
       <div className="ed" data-mode="edit" data-layout="sa-edit">
         <header className="ed-top" data-testid="ed-top">
           <button type="button" className="btn-ghost ed-icon ed-back" onClick={() => void leave()} disabled={leaving} aria-label={tl("montage.ed.back")} title={tl("montage.ed.back")} data-testid="ed-back"><Icon name="back" className="h-5 w-5" /></button>
@@ -667,6 +688,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
                 <button type="button" role="menuitem" autoFocus onClick={() => { setMoreOpen(false); openTab("versions"); }}>{tl("montage.ed.versions")}</button>
                 <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setKeysOpen(true); }} data-testid="keys-open">{tl("montage.ed.keys")}</button>
                 {canWrite && <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); reattachRef.current?.click(); }}>{tl("montage.ed.otherFile")}</button>}
+                {canWrite && <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); void leave("/content/video#montage-start"); }} title={tl("montage.ed.startOverTip")} data-testid="start-over">{tl("montage.ed.startOver")}</button>}
                 <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); void leave(); }}>{tl("montage.ed.back")}</button>
               </div>
             )}
@@ -738,23 +760,24 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
           <aside className="ed-left" data-testid="ed-side">
             <nav className="ed-tabs" role="tablist" aria-label={tl("montage.ed.sections")}>
               {TABS.map((x) => (
-                <button key={x.id} type="button" role="tab" aria-selected={!paneSel && tab === x.id} data-testid={`tab-${x.id}`} title={tl(x.full)} onClick={() => openTab(x.id)}>
-                  {tl(x.label)}{counts[x.id] ? <em>{counts[x.id]}</em> : null}
+                <button key={x.id} type="button" role="tab" aria-selected={!paneSel && tab === x.id} data-testid={`tab-${x.id}`} title={x.full()} onClick={() => openTab(x.id)}>
+                  {x.label()}{counts[x.id] ? <em>{counts[x.id]}</em> : null}
                 </button>
               ))}
             </nav>
-            {paneSel && <div className="ed-pane" data-testid="ed-selection"><SelectionInspector ed={ed} selected={paneSel} onClose={() => pickTl(null)} /></div>}
+            {paneSel && <div className="ed-pane" data-testid="ed-selection"><SelectionInspector ed={ed} selected={paneSel} onClose={() => pickTl(null)} onBeforeRemove={(r) => rememberPunch(r, proj)} /></div>}
             {TABS.filter((x) => visited.has(x.id)).map((x) => (
               <div key={x.id} className="ed-pane space-y-3" role="tabpanel" hidden={!!paneSel || tab !== x.id} data-testid={`pane-${x.id}`}>
                 {x.id === "text" && <TranscriptPanel ed={ed} />}
                 {x.id === "ai" && <>{claude.panel}<BrandSuggestCard ed={ed} /><details className="card p-0"><summary className="cursor-pointer p-4 text-sm font-semibold">{tl("montage.ed.quickAuto")}</summary><div className="p-3 pt-0"><EdlPanel ed={ed} /></div></details></>}
-                {x.id === "captions" && <CaptionsPanel ed={ed} />}
+                {x.id === "captions" && <><CaptionList ed={ed} selected={tlSel?.kind === "card" ? tlSel.key : null} onSelect={(id) => pickTl(id ? { kind: "card", key: id } : null)}
+                  onRedo={() => setRedoAsk(true)} onMake={() => void recognise(speechLang())} onAuto={() => openTab("ai")} /><CaptionsPanel ed={ed} /></>}
                 {x.id === "plaques" && <PlaquesPanel ed={ed} />}
                 {x.id === "audio" && <AudioPanel ed={ed} removeMusic={async () => { await deleteFile(musicKey(project.id)); setMusic(null); }} />}
                 {x.id === "versions" && <VersionsPanel ed={ed} onReverted={async (v: number) => {
                   try { const r = await api<{ doc: MontageDoc }>(`/api/video/projects/${project.id}/versions/${v}`); setHist(historyOf(r.doc)); setSaved({ doc: r.doc, version: v }); savedRef.current = { doc: r.doc, version: v }; } catch (e) { say(errorMessage(e), "bad"); }
                 }} />}
-                {x.id === "publish" && <PublishPanel ed={ed} runSignal={exportSignal} onState={setExportState} />}
+                {x.id === "publish" && <PublishPanel ed={ed} runSignal={exportSignal} cancelSignal={cancelSignal} onState={setExportState} />}
               </div>
             ))}
           </aside>
@@ -766,11 +789,14 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             onLive={(d) => setHist((h) => setLive(h, d))} onCommit={(before) => setHist((h) => commitSince(h, before))}
             onChange={(d) => setHist((h) => commit(h, d))}
             onAddGraphic={() => setGfxOpen(true)} onAddInsert={() => setPicker(true)}
+            onRemovePunch={(r) => { rememberPunch(r, proj); setProj((p) => removeItem(p as never, r) as MontageDoc); if (tlSel?.kind === "zoom") pickTl(null); }}
             tools={<TimelineToolbar ed={ed} setSelected={pickTl} onGraphicAdded={() => openTab("plaques")} gfxOpen={gfxOpen} setGfxOpen={setGfxOpen} onAddInsert={() => setPicker(true)} />} />
         </footer>
 
         {picker && <InsertPicker ed={ed} onClose={() => setPicker(false)} onPick={(x) => { setPicker(false); setProj((p) => ({ ...p, inserts: [...(p.inserts ?? []), x] })); pickTl({ kind: "insert", key: x.id }); seekSource(x.start + 0.1); say(tl("montage.ins.added", { name: x.name }), "ok"); }} />}
         {keysOpen && <KeysHelp onClose={() => setKeysOpen(false)} />}
+        <ConfirmDialog open={redoAsk} onClose={() => setRedoAsk(false)} title={tl("montage.list.redo")} description={tl("montage.list.redoConfirm")} confirmLabel={tl("montage.list.redo")}
+          onConfirm={() => { setRedoAsk(false); pickTl(null); setProj((p) => ({ ...p, words: [], cards: [], captionOmittedWordIds: [] })); void recognise(speechLang()); }} />
         {autoOpen && (() => {
           const montage: AutoPhase = claude.phase ? "running" : proj.claude ? "done" : claude.error ? "failed" : claude.autoWaiting && !waitWords && !asr.busy ? "running" : "wait";
           const render: AutoPhase = !autoRender ? "wait" : exportState?.running ? "running" : exportState?.url ? "done" : exportState?.error ? "failed" : "running";
@@ -779,7 +805,13 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
           return <AutoRunDialog title={title} words={mp.words.length} asrBusy={asr.busy} waitWords={waitWords} montage={montage} render={render} detail={detail} genre={initialGenre} error={claude.error || exportState?.error || ""}
             result={exportState?.url ? { url: exportState.url, seconds: exportState.seconds, bytes: exportState.bytes, saved: exportState.saved, uploading: exportState.uploading } : null}
             scores={claude.scoresView} suggest={<BrandSuggestCard ed={ed} />}
-            onHide={() => setAutoOpen(false)} onOpenPublish={() => { setAutoOpen(false); openTab("publish"); }}
+            onHide={() => setAutoOpen(false)}
+            onStop={() => {
+              // SA stopAuto: speech recognition and the render stop here; a montage request already with the AI finishes on the server and lands in «Автомонтаж»
+              asrRun.current?.abort(); setCancelSignal((n) => n + 1); setAutoRender(false); setAutoOpen(false);
+              say(montage === "running" ? tl("montage.autoRun.stoppedAi") : tl("montage.autoRun.stopped"), "info");
+            }}
+            onOpenPublish={() => { setAutoOpen(false); openTab("publish"); }}
             onRetry={() => { if (montage === "failed") { setAutoOpen(false); openTab("ai"); } else startRender(); }}
             onRedo={(wish) => { setAutoRender(false); void claude.revise(wish).then(() => startRender()); }} />;
         })()}
@@ -789,10 +821,10 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
 }
 
 /** «Горячие клавиши» from the ⋯ menu: the shortcuts of this screen. */
-const KEYS: Array<[string, string]> = [
-  ["Space", "montage.keys.toggle"], ["J / K / L", "montage.keys.jkl"], ["← →", "montage.keys.frame"], ["Shift + ← →", "montage.keys.second"],
-  ["Home / End", "montage.keys.ends"], ["Delete", "montage.keys.remove"], ["Esc", "montage.keys.deselect"], ["Ctrl/⌘ + Z", "montage.keys.undo"],
-  ["Ctrl/⌘ + Shift + Z", "montage.keys.redo"], ["Tab → ← →", "montage.keys.itemMove"], ["Alt + ← →", "montage.keys.itemEnd"], ["Alt + Shift + ← →", "montage.keys.itemStart"],
+const KEYS: Array<[string, () => string]> = [
+  ["Space", () => tl("montage.keys.toggle")], ["J / K / L", () => tl("montage.keys.jkl")], ["← →", () => tl("montage.keys.frame")], ["Shift + ← →", () => tl("montage.keys.second")],
+  ["Home / End", () => tl("montage.keys.ends")], ["Delete", () => tl("montage.keys.remove")], ["Esc", () => tl("montage.keys.deselect")], ["Ctrl/⌘ + Z", () => tl("montage.keys.undo")],
+  ["Ctrl/⌘ + Shift + Z", () => tl("montage.keys.redo")], ["Tab → ← →", () => tl("montage.keys.itemMove")], ["Alt + ← →", () => tl("montage.keys.itemEnd")], ["Alt + Shift + ← →", () => tl("montage.keys.itemStart")],
 ];
 function KeysHelp({ onClose }: { onClose: () => void }) {
   useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }; addEventListener("keydown", esc, true); return () => removeEventListener("keydown", esc, true); }, [onClose]);
@@ -800,7 +832,7 @@ function KeysHelp({ onClose }: { onClose: () => void }) {
     <div className="ed-modal" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="card p-4" role="dialog" aria-modal="true" aria-label={tl("montage.ed.keys")} data-testid="keys-help" style={{ width: "min(480px, 100%)" }}>
         <div className="mb-2 flex items-center gap-2"><h3 className="h2 flex-1">{tl("montage.ed.keys")}</h3><button type="button" className="btn-quiet !px-1.5" aria-label={tl("montage.ed.close")} onClick={onClose} autoFocus><Icon name="x" className="h-4 w-4" /></button></div>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">{KEYS.map(([k, d]) => <Fragment key={k}><dt><kbd className="chip border border-line font-mono">{k}</kbd></dt><dd>{tl(d)}</dd></Fragment>)}</dl>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">{KEYS.map(([k, d]) => <Fragment key={k}><dt><kbd className="chip border border-line font-mono">{k}</kbd></dt><dd>{d()}</dd></Fragment>)}</dl>
       </div>
     </div>
   );

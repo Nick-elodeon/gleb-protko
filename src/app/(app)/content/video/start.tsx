@@ -18,6 +18,8 @@ import { wordsFromPaste } from "@/lib/video-editor/transcript";
 import { withWords } from "@/lib/video-editor/engine";
 import type { MontageProject, Palette } from "@/lib/montage/types";
 import { Icon } from "@/components/ui";
+import { applySavedStyle, readSavedStyles, type SavedStyle } from "@/lib/video-editor/saved-styles";
+import type { MontageStyle } from "@/lib/montage/types";
 import { t } from "@/i18n";
 
 type Lang = "lv" | "ru" | "en";
@@ -30,7 +32,7 @@ type Props = { businesses: Biz[]; defaults: Record<string, Defaults>; languages?
 function startMusicDoc(d?: Defaults) {
   return d?.defaultTrack ? { music: { name: d.defaultTrack.name.slice(0, 200), trackId: d.defaultTrack.id, ...d.music } } : {};
 }
-const LANGS: Array<[Lang, string]> = [["ru", "montage.start.langRu"], ["lv", "montage.start.langLv"], ["en", "montage.start.langEn"]];
+const LANGS: Array<[Lang, () => string]> = [["ru", () => t("montage.start.langRu")], ["lv", () => t("montage.start.langLv")], ["en", () => t("montage.start.langEn")]];
 const firstFamily = (stack: string) => stack.split(",")[0]?.replace(/["']/g, "").trim() ?? "";
 
 export function VideoStart({ businesses, defaults, languages, limits }: Props) {
@@ -50,6 +52,13 @@ export function VideoStart({ businesses, defaults, languages, limits }: Props) {
   const [busy, setBusy] = useState<"" | "read" | "auto" | "manual">("");
   const [problems, setProblems] = useState<string[]>([]);
   const [drag, setDrag] = useState(false);
+  // SA «Мои»: styles saved in the editor (accent, look, grouping) for this business; one may be picked for the new project
+  const [saved, setSaved] = useState<SavedStyle[]>([]);
+  const [savedPick, setSavedPick] = useState<string | null>(null);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage exists only in the browser
+  useEffect(() => { setSaved(readSavedStyles()); }, []);
+  const mine = saved.filter((x) => x.business === business);
+  const picked = mine.find((x) => x.name === savedPick) ?? null;
   useEffect(() => {
     if (!files[0]) { setUrl(null); return; }
     const u = URL.createObjectURL(files[0]);
@@ -83,7 +92,8 @@ export function VideoStart({ businesses, defaults, languages, limits }: Props) {
       let firstId = "";
       for (let i = 0; i < files.length; i++) {
         const f = files[i], m = metas[i];
-        const base = { speechLanguage: lang, duration: m.duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: d?.style, frame: d?.frame ?? { format: "source", fit: "cover", pan: 0.5 }, ...startMusicDoc(d) };
+        const style = d?.style && picked ? applySavedStyle(d.style as MontageStyle, picked) : d?.style;
+        const base = { speechLanguage: lang, duration: m.duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style, frame: d?.frame ?? { format: "source", fit: "cover", pan: 0.5 }, ...startMusicDoc(d) };
         // the text that is said (scenario or a transcript file) becomes the captions; recognition later only times it (SA alignScript)
         const said = i === 0 ? (transcript?.text || script).trim() : "";
         const words = said && d?.style ? wordsFromPaste(said, m.duration) : [];
@@ -104,7 +114,7 @@ export function VideoStart({ businesses, defaults, languages, limits }: Props) {
   const f0 = files[0], m0 = metas[0];
   const style = (b: Biz["id"]) => defaults[b]?.style as { palette?: Palette; fontFamily?: string } | undefined;
   return (
-    <section className="card space-y-4 p-4" aria-label={t("montage.start.aria")} data-testid="montage-start">
+    <section className="card space-y-4 p-4" aria-label={t("montage.start.aria")} data-testid="montage-start" id="montage-start">
       <div>
         <h2 className="h2">{t("montage.start.title")}</h2>
         <p className="text-sm text-muted">{t("montage.start.lead")}</p>
@@ -136,7 +146,7 @@ export function VideoStart({ businesses, defaults, languages, limits }: Props) {
             return (
               <button key={b.id} type="button" role="radio" aria-checked={on} data-testid={`start-style-${b.id}`}
                 className={clsx("flex min-h-[72px] flex-col items-start gap-1 rounded-xl border p-3 text-left", on ? "border-ink ring-2 ring-ink" : "border-line hover:bg-stone")}
-                onClick={() => { setBusiness(b.id); if (!langTouched) setLangRaw(languages?.[b.id] ?? "ru"); }}>
+                onClick={() => { setBusiness(b.id); setSavedPick(null); if (!langTouched) setLangRaw(languages?.[b.id] ?? "ru"); }}>
                 <span className="flex w-full items-center gap-2">
                   <b className="flex-1">{b.name}</b>
                   {st?.palette && <span className="flex gap-1" aria-hidden="true">{[st.palette.dark, st.palette.accent, st.palette.light].map((c, k) => <i key={k} className="h-5 w-5 rounded-md border border-line" style={{ background: c }} />)}</span>}
@@ -149,10 +159,21 @@ export function VideoStart({ businesses, defaults, languages, limits }: Props) {
         </div>
       </div>
 
+      {mine.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="start-saved-styles">
+          <span className="text-muted">{t("montage.start.mine")}</span>
+          {mine.map((x) => (
+            <button key={x.name} type="button" aria-pressed={savedPick === x.name} onClick={() => setSavedPick(savedPick === x.name ? null : x.name)}
+              className={clsx("chip-btn inline-flex min-h-[36px] items-center gap-2 rounded-full border px-3 font-semibold", savedPick === x.name ? "border-ink bg-ink text-white" : "border-line bg-white hover:bg-stone")}>
+              <i className="h-3 w-3 rounded-full border border-line" style={{ background: x.accent }} aria-hidden="true" />{x.name}</button>
+          ))}
+        </div>
+      )}
+
       <fieldset>
         <legend className="mb-2 text-sm font-semibold">{t("montage.start.lang")}</legend>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("montage.start.lang")} data-testid="speech-language">
-          {LANGS.map(([v, name]) => <button key={v} type="button" role="radio" aria-checked={lang === v} className={clsx("chip-btn min-h-[44px] rounded-field border px-5 text-sm font-semibold", lang === v ? "border-ink bg-ink text-white" : "border-line bg-white hover:bg-stone")} onClick={() => setLang(v)}>{t(name)}</button>)}
+          {LANGS.map(([v, name]) => <button key={v} type="button" role="radio" aria-checked={lang === v} className={clsx("chip-btn min-h-[44px] rounded-field border px-5 text-sm font-semibold", lang === v ? "border-ink bg-ink text-white" : "border-line bg-white hover:bg-stone")} onClick={() => setLang(v)}>{name()}</button>)}
         </div>
         {!langTouched && <p className="mt-1 text-xs text-muted" data-testid="speech-lang-from-brand">{t("montage.start.langFromBrand", { name: businesses.find((b) => b.id === business)?.name ?? "" })}</p>}
       </fieldset>

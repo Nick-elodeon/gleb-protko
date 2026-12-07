@@ -17,9 +17,10 @@ type ExportFile = { url: string; blob: Blob; version: number; width: number; hei
 type LinkInfo = { postId: string | null; posts: Array<{ id: string; brief: string; status: string; caption: string }>; metaAudio?: PickedAudio | null; postStatus?: string | null };
 
 export type ExportState = { running: boolean; progress: number; url: string | null; seconds: number | null; bytes: number | null; error: string; uploading: boolean; saved: boolean };
-export function PublishPanel({ ed, runSignal = 0, onState }: {
+export function PublishPanel({ ed, runSignal = 0, cancelSignal = 0, onState }: {
   ed: Ed; /** «Экспорт» in the editor's top bar: each new value starts the export here (SA top-bar export button) */ runSignal?: number;
   /** the editor's auto-run dialog follows the render (SA render step and result screen) */ onState?: (s: ExportState) => void;
+  /** «Остановить» in the auto-run dialog: each new value aborts a running render */ cancelSignal?: number;
 }) {
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   const [exp, setExp] = useState<ExportFile | null>(null);
@@ -47,6 +48,7 @@ export function PublishPanel({ ed, runSignal = 0, onState }: {
   onStateRef.current = onState;
   const runRef = useRef<() => Promise<void>>(async () => undefined);
   useEffect(() => { if (runSignal > 0) void runRef.current(); }, [runSignal]);
+  useEffect(() => { if (cancelSignal > 0) abort.current?.abort(); }, [cancelSignal]);
   async function run() {
     if (!ed.file) { setErr("Подключите видеофайл: экспорт идёт из него."); return; }
     setErr(""); setProgress({ progress: 0, phase: "audio" });

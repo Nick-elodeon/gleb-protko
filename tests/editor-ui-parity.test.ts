@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { autoRunSteps, ED_GRID, editorGeometry, editorKey, fitPps, hideCard, itemKeyMove, keyTarget, nudgeItem, tabForSelection, TL_GEOMETRY, tickStep } from "@/lib/video-editor/editor-ui";
+import { autoRunSteps, dropRemovedPunches, ED_GRID, editorGeometry, editorKey, fitPps, hideCard, itemKeyMove, keyTarget, laneHeight, nudgeItem, tabForSelection, TL_GEOMETRY, tickStep } from "@/lib/video-editor/editor-ui";
+import { applySavedStyle, readSavedStyles, saveStyle } from "@/lib/video-editor/saved-styles";
 import { itemsOf } from "@/lib/video-editor/timeline";
 import type { MontageDoc } from "@/lib/video-editor/doc";
 
@@ -26,6 +27,7 @@ describe("layout at 1440×900 (acceptance numbers)", () => {
     expect(g.layout).toBe("wide");
     expect(g.bottom.h).toBeGreaterThanOrEqual(220);
     expect(g.bottom.h).toBe(288 - 12);
+    expect(editorGeometry(1280, 800).bottom.h).toBe(264 - 12);
     expect(g.bottom.w).toBe(1440 - 2 * ED_GRID.gutterPx);
   });
   it("preview column ≥ 40 % of the width; side column = SA clamp(380px, 34vw, 560px)", () => {
@@ -40,8 +42,15 @@ describe("layout at 1440×900 (acceptance numbers)", () => {
     const b = items.find((i) => i.ref.kind === "insert")!;
     expect((b.end - b.start) * fitPps(scroller, 30)).toBeGreaterThanOrEqual(60);
   });
-  it("five lanes fit the 276 px box without scrolling (head 42 + ruler 24 + 5×40 + borders)", () => {
-    expect(TL_GEOMETRY.headPx + TL_GEOMETRY.rulerPx + 5 * TL_GEOMETRY.lanePx + 2).toBeLessThanOrEqual(g.bottom.h);
+  it("five lanes fit the box without scrolling: 1440×900 (40 px lanes), 1280×800 and 1366×768 (36 px lanes)", () => {
+    for (const [vw, vh] of [[1440, 900], [1280, 800], [1366, 768], [1920, 1080]]) {
+      const b = editorGeometry(vw, vh).bottom.h;
+      expect(TL_GEOMETRY.headPx + TL_GEOMETRY.rulerPx + 5 * laneHeight(vh) + 2, `${vw}×${vh}`).toBeLessThanOrEqual(b);
+    }
+  });
+  it("when the lanes do scroll (tools wrapped at 1024, phone) the names scroll with them: names are inside the scroller, sticky", () => {
+    expect(timeline).toMatch(/<div className="tl-scroll"[^>]*>\s*<div className="tl-rows">\s*<div className="tl-names"/);
+    expect(css).toContain("@media (max-height: 820px) and (min-width: 641px)");
   });
   it("narrow and phone layouts: one column", () => {
     expect(editorGeometry(800, 900).layout).toBe("narrow");
@@ -54,8 +63,8 @@ describe("layout at 1440×900 (acceptance numbers)", () => {
 });
 
 describe("layout CSS (SA grid mapped to panel tokens)", () => {
-  it("edit-mode grid: rows 68 / 1fr / clamp(256px, 32vh, 320px), columns 1fr + clamp(380px, 34vw, 560px), SA areas", () => {
-    expect(css).toMatch(/\.ed\[data-mode=edit\]\s*\{[^}]*grid-template-rows:\s*68px minmax\(0, 1fr\) clamp\(256px, 32vh, 320px\)/);
+  it("edit-mode grid: rows 68 / 1fr / clamp(264px, 32vh, 320px), columns 1fr + clamp(380px, 34vw, 560px), SA areas", () => {
+    expect(css).toMatch(/\.ed\[data-mode=edit\]\s*\{[^}]*grid-template-rows:\s*68px minmax\(0, 1fr\) clamp\(264px, 32vh, 320px\)/);
     expect(css).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) clamp\(380px, 34vw, 560px\)/);
     expect(css).toContain('grid-template-areas: "top top" "center side" "bottom bottom"');
   });
@@ -69,7 +78,7 @@ describe("layout CSS (SA grid mapped to panel tokens)", () => {
   });
   it("timeline geometry is SA's: ruler 24, names 112, handles 8, sticky ruler; phone 56 / 44 / 84 / 20", () => {
     expect(css).toMatch(/\.ed \.tl-ruler \{[^}]*height: 24px[^}]*position: sticky/);
-    expect(css).toMatch(/\.ed \.tl-names \{ width: 112px/);
+    expect(css).toMatch(/\.ed \.tl-names \{ width: 112px; flex: none; position: sticky; left: 0/);
     expect(css).toMatch(/\.ed \.tl-lane \{ height: 40px/);
     expect(css).toMatch(/\.ed \.tl-item \.h \{[^}]*width: 8px/);
     expect(css).toContain(".ed .tl-lane { height: 56px; } .ed .tl-item { top: 6px; height: 44px; } .ed .tl-item .h { width: 20px; }");
@@ -101,7 +110,8 @@ describe("editor shell markup", () => {
     expect(editor).toContain('import "./editor-layout.css"');
   });
   it("a way out: «←» saves unsaved edits and goes to the list; the page no longer draws its own header row", () => {
-    expect(editor).toMatch(/router\.push\("\/content\/video"\)/);
+    expect(editor).toMatch(/const leave = async \(to = "\/content\/video"\)/);
+    expect(editor).toContain("router.push(to)");
     expect(editor).toContain('data-testid="ed-back"');
     const page = readFileSync(`${DIR}/page.tsx`, "utf8");
     expect(page).not.toContain(`href="/content/video"`);
@@ -154,7 +164,24 @@ describe("keyboard (SA shortcuts + J/K/L, Home/End, Esc)", () => {
     expect(keyTarget(at("textarea"))).toBe("field");
     expect(keyTarget(at("[role=button]"))).toBe("control");
     expect(keyTarget(at(null))).toBe("page");
+    expect(keyTarget(at("[data-tl-key]"))).toBe("page");
     expect(keyTarget(null)).toBe("page");
+  });
+  it("F1: click a timeline block (it takes focus), then Delete / Space / J / Esc act as on the page", () => {
+    const block = { closest: (sel: string) => (sel.includes("[data-tl-key]") || sel.includes("[role=button]") ? {} : null) };
+    const target = keyTarget(block);
+    expect(target).toBe("page");
+    expect(editorKey({ key: "Delete" }, target)).toEqual({ type: "remove" });
+    expect(editorKey({ key: "Backspace" }, target)).toEqual({ type: "remove" });
+    expect(editorKey({ key: " " }, target)).toEqual({ type: "toggle" });
+    expect(editorKey({ key: "j" }, target)).toEqual({ type: "back", sec: 1 });
+    expect(editorKey({ key: "Escape" }, target)).toEqual({ type: "deselect" });
+    // its own ←/→ move it: the block handler marks the event handled first (defaultPrevented), the editor skips it
+    expect(timeline).toMatch(/const k = itemKeyMove\(e\);\s*if \(!k\) return;\s*e\.preventDefault\(\);/);
+    expect(editor).toContain("if (e.defaultPrevented) return;");
+  });
+  it("F6: L plays at 2×, a later Space plays at 1× again (SA)", () => {
+    expect(editor).toMatch(/if \(v\.paused\) \{ v\.playbackRate = 1;/);
   });
   it("timeline item: ←/→ move 0.1 s (Shift 1 s), Alt edge, Alt+Shift start edge", () => {
     expect(itemKeyMove({ key: "ArrowRight" })).toEqual({ mode: "move", dt: 0.1 });
@@ -206,10 +233,40 @@ describe("selection", () => {
     expect(d.cards[1].hidden).toBe(true);
     expect(hideCard(d, "c1", false).cards[1].hidden).toBeUndefined();
   });
-  it("plaques open the «Вставки» tab; captions, b-roll, zooms, pauses, dips get the selection pane", () => {
+  it("plaques open «Вставки», a caption opens «Титры» with its row (SA); b-roll, zooms, pauses, dips get the selection pane", () => {
     expect(tabForSelection({ kind: "anim", key: "a" })).toBe("plaques");
     expect(tabForSelection({ kind: "overlay", key: "o" })).toBe("plaques");
-    for (const kind of ["card", "insert", "zoom", "quiet", "dip"] as const) expect(tabForSelection({ kind, key: "0" })).toBeNull();
+    expect(tabForSelection({ kind: "card", key: "c0" })).toBe("captions");
+    for (const kind of ["insert", "zoom", "quiet", "dip"] as const) expect(tabForSelection({ kind, key: "0" })).toBeNull();
+  });
+  it("F4: «Титры» is SA's list — rows time + words, inspector under the picked row, redo captions, empty state", () => {
+    const tools = readFileSync(`${DIR}/timeline-tools.tsx`, "utf8");
+    for (const id of ["caption-list", "row-insp", "redo-captions", "empty-captions", "make-captions", "make-automontage"]) expect(tools).toContain(`"${id}"`);
+    expect(editor).toMatch(/x\.id === "captions" && <><CaptionList/);
+    expect(editor).toContain("montage.list.redoConfirm");
+  });
+  it("F5: punch zooms — flagged on the timeline with ×, a removed one stays removed after a revision (SA removedPunches)", () => {
+    const items = itemsOf(doc({ zooms: [{ start: 3, end: 3.6, scale: 1.12, snap: true }, { start: 10, end: 12, scale: 1.04 }] }) as never);
+    expect(items.filter((i) => i.ref.kind === "zoom").map((i) => !!i.punch)).toEqual([true, false]);
+    expect(timeline).toContain('"tl-punch-remove"');
+    const rebuilt = [{ start: 3.2, end: 3.8, scale: 1.12, snap: true }, { start: 10, end: 12, scale: 1.04 }, { start: 20, end: 20.6, scale: 1.12, snap: true }];
+    expect(dropRemovedPunches(rebuilt, [{ start: 3 }]).map((z) => z.start)).toEqual([10, 20]);
+    expect(editor).toContain("p.zooms = dropRemovedPunches(p.zooms, removedPunches.current)");
+  });
+  it("F5: accent colour, «Сохранить как стиль» and «Мои стили» on the start screen (per business)", () => {
+    const mem = new Map<string, string>();
+    const st = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
+    saveStyle({ name: "Мой", business: "polar", accent: "#ff0000", look: "karaoke", group: "word" }, st);
+    expect(readSavedStyles(st)).toHaveLength(1);
+    const base = { palette: { accent: "#000", dark: "#000", light: "#fff", text: "#fff" }, looks: { phrase: { id: "phrase", accent: "#000" }, karaoke: { id: "karaoke", accent: "#000" } }, defaultLook: "phrase", group: { kind: "phrase" } } as never;
+    const applied = applySavedStyle(base, { accent: "#ff0000", look: "karaoke", group: "word" }) as unknown as { palette: { accent: string }; defaultLook: string; looks: Record<string, { accent: string }> };
+    expect([applied.palette.accent, applied.defaultLook, applied.looks.phrase.accent]).toEqual(["#ff0000", "karaoke", "#ff0000"]);
+    expect(readFileSync(`${DIR}/panel-captions.tsx`, "utf8")).toContain('data-testid="accent-color"');
+    expect(readFileSync("src/app/(app)/content/video/start.tsx", "utf8")).toContain("start-saved-styles");
+  });
+  it("F5: «Начать заново» in ⋯; F7: the panel under the full screen is inert", () => {
+    expect(editor).toContain('data-testid="start-over"');
+    expect(editor).toContain("sib.inert = true");
   });
 });
 
@@ -229,7 +286,11 @@ describe("auto-run dialog steps (SA auto-run)", () => {
   it("the editor warns on closing the tab during the run, and the result offers download, editor, redo, post, scores", () => {
     expect(editor).toMatch(/dirty \|\| autoRunning \|\| exportRunning/);
     const dlg = readFileSync(`${DIR}/auto-run.tsx`, "utf8");
-    for (const id of ["auto-download", "auto-edit", "auto-redo", "auto-redo-go", "auto-retry", "auto-hide", "auto-saved"]) expect(dlg).toContain(`"${id}"`);
+    for (const id of ["auto-download", "auto-edit", "auto-redo", "auto-redo-go", "auto-retry", "auto-hide", "auto-cancel", "auto-saved"]) expect(dlg).toContain(`"${id}"`);
+    // F5 real stop: recognition aborted, the render cancelled; F8: a claim taken elsewhere or no AI closes / never opens the dialog
+    expect(editor).toMatch(/asrRun\.current\?\.abort\(\); setCancelSignal/);
+    expect(editor).toContain("if (!ok) setAutoOpen(false)");
+    expect(editor).toContain("canWrite && ai.planner)");
     expect(dlg).toContain("{scores}");
     expect(editor).toContain("claude.revise(wish)");
   });

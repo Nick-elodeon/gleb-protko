@@ -14,7 +14,7 @@ export type TlKind = "anim" | "overlay" | "insert" | "card" | "zoom" | "quiet" |
 export type TlRef = { kind: TlKind; key: string };
 /** 0 plaques · 1 own material · 2 captions · 3 zooms and caption pauses · 4 music lowered by hand */
 export type TlLane = 0 | 1 | 2 | 3 | 4;
-export type TlItem = { ref: TlRef; lane: TlLane; start: number; end: number; label: string; segment: KeptSegment; fragment: number; locked: boolean };
+export type TlItem = { ref: TlRef; lane: TlLane; start: number; end: number; label: string; segment: KeptSegment; fragment: number; locked: boolean; /** SA MG8: a punch (jump) zoom, drawn differently and removable with one tap */ punch?: boolean };
 
 /** Shortest item a drag may leave, seconds. */
 export const TL_MIN_LEN = 0.3;
@@ -37,7 +37,7 @@ export function itemsOf(p: Doc): TlItem[] {
     const crossesCut = (p.cuts ?? []).some((cut) => original.start < cut.end && original.end > cut.start);
     src.push({ ref: { kind: "card", key: c.id }, lane: 2, start: c.start, end: c.end, label: p.words.slice(c.from, c.to + 1).map((w) => w.text).join(" "), locked: split || crossesCut });
   }
-  p.zooms.forEach((z, i) => src.push({ ref: { kind: "zoom", key: String(i) }, lane: 3, start: z.start, end: z.end, label: `×${z.scale.toFixed(2)}`, locked: false }));
+  p.zooms.forEach((z, i) => src.push({ ref: { kind: "zoom", key: String(i) }, lane: 3, start: z.start, end: z.end, label: `×${z.scale.toFixed(2)}`, locked: false, ...(z.snap === true ? { punch: true } : {}) }));
   p.captionOff.forEach((r, i) => src.push({ ref: { kind: "quiet", key: String(i) }, lane: 3, start: r.start, end: r.end, label: "—", locked: false }));
   (p.musicDips ?? []).forEach((d, i) => src.push({ ref: { kind: "dip", key: String(i) }, lane: 4, start: d.start, end: d.end, label: `${Math.round(d.level * 100)}%`, locked: false }));
   let n = 0;

@@ -12,10 +12,42 @@ import { setCardLook, setCaptionBox } from "@/lib/video-editor/engine";
 import { BUNDLED_FONTS, primaryFamily } from "@/lib/content/editor/fonts-catalog";
 import { FontPicker } from "@/components/ui/font-picker";
 import { FONT_GROUPS, plaqueFontOptions } from "@/lib/video-editor/plaques";
+import { withAccent } from "@/lib/montage/styles";
+import { groupIdOf, saveStyle } from "@/lib/video-editor/saved-styles";
 import type { Ed } from "./ed";
 
 const FORMAT_LABEL: Record<FrameFormat, string> = { reel: "Reels 9:16", portrait: "Лента 4:5", square: "Квадрат 1:1", source: "Как в файле" };
 const GROUP_LABEL: Record<string, string> = { word: "По одному слову", count2: "По 2 слова", count3: "По 3 слова", phrase: "Фразы", pause: "По паузам", sentence: "Предложениями" };
+
+/** `#rgb`, `#rrggbbaa`, `rgb(…)` → `#rrggbb` for the colour input (SA toHex). */
+const toHex = (c: string) => {
+  const v = c.trim();
+  if (/^#[0-9a-f]{6}$/i.test(v)) return v;
+  if (/^#[0-9a-f]{3}$/i.test(v)) return "#" + [...v.slice(1)].map((x) => x + x).join("");
+  if (/^#[0-9a-f]{8}$/i.test(v)) return v.slice(0, 7);
+  const m = v.match(/rgba?\(\s*(\d+)\D+(\d+)\D+(\d+)/i);
+  return m ? "#" + m.slice(1, 4).map((n) => Math.min(255, +n).toString(16).padStart(2, "0")).join("") : "#000000";
+};
+
+/** SA «Сохранить как стиль»: accent, look and grouping under a name, offered on the start screen of this business («Мои стили»). */
+function SaveAsStyle({ ed }: { ed: Ed }) {
+  const [name, setName] = useState<string | null>(null);
+  const { proj } = ed;
+  if (name === null) return <button type="button" className="btn-ghost mt-3 min-h-[40px]" onClick={() => setName(t("montage.style.nameDefault", { name: ed.brandStyle.label }))} data-testid="save-style">{t("montage.style.save")}</button>;
+  return (
+    <form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={(e) => {
+      e.preventDefault();
+      const n = name.trim();
+      if (!n) return;
+      saveStyle({ name: n.slice(0, 60), business: ed.project.business, accent: proj.style.palette.accent, look: proj.style.defaultLook, group: groupIdOf(proj.style) });
+      setName(null); ed.say(t("montage.style.saved", { name: n }), "ok");
+    }}>
+      <input className="input !w-auto min-w-[200px] flex-1" value={name} onChange={(e) => setName(e.target.value)} aria-label={t("montage.style.nameAria")} autoFocus maxLength={60} />
+      <button type="submit" className="btn-primary min-h-[40px]">{t("montage.style.saveGo")}</button>
+      <button type="button" className="btn-quiet min-h-[40px]" onClick={() => setName(null)}>{t("montage.style.cancel")}</button>
+    </form>
+  );
+}
 
 export function CaptionsPanel({ ed }: { ed: Ed }) {
   const { proj } = ed;
@@ -107,6 +139,9 @@ function CaptionLook({ ed, set }: { ed: Ed; set: (fn: (p: ReturnType<typeof toPr
         <label className="flex min-h-[44px] items-center gap-2 text-sm">Высота
           <input type="range" min={0.4} max={0.85} step={0.01} value={look?.y ?? 0.66} disabled={off} aria-label="Высота титров"
             onChange={(e) => set((p) => setCaptionBox(p, { y: Number(e.target.value) }) as ReturnType<typeof toProject>)} /></label>
+        <label className="flex min-h-[44px] items-center gap-2 text-sm" data-testid="accent-color">{t("montage.style.accent")}
+          <input type="color" className="h-9 w-11 cursor-pointer rounded-md border border-field-line bg-white p-0.5" value={toHex(proj.style.palette.accent)} disabled={!ed.canWrite}
+            onChange={(e) => { const a = e.target.value; set((p) => ({ ...p, style: withAccent(p.style, a) })); }} /></label>
         <label className="flex min-h-[44px] items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={!!proj.style.noPunctuation} disabled={!ed.canWrite}
           onChange={(e) => set((p) => ({ ...p, style: { ...p.style, noPunctuation: e.target.checked || undefined } }))} data-testid="no-punct" /> Без знаков препинания</label>
       </div>
@@ -118,6 +153,7 @@ function CaptionLook({ ed, set }: { ed: Ed; set: (fn: (p: ReturnType<typeof toPr
             {Object.values(proj.style.looks).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </select></label>
       </div>
+      {ed.canWrite && <SaveAsStyle ed={ed} />}
     </section>
   );
 }

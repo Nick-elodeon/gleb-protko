@@ -14,13 +14,13 @@ import type { MontageGenre } from "@/lib/montage/claude/plan";
 import { currentLocale, t as tl } from "@/i18n";
 import { clock } from "./util";
 
-export function AutoRunDialog({ title, words, asrBusy, waitWords, montage, render, detail, genre, error, result, scores, suggest, onHide, onRetry, onRedo, onOpenPublish }: {
+export function AutoRunDialog({ title, words, asrBusy, waitWords, montage, render, detail, genre, error, result, scores, suggest, onHide, onStop, onRetry, onRedo, onOpenPublish }: {
   title: string; words: number; asrBusy: boolean; waitWords: boolean; montage: AutoPhase; render: AutoPhase;
   /** the running step's live text (SA `detail`) */
   detail: string; genre?: MontageGenre; error: string;
   result: { url: string; seconds: number | null; bytes: number | null; saved: boolean; uploading: boolean } | null;
   scores: ReactNode; suggest: ReactNode;
-  onHide: () => void; onRetry: () => void; onRedo: (wish: string) => void; onOpenPublish: () => void;
+  onHide: () => void; /** SA «Остановить» (stopAuto): stops recognition and the render, closes */ onStop: () => void; onRetry: () => void; onRedo: (wish: string) => void; onOpenPublish: () => void;
 }) {
   const { steps, overall } = autoRunSteps({ words, asrBusy, waitWords, montage, render });
   const [wish, setWish] = useState("");
@@ -74,7 +74,10 @@ export function AutoRunDialog({ title, words, asrBusy, waitWords, montage, rende
             ))}
           </ol>
           <p className="text-xs text-muted">{tl("montage.autoRun.keepTab")}</p>
-          <div className="flex"><button type="button" className="btn-ghost" onClick={onHide} data-testid="auto-hide">{tl("montage.autoRun.hide")}</button></div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-ghost" onClick={onStop} data-testid="auto-cancel">{tl("montage.autoRun.stop")}</button>
+            <button type="button" className="btn-quiet" onClick={onHide} data-testid="auto-hide">{tl("montage.autoRun.hide")}</button>
+          </div>
         </>}
       </div>
     </section>

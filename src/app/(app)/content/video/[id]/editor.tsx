@@ -221,7 +221,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       try {
         // SA speed: with the cloud text the on-device model only gives timings — the fast «base» model for one-piece recordings
         const timingsOnly = cloudOn && dur > 0 && dur <= CLOUD_ASR_CHUNK_MAX_SEC;
-        words = await transcribeWords(file, lang, timingsOnly ? "base" : "small", (p) => setAsr((a) => ({ ...a, progress: p })), ctl.signal, (w) => {
+        words = await transcribeWords(file, lang, timingsOnly ? "base" : lang === "lv" ? "large-v3-turbo" : "small", (p) => setAsr((a) => ({ ...a, progress: p })), ctl.signal, (w) => {
           wave = w;
           if (cloudOn && dur <= CLOUD_ASR_MAX_VIDEO_SEC) early = startEarlyTranscript(w, { config, brandId: "", language: lang, terms, signal: ctl.signal });
         });

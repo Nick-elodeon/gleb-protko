@@ -52,9 +52,9 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
 
   async function recogniseHere(): Promise<Record<string, { text: string; start: number; end: number }[]> | undefined> {
     if (typeof navigator === "undefined" || !("gpu" in navigator)) return undefined;
-    // Latvian: the browser model (small) hears nonsense («Suizdarīšu, a cēlāk»); the server's large-v3-turbo is far better
-    // (owner 07.12: quality over speed). Russian and English stay on this computer.
-    if (speech === "lv") return undefined;
+    // Latvian: small hears nonsense («Suizdarīšu, a cēlāk»), so the accurate large-v3-turbo runs here on the GPU (downloaded once,
+    // then cached). If this computer cannot load it, the server recognises the clips with the same model.
+    const model = speech === "lv" ? "large-v3-turbo" as const : "small" as const;
     const out: Record<string, { text: string; start: number; end: number }[]> = {};
     for (const [i, id] of picked.entries()) {
       setLocal({ clip: i + 1, of: picked.length, p: null });
@@ -62,11 +62,13 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
         // only the sound (a few MB of WAV cut on the server), never the whole original: an iPhone .MOV is up to 1.5 GB
         const res = await fetch(`/api/pool/${id}/audio`);
         const blob = res.ok ? await res.blob() : await (await fetch(`/api/pool/${id}/original`)).blob();
-        const words = await transcribeLocal(new File([blob], "clip", { type: blob.type || "video/mp4" }), speech, "small", (p) => setLocal({ clip: i + 1, of: picked.length, p }));
+        const words = await transcribeLocal(new File([blob], "clip", { type: blob.type || "video/mp4" }), speech, model, (p) => setLocal({ clip: i + 1, of: picked.length, p }));
         if (words.length) out[id] = words.map((w) => ({ text: w.text.slice(0, 80), start: Math.max(0, w.start), end: Math.max(w.start, w.end) }));
       } catch (e) {
         // no WebGPU, no model, a file the browser cannot read: the server recognises this clip itself
         if (i === 0 && /WebGPU|WEBGPU/u.test(String(e))) { setError(asrErrorMessage(e)); break; }
+        // the accurate model did not load on this computer: the server does all clips (no half-and-half, no retry per clip)
+        if (model === "large-v3-turbo" && e instanceof Error && /model|prepar|download|cache/iu.test(`${e.name} ${e.message}`)) { setLocal(null); return undefined; }
       }
     }
     setLocal(null);
@@ -162,7 +164,7 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
         <button type="button" className="btn-primary min-h-[44px]" disabled={running || !picked.length || request.trim().length < 3} onClick={() => void start()}>
           {running ? "Собираю…" : `Собрать черновик из ${picked.length || "…"} видео`}
         </button>
-        <span className="text-xs text-muted">{speech === "lv" ? "Латышскую речь распознаёт сервер (точная модель). Обычно 5–15 минут." : "Речь распознаётся на этом компьютере. Обычно 3–10 минут."}</span>
+        <span className="text-xs text-muted">{speech === "lv" ? "Речь распознаётся на этом компьютере точной моделью (первый раз она скачивается ~1 ГБ)." : "Речь распознаётся на этом компьютере. Обычно 3–10 минут."}</span>
       </div>
       {local && <p className="mt-3 text-sm" role="status">Распознаю речь на этом компьютере: видео {local.clip} из {local.of}{local.p?.phase === "download" ? ` · модель ${Math.round(local.p.progress * 100)}% (один раз)` : ""}. Не закрывайте вкладку.</p>}
       {job?.status === "running" && <p className="mt-3 text-sm" role="status">{STAGE[job.stage] ?? job.stage}{job.note ? ` · ${job.note}` : ""} · {job.elapsedSec} с</p>}

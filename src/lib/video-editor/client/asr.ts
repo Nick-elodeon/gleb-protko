@@ -3,7 +3,8 @@
 
 import { prepareWhisperModel, releaseMemoryModelCache } from './asr-model-cache';
 
-export type AsrModel = 'base' | 'small';
+// 'large-v3-turbo' (07.12): the server's accurate model, run on this computer's GPU — Latvian needs it; small hears nonsense
+export type AsrModel = 'base' | 'small' | 'large-v3-turbo';
 export type AsrWord = { id: number; text: string; raw: string; start: number; end: number };
 export type AsrProgress = { phase: 'download' | 'decode' | 'model-load' | 'transcribe'; progress: number };
 

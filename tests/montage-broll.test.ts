@@ -183,3 +183,36 @@ describe("owner's exact fa017447 sequence, fragments adjacent to the speech (not
     expect(t.endsWith("Svētdienu būsim šeit.")).toBe(true);
   });
 });
+
+describe("owner's real fa017447 order: an answer kept until «…labi, šķiet», the fragments after it go", () => {
+  id = 0;
+  // as the captions showed it, each its own piece, 0.36 s apart: «Otrais raunds kā bija?» «Labi, labi, labi.» «Labi, šķiet!» «Ja māma ārā!» … «Vēzēs!»
+  const w = [...say("Otrais raunds kā bija?", 1), ...say("Labi, labi, labi.", 3.0), ...say("Labi, šķiet!", 4.56), ...say("Ja māma ārā!", 5.72),
+    ...say("Brauksim nākamnedēļ. Svētdienu būsim šeit.", 8), ...say("Vēzēs!", 10.6)];
+  const seg = (a: number, b: number, o: Partial<ClipSeg> = {}): ClipSeg => ({ clip: 0, start: a, end: b, ...o });
+  const pieces = [seg(0.9, 2.6), seg(2.95, 4.2), seg(4.5, 5.4), seg(5.65, 6.9), seg(7.9, 10.4), seg(10.5, 11)];
+  const text = (xs: ClipSeg[]) => xs.flatMap((s) => w.filter((x) => (x.start + x.end) / 2 > s.start && (x.start + x.end) / 2 < s.end).map((x) => x.text)).join(" ");
+  it("Q2, «Labi, labi, labi.», «Labi, šķiet!» stay; «Ja māma ārā!» and the final «Vēzēs!» go", () => {
+    expect(text(dropFragments(pieces, () => w))).toBe("Otrais raunds kā bija? Labi, labi, labi. Labi, šķiet! Brauksim nākamnedēļ. Svētdienu būsim šeit.");
+  });
+  it("the answer and its continuation may close the video", () => {
+    expect(text(dropFragments(pieces.slice(0, 3), () => w))).toBe("Otrais raunds kā bija? Labi, labi, labi. Labi, šķiet!");
+  });
+  it("a gap of 1.5 s or more ends the answer chain", () => {
+    expect(text(dropFragments([pieces[0], pieces[1], { ...pieces[2], start: 6.0, end: 7 }], () => [...w.slice(0, 7), ...say("Labi, šķiet!", 6.1)]))).toBe("Otrais raunds kā bija? Labi, labi, labi.");
+  });
+  it("the director's fragment flag is honoured (unless keepFace)", () => {
+    expect(text(dropFragments([pieces[0], pieces[1], { ...pieces[2], fragment: true }], () => w))).toBe("Otrais raunds kā bija? Labi, labi, labi.");
+    expect(text(dropFragments([pieces[0], { ...pieces[1], fragment: true, keepFace: true }], () => w))).toBe("Otrais raunds kā bija? Labi, labi, labi.");
+  });
+  it("through the real assembleCut chain in the real order", () => {
+    const cut = assembleCut({ segments: pieces }, [{ duration: 20, words: w, spans: [] }]);
+    const t = wordsOnOutput(cut.segments, [w]).map((x) => x.text).join(" ");
+    expect(t).toContain("Otrais raunds kā bija? Labi, labi, labi. Labi, šķiet!");
+    expect(t).not.toMatch(/māma|Vēzēs/u);
+    expect(t.endsWith("Svētdienu būsim šeit.")).toBe(true);
+  });
+  it("the director is asked for the flag", () => {
+    expect(pickSystem("lv")).toMatch(/fragment у куска = true/u);
+  });
+});

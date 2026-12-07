@@ -64,7 +64,8 @@ export const FROM_MATERIALS = {
 } as const;
 
 export type Lang = "lv" | "ru" | "en";
-export type ClipSeg = { clip: number; start: number; end: number; why?: string; /** the speaker on screen matters here (interview, answer, the hook said to camera): no b-roll over it */ keepFace?: boolean };
+export type ClipSeg = { clip: number; start: number; end: number; why?: string; /** the speaker on screen matters here (interview, answer, the hook said to camera): no b-roll over it */ keepFace?: boolean;
+  /** the director's word: a meaningless exclamation / fragment out of context — the code drops it (unless keepFace) */ fragment?: boolean };
 export type ClipText = { start: number; end: number; text: string };
 
 // ------------------------------------------------------------------ pure helpers (tests)
@@ -96,7 +97,7 @@ export function cleanSegments(raw: readonly ClipSeg[], durations: readonly numbe
     if (end - start < FROM_MATERIALS.minSegment) continue;
     // a piece that does not fit is left out whole: cutting its end would cut a phrase in the middle
     if (total + (end - start) > maxOut) continue;
-    out.push({ clip: r.clip, start: +start.toFixed(2), end: +end.toFixed(2), ...(r.why ? { why: r.why.slice(0, 200) } : {}), ...(r.keepFace ? { keepFace: true } : {}) });
+    out.push({ clip: r.clip, start: +start.toFixed(2), end: +end.toFixed(2), ...(r.why ? { why: r.why.slice(0, 200) } : {}), ...(r.keepFace ? { keepFace: true } : {}), ...(r.fragment ? { fragment: true } : {}) });
     total += end - start;
   }
   return out;
@@ -252,8 +253,8 @@ const PICK_SCHEMA = {
     segments: {
       type: "array",
       items: {
-        type: "object", additionalProperties: false, required: ["clip", "start", "end", "why", "keepFace"],
-        properties: { clip: { type: "integer" }, start: { type: "number" }, end: { type: "number" }, why: { type: "string" }, keepFace: { type: "boolean" } },
+        type: "object", additionalProperties: false, required: ["clip", "start", "end", "why", "keepFace", "fragment"],
+        properties: { clip: { type: "integer" }, start: { type: "number" }, end: { type: "number" }, why: { type: "string" }, keepFace: { type: "boolean" }, fragment: { type: "boolean" } },
       },
     },
     broll: {
@@ -347,25 +348,42 @@ export function wholeSentences(seg: ClipSeg, words: readonly Word[], duration: n
 }
 
 /**
- * Owner 07.12 (fa017447: «Ja māma ārā!» between «Labi, šķiet!» and «Brauksim nākamnedēļ.», «Vēzēs!» as the very last line right after
- * «Svētdienu būsim šeit.»): fragments that mean nothing without their context are not kept — judged piece by piece, also inside a run
- * of adjacent pieces. A piece with 1–3 spoken words stays only when it is part of a dialogue: a question itself («Ko vēl?»), an answer
- * (the piece before it ends with «?»: «Perfekti.» after «Kā bija?»), or the speaker on screen (keepFace = the director marked it
- * essential). Then the ending is trimmed piece by piece until it is a complete phrase: ≥ 4 words not hanging on a comma / joining
- * word, an answer to a question, a keepFace piece, or a clean visual (no speech). Pure.
+ * Owner 07.12 (fa017447): fragments that mean nothing without their context are not kept — judged piece by piece, also inside a run of
+ * adjacent pieces. A piece with 1–3 spoken words stays only as part of a dialogue:
+ *  - a question itself («Ko vēl?»);
+ *  - an answer — the piece before it ends with «?» («Labi, labi, labi.» after «Otrais raunds kā bija?»);
+ *  - the continuation of an answer — same clip, less than `chainGap` s after the answer chain, and repeating one of its words
+ *    («Labi, šķiet!» after «Labi, labi, labi.»: the owner keeps the answer «…labi, šķiet labi»); a new sentence with none of the
+ *    answer's words («Ja māma ārā!» 0.36 s later) is not a continuation, and a gap ≥ `chainGap` or a new sentence of ≥ 4 words that
+ *    is not an answer ends the chain;
+ *  - keepFace (the director marked the speaker essential).
+ * A piece the director marked `fragment` (a meaningless exclamation) goes unless keepFace. Then the ending is trimmed piece by piece
+ * until it is ≥ 4 words not hanging on a comma / joining word, an answer or its continuation, keepFace, or a clean visual. Pure.
  */
-export function dropFragments(segs: readonly ClipSeg[], wordsOf: (clip: number) => readonly Word[]): ClipSeg[] {
+export function dropFragments(segs: readonly ClipSeg[], wordsOf: (clip: number) => readonly Word[], chainGap = 1.5): ClipSeg[] {
   const spoken = (s: ClipSeg) => wordsOf(s.clip).filter((w) => (w.start + w.end) / 2 > s.start && (w.start + w.end) / 2 < s.end && /\p{L}/u.test(w.text));
+  const key = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const asks = (s: ClipSeg | undefined) => { if (!s) return false; const ws = spoken(s); return ws.length > 0 && /\?["»”')\]]*$/u.test(ws[ws.length - 1].text.trim()); };
-  const kept = segs.filter((s, i) => {
-    const n = spoken(s).length;
-    return n === 0 || n >= 4 || s.keepFace || asks(s) || asks(segs[i - 1]);
+  const answerish = new Set<ClipSeg>();
+  let chain: { clip: number; end: number; words: Set<string> } | null = null;
+  const kept: ClipSeg[] = [];
+  segs.forEach((s, i) => {
+    const ws = spoken(s), n = ws.length;
+    const own = new Set(ws.map((w) => key(w.text)).filter(Boolean));
+    if (s.fragment && !s.keepFace) { chain = null; return; }
+    if (n === 0) { kept.push(s); chain = null; return; }
+    if (asks(s)) { kept.push(s); chain = null; return; }
+    if (asks(segs[i - 1])) { kept.push(s); answerish.add(s); chain = { clip: s.clip, end: s.end, words: own }; return; }
+    const c = chain as { clip: number; end: number; words: Set<string> } | null;
+    const continues = c !== null && c.clip === s.clip && s.start - c.end < chainGap && [...own].some((k) => c.words.has(k));
+    if (continues && c) { kept.push(s); answerish.add(s); c.end = s.end; for (const k of own) c.words.add(k); return; }
+    chain = null;
+    if (n >= 4 || s.keepFace) kept.push(s);
   });
   while (kept.length > 1) {
     const last = kept[kept.length - 1], ws = spoken(last);
-    if (!ws.length || last.keepFace) break;
+    if (!ws.length || last.keepFace || answerish.has(last)) break;
     if (ws.length >= 4 && !goesOn(ws[ws.length - 1])) break;
-    if (ws.length < 4 && asks(kept[kept.length - 2])) break; // an answer to the question right before it
     kept.pop();
   }
   return kept;
@@ -431,6 +449,7 @@ export const pickSystem = (lang: Lang) => `Ты — режиссёр монта�
 - Понятность: фраза, которая в расшифровке выглядит бессмысленно, обрывочно или с явными ошибками распознавания (несуществующие слова, обрывки), — НЕ хук и не главная мысль; такую фразу не бери совсем, если без неё ролик понятен. Хук — только ясная, осмысленная фраза или сильный кадр без речи.
 - Основа и подсъёмы: если в материалах есть общий план, где люди вместе (компания, атмосфера места), — он основа ролика со своим звуком, а детали, процесс и крупные планы ставь ПОВЕРХ него подсъёмами. Интервью/диалог (вопрос → ответ) вставляй целиком: вопрос и ответ до конца мысли, не обрывая на середине.
 - keepFace у куска = true, если зритель должен видеть говорящего: интервью (вопрос и ответ), фраза-крючок в камеру, призыв в конце. Поверх таких кусков подсъёмы не ставятся (код это проверяет и уберёт подсъём). Для общего плана с речью за кадром и для кусков без речи — false.
+- fragment у куска = true, если это возглас или обрывок, который вне контекста ничего не значит («Ja māma ārā!», «Vēzēs!») — код такой кусок уберёт; лучше вообще не бери его. Ответ на вопрос и его продолжение («Otrais raunds kā bija?» → «Labi, labi, labi.» → «Labi, šķiet!») — НЕ fragment: ответ берётся до конца.
 - genre — жанр, по которому ты собрал ролик (один из id памяти монтажа): с ним дальше делается графика.
 - Первые 2 секунды — сильный кадр или фраза-крючок (движение, взгляд в камеру, крупная деталь; без вступлений «привет», «сегодня расскажу»). Если лучшая фраза или кадр в середине исходника — ставь её первой; в конце возвращайся к хуку (ролик смотрится по кругу). Дальше логика обзора: что за объект → детали → итог.
 - Куски без речи (общий план, детали) — 1,5–4 с, только между фразами. Тряску, расфокус, пол/потолок, случайные кадры не бери.

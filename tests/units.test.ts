@@ -52,3 +52,11 @@ describe("integrations mapping", () => {
     expect(decrypt(e)).toBe("IGQVJ-secret");
   });
 });
+
+describe("validateGenerated: a Reels with no video", () => {
+  it("keeps the texts (no render error), the post then says «нет видео»", async () => {
+    const { validateGenerated } = await import("@/lib/ai/legacy");
+    const g = { frames: [{ template: "reel_cover", assetIndex: null, fields: { title: "x" } }], caption: "Teksts", hashtags: ["a"], pillar: "experience", coverTitle: "x" } as never;
+    expect(() => validateGenerated(g, "reel", [])).not.toThrow();
+  });
+});

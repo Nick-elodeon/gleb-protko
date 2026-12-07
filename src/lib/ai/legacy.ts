@@ -314,7 +314,9 @@ export function validateGenerated(g: Generated, format: GenerateInput["format"],
       return { ...f, assetIndex: idx };
     })
     .filter((f) => !(templateById[f.template].photo === "required" && f.assetIndex === null));
-  if (!frames.length) throw new Error("AI вернул кадры, которые нельзя отрендерить");
+  // a Reels with no video yet: the texts are still worth keeping; the post says «нет видео» (posts.ts NO_REEL_VIDEO), never a render error
+  const noReelVideo = format === "reel" && !assets.some((a) => a.kind === "video");
+  if (!frames.length && !noReelVideo) throw new Error("AI вернул кадры, которые нельзя отрендерить");
   const hashtags = [...new Set(g.hashtags.map((h) => (h.startsWith("#") ? h : `#${h}`).replace(/\s+/g, "")))].slice(0, 5);
   return { ...g, frames, hashtags, caption: g.caption.slice(0, 2100) };
 }

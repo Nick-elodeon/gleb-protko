@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { route, json, parseBody } from "@/lib/http";
 import { dSession } from "../_d";
-import { getIdea, ideaView, ideaViewsWithPosts, listIdeas, createIdea, updateIdea, moveIdea, dropIdea, restoreIdea, deleteIdea, ideaToDraft, ideaToLab, replaceIdea } from "@/lib/content/d/ideas";
+import { getIdea, ideaView, ideaViewsWithPosts, listIdeas, createIdea, updateIdea, moveIdea, setIdeaUsed, dropIdea, restoreIdea, deleteIdea, ideaToDraft, ideaToLab, replaceIdea } from "@/lib/content/d/ideas";
 import { startAndRunPlan, latestOpenRun, runView, reRequestPlan, planReadinessOf, MAX_WEEKS } from "@/lib/content/d/plan";
 import { loadRubrics } from "@/lib/content/d/plan-data";
 import { normalizeRubrics } from "@/lib/content/d/pure";
@@ -39,7 +39,8 @@ export const GET = route(async (req: Request) => {
 const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("create"), title: z.string().trim().min(1, "Напишите тему").max(200), business: Biz, format: Fmt.optional(), pillar: z.string().optional(), hook: z.string().max(400).optional(), cta: z.string().max(200).optional(), date: Ymd.nullable().optional(), time: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional() }),
   z.object({ action: z.literal("update"), id: z.string().uuid(), title: z.string().trim().min(1).max(200).optional(), format: Fmt.optional(), pillar: z.string().optional(), hook: z.string().max(400).optional(), cta: z.string().max(200).optional(), date: Ymd.nullable().optional(), time: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(), business: Biz.optional() }),
-  z.object({ action: z.literal("move"), id: z.string().uuid(), date: Ymd.nullable(), time: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional() }),
+  z.object({ action: z.literal("move"), id: z.string().uuid(), date: Ymd.nullable(), time: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(), /** the calendar's day view: the time of day is the person's own choice */ timeSet: z.boolean().optional() }),
+  z.object({ action: z.literal("used"), id: z.string().uuid(), used: z.boolean().optional() }),
   z.object({ action: z.literal("drop"), id: z.string().uuid() }),
   z.object({ action: z.literal("restore"), id: z.string().uuid() }),
   z.object({ action: z.literal("delete"), id: z.string().uuid() }),
@@ -66,7 +67,8 @@ export const POST = route(async (req: Request) => {
   switch (b.action) {
     case "create": { const { action: _a, ...rest } = b; return json({ idea: ideaView(await createIdea(s, rest as never)) }); }
     case "update": { const { action: _a, id, ...patch } = b; return json({ idea: ideaView(await updateIdea(s, id, patch as never)) }); }
-    case "move": return json({ idea: ideaView(await moveIdea(s, b.id, b.date, b.time)) });
+    case "move": return json({ idea: ideaView(await moveIdea(s, b.id, b.date, b.time, b.timeSet)) });
+    case "used": return json({ idea: ideaView(await setIdeaUsed(s, b.id, b.used !== false)) });
     case "drop": return json({ idea: ideaView(await dropIdea(s, b.id)) });
     case "restore": return json({ idea: ideaView(await restoreIdea(s, b.id)) });
     case "delete": await deleteIdea(s, b.id); return json({ ok: true });

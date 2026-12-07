@@ -119,14 +119,23 @@ export async function updateIdea(s: S, id: string, patch: IdeaPatch): Promise<Id
  * Drag on the plan / calendar: a new day (and time). The same rules as the screen (`calendar-move.ts` dragRule): an idea with a post
  * moves with its post (the post is dragged), a Threads text lives in «Лента Threads», a done idea stays where it was; no past days.
  */
-export async function moveIdea(s: S, id: string, date: string | null, time?: string | null): Promise<Idea> {
+export async function moveIdea(s: S, id: string, date: string | null, time?: string | null, timeSet?: boolean): Promise<Idea> {
   const cur = await getIdea(s, id);
   if (cur.source === "threads") throw new UserError("Это текст для Threads: его время меняется в «Ленте Threads».", 409);
   if (cur.postId || cur.status === "in_work") throw new UserError("По идее уже есть пост: перенесите сам пост в календаре.", 409);
   if (cur.status === "done" || cur.status === "dropped") throw new UserError("Эта идея уже не в плане: переносить нечего.", 409);
   if (date && date < ymd(new Date())) throw new UserError("Этот день уже прошёл. Выберите сегодня или позже.", 400);
   if (time !== undefined && time !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new UserError("Неверное время: ожидается ЧЧ:ММ.", 400);
-  return updateIdea(s, id, { date, ...(time ? { time } : {}) });
+  return updateIdea(s, id, { date, ...(time ? { time } : {}), ...(timeSet !== undefined ? { details: { timeSet } } : {}) });
+}
+
+/** «Отметить использованной» / undo: only the `used` mark; the status and the date stay as they were. */
+export async function setIdeaUsed(s: S, id: string, used: boolean): Promise<Idea> {
+  await getIdea(s, id);
+  return withTx(async (tx) => {
+    const [row] = await tx.update(schema.contentIdeas).set({ used, updatedAt: new Date() }).where(eq(schema.contentIdeas.id, id)).returning();
+    return row;
+  });
 }
 
 /** «Убрать»: the idea leaves the plan but can be restored (nothing is lost). */
@@ -366,6 +375,8 @@ export type IdeaView = {
   threads?: { kind: string; text: string; topicTag: string; pollOptions?: string[]; photoBrief?: string; replyIdea?: string; weekStart: string; planKey?: string; slot?: string; ideaId?: string } | null;
   /** A6: «Разобрать идею» in work (ISO time it was asked), the last failure, the words changed after the analysis. */
   ieQueued?: string | null; ieError?: string | null; ieStale?: boolean;
+  /** «Отметить использованной» (plan list): the idea was taken into work by hand; the column the status also feeds. */
+  used?: boolean;
 };
 /** Views plus the linked post's status (one query), so the plan card says "ready / scheduled / published" instead of a bare "draft". */
 export async function ideaViewsWithPosts(ideas: Idea[]): Promise<IdeaView[]> {
@@ -384,7 +395,7 @@ export function ideaView(i: Idea): IdeaView {
     id: i.id, title: i.title, format: i.format as Fmt, pillar: i.pillar, rubric: typeof d.rubric === "string" ? d.rubric : null, status: i.status, business: i.business, date: ideaDate(i), time,
     hook: i.hook, cta: i.cta, postId: i.postId, planRunId: i.planRunId, source: i.source, labItemId: typeof d.labItemId === "string" ? d.labItemId : null, reason: typeof d.reason === "string" ? d.reason : null,
     language: d.language === "lv" || d.language === "ru" || d.language === "en" ? d.language : null,
-    ie: parseIdeaEngineMeta(d), ieQueued: queuedMark(d)?.at ?? null, ieError: typeof d.ieError === "string" ? d.ieError : null, ieStale: d.ieStale === true, lineage: i.lineage ?? null, parentIdeaId: i.parentIdeaId ?? null, threads: threadsOf(i.source, d.threads),
+    used: i.used === true, ie: parseIdeaEngineMeta(d), ieQueued: queuedMark(d)?.at ?? null, ieError: typeof d.ieError === "string" ? d.ieError : null, ieStale: d.ieStale === true, lineage: i.lineage ?? null, parentIdeaId: i.parentIdeaId ?? null, threads: threadsOf(i.source, d.threads),
   };
 }
 function threadsOf(source: string, raw: unknown): IdeaView["threads"] {

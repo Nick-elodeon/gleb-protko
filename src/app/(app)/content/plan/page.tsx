@@ -27,7 +27,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
             {VIEWS.map((v) => <Link key={v.id} href={v.id === "plan" ? "/content/plan" : "/content/plan?view=calendar"} aria-current={v.id === "calendar" ? "page" : undefined} className={`chip-btn chip border px-3 py-1.5 ${v.id === "calendar" ? "border-primary bg-primary text-white" : "border-line bg-white"}`}>{v.label}</Link>)}
           </nav>
         )}
-        <CalendarView sp={sp} />
+        <CalendarView />
       </div>
     );
   }

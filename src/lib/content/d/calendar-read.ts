@@ -1,0 +1,74 @@
+import { and, gte, inArray, lt, ne, or, sql } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import { env } from "@/lib/env";
+import { getBrand } from "@/lib/posts";
+import { loadFeatureFlags } from "@/lib/auth/flags";
+import { can } from "@/lib/auth/can";
+import type { Session } from "@/lib/auth";
+import type { Business } from "@/lib/db/schema";
+import { upcomingOccasions, rigaToday } from "@/lib/content-core/seasonal";
+import { reelNeedsMontage } from "@/lib/content/reel-state";
+import { parseIdeaEngineMeta } from "@/lib/content/ie/schema";
+import { buildCalendarEntries, type DeliverySource, type IdeaSource, type PostSource } from "@/lib/content/cal/entries";
+import { addDays } from "@/lib/content/cal/range";
+import { dayKeyInZone } from "@/lib/content/cal/zone";
+import { currentLocale } from "@/i18n";
+import { genreForHook } from "@/lib/montage/genre-guide";
+import type { CalendarResponse, CalendarSlot } from "@/lib/content/cal/types";
+
+const POST_STATUSES = ["draft", "generating", "ready", "pending_approval", "scheduled", "approved", "publishing", "published", "failed", "rejected"] as const;
+const IDEA_TAKE = 1000, POST_TAKE = 1500;
+
+/**
+ * One light read of everything the calendar shows in [from, to): posts of the businesses (by their day), plan ideas without a post,
+ * the Threads texts of the plan, the free posting slots and the holidays. It writes nothing. A person sees only the businesses of `businesses`.
+ */
+export async function readCalendar(s: Session, businesses: readonly Business[], range: { from: Date; to: Date }, now = new Date()): Promise<CalendarResponse> {
+  const biz = businesses.filter((b) => s.businesses.includes(b));
+  const base: CalendarResponse = { serverNow: now.toISOString(), range: { from: range.from.toISOString(), to: range.to.toISOString() }, entries: [], brands: [], undatedCount: 0, slots: [], occasions: [] };
+  if (!biz.length) return base;
+  const writable = new Map(biz.map((b) => [b, can(s, "content.write", { business: b })]));
+  const brands = new Map(biz.map((b) => [b as string, { slug: b as string, writable: writable.get(b) === true }]));
+  base.brands = [...brands.values()];
+  const planOn = (await loadFeatureFlags())["content.plan"] === true;
+  const P = schema.posts, I = schema.contentIdeas;
+
+  const postRows = await db().select().from(P).where(and(inArray(P.business, biz), inArray(P.status, [...POST_STATUSES]),
+    or(and(gte(P.scheduledAt, range.from), lt(P.scheduledAt, range.to)), and(gte(P.publishedAt, range.from), lt(P.publishedAt, range.to))))).limit(POST_TAKE);
+  const ideaRows = planOn ? await db().select().from(I).where(and(ne(I.status, "dropped"), gte(I.plannedAt, range.from), lt(I.plannedAt, range.to), or(inArray(I.business, biz), sql`${I.business} is null`))).limit(IDEA_TAKE) : [];
+  const ids = postRows.map((p) => p.id);
+  const deliveryRows = ids.length ? await db().select().from(schema.publicationDeliveries).where(inArray(schema.publicationDeliveries.postId, ids)) : [];
+  const undated = planOn ? await db().select({ n: sql<number>`count(*)::int` }).from(I).where(and(inArray(I.business, biz), inArray(I.status, ["new"]), sql`${I.plannedAt} is null`, sql`${I.source} <> 'threads'`)) : [{ n: 0 }];
+
+  const posts: PostSource[] = postRows.map((p) => ({
+    id: p.id, business: p.business, format: p.format as PostSource["format"], status: p.status, scheduledAt: p.scheduledAt, publishedAt: p.publishedAt, caption: p.caption, brief: p.brief,
+    cover: p.coverAssetId, error: p.error, ideaId: p.ideaId,
+    flag: reelNeedsMontage(p) ? "needs_montage" : p.format === "carousel" && p.status === "ready" && (p.quality as { pass?: boolean } | null)?.pass === false ? "needs_fix" : undefined,
+    canApprove: can(s, "approval.decide", { type: "post", business: p.business, authorId: s.role === "owner" ? null : p.createdBy }),
+  }));
+  const ideas: IdeaSource[] = ideaRows.flatMap((i) => i.plannedAt ? [{
+    id: i.id, business: i.business, source: i.source, format: i.format, status: i.status, plannedAt: i.plannedAt, title: i.title, hook: i.hook, postId: i.postId, details: i.details,
+    ie: parseIdeaEngineMeta(i.details), ...(i.format === "reel" ? { genre: genreForHook(parseIdeaEngineMeta(i.details)?.analysis.hook.type) } : {}),
+  }] : []);
+  const deliveries: DeliverySource[] = deliveryRows.map((d) => ({ id: d.id, postId: d.postId, channel: d.channel, format: d.format, status: d.status, scheduledAt: d.scheduledAt, permalink: d.permalink, error: d.error }));
+  const { entries, truncated } = buildCalendarEntries({ posts, ideas, deliveries }, { from: range.from, to: range.to, brands });
+
+  // free posting slots of the brands: a slot is not free when an entry already takes that time
+  const tz = env().TZ_BUSINESS;
+  const dayOf = (iso: string) => dayKeyInZone(new Date(iso), tz);
+  const clockOf = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
+  const taken = new Set(entries.filter((e) => e.timed).map((e) => `${dayOf(e.at)}|${clockOf(e.at)}`));
+  const slots: CalendarSlot[] = [];
+  const brandRows = await Promise.all(biz.map((b) => getBrand(b)));
+  const firstDay = dayOf(range.from.toISOString());
+  const count = Math.min(70, Math.round((range.to.getTime() - range.from.getTime()) / 86_400_000) + 1);
+  for (let i = 0; i < count; i += 1) {
+    const day = addDays(firstDay, i);
+    const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
+    brandRows.forEach((brand, index) => {
+      for (const slot of brand.postingSlots) if (slot.weekday === weekday && !taken.has(`${day}|${slot.time}`)) slots.push({ date: day, time: slot.time, format: slot.format as CalendarSlot["format"], business: biz[index] });
+    });
+  }
+  const occasions = planOn ? upcomingOccasions(rigaToday(), 120, 40).map((o) => ({ id: o.id, date: dayKeyInZone(o.date, tz), name: o.name[currentLocale()] })).filter((o) => o.date >= firstDay && o.date <= addDays(firstDay, count)) : [];
+  return { ...base, entries, undatedCount: undated[0]?.n ?? 0, slots, occasions, ...(truncated ? { truncated: true as const } : {}) };
+}

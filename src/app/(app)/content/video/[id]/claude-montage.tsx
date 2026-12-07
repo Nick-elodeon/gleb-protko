@@ -436,7 +436,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     try { const u = new URL(window.location.href); u.searchParams.delete("auto"); u.searchParams.delete("req"); u.searchParams.delete("frames"); window.history.replaceState(window.history.state, "", u.toString()); } catch { /* old browser: harmless */ }
     // N1b: «Остановить» while the claim is on its way: nothing runs afterwards
     void startAutoRun({ gate: gate.current, claim: async () => (onAutoStartRef.current ? onAutoStartRef.current() : "claimed"), run: () => run(true),
-      onRefused: (why) => setError(t(why === "taken" ? "montage.auto.taken" : "montage.auto.claimFailed")) });
+      onRefused: (why) => setError(why === "taken" ? t("montage.auto.taken") : t("montage.auto.claimFailed")) });
   }, [autoRun, ready, brand, canWrite, url, video, cw.length, plan, phase, run, waitWords]);
 
   async function updateStyle(change: (s: { examples: { name: string; code: string; props?: Record<string, unknown>; approvedAt?: string }[]; learnedRules: string[] }) => object) {

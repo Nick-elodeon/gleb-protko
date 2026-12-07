@@ -15,6 +15,7 @@ import { isLocked } from "@/lib/posts";
 import type { Actor } from "@/lib/mutate";
 import { assertBaseVersion, buildVersion, currentLayers } from "./build";
 import { isRunCancelled, throwIfCancelled } from "@/lib/ai/cancel";
+import { dropDerivedAlt } from "@/lib/content-core/carousel-alt-text";
 import type { SlideLayer } from "./render";
 import { getKit } from "./brand";
 import { PICKABLE_TEMPLATES, withBrandType, type BrandDesign, type PostDesign } from "./design";
@@ -56,8 +57,8 @@ export async function editSlide(postId: string, slide: number, patch: z.infer<ty
   if (!s) throw new UserError(`Слайда ${slide} нет в карусели.`, 400);
   const next: CarouselComposition = structuredClone(composition);
   const copy = next.slides[slide - 1]!.copy as Record<string, unknown>;
+  dropDerivedAlt(next.slides[slide - 1]!.copy); // the person's own alt survives a text edit (SA); a derived one follows the new text
   for (const [k, v] of Object.entries(p)) { if (v === "") delete copy[k]; else if (v !== undefined) copy[k] = v; }
-  delete copy.alt;
   const [cur] = await db().select({ caption: schema.posts.caption }).from(schema.posts).where(eq(schema.posts.id, postId));
   return buildVersion({ postId, composition: carouselComposition.parse(next), caption: cur?.caption ?? "", source: "edit", instruction: `Слайд ${slide}: правка текста вручную`, actorId: actor.id ?? null, ...(baseVersion !== undefined ? { expectedVersion: baseVersion } : {}) });
 }
@@ -74,8 +75,8 @@ export async function editSlides(postId: string, edits: { slide: number; patch: 
     const s = next.slides[e.slide - 1];
     if (!s) throw new UserError(`Слайда ${e.slide} нет в карусели.`, 400);
     const copy = s.copy as Record<string, unknown>;
+    dropDerivedAlt(s.copy);
     for (const [k, v] of Object.entries(p)) { if (v === "") delete copy[k]; else if (v !== undefined) copy[k] = v; }
-    delete copy.alt;
   }
   const nums = [...new Set(edits.map((e) => e.slide))].sort((a, b) => a - b);
   const [cur] = await db().select({ caption: schema.posts.caption }).from(schema.posts).where(eq(schema.posts.id, postId));
@@ -86,8 +87,8 @@ export async function editCaption(postId: string, caption: string, hashtags: str
   const { composition, post } = await editable(postId);
   if (baseVersion !== undefined) assertBaseVersion(post.currentVersion, baseVersion);
   if (caption.length > 2200) throw new UserError("Подпись длиннее 2200 знаков — Instagram её не примет.", 422);
-  if (hashtags) await db().update(schema.posts).set({ hashtags: hashtags.slice(0, 30) }).where(eq(schema.posts.id, postId));
-  return buildVersion({ postId, composition, caption, source: "edit", instruction: "Подпись: правка вручную", actorId: actor.id ?? null, ...(baseVersion !== undefined ? { expectedVersion: baseVersion } : {}) });
+  // hashtags go into the version's own transaction: a 409 under the row lock leaves them untouched too
+  return buildVersion({ postId, composition, caption, source: "edit", instruction: "Подпись: правка вручную", actorId: actor.id ?? null, ...(hashtags ? { hashtags: hashtags.slice(0, 30) } : {}), ...(baseVersion !== undefined ? { expectedVersion: baseVersion } : {}) });
 }
 
 /** The person's own photo as the picture of a slide (local, nothing goes to a provider). Any image asset of the library. */

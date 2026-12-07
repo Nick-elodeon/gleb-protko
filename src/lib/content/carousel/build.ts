@@ -53,6 +53,8 @@ export type BuildInput = {
   format?: CanvasFormat;
   /** Hand edits: the version the person edited. Another save in between (a second tab, the AI, a colleague) → 409, never a silent overwrite (SA `version`). */
   expectedVersion?: number;
+  /** Caption edit: the hashtags are written in the same transaction as the version (after the base-version check). */
+  hashtags?: string[];
   /** The first build of a generation: write progress events (`carousel.progress` «n/m», `carousel.redraw`) for the creation screen. */
   progress?: boolean;
 };
@@ -314,7 +316,7 @@ export async function buildVersion(i: BuildInput): Promise<{ version: number; qu
     });
     await tx.update(schema.posts).set({
       composition: composition as never, caption: i.caption, language: composition.language, outputAssetIds: outputIds, storyAssetIds: storyIds, coverAssetId: outputIds[0] ?? null,
-      currentVersion: v, preset: brief.preset, quality: quality as never, error: null, updatedAt: new Date(),
+      currentVersion: v, preset: brief.preset, quality: quality as never, error: null, updatedAt: new Date(), ...(i.hashtags ? { hashtags: i.hashtags } : {}),
       ...(["draft", "generating", "rejected", "failed", "pending_approval"].includes(cur?.status ?? "")
         // Заготовка без единого своего слова не становится «Готов»: иначе она попадает в «На проверке» и в счётчики.
         ? { status: hasRealText(composition, i.caption) ? "ready" as const : "draft" as const } : {}),

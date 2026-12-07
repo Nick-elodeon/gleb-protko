@@ -68,7 +68,7 @@ export async function graph<T = Record<string, unknown>>(
 }
 
 export type MediaSpec =
-  | { kind: "image"; url: string; story?: boolean; carouselItem?: boolean }
+  | { kind: "image"; url: string; story?: boolean; carouselItem?: boolean; /** Instagram `alt_text` of a feed image (SA meta-carousel-publisher). */ altText?: string }
   | { kind: "video"; url: string; story?: boolean; carouselItem?: boolean; reel?: boolean; coverUrl?: string; shareToFeed?: boolean;
       /** Instagram Audio API: `audio_configuration` of a Reel, a ready JSON string (`content/publish/meta-audio.ts`). */
       audioConfiguration?: string };
@@ -102,6 +102,8 @@ export async function createContainer(conn: IgConn, spec: MediaSpec, caption?: s
   if (spec.kind === "image") {
     p.image_url = spec.url;
     if (spec.story) p.media_type = "STORIES";
+    const alt = spec.altText?.replace(/\s+/gu, " ").trim();
+    if (alt && !spec.story) p.alt_text = alt.slice(0, 1000);
   } else {
     p.video_url = spec.url;
     p.media_type = spec.story ? "STORIES" : spec.carouselItem ? "VIDEO" : "REELS";

@@ -33,6 +33,20 @@ export async function preflightMedia(url: string): Promise<void> {
   throw new PublishFailure(MEDIA_UNREACHABLE, "fatal", "media_unreachable");
 }
 
+/**
+ * SA postWithAlt: a media object with its alt text; nothing is public at this step, so when Meta refuses the accessibility field
+ * the object is created again without it instead of failing the publication.
+ */
+async function withAlt<T>(alt: string | undefined, create: (alt: string | undefined) => Promise<T>): Promise<T> {
+  const text = alt?.replace(/\s+/gu, " ").trim();
+  if (!text) return create(undefined);
+  try { return await create(text); } catch (e) {
+    const refused = (e instanceof ig.IgError || e instanceof MetaApiError) && !e.transient;
+    if (!refused) throw e;
+    return create(undefined);
+  }
+}
+
 const kindOf = (m: MediaItem) => (m.kind === "video" ? "video" : "image") as "video" | "image";
 const igConn = (a: Auth): ig.IgConn => ({ igUserId: a.externalId, token: a.token, mode: a.mode === "instagram" ? "instagram" : "facebook" });
 
@@ -63,13 +77,19 @@ const instagram: PublishAdapter = {
     } else if (remote.length === 0) {
       if (spec.postFormat === "carousel") {
         const children: string[] = [];
-        for (const m of spec.media.slice(0, 10)) children.push(await ig.createContainer(conn, { kind: kindOf(m), url: m.url, carouselItem: true }));
+        for (const [i, m] of spec.media.slice(0, 10).entries()) {
+          children.push(m.kind === "video"
+            ? await ig.createContainer(conn, { kind: "video", url: m.url, carouselItem: true })
+            : await withAlt(spec.altTexts?.[i], (altText) => ig.createContainer(conn, { kind: "image", url: m.url, carouselItem: true, ...(altText ? { altText } : {}) })));
+        }
         await Promise.all(children.map((ch) => ig.waitForContainer(conn, ch)));
         await unit(() => ig.createCarousel(conn, children, caption));
       } else if (spec.postFormat === "reel") {
         await unit(() => createReelContainer(conn, auth, spec, caption), 15 * 60_000);
       } else {
-        await unit(() => ig.createContainer(conn, { kind: kindOf(spec.media[0]), url: spec.media[0].url }, caption));
+        const m0 = spec.media[0];
+        await unit(() => (m0.kind === "video" ? ig.createContainer(conn, { kind: "video", url: m0.url }, caption)
+          : withAlt(spec.altTexts?.[0], (altText) => ig.createContainer(conn, { kind: "image", url: m0.url, ...(altText ? { altText } : {}) }, caption))));
       }
     }
     const permalink = spec.format === "story" || !remote.length ? null : await ig.getPermalink(conn, remote[remote.length - 1]).catch(() => null);
@@ -159,11 +179,13 @@ const facebook: PublishAdapter = {
       remoteId = r.id;
     } else if (images.length <= 1) {
       await hooks.beforeSubmit();
-      const r = await metaCall<{ id: string; post_id?: string }>(base, "POST", `${page}/photos`, { url: images[0].url, message, published: true }, auth.token);
+      const r = await withAlt(spec.altTexts?.[spec.media.indexOf(images[0])], (alt) => metaCall<{ id: string; post_id?: string }>(base, "POST", `${page}/photos`, { url: images[0].url, message, published: true, ...(alt ? { alt_text_custom: alt } : {}) }, auth.token));
       remoteId = r.post_id ?? r.id;
     } else {
       const ids: string[] = [];
-      for (const m of images.slice(0, 10)) ids.push((await metaCall<{ id: string }>(base, "POST", `${page}/photos`, { url: m.url, published: false }, auth.token)).id);
+      for (const m of images.slice(0, 10)) {
+        ids.push((await withAlt(spec.altTexts?.[spec.media.indexOf(m)], (alt) => metaCall<{ id: string }>(base, "POST", `${page}/photos`, { url: m.url, published: false, ...(alt ? { alt_text_custom: alt } : {}) }, auth.token))).id);
+      }
       await hooks.beforeSubmit();
       const r = await metaCall<{ id: string }>(base, "POST", `${page}/feed`, { message, attached_media: JSON.stringify(ids.map((id) => ({ media_fbid: id }))) }, auth.token);
       remoteId = r.id;

@@ -113,8 +113,9 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   const [conflict, setConflict] = useState(false);
   const keepDrafts = useRef(false);
 
-  const load = useCallback(async () => {
-    try { setD(await api<Detail>(`/api/content/carousel/${postId}${cmp ? `?compare=${cmp[0]}..${cmp[1]}` : ""}`)); } catch (e) { setErr(errorMessage(e)); }
+  /** The loaded current version, or null when the load failed. */
+  const load = useCallback(async (): Promise<number | null> => {
+    try { const x = await api<Detail>(`/api/content/carousel/${postId}${cmp ? `?compare=${cmp[0]}..${cmp[1]}` : ""}`); setD(x); return x.post.currentVersion; } catch (e) { setErr(errorMessage(e)); return null; }
   }, [postId, cmp]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -335,7 +336,11 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
       {err && <p role="alert" className="text-sm font-semibold text-bad-text">{err}</p>}
       {conflict && (
         <button type="button" className="btn-secondary min-h-[40px] text-sm" data-testid="cw-keep-reload"
-          onClick={() => { keepDrafts.current = true; setConflict(false); setErr(null); void load(); }}>{t("content.le.keepAndReload")}</button>
+          onClick={async () => {
+            // the drafts survive only the switch to the newer version; a failed reload (or no newer version) leaves the next reset as usual
+            const from = p.currentVersion; keepDrafts.current = true; setConflict(false); setErr(null);
+            const v = await load(); if (v === null || v === from) keepDrafts.current = false;
+          }}>{t("content.le.keepAndReload")}</button>
       )}
       {msg && <p role="status" className="text-sm font-semibold text-ok-text">{msg}</p>}
 

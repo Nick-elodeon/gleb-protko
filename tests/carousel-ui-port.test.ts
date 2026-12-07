@@ -298,3 +298,69 @@ describe("re-check fixes: alt text in the slide editor (D2) and no silent overwr
   }, 120_000);
 });
 
+describe("third check: the person's alt survives later edits (F1), caption conflict writes nothing (F2)", () => {
+  const comp = async (id: string) => ((await D().select().from(S().posts).where(eq(S().posts.id, id)))[0]!.composition as { slides: { copy: { headline: string; body: string; alt?: string } }[] }).slides.map((x) => x.copy);
+
+  it("F1: own alt kept after moving / resizing the headline and after a text edit of the SAME slide; a derived alt follows the new text", async () => {
+    const p = await made("4:5");
+    const ed = await import("@/lib/content/editor/edit");
+    const { updateLayoutElement, moveLayoutElement } = await import("@/lib/content-core/carousel-layout");
+    const OWN = "Лампа на столе у окна";
+    await ed.saveLayers(p.id, [{ slide: 2, alt: OWN }], actor(ownerId));
+    expect((await comp(p.id))[1]!.alt).toBe(OWN);
+    // canvas: size and position of the headline of slide 2
+    let l = (await build.currentLayers(p.id))![1]!.layout;
+    l = moveLayoutElement(updateLayoutElement(l, "headline", { fontSize: 60 }), "headline", 0, 20);
+    const rr = await ed.saveLayers(p.id, [{ slide: 2, layout: l }], actor(ownerId));
+    expect(rr.unchanged).toBe(false);
+    expect((await comp(p.id))[1]!.alt).toBe(OWN);
+    // canvas: the text of the same slide
+    l = updateLayoutElement((await build.currentLayers(p.id))![1]!.layout, "headline", { text: "Свет по-новому" });
+    await ed.saveLayers(p.id, [{ slide: 2, layout: l }], actor(ownerId));
+    expect((await comp(p.id))[1]!.alt).toBe(OWN);
+    // text form: one slide and several slides
+    await ver.editSlide(p.id, 2, { body: "Одна лампа — и вечер другой" }, actor(ownerId));
+    expect((await comp(p.id))[1]!.alt).toBe(OWN);
+    await ver.editSlides(p.id, [{ slide: 2, patch: { headline: "Мягкий вечерний свет" } }, { slide: 3, patch: { headline: "Лён и дуб" } }], actor(ownerId));
+    const c = await comp(p.id);
+    expect(c[1]!.alt).toBe(OWN);
+    // slide 3 had the derived alt: it follows the new text
+    expect(c[2]!.alt?.startsWith("Лён и дуб")).toBe(true);
+    // canvas text change of a slide with a derived alt: re-derived too
+    l = updateLayoutElement((await build.currentLayers(p.id))![3]!.layout, "headline", { text: "Ждём вас" });
+    await ed.saveLayers(p.id, [{ slide: 4, layout: l }], actor(ownerId));
+    expect((await comp(p.id))[3]!.alt?.startsWith("Ждём вас")).toBe(true);
+  }, 180_000);
+
+  it("F2: a caption save that loses the race under the row lock writes neither the caption nor the hashtags", async () => {
+    const p = await made("4:5");
+    const base = p.currentVersion;
+    const before = (await D().select().from(S().posts).where(eq(S().posts.id, p.id)))[0]!;
+    // another tab saves between the early check and the locked commit: simulated by the version moving while the caption renders
+    const rs = await Promise.allSettled([
+      ver.editSlides(p.id, [{ slide: 2, patch: { headline: "Из вкладки А" } }], actor(ownerId), base),
+      ver.editCaption(p.id, "Подпись из вкладки Б", ["#вкладкаБ"], actor(ownerId), base),
+    ]);
+    expect(rs.filter((r) => r.status === "fulfilled").length).toBe(1);
+    const now = (await D().select().from(S().posts).where(eq(S().posts.id, p.id)))[0]!;
+    if (rs[1]!.status === "rejected") {
+      expect((rs[1] as PromiseRejectedResult).reason).toMatchObject({ httpStatus: 409 });
+      expect(now.caption).toBe(before.caption);
+      expect(now.hashtags).toEqual(before.hashtags);
+    } else {
+      expect(now.hashtags).toEqual(["#вкладкаБ"]);
+    }
+    // stale base on its own: nothing written at all
+    await expect(ver.editCaption(p.id, "Ещё подпись", ["#другой"], actor(ownerId), base)).rejects.toMatchObject({ httpStatus: 409 });
+    const after = (await D().select().from(S().posts).where(eq(S().posts.id, p.id)))[0]!;
+    expect(after.hashtags).toEqual(now.hashtags);
+    expect(after.caption).toBe(now.caption);
+    // with the current version caption and hashtags go in together with the new version
+    const r = await ver.editCaption(p.id, "Новая подпись", ["#новый"], actor(ownerId), after.currentVersion);
+    const fin = (await D().select().from(S().posts).where(eq(S().posts.id, p.id)))[0]!;
+    expect(fin.currentVersion).toBe(r.version);
+    expect(fin.hashtags).toEqual(["#новый"]);
+    expect(fin.caption).toBe("Новая подпись");
+  }, 180_000);
+});
+

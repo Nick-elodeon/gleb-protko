@@ -14,6 +14,7 @@
  *  - Tokens are decrypted for one call, never stored in a delivery, an event or a message (everything goes through `redact`).
  */
 import { MetaAudioSchema } from "./meta-audio";
+import { carouselAltTexts } from "@/lib/content-core/carousel-alt-text";
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -98,10 +99,19 @@ export async function loadMedia(post: Pick<PostRow, "outputAssetIds" | "storyAss
   return { media, cover };
 }
 
-export function specFor(post: Pick<PostRow, "format" | "caption" | "hashtags"> & { videoOptions?: PostRow["videoOptions"] }, network: Network, format: DeliveryFormat, m: { media: MediaItem[]; cover: MediaItem | null }): PublishSpec {
+export function specFor(post: Pick<PostRow, "format" | "caption" | "hashtags"> & { videoOptions?: PostRow["videoOptions"]; composition?: PostRow["composition"] }, network: Network, format: DeliveryFormat, m: { media: MediaItem[]; cover: MediaItem | null }): PublishSpec {
   // The Meta sound goes only into an Instagram feed Reel (the Audio API cannot add music to photos, carousels or stories).
   const audio = network === "instagram" && format === "feed" && post.format === "reel" ? MetaAudioSchema.safeParse(post.videoOptions?.metaAudio) : null;
-  return { network, format, postFormat: post.format, caption: post.caption, hashtags: post.hashtags, media: m.media, cover: m.cover, ...(audio?.success ? { metaAudio: audio.data } : {}) };
+  // SA publication-execution: the slides' alt texts go with the feed images of Instagram and Facebook (stories and Threads have none)
+  const alts = (network === "instagram" || network === "facebook") && format === "feed" && post.composition ? altTextsOf(post.composition) : [];
+  return { network, format, postFormat: post.format, caption: post.caption, hashtags: post.hashtags, media: m.media, cover: m.cover, ...(audio?.success ? { metaAudio: audio.data } : {}), ...(alts.length ? { altTexts: alts } : {}) };
+}
+
+function altTextsOf(composition: unknown): string[] {
+  // only the slides' copy is needed (the stored composition was validated when its version was built)
+  const slides = (composition as { slides?: unknown } | null)?.slides;
+  if (!Array.isArray(slides) || !slides.every((x) => x && typeof (x as { copy?: { headline?: unknown } }).copy?.headline === "string")) return [];
+  return carouselAltTexts({ slides } as never);
 }
 
 /** Problems of this post for this network and format before anybody decides (the approval card shows them). */

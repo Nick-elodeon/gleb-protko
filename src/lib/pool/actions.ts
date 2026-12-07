@@ -57,5 +57,9 @@ export async function patchMaterial(session: Session, id: string, p: MaterialPat
     await mutate(tx, { entityType: "material", entityId: id, actor: userActor(session.userId), changes });
     await refreshReadiness(tx, [id], now);
     return row;
+  }).then(async (row) => {
+    // «Общее» / another brand → a brand that allows the cloud: the transcript the ingest skipped is made now
+    if (p.business !== undefined && p.business !== cur.business) await (await import("./transcribe")).queueMaterialTranscription([id], p.business).catch((e) => console.error("[pool] transcription queue", (e as Error).message));
+    return row;
   });
 }

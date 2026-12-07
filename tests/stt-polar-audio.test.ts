@@ -58,10 +58,12 @@ describe("/api/content/voice", () => {
 });
 
 describe("worker ingest (source)", () => {
-  it("passes the material's business to stt for video and audio", () => {
+  it("the worker transcribes only through lib/pool/transcribe (business of the material, null = no cloud), never stt directly", () => {
     const w = readFileSync("src/worker/index.ts", "utf8");
-    expect(w).toContain("(await materialOfAsset(a.id))?.business");
-    expect(w).toContain('transcribe(await audioForStt(buf), "audio.mp3", "audio/mpeg", { business })');
-    expect(w).toContain('transcribe(buf, a.originalName ?? "audio.ogg", a.mime, { business })');
+    expect(w).toContain("await transcribeMaterialAudio(a.id, buf)");
+    expect(w).toContain("Q.transcribeAsset");
+    expect(w).not.toMatch(/from "@\/lib\/stt"/u);
+    const t = readFileSync("src/lib/pool/transcribe.ts", "utf8");
+    expect(t).toContain("if (!materialAudioMayGoToCloud(business)) return \"blocked\";");
   });
 });

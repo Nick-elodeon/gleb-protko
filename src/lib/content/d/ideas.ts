@@ -17,6 +17,7 @@ import { notThreadsFeedRow } from "./threads-sql";
 import { richIdeaBrief, isYmd, PILLARS, type PillarKey, type Fmt } from "./pure";
 import { parseIdeaEngineMeta, type IdeaEngineMeta } from "../ie/schema";
 import { queuedMark } from "./idea-queued";
+import { notPublishedImport } from "@/lib/pool/published-import";
 
 type Idea = typeof schema.contentIdeas.$inferSelect;
 type S = AuthSession;
@@ -177,7 +178,9 @@ async function pickPoolFor(idea: Pick<Idea, "details" | "format" | "business"> &
   const M = schema.materialItems;
   const kinds: ("video" | "photo")[] = idea.format === "reel" ? ["video", "photo"] : ["photo"];
   const rows = await db().select({ assetId: M.assetId, kind: M.kind, description: M.description, at: M.capturedAt, created: M.createdAt }).from(M)
-    .where(and(eq(M.business, idea.business), isNull(M.deletedAt), inArray(M.state, ["inbox", "ready"]), eq(M.sensitive, false), eq(M.minorsPossible, false), eq(M.ingestState, "done"), inArray(M.kind, kinds)))
+    .where(and(eq(M.business, idea.business), isNull(M.deletedAt), inArray(M.state, ["inbox", "ready"]), eq(M.sensitive, false), eq(M.minorsPossible, false), eq(M.ingestState, "done"), inArray(M.kind, kinds), notPublishedImport(),
+      // a photo for a public slide: only one a person or the detector marked «без людей» (video footage is the owner's own shoot)
+      or(eq(M.kind, "video"), eq(M.peopleState, "none"))))
     .orderBy(desc(M.createdAt)).limit(300);
   const want = words(`${idea.title ?? ""} ${idea.hook ?? ""}`);
   const score = (d: string | null) => { if (!d) return 0; let n = 0; for (const w of words(d)) if (want.has(w)) n++; return n; };

@@ -12,6 +12,7 @@ import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Business } from "@/lib/db/schema";
 import { aiMayDescribe } from "@/lib/pool/gate";
+import { notPublishedImport } from "@/lib/pool/published-import";
 
 export type BrandPhoto = { assetId: string; materialId: string };
 
@@ -30,7 +31,7 @@ export async function pickBrandPhotos(business: Business, hints: string[], exclu
       eq(schema.materialItems.state, "ready"), eq(schema.materialItems.peopleState, "none"),
       or(eq(schema.materialItems.business, business), isNull(schema.materialItems.business)),
       inArray(schema.materialItems.rights, ["own", "stock_licensed"]), isNull(schema.assets.deletedAt), eq(schema.assets.kind, "image"),
-      inArray(schema.assets.dataClass, ["C0", "C1", "C2"]),
+      inArray(schema.assets.dataClass, ["C0", "C1", "C2"]), notPublishedImport(),
     ))
     .orderBy(asc(schema.materialItems.usesCount), asc(sql`coalesce(${schema.materialItems.lastUsedAt}, 'epoch'::timestamptz)`), asc(schema.materialItems.id)).limit(60);
   const taken = new Set(exclude);

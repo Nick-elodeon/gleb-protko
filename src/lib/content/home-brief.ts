@@ -12,6 +12,22 @@ export type HomeMode = "carousel" | "plan";
 /** SA `HOME_MODE_KEY`, `PLAN_GOAL_MIN`; the plan goal ceiling is the panel's plan API limit (400), SA allows 1200. */
 export const HOME_MODE_KEY = "gp-home-compose-mode";
 export const HOME_DRAFT_KEY = "gp-home-brief";
+/** The unsent draft is kept per business: switching the business never carries a prompt, trend or query of the other one. */
+export const homeDraftKey = (business: string) => `${HOME_DRAFT_KEY}:${business}`;
+export type HomeDraft = { business: string; text: string; preset: string; occasionId: string | null; query: string | null; trend: { id: string; kind: string; title: string } | null };
+/** A stored draft, only when it belongs to this business (an old or foreign draft gives an empty one). */
+export function readHomeDraft(raw: string | null, business: string): HomeDraft {
+  const empty: HomeDraft = { business, text: "", preset: "auto", occasionId: null, query: null, trend: null };
+  let d: Record<string, unknown> | null = null;
+  try { d = raw ? JSON.parse(raw) as Record<string, unknown> : null; } catch { d = null; }
+  if (!d || d.business !== business) return empty;
+  const tr = d.trend as HomeDraft["trend"] | undefined;
+  return {
+    business, text: typeof d.text === "string" ? d.text.slice(0, BRIEF_MAX) : "", preset: typeof d.preset === "string" ? d.preset : "auto",
+    occasionId: typeof d.occasionId === "string" ? d.occasionId : null, query: typeof d.query === "string" ? d.query : null,
+    trend: tr && typeof tr === "object" && typeof tr.title === "string" && typeof tr.id === "string" ? tr : null,
+  };
+}
 export const PLAN_GOAL_MIN = 10;
 export const PLAN_GOAL_MAX = 400;
 /** SA: 6000 characters; the panel carousel API takes 4000. */
@@ -56,7 +72,7 @@ export function shouldAutostart(i: { request: string; aiReady: boolean }): boole
 }
 
 /** Studio link of a carousel request (SA `/create/carousel?brief|briefRef&brand&language&preset&autostart=1&from=`). */
-export function studioHref(i: { business: string; language: ContentLang; brief: string; briefRef?: string | null; preset?: string | null; design?: string | null; assets?: string[]; from?: string[]; autostart?: boolean }): string {
+export function studioHref(i: { business: string; language: ContentLang; brief: string; briefRef?: string | null; preset?: string | null; design?: string | null; assets?: string[]; from?: string[]; autostart?: boolean; /** one id per request (server idempotency) */ launch?: string | null }): string {
   const q = new URLSearchParams({ format: "carousel", biz: i.business, lang: i.language });
   if (i.briefRef) q.set("briefRef", i.briefRef); else q.set("brief", i.brief);
   if (i.preset && i.preset !== "auto") q.set("preset", i.preset);
@@ -64,9 +80,14 @@ export function studioHref(i: { business: string; language: ContentLang; brief: 
   if (i.assets?.length) q.set("assets", i.assets.join(","));
   if (i.from?.length) q.set("from", i.from.join(","));
   if (i.autostart) q.set("autostart", "1");
+  if (i.launch) q.set("launch", i.launch);
   return `/content/studio?${q}`;
 }
-/** Plan link (SA `/create/plan?goal&brand&language`): the plan screen opens «Собрать неделю» filled in; it starts only after confirmation. */
+/**
+ * Plan link (SA `/create/plan?goal&brand&language`): the plan screen opens «Собрать неделю» filled in; it starts only after confirmation.
+ * MERGE NOTE (off-ui-plan moves the dialog to `/content/plan/studio`): keep this address and let `/content/plan?build=1…` redirect to
+ * `/content/plan/studio?goal&biz&lang`, and let PlanStudio take those three as its initial goal, business and language.
+ */
 export function planHref(i: { business: string; language: ContentLang; goal: string }): string {
   return `/content/plan?${new URLSearchParams({ build: "1", biz: i.business, lang: i.language, goal: i.goal.trim() })}`;
 }

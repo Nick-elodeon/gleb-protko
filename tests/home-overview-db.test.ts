@@ -8,7 +8,11 @@ import { eq } from "drizzle-orm";
 import { useTestEnv, resetDb } from "./setup-db";
 
 useTestEnv();
-vi.mock("@/lib/queue", () => ({ Q: new Proxy({}, { get: (_t, k) => String(k) }), enqueue: vi.fn(async () => "job"), boss: vi.fn(), stopBoss: vi.fn(), useWorkerBoss: vi.fn() }));
+const enqueue = vi.fn(async (..._a: unknown[]) => "job");
+vi.mock("@/lib/queue", () => ({ Q: new Proxy({}, { get: (_t, k) => String(k) }), enqueue: (...a: unknown[]) => enqueue(...a), boss: vi.fn(), stopBoss: vi.fn(), useWorkerBoss: vi.fn() }));
+const who: { id: string | null } = { id: null };
+vi.mock("@/lib/content/carousel/guard", async (orig) => ({ ...(await orig<typeof import("@/lib/content/carousel/guard")>()),
+  guard: async () => ({ s: { userId: who.id, role: "owner", businesses: ["polar", "homestory"] }, actor: { kind: "user", id: who.id } }) }));
 
 let dbm: typeof import("@/lib/db");
 let O: typeof import("@/lib/content/home-overview");
@@ -93,5 +97,35 @@ describe("design picked on the home composer", () => {
     expect(await store.requestedPostDesign(d.id, kit)).toEqual(def);
     const ev = await D().select().from(S().postEvents).where(eq(S().postEvents.postId, d.id));
     expect(ev.some((e) => e.type === store.DESIGN_REQUEST_EVENT)).toBe(false);
+  });
+});
+
+describe("D1: one home request = at most one carousel (server idempotency)", () => {
+  it("the same launch key returns the same carousel and queues one build; another person or another key creates its own", async () => {
+    const [u1] = await D().insert(S().users).values({ email: "a@t.l", name: "a", passwordHash: "x", role: "owner" } as never).returning();
+    const [u2] = await D().insert(S().users).values({ email: "b@t.l", name: "b", passwordHash: "x", role: "owner" } as never).returning();
+    const { POST } = await import("@/app/api/content/carousel/route");
+    const key = "6f1c0a52-3c1e-4f39-9c55-2f4f3b1d7a10";
+    const call = async (launchKey?: string) => {
+      const r = await POST(new Request("http://x/api/content/carousel", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ business: "polar", request: "Pirts rituāls ziemā, trīs slaidi", language: "lv", launchKey }) }));
+      expect(r.status).toBe(200);
+      return (await r.json()) as { id: string; reused?: boolean };
+    };
+    enqueue.mockClear();
+    who.id = u1!.id;
+    const first = await call(key);
+    const again = await call(key); // «Назад» / second tab / double start
+    expect(again.id).toBe(first.id);
+    expect(again.reused).toBe(true);
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    const other = await call("0c9e3f1e-1b7c-4c0e-8a55-6d3a2b1c0f99");
+    expect(other.id).not.toBe(first.id);
+    const manual = await call(); // a deliberate «Собрать карусель» without a key always creates
+    expect(manual.id).not.toBe(first.id);
+    who.id = u2!.id;
+    const foreign = await call(key);
+    expect(foreign.id).not.toBe(first.id); // a key never opens another person's carousel
+    const posts = await D().select().from(S().posts);
+    expect(posts).toHaveLength(4);
   });
 });

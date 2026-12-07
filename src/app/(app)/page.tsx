@@ -94,7 +94,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     const closeBiz = session.businesses.includes("homestory") ? "homestory" : "polar";
     // SMM: the content home (SA «Главная»: composer, «Ваша работа», two lists) above the day.
     const home = session.job === "smm" ? await homeContentProps(session, scope) : null;
-    if (home) return <div className="page-wide space-y-6">{header}{home.composer && <HomeComposer {...home.composer} />}<HomeBoard {...home.board} /><div className="max-w-xl"><MyDayView day={d} closeHref={null} /></div></div>;
+    if (home) return <div className="page-wide space-y-6">{header}{home.composer && <HomeComposer key={home.composer.scope} {...home.composer} />}<HomeBoard key={home.board.scope} {...home.board} /><div className="max-w-xl"><MyDayView day={d} closeHref={null} /></div></div>;
     return <div className="page-wide max-w-xl space-y-4">{header}<MyDayView day={d} closeHref={session.job === "smm" ? null : `/?close=day&biz=${closeBiz}`} /></div>;
   }
 
@@ -133,13 +133,13 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
           <h1 className="h1 mt-1">{greeting(now)}, {first}</h1>
         </header>
         {myLeads && <MyLeadsTodayCard data={myLeads} />}
-        {home?.composer && <HomeComposer {...home.composer} />}
+        {home?.composer && <HomeComposer key={home.composer.scope} {...home.composer} />}
         <OwnerToday
           line={lineModel(total, now, perBiz)} feed={feed} setup={setup} canBatch={holdsAuthority(session, {})}
           burn={burning({ overdueTasks: facts.facts["tasks.overdue"], stuckOrders: facts.facts["orders.stuck"], lateReplies: facts.facts["unanswered.late"] })}
           agenda={ag.filter((t) => t.kind !== "task" || t.at >= now)} aiDay={aiD} checked={checked} ai={ai} now={now} initialChip={sp.f === "money" || sp.f === "clients" || sp.f === "content" || sp.f === "ads" ? sp.f : undefined}
         />
-        {home && <HomeBoard {...home.board} />}
+        {home && <HomeBoard key={home.board.scope} {...home.board} />}
       </div>
     );
   }
@@ -152,9 +152,9 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   return (
     <div className="page-wide space-y-6">
       {header}
-      {home?.composer && <HomeComposer {...home.composer} />}
+      {home?.composer && <HomeComposer key={home.composer.scope} {...home.composer} />}
       <OwnerView biz={biz} today={today} dg={dg} green={green} money={seesMoney(session) && (session.role === "owner" || session.flags.finance)} canEditGoals={session.role === "owner"} />
-      {home && <HomeBoard {...home.board} />}
+      {home && <HomeBoard key={home.board.scope} {...home.board} />}
       <section aria-label="Jarvis">
         {jarvisReady ? <CommandBar /> : <NotConnected what={tl("today.page.assistentAi")} manualAction={tl("today.page.vseDannyeDostupnyV")} href="/settings#integrations" hrefLabel={tl("today.page.podklyuchitPomoschnika")} />}
       </section>

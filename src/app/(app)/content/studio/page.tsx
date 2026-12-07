@@ -26,7 +26,7 @@ export const dynamic = "force-dynamic";
 /** Where a home composer request came from (posts.origin). */
 const homeOrigins = ["style", "occasion", "trend", "niche", "best"];
 
-export default async function InboxPage({ searchParams }: { searchParams: Promise<{ proposal?: string; from?: string; idea?: string; new?: string; at?: string; format?: string; preset?: string; asset?: string; brief?: string; briefRef?: string; biz?: string; lang?: string; assets?: string; autostart?: string; design?: string }> }) {
+export default async function InboxPage({ searchParams }: { searchParams: Promise<{ proposal?: string; from?: string; idea?: string; new?: string; at?: string; format?: string; preset?: string; asset?: string; brief?: string; briefRef?: string; biz?: string; lang?: string; assets?: string; autostart?: string; design?: string; launch?: string }> }) {
   const sp = await searchParams;
   const scope = await getScope();
   const session = await getSession();
@@ -99,6 +99,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     autostart: sp.autostart === "1", briefRef: sp.briefRef && /^[a-z0-9-]{8,64}$/u.test(sp.briefRef) ? sp.briefRef : null,
     origin: (sp.from ?? "").split(",").find((o) => homeOrigins.includes(o)) ?? undefined,
     design: sp.design && sp.design.length <= 40 ? sp.design : undefined,
+    launch: sp.launch && /^[0-9a-f-]{36}$/u.test(sp.launch) ? sp.launch : undefined,
   } : null;
   const carousel = flags["content.carousel"] ? {
     presets: STYLE_PRESET_IDS.map((id) => ({ id, label: STYLE_PRESETS[id].label.ru, hint: STYLE_PRESETS[id].hint.ru })),

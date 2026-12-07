@@ -9,7 +9,23 @@ import { t as tl } from "@/i18n";
 
 export type Preset = { id: string; label: string; hint: string };
 /** From the home composer: start at once (SA `autostart=1`), a long brief kept in sessionStorage (`briefRef`), where it came from, the design picked. */
-export type Handoff = { autostart: boolean; briefRef: string | null; origin?: string; design?: string };
+export type Handoff = { autostart: boolean; briefRef: string | null; origin?: string; design?: string; /** one id per home request: the server creates at most one carousel for it */ launch?: string };
+/** sessionStorage marker of a home request already started (its post id): a second start of the same request opens that post instead. */
+export const launchMarker = (key: string) => `gp-launch:${key}`;
+/**
+ * May the studio start the home request by itself now? Only when the LIVE address still says `autostart=1` (SA carousel-studio reads
+ * live searchParams): «Назад» restores the cached server tree with the old prop, but the address no longer has the flag. And only once
+ * per request in this tab (marker). Returns the post to reopen when the request was already started.
+ */
+export function autostartDecision(href: string, handoff: Handoff | null, storage: Pick<Storage, "getItem"> | null): { start: boolean; reopen: string | null } {
+  if (!handoff?.autostart) return { start: false, reopen: null };
+  let live = false;
+  try { live = new URL(href).searchParams.get("autostart") === "1"; } catch { live = false; }
+  if (!live) return { start: false, reopen: null };
+  const done = handoff.launch && storage ? (() => { try { return storage.getItem(launchMarker(handoff.launch!)); } catch { return null; } })() : null;
+  if (done) return { start: false, reopen: /^[0-9a-f-]{36}$/u.test(done) ? done : null };
+  return { start: true, reopen: null };
+}
 type Link = { url: string; ok: boolean; researchId: string | null; error: string | null; reused: boolean; review: string; evidence: { title: string | null; images: string[]; offers: { price: string | null; currency: string | null }[] } | null };
 type Estimate = { slides: number; images: number; totalCents: number; textCents: number; imageCents: number; imagesAvailable: boolean; imagesNote?: string | null };
 
@@ -66,10 +82,12 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
   useEffect(() => {
     if (!handoff?.autostart || !handoffReady || started.current) return;
     started.current = true;
+    const d = autostartDecision(window.location.href, handoff, window.sessionStorage);
     const url = new URL(window.location.href);
     url.searchParams.delete("autostart");
     window.history.replaceState(window.history.state, "", url.toString());
-    if (shouldAutostart({ request, aiReady })) void create(false);
+    if (d.reopen) { router.replace(`/content/posts/${d.reopen}`); return; }
+    if (d.start && shouldAutostart({ request, aiReady })) void create(false, handoff.launch);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handoff?.autostart, handoffReady]);
 
@@ -79,13 +97,16 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
     catch (e) { setError(errorMessage(e)); }
     setChecking(false);
   }
-  async function create(manual: boolean) {
+  async function create(manual: boolean, launchKey?: string) {
     if (busy) return;
     setBusy(true); setError(null);
+    const mark = (v: string) => { if (launchKey) try { window.sessionStorage.setItem(launchMarker(launchKey), v); } catch { /* storage may be blocked */ } };
+    mark("pending");
     try {
-      const j = await api<{ id: string }>("/api/content/carousel", { method: "POST", body: { business, request, language, preset, assetIds, ideaId, manual: manual || undefined, scheduledAt: scheduledAt ?? undefined, origin: handoff?.origin, design: handoff?.design } });
+      const j = await api<{ id: string }>("/api/content/carousel", { method: "POST", body: { business, request, language, preset, assetIds, ideaId, manual: manual || undefined, scheduledAt: scheduledAt ?? undefined, origin: handoff?.origin, design: handoff?.design, launchKey } });
+      mark(j.id);
       router.push(`/content/posts/${j.id}`);
-    } catch (e) { setError(errorMessage(e)); setBusy(false); }
+    } catch (e) { if (launchKey) try { window.sessionStorage.removeItem(launchMarker(launchKey)); } catch { /* optional */ } setError(errorMessage(e)); setBusy(false); }
   }
 
   async function blank() {

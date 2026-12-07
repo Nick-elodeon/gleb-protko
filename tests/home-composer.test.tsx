@@ -14,6 +14,8 @@ let C: typeof import("@/components/today/content-home");
 beforeAll(async () => { B = await import("@/lib/content/home-brief"); C = await import("@/components/today/content-home"); });
 
 const CYR = /\p{Script=Cyrillic}/u;
+let F: typeof import("@/app/(app)/content/studio/carousel-form");
+beforeAll(async () => { F = await import("@/app/(app)/content/studio/carousel-form"); });
 
 describe("hand-off rules (SA submit-shortcut, compose-brief, carousel-handoff)", () => {
   it("Ctrl/⌘+Enter submits; plain Enter, IME composition and key repeat do not", () => {
@@ -156,5 +158,43 @@ describe("composer regions and controls (SA workspace-readiness + ai-composer)",
   it("galleryPalette: brand colours with readable text and a distinct accent; neutral without colours (SA style-gallery)", () => {
     expect(C.galleryPalette(["#0B1F33", "#2FA8FF"])).toEqual({ bg: "#0B1F33", text: "#ffffff", accent: "#2FA8FF", branded: true });
     expect(C.galleryPalette([]).branded).toBe(false);
+  });
+});
+
+describe("D1: «Назад» never starts the home request again (live address, once per tab)", () => {
+  const handoff = { autostart: true, briefRef: null, launch: "6f1c0a52-3c1e-4f39-9c55-2f4f3b1d7a10" };
+  const store = (m: Record<string, string>) => ({ getItem: (k: string) => m[k] ?? null });
+  it("starts only while the live address still has autostart=1", () => {
+    expect(F.autostartDecision("http://x/content/studio?format=carousel&autostart=1", handoff, store({}))).toEqual({ start: true, reopen: null });
+    // back: the cached server tree still says autostart=true, but the address was cleaned by replaceState
+    expect(F.autostartDecision("http://x/content/studio?format=carousel", handoff, store({}))).toEqual({ start: false, reopen: null });
+    expect(F.autostartDecision("http://x/content/studio?autostart=1", { ...handoff, autostart: false }, store({}))).toEqual({ start: false, reopen: null });
+  });
+  it("a request already started in this tab reopens its carousel (or waits while it is being created) instead of creating a second", () => {
+    const id = "11111111-2222-3333-4444-555555555555";
+    expect(F.autostartDecision("http://x/s?autostart=1", handoff, store({ [F.launchMarker(handoff.launch)]: id }))).toEqual({ start: false, reopen: id });
+    expect(F.autostartDecision("http://x/s?autostart=1", handoff, store({ [F.launchMarker(handoff.launch)]: "pending" }))).toEqual({ start: false, reopen: null });
+  });
+  it("the studio link carries one launch id per request", () => {
+    const q = new URL(B.studioHref({ business: "polar", language: "lv", brief: "x", autostart: true, launch: handoff.launch }), "http://x").searchParams;
+    expect(q.get("launch")).toBe(handoff.launch);
+  });
+});
+
+describe("D2: another business never inherits the composer state of the previous one", () => {
+  it("the draft is kept per business and a foreign or old draft restores nothing", () => {
+    const polar = JSON.stringify({ business: "polar", text: "Polar pirts", preset: "sale", occasionId: "christmas-2026", query: "pirts", trend: { id: "t", kind: "card", title: "Ziema" } });
+    expect(B.homeDraftKey("polar")).not.toBe(B.homeDraftKey("homestory"));
+    expect(B.readHomeDraft(polar, "polar")).toMatchObject({ text: "Polar pirts", preset: "sale", occasionId: "christmas-2026", query: "pirts" });
+    expect(B.readHomeDraft(polar, "homestory")).toEqual({ business: "homestory", text: "", preset: "auto", occasionId: null, query: null, trend: null });
+    expect(B.readHomeDraft(JSON.stringify({ text: "old unkeyed" }), "polar").text).toBe("");
+    expect(B.readHomeDraft("{broken", "polar").text).toBe("");
+  });
+  it("«Сегодня» remounts the composer and the board when the header business changes (key = scope), for owner, old view and SMM", async () => {
+    const src = (await import("node:fs")).readFileSync("src/app/(app)/page.tsx", "utf8");
+    const composers = src.match(/<HomeComposer [^>]*>/gu) ?? [];
+    expect(composers).toHaveLength(3);
+    expect(composers.every((c) => c.includes("key={home.composer.scope}"))).toBe(true);
+    expect((src.match(/<HomeBoard [^>]*>/gu) ?? []).every((c) => c.includes("key={home.board.scope}"))).toBe(true);
   });
 });

@@ -2,7 +2,7 @@
  * The carousel cycle (rows 8–15, 17): request → post → composition (AI via the gateway, or a task for a human) → pictures → checks
  * → version → approval. Phases are written to `post_events` so the studio shows where it is; cancel stops before the next phase.
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Business, Lang, Post } from "@/lib/db/schema";
 import { runAgent, REFUSAL_TEXT, type ManualReason } from "@/lib/ai";
@@ -21,7 +21,17 @@ export type CreateCarouselInput = {
   business: Business; request: string; language?: Lang; preset?: string; assetIds?: string[]; ideaId?: string | null; origin?: string; userId: string | null; scheduledAt?: Date | null;
   /** The design picked before creation (home composer «Дизайн»): `style` or a template id; «auto»/absent = the brand default. */
   design?: string | null;
+  /** Home composer request id (idempotency: `findLaunchedPost`). */
+  launchKey?: string | null;
 };
+
+export const LAUNCH_EVENT = "launch.key";
+/** The carousel already created by this person for this home request id, if any. */
+export async function findLaunchedPost(key: string, userId: string | null): Promise<string | null> {
+  const [row] = await db().select({ id: schema.posts.id }).from(schema.postEvents).innerJoin(schema.posts, eq(schema.posts.id, schema.postEvents.postId))
+    .where(and(eq(schema.postEvents.type, LAUNCH_EVENT), eq(schema.postEvents.message, key), userId ? eq(schema.posts.createdBy, userId) : isNull(schema.posts.createdBy))).limit(1);
+  return row?.id ?? null;
+}
 
 export async function createCarouselPost(i: CreateCarouselInput): Promise<Post> {
   if (!i.request.trim() && !i.ideaId) throw new UserError("Опишите, что показать в карусели, или выберите идею.", 400);
@@ -29,6 +39,7 @@ export async function createCarouselPost(i: CreateCarouselInput): Promise<Post> 
   const [row] = await db().update(schema.posts).set({ preset: i.preset ?? "auto", origin: i.origin ?? "manual", ideaId: i.ideaId ?? null }).where(eq(schema.posts.id, p.id)).returning();
   // The first build reads it (`requestedPostDesign`): the carousel is drawn in that look at once, no second rebuild.
   if (i.design && isRequestableDesign(i.design)) await logEvent(p.id, DESIGN_REQUEST_EVENT, i.design);
+  if (i.launchKey) await logEvent(p.id, LAUNCH_EVENT, i.launchKey);
   return row!;
 }
 

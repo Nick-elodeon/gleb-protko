@@ -18,7 +18,7 @@ import { currentLocale, intlLocale, t } from "@/i18n";
 import { STYLE_PRESETS, STYLE_PRESET_IDS, type StylePresetId } from "@/lib/content-core/carousel-style-presets";
 import { rigaToday, upcomingOccasionsFor, type UpcomingOccasion } from "@/lib/content-core/seasonal";
 import {
-  BRIEF_MAX, BRIEF_URL_MAX, HOME_DRAFT_KEY, HOME_MODE_KEY, PHOTO_LIMIT, PHOTO_TYPES, PLAN_GOAL_MAX, PLAN_GOAL_MIN,
+  BRIEF_MAX, BRIEF_URL_MAX, HOME_MODE_KEY, homeDraftKey, readHomeDraft, PHOTO_LIMIT, PHOTO_TYPES, PLAN_GOAL_MAX, PLAN_GOAL_MIN,
   homeBrief, ideaStarters, isPhoto, launchOrigin, planHref, stashBrief, studioHref, submitFormOnShortcut,
   type ContentLang, type HomeMode, type TrendPick,
 } from "@/lib/content/home-brief";
@@ -205,26 +205,23 @@ export function HomeComposer(p: HomeComposerProps) {
   const [tab, setTab] = useState<Tab>("style");
   const [repeating, setRepeating] = useState(false);
 
-  // Unsent request survives a reload in this tab (SA sessionStorage draft); files cannot be kept and are not.
-  const [hydrated, setHydrated] = useState(false);
+  // Unsent request survives a reload in this tab (SA sessionStorage draft), kept PER BUSINESS: another business loads its own draft
+  // (or an empty one) and never the prompt, trend or query of the previous one. Files cannot be kept and are not.
+  const [hydratedFor, setHydratedFor] = useState<Biz | null>(null);
   useEffect(() => {
-    const raw = readSession(HOME_DRAFT_KEY);
-    const d = safe(() => (raw ? JSON.parse(raw) as Record<string, unknown> : null), null);
-    if (d) {
-      if (typeof d.text === "string") setText(d.text.slice(0, planMode ? PLAN_GOAL_MAX : BRIEF_MAX));
-      if (typeof d.preset === "string" && (STYLE_PRESET_IDS as readonly string[]).includes(d.preset)) setPreset(d.preset as StylePresetId);
-      if (typeof d.occasionId === "string") setOccasionId(d.occasionId);
-      if (typeof d.query === "string") setQuery(d.query);
-      if (d.trend && typeof d.trend === "object" && typeof (d.trend as TrendPick).title === "string") setTrend(d.trend as TrendPick);
-    }
-    setHydrated(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const d = readHomeDraft(readSession(homeDraftKey(business)), business);
+    setText(d.text);
+    setPreset((STYLE_PRESET_IDS as readonly string[]).includes(d.preset) ? d.preset as StylePresetId : "auto");
+    setOccasionId(d.occasionId); setQuery(d.query); setTrend(d.trend as TrendPick | null);
+    setUsedBest(false); setPhotos([]); setPhotoError(null); setError(null);
+    setHydratedFor(business);
+  }, [business]);
+  const hydrated = hydratedFor === business;
   useEffect(() => {
     if (!hydrated) return;
     const empty = !text.trim() && preset === "auto" && !occasionId && !trend && !query;
-    writeSession(HOME_DRAFT_KEY, empty ? null : JSON.stringify({ text, preset, occasionId, trend, query }));
-  }, [hydrated, text, preset, occasionId, trend, query]);
+    writeSession(homeDraftKey(business), empty ? null : JSON.stringify({ business, text, preset, occasionId, trend, query }));
+  }, [hydrated, business, text, preset, occasionId, trend, query]);
 
   // Occasions are computed after mount so server and browser agree on «today» (SA). Per business: Polar has its own list.
   const [occasions, setOccasions] = useState<UpcomingOccasion[]>([]);
@@ -297,7 +294,7 @@ export function HomeComposer(p: HomeComposerProps) {
     if (busy) return;
     if (planMode) {
       if (planReason) { setError(planReason); field.current?.focus(); return; }
-      writeSession(HOME_DRAFT_KEY, null);
+      writeSession(homeDraftKey(business), null);
       startNavigation(() => router.push(planHref({ business, language, goal: text })));
       return;
     }
@@ -321,10 +318,11 @@ export function HomeComposer(p: HomeComposerProps) {
       setUploading(null);
     }
     assets = [...new Set(assets)];
-    writeSession(HOME_DRAFT_KEY, null);
+    writeSession(homeDraftKey(business), null);
     const ref = brief.length > BRIEF_URL_MAX ? stashBrief(window.sessionStorage, brief) : null;
     const from = launchOrigin({ preset, occasion: Boolean(occasion), trend, trendFromNiche: trend?.niche, query, best: usedBest });
-    startNavigation(() => router.push(studioHref({ business, language, brief, briefRef: ref, preset, design, assets, from, autostart: true })));
+    const launch = safe(() => crypto.randomUUID(), null);
+    startNavigation(() => router.push(studioHref({ business, language, brief, briefRef: ref, preset, design, assets, from, autostart: true, launch })));
   }
 
   const modeOptions = [...(carouselReady ? [{ value: "carousel" as const, label: t("content.home.modeCarousel") }] : []), ...(planReady ? [{ value: "plan" as const, label: t("content.home.modePlan") }] : [])];

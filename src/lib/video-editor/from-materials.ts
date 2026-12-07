@@ -218,6 +218,8 @@ export type Stage = "prepare" | "speech" | "choose" | "render" | "save";
  */
 export type DeviceWord = { text: string; start: number; end: number };
 export type FromMaterialsInput = { business: Business; materialIds: string[]; language: Lang; request: string; aiConsent: boolean; speechConsent?: boolean;
+  /** the language people speak in the clips («Язык речи»): whisper skips its own detection pass (a second model load per clip) */
+  speechLanguage?: Lang;
   /** words recognised on the person's computer (Whisper in the browser, as in Social Assist): per material id; the server then skips its own slow recognition */
   deviceWords?: Record<string, DeviceWord[]> };
 export type FromMaterialsResult = {
@@ -392,7 +394,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       for (const c of voiced) {
         onStage("speech", `${++done}/${voiced.length}`);
         try {
-          const r = await whisperWords(c.pcm as Float32Array, ANALYSIS_RATE, "auto");
+          const r = await whisperWords(c.pcm as Float32Array, ANALYSIS_RATE, input.speechLanguage ?? "auto");
           // word ends fitted to the sound (whisper.cpp gives the starts; a word used to run on into the pause)
           const heard = fitWordsToSound(r.words, speechRegions(c.pcm as Float32Array, ANALYSIS_RATE));
           c.words = heard.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));

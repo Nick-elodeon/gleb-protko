@@ -80,7 +80,7 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
       const ready = await api<{ ok: boolean; reason: string | null }>("/api/video/from-materials?ready=1");
       if (!ready.ok) { setError(ready.reason ?? "ИИ сейчас недоступен."); return; }
       const deviceWords = await recogniseHere();
-      const { jobId } = await api<{ jobId: string }>("/api/video/from-materials", { method: "POST", body: { business, materialIds: picked, language: lang, request, aiConsent: true, speechConsent: true, deviceWords } });
+      const { jobId } = await api<{ jobId: string }>("/api/video/from-materials", { method: "POST", body: { business, materialIds: picked, language: lang, speechLanguage: speech, request, aiConsent: true, speechConsent: true, deviceWords } });
       setJob({ status: "running", stage: "prepare", elapsedSec: 0 });
       let misses = 0;
       timer.current = setInterval(async () => {

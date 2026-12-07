@@ -2,6 +2,7 @@
  * Speech → timed words on our own server (whisper.cpp, the model is baked into the image). The montage never needs
  * Gemini or any paid API for speech; the sound does not leave the server. `available()` is false in dev without the binary.
  */
+import { cpus } from "node:os";
 import { spawn } from "node:child_process";
 import { access, readFile, rm, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
@@ -83,11 +84,11 @@ export async function whisperWords(samples: Float32Array, rate: number, language
     // one language for the whole clip: «auto» decided per 30 s window and mixed Russian/English garbage into Latvian speech
     let lang: string = language;
     if (language === "auto") {
-      const log = await run(WHISPER_BIN, ["-m", WHISPER_MODEL, "-f", wav, "-l", "auto", "-dl", "-t", String(Number(process.env.WHISPER_THREADS ?? 2)), "-np"]).catch(() => "");
+      const log = await run(WHISPER_BIN, ["-m", WHISPER_MODEL, "-f", wav, "-l", "auto", "-dl", "-t", String(whisperThreads()), "-np"]).catch(() => "");
       const m = /auto-detected language:\s*([a-z]{2})/u.exec(log);
       lang = m && ["lv", "ru", "en"].includes(m[1]) ? m[1] : "lv";
     }
-    await run(WHISPER_BIN, ["-m", WHISPER_MODEL, "-f", wav, "-l", lang, "-t", String(Number(process.env.WHISPER_THREADS ?? 2)),
+    await run(WHISPER_BIN, ["-m", WHISPER_MODEL, "-f", wav, "-l", lang, "-t", String(whisperThreads()),
       "-bs", "1", "-bo", "1", "-dtw", "large.v3.turbo", "-ojf", "-of", base, "-np"]);
     const j = JSON.parse(await readFile(`${base}.json`, "utf8")) as WhisperJson;
     const r = wordsFromWhisperTokens(j) ?? wordsFromWhisperJson(j);
@@ -95,6 +96,13 @@ export async function whisperWords(samples: Float32Array, rate: number, language
   } finally {
     await rm(wav, { force: true }); await rm(`${base}.json`, { force: true });
   }
+}
+
+/** All cores by default (the server does nothing else while a clip is recognised); WHISPER_THREADS overrides. */
+function whisperThreads(): number {
+  const env = Number(process.env.WHISPER_THREADS);
+  if (Number.isFinite(env) && env > 0) return env;
+  return Math.max(2, Math.min(8, cpus().length));
 }
 
 function run(bin: string, args: string[]): Promise<string> {

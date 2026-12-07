@@ -9,6 +9,7 @@ const Body = z.object({
   business: z.enum(["polar", "homestory"]),
   materialIds: z.array(z.string().uuid()).min(1).max(FROM_MATERIALS.maxClips),
   language: z.enum(["lv", "ru", "en"]),
+  speechLanguage: z.enum(["lv", "ru", "en"]).optional(),
   request: z.string().trim().min(3).max(2000),
   /** the person confirmed the frames and the speech of these videos may be shown to the AI */
   aiConsent: z.boolean().default(false),

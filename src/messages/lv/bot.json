@@ -112,5 +112,14 @@
   "bot.unsub.title": "Klients lūdza vairs nerakstīt",
   "bot.unsub.warn": "Klients lūdza vairs nerakstīt. Automātiskās ziņas apturētas; šī ziņa tiks nosūtīta tikai tad, ja nosūtīsiet to pats.",
   "bot.voice.label": "Balsi atpazīst ārējs pakalpojums",
-  "bot.voice.polar": "Par Polar klientiem ar balsi neatbildam: rakstiet tekstu."
+  "bot.voice.polar": "Par Polar klientiem ar balsi neatbildam: rakstiet tekstu.",
+  "bot.estimate.working": "Aprēķinu tāmi…",
+  "bot.estimate.noRights": "HomeStory tāmes jums nav pieejamas: tās veido īpašnieks un vadītājs.",
+  "bot.estimate.empty": "Aprakstiet pasūtījumu pēc vārda «tāme»: telpa, loga izmēri, audumi, karnīze, montāža, piegāde.",
+  "bot.estimate.created": "📐 <b>Tāme Nr.{number}</b> (melnraksts)",
+  "bot.estimate.total": "Kopā: <b>{total}</b>",
+  "bot.estimate.check": "⚠ Pārbaudīt: {n}",
+  "bot.estimate.simple": "Aizpildīts pēc vienkāršiem noteikumiem — pārbaudiet rindas.",
+  "bot.estimate.open": "Atvērt tāmi",
+  "bot.estimate.failed": "Neizdevās izveidot tāmi. Atveriet Pasūtījumi → Tāmju aprēķins un ielīmējiet tekstu tur."
 }

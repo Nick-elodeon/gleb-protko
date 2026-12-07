@@ -142,6 +142,9 @@ const CASES: Record<string, Case> = {
   "metrics/bindings POST": hs({ b: (f) => ({ entityType: "deal", entityId: f.pDeal.id }) }),
   "metrics/bindings DELETE": hs({ b: (f) => ({ entityType: "deal", entityId: f.pDeal.id }) }),
   // ---------------------------------------------------------------- заказы, КП, платежи, абонементы (п.1: подтверждённые дыры)
+  "estimates POST": pol({ b: () => ({}) }),
+  "estimates/[id] PATCH": pol({ p: id("hEstimate"), b: (f) => ({ doc: f.hEstimate.doc, rev: 1 }) }),
+  "estimates/[id] POST": pol({ p: id("hEstimate"), b: () => ({ action: "duplicate" }) }),
   "orders/[id]/ai POST": pol({ p: id("hOrder"), b: () => ({ action: "quote_draft" }) }),
   "orders/[id] PATCH": pol({ p: id("hOrder"), b: () => ({ note: "y" }) }),
   "orders POST": pol({ b: (f) => ({ kind: "sewing", contactId: f.hc.id, address: "Rīga", total: 1 }) }),
@@ -394,6 +397,7 @@ beforeAll(async () => {
   f.pMsg = await ins("messages", { conversationId: f.pConv.id, direction: "out", text: "x", status: "failed" });
   f.hPay = await ins("payments", { business: "homestory", contactId: f.hc.id, orderId: f.hOrder.id, amount: "100" });
   f.hQuote = await ins("quotes", { number: "Q-9001", token: "tok-9001", orderId: f.hOrder.id });
+  f.hEstimate = await ins("estimates", { number: 9001, doc: (await import("@/lib/estimates/blank")).newDoc() });
   f.pPass = await ins("passes", { contactId: f.pc.id, title: "10 визитов" });
   f.pTask = await ins("tasks", { title: "Задача Polar", business: "polar" });
   f.hTask = await ins("tasks", { title: "Задача HS", business: "homestory" });

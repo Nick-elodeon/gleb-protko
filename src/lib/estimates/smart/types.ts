@@ -29,6 +29,8 @@ export type CurtainItem = {
   drops?: number;
   /** Lining fabric name (Odere); true = default blackout lining. Sewing ×2. */
   lining?: string | boolean;
+  /** Sewing horizontal passes run over the tape metres (default; 109 of 118 lines in Nov 2026) or the fabric metres (older sheets). */
+  workFrom?: "tape" | "fabric";
   /** Hand overrides. */
   price?: number; discountPct?: number; workPrice?: number; tape?: string; tapePrice?: number; fabricQty?: number;
 };

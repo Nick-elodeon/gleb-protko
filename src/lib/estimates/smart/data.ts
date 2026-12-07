@@ -17,8 +17,9 @@ export const TAPE_EXTRA_PER_PIECE = 0.1;
 export const ALLOWANCE = { tulle: 0.18, heavy: 0.26 } as const;
 /** Height cut: fabric = (height + drop allowance) × drops (velvet 55/57, Deko 72/91, Blek 10/10 = 0.2). */
 export const DROP_ALLOWANCE = 0.2;
-/** Roman blind fabric: width + 0.35 per blind (38 lines exactly +0.35; 0.32–0.39 seen). */
-export const ROMAN_ALLOWANCE = 0.35;
+export const DROP_TOLERANCE = 0.2;
+/** Roman blind fabric: ceil to 0.05 m of (width + 0.33 per blind): 74/134 exact vs 46 for a plain +0.35 (typed 0.32–0.39 = rounding). */
+export const ROMAN_ALLOWANCE = 0.33;
 /** Roman sewing «Rom.žal.šūšana», €/m²: 30 (owner default; 27.5 / 28.5 / 35 also seen, no clean driver). */
 export const ROMAN_SEWING = 3000;
 /** Tkalns purchase (ex VAT) → sell: × 1.21 × 2.00 = × 2.42 (15 verified pairs, D §3). */
@@ -31,19 +32,16 @@ export const BEND_PRICE = 1500;
 export const CONNECTOR_PRICE = 700;
 /** Delivery (owner): Rīga district 20 €, Mārupe / Pierīga / Jūrmala / Ikšķile 30 €, other — by hand. */
 export const DELIVERY = { riga: 2000, near: 3000 } as const;
-export const NEAR_PLACES = [
-  "marupe", "pieriga", "jurmala", "ikskile", "pinki", "babite", "kekava", "salaspils", "adazi", "carnikava", "olaine", "ramava", "saulgozi", "alderi", "sunupe", "sunisi", "vikuli", "lici", "garciems", "baltezers", "berģi",
-  "марупе", "пиериг", "юрмал", "икшкил", "пиньк", "бабит", "кекав", "саласпилс", "адаж", "олайн",
-];
-export const RIGA_PLACES = ["riga", "rīga", "рига", "риге", "ригу"];
+/** Place names of the zones (Latin and Cyrillic stems, diacritics removed): places.json. */
+export { default as PLACES } from "./places.json";
 
 export type Family = {
   key: string;
   /** Matched against the fabric name, lower case, diacritics removed. */
   re: RegExp;
   role: CurtainRole;
-  /** Railroaded roll: the curtain height must fit (H + 0.05 ≤ rollHeight); undefined = never railroaded (velvet). */
-  rollHeight?: number;
+  /** Tallest finished height cut «по ширине» (railroaded: the roll height covers the curtain); undefined = never (MV velvet 1.40 m). */
+  maxH?: number;
   /** Width of one drop when cut by height (velvet 1.40, wide fabrics 2.8–3.1). */
   dropWidth: number;
   price: number | null;
@@ -54,35 +52,46 @@ export type Family = {
   passes?: number;
   ratio?: number;
   dropAllowance?: number;
+  /** Width-cut allowance per window, m (default tulle 0.18 / heavy 0.26; Draper 0.7). */
+  allowance?: number;
+  /** Height cut: round the metres up to 0.1. Default false: (H + 0.2) × n as is (MV 55/57, Deko: 53 raw vs 28 hand-rounded with +0.21…0.24). */
+  ceilDrops?: boolean;
   /** H range where both cuts are seen and a person decides. */
   ambiguous?: [number, number];
 };
 
-/** Fabric families (B §1–§6, C §2). First match wins. */
+/**
+ * Fabric families (B §1–§6, C §2). First match wins. `maxH` = the tallest finished curtain still cut «по ширине» (the roll
+ * height covers the curtain); taller → drops sewn together. Thresholds from the data: tallest width-cut / lowest height-cut H
+ * per family (Peri 3.54 / —, Yildiz 3.095 / —, Blek 2.90 / 2.96, Deko 3.05 / 2.97, Dessi 3.15 / 3.23, Gerster 3.03 / 3.33,
+ * Angelo 2.76 / 2.83, Elara 2.80 / 3.05, IKS 3.09 / 2.92, Draper 3.52 / 3.38; MV never width-cut).
+ */
 export const FAMILIES: Family[] = [
-  { key: "peri", re: /^peri/, role: "tulle", rollHeight: 3.6, dropWidth: 3.0, price: 1500, discountPct: 50, workPrice: 320, tape: { label: "1:2, 7cm", price: 210 } },
-  { key: "yildiz", re: /^yildiz/, role: "tulle", rollHeight: 3.15, dropWidth: 3.1, price: 1600, workPrice: 300 },
-  { key: "vual", re: /^(keep )?vual/, role: "tulle", rollHeight: 3.0, dropWidth: 3.0, price: 1000, workPrice: 300 },
-  { key: "sade", re: /^sade/, role: "tulle", rollHeight: 3.0, dropWidth: 3.0, price: 1800, workPrice: 300 },
-  { key: "goksu", re: /^goksu/, role: "tulle", rollHeight: 3.0, dropWidth: 3.0, price: 1200, workPrice: 300 },
-  { key: "woal", re: /^woal/, role: "tulle", rollHeight: 3.0, dropWidth: 3.0, price: 3800, workPrice: 250, tape: { label: "15cm", price: 500 }, passes: 8, ratio: 2.5 },
-  { key: "gerster", re: /^gerster/, role: "tulle", rollHeight: 3.1, dropWidth: 3.0, price: 3200, workPrice: 300 },
-  { key: "dessi", re: /^(dessi|hermes)/, role: "tulle", rollHeight: 3.1, dropWidth: 3.0, price: null, workPrice: 300 },
-  { key: "keep", re: /^keep/, role: "tulle", rollHeight: 3.1, dropWidth: 3.0, price: null, workPrice: 300 },
-  { key: "blek", re: /^blek/, role: "blackout", rollHeight: 2.95, dropWidth: 2.95, price: 5200, workPrice: 350 },
-  { key: "deko", re: /^deko/, role: "blackout", rollHeight: 2.85, dropWidth: 3.0, price: 3800, discountPct: 50, workPrice: 370, tape: { label: "Elīza", price: 420 }, ambiguous: [2.7, 3.05] },
-  { key: "velvet", re: /^(mv|magic vel|margo.*vel|luxe vel|.*velvet)/, role: "velvet", dropWidth: 1.4, price: 2400, workPrice: 400 },
-  { key: "draper", re: /^draper/, role: "curtain", rollHeight: 3.1, dropWidth: 3.1, price: 3900, workPrice: 200, tape: { label: "1:2", price: 180 }, passes: 5, dropAllowance: 0.3 },
-  { key: "elara", re: /^(elara|angelo)/, role: "blackout", rollHeight: 2.85, dropWidth: 2.8, price: null, workPrice: 350 },
-  { key: "iks", re: /^(iks|10[2-5]\d\b)/, role: "curtain", rollHeight: 3.1, dropWidth: 2.8, price: null, workPrice: 350, ambiguous: [2.9, 3.1] },
-  { key: "client", re: /^klienta/, role: "curtain", rollHeight: 2.8, dropWidth: 2.8, price: 0, workPrice: 350 },
+  { key: "peri", re: /^peri/, role: "tulle", maxH: 3.6, dropWidth: 3.0, price: 1500, discountPct: 50, workPrice: 320, tape: { label: "1:2, 7cm", price: 210 } },
+  { key: "yildiz", re: /^yildiz/, role: "tulle", maxH: 3.1, dropWidth: 3.1, price: 1600, workPrice: 300 },
+  { key: "vual", re: /^(keep )?vual/, role: "tulle", maxH: 3.1, dropWidth: 3.0, price: 1000, workPrice: 300 },
+  { key: "sade", re: /^sade/, role: "tulle", maxH: 3.1, dropWidth: 3.0, price: 1800, workPrice: 300 },
+  { key: "goksu", re: /^goksu/, role: "tulle", maxH: 3.1, dropWidth: 3.0, price: 1200, workPrice: 300 },
+  { key: "woal", re: /^woal/, role: "tulle", maxH: 3.15, dropWidth: 3.0, price: 3800, workPrice: 250, tape: { label: "15cm", price: 500 }, passes: 8, ratio: 2.5 },
+  { key: "gerster", re: /^gerster/, role: "tulle", maxH: 3.15, dropWidth: 3.0, price: 3200, workPrice: 300 },
+  { key: "dessi", re: /^(dessi|hermes)/, role: "tulle", maxH: 3.15, dropWidth: 3.0, price: null, workPrice: 300 },
+  { key: "keep", re: /^keep/, role: "tulle", maxH: 3.12, dropWidth: 3.0, price: null, workPrice: 300, ambiguous: [3.05, 3.12] },
+  { key: "blek", re: /^blek/, role: "blackout", maxH: 2.9, dropWidth: 2.95, price: 5200, workPrice: 350 },
+  { key: "deko", re: /^deko/, role: "blackout", maxH: 2.96, dropWidth: 3.0, price: 3800, discountPct: 50, workPrice: 370, tape: { label: "Elīza", price: 420 }, ambiguous: [2.9, 3.05] },
+  { key: "mv", re: /^(mv|magic vel)/, role: "velvet", dropWidth: 1.4, price: 2400, workPrice: 400, ceilDrops: false },
+  { key: "velvet", re: /^(margo.*vel|.*velvet)/, role: "velvet", maxH: 2.5, dropWidth: 2.8, price: null, workPrice: 400 },
+  { key: "luxe", re: /^luxe vel/, role: "velvet", maxH: 2.8, dropWidth: 2.8, price: 6400, workPrice: 400 },
+  { key: "draper", re: /^draper/, role: "curtain", maxH: 3.35, dropWidth: 3.1, price: 3900, workPrice: 200, tape: { label: "1:2", price: 180 }, passes: 5, dropAllowance: 0.3, allowance: 0.7 },
+  { key: "angelo", re: /^(elara|angelo)/, role: "blackout", maxH: 2.8, dropWidth: 2.8, price: null, workPrice: 350 },
+  { key: "iks", re: /^(iks|10[2-5]\d\b)/, role: "curtain", maxH: 3.09, dropWidth: 2.8, price: null, workPrice: 350, ambiguous: [2.9, 3.1] },
+  { key: "client", re: /^klienta/, role: "curtain", maxH: 2.95, dropWidth: 2.8, price: 0, workPrice: 350 },
 ];
-/** Defaults by role when no family matches (B §6 prices; work 3.0 tulle / 3.5 heavy / 4.0 velvet). */
+/** Defaults by role when no family matches (B §6 prices; work 3.0 tulle / 3.5 heavy / 4.0 velvet; today's rolls 280–320 cm). */
 export const ROLE_DEFAULT: Record<CurtainRole, Family> = {
-  tulle: { key: "tulle", re: /$^/, role: "tulle", rollHeight: 3.0, dropWidth: 3.0, price: null, workPrice: 300 },
-  curtain: { key: "curtain", re: /$^/, role: "curtain", rollHeight: 2.8, dropWidth: 2.8, price: null, workPrice: 350 },
-  blackout: { key: "blackout", re: /$^/, role: "blackout", rollHeight: 2.8, dropWidth: 2.8, price: null, workPrice: 350 },
-  velvet: { key: "velvet", re: /$^/, role: "velvet", dropWidth: 1.4, price: 2400, workPrice: 400 },
+  tulle: { key: "tulle", re: /$^/, role: "tulle", maxH: 3.1, dropWidth: 3.0, price: null, workPrice: 300 },
+  curtain: { key: "curtain", re: /$^/, role: "curtain", maxH: 2.95, dropWidth: 2.8, price: null, workPrice: 350, ambiguous: [2.7, 3.05] },
+  blackout: { key: "blackout", re: /$^/, role: "blackout", maxH: 2.95, dropWidth: 2.8, price: null, workPrice: 350, ambiguous: [2.7, 3.05] },
+  velvet: { key: "velvet", re: /$^/, role: "velvet", dropWidth: 1.4, price: 2400, workPrice: 400, ceilDrops: false },
 };
 /** Ratio when not said: tulle 1:2 (361 lines), Blek 1:2 (31 vs 16), velvet 1:2, other dense 1:1.5 (53 vs 43). */
 export const ROLE_RATIO: Record<CurtainRole, number> = { tulle: 2, curtain: 1.5, blackout: 2, velvet: 2 };

@@ -1,0 +1,97 @@
+"use client";
+/** «Расчёт смет»: list with search and status, «Новая смета», «Из описания» (text → draft estimate). */
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import clsx from "clsx";
+import { useToast } from "@/components/ui/toast";
+import { Icon, Pill } from "@/components/ui";
+import { api } from "@/lib/api-client";
+import { fmtMoney } from "@/lib/money";
+import type { EstimateListItem } from "@/lib/estimates/service";
+import type { EstimateStatus } from "@/lib/estimates/types";
+import { t } from "@/i18n";
+
+const STATUS_LABEL = (s: EstimateStatus) => ({ draft: t("estimates.ui.stDraft"), ready: t("estimates.ui.stReady"), sent: t("estimates.ui.stSent"), accepted: t("estimates.ui.stAccepted"), archived: t("estimates.ui.stArchived") })[s];
+const TONE: Record<EstimateStatus, "neutral" | "info" | "ok" | "warn"> = { draft: "neutral", ready: "info", sent: "info", accepted: "ok", archived: "warn" };
+const FILTERS = ["active", "draft", "ready", "sent", "accepted", "archived", "all"] as const;
+const dt = (iso: string) => { const d = new Date(iso); return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`; };
+
+export function EstimatesList({ initial, canWrite }: { initial: EstimateListItem[]; canWrite: boolean }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [items, setItems] = useState(initial);
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState<(typeof FILTERS)[number]>("active");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState<"" | "new" | "text">("");
+  const [first, setFirst] = useState(true);
+
+  useEffect(() => {
+    if (first) { setFirst(false); return; }
+    const h = setTimeout(async () => {
+      try { setItems((await api<{ estimates: EstimateListItem[] }>(`/api/estimates?q=${encodeURIComponent(q)}&status=${status}`)).estimates); } catch (e) { toast.error(e); }
+    }, 250);
+    return () => clearTimeout(h);
+  }, [q, status]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const create = async (withText: boolean) => {
+    setBusy(withText ? "text" : "new");
+    try {
+      const r = await api<{ estimate: { id: string }; parse: { mode: string; reasonText: string | null; positions: number } | null }>("/api/estimates", { method: "POST", body: withText ? { text } : {} });
+      if (r.parse?.mode === "simple") toast.show({ text: `${r.parse.reasonText ?? ""} ${t("estimates.ui.simpleFilled", { n: r.parse.positions })}`.trim(), tone: "neutral", ms: 9000 });
+      router.push(`/orders/estimates/${r.estimate.id}`);
+    } catch (e) { toast.error(e); setBusy(""); }
+  };
+
+  return (
+    <div className="space-y-4">
+      {canWrite && (
+        <section className="card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-h">{t("estimates.ui.fillTitle")}</h2>
+            <button type="button" className="btn-ghost" disabled={!!busy} onClick={() => void create(false)}><Icon name="plus" className="h-4 w-4" />{busy === "new" ? t("estimates.ui.creating") : t("estimates.ui.newEmpty")}</button>
+          </div>
+          <p className="mt-1 text-small text-muted">{t("estimates.ui.fillHintList")}</p>
+          <textarea className="input mt-2 min-h-[84px]" value={text} placeholder={t("estimates.ui.fillPlaceholder")} onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && text.trim().length >= 3) void create(true); }} />
+          <button type="button" className="btn-primary mt-2" disabled={!!busy || text.trim().length < 3} onClick={() => void create(true)}>
+            <Icon name="spark" className="h-4 w-4" />{busy === "text" ? t("estimates.ui.filling") : t("estimates.ui.createFromText")}
+          </button>
+        </section>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <input className="input max-w-sm" type="search" placeholder={t("estimates.ui.search")} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t("estimates.ui.search")} />
+        <div className="flex flex-wrap gap-1.5">
+          {FILTERS.map((f) => (
+            <button key={f} type="button" onClick={() => setStatus(f)} aria-pressed={status === f}
+              className={clsx("chip-btn rounded-full border px-3 py-1 text-small", status === f ? "border-ink bg-ink text-white" : "border-line bg-white hover:bg-stone")}>
+              {f === "active" ? t("estimates.ui.fActive") : f === "all" ? t("estimates.ui.fAll") : STATUS_LABEL(f)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {items.length === 0 ? (
+        <div className="card p-8 text-center text-small text-muted">{q ? t("estimates.ui.nothingFound") : t("estimates.ui.empty")}</div>
+      ) : (
+        <div className="card divide-y divide-line">
+          {items.map((e) => (
+            <Link key={e.id} href={`/orders/estimates/${e.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-stone/60">
+              <span className="w-14 font-semibold tabular-nums">№{e.number}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-semibold">{e.clientName || t("estimates.ui.noClient")}</span>
+                <span className="block truncate text-small text-muted">{e.title || "—"}</span>
+              </span>
+              <Pill tone={TONE[e.status]}>{STATUS_LABEL(e.status)}</Pill>
+              {e.source === "telegram" || e.source === "voice" ? <Pill tone="info">{t("estimates.ui.fromBot")}</Pill> : null}
+              <span className="w-28 text-right font-semibold tabular-nums">{fmtMoney(e.totalCents, { decimals: "always" })}</span>
+              <span className="w-24 text-right text-small text-muted">{dt(e.updatedAt)}</span>
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

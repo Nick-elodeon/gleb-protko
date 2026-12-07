@@ -1,0 +1,152 @@
+/**
+ * «Расчёт смет» end to end on a real database: create from a description (AI answer mocked, and the no-AI path), autosave with
+ * the revision lock, duplicate, link to an order, estimate → КП, PDF route, list search, rights (staff, Polar-only), bot intent.
+ */
+import { describe, it, expect, beforeAll, vi } from "vitest";
+import { useTestEnv, resetDb } from "./setup-db";
+
+useTestEnv();
+vi.mock("@/lib/queue", () => ({ Q: new Proxy({}, { get: (_t, k) => String(k) }), enqueue: vi.fn(async () => "job"), boss: vi.fn(), stopBoss: vi.fn(), useWorkerBoss: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }), headers: async () => new Headers() }));
+const box: { s: unknown } = { s: null };
+vi.mock("@/lib/auth", async (orig) => ({ ...(await orig<typeof import("@/lib/auth")>()), requireSession: async (min?: string) => {
+  const a = await orig<typeof import("@/lib/auth")>();
+  const s = box.s as { role: string } | null;
+  if (!s) throw new a.HttpError(401, "Нужно войти");
+  const rank: Record<string, number> = { viewer: 0, staff: 1, manager: 2, editor: 2, owner: 3 };
+  if (rank[s.role] < rank[min ?? "viewer"]) throw new a.HttpError(403, "Недостаточно прав");
+  return s;
+} }));
+const ai: { next: unknown } = { next: null };
+vi.mock("@/lib/ai/run-agent", async (orig) => ({ ...(await orig<typeof import("@/lib/ai/run-agent")>()), runAgent: vi.fn(async () => ai.next ?? { mode: "manual", runId: "r0", reason: "no_credit", reasonText: "x" }) }));
+
+const sess = (role: string, businesses: string[] = ["homestory", "polar"], userId = "00000000-0000-4000-8000-000000000001") =>
+  ({ userId, role, name: "T", job: role === "staff" ? "master" : "manager", businesses, flags: { finance: role === "owner", health: false, export: false, approve: false }, approveLimitCents: null, features: {} });
+const req = (url: string, method = "GET", body?: unknown) => new Request(`http://x${url}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
+
+let list: typeof import("@/app/api/estimates/route");
+let one: typeof import("@/app/api/estimates/[id]/route");
+let pdf: typeof import("@/app/api/estimates/[id]/pdf/route");
+let dbm: typeof import("@/lib/db");
+
+beforeAll(async () => {
+  await resetDb();
+  dbm = await import("@/lib/db");
+  list = await import("@/app/api/estimates/route");
+  one = await import("@/app/api/estimates/[id]/route");
+  pdf = await import("@/app/api/estimates/[id]/pdf/route");
+  await (await import("@/lib/estimates/service")).ensureCatalogSeeded(true);
+});
+
+const TEXT = "кухня, окно 2.40×2.60, тюль Yildiz 102, плотные Blek 24 на ленте 1:2, карниз 2.6, монтаж, доставка Юрмала";
+
+describe("estimates API", () => {
+  it("creates from a description with the AI answer: positions, catalog prices, rails, delivery zone; numbering continues the sheets", async () => {
+    box.s = sess("owner");
+    ai.next = { mode: "ai", runId: "r1", output: {
+      clientName: "Jānis", clientPhone: "", clientAddress: "", place: "Юрмала", delivery: true, montage: true, discountPercent: null, notes: "",
+      positions: [{ room: "Virtuve", productType: "curtains", windows: 1, widthM: 2.4, heightM: 2.6, corniceM: 2.6, cornice: true, note: "", toCheck: [], extras: [],
+        blocks: [{ kind: "tulle", fabric: "Yildiz 102", fold: null }, { kind: "blackout", fabric: "Blek 24", fold: 2 }] }],
+    } };
+    const res = await list.POST(req("/api/estimates", "POST", { text: TEXT }));
+    expect(res.status).toBe(201);
+    const j = await res.json();
+    expect(j.parse.mode).toBe("ai");
+    const e = j.estimate;
+    expect(e.number).toBe(425);
+    expect(e.doc.client.name).toBe("Jānis");
+    expect(e.doc.delivery).toMatchObject({ zone: "near", place: "Jūrmala", mode: "company" });
+    expect(e.doc.positions[0].extras[0]).toMatchObject({ rail: true, auto: { base: "cornice", k: 2 } });
+    const { calcEstimate } = await import("@/lib/estimates/calc");
+    const { calcContext } = await import("@/lib/estimates/service");
+    const { rules, catalog } = await calcContext();
+    const r = calcEstimate(e.doc, rules, catalog);
+    expect(r.positions[0].blocks[0].lines[0]).toMatchObject({ qty: 5.4, price: 1600 }); // 2.6×2+0.18 → 5.4; Yildiz 16 €
+    expect(r.positions[0].blocks[1].lines[0].price).toBe(5200);
+    expect(r.delivery).toBe(3000);
+    expect(r.positions[0].montage).toBe(Math.round(5.2 * 1600)); // two rails × 2.6 m × 16 €
+    expect(e.totalCents).toBe(r.totalWithDiscount);
+  });
+
+  it("without AI (no money): the simple parser fills, the reason does not name the engine", async () => {
+    ai.next = null;
+    const j = await (await list.POST(req("/api/estimates", "POST", { text: TEXT }))).json();
+    expect(j.parse.mode).toBe("simple");
+    expect(j.parse.reasonText).not.toMatch(/claude|anthropic|gemini/i);
+    expect(j.estimate.doc.positions[0]).toMatchObject({ room: "Virtuve", width: 2.4, height: 2.6, cornice: 2.6 });
+    expect(j.estimate.number).toBe(426);
+  });
+
+  it("autosave with the revision lock, duplicate, search, status filter", async () => {
+    const e = (await (await list.POST(req("/api/estimates", "POST", {}))).json()).estimate;
+    expect(e.doc.positions).toHaveLength(1);
+    const doc = { ...e.doc, client: { ...e.doc.client, name: "Ilze Ozola", phone: "29111222" }, discount: 10 };
+    const ok = await one.PATCH(req(`/api/estimates/${e.id}`, "PATCH", { doc, rev: e.rev }), ctx(e.id));
+    expect(ok.status).toBe(200);
+    const saved = (await ok.json()).estimate;
+    expect(saved.rev).toBe(e.rev + 1);
+    const stale = await one.PATCH(req(`/api/estimates/${e.id}`, "PATCH", { doc, rev: e.rev }), ctx(e.id));
+    expect(stale.status).toBe(409);
+    expect((await stale.json()).estimate.rev).toBe(saved.rev);
+    const dup = await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "duplicate" }), ctx(e.id));
+    expect(dup.status).toBe(201);
+    expect((await dup.json()).estimate.doc.client.name).toBe("Ilze Ozola");
+    const found = (await (await list.GET(req("/api/estimates?q=ozola"))).json()).estimates;
+    expect(found).toHaveLength(2);
+    await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "status", status: "archived" }), ctx(e.id));
+    expect((await (await list.GET(req("/api/estimates?q=ozola"))).json()).estimates).toHaveLength(1);
+    expect((await (await list.GET(req("/api/estimates?q=29111222&status=all"))).json()).estimates).toHaveLength(2);
+  });
+
+  it("PDF: a real A4 PDF in LV / RU, no internal cost section", async () => {
+    const e = (await (await list.GET(req("/api/estimates?q=Jānis"))).json()).estimates[0];
+    const res = await pdf.GET(req(`/api/estimates/${e.id}/pdf?lang=ru`), ctx(e.id));
+    expect(res.headers.get("content-type")).toBe("application/pdf");
+    const buf = Buffer.from(await res.arrayBuffer());
+    expect(buf.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(buf.length).toBeGreaterThan(20_000);
+    expect(buf.toString("latin1")).toContain("/Subtype /Image"); // the logo
+  });
+
+  it("link to an order → КП draft with one line per position and delivery", async () => {
+    const S = dbm.schema;
+    const [c] = await dbm.db().insert(S.contacts).values({ name: "Pēteris", phone: "+37120000000", businesses: ["homestory"] }).returning();
+    const [o] = await dbm.db().insert(S.orders).values({ number: 7001, contactId: c.id, kind: "sewing", address: "Mārupe, Liepu 1" }).returning();
+    const e = (await (await list.POST(req("/api/estimates", "POST", { text: TEXT }))).json()).estimate;
+    const linked = (await (await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "link_order", orderId: o.id }), ctx(e.id))).json()).estimate;
+    expect(linked.orderId).toBe(o.id);
+    expect(linked.doc.client.name).toBe("Pēteris");
+    expect(linked.doc.orderNo).toBe("7001");
+    const q = await (await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "to_quote" }), ctx(e.id))).json();
+    const { getQuote } = await import("@/lib/quote");
+    const quote = await getQuote(q.quoteId);
+    expect(quote.lines.length).toBe(2);
+    expect(quote.lines[1]).toMatchObject({ title: "Transporta pakalpojumi", price: 30 });
+  });
+
+  it("rights: staff and a Polar-only manager get 403; a viewer reads but cannot write", async () => {
+    box.s = sess("staff", ["homestory"]);
+    expect((await list.GET(req("/api/estimates"))).status).toBe(403);
+    box.s = sess("manager", ["polar"]);
+    expect((await list.GET(req("/api/estimates"))).status).toBe(403);
+    expect((await list.POST(req("/api/estimates", "POST", {}))).status).toBe(403);
+    box.s = sess("viewer", ["homestory"]);
+    expect((await list.GET(req("/api/estimates"))).status).toBe(200);
+    expect((await list.POST(req("/api/estimates", "POST", {}))).status).toBe(403);
+    box.s = sess("owner");
+  });
+});
+
+describe("bot intent «смета»", () => {
+  it("keyword or a dictated measurement; questions and tasks are not estimates", async () => {
+    const { estimateIntent } = await import("@/lib/estimates/bot");
+    expect(estimateIntent("Смета: кухня 2,4 на 2,6 тюль")).toMatchObject({ match: true, explicit: true, body: "кухня 2,4 на 2,6 тюль" });
+    expect(estimateIntent("tāme virtuve 2.4x2.6")).toMatchObject({ match: true, explicit: true });
+    expect(estimateIntent("спальня окно 1.8 на 2.5, тюль Peri, карниз")).toMatchObject({ match: true, explicit: false });
+    expect(estimateIntent("Анне: позвонить Иванову завтра")).toMatchObject({ match: false });
+    expect(estimateIntent("сколько стоит тюль 2 на 3?")).toMatchObject({ match: false });
+    expect(estimateIntent("сметана купить").match).toBe(false);
+  });
+});

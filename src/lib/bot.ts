@@ -262,6 +262,25 @@ export async function handleUpdate(u: TgUpdate) {
     if (linked && m.reply_to_message && t.trim() && await handleReply(chatId, linked, m.reply_to_message.message_id, t.trim())) return;
   }
 
+  // ---- «смета» (HomeStory): a voice note or a text describing windows → a draft estimate with a link (nothing goes to the client)
+  if (linked && psession && text && !text.startsWith("/")) {
+    const est = await import("./estimates/bot");
+    const intent = est.estimateIntent(text);
+    const { canWriteEstimates } = await import("./estimates/service");
+    if (intent.match && (intent.explicit || canWriteEstimates(psession))) {
+      const loc = localeOf(linked);
+      await pultSay(chatId, tgm.escapeHtml(tr(loc, "estimate.working")));
+      try {
+        const r = await est.estimateFromBot({ user: linked, session: psession, text, via: viaVoice ? "voice" : "text", locale: loc });
+        const { linkLine } = await import("./tgpult/io");
+        return void await pultSay(chatId, r.html + (r.path ? linkLine(r.path) : ""), r.path ? [pultRow(pultUrl(tr(loc, "estimate.open"), r.path))] : undefined);
+      } catch (e) {
+        console.error("[bot:estimate]", e);
+        return void await pultSay(chatId, tgm.escapeHtml(tr(loc, "estimate.failed")));
+      }
+    }
+  }
+
   // ---- other staff: a task from one line, otherwise the short help
   if (!studio) {
     if (!text || !linked || !psession) return void (text && await say(chatId, STAFF_HELP));

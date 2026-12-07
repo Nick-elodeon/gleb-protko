@@ -45,8 +45,9 @@ export const NAV_GROUPS: { title: string; items: (NavItem & { id: NavItemId })[]
 export const SETTINGS_NAV: NavItem & { id: NavItemId } = { id: "settings", href: "/settings", get label() { return tl("nav.common.nastroyki"); }, icon: "gear" };
 
 /** Пути карточек: на телефоне нижняя навигация там скрыта (SPEC §1.3). Списки и формы создания — не карточки. */
-const NOT_CARD = new Set(["new", "day", "passes", "print", "studio", "calendar", "approvals", "posts"]);
+const NOT_CARD = new Set(["new", "day", "estimates", "passes", "print", "studio", "calendar", "approvals", "posts"]);
 export function isCardPath(path: string): boolean {
+  if (/^\/orders\/estimates\/[^/]+/.test(path)) return true; // the estimate editor is a card; the list keeps the bottom nav
   const m = /^\/(orders|crm\/contacts|crm\/deals|tasks|inbox|lab|campaigns|content\/posts|bookings)\/([^/]+)/.exec(path);
   return !!m && !NOT_CARD.has(m[2]);
 }
@@ -55,7 +56,7 @@ export function isCardPath(path: string): boolean {
 export type Section = { id: string; label: string; tabs: SectionTab[]; show: string[]; /** Страницы с этим префиксом тоже показывают панель (M0-3: `/marketing/**`, `/ads/**`). */ showPrefix?: string[]; only?: Biz };
 export const SECTIONS: Section[] = [
   { id: "clients", get label() { return tl("common.common.klienty"); }, tabs: [{ href: "/crm/contacts", get label() { return tl("nav.navConfig.lyudi"); } }, { href: "/crm/deals", get label() { return tl("nav.navConfig.sdelki"); } }], show: ["/crm/contacts", "/crm/deals"] },
-  { id: "orders", get label() { return tl("nav.common.zakazy"); }, only: "homestory", tabs: [{ href: "/orders", get label() { return tl("nav.navConfig.doska"); } }, { href: "/orders/day", get label() { return tl("nav.navConfig.vyezdy"); } }], show: ["/orders", "/orders/day"] },
+  { id: "orders", get label() { return tl("nav.common.zakazy"); }, only: "homestory", tabs: [{ href: "/orders", get label() { return tl("nav.navConfig.doska"); } }, { href: "/orders/day", get label() { return tl("nav.navConfig.vyezdy"); } }, { href: "/orders/estimates", get label() { return tl("estimates.ui.title"); } }], show: ["/orders", "/orders/day", "/orders/estimates"] },
   { id: "bookings", get label() { return tl("nav.common.zapisi"); }, only: "polar", tabs: [{ href: "/bookings", get label() { return tl("nav.navConfig.den"); } }, { href: "/bookings/passes", get label() { return tl("nav.navConfig.abonementy"); } }], show: ["/bookings", "/bookings/passes"] },
   { id: "money", get label() { return tl("common.common.dengi"); }, tabs: [{ href: "/finance", get label() { return tl("nav.navConfig.platezhi"); } }, { href: "/finance/invoices", get label() { return tl("nav.navConfig.scheta"); }, match: ["/finance/invoices"] }, { href: "/finance/expenses", get label() { return tl("nav.navConfig.rashody"); }, match: ["/finance/expenses"] }, { href: "/finance/bank", get label() { return tl("nav.navConfig.bank"); }, match: ["/finance/bank"] },
     // wave 6B
@@ -286,7 +287,7 @@ export const ALL_SECTIONS: AllSection[] = [
   { id: "bookings", get title() { return tl("nav.navConfig.zapisiPolar2"); }, needs: "bookings", only: "polar", rows: [
     { href: "/bookings", get label() { return tl("nav.navConfig.den"); } }, { href: "/bookings/passes", get label() { return tl("nav.navConfig.abonementy"); } }, { href: "/bookings/new", get label() { return tl("nav.navConfig.novayaZapis"); } }] },
   { id: "orders", get title() { return tl("nav.navConfig.zakazyISdelkiHomestory"); }, needs: "orders", only: "homestory", rows: [
-    { href: "/orders", get label() { return tl("nav.common.zakazy"); } }, { href: "/crm/deals", get label() { return tl("nav.navConfig.sdelki"); } }, { href: "/orders/day", get label() { return tl("nav.navConfig.vyezdyNaDen"); } }, { href: "/orders/new", get label() { return tl("nav.navConfig.novyyZakaz"); } }] },
+    { href: "/orders", get label() { return tl("nav.common.zakazy"); } }, { href: "/crm/deals", get label() { return tl("nav.navConfig.sdelki"); } }, { href: "/orders/day", get label() { return tl("nav.navConfig.vyezdyNaDen"); } }, { href: "/orders/estimates", get label() { return tl("estimates.ui.title"); } }, { href: "/orders/new", get label() { return tl("nav.navConfig.novyyZakaz"); } }] },
 ];
 export function allSections(allowed: NavItemId[], scope: Scope, features: Record<string, boolean> | undefined, canDo: (action: string) => boolean): AllSection[] {
   return ALL_SECTIONS
@@ -315,7 +316,7 @@ export const SECTIONS_V2: Section[] = [
     { href: "/marketing", get label() { return tl("nav.navConfig.itog"); } }, { href: "/ads", get label() { return tl("nav.navConfig.obyavleniya"); }, match: ["/ads"] }, { href: "/lab", get label() { return tl("nav.common.chtoPoprobovat"); }, match: ["/lab"] },
     { href: "/campaigns", get label() { return tl("nav.navConfig.rassylki"); }, match: ["/campaigns"] }, { href: "/feedback", get label() { return tl("nav.navConfig.otzyvy"); }, match: ["/feedback"] },
   ], show: ["/marketing", "/ads", "/lab", "/campaigns", "/feedback"] },
-  { id: "orders", get label() { return tl("nav.navConfig.zakazyISdelki"); }, only: "homestory", tabs: [{ href: "/orders", get label() { return tl("nav.common.zakazy"); } }, { href: "/crm/deals", get label() { return tl("nav.navConfig.sdelki"); } }, { href: "/orders/day", get label() { return tl("nav.navConfig.vyezdy"); } }], show: ["/orders", "/crm/deals", "/orders/day"] },
+  { id: "orders", get label() { return tl("nav.navConfig.zakazyISdelki"); }, only: "homestory", tabs: [{ href: "/orders", get label() { return tl("nav.common.zakazy"); } }, { href: "/crm/deals", get label() { return tl("nav.navConfig.sdelki"); } }, { href: "/orders/day", get label() { return tl("nav.navConfig.vyezdy"); } }, { href: "/orders/estimates", get label() { return tl("estimates.ui.title"); } }], show: ["/orders", "/crm/deals", "/orders/day", "/orders/estimates"] },
   { id: "bookings", get label() { return tl("nav.common.zapisi"); }, only: "polar", tabs: [{ href: "/bookings", get label() { return tl("nav.navConfig.den"); } }, { href: "/bookings/passes", get label() { return tl("nav.navConfig.abonementy"); } }], show: ["/bookings", "/bookings/passes"] },
 ];
 export function sectionForV2(path: string): Section | null {

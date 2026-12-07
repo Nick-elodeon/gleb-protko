@@ -5,6 +5,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { withTx, mutate, emit, diff } from "@/lib/mutate";
+import { UserError } from "@/lib/crm/errors";
 import type { CarouselComposition } from "@/lib/content-core";
 import { withDerivedAlt } from "@/lib/content-core/carousel-alt-text";
 import { newKey, putObject } from "@/lib/storage";
@@ -50,6 +51,8 @@ export type BuildInput = {
   design?: PostDesign;
   /** Slide canvas. Default: the format of the previous version; a new carousel gets the format asked at creation (`carousel_options.format`), else 4:5. */
   format?: CanvasFormat;
+  /** Hand edits: the version the person edited. Another save in between (a second tab, the AI, a colleague) → 409, never a silent overwrite (SA `version`). */
+  expectedVersion?: number;
   /** The first build of a generation: write progress events (`carousel.progress` «n/m», `carousel.redraw`) for the creation screen. */
   progress?: boolean;
 };
@@ -59,6 +62,12 @@ const PLACEHOLDER_RE = /^(заголовок|virsraksts|headline)(\s+\d+)?$/iu;
 export function hasRealText(c: CarouselComposition, caption: string): boolean {
   if (caption.trim()) return true;
   return c.slides.some((s) => (s.copy.body ?? "").trim() || ((s.copy.headline ?? "").trim() && !PLACEHOLDER_RE.test(s.copy.headline.trim())));
+}
+
+/** SA layout editor `conflict`: the carousel changed since the person opened it. The edits stay in their tab. */
+export const VERSION_CONFLICT = "version_conflict";
+export function assertBaseVersion(current: number, base: number): void {
+  if (current !== base) throw new UserError("Карусель уже изменилась (например, ИИ или коллега сохранили новую версию). Ваши правки не потеряны: откройте актуальную версию с ними или скопируйте тексты.", 409, { code: VERSION_CONFLICT, version: current });
 }
 
 export async function currentLayers(postId: string): Promise<SlideLayer[] | null> {
@@ -295,6 +304,7 @@ export async function buildVersion(i: BuildInput): Promise<{ version: number; qu
     const [cur] = await tx.select({ v: schema.posts.currentVersion, caption: schema.posts.caption, status: schema.posts.status }).from(schema.posts).where(eq(schema.posts.id, i.postId)).for("update");
     // «Остановить» wins over a late result: a cancelled run commits no version (checked under the post's row lock)
     await assertRunAlive(i.postId, tx);
+    if (i.expectedVersion !== undefined) assertBaseVersion(cur?.v ?? 0, i.expectedVersion);
     const [last] = await tx.select({ v: schema.postVersions.version }).from(schema.postVersions).where(eq(schema.postVersions.postId, i.postId)).orderBy(desc(schema.postVersions.version)).limit(1);
     const v = Math.max(cur?.v ?? 0, last?.v ?? 0) + 1;
     quality.version = v;

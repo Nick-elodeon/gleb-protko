@@ -62,10 +62,10 @@ export const GET = route(async (req: Request, ctx: Ctx) => {
 const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("revise"), instruction: z.string().trim().min(2).max(1500), slide: z.number().int().min(1).max(12).optional(), manual: z.boolean().optional() }),
   z.object({ action: z.literal("regenerate"), manual: z.boolean().optional() }),
-  z.object({ action: z.literal("edit"), slide: z.number().int().min(1).max(12), patch: SlideCopyPatch }),
+  z.object({ action: z.literal("edit"), slide: z.number().int().min(1).max(12), patch: SlideCopyPatch, version: z.number().int().min(1).optional() }),
   /** Several slides edited by hand, saved as ONE version. */
-  z.object({ action: z.literal("edits"), edits: z.array(z.object({ slide: z.number().int().min(1).max(12), patch: SlideCopyPatch })).min(1).max(12) }),
-  z.object({ action: z.literal("caption"), caption: z.string().max(4000), hashtags: z.array(z.string().max(60)).max(30).optional() }),
+  z.object({ action: z.literal("edits"), edits: z.array(z.object({ slide: z.number().int().min(1).max(12), patch: SlideCopyPatch })).min(1).max(12), version: z.number().int().min(1).optional() }),
+  z.object({ action: z.literal("caption"), caption: z.string().max(4000), hashtags: z.array(z.string().max(60)).max(30).optional(), version: z.number().int().min(1).optional() }),
   z.object({ action: z.literal("background"), slide: z.number().int().min(1).max(12), assetId: z.string().uuid().nullable() }),
   z.object({ action: z.literal("source"), slide: z.number().int().min(1).max(12), source: z.enum(["design", "ai", "brand-photo"]) }),
   z.object({ action: z.literal("restore"), version: z.number().int().min(1) }),
@@ -84,9 +84,9 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
   switch (a.action) {
     case "revise": await queueGenerate(id, { instruction: a.instruction, slide: a.slide, actorId: actor.id ?? null, forceManual: a.manual }); return json({ ok: true, queued: true });
     case "regenerate": await queueGenerate(id, { actorId: actor.id ?? null, forceManual: a.manual }); return json({ ok: true, queued: true });
-    case "edits": { const r = await editSlides(id, a.edits, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
-    case "edit": { const r = await editSlide(id, a.slide, a.patch, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
-    case "caption": { const r = await editCaption(id, a.caption, a.hashtags, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
+    case "edits": { const r = await editSlides(id, a.edits, actor, a.version); return json({ ok: true, version: r.version, quality: r.quality }); }
+    case "edit": { const r = await editSlide(id, a.slide, a.patch, actor, a.version); return json({ ok: true, version: r.version, quality: r.quality }); }
+    case "caption": { const r = await editCaption(id, a.caption, a.hashtags, actor, a.version); return json({ ok: true, version: r.version, quality: r.quality }); }
     case "background": { const r = await setSlideBackground(id, a.slide, a.assetId, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
     case "source": { const r = await setSlideSource(id, a.slide, a.source, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
     case "restore": { const r = await restoreVersion(id, a.version, actor); return json({ ok: true, version: r.version, quality: r.quality }); }

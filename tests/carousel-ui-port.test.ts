@@ -219,3 +219,82 @@ describe("controller fixes: one version per save, Stories only as stories", () =
     await expect(posts.approvePost(p.id, new Date(Date.now() + 3 * 3600_000), "owner", { format: "feed", userId: ownerId })).rejects.toThrow(/только как сториз/);
   }, 120_000);
 });
+
+describe("re-check fixes: alt text in the slide editor (D2) and no silent overwrite between tabs (D4)", () => {
+  it("D2: the alt text typed in «Текст» is saved with the version and goes into the editor view, the ZIP and the publish package", async () => {
+    const p = await made("4:5");
+    const ed = await import("@/lib/content/editor/edit");
+    const r = await ed.saveLayers(p.id, [{ slide: 2, alt: "  Лампа на столе   у окна, тёплый свет " }], actor(ownerId), p.currentVersion);
+    expect(r).toMatchObject({ unchanged: false, version: p.currentVersion + 1 });
+    const c = (await D().select().from(S().posts).where(eq(S().posts.id, p.id)))[0]!.composition as { slides: { copy: { alt?: string } }[] };
+    expect(c.slides[1]!.copy.alt).toBe("Лампа на столе у окна, тёплый свет");
+    const view = await (await import("@/lib/content/editor/view")).loadEditorView(p.id, { userId: ownerId, role: "owner", businesses: ["polar", "homestory"] } as never);
+    expect(view!.slides[1]!.alt).toBe("Лампа на столе у окна, тёплый свет");
+    const zip = await (await import("@/lib/content/carousel/export")).exportPost(p.id, "zip");
+    expect(zip.alts[1]).toBe("Лампа на столе у окна, тёплый свет");
+    const { carouselAltTexts } = await import("@/lib/content-core/carousel-alt-text");
+    expect(carouselAltTexts(c as never)[1]).toBe("Лампа на столе у окна, тёплый свет");
+    // the same alt again = nothing to save; a text change without an alt edit derives the alt from the new text
+    expect(await ed.saveLayers(p.id, [{ slide: 2, alt: "Лампа на столе у окна, тёплый свет" }], actor(ownerId))).toMatchObject({ unchanged: true });
+    const layers = await build.currentLayers(p.id);
+    const { updateLayoutElement } = await import("@/lib/content-core/carousel-layout");
+    const l3 = updateLayoutElement(layers![2]!.layout, "headline", { text: "Лён и дуб" });
+    await ed.saveLayers(p.id, [{ slide: 3, layout: l3 }], actor(ownerId));
+    const c2 = (await D().select().from(S().posts).where(eq(S().posts.id, p.id)))[0]!.composition as { slides: { copy: { alt?: string } }[] };
+    expect(c2.slides[2]!.copy.alt?.startsWith("Лён и дуб")).toBe(true);
+    expect(c2.slides[1]!.copy.alt).toBe("Лампа на столе у окна, тёплый свет");
+    await expect(ed.saveLayers(p.id, [{ slide: 1, alt: "x".repeat(301) }], actor(ownerId))).rejects.toThrow(/длиннее 300/);
+  }, 120_000);
+
+  it("D4: a save from a tab that edited an older version is refused with «Карусель уже изменилась», nothing is written", async () => {
+    const p = await made("4:5");
+    const base = p.currentVersion;
+    const ed = await import("@/lib/content/editor/edit");
+    // tab A saves first
+    await ver.editSlides(p.id, [{ slide: 2, patch: { headline: "Из вкладки А" } }], actor(ownerId), base);
+    const after = (await D().select().from(S().posts).where(eq(S().posts.id, p.id)))[0]!;
+    expect(after.currentVersion).toBe(base + 1);
+    // tab B still shows `base`: its text save, layer save and caption save are refused
+    const conflict = { httpStatus: 409, extra: { code: "version_conflict", version: base + 1 } };
+    await expect(ver.editSlides(p.id, [{ slide: 2, patch: { headline: "Из вкладки Б" } }], actor(ownerId), base)).rejects.toMatchObject(conflict);
+    await expect(ver.editSlides(p.id, [{ slide: 2, patch: { headline: "Из вкладки Б" } }], actor(ownerId), base)).rejects.toThrow(/Карусель уже изменилась/);
+    const layers = await build.currentLayers(p.id);
+    const { updateLayoutElement } = await import("@/lib/content-core/carousel-layout");
+    await expect(ed.saveLayers(p.id, [{ slide: 2, layout: updateLayoutElement(layers![1]!.layout, "headline", { fontSize: 70 }) }], actor(ownerId), base)).rejects.toMatchObject(conflict);
+    await expect(ed.saveLayers(p.id, [{ slide: 2, alt: "Из вкладки Б" }], actor(ownerId), base)).rejects.toMatchObject(conflict);
+    await expect(ver.editCaption(p.id, "Подпись из вкладки Б", undefined, actor(ownerId), base)).rejects.toMatchObject(conflict);
+    const now = (await D().select().from(S().posts).where(eq(S().posts.id, p.id)))[0]!;
+    expect(now.currentVersion).toBe(base + 1);
+    expect((now.composition as { slides: { copy: { headline: string } }[] }).slides[1]!.copy.headline).toBe("Из вкладки А");
+    expect(now.caption).toBe(after.caption);
+    // with the latest version the same save goes through
+    await expect(ver.editSlides(p.id, [{ slide: 2, patch: { headline: "Из вкладки Б" } }], actor(ownerId), base + 1)).resolves.toMatchObject({ version: base + 2 });
+  }, 120_000);
+
+  it("D4: a race of two saves from the same base: the row lock lets exactly one through", async () => {
+    const p = await made("4:5");
+    const base = p.currentVersion;
+    const rs = await Promise.allSettled([
+      ver.editSlides(p.id, [{ slide: 2, patch: { headline: "Первая вкладка" } }], actor(ownerId), base),
+      ver.editSlides(p.id, [{ slide: 3, patch: { headline: "Вторая вкладка" } }], actor(ownerId), base),
+    ]);
+    expect(rs.filter((r) => r.status === "fulfilled").length).toBe(1);
+    expect((rs.find((r) => r.status === "rejected") as PromiseRejectedResult).reason).toMatchObject({ httpStatus: 409 });
+    expect((await D().select().from(S().posts).where(eq(S().posts.id, p.id)))[0]!.currentVersion).toBe(base + 1);
+  }, 120_000);
+
+  it("D4: through the route: POST {action:'edits', version: stale} → 409 with code version_conflict", async () => {
+    const p = await made("4:5");
+    await ver.editSlides(p.id, [{ slide: 2, patch: { headline: "Из вкладки А" } }], actor(ownerId));
+    const flags = await import("@/lib/auth/flags"); await flags.setFeatureFlag("content.carousel", true); flags.clearFeatureFlagCache();
+    const auth = await import("@/lib/auth");
+    const spy = vi.spyOn(auth, "requireSession").mockResolvedValue({ userId: ownerId, role: "owner", name: "T", job: "owner", businesses: ["polar", "homestory"], flags: {}, approveLimitCents: null, features: {} } as never);
+    try {
+      const route = await import("@/app/api/content/carousel/[id]/route");
+      const res = await route.POST(new Request(`http://x/api/content/carousel/${p.id}`, { method: "POST", body: JSON.stringify({ action: "edits", version: p.currentVersion, edits: [{ slide: 2, patch: { headline: "Из вкладки Б" } }] }) }), { params: Promise.resolve({ id: p.id }) });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: "version_conflict", error: expect.stringMatching(/Карусель уже изменилась/) });
+    } finally { spy.mockRestore(); }
+  }, 120_000);
+});
+

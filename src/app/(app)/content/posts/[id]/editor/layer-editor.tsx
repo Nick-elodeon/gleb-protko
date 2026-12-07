@@ -154,7 +154,7 @@ export function LayerEditor({ postId }: { postId: string }) {
     setBusy(true); setErr(null); setMsg(null);
     try {
       const slides = deck.map((l, i) => ({ slide: i + 1, layout: l })).filter((_, i) => dirty[i]);
-      const r = await post({ action: "save", slides }) as { unchanged?: boolean; version?: number };
+      const r = await post({ action: "save", slides, ...(v ? { version: v.version } : {}) }) as { unchanged?: boolean; version?: number };
       setMsg(r.unchanged ? "Изменений нет." : `Сохранено: версия ${r.version}`);
       await load();
     } catch (e) { setErr(errorMessage(e)); }

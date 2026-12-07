@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { api, errorMessage } from "@/lib/api-client";
+import { api, errorMessage, ApiError } from "@/lib/api-client";
 import { t } from "@/i18n";
 import {
   layoutToSvg, elementBox, imageCrop, canvasOf, hasProductCard, photoGradeCss, updateLayoutElement, fitCtaButton, moveLayoutElement, applyStyleToAllSlides,
@@ -22,16 +22,22 @@ const HEX = /^#[\da-f]{6}$/iu;
 
 type View = {
   version: number;
-  slides: { slide: number; layout: SlideLayout; backgroundUrl: string | null }[];
+  slides: { slide: number; layout: SlideLayout; backgroundUrl: string | null; alt: string }[];
   imageUrls: Record<string, string>;
   brand: { palette: string[] };
   fonts: { bundled: { family: string; dir: string; kind: string }[]; brand: { id: string; family: string; alias: string; weight: number; italic: boolean }[] };
   post: { business: string };
 };
-type Stored = { version: number; layouts: Record<number, SlideLayout> };
+/** `rebase`: the person chose «open the latest version with my edits» after a conflict (SA keepAndReload). */
+type Stored = { version: number; rebase?: boolean; layouts: Record<number, SlideLayout>; alts?: Record<number, string> };
 const draftKey = (postId: string) => `gp-carousel-edit:${postId}`;
-function readDraft(postId: string, version: number): Record<number, SlideLayout> {
-  try { const raw = sessionStorage.getItem(draftKey(postId)); const v = raw ? JSON.parse(raw) as Stored : null; return v && v.version === version ? v.layouts : {}; } catch { return {}; }
+const ALT_MAX = 300;
+/** Unsaved edits of this tab; a draft of another version is only used after an explicit «keep my edits» (SA readStoredDraft). */
+function readDraft(postId: string, version: number): { layouts: Record<number, SlideLayout>; alts: Record<number, string> } {
+  try {
+    const raw = sessionStorage.getItem(draftKey(postId)); const v = raw ? JSON.parse(raw) as Stored : null;
+    return v && (v.version === version || v.rebase) ? { layouts: v.layouts ?? {}, alts: v.alts ?? {} } : { layouts: {}, alts: {} };
+  } catch { return { layouts: {}, alts: {} }; }
 }
 const clearDraft = (postId: string) => { try { sessionStorage.removeItem(draftKey(postId)); } catch { /* optional */ } };
 
@@ -51,6 +57,8 @@ export function useLayoutEditor({ postId, version, slideIndex, enabled, onSaved 
   const [view, setView] = useState<View | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<SlideLayout[]>([]);
+  const [alts, setAlts] = useState<string[]>([]);
+  const [conflict, setConflict] = useState(false);
   const [past, setPast] = useState<SlideLayout[][]>([]);
   const [future, setFuture] = useState<SlideLayout[][]>([]);
   const [selectedId, setSelectedId] = useState<string | null>("headline");
@@ -65,8 +73,8 @@ export function useLayoutEditor({ postId, version, slideIndex, enabled, onSaved 
       const v = await api<View>(`/api/content/editor/${postId}`);
       setView(v); setLoadError(null);
       const kept = readDraft(postId, v.version);
-      setDrafts(v.slides.map((s, i) => kept[i] ?? s.layout)); setPast([]); setFuture([]);
-      if (Object.keys(kept).length) setMessage({ kind: "ok", text: t("content.le.draftRestored") });
+      setDrafts(v.slides.map((s, i) => kept.layouts[i] ?? s.layout)); setAlts(v.slides.map((s, i) => kept.alts[i] ?? s.alt)); setPast([]); setFuture([]); setConflict(false);
+      if (Object.keys(kept.layouts).length || Object.keys(kept.alts).length) setMessage({ kind: "ok", text: t("content.le.draftRestored") });
     } catch (e) { setLoadError(errorMessage(e)); }
   }, [postId]);
   useEffect(() => { if (enabled && (!view || view.version !== version)) void load(); }, [enabled, version]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -74,18 +82,29 @@ export function useLayoutEditor({ postId, version, slideIndex, enabled, onSaved 
   if (shown !== slideIndex) { setShown(slideIndex); setSelectedId("headline"); }
 
   const original = useMemo(() => view?.slides.map((s) => s.layout) ?? [], [view]);
+  const originalAlts = useMemo(() => view?.slides.map((s) => s.alt) ?? [], [view]);
+  const altChanged = useCallback((i: number) => Boolean(alts[i]?.trim()) && alts[i]!.trim() !== (originalAlts[i] ?? ""), [alts, originalAlts]);
   const layout = drafts[slideIndex];
   const bg = view?.slides[slideIndex]?.backgroundUrl ?? null;
   const rendered = useMemo(() => (layout && view ? renderSvg(layout, view, bg) : { svg: "", fits: true }), [layout, view, bg]);
   const [lastFit, setLastFit] = useState("");
   if (rendered.fits && rendered.svg && rendered.svg !== lastFit) setLastFit(rendered.svg);
-  const dirty = useMemo(() => drafts.flatMap((d, i) => (original[i] && JSON.stringify(d) !== JSON.stringify(original[i]) ? [i] : [])), [drafts, original]);
+  const layoutChanged = useCallback((i: number) => Boolean(original[i]) && JSON.stringify(drafts[i]) !== JSON.stringify(original[i]), [drafts, original]);
+  const dirty = useMemo(() => drafts.flatMap((_, i) => (layoutChanged(i) || altChanged(i) ? [i] : [])), [drafts, layoutChanged, altChanged]);
   const errors = useMemo(() => (view ? dirty.filter((i) => !renderSvg(drafts[i]!, view, view.slides[i]?.backgroundUrl ?? null).fits) : []), [dirty, drafts, view]);
   useEffect(() => {
     if (!view) return;
     if (!dirty.length) { clearDraft(postId); return; }
-    try { sessionStorage.setItem(draftKey(postId), JSON.stringify({ version: view.version, layouts: Object.fromEntries(dirty.map((i) => [i, drafts[i]])) })); } catch { /* optional */ }
-  }, [dirty, drafts, view, postId]);
+    const stored: Stored = { version: view.version, layouts: Object.fromEntries(dirty.filter(layoutChanged).map((i) => [i, drafts[i]!])), alts: Object.fromEntries(dirty.filter(altChanged).map((i) => [i, alts[i]!])) };
+    try { sessionStorage.setItem(draftKey(postId), JSON.stringify(stored)); } catch { /* optional */ }
+  }, [dirty, drafts, alts, view, postId, layoutChanged, altChanged]);
+  /** SA TextPane: the slide's alt text (screen readers, search; goes with the published post and the ZIP). */
+  const setAlt = (v: string) => { setAlts((a) => a.map((x, i) => (i === slideIndex ? v.slice(0, ALT_MAX) : x))); setMessage(null); };
+  /** After a conflict: open the latest version and keep my edits on top of it (SA keepAndReload). */
+  const keepAndReload = () => {
+    try { const raw = sessionStorage.getItem(draftKey(postId)); if (raw) sessionStorage.setItem(draftKey(postId), JSON.stringify({ ...JSON.parse(raw) as Stored, rebase: true })); } catch { /* optional */ }
+    setConflict(false); setMessage(null); onSaved();
+  };
   const selected = layout?.elements.find((e) => e.id === selectedId) ?? null;
 
   const commit = useCallback((next: SlideLayout[]) => { setPast((h) => [...h.slice(-(HISTORY_LIMIT - 1)), drafts]); setFuture([]); setDrafts(next); setMessage(null); }, [drafts]);
@@ -97,8 +116,8 @@ export function useLayoutEditor({ postId, version, slideIndex, enabled, onSaved 
   const patchSelected = (patch: Record<string, unknown>) => { if (selectedId) patchElement(selectedId, patch); };
   const undo = () => { const prev = past.at(-1); if (!prev) return; setFuture((f) => [drafts, ...f]); setDrafts(prev); setPast((h) => h.slice(0, -1)); };
   const redo = () => { const next = future[0]; if (!next) return; setPast((h) => [...h, drafts]); setDrafts(next); setFuture((f) => f.slice(1)); };
-  const resetSlide = () => { if (original[slideIndex]) patchLayout(original[slideIndex]!); };
-  const resetAll = () => { setDrafts(original); setPast([]); setFuture([]); clearDraft(postId); };
+  const resetSlide = () => { if (original[slideIndex]) patchLayout(original[slideIndex]!); setAlts((a) => a.map((x, i) => (i === slideIndex ? originalAlts[i] ?? "" : x))); };
+  const resetAll = () => { setDrafts(original); setAlts(originalAlts); setPast([]); setFuture([]); clearDraft(postId); };
   const applyAll = () => { if (selectedId && layout) commit(applyStyleToAllSlides(drafts, layout, selectedId)); };
   const nudgeSize = (delta: number) => {
     const el = selected;
@@ -153,11 +172,16 @@ export function useLayoutEditor({ postId, version, slideIndex, enabled, onSaved 
   /** All changed slides at once: ONE new version. */
   const save = async (): Promise<boolean> => {
     if (saving || !dirty.length || errors.length) return false;
-    setSaving(true); setMessage(null);
+    setSaving(true); setMessage(null); setConflict(false);
+    // SA save: the base version goes with the edits; another tab / the AI saved meanwhile → 409, the edits stay here
+    const slides = dirty.map((i) => ({ slide: i + 1, ...(layoutChanged(i) ? { layout: drafts[i] } : {}), ...(altChanged(i) ? { alt: alts[i]!.trim() } : {}) }));
     try {
-      await api(`/api/content/editor/${postId}`, { method: "POST", body: { action: "save", slides: dirty.map((i) => ({ slide: i + 1, layout: drafts[i] })) } });
+      await api(`/api/content/editor/${postId}`, { method: "POST", body: { action: "save", version: view?.version, slides } });
       clearDraft(postId); setMessage({ kind: "ok", text: t("content.le.saved") }); onSaved(); return true;
-    } catch (e) { setMessage({ kind: "error", text: errorMessage(e) }); return false; }
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && e.code === "version_conflict") setConflict(true);
+      setMessage({ kind: "error", text: errorMessage(e) }); return false;
+    }
     finally { setSaving(false); }
   };
 
@@ -170,7 +194,7 @@ export function useLayoutEditor({ postId, version, slideIndex, enabled, onSaved 
   const fontOptions = useMemo(() => view ? [...view.fonts.brand.map((f) => ({ value: f.alias, label: f.family, own: true })), ...view.fonts.bundled.map((f) => ({ value: f.family, label: f.family, own: false, kind: f.kind }))] : [], [view]);
 
   return {
-    view, loadError, layout, drafts, slideIndex, selectedId, setSelectedId, selected, dirty, errors, saving, message, save, undo, redo, canUndo: past.length > 0, canRedo: future.length > 0,
+    view, loadError, layout, drafts, slideIndex, alt: alts[slideIndex] ?? "", setAlt, conflict, keepAndReload, selectedId, setSelectedId, selected, dirty, errors, saving, message, save, undo, redo, canUndo: past.length > 0, canRedo: future.length > 0,
     resetSlide, resetAll, applyAll, nudgeSize, patchSelected, patchElement, patchLayout, palette, fontOptions, backgroundUrl: bg,
     canvasRef: setCanvasNode, rendered, lastFit, startDrag, moveDrag, endDrag, onKey, faces: view ? faces(view) : "",
   };
@@ -233,6 +257,11 @@ export function TextPane({ ed }: { ed: LayoutEditor }) {
       <p className="rounded-xl bg-ok/10 px-3 py-2 text-sm">{t("content.le.textNote")}</p>
       {field("headline", t("content.cw.headline"), 2, 180)}
       {field("body", t("content.cw.body"), 3, 1200)}
+      <div className="space-y-1">
+        <label className="label" htmlFor="le-alt">{t("content.le.alt")}</label>
+        <textarea id="le-alt" rows={3} maxLength={ALT_MAX} value={ed.alt} onChange={(e) => ed.setAlt(e.target.value)} className={area} data-testid="le-alt" />
+        <span className="flex justify-between gap-2 text-xs text-muted"><span>{t("content.le.altNote")}</span><span>{ed.alt.length}/{ALT_MAX}</span></span>
+      </div>
     </section>
   );
 }

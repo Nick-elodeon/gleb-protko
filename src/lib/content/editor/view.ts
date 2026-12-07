@@ -1,6 +1,7 @@
 /** Everything the editor page needs, in one read (package C). URLs only: no bytes, no storage keys of private files. */
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
+import { slideAlt } from "@/lib/content-core/carousel-alt-text";
 import type { Session } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { isPoolKey, isPublicMediaKey } from "@/lib/files/keys";
@@ -16,6 +17,8 @@ import { lessonsOf } from "./signals";
 export type EditorSlide = {
   slide: number; layout: SlideLayout; strategy: string; origin: string | null; custom: boolean; note?: string;
   backgroundUrl: string | null; backgroundAssetId: string | null; outputUrl: string | null; headline: string;
+  /** The slide's alt text (stored, else derived from its text; SA `slideAlt`). */
+  alt: string;
 };
 
 export async function loadEditorView(postId: string, s: Pick<Session, "userId" | "role" | "businesses">) {
@@ -45,10 +48,10 @@ export async function loadEditorView(postId: string, s: Pick<Session, "userId" |
   const imageUrls: Record<string, string> = {};
   for (const l of layers) for (const e of l.layout.elements) if (e.kind === "image" || e.kind === "logo") { const u = urlOf(redash(e.assetId)); if (u) imageUrls[e.assetId] = u; }
   for (const p of photos) imageUrls[p.id.replace(/-/gu, "")] = `/api/content/editor/photos/${p.id}`;
-  const comp = (post.composition as { slides?: { copy: { headline: string } }[] } | null)?.slides ?? [];
+  const comp = (post.composition as { slides?: { copy: { headline: string; body: string; alt?: string } }[] } | null)?.slides ?? [];
   const slides: EditorSlide[] = layers.map((l, i) => ({
     slide: l.slide, layout: l.layout, strategy: l.strategy, origin: l.origin, custom: Boolean(l.custom), note: l.note, backgroundAssetId: l.backgroundAssetId,
-    backgroundUrl: urlOf(l.backgroundAssetId), outputUrl: urlOf(post.outputAssetIds[i]), headline: comp[i]?.copy.headline ?? "",
+    backgroundUrl: urlOf(l.backgroundAssetId), outputUrl: urlOf(post.outputAssetIds[i]), headline: comp[i]?.copy.headline ?? "", alt: comp[i] ? slideAlt(comp[i]!) : "",
   }));
   const quality = post.quality as { pass: boolean; blocks: unknown[]; warns: unknown[] } | null;
   const snapshot = (post.lessonSnapshot as { lessons?: { id: string; rule: string; scope: string }[] } | null)?.lessons ?? [];

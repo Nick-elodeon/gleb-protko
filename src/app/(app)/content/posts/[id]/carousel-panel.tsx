@@ -13,7 +13,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
-import { api, errorMessage } from "@/lib/api-client";
+import { api, errorMessage, ApiError } from "@/lib/api-client";
 import { DateTimeField } from "@/components/ui/date-time-field";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { Dialog } from "@/components/ui/dialog";
@@ -109,6 +109,9 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   const [hist, setHist] = useState<{ stack: Draft[]; at: number }>({ stack: [{}], at: 0 });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inflight = useRef(false);
+  // SA conflict: another tab / the AI / a colleague saved a version meanwhile; the slide text drafts stay and can be put on the latest version
+  const [conflict, setConflict] = useState(false);
+  const keepDrafts = useRef(false);
 
   const load = useCallback(async () => {
     try { setD(await api<Detail>(`/api/content/carousel/${postId}${cmp ? `?compare=${cmp[0]}..${cmp[1]}` : ""}`)); } catch (e) { setErr(errorMessage(e)); }
@@ -129,7 +132,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   const formDirty = Object.entries(drafts).filter(([i, v]) => slides[+i] && (v.headline !== slides[+i]!.copy.headline || v.body !== slides[+i]!.copy.body)).map(([i]) => +i);
   const setDraft = (i: number, v: { headline: string; body: string }) => setHist((h) => ({ stack: [...h.stack.slice(0, h.at + 1), { ...h.stack[h.at], [i]: v }].slice(-60), at: Math.min(h.at + 1, 59) }));
   const resetDrafts = () => setHist({ stack: [{}], at: 0 });
-  useEffect(() => { resetDrafts(); }, [d?.post.currentVersion]);
+  useEffect(() => { if (keepDrafts.current) { keepDrafts.current = false; return; } resetDrafts(); }, [d?.post.currentVersion]);
   // SA «Правка»: the slide on the stage is the editable layout (drag, size, colour, background), all slides saved as one version.
   // Without the slide editor (flag `content.editor` or rights) the text form below stands in, also saved as one version.
   const ed = useLayoutEditor({ postId, version: d?.post.currentVersion ?? 0, slideIndex: index, enabled: editor && mode === "edit" && Boolean(d?.post.outputAssetIds.length), onSaved: () => void load() });
@@ -147,14 +150,17 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
     if (inflight.current) return false;
     inflight.current = true;
     const isDesign = body.action === "design";
-    setBusy(true); setErr(null); setMsg(null);
+    setBusy(true); setErr(null); setMsg(null); setConflict(false);
     if (isDesign) { setDesigning(String(body.choice)); setSlow(false); }
     const ctrl = new AbortController();
     const abort = setTimeout(() => ctrl.abort(), isDesign ? DESIGN_TIMEOUT_MS : 600_000);
     const hint = isDesign ? setTimeout(() => setSlow(true), 8000) : null;
     let done = false;
     try { await api(`/api/content/carousel/${postId}`, { method: "POST", body, signal: ctrl.signal }); setMsg(ok); await load(); done = true; }
-    catch (e) { if ((e as { name?: string })?.name === "AbortError") { setErr(t("content.design.timeout")); await load(); } else setErr(errorMessage(e)); }
+    catch (e) {
+      if ((e as { name?: string })?.name === "AbortError") { setErr(t("content.design.timeout")); await load(); }
+      else { setErr(errorMessage(e)); if (e instanceof ApiError && e.status === 409 && e.code === "version_conflict" && body.action === "edits") setConflict(true); }
+    }
     clearTimeout(abort); if (hint) clearTimeout(hint);
     inflight.current = false; setDesigning(null); setSlow(false); setBusy(false);
     return done;
@@ -231,7 +237,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   async function saveEdits() {
     if (canvasMode) { await ed.save(); return; }
     const edits = dirty.map((i) => ({ slide: i + 1, patch: { headline: drafts[i]!.headline, body: drafts[i]!.body } }));
-    if (await act({ action: "edits", edits }, t("content.cw.savedVersion"))) resetDrafts();
+    if (await act({ action: "edits", edits, version: p.currentVersion }, t("content.cw.savedVersion"))) resetDrafts();
   }
   async function askAi() {
     if (instr.trim().length < 2) return;
@@ -327,6 +333,10 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
       )}
       {p.error && !running && p.status !== "failed" && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm"><b>{t("content.cw.whatHappened")}</b> {p.error}</p>}
       {err && <p role="alert" className="text-sm font-semibold text-bad-text">{err}</p>}
+      {conflict && (
+        <button type="button" className="btn-secondary min-h-[40px] text-sm" data-testid="cw-keep-reload"
+          onClick={() => { keepDrafts.current = true; setConflict(false); setErr(null); void load(); }}>{t("content.le.keepAndReload")}</button>
+      )}
       {msg && <p role="status" className="text-sm font-semibold text-ok-text">{msg}</p>}
 
       {showMoment && (
@@ -401,6 +411,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
             <div className="space-y-1 text-sm" style={{ width: stageWidth }}>
               {ed.errors.map((i) => <p key={i} role="alert" className="text-bad-text">{t("content.le.slideError", { n: i + 1 })}</p>)}
               {ed.message && <p role={ed.message.kind === "error" ? "alert" : "status"} className={ed.message.kind === "error" ? "text-bad-text" : "text-ok-text"}>{ed.message.text}</p>}
+              {ed.conflict && <button type="button" className="btn-secondary min-h-[40px] text-sm" data-testid="le-keep-reload" onClick={ed.keepAndReload}>{t("content.le.keepAndReload")}</button>}
             </div>
           )}
           {designing && (
@@ -459,7 +470,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
                     </div>
                   )}
                   <div><label className="label" htmlFor="cap">{t("content.cw.caption")}</label>
-                    <CaptionEdit key={`${p.currentVersion}${readOnly}`} initial={p.caption} disabled={locked || busy || readOnly} onSave={(c) => void act({ action: "caption", caption: c }, t("content.cw.captionSaved"))} /></div>
+                    <CaptionEdit key={`${p.currentVersion}${readOnly}`} initial={p.caption} disabled={locked || busy || readOnly} onSave={(c) => void act({ action: "caption", caption: c, version: p.currentVersion }, t("content.cw.captionSaved"))} /></div>
                   <details className="text-xs text-ink-2"><summary className="cursor-pointer font-bold">{t("content.cw.alts")}</summary><ol className="mt-1 list-decimal pl-5">{d.alts.map((a, i) => <li key={i}>{a}</li>)}</ol></details>
                   <p className="text-xs text-muted" data-testid="cost">{t("content.cw.spent", { eur: eur(d.spent.cents), runs: d.spent.runs })}</p>
                   <div>

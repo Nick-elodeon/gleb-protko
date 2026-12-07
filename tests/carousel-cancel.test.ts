@@ -63,7 +63,8 @@ beforeEach(async () => {
         if (deafUntil) await deafUntil;
         else await new Promise<void>((resolve, reject) => {
           const t = setTimeout(() => resolve(), 15_000);
-          opts.signal?.addEventListener("abort", () => { clearTimeout(t); call.aborted = true; reject(new Error("aborted")); }, { once: true });
+          const stop = () => { clearTimeout(t); call.aborted = true; reject(new Error("aborted")); };
+          if (opts.signal?.aborted) stop(); else opts.signal?.addEventListener("abort", stop, { once: true });
         });
       }
       return { candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: PNG.toString("base64") } }] } }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1290, candidatesTokensDetails: [{ modality: "IMAGE", tokenCount: 1290 }] } };
@@ -227,6 +228,63 @@ describe("«Остановить» stops the paid run", () => {
     });
     expect(threw).toBe(true);
   }, 30_000);
+});
+
+describe("D5: one-off paid picture calls honour the run's cancel signal", () => {
+  it("«новая картинка» and «фон слайда — картинка» inside a run: the request is aborted and the cancel is not turned into «не удалось»; no call after a cancel", async () => {
+    const p = await create();
+    await pipe.generateCarousel(p.id, actor(ownerId));
+    const { withCancel } = await import("@/lib/ai/cancel");
+    const regen = await import("@/lib/content/editor/regen");
+    const ver = await import("@/lib/content/carousel/versions");
+    const v0 = (await post(p.id)).currentVersion;
+    // the picture allowance of the post is not what is tested here: the first build's pictures do not count
+    const freeAllowance = () => D().delete(S().aiRuns).where(eq(S().aiRuns.agentKey, "slide_image"));
+    await freeAllowance();
+    // aborted while the picture is drawn
+    for (const call of [() => regen.regenerateSlidePicture(p.id, 2, actor(ownerId)), () => ver.setSlideSource(p.id, 2, "ai", actor(ownerId))]) {
+      await freeAllowance();
+      const ac = new AbortController();
+      blockAt = imageCalls.length + 1; onBlock = async () => { ac.abort(); };
+      const err = await withCancel(ac.signal, call).then(() => null, (e: Error) => e);
+      expect(err?.name, String(err?.message)).toBe("RunCancelled");
+      expect(imageCalls.at(-1)!.aborted).toBe(true);
+    }
+    // already stopped: no paid call at all
+    const n = imageCalls.length; blockAt = null;
+    const ac = new AbortController(); ac.abort();
+    await expect(withCancel(ac.signal, () => regen.regenerateSlidePicture(p.id, 2, actor(ownerId)))).rejects.toMatchObject({ name: "RunCancelled" });
+    await expect(withCancel(ac.signal, () => ver.setSlideSource(p.id, 3, "ai", actor(ownerId)))).rejects.toMatchObject({ name: "RunCancelled" });
+    expect(imageCalls.length).toBe(n);
+    expect((await post(p.id)).currentVersion).toBe(v0);
+    // outside a run nothing changed: the same call still works
+    await freeAllowance();
+    await expect(regen.regenerateSlidePicture(p.id, 2, actor(ownerId))).resolves.toMatchObject({ version: v0 + 1 });
+  }, 90_000);
+
+  it("autoRegenerate after a generation stops at the cancel: no picture for the next lost slides", async () => {
+    const p = await create();
+    // every picture of the first build fails → the AI slides fall back to typography with a note («картинка не получилась»)
+    gem.setGeminiFixture({ async generateContent() { imageCalls.push({ aborted: false }); throw new Error("provider down"); } } as never);
+    await pipe.generateCarousel(p.id, actor(ownerId));
+    const regen = await import("@/lib/content/editor/regen");
+    const lost = regen.lostPictures((await build.currentLayers(p.id)) ?? []);
+    expect(lost.length).toBeGreaterThanOrEqual(2);
+    await D().delete(S().postEvents).where(and(eq(S().postEvents.postId, p.id), eq(S().postEvents.type, `carousel.auto_regen.${(await post(p.id)).currentVersion}`)));
+    const ac = new AbortController();
+    const calls: { aborted: boolean }[] = [];
+    gem.setGeminiFixture({
+      async generateContent(_m: string, _r: unknown, opts: { signal?: AbortSignal }) {
+        const c = { aborted: false }; calls.push(c); ac.abort();
+        await new Promise<void>((_res, rej) => { const t = setTimeout(() => rej(new Error("not aborted")), 15_000); opts.signal?.addEventListener("abort", () => { clearTimeout(t); c.aborted = true; rej(new Error("aborted")); }, { once: true }); if (opts.signal?.aborted) { clearTimeout(t); c.aborted = true; rej(new Error("aborted")); } });
+        throw new Error("unreachable");
+      },
+    } as never);
+    const { withCancel } = await import("@/lib/ai/cancel");
+    await expect(withCancel(ac.signal, () => regen.autoRegenerate(p.id, actor(ownerId)))).rejects.toMatchObject({ name: "RunCancelled" });
+    expect(calls.length).toBe(1);
+    expect(calls[0]!.aborted).toBe(true);
+  }, 90_000);
 });
 
 describe("«Доработать → Применить к этой карусели» through the route", () => {

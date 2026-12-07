@@ -11,6 +11,7 @@ import { UserError } from "@/lib/crm/errors";
 import type { Actor } from "@/lib/mutate";
 import { logEvent } from "@/lib/posts";
 import { buildVersion, currentLayers } from "@/lib/content/carousel/build";
+import { isRunCancelled, throwIfCancelled } from "@/lib/ai/cancel";
 import { editable } from "@/lib/content/carousel/versions";
 import { loadBrief } from "@/lib/content/carousel/composer";
 import { downloadProductPicture, generateSlidePicture, isGeminiImageReady, AiUnavailable, REFUSAL_TEXT } from "@/lib/content/carousel/images";
@@ -50,9 +51,12 @@ export async function regenerateSlidePicture(postId: string, slide: number, acto
       if ("asset" in r) reference = r.asset.id;
     }
     let asset;
+    // inside a carousel run (autoRegenerate after a generation) «Остановить» stops this paid call too (ai/cancel.ts): no call after a cancel
+    throwIfCancelled();
     try {
       asset = await generateSlidePicture({ prompt: v.prompt, artDirection: composition.artDirection, referenceAssetId: reference, postId, business: brief.business, createdBy: actor.id ?? null, infographic: v.strategy === "infographic" });
     } catch (e) {
+      if (isRunCancelled(e)) throw e;
       if (e instanceof AiUnavailable) throw new UserError(`${REFUSAL_TEXT[e.reason as keyof typeof REFUSAL_TEXT] ?? "Картинку сейчас сделать нельзя."} Текст и макет остались прежними.`, 409);
       throw new UserError("Картинку сделать не удалось, ничего не изменилось. Попробуйте ещё раз позже.", 409);
     }
@@ -87,10 +91,12 @@ export async function autoRegenerate(postId: string, actor: Actor): Promise<{ tr
   await logEvent(postId, `carousel.auto_regen.${post.v}`, `Слайды ${lost.join(", ")}: картинка не получилась, пробую ещё раз`);
   const tried: number[] = [], fixed: number[] = [];
   for (const n of lost) {
+    throwIfCancelled();
     const c = await regenCheck(postId, n);
     if (!c.can) break;
     tried.push(n);
-    try { await regenerateSlidePicture(postId, n, actor); fixed.push(n); } catch { /* the slide stays typographic with its note */ }
+    // a stopped run ends the loop (no paid call for the next slides); any other failure leaves the slide typographic with its note
+    try { await regenerateSlidePicture(postId, n, actor); fixed.push(n); } catch (e) { if (isRunCancelled(e)) throw e; }
   }
   return { tried, fixed };
 }

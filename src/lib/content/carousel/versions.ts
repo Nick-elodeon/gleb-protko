@@ -13,7 +13,8 @@ import { carouselComposition } from "@/lib/content-core";
 import { UserError } from "@/lib/crm/errors";
 import { isLocked } from "@/lib/posts";
 import type { Actor } from "@/lib/mutate";
-import { buildVersion, currentLayers } from "./build";
+import { assertBaseVersion, buildVersion, currentLayers } from "./build";
+import { isRunCancelled, throwIfCancelled } from "@/lib/ai/cancel";
 import type { SlideLayer } from "./render";
 import { getKit } from "./brand";
 import { PICKABLE_TEMPLATES, withBrandType, type BrandDesign, type PostDesign } from "./design";
@@ -47,9 +48,10 @@ export const SlideCopyPatch = z.object({
 }).strict();
 
 /** Edit the copy of one slide by hand. Other slides, their pictures and files stay as they are; the new version records `edit`. */
-export async function editSlide(postId: string, slide: number, patch: z.infer<typeof SlideCopyPatch>, actor: Actor) {
+export async function editSlide(postId: string, slide: number, patch: z.infer<typeof SlideCopyPatch>, actor: Actor, baseVersion?: number) {
   const p = SlideCopyPatch.parse(patch);
-  const { composition } = await editable(postId);
+  const { composition, post } = await editable(postId);
+  if (baseVersion !== undefined) assertBaseVersion(post.currentVersion, baseVersion);
   const s = composition.slides[slide - 1];
   if (!s) throw new UserError(`Слайда ${slide} нет в карусели.`, 400);
   const next: CarouselComposition = structuredClone(composition);
@@ -57,13 +59,15 @@ export async function editSlide(postId: string, slide: number, patch: z.infer<ty
   for (const [k, v] of Object.entries(p)) { if (v === "") delete copy[k]; else if (v !== undefined) copy[k] = v; }
   delete copy.alt;
   const [cur] = await db().select({ caption: schema.posts.caption }).from(schema.posts).where(eq(schema.posts.id, postId));
-  return buildVersion({ postId, composition: carouselComposition.parse(next), caption: cur?.caption ?? "", source: "edit", instruction: `Слайд ${slide}: правка текста вручную`, actorId: actor.id ?? null });
+  return buildVersion({ postId, composition: carouselComposition.parse(next), caption: cur?.caption ?? "", source: "edit", instruction: `Слайд ${slide}: правка текста вручную`, actorId: actor.id ?? null, ...(baseVersion !== undefined ? { expectedVersion: baseVersion } : {}) });
 }
 
 /** Hand edits of several slides saved together (SA: «Сохранить как новую версию» = one version for all edited slides). */
-export async function editSlides(postId: string, edits: { slide: number; patch: z.infer<typeof SlideCopyPatch> }[], actor: Actor) {
+/** `baseVersion`: the version the person edited; another save in between → 409, nothing written (SA `version` / conflict). */
+export async function editSlides(postId: string, edits: { slide: number; patch: z.infer<typeof SlideCopyPatch> }[], actor: Actor, baseVersion?: number) {
   if (!edits.length) throw new UserError("Нечего сохранять: изменений нет.", 400);
-  const { composition } = await editable(postId);
+  const { composition, post } = await editable(postId);
+  if (baseVersion !== undefined) assertBaseVersion(post.currentVersion, baseVersion);
   const next: CarouselComposition = structuredClone(composition);
   for (const e of edits) {
     const p = SlideCopyPatch.parse(e.patch);
@@ -75,14 +79,15 @@ export async function editSlides(postId: string, edits: { slide: number; patch: 
   }
   const nums = [...new Set(edits.map((e) => e.slide))].sort((a, b) => a - b);
   const [cur] = await db().select({ caption: schema.posts.caption }).from(schema.posts).where(eq(schema.posts.id, postId));
-  return buildVersion({ postId, composition: carouselComposition.parse(next), caption: cur?.caption ?? "", source: "edit", instruction: `${nums.length === 1 ? `Слайд ${nums[0]}` : `Слайды ${nums.join(", ")}`}: правка текста вручную`, actorId: actor.id ?? null });
+  return buildVersion({ postId, composition: carouselComposition.parse(next), caption: cur?.caption ?? "", source: "edit", instruction: `${nums.length === 1 ? `Слайд ${nums[0]}` : `Слайды ${nums.join(", ")}`}: правка текста вручную`, actorId: actor.id ?? null, ...(baseVersion !== undefined ? { expectedVersion: baseVersion } : {}) });
 }
 
-export async function editCaption(postId: string, caption: string, hashtags: string[] | undefined, actor: Actor) {
-  const { composition } = await editable(postId);
+export async function editCaption(postId: string, caption: string, hashtags: string[] | undefined, actor: Actor, baseVersion?: number) {
+  const { composition, post } = await editable(postId);
+  if (baseVersion !== undefined) assertBaseVersion(post.currentVersion, baseVersion);
   if (caption.length > 2200) throw new UserError("Подпись длиннее 2200 знаков — Instagram её не примет.", 422);
   if (hashtags) await db().update(schema.posts).set({ hashtags: hashtags.slice(0, 30) }).where(eq(schema.posts.id, postId));
-  return buildVersion({ postId, composition, caption, source: "edit", instruction: "Подпись: правка вручную", actorId: actor.id ?? null });
+  return buildVersion({ postId, composition, caption, source: "edit", instruction: "Подпись: правка вручную", actorId: actor.id ?? null, ...(baseVersion !== undefined ? { expectedVersion: baseVersion } : {}) });
 }
 
 /** The person's own photo as the picture of a slide (local, nothing goes to a provider). Any image asset of the library. */
@@ -208,10 +213,11 @@ export async function setSlideSource(postId: string, slide: number, source: "des
     if (!(await isGeminiImageReady(postId))) throw new UserError("Картинки сейчас сделать нельзя: нет ключа или исчерпан лимит. Слайд остаётся дизайнерским.", 409);
     const visual = s.visual.strategy === "generated-context" || s.visual.strategy === "infographic" ? s.visual : { strategy: "generated-context" as const, depictsExactProduct: false as const, prompt: `${s.copy.headline}. ${s.copy.body}`.trim().slice(0, 400) };
     next = carouselComposition.parse({ ...composition, slides: composition.slides.map((x, i) => (i === slide - 1 ? { ...x, visual } : x)) });
+    throwIfCancelled(); // in a run: no paid call after «Остановить»
     try {
       const a = await generateSlidePicture({ prompt: visual.prompt, artDirection: composition.artDirection, referenceAssetId: null, postId, business: post.business, createdBy: actor.id ?? null, infographic: visual.strategy === "infographic" });
       keep[slide - 1] = { assetId: a.id, origin: "ai" };
-    } catch (e) { throw new UserError(`Картинку сделать не удалось${e instanceof AiUnavailable ? `: ${e.message}` : ""} — слайд остаётся как был.`, 409); }
+    } catch (e) { if (isRunCancelled(e)) throw e; throw new UserError(`Картинку сделать не удалось${e instanceof AiUnavailable ? `: ${e.message}` : ""} — слайд остаётся как был.`, 409); }
   } else {
     const used = Object.values(keep).map((k) => k.assetId).filter((x): x is string => Boolean(x));
     const [pick] = await pickBrandPhotos(post.business, [`${s.copy.headline} ${s.copy.body}`], used, { anyFits: true });

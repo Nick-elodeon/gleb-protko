@@ -242,7 +242,7 @@ describe("D5: one-off paid picture calls honour the run's cancel signal", () => 
     const freeAllowance = () => D().delete(S().aiRuns).where(eq(S().aiRuns.agentKey, "slide_image"));
     await freeAllowance();
     // aborted while the picture is drawn
-    for (const call of [() => regen.regenerateSlidePicture(p.id, 2, actor(ownerId)), () => ver.setSlideSource(p.id, 2, "ai", actor(ownerId))]) {
+    for (const call of [() => regen.regenerateSlidePicture(p.id, 2, actor(ownerId)), () => ver.setSlideSource(p.id, 2, "ai", actor(ownerId))] as (() => Promise<unknown>)[]) {
       await freeAllowance();
       const ac = new AbortController();
       blockAt = imageCalls.length + 1; onBlock = async () => { ac.abort(); };

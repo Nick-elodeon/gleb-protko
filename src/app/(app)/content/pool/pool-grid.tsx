@@ -9,6 +9,7 @@ import clsx from "clsx";
 import { Icon } from "@/components/ui";
 import { SelectionBar } from "@/components/ui/selection-bar";
 import { useToast } from "@/components/ui/toast";
+import { restorePatch } from "@/lib/pool/bulk-undo";
 
 const LAYOUT_KEY = "gp-pool-layout";
 
@@ -107,8 +108,8 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
       {selecting && picked.size > 0 && (
         <SelectionBar count={picked.size} total={items.length} onAll={() => setPicked(new Set(items.map((c) => c.id)))} onClear={clearPicked}>
           {tab === "archive"
-            ? <button className="btn-ghost px-3" disabled={bulkBusy} onClick={() => void bulk(() => ({ state: "inbox" }), () => ({ state: "archived" }), t("content.poolView.vernuliN"))}>{t("content.poolView.vernutIzArhiva")}</button>
-            : <button className="btn-ghost px-3" disabled={bulkBusy} onClick={() => void bulk(() => ({ state: "archived" }), () => ({ state: "inbox" }), t("content.poolView.vArhivN"))}>{t("content.poolView.vArhiv")}</button>}
+            ? <button className="btn-ghost px-3" disabled={bulkBusy} onClick={() => void bulk(() => ({ state: "inbox" }), restorePatch, t("content.poolView.vernuliN"))}>{t("content.poolView.vernutIzArhiva")}</button>
+            : <button className="btn-ghost px-3" disabled={bulkBusy} onClick={() => void bulk(() => ({ state: "archived" }), restorePatch, t("content.poolView.vArhivN"))}>{t("content.poolView.vArhiv")}</button>}
           {(["homestory", "polar"] as const).map((b) => <button key={b} className="btn-ghost px-3" disabled={bulkBusy} onClick={() => void bulk(() => ({ business: b }), (c) => ({ business: c.business }), t("content.poolView.brendN", { biz: BIZ[b] }))}>{BIZ[b]}</button>)}
         </SelectionBar>
       )}

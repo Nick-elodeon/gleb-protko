@@ -11,6 +11,7 @@ export function safeReturnTo(value: string | string[] | null | undefined): strin
   const v = Array.isArray(value) ? value[0] : value;
   if (!v || v.length > 600 || /[\\\r\n#]/.test(v) || !v.startsWith("/") || v.startsWith("//")) return null;
   const path = v.split("?")[0];
+  if (path.split("/").some((seg) => seg === ".." || seg === "." || /^%2e(%2e)?$/i.test(seg))) return null;
   if (path === "/") return v;
   return RETURN_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`)) ? v : null;
 }

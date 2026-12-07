@@ -832,5 +832,10 @@
   "content.postPage.backQueue": "Rinda",
   "content.postPage.backScreen": "Atpakaļ",
   "content.poolView.formatyTitle": "JPG, PNG, HEIC · MP4, MOV. Zīmolu izvēlēsieties materiāla kartītē.",
-  "content.poolView.limityFayla": "Foto līdz 50 MB, video līdz 2 GB. Galvenais ceļš ir Telegram bots."
+  "content.poolView.limityFayla": "Foto līdz 50 MB, video līdz 2 GB. Galvenais ceļš ir Telegram bots.",
+  "content.libraryView.razdely": "Bibliotēkas sadaļas",
+  "content.libraryView.tabKarusel": "Karuseļi",
+  "content.libraryView.tabVideo": "Video",
+  "content.libraryView.tabThreads": "Threads",
+  "content.libraryView.sozdanieOstanovleno": "izveide apturēta"
 }

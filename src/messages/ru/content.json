@@ -832,5 +832,10 @@
   "content.postPage.backQueue": "Очередь",
   "content.postPage.backScreen": "Назад",
   "content.poolView.formatyTitle": "JPG, PNG, HEIC · MP4, MOV. Бренд выберете в карточке материала.",
-  "content.poolView.limityFayla": "Фото до 50 МБ, видео до 2 ГБ. Основной путь — Telegram-бот."
+  "content.poolView.limityFayla": "Фото до 50 МБ, видео до 2 ГБ. Основной путь — Telegram-бот.",
+  "content.libraryView.razdely": "Разделы библиотеки",
+  "content.libraryView.tabKarusel": "Карусели",
+  "content.libraryView.tabVideo": "Видео",
+  "content.libraryView.tabThreads": "Threads",
+  "content.libraryView.sozdanieOstanovleno": "создание остановлено"
 }

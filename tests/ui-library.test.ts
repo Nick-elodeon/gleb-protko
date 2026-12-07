@@ -31,17 +31,20 @@ const mkPost = async (status: string, o: { business?: "polar" | "homestory"; bri
 const dl = (postId: string, status: string, n: string) => ({ postId, business: "polar" as const, channel: "facebook", format: "feed", requestKey: `ui-lib-${n}-${postId}`, status: status as never });
 
 describe("pure: what a card shows, the order, the build percent", () => {
-  it("delivery tells the truth: partial, uncertain, failed publication, and «не создался» without slides", async () => {
-    const p = await import("@/lib/content/d/library-status");
-    const none = p.NO_DELIVERIES;
-    expect(p.shownStatus("approved", true, { ...none, total: 2, published: 1, failed: 1 })).toBe("published_partial");
-    expect(p.shownStatus("approved", true, { ...none, total: 2, published: 1, unknown: 1 })).toBe("uncertain");
-    expect(p.shownStatus("failed", true, { ...none, total: 1, failed: 1 })).toBe("failed");
-    expect(p.shownStatus("failed", false, none)).toBe("creation_failed");
-    expect(p.shownStatus("failed", true, none)).toBe("failed");
-    expect(p.shownStatus("scheduled", true, { ...none, total: 1, sending: 1 })).toBe("publishing");
-    expect(p.shownStatus("approved", true, { ...none, total: 2, published: 2 })).toBe("published");
-    expect(p.shownStatus("pending_approval", true, none)).toBe("pending_approval");
+  it("delivery tells the truth (the queue's rule): partial, uncertain, failed, manual channels, «не создался»", async () => {
+    const p = await import("@/lib/content/d/library-shown");
+    const d = (status: string, channel = "facebook") => ({ channel, status, scheduledAt: null, createdAt: new Date() });
+    expect(p.shownStatus("approved", true, [d("published"), d("failed", "instagram")])).toBe("published_partial");
+    expect(p.shownStatus("approved", true, [d("published"), d("unknown", "instagram")])).toBe("uncertain");
+    expect(p.shownStatus("failed", true, [d("failed")])).toBe("failed");
+    expect(p.shownStatus("failed", false, [])).toBe("creation_failed");
+    expect(p.shownStatus("failed", true, [])).toBe("failed");
+    expect(p.shownStatus("scheduled", true, [d("submitting")])).toBe("publishing");
+    expect(p.shownStatus("approved", true, [d("published"), d("published", "instagram")])).toBe("published");
+    expect(p.shownStatus("pending_approval", true, [])).toBe("pending_approval");
+    // D4: one rule with the queue (classify): a manual channel still waiting keeps the post «scheduled»; once done it is «published»
+    expect(p.shownStatus("scheduled", true, [d("published"), d("queued", "manual:instagram")])).toBe("scheduled");
+    expect(p.shownStatus("scheduled", true, [d("published"), d("published", "manual:instagram")])).toBe("published");
   });
   it("«Сначала требующие внимания»: review, failures, drafts, approved, scheduled, published last; ties keep the incoming order", async () => {
     const p = await import("@/lib/content/d/library-status");
@@ -120,5 +123,52 @@ describe("libraryList: статус по доставке, сортировка,
     expect(r.items.map((i) => i.post.id)).toEqual([p.id]);
     expect((await lib.listTags(owner)).find((t) => t.id === a.id)!.name).toBe("скидка");
     await expect(lib.renameTag(owner, b.id, "Скидка")).rejects.toMatchObject({ httpStatus: 409 });
+  });
+});
+
+describe("review fixes D1 D2 D5 D11 D12", () => {
+  it("D1: favourite / tag undo reverses only what the action changed", async () => {
+    const lib = await import("@/lib/content/d/library");
+    const a = await mkPost("draft"), b = await mkPost("draft"), c = await mkPost("draft");
+    await lib.organize(owner, [a.id], { op: "favorite" });
+    const r = await lib.organize(owner, [a.id, b.id, c.id], { op: "favorite" });
+    expect(r.changedIds!.sort()).toEqual([b.id, c.id].sort());
+    await lib.organize(owner, r.changedIds!, { op: "unfavorite" });
+    expect((await lib.libraryList(owner, { favorite: true })).items.map((i) => i.post.id)).toEqual([a.id]);
+    // un-favourite of a mixed set reports only the ones that were favourites
+    expect((await lib.organize(owner, [a.id, b.id], { op: "unfavorite" })).changedIds).toEqual([a.id]);
+    const tag = (await lib.createTag(owner, "polar", "x")).tag;
+    await lib.organize(owner, [a.id], { op: "addTag", tagId: tag.id });
+    const t = await lib.organize(owner, [a.id, b.id], { op: "addTag", tagId: tag.id });
+    expect(t.changedIds).toEqual([b.id]);
+    await lib.organize(owner, t.changedIds!, { op: "removeTag", tagId: tag.id });
+    expect((await lib.libraryList(owner, { tagIds: [tag.id] })).items.map((i) => i.post.id)).toEqual([a.id]);
+    expect((await lib.organize(owner, [a.id, c.id], { op: "removeTag", tagId: tag.id })).changedIds).toEqual([a.id]);
+  });
+  it("D2: pool bulk undo restores each card's own state and hold reason", async () => {
+    const { restorePatch } = await import("@/lib/pool/bulk-undo");
+    expect(restorePatch({ state: "ready", holdReason: null })).toEqual({ state: "ready" });
+    expect(restorePatch({ state: "hold", holdReason: "consent_revoked:organic" })).toEqual({ state: "hold", holdReason: "consent_revoked:organic" });
+    expect(restorePatch({ state: "inbox", holdReason: null })).toEqual({ state: "inbox" });
+  });
+  it("D5: every word must occur in the caption, request, cover headline or business name; D11: pagination and total in SQL", async () => {
+    const lib = await import("@/lib/content/d/library");
+    const p1 = await mkPost("draft", { brief: "летняя акция на купель" });
+    await D().update(S().posts).set({ caption: "Скидка для семьи" }).where((await import("drizzle-orm")).eq(S().posts.id, p1.id));
+    await mkPost("draft", { brief: "зимняя акция" });
+    await mkPost("draft", { brief: "шторы", business: "homestory" });
+    const q = async (x: string) => (await lib.libraryList(owner, { q: x })).items.map((i) => i.post.id);
+    expect(await q("акция купель")).toEqual([p1.id]);
+    expect(await q("купель семьи")).toEqual([p1.id]);
+    expect(await q("скидка зимняя")).toEqual([]);
+    expect((await q("homestory шторы")).length).toBe(1);
+    for (let i = 0; i < 5; i++) await mkPost("draft", { brief: `страница ${i}` });
+    const pg = await lib.libraryList(owner, { limit: 3, offset: 3, sort: "new" });
+    expect(pg.items.length).toBe(3); expect(pg.total).toBe(8);
+  });
+  it("D12: returnTo with dot segments is refused", async () => {
+    const r = await import("@/lib/ui/return-to");
+    for (const bad of ["/content/../x", "/content/./x", "/content/%2e%2e/x", "/content/../../evil"]) expect(r.safeReturnTo(bad)).toBeNull();
+    expect(r.safeReturnTo("/content/library?q=a..b")).toBe("/content/library?q=a..b");
   });
 });

@@ -5,15 +5,15 @@ import { Icon } from "@/components/ui";
 import { bizName, type Tag } from "./library-types";
 
 /** «Управлять тегами» (SA ManageTags): список тегов с числом постов, переименование на месте (Enter/Сохранить, Esc — отмена), удаление через подтверждение родителя, создание нового. */
-export function ManageTags({ tags, businesses, busy, onRename, onDelete, onCreate }: {
-  tags: Tag[]; businesses: string[]; busy: boolean;
+export function ManageTags({ tags, businesses, defaultBusiness, busy, onRename, onDelete, onCreate }: {
+  tags: Tag[]; businesses: string[]; defaultBusiness?: string; busy: boolean;
   onRename: (id: string, name: string) => Promise<boolean>; onDelete: (tag: Tag) => void; onCreate: (business: string, name: string) => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<string>();
   const [draft, setDraft] = useState("");
   const [name, setName] = useState("");
-  const [biz, setBiz] = useState(businesses[0] ?? "polar");
+  const [biz, setBiz] = useState(defaultBusiness && businesses.includes(defaultBusiness) ? defaultBusiness : businesses[0] ?? "polar");
   const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);
   const close = () => { setOpen(false); setEditing(undefined); trigger.current?.focus(); };
   useEffect(() => {

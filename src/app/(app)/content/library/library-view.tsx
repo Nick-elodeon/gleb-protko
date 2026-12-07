@@ -18,8 +18,8 @@ import { LibraryCard } from "./library-card";
 import { LAYOUT_KEY, PAGE, bizName, formatLabel, libraryUrl, statusLabel, titleOf, type Best, type Item, type Layout, type LibrarySort, type Resp, type Tag } from "./library-types";
 
 const FORMATS = ["story", "post", "carousel", "reel"] as const;
-type Post = { changed?: number; skipped?: number; note?: string; tag?: Tag };
-type Settled = { id: string; title: string; ok: boolean };
+type Post = { changed?: number; skipped?: number; note?: string; tag?: Tag; changedIds?: string[] };
+type Settled = { id: string; title: string; outcome: "ready" | "failed" | "stopped" };
 
 /** Показывает детей, только если ожидание затянулось: обновление быстрее ~300 мс не мигает скелетом (SA AfterDelay). */
 function AfterDelay({ children }: { children: React.ReactNode }) {
@@ -28,7 +28,9 @@ function AfterDelay({ children }: { children: React.ReactNode }) {
   return shown ? <>{children}</> : null;
 }
 
-export function LibraryView({ businesses, canWrite, scope = "all" }: { businesses: string[]; canWrite: boolean; scope?: string }) {
+export function LibraryView({ businesses, writable, scope = "all", threads = false, video = false }: { businesses: string[]; writable: string[]; scope?: string; threads?: boolean; video?: boolean }) {
+  const canWrite = writable.length > 0;
+  const canWriteIn = (b: string) => writable.includes(b);
   const toast = useToast();
   const router = useRouter();
   const sp = useSearchParams();
@@ -49,9 +51,13 @@ export function LibraryView({ businesses, canWrite, scope = "all" }: { businesse
   const [delIds, setDelIds] = useState<string[] | null>(null);
   const [delTag, setDelTag] = useState<Tag | null>(null);
   const [live, setLive] = useState<Record<string, number | null>>({});
-  const [settled, setSettled] = useState<Settled | null>(null);
+  const [settled, setSettled] = useState<Settled[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
+  // другой бизнес в шапке: отмеченное в прежнем списке больше не видно и не должно попасть под массовое действие
+  useEffect(() => { setPicked(new Set()); }, [biz]);
   const seq = useRef(0);
+  const anotherLock = useRef(false);
+  const launchKeys = useRef(new Map<string, string>());
 
   useEffect(() => { try { const v = localStorage.getItem(LAYOUT_KEY); if (v === "list" || v === "grid") setLayout(v); } catch { /* необязательно */ } }, []);
   const chooseLayout = (v: Layout) => { setLayout(v); try { localStorage.setItem(LAYOUT_KEY, v); } catch { /* необязательно */ } };
@@ -89,27 +95,31 @@ export function LibraryView({ businesses, canWrite, scope = "all" }: { businesse
     catch (e) { toast.error(e); } finally { setMore(false); }
   }
 
-  // Карточки «создаётся N%»: ход работы читается раз в 4 с; когда сборка закончилась — тост «Открыть карусель» и обновлённый список.
+  // Карточки «создаётся N%»: ход работы читается раз в 4 с, пока вкладка видна; когда сборка закончилась — тост с итогом (готова / не создалась / остановлена).
+  // Пост, который пропал из ответа (удалён), больше не опрашивается: страница перечитывается.
   const building = useMemo(() => (data?.items ?? []).filter((i) => i.shown === "generating").map((i) => i.id), [data]);
+  const itemsRef = useRef<Item[]>([]);
+  itemsRef.current = data?.items ?? [];
   useEffect(() => {
     if (!building.length) return;
     let stop = false;
     const tick = async () => {
+      if (document.visibilityState === "hidden") return;
       try {
-        const r = await api<{ progress: Record<string, { status: string; shown: string; percent: number | null }> }>(`/api/content/library?view=progress&ids=${building.join(",")}`);
+        const r = await api<{ progress: Record<string, { status: string; shown: string; hasOutput: boolean; percent: number | null }> }>(`/api/content/library?view=progress&ids=${building.join(",")}`);
         if (stop) return;
         setLive((cur) => { const n = { ...cur }; for (const [id, v] of Object.entries(r.progress)) n[id] = v.percent; return n; });
-        const done = Object.entries(r.progress).find(([, v]) => v.status !== "generating");
-        if (done) {
-          const it = data?.items.find((i) => i.id === done[0]);
-          setSettled({ id: done[0], title: it ? titleOf(it) : "", ok: done[1].status !== "failed" });
-          await load();
-        }
+        const gone = building.filter((id) => !r.progress[id]);
+        const done = Object.entries(r.progress).filter(([, v]) => v.status !== "generating");
+        if (done.length) setSettled((cur) => [...cur, ...done.map(([id, v]) => ({ id, title: itemsRef.current.find((i) => i.id === id) ? titleOf(itemsRef.current.find((i) => i.id === id)!) : "", outcome: (v.shown === "failed" || v.shown === "creation_failed" ? "failed" : v.hasOutput ? "ready" : "stopped") as Settled["outcome"] }))]);
+        if (done.length || gone.length) await load();
       } catch { /* следующий опрос */ }
     };
     const x = window.setInterval(() => void tick(), 4000);
-    return () => { stop = true; window.clearInterval(x); };
-  }, [building, data, load]);
+    const vis = () => { if (document.visibilityState === "visible") void tick(); };
+    document.addEventListener("visibilitychange", vis);
+    return () => { stop = true; window.clearInterval(x); document.removeEventListener("visibilitychange", vis); };
+  }, [building, load]);
 
   // «/» — в поиск, как в SA (не из полей ввода и не с модификаторами)
   useEffect(() => {
@@ -131,23 +141,24 @@ export function LibraryView({ businesses, canWrite, scope = "all" }: { businesse
   const post = useCallback(async (body: Record<string, unknown>) => api<Post>("/api/content/library", { method: "POST", body }), []);
   const chunks = (ids: string[]) => Array.from({ length: Math.ceil(ids.length / 100) }, (_, k) => ids.slice(k * 100, k * 100 + 100));
 
-  /** Обратимое действие над постами (избранное, тег): выполняется сразу, откат — кнопкой в тосте, итог пишется под панелью. */
+  /** Обратимое действие над постами (избранное, тег): откат трогает только то, что действие реально изменило (`changedIds` с сервера). */
   async function reversible(ids: string[], forward: Record<string, unknown>, back: Record<string, unknown>, ok: string) {
     if (!ids.length || bulk.busy) return;
     setBulk({ busy: true, result: "" });
     try {
-      let skipped = 0;
-      for (const c of chunks(ids)) skipped += (await post({ ...forward, ids: c })).skipped ?? 0;
+      let skipped = 0; const changed: string[] = [];
+      for (const c of chunks(ids)) { const r = await post({ ...forward, ids: c }); skipped += r.skipped ?? 0; changed.push(...(r.changedIds ?? [])); }
       const text = skipped ? `${ok} ${t("content.libraryView.propushenoDrugogoBiznesa", { n: skipped })}` : ok;
       setBulk({ busy: false, result: text });
-      toast.undo(text, async () => { for (const c of chunks(ids)) await post({ ...back, ids: c }); await load(); });
+      if (changed.length) toast.undo(text, async () => { for (const c of chunks(changed)) await post({ ...back, ids: c }); await load(); });
       await load();
     } catch (e) { setBulk({ busy: false, result: "" }); toast.error(e); }
   }
   const favorite = (ids: string[], on: boolean) => reversible(ids, { action: "favorite", on }, { action: "favorite", on: !on }, on ? t("content.libraryView.dobavlenoVIzbrannoe", { n: ids.length }) : t("content.libraryView.ubranoIzIzbrannogo", { n: ids.length }));
-  const tagIds = (tagId: string, mode: "add" | "remove") => reversible([...picked], { action: mode === "add" ? "addTag" : "removeTag", tagId }, { action: mode === "add" ? "removeTag" : "addTag", tagId }, t("content.libraryView.tegiObnovleny", { n: picked.size }));
+  const pickedVisible = () => items.filter((i) => picked.has(i.id)).map((i) => i.id);
+  const tagIds = (tagId: string, mode: "add" | "remove") => reversible(pickedVisible(), { action: mode === "add" ? "addTag" : "removeTag", tagId }, { action: mode === "add" ? "removeTag" : "addTag", tagId }, t("content.libraryView.tegiObnovleny", { n: pickedVisible().length }));
   async function createAndAdd(name: string) {
-    const first = byId([...picked][0]);
+    const first = byId(pickedVisible()[0]);
     const business = biz || first?.business || businesses[0];
     setBulk({ busy: true, result: "" });
     try { const r = await post({ action: "createTag", business, name }); setBulk({ busy: false, result: "" }); if (r.tag) { await load(); await tagIds(r.tag.id, "add"); } }
@@ -162,7 +173,7 @@ export function LibraryView({ businesses, canWrite, scope = "all" }: { businesse
       // всё удалено — отметки снимаются; что-то осталось — выбор сохраняется, чтобы было видно, что именно не удалилось
       if (!skipped) setPicked((cur) => new Set([...cur].filter((id) => !ids.includes(id))));
       setBulk({ busy: false, result: text }); toast.ok(text); await load();
-    } catch (e) { setBulk({ busy: false, result: "" }); toast.error(e); }
+    } catch (e) { setBulk({ busy: false, result: "" }); toast.error(e); await load(); }
     setDelIds(null);
   }
   async function renameTag(id: string, name: string) {
@@ -183,11 +194,17 @@ export function LibraryView({ businesses, canWrite, scope = "all" }: { businesse
   }
   /** «Сделать ещё одну такую»: тот же запрос, бизнес, язык и стиль — сборка стартует сразу, без второго «Создать» (SA autostart). */
   async function another(it: Item) {
+    // один запуск за раз и один ключ на карточку, пока нет ответа: повтор (двойной клик, обрыв ответа) вернёт тот же пост, а не второй платный запуск
+    if (anotherLock.current || bulk.busy || !canWriteIn(it.business)) return;
+    anotherLock.current = true;
+    const key = launchKeys.current.get(it.id) ?? crypto.randomUUID();
+    launchKeys.current.set(it.id, key);
     setBulk({ busy: true, result: "" });
     try {
-      const r = await api<{ id: string }>("/api/content/carousel", { method: "POST", body: { business: it.business, request: it.brief.slice(0, 4000), language: it.language, preset: it.preset ?? undefined, origin: "library" } });
+      const r = await api<{ id: string }>("/api/content/carousel", { method: "POST", body: { business: it.business, request: it.brief.slice(0, 4000), language: it.language, preset: it.preset ?? undefined, origin: "library", launchKey: key } });
+      launchKeys.current.delete(it.id);
       router.push(withReturnTo(`/content/posts/${r.id}`, here));
-    } catch (e) { toast.error(e); setBulk({ busy: false, result: "" }); }
+    } catch (e) { toast.error(e); setBulk({ busy: false, result: "" }); anotherLock.current = false; }
   }
   async function copyRequests() {
     const text = items.filter((i) => picked.has(i.id)).map((i) => i.brief || i.caption || titleOf(i)).join("\n\n---\n\n");
@@ -213,16 +230,21 @@ export function LibraryView({ businesses, canWrite, scope = "all" }: { businesse
   const grouped = sort === "new" || sort === "old" || sort === "date";
   const grid = layout === "grid" ? "grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4" : "grid grid-cols-1 gap-2";
   const card = (it: Item) => (
-    <LibraryCard item={it} layout={layout} selecting={selecting} picked={picked.has(it.id)} canWrite={canWrite} busy={bulk.busy} returnTo={here} tagNames={it.tagIds.map(tagName).filter(Boolean)} percent={live[it.id] ?? null}
+    <LibraryCard item={it} layout={layout} selecting={selecting} picked={picked.has(it.id)} canWrite={canWriteIn(it.business)} busy={bulk.busy} returnTo={here} tagNames={it.tagIds.map(tagName).filter(Boolean)} percent={live[it.id] ?? null}
       onPick={() => toggle(it.id)} onFavorite={() => void favorite([it.id], !it.favorite)} onDelete={() => setDelIds([it.id])} onAnother={() => void another(it)} />
   );
 
   return (
     <div className="space-y-4">
+      <nav className="flex flex-wrap gap-1.5" aria-label={t("content.libraryView.razdely")}>
+        <span aria-current="page" className="rounded-full bg-primary px-3 py-1.5 text-sm font-semibold text-white">{t("content.libraryView.tabKarusel")}</span>
+        {video && <Link href="/content/video" className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-muted ring-1 ring-line hover:text-ink">{t("content.libraryView.tabVideo")}</Link>}
+        {threads && <Link href="/content/threads" className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-muted ring-1 ring-line hover:text-ink">{t("content.libraryView.tabThreads")}</Link>}
+      </nav>
       <LibraryToolbar query={q} onQuery={setQ} sort={sort} onSort={setSort} layout={layout} onLayout={chooseLayout} searchRef={searchRef} format={format} onFormat={setFormat} formats={FORMATS.map((f) => ({ value: f, label: formatLabel(f) }))}
         canSelect={canWrite && totalCount > 0} selecting={selecting} onToggleSelect={() => { setSelecting((v) => !v); setPicked(new Set()); setBulk({ busy: false, result: "" }); }} status={statusRow}>
         <button type="button" className={clsx("btn-ghost px-3", fav && "border-primary text-primary")} aria-pressed={fav} onClick={() => setFav((v) => !v)}>★ {t("content.libraryView.izbrannoe")}{fav || favCount ? ` · ${favCount}` : ""}</button>
-        {canWrite && <ManageTags tags={tags} businesses={businesses} busy={bulk.busy} onRename={renameTag} onDelete={setDelTag} onCreate={createTag} />}
+        {canWrite && <ManageTags tags={tags} businesses={writable} defaultBusiness={biz || writable[0]} busy={bulk.busy} onRename={renameTag} onDelete={setDelTag} onCreate={createTag} />}
       </LibraryToolbar>
       {tags.some((x) => x.n > 0 || x.id === tag) && (
         <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("content.libraryView.tegi")}>
@@ -245,13 +267,13 @@ export function LibraryView({ businesses, canWrite, scope = "all" }: { businesse
         </section>
       )}
 
-      {settled && (
-        <div role="status" className="card flex flex-wrap items-center gap-2 p-3 text-sm" data-testid="job-toast">
-          <span><strong translate="no">{settled.title}</strong> — {settled.ok ? t("content.libraryView.karuselGotova") : t("content.libraryView.karuselNeSozdalas")}</span>
-          <Link className="btn-ghost ml-auto px-3" href={withReturnTo(`/content/posts/${settled.id}`, here)}>{t("content.libraryView.otkrytKarusel")}</Link>
-          <button type="button" className="btn-quiet px-2" aria-label={t("content.libraryView.zakryt")} onClick={() => setSettled(null)}>×</button>
+      {settled.map((st) => (
+        <div key={st.id} role={st.outcome === "failed" ? "alert" : "status"} className="card flex flex-wrap items-center gap-2 p-3 text-sm" data-testid="job-toast">
+          <span><strong translate="no">{st.title}</strong> — {st.outcome === "ready" ? t("content.libraryView.karuselGotova") : st.outcome === "failed" ? t("content.libraryView.karuselNeSozdalas") : t("content.libraryView.sozdanieOstanovleno")}</span>
+          <Link className="btn-ghost ml-auto px-3" href={withReturnTo(`/content/posts/${st.id}`, here)}>{t("content.libraryView.otkrytKarusel")}</Link>
+          <button type="button" className="btn-quiet px-2" aria-label={t("content.libraryView.zakryt")} onClick={() => setSettled((cur) => cur.filter((x) => x.id !== st.id))}>×</button>
         </div>
-      )}
+      ))}
 
       {err ? <EmptyState type="error" text={err} action={<button className="btn-primary px-3" onClick={() => void load()}>{t("content.libraryView.povtorit")}</button>} />
         : !data ? <AfterDelay><EmptyState type="loading" rows={3} /></AfterDelay>
@@ -274,9 +296,9 @@ export function LibraryView({ businesses, canWrite, scope = "all" }: { businesse
         )}
 
       {selecting && canWrite && (
-        <LibraryBulkBar count={picked.size} visibleCount={selectable.length} deletableCount={visiblePicked.filter((i) => i.deletable).length} busy={bulk.busy} result={bulk.result} tags={tags} showBusiness={businesses.length > 1 && !biz}
+        <LibraryBulkBar count={visiblePicked.length} visibleCount={selectable.length} deletableCount={visiblePicked.filter((i) => i.deletable).length} busy={bulk.busy} result={bulk.result} tags={tags} showBusiness={businesses.length > 1 && !biz}
           onSelectAll={() => setPicked((cur) => new Set([...cur, ...selectable.map((i) => i.id)]))} onClear={clearSel} onCopy={() => void copyRequests()}
-          onDelete={() => setDelIds(visiblePicked.filter((i) => i.deletable).map((i) => i.id))} onFavorite={(on) => void favorite([...picked], on)} onTag={(id, mode) => void tagIds(id, mode)} onCreateTag={(n) => void createAndAdd(n)} />
+          onDelete={() => setDelIds(visiblePicked.filter((i) => i.deletable).map((i) => i.id))} onFavorite={(on) => void favorite(pickedVisible(), on)} onTag={(id, mode) => void tagIds(id, mode)} onCreateTag={(n) => void createAndAdd(n)} />
       )}
 
       <ConfirmDialog open={!!delIds} onClose={() => setDelIds(null)} danger busy={bulk.busy} title={t("content.libraryView.udalitVybrannoe", { n: delIds?.length ?? 0 })} description={t("content.libraryView.udalyatsyaTolko")} confirmLabel={t("content.libraryView.udalit")}

@@ -5,32 +5,12 @@
 export type LibrarySort = "new" | "old" | "attention" | "date";
 export const LIBRARY_SORTS: readonly LibrarySort[] = ["new", "old", "attention", "date"] as const;
 
-/** Per post: what its (not cancelled) deliveries say. */
-export type DeliverySum = { total: number; published: number; failed: number; unknown: number; sending: number; queued: number };
-export const NO_DELIVERIES: DeliverySum = { total: 0, published: 0, failed: 0, unknown: 0, sending: 0, queued: 0 };
-
 /** Statuses a card can show: the post's own plus the ones only deliveries know about. */
 export const SHOWN_STATUSES = ["draft", "generating", "ready", "pending_approval", "approved", "scheduled", "publishing", "published", "published_partial", "uncertain", "failed", "creation_failed", "rejected"] as const;
 export type ShownStatus = (typeof SHOWN_STATUSES)[number];
 
 /** Statuses the filter row hides while no card has them (the chosen one always stays). */
 export const HIDDEN_WHEN_EMPTY: readonly ShownStatus[] = ["draft", "generating", "ready", "publishing", "failed", "creation_failed", "uncertain", "approved", "scheduled", "published_partial", "rejected"];
-
-/**
- * SA PUB-02: «Опубликована частично» / «Неясно» / «Не опубликована» come from the latest delivery; a post that failed before it had
- * any slide or delivery is `creation_failed` («Не создалась»), not a failed publication.
- */
-export function shownStatus(status: string, hasOutput: boolean, d: DeliverySum = NO_DELIVERIES): ShownStatus | string {
-  if (d.total > 0) {
-    if (d.unknown) return "uncertain";
-    if (d.failed) return d.published ? "published_partial" : "failed";
-    if (d.sending) return "publishing";
-    if (d.queued) return status;
-    if (d.published === d.total) return "published";
-  }
-  if (status === "failed" && !hasOutput && !d.total) return "creation_failed";
-  return status;
-}
 
 const RANK: Record<string, number> = { pending_approval: 0, ready: 0, failed: 1, creation_failed: 1, uncertain: 1, draft: 2, generating: 2, rejected: 2, approved: 3, scheduled: 4, publishing: 5, published_partial: 6, published: 7 };
 /** «Сначала требующие внимания»: review first, then what failed, drafts, approved, scheduled, published last (unknown status last). */

@@ -492,10 +492,13 @@ export async function reschedulePost(postId: string, at: Date, actor = "owner", 
     await cancelPublishJobs(postId);
     await enqueue(Q.publishPost, { postId }, { startAfter: at, singletonKey: `publish:${postId}:${at.toISOString()}` });
   } catch (e) {
-    // the new job did not go in: put the old time back, so the post is not left without a job
-    await db().update(schema.posts).set({ status: before.status, scheduledAt: before.scheduledAt, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
-    await db().update(D).set({ scheduledAt: before.scheduledAt }).where(and(inArray(D.id, before.deliveryIds), eq(D.status, "queued")));
-    if (before.scheduledAt) await enqueue(Q.publishPost, { postId }, { startAfter: before.scheduledAt, singletonKey: `publish:${postId}:${before.scheduledAt.toISOString()}` }).catch(() => undefined);
+    // the new job did not go in: put the old time back, but only if the post is still where this move left it (nobody changed it meanwhile)
+    const [back] = await db().update(schema.posts).set({ status: before.status, scheduledAt: before.scheduledAt, updatedAt: new Date() })
+      .where(and(eq(schema.posts.id, postId), inArray(schema.posts.status, ["approved", "scheduled"]), eq(schema.posts.scheduledAt, at))).returning({ id: schema.posts.id });
+    if (back) {
+      await db().update(D).set({ scheduledAt: before.scheduledAt }).where(and(inArray(D.id, before.deliveryIds), eq(D.status, "queued"), eq(D.scheduledAt, at)));
+      if (before.scheduledAt) await enqueue(Q.publishPost, { postId }, { startAfter: before.scheduledAt, singletonKey: `publish:${postId}:${before.scheduledAt.toISOString()}` }).catch(() => undefined);
+    }
     throw e;
   }
   await logEvent(postId, "rescheduled", `${at.toISOString()} · ${before.n} публикац.`, actor);

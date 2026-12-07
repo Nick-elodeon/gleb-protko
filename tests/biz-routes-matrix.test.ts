@@ -494,6 +494,23 @@ describe("подтверждённые дыры: чужое — 403, своё и
     const { setIdeaUsed } = await import("@/lib/content/d/ideas");
     await expect(setIdeaUsed(viewer as never, (f.hIdea as { id: string }).id, true)).rejects.toThrow();
   });
+  // Moving a live post (posts/[id] POST reschedule): viewer, other business and a person without the approval right are refused; an approver passes
+  it("posts/[id] POST reschedule: наблюдатель, чужое предприятие и не утверждающий — отказ; утверждающий — ок", async () => {
+    const [post] = await D().insert(S().posts).values({ business: "polar", format: "story", status: "scheduled", caption: "c", brief: "b", scheduledAt: new Date(Date.now() + 3_600_000), createdBy: (actors.owner as { userId: string }).userId } as never).returning();
+    await D().insert(S().publicationDeliveries).values({ business: "polar", postId: post!.id, channel: "manual:instagram", format: "story", status: "queued", scheduledAt: post!.scheduledAt, requestKey: "rk-resched" } as never);
+    const [u] = await D().insert(S().users).values({ email: "noapprove@t.l", name: "na", role: "manager", job: "manager", passwordHash: "x", businesses: ["polar"], canApprove: false } as never).returning();
+    const noApprove = await auth.sessionFromUser(u as never);
+    const viewer = await mkUser("viewer-pol@t.l", "viewer", "viewer", ["polar"]);
+    const c = { p: () => ({ id: post!.id }), b: () => ({ action: "reschedule", when: new Date(Date.now() + 5 * 3_600_000).toISOString() }) };
+    for (const [who, s] of [["viewer", viewer], ["other business", actors.hs], ["no approval right", noApprove]] as const) {
+      const r = await call("posts/[id] POST", s, c);
+      expect([401, 403, 404], `${who}: ${r.status} ${r.text}`).toContain(r.status);
+    }
+    const [still] = await D().select().from(S().posts).where((await import("drizzle-orm")).eq(S().posts.id, post!.id));
+    expect(still!.scheduledAt!.getTime()).toBe(post!.scheduledAt!.getTime());
+    const ok = await call("posts/[id] POST", actors.pol, c);
+    expect(ok.status, ok.text).toBe(200);
+  });
   it("текст отказа — на языке человека (lv)", async () => {
     const { withLocale } = await import("@/i18n/server");
     const { tr } = await import("@/i18n");

@@ -104,3 +104,41 @@ describe('studio «Идей» stepper and audience in the draft', () => {
     expect(parseDraft(JSON.stringify({ at: now, businesses: ['polar'], ideaCount: 99 }), now)!.ideaCount).toBeNull();
   });
 });
+
+import { spreadPick, splitCount } from '@/lib/content/d/plan-count';
+describe('«Идей»: spread and split', () => {
+  it('picks evenly spaced items over the whole list', () => {
+    const slots = Array.from({ length: 28 }, (_, i) => i);
+    expect(spreadPick(slots, 4)).toEqual([3, 10, 17, 24]);
+    expect(spreadPick(slots, 40)).toEqual(slots);
+    expect(spreadPick(slots, 1)).toEqual([14]);
+  });
+  it('splits the total by free slots, never above what a business has', () => {
+    expect(splitCount(4, [20, 20])).toEqual([2, 2]);
+    expect(splitCount(5, [30, 10])).toEqual([4, 1]);
+    expect(splitCount(10, [3, 40])).toEqual([1, 9]);
+    expect(splitCount(16, [2, 3])).toEqual([2, 3]);
+    expect(splitCount(4, [0, 9])).toEqual([0, 4]);
+    expect(splitCount(3, [5, 5, 5]).reduce((a, b) => a + b, 0)).toBe(3);
+  });
+});
+
+import { capSlots } from '@/lib/content/d/plan-count';
+describe('capSlots: N over the whole plan', () => {
+  const week = (from: string, n: number) => Array.from({ length: n }, (_, i) => ({ date: `2026-12-${String(Number(from) + i).padStart(2, '0')}`, time: '10:00' }));
+  it('N = 4 over 4 weeks lands one idea per week, not the first days', () => {
+    const slots = [...week('01', 7), ...week('08', 7), ...week('15', 7), ...week('22', 7)];
+    const [picked] = capSlots([slots], 4);
+    expect(picked).toHaveLength(4);
+    const weeks = picked!.map((s) => Math.floor((Number(s.date.slice(8)) - 1) / 7));
+    expect(weeks).toEqual([0, 1, 2, 3]);
+  });
+  it('N is the total across two businesses, split by their free slots', () => {
+    const [a, b] = capSlots([week('01', 20), week('01', 20)], 4);
+    expect(a!.length + b!.length).toBe(4);
+    expect([a!.length, b!.length]).toEqual([2, 2]);
+    const [c, d] = capSlots([week('01', 6), week('01', 18)], 8);
+    expect([c!.length, d!.length]).toEqual([2, 6]);
+  });
+  it('without N every slot stays', () => expect(capSlots([week('01', 5)], undefined)[0]).toHaveLength(5));
+});

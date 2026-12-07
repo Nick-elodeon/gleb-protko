@@ -1031,5 +1031,6 @@
   "content.planStudio.ideasAll": "visas",
   "content.planStudio.ideasLess": "Mazāk ideju",
   "content.planStudio.ideasMore": "Vairāk ideju",
-  "content.planStudio.ideasHint": "No 3 līdz 16: idejas aizņem pirmos brīvos laikus. «Visas» aizpilda visus loga brīvos laikus."
+  "content.planStudio.ideasHint": "No 3 līdz 16 idejām visam plānam: tās sadalās starp izvēlētajiem uzņēmumiem un vienmērīgi izkārtojas pa brīvajiem laikiem visā periodā. «Visas» aizpilda visus brīvos laikus.",
+  "content.planStudio.audienceHint": "Neiekļaujiet klientu datus: tikai kam un kāpēc."
 }

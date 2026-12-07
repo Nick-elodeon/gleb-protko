@@ -96,6 +96,39 @@ describe("moving a live post (reschedulePost)", () => {
   });
 });
 
+describe("reschedulePost: rollback when the new job cannot be queued", () => {
+  async function live() {
+    const [post] = await dbm.db().insert(dbm.schema.posts).values({ business: "polar", format: "story", status: "scheduled", caption: "c", brief: "b", scheduledAt: ago(120) } as never).returning();
+    await dbm.db().insert(dbm.schema.publicationDeliveries).values({ business: "polar", postId: post!.id, channel: "manual:instagram", format: "story", status: "queued", scheduledAt: ago(120), requestKey: `rk-${Math.random()}` } as never);
+    return post!;
+  }
+  it("puts the old time back when nothing else changed", async () => {
+    const { reschedulePost } = await import("@/lib/posts");
+    const { eq } = await import("drizzle-orm");
+    const q = await import("@/lib/queue");
+    const post = await live();
+    vi.mocked(q.enqueue).mockRejectedValueOnce(new Error("queue down"));
+    await expect(reschedulePost(post.id, ago(300), "t")).rejects.toThrow("queue down");
+    const [p] = await dbm.db().select().from(dbm.schema.posts).where(eq(dbm.schema.posts.id, post.id));
+    expect(p!.scheduledAt!.getTime()).toBe(post.scheduledAt!.getTime());
+    expect(p!.status).toBe("scheduled");
+  });
+  it("does not touch a post that someone changed meanwhile (no re-enqueue of the old job)", async () => {
+    const { reschedulePost } = await import("@/lib/posts");
+    const { eq } = await import("drizzle-orm");
+    const q = await import("@/lib/queue");
+    const post = await live();
+    const at = ago(300);
+    vi.mocked(q.enqueue).mockClear();
+    vi.mocked(q.enqueue).mockImplementationOnce(async () => { await dbm.db().update(dbm.schema.posts).set({ status: "published" } as never).where(eq(dbm.schema.posts.id, post.id)); throw new Error("queue down"); });
+    await expect(reschedulePost(post.id, at, "t")).rejects.toThrow("queue down");
+    const [p] = await dbm.db().select().from(dbm.schema.posts).where(eq(dbm.schema.posts.id, post.id));
+    expect(p!.status).toBe("published");
+    expect(p!.scheduledAt!.getTime()).toBe(at.getTime());
+    expect(vi.mocked(q.enqueue)).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("a manual «использована» mark and the hour of a quick-added idea", () => {
   it("the mark survives a status change (new -> planned by a move)", async () => {
     const s = await sess();
@@ -126,11 +159,11 @@ describe("a manual «использована» mark and the hour of a quick-add
 });
 
 describe("plan run: audience notes and the number of ideas", () => {
-  it("are stored in the run and the count caps the ideas of the window", async () => {
+  it("are stored in the run params", async () => {
     const s = await sess();
     const { startPlanRun, executePlanRun } = await import("@/lib/content/d/plan");
     const { eq } = await import("drizzle-orm");
-    const run = await startPlanRun(s, { businesses: ["polar"], weeks: 1, ideaCount: 3, audienceNotes: "  riga families  " });
+    const run = await startPlanRun(s, { businesses: ["polar"], weeks: 1, ie: true, ideaCount: 3, audienceNotes: "  riga families  " });
     expect(run.params).toMatchObject({ ideaCount: 3, audienceNotes: "riga families" });
     await executePlanRun(run.id, { kind: "user", id: (s as { userId: string }).userId } as never);
     const ideas = await dbm.db().select().from(dbm.schema.contentIdeas).where(eq(dbm.schema.contentIdeas.planRunId, run.id));

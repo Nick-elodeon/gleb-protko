@@ -13,6 +13,7 @@ import { cancelApproval } from "@/lib/approvals/service";
 import { mutate, userActor, withTx, type Actor } from "@/lib/mutate";
 import { ymd } from "@/lib/time";
 import { assertContent } from "./access";
+import { capSlots } from "./plan-count";
 import { contentPlanWriter, contentIdeaGenerator, generatorBundle, forgetGeneratorBundle, windowFor, type PlanInput, type GeneratorInput } from "./agents";
 import { failStaleRuns, finishPlanBusiness, rotationFor, rotateIn, ctaOf, type PlanWindowFacts, type RunResult } from "./plan-data";
 import { addDaysYmd, daysBetween, mondayOf, planReadiness, rotateWeek, selectIdeas, type Biz, type Chosen, type IdeaCandidate, type IdeaDraft, type PillarKey, type Readiness, type ScoreParts } from "./pure";
@@ -40,7 +41,7 @@ export type StartPlanInput = {
   language?: PlanLanguage;
   /** SA `audienceNotes`: who the plan is for and what matters when choosing (to the strategist as written). */
   audienceNotes?: string;
-  /** SA «Идей» (3..16): at most this many ideas per business — the first free slots of the window; without it every free slot is filled. */
+  /** SA «Идей» (3..16): the TOTAL number of ideas, split over the businesses by their free slots and spread over the period; without it every free slot is filled. */
   ideaCount?: number;
 };
 /** `ie` present = a unified-plan run (idea engine policy 2); runs created before it have none and behave exactly as before. */
@@ -112,10 +113,14 @@ export async function executePlanRun(id: string, actor: Actor): Promise<PlanRun>
   await db().update(schema.planRuns).set({ status: "running" }).where(and(eq(schema.planRuns.id, id), eq(schema.planRuns.status, "queued")));
   const p = run.params as PlanParams;
   try {
-    for (const business of run.businesses as Business[]) {
-      const w0 = await windowFor(id, business, p.from, p.days);
-      // «Идей»: the first free slots only (by day and time), the rest of the window stays free
-      const w = p.ideaCount && w0.slots.length > p.ideaCount ? { ...w0, slots: [...w0.slots].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).slice(0, p.ideaCount) } : w0;
+    // «Идей» is the total of the plan (SA): split over the businesses by their free slots, then spread evenly over the whole period
+    const biz = run.businesses as Business[];
+    const wins = new Map<Business, Awaited<ReturnType<typeof windowFor>>>();
+    for (const business of biz) wins.set(business, await windowFor(id, business, p.from, p.days));
+    const capped = p.ideaCount ? capSlots(biz.map((b) => wins.get(b)!.slots), p.ideaCount) : null;
+    for (const [bi, business] of biz.entries()) {
+      const w0 = wins.get(business)!;
+      const w = capped && capped[bi]!.length < w0.slots.length ? { ...w0, slots: capped[bi]! } : w0;
       const language = resolvePlanLanguage(p.language, w.brand.language ? [w.brand.language] : []);
       if (!w.slots.length) { await finishPlanBusiness(id, business, [], "rotation", { rubrics: w.rubrics, note: w.skippedByRules?.length ? "Свободные слоты попали под ваши правила (например, «не в субботу»)." : "Все слоты окна уже заняты." }); continue; }
       if ((p.engine ?? "generator") === "generator" && p.ie && process.env.PLAN_SA_TWO_STEP !== "0") {

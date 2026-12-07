@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 4439,
-    "lvDraft": 4439,
+    "ru": 4440,
+    "lvDraft": 4440,
     "lvMissing": 0
   },
   "draft": {
@@ -1989,6 +1989,7 @@
     "content.planList.viewWeek": "draft",
     "content.planStudio.addAudience": "draft",
     "content.planStudio.audience": "draft",
+    "content.planStudio.audienceHint": "draft",
     "content.planStudio.audiencePlaceholder": "draft",
     "content.planStudio.back": "draft",
     "content.planStudio.canClose": "draft",

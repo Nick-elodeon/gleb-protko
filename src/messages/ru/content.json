@@ -1031,5 +1031,6 @@
   "content.planStudio.ideasAll": "все",
   "content.planStudio.ideasLess": "Меньше идей",
   "content.planStudio.ideasMore": "Больше идей",
-  "content.planStudio.ideasHint": "От 3 до 16: идеи встают на первые свободные слоты. «Все» заполняет все свободные слоты окна."
+  "content.planStudio.ideasHint": "От 3 до 16 идей на весь план: делятся между выбранными предприятиями и ложатся на свободные слоты равномерно по всему сроку. «Все» заполняет все свободные слоты.",
+  "content.planStudio.audienceHint": "Не вписывайте данные клиентов: только кому и зачем."
 }

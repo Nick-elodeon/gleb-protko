@@ -167,6 +167,7 @@ export function PlanStudio({ businesses, scope, aiReady, defaultLanguage, canWri
               <label className="mt-2 block"><span className="sr-only">{t("content.planStudio.audience")}</span>
                 <textarea name="planAudience" className="input min-h-[72px]" rows={3} maxLength={audienceLimit} value={draft.audience} onChange={(e) => update({ audience: e.target.value })} placeholder={t("content.planStudio.audiencePlaceholder")} />
               </label>
+              <p className="mt-1 text-micro text-muted">{t("content.planStudio.audienceHint")}</p>
               {draft.audience.length > audienceLimit * 0.8 && <span className="num text-micro text-muted">{`${draft.audience.length} / ${audienceLimit}`}</span>}
             </details>
             <div className="grid gap-4 sm:grid-cols-2">

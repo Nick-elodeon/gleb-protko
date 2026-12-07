@@ -1,7 +1,8 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { Icon } from "@/components/ui";
+import { t } from "@/i18n";
 
 export type Uploaded = { status: "created" | "duplicate"; materialId: string; assetId: string | null; kind: "photo" | "video" | "voice" | null; name: string; local?: string };
 type Biz = "polar" | "homestory";
@@ -51,8 +52,10 @@ export async function uploadFile(f: File, business: Biz, onProgress: (pct: numbe
  * Upload from the device (reserve path: the Telegram bot is the main one). Business is chosen first (required); rights = «своё»,
  * people = «не определено» (such a material goes to AI only after a person marks it).
  */
-export function PoolUploader({ business, businesses, onBusiness, onUploaded, compact = false }: {
+export function PoolUploader({ business, businesses, onBusiness, onUploaded, compact = false, incoming = null }: {
   business: Biz | null; businesses: Biz[]; onBusiness?: (b: Biz) => void; onUploaded?: (u: Uploaded) => void; compact?: boolean;
+  /** Files dropped on the whole page (the parent owns the page-wide drop); each new `seq` starts one upload run. */
+  incoming?: { seq: number; files: File[] } | null;
 }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [drag, setDrag] = useState(false);
@@ -76,6 +79,12 @@ export function PoolUploader({ business, businesses, onBusiness, onUploaded, com
     }
   }
 
+  const lastSeq = useRef(0);
+  useEffect(() => {
+    if (incoming && incoming.seq !== lastSeq.current) { lastSeq.current = incoming.seq; void run(incoming.files); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incoming]);
+
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Бизнес для загрузки">
@@ -93,7 +102,7 @@ export function PoolUploader({ business, businesses, onBusiness, onUploaded, com
         className={clsx("flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 text-center transition", compact ? "py-4" : "py-6", drag ? "border-primary bg-primary/10" : "border-line bg-white hover:border-primary/50")}>
         <Icon name="plus" className="h-6 w-6 text-primary" />
         <div className="mt-1 font-bold">Загрузить с устройства</div>
-        <div className="text-xs text-muted">Фото (JPG, PNG, HEIC) до 50 МБ, видео (MP4, MOV) до 2 ГБ. Основной путь — Telegram-бот; здесь запасной. Бренд выберете в карточке.</div>
+        <div className="text-xs text-muted" title={t("content.poolView.formatyTitle")}>{t("content.poolView.limityFayla")}</div>
         <input ref={ref} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => { if (e.target.files) void run(e.target.files); e.target.value = ""; }} />
       </div>
       {hint && <div className="text-sm text-warn-text" role="alert">{hint}</div>}

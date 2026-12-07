@@ -6,15 +6,16 @@
  * when it shares at least one concept or word with the topic. No match = no photo (the slide stays typography), never an unrelated photo.
  */
 const CONCEPTS: [string, RegExp][] = [
-  ["curtain", /штор|занавес|тюл|карниз|ламбрекен|жалюзи|aizkar|tīkl|karniz|žalūz|curtain|drape|blind|sheer/iu],
+  // curtains and their fabric are one subject for a photo: «блэкаут», «ткань», «audums» describe a curtain photo as well
+  ["curtain", /штор|занавес|тюл|карниз|ламбрекен|жалюзи|блэкаут|блекаут|ткан|текстил|aizkar|tīkl|karniz|žalūz|audum|aptum|tekstil|curtain|drape|blind|sheer|fabric|textile|blackout/iu],
   ["cleaning", /чист|стирк|химчист|стира|tīr|mazg|ķīmisk|clean|wash|laundr/iu],
-  ["fabric", /ткан|текстил|блэкаут|блекаут|audum|aptum|tekstil|fabric|textile|blackout/iu],
   ["awning", /маркиз|навес|markīz|nojum|awning|canopy/iu],
   ["sewing", /пошив|шить|шьют|швей|ателье|мастерск|šūš|šuv|darbnīc|sew|tailor|atelier|workshop/iu],
-  ["measure", /замер|монтаж|установк|mērīj|uzstād|montāž|measure|install/iu],
-  ["interior", /интерьер|гостин|спальн|окн|комнат|квартир|дом(?!ашн)|interjer|dzīvoj|guļam|istab|logs|mājs|interior|living|bedroom|window|home/iu],
+  // «монтаж» alone is also video montage: only the installation of curtains / rods counts
+  ["measure", /замер|установк|монтаж\s+(?:штор|карниз|жалюз)|mērīj|uzstād|aizkaru\s+montāž|karnīz\w*\s+montāž|measure|install/iu],
+  ["interior", /интерьер|гостин|спальн|окн|комнат|квартир|(?<![\p{L}])дом(?![\p{L}])|interjer|dzīvoj|guļam|istab|logs|mājs|interior|living|bedroom|window|\bhome\b(?!\s*story)/iu],
   ["sauna", /саун|парн|бан[яиь]|pirts|saun|steam/iu],
-  ["plunge", /купел|ледян|холодн|проруб|ice|plunge|cold|aukst|ledus|dzesē|kubls|купан/iu],
+  ["plunge", /купел|ледян|холодн|проруб|\bice\b|plunge|cold|aukst|ledus|dzesē|kubls|купан/iu],
   ["breath", /дыхан|elpoš|breath/iu],
   ["tea", /чай|tēj|\btea\b/iu],
   ["team", /команд|мастер|сотрудник|komand|meistar|team|staff|master/iu],

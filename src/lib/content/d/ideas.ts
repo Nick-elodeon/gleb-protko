@@ -166,7 +166,9 @@ export async function ideaAssets(idea: Pick<Idea, "details" | "format" | "busine
   const photos = ordered.filter((r) => r.kind === "photo").map((r) => r.assetId!);
   const videos = ordered.filter((r) => r.kind === "video").map((r) => r.assetId!);
   const list = idea.format === "reel" ? [...videos, ...photos] : photos;
-  return [...new Set(list)].slice(0, idea.format === "carousel" ? 10 : idea.format === "reel" ? 4 : 5);
+  const chosen = [...new Set(list)].slice(0, idea.format === "carousel" ? 10 : idea.format === "reel" ? 4 : 5);
+  // every material the engine chose was filtered out (people, published import…): the pool fallback gets its turn
+  return chosen.length ? chosen : pickPoolFor(idea);
 }
 
 /**
@@ -178,17 +180,18 @@ async function pickPoolFor(idea: Pick<Idea, "details" | "format" | "business"> &
   if (!idea.business) return [];
   const M = schema.materialItems;
   const kinds: ("video" | "photo")[] = idea.format === "reel" ? ["video", "photo"] : ["photo"];
-  const rows = await db().select({ assetId: M.assetId, kind: M.kind, description: M.description, tags: M.tagsAi, at: M.capturedAt, created: M.createdAt }).from(M)
+  const rows = await db().select({ assetId: M.assetId, kind: M.kind, description: M.description, title: M.title, tags: M.tagsAi, tagsManual: M.tagsManual, at: M.capturedAt, created: M.createdAt }).from(M)
     .innerJoin(schema.assets, eq(schema.assets.id, M.assetId))
     .where(and(eq(M.business, idea.business), notPanelOutput(), isNull(M.deletedAt), inArray(M.state, ["inbox", "ready"]), eq(M.sensitive, false), eq(M.minorsPossible, false), eq(M.ingestState, "done"), inArray(M.kind, kinds), notPublishedImport(),
       // a photo for a public slide: only one a person or the detector marked «без людей» (video footage is the owner's own shoot)
       autoPickPeopleOk()))
     .orderBy(desc(M.createdAt)).limit(300);
   const topic = `${idea.title ?? ""} ${idea.hook ?? ""}`;
-  const ranked = rows.filter((r) => r.assetId).map((r, i) => ({ r, s: topicScore(topic, `${r.description ?? ""} ${(r.tags ?? []).join(" ")}`) * 10 - i / 1000 })).sort((a, b) => b.s - a.s);
+  const ranked = rows.filter((r) => r.assetId).map((r, i) => ({ r, fit: topicScore(topic, `${r.title ?? ""} ${r.description ?? ""} ${(r.tags ?? []).join(" ")} ${(r.tagsManual ?? []).join(" ")}`), s: 0 - i / 1000 }))
+    .map((x) => ({ ...x, s: x.fit * 10 + x.s })).sort((a, b) => b.s - a.s);
   const videos = ranked.map((x) => x.r).filter((r) => r.kind === "video").map((r) => r.assetId!);
   // a photo is a public picture: only one that fits the topic (an awning for a curtain-cleaning post is worse than no photo; the carousel then draws or stays typographic)
-  const photos = ranked.filter((x) => x.r.kind === "photo" && x.s >= 10).map((x) => x.r.assetId!);
+  const photos = ranked.filter((x) => x.r.kind === "photo" && x.fit >= 1).map((x) => x.r.assetId!);
   if (idea.format === "reel") return videos.length ? videos.slice(0, 3) : [];
   return photos.slice(0, idea.format === "carousel" ? 6 : idea.format === "story" ? 3 : 1);
 }

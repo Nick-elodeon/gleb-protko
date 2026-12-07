@@ -6,6 +6,8 @@
  *  - Missed slot: a post whose time passed without «Да» moves to the next free slot (its card follows), never published late by itself.
  * Never into the team group: only `users.telegramChatId` of owners. Nothing is published without the owner's button.
  */
+import { t } from "@/i18n";
+import { reelNeedsMontage } from "../reel-state";
 import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { db, schema } from "@/lib/db";
@@ -89,7 +91,7 @@ export async function runEveningDigest(now = new Date()): Promise<DigestResult> 
   const lines = [`<b>Контент на завтра, ${dayLabel(tomorrow.start)}</b>`];
   if (!posts.length) lines.push("Завтра публикаций нет.");
   for (const p of approved) lines.push(`✅ ${BRAND[p.business]} · ${FORMAT_LABEL[p.format]} · ${hhmm(p.scheduledAt!)} — уже одобрен`);
-  for (const p of waiting) if (!isReady(p)) lines.push(`⏳ ${BRAND[p.business]} · ${FORMAT_LABEL[p.format]} · ${hhmm(p.scheduledAt!)} — ещё не готов (${tgm.escapeHtml(p.error ?? "пишется")})`);
+  for (const p of waiting) if (!isReady(p)) lines.push(`⏳ ${BRAND[p.business]} · ${FORMAT_LABEL[p.format]} · ${hhmm(p.scheduledAt!)} — ${reelNeedsMontage(p) ? t("content.digest.needsMontage") : `ещё не готов (${tgm.escapeHtml(p.error ?? "пишется")})`}`);
   if (res.moved) lines.push(`↪️ Перенесено в ближайшие слоты (время прошло без «Да»): ${res.moved}`);
   if (res.empty.length) lines.push(`⚠️ На неделю вперёд нет ни постов, ни плана: ${res.empty.map((b) => BRAND[b]).join(", ")}. План на неделю строится по четвергам.`);
   const ready = waiting.filter(isReady);

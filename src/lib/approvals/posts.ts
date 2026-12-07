@@ -2,6 +2,7 @@
  * Posts ↔ approvals (wave 2B): «на согласовании» is an approval `post.publish`; the Telegram buttons and the post editor keep
  * working and close it from the side. `syncPostApprovals()` backfills posts that became `ready` by any path.
  */
+import { reelNeedsMontage } from "@/lib/content/reel-state";
 import { and, eq, inArray, notExists, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { withTx } from "@/lib/mutate";
@@ -17,6 +18,8 @@ export async function ensurePostApproval(postId: string): Promise<string | null>
     const d = await describePost(postId);
     if (!d) return null;
     const [p] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));
+    // a Reels that is only the trimmed source footage never gets a card (reel-state.ts): the montage export makes it ready first
+    if (p && reelNeedsMontage(p)) return null;
     // The planned time of the post goes into the card (the approver decides «в это время»); without one — the next free slot.
     const planned = p?.scheduledAt && p.scheduledAt.getTime() > Date.now() + 60_000 ? p.scheduledAt.toISOString() : "slot";
     const channels = p ? await (await import("@/lib/content/publish/deliveries")).defaultChannels(p) : ["instagram"];

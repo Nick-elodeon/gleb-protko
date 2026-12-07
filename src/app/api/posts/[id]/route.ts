@@ -1,3 +1,4 @@
+import { reelNeedsMontage, needsMontageText } from "@/lib/content/reel-state";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { requireSession, HttpError } from "@/lib/auth";
@@ -84,8 +85,11 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
     } // with a render the post becomes «Готов» + a new approval when the render ends (runRender)
   } else if (!needsRender && after.outputAssetIds.length) {
     // A hand-edited draft with a finished render never reached the decision: «Готов» + the approval card. A card that is already open is refreshed.
+    // …but never a Reels that still needs its montage (reel-state.ts): it stays a draft, no card
+    if (reelNeedsMontage(after)) { /* honest state kept */ } else {
     if (post.status === "draft") await db().update(schema.posts).set({ status: "ready", updatedAt: new Date() }).where(and(eq(schema.posts.id, id), eq(schema.posts.status, "draft")));
     if (["draft", "ready", "pending_approval"].includes(post.status)) await ensurePostApproval(id);
+    }
   }
   await logEvent(id, "edited", Object.keys(body).join(", "), s.name || "web");
   if (needsRender) await enqueue(Q.renderPost, { postId: id });
@@ -225,6 +229,7 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     case "send_preview": {
       const chat = env().TELEGRAM_ALLOWED_CHAT_IDS.split(",")[0]?.trim();
       if (!chat || !env().TELEGRAM_BOT_TOKEN) throw new HttpError(400, "Telegram не подключён");
+      if (reelNeedsMontage(await getPost(id))) throw new HttpError(409, needsMontageText());
       await sendPreview(id, chat);
       return json({ ok: true });
     }

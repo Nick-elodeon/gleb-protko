@@ -133,3 +133,28 @@ describe("migration 0039: the Reels rendered before the rule are marked once", (
     expect((await db().select().from(schema.approvals).where(eq(schema.approvals.id, card!.id)))[0]!.status).toBe("cancelled");
   });
 });
+
+describe("F1/F3 in the database", () => {
+  it("a one-word match counts for any row of the pool, the manual title counts, and an all-filtered engine choice falls back to the pool", async () => {
+    const { db, schema } = await import("@/lib/db");
+    await db().delete(schema.materialItems);
+    const { ideaAssets } = await import("@/lib/content/d/ideas");
+    for (let i = 0; i < 4; i++) await mat({ people: "none", business: "homestory", description: "случайный кадр" });
+    const titled = (await mat({ people: "none", business: "homestory" }));
+    await db().update(schema.materialItems).set({ title: "Чистка штор" }).where(eq(schema.materialItems.id, titled.m));
+    const man = await mat({ people: "present", business: "homestory", description: "штора" });
+    const idea = { details: { materials: { pool_ids: [man.m] } }, format: "post", business: "homestory", title: "Aizkaru tīrīšana", hook: "" } as never;
+    expect(await ideaAssets(idea)).toEqual([titled.a]);
+  });
+  it("a needsMontage Reels stays a draft with no card after a caption-only save path, a Telegram preview and ensurePostApproval", async () => {
+    const { db, schema } = await import("@/lib/db");
+    const { ensurePostApproval } = await import("@/lib/approvals/posts");
+    const { sendPreview } = await import("@/lib/posts");
+    const [post] = await db().insert(schema.posts).values({ business: "polar", format: "reel", language: "lv", brief: "x", status: "draft", origin: "plan", outputAssetIds: ["o"],
+      videoOptions: { removeSilence: true, maxDurationSec: 90, captions: false, endCard: false, needsMontage: true } } as never).returning();
+    expect(await ensurePostApproval(post!.id)).toBeNull();
+    await expect(sendPreview(post!.id, "1")).rejects.toThrow(/Нужен монтаж/);
+    expect((await db().select().from(schema.approvals).where(eq(schema.approvals.entityId, post!.id))).length).toBe(0);
+    expect((await db().select().from(schema.posts).where(eq(schema.posts.id, post!.id)))[0]!.status).toBe("draft");
+  });
+});

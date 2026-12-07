@@ -681,5 +681,11 @@
   "content.threadsFromIdea.exists": "Šai idejai Threads melnraksts jau ir",
   "content.threadsFromIdea.inWeek": "Melnraksts Threads lentē, nedēļa no {week}.",
   "content.threadsFromIdea.open": "Atvērt lenti",
-  "content.threadsFromIdea.hint": "Bez MI: teksts no idejas analīzes vai tās pirmā frāze. Nekas netiek publicēts."
+  "content.threadsFromIdea.hint": "Bez MI: teksts no idejas analīzes vai tās pirmā frāze. Nekas netiek publicēts.",
+  "content.reelState.title": "Nepieciešams montāžas darbs",
+  "content.reelState.button": "Montēt",
+  "content.reelState.text": "Nepieciešama montāža: šis ir oriģinālais video bez runas griezumiem, titriem, plāksnēm un mūzikas. Atveriet montāžu (poga zemāk), eksportējiet — un ieraksts būs gatavs.",
+  "content.planBoard.postNeedsFix": "Ir apturošas pārbaudes",
+  "content.carouselForm.imagesNote": "Attēli netiks zīmēti: {note} Slaidi būs ar jūsu fotogrāfijām no materiāliem (pēc tēmas) vai tipogrāfiski.",
+  "content.digest.needsMontage": "nepieciešama montāža"
 }

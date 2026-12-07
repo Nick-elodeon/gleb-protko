@@ -681,5 +681,11 @@
   "content.threadsFromIdea.exists": "Черновик Threads для этой идеи уже есть",
   "content.threadsFromIdea.inWeek": "Черновик в Ленте Threads, неделя с {week}.",
   "content.threadsFromIdea.open": "Открыть Ленту",
-  "content.threadsFromIdea.hint": "Без ИИ: текст из разбора идеи или её первая фраза. Ничего не публикуется."
+  "content.threadsFromIdea.hint": "Без ИИ: текст из разбора идеи или её первая фраза. Ничего не публикуется.",
+  "content.reelState.title": "Нужен монтаж",
+  "content.reelState.button": "Смонтировать",
+  "content.reelState.text": "Нужен монтаж: это исходное видео без нарезки речи, титров, плашек и музыки. Откройте монтаж (кнопка ниже), экспортируйте — и пост станет готовым.",
+  "content.planBoard.postNeedsFix": "Есть стоп-проверки",
+  "content.carouselForm.imagesNote": "Картинки не будут нарисованы: {note} Слайды получатся с вашими фото из материалов (по теме) или оформлены типографикой.",
+  "content.digest.needsMontage": "нужен монтаж"
 }

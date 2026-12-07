@@ -321,6 +321,12 @@ export function validateGenerated(g: Generated, format: GenerateInput["format"],
       if (idx !== null && !images.includes(idx)) idx = null;
       if (t.photo === "none") idx = null;
       if (t.photo === "required" && idx === null) idx = images[0] ?? null;
+      // no photo at all (a photo that does not fit the topic is no longer forced in): a photo template becomes its typographic twin, not an error
+      if (t.photo === "required" && idx === null) {
+        const text = Object.values(f.fields).find((v) => v.trim()) ?? "";
+        if (f.template === "post_photo_title") return { ...f, template: "post_quote", assetIndex: null, fields: { quote: text.slice(0, 170) } };
+        if (f.template === "story_photo_title") return { ...f, template: "story_question", assetIndex: null, fields: { question: text.slice(0, 90), ...(f.fields.cta ? { hint: f.fields.cta.slice(0, 60) } : {}) } };
+      }
       return { ...f, assetIndex: idx };
     })
     .filter((f) => !(templateById[f.template].photo === "required" && f.assetIndex === null));

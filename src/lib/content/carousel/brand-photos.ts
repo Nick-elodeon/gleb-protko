@@ -37,7 +37,7 @@ export async function pickBrandPhotos(business: Business, hints: string[], exclu
   const taken = new Set(exclude);
   const ok = rows.filter((r) => r.m.assetId && !taken.has(r.m.assetId) && aiMayDescribe(r.m, { describePeopleless: true, assetClass: r.dataClass }).ok
     && ["human", "detector"].includes(r.m.peopleSource ?? ""));
-  const pool = ok.map((r) => ({ id: r.m.id, assetId: r.m.assetId!, text: [r.m.description ?? "", ...(r.m.tagsAi ?? []), ...(r.m.tagsManual ?? [])].join(" ") }));
+  const pool = ok.map((r) => ({ id: r.m.id, assetId: r.m.assetId!, text: [r.m.title ?? "", r.m.description ?? "", ...(r.m.tagsAi ?? []), ...(r.m.tagsManual ?? [])].join(" ") }));
   const out: Array<BrandPhoto | null> = [];
   for (const hint of hints) {
     // a photo stands in for a missing picture ONLY when it fits the slide's topic (topic-match.ts): no match = the slide stays typography (unless a person asked for it)

@@ -40,8 +40,8 @@ type Readiness = { ready: boolean; missing: { key: string; label: string; hint: 
 /** What the plan card says about the linked post: the post's real state, not always "draft". */
 function postLabel(st: string | null | undefined, t: (k: string) => string): string {
   switch (st) {
-    case "needs_montage": return "Нужен монтаж";
-    case "needs_fix": return "Есть стоп-проверки";
+    case "needs_montage": return t("content.reelState.title");
+    case "needs_fix": return t("content.planBoard.postNeedsFix");
     case "ready": case "pending_approval": return t("content.planBoard.postZhdyotOdobreniya");
     case "approved": case "scheduled": return t("content.planBoard.postZaplanirovan");
     case "publishing": return t("content.planBoard.postPublikuetsya");

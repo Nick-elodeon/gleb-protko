@@ -123,7 +123,7 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
       {!aiReady && <NotConnected what={tl("content.common.ii")} manualAction={tl("content.carouselForm.knopkaSozdatZadachuSobrat")} />}
       {aiReady && !geminiReady && <p className="rounded-lg bg-stone-2 px-3 py-2 text-xs text-ink-2">{tl("content.carouselForm.kartinkiIiVyklyuchenySlaydy")}</p>}
       {est && aiReady && <p className="text-xs text-muted" data-testid="estimate">{tl("content.carouselForm.ocenkaDo")}<b className="text-ink">{(est.totalCents / 100).toFixed(2)} €</b>{tl("content.carouselForm.tekst", { textCents: (est.textCents / 100).toFixed(2) })}{est.images ? tl("content.carouselForm.kartinkiDo", { images: est.images }) : ""}{tl("content.carouselForm.tochnayaSummaPoyavitsyaNa")}</p>}
-      {est && aiReady && est.imagesNote && <p className="text-xs text-warn-text" data-testid="images-note">Картинки не будут нарисованы: {est.imagesNote} Слайды получатся с вашими фото из материалов (по теме) или оформлены типографикой.</p>}
+      {est && aiReady && est.imagesNote && <p className="text-xs text-warn-text" data-testid="images-note">{tl("content.carouselForm.imagesNote", { note: est.imagesNote })}</p>}
       {error && <p role="alert" className="text-sm font-semibold text-bad-text">{error}</p>}
       <div className="flex flex-col gap-2 sm:flex-row">
         <button disabled={busy || (!request.trim() && !ideaId)} onClick={() => create(!aiReady)} className="btn-primary flex-1">{busy ? tl("content.common.sozdayu") : aiReady ? tl("content.carouselForm.sobratKarusel") : tl("content.carouselForm.sozdatZadachuSobratVruchnuyu")}</button>

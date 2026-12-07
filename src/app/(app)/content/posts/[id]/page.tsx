@@ -71,7 +71,7 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
       <header className="flex flex-wrap items-center gap-2">
         <h1 className="h1 mr-2">Студия</h1>
         <FormatBadge format={post.format} />
-        {post.format === "reel" && reelNeedsMontage(post) ? <StatusPill tone="waiting" dot={false}>Нужен монтаж</StatusPill> : <StatusBadge status={post.status} />}
+        {post.format === "reel" && reelNeedsMontage(post) ? <StatusPill tone="waiting" dot={false}>{tl("content.reelState.title")}</StatusPill> : <StatusBadge status={post.status} />}
         {post.scheduledAt && ["scheduled", "approved"].includes(post.status) && (
           <span className="text-sm text-muted">· {formatInTimeZone(post.scheduledAt, tz, "dd.MM HH:mm")}</span>
         )}

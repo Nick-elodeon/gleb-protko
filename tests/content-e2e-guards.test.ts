@@ -89,3 +89,24 @@ describe("what the slide says when the AI picture could not be made", () => {
     expect(pictureNote(undefined, false)).toMatch(/картинка не нарисована/);
   });
 });
+
+describe("F1: topic fit probes (review pairs)", () => {
+  it("curtain ↔ fabric is linked; brand and price words do not invent matches; video montage is not curtain installation", () => {
+    expect(topicScore("Kā izvēlēties aizkarus", "ткань блэкаут")).toBeGreaterThanOrEqual(3);
+    expect(topicScore("Video montāža ar mūziku", "замер окна и монтаж карниза")).toBe(0);
+    expect(topicScore("Aizkaru montāža mājās", "монтаж карниза")).toBeGreaterThanOrEqual(3);
+    expect(topicScore("Price of membership", "ice bath")).toBe(0);
+    expect(topicScore("Ice bath basics", "ice bath")).toBeGreaterThanOrEqual(3);
+    expect(topicScore("HomeStory piedāvājums martā", "интерьер гостиной")).toBe(0);
+  });
+});
+
+describe("F2: no photo at all", () => {
+  const g = (template: string, fields: Record<string, string>) => ({ pillar: "experience" as const, frames: [{ template, assetIndex: null, fields }], caption: "c", hashtags: [] });
+  it("a post and a story with a photo template and zero photos become typography, not an error", () => {
+    const p = validateGenerated(g("post_photo_title", { title: "Aizkaru tīrīšana" }), "post", []);
+    expect(p.frames[0]).toMatchObject({ template: "post_quote", fields: { quote: "Aizkaru tīrīšana" } });
+    const s = validateGenerated(g("story_photo_title", { title: "Kā jums šodien?", cta: "Pieraksties" }), "story", []);
+    expect(s.frames[0]).toMatchObject({ template: "story_question", fields: { question: "Kā jums šodien?", hint: "Pieraksties" } });
+  });
+});

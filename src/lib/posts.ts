@@ -25,7 +25,7 @@ import { postFingerprint } from "./approvals/registry";
 import { emit, withTx, userActor } from "./mutate";
 import { UserError } from "./crm/errors";
 import { languageLeak } from "./content/language-guard";
-import { isMachineReel, reelNeedsMontage, NEEDS_MONTAGE_TEXT } from "./content/reel-state";
+import { isMachineReel, reelNeedsMontage, needsMontageText } from "./content/reel-state";
 
 // ------------------------------------------------------------------ brand
 
@@ -117,7 +117,7 @@ export async function createPost(input: CreatePostInput): Promise<Post> {
 export const LOCKED_STATUSES = ["scheduled", "publishing", "published"] as const;
 export function isLocked(status: string) { return (LOCKED_STATUSES as readonly string[]).includes(status); }
 
-export { isMachineReel, reelNeedsMontage, NEEDS_MONTAGE_TEXT };
+export { isMachineReel, reelNeedsMontage, needsMontageText };
 
 /** A plan Reels with no video of the business at all: what the person sees on the post (and on the calendar card). */
 export const NO_REEL_VIDEO = "Тексты готовы, но для Reels нет видео: в материалах бизнеса не нашлось подходящего ролика. Загрузите видео в «Материалы» или в монтаж и нажмите «Повторить».";
@@ -283,7 +283,7 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean; k
   if (montageNeeded) {
     // honest state: a draft with the footage and the texts, no «Готов», no card in «Решения»; the montage export makes it ready
     await update(postId, { outputAssetIds: outputs, coverAssetId, status: "draft" });
-    await logEvent(postId, "needs_montage", NEEDS_MONTAGE_TEXT);
+    await logEvent(postId, "needs_montage", needsMontageText());
   } else {
     await update(postId, { outputAssetIds: outputs, coverAssetId, status: "ready" });
     await ensurePostApproval(postId); // 2B: «Решения» → kind post.publish
@@ -309,6 +309,8 @@ export function approvalKeyboard(postId: string): tgm.Keyboard {
 
 export async function sendPreview(postId: string, chatId: string, opts: { keyboard?: tgm.Keyboard; title?: string } = {}) {
   const post = await getPost(postId);
+  // raw footage of a plan Reels is not offered for approval anywhere (Telegram included)
+  if (reelNeedsMontage(post)) throw new UserError(needsMontageText(), 409);
   const outs = await getAssets(post.outputAssetIds);
   const bufs = await Promise.all(outs.map((a) => assetBuffer(a)));
   const head = `<b>${FORMAT_LABEL[post.format]}</b> · ${post.language.toUpperCase()}${post.pillar ? ` · ${tgm.escapeHtml(post.pillar)}` : ""}`;
@@ -401,7 +403,7 @@ export async function approvePost(postId: string, when: "now" | "slot" | Date, a
   if (!post.outputAssetIds.length) throw new UserError("Пост ещё не отрендерен", 409);
   // M1-11: the publication gate of pool materials (people without the shoot's «люди согласны», unchecked people, minors, unconfirmed rights).
   await assertPostMaterialsAllowed(postId);
-  if (reelNeedsMontage(post)) throw new UserError(NEEDS_MONTAGE_TEXT, 409);
+  if (reelNeedsMontage(post)) throw new UserError(needsMontageText(), 409);
   // Wave 5 (B): a carousel with unresolved stop-checks never goes out, whichever path approves it (card, Telegram, post page, API).
   const quality = post.quality as { pass?: boolean; blocks?: { label: string; slide?: number }[] } | null;
   if (post.currentVersion > 0 && quality && quality.pass === false) {

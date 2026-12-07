@@ -14,7 +14,6 @@ import { useToast } from "@/components/ui/toast";
 import { api, errorMessage } from "@/lib/api-client";
 import { MetaAudioPicker, type PickedAudio } from "@/components/content/meta-audio-picker";
 import { t as tl } from "@/i18n";
-import { NEEDS_MONTAGE_TEXT } from "@/lib/content/reel-state";
 
 type Field = { key: string; label: string; max: number; required?: boolean; multiline?: boolean };
 type Tpl = { id: string; title: string; photo: "required" | "optional" | "none"; fields: Field[] };
@@ -203,10 +202,10 @@ export function PostEditor(props: {
           <div className="card space-y-3 p-4">
             {needsMontage && (
               <div role="status" data-testid="needs-montage" className="space-y-2 rounded-xl border border-warn/30 bg-warn/[0.06] p-3 text-sm">
-                <p className="font-semibold">Нужен монтаж</p>
-                <p className="text-muted">{NEEDS_MONTAGE_TEXT}</p>
+                <p className="font-semibold">{tl("content.reelState.title")}</p>
+                <p className="text-muted">{tl("content.reelState.text")}</p>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" className="btn-primary" disabled={!!busy || working} onClick={async () => { const j = await call("montage", "POST", { action: "montage" }); if (j?.url) router.push(`${String(j.url)}${String(j.url).includes("?") ? "&" : "?"}auto=claude`); }}>Смонтировать</button>
+                  <button type="button" className="btn-primary" disabled={!!busy || working} onClick={async () => { const j = await call("montage", "POST", { action: "montage" }); if (j?.url) router.push(`${String(j.url)}${String(j.url).includes("?") ? "&" : "?"}auto=claude`); }}>{tl("content.reelState.button")}</button>
                 </div>
               </div>
             )}

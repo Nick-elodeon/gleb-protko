@@ -157,11 +157,17 @@ export async function resumeLaunchedPost(post: Post, o: { actorId: string | null
   const [step] = await db().select({ id: schema.postEvents.id }).from(schema.postEvents)
     .where(and(eq(schema.postEvents.postId, post.id), like(schema.postEvents.type, "carousel.%"), ne(schema.postEvents.type, QUEUED_EVENT))).limit(1);
   if (step) return false;
-  const [claimed] = await db().update(schema.posts).set({ status: "generating", error: null, updatedAt: new Date() })
-    .where(and(eq(schema.posts.id, post.id), eq(schema.posts.status, "draft"), eq(schema.posts.currentVersion, 0))).returning({ id: schema.posts.id });
-  if (!claimed) return false;
+  // The claim and its `carousel.queued` token commit together (one transaction, the row lock of the claim): a «Остановить» either
+  // comes first (the claim finds no draft) or waits and writes `carousel.cancelled` after the token, so the job never builds a stopped post.
   const token = randomUUID();
-  await logEvent(post.id, QUEUED_EVENT, token);
+  const claimed = await withTx(async (tx) => {
+    const [row] = await tx.update(schema.posts).set({ status: "generating", error: null, updatedAt: new Date() })
+      .where(and(eq(schema.posts.id, post.id), eq(schema.posts.status, "draft"), eq(schema.posts.currentVersion, 0))).returning({ id: schema.posts.id });
+    if (!row) return false;
+    await tx.insert(schema.postEvents).values({ postId: post.id, type: QUEUED_EVENT, message: token, actor: "system" });
+    return true;
+  });
+  if (!claimed) return false;
   try { await enqueue(Q.generateCarousel, { postId: post.id, ...o, token }); }
   catch (e) {
     await db().update(schema.posts).set({ status: "draft", updatedAt: new Date() }).where(and(eq(schema.posts.id, post.id), eq(schema.posts.status, "generating")));

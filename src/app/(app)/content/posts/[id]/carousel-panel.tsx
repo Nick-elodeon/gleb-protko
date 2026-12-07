@@ -197,6 +197,11 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty.length]);
 
+  // the stage is fitted above the sticky action bar (hooks stay above the early returns)
+  const stageRef = useRef<HTMLDivElement>(null), barRef = useRef<HTMLDivElement>(null);
+  const [w0, h0] = formatAspect(d?.post.format ?? "4:5").split("/").map((x) => Number(x.trim()));
+  const stageFit = useStageFit(stageRef, barRef, (w0 || 4) / (h0 || 5), `${mode}-${d?.post.format}-${d?.post.outputAssetIds.length ? 1 : 0}`);
+
   if (!d) return <div className="card p-6 text-sm text-muted" role="status">{err ?? t("content.cw.loading")}</div>;
   const p = d.post, q = p.quality, generating = p.status === "generating";
   const hasSlides = p.outputAssetIds.length > 0;
@@ -275,7 +280,9 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
 
   const showMoment = moment && !readOnly && !running;
   const aspect = formatAspect(format);
-  const stageWidth = format === "9:16" ? "min(100%, 420px, max(240px, calc((100dvh - 470px) * 0.5625)))" : format === "1:1" ? "min(100%, 540px, max(300px, calc(100dvh - 470px)))" : "min(100%, 540px, max(300px, calc((100dvh - 470px) * 0.8)))";
+  const fallbackWidth = format === "9:16" ? "min(100%, 420px, max(240px, calc((100dvh - 470px) * 0.5625)))" : format === "1:1" ? "min(100%, 540px, max(300px, calc(100dvh - 470px)))" : "min(100%, 540px, max(300px, calc((100dvh - 470px) * 0.8)))";
+  // SA fits the stage to the viewport: the whole slide and its ‹ › row stay above the sticky action bar (a 1568×783 laptop included).
+  const stageWidth = stageFit ? `min(100%, ${format === "9:16" ? 420 : 540}px, ${stageFit}px)` : fallbackWidth;
 
   return (
     <article className="space-y-4" data-testid="carousel-panel" data-mode={editing ? "edit" : "review"} data-canvas={format}>
@@ -389,7 +396,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
 
         {/* stage */}
         <section className="order-1 grid justify-items-center gap-3 xl:order-none" aria-label={t("content.cw.slide")}>
-          <div className={clsx("relative transition-opacity", designing && "pointer-events-none opacity-50")} style={{ width: stageWidth }} aria-busy={Boolean(designing)}>
+          <div ref={stageRef} className={clsx("relative transition-opacity", designing && "pointer-events-none opacity-50")} style={{ width: stageWidth }} aria-busy={Boolean(designing)}>
             {editing && canvasMode && (
               <div className="absolute left-1/2 top-[-6px] z-10 flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-xl border border-line bg-white p-1 shadow-pop" role="toolbar" aria-label={t("content.le.floating")} data-testid="le-floating">
                 <span className="whitespace-nowrap px-2 text-xs font-semibold">{ed.selected ? layerLabel(ed.selected) : ""}</span>
@@ -508,8 +515,8 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
             </>
           ) : (
             <>
-              <div className="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label={t("content.cw.editTabs")}>
-                {(["text", "look", "bg", "ai"] as const).map((k) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={clsx("min-h-[44px] whitespace-nowrap border-b-[3px] px-3 text-sm font-semibold", tab === k ? "border-primary text-ink" : "border-transparent text-muted")} data-testid={`cw-tab-${k}`}>{tabLabel(k)}</button>)}
+              <div className="grid grid-cols-4 gap-1 border-b border-line" role="tablist" aria-label={t("content.cw.editTabs")}>
+                {(["text", "look", "bg", "ai"] as const).map((k) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={clsx("min-h-[44px] min-w-0 break-words border-b-[3px] px-1.5 py-1 text-center text-sm font-semibold leading-tight", tab === k ? "border-primary text-ink" : "border-transparent text-muted")} data-testid={`cw-tab-${k}`}>{tabLabel(k)}</button>)}
               </div>
               {tab === "text" && canvasMode && <TextPane ed={ed} />}
               {tab === "text" && !canvasMode && (
@@ -561,7 +568,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
       </div>
 
       {/* bottom action bar: state, undo/redo, ZIP, «Попросить изменить», one main action */}
-      <div className="sticky bottom-3 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-white px-3 py-2.5 shadow-pop" role="region" aria-label={t("content.cw.actions")} data-testid="cw-actionbar">
+      <div ref={barRef} className="sticky bottom-3 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-white px-3 py-2.5 shadow-pop" role="region" aria-label={t("content.cw.actions")} data-testid="cw-actionbar">
         <div className="min-w-0 flex-1 truncate text-sm" aria-live="polite"><b>{stateLine}</b></div>
         {editing && dirty.length > 0 && <>
           <button type="button" className="btn-ghost min-h-[44px] min-w-[44px]" aria-label={t("content.cw.undo")} disabled={!canUndo} onClick={undo} data-testid="cw-undo">↶</button>
@@ -665,4 +672,34 @@ function PublishDialog({ open, onClose, postId, busy, blocked, planned, schedule
       </div>
     </Dialog>
   );
+}
+
+/**
+ * Width (px) of the slide stage so the slide, its ‹ › row and the gaps fit between the stage's top and the sticky action bar
+ * (SA `.ws-stage-card` width from `100dvh − chrome`, measured here instead of guessed). Null until measured (CSS fallback).
+ */
+function useStageFit(stage: React.RefObject<HTMLDivElement | null>, bar: React.RefObject<HTMLDivElement | null>, ratio: number, key: string): number | null {
+  const [px, setPx] = useState<number | null>(null);
+  useEffect(() => {
+    const calc = () => {
+      const el = stage.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      const barH = bar.current?.offsetHeight ?? 64;
+      // bar offset (bottom-3) + gap above it + the ‹ › row (44 px) with its gap
+      setPx(stageWidthFor(window.innerHeight, top, barH, ratio));
+    };
+    calc();
+    window.addEventListener("resize", calc);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(calc);
+    if (bar.current) ro?.observe(bar.current);
+    return () => { window.removeEventListener("resize", calc); ro?.disconnect(); };
+  }, [stage, bar, ratio, key]);
+  return px;
+}
+
+/** Pure part of `useStageFit`: the slide height that fits above the bar, as a width; never below 200 px. */
+export function stageWidthFor(viewportH: number, stageTop: number, barH: number, ratio: number): number {
+  const height = viewportH - stageTop - barH - 12 - 16 - 44 - 12;
+  return Math.max(200, Math.floor(height * ratio));
 }

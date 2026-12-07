@@ -174,4 +174,39 @@ describe("D1: one home request = at most one carousel (server idempotency)", () 
     expect(((await (await call(key)).json()) as { resumed: boolean }).resumed).toBe(false);
     expect(enqueue).not.toHaveBeenCalled();
   });
+
+  it("L1: «Остановить» racing the resume of a keyed draft never leaves a wanted job for a stopped post (claim + token in one transaction)", async () => {
+    const pipe = await import("@/lib/content/carousel/pipeline");
+    const run = await import("@/lib/content/carousel/run");
+    const [u] = await D().insert(S().users).values({ email: "e@t.l", name: "e", passwordHash: "x", role: "owner" } as never).returning();
+    for (let n = 0; n < 12; n++) {
+      enqueue.mockClear();
+      const post = await pipe.createCarouselPost({ business: "polar", request: `Pirts rituāls ${n}`, language: "lv", userId: u!.id, launchKey: crypto.randomUUID() });
+      // the stop arrives at the same moment as the resume, in either order (a stop scheduled a few ms later on odd rounds)
+      const stop = (async () => { if (n % 2) await new Promise((r) => setTimeout(r, n % 4)); await pipe.cancelCarousel(post.id, { kind: "user", id: u!.id }); })();
+      const [started] = await Promise.all([pipe.resumeLaunchedPost(post, { actorId: u!.id }), stop]);
+      const [row] = await D().select().from(S().posts).where(eq(S().posts.id, post.id));
+      const tokens = (enqueue.mock.calls as unknown as [string, { token: string }][]).map((c) => c[1].token);
+      if (!started) { expect(tokens).toHaveLength(0); continue; }
+      expect(tokens).toHaveLength(1);
+      // the invariant: the queued job is wanted exactly when the post is still being made
+      expect(await run.jobStillWanted(post.id, tokens[0]!)).toBe(row!.status === "generating");
+    }
+  });
+
+  it("L1: the token is written by the claim itself (no window without it)", async () => {
+    const pipe = await import("@/lib/content/carousel/pipeline");
+    const [u] = await D().insert(S().users).values({ email: "f@t.l", name: "f", passwordHash: "x", role: "owner" } as never).returning();
+    const post = await pipe.createCarouselPost({ business: "polar", request: "Pirts rituāls", language: "lv", userId: u!.id, launchKey: crypto.randomUUID() });
+    enqueue.mockImplementationOnce(async () => {
+      // at the moment the job is handed to the queue the claim and its token are already committed together
+      const [row] = await D().select().from(S().posts).where(eq(S().posts.id, post.id));
+      const ev = await D().select().from(S().postEvents).where(eq(S().postEvents.postId, post.id));
+      expect(row!.status).toBe("generating");
+      expect(ev.filter((e) => e.type === "carousel.queued")).toHaveLength(1);
+      return "job";
+    });
+    expect(await pipe.resumeLaunchedPost(post, { actorId: u!.id })).toBe(true);
+  });
 });
+

@@ -229,7 +229,7 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
   const statusRow = (
     <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("content.libraryView.filtrPoStatusu")}>
       {[["", t("content.libraryView.vseMaterialy"), totalCount] as const, ...SHOWN_STATUSES.filter((s) => !(HIDDEN_WHEN_EMPTY as readonly string[]).includes(s) || s === status || counts[s]).map((s) => [s, s === "published" ? t("content.libraryView.opublikovannye") : statusLabel(s), counts[s] ?? 0] as const)].map(([v, label, n]) => (
-        <button key={v || "all"} type="button" aria-pressed={status === v} onClick={() => setStatus(v)} className={clsx("chip border px-3 py-1.5 text-sm", status === v ? "border-primary bg-primary/10 text-primary" : "border-line text-muted hover:text-ink")}>{label} <span className="opacity-70">{n}</span></button>
+        <button key={v || "all"} type="button" aria-pressed={status === v} onClick={() => setStatus(v)} className={clsx("chip border px-3 py-1.5 text-sm", status === v ? "border-primary bg-primary/10 text-primary" : "border-line text-muted hover:text-ink")}>{label} {data ? <span className="opacity-70">{n}</span> : <span aria-hidden className="inline-block h-3 w-4 animate-pulse rounded bg-stone-2 align-middle" data-testid="status-count-skeleton" />}</button>
       ))}
     </div>
   );

@@ -204,3 +204,22 @@ describe("D2: another business never inherits the composer state of the previous
     expect((src.match(/<HomeBoard [^>]*>/gu) ?? []).every((c) => c.includes("key={home.board.scope}"))).toBe(true);
   });
 });
+
+describe("follow-ups: carousel stage fits above the action bar; library counts wait for data", () => {
+  it("1568×783 laptop: the whole slide and its ‹ › row end above the sticky bar", async () => {
+    const { stageWidthFor } = await import("@/app/(app)/content/posts/[id]/carousel-panel");
+    const vh = 783, top = 190, bar = 64;
+    for (const ratio of [4 / 5, 1, 9 / 16]) {
+      const w = Math.min(540, stageWidthFor(vh, top, bar, ratio));
+      const slideBottom = top + w / ratio, navBottom = slideBottom + 12 + 44;
+      expect(navBottom).toBeLessThanOrEqual(vh - 12 - bar);
+    }
+    expect(stageWidthFor(400, 300, 64, 0.8)).toBe(200); // a tiny window keeps a usable minimum
+  });
+  it("the library status chips show a placeholder, not «0», until the first answer", async () => {
+    const { LibraryView } = await import("@/app/(app)/content/library/library-view");
+    const html = renderToStaticMarkup(<LibraryView businesses={["polar"]} writable={["polar"]} scope="polar" />);
+    expect(html).toContain('data-testid="status-count-skeleton"');
+    expect(html).not.toMatch(/<span class="opacity-70">0<\/span>/u);
+  });
+});

@@ -16,6 +16,7 @@ import { reelNeedsMontage } from "@/lib/content/reel-state";
 import { PostEditor } from "./editor";
 import { CarouselPanel } from "./carousel-panel";
 import { loadFeatureFlags } from "@/lib/auth/flags";
+import { returnLabel, safeReturnTo } from "@/lib/ui/return-to";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth/can";
 import { chipOf } from "@/lib/content/publish/queue-view";
@@ -30,8 +31,10 @@ import { ackKey } from "@/lib/marketing/creative/lint";
 
 export const dynamic = "force-dynamic";
 
-export default async function PostPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function PostPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<{ returnTo?: string | string[] }> }) {
   const { id } = await params;
+  // «Назад» ведёт туда, откуда открыли карточку (библиотека с её фильтрами, очередь, главная); без returnTo — как раньше.
+  const returnTo = safeReturnTo((await searchParams)?.returnTo);
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, id));
   if (!post) notFound();
@@ -49,9 +52,10 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
   const planOn = flags["content.plan"] === true;
   const carouselMode = post.format === "carousel" && Boolean(post.preset) && flags["content.carousel"];
   const backWeek = post.scheduledAt ? differenceInCalendarDays(startOfWeek(toZonedTime(post.scheduledAt, tz), { weekStartsOn: 1 }), startOfWeek(toZonedTime(new Date(), tz), { weekStartsOn: 1 })) / 7 : 0;
-  const back = post.scheduledAt || !planOn
+  const fallbackBack = post.scheduledAt || !planOn
     ? { href: `/content/plan?view=calendar${backWeek ? `&w=${backWeek}` : ""}`, label: tl("content.postPage.kalendar") }
     : { href: "/content/plan", label: tl("content.postPage.plan") };
+  const back = returnTo ? { href: returnTo, label: returnLabel(returnTo) } : fallbackBack;
   const chips = (await db().select().from(schema.publicationDeliveries).where(eq(schema.publicationDeliveries.postId, id)).orderBy(schema.publicationDeliveries.createdAt))
     .filter((d) => d.status !== "cancelled").map(chipOf);
   const lint = await lintPost(post);

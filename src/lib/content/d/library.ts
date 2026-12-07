@@ -12,6 +12,8 @@ import { UserError, NotFound } from "@/lib/crm/errors";
 import { mutate, userActor, withTx } from "@/lib/mutate";
 import { assertContent, assertScope } from "./access";
 import { normalizeTagName } from "./pure";
+import { buildPercent, isDeletableStatus, sortRows, type LibrarySort } from "./library-status";
+import { isUrgent, shownStatus } from "./library-shown";
 
 type Post = typeof schema.posts.$inferSelect;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -91,25 +93,30 @@ async function writablePosts(s: Session, ids: string[]): Promise<Post[]> {
   return rows;
 }
 
-export async function organize(s: Session, postIds: string[], o: OrganizeOp): Promise<{ changed: number; skipped: number; note?: string }> {
+export async function organize(s: Session, postIds: string[], o: OrganizeOp): Promise<{ changed: number; skipped: number; note?: string; changedIds?: string[] }> {
   if (o.op === "favorite" || o.op === "unfavorite") {
     // A favourite is a personal bookmark: reading rights are enough, but the post must be one the person may see.
     const ids = [...new Set(postIds)];
     if (!ids.length || ids.some((i) => !UUID.test(i))) throw new NotFound("Пост не найден.");
     const rows = await db().select({ id: schema.posts.id, business: schema.posts.business }).from(schema.posts).where(inArray(schema.posts.id, ids));
     if (rows.length !== ids.length || rows.some((p) => !s.businesses.includes(p.business))) throw new NotFound("Пост не найден.");
-    if (o.op === "favorite") await db().insert(schema.postFavorites).values(ids.map((postId) => ({ postId, userId: s.userId }))).onConflictDoNothing();
-    else await db().delete(schema.postFavorites).where(and(eq(schema.postFavorites.userId, s.userId), inArray(schema.postFavorites.postId, ids)));
-    return { changed: ids.length, skipped: 0 };
+    // only what really changes is reported: «Отменить» must not touch what was already so before
+    const have = new Set((await db().select({ postId: schema.postFavorites.postId }).from(schema.postFavorites).where(and(eq(schema.postFavorites.userId, s.userId), inArray(schema.postFavorites.postId, ids)))).map((r) => r.postId));
+    const changedIds = o.op === "favorite" ? ids.filter((i) => !have.has(i)) : ids.filter((i) => have.has(i));
+    if (o.op === "favorite") { if (changedIds.length) await db().insert(schema.postFavorites).values(changedIds.map((postId) => ({ postId, userId: s.userId }))).onConflictDoNothing(); }
+    else if (changedIds.length) await db().delete(schema.postFavorites).where(and(eq(schema.postFavorites.userId, s.userId), inArray(schema.postFavorites.postId, changedIds)));
+    return { changed: changedIds.length, skipped: 0, changedIds };
   }
   const posts = await writablePosts(s, postIds);
   if (o.op === "addTag" || o.op === "removeTag") {
     const tag = await tagOf(s, o.tagId);
     const ok = posts.filter((p) => p.business === tag.business), skipped = posts.length - ok.length;
     if (!ok.length) throw new UserError("Этот тег относится к другому бизнесу: к выбранным постам его добавить нельзя.", 409);
-    if (o.op === "addTag") await db().insert(schema.postTags).values(ok.map((p) => ({ postId: p.id, tagId: tag.id }))).onConflictDoNothing();
-    else await db().delete(schema.postTags).where(and(eq(schema.postTags.tagId, tag.id), inArray(schema.postTags.postId, ok.map((p) => p.id))));
-    return { changed: ok.length, skipped, note: skipped ? "Часть постов другого бизнеса пропущена." : undefined };
+    const have = new Set((await db().select({ postId: schema.postTags.postId }).from(schema.postTags).where(and(eq(schema.postTags.tagId, tag.id), inArray(schema.postTags.postId, ok.map((p) => p.id))))).map((r) => r.postId));
+    const changedIds = o.op === "addTag" ? ok.map((p) => p.id).filter((i) => !have.has(i)) : ok.map((p) => p.id).filter((i) => have.has(i));
+    if (o.op === "addTag") { if (changedIds.length) await db().insert(schema.postTags).values(changedIds.map((postId) => ({ postId, tagId: tag.id }))).onConflictDoNothing(); }
+    else if (changedIds.length) await db().delete(schema.postTags).where(and(eq(schema.postTags.tagId, tag.id), inArray(schema.postTags.postId, changedIds)));
+    return { changed: changedIds.length, skipped, changedIds, note: skipped ? "Часть постов другого бизнеса пропущена." : undefined };
   }
   // delete: drafts, rejected and failed posts that were never published
   // review-5b: a «failed» post may still be out on another network (published, or an unknown outcome to reconcile): keep it.
@@ -136,52 +143,145 @@ export async function organize(s: Session, postIds: string[], o: OrganizeOp): Pr
 
 export type LibraryFilter = {
   businesses?: Business[]; statuses?: string[]; formats?: string[]; tagIds?: string[]; favorite?: boolean; q?: string; assetId?: string;
-  pillar?: string; from?: Date; to?: Date; sort?: "new" | "date"; limit?: number; offset?: number;
+  pillar?: string; from?: Date; to?: Date; sort?: LibrarySort; limit?: number; offset?: number;
 };
 
 export type LibraryItem = {
   post: Post; tagIds: string[]; favorite: boolean; thumbAssetId: string | null; assetCount: number; ideaTitle: string | null;
   insights: { views: number; reach: number; saves: number; shares: number } | null;
+  /** What the card shows: the post's status corrected by its deliveries (the queue's own rule). */
+  shown: string; deletable: boolean; hasOutput: boolean; progress: number | null;
 };
 
-export async function libraryList(s: Session, f: LibraryFilter = {}): Promise<{ items: LibraryItem[]; total: number; counts: Record<string, number> }> {
-  const biz = (f.businesses ?? s.businesses).filter((b) => s.businesses.includes(b));
-  if (!biz.length) return { items: [], total: 0, counts: {} };
+const D = () => schema.publicationDeliveries;
+const dlCols = () => ({ postId: D().postId, channel: D().channel, status: D().status, scheduledAt: D().scheduledAt, createdAt: D().createdAt });
+type DlRow = { postId: string; channel: string; status: string; scheduledAt: Date | null; createdAt: Date };
+const groupDl = (rows: DlRow[]) => { const m = new Map<string, DlRow[]>(); for (const r of rows) (m.get(r.postId) ?? m.set(r.postId, []).get(r.postId)!).push(r); return m; };
+const hasOut = (p: { out?: string[] | null; outputAssetIds?: string[] | null }) => ((p.out ?? p.outputAssetIds)?.length ?? 0) > 0;
+
+/** Deliveries of the given posts (a page: at most 100 ids). */
+async function deliveriesOf(postIds: string[]) {
+  return postIds.length ? groupDl(await db().select(dlCols()).from(D()).where(and(inArray(D().postId, postIds), sql`${D().status} <> 'cancelled'`))) : new Map<string, DlRow[]>();
+}
+
+/** One word of the query must occur in the title (caption / cover headline), the request or the business: every word, as in SA `matchesQuery`. */
+function wordCond(word: string) {
+  const P = schema.posts;
+  const q = `%${word.replace(/[%_\\]/g, "")}%`;
+  return or(sql`${P.caption} ilike ${q}`, sql`${P.brief} ilike ${q}`, sql`(${P.composition}->'slides'->0->'copy'->>'headline') ilike ${q}`, sql`${P.business}::text ilike ${q}`)!;
+}
+
+function filterCond(s: Session, f: LibraryFilter, biz: Business[]) {
   const P = schema.posts;
   const cond = [inArray(P.business, biz)];
-  if (f.statuses?.length) cond.push(inArray(P.status, f.statuses as Post["status"][]));
   if (f.formats?.length) cond.push(inArray(P.format, f.formats as Post["format"][]));
   if (f.pillar) cond.push(eq(P.pillar, f.pillar as never));
   if (f.from) cond.push(gte(P.createdAt, f.from));
   if (f.to) cond.push(lt(P.createdAt, f.to));
-  if (f.q?.trim()) { const q = `%${f.q.trim().replace(/[%_\\]/g, "")}%`; cond.push(or(sql`${P.caption} ilike ${q}`, sql`${P.brief} ilike ${q}`)!); }
+  for (const w of (f.q ?? "").split(/\s+/).filter(Boolean).slice(0, 8)) cond.push(wordCond(w));
   if (f.assetId && UUID.test(f.assetId)) cond.push(sql`(${P.sourceAssetIds} @> ${JSON.stringify([f.assetId])}::jsonb or ${P.outputAssetIds} @> ${JSON.stringify([f.assetId])}::jsonb or ${P.coverAssetId} = ${f.assetId})`);
   if (f.tagIds?.length) cond.push(sql`exists (select 1 from post_tags pt where pt.post_id = ${P.id} and pt.tag_id in (${sql.join(f.tagIds.filter((t) => UUID.test(t)).map((t) => sql`${t}::uuid`), sql`, `)}))`);
   if (f.favorite) cond.push(sql`exists (select 1 from post_favorites pf where pf.post_id = ${P.id} and pf.user_id = ${s.userId})`);
-  const where = and(...cond);
-  const [{ total }] = await db().select({ total: sql<number>`count(*)::int` }).from(P).where(where);
-  const countRows = await db().select({ status: P.status, n: sql<number>`count(*)::int` }).from(P).where(and(inArray(P.business, biz))).groupBy(P.status);
-  const rows = await db().select().from(P).where(where)
-    .orderBy(f.sort === "date" ? sql`coalesce(${P.scheduledAt}, ${P.publishedAt}, ${P.createdAt}) desc` : desc(P.createdAt)).limit(Math.min(f.limit ?? 48, 100)).offset(f.offset ?? 0);
-  const ids = rows.map((r) => r.id);
+  return and(...cond)!;
+}
+
+/** Status chips over the whole scope: grouped in SQL, then corrected only for the posts that have deliveries. */
+const sortShown = (status: string, has: boolean, dels: Parameters<typeof shownStatus>[2]) => isUrgent(status, dels) ? "scheduled_due" : shownStatus(status, has, dels);
+
+async function statusCounts(biz: Business[]): Promise<Record<string, number>> {
+  const P = schema.posts;
+  const rows = await db().select({ status: P.status, has: sql<boolean>`jsonb_array_length(${P.outputAssetIds}) > 0`, n: sql<number>`count(*)::int` }).from(P).where(inArray(P.business, biz)).groupBy(P.status, sql`jsonb_array_length(${P.outputAssetIds}) > 0`);
+  const counts: Record<string, number> = {};
+  for (const r of rows) { const k = shownStatus(r.status, r.has); counts[k] = (counts[k] ?? 0) + r.n; }
+  const withDl = await db().select({ id: P.id, status: P.status, out: P.outputAssetIds }).from(P)
+    .where(and(inArray(P.business, biz), inArray(P.id, db().select({ id: D().postId }).from(D()).where(sql`${D().status} <> 'cancelled'`))));
+  const dl = new Map<string, Awaited<ReturnType<typeof deliveriesOf>> extends Map<string, infer V> ? V : never>();
+  for (let i = 0; i < withDl.length; i += 2000) for (const [k, v] of await deliveriesOf(withDl.slice(i, i + 2000).map((r) => r.id))) dl.set(k, v);
+  for (const r of withDl) {
+    const before = shownStatus(r.status, hasOut(r)), after = shownStatus(r.status, hasOut(r), dl.get(r.id) ?? []);
+    if (before !== after) { counts[before] = (counts[before] ?? 1) - 1; counts[after] = (counts[after] ?? 0) + 1; }
+  }
+  return counts;
+}
+
+/**
+ * The list. Order, search words, filters and the page are done in SQL; the shown status (which needs deliveries) is computed for the page only.
+ * Only a status filter or the «attention» order must know the shown status of every matching post, and then just the matching ones are read.
+ */
+export async function libraryList(s: Session, f: LibraryFilter = {}): Promise<{ items: LibraryItem[]; total: number; counts: Record<string, number> }> {
+  const biz = (f.businesses ?? s.businesses).filter((b) => s.businesses.includes(b));
+  if (!biz.length) return { items: [], total: 0, counts: {} };
+  const P = schema.posts;
+  const where = filterCond(s, f, biz);
+  const sort = f.sort ?? "new";
+  const offset = f.offset ?? 0, limit = Math.min(f.limit ?? 48, 100);
+  const counts = await statusCounts(biz);
+  let pageIds: string[], total: number;
+  let preDl: Map<string, DlRow[]> | null = null;
+  if (f.statuses?.length || sort === "attention") {
+    const light = await db().select({ id: P.id, status: P.status, out: P.outputAssetIds, createdAt: P.createdAt, updatedAt: P.updatedAt, scheduledAt: P.scheduledAt, publishedAt: P.publishedAt }).from(P).where(where);
+    preDl = groupDl(await db().select(dlCols()).from(D()).where(and(inArray(D().postId, db().select({ id: P.id }).from(P).where(where)), sql`${D().status} <> 'cancelled'`)));
+    const wanted = f.statuses?.length ? new Set(f.statuses) : null;
+    const rows = sortRows(light.map((r) => ({ ...r, shown: sortShown(r.status, hasOut(r), preDl!.get(r.id) ?? []), real: shownStatus(r.status, hasOut(r), preDl!.get(r.id) ?? []), at: (r.updatedAt ?? r.createdAt).getTime(), scheduleAt: (r.scheduledAt ?? r.publishedAt ?? r.createdAt).getTime() })).filter((r) => !wanted || wanted.has(r.real)), sort);
+    total = rows.length; pageIds = rows.slice(offset, offset + limit).map((r) => r.id);
+  } else {
+    const [{ n }] = await db().select({ n: sql<number>`count(*)::int` }).from(P).where(where);
+    const order = sort === "old" ? [sql`${P.updatedAt} asc`, P.id] : sort === "date" ? [sql`coalesce(${P.scheduledAt}, ${P.publishedAt}, ${P.createdAt}) desc`, P.id] : [desc(P.updatedAt), P.id];
+    pageIds = (await db().select({ id: P.id }).from(P).where(where).orderBy(...order).limit(limit).offset(offset)).map((r) => r.id);
+    total = n;
+  }
+  const full = pageIds.length ? await db().select().from(P).where(inArray(P.id, pageIds)) : [];
+  const byId = new Map(full.map((p) => [p.id, p]));
+  const pageRows = pageIds.map((id) => byId.get(id)).filter((p): p is Post => !!p);
+  const ids = pageRows.map((r) => r.id);
+  const dl = await deliveriesOf(ids);
   const tagRows = ids.length ? await db().select().from(schema.postTags).where(inArray(schema.postTags.postId, ids)) : [];
   const favRows = ids.length ? await db().select({ postId: schema.postFavorites.postId }).from(schema.postFavorites).where(and(eq(schema.postFavorites.userId, s.userId), inArray(schema.postFavorites.postId, ids))) : [];
   const ideaRows = ids.length ? await db().select({ postId: schema.contentIdeas.postId, title: schema.contentIdeas.title }).from(schema.contentIdeas).where(inArray(schema.contentIdeas.postId, ids)) : [];
   const insRows = ids.length ? await db().select().from(schema.mediaInsights).where(and(inArray(schema.mediaInsights.postId, ids), eq(schema.mediaInsights.channel, "instagram"))) : [];
-  const thumbIds = rows.map((r) => r.coverAssetId ?? r.outputAssetIds?.[0] ?? r.sourceAssetIds?.[0]).filter((x): x is string => Boolean(x));
+  const thumbIds = pageRows.map((r) => r.coverAssetId ?? r.outputAssetIds?.[0] ?? r.sourceAssetIds?.[0]).filter((x): x is string => Boolean(x));
   const assets = thumbIds.length ? await db().select({ id: schema.assets.id, key: schema.assets.storageKey, kind: schema.assets.kind, vis: schema.assets.visibility }).from(schema.assets).where(inArray(schema.assets.id, thumbIds)) : [];
-  const items: LibraryItem[] = rows.map((p) => {
+  const progress = await buildProgress(pageRows.filter((p) => p.status === "generating").map((p) => p.id));
+  const items: LibraryItem[] = pageRows.map((p) => {
     const thumb = p.coverAssetId ?? p.outputAssetIds?.[0] ?? p.sourceAssetIds?.[0] ?? null;
     const a = assets.find((x) => x.id === thumb);
     const ins = insRows.find((i) => i.postId === p.id);
+    const mine = dl.get(p.id) ?? [];
     return {
       post: p, tagIds: tagRows.filter((t) => t.postId === p.id).map((t) => t.tagId), favorite: favRows.some((f2) => f2.postId === p.id),
       thumbAssetId: a && a.kind === "image" && a.vis === "public" ? a.id : null, assetCount: new Set([...(p.sourceAssetIds ?? []), ...(p.outputAssetIds ?? [])]).size,
       ideaTitle: ideaRows.find((i) => i.postId === p.id)?.title ?? null,
       insights: ins ? { views: ins.views, reach: ins.reach, saves: ins.saves, shares: ins.shares } : null,
+      shown: shownStatus(p.status, hasOut(p), mine), hasOutput: hasOut(p), progress: progress.get(p.id) ?? null,
+      // the same rule the bulk delete applies on the server: a draft/rejected/failed post that is not out on a network
+      deletable: isDeletableStatus(p.status) && !p.igMediaIds?.length && !mine.some((d) => ["published", "unknown", "preparing", "media_ready", "submitting"].includes(d.status)),
     };
   });
-  return { items, total, counts: Object.fromEntries(countRows.map((c) => [c.status, c.n])) };
+  return { items, total, counts };
+}
+
+/** How far each building carousel is: the phases its events have reached (null = no event yet). */
+export async function buildProgress(postIds: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (!postIds.length) return out;
+  const E = schema.postEvents;
+  const rows = await db().select({ postId: E.postId, type: E.type }).from(E).where(and(inArray(E.postId, postIds), sql`${E.type} like 'carousel.%'`));
+  const reached = new Map<string, string[]>();
+  for (const r of rows) reached.set(r.postId, [...(reached.get(r.postId) ?? []), r.type.slice(9)]);
+  for (const id of postIds) out.set(id, buildPercent(reached.get(id) ?? []));
+  return out;
+}
+
+/** Live state of the cards that were building, for the page's poll. A post that is gone (deleted, not visible) is simply absent. */
+export async function libraryProgress(s: Session, ids: string[]): Promise<Record<string, { status: string; shown: string; hasOutput: boolean; percent: number | null }>> {
+  const unique = [...new Set(ids)].filter((i) => UUID.test(i)).slice(0, 100);
+  if (!unique.length) return {};
+  const P = schema.posts;
+  const rows = await db().select({ id: P.id, status: P.status, business: P.business, out: P.outputAssetIds }).from(P).where(inArray(P.id, unique));
+  const mine = rows.filter((r) => s.businesses.includes(r.business));
+  const dl = await deliveriesOf(mine.map((r) => r.id));
+  const pr = await buildProgress(mine.filter((r) => r.status === "generating").map((r) => r.id));
+  return Object.fromEntries(mine.map((r) => [r.id, { status: r.status, shown: shownStatus(r.status, hasOut(r), dl.get(r.id) ?? []), hasOutput: hasOut(r), percent: pr.get(r.id) ?? null }]));
 }
 
 /** Key of the public file of an asset (for `<img src="/api/files/…">`). */

@@ -1,5 +1,6 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { api, errorMessage } from "@/lib/api-client";
 import { Icon } from "@/components/ui";
@@ -41,8 +42,14 @@ import { styleFamilies } from "@/lib/video-editor/brand-style";
 import { projectFromClaude, type ClaudeMontagePlan } from "@/lib/montage/claude/plan";
 import { useClaudeMontage, type TextHit } from "./claude-montage";
 import { BrandSuggestCard } from "./panel-brand-suggest";
-import { TimelineTools } from "./timeline-tools";
-import { dipOutputSpans, mutedOutputSpans, removeItem, type TlRef } from "@/lib/video-editor/timeline";
+import { CaptionList, InsertPicker, SelectionInspector, TimelineToolbar } from "./timeline-tools";
+import { ConfirmDialog } from "@/components/ui/confirm";
+import { AutoRunDialog } from "./auto-run";
+import type { ExportState } from "./panel-publish";
+import type { AutoPhase } from "@/lib/video-editor/editor-ui";
+import { dropRemovedPunches, editorKey, keyTarget, removeTimelineItem, tabForSelection } from "@/lib/video-editor/editor-ui";
+import "./editor-layout.css";
+import { dipOutputSpans, mutedOutputSpans, type TlRef } from "@/lib/video-editor/timeline";
 import { previewFrame, previewMedia, type PreviewMedia } from "@/lib/video-editor/client/inserts";
 import { fitInsertsToCuts, insertAlpha } from "@/lib/video-editor/broll";
 import { insertAt } from "@/lib/video-editor/timeline";
@@ -56,9 +63,12 @@ function useStyleFonts(fontFamily: string) {
   }, [fontFamily]);
 }
 
+/** Side tabs (SA: «Титры», «Графика», «Стиль», «Автомонтаж»; the panel keeps its own seven sections, short names, full name in the tooltip). */
 const TABS = [
-  { id: "text", label: "Текст и вырезы" }, { id: "ai", label: "Автомонтаж" }, { id: "captions", label: "Титры и кадр" }, { id: "plaques", label: "Вставки" },
-  { id: "audio", label: "Музыка" }, { id: "versions", label: "Версии" }, { id: "publish", label: "Экспорт и пост" },
+  { id: "text", label: () => tl("montage.ed.tab.text"), full: () => tl("montage.ed.tab.textFull") }, { id: "ai", label: () => tl("montage.ed.tab.ai"), full: () => tl("montage.ed.tab.ai") },
+  { id: "captions", label: () => tl("montage.ed.tab.captions"), full: () => tl("montage.ed.tab.captionsFull") }, { id: "plaques", label: () => tl("montage.ed.tab.plaques"), full: () => tl("montage.ed.tab.plaquesFull") },
+  { id: "audio", label: () => tl("montage.ed.tab.audio"), full: () => tl("montage.ed.tab.audio") }, { id: "versions", label: () => tl("montage.ed.tab.versions"), full: () => tl("montage.ed.tab.versions") },
+  { id: "publish", label: () => tl("montage.ed.tab.publish"), full: () => tl("montage.ed.tab.publishFull") },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
@@ -105,6 +115,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const [reviseText] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("revise") ?? "").slice(0, 2000));
   const [autoFrames] = useState(() => Boolean(pending?.frames) || (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("frames") === "1"));
   const [tab, setTab] = useState<Tab>(reviseText || autoClaude ? "ai" : "text");
+  const [visited, setVisited] = useState<Set<Tab>>(() => new Set([reviseText || autoClaude ? "ai" : "text"]));
   const [msg, setMsg] = useState<{ tone: "ok" | "bad" | "info"; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [title, setTitle] = useState(project.title);
@@ -372,7 +383,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     const v = videoRef.current;
     if (!v) return;
     stopAt.current = null;
-    if (v.paused) { if (v.currentTime >= projRef.current.duration - 0.05) v.currentTime = 0; void v.play().catch(() => say("Браузер не дал запустить воспроизведение.", "bad")); } else v.pause();
+    if (v.paused) { v.playbackRate = 1; if (v.currentTime >= projRef.current.duration - 0.05) v.currentTime = 0; void v.play().catch(() => say("Браузер не дал запустить воспроизведение.", "bad")); } else v.pause();
   }, [say]);
 
   // ---- Claude montage: its cuts, captions and animations go into the document (undo, versions); the code is in `claude`
@@ -392,6 +403,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
         return { ...rest, style: { ...d.style, noPunctuation: undefined }, captionOff: [] };
       }
       const p = projectFromClaude(toProject(d), plan);
+      // SA MG8: a punch zoom the person removed does not come back with a revision
+      p.zooms = dropRemovedPunches(p.zooms, d.removedPunches ?? []);
       // a revision rebuilds the plaques: the font the owner picked for one stays with it (a move is already in the plan's own position)
       return { ...d, cuts: p.cuts, words: p.words, style: p.style, overlays: p.overlays, zooms: p.zooms, anims: keepFonts(d.anims, p.anims), captionOff: p.captionOff, claude: plan };
     });
@@ -410,8 +423,9 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       // whatever the answer, this copy of the document drops the request: a later autosave must not bring it back
       markAutoMontageStarted(project.id, at);
       setProj(({ autoMontage: _a, ...rest }) => { void _a; return rest as MontageDoc; });
-      try { return (await api<{ claimed: boolean }>(`/api/video/projects/${project.id}/auto-claim`, { method: "POST", body: { at } })).claimed ? "claimed" : "taken"; }
-      catch { return "failed"; }
+      // taken in another window / claim failed: the dialog closes (nothing runs here), the reason shows in «Автомонтаж»
+      try { const ok = (await api<{ claimed: boolean }>(`/api/video/projects/${project.id}/auto-claim`, { method: "POST", body: { at } })).claimed; if (!ok) setAutoOpen(false); return ok ? "claimed" : "taken"; }
+      catch { setAutoOpen(false); return "failed"; }
     },
     // SA onNeedWords: «Смонтировать» with no speech yet recognises it here, in the browser, then the plan call follows
     onNeedWords: () => recognise(proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru"),
@@ -428,7 +442,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const pickTl = useCallback((r: TlRef | null) => {
     setTlSel(r);
     setSelAnim(r?.kind === "anim" ? r.key : null);
-    if (r?.kind === "anim" || r?.kind === "overlay") setTab("plaques");
+    const to = tabForSelection(r);
+    if (to) setTab(to);
   }, []);
   const bandFrac = useMemo(() => bandFractions(captionBand, outSize.height), [captionBand, outSize.height]);
   const bandRef = useRef(bandFrac);
@@ -508,11 +523,23 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
 
   // an automatic montage (`?auto=claude`) is stored as a version as soon as it is in the project: the owner opens a finished reel
   const [autoSave, setAutoSave] = useState(false);
+  // SA auto-run: the montage is stored, then rendered in this tab (the dialog shows the reel when it is ready)
+  // a project that already has its montage (an old `?auto=claude` link) opens the editor, not the dialog
+  const [autoOpen, setAutoOpen] = useState(autoClaude && !doc.claude && canWrite && ai.planner);
+  const [autoRender, setAutoRender] = useState(false);
+  const [exportSignal, setExportSignal] = useState(0);
+  const [cancelSignal, setCancelSignal] = useState(0);
+  const [exportState, setExportState] = useState<ExportState | null>(null);
+  const startRender = useCallback(() => { setExportState((x) => (x ? { ...x, url: null, error: "" } : x)); setVisited((v) => (v.has("publish") ? v : new Set(v).add("publish"))); setAutoRender(true); setExportSignal((n) => n + 1); }, []);
   useEffect(() => {
     if (!autoSave) return;
     setAutoSave(false);
-    void save({ doc: hist.present, source: "ai_plan", note: "Автомонтаж" }).then((v) => { if (v !== null) say(tl("montage.auto.saved"), "ok"); });
-  }, [autoSave, hist.present, save, say]);
+    void save({ doc: hist.present, source: "ai_plan", note: tl("montage.ed.autoNote") }).then((v) => {
+      if (v === null) return;
+      say(tl("montage.auto.saved"), "ok");
+      if (autoOpen) startRender();
+    });
+  }, [autoSave, hist.present, save, say, autoOpen, startRender]);
 
   // autosave: 20 s after the last change (explicit «Сохранить версию» adds a note)
   useEffect(() => {
@@ -520,37 +547,78 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     const id = setTimeout(() => { void save({ source: "edit", note: "Автосохранение" }); }, 20_000);
     return () => clearTimeout(id);
   }, [canWrite, dirty, hist.present, save]);
+  // SA: closing the tab during the automatic montage or the render warns (the run lives in this tab)
+  const autoRunning = autoOpen && !(exportState?.url && !exportState.running) && !claude.error;
+  const exportRunning = !!exportState?.running;
   useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
+    const warn = (e: BeforeUnloadEvent) => { if (dirty || autoRunning || exportRunning) { e.preventDefault(); e.returnValue = ""; } };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [dirty, autoRunning, exportRunning]);
 
-  // ---- keyboard
+  // ---- keyboard (SA: Space, ⌘/Ctrl+Z, ⌘/Ctrl+Shift+Z, Delete, ←/→ a frame, Shift a second; panel: J/K/L, Home/End, Esc — lib/video-editor/editor-ui.ts)
+  const outDurRef = useRef(outDur);
+  outDurRef.current = outDur;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement | null;
-      if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); setHist((h) => (e.shiftKey ? histRedo(h) : histUndo(h))); }
-      else if (e.key === " " && !(el instanceof HTMLButtonElement)) { e.preventDefault(); toggle(); }
-      else if ((e.key === "Delete" || e.key === "Backspace") && canWrite) {
-        // the item picked on the timeline or on the frame goes; captions are removed in «Текст и вырезы»
-        const sel = tlSelRef.current;
-        if (!sel || sel.kind === "card") return;
-        e.preventDefault();
-        setHist((h) => commit(h, removeItem(h.present as never, sel) as MontageDoc));
-        setTlSel(null); setSelAnim(null);
-      } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-        // one frame (1/30 s), a second with Shift
-        if (el?.getAttribute("role") === "slider") return;
-        e.preventDefault();
-        const v = videoRef.current;
-        if (v) { v.pause(); seekSource(v.currentTime + (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 1 : 1 / 30)); }
+      if (e.defaultPrevented) return;
+      const a = editorKey(e, keyTarget(e.target instanceof Element ? e.target : null));
+      if (!a) return;
+      const v = videoRef.current;
+      switch (a.type) {
+        case "toggle": e.preventDefault(); toggle(); break;
+        case "pause": e.preventDefault(); v?.pause(); break;
+        case "play":
+          e.preventDefault();
+          if (!v) break;
+          if (!v.paused) v.playbackRate = v.playbackRate >= 2 ? 1 : 2;
+          else toggle();
+          break;
+        case "back": e.preventDefault(); if (v) { v.pause(); seekSource(v.currentTime - a.sec); } break;
+        case "step": e.preventDefault(); if (v) { v.pause(); seekSource(v.currentTime + a.sec); } break;
+        case "home": e.preventDefault(); seekOutput(0); break;
+        case "end": e.preventDefault(); seekOutput(outDurRef.current); break;
+        case "undo": e.preventDefault(); setHist(histUndo); break;
+        case "redo": e.preventDefault(); setHist(histRedo); break;
+        case "remove": {
+          // the item picked on the timeline or on the frame goes; a caption card is hidden (SA), its words stay in the text
+          const sel = tlSelRef.current;
+          if (!sel || !canWrite) break;
+          e.preventDefault();
+          setHist((h) => commit(h, removeTimelineItem(h.present, sel)));
+          if (sel.kind !== "card") { setTlSel(null); setSelAnim(null); }
+          break;
+        }
+        case "deselect": setTlSel(null); setSelAnim(null); setInlineEdit(null); break;
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, canWrite, seekSource]);
+  }, [toggle, canWrite, seekSource, seekOutput]);
+
+  // ---- full-viewport edit mode (SA `.ed[data-mode=edit]`): the page under it does not scroll; «←» leads back to the list
+  const shellRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = document.documentElement, prev = el.style.overflow;
+    el.style.overflow = "hidden";
+    // the panel under the editor leaves the Tab order and screen readers (`inert` on every sibling up the tree); toasts stay live
+    const made: HTMLElement[] = [];
+    for (let node: HTMLElement | null = shellRef.current; node && node !== document.body; node = node.parentElement) {
+      for (const sib of Array.from(node.parentElement?.children ?? [])) {
+        if (sib === node || !(sib instanceof HTMLElement) || sib.inert || sib.matches("[aria-live],script,style")) continue;
+        sib.inert = true; made.push(sib);
+      }
+    }
+    return () => { el.style.overflow = prev; for (const x of made) x.inert = false; };
+  }, []);
+  const router = useRouter();
+  const [leaving, setLeaving] = useState(false);
+  const leave = async (to = "/content/video") => {
+    setLeaving(true);
+    // unsaved edits are stored as a version first (autosave would do it in 20 s; the way out must not lose them)
+    if (canWrite && dirty) { const v = await save({ source: "edit", note: tl("montage.ed.savedOnLeave") }); if (v === null) { setLeaving(false); return; } }
+    router.push(to);
+  };
 
   const ed: Ed = {
     project, proj, mp, setProj, undo: () => setHist(histUndo), redo: () => setHist(histRedo), canUndo: canUndo(hist), canRedo: canRedo(hist),
@@ -566,110 +634,210 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   useMusicPreview({ music, settings: proj.music, map, duration: mp.duration, speech: analysis?.spans, dips, mute: muted, playing, outT });
   const aspect = `${size.w} / ${size.h}`;
 
+  // ---- side column: tabs stay mounted once opened (an export or a scan keeps running when the person looks at another tab)
+  const openTab = useCallback((x: Tab) => { setTab(x); setVisited((v) => (v.has(x) ? v : new Set(v).add(x))); setTlSel(null); }, []);
+  useEffect(() => { setVisited((v) => (v.has(tab) ? v : new Set(v).add(tab))); }, [tab]);
+  // a timeline pick that has its own inspector (caption, b-roll, zoom, pause, music dip) shows it over the tabs (SA `timelineOnly`)
+  const paneSel = tlSel && !tabForSelection(tlSel) ? tlSel : null;
+  const [gfxOpen, setGfxOpen] = useState(false);
+  const [picker, setPicker] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [redoAsk, setRedoAsk] = useState(false);
+  const speechLang = () => (proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru");
+  const moreRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const away = (e: PointerEvent) => { if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setMoreOpen(false); };
+    document.addEventListener("pointerdown", away); document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
+  }, [moreOpen]);
+  const reattachRef = useRef<HTMLInputElement>(null);
+  const counts: Partial<Record<Tab, number>> = { captions: mp.cards.filter((c) => !c.hidden).length, plaques: mp.overlays.length + (mp.anims?.length ?? 0) };
+  const saveState = saving ? tl("montage.ed.saving") : dirty ? tl("montage.ed.unsaved") : tl("montage.ed.saved", { v: saved.version });
+
   return (
-    <div className="space-y-3" data-testid="video-editor">
-      <div className="flex flex-wrap items-center gap-2">
-        {canWrite ? (
-          <input className="input !w-auto min-w-[200px] flex-1 !font-semibold" aria-label="Название ролика" value={title} maxLength={120}
-            onChange={(e) => setTitle(e.target.value)} onBlur={() => { if (title.trim() && title !== project.title) void api(`/api/video/projects/${project.id}`, { method: "PATCH", body: { title } }).catch((e) => say(errorMessage(e), "bad")); }} />
-        ) : <h2 className="h2 flex-1">{title}</h2>}
-        <button type="button" className="btn-ghost min-h-[40px]" onClick={ed.undo} disabled={!ed.canUndo} aria-label="Отменить" title="Отменить (Ctrl+Z)">↶</button>
-        <button type="button" className="btn-ghost min-h-[40px]" onClick={ed.redo} disabled={!ed.canRedo} aria-label="Вернуть" title="Вернуть (Ctrl+Shift+Z)">↷</button>
-        <span className={clsx("chip", dirty ? "bg-warn/10 text-warn-text" : "bg-ok/10 text-ok-text")} data-testid="save-state" aria-live="polite">{saving ? "Сохраняю…" : dirty ? "Есть несохранённые правки" : `Версия ${saved.version} сохранена`}</span>
-        {canWrite && <button type="button" className="btn-primary min-h-[40px]" disabled={!dirty || saving} onClick={() => void save({ note: "Сохранено вручную" })}>Сохранить версию</button>}
-      </div>
-      {!canWrite && <div className="card p-3 text-sm text-muted">{project.archived ? "Проект в архиве." : "У вас только просмотр: монтировать могут менеджер, владелец и SMM."}</div>}
-      {msg && <div role={msg.tone === "bad" ? "alert" : "status"} className={clsx("card flex items-start gap-2 p-3 text-sm", msg.tone === "bad" ? "border-bad/40 text-bad-text" : msg.tone === "ok" ? "text-ok-text" : "text-ink")}>
-        <span className="flex-1">{msg.text}</span><button type="button" className="btn-quiet !px-1.5 !py-0" aria-label="Закрыть" onClick={() => setMsg(null)}><Icon name="x" className="h-4 w-4" /></button>
-      </div>}
-
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
-        <div className="space-y-3 lg:sticky lg:top-[68px] lg:self-start">
-          <div className="card overflow-hidden p-0">
-            <div className="relative mx-auto w-full bg-ink" style={{ aspectRatio: aspect, maxHeight: "68vh" }}>
-              {fileState === "ready" ? (
-                <>
-                  <video ref={videoRef} src={url ?? undefined} className="hidden" playsInline preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} data-testid="video-el"
-                    onError={() => say("Браузер не смог воспроизвести этот файл.", "bad")} />
-                  <canvas ref={canvasRef} width={size.w} height={size.h} className="h-full w-full object-contain" data-testid="video-canvas" role="img" aria-label="Предпросмотр ролика с титрами"
-                    style={plaquesShown ? { touchAction: "none" } : undefined} onPointerDown={onCanvasDown} onPointerMove={onCanvasMove} onPointerUp={onCanvasUp} onPointerCancel={onCanvasUp} onDoubleClick={onCanvasDouble} />
-                  {/* Анимации Claude: песочница точно поверх кадра (тот же формат, по центру) */}
-                  <div className="pointer-events-none absolute inset-0 grid place-items-center"><div className="relative h-full max-w-full" style={{ aspectRatio: aspect }}>{claude.overlay}
-                    {inlineEdit && (() => {
-                      const a = mp.anims?.find((x) => x.name === inlineEdit.name);
-                      if (!a) return null;
-                      const cur = a.props?.[inlineEdit.key];
-                      const value = String(cur ?? "");
-                      const w = Math.min(0.92, Math.max(0.42, inlineEdit.w + 0.08)), cx = inlineEdit.x + inlineEdit.w / 2;
-                      const frameH = canvasRef.current?.getBoundingClientRect().height ?? 600;
-                      return (
-                        <textarea className="pointer-events-auto absolute rounded-md border-2 border-primary bg-white/95 p-1 font-semibold leading-tight text-ink shadow-lg" autoFocus value={value}
-                          aria-label={tl("montage.inline.aria")} data-testid="inline-edit" rows={Math.max(1, value.split("\n").length)}
-                          style={{ left: `${Math.min(1 - w, Math.max(0, cx - w / 2)) * 100}%`, width: `${w * 100}%`, top: `${Math.max(0, inlineEdit.y - 0.01) * 100}%`, fontSize: Math.max(14, inlineEdit.fs * frameH), textAlign: (["left", "right", "center"].includes(inlineEdit.align) ? inlineEdit.align : "center") as "left" | "right" | "center" }}
-                          onFocus={(e) => e.currentTarget.select()}
-                          onChange={(e) => editAnimText(inlineEdit.name, inlineEdit.key, typeof cur === "number" && e.target.value.trim() !== "" && !Number.isNaN(Number(e.target.value)) ? Number(e.target.value) : e.target.value.slice(0, 200))}
-                          onKeyDown={(e) => { if ((e.key === "Enter" && !e.shiftKey) || e.key === "Escape") { e.preventDefault(); setInlineEdit(null); } }}
-                          onBlur={() => setInlineEdit(null)} />
-                      );
-                    })()}
-                  </div></div>
-                </>
-              ) : (
-                <div className="flex h-full min-h-[300px] flex-col items-center justify-center gap-3 p-6 text-center text-white">
-                  {fileState === "loading" ? <p className="text-sm">Ищу видеофайл на этом компьютере…</p> : (
-                    <>
-                      <Icon name="reel" className="h-8 w-8 opacity-70" />
-                      <p className="max-w-[260px] text-sm">{fileState === "mismatch" ? "Выбран не тот файл." : "Видео не загружено на этом устройстве."} {project.sourceName && <>Выберите тот же файл «{project.sourceName}», чтобы смотреть и монтировать.</>}</p>
-                      <label className="btn-primary min-h-[44px] cursor-pointer">Подключить файл
-                        <input type="file" accept="video/*" hidden data-testid="reattach-input" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void attach(f, true); }} />
-                      </label>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-            <div className="space-y-2 p-3">
-              <div className="flex items-center gap-2">
-                <button type="button" className="btn-primary min-h-[44px] min-w-[44px]" onClick={toggle} disabled={fileState !== "ready"} aria-label={playing ? "Пауза" : "Играть"} data-testid="play-btn">{playing ? "❚❚" : "▶"}</button>
-                <input type="range" className="h-2 flex-1 accent-primary" min={0} max={Math.max(0.1, outDur)} step={0.05} value={Math.min(outT, outDur)} disabled={fileState !== "ready"}
-                  onChange={(e) => seekOutput(Number(e.target.value))} aria-label="Позиция в ролике" />
-                <span className="w-[92px] text-right text-xs tabular-nums text-muted" data-testid="clock">{clock(outT)} / {clock(outDur)}</span>
-              </div>
-              <Timeline doc={proj} mp={mp} map={map} t={t} selected={tlSel} canWrite={canWrite}
-                onSelect={pickTl} onSeekOutput={seekOutput}
-                onLive={(d) => setHist((h) => setLive(h, d))} onCommit={(before) => setHist((h) => commitSince(h, before))} />
-              <TimelineTools ed={ed} selected={tlSel} setSelected={pickTl} onGraphicAdded={() => setTab("plaques")} />
-              {audioState === "working" && <p className="text-micro leading-snug text-muted">Анализирую звук…</p>}{asr.busy && <p className="text-micro leading-snug text-muted" data-testid="asr-progress">{asrLabel(asr.progress)}</p>}{asr.error && <p className="text-micro leading-snug text-bad-text">{asr.error}</p>}{audioState === "none" && <p className="text-micro leading-snug text-muted">У ролика нет звука.</p>}
-            </div>
+    <div className="ed-shell" data-testid="video-editor" ref={shellRef}>
+      <div className="ed" data-mode="edit" data-layout="sa-edit">
+        <header className="ed-top" data-testid="ed-top">
+          <button type="button" className="btn-ghost ed-icon ed-back" onClick={() => void leave()} disabled={leaving} aria-label={tl("montage.ed.back")} title={tl("montage.ed.back")} data-testid="ed-back"><Icon name="back" className="h-5 w-5" /></button>
+          <span className={clsx("chip", project.business === "polar" ? "bg-polar-soft text-polar" : "bg-home-soft text-home")}>{project.businessShort ?? project.businessName}</span>
+          <div className="ed-file">
+            {canWrite ? (
+              <input className="ed-title" aria-label={tl("montage.ed.titleAria")} value={title} maxLength={120}
+                onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                onBlur={() => { if (title.trim() && title !== project.title) void api(`/api/video/projects/${project.id}`, { method: "PATCH", body: { title } }).catch((e) => say(errorMessage(e), "bad")); }} />
+            ) : <span className="ed-title">{title}</span>}
+            <span className="ed-status" role="status" data-testid="save-state" aria-live="polite">{!canWrite ? (project.archived ? tl("montage.ed.archived") : tl("montage.ed.readOnly")) : saveState}{project.sourceName ? ` · ${project.sourceName}` : ""}</span>
           </div>
+          <span className="ed-sp" />
+          <div className="ed-hist">
+            <button type="button" className="btn-quiet ed-icon" onClick={ed.undo} disabled={!ed.canUndo} aria-label={tl("montage.ed.undo")} title={tl("montage.ed.undoTip")} data-testid="ed-undo">↶</button>
+            <button type="button" className="btn-quiet ed-icon" onClick={ed.redo} disabled={!ed.canRedo} aria-label={tl("montage.ed.redo")} title={tl("montage.ed.redoTip")} data-testid="ed-redo">↷</button>
+          </div>
+          {canWrite && <button type="button" className="btn-ghost" disabled={!dirty || saving} onClick={() => void save({ note: tl("montage.ed.savedByHand") })} data-testid="ed-save">{tl("montage.ed.saveVersion")}</button>}
+          <div className="ed-more" ref={moreRef}>
+            <button type="button" className="btn-quiet ed-icon" aria-haspopup="menu" aria-expanded={moreOpen} aria-label={tl("montage.ed.more")} title={tl("montage.ed.more")} data-testid="more-menu" onClick={() => setMoreOpen((v) => !v)}><Icon name="more" className="h-5 w-5" /></button>
+            {moreOpen && (
+              <div className="ed-pop" role="menu" aria-label={tl("montage.ed.more")}>
+                <button type="button" role="menuitem" autoFocus onClick={() => { setMoreOpen(false); openTab("versions"); }}>{tl("montage.ed.versions")}</button>
+                <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setKeysOpen(true); }} data-testid="keys-open">{tl("montage.ed.keys")}</button>
+                {canWrite && <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); reattachRef.current?.click(); }}>{tl("montage.ed.otherFile")}</button>}
+                {canWrite && <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); void leave("/content/video#montage-start"); }} title={tl("montage.ed.startOverTip")} data-testid="start-over">{tl("montage.ed.startOver")}</button>}
+                <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); void leave(); }}>{tl("montage.ed.back")}</button>
+              </div>
+            )}
+            <input ref={reattachRef} type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void attach(f, true); }} />
+          </div>
+          <button type="button" className="btn-primary" disabled={fileState !== "ready"} onClick={() => { openTab("publish"); setExportSignal((n) => n + 1); }} data-testid="ed-export"><Icon name="send" className="mr-1 inline h-4 w-4" />{tl("montage.ed.export")}</button>
+        </header>
+
+        {msg && <div className="ed-msg" data-tone={msg.tone} role={msg.tone === "bad" ? "alert" : "status"}>
+          <span className="flex-1">{msg.text}</span><button type="button" className="btn-quiet !px-1.5 !py-0" aria-label={tl("montage.ed.close")} onClick={() => setMsg(null)}><Icon name="x" className="h-4 w-4" /></button>
+        </div>}
+
+        <section className="ed-center" data-testid="ed-center">
+          <div className="ed-frame" style={{ aspectRatio: aspect }} data-testid="ed-frame">
+            {fileState === "ready" ? (
+              <>
+                <video ref={videoRef} src={url ?? undefined} className="hidden" playsInline preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} data-testid="video-el"
+                  onError={() => say(tl("montage.ed.cantPlay"), "bad")} />
+                <canvas ref={canvasRef} width={size.w} height={size.h} data-testid="video-canvas" role="img" aria-label={tl("montage.ed.canvasAria")}
+                  style={plaquesShown ? { touchAction: "none" } : undefined} onPointerDown={onCanvasDown} onPointerMove={onCanvasMove} onPointerUp={onCanvasUp} onPointerCancel={onCanvasUp} onDoubleClick={onCanvasDouble} />
+                {/* Claude animations: the sandbox exactly over the frame (same format) */}
+                <div className="pointer-events-none absolute inset-0">{claude.overlay}
+                  {inlineEdit && (() => {
+                    const a = mp.anims?.find((x) => x.name === inlineEdit.name);
+                    if (!a) return null;
+                    const cur = a.props?.[inlineEdit.key];
+                    const value = String(cur ?? "");
+                    const w = Math.min(0.92, Math.max(0.42, inlineEdit.w + 0.08)), cx = inlineEdit.x + inlineEdit.w / 2;
+                    const frameH = canvasRef.current?.getBoundingClientRect().height ?? 600;
+                    return (
+                      <textarea className="pointer-events-auto absolute rounded-md border-2 border-primary bg-white/95 p-1 font-semibold leading-tight text-ink shadow-lg" autoFocus value={value}
+                        aria-label={tl("montage.inline.aria")} data-testid="inline-edit" rows={Math.max(1, value.split("\n").length)}
+                        style={{ left: `${Math.min(1 - w, Math.max(0, cx - w / 2)) * 100}%`, width: `${w * 100}%`, top: `${Math.max(0, inlineEdit.y - 0.01) * 100}%`, fontSize: Math.max(14, inlineEdit.fs * frameH), textAlign: (["left", "right", "center"].includes(inlineEdit.align) ? inlineEdit.align : "center") as "left" | "right" | "center" }}
+                        onFocus={(e) => e.currentTarget.select()}
+                        onChange={(e) => editAnimText(inlineEdit.name, inlineEdit.key, typeof cur === "number" && e.target.value.trim() !== "" && !Number.isNaN(Number(e.target.value)) ? Number(e.target.value) : e.target.value.slice(0, 200))}
+                        onKeyDown={(e) => { if ((e.key === "Enter" && !e.shiftKey) || e.key === "Escape") { e.preventDefault(); setInlineEdit(null); } }}
+                        onBlur={() => setInlineEdit(null)} />
+                    );
+                  })()}
+                </div>
+              </>
+            ) : (
+              <div className="ed-nofile">
+                {fileState === "loading" ? <p className="text-sm" role="status">{tl("montage.ed.findingFile")}</p> : (
+                  <>
+                    <Icon name="reel" className="h-8 w-8 opacity-70" />
+                    <p className="max-w-[260px] text-sm">{fileState === "mismatch" ? tl("montage.ed.wrongFile") : tl("montage.ed.noFile")} {project.sourceName && tl("montage.ed.pickSame", { name: project.sourceName })}</p>
+                    <label className="btn-primary min-h-[44px] cursor-pointer">{tl("montage.ed.attach")}
+                      <input type="file" accept="video/*" hidden data-testid="reattach-input" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void attach(f, true); }} />
+                    </label>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="ed-transport">
+            <button type="button" className="btn-primary ed-play" onClick={toggle} disabled={fileState !== "ready"} aria-label={playing ? tl("montage.ed.pause") : tl("montage.ed.play")} aria-keyshortcuts="Space" data-testid="play-btn">{playing ? "❚❚" : "▶"}</button>
+            <span className="ed-tc" data-testid="clock">{clock(outT)} <i>/ {clock(outDur)}</i></span>
+            <input type="range" className="ed-scrub" min={0} max={Math.max(0.1, outDur)} step={0.05} value={Math.min(outT, outDur)} disabled={fileState !== "ready"}
+              onChange={(e) => seekOutput(Number(e.target.value))} aria-label={tl("montage.ed.position")} />
+            <button type="button" className="btn-ghost" aria-pressed={tab === "text" && !paneSel} onClick={() => openTab("text")} data-testid="ed-transcript">{tl("montage.ed.transcript")}</button>
+          </div>
+          {(audioState !== "idle" || asr.busy || asr.error) && <div className="ed-notes">
+            {audioState === "working" && <p>{tl("montage.ed.audioWorking")}</p>}{asr.busy && <p data-testid="asr-progress">{asrLabel(asr.progress)}</p>}{asr.error && <p className="bad">{asr.error}</p>}{audioState === "none" && <p>{tl("montage.ed.noAudio")}</p>}
+          </div>}
+        </section>
+
+        <div className="ed-side">
+          <aside className="ed-left" data-testid="ed-side">
+            <nav className="ed-tabs" role="tablist" aria-label={tl("montage.ed.sections")}>
+              {TABS.map((x) => (
+                <button key={x.id} type="button" role="tab" aria-selected={!paneSel && tab === x.id} data-testid={`tab-${x.id}`} title={x.full()} onClick={() => openTab(x.id)}>
+                  {x.label()}{counts[x.id] ? <em>{counts[x.id]}</em> : null}
+                </button>
+              ))}
+            </nav>
+            {paneSel && <div className="ed-pane" data-testid="ed-selection"><SelectionInspector ed={ed} selected={paneSel} onClose={() => pickTl(null)} /></div>}
+            {TABS.filter((x) => visited.has(x.id)).map((x) => (
+              <div key={x.id} className="ed-pane space-y-3" role="tabpanel" hidden={!!paneSel || tab !== x.id} data-testid={`pane-${x.id}`}>
+                {x.id === "text" && <TranscriptPanel ed={ed} />}
+                {x.id === "ai" && <>{claude.panel}<BrandSuggestCard ed={ed} /><details className="card p-0"><summary className="cursor-pointer p-4 text-sm font-semibold">{tl("montage.ed.quickAuto")}</summary><div className="p-3 pt-0"><EdlPanel ed={ed} /></div></details></>}
+                {x.id === "captions" && <><CaptionList ed={ed} selected={tlSel?.kind === "card" ? tlSel.key : null} onSelect={(id) => pickTl(id ? { kind: "card", key: id } : null)}
+                  onRedo={() => setRedoAsk(true)} onMake={() => void recognise(speechLang())} onAuto={() => openTab("ai")} /><CaptionsPanel ed={ed} /></>}
+                {x.id === "plaques" && <PlaquesPanel ed={ed} />}
+                {x.id === "audio" && <AudioPanel ed={ed} removeMusic={async () => { await deleteFile(musicKey(project.id)); setMusic(null); }} />}
+                {x.id === "versions" && <VersionsPanel ed={ed} onReverted={async (v: number) => {
+                  try { const r = await api<{ doc: MontageDoc }>(`/api/video/projects/${project.id}/versions/${v}`); setHist(historyOf(r.doc)); setSaved({ doc: r.doc, version: v }); savedRef.current = { doc: r.doc, version: v }; } catch (e) { say(errorMessage(e), "bad"); }
+                }} />}
+                {x.id === "publish" && <PublishPanel ed={ed} runSignal={exportSignal} cancelSignal={cancelSignal} onState={setExportState} />}
+              </div>
+            ))}
+          </aside>
         </div>
 
-        <div className="min-w-0 space-y-3">
-          <nav className="flex flex-wrap gap-x-1 border-b border-line" role="tablist" aria-label="Разделы редактора">
-            {TABS.map((x) => (
-              <button key={x.id} type="button" role="tab" aria-selected={tab === x.id} data-testid={`tab-${x.id}`} onClick={() => setTab(x.id)}
-                className={clsx("-mb-px min-h-[44px] whitespace-nowrap border-b-2 px-3 text-sm font-semibold", tab === x.id ? "border-primary text-ink" : "border-transparent text-muted hover:text-ink")}>{x.label}</button>
-            ))}
-          </nav>
-          {tab === "text" && <TranscriptPanel ed={ed} />}
-          {tab === "ai" && <div className="space-y-3">{claude.panel}<BrandSuggestCard ed={ed} /><details className="card p-0"><summary className="cursor-pointer p-4 text-sm font-semibold">Быстрый автомонтаж по шаблонам</summary><div className="p-3 pt-0"><EdlPanel ed={ed} /></div></details></div>}
-          {tab === "captions" && <CaptionsPanel ed={ed} />}
-          {tab === "plaques" && <PlaquesPanel ed={ed} />}
-          {tab === "audio" && <AudioPanel ed={ed} removeMusic={async () => { await deleteFile(musicKey(project.id)); setMusic(null); }} />}
-          {tab === "versions" && <VersionsPanel ed={ed} onReverted={async (v: number) => {
-            try { const r = await api<{ doc: MontageDoc }>(`/api/video/projects/${project.id}/versions/${v}`); setHist(historyOf(r.doc)); setSaved({ doc: r.doc, version: v }); savedRef.current = { doc: r.doc, version: v }; } catch (e) { say(errorMessage(e), "bad"); }
-          }} />}
-          {tab === "publish" && <PublishPanel ed={ed} />}
-        </div>
+        <footer className="ed-bottom" data-testid="ed-bottom">
+          <Timeline doc={proj} mp={mp} map={map} t={t} selected={tlSel} canWrite={canWrite}
+            onSelect={pickTl} onSeekOutput={seekOutput}
+            onLive={(d) => setHist((h) => setLive(h, d))} onCommit={(before) => setHist((h) => commitSince(h, before))}
+            onChange={(d) => setHist((h) => commit(h, d))}
+            onAddGraphic={() => setGfxOpen(true)} onAddInsert={() => setPicker(true)}
+            onRemovePunch={(r) => { setProj((p) => removeTimelineItem(p, r)); if (tlSel?.kind === "zoom") pickTl(null); }}
+            tools={<TimelineToolbar ed={ed} setSelected={pickTl} onGraphicAdded={() => openTab("plaques")} gfxOpen={gfxOpen} setGfxOpen={setGfxOpen} onAddInsert={() => setPicker(true)} />} />
+        </footer>
+
+        {picker && <InsertPicker ed={ed} onClose={() => setPicker(false)} onPick={(x) => { setPicker(false); setProj((p) => ({ ...p, inserts: [...(p.inserts ?? []), x] })); pickTl({ kind: "insert", key: x.id }); seekSource(x.start + 0.1); say(tl("montage.ins.added", { name: x.name }), "ok"); }} />}
+        {keysOpen && <KeysHelp onClose={() => setKeysOpen(false)} />}
+        <ConfirmDialog open={redoAsk} onClose={() => setRedoAsk(false)} title={tl("montage.list.redo")} description={tl("montage.list.redoConfirm")} confirmLabel={tl("montage.list.redo")}
+          onConfirm={() => { setRedoAsk(false); pickTl(null); setProj((p) => ({ ...p, words: [], cards: [], captionOmittedWordIds: [] })); void recognise(speechLang()); }} />
+        {autoOpen && (() => {
+          const montage: AutoPhase = claude.phase ? "running" : proj.claude ? "done" : claude.error ? "failed" : claude.autoWaiting && !waitWords && !asr.busy ? "running" : "wait";
+          const render: AutoPhase = !autoRender ? "wait" : exportState?.running ? "running" : exportState?.url ? "done" : exportState?.error ? "failed" : "running";
+          const detail = montage === "running" ? `${claude.busyText}${claude.elapsed > 0 ? ` ${claude.elapsed} ${tl("montage.tl.sec")}` : ""}`
+            : render === "running" ? tl("montage.autoRun.renderDetail", { pct: Math.round((exportState?.progress ?? 0) * 100) }) : asr.busy ? asrLabel(asr.progress) : waitWords ? tl("montage.auto.waiting") : "";
+          return <AutoRunDialog title={title} words={mp.words.length} asrBusy={asr.busy} waitWords={waitWords} montage={montage} render={render} detail={detail} genre={initialGenre} error={claude.error || exportState?.error || ""}
+            result={exportState?.url ? { url: exportState.url, seconds: exportState.seconds, bytes: exportState.bytes, saved: exportState.saved, uploading: exportState.uploading } : null}
+            scores={claude.scoresView} suggest={<BrandSuggestCard ed={ed} />}
+            onHide={() => setAutoOpen(false)}
+            onStop={() => {
+              // SA stopAuto: recognition, the AI run and the render stop; an AI answer that still arrives is dropped (nothing written, no version)
+              claude.stop(); asrRun.current?.abort(); setCancelSignal((n) => n + 1); setAutoRender(false); setAutoOpen(false);
+              say(montage === "running" ? tl("montage.autoRun.stoppedAi") : tl("montage.autoRun.stopped"), "info");
+            }}
+            onOpenPublish={() => { setAutoOpen(false); openTab("publish"); }}
+            onRetry={() => { if (montage === "failed") { setAutoOpen(false); openTab("ai"); } else startRender(); }}
+            onRedo={(wish) => { setAutoRender(false); void claude.revise(wish).then((ok) => { if (ok) startRender(); }); }} />;
+        })()}
+      </div>
+    </div>
+  );
+}
+
+/** «Горячие клавиши» from the ⋯ menu: the shortcuts of this screen. */
+const KEYS: Array<[string, () => string]> = [
+  ["Space", () => tl("montage.keys.toggle")], ["J / K / L", () => tl("montage.keys.jkl")], ["← →", () => tl("montage.keys.frame")], ["Shift + ← →", () => tl("montage.keys.second")],
+  ["Home / End", () => tl("montage.keys.ends")], ["Delete", () => tl("montage.keys.remove")], ["Esc", () => tl("montage.keys.deselect")], ["Ctrl/⌘ + Z", () => tl("montage.keys.undo")],
+  ["Ctrl/⌘ + Shift + Z", () => tl("montage.keys.redo")], ["Tab → ← →", () => tl("montage.keys.itemMove")], ["Alt + ← →", () => tl("montage.keys.itemEnd")], ["Alt + Shift + ← →", () => tl("montage.keys.itemStart")],
+];
+function KeysHelp({ onClose }: { onClose: () => void }) {
+  useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }; addEventListener("keydown", esc, true); return () => removeEventListener("keydown", esc, true); }, [onClose]);
+  return (
+    <div className="ed-modal" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="card p-4" role="dialog" aria-modal="true" aria-label={tl("montage.ed.keys")} data-testid="keys-help" style={{ width: "min(480px, 100%)" }}>
+        <div className="mb-2 flex items-center gap-2"><h3 className="h2 flex-1">{tl("montage.ed.keys")}</h3><button type="button" className="btn-quiet !px-1.5" aria-label={tl("montage.ed.close")} onClick={onClose} autoFocus><Icon name="x" className="h-4 w-4" /></button></div>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">{KEYS.map(([k, d]) => <Fragment key={k}><dt><kbd className="chip border border-line font-mono">{k}</kbd></dt><dd>{d()}</dd></Fragment>)}</dl>
       </div>
     </div>
   );
 }
 
 function asrLabel(p: AsrProgress | null): string {
-  if (!p) return "Распознаю речь в браузере…";
+  if (!p) return tl("montage.ed.asrRunning");
   const pct = Math.round(Math.min(1, Math.max(0, p.progress)) * 100);
-  if (p.phase === "download") return `Загружаю модель распознавания (один раз): ${pct}%`;
-  if (p.phase === "model-load") return `Готовлю модель: ${pct}%`;
-  return "Распознаю речь в браузере…";
+  if (p.phase === "download") return tl("montage.ed.asrDownload", { pct });
+  if (p.phase === "model-load") return tl("montage.ed.asrLoad", { pct });
+  return tl("montage.ed.asrRunning");
 }

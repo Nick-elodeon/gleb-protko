@@ -5,7 +5,7 @@ import { guardNav } from "@/lib/page-guard";
 import { can } from "@/lib/auth/can";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { BIZ, getScope, scopeBiz } from "@/lib/scope";
-import { listProjects, projectDefaults } from "@/lib/video-editor/service";
+import { listProjects, projectDefaults, stylePackFor } from "@/lib/video-editor/service";
 import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { EmptyState } from "@/components/ui/empty-state";
 import { fmtDateTime } from "@/components/ui/datetime";
@@ -25,7 +25,7 @@ export default async function VideoPage({ searchParams }: { searchParams: Promis
   const scope = await getScope();
   const businesses = scopeBiz(scope).filter((b) => s.businesses.includes(b) && can(s, "content.write", { business: b }));
   const projects = await listProjects(s, { business: scope === "all" ? null : scope });
-  const defaults = Object.fromEntries(await Promise.all(businesses.map(async (b) => [b, await projectDefaults(b)] as const)));
+  const defaults = Object.fromEntries(await Promise.all(businesses.map(async (b) => [b, { ...(await projectDefaults(b)), label: (await stylePackFor(b)).pack.label }] as const)));
   const writable = new Set(businesses);
   // The speech language follows the brand (the first of its languages), not a fixed «lv».
   const languages = Object.fromEntries(await Promise.all(businesses.map(async (b) => [b, (await getBrand(b)).defaultLanguages[0] ?? "ru"] as const)));

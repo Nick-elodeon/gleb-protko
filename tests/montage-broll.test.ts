@@ -216,3 +216,30 @@ describe("owner's real fa017447 order: an answer kept until «…labi, šķiet»
     expect(pickSystem("lv")).toMatch(/fragment у куска = true/u);
   });
 });
+
+describe("controller F3: one-word replies and questions without «?»", () => {
+  const text = (w: Word[], xs: ClipSeg[]) => xs.flatMap((s) => w.filter((x) => (x.start + x.end) / 2 > s.start && (x.start + x.end) / 2 < s.end).map((x) => x.text)).join(" ");
+  const seg = (a: number, b: number, o: Partial<ClipSeg> = {}): ClipSeg => ({ clip: 0, start: a, end: b, ...o });
+  it("owner order, no flags: «Perfekti.» after the answer stays; «Ja māma ārā!» and «Vēzēs!» go", () => {
+    id = 0;
+    const w = [...say("Otrais raunds kā bija?", 1), ...say("Labi, labi, labi.", 3.0), ...say("Labi, šķiet!", 4.56), ...say("Perfekti.", 5.72), ...say("Ja māma ārā!", 6.48),
+      ...say("Brauksim nākamnedēļ. Svētdienu būsim šeit.", 8.5), ...say("Vēzēs!", 11.1)];
+    const out = dropFragments([seg(0.9, 2.6), seg(2.95, 4.2), seg(4.5, 5.4), seg(5.65, 6.2), seg(6.4, 7.7), seg(8.4, 10.9), seg(11, 11.5)], () => w);
+    expect(text(w, out)).toBe("Otrais raunds kā bija? Labi, labi, labi. Labi, šķiet! Perfekti. Brauksim nākamnedēļ. Svētdienu būsim šeit.");
+  });
+  it("the same interview without «?»: «Robert, ko vari pateikt» is still a question, «Bija labs.» its answer", () => {
+    id = 0;
+    const w = [...say("Robert, ko vari pateikt", 1), ...say("Bija labs.", 3), ...say("Ledus vanna ir labākā sajūta pēc pirts.", 5)];
+    expect(text(w, dropFragments([seg(0.9, 2.6), seg(2.9, 3.8), seg(4.9, 8.2)], () => w))).toBe("Robert, ko vari pateikt Bija labs. Ledus vanna ir labākā sajūta pēc pirts.");
+  });
+  it("a keepFace question without an interrogative word, followed by a short reply, makes the reply an answer", () => {
+    id = 0;
+    const w = [...say("Robert, pastāsti par pirti", 1), ...say("Bija labs.", 3)];
+    expect(text(w, dropFragments([seg(0.9, 2.6, { keepFace: true }), seg(2.9, 3.8)], () => w))).toBe("Robert, pastāsti par pirti Bija labs.");
+  });
+  it("Russian interview keeps «Хорошо.» and «Отлично.»", () => {
+    id = 0;
+    const w = [...say("Как прошла баня сегодня", 1), ...say("Хорошо.", 3), ...say("Что скажешь про холодную купель", 4.5), ...say("Отлично.", 6.8)];
+    expect(text(w, dropFragments([seg(0.9, 2.6), seg(2.9, 3.4), seg(4.4, 6.5), seg(6.7, 7.2)], () => w))).toBe("Как прошла баня сегодня Хорошо. Что скажешь про холодную купель Отлично.");
+  });
+});

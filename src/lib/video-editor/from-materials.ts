@@ -347,6 +347,11 @@ export function wholeSentences(seg: ClipSeg, words: readonly Word[], duration: n
   return { ...seg, start: +start.toFixed(2), end: +end.toFixed(2) };
 }
 
+/** Words that open a question when the recogniser wrote no «?» (Latvian, Russian, English). */
+const INTERROGATIVE = new Set(["kā", "ko", "vai", "kur", "kad", "kāpēc", "kāds", "kāda", "kādi", "kādas", "kurš", "kura", "cik", "kas",
+  "как", "что", "где", "когда", "почему", "какой", "какая", "какое", "какие", "зачем", "кто", "сколько", "чем",
+  "how", "what", "where", "when", "why", "which", "who", "do", "did", "does", "is", "are", "was", "were", "can"]);
+
 /**
  * Owner 07.12 (fa017447): fragments that mean nothing without their context are not kept — judged piece by piece, also inside a run of
  * adjacent pieces. A piece with 1–3 spoken words stays only as part of a dialogue:
@@ -363,7 +368,21 @@ export function wholeSentences(seg: ClipSeg, words: readonly Word[], duration: n
 export function dropFragments(segs: readonly ClipSeg[], wordsOf: (clip: number) => readonly Word[], chainGap = 1.5): ClipSeg[] {
   const spoken = (s: ClipSeg) => wordsOf(s.clip).filter((w) => (w.start + w.end) / 2 > s.start && (w.start + w.end) / 2 < s.end && /\p{L}/u.test(w.text));
   const key = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-  const asks = (s: ClipSeg | undefined) => { if (!s) return false; const ws = spoken(s); return ws.length > 0 && /\?["»”')\]]*$/u.test(ws[ws.length - 1].text.trim()); };
+  // a question: ends with «?»; without it (the recogniser left it out) a ≥ 4-word piece whose first or second word is interrogative
+  // («Robert, ko vari pateikt»), a Russian «…ли» question, or a keepFace piece followed within `chainGap` s by a 1–3-word piece
+  const asks = (s: ClipSeg | undefined) => {
+    if (!s) return false;
+    const ws = spoken(s);
+    if (!ws.length) return false;
+    if (/\?["»”')\]]*$/u.test(ws[ws.length - 1].text.trim())) return true;
+    // the fallback is for a recogniser that wrote no end punctuation: a piece that ends with «.» or «!» is not a question
+    if (ws.length < 4 || /[.!…]["»”')\]]*$/u.test(ws[ws.length - 1].text.trim())) return false;
+    const k = ws.map((w) => key(w.text));
+    if (k.slice(0, 2).some((x) => INTERROGATIVE.has(x)) || k.includes("ли")) return true;
+    const i = segs.indexOf(s), next = segs[i + 1];
+    if (s.keepFace && next && next.clip === s.clip && next.start - s.end < chainGap && next.start >= s.start) { const n = spoken(next).length; return n >= 1 && n <= 3; }
+    return false;
+  };
   const answerish = new Set<ClipSeg>();
   let chain: { clip: number; end: number; words: Set<string> } | null = null;
   const kept: ClipSeg[] = [];
@@ -375,7 +394,8 @@ export function dropFragments(segs: readonly ClipSeg[], wordsOf: (clip: number) 
     if (asks(s)) { kept.push(s); chain = null; return; }
     if (asks(segs[i - 1])) { kept.push(s); answerish.add(s); chain = { clip: s.clip, end: s.end, words: own }; return; }
     const c = chain as { clip: number; end: number; words: Set<string> } | null;
-    const continues = c !== null && c.clip === s.clip && s.start - c.end < chainGap && [...own].some((k) => c.words.has(k));
+    // a one-word reply («Perfekti.», «Jā.», «Хорошо.») right after the answer continues it, shared word or not
+    const continues = c !== null && c.clip === s.clip && s.start - c.end < chainGap && (n === 1 || [...own].some((k) => c.words.has(k)));
     if (continues && c) { kept.push(s); answerish.add(s); c.end = s.end; for (const k of own) c.words.add(k); return; }
     chain = null;
     if (n >= 4 || s.keepFace) kept.push(s);

@@ -366,7 +366,7 @@ export async function saveThreadsWeek(s: Session | null, business: Business, wee
       const slot = threadsSlotByKey(p.slot, week);
       if (!slot || takenSlots.has(slot.key)) continue;
       // owner rule: a text with a Russian word in a Latvian / English week is never saved as a draft
-      if (cyrillicWords(language, [p.text, p.hook, p.photoBrief, p.replyIdea, ...(p.pollOptions ?? [])]).length) { rejectedHere.push({ slot: slot.key, problems: [threadsProblemText.LANG_LEAK] }); continue; }
+      if (cyrillicWords(language, [p.text, p.hook, p.photoBrief, p.replyIdea, ...(p.pollOptions ?? [])]).length) { rejectedHere.push({ slot: slot.key, problems: ["LANG_LEAK"] }); continue; }
       const at = slotInstant(weekStart, slot);
       if (takenTimes.has(at.getTime())) continue;
       const t: ThreadsDetails = { weekStart, slot: slot.key, origin: "feed", kind: slot.kind, hook: p.hook, text: p.text, topicTag: p.topicTag, pollOptions: p.pollOptions ?? null, photoBrief: p.photoBrief ?? null, replyIdea: p.replyIdea ?? null, status: "draft", language, ...(p.ie ? { ie: p.ie } : {}) } as ThreadsDetails;

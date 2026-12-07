@@ -3,18 +3,19 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { estimateAnthropicCents, IMAGE_RESERVE_CENTS } from "@/lib/ai/pricing";
 import { presetSlideRange, type StylePresetId } from "@/lib/content-core";
-import { isGeminiImageReady } from "./images";
+import { imageUnavailableReason } from "./images";
 
-export type Estimate = { slides: number; images: number; textCents: number; imageCents: number; totalCents: number; imagesAvailable: boolean };
+export type Estimate = { slides: number; images: number; textCents: number; imageCents: number; totalCents: number; imagesAvailable: boolean; /** why pictures will not be drawn (no money, no key, a limit); null when they will */ imagesNote: string | null };
 
 export async function estimateCarousel(o: { preset?: string; postId?: string; links?: number }): Promise<Estimate> {
   const range = presetSlideRange((o.preset ?? "auto") as StylePresetId);
   const slides = Math.round((range.min + range.max) / 2);
-  const imagesAvailable = await isGeminiImageReady(o.postId);
+  const imagesNote = await imageUnavailableReason(o.postId);
+  const imagesAvailable = imagesNote === null;
   const images = imagesAvailable ? Math.max(1, Math.round(slides * 0.6)) : 0;
   const textCents = Math.round(estimateAnthropicCents(6_000 + (o.links ?? 0) * 1_500, 6_000) * 100) / 100;
   const imageCents = images * IMAGE_RESERVE_CENTS;
-  return { slides, images, textCents, imageCents, totalCents: Math.round((textCents + imageCents) * 100) / 100, imagesAvailable };
+  return { slides, images, textCents, imageCents, totalCents: Math.round((textCents + imageCents) * 100) / 100, imagesAvailable, imagesNote };
 }
 
 /** Real money spent on one post (all its ai_runs), in cents. */

@@ -361,9 +361,11 @@ export type IdeaView = {
 /** Views plus the linked post's status (one query), so the plan card says "ready / scheduled / published" instead of a bare "draft". */
 export async function ideaViewsWithPosts(ideas: Idea[]): Promise<IdeaView[]> {
   const ids = ideas.map((i) => i.postId).filter((x): x is string => !!x);
-  const rows = ids.length ? await db().select({ id: schema.posts.id, status: schema.posts.status, format: schema.posts.format, videoOptions: schema.posts.videoOptions }).from(schema.posts).where(inArray(schema.posts.id, ids)) : [];
+  const rows = ids.length ? await db().select({ id: schema.posts.id, status: schema.posts.status, format: schema.posts.format, videoOptions: schema.posts.videoOptions, quality: schema.posts.quality }).from(schema.posts).where(inArray(schema.posts.id, ids)) : [];
   // a Reels that is only the trimmed source footage says «needs_montage», never «draft» / «ready» (reel-state.ts)
-  const byId = new Map(rows.map((r) => [r.id, reelNeedsMontage(r) ? "needs_montage" : (r.status as string)]));
+  // a finished carousel with an open stop-check is not «waiting for approval»: no card exists until the check is fixed (needs_fix)
+  const stopped = (r: (typeof rows)[number]) => r.format === "carousel" && r.status === "ready" && (r.quality as { pass?: boolean } | null)?.pass === false;
+  const byId = new Map(rows.map((r) => [r.id, reelNeedsMontage(r) ? "needs_montage" : stopped(r) ? "needs_fix" : (r.status as string)]));
   return ideas.map((i) => ({ ...ideaView(i), postStatus: i.postId ? byId.get(i.postId) ?? null : null }));
 }
 export function ideaView(i: Idea): IdeaView {

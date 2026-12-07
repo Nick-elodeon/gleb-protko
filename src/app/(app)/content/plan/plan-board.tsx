@@ -41,6 +41,7 @@ type Readiness = { ready: boolean; missing: { key: string; label: string; hint: 
 function postLabel(st: string | null | undefined, t: (k: string) => string): string {
   switch (st) {
     case "needs_montage": return "Нужен монтаж";
+    case "needs_fix": return "Есть стоп-проверки";
     case "ready": case "pending_approval": return t("content.planBoard.postZhdyotOdobreniya");
     case "approved": case "scheduled": return t("content.planBoard.postZaplanirovan");
     case "publishing": return t("content.planBoard.postPublikuetsya");

@@ -97,3 +97,39 @@ describe("runRender: the state of a machine-made Reels", () => {
     expect((await db().select().from(schema.posts).where(eq(schema.posts.id, own!.id)))[0]!.status).toBe("ready");
   });
 });
+
+describe("a finished carousel with a stop-check is not «waiting for approval»", () => {
+  it("the plan card says needs_fix", async () => {
+    const { db, schema } = await import("@/lib/db");
+    const { ideaViewsWithPosts } = await import("@/lib/content/d/ideas");
+    const [post] = await db().insert(schema.posts).values({ business: "polar", format: "carousel", language: "lv", brief: "x", status: "ready", currentVersion: 1, origin: "plan", quality: { pass: false, blocks: [{ label: "Русские слова", code: "LANG_LEAK", severity: "block", detail: "" }], warns: [], version: 1, at: "" } } as never).returning();
+    const [idea] = await db().insert(schema.contentIdeas).values({ title: "C", format: "carousel", pillar: "experience", business: "polar", status: "in_work", postId: post!.id, source: "plan" } as never).returning();
+    expect((await ideaViewsWithPosts([idea!] as never))[0]!.postStatus).toBe("needs_fix");
+    await db().update(schema.posts).set({ quality: { pass: true, blocks: [], warns: [], version: 1, at: "" } } as never).where(eq(schema.posts.id, post!.id));
+    expect((await ideaViewsWithPosts([idea!] as never))[0]!.postStatus).toBe("ready");
+  });
+});
+
+describe("migration 0039: the Reels rendered before the rule are marked once", () => {
+  it("a raw plan Reels becomes a draft that needs montage and loses its pending card; a montaged one and an uploaded one stay", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { sql } = await import("drizzle-orm");
+    const { db, schema } = await import("@/lib/db");
+    const mk = async (o: Record<string, unknown>) => (await db().insert(schema.posts).values({ business: "polar", format: "reel", language: "lv", brief: "x", status: "ready", outputAssetIds: ["out"], sourceAssetIds: ["src"], ...o } as never).returning())[0]!;
+    const [idea] = await db().insert(schema.contentIdeas).values({ title: "R2", format: "reel", pillar: "experience", business: "polar", status: "in_work", source: "plan" } as never).returning();
+    const rawPlan = await mk({ ideaId: idea!.id, origin: "plan", status: "pending_approval" });
+    const montaged = await mk({ ideaId: idea!.id, origin: "plan", sourceAssetIds: ["11111111-1111-1111-1111-111111111111"] });
+    await db().insert(schema.videoProjects).values({ business: "polar", title: "m", sourceName: "x", sourceBytes: 1, durationSec: 1, speechLanguage: "lv", currentVersion: 1, postId: montaged.id, exportAssetId: "11111111-1111-1111-1111-111111111111" } as never);
+    const uploaded = await mk({ origin: "manual" });
+    const locked = await mk({ ideaId: idea!.id, origin: "plan", status: "scheduled" });
+    const [card] = await db().insert(schema.approvals).values({ kind: "post.publish", entityType: "post", entityId: rawPlan.id, title: "Reels", status: "pending", payload: {} } as never).returning();
+    await db().execute(sql.raw(readFileSync("drizzle/0039_raw_plan_reels_need_montage.sql", "utf8")));
+    const get = async (id: string) => (await db().select().from(schema.posts).where(eq(schema.posts.id, id)))[0]!;
+    expect((await get(rawPlan.id)).status).toBe("draft");
+    expect((await get(rawPlan.id)).videoOptions?.needsMontage).toBe(true);
+    expect((await get(montaged.id)).status).toBe("ready");
+    expect((await get(uploaded.id)).status).toBe("ready");
+    expect((await get(locked.id)).status).toBe("scheduled");
+    expect((await db().select().from(schema.approvals).where(eq(schema.approvals.id, card!.id)))[0]!.status).toBe("cancelled");
+  });
+});

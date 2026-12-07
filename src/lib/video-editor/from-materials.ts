@@ -758,8 +758,18 @@ export function correctionFloor(heard: readonly Word[], text: string, matched: n
   // the language the owner set («Язык речи») wins over the heard words: Latvian misheard as Russian-looking syllables is not a translation
   const was = expected ?? detectLanguage(heard.map((w) => w.raw ?? w.text)), now = detectLanguage([text]);
   if (was && now && was !== now) return "translated";
-  if (matched < 0.1) return "unrelated";
+  // Latvian heard as Cyrillic syllables («сузда рышу брау ксим»), written right in Latvian: words of two alphabets cannot match, so the
+  // share says nothing — the owner's «Язык речи» equal to the text's language decides (the token-count plausibility still applies)
+  const crossScript = scriptOf(heard.map((w) => w.raw ?? w.text)) !== scriptOf([text]) && Boolean(expected) && now === expected;
+  if (matched < 0.1 && !crossScript) return "unrelated";
   return null;
+}
+
+/** The alphabet most letters are written in. */
+function scriptOf(texts: readonly string[]): "cyr" | "lat" | null {
+  const all = texts.join(" ");
+  const cyr = (all.match(/[\u0400-\u04FF]/gu) ?? []).length, lat = (all.match(/[A-Za-zĀ-ž]/gu) ?? []).length;
+  return cyr + lat === 0 ? null : cyr > lat ? "cyr" : "lat";
 }
 
 /**

@@ -10,6 +10,7 @@ import { audioForStt, frameFromBuffer } from "@/lib/video";
 import { putObject } from "@/lib/storage";
 import { isPoolKey, poolThumbKey } from "@/lib/files/keys";
 import { makePoolThumb } from "@/lib/pool/media";
+import { materialOfAsset } from "@/lib/pool/gate";
 import { encryptionStartProblem } from "@/lib/crypto";
 import { runGenerate, runRender, publishPost, logEvent, notifyFailure } from "@/lib/posts";
 import { syncInstagramInsights, syncMetaAds, syncAltegio, refreshIgToken } from "@/lib/sync";
@@ -58,8 +59,10 @@ async function ingestAsset({ assetId }: { assetId: string }) {
     const d = await describeImage(buf, { assetId });
     if (d.description || d.tags.length) { patch.description = d.description; patch.tags = d.tags; }
   }
+  // the business of the pool material decides where its sound may go (Polar: only with MONTAGE_CLOUD_ASR_POLAR=1, checked in stt.ts)
+  const business = a.kind === "video" || a.kind === "audio" ? (await materialOfAsset(a.id))?.business ?? null : null;
   if (a.kind === "video") {
-    const tr = await transcribe(await audioForStt(buf), "audio.mp3", "audio/mpeg").catch(() => null);
+    const tr = await transcribe(await audioForStt(buf), "audio.mp3", "audio/mpeg", { business }).catch(() => null);
     if (tr) patch.transcript = tr;
     if (ai && frame) {
       const d = await describeImage(frame, { assetId }).catch(() => null);
@@ -67,7 +70,7 @@ async function ingestAsset({ assetId }: { assetId: string }) {
     }
   }
   if (a.kind === "audio") {
-    const tr = await transcribe(buf, a.originalName ?? "audio.ogg", a.mime).catch(() => null);
+    const tr = await transcribe(buf, a.originalName ?? "audio.ogg", a.mime, { business }).catch(() => null);
     if (tr) patch.transcript = tr;
   }
   if (Object.keys(patch).length) await db().update(schema.assets).set(patch).where(eq(schema.assets.id, assetId));

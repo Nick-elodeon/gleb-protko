@@ -202,11 +202,26 @@ describe("the floor under the recognition correction (controller 07.12)", async 
   });
 });
 
-describe("the floor knows the language the owner set", async () => {
-  const { correctionFloor } = await import("@/lib/video-editor/from-materials");
-  it("Latvian heard as Russian-looking syllables, corrected into Latvian with «Язык речи» = lv: kept", () => {
-    const heard = [w("сузда", 0, 0.5, 0), w("рышу", 0.5, 0.9, 1), w("брау", 1, 1.4, 2), w("ксим", 1.4, 1.8, 3)];
-    expect(correctionFloor(heard, "Es izdarīšu, brauksim nākamnedēļ", 0.2, "lv")).toBeNull();
-    expect(correctionFloor(heard, "Es izdarīšu, brauksim nākamnedēļ", 0.2)).toBe("translated");
+describe("the floor knows the language the owner set", () => {
+  // Latvian speech heard as Cyrillic syllables (controller 07.12), «Язык речи» = lv, the correction is right Latvian
+  const heard = ["сузда", "рышу", "брау", "ксим", "накама", "де"].map((t, i) => w(t, +(0.2 + i * 0.5).toFixed(2), +(0.6 + i * 0.5).toFixed(2), i));
+  it("the real correctedWords call takes the Latvian text: no Cyrillic stays in the captions", () => {
+    const why = vi.fn();
+    const out = correctedWords(heard, "Es izdarīšu, brauksim nākamnedēļ", [], why, "lv");
+    expect(why).not.toHaveBeenCalled();
+    expect(out.map((x) => x.text).join(" ")).toBe("Es izdarīšu, brauksim nākamnedēļ");
+    expect(out.some((x) => /[\u0400-\u04FF]/u.test(x.text))).toBe(false);
+    expect(out.at(-1)!.end).toBeLessThanOrEqual(3.1 + 1e-6);
+  });
+  it("without the owner's language it stays a translation (rejected); a Russian «correction» of lv speech is rejected; length still guards", () => {
+    const why = vi.fn();
+    expect(correctedWords(heard, "Es izdarīšu, brauksim nākamnedēļ", [], why).map((x) => x.text)).toEqual(heard.map((x) => x.text));
+    expect(why).toHaveBeenCalledWith("translated");
+    const why2 = vi.fn();
+    correctedWords(heard, "Сделаю, поедем на следующей неделе", [], why2, "lv");
+    expect(why2).toHaveBeenCalledWith("translated");
+    const why3 = vi.fn();
+    correctedWords(heard, "Jā", [], why3, "lv");
+    expect(why3).toHaveBeenCalledWith("length");
   });
 });

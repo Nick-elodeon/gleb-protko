@@ -11,8 +11,8 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui";
 import { DEFAULT_MUSIC, type MontageDoc, type MontageInsert } from "@/lib/video-editor/doc";
-import { cutRange, rangeAt, removeItem, type TlRef } from "@/lib/video-editor/timeline";
-import { hideCard } from "@/lib/video-editor/editor-ui";
+import { cutRange, rangeAt, type TlRef } from "@/lib/video-editor/timeline";
+import { hideCard, removeTimelineItem } from "@/lib/video-editor/editor-ui";
 import { mergeWithNext, splitCard } from "@/lib/montage/grouping";
 import { loadGlossary, recordCorrection, saveGlossary } from "@/lib/montage/glossary";
 import { isPunchZoom, MAX_ZOOM, PUNCH_MAX, PUNCH_MIN } from "@/lib/montage/zoom";
@@ -62,10 +62,11 @@ export function TimelineToolbar({ ed, setSelected, onGraphicAdded, gfxOpen, setG
 }
 
 /** The inspector of a timeline selection (null when nothing that has one is picked). */
-export function SelectionInspector({ ed, selected, onClose, onBeforeRemove }: { ed: Ed; selected: TlRef; onClose: () => void; /** SA removedPunches: the editor remembers a removed punch zoom */ onBeforeRemove?: (r: TlRef) => void }) {
+export function SelectionInspector({ ed, selected, onClose }: { ed: Ed; selected: TlRef; onClose: () => void }) {
   const { proj } = ed;
   const off = !ed.canWrite;
-  const remove = () => { onBeforeRemove?.(selected); ed.setProj((p) => removeItem(p as never, selected) as MontageDoc); onClose(); };
+  // one step: a removed punch zoom is remembered in the document (SA removedPunches), undo forgets it with it
+  const remove = () => { ed.setProj((p) => removeTimelineItem(p, selected)); onClose(); };
   const del = !off && selected.kind !== "card" && (
     <div className="ed-insp-actions"><button type="button" className="btn-quiet del" onClick={remove} data-testid="tl-remove"><Icon name="x" className="mr-1 inline h-4 w-4" />{tl("montage.tl.remove")}</button></div>
   );
@@ -149,9 +150,12 @@ export function CaptionList({ ed, selected, onSelect, onRedo, onMake, onAuto }: 
   const { proj } = ed;
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { if (selected) list.current?.querySelector(`[data-card="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: "nearest" }); }, [selected]);
+  // SA: «Сделать титры заново» whenever there are words (also when every card is gone)
+  const redo = ed.canWrite && proj.words.length > 0 && <div className="ed-list-tools"><button type="button" className="btn-quiet" disabled={ed.asr.busy || !ed.file} onClick={onRedo} data-testid="redo-captions">↻ {tl("montage.list.redo")}</button></div>;
   if (!proj.cards.length) {
     return (
       <div className="ed-empty" data-testid="empty-captions">
+        {redo}
         <strong>{tl("montage.list.emptyTitle")}</strong><p>{proj.words.length ? tl("montage.list.emptyGrouped") : tl("montage.list.empty")}</p>
         {ed.canWrite && !proj.words.length && <div className="ed-empty-actions">
           <button type="button" className="btn-primary" disabled={ed.asr.busy || !ed.file} onClick={onMake} data-testid="make-captions">{tl("montage.list.make")}</button>
@@ -162,7 +166,7 @@ export function CaptionList({ ed, selected, onSelect, onRedo, onMake, onAuto }: 
   }
   return (
     <div className="ed-list" ref={list} data-testid="caption-list">
-      {ed.canWrite && <div className="ed-list-tools"><button type="button" className="btn-quiet" disabled={ed.asr.busy || !ed.file} onClick={onRedo} data-testid="redo-captions">↻ {tl("montage.list.redo")}</button></div>}
+      {redo}
       {proj.cards.map((c) => {
         const on = selected === c.id, live = ed.t >= c.start && ed.t < c.end;
         return (

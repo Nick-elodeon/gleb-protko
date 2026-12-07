@@ -25,6 +25,7 @@ import { referenceReport } from "@/lib/montage/reference-skeleton";
 import { ReferenceApplied, ReferenceDrop, useMontageReference } from "./reference-drop";
 import { measureSceneRate } from "@/lib/montage/frame-signals";
 import { genreLimits, genreName, genrePreview, genreText, genreWhy } from "@/lib/montage/genre-copy";
+import { createRunGate, isStopped, type RunToken } from "@/lib/video-editor/run-gate";
 
 type Issue = { name: string; problems: string[] };
 /** A text of a plaque under the pointer: the prop it shows and where it is (frame fractions; font size as a share of the height). */
@@ -323,16 +324,26 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     setTimeout(() => { if (measureWaiters.current.delete(id)) ok({ issues: [], boxes: {} }); }, 20000);
   }), [post]);
 
+  // N1: «Остановить» — every run has a token; after a stop its result is dropped (nothing is written, no version is saved)
+  const gate = useRef(createRunGate());
+  const token = useRef<RunToken | null>(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- refs and setters only
+  const stop = useCallback(() => { gate.current.stop(); pendingRun.current = false; autoStarted.current = true; setAutoWaiting(false); setPhase(""); }, []);
   /** start the job on the server and wait for it (it takes minutes) */
   const call = useCallback(async (body: object): Promise<Result> => {
-    const { jobId } = await api<{ jobId: string }>(`/api/video/projects/${projectId}/claude`, { method: "POST", body: { video, words: cw, captionBand, framesAllowed, ...body } });
+    const tk = token.current;
+    const chk = () => { if (tk) gate.current.check(tk); };
+    const { jobId } = await api<{ jobId: string }>(`/api/video/projects/${projectId}/claude`, { method: "POST", body: { video, words: cw, captionBand, framesAllowed, ...body }, signal: tk?.signal });
+    chk();
     const deadline = Date.now() + 12 * 60_000;
     for (let misses = 0; ;) {
       await sleep(3000);
+      chk();
       if (Date.now() > deadline) throw new Error("ИИ не ответил за 12 минут. Монтаж, который уже есть, сохранён — можно запустить правку ещё раз.");
       let j: Job;
-      try { j = await api<Job>(`/api/video/projects/${projectId}/claude?job=${encodeURIComponent(jobId)}`); misses = 0; }
-      catch (e) { if (++misses > 5) throw e; continue; }
+      try { j = await api<Job>(`/api/video/projects/${projectId}/claude?job=${encodeURIComponent(jobId)}`, { signal: tk?.signal }); misses = 0; }
+      catch (e) { if (isStopped(e)) throw e; if (++misses > 5) throw e; continue; }
+      chk();
       if (j.status === "done") { setSpent((s) => s + (j.result.costCents ?? 0)); return j.result; }
       if (j.status === "error") throw new Error(j.message);
     }
@@ -340,8 +351,11 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
 
   /** load into the sandbox, check frames; if something is off, let Claude fix it (at most two rounds) */
   const settle = useCallback(async (first: Result) => {
+    const tk = token.current;
+    const chk = () => { if (tk) gate.current.check(tk); };
     let cur = first;
     for (let round = 0; ; round++) {
+      chk();
       setPhase("checking");
       const compileErrors = (cur.plan.compileErrors ?? []).map((e) => ({ name: e.name, problems: [`ошибка кода анимации: ${e.error}`] }));
       const loadErrors = (await load(cur.plan)).map((e) => ({ name: e.name, problems: [`ошибка кода анимации: ${e.error}`] }));
@@ -349,6 +363,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       const boxed = video ? withBoxes(cur.plan, measured.boxes, video) : cur.plan;
       const found = mergeIssues(cur.issues ?? [], compileErrors, loadErrors, measured.issues, video ? bandIssues(boxed, captionBand, video) : [], safeZoneIssues(boxed, video));
       cur = { ...cur, plan: boxed };
+      chk(); // stopped while checking: nothing goes into the project
       loadedPlan.current = boxed;
       setIssues(found); onApply(cur.plan);
       if (!found.length || round >= 2) return;
@@ -358,7 +373,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       const frames = url && framesAllowed ? await grabStills(url, framed.map((i) => { const a = cur.plan.animations.find((x) => x.name === i.name)!; return a.startSec + (a.endSec - a.startSec) * 0.65; })) : [];
       // a revise that never comes back must not hang the editor (06.12: «ИИ правит…» for 15 min): the applied plan stays
       try { cur = await call({ mode: "revise", plan: cur.plan, issues: found, frames: frames.map((f, k) => ({ name: framed[k].name, ...f })), ...(cur.planId ? { planId: cur.planId } : {}) }); }
-      catch (e) { say(`Мелкие правки не пришли (${errorMessage(e)}). Монтаж готов — можно сохранить или нажать «Поправить».`, "info"); return; }
+      catch (e) { if (isStopped(e)) throw e; say(`Мелкие правки не пришли (${errorMessage(e)}). Монтаж готов — можно сохранить или нажать «Поправить».`, "info"); return; }
     }
   }, [load, measure, call, onApply, url, captionBand, video, framesAllowed, say]);
 
@@ -373,6 +388,8 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       setError("Сначала нужна расшифровка речи (вкладка «Текст и вырезы»)."); return;
     }
     setError(""); setRuntimeErrors({}); setNote("");
+    const tk = gate.current.start();
+    token.current = tk;
     try {
       setPhase("stills");
       // the genre the person confirmed, else the one brought with the task (a Reels idea, the director of «Ролик из материалов»)
@@ -381,19 +398,23 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       setPhase("running");
       const picked = chosen ? detection?.top.find((c) => c.genre === chosen) : undefined;
       const genreFields = chosen ? { genre: chosen, genreSource: detection?.decided && detection.top[0]?.genre === chosen ? "confirmed" : "changed", ...(picked ? { genreConfidence: picked.confidence } : {}) } : {};
+      gate.current.check(tk);
       const r0 = await call({ mode: "plan", request, stills, ...genreFields, ...(reference.skeleton ? { reference: reference.skeleton } : {}) });
+      gate.current.check(tk);
       // a fresh cut from materials is already cut once on the server: a second cut here made the picture ragged (06.12)
       const r = auto ? { ...r0, plan: { ...r0.plan, cuts: [] } } : r0;
       if (r.framesRefused) say(`Часть кадров (${r.framesRefused}) не отправлена ИИ: на них люди без разрешения или материал на удержании.`, "info");
       setJudge(null); setPlanId(r0.planId ?? null);
       await settle(r);
+      gate.current.check(tk); // the rating and the saved «Автомонтаж» version only for a run that was not stopped
       void rate(r.plan);
       if (auto && onAutoDone) onAutoDone(); else say("Автомонтаж готов. Проверьте и сохраните версию.", "ok");
     } catch (e) {
+      if (isStopped(e) || !gate.current.live(tk)) return;
       fail(e);
       // the automatic run is claimed once: after a failure the person retries by hand, with the same task and genre
       if (auto) say(t("montage.auto.retry"), "info");
-    } finally { setPhase(""); }
+    } finally { if (gate.current.live(tk)) setPhase(""); }
   }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say, onAutoDone, onNeedWords, genre, rate, initialGenre, reference.skeleton, detection, autoRun]);
   // the words the editor recognised for a pressed «Смонтировать» have arrived: the plan call follows (SA)
   useEffect(() => { if (pendingRun.current && cw.length && !phase && !genreBlocks) { pendingRun.current = false; void run(false); } }, [cw.length, phase, genreBlocks, run]);
@@ -431,14 +452,18 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     const wording = (asked ?? feedback).trim();
     if (!current || !wording) return;
     setError("");
+    const tk = gate.current.start();
+    token.current = tk;
     try {
       setPhase("fixing");
       const r = await call({ mode: "revise", plan: current, feedback: wording, issues, ...(planId ? { planId } : {}) });
+      gate.current.check(tk);
       setNote(r.note ?? "");
       await settle(r);
+      gate.current.check(tk);
       if (asked === undefined && remember) await updateStyle((s) => ({ learnedRules: [...(s.learnedRules ?? []), wording].slice(-40) }));
       if (asked === undefined) setFeedback("");
-    } catch (e) { fail(e); } finally { setPhase(""); }
+    } catch (e) { if (!isStopped(e) && gate.current.live(tk)) fail(e); } finally { if (gate.current.live(tk)) setPhase(""); }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- updateStyle reads only the project id
   }, [current, feedback, issues, remember, call, settle, fail, planId]);
   /** SA: one tap on «Что поднять» — a local tip edits the plan here (no model); an «ai» tip is an ordinary edit in words. */
@@ -611,5 +636,5 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
 
   // SA auto-run dialog (07.12 WP9): its steps, the result's scores and «Переделать с пожеланием» read these
   const scoresView = scores ? <MontageScores language={lang} scores={scores} judging={judging} busy={tipBusy || busy} readOnly={!canWrite} onApply={(tip) => void applyTip(tip)} /> : null;
-  return { reportExport, overlay, panel, active: Boolean(plan), prepareExport, hit, textAt, select, ready, busy, busyText, shown: show && Boolean(plan), phase, elapsed, error, autoWaiting, revise, scoresView };
+  return { reportExport, overlay, panel, active: Boolean(plan), prepareExport, hit, textAt, select, ready, busy, busyText, shown: show && Boolean(plan), phase, elapsed, error, autoWaiting, revise, scoresView, stop };
 }

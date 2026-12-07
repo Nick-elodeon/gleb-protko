@@ -3,7 +3,7 @@
  * the grid sizes, the timeline fit, keyboard shortcuts and keyboard drag/trim of a timeline item. Pure: the components only draw
  * and route events, so every number here is tested (tests/editor-ui-parity.test.ts) and matches `editor-layout.css`.
  */
-import { dragRange, setRange, sourceRangeForOutput, type TlItem, type TlRef } from "./timeline";
+import { dragRange, removeItem, setRange, sourceRangeForOutput, type TlItem, type TlRef } from "./timeline";
 import type { MontageDoc } from "./doc";
 
 /**
@@ -13,8 +13,8 @@ import type { MontageDoc } from "./doc";
  */
 export const ED_GRID = { topPx: 68, bottomMinPx: 264, bottomVh: 32, bottomMaxPx: 320, bottomGapPx: 12, sideMinPx: 380, sideVw: 34, sideMaxPx: 560, gutterPx: 24, wideFromPx: 901, phoneToPx: 640 } as const;
 /** Timeline geometry (SA: lane 44 px, item 32 px, ruler 24 px, names 112 px, handles 8 px; panel lanes 40 px so five fit in the row). */
-/** `shortLanePx`: lanes on screens ≤ 820 px tall (1366×768, 1280×800), so five lanes still fit the 264 px row. */
-export const TL_GEOMETRY = { rulerPx: 24, lanePx: 40, shortLanePx: 36, shortFromVh: 820, itemPx: 30, namesPx: 112, handlePx: 8, headPx: 42, phoneLanePx: 56, phoneItemPx: 44, phoneNamesPx: 84, phoneHandlePx: 20 } as const;
+/** `shortLanePx`: lanes on screens ≤ 874 px tall (1366×768, 1280×800, 1440×850): below 875 px the 40 px lanes need 224 px and the body has less. */
+export const TL_GEOMETRY = { rulerPx: 24, lanePx: 40, shortLanePx: 36, shortFromVh: 874, itemPx: 30, namesPx: 112, handlePx: 8, headPx: 42, phoneLanePx: 56, phoneItemPx: 44, phoneNamesPx: 84, phoneHandlePx: 20 } as const;
 /** Auto-fit keeps a clip readable: ≥30 px per second (SA 24; 30 makes a 2 s b-roll ≥60 px), ≤160; «Весь ролик» squeezes to ≥8. */
 export const TL_FIT_FLOOR = 30;
 export const TL_FIT_MAX = 160;
@@ -93,7 +93,7 @@ export function keyTarget(el: { closest: (sel: string) => unknown } | null): "fi
   if (!el) return "page";
   if (el.closest("input,textarea,select,[contenteditable],[contenteditable=true]")) return "field";
   // a timeline block takes focus on a click: the editor keys (Space, Delete, J/K/L, frame step…) still work on it; its own ←/→ move it
-  if (el.closest("[data-tl-key]")) return "page";
+  if (el.closest("[data-tl-key]") && !el.closest("button")) return "page"; // a real button inside a block (× on a punch zoom) keeps its keys
   if (el.closest("button,a[href],summary,[role=button],[role=tab],[role=radio],[role=slider],[role=menuitem],[role=option],dialog,[role=dialog],video")) return "control";
   return "page";
 }
@@ -145,4 +145,15 @@ export function autoRunSteps(i: { words: number; asrBusy: boolean; waitWords: bo
   const render: AutoStepState = i.render === "running" ? "now" : i.render === "done" ? "done" : i.render === "failed" ? "failed" : i.montage === "done" ? "now" : "wait";
   const failed = i.montage === "failed" || i.render === "failed";
   return { steps: [{ id: "speech", state: speech }, { id: "genre", state: genre }, { id: "montage", state: montage }, { id: "render", state: render }], overall: failed ? "failed" : i.render === "done" ? "done" : "running" };
+}
+
+/**
+ * Removes a timeline item as one step: a caption card is hidden (SA), anything else removed; a removed punch zoom is remembered in
+ * the document (`removedPunches`, SA) so a later AI revision does not bring it back — the same step, so undo forgets it too.
+ */
+export function removeTimelineItem<T extends MontageDoc>(doc: T, ref: TlRef): T {
+  if (ref.kind === "card") return hideCard(doc, ref.key);
+  const next = removeItem(doc as never, ref) as T;
+  const z = ref.kind === "zoom" ? doc.zooms[Number(ref.key)] : undefined;
+  return z?.snap === true ? { ...next, removedPunches: [...(doc.removedPunches ?? []), { start: z.start, end: z.end }].slice(-100) } : next;
 }

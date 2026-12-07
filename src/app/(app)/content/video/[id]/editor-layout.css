@@ -203,8 +203,8 @@
   .ed .ed-msg { left: 12px; right: 12px; bottom: 12px; }
 }
 @media (pointer: coarse) { .ed .tl-item .h { width: 16px; } .ed .tl-item .tl-x { width: 32px; height: 32px; } }
-/* short screens (1366×768, 1280×800): 36 px lanes so five of them fit the 264 px timeline row */
-@media (max-height: 820px) and (min-width: 641px) {
+/* screens up to 874 px tall (1366×768, 1280×800, 1440×850): 36 px lanes so five of them fit the 264 px timeline row */
+@media (max-height: 874px) and (min-width: 641px) {
   .ed .tl-lane, .ed .tl-names .tl-name { height: 36px; }
   .ed .tl-item { top: 4px; height: 28px; }
 }

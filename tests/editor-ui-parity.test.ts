@@ -7,6 +7,9 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { autoRunSteps, dropRemovedPunches, ED_GRID, editorGeometry, editorKey, fitPps, hideCard, itemKeyMove, keyTarget, laneHeight, nudgeItem, tabForSelection, TL_GEOMETRY, tickStep } from "@/lib/video-editor/editor-ui";
 import { applySavedStyle, readSavedStyles, saveStyle } from "@/lib/video-editor/saved-styles";
+import { createRunGate, isStopped, RunStopped } from "@/lib/video-editor/run-gate";
+import { removeTimelineItem } from "@/lib/video-editor/editor-ui";
+import { parseDoc } from "@/lib/video-editor/doc";
 import { itemsOf } from "@/lib/video-editor/timeline";
 import type { MontageDoc } from "@/lib/video-editor/doc";
 
@@ -43,14 +46,14 @@ describe("layout at 1440×900 (acceptance numbers)", () => {
     expect((b.end - b.start) * fitPps(scroller, 30)).toBeGreaterThanOrEqual(60);
   });
   it("five lanes fit the box without scrolling: 1440×900 (40 px lanes), 1280×800 and 1366×768 (36 px lanes)", () => {
-    for (const [vw, vh] of [[1440, 900], [1280, 800], [1366, 768], [1920, 1080]]) {
+    for (const [vw, vh] of [[1440, 900], [1280, 800], [1366, 768], [1440, 840], [1440, 860], [1440, 874], [1440, 875], [1920, 1080]]) {
       const b = editorGeometry(vw, vh).bottom.h;
       expect(TL_GEOMETRY.headPx + TL_GEOMETRY.rulerPx + 5 * laneHeight(vh) + 2, `${vw}×${vh}`).toBeLessThanOrEqual(b);
     }
   });
   it("when the lanes do scroll (tools wrapped at 1024, phone) the names scroll with them: names are inside the scroller, sticky", () => {
     expect(timeline).toMatch(/<div className="tl-scroll"[^>]*>\s*<div className="tl-rows">\s*<div className="tl-names"/);
-    expect(css).toContain("@media (max-height: 820px) and (min-width: 641px)");
+    expect(css).toContain("@media (max-height: 874px) and (min-width: 641px)");
   });
   it("narrow and phone layouts: one column", () => {
     expect(editorGeometry(800, 900).layout).toBe("narrow");
@@ -251,7 +254,6 @@ describe("selection", () => {
     expect(timeline).toContain('"tl-punch-remove"');
     const rebuilt = [{ start: 3.2, end: 3.8, scale: 1.12, snap: true }, { start: 10, end: 12, scale: 1.04 }, { start: 20, end: 20.6, scale: 1.12, snap: true }];
     expect(dropRemovedPunches(rebuilt, [{ start: 3 }]).map((z) => z.start)).toEqual([10, 20]);
-    expect(editor).toContain("p.zooms = dropRemovedPunches(p.zooms, removedPunches.current)");
   });
   it("F5: accent colour, «Сохранить как стиль» and «Мои стили» on the start screen (per business)", () => {
     const mem = new Map<string, string>();
@@ -305,5 +307,69 @@ describe("start screen (SA start)", () => {
   });
   it("«Смонтировать» stores the automatic montage in the project (the editor runs it on open); Polar sends no frames", () => {
     expect(start).toMatch(/autoMontage: \{ request: brief\.trim\(\)\.slice\(0, 2000\), frames: business !== "polar"/);
+  });
+});
+
+describe("re-check fixes N1–N5", () => {
+  const cm = readFileSync(`${DIR}/claude-montage.tsx`, "utf8");
+  it("N1: «Остановить» mid-plan → the plan that arrives later is dropped: nothing applied, no ai_plan version", async () => {
+    const gate = createRunGate();
+    const doc0 = { cuts: [] as number[] };
+    let doc = doc0, versions = 0;
+    let deliver!: (plan: { cuts: number[] }) => void;
+    const ai = new Promise<{ cuts: number[] }>((ok) => { deliver = ok; });
+    // the hook's flow: start → await the AI → check → onApply → check → onAutoDone (saves a version)
+    const run = (async () => {
+      const tk = gate.start();
+      try {
+        const plan = await ai;
+        gate.check(tk);
+        doc = { cuts: plan.cuts };
+        gate.check(tk);
+        versions++;
+      } catch (e) { if (!isStopped(e)) throw e; }
+    })();
+    gate.stop();
+    deliver({ cuts: [1, 2] });
+    await run;
+    expect(doc).toBe(doc0);
+    expect(versions).toBe(0);
+    expect(() => gate.check(gate.start())).not.toThrow();
+    expect(isStopped(new RunStopped())).toBe(true);
+  });
+  it("N1: the hook checks the run before every write and aborts the polling; the editor's Stop calls it", () => {
+    expect(cm).toMatch(/chk\(\); \/\/ stopped while checking: nothing goes into the project\s*loadedPlan\.current = boxed;\s*setIssues\(found\); onApply\(cur\.plan\);/);
+    expect(cm).toMatch(/gate\.current\.check\(tk\);[^\n]*\n\s*void rate\(r\.plan\);\s*if \(auto && onAutoDone\) onAutoDone\(\)/);
+    expect(cm).toContain("signal: tk?.signal");
+    expect(cm).toMatch(/const stop = useCallback\(\(\) => \{ gate\.current\.stop\(\);[^}]*autoStarted\.current = true;/);
+    expect(editor).toMatch(/claude\.stop\(\); asrRun\.current\?\.abort\(\)/);
+  });
+  it("N2: a removed punch zoom is remembered in the saved document, undo forgets it, a revision respects it", () => {
+    const d = doc({ zooms: [{ start: 3, end: 3.6, scale: 1.12, snap: true }, { start: 10, end: 12, scale: 1.04 }] });
+    const after = removeTimelineItem(d, { kind: "zoom", key: "0" });
+    expect(after.zooms).toHaveLength(1);
+    expect(after.removedPunches).toEqual([{ start: 3, end: 3.6 }]);
+    expect(d.removedPunches).toBeUndefined(); // undo returns to `d`: the entry goes with it
+    expect(removeTimelineItem(d, { kind: "zoom", key: "1" }).removedPunches).toBeUndefined(); // a smooth zoom is not remembered
+    expect(removeTimelineItem(d, { kind: "card", key: "c0" }).cards[0].hidden).toBe(true);
+    expect(dropRemovedPunches([{ start: 3.1, end: 3.7, scale: 1.12, snap: true }], after.removedPunches!)).toEqual([]);
+    expect(editor).toContain("p.zooms = dropRemovedPunches(p.zooms, d.removedPunches ?? [])");
+    expect(readFileSync("src/lib/video-editor/doc.ts", "utf8")).toMatch(/removedPunches: z\.array\(z\.object\(\{ start: t, end: t \}\)\)/);
+    void parseDoc;
+  });
+  it("N3: 36 px lanes up to 874 px of height, 40 px from 875", () => {
+    expect([laneHeight(768), laneHeight(840), laneHeight(860), laneHeight(874), laneHeight(875)]).toEqual([36, 36, 36, 36, 40]);
+    expect(css).toContain("@media (max-height: 874px) and (min-width: 641px)");
+  });
+  it("N4: Tab onto a block selects it; Space/Enter on the × inside a block press the button", () => {
+    expect(timeline).toContain("if (!sel) onSelect(i.ref); }}");
+    const xButton = { closest: (sel: string) => (sel === "button" || sel.includes("[data-tl-key]") || sel.includes("button,") ? {} : null) };
+    expect(keyTarget(xButton)).toBe("control");
+    expect(editorKey({ key: " " }, keyTarget(xButton))).toBeNull();
+  });
+  it("N5: «Сделать титры заново» whenever there are words, also with no cards", () => {
+    const tools = readFileSync(`${DIR}/timeline-tools.tsx`, "utf8");
+    expect(tools).toMatch(/const redo = ed\.canWrite && proj\.words\.length > 0 &&/);
+    expect(tools).toMatch(/data-testid="empty-captions">\s*\{redo\}/);
   });
 });

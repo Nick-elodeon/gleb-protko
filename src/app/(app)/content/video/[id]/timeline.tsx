@@ -186,7 +186,8 @@ export function Timeline({ doc, mp, map, t, selected, onSelect, onSeekOutput, on
                         className={clsx("tl-item", `k-${i.ref.kind}`, i.punch && "punch", sel && "sel", i.locked && "locked", !canWrite && "ro")}
                         style={{ left: i.start * pps, width: Math.max(8, (i.end - i.start) * pps) }}
                         title={i.locked ? tl("montage.tl.locked") : i.label}
-                        onFocus={() => { focusKey.current = `${i.ref.kind}:${i.ref.key}`; }}
+                        // a block reached with Tab is the selected one: Delete then acts on what has the focus
+                        onFocus={() => { focusKey.current = `${i.ref.kind}:${i.ref.key}`; if (!sel) onSelect(i.ref); }}
                         onBlur={() => { focusKey.current = null; }}
                         onPointerDown={(e) => { if (i.locked || !canWrite) { e.stopPropagation(); onSelect(i.ref); onSeekOutput(i.start + 0.05); return; } begin(e, i, "move"); }}
                         onPointerMove={move} onPointerUp={end} onPointerCancel={end}

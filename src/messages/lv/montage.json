@@ -256,5 +256,5 @@
   "montage.ed.startOverTip": "Jauna montāža ar citu video (šis projekts paliks sarakstā)",
   "montage.autoRun.stop": "Apturēt",
   "montage.autoRun.stopped": "Automontāža apturēta.",
-  "montage.autoRun.stoppedAi": "Apturēts. Jau nosūtītais pieprasījums MI pabeigsies serverī un parādīsies cilnē «Automontāža»."
+  "montage.autoRun.stoppedAi": "Apturēts. MI atbilde, ja tā vēl pienāks, projektā netiks ierakstīta."
 }

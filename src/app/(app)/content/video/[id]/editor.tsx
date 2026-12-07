@@ -44,13 +44,12 @@ import { useClaudeMontage, type TextHit } from "./claude-montage";
 import { BrandSuggestCard } from "./panel-brand-suggest";
 import { CaptionList, InsertPicker, SelectionInspector, TimelineToolbar } from "./timeline-tools";
 import { ConfirmDialog } from "@/components/ui/confirm";
-import { isPunchZoom } from "@/lib/montage/zoom";
 import { AutoRunDialog } from "./auto-run";
 import type { ExportState } from "./panel-publish";
 import type { AutoPhase } from "@/lib/video-editor/editor-ui";
-import { dropRemovedPunches, editorKey, hideCard, keyTarget, tabForSelection } from "@/lib/video-editor/editor-ui";
+import { dropRemovedPunches, editorKey, keyTarget, removeTimelineItem, tabForSelection } from "@/lib/video-editor/editor-ui";
 import "./editor-layout.css";
-import { dipOutputSpans, mutedOutputSpans, removeItem, type TlRef } from "@/lib/video-editor/timeline";
+import { dipOutputSpans, mutedOutputSpans, type TlRef } from "@/lib/video-editor/timeline";
 import { previewFrame, previewMedia, type PreviewMedia } from "@/lib/video-editor/client/inserts";
 import { fitInsertsToCuts, insertAlpha } from "@/lib/video-editor/broll";
 import { insertAt } from "@/lib/video-editor/timeline";
@@ -396,8 +395,6 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     const h = outSize.width * look.sizePct / 100 * look.lineHeight * Math.min(2, look.maxLines);
     return { top: Math.max(0, Math.round(look.y * outSize.height - h / 2)), height: Math.max(10, Math.round(h)) };
   }, [mp.style, outSize]);
-  const removedPunches = useRef<Array<{ start: number; end: number }>>([]);
-  const rememberPunch = useCallback((r: TlRef, d: MontageDoc) => { if (r.kind !== "zoom") return; const z = d.zooms[Number(r.key)]; if (z && isPunchZoom(z)) removedPunches.current.push({ start: z.start, end: z.end }); }, []);
   const applyClaude = useCallback((plan: ClaudeMontagePlan | null) => {
     setProj((d) => {
       if (!plan) {
@@ -407,7 +404,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       }
       const p = projectFromClaude(toProject(d), plan);
       // SA MG8: a punch zoom the person removed does not come back with a revision
-      p.zooms = dropRemovedPunches(p.zooms, removedPunches.current);
+      p.zooms = dropRemovedPunches(p.zooms, d.removedPunches ?? []);
       // a revision rebuilds the plaques: the font the owner picked for one stays with it (a move is already in the plan's own position)
       return { ...d, cuts: p.cuts, words: p.words, style: p.style, overlays: p.overlays, zooms: p.zooms, anims: keepFonts(d.anims, p.anims), captionOff: p.captionOff, claude: plan };
     });
@@ -588,8 +585,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
           const sel = tlSelRef.current;
           if (!sel || !canWrite) break;
           e.preventDefault();
-          rememberPunch(sel, histRef.current.present);
-          setHist((h) => commit(h, (sel.kind === "card" ? hideCard(h.present, sel.key) : removeItem(h.present as never, sel)) as MontageDoc));
+          setHist((h) => commit(h, removeTimelineItem(h.present, sel)));
           if (sel.kind !== "card") { setTlSel(null); setSelAnim(null); }
           break;
         }
@@ -598,7 +594,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, canWrite, seekSource, seekOutput, rememberPunch]);
+  }, [toggle, canWrite, seekSource, seekOutput]);
 
   // ---- full-viewport edit mode (SA `.ed[data-mode=edit]`): the page under it does not scroll; «←» leads back to the list
   const shellRef = useRef<HTMLDivElement>(null);
@@ -765,7 +761,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
                 </button>
               ))}
             </nav>
-            {paneSel && <div className="ed-pane" data-testid="ed-selection"><SelectionInspector ed={ed} selected={paneSel} onClose={() => pickTl(null)} onBeforeRemove={(r) => rememberPunch(r, proj)} /></div>}
+            {paneSel && <div className="ed-pane" data-testid="ed-selection"><SelectionInspector ed={ed} selected={paneSel} onClose={() => pickTl(null)} /></div>}
             {TABS.filter((x) => visited.has(x.id)).map((x) => (
               <div key={x.id} className="ed-pane space-y-3" role="tabpanel" hidden={!!paneSel || tab !== x.id} data-testid={`pane-${x.id}`}>
                 {x.id === "text" && <TranscriptPanel ed={ed} />}
@@ -789,7 +785,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             onLive={(d) => setHist((h) => setLive(h, d))} onCommit={(before) => setHist((h) => commitSince(h, before))}
             onChange={(d) => setHist((h) => commit(h, d))}
             onAddGraphic={() => setGfxOpen(true)} onAddInsert={() => setPicker(true)}
-            onRemovePunch={(r) => { rememberPunch(r, proj); setProj((p) => removeItem(p as never, r) as MontageDoc); if (tlSel?.kind === "zoom") pickTl(null); }}
+            onRemovePunch={(r) => { setProj((p) => removeTimelineItem(p, r)); if (tlSel?.kind === "zoom") pickTl(null); }}
             tools={<TimelineToolbar ed={ed} setSelected={pickTl} onGraphicAdded={() => openTab("plaques")} gfxOpen={gfxOpen} setGfxOpen={setGfxOpen} onAddInsert={() => setPicker(true)} />} />
         </footer>
 
@@ -807,8 +803,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             scores={claude.scoresView} suggest={<BrandSuggestCard ed={ed} />}
             onHide={() => setAutoOpen(false)}
             onStop={() => {
-              // SA stopAuto: speech recognition and the render stop here; a montage request already with the AI finishes on the server and lands in «Автомонтаж»
-              asrRun.current?.abort(); setCancelSignal((n) => n + 1); setAutoRender(false); setAutoOpen(false);
+              // SA stopAuto: recognition, the AI run and the render stop; an AI answer that still arrives is dropped (nothing written, no version)
+              claude.stop(); asrRun.current?.abort(); setCancelSignal((n) => n + 1); setAutoRender(false); setAutoOpen(false);
               say(montage === "running" ? tl("montage.autoRun.stoppedAi") : tl("montage.autoRun.stopped"), "info");
             }}
             onOpenPublish={() => { setAutoOpen(false); openTab("publish"); }}

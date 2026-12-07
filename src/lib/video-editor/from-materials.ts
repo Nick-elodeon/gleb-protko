@@ -114,12 +114,15 @@ export function phrasesOf(spans: readonly Span[], gap = 0.45): Span[] {
 }
 
 /** Timed words → phrases: words closer than `gap` s belong to one phrase (the edges are word edges, so a phrase is never cut inside a word). */
-export function phrasesFromWords(words: readonly { start: number; end: number }[], gap = 0.45): Span[] {
+export function phrasesFromWords(words: readonly { start: number; end: number; text?: string }[], gap = 0.45): Span[] {
   const out: Span[] = [];
+  let closed = false;
   for (const w of [...words].sort((a, b) => a.start - b.start)) {
     const last = out.at(-1);
-    if (last && w.start - last.end < gap) last.end = Math.max(last.end, w.end);
+    // a sentence that ended («Labi, šķiet!») ends the phrase too: a quick next sentence («Ja māma ārā!») is not glued to it (07.12)
+    if (last && !closed && w.start - last.end < gap) last.end = Math.max(last.end, w.end);
     else out.push({ start: w.start, end: w.end });
+    closed = typeof w.text === "string" && /[.!?…]["»”')\]]*$/u.test(w.text.trim());
   }
   return out;
 }
@@ -344,30 +347,28 @@ export function wholeSentences(seg: ClipSeg, words: readonly Word[], duration: n
 }
 
 /**
- * Owner 07.12 («Ja māma ārā!», «Vēzēs!» at the very end): fragments that mean nothing without their context are not kept. Judged on RUNS,
- * not single pieces (controller: a short-answer interview cut per phrase — «Robert, ko vari pateikt?» / «Bija labs.» / «Ko vēl?» /
- * «Perfekti.» — must stay whole): neighbouring pieces of the same clip less than `dialogueGap` s apart are one run (a dialogue), and a
- * run with a keepFace piece is the speaker on screen — kept. A run with 1–3 spoken words in all is dropped; the video never ENDS on a
- * run of fewer than 4 words or hanging on a comma / joining word (keepFace runs are exempt; a piece without speech is a clean visual
- * ending and stays). Pure.
+ * Owner 07.12 (fa017447: «Ja māma ārā!» between «Labi, šķiet!» and «Brauksim nākamnedēļ.», «Vēzēs!» as the very last line right after
+ * «Svētdienu būsim šeit.»): fragments that mean nothing without their context are not kept — judged piece by piece, also inside a run
+ * of adjacent pieces. A piece with 1–3 spoken words stays only when it is part of a dialogue: a question itself («Ko vēl?»), an answer
+ * (the piece before it ends with «?»: «Perfekti.» after «Kā bija?»), or the speaker on screen (keepFace = the director marked it
+ * essential). Then the ending is trimmed piece by piece until it is a complete phrase: ≥ 4 words not hanging on a comma / joining
+ * word, an answer to a question, a keepFace piece, or a clean visual (no speech). Pure.
  */
-export function dropFragments(segs: readonly ClipSeg[], wordsOf: (clip: number) => readonly Word[], dialogueGap = 1.5): ClipSeg[] {
+export function dropFragments(segs: readonly ClipSeg[], wordsOf: (clip: number) => readonly Word[]): ClipSeg[] {
   const spoken = (s: ClipSeg) => wordsOf(s.clip).filter((w) => (w.start + w.end) / 2 > s.start && (w.start + w.end) / 2 < s.end && /\p{L}/u.test(w.text));
-  const runs: ClipSeg[][] = [];
-  for (const s of segs) {
-    const run = runs.at(-1), last = run?.at(-1);
-    if (run && last && last.clip === s.clip && s.start >= last.start && s.start - last.end <= dialogueGap) run.push(s);
-    else runs.push([s]);
-  }
-  const words = (run: ClipSeg[]) => run.flatMap(spoken);
-  const face = (run: ClipSeg[]) => run.some((s) => s.keepFace);
-  const kept = runs.filter((run) => { const n = words(run).length; return face(run) || n === 0 || n >= 4; });
+  const asks = (s: ClipSeg | undefined) => { if (!s) return false; const ws = spoken(s); return ws.length > 0 && /\?["»”')\]]*$/u.test(ws[ws.length - 1].text.trim()); };
+  const kept = segs.filter((s, i) => {
+    const n = spoken(s).length;
+    return n === 0 || n >= 4 || s.keepFace || asks(s) || asks(segs[i - 1]);
+  });
   while (kept.length > 1) {
-    const run = kept[kept.length - 1], ws = words(run);
-    if (face(run) || !ws.length || (ws.length >= 4 && !goesOn(ws[ws.length - 1]))) break;
+    const last = kept[kept.length - 1], ws = spoken(last);
+    if (!ws.length || last.keepFace) break;
+    if (ws.length >= 4 && !goesOn(ws[ws.length - 1])) break;
+    if (ws.length < 4 && asks(kept[kept.length - 2])) break; // an answer to the question right before it
     kept.pop();
   }
-  return kept.flat();
+  return kept;
 }
 
 /**

@@ -129,8 +129,8 @@ describe("controller F1: a short-answer interview cut per phrase stays whole", (
   });
   it("a closing «Perfekti.» of the dialogue run is not popped by the ending rule", () => {
     expect(dropFragments([q1, a1, q2, a2], () => words)).toEqual([q1, a1, q2, a2]);
-    // even without keepFace: the run «Bija labs. Ko vēl? Perfekti.» has 5 words
-    expect(dropFragments([a1, q2, a2], () => words)).toEqual([a1, q2, a2]);
+    // without its question an answer is a fragment again: «Bija labs.» goes, «Ko vēl?» + «Perfekti.» stay
+    expect(dropFragments([a1, q2, a2], () => words)).toEqual([q2, a2]);
   });
   it("a lone far-away «Vēzēs!» at the end and «Ja māma ārā!» far from the dialogue are still dropped", () => {
     const mama: ClipSeg = { clip: 0, start: 19.9, end: 21.3 }, vezes: ClipSeg = { clip: 0, start: 29.9, end: 30.5 };
@@ -154,5 +154,32 @@ describe("«Ролик из материалов» offers originals only", () =>
   it("system materials (drafts, «Подсъём: …») are filtered out of the picker query", async () => {
     const src = (await import("node:fs")).readFileSync("src/lib/video-editor/from-materials.ts", "utf8");
     expect(src).toContain("sql`${schema.assets.source} <> 'system'`");
+  });
+});
+
+describe("owner's exact fa017447 sequence, fragments adjacent to the speech (not moved away)", () => {
+  id = 0;
+  // one clip: the interview, then «Labi, šķiet!» … «Ja māma ārā!» … «Brauksim nākamnedēļ. Svētdienu būsim šeit.» «Vēzēs!»
+  const w = [...say("Robert, ko vari pateikt?", 1), ...say("Bija labs.", 3), ...say("Ko vēl?", 4.4), ...say("Perfekti.", 5.6), ...say("Labi, labi, labi, šķiet labi!", 7),
+    ...say("Labi, šķiet!", 9.5), ...say("Ja māma ārā!", 10.6), ...say("Brauksim nākamnedēļ. Svētdienu būsim šeit.", 12), ...say("Vēzēs!", 14.6)];
+  const seg = (a: number, b: number, keepFace?: boolean): ClipSeg => ({ clip: 0, start: a, end: b, ...(keepFace ? { keepFace } : {}) });
+  const interview = [seg(0.9, 2.6, true), seg(2.9, 3.8), seg(4.3, 5.2), seg(5.5, 6), seg(6.9, 9)];
+  const text = (xs: ClipSeg[]) => xs.flatMap((s) => w.filter((x) => (x.start + x.end) / 2 > s.start && (x.start + x.end) / 2 < s.end).map((x) => x.text)).join(" ");
+  it("the five-piece interview stays whole; «Ja māma ārā!» and the closing «Vēzēs!» go, though adjacent", () => {
+    const out = dropFragments([...interview, seg(9.4, 10.3), seg(10.5, 11.8), seg(11.9, 14.4), seg(14.5, 15)], () => w);
+    const t = text(out);
+    expect(t).toContain("Robert, ko vari pateikt? Bija labs. Ko vēl? Perfekti. Labi, labi, labi, šķiet labi!");
+    expect(t).not.toMatch(/māma|Vēzēs|Labi, šķiet!/u);
+    expect(t.endsWith("Svētdienu būsim šeit.")).toBe(true);
+  });
+  it("«Perfekti.» after a question as the very last line stays", () => {
+    expect(text(dropFragments(interview.slice(0, 4), () => w))).toBe("Robert, ko vari pateikt? Bija labs. Ko vēl? Perfekti.");
+  });
+  it("through the real assembleCut chain", () => {
+    const cut = assembleCut({ segments: [...interview, seg(9.4, 10.3), seg(10.5, 11.8), seg(11.9, 14.4), seg(14.5, 15)] }, [{ duration: 20, words: w, spans: [] }]);
+    const t = wordsOnOutput(cut.segments, [w]).map((x) => x.text).join(" ");
+    expect(t).toContain("Ko vēl? Perfekti.");
+    expect(t).not.toMatch(/māma|Vēzēs/u);
+    expect(t.endsWith("Svētdienu būsim šeit.")).toBe(true);
   });
 });

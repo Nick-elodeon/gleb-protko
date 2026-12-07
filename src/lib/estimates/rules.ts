@@ -15,13 +15,14 @@ export const DEFAULT_RULES: EstimateRules = {
   version: "sheet-2026-12-08",
   vatRate: 21,
   kinds: {
-    tulle: { fold: 2, allowance: 0.2, workHeight: 2, workMeters: 2, workPrice: 300, workCost: 150, tape: true, hooks: true },
-    curtain: { fold: 2, allowance: 0.2, workHeight: 4, workMeters: 3, workPrice: 350, workCost: 175, tape: true, hooks: true },
-    blackout: { fold: 1.5, allowance: 0.3, workHeight: 4, workMeters: 3, workPrice: 350, workCost: 175, tape: true, hooks: true },
+    tulle: { fold: 2, allowance: 0.18, workHeight: 2, workMeters: 2, workPrice: 300, workCost: 150, tape: true, hooks: true },
+    curtain: { fold: 2, allowance: 0.25, workHeight: 4, workMeters: 3, workPrice: 350, workCost: 175, tape: true, hooks: true },
+    blackout: { fold: 1.5, allowance: 0.25, workHeight: 4, workMeters: 3, workPrice: 350, workCost: 175, tape: true, hooks: true },
     roman: { fold: 1, allowance: 0, romanAdd: 0.35, workHeight: 0, workMeters: 0, workPrice: 2850, workCost: 1400, tape: false, hooks: false },
     other: { fold: 1, allowance: 0, workHeight: 0, workMeters: 0, workPrice: 0, workCost: 0, tape: false, hooks: false },
   },
   tapeExtra: 0.1,
+  fabricRound: 0.1,
   tapeName: "1:2",
   tapePrice: 250,
   tapeCost: 90,
@@ -32,7 +33,7 @@ export const DEFAULT_RULES: EstimateRules = {
   montage: { perMeter: 1600, base: 0, blinds: 3000, blindsMin: 2500 },
   delivery: [
     { key: "riga", label: "Rīgas rajons", price: 2000, places: ["Rīga", "Riga", "Rīgā", "Рига", "Риге"] },
-    { key: "near", label: "Mārupe, Pierīga, Jūrmala, Ikšķile", price: 3000, places: ["Mārup", "Марупе", "Pierīg", "Пиериг", "Jūrmal", "Юрмал", "Ikšķil", "Икшкил"] },
+    { key: "near", label: "Mārupe, Pierīga, Jūrmala, Ikšķile", price: 3000, places: ["Mārup", "Марупе", "Piņķ", "Пиньк", "Pierīg", "Пиериг", "Jūrmal", "Юрмал", "Ikšķil", "Икшкил"] },
     { key: "manual", label: "Cita pilsēta", price: null, places: [] },
   ],
   paymentLabels: ["Priekšapmaksa", "Kārtējais maksājums", "Norēķinu datums"],
@@ -51,7 +52,7 @@ export function mergeRules(over: Partial2<EstimateRules> | null | undefined, bas
   const pick = <K extends keyof EstimateRules>(k: K): EstimateRules[K] => (over[k] !== undefined && typeof over[k] === typeof base[k] ? (over[k] as EstimateRules[K]) : base[k]);
   return {
     version: pick("version"), vatRate: pick("vatRate"), kinds,
-    tapeExtra: pick("tapeExtra"), tapeName: pick("tapeName"), tapePrice: pick("tapePrice"), tapeCost: pick("tapeCost"),
+    tapeExtra: pick("tapeExtra"), fabricRound: pick("fabricRound"), tapeName: pick("tapeName"), tapePrice: pick("tapePrice"), tapeCost: pick("tapeCost"),
     hooksPerMeter: pick("hooksPerMeter"), hookPrice: pick("hookPrice"), hookCost: pick("hookCost"),
     hooksRound: over.hooksRound === "ceil" || over.hooksRound === "none" ? over.hooksRound : base.hooksRound,
     montage: { ...base.montage, ...(over.montage ?? {}) },

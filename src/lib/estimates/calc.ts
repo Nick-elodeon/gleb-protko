@@ -99,7 +99,9 @@ export function autoQuantities(b: Pick<BlockInput, "kind" | "fold">, p: Pick<Pos
     const w = pos(p.width) || base;
     return { fold, fabric: h ? r2(h + (k.romanAdd ?? 0)) : 0, work: r3(w * h), tape: 0, hooks: 0 };
   }
-  const fabric = base ? r2(base * fold + k.allowance) : 0;
+  const step = rules.fabricRound > 0 ? rules.fabricRound : 0;
+  const rawFabric = base * fold + k.allowance;
+  const fabric = !base ? 0 : step ? r2(Math.ceil(rawFabric / step - 1e-9) * step) : r2(rawFabric);
   const m = fabricQty ?? fabric;
   const work = r2(h * k.workHeight + m * k.workMeters);
   const tape = k.tape && m ? r2(m + rules.tapeExtra) : 0;

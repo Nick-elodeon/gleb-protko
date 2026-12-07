@@ -142,6 +142,8 @@ export type EstimateRules = {
   kinds: Record<BlockKind, KindRule>;
   /** Tape metres = fabric metres + tapeExtra. */
   tapeExtra: number;
+  /** Fabric is sold in 10 cm: width-mode metres are rounded UP to this step (B-rules: ceil_0.1(W*k + allowance)). 0 = no rounding. */
+  fabricRound: number;
   tapeName: string;
   tapePrice: number;
   tapeCost: number;

@@ -14,9 +14,8 @@ const CATALOG: CatalogItem[] = [cat("fabric", "Yildiz 102", 1600, 700), cat("fab
 function sheet424() {
   const doc = newDoc({ number: "424", date: "2026-12-07", client: { name: "Aleksandrs", address: "Stelpes iela 2, Alderi", phone: "" } });
   const tulle = newBlock("tulle", { fabric: "Yildiz 102" });
-  tulle.lines.fabric.qty = 7; // =D83*2+0.24
   const bo = newBlock("blackout", { fabric: "Blek 24 col 12", tape: "1:1.5" });
-  bo.lines.fabric.qty = 5.4; // =D83*1.5+0.33
+  bo.fold = 1.5;
   bo.lines.work.price = 350;
   tulle.lines.work.price = 300;
   doc.positions = [newPosition({
@@ -71,6 +70,7 @@ describe("estimate calculator (sheet formulas)", () => {
 
   it("automatic quantities follow the rules (tulle 2/2, blackout 4/3, roman m², hooks 15/m, tape +0.1)", () => {
     const p = { cornice: null, width: 2.4, height: 2.6 };
+    // fabric = ceil_0.1(W×k + allowance): sheet 424 «=D83*2+0.24» = 7.0, «=D83*1.5+0.33» = 5.4 without typing
     expect(autoQuantities({ kind: "tulle", fold: null }, p, DEFAULT_RULES)).toMatchObject({ fabric: 5, work: 15.2, tape: 5.1, hooks: 36 });
     expect(autoQuantities({ kind: "blackout", fold: null }, p, DEFAULT_RULES)).toMatchObject({ fabric: 3.9, work: 22.1, tape: 4, hooks: 36 });
     // the cornice wins over the window width

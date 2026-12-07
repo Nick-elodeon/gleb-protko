@@ -10,6 +10,11 @@ import { ARCHETYPE_OF, PICKABLE_TEMPLATES } from "@/lib/content/carousel/design"
 import { postSpentCents, estimateCarousel } from "@/lib/content/carousel/estimate";
 import { carouselAltTexts } from "@/lib/content-core/carousel-alt-text";
 import { carouselComposition } from "@/lib/content-core";
+import { inArray } from "drizzle-orm";
+import { generationProgress } from "@/lib/content/carousel/progress";
+import { postFormat } from "@/lib/content/carousel/format";
+import { rateSlide, ratingsOf, ratingInput } from "@/lib/content/editor/signals";
+import { isPoolKey, isPublicMediaKey } from "@/lib/files/keys";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -22,10 +27,11 @@ function designView(layers: { design?: unknown }[] | null) {
 
 export const GET = route(async (req: Request, ctx: Ctx) => {
   const id = uuidParam((await ctx.params).id);
-  await guard(await postBusiness(id));
+  const { s } = await guard(await postBusiness(id));
   const [p] = await db().select().from(schema.posts).where(eq(schema.posts.id, id));
   if (!p) return json({ error: "Пост не найден" }, 404);
-  const events = await db().select().from(schema.postEvents).where(eq(schema.postEvents.postId, id)).orderBy(desc(schema.postEvents.createdAt)).limit(30);
+  // per-slide progress events of a run (up to 2 per slide) must not push its phases out of the window
+  const events = await db().select().from(schema.postEvents).where(eq(schema.postEvents.postId, id)).orderBy(desc(schema.postEvents.createdAt)).limit(80);
   const url = new URL(req.url);
   const cmp = url.searchParams.get("compare");
   const versions = await listVersions(id);
@@ -33,9 +39,16 @@ export const GET = route(async (req: Request, ctx: Ctx) => {
   const [ver] = await db().select({ layers: schema.postVersions.layers }).from(schema.postVersions).where(eq(schema.postVersions.postId, id)).orderBy(desc(schema.postVersions.version)).limit(1);
   const [step] = await db().select({ taskId: schema.aiRuns.taskId, reason: schema.aiRuns.reason }).from(schema.aiRuns)
     .where(and(eq(schema.aiRuns.entityType, "post"), eq(schema.aiRuns.entityId, id), eq(schema.aiRuns.status, "manual_pending"))).orderBy(desc(schema.aiRuns.createdAt)).limit(1);
+  // URLs of the slides of every version (the version picker shows a past version read-only)
+  const outIds = [...new Set([...p.outputAssetIds, ...versions.flatMap((v) => v.outputAssetIds)])];
+  const keys = outIds.length ? await db().select({ id: schema.assets.id, key: schema.assets.storageKey }).from(schema.assets).where(inArray(schema.assets.id, outIds)) : [];
+  const urls = Object.fromEntries(keys.flatMap((k) => (isPublicMediaKey(k.key) ? [[k.id, `/api/files/${k.key}`]] : isPoolKey(k.key) ? [[k.id, `/api/pool/${k.id}/preview`]] : [])));
+  const layers = (ver?.layers as { layout?: { canvas?: { width: number; height: number } } }[] | null) ?? null;
   return json({
     manualTaskId: step?.taskId ?? null, manualReason: step?.reason ?? null,
-    post: { id: p.id, status: p.status, caption: p.caption, hashtags: p.hashtags, language: p.language, currentVersion: p.currentVersion, quality: p.quality, error: p.error, outputAssetIds: p.outputAssetIds, preset: p.preset, brief: p.brief },
+    post: { id: p.id, business: p.business, status: p.status, caption: p.caption, hashtags: p.hashtags, language: p.language, currentVersion: p.currentVersion, quality: p.quality, error: p.error, outputAssetIds: p.outputAssetIds, preset: p.preset, brief: p.brief, scheduledAt: p.scheduledAt, format: postFormat(p, layers) },
+    urls, progress: generationProgress(events.map((e) => ({ type: e.type, message: e.message, at: e.createdAt }))),
+    ratings: p.currentVersion ? await ratingsOf(id, p.currentVersion, s.userId) : [],
     design: designView(ver?.layers as { design?: unknown }[] | null), templates: PICKABLE_TEMPLATES,
     composition, alts: composition ? carouselAltTexts(composition) : [], notes: ((ver?.layers as { note?: string }[] | null) ?? []).map((l) => l.note ?? null),
     sources: ((ver?.layers as { origin?: string | null; backgroundAssetId?: string | null }[] | null) ?? []).map((l) => (l.origin === "ai" ? "ai" : l.backgroundAssetId ? "photo" : "design")),
@@ -56,6 +69,8 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("design"), ...DesignChoice.shape }),
   z.object({ action: z.literal("submit") }),
   z.object({ action: z.literal("cancel") }),
+  /** «Оценка слайда» 👍/👎 with reasons on the review screen (the same signal as the layer editor's «Оценка»). */
+  z.object({ action: z.literal("rate") }).extend(ratingInput.shape),
 ]);
 
 export const POST = route(async (req: Request, ctx: Ctx) => {
@@ -73,5 +88,6 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
     case "design": { const r = await setDesign(id, { choice: a.choice, pin: a.pin }, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
     case "submit": return json({ ok: true, ...(await submitCarousel(id, actor)) });
     case "cancel": await cancelCarousel(id, actor); return json({ ok: true });
+    case "rate": { const { action: _a, ...rest } = a; return json({ ok: true, ...(await rateSlide(id, rest, actor)) }); }
   }
 });

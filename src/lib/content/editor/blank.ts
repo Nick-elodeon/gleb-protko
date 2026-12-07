@@ -27,13 +27,13 @@ export function headlineFromBrief(brief: string): string {
  * Карусель без ИИ. Если выбраны фото — слайд N получает фото N в порядке выбора (слайдов столько же, сколько фото), бриф становится
  * заголовком первого слайда и подписью. Пока в ней нет ни одного своего слова, пост остаётся черновиком (не «Готов» и не «На проверке»).
  */
-export async function createBlankCarousel(o: { business: Business; slides: number; language: Lang; userId: string | null; title?: string; brief?: string; assetIds?: string[]; session?: { businesses: readonly Business[] } }) {
+export async function createBlankCarousel(o: { business: Business; slides: number; language: Lang; userId: string | null; title?: string; brief?: string; assetIds?: string[]; session?: { businesses: readonly Business[] }; format?: "4:5" | "1:1" | "9:16" }) {
   const brief = (o.brief ?? "").trim();
   const photos = o.assetIds?.length && o.session ? (await usablePhotos(o.session, o.business, o.assetIds)).assetIds.slice(0, BLANK_MAX_SLIDES) : [];
   const n = photos.length || Math.round(o.slides);
   if (!Number.isFinite(n) || n < 1 || n > BLANK_MAX_SLIDES) throw new UserError(`В карусели от 1 до ${BLANK_MAX_SLIDES} слайдов.`, 400);
   const title = o.title?.trim() || headlineFromBrief(brief);
-  const post = await createCarouselPost({ business: o.business, request: brief || o.title?.trim() || "Карусель вручную", language: o.language, origin: "blank", userId: o.userId, assetIds: photos });
+  const post = await createCarouselPost({ business: o.business, request: brief || o.title?.trim() || "Карусель вручную", language: o.language, origin: "blank", userId: o.userId, assetIds: photos, ...(o.format ? { format: o.format } : {}) });
   const word = o.language === "lv" ? "Virsraksts" : o.language === "en" ? "Headline" : "Заголовок";
   const composition = carouselComposition.parse({
     version: 1, language: o.language, humanReviewRequired: true, artDirection: "Спокойный фон бренда, крупный читаемый текст",

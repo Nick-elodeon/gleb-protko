@@ -1,87 +1,156 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+/**
+ * Carousel workspace (SA carousel-workspace.tsx, «review/edit workspace»): one screen with «Просмотр / Правка», the strip of slides with
+ * their roles, a large slide with ← / →, the panel «Этот слайд / О версии» (review) or «Текст / Оформление / Фон / Доработать с ИИ»
+ * (edit), and the bar pinned to the bottom with the one main action (save edits / ask the AI / send for approval / publish / ZIP),
+ * undo / redo of slide edits, ZIP and «Попросить изменить». Version picker in the header, «⋯» with single-slide files and the
+ * danger zone, a read-only banner for a past version, the «Утверждено → следующий шаг» moment, the full-screen viewer.
+ * While a carousel is being made the page is SA's creation screen (stages, percent, ETA, «Остановить?», «Остановлено», errors).
+ * Panel features stay: quality checks and the «Стоп» rule for approval, approvals in «Решения», versions compare/restore,
+ * the layer editor, slide picture source (brand photo rules), cost, alt texts.
+ */
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { api, errorMessage } from "@/lib/api-client";
 import { DateTimeField } from "@/components/ui/date-time-field";
 import { ConfirmDialog } from "@/components/ui/confirm";
+import { Dialog } from "@/components/ui/dialog";
 import { fmtWhen, tooSoon } from "@/components/content/post-when";
 import { t } from "@/i18n";
+import { formatLabel, statusLabel, templateLabel, roleLabel, slideSourceLabel, reasonLabel, provenanceLabel, tabLabel } from "@/components/content/carousel/labels";
+import type { GenProgress } from "@/lib/content/carousel/progress";
+import { formatAspect, type CanvasFormat } from "@/lib/content/carousel/format";
+import type { Dna } from "@/lib/content-core/carousel-design/dna/types";
+import { GenerationLive, GenerationStopped, GenerationFailed } from "@/components/content/carousel/generation-screen";
+import { CarouselViewer, type ViewerSlide } from "@/components/content/carousel/carousel-viewer";
+import { DesignGallery } from "@/components/content/carousel/design-gallery";
+import { StyleBlock } from "@/components/content/carousel/style-block";
 
 type Issue = { code: string; label: string; detail: string; slide?: number };
+type Slide = ViewerSlide & { copy: { headline: string; body: string; kicker?: string; accent?: string; cta?: string } };
+type Version = { version: number; source: string; instruction: string | null; createdAt: string; headline: string; slides: number; outputAssetIds: string[] };
 type Detail = {
   manualTaskId: string | null; manualReason: string | null;
-  post: { id: string; status: string; caption: string; hashtags: string[]; currentVersion: number; error: string | null; outputAssetIds: string[]; quality: { pass: boolean; blocks: Issue[]; warns: Issue[] } | null };
-  composition: { slides: { role: string; copy: { headline: string; body: string; kicker?: string; accent?: string; cta?: string } }[] } | null;
+  post: { id: string; business: "polar" | "homestory"; status: string; caption: string; hashtags: string[]; language: string; currentVersion: number; error: string | null; outputAssetIds: string[]; brief: string; scheduledAt: string | null; format: CanvasFormat; quality: { pass: boolean; blocks: Issue[]; warns: Issue[] } | null };
+  composition: { slides: Slide[] } | null;
+  urls: Record<string, string>; progress: GenProgress; ratings: { slide: number; sentiment: string; reasons: string[] }[];
   alts: string[]; notes: (string | null)[]; sources?: ("photo" | "ai" | "design")[];
-  versions: { version: number; source: string; instruction: string | null; createdAt: string; headline: string; slides: number }[];
+  versions: Version[];
   spent: { cents: number; runs: number }; estimate: { totalCents: number };
   events: { type: string; phase: string | null; message: string; at?: string }[];
   compare: { captionChanged: boolean; slides: { slide: number; changed: boolean; a?: { headline: string; body: string }; b?: { headline: string; body: string } }[] } | null;
   design?: { mode: "style" | "unique" | "template"; template?: string; variant?: number; archetype?: string | null } | null;
-  templates?: string[];
 };
-const PHASES: [string, string][] = [["brief", "Задание"], ["compose", "Слайды"], ["images", "Картинки"], ["checks", "Контроль"], ["done", "Готово"]];
-const SRC: Record<string, string> = { ai: "ИИ", edit: "Правка", manual: "Вручную", revert: "Возврат" };
+type Mode = "review" | "edit";
+type EditTab = "text" | "look" | "bg" | "ai";
+type Draft = Record<number, { headline: string; body: string }>;
+const SRC: Record<string, string> = { ai: "content.cw.src.ai", edit: "content.cw.src.edit", manual: "content.cw.src.manual", revert: "content.cw.src.revert" };
+const REASONS = ["hard-to-read", "stripes", "stock-look", "product-distorted", "too-much-text", "wrong-colours", "dull", "wrong-font", "overlap"] as const;
 /** The server redraws every slide of a design switch; past this the page stops waiting (the work may still finish). */
 const DESIGN_TIMEOUT_MS = 120_000;
 const eur = (c: number) => `${(c / 100).toFixed(2)} €`;
+const momentKey = (id: string, v: number) => `gp:carousel-moment:${id}:${v}`;
+type Moment = { kind: "approved" | "submitted"; when?: string | null };
+function readMoment(id: string, v: number): Moment | null {
+  try { const raw = sessionStorage.getItem(momentKey(id, v)); const m = raw ? JSON.parse(raw) as Moment & { at: number } : null; return m && Date.now() - m.at < 10 * 60_000 ? m : null; } catch { return null; }
+}
+function writeMoment(id: string, v: number, m: Moment) { try { sessionStorage.setItem(momentKey(id, v), JSON.stringify({ ...m, at: Date.now() })); } catch { /* the status itself still shows */ } }
 
-/** Carousel of a post (rows 8–19): slides, edit one slide, revise by request, versions, export, approval. */
-export function CarouselPanel({ postId, files, aiReady, editor = false, canApprove = true, scheduledAt = null }: { postId: string; files: Record<string, string>; aiReady: boolean; editor?: boolean; canApprove?: boolean; scheduledAt?: string | null }) {
+/** A button that opens a small floating panel; closes on Escape or an outside click and returns focus to the button (SA `Pop`). */
+function Pop({ label, trigger, children, testid }: { label: string; trigger: ReactNode; children: (close: () => void) => ReactNode; testid?: string }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => { if (e.target instanceof Node && !root.current?.contains(e.target)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); root.current?.querySelector("button")?.focus(); } };
+    document.addEventListener("pointerdown", down); document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", down); document.removeEventListener("keydown", key); };
+  }, [open]);
+  return (
+    <div className="relative" ref={root}>
+      <button type="button" className="btn-ghost inline-flex min-h-[44px] items-center gap-1.5" aria-label={label} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-testid={testid}>{trigger}</button>
+      {open && <div className="absolute right-0 top-[calc(100%+8px)] z-30 max-h-[70vh] min-w-[260px] max-w-[min(92vw,340px)] overflow-auto rounded-2xl border border-line bg-white p-2 shadow-pop">{children(() => setOpen(false))}</div>}
+    </div>
+  );
+}
+
+export function CarouselPanel({ postId, files: _files, aiReady, editor = false, canApprove = true, scheduledAt = null, back }: {
+  postId: string; files: Record<string, string>; aiReady: boolean; editor?: boolean; canApprove?: boolean; scheduledAt?: string | null; back?: { href: string; label: string };
+}) {
   const router = useRouter();
-  const [when, setWhen] = useState<string | null>(scheduledAt);
-  const [delOpen, setDelOpen] = useState(false);
-  const [redoOpen, setRedoOpen] = useState(false);
+  const backLink = back ?? { href: "/content/plan", label: t("content.postPage.plan") };
   const [d, setD] = useState<Detail | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const [sel, setSel] = useState(1);
-  const [edit, setEdit] = useState({ headline: "", body: "" });
+  const [mode, setMode] = useState<Mode>("review");
+  const [tab, setTab] = useState<EditTab>("text");
+  const [reviewTab, setReviewTab] = useState<"slide" | "about">("slide");
+  const [index, setIndex] = useState(0);
+  const [viewVersion, setViewVersion] = useState<number | null>(null);
+  const [viewer, setViewer] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [delOpen, setDelOpen] = useState(false);
+  const [redoOpen, setRedoOpen] = useState(false);
+  const [when, setWhen] = useState<string | null>(scheduledAt);
   const [instr, setInstr] = useState("");
+  const [aiScope, setAiScope] = useState<"slide" | "all">("slide");
   const [cmp, setCmp] = useState<[number, number] | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** A second click while a request is running is ignored at once (state updates arrive a frame too late). */
-  const inflight = useRef(false);
-  /** The design being applied right now: the select shows it at once, the slides show «Меняю дизайн…». */
   const [designing, setDesigning] = useState<string | null>(null);
   const [slow, setSlow] = useState(false);
+  const [moment, setMoment] = useState<Moment | null>(null);
+  const [rate, setRate] = useState<{ sentiment: "good" | "bad" | null; reasons: string[] }>({ sentiment: null, reasons: [] });
+  // slide text edits: drafts per slide with undo / redo (SA layout editor history; the panel edits text, the layer editor edits layers)
+  const [hist, setHist] = useState<{ stack: Draft[]; at: number }>({ stack: [{}], at: 0 });
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inflight = useRef(false);
 
   const load = useCallback(async () => {
     try { setD(await api<Detail>(`/api/content/carousel/${postId}${cmp ? `?compare=${cmp[0]}..${cmp[1]}` : ""}`)); } catch (e) { setErr(errorMessage(e)); }
   }, [postId, cmp]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     if (d?.post.status !== "generating") return;
-    timer.current = setTimeout(load, 2500);
+    timer.current = setTimeout(() => void load(), 2500);
     return () => { if (timer.current) clearTimeout(timer.current); };
   }, [d, load]);
-  const slide = d?.composition?.slides[sel - 1];
-  useEffect(() => { if (slide) setEdit({ headline: slide.copy.headline, body: slide.copy.body }); }, [slide?.copy.headline, slide?.copy.body, sel]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (d) setMoment(readMoment(postId, d.post.currentVersion)); }, [d?.post.currentVersion, postId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** true — the server took it; the callers clear their input only then. */
+  const drafts = hist.stack[hist.at]!;
+  const slides = d?.composition?.slides ?? [];
+  const count = slides.length;
+  const slide = slides[index];
+  const draftOf = (i: number) => drafts[i] ?? { headline: slides[i]?.copy.headline ?? "", body: slides[i]?.copy.body ?? "" };
+  const dirty = Object.entries(drafts).filter(([i, v]) => slides[+i] && (v.headline !== slides[+i]!.copy.headline || v.body !== slides[+i]!.copy.body)).map(([i]) => +i);
+  const setDraft = (i: number, v: { headline: string; body: string }) => setHist((h) => ({ stack: [...h.stack.slice(0, h.at + 1), { ...h.stack[h.at], [i]: v }].slice(-60), at: Math.min(h.at + 1, 59) }));
+  const undo = () => setHist((h) => ({ ...h, at: Math.max(0, h.at - 1) }));
+  const redo = () => setHist((h) => ({ ...h, at: Math.min(h.stack.length - 1, h.at + 1) }));
+  const resetDrafts = () => setHist({ stack: [{}], at: 0 });
+  useEffect(() => { resetDrafts(); }, [d?.post.currentVersion]);
+  useEffect(() => { const r = d?.ratings.find((x) => x.slide === index + 1); setRate(r ? { sentiment: r.sentiment as "good" | "bad", reasons: r.reasons } : { sentiment: null, reasons: [] }); }, [d?.ratings, index]);
+  useEffect(() => { if (index >= count && count) setIndex(0); }, [count, index]);
+
+  /** true — the server took it. */
   async function act(body: Record<string, unknown>, ok: string): Promise<boolean> {
     if (inflight.current) return false;
     inflight.current = true;
     const isDesign = body.action === "design";
     setBusy(true); setErr(null); setMsg(null);
     if (isDesign) { setDesigning(String(body.choice)); setSlow(false); }
-    // A design switch redraws every slide (seconds): the page must not look frozen, and a hung request must not block it for good.
     const ctrl = new AbortController();
     const abort = setTimeout(() => ctrl.abort(), isDesign ? DESIGN_TIMEOUT_MS : 600_000);
     const hint = isDesign ? setTimeout(() => setSlow(true), 8000) : null;
     let done = false;
     try { await api(`/api/content/carousel/${postId}`, { method: "POST", body, signal: ctrl.signal }); setMsg(ok); await load(); done = true; }
-    catch (e) {
-      if ((e as { name?: string })?.name === "AbortError") { setErr(t("content.design.timeout")); await load(); } else setErr(errorMessage(e));
-    }
+    catch (e) { if ((e as { name?: string })?.name === "AbortError") { setErr(t("content.design.timeout")); await load(); } else setErr(errorMessage(e)); }
     clearTimeout(abort); if (hint) clearTimeout(hint);
     inflight.current = false; setDesigning(null); setSlow(false); setBusy(false);
     return done;
   }
-  /** The post itself (time, delete): the same API as the editor of any other post. */
   async function postCall(method: "POST" | "DELETE", body: Record<string, unknown> | undefined, ok: string): Promise<boolean> {
     setBusy(true); setErr(null); setMsg(null);
     let done = false;
@@ -89,160 +158,405 @@ export function CarouselPanel({ postId, files, aiReady, editor = false, canAppro
     setBusy(false);
     return done;
   }
+
+  // keys: ← / → between slides (not while typing or with a window open), Ctrl+Z / Ctrl+Shift+Z for slide edits
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (viewer || galleryOpen || publishOpen || document.querySelector("[data-modal-layer]")) return;
+      const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable;
+      if (mode === "edit" && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+      if (typing || el.closest("[role=tablist],[role=radiogroup]") || !count) return;
+      if (e.key === "ArrowLeft") setIndex((v) => (v - 1 + count) % count);
+      if (e.key === "ArrowRight") setIndex((v) => (v + 1) % count);
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [count, mode, viewer, galleryOpen, publishOpen]);
+  // unsaved slide edits: the browser asks before the tab closes
+  useEffect(() => {
+    if (!dirty.length) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty.length]);
+
+  if (!d) return <div className="card p-6 text-sm text-muted" role="status">{err ?? t("content.cw.loading")}</div>;
+  const p = d.post, q = p.quality, generating = p.status === "generating";
+  const hasSlides = p.outputAssetIds.length > 0;
+  const locked = ["scheduled", "publishing", "published"].includes(p.status);
+  const planned = ["approved", "scheduled"].includes(p.status);
+  const lastAt = d.events.reduce((m, e) => Math.max(m, e.at ? Date.parse(e.at) : 0), 0);
+  const stale = generating && lastAt > 0 && Date.now() - lastAt > 6 * 60_000;
+  const format = p.format;
+
+  // ---------------------------------------------------------------- WP4: creation screen (no slides yet)
+  if (!hasSlides) {
+    return (
+      <section className="space-y-4" data-testid="carousel-panel">
+        {err && <p role="alert" className="text-sm font-semibold text-bad-text">{err}</p>}
+        {generating && !stale && <GenerationLive progress={d.progress} format={format} busy={busy} onStop={() => void act({ action: "cancel" }, t("content.gen.stopped"))} />}
+        {stale && <div className="card space-y-3 p-5"><p className="text-sm">{t("content.cw.stale")}</p><button className="btn-primary" disabled={busy} onClick={() => void act({ action: "regenerate" }, t("content.cw.restarting"))} data-testid="carousel-restart">{t("content.gen.createAgain")}</button></div>}
+        {!generating && d.manualTaskId && <p className="card p-4 text-sm" role="status">{t("content.cw.manual", { why: d.manualReason === "no_key" ? t("content.cw.manualNoKey") : t("content.cw.manualHuman") })} <Link href={`/tasks/${d.manualTaskId}`} className="font-bold text-primary">{t("content.cw.manualFill")}</Link></p>}
+        {!generating && !d.manualTaskId && d.progress.ended === "cancelled" && <GenerationStopped request={p.brief} busy={busy} back={backLink} onRestart={() => void act({ action: "regenerate", manual: !aiReady || undefined }, t("content.cw.restarting"))} />}
+        {!generating && !d.manualTaskId && d.progress.ended !== "cancelled" && <GenerationFailed error={p.error ?? t("content.gen.failedUnknown")} busy={busy} onRestart={() => void act({ action: "regenerate", manual: !aiReady || undefined }, t("content.cw.restarting"))} />}
+      </section>
+    );
+  }
+
+  // ---------------------------------------------------------------- WP5: workspace
+  const past = viewVersion !== null && viewVersion !== p.currentVersion ? d.versions.find((v) => v.version === viewVersion) ?? null : null;
+  const readOnly = Boolean(past);
+  const outIds = past ? past.outputAssetIds : p.outputAssetIds;
+  const urls = outIds.map((id) => d.urls[id] ?? null);
+  const running = generating; // a revision / redesign is being made: nothing may approve or edit the version on screen
+  const editing = mode === "edit" && !readOnly && !running && !locked;
+  const title = slides[0]?.copy.headline || p.brief.slice(0, 80) || t("content.cw.untitled");
+  const statusText = statusLabel(p.status);
+  const go = (delta: number) => count && setIndex((v) => (v + delta + count) % count);
+  const designName = !d.design || d.design.mode === "style" ? t("content.dg.styleName") : d.design.mode === "template" ? templateLabel(d.design.template ?? "") : t("content.dg.uniqueNow", { n: d.design.variant ?? 1 });
+  const currentKey = !d.design || d.design.mode === "style" ? "style" : d.design.mode === "template" ? d.design.template ?? "style" : "unique";
+  const blocked = !q?.pass;
+
+  async function saveEdits() {
+    for (const i of dirty) {
+      const v = drafts[i]!;
+      if (!(await act({ action: "edit", slide: i + 1, patch: { headline: v.headline, body: v.body } }, t("content.cw.savedVersion")))) return;
+    }
+    resetDrafts();
+  }
+  async function askAi() {
+    if (instr.trim().length < 2) return;
+    const ok = await act({ action: "revise", instruction: instr, ...(aiScope === "slide" ? { slide: index + 1 } : {}), manual: !aiReady || undefined }, aiReady ? t("content.cw.aiStarted") : t("content.cw.aiHuman"));
+    if (ok) { setInstr(""); setMode("review"); window.scrollTo({ top: 0 }); }
+  }
+  async function submit() {
+    if (await act({ action: "submit" }, t("content.cw.submitted"))) { writeMoment(postId, p.currentVersion, { kind: "submitted" }); setMoment({ kind: "submitted" }); }
+  }
   async function planAt() {
     if (!when) return;
     if (planned && !(await postCall("POST", { action: "unschedule" }, t("content.editor.snyatoSRaspisaniya")))) return;
-    await postCall("POST", { action: "approve", when }, t("content.carouselPanel.zaplanirovano"));
+    if (await postCall("POST", { action: "approve", when }, t("content.carouselPanel.zaplanirovano"))) {
+      writeMoment(postId, p.currentVersion, { kind: "approved", when }); setMoment({ kind: "approved", when }); setPublishOpen(false);
+    }
   }
-  if (!d) return <div className="card p-6 text-sm text-muted">{err ?? "Загружаю карусель…"}</div>;
-  const p = d.post, q = p.quality, generating = p.status === "generating";
-  const done = new Set(d.events.map((e) => e.phase));
-  const locked = ["scheduled", "publishing", "published"].includes(p.status);
-  const planned = ["approved", "scheduled"].includes(p.status);
-  const hasSlides = p.outputAssetIds.length > 0;
-  // a build cut off by a server restart stays «generating» with nothing new: after 6 min offer a fresh start (07.12)
-  const lastAt = d.events.reduce((m, e) => Math.max(m, e.at ? Date.parse(e.at) : 0), 0);
-  const stale = generating && lastAt > 0 && Date.now() - lastAt > 6 * 60_000;
+  const applyVariant = async (dna: Dna) => act({ action: "design", choice: "variant", dna }, t("content.cs.applied"));
+
+  // the one main action of the bar (SA: depends on what the person is doing right now)
+  type Primary = { label: string; onClick?: () => void; disabled?: boolean; testid: string };
+  let primary: Primary;
+  let zipPrimary = false;
+  if (readOnly) primary = { label: t("content.cw.needCurrent"), disabled: true, testid: "cw-primary-readonly" };
+  else if (running) primary = { label: t("content.cw.running"), disabled: true, testid: "cw-primary-running" };
+  else if (dirty.length) primary = { label: busy ? t("content.cw.saving") : t("content.cw.saveVersion"), onClick: () => void saveEdits(), disabled: busy || dirty.some((i) => !drafts[i]!.headline.trim()), testid: "cw-primary-save" };
+  else if (editing && tab === "ai") primary = { label: aiReady ? t("content.cw.askAi") : t("content.cw.toHuman"), onClick: () => void askAi(), disabled: busy || instr.trim().length < 2, testid: "cw-primary-ai" };
+  else if (locked || planned) { zipPrimary = true; primary = { label: t("content.cw.zip"), onClick: () => { window.location.href = `/api/content/carousel/${postId}/export?kind=zip`; }, testid: "cw-primary-zip" }; }
+  else if (canApprove) primary = { label: t("content.cw.publish"), onClick: () => setPublishOpen(true), disabled: busy || blocked, testid: "cw-primary-publish" };
+  else if (p.status === "pending_approval") primary = { label: t("content.cw.waitingDecision"), disabled: true, testid: "cw-primary-waiting" };
+  else primary = { label: t("content.cw.submit"), onClick: () => void submit(), disabled: busy || blocked, testid: "cw-primary-submit" };
+
+  const stateLine = readOnly ? t("content.cw.stateViewing", { v: viewVersion ?? 0 })
+    : running ? t("content.cw.stateRunning")
+    : dirty.length ? t("content.cw.stateDirty", { n: dirty.length })
+    : editing && tab === "ai" ? t("content.cw.stateAi")
+    : p.status === "published" ? t("content.cw.statePublished", { v: p.currentVersion })
+    : p.status === "scheduled" ? t("content.cw.stateScheduled", { v: p.currentVersion, when: p.scheduledAt ? fmtWhen(p.scheduledAt) : "" })
+    : p.status === "approved" ? t("content.cw.stateApproved", { v: p.currentVersion })
+    : p.status === "pending_approval" ? t("content.cw.statePending", { v: p.currentVersion })
+    : t("content.cw.stateReview", { v: p.currentVersion });
+
+  const showMoment = moment && !readOnly && !running;
+  const aspect = formatAspect(format);
+  const stageWidth = format === "9:16" ? "min(100%, 420px, max(240px, calc((100dvh - 470px) * 0.5625)))" : format === "1:1" ? "min(100%, 540px, max(300px, calc(100dvh - 470px)))" : "min(100%, 540px, max(300px, calc((100dvh - 470px) * 0.8)))";
 
   return (
-    <section className="space-y-4" data-testid="carousel-panel">
-      <div className="card flex flex-wrap items-center gap-3 p-3 text-sm">
-        <div className="flex flex-wrap gap-1.5" aria-label="Этапы">
-          {PHASES.map(([k, l]) => <span key={k} className={clsx("chip border px-2 py-1 text-xs", done.has(k) ? "border-ok/40 bg-ok/10 text-ink" : "border-line text-muted")}>{l}</span>)}
+    <article className="space-y-4" data-testid="carousel-panel" data-mode={editing ? "edit" : "review"} data-canvas={format}>
+      {/* header: brand + status, title, version picker, «⋯» */}
+      <header className="card sticky top-0 z-20 flex flex-wrap items-center gap-3 px-4 py-2.5">
+        <div className="min-w-[min(280px,100%)] flex-1">
+          <p className="flex items-center gap-2 text-xs text-muted"><span>{p.business === "polar" ? "Polar" : "HomeStory"}</span>
+            <span className={clsx("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-semibold", running ? "bg-primary/10 text-primary" : planned || p.status === "published" ? "bg-ok/10 text-ok-text" : "bg-stone-2 text-ink-2")} data-testid="cw-status"><i className="h-1.5 w-1.5 rounded-full bg-current" />{running ? t("content.cw.status.revising") : statusText}</span>
+            <span>{formatLabel(format)}</span>
+          </p>
+          <h2 className="line-clamp-2 break-words text-lg font-bold" title={title}>{title}</h2>
         </div>
-        <div className="ml-auto flex flex-wrap items-center gap-3 text-xs text-muted" data-testid="cost">
-          <span>Потрачено: <b className="text-ink">{eur(d.spent.cents)}</b>{d.spent.runs ? ` · запусков ИИ: ${d.spent.runs}` : ""}</span>
-          {!hasSlides && <span>Оценка: до {eur(d.estimate.totalCents)}</span>}
-          {generating && <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy} onClick={() => act({ action: "cancel" }, "Остановлено")}>Остановить</button>}
-          {(stale || (!generating && !hasSlides && !d.manualTaskId)) && <button className="btn-primary px-3 py-1.5 text-xs" disabled={busy} onClick={() => act({ action: "regenerate" }, "Собираю заново")} data-testid="carousel-restart">Собрать заново</button>}
+        <div className="ml-auto flex items-center gap-2">
+          <Pop label={t("content.cw.versionPicker")} testid="cw-versions" trigger={<><span className="hidden sm:inline">{t("content.cw.version")} </span><b>{viewVersion ?? p.currentVersion}</b> ▾</>}>
+            {(close) => (
+              <div role="radiogroup" aria-label={t("content.cw.versionPicker")} className="grid gap-0.5">
+                {d.versions.map((v) => (
+                  <button key={v.version} type="button" role="radio" aria-checked={(viewVersion ?? p.currentVersion) === v.version} onClick={() => { close(); if (!dirty.length || window.confirm(t("content.cw.leaveAsk"))) { setViewVersion(v.version === p.currentVersion ? null : v.version); setIndex(0); } }}
+                    className={clsx("flex min-h-[44px] w-full flex-col items-start rounded-xl px-3 py-1.5 text-left text-sm hover:bg-stone-2", (viewVersion ?? p.currentVersion) === v.version && "bg-primary/10")}>
+                    <b>v{v.version}{v.version === p.currentVersion ? ` · ${t("content.cw.current")}` : ""}</b>
+                    <span className="w-full truncate text-xs text-muted">{t(SRC[v.source] ?? "content.cw.src.edit")} · {v.instruction ?? v.headline}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </Pop>
+          <Pop label={t("content.cw.more")} testid="cw-more" trigger={<span aria-hidden>⋯</span>}>
+            {(close) => (
+              <div className="grid">
+                <p className="px-3 pb-0.5 pt-1.5 text-xs text-muted">{t("content.cw.formats")}</p>
+                <a className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href={`/api/content/carousel/${postId}/export?kind=png&slide=${index + 1}`}>{t("content.cw.slideFile", { n: index + 1, f: "PNG" })}</a>
+                <a className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href={`/api/content/carousel/${postId}/export?kind=jpeg&slide=${index + 1}`}>{t("content.cw.slideFile", { n: index + 1, f: "JPEG" })}</a>
+                {editor && !readOnly && <Link className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href={`/content/posts/${postId}/editor`} data-testid="open-editor">{t("content.cw.openLayers")}</Link>}
+                <Link className="flex min-h-[44px] items-center rounded-xl px-3 text-sm hover:bg-stone-2" href="/decisions">{t("content.cw.decisions")}</Link>
+                <div className="mx-1 my-1.5 h-px bg-line" />
+                <p className="px-3 pb-0.5 text-xs text-muted">{t("content.cw.dangerZone")}</p>
+                {planned && canApprove && <button type="button" className="flex min-h-[44px] items-center rounded-xl px-3 text-left text-sm hover:bg-stone-2" disabled={busy} onClick={() => { close(); void postCall("POST", { action: "unschedule" }, t("content.editor.snyatoSRaspisaniya")); }}>{t("content.editor.snyatSRaspisaniya")}</button>}
+                <button type="button" className="flex min-h-[44px] items-center rounded-xl px-3 text-left text-sm hover:bg-stone-2 disabled:opacity-40" disabled={busy || locked || running} onClick={() => { close(); setRedoOpen(true); }}>{t("content.carouselPanel.sdelatZanovo")}</button>
+                {!locked && <button type="button" className="flex min-h-[44px] items-center rounded-xl px-3 text-left text-sm text-bad-text hover:bg-bad/5" disabled={busy} onClick={() => { close(); setDelOpen(true); }}>{t("content.common.udalit")}</button>}
+                {locked && <p className="px-3 py-1 text-xs text-muted">{t("content.editor.chtobyUdalitSnachalaSnimite")}</p>}
+              </div>
+            )}
+          </Pop>
         </div>
-      </div>
-      {editor && hasSlides && !generating && <Link href={`/content/posts/${postId}/editor`} className="btn-ghost inline-flex min-h-[44px] items-center" data-testid="open-editor">Открыть редактор слайда</Link>}
-      {generating && <p className="rounded-lg bg-primary/10 px-3 py-2 text-sm">{stale ? "Сборка идёт дольше обычного — вероятно, сервер перезапускался. Нажмите «Собрать заново»." : "Собираю карусель… можно закрыть страницу, результат появится здесь."}</p>}
-      {d.manualTaskId && !hasSlides && <p className="rounded-lg bg-warn/10 px-3 py-2 text-sm" role="status">ИИ не участвует: {d.manualReason === "no_key" ? "ключ не подключён" : "шаг отдан человеку"}. <Link href={`/tasks/${d.manualTaskId}`} className="font-bold text-primary">Заполнить слайды вручную →</Link></p>}
-      {p.error && !generating && p.status !== "failed" && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm"><b>Что случилось:</b> {p.error}</p>}
+      </header>
+
+      {running && <GenerationLive compact progress={d.progress} format={format} busy={busy} onStop={() => void act({ action: "cancel" }, t("content.gen.stopped"))} />}
+      {stale && <p className="rounded-lg bg-warn/10 px-3 py-2 text-sm">{t("content.cw.stale")} <button className="font-bold text-primary" onClick={() => void act({ action: "regenerate" }, t("content.cw.restarting"))} data-testid="carousel-restart">{t("content.gen.createAgain")}</button></p>}
+      {readOnly && (
+        <p className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-stone-2 px-4 py-2.5 text-sm" role="status" data-testid="cw-readonly">
+          <span>{t("content.cw.readOnly", { v: viewVersion ?? 0 })}</span>
+          <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setViewVersion(null)}>{t("content.cw.openCurrent")}</button>
+          {!locked && <button type="button" className="btn-ghost px-3 py-1.5 text-xs" disabled={busy} onClick={() => void act({ action: "restore", version: viewVersion }, t("content.cw.restored", { v: viewVersion ?? 0 })).then((ok) => { if (ok) setViewVersion(null); })}>{t("content.cw.restore")}</button>}
+          <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => { setCmp([viewVersion!, p.currentVersion]); setReviewTab("about"); setMode("review"); }}>{t("content.cw.compare")}</button>
+        </p>
+      )}
+      {p.error && !running && p.status !== "failed" && <p role="alert" className="rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-sm"><b>{t("content.cw.whatHappened")}</b> {p.error}</p>}
       {err && <p role="alert" className="text-sm font-semibold text-bad-text">{err}</p>}
       {msg && <p role="status" className="text-sm font-semibold text-ok-text">{msg}</p>}
 
-      {hasSlides && d.composition && (
-        <>
-          <DesignCard design={d.design ?? null} templates={d.templates ?? []} disabled={busy || locked || generating} pending={designing} slow={slow}
-            onPick={(choice, pin) => act({ action: "design", choice, ...(pin ? { pin: true } : {}) }, pin ? t("content.design.pinned") : t("content.design.changed"))} />
-          <div className={clsx("relative grid grid-cols-2 gap-2 transition-opacity sm:grid-cols-4 lg:grid-cols-6", designing && "pointer-events-none opacity-50")} aria-busy={Boolean(designing)} data-testid="slides">
-            {p.outputAssetIds.map((id, i) => (
-              <button key={id} type="button" onClick={() => setSel(i + 1)} className={clsx("relative aspect-[4/5] overflow-hidden rounded-lg bg-stone-2 ring-offset-2", sel === i + 1 && "ring-2 ring-primary")} aria-label={`Слайд ${i + 1}`}>
-                {files[id] && <img src={`/api/files/${files[id]}`} alt={d.alts[i] ?? `Слайд ${i + 1}`} onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" />}
-                <span className="absolute left-1.5 top-1.5 rounded-full bg-black/60 px-2 py-0.5 text-micro font-bold text-white">{i + 1}</span>
-                {d.sources?.[i] && <span className="absolute bottom-1 left-1.5 rounded-full bg-white/90 px-2 py-0.5 text-micro font-bold text-ink" data-testid={`source-${i + 1}`}>{t(`content.slideSource.${d.sources[i]}`)}</span>}
-                {d.notes[i] && <span className="absolute bottom-1 right-1 rounded bg-warn px-1.5 text-micro font-bold text-white" title={d.notes[i] ?? ""}>!</span>}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="card space-y-3 p-4">
-              <div className="h2">Слайд {sel}{slide ? ` · ${slide.role}` : ""}</div>
-              {d.notes[sel - 1] && <p className="text-xs text-warn-text">{d.notes[sel - 1]}</p>}
-              {d.sources?.[sel - 1] && (
-                <div className="rounded-lg border border-line p-2.5" data-testid="slide-source">
-                  <div className="flex flex-wrap items-center gap-2 text-xs"><b>{t("content.slideSource.title")}:</b><span className="chip border border-line px-2 py-0.5">{t(`content.slideSource.${d.sources[sel - 1]!}`)}</span></div>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {d.sources[sel - 1] !== "design" && <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy || locked} onClick={() => act({ action: "source", slide: sel, source: "design" }, t("content.slideSource.changed"))}>{t("content.slideSource.toDesign")}</button>}
-                    {d.sources[sel - 1] !== "ai" && <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy || locked} onClick={() => act({ action: "source", slide: sel, source: "ai" }, t("content.slideSource.changed"))}>{t("content.slideSource.toAi")}</button>}
-                    <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy || locked} onClick={() => act({ action: "source", slide: sel, source: "brand-photo" }, t("content.slideSource.changed"))}>{t("content.slideSource.toPhoto")}</button>
-                  </div>
-                  <p className="mt-1.5 text-xs text-muted">{t("content.slideSource.hint")}</p>
-                </div>
-              )}
-              <div><label className="label" htmlFor="sl-h">Заголовок</label><input id="sl-h" className="input" value={edit.headline} maxLength={120} onChange={(e) => setEdit({ ...edit, headline: e.target.value })} disabled={locked} /></div>
-              <div><label className="label" htmlFor="sl-b">Текст</label><textarea id="sl-b" className="input resize-y" rows={3} value={edit.body} maxLength={400} onChange={(e) => setEdit({ ...edit, body: e.target.value })} disabled={locked} /></div>
-              <div className="flex flex-wrap gap-2">
-                <button className="btn-primary" disabled={busy || locked || !edit.headline.trim()} onClick={() => act({ action: "edit", slide: sel, patch: { headline: edit.headline, body: edit.body } }, "Слайд обновлён, остальные не менялись. ИИ не вызывался.")}>Сохранить слайд</button>
-                {d.composition && <span className="self-center text-xs text-muted">Бесплатно: картинки других слайдов остаются.</span>}
-              </div>
-              <div className="border-t border-line pt-3">
-                <label className="label" htmlFor="sl-i">Попросить изменить</label>
-                <textarea id="sl-i" className="input resize-y" rows={2} value={instr} onChange={(e) => setInstr(e.target.value)} placeholder={`Например: «сделай слайд ${sel} короче и теплее»`} disabled={locked} />
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button className="btn-ghost" disabled={busy || locked || instr.trim().length < 2} onClick={() => act({ action: "revise", instruction: instr, slide: sel, manual: !aiReady || undefined }, aiReady ? "Меняю, подождите немного" : "Создана задача для человека").then((ok) => { if (ok) setInstr(""); })}>{aiReady ? `Изменить слайд ${sel}` : "Передать человеку"}</button>
-                  <button className="btn-ghost" disabled={busy || locked || instr.trim().length < 2} onClick={() => act({ action: "revise", instruction: instr, manual: !aiReady || undefined }, "Меняю, подождите немного").then((ok) => { if (ok) setInstr(""); })}>Изменить всю карусель</button>
-                </div>
-              </div>
-            </div>
-
-            <div className="card space-y-3 p-4">
-              {q && (q.blocks.length > 0 || q.warns.length > 0) && (
-                <>
-                  <div className="h2">Проверка карусели</div>
-                  <ul className="space-y-1 text-sm" data-testid="checks">
-                    {q.blocks.map((i, n) => <li key={`b${n}`} className="text-bad-text"><b>Стоп:</b> {i.label}{i.slide ? ` (слайд ${i.slide})` : ""}{i.detail ? ` — ${i.detail}` : ""}</li>)}
-                    {q.warns.map((i, n) => <li key={`w${n}`} className="text-ink-2">• {i.label}{i.slide ? ` (слайд ${i.slide})` : ""}</li>)}
-                  </ul>
-                </>
-              )}
-              <div><label className="label" htmlFor="cap">Подпись</label>
-                <CaptionEdit key={p.currentVersion} initial={p.caption} disabled={locked || busy} onSave={(c) => act({ action: "caption", caption: c }, "Подпись сохранена")} /></div>
-              <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-                <button className="btn-primary" disabled={busy || locked || !q?.pass || generating} onClick={() => act({ action: "submit" }, "Отправлено на согласование")}>На согласование</button>
-                <a className="btn-ghost" href={`/api/content/carousel/${postId}/export?kind=zip`}>ZIP</a>
-                <a className="btn-ghost" href={`/api/content/carousel/${postId}/export?kind=png&slide=${sel}`}>PNG слайда</a>
-                <a className="btn-ghost" href={`/api/content/carousel/${postId}/export?kind=jpeg&slide=${sel}`}>JPEG слайда</a>
-                <Link className="btn-ghost" href="/decisions">Что ждёт решения</Link>
-              </div>
-              <details className="text-xs text-ink-2"><summary className="cursor-pointer font-bold">Описание картинок для незрячих</summary><ol className="mt-1 list-decimal pl-5">{d.alts.map((a, i) => <li key={i}>{a}</li>)}</ol></details>
+      {showMoment && (
+        <section className="card flex flex-wrap items-start gap-4 p-4" role="status" aria-labelledby="cw-moment-title" data-testid="cw-moment">
+          <div className="w-20 shrink-0 overflow-hidden rounded-lg bg-stone-2" style={{ aspectRatio: aspect }}>{urls[0] && <img src={urls[0]} alt="" className="h-full w-full object-cover" />}</div>
+          <div className="min-w-0 flex-1 space-y-2">
+            <h3 id="cw-moment-title" className="h2">✓ {moment!.kind === "approved" ? t("content.cw.momentApproved", { v: p.currentVersion }) : t("content.cw.momentSubmitted", { v: p.currentVersion })}</h3>
+            <p className="text-sm text-ink-2">{moment!.kind === "approved" ? (moment!.when ? t("content.cw.momentWhen", { when: fmtWhen(moment!.when) }) : t("content.cw.momentApprovedBody")) : t("content.cw.momentSubmittedBody")}</p>
+            <p className="text-xs text-muted">{t("content.cw.momentSafe")}</p>
+            <div className="flex flex-wrap gap-2">
+              {moment!.kind === "approved" ? <Link className="btn-primary" href="/content/plan?view=calendar">{t("content.cw.nextCalendar")}</Link> : <Link className="btn-primary" href="/decisions">{t("content.cw.decisions")}</Link>}
+              <Link className="btn-ghost" href="/content/studio?format=carousel">{t("content.cw.nextCreate")}</Link>
+              <Link className="btn-ghost" href={backLink.href}>{backLink.label}</Link>
             </div>
           </div>
-
-          <div className="card space-y-3 p-4" data-testid="publish-time">
-            <div className="h2">{t("content.carouselPanel.vremyaPublikacii")}</div>
-            {planned && scheduledAt && <p className="text-sm font-bold">{t("content.editor.vyydet", { when: fmtWhen(scheduledAt) })}</p>}
-            {canApprove ? (
-              <div className="flex flex-wrap items-start gap-2">
-                <DateTimeField value={when} onChange={setWhen} hint={false} disabled={busy || ["publishing", "published"].includes(p.status)} className="w-full min-w-0 sm:w-[290px]" />
-                <button className="btn-primary" disabled={busy || generating || !hasSlides || tooSoon(when) || ["publishing", "published"].includes(p.status)} onClick={() => void planAt()}>{t("content.editor.zaplanirovat")}</button>
-              </div>
-            ) : <p className="text-sm">{t("content.editor.postZhdetResheniya")} <Link href="/decisions?kind=post.publish" className="font-bold text-primary">{t("content.editor.resheniya")}</Link></p>}
-            {canApprove && when && tooSoon(when) && !planned && <p className="text-xs text-muted">{t("content.editor.vybertiteVremyaPozzhe")}</p>}
-            <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-              {planned && canApprove && <button className="btn-ghost" disabled={busy} onClick={() => void postCall("POST", { action: "unschedule" }, t("content.editor.snyatoSRaspisaniya"))}>{t("content.editor.snyatSRaspisaniya")}</button>}
-              <button className="btn-ghost" disabled={busy || locked || generating} onClick={() => setRedoOpen(true)}>{t("content.carouselPanel.sdelatZanovo")}</button>
-              {!locked && <button className="btn-danger" disabled={busy} onClick={() => setDelOpen(true)}>{t("content.common.udalit")}</button>}
-            </div>
-            {p.status === "scheduled" && <p className="text-xs text-muted">{t("content.editor.chtobyUdalitSnachalaSnimite")}</p>}
-            <p className="text-xs text-muted" data-testid="carousel-music-hint">Музыку к карусели Instagram позволяет добавить только в приложении.</p>
-          </div>
-          <ConfirmDialog open={redoOpen} onClose={() => setRedoOpen(false)} title={t("content.carouselPanel.sdelatKaruselZanovo")} description={t("content.carouselPanel.slaydyPerezapishutsyaStaryeV")} confirmLabel={t("content.carouselPanel.sdelatZanovo")} busy={busy}
-            onConfirm={async () => { await act({ action: "regenerate", manual: !aiReady || undefined }, t("content.carouselPanel.menyayuPodozhdite")); setRedoOpen(false); }} />
-          <ConfirmDialog open={delOpen} onClose={() => setDelOpen(false)} danger title={t("content.editor.udalitPost2")} description={t("content.editor.postIEgoIstoriya")} confirmLabel={t("content.common.udalit")} busy={busy}
-            onConfirm={async () => { if (await postCall("DELETE", undefined, t("content.carouselPanel.udaleno"))) router.push("/content/plan?view=calendar"); else setDelOpen(false); }} />
-
-          <div className="card p-4">
-            <div className="h2 mb-2">Версии</div>
-            <ul className="divide-y divide-line text-sm" data-testid="versions">
-              {d.versions.map((v) => (
-                <li key={v.version} className="flex flex-wrap items-center gap-2 py-2">
-                  <b>v{v.version}</b><span className="chip border border-line px-2 py-0.5 text-xs">{SRC[v.source] ?? v.source}</span>
-                  <span className="min-w-0 flex-1 truncate text-ink-2">{v.instruction ?? v.headline}</span>
-                  {v.version === p.currentVersion ? <span className="text-xs font-bold text-ok-text">текущая</span> : (
-                    <>
-                      <button className="text-xs font-bold text-primary" onClick={() => setCmp([v.version, p.currentVersion])}>Сравнить</button>
-                      <button className="text-xs font-bold text-primary" disabled={busy || locked} onClick={() => act({ action: "restore", version: v.version }, `Версия ${v.version} восстановлена как новая`)}>Вернуть</button>
-                    </>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {d.compare && cmp && (
-              <div className="mt-3 rounded-lg bg-stone-2 p-3 text-xs" data-testid="compare">
-                <b>v{cmp[0]} → v{cmp[1]}</b>{d.compare.captionChanged && " · подпись изменилась"}
-                <ul className="mt-1 space-y-1">{d.compare.slides.filter((s) => s.changed).map((s) => <li key={s.slide}>Слайд {s.slide}: «{s.a?.headline ?? "—"}» → «{s.b?.headline ?? "—"}»</li>)}{!d.compare.slides.some((s) => s.changed) && <li>Тексты слайдов одинаковые.</li>}</ul>
-                <button className="mt-1 font-bold text-primary" onClick={() => setCmp(null)}>Скрыть</button>
-              </div>
-            )}
-          </div>
-        </>
+          <button type="button" className="btn-quiet min-h-[40px] min-w-[40px]" aria-label={t("content.cv.close")} onClick={() => { setMoment(null); try { sessionStorage.removeItem(momentKey(postId, p.currentVersion)); } catch { /* ignore */ } }}>✕</button>
+        </section>
       )}
-    </section>
+
+      <div className="grid items-start gap-5 xl:grid-cols-[76px_minmax(0,1fr)_400px]">
+        <div className="flex flex-wrap items-center justify-between gap-3 xl:col-span-3">
+          <div className="inline-flex rounded-2xl border border-line bg-stone-2 p-1" role="group" aria-label={t("content.cw.mode")}>
+            <button type="button" aria-pressed={!editing} onClick={() => setMode("review")} className={clsx("min-h-[40px] rounded-xl px-5 text-sm font-semibold", !editing ? "bg-white text-ink shadow-sm" : "text-muted")} data-testid="cw-mode-review">{t("content.cw.review")}</button>
+            <button type="button" aria-pressed={editing} disabled={readOnly || running || locked} title={locked ? t("content.cw.editBlockedLocked") : undefined} onClick={() => setMode("edit")} className={clsx("min-h-[40px] rounded-xl px-5 text-sm font-semibold disabled:opacity-50", editing ? "bg-white text-ink shadow-sm" : "text-muted")} data-testid="cw-mode-edit">{t("content.cw.edit")}</button>
+          </div>
+          <p className="text-sm text-muted">{running ? t("content.cw.editLocked") : locked ? t("content.cw.editBlockedLocked") : editing ? t("content.cw.hintEdit") : t("content.cw.hintReview")}</p>
+        </div>
+
+        {/* rail: slides with roles */}
+        <ol className="order-2 flex gap-2.5 overflow-x-auto pb-1 xl:sticky xl:top-24 xl:order-none xl:flex-col xl:overflow-visible" aria-label={t("content.cw.slides")} data-testid="slides">
+          {slides.map((s, i) => (
+            <li key={i} className="w-16 shrink-0 xl:w-full">
+              <button type="button" aria-label={t("content.cw.railItem", { n: i + 1, role: roleLabel(s.role) })} aria-current={i === index ? "true" : undefined} onClick={() => setIndex(i)}
+                className={clsx("relative block w-full rounded-xl border-2 p-0.5", i === index ? "border-primary" : "border-transparent")}>
+                {urls[i] ? <img src={urls[i]!} alt="" loading={i > 1 ? "lazy" : "eager"} className="block w-full rounded-lg bg-stone-2 object-cover" style={{ aspectRatio: aspect }} /> : <span className="block w-full rounded-lg bg-stone-2" style={{ aspectRatio: aspect }} />}
+                <span className="absolute bottom-1.5 left-1.5 grid h-5 w-5 place-items-center rounded-full bg-black/60 text-micro font-bold text-white">{i + 1}</span>
+                {(s.claimsToReview?.length ?? 0) > 0 && <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-warn" title={t("content.cw.flag")} />}
+                {d.notes[i] && <span className="absolute left-1.5 top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-bad" title={d.notes[i] ?? ""} />}
+                {dirty.includes(i) && <span className="absolute bottom-1.5 right-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-primary" aria-hidden />}
+              </button>
+              <span className="mt-0.5 block truncate text-center text-micro text-muted">{roleLabel(s.role)}</span>
+            </li>
+          ))}
+        </ol>
+
+        {/* stage */}
+        <section className="order-1 grid justify-items-center gap-3 xl:order-none" aria-label={t("content.cw.slide")}>
+          <div className={clsx("relative transition-opacity", designing && "pointer-events-none opacity-50")} style={{ width: stageWidth }} aria-busy={Boolean(designing)}>
+            <div className="w-full overflow-hidden rounded-2xl bg-stone-2 shadow-pop" style={{ aspectRatio: aspect }}>
+              {urls[index] ? (
+                <button type="button" className="block h-full w-full cursor-zoom-in" aria-label={t("content.cw.openLarge", { n: index + 1 })} onClick={() => setViewer(true)} data-testid="cw-open-viewer">
+                  <img src={urls[index]!} alt={d.alts[index] ?? t("content.cw.slideN", { n: index + 1 })} onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" />
+                </button>
+              ) : <div className="grid h-full place-items-center text-muted" role="img" aria-label={t("content.cw.slideN", { n: index + 1 })}>—</div>}
+            </div>
+            {d.sources?.[index] && !readOnly && <span className="absolute bottom-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-micro font-bold text-ink" data-testid={`source-${index + 1}`}>{slideSourceLabel(d.sources[index])}</span>}
+          </div>
+          <div className="flex items-center justify-between gap-2" style={{ width: stageWidth }}>
+            <button type="button" className="btn-ghost grid min-h-[44px] min-w-[44px] place-items-center text-lg" aria-label={t("content.cw.prev")} onClick={() => go(-1)}>‹</button>
+            <div className="flex-1 text-center font-semibold" aria-live="polite">{t("content.cw.slideOf", { n: index + 1, m: count })}<small className="block font-normal text-muted">{slide ? roleLabel(slide.role) : ""}</small></div>
+            <button type="button" className="btn-ghost grid min-h-[44px] min-w-[44px] place-items-center text-lg" aria-label={t("content.cw.next")} onClick={() => go(1)}>›</button>
+          </div>
+          {designing && (
+            <div role="status" aria-live="polite" data-testid="design-busy" style={{ width: stageWidth }}>
+              <div className="flex items-center gap-2 text-sm font-semibold text-primary"><span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-hidden />{t("content.design.busy")}</div>
+              {slow && <p className="mt-1 text-xs text-muted">{t("content.design.busyLong")}</p>}
+            </div>
+          )}
+        </section>
+
+        {/* side panel */}
+        <aside className="card order-3 space-y-4 p-4 xl:sticky xl:top-24 xl:order-none xl:max-h-[calc(100vh-190px)] xl:overflow-auto" aria-label={t("content.cw.panel")}>
+          {!editing ? (
+            <>
+              {!readOnly && d.design?.mode === "unique" && <StyleBlock postId={postId} business={p.business} version={p.currentVersion} coverUrl={null} canRestyle={!busy && !running && !locked && !dirty.length} onApply={applyVariant} />}
+              <div className="flex gap-1 border-b border-line" role="tablist" aria-label={t("content.cw.reviewTabs")}>
+                {(["slide", "about"] as const).map((k) => <button key={k} type="button" role="tab" aria-selected={reviewTab === k} onClick={() => setReviewTab(k)} className={clsx("min-h-[44px] border-b-[3px] px-3 text-sm font-semibold", reviewTab === k ? "border-primary text-ink" : "border-transparent text-muted")}>{k === "slide" ? t("content.cw.tabThis") : t("content.cw.tabAbout")}</button>)}
+              </div>
+              {reviewTab === "slide" ? (
+                <section className="space-y-4" role="tabpanel">
+                  {d.notes[index] && <p className="rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn-text">{d.notes[index]}</p>}
+                  {!readOnly && (
+                    <div className="space-y-2" data-testid="cw-rating">
+                      <div><h3 className="text-sm font-bold">{t("content.cw.rateTitle")}</h3><p className="text-xs text-muted">{t("content.cw.rateHelp")}</p></div>
+                      <div className="flex gap-2">
+                        {(["good", "bad"] as const).map((sv) => <button key={sv} type="button" aria-pressed={rate.sentiment === sv} disabled={busy} onClick={() => { setRate({ sentiment: sv, reasons: [] }); if (sv === "good") void act({ action: "rate", slide: index + 1, version: p.currentVersion, sentiment: "good", reasons: [] }, t("content.cw.rated")); }}
+                          className={clsx("chip min-h-[40px] border px-3", rate.sentiment === sv ? "border-primary bg-primary/10 text-primary" : "border-line bg-white")}>{sv === "good" ? "👍" : "👎"} {sv === "good" ? t("content.cw.rate.good") : t("content.cw.rate.bad")}</button>)}
+                      </div>
+                      {rate.sentiment === "bad" && (
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap gap-1.5">{REASONS.map((r) => <button key={r} type="button" aria-pressed={rate.reasons.includes(r)} onClick={() => setRate((x) => ({ ...x, reasons: x.reasons.includes(r) ? x.reasons.filter((y) => y !== r) : [...x.reasons, r] }))} className={clsx("chip border px-2 py-1 text-xs", rate.reasons.includes(r) ? "border-primary bg-primary/10 text-primary" : "border-line bg-white")}>{reasonLabel(r)}</button>)}</div>
+                          <button type="button" className="btn-ghost px-3 py-1.5 text-xs" disabled={busy} onClick={() => void act({ action: "rate", slide: index + 1, version: p.currentVersion, sentiment: "bad", reasons: rate.reasons }, t("content.cw.rated"))}>{t("content.cw.rateSend")}</button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {(slide?.claimsToReview?.length ?? 0) > 0 ? (
+                    <div className="space-y-2"><h3 className="text-sm font-bold">{t("content.cw.claimsTitle")}</h3>
+                      {slide!.claimsToReview!.map((c, k) => <div key={k} className="rounded-xl border border-line bg-stone-2 p-3 text-sm"><span>{c.text}</span><small className="block text-muted">{provenanceLabel(c.provenance.kind)}{c.provenance.sourceUrl && <> · <a href={c.provenance.sourceUrl} target="_blank" rel="noopener noreferrer" className="font-bold text-primary">{t("content.cv.productSource")}</a></>}</small></div>)}
+                    </div>
+                  ) : <p className="text-sm text-muted">{t("content.cw.noClaims")}</p>}
+                  {q && [...q.blocks, ...q.warns].some((i) => i.slide === index + 1) && (
+                    <ul className="space-y-1 text-sm">{[...q.blocks.map((i) => ({ ...i, stop: true })), ...q.warns.map((i) => ({ ...i, stop: false }))].filter((i) => i.slide === index + 1).map((i, k) => <li key={k} className={i.stop ? "text-bad-text" : "text-ink-2"}>{i.stop ? <b>{t("content.cw.stop")} </b> : "• "}{i.label}{i.detail ? ` — ${i.detail}` : ""}</li>)}</ul>
+                  )}
+                </section>
+              ) : (
+                <section className="space-y-4" role="tabpanel">
+                  <details className="text-sm"><summary className="cursor-pointer font-bold">{t("content.cw.request")}</summary><p className="mt-1 whitespace-pre-wrap text-ink-2">{p.brief || "—"}</p></details>
+                  <div className="text-sm"><b>{t("content.design.title")}:</b> {designName} {!readOnly && !locked && <button type="button" className="ml-1 font-bold text-primary" onClick={() => setGalleryOpen(true)}>{t("content.cw.changeDesign")}</button>}</div>
+                  {q && (q.blocks.length > 0 || q.warns.length > 0) && (
+                    <div><h3 className="text-sm font-bold">{t("content.cw.checks")}</h3>
+                      <ul className="mt-1 space-y-1 text-sm" data-testid="checks">
+                        {q.blocks.map((i, n) => <li key={`b${n}`} className="text-bad-text"><b>{t("content.cw.stop")}</b> {i.label}{i.slide ? ` (${t("content.cw.slideN", { n: i.slide })})` : ""}{i.detail ? ` — ${i.detail}` : ""}</li>)}
+                        {q.warns.map((i, n) => <li key={`w${n}`} className="text-ink-2">• {i.label}{i.slide ? ` (${t("content.cw.slideN", { n: i.slide })})` : ""}</li>)}
+                      </ul>
+                    </div>
+                  )}
+                  <div><label className="label" htmlFor="cap">{t("content.cw.caption")}</label>
+                    <CaptionEdit key={`${p.currentVersion}${readOnly}`} initial={p.caption} disabled={locked || busy || readOnly} onSave={(c) => void act({ action: "caption", caption: c }, t("content.cw.captionSaved"))} /></div>
+                  <details className="text-xs text-ink-2"><summary className="cursor-pointer font-bold">{t("content.cw.alts")}</summary><ol className="mt-1 list-decimal pl-5">{d.alts.map((a, i) => <li key={i}>{a}</li>)}</ol></details>
+                  <p className="text-xs text-muted" data-testid="cost">{t("content.cw.spent", { eur: eur(d.spent.cents), runs: d.spent.runs })}</p>
+                  <div>
+                    <h3 className="text-sm font-bold">{t("content.cw.versions")}</h3>
+                    <ul className="divide-y divide-line text-sm" data-testid="versions">
+                      {d.versions.map((v) => (
+                        <li key={v.version} className="flex flex-wrap items-center gap-2 py-2">
+                          <b>v{v.version}</b><span className="chip border border-line px-2 py-0.5 text-xs">{t(SRC[v.source] ?? "content.cw.src.edit")}</span>
+                          <span className="min-w-0 flex-1 truncate text-ink-2">{v.instruction ?? v.headline}</span>
+                          {v.version === p.currentVersion ? <span className="text-xs font-bold text-ok-text">{t("content.cw.current")}</span> : (
+                            <>
+                              <button className="text-xs font-bold text-primary" onClick={() => setCmp([v.version, p.currentVersion])}>{t("content.cw.compare")}</button>
+                              <button className="text-xs font-bold text-primary" disabled={busy || locked} onClick={() => void act({ action: "restore", version: v.version }, t("content.cw.restored", { v: v.version }))}>{t("content.cw.restore")}</button>
+                            </>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                    {d.compare && cmp && (
+                      <div className="mt-2 rounded-lg bg-stone-2 p-3 text-xs" data-testid="compare">
+                        <b>v{cmp[0]} → v{cmp[1]}</b>{d.compare.captionChanged && ` · ${t("content.cw.captionChanged")}`}
+                        <ul className="mt-1 space-y-1">{d.compare.slides.filter((s) => s.changed).map((s) => <li key={s.slide}>{t("content.cw.slideN", { n: s.slide })}: «{s.a?.headline ?? "—"}» → «{s.b?.headline ?? "—"}»</li>)}{!d.compare.slides.some((s) => s.changed) && <li>{t("content.cw.sameTexts")}</li>}</ul>
+                        <button className="mt-1 font-bold text-primary" onClick={() => setCmp(null)}>{t("content.cw.hide")}</button>
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted" data-testid="carousel-music-hint">{t("content.cw.musicHint")}</p>
+                </section>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label={t("content.cw.editTabs")}>
+                {(["text", "look", "bg", "ai"] as const).map((k) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={clsx("min-h-[44px] whitespace-nowrap border-b-[3px] px-3 text-sm font-semibold", tab === k ? "border-primary text-ink" : "border-transparent text-muted")} data-testid={`cw-tab-${k}`}>{tabLabel(k)}</button>)}
+              </div>
+              {tab === "text" && (
+                <section className="space-y-3" role="tabpanel">
+                  <div><label className="label" htmlFor="sl-h">{t("content.cw.headline")}</label><input id="sl-h" className="input" value={draftOf(index).headline} maxLength={120} onChange={(e) => setDraft(index, { ...draftOf(index), headline: e.target.value })} /></div>
+                  <div><label className="label" htmlFor="sl-b">{t("content.cw.body")}</label><textarea id="sl-b" className="input resize-y" rows={4} value={draftOf(index).body} maxLength={400} onChange={(e) => setDraft(index, { ...draftOf(index), body: e.target.value })} /></div>
+                  <p className="text-xs text-muted">{t("content.cw.textFree")}</p>
+                </section>
+              )}
+              {tab === "look" && (
+                <section className="space-y-3 text-sm" role="tabpanel">
+                  <p><b>{t("content.design.title")}:</b> {designName}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className="btn-primary" disabled={busy} onClick={() => setGalleryOpen(true)} data-testid="cw-open-gallery">{t("content.cw.changeDesign")}</button>
+                    <button type="button" className="btn-ghost" disabled={busy} onClick={() => void act({ action: "design", choice: "reroll" }, t("content.design.changed"))}>{t("content.design.reroll")}</button>
+                    <button type="button" className="btn-ghost" disabled={busy} title={t("content.design.pinHint")} onClick={() => void act({ action: "design", choice: "current", pin: true }, t("content.design.pinned"))}>{t("content.design.pin")}</button>
+                  </div>
+                  <p className="text-xs text-muted">{t("content.cw.lookFree")}</p>
+                  {editor && <Link href={`/content/posts/${postId}/editor`} className="btn-ghost inline-flex min-h-[44px] items-center" data-testid="open-editor-look">{t("content.cw.openLayers")}</Link>}
+                </section>
+              )}
+              {tab === "bg" && (
+                <section className="space-y-2 text-sm" role="tabpanel" data-testid="slide-source">
+                  <div className="flex flex-wrap items-center gap-2 text-xs"><b>{t("content.slideSource.title")}:</b>{d.sources?.[index] && <span className="chip border border-line px-2 py-0.5">{slideSourceLabel(d.sources[index]!)}</span>}</div>
+                  <div className="flex flex-wrap gap-2">
+                    {d.sources?.[index] !== "design" && <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy} onClick={() => void act({ action: "source", slide: index + 1, source: "design" }, t("content.slideSource.changed"))}>{t("content.slideSource.toDesign")}</button>}
+                    {d.sources?.[index] !== "ai" && <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy} onClick={() => void act({ action: "source", slide: index + 1, source: "ai" }, t("content.slideSource.changed"))}>{t("content.slideSource.toAi")}</button>}
+                    <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy} onClick={() => void act({ action: "source", slide: index + 1, source: "brand-photo" }, t("content.slideSource.changed"))}>{t("content.slideSource.toPhoto")}</button>
+                  </div>
+                  <p className="text-xs text-muted">{t("content.slideSource.hint")}</p>
+                </section>
+              )}
+              {tab === "ai" && (
+                <section className="space-y-3" role="tabpanel">
+                  <p className="rounded-xl bg-primary/10 px-3 py-2 text-sm">{t("content.cw.aiNote")}</p>
+                  {dirty.length > 0 && <p className="text-xs text-warn-text">{t("content.cw.aiDirty")}</p>}
+                  <div role="radiogroup" aria-label={t("content.cw.aiScope")} className="flex flex-wrap gap-1.5">
+                    {(["slide", "all"] as const).map((k) => <button key={k} type="button" role="radio" aria-checked={aiScope === k} onClick={() => setAiScope(k)} className={clsx("chip border px-2.5 py-1.5 text-xs", aiScope === k ? "border-primary bg-primary text-white" : "border-line bg-white")}>{k === "slide" ? t("content.cw.aiThis", { n: index + 1 }) : t("content.cw.aiAll")}</button>)}
+                  </div>
+                  <label className="label" htmlFor="sl-i">{t("content.cw.aiLabel")}</label>
+                  <textarea id="sl-i" className="input min-h-[112px] resize-y" value={instr} onChange={(e) => setInstr(e.target.value)} placeholder={t("content.cw.aiPlaceholder", { n: index + 1 })} disabled={dirty.length > 0} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); void askAi(); } }} />
+                </section>
+              )}
+            </>
+          )}
+        </aside>
+      </div>
+
+      {/* bottom action bar: state, undo/redo, ZIP, «Попросить изменить», one main action */}
+      <div className="sticky bottom-3 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-white px-3 py-2.5 shadow-pop" role="region" aria-label={t("content.cw.actions")} data-testid="cw-actionbar">
+        <div className="min-w-0 flex-1 truncate text-sm" aria-live="polite"><b>{stateLine}</b></div>
+        {editing && dirty.length > 0 && <>
+          <button type="button" className="btn-ghost min-h-[44px] min-w-[44px]" aria-label={t("content.cw.undo")} disabled={hist.at === 0} onClick={undo} data-testid="cw-undo">↶</button>
+          <button type="button" className="btn-ghost min-h-[44px] min-w-[44px]" aria-label={t("content.cw.redo")} disabled={hist.at >= hist.stack.length - 1} onClick={redo} data-testid="cw-redo">↷</button>
+          {dirty.includes(index) && <button type="button" className="btn-ghost min-h-[44px]" onClick={() => setDraft(index, { headline: slides[index]!.copy.headline, body: slides[index]!.copy.body })}>{t("content.cw.reset")}</button>}
+        </>}
+        {!zipPrimary && <a className="btn-ghost inline-flex min-h-[44px] items-center" href={`/api/content/carousel/${postId}/export?kind=zip`} aria-label={t("content.cw.zipAria")} data-testid="cw-zip">ZIP</a>}
+        {!readOnly && !editing && !dirty.length && !locked && !running && <button type="button" className="btn-ghost min-h-[44px]" onClick={() => { setMode("edit"); setTab("ai"); }} data-testid="cw-request">{t("content.cw.requestChanges")}</button>}
+        <button type="button" className="btn-primary min-h-[44px]" disabled={primary.disabled} aria-busy={busy || undefined} onClick={primary.onClick} data-testid={primary.testid}>{primary.label}</button>
+      </div>
+      {!readOnly && blocked && !locked && !planned && <p className="text-xs text-bad-text" role="status">{t("content.cw.blocked")}</p>}
+
+      <CarouselViewer open={viewer} onClose={() => setViewer(false)} files={urls} slides={slides} start={index} title={title} status={statusText} caption={p.caption} format={format} language={p.language} />
+      <DesignGallery open={galleryOpen} onClose={() => setGalleryOpen(false)} business={p.business} postId={postId} value={currentKey} apply busy={busy}
+        onPick={(key) => { setGalleryOpen(false); void act({ action: "design", choice: key }, t("content.design.changed")); }} />
+      <Dialog open={publishOpen} onClose={() => setPublishOpen(false)} title={t("content.cw.publishTitle")} description={format === "9:16" ? t("content.cfmt.storyNote") : undefined}>
+        <div className="space-y-3" data-testid="publish-time">
+          {planned && p.scheduledAt && <p className="text-sm font-bold">{t("content.editor.vyydet", { when: fmtWhen(p.scheduledAt) })}</p>}
+          <DateTimeField value={when} onChange={setWhen} hint={false} disabled={busy} className="w-full" />
+          {when && tooSoon(when) && <p className="text-xs text-muted">{t("content.editor.vybertiteVremyaPozzhe")}</p>}
+          <button className="btn-primary w-full" disabled={busy || !when || tooSoon(when) || blocked} onClick={() => void planAt()} data-testid="cw-plan">{t("content.editor.zaplanirovat")}</button>
+          <p className="text-xs text-muted">{t("content.cw.publishNote")}</p>
+        </div>
+      </Dialog>
+      <ConfirmDialog open={redoOpen} onClose={() => setRedoOpen(false)} title={t("content.carouselPanel.sdelatKaruselZanovo")} description={t("content.carouselPanel.slaydyPerezapishutsyaStaryeV")} confirmLabel={t("content.carouselPanel.sdelatZanovo")} busy={busy}
+        onConfirm={async () => { await act({ action: "regenerate", manual: !aiReady || undefined }, t("content.carouselPanel.menyayuPodozhdite")); setRedoOpen(false); }} />
+      <ConfirmDialog open={delOpen} onClose={() => setDelOpen(false)} danger title={t("content.editor.udalitPost2")} description={t("content.editor.postIEgoIstoriya")} confirmLabel={t("content.common.udalit")} busy={busy}
+        onConfirm={async () => { if (await postCall("DELETE", undefined, t("content.carouselPanel.udaleno"))) router.push("/content/plan?view=calendar"); else setDelOpen(false); }} />
+    </article>
   );
 }
 
@@ -250,56 +564,8 @@ function CaptionEdit({ initial, onSave, disabled }: { initial: string; onSave: (
   const [v, setV] = useState(initial);
   return (
     <div className="space-y-1.5">
-      <textarea id="cap" className="input resize-y" rows={3} value={v} maxLength={2200} onChange={(e) => setV(e.target.value)} disabled={disabled} />
-      <div className="flex items-center justify-between text-xs text-muted"><span>{v.length} / 2200</span><button className="font-bold text-primary" disabled={disabled || v === initial} onClick={() => onSave(v)}>Сохранить подпись</button></div>
-    </div>
-  );
-}
-
-/** «Дизайн» of the carousel: the brand's own design (re-roll), a template, or the brand style layout. Free: text and pictures stay. */
-function DesignCard({ design, templates, disabled, pending, slow, onPick }: { design: Detail["design"]; templates: string[]; disabled: boolean; pending: string | null; slow: boolean; onPick: (choice: string, pin?: boolean) => void }) {
-  const ARCH: Record<string, string> = {
-    masthead: t("content.design.archMasthead"), "poster-stack": t("content.design.archPosterStack"), "split-field": t("content.design.archSplitField"),
-    "arch-window": t("content.design.archArchWindow"), "giant-numeral": t("content.design.archGiantNumeral"), "card-float": t("content.design.archCardFloat"),
-    "center-axis": t("content.design.archCenterAxis"), "sticker-collage": t("content.design.archStickerCollage"), "frame-print": t("content.design.archFramePrint"),
-    "diagonal-band": t("content.design.archDiagonalBand"), ledger: t("content.design.archLedger"), "halftone-hero": t("content.design.archHalftoneHero"),
-  };
-  const TPL: Record<string, string> = {
-    editorial: t("content.design.tplEditorial"), "split-panel": t("content.design.tplSplitPanel"), "float-card": t("content.design.tplFloatCard"),
-    minimal: t("content.design.tplMinimal"), pop: t("content.design.tplPop"), "gallery-frame": t("content.design.tplGalleryFrame"),
-    steps: t("content.design.tplSteps"), "dark-premium": t("content.design.tplDarkPremium"), aurora: t("content.design.tplAurora"),
-  };
-  const now = !design || design.mode === "style" ? t("content.design.styleNow")
-    : design.mode === "template" ? t("content.design.templateNow", { name: TPL[design.template ?? ""] ?? design.template ?? "" })
-    : t("content.design.uniqueNow", { name: ARCH[design.archetype ?? ""] ?? "", n: design.variant ?? 1 });
-  const current = !design || design.mode === "style" ? "style" : design.mode === "template" ? design.template ?? "" : "auto";
-  // while a switch runs the select already shows the new look (a re-roll / pin keeps the current one)
-  const value = pending && pending !== "reroll" && pending !== "current" ? pending : current;
-  return (
-    <div className="card flex flex-wrap items-center gap-2 p-3 text-sm" data-testid="design">
-      <span className="font-bold">{t("content.design.title")}</span>
-      <span className="text-ink-2">{now}</span>
-      <div className="ml-auto flex flex-wrap items-center gap-2">
-        <label className="sr-only" htmlFor="design-pick">{t("content.design.pickLabel")}</label>
-        <select id="design-pick" className="input w-auto py-1.5 text-sm" value={value} disabled={disabled} onChange={(e) => onPick(e.target.value)}>
-          <option value="auto">{t("content.design.auto")}</option>
-          <option value="style">{t("content.design.style")}</option>
-          {templates.map((id) => <option key={id} value={id}>{TPL[id] ?? id}</option>)}
-        </select>
-        <button className="btn-ghost px-3 py-1.5 text-xs" disabled={disabled} onClick={() => onPick("reroll")}>{t("content.design.reroll")}</button>
-        <button className="btn-ghost px-3 py-1.5 text-xs" disabled={disabled} title={t("content.design.pinHint")}
-          onClick={() => onPick("current", true)}>{t("content.design.pin")}</button>
-      </div>
-      {pending && (
-        <div className="basis-full" role="status" aria-live="polite" data-testid="design-busy">
-          <div className="flex items-center gap-2 font-semibold text-primary">
-            <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-hidden />
-            {t("content.design.busy")}
-          </div>
-          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-primary/15" aria-hidden><div className="h-full w-1/3 animate-pulse rounded-full bg-primary" /></div>
-          {slow && <p className="mt-1 text-xs text-muted">{t("content.design.busyLong")}</p>}
-        </div>
-      )}
+      <textarea id="cap" className="input resize-y" rows={4} value={v} maxLength={2200} onChange={(e) => setV(e.target.value)} disabled={disabled} />
+      <div className="flex items-center justify-between text-xs text-muted"><span>{v.length} / 2200</span><button className="font-bold text-primary" disabled={disabled || v === initial} onClick={() => onSave(v)}>{t("content.cw.captionSave")}</button></div>
     </div>
   );
 }

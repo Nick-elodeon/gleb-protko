@@ -437,7 +437,7 @@ export async function approvePost(postId: string, when: "now" | "slot" | Date, a
   if (!plan.created.length && !plan.updated.length) throw new UserError(plan.blocked[0]?.reason ?? "Нечего публиковать: каналы не выбраны.", 409);
   await update(postId, { status: future ? "scheduled" : "approved", scheduledAt: at, error: null, ...(opts.userId ? { approvedBy: opts.userId } : {}) });
   await withTx((tx) => emit(tx, "post.approved", {
-    data: { postId, version: post.currentVersion, channels, format: opts.format ?? (post.format === "story" ? "story" : "feed"), when: at.toISOString() },
+    data: { postId, version: post.currentVersion, channels, format: opts.format ?? (post.format === "story" || (post.format === "carousel" && post.carouselOptions?.format === "9:16") ? "story" : "feed"), when: at.toISOString() },
     entity: { type: "post", id: postId }, business: post.business, actor: userActor(opts.userId),
     dedupeKey: `post.approved:${postId}:${postFingerprint(post)}:${at.getTime()}:${channels.join(",")}`,
   }));

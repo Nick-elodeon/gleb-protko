@@ -10,7 +10,7 @@ import sharp from "sharp";
 import { pngDataUri, rasterizeLogo } from "@/lib/svg-logo";
 import { Resvg } from "@resvg/resvg-js";
 import {
-  buildDefaultSlideLayout, layoutToSvg, hasProductCard, SLIDE_PICTURE, SLIDE_WIDTH, SLIDE_HEIGHT, withPhotoBackground, imageCrop, canvasOf, type SlideLayout, type ImageResolver, type PhotoGradeMode,
+  buildDefaultSlideLayout, layoutToSvg, hasProductCard, SLIDE_PICTURE, SLIDE_WIDTH, SLIDE_HEIGHT, withPhotoBackground, imageCrop, canvasOf, type CanvasFormat, type SlideLayout, type ImageResolver, type PhotoGradeMode,
 } from "@/lib/content-core/carousel-layout";
 import type { Business } from "@/lib/db/schema";
 import { fontFilesFor } from "@/lib/content/editor/font-store";
@@ -68,6 +68,8 @@ export type LayerInput = {
   design?: PostDesign | null;
   /** Slide indexes to build in the design's safe variant (the pixel gate asks for it when copy was unreadable on the picture). */
   safe?: number[];
+  /** Slide canvas (SA «Формат»): absent or 4:5 = 1080×1350, 1:1 = 1080×1080, 9:16 = 1080×1920 (Stories). */
+  format?: CanvasFormat;
 };
 
 /** Layers for every slide of a composition; an overflowing text is cut for the picture and flagged (`overflow`). */
@@ -81,6 +83,7 @@ export function buildLayers(i: LayerInput): SlideLayer[] {
       kicker: s.copy.kicker, accentWords: s.copy.accent ? [s.copy.accent] : undefined, cta: s.copy.cta, address: i.kit.address, site,
       logoAssetId: i.kit.logoAssetId ? dashless(i.kit.logoAssetId) : undefined, themeTone: presetThemeTone(i.preset),
       product: s.visual.strategy === "catalog-image" && bg.assetId ? productOf(s.visual, i.evidence) : undefined,
+      ...(i.format && i.format !== "4:5" ? { format: i.format } : {}),
     } as const;
     let overflow = false;
     const style = i.kit.style ? slideStyleOf(i.kit.style, i.kit.palette) : null;
@@ -169,7 +172,7 @@ export function gradePhoto(image: ReturnType<typeof sharp>, grade: PhotoGradeMod
   }
 }
 
-/** One slide as PNG 1080×1350. `business` lets the renderer find the brand's own fonts used by the layout. */
+/** One slide as PNG in its canvas size (1080×1350, 1080×1080 or 1080×1920). `business` lets the renderer find the brand's own fonts used by the layout. */
 export async function renderLayer(layer: SlideLayer, ctx: { business?: Business | null; /** Sample renders: the picture bytes instead of an asset. */ backgroundBuffer?: Buffer } = {}): Promise<Buffer> {
   const images = new Map<string, string>();
   const bg = layer.backgroundAssetId ? await getAsset(layer.backgroundAssetId) : null;

@@ -16,11 +16,13 @@ import type { Actor } from "@/lib/mutate";
 import { buildVersion, currentLayers } from "./build";
 import type { SlideLayer } from "./render";
 import { getKit } from "./brand";
-import { PICKABLE_TEMPLATES, rerollDesign, resolveBrandDesign, type BrandDesign, type PostDesign } from "./design";
+import { PICKABLE_TEMPLATES, withBrandType, type BrandDesign, type PostDesign } from "./design";
+import { parseDna } from "@/lib/content-core/carousel-design/dna/schema";
+import type { Dna } from "@/lib/content-core/carousel-design/dna/types";
 import { generateSlidePicture, isGeminiImageReady } from "./images";
 import { AiUnavailable } from "@/lib/ai";
 import { pickBrandPhotos } from "./brand-photos";
-import { designBrandOf, otherDesignBrand, pinBrandDesign, postDesignOfLayers } from "./design-store";
+import { designForChoice, pinBrandDesign, postDesignOfLayers, SAVED_CHOICE } from "./design-store";
 
 export async function listVersions(postId: string) {
   const rows = await db().select({
@@ -122,12 +124,19 @@ export async function compareVersions(postId: string, a: number, b: number): Pro
 
 /** «Дизайн» of a carousel: «Авто» (the brand's default look), `current` (keep it; with `pin` = make it the brand's default), «Стиль бренда» (the style pack layout), a template, or «Другой вариант». */
 export const DesignChoice = z.object({
-  choice: z.union([z.literal("auto"), z.literal("style"), z.literal("reroll"), z.literal("current"), z.enum(PICKABLE_TEMPLATES as [string, ...string[]])]),
+  choice: z.union([
+    z.literal("auto"), z.literal("unique"), z.literal("style"), z.literal("reroll"), z.literal("current"), z.enum(PICKABLE_TEMPLATES as [string, ...string[]]),
+    /** One of «Мои стили». */
+    z.string().regex(SAVED_CHOICE),
+    /** «Стиль этой карусели» → «Доработать»: a variant of the carousel's own look (the DNA travels in `dna`). */
+    z.literal("variant"),
+  ]),
   /** Also make it the brand's default for new carousels. */
   pin: z.boolean().optional(),
+  dna: z.record(z.string(), z.unknown()).optional(),
 }).strict();
 
-const designLabel = (d: PostDesign) => (d.mode === "unique" ? `свой дизайн бренда, вариант ${d.reroll + 1}` : d.mode === "template" ? `шаблон ${d.template}` : "стиль бренда");
+const designLabel = (d: PostDesign): string => (d.mode === "unique" ? `свой дизайн бренда, вариант ${d.reroll + 1}` : d.mode === "template" ? `шаблон ${d.template}` : "стиль бренда");
 
 /**
  * Re-lays the slides in another look. Free and local: the text and the pictures stay (same picture signatures), only the
@@ -142,20 +151,21 @@ export async function setDesign(postId: string, input: z.infer<typeof DesignChoi
 const designing = new Set<string>();
 
 async function setDesignNow(postId: string, input: z.infer<typeof DesignChoice>, actor: Actor) {
-  const { choice, pin } = DesignChoice.parse(input);
+  const { choice, pin, dna } = DesignChoice.parse(input);
   const { composition, post } = await editable(postId);
   const kit = await getKit(post.business);
-  const brand = designBrandOf(kit), other = await otherDesignBrand(post.business);
   const prev = await currentLayers(postId);
   const current = postDesignOfLayers(prev);
   let design: PostDesign;
-  if (choice === "auto") design = resolveBrandDesign(kit.carouselDesign, brand, other);
-  else if (choice === "style") design = { mode: "style" };
-  else if (choice === "current") design = current ?? resolveBrandDesign(kit.carouselDesign, brand, other);
-  else if (choice === "reroll") design = rerollDesign(current, brand, kit.carouselDesign, other);
-  else design = { mode: "template", template: choice as (typeof PICKABLE_TEMPLATES)[number] };
+  if (choice === "variant") {
+    if (current?.mode !== "unique") throw new UserError("Вариант стиля применяется только к карусели в своём дизайне бренда.", 409);
+    let parsed: Dna;
+    try { parsed = parseDna(dna).dna; } catch { throw new UserError("Вариант стиля не прочитан. Обновите страницу.", 400); }
+    design = { mode: "unique", reroll: current.reroll, dna: withBrandType(parsed, kit.style) };
+  } else design = await designForChoice(choice, kit, current);
   if (pin) {
-    const value: BrandDesign = design.mode === "unique" ? { mode: "unique", reroll: design.reroll } : design;
+    const saved = SAVED_CHOICE.test(choice) ? choice.slice(6) : null;
+    const value: BrandDesign = saved ? { mode: "saved", hash: saved } : design.mode === "unique" ? { mode: "unique", reroll: design.reroll } : design;
     await pinBrandDesign(post.business, value, actor);
   }
   // A new design applies to EVERY slide (owner, 06.12): slides arranged by hand or with a swapped photo keep their pictures, not their old layout.

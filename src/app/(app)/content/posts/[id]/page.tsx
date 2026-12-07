@@ -102,7 +102,7 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
       )}
       {["ready", "approved", "scheduled", "failed", "published"].includes(post.status) && <div><PackageButton postId={post.id} /></div>}
       {carouselMode ? (
-        <CarouselPanel postId={post.id} canApprove={canApprove} scheduledAt={post.scheduledAt?.toISOString() ?? null} editor={Boolean(flags["content.editor"]) && can(session, "content.write", { business: post.business })} aiReady={await aiReady()} files={Object.fromEntries(outputs.map((a) => [a.id, a.storageKey]))} />
+        <CarouselPanel postId={post.id} back={back} canApprove={canApprove} scheduledAt={post.scheduledAt?.toISOString() ?? null} editor={Boolean(flags["content.editor"]) && can(session, "content.write", { business: post.business })} aiReady={await aiReady()} files={Object.fromEntries(outputs.map((a) => [a.id, a.storageKey]))} />
       ) : (
       <PostEditor
         post={{

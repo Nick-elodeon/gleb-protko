@@ -49,6 +49,8 @@ export const brandDesign = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("style") }).strict(),
   z.object({ mode: z.literal("unique"), reroll: z.number().int().min(0).max(999) }).strict(),
   z.object({ mode: z.literal("template"), template: pickable }).strict(),
+  /** One of «Мои стили» chosen for every next carousel (SA «Использовать для следующих каруселей»). */
+  z.object({ mode: z.literal("saved"), hash: z.string().regex(/^[0-9a-z]{4,40}$/u) }).strict(),
 ]);
 export type BrandDesign = z.infer<typeof brandDesign>;
 export const DEFAULT_BRAND_DESIGN: BrandDesign = { mode: "unique", reroll: 0 };
@@ -58,9 +60,37 @@ export function brandDesignOf(kitAssets: unknown): BrandDesign {
   return parsed.success ? parsed.data : DEFAULT_BRAND_DESIGN;
 }
 
+/**
+ * «Мои стили» (SA carousel-dna-actions saveStyle): a look the person saved under a name, kept as a DNA snapshot in
+ * `brand.kit_assets.carouselStyles` (at most `STYLES_MAX`). Choosing one builds that exact look again.
+ */
+export type SavedStyle = { hash: string; name: string; at: string; dna: Dna };
+export const STYLES_MAX = 12;
+export const STYLE_NAME_MAX = 60;
+/** SA `STYLE_MAX`: the style description that guides every next own look («Опишите стиль»). */
+export const STYLE_TEXT_MAX = 200;
+export const cleanStyleName = (text: string) => text.replace(/[\u0000-\u001f\u007f]+/gu, " ").replace(/\s+/gu, " ").trim().slice(0, STYLE_NAME_MAX);
+export const normaliseStyleText = (text: string) => text.replace(/[\u0000-\u001f\u007f]+/gu, " ").replace(/\s+/gu, " ").trim().slice(0, STYLE_TEXT_MAX);
+
+/** The saved styles of a brand, read tolerantly (a broken entry is dropped, never a crash). */
+export function savedStylesOf(kitAssets: unknown): SavedStyle[] {
+  const raw = (kitAssets as { carouselStyles?: unknown } | null)?.carouselStyles;
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((x): SavedStyle[] => {
+    const v = x as Partial<SavedStyle> | null;
+    if (!v || typeof v.hash !== "string" || !v.dna || typeof v.dna !== "object") return [];
+    try { return [{ hash: v.hash, name: typeof v.name === "string" ? v.name : "", at: typeof v.at === "string" ? v.at : "", dna: parseDna(v.dna).dna }]; } catch { return []; }
+  }).slice(0, STYLES_MAX);
+}
+export const styleTextOf = (kitAssets: unknown) => { const v = (kitAssets as { carouselStyleText?: unknown } | null)?.carouselStyleText; return typeof v === "string" ? normaliseStyleText(v) : ""; };
+
 /** What the design engine needs to know about a brand (only the brand's own kit: never another brand's). */
 export type DesignBrand = {
   business: string; name: string; palette: string[]; style: StylePack; hasLogo: boolean; websiteUrl?: string | null; nicheKeywords?: string[];
+  /** «Мои стили» of this brand. */
+  styles?: SavedStyle[];
+  /** The person's style description: every next own look follows it (SA `brief` of the DNA generator). */
+  styleText?: string;
 };
 
 /** Style words the brand's style pack implies (the DNA generator's mood): caps → bold, decor → its mood, serif headings → editorial. */
@@ -97,7 +127,7 @@ export function withBrandType(dna: Dna, style: StylePack): Dna {
   return { ...next, hash: dnaHash(next) };
 }
 
-const base0 = (b: DesignBrand) => generateDna(autoBrandOf(b), { tags: packTags(b.style), reroll: 0 });
+const base0 = (b: DesignBrand) => generateDna(autoBrandOf(b), { tags: packTags(b.style), reroll: 0, brief: b.styleText ?? "" });
 
 /**
  * The brand's own design for a re-roll number. Kept apart from the other brand's look (its re-roll 0) and from this brand's
@@ -107,19 +137,26 @@ export function brandDna(b: DesignBrand, reroll: number, other?: DesignBrand | n
   const tags = packTags(b.style);
   const others: Dna[] = [];
   if (other && other.business !== b.business) others.push(base0(other));
-  for (let r = Math.max(0, reroll - 4); r < reroll; r++) others.push(generateDna(autoBrandOf(b), { tags, reroll: r }));
-  return withBrandType(generateDna(autoBrandOf(b), { tags, reroll, others }), b.style);
+  const brief = b.styleText ?? "";
+  for (let r = Math.max(0, reroll - 4); r < reroll; r++) others.push(generateDna(autoBrandOf(b), { tags, reroll: r, brief }));
+  return withBrandType(generateDna(autoBrandOf(b), { tags, reroll, others, brief }), b.style);
 }
 
 /** The look a brand default stands for (a DNA snapshot for `unique`). */
 export function resolveBrandDesign(choice: BrandDesign, b: DesignBrand, other?: DesignBrand | null): PostDesign {
   if (choice.mode === "unique") return { mode: "unique", reroll: choice.reroll, dna: brandDna(b, choice.reroll, other) };
+  if (choice.mode === "saved") {
+    const saved = b.styles?.find((x) => x.hash === choice.hash);
+    // a saved style deleted since: the brand's own design takes over (SA: «Уникальный» becomes the choice)
+    return saved ? { mode: "unique", reroll: 0, dna: saved.dna } : { mode: "unique", reroll: 0, dna: brandDna(b, 0, other) };
+  }
   return choice;
 }
 
 /** «Другой вариант»: the next re-roll of the brand's own design (from a template or the style layout: one past the brand's default). */
 export function rerollDesign(current: PostDesign | null | undefined, b: DesignBrand, brandDefault: BrandDesign, other?: DesignBrand | null): PostDesign {
   const from = current?.mode === "unique" ? current.reroll : brandDefault.mode === "unique" ? brandDefault.reroll : 0;
+  // (a saved style counts as re-roll 0: «Другой вариант» from it is the brand's next own look)
   const reroll = Math.min(999, from + 1);
   return { mode: "unique", reroll, dna: brandDna(b, reroll, other) };
 }

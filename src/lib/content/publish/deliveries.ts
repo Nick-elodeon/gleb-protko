@@ -116,7 +116,12 @@ export async function checkPost(post: PostRow, network: Network, format: Deliver
 /** `handle` — имя аккаунта подключения («@name») или null, если оно неизвестно: карточка пишет, куда именно уйдёт пост. */
 export type PlannedTarget = { channel: string; network: Network; connectionId: string | null; format: DeliveryFormat; manual: boolean; note: string | null; handle?: string | null };
 
-export const defaultFormat = (post: Pick<PostRow, "format">): DeliveryFormat => (post.format === "story" ? "story" : "feed");
+/**
+ * How a post is delivered by default: a story post as a story; a carousel made in the Stories 9:16 format only as stories
+ * (SA: «Stories 9:16 публикуются только как сториз»); everything else to the feed.
+ */
+export const defaultFormat = (post: Pick<PostRow, "format"> & { carouselOptions?: PostRow["carouselOptions"] }): DeliveryFormat =>
+  post.format === "story" || (post.format === "carousel" && post.carouselOptions?.format === "9:16") ? "story" : "feed";
 
 /** Explains and resolves the wanted channels: account connected → automatic; Instagram old token → legacy; otherwise a manual package. */
 export async function resolveTargets(post: PostRow, channels: readonly string[], format: DeliveryFormat = defaultFormat(post)): Promise<PlannedTarget[]> {

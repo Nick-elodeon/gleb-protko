@@ -9,6 +9,10 @@ const Body = z.object({
   business: BusinessId, request: z.string().max(4000).default(""), language: z.enum(["lv", "ru", "en"]).optional(), preset: z.string().max(40).optional(),
   assetIds: z.array(z.string().uuid()).max(20).default([]), ideaId: z.string().uuid().nullish(), origin: z.string().max(20).optional(),
   manual: z.boolean().optional(), scheduledAt: z.string().datetime({ offset: true }).nullish(),
+  /** SA «Формат»: slide canvas. */
+  format: z.enum(["4:5", "1:1", "9:16"]).optional(),
+  /** SA «Дизайн»: auto | style | a template id | saved:<hash> (the gallery choice). */
+  design: z.string().max(60).optional(),
 });
 
 /** Create a carousel post and start composing. Links in the request are researched first (so the composer sees reviewed evidence). */

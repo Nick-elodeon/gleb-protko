@@ -5,6 +5,16 @@ import clsx from "clsx";
 import { api, errorMessage } from "@/lib/api-client";
 import { NotConnected } from "@/components/ui/not-connected";
 import { t as tl } from "@/i18n";
+import { FormatPill } from "@/components/content/carousel/format-pill";
+import { DesignGallery, lookName } from "@/components/content/carousel/design-gallery";
+import { readStoredFormat, writeStoredFormat, type CanvasFormat } from "@/lib/content/carousel/format";
+
+/** The «Дизайн» choice of the studio, remembered per business like SA (`sa-carousel-design:<brand>`). */
+const designKey = (business: string) => `gp-carousel-design:${business}`;
+const readDesign = (business: string): { key: string; name: string } => {
+  try { const v = JSON.parse(localStorage.getItem(designKey(business)) ?? "null") as { key?: unknown; name?: unknown } | null; return typeof v?.key === "string" ? { key: v.key, name: typeof v.name === "string" ? v.name : "" } : { key: "auto", name: "" }; } catch { return { key: "auto", name: "" }; }
+};
+const writeDesign = (business: string, v: { key: string; name: string }) => { try { localStorage.setItem(designKey(business), JSON.stringify(v)); } catch { /* optional */ } };
 
 export type Preset = { id: string; label: string; hint: string };
 type Link = { url: string; ok: boolean; researchId: string | null; error: string | null; reused: boolean; review: string; evidence: { title: string | null; images: string[]; offers: { price: string | null; currency: string | null }[] } | null };
@@ -28,6 +38,13 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
   const [est, setEst] = useState<Estimate | null>(null);
   const urls = useMemo(() => Array.from(new Set(request.match(URL_RE) ?? [])).slice(0, 6), [request]);
   const rd = readiness[business];
+  // SA «Формат» and «Дизайн»: remembered per business, sent with the request, applied to the first version.
+  const [format, setFormat] = useState<CanvasFormat>("4:5");
+  const [design, setDesign] = useState<{ key: string; name: string }>({ key: "auto", name: "" });
+  const [designOpen, setDesignOpen] = useState(false);
+  useEffect(() => { setFormat(readStoredFormat(business)); setDesign(readDesign(business)); }, [business]);
+  const pickFormat = (f: CanvasFormat) => { setFormat(f); writeStoredFormat(business, f); };
+  const pickDesign = (key: string, o?: { name?: string }) => { const v = { key, name: o?.name ?? "" }; setDesign(v); writeDesign(business, v); };
   const [rec, setRec] = useState<MediaRecorder | null>(null);
   async function toggleVoice() {
     if (rec) { rec.stop(); setRec(null); return; }
@@ -60,7 +77,7 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
     if (busy) return;
     setBusy(true); setError(null);
     try {
-      const j = await api<{ id: string }>("/api/content/carousel", { method: "POST", body: { business, request, language, preset, assetIds, ideaId, manual: manual || undefined, scheduledAt: scheduledAt ?? undefined } });
+      const j = await api<{ id: string }>("/api/content/carousel", { method: "POST", body: { business, request, language, preset, assetIds, ideaId, manual: manual || undefined, scheduledAt: scheduledAt ?? undefined, format, ...(design.key !== "auto" ? { design: design.key } : {}) } });
       router.push(`/content/posts/${j.id}`);
     } catch (e) { setError(errorMessage(e)); setBusy(false); }
   }
@@ -68,7 +85,7 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
   async function blank() {
     setBusy(true); setError(null);
     try {
-      const j = await api<{ postId: string }>("/api/content/editor/blank", { method: "POST", body: { business, slides: 5, language, brief: request.trim() || undefined, assetIds: assetIds.length ? assetIds : undefined } });
+      const j = await api<{ postId: string }>("/api/content/editor/blank", { method: "POST", body: { business, slides: 5, language, brief: request.trim() || undefined, assetIds: assetIds.length ? assetIds : undefined, format } });
       router.push(`/content/posts/${j.postId}/editor`);
     } catch (e) { setError(errorMessage(e)); setBusy(false); }
   }
@@ -85,6 +102,17 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
         </div>
         <p className="mt-1 text-xs text-muted">{presets.find((p) => p.id === preset)?.hint}</p>
       </div>
+      <div className="flex flex-wrap items-end gap-4">
+        <FormatPill value={format} onChange={pickFormat} disabled={busy} />
+        <div>
+          <span className="label">{tl("content.dg.pill")}</span>
+          <button type="button" className="chip inline-flex items-center gap-1.5 border border-line bg-white px-2.5 py-1.5" aria-haspopup="dialog" aria-expanded={designOpen}
+            onClick={() => setDesignOpen(true)} disabled={busy} data-testid="design-pill">
+            <span className="text-muted">{tl("content.dg.pill")}:</span><b>{design.key === "auto" ? tl("content.dg.autoName") : design.name || lookName(design.key, null)}</b>
+          </button>
+        </div>
+      </div>
+      <DesignGallery open={designOpen} onClose={() => setDesignOpen(false)} business={business} format={format} request={request} value={design.key === "auto" ? "unique" : design.key} onPick={pickDesign} />
       <div>
         <label className="label" htmlFor="car-request">{tl("content.carouselForm.oChemKarusel")}</label>
         <textarea id="car-request" value={request} onChange={(e) => setRequest(e.target.value)} rows={5} className="input resize-y"

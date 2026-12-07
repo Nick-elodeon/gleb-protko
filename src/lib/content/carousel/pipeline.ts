@@ -18,12 +18,14 @@ import type { PostQuality } from "./checks";
 
 export type CreateCarouselInput = {
   business: Business; request: string; language?: Lang; preset?: string; assetIds?: string[]; ideaId?: string | null; origin?: string; userId: string | null; scheduledAt?: Date | null;
+  /** Slide canvas and look asked in the studio (SA «Формат» / «Дизайн»): kept until the first version is built. */
+  format?: "4:5" | "1:1" | "9:16"; design?: string;
 };
 
 export async function createCarouselPost(i: CreateCarouselInput): Promise<Post> {
   if (!i.request.trim() && !i.ideaId) throw new UserError("Опишите, что показать в карусели, или выберите идею.", 400);
   const p = await createPost({ format: "carousel", business: i.business, language: i.language, brief: i.request.trim(), assetIds: i.assetIds, userId: i.userId, autoGenerate: false, scheduledAt: i.scheduledAt });
-  const [row] = await db().update(schema.posts).set({ preset: i.preset ?? "auto", origin: i.origin ?? "manual", ideaId: i.ideaId ?? null }).where(eq(schema.posts.id, p.id)).returning();
+  const [row] = await db().update(schema.posts).set({ preset: i.preset ?? "auto", origin: i.origin ?? "manual", ideaId: i.ideaId ?? null, ...(i.format || i.design ? { carouselOptions: { ...(i.format ? { format: i.format } : {}), ...(i.design ? { design: i.design } : {}) } } : {}) }).where(eq(schema.posts.id, p.id)).returning();
   return row!;
 }
 

@@ -164,6 +164,8 @@ const CASES: Record<string, Case> = {
   "content/brand/style POST": hs({ q: () => "business=polar", b: () => ({ action: "apply" }) }),
   "content/brand/logo POST": hs({ form: () => ({ business: "polar" }) }),
   "content/carousel/[id] POST": hs({ p: id("pPost"), b: () => ({ action: "x" }) }),
+  "content/carousel/[id]/design POST": hs({ p: id("pPost"), b: () => ({ action: "variants" }) }),
+  "content/carousel/design POST": hs({ b: () => ({ business: "polar", action: "style-text", text: "x" }) }),
   "content/carousel POST": hs({ b: () => ({ business: "polar" }) }),
   "content/catalog POST": hs({ q: () => "business=polar", b: () => ({ action: "remove", ids: [] }) }),
   "content/connections/[id] POST": hs({ p: id("pSocial"), b: () => ({ action: "bind", business: "polar" }) }),

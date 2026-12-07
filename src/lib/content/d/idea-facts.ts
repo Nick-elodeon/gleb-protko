@@ -22,7 +22,7 @@ import { aiMayDescribe, describePeoplelessOn } from "@/lib/pool/gate";
 import { ymd } from "@/lib/time";
 import type { PlanWindowFacts } from "./plan-data";
 import { addDaysYmd, labelYmd, FORMAT_LABEL, type Fmt, type SelectContext, type Biz } from "./pure";
-import { notPublishedImport } from "@/lib/pool/published-import";
+import { notPanelOutput, notPublishedImport } from "@/lib/pool/published-import";
 
 const clean = (t: string | null | undefined) => (t ?? "").split(/(?<=[.!?…;\n])\s+/u).filter((x) => !textHasSpecialCategory(x)).join(" ").replace(/\s+/g, " ").trim();
 const firstLine = (t: string | null | undefined) => clean((t ?? "").split("\n").map((x) => x.trim()).find(Boolean) ?? "").slice(0, 120);
@@ -128,7 +128,7 @@ export async function ideaFacts(business: Business, w: PlanWindowFacts, o: IdeaF
   // pool: only what the gate lets an AI see; description and tags, never the note, never the file
   const MI = schema.materialItems;
   const mats = await db().select({ m: MI, dataClass: schema.assets.dataClass }).from(MI).leftJoin(schema.assets, eq(schema.assets.id, MI.assetId))
-    .where(and(eq(MI.business, business), isNull(MI.deletedAt), inArray(MI.state, ["inbox", "ready"]), eq(MI.ingestState, "done"), eq(MI.sensitive, false), eq(MI.minorsPossible, false), inArray(MI.kind, ["photo", "video"]), notPublishedImport()))
+    .where(and(eq(MI.business, business), isNull(MI.deletedAt), inArray(MI.state, ["inbox", "ready"]), eq(MI.ingestState, "done"), eq(MI.sensitive, false), eq(MI.minorsPossible, false), inArray(MI.kind, ["photo", "video"]), notPublishedImport(), notPanelOutput()))
     .orderBy(sql`${MI.usesCount} asc`, sql`${MI.capturedAt} desc nulls last`).limit(150);
   const peopleless = await describePeoplelessOn(business).catch(() => false);
   const pool: Record<string, PoolRef> = {};

@@ -274,7 +274,7 @@ describe("plan: content_idea_generator", () => {
 
 async function poolPhoto(business: "polar" | "homestory" = "polar", kind: "photo" | "video" = "photo") {
   const [a] = await D().insert(S().assets).values({ kind: kind === "photo" ? "image" : "video", storageKey: `u/${Math.random()}.jpg`, mime: kind === "photo" ? "image/jpeg" : "video/mp4", bytes: 1, source: "upload" }).returning();
-  const [m] = await D().insert(S().materialItems).values({ business, kind, assetId: a.id, description: "Пар", aiAllowed: true, state: "ready" } as never).returning();
+  const [m] = await D().insert(S().materialItems).values({ business, kind, assetId: a.id, description: "Пар", aiAllowed: true, state: "ready", peopleState: "none", peopleSource: "human" } as never).returning();
   return { assetId: a.id, materialId: m.id };
 }
 

@@ -84,7 +84,7 @@ describe("«Лента Threads»: неделя", () => {
   it("a post that stays invalid after the repair is dropped, the rest is saved", async () => {
     const f = fixture((p) => { const r = reply(p); if (slotsOf(p).slots.some((s) => s.slot === "fri-pm")) r.posts = r.posts.map((x) => (x.slot === "fri-pm" ? { ...x, text: "Пишите на www.example.com всем?" } : x)); return r; });
     client.setFixtureClient(f.client);
-    const r = await tw.generateThreadsWeek(owner, { business: "polar", weekStart: WEEK, language: "lv" });
+    const r = await tw.generateThreadsWeek(owner, { business: "polar", weekStart: WEEK, language: "ru" });
     expect(r.saved).toBe(4);
     expect(r.rejected.map((x) => x.slot)).toEqual(["fri-pm"]);
   });

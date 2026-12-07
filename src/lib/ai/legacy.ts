@@ -13,6 +13,7 @@ import type { AiContentBlockParam } from "./client";
 import { callModel, AiUnavailable } from "./gateway";
 import { wrapUntrusted } from "./untrusted";
 import { aiGateForAsset } from "../pool/gate";
+import { cyrillicWords, languageLeak, postTexts } from "../content/language-guard";
 
 /** Legacy callers as agents (for «ИИ и бюджет»; they are not run through runAgent). */
 export const LEGACY_AGENTS = [
@@ -192,6 +193,8 @@ export type GenerateInput = {
   instruction?: string | null;
   /** internal: this call is the one redo after a brand-claim hit (health-claims.ts) */
   claimRedo?: boolean;
+  /** internal: the one redo after foreign-language words were found in the text (language-guard.ts) */
+  langRedo?: boolean;
   /** Up to 2 images to show the model directly (first frames). M0-1: each names its asset; the gateway checks the class. */
   images?: { assetId: string; data: Buffer }[];
 };
@@ -200,7 +203,7 @@ function formatRules(format: GenerateInput["format"], assetCount: number) {
   switch (format) {
     case "story":
       return `Сделай серию из 1–${Math.max(1, Math.min(5, assetCount || 3))} сторис-кадров (по одному кадру на фото, плюс можно 1 кадр без фото: story_offer/story_question/story_fact). ` +
-        "Подпись (caption) для сторис короткая — она не публикуется, служит заметкой. Последний кадр — призыв.";
+        "У сторис нет подписи: caption оставь пустой строкой и hashtags пустым массивом, никаких заметок и пояснений владельцу в тексте (для пояснения есть поле rationale). Последний кадр — призыв.";
     case "post":
       return "Сделай ровно 1 кадр поста (шаблон post_*) и полноценную подпись: хук в первой строке, 3–6 коротких абзацев, призыв в конце.";
     case "carousel":
@@ -282,7 +285,7 @@ export async function generatePost(input: GenerateInput): Promise<Generated> {
   } catch (e) {
     // No key / pause / budget: the no-AI draft («заготовка без ИИ», SPEC §7).
     if (e instanceof AiUnavailable) {
-      return { ...fallbackGenerated(input.format, input.assets, input.brief, input.brand.ctas[input.language], input.brand.name), rationale: `Заготовка без ИИ: ${e.message}` };
+      return { ...fallbackGenerated(input.format, input.assets, input.brief, input.brand.ctas[input.language], input.brand.name, input.language), rationale: `Заготовка без ИИ: ${e.message}` };
     }
     throw e;
   }
@@ -290,6 +293,13 @@ export async function generatePost(input: GenerateInput): Promise<Generated> {
   if (!block || !("input" in block)) throw new Error("AI не вернул контент");
   const parsed = GeneratedSchema.parse(block.input);
   const out = validateGenerated(parsed, input.format, input.assets);
+  // Owner rule: no Russian word in a Latvian / English text. One redo that names the words; if they are still there the post is NOT written
+  // (a visible failure with the words, «Повторить» tries again) — never a finished-looking post with a leak.
+  const leak = languageLeak(input.language, postTexts(out));
+  if (leak) {
+    if (input.langRedo) throw new Error(`Не удалось написать текст без смешения языков: ${leak}. Нажмите «Повторить».`);
+    return generatePost({ ...input, langRedo: true, previous: { frames: out.frames as never, caption: out.caption }, instruction: `${input.instruction ? `${input.instruction}. ` : ""}Перепиши ВЕСЬ текст целиком на ${LANG_NAME[input.language]} языке: ${leak}. Ни одного слова на другом языке.` });
+  }
   // One rule for every text path (content/health-claims.ts): a Polar health / pressure claim or a HomeStory «любое пятно» gets ONE redo
   // with the exact fragment named; if it is still there, the post is written but the person sees why it needs a hand.
   const hit = claimHitIn(business, [out.caption, out.coverTitle, ...out.frames.flatMap((f) => Object.values(f.fields))]);
@@ -318,6 +328,8 @@ export function validateGenerated(g: Generated, format: GenerateInput["format"],
   const noReelVideo = format === "reel" && !assets.some((a) => a.kind === "video");
   if (!frames.length && !noReelVideo) throw new Error("AI вернул кадры, которые нельзя отрендерить");
   const hashtags = [...new Set(g.hashtags.map((h) => (h.startsWith("#") ? h : `#${h}`).replace(/\s+/g, "")))].slice(0, 5);
+  // a story has no caption and no hashtags (the writer used to leave a note for the owner there: it surfaced as the post's name on cards)
+  if (format === "story") return { ...g, frames, hashtags: [], caption: "" };
   return { ...g, frames, hashtags, caption: g.caption.slice(0, 2100) };
 }
 
@@ -340,7 +352,9 @@ export async function summarizeWeek(metrics: Record<string, unknown>, brandName:
  * No-AI fallback: sensible default frames from the brief, so the system still
  * works (manual editing in the studio) when no API key is configured.
  */
-export function fallbackGenerated(format: GenerateInput["format"], assets: GenerateInput["assets"], brief: string, cta: string, brandName?: string): Generated {
+export function fallbackGenerated(format: GenerateInput["format"], assets: GenerateInput["assets"], briefIn: string, cta: string, brandName?: string, language?: Lang): Generated {
+  // the owner's brief is Russian: it never becomes visible text of a Latvian / English post (title, quote, caption) — language-guard.ts
+  const brief = language && cyrillicWords(language, [briefIn]).length ? "" : briefIn;
   const imgs = assets.filter((a) => a.kind === "image").map((a) => a.index);
   const vids = assets.filter((a) => a.kind === "video").map((a) => a.index);
   // Without a brand name the old callers meant Polar (the only brand of wave 0–2).

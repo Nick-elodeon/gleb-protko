@@ -13,13 +13,13 @@ import { db, schema } from "@/lib/db";
 import type { Business } from "@/lib/db/schema";
 import { aiMayDescribe } from "@/lib/pool/gate";
 import { notPanelOutput, notPublishedImport } from "@/lib/pool/published-import";
+import { topicScore } from "@/lib/pool/topic-match";
 
 export type BrandPhoto = { assetId: string; materialId: string };
 
-const words = (s: string) => new Set((s.toLowerCase().match(/[\p{L}]{4,}/gu) ?? []));
 
 /**
- * Up to `n` photos for slides, best first: topic overlap with the slide's picture request (tags, description), then the least used.
+ * Up to `n` photos for slides, best first: topic fit with the slide's picture request (tags, description; any language), then the least used. A photo that does not fit the topic is never taken.
  * `exclude` = assets already on this carousel. `hints[i]` is the text of the i-th wanted slide.
  */
 export async function pickBrandPhotos(business: Business, hints: string[], exclude: string[] = []): Promise<Array<BrandPhoto | null>> {
@@ -37,12 +37,12 @@ export async function pickBrandPhotos(business: Business, hints: string[], exclu
   const taken = new Set(exclude);
   const ok = rows.filter((r) => r.m.assetId && !taken.has(r.m.assetId) && aiMayDescribe(r.m, { describePeopleless: true, assetClass: r.dataClass }).ok
     && ["human", "detector"].includes(r.m.peopleSource ?? ""));
-  const pool = ok.map((r) => ({ id: r.m.id, assetId: r.m.assetId!, text: words([r.m.description ?? "", ...(r.m.tagsAi ?? []), ...(r.m.tagsManual ?? [])].join(" ")) }));
+  const pool = ok.map((r) => ({ id: r.m.id, assetId: r.m.assetId!, text: [r.m.description ?? "", ...(r.m.tagsAi ?? []), ...(r.m.tagsManual ?? [])].join(" ") }));
   const out: Array<BrandPhoto | null> = [];
   for (const hint of hints) {
-    const w = words(hint);
-    let best = -1, bestScore = -1;
-    pool.forEach((p, i) => { if (p.assetId === "") return; let s = 0; for (const x of w) if (p.text.has(x)) s++; if (s > bestScore) { best = i; bestScore = s; } });
+    // a photo stands in for a missing picture ONLY when it fits the slide's topic (topic-match.ts): no match = the slide stays typography
+    let best = -1, bestScore = 0;
+    pool.forEach((p, i) => { if (p.assetId === "") return; const s = topicScore(hint, p.text); if (s > bestScore) { best = i; bestScore = s; } });
     if (best < 0) { out.push(null); continue; }
     const p = pool[best]!;
     out.push({ assetId: p.assetId, materialId: p.id });

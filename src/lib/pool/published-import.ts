@@ -21,3 +21,11 @@ export const notPanelOutput = (): SQL => sql`(coalesce(${schema.assets.source}, 
   and not exists (select 1 from ${schema.videoProjects} vp where vp.export_asset_id = ${schema.assets.id}
     or (length(vp.title) >= 8 and ${schema.assets.originalName} like replace(replace(vp.title, '%', ''), '_', '') || '%'))
   and not exists (select 1 from ${schema.posts} p where p.output_asset_ids ? ${schema.assets.id}::text))`;
+
+/**
+ * SQL over `material_items`: what an AUTOMATIC pick may use as a public picture. A photo only when a person or the detector marked it
+ * «без людей» (a client's face or a man in a plunge must never be chosen by the machine); video footage is the owner's own shoot and
+ * stays allowed (people in a Reel are the owner's call, and speech is gated separately). One rule for every auto-pick place: the plan
+ * idea's own materials (chosen by the idea engine, not by a person) and the pool fallback both use it.
+ */
+export const autoPickPeopleOk = (): SQL => sql`(${schema.materialItems.kind} = 'video' or ${schema.materialItems.peopleState} = 'none')`;

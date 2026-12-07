@@ -12,18 +12,29 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Asset, Business } from "@/lib/db/schema";
 import { aiStatus, generateImage, imageAllowance, AiUnavailable, REFUSAL_TEXT } from "@/lib/ai";
+import { noCreditNow } from "@/lib/ai/gateway";
 import { newKey, putObject } from "@/lib/storage";
 import { fetchWeb, IMAGE_ACCEPT, fetchErrorText } from "./net";
 
 export const MAX_PICTURE_BYTES = 8_000_000;
 
-/** Gemini is connected and the post still has image allowance. */
-export async function isGeminiImageReady(postId?: string): Promise<boolean> {
+/**
+ * Why no picture can be drawn right now, in words for the person; null when Gemini is connected, has money and the post has allowance.
+ * One answer for «can we draw» and «what do we say when we cannot»: a provider account without money (402) is remembered by the gateway for
+ * 10 minutes, so the next carousel does not try slide by slide and does not fall back silently.
+ */
+export async function imageUnavailableReason(postId?: string): Promise<string | null> {
   const st = await aiStatus();
-  if (!st.gemini?.connected || st.paused) return false;
+  if (st.paused) return REFUSAL_TEXT.paused;
+  if (!st.gemini?.connected) return "Генератор картинок не подключён.";
+  const broke = noCreditNow("gemini");
+  if (broke) return REFUSAL_TEXT[broke];
   const left = await imageAllowance(postId ? { type: "post", id: postId } : null);
-  return left.todayLeft > 0 && (left.perPostLeft === null || left.perPostLeft > 0);
+  return left.todayLeft > 0 && (left.perPostLeft === null || left.perPostLeft > 0) ? null : REFUSAL_TEXT.image_limit;
 }
+
+/** Gemini is connected, has money and the post still has image allowance. */
+export const isGeminiImageReady = async (postId?: string): Promise<boolean> => (await imageUnavailableReason(postId)) === null;
 
 export type StoredPicture = { assetId: string; asset: Asset };
 

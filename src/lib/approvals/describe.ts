@@ -19,10 +19,11 @@ export type Described = {
 
 const short = (s: string, n = 70) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 /** Имя поста для заголовка карточки: первая строка подписи, иначе заголовок слайда 1, иначе тема (03-spec §4.3). Никогда не «Пост 7». */
-export function postName(p: { caption: string; brief?: string | null; composition?: unknown }, max = 40): string {
+export function postName(p: { caption: string; brief?: string | null; composition?: unknown; format?: string }, max = 40): string {
   const first = (t: string | null | undefined) => (t ?? "").split(/\r?\n/).map((x) => x.trim()).find(Boolean) ?? "";
   const headline = (p.composition as { slides?: { copy?: { headline?: string } }[] } | null | undefined)?.slides?.[0]?.copy?.headline ?? "";
-  const n = first(p.caption) || first(headline) || first(p.brief);
+  // a story has no caption (older ones carry the writer's note for the owner there): never its name
+  const n = (p.format === "story" ? "" : first(p.caption)) || first(headline) || first(p.brief);
   return n ? short(n, max) : "без названия";
 }
 const LANG = { ru: "по-русски", lv: "по-латышски", en: "по-английски" } as const;

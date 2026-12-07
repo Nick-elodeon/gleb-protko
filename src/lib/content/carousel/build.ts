@@ -9,12 +9,12 @@ import type { CarouselComposition } from "@/lib/content-core";
 import { withDerivedAlt } from "@/lib/content-core/carousel-alt-text";
 import { newKey, putObject } from "@/lib/storage";
 import { getAsset, assetBuffer } from "@/lib/assets";
-import { generateSlidePicture, downloadProductPicture, isGeminiImageReady } from "./images";
+import { generateSlidePicture, downloadProductPicture, isGeminiImageReady, imageUnavailableReason } from "./images";
 import { drawWithCheck } from "./picture-check";
 import { VISION_REDRAW_HINT, imageVisionCheckEnabled, visionBatches, visionProblems, type PictureVisionInput, type PictureVisionOutput } from "./picture-vision";
 import { runAgent } from "@/lib/ai";
 import { userActor } from "@/lib/mutate";
-import { imageAllowance } from "@/lib/ai";
+import { imageAllowance, AiUnavailable } from "@/lib/ai";
 import { setCommitter, loadBrief, toComposition, qualityBriefOf, type ComposerOutput, type Brief } from "./composer";
 import { buildLayers, renderLayer, toJpeg, toStoryJpeg, slideSignature, type SlideLayer } from "./render";
 import { assessVersion, type PostQuality } from "./checks";
@@ -70,8 +70,16 @@ async function redrawFits(postId: string, still: number): Promise<boolean> {
 type Bg = { assetId: string | null; origin: SlideLayer["origin"]; note?: string; /** A photo of the brand's materials stands in for the picture that could not be made. */ fromPool?: boolean };
 
 
+/** What the person reads on a slide whose AI picture could not be made (the provider's own words, then what the slide got instead). */
+export function pictureNote(why: string | undefined, photo: boolean): string {
+  const reason = (why ?? "картинка не нарисована").replace(/\s*—\s*(шаг делает человек|возьмите своё фото или типографику)\.?$/u, "").replace(/\.$/u, "");
+  return `Картинку для слайда нарисовать не удалось: ${reason}. ${photo ? "Взято фото из ваших материалов (без людей, по теме)." : "Слайд оформлен типографикой: свой фон можно выбрать вручную."}`;
+}
+
 async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[] | null): Promise<Bg[]> {
-  let geminiReady: boolean | null = null;
+  /** undefined = not asked yet; null = pictures can be drawn; text = why they cannot (no money, no key, limit): said on the slide, never silent. */
+  let noPicture: string | null | undefined;
+  const whyMissing = new Map<number, string>();
   const out: Bg[] = [];
   /** Slides whose picture could not be made: they get a photo of the brand's materials after the loop (typography when there is none). */
   const missing: number[] = [];
@@ -96,8 +104,8 @@ async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[
       continue;
     }
     // generated-context / infographic: Gemini through the gateway
-    geminiReady ??= await isGeminiImageReady(i.postId);
-    if (!geminiReady) { missing.push(idx); out.push({ assetId: null, origin: null }); continue; }   // no picture to make: a designed slide, not an error
+    if (noPicture === undefined) noPicture = await imageUnavailableReason(i.postId);
+    if (noPicture) { missing.push(idx); whyMissing.set(idx, noPicture); out.push({ assetId: null, origin: null }); continue; }   // no picture to make: a designed slide with the reason, not an error
     try {
       let reference: string | null = null;
       if (v.strategy === "generated-context" && v.referenceProduct) {
@@ -109,9 +117,10 @@ async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[
         (asset) => assetBuffer(asset), drawn, () => redrawFits(i.postId, generatedAfter(i.composition.slides, idx)));
       out.push({ assetId: a.id, origin: "ai" });
       drewNow.push({ idx, assetId: a.id, subject: `${s.copy.headline}. ${v.prompt}`.slice(0, 300) });
-    } catch {
-      // generation failed: the slide stays a designed slide (type and template graphics), without an error mark
+    } catch (e) {
+      // generation failed: the slide stays a designed slide (type and template graphics); the reason (no money, a limit, a refusal) is said on the slide
       missing.push(idx);
+      whyMissing.set(idx, e instanceof AiUnavailable ? e.message : "картинка не получилась с первого раза");
       out.push({ assetId: null, origin: null });
     }
   }
@@ -120,8 +129,9 @@ async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[
     try {
       const used = [...out.map((b) => b.assetId), ...(prev ?? []).map((l) => l.backgroundAssetId), ...Object.values(i.forced ?? {}).map((f) => f.assetId)].filter((x): x is string => Boolean(x));
       const picks = await pickBrandPhotos(brief.business, missing.map((k) => { const v = i.composition.slides[k]!.visual; return `${v.prompt} ${i.composition.slides[k]!.copy.headline}`; }), used);
-      missing.forEach((k, j) => { const ph = picks[j]; if (ph) out[k] = { assetId: ph.assetId, origin: "user", fromPool: true }; });
+      missing.forEach((k, j) => { const ph = picks[j]; if (ph) out[k] = { assetId: ph.assetId, origin: "user", fromPool: true, note: pictureNote(whyMissing.get(k), true) }; });
     } catch { /* no materials to take: the slides stay typographic */ }
+    for (const k of missing) if (!out[k]!.note) out[k] = { ...out[k]!, note: pictureNote(whyMissing.get(k), false) };
   }
   return out;
 }

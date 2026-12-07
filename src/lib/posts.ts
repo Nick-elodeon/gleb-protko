@@ -24,6 +24,8 @@ import type { DeliveryFormat } from "./content/publish/types";
 import { postFingerprint } from "./approvals/registry";
 import { emit, withTx, userActor } from "./mutate";
 import { UserError } from "./crm/errors";
+import { languageLeak } from "./content/language-guard";
+import { isMachineReel, reelNeedsMontage, NEEDS_MONTAGE_TEXT } from "./content/reel-state";
 
 // ------------------------------------------------------------------ brand
 
@@ -115,6 +117,8 @@ export async function createPost(input: CreatePostInput): Promise<Post> {
 export const LOCKED_STATUSES = ["scheduled", "publishing", "published"] as const;
 export function isLocked(status: string) { return (LOCKED_STATUSES as readonly string[]).includes(status); }
 
+export { isMachineReel, reelNeedsMontage, NEEDS_MONTAGE_TEXT };
+
 /** A plan Reels with no video of the business at all: what the person sees on the post (and on the calendar card). */
 export const NO_REEL_VIDEO = "Тексты готовы, но для Reels нет видео: в материалах бизнеса не нашлось подходящего ролика. Загрузите видео в «Материалы» или в монтаж и нажмите «Повторить».";
 
@@ -147,7 +151,7 @@ export async function runGenerate(postId: string, instruction?: string | null) {
     const assetMeta = assets.map((a, i) => ({ index: i, kind: a.kind, description: a.description, transcript: a.transcript }));
     const ai = await aiReady();
     const g = !ai
-      ? fallbackGenerated(post.format, assetMeta, post.brief, brand.ctas[post.language], brand.name)
+      ? fallbackGenerated(post.format, assetMeta, post.brief, brand.ctas[post.language], brand.name, post.language)
       : await generatePost({
       format: post.format,
       language: post.language,
@@ -167,7 +171,9 @@ export async function runGenerate(postId: string, instruction?: string | null) {
       ? { ...(post.videoOptions ?? { removeSilence: true, maxDurationSec: 90, captions: false, endCard: false }), coverTitle: g.coverTitle }
       : post.videoOptions;
     // Social Assist: a photo post of a plan idea keeps the caption the plan's copywriter wrote (SA never rewrites it); a text redo writes anew.
-    const saCaption = !instruction && post.format === "post" && post.ideaId ? await planCaptionOf(post.ideaId).catch(() => null) : null;
+    const planCaption = !instruction && post.format === "post" && post.ideaId ? await planCaptionOf(post.ideaId).catch(() => null) : null;
+    // …unless it carries a foreign-language word (owner rule: no Russian in a Latvian caption): then the guarded text of the post writer stands
+    const saCaption = planCaption && !languageLeak(post.language, [planCaption]) ? planCaption : null;
     await update(postId, { frames, caption: saCaption ?? g.caption, hashtags: g.hashtags, pillar: g.pillar, videoOptions });
     await logEvent(postId, instruction ? "regenerated" : "generated", ai ? g.rationale ?? "" : "AI не подключён — заполни тексты вручную");
     // A Reels without any video: the texts are kept, the post says plainly what is missing (no crash, no job retries that would
@@ -207,6 +213,7 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean; k
   const logo = brand.logoAssetId ? await getAsset(brand.logoAssetId).then((a) => (a ? assetBuffer(a) : null)) : null;
   const outputs: string[] = [];
   let coverAssetId: string | null = null;
+  let montageNeeded = false;
 
   if (post.format === "reel") {
     const sources = await getAssets(post.sourceAssetIds);
@@ -218,6 +225,8 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean; k
     const kept = opts.keepVideo ? (await getAssets(post.outputAssetIds)).find((a) => a.kind === "video") ?? null : null;
     const exported = !kept && proj?.exportAssetId && post.sourceAssetIds[0] === proj.exportAssetId ? video : null;
     let coverSource: Buffer | null = null;
+    // machine-made Reels whose video is not a montage export: it is the source footage, and the post says so (owner 07.12: never «Готов» for raw footage)
+    montageNeeded = isMachineReel(post) && !exported && (kept ? vo.needsMontage === true : true);
     if (kept || exported) {
       const v = (kept ?? exported)!;
       if (exported) {
@@ -246,7 +255,9 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean; k
       render: (frame, pos) => drawCover(frame, pos),
     }).catch((e: Error) => { console.warn("[reel-cover] options", e.message.slice(0, 200)); return []; });
     coverAssetId = options[0]?.assetId ?? await drawCover(coverSource);
-    await update(postId, { videoOptions: { ...vo, ...(post.videoOptions ?? {}), coverOptions: options } });
+    const nextVo = { ...vo, ...(post.videoOptions ?? {}), coverOptions: options };
+    if (montageNeeded) nextVo.needsMontage = true; else delete nextVo.needsMontage;
+    await update(postId, { videoOptions: nextVo });
   } else {
     const total = post.frames.length;
     for (let i = 0; i < post.frames.length; i++) {
@@ -269,15 +280,21 @@ export async function runRender(postId: string, opts: { sendPreview?: boolean; k
   }
 
   if (!outputs.length) throw new Error("Нечего публиковать: нет кадров");
-  await update(postId, { outputAssetIds: outputs, coverAssetId, status: "ready" });
-  await ensurePostApproval(postId); // 2B: «Решения» → kind post.publish
-  await logEvent(postId, "rendered", `Файлов: ${outputs.length}`);
+  if (montageNeeded) {
+    // honest state: a draft with the footage and the texts, no «Готов», no card in «Решения»; the montage export makes it ready
+    await update(postId, { outputAssetIds: outputs, coverAssetId, status: "draft" });
+    await logEvent(postId, "needs_montage", NEEDS_MONTAGE_TEXT);
+  } else {
+    await update(postId, { outputAssetIds: outputs, coverAssetId, status: "ready" });
+    await ensurePostApproval(postId); // 2B: «Решения» → kind post.publish
+    await logEvent(postId, "rendered", `Файлов: ${outputs.length}`);
+  }
   // every Reels has its montage project with versions in «Видео» (owner, 02.12)
   if (post.format === "reel") {
     try { await (await import("@/lib/video-editor/service")).ensureProjectForPost(postId, null); }
     catch (e) { console.error("[reel] montage project", (e as Error).message); }
   }
-  if (opts.sendPreview !== false && post.telegramChatId) await sendPreview(postId, post.telegramChatId);
+  if (!montageNeeded && opts.sendPreview !== false && post.telegramChatId) await sendPreview(postId, post.telegramChatId);
 }
 
 // ------------------------------------------------------------------ approval (Telegram)
@@ -384,6 +401,7 @@ export async function approvePost(postId: string, when: "now" | "slot" | Date, a
   if (!post.outputAssetIds.length) throw new UserError("Пост ещё не отрендерен", 409);
   // M1-11: the publication gate of pool materials (people without the shoot's «люди согласны», unchecked people, minors, unconfirmed rights).
   await assertPostMaterialsAllowed(postId);
+  if (reelNeedsMontage(post)) throw new UserError(NEEDS_MONTAGE_TEXT, 409);
   // Wave 5 (B): a carousel with unresolved stop-checks never goes out, whichever path approves it (card, Telegram, post page, API).
   const quality = post.quality as { pass?: boolean; blocks?: { label: string; slide?: number }[] } | null;
   if (post.currentVersion > 0 && quality && quality.pass === false) {

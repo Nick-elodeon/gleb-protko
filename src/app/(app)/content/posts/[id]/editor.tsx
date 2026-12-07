@@ -14,12 +14,13 @@ import { useToast } from "@/components/ui/toast";
 import { api, errorMessage } from "@/lib/api-client";
 import { MetaAudioPicker, type PickedAudio } from "@/components/content/meta-audio-picker";
 import { t as tl } from "@/i18n";
+import { NEEDS_MONTAGE_TEXT } from "@/lib/content/reel-state";
 
 type Field = { key: string; label: string; max: number; required?: boolean; multiline?: boolean };
 type Tpl = { id: string; title: string; photo: "required" | "optional" | "none"; fields: Field[] };
 type Frame = { template: string; assetId?: string | null; fields: Record<string, string> };
 type Media = { id: string; kind: "image" | "video" | "audio"; key: string };
-type VO = { removeSilence: boolean; maxDurationSec: number; captions: boolean; endCard: boolean; coverTitle?: string; metaAudio?: PickedAudio } | null;
+type VO = { removeSilence: boolean; maxDurationSec: number; captions: boolean; endCard: boolean; coverTitle?: string; metaAudio?: PickedAudio; needsMontage?: boolean } | null;
 
 const EVENT_TEXT: Record<string, string> = {
   get created() { return tl("content.editor.sozdan"); }, get generated() { return tl("content.editor.iiNapisal"); }, get regenerated() { return tl("content.editor.iiPeredelal"); }, get rendered() { return tl("content.editor.otrenderen"); }, get preview_sent() { return tl("content.editor.prevyuVTelegram"); },
@@ -56,6 +57,8 @@ export function PostEditor(props: {
   const [active, setActive] = useState(0);
 
   const working = ["generating", "publishing"].includes(post.status) && !props.stuck;
+  // a machine-made Reels that is still the trimmed source footage: not «Готов», not publishable until the montage export is attached
+  const needsMontage = post.format === "reel" && vo?.needsMontage === true;
   useEffect(() => {
     if (!working) return;
     const t = setInterval(() => router.refresh(), 3000);
@@ -198,14 +201,23 @@ export function PostEditor(props: {
       <section className="space-y-4">
         {!published && (
           <div className="card space-y-3 p-4">
+            {needsMontage && (
+              <div role="status" data-testid="needs-montage" className="space-y-2 rounded-xl border border-warn/30 bg-warn/[0.06] p-3 text-sm">
+                <p className="font-semibold">Нужен монтаж</p>
+                <p className="text-muted">{NEEDS_MONTAGE_TEXT}</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="btn-primary" disabled={!!busy || working} onClick={async () => { const j = await call("montage", "POST", { action: "montage" }); if (j?.url) router.push(`${String(j.url)}${String(j.url).includes("?") ? "&" : "?"}auto=claude`); }}>Смонтировать</button>
+                </div>
+              </div>
+            )}
             {planned && when && <p className="text-sm font-bold" data-testid="when-line">{tl("content.editor.vyydet", { when: fmtWhen(when) })}</p>}
             {canApprove ? (
               <div className="flex flex-wrap gap-2">
-                <button disabled={!!busy || working || !images.length} onClick={() => setNowOpen(true)} className="btn-primary">{tl("content.editor.opublikovatSeychas")}</button>
-                <button disabled={!!busy || working || !images.length} onClick={() => approve("slot")} className="btn-ghost">{tl("content.editor.vBlizhayshiySlot")}</button>
+                <button disabled={!!busy || working || !images.length || needsMontage} onClick={() => setNowOpen(true)} className="btn-primary">{tl("content.editor.opublikovatSeychas")}</button>
+                <button disabled={!!busy || working || !images.length || needsMontage} onClick={() => approve("slot")} className="btn-ghost">{tl("content.editor.vBlizhayshiySlot")}</button>
                 <div className="flex w-full flex-wrap items-start gap-1.5 sm:w-auto">
                   <DateTimeField value={when} onChange={setWhen} hint={false} className="w-full min-w-0 sm:w-[290px]" />
-                  <button disabled={!when || tooSoon(when) || !images.length || !!busy || working} onClick={() => approve(when!)} className="btn-ghost">{tl("content.editor.zaplanirovat")}</button>
+                  <button disabled={!when || tooSoon(when) || !images.length || !!busy || working || needsMontage} onClick={() => approve(when!)} className="btn-ghost">{tl("content.editor.zaplanirovat")}</button>
                 </div>
               </div>
             ) : (

@@ -7,6 +7,7 @@
  *  - publish: only creates a normal panel post + approval card, and only when the flag `content.threads_publish` is on.
  * Polar: nothing but brand facts goes to the model (no client records, no messages).
  */
+import { cyrillicWords } from "../language-guard";
 import { POLAR_ETHICS } from "../health-claims";
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -96,7 +97,7 @@ export function postView(row: Row): ThreadsPostView | null {
   };
 }
 
-export function problemsOf(t: Pick<ThreadsDetails, "text" | "kind" | "pollOptions" | "photoBrief" | "topicTag">, business?: string | null) {
+export function problemsOf(t: Pick<ThreadsDetails, "text" | "kind" | "pollOptions" | "photoBrief" | "topicTag"> & Partial<Pick<ThreadsDetails, "hook" | "language">>, business?: string | null) {
   const list = threadsRuleProblems(t, business).map((code) => ({ code, text: threadsProblemText[code] }));
   return list;
 }
@@ -360,9 +361,12 @@ export async function saveThreadsWeek(s: Session | null, business: Business, wee
     const old = rows.filter((r) => !protectedRow(r) && r.source === THREADS_SOURCE);
     for (const r of old) await tx.delete(C).where(and(eq(C.id, r.id), eq(C.source, THREADS_SOURCE)));
     let saved = 0;
+    const rejectedHere = [...rejected];
     for (const p of posts) {
       const slot = threadsSlotByKey(p.slot, week);
       if (!slot || takenSlots.has(slot.key)) continue;
+      // owner rule: a text with a Russian word in a Latvian / English week is never saved as a draft
+      if (cyrillicWords(language, [p.text, p.hook, p.photoBrief, p.replyIdea, ...(p.pollOptions ?? [])]).length) { rejectedHere.push({ slot: slot.key, problems: [threadsProblemText.LANG_LEAK] }); continue; }
       const at = slotInstant(weekStart, slot);
       if (takenTimes.has(at.getTime())) continue;
       const t: ThreadsDetails = { weekStart, slot: slot.key, origin: "feed", kind: slot.kind, hook: p.hook, text: p.text, topicTag: p.topicTag, pollOptions: p.pollOptions ?? null, photoBrief: p.photoBrief ?? null, replyIdea: p.replyIdea ?? null, status: "draft", language, ...(p.ie ? { ie: p.ie } : {}) } as ThreadsDetails;
@@ -373,7 +377,7 @@ export async function saveThreadsWeek(s: Session | null, business: Business, wee
       await mutate(tx, { entityType: "content_idea", entityId: row.id, action: "create", actor: userActor(s?.userId), changes: { source: [null, THREADS_SOURCE], slot: [null, slot.key] } });
       saved++;
     }
-    return { saved, keptApproved: kept.filter((r) => !isPlanOrigin(r.details)).length, keptPlan: kept.filter((r) => isPlanOrigin(r.details)).length, rejected, freeSlots: saved + rejected.length };
+    return { saved, keptApproved: kept.filter((r) => !isPlanOrigin(r.details)).length, keptPlan: kept.filter((r) => isPlanOrigin(r.details)).length, rejected: rejectedHere, freeSlots: saved + rejectedHere.length };
   });
 }
 

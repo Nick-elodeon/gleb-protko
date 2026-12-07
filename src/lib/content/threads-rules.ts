@@ -5,6 +5,7 @@
  */
 
 import { claimHit } from "./health-claims";
+import { cyrillicWords } from "./language-guard";
 
 /**
  * Threads limit: 500 characters; only emoji count by their UTF-8 bytes (experts 06.12, К-1). Kept under the old name for callers:
@@ -96,10 +97,10 @@ export const isValidTopicTag = (tag: string) => {
   return t.length >= 1 && t.length <= 50 && !/[.&#]/.test(t);
 };
 
-export type ThreadsRuleProblem = "TOO_LONG" | "HAS_LINK" | "HAS_HASHTAG" | "ENGAGEMENT_BAIT" | "POLL_OPTIONS" | "PHOTO_BRIEF" | "BRAND_CLAIM";
+export type ThreadsRuleProblem = "TOO_LONG" | "HAS_LINK" | "HAS_HASHTAG" | "ENGAGEMENT_BAIT" | "POLL_OPTIONS" | "PHOTO_BRIEF" | "BRAND_CLAIM" | "LANG_LEAK";
 
 /** The generator rules a post must pass before it is saved (playbook «Правила генератора» 1–4, 7). */
-export function threadsRuleProblems(post: { text: string; kind: ThreadsPostKind; pollOptions?: string[] | null; photoBrief?: string | null }, business?: string | null): ThreadsRuleProblem[] {
+export function threadsRuleProblems(post: { text: string; kind: ThreadsPostKind; pollOptions?: string[] | null; photoBrief?: string | null; hook?: string | null; language?: ThreadsLanguage | null }, business?: string | null): ThreadsRuleProblem[] {
   const problems: ThreadsRuleProblem[] = [];
   if (threadsLength(post.text) > THREADS_MAX_CHARS) problems.push("TOO_LONG");
   // Polar health / pressure, HomeStory «любое пятно» (content/health-claims.ts): the same rule as every other text path
@@ -107,6 +108,8 @@ export function threadsRuleProblems(post: { text: string; kind: ThreadsPostKind;
   if (URL_PATTERN.test(post.text)) problems.push("HAS_LINK");
   if (/(^|\s)#[\p{L}\p{N}_]/u.test(post.text)) problems.push("HAS_HASHTAG");
   if (BAIT_PATTERN.test(post.text)) problems.push("ENGAGEMENT_BAIT");
+  // owner rule: no Russian word in a Latvian / English text (content/language-guard.ts)
+  if (post.language && cyrillicWords(post.language, [post.text, post.hook, ...(post.pollOptions ?? [])]).length) problems.push("LANG_LEAK");
   if (post.kind === "poll" && !(post.pollOptions && post.pollOptions.length >= 2)) problems.push("POLL_OPTIONS");
   if (post.kind === "photo" && !post.photoBrief) problems.push("PHOTO_BRIEF");
   return problems;
@@ -120,6 +123,7 @@ export const threadsProblemText: Record<ThreadsRuleProblem, string> = {
   POLL_OPTIONS: "У опроса нужно 2–4 варианта",
   PHOTO_BRIEF: "Опишите, какое реальное фото приложить",
   BRAND_CLAIM: "Обещание, которое бренд не даёт (Polar: здоровье, тело, давление; HomeStory: «любое пятно»)",
+  LANG_LEAK: "В тексте не на русском остались русские слова — перепишите их на языке поста",
 };
 
 /** Monday (YYYY-MM-DD) of the week containing `date`, in UTC calendar terms. */

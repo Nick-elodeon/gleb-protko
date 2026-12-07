@@ -70,7 +70,7 @@ export async function CalendarView({ sp, base = "/content/plan?view=calendar&" }
   const cards: CalCard[] = [
     ...all.map((p): CalCard => {
       const at = (p.scheduledAt ?? p.publishedAt)!;
-      const title = (p.caption || p.brief || "").split("\n").map((x) => x.trim()).find(Boolean)?.slice(0, 80) || label[p.format];
+      const title = ((p.format === "story" ? "" : p.caption) || p.brief || "").split("\n").map((x) => x.trim()).find(Boolean)?.slice(0, 80) || label[p.format];
       return {
         kind: "post", id: p.id, status: p.status, date: fmt(at, "yyyy-MM-dd"), time: fmt(at, "HH:mm"), title, format: p.format, business: p.business,
         dot: STATUS_DOT[p.status] ?? "bg-stone-3", error: p.status === "failed" ? p.error : null,

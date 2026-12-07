@@ -6,6 +6,9 @@ import { assessGpCarousel, ISSUE_LABEL, lintSlideLayouts, type CarouselCompositi
 import type { QualityIssue } from "@/lib/content-core/carousel-quality-gate";
 import type { SlideLayer } from "./render";
 import { t } from "@/i18n";
+import { languageLeak } from "../language-guard";
+
+const LANG_LEAK_LABEL = "Русские слова в тексте на другом языке";
 
 export type PostIssue = { code: string; severity: "block" | "warn"; slide?: number; label: string; detail: string };
 export type PostQuality = { pass: boolean; blocks: PostIssue[]; warns: PostIssue[]; version: number; at: string };
@@ -66,6 +69,9 @@ export function assessVersion(o: {
     code: i.code, slide: i.slide, detail: detailRu(i.code, i.detail, i.slide), label: ISSUE_LABEL[i.code] ?? i.code,
     severity: o.manual && SOFT_FOR_HUMAN.has(i.code) ? "warn" : i.severity,
   }));
+  // owner rule: no Russian word on a Latvian / English slide or in its caption — a stop for hand-made versions too (the composer already redoes its own)
+  const leak = languageLeak(o.composition.language, [o.caption, ...o.layers.flatMap((l) => l.layout.elements.filter((e) => e.kind === "text" && !e.hidden).map((e) => (e as { text: string }).text))]);
+  if (leak) issues.push({ code: "LANG_LEAK", severity: "block", label: LANG_LEAK_LABEL, detail: leak });
   const lint = lintSlideLayouts(o.layers.map((l) => l.layout), { brandColors: o.brandColors, slides: o.composition.slides.map((s) => ({ role: s.role, strategy: s.visual.strategy })) });
   for (const l of lint) {
     if (issues.some((i) => i.code === l.rule && i.slide === l.slide)) continue;

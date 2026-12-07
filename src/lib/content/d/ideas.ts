@@ -17,7 +17,9 @@ import { notThreadsFeedRow } from "./threads-sql";
 import { richIdeaBrief, isYmd, PILLARS, type PillarKey, type Fmt } from "./pure";
 import { parseIdeaEngineMeta, type IdeaEngineMeta } from "../ie/schema";
 import { queuedMark } from "./idea-queued";
-import { notPanelOutput, notPublishedImport } from "@/lib/pool/published-import";
+import { reelNeedsMontage } from "@/lib/content/reel-state";
+import { topicScore } from "@/lib/pool/topic-match";
+import { autoPickPeopleOk, notPanelOutput, notPublishedImport } from "@/lib/pool/published-import";
 
 type Idea = typeof schema.contentIdeas.$inferSelect;
 type S = AuthSession;
@@ -159,15 +161,13 @@ export async function ideaAssets(idea: Pick<Idea, "details" | "format" | "busine
   const M = schema.materialItems;
   const rows = await db().select({ id: M.id, assetId: M.assetId, kind: M.kind, business: M.business }).from(M)
     .innerJoin(schema.assets, eq(schema.assets.id, M.assetId))
-    .where(and(inArray(M.id, mids), notPanelOutput(), notPublishedImport(), isNull(M.deletedAt), inArray(M.state, ["inbox", "ready"]), eq(M.sensitive, false), eq(M.minorsPossible, false), eq(M.ingestState, "done")));
+    .where(and(inArray(M.id, mids), notPanelOutput(), notPublishedImport(), autoPickPeopleOk(), isNull(M.deletedAt), inArray(M.state, ["inbox", "ready"]), eq(M.sensitive, false), eq(M.minorsPossible, false), eq(M.ingestState, "done")));
   const ordered = mids.map((id) => rows.find((r) => r.id === id)).filter((r): r is (typeof rows)[number] => !!r && !!r.assetId && (!r.business || r.business === idea.business));
   const photos = ordered.filter((r) => r.kind === "photo").map((r) => r.assetId!);
   const videos = ordered.filter((r) => r.kind === "video").map((r) => r.assetId!);
   const list = idea.format === "reel" ? [...videos, ...photos] : photos;
   return [...new Set(list)].slice(0, idea.format === "carousel" ? 10 : idea.format === "reel" ? 4 : 5);
 }
-
-const words = (t: string) => new Set((t.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []).map((w) => w.slice(0, 5)));
 
 /**
  * An idea without chosen materials (a plan idea) still gets real footage: the business's own pool items, best word overlap of the
@@ -178,17 +178,17 @@ async function pickPoolFor(idea: Pick<Idea, "details" | "format" | "business"> &
   if (!idea.business) return [];
   const M = schema.materialItems;
   const kinds: ("video" | "photo")[] = idea.format === "reel" ? ["video", "photo"] : ["photo"];
-  const rows = await db().select({ assetId: M.assetId, kind: M.kind, description: M.description, at: M.capturedAt, created: M.createdAt }).from(M)
+  const rows = await db().select({ assetId: M.assetId, kind: M.kind, description: M.description, tags: M.tagsAi, at: M.capturedAt, created: M.createdAt }).from(M)
     .innerJoin(schema.assets, eq(schema.assets.id, M.assetId))
     .where(and(eq(M.business, idea.business), notPanelOutput(), isNull(M.deletedAt), inArray(M.state, ["inbox", "ready"]), eq(M.sensitive, false), eq(M.minorsPossible, false), eq(M.ingestState, "done"), inArray(M.kind, kinds), notPublishedImport(),
       // a photo for a public slide: only one a person or the detector marked «без людей» (video footage is the owner's own shoot)
-      or(eq(M.kind, "video"), eq(M.peopleState, "none"))))
+      autoPickPeopleOk()))
     .orderBy(desc(M.createdAt)).limit(300);
-  const want = words(`${idea.title ?? ""} ${idea.hook ?? ""}`);
-  const score = (d: string | null) => { if (!d) return 0; let n = 0; for (const w of words(d)) if (want.has(w)) n++; return n; };
-  const ranked = rows.filter((r) => r.assetId).map((r, i) => ({ r, s: score(r.description) * 10 - i / 1000 })).sort((a, b) => b.s - a.s).map((x) => x.r);
-  const videos = ranked.filter((r) => r.kind === "video").map((r) => r.assetId!);
-  const photos = ranked.filter((r) => r.kind === "photo").map((r) => r.assetId!);
+  const topic = `${idea.title ?? ""} ${idea.hook ?? ""}`;
+  const ranked = rows.filter((r) => r.assetId).map((r, i) => ({ r, s: topicScore(topic, `${r.description ?? ""} ${(r.tags ?? []).join(" ")}`) * 10 - i / 1000 })).sort((a, b) => b.s - a.s);
+  const videos = ranked.map((x) => x.r).filter((r) => r.kind === "video").map((r) => r.assetId!);
+  // a photo is a public picture: only one that fits the topic (an awning for a curtain-cleaning post is worse than no photo; the carousel then draws or stays typographic)
+  const photos = ranked.filter((x) => x.r.kind === "photo" && x.s >= 10).map((x) => x.r.assetId!);
   if (idea.format === "reel") return videos.length ? videos.slice(0, 3) : [];
   return photos.slice(0, idea.format === "carousel" ? 6 : idea.format === "story" ? 3 : 1);
 }
@@ -361,8 +361,9 @@ export type IdeaView = {
 /** Views plus the linked post's status (one query), so the plan card says "ready / scheduled / published" instead of a bare "draft". */
 export async function ideaViewsWithPosts(ideas: Idea[]): Promise<IdeaView[]> {
   const ids = ideas.map((i) => i.postId).filter((x): x is string => !!x);
-  const rows = ids.length ? await db().select({ id: schema.posts.id, status: schema.posts.status }).from(schema.posts).where(inArray(schema.posts.id, ids)) : [];
-  const byId = new Map(rows.map((r) => [r.id, r.status as string]));
+  const rows = ids.length ? await db().select({ id: schema.posts.id, status: schema.posts.status, format: schema.posts.format, videoOptions: schema.posts.videoOptions }).from(schema.posts).where(inArray(schema.posts.id, ids)) : [];
+  // a Reels that is only the trimmed source footage says «needs_montage», never «draft» / «ready» (reel-state.ts)
+  const byId = new Map(rows.map((r) => [r.id, reelNeedsMontage(r) ? "needs_montage" : (r.status as string)]));
   return ideas.map((i) => ({ ...ideaView(i), postStatus: i.postId ? byId.get(i.postId) ?? null : null }));
 }
 export function ideaView(i: Idea): IdeaView {

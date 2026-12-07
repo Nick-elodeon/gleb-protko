@@ -67,8 +67,8 @@ describe("photos picked in the studio become backgrounds (planned layout)", () =
     expect(layers.length).toBe(4);
     expect(layers[0]).toMatchObject({ backgroundAssetId: p1, origin: "user" });
     expect(layers[2]).toMatchObject({ backgroundAssetId: p2, origin: "user" });
-    expect(layers[1]!.backgroundAssetId).toBeNull();   // generation is off: a designed slide, not an error
-    expect(layers[1]!.note).toBeUndefined();
+    expect(layers[1]!.backgroundAssetId).toBeNull();   // generation is off: a designed slide, and the slide SAYS why (no silent fallback)
+    expect(layers[1]!.note).toMatch(/нарисовать не удалось.*не подключён.*типографикой/s);
     expect(layers[3]!.backgroundAssetId).toBeNull();
   });
   it("generation available: the slides without a photo that are not design slides get a generated picture, the closing slide stays design", async () => {
@@ -81,7 +81,7 @@ describe("photos picked in the studio become backgrounds (planned layout)", () =
     expect(layers.map((l) => l.origin)).toEqual(["user", "ai", "user", null]);
     expect(layers[3]!.backgroundAssetId).toBeNull();
   });
-  it("generation fails: the slide falls back to design, no error note", async () => {
+  it("generation fails: the slide falls back to design and says why", async () => {
     process.env.GEMINI_API_KEY = "AIzaSyTEST_0123456789abcdefghijklmnopqrs"; envm.resetEnvCache();
     gem.setGeminiFixture({ async generateContent() { throw new Error("boom"); } } as never);
     const p1 = await publicPhoto();
@@ -89,7 +89,9 @@ describe("photos picked in the studio become backgrounds (planned layout)", () =
     await pipe.generateCarousel(post.id, actor(ownerId));
     const layers = (await build.currentLayers(post.id))!;
     expect(layers[0]!.origin).toBe("user");
-    expect(layers.slice(1).every((l) => l.backgroundAssetId === null && !l.note)).toBe(true);
+    expect(layers.slice(1).every((l) => l.backgroundAssetId === null)).toBe(true);
+    expect(layers[1]!.note).toMatch(/нарисовать не удалось/);   // the generated slide that failed says so
+    expect(layers[3]!.note).toBeUndefined();                    // the closing slide is design by plan: never meant to have a picture
   });
   it("«Пост из фото»: slide N = photo N", async () => {
     const [p1, p2] = [await publicPhoto(), await publicPhoto()];
@@ -103,7 +105,7 @@ describe("photos picked in the studio become backgrounds (planned layout)", () =
 describe("no pictures available: brand materials stand in", () => {
   it("takes only a ready, peopleless, own-rights photo of this business or «Общее»", async () => {
     const good = await material({ description: "уютная гостиная вечером" });
-    const shared = await material({ business: null });
+    const shared = await material({ business: null, description: "схема освещения комнаты, лампа" });
     await material({ peopleState: "present" });                 // client faces
     await material({ peopleState: "unknown", peopleSource: null });
     await material({ minorsPossible: true });
@@ -137,12 +139,22 @@ describe("no pictures available: brand materials stand in", () => {
     await pipe.generateCarousel(post.id, actor(ownerId));
     const layers = (await build.currentLayers(post.id))!;
     expect(layers[0]!.backgroundAssetId).toBeNull();
-    expect(layers[0]!.note).toBeUndefined();   // a designed slide, no error mark
+    expect(layers[0]!.note).toMatch(/Слайд оформлен типографикой/);   // a designed slide, and the person is told why
   });
 
   it("pickBrandPhotos: one photo per slide, never the excluded ones", async () => {
-    const a = await material(), b = await material();
-    const r = await pool.pickBrandPhotos("polar", ["x", "y", "z"], [a.assetId]);
+    const a = await material({ description: "уютная гостиная вечером" }), b = await material({ description: "уютная комната, свет лампы" });
+    const r = await pool.pickBrandPhotos("polar", ["гостиная вечером", "уют комнаты", "свет"], [a.assetId]);
     expect(r[0]?.assetId).toBe(b.assetId); expect(r[1]).toBeNull(); expect(r[2]).toBeNull();
+  });
+
+  it("a photo that does not fit the topic is never taken (an awning for a curtain-cleaning slide), in any post language", async () => {
+    const awning = await material({ description: "маркиза над террасой кафе", tagsAi: ["маркиза", "терраса"] });
+    const curtains = await material({ description: "чистка штор: лёгкий тюль на окне", tagsAi: ["шторы", "чистка"] });
+    // Latvian slide text, Russian description: the concepts (curtain, cleaning) match across languages
+    const r = await pool.pickBrandPhotos("polar", ["Aizkaru tīrīšana mājās: kā mazgāt tīklus", "Aizkaru tīrīšana"], []);
+    expect(r[0]?.assetId).toBe(curtains.assetId);
+    expect(r[1]).toBeNull();                       // the awning is not offered for the second slide: nothing else fits
+    expect(awning.assetId).not.toBe(r[0]?.assetId);
   });
 });

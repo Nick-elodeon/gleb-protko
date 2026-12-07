@@ -43,7 +43,7 @@ export function chipOf(d: Del): Chip {
 }
 
 const short = (s: string, n = 90) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
-export const postTitle = (p: Pick<Post, "caption" | "brief" | "id">) => short(p.caption.trim().split("\n")[0] || p.brief || `Пост ${p.id.slice(0, 6)}`);
+export const postTitle = (p: Pick<Post, "caption" | "brief" | "id"> & { format?: Post["format"] }) => short((p.format === "story" ? "" : p.caption.trim().split("\n")[0]) || p.brief || `Пост ${p.id.slice(0, 6)}`);
 
 /** Where one post belongs and what to do next with it. Null = not for the queue (draft, rejected). */
 export function classify(post: Post, deliveries: Del[], now: Date): { group: QueueGroup; recovery: Recovery; late: boolean } | null {

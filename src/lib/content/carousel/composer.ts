@@ -5,6 +5,7 @@
  * `validateCarouselCompositionForBrief` + the GP checks reject numbers and sources that are not in the brief.
  * Everything goes through the gateway (`defineAgent` / `runAgent`): no key, pause, budget, C2/C3 photos → a task for a person.
  */
+import { languageLeak } from "../language-guard";
 import { withSeedLessons } from "./design-lessons-seed";
 import { CAROUSEL_SYSTEM_V2, PANEL_DATA_MAP, saTaskRules } from "./sa-system";
 import { CAROUSEL_OWNER_RULES, ownerRulesBlock } from "@/lib/content/owner-rules";
@@ -240,6 +241,9 @@ export function checkAnswer(out: ComposerOutput, b: Brief, revisionInstructions?
   let checked: CarouselComposition;
   try { checked = validateCarouselCompositionForBrief(composition, validationBrief(b, revisionInstructions), out.caption); }
   catch (e) { const code = (e as Error).message; return { issues: [`${code}: ${COMPOSITION_ERRORS[code] ?? code}`] }; }
+  // owner rule: no Russian word in a Latvian / English carousel (the model redoes it once with this reason)
+  const leak = languageLeak(b.language, [out.caption, ...checked.slides.flatMap((s) => [s.copy.headline, s.copy.body, s.copy.kicker, s.copy.accent, s.copy.cta, s.copy.alt])]);
+  if (leak) return { issues: [`LANG_LEAK: ${leak}. Перепиши эти места целиком на языке карусели`] };
   const report = assessGpCarousel(checked, out.caption, qualityBriefOf(b, revisionInstructions));
   const blocked = blocksOf(report.issues);
   if (blocked.length) return { issues: blocked.map((i) => `${i.code}${i.slide ? ` (слайд ${i.slide})` : ""}: ${i.detail}`) };

@@ -160,6 +160,12 @@ export type VideoOptions = {
    * Считается ПО ИСХОДНИКУ поста; когда у поста появляется готовый экспорт из редактора, поле снимается (`pushExportToPost`).
    */
   cut?: { segments: { start: number; end: number }[]; focusX: number; fit: "cover" | "blur" };
+  /**
+   * A Reels the machine made (plan idea, trend, occasion) whose video is still the shoot's source footage, only trimmed: not montaged (no cuts of
+   * speech, captions, plates, music). Such a post is a draft, not «Готов», is not offered for approval and cannot be approved until the montage export
+   * is attached (`pushExportToPost` renders it again without the flag). SA's plan Reels is a brief; the panel's is a brief plus footage and the same honesty.
+   */
+  needsMontage?: boolean;
   /** Reels cover variants made after the render (2–3, the person picks one; `content/reel-covers.ts`). */
   coverOptions?: { assetId: string; t: number; pos: "top" | "middle" | "bottom"; why?: string }[];
 };

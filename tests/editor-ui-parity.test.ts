@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { autoRunSteps, dropRemovedPunches, ED_GRID, editorGeometry, editorKey, fitPps, hideCard, itemKeyMove, keyTarget, laneHeight, nudgeItem, tabForSelection, TL_GEOMETRY, tickStep } from "@/lib/video-editor/editor-ui";
 import { applySavedStyle, readSavedStyles, saveStyle } from "@/lib/video-editor/saved-styles";
-import { createRunGate, isStopped, RunStopped } from "@/lib/video-editor/run-gate";
+import { createRunGate, isStopped, runMontage, RunStopped, startAutoRun } from "@/lib/video-editor/run-gate";
 import { removeTimelineItem } from "@/lib/video-editor/editor-ui";
 import { parseDoc } from "@/lib/video-editor/doc";
 import { itemsOf } from "@/lib/video-editor/timeline";
@@ -312,37 +312,98 @@ describe("start screen (SA start)", () => {
 
 describe("re-check fixes N1–N5", () => {
   const cm = readFileSync(`${DIR}/claude-montage.tsx`, "utf8");
-  it("N1: «Остановить» mid-plan → the plan that arrives later is dropped: nothing applied, no ai_plan version", async () => {
+  // the real orchestration the hook runs (lib/video-editor/run-gate.ts), with recorders for its effects
+  const deferred = <T,>() => { let ok!: (v: T) => void; const p = new Promise<T>((r) => { ok = r; }); return { p, ok }; };
+  const harness = () => {
     const gate = createRunGate();
-    const doc0 = { cuts: [] as number[] };
-    let doc = doc0, versions = 0;
-    let deliver!: (plan: { cuts: number[] }) => void;
-    const ai = new Promise<{ cuts: number[] }>((ok) => { deliver = ok; });
-    // the hook's flow: start → await the AI → check → onApply → check → onAutoDone (saves a version)
-    const run = (async () => {
-      const tk = gate.start();
-      try {
-        const plan = await ai;
-        gate.check(tk);
-        doc = { cuts: plan.cuts };
-        gate.check(tk);
-        versions++;
-      } catch (e) { if (!isStopped(e)) throw e; }
-    })();
-    gate.stop();
-    deliver({ cuts: [1, 2] });
-    await run;
-    expect(doc).toBe(doc0);
-    expect(versions).toBe(0);
-    expect(() => gate.check(gate.start())).not.toThrow();
-    expect(isStopped(new RunStopped())).toBe(true);
+    const phases: string[] = [];
+    const log: string[] = [];
+    return { gate, phases, log, setPhase: (x: string) => phases.push(x) };
+  };
+  it("N1a: stop while the stills are taken → phase back to idle, no paid AI call, nothing written", async () => {
+    const h = harness();
+    const stills = deferred<string[]>();
+    const run = runMontage<string[], { plan: string }>({
+      gate: h.gate, setPhase: h.setPhase, stills: () => stills.p,
+      ask: async () => { h.log.push("ask"); return { plan: "p" }; }, apply: async () => { h.log.push("apply"); }, done: () => h.log.push("done"), fail: () => h.log.push("fail"),
+    });
+    h.gate.stop(); h.setPhase(""); // the hook's stop()
+    stills.ok(["frame"]);
+    expect(await run).toBe("stopped");
+    expect(h.log).toEqual([]);
+    expect(h.phases.at(-1)).toBe("");
+    expect(h.phases).not.toContain("running");
   });
-  it("N1: the hook checks the run before every write and aborts the polling; the editor's Stop calls it", () => {
+  it("N1: stop while the AI works → the plan that arrives is dropped (no apply, no done = no ai_plan version); the polling signal aborts", async () => {
+    const h = harness();
+    const answer = deferred<{ plan: string }>();
+    let signal: AbortSignal | null = null;
+    const run = runMontage<string[], { plan: string }>({
+      gate: h.gate, setPhase: h.setPhase, stills: async () => [],
+      ask: (_s, tk) => { signal = tk.signal; return answer.p; }, apply: async () => { h.log.push("apply"); }, done: () => h.log.push("done"), fail: () => h.log.push("fail"),
+    });
+    await Promise.resolve(); await Promise.resolve();
+    h.gate.stop();
+    expect(signal!.aborted).toBe(true);
+    answer.ok({ plan: "late" });
+    expect(await run).toBe("stopped");
+    expect(h.log).toEqual([]);
+    expect(h.phases.at(-1)).toBe("");
+  });
+  it("N1: a complete run applies and finishes once; a failure is reported; an older run never resets a newer run's phase", async () => {
+    const h = harness();
+    expect(await runMontage<string[], number>({ gate: h.gate, setPhase: h.setPhase, stills: async () => [], ask: async () => 1, apply: async () => { h.log.push("apply"); }, done: () => h.log.push("done"), fail: () => h.log.push("fail") })).toBe("done");
+    expect(h.log).toEqual(["apply", "done"]);
+    expect(h.phases).toEqual(["stills", "running", ""]);
+    expect(await runMontage<undefined, number>({ gate: h.gate, setPhase: h.setPhase, ask: async () => { throw new Error("boom"); }, apply: async () => undefined, done: () => undefined, fail: () => h.log.push("fail") })).toBe("failed");
+    const slow = deferred<number>(), h2 = harness();
+    const old = runMontage<undefined, number>({ gate: h2.gate, setPhase: h2.setPhase, ask: () => slow.p, apply: async () => undefined, done: () => undefined, fail: () => undefined });
+    const fresh = deferred<number>();
+    const next = runMontage<undefined, number>({ gate: h2.gate, setPhase: h2.setPhase, firstPhase: "fixing", ask: () => fresh.p, apply: async () => undefined, done: () => undefined, fail: () => undefined });
+    slow.ok(1);
+    expect(await old).toBe("stopped");
+    expect(h2.phases.at(-1)).toBe("fixing"); // the newer run still shows its phase
+    fresh.ok(2);
+    expect(await next).toBe("done");
+  });
+  it("N1b: stop while the auto-claim is on its way → no run, even if the claim succeeds", async () => {
+    const h = harness();
+    const claim = deferred<"claimed">();
+    let ran = 0;
+    const started = startAutoRun({ gate: h.gate, claim: () => claim.p, run: async () => { ran++; }, onRefused: () => undefined });
+    h.gate.stop();
+    claim.ok("claimed");
+    expect(await started).toBe("stopped");
+    expect(ran).toBe(0);
+    const h2 = harness();
+    expect(await startAutoRun({ gate: h2.gate, claim: async () => "claimed", run: async () => { ran++; }, onRefused: () => undefined })).toBe("started");
+    expect(ran).toBe(1);
+    const why: string[] = [];
+    expect(await startAutoRun({ gate: h2.gate, claim: async () => "taken", run: async () => { ran++; }, onRefused: (w) => why.push(w) })).toBe("taken");
+    expect([ran, why]).toEqual([1, ["taken"]]);
+  });
+  it("N1c: a stopped revision reports «not done», so the dialog does not render", async () => {
+    const h = harness();
+    const answer = deferred<number>();
+    const rev = runMontage<undefined, number>({ gate: h.gate, setPhase: h.setPhase, firstPhase: "fixing", ask: () => answer.p, apply: async () => { h.log.push("apply"); }, done: () => h.log.push("done"), fail: () => undefined });
+    h.gate.stop(); answer.ok(1);
+    expect(await rev).toBe("stopped");
+    expect(h.log).toEqual([]);
+    expect(editor).toContain("void claude.revise(wish).then((ok) => { if (ok) startRender(); })");
+    expect(cm).toMatch(/return out === "done";/);
+  });
+  it("N1: the hook uses this orchestration with the run's own token, stops on unmount, Stop in the editor calls it", () => {
+    expect(cm).toMatch(/await runMontage</);
+    expect(cm).toMatch(/void startAutoRun\(/);
+    expect(cm).toMatch(/const call = useCallback\(async \(body: object, tk: RunToken\)/);
+    expect(cm).not.toContain("token.current");
+    expect(cm).toContain("return () => g.stop();");
     expect(cm).toMatch(/chk\(\); \/\/ stopped while checking: nothing goes into the project\s*loadedPlan\.current = boxed;\s*setIssues\(found\); onApply\(cur\.plan\);/);
-    expect(cm).toMatch(/gate\.current\.check\(tk\);[^\n]*\n\s*void rate\(r\.plan\);\s*if \(auto && onAutoDone\) onAutoDone\(\)/);
-    expect(cm).toContain("signal: tk?.signal");
-    expect(cm).toMatch(/const stop = useCallback\(\(\) => \{ gate\.current\.stop\(\);[^}]*autoStarted\.current = true;/);
     expect(editor).toMatch(/claude\.stop\(\); asrRun\.current\?\.abort\(\)/);
+    const g = createRunGate(); const tk = g.start(); g.stop();
+    expect([g.live(tk), tk.signal.aborted, g.idle()]).toEqual([false, true, true]);
+    expect(() => g.check(tk)).toThrow(RunStopped);
+    expect(isStopped(new RunStopped())).toBe(true);
   });
   it("N2: a removed punch zoom is remembered in the saved document, undo forgets it, a revision respects it", () => {
     const d = doc({ zooms: [{ start: 3, end: 3.6, scale: 1.12, snap: true }, { start: 10, end: 12, scale: 1.04 }] });

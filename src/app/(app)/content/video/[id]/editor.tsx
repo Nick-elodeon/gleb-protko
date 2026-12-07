@@ -809,7 +809,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             }}
             onOpenPublish={() => { setAutoOpen(false); openTab("publish"); }}
             onRetry={() => { if (montage === "failed") { setAutoOpen(false); openTab("ai"); } else startRender(); }}
-            onRedo={(wish) => { setAutoRender(false); void claude.revise(wish).then(() => startRender()); }} />;
+            onRedo={(wish) => { setAutoRender(false); void claude.revise(wish).then((ok) => { if (ok) startRender(); }); }} />;
         })()}
       </div>
     </div>

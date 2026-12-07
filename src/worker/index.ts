@@ -552,6 +552,7 @@ async function main() {
 
   const shutdown = async () => {
     console.log("[worker] stopping…");
+    (await import("@/lib/video-editor/whisper-local")).killWhisperChildren(); // no whisper-cli outlives the worker (and its lock)
     await stopBoss();
     await closeDb();
     process.exit(0);

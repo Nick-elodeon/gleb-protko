@@ -10,7 +10,8 @@ import { resetDb, useTestEnv } from "./setup-db";
 
 const m = vi.hoisted(() => ({ whisper: vi.fn(), enqueue: vi.fn(), assetBuffer: vi.fn(), pcm: vi.fn() }));
 vi.mock("@/lib/video-editor/whisper-local", async (orig) => ({ ...(await orig<typeof import("@/lib/video-editor/whisper-local")>()), whisperAvailable: async () => true, whisperWordsRaw: m.whisper }));
-vi.mock("@/lib/video", async (orig) => ({ ...(await orig<typeof import("@/lib/video")>()), speechPcmIfAny: m.pcm }));
+vi.mock("@/lib/video", async (orig) => ({ ...(await orig<typeof import("@/lib/video")>()), speechPcmFromFile: m.pcm }));
+vi.mock("@/lib/storage", async (orig) => ({ ...(await orig<typeof import("@/lib/storage")>()), objectToFile: async () => "/tmp/none.mov" }));
 vi.mock("@/lib/queue", async (orig) => ({ ...(await orig<typeof import("@/lib/queue")>()), enqueue: m.enqueue }));
 vi.mock("@/lib/assets", async (orig) => ({ ...(await orig<typeof import("@/lib/assets")>()), assetBuffer: m.assetBuffer }));
 

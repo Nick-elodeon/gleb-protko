@@ -9,26 +9,30 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { resetDb, useTestEnv } from "./setup-db";
 
-const m = vi.hoisted(() => ({ whisper: vi.fn(), whisperRaw: vi.fn(), enqueue: vi.fn(), assetBuffer: vi.fn(), sound: vi.fn() }));
-vi.mock("@/lib/video-editor/whisper-local", async (orig) => ({
-  ...(await orig<typeof import("@/lib/video-editor/whisper-local")>()), whisperAvailable: async () => true, whisperWordsRaw: m.whisperRaw,
-  whisperWords: m.whisper,
-}));
-vi.mock("@/lib/video", async (orig) => ({ ...(await orig<typeof import("@/lib/video")>()), speechPcmIfAny: m.sound }));
+const m = vi.hoisted(() => ({ whisperRaw: vi.fn(), slot: vi.fn(), enqueue: vi.fn(), assetBuffer: vi.fn(), sound: vi.fn() }));
+vi.mock("@/lib/video-editor/whisper-local", async (orig) => {
+  const real = await orig<typeof import("@/lib/video-editor/whisper-local")>();
+  m.slot.mockImplementation(real.withWhisperSlot);
+  return { ...real, whisperAvailable: async () => true, whisperWordsRaw: m.whisperRaw, withWhisperSlot: m.slot };
+});
+vi.mock("@/lib/video", async (orig) => ({ ...(await orig<typeof import("@/lib/video")>()), speechPcmFromFile: m.sound }));
+vi.mock("@/lib/storage", async (orig) => ({ ...(await orig<typeof import("@/lib/storage")>()), objectToFile: async () => "/tmp/none.mov" }));
 vi.mock("@/lib/queue", async (orig) => ({ ...(await orig<typeof import("@/lib/queue")>()), enqueue: m.enqueue }));
 vi.mock("@/lib/assets", async (orig) => ({ ...(await orig<typeof import("@/lib/assets")>()), assetBuffer: m.assetBuffer }));
 
 let dbm: typeof import("@/lib/db");
 let tr: typeof import("@/lib/pool/transcribe");
 let sp: typeof import("@/lib/video-editor/speech-store");
+const ownerS = { userId: null, role: "owner", job: "owner", businesses: ["polar", "homestory"], flags: {}, features: {} } as never;
 const owner = { userId: null, role: "owner", job: "owner", businesses: ["polar", "homestory"], flags: {}, features: {} } as never;
 beforeAll(async () => { useTestEnv(); dbm = await import("@/lib/db"); tr = await import("@/lib/pool/transcribe"); sp = await import("@/lib/video-editor/speech-store"); });
 beforeEach(async () => {
   await resetDb();
   vi.resetAllMocks();
+  m.slot.mockImplementation((await vi.importActual<typeof import("@/lib/video-editor/whisper-local")>("@/lib/video-editor/whisper-local")).withWhisperSlot);
   delete process.env.MONTAGE_CLOUD_ASR_POLAR;
   m.whisperRaw.mockResolvedValue({ words: [{ text: "Sveiki", start: 0.1, end: 0.5 }], language: "lv" });
-  m.whisper.mockResolvedValue({ words: [{ text: "Labdien", start: 0.2, end: 0.6 }], language: "lv" });
+
   m.assetBuffer.mockResolvedValue(Buffer.from("x"));
   m.sound.mockResolvedValue(new Float32Array(32_000));
   m.enqueue.mockResolvedValue("job-id");
@@ -97,6 +101,35 @@ describe("transcribe-asset queue", () => {
     expect(await tr.queueMaterialTranscription([p.materialId], "polar")).toBe(1);
   });
 
+  it("words already stored and the cloud gate allows (HomeStory): the plain transcript is made from them, with no job and no whisper", async () => {
+    const d = await mat("video");
+    await dbm.db().update(dbm.schema.materialItems).set({ business: "homestory" }).where(eq(dbm.schema.materialItems.id, d.materialId));
+    await sp.saveSpeech(d.assetId, await tr.speechLanguageOf("homestory"), [{ text: "Sveiki", start: 0, end: 0.3 }, { text: "visiem", start: 0.3, end: 0.6 }]);
+    expect(await tr.queueMaterialTranscription([d.materialId], "homestory")).toBe(0);
+    expect(m.enqueue).not.toHaveBeenCalled();
+    const [a] = await dbm.db().select().from(dbm.schema.assets).where(eq(dbm.schema.assets.id, d.assetId));
+    expect(a.transcript).toBe("Sveiki visiem");
+    // the job path does the same (words made by a montage after the job was queued)
+    const e = await mat("video");
+    await dbm.db().update(dbm.schema.materialItems).set({ business: "homestory" }).where(eq(dbm.schema.materialItems.id, e.materialId));
+    await sp.saveSpeech(e.assetId, await tr.speechLanguageOf("homestory"), [{ text: "Labdien", start: 0, end: 0.3 }]);
+    expect(await tr.transcribeMaterialAudio(e.assetId)).toBe("done");
+    const [b] = await dbm.db().select().from(dbm.schema.assets).where(eq(dbm.schema.assets.id, e.assetId));
+    expect(b.transcript).toBe("Labdien");
+    expect(m.whisperRaw).not.toHaveBeenCalled();
+    // Polar without the switch: the words are there, the plain transcript stays empty
+    const p = await mat("video");
+    await dbm.db().update(dbm.schema.materialItems).set({ business: "polar" }).where(eq(dbm.schema.materialItems.id, p.materialId));
+    await sp.saveSpeech(p.assetId, await tr.speechLanguageOf("polar"), [{ text: "x", start: 0, end: 0.3 }]);
+    await tr.queueMaterialTranscription([p.materialId], "polar");
+    const [c] = await dbm.db().select().from(dbm.schema.assets).where(eq(dbm.schema.assets.id, p.assetId));
+    expect(c.transcript).toBeNull();
+  });
+
+  it("expiry of the job covers waiting for the slot and a long file (≥ 3 h)", () => {
+    expect(readFileSync("src/lib/queue.ts", "utf8")).toMatch(/Q\.transcribeAsset\) return b\.send\(name, data, \{ retryLimit: 1, retryDelay: 120, expireInSeconds: 4 \* 3600/);
+  });
+
   it("ingest never recognises inline: it queues", async () => {
     const x = await mat("video");
     expect(await tr.queueAssetTranscriptionIfAllowed(x.assetId)).toBe(false);
@@ -116,14 +149,35 @@ describe("montage reuses stored words", () => {
     const clips = [clip(have.assetId), clip(miss.assetId), clip(other.assetId)] as unknown as Array<{ words: { text: string }[] }>;
     await recogniseClips(clips as never, "lv");
     expect(clips[0].words.map((w) => w.text)).toEqual(["Sveiki"]);
-    expect(m.whisper).toHaveBeenCalledTimes(2); // miss + other (language mismatch), never the stored one
-    expect(clips[1].words.map((w) => w.text)).toEqual(["Labdien"]);
-    expect(m.whisper.mock.calls.every((c) => c[2] === "lv" && c[3] === "montage")).toBe(true);
+    expect(m.whisperRaw).toHaveBeenCalledTimes(2); // miss + other (language mismatch), never the stored one
+    expect(m.slot).toHaveBeenCalledTimes(1); // ONE slot for the whole montage, not one per clip
+    expect(m.slot.mock.calls[0][0]).toBe("montage");
+    expect(clips[1].words.map((w) => w.text)).toEqual(["Sveiki"]);
+    expect(m.whisperRaw.mock.calls.every((c) => c[2] === "lv")).toBe(true);
     expect((await sp.storedSpeech([miss.assetId, other.assetId], "lv")).size).toBe(2); // saved for the next montage
     await dbm.db().update(dbm.schema.materialItems).set({ business: "homestory" }).where(eq(dbm.schema.materialItems.id, have.materialId));
     const fresh = await mat("video");
-    expect(await storedSpeechMaterialIds("homestory", [have.materialId, fresh.materialId], "lv")).toEqual([have.materialId]);
-    expect(await storedSpeechMaterialIds("homestory", [have.materialId], "ru")).toEqual([]);
+    expect(await storedSpeechMaterialIds(ownerS, "homestory", [have.materialId, fresh.materialId], "lv")).toEqual([have.materialId]);
+    expect(await storedSpeechMaterialIds(ownerS, "homestory", [have.materialId], "ru")).toEqual([]);
+  });
+});
+
+describe("GET ?stored= follows the pool read rules", () => {
+  it("another business, a viewer without the data class, and «Общее» only for who may read it", async () => {
+    const { storedSpeechMaterialIds } = await import("@/lib/video-editor/from-materials");
+    const own = await mat("video"), foreign = await mat("video"), priv = await mat("video"), common = await mat("video");
+    for (const [x, b, cls] of [[own, "homestory", "C1"], [foreign, "polar", "C1"], [priv, "homestory", "C2"], [common, null, "C1"]] as const) {
+      await dbm.db().update(dbm.schema.materialItems).set({ business: b }).where(eq(dbm.schema.materialItems.id, x.materialId));
+      await dbm.db().update(dbm.schema.assets).set({ dataClass: cls }).where(eq(dbm.schema.assets.id, x.assetId));
+      await sp.saveSpeech(x.assetId, "lv", [{ text: "a", start: 0, end: 0.2 }]);
+    }
+    const ids = [own, foreign, priv, common].map((x) => x.materialId);
+    const hs = { userId: null, role: "staff", job: "smm", businesses: ["homestory"], flags: {}, features: {} } as never;
+    const viewer = { userId: null, role: "viewer", job: "viewer", businesses: ["homestory"], flags: {}, features: {} } as never;
+    expect((await storedSpeechMaterialIds(hs, "homestory", ids, "lv")).sort()).toEqual([own.materialId, priv.materialId, common.materialId].sort());
+    // a viewer does not get the original of a material with people (C2); another business never
+    expect((await storedSpeechMaterialIds(viewer, "homestory", ids, "lv")).sort()).toEqual([own.materialId, common.materialId].sort());
+    expect(await storedSpeechMaterialIds(ownerS, "homestory", ids, "lv")).not.toContain(foreign.materialId);
   });
 });
 

@@ -145,12 +145,23 @@ function whisperThreads(): number {
   return Math.max(2, Math.min(8, cpus().length));
 }
 
+/** Running whisper-cli processes (each leads its own process group): killed with the process, so none outlives the slot / the lock. */
+const children = new Set<number>();
+export function killWhisperChildren() {
+  for (const pid of children) { try { process.kill(-pid, "SIGKILL"); } catch { /* already gone */ } }
+  children.clear();
+}
+process.on("exit", killWhisperChildren);
+
 function run(bin: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    const p = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"] });
+    const p = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"], detached: true });
+    if (p.pid) children.add(p.pid);
+    p.on("close", () => { if (p.pid) children.delete(p.pid); });
+    const kill = () => { try { if (p.pid) process.kill(-p.pid, "SIGKILL"); } catch { p.kill("SIGKILL"); } };
     let err = "";
     p.stderr.on("data", (d: Buffer) => { err = (err + d.toString()).slice(-2000); });
-    const timer = setTimeout(() => p.kill("SIGKILL"), 20 * 60_000);
+    const timer = setTimeout(kill, 20 * 60_000);
     p.on("error", (e) => { clearTimeout(timer); reject(e); });
     p.on("close", (code) => { clearTimeout(timer); if (code === 0) resolve(err); else reject(new Error(`whisper exited ${code}: ${err.slice(-300)}`)); });
   });

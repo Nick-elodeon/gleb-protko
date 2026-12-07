@@ -64,7 +64,7 @@ describe("worker ingest (source)", () => {
     expect(w).toContain("Q.transcribeAsset");
     expect(w).not.toMatch(/from "@\/lib\/stt"/u);
     const t = readFileSync("src/lib/pool/transcribe.ts", "utf8");
-    expect(t).toContain("materialAudioMayGoToCloud(business)) await db().update(schema.assets).set({ transcript: text })");
+    expect(t).toContain("if (current || !materialAudioMayGoToCloud(business)) return;");
     expect(t).not.toMatch(/from "@\/lib\/stt"/u);
   });
 });

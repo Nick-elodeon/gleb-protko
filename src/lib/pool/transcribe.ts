@@ -9,8 +9,12 @@
  */
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
-import { getAsset, assetBuffer } from "@/lib/assets";
-import { speechPcmIfAny } from "@/lib/video";
+import path from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { getAsset } from "@/lib/assets";
+import { objectToFile } from "@/lib/storage";
+import { speechPcmFromFile } from "@/lib/video";
 import { enqueue, Q } from "@/lib/queue";
 import { materialAudioMayGoToCloud, type AudioBusiness } from "@/lib/polar-audio";
 import { materialOfAsset } from "./gate";
@@ -31,29 +35,45 @@ export async function speechLanguageOf(business: "polar" | "homestory"): Promise
   return l === "ru" || l === "en" || l === "lv" ? l : "lv";
 }
 
-/** One asset: timed words stored (and the plain transcript where the cloud gate allows it). `buf`: the bytes when the caller already has them. */
-export async function transcribeMaterialAudio(assetId: string, buf?: Buffer): Promise<TranscribeOutcome> {
+/** Words are stored and the cloud gate allows the plain transcript (posts, studio): make it from the words, no recognition. */
+async function fillTranscriptFromWords(assetId: string, business: "polar" | "homestory", words: readonly { text: string }[], current: string | null): Promise<void> {
+  if (current || !materialAudioMayGoToCloud(business)) return;
+  const text = words.map((w) => w.text).join(" ").trim();
+  if (text) await db().update(schema.assets).set({ transcript: text }).where(eq(schema.assets.id, assetId));
+}
+
+/** One asset: timed words stored (and the plain transcript where the cloud gate allows it). */
+export async function transcribeMaterialAudio(assetId: string): Promise<TranscribeOutcome> {
   const a = await getAsset(assetId);
   if (!a || (a.kind !== "video" && a.kind !== "audio")) return "skip";
   const business = (await materialOfAsset(a.id))?.business ?? null;
   if (business !== "homestory" && business !== "polar") return "blocked";
   const language = await speechLanguageOf(business);
   if (a.transcriptSkip) return "silent";
-  if (await hasSpeech(a.id, language)) return "done"; // a montage (or an earlier job) already made the words
+  const have = (await storedSpeech([a.id], language)).get(a.id);
+  if (have) { await fillTranscriptFromWords(a.id, business, have.words, a.transcript); return "done"; } // a montage (or an earlier job) made the words
   if (!(await whisperAvailable())) return "none";
-  const sound = await speechPcmIfAny(buf ?? await assetBuffer(a), a.kind === "audio").catch(() => undefined);
-  if (sound === null) { // no sound track (or nothing but a click): nothing to recognise, remember why so it is never tried again
+  // Everything heavy happens INSIDE the whisper slot (background waits behind montages): the file goes to disk (never into memory), ffmpeg
+  // reads it from there, whisper.cpp runs, the temp file is removed.
+  type R = { kind: "silent" } | { kind: "stored" } | { kind: "words"; words: { text: string; start: number; end: number }[] };
+  const r = await withWhisperSlot("background", async (): Promise<R> => {
+    if (await hasSpeech(a.id, language)) return { kind: "stored" };
+    const dir = await mkdtemp(path.join(tmpdir(), "tr-"));
+    try {
+      const file = await objectToFile(a.storageKey, dir);
+      const sound = await speechPcmFromFile(file, a.kind === "audio");
+      if (!sound) return { kind: "silent" }; // no sound track (or nothing but a click)
+      return { kind: "words", words: (await whisperWordsRaw(sound, 16_000, language)).words };
+    } finally { await rm(dir, { recursive: true, force: true }).catch(() => undefined); }
+  }).catch((e) => { console.error("[transcribe] whisper", (e as Error).message); return null; });
+  if (!r) return "none";
+  if (r.kind === "silent") { // remember why, so it is never tried again
     await db().update(schema.assets).set({ transcriptSkip: "no_audio" }).where(eq(schema.assets.id, a.id));
     return "silent";
   }
-  if (!sound) return "none";
-  // background: waits for a running montage, never runs beside it; a montage that made the words meanwhile makes this job a no-op
-  const r = await withWhisperSlot("background", async () => (await hasSpeech(a.id, language)) ? null : whisperWordsRaw(sound, 16_000, language)).catch((e) => { console.error("[transcribe] whisper", (e as Error).message); return undefined; });
-  if (r === undefined) return "none";
-  if (r === null) return "done";
+  if (r.kind === "stored") { const w = (await storedSpeech([a.id], language)).get(a.id); if (w) await fillTranscriptFromWords(a.id, business, w.words, a.transcript); return "done"; }
   await saveSpeech(a.id, language, r.words);
-  const text = r.words.map((w) => w.text).join(" ").trim();
-  if (text && !a.transcript && materialAudioMayGoToCloud(business)) await db().update(schema.assets).set({ transcript: text }).where(eq(schema.assets.id, a.id));
+  await fillTranscriptFromWords(a.id, business, r.words, a.transcript);
   return "transcribed";
 }
 
@@ -81,15 +101,18 @@ export async function queueAssetTranscriptionIfAllowed(assetId: string): Promise
 export async function queueMaterialTranscription(materialIds: readonly string[], business: AudioBusiness): Promise<number> {
   if (!materialIds.length || (business !== "homestory" && business !== "polar")) return 0;
   const M = schema.materialItems, A = schema.assets;
-  const rows = await db().select({ assetId: M.assetId, skip: A.transcriptSkip }).from(M)
+  const rows = await db().select({ assetId: M.assetId, skip: A.transcriptSkip, transcript: A.transcript }).from(M)
     .innerJoin(A, eq(A.id, M.assetId))
     .where(and(inArray(M.id, [...materialIds]), inArray(M.kind, ["video", "voice"]), isNull(M.deletedAt)));
   const stored = await storedSpeech(rows.flatMap((r) => (r.assetId ? [r.assetId] : [])), await speechLanguageOf(business));
   const seen = new Set<string>();
   let n = 0;
   for (const r of rows) {
-    if (!r.assetId || seen.has(r.assetId) || stored.has(r.assetId) || r.skip) continue;
+    if (!r.assetId || seen.has(r.assetId) || r.skip) continue;
     seen.add(r.assetId);
+    const have = stored.get(r.assetId);
+    if (have) { await fillTranscriptFromWords(r.assetId, business, have.words, r.transcript); continue; } // words exist: no job, but the plain transcript still comes
+
     if (await enqueueAssetTranscription(r.assetId)) n++;
   }
   return n;

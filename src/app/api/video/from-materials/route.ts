@@ -46,7 +46,7 @@ export const GET = route(async (req: Request) => {
     assertCan(s, "content.write", { business }, "Недостаточно прав для монтажа видео.");
     const ids = z.array(z.string().uuid()).max(FROM_MATERIALS.maxClips).parse((url.searchParams.get("stored") ?? "").split(",").filter(Boolean));
     const lang = z.enum(["lv", "ru", "en"]).parse(url.searchParams.get("lang"));
-    return json({ ids: await storedSpeechMaterialIds(business, ids, lang) });
+    return json({ ids: await storedSpeechMaterialIds(s, business, ids, lang) });
   }
   const st = fromMaterialsState(url.searchParams.get("job") ?? "", s.userId);
   if (!st) throw new HttpError(404, "Сборка не найдена (сервер перезапускался?). Запустите ещё раз.");

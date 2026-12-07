@@ -46,7 +46,7 @@ import { detectLanguage } from "./caption-text";
 import { smoothBroll } from "./broll";
 import { storeBrollClip } from "./broll-clip";
 import type { MontageInsert } from "./doc";
-import { whisperAvailable, whisperWords, type LocalWord } from "./whisper-local";
+import { whisperAvailable, whisperWordsRaw, withWhisperSlot, type LocalWord } from "./whisper-local";
 import { saveSpeech, storedSpeech } from "./speech-store";
 import { MONTAGE_OWNER_RULES, ownerRulesBlock } from "@/lib/content/owner-rules";
 
@@ -895,25 +895,33 @@ export async function recogniseClips(clips: SpeechClip[], speechLanguage: Lang |
   }
   if (!(await whisperAvailable())) return;
   const voiced = clips.filter((c) => c.pcm && c.spans.length && !c.words.length && !(c.m.assetId && stored.has(c.m.assetId)));
-  let done = 0;
-  for (const c of voiced) {
-    onProgress(++done, voiced.length);
-    try {
-      const r = await whisperWords(c.pcm as Float32Array, ANALYSIS_RATE, speechLanguage ?? "auto", "montage");
-      if (c.m.assetId && (r.language === "lv" || r.language === "ru" || r.language === "en")) await saveSpeech(c.m.assetId, r.language, r.words).catch(() => undefined);
-      // word ends fitted to the sound (whisper.cpp gives the starts; a word used to run on into the pause)
-      const heard = fitWordsToSound(r.words, speechRegions(c.pcm as Float32Array, ANALYSIS_RATE));
-      c.words = heard.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
-    } catch (e) { console.error("[from-materials] whisper", (e as Error).message); }
-  }
+  if (!voiced.length) return;
+  // ONE slot for the whole montage (not per clip): a background recognition can never slip in between two clips of this montage
+  await withWhisperSlot("montage", async () => {
+    let done = 0;
+    for (const c of voiced) {
+      onProgress(++done, voiced.length);
+      try {
+        const r = await whisperWordsRaw(c.pcm as Float32Array, ANALYSIS_RATE, speechLanguage ?? "auto");
+        if (c.m.assetId && (r.language === "lv" || r.language === "ru" || r.language === "en")) await saveSpeech(c.m.assetId, r.language, r.words).catch(() => undefined);
+        // word ends fitted to the sound (whisper.cpp gives the starts; a word used to run on into the pause)
+        const heard = fitWordsToSound(r.words, speechRegions(c.pcm as Float32Array, ANALYSIS_RATE));
+        c.words = heard.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
+      } catch (e) { console.error("[from-materials] whisper", (e as Error).message); }
+    }
+  });
 }
 
-/** Of these materials (of this business), the ids whose speech is already recognised on the server in this language — the browser skips them. */
-export async function storedSpeechMaterialIds(business: Business, materialIds: readonly string[], language: string): Promise<string[]> {
+/**
+ * Of these materials (of this business), the ids whose speech is already recognised on the server in this language — the browser skips them.
+ * Read rules of the pool: `pool.read` with the material's business and the asset's data class («Общее» only for who may read it).
+ */
+export async function storedSpeechMaterialIds(s: Session, business: Business, materialIds: readonly string[], language: string): Promise<string[]> {
   if (!materialIds.length) return [];
-  const rows = await db().select({ id: schema.materialItems.id, assetId: schema.materialItems.assetId, business: schema.materialItems.business }).from(schema.materialItems)
-    .where(and(inArray(schema.materialItems.id, [...materialIds]), isNull(schema.materialItems.deletedAt)));
-  const mine = rows.filter((r) => r.assetId && (!r.business || r.business === business));
+  const rows = await db().select({ id: schema.materialItems.id, assetId: schema.materialItems.assetId, business: schema.materialItems.business, dataClass: schema.assets.dataClass }).from(schema.materialItems)
+    .innerJoin(schema.assets, eq(schema.assets.id, schema.materialItems.assetId))
+    .where(and(inArray(schema.materialItems.id, [...materialIds]), isNull(schema.materialItems.deletedAt), isNull(schema.assets.deletedAt)));
+  const mine = rows.filter((r) => r.assetId && (!r.business || r.business === business) && can(s, "pool.read", { type: "material", business: r.business, dataClass: r.dataClass } as never));
   const stored = await storedSpeech(mine.map((r) => r.assetId as string), language);
   return mine.filter((r) => stored.has(r.assetId as string)).map((r) => r.id);
 }

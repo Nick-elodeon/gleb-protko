@@ -94,11 +94,11 @@ async function writeInLanguage(s: Session, idea: typeof schema.contentIdeas.$inf
   const weekStart = weekStartOf(date);
   const free = await freeSlots(idea.business!, weekStart);
   const slot = free.slots[0];
-  if (!slot) throw new UserError("В этой неделе Threads нет свободного места для нового поста.", 409);
+  if (!slot) throw new UserError(tl("content.threadsFromIdea.noSlot"), 409);
   const focus = `${tl("content.threadsFromIdea.topicOnly", { lang: tl(`content.brief.lang${language === "lv" ? "Lv" : language === "en" ? "En" : "Ru"}`) })} «${idea.title}». ${(idea.hook ?? "").trim()}`.slice(0, 600);
   const out = await writeThreadsWeek(s, { business: idea.business!, weekStart, language, focus, slots: [slot], recent: [] });
   const p = out.posts[0];
-  if (!p) throw new UserError("ИИ не дал годного поста Threads. Попробуйте ещё раз.", 409);
-  if (language !== "ru" && cyrillicWords(language, [p.text, p.hook, p.photoBrief, p.replyIdea, ...(p.pollOptions ?? [])]).length) throw new UserError("В тексте остались слова другого языка. Попробуйте ещё раз.", 409);
+  if (!p) throw new UserError(tl("content.threadsFromIdea.noPost"), 409);
+  if (language !== "ru" && cyrillicWords(language, [p.text, p.hook, p.photoBrief, p.replyIdea, ...(p.pollOptions ?? [])]).length) throw new UserError(tl("content.threadsFromIdea.leak"), 409);
   return { network: "threads", kind: p.kind, text: p.text, topicTag: p.topicTag ?? "", pollOptions: p.pollOptions ?? null, photoBrief: p.photoBrief ?? null, replyIdea: p.replyIdea ?? null };
 }

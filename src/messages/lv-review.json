@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 4096,
-    "lvDraft": 4096,
+    "ru": 4099,
+    "lvDraft": 4099,
     "lvMissing": 0
   },
   "draft": {
@@ -1839,6 +1839,9 @@
     "content.threadsFromIdea.exists": "draft",
     "content.threadsFromIdea.hint": "draft",
     "content.threadsFromIdea.inWeek": "draft",
+    "content.threadsFromIdea.leak": "draft",
+    "content.threadsFromIdea.noPost": "draft",
+    "content.threadsFromIdea.noSlot": "draft",
     "content.threadsFromIdea.open": "draft",
     "content.threadsFromIdea.topicOnly": "draft",
     "content.threadsFromIdea.working": "draft",

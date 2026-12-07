@@ -11,7 +11,10 @@ it("plan footage is the original shoot: never a montage draft or an exported mon
     return { a: a!.id, m: m!.id };
   };
   const sys = await mk("system", "Сборка: x"); const raw = await mk("telegram", "raw"); const exp = await mk("web", "export");
+  const old = await mk("web", "old export");
+  await db().update(schema.assets).set({ originalName: "Ledus vanna Polar: pirmais raunds (LV).mp4" } as never).where((await import("drizzle-orm")).eq(schema.assets.id, old.a));
+  await db().insert(schema.videoProjects).values({ business: "polar", title: "Ledus vanna Polar: pirmais raunds", sourceName: "x.mp4", sourceBytes: 1, durationSec: 10, speechLanguage: "lv", currentVersion: 1 } as never);
   await db().insert(schema.videoProjects).values({ business: "polar", title: "p", sourceName: "x.mp4", sourceBytes: 1, durationSec: 10, speechLanguage: "lv", currentVersion: 1, exportAssetId: exp.a } as never);
   const picked = await ideaAssets({ details: {}, format: "reel", business: "polar", title: "x", hook: "" } as never);
-  expect(picked).not.toContain(sys.a); expect(picked).not.toContain(exp.a); expect(picked).toContain(raw.a);
+  expect(picked).not.toContain(sys.a); expect(picked).not.toContain(exp.a); expect(picked).not.toContain(old.a); expect(picked).toContain(raw.a);
 });

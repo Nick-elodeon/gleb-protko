@@ -298,6 +298,8 @@ export async function attachExport(s: Session, projectId: string, input: ExportI
   const asset = await ingestBuffer({ buf: input.buf, mime: input.mime || "video/mp4", name: input.name || "montage.mp4", source: "web", userId: s.userId, business: p.business });
   await db().transaction(async (tx) => {
     await tx.update(schema.videoProjects).set({ exportAssetId: asset.id, exportedVersion: input.version, exportedAt: new Date(), status: "ready", updatedAt: new Date() }).where(eq(schema.videoProjects.id, projectId));
+    // a finished montage in «Материалы» is named as such (the plan never takes it as footage: published-import.ts)
+    await tx.update(schema.materialItems).set({ title: `Монтаж: ${p.title}`.slice(0, 120), updatedAt: new Date() }).where(and(eq(schema.materialItems.assetId, asset.id), isNull(schema.materialItems.title)));
     await mutate(tx, { entityType: "video_project", entityId: projectId, action: "export", actor: userActor(s.userId), changes: { exportedVersion: [p.exportedVersion, input.version], exportAssetId: [p.exportAssetId, asset.id] } });
   });
   if (p.postId) await pushExportToPost(p.postId, asset.id, s.userId);

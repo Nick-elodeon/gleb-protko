@@ -73,7 +73,7 @@ type Bg = { assetId: string | null; origin: SlideLayer["origin"]; note?: string;
 /** What the person reads on a slide whose AI picture could not be made (the provider's own words, then what the slide got instead). */
 export function pictureNote(why: string | undefined, photo: boolean): string {
   const reason = (why ?? "картинка не нарисована").replace(/\s*—\s*(шаг делает человек|возьмите своё фото или типографику)\.?$/u, "").replace(/\.$/u, "");
-  return `Картинку для слайда нарисовать не удалось: ${reason}. ${photo ? "Взято фото из ваших материалов (без людей, по теме)." : "Слайд оформлен типографикой: свой фон можно выбрать вручную."}`;
+  return `Картинку для слайда нарисовать не удалось: ${reason}. ${photo ? "Взято фото из ваших материалов (по теме)." : "Слайд оформлен типографикой: свой фон можно выбрать вручную."}`;
 }
 
 async function resolveBackgrounds(i: BuildInput, brief: Brief, prev: SlideLayer[] | null): Promise<Bg[]> {

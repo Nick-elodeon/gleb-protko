@@ -23,9 +23,19 @@ export const notPanelOutput = (): SQL => sql`(coalesce(${schema.assets.source}, 
   and not exists (select 1 from ${schema.posts} p where p.output_asset_ids ? ${schema.assets.id}::text))`;
 
 /**
- * SQL over `material_items`: what an AUTOMATIC pick may use as a public picture. A photo only when a person or the detector marked it
- * «без людей» (a client's face or a man in a plunge must never be chosen by the machine); video footage is the owner's own shoot and
+ * SQL over `material_items`: what an AUTOMATIC pick may use as a public picture. A photo «без людей», or with people who consented
+ * (peopleConsentOk; an unchecked face or a man in a plunge without consent is never chosen by the machine); video footage is the owner's own shoot and
  * stays allowed (people in a Reel are the owner's call, and speech is gated separately). One rule for every auto-pick place: the plan
  * idea's own materials (chosen by the idea engine, not by a person) and the pool fallback both use it.
  */
-export const autoPickPeopleOk = (): SQL => sql`(${schema.materialItems.kind} = 'video' or ${schema.materialItems.peopleState} = 'none')`;
+export const autoPickPeopleOk = (): SQL => sql`(${schema.materialItems.kind} = 'video' or ${peopleConsentOk()})`;
+
+/**
+ * SQL: a photo may be a public picture without asking — «без людей», or people WITH the shoot's valid «люди согласны» (organic consent
+ * row, not revoked, not expired) and no possible minors and no special data (owner 07.12: material photos with people are fine when it
+ * fits; the same rule the publication gate already enforces). Such a photo is never shown to an AI model (aiMayShowAsset stays strict).
+ */
+export const peopleConsentOk = (): SQL => sql`(${schema.materialItems.peopleState} = 'none' or (
+  ${schema.materialItems.minorsPossible} = false and ${schema.materialItems.sensitive} = false
+  and exists (select 1 from ${schema.materialConsents} mc where mc.material_id = ${schema.materialItems.id} and mc.scope = 'photo_organic'
+    and mc.revoked_at is null and mc.valid_until > now())))`;

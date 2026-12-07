@@ -166,7 +166,7 @@ async function setDesignNow(postId: string, input: z.infer<typeof DesignChoice>,
 /**
  * «Что за фоном слайда»: the person changes the planned source of one slide. `design` — a designed slide without a photo;
  * `ai` — a generated picture (only when generation is available, otherwise a plain refusal); `brand-photo` — the next suitable photo of the
- * brand's materials (same rules as the automatic fallback: this brand or «Общее», no people, ready). The other slides keep their pictures.
+ * brand's materials (same rules as the automatic fallback: this brand or «Общее», no people or people who consented, ready). The other slides keep their pictures.
  */
 export async function setSlideSource(postId: string, slide: number, source: "design" | "ai" | "brand-photo", actor: Actor) {
   const { composition, post } = await editable(postId);
@@ -187,7 +187,7 @@ export async function setSlideSource(postId: string, slide: number, source: "des
   } else {
     const used = Object.values(keep).map((k) => k.assetId).filter((x): x is string => Boolean(x));
     const [pick] = await pickBrandPhotos(post.business, [`${s.copy.headline} ${s.copy.body}`], used, { anyFits: true });
-    if (!pick) throw new UserError("В материалах бренда нет подходящего фото без людей.", 409);
+    if (!pick) throw new UserError("В материалах бренда нет подходящего по теме фото (без людей или с согласием людей на съёмку).", 409);
     keep[slide - 1] = { assetId: pick.assetId, origin: "user" };
   }
   const built = await buildVersion({ postId, composition: next, caption: post.caption, source: "edit", instruction: `Слайд ${slide}: фон — ${source === "ai" ? "картинка" : "фото из материалов"}`, actorId: actor.id ?? null, forced: keep as never });

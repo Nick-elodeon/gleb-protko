@@ -12,7 +12,7 @@ import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Business } from "@/lib/db/schema";
 import { aiMayDescribe } from "@/lib/pool/gate";
-import { notPanelOutput, notPublishedImport } from "@/lib/pool/published-import";
+import { notPanelOutput, notPublishedImport, peopleConsentOk } from "@/lib/pool/published-import";
 import { topicScore } from "@/lib/pool/topic-match";
 
 export type BrandPhoto = { assetId: string; materialId: string };
@@ -28,15 +28,16 @@ export async function pickBrandPhotos(business: Business, hints: string[], exclu
     .from(schema.materialItems).innerJoin(schema.assets, eq(schema.assets.id, schema.materialItems.assetId))
     .where(and(
       eq(schema.materialItems.kind, "photo"), isNotNull(schema.materialItems.assetId), isNull(schema.materialItems.deletedAt),
-      eq(schema.materialItems.state, "ready"), eq(schema.materialItems.peopleState, "none"),
+      eq(schema.materialItems.state, "ready"), peopleConsentOk(),
       or(eq(schema.materialItems.business, business), isNull(schema.materialItems.business)),
       inArray(schema.materialItems.rights, ["own", "stock_licensed"]), isNull(schema.assets.deletedAt), eq(schema.assets.kind, "image"),
       inArray(schema.assets.dataClass, ["C0", "C1", "C2"]), notPublishedImport(), notPanelOutput(),
     ))
     .orderBy(asc(schema.materialItems.usesCount), asc(sql`coalesce(${schema.materialItems.lastUsedAt}, 'epoch'::timestamptz)`), asc(schema.materialItems.id)).limit(60);
   const taken = new Set(exclude);
-  const ok = rows.filter((r) => r.m.assetId && !taken.has(r.m.assetId) && aiMayDescribe(r.m, { describePeopleless: true, assetClass: r.dataClass }).ok
-    && ["human", "detector"].includes(r.m.peopleSource ?? ""));
+  // «без людей» must be confirmed (person/detector) and AI-describable; people photos passed the consent rule in SQL (never shown to AI)
+  const ok = rows.filter((r) => r.m.assetId && !taken.has(r.m.assetId) && (r.m.peopleState !== "none"
+    || (aiMayDescribe(r.m, { describePeopleless: true, assetClass: r.dataClass }).ok && ["human", "detector"].includes(r.m.peopleSource ?? ""))));
   const pool = ok.map((r) => ({ id: r.m.id, assetId: r.m.assetId!, text: [r.m.title ?? "", r.m.description ?? "", ...(r.m.tagsAi ?? []), ...(r.m.tagsManual ?? [])].join(" ") }));
   const out: Array<BrandPhoto | null> = [];
   for (const hint of hints) {

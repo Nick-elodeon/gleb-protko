@@ -1,0 +1,313 @@
+/**
+ * «Cenu pielikums» — the client's price appendix of an estimate, A4 PDF on the server (the panel's own PDF writer, Manrope with
+ * Latvian diacritics and Cyrillic, the HomeStory logo from Tame.xlsx). The same blocks and order as the sheet «Tāme»: requisites,
+ * Nr./date, client, «Pasūtījuma parametri», «Detalizēti parametri» per room, «Papildus pakalpojumi», montāža, transports,
+ * piezīmes, delivery / montage choice, signatures, prepayment schedule. Never the internal cost section.
+ */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { PAGE_H, PAGE_W, PdfDoc, PdfImage, TtfFont, type Rgb } from "../billing/pdf-writer";
+import { pdfMoney } from "../billing/invoice-pdf";
+import type { EstimateResult } from "./calc";
+import type { EstimateDoc, EstimateLang } from "./types";
+
+export type PdfCompany = { name: string; regNo: string; vatNo: string; address: string; phone: string; email: string; iban: string; bank: string };
+
+/** Requisites printed on the sheet (F1 of «Tāme»): used when «Реквизиты» in the settings are empty. */
+export const SHEET_COMPANY: PdfCompany = {
+  name: "SIA “HOMESTORY”", regNo: "44103132266", vatNo: "LV44103132266", address: "Rīga, Brīvības iela 148A – 2, LV-1012", phone: "", email: "", iban: "", bank: "",
+};
+
+const L = {
+  lv: {
+    appendix: "Cenu pielikums", spec: "Pasūtījuma specifikācija Nr.", of: "no", reg: "Reģistrācijas numurs", vat: "PVN numurs",
+    client: "Pasūtītājs (V., Uzv.)", address: "Adrese", phone: "Telefona numurs", orderNo: "Pasūtījuma numurs", orderDate: "Pasūtījuma datums", early: "Priekšlaicīga pasūtījuma izpilde",
+    params: "Pasūtījuma parametri", product: "Izstrādājuma veids", windows: "Logu skaits", montage: "Montāža", transport: "Transporta pakalpojumi",
+    total: "Kopējā summa", discount: "Atlaide", totalDisc: "Kopējā summa ar piemēroto atlaidi", vatIn: "T. sk. PVN", detail: "Detalizēti parametri",
+    room: "Istabas nosaukums", width: "Loga platums", height: "Loga augstums", cornice: "Karnīze", name: "Nosaukums", kind: "Veids", qty: "Skaits/metri",
+    price: "Cena, EUR", lineDisc: "Atlaide", sum: "Kopējā summa, EUR", kopa: "KOPĀ", vatLine: "t.sk. PVN", extras: "Papildus pakalpojumi", montageFee: "Montāžas maksa",
+    posTotal: "Kopējā summa", perWindow: "par logu", notes: "Piezīmes", delivery: "Piegāde uz adresi", self: "Klients patstāvīgi", company: "Uzņēmums piegādā",
+    noMontage: "Bez montāžas", withMontage: "Ar montāžu", agree: "Pasūtījums sastādīts pareizi, izmēriem un veidam piekrītu", master: "Uzvārds, meistara paraksts",
+    customer: "Uzvārds, pasūtītāja paraksts", prepay: "Priekšapmaksa", date: "Datums", amount: "Summa, EUR", balance: "Atlikums, EUR", masterSign: "Meistara paraksts",
+    designer: "Dizainera paraksts", page: "Lapa", m: "m",
+    lines: { fabric: "Audums", work: "Darbs", tape: "Lenta", hooks: "Furnitūra" },
+  },
+  ru: {
+    appendix: "Ценовое приложение", spec: "Спецификация заказа №", of: "от", reg: "Регистрационный номер", vat: "Номер плательщика НДС",
+    client: "Заказчик (имя, фамилия)", address: "Адрес", phone: "Телефон", orderNo: "Номер заказа", orderDate: "Дата заказа", early: "Досрочное выполнение заказа",
+    params: "Параметры заказа", product: "Вид изделия", windows: "Количество окон", montage: "Монтаж", transport: "Транспортные услуги",
+    total: "Общая сумма", discount: "Скидка", totalDisc: "Общая сумма с учётом скидки", vatIn: "В т. ч. НДС", detail: "Подробные параметры",
+    room: "Помещение", width: "Ширина окна", height: "Высота окна", cornice: "Карниз", name: "Наименование", kind: "Вид", qty: "Кол-во/метры",
+    price: "Цена, EUR", lineDisc: "Скидка", sum: "Сумма, EUR", kopa: "ИТОГО", vatLine: "в т.ч. НДС", extras: "Дополнительные услуги", montageFee: "Стоимость монтажа",
+    posTotal: "Общая сумма", perWindow: "за окно", notes: "Примечания", delivery: "Доставка по адресу", self: "Клиент самостоятельно", company: "Доставляет компания",
+    noMontage: "Без монтажа", withMontage: "С монтажом", agree: "Заказ составлен верно, с размерами и видом согласен(-на)", master: "Фамилия, подпись мастера",
+    customer: "Фамилия, подпись заказчика", prepay: "Предоплата", date: "Дата", amount: "Сумма, EUR", balance: "Остаток, EUR", masterSign: "Подпись мастера",
+    designer: "Подпись дизайнера", page: "Стр.", m: "м",
+    lines: { fabric: "Ткань", work: "Работа", tape: "Лента", hooks: "Фурнитура" },
+  },
+  en: {
+    appendix: "Price appendix", spec: "Order specification No.", of: "of", reg: "Registration No.", vat: "VAT No.",
+    client: "Customer (name, surname)", address: "Address", phone: "Phone", orderNo: "Order number", orderDate: "Order date", early: "Early execution of the order",
+    params: "Order parameters", product: "Product type", windows: "Number of windows", montage: "Installation", transport: "Transport services",
+    total: "Total amount", discount: "Discount", totalDisc: "Total with discount", vatIn: "Incl. VAT", detail: "Detailed parameters",
+    room: "Room", width: "Window width", height: "Window height", cornice: "Cornice", name: "Item", kind: "Type", qty: "Qty/metres",
+    price: "Price, EUR", lineDisc: "Discount", sum: "Amount, EUR", kopa: "TOTAL", vatLine: "incl. VAT", extras: "Additional services", montageFee: "Installation fee",
+    posTotal: "Total", perWindow: "per window", notes: "Notes", delivery: "Delivery to the address", self: "Customer collects", company: "Company delivers",
+    noMontage: "Without installation", withMontage: "With installation", agree: "The order is drawn up correctly; I agree with the sizes and type", master: "Surname, master's signature",
+    customer: "Surname, customer's signature", prepay: "Prepayment", date: "Date", amount: "Amount, EUR", balance: "Balance, EUR", masterSign: "Master's signature",
+    designer: "Designer's signature", page: "Page", m: "m",
+    lines: { fabric: "Fabric", work: "Work", tape: "Tape", hooks: "Hardware" },
+  },
+} as const;
+export const PDF_LANGS = Object.keys(L) as EstimateLang[];
+
+let fonts: { regular: TtfFont; bold: TtfFont } | null = null;
+let logo: PdfImage | null | undefined;
+function assets() {
+  const root = process.cwd();
+  if (!fonts) {
+    const dir = path.resolve(root, "assets/fonts");
+    fonts = { regular: new TtfFont(readFileSync(path.join(dir, "Manrope-Medium.ttf")), "Manrope-Medium"), bold: new TtfFont(readFileSync(path.join(dir, "Manrope-Bold.ttf")), "Manrope-Bold") };
+  }
+  if (logo === undefined) {
+    try { logo = PdfImage.fromPng(readFileSync(path.resolve(root, "assets/estimates/homestory-logo.png"))); } catch (e) { console.error("[estimate-pdf] logo", e); logo = null; }
+  }
+  return { ...fonts, logo };
+}
+
+const INK: Rgb = [0.1, 0.11, 0.11], MUTED: Rgb = [0.42, 0.44, 0.43], SOFT: Rgb = [0.95, 0.95, 0.94], LINE: Rgb = [0.85, 0.85, 0.83], DARK: Rgb = [0, 0, 0];
+const fmtDate = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : d);
+const fmtQty = (n: number) => { const r = Math.round(n * 1000) / 1000; return Number.isInteger(r) ? String(r) : String(r).replace(".", ","); };
+const money = (c: number) => pdfMoney(c, false);
+
+function wrap(font: TtfFont, text: string, size: number, maxW: number): string[] {
+  const out: string[] = [];
+  for (const para of text.split(/\r?\n/)) {
+    let cur = "";
+    for (const word of para.split(/\s+/).filter(Boolean)) {
+      const t = cur ? `${cur} ${word}` : word;
+      if (font.width(t, size) <= maxW) { cur = t; continue; }
+      if (cur) out.push(cur);
+      cur = word;
+    }
+    out.push(cur);
+  }
+  return out;
+}
+
+export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { company: PdfCompany; lang?: EstimateLang }): Buffer {
+  const lang = o.lang ?? doc.language ?? "lv";
+  const t = L[lang] ?? L.lv;
+  const { regular, bold, logo: img } = assets();
+  const pdf = new PdfDoc();
+  const M = 40, W = PAGE_W - 2 * M, BOTTOM = 56;
+  let y = PAGE_H - M;
+  const c = o.company;
+  const title = `${t.spec} ${doc.number}${doc.date ? ` ${t.of} ${fmtDate(doc.date)}` : ""}`;
+  pdf.setTitle(`${t.appendix} — ${title}`);
+  const need = (h: number) => { if (y - h < BOTTOM) { pdf.addPage(); y = PAGE_H - M; } };
+
+  // ---- header: logo + requisites (F1 of the sheet)
+  const logoH = 50, logoW = img ? (img.width / img.height) * logoH : 0;
+  if (img) pdf.image(img, M, y - logoH, logoW, logoH);
+  const req = [c.name, `${t.reg}: ${c.regNo}`, c.vatNo ? `${t.vat}: ${c.vatNo}` : "", c.address, [c.phone, c.email].filter(Boolean).join(" · ")].filter((x) => x && !/:\s*$/.test(x));
+  let ry = y - 10;
+  req.forEach((line, i) => { pdf.text(i ? regular : bold, i ? 8.5 : 11, PAGE_W - M, ry, line, { align: "right", color: i ? MUTED : INK }); ry -= i ? 11 : 14; });
+  y = Math.min(y - logoH, ry) - 18;
+  pdf.text(regular, 9, M, y, t.appendix.toUpperCase(), { color: MUTED });
+  y -= 18;
+  pdf.text(bold, 15, M, y, title);
+  y -= 12;
+  pdf.line(M, y, PAGE_W - M, y, { color: DARK, width: 1.2 });
+  y -= 18;
+
+  // ---- client (C6..C8 / H6..H8)
+  const kv = (x: number, yy: number, k: string, v: string, w: number) => {
+    pdf.text(regular, 8, x, yy, k, { color: MUTED });
+    const ls = wrap(bold, v || "—", 9.5, w);
+    ls.slice(0, 2).forEach((s, i) => pdf.text(bold, 9.5, x, yy - 12 - i * 11, s));
+    return 12 + Math.min(2, ls.length) * 11 + 6;
+  };
+  const colW = W / 2 - 10;
+  let yl = y, yr = y;
+  yl -= kv(M, yl, t.client, doc.client.name, colW);
+  yl -= kv(M, yl, t.address, doc.client.address, colW);
+  yl -= kv(M, yl, t.phone, doc.client.phone, colW);
+  yr -= kv(M + W / 2 + 10, yr, t.orderNo, doc.orderNo, colW);
+  yr -= kv(M + W / 2 + 10, yr, t.orderDate, fmtDate(doc.orderDate), colW);
+  yr -= kv(M + W / 2 + 10, yr, t.early, doc.early, colW);
+  y = Math.min(yl, yr) - 6;
+
+  // ---- Pasūtījuma parametri (C11..J15)
+  const boxH = 74;
+  need(boxH + 30);
+  pdf.text(bold, 11, M, y, t.params);
+  y -= 10;
+  pdf.rect(M, y - boxH, W, boxH, SOFT);
+  const row = (x: number, yy: number, k: string, v: string, strong = false, w = W / 2 - 24) => {
+    pdf.text(regular, 9, x, yy, k, { color: MUTED });
+    pdf.text(strong ? bold : regular, strong ? 10.5 : 9.5, x + w, yy, v, { align: "right" });
+  };
+  let by = y - 16;
+  const lx = M + 12, rx = M + W / 2 + 12;
+  row(lx, by, t.product, r.productType || "—"); row(rx, by, t.total, money(r.total)); by -= 15;
+  row(lx, by, t.windows, String(r.windows)); row(rx, by, t.discount, doc.discount ? `${fmtQty(doc.discount)} % (−${money(r.discount)})` : "—"); by -= 15;
+  row(lx, by, t.montage, doc.montageMode === "with" ? money(r.montage) : t.noMontage); row(rx, by, t.totalDisc, `${money(r.totalWithDiscount)} €`, true); by -= 15;
+  row(lx, by, t.transport, doc.delivery.mode === "client" ? t.self : money(r.delivery)); row(rx, by, t.vatIn, money(r.vat));
+  y -= boxH + 22;
+
+  // ---- Detalizēti parametri, per position
+  const cols = { name: M + 4, kind: M + 92, qty: M + W - 230, price: M + W - 150, disc: M + W - 92, sum: M + W - 4 };
+  const anyDisc = doc.positions.some((p) => p.blocks.some((b) => Object.values(b.lines).some((l) => l.discount > 0)) || p.extras.some((e) => e.discount > 0));
+  const head = () => {
+    pdf.rect(M, y - 5, W, 17, SOFT);
+    pdf.text(bold, 7.5, cols.name, y, t.name, { color: MUTED });
+    pdf.text(bold, 7.5, cols.kind, y, t.kind, { color: MUTED });
+    pdf.text(bold, 7.5, cols.qty, y, t.qty, { color: MUTED, align: "right" });
+    pdf.text(bold, 7.5, cols.price, y, t.price, { color: MUTED, align: "right" });
+    if (anyDisc) pdf.text(bold, 7.5, cols.disc, y, t.lineDisc, { color: MUTED, align: "right" });
+    pdf.text(bold, 7.5, cols.sum, y, t.sum, { color: MUTED, align: "right" });
+    y -= 17;
+  };
+  const line = (name: string, kind: string, qty: number, price: number, disc: number, sum: number) => {
+    const ks = wrap(regular, kind, 8.5, cols.qty - cols.kind - 46);
+    const h = Math.max(1, ks.length) * 10 + 4;
+    need(h + 4);
+    pdf.text(regular, 8.5, cols.name, y, name);
+    ks.forEach((s, i) => pdf.text(regular, 8.5, cols.kind, y - i * 10, s));
+    pdf.text(regular, 8.5, cols.qty, y, fmtQty(qty), { align: "right" });
+    pdf.text(regular, 8.5, cols.price, y, money(price), { align: "right" });
+    if (anyDisc) pdf.text(regular, 8.5, cols.disc, y, disc ? `${fmtQty(disc)} %` : "", { align: "right" });
+    pdf.text(regular, 8.5, cols.sum, y, money(sum), { align: "right" });
+    y -= h;
+    pdf.line(M, y + 6, PAGE_W - M, y + 6, { color: LINE, width: 0.4 });
+  };
+  const total = (k: string, v: number, vat: number) => {
+    need(26);
+    pdf.text(bold, 8.5, cols.price, y, k, { align: "right" });
+    pdf.text(bold, 9, cols.sum, y, money(v), { align: "right" });
+    y -= 11;
+    pdf.text(regular, 7.5, cols.price, y, t.vatLine, { align: "right", color: MUTED });
+    pdf.text(regular, 7.5, cols.sum, y, money(vat), { align: "right", color: MUTED });
+    y -= 14;
+  };
+  need(40);
+  pdf.text(bold, 11, M, y, t.detail);
+  y -= 16;
+  doc.positions.forEach((p, i) => {
+    const pr = r.positions[i];
+    need(70);
+    const name = [p.room.trim() || `#${i + 1}`, p.productType.trim()].filter(Boolean).join(" · ");
+    pdf.text(bold, 10, M, y, `${t.room}: ${name}`);
+    y -= 13;
+    const dims = [
+      `${t.windows}: ${pr.windows}`,
+      p.width ? `${t.width}: ${fmtQty(p.width)} ${t.m}` : "", p.height ? `${t.height}: ${fmtQty(p.height)} ${t.m}` : "",
+      p.cornice ? `${t.cornice}: ${fmtQty(p.cornice)} ${t.m}` : "",
+    ].filter(Boolean).join("   ");
+    pdf.text(regular, 8.5, M, y, dims, { color: MUTED });
+    y -= 14;
+    pr.blocks.forEach((b) => {
+      const ls = b.lines.filter((l) => l.qty > 0 || l.total > 0);
+      if (!ls.length) return;
+      head();
+      for (const l of ls) line(t.lines[l.key], l.name, l.qty, l.price, l.discount, l.total);
+      total(t.kopa, b.total, b.vat);
+    });
+    const ex = p.extras.map((e, j) => ({ e, x: pr.extras[j] })).filter(({ x }) => x.qty > 0 || x.total > 0);
+    if (ex.length) {
+      need(40);
+      pdf.text(bold, 9, M, y, `${t.extras}:`);
+      y -= 13;
+      head();
+      for (const { e, x } of ex) line(e.name, e.variant, x.qty, e.price, e.discount, x.total);
+      total(t.kopa, pr.extrasTotal, pr.extrasVat);
+    }
+    if (pr.montage > 0) {
+      need(16);
+      pdf.text(regular, 9, cols.price, y, t.montageFee, { align: "right" });
+      pdf.text(bold, 9, cols.sum, y, money(pr.montage), { align: "right" });
+      y -= 14;
+    }
+    need(30);
+    pdf.line(M + W / 2, y + 6, PAGE_W - M, y + 6, { color: INK, width: 0.8 });
+    y -= 6;
+    const k = pr.windows > 1 ? `${t.posTotal} (${money(pr.perWindow)} ${t.perWindow} × ${pr.windows})` : t.posTotal;
+    pdf.text(bold, 9.5, cols.price, y, k, { align: "right" });
+    pdf.text(bold, 10.5, cols.sum, y, money(pr.total), { align: "right" });
+    y -= 11;
+    pdf.text(regular, 7.5, cols.price, y, t.vatLine, { align: "right", color: MUTED });
+    pdf.text(regular, 7.5, cols.sum, y, money(pr.vat), { align: "right", color: MUTED });
+    y -= 22;
+  });
+
+  // ---- notes (C53)
+  if (doc.notes.trim()) {
+    const ls = wrap(regular, doc.notes, 9, W);
+    need(20 + Math.min(ls.length, 6) * 11);
+    pdf.text(bold, 9.5, M, y, `${t.notes}:`);
+    y -= 13;
+    for (const s of ls) { need(12); pdf.text(regular, 9, M, y, s); y -= 11; }
+    y -= 8;
+  }
+
+  // ---- delivery / montage choice (C57..I59)
+  need(60);
+  const box = (x: number, yy: number, on: boolean, label: string) => {
+    pdf.strokeRect(x, yy - 2, 9, 9, { color: INK, width: 0.7 });
+    if (on) { pdf.line(x + 1.5, yy + 2.5, x + 3.8, yy, { color: INK, width: 1.2 }); pdf.line(x + 3.8, yy, x + 7.8, yy + 6, { color: INK, width: 1.2 }); }
+    pdf.text(regular, 9, x + 14, yy, label);
+  };
+  pdf.text(bold, 9.5, M, y, t.delivery);
+  pdf.text(bold, 9.5, M + W / 2, y, t.montage);
+  y -= 16;
+  box(M, y, doc.delivery.mode === "client", t.self); box(M + W / 2, y, doc.montageMode === "without", t.noMontage);
+  y -= 15;
+  box(M, y, doc.delivery.mode === "company", `${t.company}${doc.delivery.place ? ` (${doc.delivery.place})` : ""}${doc.delivery.mode === "company" && r.delivery ? ` — ${money(r.delivery)} €` : ""}`);
+  box(M + W / 2, y, doc.montageMode === "with", t.withMontage);
+  y -= 30;
+
+  // ---- signatures (G65, C68 / H68)
+  need(70);
+  pdf.text(regular, 9, M, y, t.agree);
+  y -= 34;
+  pdf.line(M, y, M + W / 2 - 20, y, { color: INK, width: 0.6 });
+  pdf.line(M + W / 2 + 10, y, PAGE_W - M, y, { color: INK, width: 0.6 });
+  y -= 11;
+  pdf.text(regular, 8, M, y, t.master, { color: MUTED });
+  pdf.text(regular, 8, M + W / 2 + 10, y, t.customer, { color: MUTED });
+  y -= 26;
+
+  // ---- prepayment schedule (C71..J75)
+  const rows = doc.payments.length ? doc.payments : [{ label: t.prepay, date: "", amount: null }];
+  need(40 + rows.length * 22);
+  pdf.text(bold, 9.5, M, y, t.prepay);
+  y -= 14;
+  const pc = { n: M + 4, label: M + 18, date: M + 150, sum: M + 280, bal: M + 350, ms: M + 362, ds: M + 440 };
+  pdf.rect(M, y - 5, W, 17, SOFT);
+  for (const [x, k, al] of [[pc.date, t.date, "left"], [pc.sum, t.amount, "right"], [pc.bal, t.balance, "right"], [pc.ms, t.masterSign, "left"], [pc.ds, t.designer, "left"]] as const) {
+    pdf.text(bold, 7.5, x, y, k, { color: MUTED, align: al });
+  }
+  y -= 20;
+  rows.forEach((p, i) => {
+    const res = r.payments[i];
+    pdf.text(regular, 8.5, pc.n, y, `${i + 1}.`, { color: MUTED });
+    pdf.text(regular, 8.5, pc.label, y, p.label);
+    pdf.text(regular, 8.5, pc.date, y, fmtDate(p.date));
+    if (p.amount) pdf.text(regular, 8.5, pc.sum, y, money(p.amount), { align: "right" });
+    if (p.amount && res) pdf.text(regular, 8.5, pc.bal, y, money(res.balance), { align: "right" });
+    y -= 8;
+    pdf.line(M, y, PAGE_W - M, y, { color: LINE, width: 0.4 });
+    y -= 14;
+  });
+
+  // ---- footer on every page is drawn by the page count we know only now
+  const pages = pdf.pageCount;
+  for (let i = 0; i < pages; i++) {
+    pdf.onPage(i, () => {
+      pdf.text(regular, 7.5, M, 30, `${c.name}${c.regNo ? `, ${t.reg} ${c.regNo}` : ""} · ${title}`, { color: MUTED });
+      pdf.text(regular, 7.5, PAGE_W - M, 30, `${t.page} ${i + 1}/${pages}`, { color: MUTED, align: "right" });
+    });
+  }
+  return pdf.toBuffer();
+}

@@ -47,7 +47,7 @@ export type EstimateResult = {
   payments: { amount: Cents; balance: Cents }[];
   paid: Cents;
   balance: Cents;
-  cost: { rows: CostRow[]; total: Cents; margin: Cents; marginPercent: number | null };
+  cost: { rows: CostRow[]; total: Cents; margin: Cents; marginPercent: number | null; revenueNet: Cents };
   productType: string;
   warnings: Warning[];
 };
@@ -219,13 +219,15 @@ export function calcEstimate(doc: EstimateDoc, rules: EstimateRules, catalog: re
   });
   if (doc.costOther) rows.push({ key: "other", name: "", qty: 1, unit: doc.costOther, total: doc.costOther });
   const costTotal = rows.reduce((s, r) => s + r.total, 0);
-  const margin = totalWithDiscount - d.price - costTotal;
+  // Purchase prices are ex-VAT (Tkalns «prices WITHOUT 21% VAT»): margin is counted from the net revenue without delivery.
+  const revenueNet = totalWithDiscount - d.price - vatInside(totalWithDiscount - d.price, rules.vatRate);
+  const margin = revenueNet - costTotal;
   const types = [...new Set(doc.positions.map((p) => p.productType.trim()).filter(Boolean))];
   return {
     positions, windows: positions.reduce((s, p) => s + p.windows, 0), montage: positions.reduce((s, p) => s + p.montage * p.windows, 0),
     positionsTotal, delivery: d.price, deliveryManual: d.manual, total, discount, totalWithDiscount, vat, net: totalWithDiscount - vat,
     payments, paid, balance: totalWithDiscount - paid,
-    cost: { rows, total: costTotal, margin, marginPercent: totalWithDiscount - d.price > 0 ? Math.round((margin / (totalWithDiscount - d.price)) * 1000) / 10 : null },
+    cost: { rows, total: costTotal, margin, marginPercent: revenueNet > 0 ? Math.round((margin / revenueNet) * 1000) / 10 : null, revenueNet },
     productType: doc.productType.trim() || types.join(", "),
     warnings,
   };

@@ -15,3 +15,5 @@ export { competitorDigestAgent } from "@/lib/competitors/digest";
 export { videoEdlAgent, VideoEdlInput, VIDEO_EDL_RULES } from "@/lib/video-editor/edl-agent";
 // S14 + ИИ: серые случаи отписки HomeStory (Polar — никогда).
 export { unsubscribeIntentAgent } from "@/lib/messaging/unsubscribe-gray";
+// «Расчёт смет» HomeStory: описание (текст / голосовое из бота) → черновик сметы.
+export { estimateParserAgent } from "@/lib/estimates/parse";

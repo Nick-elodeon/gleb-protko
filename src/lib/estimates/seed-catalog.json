@@ -1,0 +1,6264 @@
+{
+"version": "sheets+tkalns-2026-12-08",
+"items": [
+{
+"kind": "fabric",
+"code": "fabric:peri tull",
+"name": "Peri Tull",
+"unit": "m",
+"price": 1500,
+"cost": null,
+"data": {
+"blockKind": "tulle",
+"uses": 56,
+"prices": [
+5.0,
+14.0,
+15.0
+]
+},
+"sort": -56
+},
+{
+"kind": "fabric",
+"code": "fabric:yildiz 102",
+"name": "Yildiz 102",
+"unit": "m",
+"price": 1600,
+"cost": null,
+"data": {
+"blockKind": "tulle",
+"uses": 37,
+"prices": [
+16.0,
+18.0
+]
+},
+"sort": -37
+},
+{
+"kind": "fabric",
+"code": "fabric:deko bo",
+"name": "Deko BO",
+"unit": "m",
+"price": 3800,
+"cost": null,
+"data": {
+"blockKind": "blackout",
+"uses": 31,
+"prices": [
+36.0,
+38.0
+]
+},
+"sort": -31
+},
+{
+"kind": "fabric",
+"code": "fabric:vual ekru",
+"name": "Vual ekru",
+"unit": "m",
+"price": 1000,
+"cost": null,
+"data": {
+"blockKind": "tulle",
+"uses": 25,
+"prices": [
+10.0,
+12.0
+]
+},
+"sort": -25
+},
+{
+"kind": "fabric",
+"code": "fabric:sade tull",
+"name": "Sade tull",
+"unit": "m",
+"price": 1800,
+"cost": null,
+"data": {
+"blockKind": "tulle",
+"uses": 7,
+"prices": [
+12.0,
+18.0
+]
+},
+"sort": -7
+},
+{
+"kind": "fabric",
+"code": "fabric:mv",
+"name": "MV",
+"unit": "m",
+"price": 2400,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 6,
+"prices": [
+5.0,
+24.0,
+25.2
+]
+},
+"sort": -6
+},
+{
+"kind": "fabric",
+"code": "fabric:gerster 11746 23",
+"name": "Gerster 11746 23",
+"unit": "m",
+"price": 3200,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 6,
+"prices": [
+32.0
+]
+},
+"sort": -6
+},
+{
+"kind": "fabric",
+"code": "fabric:gerster 11785 20",
+"name": "Gerster 11785 20",
+"unit": "m",
+"price": 3200,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 6,
+"prices": [
+32.0
+]
+},
+"sort": -6
+},
+{
+"kind": "fabric",
+"code": "fabric:mv 2282",
+"name": "MV 2282",
+"unit": "m",
+"price": 2400,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 6,
+"prices": [
+24.0
+]
+},
+"sort": -6
+},
+{
+"kind": "fabric",
+"code": "fabric:hasir",
+"name": "Hasir",
+"unit": "m",
+"price": 3600,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 4,
+"prices": [
+36.0
+]
+},
+"sort": -4
+},
+{
+"kind": "fabric",
+"code": "fabric:mv 2283",
+"name": "MV 2283",
+"unit": "m",
+"price": 2400,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 4,
+"prices": [
+24.0
+]
+},
+"sort": -4
+},
+{
+"kind": "fabric",
+"code": "fabric:yildiz 120",
+"name": "Yildiz 120",
+"unit": "m",
+"price": 1600,
+"cost": null,
+"data": {
+"blockKind": "tulle",
+"uses": 4,
+"prices": [
+16.0
+]
+},
+"sort": -4
+},
+{
+"kind": "fabric",
+"code": "fabric:keep 1077 cream",
+"name": "Keep 1077 cream",
+"unit": "m",
+"price": 1800,
+"cost": null,
+"data": {
+"blockKind": "tulle",
+"uses": 4,
+"prices": [
+18.0
+]
+},
+"sort": -4
+},
+{
+"kind": "fabric",
+"code": "fabric:draper 15",
+"name": "Draper 15",
+"unit": "m",
+"price": 3900,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 4,
+"prices": [
+39.0
+]
+},
+"sort": -4
+},
+{
+"kind": "fabric",
+"code": "fabric:blek 43 col 05",
+"name": "Blek 43 col 05",
+"unit": "m",
+"price": 7200,
+"cost": null,
+"data": {
+"blockKind": "blackout",
+"uses": 3,
+"prices": [
+72.0
+]
+},
+"sort": -3
+},
+{
+"kind": "fabric",
+"code": "fabric:elara bo",
+"name": "Elara BO",
+"unit": "m",
+"price": 5400,
+"cost": null,
+"data": {
+"blockKind": "blackout",
+"uses": 3,
+"prices": [
+54.0
+]
+},
+"sort": -3
+},
+{
+"kind": "fabric",
+"code": "fabric:maslina 60040",
+"name": "Maslina 60040",
+"unit": "m",
+"price": 2400,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 3,
+"prices": [
+24.0
+]
+},
+"sort": -3
+},
+{
+"kind": "fabric",
+"code": "fabric:sade tull ekru",
+"name": "Sade tull ekru",
+"unit": "m",
+"price": 1200,
+"cost": null,
+"data": {
+"blockKind": "tulle",
+"uses": 3,
+"prices": [
+12.0,
+18.0
+]
+},
+"sort": -3
+},
+{
+"kind": "fabric",
+"code": "fabric:hoshi col110",
+"name": "Hoshi col110",
+"unit": "m",
+"price": 3000,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 3,
+"prices": [
+30.0,
+62.0
+]
+},
+"sort": -3
+},
+{
+"kind": "fabric",
+"code": "fabric:goksu 102",
+"name": "Goksu 102",
+"unit": "m",
+"price": 1600,
+"cost": null,
+"data": {
+"blockKind": "tulle",
+"uses": 3,
+"prices": [
+16.0
+]
+},
+"sort": -3
+},
+{
+"kind": "fabric",
+"code": "fabric:iks 1050",
+"name": "IKS 1050",
+"unit": "m",
+"price": 3300,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 3,
+"prices": [
+33.0
+]
+},
+"sort": -3
+},
+{
+"kind": "fabric",
+"code": "fabric:mv 2200",
+"name": "MV 2200",
+"unit": "m",
+"price": 2400,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+24.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:blek 24 col 12",
+"name": "blek 24 col 12",
+"unit": "m",
+"price": 5400,
+"cost": null,
+"data": {
+"blockKind": "blackout",
+"uses": 2,
+"prices": [
+54.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:telamor renata 03",
+"name": "Telamor Renata 03",
+"unit": "m",
+"price": 4100,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+41.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:iks 1016 col 11",
+"name": "IKS 1016 col 11",
+"unit": "m",
+"price": 4200,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+42.0,
+43.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:mv 2229",
+"name": "MV 2229",
+"unit": "m",
+"price": 2400,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+24.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:blek 24 col 44",
+"name": "Blek 24 col 44",
+"unit": "m",
+"price": 5200,
+"cost": null,
+"data": {
+"blockKind": "blackout",
+"uses": 2,
+"prices": [
+52.0,
+54.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:iks blek 24 col 14",
+"name": "IKS Blek 24 col 14",
+"unit": "m",
+"price": 5200,
+"cost": null,
+"data": {
+"blockKind": "blackout",
+"uses": 2,
+"prices": [
+52.0,
+54.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:telamor anie 06",
+"name": "Telamor Anie 06",
+"unit": "m",
+"price": 4100,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+41.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:iks 1050 col 8",
+"name": "IKS 1050 col 8",
+"unit": "m",
+"price": 3300,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+33.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:dessi 1003 0000",
+"name": "Dessi 1003 0000",
+"unit": "m",
+"price": 2500,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+25.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:keep, segre beige",
+"name": "Keep, Segre beige",
+"unit": "m",
+"price": 1600,
+"cost": null,
+"data": {
+"blockKind": "tulle",
+"uses": 2,
+"prices": [
+16.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:bangkok v379",
+"name": "Bangkok V379",
+"unit": "m",
+"price": 5800,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+58.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:iks 532 col 29",
+"name": "IKS 532 col 29",
+"unit": "m",
+"price": 3200,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+32.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:angelo 1041 04",
+"name": "Angelo 1041 04",
+"unit": "m",
+"price": 4500,
+"cost": null,
+"data": {
+"blockKind": "blackout",
+"uses": 2,
+"prices": [
+40.0,
+45.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:blek 43 col 02",
+"name": "Blek 43 col 02",
+"unit": "m",
+"price": 7200,
+"cost": null,
+"data": {
+"blockKind": "blackout",
+"uses": 2,
+"prices": [
+72.0,
+74.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:iks 1021 silver",
+"name": "IKS 1021 Silver",
+"unit": "m",
+"price": 4000,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+40.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:iks 1050 col 09",
+"name": "IKS 1050 col 09",
+"unit": "m",
+"price": 3300,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+33.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:yildiz krem",
+"name": "Yildiz krem",
+"unit": "m",
+"price": 1600,
+"cost": null,
+"data": {
+"blockKind": "tulle",
+"uses": 2,
+"prices": [
+16.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:ms aras ekru",
+"name": "MS aras ekru",
+"unit": "m",
+"price": 2500,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+25.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:iks 1050 col 14",
+"name": "IKS 1050 col 14",
+"unit": "m",
+"price": 3300,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+33.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:hermes 305",
+"name": "Hermes 305",
+"unit": "m",
+"price": 2800,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+28.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:telamor golovin 05",
+"name": "Telamor Golovin 05",
+"unit": "m",
+"price": 4400,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+44.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:ada tull",
+"name": "Ada tull",
+"unit": "m",
+"price": 500,
+"cost": null,
+"data": {
+"blockKind": "tulle",
+"uses": 2,
+"prices": [
+5.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:keep ct13400",
+"name": "Keep CT13400",
+"unit": "m",
+"price": 2400,
+"cost": null,
+"data": {
+"blockKind": "tulle",
+"uses": 2,
+"prices": [
+24.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:dessi 1003 kr-015",
+"name": "Dessi 1003 KR-015",
+"unit": "m",
+"price": 2400,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+24.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:blek 24",
+"name": "Blek 24",
+"unit": "m",
+"price": 5400,
+"cost": null,
+"data": {
+"blockKind": "blackout",
+"uses": 2,
+"prices": [
+54.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:mv 2274",
+"name": "MV 2274",
+"unit": "m",
+"price": 2400,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+24.0,
+25.2
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:dessi lion 652",
+"name": "Dessi Lion 652",
+"unit": "m",
+"price": 4400,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+44.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:blek 24 col 14",
+"name": "Blek 24 col 14",
+"unit": "m",
+"price": 5200,
+"cost": null,
+"data": {
+"blockKind": "blackout",
+"uses": 2,
+"prices": [
+52.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:tills",
+"name": "tills",
+"unit": "m",
+"price": 2400,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+24.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:telamor chatte 21",
+"name": "Telamor Chatte 21",
+"unit": "m",
+"price": 8500,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+85.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:dessi 1003 col0000",
+"name": "Dessi 1003 col0000",
+"unit": "m",
+"price": 2520,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+25.2
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:dessi 1003 krem",
+"name": "Dessi 1003 krem",
+"unit": "m",
+"price": 2400,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+24.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:dessi layka k222",
+"name": "Dessi Layka k222",
+"unit": "m",
+"price": 5360,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+53.6
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:dessi manila v102",
+"name": "Dessi Manila v102",
+"unit": "m",
+"price": 2440,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+24.4
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:mv 2295",
+"name": "MV 2295",
+"unit": "m",
+"price": 2400,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+24.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:scarlett tikliņš zelts",
+"name": "Scarlett tikliņš zelts",
+"unit": "m",
+"price": 3200,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+32.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:suerte bruno",
+"name": "Suerte Bruno",
+"unit": "m",
+"price": 5500,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+55.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:hermes v302",
+"name": "Hermes V302",
+"unit": "m",
+"price": 2840,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+28.4
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:angelo 1000 bo 29",
+"name": "Angelo 1000 BO 29",
+"unit": "m",
+"price": 3200,
+"cost": null,
+"data": {
+"blockKind": "blackout",
+"uses": 2,
+"prices": [
+32.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:gerster 11847 20",
+"name": "Gerster 11847 20",
+"unit": "m",
+"price": 3000,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+30.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:margo aisha 06",
+"name": "Margo Aisha 06",
+"unit": "m",
+"price": 5000,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+50.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:jab lanyja7096-071",
+"name": "JAB LanyJA7096-071",
+"unit": "m",
+"price": 8600,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+86.0
+]
+},
+"sort": -2
+},
+{
+"kind": "fabric",
+"code": "fabric:draper",
+"name": "Draper",
+"unit": "m",
+"price": 3900,
+"cost": null,
+"data": {
+"blockKind": "curtain",
+"uses": 2,
+"prices": [
+39.0
+]
+},
+"sort": -2
+},
+{
+"kind": "tape",
+"code": "tape:1:2",
+"name": "1:2",
+"unit": "m",
+"price": 250,
+"cost": null,
+"data": {
+"uses": 196
+},
+"sort": -196
+},
+{
+"kind": "tape",
+"code": "tape:1:2, 7cm",
+"name": "1:2, 7cm",
+"unit": "m",
+"price": 210,
+"cost": null,
+"data": {
+"uses": 52
+},
+"sort": -52
+},
+{
+"kind": "tape",
+"code": "tape:1:1.5",
+"name": "1:1.5",
+"unit": "m",
+"price": 250,
+"cost": null,
+"data": {
+"uses": 39
+},
+"sort": -39
+},
+{
+"kind": "tape",
+"code": "tape:elīza",
+"name": "Elīza",
+"unit": "m",
+"price": 420,
+"cost": null,
+"data": {
+"uses": 19
+},
+"sort": -19
+},
+{
+"kind": "tape",
+"code": "tape:1:2, bez savilkuma",
+"name": "1:2, bez savilkuma",
+"unit": "m",
+"price": 250,
+"cost": null,
+"data": {
+"uses": 17
+},
+"sort": -17
+},
+{
+"kind": "tape",
+"code": "tape:1:1.85",
+"name": "1:1.85",
+"unit": "m",
+"price": 250,
+"cost": null,
+"data": {
+"uses": 14
+},
+"sort": -14
+},
+{
+"kind": "tape",
+"code": "tape:1:2.5",
+"name": "1:2.5",
+"unit": "m",
+"price": 250,
+"cost": null,
+"data": {
+"uses": 11
+},
+"sort": -11
+},
+{
+"kind": "tape",
+"code": "tape:1:1.7",
+"name": "1:1.7",
+"unit": "m",
+"price": 250,
+"cost": null,
+"data": {
+"uses": 8
+},
+"sort": -8
+},
+{
+"kind": "tape",
+"code": "tape:1:2 bez savilkuma",
+"name": "1:2 bez savilkuma",
+"unit": "m",
+"price": 250,
+"cost": null,
+"data": {
+"uses": 6
+},
+"sort": -6
+},
+{
+"kind": "tape",
+"code": "tape:15cm",
+"name": "15cm",
+"unit": "m",
+"price": 500,
+"cost": null,
+"data": {
+"uses": 4
+},
+"sort": -4
+},
+{
+"kind": "tape",
+"code": "tape:1:1.5, 7cm",
+"name": "1:1.5, 7cm",
+"unit": "m",
+"price": 420,
+"cost": null,
+"data": {
+"uses": 3
+},
+"sort": -3
+},
+{
+"kind": "tape",
+"code": "tape:1:2.5 adagio",
+"name": "1:2.5 Adagio",
+"unit": "m",
+"price": 250,
+"cost": null,
+"data": {
+"uses": 3
+},
+"sort": -3
+},
+{
+"kind": "tape",
+"code": "tape:1:3",
+"name": "1:3",
+"unit": "m",
+"price": 250,
+"cost": null,
+"data": {
+"uses": 2
+},
+"sort": -2
+},
+{
+"kind": "tape",
+"code": "tape:1:1",
+"name": "1:1",
+"unit": "m",
+"price": 250,
+"cost": null,
+"data": {
+"uses": 2
+},
+"sort": -2
+},
+{
+"kind": "tape",
+"code": "tape:1:2 elīza",
+"name": "1:2 Elīza",
+"unit": "m",
+"price": 460,
+"cost": null,
+"data": {
+"uses": 2
+},
+"sort": -2
+},
+{
+"kind": "tape",
+"code": "tape:1:1.85 elīza",
+"name": "1:1.85 Elīza",
+"unit": "m",
+"price": 460,
+"cost": null,
+"data": {
+"uses": 2
+},
+"sort": -2
+},
+{
+"kind": "tape",
+"code": "tape:1:2.5 chacha",
+"name": "1:2.5 Chacha",
+"unit": "m",
+"price": 250,
+"cost": null,
+"data": {
+"uses": 2
+},
+"sort": -2
+},
+{
+"kind": "tape",
+"code": "tape:elīza, 1:2",
+"name": "Elīza, 1:2",
+"unit": "m",
+"price": 420,
+"cost": null,
+"data": {
+"uses": 2
+},
+"sort": -2
+},
+{
+"kind": "tape",
+"code": "tape:1:2.5, 7cm",
+"name": "1:2.5, 7cm",
+"unit": "m",
+"price": 210,
+"cost": null,
+"data": {
+"uses": 2
+},
+"sort": -2
+},
+{
+"kind": "rail",
+"code": "rail:sliedes",
+"name": "Sliedes",
+"unit": "m",
+"price": 2000,
+"cost": null,
+"data": {
+"uses": 298,
+"prices": [
+13.0,
+18.0,
+20.0,
+21.0,
+22.0,
+23.1
+]
+},
+"sort": -298
+},
+{
+"kind": "rail",
+"code": "rail:sliede",
+"name": "Sliede",
+"unit": "m",
+"price": 2000,
+"cost": null,
+"data": {
+"uses": 205,
+"prices": [
+12.0,
+13.0,
+16.5,
+18.0,
+20.0,
+21.0
+]
+},
+"sort": -205
+},
+{
+"kind": "blind",
+"code": "blind:koka žalūzija",
+"name": "Koka žalūzija",
+"unit": "gab.",
+"price": 13400,
+"cost": null,
+"data": {
+"uses": 142,
+"prices": [
+80.0,
+82.5,
+84.0,
+90.0,
+99.5,
+100.0
+]
+},
+"sort": -142
+},
+{
+"kind": "service",
+"code": "service:paceļamā sistēma",
+"name": "Paceļamā sistēma",
+"unit": "gab.",
+"price": 10400,
+"cost": null,
+"data": {
+"uses": 130,
+"prices": [
+56.0,
+58.0,
+64.0,
+65.0,
+67.0,
+68.0
+]
+},
+"sort": -130
+},
+{
+"kind": "service",
+"code": "service:kronšteini",
+"name": "Kronšteini",
+"unit": "gab.",
+"price": 280,
+"cost": null,
+"data": {
+"uses": 68,
+"prices": [
+1.5,
+1.95,
+2.0,
+2.2,
+2.8,
+3.35
+]
+},
+"sort": -68
+},
+{
+"kind": "service",
+"code": "service:uzgaļi",
+"name": "Uzgaļi",
+"unit": "gab.",
+"price": 600,
+"cost": null,
+"data": {
+"uses": 52,
+"prices": [
+6.0,
+8.5,
+14.13,
+14.85,
+15.0,
+17.3
+]
+},
+"sort": -52
+},
+{
+"kind": "service",
+"code": "service:odere",
+"name": "Odere",
+"unit": "gab.",
+"price": 2500,
+"cost": null,
+"data": {
+"uses": 48,
+"prices": [
+5.0,
+8.0,
+9.0,
+10.0,
+12.0,
+15.0
+]
+},
+"sort": -48
+},
+{
+"kind": "service",
+"code": "service:aukla",
+"name": "Aukla",
+"unit": "m",
+"price": 650,
+"cost": null,
+"data": {
+"uses": 35,
+"prices": [
+5.5,
+6.5,
+6.85,
+20.0
+]
+},
+"sort": -35
+},
+{
+"kind": "blind",
+"code": "blind:rullo žalūzija",
+"name": "Rullo žalūzija",
+"unit": "gab.",
+"price": 59800,
+"cost": null,
+"data": {
+"uses": 30,
+"prices": [
+93.0,
+94.0,
+99.0,
+106.0,
+107.0,
+111.0
+]
+},
+"sort": -30
+},
+{
+"kind": "service",
+"code": "service:liekums",
+"name": "Liekums",
+"unit": "gab.",
+"price": 1500,
+"cost": null,
+"data": {
+"uses": 29,
+"prices": [
+15.0,
+16.0,
+20.0,
+34.0,
+40.0
+]
+},
+"sort": -29
+},
+{
+"kind": "blind",
+"code": "blind:žalūzija koka",
+"name": "Žalūzija koka",
+"unit": "gab.",
+"price": 29600,
+"cost": null,
+"data": {
+"uses": 23,
+"prices": [
+280.0,
+296.0,
+322.0
+]
+},
+"sort": -23
+},
+{
+"kind": "blind",
+"code": "blind:kasešu žalūzija",
+"name": "Kasešu žalūzija",
+"unit": "gab.",
+"price": 7300,
+"cost": null,
+"data": {
+"uses": 22,
+"prices": [
+36.0,
+50.0,
+51.0,
+54.0,
+56.0,
+58.0
+]
+},
+"sort": -22
+},
+{
+"kind": "service",
+"code": "service:pults",
+"name": "Pults",
+"unit": "gab.",
+"price": 15730,
+"cost": null,
+"data": {
+"uses": 22,
+"prices": [
+45.0,
+65.0,
+72.6,
+91.0,
+105.0,
+109.0
+]
+},
+"sort": -22
+},
+{
+"kind": "service",
+"code": "service:trūba",
+"name": "Trūba",
+"unit": "gab.",
+"price": 17286,
+"cost": null,
+"data": {
+"uses": 19,
+"prices": [
+71.55,
+83.5,
+95.8,
+103.72,
+119.28,
+121.0
+]
+},
+"sort": -19
+},
+{
+"kind": "service",
+"code": "service:slīdposmi",
+"name": "Slīdposmi",
+"unit": "gab.",
+"price": 650,
+"cost": null,
+"data": {
+"uses": 17,
+"prices": [
+0.2,
+6.5
+]
+},
+"sort": -17
+},
+{
+"kind": "service",
+"code": "service:atsējs",
+"name": "Atsējs",
+"unit": "gab.",
+"price": 1000,
+"cost": null,
+"data": {
+"uses": 17,
+"prices": [
+3.0,
+10.0,
+15.0,
+89.0,
+137.0,
+245.0
+]
+},
+"sort": -17
+},
+{
+"kind": "service",
+"code": "service:riņķi",
+"name": "Riņķi",
+"unit": "gab.",
+"price": 520,
+"cost": null,
+"data": {
+"uses": 17,
+"prices": [
+4.15,
+5.2
+]
+},
+"sort": -17
+},
+{
+"kind": "blind",
+"code": "blind:plisse žalūzija",
+"name": "Plisse žalūzija",
+"unit": "gab.",
+"price": 15200,
+"cost": null,
+"data": {
+"uses": 16,
+"prices": [
+59.0,
+60.0,
+61.0,
+65.0,
+91.0,
+97.0
+]
+},
+"sort": -16
+},
+{
+"kind": "service",
+"code": "service:liekumi",
+"name": "Liekumi",
+"unit": "gab.",
+"price": 1500,
+"cost": null,
+"data": {
+"uses": 13,
+"prices": [
+15.0,
+20.0,
+35.0
+]
+},
+"sort": -13
+},
+{
+"kind": "blind",
+"code": "blind:plise žalūzija",
+"name": "Plise žalūzija",
+"unit": "gab.",
+"price": 21600,
+"cost": null,
+"data": {
+"uses": 11,
+"prices": [
+62.0,
+65.0,
+70.0,
+77.0,
+79.0,
+85.0
+]
+},
+"sort": -11
+},
+{
+"kind": "rail",
+"code": "rail:stanga",
+"name": "Stanga",
+"unit": "m",
+"price": 3340,
+"cost": null,
+"data": {
+"uses": 10,
+"prices": [
+22.0,
+26.45,
+27.0,
+30.5,
+33.4,
+35.0
+]
+},
+"sort": -10
+},
+{
+"kind": "service",
+"code": "service:odere 300cm",
+"name": "Odere 300cm",
+"unit": "m",
+"price": 4500,
+"cost": null,
+"data": {
+"uses": 10,
+"prices": [
+45.0
+]
+},
+"sort": -10
+},
+{
+"kind": "service",
+"code": "service:audums 140cm",
+"name": "Audums 140cm",
+"unit": "m",
+"price": 20100,
+"cost": null,
+"data": {
+"uses": 8,
+"prices": [
+24.0,
+98.0,
+173.2,
+201.0
+]
+},
+"sort": -8
+},
+{
+"kind": "service",
+"code": "service:iekšējais spilvens",
+"name": "Iekšējais spilvens",
+"unit": "gab.",
+"price": 1200,
+"cost": null,
+"data": {
+"uses": 7,
+"prices": [
+5.0,
+8.0,
+10.0,
+12.0
+]
+},
+"sort": -7
+},
+{
+"kind": "service",
+"code": "service:āķis",
+"name": "Āķis",
+"unit": "gab.",
+"price": 400,
+"cost": null,
+"data": {
+"uses": 7,
+"prices": [
+0.7,
+4.0,
+5.0
+]
+},
+"sort": -7
+},
+{
+"kind": "blind",
+"code": "blind:d/n žalūzija",
+"name": "D/N žalūzija",
+"unit": "gab.",
+"price": 6500,
+"cost": null,
+"data": {
+"uses": 7,
+"prices": [
+62.0,
+65.0,
+68.0,
+96.0,
+109.0
+]
+},
+"sort": -7
+},
+{
+"kind": "blind",
+"code": "blind:plisēta žalūzija",
+"name": "Plisēta žalūzija",
+"unit": "gab.",
+"price": 10500,
+"cost": null,
+"data": {
+"uses": 7,
+"prices": [
+76.0,
+85.0,
+97.0,
+105.0,
+112.0,
+144.0
+]
+},
+"sort": -7
+},
+{
+"kind": "blind",
+"code": "blind:al.žalūzija",
+"name": "Al.žalūzija",
+"unit": "gab.",
+"price": 6400,
+"cost": null,
+"data": {
+"uses": 6,
+"prices": [
+64.0,
+65.0,
+397.0
+]
+},
+"sort": -6
+},
+{
+"kind": "service",
+"code": "service:kronšteins",
+"name": "Kronšteins",
+"unit": "gab.",
+"price": 650,
+"cost": null,
+"data": {
+"uses": 6,
+"prices": [
+1.5,
+6.5
+]
+},
+"sort": -6
+},
+{
+"kind": "service",
+"code": "service:savienojums",
+"name": "Savienojums",
+"unit": "gab.",
+"price": 150,
+"cost": null,
+"data": {
+"uses": 5,
+"prices": [
+1.5,
+7.0
+]
+},
+"sort": -5
+},
+{
+"kind": "service",
+"code": "service:āķi",
+"name": "Āķi",
+"unit": "gab.",
+"price": 400,
+"cost": null,
+"data": {
+"uses": 5,
+"prices": [
+4.0
+]
+},
+"sort": -5
+},
+{
+"kind": "blind",
+"code": "blind:plisētas žalūzijas",
+"name": "Plisētas žalūzijas",
+"unit": "gab.",
+"price": 12300,
+"cost": null,
+"data": {
+"uses": 4,
+"prices": [
+102.0,
+111.0,
+123.0
+]
+},
+"sort": -4
+},
+{
+"kind": "service",
+"code": "service:sintepons",
+"name": "Sintepons",
+"unit": "m",
+"price": 800,
+"cost": null,
+"data": {
+"uses": 4,
+"prices": [
+8.0,
+10.0
+]
+},
+"sort": -4
+},
+{
+"kind": "blind",
+"code": "blind:al. žalūzija",
+"name": "al. žalūzija",
+"unit": "gab.",
+"price": 7500,
+"cost": null,
+"data": {
+"uses": 4,
+"prices": [
+74.0,
+75.0,
+89.0,
+92.0
+]
+},
+"sort": -4
+},
+{
+"kind": "service",
+"code": "service:paceļama sistēma",
+"name": "Paceļama sistēma",
+"unit": "gab.",
+"price": 11200,
+"cost": null,
+"data": {
+"uses": 4,
+"prices": [
+69.0,
+102.0,
+112.0,
+114.0
+]
+},
+"sort": -4
+},
+{
+"kind": "service",
+"code": "service:atsvari",
+"name": "Atsvari",
+"unit": "gab.",
+"price": 150,
+"cost": null,
+"data": {
+"uses": 4,
+"prices": [
+1.5
+]
+},
+"sort": -4
+},
+{
+"kind": "blind",
+"code": "blind:koka motorizēta žalūzija",
+"name": "Koka motorizēta žalūzija",
+"unit": "gab.",
+"price": 91476,
+"cost": null,
+"data": {
+"uses": 4,
+"prices": [
+878.46,
+914.76,
+939.28,
+1085.77
+]
+},
+"sort": -4
+},
+{
+"kind": "service",
+"code": "service:audums1 140cm",
+"name": "Audums1 140cm",
+"unit": "m",
+"price": 2400,
+"cost": null,
+"data": {
+"uses": 4,
+"prices": [
+24.0
+]
+},
+"sort": -4
+},
+{
+"kind": "blind",
+"code": "blind:kasešu žalūzijas",
+"name": "Kasešu žalūzijas",
+"unit": "gab.",
+"price": 6200,
+"cost": null,
+"data": {
+"uses": 3,
+"prices": [
+55.0,
+62.0,
+81.0
+]
+},
+"sort": -3
+},
+{
+"kind": "service",
+"code": "service:sienas kronšteins",
+"name": "Sienas kronšteins",
+"unit": "gab.",
+"price": 120,
+"cost": null,
+"data": {
+"uses": 3,
+"prices": [
+1.2
+]
+},
+"sort": -3
+},
+{
+"kind": "service",
+"code": "service:el.stanga",
+"name": "El.stanga",
+"unit": "gab.",
+"price": 99220,
+"cost": null,
+"data": {
+"uses": 3,
+"prices": [
+822.8,
+992.2
+]
+},
+"sort": -3
+},
+{
+"kind": "service",
+"code": "service:odere 299cm",
+"name": "Odere 299cm",
+"unit": "m",
+"price": 4500,
+"cost": null,
+"data": {
+"uses": 3,
+"prices": [
+45.0
+]
+},
+"sort": -3
+},
+{
+"kind": "service",
+"code": "service:audums2 140cm",
+"name": "Audums2 140cm",
+"unit": "m",
+"price": 9000,
+"cost": null,
+"data": {
+"uses": 3,
+"prices": [
+90.0
+]
+},
+"sort": -3
+},
+{
+"kind": "blind",
+"code": "blind:žalūzija",
+"name": "Žalūzija",
+"unit": "gab.",
+"price": 33500,
+"cost": null,
+"data": {
+"uses": 3,
+"prices": [
+280.0,
+335.0
+]
+},
+"sort": -3
+},
+{
+"kind": "tkalns",
+"code": "tkalns:kronšteini|balsts|balts",
+"name": "Balsts — Balsts kronšteiniem  Kr15; Kr20; Kr25",
+"unit": "gab",
+"price": null,
+"cost": 46,
+"data": {
+"section": "Kronšteini",
+"article": "Balsts",
+"variant": "Balts",
+"costColoured": 55,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": "row alignment: price column is visually shifted ~1 row vs text (photo perspective); assigned 1:1 top-to-bottom, monotonic Kr05..Kr25 confirms"
+},
+"sort": 0
+},
+{
+"kind": "tkalns",
+"code": "tkalns:kronšteini|kr 05|balts / krāsainie",
+"name": "Kr 05 — 5cm kronšteins komplektā ar neilona dībeli un skrūvi",
+"unit": "gab",
+"price": null,
+"cost": 75,
+"data": {
+"section": "Kronšteini",
+"article": "Kr 05",
+"variant": "Balts / krāsainie",
+"costColoured": 90,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": "row alignment (see Balsts)"
+},
+"sort": 1
+},
+{
+"kind": "tkalns",
+"code": "tkalns:kronšteini|kr 10|balts / krāsainie",
+"name": "Kr 10 — 10cm kronšteins komplektā ar neilona dībeli un skrūvi",
+"unit": "gab",
+"price": null,
+"cost": 90,
+"data": {
+"section": "Kronšteini",
+"article": "Kr 10",
+"variant": "Balts / krāsainie",
+"costColoured": 110,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": "row alignment (see Balsts)"
+},
+"sort": 2
+},
+{
+"kind": "tkalns",
+"code": "tkalns:kronšteini|kr 15|balts / krāsainie",
+"name": "Kr 15 — 15cm kronšteins komplektā ar neilona dībeli un skrūvi",
+"unit": "gab",
+"price": null,
+"cost": 138,
+"data": {
+"section": "Kronšteini",
+"article": "Kr 15",
+"variant": "Balts / krāsainie",
+"costColoured": 165,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": "row alignment (see Balsts)"
+},
+"sort": 3
+},
+{
+"kind": "tkalns",
+"code": "tkalns:kronšteini|kr 20|balts / krāsainie",
+"name": "Kr 20 — 20cm kronšteins komplektā ar neilona dībeli un skrūvi",
+"unit": "gab",
+"price": null,
+"cost": 167,
+"data": {
+"section": "Kronšteini",
+"article": "Kr 20",
+"variant": "Balts / krāsainie",
+"costColoured": 200,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": "row alignment (see Balsts)"
+},
+"sort": 4
+},
+{
+"kind": "tkalns",
+"code": "tkalns:kronšteini|kr 25|balts / krāsainie",
+"name": "Kr 25 — 25cm kronšteins komplektā ar neilona dībeli un skrūvi",
+"unit": "gab",
+"price": null,
+"cost": 224,
+"data": {
+"section": "Kronšteini",
+"article": "Kr 25",
+"variant": "Balts / krāsainie",
+"costColoured": 269,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": "row alignment (see Balsts)"
+},
+"sort": 5
+},
+{
+"kind": "tkalns",
+"code": "tkalns:kronšteini|laf b|balts",
+"name": "LAF B — Kronšteins ALEX sliedes aizliekuma fiksēšanai pie sienas",
+"unit": "gab",
+"price": null,
+"cost": 92,
+"data": {
+"section": "Kronšteini",
+"article": "LAF B",
+"variant": "Balts",
+"costColoured": 110,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": "row alignment"
+},
+"sort": 6
+},
+{
+"kind": "tkalns",
+"code": "tkalns:kronšteini|luf b|balts",
+"name": "LUF B — Kronšteins U sliedes aizliekuma fiksēšanai pie sienas",
+"unit": "gab",
+"price": null,
+"cost": 58,
+"data": {
+"section": "Kronšteini",
+"article": "LUF B",
+"variant": "Balts",
+"costColoured": 69,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": "row alignment"
+},
+"sort": 7
+},
+{
+"kind": "tkalns",
+"code": "tkalns:kronšteini|8181|(no colour printed)",
+"name": "8181 — Stingrais savienojums ALEX, un AV sliedītēm",
+"unit": "gab",
+"price": null,
+"cost": 138,
+"data": {
+"section": "Kronšteini",
+"article": "8181",
+"variant": "(no colour printed)",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": "row alignment; coloured cell empty"
+},
+"sort": 8
+},
+{
+"kind": "tkalns",
+"code": "tkalns:kronšteini|11165|(no colour printed)",
+"name": "11165 — Savienojums U sliedītēm",
+"unit": "gab",
+"price": null,
+"cost": 103,
+"data": {
+"section": "Kronšteini",
+"article": "11165",
+"variant": "(no colour printed)",
+"costColoured": 124,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": "row alignment"
+},
+"sort": 9
+},
+{
+"kind": "tkalns",
+"code": "tkalns:kronšteini - profils «4001»|4001|slīpēts tērauds (hroms), mat. sudraba, zelta",
+"name": "4001 — \"4001\" profils: Slīpēts Tērauds (Hroms), mat. sudraba, zelta ktrāsa [sic]",
+"unit": "1 m (solis 10 cm)",
+"price": null,
+"cost": 1489,
+"data": {
+"section": "Kronšteini - profils «4001»",
+"article": "4001",
+"variant": "Slīpēts Tērauds (Hroms), mat. sudraba, zelta",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 10
+},
+{
+"kind": "tkalns",
+"code": "tkalns:kronšteini - profils «4001»|none|-",
+"name": "None — Griestu stiprinājums (printed 'Griestu stiprinājum-', truncated)",
+"unit": "gab",
+"price": null,
+"cost": 328,
+"data": {
+"section": "Kronšteini - profils «4001»",
+"article": null,
+"variant": "-",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": "label truncated; 4 prices vs 4 labels mapped top-to-bottom"
+},
+"sort": 11
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102020*035|balts",
+"name": "102020*035 — 3,5 cm kronšteins",
+"unit": "gab",
+"price": null,
+"cost": 69,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102020*035",
+"variant": "Balts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 15
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102020*035|pelēks",
+"name": "102020*035 — 3,5 cm kronšteins",
+"unit": "gab",
+"price": null,
+"cost": 76,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102020*035",
+"variant": "Pelēks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 16
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102020*035|melns",
+"name": "102020*035 — 3,5 cm kronšteins",
+"unit": "gab",
+"price": null,
+"cost": 76,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102020*035",
+"variant": "Melns",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 17
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102020*060|balts",
+"name": "102020*060 — 6  cm kronšteins",
+"unit": "gab",
+"price": null,
+"cost": 80,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102020*060",
+"variant": "Balts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 18
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102020*060|pelēks",
+"name": "102020*060 — 6  cm kronšteins",
+"unit": "gab",
+"price": null,
+"cost": 88,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102020*060",
+"variant": "Pelēks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 19
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102020*060|melns",
+"name": "102020*060 — 6  cm kronšteins",
+"unit": "gab",
+"price": null,
+"cost": 88,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102020*060",
+"variant": "Melns",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 20
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102030*100|balts",
+"name": "102030*100 — AL kronšteins 10 cm kronšteins vienai profila rindai",
+"unit": "gab",
+"price": null,
+"cost": 230,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102030*100",
+"variant": "Balts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 21
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102030*100|pelēks",
+"name": "102030*100 — AL kronšteins 10 cm kronšteins vienai profila rindai",
+"unit": "gab",
+"price": null,
+"cost": 253,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102030*100",
+"variant": "Pelēks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 22
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102030*100|melns",
+"name": "102030*100 — AL kronšteins 10 cm kronšteins vienai profila rindai",
+"unit": "gab",
+"price": null,
+"cost": 253,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102030*100",
+"variant": "Melns",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 23
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102030*150|balts",
+"name": "102030*150 — AL kronšteins 15 cm kronšteins divām profilu rindai",
+"unit": "gab",
+"price": null,
+"cost": 345,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102030*150",
+"variant": "Balts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 24
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102030*150|pelēks",
+"name": "102030*150 — AL kronšteins 15 cm kronšteins divām profilu rindai",
+"unit": "gab",
+"price": null,
+"cost": 379,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102030*150",
+"variant": "Pelēks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 25
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102030*150|melns",
+"name": "102030*150 — AL kronšteins 15 cm kronšteins divām profilu rindai",
+"unit": "gab",
+"price": null,
+"cost": 379,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102030*150",
+"variant": "Melns",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 26
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102030*200|balts",
+"name": "102030*200 — AL kronšteins 20 cm kronšteins divām profilu rindai",
+"unit": "gab",
+"price": null,
+"cost": 425,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102030*200",
+"variant": "Balts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 27
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102030*200|pelēks",
+"name": "102030*200 — AL kronšteins 20 cm kronšteins divām profilu rindai",
+"unit": "gab",
+"price": null,
+"cost": 468,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102030*200",
+"variant": "Pelēks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 28
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102030*200|melns",
+"name": "102030*200 — AL kronšteins 20 cm kronšteins divām profilu rindai",
+"unit": "gab",
+"price": null,
+"cost": 468,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102030*200",
+"variant": "Melns",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 29
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102030*250|balts",
+"name": "102030*250 — AL kronšteins 25 cm kronšteins trijām profilu rindai",
+"unit": "gab",
+"price": null,
+"cost": 517,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102030*250",
+"variant": "Balts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 30
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102030*250|pelēks",
+"name": "102030*250 — AL kronšteins 25 cm kronšteins trijām profilu rindai",
+"unit": "gab",
+"price": null,
+"cost": 569,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102030*250",
+"variant": "Pelēks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 31
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102130*000|balts",
+"name": "102130*000 — Skrūvju nosedzošā uzlika AL kronšteinam",
+"unit": "gab",
+"price": null,
+"cost": 60,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102130*000",
+"variant": "Balts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 33
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102130*000|pelēks",
+"name": "102130*000 — Skrūvju nosedzošā uzlika AL kronšteinam",
+"unit": "gab",
+"price": null,
+"cost": 65,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102130*000",
+"variant": "Pelēks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 34
+},
+{
+"kind": "tkalns",
+"code": "tkalns:forest kronšteini ks, cks, ds, cs, ccs, |102130*000|melns",
+"name": "102130*000 — Skrūvju nosedzošā uzlika AL kronšteinam",
+"unit": "gab",
+"price": null,
+"cost": 65,
+"data": {
+"section": "FOREST kronšteini KS, CKS, DS, CS, CCS, FMS, FMS plus, MTS profiliem",
+"article": "102130*000",
+"variant": "Melns",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 35
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili u sliedītes|none|balts",
+"name": "None — U profils, garums līdz 100 cm (Bez meh.)",
+"unit": "per length band (whole profile)",
+"price": null,
+"cost": 352,
+"data": {
+"section": "Alumīnija Profili U sliedītes",
+"article": null,
+"variant": "Balts",
+"costColoured": null,
+"lengthMin": 0,
+"lengthMax": 100,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 36
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili u sliedītes|none|alumīnija kr.",
+"name": "None — U profils, garums līdz 100 cm",
+"unit": "per length band (whole profile)",
+"price": null,
+"cost": 387,
+"data": {
+"section": "Alumīnija Profili U sliedītes",
+"article": null,
+"variant": "Alumīnija kr.",
+"costColoured": null,
+"lengthMin": 0,
+"lengthMax": 100,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 37
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili u sliedītes|none|zelta, antīks",
+"name": "None — U profils, garums līdz 100 cm (Bez meh.)",
+"unit": "per length band (whole profile)",
+"price": null,
+"cost": 472,
+"data": {
+"section": "Alumīnija Profili U sliedītes",
+"article": null,
+"variant": "Zelta, Antīks",
+"costColoured": null,
+"lengthMin": 0,
+"lengthMax": 100,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 38
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili u sliedītes|none|melns",
+"name": "None — U profils, garums līdz 100 cm (Bez meh.)",
+"unit": "per length band (whole profile)",
+"price": null,
+"cost": 581,
+"data": {
+"section": "Alumīnija Profili U sliedītes",
+"article": null,
+"variant": "Melns",
+"costColoured": null,
+"lengthMin": 0,
+"lengthMax": 100,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 39
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili alex un velkro sliedīt|none|balts",
+"name": "None — Alex profils, garums līdz 100 cm",
+"unit": "per length band (whole profile)",
+"price": null,
+"cost": 403,
+"data": {
+"section": "Alumīnija Profili Alex un Velkro sliedītes",
+"article": null,
+"variant": "Balts",
+"costColoured": null,
+"lengthMin": 0,
+"lengthMax": 100,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 76
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili alex un velkro sliedīt|none|sudraba",
+"name": "None — Alex profils, garums līdz 100 cm",
+"unit": "per length band (whole profile)",
+"price": null,
+"cost": 443,
+"data": {
+"section": "Alumīnija Profili Alex un Velkro sliedītes",
+"article": null,
+"variant": "Sudraba",
+"costColoured": null,
+"lengthMin": 0,
+"lengthMax": 100,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 77
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili alex un velkro sliedīt|none|zelta, antīks, melns",
+"name": "None — Alex profils, garums līdz 100 cm",
+"unit": "per length band (whole profile)",
+"price": null,
+"cost": 667,
+"data": {
+"section": "Alumīnija Profili Alex un Velkro sliedītes",
+"article": null,
+"variant": "Zelta, Antīks, Melns",
+"costColoured": null,
+"lengthMin": 0,
+"lengthMax": 100,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 78
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili alex un velkro sliedīt|none|bez slīdposmiem",
+"name": "None — Velkro profils ar iestrādātu ezi, garums līdz 100 cm",
+"unit": "per length band (whole profile)",
+"price": null,
+"cost": 661,
+"data": {
+"section": "Alumīnija Profili Alex un Velkro sliedītes",
+"article": null,
+"variant": "bez slīdposmiem",
+"costColoured": null,
+"lengthMin": 0,
+"lengthMax": 100,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 79
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili alex un velkro sliedīt|none|ar slīdposmiem",
+"name": "None — Velkro profils ar iestrādātu ezi, garums līdz 100 cm",
+"unit": "per length band (whole profile)",
+"price": null,
+"cost": 690,
+"data": {
+"section": "Alumīnija Profili Alex un Velkro sliedītes",
+"article": null,
+"variant": "ar slīdposmiem",
+"costColoured": null,
+"lengthMin": 0,
+"lengthMax": 100,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 80
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili # 2005 sliedītes|#2005|balts, piena balts, melns",
+"name": "#2005 — \"Pusapaļais Alex\" #2005 profils",
+"unit": "1 m (solis 10 cm)",
+"price": null,
+"cost": 748,
+"data": {
+"section": "Alumīnija Profili # 2005 sliedītes",
+"article": "#2005",
+"variant": "Balts, piena Balts, Melns",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 126
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili # 2005 sliedītes|#2005|super silver, pelēks, grafīta, mat. zelta, bronza",
+"name": "#2005 — \"Pusapaļais Alex\" #2005 profils",
+"unit": "1 m (solis 10 cm)",
+"price": null,
+"cost": 863,
+"data": {
+"section": "Alumīnija Profili # 2005 sliedītes",
+"article": "#2005",
+"variant": "Super Silver, Pelēks, Grafīta, mat. Zelta, Bronza",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 127
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili # 2005 sliedītes|none|-",
+"name": "None — U vai A/AV liekums profilam vienā punktā (gala vai iekšējais=stūrim)",
+"unit": "per bend",
+"price": null,
+"cost": 330,
+"data": {
+"section": "Alumīnija Profili # 2005 sliedītes",
+"article": null,
+"variant": "-",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 128
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili # 5001 sliedītes|cabin # 5001|balts",
+"name": "Cabin # 5001 — Cabin # 5001",
+"unit": "1 m (solis 10 cm)",
+"price": null,
+"cost": 978,
+"data": {
+"section": "Alumīnija Profili # 5001 sliedītes",
+"article": "Cabin # 5001",
+"variant": "Balts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 131
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili # 5001 sliedītes|cabin # 5001|mat. sudrabs, melns",
+"name": "Cabin # 5001 — Cabin # 5001",
+"unit": "1 m (solis 10 cm)",
+"price": null,
+"cost": 1242,
+"data": {
+"section": "Alumīnija Profili # 5001 sliedītes",
+"article": "Cabin # 5001",
+"variant": "mat. Sudrabs, Melns",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 132
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili # 5001 sliedītes|# 5040|-",
+"name": "# 5040 — Gala noslēdzējs # 5040",
+"unit": "gab",
+"price": null,
+"cost": 345,
+"data": {
+"section": "Alumīnija Profili # 5001 sliedītes",
+"article": "# 5040",
+"variant": "-",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 133
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs 20mm antracīts|antracīts",
+"name": "CRS 20mm Antracīts — CRS Ø 20mm profils",
+"unit": "1 m (solis 10 cm)",
+"price": null,
+"cost": 1093,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS 20mm Antracīts",
+"variant": "Antracīts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 134
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs 20mm taupe|taupe",
+"name": "CRS 20mm Taupe — CRS Ø 20mm profils",
+"unit": "1 m (solis 10 cm)",
+"price": null,
+"cost": 1093,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS 20mm Taupe",
+"variant": "Taupe",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 135
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs 20mm inox|inox",
+"name": "CRS 20mm Inox — CRS Ø 20mm profils",
+"unit": "1 m (solis 10 cm)",
+"price": null,
+"cost": 1093,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS 20mm Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 136
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs 20mm antīks|antīks",
+"name": "CRS 20mm Antīks — CRS Ø 20mm profils",
+"unit": "1 m (solis 10 cm)",
+"price": null,
+"cost": 1093,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS 20mm Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 137
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. 8cm antracīts|antracīts",
+"name": "CRS kr. 8cm Antracīts — CRS sienas kronšteins 8cm Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 1438,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 8cm Antracīts",
+"variant": "Antracīts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": "leading digit of price hidden by glare ('•4.38'); '14.38' read, fits ladder 14.38<16.68<19.55"
+},
+"sort": 138
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. 8cm taupe|taupe",
+"name": "CRS kr. 8cm Taupe — CRS sienas kronšteins 8cm Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 1438,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 8cm Taupe",
+"variant": "Taupe",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 139
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. 8cm inox|inox",
+"name": "CRS kr. 8cm Inox — CRS sienas kronšteins 8cm Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 1438,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 8cm Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 140
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. 8cm antīks|antīks",
+"name": "CRS kr. 8cm Antīks — CRS sienas kronšteins 8cm Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 1438,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 8cm Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 141
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. 12cm antracīts|antracīts",
+"name": "CRS kr. 12cm Antracīts — CRS sienas kronšteins 12cm Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 1668,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 12cm Antracīts",
+"variant": "Antracīts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 142
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. 12cm taupe|taupe",
+"name": "CRS kr. 12cm Taupe — CRS sienas kronšteins 12cm Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 1668,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 12cm Taupe",
+"variant": "Taupe",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 143
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. 12cm inox|inox",
+"name": "CRS kr. 12cm Inox — CRS sienas kronšteins 12cm Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 1668,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 12cm Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 144
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. 12cm antīks|antīks",
+"name": "CRS kr. 12cm Antīks — CRS sienas kronšteins 12cm Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 1668,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 12cm Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 145
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. 16cm antracīts|antracīts",
+"name": "CRS kr. 16cm Antracīts — CRS sienas kronšteins 16cm Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 1955,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 16cm Antracīts",
+"variant": "Antracīts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 146
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. 16cm inox|inox",
+"name": "CRS kr. 16cm Inox — CRS sienas kronšteins 16cm Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 1955,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 16cm Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 147
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. 16cm antīks|antīks",
+"name": "CRS kr. 16cm Antīks — CRS sienas kronšteins 16cm Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 1955,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 16cm Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 148
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs dubulkronšt. melns|melns",
+"name": "CRS dubulkronšt. Melns — CRS sienas dubultais kronšteins 16cm Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 2185,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS dubulkronšt. Melns",
+"variant": "Melns",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 149
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs dubulkronšt. inox|inox",
+"name": "CRS dubulkronšt. Inox — CRS sienas dubultais kronšteins 16cm Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 2185,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS dubulkronšt. Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 150
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs dubulkronšt. antīks|antīks",
+"name": "CRS dubulkronšt. Antīks — CRS sienas dubultais kronšteins 16cm Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 2185,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS dubulkronšt. Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 151
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs multikronšt. melns|melns",
+"name": "CRS multikronšt. Melns — CRS sienas multi kronšt. 16cm Ø20/28mm",
+"unit": "gab",
+"price": null,
+"cost": 2185,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS multikronšt. Melns",
+"variant": "Melns",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 152
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs multikronšt. taupe|taupe",
+"name": "CRS multikronšt. Taupe — CRS sienas multi kronšt. 16cm Ø20/28mm",
+"unit": "gab",
+"price": null,
+"cost": 2185,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS multikronšt. Taupe",
+"variant": "Taupe",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 153
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs multikronšt. inox|inox",
+"name": "CRS multikronšt. Inox — CRS sienas multi kronšt. 16cm Ø20/28mm",
+"unit": "gab",
+"price": null,
+"cost": 2185,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS multikronšt. Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 154
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs multikronšt. antīks|antīks",
+"name": "CRS multikronšt. Antīks — CRS sienas multi kronšt. 16cm Ø20/28mm",
+"unit": "gab",
+"price": null,
+"cost": 2185,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS multikronšt. Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 155
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs multikronšt. antracīts|antracīts",
+"name": "CRS multikronšt. Antracīts — CRS sienas multi kronšt. 16cm Ø28/28mm",
+"unit": "gab",
+"price": null,
+"cost": 2185,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS multikronšt. Antracīts",
+"variant": "Antracīts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 156
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. pagarin. 4cm antracīts|antracīts",
+"name": "CRS kr. pagarin. 4cm Antracīts — CRS sienas kronšteina pagarinātājs 4cm",
+"unit": "gab",
+"price": null,
+"cost": 920,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. pagarin. 4cm Antracīts",
+"variant": "Antracīts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 157
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. pagarin. 4cm taupe|taupe",
+"name": "CRS kr. pagarin. 4cm Taupe — CRS sienas kronšteina pagarinātājs 4cm",
+"unit": "gab",
+"price": null,
+"cost": 920,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. pagarin. 4cm Taupe",
+"variant": "Taupe",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 158
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. pagarin. 4cm inox|inox",
+"name": "CRS kr. pagarin. 4cm Inox — CRS sienas kronšteina pagarinātājs 4cm",
+"unit": "gab",
+"price": null,
+"cost": 920,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. pagarin. 4cm Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 159
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. pagarin. 4cm antīks|antīks",
+"name": "CRS kr. pagarin. 4cm Antīks — CRS sienas kronšteina pagarinātājs 4cm",
+"unit": "gab",
+"price": null,
+"cost": 920,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. pagarin. 4cm Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 160
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. pagarin. 8cm melns|melns",
+"name": "CRS kr. pagarin. 8cm Melns — CRS sienas kronšteina pagarinātājs 8cm",
+"unit": "gab",
+"price": null,
+"cost": 1150,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. pagarin. 8cm Melns",
+"variant": "Melns",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 161
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. pagarin. 8cm inox|inox",
+"name": "CRS kr. pagarin. 8cm Inox — CRS sienas kronšteina pagarinātājs 8cm",
+"unit": "gab",
+"price": null,
+"cost": 1150,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. pagarin. 8cm Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 162
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs kr. pagarin. 8cm antīks|antīks",
+"name": "CRS kr. pagarin. 8cm Antīks — CRS sienas kronšteina pagarinātājs 8cm",
+"unit": "gab",
+"price": null,
+"cost": 1150,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. pagarin. 8cm Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 163
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs inside kronšt. inox|inox",
+"name": "CRS inside kronšt. Inox — CRS sienas kronšteins Ø20mm (inside)",
+"unit": "gab",
+"price": null,
+"cost": 1150,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS inside kronšt. Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 164
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs inside kronšt. antīks|antīks",
+"name": "CRS inside kronšt. Antīks — CRS sienas kronšteins Ø20mm (inside)",
+"unit": "gab",
+"price": null,
+"cost": 1150,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS inside kronšt. Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 165
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs cap antracīts|antracīts",
+"name": "CRS CAP Antracīts — CRS uzgalis CAP Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 584,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS CAP Antracīts",
+"variant": "Antracīts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 166
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs cap taupe|taupe",
+"name": "CRS CAP Taupe — CRS uzgalis CAP Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 584,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS CAP Taupe",
+"variant": "Taupe",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 167
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs cap inox|inox",
+"name": "CRS CAP Inox — CRS uzgalis CAP Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 584,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS CAP Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 168
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs cap antīks|antīks",
+"name": "CRS CAP Antīks — CRS uzgalis CAP Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 584,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS CAP Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 169
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs short antracīts|antracīts",
+"name": "CRS SHORT Antracīts — CRS uzgalis SHORT Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 644,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS SHORT Antracīts",
+"variant": "Antracīts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 170
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|crs short inox|inox",
+"name": "CRS SHORT Inox — CRS uzgalis SHORT Ø20mm",
+"unit": "gab",
+"price": null,
+"cost": 644,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS SHORT Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 171
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|balts|balts",
+"name": "Balts — CRS, KS, DS slīdposms",
+"unit": "gab",
+"price": null,
+"cost": 7,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "Balts",
+"variant": "Balts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 172
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|melns, pelēks, zelta, brūns|melns, pelēks, zelta, brūns",
+"name": "Melns, pelēks, zelta, brūns — CRS, KS, DS slīdposms",
+"unit": "gab",
+"price": null,
+"cost": 8,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "Melns, pelēks, zelta, brūns",
+"variant": "Melns, pelēks, zelta, brūns",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 173
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|(no article printed)|-",
+"name": "(no article printed) — Griestu stiprinājums",
+"unit": "gab",
+"price": null,
+"cost": 58,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": "(no article printed)",
+"variant": "-",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 174
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 20mm taupe un antr|none|-",
+"name": "None — CRS 20 mm profila liekums vienā punktā (gala vai iekšējais=erkerim)",
+"unit": "per bend",
+"price": null,
+"cost": 400,
+"data": {
+"section": "Alumīnija Profili CRS 20mm Taupe un Antracīts, Antiks, Inox",
+"article": null,
+"variant": "-",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 175
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs 28mm antracīts|antracīts",
+"name": "CRS 28mm Antracīts — CRS Ø 28mm profils",
+"unit": "1 m (solis 10 cm)",
+"price": null,
+"cost": 1380,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS 28mm Antracīts",
+"variant": "Antracīts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 176
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs 28mm taupe|taupe",
+"name": "CRS 28mm Taupe — CRS Ø 28mm profils",
+"unit": "1 m (solis 10 cm)",
+"price": null,
+"cost": 1380,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS 28mm Taupe",
+"variant": "Taupe",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 177
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs 28mm inox|inox",
+"name": "CRS 28mm Inox — CRS Ø 28mm profils",
+"unit": "1 m (solis 10 cm)",
+"price": null,
+"cost": 1380,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS 28mm Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 178
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs 28mm antīks|antīks",
+"name": "CRS 28mm Antīks — CRS Ø 28mm profils",
+"unit": "1 m (solis 10 cm)",
+"price": null,
+"cost": 1380,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS 28mm Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 179
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. 8cm antracīts|antracīts",
+"name": "CRS kr. 8cm Antracīts — CRS sienas kronšteins 8cm Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 1437,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 8cm Antracīts",
+"variant": "Antracīts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 180
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. 8cm taupe|taupe",
+"name": "CRS kr. 8cm Taupe — CRS sienas kronšteins 8cm Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 1437,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 8cm Taupe",
+"variant": "Taupe",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 181
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. 8cm inox|inox",
+"name": "CRS kr. 8cm Inox — CRS sienas kronšteins 8cm Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 1437,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 8cm Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 182
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. 8cm antīks|antīks",
+"name": "CRS kr. 8cm Antīks — CRS sienas kronšteins 8cm Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 1437,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 8cm Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 183
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. 12cm antracīts|antracīts",
+"name": "CRS kr. 12cm Antracīts — CRS sienas kronšteins 12cm Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 1667,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 12cm Antracīts",
+"variant": "Antracīts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 184
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. 12cm taupe|taupe",
+"name": "CRS kr. 12cm Taupe — CRS sienas kronšteins 12cm Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 1667,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 12cm Taupe",
+"variant": "Taupe",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 185
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. 12cm inox|inox",
+"name": "CRS kr. 12cm Inox — CRS sienas kronšteins 12cm Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 1667,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 12cm Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 186
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. 12cm antīks|antīks",
+"name": "CRS kr. 12cm Antīks — CRS sienas kronšteins 12cm Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 1667,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 12cm Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 187
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. 16cm antracīts|antracīts",
+"name": "CRS kr. 16cm Antracīts — CRS sienas kronšteins 16cm Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 1955,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 16cm Antracīts",
+"variant": "Antracīts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": "price printed faintly (low contrast), read 19.55; same as 20mm page"
+},
+"sort": 188
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. 16cm taupe|taupe",
+"name": "CRS kr. 16cm Taupe — CRS sienas kronšteins 16cm Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 1955,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 16cm Taupe",
+"variant": "Taupe",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 189
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. 16cm inox|inox",
+"name": "CRS kr. 16cm Inox — CRS sienas kronšteins 16cm Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 1955,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 16cm Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 190
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. 16cm antīks|antīks",
+"name": "CRS kr. 16cm Antīks — CRS sienas kronšteins 16cm Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 1955,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. 16cm Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 191
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs dubulkronšt. antracīts|antracīts",
+"name": "CRS dubulkronšt. Antracīts — CRS sienas dubultais kronšteins 16cm Ø28/28mm",
+"unit": "gab",
+"price": null,
+"cost": 2185,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS dubulkronšt. Antracīts",
+"variant": "Antracīts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 192
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs dubulkronšt. taupe|taupe",
+"name": "CRS dubulkronšt. Taupe — CRS sienas dubultais kronšteins 16cm Ø28/28mm",
+"unit": "gab",
+"price": null,
+"cost": 2185,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS dubulkronšt. Taupe",
+"variant": "Taupe",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 193
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs dubulkronšt. inox|inox",
+"name": "CRS dubulkronšt. Inox — CRS sienas dubultais kronšteins 16cm Ø28/28mm",
+"unit": "gab",
+"price": null,
+"cost": 2185,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS dubulkronšt. Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 194
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs dubulkronšt. antīks|antīks",
+"name": "CRS dubulkronšt. Antīks — CRS sienas dubultais kronšteins 16cm Ø28/28mm",
+"unit": "gab",
+"price": null,
+"cost": 2185,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS dubulkronšt. Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 195
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs multikronšt. taupe|taupe",
+"name": "CRS multikronšt. Taupe — CRS sienas multi kronšteins 16cm Ø20/28mm",
+"unit": "gab",
+"price": null,
+"cost": 2185,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS multikronšt. Taupe",
+"variant": "Taupe",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 196
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs multikronšt. inox|inox",
+"name": "CRS multikronšt. Inox — CRS sienas multi kronšteins 16cm Ø20/28mm",
+"unit": "gab",
+"price": null,
+"cost": 2185,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS multikronšt. Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 197
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs multikronšt. antīks|antīks",
+"name": "CRS multikronšt. Antīks — CRS sienas multi kronšteins 16cm Ø20/28mm",
+"unit": "gab",
+"price": null,
+"cost": 2185,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS multikronšt. Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 198
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. pagarin. 4cm antracīts|antracīts",
+"name": "CRS kr. pagarin. 4cm Antracīts — CRS sienas kronšteina pagarinātājs 4cm",
+"unit": "gab",
+"price": null,
+"cost": 920,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. pagarin. 4cm Antracīts",
+"variant": "Antracīts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 199
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. pagarin. 4cm taupe|taupe",
+"name": "CRS kr. pagarin. 4cm Taupe — CRS sienas kronšteina pagarinātājs 4cm",
+"unit": "gab",
+"price": null,
+"cost": 920,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. pagarin. 4cm Taupe",
+"variant": "Taupe",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 200
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. pagarin. 4cm inox|inox",
+"name": "CRS kr. pagarin. 4cm Inox — CRS sienas kronšteina pagarinātājs 4cm",
+"unit": "gab",
+"price": null,
+"cost": 920,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. pagarin. 4cm Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 201
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. pagarin. 4cm antīks|antīks",
+"name": "CRS kr. pagarin. 4cm Antīks — CRS sienas kronšteina pagarinātājs 4cm",
+"unit": "gab",
+"price": null,
+"cost": 920,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. pagarin. 4cm Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 202
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. pagarin. 8cm inox|inox",
+"name": "CRS kr. pagarin. 8cm Inox — CRS sienas krošteina [sic] pagarinātājs 8cm",
+"unit": "gab",
+"price": null,
+"cost": 1150,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. pagarin. 8cm Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 203
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs kr. pagarin. 8cm antīks|antīks",
+"name": "CRS kr. pagarin. 8cm Antīks — CRS sienas krošteina [sic] pagarinātājs 8cm",
+"unit": "gab",
+"price": null,
+"cost": 1150,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS kr. pagarin. 8cm Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 204
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs inside kronšt. antracīta|antracīta",
+"name": "CRS inside kronšt. Antracīta — CRS sienas kronšteins Ø28mm (inside)",
+"unit": "gab",
+"price": null,
+"cost": 1150,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS inside kronšt. Antracīta",
+"variant": "Antracīta",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 205
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs inside kronšt. taupe|taupe",
+"name": "CRS inside kronšt. Taupe — CRS sienas kronšteins Ø28mm (inside)",
+"unit": "gab",
+"price": null,
+"cost": 1150,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS inside kronšt. Taupe",
+"variant": "Taupe",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 206
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs inside kronšt. inox|inox",
+"name": "CRS inside kronšt. Inox — CRS sienas kronšteins Ø28mm (inside)",
+"unit": "gab",
+"price": null,
+"cost": 1150,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS inside kronšt. Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 207
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs inside kronšt. antīks|antīks",
+"name": "CRS inside kronšt. Antīks — CRS sienas kronšteins Ø28mm (inside)",
+"unit": "gab",
+"price": null,
+"cost": 1150,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS inside kronšt. Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 208
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs cap antracīts|antracīts",
+"name": "CRS CAP Antracīts — CRS uzgalis CAP Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 897,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS CAP Antracīts",
+"variant": "Antracīts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 209
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs cap taupe|taupe",
+"name": "CRS CAP Taupe — CRS uzgalis CAP Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 897,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS CAP Taupe",
+"variant": "Taupe",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 210
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs cap inox|inox",
+"name": "CRS CAP Inox — CRS uzgalis CAP Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 897,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS CAP Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 211
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs cap antīks|antīks",
+"name": "CRS CAP Antīks — CRS uzgalis CAP Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 897,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS CAP Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 212
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs short antracīts|antracīts",
+"name": "CRS SHORT Antracīts — CRS uzgalis SHORT Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 998,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS SHORT Antracīts",
+"variant": "Antracīts",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 213
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs short taupe|taupe",
+"name": "CRS SHORT Taupe — CRS uzgalis SHORT Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 998,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS SHORT Taupe",
+"variant": "Taupe",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 214
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs short inox|inox",
+"name": "CRS SHORT Inox — CRS uzgalis SHORT Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 998,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS SHORT Inox",
+"variant": "Inox",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 215
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|crs short antīks|antīks",
+"name": "CRS SHORT Antīks — CRS uzgalis SHORT Ø28mm",
+"unit": "gab",
+"price": null,
+"cost": 998,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": "CRS SHORT Antīks",
+"variant": "Antīks",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 216
+},
+{
+"kind": "tkalns",
+"code": "tkalns:alumīnija profili crs 28mm taupe un antr|none|-",
+"name": "None — CRS 28 mm profila liekums vienā punktā (gala vai iekšējais=erkerim)",
+"unit": "per bend",
+"price": null,
+"cost": 860,
+"data": {
+"section": "Alumīnija Profili CRS 28mm Taupe un Antracīts, Antiks, Inox",
+"article": null,
+"variant": "-",
+"costColoured": null,
+"lengthMin": null,
+"lengthMax": null,
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"uncertain": null
+},
+"sort": 221
+},
+{
+"kind": "roman_mech",
+"code": "roman_mech:romiešu mehānismi - romiešu paceļamā sis|ar baltām ribām 4 mm",
+"name": "Ar baltām ribām 4 mm",
+"unit": "gab",
+"price": null,
+"cost": null,
+"data": {
+"section": "Romiešu mehānismi - Romiešu paceļamā sistēma ar slēgto kaseti",
+"ribType": "balts ribas 4 mm (Ar baltām ribām 4 mm)",
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"cells": [
+{
+"height": "līdz 130 cm",
+"width": 80,
+"ribs": 3,
+"cost": 2199
+},
+{
+"height": "līdz 130 cm",
+"width": 90,
+"ribs": 3,
+"cost": 2299
+},
+{
+"height": "līdz 130 cm",
+"width": 100,
+"ribs": 3,
+"cost": 2729
+},
+{
+"height": "līdz 130 cm",
+"width": 110,
+"ribs": 3,
+"cost": 2834
+},
+{
+"height": "līdz 130 cm",
+"width": 120,
+"ribs": 3,
+"cost": 2991
+},
+{
+"height": "līdz 130 cm",
+"width": 130,
+"ribs": 3,
+"cost": 3097
+},
+{
+"height": "līdz 130 cm",
+"width": 140,
+"ribs": 3,
+"cost": 3204
+},
+{
+"height": "līdz 130 cm",
+"width": 150,
+"ribs": 3,
+"cost": 3623
+},
+{
+"height": "līdz 130 cm",
+"width": 160,
+"ribs": 3,
+"cost": 3725
+},
+{
+"height": "līdz 130 cm",
+"width": 180,
+"ribs": 3,
+"cost": 3995
+},
+{
+"height": "līdz 130 cm",
+"width": 200,
+"ribs": 3,
+"cost": 4521
+},
+{
+"height": "līdz 130 cm",
+"width": 220,
+"ribs": 3,
+"cost": 4723
+},
+{
+"height": "līdz 130 cm",
+"width": 240,
+"ribs": 3,
+"cost": 4942
+},
+{
+"height": "līdz 130 cm",
+"width": 260,
+"ribs": 3,
+"cost": 5201
+},
+{
+"height": "līdz 130 cm",
+"width": 280,
+"ribs": 3,
+"cost": 5461
+},
+{
+"height": "līdz 130 cm",
+"width": 300,
+"ribs": 3,
+"cost": 5989
+},
+{
+"height": "131-160",
+"width": 80,
+"ribs": 4,
+"cost": 2243
+},
+{
+"height": "131-160",
+"width": 90,
+"ribs": 4,
+"cost": 2346
+},
+{
+"height": "131-160",
+"width": 100,
+"ribs": 4,
+"cost": 2774
+},
+{
+"height": "131-160",
+"width": 110,
+"ribs": 4,
+"cost": 2887
+},
+{
+"height": "131-160",
+"width": 120,
+"ribs": 4,
+"cost": 3044
+},
+{
+"height": "131-160",
+"width": 130,
+"ribs": 4,
+"cost": 3155
+},
+{
+"height": "131-160",
+"width": 140,
+"ribs": 4,
+"cost": 3263
+},
+{
+"height": "131-160",
+"width": 150,
+"ribs": 4,
+"cost": 3685
+},
+{
+"height": "131-160",
+"width": 160,
+"ribs": 4,
+"cost": 3793
+},
+{
+"height": "131-160",
+"width": 180,
+"ribs": 4,
+"cost": 4066
+},
+{
+"height": "131-160",
+"width": 200,
+"ribs": 4,
+"cost": 4600
+},
+{
+"height": "131-160",
+"width": 220,
+"ribs": 4,
+"cost": 4812
+},
+{
+"height": "131-160",
+"width": 240,
+"ribs": 4,
+"cost": 5032
+},
+{
+"height": "131-160",
+"width": 260,
+"ribs": 4,
+"cost": 5298
+},
+{
+"height": "131-160",
+"width": 280,
+"ribs": 4,
+"cost": 5566
+},
+{
+"height": "131-160",
+"width": 300,
+"ribs": 4,
+"cost": 6100
+},
+{
+"height": "161-190",
+"width": 80,
+"ribs": 5,
+"cost": 2283
+},
+{
+"height": "161-190",
+"width": 90,
+"ribs": 5,
+"cost": 2390
+},
+{
+"height": "161-190",
+"width": 100,
+"ribs": 5,
+"cost": 2821
+},
+{
+"height": "161-190",
+"width": 110,
+"ribs": 5,
+"cost": 2937
+},
+{
+"height": "161-190",
+"width": 120,
+"ribs": 5,
+"cost": 3102
+},
+{
+"height": "161-190",
+"width": 130,
+"ribs": 5,
+"cost": 3210
+},
+{
+"height": "161-190",
+"width": 140,
+"ribs": 5,
+"cost": 3322
+},
+{
+"height": "161-190",
+"width": 150,
+"ribs": 5,
+"cost": 3746
+},
+{
+"height": "161-190",
+"width": 160,
+"ribs": 5,
+"cost": 3858
+},
+{
+"height": "161-190",
+"width": 180,
+"ribs": 5,
+"cost": 4137
+},
+{
+"height": "161-190",
+"width": 200,
+"ribs": 5,
+"cost": 4681
+},
+{
+"height": "161-190",
+"width": 220,
+"ribs": 5,
+"cost": 4897
+},
+{
+"height": "161-190",
+"width": 240,
+"ribs": 5,
+"cost": 5122
+},
+{
+"height": "161-190",
+"width": 260,
+"ribs": 5,
+"cost": 5393
+},
+{
+"height": "161-190",
+"width": 280,
+"ribs": 5,
+"cost": 5671
+},
+{
+"height": "161-190",
+"width": 300,
+"ribs": 5,
+"cost": 6210
+},
+{
+"height": "191-220",
+"width": 80,
+"ribs": 6,
+"cost": 2325
+},
+{
+"height": "191-220",
+"width": 90,
+"ribs": 6,
+"cost": 2630
+},
+{
+"height": "191-220",
+"width": 100,
+"ribs": 6,
+"cost": 2868
+},
+{
+"height": "191-220",
+"width": 110,
+"ribs": 6,
+"cost": 2989
+},
+{
+"height": "191-220",
+"width": 120,
+"ribs": 6,
+"cost": 3155
+},
+{
+"height": "191-220",
+"width": 130,
+"ribs": 6,
+"cost": 3265
+},
+{
+"height": "191-220",
+"width": 140,
+"ribs": 6,
+"cost": 3379
+},
+{
+"height": "191-220",
+"width": 150,
+"ribs": 6,
+"cost": 3807
+},
+{
+"height": "191-220",
+"width": 160,
+"ribs": 6,
+"cost": 3925
+},
+{
+"height": "191-220",
+"width": 180,
+"ribs": 6,
+"cost": 4208
+},
+{
+"height": "191-220",
+"width": 200,
+"ribs": 6,
+"cost": 4762
+},
+{
+"height": "191-220",
+"width": 220,
+"ribs": 6,
+"cost": 4983
+},
+{
+"height": "191-220",
+"width": 240,
+"ribs": 6,
+"cost": 5210
+},
+{
+"height": "191-220",
+"width": 260,
+"ribs": 6,
+"cost": 5490
+},
+{
+"height": "191-220",
+"width": 280,
+"ribs": 6,
+"cost": 5777
+},
+{
+"height": "191-220",
+"width": 300,
+"ribs": 6,
+"cost": 6323
+},
+{
+"height": "221-250",
+"width": 80,
+"ribs": 7,
+"cost": 2369
+},
+{
+"height": "221-250",
+"width": 90,
+"ribs": 7,
+"cost": 2680
+},
+{
+"height": "221-250",
+"width": 100,
+"ribs": 7,
+"cost": 2915
+},
+{
+"height": "221-250",
+"width": 110,
+"ribs": 7,
+"cost": 3042
+},
+{
+"height": "221-250",
+"width": 120,
+"ribs": 7,
+"cost": 3207
+},
+{
+"height": "221-250",
+"width": 130,
+"ribs": 7,
+"cost": 3324
+},
+{
+"height": "221-250",
+"width": 140,
+"ribs": 7,
+"cost": 3439
+},
+{
+"height": "221-250",
+"width": 150,
+"ribs": 7,
+"cost": 3869
+},
+{
+"height": "221-250",
+"width": 160,
+"ribs": 7,
+"cost": 3991
+},
+{
+"height": "221-250",
+"width": 180,
+"ribs": 7,
+"cost": 4279
+},
+{
+"height": "221-250",
+"width": 200,
+"ribs": 7,
+"cost": 4842
+},
+{
+"height": "221-250",
+"width": 220,
+"ribs": 7,
+"cost": 5067
+},
+{
+"height": "221-250",
+"width": 240,
+"ribs": 7,
+"cost": 5303
+},
+{
+"height": "221-250",
+"width": 260,
+"ribs": 7,
+"cost": 5589
+},
+{
+"height": "221-250",
+"width": 280,
+"ribs": 7,
+"cost": 5881
+},
+{
+"height": "221-250",
+"width": 300,
+"ribs": 7,
+"cost": 6433
+},
+{
+"height": "251-280",
+"width": 80,
+"ribs": 8,
+"cost": 2412
+},
+{
+"height": "251-280",
+"width": 90,
+"ribs": 8,
+"cost": 2727
+},
+{
+"height": "251-280",
+"width": 100,
+"ribs": 8,
+"cost": 2962
+},
+{
+"height": "251-280",
+"width": 110,
+"ribs": 8,
+"cost": 3092
+},
+{
+"height": "251-280",
+"width": 120,
+"ribs": 8,
+"cost": 3263
+},
+{
+"height": "251-280",
+"width": 130,
+"ribs": 8,
+"cost": 3383
+},
+{
+"height": "251-280",
+"width": 140,
+"ribs": 8,
+"cost": 3498
+},
+{
+"height": "251-280",
+"width": 150,
+"ribs": 8,
+"cost": 3927
+},
+{
+"height": "251-280",
+"width": 160,
+"ribs": 8,
+"cost": 4056
+},
+{
+"height": "251-280",
+"width": 180,
+"ribs": 8,
+"cost": 4353
+},
+{
+"height": "251-280",
+"width": 200,
+"ribs": 8,
+"cost": 4922
+},
+{
+"height": "251-280",
+"width": 220,
+"ribs": 8,
+"cost": 5151
+},
+{
+"height": "251-280",
+"width": 240,
+"ribs": 8,
+"cost": 5392
+},
+{
+"height": "251-280",
+"width": 260,
+"ribs": 8,
+"cost": 5685
+},
+{
+"height": "251-280",
+"width": 280,
+"ribs": 8,
+"cost": 5985
+},
+{
+"height": "251-280",
+"width": 300,
+"ribs": 8,
+"cost": 6546
+},
+{
+"height": "281-310",
+"width": 80,
+"ribs": 9,
+"cost": 2455
+},
+{
+"height": "281-310",
+"width": 90,
+"ribs": 9,
+"cost": 2778
+},
+{
+"height": "281-310",
+"width": 100,
+"ribs": 9,
+"cost": 3011
+},
+{
+"height": "281-310",
+"width": 110,
+"ribs": 9,
+"cost": 3144
+},
+{
+"height": "281-310",
+"width": 120,
+"ribs": 9,
+"cost": 3318
+},
+{
+"height": "281-310",
+"width": 130,
+"ribs": 9,
+"cost": 3443
+},
+{
+"height": "281-310",
+"width": 140,
+"ribs": 9,
+"cost": 3557
+},
+{
+"height": "281-310",
+"width": 150,
+"ribs": 9,
+"cost": 3991
+},
+{
+"height": "281-310",
+"width": 160,
+"ribs": 9,
+"cost": 4122
+},
+{
+"height": "281-310",
+"width": 180,
+"ribs": 9,
+"cost": 4424
+},
+{
+"height": "281-310",
+"width": 200,
+"ribs": 9,
+"cost": 4999
+},
+{
+"height": "281-310",
+"width": 220,
+"ribs": 9,
+"cost": 5237
+},
+{
+"height": "281-310",
+"width": 240,
+"ribs": 9,
+"cost": 5476
+},
+{
+"height": "281-310",
+"width": 260,
+"ribs": 9,
+"cost": 5781
+},
+{
+"height": "281-310",
+"width": 280,
+"ribs": 9,
+"cost": 6089
+},
+{
+"height": "281-310",
+"width": 300,
+"ribs": 9,
+"cost": 6656
+},
+{
+"height": "311-340",
+"width": 80,
+"ribs": 10,
+"cost": 2496
+},
+{
+"height": "311-340",
+"width": 90,
+"ribs": 10,
+"cost": 2827
+},
+{
+"height": "311-340",
+"width": 100,
+"ribs": 10,
+"cost": 3056
+},
+{
+"height": "311-340",
+"width": 110,
+"ribs": 10,
+"cost": 3195
+},
+{
+"height": "311-340",
+"width": 120,
+"ribs": 10,
+"cost": 3373
+},
+{
+"height": "311-340",
+"width": 130,
+"ribs": 10,
+"cost": 3502
+},
+{
+"height": "311-340",
+"width": 140,
+"ribs": 10,
+"cost": 3617
+},
+{
+"height": "311-340",
+"width": 150,
+"ribs": 10,
+"cost": 4053
+},
+{
+"height": "311-340",
+"width": 160,
+"ribs": 10,
+"cost": 4192
+},
+{
+"height": "311-340",
+"width": 180,
+"ribs": 10,
+"cost": 4497
+},
+{
+"height": "311-340",
+"width": 200,
+"ribs": 10,
+"cost": 5081
+},
+{
+"height": "311-340",
+"width": 220,
+"ribs": 10,
+"cost": 5321
+},
+{
+"height": "311-340",
+"width": 240,
+"ribs": 10,
+"cost": 5561
+},
+{
+"height": "311-340",
+"width": 260,
+"ribs": 10,
+"cost": 5877
+},
+{
+"height": "311-340",
+"width": 280,
+"ribs": 10,
+"cost": 6194
+},
+{
+"height": "311-340",
+"width": 300,
+"ribs": 10,
+"cost": 6767
+}
+]
+},
+"sort": 0
+},
+{
+"kind": "roman_mech",
+"code": "roman_mech:romiešu mehānismi - romiešu paceļamā sis|ar caurspīdīgām ribām 5 mm",
+"name": "Ar caurspīdīgām ribām 5 mm",
+"unit": "gab",
+"price": null,
+"cost": null,
+"data": {
+"section": "Romiešu mehānismi - Romiešu paceļamā sistēma ar slēgto kaseti",
+"ribType": "caurspīdīgas ribas 5 mm (Ar caurspīdīgām ribām 5 mm)",
+"vat": "ex",
+"source": "Tkalns 01.08.2022",
+"cells": [
+{
+"height": "līdz 130 cm",
+"width": 80,
+"ribs": 3,
+"cost": 2419
+},
+{
+"height": "līdz 130 cm",
+"width": 90,
+"ribs": 3,
+"cost": 2529
+},
+{
+"height": "līdz 130 cm",
+"width": 100,
+"ribs": 3,
+"cost": 3002
+},
+{
+"height": "līdz 130 cm",
+"width": 110,
+"ribs": 3,
+"cost": 3117
+},
+{
+"height": "līdz 130 cm",
+"width": 120,
+"ribs": 3,
+"cost": 3290
+},
+{
+"height": "līdz 130 cm",
+"width": 130,
+"ribs": 3,
+"cost": 3406
+},
+{
+"height": "līdz 130 cm",
+"width": 140,
+"ribs": 3,
+"cost": 3524
+},
+{
+"height": "līdz 130 cm",
+"width": 150,
+"ribs": 3,
+"cost": 3985
+},
+{
+"height": "līdz 130 cm",
+"width": 160,
+"ribs": 3,
+"cost": 4098
+},
+{
+"height": "līdz 130 cm",
+"width": 180,
+"ribs": 3,
+"cost": 4394
+},
+{
+"height": "līdz 130 cm",
+"width": 200,
+"ribs": 3,
+"cost": 4973
+},
+{
+"height": "līdz 130 cm",
+"width": 220,
+"ribs": 3,
+"cost": 5200
+},
+{
+"height": "līdz 130 cm",
+"width": 240,
+"ribs": 3,
+"cost": 5436
+},
+{
+"height": "līdz 130 cm",
+"width": 260,
+"ribs": 3,
+"cost": 5722
+},
+{
+"height": "līdz 130 cm",
+"width": 280,
+"ribs": 3,
+"cost": 6008
+},
+{
+"height": "līdz 130 cm",
+"width": 300,
+"ribs": 3,
+"cost": 6588
+},
+{
+"height": "131-160",
+"width": 80,
+"ribs": 4,
+"cost": 2466
+},
+{
+"height": "131-160",
+"width": 90,
+"ribs": 4,
+"cost": 2581
+},
+{
+"height": "131-160",
+"width": 100,
+"ribs": 4,
+"cost": 3051
+},
+{
+"height": "131-160",
+"width": 110,
+"ribs": 4,
+"cost": 3175
+},
+{
+"height": "131-160",
+"width": 120,
+"ribs": 4,
+"cost": 3348
+},
+{
+"height": "131-160",
+"width": 130,
+"ribs": 4,
+"cost": 3470
+},
+{
+"height": "131-160",
+"width": 140,
+"ribs": 4,
+"cost": 3589
+},
+{
+"height": "131-160",
+"width": 150,
+"ribs": 4,
+"cost": 4053
+},
+{
+"height": "131-160",
+"width": 160,
+"ribs": 4,
+"cost": 4172
+},
+{
+"height": "131-160",
+"width": 180,
+"ribs": 4,
+"cost": 4474
+},
+{
+"height": "131-160",
+"width": 200,
+"ribs": 4,
+"cost": 5060
+},
+{
+"height": "131-160",
+"width": 220,
+"ribs": 4,
+"cost": 5292
+},
+{
+"height": "131-160",
+"width": 240,
+"ribs": 4,
+"cost": 5535
+},
+{
+"height": "131-160",
+"width": 260,
+"ribs": 4,
+"cost": 5828
+},
+{
+"height": "131-160",
+"width": 280,
+"ribs": 4,
+"cost": 6123
+},
+{
+"height": "131-160",
+"width": 300,
+"ribs": 4,
+"cost": 6710
+},
+{
+"height": "161-190",
+"width": 80,
+"ribs": 5,
+"cost": 2512
+},
+{
+"height": "161-190",
+"width": 90,
+"ribs": 5,
+"cost": 2628
+},
+{
+"height": "161-190",
+"width": 100,
+"ribs": 5,
+"cost": 3103
+},
+{
+"height": "161-190",
+"width": 110,
+"ribs": 5,
+"cost": 3232
+},
+{
+"height": "161-190",
+"width": 120,
+"ribs": 5,
+"cost": 3411
+},
+{
+"height": "161-190",
+"width": 130,
+"ribs": 5,
+"cost": 3531
+},
+{
+"height": "161-190",
+"width": 140,
+"ribs": 5,
+"cost": 3655
+},
+{
+"height": "161-190",
+"width": 150,
+"ribs": 5,
+"cost": 4121
+},
+{
+"height": "161-190",
+"width": 160,
+"ribs": 5,
+"cost": 4244
+},
+{
+"height": "161-190",
+"width": 180,
+"ribs": 5,
+"cost": 4550
+},
+{
+"height": "161-190",
+"width": 200,
+"ribs": 5,
+"cost": 5149
+},
+{
+"height": "161-190",
+"width": 220,
+"ribs": 5,
+"cost": 5387
+},
+{
+"height": "161-190",
+"width": 240,
+"ribs": 5,
+"cost": 5634
+},
+{
+"height": "161-190",
+"width": 260,
+"ribs": 5,
+"cost": 5934
+},
+{
+"height": "161-190",
+"width": 280,
+"ribs": 5,
+"cost": 6238
+},
+{
+"height": "161-190",
+"width": 300,
+"ribs": 5,
+"cost": 6831
+},
+{
+"height": "191-220",
+"width": 80,
+"ribs": 6,
+"cost": 2559
+},
+{
+"height": "191-220",
+"width": 90,
+"ribs": 6,
+"cost": 2893
+},
+{
+"height": "191-220",
+"width": 100,
+"ribs": 6,
+"cost": 3154
+},
+{
+"height": "191-220",
+"width": 110,
+"ribs": 6,
+"cost": 3288
+},
+{
+"height": "191-220",
+"width": 120,
+"ribs": 6,
+"cost": 3470
+},
+{
+"height": "191-220",
+"width": 130,
+"ribs": 6,
+"cost": 3592
+},
+{
+"height": "191-220",
+"width": 140,
+"ribs": 6,
+"cost": 3717
+},
+{
+"height": "191-220",
+"width": 150,
+"ribs": 6,
+"cost": 4187
+},
+{
+"height": "191-220",
+"width": 160,
+"ribs": 6,
+"cost": 4318
+},
+{
+"height": "191-220",
+"width": 180,
+"ribs": 6,
+"cost": 4629
+},
+{
+"height": "191-220",
+"width": 200,
+"ribs": 6,
+"cost": 5238
+},
+{
+"height": "191-220",
+"width": 220,
+"ribs": 6,
+"cost": 5481
+},
+{
+"height": "191-220",
+"width": 240,
+"ribs": 6,
+"cost": 5732
+},
+{
+"height": "191-220",
+"width": 260,
+"ribs": 6,
+"cost": 6040
+},
+{
+"height": "191-220",
+"width": 280,
+"ribs": 6,
+"cost": 6355
+},
+{
+"height": "191-220",
+"width": 300,
+"ribs": 6,
+"cost": 6955
+},
+{
+"height": "221-250",
+"width": 80,
+"ribs": 7,
+"cost": 2606
+},
+{
+"height": "221-250",
+"width": 90,
+"ribs": 7,
+"cost": 2948
+},
+{
+"height": "221-250",
+"width": 100,
+"ribs": 7,
+"cost": 3206
+},
+{
+"height": "221-250",
+"width": 110,
+"ribs": 7,
+"cost": 3347
+},
+{
+"height": "221-250",
+"width": 120,
+"ribs": 7,
+"cost": 3528
+},
+{
+"height": "221-250",
+"width": 130,
+"ribs": 7,
+"cost": 3657
+},
+{
+"height": "221-250",
+"width": 140,
+"ribs": 7,
+"cost": 3783
+},
+{
+"height": "221-250",
+"width": 150,
+"ribs": 7,
+"cost": 4255
+},
+{
+"height": "221-250",
+"width": 160,
+"ribs": 7,
+"cost": 4390
+},
+{
+"height": "221-250",
+"width": 180,
+"ribs": 7,
+"cost": 4707
+},
+{
+"height": "221-250",
+"width": 200,
+"ribs": 7,
+"cost": 5326
+},
+{
+"height": "221-250",
+"width": 220,
+"ribs": 7,
+"cost": 5574
+},
+{
+"height": "221-250",
+"width": 240,
+"ribs": 7,
+"cost": 5833
+},
+{
+"height": "221-250",
+"width": 260,
+"ribs": 7,
+"cost": 6147
+},
+{
+"height": "221-250",
+"width": 280,
+"ribs": 7,
+"cost": 6469
+},
+{
+"height": "221-250",
+"width": 300,
+"ribs": 7,
+"cost": 7077
+},
+{
+"height": "251-280",
+"width": 80,
+"ribs": 8,
+"cost": 2653
+},
+{
+"height": "251-280",
+"width": 90,
+"ribs": 8,
+"cost": 3002
+},
+{
+"height": "251-280",
+"width": 100,
+"ribs": 8,
+"cost": 3258
+},
+{
+"height": "251-280",
+"width": 110,
+"ribs": 8,
+"cost": 3402
+},
+{
+"height": "251-280",
+"width": 120,
+"ribs": 8,
+"cost": 3589
+},
+{
+"height": "251-280",
+"width": 130,
+"ribs": 8,
+"cost": 3721
+},
+{
+"height": "251-280",
+"width": 140,
+"ribs": 8,
+"cost": 3848
+},
+{
+"height": "251-280",
+"width": 150,
+"ribs": 8,
+"cost": 4321
+},
+{
+"height": "251-280",
+"width": 160,
+"ribs": 8,
+"cost": 4462
+},
+{
+"height": "251-280",
+"width": 180,
+"ribs": 8,
+"cost": 4789
+},
+{
+"height": "251-280",
+"width": 200,
+"ribs": 8,
+"cost": 5414
+},
+{
+"height": "251-280",
+"width": 220,
+"ribs": 8,
+"cost": 5666
+},
+{
+"height": "251-280",
+"width": 240,
+"ribs": 8,
+"cost": 5932
+},
+{
+"height": "251-280",
+"width": 260,
+"ribs": 8,
+"cost": 6253
+},
+{
+"height": "251-280",
+"width": 280,
+"ribs": 8,
+"cost": 6584
+},
+{
+"height": "251-280",
+"width": 300,
+"ribs": 8,
+"cost": 7200
+},
+{
+"height": "281-310",
+"width": 80,
+"ribs": 9,
+"cost": 2700
+},
+{
+"height": "281-310",
+"width": 90,
+"ribs": 9,
+"cost": 3056
+},
+{
+"height": "281-310",
+"width": 100,
+"ribs": 9,
+"cost": 3312
+},
+{
+"height": "281-310",
+"width": 110,
+"ribs": 9,
+"cost": 3458
+},
+{
+"height": "281-310",
+"width": 120,
+"ribs": 9,
+"cost": 3650
+},
+{
+"height": "281-310",
+"width": 130,
+"ribs": 9,
+"cost": 3787
+},
+{
+"height": "281-310",
+"width": 140,
+"ribs": 9,
+"cost": 3914
+},
+{
+"height": "281-310",
+"width": 150,
+"ribs": 9,
+"cost": 4390
+},
+{
+"height": "281-310",
+"width": 160,
+"ribs": 9,
+"cost": 4535
+},
+{
+"height": "281-310",
+"width": 180,
+"ribs": 9,
+"cost": 4867
+},
+{
+"height": "281-310",
+"width": 200,
+"ribs": 9,
+"cost": 5499
+},
+{
+"height": "281-310",
+"width": 220,
+"ribs": 9,
+"cost": 5760
+},
+{
+"height": "281-310",
+"width": 240,
+"ribs": 9,
+"cost": 6034
+},
+{
+"height": "281-310",
+"width": 260,
+"ribs": 9,
+"cost": 6358
+},
+{
+"height": "281-310",
+"width": 280,
+"ribs": 9,
+"cost": 6699
+},
+{
+"height": "281-310",
+"width": 300,
+"ribs": 9,
+"cost": 7322
+},
+{
+"height": "311-340",
+"width": 80,
+"ribs": 10,
+"cost": 2745
+},
+{
+"height": "311-340",
+"width": 90,
+"ribs": 10,
+"cost": 3110
+},
+{
+"height": "311-340",
+"width": 100,
+"ribs": 10,
+"cost": 3362
+},
+{
+"height": "311-340",
+"width": 110,
+"ribs": 10,
+"cost": 3514
+},
+{
+"height": "311-340",
+"width": 120,
+"ribs": 10,
+"cost": 3710
+},
+{
+"height": "311-340",
+"width": 130,
+"ribs": 10,
+"cost": 3853
+},
+{
+"height": "311-340",
+"width": 140,
+"ribs": 10,
+"cost": 3978
+},
+{
+"height": "311-340",
+"width": 150,
+"ribs": 10,
+"cost": 4457
+},
+{
+"height": "311-340",
+"width": 160,
+"ribs": 10,
+"cost": 4610
+},
+{
+"height": "311-340",
+"width": 180,
+"ribs": 10,
+"cost": 4946
+},
+{
+"height": "311-340",
+"width": 200,
+"ribs": 10,
+"cost": 5589
+},
+{
+"height": "311-340",
+"width": 220,
+"ribs": 10,
+"cost": 5852
+},
+{
+"height": "311-340",
+"width": 240,
+"ribs": 10,
+"cost": 6118
+},
+{
+"height": "311-340",
+"width": 260,
+"ribs": 10,
+"cost": 6464
+},
+{
+"height": "311-340",
+"width": 280,
+"ribs": 10,
+"cost": 6814
+},
+{
+"height": "311-340",
+"width": 300,
+"ribs": 10,
+"cost": 7444
+}
+]
+},
+"sort": 1
+}
+]
+}

@@ -70,3 +70,4 @@ export type Booking = typeof bookings.$inferSelect;
 export * from "./mkt-insights";
 export * from "./ai-loop";
 export * from "./idea-engine";
+export * from "./estimates";

@@ -115,7 +115,8 @@ describe("estimate calculator (sheet formulas)", () => {
     expect(r.cost.rows.find((x) => x.key === "hooks")?.unit).toBe(2);
     expect(r.cost.rows.find((x) => x.key === "rail")).toMatchObject({ qty: 6.76, unit: 900 });
     expect(r.cost.total).toBe(r.cost.rows.reduce((s, x) => s + x.total, 0));
-    expect(r.cost.margin).toBe(r.totalWithDiscount - r.delivery - r.cost.total);
+    expect(r.cost.revenueNet).toBe(r.totalWithDiscount - r.delivery - vatInside(r.totalWithDiscount - r.delivery, 21));
+    expect(r.cost.margin).toBe(r.cost.revenueNet - r.cost.total);
   });
 
   it("delivery zones by place name; catalog lookup; documents parse and clone", () => {

@@ -3,7 +3,7 @@
  * filled rectangles. Cyrillic and Latvian diacritics work because the whole font file is embedded and glyphs are addressed by id;
  * the ToUnicode map makes the text selectable / searchable. Only what an invoice needs.
  */
-import { deflateSync } from "node:zlib";
+import { deflateSync, inflateSync } from "node:zlib";
 
 // ------------------------------------------------------------------ TrueType
 
@@ -66,6 +66,64 @@ export class TtfFont {
   }
 }
 
+// ------------------------------------------------------------------ PNG images (logo)
+
+/** A decoded PNG (8-bit RGB + optional alpha), embedded as an image XObject with a soft mask. */
+export class PdfImage {
+  constructor(readonly width: number, readonly height: number, readonly rgb: Buffer, readonly alpha: Buffer | null) {}
+  /** Greyscale / RGB / palette / alpha PNGs, 8-bit (palette also 1/2/4-bit), not interlaced. */
+  static fromPng(data: Buffer): PdfImage {
+    if (data.readUInt32BE(0) !== 0x89504e47) throw new Error("PNG: не PNG");
+    let pos = 8, w = 0, h = 0, depth = 8, ctype = 0, interlace = 0;
+    let plte: Buffer | null = null, trns: Buffer | null = null;
+    const idat: Buffer[] = [];
+    while (pos < data.length) {
+      const len = data.readUInt32BE(pos), type = data.toString("latin1", pos + 4, pos + 8), body = data.subarray(pos + 8, pos + 8 + len);
+      if (type === "IHDR") { w = body.readUInt32BE(0); h = body.readUInt32BE(4); depth = body[8]; ctype = body[9]; interlace = body[12]; }
+      else if (type === "PLTE") plte = body;
+      else if (type === "tRNS") trns = body;
+      else if (type === "IDAT") idat.push(body);
+      else if (type === "IEND") break;
+      pos += 12 + len;
+    }
+    if (interlace) throw new Error("PNG: interlaced не поддерживается");
+    const channels = ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 } as Record<number, number>)[ctype];
+    if (!channels || (ctype !== 3 && depth !== 8)) throw new Error("PNG: формат не поддерживается");
+    const raw = inflateSync(Buffer.concat(idat));
+    const bitsPP = channels * depth, bpp = Math.max(1, bitsPP >> 3), stride = Math.ceil((w * bitsPP) / 8);
+    const out = Buffer.alloc(stride * h);
+    for (let y = 0; y < h; y++) {
+      const f = raw[y * (stride + 1)], src = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)), row = out.subarray(y * stride, (y + 1) * stride);
+      const up = y ? out.subarray((y - 1) * stride, y * stride) : null;
+      for (let i = 0; i < stride; i++) {
+        const a = i >= bpp ? row[i - bpp] : 0, b = up ? up[i] : 0, c = up && i >= bpp ? up[i - bpp] : 0;
+        let v = src[i];
+        if (f === 1) v += a; else if (f === 2) v += b; else if (f === 3) v += (a + b) >> 1;
+        else if (f === 4) { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+        row[i] = v & 0xff;
+      }
+    }
+    const rgb = Buffer.alloc(w * h * 3), alpha = Buffer.alloc(w * h, 255);
+    let hasAlpha = false;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const k = y * w + x, row = y * stride;
+      let r: number, g: number, bl: number, al = 255;
+      if (ctype === 3) {
+        const bit = x * depth, idx = (out[row + (bit >> 3)] >> (8 - depth - (bit & 7))) & ((1 << depth) - 1);
+        r = plte ? plte[idx * 3] : 0; g = plte ? plte[idx * 3 + 1] : 0; bl = plte ? plte[idx * 3 + 2] : 0;
+        if (trns && idx < trns.length) al = trns[idx];
+      } else {
+        const o = row + x * channels;
+        if (channels <= 2) { r = g = bl = out[o]; if (channels === 2) al = out[o + 1]; }
+        else { r = out[o]; g = out[o + 1]; bl = out[o + 2]; if (channels === 4) al = out[o + 3]; }
+      }
+      rgb[k * 3] = r; rgb[k * 3 + 1] = g; rgb[k * 3 + 2] = bl; alpha[k] = al;
+      if (al !== 255) hasAlpha = true;
+    }
+    return new PdfImage(w, h, rgb, hasAlpha ? alpha : null);
+  }
+}
+
 // ------------------------------------------------------------------ document
 
 type Obj = { id: number; body: Buffer };
@@ -81,13 +139,21 @@ export class PdfDoc {
   private readonly pages: string[][] = [];
   private readonly used = new Map<TtfFont, Map<number, number>>(); // font → gid → unicode
   private readonly fonts: TtfFont[] = [];
+  private readonly images: PdfImage[] = [];
   private title = "";
   constructor() { this.addPage(); }
 
   setTitle(t: string) { this.title = t; }
   addPage() { this.pages.push([]); }
   get pageCount() { return this.pages.length; }
-  private get ops() { return this.pages[this.pages.length - 1]; }
+  private target: number | null = null;
+  private get ops() { return this.pages[this.target ?? this.pages.length - 1]; }
+  /** Draw on an earlier page (footers with «page i of n», known only at the end). */
+  onPage(i: number, fn: () => void) {
+    const prev = this.target;
+    this.target = Math.max(0, Math.min(i, this.pages.length - 1));
+    try { fn(); } finally { this.target = prev; }
+  }
   private fontIndex(f: TtfFont): number {
     let i = this.fonts.indexOf(f);
     if (i < 0) { this.fonts.push(f); i = this.fonts.length - 1; this.used.set(f, new Map()); }
@@ -114,6 +180,17 @@ export class PdfDoc {
     const [r, g, b] = o.color ?? [0.8, 0.8, 0.8];
     this.ops.push(`${num(r)} ${num(g)} ${num(b)} RG ${num(o.width ?? 0.5)} w ${num(x1)} ${num(y1)} m ${num(x2)} ${num(y2)} l S`);
   }
+  /** Draw an image with its lower-left corner at (x, y), scaled to w × h points. */
+  image(img: PdfImage, x: number, y: number, w: number, h: number) {
+    let i = this.images.indexOf(img);
+    if (i < 0) { this.images.push(img); i = this.images.length - 1; }
+    this.ops.push(`q ${num(w)} 0 0 ${num(h)} ${num(x)} ${num(y)} cm /Im${i} Do Q`);
+  }
+  /** Stroked rectangle (signature boxes, frames). */
+  strokeRect(x: number, y: number, w: number, h: number, o: { width?: number; color?: Rgb } = {}) {
+    const [r, g, b] = o.color ?? [0.8, 0.8, 0.8];
+    this.ops.push(`${num(r)} ${num(g)} ${num(b)} RG ${num(o.width ?? 0.5)} w ${num(x)} ${num(y)} ${num(w)} ${num(h)} re S`);
+  }
   rect(x: number, y: number, w: number, h: number, color: Rgb) {
     this.ops.push(`${num(color[0])} ${num(color[1])} ${num(color[2])} rg ${num(x)} ${num(y)} ${num(w)} ${num(h)} re f`);
   }
@@ -129,6 +206,7 @@ export class PdfDoc {
     const fontIds = this.fonts.map(() => alloc());
     const pageIds = this.pages.map(() => alloc());
     const contentIds = this.pages.map(() => alloc());
+    const imageIds = this.images.map(() => alloc());
     const infoId = alloc();
 
     this.fonts.forEach((f, i) => {
@@ -148,9 +226,19 @@ export class PdfDoc {
       put(tou, stream("", Buffer.from(cmap, "latin1")));
     });
 
+    this.images.forEach((img, i) => {
+      let smask = "";
+      if (img.alpha) {
+        const sid = alloc();
+        put(sid, stream(`/Type /XObject /Subtype /Image /Width ${img.width} /Height ${img.height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`, deflateSync(img.alpha)));
+        smask = ` /SMask ${sid} 0 R`;
+      }
+      put(imageIds[i], stream(`/Type /XObject /Subtype /Image /Width ${img.width} /Height ${img.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode${smask}`, deflateSync(img.rgb)));
+    });
     const fontRes = this.fonts.map((_, i) => `/F${i} ${fontIds[i]} 0 R`).join(" ");
+    const imgRes = this.images.length ? ` /XObject << ${this.images.map((_, i) => `/Im${i} ${imageIds[i]} 0 R`).join(" ")} >>` : "";
     this.pages.forEach((ops, i) => {
-      put(pageIds[i], `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << ${fontRes} >> >> /Contents ${contentIds[i]} 0 R >>`);
+      put(pageIds[i], `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << ${fontRes} >>${imgRes} >> /Contents ${contentIds[i]} 0 R >>`);
       put(contentIds[i], stream("/Filter /FlateDecode", deflateSync(Buffer.from(ops.join("\n"), "latin1"))));
     });
     put(pagesId, `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageIds.length} >>`);

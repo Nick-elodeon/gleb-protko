@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { requireSession, HttpError } from "@/lib/auth";
 import { assertCan } from "@/lib/auth/can";
 import { route, json, parseBody } from "@/lib/http";
+import { assertVideoEnabled } from "@/lib/video-editor/service";
 import { db, schema } from "@/lib/db";
 import { decideMontageLink, readMontageBoard } from "@/lib/video-editor/montage-run";
 
@@ -12,6 +13,7 @@ const bizOf = (raw: string | null, allowed: string[]) => { const b = raw === "po
 
 export const GET = route(async (req: Request) => {
   const s = await requireSession("viewer");
+  await assertVideoEnabled();
   const business = bizOf(new URL(req.url).searchParams.get("business"), s.businesses);
   return json({ board: await readMontageBoard(business) });
 });
@@ -19,6 +21,7 @@ export const GET = route(async (req: Request) => {
 const Body = z.object({ planId: z.string().uuid(), remoteId: z.string().regex(/^\d{5,40}$/u), decision: z.enum(["yes", "no"]) }).strict();
 export const POST = route(async (req: Request) => {
   const s = await requireSession("staff");
+  await assertVideoEnabled();
   const b = await parseBody(req, Body);
   const [row] = await db().select({ business: schema.montageRuns.business }).from(schema.montageRuns).where(eq(schema.montageRuns.planId, b.planId)).limit(1);
   if (!row || !s.businesses.includes(row.business)) throw new HttpError(404, "Монтаж не найден.");

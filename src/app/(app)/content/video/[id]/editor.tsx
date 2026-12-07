@@ -386,7 +386,9 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const claude = useClaudeMontage({
     projectId: project.id, canWrite, url, words: mp.words, video: claudeVideo, sourceTime: t, fontFamily: mp.style.fontFamily,
     timing: mp.anims, captionBand, storedPlan: proj.claude, onApply: applyClaude, onSeek: seekSource, say, initialFeedback: reviseText || undefined, autoRun: autoClaude, initialRequest: autoReq || undefined, initialGenre, referenceEnabled,
-    speechConsent: project.business === "polar" && cloudAsr?.enabled && !cloudAsr.polarAllowed ? { on: speechConsent, set: setSpeechConsent } : undefined,
+    // owner 06.12: no consent ticks in montage. Polar speech stays on this computer (browser Whisper); the cloud text for Polar
+    // is switched on for the whole server only (MONTAGE_CLOUD_ASR_POLAR=1), never per clip by a tick.
+    speechConsent: undefined,
     autoFrames, waitWords, onAutoDone: () => setAutoSave(true),
     // SA onNeedWords: «Смонтировать» with no speech yet recognises it here, in the browser, then the plan call follows
     onNeedWords: () => recognise(proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru"),

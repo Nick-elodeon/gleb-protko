@@ -45,6 +45,10 @@ describe("pure: what a card shows, the order, the build percent", () => {
     // D4: one rule with the queue (classify): a manual channel still waiting keeps the post «scheduled»; once done it is «published»
     expect(p.shownStatus("scheduled", true, [d("published"), d("queued", "manual:instagram")])).toBe("scheduled");
     expect(p.shownStatus("scheduled", true, [d("published"), d("published", "manual:instagram")])).toBe("published");
+    // residual: a manual channel past its time is «attention» in the queue, so the attention sort ranks it with the failures
+    const past = { channel: "manual:instagram", status: "queued", scheduledAt: new Date(Date.now() - 3600_000), createdAt: new Date() };
+    expect(p.isUrgent("scheduled", [past])).toBe(true);
+    expect(p.isUrgent("scheduled", [d("queued")])).toBe(false);
   });
   it("«Сначала требующие внимания»: review, failures, drafts, approved, scheduled, published last; ties keep the incoming order", async () => {
     const p = await import("@/lib/content/d/library-status");

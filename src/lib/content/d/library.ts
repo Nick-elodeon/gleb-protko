@@ -13,7 +13,7 @@ import { mutate, userActor, withTx } from "@/lib/mutate";
 import { assertContent, assertScope } from "./access";
 import { normalizeTagName } from "./pure";
 import { buildPercent, isDeletableStatus, sortRows, type LibrarySort } from "./library-status";
-import { shownStatus } from "./library-shown";
+import { isUrgent, shownStatus } from "./library-shown";
 
 type Post = typeof schema.posts.$inferSelect;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -186,6 +186,8 @@ function filterCond(s: Session, f: LibraryFilter, biz: Business[]) {
 }
 
 /** Status chips over the whole scope: grouped in SQL, then corrected only for the posts that have deliveries. */
+const sortShown = (status: string, has: boolean, dels: Parameters<typeof shownStatus>[2]) => isUrgent(status, dels) ? "scheduled_due" : shownStatus(status, has, dels);
+
 async function statusCounts(biz: Business[]): Promise<Record<string, number>> {
   const P = schema.posts;
   const rows = await db().select({ status: P.status, has: sql<boolean>`jsonb_array_length(${P.outputAssetIds}) > 0`, n: sql<number>`count(*)::int` }).from(P).where(inArray(P.business, biz)).groupBy(P.status, sql`jsonb_array_length(${P.outputAssetIds}) > 0`);
@@ -193,7 +195,8 @@ async function statusCounts(biz: Business[]): Promise<Record<string, number>> {
   for (const r of rows) { const k = shownStatus(r.status, r.has); counts[k] = (counts[k] ?? 0) + r.n; }
   const withDl = await db().select({ id: P.id, status: P.status, out: P.outputAssetIds }).from(P)
     .where(and(inArray(P.business, biz), inArray(P.id, db().select({ id: D().postId }).from(D()).where(sql`${D().status} <> 'cancelled'`))));
-  const dl = await deliveriesOf(withDl.map((r) => r.id).slice(0, 5000));
+  const dl = new Map<string, Awaited<ReturnType<typeof deliveriesOf>> extends Map<string, infer V> ? V : never>();
+  for (let i = 0; i < withDl.length; i += 2000) for (const [k, v] of await deliveriesOf(withDl.slice(i, i + 2000).map((r) => r.id))) dl.set(k, v);
   for (const r of withDl) {
     const before = shownStatus(r.status, hasOut(r)), after = shownStatus(r.status, hasOut(r), dl.get(r.id) ?? []);
     if (before !== after) { counts[before] = (counts[before] ?? 1) - 1; counts[after] = (counts[after] ?? 0) + 1; }
@@ -219,7 +222,7 @@ export async function libraryList(s: Session, f: LibraryFilter = {}): Promise<{ 
     const light = await db().select({ id: P.id, status: P.status, out: P.outputAssetIds, createdAt: P.createdAt, updatedAt: P.updatedAt, scheduledAt: P.scheduledAt, publishedAt: P.publishedAt }).from(P).where(where);
     preDl = groupDl(await db().select(dlCols()).from(D()).where(and(inArray(D().postId, db().select({ id: P.id }).from(P).where(where)), sql`${D().status} <> 'cancelled'`)));
     const wanted = f.statuses?.length ? new Set(f.statuses) : null;
-    const rows = sortRows(light.map((r) => ({ ...r, shown: shownStatus(r.status, hasOut(r), preDl!.get(r.id) ?? []), at: (r.updatedAt ?? r.createdAt).getTime(), scheduleAt: (r.scheduledAt ?? r.publishedAt ?? r.createdAt).getTime() })).filter((r) => !wanted || wanted.has(r.shown)), sort);
+    const rows = sortRows(light.map((r) => ({ ...r, shown: sortShown(r.status, hasOut(r), preDl!.get(r.id) ?? []), real: shownStatus(r.status, hasOut(r), preDl!.get(r.id) ?? []), at: (r.updatedAt ?? r.createdAt).getTime(), scheduleAt: (r.scheduledAt ?? r.publishedAt ?? r.createdAt).getTime() })).filter((r) => !wanted || wanted.has(r.real)), sort);
     total = rows.length; pageIds = rows.slice(offset, offset + limit).map((r) => r.id);
   } else {
     const [{ n }] = await db().select({ n: sql<number>`count(*)::int` }).from(P).where(where);

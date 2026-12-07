@@ -197,14 +197,23 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
     // один запуск за раз и один ключ на карточку, пока нет ответа: повтор (двойной клик, обрыв ответа) вернёт тот же пост, а не второй платный запуск
     if (anotherLock.current || bulk.busy || !canWriteIn(it.business)) return;
     anotherLock.current = true;
-    const key = launchKeys.current.get(it.id) ?? crypto.randomUUID();
+    const mk = `gp-another:${it.id}`;
+    let saved: string | null = null;
+    try { saved = window.sessionStorage.getItem(mk); } catch { /* storage may be blocked */ }
+    // a finished earlier launch → open that post; a fresh `pending:<ts>` (< 2 min) keeps its key, so a return to the page never creates a second post
+    if (saved?.startsWith("post:")) { router.push(withReturnTo(`/content/posts/${saved.slice(5)}`, here)); anotherLock.current = false; return; }
+    const m = saved?.match(/^pending:(\d+):(.+)$/);
+    const fresh = m && Date.now() - Number(m[1]) < 120_000 ? m[2] : null;
+    const key = launchKeys.current.get(it.id) ?? fresh ?? crypto.randomUUID();
     launchKeys.current.set(it.id, key);
+    try { window.sessionStorage.setItem(mk, `pending:${Date.now()}:${key}`); } catch { /* optional */ }
     setBulk({ busy: true, result: "" });
     try {
       const r = await api<{ id: string }>("/api/content/carousel", { method: "POST", body: { business: it.business, request: it.brief.slice(0, 4000), language: it.language, preset: it.preset ?? undefined, origin: "library", launchKey: key } });
       launchKeys.current.delete(it.id);
+      try { window.sessionStorage.setItem(mk, `post:${r.id}`); } catch { /* optional */ }
       router.push(withReturnTo(`/content/posts/${r.id}`, here));
-    } catch (e) { toast.error(e); setBulk({ busy: false, result: "" }); anotherLock.current = false; }
+    } catch (e) { try { window.sessionStorage.removeItem(mk); } catch { /* optional */ } launchKeys.current.delete(it.id); toast.error(e); setBulk({ busy: false, result: "" }); anotherLock.current = false; }
   }
   async function copyRequests() {
     const text = items.filter((i) => picked.has(i.id)).map((i) => i.brief || i.caption || titleOf(i)).join("\n\n---\n\n");
@@ -225,7 +234,7 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
     </div>
   );
 
-  const selectable = items;
+  const selectable = items.filter((i) => canWriteIn(i.business));
   const visiblePicked = items.filter((i) => picked.has(i.id));
   const grouped = sort === "new" || sort === "old" || sort === "date";
   const grid = layout === "grid" ? "grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4" : "grid grid-cols-1 gap-2";

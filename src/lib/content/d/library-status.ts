@@ -12,7 +12,7 @@ export type ShownStatus = (typeof SHOWN_STATUSES)[number];
 /** Statuses the filter row hides while no card has them (the chosen one always stays). */
 export const HIDDEN_WHEN_EMPTY: readonly ShownStatus[] = ["draft", "generating", "ready", "publishing", "failed", "creation_failed", "uncertain", "approved", "scheduled", "published_partial", "rejected"];
 
-const RANK: Record<string, number> = { pending_approval: 0, ready: 0, failed: 1, creation_failed: 1, uncertain: 1, draft: 2, generating: 2, rejected: 2, approved: 3, scheduled: 4, publishing: 5, published_partial: 6, published: 7 };
+const RANK: Record<string, number> = { pending_approval: 0, ready: 0, failed: 1, creation_failed: 1, uncertain: 1, draft: 2, generating: 2, rejected: 2, approved: 3, scheduled_due: 1, scheduled: 4, publishing: 5, published_partial: 6, published: 7 };
 /** «Сначала требующие внимания»: review first, then what failed, drafts, approved, scheduled, published last (unknown status last). */
 export const attentionRank = (shown: string) => RANK[shown] ?? 9;
 

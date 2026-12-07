@@ -24,3 +24,11 @@ export function shownStatus(status: string, hasOutput: boolean, dels: Dl[] = [],
     default: return status;
   }
 }
+
+/** Late or «пора вручную» posts: shown as «Запланирован», but the queue puts them in «внимание» — so does the attention sort. */
+export function isUrgent(status: string, dels: Dl[] = [], now = new Date()): boolean {
+  const live = dels.filter((d) => d.status !== "cancelled");
+  if (!live.length) return false;
+  const c = classify({ status, scheduledAt: null } as unknown as Post, live as never, now);
+  return !!c && (c.recovery === "late" || c.recovery === "manual_due");
+}

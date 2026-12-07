@@ -344,20 +344,30 @@ export function wholeSentences(seg: ClipSeg, words: readonly Word[], duration: n
 }
 
 /**
- * Owner 07.12 («Ja māma ārā!», «Vēzēs!» at the very end): fragments that mean nothing without their context are not kept — a piece whose
- * speech is 1–3 words; and the video never ENDS on speech of fewer than 4 words or hanging on a comma / joining word (the last pieces are
- * dropped until it does; a piece without speech is a clean visual ending and stays). Pure.
+ * Owner 07.12 («Ja māma ārā!», «Vēzēs!» at the very end): fragments that mean nothing without their context are not kept. Judged on RUNS,
+ * not single pieces (controller: a short-answer interview cut per phrase — «Robert, ko vari pateikt?» / «Bija labs.» / «Ko vēl?» /
+ * «Perfekti.» — must stay whole): neighbouring pieces of the same clip less than `dialogueGap` s apart are one run (a dialogue), and a
+ * run with a keepFace piece is the speaker on screen — kept. A run with 1–3 spoken words in all is dropped; the video never ENDS on a
+ * run of fewer than 4 words or hanging on a comma / joining word (keepFace runs are exempt; a piece without speech is a clean visual
+ * ending and stays). Pure.
  */
-export function dropFragments(segs: readonly ClipSeg[], wordsOf: (clip: number) => readonly Word[]): ClipSeg[] {
+export function dropFragments(segs: readonly ClipSeg[], wordsOf: (clip: number) => readonly Word[], dialogueGap = 1.5): ClipSeg[] {
   const spoken = (s: ClipSeg) => wordsOf(s.clip).filter((w) => (w.start + w.end) / 2 > s.start && (w.start + w.end) / 2 < s.end && /\p{L}/u.test(w.text));
-  const out = segs.filter((s) => { const n = spoken(s).length; return n === 0 || n >= 4; });
-  while (out.length > 1) {
-    const ws = spoken(out[out.length - 1]);
-    // complete: at least 4 words and not hanging on a comma or a joining word (a recogniser without punctuation is not punished)
-    if (!ws.length || (ws.length >= 4 && !goesOn(ws[ws.length - 1]))) break;
-    out.pop();
+  const runs: ClipSeg[][] = [];
+  for (const s of segs) {
+    const run = runs.at(-1), last = run?.at(-1);
+    if (run && last && last.clip === s.clip && s.start >= last.start && s.start - last.end <= dialogueGap) run.push(s);
+    else runs.push([s]);
   }
-  return out;
+  const words = (run: ClipSeg[]) => run.flatMap(spoken);
+  const face = (run: ClipSeg[]) => run.some((s) => s.keepFace);
+  const kept = runs.filter((run) => { const n = words(run).length; return face(run) || n === 0 || n >= 4; });
+  while (kept.length > 1) {
+    const run = kept[kept.length - 1], ws = words(run);
+    if (face(run) || !ws.length || (ws.length >= 4 && !goesOn(ws[ws.length - 1]))) break;
+    kept.pop();
+  }
+  return kept.flat();
 }
 
 /**
@@ -661,7 +671,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     const words = wordsOnOutput(segments, clips.map((c) => c.words)).map((w) => ({ ...w, text: isBadWord(w) ? w.text.replace(/(\p{L})\p{L}+/u, "$1***") : maskProfanity(w.text) }));
     // b-roll as editable layers («Свой материал»): smooth on the output timeline, each piece its own short clip with handles
     onStage("render", "подсъёмы");
-    const smooth = smoothBroll(broll, words, Math.min(outProbe.duration, VIDEO_LIMITS.maxTotalSeconds), clips.map((c) => c.probe.duration));
+    const smooth = smoothBroll(broll, words, Math.min(outProbe.duration, VIDEO_LIMITS.maxTotalSeconds), clips.map((c) => c.probe.duration), cut.faces);
     const inserts: MontageInsert[] = [];
     let brollFailed = 0;
     for (const [i, b] of smooth.entries()) {
@@ -760,7 +770,8 @@ export async function recentVideoMaterials(s: Session, limit = 30) {
     id: schema.materialItems.id, business: schema.materialItems.business, title: schema.materialItems.title, createdAt: schema.materialItems.createdAt,
     assetId: schema.assets.id, name: schema.assets.originalName, bytes: schema.assets.bytes, durationSec: schema.assets.durationSec, dataClass: schema.assets.dataClass,
   }).from(schema.materialItems).innerJoin(schema.assets, eq(schema.assets.id, schema.materialItems.assetId))
-    .where(and(eq(schema.materialItems.kind, "video"), isNull(schema.materialItems.deletedAt), isNull(schema.assets.deletedAt)))
+    // montage results (drafts, «Подсъём: …» clips) are source «system»: never offered as original footage
+    .where(and(eq(schema.materialItems.kind, "video"), isNull(schema.materialItems.deletedAt), isNull(schema.assets.deletedAt), sql`${schema.assets.source} <> 'system'`))
     .orderBy(sql`${schema.materialItems.createdAt} desc`).limit(limit * 2);
   return rows.filter((r) => (!r.business || s.businesses.includes(r.business)) && can(s, "pool.read", { type: "material", business: r.business, dataClass: r.dataClass } as never)).slice(0, limit);
 }

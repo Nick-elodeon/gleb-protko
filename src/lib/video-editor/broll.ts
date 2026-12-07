@@ -31,10 +31,12 @@ const r3 = (x: number) => Math.round(x * 1000) / 1000;
 
 /**
  * Smooth b-roll on the output timeline: edges on word boundaries (within `snap`), every piece 1.8–5 s, no flash of the base picture
- * shorter than `minGap` between two pieces (the later one starts where the earlier ends), nothing in the hook or the last 0.3 s.
- * `clipDur[clip]` bounds the source range. Pure.
+ * shorter than `minGap` between two pieces (the later one starts where the earlier ends), nothing in the hook or the last 0.3 s, never
+ * over a face range. `clipDur[clip]` bounds the source range. Pure.
  */
-export function smoothBroll(pieces: readonly BrollPiece[], words: readonly W[], outSec: number, clipDur: readonly number[]): BrollPiece[] {
+export function smoothBroll(pieces: readonly BrollPiece[], words: readonly W[], outSec: number, clipDur: readonly number[],
+  /** where the speaker must stay visible (keepFace, output seconds): stretching never runs back over them (controller 07.12) */
+  faces: readonly { start: number; end: number }[] = []): BrollPiece[] {
   const starts = words.map((w) => w.start), ends = words.map((w) => w.end);
   const near = (t: number, pts: number[]) => { let best = t, bd: number = BROLL.snap; for (const p of pts) { const d = Math.abs(p - t); if (d < bd) { bd = d; best = p; } } return best; };
   const out: BrollPiece[] = [];
@@ -63,7 +65,17 @@ export function smoothBroll(pieces: readonly BrollPiece[], words: readonly W[], 
     if (len < BROLL.minLen - 1e-6 || start + len > d + 1e-6) continue;
     out.push({ clip: raw.clip, start: r3(start), end: r3(start + len), at: r3(at), ...(raw.why ? { why: raw.why } : {}) });
   }
-  return out;
+  // last: off the faces — a b-roll that starts on a face is dropped, one running into it ends 0.1 s before; under 1.8 s it goes
+  return out.flatMap((b) => {
+    let end = b.at + (b.end - b.start);
+    for (const f of faces) {
+      if (f.end <= b.at + 1e-6 || f.start >= end - 1e-6) continue;
+      if (f.start <= b.at + 1e-6) return [];
+      end = Math.min(end, f.start - 0.1);
+    }
+    const len = end - b.at;
+    return len < BROLL.minLen - 1e-6 ? [] : [{ ...b, end: r3(b.start + len) }];
+  });
 }
 
 /** The source range of the clip rendered for a b-roll piece: the piece plus `handle` on each side, inside the source. */

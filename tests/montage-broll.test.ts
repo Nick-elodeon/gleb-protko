@@ -87,7 +87,8 @@ describe("«Вырезать выбранное»: the fragment goes, captions a
 
 describe("(a)(b) whole sentences and lists, no fragments, a complete ending", () => {
   id = 0;
-  const robert = [...say("Robert, ko vari pateikt?", 1), ...say("Jā, es Mārtiņš ar Krišu, Jēkabu, Robertu un Pēteri.", 3.2), ...say("Ja māma ārā!", 8), ...say("Ledus vanna ir labākā sajūta pēc pirts.", 10), ...say("Vēzēs!", 14)];
+  const robert = [...say("Robert, ko vari pateikt?", 1), ...say("Jā, es Mārtiņš ar Krišu, Jēkabu, Robertu un Pēteri.", 3.2), ...say("Ja māma ārā!", 20), ...say("Ledus vanna ir labākā sajūta pēc pirts.", 10), ...say("Vēzēs!", 30)];
+  // the fragments come from other moments of the clip (far from the speech around them: not a dialogue run)
   it("an end inside the list of names moves on to the end of the sentence", () => {
     const s = wholeSentences({ clip: 0, start: 3.2, end: 5.9 }, robert, 20); // ends after «Robertu»
     expect(robert.filter((x) => (x.start + x.end) / 2 < s.end && (x.start + x.end) / 2 > s.start).map((x) => x.text).join(" ")).toBe("Jā, es Mārtiņš ar Krišu, Jēkabu, Robertu un Pēteri.");
@@ -97,12 +98,12 @@ describe("(a)(b) whole sentences and lists, no fragments, a complete ending", ()
     expect(s.start).toBeLessThanOrEqual(3.2);
   });
   it("«Ja māma ārā!» and the closing «Vēzēs!» are dropped; a clean visual ending stays", () => {
-    const segs: ClipSeg[] = [{ clip: 0, start: 0.9, end: 7.4 }, { clip: 0, start: 7.9, end: 9.3 }, { clip: 0, start: 9.9, end: 13 }, { clip: 0, start: 13.9, end: 14.6 }];
+    const segs: ClipSeg[] = [{ clip: 0, start: 0.9, end: 7.4 }, { clip: 0, start: 19.9, end: 21.3 }, { clip: 0, start: 9.9, end: 13 }, { clip: 0, start: 29.9, end: 30.5 }];
     expect(dropFragments(segs, () => robert).map((x) => x.start)).toEqual([0.9, 9.9]);
     expect(dropFragments([...segs, { clip: 1, start: 0, end: 3 }], (c) => (c === 0 ? robert : [])).at(-1)).toEqual({ clip: 1, start: 0, end: 3 });
   });
   it("fa017447 through the real chain: the list is whole, no fragment anywhere, it ends on a complete sentence", () => {
-    const cut = assembleCut({ segments: [{ clip: 0, start: 0.9, end: 5.9 }, { clip: 0, start: 7.9, end: 9.3 }, { clip: 0, start: 9.9, end: 13 }, { clip: 0, start: 13.9, end: 14.6 }] }, [{ duration: 20, words: robert, spans: [] }]);
+    const cut = assembleCut({ segments: [{ clip: 0, start: 0.9, end: 5.9 }, { clip: 0, start: 19.9, end: 21.3 }, { clip: 0, start: 9.9, end: 13 }, { clip: 0, start: 29.9, end: 30.5 }] }, [{ duration: 40, words: robert, spans: [] }]);
     const text = wordsOnOutput(cut.segments, [robert]).map((x) => x.text).join(" ");
     expect(text).toContain("Robertu un Pēteri.");
     expect(text).not.toMatch(/māma|Vēzēs/u);
@@ -114,5 +115,44 @@ describe("(a)(b) whole sentences and lists, no fragments, a complete ending", ()
     expect(all).toMatch(/Без обрывков/u);
     expect(all).toMatch(/Подсъёмы плавные/u);
     expect(pickSystem("lv")).toMatch(/Последний кусок — законченная мысль/u);
+  });
+});
+
+describe("controller F1: a short-answer interview cut per phrase stays whole", () => {
+  id = 0;
+  const words = [...say("Robert, ko vari pateikt?", 1), ...say("Bija labs.", 3), ...say("Ko vēl?", 4.4), ...say("Perfekti.", 5.6),
+    ...say("Labi, labi, labi, šķiet labi!", 7), ...say("Ja māma ārā!", 20), ...say("Vēzēs!", 30)];
+  const q1: ClipSeg = { clip: 0, start: 0.9, end: 2.6, keepFace: true }, a1: ClipSeg = { clip: 0, start: 2.9, end: 3.8 }, q2: ClipSeg = { clip: 0, start: 4.3, end: 5.2 },
+    a2: ClipSeg = { clip: 0, start: 5.5, end: 6 }, close: ClipSeg = { clip: 0, start: 6.9, end: 9 };
+  it("Q / A1 / Q2 / A2 / closing — all five kept", () => {
+    expect(dropFragments([q1, a1, q2, a2, close], () => words)).toEqual([q1, a1, q2, a2, close]);
+  });
+  it("a closing «Perfekti.» of the dialogue run is not popped by the ending rule", () => {
+    expect(dropFragments([q1, a1, q2, a2], () => words)).toEqual([q1, a1, q2, a2]);
+    // even without keepFace: the run «Bija labs. Ko vēl? Perfekti.» has 5 words
+    expect(dropFragments([a1, q2, a2], () => words)).toEqual([a1, q2, a2]);
+  });
+  it("a lone far-away «Vēzēs!» at the end and «Ja māma ārā!» far from the dialogue are still dropped", () => {
+    const mama: ClipSeg = { clip: 0, start: 19.9, end: 21.3 }, vezes: ClipSeg = { clip: 0, start: 29.9, end: 30.5 };
+    expect(dropFragments([q1, a1, q2, a2, close, mama, vezes], () => words)).toEqual([q1, a1, q2, a2, close]);
+  });
+});
+
+describe("controller F2: smoothing never stretches b-roll back over a face", () => {
+  it("1.0 s at 4.9 s before an interview at 6.0 s: not stretched over it (end ≤ 5.9 s, or dropped under 1.8 s)", () => {
+    const faces = [{ start: 6, end: 12 }];
+    const out = smoothBroll([{ clip: 1, start: 2, end: 3, at: 4.9 }], [], 20, [30, 30], faces);
+    for (const b of out) expect(b.at + b.end - b.start).toBeLessThanOrEqual(5.9 + 1e-6);
+    expect(out).toEqual([]); // 4.9–5.9 is 1.0 s < 1.8 s
+    const early = smoothBroll([{ clip: 1, start: 2, end: 3, at: 3 }], [], 20, [30, 30], faces);
+    expect(early.map((b) => [b.at, +(b.at + b.end - b.start).toFixed(2)])).toEqual([[3, 4.8]]);
+    expect(smoothBroll([{ clip: 1, start: 2, end: 5, at: 7 }], [], 20, [30, 30], faces)).toEqual([]);
+  });
+});
+
+describe("«Ролик из материалов» offers originals only", () => {
+  it("system materials (drafts, «Подсъём: …») are filtered out of the picker query", async () => {
+    const src = (await import("node:fs")).readFileSync("src/lib/video-editor/from-materials.ts", "utf8");
+    expect(src).toContain("sql`${schema.assets.source} <> 'system'`");
   });
 });

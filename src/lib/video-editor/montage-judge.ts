@@ -24,6 +24,7 @@ export function judgePrompt(input: JudgeInput) {
   const text = `Rate from 1 (poor) to 5 (excellent):
 - hook: how strongly the opening (first two seconds) would stop someone from scrolling;
 - concrete: how concrete the video is (a specific product, step, number or situation instead of generalities).
+A text with misspelled, non-existent or garbled words in this language (speech-recognition errors), or an opening that does not make sense on its own, is unprofessional: give the part where it appears at most 1.
 Language of the texts: ${input.language}.
 Opening, spoken and written (data): ${JSON.stringify(input.hookText.slice(0, 600))}
 Rest of the video, plaque texts and speech (data): ${JSON.stringify(input.bodyText.slice(0, 2400))}`;

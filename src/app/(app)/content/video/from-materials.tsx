@@ -52,6 +52,9 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
 
   async function recogniseHere(): Promise<Record<string, { text: string; start: number; end: number }[]> | undefined> {
     if (typeof navigator === "undefined" || !("gpu" in navigator)) return undefined;
+    // Latvian: the browser model (small) hears nonsense («Suizdarīšu, a cēlāk»); the server's large-v3-turbo is far better
+    // (owner 07.12: quality over speed). Russian and English stay on this computer.
+    if (speech === "lv") return undefined;
     const out: Record<string, { text: string; start: number; end: number }[]> = {};
     for (const [i, id] of picked.entries()) {
       setLocal({ clip: i + 1, of: picked.length, p: null });
@@ -159,7 +162,7 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
         <button type="button" className="btn-primary min-h-[44px]" disabled={running || !picked.length || request.trim().length < 3} onClick={() => void start()}>
           {running ? "Собираю…" : `Собрать черновик из ${picked.length || "…"} видео`}
         </button>
-        <span className="text-xs text-muted">Речь распознаётся на этом компьютере. Обычно 3–10 минут.</span>
+        <span className="text-xs text-muted">{speech === "lv" ? "Латышскую речь распознаёт сервер (точная модель). Обычно 5–15 минут." : "Речь распознаётся на этом компьютере. Обычно 3–10 минут."}</span>
       </div>
       {local && <p className="mt-3 text-sm" role="status">Распознаю речь на этом компьютере: видео {local.clip} из {local.of}{local.p?.phase === "download" ? ` · модель ${Math.round(local.p.progress * 100)}% (один раз)` : ""}. Не закрывайте вкладку.</p>}
       {job?.status === "running" && <p className="mt-3 text-sm" role="status">{STAGE[job.stage] ?? job.stage}{job.note ? ` · ${job.note}` : ""} · {job.elapsedSec} с</p>}

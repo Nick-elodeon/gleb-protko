@@ -43,6 +43,9 @@ import { keyOf } from "@/lib/montage/glossary";
 import { memoryCraft } from "@/lib/montage/claude/memory";
 import { MONTAGE_GENRES, type MontageGenre } from "@/lib/montage/claude/plan";
 import { detectLanguage } from "./caption-text";
+import { smoothBroll } from "./broll";
+import { storeBrollClip } from "./broll-clip";
+import type { MontageInsert } from "./doc";
 import { whisperAvailable, whisperWords } from "./whisper-local";
 import { MONTAGE_OWNER_RULES, ownerRulesBlock } from "@/lib/content/owner-rules";
 
@@ -318,23 +321,72 @@ export function brollOffFaces(broll: readonly BrollSeg[], faces: readonly { star
   return out;
 }
 
+/** A word that closes a sentence: «.», «!», «?», «…» at its end (the corrected text and the browser recogniser both write punctuation). */
+const closes = (w: Pick<Word, "text">) => /[.!?…]["»”')\]]*$/u.test(w.text.trim());
+/** A word after which the thought obviously goes on: a comma or a dash at its end, or a joining word (a list: «Krišu, Jēkabu, Robertu un …»). */
+const goesOn = (w: Pick<Word, "text">) => /[,;:–—-]$/u.test(w.text.trim()) || /^(un|ar|vai|bet|and|or|with|и|а|или|с|но)$/iu.test(w.text.trim().replace(/[^\p{L}]/gu, ""));
+
+/**
+ * Owner 07.12 (fa017447: Robert cut off in the middle of a list of names): a piece with speech never starts or ends inside a sentence
+ * or an enumeration. Its start moves back to the start of its sentence, its end on to the end of its sentence (at most `maxMove` s each
+ * way; a pause over 1.2 s also ends a sentence when the recogniser wrote no punctuation). Pure.
+ */
+export function wholeSentences(seg: ClipSeg, words: readonly Word[], duration: number, maxMove = 8): ClipSeg {
+  const ws = [...words].sort((a, b) => a.start - b.start);
+  const inside = ws.filter((w) => (w.start + w.end) / 2 > seg.start && (w.start + w.end) / 2 < seg.end);
+  if (!inside.length) return seg;
+  let i0 = ws.indexOf(inside[0]), i1 = ws.indexOf(inside[inside.length - 1]);
+  const pauseBefore = (i: number) => i === 0 || ws[i].start - ws[i - 1].end > 1.2;
+  while (i0 > 0 && !closes(ws[i0 - 1]) && !pauseBefore(i0) && seg.start - ws[i0 - 1].start <= maxMove) i0--;
+  while (i1 < ws.length - 1 && (!closes(ws[i1]) || goesOn(ws[i1])) && !pauseBefore(i1 + 1) && ws[i1 + 1].end - seg.end <= maxMove) i1++;
+  const start = Math.min(seg.start, Math.max(0, ws[i0].start - 0.1)), end = Math.max(seg.end, Math.min(duration, ws[i1].end + 0.15));
+  return { ...seg, start: +start.toFixed(2), end: +end.toFixed(2) };
+}
+
+/**
+ * Owner 07.12 («Ja māma ārā!», «Vēzēs!» at the very end): fragments that mean nothing without their context are not kept — a piece whose
+ * speech is 1–3 words; and the video never ENDS on speech of fewer than 4 words or hanging on a comma / joining word (the last pieces are
+ * dropped until it does; a piece without speech is a clean visual ending and stays). Pure.
+ */
+export function dropFragments(segs: readonly ClipSeg[], wordsOf: (clip: number) => readonly Word[]): ClipSeg[] {
+  const spoken = (s: ClipSeg) => wordsOf(s.clip).filter((w) => (w.start + w.end) / 2 > s.start && (w.start + w.end) / 2 < s.end && /\p{L}/u.test(w.text));
+  const out = segs.filter((s) => { const n = spoken(s).length; return n === 0 || n >= 4; });
+  while (out.length > 1) {
+    const ws = spoken(out[out.length - 1]);
+    // complete: at least 4 words and not hanging on a comma or a joining word (a recogniser without punctuation is not punished)
+    if (!ws.length || (ws.length >= 4 && !goesOn(ws[ws.length - 1]))) break;
+    out.pop();
+  }
+  return out;
+}
+
 /**
  * The director's picks → the cut that is rendered (pure; the whole timing chain of «Ролик из материалов», tested on a Polar-like case):
- * pieces snapped to phrase edges (word-exact when there are words) → valid pieces → pauses over 0.6 s and swear words cut → b-roll moved
- * onto the tightened timeline → b-roll off the faces the director marked. `chosenSec`: length before the pauses were cut.
+ * pieces snapped to phrase edges (word-exact when there are words) → whole sentences and lists → valid pieces → no fragments, a complete
+ * ending → pauses over 0.6 s and swear words cut → b-roll moved onto the tightened timeline → b-roll off the faces the director marked.
+ * `chosenSec`: length before the pauses were cut.
  */
 export function assembleCut(picks: { segments?: ClipSeg[]; broll?: BrollSeg[] }, clips: ReadonlyArray<{ duration: number; words: readonly Word[]; spans: readonly Span[] }>) {
   const durations = clips.map((c) => c.duration);
   const phrasesOfClip = (c: (typeof clips)[number]) => (c.words.length ? phrasesFromWords(c.words) : phrasesOf(c.spans));
-  const chosen = cleanSegments((picks.segments ?? []).map((sg) => clips[sg.clip] ? snapToPhrases(sg, phrasesOfClip(clips[sg.clip]), clips[sg.clip].duration) : sg), durations);
+  // the director's own timeline (b-roll `at` is given on it)
+  const directed = cleanSegments(picks.segments ?? [], durations);
+  const directedSec = +directed.reduce((n, x) => n + x.end - x.start, 0).toFixed(2);
+  const snapped = (picks.segments ?? []).map((sg) => {
+    const c = clips[sg.clip];
+    if (!c) return sg;
+    const p = snapToPhrases(sg, phrasesOfClip(c), c.duration);
+    return c.words.length ? wholeSentences(p, c.words, c.duration) : p;
+  });
+  const chosen = dropFragments(cleanSegments(snapped, durations), (ci) => clips[ci]?.words ?? []);
   const chosenSec = +chosen.reduce((n, x) => n + x.end - x.start, 0).toFixed(2);
-  const brollRaw = cleanBroll(picks.broll ?? [], durations, chosenSec);
+  const brollRaw = cleanBroll(picks.broll ?? [], durations, directedSec);
   // owner's rules (06.12): speech without pauses; b-roll follows its moment
   const segments = tightenByWords(chosen, (ci) => clips[ci]?.words ?? []);
   const seconds = +segments.reduce((n, x) => n + x.end - x.start, 0).toFixed(2);
   // the speaker stays visible where the director said so (interview, the hook to camera): b-roll is cut back or dropped there
   const faces = faceRangesOnOutput(chosen.filter((x) => x.keepFace), segments);
-  const broll = brollOffFaces(cleanBroll(brollRaw.map((b) => ({ ...b, at: remapTime(b.at, chosen, segments) })), durations, seconds), faces);
+  const broll = brollOffFaces(cleanBroll(brollRaw.map((b) => ({ ...b, at: remapTime(b.at, directed, segments) })), durations, seconds), faces);
   return { chosen, chosenSec, segments, seconds, broll, faces };
 }
 
@@ -361,6 +413,7 @@ export const pickSystem = (lang: Lang) => `Ты — режиссёр монта�
 Правила:
 - Итог ${FROM_MATERIALS.minOut}–${FROM_MATERIALS.maxOut} с (лучше 20–35 с: хук → ценность → вывод; до 45 с только для объяснения с сильным хуком). Куски в порядке показа; один клип можно брать несколько раз, но куски не повторяются.
 - Речь — главное. Расшифровка дана по ФРАЗАМ с точным временем: кусок с речью — это одна или несколько ЦЕЛЫХ фраз подряд (start = начало первой фразы, end = конец последней). Никогда не начинай и не заканчивай кусок внутри фразы.
+- Предложения и перечисления — целиком: кусок не начинается и не кончается посреди предложения или списка имён/пунктов (код дотянет до конца предложения). Возгласы и обрывки из 1–3 слов («Ja māma ārā!», «Vēzēs!») не бери — без контекста они ничего не значат; код их выбросит. Последний кусок — законченная мысль (≥ 4 слов, с точкой) или кадр без речи.
 - Мат и грубые слова: фразы с ними не бери, если без них мысль понятна; если фраза нужна — бери, мат автоматически запикается, а в титрах будет закрыт звёздочками.
 - Динамика: паузы внутри кусков потом вырезаются автоматически, поэтому выбирай по смыслу, а не по паузам.
 - Сохраняй смысл и контекст: если фраза продолжает или объясняет предыдущую («поэтому», «а вот», «и он»), бери их вместе. Лучше меньше склеек и куски по 4–15 с, чем много коротких обрывков: зритель должен понять мысль, не услышав пропущенного.
@@ -372,7 +425,7 @@ export const pickSystem = (lang: Lang) => `Ты — режиссёр монта�
 - Куски без речи (общий план, детали) — 1,5–4 с, только между фразами. Тряску, расфокус, пол/потолок, случайные кадры не бери.
 - clip — номер клипа с нуля (клип 1 = 0). start/end — секунды ИСХОДНОГО клипа.
 - ПОДСЪЁМЫ (broll) — обязательная часть монтажа, если клипов больше одного или в клипе есть хорошие кадры без речи: картинка из другого клипа (или другого места того же клипа) ставится ПОВЕРХ идущей речи, звук речи продолжается. Как у профессионального монтажёра: человек говорит о предмете — зритель видит этот предмет, деталь, процесс, атмосферу.
-  · at — секунда ИТОГОВОГО ролика (сумма длительностей segments до этого места), где подсъём начинается; start/end — кусок исходного клипа (1,5–4 с, живой красивый кадр без говорящего в кадре).
+  · at — секунда ИТОГОВОГО ролика (сумма длительностей segments до этого места), где подсъём начинается; start/end — кусок исходного клипа (2–5 с, живой красивый кадр без говорящего в кадре; короче 1,8 с — мелькание, код такой растянет или уберёт).
   · Ставь 3–8 подсъёмов на ролик, не в первые 1,5 с, по смыслу сказанного в этот момент. Не закрывай лицо говорящего на фразе-крючке и на призыве в конце.
   · Кадры, взятые в segments как основной план, в подсъёмы не повторяй.
 - title — короткое название ролика (до 60 символов) на языке «${lang}»; summary — по-русски, 1–2 предложения: что за ролик и почему такие куски; why у куска — по-русски, коротко.
@@ -573,28 +626,8 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       }
       const list = path.join(dir, "list.txt");
       await writeFile(list, parts.map((p) => `file '${p}'`).join("\n"));
-      const base = broll.length ? path.join(dir, "base.mp4") : out;
-      await ff(["-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", base]);
-      if (broll.length) {
-        // B-roll: the picture of another piece over the running speech; the sound of the main track stays
-        onStage("render", "подсъёмы");
-        const ins: string[] = [];
-        for (const [i, b] of broll.entries()) {
-          const bp = path.join(dir, `b${i}.mp4`);
-          await ff(["-y", "-ss", b.start.toFixed(3), "-t", (b.end - b.start).toFixed(3), "-i", clips[b.clip].file, "-an", "-vf", VF, "-threads", "2", "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf), bp]);
-          ins.push("-i", bp);
-        }
-        const chain: string[] = [];
-        let last = "0:v";
-        for (const [i, b] of broll.entries()) {
-          const end = b.at + (b.end - b.start);
-          chain.push(`[${i + 1}:v]setpts=PTS-STARTPTS+${b.at.toFixed(3)}/TB[b${i}]`);
-          chain.push(`[${last}][b${i}]overlay=0:0:enable='between(t,${b.at.toFixed(3)},${end.toFixed(3)})':eof_action=pass[v${i}]`);
-          last = `v${i}`;
-        }
-        await ff(["-y", "-i", base, ...ins, "-filter_complex", chain.join(";"), "-map", `[${last}]`, "-map", "0:a:0", "-threads", "2",
-          "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf), "-maxrate", "10M", "-bufsize", "20M", "-g", "60", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", out]);
-      }
+      // the base only: b-roll is NOT burned in (07.12) — it becomes editable layers of the project below
+      await ff(["-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", out]);
       if ((await stat(out)).size <= VIDEO_LIMITS.maxBytes * 0.95) break;
     }
     // swear words: bleeped in the sound (their time on the output timeline from the word timing)
@@ -626,6 +659,18 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       title: `Сборка: ${title}`.slice(0, 120), description: (picks.summary ?? "").slice(0, 1000),
     }).where(eq(schema.materialItems.id, asset.materialId));
     const words = wordsOnOutput(segments, clips.map((c) => c.words)).map((w) => ({ ...w, text: isBadWord(w) ? w.text.replace(/(\p{L})\p{L}+/u, "$1***") : maskProfanity(w.text) }));
+    // b-roll as editable layers («Свой материал»): smooth on the output timeline, each piece its own short clip with handles
+    onStage("render", "подсъёмы");
+    const smooth = smoothBroll(broll, words, Math.min(outProbe.duration, VIDEO_LIMITS.maxTotalSeconds), clips.map((c) => c.probe.duration));
+    const inserts: MontageInsert[] = [];
+    for (const [i, b] of smooth.entries()) {
+      const c = clips[b.clip];
+      try {
+        const name = `${(c.m.title || c.name).replace(/\.[^.]+$/u, "").slice(0, 60)} · ${b.start.toFixed(1)} с`;
+        const clip = await storeBrollClip({ file: c.file, sourceDur: c.probe.duration, start: b.start, end: b.end, business: input.business, userId: s.userId, name, source: c.m, dir });
+        inserts.push({ id: `broll-${i}-${Date.now().toString(36)}`, assetId: clip.assetId, kind: "video", name, start: b.at, end: +(b.at + b.end - b.start).toFixed(3), from: clip.from, srcDur: clip.srcDur, fade: true });
+      } catch (e) { console.error("[from-materials] b-roll clip", (e as Error).message); }
+    }
     const defaults = await projectDefaults(input.business);
     // no track of the business: a free catalogue track by the mood of the task (CC0 / CC BY; the author goes to the caption)
     const auto = defaults.defaultTrack ? null : await (await import("./openverse")).autoTrack(input.business, input.request, s.userId);
@@ -639,6 +684,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       source: { name: `${title}.mp4`, bytes: buf.length, durationSec: duration },
       doc: {
         speechLanguage, duration, cuts: [], words: kept, cards: groupWords(kept, defaults.style.group), overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...music,
+        ...(inserts.length ? { inserts: inserts.filter((x) => x.end <= duration + 0.5) } : {}),
         sourceAssetId: asset.id, ...(input.business === "polar" && input.speechConsent ? { speechConsent: { at: new Date().toISOString() } } : {}),
         // the automatic montage (plaques, zooms, captions) runs by itself when the project is opened — from any link, with this task and genre
         autoMontage: { request: input.request.slice(0, 2000), ...(genre ? { genre } : {}), frames: true, at: new Date().toISOString() },
@@ -654,7 +700,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     }
     return {
       projectId: project.id, assetId: asset.id, url: `/content/video/${project.id}?source=${asset.id}`, title, summary: `${(picks.summary ?? "").slice(0, 600)}${captionNote}`,
-      seconds: tight, segments, broll, costCents, framesSent,
+      seconds: tight, segments, broll: smooth, costCents, framesSent,
     };
   } finally {
     await rm(dir, { recursive: true, force: true });

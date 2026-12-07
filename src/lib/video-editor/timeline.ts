@@ -8,6 +8,7 @@ import { buildTimeMap, projectInterval, type KeptSegment } from "@/lib/montage/t
 import { visibleCards } from "@/lib/montage/compose";
 import { wholeWords } from "@/lib/montage/claude/plan";
 import type { MontageDoc, MontageInsert } from "./doc";
+import { clampInsertRange } from "./broll";
 
 export type TlKind = "anim" | "overlay" | "insert" | "card" | "zoom" | "quiet" | "dip";
 export type TlRef = { kind: TlKind; key: string };
@@ -68,8 +69,9 @@ export function setRange<T extends Doc>(p: T, ref: TlRef, start: number, end: nu
     case "overlay": return { ...p, overlays: p.overlays.map((o) => (o.id === ref.key ? { ...o, start, end } : o)) };
     case "insert": return { ...p, inserts: (p.inserts ?? []).map((x) => {
       if (x.id !== ref.key) return x;
-      const trimLeft = Math.abs(end - x.end) < 1e-6 && Math.abs(start - x.start) > 1e-6;
-      return { ...x, start, end, ...(x.kind === "video" && trimLeft ? { from: r3(Math.max(0, (x.from ?? 0) + start - x.start)) } : {}) };
+      // a video insert trimmed on the left keeps its picture in place (its in-point moves); it never runs past its own clip
+      const c = clampInsertRange(x, start, end);
+      return { ...x, start: c.start, end: c.end, ...(x.kind === "video" && c.from !== undefined ? { from: c.from } : {}) };
     }) };
     case "card": return { ...p, cards: p.cards.map((c) => (c.id === ref.key ? { ...c, start, end } : c)) };
     case "zoom": return { ...p, zooms: p.zooms.map((z, i) => (String(i) === ref.key ? { ...z, start, end } : z)) };

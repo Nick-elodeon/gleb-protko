@@ -205,6 +205,7 @@ const CASES: Record<string, Case> = {
   "video/projects/[id]/claude POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему"),
   "video/projects/[id]/claude/style PUT": none("видео-проект: getProject сверяет предприятие проекта, стиль пишется в его предприятие"),
   "video/projects/[id]/auto-claim POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему; снимает только поле autoMontage в версиях этого проекта"),
+  "video/projects/[id]/broll POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write; видео — только материал этого предприятия или «Общее», клип пишется в его предприятие"),
   "video/projects/[id]/judge POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему"),
   "video/projects/[id]/reference POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему"),
   "video/projects/[id]/transcript POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему; Polar — только флагом владельца MONTAGE_CLOUD_ASR_POLAR=1"),

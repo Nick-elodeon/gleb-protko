@@ -75,6 +75,16 @@ export function TimelineTools({ ed, selected, setSelected, onGraphicAdded }: { e
           <span className="font-semibold">{tl("montage.ins.selected", { name: selInsert.name })}</span>
           <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4" checked={!!selInsert.mute}
             onChange={(e) => ed.setProj((p) => ({ ...p, inserts: (p.inserts ?? []).map((x) => (x.id === selInsert.id ? { ...x, mute: e.target.checked || undefined } : x)) }))} />{tl("montage.tl.insertMute")}</label>
+          <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4" checked={!!selInsert.fade} data-testid="insert-fade"
+            onChange={(e) => ed.setProj((p) => ({ ...p, inserts: (p.inserts ?? []).map((x) => (x.id === selInsert.id ? { ...x, fade: e.target.checked || undefined } : x)) }))} />{tl("montage.ins.fade")}</label>
+          {selInsert.kind === "video" && selInsert.srcDur !== undefined && selInsert.srcDur - (selInsert.end - selInsert.start) > 0.05 && (
+            // slip: which part of its clip the b-roll shows (its place and length on the timeline stay)
+            <label className="flex items-center gap-2">{tl("montage.ins.slip")}
+              <input type="range" className="h-6 w-32 accent-primary" min={0} max={+(selInsert.srcDur - (selInsert.end - selInsert.start)).toFixed(2)} step={0.05} value={selInsert.from ?? 0} data-testid="insert-slip"
+                onChange={(e) => { const from = Number(e.target.value); ed.setProj((p) => ({ ...p, inserts: (p.inserts ?? []).map((x) => (x.id === selInsert.id ? { ...x, from } : x)) })); ed.seekSource(selInsert.start + 0.05); }} />
+            </label>
+          )}
+          <span className="text-xs text-muted">{tl("montage.ins.dragHint")}</span>
         </div>
       )}
       {picker && <InsertPicker ed={ed} onClose={() => setPicker(false)} onPick={(x) => { setPicker(false); ed.setProj((p) => ({ ...p, inserts: [...(p.inserts ?? []), x] })); setSelected({ kind: "insert", key: x.id }); ed.seekSource(x.start + 0.1); ed.say(tl("montage.ins.added", { name: x.name }), "ok"); }} />}
@@ -89,6 +99,7 @@ function InsertPicker({ ed, onClose, onPick }: { ed: Ed; onClose: () => void; on
   const [items, setItems] = useState<Card[] | null>(null);
   const [error, setError] = useState("");
   const [kind, setKind] = useState<"video" | "photo">("video");
+  const [chosen, setChosen] = useState<Card | null>(null);
   useEffect(() => {
     let live = true;
     setItems(null); setError("");
@@ -99,6 +110,7 @@ function InsertPicker({ ed, onClose, onPick }: { ed: Ed; onClose: () => void; on
   }, [ed.project.business, kind]);
   useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; addEventListener("keydown", esc); return () => removeEventListener("keydown", esc); }, [onClose]);
   const r = rangeAt(ed.t, ed.proj.duration, INSERT_SEC);
+  if (chosen) return <BrollFrom ed={ed} card={chosen} onBack={() => setChosen(null)} onPick={onPick} />;
   return (
     <div className="rounded-xl border border-line bg-white p-3 shadow-lg" role="dialog" aria-label={tl("montage.ins.title", { biz: ed.project.businessName })} data-testid="insert-picker">
       <div className="flex flex-wrap items-center gap-2">
@@ -112,7 +124,9 @@ function InsertPicker({ ed, onClose, onPick }: { ed: Ed; onClose: () => void; on
           {items.map((m) => (
             <li key={m.id}>
               <button type="button" className="block w-full overflow-hidden rounded-lg border border-line text-left hover:border-primary focus-visible:border-primary"
-                onClick={() => onPick({ id: newId("ins"), assetId: m.assetId!, kind: m.kind === "photo" ? "photo" : "video", name: (m.title || (m.kind === "photo" ? tl("montage.ins.photo") : tl("montage.ins.video"))).slice(0, 200), start: r.start, end: r.end, ...(m.kind === "video" ? { from: 0 } : {}) })}>
+                onClick={() => (m.kind === "photo"
+                  ? onPick({ id: newId("ins"), assetId: m.assetId!, kind: "photo", name: (m.title || tl("montage.ins.photo")).slice(0, 200), start: r.start, end: r.end, fade: true })
+                  : setChosen(m))}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 {m.thumb ? <img src={m.thumb} alt="" className="aspect-[9/16] w-full bg-stone object-cover" loading="lazy" /> : <div className="aspect-[9/16] w-full bg-stone" />}
                 <span className="block truncate px-1.5 py-1 text-micro">{m.title || "—"}</span>
@@ -121,6 +135,45 @@ function InsertPicker({ ed, onClose, onPick }: { ed: Ed; onClose: () => void; on
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/**
+ * A video from «Материалы» as b-roll: the person finds the moment in the clip (its own player) and the length; the server cuts a short
+ * clip with spare picture around it (the 1.5 GB original never goes into the export), and it lands at the playhead as a layer.
+ */
+function BrollFrom({ ed, card, onBack, onPick }: { ed: Ed; card: Card; onBack: () => void; onPick: (x: MontageInsert) => void }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [len, setLen] = useState(3);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const at = ed.t;
+  const add = async () => {
+    setBusy(true); setError("");
+    try {
+      const res = await fetch(`/api/video/projects/${ed.project.id}/broll`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ assetId: card.assetId, start: ref.current?.currentTime ?? 0, len }) });
+      const j = await res.json().catch(() => ({})) as { assetId?: string; from?: number; srcDur?: number; name?: string; len?: number; error?: string };
+      if (!res.ok || !j.assetId) throw new Error(j.error || tl("montage.ins.clipFailed"));
+      const r = rangeAt(at, ed.proj.duration, j.len ?? len);
+      onPick({ id: newId("ins"), assetId: j.assetId, kind: "video", name: (j.name ?? card.title ?? tl("montage.ins.video")).slice(0, 200), start: r.start, end: r.end, from: j.from ?? 0, ...(j.srcDur ? { srcDur: j.srcDur } : {}), fade: true });
+    } catch (e) { setError(e instanceof Error ? e.message : tl("montage.ins.clipFailed")); } finally { setBusy(false); }
+  };
+  return (
+    <div className="rounded-xl border border-line bg-white p-3 shadow-lg" role="dialog" aria-label={tl("montage.ins.fromTitle")} data-testid="broll-from">
+      <div className="flex items-center gap-2">
+        <button type="button" className="btn-quiet !px-1.5" onClick={onBack} disabled={busy}>← {tl("montage.ins.back")}</button>
+        <h4 className="flex-1 truncate text-sm font-bold">{card.title || tl("montage.ins.video")}</h4>
+      </div>
+      <p className="mt-1 text-xs text-muted">{tl("montage.ins.fromHint", { at: at.toFixed(1) })}</p>
+      {/* the material's own player: the person scrubs to the moment the b-roll starts with */}
+      <video ref={ref} src={`/api/pool/${card.assetId}/original`} className="mx-auto mt-2 max-h-[320px] rounded-lg bg-ink" controls playsInline muted preload="metadata" />
+      <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label={tl("montage.ins.len")}>
+        <span className="text-xs font-semibold">{tl("montage.ins.len")}</span>
+        {[2, 3, 4, 5].map((n) => <button key={n} type="button" aria-pressed={len === n} disabled={busy} className={len === n ? "chip bg-ink text-white" : "chip border border-line"} onClick={() => setLen(n)}>{tl("montage.ins.sec", { n })}</button>)}
+        <button type="button" className="btn-primary min-h-[40px]" disabled={busy} onClick={() => void add()} data-testid="broll-add">{busy ? tl("montage.ins.preparing") : tl("montage.ins.addHere")}</button>
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-bad-text">{error}</p>}
     </div>
   );
 }

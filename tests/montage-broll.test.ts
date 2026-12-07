@@ -1,0 +1,118 @@
+/**
+ * Owner 07.12, project fa017447 «Polar Recovery Club: ledus vannas sajūta»:
+ *  (a) Robert cut off in a list of names; (b) fragments «Ja māma ārā!», «Vēzēs!» kept (one at the very end);
+ *  (c) jerky b-roll; (d) b-roll burned in, not editable. Plus: «Вырезать выбранное» shifts captions and b-roll layers right.
+ */
+import { describe, expect, it } from "vitest";
+import { BROLL, clampInsertRange, clipWindow, fitInsertsToCuts, insertAlpha, smoothBroll } from "@/lib/video-editor/broll";
+import { assembleCut, dropFragments, wholeSentences, wordsOnOutput, pickSystem, type ClipSeg } from "@/lib/video-editor/from-materials";
+import { itemsOf, setRange } from "@/lib/video-editor/timeline";
+import { MONTAGE_OWNER_RULES } from "@/lib/content/owner-rules";
+import { cutWords, emptyProject, withWords } from "@/lib/video-editor/engine";
+import { euroledStyle } from "@/lib/montage/styles";
+import { buildTimeMap, sourceToOutput } from "@/lib/montage/time-map";
+import { visibleCards } from "@/lib/montage/compose";
+import type { MontageInsert } from "@/lib/video-editor/doc";
+import type { Word } from "@/lib/montage/types";
+
+let id = 0;
+const say = (text: string, at: number, per = 0.4): Word[] => text.split(" ").map((t, i) => ({ id: id++, text: t, raw: t, start: +(at + i * per).toFixed(2), end: +(at + i * per + per - 0.06).toFixed(2) }));
+const vid = (o: Partial<MontageInsert> = {}): MontageInsert => ({ id: "b1", assetId: "00000000-0000-4000-8000-000000000001", kind: "video", name: "pirts", start: 4, end: 7, from: 2, srcDur: 7, ...o });
+
+describe("(c) smooth b-roll", () => {
+  const words = [...say("Šodien mēs esam Polar klubā un ejam pirtī", 0.5), ...say("pēc tam ledus vanna", 5)];
+  it("every piece ≥ 1.8 s, edges on word boundaries, none in the hook, no base flash shorter than 1.5 s", () => {
+    const out = smoothBroll([
+      { clip: 2, start: 3, end: 4, at: 0.5 }, // in the hook, 1 s: moved to ≥ 1.5 s and stretched
+      { clip: 3, start: 1, end: 3, at: 4.2 }, // 0.4 s after the first ends → joined
+      { clip: 4, start: 2, end: 5, at: 12 },
+    ], words, 15, [30, 30, 30, 30, 30]);
+    expect(out.length).toBe(3);
+    for (const b of out) { expect(b.end - b.start).toBeGreaterThanOrEqual(BROLL.minLen - 1e-6); expect(b.at).toBeGreaterThanOrEqual(BROLL.notBefore); }
+    const ends = out.map((b) => b.at + b.end - b.start);
+    for (let i = 1; i < out.length; i++) { const gap = out[i].at - ends[i - 1]; expect(gap < 1e-3 || gap >= BROLL.minGap - 1e-6).toBe(true); }
+    expect(ends.at(-1)!).toBeLessThanOrEqual(15 - BROLL.tail + 1e-6);
+  });
+  it("a b-roll clip has 2 s of spare picture each side (inside the source)", () => {
+    expect(clipWindow({ start: 5, end: 8 }, 30)).toEqual({ start: 3, end: 10, from: 2 });
+    expect(clipWindow({ start: 1, end: 3 }, 4)).toEqual({ start: 0, end: 4, from: 1 });
+  });
+  it("soft fade 0.2 s at both ends when on", () => {
+    expect(insertAlpha({ start: 4, end: 7, fade: true }, 4.1)).toBeCloseTo(0.5, 3);
+    expect(insertAlpha({ start: 4, end: 7, fade: true }, 5.5)).toBe(1);
+    expect(insertAlpha({ start: 4, end: 7 }, 4.01)).toBe(1);
+  });
+});
+
+describe("(d) b-roll is an editable layer", () => {
+  it("moved: the picture moves with it; trimmed on the left: its in-point follows; never past its clip", () => {
+    expect(clampInsertRange(vid(), 9, 12)).toEqual({ start: 9, end: 12, from: 2 });
+    expect(clampInsertRange(vid(), 5, 7)).toEqual({ start: 5, end: 7, from: 3 });
+    expect(clampInsertRange(vid(), 1, 7)).toEqual({ start: 2, end: 7, from: 0 }); // the head cannot go before the clip's first frame
+    expect(clampInsertRange(vid(), 4, 12)).toEqual({ start: 4, end: 9, from: 2 }); // 7 s clip − 2 s in-point = 5 s at most
+  });
+  it("the timeline drag uses those limits; delete removes it", () => {
+    const p = { ...withWords(emptyProject(euroledStyle(), 20), say("Sveiki visi", 1)), inserts: [vid()] };
+    const moved = setRange(p, { kind: "insert", key: "b1" }, 4, 14);
+    expect(moved.inserts![0]).toMatchObject({ start: 4, end: 9, from: 2 });
+    expect(itemsOf(moved).filter((i) => i.ref.kind === "insert").every((i) => !i.locked)).toBe(true);
+  });
+});
+
+describe("«Вырезать выбранное»: the fragment goes, captions and b-roll follow", () => {
+  id = 0;
+  const words = [...say("Jā es Mārtiņš", 1), ...say("ēēē nu", 3), ...say("pirts bija lieliska", 5)];
+  const p0 = { ...withWords(emptyProject(euroledStyle(), 10), words, "lv") };
+  const r = cutWords(p0, 3, 4, "cut-1"); // «ēēē nu»
+  it("the cut removes 3.0–3.8 s from the output; later words come 0.8 s earlier; cut words have no caption", () => {
+    expect(r.result.ok).toBe(true);
+    const map = buildTimeMap(10, r.project.cuts ?? []);
+    expect(map.outputDuration).toBeLessThan(10 - 0.5);
+    expect(sourceToOutput(map, 3.2)).toBeNull();
+    const later = words[5];
+    expect(sourceToOutput(map, later.start)!).toBeCloseTo(later.start - (10 - map.outputDuration), 2);
+    const shown = visibleCards(r.project).flatMap((c) => r.project.words.slice(c.from, c.to + 1).map((w) => w.text));
+    expect(shown).not.toContain("ēēē");
+    expect(shown).toContain("pirts");
+  });
+  it("a b-roll over the cut keeps its longer side and its picture continuity; one inside the cut is removed", () => {
+    const cut = r.project.cuts![0];
+    const out = fitInsertsToCuts([vid({ id: "a", start: 2, end: 6, from: 1 }), vid({ id: "b", start: cut.start + 0.1, end: cut.end - 0.1 })], r.project.cuts)!;
+    expect(out.map((x) => x.id)).toEqual(["a"]);
+    expect(out[0].start).toBeCloseTo(cut.end, 3);
+    expect(out[0].from).toBeCloseTo(1 + cut.end - 2, 3);
+    expect(itemsOf({ ...r.project, inserts: out }).filter((i) => i.ref.kind === "insert").every((i) => !i.locked)).toBe(true);
+  });
+});
+
+describe("(a)(b) whole sentences and lists, no fragments, a complete ending", () => {
+  id = 0;
+  const robert = [...say("Robert, ko vari pateikt?", 1), ...say("Jā, es Mārtiņš ar Krišu, Jēkabu, Robertu un Pēteri.", 3.2), ...say("Ja māma ārā!", 8), ...say("Ledus vanna ir labākā sajūta pēc pirts.", 10), ...say("Vēzēs!", 14)];
+  it("an end inside the list of names moves on to the end of the sentence", () => {
+    const s = wholeSentences({ clip: 0, start: 3.2, end: 5.9 }, robert, 20); // ends after «Robertu»
+    expect(robert.filter((x) => (x.start + x.end) / 2 < s.end && (x.start + x.end) / 2 > s.start).map((x) => x.text).join(" ")).toBe("Jā, es Mārtiņš ar Krišu, Jēkabu, Robertu un Pēteri.");
+  });
+  it("a start in the middle of a sentence moves back to its start", () => {
+    const s = wholeSentences({ clip: 0, start: 4.4, end: 6.8 }, robert, 20);
+    expect(s.start).toBeLessThanOrEqual(3.2);
+  });
+  it("«Ja māma ārā!» and the closing «Vēzēs!» are dropped; a clean visual ending stays", () => {
+    const segs: ClipSeg[] = [{ clip: 0, start: 0.9, end: 7.4 }, { clip: 0, start: 7.9, end: 9.3 }, { clip: 0, start: 9.9, end: 13 }, { clip: 0, start: 13.9, end: 14.6 }];
+    expect(dropFragments(segs, () => robert).map((x) => x.start)).toEqual([0.9, 9.9]);
+    expect(dropFragments([...segs, { clip: 1, start: 0, end: 3 }], (c) => (c === 0 ? robert : [])).at(-1)).toEqual({ clip: 1, start: 0, end: 3 });
+  });
+  it("fa017447 through the real chain: the list is whole, no fragment anywhere, it ends on a complete sentence", () => {
+    const cut = assembleCut({ segments: [{ clip: 0, start: 0.9, end: 5.9 }, { clip: 0, start: 7.9, end: 9.3 }, { clip: 0, start: 9.9, end: 13 }, { clip: 0, start: 13.9, end: 14.6 }] }, [{ duration: 20, words: robert, spans: [] }]);
+    const text = wordsOnOutput(cut.segments, [robert]).map((x) => x.text).join(" ");
+    expect(text).toContain("Robertu un Pēteri.");
+    expect(text).not.toMatch(/māma|Vēzēs/u);
+    expect(text.endsWith("pēc pirts.")).toBe(true);
+  });
+  it("the rules are the owner's standing rules (every montage prompt) and in the director's prompt", () => {
+    const all = MONTAGE_OWNER_RULES.join("\n");
+    expect(all).toMatch(/внутри перечисления/u);
+    expect(all).toMatch(/Без обрывков/u);
+    expect(all).toMatch(/Подсъёмы плавные/u);
+    expect(pickSystem("lv")).toMatch(/Последний кусок — законченная мысль/u);
+  });
+});

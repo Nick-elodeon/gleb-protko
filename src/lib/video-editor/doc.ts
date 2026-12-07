@@ -95,6 +95,10 @@ export const ClaudePlanSchema = z.object({
 export const InsertSchema = z.object({
   id: text(40), assetId: z.string().uuid(), kind: z.enum(["photo", "video"]), name: text(200),
   start: t, end: t, from: t.optional(), mute: z.boolean().optional(),
+  /** length of the insert's own file, seconds: a trim or a stretch never runs past its last frame (b-roll clips, 07.12) */
+  srcDur: t.optional(),
+  /** soft fade in and out (b-roll of «Ролик из материалов» has it on; a toggle in the editor) */
+  fade: z.boolean().optional(),
 });
 export type MontageInsert = z.infer<typeof InsertSchema>;
 

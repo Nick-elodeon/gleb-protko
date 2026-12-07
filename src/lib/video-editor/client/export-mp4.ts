@@ -14,6 +14,7 @@ import type { DecodedAudio } from "./media";
 import type { MontageInsert, MusicSettings } from "../doc";
 import { insertAt } from "../timeline";
 import { insertUrl } from "./inserts";
+import { insertAlpha } from "../broll";
 
 export type ExportProgress = { progress: number; phase: "prepare" | "audio" | "video" | "finish"; etaSec?: number };
 export type ExportResult = {
@@ -31,7 +32,7 @@ export type ExportOptions = {
   /** Claude montage: the animation layer at a source second (rendered in the sandbox), drawn on top like in the preview. */
   overlay?: (sourceSec: number) => Promise<ImageBitmap | null>;
   /** Own material over the montage: the picture at a source second (called with non-decreasing seconds). */
-  inserts?: (sourceSec: number) => Promise<{ draw: (ctx: OffscreenCanvasRenderingContext2D, r: { dx: number; dy: number; dw: number; dh: number }) => void; w: number; h: number } | null>;
+  inserts?: (sourceSec: number) => Promise<{ draw: (ctx: OffscreenCanvasRenderingContext2D, r: { dx: number; dy: number; dw: number; dh: number }) => void; w: number; h: number; alpha?: number } | null>;
   /** OUTPUT spans where the source sound is off (inserts «в разрез»). */
   mute?: readonly Span[];
   /** OUTPUT spans where the music is lowered by hand. */
@@ -115,8 +116,10 @@ export async function exportMontageMp4(file: File, project: MontageProject, o: E
       if (visible > 0) {
         ctx.clearRect(0, 0, width, height);
         const own = o.inserts ? await o.inserts(t) : null;
-        if (own) drawFootage(ctx, (r) => own.draw(ctx, r), own.w, own.h, width, height, { ...frame, fit: "cover", pan: 0.5 }, 1);
-        else { const z = footageZoom(t, project.zooms, srcW, srcH); drawFootage(ctx, (r) => sample.draw(ctx, r.dx, r.dy, r.dw, r.dh), srcW, srcH, width, height, frame, z.zoom, z.focus); }
+        const alpha = own?.alpha ?? 1;
+        // the same cross-fade as the preview: the footage under a fading b-roll
+        if (!own || alpha < 1) { const z = footageZoom(t, project.zooms, srcW, srcH); drawFootage(ctx, (r) => sample.draw(ctx, r.dx, r.dy, r.dw, r.dh), srcW, srcH, width, height, frame, z.zoom, z.focus); }
+        if (own) { ctx.globalAlpha = alpha; drawFootage(ctx, (r) => own.draw(ctx, r), own.w, own.h, width, height, { ...frame, fit: "cover", pan: 0.5 }, 1); ctx.globalAlpha = 1; }
         drawMontage(ctx, width, height, t, project);
         if (o.overlay && project.anims?.some((a) => t >= a.start && t < a.end)) {
           overlayFrames++;
@@ -155,7 +158,7 @@ export function exportErrorText(e: unknown): string {
 
 // ------------------------------------------------------------------ own material (inserts) for the export
 
-type InsertSource = { draw: (ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D, r: { dx: number; dy: number; dw: number; dh: number }) => void; w: number; h: number };
+type InsertSource = { draw: (ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D, r: { dx: number; dy: number; dw: number; dh: number }) => void; w: number; h: number; alpha: number };
 
 /**
  * Frames of the inserts for the MP4 export. `at(t)` must be called with non-decreasing source seconds (the export goes forward).
@@ -184,7 +187,8 @@ export async function exportInserts(inserts: readonly MontageInsert[] | undefine
     const x = insertAt(list, t);
     if (!x) return null;
     const p = photos.get(x.id);
-    if (p) return { w: p.width, h: p.height, draw: (ctx, r) => ctx.drawImage(p, r.dx, r.dy, r.dw, r.dh) };
+    const alpha = insertAlpha(x, t);
+    if (p) return { w: p.width, h: p.height, alpha, draw: (ctx, r) => ctx.drawImage(p, r.dx, r.dy, r.dw, r.dh) };
     const v = vids.get(x.id);
     if (!v) return null;
     const want = (x.from ?? 0) + (t - x.start);
@@ -196,7 +200,7 @@ export async function exportInserts(inserts: readonly MontageInsert[] | undefine
     }
     const s = v.cur ?? v.next;
     if (!s) return null;
-    return { w: v.w, h: v.h, draw: (ctx, r) => s.draw(ctx as never, r.dx, r.dy, r.dw, r.dh) };
+    return { w: v.w, h: v.h, alpha, draw: (ctx, r) => s.draw(ctx as never, r.dx, r.dy, r.dw, r.dh) };
   };
   const done = () => {
     for (const b of photos.values()) b.close();

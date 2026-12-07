@@ -77,5 +77,16 @@
   "montage.auto.taken": "Šī video automātiskā montāža jau notiek citā cilnē vai pie kolēģa — otrreiz tā netiek palaista. Atjaunojiet lapu pēc pāris minūtēm.",
   "montage.auto.claimFailed": "Neizdevās sākt automātisko montāžu: nav savienojuma ar serveri. Nospiediet «Montēt» — uzdevums un žanrs jau ir ievietoti.",
   "montage.auto.retry": "Uzdevums un žanrs ir saglabāti: nospiediet «Montēt», lai mēģinātu vēlreiz.",
-  "montage.fromMat.audioFailed": "Video {list} skaņu neizdevās saņemt no servera: to runu atpazīs serveris (apmēram 5 minūtes uz video)."
+  "montage.fromMat.audioFailed": "Video {list} skaņu neizdevās saņemt no servera: to runu atpazīs serveris (apmēram 5 minūtes uz video).",
+  "montage.ins.fade": "Plūdeni",
+  "montage.ins.slip": "Kura klipa daļa",
+  "montage.ins.dragHint": "Velciet uz laika joslas: vidu — pārvietot, malas — mainīt garumu.",
+  "montage.ins.clipFailed": "Neizdevās sagatavot ieliktni. Mēģiniet vēlreiz.",
+  "montage.ins.fromTitle": "Ieliktnis no materiāliem",
+  "montage.ins.back": "Atpakaļ",
+  "montage.ins.fromHint": "Atrodiet video brīdi, no kura sākt, izvēlieties garumu — ieliktnis nostāsies montāžas {at} s.",
+  "montage.ins.len": "Garums",
+  "montage.ins.preparing": "Gatavoju ieliktni…",
+  "montage.ins.addHere": "Ievietot no šīs vietas",
+  "montage.ins.sec": "{n} s"
 }

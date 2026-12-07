@@ -44,6 +44,8 @@ import { BrandSuggestCard } from "./panel-brand-suggest";
 import { TimelineTools } from "./timeline-tools";
 import { dipOutputSpans, mutedOutputSpans, removeItem, type TlRef } from "@/lib/video-editor/timeline";
 import { previewFrame, previewMedia, type PreviewMedia } from "@/lib/video-editor/client/inserts";
+import { fitInsertsToCuts, insertAlpha } from "@/lib/video-editor/broll";
+import { insertAt } from "@/lib/video-editor/timeline";
 import { useMusicPreview } from "@/lib/video-editor/client/music-preview";
 import { t as tl } from "@/i18n";
 
@@ -137,7 +139,11 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
 
   const setProj = useCallback((fn: (p: MontageDoc) => MontageDoc) => {
     if (!canWrite) { say("У вас только просмотр: правки недоступны.", "bad"); return; }
-    setHist((h) => commit(h, fn(h.present)));
+    setHist((h) => {
+      const next = fn(h.present);
+      // the cuts changed (words cut in «Текст и вырезы», a range on the timeline, the plan): b-roll never runs across a cut
+      return commit(h, next.cuts !== h.present.cuts && next.inserts?.length ? { ...next, inserts: fitInsertsToCuts(next.inserts, next.cuts) } : next);
+    });
   }, [canWrite, say]);
 
   // ---- load the file from IndexedDB
@@ -317,8 +323,11 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     ctx.fillStyle = "#0b0d10"; ctx.fillRect(0, 0, c.width, c.height);
     const time = v?.currentTime ?? 0;
     const own = previewFrame(insertCache.current, insertsRef.current, time, !!v && !v.paused);
-    if (own) drawFootage(ctx, (r) => ctx.drawImage(own.el, r.dx, r.dy, r.dw, r.dh), own.w, own.h, c.width, c.height, { ...(p.frame ?? DEFAULT_FRAME), fit: "cover", pan: 0.5 }, 1);
-    else if (v && v.readyState >= 2 && meta) { const z = footageZoom(time, p.zooms, meta.width, meta.height); drawFootage(ctx, (r) => ctx.drawImage(v, r.dx, r.dy, r.dw, r.dh), meta.width, meta.height, c.width, c.height, p.frame ?? DEFAULT_FRAME, z.zoom, z.focus); }
+    const ownAt = insertAt(insertsRef.current, time);
+    const alpha = own && ownAt ? insertAlpha(ownAt, time) : 0;
+    // the footage under a fading b-roll, then the b-roll (cross-fade); a b-roll at full opacity hides the footage
+    if ((!own || alpha < 1) && v && v.readyState >= 2 && meta) { const z = footageZoom(time, p.zooms, meta.width, meta.height); drawFootage(ctx, (r) => ctx.drawImage(v, r.dx, r.dy, r.dw, r.dh), meta.width, meta.height, c.width, c.height, p.frame ?? DEFAULT_FRAME, z.zoom, z.focus); }
+    if (own) { ctx.globalAlpha = alpha; drawFootage(ctx, (r) => ctx.drawImage(own.el, r.dx, r.dy, r.dw, r.dh), own.w, own.h, c.width, c.height, { ...(p.frame ?? DEFAULT_FRAME), fit: "cover", pan: 0.5 }, 1); ctx.globalAlpha = 1; }
     drawMontage(ctx, c.width, c.height, time, p);
   }, [meta]);
 

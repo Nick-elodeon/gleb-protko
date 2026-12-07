@@ -1,4 +1,5 @@
-import { slideLayout, wrapLines, approximateTextWidth, type LayoutElement, type SlideLayout } from './carousel-layout';
+import { slideLayout, wrapLines, approximateTextWidth, type CanvasFormat, type LayoutElement, type SlideLayout } from './carousel-layout';
+import { geoOf } from './carousel-design/geometry';
 import { contrastRatio, ensureContrast, AA_LARGE } from './carousel-theme';
 
 /**
@@ -72,9 +73,11 @@ export type StyledLayoutInput = {
   style: SlideStyle;
   /** Forced kind (tests, editor); otherwise from the role. */
   kind?: SlideKind;
+  /** Slide canvas (SA «Формат»): absent = 4:5 1080×1350; 1:1 and 9:16 keep the same margins, Stories also stay clear of the app bars. */
+  format?: CanvasFormat;
 };
 
-const W = 1080, H = 1350;
+const W = 1080;
 const family = (f: string) => `${f}, sans-serif`;
 
 type Fit = { titleSize: number; titleLines: string[]; titleLH: number; bodySize: number; bodyLH: number; bodyLines: string[][] };
@@ -104,7 +107,11 @@ function fitText(headline: string, bodyParts: string[], room: { width: number; h
 
 /** The brand layout of one generated slide. Throws `CAROUSEL_RENDER_COPY_OVERFLOW` when the copy cannot fit (caller shortens). */
 export function buildStyledSlideLayout(input: StyledLayoutInput): SlideLayout {
-  const s = input.style, p = s.palette;
+  const geo = geoOf(input.format);
+  const H = geo.height;
+  // Stories 9:16: text, counter and logo stay inside the area the profile bar and the reply bar never cover (layout QA: 250 px at both ends).
+  const s: SlideStyle = geo.stories ? { ...input.style, margin: { ...input.style.margin, top: Math.max(input.style.margin.top, 250) + 40, bottom: Math.max(input.style.margin.bottom, 250) + 40 } } : input.style;
+  const p = s.palette;
   const kind = input.kind ?? slideKindOf(input.role, input.headline, input.body, input.index, input.total);
   const productCard = input.strategy === 'catalog-image' && input.hasBackgroundImage;
   const photoAllowed = input.hasBackgroundImage && !productCard && (s.surfaces[kind] === 'photo' || input.strategy === 'generated-context' || input.strategy === 'catalog-image');
@@ -130,7 +137,7 @@ export function buildStyledSlideLayout(input: StyledLayoutInput): SlideLayout {
     if (s.photo.gradient !== 'none') elements.push({ id: 'shade', kind: 'shade' });
     if (s.photo.overlayOpacity > 0) elements.push({ id: 'tint', kind: 'rect', x: 0, y: 0, width: W, height: H, fill: p.overlay, opacity: Math.min(0.9, s.photo.overlayOpacity) });
   } else if (s.decor === 'orbs') {
-    elements.push({ id: 'orb-1', kind: 'circle', cx: 910, cy: 205, r: 270, fill: p.accent, opacity: 0.16 }, { id: 'orb-2', kind: 'circle', cx: 165, cy: 1180, r: 340, fill: p.alt === surface ? p.accent : p.alt, opacity: 0.12 });
+    elements.push({ id: 'orb-1', kind: 'circle', cx: 910, cy: 205, r: 270, fill: p.accent, opacity: 0.16 }, { id: 'orb-2', kind: 'circle', cx: 165, cy: H - 170, r: 340, fill: p.alt === surface ? p.accent : p.alt, opacity: 0.12 });
   } else if (s.decor === 'glow') {
     // stepped rings of the alt colour: reads as a soft radial gradient from the top-right corner
     elements.push(...[1700, 1450, 1200, 950, 700, 450].map((r, i) => ({ id: i < 2 ? `orb-${i + 1}` : `glow-${i + 1}`, kind: 'circle' as const, cx: 1080, cy: -120, r, fill: p.alt, opacity: 0.2 })));
@@ -226,7 +233,7 @@ export function buildStyledSlideLayout(input: StyledLayoutInput): SlideLayout {
 
   if (s.mark && s.mark.position !== 'none' && s.mark.text.trim()) {
     const mx = s.mark.position === 'top-center' ? W / 2 : side;
-    elements.push({ id: 'brand-mark', kind: 'text', text: s.mark.text, x: mx, y: Math.max(76, Math.round(s.margin.top * 0.62)), fontSize: s.mark.size, weight: 700, fill: ink, opacity: 0.92, letterSpacing: 4, maxLines: 1, fontFamily: family(s.fonts.heading), ...(s.mark.position === 'top-center' ? { anchor: 'middle' as const } : {}) });
+    elements.push({ id: 'brand-mark', kind: 'text', text: s.mark.text, x: mx, y: geo.stories ? geo.safeTop + s.mark.size + 6 : Math.max(76, Math.round(s.margin.top * 0.62)), fontSize: s.mark.size, weight: 700, fill: ink, opacity: 0.92, letterSpacing: 4, maxLines: 1, fontFamily: family(s.fonts.heading), ...(s.mark.position === 'top-center' ? { anchor: 'middle' as const } : {}) });
   }
 
   // ---- footer: counter / contacts left, handle or logo right
@@ -241,5 +248,5 @@ export function buildStyledSlideLayout(input: StyledLayoutInput): SlideLayout {
     { id: 'brand-footer', kind: 'text', text: right === 'handle' ? input.handle! : input.brandName, x: W - side, y: footerY, fontSize: fs, weight: 700, fill: ink, opacity: 0.8, anchor: 'end', fontFamily: family(s.fonts.body), ...(right === 'logo' ? { hidden: true } : {}) },
     ...(right === 'logo' ? [{ id: 'logo', kind: 'logo' as const, assetId: input.logoAssetId!, x: s.footer.logo === 'start' ? side : W - side - 300, y: footerY - fs - 6, width: 300, height: fs + 22, align: s.footer.logo === 'start' ? 'start' as const : 'end' as const }] : []),
   );
-  return slideLayout.parse({ version: 1, background: { zoom: 1, focusX: 0.5, focusY: 0.5 }, elements });
+  return slideLayout.parse({ version: 1, ...(geo.format !== '4:5' ? { canvas: { width: 1080 as const, height: H as 1080 | 1920 } } : {}), background: { zoom: 1, focusX: 0.5, focusY: 0.5 }, elements });
 }

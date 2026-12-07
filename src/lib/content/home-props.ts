@@ -4,7 +4,6 @@ import { can } from "@/lib/auth/can";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { getBrand } from "@/lib/posts";
 import { aiReady } from "@/lib/ai";
-import { PICKABLE_TEMPLATES } from "@/lib/content/carousel/design";
 import type { HomeBoardProps, HomeComposerProps } from "@/components/today/content-home";
 import type { ContentLang } from "./home-brief";
 
@@ -29,7 +28,7 @@ export async function homeContentProps(s: Session, scope: Biz | "all"): Promise<
   return {
     board,
     composer: {
-      businesses: writable, scope, languages, colors, templates: [...PICKABLE_TEMPLATES],
+      businesses: writable, scope, languages, colors,
       flags: { carousel, plan, library: flags["content.library"] === true, trends: flags["content.trends"] === true },
       aiReady: await aiReady(),
     },

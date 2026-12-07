@@ -8,6 +8,7 @@
 import { layoutToSvg, fitCtaButton, updateLayoutElement, type SlideLayout, type LayoutElement } from "@/lib/content-core/carousel-layout";
 import type { CarouselComposition } from "@/lib/content-core";
 import { designBody } from "@/lib/content/carousel/design";
+import { dropDerivedAlt } from "@/lib/content-core/carousel-alt-text";
 
 const textEl = (l: SlideLayout, id: string) => l.elements.find((e): e is Extract<LayoutElement, { kind: "text" }> => e.id === id && e.kind === "text" && !e.hidden);
 const same = (a: string, b: string) => a.trim().toUpperCase() === b.trim().toUpperCase();
@@ -18,6 +19,9 @@ export function syncCopyFromLayouts(composition: CarouselComposition, layouts: R
   next.slides.forEach((s, idx) => {
     const l = layouts[idx];
     if (!l) return;
+    // decided on the OLD text: a derived alt follows the new text, the person's own alt stays
+    const before = { headline: s.copy.headline, body: s.copy.body, alt: s.copy.alt };
+    dropDerivedAlt(before);
     const copy = s.copy as Record<string, unknown>;
     const h = textEl(l, "headline");
     if (h && h.text.trim() && !same(h.text, s.copy.headline)) copy.headline = cut(h.text, 180);
@@ -31,7 +35,7 @@ export function syncCopyFromLayouts(composition: CarouselComposition, layouts: R
     if (k && !same(k.text, s.copy.kicker?.trim() || brandName)) { if (k.text.trim()) copy.kicker = cut(k.text, 60); }
     const c = textEl(l, "cta-label");
     if (c && !same(c.text, s.copy.cta ?? "")) { if (c.text.trim()) copy.cta = cut(c.text, 40); }
-    delete copy.alt;
+    if (before.alt === undefined) delete copy.alt;
   });
   return next;
 }

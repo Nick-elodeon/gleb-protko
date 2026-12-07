@@ -81,7 +81,7 @@ export function usedKeys(root = ROOT) {
 }
 
 /** Склонять ли ключ динамически (имя собирается в коде): такие ключи не считаются «неиспользуемыми». */
-export const DYNAMIC_PREFIXES = ["bot.src.", "media.", "numbers.label."];
+export const DYNAMIC_PREFIXES = ["bot.src.", "media.", "numbers.label.", "content.cal."];
 
 /** Список LV на вычитку: ключи без LV (экран показывает RU) и ключи с черновиком LV. */
 export function lvReviewList(root = ROOT, sources = {}) {

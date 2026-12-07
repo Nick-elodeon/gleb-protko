@@ -15,7 +15,7 @@ import { UserError } from "@/lib/crm/errors";
 import { textHasSpecialCategory } from "@/lib/ai/classes";
 import { resolveStylePack, packPaletteList, stylePackOverrides, STYLE_PACK_VERSION, type StylePack } from "@/lib/content/style-pack";
 import { learnStateOf, appliedLearned } from "@/lib/content/style-learn";
-import { brandDesignOf, type BrandDesign } from "./design";
+import { brandDesignOf, savedStylesOf, styleTextOf, type BrandDesign, type SavedStyle } from "./design";
 
 export const brandRowId = (b: Business) => (b === "homestory" ? 2 : 1);
 export const BUSINESSES: Business[] = ["polar", "homestory"];
@@ -74,6 +74,9 @@ export type Kit = {
   aiNotes: string;
   /** Default carousel look of the brand (`kit_assets.carouselDesign`; «Авто» and new carousels). */
   carouselDesign: BrandDesign;
+  /** «Мои стили» (`kit_assets.carouselStyles`) and the style description (`kit_assets.carouselStyleText`) of the «Дизайн» gallery. */
+  carouselStyles?: SavedStyle[];
+  carouselStyleText?: string;
 };
 
 /** The learned pack in force (base of the style pack), if any. */
@@ -90,7 +93,7 @@ export async function getKit(business: Business): Promise<Kit> {
   const stored = (b.kitAssets as { stylePack?: unknown }).stylePack;
   return {
     style, styleCustomized: Boolean(stored && typeof stored === "object" && Object.keys(stylePackOverrides(business, style, learnedBaseOf(b))).length),
-    styleOwnerSections: Object.keys(stylePackOverrides(business, style, learnedBaseOf(b))), aiNotes: aiNotesOf(b), carouselDesign: brandDesignOf(b.kitAssets),
+    styleOwnerSections: Object.keys(stylePackOverrides(business, style, learnedBaseOf(b))), aiNotes: aiNotesOf(b), carouselDesign: brandDesignOf(b.kitAssets), carouselStyles: savedStylesOf(b.kitAssets), carouselStyleText: styleTextOf(b.kitAssets),
     business, name: b.name, handle: b.handle, address: b.address, websiteUrl: b.websiteUrl, bookingUrl: b.bookingUrl, locale, palette: kitPalette(b, style), colors: b.colors,
     logoAssetId: b.logoAssetId, tone: b.tone, rules: kitRulesOf(b), forbiddenClaims: b.forbiddenClaims, about: b.about, typography: b.typography,
     nicheKeywords: b.nicheKeywords, trendGeo: b.trendGeo, competitors: b.competitors, ctas: b.ctas, hashtags: b.hashtags, shareDesign: b.shareDesign, defaultLanguages: b.defaultLanguages,

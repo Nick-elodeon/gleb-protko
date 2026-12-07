@@ -283,9 +283,16 @@
       "breakpoints": true
     },
     {
+      "idx": 40,
+      "version": "7",
+      "when": 1796662298195,
+      "tag": "0040_post_carousel_options",
+      "breakpoints": true
+    },
+    {
       "idx": 41,
       "version": "7",
-      "when": 1796669220313,
+      "when": 1796676954469,
       "tag": "0041_post_launch_key",
       "breakpoints": true
     }

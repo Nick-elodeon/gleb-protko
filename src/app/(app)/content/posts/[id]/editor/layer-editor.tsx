@@ -154,7 +154,7 @@ export function LayerEditor({ postId }: { postId: string }) {
     setBusy(true); setErr(null); setMsg(null);
     try {
       const slides = deck.map((l, i) => ({ slide: i + 1, layout: l })).filter((_, i) => dirty[i]);
-      const r = await post({ action: "save", slides }) as { unchanged?: boolean; version?: number };
+      const r = await post({ action: "save", slides, ...(v ? { version: v.version } : {}) }) as { unchanged?: boolean; version?: number };
       setMsg(r.unchanged ? "Изменений нет." : `Сохранено: версия ${r.version}`);
       await load();
     } catch (e) { setErr(errorMessage(e)); }
@@ -314,12 +314,12 @@ export function LayerEditor({ postId }: { postId: string }) {
                   </>}
                   {(sel.kind === "rect" || sel.kind === "circle" || sel.kind === "product") && <Color label="Цвет" value={sel.fill} onChange={(c) => patch({ fill: c })} />}
                   {sel.kind === "rect" && <>
-                    <Num label="Ширина" value={sel.width} min={0} max={1080} onChange={(n) => patch({ width: n })} /><Num label="Высота" value={sel.height} min={0} max={1350} onChange={(n) => patch({ height: n })} />
+                    <Num label="Ширина" value={sel.width} min={0} max={1080} onChange={(n) => patch({ width: n })} /><Num label="Высота" value={sel.height} min={0} max={size.height} onChange={(n) => patch({ height: n })} />
                     <Num label="Скругление" value={sel.rx ?? 0} min={0} max={400} onChange={(n) => patch({ rx: n })} />
                   </>}
                   {sel.kind === "circle" && <Num label="Радиус" value={sel.r} min={4} max={1000} onChange={(n) => patch({ r: n })} />}
                   {sel.kind === "image" && <>
-                    <Num label="Ширина" value={sel.width} min={8} max={1080} onChange={(n) => patch({ width: n })} /><Num label="Высота" value={sel.height} min={8} max={1350} onChange={(n) => patch({ height: n })} />
+                    <Num label="Ширина" value={sel.width} min={8} max={1080} onChange={(n) => patch({ width: n })} /><Num label="Высота" value={sel.height} min={8} max={size.height} onChange={(n) => patch({ height: n })} />
                     <label className="block text-xs font-semibold text-muted">Вписывание<select aria-label="Вписывание" value={sel.fit} onChange={(e) => patch({ fit: e.target.value })} className={clsx(field, "mt-1")}><option value="cover">Заполнить</option><option value="contain">Вписать целиком</option></select></label>
                     <Num label="Масштаб кадра" value={sel.zoom} min={1} max={4} step={0.05} onChange={(n) => patch({ zoom: n })} /><Num label="Кадр: по горизонтали" value={sel.focusX} min={0} max={1} step={0.01} onChange={(n) => patch({ focusX: n })} /><Num label="Кадр: по вертикали" value={sel.focusY} min={0} max={1} step={0.01} onChange={(n) => patch({ focusY: n })} />
                     <Num label="Скругление" value={sel.rx ?? 0} min={0} max={400} onChange={(n) => patch({ rx: n })} />
@@ -354,7 +354,8 @@ export function LayerEditor({ postId }: { postId: string }) {
           {panel === "photos" && (
             <div className="space-y-3">
               <label className={clsx(btn, "cursor-pointer")}>Загрузить фото<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden onChange={(e) => { upload(e.target.files); e.target.value = ""; }} /></label>
-              <p className="text-xs text-muted">Метки места съёмки и камеры удаляются при загрузке. ИИ фото не видит, пока владелец не включит это в «Знания бренда → Фото».</p>
+              <p className="text-xs text-muted">Место съёмки и камера удаляются при загрузке.</p>
+              <p className="text-xs text-muted">ИИ видит фото, только если это включено в «Знания бренда → Фото».</p>
               <div className="grid grid-cols-3 gap-2">
                 {v.photos.map((p) => (
                   <div key={p.id} className="space-y-1">

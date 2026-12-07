@@ -11,7 +11,7 @@ import { route, json } from "@/lib/http";
 import { VIDEO_CHANGE_RE, ensureProjectForPost } from "@/lib/video-editor/service";
 import { db, schema } from "@/lib/db";
 import { enqueue, Q } from "@/lib/queue";
-import { approvePost, rejectPost, unschedulePost, getPost, logEvent, sendPreview, isLocked } from "@/lib/posts";
+import { approvePost, rejectPost, unschedulePost, reschedulePost, getPost, logEvent, sendPreview, isLocked } from "@/lib/posts";
 import { env } from "@/lib/env";
 import { assertBiz } from "@/lib/auth/biz-guard";
 import { MetaAudioSchema } from "@/lib/content/publish/meta-audio";
@@ -106,6 +106,8 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reject") }),
   /** approved/scheduled → ready: the queued publications are cancelled, the planned time stays */
   z.object({ action: z.literal("unschedule") }),
+  /** approved/scheduled → the same post at a new moment (≥ 10 min ahead): channels, format and approval stay, one transaction */
+  z.object({ action: z.literal("reschedule"), when: z.string().datetime({ offset: true }) }),
   z.object({ action: z.literal("lint_ack"), ruleCode: z.string().max(40), term: z.string().max(120), reason: z.string().max(500), evidenceUrl: z.string().max(500) }),
   z.object({ action: z.literal("regenerate"), instruction: z.string().max(2000).default("") }),
   z.object({ action: z.literal("montage") }),
@@ -136,6 +138,13 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
       const when = a.when === "now" || a.when === "slot" ? a.when : new Date(a.when);
       const r = await approvePost(id, when, actor, { channels: a.channels, format: a.format, userId: s.userId });
       return json({ ok: true, at: r.at, future: r.future, deliveries: r.deliveries });
+    }
+    case "reschedule": {
+      // moving a live post is the approver's right, like approving it
+      const cur = await getPost(id);
+      assertCan(s, "approval.decide", { type: "post", business: cur.business, authorId: s.role === "owner" ? null : cur.createdBy }, "Переносить опубликованное в расписании может владелец или руководитель с правом утверждения.");
+      const r = await reschedulePost(id, new Date(a.when), actor);
+      return json({ ok: true, at: r.at, deliveries: r.deliveries });
     }
     case "lint_ack": {
       await (await import("@/lib/marketing/creative/post-lint")).ackLint(s, id, a);

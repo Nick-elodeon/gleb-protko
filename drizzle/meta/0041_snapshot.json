@@ -1,6 +1,6 @@
 {
-  "id": "1f520700-8eb8-4449-aeec-cdc26e645ab8",
-  "prevId": "70aa2e5c-5ceb-4498-af94-8dd3d823c284",
+  "id": "0af77497-6c7d-477b-8948-5e4acf1669a0",
+  "prevId": "f5cc11a5-d581-4a8a-b553-ba14cd8a33f1",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6634,6 +6634,12 @@
         },
         "lesson_snapshot": {
           "name": "lesson_snapshot",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "carousel_options": {
+          "name": "carousel_options",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false

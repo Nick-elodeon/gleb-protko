@@ -51,6 +51,11 @@ export const posts = pgTable("posts", {
   quality: jsonb("quality").$type<Record<string, unknown>>(),
   /** Design lessons applied to this post (ids + rule text at generation time). */
   lessonSnapshot: jsonb("lesson_snapshot").$type<Record<string, unknown>>(),
+  /**
+   * Carousel options asked at creation (SA «Формат» and «Дизайн» of the composer): `format` = slide canvas 4:5 / 1:1 / 9:16 (Stories),
+   * `design` = the look the first version is built with. Null = 4:5 and the brand's default look (every carousel before 0040).
+   */
+  carouselOptions: jsonb("carousel_options").$type<{ format?: "4:5" | "1:1" | "9:16"; design?: string }>(),
   /** M1-9 (P2-19): music of a video — own | licensed | none | ig_library (the Instagram library is not licensed for paid ads). null = not answered. */
   music: text("music"),
   createdBy: uuid("created_by"),

@@ -8,7 +8,13 @@ import { researchLinks } from "@/lib/content/carousel/research";
 const Body = z.object({
   business: BusinessId, request: z.string().max(4000).default(""), language: z.enum(["lv", "ru", "en"]).optional(), preset: z.string().max(40).optional(),
   assetIds: z.array(z.string().uuid()).max(20).default([]), ideaId: z.string().uuid().nullish(), origin: z.string().max(20).optional(),
-  manual: z.boolean().optional(), scheduledAt: z.string().datetime({ offset: true }).nullish(), design: z.string().max(40).nullish(), launchKey: z.string().uuid().nullish(),
+  manual: z.boolean().optional(), scheduledAt: z.string().datetime({ offset: true }).nullish(),
+  /** SA «Формат»: slide canvas. */
+  format: z.enum(["4:5", "1:1", "9:16"]).optional(),
+  /** SA «Дизайн»: auto | style | a template id | saved:<hash> (the gallery choice). */
+  design: z.string().max(60).optional(),
+  /** One id per request (home composer, library «Сделать ещё одну такую»): one person + business + key = at most one carousel. */
+  launchKey: z.string().uuid().nullish(),
 });
 
 /** Create a carousel post and start composing. Links in the request are researched first (so the composer sees reviewed evidence). */
@@ -16,9 +22,9 @@ export const POST = route(async (req: Request) => {
   const b = Body.parse(await req.json());
   const { s, actor } = await guard(b.business);
   const post = await createCarouselPost({ ...b, userId: s.userId, scheduledAt: b.scheduledAt ? new Date(b.scheduledAt) : null });
-  // A home request is created once per person and business (unique index, race-safe): the twin gets the same carousel, no second build.
-  // A twin whose first call died after the insert (a draft that never started) is resumed here; a running or finished one is not touched.
   const urls = extractUrls(b.request);
+  // A twin of a keyed request (unique index, race-safe) gets the same carousel; one whose first call died after the insert
+  // (a draft that never started) is resumed here; a running or finished one is not touched.
   if (post.reused) {
     const dead = post.status === "draft" && post.currentVersion === 0;
     const links = dead && urls.length ? await researchLinks(urls, { business: b.business, userId: s.userId }) : [];

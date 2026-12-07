@@ -1,5 +1,4 @@
 import { notFound } from "next/navigation";
-import Link from "next/link";
 import { isPublicMediaKey } from "@/lib/files/keys";
 import { guardNav } from "@/lib/page-guard";
 import { can } from "@/lib/auth/can";
@@ -71,15 +70,11 @@ export default async function VideoProjectPage({ params, searchParams }: { param
   const brand = await getBrand(project.business);
   const defaults = await projectDefaults(project.business);
   const { pack } = await stylePackFor(project.business);
+  // The editor is a full-viewport screen over the panel (SA edit mode): «← Все ролики» and the business chip are in its top bar.
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Link href="/content/video" className="btn-quiet !px-2">← Все ролики</Link>
-        <span className={`chip ${project.business === "polar" ? "bg-polar-soft text-polar" : "bg-home-soft text-home"}`}>{BIZ[project.business].short}</span>
-      </div>
-      <EditorLoader
+    <EditorLoader
         project={{
-          id: project.id, title: project.title, business: project.business, businessName: BIZ[project.business].name, currentVersion: project.currentVersion,
+          id: project.id, title: project.title, business: project.business, businessName: BIZ[project.business].name, businessShort: BIZ[project.business].short, currentVersion: project.currentVersion,
           exportedVersion: project.exportedVersion, exportAssetId: project.exportAssetId, postId: project.postId, sourceName: project.sourceName, sourceBytes: project.sourceBytes,
           archived: project.status === "archived",
         }}
@@ -92,6 +87,5 @@ export default async function VideoProjectPage({ params, searchParams }: { param
         brandStyle={{ style: defaults.style, frame: defaults.frame, label: pack.label }}
         brand={{ voice: brand.tone.slice(0, 600), rules: brand.forbiddenClaims ? [brand.forbiddenClaims.slice(0, 280)] : [] }}
       />
-    </div>
   );
 }

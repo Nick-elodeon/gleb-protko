@@ -56,16 +56,16 @@ describe("hand-off rules (SA submit-shortcut, compose-brief, carousel-handoff)",
     expect(ref).toMatch(/^[a-z0-9-]{8,64}$/u);
     expect(B.readStashedBrief(storage, ref)).toBe(long);
     expect(B.readStashedBrief(storage, "../evil")).toBe("");
-    const href = B.studioHref({ business: "polar", language: "lv", brief: long, briefRef: ref, preset: "sale", design: "steps", assets: ["a", "b"], from: ["style", "best"], autostart: true });
+    const href = B.studioHref({ business: "polar", language: "lv", brief: long, briefRef: ref, preset: "sale", assets: ["a", "b"], from: ["style", "best"], autostart: true });
     const q = new URL(href, "http://x").searchParams;
     expect(href.startsWith("/content/studio?")).toBe(true);
     expect(q.get("brief")).toBeNull();
     expect(q.get("briefRef")).toBe(ref);
-    expect([q.get("format"), q.get("biz"), q.get("lang"), q.get("preset"), q.get("design"), q.get("assets"), q.get("from"), q.get("autostart")]).toEqual(["carousel", "polar", "lv", "sale", "steps", "a,b", "style,best", "1"]);
-    const short = new URL(B.studioHref({ business: "homestory", language: "ru", brief: "Короткий", preset: "auto", design: "auto" }), "http://x").searchParams;
+    expect([q.get("format"), q.get("biz"), q.get("lang"), q.get("preset"), q.get("assets"), q.get("from"), q.get("autostart")]).toEqual(["carousel", "polar", "lv", "sale", "a,b", "style,best", "1"]);
+    expect(q.get("design")).toBeNull(); // design and format travel as the studio's stored choice per business, as in SA
+    const short = new URL(B.studioHref({ business: "homestory", language: "ru", brief: "Короткий", preset: "auto" }), "http://x").searchParams;
     expect(short.get("brief")).toBe("Короткий");
     expect(short.get("preset")).toBeNull();
-    expect(short.get("design")).toBeNull();
     expect(short.get("autostart")).toBeNull();
   });
 
@@ -91,7 +91,7 @@ describe("hand-off rules (SA submit-shortcut, compose-brief, carousel-handoff)",
 
 const props = (over: Partial<import("@/components/today/content-home").HomeComposerProps> = {}) => ({
   businesses: ["polar", "homestory"] as ("polar" | "homestory")[], scope: "polar" as const, languages: { polar: "lv" as const, homestory: "lv" as const },
-  colors: { polar: ["#0B1F33", "#2FA8FF"] }, templates: ["editorial", "steps"], flags: { carousel: true, plan: true, library: true, trends: true }, aiReady: true, ...over,
+  colors: { polar: ["#0B1F33", "#2FA8FF"] }, flags: { carousel: true, plan: true, library: true, trends: true }, aiReady: true, ...over,
 });
 
 describe("composer regions and controls (SA workspace-readiness + ai-composer)", () => {
@@ -106,9 +106,11 @@ describe("composer regions and controls (SA workspace-readiness + ai-composer)",
     expect(html).not.toMatch(/<option value="homestory"/u);
     expect((html.match(/<option value="(lv|ru|en)"/gu) ?? []).length).toBe(3);
     expect((html.match(/<option value="(auto|sale|brand|education|inspiration|comparison|news)"/gu) ?? []).length).toBe(7);
-    expect(html).toContain('aria-haspopup="dialog"'); // «Дизайн»
-    expect(html).toMatch(/<option value="1:1" disabled=""/u);
-    expect(html).toMatch(/<option value="9:16" disabled=""/u);
+    expect(html).toContain('data-testid="home-design-pill"'); // «Дизайн» → the studio's gallery
+    expect(html).toContain("Как обычно у бренда");
+    // «Формат»: all three formats of the studio (WP2), none disabled
+    expect((html.match(/<option value="(4:5|1:1|9:16)"/gu) ?? []).length).toBe(3);
+    expect(html).not.toMatch(/<option value="(1:1|9:16)" disabled/u);
     expect(html).toContain("Ctrl/⌘ + Enter — продолжить");
     expect(html).toContain("Открыть студию");
     expect(html).toContain("3 причины выбрать Polar");

@@ -31,6 +31,8 @@ export type PublishSpec = {
   cover: MediaItem | null;
   /** Instagram Reels only: the Meta sound chosen for the post (`videoOptions.metaAudio`). Other formats and networks never get it. */
   metaAudio?: import("./meta-audio").MetaAudio | null;
+  /** Alt text of every image by media index (SA: Instagram `alt_text`, Facebook `alt_text_custom`); feed posts only. */
+  altTexts?: string[];
 };
 
 /** What an adapter needs to talk to a network. The token is used in memory only. */

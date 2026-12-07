@@ -214,9 +214,10 @@ async function main() {
       await runGenerate(j.data.postId, j.data.instruction ?? null);
     }
   });
-  await b.work<{ postId: string; instruction?: string; slide?: number; actorId: string | null; forceManual?: boolean }>(Q.generateCarousel, { localConcurrency: 2 }, async (jobs) => {
+  await b.work<{ postId: string; instruction?: string; slide?: number; actorId: string | null; forceManual?: boolean; token?: string }>(Q.generateCarousel, { localConcurrency: 2 }, async (jobs) => {
     const { generateCarousel } = await import("@/lib/content/carousel/pipeline");
-    for (const j of jobs) await generateCarousel(j.data.postId, j.data.actorId ? { kind: "user", id: j.data.actorId } : { kind: "system" }, { instruction: j.data.instruction, slide: j.data.slide, forceManual: j.data.forceManual });
+    // `token`: a job stopped («Остановить») or replaced («Создать заново») before it started does nothing; a running one stops at once
+    for (const j of jobs) await generateCarousel(j.data.postId, j.data.actorId ? { kind: "user", id: j.data.actorId } : { kind: "system" }, { instruction: j.data.instruction, slide: j.data.slide, forceManual: j.data.forceManual, token: j.data.token });
   });
   await b.work<{ sourceId: string }>(Q.crawlCatalog, { localConcurrency: 1 }, async (jobs) => {
     const { runCatalogCrawl } = await import("@/lib/content/carousel/catalog");

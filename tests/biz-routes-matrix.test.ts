@@ -164,6 +164,8 @@ const CASES: Record<string, Case> = {
   "content/brand/style POST": hs({ q: () => "business=polar", b: () => ({ action: "apply" }) }),
   "content/brand/logo POST": hs({ form: () => ({ business: "polar" }) }),
   "content/carousel/[id] POST": hs({ p: id("pPost"), b: () => ({ action: "x" }) }),
+  "content/carousel/[id]/design POST": hs({ p: id("pPost"), b: () => ({ action: "variants" }) }),
+  "content/carousel/design POST": hs({ b: () => ({ business: "polar", action: "style-text", text: "x" }) }),
   "content/carousel POST": hs({ b: () => ({ business: "polar" }) }),
   "content/catalog POST": hs({ q: () => "business=polar", b: () => ({ action: "remove", ids: [] }) }),
   "content/connections/[id] POST": hs({ p: id("pSocial"), b: () => ({ action: "bind", business: "polar" }) }),
@@ -415,6 +417,7 @@ beforeAll(async () => {
   f.pLead = await ins("leadAttribution", { business: "polar", contactId: f.pc.id, leadKind: "form", sourceRef: "s1", leadAt: new Date() });
   f.pSocial = await ins("socialConnections", { business: "polar", channel: "instagram", externalId: "ig-1" });
   f.pLaunch = await ins("adsLaunches", { business: "polar", accountId: "act_1", spec: { campaignName: "x" }, specHash: "h" });
+  f.hIdea = await ins("contentIdeas", { business: "homestory", title: "Идея HS", format: "carousel", pillar: "education", hook: "h", cta: "c", status: "planned", source: "manual" });
   f.pDelivery = await ins("publicationDeliveries", { business: "polar", postId: f.pPost.id, channel: "instagram", requestKey: "rk1" });
 }, 120_000);
 afterAll(async () => { await dbm.closeDb(); });
@@ -478,6 +481,38 @@ describe("подтверждённые дыры: чужое — 403, своё и
       expect(boss.status, boss.text).toBeLessThan(300);
     });
   }
+  // «Отметить использованной» (content/plan POST, action used): another business never gets through; the own business and the owner do
+  it("content/plan POST used: чужое предприятие — отказ, своё и владелец — ок", async () => {
+    const b = (f: F) => ({ action: "used", id: f.hIdea.id, used: true });
+    const foreign = await call("content/plan POST", actors.pol, { b });
+    expect([403, 404], foreign.text).toContain(foreign.status);
+    const mine = await call("content/plan POST", actors.hs, { b });
+    expect(mine.status, mine.text).toBeLessThan(300);
+    const boss = await call("content/plan POST", actors.owner, { b });
+    expect(boss.status, boss.text).toBeLessThan(300);
+  });
+  it("setIdeaUsed проверяет право записи по предприятию идеи (наблюдатель этого предприятия — отказ)", async () => {
+    const viewer = await mkUser("viewer-hs@t.l", "viewer", "viewer", ["homestory"]);
+    const { setIdeaUsed } = await import("@/lib/content/d/ideas");
+    await expect(setIdeaUsed(viewer as never, (f.hIdea as { id: string }).id, true)).rejects.toThrow();
+  });
+  // Moving a live post (posts/[id] POST reschedule): viewer, other business and a person without the approval right are refused; an approver passes
+  it("posts/[id] POST reschedule: наблюдатель, чужое предприятие и не утверждающий — отказ; утверждающий — ок", async () => {
+    const [post] = await D().insert(S().posts).values({ business: "polar", format: "story", status: "scheduled", caption: "c", brief: "b", scheduledAt: new Date(Date.now() + 3_600_000), createdBy: (actors.owner as { userId: string }).userId } as never).returning();
+    await D().insert(S().publicationDeliveries).values({ business: "polar", postId: post!.id, channel: "manual:instagram", format: "story", status: "queued", scheduledAt: post!.scheduledAt, requestKey: "rk-resched" } as never);
+    const [u] = await D().insert(S().users).values({ email: "noapprove@t.l", name: "na", role: "manager", job: "manager", passwordHash: "x", businesses: ["polar"], canApprove: false } as never).returning();
+    const noApprove = await auth.sessionFromUser(u as never);
+    const viewer = await mkUser("viewer-pol@t.l", "viewer", "viewer", ["polar"]);
+    const c = { p: () => ({ id: post!.id }), b: () => ({ action: "reschedule", when: new Date(Date.now() + 5 * 3_600_000).toISOString() }) };
+    for (const [who, s] of [["viewer", viewer], ["other business", actors.hs], ["no approval right", noApprove]] as const) {
+      const r = await call("posts/[id] POST", s, c);
+      expect([401, 403, 404], `${who}: ${r.status} ${r.text}`).toContain(r.status);
+    }
+    const [still] = await D().select().from(S().posts).where((await import("drizzle-orm")).eq(S().posts.id, post!.id));
+    expect(still!.scheduledAt!.getTime()).toBe(post!.scheduledAt!.getTime());
+    const ok = await call("posts/[id] POST", actors.pol, c);
+    expect(ok.status, ok.text).toBe(200);
+  });
   it("текст отказа — на языке человека (lv)", async () => {
     const { withLocale } = await import("@/i18n/server");
     const { tr } = await import("@/i18n");

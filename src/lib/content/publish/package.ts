@@ -41,7 +41,7 @@ export async function describePackage(postId: string, networks: readonly Network
   const [post] = await db().select().from(schema.posts).where(eq(schema.posts.id, postId));
   if (!post) throw new Error("Пост не найден.");
   if (!post.outputAssetIds.length) throw new Error("Пост ещё не отрендерен: файлов для выгрузки нет.");
-  const fmt: DeliveryFormat = format ?? (post.format === "story" ? "story" : "feed");
+  const fmt: DeliveryFormat = format ?? (post.format === "story" || (post.format === "carousel" && post.carouselOptions?.format === "9:16") ? "story" : "feed");
   const nets = networks.length ? [...networks] : [...NETWORKS];
   const mediaIds = mediaIdsFor(post, fmt);
   const assets = await getAssets(mediaIds);

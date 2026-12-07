@@ -26,7 +26,7 @@ export const GET = route(async (req: Request, ctx: Ctx) => {
 });
 
 const Action = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("save"), slides: z.array(z.object({ slide: z.number().int().min(1).max(20), layout: z.unknown() })).min(1).max(20) }),
+  z.object({ action: z.literal("save"), slides: z.array(z.object({ slide: z.number().int().min(1).max(20), layout: z.unknown().optional(), alt: z.string().max(600).optional() })).min(1).max(20), version: z.number().int().min(1).optional() }),
   z.object({ action: z.literal("preview"), slide: z.number().int().min(1).max(20), layout: z.unknown() }),
   z.object({ action: z.literal("restore"), version: z.number().int().min(1) }),
   z.object({ action: z.literal("regenerate"), slide: z.number().int().min(1).max(20) }),
@@ -39,7 +39,7 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
   const { s, actor } = await editorGuard(business);
   const a = Action.parse(await req.json());
   switch (a.action) {
-    case "save": { const r = await saveLayers(id, a.slides, actor); return json({ ok: true, ...r }); }
+    case "save": { const r = await saveLayers(id, a.slides, actor, a.version); return json({ ok: true, ...r }); }
     case "restore": { const r = await restoreVersion(id, a.version, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
     case "regenerate": { const r = await regenerateSlidePicture(id, a.slide, actor); return json({ ok: true, ...r }); }
     case "rate": { const { action: _a, ...rest } = a; const r = await rateSlide(id, rest, actor); return json({ ok: true, ...r }); }

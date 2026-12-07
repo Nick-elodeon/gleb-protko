@@ -7,12 +7,9 @@ import { LibraryView } from "./library-view";
 
 export const dynamic = "force-dynamic";
 
-const STATUSES = ["draft", "generating", "ready", "pending_approval", "approved", "scheduled", "publishing", "published", "rejected", "failed"];
-
-/** `?status=` — a filter link (home «Ваша работа»: на согласовании / запланировано / опубликовано). */
-export default async function LibraryPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
-  const sp = await searchParams;
+export default async function LibraryPage() {
   const s = await requireSession("viewer");
-  if (!(await loadFeatureFlags())["content.library"]) notFound();
-  return <LibraryView initialStatus={STATUSES.includes(sp.status ?? "") ? sp.status : ""} scope={await getScope()} businesses={s.businesses} canWrite={s.businesses.some((b) => can(s, "content.write", { business: b }))} />;
+  const flags = await loadFeatureFlags();
+  if (!flags["content.library"]) notFound();
+  return <LibraryView scope={await getScope()} businesses={s.businesses} writable={s.businesses.filter((b) => can(s, "content.write", { business: b }))} threads={flags["content.plan"] === true} video={flags["content.video"] === true} />;
 }

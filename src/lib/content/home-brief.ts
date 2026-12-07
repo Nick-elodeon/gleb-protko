@@ -72,11 +72,10 @@ export function shouldAutostart(i: { request: string; aiReady: boolean }): boole
 }
 
 /** Studio link of a carousel request (SA `/create/carousel?brief|briefRef&brand&language&preset&autostart=1&from=`). */
-export function studioHref(i: { business: string; language: ContentLang; brief: string; briefRef?: string | null; preset?: string | null; design?: string | null; assets?: string[]; from?: string[]; autostart?: boolean; /** one id per request (server idempotency) */ launch?: string | null }): string {
+export function studioHref(i: { business: string; language: ContentLang; brief: string; briefRef?: string | null; preset?: string | null; assets?: string[]; from?: string[]; autostart?: boolean; /** one id per request (server idempotency) */ launch?: string | null }): string {
   const q = new URLSearchParams({ format: "carousel", biz: i.business, lang: i.language });
   if (i.briefRef) q.set("briefRef", i.briefRef); else q.set("brief", i.brief);
   if (i.preset && i.preset !== "auto") q.set("preset", i.preset);
-  if (i.design && i.design !== "auto") q.set("design", i.design);
   if (i.assets?.length) q.set("assets", i.assets.join(","));
   if (i.from?.length) q.set("from", i.from.join(","));
   if (i.autostart) q.set("autostart", "1");
@@ -85,8 +84,7 @@ export function studioHref(i: { business: string; language: ContentLang; brief: 
 }
 /**
  * Plan link (SA `/create/plan?goal&brand&language`): the plan screen opens «Собрать неделю» filled in; it starts only after confirmation.
- * MERGE NOTE (off-ui-plan moves the dialog to `/content/plan/studio`): keep this address and let `/content/plan?build=1…` redirect to
- * `/content/plan/studio?goal&biz&lang`, and let PlanStudio take those three as its initial goal, business and language.
+ * `/content/plan?build=1…` redirects to the plan studio (`/content/plan/studio?build=1&goal&biz&lang`), which prefills and waits for «Собрать».
  */
 export function planHref(i: { business: string; language: ContentLang; goal: string }): string {
   return `/content/plan?${new URLSearchParams({ build: "1", biz: i.business, lang: i.language, goal: i.goal.trim() })}`;

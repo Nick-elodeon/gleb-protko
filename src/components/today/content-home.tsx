@@ -11,7 +11,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { Icon } from "@/components/ui";
-import { Dialog } from "@/components/ui/dialog";
+import { DesignGallery, lookName } from "@/components/content/carousel/design-gallery";
+import { formatName } from "@/components/content/carousel/format-pill";
+import { readDesign, writeDesign, type DesignChoice } from "@/components/content/carousel/design-choice";
+import { FORMAT_IDS, formatSize, parseStoredFormat, readStoredFormat, writeStoredFormat, type CanvasFormat } from "@/lib/content/carousel/format";
 import { api } from "@/lib/api-client";
 import { uploadFile } from "@/components/marketing/pool-uploader";
 import { currentLocale, intlLocale, t } from "@/i18n";
@@ -27,11 +30,7 @@ import type { ContentOverview } from "@/lib/content/home-overview";
 type Biz = "polar" | "homestory";
 const LANGS: ContentLang[] = ["lv", "ru", "en"];
 const BIZ_KEY = "gp-home-business";
-const designKey = (b: Biz) => `gp-home-design:${b}`;
-const FORMATS = ["4:5", "1:1", "9:16"] as const;
 const langName = (): Record<ContentLang, string> => ({ lv: t("content.home.langLv"), ru: t("content.home.langRu"), en: t("content.home.langEn") });
-/** SA FormatPill: Feed 4:5, Square 1:1, Stories 9:16. The panel renders 4:5 only (1:1 and 9:16 come with the format package), so they are shown but cannot be picked. */
-const formatName = (): Record<(typeof FORMATS)[number], string> => ({ "4:5": t("content.home.format45"), "1:1": t("content.home.format11"), "9:16": t("content.home.format916") });
 
 const safe = <T,>(fn: () => T, fallback: T): T => { try { return fn(); } catch { return fallback; } };
 const readSession = (k: string) => safe(() => window.sessionStorage.getItem(k), null);
@@ -138,8 +137,6 @@ export type HomeComposerProps = {
   scope: Biz | "all";
   languages: Record<Biz, ContentLang>;
   colors: Partial<Record<Biz, string[]>>;
-  /** Pickable carousel design templates (server `PICKABLE_TEMPLATES`). */
-  templates: string[];
   flags: { carousel: boolean; plan: boolean; library: boolean; trends: boolean };
   aiReady: boolean;
 };
@@ -182,10 +179,14 @@ export function HomeComposer(p: HomeComposerProps) {
   const [langChoice, setLangChoice] = useState<ContentLang | null>(null);
   const language: ContentLang = langChoice ?? p.languages[business] ?? "lv";
   const [preset, setPreset] = useState<StylePresetId>("auto");
-  const [design, setDesign] = useState("auto");
+  // «Дизайн» and «Формат» are remembered per business in the same browser keys the studio reads (SA writeStoredChoice / writeStoredFormat):
+  // what is picked here is what the studio creates with, the same gallery and formats as the studio.
+  const [design, setDesign] = useState<DesignChoice>({ key: "auto", name: "" });
+  const [format, setFormat] = useState<CanvasFormat>("4:5");
   const [designOpen, setDesignOpen] = useState(false);
-  useEffect(() => { const d = readLocal(designKey(business)); setDesign(d && (d === "style" || p.templates.includes(d)) ? d : "auto"); }, [business, p.templates]);
-  const pickDesign = (d: string) => { setDesign(d); writeLocal(designKey(business), d); setDesignOpen(false); };
+  useEffect(() => { setDesign(readDesign(business)); setFormat(readStoredFormat(business)); setDesignOpen(false); }, [business]);
+  const pickDesign = (key: string, o?: { name?: string }) => { const v = { key, name: o?.name ?? "" }; setDesign(v); writeDesign(business, v); };
+  const pickFormat = (f: CanvasFormat) => { setFormat(f); writeStoredFormat(business, f); };
 
   const [photos, setPhotos] = useState<File[]>([]);
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -322,11 +323,11 @@ export function HomeComposer(p: HomeComposerProps) {
     const ref = brief.length > BRIEF_URL_MAX ? stashBrief(window.sessionStorage, brief) : null;
     const from = launchOrigin({ preset, occasion: Boolean(occasion), trend, trendFromNiche: trend?.niche, query, best: usedBest });
     const launch = safe(() => crypto.randomUUID(), null);
-    startNavigation(() => router.push(studioHref({ business, language, brief, briefRef: ref, preset, design, assets, from, autostart: true, launch })));
+    startNavigation(() => router.push(studioHref({ business, language, brief, briefRef: ref, preset, assets, from, autostart: true, launch })));
   }
 
   const modeOptions = [...(carouselReady ? [{ value: "carousel" as const, label: t("content.home.modeCarousel") }] : []), ...(planReady ? [{ value: "plan" as const, label: t("content.home.modePlan") }] : [])];
-  const designLabel = (d: string) => (d === "auto" ? t("content.design.auto") : d === "style" ? t("content.design.style") : templateLabel(d));
+  const designLabel = (d: DesignChoice) => (d.key === "auto" ? t("content.dg.autoName") : d.name || lookName(d.key, null));
   const starters = useMemo(() => ideaStarters(ui, language, BIZ_NAME[business]), [ui, language, business]);
   const openTrends = () => { setFold(true); setTab("trend"); requestAnimationFrame(() => document.getElementById("home-addons")?.scrollIntoView({ behavior: "smooth", block: "start" })); };
   const fieldId = useId();
@@ -368,12 +369,12 @@ export function HomeComposer(p: HomeComposerProps) {
             {!planMode && <PillSelect icon="flask" label={t("content.home.goalLabel")} prefix={t("content.home.goal")} value={preset} disabled={busy}
               onChange={(v) => { if ((STYLE_PRESET_IDS as readonly string[]).includes(v)) setPreset(v as StylePresetId); }} options={STYLE_PRESET_IDS.map((id) => ({ value: id, label: STYLE_PRESETS[id].label[ui] }))} />}
             {!planMode && (
-              <button type="button" className={clsx(PILL, "hover:bg-stone-2")} aria-haspopup="dialog" aria-expanded={designOpen} disabled={busy} onClick={() => setDesignOpen(true)} aria-label={`${t("content.design.title")}: ${designLabel(design)}`}>
-                <Icon name="carousel" className="h-4 w-4 text-muted" /><span className="text-muted">{t("content.design.title")}</span><strong className="max-w-[9rem] truncate">{designLabel(design)}</strong>
+              <button type="button" className={clsx(PILL, "hover:bg-stone-2")} aria-haspopup="dialog" aria-expanded={designOpen} disabled={busy} onClick={() => setDesignOpen(true)} aria-label={`${t("content.dg.pill")}: ${designLabel(design)}`} data-testid="home-design-pill">
+                <Icon name="carousel" className="h-4 w-4 text-muted" /><span className="text-muted">{t("content.dg.pill")}</span><strong className="max-w-[9rem] truncate">{designLabel(design)}</strong>
               </button>
             )}
-            {!planMode && <PillSelect icon="post" label={t("content.home.formatLabel")} prefix={t("content.home.format")} value="4:5" onChange={() => undefined} disabled={busy}
-              options={FORMATS.map((f) => ({ value: f, label: formatName()[f], disabled: f !== "4:5" }))} />}
+            {!planMode && <PillSelect icon="post" label={t("content.cfmt.label")} prefix={t("content.home.format")} value={format} onChange={(v) => pickFormat(parseStoredFormat(v))} disabled={busy}
+              options={FORMAT_IDS.map((f) => ({ value: f, label: `${formatName(f)} ${formatSize(f)}` }))} />}
           </div>
           <button type="submit" className="btn-primary min-h-[44px] shrink-0 gap-1.5 px-4" title={planMode ? t("content.home.planShortcut") : t("content.home.shortcut")} disabled={busy || (planMode && Boolean(planReason))}>
             <span>{uploading ? t("content.home.uploading", { done: uploading.done, total: uploading.total }) : isNavigating ? t("content.home.opening") : planMode ? planReason || t("content.home.planSubmit") : t("content.home.openStudio")}</span>
@@ -410,39 +411,8 @@ export function HomeComposer(p: HomeComposerProps) {
           query={query} onQuery={(q) => { setQuery((cur) => (cur === q ? null : q)); setError(null); }} />
       )}
 
-      {designOpen && <DesignDialog value={design} templates={p.templates} onClose={() => setDesignOpen(false)} onPick={pickDesign} label={designLabel} />}
+      {!planMode && <DesignGallery open={designOpen} onClose={() => setDesignOpen(false)} business={business} format={format} request={text} value={design.key === "auto" ? "unique" : design.key} onPick={pickDesign} />}
     </section>
-  );
-}
-
-function templateLabel(id: string): string {
-  const key: Record<string, string> = {
-    editorial: "content.design.tplEditorial", "split-panel": "content.design.tplSplitPanel", "float-card": "content.design.tplFloatCard",
-    minimal: "content.design.tplMinimal", pop: "content.design.tplPop", "gallery-frame": "content.design.tplGalleryFrame",
-    steps: "content.design.tplSteps", "dark-premium": "content.design.tplDarkPremium", aurora: "content.design.tplAurora",
-  };
-  return key[id] ? t(key[id]!) : id;
-}
-
-/** The «Дизайн» pill's chooser (SA DesignPill → gallery): Авто, the brand style, each template. The choice is kept per business. */
-function DesignDialog({ value, templates, onClose, onPick, label }: { value: string; templates: string[]; onClose: () => void; onPick: (v: string) => void; label: (v: string) => string }) {
-  const list = ["auto", "style", ...templates];
-  const refs = useRef<Array<HTMLButtonElement | null>>([]);
-  const onKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
-    const next = rovingIndex(e.key, i, list.length);
-    if (next === null) return;
-    e.preventDefault(); refs.current[next]?.focus();
-  };
-  return (
-    <Dialog open onClose={onClose} title={t("content.design.pickLabel")} description={t("content.home.designHint")}>
-      <div role="radiogroup" aria-label={t("content.design.pickLabel")} className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {list.map((id, i) => (
-          <button key={id} ref={(el) => { refs.current[i] = el; }} type="button" role="radio" aria-checked={value === id} tabIndex={value === id || (!list.includes(value) && i === 0) ? 0 : -1} data-autofocus={value === id ? "" : undefined}
-            onKeyDown={(e) => onKey(e, i)} onClick={() => onPick(id)}
-            className={clsx("min-h-[56px] rounded-xl border p-2.5 text-left text-small font-semibold", value === id ? "border-primary bg-primary/10" : "border-line bg-white hover:bg-stone-2")}>{label(id)}</button>
-        ))}
-      </div>
-    </Dialog>
   );
 }
 

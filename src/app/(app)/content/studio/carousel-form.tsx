@@ -6,10 +6,17 @@ import clsx from "clsx";
 import { api, errorMessage } from "@/lib/api-client";
 import { NotConnected } from "@/components/ui/not-connected";
 import { t as tl } from "@/i18n";
+import { FormatPill } from "@/components/content/carousel/format-pill";
+import { DesignGallery, lookName } from "@/components/content/carousel/design-gallery";
+import { readStoredFormat, writeStoredFormat, type CanvasFormat } from "@/lib/content/carousel/format";
+
+/** The «Дизайн» choice of the studio, remembered per business like SA (`sa-carousel-design:<brand>`); the home composer writes the same key. */
+import { readDesign, writeDesign } from "@/components/content/carousel/design-choice";
 
 export type Preset = { id: string; label: string; hint: string };
-/** From the home composer: start at once (SA `autostart=1`), a long brief kept in sessionStorage (`briefRef`), where it came from, the design picked. */
-export type Handoff = { autostart: boolean; briefRef: string | null; origin?: string; design?: string; /** one id per home request: the server creates at most one carousel for it */ launch?: string };
+/** From the home composer: start at once (SA `autostart=1`), a long brief kept in sessionStorage (`briefRef`), where it came from.
+ * The format and the design travel as in SA: the composer stores them per business, the studio reads them (`readStoredFormat`, `readDesign`). */
+export type Handoff = { autostart: boolean; briefRef: string | null; origin?: string; /** one id per home request: the server creates at most one carousel for it */ launch?: string };
 /** sessionStorage marker of a home request already started (its post id): a second start of the same request opens that post instead. */
 export const launchMarker = (key: string) => `gp-launch:${key}`;
 /**
@@ -52,6 +59,15 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
   const [est, setEst] = useState<Estimate | null>(null);
   const urls = useMemo(() => Array.from(new Set(request.match(URL_RE) ?? [])).slice(0, 6), [request]);
   const rd = readiness[business];
+  // SA «Формат» and «Дизайн»: remembered per business, sent with the request, applied to the first version.
+  const [format, setFormat] = useState<CanvasFormat>("4:5");
+  const [design, setDesign] = useState<{ key: string; name: string }>({ key: "auto", name: "" });
+  const [designOpen, setDesignOpen] = useState(false);
+  // the stored format and design are read after mount; the home autostart waits for them (it creates with what was picked on «Сегодня»)
+  const [choiceFor, setChoiceFor] = useState<string | null>(null);
+  useEffect(() => { setFormat(readStoredFormat(business)); setDesign(readDesign(business)); setChoiceFor(business); }, [business]);
+  const pickFormat = (f: CanvasFormat) => { setFormat(f); writeStoredFormat(business, f); };
+  const pickDesign = (key: string, o?: { name?: string }) => { const v = { key, name: o?.name ?? "" }; setDesign(v); writeDesign(business, v); };
   const [rec, setRec] = useState<MediaRecorder | null>(null);
   async function toggleVoice() {
     if (rec) { rec.stop(); setRec(null); return; }
@@ -85,7 +101,7 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
   }, [handoff?.briefRef]);
   const started = useRef(false);
   useEffect(() => {
-    if (!handoff?.autostart || !handoffReady || started.current) return;
+    if (!handoff?.autostart || !handoffReady || choiceFor !== business || started.current) return;
     started.current = true;
     const d = autostartDecision(window.location.href, handoff, window.sessionStorage);
     const url = new URL(window.location.href);
@@ -94,7 +110,7 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
     if (d.reopen) { router.replace(`/content/posts/${d.reopen}`); return; }
     if (d.start && shouldAutostart({ request, aiReady })) void create(false, handoff.launch);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handoff?.autostart, handoffReady]);
+  }, [handoff?.autostart, handoffReady, choiceFor]);
 
   async function check() {
     setChecking(true); setError(null);
@@ -108,7 +124,7 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
     const mark = (v: string) => { if (launchKey) try { window.sessionStorage.setItem(launchMarker(launchKey), v); } catch { /* storage may be blocked */ } };
     mark(`pending:${Date.now()}`);
     try {
-      const j = await api<{ id: string }>("/api/content/carousel", { method: "POST", body: { business, request, language, preset, assetIds, ideaId, manual: manual || undefined, scheduledAt: scheduledAt ?? undefined, origin: handoff?.origin, design: handoff?.design, launchKey } });
+      const j = await api<{ id: string }>("/api/content/carousel", { method: "POST", body: { business, request, language, preset, assetIds, ideaId, manual: manual || undefined, scheduledAt: scheduledAt ?? undefined, format, ...(design.key !== "auto" ? { design: design.key } : {}), origin: handoff?.origin, launchKey } });
       mark(j.id);
       router.push(`/content/posts/${j.id}`);
     } catch (e) { if (launchKey) try { window.sessionStorage.removeItem(launchMarker(launchKey)); } catch { /* optional */ } setError(errorMessage(e)); setBusy(false); }
@@ -117,7 +133,7 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
   async function blank() {
     setBusy(true); setError(null);
     try {
-      const j = await api<{ postId: string }>("/api/content/editor/blank", { method: "POST", body: { business, slides: 5, language, brief: request.trim() || undefined, assetIds: assetIds.length ? assetIds : undefined } });
+      const j = await api<{ postId: string }>("/api/content/editor/blank", { method: "POST", body: { business, slides: 5, language, brief: request.trim() || undefined, assetIds: assetIds.length ? assetIds : undefined, format } });
       router.push(`/content/posts/${j.postId}/editor`);
     } catch (e) { setError(errorMessage(e)); setBusy(false); }
   }
@@ -134,6 +150,17 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
         </div>
         <p className="mt-1 text-xs text-muted">{presets.find((p) => p.id === preset)?.hint}</p>
       </div>
+      <div className="flex flex-wrap items-end gap-4">
+        <FormatPill value={format} onChange={pickFormat} disabled={busy} />
+        <div>
+          <span className="label">{tl("content.dg.pill")}</span>
+          <button type="button" className="chip inline-flex items-center gap-1.5 border border-line bg-white px-2.5 py-1.5" aria-haspopup="dialog" aria-expanded={designOpen}
+            onClick={() => setDesignOpen(true)} disabled={busy} data-testid="design-pill">
+            <span className="text-muted">{tl("content.dg.pill")}:</span><b>{design.key === "auto" ? tl("content.dg.autoName") : design.name || lookName(design.key, null)}</b>
+          </button>
+        </div>
+      </div>
+      <DesignGallery open={designOpen} onClose={() => setDesignOpen(false)} business={business} format={format} request={request} value={design.key === "auto" ? "unique" : design.key} onPick={pickDesign} />
       <div>
         <label className="label" htmlFor="car-request">{tl("content.carouselForm.oChemKarusel")}</label>
         <textarea id="car-request" value={request} onChange={(e) => setRequest(e.target.value)} rows={5} className="input resize-y"

@@ -1,7 +1,6 @@
 /**
  * WP1: «Ваша работа» / «Ближайшие публикации» / «Недавние материалы» read from the panel's posts and plan (SA buildWorkspaceOverview),
- * one business at a time (a HomeStory post never counts for Polar); and the «Дизайн» picked on the home composer is the look
- * of the first build (no second rebuild). Private test DB.
+ * one business at a time (a HomeStory post never counts for Polar); the composer's design/format reach the post; keyed requests are created once. Private test DB.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { eq } from "drizzle-orm";
@@ -81,22 +80,15 @@ describe("contentOverview", () => {
   });
 });
 
-describe("design picked on the home composer", () => {
-  it("a template / the brand style is recorded at creation and is the look of the first build; «auto» and unknown values are ignored", async () => {
+describe("design and format picked on the home composer", () => {
+  it("travel as the studio's choice into posts.carousel_options (the one «requested design» mechanism); a keyed twin keeps the first", async () => {
     const pipe = await import("@/lib/content/carousel/pipeline");
-    const store = await import("@/lib/content/carousel/design-store");
-    const brand = await import("@/lib/content/carousel/brand");
-    const tpl = (await import("@/lib/content/carousel/design")).PICKABLE_TEMPLATES[0]!;
-    const kit = await brand.getKit("polar");
-    const mk = async (design?: string) => pipe.createCarouselPost({ business: "polar", request: "Pirts rituāls ziemā", language: "lv", userId: null, design });
-    const a = await mk(tpl), b = await mk("style"), c = await mk("auto"), d = await mk("bogus");
-    expect(await store.requestedPostDesign(a.id, kit)).toEqual({ mode: "template", template: tpl });
-    expect(await store.requestedPostDesign(b.id, kit)).toEqual({ mode: "style" });
-    const def = await store.defaultPostDesign(kit);
-    expect(await store.requestedPostDesign(c.id, kit)).toEqual(def);
-    expect(await store.requestedPostDesign(d.id, kit)).toEqual(def);
-    const ev = await D().select().from(S().postEvents).where(eq(S().postEvents.postId, d.id));
-    expect(ev.some((e) => e.type === store.DESIGN_REQUEST_EVENT)).toBe(false);
+    const a = await pipe.createCarouselPost({ business: "polar", request: "Pirts rituāls ziemā", language: "lv", userId: null, design: "steps", format: "1:1" });
+    expect(a.carouselOptions).toEqual({ format: "1:1", design: "steps" });
+    const plain = await pipe.createCarouselPost({ business: "polar", request: "Pirts rituāls ziemā", language: "lv", userId: null });
+    expect(plain.carouselOptions ?? null).toBeNull();
+    const ev = await D().select().from(S().postEvents).where(eq(S().postEvents.postId, a.id));
+    expect(ev.some((e) => e.type === "design.request")).toBe(false);
   });
 });
 

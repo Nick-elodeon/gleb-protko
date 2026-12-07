@@ -1,86 +1,273 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import clsx from "clsx";
+import { t } from "@/i18n";
 import { api } from "@/lib/api-client";
-import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
-import { Icon } from "@/components/ui";
-import { SelectionBar } from "@/components/ui/selection-bar";
 import { DateSections } from "@/components/ui/date-sections";
-import { FORMAT_LABEL } from "@/lib/content/d/pure";
+import { withReturnTo } from "@/lib/ui/return-to";
+import { HIDDEN_WHEN_EMPTY, LIBRARY_SORTS, SHOWN_STATUSES } from "@/lib/content/d/library-status";
+import { LibraryToolbar } from "./library-toolbar";
+import { LibraryBulkBar } from "./library-bulk";
+import { ManageTags } from "./library-tags";
+import { LibraryCard } from "./library-card";
+import { LAYOUT_KEY, PAGE, bizName, formatLabel, libraryUrl, statusLabel, titleOf, type Best, type Item, type Layout, type LibrarySort, type Resp, type Tag } from "./library-types";
 
-type Item = { id: string; business: string; format: keyof typeof FORMAT_LABEL; status: string; brief: string; caption: string; at: string; tagIds: string[]; favorite: boolean; thumb: string | null; assetCount: number; ideaTitle: string | null; insights: { views: number; reach: number; saves: number; shares: number } | null };
-type Tag = { id: string; business: string; name: string; color: string | null; n: number };
-type Best = { id: string; business: string; format: keyof typeof FORMAT_LABEL; brief: string; caption: string; score: number | null; reason: string; thumbAssetId: string | null };
-type Resp = { items: Item[]; total: number; counts: Record<string, number>; tags: Tag[] };
+const FORMATS = ["story", "post", "carousel", "reel"] as const;
+type Post = { changed?: number; skipped?: number; note?: string; tag?: Tag; changedIds?: string[] };
+type Settled = { id: string; title: string; outcome: "ready" | "failed" | "stopped" };
 
-const STATUS: Record<string, string> = { draft: "Черновик", generating: "Готовится", ready: "Готов", pending_approval: "На согласовании", approved: "Согласован", scheduled: "Запланирован", publishing: "Публикуется", published: "Опубликован", rejected: "Отклонён", failed: "Ошибка" };
-const BIZ: Record<string, string> = { polar: "Polar", homestory: "HomeStory" };
-const dm = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Riga", day: "numeric", month: "short" });
-
-/** Название поста везде одно: первая строка подписи, а если её нет — тема (так же в «Очереди»). */
-const titleOf = (x: { caption: string; brief: string }) => (x.caption.trim().split("\n")[0] || x.brief.trim() || "Без названия").slice(0, 90);
-
-/** Превью с запасным значком: файл может быть недоступен (удалён, не донесён) — пустая рамка с битой иконкой не нужна. */
-function Thumb({ src, format }: { src: string | null; format: keyof typeof FORMAT_LABEL }) {
-  const [bad, setBad] = useState(false);
-  return src && !bad ? <img src={src} alt="" loading="lazy" onError={() => setBad(true)} className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-muted"><Icon name={format} className="h-8 w-8" /></div>;
+/** Показывает детей, только если ожидание затянулось: обновление быстрее ~300 мс не мигает скелетом (SA AfterDelay). */
+function AfterDelay({ children }: { children: React.ReactNode }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => { const x = window.setTimeout(() => setShown(true), 300); return () => window.clearTimeout(x); }, []);
+  return shown ? <>{children}</> : null;
 }
 
-export function LibraryView({ businesses, canWrite, scope = "all", initialStatus = "" }: { businesses: string[]; canWrite: boolean; scope?: string; initialStatus?: string }) {
+export function LibraryView({ businesses, writable, scope = "all", threads = false, video = false }: { businesses: string[]; writable: string[]; scope?: string; threads?: boolean; video?: boolean }) {
+  const canWrite = writable.length > 0;
+  const canWriteIn = (b: string) => writable.includes(b);
   const toast = useToast();
-  const [data, setData] = useState<Resp | null>(null);
-  const [best, setBest] = useState<Best[]>([]);
-  const [q, setQ] = useState(""), [status, setStatus] = useState(initialStatus), [format, setFormat] = useState(""), [fav, setFav] = useState(false), [tag, setTag] = useState("");
+  const router = useRouter();
+  const sp = useSearchParams();
   // Бизнес — из общего переключателя в шапке: своего второго фильтра «Оба бизнеса» здесь нет.
   const biz = scope === "polar" || scope === "homestory" ? scope : "";
-  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [data, setData] = useState<Resp | null>(null);
+  const [best, setBest] = useState<Best[]>([]);
+  const [q, setQ] = useState(sp.get("q") ?? ""), [status, setStatus] = useState(sp.get("status") ?? ""), [format, setFormat] = useState(sp.get("format") ?? "");
+  const [fav, setFav] = useState(sp.get("fav") === "1"), [tag, setTag] = useState(sp.get("tag") ?? "");
+  const [sort, setSort] = useState<LibrarySort>((LIBRARY_SORTS as readonly string[]).includes(sp.get("sort") ?? "") ? (sp.get("sort") as LibrarySort) : "new");
+  const [layout, setLayout] = useState<Layout>("grid");
+  const [selecting, setSelecting] = useState(false);
+  // Выбор переживает смену фильтра (SA): отмеченное остаётся отмеченным, пока человек сам не снимет.
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [bulk, setBulk] = useState({ busy: false, result: "" });
   const [err, setErr] = useState<string | null>(null);
-  const [tagOpen, setTagOpen] = useState(false), [delOpen, setDelOpen] = useState(false), [busy, setBusy] = useState(false);
+  const [more, setMore] = useState(false);
+  const [delIds, setDelIds] = useState<string[] | null>(null);
+  const [delTag, setDelTag] = useState<Tag | null>(null);
+  const [live, setLive] = useState<Record<string, number | null>>({});
+  const [settled, setSettled] = useState<Settled[]>([]);
+  const searchRef = useRef<HTMLInputElement>(null);
+  // другой бизнес в шапке: отмеченное в прежнем списке больше не видно и не должно попасть под массовое действие
+  useEffect(() => { setPicked(new Set()); }, [biz]);
+  const seq = useRef(0);
+  const anotherLock = useRef(false);
+  const launchKeys = useRef(new Map<string, string>());
+
+  useEffect(() => { try { const v = localStorage.getItem(LAYOUT_KEY); if (v === "list" || v === "grid") setLayout(v); } catch { /* необязательно */ } }, []);
+  const chooseLayout = (v: Layout) => { setLayout(v); try { localStorage.setItem(LAYOUT_KEY, v); } catch { /* необязательно */ } };
+
+  // Фильтры живут в адресе: «Назад» из карточки возвращает на те же фильтры (returnTo), ссылкой можно поделиться.
+  const here = libraryUrl({ q, status, format, fav, tag, sort });
+  useEffect(() => { try { window.history.replaceState(window.history.state, "", here); } catch { /* только адресная строка */ } }, [here]);
+
+  const params = useCallback((offset: number) => {
+    const p = new URLSearchParams();
+    if (q.trim()) p.set("q", q.trim());
+    if (status) p.set("status", status);
+    if (format) p.set("format", format);
+    if (biz) p.set("business", biz);
+    if (fav) p.set("favorite", "1");
+    if (tag) p.set("tag", tag);
+    if (sort !== "new") p.set("sort", sort);
+    if (offset) p.set("offset", String(offset));
+    p.set("limit", String(PAGE));
+    return p;
+  }, [q, status, format, biz, fav, tag, sort]);
 
   const load = useCallback(async () => {
-    const p = new URLSearchParams();
-    if (q.trim()) p.set("q", q.trim()); if (status) p.set("status", status); if (format) p.set("format", format); if (biz) p.set("business", biz); if (fav) p.set("favorite", "1"); if (tag) p.set("tag", tag);
-    try { setData(await api<Resp>(`/api/content/library?${p}`)); setErr(null); } catch (e) { setErr(e instanceof Error ? e.message : "Не загрузилось"); }
-  }, [q, status, format, biz, fav, tag]);
-  useEffect(() => { const t = setTimeout(() => void load(), q ? 250 : 0); return () => clearTimeout(t); }, [load, q]);
+    const mine = ++seq.current;
+    try { const r = await api<Resp>(`/api/content/library?${params(0)}`); if (mine === seq.current) { setData(r); setErr(null); } }
+    catch (e) { if (mine === seq.current) setErr(e instanceof Error ? e.message : t("content.libraryView.neZagruzilos")); }
+  }, [params]);
+  useEffect(() => { const x = setTimeout(() => void load(), q ? 250 : 0); return () => clearTimeout(x); }, [load, q]);
   useEffect(() => { api<{ best: Best[] }>(`/api/content/library?view=best${biz ? `&business=${biz}` : ""}`).then((r) => setBest(r.best)).catch(() => setBest([])); }, [biz]);
 
-  async function post(body: Record<string, unknown>, ok: string) {
-    setBusy(true);
-    try { const r = await api<{ changed?: number; skipped?: number; note?: string }>("/api/content/library", { method: "POST", body }); toast.ok(r.note ?? ok); setSel(new Set()); await load(); return true; }
-    catch (e) { toast.error(e); return false; } finally { setBusy(false); }
+  async function loadMore() {
+    if (!data) return;
+    setMore(true);
+    try { const r = await api<Resp>(`/api/content/library?${params(data.items.length)}`); setData((d) => d && { ...r, items: [...d.items, ...r.items.filter((i) => !d.items.some((x) => x.id === i.id))] }); }
+    catch (e) { toast.error(e); } finally { setMore(false); }
   }
-  const ids = [...sel];
-  const clearSel = useCallback(() => setSel(new Set()), []);
-  const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const tagName = (id: string) => data?.tags.find((t) => t.id === id)?.name ?? "";
+
+  // Карточки «создаётся N%»: ход работы читается раз в 4 с, пока вкладка видна; когда сборка закончилась — тост с итогом (готова / не создалась / остановлена).
+  // Пост, который пропал из ответа (удалён), больше не опрашивается: страница перечитывается.
+  const building = useMemo(() => (data?.items ?? []).filter((i) => i.shown === "generating").map((i) => i.id), [data]);
+  const itemsRef = useRef<Item[]>([]);
+  itemsRef.current = data?.items ?? [];
+  useEffect(() => {
+    if (!building.length) return;
+    let stop = false;
+    const tick = async () => {
+      if (document.visibilityState === "hidden") return;
+      try {
+        const r = await api<{ progress: Record<string, { status: string; shown: string; hasOutput: boolean; percent: number | null }> }>(`/api/content/library?view=progress&ids=${building.join(",")}`);
+        if (stop) return;
+        setLive((cur) => { const n = { ...cur }; for (const [id, v] of Object.entries(r.progress)) n[id] = v.percent; return n; });
+        const gone = building.filter((id) => !r.progress[id]);
+        const done = Object.entries(r.progress).filter(([, v]) => v.status !== "generating");
+        if (done.length) setSettled((cur) => [...cur, ...done.map(([id, v]) => ({ id, title: itemsRef.current.find((i) => i.id === id) ? titleOf(itemsRef.current.find((i) => i.id === id)!) : "", outcome: (v.shown === "failed" || v.shown === "creation_failed" ? "failed" : v.hasOutput ? "ready" : "stopped") as Settled["outcome"] }))]);
+        if (done.length || gone.length) await load();
+      } catch { /* следующий опрос */ }
+    };
+    const x = window.setInterval(() => void tick(), 4000);
+    const vis = () => { if (document.visibilityState === "visible") void tick(); };
+    document.addEventListener("visibilitychange", vis);
+    return () => { stop = true; window.clearInterval(x); document.removeEventListener("visibilitychange", vis); };
+  }, [building, load]);
+
+  // «/» — в поиск, как в SA (не из полей ввода и не с модификаторами)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = e.target;
+      if (el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/u.test(el.tagName))) return;
+      e.preventDefault(); searchRef.current?.focus(); searchRef.current?.select();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const items = data?.items ?? [];
+  const tags = data?.tags ?? [];
+  const tagName = (id: string) => tags.find((x) => x.id === id)?.name ?? "";
+  const filtered = Boolean(q.trim() || status || format || fav || tag);
+  const byId = (id: string) => items.find((i) => i.id === id);
+  const post = useCallback(async (body: Record<string, unknown>) => api<Post>("/api/content/library", { method: "POST", body }), []);
+  const chunks = (ids: string[]) => Array.from({ length: Math.ceil(ids.length / 100) }, (_, k) => ids.slice(k * 100, k * 100 + 100));
+
+  /** Обратимое действие над постами (избранное, тег): откат трогает только то, что действие реально изменило (`changedIds` с сервера). */
+  async function reversible(ids: string[], forward: Record<string, unknown>, back: Record<string, unknown>, ok: string) {
+    if (!ids.length || bulk.busy) return;
+    setBulk({ busy: true, result: "" });
+    try {
+      let skipped = 0; const changed: string[] = [];
+      for (const c of chunks(ids)) { const r = await post({ ...forward, ids: c }); skipped += r.skipped ?? 0; changed.push(...(r.changedIds ?? [])); }
+      const text = skipped ? `${ok} ${t("content.libraryView.propushenoDrugogoBiznesa", { n: skipped })}` : ok;
+      setBulk({ busy: false, result: text });
+      if (changed.length) toast.undo(text, async () => { for (const c of chunks(changed)) await post({ ...back, ids: c }); await load(); });
+      await load();
+    } catch (e) { setBulk({ busy: false, result: "" }); toast.error(e); }
+  }
+  const favorite = (ids: string[], on: boolean) => reversible(ids, { action: "favorite", on }, { action: "favorite", on: !on }, on ? t("content.libraryView.dobavlenoVIzbrannoe", { n: ids.length }) : t("content.libraryView.ubranoIzIzbrannogo", { n: ids.length }));
+  const pickedVisible = () => items.filter((i) => picked.has(i.id)).map((i) => i.id);
+  const tagIds = (tagId: string, mode: "add" | "remove") => reversible(pickedVisible(), { action: mode === "add" ? "addTag" : "removeTag", tagId }, { action: mode === "add" ? "removeTag" : "addTag", tagId }, t("content.libraryView.tegiObnovleny", { n: pickedVisible().length }));
+  async function createAndAdd(name: string) {
+    const first = byId(pickedVisible()[0]);
+    const business = biz || first?.business || businesses[0];
+    setBulk({ busy: true, result: "" });
+    try { const r = await post({ action: "createTag", business, name }); setBulk({ busy: false, result: "" }); if (r.tag) { await load(); await tagIds(r.tag.id, "add"); } }
+    catch (e) { setBulk({ busy: false, result: "" }); toast.error(e); }
+  }
+  async function remove(ids: string[]) {
+    setBulk({ busy: true, result: "" });
+    try {
+      let changed = 0, skipped = 0;
+      for (const c of chunks(ids)) { const r = await post({ action: "delete", ids: c }); changed += r.changed ?? 0; skipped += r.skipped ?? 0; }
+      const text = [changed ? t("content.libraryView.udaleno", { n: changed }) : "", skipped ? t("content.libraryView.neUdaleno", { n: skipped }) : ""].filter(Boolean).join(" ");
+      // всё удалено — отметки снимаются; что-то осталось — выбор сохраняется, чтобы было видно, что именно не удалилось
+      if (!skipped) setPicked((cur) => new Set([...cur].filter((id) => !ids.includes(id))));
+      setBulk({ busy: false, result: text }); toast.ok(text); await load();
+    } catch (e) { setBulk({ busy: false, result: "" }); toast.error(e); await load(); }
+    setDelIds(null);
+  }
+  async function renameTag(id: string, name: string) {
+    setBulk((b) => ({ ...b, busy: true }));
+    try { await post({ action: "renameTag", id, name }); setBulk({ busy: false, result: t("content.libraryView.tegPereimenovan") }); await load(); return true; }
+    catch (e) { setBulk((b) => ({ ...b, busy: false })); toast.error(e); return false; }
+  }
+  async function createTag(business: string, name: string) {
+    setBulk((b) => ({ ...b, busy: true }));
+    try { await post({ action: "createTag", business, name }); setBulk({ busy: false, result: "" }); await load(); return true; }
+    catch (e) { setBulk((b) => ({ ...b, busy: false })); toast.error(e); return false; }
+  }
+  async function dropTag(tg: Tag) {
+    setBulk((b) => ({ ...b, busy: true }));
+    try { await post({ action: "deleteTag", id: tg.id }); if (tag === tg.id) setTag(""); setBulk({ busy: false, result: t("content.libraryView.tegUdalyon") }); await load(); }
+    catch (e) { setBulk((b) => ({ ...b, busy: false })); toast.error(e); }
+    setDelTag(null);
+  }
+  /** «Сделать ещё одну такую»: тот же запрос, бизнес, язык и стиль — сборка стартует сразу, без второго «Создать» (SA autostart). */
+  async function another(it: Item) {
+    // один запуск за раз и один ключ на карточку, пока нет ответа: повтор (двойной клик, обрыв ответа) вернёт тот же пост, а не второй платный запуск
+    if (anotherLock.current || bulk.busy || !canWriteIn(it.business)) return;
+    anotherLock.current = true;
+    const mk = `gp-another:${it.id}`;
+    let saved: string | null = null;
+    try { saved = window.sessionStorage.getItem(mk); } catch { /* storage may be blocked */ }
+    // a finished earlier launch → open that post; a fresh `pending:<ts>` (< 2 min) keeps its key, so a return to the page never creates a second post
+    if (saved?.startsWith("post:")) { router.push(withReturnTo(`/content/posts/${saved.slice(5)}`, here)); anotherLock.current = false; return; }
+    const m = saved?.match(/^pending:(\d+):(.+)$/);
+    const fresh = m && Date.now() - Number(m[1]) < 120_000 ? m[2] : null;
+    const key = launchKeys.current.get(it.id) ?? fresh ?? crypto.randomUUID();
+    launchKeys.current.set(it.id, key);
+    try { window.sessionStorage.setItem(mk, `pending:${Date.now()}:${key}`); } catch { /* optional */ }
+    setBulk({ busy: true, result: "" });
+    try {
+      const r = await api<{ id: string }>("/api/content/carousel", { method: "POST", body: { business: it.business, request: it.brief.slice(0, 4000), language: it.language, preset: it.preset ?? undefined, origin: "library", launchKey: key } });
+      launchKeys.current.delete(it.id);
+      try { window.sessionStorage.setItem(mk, `post:${r.id}`); } catch { /* optional */ }
+      router.push(withReturnTo(`/content/posts/${r.id}`, here));
+    } catch (e) { try { window.sessionStorage.removeItem(mk); } catch { /* optional */ } launchKeys.current.delete(it.id); toast.error(e); setBulk({ busy: false, result: "" }); anotherLock.current = false; }
+  }
+  async function copyRequests() {
+    const text = items.filter((i) => picked.has(i.id)).map((i) => i.brief || i.caption || titleOf(i)).join("\n\n---\n\n");
+    try { await navigator.clipboard.writeText(text); setBulk((b) => ({ ...b, result: t("content.libraryView.zaprosySkopirovany") })); } catch { setBulk((b) => ({ ...b, result: t("content.libraryView.neSkopirovalos") })); }
+  }
+  const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const clearSel = useCallback(() => setPicked(new Set()), []);
+  const resetFilters = () => { setQ(""); setStatus(""); setFormat(""); setFav(false); setTag(""); };
+
+  const counts = data?.counts ?? {};
+  const totalCount = Object.values(counts).reduce((a, b) => a + b, 0);
+  const favCount = fav ? items.length : items.filter((i) => i.favorite).length;
+  const statusRow = (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("content.libraryView.filtrPoStatusu")}>
+      {[["", t("content.libraryView.vseMaterialy"), totalCount] as const, ...SHOWN_STATUSES.filter((s) => !(HIDDEN_WHEN_EMPTY as readonly string[]).includes(s) || s === status || counts[s]).map((s) => [s, s === "published" ? t("content.libraryView.opublikovannye") : statusLabel(s), counts[s] ?? 0] as const)].map(([v, label, n]) => (
+        <button key={v || "all"} type="button" aria-pressed={status === v} onClick={() => setStatus(v)} className={clsx("chip border px-3 py-1.5 text-sm", status === v ? "border-primary bg-primary/10 text-primary" : "border-line text-muted hover:text-ink")}>{label} <span className="opacity-70">{n}</span></button>
+      ))}
+    </div>
+  );
+
+  const selectable = items.filter((i) => canWriteIn(i.business));
+  const visiblePicked = items.filter((i) => picked.has(i.id));
+  const grouped = sort === "new" || sort === "old" || sort === "date";
+  const grid = layout === "grid" ? "grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4" : "grid grid-cols-1 gap-2";
+  const card = (it: Item) => (
+    <LibraryCard item={it} layout={layout} selecting={selecting} picked={picked.has(it.id)} canWrite={canWriteIn(it.business)} busy={bulk.busy} returnTo={here} tagNames={it.tagIds.map(tagName).filter(Boolean)} percent={live[it.id] ?? null}
+      onPick={() => toggle(it.id)} onFavorite={() => void favorite([it.id], !it.favorite)} onDelete={() => setDelIds([it.id])} onAnother={() => void another(it)} />
+  );
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-2">
-        <input className="input max-w-xs" type="search" placeholder="Поиск по теме и тексту" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Поиск" />
-               <select className="input w-auto" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Статус"><option value="">Любой статус</option>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}{data?.counts[k] ? ` · ${data.counts[k]}` : ""}</option>)}</select>
-        <select className="input w-auto" value={format} onChange={(e) => setFormat(e.target.value)} aria-label="Формат"><option value="">Любой формат</option>{Object.entries(FORMAT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-        <button className={clsx("btn-ghost px-3", fav && "border-primary text-primary")} aria-pressed={fav} onClick={() => setFav((v) => !v)}>★ Избранное</button>
-        {canWrite && <button className="btn-quiet" onClick={() => setTagOpen(true)}>Теги</button>}
-      </div>
-      {data && data.tags.some((t) => t.n > 0) && (
-        <div className="flex flex-wrap gap-1.5" aria-label="Теги">
-          {data.tags.filter((t) => t.n > 0 || t.id === tag).map((t) => <button key={t.id} onClick={() => setTag(tag === t.id ? "" : t.id)} className={clsx("chip border", tag === t.id ? "border-primary bg-primary/10 text-primary" : "border-line text-muted hover:text-ink")}>{t.name} · {t.n}</button>)}
+    <div className="space-y-4">
+      <nav className="flex flex-wrap gap-1.5" aria-label={t("content.libraryView.razdely")}>
+        <span aria-current="page" className="rounded-full bg-primary px-3 py-1.5 text-sm font-semibold text-white">{t("content.libraryView.tabKarusel")}</span>
+        {video && <Link href="/content/video" className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-muted ring-1 ring-line hover:text-ink">{t("content.libraryView.tabVideo")}</Link>}
+        {threads && <Link href="/content/threads" className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-muted ring-1 ring-line hover:text-ink">{t("content.libraryView.tabThreads")}</Link>}
+      </nav>
+      <LibraryToolbar query={q} onQuery={setQ} sort={sort} onSort={setSort} layout={layout} onLayout={chooseLayout} searchRef={searchRef} format={format} onFormat={setFormat} formats={FORMATS.map((f) => ({ value: f, label: formatLabel(f) }))}
+        canSelect={canWrite && totalCount > 0} selecting={selecting} onToggleSelect={() => { setSelecting((v) => !v); setPicked(new Set()); setBulk({ busy: false, result: "" }); }} status={statusRow}>
+        <button type="button" className={clsx("btn-ghost px-3", fav && "border-primary text-primary")} aria-pressed={fav} onClick={() => setFav((v) => !v)}>★ {t("content.libraryView.izbrannoe")}{fav || favCount ? ` · ${favCount}` : ""}</button>
+        {canWrite && <ManageTags tags={tags} businesses={writable} defaultBusiness={biz || writable[0]} busy={bulk.busy} onRename={renameTag} onDelete={setDelTag} onCreate={createTag} />}
+      </LibraryToolbar>
+      {tags.some((x) => x.n > 0 || x.id === tag) && (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("content.libraryView.tegi")}>
+          {tags.filter((x) => x.n > 0 || x.id === tag).map((x) => <button key={x.id} type="button" aria-pressed={tag === x.id} onClick={() => setTag(tag === x.id ? "" : x.id)} className={clsx("chip border", tag === x.id ? "border-primary bg-primary/10 text-primary" : "border-line text-muted hover:text-ink")}><span translate="no">{x.name}</span> · {x.n}</button>)}
         </div>
       )}
 
-      {best.length > 0 && !q && !status && !format && !fav && !tag && (
+      {best.length > 0 && !filtered && (
         <section className="space-y-2">
-          <h2 className="h2">{best.some((b) => b.score !== null) ? "Лучшие" : "Утверждённые и опубликованные"}</h2>
+          <h2 className="h2">{best.some((b) => b.score !== null) ? t("content.libraryView.luchshie") : t("content.libraryView.utverzhdyonnyeIOpublikovannye")}</h2>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {best.map((b) => (
-              <Link key={b.id} href={`/content/posts/${b.id}`} className="card flex flex-col gap-1 p-3 text-sm hover:border-primary">
-                <span className="text-xs text-muted">{BIZ[b.business]} · {FORMAT_LABEL[b.format]}</span>
+              <Link key={b.id} href={withReturnTo(`/content/posts/${b.id}`, here)} className="card flex flex-col gap-1 p-3 text-sm hover:border-primary">
+                <span className="text-xs text-muted">{bizName(b.business)} · {formatLabel(b.format)}</span>
                 <span className="line-clamp-2 font-semibold">{titleOf(b)}</span>
                 <span className="text-xs text-muted">{b.reason}</span>
               </Link>
@@ -89,70 +276,44 @@ export function LibraryView({ businesses, canWrite, scope = "all", initialStatus
         </section>
       )}
 
-      {sel.size > 0 && canWrite && (
-        <SelectionBar count={sel.size} total={data?.items.length} onAll={() => setSel(new Set(data?.items.map((i) => i.id) ?? []))} onClear={clearSel}>
-          <button className="btn-ghost px-3" disabled={busy} onClick={() => post({ action: "favorite", ids, on: true }, "Добавлено в избранное")}>★ В избранное</button>
-          <button className="btn-ghost px-3" disabled={busy} onClick={() => post({ action: "favorite", ids, on: false }, "Убрано из избранного")}>Убрать из избранного</button>
-          {data?.tags.map((t) => <button key={t.id} className="chip border border-line hover:border-primary" disabled={busy} onClick={() => post({ action: "addTag", ids, tagId: t.id }, `Тег «${t.name}» добавлен`)}>+ {t.name}</button>)}
-          <button className="btn-danger px-3" disabled={busy} onClick={() => setDelOpen(true)}>Удалить черновики</button>
-        </SelectionBar>
-      )}
+      {settled.map((st) => (
+        <div key={st.id} role={st.outcome === "failed" ? "alert" : "status"} className="card flex flex-wrap items-center gap-2 p-3 text-sm" data-testid="job-toast">
+          <span><strong translate="no">{st.title}</strong> — {st.outcome === "ready" ? t("content.libraryView.karuselGotova") : st.outcome === "failed" ? t("content.libraryView.karuselNeSozdalas") : t("content.libraryView.sozdanieOstanovleno")}</span>
+          <Link className="btn-ghost ml-auto px-3" href={withReturnTo(`/content/posts/${st.id}`, here)}>{t("content.libraryView.otkrytKarusel")}</Link>
+          <button type="button" className="btn-quiet px-2" aria-label={t("content.libraryView.zakryt")} onClick={() => setSettled((cur) => cur.filter((x) => x.id !== st.id))}>×</button>
+        </div>
+      ))}
 
-      {err ? <EmptyState type="error" text={err} action={<button className="btn-primary px-3" onClick={() => load()}>Повторить</button>} />
-        : !data ? <EmptyState type="loading" rows={3} />
-        : !data.items.length ? <EmptyState type={q || status || format || fav || tag ? "filtered" : "first"} title={q || status || format || fav || tag ? undefined : "Библиотека пуста"} text={q || status || format || fav || tag ? undefined : "Здесь появятся все посты клуба: черновики, готовые и опубликованные."} action={<Link href="/content/studio" className="btn-primary px-3">Новый пост</Link>} />
+      {err ? <EmptyState type="error" text={err} action={<button className="btn-primary px-3" onClick={() => void load()}>{t("content.libraryView.povtorit")}</button>} />
+        : !data ? <AfterDelay><EmptyState type="loading" rows={3} /></AfterDelay>
+        : !items.length ? (filtered
+          ? <EmptyState type="filtered" title={t("content.libraryView.nichegoNeNaydeno")} text={t("content.libraryView.izmenitePoisk")} action={<button type="button" className="btn-primary px-3" onClick={resetFilters}>{t("content.libraryView.sbrositFiltry")}</button>} />
+          : <EmptyState type="first" title={t("content.libraryView.bibliotekaPusta")} text={t("content.libraryView.zdesPoyavyatsya")} action={<Link href="/content/studio" className="btn-primary px-3">{t("content.libraryView.novyyPost")}</Link>} />)
         : (
           <>
-            <DateSections items={[...data.items].sort((x, y) => y.at.localeCompare(x.at))} at={(it) => it.at} keyOf={(it) => it.id} gridClass="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4"
-              dayPicked={canWrite ? (xs) => { const n = xs.filter((x) => sel.has(x.id)).length; return n === 0 ? "none" : n === xs.length ? "all" : "some"; } : undefined}
-              onPickDay={canWrite ? (xs, on) => setSel((cur) => { const n = new Set(cur); xs.forEach((x) => (on ? n.add(x.id) : n.delete(x.id))); return n; }) : undefined}
-              render={(it) => (
-                <div className={clsx("card overflow-hidden", sel.has(it.id) && "border-primary ring-2 ring-primary/20")}>
-                  <div className="relative aspect-square bg-stone-2">
-                    <Thumb src={it.thumb ? `/api/files/${it.thumb}` : null} format={it.format} />
-                    {canWrite && <input type="checkbox" className="absolute left-2 top-2 h-5 w-5" checked={sel.has(it.id)} onChange={() => toggle(it.id)} aria-label={`Выбрать: ${titleOf(it)}`} />}
-                    <button className={clsx("absolute right-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-sm", it.favorite ? "text-warn-text" : "text-muted")} disabled={!canWrite || busy} aria-pressed={it.favorite} aria-label={it.favorite ? "Убрать из избранного" : "В избранное"}
-                      onClick={() => post({ action: "favorite", ids: [it.id], on: !it.favorite }, it.favorite ? "Убрано из избранного" : "В избранном")}>{it.favorite ? "★" : "☆"}</button>
-                  </div>
-                  <Link href={`/content/posts/${it.id}`} className="block space-y-1 p-2.5 text-sm hover:bg-stone-2/50">
-                    <span className="flex items-center gap-1.5 text-xs text-muted"><span>{FORMAT_LABEL[it.format]}</span><span>·</span><span>{STATUS[it.status] ?? it.status}</span><span className="ml-auto">{dm.format(new Date(it.at))}</span></span>
-                    <span className="line-clamp-2 font-semibold leading-snug">{titleOf(it)}</span>
-                    {it.tagIds.length > 0 && <span className="flex flex-wrap gap-1">{it.tagIds.slice(0, 3).map((t) => <span key={t} className="chip bg-stone-2 text-muted">{tagName(t)}</span>)}</span>}
-                    {it.insights && <span className="block text-xs text-muted">Охват {it.insights.reach} · сохранений {it.insights.saves}</span>}
-                  </Link>
-                </div>
-              )} />
-            <p className="text-xs text-muted">Показано {data.items.length} из {data.total}</p>
+            {grouped
+              ? <DateSections items={items} at={(it) => (sort === "date" ? it.at : it.updatedAt)} keyOf={(it) => it.id} gridClass={grid}
+                  dayPicked={selecting && canWrite ? (xs) => { const n = xs.filter((x) => picked.has(x.id)).length; return n === 0 ? "none" : n === xs.length ? "all" : "some"; } : undefined}
+                  onPickDay={selecting && canWrite ? (xs, on) => setPicked((cur) => { const n = new Set(cur); xs.forEach((x) => (on ? n.add(x.id) : n.delete(x.id))); return n; }) : undefined}
+                  render={card} />
+              : <ul className={grid}>{items.map((it) => <li key={it.id}>{card(it)}</li>)}</ul>}
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-xs text-muted">{t("content.libraryView.pokazano", { n: items.length, total: data.total })}</p>
+              {items.length < data.total && <button type="button" className="btn-ghost px-3" disabled={more} onClick={() => void loadMore()}>{more ? t("content.libraryView.gruzhu") : t("content.libraryView.pokazatEsche")}</button>}
+            </div>
           </>
         )}
 
-      {tagOpen && <TagsDialog businesses={businesses} tags={data?.tags ?? []} onClose={() => { setTagOpen(false); void load(); }} />}
-      <ConfirmDialog open={delOpen} onClose={() => setDelOpen(false)} danger busy={busy} title={`Удалить выбранное (${sel.size})?`} description="Удалятся только черновики, отклонённые и неудавшиеся. Остальные останутся." confirmLabel="Удалить"
-        onConfirm={async () => { await post({ action: "delete", ids }, "Удалено"); setDelOpen(false); }} />
-    </div>
-  );
-}
+      {selecting && canWrite && (
+        <LibraryBulkBar count={visiblePicked.length} visibleCount={selectable.length} deletableCount={visiblePicked.filter((i) => i.deletable).length} busy={bulk.busy} result={bulk.result} tags={tags} showBusiness={businesses.length > 1 && !biz}
+          onSelectAll={() => setPicked((cur) => new Set([...cur, ...selectable.map((i) => i.id)]))} onClear={clearSel} onCopy={() => void copyRequests()}
+          onDelete={() => setDelIds(visiblePicked.filter((i) => i.deletable).map((i) => i.id))} onFavorite={(on) => void favorite(pickedVisible(), on)} onTag={(id, mode) => void tagIds(id, mode)} onCreateTag={(n) => void createAndAdd(n)} />
+      )}
 
-function TagsDialog({ businesses, tags, onClose }: { businesses: string[]; tags: Tag[]; onClose: () => void }) {
-  const toast = useToast();
-  const [name, setName] = useState(""), [biz, setBiz] = useState(businesses[0]), [list, setList] = useState(tags);
-  async function call(body: Record<string, unknown>) {
-    try { return await api<{ tag?: Tag }>("/api/content/library", { method: "POST", body }); } catch (e) { toast.error(e); return null; }
-  }
-  return (
-    <Dialog open onClose={onClose} title="Теги библиотеки" description="Теги нужны, чтобы находить посты: «акция», «отзыв», «зима». Не больше 100 на бизнес.">
-      <div className="space-y-3 text-sm">
-        <div className="flex gap-2">
-          {businesses.length > 1 && <select className="input w-auto" value={biz} onChange={(e) => setBiz(e.target.value)}>{businesses.map((b) => <option key={b} value={b}>{BIZ[b]}</option>)}</select>}
-          <input className="input" placeholder="Новый тег" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
-          <button className="btn-primary shrink-0 px-3" disabled={!name.trim()} onClick={async () => { const r = await call({ action: "createTag", business: biz, name }); if (r?.tag) { setList((l) => [...l, { ...r.tag!, n: 0 }]); setName(""); } }}>Добавить</button>
-        </div>
-        <ul className="space-y-1">
-          {list.map((t) => <li key={t.id} className="flex items-center justify-between gap-2"><span>{t.name} <span className="text-muted">· {BIZ[t.business]} · {t.n}</span></span>
-            <button className="btn-quiet text-bad-text" onClick={async () => { if (await call({ action: "deleteTag", id: t.id })) setList((l) => l.filter((x) => x.id !== t.id)); }}>Удалить</button></li>)}
-          {!list.length && <li className="text-muted">Тегов пока нет.</li>}
-        </ul>
-      </div>
-    </Dialog>
+      <ConfirmDialog open={!!delIds} onClose={() => setDelIds(null)} danger busy={bulk.busy} title={t("content.libraryView.udalitVybrannoe", { n: delIds?.length ?? 0 })} description={t("content.libraryView.udalyatsyaTolko")} confirmLabel={t("content.libraryView.udalit")}
+        onConfirm={() => remove(delIds ?? [])} />
+      <ConfirmDialog open={!!delTag} onClose={() => setDelTag(null)} danger busy={bulk.busy} title={t("content.libraryView.udalitTegName", { name: delTag?.name ?? "" })} description={t("content.libraryView.tegSnimetsya", { n: delTag?.n ?? 0 })} confirmLabel={t("content.libraryView.udalitTeg")}
+        onConfirm={() => delTag ? dropTag(delTag) : undefined} />
+    </div>
   );
 }

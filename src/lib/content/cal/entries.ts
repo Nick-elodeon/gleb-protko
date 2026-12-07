@@ -1,0 +1,159 @@
+import { statusOf, subOf } from './status';
+import { safePermalink } from './permalink';
+import {
+  CALENDAR_MAX_ENTRIES, CALENDAR_TITLE_MAX, type CalendarAccount, type CalendarEntry, type CalendarFlag, type CalendarFormat, type CalendarKind, type CalendarNetwork, type CalendarState,
+} from './types';
+import type { IdeaEngineMeta } from '../ie/schema';
+
+/**
+ * What the panel's database holds, turned into calendar entries. This file does no I/O: the same input always gives the same entries.
+ * A post (any status) is one entry; a plan idea without a post is one; a Threads text of the plan is one; an idea covered by a post disappears.
+ */
+export type DeliverySource = { id: string; postId: string; channel: string; format: string; status: string; scheduledAt: Date | null; permalink: string | null; error: string | null };
+export type PostSource = {
+  id: string; business: string; format: 'story' | 'post' | 'carousel' | 'reel'; status: string; scheduledAt: Date | null; publishedAt: Date | null;
+  caption: string; brief: string; cover: string | null; error: string | null; ideaId: string | null; flag?: CalendarFlag;
+  /** The approver's right to move a post that stands in the schedule. */
+  canApprove: boolean;
+};
+export type IdeaSource = {
+  id: string; business: string | null; source: string; format: string; status: string; plannedAt: Date; title: string; hook: string; postId: string | null; details: unknown;
+  ie: IdeaEngineMeta | null; genre?: string;
+};
+export type CalendarSources = { posts: PostSource[]; ideas: IdeaSource[]; deliveries: DeliverySource[] };
+export type BuildOptions = { from: Date; to: Date; brands: ReadonlyMap<string, { slug: string; writable: boolean }>; max?: number };
+
+type Draft = Omit<CalendarEntry, 'status' | 'sub'>;
+const finish = (draft: Draft): CalendarEntry => { const sub = subOf(draft); return { ...draft, status: statusOf(draft), ...(sub ? { sub } : {}) }; };
+
+const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+const text = (value: unknown) => typeof value === 'string' ? value : '';
+const MEDIA_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const mediaPath = (id: string | null) => id && MEDIA_ID.test(id) ? `/api/media/${id}` : undefined;
+const inRange = (date: Date, options: BuildOptions) => date.getTime() >= options.from.getTime() && date.getTime() < options.to.getTime();
+
+/** Cut by code points: a surrogate pair is never split. */
+export function clipTitle(value: string, max = CALENDAR_TITLE_MAX): string {
+  const flat = value.replace(/\s+/gu, ' ').trim();
+  const points = Array.from(flat);
+  return points.length <= max ? flat : points.slice(0, max).join('').trimEnd();
+}
+
+/** A channel word of a delivery as a network of the calendar; a manual channel counts for none. */
+export function networkOf(channel: string): CalendarNetwork | null {
+  const head = channel.split(':')[0];
+  return head === 'instagram' || head === 'facebook' || head === 'threads' ? head : null;
+}
+
+/** The state a post's deliveries say, or null when it has none. An unconfirmed delivery needs a person at once (the failure group, named «не подтверждена»). */
+export function deliveryState(deliveries: readonly DeliverySource[]): CalendarState | null {
+  const live = deliveries.filter((delivery) => delivery.status !== 'cancelled');
+  if (!live.length) return null;
+  const count = (...statuses: string[]) => live.filter((delivery) => statuses.includes(delivery.status)).length;
+  const published = count('published'), failed = count('failed'), unknown = count('unknown');
+  if (failed && published) return 'partial';
+  if (failed) return 'failed';
+  if (unknown) return 'uncertain';
+  if (count('preparing', 'media_ready', 'submitting')) return 'publishing';
+  if (count('queued')) return 'scheduled';
+  if (published === live.length) return 'published';
+  return null;
+}
+
+const POST_STATE: Record<string, CalendarState> = {
+  draft: 'draft', generating: 'generating', ready: 'review', pending_approval: 'review', approved: 'approved', scheduled: 'scheduled',
+  publishing: 'publishing', published: 'published', failed: 'failed', rejected: 'draft',
+};
+const KIND_OF: Partial<Record<CalendarState, CalendarKind>> = { scheduled: 'scheduled', publishing: 'scheduled', approved: 'scheduled', published: 'published', failed: 'failed', partial: 'failed', uncertain: 'failed' };
+const KIND_ORDER: Record<CalendarKind, number> = { failed: 0, scheduled: 1, published: 2, threads: 3, material: 4, idea: 5 };
+const LIVE = new Set(['approved', 'scheduled']);
+const LOCKED = new Set(['published', 'publishing']);
+
+function postEntry(post: PostSource, deliveries: DeliverySource[], idea: IdeaSource | undefined, options: BuildOptions): CalendarEntry | null {
+  const brand = options.brands.get(post.business);
+  if (!brand) return null;
+  const live = deliveries.filter((delivery) => delivery.status !== 'cancelled');
+  const fromDeliveries = deliveryState(live);
+  const base = POST_STATE[post.status] ?? 'draft';
+  const state: CalendarState = fromDeliveries ?? base;
+  const at = post.status === 'published' || state === 'published' || state === 'partial' ? post.publishedAt ?? post.scheduledAt : post.scheduledAt ?? post.publishedAt;
+  if (!at || !inRange(at, options)) return null;
+  const kind = KIND_OF[state] ?? 'material';
+  const networks = [...new Set(live.map((delivery) => networkOf(delivery.channel)).filter((value): value is CalendarNetwork => value !== null))];
+  const accounts: CalendarAccount[] = live.map((delivery) => ({
+    id: delivery.id, provider: networkOf(delivery.channel) ?? delivery.channel, format: delivery.format === 'story' ? 'story' : 'feed',
+    state: delivery.status === 'published' ? 'published' : delivery.status === 'failed' ? 'failed' : delivery.status === 'unknown' ? 'unknown' : 'scheduled',
+    ...(delivery.status === 'failed' && delivery.error ? { reason: clipTitle(delivery.error, 160) } : {}),
+  }));
+  const failedReason = accounts.find((account) => account.state === 'failed' && account.reason)?.reason ?? (post.status === 'failed' && post.error ? clipTitle(post.error, 160) : undefined);
+  const link = state === 'published' || state === 'partial' ? live.map((delivery) => safePermalink(delivery.permalink)).find((value): value is string => !!value) : undefined;
+  const needsApprove = LIVE.has(post.status);
+  const movable = brand.writable && !LOCKED.has(post.status) && state !== 'published' && state !== 'publishing' && (!needsApprove || post.canApprove);
+  const title = clipTitle((post.format === 'story' ? '' : post.caption.trim().split('\n')[0]) || post.brief.split('\n').map((line) => line.trim()).find(Boolean) || '');
+  const cover = mediaPath(post.cover);
+  return finish({
+    key: `content:${post.id}`, kind, state, brand: brand.slug, at: at.toISOString(), timed: true, title, format: post.format, networks,
+    contentId: post.id, ...(idea || post.ideaId ? { ideaId: idea?.id ?? post.ideaId ?? undefined, fromIdea: true as const } : {}),
+    ...(cover ? { cover } : {}),
+    ...(accounts.length ? { accounts } : {}),
+    ...(failedReason ? { reason: failedReason } : {}), ...(link ? { permalink: link } : {}),
+    ...(post.flag ? { flag: post.flag } : {}), ...(needsApprove ? { live: true as const } : {}),
+    move: movable ? 'publication' : null,
+    rev: at.toISOString(),
+  });
+}
+
+function threadsEntry(row: IdeaSource, options: BuildOptions): CalendarEntry | null {
+  const brand = row.business ? options.brands.get(row.business) : undefined;
+  if (!brand || row.status === 'dropped') return null;
+  const details = record(row.details);
+  const info = record(details.threads);
+  const week = text(info.weekStart);
+  const state: CalendarState = row.status === 'done' ? 'published' : row.status === 'in_work' ? 'approved' : text(info.text).trim() ? 'draft' : 'idea';
+  const link = safePermalink(record(info.publish).permalink);
+  return finish({
+    key: `threads:${row.id}`, kind: state === 'published' ? 'published' : 'threads', state, brand: brand.slug, at: row.plannedAt.toISOString(), timed: true,
+    title: clipTitle(row.title || text(info.text)), format: 'threads', networks: ['threads'], ideaId: row.id, threads: { week },
+    ...(link ? { permalink: link } : {}), ...(row.hook ? { hook: row.hook } : {}),
+    // a Threads text keeps its time in the Threads week
+    move: null, rev: row.plannedAt.toISOString(),
+  });
+}
+
+function ideaEntry(row: IdeaSource, options: BuildOptions): CalendarEntry | null {
+  const brand = row.business ? options.brands.get(row.business) : undefined;
+  if (!brand || (row.status !== 'new' && row.status !== 'planned')) return null;
+  const format: CalendarFormat = row.format === 'story' || row.format === 'reel' || row.format === 'post' || row.format === 'carousel' ? row.format : 'carousel';
+  const networks = row.ie ? [...new Set(row.ie.channels.map((channel) => channel.network))] as CalendarNetwork[] : [];
+  return finish({
+    key: `idea:${row.id}`, kind: 'idea', state: 'idea', brand: brand.slug, at: row.plannedAt.toISOString(), timed: record(row.details).timeSet === true,
+    title: clipTitle(row.title), format, networks, ideaId: row.id, ...(row.genre ? { genre: row.genre } : {}),
+    ...(row.hook ? { hook: row.hook } : {}), ...(row.ie ? { ie: row.ie } : {}),
+    move: brand.writable ? 'idea' : null, rev: row.plannedAt.toISOString(),
+  });
+}
+
+/** One thing, one card: an idea covered by a post disappears; a post with deliveries is one card in its worst state. */
+export function buildCalendarEntries(sources: CalendarSources, options: BuildOptions): { entries: CalendarEntry[]; truncated: boolean } {
+  const ideasById = new Map(sources.ideas.map((idea) => [idea.id, idea]));
+  const deliveriesByPost = new Map<string, DeliverySource[]>();
+  for (const delivery of sources.deliveries) deliveriesByPost.set(delivery.postId, [...(deliveriesByPost.get(delivery.postId) ?? []), delivery]);
+  const entries: CalendarEntry[] = [];
+  const covered = new Set<string>();
+  for (const post of sources.posts) {
+    if (post.ideaId) covered.add(post.ideaId);
+    const entry = postEntry(post, deliveriesByPost.get(post.id) ?? [], post.ideaId ? ideasById.get(post.ideaId) : undefined, options);
+    if (entry) entries.push(entry);
+  }
+  // a Threads text born from an idea stands for that idea
+  for (const row of sources.ideas) if (row.source === 'threads') { const id = text(record(record(row.details).threads).ideaId); if (id) covered.add(id); }
+  for (const row of sources.ideas) {
+    if (row.postId) covered.add(row.id);
+    if (!inRange(row.plannedAt, options)) continue;
+    const entry = row.source === 'threads' ? threadsEntry(row, options) : covered.has(row.id) ? null : ideaEntry(row, options);
+    if (entry) entries.push(entry);
+  }
+  entries.sort((a, b) => a.at.localeCompare(b.at) || KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.key.localeCompare(b.key));
+  const max = options.max ?? CALENDAR_MAX_ENTRIES;
+  return entries.length > max ? { entries: entries.slice(0, max), truncated: true } : { entries, truncated: false };
+}

@@ -37,3 +37,11 @@ export function carouselAltTexts(composition: Pick<CarouselComposition, 'slides'
 export function withDerivedAlt(composition: CarouselComposition): CarouselComposition {
   return { ...composition, slides: composition.slides.map(slide => slide.copy.alt?.trim() ? slide : { ...slide, copy: { ...slide.copy, alt: deriveSlideAlt(slide.copy) } }) };
 }
+
+/**
+ * Before the slide's text changes (SA compositionWithLayoutText): an alt text that is only the one derived from the OLD text is
+ * dropped so it follows the new text; an alt the person wrote stays. Mutates `copy`.
+ */
+export function dropDerivedAlt(copy: SlideCopy & { alt?: string }): void {
+  if (copy.alt !== undefined && copy.alt.trim() === deriveSlideAlt(copy)) delete copy.alt;
+}

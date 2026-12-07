@@ -428,6 +428,8 @@ export async function approvePost(postId: string, when: "now" | "slot" | Date, a
   // M1-11: the publication gate of pool materials (people without the shoot's «люди согласны», unchecked people, minors, unconfirmed rights).
   await assertPostMaterialsAllowed(postId);
   if (reelNeedsMontage(post)) throw new UserError(needsMontageText(), 409);
+  // a Stories 9:16 carousel is too tall for the feed (Instagram takes 4:5 … 1.91:1): it goes out only as stories, whoever asks otherwise
+  if (opts.format === "feed" && post.format === "carousel" && post.carouselOptions?.format === "9:16") throw new UserError("Карусель в формате Stories 9:16 публикуется только как сториз.", 400);
   // Wave 5 (B): a carousel with unresolved stop-checks never goes out, whichever path approves it (card, Telegram, post page, API).
   const quality = post.quality as { pass?: boolean; blocks?: { label: string; slide?: number }[] } | null;
   if (post.currentVersion > 0 && quality && quality.pass === false) {
@@ -448,7 +450,7 @@ export async function approvePost(postId: string, when: "now" | "slot" | Date, a
   if (!plan.created.length && !plan.updated.length) throw new UserError(plan.blocked[0]?.reason ?? "Нечего публиковать: каналы не выбраны.", 409);
   await update(postId, { status: future ? "scheduled" : "approved", scheduledAt: at, error: null, ...(opts.userId ? { approvedBy: opts.userId } : {}) });
   await withTx((tx) => emit(tx, "post.approved", {
-    data: { postId, version: post.currentVersion, channels, format: opts.format ?? (post.format === "story" ? "story" : "feed"), when: at.toISOString() },
+    data: { postId, version: post.currentVersion, channels, format: opts.format ?? (post.format === "story" || (post.format === "carousel" && post.carouselOptions?.format === "9:16") ? "story" : "feed"), when: at.toISOString() },
     entity: { type: "post", id: postId }, business: post.business, actor: userActor(opts.userId),
     dedupeKey: `post.approved:${postId}:${postFingerprint(post)}:${at.getTime()}:${channels.join(",")}`,
   }));
@@ -472,6 +474,48 @@ export async function rejectPost(postId: string, actor = "owner") {
   await cancelPublishJobs(postId);
   await logEvent(postId, "rejected", "", actor);
   await closePostApproval(postId, "rejected", { name: actor, via: /telegram|tg/i.test(actor) ? "telegram" : "web" });
+}
+
+/** A live post moves to a moment at least this far ahead (the approver's calendar move); anything closer is «now», not a plan. */
+export const RESCHEDULE_MIN_MS = 10 * 60_000;
+
+/**
+ * Move an approved/scheduled post to a new moment in ONE step: the same post, the same channels, format and approval, only the time changes.
+ * Everything is checked on the server (status, nothing started, the moment ≥ 10 minutes ahead) and written in one transaction;
+ * on any failure the post stays exactly as it was. Replaces the calendar's old «unschedule, then approve again».
+ */
+export async function reschedulePost(postId: string, at: Date, actor = "owner", now = new Date()) {
+  if (!Number.isFinite(at.getTime())) throw new UserError("Неверное время.", 400);
+  if (at.getTime() < now.getTime() + RESCHEDULE_MIN_MS) throw new UserError("Новое время должно быть минимум через 10 минут.", 400);
+  const problem = scheduleProblem(at);
+  if (problem) throw new UserError(problem, 400);
+  const D = schema.publicationDeliveries;
+  const before = await withTx(async (tx) => {
+    const [post] = await tx.select().from(schema.posts).where(eq(schema.posts.id, postId)).for("update");
+    if (!post) throw new UserError("Пост не найден.", 409);
+    if (!["approved", "scheduled"].includes(post.status)) throw new UserError(`Пост не в расписании (статус «${STATUS_LABEL[post.status]}»).`, 409);
+    const rows = await tx.select().from(D).where(and(eq(D.postId, postId), sql`${D.status} <> 'cancelled'`));
+    if (!rows.length) throw new UserError("У поста нет публикаций в очереди.", 409);
+    if (rows.some((r) => r.status !== "queued")) throw new UserError("Публикация уже началась или завершилась: время не изменить.", 409);
+    await tx.update(D).set({ scheduledAt: at }).where(and(eq(D.postId, postId), eq(D.status, "queued")));
+    await tx.update(schema.posts).set({ status: "scheduled", scheduledAt: at, error: null, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
+    return { status: post.status, scheduledAt: post.scheduledAt, deliveryIds: rows.map((r) => r.id), n: rows.length };
+  });
+  try {
+    await cancelPublishJobs(postId);
+    await enqueue(Q.publishPost, { postId }, { startAfter: at, singletonKey: `publish:${postId}:${at.toISOString()}` });
+  } catch (e) {
+    // the new job did not go in: put the old time back, but only if the post is still where this move left it (nobody changed it meanwhile)
+    const [back] = await db().update(schema.posts).set({ status: before.status, scheduledAt: before.scheduledAt, updatedAt: new Date() })
+      .where(and(eq(schema.posts.id, postId), inArray(schema.posts.status, ["approved", "scheduled"]), eq(schema.posts.scheduledAt, at))).returning({ id: schema.posts.id });
+    if (back) {
+      await db().update(D).set({ scheduledAt: before.scheduledAt }).where(and(inArray(D.id, before.deliveryIds), eq(D.status, "queued"), eq(D.scheduledAt, at)));
+      if (before.scheduledAt) await enqueue(Q.publishPost, { postId }, { startAfter: before.scheduledAt, singletonKey: `publish:${postId}:${before.scheduledAt.toISOString()}` }).catch(() => undefined);
+    }
+    throw e;
+  }
+  await logEvent(postId, "rescheduled", `${at.toISOString()} · ${before.n} публикац.`, actor);
+  return { at, deliveries: before.n };
 }
 
 /**

@@ -26,7 +26,7 @@ export const dynamic = "force-dynamic";
 /** Where a home composer request came from (posts.origin). */
 const homeOrigins = ["style", "occasion", "trend", "niche", "best"];
 
-export default async function InboxPage({ searchParams }: { searchParams: Promise<{ proposal?: string; from?: string; idea?: string; new?: string; at?: string; format?: string; preset?: string; asset?: string; brief?: string; briefRef?: string; biz?: string; lang?: string; assets?: string; autostart?: string; design?: string; launch?: string }> }) {
+export default async function InboxPage({ searchParams }: { searchParams: Promise<{ proposal?: string; from?: string; idea?: string; new?: string; at?: string; format?: string; preset?: string; asset?: string; again?: string; brief?: string; briefRef?: string; biz?: string; lang?: string; assets?: string; autostart?: string; launch?: string }> }) {
   const sp = await searchParams;
   const scope = await getScope();
   const session = await getSession();
@@ -86,8 +86,11 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const ideaLanguage = ideaLangRaw === "lv" || ideaLangRaw === "ru" || ideaLangRaw === "en" ? ideaLangRaw : undefined;
   const ideaBriefs = idea ? Object.fromEntries((["lv", "ru", "en"] as const).map((l) => [l, richIdeaBrief({ title: idea.title, hook: idea.hook, cta: idea.cta, format: idea.format, details: idea.details }, { language: l, cta: (idea.business ? (brands[idea.business].ctas as Record<string, string>)[l] : "") ?? "" })])) as Record<"lv" | "ru" | "en", string> : null;
   const ideaBrief = ideaBriefs ? ideaBriefs[ideaLanguage ?? "lv"] : "";
+  // `?again=<post id>` (SA «Изменить запрос» on the «Остановлено» / error screen): that carousel's request, goal and brand, only of the user's businesses.
+  const [againRow] = sp.again && /^[0-9a-f-]{36}$/i.test(sp.again) ? await db().select({ brief: schema.posts.brief, preset: schema.posts.preset, business: schema.posts.business }).from(schema.posts).where(eq(schema.posts.id, sp.again)) : [];
+  const again = againRow && (!session || (session.businesses.includes(againRow.business) && can(session, "content.write", { business: againRow.business }))) ? againRow : null;
   // `?preset=<id>` (from «Тренды → Стили → Создать в этом стиле», package D): a carousel with that goal preset preselected.
-  const preset = STYLE_PRESET_IDS.find((id) => id === sp.preset) ?? null;
+  const preset = STYLE_PRESET_IDS.find((id) => id === (sp.preset ?? again?.preset)) ?? null;
   const format = (["story", "post", "carousel", "reel"] as const).find((f) => f === sp.format) ?? (preset ? "carousel" : null) ?? (idea ? idea.format : null);
   const ai = await aiReady();
   // Home composer hand-off (SA `/create/carousel?brief|briefRef&brand&language&preset&autostart=1&from=`): the business must be the person's,
@@ -98,7 +101,6 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const handoff = sp.format === "carousel" && (sp.brief || sp.briefRef) ? {
     autostart: sp.autostart === "1", briefRef: sp.briefRef && /^[a-z0-9-]{8,64}$/u.test(sp.briefRef) ? sp.briefRef : null,
     origin: (sp.from ?? "").split(",").find((o) => homeOrigins.includes(o)) ?? undefined,
-    design: sp.design && sp.design.length <= 40 ? sp.design : undefined,
     launch: sp.launch && /^[0-9a-f-]{36}$/u.test(sp.launch) ? sp.launch : undefined,
   } : null;
   const carousel = flags["content.carousel"] ? {
@@ -145,9 +147,9 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         carousel={carousel}
         slot={at || format ? { at, format } : null}
         initialPreset={preset}
-        defaultBusiness={prop?.business ?? fromPool?.m.business ?? idea?.business ?? homeBiz ?? (scope === "homestory" ? "homestory" : "polar")}
+        defaultBusiness={prop?.business ?? again?.business ?? fromPool?.m.business ?? idea?.business ?? homeBiz ?? (scope === "homestory" ? "homestory" : "polar")}
         initialSelected={prop ? prop.assetIds : fromPool ? [fromPool.a.id] : homeAssets}
-        initialBrief={prop ? prop.note : fromPool?.m.note ?? (handoff && sp.brief ? sp.brief.slice(0, 4000) : ideaBrief)}
+        initialBrief={prop ? prop.note : again ? again.brief : fromPool?.m.note ?? (handoff && sp.brief ? sp.brief.slice(0, 4000) : ideaBrief)}
         initialLanguage={homeLang} handoff={handoff}
         proposal={prop ? { id: prop.id, postId: prop.postId, count: prop.assetIds.length } : null}
         assets={assets.map((a) => ({ id: a.id, kind: a.kind as MediaKind, key: a.storageKey, thumb: a.thumb, src: a.src, description: a.description, transcript: a.transcript, durationSec: a.durationSec, source: a.source, createdAt: a.createdAt.toISOString(), capturedAt: a.capturedAt?.toISOString() ?? null }))}

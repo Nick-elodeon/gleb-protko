@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 20874,
+  "total": 20817,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -50,10 +50,7 @@
     "src/app/(app)/content/threads/threads-view.tsx": 103,
     "src/app/(app)/content/trends/trends-view.tsx": 112,
     "src/app/(app)/content/video/[id]/claude-montage.tsx": 47,
-    "src/app/(app)/content/video/[id]/editor-loader.tsx": 1,
-    "src/app/(app)/content/video/[id]/editor.tsx": 52,
-    "src/app/(app)/content/video/[id]/graphics-menu.tsx": 3,
-    "src/app/(app)/content/video/[id]/page.tsx": 1,
+    "src/app/(app)/content/video/[id]/editor.tsx": 11,
     "src/app/(app)/content/video/[id]/panel-audio.tsx": 25,
     "src/app/(app)/content/video/[id]/panel-brand-suggest.tsx": 16,
     "src/app/(app)/content/video/[id]/panel-captions.tsx": 37,
@@ -68,7 +65,6 @@
     "src/app/(app)/content/video/page.tsx": 19,
     "src/app/(app)/content/video/remix/page.tsx": 7,
     "src/app/(app)/content/video/remix/remix-studio.tsx": 48,
-    "src/app/(app)/content/video/start.tsx": 11,
     "src/app/(app)/feedback/actions.ts": 9,
     "src/app/(app)/feedback/board.tsx": 59,
     "src/app/(app)/feedback/filters.tsx": 21,

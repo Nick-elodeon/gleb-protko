@@ -609,5 +609,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     void api(`/api/video/projects/${projectId}/runs/${planId}`, { method: "PATCH", body: { exportSec, final, ...(summary ? { scores: summary } : {}), ...(wordSig.length ? { wordSig } : {}) } }).catch(() => undefined);
   }, [planId, plan, scores, cw, projectId]);
 
-  return { reportExport, overlay, panel, active: Boolean(plan), prepareExport, hit, textAt, select, ready, busy, busyText, shown: show && Boolean(plan) };
+  // SA auto-run dialog (07.12 WP9): its steps, the result's scores and «Переделать с пожеланием» read these
+  const scoresView = scores ? <MontageScores language={lang} scores={scores} judging={judging} busy={tipBusy || busy} readOnly={!canWrite} onApply={(tip) => void applyTip(tip)} /> : null;
+  return { reportExport, overlay, panel, active: Boolean(plan), prepareExport, hit, textAt, select, ready, busy, busyText, shown: show && Boolean(plan), phase, elapsed, error, autoWaiting, revise, scoresView };
 }

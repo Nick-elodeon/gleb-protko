@@ -16,7 +16,11 @@ import { dipOutputSpans, mutedOutputSpans } from "@/lib/video-editor/timeline";
 type ExportFile = { url: string; blob: Blob; version: number; width: number; height: number; seconds: number; expected: number; codec: string; warn: string };
 type LinkInfo = { postId: string | null; posts: Array<{ id: string; brief: string; status: string; caption: string }>; metaAudio?: PickedAudio | null; postStatus?: string | null };
 
-export function PublishPanel({ ed }: { ed: Ed }) {
+export type ExportState = { running: boolean; progress: number; url: string | null; seconds: number | null; bytes: number | null; error: string; uploading: boolean; saved: boolean };
+export function PublishPanel({ ed, runSignal = 0, onState }: {
+  ed: Ed; /** «Экспорт» in the editor's top bar: each new value starts the export here (SA top-bar export button) */ runSignal?: number;
+  /** the editor's auto-run dialog follows the render (SA render step and result screen) */ onState?: (s: ExportState) => void;
+}) {
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   const [exp, setExp] = useState<ExportFile | null>(null);
   const current = exp;
@@ -39,6 +43,10 @@ export function PublishPanel({ ed }: { ed: Ed }) {
   useEffect(() => () => { abort.current?.abort(); }, []);
   useEffect(() => () => { if (exp) URL.revokeObjectURL(exp.url); }, [exp]);
 
+  const onStateRef = useRef(onState);
+  onStateRef.current = onState;
+  const runRef = useRef<() => Promise<void>>(async () => undefined);
+  useEffect(() => { if (runSignal > 0) void runRef.current(); }, [runSignal]);
   async function run() {
     if (!ed.file) { setErr("Подключите видеофайл: экспорт идёт из него."); return; }
     setErr(""); setProgress({ progress: 0, phase: "audio" });
@@ -111,6 +119,11 @@ export function PublishPanel({ ed }: { ed: Ed }) {
     try { await api(`/api/video/projects/${ed.projectId}/link`, { method: "POST", body }); await loadLink(); ed.say(okText, "ok"); } catch (e) { setLinkErr(errorMessage(e)); } finally { setLinking(false); }
   }
 
+  runRef.current = () => (progress ? Promise.resolve() : run());
+  const savedNow = serverExport.has && !!exp && serverExport.version === exp.version;
+  useEffect(() => {
+    onStateRef.current?.({ running: !!progress, progress: progress?.progress ?? 0, url: exp?.url ?? null, seconds: exp?.seconds ?? null, bytes: exp?.blob.size ?? null, error: err, uploading, saved: savedNow });
+  }, [progress, exp, err, uploading, savedNow]);
   const stale = serverExport.has && serverExport.version !== ed.savedVersion;
   return (
     <div className="space-y-4" data-testid="publish-panel">

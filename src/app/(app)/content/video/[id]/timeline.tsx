@@ -1,28 +1,30 @@
 "use client";
 /**
- * The montage timeline (ported from Social Assist `montage-timeline.tsx`): lanes for plaques, own material, captions, zooms /
- * caption pauses and hand-lowered music, in OUTPUT seconds (after the cuts). Drag an item to move it, its edge to change its
- * length (min 0.3 s); edges snap to other items and to the playhead; zoom slider, ruler, cut joins, follow the playhead.
- * A drag is one history step (`setLive` while dragging, `commitSince` at the end).
+ * The montage timeline — port of Social Assist `montage-timeline.tsx` (07.12, screen parity): a header with the title, the add
+ * tools, the zoom slider (8–240 px/s) and «Весь ролик»; lane names; a sticky ruler that scrubs; lanes for plaques, own material
+ * (b-roll), captions, zooms / caption pauses and hand-lowered music, in OUTPUT seconds (after the cuts). Drag an item to move it,
+ * its edge (8 px handle) to trim (min 0.3 s); edges snap to other items, the playhead and the clip ends (7 px); cut joins; the
+ * view follows the playhead; it fits the clip until the person zooms by hand. Keyboard on a focused item: ←/→ move 0.1 s (Shift
+ * 1 s), Alt+←/→ right edge, Alt+Shift+←/→ left edge, Enter selects. A drag is one history step (`onLive` while dragging, `onCommit`).
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import type { MontageProject } from "@/lib/montage/types";
 import type { TimeMap } from "@/lib/montage/time-map";
 import { buildTimeMap } from "@/lib/montage/time-map";
 import type { MontageDoc } from "@/lib/video-editor/doc";
 import { dragRange, itemsOf, setRange, sourceRangeForOutput, type TlItem, type TlLane, type TlRef } from "@/lib/video-editor/timeline";
+import { fitPps, itemKeyMove, nudgeItem, tickStep, TL_ZOOM_MAX, TL_ZOOM_MIN } from "@/lib/video-editor/editor-ui";
 import { t as tl } from "@/i18n";
 
 const SNAP_PX = 7;
-const LANES: Array<{ id: TlLane; name: () => string; empty: () => string; tone: string }> = [
-  { id: 0, name: () => tl("montage.tl.lanePlaques"), empty: () => tl("montage.tl.emptyPlaques"), tone: "bg-primary/85 text-white" },
-  { id: 1, name: () => tl("montage.tl.laneInserts"), empty: () => tl("montage.tl.emptyInserts"), tone: "bg-[#2E9E6B] text-white" },
-  { id: 2, name: () => tl("montage.tl.laneCaptions"), empty: () => tl("montage.tl.emptyCaptions"), tone: "bg-ink/70 text-white" },
-  { id: 3, name: () => tl("montage.tl.laneZoom"), empty: () => tl("montage.tl.emptyZoom"), tone: "bg-warn/80 text-ink" },
-  { id: 4, name: () => tl("montage.tl.laneMusic"), empty: () => tl("montage.tl.emptyMusic"), tone: "bg-[#4F7BFF] text-white" },
+const LANES: Array<{ id: TlLane; name: string; empty: string }> = [
+  { id: 0, name: "montage.tl.lanePlaques", empty: "montage.tl.emptyPlaques" },
+  { id: 1, name: "montage.tl.laneInserts", empty: "montage.tl.emptyInserts" },
+  { id: 2, name: "montage.tl.laneCaptions", empty: "montage.tl.emptyCaptions" },
+  { id: 3, name: "montage.tl.laneZoom", empty: "montage.tl.emptyZoom" },
+  { id: 4, name: "montage.tl.laneMusic", empty: "montage.tl.emptyMusic" },
 ];
-const KIND_TONE: Partial<Record<TlRef["kind"], string>> = { anim: "bg-[#4F7BFF] text-white", quiet: "bg-stone-2 text-ink border border-dashed border-ink/40" };
 
 type Props = {
   doc: MontageDoc; mp: MontageProject; map: TimeMap | null;
@@ -35,12 +37,20 @@ type Props = {
   onLive: (d: MontageDoc) => void;
   /** one history step when a drag ends */
   onCommit: (before: MontageDoc) => void;
+  /** one history step from the keyboard (move / trim of the focused item) */
+  onChange?: (d: MontageDoc) => void;
   canWrite: boolean;
+  /** add buttons in the header (SA: graphics, zoom, no captions) */
+  tools?: ReactNode;
+  /** the empty plaques lane opens the graphics picker (SA `onAddGraphic`) */
+  onAddGraphic?: () => void;
+  /** the empty own-material lane opens the material picker */
+  onAddInsert?: () => void;
 };
 type Drag = { item: TlItem; mode: "move" | "l" | "r"; x0: number; before: MontageDoc };
 
-export function Timeline({ doc, mp, map, t, selected, onSelect, onSeekOutput, onLive, onCommit, canWrite }: Props) {
-  const [pps, setPps] = useState(40);
+export function Timeline({ doc, mp, map, t, selected, onSelect, onSeekOutput, onLive, onCommit, onChange, canWrite, tools, onAddGraphic, onAddInsert }: Props) {
+  const [pps, setPps] = useState(60);
   const [snapAt, setSnapAt] = useState<number | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -55,18 +65,26 @@ export function Timeline({ doc, mp, map, t, selected, onSelect, onSeekOutput, on
   }, [t, timeMap, outDur]);
   const width = Math.max(1, outDur) * pps;
 
-  // fit the whole clip when its length changes; keep the zoom afterwards
+  // SA: fit the whole clip when the clip or the panel width changes, until the person picks a scale by hand (then keep theirs)
+  const userZoom = useRef(false);
+  const fit = (floor?: number) => { const el = scroller.current; if (!el || !outDur || !el.clientWidth) return; setPps(fitPps(el.clientWidth, outDur, floor)); };
+  const fitRef = useRef(fit);
+  fitRef.current = fit;
+  useEffect(() => { if (!userZoom.current) fitRef.current(); }, [outDur]);
   useEffect(() => {
     const el = scroller.current;
-    if (!el || !outDur) return;
-    setPps(Math.max(16, Math.min(160, (el.clientWidth - 16) / outDur)));
-  }, [outDur]);
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let w = el.clientWidth;
+    const ro = new ResizeObserver(() => { if (el.clientWidth !== w) { w = el.clientWidth; if (!userZoom.current) fitRef.current(); } });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   // follow the playhead
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
     const x = outT * pps;
-    if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - 30) el.scrollLeft = Math.max(0, x - el.clientWidth * 0.3);
+    if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - 40) el.scrollLeft = Math.max(0, x - el.clientWidth * 0.3);
   }, [outT, pps]);
 
   const begin = (e: React.PointerEvent, it: TlItem, mode: Drag["mode"]) => {
@@ -97,61 +115,89 @@ export function Timeline({ doc, mp, map, t, selected, onSelect, onSeekOutput, on
     const r = e.currentTarget.getBoundingClientRect();
     onSeekOutput(Math.max(0, Math.min(outDur, (e.clientX - r.left) / pps)));
   };
+  const onItemKey = (e: React.KeyboardEvent, i: TlItem) => {
+    if (e.key === "Enter") { onSelect(i.ref); onSeekOutput(i.start + 0.05); return; }
+    const k = itemKeyMove(e);
+    if (!k) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onSelect(i.ref);
+    if (!canWrite || !onChange) return;
+    const next = nudgeItem(docRef.current, i, k.mode, k.dt);
+    if (next) onChange(next);
+  };
   const ticks = useMemo(() => {
-    const step = pps > 90 ? 1 : pps > 45 ? 2 : pps > 20 ? 5 : 10;
+    const step = tickStep(pps);
     return Array.from({ length: Math.floor(outDur / step) + 1 }, (_, i) => i * step);
   }, [outDur, pps]);
   const lanes = LANES.filter((l) => l.id !== 4 || doc.music || doc.musicDips?.length);
+  // after a keyboard move the item re-renders under a new key: keep the focus on it
+  const focusKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusKey.current) return;
+    const el = scroller.current?.querySelector<HTMLElement>(`[data-tl-key="${CSS.escape(focusKey.current)}"]`);
+    if (el && document.activeElement !== el) el.focus({ preventScroll: true });
+  });
 
   return (
-    <div className="rounded-lg border border-line bg-white" data-testid="timeline" aria-label={tl("montage.tl.title")}>
-      <div className="flex items-center gap-2 border-b border-line px-2 py-1">
-        <span className="text-xs font-semibold" title={tl("montage.tl.hint")}>{tl("montage.tl.title")}</span>
+    <div className="tl" data-testid="timeline" aria-label={tl("montage.tl.title")}>
+      <div className="tl-head">
+        <span className="tl-title" title={tl("montage.tl.hint")}>{tl("montage.tl.title")}</span>
+        {tools && <div className="tl-tools">{tools}</div>}
         <span className="flex-1" />
-        <input type="range" min={10} max={240} value={pps} onChange={(e) => setPps(Number(e.target.value))} aria-label={tl("montage.tl.zoom")} className="h-6 w-24 accent-primary" />
-      </div>
-      <div className="flex">
-        <div className="w-[76px] shrink-0 border-r border-line pt-5 text-micro leading-tight text-muted">
-          {lanes.map((l) => <div key={l.id} className="flex h-8 items-center px-1.5">{l.name()}</div>)}
+        <div className="tl-zoom">
+          <span aria-hidden="true">−</span>
+          <input type="range" min={TL_ZOOM_MIN} max={TL_ZOOM_MAX} value={Math.round(pps)} onChange={(e) => { userZoom.current = true; setPps(Number(e.target.value)); }} aria-label={tl("montage.tl.zoom")} title={tl("montage.tl.hint")} data-testid="tl-zoom-range" />
+          <span aria-hidden="true">+</span>
+          <button type="button" className="btn-quiet" onClick={() => { userZoom.current = false; fit(TL_ZOOM_MIN); }} data-testid="tl-fit">{tl("montage.tl.fit")}</button>
         </div>
-        <div className="min-w-0 flex-1 overflow-x-auto" ref={scroller}>
-          <div className="relative select-none" style={{ width }} onPointerDown={(e) => { if (e.target === e.currentTarget) onSelect(null); }}>
-            <div className="relative h-5 cursor-pointer border-b border-line bg-stone-2/60 text-micro text-muted" data-testid="timeline-ruler"
+      </div>
+      <div className="tl-body">
+        <div className="tl-names">{lanes.map((l) => <div key={l.id}><span>{tl(l.name)}</span></div>)}</div>
+        <div className="tl-scroll" ref={scroller} data-testid="timeline-scroll">
+          <div className="tl-canvas" style={{ width }} data-pps={Math.round(pps)} onPointerDown={(e) => { if (e.target === e.currentTarget) onSelect(null); }}>
+            <div className="tl-ruler" data-testid="timeline-ruler"
               onPointerDown={(e) => { scrub(e); try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* gone */ } }}
               onPointerMove={(e) => { if (e.buttons === 1) scrub(e); }}>
-              {ticks.map((x) => <span key={x} className="absolute top-0.5 -translate-x-1/2 tabular-nums" style={{ left: x * pps }}>{x}{tl("montage.tl.sec")}</span>)}
+              {ticks.map((x) => <span key={x} style={{ left: x * pps }}>{x}{tl("montage.tl.sec")}</span>)}
             </div>
             {lanes.map((l) => {
               const mine = items.filter((i) => i.lane === l.id);
+              const add = canWrite ? (l.id === 0 ? onAddGraphic : l.id === 1 ? onAddInsert : undefined) : undefined;
               return (
-                <div key={l.id} className="relative h-8 border-b border-line/60 last:border-b-0" onPointerDown={(e) => { if (e.target === e.currentTarget) { onSelect(null); scrub(e); } }}>
-                  {!mine.length && <span className="pointer-events-none absolute left-2 top-2 text-micro text-muted">{l.empty()}</span>}
+                <div key={l.id} className="tl-lane" data-lane={l.id} onPointerDown={(e) => { if (e.target === e.currentTarget) { onSelect(null); scrub(e); } }}>
+                  {!mine.length && (add
+                    ? <button type="button" className="tl-empty" onClick={add} data-testid={l.id === 0 ? "tl-add-graphic" : "tl-add-insert"}>{tl(l.id === 0 ? "montage.tl.addGraphicLane" : "montage.tl.addInsertLane")}</button>
+                    : <span className="tl-empty">{tl(l.empty)}</span>)}
                   {mine.map((i) => {
                     const sel = selected?.kind === i.ref.kind && selected.key === i.ref.key;
+                    const key = `${i.ref.kind}${i.ref.key}:${i.fragment}`;
                     return (
-                      <div key={`${i.ref.kind}${i.ref.key}:${i.fragment}`} role="button" tabIndex={0} aria-pressed={sel} aria-disabled={i.locked}
+                      <div key={key} data-tl-key={`${i.ref.kind}:${i.ref.key}`} role="button" tabIndex={0} aria-pressed={sel} aria-disabled={i.locked}
                         aria-label={`${tl("montage.tl.item", { label: i.label, start: i.start.toFixed(1), end: i.end.toFixed(1) })}${i.locked ? tl("montage.tl.locked") : ""}`}
+                        aria-keyshortcuts="ArrowLeft ArrowRight Alt+ArrowLeft Alt+ArrowRight Alt+Shift+ArrowLeft Alt+Shift+ArrowRight Enter"
                         data-testid={`tl-${i.ref.kind}`}
-                        className={clsx("absolute top-1 flex h-6 items-center overflow-hidden rounded text-micro font-semibold", KIND_TONE[i.ref.kind] ?? l.tone,
-                          sel && "ring-2 ring-ink ring-offset-1", i.locked ? "cursor-pointer opacity-60" : canWrite ? "cursor-grab active:cursor-grabbing" : "cursor-pointer")}
+                        className={clsx("tl-item", `k-${i.ref.kind}`, sel && "sel", i.locked && "locked", !canWrite && "ro")}
                         style={{ left: i.start * pps, width: Math.max(8, (i.end - i.start) * pps) }}
                         title={i.locked ? tl("montage.tl.locked") : i.label}
+                        onFocus={() => { focusKey.current = `${i.ref.kind}:${i.ref.key}`; }}
+                        onBlur={() => { focusKey.current = null; }}
                         onPointerDown={(e) => { if (i.locked || !canWrite) { e.stopPropagation(); onSelect(i.ref); onSeekOutput(i.start + 0.05); return; } begin(e, i, "move"); }}
                         onPointerMove={move} onPointerUp={end} onPointerCancel={end}
                         onDoubleClick={() => onSeekOutput(i.start + 0.05)}
-                        onKeyDown={(e) => { if (e.key === "Enter") { onSelect(i.ref); onSeekOutput(i.start + 0.05); } }}>
-                        {!i.locked && canWrite && <i className="absolute inset-y-0 left-0 w-2 cursor-ew-resize bg-black/20" onPointerDown={(e) => begin(e, i, "l")} onPointerMove={move} onPointerUp={end} />}
-                        <b className="truncate px-2.5 font-semibold">{i.label}</b>
-                        {!i.locked && canWrite && <i className="absolute inset-y-0 right-0 w-2 cursor-ew-resize bg-black/20" onPointerDown={(e) => begin(e, i, "r")} onPointerMove={move} onPointerUp={end} />}
+                        onKeyDown={(e) => onItemKey(e, i)}>
+                        {!i.locked && canWrite && <i className="h l" onPointerDown={(e) => begin(e, i, "l")} onPointerMove={move} onPointerUp={end} />}
+                        <b>{i.label}</b>
+                        {!i.locked && canWrite && <i className="h r" onPointerDown={(e) => begin(e, i, "r")} onPointerMove={move} onPointerUp={end} />}
                       </div>
                     );
                   })}
                 </div>
               );
             })}
-            {timeMap.kept.slice(1).map((s) => <div key={s.outputStart} className="pointer-events-none absolute bottom-0 top-5 w-px bg-bad/60" style={{ left: s.outputStart * pps }} title={tl("montage.tl.join")} />)}
-            {snapAt !== null && <div className="pointer-events-none absolute inset-y-0 w-px bg-primary" style={{ left: snapAt * pps }} />}
-            <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-bad" style={{ left: outT * pps }} data-testid="timeline-head" />
+            {timeMap.kept.slice(1).map((s) => <div key={s.outputStart} className="tl-join" style={{ left: s.outputStart * pps }} title={tl("montage.tl.join")} />)}
+            {snapAt !== null && <div className="tl-snap" style={{ left: snapAt * pps }} />}
+            <div className="tl-head-line" style={{ left: outT * pps }} data-testid="timeline-head"><i /></div>
           </div>
         </div>
       </div>

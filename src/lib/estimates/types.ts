@@ -1,0 +1,168 @@
+/**
+ * «Расчёт смет» HomeStory: the editable estimate document (stored as jsonb in `estimates.doc`) and the rules/catalog the
+ * calculator reads. Money is integer cents everywhere (src/lib/money.ts); sizes are metres; quantities may be fractional.
+ * `null` in a quantity or price means «automatic» (the calculator fills it from the rules / catalog); a number is a hand override.
+ *
+ * The block order follows the empty sheet «Tāme» of Tame.xlsx: header (SIA requisites, Nr., date, client, order no., date,
+ * early execution) → «Pasūtījuma parametri» summary → «Detalizēti parametri» (one or more window/room positions with curtain
+ * blocks Audums / Darbs / Lenta / Furnitūra) → «Papildus pakalpojumi» → montāža → transports → piezīmes → delivery/montage
+ * choice → signatures and prepayment schedule → «Pašizmaksas aprēķins» (internal only).
+ */
+import { z } from "zod";
+
+export const BLOCK_KINDS = ["tulle", "curtain", "blackout", "roman", "other"] as const;
+export type BlockKind = (typeof BLOCK_KINDS)[number];
+export const LINE_KEYS = ["fabric", "work", "tape", "hooks"] as const;
+export type LineKey = (typeof LINE_KEYS)[number];
+export const MONTAGE_KINDS = ["curtain", "blinds", "none"] as const;
+export type MontageKind = (typeof MONTAGE_KINDS)[number];
+export const AUTO_BASES = ["cornice", "width", "height", "area"] as const;
+export const ESTIMATE_STATUSES = ["draft", "ready", "sent", "accepted", "archived"] as const;
+export type EstimateStatus = (typeof ESTIMATE_STATUSES)[number];
+export const ESTIMATE_LANGS = ["lv", "ru", "en"] as const;
+export type EstimateLang = (typeof ESTIMATE_LANGS)[number];
+
+const qty = z.number().min(0).max(100_000).nullable();
+const cents = z.number().int().min(0).max(1_000_000_000);
+const pct = z.number().min(0).max(100);
+const str = (n: number) => z.string().max(n);
+
+export const LineInput = z.object({
+  /** «Veids»: fabric code / tape type / free text. */
+  name: str(160).default(""),
+  qty: qty.default(null),
+  price: cents.nullable().default(null),
+  /** Per-line discount, % (the «ar atlaide» sheet, column J). */
+  discount: pct.default(0),
+  /** Purchase price per unit (internal cost section); null = from the catalog / rules. */
+  cost: cents.nullable().default(null),
+});
+export type LineInput = z.infer<typeof LineInput>;
+
+export const BlockInput = z.object({
+  id: str(40),
+  kind: z.enum(BLOCK_KINDS).default("curtain"),
+  /** Gathering ratio (tape 1:2 → 2). null = the kind's default. */
+  fold: z.number().min(0.5).max(6).nullable().default(null),
+  lines: z.object({ fabric: LineInput, work: LineInput, tape: LineInput, hooks: LineInput }),
+});
+export type BlockInput = z.infer<typeof BlockInput>;
+
+export const ExtraInput = z.object({
+  id: str(40),
+  name: str(160).default(""),
+  variant: str(160).default(""),
+  qty: qty.default(null),
+  unit: str(16).default("gab."),
+  price: cents.default(0),
+  discount: pct.default(0),
+  /** Automatic quantity: base size × k + add (e.g. rails = cornice × 2). Used only when qty is null. */
+  auto: z.object({ base: z.enum(AUTO_BASES), k: z.number().min(0).max(100), add: z.number().min(-100).max(100).default(0) }).nullable().default(null),
+  /** A rail / cornice («Stanga» in the cost section; montage per metre counts its metres). */
+  rail: z.boolean().default(false),
+  cost: cents.nullable().default(null),
+});
+export type ExtraInput = z.infer<typeof ExtraInput>;
+
+export const PositionInput = z.object({
+  id: str(40),
+  room: str(120).default(""),
+  productType: str(120).default(""),
+  windows: z.number().int().min(1).max(200).default(1),
+  /** Loga platums / augstums, metres. */
+  width: qty.default(null),
+  height: qty.default(null),
+  /** «Размер карниза вписать сюда» (M31), metres. null = window width. */
+  cornice: qty.default(null),
+  blocks: z.array(BlockInput).max(12).default([]),
+  extras: z.array(ExtraInput).max(40).default([]),
+  montage: z.object({ kind: z.enum(MONTAGE_KINDS).default("curtain"), price: cents.nullable().default(null) }).default({ kind: "curtain", price: null }),
+  note: str(500).default(""),
+});
+export type PositionInput = z.infer<typeof PositionInput>;
+
+export const PaymentRow = z.object({ label: str(80).default(""), date: str(10).default(""), amount: cents.nullable().default(null) });
+export type PaymentRow = z.infer<typeof PaymentRow>;
+
+export const EstimateDoc = z.object({
+  v: z.literal(1).default(1),
+  number: str(40).default(""),
+  /** Pasūtījuma specifikācija … no <date>, YYYY-MM-DD. */
+  date: str(10).default(""),
+  client: z.object({ name: str(160).default(""), address: str(240).default(""), phone: str(60).default("") }).default({ name: "", address: "", phone: "" }),
+  orderNo: str(40).default(""),
+  orderDate: str(10).default(""),
+  /** «Priekšlaicīga pasūtījuma izpilde» — free text (date / yes). */
+  early: str(80).default(""),
+  /** «Izstrādājuma veids» of the summary; empty = joined from the positions. */
+  productType: str(160).default(""),
+  positions: z.array(PositionInput).max(60).default([]),
+  delivery: z.object({
+    mode: z.enum(["company", "client"]).default("company"),
+    /** Key of a delivery zone of the rules, or "manual". */
+    zone: str(40).default("riga"),
+    price: cents.nullable().default(null),
+    place: str(120).default(""),
+  }).default({ mode: "company", zone: "riga", price: null, place: "" }),
+  montageMode: z.enum(["with", "without"]).default("with"),
+  discount: pct.default(0),
+  notes: str(4000).default(""),
+  payments: z.array(PaymentRow).max(6).default([]),
+  /** «Citi» of the cost section, cents. */
+  costOther: cents.default(0),
+  language: z.enum(ESTIMATE_LANGS).default("lv"),
+});
+export type EstimateDoc = z.infer<typeof EstimateDoc>;
+
+// ------------------------------------------------------------------ rules and catalog (loaded from DB / seed)
+
+export type KindRule = {
+  /** Default gathering ratio. */
+  fold: number;
+  /** Fabric metres = base × fold + allowance (hems, side turns, shrinkage). */
+  allowance: number;
+  /** Roman: fabric metres = height + romanAdd (one drop), work = width × height m². */
+  romanAdd?: number;
+  /** Work quantity = height × workHeight + fabric metres × workMeters (sheet: tulle 2/2, dense 4/3). */
+  workHeight: number;
+  workMeters: number;
+  /** Price of one unit of work, cents. */
+  workPrice: number;
+  workCost: number;
+  /** Tape (Lenta): false for roman / other. */
+  tape: boolean;
+  hooks: boolean;
+};
+
+export type DeliveryZone = { key: string; label: string; price: number | null; places: string[] };
+
+export type EstimateRules = {
+  version: string;
+  vatRate: number;
+  kinds: Record<BlockKind, KindRule>;
+  /** Tape metres = fabric metres + tapeExtra. */
+  tapeExtra: number;
+  tapeName: string;
+  tapePrice: number;
+  tapeCost: number;
+  hooksPerMeter: number;
+  hookPrice: number;
+  hookCost: number;
+  /** "none" keeps 50.7 like the sheet; "ceil" → whole hooks. */
+  hooksRound: "none" | "ceil";
+  montage: { perMeter: number; base: number; blinds: number; blindsMin: number };
+  delivery: DeliveryZone[];
+  /** Default prepayment rows (labels of the sheet). */
+  paymentLabels: string[];
+};
+
+export type CatalogKind = "fabric" | "tape" | "service" | "rail" | "blind" | "hardware" | "tkalns" | "roman_mech";
+export type CatalogItem = {
+  id: string; kind: CatalogKind; code: string; name: string; unit: string;
+  /** Sale price, cents (VAT incl.); null = not sold as such. */
+  price: number | null;
+  /** Purchase price, cents; null = unknown. */
+  cost: number | null;
+  /** Fabric: block kind it usually is (tulle / blackout / curtain), roll width cm, note… */
+  data: Record<string, unknown>;
+};

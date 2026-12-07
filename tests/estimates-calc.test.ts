@@ -1,0 +1,135 @@
+/**
+ * «Расчёт смет»: the pure calculator against a real estimate of Tame.xlsx — sheet «Tāme (424)», position «Guļamistaba»
+ * (rows 64–107): Yildiz 102 tulle + Blek 24 col 12 blackout, rails KS, brackets, two pleated blinds, montage `=H90*16+50`.
+ */
+import { describe, it, expect } from "vitest";
+import { calcEstimate, autoQuantities, findItem, vatInside } from "@/lib/estimates/calc";
+import { DEFAULT_RULES, mergeRules, zoneForPlace } from "@/lib/estimates/rules";
+import { newBlock, newDoc, newExtra, newPosition, cloneDoc } from "@/lib/estimates/blank";
+import { EstimateDoc, type CatalogItem } from "@/lib/estimates/types";
+
+const cat = (kind: CatalogItem["kind"], code: string, price: number | null, cost: number | null = null): CatalogItem => ({ id: code, kind, code, name: code, unit: "m", price, cost, data: {} });
+const CATALOG: CatalogItem[] = [cat("fabric", "Yildiz 102", 1600, 700), cat("fabric", "Blek 24", 5200, 2400), cat("fabric", "Blek", 3500), cat("tape", "1:2", 250, 90), cat("tape", "1:1.5", 250, 90)];
+
+function sheet424() {
+  const doc = newDoc({ number: "424", date: "2026-12-07", client: { name: "Aleksandrs", address: "Stelpes iela 2, Alderi", phone: "" } });
+  const tulle = newBlock("tulle", { fabric: "Yildiz 102" });
+  tulle.lines.fabric.qty = 7; // =D83*2+0.24
+  const bo = newBlock("blackout", { fabric: "Blek 24 col 12", tape: "1:1.5" });
+  bo.lines.fabric.qty = 5.4; // =D83*1.5+0.33
+  bo.lines.work.price = 350;
+  tulle.lines.work.price = 300;
+  doc.positions = [newPosition({
+    room: "Guļamistaba", productType: "Aizkari, žalūzijas", width: 3.38, height: 2.49, blocks: [tulle, bo],
+    extras: [
+      newExtra({ name: "Sliedes", variant: "KS, balts", unit: "m", price: 2000, auto: { base: "width", k: 2, add: 0 }, rail: true }),
+      newExtra({ name: "Kronšteini", variant: "10cm, balts", qty: 7, price: 220 }),
+      newExtra({ name: "Plisētas žalūzijas", variant: "Sona Bo graphite", qty: 1, price: 12300 }),
+      newExtra({ name: "Plisētas žalūzijas", variant: "Sona Bo graphite", qty: 1, price: 11100 }),
+    ],
+    montage: { kind: "curtain", price: 15816 }, // =H90*16+50
+  })];
+  return doc;
+}
+
+describe("estimate calculator (sheet formulas)", () => {
+  it("reproduces «Tāme (424)» Guļamistaba to the cent", () => {
+    const r = calcEstimate(sheet424(), DEFAULT_RULES, CATALOG);
+    const p = r.positions[0];
+    const [t, b] = p.blocks;
+    expect(t.lines.map((l) => l.qty)).toEqual([7, 18.98, 7.1, 50.7]); // H73..H76
+    expect(t.lines.map((l) => l.total)).toEqual([11200, 5694, 1775, 304]);
+    expect(t.total).toBe(18973); // K77 189.732
+    expect(b.lines.map((l) => l.qty)).toEqual([5.4, 26.16, 5.5, 50.7]);
+    expect(b.lines[0].price).toBe(5200); // «Blek 24 col 12» → catalog «Blek 24», not «Blek»
+    expect(b.total).toBe(38915); // K85 389.152
+    expect(p.extras[0].qty).toBe(6.76); // =D83*2
+    expect(p.extrasTotal).toBe(38460); // K95 384.6
+    expect(p.montageAuto).toBe(10816); // rails 6.76 m × 16 €
+    expect(p.montage).toBe(15816);
+    expect(p.total).toBe(112164); // K65 1121.644
+    expect(t.vat).toBe(vatInside(18973, 21));
+    expect(r.total).toBe(112164 + 2000); // + delivery Riga 20 €
+  });
+
+  it("summary: windows multiply, delivery zone, discount, PVN 21/121, prepayments", () => {
+    const doc = sheet424();
+    doc.positions[0].windows = 2;
+    doc.delivery = { mode: "company", zone: "near", price: null, place: "Jūrmala" };
+    doc.discount = 10;
+    doc.payments[0].amount = 50000;
+    const r = calcEstimate(doc, DEFAULT_RULES, CATALOG);
+    expect(r.windows).toBe(2);
+    expect(r.montage).toBe(15816 * 2);
+    expect(r.total).toBe(112164 * 2 + 3000);
+    expect(r.discount).toBe(Math.round(r.total * 0.1));
+    expect(r.totalWithDiscount).toBe(r.total - r.discount);
+    expect(r.vat).toBe(Math.round((r.totalWithDiscount * 21) / 121));
+    expect(r.payments[0].balance).toBe(r.totalWithDiscount - 50000);
+    expect(r.balance).toBe(r.totalWithDiscount - 50000);
+  });
+
+  it("automatic quantities follow the rules (tulle 2/2, blackout 4/3, roman m², hooks 15/m, tape +0.1)", () => {
+    const p = { cornice: null, width: 2.4, height: 2.6 };
+    expect(autoQuantities({ kind: "tulle", fold: null }, p, DEFAULT_RULES)).toMatchObject({ fabric: 5, work: 15.2, tape: 5.1, hooks: 36 });
+    expect(autoQuantities({ kind: "blackout", fold: null }, p, DEFAULT_RULES)).toMatchObject({ fabric: 3.9, work: 22.1, tape: 4, hooks: 36 });
+    // the cornice wins over the window width
+    expect(autoQuantities({ kind: "tulle", fold: null }, { ...p, cornice: 2.6 }, DEFAULT_RULES)).toMatchObject({ fabric: 5.4, hooks: 39 });
+    expect(autoQuantities({ kind: "roman", fold: null }, { cornice: null, width: 1.2, height: 1.5 }, DEFAULT_RULES)).toMatchObject({ fabric: 1.85, work: 1.8, tape: 0, hooks: 0 });
+    const ceil = mergeRules({ hooksRound: "ceil" });
+    expect(autoQuantities({ kind: "tulle", fold: null }, { cornice: 3.38, width: null, height: 2 }, ceil).hooks).toBe(51);
+  });
+
+  it("any number can be overridden by hand; line discount (ar atlaide)", () => {
+    const doc = newDoc();
+    const b = doc.positions[0].blocks[0];
+    doc.positions[0].width = 2;
+    doc.positions[0].height = 2.5;
+    b.lines.fabric = { ...b.lines.fabric, name: "Yildiz 102", qty: 4.5, price: 1800, discount: 10 };
+    const r = calcEstimate(doc, DEFAULT_RULES, CATALOG);
+    const l = r.positions[0].blocks[0].lines[0];
+    expect(l).toMatchObject({ qtyAuto: 4.2, qty: 4.5, qtyManual: true, priceAuto: 1600, price: 1800, priceManual: true, total: 8100 - 810 });
+  });
+
+  it("blinds montage 30 € fixed, warning under 25 €; montage off; client picks up", () => {
+    const doc = newDoc();
+    doc.positions = [newPosition({ productType: "Žalūzijas", blocks: [], extras: [newExtra({ name: "Koka žalūzija", qty: 1, price: 21400 })], montage: { kind: "blinds", price: null } })];
+    let r = calcEstimate(doc, DEFAULT_RULES, CATALOG);
+    expect(r.positions[0].montage).toBe(3000);
+    doc.positions[0].montage.price = 2000;
+    r = calcEstimate(doc, DEFAULT_RULES, CATALOG);
+    expect(r.warnings.map((w) => w.code)).toContain("blinds_min");
+    doc.montageMode = "without";
+    doc.delivery.mode = "client";
+    r = calcEstimate(doc, DEFAULT_RULES, CATALOG);
+    expect(r.total).toBe(21400);
+  });
+
+  it("internal cost section: purchase prices → cost and margin", () => {
+    const doc = sheet424();
+    doc.positions[0].extras[0].cost = 900;
+    doc.costOther = 1000;
+    const r = calcEstimate(doc, DEFAULT_RULES, CATALOG);
+    const fabric = r.cost.rows.filter((x) => x.key === "fabric");
+    expect(fabric[0]).toMatchObject({ name: "Yildiz 102", qty: 7, unit: 700, total: 4900 });
+    expect(r.cost.rows.find((x) => x.key === "hooks")?.unit).toBe(2);
+    expect(r.cost.rows.find((x) => x.key === "rail")).toMatchObject({ qty: 6.76, unit: 900 });
+    expect(r.cost.total).toBe(r.cost.rows.reduce((s, x) => s + x.total, 0));
+    expect(r.cost.margin).toBe(r.totalWithDiscount - r.delivery - r.cost.total);
+  });
+
+  it("delivery zones by place name; catalog lookup; documents parse and clone", () => {
+    expect(zoneForPlace("Юрмала")).toBe("near");
+    expect(zoneForPlace("Jurmala, Dubulti")).toBe("near");
+    expect(zoneForPlace("Pierīga")).toBe("near");
+    expect(zoneForPlace("Rīga, Brīvības 1")).toBe("riga");
+    expect(zoneForPlace("Valmiera")).toBeNull();
+    expect(findItem(CATALOG, ["fabric"], "yildiz 102")?.price).toBe(1600);
+    expect(findItem(CATALOG, ["fabric"], "Unknown")).toBeNull();
+    const d = sheet424();
+    expect(EstimateDoc.parse(JSON.parse(JSON.stringify(d)))).toEqual(d);
+    const c = cloneDoc(d);
+    expect(c.positions[0].id).not.toBe(d.positions[0].id);
+    expect(calcEstimate(c, DEFAULT_RULES, CATALOG).total).toBe(calcEstimate(d, DEFAULT_RULES, CATALOG).total);
+  });
+});

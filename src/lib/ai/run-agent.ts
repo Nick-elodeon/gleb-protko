@@ -7,7 +7,7 @@
  * manual_pending) and a task `kind='ai_step'` for a person, with a form from the output schema and a prefill from facts.
  * Nothing is invented: the manual step starts empty except for facts.
  */
-import { isRunCancelled, throwIfCancelled } from "./cancel";
+import { currentRunSince, currentSignal, isRunCancelled, throwIfCancelled } from "./cancel";
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "../db";
@@ -66,7 +66,8 @@ const BASE_RULES = [
   "Ответ — только через инструмент submit, строго по его схеме.",
 ].join("\n");
 
-const inflight = new Map<string, Promise<RunAgentResult<unknown>>>();
+/** In-flight singleton runs, with the cancellable run (signal) they belong to. */
+const inflight = new Map<string, { p: Promise<RunAgentResult<unknown>>; signal?: AbortSignal }>();
 
 /** JSON schema of a zod output for the forced tool and the human form. */
 export function outputJsonSchema(schemaZ: z.ZodType): Record<string, unknown> {
@@ -157,19 +158,24 @@ export async function runAgent<I = unknown, O = unknown>(
   }
   const lockKey = def.singleton && entity ? `${key}:${entity.type}:${entity.id}` : null;
   if (lockKey) {
+    // Inside a cancellable run (carousel generation) only work of THIS run is shared: a stopped or replaced older run may still hang
+    // on a step deaf to its signal, and sharing it would make «Создать заново» wait for it and then reuse a result that never commits.
+    const signal = currentSignal(), since = currentRunSince();
     const running = inflight.get(lockKey);
-    if (running) return { ...(await running), reused: true } as RunAgentResult<O>;
+    if (running && (!signal || running.signal === signal)) return { ...(await running.p), reused: true } as RunAgentResult<O>;
     const p = (async () => {
+      const window = new Date(Date.now() - Math.max(3 * 60_000, 2 * (def.budgetHint?.timeoutMs ?? 60_000)));
       const [ex] = await db().select().from(schema.aiRuns).where(and(
         eq(schema.aiRuns.agentKey, key), eq(schema.aiRuns.entityType, entity!.type), eq(schema.aiRuns.entityId, entity!.id),
-        inArray(schema.aiRuns.status, ["queued", "running"]), gt(schema.aiRuns.createdAt, new Date(Date.now() - Math.max(3 * 60_000, 2 * (def.budgetHint?.timeoutMs ?? 60_000)))),
+        inArray(schema.aiRuns.status, ["queued", "running"]), gt(schema.aiRuns.createdAt, since && since > window ? since : window),
       )).limit(1);
       // a run cut off by a restart stays «running» for ever: only a run young enough to still be alive is shared (07.12)
       if (ex) return resultFromRow(ex);
       return execute(def, entity, parsed, actor, opts) as Promise<RunAgentResult<unknown>>;
     })();
-    inflight.set(lockKey, p);
-    try { return (await p) as RunAgentResult<O>; } finally { inflight.delete(lockKey); }
+    const entry = { p, signal };
+    inflight.set(lockKey, entry);
+    try { return (await p) as RunAgentResult<O>; } finally { if (inflight.get(lockKey) === entry) inflight.delete(lockKey); }
   }
   return execute(def, entity, parsed, actor, opts);
 }

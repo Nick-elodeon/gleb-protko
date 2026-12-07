@@ -29,6 +29,8 @@ let ownerId = "", PNG: Buffer;
 let imageCalls: { aborted: boolean; run?: number }[] = [];
 /** When set, the n-th image call waits until its request is aborted (a long paid request in flight) and calls `onBlock` first. */
 let blockAt: number | null = null; let onBlock: (() => Promise<void>) | null = null;
+/** When set, the blocked call ignores the abort and hangs until this promise settles (a step deaf to the signal: sharp, the database). */
+let deafUntil: Promise<void> | null = null;
 
 let cover = 0;
 const SLIDES = [
@@ -51,14 +53,15 @@ beforeEach(async () => {
   process.env.ANTHROPIC_API_KEY = "test"; process.env.GEMINI_API_KEY = GEMINI_KEY; envm.resetEnvCache();
   await resetAiDb();
   const [o] = await D().insert(S().users).values({ email: "o@t.l", name: "Глеб", passwordHash: "x", role: "owner", job: "owner" }).returning();
-  ownerId = o!.id; imageCalls = []; blockAt = null; onBlock = null; queued.length = 0;
+  ownerId = o!.id; imageCalls = []; blockAt = null; onBlock = null; deafUntil = null; queued.length = 0;
   client.setFixtureClient(fixture(() => output()).client as never);
   gem.setGeminiFixture({
     async generateContent(_m: string, _r: unknown, opts: { signal?: AbortSignal }) {
       const call = { aborted: false, run: (await import("@/lib/content/carousel/run")).currentRun()?.since.getTime() }; imageCalls.push(call);
       if (blockAt !== null && imageCalls.length === blockAt) {
         if (onBlock) await onBlock();
-        await new Promise<void>((resolve, reject) => {
+        if (deafUntil) await deafUntil;
+        else await new Promise<void>((resolve, reject) => {
           const t = setTimeout(() => resolve(), 15_000);
           opts.signal?.addEventListener("abort", () => { clearTimeout(t); call.aborted = true; reject(new Error("aborted")); }, { once: true });
         });
@@ -167,6 +170,63 @@ describe("«Остановить» stops the paid run", () => {
     expect(imageCalls.filter((c) => c.run === runs[1]).length).toBeGreaterThanOrEqual(3);
     expect(progress.generationProgress(await events(p.id))).toMatchObject({ ended: "done", percent: 100 });
   }, 90_000);
+
+  it("D1: an old run deaf to the signal does not hold «Создать заново»: the new run goes on after the cap, the old one commits nothing and writes no «failed»", async () => {
+    const runm = await import("@/lib/content/carousel/run");
+    const old = runm.setPrevRunWaitMs(300);
+    try {
+      const p = await create();
+      await pipe.queueGenerate(p.id, { actorId: ownerId });
+      const t1 = queued.at(-1)!.token!;
+      let release!: (e?: Error) => void;
+      deafUntil = new Promise<void>((resolve, reject) => { release = (e) => (e ? reject(e) : resolve()); });
+      let second: Promise<{ error?: string }> | null = null;
+      blockAt = 1; onBlock = async () => { await pipe.queueGenerate(p.id, { actorId: ownerId }); second = pipe.generateCarousel(p.id, actor(ownerId), { token: queued.at(-1)!.token! }); };
+      let firstSettled = false;
+      const first = pipe.generateCarousel(p.id, actor(ownerId), { token: t1 }).finally(() => { firstSettled = true; });
+      // wait until the new run is queued, then for it to finish while the old one still hangs
+      for (let i = 0; i < 100 && !second; i++) await new Promise((r) => setTimeout(r, 20));
+      const t0 = Date.now();
+      const r2 = await second!;
+      expect(r2.error).toBeUndefined();
+      expect(Date.now() - t0).toBeLessThan(30_000);
+      expect(firstSettled).toBe(false); // the old run is still hanging
+      expect((await post(p.id)).currentVersion).toBe(1);
+      // the old run wakes up with an error from its deaf step: it is «stopped», not «failed», and the new version stays
+      release(new Error("sharp crashed"));
+      const r1 = await first;
+      expect(r1.error).toBe("cancelled");
+      const after = await post(p.id);
+      expect(after.currentVersion).toBe(1);
+      expect(after.status).toBe("ready");
+      expect(after.error).toBeNull();
+      expect(await versions(p.id)).toBe(1);
+      const ev = await events(p.id);
+      expect(ev.map((e) => e.type)).not.toContain("carousel.failed");
+      expect(progress.generationProgress(ev)).toMatchObject({ ended: "done", percent: 100 });
+    } finally { runm.setPrevRunWaitMs(old); }
+  }, 90_000);
+
+  it("D1: an old run that wakes up after the new one started cannot commit (assertRunAlive under the row lock)", async () => {
+    const runm = await import("@/lib/content/carousel/run");
+    const p = await create();
+    const since = new Date(Date.now() - 1000);
+    // a run that started before «Создать заново» / «Остановить»
+    await D().insert(S().postEvents).values({ postId: p.id, type: "carousel.cancelled", message: "Заменено новым запуском", actor: "system" });
+    const ac = new AbortController(); // its signal was never aborted (another process, or the watcher missed it)
+    let threw = false;
+    await runm.carouselRun(p.id, async () => {
+      // inside a run that started now the cancel is older: alive
+      await D().transaction(async (tx) => { await runm.assertRunAlive(p.id, tx as never); });
+      return null;
+    });
+    // a run that started before the cancel: the commit transaction refuses
+    await D().transaction(async (tx) => {
+      await tx.select().from(S().posts).where(eq(S().posts.id, p.id)).for("update");
+      try { await runm.withRunScopeForTest({ postId: p.id, since, signal: ac.signal }, () => runm.assertRunAlive(p.id, tx as never)); } catch (e) { threw = (e as Error).name === "RunCancelled"; }
+    });
+    expect(threw).toBe(true);
+  }, 30_000);
 });
 
 describe("«Доработать → Применить к этой карусели» through the route", () => {

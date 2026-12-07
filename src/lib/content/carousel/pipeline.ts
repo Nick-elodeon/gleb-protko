@@ -15,7 +15,7 @@ import { enqueue, Q } from "@/lib/queue";
 import "./build";
 import { randomUUID } from "node:crypto";
 import { isRunCancelled } from "@/lib/ai/cancel";
-import { assertRunAlive, carouselRun, currentRun, jobStillWanted, queuedSince, QUEUED_EVENT } from "./run";
+import { assertRunAlive, carouselRun, currentRun, jobStillWanted, queuedSince, runSuperseded, QUEUED_EVENT } from "./run";
 import { carouselComposer, carouselRevision } from "./composer";
 import type { PostQuality } from "./checks";
 
@@ -106,7 +106,9 @@ async function runGeneration(postId: string, actor: Actor, o: { instruction?: st
     return { mode: "ai", version: fin?.v ?? after?.v ?? 0 };
   } catch (e) {
     // «Остановить»: the cancel already set the status and wrote the event; nothing more is written (no «failed», no version)
-    if (isRunCancelled(e)) {
+    // a stopped or replaced run that then failed on a step ignoring the signal (it hung past the new run's wait) is still «stopped»:
+    // it must not write «failed» over the new run's status
+    if (isRunCancelled(e) || await runSuperseded(postId).catch(() => false)) {
       // a cancel that came between the start and the status write must not leave the post «generating» (unless a new job owns it)
       const run = currentRun();
       if (run && !(await queuedSince(postId, run.since))) await db().update(schema.posts).set({ status: p.currentVersion > 0 ? "ready" : "draft", updatedAt: new Date() }).where(and(eq(schema.posts.id, postId), eq(schema.posts.status, "generating")));

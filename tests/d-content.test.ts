@@ -85,7 +85,7 @@ async function plan(s: Sess, input: Partial<import("@/lib/content/d/plan").Start
 describe("plan: with a key and without", () => {
   it("without a key: rotation proposal + a HumanStep task, one approval card, nothing published", async () => {
     delete process.env.ANTHROPIC_API_KEY; envm.resetEnvCache();
-    const run = await plan(owner);
+    const run = await plan(owner, { language: "ru" });
     expect(run.status).toBe("done");
     const res = run.result as { perBusiness: Record<string, { mode: string; ideaIds: string[] }> };
     const humanSteps = (run.params as { humanSteps?: Record<string, string> }).humanSteps;

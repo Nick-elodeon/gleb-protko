@@ -14,6 +14,11 @@ import { richIdeaBrief } from "@/lib/content/d/pure";
 import { ideaLanguageOf, resolvePlanLanguage } from "@/lib/content/d/plan-language";
 
 useTestEnv();
+const written = vi.fn();
+vi.mock("@/lib/content/d/threads-week", async (orig) => {
+  const m = await orig<typeof import("@/lib/content/d/threads-week")>();
+  return { ...m, writeThreadsWeek: async (...a: Parameters<typeof m.writeThreadsWeek>) => { written(...a); const slot = a[1].slots[0]!; return { posts: [{ slot: slot.key, kind: slot.kind, hook: "Rīts pie ūdens", text: a[1].language === "lv" ? "Rīts pie ūdens: tvaiks un klusums." : "Утро у воды", topicTag: "pirts", pollOptions: null, photoBrief: null, replyIdea: null }], rejected: [] }; } };
+});
 const enqueue = vi.fn(async (..._a: unknown[]) => "job");
 vi.mock("@/lib/queue", () => ({ Q: { generatePost: "generate-post", generateCarousel: "generate-carousel", renderPost: "render-post" }, enqueue: (...a: unknown[]) => enqueue(...a), boss: vi.fn(), stopBoss: vi.fn(), useWorkerBoss: vi.fn() }));
 
@@ -135,5 +140,27 @@ describe("draft from an idea: the language is chosen at that moment", () => {
     expect(await posts.planCaptionOf(i!.id, "lv")).toBe("Rīts klubā.");
     expect(await posts.planCaptionOf(i!.id, "ru")).toBeNull();
     expect(await posts.planCaptionOf(i!.id)).toBe("Rīts klubā.");
+  });
+});
+
+describe("Threads from an idea: the language is chosen too", () => {
+  const mk = async (details: Record<string, unknown>) => (await D().insert(S().contentIdeas).values({ business: "polar", title: "Пар над купелью", format: "post", pillar: "experience", hook: "Как пахнет утро у воды", status: "planned", source: "plan", plannedAt: new Date("2026-12-10T17:00:00Z"), details } as never).returning())[0]!;
+
+  it("no choice or the idea's own language: the idea's words, no model call; another language: a new post on the topic only, in that language", async () => {
+    const { threadsFromIdea } = await import("@/lib/content/d/threads-from-idea");
+    const own = await mk({ language: "ru" });
+    const a = await threadsFromIdea(owner, own.id, new Date("2026-12-07T10:00:00Z"), { language: "ru" });
+    expect(a.created).toBe(true);
+    expect(written).not.toHaveBeenCalled();
+    const idea = await mk({ language: "ru", ie: undefined });
+    const b = await threadsFromIdea(owner, idea.id, new Date("2026-12-07T10:00:00Z"), { language: "lv" });
+    expect(written).toHaveBeenCalledTimes(1);
+    const input = written.mock.calls[0]![1] as { language: string; focus: string };
+    expect(input.language).toBe("lv");
+    expect(input.focus).toMatch(/латышский/);
+    const [row] = await D().select().from(S().contentIdeas).where(eq(S().contentIdeas.id, b.id));
+    const t = (row!.details as { threads: { text: string }; language: string });
+    expect(t.language).toBe("lv");
+    expect(cyrillicWords("lv", [t.threads.text, row!.title, row!.hook])).toEqual([]);
   });
 });

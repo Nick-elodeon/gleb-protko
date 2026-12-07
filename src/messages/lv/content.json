@@ -698,5 +698,6 @@
   "content.brief.postLanguage": "Ieraksta valoda: {lang}. Neizdomā cenas, termiņus un solījumus.",
   "content.brief.switched": "Tēma un ievads iepriekš ir citā valodā ({own}): pārnes jēgu, bet VISU tekstu (parakstu, slaidus, kadrus, aicinājumu, Threads) raksti tikai valodā «{lang}», bez citas valodas vārdiem.",
   "content.plan.emptySlotsOtherLanguage": "{n} slota(-u) bez derīgas idejas atstāti tukši: rotācijas sagataves ir tikai krieviski, bet plāna valoda — {lang}.",
-  "content.plan.rotationRussian": "Sagataves rakstītas krieviski — tās ir norādes jums; ieraksts no idejas būs plāna valodā ({lang})."
+  "content.plan.rotationEmpty": "Sloti palika bez idejām: MI neatbildēja, bet rotācijas sagataves ir tikai krieviski, plāna valoda — {lang}. Atkārtojiet savākšanu, kad MI būs pieejams, vai pievienojiet idejas pašrocīgi.",
+  "content.threadsFromIdea.topicOnly": "Viens ieraksts par tēmu (idejas tekstu citā valodā neizmanto), ieraksta valoda: {lang}. Tēma:"
 }

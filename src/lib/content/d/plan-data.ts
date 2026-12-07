@@ -131,9 +131,9 @@ export async function planWindow(business: Business, from: string, days: number)
 
 /** Deterministic plan (no key, or the model failed): rubric rotation by shares + occasions. */
 export function rotationFor(f: PlanWindowFacts): IdeaDraft[] {
-  // the WHOLE plan has no model answer (no key, budget, failure): the rubric placeholders are the owner's prompts to write by hand
-  // (placeholder = true, a HumanStep); they are worded in Russian, the post made from one is written in the plan's language
-  return rotateWeek({ business: f.business as Biz, rubrics: f.rubrics, slots: f.slots, history: f.history, occasions: f.occasions, usedTitles: new Set(f.usedTitles), cta: ctaOf(f.brand) }).map((d) => ({ ...d, details: { ...(d.details ?? {}), language: f.brand.language } }));
+  // the WHOLE plan has no model answer (no key, budget, failure): the Russian rubric placeholders exist for a Russian plan only.
+  // lv / en: the slots stay without an idea (as in SA) and the plan note says why; no Russian text in a Latvian plan.
+  return rotateIn(f.brand.language, { business: f.business as Biz, rubrics: f.rubrics, slots: f.slots, history: f.history, occasions: f.occasions, usedTitles: new Set(f.usedTitles), cta: ctaOf(f.brand) });
 }
 
 /** CTA of the plan language only: a CTA written in another language never leaks into the plan (no «first non-empty» fallback). */
@@ -144,7 +144,7 @@ export function ctaOf(brand: { ctas: Record<string, string>; language: string })
 /**
  * Slots that the model left without an idea INSIDE a plan that has real ideas: the rubric rotation is worded in Russian only, so a plan in
  * another language gets NO Russian placeholders between its real ideas: those slots stay empty and the plan note says so (SA leaves a slot
- * without an idea the same way). A plan with no model answer at all keeps the placeholders (`rotationFor`).
+ * without an idea the same way). The same for a plan with no model answer at all (`rotationFor`): empty slots and a note.
  */
 export function rotateIn(language: string, input: Parameters<typeof rotateWeek>[0]): IdeaDraft[] {
   if (language !== "ru") return [];

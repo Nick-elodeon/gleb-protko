@@ -124,7 +124,7 @@ export async function executePlanRun(id: string, actor: Actor): Promise<PlanRun>
           continue;
         }
         // nothing usable (no key, budget, model failure): the rubric rotation, as SA leaves the old plan and says why
-        await finishPlanBusiness(id, business, rotationFor(w), "rotation", { rubrics: w.rubrics, note: [r.notes.join(" ") || "ИИ не дал годного плана — заготовки ротации.", language !== "ru" ? tl("content.plan.rotationRussian", { lang: language.toUpperCase() }) : ""].filter(Boolean).join(" ") });
+        await finishPlanBusiness(id, business, rotationFor(w), "rotation", { rubrics: w.rubrics, note: [r.notes.join(" ") || "ИИ не дал годного плана — заготовки ротации.", language !== "ru" ? tl("content.plan.rotationEmpty", { lang: language.toUpperCase() }) : ""].filter(Boolean).join(" ") });
         continue;
       }
       if ((p.engine ?? "generator") === "generator") {

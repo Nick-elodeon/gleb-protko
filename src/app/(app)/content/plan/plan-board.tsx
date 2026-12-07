@@ -457,7 +457,7 @@ function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct, onAnalyse 
             <p className="text-sm font-bold">Сделать материал в студии</p>
             <MakeChoices idea={{ id: it.id, title: it.title, format: it.format, business: it.business, hook: it.hook, postId: it.postId }} />
             <p className="text-xs text-muted">Идея, бренд и дата уже будут в запросе — останется выбрать фото или видео.</p>
-            <ThreadsFromIdeaButton ideaId={it.id} />
+            <ThreadsFromIdeaButton ideaId={it.id} ideaLanguage={it.language} />
           </div>
         )}
         {canWrite && !it.threads && (

@@ -53,7 +53,7 @@ const Body = z.discriminatedUnion("action", [
   /** A6: analysis + three scores + Facebook / Threads drafts for ideas already in the plan (one idea or the visible week), in the worker. */
   z.object({ action: z.literal("analyse"), id: z.string().uuid().optional(), ids: z.array(z.string().uuid()).max(ANALYSE_MAX).optional() }),
   /** SA CAL D4: a Threads draft from the idea, no AI (the analyst's Threads text or the idea's own words); one per idea. */
-  z.object({ action: z.literal("threads"), id: z.string().uuid() }),
+  z.object({ action: z.literal("threads"), id: z.string().uuid(), language: z.enum(["lv", "ru", "en"]).optional() }),
   z.object({ action: z.literal("rerequest"), runId: z.string().uuid() }),
   z.object({ action: z.literal("readiness"), business: Biz }),
   z.object({ action: z.literal("rubrics"), business: Biz }),
@@ -86,7 +86,7 @@ export const POST = route(async (req: Request) => {
       if (!ids.length) throw new UserError("Нет идей для разбора.");
       return json(await requestIdeaAnalysis(s, ids));
     }
-    case "threads": return json(await threadsFromIdea(s, b.id));
+    case "threads": return json(await threadsFromIdea(s, b.id, new Date(), { language: b.language }));
     case "rerequest": await reRequestPlan(s, b.runId); return json({ ok: true });
     case "readiness": assertScope(s, b.business); return json({ readiness: await planReadinessOf(b.business) });
     case "rubrics": assertScope(s, b.business); return json({ rubrics: await loadRubrics(b.business) });

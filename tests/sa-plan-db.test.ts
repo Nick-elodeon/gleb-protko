@@ -171,7 +171,7 @@ describe("one output language per plan run (07.12, SA input.language)", () => {
     });
   }
 
-  it("no model answer at all: the rotation placeholders keep the plan usable (marked with the plan's language, the note says they are Russian prompts); nothing is mixed into a plan that has real ideas", async () => {
+  it("no model answer at all: a ru plan keeps the Russian placeholders; a lv plan leaves the slots empty and says why (no Russian text in it)", async () => {
     client.setFixtureClient(fixture(() => msg("{}")).client);
     const pl = await import("@/lib/content/d/plan");
     const { owner, sess } = await sessOf();
@@ -180,10 +180,9 @@ describe("one output language per plan run (07.12, SA input.language)", () => {
       const done = await pl.executePlanRun(run.id, { kind: "user", id: owner.id });
       expect(done.status).toBe("done");
       const rows = (await D().select().from(S().contentIdeas).where(eq(S().contentIdeas.planRunId, run.id))).filter((i) => i.source !== "threads");
-      expect(rows.length).toBeGreaterThan(0);
-      expect(rows.every((i) => (i.details as { language?: string }).language === lang)).toBe(true);
-      const note = JSON.stringify((done.result as { perBusiness: Record<string, { note?: string }> }).perBusiness.polar);
-      expect(/по-русски/.test(note)).toBe(lang === "lv");
+      const note = (done.result as { perBusiness: Record<string, { note?: string }> }).perBusiness.polar.note ?? "";
+      if (lang === "lv") { expect(rows).toHaveLength(0); expect(note).toMatch(/LV/); expect(note).toMatch(/только на русском/); }
+      else { expect(rows.length).toBeGreaterThan(0); expect(rows.every((i) => (i.details as { language?: string }).language === "ru")).toBe(true); }
     }
   });
 

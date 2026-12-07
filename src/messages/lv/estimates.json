@@ -78,6 +78,7 @@
   "estimates.ui.nothingFound": "Nekas nav atrasts",
   "estimates.ui.order": "Pasūtījums:",
   "estimates.ui.orderDate": "Pasūtījuma datums",
+  "estimates.ui.orderEstimate": "Tāme",
   "estimates.ui.orderN": "Nr.{number}",
   "estimates.ui.orderNo": "Pasūtījuma numurs",
   "estimates.ui.orderSearch": "Pasūtījuma numurs, klients vai adrese",

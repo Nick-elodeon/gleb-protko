@@ -145,7 +145,7 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
   const sumW = nw > 1 ? ops.map((o) => fmt(o.width)).join("+") : fmt(W);
   let A: number, L: number, edges: number, aWhy: string, lWhy: string;
   if (cut === "width") {
-    const a = base.allowance ?? (role === "tulle" ? ALLOWANCE.tulle : ALLOWANCE.heavy);
+    const a = base.allowance ?? ((fam?.role ?? role) === "tulle" ? ALLOWANCE.tulle : ALLOWANCE.heavy);
     const raw = rq(W * k + a * nw);
     A = ceilStep(raw, 0.1);
     L = rq(A + TAPE_EXTRA_PER_PIECE * nw);

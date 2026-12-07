@@ -78,6 +78,7 @@
   "estimates.ui.nothingFound": "Ничего не найдено",
   "estimates.ui.order": "Заказ:",
   "estimates.ui.orderDate": "Дата заказа",
+  "estimates.ui.orderEstimate": "Смета",
   "estimates.ui.orderN": "№{number}",
   "estimates.ui.orderNo": "Номер заказа",
   "estimates.ui.orderSearch": "Номер заказа, клиент или адрес",

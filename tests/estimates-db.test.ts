@@ -100,6 +100,18 @@ describe("estimates API", () => {
     expect((await (await list.GET(req("/api/estimates?q=29111222&status=all"))).json()).estimates).toHaveLength(2);
   });
 
+  it("fill an empty sheet from text: the untouched blank position is replaced, a second fill appends", async () => {
+    ai.next = null;
+    const e = (await (await list.POST(req("/api/estimates", "POST", {}))).json()).estimate;
+    const r1 = await (await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "parse", text: TEXT, mode: "append", rev: e.rev }), ctx(e.id))).json();
+    expect(r1.estimate.doc.positions).toHaveLength(1);
+    expect(r1.estimate.doc.positions[0].width).toBe(2.4);
+    const r2 = await (await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "parse", text: "спальня 1,8 на 2,5 тюль Peri Tull", mode: "append", rev: r1.estimate.rev }), ctx(e.id))).json();
+    expect(r2.estimate.doc.positions.map((p: { room: string }) => p.room)).toEqual(["Virtuve", "Guļamistaba"]);
+    const stale = await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "parse", text: "x 1 на 2 тюль", mode: "append", rev: r1.estimate.rev }), ctx(e.id));
+    expect(stale.status).toBe(409);
+  });
+
   it("PDF: a real A4 PDF in LV / RU, no internal cost section", async () => {
     const e = (await (await list.GET(req("/api/estimates?q=Jānis"))).json()).estimates[0];
     const res = await pdf.GET(req(`/api/estimates/${e.id}/pdf?lang=ru`), ctx(e.id));

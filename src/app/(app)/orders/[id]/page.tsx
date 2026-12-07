@@ -30,6 +30,8 @@ import { isMeasured, rangeIssues } from "@/components/orders/measure-rules";
 import { PaymentsBlock } from "@/components/orders/payments-block";
 import { OrderNextStep, OrderProps, OrderTaskForm, ProductionTasks, type OrderTaskRow } from "@/components/orders/order-card";
 import { CreateQuoteButton } from "@/components/quote/create-quote-button";
+import { NewEstimateButton } from "@/components/estimates/new-button";
+import { canReadEstimates, canWriteEstimates, estimatesOfOrder } from "@/lib/estimates/service";
 import { OrderLinksBlock } from "@/components/client-links/cards";
 import { quoteViewStats } from "@/lib/quote-public";
 import { t as tl } from "@/i18n";
@@ -61,6 +63,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
     o.dealId ? db().select({ id: schema.deals.id, title: schema.deals.title }).from(schema.deals).where(eq(schema.deals.id, o.dealId)) : Promise.resolve([]),
   ]);
   const viewStats = await quoteViewStats(quotes.map((q) => q.id));
+  const estimates = canReadEstimates(session) ? await estimatesOfOrder(id) : [];
   const canInvoice = !!session && can(session, "finance.write", { business: "homestory", type: "invoice" });
   const orderInvoices = session && can(session, "finance.read", { business: "homestory", type: "invoice" }) ? await invoicesForOrder(id) : [];
   const userName = new Map(users.map((u) => [u.id, u.name || u.email]));
@@ -112,6 +115,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
         actions={<>
           <Link href={inboxHref} className="btn-ghost min-h-[44px]"><Icon name="chat" className="h-4 w-4" /><span className="max-sm:sr-only">{tl("orders.id.perepiska")}</span></Link>
           {sewing && live && <Link href={`/orders/${o.id}/quote`} className="btn-ghost min-h-[44px] max-sm:hidden">{tl("orders.common.kp", { number: live.number })}</Link>}
+          {estimates[0] ? <Link href={`/orders/estimates/${estimates[0].id}`} className="btn-ghost min-h-[44px] max-sm:hidden">{tl("estimates.ui.estimateN", { number: estimates[0].number })}</Link>
+            : canWriteEstimates(session) && sewing ? <NewEstimateButton orderId={o.id} className="btn-ghost min-h-[44px] max-sm:hidden" /> : null}
         </>} />
       {canEdit
         ? <div className="mb-4"><OrderStepper id={o.id} stages={stages} current={o.stage} needsQuote={sewing && o.stage === "quote" && !quote} quiet /></div>

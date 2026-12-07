@@ -207,7 +207,15 @@ for (const s of sheets) {
         const byName = (n: string) => u.rows.find((x) => x.label === n);
         const fab = ls.find((l) => l.kind === "fabric");
         const tag = m.kind === "curtain_noref" ? "noref" : "";
-        if (fab) check("curtain.fabric" + (tag ? "_noref" : ""), fab.qty, u.a.qty!, 0.1, ref(u.a.row), () => fabricCause(u, fab));
+        if (fab) {
+          check("curtain.fabric" + (tag ? "_noref" : ""), fab.qty, u.a.qty!, 0.1, ref(u.a.row), () => fabricCause(u, fab));
+          const it = b.pos.items[m.item] as CurtainItem;
+          const role = it.role ?? familyOf(it.fabric)?.role ?? "curtain";
+          const cut = /полотнами/.test(fab.why) ? "drops" : "width";
+          const recent = (s.date ?? "") >= "2026-09-01" ? ".since_2026-09" : "";
+          check(`fabric_by.${role === "tulle" ? "tulle" : role === "velvet" ? "velvet" : "dense"}.${cut}`, fab.qty, u.a.qty!, 0.1, ref(u.a.row), () => fabricCause(u, fab));
+          if (recent) check(`fabric_by.all${recent}`, fab.qty, u.a.qty!, 0.1, ref(u.a.row), () => fabricCause(u, fab));
+        }
         const w = byName("Darbs"), t = byName("Lenta"), h = byName("Furnitūra");
         const wl = ls.find((l) => l.kind === "work"), tl = ls.find((l) => l.kind === "tape"), hl = ls.find((l) => l.kind === "hooks");
         const fabOk = fab && Math.abs(fab.qty - u.a.qty!) < 0.0051;

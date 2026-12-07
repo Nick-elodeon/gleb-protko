@@ -57,7 +57,9 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
     case "parse": {
       if (b.rev !== e.rev) throw new HttpError(409, "Смета изменилась в другой вкладке: обновите страницу.");
       const { rules, catalog } = await calcContext();
-      const base = b.mode === "append" ? e.doc : { ...e.doc, positions: [] };
+      // An untouched position of the empty sheet (no sizes, no fabric, no extras) is replaced, not kept above the new ones.
+      const used = (p: (typeof e.doc.positions)[number]) => p.width || p.height || p.cornice || p.room.trim() || p.extras.length || p.blocks.some((x) => x.lines.fabric.name.trim());
+      const base = { ...e.doc, positions: b.mode === "append" ? e.doc.positions.filter(used) : [] };
       const r = await parseToDoc(b.text, { rules, catalog, actor: userActor(s.userId), entityId: id, base });
       const saved = await saveEstimate(id, r.doc, e.rev);
       return json({ estimate: saved, parse: { mode: r.mode, reasonText: r.reasonText, positions: r.positions } });

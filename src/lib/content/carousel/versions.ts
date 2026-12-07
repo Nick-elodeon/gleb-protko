@@ -60,6 +60,24 @@ export async function editSlide(postId: string, slide: number, patch: z.infer<ty
   return buildVersion({ postId, composition: carouselComposition.parse(next), caption: cur?.caption ?? "", source: "edit", instruction: `Слайд ${slide}: правка текста вручную`, actorId: actor.id ?? null });
 }
 
+/** Hand edits of several slides saved together (SA: «Сохранить как новую версию» = one version for all edited slides). */
+export async function editSlides(postId: string, edits: { slide: number; patch: z.infer<typeof SlideCopyPatch> }[], actor: Actor) {
+  if (!edits.length) throw new UserError("Нечего сохранять: изменений нет.", 400);
+  const { composition } = await editable(postId);
+  const next: CarouselComposition = structuredClone(composition);
+  for (const e of edits) {
+    const p = SlideCopyPatch.parse(e.patch);
+    const s = next.slides[e.slide - 1];
+    if (!s) throw new UserError(`Слайда ${e.slide} нет в карусели.`, 400);
+    const copy = s.copy as Record<string, unknown>;
+    for (const [k, v] of Object.entries(p)) { if (v === "") delete copy[k]; else if (v !== undefined) copy[k] = v; }
+    delete copy.alt;
+  }
+  const nums = [...new Set(edits.map((e) => e.slide))].sort((a, b) => a - b);
+  const [cur] = await db().select({ caption: schema.posts.caption }).from(schema.posts).where(eq(schema.posts.id, postId));
+  return buildVersion({ postId, composition: carouselComposition.parse(next), caption: cur?.caption ?? "", source: "edit", instruction: `${nums.length === 1 ? `Слайд ${nums[0]}` : `Слайды ${nums.join(", ")}`}: правка текста вручную`, actorId: actor.id ?? null });
+}
+
 export async function editCaption(postId: string, caption: string, hashtags: string[] | undefined, actor: Actor) {
   const { composition } = await editable(postId);
   if (caption.length > 2200) throw new UserError("Подпись длиннее 2200 знаков — Instagram её не примет.", 422);

@@ -22,3 +22,6 @@ export async function postBusiness(postId: string): Promise<Business> {
   if (!p) throw new HttpError(404, "Пост не найден");
   return p.b;
 }
+
+/** SA `canSet` (OWNER/ADMIN): the brand's look for every next carousel («Сделать дизайном бренда», «Для всех следующих»). */
+export const canSetBrandDesign = (s: Pick<Session, "role">) => s.role === "owner" || s.role === "manager";

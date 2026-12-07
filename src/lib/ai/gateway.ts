@@ -18,6 +18,7 @@
  * 5. timeout, usage, units and cost are written to the same row. For images `ai_runs.input` holds the prompt hash and
  *    asset ids, never bytes.
  */
+import { currentSignal, isCancelled, isRunCancelled, RunCancelled } from "./cancel";
 import { AGENT_BUDGET_DEFAULTS } from "./loop/budget";
 import { createHash } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -383,19 +384,27 @@ async function settle(aiRunId: string, v: { inputTokens: number; outputTokens: n
 }
 
 async function fail(aiRunId: string, msg: string, latencyMs: number) {
-  await db().update(schema.aiRuns).set({ status: "failed", error: msg.slice(0, 500), latencyMs, finishedAt: new Date() }).where(eq(schema.aiRuns.id, aiRunId));
+  const cancelled = isCancelled();
+  await db().update(schema.aiRuns).set({ status: cancelled ? "cancelled" : "failed", error: (cancelled ? "Остановлено человеком" : msg).slice(0, 500), latencyMs, finishedAt: new Date() }).where(eq(schema.aiRuns.id, aiRunId));
 }
 
+/** The provider call with its timeout and the run's cancellation signal (`withCancel`): a cancelled run stops the request itself. */
 async function withTimeout<T>(timeoutMs: number, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const run = currentSignal();
+  if (run?.aborted) throw new RunCancelled();
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);
+  const onCancel = () => ac.abort();
+  run?.addEventListener("abort", onCancel, { once: true });
   try {
     return await fn(ac.signal);
   } catch (e) {
+    if (run?.aborted) throw new RunCancelled();
     if (ac.signal.aborted) throw new TimeoutError(`Таймаут ${Math.round(timeoutMs / 1000)} с`);
     throw e;
   } finally {
     clearTimeout(timer);
+    run?.removeEventListener("abort", onCancel);
   }
 }
 class TimeoutError extends Error {}
@@ -445,6 +454,7 @@ export async function callModel(c: GatewayCall): Promise<GatewayResult> {
     ? estimateGeminiCents((await getAiConfig()).geminiTextModel, { inputTokens: inTok, maxOutputTokens: c.maxTokens, modality: "text" })
     : estimateAnthropicCents(inTok, c.maxTokens);
   let system = sys;
+  if (isCancelled()) throw new RunCancelled();
   const res = await reserve({
     meta, tier: c.tier, estimateCents: estimate, idempotencyKey: c.idempotencyKey, input: c.logInput ?? null,
     dataClasses: c.dataClasses, redactions: c.redactions,
@@ -505,6 +515,7 @@ export async function callModel(c: GatewayCall): Promise<GatewayResult> {
     return { message, aiRunId, costCents: cost, model: policy.model, provider };
   } catch (e) {
     await fail(aiRunId, (e as Error).message, Date.now() - started);
+    if (isRunCancelled(e)) throw e;
     const broke = creditRefusal(provider, e);
     if (broke) throw new AiUnavailable(broke, aiRunId);
     throw e instanceof TimeoutError ? new Error(e.message) : e;
@@ -648,6 +659,7 @@ async function geminiDirect(c: GeminiDirect, modality: "image" | "audio", extra:
   const estimate = estimateGeminiCents(model, {
     inputTokens: estimateTokens(system + userText, li.images.length), maxOutputTokens: extra.maxOutputTokens, modality, ...extra.estimateExtra,
   });
+  if (isCancelled()) throw new RunCancelled();
   const res = await reserve({
     meta, tier: "main", estimateCents: estimate, idempotencyKey: c.idempotencyKey, units: extra.units, ...(model !== geminiModel(cfg, modality) ? { model } : {}),
     // Journal: masked prompt hash and asset ids, never image or audio bytes.
@@ -668,6 +680,7 @@ async function geminiDirect(c: GeminiDirect, modality: "image" | "audio", extra:
     return { out, aiRunId: res.aiRunId, model: res.policy.model, started, policyModel: res.policy.model };
   } catch (e) {
     await fail(res.aiRunId, (e as Error).message, Date.now() - started);
+    if (isRunCancelled(e)) throw e;
     const broke = creditRefusal("gemini", e);
     if (broke) throw new AiUnavailable(broke, res.aiRunId);
     throw e instanceof TimeoutError ? new Error(e.message) : e;
@@ -701,6 +714,7 @@ export async function generateImage(c: GenerateImageCall): Promise<GenerateImage
     return { images, text, aiRunId, costCents: cost, model };
   } catch (e) {
     await fail(aiRunId, (e as Error).message, Date.now() - started);
+    if (isRunCancelled(e)) throw e;
     const broke = creditRefusal("gemini", e);
     if (broke) throw new AiUnavailable(broke, aiRunId);
     throw e;
@@ -729,6 +743,7 @@ export async function transcribeAudio(c: TranscribeAudioCall): Promise<Transcrib
     return { text, aiRunId, costCents: cost, model };
   } catch (e) {
     await fail(aiRunId, (e as Error).message, Date.now() - started);
+    if (isRunCancelled(e)) throw e;
     const broke = creditRefusal("gemini", e);
     if (broke) throw new AiUnavailable(broke, aiRunId);
     throw e;
@@ -753,6 +768,7 @@ export async function geminiAudioText(c: Omit<GeminiDirect, "untrusted"> & { aud
     return { text, aiRunId, costCents: cost, model };
   } catch (e) {
     await fail(aiRunId, (e as Error).message, Date.now() - started);
+    if (isRunCancelled(e)) throw e;
     const broke = creditRefusal("gemini", e);
     if (broke) throw new AiUnavailable(broke, aiRunId);
     throw e;

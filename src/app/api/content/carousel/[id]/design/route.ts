@@ -2,7 +2,7 @@ import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { route, json, uuidParam } from "@/lib/http";
-import { guard, postBusiness } from "@/lib/content/carousel/guard";
+import { guard, postBusiness, canSetBrandDesign } from "@/lib/content/carousel/guard";
 import { galleryView, variantLooks, logoUrlOf } from "@/lib/content/carousel/gallery";
 import { currentLayers } from "@/lib/content/carousel/build";
 import { postDesignOfLayers } from "@/lib/content/carousel/design-store";
@@ -29,9 +29,9 @@ async function loadPost(id: string) {
 /** «Дизайн» gallery of one carousel: every look on its own cover text and format; `current` = its look and own DNA («Стиль этой карусели»). */
 export const GET = route(async (_req: Request, ctx: Ctx) => {
   const id = uuidParam((await ctx.params).id);
-  await guard(await postBusiness(id));
+  const { s } = await guard(await postBusiness(id));
   const { p, layers, cover, lang, format } = await loadPost(id);
-  return json(await galleryView({ business: p.business, format, language: lang, request: p.brief, cover, current: postDesignOfLayers(layers), logoUrl: await logoUrlOf(p.business) }));
+  return json({ ...(await galleryView({ business: p.business, format, language: lang, request: p.brief, cover, current: postDesignOfLayers(layers), logoUrl: await logoUrlOf(p.business) })), canSet: canSetBrandDesign(s) });
 });
 
 const Variants = z.object({ action: z.literal("variants"), text: z.string().max(120).default(""), chips: z.array(z.enum(REFINE_AXES)).max(4).default([]) });

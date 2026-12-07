@@ -202,3 +202,20 @@ describe("WP4 creation screen: stages and percent from the run's own events", ()
     expect(p!.brief).toBe("Карусель про уют");
   });
 });
+
+describe("controller fixes: one version per save, Stories only as stories", () => {
+  it("hand edits of two slides are saved as ONE version", async () => {
+    const p = await made("4:5");
+    const r = await ver.editSlides(p.id, [{ slide: 2, patch: { headline: "Мягкий тёплый свет" } }, { slide: 3, patch: { body: "Лён и дерево дают покой" } }], actor(ownerId));
+    expect(r.version).toBe(p.currentVersion + 1);
+    const c = (await D().select().from(S().posts).where(eq(S().posts.id, p.id)))[0]!.composition as { slides: { copy: { headline: string; body: string } }[] };
+    expect(c.slides[1]!.copy.headline).toBe("Мягкий тёплый свет");
+    expect(c.slides[2]!.copy.body).toBe("Лён и дерево дают покой");
+  }, 120_000);
+
+  it("a Stories 9:16 carousel cannot be forced into the feed", async () => {
+    const p = await made("9:16");
+    const posts = await import("@/lib/posts");
+    await expect(posts.approvePost(p.id, new Date(Date.now() + 3 * 3600_000), "owner", { format: "feed", userId: ownerId })).rejects.toThrow(/только как сториз/);
+  }, 120_000);
+});

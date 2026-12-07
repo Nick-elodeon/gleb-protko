@@ -198,7 +198,7 @@ export function DesignGallery({ open, onClose, business, postId, format, request
   const footer = (
     <>
       <span className="mr-auto self-center text-sm" aria-live="polite"><span className="text-muted">{t("content.dg.selected")}:</span> <b>{lookName(sel, view)}</b></span>
-      {view && view.auto.key !== sel && sel !== "reroll" && (
+      {view && (view as GalleryView & { canSet?: boolean }).canSet && view.auto.key !== sel && sel !== "reroll" && (
         <button type="button" className="btn-ghost" disabled={Boolean(acting) || busy} title={t("content.design.pinHint")}
           onClick={() => void post({ action: "default", choice: sel }, t("content.dg.pinnedNext"))} data-testid="dg-pin">{t("content.dg.useNext")}</button>
       )}

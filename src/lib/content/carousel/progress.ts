@@ -29,7 +29,8 @@ export function generationProgress(events: GenEvent[], now = Date.now()): GenPro
   const startedAt = ms(run[0]!.at);
   const has = (t: string) => run.some((e) => e.type === `carousel.${t}`);
   const last = (t: string) => [...run].reverse().find((e) => e.type === `carousel.${t}`);
-  const end = (["done", "failed", "cancelled", "manual"] as const).find((t) => has(t)) ?? null;
+  // «Остановить» wins over a late result of the same run
+  const end = (["cancelled", "done", "failed", "manual"] as const).find((t) => has(t)) ?? null;
   let stage: GenStage = 0, percent = 5;
   if (has("compose")) {
     stage = 1;

@@ -43,3 +43,20 @@ export const stageLabel = (i: number) => [t("content.gen.stage0"), t("content.ge
 export const tabLabel = (k: string) => pick({ text: () => t("content.cw.tab.text"), look: () => t("content.cw.tab.look"), bg: () => t("content.cw.tab.bg"), ai: () => t("content.cw.tab.ai") }, k);
 export const axisLabel = (k: string) => pick({ colors: () => t("content.cs.axis.colors"), layout: () => t("content.cs.axis.layout"), photo: () => t("content.cs.axis.photo") }, k);
 export const chipWords = () => [t("content.dg.chip1"), t("content.dg.chip2"), t("content.dg.chip3")];
+
+/** Name of a layer on the slide (SA layout-editor `label`): known parts by id, numbered list items, otherwise by kind. */
+export function layerLabel(e: { id: string; kind: string }): string {
+  const byId = pick({
+    headline: () => t("content.le.part.headline"), body: () => t("content.le.part.body"), "brand-name": () => t("content.le.part.kicker"), "cta-label": () => t("content.le.part.ctaLabel"),
+    "cta-button": () => t("content.le.part.ctaButton"), counter: () => t("content.le.part.counter"), "brand-address": () => t("content.le.part.address"), "brand-footer": () => t("content.le.part.footer"),
+    logo: () => t("content.le.part.logo"), "product-card": () => t("content.le.part.product"), "product-title": () => t("content.le.part.productTitle"), "product-price": () => t("content.le.part.price"),
+    "brand-mark": () => t("content.le.part.mark"), base: () => t("content.le.part.base"),
+  }, e.id);
+  if (byId) return byId;
+  const item = /^item-(\d+)$/u.exec(e.id);
+  if (item) return t("content.le.part.item", { n: Number(item[1]) });
+  return pick({
+    text: () => t("content.le.kind.text"), rect: () => t("content.le.kind.rect"), circle: () => t("content.le.kind.circle"), image: () => t("content.le.kind.image"),
+    logo: () => t("content.le.kind.logo"), product: () => t("content.le.kind.product"), path: () => t("content.le.kind.path"), pattern: () => t("content.le.kind.pattern"), gradient: () => t("content.le.kind.gradient"),
+  }, e.kind, t("content.le.kind.other"));
+}

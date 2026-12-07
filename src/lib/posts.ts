@@ -417,6 +417,8 @@ export async function approvePost(postId: string, when: "now" | "slot" | Date, a
   // M1-11: the publication gate of pool materials (people without the shoot's «люди согласны», unchecked people, minors, unconfirmed rights).
   await assertPostMaterialsAllowed(postId);
   if (reelNeedsMontage(post)) throw new UserError(needsMontageText(), 409);
+  // a Stories 9:16 carousel is too tall for the feed (Instagram takes 4:5 … 1.91:1): it goes out only as stories, whoever asks otherwise
+  if (opts.format === "feed" && post.format === "carousel" && post.carouselOptions?.format === "9:16") throw new UserError("Карусель в формате Stories 9:16 публикуется только как сториз.", 400);
   // Wave 5 (B): a carousel with unresolved stop-checks never goes out, whichever path approves it (card, Telegram, post page, API).
   const quality = post.quality as { pass?: boolean; blocks?: { label: string; slide?: number }[] } | null;
   if (post.currentVersion > 0 && quality && quality.pass === false) {

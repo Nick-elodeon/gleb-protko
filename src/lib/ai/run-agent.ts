@@ -7,6 +7,7 @@
  * manual_pending) and a task `kind='ai_step'` for a person, with a form from the output schema and a prefill from facts.
  * Nothing is invented: the manual step starts empty except for facts.
  */
+import { isRunCancelled, throwIfCancelled } from "./cancel";
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "../db";
@@ -252,6 +253,8 @@ async function execute<I, O>(def: AgentDef<I, O>, entity: AgentEntity, input: I,
     const b = message.content.find((x) => x.type === "tool_use");
     raw = b && "input" in b ? b.input : null;
   } catch (e) {
+    // a cancelled run (the person pressed «Остановить»): no manual step, no retry — the caller stops
+    if (isRunCancelled(e)) { await db().update(schema.aiRuns).set({ status: "cancelled", finishedAt: new Date() }).where(eq(schema.aiRuns.id, aiRunId)); throw e; }
     if (e instanceof AiUnavailable) {
       if (opts.noManualStep) return { mode: "manual", runId: aiRunId, reason: e.reason, reasonText: REFUSAL_TEXT[e.reason] };
       return toManual(def, entity, input, actor, ctx, aiRunId, e.reason, opts);
@@ -291,6 +294,7 @@ async function execute<I, O>(def: AgentDef<I, O>, entity: AgentEntity, input: I,
   }
   await setRunOutput(aiRunId, out);
   if (loop.ownerRules.length) await markApplied(loop.ownerRules.map((r) => r.id)).catch(() => undefined);
+  throwIfCancelled();
   if (!def.approval && def.apply && !opts.noManualStep) await def.apply(out, { entity, input, actor, runId: aiRunId, mode: "ai" });
   return { mode: "ai", runId: aiRunId, output: out, needsApproval: !!def.approval };
 }

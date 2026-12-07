@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { route, json } from "@/lib/http";
+import { HttpError } from "@/lib/auth";
+import { canSetBrandDesign } from "@/lib/content/carousel/guard";
 import { guard, BusinessId } from "@/lib/content/carousel/guard";
 import { galleryView, logoUrlOf } from "@/lib/content/carousel/gallery";
 import { parseStoredFormat } from "@/lib/content/carousel/format";
@@ -10,12 +12,12 @@ import { PICKABLE_TEMPLATES, type BrandDesign } from "@/lib/content/carousel/des
 export const GET = route(async (req: Request) => {
   const url = new URL(req.url);
   const business = BusinessId.parse(url.searchParams.get("business"));
-  await guard(business);
+  const { s } = await guard(business);
   const lang = url.searchParams.get("language");
-  return json(await galleryView({
+  return json({ ...(await galleryView({
     business, format: parseStoredFormat(url.searchParams.get("format")), request: (url.searchParams.get("request") ?? "").slice(0, 400),
     language: lang === "ru" || lang === "lv" || lang === "en" ? lang : undefined, logoUrl: await logoUrlOf(business),
-  }));
+  })), canSet: canSetBrandDesign(s) });
 });
 
 const Action = z.discriminatedUnion("action", [
@@ -31,8 +33,11 @@ const Action = z.discriminatedUnion("action", [
 export const POST = route(async (req: Request) => {
   const body = await req.json() as { business?: unknown };
   const business = BusinessId.parse(body.business);
-  const { actor } = await guard(business);
+  const { s, actor } = await guard(business);
   const a = Action.parse(body);
+  // SA rights: «Мои стили» and the style description — anyone who creates content (canCreate); the brand's look for every next
+  // carousel — only the owner and the manager (canSet, SA OWNER/ADMIN)
+  if (a.action === "default" && !canSetBrandDesign(s)) throw new HttpError(403, "Дизайн бренда для всех следующих каруселей меняют владелец и менеджер.");
   switch (a.action) {
     case "style-text": return json({ ok: true, styleText: await setStyleText(business, a.text, actor) });
     case "save": return json({ ok: true, saved: await saveStyle(business, { dna: a.dna, name: a.name }, actor) });

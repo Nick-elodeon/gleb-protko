@@ -27,6 +27,8 @@ import { GenerationLive, GenerationStopped, GenerationFailed } from "@/component
 import { CarouselViewer, type ViewerSlide } from "@/components/content/carousel/carousel-viewer";
 import { DesignGallery } from "@/components/content/carousel/design-gallery";
 import { StyleBlock } from "@/components/content/carousel/style-block";
+import { useLayoutEditor, EditorCanvas, TextPane, LookPane, BackgroundPane } from "@/components/content/carousel/layout-editor";
+import { layerLabel } from "@/components/content/carousel/labels";
 
 type Issue = { code: string; label: string; detail: string; slide?: number };
 type Slide = ViewerSlide & { copy: { headline: string; body: string; kicker?: string; accent?: string; cta?: string } };
@@ -77,8 +79,8 @@ function Pop({ label, trigger, children, testid }: { label: string; trigger: Rea
   );
 }
 
-export function CarouselPanel({ postId, files: _files, aiReady, editor = false, canApprove = true, scheduledAt = null, back }: {
-  postId: string; files: Record<string, string>; aiReady: boolean; editor?: boolean; canApprove?: boolean; scheduledAt?: string | null; back?: { href: string; label: string };
+export function CarouselPanel({ postId, files: _files, aiReady, editor = false, canApprove = true, scheduledAt: _scheduledAt = null, back, canSetDesign = false }: {
+  postId: string; files: Record<string, string>; aiReady: boolean; editor?: boolean; canApprove?: boolean; scheduledAt?: string | null; back?: { href: string; label: string }; /** SA canSet: owner / manager may make a look the brand's default. */ canSetDesign?: boolean;
 }) {
   const router = useRouter();
   const backLink = back ?? { href: "/content/plan", label: t("content.postPage.plan") };
@@ -96,7 +98,6 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   const [publishOpen, setPublishOpen] = useState(false);
   const [delOpen, setDelOpen] = useState(false);
   const [redoOpen, setRedoOpen] = useState(false);
-  const [when, setWhen] = useState<string | null>(scheduledAt);
   const [instr, setInstr] = useState("");
   const [aiScope, setAiScope] = useState<"slide" | "all">("slide");
   const [cmp, setCmp] = useState<[number, number] | null>(null);
@@ -125,12 +126,19 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   const count = slides.length;
   const slide = slides[index];
   const draftOf = (i: number) => drafts[i] ?? { headline: slides[i]?.copy.headline ?? "", body: slides[i]?.copy.body ?? "" };
-  const dirty = Object.entries(drafts).filter(([i, v]) => slides[+i] && (v.headline !== slides[+i]!.copy.headline || v.body !== slides[+i]!.copy.body)).map(([i]) => +i);
+  const formDirty = Object.entries(drafts).filter(([i, v]) => slides[+i] && (v.headline !== slides[+i]!.copy.headline || v.body !== slides[+i]!.copy.body)).map(([i]) => +i);
   const setDraft = (i: number, v: { headline: string; body: string }) => setHist((h) => ({ stack: [...h.stack.slice(0, h.at + 1), { ...h.stack[h.at], [i]: v }].slice(-60), at: Math.min(h.at + 1, 59) }));
-  const undo = () => setHist((h) => ({ ...h, at: Math.max(0, h.at - 1) }));
-  const redo = () => setHist((h) => ({ ...h, at: Math.min(h.stack.length - 1, h.at + 1) }));
   const resetDrafts = () => setHist({ stack: [{}], at: 0 });
   useEffect(() => { resetDrafts(); }, [d?.post.currentVersion]);
+  // SA «Правка»: the slide on the stage is the editable layout (drag, size, colour, background), all slides saved as one version.
+  // Without the slide editor (flag `content.editor` or rights) the text form below stands in, also saved as one version.
+  const ed = useLayoutEditor({ postId, version: d?.post.currentVersion ?? 0, slideIndex: index, enabled: editor && mode === "edit" && Boolean(d?.post.outputAssetIds.length), onSaved: () => void load() });
+  const canvasMode = editor && Boolean(ed.layout);
+  const dirty = canvasMode ? ed.dirty : formDirty;
+  const undo = () => (canvasMode ? ed.undo() : setHist((h) => ({ ...h, at: Math.max(0, h.at - 1) })));
+  const redo = () => (canvasMode ? ed.redo() : setHist((h) => ({ ...h, at: Math.min(h.stack.length - 1, h.at + 1) })));
+  const canUndo = canvasMode ? ed.canUndo : hist.at > 0;
+  const canRedo = canvasMode ? ed.canRedo : hist.at < hist.stack.length - 1;
   useEffect(() => { const r = d?.ratings.find((x) => x.slide === index + 1); setRate(r ? { sentiment: r.sentiment as "good" | "bad", reasons: r.reasons } : { sentiment: null, reasons: [] }); }, [d?.ratings, index]);
   useEffect(() => { if (index >= count && count) setIndex(0); }, [count, index]);
 
@@ -165,6 +173,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
       const el = e.target as HTMLElement;
       if (viewer || galleryOpen || publishOpen || document.querySelector("[data-modal-layer]")) return;
       const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable;
+      if (mode === "edit" && canvasMode && ed.onKey(e)) return;
       if (mode === "edit" && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
       if (typing || el.closest("[role=tablist],[role=radiogroup]") || !count) return;
       if (e.key === "ArrowLeft") setIndex((v) => (v - 1 + count) % count);
@@ -172,7 +181,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [count, mode, viewer, galleryOpen, publishOpen]);
+  });
   // unsaved slide edits: the browser asks before the tab closes
   useEffect(() => {
     if (!dirty.length) return;
@@ -198,8 +207,8 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
         {generating && !stale && <GenerationLive progress={d.progress} format={format} busy={busy} onStop={() => void act({ action: "cancel" }, t("content.gen.stopped"))} />}
         {stale && <div className="card space-y-3 p-5"><p className="text-sm">{t("content.cw.stale")}</p><button className="btn-primary" disabled={busy} onClick={() => void act({ action: "regenerate" }, t("content.cw.restarting"))} data-testid="carousel-restart">{t("content.gen.createAgain")}</button></div>}
         {!generating && d.manualTaskId && <p className="card p-4 text-sm" role="status">{t("content.cw.manual", { why: d.manualReason === "no_key" ? t("content.cw.manualNoKey") : t("content.cw.manualHuman") })} <Link href={`/tasks/${d.manualTaskId}`} className="font-bold text-primary">{t("content.cw.manualFill")}</Link></p>}
-        {!generating && !d.manualTaskId && d.progress.ended === "cancelled" && <GenerationStopped request={p.brief} busy={busy} back={backLink} onRestart={() => void act({ action: "regenerate", manual: !aiReady || undefined }, t("content.cw.restarting"))} />}
-        {!generating && !d.manualTaskId && d.progress.ended !== "cancelled" && <GenerationFailed error={p.error ?? t("content.gen.failedUnknown")} busy={busy} onRestart={() => void act({ action: "regenerate", manual: !aiReady || undefined }, t("content.cw.restarting"))} />}
+        {!generating && !d.manualTaskId && d.progress.ended === "cancelled" && <GenerationStopped postId={postId} request={p.brief} busy={busy} back={backLink} onRestart={() => void act({ action: "regenerate", manual: !aiReady || undefined }, t("content.cw.restarting"))} />}
+        {!generating && !d.manualTaskId && d.progress.ended !== "cancelled" && <GenerationFailed postId={postId} error={p.error ?? t("content.gen.failedUnknown")} busy={busy} onRestart={() => void act({ action: "regenerate", manual: !aiReady || undefined }, t("content.cw.restarting"))} />}
       </section>
     );
   }
@@ -218,12 +227,11 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   const currentKey = !d.design || d.design.mode === "style" ? "style" : d.design.mode === "template" ? d.design.template ?? "style" : "unique";
   const blocked = !q?.pass;
 
+  /** All edited slides as ONE version (SA «Сохранить как новую версию»). */
   async function saveEdits() {
-    for (const i of dirty) {
-      const v = drafts[i]!;
-      if (!(await act({ action: "edit", slide: i + 1, patch: { headline: v.headline, body: v.body } }, t("content.cw.savedVersion")))) return;
-    }
-    resetDrafts();
+    if (canvasMode) { await ed.save(); return; }
+    const edits = dirty.map((i) => ({ slide: i + 1, patch: { headline: drafts[i]!.headline, body: drafts[i]!.body } }));
+    if (await act({ action: "edits", edits }, t("content.cw.savedVersion"))) resetDrafts();
   }
   async function askAi() {
     if (instr.trim().length < 2) return;
@@ -233,13 +241,6 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   async function submit() {
     if (await act({ action: "submit" }, t("content.cw.submitted"))) { writeMoment(postId, p.currentVersion, { kind: "submitted" }); setMoment({ kind: "submitted" }); }
   }
-  async function planAt() {
-    if (!when) return;
-    if (planned && !(await postCall("POST", { action: "unschedule" }, t("content.editor.snyatoSRaspisaniya")))) return;
-    if (await postCall("POST", { action: "approve", when }, t("content.carouselPanel.zaplanirovano"))) {
-      writeMoment(postId, p.currentVersion, { kind: "approved", when }); setMoment({ kind: "approved", when }); setPublishOpen(false);
-    }
-  }
   const applyVariant = async (dna: Dna) => act({ action: "design", choice: "variant", dna }, t("content.cs.applied"));
 
   // the one main action of the bar (SA: depends on what the person is doing right now)
@@ -248,7 +249,7 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
   let zipPrimary = false;
   if (readOnly) primary = { label: t("content.cw.needCurrent"), disabled: true, testid: "cw-primary-readonly" };
   else if (running) primary = { label: t("content.cw.running"), disabled: true, testid: "cw-primary-running" };
-  else if (dirty.length) primary = { label: busy ? t("content.cw.saving") : t("content.cw.saveVersion"), onClick: () => void saveEdits(), disabled: busy || dirty.some((i) => !drafts[i]!.headline.trim()), testid: "cw-primary-save" };
+  else if (dirty.length) primary = { label: busy ? t("content.cw.saving") : t("content.cw.saveVersion"), onClick: () => void saveEdits(), disabled: busy || ed.saving || (canvasMode ? ed.errors.length > 0 : dirty.some((i) => !drafts[i]!.headline.trim())), testid: "cw-primary-save" };
   else if (editing && tab === "ai") primary = { label: aiReady ? t("content.cw.askAi") : t("content.cw.toHuman"), onClick: () => void askAi(), disabled: busy || instr.trim().length < 2, testid: "cw-primary-ai" };
   else if (locked || planned) { zipPrimary = true; primary = { label: t("content.cw.zip"), onClick: () => { window.location.href = `/api/content/carousel/${postId}/export?kind=zip`; }, testid: "cw-primary-zip" }; }
   else if (canApprove) primary = { label: t("content.cw.publish"), onClick: () => setPublishOpen(true), disabled: busy || blocked, testid: "cw-primary-publish" };
@@ -374,20 +375,34 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
         {/* stage */}
         <section className="order-1 grid justify-items-center gap-3 xl:order-none" aria-label={t("content.cw.slide")}>
           <div className={clsx("relative transition-opacity", designing && "pointer-events-none opacity-50")} style={{ width: stageWidth }} aria-busy={Boolean(designing)}>
-            <div className="w-full overflow-hidden rounded-2xl bg-stone-2 shadow-pop" style={{ aspectRatio: aspect }}>
+            {editing && canvasMode && (
+              <div className="absolute left-1/2 top-[-6px] z-10 flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-xl border border-line bg-white p-1 shadow-pop" role="toolbar" aria-label={t("content.le.floating")} data-testid="le-floating">
+                <span className="whitespace-nowrap px-2 text-xs font-semibold">{ed.selected ? layerLabel(ed.selected) : ""}</span>
+                <button type="button" className="btn-quiet min-h-[36px] px-2 text-sm" aria-label={t("content.le.smaller")} onClick={() => ed.nudgeSize(-6)}>A−</button>
+                <button type="button" className="btn-quiet min-h-[36px] px-2 text-sm" aria-label={t("content.le.bigger")} onClick={() => ed.nudgeSize(6)}>A+</button>
+                <button type="button" className="btn-quiet min-h-[36px] px-2 text-xs" aria-label={t("content.le.allProps")} onClick={() => { setTab("look"); window.setTimeout(() => document.getElementById("le-size")?.focus(), 0); }}>{t("content.le.props")}</button>
+              </div>
+            )}
+            {editing && canvasMode ? <div className="shadow-pop rounded-2xl"><EditorCanvas ed={ed} onPick={() => setTab((x) => (x === "ai" ? "look" : x))} /></div> : <div className="w-full overflow-hidden rounded-2xl bg-stone-2 shadow-pop" style={{ aspectRatio: aspect }}>
               {urls[index] ? (
                 <button type="button" className="block h-full w-full cursor-zoom-in" aria-label={t("content.cw.openLarge", { n: index + 1 })} onClick={() => setViewer(true)} data-testid="cw-open-viewer">
                   <img src={urls[index]!} alt={d.alts[index] ?? t("content.cw.slideN", { n: index + 1 })} onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" />
                 </button>
               ) : <div className="grid h-full place-items-center text-muted" role="img" aria-label={t("content.cw.slideN", { n: index + 1 })}>—</div>}
-            </div>
-            {d.sources?.[index] && !readOnly && <span className="absolute bottom-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-micro font-bold text-ink" data-testid={`source-${index + 1}`}>{slideSourceLabel(d.sources[index])}</span>}
+            </div>}
+            {d.sources?.[index] && !readOnly && !(editing && canvasMode) && <span className="absolute bottom-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-micro font-bold text-ink" data-testid={`source-${index + 1}`}>{slideSourceLabel(d.sources[index])}</span>}
           </div>
           <div className="flex items-center justify-between gap-2" style={{ width: stageWidth }}>
             <button type="button" className="btn-ghost grid min-h-[44px] min-w-[44px] place-items-center text-lg" aria-label={t("content.cw.prev")} onClick={() => go(-1)}>‹</button>
             <div className="flex-1 text-center font-semibold" aria-live="polite">{t("content.cw.slideOf", { n: index + 1, m: count })}<small className="block font-normal text-muted">{slide ? roleLabel(slide.role) : ""}</small></div>
             <button type="button" className="btn-ghost grid min-h-[44px] min-w-[44px] place-items-center text-lg" aria-label={t("content.cw.next")} onClick={() => go(1)}>›</button>
           </div>
+          {editing && canvasMode && (ed.message || ed.errors.length > 0) && (
+            <div className="space-y-1 text-sm" style={{ width: stageWidth }}>
+              {ed.errors.map((i) => <p key={i} role="alert" className="text-bad-text">{t("content.le.slideError", { n: i + 1 })}</p>)}
+              {ed.message && <p role={ed.message.kind === "error" ? "alert" : "status"} className={ed.message.kind === "error" ? "text-bad-text" : "text-ok-text"}>{ed.message.text}</p>}
+            </div>
+          )}
           {designing && (
             <div role="status" aria-live="polite" data-testid="design-busy" style={{ width: stageWidth }}>
               <div className="flex items-center gap-2 text-sm font-semibold text-primary"><span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-hidden />{t("content.design.busy")}</div>
@@ -480,32 +495,35 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
               <div className="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label={t("content.cw.editTabs")}>
                 {(["text", "look", "bg", "ai"] as const).map((k) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={clsx("min-h-[44px] whitespace-nowrap border-b-[3px] px-3 text-sm font-semibold", tab === k ? "border-primary text-ink" : "border-transparent text-muted")} data-testid={`cw-tab-${k}`}>{tabLabel(k)}</button>)}
               </div>
-              {tab === "text" && (
+              {tab === "text" && canvasMode && <TextPane ed={ed} />}
+              {tab === "text" && !canvasMode && (
                 <section className="space-y-3" role="tabpanel">
                   <div><label className="label" htmlFor="sl-h">{t("content.cw.headline")}</label><input id="sl-h" className="input" value={draftOf(index).headline} maxLength={120} onChange={(e) => setDraft(index, { ...draftOf(index), headline: e.target.value })} /></div>
                   <div><label className="label" htmlFor="sl-b">{t("content.cw.body")}</label><textarea id="sl-b" className="input resize-y" rows={4} value={draftOf(index).body} maxLength={400} onChange={(e) => setDraft(index, { ...draftOf(index), body: e.target.value })} /></div>
                   <p className="text-xs text-muted">{t("content.cw.textFree")}</p>
                 </section>
               )}
+              {tab === "look" && canvasMode && <LookPane ed={ed} />}
               {tab === "look" && (
-                <section className="space-y-3 text-sm" role="tabpanel">
+                <section className={clsx("space-y-3 text-sm", canvasMode && "border-t border-line pt-3")} role="tabpanel">
                   <p><b>{t("content.design.title")}:</b> {designName}</p>
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" className="btn-primary" disabled={busy} onClick={() => setGalleryOpen(true)} data-testid="cw-open-gallery">{t("content.cw.changeDesign")}</button>
-                    <button type="button" className="btn-ghost" disabled={busy} onClick={() => void act({ action: "design", choice: "reroll" }, t("content.design.changed"))}>{t("content.design.reroll")}</button>
-                    <button type="button" className="btn-ghost" disabled={busy} title={t("content.design.pinHint")} onClick={() => void act({ action: "design", choice: "current", pin: true }, t("content.design.pinned"))}>{t("content.design.pin")}</button>
+                    <button type="button" className="btn-primary" disabled={busy || dirty.length > 0} onClick={() => setGalleryOpen(true)} data-testid="cw-open-gallery">{t("content.cw.changeDesign")}</button>
+                    <button type="button" className="btn-ghost" disabled={busy || dirty.length > 0} onClick={() => void act({ action: "design", choice: "reroll" }, t("content.design.changed"))}>{t("content.design.reroll")}</button>
+                    {canSetDesign && <button type="button" className="btn-ghost" disabled={busy || dirty.length > 0} title={t("content.design.pinHint")} onClick={() => void act({ action: "design", choice: "current", pin: true }, t("content.design.pinned"))}>{t("content.design.pin")}</button>}
                   </div>
-                  <p className="text-xs text-muted">{t("content.cw.lookFree")}</p>
+                  <p className="text-xs text-muted">{dirty.length > 0 ? t("content.le.saveFirst") : t("content.cw.lookFree")}</p>
                   {editor && <Link href={`/content/posts/${postId}/editor`} className="btn-ghost inline-flex min-h-[44px] items-center" data-testid="open-editor-look">{t("content.cw.openLayers")}</Link>}
                 </section>
               )}
+              {tab === "bg" && canvasMode && <BackgroundPane ed={ed} />}
               {tab === "bg" && (
-                <section className="space-y-2 text-sm" role="tabpanel" data-testid="slide-source">
+                <section className={clsx("space-y-2 text-sm", canvasMode && "border-t border-line pt-3")} role="tabpanel" data-testid="slide-source">
                   <div className="flex flex-wrap items-center gap-2 text-xs"><b>{t("content.slideSource.title")}:</b>{d.sources?.[index] && <span className="chip border border-line px-2 py-0.5">{slideSourceLabel(d.sources[index]!)}</span>}</div>
                   <div className="flex flex-wrap gap-2">
-                    {d.sources?.[index] !== "design" && <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy} onClick={() => void act({ action: "source", slide: index + 1, source: "design" }, t("content.slideSource.changed"))}>{t("content.slideSource.toDesign")}</button>}
-                    {d.sources?.[index] !== "ai" && <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy} onClick={() => void act({ action: "source", slide: index + 1, source: "ai" }, t("content.slideSource.changed"))}>{t("content.slideSource.toAi")}</button>}
-                    <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy} onClick={() => void act({ action: "source", slide: index + 1, source: "brand-photo" }, t("content.slideSource.changed"))}>{t("content.slideSource.toPhoto")}</button>
+                    {d.sources?.[index] !== "design" && <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy || dirty.length > 0} onClick={() => void act({ action: "source", slide: index + 1, source: "design" }, t("content.slideSource.changed"))}>{t("content.slideSource.toDesign")}</button>}
+                    {d.sources?.[index] !== "ai" && <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy || dirty.length > 0} onClick={() => void act({ action: "source", slide: index + 1, source: "ai" }, t("content.slideSource.changed"))}>{t("content.slideSource.toAi")}</button>}
+                    <button className="btn-ghost px-3 py-1.5 text-xs" disabled={busy || dirty.length > 0} onClick={() => void act({ action: "source", slide: index + 1, source: "brand-photo" }, t("content.slideSource.changed"))}>{t("content.slideSource.toPhoto")}</button>
                   </div>
                   <p className="text-xs text-muted">{t("content.slideSource.hint")}</p>
                 </section>
@@ -530,9 +548,9 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
       <div className="sticky bottom-3 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-white px-3 py-2.5 shadow-pop" role="region" aria-label={t("content.cw.actions")} data-testid="cw-actionbar">
         <div className="min-w-0 flex-1 truncate text-sm" aria-live="polite"><b>{stateLine}</b></div>
         {editing && dirty.length > 0 && <>
-          <button type="button" className="btn-ghost min-h-[44px] min-w-[44px]" aria-label={t("content.cw.undo")} disabled={hist.at === 0} onClick={undo} data-testid="cw-undo">↶</button>
-          <button type="button" className="btn-ghost min-h-[44px] min-w-[44px]" aria-label={t("content.cw.redo")} disabled={hist.at >= hist.stack.length - 1} onClick={redo} data-testid="cw-redo">↷</button>
-          {dirty.includes(index) && <button type="button" className="btn-ghost min-h-[44px]" onClick={() => setDraft(index, { headline: slides[index]!.copy.headline, body: slides[index]!.copy.body })}>{t("content.cw.reset")}</button>}
+          <button type="button" className="btn-ghost min-h-[44px] min-w-[44px]" aria-label={t("content.cw.undo")} disabled={!canUndo} onClick={undo} data-testid="cw-undo">↶</button>
+          <button type="button" className="btn-ghost min-h-[44px] min-w-[44px]" aria-label={t("content.cw.redo")} disabled={!canRedo} onClick={redo} data-testid="cw-redo">↷</button>
+          {dirty.includes(index) && <button type="button" className="btn-ghost min-h-[44px]" onClick={() => (canvasMode ? ed.resetSlide() : setDraft(index, { headline: slides[index]!.copy.headline, body: slides[index]!.copy.body }))}>{t("content.cw.reset")}</button>}
         </>}
         {!zipPrimary && <a className="btn-ghost inline-flex min-h-[44px] items-center" href={`/api/content/carousel/${postId}/export?kind=zip`} aria-label={t("content.cw.zipAria")} data-testid="cw-zip">ZIP</a>}
         {!readOnly && !editing && !dirty.length && !locked && !running && <button type="button" className="btn-ghost min-h-[44px]" onClick={() => { setMode("edit"); setTab("ai"); }} data-testid="cw-request">{t("content.cw.requestChanges")}</button>}
@@ -543,15 +561,13 @@ export function CarouselPanel({ postId, files: _files, aiReady, editor = false, 
       <CarouselViewer open={viewer} onClose={() => setViewer(false)} files={urls} slides={slides} start={index} title={title} status={statusText} caption={p.caption} format={format} language={p.language} />
       <DesignGallery open={galleryOpen} onClose={() => setGalleryOpen(false)} business={p.business} postId={postId} value={currentKey} apply busy={busy}
         onPick={(key) => { setGalleryOpen(false); void act({ action: "design", choice: key }, t("content.design.changed")); }} />
-      <Dialog open={publishOpen} onClose={() => setPublishOpen(false)} title={t("content.cw.publishTitle")} description={format === "9:16" ? t("content.cfmt.storyNote") : undefined}>
-        <div className="space-y-3" data-testid="publish-time">
-          {planned && p.scheduledAt && <p className="text-sm font-bold">{t("content.editor.vyydet", { when: fmtWhen(p.scheduledAt) })}</p>}
-          <DateTimeField value={when} onChange={setWhen} hint={false} disabled={busy} className="w-full" />
-          {when && tooSoon(when) && <p className="text-xs text-muted">{t("content.editor.vybertiteVremyaPozzhe")}</p>}
-          <button className="btn-primary w-full" disabled={busy || !when || tooSoon(when) || blocked} onClick={() => void planAt()} data-testid="cw-plan">{t("content.editor.zaplanirovat")}</button>
-          <p className="text-xs text-muted">{t("content.cw.publishNote")}</p>
-        </div>
-      </Dialog>
+      <PublishDialog open={publishOpen} onClose={() => setPublishOpen(false)} postId={postId} busy={busy} blocked={blocked} planned={planned} scheduledAt={p.scheduledAt}
+        onPlan={async (when, channels, fmt) => {
+          if (planned && !(await postCall("POST", { action: "unschedule" }, t("content.editor.snyatoSRaspisaniya")))) return;
+          if (await postCall("POST", { action: "approve", when, channels, format: fmt }, t("content.carouselPanel.zaplanirovano"))) {
+            writeMoment(postId, p.currentVersion, { kind: "approved", when }); setMoment({ kind: "approved", when }); setPublishOpen(false);
+          }
+        }} />
       <ConfirmDialog open={redoOpen} onClose={() => setRedoOpen(false)} title={t("content.carouselPanel.sdelatKaruselZanovo")} description={t("content.carouselPanel.slaydyPerezapishutsyaStaryeV")} confirmLabel={t("content.carouselPanel.sdelatZanovo")} busy={busy}
         onConfirm={async () => { await act({ action: "regenerate", manual: !aiReady || undefined }, t("content.carouselPanel.menyayuPodozhdite")); setRedoOpen(false); }} />
       <ConfirmDialog open={delOpen} onClose={() => setDelOpen(false)} danger title={t("content.editor.udalitPost2")} description={t("content.editor.postIEgoIstoriya")} confirmLabel={t("content.common.udalit")} busy={busy}
@@ -567,5 +583,70 @@ function CaptionEdit({ initial, onSave, disabled }: { initial: string; onSave: (
       <textarea id="cap" className="input resize-y" rows={4} value={v} maxLength={2200} onChange={(e) => setV(e.target.value)} disabled={disabled} />
       <div className="flex items-center justify-between text-xs text-muted"><span>{v.length} / 2200</span><button className="font-bold text-primary" disabled={disabled || v === initial} onClick={() => onSave(v)}>{t("content.cw.captionSave")}</button></div>
     </div>
+  );
+}
+
+type Target = { network: "instagram" | "facebook" | "threads"; channel: string; auto: boolean; handle: string | null; note: string | null; checked: boolean };
+/**
+ * «Опубликовать» (SA carousel-publish-action): the brand's accounts with checkboxes (automatic through the connected account, or a manual
+ * package and why), feed or stories (a Stories 9:16 carousel: only stories), date and time. «Запланировать» approves the version and
+ * queues one delivery per ticked account (panel: deliveries and «Решения»). Nothing goes out before the chosen time.
+ */
+function PublishDialog({ open, onClose, postId, busy, blocked, planned, scheduledAt, onPlan }: {
+  open: boolean; onClose: () => void; postId: string; busy: boolean; blocked: boolean; planned: boolean; scheduledAt: string | null;
+  onPlan: (when: string, channels: string[], format: "feed" | "story") => Promise<void>;
+}) {
+  const [when, setWhen] = useState<string | null>(scheduledAt);
+  const [format, setFormat] = useState<"feed" | "story">("feed");
+  const [data, setData] = useState<{ format: "feed" | "story"; storyOnly: boolean; accounts: Target[] } | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    setErr(null);
+    api<{ format: "feed" | "story"; storyOnly: boolean; accounts: Target[] }>(`/api/content/carousel/${postId}/targets?format=${format}`)
+      .then((r) => { setData(r); if (r.format !== format) setFormat(r.format); setPicked(new Set(r.accounts.filter((a) => a.checked).map((a) => a.channel))); })
+      .catch((e) => setErr(errorMessage(e)));
+  }, [open, postId, format]);
+  const name = (n: string) => (n === "facebook" ? "Facebook" : n === "threads" ? "Threads" : "Instagram");
+  return (
+    <Dialog open={open} onClose={onClose} title={t("content.cw.publishTitle")} description={data?.storyOnly ? t("content.cfmt.storyNote") : undefined}>
+      <div className="space-y-4" data-testid="publish-time">
+        {planned && scheduledAt && <p className="text-sm font-bold">{t("content.editor.vyydet", { when: fmtWhen(scheduledAt) })}</p>}
+        <div>
+          <span className="label">{t("content.pub.where")}</span>
+          {!data && !err && <p className="text-sm text-muted" role="status">{t("content.pub.loading")}</p>}
+          {err && <p role="alert" className="text-sm text-bad-text">{err}</p>}
+          {data && (
+            <ul className="space-y-1.5" data-testid="pub-accounts">
+              {data.accounts.map((a) => (
+                <li key={a.channel}>
+                  <label className="flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border border-line px-3 py-2">
+                    <input type="checkbox" className="mt-1 h-5 w-5" checked={picked.has(a.channel)} onChange={(e) => setPicked((x) => { const n = new Set(x); if (e.target.checked) n.add(a.channel); else n.delete(a.channel); return n; })} />
+                    <span className="min-w-0 flex-1 text-sm">
+                      <b>{name(a.network)}</b>{a.handle ? <span className="text-muted"> · {a.handle}</span> : null}
+                      <span className={clsx("block text-xs", a.auto ? "text-ok-text" : "text-warn-text")}>{a.auto ? t("content.pub.auto") : t("content.pub.manual", { why: a.note ?? "" })}</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div>
+          <span className="label" id="pub-fmt">{t("content.pub.format")}</span>
+          <div className="inline-flex rounded-xl border border-line bg-stone-2 p-1" role="radiogroup" aria-labelledby="pub-fmt">
+            {(["feed", "story"] as const).map((f) => (
+              <button key={f} type="button" role="radio" aria-checked={format === f} disabled={f === "feed" && data?.storyOnly} onClick={() => setFormat(f)}
+                className={clsx("min-h-[40px] rounded-lg px-4 text-sm font-semibold disabled:opacity-40", format === f ? "bg-white text-ink shadow-sm" : "text-muted")}>{f === "feed" ? t("content.pub.feed") : t("content.pub.story")}</button>
+            ))}
+          </div>
+        </div>
+        <DateTimeField value={when} onChange={setWhen} hint={false} disabled={busy} className="w-full" />
+        {when && tooSoon(when) && <p className="text-xs text-muted">{t("content.editor.vybertiteVremyaPozzhe")}</p>}
+        <button className="btn-primary w-full" disabled={busy || !when || tooSoon(when) || blocked || !picked.size} onClick={() => when && void onPlan(when, [...picked], format)} data-testid="cw-plan">{t("content.editor.zaplanirovat")}</button>
+        <p className="text-xs text-muted">{t("content.cw.publishNote")}</p>
+      </div>
+    </Dialog>
   );
 }

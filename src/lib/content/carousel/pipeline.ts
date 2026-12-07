@@ -10,9 +10,12 @@ import { createPost, logEvent, isLocked } from "@/lib/posts";
 import { ensurePostApproval } from "@/lib/approvals";
 import { UserError } from "@/lib/crm/errors";
 import { loadFeatureFlags } from "@/lib/auth/flags";
-import type { Actor } from "@/lib/mutate";
+import { withTx, type Actor } from "@/lib/mutate";
 import { enqueue, Q } from "@/lib/queue";
 import "./build";
+import { randomUUID } from "node:crypto";
+import { isRunCancelled } from "@/lib/ai/cancel";
+import { assertRunAlive, carouselRun, currentRun, jobStillWanted, queuedSince, QUEUED_EVENT } from "./run";
 import { carouselComposer, carouselRevision } from "./composer";
 import type { PostQuality } from "./checks";
 
@@ -44,11 +47,16 @@ async function load(postId: string) {
 export type GenerateResult = { mode: "ai" | "manual"; taskId?: string; reason?: ManualReason; reasonText?: string; version: number; error?: string };
 
 /** Compose (first time) or revise (with `instruction`, optionally one `slide`). Without a key the same call creates a task for a human. */
-export async function generateCarousel(postId: string, actor: Actor, o: { instruction?: string; slide?: number; forceManual?: boolean; idempotencyKey?: string } = {}): Promise<GenerateResult> {
+export async function generateCarousel(postId: string, actor: Actor, o: { instruction?: string; slide?: number; forceManual?: boolean; idempotencyKey?: string; token?: string } = {}): Promise<GenerateResult> {
+  const first = await load(postId);
+  const skip = o.token ? async () => ((await jobStillWanted(postId, o.token!)) ? null : { mode: "ai" as const, version: first.currentVersion, error: "cancelled" }) : undefined;
+  return carouselRun(postId, () => runGeneration(postId, actor, o), skip);
+}
+
+async function runGeneration(postId: string, actor: Actor, o: { instruction?: string; slide?: number; forceManual?: boolean; idempotencyKey?: string }): Promise<GenerateResult> {
   const p = await load(postId);
   const revise = Boolean(o.instruction?.trim()) && p.currentVersion > 0;
   await db().update(schema.posts).set({ status: "generating", error: null, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
-  await phase(postId, "brief");
   await phase(postId, "compose", revise ? "Правка по запросу" : "Композиция слайдов");
   try {
     const agentKey = revise ? "carousel_revision" : "carousel_composer";
@@ -66,6 +74,7 @@ export async function generateCarousel(postId: string, actor: Actor, o: { instru
         r = retry;
       }
     }
+    await assertRunAlive(postId, db());
     const [after] = await db().select({ v: schema.posts.currentVersion, status: schema.posts.status }).from(schema.posts).where(eq(schema.posts.id, postId));
     if (r.mode === "manual" && p.origin === "photo" && p.currentVersion === 0) {
       // «Пост из фото» without a model (no key, pause, budget): a draft from the template on the same photos instead of a task for a human.
@@ -86,6 +95,7 @@ export async function generateCarousel(postId: string, actor: Actor, o: { instru
       await phase(postId, "failed", "Сборка прервалась");
       return { mode: "ai", version: p.currentVersion, error: "interrupted" };
     }
+    await assertRunAlive(postId, db());
     await phase(postId, "done");
     if (revise) await (await import("../editor/signals")).recordRevision(postId, o.slide ?? null, o.instruction ?? "", actor.id ?? null);
     // Package C: a slide that lost its picture gets ONE more try (within the image allowance); text and layout stay.
@@ -95,6 +105,13 @@ export async function generateCarousel(postId: string, actor: Actor, o: { instru
     if (p.origin === "photo" && !revise) await (await import("../photo-post")).finishPhotoPost(postId, actor).catch(() => undefined);
     return { mode: "ai", version: fin?.v ?? after?.v ?? 0 };
   } catch (e) {
+    // «Остановить»: the cancel already set the status and wrote the event; nothing more is written (no «failed», no version)
+    if (isRunCancelled(e)) {
+      // a cancel that came between the start and the status write must not leave the post «generating» (unless a new job owns it)
+      const run = currentRun();
+      if (run && !(await queuedSince(postId, run.since))) await db().update(schema.posts).set({ status: p.currentVersion > 0 ? "ready" : "draft", updatedAt: new Date() }).where(and(eq(schema.posts.id, postId), eq(schema.posts.status, "generating")));
+      return { mode: "ai", version: p.currentVersion, error: "cancelled" };
+    }
     const msg = e instanceof UserError ? e.message : "Не удалось собрать карусель: " + ((e as Error).message || "ошибка").slice(0, 200);
     await db().update(schema.posts).set({ status: p.currentVersion > 0 ? "ready" : "failed", error: msg, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
     await phase(postId, "failed", msg);
@@ -104,16 +121,28 @@ export async function generateCarousel(postId: string, actor: Actor, o: { instru
 
 /** Queue form for the studio button (the page returns at once; progress comes from `post_events`). */
 export async function queueGenerate(postId: string, o: { instruction?: string; slide?: number; actorId: string | null; forceManual?: boolean }) {
-  await load(postId);
+  const p = await load(postId);
+  // a run still in flight is stopped first (its paid calls end, it commits nothing): «Создать заново» never leaves two paid runs
+  if (p.status === "generating") await phase(postId, "cancelled", "Заменено новым запуском");
+  const token = randomUUID();
+  await logEvent(postId, QUEUED_EVENT, token);
   await db().update(schema.posts).set({ status: "generating", error: null, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
-  await enqueue(Q.generateCarousel, { postId, ...o });
+  await enqueue(Q.generateCarousel, { postId, ...o, token });
 }
 
+/**
+ * «Остановить» (SA: cancel the job). Under the post's row lock: the status goes back and `carousel.cancelled` is written in one transaction,
+ * so a run committing a version at the same moment either finished first or sees the cancel and commits nothing (build.ts). The running
+ * job's watcher aborts its paid calls within a second (run.ts); a queued job that has not started yet does nothing.
+ */
 export async function cancelCarousel(postId: string, actor: Actor) {
-  const p = await load(postId);
-  if (p.status !== "generating") return;
-  await db().update(schema.posts).set({ status: p.currentVersion > 0 ? "ready" : "draft", error: null, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
-  await phase(postId, "cancelled", actor.kind === "user" ? "Остановлено человеком" : "Остановлено");
+  await load(postId);
+  await withTx(async (tx) => {
+    const [p] = await tx.select({ status: schema.posts.status, v: schema.posts.currentVersion }).from(schema.posts).where(eq(schema.posts.id, postId)).for("update");
+    if (p?.status !== "generating") return;
+    await tx.update(schema.posts).set({ status: p.v > 0 ? "ready" : "draft", error: null, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
+    await tx.insert(schema.postEvents).values({ postId, type: "carousel.cancelled", message: actor.kind === "user" ? "Остановлено человеком" : "Остановлено", actor: "system" });
+  });
 }
 
 /** «На согласование»: refuses while a blocking check is open; otherwise one pending approval in «Решения». */

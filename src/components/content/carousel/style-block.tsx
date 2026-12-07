@@ -27,7 +27,7 @@ export function StyleBlock({ postId, business, version, coverUrl, canRestyle, on
   const [view, setView] = useState<GalleryView | null>(null);
   const [mode, setMode] = useState<"idle" | "naming" | "refine">("idle");
   const [naming, setNaming] = useState<{ dna: Dna; name: string } | null>(null);
-  const [busy, setBusy] = useState<"save" | "apply" | "show" | "next" | null>(null);
+  const [busy, setBusy] = useState<"save" | "apply" | "show" | null>(null);
   const [note, setNote] = useState<Note>(null);
   const [text, setText] = useState("");
   const [chips, setChips] = useState<string[]>([]);
@@ -54,12 +54,11 @@ export function StyleBlock({ postId, business, version, coverUrl, canRestyle, on
     } catch (e) { setNote({ tone: "error", text: errorMessage(e) }); }
     setBusy(null);
   };
-  const useNext = async () => {
-    if (!saved || busy) return;
-    setBusy("next"); setNote(null);
-    try { await api("/api/content/carousel/design", { method: "POST", body: { business, action: "default", choice: saved.key } }); setNote({ tone: "ok", text: t("content.cs.useNextDone") }); await load(); }
-    catch (e) { setNote({ tone: "error", text: errorMessage(e) }); }
-    setBusy(null);
+  /** SA writeStoredChoice: the studio's «Дизайн» choice of this business in this browser becomes this saved style. */
+  const useNext = () => {
+    if (!saved) return;
+    try { localStorage.setItem(`gp-carousel-design:${business}`, JSON.stringify({ key: saved.key, name: saved.name })); } catch { /* optional */ }
+    setNote({ tone: "ok", text: t("content.cs.useNextDone") });
   };
   const show = async () => {
     setBusy("show"); setNote(null);
@@ -87,7 +86,7 @@ export function StyleBlock({ postId, business, version, coverUrl, canRestyle, on
       {mode !== "naming" && (
         <div className="flex flex-wrap gap-2">
           {saved
-            ? <button type="button" className="btn-ghost px-3 py-1.5 text-xs" disabled={Boolean(busy) || view.auto.key === saved.key} onClick={() => void useNext()}>{view.auto.key === saved.key ? t("content.dg.inUse") : t("content.cs.useNext")}</button>
+            ? <button type="button" className="btn-ghost px-3 py-1.5 text-xs" disabled={Boolean(busy)} onClick={useNext} data-testid="cs-use-next">{t("content.cs.useNext")}</button>
             : <button type="button" className="btn-ghost px-3 py-1.5 text-xs" disabled={Boolean(busy)} onClick={() => startNaming(cur.dna!)} data-testid="cs-save">{t("content.cs.save")}</button>}
           <button type="button" className="btn-ghost px-3 py-1.5 text-xs" aria-expanded={mode === "refine"} onClick={() => { setNote(null); setMode(mode === "refine" ? "idle" : "refine"); }} data-testid="cs-refine">{mode === "refine" ? t("content.cs.refineClose") : t("content.cs.refine")}</button>
         </div>

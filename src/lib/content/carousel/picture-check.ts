@@ -4,6 +4,7 @@
  * the same carousel). No AI, no network: only sharp on the picture we already have. A fault of the check itself never fails the carousel:
  * the picture is kept as it is. The vision half of SA (text in the picture, subject cut, framed picture) is not ported (see the report).
  */
+import { isRunCancelled } from "@/lib/ai/cancel";
 import sharp from "sharp";
 
 export type PictureProblem = "flat" | "blurry" | "duplicate";
@@ -98,7 +99,7 @@ export async function drawWithCheck<T>(draw: (hint?: string) => Promise<T>, read
   // the redraw never takes the image allowance the next slides of this carousel need
   if (!(await mayRedraw().catch(() => false))) { kept.push(c1.hash); return { picture: first, problems: c1.problems, redrawn: false }; }
   let second: T;
-  try { second = await draw(c1.problems.map((p) => REDRAW_HINT[p]).join(" ")); } catch { kept.push(c1.hash); return { picture: first, problems: c1.problems, redrawn: false }; }
+  try { second = await draw(c1.problems.map((p) => REDRAW_HINT[p]).join(" ")); } catch (e) { if (isRunCancelled(e)) throw e; kept.push(c1.hash); return { picture: first, problems: c1.problems, redrawn: false }; }
   const c2 = await read(second).then((b) => checkPicture(b, kept), () => null);
   if (!c2) return { picture: second, problems: [], redrawn: true };
   if (c2.problems.length <= c1.problems.length) { kept.push(c2.hash); return { picture: second, problems: c2.problems, redrawn: true }; }

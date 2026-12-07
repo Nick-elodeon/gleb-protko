@@ -2,9 +2,10 @@ import { z } from "zod";
 import { and, eq, desc } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { route, json, uuidParam } from "@/lib/http";
-import { guard, postBusiness } from "@/lib/content/carousel/guard";
+import { guard, postBusiness, canSetBrandDesign } from "@/lib/content/carousel/guard";
+import { HttpError } from "@/lib/auth";
 import { cancelCarousel, queueGenerate, submitCarousel, phaseOf } from "@/lib/content/carousel/pipeline";
-import { editSlide, editCaption, restoreVersion, setSlideBackground, setSlideSource, listVersions, compareVersions, SlideCopyPatch, setDesign, DesignChoice } from "@/lib/content/carousel/versions";
+import { editSlide, editSlides, editCaption, restoreVersion, setSlideBackground, setSlideSource, listVersions, compareVersions, SlideCopyPatch, setDesign, DesignChoice } from "@/lib/content/carousel/versions";
 import { postDesignOfLayers } from "@/lib/content/carousel/design-store";
 import { ARCHETYPE_OF, PICKABLE_TEMPLATES } from "@/lib/content/carousel/design";
 import { postSpentCents, estimateCarousel } from "@/lib/content/carousel/estimate";
@@ -62,6 +63,8 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("revise"), instruction: z.string().trim().min(2).max(1500), slide: z.number().int().min(1).max(12).optional(), manual: z.boolean().optional() }),
   z.object({ action: z.literal("regenerate"), manual: z.boolean().optional() }),
   z.object({ action: z.literal("edit"), slide: z.number().int().min(1).max(12), patch: SlideCopyPatch }),
+  /** Several slides edited by hand, saved as ONE version. */
+  z.object({ action: z.literal("edits"), edits: z.array(z.object({ slide: z.number().int().min(1).max(12), patch: SlideCopyPatch })).min(1).max(12) }),
   z.object({ action: z.literal("caption"), caption: z.string().max(4000), hashtags: z.array(z.string().max(60)).max(30).optional() }),
   z.object({ action: z.literal("background"), slide: z.number().int().min(1).max(12), assetId: z.string().uuid().nullable() }),
   z.object({ action: z.literal("source"), slide: z.number().int().min(1).max(12), source: z.enum(["design", "ai", "brand-photo"]) }),
@@ -75,17 +78,19 @@ const Action = z.discriminatedUnion("action", [
 
 export const POST = route(async (req: Request, ctx: Ctx) => {
   const id = uuidParam((await ctx.params).id);
-  const { actor } = await guard(await postBusiness(id));
+  const { s, actor } = await guard(await postBusiness(id));
   const a = Action.parse(await req.json());
+  if (a.action === "design" && a.pin && !canSetBrandDesign(s)) throw new HttpError(403, "Дизайн бренда для всех следующих каруселей меняют владелец и менеджер.");
   switch (a.action) {
     case "revise": await queueGenerate(id, { instruction: a.instruction, slide: a.slide, actorId: actor.id ?? null, forceManual: a.manual }); return json({ ok: true, queued: true });
     case "regenerate": await queueGenerate(id, { actorId: actor.id ?? null, forceManual: a.manual }); return json({ ok: true, queued: true });
+    case "edits": { const r = await editSlides(id, a.edits, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
     case "edit": { const r = await editSlide(id, a.slide, a.patch, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
     case "caption": { const r = await editCaption(id, a.caption, a.hashtags, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
     case "background": { const r = await setSlideBackground(id, a.slide, a.assetId, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
     case "source": { const r = await setSlideSource(id, a.slide, a.source, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
     case "restore": { const r = await restoreVersion(id, a.version, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
-    case "design": { const r = await setDesign(id, { choice: a.choice, pin: a.pin }, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
+    case "design": { const r = await setDesign(id, { choice: a.choice, pin: a.pin, ...(a.dna ? { dna: a.dna } : {}) }, actor); return json({ ok: true, version: r.version, quality: r.quality }); }
     case "submit": return json({ ok: true, ...(await submitCarousel(id, actor)) });
     case "cancel": await cancelCarousel(id, actor); return json({ ok: true });
     case "rate": { const { action: _a, ...rest } = a; return json({ ok: true, ...(await rateSlide(id, rest, actor)) }); }

@@ -78,7 +78,7 @@ export function GenerationLive({ progress, format, busy, onStop, compact }: { pr
 }
 
 /** «Остановлено» (SA): the request is saved; «Создать заново» starts it again. */
-export function GenerationStopped({ request, busy, onRestart, back }: { request: string; busy: boolean; onRestart: () => void; back: { href: string; label: string } }) {
+export function GenerationStopped({ postId, request, busy, onRestart, back }: { postId: string; request: string; busy: boolean; onRestart: () => void; back: { href: string; label: string } }) {
   return (
     <section className="card mx-auto max-w-2xl space-y-4 p-6 text-center" data-testid="gen-stopped">
       <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-stone-2 text-xl" aria-hidden>⦸</div>
@@ -87,7 +87,7 @@ export function GenerationStopped({ request, busy, onRestart, back }: { request:
       {request && <details className="text-left text-sm"><summary className="cursor-pointer font-semibold">{t("content.gen.yourRequest")}</summary><p className="mt-1 whitespace-pre-wrap text-ink-2">{request}</p></details>}
       <div className="flex flex-col justify-center gap-2 sm:flex-row">
         <button type="button" className="btn-primary" disabled={busy} onClick={onRestart} data-testid="gen-restart">{t("content.gen.createAgain")}</button>
-        <Link href="/content/studio?format=carousel" className="btn-ghost">{t("content.gen.editRequest")}</Link>
+        <Link href={`/content/studio?format=carousel&again=${postId}`} className="btn-ghost" data-testid="gen-edit-request">{t("content.gen.editRequest")}</Link>
         <Link href={back.href} className="btn-ghost">{back.label}</Link>
       </div>
     </section>
@@ -95,7 +95,7 @@ export function GenerationStopped({ request, busy, onRestart, back }: { request:
 }
 
 /** Error screen (SA): one heading, the reason in a red box only when it adds something, the next step by the kind of failure. */
-export function GenerationFailed({ error, busy, onRestart }: { error: string; busy: boolean; onRestart: () => void }) {
+export function GenerationFailed({ postId, error, busy, onRestart }: { postId: string; error: string; busy: boolean; onRestart: () => void }) {
   const kind = errorHintKind(error);
   return (
     <section className="card mx-auto max-w-2xl space-y-4 p-6 text-center" data-testid="gen-failed">
@@ -107,7 +107,7 @@ export function GenerationFailed({ error, busy, onRestart }: { error: string; bu
       {kind === "limit" && <Link href="/autopilot/ai" className="btn-ghost inline-flex" data-testid="gen-raise-limit">{t("content.gen.raiseLimit")}</Link>}
       <div className="flex flex-col justify-center gap-2 sm:flex-row">
         <button type="button" className="btn-primary" disabled={busy} onClick={onRestart}>{t("content.gen.createAgain")}</button>
-        <Link href="/content/studio?format=carousel" className="btn-ghost">{t("content.gen.editRequest")}</Link>
+        <Link href={`/content/studio?format=carousel&again=${postId}`} className="btn-ghost" data-testid="gen-edit-request">{t("content.gen.editRequest")}</Link>
         <Link href="/content/library" className="btn-ghost">{t("content.gen.openLibrary")}</Link>
       </div>
     </section>

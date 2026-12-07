@@ -13,6 +13,7 @@ import { cancelApproval } from "@/lib/approvals/service";
 import { mutate, userActor, withTx, type Actor } from "@/lib/mutate";
 import { ymd } from "@/lib/time";
 import { assertContent } from "./access";
+import { capSlots } from "./plan-count";
 import { contentPlanWriter, contentIdeaGenerator, generatorBundle, forgetGeneratorBundle, windowFor, type PlanInput, type GeneratorInput } from "./agents";
 import { failStaleRuns, finishPlanBusiness, rotationFor, rotateIn, ctaOf, type PlanWindowFacts, type RunResult } from "./plan-data";
 import { addDaysYmd, daysBetween, mondayOf, planReadiness, rotateWeek, selectIdeas, type Biz, type Chosen, type IdeaCandidate, type IdeaDraft, type PillarKey, type Readiness, type ScoreParts } from "./pure";
@@ -38,9 +39,13 @@ export type StartPlanInput = {
   ie?: boolean; networks?: IdeaNetwork[];
   /** ONE output language of the whole plan run (SA `input.language`). Without it: the brand's default (lv for both brands). */
   language?: PlanLanguage;
+  /** SA `audienceNotes`: who the plan is for and what matters when choosing (to the strategist as written). */
+  audienceNotes?: string;
+  /** SA «Идей» (3..16): the TOTAL number of ideas, split over the businesses by their free slots and spread over the period; without it every free slot is filled. */
+  ideaCount?: number;
 };
 /** `ie` present = a unified-plan run (idea engine policy 2); runs created before it have none and behave exactly as before. */
-export type PlanParams = { from: string; days: number; weeks: number; trial: boolean; goal: string; remainingWeeks: number; /** output language of the whole run; runs created before it have none = the brand default */ language?: PlanLanguage; windows?: Record<string, unknown>; engine?: PlanEngine; ie?: { networks: IdeaNetwork[] } };
+export type PlanParams = { from: string; days: number; weeks: number; trial: boolean; goal: string; remainingWeeks: number; audienceNotes?: string; ideaCount?: number; /** output language of the whole run; runs created before it have none = the brand default */ language?: PlanLanguage; windows?: Record<string, unknown>; engine?: PlanEngine; ie?: { networks: IdeaNetwork[] } };
 
 /** Stored plan notes are Russian (the owner's language), whoever starts the run. */
 const tl = (key: string, params?: Record<string, string | number>) => tr("ru", key, params);
@@ -73,7 +78,9 @@ export async function startPlanRun(s: Session | null, input: StartPlanInput): Pr
   const ie = engine === "generator" && input.ie === true ? { networks: input.networks ? normalizeNetworks(input.networks) : DEFAULT_IE_NETWORKS } : undefined;
   // ONE language per run: the chosen one, else the brand default (a person never has to choose; the autopilot never does)
   const language = resolvePlanLanguage(input.language, (await Promise.all(businesses.map((b) => getBrand(b).catch(() => null)))).flatMap((br) => (br?.defaultLanguages ?? []).slice(0, 1)));
-  const params: PlanParams = { ...win, weeks: win.weeks, language, trial, goal: (input.goal ?? "").slice(0, 400), remainingWeeks, engine, ...(ie ? { ie } : {}) };
+  const params: PlanParams = { ...win, weeks: win.weeks, language, trial, goal: (input.goal ?? "").slice(0, 400), remainingWeeks, engine, ...(ie ? { ie } : {}),
+    ...(input.audienceNotes?.trim() ? { audienceNotes: input.audienceNotes.trim().slice(0, 2400) } : {}),
+    ...(input.ideaCount ? { ideaCount: Math.min(16, Math.max(3, Math.trunc(input.ideaCount))) } : {}) };
   const run = await withTx(async (tx) => {
     const [row] = await tx.insert(schema.planRuns).values({ businesses, params: params as never, status: "queued", createdBy: s?.userId ?? null }).returning();
     await mutate(tx, { entityType: "plan_run", entityId: row.id, action: "create", actor: userActor(s?.userId), changes: { businesses: [null, businesses.join(",")], from: [null, win.from] } });
@@ -106,8 +113,14 @@ export async function executePlanRun(id: string, actor: Actor): Promise<PlanRun>
   await db().update(schema.planRuns).set({ status: "running" }).where(and(eq(schema.planRuns.id, id), eq(schema.planRuns.status, "queued")));
   const p = run.params as PlanParams;
   try {
-    for (const business of run.businesses as Business[]) {
-      const w = await windowFor(id, business, p.from, p.days);
+    // «Идей» is the total of the plan (SA): split over the businesses by their free slots, then spread evenly over the whole period
+    const biz = run.businesses as Business[];
+    const wins = new Map<Business, Awaited<ReturnType<typeof windowFor>>>();
+    for (const business of biz) wins.set(business, await windowFor(id, business, p.from, p.days));
+    const capped = p.ideaCount ? capSlots(biz.map((b) => wins.get(b)!.slots), p.ideaCount) : null;
+    for (const [bi, business] of biz.entries()) {
+      const w0 = wins.get(business)!;
+      const w = capped && capped[bi]!.length < w0.slots.length ? { ...w0, slots: capped[bi]! } : w0;
       const language = resolvePlanLanguage(p.language, w.brand.language ? [w.brand.language] : []);
       if (!w.slots.length) { await finishPlanBusiness(id, business, [], "rotation", { rubrics: w.rubrics, note: w.skippedByRules?.length ? "Свободные слоты попали под ваши правила (например, «не в субботу»)." : "Все слоты окна уже заняты." }); continue; }
       if ((p.engine ?? "generator") === "generator" && p.ie && process.env.PLAN_SA_TWO_STEP !== "0") {
@@ -115,7 +128,7 @@ export async function executePlanRun(id: string, actor: Actor): Promise<PlanRun>
         // SA reads floor(ideaCount / 4) leaders per plan (each one asks for 3 ideas); they go to the first call of the business
         const leaders = await readPlanLeaders(business, Math.max(1, Math.floor(w.slots.length / 4))).catch(() => [] as PlanLeader[]);
         const { planWindowSa } = await import("../sa/panel-plan");
-        const r = await planWindowSa({ runId: id, business, w, from: p.from, days: p.days, goal: p.goal, networks: p.ie.networks, actor, leaders, language });
+        const r = await planWindowSa({ runId: id, business, w, from: p.from, days: p.days, goal: p.goal, audienceNotes: p.audienceNotes, networks: p.ie.networks, actor, leaders, language });
         if (r.filled) {
           const cta = ctaOf(w.brand);
           const rest = r.empty.length ? rotateIn(language, { business: business as Biz, rubrics: w.rubrics, slots: r.empty, history: w.history, usedTitles: new Set([...w.usedTitles, ...r.drafts.map((d) => d.title)]), cta }) : [];

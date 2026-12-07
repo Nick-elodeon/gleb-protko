@@ -2,7 +2,9 @@
 import { MontageBoard } from "@/components/content/ie/montage-board";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { PlanList } from "./plan-list";
+import { readPlanList, writePlanList, type PlanListParams } from "@/lib/content/plan-list";
 import clsx from "clsx";
 import { api } from "@/lib/api-client";
 import { Dialog } from "@/components/ui/dialog";
@@ -21,13 +23,12 @@ import { IdeaScoreMini } from "@/components/content/ie/idea-score-bars";
 import { IdeaBoard } from "@/components/content/ie/idea-board";
 import { LanguagePicker, type LangCode } from "@/components/content/language-picker";
 import { PlanAutopilot } from "@/components/content/ie/plan-autopilot";
-import { ideaStarters } from "@/lib/content/ie/starters";
 import { enumLabel, IE_TEXT } from "@/lib/content/ie/labels";
 import type { IdeaNetwork } from "@/lib/content/ie/taxonomy";
 import { DragGhost, dropClass, useCalendarDrag } from "@/components/content/calendar-drag";
 import { dragRule, planMove, type CalItem, type DropTarget } from "@/lib/content/d/calendar-move";
 import { toRigaLocalInput } from "@/components/ui/datetime";
-import { lockText } from "../calendar/plan-calendar";
+import { lockText } from "./lock-text";
 
 const asItem = (it: IdeaView): CalItem => ({ kind: "idea", id: it.id, status: it.status, date: it.date, time: it.time, postId: it.postId, threads: !!it.threads });
 type Bind = Record<string, unknown>;
@@ -74,7 +75,6 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
   const [offset, setOffset] = useState(0);
   const [run, setRun] = useState<Run | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [buildOpen, setBuildOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [edit, setEdit] = useState<IdeaView | null>(null);
   const [confirmDel, setConfirmDel] = useState<IdeaView | null>(null);
@@ -82,6 +82,13 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
   // «По дням» — the week grid as before; «По сетям» — the same week grouped by network (unified plan).
   const [view, setView] = useState<"days" | "networks" | "month">("days");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // «Список»: the view and its filters live in the URL (pl, pq, ps, pst, pu), so a link or a reload shows the same list.
+  const searchParams = useSearchParams();
+  const pl = useMemo(() => readPlanList(new URLSearchParams(searchParams.toString())), [searchParams]);
+  const setPl = useCallback((on: boolean, p: PlanListParams) => {
+    const qs = writePlanList(window.location.search, on, p);
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
+  }, []);
 
   // Drag-and-drop (mouse and finger): a day keeps the idea's time, «Идеи без даты» takes the date away. Optimistic, with «Отменить».
   async function shift(it: IdeaView, date: string | null, time: string | null, undo = false) {
@@ -138,6 +145,14 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
     const h = setTimeout(() => { void reload().catch(() => {}); }, 4000);
     return () => clearTimeout(h);
   }, [anyQueued, ideas, reload]);
+  // `?idea=<id>` (a link from the calendar or the studio) opens that idea once; `make=threads` is the same card, where «Тексты для Threads» lives
+  const wantedIdea = searchParams.get("idea");
+  const openedIdea = useRef<string | null>(null);
+  useEffect(() => {
+    if (!wantedIdea || openedIdea.current === wantedIdea) return;
+    const found = ideas.find((x) => x.id === wantedIdea);
+    if (found) { openedIdea.current = wantedIdea; setEdit(found); }
+  }, [wantedIdea, ideas]);
   // the open idea follows the reloaded list (its scores appear in the open window)
   useEffect(() => { setEdit((e) => (e ? ideas.find((x) => x.id === e.id) ?? e : e)); }, [ideas]);
   async function analyse(ids: string[], week = false) {
@@ -184,15 +199,19 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
     <div className="space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
+          <FilterChips label={t("content.planList.viewLabel")} value={pl.on ? "list" : "week"} onChange={(v) => setPl(v === "list", pl.params)}
+            options={[{ value: "week", label: t("content.planList.viewWeek") }, { value: "list", label: t("content.planList.viewList") }]} />
+          {!pl.on && <>
           <button className="btn-ghost px-3" onClick={() => setOffset((o) => o - 1)} aria-label={t("content.planBoard.proshlayaNedelya")}>←</button>
           <span className="text-sm font-bold">{labelYmd(monday)} — {labelYmd(addDaysYmd(monday, 6))}</span>
           <button className="btn-ghost px-3" onClick={() => setOffset((o) => o + 1)} aria-label={t("content.planBoard.sleduyuschayaNedelya")}>→</button>
           {offset !== 0 && <button className="btn-quiet" onClick={() => setOffset(0)}>{t("content.planBoard.segodnya")}</button>}
+          </>}
         </div>
         {canWrite && (
           <div className="flex flex-wrap gap-2">
             <button className="btn-ghost px-3" onClick={() => setAddOpen(true)}>{t("content.planBoard.dobavitIdeyu")}</button>
-            <button className="btn-primary px-3" onClick={() => setBuildOpen(true)} disabled={!!building}>{t("content.planBoard.sobratNedelyu")}</button>
+            <Link href="/content/plan/studio" className="btn-primary px-3" aria-disabled={!!building}>{t("content.planBoard.sobratNedelyu")}</Link>
           </div>
         )}
       </header>
@@ -219,7 +238,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
           </span>
         </div>
       )}
-      {run?.run.status === "failed" && <div className="card border-bad/40 p-3 text-sm text-bad-text" role="alert">{run.run.error ?? t("content.planBoard.neUdalosSobratPlan")} <button className="btn-quiet" onClick={() => setBuildOpen(true)}>{t("content.planBoard.povtorit")}</button></div>}
+      {run?.run.status === "failed" && <div className="card border-bad/40 p-3 text-sm text-bad-text" role="alert">{run.run.error ?? t("content.planBoard.neUdalosSobratPlan")} <Link className="btn-quiet" href="/content/plan/studio">{t("content.planBoard.povtorit")}</Link></div>}
       {waiting && run && (
         <div className="card space-y-3 border-primary/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -239,8 +258,10 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
         </div>
       )}
 
+      {!pl.on && (
       <FilterChips label="Вид недели" value={view} onChange={(v) => setView(v as "days" | "networks" | "month")}
         options={[{ value: "days", label: "По дням" }, { value: "networks", label: "По сетям" }, { value: "month", label: "Месяц" }]} />
+      )}
 
       {canWrite && <PlanAutopilot ideas={visible.filter((x) => !x.date || (x.date >= monday && x.date <= addDaysYmd(monday, 6)) || x.planRunId === run?.run.id)} busy={busy === "draft"}
         onMake={async (idea, language) => { const r = await act<{ postId?: string }>("draft", { action: "draft", id: idea.id, ...(language ? { language } : {}) }, t("content.planBoard.chernovikSozdan")); if (r?.postId) router.push(`/content/posts/${r.postId}`); }} />}
@@ -270,6 +291,9 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
         );
       })()}
 
+      {pl.on ? (
+        <PlanList ideas={visible} setIdeas={setIdeas} params={pl.params} onParams={(p) => setPl(true, p)} canWrite={canWrite} today={today} postLabel={(st) => postLabel(st, t)} onOpen={setEdit} reload={reload} />
+      ) : (<>
       {view === "month" ? <MonthGrid ideas={visible} monday={monday} today={today} onOpen={setEdit} dnd={dnd} bindIdea={bindIdea} /> : view === "networks" ? <NetworkColumns ideas={visible.filter((x) => x.date && x.date >= monday && x.date <= addDaysYmd(monday, 6))} today={today} onOpen={setEdit} /> : (
       <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7">
         {days.map((d, i) => {
@@ -314,6 +338,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
         ) : <EmptyState bare type="first" title={t("content.planBoard.ideyBezDatyNet")} text={canWrite ? t("content.planBoard.nazhmiteSobratNedelyuIli") : undefined} />}
       </section>
 
+      </>)}
       {(biz === "all" ? businesses : [biz]).map((b) => <IdeaBoard key={b} business={b} />)}
       {(biz === "all" ? businesses : [biz]).map((b) => <MontageBoard key={`m-${b}`} business={b} />)}
 
@@ -330,7 +355,6 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
         </details>
       )}
 
-      {buildOpen && <BuildDialog businesses={biz === "all" ? businesses : [biz]} all={businesses} aiReady={aiReady} defaultLanguage={defaultLanguage} onClose={() => setBuildOpen(false)} onStarted={(r) => { setRun(r); setBuildOpen(false); timer.current = setTimeout(poll, 1500); }} />}
       {addOpen && <AddDialog businesses={businesses} defaultBiz={biz === "all" ? businesses[0] : biz} onClose={() => setAddOpen(false)} onSave={async (b) => { const r = await act("create", { action: "create", ...b }, t("content.planBoard.ideyaDobavlena")); if (r) setAddOpen(false); }} />}
       {edit && <IdeaDialog it={edit} businesses={businesses} canWrite={canWrite} busy={busy} onClose={() => setEdit(null)} onAnalyse={() => analyse([edit.id])}
         onAct={async (body, ok) => { const r = await act<{ postId?: string; labItemId?: string; idea?: IdeaView; note?: string }>(String(body.action), { ...body, id: edit.id }, ok); if (r) setEdit(null); if (r?.postId && body.action === "draft") router.push(`/content/posts/${r.postId}`); return r; }} />}
@@ -355,56 +379,6 @@ function IdeaCard({ it, today, onOpen, bind, dragging, wide }: { it: IdeaView; t
       {it.ie?.planLeader && !it.threads && <span className="mt-1 block text-micro font-semibold text-ink">{IE_TEXT.planLeader}</span>}
       <span className="mt-1 flex flex-wrap items-center gap-1">{missed ? <StatusPill tone="waiting">{t("content.planBoard.neVyshel")}</StatusPill> : <StatusPill tone={TONE[it.status] ?? "neutral"}>{IDEA_STATUS_LABEL[it.status]}</StatusPill>}{it.postId && <span className="text-ink-2">{postLabel(it.postStatus, t)}</span>}</span>
     </button>
-  );
-}
-
-function BuildDialog({ businesses, all, aiReady, defaultLanguage = "lv", onClose, onStarted }: { businesses: Biz[]; all: Biz[]; aiReady: boolean; defaultLanguage?: LangCode; onClose: () => void; onStarted: (r: Run) => void }) {
-  const toast = useToast();
-  const [sel, setSel] = useState<Biz[]>(businesses);
-  const [weeks, setWeeks] = useState(2);
-  const [trial, setTrial] = useState(true);
-  const [goal, setGoal] = useState("");
-  const [networks, setNetworks] = useState<IdeaNetwork[]>(["instagram", "facebook", "threads"]);
-  const [language, setLanguage] = useState<LangCode>(defaultLanguage);
-  const [busy, setBusy] = useState(false);
-  async function go() {
-    setBusy(true);
-    try { const r = await api<{ run: Run }>("/api/content/plan", { method: "POST", body: { action: "build", businesses: sel, weeks, trial: trial && weeks > 1, goal: goal || undefined, networks, language } }); onStarted(r.run); }
-    catch (e) { toast.error(e); setBusy(false); }
-  }
-  return (
-    <Dialog open onClose={onClose} title={t("content.planBoard.sobratNedelyu")} description={aiReady ? t("content.planBoard.iiPredlozhitTemyPo") : t("content.planBoard.klyuchaIiNetPlan")}
-      footer={<><button className="btn-quiet min-h-[44px]" onClick={onClose}>{t("content.common.otmena")}</button><button className="btn-primary min-h-[44px]" disabled={busy || !sel.length} onClick={go}>{busy ? "…" : t("content.planBoard.sobrat")}</button></>}>
-      <div className="space-y-4 text-sm">
-        {all.length > 1 && (
-          <fieldset className="flex gap-3"><legend className="mb-1 font-semibold">{t("content.planBoard.dlyaKogo")}</legend>
-            {all.map((b) => <label key={b} className="flex items-center gap-1.5"><input type="checkbox" checked={sel.includes(b)} onChange={(e) => setSel((s) => e.target.checked ? [...s, b] : s.filter((x) => x !== b))} />{BIZ_NAME[b]}</label>)}
-          </fieldset>
-        )}
-        <LanguagePicker label={t("content.planBoard.yazykPlana")} hint={t("content.planBoard.yazykPlanaPodskazka")} value={language} onChange={setLanguage} />
-        <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.naSkolkoNedel")}</span>
-          <select className="input" value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
-        {weeks > 1 && <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={trial} onChange={(e) => setTrial(e.target.checked)} /><span>{t("content.planBoard.snachalaProbnayaNedelyaOstalnye")}</span></label>}
-        <fieldset>
-          <legend className="mb-1 font-semibold">Сети</legend>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Сети плана">
-            {(["instagram", "facebook", "threads"] as const).map((n) => {
-              const on = networks.includes(n), fixed = n === "instagram";
-              return <button key={n} type="button" aria-pressed={on} disabled={fixed} title={fixed ? "Instagram есть в каждом плане" : undefined}
-                onClick={() => setNetworks((x) => on ? x.filter((y) => y !== n) : [...x, n])} className={clsx("chip-btn rounded-full border px-3 py-1 text-small", on ? "border-ink bg-ink text-white" : "border-field-line bg-white")}>{enumLabel("network", n)}</button>;
-            })}
-          </div>
-          <p className="mt-1 text-micro text-muted">К каждой идее — анализ, три оценки и тексты для выбранных сетей. Публикаций нет.</p>
-        </fieldset>
-        <label className="block"><span className="mb-1 block font-semibold">{t("content.planBoard.celNedeliNeobyazatelno")}</span>
-          <input id="plan-goal" className="input" maxLength={400} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder={t("content.planBoard.naprimerZapolnitBudni")} /></label>
-        {!goal.trim() && (
-          <div role="group" aria-label="Готовые цели" className="flex flex-wrap gap-1.5">
-            {ideaStarters(sel).map((st) => <button key={st.label} type="button" className="chip-btn rounded-full border border-field-line bg-white px-3 py-1 text-small hover:bg-stone" onClick={() => { setGoal(st.goal); requestAnimationFrame(() => document.getElementById("plan-goal")?.focus()); }}>{st.label}</button>)}
-          </div>
-        )}
-      </div>
-    </Dialog>
   );
 }
 

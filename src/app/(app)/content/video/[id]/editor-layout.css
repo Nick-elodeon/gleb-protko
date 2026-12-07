@@ -5,8 +5,9 @@
  * Numbers are mirrored in src/lib/video-editor/editor-ui.ts (ED_GRID, TL_GEOMETRY) and checked by tests/editor-ui-parity.test.ts.
  */
 .ed-shell {
-  /* full-viewport edit mode: the panel's sidebar, top bar, section tabs and bottom navigation stay under it */
-  position: fixed; inset: 0; z-index: 45; container: ed-wrap / inline-size; min-width: 0; overflow: hidden;
+  /* full-viewport edit mode: the panel's sidebar, sticky top bar (z-menu 50), section tabs and phone bottom navigation
+     (z-sheet-phone 55) stay under it; dialogs (60) and toasts (70) stay above */
+  position: fixed; inset: 0; z-index: 56; container: ed-wrap / inline-size; min-width: 0; overflow: hidden;
   background: theme("colors.surface.DEFAULT"); color: theme("colors.ink.DEFAULT");
 }
 .ed {

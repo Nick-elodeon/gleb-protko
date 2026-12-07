@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { loadFeatureFlags } from "@/lib/auth/flags";
 import { can } from "@/lib/auth/can";
@@ -15,9 +16,15 @@ export const dynamic = "force-dynamic";
 const VIEWS = [{ id: "plan", label: "План" }, { id: "calendar", label: "Календарь" }] as const;
 
 /** `?view=calendar` — неделя с постами и слотами (бывший `/content/calendar`). Без флага плана «План» показывает календарь: страница не пустая. */
-export default async function PlanPage({ searchParams }: { searchParams: Promise<{ view?: string; w?: string }> }) {
+export default async function PlanPage({ searchParams }: { searchParams: Promise<{ view?: string; w?: string; build?: string; goal?: string; biz?: string; lang?: string }> }) {
   const sp = await searchParams;
   const s = await requireSession("viewer");
+  // the old home hand-off `/content/plan?build=1&goal&biz&lang` now lives in the studio (it validates and prefills; nothing starts by itself)
+  if (sp.build === "1") {
+    const q = new URLSearchParams({ build: "1" });
+    for (const k of ["biz", "lang", "goal"] as const) if (typeof sp[k] === "string") q.set(k, sp[k]!.slice(0, 400));
+    redirect(`/content/plan/studio?${q}`);
+  }
   const planOn = (await loadFeatureFlags())["content.plan"] === true;
   if (sp.view === "calendar" || !planOn) {
     return (
@@ -27,7 +34,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
             {VIEWS.map((v) => <Link key={v.id} href={v.id === "plan" ? "/content/plan" : "/content/plan?view=calendar"} aria-current={v.id === "calendar" ? "page" : undefined} className={`chip-btn chip border px-3 py-1.5 ${v.id === "calendar" ? "border-primary bg-primary text-white" : "border-line bg-white"}`}>{v.label}</Link>)}
           </nav>
         )}
-        <CalendarView sp={sp} />
+        <CalendarView />
       </div>
     );
   }

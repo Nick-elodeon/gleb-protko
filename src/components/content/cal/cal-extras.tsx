@@ -1,0 +1,31 @@
+'use client';
+import Link from 'next/link';
+import type { CalendarEntry } from '@/lib/content/cal/types';
+import { t } from '@/i18n';
+import { enumLabel } from '@/lib/content/ie/labels';
+import { IdeaScoreMini } from '@/components/content/ie/idea-score-bars';
+import { IdeaAnalyseButton } from '@/components/content/ie/idea-analyse-button';
+import type { ViewCtx } from './view-context';
+
+/** Panel: holiday pills of a day (link to the season tab) and, when `slots`, the brand's free posting slots as links to a new post at that time. */
+export function DayExtras({ ctx, day, slots = false }: { ctx: ViewCtx; day: string; slots?: boolean }) {
+  const occasions = ctx.occasionsOn(day);
+  const free = slots && day >= ctx.today ? ctx.slotsOn(day) : [];
+  if (!occasions.length && !free.length) return null;
+  return <>
+    {occasions.map((o) => <Link key={o.id} href="/content/trends?tab=season" className="cal-occasion" title={o.name} prefetch={false}>{o.name}</Link>)}
+    {free.map((s) => <Link key={`${s.time}${s.format}${s.business}`} href={`/content/studio?new=1&at=${day}T${s.time}&format=${s.format}`} className="cal-slot" title={t("content.planCal.freeSlot")} prefetch={false}>
+      <b>{s.time}</b><span>{s.business === 'polar' ? 'Polar' : 'HomeStory'}</span></Link>)}
+  </>;
+}
+
+/** Panel: what the plan card adds to a calendar entry: «needs montage / needs fix» label, the three idea scores and «Разобрать идею». */
+export function EntryExtras({ entry, canWrite, onDone }: { entry: CalendarEntry; canWrite: boolean; onDone?: () => void }) {
+  const flag = entry.flag === 'needs_montage' ? t("content.reelState.title") : entry.flag === 'needs_fix' ? t("content.planBoard.postNeedsFix") : null;
+  if (!flag && !entry.ie && !(canWrite && entry.kind === 'idea' && entry.ideaId)) return null;
+  return <div className="cal-extra" data-testid="calendar-entry-extras">
+    {flag ? <p className="cal-extra-flag" role="status">{flag}</p> : null}
+    {entry.ie ? <><IdeaScoreMini ie={entry.ie}/>{entry.ie.analysis.awareness ? <p>{enumLabel('awareness', entry.ie.analysis.awareness)}</p> : null}</> : null}
+    {canWrite && entry.kind === 'idea' && entry.ideaId ? <IdeaAnalyseButton ideaId={entry.ideaId} again={!!entry.ie} onDone={onDone}/> : null}
+  </div>;
+}

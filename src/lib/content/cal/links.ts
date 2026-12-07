@@ -1,0 +1,46 @@
+import type { CalendarEntry } from './types';
+
+export type EntryLinkOptions = {
+  /** The person may create in this entry's business (writes the plan, makes materials). Without it every idea opens the plan read-only. */
+  canCreate: boolean;
+  /** The calendar address to come back to; the panel's pages do not read it yet, so it is not added to the address. */
+  returnTo?: string;
+};
+type LinkEntry = Pick<CalendarEntry, 'kind' | 'state' | 'format' | 'brand' | 'ideaId' | 'contentId' | 'assetId' | 'genre' | 'threads'>;
+
+const query = (pairs: Array<[string, string | undefined]>) => {
+  const out = new URLSearchParams();
+  for (const [name, value] of pairs) if (value) out.set(name, value);
+  const text = out.toString();
+  return text ? `?${text}` : '';
+};
+
+/**
+ * Where an entry opens. One rule for the chip, the day panel and quick add. Built with URLSearchParams so a title can never add a parameter of its own.
+ * A plan idea opens in the plan (its window has the analysis, «Сделать материал» and the Threads text); a post opens its own page.
+ */
+export function entryHref(entry: LinkEntry, _options: EntryLinkOptions): string {
+  if (entry.kind === 'idea') return `/content/plan${query([['idea', entry.ideaId]])}`;
+  if (entry.kind === 'threads' || entry.format === 'threads') return entry.ideaId ? `/content/plan${query([['idea', entry.ideaId]])}` : '/content/threads';
+  if (entry.contentId) return `/content/posts/${encodeURIComponent(entry.contentId)}`;
+  return '/content/plan';
+}
+
+export const MAKE_AS = ['carousel', 'story', 'post', 'reel', 'threads'] as const;
+export type MakeAs = (typeof MAKE_AS)[number];
+
+/** True when «Сделать как» applies: an ordinary plan idea that the person may create from (a Threads text and a post already are what they are). */
+export const canMakeAs = (entry: Pick<CalendarEntry, 'kind' | 'ideaId'>, options: Pick<EntryLinkOptions, 'canCreate'>): boolean => entry.kind === 'idea' && !!entry.ideaId && options.canCreate;
+
+/** The idea of this entry opened as another format: the studio with the idea, its business and its day already in the request. Threads: the plan window, which holds the Threads text button. */
+export function makeAsHref(entry: LinkEntry, target: MakeAs, _options: EntryLinkOptions): string {
+  if (!entry.ideaId) return '/content/plan';
+  if (target === 'threads') return `/content/plan${query([['idea', entry.ideaId], ['make', 'threads']])}`;
+  return `/content/studio${query([['idea', entry.ideaId], ['format', target]])}`;
+}
+
+/** «Открыть в Плане»: the plan page with this entry's idea chosen; null for an entry that has no plan idea behind it. */
+export function planHref(entry: Pick<CalendarEntry, 'kind' | 'brand' | 'ideaId'>): string | null {
+  if (!entry.ideaId) return null;
+  return `/content/plan${query([['idea', entry.ideaId]])}`;
+}

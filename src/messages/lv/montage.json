@@ -215,7 +215,6 @@
   "montage.start.remove": "Noņemt",
   "montage.start.pickStyle": "Zīmola stils",
   "montage.start.style": "Stils",
-  "montage.start.langFromBrand": "Valoda pēc zīmola «{name}»: izvēlieties citu, ja video runā citādi.",
   "montage.start.brief": "Ko izdarīt (nav obligāti)",
   "montage.start.briefPlaceholder": "Piemēram: akcents uz cenu, dinamiski, bez liekām plāksnītēm",
   "montage.start.script": "Scenārijs (teksts, ko runā)",
@@ -294,5 +293,8 @@
   "montage.langs.translateLv": "Tulkoju subtitrus latviešu valodā…",
   "montage.langs.translateEn": "Tulkoju subtitrus angļu valodā…",
   "montage.langs.translateFailed": "Subtitri atpazīti, bet tulkojums neizdevās: {why}",
-  "montage.langs.translateRetry": "Tulkot vēlreiz"
+  "montage.langs.translateRetry": "Tulkot vēlreiz",
+  "montage.captions.translateReady": "Tulkot gatavos subtitrus",
+  "montage.langs.serverStillRunning": "Serveris vēl atpazīst runu. Pēc minūtes nospiediet «Atkārtot» — turpināšu to pašu darbu.",
+  "montage.langs.translateFailedTitle": "Subtitru tulkojums neizdevās"
 }

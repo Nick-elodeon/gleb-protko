@@ -12,9 +12,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { readFileSync } from "node:fs";
 import { ZodError } from "zod";
 import { encodeWav } from "@/lib/montage/cloud-asr";
-import { defaultPair, editorPair, needsTranslation } from "@/lib/video-editor/caption-langs";
+import { autoStartsCaptions, defaultPair, editorPair, needsTranslation } from "@/lib/video-editor/caption-langs";
 import { parseSpeechForm, translationTarget } from "@/lib/video-editor/speech-engines";
-import { captionsOnlyHref } from "@/lib/video-editor/speech-source";
+import { captionsOnlyHref, obtainSpeechWords } from "@/lib/video-editor/speech-source";
 import { resetDb, useTestEnv } from "./setup-db";
 
 const m = vi.hoisted(() => ({ whisper: vi.fn(), available: vi.fn(), segments: vi.fn(), ask: vi.fn() }));
@@ -50,13 +50,27 @@ describe("the pair of languages (pure)", () => {
     expect(needsTranslation({ speech: "ru", captions: "lv" })).toBe(true);
     expect(needsTranslation({ speech: "ru", captions: "ru" })).toBe(false);
   });
-  it("editor: a fresh project takes the business's last pair (+ ?capLang=); a project with words keeps its own speech language", () => {
-    expect(editorPair({ stored: { speech: "ru", captions: "lv" }, docSpeech: "lv", hasWords: false })).toEqual({ speech: "ru", captions: "lv" });
-    expect(editorPair({ stored: null, urlCaptions: "lv", docSpeech: "ru", hasWords: false })).toEqual({ speech: "ru", captions: "lv" });
-    expect(editorPair({ stored: null, docSpeech: "lv", hasWords: false })).toEqual({ speech: "lv", captions: "lv" });
+  it("editor: the link's pair, else the PROJECT's speech language (a remembered pair never beats it), else the last pick", () => {
+    // review 08.12: a project with speechLanguage RU and a remembered LV pair → RU (the remembered pair would repeat the bug)
+    expect(editorPair({ stored: { speech: "lv", captions: "lv" }, docSpeech: "ru", hasWords: false })).toEqual({ speech: "ru", captions: "ru" });
+    expect(editorPair({ stored: { speech: "ru", captions: "lv" }, docSpeech: "ru", hasWords: false })).toEqual({ speech: "ru", captions: "lv" });
+    expect(editorPair({ stored: { speech: "lv", captions: "lv" }, urlSpeech: "ru", urlCaptions: "lv", docSpeech: "lv", hasWords: false })).toEqual({ speech: "ru", captions: "lv" });
+    expect(editorPair({ stored: { speech: "ru", captions: "en" }, hasWords: false })).toEqual({ speech: "ru", captions: "en" });
     expect(editorPair({ stored: { speech: "lv", captions: "lv" }, docSpeech: "ru", docCaptions: "lv", hasWords: true })).toEqual({ speech: "ru", captions: "lv" });
     expect(editorPair({ stored: null, hasWords: false })).toEqual({ speech: "ru", captions: "ru" });
-    expect(captionsOnlyHref("/content/video/x", "lv")).toBe("/content/video/x?captions=1&capLang=lv");
+  });
+  it("only a link with BOTH languages starts the recognition by itself (post page, pool card, «Ролик из видео» do not)", () => {
+    expect(captionsOnlyHref("/content/video/x", { speech: "ru", captions: "lv" })).toBe("/content/video/x?captions=1&speechLang=ru&capLang=lv");
+    expect(autoStartsCaptions("?captions=1&speechLang=ru&capLang=lv")).toBe(true);
+    expect(autoStartsCaptions(new URL(`https://x${captionsOnlyHref("/content/video/x?source=a")}`).search)).toBe(false);
+    expect(autoStartsCaptions("?captions=1&capLang=lv")).toBe(false);
+    expect(autoStartsCaptions("?captions=1&speechLang=de&capLang=lv")).toBe(false);
+  });
+  it("the page stopped waiting while the server job runs: «running», never the browser path (no second writer)", async () => {
+    const device = vi.fn(async () => ({ words: [{ text: "x", start: 0, end: 1 }] }));
+    const out = await obtainSpeechWords({ server: async () => { throw new Error("SERVER_SPEECH_TIMEOUT"); }, device, deviceError: () => "d", serverError: () => "s" });
+    expect(out).toEqual({ kind: "running" });
+    expect(device).not.toHaveBeenCalled();
   });
   it("translation iff the languages differ", () => {
     expect(translationTarget("ru", "lv")).toBe("lv");
@@ -162,6 +176,32 @@ describe("the server job: recognise in «Язык видео», translate to «�
     expect(doc.speechLanguage).toBe("ru");
   });
 
+  it("one recognition per project: a second start while one runs follows the same job (no second writer)", async () => {
+    const id = await project("homestory", "lv");
+    let release: () => void = () => undefined;
+    m.segments.mockImplementationOnce(() => new Promise((ok) => { release = () => ok([{ start: 0.8, end: 9.2, text: RU }, { start: 9.8, end: 17.2, text: RU2 }]); }));
+    const a = await eng.startSpeechJob(owner, id, Buffer.from(encodeWav(clip())), "ru", { captionLanguage: "ru" });
+    const b = await eng.startSpeechJob(owner, id, Buffer.from(encodeWav(clip())), "ru", { captionLanguage: "lv" });
+    expect(b.job).toBe(a.job);
+    await vi.waitFor(() => expect(m.segments).toHaveBeenCalledTimes(1));
+    release();
+    await finished(id, a.job);
+    expect(m.segments).toHaveBeenCalledTimes(1);
+    const c = await eng.startSpeechJob(owner, id, Buffer.from(encodeWav(clip())), "ru", { captionLanguage: "ru" });
+    expect(c.job).not.toBe(a.job);
+    await finished(id, c.job);
+  });
+
+  it("a plain re-time (no pair, not fresh) keeps the caption mark of translated captions", async () => {
+    const id = await project("homestory", "lv");
+    const first = await eng.startSpeechJob(owner, id, Buffer.from(encodeWav(clip())), "ru", { captionLanguage: "lv" });
+    const st1 = await finished(id, first.job);
+    expect((await svc.getVersion(owner, id, st1.version as number)).doc.captionLanguage).toBe("lv");
+    const again = await eng.startSpeechJob(owner, id, Buffer.from(encodeWav(clip())), "ru");
+    const st2 = await finished(id, again.job);
+    expect((await svc.getVersion(owner, id, st2.version as number)).doc.captionLanguage).toBe("lv");
+  });
+
   it("Polar: still never a cloud engine (whisper.cpp only, in the picked language); captions translated by the same rule as the buttons", async () => {
     const id = await project("polar", "lv");
     m.whisper.mockImplementation(async (_p: Float32Array, _r: number, lang: string) => ({ words: RU.split(" ").map((text, i) => ({ text, start: 1 + i * 0.4, end: 1.3 + i * 0.4 })), language: lang }));
@@ -184,7 +224,12 @@ describe("the screens: two switches right before «Сделать титры»",
     expect(start.indexOf("<LangPairPicker")).toBeGreaterThan(0);
     expect(start.indexOf("<LangPairPicker")).toBeLessThan(start.indexOf('data-testid="start-captions"'));
     expect(start).toContain("speechLanguage: lang");
-    expect(start).toContain("captionsOnlyHref(`/content/video/${firstId}`, pair.captions)");
+    expect(start).toContain("captionsOnlyHref(`/content/video/${firstId}`, pair)");
+    // «Смонтировать с ИИ» honours «Язык титров» too: the montage's captions are translated before the render
+    expect(start).toContain("captionLanguage: pair.captions");
+    expect(editor).toContain("const to = pending?.captionLanguage;");
+    expect(start).not.toContain("langFromBrand");
+    expect(ru["montage.start.langFromBrand"]).toBeUndefined();
     expect(start).toContain("saveLangPair(business, pair)");
     expect(ru["montage.langs.video"]).toBe("Язык видео");
     expect(ru["montage.langs.captions"]).toBe("Язык титров");
@@ -193,8 +238,19 @@ describe("the screens: two switches right before «Сделать титры»",
     expect(tools).toContain("<LangPairPicker value={ed.langPair}");
     expect(editor).toContain("getWords(pair.speech, { fresh: opts.fresh, captions: pair.captions })");
     expect(editor).toContain("void startCaptionsOnly({ fresh: true })");
-    expect(editor).toContain('fd.append("captionLanguage", captions)');
+    expect(editor).toContain('fd.append("captionLanguage", opts.captions)');
     expect(editor).toContain('data-testid="captions-translate-retry"');
+    // auto start only from a link with both languages; a failed translation never says «Титры готовы»
+    expect(editor).toContain("captionsOnly && autoStartsCaptions(window.location.search)");
+    expect(editor).toContain("if (translated) say(tl(\"montage.capOnly.ready\"), \"ok\")");
+    expect(editor).toContain('data-state="translate-failed"');
+  });
+  it("one speech-language control: the old «Язык речи» select is gone; the translate buttons are a secondary «Перевести готовые титры»", () => {
+    const panel = readFileSync(`${DIR}/panel-captions.tsx`, "utf8");
+    expect(panel).not.toContain('data-testid="speech-lang"');
+    expect(panel).not.toContain("Язык речи");
+    expect(panel).toContain('t("montage.captions.translateReady")');
+    expect(ru["montage.captions.translateReady"]).toBe("Перевести готовые титры");
   });
   it("progress names the step: «Распознаю русскую речь…» → «Перевожу титры на латышский…» → «Титры готовы»", () => {
     expect(ru["montage.langs.recogniseRu"]).toBe("Распознаю русскую речь… {pct}%");

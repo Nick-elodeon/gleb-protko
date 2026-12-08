@@ -127,7 +127,7 @@ export function wordsFromSegments(pcm: Float32Array, segments: readonly { start:
 export const engineTimeoutMs = (e: SpeechEngine, seconds: number) => (e === "whisper" ? Math.max(180_000, seconds * 5_000) : 170_000);
 
 /** The project's words from a finished server job, written into a new version by the server itself (the tab may be closed). */
-export async function applyWordsToProject(s: Session, projectId: string, words: readonly GWord[], language: "lv" | "ru" | "en", opts: { fresh?: boolean } = {}): Promise<number> {
+export async function applyWordsToProject(s: Session, projectId: string, words: readonly GWord[], language: "lv" | "ru" | "en", opts: { fresh?: boolean; markCaption?: boolean } = {}): Promise<number> {
   const { getVersion, saveVersion } = await import("./service");
   const { toProject } = await import("./doc");
   const { withWords } = await import("./engine");
@@ -139,8 +139,9 @@ export async function applyWordsToProject(s: Session, projectId: string, words: 
     // the text the project already has (hand-edited, a pasted script) keeps; only its times come from this recognition (alignScript).
     // «Повторить» (fresh): the new recognition as it is — never the old (maybe wrong-language) words
     const kept = opts.fresh ? heard : retimeWords(heard, doc.words, language).words;
-    // the words on screen are the speech now: the caption mark follows it (a translation, if asked, sets its own)
-    const next = { ...doc, ...withWords(toProject(doc), kept, language), captionLanguage: language } as typeof doc;
+    // «Сделать титры» with a pair / «Повторить»: the words on screen are the speech now, the caption mark follows it (a translation, if
+    // asked, sets its own). A plain re-time keeps the mark (never forces the speech language over translated captions).
+    const next = { ...doc, ...withWords(toProject(doc), kept, language), ...(opts.markCaption ? { captionLanguage: language } : {}) } as typeof doc;
     try { return (await saveVersion(s, projectId, { doc: next, baseVersion: project.currentVersion, source: "transcript", note: "Титры: речь распознана на сервере" })).version; }
     catch (e) { if ((e as { status?: number }).status === 409 && attempt < 2) continue; throw e; }
   }
@@ -152,6 +153,10 @@ export const MAX_SPEECH_SEC = VIDEO_LIMITS.maxSpeechSeconds;
 export async function startSpeechJob(s: Session, projectId: string, wav: Buffer, language: "lv" | "ru" | "en", opts: { captionLanguage?: SpeechLang; fresh?: boolean; consent?: boolean } = {}): Promise<{ job: string; engines: SpeechEngine[] }> {
   const project = await getProject(s, projectId);
   assertCan(s, "content.write", { business: project.business }, "Недостаточно прав для монтажа видео.");
+  // one recognition per project (review 08.12): a second press, another tab or a page that stopped waiting follows the running job —
+  // never two writers of the same captions
+  const running = activeSpeechJob(s, projectId);
+  if (running) return { job: running, engines: [] };
   const pcm = wavToFloat(wav);
   const duration = pcm.length / 16_000;
   if (duration < 0.3 || duration > MAX_SPEECH_SEC) throw new HttpError(413, "AUDIO_TOO_LONG");
@@ -198,7 +203,7 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
     st.result = r;
     // the server writes the captions into the project itself: the owner can close the tab and find them ready
     if (!r.silent && r.words.length) {
-      try { st.version = await applyWordsToProject(s, projectId, r.words, language, { fresh: opts.fresh }); log(`saved as version ${st.version}`); }
+      try { st.version = await applyWordsToProject(s, projectId, r.words, language, { fresh: opts.fresh, markCaption: Boolean(opts.fresh) || opts.captionLanguage !== undefined }); log(`saved as version ${st.version}`); }
       catch (e) { log(`save: failed — ${(e as Error).message.slice(0, 160)}`); }
       // the captions in another language than the speech: translated here, on the server (the tab may be closed), into a new version;
       // the spoken words stay in `raw`. Polar: the same consent rule as the «Титры на языке» buttons (translate-captions.ts).

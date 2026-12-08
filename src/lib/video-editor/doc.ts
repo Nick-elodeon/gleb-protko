@@ -167,7 +167,9 @@ export const MontageDocSchema = z.object({
    * opens on any link (not only right after the redirect), with the owner's task, the genre the director chose and the frames already
    * allowed. The editor drops the field when the run starts, so the saved version never starts a second paid run.
    */
-  autoMontage: z.object({ request: text(2000), genre: z.enum(MONTAGE_GENRES).optional(), frames: z.boolean(), at: text(40) }).optional(),
+  autoMontage: z.object({ request: text(2000), genre: z.enum(MONTAGE_GENRES).optional(), frames: z.boolean(), at: text(40),
+    /** «Язык титров» picked on the start screen when it differs from the speech: the captions are translated after the montage */
+    captionLanguage: z.enum(["lv", "ru", "en"]).optional() }).optional(),
 });
 export type MontageDoc = z.infer<typeof MontageDocSchema>;
 

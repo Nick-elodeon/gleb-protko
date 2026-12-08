@@ -8,8 +8,12 @@ export type CapLangCode = "lv" | "ru" | "en";
 export type LangPair = { speech: CapLangCode; captions: CapLangCode };
 
 export const CAP_LANGS: readonly CapLangCode[] = ["ru", "lv", "en"];
-/** `?capLang=lv` on the editor address: the captions language picked on the start screen (works without localStorage too). */
+/**
+ * `?speechLang=ru&capLang=lv` on the editor address: the pair picked on the start screen. Only a link that carries BOTH starts «Сделать
+ * титры» by itself; any other entry (post page, pool card, «Ролик из видео») opens «Титры» with the switches and the button, not running.
+ */
 export const CAPTION_LANG_PARAM = "capLang";
+export const SPEECH_LANG_PARAM = "speechLang";
 const KEY = (business: string) => `gp-video-langs:${business}`;
 
 export const isLang = (v: unknown): v is CapLangCode => v === "lv" || v === "ru" || v === "en";
@@ -35,15 +39,23 @@ export function saveLangPair(business: string, pair: LangPair): void {
 }
 
 /**
- * The pair the editor shows: a project that already has words keeps its own speech language (and the captions on screen); a fresh one takes
- * the last pair of the business, else its stored speech language. The start screen's `?capLang=` wins for the captions.
+ * The pair the editor shows. Speech: the start screen's `?speechLang=`, else the PROJECT's own speech language (never the business's last
+ * pick over it — 08.12 review: a remembered pair beat the project and could repeat the wrong-language bug), else the last pick, else RU.
+ * Captions: `?capLang=`, else the captions on screen of a project with words, else the last pick when it was made for the same speech
+ * language, else the speech language (no translation).
  */
-export function editorPair(i: { stored: Partial<LangPair> | null; urlCaptions?: string | null; docSpeech?: CapLangCode; docCaptions?: CapLangCode; hasWords: boolean }): LangPair {
-  const speech = (i.hasWords && i.docSpeech) || (isLang(i.stored?.speech) ? i.stored.speech : undefined) || i.docSpeech || "ru";
+export function editorPair(i: { stored: Partial<LangPair> | null; urlSpeech?: string | null; urlCaptions?: string | null; docSpeech?: CapLangCode; docCaptions?: CapLangCode; hasWords: boolean }): LangPair {
+  const speech = (isLang(i.urlSpeech) ? i.urlSpeech : undefined) || i.docSpeech || (isLang(i.stored?.speech) ? i.stored.speech : undefined) || "ru";
   const captions = (isLang(i.urlCaptions) ? i.urlCaptions : undefined) || (i.hasWords ? i.docCaptions ?? i.docSpeech : undefined)
-    || (isLang(i.stored?.captions) ? i.stored.captions : undefined) || speech;
+    || (i.stored?.speech === speech && isLang(i.stored?.captions) ? i.stored.captions : undefined) || speech;
   return { speech, captions };
 }
+
+/** The editor starts «Сделать титры» by itself only when the link names both languages (picked on the start screen just now). */
+export const autoStartsCaptions = (search: string) => {
+  const q = new URLSearchParams(search);
+  return isLang(q.get(SPEECH_LANG_PARAM)) && isLang(q.get(CAPTION_LANG_PARAM));
+};
 
 /** The captions need a translation pass after the recognition. */
 export const needsTranslation = (p: LangPair) => p.captions !== p.speech;

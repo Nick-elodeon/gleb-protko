@@ -54,7 +54,6 @@ export function CaptionsPanel({ ed }: { ed: Ed }) {
   const { proj } = ed;
   const set = (fn: (p: ReturnType<typeof toProject>) => ReturnType<typeof toProject>) => ed.setProj((p) => fn(toProject(p)) as MontageDoc);
   const frame = proj.frame ?? { format: "source" as const, fit: "cover" as const, pan: 0.5 };
-  const lang = proj.speechLanguage ?? "";
   const currentGroup = Object.entries(GROUP_PRESETS).find(([, g]) => JSON.stringify(g) === JSON.stringify(proj.style.group))?.[0] ?? "phrase";
   return (
     <div className="space-y-4" data-testid="captions-panel">
@@ -90,10 +89,6 @@ export function CaptionsPanel({ ed }: { ed: Ed }) {
             <select className="input !w-auto" value={proj.style.defaultLook} disabled={!ed.canWrite}
               onChange={(e) => set((p) => applyStyleTweak(p, { look: e.target.value as "word" | "phrase" | "karaoke" | "block" }).project)}>
               {Object.values(proj.style.looks).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-            </select></label>
-          <label className="block"><span className="label">Язык речи</span>
-            <select className="input !w-auto" value={lang} disabled={!ed.canWrite} onChange={(e) => set((p) => ({ ...p, speechLanguage: (e.target.value || undefined) as "lv" | "ru" | "en" | undefined }))} data-testid="speech-lang">
-              <option value="">не выбран</option><option value="lv">Latviešu</option><option value="ru">Русский</option><option value="en">English</option>
             </select></label>
         </div>
       </section>
@@ -196,9 +191,9 @@ function TranslateCaptions({ ed }: { ed: Ed }) {
     } catch (e) { ed.say((e as Error).message, "bad"); } finally { setBusy(null); }
   };
   return (
-    <div className="mb-3 rounded-xl border border-line p-3" data-testid="caption-language">
+    <div className="mb-3 rounded-xl border border-dashed border-line p-2" data-testid="caption-language">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-semibold">{t("montage.captions.title")}</span>
+        <span className="text-xs font-semibold text-muted">{t("montage.captions.translateReady")}</span>
         {(["lv", "ru", "en"] as const).map((l) => {
           const ready = hasTrack(proj as never, l) || (l === speech && proj.words.some((w) => w.raw));
           return (

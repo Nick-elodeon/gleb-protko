@@ -215,7 +215,6 @@
   "montage.start.remove": "Убрать",
   "montage.start.pickStyle": "Стиль бренда",
   "montage.start.style": "Стиль",
-  "montage.start.langFromBrand": "Язык по бренду «{name}»: нажмите другой, если в ролике говорят иначе.",
   "montage.start.brief": "Что сделать (необязательно)",
   "montage.start.briefPlaceholder": "Например: акцент на цене, динамично, без лишних плашек",
   "montage.start.script": "Сценарий (текст, который говорят)",
@@ -294,5 +293,8 @@
   "montage.langs.translateLv": "Перевожу титры на латышский…",
   "montage.langs.translateEn": "Перевожу титры на английский…",
   "montage.langs.translateFailed": "Титры распознаны, но перевод не получился: {why}",
-  "montage.langs.translateRetry": "Перевести ещё раз"
+  "montage.langs.translateRetry": "Перевести ещё раз",
+  "montage.captions.translateReady": "Перевести готовые титры",
+  "montage.langs.serverStillRunning": "Сервер ещё распознаёт речь. Нажмите «Повторить» через минуту — подхвачу ту же работу.",
+  "montage.langs.translateFailedTitle": "Перевод титров не получился"
 }

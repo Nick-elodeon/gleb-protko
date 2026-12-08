@@ -30,7 +30,7 @@ import { speechRegions } from "@/lib/montage/vad-timings";
 import { encodeWav } from "@/lib/montage/cloud-asr";
 import { CAPTIONS_ONLY_PARAM, DROPPED_FILE_KEY, DROPPED_PARAM, obtainSpeechWords, serverSourceAsset, serverSpeech, speechPercent, type DeviceResult, type ServerResult, type SpeechOutcome } from "@/lib/video-editor/speech-source";
 import { detectLanguage } from "@/lib/video-editor/caption-text";
-import { CAPTION_LANG_PARAM, editorPair, needsTranslation, readLangPair, saveLangPair, type CapLangCode, type LangPair } from "@/lib/video-editor/caption-langs";
+import { autoStartsCaptions, CAPTION_LANG_PARAM, editorPair, isLang, needsTranslation, readLangPair, saveLangPair, SPEECH_LANG_PARAM, type CapLangCode, type LangPair } from "@/lib/video-editor/caption-langs";
 import { applyTranslation, fetchTranslation } from "./translate-doc";
 import type { EditorProps } from "./editor-types";
 import type { Ed } from "./ed";
@@ -122,6 +122,9 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   // «Только титры» (start screen, post page, a pool video): `?captions=1` — the editor opens on «Титры», gets the words by itself and
   // builds the brand captions; no AI call, no plaques, b-roll or zooms. Never together with a stored automatic montage.
   const [captionsOnly] = useState(() => !autoClaude && typeof window !== "undefined" && new URLSearchParams(window.location.search).get(CAPTIONS_ONLY_PARAM) === "1");
+  // review 08.12: the recognition starts by itself only when the link names BOTH languages (the start screen's switches); the post page,
+  // a pool card or «Ролик из видео» open «Титры» with the switches and «Сделать титры» — the language is never guessed
+  const [autoCaptions] = useState(() => captionsOnly && autoStartsCaptions(window.location.search));
   const firstTab: Tab = reviseText || autoClaude ? "ai" : captionsOnly ? "captions" : "text";
   const [tab, setTab] = useState<Tab>(firstTab);
   const [visited, setVisited] = useState<Set<Tab>>(() => new Set([firstTab]));
@@ -238,7 +241,9 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   // «Язык видео» / «Язык титров» (owner 08.12): picked before «Сделать титры»; the speech is recognised in its own language, captions in
   // another language are translated right after. Start screen's pick (`?capLang=`, this browser's last pair of the business) → the project.
   const [langPair, setLangPairRaw] = useState<LangPair>(() => editorPair({
-    stored: readLangPair(project.business), urlCaptions: typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(CAPTION_LANG_PARAM),
+    stored: readLangPair(project.business),
+    urlSpeech: typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(SPEECH_LANG_PARAM),
+    urlCaptions: typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(CAPTION_LANG_PARAM),
     docSpeech: doc.speechLanguage, docCaptions: doc.captionLanguage, hasWords: doc.words.length > 0,
   }));
   const langPairRef = useRef(langPair);
@@ -315,12 +320,13 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
    * `lang`: the language SPOKEN in the video — every engine recognises in it (never the brand's default). `captions`: another language =
    * the server translates the captions right after the recognition (same job, the tab may be closed); the outcome says whether it did.
    */
-  const getWords = useCallback(async (lang: "lv" | "ru" | "en", opts: { fresh?: boolean; captions?: CapLangCode } = {}): Promise<SpeechOutcome & { translation?: { done: boolean; error?: string } }> => {
+  const getWords = useCallback(async (lang: "lv" | "ru" | "en", opts: { fresh?: boolean; captions?: CapLangCode } = {}): Promise<SpeechOutcome & { translation?: { done: boolean; error?: string }; built?: MontageDoc }> => {
     if (!file || asrRun.current) return { kind: "stopped" };
     const ctl = new AbortController();
     asrRun.current = ctl;
     const captions = opts.captions && opts.captions !== lang ? opts.captions : undefined;
     let translation: { done: boolean; error?: string } | undefined;
+    let built: MontageDoc | undefined;
     setAsr({ busy: true, progress: null, error: "", since: Date.now(), speech: lang, captions });
     setSpeechHoles([]);
     const lines: string[] = [];
@@ -344,7 +350,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             const fd = new FormData();
             fd.append("audio", new Blob([wav as BlobPart], { type: "audio/wav" }), "speech.wav");
             fd.append("language", lang);
-            if (captions) fd.append("captionLanguage", captions);
+            // «Сделать титры» sends the pair (the same language too: the caption mark then follows the speech); a re-time sends none
+            if (opts.captions) fd.append("captionLanguage", opts.captions);
             if (opts.fresh) fd.append("fresh", "1");
             // Polar: the same consent the «Титры на языке» buttons send for a translation (panel-captions.tsx), nothing more
             if (project.business === "polar") fd.append("consent", "1");
@@ -370,14 +377,22 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
         const heard: Word[] = out.words.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: Math.max(w.end, w.start + 0.05) }));
         // the text the project already has (server-corrected, hand-edited, a pasted script) keeps; only its times come from this recognition (SA alignScript)
         if (out.via === "server" && serverVersion) await adoptServerVersion(serverVersion, heard, lang);
-        else { translation = undefined; setProj((p) => ({ ...withWords(toProject(p), opts.fresh ? heard : retimeWords(heard, p.words, lang).words, lang), captionLanguage: lang }) as MontageDoc); }
+        else {
+          // words from this browser / stored words: the doc is built here, and a translation (if asked) starts from exactly this doc
+          translation = undefined;
+          const p = histRef.current.present;
+          built = { ...withWords(toProject(p), opts.fresh ? heard : retimeWords(heard, p.words, lang).words, lang), ...(opts.captions || opts.fresh ? { captionLanguage: lang } : {}) } as MontageDoc;
+          const doc = built;
+          setHist((h) => commit(h, doc));
+        }
         setAsr({ busy: false, progress: null, error: "" });
         // speech without words is never silently missing: «не распознано 0:03–0:14 — вставьте текст или повторите»
         if (out.unrecognised?.length) { setSpeechHoles(out.unrecognised); say(tl("montage.speech.holes", { spans: spansClock(out.unrecognised) }), "info"); }
       } else if (out.kind === "silent") setAsr({ busy: false, progress: null, error: tl("montage.speech.silent") });
       else if (out.kind === "failed") setAsr({ busy: false, progress: null, error: out.message });
+      else if (out.kind === "running") setAsr({ busy: false, progress: null, error: tl("montage.langs.serverStillRunning") });
       else setAsr({ busy: false, progress: null, error: "" });
-      return out.kind === "words" && translation ? { ...out, translation } : out;
+      return out.kind === "words" ? { ...out, ...(translation ? { translation } : {}), ...(built ? { built } : {}) } : out;
     } finally { asrRun.current = null; }
   }, [file, project.id, project.business, serverAsset, audioState, recogniseOnDevice, setProj, doc.duration, say, adoptServerVersion]);
   const recognise = useCallback(async (lang: "lv" | "ru" | "en") => (await getWords(lang)).kind === "words", [getWords]);
@@ -402,6 +417,10 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
           state: async () => {
             const x = await api<ServerResult>(`${base}?job=${job}`, { signal: ctl.signal });
             if ("running" in x && typeof x.progress === "number") setAsr((a) => ({ ...a, progress: { phase: "transcribe", progress: x.progress! }, phase: x.phase === "translate" ? "translate" : undefined, speech: x.speechLanguage, captions: x.captionLanguage !== x.speechLanguage ? x.captionLanguage : undefined }));
+            // the switches show the pair this job really runs with
+            if ("speechLanguage" in x && isLang(x.speechLanguage) && isLang(x.captionLanguage) && (langPairRef.current.speech !== x.speechLanguage || langPairRef.current.captions !== x.captionLanguage)) {
+              const p = { speech: x.speechLanguage, captions: x.captionLanguage }; setLangPairRaw(p); langPairRef.current = p;
+            }
             if ("log" in x && x.log) setSpeechLog(x.log);
             if ("version" in x && x.version) version = x.version;
             if ("translateError" in x && x.translateError && x.captionLanguage) failedTranslation = { to: x.captionLanguage, message: x.translateError };
@@ -443,7 +462,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
 
   // «Только титры»: once the file is here (and its sound is read), the words come by themselves and become the brand captions.
   // No AI montage: nothing else changes in the project. The address loses `captions` at once (a reload never repeats it).
-  const [capOnly, setCapOnly] = useState<"" | "running" | "done" | "silent" | "failed">(captionsOnly ? "running" : "");
+  const [capOnly, setCapOnly] = useState<"" | "running" | "done" | "silent" | "failed">(autoCaptions ? "running" : "");
   const capStarted = useRef(false);
   /**
    * «Сделать титры» / «Повторить» with the pair picked next to the button: recognition in «Язык видео», then — when «Язык титров» is
@@ -454,21 +473,23 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     const pair = langPairRef.current;
     setCapOnly("running"); setTranslateError(null);
     const out = await getWords(pair.speech, { fresh: opts.fresh, captions: pair.captions });
+    let translated = true;
     if (out.kind === "words" && needsTranslation(pair) && !out.translation?.done) {
-      if (out.translation?.error) setTranslateError({ to: pair.captions, message: out.translation.error });
-      else await translateRef.current(pair.captions);
+      if (out.translation?.error) { setTranslateError({ to: pair.captions, message: out.translation.error }); translated = false; }
+      else translated = await translateRef.current(pair.captions, out.built);
     }
-    setCapOnly(out.kind === "words" ? "done" : out.kind === "silent" ? "silent" : out.kind === "failed" ? "failed" : "");
-    if (out.kind === "words") { setTab("captions"); say(tl("montage.capOnly.ready"), "ok"); }
+    // the server still works on it (this page stopped waiting): «Повторить» follows the same job (one job per project on the server)
+    setCapOnly(out.kind === "words" ? "done" : out.kind === "silent" ? "silent" : out.kind === "failed" || out.kind === "running" ? "failed" : "");
+    if (out.kind === "words") { setTab("captions"); if (translated) say(tl("montage.capOnly.ready"), "ok"); }
   }, [getWords, say]);
   /** The translation pass alone (the words are already captions): «Перевести ещё раз», or after words from this browser. Saved as a version. */
-  const translateRef = useRef<(to: CapLangCode) => Promise<boolean>>(async () => false);
+  const translateRef = useRef<(to: CapLangCode, base?: MontageDoc) => Promise<boolean>>(async () => false);
   useEffect(() => {
-    if (!captionsOnly || capStarted.current || !canWrite || fileState !== "ready" || !file || audioState === "working") return;
+    if (!autoCaptions || capStarted.current || !canWrite || fileState !== "ready" || !file || audioState === "working") return;
     capStarted.current = true;
-    try { const u = new URL(window.location.href); u.searchParams.delete(CAPTIONS_ONLY_PARAM); u.searchParams.delete(CAPTION_LANG_PARAM); window.history.replaceState(window.history.state, "", u.toString()); } catch { /* old browser: harmless */ }
+    try { const u = new URL(window.location.href); u.searchParams.delete(CAPTIONS_ONLY_PARAM); u.searchParams.delete(CAPTION_LANG_PARAM); u.searchParams.delete(SPEECH_LANG_PARAM); window.history.replaceState(window.history.state, "", u.toString()); } catch { /* old browser: harmless */ }
     void startCaptionsOnly();
-  }, [captionsOnly, canWrite, fileState, file, audioState, startCaptionsOnly]);
+  }, [autoCaptions, canWrite, fileState, file, audioState, startCaptionsOnly]);
 
   // ---- music track (local too)
   // A library track (`music.trackId`) is fetched from the private route on any device; without it the track is the local file of this browser.
@@ -704,13 +725,15 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   }, [canWrite, hist.present, project.id, saved.version, say]);
   const savedRef = useRef(saved);
   savedRef.current = saved;
-  translateRef.current = async (to: CapLangCode) => {
+  /** `base`: the doc just built from fresh words (translated as it is — never a stale read of the history) */
+  translateRef.current = async (to: CapLangCode, base?: MontageDoc) => {
     setTranslateError(null);
     setAsr({ busy: true, progress: null, error: "", phase: "translate", captions: to, since: Date.now() });
     try {
-      await new Promise((ok) => setTimeout(ok, 0)); // the words just put in are in the history now
-      const tr = await fetchTranslation(project.id, histRef.current.present, to, project.business === "polar", tl("montage.captions.failed"));
-      const next = applyTranslation(histRef.current.present, tr);
+      const from = base ?? histRef.current.present;
+      const tr = await fetchTranslation(project.id, from, to, project.business === "polar", tl("montage.captions.failed"));
+      const cur = histRef.current.present;
+      const next = applyTranslation(cur.cards.length === tr.cards && cur.words.length === from.words.length ? cur : from, tr);
       if (!next) throw new Error(tl("montage.captions.failed"));
       setHist((h) => commit(h, next));
       await save({ doc: next, note: `${tl("montage.captions.title")}: ${to.toUpperCase()}` });
@@ -745,8 +768,12 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   useEffect(() => {
     if (!autoSave) return;
     setAutoSave(false);
-    void save({ doc: hist.present, source: "ai_plan", note: tl("montage.ed.autoNote") }).then((v) => {
+    const done = hist.present;
+    void save({ doc: done, source: "ai_plan", note: tl("montage.ed.autoNote") }).then(async (v) => {
       if (v === null) return;
+      // «Смонтировать с ИИ» on the start screen with «Язык титров» ≠ «Язык видео»: the montage's captions are translated before the render
+      const to = pending?.captionLanguage;
+      if (to && done.words.length && to !== (done.captionLanguage ?? done.speechLanguage)) await translateRef.current(to, done);
       say(tl("montage.auto.saved"), "ok");
       if (autoOpen) startRender();
     });
@@ -920,7 +947,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
           <button type="button" className="btn-primary" disabled={fileState !== "ready"} onClick={() => { openTab("publish"); setExportSignal((n) => n + 1); }} data-testid="ed-export"><Icon name="send" className="mr-1 inline h-4 w-4" />{tl("montage.ed.export")}</button>
         </header>
 
-        {(capOnly || wantDownload) && <CaptionsBar state={capOnly} asr={asr} duration={mp.duration} cards={mp.cards.filter((c) => !c.hidden).length} exportState={exportState} want={wantDownload}
+        {(capOnly || wantDownload) && <CaptionsBar state={capOnly} asr={asr} translateFailed={!!translateError} duration={mp.duration} cards={mp.cards.filter((c) => !c.hidden).length} exportState={exportState} want={wantDownload}
           ready={fileState === "ready"} onDownload={downloadCaptioned} onOpen={() => openTab("captions")} />}
         {msg && <div className="ed-msg" data-tone={msg.tone} role={msg.tone === "bad" ? "alert" : "status"}>
           <span className="flex-1">{msg.text}</span><button type="button" className="btn-quiet !px-1.5 !py-0" aria-label={tl("montage.ed.close")} onClick={() => setMsg(null)}><Icon name="x" className="h-4 w-4" /></button>
@@ -1141,9 +1168,11 @@ function saveBlobUrl(url: string, name: string) {
  * Captions mode (`?captions=1`, owner 08.12 «закинуть файл и нажать кнопку про титры»): one clear bar under the top bar —
  * «Делаю титры… N%» → «Титры готовы» + a big «Скачать видео с титрами» (one click: the reel renders here and downloads when ready).
  */
-export function CaptionsBar({ state, asr, duration, cards, exportState, want, ready, onDownload, onOpen }: {
+export function CaptionsBar({ state, asr, duration, cards, exportState, want, ready, onDownload, onOpen, translateFailed }: {
   state: "" | "running" | "done" | "silent" | "failed"; asr: Pick<AsrState, "busy" | "progress" | "step" | "since" | "error" | "speech" | "captions" | "phase">; duration: number; cards: number;
   exportState: ExportState | null; want: boolean; ready: boolean; onDownload: () => void; onOpen: () => void;
+  /** the captions are recognised but not translated into «Язык титров»: never «Титры готовы» — the failure and where to retry */
+  translateFailed?: boolean;
 }) {
   const [, tick] = useState(0);
   useEffect(() => { if (!asr.busy) return; const id = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(id); }, [asr.busy]);
@@ -1151,6 +1180,12 @@ export function CaptionsBar({ state, asr, duration, cards, exportState, want, re
   if (state === "running" || asr.busy) return (
     <div className="ed-capbar" role="status" data-testid="captions-bar" data-state="running">
       <span className="ed-capbar-spin animate-spin motion-reduce:animate-none" aria-hidden="true" /><b>{tl("montage.capBar.working")}</b><span>{asr.busy ? asrLabel(asr, duration) : tl("montage.capBar.waitFile")}</span>
+    </div>
+  );
+  if (translateFailed && cards) return (
+    <div className="ed-capbar" role="alert" data-testid="captions-bar" data-state="translate-failed">
+      <b>{tl("montage.langs.translateFailedTitle")}</b>
+      <button type="button" className="btn-ghost" onClick={onOpen} data-testid="captions-bar-open">{tl("montage.capBar.what")}</button>
     </div>
   );
   if ((state === "silent" || state === "failed") && !cards) return (

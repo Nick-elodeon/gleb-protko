@@ -18,7 +18,9 @@ export type SpeechOutcome =
   | { kind: "silent" }
   /** nothing could recognise it: `message` says what to do next */
   | { kind: "failed"; message: string }
-  | { kind: "stopped" };
+  | { kind: "stopped" }
+  /** the server job is still running (this page stopped waiting): follow it later — never a second writer (browser + translation) */
+  | { kind: "running" };
 
 export type DeviceResult = { words: HeardWord[] } | { error: unknown; aborted?: boolean };
 export type ServerResult = {
@@ -94,6 +96,7 @@ export async function obtainSpeechWords(d: {
       } else if (speechSec < 1) return { kind: "silent" };
     } catch (e) {
       if ((e as { name?: string })?.name === "AbortError") return { kind: "stopped" };
+      if ((e as Error)?.message === "SERVER_SPEECH_TIMEOUT") { log("server: still running — not waiting longer here"); return { kind: "running" }; }
       serverFailure = e;
       log(`server: unavailable — ${String((e as Error)?.message ?? e).slice(0, 160)}`);
     }
@@ -156,9 +159,12 @@ export function serverSourceAsset(sourceUrl: string | null | undefined, docAsset
 
 /** `?captions=1` — the project was opened to get captions only (start screen, post page, pool video): no AI, no plaques. */
 export const CAPTIONS_ONLY_PARAM = "captions";
-/** `captions`: the captions language picked on the start screen (`?capLang=`), when given. */
-export function captionsOnlyHref(url: string, captions?: "lv" | "ru" | "en"): string {
-  return `${url}${url.includes("?") ? "&" : "?"}${CAPTIONS_ONLY_PARAM}=1${captions ? `&capLang=${captions}` : ""}`;
+/**
+ * `pair`: the two languages picked on the start screen (`&speechLang=…&capLang=…`) — only such a link starts the recognition by itself;
+ * without it the editor opens «Титры» with the switches and «Сделать титры» (the language is never guessed).
+ */
+export function captionsOnlyHref(url: string, pair?: { speech: "lv" | "ru" | "en"; captions: "lv" | "ru" | "en" }): string {
+  return `${url}${url.includes("?") ? "&" : "?"}${CAPTIONS_ONLY_PARAM}=1${pair ? `&speechLang=${pair.speech}&capLang=${pair.captions}` : ""}`;
 }
 
 /**

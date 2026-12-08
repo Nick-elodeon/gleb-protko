@@ -146,13 +146,13 @@ export function VideoStart({ businesses, defaults, languages, limits, initial }:
         const withText = words.length ? { ...base, ...withWords({ ...(base as unknown as MontageProject) }, words, lang) } : base;
         // «Смонтировать с ИИ»: the editor starts the automatic montage on open (SA auto-run); Polar sends no frames of the video to the AI.
         // «Сделать титры» and «Вручную»: no autoMontage in the project — nothing paid ever starts by itself
-        const doc = auto ? { ...withText, autoMontage: { request: brief.trim().slice(0, 2000), frames: business !== "polar", at: new Date().toISOString() } } : withText;
+        const doc = auto ? { ...withText, autoMontage: { request: brief.trim().slice(0, 2000), frames: business !== "polar", at: new Date().toISOString(), ...(pair.captions !== pair.speech ? { captionLanguage: pair.captions } : {}) } } : withText;
         const r = await api<{ id: string }>("/api/video/projects", { method: "POST", body: { business, title: f.name.replace(/\.[^.]+$/, ""), source: { name: f.name, bytes: f.size, durationSec: m.duration }, language: lang, doc } });
         await putFile(sourceKey(r.id), f);
         firstId ||= r.id;
       }
       saveLangPair(business, pair);
-      router.push(mode === "captions" ? captionsOnlyHref(`/content/video/${firstId}`, pair.captions) : `/content/video/${firstId}`);
+      router.push(mode === "captions" ? captionsOnlyHref(`/content/video/${firstId}`, pair) : `/content/video/${firstId}`);
     } catch (e) {
       setProblems([errorMessage(e)]);
       setBusy("");
@@ -237,7 +237,6 @@ export function VideoStart({ businesses, defaults, languages, limits, initial }:
               ))}
             </div>
           )}
-          {!langTouched && <p className="text-xs text-muted" data-testid="speech-lang-from-brand">{t("montage.start.langFromBrand", { name: businesses.find((b) => b.id === business)?.name ?? "" })}</p>}
           <label className="block"><span className="label">{t("montage.start.brief")}</span>
             <textarea className="input" rows={3} maxLength={1500} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder={t("montage.start.briefPlaceholder")} data-testid="start-brief" /></label>
           <label className="block"><span className="label">{t("montage.start.script")} — {t("montage.start.scriptLabel")}</span>

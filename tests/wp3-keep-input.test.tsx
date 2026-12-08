@@ -75,10 +75,26 @@ describe("P1-8: the studio pick is per brand and only of offered materials", () 
     expect(K.ofBusiness({ business: "polar" }, "homestory")).toBe(false);
   });
   it("brief draft and last brand read safely", () => {
-    expect(K.readBriefDraft(JSON.stringify({ brief: "x", ideaId: "i" }))).toEqual({ brief: "x", ideaId: "i" });
+    expect(K.readBriefDraft(JSON.stringify({ brief: "x", ideaId: "i" }))).toEqual({ brief: "x", ideaId: "i", src: null });
     expect(K.readBriefDraft(JSON.stringify({ brief: "  " }))).toBeNull();
     expect(K.readBiz("homestory")).toBe("homestory");
     expect(K.readBiz("all")).toBeNull();
+  });
+});
+
+describe("F2/F4: the tab's draft comes back on reload, never over a new request", () => {
+  const d = (src: string | null) => ({ brief: "моя правка", ideaId: null, src });
+  const o = { initialBrief: "", idea: false, proposal: false, handoff: false, handoffKey: null as string | null };
+  it("ordinary visit: restored when the link brings no brief", () => {
+    expect(K.mayRestoreDraft(d(null), o)).toBe(true);
+    expect(K.mayRestoreDraft(d(null), { ...o, initialBrief: "из ссылки" })).toBe(false);
+    expect(K.mayRestoreDraft(d(null), { ...o, idea: true })).toBe(false);
+    expect(K.mayRestoreDraft(null, o)).toBe(false);
+  });
+  it("home hand-off: only the draft of the same request (reload keeps his edits; a new request is not replaced)", () => {
+    expect(K.mayRestoreDraft(d("req-1"), { ...o, handoff: true, handoffKey: "req-1" })).toBe(true);
+    expect(K.mayRestoreDraft(d("req-1"), { ...o, handoff: true, handoffKey: "req-2" })).toBe(false);
+    expect(K.mayRestoreDraft(d(null), { ...o, handoff: true, handoffKey: null })).toBe(false);
   });
 });
 

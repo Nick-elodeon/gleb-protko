@@ -14,7 +14,7 @@ import { PHOTO_TEXT as PT } from "@/lib/content/photo-texts";
 import Link from "next/link";
 import { t } from "@/i18n";
 import { StudioViewer } from "./studio-viewer";
-import { BIZ_KEY, BRIEF_KEY, briefWithIdea, formatAfterIdea, ofBusiness, pickKey, readBiz, readBriefDraft, restorePick } from "@/lib/content/keep-input";
+import { BIZ_KEY, BRIEF_KEY, briefWithIdea, formatAfterIdea, mayRestoreDraft, ofBusiness, pickKey, readBiz, readBriefDraft, restorePick } from "@/lib/content/keep-input";
 
 /** `thumb` — small private preview of a pool material (/api/pool/…/thumb); `src` — full view (pool preview or public file). */
 type A = { id: string; /** the material's brand; null = «Общее» */ business?: "polar" | "homestory" | null; kind: "image" | "video" | "audio"; key: string; thumb?: string | null; src?: string; description: string | null; transcript: string | null; durationSec: number | null; source: string; createdAt: string; capturedAt?: string | null };
@@ -38,17 +38,23 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
   const readPick = (b: "polar" | "homestory") => { try { return restorePick(sessionStorage.getItem(pickKey(b)), visibleIds(b)); } catch { return []; } };
   // saving starts on the render after the restore (the first commit still holds the initial values and would overwrite the stored pick)
   const [restored, setRestored] = useState(false);
+  /** the home request this studio visit came from (the draft remembers it) */
+  const handoffKey = handoff ? (handoff.launch ?? handoff.briefRef ?? null) : null;
+  /** F4: the home brief stashed in sessionStorage is put into the brief once per visit (not again on Карусель→Пост→Карусель) */
+  const stashDone = useRef(false);
   useEffect(() => {
     // P2-20: header «Все» → the brand last picked here (never silently Polar); then that brand's pick and the brief draft of this tab
     let b = business;
     if (!businessFixed) { try { const last = readBiz(localStorage.getItem(BIZ_KEY)); if (last && last !== b) { b = last; setBusiness(last); if (!langTouched.current) setLanguageRaw(languages?.[last] ?? "lv"); } } catch { /* storage off */ } }
     if (!fresh && !initialSelected.length) { const v = readPick(b); if (v.length) setSelected(v); }
-    if (!fresh && !initialBrief && !initialIdea && !handoff && !proposal) {
+    if (!fresh) {
       try {
         const d = readBriefDraft(sessionStorage.getItem(BRIEF_KEY));
-        if (d) { setBrief(d.brief); autoBrief.current = null; if (d.ideaId && ideas.some((i) => i.id === d.ideaId)) setIdeaId(d.ideaId); }
+        if (d && mayRestoreDraft(d, { initialBrief, idea: Boolean(initialIdea), proposal: Boolean(proposal), handoff: Boolean(handoff), handoffKey })) { setBrief(d.brief); autoBrief.current = null; if (d.ideaId && ideas.some((i) => i.id === d.ideaId)) setIdeaId(d.ideaId); }
       } catch { /* storage off */ }
     }
+    // F2: «+ Создать» (`?new=1`) cleans the sheet once; the flag leaves the address, so a reload / «назад» keeps what he does next
+    if (fresh) { try { const u = new URL(window.location.href); if (u.searchParams.has("new")) { u.searchParams.delete("new"); window.history.replaceState(window.history.state, "", u.toString()); } } catch { /* old browser */ } }
     setRestored(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -94,7 +100,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
     setIdeaId(i.id);
   }
   const [ideaId, setIdeaId] = useState<string | null>(initialIdea?.id ?? null);
-  useEffect(() => { if (!restored) return; try { if (brief.trim()) sessionStorage.setItem(BRIEF_KEY, JSON.stringify({ brief, ideaId })); else sessionStorage.removeItem(BRIEF_KEY); } catch { /* storage off */ } }, [restored, brief, ideaId]);
+  useEffect(() => { if (!restored) return; try { if (brief.trim()) sessionStorage.setItem(BRIEF_KEY, JSON.stringify({ brief, ideaId, src: handoffKey })); else sessionStorage.removeItem(BRIEF_KEY); } catch { /* storage off */ } }, [restored, brief, ideaId]);
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -265,7 +271,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
             </div>
           )}
           {carousel && format === "carousel" ? (
-            <CarouselForm business={business} language={language} ideaId={ideaId} assetIds={selected} presets={carousel.presets} request={brief} onRequest={editBrief} onCreated={created} aiReady={aiReady}
+            <CarouselForm business={business} language={language} ideaId={ideaId} assetIds={selected} presets={carousel.presets} request={brief} onRequest={editBrief} onCreated={created} stashDone={stashDone} aiReady={aiReady}
               geminiReady={carousel.geminiReady} voice={carousel.voice} readiness={carousel.readiness} scheduledAt={slot?.at} initialPreset={initialPreset ?? undefined} handoff={handoff} />
           ) : (
             <>

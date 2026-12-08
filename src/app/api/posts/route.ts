@@ -22,7 +22,7 @@ export const POST = route(async (req: Request) => {
   const s = await requireSession("editor");
   const b = Body.parse(await req.json());
   assertBiz(s, b.business);
-  // never mix brands: photos and videos of the other business are refused, not silently dropped (the person sees which choice to fix)
+  // never mix brands: checked before anything is written (createPost checks again, for every other path too)
   await assertAssetsOfBusiness(b.business, b.assetIds);
   const { db, schema } = await import("@/lib/db");
   const { and, eq, isNull } = await import("drizzle-orm");

@@ -67,4 +67,14 @@ describe("never mix brands", () => {
     const p = await createCarouselPost({ business: "homestory", request: "Шторы", assetIds: [ids.homestory, ids.common], userId: null });
     expect(p.sourceAssetIds).toEqual([ids.homestory, ids.common]);
   });
+
+  it("createPost itself guards every path: a known brand refuses the other's materials; without a brand (bot, assistant) it takes the materials' brand, a mix is refused", async () => {
+    const { createPost } = await import("@/lib/posts");
+    await expect(createPost({ format: "post", business: "polar", assetIds: [ids.homestory], autoGenerate: false, userId: null })).rejects.toThrow(/другого бренда/u);
+    const hs = await createPost({ format: "post", assetIds: [ids.homestory, ids.common], autoGenerate: false, userId: null });
+    expect(hs.business).toBe("homestory");
+    await expect(createPost({ format: "post", assetIds: [ids.homestory, ids.polar], autoGenerate: false, userId: null })).rejects.toThrow(/обоих брендов/u);
+    const common = await createPost({ format: "post", assetIds: [ids.common, ids.legacy], autoGenerate: false, userId: null });
+    expect(common.business).toBe("polar");
+  });
 });

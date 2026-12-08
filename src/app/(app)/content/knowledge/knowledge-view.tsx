@@ -31,7 +31,11 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
   // audit 09.12 P1-12: unsaved brand edits are never lost silently (another brand chip, another section, reload / close)
   const formOf = (k: { name: string; handle: string; address: string; websiteUrl: string | null; tone: string; about: string; forbiddenClaims: string; logoAssetId: string | null; rulesText: string; paletteText: string; aiNotes: string }) =>
     JSON.stringify([k.name, k.handle, k.address, k.websiteUrl ?? "", k.tone, k.about, k.forbiddenClaims, k.logoAssetId, k.rulesText.trim(), k.paletteText.trim(), k.aiNotes]);
-  const dirty = formOf(kit) !== formOf({ ...p.kit, rulesText: p.kit.rules.join("\n"), paletteText: p.kit.palette.join(", "), aiNotes: p.kit.aiNotes ?? "" });
+  const toForm = (k: Kit) => ({ ...k, rulesText: k.rules.join("\n"), paletteText: k.palette.join(", "), aiNotes: k.aiNotes ?? "" });
+  // what the server holds now (it normalises url / rules / palette on save): compared with the form, not the page's first props
+  const [savedSnap, setSavedSnap] = useState(() => formOf(toForm(p.kit)));
+  useEffect(() => { setSavedSnap(formOf(toForm(p.kit))); }, [p.kit]);
+  const dirty = formOf(kit) !== savedSnap;
   const [leave, setLeave] = useState<string | null>(null);
   const leaving = useRef(false);
   useEffect(() => {
@@ -80,10 +84,16 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
     setBusy(false);
   }
   const saveKit = () => run(() => putKit(), tl("content.knowledgeView.firmennyyStilSohranen"));
-  const putKit = () => api(`/api/content/brand${q}`, { method: "PUT", body: {
+  const putKit = async () => {
+    const r = await api<{ kit: Kit }>(`/api/content/brand${q}`, { method: "PUT", body: {
     name: kit.name, handle: kit.handle, address: kit.address, websiteUrl: kit.websiteUrl || null, tone: kit.tone, about: kit.about, forbiddenClaims: kit.forbiddenClaims, logoAssetId: kit.logoAssetId,
     rules: kit.rulesText.split(/\r?\n/u).map((x) => x.trim()).filter(Boolean), palette: kit.paletteText.split(/[\s,;]+/u).filter(Boolean), aiNotes: kit.aiNotes,
   } });
+    // the saved (normalised) values become the form and the reference: «Есть несохранённые изменения» goes away
+    const saved = toForm(r.kit);
+    setKit((k) => ({ ...k, ...saved }));
+    setSavedSnap(formOf(saved));
+  };
   const profile = () => run(async () => {
     const r = await api<{ profile: { name: string | null; description: string | null; themeColor: string | null; contacts: { address: string | null } } }>(`/api/content/brand${q}`, { method: "POST", body: { business: p.business, url: kit.websiteUrl ?? "" } });
     setKit((k) => ({ ...k, about: k.about || r.profile.description || "", address: k.address || r.profile.contacts.address || "", paletteText: k.paletteText || r.profile.themeColor || "" }));

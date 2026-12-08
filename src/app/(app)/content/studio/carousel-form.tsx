@@ -45,10 +45,12 @@ const HINTS = ["Покажи товар крупно, без скидок", "С�
 const URL_RE = /https?:\/\/[^\s<>"')]+/giu;
 
 /** Carousel request (rows 1, 3, 5, 6, 17): brief, goal preset, links with per-link explanations, estimate, manual twin without a key. */
-export function CarouselForm({ business, language, ideaId, assetIds, presets, request, onRequest, onCreated, aiReady, geminiReady, readiness, scheduledAt, voice = false, initialPreset, handoff = null }: { initialPreset?: string; handoff?: Handoff | null;
+export function CarouselForm({ business, language, ideaId, assetIds, presets, request, onRequest, onCreated, stashDone, aiReady, geminiReady, readiness, scheduledAt, voice = false, initialPreset, handoff = null }: { initialPreset?: string; handoff?: Handoff | null;
   business: "polar" | "homestory"; language: "lv" | "ru" | "en"; ideaId: string | null; assetIds: string[]; presets: Preset[];
   /** the studio's one brief (audit 09.12 P0-1/P1-9): the same text in every format, an idea click and a reload never leave a stale request here */
-  request: string; onRequest: (next: string | ((cur: string) => string)) => void; onCreated?: () => void; aiReady: boolean; geminiReady: boolean;
+  request: string; onRequest: (next: string | ((cur: string) => string)) => void; onCreated?: () => void;
+  /** the studio's «home brief already applied» flag: the stash is applied once per visit and never over his text */
+  stashDone?: { current: boolean }; aiReady: boolean; geminiReady: boolean;
   readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }>; scheduledAt?: string | null; voice?: boolean;
 }) {
   const router = useRouter();
@@ -98,7 +100,9 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, re
   useEffect(() => {
     if (!handoff?.briefRef) return;
     const text = readStashedBrief(window.sessionStorage, handoff.briefRef);
-    if (text) setRequest(text.slice(0, 4000));
+    // once per visit, and only into an empty brief: a remount (format switched back) or his own text never gets the stash again
+    if (text && !stashDone?.current && !request.trim()) setRequest(text.slice(0, 4000));
+    if (stashDone) stashDone.current = true;
     setHandoffReady(true);
   }, [handoff?.briefRef]);
   const started = useRef(false);

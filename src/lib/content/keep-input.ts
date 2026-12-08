@@ -52,14 +52,25 @@ export function restorePick(raw: string | null, visible: ReadonlySet<string>): s
 /** A material is shown and pickable for a business when it is that business's or nobody's («Общее»). */
 export const ofBusiness = (a: { business?: Biz | null }, business: Biz) => !a.business || a.business === business;
 
-export type BriefDraft = { brief: string; ideaId: string | null };
+/** `src`: the home request (launch / briefRef) the draft was written for; null = an ordinary studio visit. */
+export type BriefDraft = { brief: string; ideaId: string | null; src: string | null };
 export function readBriefDraft(raw: string | null): BriefDraft | null {
   if (!raw) return null;
   try {
     const v = JSON.parse(raw) as Partial<BriefDraft>;
     if (typeof v?.brief !== "string" || !v.brief.trim()) return null;
-    return { brief: v.brief.slice(0, 4000), ideaId: typeof v.ideaId === "string" ? v.ideaId : null };
+    return { brief: v.brief.slice(0, 4000), ideaId: typeof v.ideaId === "string" ? v.ideaId : null, src: typeof v.src === "string" ? v.src : null };
   } catch { return null; }
 }
 
 export const readBiz = (raw: string | null): Biz | null => (raw === "polar" || raw === "homestory" ? raw : null);
+
+/**
+ * May the studio put this tab's draft back? Never over an idea or a «другой формат» proposal; over a home hand-off only when the draft
+ * was written for that same request (a reload or «назад» keeps his edits; a NEW home request is never replaced by an old draft).
+ */
+export function mayRestoreDraft(d: BriefDraft | null, o: { initialBrief: string; idea: boolean; proposal: boolean; handoffKey: string | null; handoff: boolean }): boolean {
+  if (!d || o.idea || o.proposal) return false;
+  if (o.handoff) return o.handoffKey !== null && d.src === o.handoffKey;
+  return !o.initialBrief;
+}

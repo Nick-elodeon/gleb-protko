@@ -80,6 +80,18 @@ export async function foreignAssetIds(business: Business, assetIds: readonly str
   });
 }
 export const FOREIGN_ASSETS_TEXT = (n: number) => `Среди выбранных материалов есть ${n === 1 ? "один файл" : `${n} файла`} другого бренда. Уберите ${n === 1 ? "его" : "их"} из выбора: в посте одного бренда не бывает фото и видео другого.`;
+/**
+ * The brand of a set of materials when the caller does not know it (Telegram bot, assistant): the one business among them,
+ * null when none has one (only «Общее» / library files), `mixed` when they belong to both brands.
+ */
+export async function businessOfAssets(assetIds: readonly string[]): Promise<{ business: Business | null; mixed: boolean }> {
+  const ids = [...new Set(assetIds)];
+  if (!ids.length) return { business: null, mixed: false };
+  const M = schema.materialItems;
+  const rows = await db().select({ business: M.business }).from(M).where(inArray(M.assetId, ids));
+  const set = [...new Set(rows.map((r) => r.business).filter((b): b is Business => b !== null))];
+  return { business: set.length === 1 ? set[0]! : null, mixed: set.length > 1 };
+}
 export async function assertAssetsOfBusiness(business: Business, assetIds: readonly string[]) {
   const foreign = await foreignAssetIds(business, assetIds);
   if (foreign.length) throw new UserError(FOREIGN_ASSETS_TEXT(foreign.length), 400, { foreignAssetIds: foreign });
@@ -106,7 +118,17 @@ export type CreatePostInput = {
 };
 
 export async function createPost(input: CreatePostInput): Promise<Post & { reused?: true }> {
-  const business = input.business ?? "polar";
+  // Never mix brands, on EVERY path (studio, carousel, plan idea, bot, assistant): a known brand refuses the other brand's materials;
+  // a caller without a brand (Telegram bot, assistant) takes the brand of its materials, and a mix of both brands is refused.
+  let business: Business;
+  if (input.business) {
+    business = input.business;
+    await assertAssetsOfBusiness(business, input.assetIds ?? []);
+  } else {
+    const of = await businessOfAssets(input.assetIds ?? []);
+    if (of.mixed) throw new UserError("Среди материалов есть файлы обоих брендов. Пришлите фото и видео одного бренда — посты не смешивают бренды.", 400);
+    business = of.business ?? "polar";
+  }
   const brand = await getBrand(business);
   // M1-6: the post and the usages of its pool materials are written together (`material_usages`, «использовано в N постах»).
   const p = await withTx(async (tx) => {

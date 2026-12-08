@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { PageHeader } from "@/components/ui";
-import { calcContext, canReadEstimates, canSeeCost, canWriteEstimates } from "@/lib/estimates/service";
+import { contextFor, canReadEstimates, canSeeCost, canWriteEstimates } from "@/lib/estimates/service";
 import { EstimateEditor } from "@/components/estimates/editor";
 import { getSetting } from "@/lib/settings";
 import { SHEET_COMPANY } from "@/lib/estimates/pdf";
@@ -19,7 +19,7 @@ export default async function EstimatePage({ params }: { params: Promise<{ id: s
   const [e] = await db().select().from(schema.estimates).where(eq(schema.estimates.id, id));
   if (!e) notFound();
   const [{ rules, catalog }, order] = await Promise.all([
-    calcContext(),
+    contextFor(e),
     e.orderId ? db().select({ number: schema.orders.number }).from(schema.orders).where(eq(schema.orders.id, e.orderId)).then((r) => r[0] ?? null) : null,
   ]);
   const cost = canSeeCost(s);

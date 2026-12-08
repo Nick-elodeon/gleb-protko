@@ -3,7 +3,7 @@ import { route, json, parseBody, uuidParam } from "@/lib/http";
 import { HttpError } from "@/lib/auth";
 import { userActor } from "@/lib/mutate";
 import {
-  assertEstimateLinks, calcContext, duplicateEstimate, estimatesSession, getEstimate, linkOrder, saveEstimate, setStatus, StaleEstimate, toQuote,
+  assertEstimateLinks, calcContext, duplicateEstimate, refreshPrices, rulesFor, estimatesSession, getEstimate, linkOrder, saveEstimate, setStatus, StaleEstimate, toQuote,
 } from "@/lib/estimates/service";
 import { parseToDoc } from "@/lib/estimates/parse";
 import { EstimateDoc, ESTIMATE_STATUSES } from "@/lib/estimates/types";
@@ -38,6 +38,7 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("parse"), text: z.string().trim().min(3).max(6000), mode: z.enum(["append", "replace"]).default("append"), rev: z.number().int().min(1) }),
   z.object({ action: z.literal("link_order"), orderId: z.string().uuid().nullable() }),
   z.object({ action: z.literal("to_quote") }),
+  z.object({ action: z.literal("refresh_prices"), rev: z.number().int().min(1) }),
 ]);
 
 export const POST = route(async (req: Request, ctx: Ctx) => {
@@ -54,6 +55,15 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
       return json({ estimate: await linkOrder(id, b.orderId) });
     }
     case "to_quote": return json(await toQuote(id, { id: s.userId, name: s.name }));
+    case "refresh_prices": {
+      try {
+        const r = await refreshPrices(id, b.rev);
+        return json({ estimate: r.estimate, rules: await rulesFor(r.estimate), changed: r.changed });
+      } catch (err) {
+        if (err instanceof StaleEstimate) return json({ error: err.message, estimate: err.current }, 409);
+        throw err;
+      }
+    }
     case "parse": {
       if (b.rev !== e.rev) throw new HttpError(409, "Смета изменилась в другой вкладке: обновите страницу.");
       const { rules, catalog } = await calcContext();

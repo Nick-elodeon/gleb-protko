@@ -30,6 +30,7 @@ let list: typeof import("@/app/api/estimates/route");
 let one: typeof import("@/app/api/estimates/[id]/route");
 let pdf: typeof import("@/app/api/estimates/[id]/pdf/route");
 let dbm: typeof import("@/lib/db");
+let cat: typeof import("@/app/api/estimates/catalog/route");
 
 beforeAll(async () => {
   await resetDb();
@@ -37,6 +38,7 @@ beforeAll(async () => {
   list = await import("@/app/api/estimates/route");
   one = await import("@/app/api/estimates/[id]/route");
   pdf = await import("@/app/api/estimates/[id]/pdf/route");
+  cat = await import("@/app/api/estimates/catalog/route");
   await (await import("@/lib/estimates/service")).ensureCatalogSeeded(true);
 });
 
@@ -136,6 +138,49 @@ describe("estimates API", () => {
     const quote = await getQuote(q.quoteId);
     expect(quote.lines.length).toBe(2);
     expect(quote.lines[1]).toMatchObject({ title: "Transporta pakalpojumi", price: 30 });
+  });
+
+  it("price screen edits never change saved estimates; «Обновить цены из прайса» takes them on purpose", async () => {
+    box.s = sess("owner");
+    ai.next = null;
+    const e = (await (await list.POST(req("/api/estimates", "POST", { text: TEXT }))).json()).estimate;
+    const svc = await import("@/lib/estimates/service");
+    const total0 = (await svc.computeEstimate(e.doc, e)).totalWithDiscount;
+    expect(e.doc.positions[0].blocks[0].lines.fabric.snap).toMatchObject({ name: "Yildiz 102", price: 1600 });
+    const { items, rules } = await (await cat.GET()).json();
+    const yildiz = items.find((x: { kind: string; name: string }) => x.kind === "fabric" && x.name === "Yildiz");
+    const r1 = await cat.POST(req("/api/estimates/catalog", "POST", { op: "update", id: yildiz.id, price: 2000, data: { rollHeight: 3.1 } }));
+    expect((await r1.json()).item).toMatchObject({ price: 2000, origin: "manual", data: { rollHeight: 3.1 } });
+    await cat.POST(req("/api/estimates/catalog", "POST", { op: "rules", rules: { ...rules, montage: { ...rules.montage, perMeter: 2000 } } }));
+    // the saved estimate, re-saved by the editor (which sends the doc back), keeps its prices
+    const fresh = (await (await one.GET(req(`/api/estimates/${e.id}`), ctx(e.id))).json()).estimate;
+    const re = (await (await one.PATCH(req(`/api/estimates/${e.id}`, "PATCH", { doc: fresh.doc, rev: fresh.rev }), ctx(e.id))).json()).estimate;
+    expect((await svc.computeEstimate(re.doc, re)).totalWithDiscount).toBe(total0);
+    expect(re.totalCents).toBe(total0);
+    // a new estimate uses the new prices
+    const e2 = (await (await list.POST(req("/api/estimates", "POST", { text: TEXT }))).json()).estimate;
+    expect(e2.totalCents).toBeGreaterThan(total0);
+    // refresh: the old one takes the new prices
+    const rf = await (await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "refresh_prices", rev: re.rev }), ctx(e.id))).json();
+    expect(rf.changed).toBeGreaterThan(0);
+    expect(rf.rules.montage.perMeter).toBe(2000);
+    expect(rf.estimate.totalCents).toBe(e2.totalCents);
+    // re-seeding keeps the hand-edited row
+    await svc.ensureCatalogSeeded(true);
+    const again = (await (await cat.GET()).json()).items.find((x: { id: string }) => x.id === yildiz.id);
+    expect(again.price).toBe(2000);
+    // add and remove a row; a viewer reads but cannot edit; purchase prices hidden without the cost right
+    const added = (await (await cat.POST(req("/api/estimates/catalog", "POST", { op: "create", kind: "fabric", name: "Test Velvet", price: 3000, cost: 1200 }))).json()).item;
+    expect(added).toMatchObject({ name: "Test Velvet", price: 3000, cost: 1200 });
+    expect((await (await cat.POST(req("/api/estimates/catalog", "POST", { op: "update", id: added.id, active: false }))).json()).item.active).toBe(false);
+    box.s = sess("viewer", ["homestory"]);
+    const vi = (await (await cat.GET()).json()).items;
+    expect(vi.every((x: { cost: number | null }) => x.cost === null)).toBe(true);
+    const roman = vi.find((x: { kind: string }) => x.kind === "roman_mech");
+    expect(roman.data.cells[0].cost).toBeNull();
+    expect(roman.data.cells[0].sell).toBeGreaterThan(0);
+    expect((await cat.POST(req("/api/estimates/catalog", "POST", { op: "update", id: added.id, active: true }))).status).toBe(403);
+    box.s = sess("owner");
   });
 
   it("rights: staff and a Polar-only manager get 403; a viewer reads but cannot write", async () => {

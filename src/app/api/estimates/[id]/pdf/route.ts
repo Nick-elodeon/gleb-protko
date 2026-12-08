@@ -16,7 +16,7 @@ export const GET = route(async (req: Request, { params }: { params: Promise<{ id
   const lang: EstimateLang = q && (ESTIMATE_LANGS as readonly string[]).includes(q) ? (q as EstimateLang) : e.doc.language;
   const co = await getSetting("homestory.company");
   const company: PdfCompany = co.name ? { name: co.name, regNo: co.regNo, vatNo: co.vatNo, address: co.address, phone: co.phone, email: co.email, iban: co.iban, bank: co.bank } : SHEET_COMPANY;
-  const buf = renderEstimatePdf(e.doc, await computeEstimate(e.doc), { company, lang });
+  const buf = renderEstimatePdf(e.doc, await computeEstimate(e.doc, e), { company, lang });
   const name = `Tame_${e.number}_${lang}.pdf`;
   return new Response(new Uint8Array(buf), {
     headers: { "content-type": "application/pdf", "content-disposition": `${u.searchParams.get("download") ? "attachment" : "inline"}; filename="${name}"`, "cache-control": "private, no-store", "x-content-type-options": "nosniff" },

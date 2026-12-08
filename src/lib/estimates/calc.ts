@@ -113,7 +113,25 @@ export function autoQuantities(b: Pick<BlockInput, "kind" | "fold">, p: Pick<Pos
   return { fold, fabric, work, tape, hooks };
 }
 
-function autoPrices(b: BlockInput, rules: EstimateRules, catalog: readonly CatalogItem[]): Record<LineKey, { price: Cents; cost: Cents; found: boolean; discount: number }> {
+type AutoPrice = { price: Cents; cost: Cents; found: boolean; discount: number };
+/** Prices of a block from the live catalog and rules (no snapshots). The server snapshots these into `line.snap`. */
+export function livePrices(b: BlockInput, rules: EstimateRules, catalog: readonly CatalogItem[]): Record<LineKey, AutoPrice> {
+  return autoPricesLive(b, rules, catalog);
+}
+/** The snapshot applies while the line's «Veids» is the one it was taken for. */
+export const snapValid = (l: { name: string; snap?: { name: string } | null }) => !!l.snap && norm(l.snap.name) === norm(l.name);
+
+function autoPrices(b: BlockInput, rules: EstimateRules, catalog: readonly CatalogItem[]): Record<LineKey, AutoPrice> {
+  const live = autoPricesLive(b, rules, catalog);
+  const out = { ...live };
+  for (const k of LINE_KEYS) {
+    const l = b.lines[k];
+    if (l.snap && snapValid(l)) out[k] = { price: l.snap.price, cost: l.snap.cost, discount: l.snap.discount, found: true };
+  }
+  return out;
+}
+
+function autoPricesLive(b: BlockInput, rules: EstimateRules, catalog: readonly CatalogItem[]): Record<LineKey, AutoPrice> {
   const k = rules.kinds[b.kind];
   const fab = findItem(catalog, ["fabric"], b.lines.fabric.name);
   const tape = findItem(catalog, ["tape"], b.lines.tape.name || rules.tapeName);

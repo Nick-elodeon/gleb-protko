@@ -1,0 +1,1 @@
+ALTER TABLE "estimates" ADD COLUMN "rules_snap" jsonb;

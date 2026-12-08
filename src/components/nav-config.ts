@@ -47,7 +47,7 @@ export const SETTINGS_NAV: NavItem & { id: NavItemId } = { id: "settings", href:
 /** Пути карточек: на телефоне нижняя навигация там скрыта (SPEC §1.3). Списки и формы создания — не карточки. */
 const NOT_CARD = new Set(["new", "day", "estimates", "passes", "print", "studio", "calendar", "approvals", "posts"]);
 export function isCardPath(path: string): boolean {
-  if (/^\/orders\/estimates\/[^/]+/.test(path)) return true; // the estimate editor is a card; the list keeps the bottom nav
+  if (/^\/orders\/estimates\/(?!prices)[^/]+/.test(path)) return true; // the estimate editor is a card; the list keeps the bottom nav
   const m = /^\/(orders|crm\/contacts|crm\/deals|tasks|inbox|lab|campaigns|content\/posts|bookings)\/([^/]+)/.exec(path);
   return !!m && !NOT_CARD.has(m[2]);
 }

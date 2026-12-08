@@ -9,10 +9,10 @@ import { can, seesMoney } from "../auth/can";
 import { assertOrderId, assertContactBiz } from "../auth/biz-guard";
 import { t } from "@/i18n";
 import { ymd } from "../time";
-import { calcEstimate, type EstimateResult } from "./calc";
+import { calcEstimate, findItem, livePrices, snapValid, type EstimateResult } from "./calc";
 import { DEFAULT_RULES, mergeRules } from "./rules";
 import { cloneDoc, newDoc } from "./blank";
-import { EstimateDoc, type CatalogItem, type EstimateRules, type EstimateStatus } from "./types";
+import { EstimateDoc, LINE_KEYS, type CatalogItem, type EstimateRules, type EstimateStatus } from "./types";
 import seed from "./seed-catalog.json";
 import type { Estimate } from "../db/schema";
 
@@ -82,6 +82,36 @@ export async function calcContext(): Promise<{ rules: EstimateRules; catalog: Ca
   return { rules, catalog };
 }
 
+/** Rules an estimate is calculated with: its frozen snapshot, or the current rules for rows made before 0044. */
+export async function rulesFor(e: Pick<Estimate, "rulesSnap">): Promise<EstimateRules> {
+  return e.rulesSnap ? mergeRules(e.rulesSnap as Parameters<typeof mergeRules>[0], DEFAULT_RULES) : loadRules();
+}
+export async function contextFor(e: Pick<Estimate, "rulesSnap">): Promise<{ rules: EstimateRules; catalog: CatalogItem[] }> {
+  const [rules, catalog] = await Promise.all([rulesFor(e), loadCatalog()]);
+  return { rules, catalog };
+}
+
+/**
+ * Freeze automatic prices into `line.snap` (history safety). Lines that already carry a valid snapshot keep it; a snapshot the
+ * editor dropped is carried over from the stored document (same block id and line, same «Veids»). A fabric missing from the
+ * catalog is not frozen (it would freeze 0 €).
+ */
+export function snapshotDoc(doc: EstimateDoc, rules: EstimateRules, catalog: readonly CatalogItem[], stored?: EstimateDoc | null): EstimateDoc {
+  const prev = new Map<string, EstimateDoc["positions"][number]["blocks"][number]>();
+  for (const p of stored?.positions ?? []) for (const b of p.blocks) prev.set(b.id, b);
+  for (const p of doc.positions) for (const b of p.blocks) {
+    const live = livePrices(b, rules, catalog);
+    for (const k of LINE_KEYS) {
+      const l = b.lines[k];
+      if (l.snap && snapValid(l)) continue;
+      const old = prev.get(b.id)?.lines[k]?.snap;
+      if (old && snapValid({ name: l.name, snap: old })) { l.snap = old; continue; }
+      l.snap = k === "fabric" && !live.fabric.found ? null : { name: l.name, price: live[k].price, cost: live[k].cost, discount: live[k].discount };
+    }
+  }
+  return doc;
+}
+
 // ------------------------------------------------------------------ CRUD
 
 export type EstimateListItem = Pick<Estimate, "id" | "number" | "status" | "title" | "clientName" | "totalCents" | "orderId" | "contactId" | "quoteId" | "source"> & { updatedAt: string; createdAt: string };
@@ -116,8 +146,8 @@ function titleOf(doc: EstimateDoc): string {
 }
 
 /** Totals for the list cache (and for callers that need the numbers once). */
-export async function computeEstimate(doc: EstimateDoc): Promise<EstimateResult> {
-  const { rules, catalog } = await calcContext();
+export async function computeEstimate(doc: EstimateDoc, e?: Pick<Estimate, "rulesSnap"> | null): Promise<EstimateResult> {
+  const { rules, catalog } = e ? await contextFor(e) : await calcContext();
   return calcEstimate(doc, rules, catalog);
 }
 
@@ -129,6 +159,8 @@ async function nextNumber(): Promise<number> {
 export type CreateInput = {
   doc?: EstimateDoc; source?: "manual" | "text" | "voice" | "telegram" | "duplicate"; sourceText?: string;
   contactId?: string | null; orderId?: string | null; dealId?: string | null; status?: EstimateStatus;
+  /** Duplicate keeps the source's frozen rules. */
+  rulesSnap?: Record<string, unknown> | null;
 };
 
 /** Prefill the client block from the order / contact (the sheet's Pasūtītājs / Adrese / Telefona numurs). */
@@ -156,7 +188,8 @@ async function prefillClient(doc: EstimateDoc, contactId: string | null, orderId
 }
 
 export async function createEstimate(input: CreateInput, actor: { id?: string | null }): Promise<Estimate> {
-  const { rules, catalog } = await calcContext();
+  const { rules: current, catalog } = await calcContext();
+  const rules = input.rulesSnap ? mergeRules(input.rulesSnap as Parameters<typeof mergeRules>[0], DEFAULT_RULES) : current;
   for (let attempt = 0; attempt < 4; attempt++) {
     const number = await nextNumber();
     const doc = EstimateDoc.parse(structuredClone(input.doc ?? newDoc({}, rules)));
@@ -164,12 +197,13 @@ export async function createEstimate(input: CreateInput, actor: { id?: string | 
     if (!doc.date) doc.date = ymd(new Date());
     if (!doc.payments.length) doc.payments = rules.paymentLabels.map((label) => ({ label, date: "", amount: null }));
     const link = await prefillClient(doc, input.contactId ?? null, input.orderId ?? null);
+    snapshotDoc(doc, rules, catalog);
     const total = calcEstimate(doc, rules, catalog).totalWithDiscount;
     try {
       const [r] = await db().insert(schema.estimates).values({
         number, status: input.status ?? "draft", title: titleOf(doc), clientName: doc.client.name.slice(0, 160), doc, totalCents: total,
         contactId: link.contactId, orderId: input.orderId ?? null, dealId: input.dealId ?? link.dealId, source: input.source ?? "manual",
-        sourceText: (input.sourceText ?? "").slice(0, 6000), createdBy: actor.id ?? null,
+        sourceText: (input.sourceText ?? "").slice(0, 6000), createdBy: actor.id ?? null, rulesSnap: (input.rulesSnap ?? rules) as unknown as Record<string, unknown>,
       }).returning();
       return r;
     } catch (e) {
@@ -184,15 +218,42 @@ export class StaleEstimate extends HttpError {
 }
 
 /** Autosave: the whole document with the revision the editor started from. A stale revision → 409 with the current row. */
-export async function saveEstimate(id: string, doc: EstimateDoc, rev: number, patch: { status?: EstimateStatus } = {}): Promise<Estimate> {
+export async function saveEstimate(id: string, doc: EstimateDoc, rev: number, patch: { status?: EstimateStatus; rulesSnap?: EstimateRules; refresh?: boolean } = {}): Promise<Estimate> {
   const parsed = EstimateDoc.parse(doc);
-  const total = (await computeEstimate(parsed)).totalWithDiscount;
+  const cur = await getEstimate(id);
+  const { rules, catalog } = patch.rulesSnap ? { rules: patch.rulesSnap, catalog: await loadCatalog() } : await contextFor(cur);
+  snapshotDoc(parsed, rules, catalog, patch.refresh ? null : cur.doc);
+  const total = calcEstimate(parsed, rules, catalog).totalWithDiscount;
   const [r] = await db().update(schema.estimates).set({
+    ...(patch.rulesSnap ? { rulesSnap: patch.rulesSnap as unknown as Record<string, unknown> } : {}),
     doc: parsed, title: titleOf(parsed), clientName: parsed.client.name.slice(0, 160), totalCents: total, rev: sql`${schema.estimates.rev} + 1`,
     updatedAt: new Date(), ...(patch.status ? { status: patch.status } : {}),
   }).where(and(eq(schema.estimates.id, id), eq(schema.estimates.rev, rev))).returning();
   if (r) return r;
   throw new StaleEstimate(await getEstimate(id));
+}
+
+/**
+ * «Обновить цены из прайса»: the current rules become the estimate's snapshot, every line snapshot is retaken from the current
+ * catalog, extra lines named exactly like a catalog item take its current price. Typed prices (overrides) stay.
+ */
+export async function refreshPrices(id: string, rev: number): Promise<{ estimate: Estimate; changed: number }> {
+  const e = await getEstimate(id);
+  if (e.rev !== rev) throw new StaleEstimate(e);
+  const { rules, catalog } = await calcContext();
+  const before = calcEstimate(e.doc, await rulesFor(e), catalog).totalWithDiscount;
+  const doc = structuredClone(e.doc);
+  let changed = 0;
+  for (const p of doc.positions) {
+    for (const b of p.blocks) for (const k of LINE_KEYS) b.lines[k].snap = null;
+    for (const x of p.extras) {
+      const it = findItem(catalog, ["service", "rail", "blind", "hardware", "tkalns"], x.name);
+      if (it && it.price !== null && it.name.toLowerCase() === x.name.trim().toLowerCase() && it.price !== x.price) { x.price = it.price; changed++; }
+    }
+  }
+  const estimate = await saveEstimate(id, doc, rev, { rulesSnap: rules, refresh: true });
+  if (calcEstimate(estimate.doc, rules, catalog).totalWithDiscount !== before) changed++;
+  return { estimate, changed };
 }
 
 export async function setStatus(id: string, status: EstimateStatus): Promise<Estimate> {
@@ -206,7 +267,7 @@ export async function duplicateEstimate(id: string, actor: { id?: string | null 
   const doc = cloneDoc(src.doc);
   doc.date = "";
   doc.payments = doc.payments.map((p) => ({ ...p, date: "", amount: null }));
-  return createEstimate({ doc, source: "duplicate", contactId: src.contactId, orderId: src.orderId, dealId: src.dealId }, actor);
+  return createEstimate({ doc, source: "duplicate", contactId: src.contactId, orderId: src.orderId, dealId: src.dealId, rulesSnap: src.rulesSnap }, actor);
 }
 
 /** Link to an order (and its client) — or unlink with null. Rights on the order are checked by the caller. */
@@ -218,7 +279,7 @@ export async function linkOrder(id: string, orderId: string | null): Promise<Est
   }
   const doc = structuredClone(e.doc);
   const link = await prefillClient(doc, e.contactId, orderId);
-  const total = (await computeEstimate(doc)).totalWithDiscount;
+  const total = (await computeEstimate(doc, e)).totalWithDiscount;
   const [r] = await db().update(schema.estimates).set({
     orderId, contactId: link.contactId, dealId: link.dealId, doc, clientName: doc.client.name.slice(0, 160), totalCents: total, updatedAt: new Date(), rev: sql`${schema.estimates.rev} + 1`,
   }).where(eq(schema.estimates.id, id)).returning();
@@ -232,7 +293,7 @@ export async function linkOrder(id: string, orderId: string | null): Promise<Est
 export async function toQuote(id: string, actor: { id?: string | null; name?: string }): Promise<{ quoteId: string; orderId: string }> {
   const e = await getEstimate(id);
   if (!e.orderId) throw new HttpError(422, t("estimates.api.needOrder"));
-  const r = await computeEstimate(e.doc);
+  const r = await computeEstimate(e.doc, e);
   const { createQuote, updateDraft } = await import("../quote");
   const q = await createQuote(e.orderId, actor);
   if (q.status !== "draft") throw new HttpError(409, t("estimates.api.quoteFrozen", { number: q.number }));
@@ -270,4 +331,58 @@ export async function orderChoices(q: string): Promise<{ id: string; number: num
 export async function estimatesOfOrder(orderId: string) {
   return db().select({ id: schema.estimates.id, number: schema.estimates.number, status: schema.estimates.status, totalCents: schema.estimates.totalCents })
     .from(schema.estimates).where(and(eq(schema.estimates.orderId, orderId), inArray(schema.estimates.status, ["draft", "ready", "sent", "accepted"]))).orderBy(desc(schema.estimates.number));
+}
+
+// ------------------------------------------------------------------ «Прайс для смет»: catalog and rules editing
+
+export type CatalogRow = CatalogItem & { active: boolean; origin: string; updatedAt: string };
+
+/** Everything, removed rows too (they can be restored). Purchase prices only for those who see the cost section. */
+export async function listCatalogAll(withCost: boolean): Promise<CatalogRow[]> {
+  await ensureCatalogSeeded();
+  const [rows, rules] = await Promise.all([db().select().from(schema.estimateCatalog), loadRules()]);
+  // Roman matrices: the sell price of each cell (D-rules: ceil to a whole euro of purchase × markup); purchase only with the cost right.
+  const dataOf = (r: (typeof rows)[number]): Record<string, unknown> => {
+    if (r.kind === "roman_mech" && Array.isArray(r.data.cells)) {
+      const cells = (r.data.cells as { cost?: number | null }[]).map((c) => ({ ...c, sell: c.cost != null ? Math.ceil((c.cost * rules.tkalnsMarkup) / 100) * 100 : null, cost: withCost ? c.cost ?? null : null }));
+      return { ...r.data, cells };
+    }
+    if (!withCost && "costColoured" in r.data) { const { costColoured: _c, ...rest } = r.data; void _c; return rest; }
+    return r.data;
+  };
+  return rows
+    .sort((a, b) => a.kind.localeCompare(b.kind) || a.sort - b.sort || a.name.localeCompare(b.name))
+    .map((r) => ({ id: r.id, kind: r.kind as CatalogItem["kind"], code: r.code, name: r.name, unit: r.unit, price: r.priceCents, cost: withCost ? r.costCents : null, data: dataOf(r), active: r.active, origin: r.origin, updatedAt: r.updatedAt.toISOString() }));
+}
+
+export type CatalogPatch = { name?: string; unit?: string; price?: number | null; cost?: number | null; active?: boolean; data?: Record<string, unknown> };
+
+/** A person's edit: the row becomes `origin=manual`, so a new seed never overwrites it. Saved estimates keep their snapshots. */
+export async function updateCatalogItem(id: string, patch: CatalogPatch, withCost: boolean): Promise<CatalogRow> {
+  const [cur] = await db().select().from(schema.estimateCatalog).where(eq(schema.estimateCatalog.id, id));
+  if (!cur) throw new HttpError(404, t("estimates.api.notFound"));
+  const set: Partial<typeof schema.estimateCatalog.$inferInsert> = { origin: "manual", updatedAt: new Date() };
+  if (patch.name !== undefined) { const n = patch.name.trim(); if (!n) throw new HttpError(422, t("estimates.prices.needName")); set.name = n.slice(0, 200); }
+  if (patch.unit !== undefined) set.unit = patch.unit.trim().slice(0, 16) || cur.unit;
+  if (patch.price !== undefined) set.priceCents = patch.price;
+  if (patch.cost !== undefined && withCost) set.costCents = patch.cost;
+  if (patch.active !== undefined) set.active = patch.active;
+  if (patch.data) set.data = { ...cur.data, ...patch.data };
+  // Tkalns: a new purchase price moves the sell price by the markup (the person can still type the sell price).
+  if (cur.kind === "tkalns" && patch.cost !== undefined && withCost && patch.price === undefined && patch.cost !== null) {
+    set.priceCents = Math.round(patch.cost * (await loadRules()).tkalnsMarkup);
+  }
+  await db().update(schema.estimateCatalog).set(set).where(eq(schema.estimateCatalog.id, id));
+  return (await listCatalogAll(withCost)).find((r) => r.id === id)!;
+}
+
+export async function createCatalogItem(i: { kind: CatalogItem["kind"]; name: string; unit?: string; price?: number | null; cost?: number | null; data?: Record<string, unknown> }, withCost: boolean): Promise<CatalogRow> {
+  const name = i.name.trim();
+  if (!name) throw new HttpError(422, t("estimates.prices.needName"));
+  const code = `${i.kind}:manual:${name.toLowerCase().replace(/\s+/g, " ").slice(0, 80)}:${Date.now().toString(36)}`;
+  const [r] = await db().insert(schema.estimateCatalog).values({
+    kind: i.kind, code, name: name.slice(0, 200), unit: (i.unit ?? (i.kind === "fabric" || i.kind === "tape" || i.kind === "rail" ? "m" : "gab.")).slice(0, 16),
+    priceCents: i.price ?? null, costCents: withCost ? i.cost ?? null : null, data: i.data ?? {}, origin: "manual", sort: -1000,
+  }).returning();
+  return (await listCatalogAll(withCost)).find((x) => x.id === r.id)!;
 }

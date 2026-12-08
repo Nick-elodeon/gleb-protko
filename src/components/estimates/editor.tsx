@@ -28,10 +28,12 @@ const STATUS_LABEL = (s: EstimateStatus) => ({ draft: t("estimates.ui.stDraft"),
 const STATUS_TONE: Record<EstimateStatus, "neutral" | "info" | "ok" | "warn"> = { draft: "neutral", ready: "info", sent: "info", accepted: "ok", archived: "warn" };
 const LANGS: EstimateLang[] = ["lv", "ru", "en"];
 
-export function EstimateEditor({ initial, rules, catalog, canWrite, canCost, requisites }: { initial: View; rules: EstimateRules; catalog: CatalogItem[]; canWrite: boolean; canCost: boolean; /** Seller line as printed in the PDF. */ requisites: string }) {
+export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canCost, requisites }: { initial: View; rules: EstimateRules; catalog: CatalogItem[]; canWrite: boolean; canCost: boolean; /** Seller line as printed in the PDF. */ requisites: string }) {
   const router = useRouter();
   const toast = useToast();
   const [doc, setDoc] = useState<EstimateDoc>(initial.doc);
+  /** The estimate's frozen rules (rates, montage, delivery); replaced by «Обновить цены из прайса». */
+  const [rules, setRules] = useState<EstimateRules>(rules0);
   const [meta, setMeta] = useState({ rev: initial.rev, status: initial.status, orderId: initial.orderId, orderNumber: initial.orderNumber, quoteId: initial.quoteId });
   const [save, setSave] = useState<"saved" | "dirty" | "saving" | "error">("saved");
   const [conflict, setConflict] = useState(false);
@@ -147,6 +149,16 @@ export function EstimateEditor({ initial, rules, catalog, canWrite, canCost, req
               onChange={async (e) => { const st = e.target.value as EstimateStatus; const res = await act<{ estimate: { rev: number } }>({ action: "status", status: st }); if (res) { revRef.current = res.estimate.rev; setMeta((m) => ({ ...m, status: st, rev: res.estimate.rev })); } }}>
               {(["draft", "ready", "sent", "accepted", "archived"] as EstimateStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL(s)}</option>)}
             </select>
+            {canWrite && (
+              <button type="button" className="btn-quiet" title={t("estimates.ui.refreshHint")} onClick={async () => {
+                await flush();
+                const res = await act<{ estimate: { doc: EstimateDoc; rev: number }; rules: EstimateRules; changed: number }>({ action: "refresh_prices", rev: revRef.current });
+                if (!res) return;
+                setDoc(res.estimate.doc); setRules(res.rules); revRef.current = res.estimate.rev; setMeta((m) => ({ ...m, rev: res.estimate.rev }));
+                dirty.current = false; setSave("saved");
+                toast.ok(res.changed ? t("estimates.ui.refreshed") : t("estimates.ui.refreshedSame"));
+              }}>↻ {t("estimates.ui.refresh")}</button>
+            )}
             <select aria-label={t("estimates.ui.language")} className="input w-auto py-1" disabled={ro} value={doc.language} onChange={(e) => { const l = e.target.value as EstimateLang; update((d) => { d.language = l; }); setPdfLang(l); }}>
               {LANGS.map((l) => <option key={l} value={l}>{l.toUpperCase()}</option>)}
             </select>

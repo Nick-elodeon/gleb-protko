@@ -25,6 +25,9 @@ export const estimates = pgTable("estimates", {
   /** manual | text | voice | telegram | duplicate */
   source: text("source").notNull().default("manual"),
   sourceText: text("source_text").notNull().default(""),
+  /** 0044: the calculation rules (work / tape / hook rates, montage, delivery zones) frozen when the estimate was made or its prices
+   * were refreshed: changing the price screen never changes a saved estimate. null = current rules (older rows). */
+  rulesSnap: jsonb("rules_snap").$type<Record<string, unknown>>(),
   /** Optimistic lock for autosave: every save increments it; a stale save gets 409. */
   rev: integer("rev").notNull().default(1),
   createdBy: uuid("created_by"),

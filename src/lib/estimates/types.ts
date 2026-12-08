@@ -36,6 +36,12 @@ export const LineInput = z.object({
   discount: pct.nullable().default(null),
   /** Purchase price per unit (internal cost section); null = from the catalog / rules. */
   cost: cents.nullable().default(null),
+  /**
+   * Price snapshot taken by the server when the line was saved with automatic values (`name` = the «Veids» it was taken for).
+   * The calculator prefers it over the live catalog while the name is unchanged: editing the price screen never changes a
+   * saved estimate; «Обновить цены из прайса» drops the snapshots.
+   */
+  snap: z.object({ name: str(160), price: cents, cost: cents, discount: pct }).nullable().default(null),
 });
 export type LineInput = z.infer<typeof LineInput>;
 
@@ -160,6 +166,8 @@ export type EstimateRules = {
   delivery: DeliveryZone[];
   /** Default prepayment rows (labels of the sheet). */
   paymentLabels: string[];
+  /** Tkalns purchase (ex VAT) → sell price incl. VAT (D-rules: ×1.21 × 2.00 = 2.42). */
+  tkalnsMarkup: number;
 };
 
 export type CatalogKind = "fabric" | "tape" | "service" | "rail" | "blind" | "hardware" | "tkalns" | "roman_mech";
@@ -172,3 +180,22 @@ export type CatalogItem = {
   /** Fabric: block kind it usually is (tulle / blackout / curtain), roll width cm, note… */
   data: Record<string, unknown>;
 };
+
+// ------------------------------------------------------------------ rules editing (the price screen)
+
+const kindRule = z.object({
+  fold: z.number().min(0.5).max(6), allowance: z.number().min(0).max(5), romanAdd: z.number().min(0).max(5).optional(),
+  workHeight: z.number().min(0).max(20), workMeters: z.number().min(0).max(20), workPrice: cents, workCost: cents, tape: z.boolean(), hooks: z.boolean(),
+});
+/** The whole rules object as the price screen sends it (validated; stored over the defaults). */
+export const RulesInput = z.object({
+  version: str(60).default("manual"),
+  vatRate: z.number().min(0).max(50),
+  kinds: z.object({ tulle: kindRule, curtain: kindRule, blackout: kindRule, roman: kindRule, other: kindRule }),
+  tapeExtra: z.number().min(0).max(5), fabricRound: z.number().min(0).max(1), tapeName: str(40), tapePrice: cents, tapeCost: cents,
+  hooksPerMeter: z.number().min(0).max(100), hookPrice: cents, hookCost: cents, hooksRound: z.enum(["none", "ceil"]),
+  montage: z.object({ perMeter: cents, base: cents, blinds: cents, blindsMin: cents }),
+  delivery: z.array(z.object({ key: z.string().regex(/^[a-z0-9_-]{1,30}$/), label: str(120), price: cents.nullable(), places: z.array(str(60)).max(80) })).min(1).max(20),
+  paymentLabels: z.array(str(80)).min(1).max(6),
+  tkalnsMarkup: z.number().min(0.5).max(10),
+});

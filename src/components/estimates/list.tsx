@@ -47,17 +47,20 @@ export function EstimatesList({ initial, canWrite }: { initial: EstimateListItem
   return (
     <div className="space-y-4">
       {canWrite && (
-        <section className="card p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-h">{t("estimates.ui.fillTitle")}</h2>
-            <button type="button" className="btn-ghost" disabled={!!busy} onClick={() => void create(false)}><Icon name="plus" className="h-4 w-4" />{busy === "new" ? t("estimates.ui.creating") : t("estimates.ui.newEmpty")}</button>
-          </div>
+        <section className="card border-primary/30 p-4 sm:p-5">
+          <h2 className="text-title">{t("estimates.ui.makeTitle")}</h2>
           <p className="mt-1 text-small text-muted">{t("estimates.ui.fillHintList")}</p>
-          <textarea className="input mt-2 min-h-[84px]" value={text} placeholder={t("estimates.ui.fillPlaceholder")} onChange={(e) => setText(e.target.value)}
+          <textarea autoFocus className="input mt-3 min-h-[120px] text-body" value={text} placeholder={t("estimates.ui.fillPlaceholder")} aria-label={t("estimates.ui.makeTitle")}
+            onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && text.trim().length >= 3) void create(true); }} />
-          <button type="button" className="btn-primary mt-2" disabled={!!busy || text.trim().length < 3} onClick={() => void create(true)}>
-            <Icon name="spark" className="h-4 w-4" />{busy === "text" ? t("estimates.ui.filling") : t("estimates.ui.createFromText")}
-          </button>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button type="button" className="btn-primary min-h-[44px]" disabled={!!busy || text.trim().length < 3} onClick={() => void create(true)}>
+              <Icon name="spark" className="h-4 w-4" />{busy === "text" ? t("estimates.ui.filling") : t("estimates.ui.createFromText")}
+            </button>
+            <span className="text-small text-muted">{t("estimates.ui.or")}</span>
+            <button type="button" className="btn-ghost min-h-[44px]" disabled={!!busy} onClick={() => void create(false)}><Icon name="plus" className="h-4 w-4" />{busy === "new" ? t("estimates.ui.creating") : t("estimates.ui.newEmpty")}</button>
+          </div>
+          <p className="mt-3 flex items-center gap-2 text-small text-muted"><Icon name="mic" className="h-4 w-4" />{t("estimates.ui.voiceHint")}</p>
         </section>
       )}
 

@@ -143,6 +143,7 @@ const CASES: Record<string, Case> = {
   "metrics/bindings DELETE": hs({ b: (f) => ({ entityType: "deal", entityId: f.pDeal.id }) }),
   // ---------------------------------------------------------------- заказы, КП, платежи, абонементы (п.1: подтверждённые дыры)
   "estimates POST": pol({ b: () => ({}) }),
+  "estimates/catalog POST": pol({ b: () => ({ op: "create", kind: "fabric", name: "X" }) }),
   "estimates/[id] PATCH": pol({ p: id("hEstimate"), b: (f) => ({ doc: f.hEstimate.doc, rev: 1 }) }),
   "estimates/[id] POST": pol({ p: id("hEstimate"), b: () => ({ action: "duplicate" }) }),
   "orders/[id]/ai POST": pol({ p: id("hOrder"), b: () => ({ action: "quote_draft" }) }),

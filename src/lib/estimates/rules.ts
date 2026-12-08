@@ -37,6 +37,7 @@ export const DEFAULT_RULES: EstimateRules = {
     { key: "manual", label: "Cita pilsēta", price: null, places: [] },
   ],
   paymentLabels: ["Priekšapmaksa", "Kārtējais maksājums", "Norēķinu datums"],
+  tkalnsMarkup: 2.42,
 };
 
 type Partial2<T> = { [K in keyof T]?: T[K] extends Record<string, unknown> ? Partial2<T[K]> : T[K] };
@@ -57,6 +58,7 @@ export function mergeRules(over: Partial2<EstimateRules> | null | undefined, bas
     hooksRound: over.hooksRound === "ceil" || over.hooksRound === "none" ? over.hooksRound : base.hooksRound,
     montage: { ...base.montage, ...(over.montage ?? {}) },
     delivery: Array.isArray(over.delivery) && over.delivery.length ? (over.delivery as EstimateRules["delivery"]) : base.delivery,
+    tkalnsMarkup: pick("tkalnsMarkup"),
     paymentLabels: Array.isArray(over.paymentLabels) && over.paymentLabels.length ? (over.paymentLabels as string[]) : base.paymentLabels,
   };
 }

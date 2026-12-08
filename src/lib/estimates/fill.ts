@@ -134,7 +134,7 @@ export function fillDoc(input: SmartInput, rules: EstimateRules, catalog: readon
     const zone = d.zone ?? (d.place?.trim() ? zoneOf(d.place) ?? "manual" : "riga");
     const known = rules.delivery.find((z) => z.key === zone && z.price !== null);
     // the zone's price comes from the rules (same catalog rate the model used); an unknown place stays «manual» with an empty price
-    doc.delivery = { mode: "company", zone: known ? known.key : "manual", price: known || result.delivery.needs ? null : result.delivery.price, place: d.place ?? "" };
+    doc.delivery = { mode: "company", zone: known ? known.key : "manual", price: known || result.delivery.needs ? null : result.delivery.price, place: d.place ?? "", why: result.delivery.why.slice(0, 400) };
   }
   if (input.orderDiscountPct) doc.discount = input.orderDiscountPct;
   // Order-level questions (delivery zone…) are not written into «Piezīmes» (that text goes to the client's PDF): the editor's

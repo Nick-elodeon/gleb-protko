@@ -6,6 +6,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh:
 
 import { EstimateEditor } from "@/components/estimates/editor";
 import { EstimatesList } from "@/components/estimates/list";
+import { PriceScreen } from "@/components/estimates/prices";
 import { buildDoc, roughParse } from "@/lib/estimates/parse";
 import { DEFAULT_RULES } from "@/lib/estimates/rules";
 import { calcEstimate } from "@/lib/estimates/calc";
@@ -38,5 +39,12 @@ describe("estimate screens", () => {
     const row = { id: view.id, number: 425, status: "draft" as const, title: "Virtuve · Aizkari", clientName: "Jānis", totalCents: 94061, orderId: null, contactId: null, quoteId: null, source: "telegram", updatedAt: new Date().toISOString(), createdAt: new Date().toISOString() };
     expect(renderToStaticMarkup(<EstimatesList initial={[row]} canWrite />)).toContain("№425");
     expect(renderToStaticMarkup(<EstimatesList initial={[]} canWrite={false} />)).toContain("Смет пока нет");
+  });
+  it("price screen renders the fabrics tab; purchase column only with the cost right", () => {
+    const rows = catalog.map((c) => ({ ...c, active: true, origin: "seed", updatedAt: new Date().toISOString() }));
+    const html = renderToStaticMarkup(<PriceScreen initialItems={rows} initialRules={DEFAULT_RULES} canWrite canCost />);
+    expect(html).toContain("Peri Tull");
+    expect(html).toContain("Закупка");
+    expect(renderToStaticMarkup(<PriceScreen initialItems={rows} initialRules={DEFAULT_RULES} canWrite={false} canCost={false} />)).not.toContain("Закупка");
   });
 });

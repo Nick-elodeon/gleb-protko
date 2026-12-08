@@ -6,9 +6,12 @@
  *   3. when this browser cannot (no WebGPU, the model would not load…) and the video is on our server: whisper.cpp there.
  * The sound never goes to a cloud model here (that gate is elsewhere and unchanged). Pure: the steps are injected, the tests drive it.
  */
+import { fillSpans, guardWords, type GuardSpan } from "@/lib/montage/asr-guard";
+
 export type HeardWord = { text: string; start: number; end: number };
 export type SpeechOutcome =
-  | { kind: "words"; words: HeardWord[]; via: "stored" | "device" | "server" }
+  /** `unrecognised`: stretches the loop guard dropped and nothing could fill («не распознано») */
+  | { kind: "words"; words: HeardWord[]; via: "stored" | "device" | "server"; unrecognised?: GuardSpan[] }
   /** the recording has no speech (or no sound at all): say so plainly, never a montage error */
   | { kind: "silent" }
   /** nothing could recognise it: `message` says what to do next */
@@ -18,7 +21,35 @@ export type SpeechOutcome =
 export type DeviceResult = { words: HeardWord[] } | { error: unknown; aborted?: boolean };
 export type ServerResult = { words: HeardWord[] | null; running?: boolean; error?: string } | { silent: true };
 
-export async function obtainSpeechWords(d: {
+export async function obtainSpeechWords(d: Parameters<typeof rawSpeechWords>[0] & {
+  /** the media length: words past it are dropped, times clamped */
+  duration?: number;
+  /** our server recognises again, fresh (beam search, no stored words): for a result the loop guard rejected */
+  recheck?: () => Promise<ServerResult>;
+  /** the text when every word was a loop */
+  loopError?: string;
+}): Promise<SpeechOutcome> {
+  const out = await rawSpeechWords(d);
+  if (out.kind !== "words") return out;
+  // 08.12: EVERY source passes the repetition / hallucination guard (lib/montage/asr-guard.ts) — never 100 captions from a loop
+  const g = guardWords(out.words, { duration: d.duration });
+  let words = g.words, unrecognised = g.spans;
+  if (g.significant && d.recheck) {
+    d.onStep?.("server");
+    const again = await d.recheck().catch(() => null);
+    const second = again && "words" in again && again.words?.length ? guardWords(again.words, { duration: d.duration }) : null;
+    if (second && !second.significant) {
+      words = g.spans.length ? fillSpans(g.words, g.spans, second.words) : second.words;
+      // still unfilled: the stretches where the second recognition heard nothing either
+      unrecognised = [...second.spans, ...g.spans.filter((s) => !second.words.some((w) => w.start >= s.start && w.start <= s.end))];
+      return words.length ? { kind: "words", words, via: "server", ...(unrecognised.length ? { unrecognised } : {}) } : { kind: "silent" };
+    }
+  }
+  if (!words.length) return { kind: "failed", message: d.loopError ?? "LOOP" };
+  return { ...out, words, ...(unrecognised.length ? { unrecognised } : {}) };
+}
+
+async function rawSpeechWords(d: {
   /** the video has no sound track at all (decoded in the browser) */
   noAudio?: boolean;
   /** stored server words (null = none); absent when the source is not on the server */
@@ -83,7 +114,8 @@ export function speechPercent(i: { step?: "stored" | "device" | "server"; phase?
   if (i.step === "server") return byTime(2, 96, i.durationSec * 1.2 + 20);
   if (i.phase === "download") return Math.round(2 + 50 * p);
   if (i.phase === "model-load") return Math.round(52 + 18 * p);
-  if (i.phase === "transcribe") return byTime(70, 29, i.durationSec * 0.6 + 5);
+  // the recognition reports the share of speech windows done (client/asr.ts transcribeBySpeech); the time estimate fills between them
+  if (i.phase === "transcribe") return Math.min(99, Math.max(byTime(70, 29, i.durationSec * 0.6 + 5), Math.round(70 + 29 * p)));
   return 1;
 }
 

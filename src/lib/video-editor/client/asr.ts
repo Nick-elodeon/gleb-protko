@@ -2,6 +2,51 @@
 'use client';
 
 import { prepareWhisperModel, releaseMemoryModelCache } from './asr-model-cache';
+import { speechRegions } from '@/lib/montage/vad-timings';
+import { guardWords, transcriptionWindows, type GWord } from '@/lib/montage/asr-guard';
+
+/** Decoding of one window: greedy first; the fallbacks sample (Whisper's temperature fallback) and forbid a repeated 3-gram. */
+export type DecodeOpts = { doSample?: boolean; temperature?: number; noRepeatNgramSize?: number; repetitionPenalty?: number };
+/** Whisper's production temperature fallback (0 → 0.2 … 1.0), cut to three tries: a result that fails the loop guard is decoded again. */
+export const FALLBACKS: DecodeOpts[] = [
+  {},
+  { doSample: true, temperature: 0.4, noRepeatNgramSize: 3, repetitionPenalty: 1.1 },
+  { doSample: true, temperature: 0.8, noRepeatNgramSize: 3, repetitionPenalty: 1.15 },
+];
+
+/**
+ * 08.12 (an 18 s Latvian clip → «ka varu,» ×100): the whole file went through Whisper in 15 s windows with 3 s strides — the tail window
+ * was mostly padding, and greedy decoding looped. Now, like a production Whisper setup:
+ *  - a VAD (lib/montage/vad-timings.ts) finds the speech; only those stretches are recognised (silence never reaches the model);
+ *  - each stretch (≤ 28 s, one window) is decoded alone — no text of the previous window conditions the next;
+ *  - a window whose words fail the loop guard (repeats, stacked times, compression ratio > 2.4) is decoded again with the temperature
+ *    fallback; the best try is kept, and what is still a loop is dropped by the guard;
+ *  - word times are clamped inside their window and the media.
+ * Pure apart from the injected `decode` (tests drive it).
+ */
+export async function transcribeBySpeech(waveform: Float32Array, decode: (window: Float32Array, opts: DecodeOpts) => Promise<GWord[]>, onProgress: (p: number) => void, signal?: AbortSignal, rate = 16_000): Promise<GWord[]> {
+  const duration = waveform.length / rate;
+  const windows = transcriptionWindows(speechRegions(waveform, rate), duration);
+  const out: GWord[] = [];
+  for (const [k, w] of windows.entries()) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const slice = waveform.subarray(Math.floor(w.start * rate), Math.ceil(w.end * rate));
+    let best: { words: GWord[]; dropped: number; significant: boolean } | null = null;
+    for (const opts of FALLBACKS) {
+      const heard = (await decode(slice, opts)).filter(x => x.text)
+        .map(x => ({ text: x.text, start: Math.min(w.end, w.start + Math.max(0, x.start)), end: Math.min(w.end, w.start + Math.max(0, x.end, x.start)) }));
+      const g = guardWords(heard, { duration: w.end });
+      // words before the window's own start (a clamp artefact) are out too
+      const words = g.words.filter(x => x.start >= w.start - 0.01);
+      if (!best || g.dropped < best.dropped || (best.significant && !g.significant)) best = { words, dropped: g.dropped, significant: g.significant };
+      if (!g.significant && g.dropped === 0) break;
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    }
+    out.push(...(best?.words ?? []));
+    onProgress((k + 1) / windows.length);
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
 
 // 'large-v3-turbo' (07.12): the server's accurate model, run on this computer's GPU — Latvian needs it; small hears nonsense
 export type AsrModel = 'base' | 'small' | 'large-v3-turbo';
@@ -96,12 +141,12 @@ export async function transcribeWords(file: File, language: string, model: AsrMo
     }
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     onProgress({ phase: 'transcribe', progress: 0 });
-    const out = await whisper.transcribe({
-      channelWaveform: waveform, model, language, chunkLengthInSeconds: 15, strideLengthInSeconds: 3, signal,
+    const words = await transcribeBySpeech(waveform, (win, opts) => whisper.transcribe({
+      channelWaveform: win, model, language, chunkLengthInSeconds: 30, strideLengthInSeconds: 5, signal, ...opts,
       onModelLoadProgress: v => onProgress({ phase: 'model-load', progress: v.progress ?? 0 }),
-    });
+    }).then(o => o.words.map(w => ({ text: w.text.trim(), start: w.startInSeconds, end: w.endInSeconds }))), p => onProgress({ phase: 'transcribe', progress: p }), signal);
     ok = true;
-    return out.words.map((w, i) => ({ id: i, text: w.text.trim(), raw: w.text.trim(), start: w.startInSeconds, end: Math.max(w.endInSeconds, w.startInSeconds + 0.05) })).filter(w => w.text);
+    return words.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: Math.max(w.end, w.start + 0.05) }));
   } finally {
     // a failed run always frees the GPU; a kept model stays for the caller's next file
     if (!opts?.keepModel || !ok) {

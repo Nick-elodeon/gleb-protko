@@ -6,6 +6,7 @@ import path from "node:path";
 import { eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { WHISPER_MODEL, type LocalWord } from "./whisper-local";
+import { guardWords } from "@/lib/montage/asr-guard";
 
 export type SpeechLang = "lv" | "ru" | "en";
 /** Words of another engine / model are not reused (they are recognised again). */
@@ -19,7 +20,10 @@ export async function storedSpeech(assetIds: readonly string[], language?: strin
   for (const r of rows) {
     if (r.engine !== WHISPER_ENGINE) continue;
     if (language && language !== "auto" && r.language !== language) continue;
-    out.set(r.assetId, { words: r.words, language: r.language });
+    // 08.12: stored words pass the same loop guard before reuse; a stored loop is not reused (the caller recognises it again)
+    const g = guardWords(r.words);
+    if (g.significant) continue;
+    out.set(r.assetId, { words: g.words, language: r.language });
   }
   return out;
 }

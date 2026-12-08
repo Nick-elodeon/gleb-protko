@@ -33,12 +33,17 @@ export type ProjectSpeechState = { words: LocalWord[] } | { silent: true } | { w
  * request open, so POST starts it and the browser asks GET until the words (or the reason) are there.
  */
 const inFlight = new Map<string, { done: boolean; silent?: boolean; error?: string; at: number }>();
-const flightKey = (assetId: string, language: string) => `${assetId}:${language}`;
+const flightKey = (assetId: string, language: string, fresh = false) => `${assetId}:${language}${fresh ? ":fresh" : ""}`;
 
 /** The state of the project's source video speech in this language: stored words, silent, running here, or a failure of the last run. */
-export async function storedProjectSpeech(s: Session, projectId: string, assetId: string, language: SpeechLang): Promise<ProjectSpeechState> {
+export async function storedProjectSpeech(s: Session, projectId: string, assetId: string, language: SpeechLang, opts: { fresh?: boolean } = {}): Promise<ProjectSpeechState> {
   const a = await sourceOf(s, projectId, assetId);
   if (a.transcriptSkip === "no_audio") return { silent: true };
+  // a fresh re-recognition (the browser's words failed the loop guard): only its own result counts, never the words stored before it
+  const fresh = opts.fresh ? inFlight.get(flightKey(a.id, language, true)) : undefined;
+  if (fresh && !fresh.done) return { words: null, running: true };
+  if (fresh?.silent) return { silent: true };
+  if (fresh?.error) return { words: null, error: fresh.error };
   const have = (await storedSpeech([a.id], language)).get(a.id);
   if (have) return { words: have.words };
   const f = inFlight.get(flightKey(a.id, language));
@@ -52,25 +57,26 @@ export async function storedProjectSpeech(s: Session, projectId: string, assetId
  * whisper.cpp on the server for the project's source video (montage priority: before the background queue); the words are stored for
  * every later montage. Returns at once: the stored words when they exist, else `running` — the browser asks GET for the result.
  */
-export async function recogniseProjectSpeech(s: Session, projectId: string, assetId: string, language: SpeechLang): Promise<ProjectSpeechState> {
+export async function recogniseProjectSpeech(s: Session, projectId: string, assetId: string, language: SpeechLang, opts: { fresh?: boolean } = {}): Promise<ProjectSpeechState> {
   const a = await sourceOf(s, projectId, assetId);
   if (a.transcriptSkip === "no_audio") return { silent: true };
-  const have = (await storedSpeech([a.id], language)).get(a.id);
+  const have = opts.fresh ? undefined : (await storedSpeech([a.id], language)).get(a.id);
   if (have) return { words: have.words };
-  const key = flightKey(a.id, language);
+  const key = flightKey(a.id, language, opts.fresh);
   const cur = inFlight.get(key);
   if (cur && !cur.done) return { words: null, running: true };
   if (!(await whisperAvailable())) throw new HttpError(503, "Распознавание речи на сервере сейчас недоступно.");
   const entry: { done: boolean; silent?: boolean; error?: string; at: number } = { done: false, at: Date.now() };
   inFlight.set(key, entry);
-  void runServerRecognition(a.id, a.storageKey, language).then((words) => {
+  void runServerRecognition(a.id, a.storageKey, language, Boolean(opts.fresh)).then((words) => {
     if (!words?.length) entry.silent = true;
   }, (e) => { console.error("[project-speech] whisper", (e as Error).message); entry.error = "Сервер не смог распознать речь этого видео."; })
     .finally(() => { entry.done = true; for (const [k, v] of inFlight) if (v.done && Date.now() - v.at > 3_600_000) inFlight.delete(k); });
   return { words: null, running: true };
 }
 
-async function runServerRecognition(assetId: string, storageKey: string, language: SpeechLang): Promise<LocalWord[] | null> {
+/** `beam`: the fresh re-recognition — beam search from the start (the loop guard rejected what was heard before). */
+async function runServerRecognition(assetId: string, storageKey: string, language: SpeechLang, beam: boolean): Promise<LocalWord[] | null> {
   const { objectToFile } = await import("@/lib/storage");
   const { speechPcmFromFile } = await import("@/lib/video");
   const words = await withWhisperSlot("montage", async () => {
@@ -79,7 +85,7 @@ async function runServerRecognition(assetId: string, storageKey: string, languag
       const file = await objectToFile(storageKey, dir);
       const sound = await speechPcmFromFile(file);
       if (!sound) return null;
-      return (await whisperWordsRaw(sound, 16_000, language)).words;
+      return (await whisperWordsRaw(sound, 16_000, language, { beam })).words;
     } finally { await rm(dir, { recursive: true, force: true }).catch(() => undefined); }
   });
   if (words?.length) await saveSpeech(assetId, language, words);

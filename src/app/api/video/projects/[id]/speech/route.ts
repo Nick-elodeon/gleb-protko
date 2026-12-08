@@ -8,7 +8,7 @@ type Ctx = { params: Promise<{ id: string }> };
 // POST only starts the server recognition (it runs in the background of this process); GET reports its state
 export const maxDuration = 60;
 const Lang = z.enum(["lv", "ru", "en"]);
-const Body = z.object({ asset: z.string().uuid(), language: Lang }).strict();
+const Body = z.object({ asset: z.string().uuid(), language: Lang, fresh: z.boolean().optional() }).strict();
 
 /** ?asset=…&lang=…: the stored server words of the project's source video (null = not recognised yet; silent = it has no sound). */
 export const GET = route(async (req: Request, { params }: Ctx) => {
@@ -16,7 +16,7 @@ export const GET = route(async (req: Request, { params }: Ctx) => {
   await assertVideoEnabled();
   const url = new URL(req.url);
   const asset = z.string().uuid().parse(url.searchParams.get("asset"));
-  return json(await storedProjectSpeech(s, uuidParam((await params).id), asset, Lang.parse(url.searchParams.get("lang"))));
+  return json(await storedProjectSpeech(s, uuidParam((await params).id), asset, Lang.parse(url.searchParams.get("lang")), { fresh: url.searchParams.get("fresh") === "1" }));
 });
 
 /** Start recognising the source video's speech on our server (whisper.cpp; the sound stays on the server, both brands); poll GET. */
@@ -25,5 +25,6 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   await assertVideoEnabled();
   const id = uuidParam((await params).id);
   const b = await parseBody(req, Body);
-  return json(await recogniseProjectSpeech(s, id, b.asset, b.language));
+  // fresh: the browser's words failed the loop guard — recognise again with beam search, never the words stored before
+  return json(await recogniseProjectSpeech(s, id, b.asset, b.language, { fresh: b.fresh }));
 });

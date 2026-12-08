@@ -20,7 +20,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   whisper.canUseWhisperWebGpu.mockResolvedValue({ supported: true });
   whisper.downloadWhisperModel.mockResolvedValue({ alreadyDownloaded: true });
-  whisper.resampleTo16Khz.mockResolvedValue(new Float32Array(16));
+  // 08.12: the recogniser decodes only speech stretches (VAD): 2 s of speech-like sound, quiet edges
+  whisper.resampleTo16Khz.mockResolvedValue(Float32Array.from({ length: 32_000 }, (_, i) => (i > 3_000 && i < 29_000 ? Math.sin(i * 0.3) * 0.4 * ((i * 7919) % 13 / 13) : 0)));
   whisper.transcribe.mockResolvedValue({ words: [{ text: " Robert,", startInSeconds: 0.2, endInSeconds: 0.6 }, { text: " ko", startInSeconds: 0.7, endInSeconds: 0.8 }] });
   whisper.disposeWhisperModel.mockResolvedValue(undefined);
 });
@@ -34,7 +35,7 @@ it("seven clips in a row: the model is prepared per clip (a cache check) but nev
   }
   expect(whisper.disposeWhisperModel).not.toHaveBeenCalled();
   expect(whisper.transcribe).toHaveBeenCalledTimes(7);
-  expect(whisper.transcribe.mock.calls[0][0]).toMatchObject({ model: "large-v3-turbo", language: "lv", chunkLengthInSeconds: 15, strideLengthInSeconds: 3 });
+  expect(whisper.transcribe.mock.calls[0][0]).toMatchObject({ model: "large-v3-turbo", language: "lv", chunkLengthInSeconds: 30, strideLengthInSeconds: 5 });
   await releaseAsrModel();
   expect(whisper.disposeWhisperModel).toHaveBeenCalledTimes(1);
 });

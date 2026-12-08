@@ -1,0 +1,149 @@
+/**
+ * Guard against Whisper's repetition / hallucination loops (owner 08.12: an 18 s Latvian clip came back as «ka varu,» ×100 — 109
+ * captions, dozens stacked at 18.4 s). Applied to EVERY source of words — the browser's Whisper, the server's whisper.cpp, the stored
+ * background words (asset_speech) and the cloud text — before anything becomes captions:
+ *   - words past the end of the audio are dropped, times are clamped inside it;
+ *   - the same 1–4-word phrase said more than 3 times in a row is a loop: the first time stays, the rest is dropped;
+ *   - 4+ words stacked on one moment (same start) or with zero length are dropped;
+ *   - a compression ratio of the text that is too high (zlib-style, the production Whisper threshold 2.4) marks the whole result bad.
+ * Every dropped stretch is returned as a span «не распознано»; `significant` says the result should be recognised again (server,
+ * beam search) before it is used. Also the transcription windows for the browser (speech stretches only — the VAD). Pure.
+ */
+export type GWord = { text: string; start: number; end: number };
+export type GuardSpan = { start: number; end: number };
+export type GuardResult<W extends GWord> = {
+  words: W[];
+  /** stretches whose words were dropped: «не распознано» */
+  spans: GuardSpan[];
+  dropped: number;
+  total: number;
+  /** compression ratio of the text as heard (before the guard) */
+  compression: number;
+  /** a loop / stack / too-repetitive text took a real part of the result: recognise again before using it */
+  significant: boolean;
+};
+
+/** Whisper's production thresholds (openai/whisper transcribe.py): compression_ratio_threshold 2.4. */
+export const COMPRESSION_LIMIT = 2.4;
+const LOOP_MIN_REPEATS = 4; // «repeated more than 3 times in a row»
+const STACK_MIN = 4;
+
+const norm = (t: string) => t.toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "");
+
+/**
+ * The compression ratio of a text as Whisper measures it (bytes / zlib-compressed bytes), approximated in pure code with an LZ77 parse
+ * (32 KB window, matches of 3+ bytes; costs as deflate spends them). Ordinary speech sits near 1.2–1.8, a loop far above 2.4.
+ */
+export function compressionRatio(text: string): number {
+  const bytes = new TextEncoder().encode(text);
+  const n = bytes.length;
+  if (n < 24) return 1;
+  const last = new Map<number, number[]>();
+  let cost = 0;
+  for (let i = 0; i < n; ) {
+    let best = 0;
+    if (i + 2 < n) {
+      const key = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
+      const list = last.get(key);
+      if (list) for (let k = list.length - 1, tried = 0; k >= 0 && tried < 32; k--, tried++) {
+        const j = list[k];
+        if (i - j > 32_768) break;
+        let len = 0;
+        while (i + len < n && bytes[j + len] === bytes[i + len] && len < 258) len++;
+        if (len > best) best = len;
+      }
+    }
+    const step = best >= 3 ? best : 1;
+    cost += best >= 3 ? 2.5 : 0.75; // a match ≈ 20 bits, a Huffman-coded literal ≈ 6 bits (as deflate spends them)
+    for (let s = 0; s < step && i + s + 2 < n; s++) {
+      const key = (bytes[i + s] << 16) | (bytes[i + s + 1] << 8) | bytes[i + s + 2];
+      const list = last.get(key) ?? [];
+      list.push(i + s);
+      last.set(key, list);
+    }
+    i += step;
+  }
+  // zlib's own header, block and Huffman overhead: a short text never looks compressible
+  return n / (cost + 8);
+}
+
+const mergeSpans = (spans: GuardSpan[]): GuardSpan[] => {
+  const out: GuardSpan[] = [];
+  for (const s of [...spans].sort((a, b) => a.start - b.start)) {
+    const prev = out[out.length - 1];
+    if (prev && s.start <= prev.end + 0.3) prev.end = Math.max(prev.end, s.end);
+    else out.push({ start: +s.start.toFixed(2), end: +s.end.toFixed(2) });
+  }
+  return out.map((s) => ({ start: +s.start.toFixed(2), end: +s.end.toFixed(2) }));
+};
+
+export function guardWords<W extends GWord>(input: readonly W[], opts: { duration?: number } = {}): GuardResult<W> {
+  const total = input.length;
+  const compression = compressionRatio(input.map((w) => w.text).join(" "));
+  const dur = opts.duration && opts.duration > 0 ? opts.duration : Infinity;
+  const spans: GuardSpan[] = [];
+  const keep = new Array<boolean>(total).fill(true);
+  // 1. past the end of the audio
+  const words = input.map((w) => ({ ...w, start: Math.max(0, Math.min(w.start, dur)), end: Math.max(0, Math.min(Math.max(w.end, w.start), dur)) }));
+  for (let i = 0; i < total; i++) if (input[i].start >= dur - 0.02) { keep[i] = false; spans.push({ start: Math.max(0, dur - 0.5), end: dur }); }
+  const n = words.map((w) => norm(w.text));
+  // 2. loops: the same 1–4-word phrase more than 3 times in a row (the longest coverage wins)
+  for (let i = 0; i < total; ) {
+    let bestN = 0, bestK = 0;
+    for (let size = 1; size <= 4; size++) {
+      if (i + size > total || n.slice(i, i + size).some((x) => !x)) continue;
+      let k = 1;
+      while (i + (k + 1) * size <= total && n.slice(i + k * size, i + (k + 1) * size).every((x, q) => x === n[i + q])) k++;
+      if (k >= LOOP_MIN_REPEATS && k * size > bestK * bestN) { bestN = size; bestK = k; }
+    }
+    if (!bestN) { i++; continue; }
+    const from = i + bestN, to = i + bestK * bestN; // the first time stays
+    for (let q = from; q < to; q++) keep[q] = false;
+    spans.push({ start: words[from].start, end: Math.max(words[to - 1].end, words[to - 1].start) });
+    i = to;
+  }
+  // 3. stacked on one moment / zero length, 4+ in a row
+  for (let i = 0; i < total; ) {
+    let j = i + 1;
+    const zero = (w: GWord) => w.end - w.start < 0.01;
+    while (j < total && (Math.abs(words[j].start - words[i].start) < 0.02 || (zero(words[j]) && zero(words[j - 1])))) j++;
+    if (j - i >= STACK_MIN) { for (let q = i + 1; q < j; q++) keep[q] = false; spans.push({ start: words[i].start, end: Math.max(words[j - 1].end, words[i].start + 0.1) }); }
+    i = j;
+  }
+  const out = words.filter((_, i) => keep[i]) as W[];
+  const dropped = total - out.length;
+  const merged = mergeSpans(spans);
+  const spanSec = merged.reduce((s, x) => s + (x.end - x.start), 0);
+  const significant = total > 0 && (dropped / total >= 0.2 || (Number.isFinite(dur) && spanSec >= 0.15 * dur) || compression > COMPRESSION_LIMIT);
+  return { words: out, spans: merged, dropped, total, compression, significant };
+}
+
+/** The words of `primary` outside the bad spans, plus the words of `secondary` inside them (a re-recognition of those stretches). */
+export function fillSpans<W extends GWord>(primary: readonly W[], spans: readonly GuardSpan[], secondary: readonly W[]): W[] {
+  const inside = (w: GWord) => spans.some((s) => (w.start + w.end) / 2 >= s.start && (w.start + w.end) / 2 <= s.end);
+  return [...primary.filter((w) => !inside(w)), ...secondary.filter(inside)].sort((a, b) => a.start - b.start);
+}
+
+/** «12,1–18,4 с» for the person. */
+export const spansText = (spans: readonly GuardSpan[]) => spans.map((s) => `${s.start.toFixed(1).replace(".", ",")}–${s.end.toFixed(1).replace(".", ",")}`).join(", ");
+
+/**
+ * The browser's transcription windows (a VAD in front of Whisper): only stretches with speech are recognised, each alone (no text of a
+ * previous window carries into the next — the loop of one window cannot spread), at most `maxSec` long (one Whisper window, never a
+ * mostly-padded tail). Stretches closer than `bridgeSec` join; each window is padded a little for the first and last syllable.
+ */
+export function transcriptionWindows(regions: readonly GuardSpan[], duration: number, opts: { maxSec?: number; bridgeSec?: number; padSec?: number } = {}): GuardSpan[] {
+  const maxSec = opts.maxSec ?? 28, bridge = opts.bridgeSec ?? 0.8, pad = opts.padSec ?? 0.25;
+  const out: GuardSpan[] = [];
+  for (const r of regions) {
+    const cur = out[out.length - 1];
+    if (cur && r.start - cur.end < bridge && r.end - cur.start <= maxSec) cur.end = r.end;
+    else {
+      // a stretch longer than one window is cut into equal pieces
+      const pieces = Math.max(1, Math.ceil((r.end - r.start) / maxSec));
+      const len = (r.end - r.start) / pieces;
+      for (let k = 0; k < pieces; k++) out.push({ start: r.start + k * len, end: r.start + (k + 1) * len });
+    }
+  }
+  return out.map((w) => ({ start: Math.max(0, w.start - pad), end: Math.min(duration, w.end + pad) })).filter((w) => w.end - w.start >= 0.2);
+}

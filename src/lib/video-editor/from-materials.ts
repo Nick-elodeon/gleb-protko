@@ -38,6 +38,7 @@ import { createProject, projectDefaults, startMusic } from "./service";
 import { VIDEO_LIMITS } from "./limits";
 import { tightenByWords, remapTime, isBadWord, isProfane, maskProfanity, bleepFilter, fitWordsToSound } from "./clean-speech";
 import { speechRegions } from "@/lib/montage/vad-timings";
+import { guardWords } from "@/lib/montage/asr-guard";
 import { alignWords } from "@/lib/montage/align-words";
 import { keyOf } from "@/lib/montage/glossary";
 import { memoryCraft } from "@/lib/montage/claude/memory";
@@ -555,7 +556,10 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     for (const c of clips) {
       const dw = input.deviceWords?.[c.m.id];
       if (!dw?.length || !c.pcm) continue;
-      const heard = fitWordsToSound(dw.map((w) => ({ text: w.text, start: w.start, end: w.end })), speechRegions(c.pcm, ANALYSIS_RATE));
+      // the loop guard (08.12) on the browser's words too; a clip where a loop took a real part goes to the server's whisper.cpp
+      const g = guardWords(dw.map((w) => ({ text: w.text, start: w.start, end: w.end })), { duration: c.pcm.length / ANALYSIS_RATE });
+      if (g.significant) continue;
+      const heard = fitWordsToSound(g.words, speechRegions(c.pcm, ANALYSIS_RATE));
       c.words = heard.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
     }
     await recogniseClips(clips, input.speechLanguage, (n, of) => onStage("speech", `на сервере ${n}/${of}`));

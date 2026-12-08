@@ -25,6 +25,7 @@ import { withWords } from "@/lib/video-editor/engine";
 import { retimeWords } from "@/lib/video-editor/retime";
 import { isMontageGenre } from "@/lib/montage/genre-guide";
 import { markAutoMontageStarted, pendingAutoMontage } from "@/lib/video-editor/auto-montage";
+import { spansText } from "@/lib/montage/asr-guard";
 import { CAPTIONS_ONLY_PARAM, obtainSpeechWords, serverSourceAsset, serverSpeech, speechPercent, type DeviceResult, type ServerResult, type SpeechOutcome } from "@/lib/video-editor/speech-source";
 import { detectLanguage } from "@/lib/video-editor/caption-text";
 import type { EditorProps } from "./editor-types";
@@ -288,6 +289,12 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
           start: () => api<ServerResult>(base, { method: "POST", body: { asset, language: lang }, signal: ctl.signal }),
           state: () => api<ServerResult>(`${base}?asset=${asset}&lang=${lang}`, { signal: ctl.signal }), signal: ctl.signal,
         }) : undefined,
+        // a loop the guard rejected: our server recognises the clip again, fresh, with beam search (stored words ignored)
+        recheck: asset ? () => serverSpeech({
+          start: () => api<ServerResult>(base, { method: "POST", body: { asset, language: lang, fresh: true }, signal: ctl.signal }),
+          state: () => api<ServerResult>(`${base}?asset=${asset}&lang=${lang}&fresh=1`, { signal: ctl.signal }), signal: ctl.signal,
+        }) : undefined,
+        duration: doc.duration, loopError: tl("montage.speech.loop"),
         deviceError: (e) => asrErrorMessage(e),
         serverError: (e) => tl("montage.speech.serverFailed", { why: errorMessage(e) }),
         onStep: (step) => setAsr((a) => ({ ...a, step, progress: null, since: Date.now() })),
@@ -297,12 +304,13 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
         // the text the project already has (server-corrected, hand-edited, a pasted script) keeps; only its times come from this recognition (SA alignScript)
         setProj((p) => withWords(toProject(p), retimeWords(heard, p.words, lang).words, lang) as MontageDoc);
         setAsr({ busy: false, progress: null, error: "" });
+        if (out.unrecognised?.length) say(tl("montage.speech.unrecognised", { spans: spansText(out.unrecognised) }), "info");
       } else if (out.kind === "silent") setAsr({ busy: false, progress: null, error: tl("montage.speech.silent") });
       else if (out.kind === "failed") setAsr({ busy: false, progress: null, error: out.message });
       else setAsr({ busy: false, progress: null, error: "" });
       return out;
     } finally { asrRun.current = null; }
-  }, [file, project.id, serverAsset, audioState, recogniseOnDevice, setProj]);
+  }, [file, project.id, serverAsset, audioState, recogniseOnDevice, setProj, doc.duration, say]);
   const recognise = useCallback(async (lang: "lv" | "ru" | "en") => (await getWords(lang)).kind === "words", [getWords]);
   // The words of a fresh cut come from the server (whisper.cpp, text corrected and fitted to the sound). In a browser with WebGPU the
   // automatic montage first re-times them on the device, as Social Assist does (whisper-webgpu word times + alignScript keeps the text):

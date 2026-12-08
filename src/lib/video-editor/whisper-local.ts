@@ -9,6 +9,7 @@ import { constants } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
+import { guardWords, type GuardSpan } from "@/lib/montage/asr-guard";
 
 export const WHISPER_BIN = process.env.WHISPER_BIN ?? "/usr/local/bin/whisper-cli";
 export const WHISPER_MODEL = process.env.WHISPER_MODEL ?? "/opt/whisper/ggml-large-v3-turbo-q5_0.bin";
@@ -114,8 +115,44 @@ export async function withWhisperSlot<T>(prio: WhisperPriority, fn: () => Promis
 export const whisperWords = (samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en" = "auto", prio: WhisperPriority = "montage") =>
   withWhisperSlot(prio, () => whisperWordsRaw(samples, rate, language));
 
-/** The recognition itself, without the slot (callers hold `withWhisperSlot`). */
-export async function whisperWordsRaw(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en" = "auto"): Promise<{ words: LocalWord[]; language: string | null }> {
+/**
+ * Decoding flags (08.12, a loop «ka varu,» ×100 in captions), as a production Whisper setup:
+ *  - `-mc 0`: no text of the previous window conditions the next (a loop cannot carry over);
+ *  - temperature fallback on (whisper.cpp's entropy threshold 2.4 ≈ the compression-ratio check, log-prob −1.0, +0.2 per try);
+ *  - `-nth 0.6`: a window that is most likely not speech gives no text;
+ *  - greedy by default (fast); `beam` = beam search 5 (the re-recognition of a result the loop guard rejected).
+ */
+export function whisperDecodeArgs(beam: boolean): string[] {
+  return ["-bs", beam ? "5" : "1", "-bo", beam ? "5" : "1", "-mc", "0", "-et", "2.4", "-lpt", "-1.0", "-tp", "0.2", "-nth", "0.6"];
+}
+
+/**
+ * The recognition itself, without the slot (callers hold `withWhisperSlot`). The words pass the loop guard (lib/montage/asr-guard.ts);
+ * a result where a loop took a real part is decoded again with beam search, and what is still a loop is dropped — never stored or shown.
+ */
+export async function whisperWordsRaw(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en" = "auto", opts: { beam?: boolean } = {}): Promise<{ words: LocalWord[]; language: string | null; unrecognised?: GuardSpan[] }> {
+  let lang = language;
+  return guardedDecode(async (beam) => {
+    const r = await whisperDecode(samples, rate, lang, beam);
+    if (r.language === "lv" || r.language === "ru" || r.language === "en") lang = r.language; // the retry keeps the detected language
+    return r;
+  }, samples.length / rate, Boolean(opts.beam));
+}
+
+/** Decode → loop guard → (a loop took a real part) decode again with beam search → the better of the two, guarded. Pure apart from `decode`. */
+export async function guardedDecode(decode: (beam: boolean) => Promise<{ words: LocalWord[]; language: string | null }>, duration: number, beam = false): Promise<{ words: LocalWord[]; language: string | null; unrecognised?: GuardSpan[] }> {
+  const first = await decode(beam);
+  let g = guardWords(first.words, { duration });
+  let r = first;
+  if (g.significant && !beam) {
+    const again = await decode(true).catch(() => null);
+    const g2 = again ? guardWords(again.words, { duration }) : null;
+    if (again && g2 && (!g2.significant || g2.dropped < g.dropped)) { g = g2; r = again; }
+  }
+  return { words: g.words, language: r.language, ...(g.spans.length ? { unrecognised: g.spans } : {}) };
+}
+
+async function whisperDecode(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en", beam: boolean): Promise<{ words: LocalWord[]; language: string | null }> {
   if (rate !== 16_000) throw new Error("whisper needs 16 kHz");
   const base = path.join(tmpdir(), `wh-${randomUUID()}`);
   const wav = `${base}.wav`;
@@ -129,7 +166,7 @@ export async function whisperWordsRaw(samples: Float32Array, rate: number, langu
       lang = m && ["lv", "ru", "en"].includes(m[1]) ? m[1] : "lv";
     }
     await run(WHISPER_BIN, ["-m", WHISPER_MODEL, "-f", wav, "-l", lang, "-t", String(whisperThreads()),
-      "-bs", "1", "-bo", "1", "-dtw", "large.v3.turbo", "-ojf", "-of", base, "-np"]);
+      ...whisperDecodeArgs(beam), "-dtw", "large.v3.turbo", "-ojf", "-of", base, "-np"]);
     const j = JSON.parse(await readFile(`${base}.json`, "utf8")) as WhisperJson;
     const r = wordsFromWhisperTokens(j) ?? wordsFromWhisperJson(j);
     return { ...r, language: lang === "auto" ? r.language : lang };

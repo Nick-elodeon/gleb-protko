@@ -45,7 +45,7 @@ type Props = {
   /** videos of «Материалы» the person may use (newest first) */
   materials?: VideoMaterial[];
   /** a link from Студия / Материалы: `asset` ids, business, the CAPTION language (the post's), the text */
-  pre?: { assets?: string[]; biz?: string; capLang?: Lang; brief?: string };
+  pre?: { assets?: string[]; biz?: string; capLang?: Lang; speechLang?: Lang; brief?: string; mode?: "montage" | "captions" };
   /** files already read (a render test) */
   initial?: { files: File[]; metas: Array<{ duration: number }> };
 };
@@ -80,6 +80,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const router = useRouter();
   const section = useRef<HTMLElement>(null);
   const montageBtn = useRef<HTMLButtonElement>(null);
+  const captionsBtn = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const transcriptInput = useRef<HTMLInputElement>(null);
   /** picked device files by item key (the File itself; its description is in `items`) */
@@ -118,7 +119,12 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
     // one pair per business (P1-2): the last pick of THIS business, else its brand language; never the previous business's pair
     setPairRaw(defaultPair(readLangPair(b), brandLang(b)));
     // a video of another business never goes into this one's reel
-    setItems((xs) => { const next = xs.filter((x) => x.kind !== "material" || !x.business || x.business === b); setMain((m) => keepMain(next, m)); return next; });
+    setItems((xs) => {
+      const next = xs.filter((x) => x.kind !== "material" || !x.business || x.business === b);
+      if (next.length < xs.length) setNote(t("montage.start.wp1.droppedOtherBiz", { n: xs.length - next.length }));
+      setMain((m) => keepMain(next, m));
+      return next;
+    });
     if (remember) try { localStorage.setItem(LAST_BIZ_KEY, b); } catch { /* private mode */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- languages are static props
   }, []);
@@ -133,18 +139,31 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
     const okBiz = (b?: string | null): b is BizId => !!b && businesses.some((x) => x.id === b);
     const s = readNewVideo(store());
     void (async () => {
-      if (fromLink.length || pre?.brief || pre?.biz) {
+      const linked = !!(fromLink.length || pre?.assets?.length || pre?.brief || pre?.biz || pre?.mode || pre?.capLang || pre?.speechLang);
+      if (linked) {
+        // the link replaces what was on the screen: device files kept for it are freed (no orphans in IndexedDB)
+        for (const it of s?.items ?? []) if (it.kind === "file") void deleteFile(newFileKey(it.key));
+        const missing = (pre?.assets?.length ?? 0) - fromLink.length;
+        if (missing > 0) setNote(t("montage.start.wp1.linkMissing", { n: missing }));
         const b = okBiz(pre?.biz) ? pre.biz : okBiz(fromLink[0]?.business) ? fromLink[0].business as BizId : undefined;
         if (b) setBusiness(b, false);
         const its = fromLink.map(matItem);
         setItems(its); setMain(keepMain(its, null));
         if (pre?.brief) setBrief(pre.brief.trim().slice(0, 1500));
         // the post's language is the CAPTIONS language; the speech stays this business's remembered «Язык видео»
-        if (pre?.capLang) { const bb = b ?? businesses[0].id; setPairRaw({ ...defaultPair(readLangPair(bb), brandLang(bb)), captions: pre.capLang }); }
+        if (pre?.capLang || pre?.speechLang) {
+          const bb = b ?? businesses[0].id, base = defaultPair(readLangPair(bb), brandLang(bb));
+          setPairRaw({ speech: pre.speechLang ?? base.speech, captions: pre.capLang ?? pre.speechLang ?? base.captions });
+        }
         // the link is used once: a reload keeps the person's changes (sessionStorage), not the link's prefill
-        for (const k of ["asset", "biz", "lang", "capLang", "brief"]) u.searchParams.delete(k);
+        for (const k of ["asset", "biz", "lang", "capLang", "speechLang", "brief", "mode"]) u.searchParams.delete(k);
         window.history.replaceState(window.history.state, "", u.toString());
-        requestAnimationFrame(() => { section.current?.scrollIntoView({ block: "start" }); montageBtn.current?.focus({ preventScroll: true }); });
+        // «+ Создать → Только титры / Монтаж»: that button gets the focus; the drop zone when there is no video yet
+        requestAnimationFrame(() => {
+          section.current?.scrollIntoView({ block: "start" });
+          (fromLink.length ? (pre?.mode === "captions" ? captionsBtn.current : montageBtn.current) : input.current)?.focus({ preventScroll: true });
+        });
+        if (s?.jobId) follow(s.jobId);
       } else if (s && !initial) {
         if (okBiz(s.business)) setBusiness(s.business, false);
         else try { const last = localStorage.getItem(LAST_BIZ_KEY); if (okBiz(last) && last !== businesses[0].id) setBusiness(last, false); } catch { /* none */ }
@@ -245,7 +264,10 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
         misses = 0;
         if (st.status === "running") {
           if (stageAt.current.stage !== st.stage) stageAt.current = { stage: st.stage, at: Date.now() };
-          setRun({ step: "server", pct: serverPercent(st.stage, st.note, (Date.now() - stageAt.current.at) / 1000), label: stageLabel(st.stage, st.note), closable: true });
+          const inStage = (Date.now() - stageAt.current.at) / 1000;
+          // a long step says how long it already runs (the speech of a 10-min main video on the server takes minutes)
+          const mins = Math.floor(inStage / 60);
+          setRun({ step: "server", pct: serverPercent(st.stage, st.note, inStage), label: `${stageLabel(st.stage, st.note)}${mins >= 1 ? ` · ${t("montage.start.wp1.minutes", { n: mins })}` : ""}`, closable: true });
           return;
         }
         if (timer.current) { clearInterval(timer.current); timer.current = null; }
@@ -274,6 +296,9 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
       // can the AI answer at all (key, pause, budget)? — before uploading gigabytes
       const ready = await api<{ ok: boolean; reason: string | null }>("/api/video/from-materials?ready=1");
       if (!ready.ok) { setRun({ step: "error", pct: 0, label: "", closable: true, message: ready.reason ?? t("montage.start.wp1.aiOff") }); setBusy(""); return; }
+      // a build of this person is already running: show it, upload nothing (one build on the server at a time)
+      const open = await api<{ jobId: string | null }>("/api/video/from-materials?open=1").catch(() => ({ jobId: null }));
+      if (open.jobId) { setNote(t("montage.start.wp1.alreadyRunning")); setBusy(""); follow(open.jobId); return; }
       // 1. device files → «Материалы» of this business (the server works only with stored videos); each becomes a material at once,
       //    so a reload in the middle never uploads it twice
       let list = [...items];
@@ -325,7 +350,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
       const picked = saved.find((x) => x.business === business && x.name === savedPick) ?? null;
       const style = d?.style && picked ? applySavedStyle(d.style as MontageStyle, picked) : d?.style;
       const duration = mainItem.duration ?? 0;
-      const base = { speechLanguage: pair.speech, duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style, frame: d?.frame ?? { format: "source", fit: "cover", pan: 0.5 }, ...startMusicDoc(d) };
+      const base = { speechLanguage: pair.speech, speechLanguageConfirmed: true, duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style, frame: d?.frame ?? { format: "source", fit: "cover", pan: 0.5 }, ...startMusicDoc(d) };
       // the text that is said (scenario or a transcript file) becomes the captions; recognition later only times it (SA alignScript)
       const said = (transcript?.text || script).trim();
       const words = said && d?.style ? wordsFromPaste(said, duration) : [];
@@ -348,6 +373,8 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
 
   return (
     <section ref={section} className="scroll-mt-4 space-y-3" aria-label={t("montage.start.aria")} data-testid="montage-start" id="montage-start">
+      {/* old links (Студия) end with #from-materials: the same flow */}
+      <span id="from-materials" className="block scroll-mt-4" aria-hidden="true" />
       <label
         className={clsx("flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 px-4 text-center transition-colors focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink",
           items.length ? "min-h-[88px] py-4" : "min-h-[180px] py-8",
@@ -418,12 +445,13 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
           <label className="block"><span className="label">{t("montage.start.wp1.brief")}</span>
             <textarea className="input min-h-[64px]" rows={2} maxLength={1500} value={brief} disabled={running} onChange={(e) => setBrief(e.target.value)} placeholder={t("montage.start.wp1.briefPlaceholder")} data-testid="start-brief" /></label>
 
+          {!captionsFit && <p className="text-sm text-muted" data-testid="start-captions-why">{t("montage.start.wp1.captionsTooBig", { mb: 300, seconds: 180 })}</p>}
           <div className="grid gap-3 sm:grid-cols-2">
-            <button type="button" className="btn-primary min-h-[64px] text-lg" disabled={running || !captionsFit} onClick={() => void openMain("captions")} data-testid="start-captions">{busy === "captions" ? t("montage.start.creating") : t("montage.start.wp1.captions")}</button>
+            <button ref={captionsBtn} type="button" className="btn-primary min-h-[64px] text-lg" disabled={running || !captionsFit} onClick={() => void openMain("captions")} data-testid="start-captions">{busy === "captions" ? t("montage.start.creating") : t("montage.start.wp1.captions")}</button>
             <button ref={montageBtn} type="button" className="btn-ghost min-h-[64px] border-2 border-ink text-lg font-semibold" disabled={running || request.trim().length < 3} onClick={() => void montage()} data-testid="start-create">{busy === "montage" ? t("montage.start.wp1.starting") : t("montage.start.wp1.montage")}</button>
           </div>
           <ul className="space-y-0.5 text-xs text-muted" data-testid="start-captions-hint">
-            <li>{captionsFit ? t("montage.start.wp1.captionsHint") : t("montage.start.wp1.captionsTooBig", { mb: 300, seconds: 180 })}</li>
+            {captionsFit && <li>{t("montage.start.wp1.captionsHint")}</li>}
             <li>{request.trim().length < 3 ? t("montage.start.wp1.needText") : broll.length ? t("montage.start.wp1.montageHintMany", { n: broll.length }) : t("montage.start.wp1.montageHintOne")}</li>
           </ul>
 

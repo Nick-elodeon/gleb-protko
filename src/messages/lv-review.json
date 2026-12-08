@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 5567,
-    "lvDraft": 5567,
+    "ru": 5571,
+    "lvDraft": 5571,
     "lvMissing": 0
   },
   "draft": {
@@ -3950,6 +3950,7 @@
     "montage.start.transcriptHint": "draft",
     "montage.start.wp1.addMore": "draft",
     "montage.start.wp1.aiOff": "draft",
+    "montage.start.wp1.alreadyRunning": "draft",
     "montage.start.wp1.archiveEmpty": "draft",
     "montage.start.wp1.archiveEmptyText": "draft",
     "montage.start.wp1.archiveTitle": "draft",
@@ -3960,6 +3961,7 @@
     "montage.start.wp1.captionsHint": "draft",
     "montage.start.wp1.captionsTooBig": "draft",
     "montage.start.wp1.dropHint": "draft",
+    "montage.start.wp1.droppedOtherBiz": "draft",
     "montage.start.wp1.errEmpty": "draft",
     "montage.start.wp1.errNotVideo": "draft",
     "montage.start.wp1.errTooBig": "draft",
@@ -3972,6 +3974,7 @@
     "montage.start.wp1.gb": "draft",
     "montage.start.wp1.jobLost": "draft",
     "montage.start.wp1.keepTab": "draft",
+    "montage.start.wp1.linkMissing": "draft",
     "montage.start.wp1.lostFiles": "draft",
     "montage.start.wp1.main": "draft",
     "montage.start.wp1.mainAria": "draft",
@@ -3986,6 +3989,7 @@
     "montage.start.wp1.matNothing": "draft",
     "montage.start.wp1.matSearch": "draft",
     "montage.start.wp1.matShow": "draft",
+    "montage.start.wp1.minutes": "draft",
     "montage.start.wp1.montage": "draft",
     "montage.start.wp1.montageHintMany": "draft",
     "montage.start.wp1.montageHintOne": "draft",

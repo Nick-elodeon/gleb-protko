@@ -144,3 +144,9 @@ export function captionLangFromLink(q: { lang?: string | null; capLang?: string 
   const v = q.capLang || q.lang;
   return v === "lv" || v === "ru" || v === "en" ? v : undefined;
 }
+
+/** `speechLang=` on a link: the language SPOKEN in the video, only when the link says it explicitly (never from `lang`). */
+export function speechLangFromLink(q: { speechLang?: string | null }): "lv" | "ru" | "en" | undefined {
+  const v = q.speechLang;
+  return v === "lv" || v === "ru" || v === "en" ? v : undefined;
+}

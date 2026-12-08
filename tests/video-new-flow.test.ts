@@ -5,10 +5,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  NEW_VIDEO_LIMITS, captionLangFromLink, fileProblem, fitsEditor, keepMain, montageOrder, montageProblems, pickMain, readNewVideo, saveNewVideo,
+  NEW_VIDEO_LIMITS, captionLangFromLink, speechLangFromLink, fileProblem, fitsEditor, keepMain, montageOrder, montageProblems, pickMain, readNewVideo, saveNewVideo,
   serverPercent, uploadPercent, type NewItem,
 } from "@/lib/video-editor/new-video";
-import { FROM_MATERIALS, mainClipRule, mainFirst, mainSegments, openFromMaterialsJob } from "@/lib/video-editor/from-materials";
+import { FROM_MATERIALS, jobSig, mainClipRule, mainFirst, mainSegments, openFromMaterialsJob } from "@/lib/video-editor/from-materials";
 import { mainEngines, recogniseMainOnServer, type MainSpeechDeps } from "@/lib/video-editor/main-speech";
 
 const file = (key: string, duration: number, bytes = 50e6): NewItem => ({ key, kind: "file", name: `${key}.mov`, bytes, duration });
@@ -121,5 +121,46 @@ describe("the browser model is not shown as «loading» for every window", () =>
   it("the vendor's replayed «ready» is the recognition phase, not model-load", () => {
     const asr = readFileSync("src/lib/video-editor/client/asr.ts", "utf8");
     expect(asr).toContain("status === 'ready' ? { phase: 'transcribe', progress: heard }");
+  });
+});
+
+describe("controller fixes 09.12", () => {
+  const fm = readFileSync("src/lib/video-editor/from-materials.ts", "utf8");
+  const start = readFileSync("src/app/(app)/content/video/start.tsx", "utf8");
+  it("frames with people are never shown: the strict gate per clip, no aiAllowed override; the draft is AI-visible only if every clip passed", () => {
+    expect(fm).not.toContain("aiMayDescribe({ ...r.m, aiAllowed: true }");
+    expect(fm).toContain("const g = aiMayDescribe(r.m, { describePeopleless, assetClass: r.a.dataClass });");
+    expect(fm).toContain("if (framesOk.has(r.m.id)) {");
+    expect(fm).toContain("frames: allFramesOk");
+  });
+  it("one build at a time: only the same videos + main follow the running job; the screen asks ?open=1 before uploading", () => {
+    expect(jobSig({ materialIds: ["a", "b"], mainId: "b" })).toBe(jobSig({ materialIds: ["b", "a"], mainId: "b" }));
+    expect(jobSig({ materialIds: ["a", "b"], mainId: "a" })).not.toBe(jobSig({ materialIds: ["a", "b"], mainId: "b" }));
+    expect(fm).toContain("Уже идёт сборка — дождитесь или откройте её.");
+    expect(start.indexOf('"/api/video/from-materials?open=1").catch')).toBeLessThan(start.indexOf("uploadFile(f, business"));
+  });
+  it("disk: limits from the pool before download, b-roll fetched lazily and removed, stale dirs swept; main-speech failure is said", () => {
+    expect(fm.indexOf("if (totalSec > FROM_MATERIALS.maxTotalSec)")).toBeLessThan(fm.indexOf("objectToFile(r.a.storageKey, dir)"));
+    expect(fm).toContain("if (broll) { await rm(file, { force: true }); c.file = \"\"; }");
+    expect(fm).toContain("if (!c.file) c.file = await objectToFile(c.storageKey, dir);");
+    expect(fm).toContain("await sweepStaleDirs()");
+    expect(fm).toContain("Речь не распозналась — титры не сделаны, нажмите «Сделать титры» в редакторе.");
+  });
+  it("links: mode=captions|montage focus the button, speechLang/capLang set the pair; the captions limit is said above the buttons", () => {
+    expect(speechLangFromLink({ speechLang: "ru" })).toBe("ru");
+    expect(speechLangFromLink({})).toBeUndefined();
+    expect(start).toContain('pre?.mode === "captions" ? captionsBtn.current : montageBtn.current');
+    expect(start.indexOf('data-testid="start-captions-why"')).toBeLessThan(start.indexOf('data-testid="start-captions"'));
+  });
+});
+
+describe("speech language of a post's project (WP-3 review F3)", () => {
+  it("seeded from the brand, marked unconfirmed; the post language is the captions language", () => {
+    const svc = readFileSync("src/lib/video-editor/service.ts", "utf8");
+    const fn = svc.slice(svc.indexOf("export async function ensureProjectForPost"), svc.indexOf("export async function ensureProjectForPost") + 2500);
+    expect(fn).toContain("const lang = await brandSpeechLanguage(post.business);");
+    expect(fn).toContain("speechLanguageConfirmed: false");
+    expect(fn).toContain("captionLanguage: capLang");
+    expect(readFileSync("src/app/(app)/content/video/start.tsx", "utf8")).toContain("speechLanguageConfirmed: true");
   });
 });

@@ -12,12 +12,12 @@ import { VideoStart } from "./start";
 import { ArchiveButton } from "./archive-button";
 import { getBrand } from "@/lib/posts";
 import { recentVideoMaterials } from "@/lib/video-editor/from-materials";
-import { captionLangFromLink } from "@/lib/video-editor/new-video";
+import { captionLangFromLink, speechLangFromLink } from "@/lib/video-editor/new-video";
 import { t } from "@/i18n";
 
 export const dynamic = "force-dynamic";
 
-export default async function VideoPage({ searchParams }: { searchParams: Promise<{ asset?: string; at?: string; biz?: string; lang?: string; capLang?: string; brief?: string; archived?: string }> }) {
+export default async function VideoPage({ searchParams }: { searchParams: Promise<{ asset?: string; at?: string; biz?: string; lang?: string; capLang?: string; speechLang?: string; brief?: string; archived?: string; mode?: string }> }) {
   const sp = await searchParams;
   const s = await guardNav("content");
   const flags = await loadFeatureFlags();
@@ -37,7 +37,7 @@ export default async function VideoPage({ searchParams }: { searchParams: Promis
       {businesses.length > 0 ? (
         <VideoStart businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} defaults={defaults} languages={languages}
           materials={materials.map((m) => ({ id: m.id, assetId: m.assetId, name: m.title || m.name || "видео", bytes: m.bytes, durationSec: m.durationSec, business: m.business, createdAt: m.createdAt.toISOString() }))}
-          pre={{ assets: (sp.asset ?? "").split(",").filter(Boolean), biz: sp.biz, capLang: captionLangFromLink(sp), brief: sp.brief }} />
+          pre={{ assets: (sp.asset ?? "").split(",").filter(Boolean), biz: sp.biz, capLang: captionLangFromLink(sp), speechLang: speechLangFromLink(sp), brief: sp.brief, mode: sp.mode === "captions" || sp.mode === "montage" ? sp.mode : undefined }} />
       ) : (
         <div className="card p-4 text-sm text-muted">Создавать ролики может менеджер, владелец и SMM. Ваши проекты ниже можно только смотреть.</div>
       )}

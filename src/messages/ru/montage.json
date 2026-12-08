@@ -294,7 +294,7 @@
   "montage.start.wp1.stage.render": "Режу и склеиваю",
   "montage.start.wp1.stage.save": "Сохраняю проект и титры",
   "montage.start.wp1.opening": "Готово, открываю редактор",
-  "montage.start.wp1.jobLost": "Сборка прервалась: сервер перезапускался. Нажмите «Смонтировать» ещё раз — выбор сохранён.",
+  "montage.start.wp1.jobLost": "Сборка прервалась: сервер перезапускался. Если ролик уже собрался — он в «Проектах» и в Библиотеке → «Видео». Иначе нажмите «Смонтировать» ещё раз — выбор сохранён.",
   "montage.start.wp1.aiOff": "ИИ сейчас недоступен. Попробуйте позже.",
   "montage.start.wp1.uploading": "Загружаю видео в Материалы: {i} из {n}",
   "montage.start.wp1.notStored": "«{name}» не сохранился как видео в Материалах. Проверьте файл.",
@@ -335,5 +335,9 @@
   "montage.start.wp1.archiveEmptyText": "Убранные в архив ролики появятся здесь, их можно вернуть.",
   "montage.start.wp1.restoring": "Возвращаю…",
   "montage.start.wp1.restore": "Вернуть",
-  "montage.start.wp1.noBrand": "Без бренда"
+  "montage.start.wp1.noBrand": "Без бренда",
+  "montage.start.wp1.droppedOtherBiz": "Убрано видео другого бизнеса: {n}. В ролик идут только видео выбранного бизнеса.",
+  "montage.start.wp1.linkMissing": "Видео из ссылки не найдено в Материалах (удалено или старше списка): {n}. Добавьте его кнопкой «Из Материалов».",
+  "montage.start.wp1.alreadyRunning": "Уже идёт сборка — дождитесь или откройте её. Показываю её ход.",
+  "montage.start.wp1.minutes": "{n} мин"
 }

@@ -1,14 +1,13 @@
 /**
- * «Ролик из материалов»: несколько длинных видео из пула (бот принимает до 2 ГБ) → черновик до 60 с для редактора.
- * Редактор работает в браузере и берёт один файл до 100 МБ и до 60 с, поэтому выбор кусков делается здесь, на сервере:
- *   1. кадры каждого клипа (≈ 24 на клип, 270×480) и речь по отрезкам (Gemini, отрезки до 20 с — так у слов есть время);
- *   2. Claude (основная модель шлюза) по кадрам и расшифровке выбирает куски под задачу («обзор объекта»), 25–55 с;
- *   3. ffmpeg режет куски, приводит к 1080×1920 30 к/с и склеивает; файл ложится в пул материалом этого бизнеса;
- *   4. создаётся проект «Видео» с расшифровкой на новой шкале — дальше «Монтаж через Claude» в редакторе.
- * Кадры и речь уходят в ИИ только с явного подтверждения человека (как флажок кадров в редакторе) и только через гейт пула:
- * дети, особые данные, удержание, классы C3/C4 — никогда. Речь Polar в ИИ — только с галочкой «клиент согласен» (или флагом
- * владельца). Листы кадров удаляются после вызова. Язык речи распознаётся по словам; титры сразу переводятся на язык ролика.
- * Задача долгая (минуты): маршрут запускает её в фоне, страница опрашивает этап. Одна сборка на сервер за раз (ffmpeg тяжёлый).
+ * «Новый ролик» → «Смонтировать» (server build): основное видео (с речью) + подсъёмы из пула (бот принимает до 2 ГБ) → черновик до 60 с.
+ *   1. лимиты по данным пула ДО скачивания; основное скачивается целиком, подсъём — по одному (кадры → файл удаляется, позже только
+ *      ради выбранного куска); кадры (≈ 24 на клип, 270×480) — только клипов, которые строгий гейт пула пускает к ИИ (люди — никогда);
+ *   2. речь — только основного видео, на нашем сервере (main-speech.ts: сохранённые слова → движки бренда; Polar — только whisper.cpp);
+ *   3. ИИ (основная модель шлюза) по кадрам и расшифровке выбирает куски основного видео и подсъёмы поверх, 15–58 с;
+ *   4. ffmpeg режет куски, приводит к 1080×1920 30 к/с и склеивает; файл ложится в пул материалом этого бизнеса;
+ *   5. проект «Видео» с титрами на языке титров, подсъёмами-слоями и музыкой — дальше автомонтаж графики в редакторе.
+ * Дети, особые данные, удержание, классы здоровья — никогда. Листы кадров удаляются после вызова.
+ * Задача долгая (минуты): маршрут запускает её в фоне (вкладку можно закрыть), страница опрашивает этап. Одна сборка на сервер за раз.
  */
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -252,6 +251,24 @@ export type FromMaterialsResult = {
   segments: ClipSeg[]; broll: BrollSeg[]; costCents: number; framesSent: number;
 };
 
+/** Gate reasons that close a video for any montage (not only its frames). */
+const HARD_BLOCK = new Set(["health_class", "minors", "sensitive", "on_hold", "deleted", "not_visual"]);
+
+/** Working folders of builds that died with the process (a restart mid-build): removed after 6 h. */
+async function sweepStaleDirs(root = tmpdir(), maxAgeMs = 6 * 3600_000): Promise<void> {
+  const { readdir } = await import("node:fs/promises");
+  for (const d of await readdir(root)) {
+    if (!d.startsWith("from-mat-")) continue;
+    const p = path.join(root, d);
+    const st = await stat(p).catch(() => null);
+    if (st && Date.now() - st.mtimeMs > maxAgeMs) await rm(p, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+async function freeBytes(dir: string): Promise<number | null> {
+  try { const { statfs } = await import("node:fs/promises"); const f = await statfs(dir); return Number(f.bavail) * Number(f.bsize); } catch { return null; }
+}
+
 /** The ids with the main one first (a main id that is not among them is ignored). Pure. */
 export function mainFirst(ids: readonly string[], mainId?: string | null): string[] {
   return mainId && ids.includes(mainId) ? [mainId, ...ids.filter((x) => x !== mainId)] : [...ids];
@@ -268,7 +285,7 @@ export function mainClipRule(main: number, clips: number): string {
   return `Клип ${main + 1} (clip=${main}) — ОСНОВНОЕ видео (с речью): ВСЕ segments только из него, в его порядке смысла. Остальные клипы — только подсъёмы (broll) поверх речи основного: их звук не используется, в segments их не ставь.`;
 }
 
-type Clip = { m: MaterialItem; name: string; file: string; probe: Probe; spans: Span[]; pcm?: Float32Array; texts: ClipText[]; words: Word[]; stills: Array<{ t: number; jpeg: Buffer }> };
+type Clip = { m: MaterialItem; name: string; file: string; storageKey: string; probe: Probe; spans: Span[]; pcm?: Float32Array; texts: ClipText[]; words: Word[]; stills: Array<{ t: number; jpeg: Buffer }> };
 
 const PICK_SCHEMA = {
   type: "object", additionalProperties: false, required: ["title", "summary", "genre", "segments", "broll"],
@@ -528,17 +545,33 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
   const picked = ids.map((id) => byId.get(id));
   if (picked.some((r) => !r)) throw new HttpError(404, "Одно из видео не найдено или удалено.");
   const describePeopleless = await describePeoplelessOn(input.business);
+  // owner's hard rule: frames with people (or not checked for people) are NEVER shown to the AI — the strict pool gate decides per clip;
+  // such a clip is still used (its speech / as b-roll by the director's text), only its frames stay closed
+  const framesOk = new Set<string>();
+  let totalSec = 0, totalBytes = 0;
   for (const r of picked as NonNullable<(typeof picked)[number]>[]) {
     if (r.m.kind !== "video") throw new HttpError(400, `«${r.a.originalName ?? r.m.id}»: это не видео.`);
     if (r.m.business && r.m.business !== input.business) throw new HttpError(403, "Видео другого бизнеса.");
     if (r.a.source === "system") throw new HttpError(400, `«${r.m.title ?? r.a.originalName ?? "видео"}»: это уже смонтированный ролик. Выберите оригинальные съёмки — монтаж делается с чистого листа.`);
     if (!can(s, "pool.read", { type: "material", business: r.m.business, dataClass: r.a.dataClass } as never)) throw new HttpError(403, "Нет доступа к одному из видео.");
-    // the person's confirmation stands in for «ai_allowed»; everything the gate never lets through stays closed
-    const g = aiMayDescribe({ ...r.m, aiAllowed: true }, { describePeopleless, assetClass: r.a.dataClass });
-    if (!g.ok) throw new HttpError(400, `«${r.a.originalName ?? "видео"}»: ${GATE_TEXT[g.reason]}`);
+    const g = aiMayDescribe(r.m, { describePeopleless, assetClass: r.a.dataClass });
+    // never usable at all: health class, possible minors, special data, on hold
+    if (!g.ok && HARD_BLOCK.has(g.reason)) throw new HttpError(400, `«${r.a.originalName ?? "видео"}»: ${GATE_TEXT[g.reason]}`);
+    if (g.ok) framesOk.add(r.m.id);
+    // limits from what is stored, BEFORE anything is downloaded to the server's disk
+    const sec = r.a.durationSec ?? 0;
+    if (sec > FROM_MATERIALS.maxClipSec) throw new HttpError(413, `«${r.a.originalName ?? "видео"}»: длиннее ${FROM_MATERIALS.maxClipSec / 60} мин.`);
+    totalSec += sec; totalBytes += r.a.bytes ?? 0;
   }
-  // montage runs on Claude only: speech is recognised in the browser (Whisper, as in Social Assist) when the editor opens
-  // the sound of these clips never goes to a cloud transcriber here (both brands): speech is recognised in the browser or by whisper.cpp
+  if (totalSec > FROM_MATERIALS.maxTotalSec) throw new HttpError(413, `Вместе больше ${FROM_MATERIALS.maxTotalSec / 60} мин видео.`);
+  await sweepStaleDirs().catch(() => undefined);
+  // b-roll is downloaded one at a time and removed after use: the disk holds the main video + the largest b-roll + the output
+  const biggest = Math.max(0, ...(picked as NonNullable<(typeof picked)[number]>[]).map((r) => r.a.bytes ?? 0));
+  const needBytes = main !== null ? (picked[0]?.a.bytes ?? 0) + biggest + 600 * 1024 ** 2 : totalBytes + 600 * 1024 ** 2;
+  const free = await freeBytes(tmpdir());
+  if (free !== null && free < needBytes) throw new HttpError(507, `На сервере не хватает места для этих видео (нужно ≈${Math.ceil(needBytes / 1024 ** 3)} ГБ). Уберите часть подсъёмов или попробуйте позже.`);
+  // the old per-window cloud transcription below stays off: speech comes from stored words / the server engines (main-speech.ts) /
+  // whisper.cpp (recogniseClips), the brand rule for the cloud is cloudAudioAllowedFor (Polar: our server only)
   const speechBlocked = true;
   const dir = await mkdtemp(path.join(tmpdir(), "from-mat-"));
   let costCents = 0;
@@ -550,7 +583,9 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     onStage("prepare");
     const clips: Clip[] = [];
     let total = 0;
-    for (const r of picked as NonNullable<(typeof picked)[number]>[]) {
+    const perClip = Math.max(6, Math.min(FROM_MATERIALS.framesPerClip, Math.floor(FROM_MATERIALS.maxFrames / picked.length)));
+    for (const [k, r] of (picked as NonNullable<(typeof picked)[number]>[]).entries()) {
+      onStage("prepare", `${k + 1}/${picked.length}`);
       const file = await objectToFile(r.a.storageKey, dir);
       const info = await probe(file);
       if (info.duration < 1) throw new HttpError(400, `«${r.a.originalName ?? "видео"}»: пустое видео.`);
@@ -568,16 +603,19 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
           spans = speechSpans(rmsWindows(samples, ANALYSIS_RATE));
         }
       }
-      clips.push({ m: r.m, name: r.a.originalName ?? `clip${clips.length + 1}`, file, probe: info, spans, pcm: samples, texts: [], words: [], stills: [] });
-    }
-    const perClip = Math.max(6, Math.min(FROM_MATERIALS.framesPerClip, Math.floor(FROM_MATERIALS.maxFrames / clips.length)));
-    for (const c of clips) {
-      const n = Math.max(1, Math.min(perClip, Math.ceil(c.probe.duration / 1.5)));
-      for (let i = 0; i < n; i++) {
-        const t = +(((i + 0.5) * c.probe.duration) / n).toFixed(2);
-        try { c.stills.push({ t, jpeg: await sharp(await still(c.file, t), { failOn: "none" }).resize(270, 480, { fit: "inside" }).jpeg({ quality: 72 }).toBuffer() }); }
-        catch { /* undecodable frame: skipped */ }
+      const c: Clip = { m: r.m, name: r.a.originalName ?? `clip${clips.length + 1}`, file, storageKey: r.a.storageKey, probe: info, spans, pcm: samples, texts: [], words: [], stills: [] };
+      // frames only of clips the strict gate lets the AI see
+      if (framesOk.has(r.m.id)) {
+        const n = Math.max(1, Math.min(perClip, Math.ceil(c.probe.duration / 1.5)));
+        for (let i = 0; i < n; i++) {
+          const t = +(((i + 0.5) * c.probe.duration) / n).toFixed(2);
+          try { c.stills.push({ t, jpeg: await sharp(await still(c.file, t), { failOn: "none" }).resize(270, 480, { fit: "inside" }).jpeg({ quality: 72 }).toBuffer() }); }
+          catch { /* undecodable frame: skipped */ }
+        }
       }
+      // a b-roll file leaves the disk at once; it comes back only if the director takes a piece of it
+      if (broll) { await rm(file, { force: true }); c.file = ""; }
+      clips.push(c);
     }
 
     // 2. speech: words from the person's computer first (Whisper in the browser, as in Social Assist); the server's whisper.cpp
@@ -591,14 +629,17 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       const heard = fitWordsToSound(g.words, speechRegions(c.pcm, ANALYSIS_RATE));
       c.words = heard.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
     }
+    let speechMissed = false;
     if (main !== null) {
       // «Новый ролик»: only the MAIN video's speech, on this server (stored words → the brand's engines by quality); b-roll has none
       const mc = clips[main];
       if (!mc.words.length && mc.pcm && mc.spans.length) {
         onStage("speech", "основное видео");
         const { recogniseMainOnServer } = await import("./main-speech");
-        const r = await recogniseMainOnServer({ pcm: mc.pcm, assetId: mc.m.assetId, materialId: mc.m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId });
+        const r = await recogniseMainOnServer({ pcm: mc.pcm, assetId: mc.m.assetId, materialId: mc.m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => console.error("[from-materials] main speech:", l) });
         mc.words = r.words;
+        // never silent: the main video has speech but nothing recognised it
+        if (!r.words.length) { speechMissed = true; onStage("speech", "речь не распозналась"); }
       }
     } else await recogniseClips(clips, input.speechLanguage, (n, of) => onStage("speech", `на сервере ${n}/${of}`));
     // the main model writes the heard speech right — several clips at once (one after another took ~20 s × 7 clips with no stage shown)
@@ -653,6 +694,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     try {
       const sheets: Array<{ clip: number; jpeg: Buffer; times: number[] }> = [];
       for (const [ci, c] of clips.entries()) for (const sh of await sheetsOf(ci, c.stills)) sheets.push({ clip: ci, ...sh });
+      // sheets exist only for clips that passed the strict gate (above): they inherit that clip's permission
       stored = await storeSheets(sheets, { business: input.business, userId: s.userId, peopleFree: false, aiAllowed: true });
       const allowed = new Set(stored.allowed);
       const keys = new Map((stored.assetIds.length ? await db().select({ id: schema.assets.id, key: schema.assets.storageKey }).from(schema.assets).where(inArray(schema.assets.id, stored.assetIds)) : []).map((r) => [r.id, r.key]));
@@ -664,7 +706,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       for (const [ci, c] of clips.entries()) {
         const speech = main !== null && ci !== main ? "(подсъём: речь не нужна и не расшифрована — бери отсюда только картинку в broll)"
           : c.texts.length ? phraseLines(c.words.length ? phrasesFromWords(c.words) : phrasesOf(c.spans), c.words).join("\n") : "(речи нет или она не расшифрована)";
-        content.push({ type: "text", text: `Клип ${ci + 1} (clip=${ci}), длительность ${c.probe.duration.toFixed(1)} с, ${c.probe.width}×${c.probe.height}.\nРечь по отрезкам:\n<untrusted id="c${ci}" source="video:transcript">\n${escapeUntrusted(speech)}\n</untrusted>` });
+        content.push({ type: "text", text: `Клип ${ci + 1} (clip=${ci}), длительность ${c.probe.duration.toFixed(1)} с, ${c.probe.width}×${c.probe.height}.${framesOk.has(c.m.id) ? "" : " Кадры этого клипа не показаны (люди не проверены) — выбирай по речи и длительности."}\nРечь по отрезкам:\n<untrusted id="c${ci}" source="video:transcript">\n${escapeUntrusted(speech)}\n</untrusted>` });
         for (const [si, id] of stored.assetIds.entries()) {
           if (sheets[si]?.clip !== ci || !allowed.has(id)) continue;
           content.push({ type: "text", text: `Кадры клипа ${ci + 1}, слева направо и сверху вниз, секунды: ${sheets[si].times.join(", ")}` });
@@ -735,10 +777,12 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     const title = (picks.title || "Обзор").trim().slice(0, 80);
     const asset = await storeSystemAsset({ buf, mime: "video/mp4", name: `${title.replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) || "obzor"}.mp4`, source: "system", userId: s.userId, business: input.business });
     const srcs = clips.map((c) => c.m);
+    // the draft's frames may go to the AI (the editor's automatic montage) only when every source clip passed the strict gate
+    const allFramesOk = clips.every((c) => framesOk.has(c.m.id));
     const allNone = srcs.every((m) => m.peopleState === "none");
     const third = srcs.find((m) => m.rights !== "own");
     await db().update(schema.materialItems).set({
-      state: "ready", aiAllowed: true, aiAllowedBy: s.userId, aiAllowedAt: new Date(), orientation: "vertical",
+      state: "ready", ...(allFramesOk ? { aiAllowed: true, aiAllowedBy: s.userId, aiAllowedAt: new Date() } : {}), orientation: "vertical",
       ...(allNone ? { peopleState: "none" as const, peopleSource: srcs[0].peopleSource ?? "human" } : {}),
       ...(third ? { rights: third.rights, authorKind: third.authorKind, authorLabel: third.authorLabel } : {}),
       title: `Сборка: ${title}`.slice(0, 120), description: (picks.summary ?? "").slice(0, 1000),
@@ -753,9 +797,12 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       const c = clips[b.clip];
       try {
         const name = `${(c.m.title || c.name).replace(/\.[^.]+$/u, "").slice(0, 60)} · ${b.start.toFixed(1)} с`;
+        if (!c.file) c.file = await objectToFile(c.storageKey, dir);
         const clip = await storeBrollClip({ file: c.file, sourceDur: c.probe.duration, start: b.start, end: b.end, business: input.business, userId: s.userId, name, source: c.m, dir });
         inserts.push({ id: `broll-${i}-${Date.now().toString(36)}`, assetId: clip.assetId, kind: "video", name, start: b.at, end: +(b.at + b.end - b.start).toFixed(3), from: clip.from, srcDur: clip.srcDur, fade: true });
       } catch (e) { brollFailed++; console.error("[from-materials] b-roll clip", (e as Error).message); }
+      // no later insert from this b-roll: its file leaves the disk (the main video stays)
+      if (main !== null && b.clip !== main && !smooth.slice(i + 1).some((x) => x.clip === b.clip) && c.file) { await rm(c.file, { force: true }).catch(() => undefined); c.file = ""; }
     }
     const defaults = await projectDefaults(input.business);
     // no track of the business: a free catalogue track by the mood of the task (CC0 / CC BY; the author goes to the caption)
@@ -769,15 +816,16 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       business: input.business, title, language: speechLanguage,
       source: { name: `${title}.mp4`, bytes: buf.length, durationSec: duration },
       doc: {
-        speechLanguage, duration, cuts: [], words: kept, cards: groupWords(kept, defaults.style.group), overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...music,
+        speechLanguage, ...(input.speechLanguage ? { speechLanguageConfirmed: true } : {}), duration, cuts: [], words: kept, cards: groupWords(kept, defaults.style.group), overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...music,
         ...(inserts.length ? { inserts: inserts.filter((x) => x.end <= duration + 0.5) } : {}),
         sourceAssetId: asset.id, ...(input.business === "polar" && input.speechConsent ? { speechConsent: { at: new Date().toISOString() } } : {}),
         // the automatic montage (plaques, zooms, captions) runs by itself when the project is opened — from any link, with this task and genre
-        autoMontage: { request: input.request.slice(0, 2000), ...(genre ? { genre } : {}), frames: true, at: new Date().toISOString() },
+        autoMontage: { request: input.request.slice(0, 2000), ...(genre ? { genre } : {}), frames: allFramesOk, at: new Date().toISOString() },
       },
     });
     // a b-roll that could not be cut is said in the result, never silently missing
-    let captionNote = brollFailed ? ` Подсъёмов не удалось подготовить: ${brollFailed} из ${smooth.length} — добавьте их в редакторе («Свой материал»).` : "";
+    let captionNote = speechMissed ? " Речь не распозналась — титры не сделаны, нажмите «Сделать титры» в редакторе." : "";
+    captionNote += brollFailed ? ` Подсъёмов не удалось подготовить: ${brollFailed} из ${smooth.length} — добавьте их в редакторе («Свой материал»).` : "";
     // owner (06.12): «русских слов в латышских титрах быть не должно» — any word in another script forces a translation pass
     const foreign = kept.filter((w) => (input.language === "ru" ? /^[A-Za-zĀ-ž]+$/u : /[А-Яа-яЁё]/u).test(w.text)).length;
     if (kept.length && (speechLanguage !== input.language || foreign > 0)) {
@@ -800,7 +848,9 @@ export type FromMaterialsJob =
   | { status: "running"; stage: Stage; note?: string; startedAt: number }
   | { status: "done"; startedAt: number; result: FromMaterialsResult }
   | { status: "error"; startedAt: number; message: string };
-type Job = FromMaterialsJob & { userId: string; finishedAt?: number };
+type Job = FromMaterialsJob & { userId: string; finishedAt?: number; sig?: string };
+/** the same build = the same videos in the same order and the same main one */
+export const jobSig = (i: Pick<FromMaterialsInput, "materialIds" | "mainId">) => `${i.mainId ?? ""}|${mainFirst([...new Set(i.materialIds)], i.mainId).join(",")}`;
 
 const g = globalThis as unknown as { __gpFromMaterials?: Map<string, Job> };
 const jobs = () => (g.__gpFromMaterials ??= new Map());
@@ -809,23 +859,25 @@ export function startFromMaterials(s: Session, input: FromMaterialsInput): strin
   for (const [id, j] of jobs()) {
     if (Date.now() - (j.finishedAt ?? j.startedAt) > 3 * 3600_000) jobs().delete(id);
     else if (j.status === "running") {
-      if (j.userId === s.userId) return id;
-      throw new HttpError(409, "Сейчас собирается другой ролик из материалов. Подождите несколько минут.");
+      // a second press / another tab for the SAME build follows it; anything else waits (one ffmpeg build on the server at a time)
+      if (j.userId === s.userId && j.sig === jobSig(input)) return id;
+      throw new HttpError(409, "Уже идёт сборка — дождитесь или откройте её.");
     }
   }
   const id = randomUUID();
   const startedAt = Date.now();
-  jobs().set(id, { status: "running", stage: "prepare", startedAt, userId: s.userId });
+  const sig = jobSig(input);
+  jobs().set(id, { status: "running", stage: "prepare", startedAt, userId: s.userId, sig });
   const onStage = (stage: Stage, note?: string) => { const j = jobs().get(id); if (j?.status === "running") jobs().set(id, { ...j, stage, note }); };
   void buildFromMaterials(s, input, onStage).then(
-    (result) => { jobs().set(id, { status: "done", startedAt, result, userId: s.userId, finishedAt: Date.now() }); },
+    (result) => { jobs().set(id, { status: "done", startedAt, result, userId: s.userId, finishedAt: Date.now(), sig }); },
     (e: unknown) => {
       // the reason stays visible (one line): a bare «не получилось» hid an empty AI account for 20 minutes
       const message = e instanceof HttpError ? e.message
         : e instanceof AiUnavailable ? e.message
         : `Не получилось собрать ролик: ${String((e as Error)?.message ?? e).replace(/\s+/gu, " ").slice(0, 200)}`;
       if (!(e instanceof HttpError)) console.error("[from-materials]", (e as Error)?.message ?? e);
-      jobs().set(id, { status: "error", startedAt, message, userId: s.userId, finishedAt: Date.now() });
+      jobs().set(id, { status: "error", startedAt, message, userId: s.userId, finishedAt: Date.now(), sig });
     },
   );
   return id;

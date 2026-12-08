@@ -297,6 +297,28 @@ describe("estimates API", () => {
     keep(r3);
   });
 
+  it("formulas: edited smart rules (validated) apply to new estimates only; «вернуть как было» restores", async () => {
+    box.s = sess("owner");
+    ai.next = null;
+    const old = (await (await list.POST(req("/api/estimates", "POST", { text: TEXT }))).json()).estimate;
+    const qty0 = old.doc.positions[0].blocks[0].lines.fabric.qty; // Yildiz 2.4 × 2 + 0.18 → 5.0
+    expect(qty0).toBe(5);
+    const { rules } = await (await cat.GET()).json();
+    const { DEFAULT_SMART_RULES } = await import("@/lib/estimates/smart");
+    const smart = structuredClone(DEFAULT_SMART_RULES);
+    smart.allowance.light = 0.5;
+    expect((await cat.POST(req("/api/estimates/catalog", "POST", { op: "rules", rules: { ...rules, smart: { ...smart, hooksPerM: -1 } } }))).status).toBe(400);
+    const ok = await (await cat.POST(req("/api/estimates/catalog", "POST", { op: "rules", rules: { ...rules, smart } }))).json();
+    expect(ok.rules.smart.allowance.light).toBe(0.5);
+    const fresh = (await (await list.POST(req("/api/estimates", "POST", { text: TEXT }))).json()).estimate;
+    expect(fresh.doc.positions[0].blocks[0].lines.fabric.qty).toBe(5.3); // 4.8 + 0.5
+    expect(fresh.doc.positions[0].blocks[0].lines.fabric.why).toMatch(/0\.5/);
+    const again = (await (await one.GET(req(`/api/estimates/${old.id}`), ctx(old.id))).json()).estimate;
+    expect(again.doc.positions[0].blocks[0].lines.fabric.qty).toBe(qty0); // saved estimates keep their numbers
+    await cat.POST(req("/api/estimates/catalog", "POST", { op: "rules", rules: { ...rules, smart: DEFAULT_SMART_RULES } }));
+    expect((await (await list.POST(req("/api/estimates", "POST", { text: TEXT }))).json()).estimate.doc.positions[0].blocks[0].lines.fabric.qty).toBe(5);
+  });
+
   it("rights: staff and a Polar-only manager get 403; a viewer reads but cannot write", async () => {
     box.s = sess("staff", ["homestory"]);
     expect((await list.GET(req("/api/estimates"))).status).toBe(403);

@@ -75,7 +75,10 @@ export function CaptionsPanel({ ed }: { ed: Ed }) {
             </button>
           ))}
         </div>
-        {!proj.words.length && <p className="mt-2 text-xs text-muted">Титры появятся, когда будет текст ролика (вкладка «Текст и вырезы»).</p>}
+        {!proj.words.length && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+          <span className="flex-1">{t("montage.list.makeHint")}</span>
+          {ed.canWrite && <button type="button" className="btn-primary min-h-[40px]" disabled={ed.asr.busy || !ed.file} onClick={ed.makeCaptions} data-testid="captions-make-here">{t("montage.list.make")}</button>}
+        </div>}
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <label className="block"><span className="label">Как делить на карточки</span>
             <select className="input !w-auto" value={currentGroup} disabled={!ed.canWrite || !proj.words.length}

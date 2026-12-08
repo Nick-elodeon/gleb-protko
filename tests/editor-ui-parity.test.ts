@@ -245,7 +245,8 @@ describe("selection", () => {
   it("F4: «Титры» is SA's list — rows time + words, inspector under the picked row, redo captions, empty state", () => {
     const tools = readFileSync(`${DIR}/timeline-tools.tsx`, "utf8");
     for (const id of ["caption-list", "row-insp", "redo-captions", "empty-captions", "make-captions", "make-automontage"]) expect(tools).toContain(`"${id}"`);
-    expect(editor).toMatch(/x\.id === "captions" && <><CaptionList/);
+    // 08.12: the «Только титры» / «Сделать титры» status card stands above the list
+    expect(editor).toMatch(/x\.id === "captions" && <><CaptionsOnlyStatus ed=\{ed\} onText=\{[^}]*\} \/><CaptionList/);
     expect(editor).toContain("montage.list.redoConfirm");
   });
   it("F5: punch zooms — flagged on the timeline with ×, a removed one stays removed after a revision (SA removedPunches)", () => {

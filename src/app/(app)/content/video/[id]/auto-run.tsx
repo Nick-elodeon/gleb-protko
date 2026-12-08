@@ -14,7 +14,9 @@ import type { MontageGenre } from "@/lib/montage/claude/plan";
 import { currentLocale, t as tl } from "@/i18n";
 import { clock } from "./util";
 
-export function AutoRunDialog({ title, words, asrBusy, waitWords, montage, render, detail, genre, error, result, scores, suggest, onHide, onStop, onRetry, onRedo, onOpenPublish }: {
+export function AutoRunDialog({ title, words, asrBusy, waitWords, montage, render, detail, genre, error, result, scores, suggest, onHide, onStop, onRetry, onRedo, onOpenPublish, noSpeech, onNoSpeechRun }: {
+  /** the video has no speech (08.12): «Смонтировать без титров» or «Открыть редактор», never a montage error */
+  noSpeech?: boolean; onNoSpeechRun?: () => void;
   title: string; words: number; asrBusy: boolean; waitWords: boolean; montage: AutoPhase; render: AutoPhase;
   /** the running step's live text (SA `detail`) */
   detail: string; genre?: MontageGenre; error: string;
@@ -35,7 +37,14 @@ export function AutoRunDialog({ title, words, asrBusy, waitWords, montage, rende
       ref={(n) => { if (n && !n.contains(document.activeElement)) n.focus({ preventScroll: true }); }}
       onKeyDown={(e) => { if (e.key === "Escape" && overall !== "running") { e.preventDefault(); e.stopPropagation(); onHide(); } }}>
       <div className="card flex flex-col gap-3 p-6 shadow-pop" style={{ width: "min(560px, 100%)" }}>
-        {done ? <>
+        {noSpeech && !done ? <>
+          <h2 id="auto-run-title" className="h2">{tl("montage.speech.silentTitle")}</h2>
+          <p className="text-sm" role="alert" data-testid="auto-no-speech">{tl("montage.speech.silentMontage")}</p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <button type="button" className="btn-primary min-h-[48px] justify-center" onClick={onNoSpeechRun} data-testid="auto-no-speech-run">{tl("montage.speech.runWithout")}</button>
+            <button type="button" className="btn-ghost min-h-[48px] justify-center" onClick={onHide} data-testid="auto-no-speech-editor">{tl("montage.autoRun.openEditor")}</button>
+          </div>
+        </> : done ? <>
           <h2 id="auto-run-title" className="h2">{tl("montage.autoRun.done")}</h2>
           <video className="mx-auto max-h-[min(56vh,560px)] max-w-full rounded-lg bg-ink" src={result.url} controls playsInline autoPlay muted data-testid="auto-result" />
           <p className="text-sm text-muted">{result.seconds ? clock(result.seconds) : "—"}{result.bytes ? ` · ${(result.bytes / 1e6).toFixed(1)} ${tl("montage.autoRun.mb")}` : ""}</p>

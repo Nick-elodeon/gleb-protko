@@ -214,6 +214,7 @@ const CASES: Record<string, Case> = {
   "video/projects/[id]/broll POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write; видео — только материал этого предприятия или «Общее», клип пишется в его предприятие"),
   "video/projects/[id]/judge POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему"),
   "video/projects/[id]/reference POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему"),
+  "video/projects/[id]/speech POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему; видео — только материал этого предприятия или «Общее» (pool.read); слова пишутся только в asset_speech этого видео, звук не покидает сервер"),
   "video/projects/[id]/transcript POST": none("видео-проект: getProject сверяет предприятие проекта, assertCan content.write по нему; Polar — только флагом владельца MONTAGE_CLOUD_ASR_POLAR=1"),
   "video/projects/[id]/runs/[planId] PATCH": none("видео-проект: getProject сверяет предприятие проекта, строка montage_runs пишется только своего предприятия"),
   "video/montage-board POST": none("предприятие берётся из строки montage_runs и сверяется с правами сессии (404 для чужого), assertCan content.write по нему"),

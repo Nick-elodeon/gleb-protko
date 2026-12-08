@@ -26,6 +26,7 @@ import { ReferenceApplied, ReferenceDrop, useMontageReference } from "./referenc
 import { measureSceneRate } from "@/lib/montage/frame-signals";
 import { genreLimits, genreName, genrePreview, genreText, genreWhy } from "@/lib/montage/genre-copy";
 import { createRunGate, isStopped, runMontage, startAutoRun, type RunToken } from "@/lib/video-editor/run-gate";
+import type { SpeechOutcome } from "@/lib/video-editor/speech-source";
 
 type Issue = { name: string; problems: string[] };
 /** A text of a plaque under the pointer: the prop it shows and where it is (frame fractions; font size as a share of the height). */
@@ -113,8 +114,9 @@ export type ClaudeMontageApi = ReturnType<typeof useClaudeMontage>;
 export function useClaudeMontage({ projectId, canWrite, url, words, video, sourceTime, fontFamily, timing, captionBand, storedPlan, onApply, onSeek, say, initialFeedback, autoRun, autoFrames, initialRequest, onAutoDone, onAutoStart, waitWords, onNeedWords, initialGenre, referenceEnabled, speechConsent }: {
   /** the editor is still reading the speech in the browser: the automatic run waits for the words */
   waitWords?: boolean;
-  /** SA onNeedWords: the plan needs the speech and there is none yet — the editor recognises it in the browser (true = words are coming, the run starts by itself) */
-  onNeedWords?: () => Promise<boolean>;
+  /** SA onNeedWords: the plan needs the speech and there is none yet — the editor gets the words (stored on the server → this browser →
+   *  our server); "words" = they are in the project, the run follows by itself; "silent" = the video has no speech (the person chooses) */
+  onNeedWords?: () => Promise<SpeechOutcome>;
   /** SA MG7: the genre picked on a Reels idea; preselected in the genre step (one tap confirms), sent with an automatic run */
   initialGenre?: MontageGenre;
   /** SA MG6: the server switch MONTAGE_REFERENCE is on; off = no example zone and the montage request is unchanged */
@@ -181,6 +183,12 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const [genreStatus, setGenreStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const genreRun = useRef(0);
   const pendingRun = useRef(false);
+  /** the video has no speech: the person chooses «Смонтировать без титров» or the editor (never a montage error) */
+  const [noSpeech, setNoSpeech] = useState(false);
+  /** the person chose «Смонтировать без титров»: the plan goes without words */
+  const allowNoSpeech = useRef(false);
+  /** the automatic run was claimed on the server (paid once): a later «без титров» run is not claimed again */
+  const autoClaimed = useRef(false);
   const reference = useMontageReference({ enabled: Boolean(referenceEnabled), projectId });
   const detectGenre = useCallback(async () => {
     if (!url || !video) return;
@@ -380,14 +388,25 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const fail = useCallback((e: unknown) => setError(errorMessage(e) || "Не получилось смонтировать. Попробуйте ещё раз."), []);
   const autoStarted = useRef(false);
 
+  /** The words are missing: the editor gets them; a video without speech asks the person, a failure says what to do. */
+  const needWords = useCallback(async (): Promise<SpeechOutcome["kind"]> => {
+    if (!onNeedWords) { setNoSpeech(true); return "silent"; }
+    setError(""); setNoSpeech(false);
+    const out = await onNeedWords();
+    if (out.kind === "silent") setNoSpeech(true);
+    else if (out.kind === "failed") setError(t("montage.speech.montageFailed", { why: out.message }));
+    return out.kind;
+  }, [onNeedWords]);
+
   const run = useCallback(async (auto = false) => {
     if (!canWrite || !url || !video) return;
-    if (!cw.length && speechRequired(genre)) {
-      // SA: Автомонтаж needs the speech — recognition runs first (in the browser) and the plan call follows by itself
-      if (!auto && onNeedWords) { setError(""); pendingRun.current = true; const ok = await onNeedWords(); if (!ok) pendingRun.current = false; return; }
-      setError("Сначала нужна расшифровка речи (вкладка «Текст и вырезы»)."); return;
+    if (!cw.length && speechRequired(genre ?? (auto ? initialGenre : null)) && !allowNoSpeech.current) {
+      // SA: Автомонтаж needs the speech — the words come first and the plan call follows by itself
+      pendingRun.current = true;
+      if ((await needWords()) !== "words") pendingRun.current = false;
+      return;
     }
-    setError(""); setRuntimeErrors({}); setNote("");
+    setError(""); setNoSpeech(false); setRuntimeErrors({}); setNote("");
     // the genre the person confirmed, else the one brought with the task (a Reels idea, the director of «Ролик из материалов»)
     const chosen = genre ?? (auto || autoRun ? initialGenre ?? null : null);
     const picked = chosen ? detection?.top.find((c) => c.genre === chosen) : undefined;
@@ -414,7 +433,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
         if (auto) say(t("montage.auto.retry"), "info");
       },
     });
-  }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say, onAutoDone, onNeedWords, genre, rate, initialGenre, reference.skeleton, detection, autoRun]);
+  }, [canWrite, url, video, cw, framesAllowed, request, call, settle, fail, say, onAutoDone, needWords, genre, rate, initialGenre, reference.skeleton, detection, autoRun]);
   // the words the editor recognised for a pressed «Смонтировать» have arrived: the plan call follows (SA)
   useEffect(() => { if (pendingRun.current && cw.length && !phase && !genreBlocks) { pendingRun.current = false; void run(false); } }, [cw.length, phase, genreBlocks, run]);
   // `?auto=claude` (a fresh cut from materials): starts once everything it needs is here — the sandbox, the brand kit (the
@@ -422,22 +441,40 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const [autoWaiting, setAutoWaiting] = useState(Boolean(autoRun));
   const onAutoStartRef = useRef(onAutoStart);
   onAutoStartRef.current = onAutoStart;
+  const wordsAsked = useRef<"" | "asking" | "done">("");
+  const [wordsTick, bump] = useState(0);
+  // N1b: «Остановить» while the claim is on its way: nothing runs afterwards
+  const claimAndRun = useCallback(() => {
+    void startAutoRun({ gate: gate.current, claim: async () => { const r = onAutoStartRef.current ? await onAutoStartRef.current() : "claimed"; if (r === "claimed") autoClaimed.current = true; return r; }, run: () => run(true),
+      onRefused: (why) => setError(why === "taken" ? t("montage.auto.taken") : t("montage.auto.claimFailed")) });
+  }, [run]);
   useEffect(() => {
     if (!autoRun || autoStarted.current || !canWrite) return;
     if (plan) { autoStarted.current = true; setAutoWaiting(false); return; }
-    if (!ready || !brand || !url || !video || phase || waitWords) return;
-    if (!cw.length) {
-      // the words come with the draft; a draft without speech (Polar without consent, no voice) gets no graphics by itself
-      const id = setTimeout(() => { if (!autoStarted.current) { autoStarted.current = true; setAutoWaiting(false); setError(t("montage.auto.noWords")); } }, 4000);
-      return () => clearTimeout(id);
+    if (!ready || !brand || !url || !video || phase || waitWords || wordsAsked.current === "asking") return;
+    if (!cw.length && speechRequired(initialGenre) && !allowNoSpeech.current) {
+      // 08.12: a draft without words (a file from the start screen, a post's video, Polar without the cloud text) never fails here —
+      // the editor gets the words first (stored on the server → this browser → our server), then this effect starts the run
+      if (wordsAsked.current) return;
+      wordsAsked.current = "asking";
+      void needWords().then((kind) => {
+        wordsAsked.current = "done";
+        // words: they are in the project now, the effect runs again and starts the montage; anything else ends the automatic start
+        if (kind !== "words") { autoStarted.current = true; setAutoWaiting(false); }
+        else bump((n) => n + 1);
+      });
+      return;
     }
     autoStarted.current = true;
     setAutoWaiting(false);
     try { const u = new URL(window.location.href); u.searchParams.delete("auto"); u.searchParams.delete("req"); u.searchParams.delete("frames"); window.history.replaceState(window.history.state, "", u.toString()); } catch { /* old browser: harmless */ }
-    // N1b: «Остановить» while the claim is on its way: nothing runs afterwards
-    void startAutoRun({ gate: gate.current, claim: async () => (onAutoStartRef.current ? onAutoStartRef.current() : "claimed"), run: () => run(true),
-      onRefused: (why) => setError(why === "taken" ? t("montage.auto.taken") : t("montage.auto.claimFailed")) });
-  }, [autoRun, ready, brand, canWrite, url, video, cw.length, plan, phase, run, waitWords]);
+    claimAndRun();
+  }, [autoRun, ready, brand, canWrite, url, video, cw.length, plan, phase, run, waitWords, needWords, initialGenre, claimAndRun, wordsTick]);
+  /** «Смонтировать без титров» (the video has no speech): the montage goes without words — claimed first when it is the automatic one */
+  const runWithoutSpeech = useCallback(() => {
+    allowNoSpeech.current = true; setNoSpeech(false); setError("");
+    if (autoRun && !autoClaimed.current && !plan) claimAndRun(); else void run(false);
+  }, [autoRun, plan, claimAndRun, run]);
 
   async function updateStyle(change: (s: { examples: { name: string; code: string; props?: Record<string, unknown>; approvedAt?: string }[]; learnedRules: string[] }) => object) {
     const cur = await api<{ style: { examples: { name: string; code: string; props?: Record<string, unknown>; approvedAt?: string }[]; learnedRules: string[] } }>(`/api/video/projects/${projectId}/claude/style`);
@@ -587,6 +624,12 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       </div>
       {busyText && <p role="status" className="text-sm">{busyText} {elapsed > 0 && `· ${elapsed} с`}</p>}
       {error && <p role="alert" className="text-sm text-bad-text">{error}</p>}
+      {noSpeech && !busy && (
+        <div className="space-y-2 rounded-xl border border-line p-3 text-sm" role="alert" data-testid="no-speech">
+          <p>{t("montage.speech.silentMontage")}</p>
+          {canWrite && <button type="button" className="btn-primary min-h-[44px]" onClick={runWithoutSpeech} data-testid="no-speech-run">{t("montage.speech.runWithout")}</button>}
+        </div>
+      )}
       {spent > 0 && <p className="text-xs text-muted">Потрачено в этом сеансе: {(spent / 100).toFixed(2)} €</p>}
       {plan && current && (
         <div className="space-y-3 border-t border-line pt-3">
@@ -632,5 +675,5 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
 
   // SA auto-run dialog (07.12 WP9): its steps, the result's scores and «Переделать с пожеланием» read these
   const scoresView = scores ? <MontageScores language={lang} scores={scores} judging={judging} busy={tipBusy || busy} readOnly={!canWrite} onApply={(tip) => void applyTip(tip)} /> : null;
-  return { reportExport, overlay, panel, active: Boolean(plan), prepareExport, hit, textAt, select, ready, busy, busyText, shown: show && Boolean(plan), phase, elapsed, error, autoWaiting, revise, scoresView, stop };
+  return { reportExport, overlay, panel, active: Boolean(plan), prepareExport, hit, textAt, select, ready, busy, busyText, shown: show && Boolean(plan), phase, elapsed, error, autoWaiting, revise, scoresView, stop, noSpeech, runWithoutSpeech };
 }

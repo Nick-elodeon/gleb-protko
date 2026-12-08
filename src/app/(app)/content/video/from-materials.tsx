@@ -6,6 +6,8 @@ import { MONTAGE_PRESETS } from "@/lib/montage/presets";
 import { InfoTip } from "@/components/ui/info-tip";
 import { t } from "@/i18n";
 import { asrErrorMessage, gpuSupports, releaseAsrModel, transcribeLocal, type AsrProgress } from "@/lib/video-editor/client/asr";
+import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
+import { captionsOnlyHref } from "@/lib/video-editor/speech-source";
 
 type Biz = { id: "polar" | "homestory"; name: string };
 export type VideoMaterial = { id: string; assetId: string; name: string; bytes: number; durationSec: number | null; business: string | null; createdAt: string };
@@ -137,7 +139,21 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
     } catch (e) { setError(errorMessage(e)); }
   }
 
-  const running = job?.status === "running" || !!local;
+  // 08.12: one picked video — the person may only want captions on it: «Только титры» makes a project from that video as is (no AI,
+  // no cut) and the editor builds the brand captions by itself; the AI draft stays the other choice. The editor opens the file in the
+  // browser, so only a video within its limits.
+  const [capBusy, setCapBusy] = useState(false);
+  const single = picked.length === 1 ? materials.find((m) => m.id === picked[0]) ?? null : null;
+  const singleFits = !!single && single.bytes <= VIDEO_LIMITS.maxBytes && (single.durationSec ?? Infinity) <= VIDEO_LIMITS.maxTotalSeconds + 0.05;
+  async function captionsOnly() {
+    if (!single) return;
+    setError(""); setCapBusy(true);
+    try {
+      const r = await api<{ id: string; url: string }>("/api/video/projects", { method: "POST", body: { business, fromAsset: single.assetId, language: speech, captionsOnly: true } });
+      router.push(captionsOnlyHref(r.url));
+    } catch (e) { setError(errorMessage(e)); setCapBusy(false); }
+  }
+  const running = job?.status === "running" || !!local || capBusy;
   return (
     <section id="from-materials" className="card scroll-mt-4 p-4" aria-label="Ролик из материалов" data-testid="from-materials">
       <h2 className="h2">Ролик из видео в боте</h2>
@@ -196,8 +212,10 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
         <button type="button" className="btn-primary min-h-[44px]" disabled={running || !picked.length || request.trim().length < 3} onClick={() => void start()}>
           {running ? "Собираю…" : `Собрать черновик из ${picked.length || "…"} видео`}
         </button>
+        {single && <button type="button" className="btn-ghost min-h-[44px] border-2 border-ink font-semibold" disabled={running || !singleFits} onClick={() => void captionsOnly()} data-testid="from-materials-captions">{t("montage.fromMat.captionsOnly")}</button>}
         <span className="text-xs text-muted">{speech === "lv" ? t("montage.fromMat.hintLv") : t("montage.fromMat.hintOther")}</span>
       </div>
+      {single && <p className="mt-1 text-xs text-muted" data-testid="from-materials-captions-hint">{singleFits ? t("montage.fromMat.captionsOnlyHint") : t("montage.fromMat.captionsTooBig", { mb: VIDEO_LIMITS.maxBytes / 1048576, seconds: VIDEO_LIMITS.maxTotalSeconds })}</p>}
       {local && <p className="mt-3 text-sm" role="status">{t("montage.fromMat.localClip", { i: local.clip, n: local.of })}{local.p ? ` · ${local.p.phase === "download" ? t("montage.fromMat.phaseDownload", { p: Math.round(local.p.progress * 100) }) : local.p.phase === "model-load" ? t("montage.fromMat.phaseLoad") : local.p.phase === "decode" ? t("montage.fromMat.phaseDecode") : t("montage.fromMat.phaseHear")}` : ""}. {t("montage.fromMat.keepTab")}</p>}
       {note && <p className="mt-3 text-sm text-muted" role="status" data-testid="asr-note">{note}</p>}
       {job?.status === "running" && <p className="mt-3 text-sm" role="status">{STAGE[job.stage] ?? job.stage}{job.note ? ` · ${job.note}` : ""} · {job.elapsedSec} с</p>}

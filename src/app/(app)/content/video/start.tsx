@@ -4,7 +4,8 @@
  * a drop zone (file name, size, length, «заменить»), the source preview, «Убрать видео», the brand style as cards (swatches, font,
  * pack), the speech language as chips (follows the brand until picked by hand), the brief, «Сценарий» (the text that is said:
  * captions take it, recognition only times it), «Дополнительно» (a ready transcript file: SRT / VTT / JSON / text), and two buttons:
- * «Смонтировать» (the automatic montage starts as soon as the editor opens: SA auto-run) and «Вручную» (the editor, nothing runs).
+ * «Смонтировать» (the automatic montage starts as soon as the editor opens: SA auto-run), «Только титры» (08.12: no AI — the editor
+ * opens on «Титры», gets the words by itself and builds the brand captions; no plaques, b-roll or zooms) and «Вручную» (nothing runs).
  * Panel extras kept: up to 3 files at once (each its own project), file limits, the business's default track. Nothing is uploaded here.
  */
 import { useEffect, useRef, useState } from "react";
@@ -21,8 +22,11 @@ import { Icon } from "@/components/ui";
 import { applySavedStyle, readSavedStyles, type SavedStyle } from "@/lib/video-editor/saved-styles";
 import type { MontageStyle } from "@/lib/montage/types";
 import { t } from "@/i18n";
+import { captionsOnlyHref } from "@/lib/video-editor/speech-source";
 
 type Lang = "lv" | "ru" | "en";
+/** «Смонтировать» (AI montage), «Только титры» (no AI: words → brand captions), «Вручную» (the editor, nothing runs) */
+type Mode = "auto" | "captions" | "manual";
 type Biz = { id: "polar" | "homestory"; name: string };
 /** Per business: the brand style pack's montage style, output frame and music settings (`projectDefaults`). */
 type Defaults = { style: unknown; frame: { format: string; fit: string; pan: number }; music: Record<string, unknown>; defaultTrack?: { id: string; name: string } | null; label?: string };
@@ -49,7 +53,7 @@ export function VideoStart({ businesses, defaults, languages, limits }: Props) {
   const [brief, setBrief] = useState("");
   const [script, setScript] = useState("");
   const [transcript, setTranscript] = useState<{ name: string; text: string } | null>(null);
-  const [busy, setBusy] = useState<"" | "read" | "auto" | "manual">("");
+  const [busy, setBusy] = useState<"" | "read" | Mode>("");
   const [problems, setProblems] = useState<string[]>([]);
   const [drag, setDrag] = useState(false);
   // SA «Мои»: styles saved in the editor (accent, look, grouping) for this business; one may be picked for the new project
@@ -84,9 +88,10 @@ export function VideoStart({ businesses, defaults, languages, limits }: Props) {
     } finally { setBusy(""); }
   }
 
-  async function create(auto: boolean) {
+  async function create(mode: Mode) {
     if (!files.length) return;
-    setBusy(auto ? "auto" : "manual"); setProblems([]);
+    const auto = mode === "auto";
+    setBusy(mode); setProblems([]);
     try {
       const d = defaults[business];
       let firstId = "";
@@ -98,13 +103,14 @@ export function VideoStart({ businesses, defaults, languages, limits }: Props) {
         const said = i === 0 ? (transcript?.text || script).trim() : "";
         const words = said && d?.style ? wordsFromPaste(said, m.duration) : [];
         const withText = words.length ? { ...base, ...withWords({ ...(base as unknown as MontageProject) }, words, lang) } : base;
-        // «Смонтировать»: the editor starts the automatic montage on open (SA auto-run); Polar sends no frames of the video to the AI
+        // «Смонтировать»: the editor starts the automatic montage on open (SA auto-run); Polar sends no frames of the video to the AI.
+        // «Только титры» and «Вручную»: no autoMontage in the project — nothing paid ever starts by itself
         const doc = auto ? { ...withText, autoMontage: { request: brief.trim().slice(0, 2000), frames: business !== "polar", at: new Date().toISOString() } } : withText;
         const r = await api<{ id: string }>("/api/video/projects", { method: "POST", body: { business, title: f.name.replace(/\.[^.]+$/, ""), source: { name: f.name, bytes: f.size, durationSec: m.duration }, language: lang, doc } });
         await putFile(sourceKey(r.id), f);
         firstId ||= r.id;
       }
-      router.push(`/content/video/${firstId}`);
+      router.push(mode === "captions" ? captionsOnlyHref(`/content/video/${firstId}`) : `/content/video/${firstId}`);
     } catch (e) {
       setProblems([errorMessage(e)]);
       setBusy("");
@@ -200,10 +206,12 @@ export function VideoStart({ businesses, defaults, languages, limits }: Props) {
       </details>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="btn-primary min-h-[44px]" disabled={!f0 || !!busy} onClick={() => void create(true)} data-testid="start-create">{busy === "auto" ? t("montage.start.creating") : t("montage.start.create")}</button>
-        <button type="button" className="btn-ghost min-h-[44px]" disabled={!f0 || !!busy} onClick={() => void create(false)} data-testid="start-manual">{busy === "manual" ? t("montage.start.creating") : t("montage.start.manual")}</button>
+        <button type="button" className="btn-primary min-h-[44px]" disabled={!f0 || !!busy} onClick={() => void create("auto")} data-testid="start-create">{busy === "auto" ? t("montage.start.creating") : t("montage.start.create")}</button>
+        <button type="button" className="btn-ghost min-h-[44px] border-2 border-ink font-semibold" disabled={!f0 || !!busy} onClick={() => void create("captions")} data-testid="start-captions">{busy === "captions" ? t("montage.start.creating") : t("montage.start.captionsOnly")}</button>
+        <button type="button" className="btn-ghost min-h-[44px]" disabled={!f0 || !!busy} onClick={() => void create("manual")} data-testid="start-manual">{busy === "manual" ? t("montage.start.creating") : t("montage.start.manual")}</button>
         {!f0 && <span className="text-sm text-muted" data-testid="need-video-reason">{t("montage.start.needVideo")}</span>}
       </div>
+      {f0 && <p className="text-xs text-muted" data-testid="start-captions-hint">{t("montage.start.captionsOnlyHint")}</p>}
     </section>
   );
 }

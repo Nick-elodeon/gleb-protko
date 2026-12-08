@@ -1,4 +1,5 @@
 "use client";
+import { captionsOnlyHref } from "@/lib/video-editor/speech-source";
 import { mediaUrl } from "@/lib/files/media-url";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -206,6 +207,8 @@ export function PostEditor(props: {
                 <p className="text-muted">{tl("content.reelState.text")}</p>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className="btn-primary" disabled={!!busy || working} onClick={async () => { const j = await call("montage", "POST", { action: "montage" }); if (j?.url) router.push(`${String(j.url)}${String(j.url).includes("?") ? "&" : "?"}auto=claude`); }}>{tl("content.reelState.button")}</button>
+                  {/* 08.12: the person may only want captions — no AI montage then (the editor makes the brand captions by itself) */}
+                  <button type="button" className="btn-ghost border-2 border-ink font-semibold" disabled={!!busy || working} data-testid="post-captions-only" onClick={async () => { const j = await call("montage", "POST", { action: "montage" }); if (j?.url) router.push(captionsOnlyHref(String(j.url))); }}>{tl("montage.reel.captionsOnly")}</button>
                 </div>
               </div>
             )}

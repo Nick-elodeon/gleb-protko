@@ -341,7 +341,7 @@
   "content.panelEdl.kadryNePokazanyIi": "Кадры не показаны ИИ: на них особые данные или материал на удержании.",
   "content.panelEdl.kadryOtpravlyayutsyaVUmenshennom": "Кадры отправляются в уменьшенном виде и после ответа удаляются.",
   "content.panelEdl.kartochekPoSmyslu": "{length} карточек по смыслу",
-  "content.panelEdl.knopkaZarabotaetKogdaBudet": "Кнопка заработает, когда будет расшифровка: вкладка «Текст и вырезы».",
+  "content.panelEdl.knopkaZarabotaetKogdaBudet": "Кнопка заработает, когда речь будет распознана: нажмите «Сделать титры» — это одна кнопка.",
   "content.panelEdl.koncovka": "Концовка",
   "content.panelEdl.konecKuska": "Конец куска {i}",
   "content.panelEdl.kuskiRolikaSekundyOt": "Куски ролика (секунды от начала исходного видео)",

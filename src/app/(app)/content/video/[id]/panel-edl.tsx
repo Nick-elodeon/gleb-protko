@@ -93,7 +93,7 @@ export function EdlPanel({ ed }: { ed: Ed }) {
         {frames && <p className="text-xs text-muted">{tl("content.panelEdl.kadryOtpravlyayutsyaVUmenshennom")}</p>}
         {!ed.file && frames && <p className="text-xs text-warn-text">{tl("content.panelEdl.videofaylNePodklyuchenNa")}</p>}
         <button type="button" className="btn-primary min-h-[44px]" disabled={!ed.canWrite || Boolean(busy) || !ed.proj.words.length} onClick={() => void run()} data-testid="edl-run">{busy ?? tl("content.panelEdl.smontirovatSIi")}</button>
-        {!ed.proj.words.length && <p className="text-xs text-muted">{tl("content.panelEdl.knopkaZarabotaetKogdaBudet")}</p>}
+        {!ed.proj.words.length && <p className="flex flex-wrap items-center gap-2 text-xs text-muted"><span>{tl("content.panelEdl.knopkaZarabotaetKogdaBudet")}</span>{ed.canWrite && <button type="button" className="btn-ghost !min-h-[32px] !px-2" disabled={ed.asr.busy || !ed.file} onClick={ed.makeCaptions} data-testid="edl-make-words">{tl("montage.list.make")}</button>}</p>}
                 {!ed.ai.planner && <p className="text-xs text-muted">{tl("content.panelEdl.iiNePodklyuchenRazdel")}</p>}
         {res && res.framesRefused > 0 && <p className="text-xs text-warn-text">{tl("content.panelEdl.kadryNePokazanyIi")}</p>}
         {res?.issues?.length ? <ul className="text-xs text-warn-text">{res.issues.map((i, k) => <li key={k}>{i}</li>)}</ul> : null}

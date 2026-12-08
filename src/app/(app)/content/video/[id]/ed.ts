@@ -27,8 +27,12 @@ export type Ed = {
   analysis: AudioAnalysis | null;
   audioState: "idle" | "working" | "none";
   /** speech recognition in the browser (Whisper): state and start */
-  asr: { busy: boolean; progress: { phase: string; progress: number } | null; error: string };
+  asr: { busy: boolean; progress: { phase: "download" | "decode" | "model-load" | "transcribe"; progress: number } | null; error: string; step?: "stored" | "device" | "server"; since?: number };
   recognise: (lang: "lv" | "ru" | "en") => Promise<boolean>;
+  /** «Сделать титры» in one click: the words come (stored on the server → this browser → our server) and become the brand captions */
+  makeCaptions: () => void;
+  /** «Только титры» / «Сделать титры»: where the last run ended ("" = not asked) */
+  capOnly: "" | "running" | "done" | "silent" | "failed";
   music: DecodedAudio | null;
   setMusic: (m: DecodedAudio | null) => void;
   /** A library track is being fetched / could not be fetched (text for the person). */

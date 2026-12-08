@@ -25,6 +25,7 @@ import { withWords } from "@/lib/video-editor/engine";
 import { retimeWords } from "@/lib/video-editor/retime";
 import { isMontageGenre } from "@/lib/montage/genre-guide";
 import { markAutoMontageStarted, pendingAutoMontage } from "@/lib/video-editor/auto-montage";
+import { CAPTIONS_ONLY_PARAM, obtainSpeechWords, serverSourceAsset, serverSpeech, speechPercent, type DeviceResult, type ServerResult, type SpeechOutcome } from "@/lib/video-editor/speech-source";
 import { detectLanguage } from "@/lib/video-editor/caption-text";
 import type { EditorProps } from "./editor-types";
 import type { Ed } from "./ed";
@@ -114,8 +115,12 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const [initialGenre] = useState(() => { const g = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("genre"); return isMontageGenre(g) ? g : pending?.genre; });
   const [reviseText] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("revise") ?? "").slice(0, 2000));
   const [autoFrames] = useState(() => Boolean(pending?.frames) || (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("frames") === "1"));
-  const [tab, setTab] = useState<Tab>(reviseText || autoClaude ? "ai" : "text");
-  const [visited, setVisited] = useState<Set<Tab>>(() => new Set([reviseText || autoClaude ? "ai" : "text"]));
+  // «Только титры» (start screen, post page, a pool video): `?captions=1` — the editor opens on «Титры», gets the words by itself and
+  // builds the brand captions; no AI call, no plaques, b-roll or zooms. Never together with a stored automatic montage.
+  const [captionsOnly] = useState(() => !autoClaude && typeof window !== "undefined" && new URLSearchParams(window.location.search).get(CAPTIONS_ONLY_PARAM) === "1");
+  const firstTab: Tab = reviseText || autoClaude ? "ai" : captionsOnly ? "captions" : "text";
+  const [tab, setTab] = useState<Tab>(firstTab);
+  const [visited, setVisited] = useState<Set<Tab>>(() => new Set([firstTab]));
   const [msg, setMsg] = useState<{ tone: "ok" | "bad" | "info"; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [title, setTitle] = useState(project.title);
@@ -223,15 +228,13 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   // ---- speech (SA recognize + CAP1): Whisper in the browser gives the word times; with MONTAGE_CLOUD_ASR (on as on SA prod) the server hears
   // the same audio in pieces and writes the words right (Gemini, brand spellings, numbers re-checked); alignScript puts them on Whisper's
   // times. Polar: only with the consent tick or the owner's switch. Any failure of the server keeps Whisper's words, and the editor says so.
-  const [asr, setAsr] = useState<{ busy: boolean; progress: AsrProgress | null; error: string }>({ busy: false, progress: null, error: "" });
+  const [asr, setAsr] = useState<AsrState>({ busy: false, progress: null, error: "" });
   const asrRun = useRef<AbortController | null>(null);
   // Polar: the owner's server switch only (an old stored consent tick from before 06.12 does not open the cloud)
   const cloudOn = Boolean(cloudAsr?.enabled) && (project.business !== "polar" || cloudAsr?.polarAllowed === true);
-  const recognise = useCallback(async (lang: "lv" | "ru" | "en") => {
-    if (!file || asrRun.current) return false;
-    const ctl = new AbortController();
-    asrRun.current = ctl;
-    setAsr({ busy: true, progress: null, error: "" });
+  /** The browser step (SA recognize): Whisper on this computer, the cloud text where the cloud gate allows it. Never throws. */
+  const recogniseOnDevice = useCallback(async (lang: "lv" | "ru" | "en", ctl: AbortController): Promise<DeviceResult> => {
+    if (!file) return { error: new Error("NO_FILE") };
     const config: CloudAsrConfig = { projectId: project.id, consent: false };
     const terms = Object.values(loadGlossary(project.business).terms ?? {}).map(String);
     const dur = doc.duration;
@@ -242,7 +245,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       try {
         // SA speed: with the cloud text the on-device model only gives timings — the fast «base» model for one-piece recordings
         const timingsOnly = cloudOn && dur > 0 && dur <= CLOUD_ASR_CHUNK_MAX_SEC;
-        words = await transcribeWords(file, lang, timingsOnly ? "base" : lang === "lv" ? "large-v3-turbo" : "small", (p) => setAsr((a) => ({ ...a, progress: p })), ctl.signal, (w) => {
+        words = await transcribeWords(file, lang, timingsOnly ? "base" : lang === "lv" ? "large-v3-turbo" : "small", (p) => setAsr((a) => ({ ...a, progress: p, since: a.progress?.phase === p.phase ? a.since : Date.now() })), ctl.signal, (w) => {
           wave = w;
           if (cloudOn && dur <= CLOUD_ASR_MAX_VIDEO_SEC) early = startEarlyTranscript(w, { config, brandId: "", language: lang, terms, signal: ctl.signal });
         });
@@ -258,16 +261,49 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
         if (refined) words = refined.words;
         else say("Точный текст титров сейчас недоступен: титры по распознаванию в браузере, проверьте слова.", "info");
       }
-      if (!words.length) { setAsr({ busy: false, progress: null, error: "В звуке не найдено речи." }); return false; }
-      // the text the project already has (server-corrected, hand-edited) keeps; only its times come from this recognition (SA alignScript)
-      setProj((p) => withWords(toProject(p), retimeWords(words, p.words, lang).words, lang) as MontageDoc);
-      setAsr({ busy: false, progress: null, error: "" });
-      return true;
+      return { words };
     } catch (e) {
-      setAsr({ busy: false, progress: null, error: asrErrorMessage(e) });
-      return false;
+      return { error: e, aborted: ctl.signal.aborted };
+    }
+  }, [file, cloudOn, project.id, project.business, doc.duration, say]);
+  // the pool video behind this project (on our server): its stored words are used first, and the server recognises it when this browser cannot
+  const serverAsset = serverSourceAsset(sourceUrl, proj.sourceAssetId);
+  /**
+   * The words of the video, from wherever they can come (lib/video-editor/speech-source.ts): stored server words → this browser →
+   * our server. They become the brand captions at once (withWords groups them into cards). `fresh`: skip the stored words («заново»).
+   */
+  const getWords = useCallback(async (lang: "lv" | "ru" | "en", opts: { fresh?: boolean } = {}): Promise<SpeechOutcome> => {
+    if (!file || asrRun.current) return { kind: "stopped" };
+    const ctl = new AbortController();
+    asrRun.current = ctl;
+    setAsr({ busy: true, progress: null, error: "", since: Date.now() });
+    const base = `/api/video/projects/${project.id}/speech`;
+    const asset = serverAsset;
+    try {
+      const out = await obtainSpeechWords({
+        noAudio: audioState === "none",
+        stored: asset && !opts.fresh ? () => api<ServerResult>(`${base}?asset=${asset}&lang=${lang}`, { signal: ctl.signal }) : undefined,
+        device: () => recogniseOnDevice(lang, ctl),
+        server: asset ? () => serverSpeech({
+          start: () => api<ServerResult>(base, { method: "POST", body: { asset, language: lang }, signal: ctl.signal }),
+          state: () => api<ServerResult>(`${base}?asset=${asset}&lang=${lang}`, { signal: ctl.signal }), signal: ctl.signal,
+        }) : undefined,
+        deviceError: (e) => asrErrorMessage(e),
+        serverError: (e) => tl("montage.speech.serverFailed", { why: errorMessage(e) }),
+        onStep: (step) => setAsr((a) => ({ ...a, step, progress: null, since: Date.now() })),
+      });
+      if (out.kind === "words") {
+        const heard: Word[] = out.words.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: Math.max(w.end, w.start + 0.05) }));
+        // the text the project already has (server-corrected, hand-edited, a pasted script) keeps; only its times come from this recognition (SA alignScript)
+        setProj((p) => withWords(toProject(p), retimeWords(heard, p.words, lang).words, lang) as MontageDoc);
+        setAsr({ busy: false, progress: null, error: "" });
+      } else if (out.kind === "silent") setAsr({ busy: false, progress: null, error: tl("montage.speech.silent") });
+      else if (out.kind === "failed") setAsr({ busy: false, progress: null, error: out.message });
+      else setAsr({ busy: false, progress: null, error: "" });
+      return out;
     } finally { asrRun.current = null; }
-  }, [file, setProj, cloudOn, project.id, project.business, doc.duration, say]);
+  }, [file, project.id, serverAsset, audioState, recogniseOnDevice, setProj]);
+  const recognise = useCallback(async (lang: "lv" | "ru" | "en") => (await getWords(lang)).kind === "words", [getWords]);
   // The words of a fresh cut come from the server (whisper.cpp, text corrected and fitted to the sound). In a browser with WebGPU the
   // automatic montage first re-times them on the device, as Social Assist does (whisper-webgpu word times + alignScript keeps the text):
   // captions then follow the speech to the frame. Without WebGPU, with translated captions or on any failure the server's words stay.
@@ -286,6 +322,24 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     void recognise(lang).finally(() => setRetime("done"));
   }, [retime, audio, audioState, proj.words, proj.speechLanguage, canWrite, recognise]);
   const waitWords = autoClaude && retime !== "done";
+
+  // «Только титры»: once the file is here (and its sound is read), the words come by themselves and become the brand captions.
+  // No AI montage: nothing else changes in the project. The address loses `captions` at once (a reload never repeats it).
+  const [capOnly, setCapOnly] = useState<"" | "running" | "done" | "silent" | "failed">(captionsOnly ? "running" : "");
+  const capStarted = useRef(false);
+  const startCaptionsOnly = useCallback(async () => {
+    setCapOnly("running");
+    const lang = proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru";
+    const out = await getWords(lang);
+    setCapOnly(out.kind === "words" ? "done" : out.kind === "silent" ? "silent" : out.kind === "failed" ? "failed" : "");
+    if (out.kind === "words") { setTab("captions"); say(tl("montage.capOnly.ready"), "ok"); }
+  }, [proj.speechLanguage, getWords, say]);
+  useEffect(() => {
+    if (!captionsOnly || capStarted.current || !canWrite || fileState !== "ready" || !file || audioState === "working") return;
+    capStarted.current = true;
+    try { const u = new URL(window.location.href); u.searchParams.delete(CAPTIONS_ONLY_PARAM); window.history.replaceState(window.history.state, "", u.toString()); } catch { /* old browser: harmless */ }
+    void startCaptionsOnly();
+  }, [captionsOnly, canWrite, fileState, file, audioState, startCaptionsOnly]);
 
   // ---- music track (local too)
   // A library track (`music.trackId`) is fetched from the private route on any device; without it the track is the local file of this browser.
@@ -427,8 +481,9 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       try { const ok = (await api<{ claimed: boolean }>(`/api/video/projects/${project.id}/auto-claim`, { method: "POST", body: { at } })).claimed; if (!ok) setAutoOpen(false); return ok ? "claimed" : "taken"; }
       catch { setAutoOpen(false); return "failed"; }
     },
-    // SA onNeedWords: «Смонтировать» with no speech yet recognises it here, in the browser, then the plan call follows
-    onNeedWords: () => recognise(proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru"),
+    // SA onNeedWords: a montage (pressed or automatic) with no speech yet gets the words first — stored on the server, this browser,
+    // or our server — then the plan call follows by itself; a video without speech is said plainly (never «нет расшифровки»)
+    onNeedWords: () => getWords(proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru"),
   });
 
   // ---- plaques on the preview: pick one by a click, drag it by hand (the move is stored as a frame fraction, the export draws the same)
@@ -548,7 +603,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     return () => clearTimeout(id);
   }, [canWrite, dirty, hist.present, save]);
   // SA: closing the tab during the automatic montage or the render warns (the run lives in this tab)
-  const autoRunning = autoOpen && !(exportState?.url && !exportState.running) && !claude.error;
+  const autoRunning = autoOpen && !(exportState?.url && !exportState.running) && !claude.error && !claude.noSpeech;
   const exportRunning = !!exportState?.running;
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => { if (dirty || autoRunning || exportRunning) { e.preventDefault(); e.returnValue = ""; } };
@@ -622,7 +677,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
 
   const ed: Ed = {
     project, proj, mp, setProj, undo: () => setHist(histUndo), redo: () => setHist(histRedo), canUndo: canUndo(hist), canRedo: canRedo(hist),
-    t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, audio, analysis, audioState, asr, recognise, music, setMusic, musicLoading: musicState.loading, musicError: musicState.error, say,
+    t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, audio, analysis, audioState, asr, recognise, makeCaptions: () => void startCaptionsOnly(), capOnly, music, setMusic, musicLoading: musicState.loading, musicError: musicState.error, say,
     save, savedVersion: saved.version, dirty, saving, outDur, map, replaceDoc: (d: MontageDoc) => setHist((h) => commit(h, d)),
     selAnim: selAnimLive, setSelAnim, plaquesShown, captionBand: bandFrac,
     projectId: project.id, claudeLayer: claude.active ? claude.prepareExport : undefined, reportExport: claude.reportExport,
@@ -748,7 +803,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             <button type="button" className="btn-ghost" aria-pressed={tab === "text" && !paneSel} onClick={() => openTab("text")} data-testid="ed-transcript">{tl("montage.ed.transcript")}</button>
           </div>
           {(audioState !== "idle" || asr.busy || asr.error) && <div className="ed-notes">
-            {audioState === "working" && <p>{tl("montage.ed.audioWorking")}</p>}{asr.busy && <p data-testid="asr-progress">{asrLabel(asr.progress)}</p>}{asr.error && <p className="bad">{asr.error}</p>}{audioState === "none" && <p>{tl("montage.ed.noAudio")}</p>}
+            {audioState === "working" && <p>{tl("montage.ed.audioWorking")}</p>}{asr.busy && <p data-testid="asr-progress">{asrLabel(asr, mp.duration)}</p>}{asr.error && <p className="bad">{asr.error}</p>}{audioState === "none" && <p>{tl("montage.ed.noAudio")}</p>}
           </div>}
         </section>
 
@@ -766,8 +821,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
               <div key={x.id} className="ed-pane space-y-3" role="tabpanel" hidden={!!paneSel || tab !== x.id} data-testid={`pane-${x.id}`}>
                 {x.id === "text" && <TranscriptPanel ed={ed} />}
                 {x.id === "ai" && <>{claude.panel}<BrandSuggestCard ed={ed} /><details className="card p-0"><summary className="cursor-pointer p-4 text-sm font-semibold">{tl("montage.ed.quickAuto")}</summary><div className="p-3 pt-0"><EdlPanel ed={ed} /></div></details></>}
-                {x.id === "captions" && <><CaptionList ed={ed} selected={tlSel?.kind === "card" ? tlSel.key : null} onSelect={(id) => pickTl(id ? { kind: "card", key: id } : null)}
-                  onRedo={() => setRedoAsk(true)} onMake={() => void recognise(speechLang())} onAuto={() => openTab("ai")} /><CaptionsPanel ed={ed} /></>}
+                {x.id === "captions" && <><CaptionsOnlyStatus ed={ed} onText={() => openTab("text")} /><CaptionList ed={ed} selected={tlSel?.kind === "card" ? tlSel.key : null} onSelect={(id) => pickTl(id ? { kind: "card", key: id } : null)}
+                  onRedo={() => setRedoAsk(true)} onMake={() => void startCaptionsOnly()} onAuto={() => openTab("ai")} /><CaptionsPanel ed={ed} /></>}
                 {x.id === "plaques" && <PlaquesPanel ed={ed} />}
                 {x.id === "audio" && <AudioPanel ed={ed} removeMusic={async () => { await deleteFile(musicKey(project.id)); setMusic(null); }} />}
                 {x.id === "versions" && <VersionsPanel ed={ed} onReverted={async (v: number) => {
@@ -792,13 +847,14 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
         {picker && <InsertPicker ed={ed} onClose={() => setPicker(false)} onPick={(x) => { setPicker(false); setProj((p) => ({ ...p, inserts: [...(p.inserts ?? []), x] })); pickTl({ kind: "insert", key: x.id }); seekSource(x.start + 0.1); say(tl("montage.ins.added", { name: x.name }), "ok"); }} />}
         {keysOpen && <KeysHelp onClose={() => setKeysOpen(false)} />}
         <ConfirmDialog open={redoAsk} onClose={() => setRedoAsk(false)} title={tl("montage.list.redo")} description={tl("montage.list.redoConfirm")} confirmLabel={tl("montage.list.redo")}
-          onConfirm={() => { setRedoAsk(false); pickTl(null); setProj((p) => ({ ...p, words: [], cards: [], captionOmittedWordIds: [] })); void recognise(speechLang()); }} />
+          onConfirm={() => { setRedoAsk(false); pickTl(null); setProj((p) => ({ ...p, words: [], cards: [], captionOmittedWordIds: [] })); void getWords(speechLang(), { fresh: true }); }} />
         {autoOpen && (() => {
           const montage: AutoPhase = claude.phase ? "running" : proj.claude ? "done" : claude.error ? "failed" : claude.autoWaiting && !waitWords && !asr.busy ? "running" : "wait";
           const render: AutoPhase = !autoRender ? "wait" : exportState?.running ? "running" : exportState?.url ? "done" : exportState?.error ? "failed" : "running";
           const detail = montage === "running" ? `${claude.busyText}${claude.elapsed > 0 ? ` ${claude.elapsed} ${tl("montage.tl.sec")}` : ""}`
-            : render === "running" ? tl("montage.autoRun.renderDetail", { pct: Math.round((exportState?.progress ?? 0) * 100) }) : asr.busy ? asrLabel(asr.progress) : waitWords ? tl("montage.auto.waiting") : "";
+            : render === "running" ? tl("montage.autoRun.renderDetail", { pct: Math.round((exportState?.progress ?? 0) * 100) }) : asr.busy ? asrLabel(asr, mp.duration) : waitWords ? tl("montage.auto.waiting") : "";
           return <AutoRunDialog title={title} words={mp.words.length} asrBusy={asr.busy} waitWords={waitWords} montage={montage} render={render} detail={detail} genre={initialGenre} error={claude.error || exportState?.error || ""}
+            noSpeech={claude.noSpeech} onNoSpeechRun={() => claude.runWithoutSpeech()}
             result={exportState?.url ? { url: exportState.url, seconds: exportState.seconds, bytes: exportState.bytes, saved: exportState.saved, uploading: exportState.uploading } : null}
             scores={claude.scoresView} suggest={<BrandSuggestCard ed={ed} />}
             onHide={() => setAutoOpen(false)}
@@ -834,10 +890,33 @@ function KeysHelp({ onClose }: { onClose: () => void }) {
   );
 }
 
-function asrLabel(p: AsrProgress | null): string {
-  if (!p) return tl("montage.ed.asrRunning");
-  const pct = Math.round(Math.min(1, Math.max(0, p.progress)) * 100);
-  if (p.phase === "download") return tl("montage.ed.asrDownload", { pct });
-  if (p.phase === "model-load") return tl("montage.ed.asrLoad", { pct });
-  return tl("montage.ed.asrRunning");
+export type AsrState = { busy: boolean; progress: AsrProgress | null; error: string; step?: "stored" | "device" | "server"; since?: number };
+
+/** «Распознаю речь… N%» (one percent across the model download, its loading and the recognition; the server's run by its time). */
+export function asrLabel(a: Pick<AsrState, "progress" | "step" | "since">, durationSec: number): string {
+  if (a.step === "stored") return tl("montage.speech.stored");
+  const pct = speechPercent({ step: a.step, phase: a.progress?.phase, progress: a.progress?.progress, elapsedSec: a.since ? (Date.now() - a.since) / 1000 : 0, durationSec });
+  if (a.step === "server") return tl("montage.speech.server", { pct });
+  if (a.progress?.phase === "download") return tl("montage.ed.asrDownload", { pct });
+  if (a.progress?.phase === "model-load") return tl("montage.ed.asrLoad", { pct });
+  if (!a.step && !a.progress) return tl("montage.ed.asrRunning");
+  return tl("montage.speech.running", { pct });
+}
+
+/** «Только титры» and «Сделать титры»: what is happening with the words, and the next step when they did not come. */
+function CaptionsOnlyStatus({ ed, onText }: { ed: Ed; onText: () => void }) {
+  const [, tick] = useState(0);
+  useEffect(() => { if (!ed.asr.busy) return; const id = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(id); }, [ed.asr.busy]);
+  if (ed.asr.busy) return <p className="card p-3 text-sm font-semibold" role="status" data-testid="captions-only-status" data-state="running">{asrLabel(ed.asr, ed.mp.duration)}</p>;
+  if (ed.capOnly === "done" && ed.mp.cards.length) return <p className="card bg-ok/10 p-3 text-sm font-semibold" role="status" data-testid="captions-only-status" data-state="done">{tl("montage.capOnly.ready")}</p>;
+  if ((ed.capOnly === "silent" || ed.capOnly === "failed") && !ed.mp.words.length) return (
+    <div className="card space-y-2 p-3 text-sm" role="alert" data-testid="captions-only-status" data-state={ed.capOnly}>
+      <p>{ed.capOnly === "silent" ? tl("montage.speech.silentCaptions") : ed.asr.error}</p>
+      <div className="flex flex-wrap gap-2">
+        {ed.capOnly === "failed" && <button type="button" className="btn-primary" onClick={ed.makeCaptions} data-testid="captions-only-retry">{tl("montage.capOnly.retry")}</button>}
+        <button type="button" className="btn-ghost" onClick={onText} data-testid="captions-only-text">{tl("montage.capOnly.pasteText")}</button>
+      </div>
+    </div>
+  );
+  return null;
 }

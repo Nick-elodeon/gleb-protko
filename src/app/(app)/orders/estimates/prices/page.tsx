@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { PageHeader } from "@/components/ui";
-import { canReadEstimates, canSeeCost, canWriteEstimates, listCatalogAll, loadRules } from "@/lib/estimates/service";
+import { canReadEstimates, canSeeCost, canWriteEstimates, listCatalogAll, loadRules, stripCostRules } from "@/lib/estimates/service";
 import { PriceScreen } from "@/components/estimates/prices";
 import { t } from "@/i18n";
 
@@ -16,7 +16,7 @@ export default async function PricesPage() {
   return (
     <div className="page-wide">
       <PageHeader back={{ href: "/orders/estimates", label: t("estimates.ui.title") }} title={t("estimates.prices.title")} sub={t("estimates.prices.sub")} />
-      <PriceScreen initialItems={items} initialRules={rules} canWrite={canWriteEstimates(s)} canCost={cost} />
+      <PriceScreen initialItems={items} initialRules={cost ? rules : stripCostRules(rules)} canWrite={canWriteEstimates(s)} canCost={cost} />
     </div>
   );
 }

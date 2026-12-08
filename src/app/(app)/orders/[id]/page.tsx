@@ -115,8 +115,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
         actions={<>
           <Link href={inboxHref} className="btn-ghost min-h-[44px]"><Icon name="chat" className="h-4 w-4" /><span className="max-sm:sr-only">{tl("orders.id.perepiska")}</span></Link>
           {sewing && live && <Link href={`/orders/${o.id}/quote`} className="btn-ghost min-h-[44px] max-sm:hidden">{tl("orders.common.kp", { number: live.number })}</Link>}
-          {estimates[0] ? <Link href={`/orders/estimates/${estimates[0].id}`} className="btn-ghost min-h-[44px] max-sm:hidden">{tl("estimates.ui.estimateN", { number: estimates[0].number })}</Link>
-            : canWriteEstimates(session) && sewing ? <NewEstimateButton orderId={o.id} className="btn-ghost min-h-[44px] max-sm:hidden" /> : null}
+          {estimates[0] ? <Link href={`/orders/estimates/${estimates[0].id}`} className="btn-ghost min-h-[44px]">{tl("estimates.ui.estimateN", { number: estimates[0].number })}</Link>
+            : canWriteEstimates(session) && sewing ? <NewEstimateButton orderId={o.id} className="btn-ghost min-h-[44px]" /> : null}
         </>} />
       {canEdit
         ? <div className="mb-4"><OrderStepper id={o.id} stages={stages} current={o.stage} needsQuote={sewing && o.stage === "quote" && !quote} quiet /></div>

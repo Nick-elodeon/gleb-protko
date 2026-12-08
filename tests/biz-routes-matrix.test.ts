@@ -468,6 +468,22 @@ describe("права по предприятию на записывающих �
   }
 });
 
+// «Расчёт смет»: читающие маршруты — админ Polar получает 403, менеджер HomeStory и владелец — 200.
+describe("сметы: GET-маршруты по предприятию", () => {
+  const gets: [string, (f: F) => Record<string, string>][] = [
+    ["estimates GET", () => ({})], ["estimates/[id] GET", (x) => ({ id: x.hEstimate.id })],
+    ["estimates/[id]/pdf GET", (x) => ({ id: x.hEstimate.id })], ["estimates/catalog GET", () => ({})],
+  ];
+  for (const [key, p] of gets) {
+    it(`${key}: Polar — 403, HomeStory и владелец — 200`, async () => {
+      expect((await call(key, actors.pol, { p })).status).toBe(403);
+      const mine = await call(key, actors.hs, { p });
+      expect(mine.status, mine.text).toBe(200);
+      expect((await call(key, actors.owner, { p })).status).toBe(200);
+    });
+  }
+});
+
 // Перенесено из проверки (audit/review_w3/biz-routes.test.ts): подтверждённые дыры закрыты, а своё предприятие и владелец работают.
 describe("подтверждённые дыры: чужое — 403, своё и владелец — проходят", () => {
   const rows: [string, "hs" | "pol", "hs" | "pol", (f: F) => unknown][] = [

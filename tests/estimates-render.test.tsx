@@ -22,7 +22,7 @@ const view = { id: "00000000-0000-4000-8000-000000000001", number: 425, status: 
 describe("estimate screens", () => {
   it("editor: sheet blocks in the sheet's order, totals equal the calculator", () => {
     const html = renderToStaticMarkup(<EstimateEditor initial={view} rules={DEFAULT_RULES} catalog={catalog} canWrite canCost requisites="SIA X" />);
-    const order = ["Pasūtījuma parametri", "Detalizēti parametri", "Papildus pakalpojumi", "Montāžas maksa", "Piegāde uz adresi", "Piezīmes", "Priekšapmaksa", "Pašizmaksas aprēķins"].map((s) => html.indexOf(s));
+    const order = ["Pasūtījuma parametri", "Detalizēti parametri", "Papildus pakalpojumi", "Montāžas maksa", "Piezīmes", "Piegāde uz adresi", "Priekšapmaksa", "Pašizmaksas aprēķins"].map((s) => html.indexOf(s));
     expect(order.every((i) => i > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     const r = calcEstimate(doc, DEFAULT_RULES, catalog);

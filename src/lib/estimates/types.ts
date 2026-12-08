@@ -47,6 +47,8 @@ export const LineInput = z.object({
   why: str(400).nullable().default(null),
   /** The smart fill had no price for it: highlighted until a price is typed. */
   needs: z.enum(["price", "choice"]).nullable().default(null),
+  /** What the smart fill suggested (name, qty, price, discount): a cell that differs is a hand override, kept on refill; ↺ returns to it. */
+  sv: z.object({ name: str(160), qty: z.number(), price: cents, discount: pct }).nullable().default(null),
 });
 export type LineInput = z.infer<typeof LineInput>;
 
@@ -74,6 +76,8 @@ export const ExtraInput = z.object({
   cost: cents.nullable().default(null),
   why: str(400).nullable().default(null),
   needs: z.enum(["price", "choice"]).nullable().default(null),
+  /** Smart suggestion of this line (see LineInput.sv); null = added by hand (kept on refill). */
+  sv: z.object({ name: str(160), variant: str(160), qty: z.number(), price: cents, discount: pct }).nullable().default(null),
 });
 export type ExtraInput = z.infer<typeof ExtraInput>;
 
@@ -89,7 +93,7 @@ export const PositionInput = z.object({
   cornice: qty.default(null),
   blocks: z.array(BlockInput).max(12).default([]),
   extras: z.array(ExtraInput).max(40).default([]),
-  montage: z.object({ kind: z.enum(MONTAGE_KINDS).default("curtain"), price: cents.nullable().default(null), why: str(400).optional() }).default({ kind: "curtain", price: null }),
+  montage: z.object({ kind: z.enum(MONTAGE_KINDS).default("curtain"), price: cents.nullable().default(null), why: str(400).optional(), sv: cents.optional() }).default({ kind: "curtain", price: null }),
   note: str(500).default(""),
   /**
    * Smart fill of this position: what was understood (`input`, a SmartPosition of src/lib/estimates/smart) and the defaults it

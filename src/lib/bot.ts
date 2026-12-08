@@ -262,29 +262,35 @@ export async function handleUpdate(u: TgUpdate) {
     if (linked && m.reply_to_message && t.trim() && await handleReply(chatId, linked, m.reply_to_message.message_id, t.trim())) return;
   }
 
-  // ---- «смета» (HomeStory): a voice note or a text describing windows → a draft estimate with a link (nothing goes to the client)
-  if (linked && psession && text && !text.startsWith("/")) {
+  // ---- «смета» (HomeStory): a voice note or a text → a draft estimate with a link (nothing goes to the client).
+  // An explicit «смета …» / «tāme …» is taken here; a plain dictation «2.4 на 2.6 тюль…» only after a post edit, a material
+  // description and a quick task had their turn (below), so «тюль 2.4 на 2.6 купить завтра» stays a task.
+  const tryEstimate = async (explicitOnly: boolean): Promise<boolean> => {
+    if (!linked || !psession || !text || text.startsWith("/")) return false;
     const est = await import("./estimates/bot");
     const intent = est.estimateIntent(text);
+    if (!intent.match || (explicitOnly && !intent.explicit)) return false;
     const { canWriteEstimates } = await import("./estimates/service");
-    if (intent.match && (intent.explicit || canWriteEstimates(psession))) {
-      const loc = localeOf(linked);
-      await pultSay(chatId, tgm.escapeHtml(tr(loc, "estimate.working")));
-      try {
-        const r = await est.estimateFromBot({ user: linked, session: psession, text, via: viaVoice ? "voice" : "text", locale: loc });
-        const { linkLine } = await import("./tgpult/io");
-        return void await pultSay(chatId, r.html + (r.path ? linkLine(r.path) : ""), r.path ? [pultRow(pultUrl(tr(loc, "estimate.open"), r.path))] : undefined);
-      } catch (e) {
-        console.error("[bot:estimate]", e);
-        return void await pultSay(chatId, tgm.escapeHtml(tr(loc, "estimate.failed")));
-      }
+    if (!intent.explicit && !canWriteEstimates(psession)) return false;
+    const loc = localeOf(linked);
+    await pultSay(chatId, tgm.escapeHtml(tr(loc, "estimate.working")));
+    try {
+      const r = await est.estimateFromBot({ user: linked, session: psession, text, via: viaVoice ? "voice" : "text", locale: loc });
+      const { linkLine } = await import("./tgpult/io");
+      await pultSay(chatId, r.html + (r.path ? linkLine(r.path) : ""), r.path ? [pultRow(pultUrl(tr(loc, "estimate.open"), r.path))] : undefined);
+    } catch (e) {
+      console.error("[bot:estimate]", e);
+      await pultSay(chatId, tgm.escapeHtml(tr(loc, "estimate.failed")));
     }
-  }
+    return true;
+  };
+  if (await tryEstimate(true)) return;
 
   // ---- other staff: a task from one line, otherwise the short help
   if (!studio) {
     if (!text || !linked || !psession) return void (text && await say(chatId, STAFF_HELP));
     if (!text.startsWith("/") && await pult.handleQuickText({ chatId, user: linked, session: psession, text, via: viaVoice ? "voice" : "text" })) return;
+    if (await tryEstimate(false)) return;
     return void await say(chatId, STAFF_HELP);
   }
   const s = await session(chatId);
@@ -341,6 +347,9 @@ export async function handleUpdate(u: TgUpdate) {
 
   // ---- a task in one line (the same parser as the web), otherwise Jarvis
   if (linked && psession && !text.startsWith("/") && await pult.handleQuickText({ chatId, user: linked, session: psession, text, via: viaVoice ? "voice" : "text" })) return;
+
+  // ---- a dictated measurement without the word «смета» (after the post edit, the material description and a quick task)
+  if (await tryEstimate(false)) return;
 
   // ---- otherwise: Jarvis
   if (!(await aiReady())) return void await tgm.sendText(chatId, "ИИ пока не подключён. Владелец может добавить ключ: Автопилот → ИИ и бюджет.");

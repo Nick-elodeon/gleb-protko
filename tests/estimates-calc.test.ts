@@ -151,3 +151,26 @@ describe("catalog seed (C-catalog + Tkalns)", () => {
     expect(kr && kr.price).toBe(Math.round((kr!.cost ?? 0) * 2.42));
   });
 });
+
+describe("parse guards", () => {
+  it("M5: windows, ratios, quantities and prices not said in the text go back to automatic and are listed to check", async () => {
+    const { dropUnsupported } = await import("@/lib/estimates/parse");
+    const out = { clientName: "", clientPhone: "", clientAddress: "", place: "", delivery: null, montage: null, discountPercent: null, notes: "",
+      positions: [{ room: "Virtuve", productType: "curtains" as const, windows: 3, widthM: 2.4, heightM: 2.6, corniceM: null, cornice: false, note: "", toCheck: [],
+        blocks: [{ kind: "blackout" as const, fabric: "Blek 24", fold: 1.5 }], extras: [{ name: "Koka žalūzija", variant: "", qty: 4, priceEur: 214 }] }] };
+    const d = dropUnsupported(out, "кухня два окна 2.4 на 2.6, плотные Blek 24, деревянные жалюзи");
+    expect(d.positions[0]).toMatchObject({ windows: 1, blocks: [{ fold: null }], extras: [{ qty: null, priceEur: null }] });
+    expect(d.positions[0].toCheck).toEqual(expect.arrayContaining(["окон", "сборка", "цена", "кол-во"]));
+    const ok = dropUnsupported({ ...out, positions: [{ ...out.positions[0], windows: 2 }] }, "три окна? нет, два окна 2.4 на 2.6 1:1.5, жалюзи 4 шт по 214");
+    expect(ok.positions[0]).toMatchObject({ windows: 2, blocks: [{ fold: 1.5 }], extras: [{ qty: 4, priceEur: 214 }] });
+  });
+  it("L6 / M4: the simple parser cuts fabric names at the next instruction and finds a lower-case place", async () => {
+    const { roughParse } = await import("@/lib/estimates/parse");
+    const r = roughParse("кухня 2,4 на 2,6 тюль Yildiz плотные Blek 24 1:1.5 монтаж доставка в юрмалу");
+    expect(r.positions[0].blocks.map((b) => b.fabric)).toEqual(["Yildiz", "Blek 24"]);
+    expect(r.place).toBe("Jūrmala");
+    expect(r.delivery).toBe(true);
+    const v = roughParse("спальня 1,8 на 2,5 бархат Mv2213 монтаж доставка");
+    expect(v.positions[0].blocks[0].fabric).toBe("Mv2213");
+  });
+});

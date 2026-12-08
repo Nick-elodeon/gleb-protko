@@ -17,6 +17,7 @@ import { findItem } from "./calc";
 import { newBlock, newDoc, newExtra, newPosition } from "./blank";
 import { zoneForPlace } from "./rules";
 import { fillDoc, smartInputFromParse } from "./fill";
+import { placeInText } from "./smart";
 import { BLOCK_KINDS, type BlockKind, type CatalogItem, type EstimateDoc, type EstimateRules } from "./types";
 
 const meters = z.number().positive().max(30).nullable().default(null);
@@ -83,6 +84,34 @@ export function validateParse(out: EstimateParseOutput, source: string): string[
   return issues;
 }
 
+const NUM_WORDS: Record<string, number> = {
+  один: 1, одно: 1, одна: 1, два: 2, две: 2, три: 3, четыре: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9, десять: 10,
+  viens: 1, divi: 2, trīs: 3, tris: 3, četri: 4, pieci: 5, seši: 6, septiņi: 7, astoņi: 8, deviņi: 9, desmit: 10,
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+};
+/**
+ * Numbers the model must not invent: window counts, gathering ratios, quantities and prices of extra lines must be said in the
+ * text (as digits or words); otherwise they go back to «automatic» (windows 1, ratio by the rules, qty / price empty → «needs price»)
+ * and the field is listed in «проверить».
+ */
+export function dropUnsupported(out: EstimateParseOutput, source: string): EstimateParseOutput {
+  const nums = textNumbers(source);
+  for (const w of source.toLowerCase().match(/\p{L}+/gu) ?? []) if (w in NUM_WORDS) nums.push(NUM_WORDS[w]);
+  const has = (v: number) => nums.some((n) => Math.abs(n - v) < 0.006);
+  const o = structuredClone(out);
+  for (const p of o.positions) {
+    const check = new Set(p.toCheck);
+    if (p.windows > 1 && !has(p.windows)) { p.windows = 1; check.add("окон"); }
+    for (const b of p.blocks) if (b.fold !== null && !has(b.fold) && !(b.fold === 2 && /1\s*:\s*2/.test(source))) { b.fold = null; check.add("сборка"); }
+    for (const e of p.extras) {
+      if (e.priceEur !== null && !has(e.priceEur)) { e.priceEur = null; check.add("цена"); }
+      if (e.qty !== null && e.qty > 1 && !has(e.qty)) { e.qty = null; check.add("кол-во"); }
+    }
+    p.toCheck = [...check].slice(0, 8);
+  }
+  return o;
+}
+
 export const estimateParserAgent = defineAgent({
   key: "estimate_parser",
   title: "Смета из описания",
@@ -134,12 +163,15 @@ export function roughParse(text: string): EstimateParseOutput {
     const dense = /(плотн\p{L}*|блэкаут|blackout|затемн\p{L}*|blek|deko bo)\s*([\p{L}\d.\- ]{0,24})/iu.exec(part);
     const curtain = /(портьер\p{L}*|бархат\p{L}*|\bmv\s*\d+)\s*([\p{L}\d.\- ]{0,24})?/iu.exec(part);
     const clean = (m: RegExpExecArray) => (/^(yildiz|goksu|peri|vual|blek|deko bo|mv)/i.test(m[1]) ? `${m[1]} ${m[2] ?? ""}` : m[2] ?? "")
-      .replace(/(?:^|\s+)(?:на|с|со|и|в|под|лент\p{L}*|карниз\p{L}*)(?!\p{L}).*$/iu, "").trim();
+      // stop at the next instruction word (the simple parser has no commas to rely on): «Yildiz плотные Blek 24 1:1.5» → «Yildiz»
+      .replace(/(?:^|\s+)(?:на|с|со|и|в|под|для|лент\p{L}*|карниз\p{L}*|шин\p{L}*|монтаж\p{L}*|доставк\p{L}*|плотн\p{L}*|тюл\p{L}*|вуал\p{L}*|портьер\p{L}*|бархат\p{L}*|блэкаут\p{L}*|затемн\p{L}*|окн\p{L}*|окон|скидк\p{L}*|римск\p{L}*|жалюзи|сборк\p{L}*)(?!\p{L}).*$/iu, "")
+      .replace(/\s+\d$/u, "").trim();
     if (tulle) blocks.push({ kind: "tulle", fabric: clean(tulle), fold: null });
     if (dense) blocks.push({ kind: "blackout", fabric: clean(dense), fold: null });
     if (curtain) blocks.push({ kind: "curtain", fabric: clean(curtain), fold: null });
-    const roman = /римск|romie/iu.test(part);
-    if (roman) blocks.push({ kind: "roman", fabric: "", fold: null });
+    const romanM = /(?:римск\p{L}*|romieš\p{L}*)(?:\s+штор\p{L}*)?\s*([\p{L}\d.\- ]{0,30})/iu.exec(part);
+    const roman = !!romanM;
+    if (romanM) blocks.push({ kind: "roman", fabric: clean([romanM[0], "", romanM[1]] as unknown as RegExpExecArray), fold: null });
     const fold = /1\s*:\s*(\d(?:[.,]\d+)?)/.exec(part);
     if (fold) for (const b of blocks) if (b.kind !== "roman") b.fold = Number(fold[1].replace(",", "."));
     const cornice = /(?:карниз|шина|sliede|karnīz)\p{L}*\s*(\d+(?:[.,]\d+)?)?/iu.exec(part);
@@ -153,12 +185,15 @@ export function roughParse(text: string): EstimateParseOutput {
       cornice: !!cornice, note: "", toCheck: [],
     });
   }
-  const place = /(?:доставк\p{L}*|piegāde)\s*(?:в|до|uz)?\s*([\p{Lu}][\p{L}-]+)/u.exec(text)?.[1] ?? "";
+  // Delivery place by word stems in any case / declension («доставка в юрмалу», «Jūrmalā»), the smart model's list of places.
+  const found = placeInText(text);
+  const said = /(?:доставк\p{L}*|piegād\p{L}*)\s*(?:в|во|до|на|uz)?\s*([\p{L}-]{3,})/iu.exec(text)?.[1] ?? "";
+  const place = found && found.zone !== "none" ? placeLv(said ? said[0].toUpperCase() + said.slice(1) : found.stem) : said && !/^(без|нет|не)$/iu.test(said) ? said[0].toUpperCase() + said.slice(1) : "";
   const phone = /(?:\+?371\s?)?\b[26]\d{7}\b/.exec(text)?.[0] ?? "";
   const discount = /скидк\p{L}*\s*(\d+(?:[.,]\d+)?)\s*%|(\d+(?:[.,]\d+)?)\s*%\s*скидк/iu.exec(text);
   return {
     clientName: "", clientPhone: phone, clientAddress: "", place,
-    delivery: /без доставк|сам\p{L}* забер|самовывоз/iu.test(text) ? false : /доставк|piegād/iu.test(text) ? true : null,
+    delivery: found?.zone === "none" || /без доставк|сам\p{L}* забер|самовывоз/iu.test(text) ? false : /доставк|piegād/iu.test(text) ? true : null,
     montage: /без монтаж/iu.test(text) ? false : /монтаж|montāž|установк/iu.test(text) ? true : null,
     discountPercent: discount ? Number((discount[1] ?? discount[2]).replace(",", ".")) : null,
     positions, notes: "",
@@ -261,7 +296,7 @@ export async function parseToDoc(text: string, ctx: { rules: EstimateRules; cata
     r = await runAgent<EstimateParseInput, EstimateParseOutput>("estimate_parser", entity, { ...input, repair: `Ответ отклонён проверкой: ${r.issues.slice(0, 5).join("; ")}. Исправь именно это.` }, ctx.actor, { business: "homestory", noManualStep: true });
   }
   if (r.mode === "ai" && r.output && r.output.positions.length) {
-    const b = buildSmartDoc(r.output, ctx.rules, ctx.catalog, ctx.base);
+    const b = buildSmartDoc(dropUnsupported(r.output, text), ctx.rules, ctx.catalog, ctx.base);
     return { doc: b.doc, assumptions: b.assumptions, mode: "ai", reason: null, reasonText: null, runId: r.runId, positions: r.output.positions.length };
   }
   const rough = roughParse(text);

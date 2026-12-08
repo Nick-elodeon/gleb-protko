@@ -215,6 +215,87 @@ describe("estimates API", () => {
     expect(p2.smart.assumptions.some((a: { key: string; item?: number }) => a.key === "panels" && a.item === 0)).toBe(false);
   });
 
+  it("H1: purchase prices never reach a role without the cost right, and its saves never wipe them", async () => {
+    box.s = sess("owner");
+    ai.next = null;
+    const e = (await (await list.POST(req("/api/estimates", "POST", { text: TEXT }))).json()).estimate;
+    const own = structuredClone(e.doc);
+    own.costOther = 1500;
+    own.positions[0].extras[0].cost = 900;
+    own.positions[0].blocks[0].lines.fabric.cost = 700;
+    const o1 = (await (await one.PATCH(req(`/api/estimates/${e.id}`, "PATCH", { doc: own, rev: e.rev }), ctx(e.id))).json()).estimate;
+    const costKeys = (x: unknown): string[] => {
+      const out: string[] = [];
+      const walk = (v: unknown, path: string) => {
+        if (Array.isArray(v)) v.forEach((y, i) => walk(y, `${path}[${i}]`));
+        else if (v && typeof v === "object") for (const [k, y] of Object.entries(v)) { if (/cost/i.test(k) && typeof y === "number" && y !== 0) out.push(`${path}.${k}`); walk(y, `${path}.${k}`); }
+      };
+      walk(x, "");
+      return out;
+    };
+    expect(costKeys(o1).length).toBeGreaterThan(0); // the owner sees them
+    // a manager without the finance flag: GET, PATCH answer, actions, catalog rules — no purchase numbers anywhere
+    box.s = sess("manager", ["homestory"]);
+    const got = (await (await one.GET(req(`/api/estimates/${e.id}`), ctx(e.id))).json()).estimate;
+    expect(costKeys(got)).toEqual([]);
+    const mdoc = structuredClone(got.doc);
+    mdoc.client.name = "Manager edit";
+    const m1 = await (await one.PATCH(req(`/api/estimates/${e.id}`, "PATCH", { doc: mdoc, rev: got.rev }), ctx(e.id))).json();
+    expect(costKeys(m1)).toEqual([]);
+    const sug = await (await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "suggest", positionId: got.doc.positions[0].id, rev: m1.estimate.rev }), ctx(e.id))).json();
+    expect(costKeys(sug.estimate)).toEqual([]);
+    const rf = await (await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "refresh_prices", rev: sug.estimate.rev }), ctx(e.id))).json();
+    expect(costKeys(rf)).toEqual([]);
+    const c = await (await cat.GET()).json();
+    expect(costKeys(c)).toEqual([]);
+    // the owner still has the stored purchase prices after the manager's saves
+    box.s = sess("owner");
+    const back = (await (await one.GET(req(`/api/estimates/${e.id}`), ctx(e.id))).json()).estimate;
+    expect(back.doc.client.name).toBe("Manager edit");
+    expect(back.doc.costOther).toBe(1500);
+    expect(back.doc.positions[0].extras.find((x: { name: string }) => x.name === "Sliedes").cost).toBe(900);
+    expect(back.doc.positions[0].blocks[0].lines.fabric.cost).toBe(700);
+    expect(back.rulesSnap.kinds.tulle.workCost).toBeGreaterThan(0);
+  });
+
+  it("H3: link / unlink an order returns the new document and revision; the next autosave goes through", async () => {
+    box.s = sess("owner");
+    const S = dbm.schema;
+    const [c] = await dbm.db().insert(S.contacts).values({ name: "Anna", businesses: ["homestory"] }).returning();
+    const [o] = await dbm.db().insert(S.orders).values({ number: 7002, contactId: c.id, kind: "sewing", address: "Rīga" }).returning();
+    const e = (await (await list.POST(req("/api/estimates", "POST", {}))).json()).estimate;
+    const l = (await (await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "link_order", orderId: o.id }), ctx(e.id))).json()).estimate;
+    expect(l.rev).toBe(e.rev + 1);
+    expect(l.doc.client.name).toBe("Anna");
+    const ok = await one.PATCH(req(`/api/estimates/${e.id}`, "PATCH", { doc: { ...l.doc, notes: "x" }, rev: l.rev }), ctx(e.id));
+    expect(ok.status).toBe(200);
+    // deleting the order leaves the estimate unlinked (FK on delete set null, 0045)
+    await dbm.db().delete(S.orders).where((await import("drizzle-orm")).eq(S.orders.id, o.id));
+    expect((await (await one.GET(req(`/api/estimates/${e.id}`), ctx(e.id))).json()).estimate.orderId).toBeNull();
+  });
+
+  it("M2: refresh / «Подобрать строки» / chips keep hand-typed prices and hand-added lines of a smart position", async () => {
+    box.s = sess("owner");
+    ai.next = null;
+    const e = (await (await list.POST(req("/api/estimates", "POST", { text: TEXT }))).json()).estimate;
+    const doc = structuredClone(e.doc);
+    doc.positions[0].blocks[0].lines.fabric.price = 1234;
+    doc.positions[0].extras.push({ id: "handline1", name: "Atsējs", variant: "zelts", qty: 2, unit: "gab.", price: 1500, discount: 0, auto: null, rail: false, cost: null, why: null, needs: null, sv: null });
+    const s1 = (await (await one.PATCH(req(`/api/estimates/${e.id}`, "PATCH", { doc, rev: e.rev }), ctx(e.id))).json()).estimate;
+    const pid = s1.doc.positions[0].id;
+    const keep = (est: { doc: typeof doc }) => {
+      expect(est.doc.positions[0].blocks[0].lines.fabric.price).toBe(1234);
+      expect(est.doc.positions[0].extras.some((x: { id: string; price: number }) => x.id === "handline1" && x.price === 1500)).toBe(true);
+    };
+    const r1 = (await (await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "refresh_prices", rev: s1.rev }), ctx(e.id))).json()).estimate;
+    keep(r1);
+    const r2 = (await (await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "suggest", positionId: pid, rev: r1.rev }), ctx(e.id))).json()).estimate;
+    keep(r2);
+    const a = r2.doc.positions[0].smart.assumptions.find((x: { options?: unknown[] }) => x.options?.length);
+    const r3 = (await (await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "suggest", positionId: pid, rev: r2.rev, choice: { key: a.key, item: a.item, value: a.options[a.options.length - 1].value } }), ctx(e.id))).json()).estimate;
+    keep(r3);
+  });
+
   it("rights: staff and a Polar-only manager get 403; a viewer reads but cannot write", async () => {
     box.s = sess("staff", ["homestory"]);
     expect((await list.GET(req("/api/estimates"))).status).toBe(403);

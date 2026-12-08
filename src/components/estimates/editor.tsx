@@ -78,6 +78,29 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
     return () => { window.removeEventListener("keydown", key); window.removeEventListener("beforeunload", leave); };
   }, [flush]);
 
+  /** Take the server's document and revision (after an action that saved it). */
+  const adopt = (e: { doc: EstimateDoc; rev: number }) => {
+    setDoc(e.doc); revRef.current = e.rev; setMeta((m) => ({ ...m, rev: e.rev }));
+    dirty.current = false; setSave("saved");
+  };
+  /** 409 banner: reload the stored document; the person's unsaved version can be put back on top of it with one click. */
+  const reload = async () => {
+    const mine = docRef.current;
+    try {
+      const res = await api<{ estimate: { doc: EstimateDoc; rev: number; status: EstimateStatus; orderId: string | null } }>(`/api/estimates/${initial.id}`);
+      adopt(res.estimate); setMeta((m) => ({ ...m, status: res.estimate.status, orderId: res.estimate.orderId }));
+      setConflict(false);
+      toast.show({ text: t("estimates.ui.reloaded"), tone: "neutral", ms: 15000, action: { label: t("estimates.ui.reapply"), onClick: () => { setDoc(mine); dirty.current = true; setSave("dirty"); } } });
+    } catch (e) { toast.error(e); }
+  };
+  /** Save first, then open the PDF (it is made from the stored document). */
+  const openPdf = async (download: boolean) => {
+    const w = download ? null : window.open("about:blank", "_blank");
+    await flush();
+    const url = `/api/estimates/${initial.id}/pdf?lang=${pdfLang}${download ? "&download=1" : ""}`;
+    if (w) w.location.href = url; else window.location.href = url;
+  };
+
   const act = async <T,>(body: unknown, ok?: string): Promise<T | null> => {
     await flush();
     try { const res = await api<T>(`/api/estimates/${initial.id}`, { method: "POST", body }); if (ok) toast.ok(ok); return res; } catch (e) { toast.error(e); return null; }
@@ -140,7 +163,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
 
       {conflict && (
         <div role="alert" className="card border-bad/40 bg-bad/5 p-3 text-small">
-          {t("estimates.ui.conflict")} <button type="button" className="btn-ghost ml-2" onClick={() => router.refresh()}>{t("estimates.ui.reload")}</button>
+          {t("estimates.ui.conflict")} <button type="button" className="btn-ghost ml-2" onClick={() => void reload()}>{t("estimates.ui.reload")}</button>
         </div>
       )}
 
@@ -189,7 +212,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
             <Field label="Priekšlaicīga pasūtījuma izpilde"><TextCell label={t("estimates.ui.early")} disabled={ro} value={doc.early} onChange={(v) => update((d) => { d.early = v; })} /></Field>
           </div>
         </div>
-        <OrderLink estimateId={initial.id} orderId={meta.orderId} orderNumber={meta.orderNumber} disabled={ro} onLinked={(o) => { setMeta((m) => ({ ...m, ...o })); router.refresh(); }} act={act} />
+        <OrderLink estimateId={initial.id} orderId={meta.orderId} orderNumber={meta.orderNumber} disabled={ro} onLinked={(o, e) => { setMeta((m) => ({ ...m, ...o })); if (e) adopt(e); }} act={act} />
       </section>
 
       {/* ---------------- fill from a description */}
@@ -251,6 +274,11 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
 
       {/* ---------------- transport, montage, fees, notes, choice (C17, C53..I59) */}
       <section className="card p-4">
+        {/* Piezīmes (C53) stand before the delivery / montage choice (C57..I59), as in the sheet */}
+        <div className="mb-4">
+          <div className="label">Piezīmes</div>
+          <NotesArea value={doc.notes} disabled={ro} onChange={(v) => update((d) => { d.notes = v; })} />
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <div className="label">Piegāde uz adresi</div>
@@ -291,10 +319,6 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
             <label className="flex items-center gap-2">Stāvu skaits <span className="w-20"><NumCell label={t("estimates.ui.floors")} disabled={ro} value={doc.floors} required={1} min={1} max={50} onChange={(v) => update((d) => { d.floors = Math.max(1, Math.round(v ?? 1)); })} /></span></label>
           </div>
         </details>
-        <div className="mt-3">
-          <div className="label">Piezīmes</div>
-          <textarea className="input min-h-[64px]" disabled={ro} defaultValue={doc.notes} onBlur={(e) => { const v = e.target.value; if (v !== doc.notes) update((d) => { d.notes = v; }); }} />
-        </div>
       </section>
 
       {/* ---------------- prepayment schedule (C71..J75) */}
@@ -362,8 +386,8 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
             <select aria-label={t("estimates.ui.pdfLang")} className="input w-auto py-1.5 text-small" value={pdfLang} onChange={(e) => setPdfLang(e.target.value as EstimateLang)}>
               {LANGS.map((l) => <option key={l} value={l}>PDF {l.toUpperCase()}</option>)}
             </select>
-            <a className="btn-primary" href={`/api/estimates/${initial.id}/pdf?lang=${pdfLang}`} target="_blank" rel="noopener" onClick={() => void flush()}><Icon name="note" className="h-4 w-4" />{t("estimates.ui.makePdf")}</a>
-            <a className="btn-ghost" href={`/api/estimates/${initial.id}/pdf?lang=${pdfLang}&download=1`} onClick={() => void flush()} title={t("estimates.ui.sendHint")}>{t("estimates.ui.sendClient")}</a>
+            <a className="btn-primary" href={`/api/estimates/${initial.id}/pdf?lang=${pdfLang}`} target="_blank" rel="noopener" onClick={(ev) => { ev.preventDefault(); void openPdf(false); }}><Icon name="note" className="h-4 w-4" />{t("estimates.ui.makePdf")}</a>
+            <a className="btn-ghost" href={`/api/estimates/${initial.id}/pdf?lang=${pdfLang}&download=1`} onClick={(ev) => { ev.preventDefault(); void openPdf(true); }} title={t("estimates.ui.sendHint")}>{t("estimates.ui.sendClient")}</a>
             {canWrite && <button type="button" className="btn-ghost" onClick={async () => { const res = await act<{ estimate: { id: string } }>({ action: "duplicate" }, t("estimates.ui.duplicated")); if (res) router.push(`/orders/estimates/${res.estimate.id}`); }}>{t("estimates.ui.duplicate")}</button>}
             {canWrite && meta.orderId && (
               <button type="button" className="btn-ghost" onClick={async () => { const res = await act<{ quoteId: string; orderId: string }>({ action: "to_quote" }, t("estimates.ui.toQuoteDone")); if (res) router.push(`/orders/${res.orderId}/quote?v=${res.quoteId}`); }}>{t("estimates.ui.toQuote")}</button>
@@ -376,6 +400,15 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
 }
 
 const posName = (doc: EstimateDoc, id: string) => { const i = doc.positions.findIndex((p) => p.id === id); return i < 0 ? "" : doc.positions[i].room || `#${i + 1}`; };
+
+/** Controlled notes: follows the document (fill, «Подобрать строки», reload) while not being typed in; commits on leaving the field. */
+function NotesArea({ value, disabled, onChange }: { value: string; disabled: boolean; onChange: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  const focused = useRef(false);
+  useEffect(() => { if (!focused.current) setText(value); }, [value]);
+  return <textarea className="input min-h-[64px]" aria-label="Piezīmes" disabled={disabled} value={text} onFocus={() => { focused.current = true; }} onChange={(e) => setText(e.target.value)}
+    onBlur={() => { focused.current = false; if (text !== value) onChange(text); }} />;
+}
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="block"><span className="mb-0.5 block text-micro text-muted">{label}</span>{children}</label>;
@@ -476,9 +509,9 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
                           ? <TextCell label={`${LINE_LABEL[l.key]} · Veids`} list={l.key === "fabric" ? "est-fabrics" : "est-tapes"} disabled={ro} value={b.lines[l.key].name} placeholder={l.key === "tape" ? rules.tapeName : ""}
                               onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].name = v; })} />
                           : <TextCell label={`${LINE_LABEL[l.key]} · Veids`} disabled={ro} value={b.lines[l.key].name} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].name = v; })} />}</td>
-                        <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Skaits`} disabled={ro} value={b.lines[l.key].qty} auto={l.qtyAuto} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].qty = v; })} /></td>
-                        <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Cena`} money disabled={ro} value={b.lines[l.key].price} auto={l.priceAuto} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].price = v; if (v) x.blocks[bi].lines[l.key].needs = null; })} /></td>
-                        <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Atlaide`} disabled={ro} value={b.lines[l.key].discount} auto={l.discountManual ? undefined : l.discount} max={100} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].discount = v; })} /></td>
+                        <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Skaits`} disabled={ro} value={b.lines[l.key].qty} auto={b.lines[l.key].sv?.qty ?? l.qtyAuto} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].qty = v; })} onReset={b.lines[l.key].sv ? () => set((x) => { const z = x.blocks[bi].lines[l.key]; z.qty = z.sv!.qty; }) : undefined} /></td>
+                        <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Cena`} money disabled={ro} value={b.lines[l.key].price} auto={b.lines[l.key].sv?.price ?? l.priceAuto} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].price = v; if (v) x.blocks[bi].lines[l.key].needs = null; })} onReset={b.lines[l.key].sv ? () => set((x) => { const z = x.blocks[bi].lines[l.key]; z.price = z.sv!.price; }) : undefined} /></td>
+                        <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Atlaide`} disabled={ro} value={b.lines[l.key].discount} auto={b.lines[l.key].sv ? b.lines[l.key].sv!.discount : l.discountManual ? undefined : l.discount} max={100} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].discount = v; })} onReset={b.lines[l.key].sv ? () => set((x) => { const z = x.blocks[bi].lines[l.key]; z.discount = z.sv!.discount; }) : undefined} /></td>
                         <td className="pr-3 text-right tabular-nums">{eur(l.total)}</td>
                       </tr>
                     ))}
@@ -508,13 +541,13 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
                   <tr key={e.id} className={clsx("border-t border-line", e.needs === "price" && !e.price && "bg-warn/10")} title={e.needs === "price" && !e.price ? t("estimates.ui.needsPrice") : undefined}>
                     <td className="px-3 py-1"><span className="flex items-center"><TextCell label="Nosaukums" list="est-extras" disabled={ro} value={e.name} onChange={(v) => set((x) => pickExtra(x.extras[ei], v))} /><Why text={e.why} /></span></td>
                     <td className="pr-2"><TextCell label="Veids" disabled={ro} value={e.variant} onChange={(v) => set((x) => { x.extras[ei].variant = v; })} /></td>
-                    <td className="pr-2"><NumCell label="Skaits" disabled={ro} value={e.qty} auto={pr.extras[ei]?.qtyAuto ?? undefined} onChange={(v) => set((x) => { x.extras[ei].qty = v; })} /></td>
+                    <td className="pr-2"><NumCell label="Skaits" disabled={ro} value={e.qty} auto={e.sv?.qty ?? pr.extras[ei]?.qtyAuto ?? undefined} onChange={(v) => set((x) => { x.extras[ei].qty = v; })} onReset={e.sv ? () => set((x) => { x.extras[ei].qty = x.extras[ei].sv!.qty; }) : undefined} /></td>
                     <td className="pr-2">
                       <select aria-label={t("estimates.ui.unit")} className="rounded-md border border-field-line bg-white px-1 py-1 text-small" disabled={ro} value={e.unit} onChange={(ev) => set((x) => { x.extras[ei].unit = ev.target.value; })}>
                         {["gab.", "m", "m²", "kompl."].map((u) => <option key={u} value={u}>{u}</option>)}
                       </select>
                     </td>
-                    <td className="pr-2"><NumCell label="Cena" money disabled={ro} value={e.price} onChange={(v) => set((x) => { x.extras[ei].price = v ?? 0; if (v) x.extras[ei].needs = null; })} /></td>
+                    <td className="pr-2"><NumCell label="Cena" money disabled={ro} value={e.price} auto={e.sv?.price} onChange={(v) => set((x) => { x.extras[ei].price = v ?? 0; if (v) x.extras[ei].needs = null; })} onReset={e.sv ? () => set((x) => { x.extras[ei].price = x.extras[ei].sv!.price; }) : undefined} /></td>
                     <td className="pr-2"><NumCell label="Atlaide" disabled={ro} value={e.discount || null} auto={0} max={100} onChange={(v) => set((x) => { x.extras[ei].discount = v ?? 0; })} /></td>
                     <td className="text-right tabular-nums">{eur(pr.extras[ei]?.total ?? 0)}</td>
                     <td className="text-center">{!ro && <button type="button" className="btn-quiet px-1" aria-label={t("estimates.ui.remove")} onClick={() => set((x) => { x.extras.splice(ei, 1); })}>✕</button>}</td>
@@ -532,7 +565,7 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
 
           <div className="flex flex-wrap items-center justify-end gap-3 text-small">
             <span className="text-muted">Montāžas maksa<Why text={p.montage.why} /></span>
-            <span className="w-28"><NumCell label={t("estimates.ui.montagePrice")} money disabled={ro} value={p.montage.price} auto={pr.montageAuto} onChange={(v) => set((x) => { x.montage.price = v; })} /></span>
+            <span className="w-28"><NumCell label={t("estimates.ui.montagePrice")} money disabled={ro} value={p.montage.price} auto={p.montage.sv ?? pr.montageAuto} onChange={(v) => set((x) => { x.montage.price = v; })} onReset={p.montage.sv !== undefined ? () => set((x) => { x.montage.price = x.montage.sv ?? null; }) : undefined} /></span>
             <span className="text-muted">·</span>
             <span>Kopējā summa{pr.windows > 1 ? ` (× ${pr.windows})` : ""}: <b className="tabular-nums">{eur(pr.total)}</b> <span className="text-muted">t.sk. PVN {eur(pr.vat)}</span></span>
           </div>
@@ -545,7 +578,7 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
 
 function OrderLink({ estimateId, orderId, orderNumber, disabled, onLinked, act }: {
   estimateId: string; orderId: string | null; orderNumber: number | null; disabled: boolean;
-  onLinked: (o: { orderId: string | null; orderNumber: number | null }) => void;
+  onLinked: (o: { orderId: string | null; orderNumber: number | null }, e?: { doc: EstimateDoc; rev: number }) => void;
   act: <T>(body: unknown, ok?: string) => Promise<T | null>;
 }) {
   const [q, setQ] = useState("");
@@ -563,14 +596,14 @@ function OrderLink({ estimateId, orderId, orderNumber, disabled, onLinked, act }
       {orderId ? (
         <>
           <Link className="font-semibold text-primary hover:underline" href={`/orders/${orderId}`}>{t("estimates.ui.orderN", { number: orderNumber ?? "" })}</Link>
-          {!disabled && <button type="button" className="btn-quiet" onClick={async () => { const r = await act<unknown>({ action: "link_order", orderId: null }); if (r) onLinked({ orderId: null, orderNumber: null }); }}>{t("estimates.ui.unlink")}</button>}
+          {!disabled && <button type="button" className="btn-quiet" onClick={async () => { const r = await act<{ estimate: { doc: EstimateDoc; rev: number } }>({ action: "link_order", orderId: null }); if (r) onLinked({ orderId: null, orderNumber: null }, r.estimate); }}>{t("estimates.ui.unlink")}</button>}
         </>
       ) : disabled ? <span className="text-muted">—</span> : open ? (
         <div className="relative w-full max-w-md">
           <input autoFocus className="input py-1" placeholder={t("estimates.ui.orderSearch")} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }} />
           <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-lg border border-line bg-white shadow-lg">
             {list.map((o) => (
-              <li key={o.id}><button type="button" className="w-full px-3 py-1.5 text-left hover:bg-stone" onClick={async () => { const r = await act<unknown>({ action: "link_order", orderId: o.id }, t("estimates.ui.linked")); if (r) { onLinked({ orderId: o.id, orderNumber: o.number }); setOpen(false); } }}>
+              <li key={o.id}><button type="button" className="w-full px-3 py-1.5 text-left hover:bg-stone" onClick={async () => { const r = await act<{ estimate: { doc: EstimateDoc; rev: number } }>({ action: "link_order", orderId: o.id }, t("estimates.ui.linked")); if (r) { onLinked({ orderId: o.id, orderNumber: o.number }, r.estimate); setOpen(false); } }}>
                 <b>№{o.number}</b> {o.client} <span className="text-muted">{o.address}</span></button></li>
             ))}
             {list.length === 0 && <li className="px-3 py-2 text-muted">{t("estimates.ui.noOrders")}</li>}

@@ -61,6 +61,16 @@ const L = {
 } as const;
 export const PDF_LANGS = Object.keys(L) as EstimateLang[];
 
+/** The sheet's standard Latvian words (prepayment rows, product types, rooms) in the RU / EN appendix; anything else as typed. */
+const WORDS: Record<string, { ru: string; en: string }> = {
+  "priekšapmaksa": { ru: "Предоплата", en: "Prepayment" }, "kārtējais maksājums": { ru: "Очередной платёж", en: "Interim payment" }, "norēķinu datums": { ru: "Окончательный расчёт", en: "Final settlement" },
+  "aizkari": { ru: "Шторы", en: "Curtains" }, "žalūzijas": { ru: "Жалюзи", en: "Blinds" }, "romiešu aizkari": { ru: "Римские шторы", en: "Roman blinds" }, "rullo žalūzijas": { ru: "Рулонные шторы", en: "Roller blinds" },
+  "virtuve": { ru: "Кухня", en: "Kitchen" }, "guļamistaba": { ru: "Спальня", en: "Bedroom" }, "viesistaba": { ru: "Гостиная", en: "Living room" }, "dzīvojamā istaba": { ru: "Гостиная", en: "Living room" },
+  "bērnu istaba": { ru: "Детская", en: "Children's room" }, "kabinets": { ru: "Кабинет", en: "Study" }, "gaitenis": { ru: "Прихожая", en: "Hallway" }, "vannas istaba": { ru: "Ванная", en: "Bathroom" },
+};
+const word = (s: string, lang: EstimateLang) => (lang === "lv" ? s : WORDS[s.trim().toLowerCase()]?.[lang] ?? s);
+const words = (s: string, lang: EstimateLang) => (lang === "lv" ? s : s.split(/\s*,\s*/).map((x) => word(x, lang)).join(", "));
+
 let fonts: { regular: TtfFont; bold: TtfFont } | null = null;
 let logo: PdfImage | null | undefined;
 function assets() {
@@ -125,8 +135,8 @@ export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { comp
   const kv = (x: number, yy: number, k: string, v: string, w: number) => {
     pdf.text(regular, 8, x, yy, k, { color: MUTED });
     const ls = wrap(bold, v || "—", 9.5, w);
-    ls.slice(0, 2).forEach((s, i) => pdf.text(bold, 9.5, x, yy - 12 - i * 11, s));
-    return 12 + Math.min(2, ls.length) * 11 + 6;
+    ls.slice(0, 4).forEach((s, i) => pdf.text(bold, 9.5, x, yy - 12 - i * 11, i === 3 && ls.length > 4 ? `${s}…` : s));
+    return 12 + Math.min(4, ls.length) * 11 + 6;
   };
   const colW = W / 2 - 10;
   let yl = y, yr = y;
@@ -150,11 +160,11 @@ export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { comp
   };
   let by = y - 16;
   const lx = M + 12, rx = M + W / 2 + 12;
-  row(lx, by, t.product, r.productType || "—"); row(rx, by, t.total, money(r.total)); by -= 15;
+  row(lx, by, t.product, words(r.productType, lang) || "—"); row(rx, by, t.total, money(r.total)); by -= 15;
   row(lx, by, t.windows, String(r.windows)); row(rx, by, t.discount, doc.discount ? `${fmtQty(doc.discount)} % (−${money(r.discount)})` : "—"); by -= 15;
   row(lx, by, t.montage, doc.montageMode === "with" ? money(r.montage) : t.noMontage); row(rx, by, t.totalDisc, `${money(r.totalWithDiscount)} €`, true); by -= 15;
   row(lx, by, t.transport, doc.delivery.mode === "client" ? t.self : money(r.delivery)); row(rx, by, t.vatIn, money(r.vat));
-  y -= boxH + 8;
+  y -= boxH + 16;
   for (const f of doc.fees.filter((x) => x.price > 0)) { pdf.text(regular, 9, lx, y, f.name || "—", { color: MUTED }); pdf.text(regular, 9.5, lx + W / 2 - 24, y, money(f.price), { align: "right" }); y -= 13; }
   if (doc.floors > 1) { pdf.text(regular, 9, lx, y, `${t.floors}: ${doc.floors}`, { color: MUTED }); y -= 13; }
   y -= 14;
@@ -174,9 +184,10 @@ export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { comp
   };
   const line = (name: string, kind: string, qty: number, price: number, disc: number, sum: number) => {
     const ks = wrap(regular, kind, 8.5, cols.qty - cols.kind - 46);
-    const h = Math.max(1, ks.length) * 10 + 4;
+    const ns = wrap(regular, name, 8.5, cols.kind - cols.name - 6);
+    const h = Math.max(1, ks.length, ns.length) * 10 + 4;
     need(h + 4);
-    pdf.text(regular, 8.5, cols.name, y, name);
+    ns.forEach((s2, i) => pdf.text(regular, 8.5, cols.name, y - i * 10, s2));
     ks.forEach((s, i) => pdf.text(regular, 8.5, cols.kind, y - i * 10, s));
     pdf.text(regular, 8.5, cols.qty, y, fmtQty(qty), { align: "right" });
     pdf.text(regular, 8.5, cols.price, y, money(price), { align: "right" });
@@ -200,7 +211,7 @@ export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { comp
   doc.positions.forEach((p, i) => {
     const pr = r.positions[i];
     need(70);
-    const name = [p.room.trim() || `#${i + 1}`, p.productType.trim()].filter(Boolean).join(" · ");
+    const name = [word(p.room.trim(), lang) || `#${i + 1}`, words(p.productType.trim(), lang)].filter(Boolean).join(" · ");
     pdf.text(bold, 10, M, y, `${t.room}: ${name}`);
     y -= 13;
     const dims = [
@@ -226,6 +237,7 @@ export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { comp
       for (const { e, x } of ex) line(e.name, e.variant, x.qty, e.price, e.discount, x.total);
       total(t.kopa, pr.extrasTotal, pr.extrasVat);
     }
+    need(pr.montage > 0 ? 62 : 46); // montage fee and the position total stay together on one page
     if (pr.montage > 0) {
       need(16);
       pdf.text(regular, 9, cols.price, y, t.montageFee, { align: "right" });
@@ -294,12 +306,14 @@ export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { comp
   y -= 20;
   rows.forEach((p, i) => {
     const res = r.payments[i];
+    const lab = wrap(regular, word(p.label, lang), 8.5, pc.date - pc.label - 8);
+    need(lab.length * 10 + 24);
     pdf.text(regular, 8.5, pc.n, y, `${i + 1}.`, { color: MUTED });
-    pdf.text(regular, 8.5, pc.label, y, p.label);
+    lab.forEach((s2, k) => pdf.text(regular, 8.5, pc.label, y - k * 10, s2));
     pdf.text(regular, 8.5, pc.date, y, fmtDate(p.date));
     if (p.amount) pdf.text(regular, 8.5, pc.sum, y, money(p.amount), { align: "right" });
     if (p.amount && res) pdf.text(regular, 8.5, pc.bal, y, money(res.balance), { align: "right" });
-    y -= 8;
+    y -= 8 + (lab.length - 1) * 10;
     pdf.line(M, y, PAGE_W - M, y, { color: LINE, width: 0.4 });
     y -= 14;
   });

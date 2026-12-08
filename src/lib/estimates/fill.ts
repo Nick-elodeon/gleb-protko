@@ -6,7 +6,7 @@
  *  - the smart result → editor positions with «why» on every line, «needs price» marks and the assumptions kept per position.
  * Pure (no DB): the same on the server and in tests.
  */
-import { suggestLines, type BlindType, type SmartInput, type SmartItem, type SmartPosition, type SmartResult } from "./smart";
+import { suggestLines, zoneOf, type BlindType, type SmartInput, type SmartItem, type SmartPosition, type SmartResult } from "./smart";
 import type { CatalogItem, EstimateDoc, EstimateRules, PositionInput } from "./types";
 import type { EstimateParseOutput } from "./parse";
 
@@ -33,7 +33,8 @@ export function smartInputFromParse(out: EstimateParseOutput): SmartInput {
   });
   return {
     positions, montage: out.montage !== false,
-    delivery: out.delivery === false ? { zone: "none" } : out.place ? { place: out.place } : out.delivery ? { zone: "riga" } : undefined,
+    // a delivery without a place: the model takes Riga and asks (delivery_zone chip)
+    delivery: out.delivery === false ? { zone: "none" } : out.place ? { place: out.place } : out.delivery ? {} : undefined,
     ...(out.discountPercent ? { orderDiscountPct: out.discountPercent } : {}),
   };
 }
@@ -87,6 +88,13 @@ export function positionsFromSmart(r: SmartResult, input: SmartInput): PositionI
     for (const e of p.extras) { const w = r.doc.why[e.id]; if (w) e.why = w.slice(0, 400); }
     const mw = r.doc.why[`${p.id}:montage`];
     if (mw) p.montage.why = mw.slice(0, 400);
+    // remember the suggestion: a cell that differs later is a hand override (kept on refill, marked «вручную»)
+    for (const b of p.blocks) for (const k of ["fabric", "work", "tape", "hooks"] as const) {
+      const l = b.lines[k];
+      l.sv = { name: l.name, qty: l.qty ?? 0, price: l.price ?? 0, discount: l.discount ?? 0 };
+    }
+    for (const e of p.extras) e.sv = { name: e.name, variant: e.variant, qty: e.qty ?? 0, price: e.price, discount: e.discount };
+    if (p.montage.price !== null) p.montage.sv = p.montage.price;
     // «needs price» marks: walk the smart lines in the order toDoc turned them into blocks / extras
     const res = r.positions[pi];
     const BLOCK_KEY: Record<string, "fabric" | "work" | "tape" | "hooks"> = { fabric: "fabric", work: "work", tape: "tape", hooks: "hooks", roman_fabric: "fabric", roman_work: "work" };
@@ -123,20 +131,68 @@ export function fillDoc(input: SmartInput, rules: EstimateRules, catalog: readon
   const d = input.delivery;
   if (d?.zone === "none") doc.delivery = { ...doc.delivery, mode: "client" };
   else if (d && result.delivery) {
-    const known = rules.delivery.find((z) => z.price === result.delivery!.price && z.price !== null && (d.zone ? z.key === d.zone : true));
-    doc.delivery = { mode: "company", zone: result.delivery.needs ? "manual" : known?.key ?? "manual", price: result.delivery.needs || known ? null : result.delivery.price, place: d.place ?? "" };
+    const zone = d.zone ?? (d.place?.trim() ? zoneOf(d.place) ?? "manual" : "riga");
+    const known = rules.delivery.find((z) => z.key === zone && z.price !== null);
+    // the zone's price comes from the rules (same catalog rate the model used); an unknown place stays «manual» with an empty price
+    doc.delivery = { mode: "company", zone: known ? known.key : "manual", price: known || result.delivery.needs ? null : result.delivery.price, place: d.place ?? "" };
   }
   if (input.orderDiscountPct) doc.discount = input.orderDiscountPct;
-  const general = result.assumptions.filter((a) => a.position === undefined).map((a) => a.text);
-  if (general.length) doc.notes = [doc.notes, ...general.map((x) => `⚠ ${x}`)].filter(Boolean).join("\n").slice(0, 4000);
+  // Order-level questions (delivery zone…) are not written into «Piezīmes» (that text goes to the client's PDF): the editor's
+  // delivery block and the bot reply show them.
   return { doc, result };
 }
 
-/** «Подобрать строки» for one position (or a chip choice): the position is replaced, its id, room and windows kept. */
+/** Hand edits of a smart position: cells that differ from the suggestion, and lines added by hand. */
+const differs = (a: number | null | undefined, b: number) => a !== null && a !== undefined && Math.abs(a - b) > 1e-9;
+
+/**
+ * Carry the person's work over a fresh suggestion: overridden cells (name / qty / price / discount differing from `sv`) of the
+ * k-th suggested block and of suggested extras (matched by their suggested name + variant), the montage price if typed, and every
+ * block / extra line added by hand. Only automatic values are recalculated.
+ */
+export function mergeHandEdits(fresh: PositionInput, old: PositionInput): PositionInput {
+  const np = structuredClone(fresh);
+  const oldSmart = old.blocks.filter((b) => b.lines.fabric.sv);
+  np.blocks.forEach((b, i) => {
+    const ob = oldSmart[i];
+    if (!ob || ob.kind !== b.kind) return;
+    if (ob.fold !== null && ob.fold !== b.fold) b.fold = ob.fold;
+    for (const k of ["fabric", "work", "tape", "hooks"] as const) {
+      const o = ob.lines[k], n = b.lines[k];
+      if (!o.sv) continue;
+      if (o.name !== o.sv.name) n.name = o.name;
+      if (differs(o.qty, o.sv.qty)) n.qty = o.qty;
+      if (differs(o.price, o.sv.price)) { n.price = o.price; n.needs = null; }
+      if (differs(o.discount, o.sv.discount)) n.discount = o.discount;
+      if (o.cost !== null) n.cost = o.cost;
+    }
+  });
+  np.blocks.push(...old.blocks.filter((b) => !b.lines.fabric.sv).map((b) => structuredClone(b)));
+  const oldBySv = new Map(old.extras.filter((e) => e.sv).map((e) => [`${e.sv!.name}|${e.sv!.variant}`, e]));
+  for (const e of np.extras) {
+    const o = oldBySv.get(`${e.sv?.name ?? e.name}|${e.sv?.variant ?? e.variant}`);
+    if (!o?.sv) continue;
+    if (o.name !== o.sv.name) e.name = o.name;
+    if (o.variant !== o.sv.variant) e.variant = o.variant;
+    if (differs(o.qty, o.sv.qty)) e.qty = o.qty;
+    if (differs(o.price, o.sv.price)) { e.price = o.price; e.needs = null; }
+    if (differs(o.discount, o.sv.discount)) e.discount = o.discount;
+    if (o.cost !== null) e.cost = o.cost;
+  }
+  np.extras.push(...old.extras.filter((e) => !e.sv).map((e) => structuredClone(e)));
+  if (old.montage.price !== null && (old.montage.sv === undefined || old.montage.price !== old.montage.sv)) { np.montage.price = old.montage.price; np.montage.kind = old.montage.kind; }
+  return np;
+}
+
+/**
+ * «Подобрать строки» for one position, a chip choice or «Обновить цены»: recalculated from its input; id, room, windows, note and
+ * every hand edit of a position that came from the smart fill are kept (`mergeHandEdits`). A hand-typed position is re-suggested.
+ */
 export function refillPosition(p: PositionInput, input: SmartPosition, rules: EstimateRules, catalog: readonly CatalogItem[], montage: boolean): { position: PositionInput; result: SmartResult } {
   const si: SmartInput = { positions: [input], montage };
   const result = suggestLines(si, catalog, rules);
-  const [np] = positionsFromSmart(result, si);
+  const [fresh] = positionsFromSmart(result, si);
+  const np = p.smart ? mergeHandEdits(fresh, p) : fresh;
   np.id = p.id;
   np.room = p.room || np.room;
   if (p.productType && !np.productType) np.productType = p.productType;

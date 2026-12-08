@@ -1,0 +1,4 @@
+UPDATE "estimates" SET "contact_id" = NULL WHERE "contact_id" IS NOT NULL AND "contact_id" NOT IN (SELECT "id" FROM "contacts");--> statement-breakpoint
+UPDATE "estimates" SET "order_id" = NULL WHERE "order_id" IS NOT NULL AND "order_id" NOT IN (SELECT "id" FROM "orders");--> statement-breakpoint
+ALTER TABLE "estimates" ADD CONSTRAINT "estimates_contact_id_contacts_id_fk" FOREIGN KEY ("contact_id") REFERENCES "public"."contacts"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "estimates" ADD CONSTRAINT "estimates_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE set null ON UPDATE no action;

@@ -4,6 +4,7 @@
  */
 import { pgTable, uuid, text, integer, jsonb, boolean, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { ts } from "./_helpers";
+import { contacts, orders } from "./crm";
 import type { EstimateDoc, EstimateStatus } from "../../estimates/types";
 
 export const estimates = pgTable("estimates", {
@@ -17,8 +18,9 @@ export const estimates = pgTable("estimates", {
   doc: jsonb("doc").$type<EstimateDoc>().notNull(),
   /** Total with discount, cents — cached for the list (the document is the source). */
   totalCents: integer("total_cents").notNull().default(0),
-  contactId: uuid("contact_id"),
-  orderId: uuid("order_id"),
+  /** 0045: foreign keys, a deleted order / client leaves the estimate unlinked (never a dangling id). */
+  contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+  orderId: uuid("order_id").references(() => orders.id, { onDelete: "set null" }),
   dealId: uuid("deal_id"),
   /** КП made from this estimate. */
   quoteId: uuid("quote_id"),

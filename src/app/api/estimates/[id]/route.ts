@@ -1,35 +1,41 @@
 import { z } from "zod";
 import { route, json, parseBody, uuidParam } from "@/lib/http";
-import { HttpError } from "@/lib/auth";
+import { HttpError, type Session } from "@/lib/auth";
 import { userActor } from "@/lib/mutate";
 import {
-  assertEstimateLinks, calcContext, duplicateEstimate, refreshPrices, rulesFor, suggestPosition, estimatesSession, getEstimate, linkOrder, saveEstimate, setStatus, StaleEstimate, toQuote,
+  assertEstimateLinks, calcContext, canSeeCost, duplicateEstimate, estimateFor, refreshPrices, rulesFor, stripCostRules, suggestPosition, estimatesSession,
+  getEstimate, linkOrder, saveEstimate, setStatus, StaleEstimate, toQuote,
 } from "@/lib/estimates/service";
 import { parseToDoc } from "@/lib/estimates/parse";
 import { EstimateDoc, ESTIMATE_STATUSES } from "@/lib/estimates/types";
+import type { Estimate } from "@/lib/db/schema";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
 const idOf = async (c: Ctx) => uuidParam((await c.params).id, "Смета");
 
+/** Every estimate in a response goes through `estimateFor`: purchase prices only for those who see the cost section. */
+const view = (s: Session, e: Estimate) => estimateFor(s, e);
+const stale = (s: Session, err: unknown) => {
+  if (err instanceof StaleEstimate) return json({ error: err.message, estimate: view(s, err.current) }, 409);
+  throw err;
+};
+
 export const GET = route(async (_req: Request, ctx: Ctx) => {
-  await estimatesSession(false);
-  return json({ estimate: await getEstimate(await idOf(ctx)) });
+  const s = await estimatesSession(false);
+  return json({ estimate: view(s, await getEstimate(await idOf(ctx))) });
 });
 
 const Save = z.object({ doc: EstimateDoc, rev: z.number().int().min(1), status: z.enum(ESTIMATE_STATUSES).optional() });
 
 /** Autosave of the whole document with the revision it was loaded at (409 + the current row when someone saved in between). */
 export const PATCH = route(async (req: Request, ctx: Ctx) => {
-  await estimatesSession(true);
+  const s = await estimatesSession(true);
   const id = await idOf(ctx);
   const b = await parseBody(req, Save);
   try {
-    return json({ estimate: await saveEstimate(id, b.doc, b.rev, { status: b.status }) });
-  } catch (e) {
-    if (e instanceof StaleEstimate) return json({ error: e.message, estimate: e.current }, 409);
-    throw e;
-  }
+    return json({ estimate: view(s, await saveEstimate(id, b.doc, b.rev, { status: b.status, keepCost: !canSeeCost(s) })) });
+  } catch (e) { return stale(s, e); }
 });
 
 const Action = z.discriminatedUnion("action", [
@@ -50,29 +56,25 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
   const e = await getEstimate(id);
   await assertEstimateLinks(s, { orderId: e.orderId });
   switch (b.action) {
-    case "duplicate": return json({ estimate: await duplicateEstimate(id, { id: s.userId }) }, 201);
-    case "status": return json({ estimate: await setStatus(id, b.status) });
+    case "duplicate": return json({ estimate: view(s, await duplicateEstimate(id, { id: s.userId })) }, 201);
+    case "status": return json({ estimate: view(s, await setStatus(id, b.status)) });
     case "link_order": {
       await assertEstimateLinks(s, { orderId: b.orderId });
-      return json({ estimate: await linkOrder(id, b.orderId) });
+      return json({ estimate: view(s, await linkOrder(id, b.orderId)) });
     }
     case "to_quote": return json(await toQuote(id, { id: s.userId, name: s.name }));
     case "suggest": {
       try {
-        return json(await suggestPosition(id, b.rev, b.positionId, b.choice));
-      } catch (err) {
-        if (err instanceof StaleEstimate) return json({ error: err.message, estimate: err.current }, 409);
-        throw err;
-      }
+        const r = await suggestPosition(id, b.rev, b.positionId, b.choice);
+        return json({ ...r, estimate: view(s, r.estimate) });
+      } catch (err) { return stale(s, err); }
     }
     case "refresh_prices": {
       try {
         const r = await refreshPrices(id, b.rev);
-        return json({ estimate: r.estimate, rules: await rulesFor(r.estimate), changed: r.changed });
-      } catch (err) {
-        if (err instanceof StaleEstimate) return json({ error: err.message, estimate: err.current }, 409);
-        throw err;
-      }
+        const rules = await rulesFor(r.estimate);
+        return json({ estimate: view(s, r.estimate), rules: canSeeCost(s) ? rules : stripCostRules(rules), changed: r.changed });
+      } catch (err) { return stale(s, err); }
     }
     case "parse": {
       if (b.rev !== e.rev) throw new HttpError(409, "Смета изменилась в другой вкладке: обновите страницу.");
@@ -82,7 +84,7 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
       const base = { ...e.doc, positions: b.mode === "append" ? e.doc.positions.filter(used) : [] };
       const r = await parseToDoc(b.text, { rules, catalog, actor: userActor(s.userId), entityId: id, base });
       const saved = await saveEstimate(id, r.doc, e.rev);
-      return json({ estimate: saved, parse: { mode: r.mode, reasonText: r.reasonText, positions: r.positions } });
+      return json({ estimate: view(s, saved), parse: { mode: r.mode, reasonText: r.reasonText, positions: r.positions } });
     }
   }
 });

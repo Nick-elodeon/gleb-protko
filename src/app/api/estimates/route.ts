@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { route, json, parseBody } from "@/lib/http";
 import { userActor } from "@/lib/mutate";
-import { calcContext, createEstimate, estimatesSession, listEstimates, orderChoices, assertEstimateLinks } from "@/lib/estimates/service";
+import { calcContext, createEstimate, estimateFor, estimatesSession, listEstimates, orderChoices, assertEstimateLinks } from "@/lib/estimates/service";
 import { parseToDoc } from "@/lib/estimates/parse";
 import { newDoc } from "@/lib/estimates/blank";
 import { ESTIMATE_LANGS, ESTIMATE_STATUSES } from "@/lib/estimates/types";
@@ -40,5 +40,5 @@ export const POST = route(async (req: Request) => {
     if (b.language) doc.language = b.language;
   }
   const e = await createEstimate({ doc, source: b.text ? "text" : "manual", sourceText: b.text ?? "", orderId: b.orderId ?? null, contactId: b.contactId ?? null }, { id: s.userId });
-  return json({ estimate: e, parse: parse && { mode: parse.mode, reasonText: parse.reasonText, positions: parse.positions } }, 201);
+  return json({ estimate: estimateFor(s, e), parse: parse && { mode: parse.mode, reasonText: parse.reasonText, positions: parse.positions } }, 201);
 });

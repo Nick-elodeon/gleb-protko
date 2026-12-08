@@ -31,9 +31,11 @@ type CellProps = {
   /** null is not allowed (plain number, e.g. windows): an empty cell gives `fallback`. */
   required?: number;
   suffix?: string;
+  /** ↺ for a smart line: back to the suggested value (instead of «automatic» = null). */
+  onReset?: () => void;
 };
 
-export function NumCell({ value, auto, onChange, money, className, label, disabled, min = 0, max = 1e7, required, suffix }: CellProps) {
+export function NumCell({ value, auto, onChange, money, className, label, disabled, min = 0, max = 1e7, required, suffix, onReset }: CellProps) {
   const fmt = (v: number | null | undefined) => (money ? moneyText(v) : numText(v));
   const [text, setText] = useState(fmt(value));
   const [bad, setBad] = useState(false);
@@ -47,7 +49,8 @@ export function NumCell({ value, auto, onChange, money, className, label, disabl
     setBad(false);
     onChange(v);
   };
-  const manual = value !== null && auto !== undefined && auto !== null;
+  // «вручную» only when the typed value really differs from the automatic / suggested one
+  const manual = value !== null && auto !== undefined && auto !== null && Math.abs(value - auto) > 1e-9;
   return (
     <span className={clsx("relative inline-flex w-full items-center", className)}>
       <input
@@ -66,7 +69,7 @@ export function NumCell({ value, auto, onChange, money, className, label, disabl
       {suffix && <span className="pointer-events-none absolute right-2 text-micro text-muted">{suffix}</span>}
       {manual && !disabled && (
         <button type="button" tabIndex={-1} title={t("estimates.ui.backToAuto")} aria-label={t("estimates.ui.backToAuto")}
-          className="absolute -right-1 -top-2 rounded-full bg-white px-1 text-micro leading-none text-warn-text shadow-sm hover:text-ink" onClick={() => onChange(null)}>↺</button>
+          className="absolute -right-1 -top-2 rounded-full bg-white px-1 text-micro leading-none text-warn-text shadow-sm hover:text-ink" onClick={() => (onReset ? onReset() : onChange(null))}>↺</button>
       )}
     </span>
   );

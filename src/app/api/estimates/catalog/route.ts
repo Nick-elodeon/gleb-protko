@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { route, json, parseBody } from "@/lib/http";
 import {
-  canSeeCost, createCatalogItem, estimatesSession, listCatalogAll, loadRules, saveRules, updateCatalogItem,
+  canSeeCost, createCatalogItem, estimatesSession, listCatalogAll, loadRules, saveRules, stripCostRules, updateCatalogItem,
 } from "@/lib/estimates/service";
 import { RulesInput } from "@/lib/estimates/types";
 
@@ -10,7 +10,9 @@ export const dynamic = "force-dynamic";
 /** «Прайс для смет»: catalog rows (removed ones too) and the current rules. Purchase prices only with the cost right. */
 export const GET = route(async () => {
   const s = await estimatesSession(false);
-  return json({ items: await listCatalogAll(canSeeCost(s)), rules: await loadRules() });
+  const cost = canSeeCost(s);
+  const rules = await loadRules();
+  return json({ items: await listCatalogAll(cost), rules: cost ? rules : stripCostRules(rules) });
 });
 
 const cents = z.number().int().min(0).max(1_000_000_000).nullable();
@@ -28,5 +30,13 @@ export const POST = route(async (req: Request) => {
   const cost = canSeeCost(s);
   if (b.op === "create") return json({ item: await createCatalogItem(b, cost) }, 201);
   if (b.op === "update") { const { op: _op, id, ...patch } = b; void _op; return json({ item: await updateCatalogItem(id, patch, cost) }); }
-  return json({ rules: await saveRules(b.rules as unknown as Record<string, unknown>, `price screen: ${s.name}`) });
+  // Without the cost right the screen never saw purchase rates: keep the stored ones instead of the zeros it sends back.
+  const next = b.rules as unknown as Record<string, unknown> & { kinds: Record<string, { workCost: number }>; tapeCost: number; hookCost: number };
+  if (!cost) {
+    const cur = await loadRules();
+    next.tapeCost = cur.tapeCost; next.hookCost = cur.hookCost;
+    for (const k of Object.keys(next.kinds)) if (k in cur.kinds) next.kinds[k].workCost = cur.kinds[k as keyof typeof cur.kinds].workCost;
+  }
+  const saved = await saveRules(next, `price screen: ${s.name}`);
+  return json({ rules: cost ? saved : stripCostRules(saved) });
 });

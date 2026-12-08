@@ -22,6 +22,47 @@ export const FIRST_NUMBER = 425;
 
 // ------------------------------------------------------------------ rights
 
+/** Purchase prices out of a document (for roles without the cost right): line / snapshot / extra costs, «Citi». */
+export function stripCostDoc(doc: EstimateDoc): EstimateDoc {
+  const d = structuredClone(doc);
+  d.costOther = 0;
+  for (const p of d.positions) {
+    for (const b of p.blocks) for (const k of LINE_KEYS) { const l = b.lines[k]; l.cost = null; if (l.snap) l.snap.cost = 0; }
+    for (const e of p.extras) e.cost = null;
+  }
+  return d;
+}
+/** Purchase rates out of rules (work / tape / hook purchase). Works on a full rules object or a stored snapshot. */
+export function stripCostRules<T extends Record<string, unknown> | EstimateRules | null | undefined>(r: T): T {
+  if (!r) return r;
+  const o = structuredClone(r) as Record<string, unknown> & { kinds?: Record<string, Record<string, unknown>> };
+  for (const k of ["tapeCost", "hookCost"]) if (k in o) o[k] = 0;
+  if (o.kinds) for (const v of Object.values(o.kinds)) if (v && typeof v === "object" && "workCost" in v) v.workCost = 0;
+  return o as T;
+}
+/** An estimate as a person may see it. */
+export function estimateFor<E extends Pick<Estimate, "doc" | "rulesSnap">>(s: Session, e: E): E {
+  if (canSeeCost(s)) return e;
+  return { ...e, doc: stripCostDoc(e.doc), rulesSnap: stripCostRules(e.rulesSnap) };
+}
+/** Put the stored purchase prices back into a document saved by a role that never saw them. */
+export function restoreCost(doc: EstimateDoc, stored: EstimateDoc): void {
+  doc.costOther = stored.costOther;
+  const blocks = new Map<string, EstimateDoc["positions"][number]["blocks"][number]>();
+  const extras = new Map<string, EstimateDoc["positions"][number]["extras"][number]>();
+  for (const p of stored.positions) { for (const b of p.blocks) blocks.set(b.id, b); for (const e of p.extras) extras.set(e.id, e); }
+  for (const p of doc.positions) {
+    for (const b of p.blocks) {
+      const sb = blocks.get(b.id);
+      for (const k of LINE_KEYS) {
+        b.lines[k].cost = sb?.lines[k].cost ?? null;
+        b.lines[k].snap = null; // retaken from the stored line (same name) or from the live catalog by snapshotDoc
+      }
+    }
+    for (const e of p.extras) e.cost = extras.get(e.id)?.cost ?? null;
+  }
+}
+
 /** Estimates are HomeStory prices: whoever sees orders and money (owner, manager, viewer); staff never (D-42). */
 export function canReadEstimates(s: Session | null | undefined): boolean {
   return !!s && can(s, "nav.orders") && seesMoney(s) && (s.role === "owner" || s.businesses.includes("homestory"));
@@ -259,9 +300,11 @@ export class StaleEstimate extends HttpError {
 }
 
 /** Autosave: the whole document with the revision the editor started from. A stale revision → 409 with the current row. */
-export async function saveEstimate(id: string, doc: EstimateDoc, rev: number, patch: { status?: EstimateStatus; rulesSnap?: EstimateRules; refresh?: boolean } = {}): Promise<Estimate> {
+export async function saveEstimate(id: string, doc: EstimateDoc, rev: number, patch: { status?: EstimateStatus; rulesSnap?: EstimateRules; refresh?: boolean; keepCost?: boolean } = {}): Promise<Estimate> {
   const parsed = EstimateDoc.parse(doc);
   const cur = await getEstimate(id);
+  // A person without the cost right got the document with purchase prices stripped: never let their save wipe them.
+  if (patch.keepCost) restoreCost(parsed, cur.doc);
   const { rules, catalog } = patch.rulesSnap ? { rules: patch.rulesSnap, catalog: await loadCatalog() } : await contextFor(cur);
   snapshotDoc(parsed, rules, catalog, patch.refresh ? null : cur.doc);
   const total = calcEstimate(parsed, rules, catalog).totalWithDiscount;

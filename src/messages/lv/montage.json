@@ -278,5 +278,6 @@
   "montage.fromMat.captionsOnlyHint": "Bez MI un bez griešanas: video kā ir, titri zīmola stilā.",
   "montage.fromMat.captionsTooBig": "«Tikai titri» video jābūt ne lielākam par {mb} MB un {seconds} s — šis video ir lielāks. Salieciet melnrakstu vai augšupielādējiet īsu failu sadaļā «Jauns video».",
   "montage.speech.loop": "Runa netika atpazīta: modelis iestrēga vienā frāzē. Nospiediet «Atkārtot» vai ielīmējiet video tekstu.",
-  "montage.speech.unrecognised": "Daļa runas netika atpazīta ({spans} s) — tur titru nav. Pārbaudiet šīs vietas vai ierakstiet vārdus."
+  "montage.speech.holes": "Nav atpazīts {spans} — ielīmējiet tekstu vai atkārtojiet.",
+  "montage.speech.details": "Atpazīšanas detaļas"
 }

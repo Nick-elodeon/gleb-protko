@@ -133,7 +133,8 @@ export const spansText = (spans: readonly GuardSpan[]) => spans.map((s) => `${s.
  * mostly-padded tail). Stretches closer than `bridgeSec` join; each window is padded a little for the first and last syllable.
  */
 export function transcriptionWindows(regions: readonly GuardSpan[], duration: number, opts: { maxSec?: number; bridgeSec?: number; padSec?: number } = {}): GuardSpan[] {
-  const maxSec = opts.maxSec ?? 28, bridge = opts.bridgeSec ?? 0.8, pad = opts.padSec ?? 0.25;
+  // conservative (08.12 retest): ±0.3 s and gaps under 0.8 s joined — a quiet syllable over music must not fall between two windows
+  const maxSec = opts.maxSec ?? 28, bridge = opts.bridgeSec ?? 0.8, pad = opts.padSec ?? 0.3;
   const out: GuardSpan[] = [];
   for (const r of regions) {
     const cur = out[out.length - 1];
@@ -147,3 +148,49 @@ export function transcriptionWindows(regions: readonly GuardSpan[], duration: nu
   }
   return out.map((w) => ({ start: Math.max(0, w.start - pad), end: Math.min(duration, w.end + pad) })).filter((w) => w.end - w.start >= 0.2);
 }
+
+/**
+ * Coverage (owner 08.12, second retest: 11 s of speech silently missing): how much of the speech the VAD hears has words. A word covers
+ * its own time plus the gap to a neighbour closer than `bridgeSec` (a phrase); a stretch of speech of at least `minGapSec` with no words
+ * is «не распознано». `share` = covered / speech seconds.
+ */
+export function speechCoverage(words: readonly GWord[], regions: readonly GuardSpan[], opts: { bridgeSec?: number; minGapSec?: number } = {}): { speechSec: number; coveredSec: number; share: number; uncovered: GuardSpan[] } {
+  const bridge = opts.bridgeSec ?? 0.7, minGap = opts.minGapSec ?? 1.5;
+  const sorted = [...words].sort((a, b) => a.start - b.start);
+  const covered: GuardSpan[] = [];
+  for (const w of sorted) {
+    const cur = covered[covered.length - 1];
+    const s = w.start - 0.15, e = Math.max(w.end, w.start + 0.1) + 0.15;
+    if (cur && s - cur.end <= bridge) cur.end = Math.max(cur.end, e);
+    else covered.push({ start: s, end: e });
+  }
+  let speechSec = 0, coveredSec = 0;
+  const uncovered: GuardSpan[] = [];
+  for (const r of regions) {
+    speechSec += r.end - r.start;
+    let at = r.start;
+    for (const c of covered) {
+      if (c.end <= at || c.start >= r.end) continue;
+      if (c.start > at && c.start - at >= minGap) uncovered.push({ start: at, end: Math.min(c.start, r.end) });
+      coveredSec += Math.min(c.end, r.end) - Math.max(c.start, at);
+      at = Math.max(at, Math.min(c.end, r.end));
+    }
+    if (r.end - at >= minGap) uncovered.push({ start: at, end: r.end });
+  }
+  // neighbouring speech stretches separated by a short pause are one missing piece for the person
+  const joined: GuardSpan[] = [];
+  for (const u of uncovered) {
+    const prev = joined[joined.length - 1];
+    if (prev && u.start - prev.end <= 0.8) prev.end = u.end;
+    else joined.push({ ...u });
+  }
+  joined.forEach((u) => { u.start = +u.start.toFixed(2); u.end = +u.end.toFixed(2); });
+  return { speechSec: +speechSec.toFixed(2), coveredSec: +coveredSec.toFixed(2), share: speechSec > 0 ? Math.min(1, coveredSec / speechSec) : 1, uncovered: joined };
+}
+
+/** A real hole: at least 1.5 s of speech without words, or a fifth of all speech. */
+export const coverageHole = (c: ReturnType<typeof speechCoverage>) => c.uncovered.length > 0 && (c.uncovered.some((s) => s.end - s.start >= 1.5) || c.share < 0.8);
+
+/** «0:03–0:14» for the person. */
+export const spansClock = (spans: readonly GuardSpan[]) => spans.map((s) => `${clock(s.start)}–${clock(s.end)}`).join(", ");
+const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;

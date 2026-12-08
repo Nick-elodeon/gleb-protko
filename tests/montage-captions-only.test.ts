@@ -31,15 +31,17 @@ describe("where the words come from (one order for every entry point)", () => {
     expect(out).toEqual({ kind: "words", words: W, via: "stored" });
     expect(device).not.toHaveBeenCalled();
   });
-  it("none stored → this browser; its words are used", async () => {
+  it("none stored and no server step → this browser; its words are used", async () => {
     const out = await obtainSpeechWords({ stored: async () => ({ words: null }), device: async () => ({ words: W }), deviceError: texts.device, serverError: texts.server });
     expect(out).toMatchObject({ kind: "words", via: "device" });
   });
-  it("the browser cannot (no WebGPU) and the video is on our server → whisper.cpp there", async () => {
+  it("no stored words → our server (by quality); the browser is not asked (08.12: the server's engines are better than the browser's)", async () => {
     const steps: string[] = [];
-    const out = await obtainSpeechWords({ stored: async () => null, device: async () => ({ error: new Error("WEBGPU_REQUIRED: none") }), server: async () => ({ words: W }), deviceError: texts.device, serverError: texts.server, onStep: (s) => steps.push(s) });
+    const device = vi.fn(async (): Promise<DeviceResult> => ({ error: new Error("WEBGPU_REQUIRED: none") }));
+    const out = await obtainSpeechWords({ stored: async () => null, device, server: async () => ({ words: W }), deviceError: texts.device, serverError: texts.server, onStep: (s) => steps.push(s) });
     expect(out).toMatchObject({ kind: "words", via: "server" });
-    expect(steps).toEqual(["stored", "device", "server"]);
+    expect(steps).toEqual(["stored", "server"]);
+    expect(device).not.toHaveBeenCalled();
   });
   it("a recording without speech is «silent» (plain words for the person), never a montage error", async () => {
     expect(await obtainSpeechWords({ noAudio: true, device: async () => ({ words: W }), deviceError: texts.device, serverError: texts.server })).toEqual({ kind: "silent" });
@@ -50,7 +52,7 @@ describe("where the words come from (one order for every entry point)", () => {
   it("nothing could recognise: a concrete next step; a stop is not an error", async () => {
     expect(await obtainSpeechWords({ device: async () => ({ error: new Error("model") }), deviceError: texts.device, serverError: texts.server })).toEqual({ kind: "failed", message: "device:model" });
     expect(await obtainSpeechWords({ device: async () => ({ error: new Error("model") }), server: async () => { throw new Error("503"); }, deviceError: texts.device, serverError: texts.server })).toEqual({ kind: "failed", message: "device:model server:503" });
-    expect(await obtainSpeechWords({ device: async () => ({ error: new Error("x"), aborted: true }), server: async () => ({ words: W }), deviceError: texts.device, serverError: texts.server })).toEqual({ kind: "stopped" });
+    expect(await obtainSpeechWords({ device: async () => ({ error: new Error("x"), aborted: true }), server: async () => { throw new Error("503"); }, deviceError: texts.device, serverError: texts.server })).toEqual({ kind: "stopped" });
   });
   it("the server step starts the recognition and asks until the words are there; a reported failure throws", async () => {
     const states = [{ words: null, running: true }, { words: W }];

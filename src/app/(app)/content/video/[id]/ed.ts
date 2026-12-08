@@ -33,6 +33,10 @@ export type Ed = {
   makeCaptions: () => void;
   /** «Только титры» / «Сделать титры»: where the last run ended ("" = not asked) */
   capOnly: "" | "running" | "done" | "silent" | "failed";
+  /** «Подробности распознавания»: what each engine heard, the guard and the coverage (08.12) */
+  speechLog: string[];
+  /** speech stretches no engine recognised («не распознано 0:03–0:14») */
+  speechHoles: Array<{ start: number; end: number }>;
   music: DecodedAudio | null;
   setMusic: (m: DecodedAudio | null) => void;
   /** A library track is being fetched / could not be fetched (text for the person). */

@@ -247,7 +247,16 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const stageAt = useRef<{ stage: string; at: number }>({ stage: "", at: 0 });
   useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
-  const stageLabel = (stage: string, n?: string) => `${t(`montage.start.wp1.stage.${["prepare", "speech", "choose", "render", "save"].includes(stage) ? stage : "prepare"}`)}${n ? ` · ${n}` : ""}`;
+  const stageText = (stage: string) => {
+    switch (stage) {
+      case "speech": return t("montage.start.wp1.stage.speech");
+      case "choose": return t("montage.start.wp1.stage.choose");
+      case "render": return t("montage.start.wp1.stage.render");
+      case "save": return t("montage.start.wp1.stage.save");
+      default: return t("montage.start.wp1.stage.prepare");
+    }
+  };
+  const stageLabel = (stage: string, n?: string) => `${stageText(stage)}${n ? ` · ${n}` : ""}`;
   function finish() {
     // the reel is a project now: the screen starts clean next time (the pair of languages stays remembered per business)
     for (const it of items) if (it.kind === "file") void deleteFile(newFileKey(it.key));

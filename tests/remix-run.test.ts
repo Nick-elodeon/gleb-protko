@@ -134,6 +134,8 @@ describe("ремикс: сборка в воркере на настоящем �
       expect(p.status).toBe("draft");
       const [m] = await D().select().from(S().materialItems).where(eq(S().materialItems.id, v.materialId!));
       expect(m.business).toBe("homestory");
+      // a remix render is a working file: never a second item in «Материалы» (owner 08.12)
+      expect(m.internal).toBe(true);
       const [ver] = await D().select().from(S().videoVersions).where(eq(S().videoVersions.projectId, p.id));
       const parsed = doc.parseDoc(ver.doc);
       expect(parsed.ok).toBe(true);
@@ -146,6 +148,8 @@ describe("ремикс: сборка в воркере на настоящем �
       expect(Math.abs(info.duration - v.durationSec)).toBeLessThan(0.3);
       expect(info.duration).toBeLessThanOrEqual(58);
     }
+    const { listMaterials } = await import("@/lib/pool/query");
+    expect((await listMaterials(owner(), {})).items.map((i) => i.id)).toEqual([hs.materialId]);
     // a second delivery of the same job finds the run taken: no new versions
     await run.executeRemixRun(r.id);
     expect((await run.getRemixRun(owner(), r.id)).variants.length).toBe(done.variants.length);

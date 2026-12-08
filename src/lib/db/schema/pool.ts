@@ -81,6 +81,12 @@ export const materialItems = pgTable("material_items", {
   phash: bigint("phash", { mode: "bigint" }),
   /** Computed: readiness ≥ 80, rights usable, no blockers (M2 sets the score; M1 sets it from blockers only). */
   adReady: boolean("ad_ready").notNull().default(false),
+  /**
+   * A working file the panel made itself (b-roll cut, montage frame sheet, assembled draft source, remix render, montage export).
+   * The row only carries the file's privacy/rights marks for the AI gate and `/api/pool/[id]`; it is never a library item: «Материалы»,
+   * pickers, counts and auto-picks skip it (owner 08.12: one uploaded file must stay one file in the library).
+   */
+  internal: boolean("internal").notNull().default(false),
   createdBy: uuid("created_by"),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow(),

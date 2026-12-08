@@ -1,6 +1,6 @@
 /**
  * A b-roll piece as its own short clip in the pool (server, ffmpeg): the piece plus BROLL.handle seconds of spare picture on each side,
- * 1080×1920 30 fps H.264 without sound, a material of the business (source «system», title «Подсъём: …»). The editor plays and exports
+ * 1080×1920 30 fps H.264 without sound, a hidden working file of the business (source «system», `internal`: never listed in «Материалы»). The editor plays and exports
  * it like any insert — a few MB instead of the 0.4–1.5 GB original, so moving, trimming and exporting stay fast in the browser.
  * Used by «Ролик из материалов» for the director's b-roll and by the editor when the person adds own b-roll from «Материалы».
  */
@@ -12,7 +12,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Business } from "@/lib/db/schema";
 import type { MaterialItem } from "@/lib/db/schema/pool";
-import { ingestBuffer } from "@/lib/assets";
+import { storeSystemAsset } from "@/lib/assets";
 import { HttpError } from "@/lib/auth";
 import { objectToFile } from "@/lib/storage";
 import { probe } from "@/lib/video";
@@ -33,7 +33,7 @@ function ffmpeg(args: string[]): Promise<void> {
 
 export type BrollClip = { assetId: string; from: number; srcDur: number };
 
-/** Renders [piece − handle, piece + handle] of `file` and stores it as a material of `business`. `from`: where the piece starts in the clip. */
+/** Renders [piece − handle, piece + handle] of `file` and stores it as a hidden working file of `business` (marks inherited from the source). `from`: where the piece starts in the clip. */
 export async function storeBrollClip(o: { file: string; sourceDur: number; start: number; end: number; business: Business; userId: string | null; name: string; source?: Pick<MaterialItem, "peopleState" | "peopleSource" | "rights" | "authorKind" | "authorLabel"> | null; dir: string }): Promise<BrollClip> {
   const w = clipWindow({ start: o.start, end: o.end }, o.sourceDur);
   const out = path.join(o.dir, `broll-${Date.now().toString(36)}-${Math.round(o.start * 1000)}.mp4`);
@@ -43,7 +43,7 @@ export async function storeBrollClip(o: { file: string; sourceDur: number; start
   await rm(out, { force: true });
   const srcDur = +(await probeBuffer(buf, o.dir)).toFixed(3);
   const name = o.name.replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) || "broll";
-  const a = await ingestBuffer({ buf, mime: "video/mp4", name: `${name}.mp4`, source: "system", userId: o.userId, business: o.business });
+  const a = await storeSystemAsset({ buf, mime: "video/mp4", name: `${name}.mp4`, source: "system", userId: o.userId, business: o.business });
   await db().update(schema.materialItems).set({
     state: "ready", orientation: "vertical", title: `Подсъём: ${o.name}`.slice(0, 120), updatedAt: new Date(),
     ...(o.source ? { peopleState: o.source.peopleState, peopleSource: o.source.peopleSource, rights: o.source.rights, authorKind: o.source.authorKind, authorLabel: o.source.authorLabel } : {}),

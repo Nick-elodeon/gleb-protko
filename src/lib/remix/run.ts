@@ -21,6 +21,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { libraryMaterial } from "@/lib/pool/published-import";
 import { db, schema } from "@/lib/db";
 import type { Business } from "@/lib/db/schema";
 import { HttpError, sessionFromUser, type Session } from "@/lib/auth";
@@ -118,7 +119,7 @@ export async function remixSources(s: Session, business: Business | null, limit 
     assetId: schema.assets.id, name: schema.assets.originalName, bytes: schema.assets.bytes, durationSec: schema.assets.durationSec, dataClass: schema.assets.dataClass,
   }).from(schema.materialItems).innerJoin(schema.assets, eq(schema.assets.id, schema.materialItems.assetId))
     .where(and(
-      eq(schema.materialItems.kind, "video"), isNull(schema.materialItems.deletedAt), isNull(schema.assets.deletedAt),
+      eq(schema.materialItems.kind, "video"), isNull(schema.materialItems.deletedAt), isNull(schema.assets.deletedAt), libraryMaterial(),
       eq(schema.materialItems.rights, "own"), sql`${schema.materialItems.state} not in ('hold', 'trashed')`,
       business ? sql`(${schema.materialItems.business} = ${business} or ${schema.materialItems.business} is null)` : sql`true`,
     ))
@@ -377,7 +378,7 @@ export async function executeRemixRun(runId: string): Promise<void> {
     if (plans.length < 2) throw new RemixError("REMIX_NOT_DIVERSE");
 
     const { projectDefaults, createProject } = await import("@/lib/video-editor/service");
-    const { ingestBuffer } = await import("@/lib/assets");
+    const { storeSystemAsset } = await import("@/lib/assets");
     const defaults = await projectDefaults(run.business);
     const baseTitle = (src.m.title || src.a.originalName || "Видео").replace(/\.[^.]+$/u, "").trim().slice(0, 60) || "Видео";
     const rows: RemixVariantRow[] = [];
@@ -389,7 +390,7 @@ export async function executeRemixRun(runId: string): Promise<void> {
         if (buf.length > VIDEO_LIMITS.maxBytes) throw new RemixError("REMIX_RENDER_FAILED");
         const out = await probe(path.join(dir, `v${plan.recipe}.mp4`));
         const title = `Ремикс · ${REMIX_VARIANT[plan.recipe].name} · ${baseTitle}`.slice(0, 120);
-        const asset = await ingestBuffer({ buf, mime: "video/mp4", name: `remix-${plan.recipe.toLowerCase()}.mp4`, source: "system", userId: run.createdBy, business: run.business });
+        const asset = await storeSystemAsset({ buf, mime: "video/mp4", name: `remix-${plan.recipe.toLowerCase()}.mp4`, source: "system", userId: run.createdBy, business: run.business });
         // the new material inherits the source's marks (people, minors, health, rights, AI permission): a remix is the same footage
         await db().update(schema.materialItems).set({
           state: "ready", orientation: "vertical", title, description: `${REMIX_VARIANT[plan.recipe].text} Из материала «${baseTitle}».`.slice(0, 1000),

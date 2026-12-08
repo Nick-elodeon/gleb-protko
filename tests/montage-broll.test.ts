@@ -151,9 +151,9 @@ describe("controller F2: smoothing never stretches b-roll back over a face", () 
 });
 
 describe("«Ролик из материалов» offers originals only", () => {
-  it("system materials (drafts, «Подсъём: …») are filtered out of the picker query", async () => {
+  it("working files (drafts, b-roll cuts, remix renders, exports) are filtered out of the picker query", async () => {
     const src = (await import("node:fs")).readFileSync("src/lib/video-editor/from-materials.ts", "utf8");
-    expect(src).toContain("sql`${schema.assets.source} <> 'system'`");
+    expect(src).toMatch(/recentVideoMaterials[\s\S]*?libraryMaterial\(\)/u);
   });
 });
 

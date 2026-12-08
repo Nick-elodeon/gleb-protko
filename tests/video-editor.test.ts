@@ -14,13 +14,16 @@ useTestEnv();
 vi.mock("@/lib/assets", async (orig) => {
   // the real ingest runs ffprobe on the bytes; the tests send placeholder bytes, so the asset row is made directly
   const real = await orig<typeof import("@/lib/assets")>();
+  const ingest = async (i: { buf: Buffer; mime: string; name?: string; source?: string; business?: string | null; internal?: boolean }) => {
+    const { db, schema } = await import("@/lib/db");
+    const [a] = await db().insert(schema.assets).values({ kind: "video", storageKey: `test/${Math.random().toString(36).slice(2)}.mp4`, mime: i.mime, bytes: i.buf.length, source: i.source ?? "web", originalName: i.name ?? null, visibility: "private", dataClass: "C1" } as never).returning();
+    const [m] = await db().insert(schema.materialItems).values({ business: (i.business ?? null) as never, kind: "video", assetId: a.id, internal: i.internal === true }).returning({ id: schema.materialItems.id });
+    return { ...a, materialId: m.id };
+  };
   return {
     ...real,
-    ingestBuffer: async (i: { buf: Buffer; mime: string; name?: string }) => {
-      const { db, schema } = await import("@/lib/db");
-      const [a] = await db().insert(schema.assets).values({ kind: "video", storageKey: `test/${Math.random().toString(36).slice(2)}.mp4`, mime: i.mime, bytes: i.buf.length, visibility: "private", dataClass: "C1" } as never).returning();
-      return a;
-    },
+    ingestBuffer: ingest,
+    storeSystemAsset: (i: Parameters<typeof ingest>[0]) => ingest({ ...i, internal: true }),
   };
 });
 vi.mock("@/lib/queue", () => ({ Q: { renderPost: "render-post" }, enqueue: vi.fn(async () => "job"), boss: vi.fn(), stopBoss: vi.fn(), useWorkerBoss: vi.fn() }));
@@ -252,6 +255,11 @@ describe("link to a Reels post and export", () => {
     expect(vi.mocked(queue.enqueue)).toHaveBeenCalledWith("render-post", { postId });
     const pr = await svc.getProject(owner(), p.id);
     expect(pr).toMatchObject({ exportAssetId: r.assetId, exportedVersion: 1, status: "ready" });
+    // the export is a working file of the panel: on the project and the post, never in «Материалы» (owner 08.12)
+    const [m] = await D().select().from(S().materialItems).where(eq(S().materialItems.assetId, r.assetId));
+    expect(m.internal).toBe(true);
+    const { listMaterials } = await import("@/lib/pool/query");
+    expect((await listMaterials(owner(), {})).items.map((i) => i.assetId)).not.toContain(r.assetId);
   });
   it("export before the link: the later link pushes the finished video to the post", async () => {
     const p = await make();

@@ -430,7 +430,7 @@ export async function poolRetentionCandidates(now = new Date()): Promise<string[
   const M = schema.materialItems;
   const cutoff = new Date(now.getTime() - 730 * 86_400_000);
   const rows = await db().select({ id: M.id }).from(M).where(and(
-    isNull(M.deletedAt), ne(M.peopleState, "none"), eq(M.usesCount, 0), lte(M.createdAt, cutoff), inArray(M.state, ["inbox", "ready", "hold"]),
+    isNull(M.deletedAt), eq(M.internal, false), ne(M.peopleState, "none"), eq(M.usesCount, 0), lte(M.createdAt, cutoff), inArray(M.state, ["inbox", "ready", "hold"]),
     sql`not exists (select 1 from material_consents c where c.material_id = ${M.id} and c.revoked_at is null and c.valid_until > ${now})`,
   ));
   return rows.map((r) => r.id);

@@ -2,6 +2,7 @@ import { richIdeaBrief } from "@/lib/content/d/pure";
 import { and, desc, eq, inArray, isNull, like, ne, notInArray, or } from "drizzle-orm";
 import { MEDIA_KINDS, type MediaKind } from "@/lib/db/schema";
 import { db, schema } from "@/lib/db";
+import { libraryMaterial } from "@/lib/pool/published-import";
 import { Studio } from "./studio";
 import { getScope, scopeBiz } from "@/lib/scope";
 import { getBrand } from "@/lib/posts";
@@ -49,7 +50,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   // M0-1: new uploads are private pool materials (thumbs through /api/pool, scoped by the user's businesses; «Общее» for all);
   // older public library uploads stay as they were (their /api/files links keep working).
   const pool: { a: typeof schema.assets.$inferSelect; m: typeof schema.materialItems.$inferSelect }[] = session && can(session, "pool.read") ? await db().select({ a: A, m: M }).from(M).innerJoin(A, eq(A.id, M.assetId))
-    .where(and(isNull(M.deletedAt), isNull(A.deletedAt), like(A.storageKey, "pool/%"), notInArray(M.state, ["trashed", "archived"]), inArray(A.kind, [...MEDIA_KINDS]),
+    .where(and(isNull(M.deletedAt), isNull(A.deletedAt), libraryMaterial(), like(A.storageKey, "pool/%"), notInArray(M.state, ["trashed", "archived"]), inArray(A.kind, [...MEDIA_KINDS]),
       or(isNull(M.business), inArray(M.business, session.businesses))))
     .orderBy(desc(M.createdAt)).limit(2000) : [];
   // фото серии могут быть вне выборки: добавляем их отдельно

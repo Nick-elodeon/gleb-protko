@@ -9,6 +9,7 @@ import type { Session } from "../auth";
 import { can } from "../auth/can";
 import type { MaterialRights, MaterialState, PeopleState } from "../db/schema/pool";
 import { checkMaterials, consentsFor, type GateCode } from "./consent";
+import { libraryMaterial } from "./published-import";
 
 export type PoolFilters = {
   business?: Business | "common" | null;
@@ -63,6 +64,8 @@ function where(session: Session, f: PoolFilters): SQL {
   const mine = (f.biz?.length ? f.biz : session.businesses).filter((b) => session.businesses.includes(b));
   const parts: (SQL | undefined)[] = [
     isNull(M.deletedAt),
+    // working files the panel made (b-roll cuts, frames, drafts, remix, exports) are never library items
+    libraryMaterial(),
     mine.length ? or(isNull(M.business), inArray(M.business, [...mine])) : isNull(M.business),
   ];
   if (f.business === "common") parts.push(isNull(M.business));

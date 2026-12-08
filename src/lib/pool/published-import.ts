@@ -18,9 +18,19 @@ export const notPublishedImport = (): SQL => sql`coalesce(${schema.materialItems
  * project's title, or any file that is a post's result). Auto-picked footage is always the original shoot: a Reel is never cut again from a finished Reel.
  */
 export const notPanelOutput = (): SQL => sql`(coalesce(${schema.assets.source}, '') not in ('system', 'render')
+  and not exists (select 1 from ${schema.materialItems} mi where mi.asset_id = ${schema.assets.id} and mi.internal)
   and not exists (select 1 from ${schema.videoProjects} vp where vp.export_asset_id = ${schema.assets.id}
     or (length(vp.title) >= 8 and ${schema.assets.originalName} like replace(replace(vp.title, '%', ''), '_', '') || '%'))
   and not exists (select 1 from ${schema.posts} p where p.output_asset_ids ? ${schema.assets.id}::text))`;
+
+/**
+ * SQL over `material_items` (no `assets` join needed): the row is a library item, not a working file the panel made itself (b-roll
+ * cut, frame sheet, assembled draft, remix render, montage export: `internal`, or an asset of source `system` / `render`). The one rule
+ * for every list a person sees: «Материалы», the pickers of the editor / «Ролик из материалов» / remix / studio, counts and summaries.
+ * Owner 08.12: «не надо в библиотеку из 1 моего файла добавлять ещё много вырезок».
+ */
+export const libraryMaterial = (): SQL => sql`(${schema.materialItems.internal} = false
+  and not exists (select 1 from ${schema.assets} la where la.id = ${schema.materialItems.assetId} and coalesce(la.source, '') in ('system', 'render')))`;
 
 /**
  * SQL over `material_items`: what an AUTOMATIC pick may use as a public picture. A photo «без людей», or with people who consented

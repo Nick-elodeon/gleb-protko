@@ -11,7 +11,7 @@ import { loadFeatureFlags } from "@/lib/auth/flags";
 import { SYSTEM, mutate, userActor } from "@/lib/mutate";
 import type { Business } from "@/lib/db/schema";
 import type { VideoProject, VideoVersion, VideoVersionSource } from "@/lib/db/schema";
-import { getAsset, ingestBuffer } from "@/lib/assets";
+import { getAsset, storeSystemAsset } from "@/lib/assets";
 import { Q, enqueue } from "@/lib/queue";
 import { createPost, isLocked, getBrand, logEvent } from "@/lib/posts";
 import { cancelQueued, cancelPublishJobs } from "@/lib/content/publish/deliveries";
@@ -316,10 +316,11 @@ export async function attachExport(s: Session, projectId: string, input: ExportI
   if (input.buf.length > VIDEO_LIMITS.maxExportBytes) throw new HttpError(413, "Видео больше 200 МБ.");
   if (!input.buf.length) throw new HttpError(400, "Файл пустой.");
   if (!Number.isInteger(input.version) || input.version < 1 || input.version > p.currentVersion) throw new HttpError(400, "Неверная версия проекта.");
-  const asset = await ingestBuffer({ buf: input.buf, mime: input.mime || "video/mp4", name: input.name || "montage.mp4", source: "web", userId: s.userId, business: p.business });
+  // the export is the panel's result, not footage: a hidden working file (owner 08.12), shown in the video list and on the post, never in «Материалы»
+  const asset = await storeSystemAsset({ buf: input.buf, mime: input.mime || "video/mp4", name: input.name || "montage.mp4", source: "web", userId: s.userId, business: p.business });
   await db().transaction(async (tx) => {
     await tx.update(schema.videoProjects).set({ exportAssetId: asset.id, exportedVersion: input.version, exportedAt: new Date(), status: "ready", updatedAt: new Date() }).where(eq(schema.videoProjects.id, projectId));
-    // a finished montage in «Материалы» is named as such (the plan never takes it as footage: published-import.ts)
+    // the export's marks row is named as such (hidden from «Материалы»; the plan never takes it as footage: published-import.ts)
     await tx.update(schema.materialItems).set({ title: `Монтаж: ${p.title}`.slice(0, 120), updatedAt: new Date() }).where(and(eq(schema.materialItems.assetId, asset.id), isNull(schema.materialItems.title)));
     await mutate(tx, { entityType: "video_project", entityId: projectId, action: "export", actor: userActor(s.userId), changes: { exportedVersion: [p.exportedVersion, input.version], exportAssetId: [p.exportAssetId, asset.id] } });
   });

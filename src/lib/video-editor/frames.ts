@@ -10,7 +10,7 @@ import { Resvg } from "@resvg/resvg-js";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Business } from "@/lib/db/schema";
-import { ingestBuffer } from "@/lib/assets";
+import { storeSystemAsset } from "@/lib/assets";
 import { aiMayShowAsset } from "@/lib/pool/gate";
 
 export const FRAME_LIMITS = { maxFrames: 64, maxFrameBytes: 120_000, perSheet: 16, cols: 4, cell: 240, maxSheets: 4 } as const;
@@ -55,7 +55,7 @@ export type StoredSheets = { assetIds: string[]; allowed: string[]; refused: num
 export async function storeSheets(sheets: Array<{ jpeg: Buffer; times: number[] }>, o: { business: Business; userId: string | null; peopleFree: boolean; aiAllowed?: boolean }): Promise<StoredSheets> {
   const assetIds: string[] = [];
   for (const [i, s] of sheets.entries()) {
-    const a = await ingestBuffer({ buf: s.jpeg, mime: "image/jpeg", name: `montage-frames-${i + 1}.jpg`, source: "system", userId: o.userId, business: o.business });
+    const a = await storeSystemAsset({ buf: s.jpeg, mime: "image/jpeg", name: `montage-frames-${i + 1}.jpg`, source: "system", userId: o.userId, business: o.business });
     await db().update(schema.materialItems).set({
       state: "archived", ...(o.peopleFree ? { peopleState: "none" as const, peopleSource: "human" as const } : {}), ...(o.aiAllowed ? { aiAllowed: true } : {}),
     }).where(eq(schema.materialItems.id, a.materialId));

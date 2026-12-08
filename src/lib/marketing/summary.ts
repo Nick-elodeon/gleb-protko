@@ -10,6 +10,7 @@ import { db, schema } from "../db";
 import type { Business } from "../db/schema";
 import type { Session } from "../auth";
 import { can } from "../auth/can";
+import { libraryMaterial } from "../pool/published-import";
 import { adsTotals, adsTotalsByBusiness, dayAdd, type AdsTotals } from "../ads/repo";
 import { fmtMoney } from "../money";
 import { TZ, ymd } from "../time";
@@ -189,7 +190,7 @@ async function materialsBlock(s: Session, biz: Business[], includeShared: boolea
   const [r] = await db().select({
     fresh: sql<number>`count(*) filter (where ${M.state} in ('inbox','ready'))::int`,
     needDecision: sql<number>`count(*) filter (where ${M.state} in ('inbox','ready') and ${M.peopleState} = 'unknown')::int`,
-  }).from(M).where(and(bizCond, isNull(M.deletedAt), gte(M.createdAt, since)));
+  }).from(M).where(and(bizCond, isNull(M.deletedAt), libraryMaterial(), gte(M.createdAt, since)));
   return { fresh: r?.fresh ?? 0, needDecision: r?.needDecision ?? 0 };
 }
 

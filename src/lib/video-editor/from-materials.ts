@@ -25,7 +25,8 @@ import { assertCan, can } from "@/lib/auth/can";
 import { askJson, transcribeAudio, AiUnavailable, aiReadyFor } from "@/lib/ai";
 import { escapeUntrusted } from "@/lib/ai/untrusted";
 import { aiMayDescribe, describePeoplelessOn, GATE_TEXT } from "@/lib/pool/gate";
-import { ingestBuffer } from "@/lib/assets";
+import { libraryMaterial } from "@/lib/pool/published-import";
+import { storeSystemAsset } from "@/lib/assets";
 import { objectToFile } from "@/lib/storage";
 import { probe, type Probe } from "@/lib/video";
 import type { Word } from "@/lib/montage/types";
@@ -691,7 +692,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     // 5. the draft as a pool material of the business, the project with the words on the new timeline
     onStage("save");
     const title = (picks.title || "Обзор").trim().slice(0, 80);
-    const asset = await ingestBuffer({ buf, mime: "video/mp4", name: `${title.replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) || "obzor"}.mp4`, source: "system", userId: s.userId, business: input.business });
+    const asset = await storeSystemAsset({ buf, mime: "video/mp4", name: `${title.replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) || "obzor"}.mp4`, source: "system", userId: s.userId, business: input.business });
     const srcs = clips.map((c) => c.m);
     const allNone = srcs.every((m) => m.peopleState === "none");
     const third = srcs.find((m) => m.rights !== "own");
@@ -803,8 +804,8 @@ export async function recentVideoMaterials(s: Session, limit = 30) {
     id: schema.materialItems.id, business: schema.materialItems.business, title: schema.materialItems.title, createdAt: schema.materialItems.createdAt,
     assetId: schema.assets.id, name: schema.assets.originalName, bytes: schema.assets.bytes, durationSec: schema.assets.durationSec, dataClass: schema.assets.dataClass,
   }).from(schema.materialItems).innerJoin(schema.assets, eq(schema.assets.id, schema.materialItems.assetId))
-    // montage results (drafts, «Подсъём: …» clips) are source «system»: never offered as original footage
-    .where(and(eq(schema.materialItems.kind, "video"), isNull(schema.materialItems.deletedAt), isNull(schema.assets.deletedAt), sql`${schema.assets.source} <> 'system'`))
+    // montage results (drafts, b-roll cuts, remix renders, exports) are working files: never offered as original footage
+    .where(and(eq(schema.materialItems.kind, "video"), isNull(schema.materialItems.deletedAt), isNull(schema.assets.deletedAt), libraryMaterial()))
     .orderBy(sql`${schema.materialItems.createdAt} desc`).limit(limit * 2);
   return rows.filter((r) => (!r.business || s.businesses.includes(r.business)) && can(s, "pool.read", { type: "material", business: r.business, dataClass: r.dataClass } as never)).slice(0, limit);
 }

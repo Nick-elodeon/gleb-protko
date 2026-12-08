@@ -20,6 +20,12 @@ export type IngestInput = {
   business?: Business | null;
   /** Fallback shooting time when the file has no EXIF date (Telegram message date). */
   capturedAt?: Date | null;
+  /**
+   * A working file the panel made itself (b-roll cut, frame sheet, assembled draft, remix render, montage export): stored with a
+   * hidden `material_items` row (`internal=true`) that only carries the privacy/rights marks for the AI gate and `/api/pool/[id]`.
+   * It never shows in «Материалы», pickers or auto-picks. Use `storeSystemAsset` rather than setting this by hand.
+   */
+  internal?: boolean;
 };
 
 const IMAGE_RE = /^image\//;
@@ -82,10 +88,18 @@ export async function ingestBuffer(input: IngestInput): Promise<IngestedAsset> {
     const [m] = await tx.insert(schema.materialItems).values({
       business: input.business ?? null, kind: MATERIAL_KIND[kind as keyof typeof MATERIAL_KIND] ?? "photo", assetId: row.id,
       capturedAt: capturedAt ?? input.capturedAt ?? new Date(), sourceKind: source === "telegram" ? "telegram" : "web", orientation,
-      createdBy: input.userId ?? null,
+      createdBy: input.userId ?? null, internal: input.internal === true,
     }).returning({ id: schema.materialItems.id });
     return { ...row, materialId: m.id };
   });
+}
+
+/**
+ * A file the panel made (not the person's upload): asset + hidden marks row, never a library item (owner 08.12: «не надо в библиотеку
+ * из 1 моего файла добавлять ещё много вырезок»). Callers work by `id` (asset) and set the marks on `materialId`.
+ */
+export function storeSystemAsset(input: Omit<IngestInput, "internal" | "capturedAt">): Promise<IngestedAsset> {
+  return ingestBuffer({ ...input, internal: true });
 }
 
 export async function getAssets(ids: string[]): Promise<Asset[]> {

@@ -191,7 +191,8 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
   // with a translation after it, the recognition fills the first 85 % of the one progress
   const span = target ? 0.85 : 1;
   jobs.set(id, st);
-  const regions = speechRegions(pcm, 16_000);
+  const vad: { evenLoud?: boolean } = {};
+  const regions = speechRegions(pcm, 16_000, 0, pcm.length / 16_000, { info: vad });
   const log = (line: string) => { st.log.push(line); };
   log(`server: ${project.business}, speech ${language}${target ? ` → captions ${target}` : ""}, ${duration.toFixed(1)} s; VAD speech ${regions.map((r) => `${r.start.toFixed(1)}–${r.end.toFixed(1)}`).join(", ") || "none"}; engines ${engines.map((e) => (e === "cloud" ? provider : e === "gemini" ? "gemini (segments)" : "whisper.cpp greedy, beam 5 on flagged spans")).join(" → ")}`);
   void recogniseByQuality({
@@ -235,7 +236,7 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
         if (tick) clearInterval(tick);
         st.phase = "align";
         try {
-          const a = await alignTextToSound({ pcm, words: heard.words, language, regions, duration, log, onProgress: (p) => at(0.9 + 0.09 * p) });
+          const a = await alignTextToSound({ pcm, words: heard.words, language, regions, duration, log, evenLoud: vad.evenLoud, onProgress: (p) => at(0.9 + 0.09 * p) });
           return a.aligned ? { words: a.words, name: `gemini text + ${a.model} times` } : heard;
         } finally { st.phase = "recognise"; }
       } finally { if (tick) clearInterval(tick); at(1); }

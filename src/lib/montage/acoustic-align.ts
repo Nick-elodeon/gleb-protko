@@ -92,7 +92,11 @@ export function alignSequences(a: readonly string[], b: readonly string[]): Alig
 }
 
 /** How far a phrase's first word is pulled back to the onset of its speech stretch (s). */
-export const PULL = 1.5;
+export const PULL = 0.7;
+/** The quiet a real onset follows (s): a region edge with less before it is not where speech starts. */
+export const ONSET_QUIET = 0.25;
+/** Regions covering more of the clip than this: the VAD hears music or room noise as speech, its edges say nothing. */
+export const PULL_MAX_COVER = 0.8;
 
 /** How long a word takes to say, roughly (s): used only to bound interpolated words and the end of a matched word. */
 const sayDur = (text: string) => 0.1 + 0.13 * wordWeight(text);
@@ -128,7 +132,7 @@ function speechClock(regions: readonly Span[], lo: number, hi: number): (p: numb
  * The script words (text from the best recogniser; their times are only a fallback) on the acoustic words' times. `heard`: words with
  * acoustic times (whisper DTW); `regions`: the VAD speech; `duration`: the clip. Pure.
  */
-export function alignToAcoustic(script: readonly TWord[], heard: readonly TWord[], o: { regions: readonly Span[]; duration: number; weakMin?: number; snap?: number; pull?: number }): AcousticAlignment {
+export function alignToAcoustic(script: readonly TWord[], heard: readonly TWord[], o: { regions: readonly Span[]; duration: number; weakMin?: number; snap?: number; pull?: number; evenLoud?: boolean }): AcousticAlignment {
   const n = script.length;
   const H = heard.filter((h) => alignKey(h.text));
   if (!n) return { words: [], matched: 0, total: 0, shifts: [] };
@@ -222,7 +226,9 @@ export function alignToAcoustic(script: readonly TWord[], heard: readonly TWord[
   // the first word of a speech stretch starts where the stretch starts: whisper's DTW puts a phrase's first word late after a pause
   // (measured: +0.2–1.7 s). Only when nothing else was heard between the onset and that word (a filler the text left out — «эээ, ну» —
   // keeps the caption where the word is). A short word-less blob right before the stretch (the VAD split a soft onset) belongs to it.
-  const pull = o.pull ?? PULL;
+  // never on a clip whose VAD edges are not speech onsets (music under the voice: one region from t ≈ 0, review 08.12)
+  const cover = regions.reduce((a, r) => a + Math.max(0, r.end - r.start), 0) / Math.max(o.duration, 1e-6);
+  const pull = o.evenLoud || cover > PULL_MAX_COVER ? 0 : o.pull ?? PULL;
   const usedH = new Set<number>();
   for (const t of took) if (t) for (let j = t[0]; j <= t[1]; j++) usedH.add(j);
   if (pull > 0) for (let i = 0; i < n; i++) {
@@ -234,6 +240,10 @@ export function alignToAcoustic(script: readonly TWord[], heard: readonly TWord[
     let onset = regions[k].start;
     for (let q = k - 1; q >= 0 && regions[q].start > prevStart + 0.05 && onset - regions[q].end <= 0.5 && w.start - regions[q].start <= pull; q--) onset = regions[q].start;
     if (w.start - onset > pull) continue;
+    // a real onset: not the clip's first instant, and at least ONSET_QUIET of quiet before it
+    const q0 = regions.findIndex((r) => r.start === onset);
+    const quietFrom = q0 > 0 ? regions[q0 - 1].end : 0;
+    if (onset <= 0.1 || onset - quietFrom < ONSET_QUIET) continue;
     if (H.some((h, j) => !usedH.has(j) && h.start >= onset - 0.02 && h.start < w.start - 0.05)) continue;
     w.start = onset;
   }

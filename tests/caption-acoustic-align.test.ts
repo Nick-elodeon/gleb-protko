@@ -86,6 +86,29 @@ describe("text on acoustic times", () => {
     const far = alignToAcoustic([W("trīs", 0)], [W("trīs", 4.0 + PULL + 0.2)], { regions, duration: 8 });
     expect(far.words[0].start).toBeCloseTo(4.0 + PULL + 0.2, 2);
   });
+  it("music under the voice (one region from t ≈ 0, or an evenly loud clip): the first word stays where it was heard", async () => {
+    const music = [{ start: 0, end: 7.9 }];
+    expect(alignToAcoustic([W("Sveiki", 0)], [W("sveiki", 1.2)], { regions: music, duration: 8 }).words[0].start).toBeCloseTo(1.2, 2);
+    // the VAD itself says the clip is evenly loud: steady «music» at one level, the voice only a little louder from 1.2 s
+    const { speechRegions } = await import("@/lib/montage/vad-timings");
+    const pcm = new Float32Array(16_000 * 8);
+    let seed = 5; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) - 0.5;
+    for (let i = 0; i < pcm.length; i++) pcm[i] = rnd() * (i / 16_000 > 1.2 && i / 16_000 < 6 ? 0.3 : 0.2);
+    const info: { evenLoud?: boolean } = {};
+    const regs = speechRegions(pcm, 16_000, 0, 8, { info });
+    expect(info.evenLoud).toBe(true);
+    const r = alignToAcoustic([W("Sveiki", 0), W("visiem", 0)], [W("sveiki", 1.2), W("visiem", 1.7)], { regions: [{ start: 0.6, end: 6 }], duration: 8, evenLoud: info.evenLoud });
+    expect(r.words[0].start).toBeCloseTo(1.2, 2);
+    void regs;
+  });
+  it("a normal silence → speech onset still pulls; without enough quiet before the onset it does not; never more than PULL", () => {
+    const regs = [{ start: 1.0, end: 3.0 }, { start: 3.6, end: 6.0 }];
+    const ok = alignToAcoustic([W("a1", 0), W("b1", 0)], [W("a1", 1.4), W("b1", 4.1)], { regions: regs, duration: 12 });
+    expect(ok.words.map((w) => +w.start.toFixed(2))).toEqual([1.0, 3.6]);
+    const tight = [{ start: 1.0, end: 3.0 }, { start: 3.15, end: 6.0 }];
+    expect(alignToAcoustic([W("a1", 0), W("b1", 0)], [W("a1", 1.4), W("b1", 3.6)], { regions: tight, duration: 12 }).words[1].start).toBeCloseTo(3.6, 2);
+    expect(alignToAcoustic([W("b1", 0)], [W("b1", 3.6 + PULL + 0.1)], { regions: regs, duration: 12 }).words[0].start).toBeCloseTo(3.6 + PULL + 0.1, 2);
+  });
   it("a filler the text left out («эээ») keeps the phrase's first word where it was heard (no pull over another word)", () => {
     const r = alignToAcoustic([W("Один", 0), W("Привет", 0)], [W("один", 0.6), W("эээ", 4.1), W("привет", 4.6)], { regions, duration: 8 });
     expect(r.words[1].start).toBeCloseTo(4.6, 2);
@@ -135,7 +158,7 @@ describe("the server step", () => {
     const log: string[] = [];
     const r = await alignTextToSound({ pcm, words: script, language: "lv", regions, duration: 8, log: (l) => log.push(l), hear: async () => words("mes sujam aizkarus riga", 0.8, 0.5) });
     expect(r.aligned).toBe(true);
-    expect(r.words[0].start).toBeCloseTo(0.5, 2); // the first word: the onset of its speech stretch
+    expect(r.words[0].start).toBeCloseTo(0.8, 2); // speech over 7 of 8 s: region edges are not onsets, no pull
     expect(r.words[1].start).toBeCloseTo(1.3, 2);
     expect(log[0]).toMatch(/^align: ggml-base-q5_1, matched 4\/4 words, median shift -1\.20 s/u);
   });

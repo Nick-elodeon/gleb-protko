@@ -79,7 +79,8 @@ async function main() {
   for (const c of manifest) {
     const pcm = readWav(await readFile(path.join(dir, c.clip)));
     const duration = pcm.length / 16_000;
-    const regions = speechRegions(pcm, 16_000);
+    const vad: { evenLoud?: boolean } = {};
+    const regions = speechRegions(pcm, 16_000, 0, pcm.length / 16_000, { info: vad });
     // the script (= the good text) and the reference time of each of its words (only exact, reliable matches)
     const script: string[] = [], refStart: Array<number | null> = [], uttFirst: number[] = [], uttTruth: boolean[] = [];
     for (const [i, u] of c.utterances.entries()) {
@@ -149,8 +150,8 @@ async function main() {
       ((all[`b  align ${path.basename(m)}`] ??= { words: [], cards: [], onsets: [], ms: [], audio: [], matched: [] })).ms.push(ms);
       all[`b  align ${path.basename(m)}`].audio.push(duration);
       for (const [k, base] of jittered.entries()) {
-        for (const [name, opt] of [["", {}], [" (no onset pull)", { pull: 0 }], [" (pull 0.6 s)", { pull: 0.6 }], [" (pull 1.0 s)", { pull: 1.0 }]] as const) {
-          const r = alignToAcoustic(base.length === script.length ? base : script.map((tx) => ({ text: tx, start: 0, end: 0 })), heard.words, { regions, duration, ...opt });
+        for (const [name, opt] of [["", {}], [" (no onset pull)", { pull: 0 }], [" (pull 1.5 s)", { pull: 1.5 }]] as const) {
+          const r = alignToAcoustic(base.length === script.length ? base : script.map((tx) => ({ text: tx, start: 0, end: 0 })), heard.words, { regions, duration, evenLoud: vad.evenLoud, ...opt });
           score(`b  align ${path.basename(m)}${name}`, r.words);
           if (!name && k === 0) all[`b  align ${path.basename(m)}`].matched.push(r.matched / r.total);
         }

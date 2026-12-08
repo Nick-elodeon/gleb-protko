@@ -23,7 +23,7 @@ export const MIN_WORD_SEC = 0.12;
 const percentile = (sorted: Float64Array, p: number) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(p * (sorted.length - 1))))];
 
 /** Spoken stretches between `from` and `to` (seconds), by 20 ms frame loudness against the piece's own noise floor. */
-export function speechRegions(pcm: Float32Array, sampleRate: number, from = 0, to = pcm.length / sampleRate, opts: { loose?: boolean } = {}): SpeechRegion[] {
+export function speechRegions(pcm: Float32Array, sampleRate: number, from = 0, to = pcm.length / sampleRate, opts: { loose?: boolean; info?: { evenLoud?: boolean } } = {}): SpeechRegion[] {
   const frame = Math.max(1, Math.round(sampleRate * FRAME_SEC));
   const first = Math.max(0, Math.floor(from * sampleRate)), last = Math.min(pcm.length, Math.ceil(to * sampleRate));
   const count = Math.floor((last - first) / frame);
@@ -42,6 +42,8 @@ export function speechRegions(pcm: Float32Array, sampleRate: number, from = 0, t
   // an evenly loud piece (speech with hardly a pause, or music under the voice): speech is everything not far below its level
   // `loose` (the recogniser's windows, 08.12): anything that might be speech — a voice over music or room noise sits only a few dB
   // above the floor; what the recogniser is not given is lost, so it errs towards giving it
+  // `info.evenLoud`: the piece has hardly a quiet frame (speech over music, a noisy room) — its region edges are not speech onsets
+  if (opts.info) opts.info.evenLoud = peak - floor < 6;
   const threshold = opts.loose
     ? Math.max(ABS_FLOOR_DB - 5, peak - floor < 6 ? peak - 20 : floor + Math.max(3, 0.12 * (peak - floor)))
     : Math.max(ABS_FLOOR_DB, peak - floor < 6 ? peak - 15 : floor + Math.max(6, 0.3 * (peak - floor)));

@@ -41,6 +41,8 @@ export type AlignOutcome = { words: TWord[]; aligned: boolean; model: string; ma
  */
 export async function alignTextToSound(i: {
   pcm: Float32Array; words: readonly TWord[]; language: "lv" | "ru" | "en"; regions: readonly Span[]; duration: number; log: (line: string) => void;
+  /** the VAD found the clip evenly loud (music / noise under the voice): no phrase onsets from its region edges */
+  evenLoud?: boolean;
   timeoutMs?: number; onProgress?: (p: number) => void; hear?: (pcm: Float32Array, language: "lv" | "ru" | "en", deadline: number) => Promise<TWord[]>;
 }): Promise<AlignOutcome> {
   const t0 = Date.now();
@@ -65,7 +67,7 @@ export async function alignTextToSound(i: {
     const m = (e as Error).message;
     return keep(m === "ALIGN_TIMEOUT" || m === "WHISPER_TIMEOUT" ? `${model} timed out after ${Math.round(ms / 1000)} s` : `${model} failed — ${m.slice(0, 120)}`);
   }
-  const r = alignToAcoustic(i.words, heard, { regions: i.regions, duration: i.duration });
+  const r = alignToAcoustic(i.words, heard, { regions: i.regions, duration: i.duration, evenLoud: i.evenLoud });
   const seconds = (Date.now() - t0) / 1000;
   const shift = median(r.shifts);
   if (r.total && r.matched / r.total < ALIGN_MIN_MATCHED) return keep(`${model} heard ${heard.length} words, matched only ${r.matched}/${r.total}`);

@@ -231,7 +231,7 @@ export async function audioForStt(video: Buffer): Promise<Buffer> {
     const f = path.join(dir, "v");
     await writeFile(f, video);
     const out = path.join(dir, "a.mp3");
-    await run("ffmpeg", ["-y", "-hide_banner", "-i", f, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", out]);
+    await run("ffmpeg", ["-y", "-hide_banner", "-i", f, "-vn", ...FFMPEG_KEEP_AUDIO_START, "-ac", "1", "-ar", "16000", "-b:a", "48k", out]);
     return await readFile(out);
   } finally {
     await rm(dir, { recursive: true, force: true });

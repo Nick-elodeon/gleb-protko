@@ -30,7 +30,8 @@ export type DecodedAudio = { channels: Float32Array[]; rate: number; seconds: nu
 /**
  * Where the audio track starts on the video's timeline (s, ≥ 0; 0 when unknown or for a plain audio file). decodeAudioData drops it
  * (08.12, Chromium measured: an MP4 whose audio starts at 0.478 s decoded with every sound 0.478 s early). A negative first timestamp
- * is the AAC priming the decoder already trims.
+ * is the AAC priming the decoder already trims. Measured from the container's start (the earlier of the tracks, as ffmpeg's start_time):
+ * a video track starting later than 0 moves t = 0 with it.
  */
 export async function audioStartOf(file: Blob): Promise<number> {
   try {
@@ -39,7 +40,9 @@ export async function audioStartOf(file: Blob): Promise<number> {
     try {
       const a = await input.getPrimaryAudioTrack();
       const t = a ? await a.getFirstTimestamp() : 0;
-      return Number.isFinite(t) && t > 0 ? t : 0;
+      const v = await input.getPrimaryVideoTrack().then((x) => (x ? x.getFirstTimestamp() : 0)).catch(() => 0);
+      const off = t - (Number.isFinite(v) && v > 0 ? Math.min(v, t) : 0);
+      return Number.isFinite(off) && off > 0 ? off : 0;
     } finally { input.dispose?.(); }
   } catch { return 0; }
 }

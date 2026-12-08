@@ -17,6 +17,8 @@ import { calcEstimate, findItem, type EstimateResult } from "@/lib/estimates/cal
 import { clonePosition, newBlock, newExtra, newPosition } from "@/lib/estimates/blank";
 import { BLOCK_KINDS, type BlockKind, type CatalogItem, type EstimateDoc, type EstimateLang, type EstimateRules, type EstimateStatus, type ExtraInput, type LineKey, type PositionInput } from "@/lib/estimates/types";
 import { NumCell, TextCell } from "./fields";
+import { FxContext, type FxCtx } from "./fx";
+import { originalFx } from "@/lib/estimates/formula";
 import { Why } from "./why";
 import { t } from "@/i18n";
 
@@ -32,6 +34,14 @@ const LANGS: EstimateLang[] = ["lv", "ru", "en"];
 export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canCost, requisites }: { initial: View; rules: EstimateRules; catalog: CatalogItem[]; canWrite: boolean; canCost: boolean; /** Seller line as printed in the PDF. */ requisites: string }) {
   const router = useRouter();
   const toast = useToast();
+  // «ƒ Показать формулы»: remembered in this browser
+  const [showFx, setShowFx] = useState(false);
+  useEffect(() => { try { setShowFx(localStorage.getItem("est-fx") === "1"); } catch { /* private mode */ } }, []);
+  const toggleFx = () => setShowFx((v) => { try { localStorage.setItem("est-fx", v ? "0" : "1"); } catch { /* private mode */ } return !v; });
+  const saveDefault = useCallback(async (key: string, value: number) => {
+    try { await api("/api/estimates/catalog", { method: "POST", body: { op: "default", key, value } }); toast.ok(t("estimates.fx.savedDefault")); return true; } catch (e) { toast.error(e); return false; }
+  }, [toast]);
+  const fxCtx = useMemo<FxCtx>(() => ({ show: showFx, canDefault: canWrite, saveDefault }), [showFx, canWrite, saveDefault]);
   const [doc, setDoc] = useState<EstimateDoc>(initial.doc);
   /** The estimate's frozen rules (rates, montage, delivery); replaced by «Обновить цены из прайса». */
   const [rules, setRules] = useState<EstimateRules>(rules0);
@@ -155,6 +165,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
   const H = ({ children }: { children: React.ReactNode }) => <h2 className="text-h text-ink">{children}</h2>;
 
   return (
+    <FxContext.Provider value={fxCtx}>
     <div className="space-y-4">
       <datalist id="est-fabrics">{fabrics.map((f) => <option key={f.id} value={f.name}>{f.price ? eur(f.price) : ""}</option>)}</datalist>
       <datalist id="est-tapes">{tapes.map((f) => <option key={f.id} value={f.name}>{f.price ? eur(f.price) : ""}</option>)}</datalist>
@@ -196,6 +207,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
                 toast.ok(res.changed ? t("estimates.ui.refreshed") : t("estimates.ui.refreshedSame"));
               }}>↻ {t("estimates.ui.refresh")}</button>
             )}
+            <button type="button" className="btn-quiet" aria-pressed={showFx} title={t("estimates.fx.showHint")} onClick={toggleFx}>{showFx ? t("estimates.fx.hide") : t("estimates.fx.show")}</button>
             <select aria-label={t("estimates.ui.language")} className="input w-auto py-1" disabled={ro} value={doc.language} onChange={(e) => { const l = e.target.value as EstimateLang; update((d) => { d.language = l; }); setPdfLang(l); }}>
               {LANGS.map((l) => <option key={l} value={l}>{l.toUpperCase()}</option>)}
             </select>
@@ -293,7 +305,9 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
                   {rules.delivery.map((z) => <option key={z.key} value={z.key}>{z.label}{z.price !== null ? ` — ${eur(z.price)}` : ""}</option>)}
                 </select>
                 <TextCell label={t("estimates.ui.place")} placeholder={t("estimates.ui.place")} disabled={ro} value={doc.delivery.place} onChange={(v) => update((d) => { d.delivery.place = v; })} />
-                <span className="flex items-center"><NumCell label={t("estimates.ui.deliveryPrice")} money disabled={ro} value={doc.delivery.price} auto={rules.delivery.find((z) => z.key === doc.delivery.zone)?.price ?? null} onChange={(v) => update((d) => { d.delivery.price = v; })} suffix="€" /><Why text={doc.delivery.why} /></span>
+                <span className="flex items-center"><NumCell label={t("estimates.ui.deliveryPrice")} money disabled={ro} value={doc.delivery.price} auto={rules.delivery.find((z) => z.key === doc.delivery.zone)?.price ?? null} onChange={(v) => update((d) => { d.delivery.price = v; })} suffix="€"
+                  f={r.deliveryF} shown={r.delivery} onFormula={(v, qf) => update((d) => { d.delivery.price = v; if (qf) d.delivery.qf = qf; else delete d.delivery.qf; })}
+                  onFx={(fx, v) => update((d) => { d.delivery.price = v; d.delivery.fx = fx; delete d.delivery.qf; })} /><Why text={doc.delivery.why} /></span>
               </div>
             )}
           </div>
@@ -399,6 +413,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
         </div>
       </div>
     </div>
+    </FxContext.Provider>
   );
 }
 
@@ -508,7 +523,10 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
                           ? <TextCell label={`${LINE_LABEL[l.key]} · Veids`} list={l.key === "fabric" ? "est-fabrics" : "est-tapes"} disabled={ro} value={b.lines[l.key].name} placeholder={l.key === "tape" ? rules.tapeName : ""}
                               onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].name = v; })} />
                           : <TextCell label={`${LINE_LABEL[l.key]} · Veids`} disabled={ro} value={b.lines[l.key].name} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].name = v; })} />}</td>
-                        <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Skaits`} disabled={ro} value={b.lines[l.key].qty} auto={b.lines[l.key].sv?.qty ?? l.qtyAuto} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].qty = v; })} onReset={b.lines[l.key].sv ? () => set((x) => { const z = x.blocks[bi].lines[l.key]; z.qty = z.sv!.qty; }) : undefined} /></td>
+                        <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Skaits`} disabled={ro} value={b.lines[l.key].qty} auto={b.lines[l.key].sv?.qty ?? l.qtyAuto} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].qty = v; })}
+                          f={l.f} shown={l.qty} onFormula={(v, qf) => set((x) => { const z = x.blocks[bi].lines[l.key]; z.qty = v; z.qf = qf; })}
+                          onFx={(fx, v) => set((x) => { const z = x.blocks[bi].lines[l.key]; z.qty = v; z.fx = fx; z.qf = null; })}
+                          onReset={b.lines[l.key].sv ? () => set((x) => { const z = x.blocks[bi].lines[l.key]; z.qty = z.sv!.qty; z.qf = null; z.fx = originalFx(z.fx); }) : undefined} /></td>
                         <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Cena`} money disabled={ro} value={b.lines[l.key].price} auto={b.lines[l.key].sv?.price ?? l.priceAuto} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].price = v; if (v) x.blocks[bi].lines[l.key].needs = null; })} onReset={b.lines[l.key].sv ? () => set((x) => { const z = x.blocks[bi].lines[l.key]; z.price = z.sv!.price; }) : undefined} /></td>
                         <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Atlaide`} disabled={ro} value={b.lines[l.key].discount} auto={b.lines[l.key].sv ? b.lines[l.key].sv!.discount : l.discountManual ? undefined : l.discount} max={100} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].discount = v; })} onReset={b.lines[l.key].sv ? () => set((x) => { const z = x.blocks[bi].lines[l.key]; z.discount = z.sv!.discount; }) : undefined} /></td>
                         <td className="pr-3 text-right tabular-nums">{eur(l.total)}</td>
@@ -540,7 +558,10 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
                   <tr key={e.id} className={clsx("border-t border-line", e.needs === "price" && !e.price && "bg-warn/10")} title={e.needs === "price" && !e.price ? t("estimates.ui.needsPrice") : undefined}>
                     <td className="px-3 py-1"><span className="flex items-center"><TextCell label="Nosaukums" list="est-extras" disabled={ro} value={e.name} onChange={(v) => set((x) => pickExtra(x.extras[ei], v))} /><Why text={e.why} /></span></td>
                     <td className="pr-2"><TextCell label="Veids" disabled={ro} value={e.variant} onChange={(v) => set((x) => { x.extras[ei].variant = v; })} /></td>
-                    <td className="pr-2"><NumCell label="Skaits" disabled={ro} value={e.qty} auto={e.sv?.qty ?? pr.extras[ei]?.qtyAuto ?? undefined} onChange={(v) => set((x) => { x.extras[ei].qty = v; })} onReset={e.sv ? () => set((x) => { x.extras[ei].qty = x.extras[ei].sv!.qty; }) : undefined} /></td>
+                    <td className="pr-2"><NumCell label="Skaits" disabled={ro} value={e.qty} auto={e.sv?.qty ?? pr.extras[ei]?.qtyAuto ?? undefined} onChange={(v) => set((x) => { x.extras[ei].qty = v; })}
+                      f={pr.extras[ei]?.f} shown={pr.extras[ei]?.qty} onFormula={(v, qf) => set((x) => { x.extras[ei].qty = v; x.extras[ei].qf = qf; })}
+                      onFx={(fx, v) => set((x) => { x.extras[ei].qty = v; x.extras[ei].fx = fx; x.extras[ei].qf = null; })}
+                      onReset={e.sv ? () => set((x) => { const z = x.extras[ei]; z.qty = z.sv!.qty; z.qf = null; z.fx = originalFx(z.fx); }) : undefined} /></td>
                     <td className="pr-2">
                       <select aria-label={t("estimates.ui.unit")} className="rounded-md border border-field-line bg-white px-1 py-1 text-small" disabled={ro} value={e.unit} onChange={(ev) => set((x) => { x.extras[ei].unit = ev.target.value; })}>
                         {["gab.", "m", "m²", "kompl."].map((u) => <option key={u} value={u}>{u}</option>)}
@@ -564,7 +585,10 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
 
           <div className="flex flex-wrap items-center justify-end gap-3 text-small">
             <span className="text-muted">Montāžas maksa<Why text={p.montage.why} /></span>
-            <span className="w-28"><NumCell label={t("estimates.ui.montagePrice")} money disabled={ro} value={p.montage.price} auto={p.montage.sv ?? pr.montageAuto} onChange={(v) => set((x) => { x.montage.price = v; })} onReset={p.montage.sv !== undefined ? () => set((x) => { x.montage.price = x.montage.sv ?? null; }) : undefined} /></span>
+            <span className="w-28"><NumCell label={t("estimates.ui.montagePrice")} money disabled={ro} value={p.montage.price} auto={p.montage.sv ?? pr.montageAuto} onChange={(v) => set((x) => { x.montage.price = v; })}
+              f={pr.montageF} shown={pr.montage} onFormula={(v, qf) => set((x) => { x.montage.price = v; if (qf) x.montage.qf = qf; else delete x.montage.qf; })}
+              onFx={(fx, v) => set((x) => { x.montage.price = v; x.montage.fx = fx; delete x.montage.qf; })}
+              onReset={p.montage.sv !== undefined ? () => set((x) => { x.montage.price = x.montage.sv ?? null; delete x.montage.qf; const o = originalFx(x.montage.fx); if (o) x.montage.fx = o; }) : undefined} /></span>
             <span className="text-muted">·</span>
             <span>Kopējā summa{pr.windows > 1 ? ` (× ${pr.windows})` : ""}: <b className="tabular-nums">{eur(pr.total)}</b> <span className="text-muted">t.sk. PVN {eur(pr.vat)}</span></span>
           </div>

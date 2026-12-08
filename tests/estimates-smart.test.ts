@@ -6,6 +6,7 @@
 import { describe, it, expect } from "vitest";
 import { suggestLines, romanMechanism, zoneOf, blindHint, ceilStep, familyOf, lookup, priceBook, DEFAULT_SMART_RULES, SmartRules, SMART_CATALOG_SEED, smartRulesOf, type SmartInput } from "@/lib/estimates/smart";
 import { calcEstimate } from "@/lib/estimates/calc";
+import { evalFormula, renderFx } from "@/lib/estimates/formula";
 import { DEFAULT_RULES } from "@/lib/estimates/rules";
 import { newDoc } from "@/lib/estimates/blank";
 import seed from "@/lib/estimates/seed-catalog.json";
@@ -281,6 +282,24 @@ describe("property: suggestLines == calcEstimate(toDoc(...)) on random inputs", 
       expect(c.positionsTotal).toBe(s.totals.positions);
     }
     expect(romansTwoPlus).toBeGreaterThan(100); // the H2 case is really exercised
+  });
+
+  it("every suggested formula evaluates to its number (4000 random estimates, all line kinds)", () => {
+    const r = rng(20261209);
+    const kinds = new Set<string>();
+    for (let n = 0; n < 4000; n++) {
+      const s = suggestLines(randomInput(r), CATALOG);
+      for (const p of s.positions) {
+        for (const l of [...p.lines, ...(p.montage ? [p.montage] : [])]) {
+          if (!l.fx) continue;
+          kinds.add(l.kind);
+          const got = evalFormula(renderFx(l.fx));
+          const want = l.fx.unit === "eur" ? l.price / 100 : l.qty;
+          if (Math.abs(got - want) > 1e-6) throw new Error(`case ${n} ${l.kind}: ${renderFx(l.fx)} = ${got}, line has ${want}`);
+        }
+      }
+    }
+    for (const k of ["fabric", "tape", "work", "hooks", "roman_fabric", "roman_work", "rail", "bracket", "montage"]) expect(kinds.has(k), k).toBe(true);
   });
 
   it("two roman blinds of one fabric keep both sewing lines in the document (review H2)", () => {

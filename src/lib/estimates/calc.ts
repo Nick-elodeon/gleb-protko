@@ -10,6 +10,7 @@
 import { lineTotal, percentOf, roundDiv, type Cents } from "../money";
 import type { BlockInput, BlockKind, CatalogItem, EstimateDoc, EstimateRules, ExtraInput, LineKey, PositionInput } from "./types";
 import { LINE_KEYS } from "./types";
+import { evalFormula, prettyFormula, renderFx, subStep, type Fx } from "./formula";
 
 export type LineResult = {
   key: LineKey; name: string;
@@ -18,14 +19,23 @@ export type LineResult = {
   discount: number; discountManual: boolean; total: Cents;
   /** Purchase price per unit; null = nobody entered it (shown «?», the margin is incomplete). */
   costUnit: Cents | null; cost: Cents;
+  /** The formula of the quantity (editor «ƒ», never the PDF). */
+  f: CellFormula;
 };
+/**
+ * Formula of a cell: `fx` — automatic, with its coefficients (the «?» popover edits them); `hand` — typed by a person
+ * («=2.4*2+0.3»), kept until they type a plain number. `text` is ready to show (no «= value»). null — a plain number.
+ */
+export type CellFormula = { text: string; hand: boolean; fx: Fx | null } | null;
 export type BlockResult = { id: string; kind: BlockKind; fold: number; base: number; lines: LineResult[]; total: Cents; vat: Cents; cost: Cents };
-export type ExtraResult = { id: string; qtyAuto: number | null; qty: number; total: Cents; cost: Cents };
+export type ExtraResult = { id: string; qtyAuto: number | null; qty: number; total: Cents; cost: Cents; f: CellFormula };
 export type PositionResult = {
   id: string; windows: number; base: number;
   blocks: BlockResult[]; extras: ExtraResult[];
   blocksTotal: Cents; extrasTotal: Cents; extrasVat: Cents;
   montageAuto: Cents; montage: Cents; montageManual: boolean;
+  /** Formula of the montage sum, in euros. */
+  montageF: CellFormula;
   /** (blocks + extras + montage) per window. */
   perWindow: Cents;
   /** perWindow × windows (Kopējā summa of the position). */
@@ -42,6 +52,8 @@ export type EstimateResult = {
   fees: Cents;
   delivery: Cents;
   deliveryManual: boolean;
+  /** Formula of the delivery price, in euros. */
+  deliveryF: CellFormula;
   total: Cents;
   discount: Cents;
   totalWithDiscount: Cents;
@@ -86,6 +98,41 @@ export const vatInside = (gross: Cents, rate: number): Cents => (rate > 0 ? roun
 
 function discounted(total: Cents, discount: number): Cents {
   return discount > 0 ? total - percentOf(total, discount) : total;
+}
+
+/**
+ * The formula of a value: a hand formula wins while the value is the one it gives; an automatic formula shows only while
+ * it still gives the value (a typed number drops it). `eur`: value in cents, formulas in euros.
+ */
+export function formulaOf(value: number, opts: { qf?: string | null; fx?: Fx | null; auto?: Fx | null; eur?: boolean }): CellFormula {
+  const v = opts.eur ? value / 100 : value;
+  const near = (x: number) => Math.abs(x - v) < 0.0051;
+  const ok = (src: string) => { try { return near(evalFormula(src)); } catch { return false; } };
+  if (opts.qf && ok(opts.qf)) return { text: prettyFormula(opts.qf), hand: true, fx: null };
+  for (const fx of [opts.fx, opts.auto]) if (fx && ok(renderFx(fx))) return { text: renderFx(fx), hand: false, fx };
+  return null;
+}
+
+/** Automatic formulas of a block (the same arithmetic as autoQuantities, with the coefficients named). */
+export function autoFormulas(b: Pick<BlockInput, "kind" | "fold">, p: Pick<PositionInput, "cornice" | "width" | "height">, rules: EstimateRules, fabricQty?: number | null): Record<LineKey, Fx | null> {
+  const k = rules.kinds[b.kind];
+  const kp = `rules:kinds.${b.kind}`;
+  const base = baseOf(p);
+  const h = pos(p.height);
+  if (b.kind === "roman") {
+    const w = pos(p.width) || base;
+    return { fabric: h ? { t: "{H} + {a}", v: { H: h, a: k.romanAdd ?? 0 }, k: { a: `${kp}.romanAdd` } } : null, work: { t: "{W} × {H}", v: { W: w, H: h } }, tape: null, hooks: null };
+  }
+  const fold = b.fold ?? k.fold;
+  const step = rules.fabricRound > 0 ? rules.fabricRound : 0;
+  const fabric: Fx | null = base ? { t: step ? `⌈{B} × {f} + {a}⌉${subStep(step)}` : "{B} × {f} + {a}", v: { B: base, f: fold, a: k.allowance }, k: { ...(b.fold == null ? { f: `${kp}.fold` } : {}), a: `${kp}.allowance` } } : null;
+  const m = fabricQty ?? autoQuantities(b, p, rules).fabric;
+  return {
+    fabric,
+    work: { t: "{H} × {h} + {M} × {m}", v: { H: h, h: k.workHeight, M: m, m: k.workMeters }, k: { h: `${kp}.workHeight`, m: `${kp}.workMeters` } },
+    tape: k.tape && m ? { t: "{M} + {e}", v: { M: m, e: rules.tapeExtra }, k: { e: "rules:tapeExtra" } } : null,
+    hooks: k.hooks ? { t: rules.hooksRound === "ceil" ? "⌈{B} × {h}⌉" : "{B} × {h}", v: { B: base, h: rules.hooksPerMeter }, k: { h: "rules:hooksPerMeter" } } : null,
+  };
 }
 
 /** Size the automatic quantities of a block grow from: cornice length, else window width. */
@@ -162,6 +209,7 @@ function autoPricesLive(b: BlockInput, rules: EstimateRules, catalog: readonly C
 export function calcBlock(b: BlockInput, p: PositionInput, rules: EstimateRules, catalog: readonly CatalogItem[]): BlockResult {
   const q = autoQuantities(b, p, rules, b.lines.fabric.qty);
   const pr = autoPrices(b, rules, catalog);
+  const af = autoFormulas(b, p, rules, b.lines.fabric.qty);
   const lines: LineResult[] = LINE_KEYS.map((key) => {
     const l = b.lines[key];
     const qty = l.qty ?? q[key];
@@ -172,6 +220,7 @@ export function calcBlock(b: BlockInput, p: PositionInput, rules: EstimateRules,
     return {
       key, name: l.name, qtyAuto: q[key], qty, qtyManual: l.qty !== null, priceAuto: pr[key].price, price, priceManual: l.price !== null,
       discount, discountManual: l.discount !== null, total, costUnit, cost: costUnit === null ? 0 : lineTotal(qty, costUnit),
+      f: formulaOf(qty, { qf: l.qty !== null ? l.qf : null, fx: l.fx, auto: af[key] }),
     };
   });
   const total = lines.reduce((s, l) => s + l.total, 0);
@@ -189,7 +238,8 @@ export function calcPosition(p: PositionInput, doc: Pick<EstimateDoc, "montageMo
   const extras: ExtraResult[] = p.extras.map((e) => {
     const qtyAuto = extraAutoQty(e, p);
     const qty = e.qty ?? qtyAuto ?? 0;
-    return { id: e.id, qtyAuto, qty, total: discounted(lineTotal(qty, e.price), e.discount), cost: lineTotal(qty, e.cost ?? 0) };
+    const auto: Fx | null = e.auto && qtyAuto !== null ? { t: "{B} × {k} + {c}", v: { B: e.auto.base === "cornice" ? baseOf(p) : e.auto.base === "width" ? pos(p.width) : e.auto.base === "height" ? pos(p.height) : r3(pos(p.width) * pos(p.height)), k: e.auto.k, c: e.auto.add } } : null;
+    return { id: e.id, qtyAuto, qty, total: discounted(lineTotal(qty, e.price), e.discount), cost: lineTotal(qty, e.cost ?? 0), f: formulaOf(qty, { qf: e.qty !== null ? e.qf : null, fx: e.fx, auto }) };
   });
   const blocksTotal = blocks.reduce((s, b) => s + b.total, 0);
   const extrasTotal = extras.reduce((s, e) => s + e.total, 0);
@@ -202,13 +252,17 @@ export function calcPosition(p: PositionInput, doc: Pick<EstimateDoc, "montageMo
   }
   const montageManual = p.montage.price !== null && doc.montageMode === "with";
   const montage = doc.montageMode === "with" ? (p.montage.price ?? montageAuto) : 0;
+  let montageFxAuto: Fx | null = null;
+  if (doc.montageMode === "with" && p.montage.kind === "curtain" && (railM || baseOf(p))) montageFxAuto = rules.montage.base ? { t: "{M} × {r} + {b}", v: { M: railM || baseOf(p), r: rules.montage.perMeter / 100, b: rules.montage.base / 100 }, k: { r: "price:montage:rail_m", b: "rules:montage.base" }, unit: "eur" } : { t: "{M} × {r}", v: { M: railM || baseOf(p), r: rules.montage.perMeter / 100 }, k: { r: "price:montage:rail_m" }, unit: "eur" };
+  else if (doc.montageMode === "with" && p.montage.kind === "blinds") montageFxAuto = { t: "{b}", v: { b: rules.montage.blinds / 100 }, k: { b: "price:montage:blind" }, unit: "eur" };
+  const montageF = montage ? formulaOf(montage, { qf: p.montage.price !== null ? p.montage.qf : null, fx: p.montage.fx, auto: p.montage.price === null ? montageFxAuto : null, eur: true }) : null;
   const perWindow = blocksTotal + extrasTotal + montage;
   const windows = Math.max(1, Math.round(p.windows || 1));
   const total = perWindow * windows;
   const cost = (blocks.reduce((s, b) => s + b.cost, 0) + extras.reduce((s, e) => s + e.cost, 0)) * windows;
   return {
     id: p.id, windows, base: baseOf(p), blocks, extras, blocksTotal, extrasTotal, extrasVat: vatInside(extrasTotal, rules.vatRate),
-    montageAuto, montage, montageManual, perWindow, total, vat: vatInside(total, rules.vatRate), cost,
+    montageAuto, montage, montageManual, montageF, perWindow, total, vat: vatInside(total, rules.vatRate), cost,
   };
 }
 
@@ -232,6 +286,8 @@ export function calcEstimate(doc: EstimateDoc, rules: EstimateRules, catalog: re
   });
   if (!doc.positions.length) warnings.push({ code: "no_positions" });
   const d = deliveryPrice(doc, rules);
+  const dz = rules.delivery.find((x) => x.key === doc.delivery.zone);
+  const deliveryF = d.price ? formulaOf(d.price, { qf: d.manual ? doc.delivery.qf : null, fx: doc.delivery.fx, auto: !d.manual && dz && dz.price !== null ? { t: "{p}", v: { p: dz.price / 100 }, k: { p: `price:delivery:${dz.key}` }, unit: "eur" } : null, eur: true }) : null;
   if (doc.delivery.mode === "company" && doc.delivery.price === null && rules.delivery.find((x) => x.key === doc.delivery.zone)?.price == null) warnings.push({ code: "delivery_manual" });
   const floors = Math.max(1, doc.floors || 1);
   const positionsTotal = positions.reduce((s, p) => s + p.total, 0) * floors;
@@ -269,7 +325,7 @@ export function calcEstimate(doc: EstimateDoc, rules: EstimateRules, catalog: re
   const types = [...new Set(doc.positions.map((p) => p.productType.trim()).filter(Boolean))];
   return {
     positions, windows: positions.reduce((s, p) => s + p.windows, 0) * floors, montage: positions.reduce((s, p) => s + p.montage * p.windows, 0) * floors,
-    positionsTotal, fees, delivery: d.price, deliveryManual: d.manual, total, discount, totalWithDiscount, vat, net: totalWithDiscount - vat,
+    positionsTotal, fees, delivery: d.price, deliveryManual: d.manual, deliveryF, total, discount, totalWithDiscount, vat, net: totalWithDiscount - vat,
     payments, paid, balance: totalWithDiscount - paid,
     cost: { rows, total: costTotal, margin, marginPercent: revenueNet > 0 ? Math.round((margin / revenueNet) * 1000) / 10 : null, revenueNet, missing, complete: missing.length === 0 },
     productType: doc.productType.trim() || types.join(", "),

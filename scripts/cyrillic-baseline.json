@@ -1,6 +1,6 @@
 {
   "_": "Ратчет кириллицы: литералы с кириллицей в src/ (кроме src/messages). Только вниз. Обновлять: node scripts/cyrillic-baseline.mjs --write",
-  "total": 20957,
+  "total": 20966,
   "files": {
     "src/app/(app)/ads/ads/page.tsx": 4,
     "src/app/(app)/ads/analysis/page.tsx": 25,
@@ -432,7 +432,6 @@
     "src/components/entity/next-step.tsx": 9,
     "src/components/entity/stepper.tsx": 5,
     "src/components/entity/tabs.tsx": 1,
-    "src/components/estimates/formulas.tsx": 3,
     "src/components/finance/catalog-manager.tsx": 54,
     "src/components/finance/company-form.tsx": 56,
     "src/components/finance/debt-reminder.tsx": 15,
@@ -888,7 +887,7 @@
     "src/lib/estimates/pdf.ts": 59,
     "src/lib/estimates/rules.ts": 7,
     "src/lib/estimates/service.ts": 2,
-    "src/lib/estimates/words.ts": 29,
+    "src/lib/estimates/words.ts": 41,
     "src/lib/feedback/entity-def.ts": 13,
     "src/lib/feedback/rules.ts": 37,
     "src/lib/feedback/service.ts": 20,

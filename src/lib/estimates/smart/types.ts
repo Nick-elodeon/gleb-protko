@@ -4,6 +4,7 @@
  * The model and every rule with its evidence: office/smety/F-model.md.
  */
 import type { PositionInput } from "../types";
+import type { Fx } from "../formula";
 
 /** Role of a curtain fabric: decides allowance, sewing passes and defaults. «velvet» is cut in drops (roll 1.40 m). */
 export type CurtainRole = "tulle" | "curtain" | "blackout" | "velvet";
@@ -144,6 +145,8 @@ export type SmartLine = {
   needs?: "price" | "choice";
   /** Index of the input item the line comes from (−1 = position level). */
   item: number;
+  /** The quantity's formula with its numbers (montage / delivery: the price in euros) — shown in the editor like a spreadsheet. */
+  fx?: Fx;
 };
 
 /** A default the model took for a human choice, with the question the UI should ask. */

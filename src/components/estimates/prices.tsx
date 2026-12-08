@@ -13,10 +13,9 @@ import { fmtMoney } from "@/lib/money";
 import type { CatalogRow } from "@/lib/estimates/service";
 import { BLOCK_KINDS, type BlockKind, type CatalogKind, type EstimateRules } from "@/lib/estimates/types";
 import { NumCell, TextCell } from "./fields";
-import { FormulaScreen } from "./formulas";
 import { t } from "@/i18n";
 
-type Tab = "formulas" | "fabric" | "tape" | "service" | "tkalns" | "roman" | "rates" | "montage" | "delivery";
+type Tab = "fabric" | "tape" | "service" | "tkalns" | "roman" | "rates" | "montage" | "delivery";
 const eur = (c: number | null | undefined) => (c === null || c === undefined ? "—" : fmtMoney(c, { decimals: "always" }));
 const arr = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -62,14 +61,14 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
   };
   const workCode = (k: BlockKind) => (k === "tulle" ? "work:tulle" : k === "roman" ? "work:roman" : k === "other" ? "" : "work:dense");
 
-  const kinds: Record<Tab, CatalogKind[]> = { formulas: [], fabric: ["fabric"], tape: ["tape"], service: SERVICE_KINDS, tkalns: ["tkalns"], roman: ["roman_mech"], rates: [], montage: [], delivery: [] };
+  const kinds: Record<Tab, CatalogKind[]> = { fabric: ["fabric"], tape: ["tape"], service: SERVICE_KINDS, tkalns: ["tkalns"], roman: ["roman_mech"], rates: [], montage: [], delivery: [] };
   const rows = useMemo(() => {
     const n = q.trim().toLowerCase();
     return items.filter((x) => kinds[tab].includes(x.kind) && (showRemoved || x.active)
       && (!n || x.name.toLowerCase().includes(n) || arr(x.data.aliases).some((a) => a.toLowerCase().includes(n)) || String(x.data.section ?? "").toLowerCase().includes(n)));
   }, [items, tab, q, showRemoved]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const TABS: [Tab, string][] = [["formulas", t("estimates.prices.tFormulas")], ["fabric", t("estimates.prices.tFabric")], ["tape", t("estimates.prices.tTape")], ["service", t("estimates.prices.tService")], ["tkalns", "Tkalns"], ["roman", t("estimates.prices.tRoman")],
+  const TABS: [Tab, string][] = [["fabric", t("estimates.prices.tFabric")], ["tape", t("estimates.prices.tTape")], ["service", t("estimates.prices.tService")], ["tkalns", "Tkalns"], ["roman", t("estimates.prices.tRoman")],
     ["rates", t("estimates.prices.tRates")], ["montage", t("estimates.prices.tMontage")], ["delivery", t("estimates.prices.tDelivery")]];
   const catalogTab = ["fabric", "tape", "service", "tkalns", "roman"].includes(tab);
   const removeBtn = (x: CatalogRow) => ro ? null : x.active
@@ -95,7 +94,6 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
         </div>
       )}
 
-      {tab === "formulas" && <FormulaScreen items={items} rules={rules} canWrite={canWrite} onRules={setRules} patchItem={patch} />}
 
       {tab === "fabric" && (
         <div className="card overflow-x-auto">

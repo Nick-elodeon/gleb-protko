@@ -24,6 +24,10 @@ export const ESTIMATE_LANGS = ["lv", "ru", "en"] as const;
 export type EstimateLang = (typeof ESTIMATE_LANGS)[number];
 
 const qty = z.number().min(0).max(100_000).nullable();
+/** A cell formula (src/lib/estimates/formula.ts): template, numbers, where each coefficient comes from. */
+export const FxSchema = z.object({ t: z.string().max(200), v: z.record(z.string(), z.number()), k: z.record(z.string(), z.string().max(80)).optional(), unit: z.literal("eur").optional(),
+  /** The suggested numbers before a coefficient was edited in the editor (↺ puts them back). */
+  o: z.record(z.string(), z.number()).optional() });
 const cents = z.number().int().min(0).max(1_000_000_000);
 const pct = z.number().min(0).max(100);
 const str = (n: number) => z.string().max(n);
@@ -49,6 +53,10 @@ export const LineInput = z.object({
   needs: z.enum(["price", "choice"]).nullable().default(null),
   /** What the smart fill suggested (name, qty, price, discount): a cell that differs is a hand override, kept on refill; ↺ returns to it. */
   sv: z.object({ name: str(160), qty: z.number(), price: cents, discount: pct }).nullable().default(null),
+  /** The automatic formula of the quantity (shown like a spreadsheet; never printed). */
+  fx: FxSchema.nullable().default(null),
+  /** A formula typed by hand for the quantity («2.4 × 2 + 0.3»): a hand override that survives refill. */
+  qf: str(300).nullable().default(null),
 });
 export type LineInput = z.infer<typeof LineInput>;
 
@@ -78,6 +86,8 @@ export const ExtraInput = z.object({
   needs: z.enum(["price", "choice"]).nullable().default(null),
   /** Smart suggestion of this line (see LineInput.sv); null = added by hand (kept on refill). */
   sv: z.object({ name: str(160), variant: str(160), qty: z.number(), price: cents, discount: pct }).nullable().default(null),
+  fx: FxSchema.nullable().default(null),
+  qf: str(300).nullable().default(null),
 });
 export type ExtraInput = z.infer<typeof ExtraInput>;
 
@@ -93,7 +103,9 @@ export const PositionInput = z.object({
   cornice: qty.default(null),
   blocks: z.array(BlockInput).max(12).default([]),
   extras: z.array(ExtraInput).max(40).default([]),
-  montage: z.object({ kind: z.enum(MONTAGE_KINDS).default("curtain"), price: cents.nullable().default(null), why: str(400).optional(), sv: cents.optional() }).default({ kind: "curtain", price: null }),
+  montage: z.object({ kind: z.enum(MONTAGE_KINDS).default("curtain"), price: cents.nullable().default(null), why: str(400).optional(), sv: cents.optional(),
+    /** Montage price formula in euros («4.8 × 16 + 30») and a hand one. */
+    fx: FxSchema.optional(), qf: str(300).optional() }).default({ kind: "curtain", price: null }),
   note: str(500).default(""),
   /**
    * Smart fill of this position: what was understood (`input`, a SmartPosition of src/lib/estimates/smart) and the defaults it
@@ -130,6 +142,8 @@ export const EstimateDoc = z.object({
     place: str(120).default(""),
     /** The smart fill's explanation of the delivery price. */
     why: str(400).optional(),
+    fx: FxSchema.optional(),
+    qf: str(300).optional(),
   }).default({ mode: "company", zone: "riga", price: null, place: "" }),
   montageMode: z.enum(["with", "without"]).default("with"),
   /** Header fee lines under transport (sheet variant B1, D19: measurement, designer visit…), cents, added to the total. */

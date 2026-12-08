@@ -7,7 +7,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh:
 import { EstimateEditor } from "@/components/estimates/editor";
 import { EstimatesList } from "@/components/estimates/list";
 import { PriceScreen } from "@/components/estimates/prices";
-import { FormulaScreen } from "@/components/estimates/formulas";
+import { NumCell } from "@/components/estimates/fields";
+import { FxContext } from "@/components/estimates/fx";
 import { buildDoc, buildSmartDoc, roughParse } from "@/lib/estimates/parse";
 import { DEFAULT_RULES } from "@/lib/estimates/rules";
 import { calcEstimate } from "@/lib/estimates/calc";
@@ -70,17 +71,27 @@ describe("estimate screens", () => {
     expect(html).toContain("Закупка");
     expect(renderToStaticMarkup(<PriceScreen initialItems={rows} initialRules={DEFAULT_RULES} canWrite={false} canCost={false} />)).not.toContain("Закупка");
   });
-  it("formulas: every rule is shown with its current numbers, editable for owner/manager, read-only for a viewer", async () => {
-    const { SMART_CATALOG_SEED } = await import("@/lib/estimates/smart/catalog");
-    const rows = [...SMART_CATALOG_SEED.map((x) => ({ ...x, id: x.code })), ...catalog].map((c) => ({ ...c, active: true, origin: "seed", updatedAt: new Date().toISOString() }));
-    const html = renderToStaticMarkup(<FormulaScreen items={rows} rules={DEFAULT_RULES} canWrite onRules={() => {}} patchItem={async () => {}} />);
-    for (const s2 of ["Ткань — крой по ширине рулона", "Ткань — полотнами", "Семейства тканей", "Лента", "Пошив", "Крючки", "Римская штора", "Карниз", "Монтаж", "Доставка", "Пример", "Вернуть как было", "Сохранить формулы"]) expect(html, s2).toContain(s2);
-    // current numbers in the cells: tulle allowance 0,18, dense 0,26, Draper 0,7, hooks 15, roman 0,33 / 0,05, sewing 3,00 €, montage 16,00 €
-    for (const v of ["0,18", "0,26", "0,7", "\"15\"", "0,33", "0,05", "3,00", "16,00", "20,00", "30,00"]) expect(html, v).toContain(v);
-    // the live example: Yildiz 102 on 2.4 × 2.6 → fabric 5 m with its «why»
-    expect(html).toMatch(/Audums<\/td><td[^>]*>Yildiz 102<\/td><td[^>]*>5 m/);
-    const roHtml = renderToStaticMarkup(<FormulaScreen items={rows} rules={DEFAULT_RULES} canWrite={false} onRules={() => {}} patchItem={async () => {}} />);
-    expect(roHtml).not.toMatch(/<button[^>]*>Сохранить формулы/);
-    expect((roHtml.match(/<input[^>]*disabled/g) ?? []).length).toBeGreaterThan(20);
+  it("formulas: «ƒ» on every automatic number, the formula in the cell's title, hand formulas marked; no «Формулы расчёта» tab", () => {
+    const sd = buildSmartDoc(roughParse("кухня, окно 2.40×2.60, тюль Yildiz 102, плотные Blek 24, карниз 2.6, монтаж, доставка Рига"), DEFAULT_RULES, catalog).doc;
+    sd.positions[0].blocks[1].lines.fabric.qty = 5.6;
+    sd.positions[0].blocks[1].lines.fabric.qf = "2.4 × 2 + 0.8";
+    const html = renderToStaticMarkup(<EstimateEditor initial={{ ...view, doc: sd }} rules={DEFAULT_RULES} catalog={catalog} canWrite canCost requisites="SIA X" />);
+    expect(html).toContain("ƒ Показать формулы");
+    expect(html).toContain("title=\"⌈2.4 × 2 + 0.18⌉₀.₁ = 5\"");
+    expect(html).toMatch(/title="2\.4 × 15 = 36"/);
+    expect((html.match(/data-fx="auto"/g) ?? []).length).toBeGreaterThanOrEqual(10);
+    expect((html.match(/data-fx="hand"/g) ?? []).length).toBe(1);
+    expect(html).toContain("title=\"2.4 × 2 + 0.8 = 5,6\"");
+    expect(html).toMatch(/data-hand-formula=""/);
+    // formulas under the cells only while the toggle is on
+    expect(html).not.toContain("data-fx-line");
+    const f = { text: "⌈2.4 × 2 + 0.18⌉₀.₁", hand: false, fx: { t: "⌈{W} × {k} + {a}⌉₀.₁", v: { W: 2.4, k: 2, a: 0.18 }, k: { a: "smart:allowance.light" } } };
+    const on = renderToStaticMarkup(<FxContext.Provider value={{ show: true, canDefault: true, saveDefault: async () => true }}><NumCell label="x" value={5} f={f} onChange={() => {}} onFormula={() => {}} /></FxContext.Provider>);
+    expect(on).toMatch(/data-fx-line=""[^>]*>⌈2\.4 × 2 \+ 0\.18⌉₀\.₁ = 5</);
+    const money = renderToStaticMarkup(<FxContext.Provider value={{ show: true, canDefault: false, saveDefault: async () => true }}><NumCell label="m" money value={10680} f={{ text: "4.8 × 16 + 30", hand: true, fx: null }} onChange={() => {}} /></FxContext.Provider>);
+    expect(money).toContain("4.8 × 16 + 30 = 106,80");
+    const rows = catalog.map((c) => ({ ...c, active: true, origin: "seed", updatedAt: new Date().toISOString() }));
+    const prices = renderToStaticMarkup(<PriceScreen initialItems={rows} initialRules={DEFAULT_RULES} canWrite canCost />);
+    expect(prices).not.toContain("Формулы");
   });
 });

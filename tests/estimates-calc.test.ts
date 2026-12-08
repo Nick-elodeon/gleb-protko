@@ -221,6 +221,12 @@ describe("09.12 fixes", () => {
     expect(wordsIn("Aizkari, žalūzijas", "ru")).toBe("Шторы, Жалюзи");
     expect(wordsIn("Шторы", "lv")).toBe("Aizkari");
     expect(wordIn("Priekšapmaksa", "en")).toBe("Prepayment");
+    // «Papildus pakalpojumi» names written by the smart fill read in the PDF language; codes in «Veids» stay
+    expect(wordIn("Sliedes", "ru")).toBe("Рельсы");
+    expect(wordIn("Kronšteini", "en")).toBe("Brackets");
+    expect(wordIn("Paceļamā sistēma", "ru")).toBe("Подъёмный механизм");
+    expect(wordIn("Kronšteini", "lv")).toBe("Kronšteini");
+    expect(wordIn("KS, balts", "ru")).toBe("KS, balts");
     // the LV PDF of a Russian-typed estimate renders (words are translated inside)
     const { renderEstimatePdf, SHEET_COMPANY } = await import("@/lib/estimates/pdf");
     const doc = sheet424();

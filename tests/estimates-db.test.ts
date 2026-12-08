@@ -319,6 +319,52 @@ describe("estimates API", () => {
     expect((await (await list.POST(req("/api/estimates", "POST", { text: TEXT }))).json()).estimate.doc.positions[0].blocks[0].lines.fabric.qty).toBe(5);
   });
 
+  it("«по умолчанию для новых смет» from a formula: rules.smart / rules / price, validated, owner-manager only; only new estimates change", async () => {
+    box.s = sess("owner");
+    ai.next = null;
+    const def = (key: string, value: number) => cat.POST(req("/api/estimates/catalog", "POST", { op: "default", key, value }));
+    const old = (await (await list.POST(req("/api/estimates", "POST", { text: TEXT }))).json()).estimate;
+    const fab0 = old.doc.positions[0].blocks[0].lines.fabric;
+    expect(fab0.qty).toBe(5);
+    expect(fab0.fx.k.a).toBe("smart:allowance.light"); // the formula says where its coefficient lives
+    // the hand formula of the old estimate survives an autosave and a reload
+    const doc = structuredClone(old.doc);
+    doc.positions[0].blocks[1].lines.fabric.qty = 5.6; doc.positions[0].blocks[1].lines.fabric.qf = "2.4 × 2 + 0.8";
+    const saved = (await (await one.PATCH(req(`/api/estimates/${old.id}`, "PATCH", { doc, rev: old.rev }), ctx(old.id))).json()).estimate;
+
+    expect((await def("smart:allowance.light", 0.3)).status).toBe(200);
+    expect((await def("smart:families.draper.passes", 6)).status).toBe(200);
+    expect((await def("rules:kinds.tulle.allowance", 0.25)).status).toBe(200);
+    expect((await def("price:montage:rail_m", 17)).status).toBe(200);
+    for (const [k, v] of [["smart:hooksPerM", -1], ["smart:nope.x", 1], ["smart:families.nobody.passes", 3], ["smart:families.draper.pattern", 1], ["rules:montage.nope", 1], ["price:no:such", 1], ["kinds.tulle.fold", 2], ["smart:roleRatio.tulle", 9]] as const) {
+      expect((await def(k, v)).status, k).toBe(422);
+    }
+    const { rules, items } = await (await cat.GET()).json();
+    expect(rules.smart.allowance.light).toBe(0.3);
+    expect(rules.smart.families.find((f: { key: string }) => f.key === "draper").passes).toBe(6);
+    expect(rules.kinds.tulle.allowance).toBe(0.25);
+    expect(items.find((i: { code: string }) => i.code === "montage:rail_m").price).toBe(1700);
+    expect(rules.montage.perMeter).toBe(1700);
+
+    // a new estimate is calculated with the new defaults
+    const fresh = (await (await list.POST(req("/api/estimates", "POST", { text: TEXT }))).json()).estimate;
+    expect(fresh.doc.positions[0].blocks[0].lines.fabric).toMatchObject({ qty: 5.1, fx: { v: { a: 0.3 } } }); // ⌈4.8 + 0.3⌉
+    // the old one keeps its numbers, also after «Подобрать строки» (its rules are frozen), and its hand formula
+    const r1 = await (await one.POST(req(`/api/estimates/${old.id}`, "POST", { action: "suggest", positionId: saved.doc.positions[0].id, rev: saved.rev }), ctx(old.id))).json();
+    expect(r1.estimate.doc.positions[0].blocks[0].lines.fabric.qty).toBe(5);
+    expect(r1.estimate.doc.positions[0].blocks[1].lines.fabric).toMatchObject({ qty: 5.6, qf: "2.4 × 2 + 0.8" });
+    const again = (await (await one.GET(req(`/api/estimates/${old.id}`), ctx(old.id))).json()).estimate;
+    expect(again.doc.positions[0].blocks[1].lines.fabric.qf).toBe("2.4 × 2 + 0.8");
+
+    // only owner / manager
+    box.s = sess("viewer", ["homestory"]);
+    expect((await def("smart:allowance.light", 0.18)).status).toBe(403);
+    box.s = sess("owner");
+    const { DEFAULT_SMART_RULES } = await import("@/lib/estimates/smart");
+    await cat.POST(req("/api/estimates/catalog", "POST", { op: "rules", rules: { ...rules, kinds: { ...rules.kinds, tulle: { ...rules.kinds.tulle, allowance: 0.18 } }, smart: DEFAULT_SMART_RULES } }));
+    await def("price:montage:rail_m", 16);
+  });
+
   it("rights: staff and a Polar-only manager get 403; a viewer reads but cannot write", async () => {
     box.s = sess("staff", ["homestory"]);
     expect((await list.GET(req("/api/estimates"))).status).toBe(403);

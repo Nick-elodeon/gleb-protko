@@ -159,6 +159,64 @@ export async function saveRules(rules: Record<string, unknown>, note = ""): Prom
   return loadRules();
 }
 
+/** Fields of a fabric family a formula may name (`smart:families.<key>.<field>`). */
+const FAMILY_FIELDS = new Set(["ratio", "passes", "allowance", "dropAllowance", "dropWidth", "maxH"]);
+/** Rules values kept in cents (the formula shows euros). */
+const RULES_CENTS = /^montage\./;
+
+function setNumber(root: Record<string, unknown>, path: string[], value: number): boolean {
+  let o: unknown = root;
+  for (const seg of path.slice(0, -1)) {
+    if (!o || typeof o !== "object" || Array.isArray(o) || !Object.hasOwn(o, seg)) return false;
+    o = (o as Record<string, unknown>)[seg];
+  }
+  const last = path[path.length - 1];
+  if (!o || typeof o !== "object" || Array.isArray(o) || typeof (o as Record<string, unknown>)[last] !== "number") return false;
+  (o as Record<string, unknown>)[last] = value;
+  return true;
+}
+
+/**
+ * «Использовать по умолчанию для новых смет»: a coefficient of a formula (its key, see Fx.k) becomes the default.
+ * `smart:<path>` → rules.smart, `rules:<path>` → the stored rules, `price:<code>` → the catalog row (value in euros).
+ * Saved estimates keep their frozen rules (`rules_snap`) and price snapshots: only new estimates change.
+ */
+export async function saveDefault(key: string, value: number, who: string): Promise<{ key: string; value: number }> {
+  const bad = () => new HttpError(422, t("estimates.fx.badDefault"));
+  if (!Number.isFinite(value) || value < 0 || value > 100_000) throw bad();
+  const m = /^(smart|rules|price):([\w.:-]{1,80})$/.exec(key);
+  if (!m) throw bad();
+  const [, kind, path] = m;
+  if (kind === "price") {
+    await ensureCatalogSeeded();
+    const [row] = await db().select().from(schema.estimateCatalog).where(eq(schema.estimateCatalog.code, path));
+    if (!row) throw bad();
+    await db().update(schema.estimateCatalog).set({ priceCents: Math.round(value * 100), origin: "manual", updatedAt: new Date() }).where(eq(schema.estimateCatalog.id, row.id));
+    return { key, value };
+  }
+  const [r] = await db().select().from(schema.estimateRules).where(eq(schema.estimateRules.key, RULES_KEY));
+  const stored = { ...((r?.rules ?? {}) as Record<string, unknown>) };
+  const segs = path.split(".");
+  if (kind === "smart") {
+    const { smartRulesOf } = await import("./smart/rules");
+    const cur = structuredClone(smartRulesOf(stored.smart)) as unknown as Record<string, unknown> & { families: Record<string, unknown>[] };
+    if (segs[0] === "families") {
+      const fam = cur.families.find((f) => f.key === segs[1]);
+      if (!fam || segs.length !== 3 || !FAMILY_FIELDS.has(segs[2])) throw bad();
+      fam[segs[2]] = value;
+    } else if (!setNumber(cur, segs, value)) throw bad();
+    await saveRules({ ...stored, smart: cur }, `default ${key}: ${who}`);
+    return { key, value };
+  }
+  const full = structuredClone(mergeRules(stored as Parameters<typeof mergeRules>[0], DEFAULT_RULES)) as unknown as Record<string, unknown>;
+  if (!setNumber(full, segs, RULES_CENTS.test(path) ? Math.round(value * 100) : value)) throw bad();
+  const { RulesInput } = await import("./types");
+  const ok = RulesInput.safeParse(full);
+  if (!ok.success) throw bad();
+  await saveRules(full, `default ${key}: ${who}`);
+  return { key, value };
+}
+
 export async function calcContext(): Promise<{ rules: EstimateRules; catalog: CatalogItem[] }> {
   const catalog = await loadCatalog();
   const [r] = await db().select().from(schema.estimateRules).where(eq(schema.estimateRules.key, RULES_KEY));

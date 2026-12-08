@@ -244,7 +244,7 @@ export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { comp
     if (ex.length) {
       heading(`${t.extras}:`, bold, 9, 6, 5);
       head();
-      for (const { e, x } of ex) line(e.name, e.variant, x.qty, e.price, e.discount, x.total);
+      for (const { e, x } of ex) line(word(e.name, lang), e.variant, x.qty, e.price, e.discount, x.total);
       total(t.kopa, pr.extrasTotal, pr.extrasVat);
     }
     // montage fee and the position total stay together on one page

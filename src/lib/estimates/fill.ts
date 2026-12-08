@@ -134,7 +134,7 @@ export function fillDoc(input: SmartInput, rules: EstimateRules, catalog: readon
     const zone = d.zone ?? (d.place?.trim() ? zoneOf(d.place) ?? "manual" : "riga");
     const known = rules.delivery.find((z) => z.key === zone && z.price !== null);
     // the zone's price comes from the rules (same catalog rate the model used); an unknown place stays «manual» with an empty price
-    doc.delivery = { mode: "company", zone: known ? known.key : "manual", price: known || result.delivery.needs ? null : result.delivery.price, place: d.place ?? "", why: result.delivery.why.slice(0, 400) };
+    doc.delivery = { mode: "company", zone: known ? known.key : "manual", price: known || result.delivery.needs ? null : result.delivery.price, place: d.place ?? "", why: result.delivery.why.slice(0, 400), ...(result.delivery.fx ? { fx: result.delivery.fx } : {}) };
   }
   if (input.orderDiscountPct) doc.discount = input.orderDiscountPct;
   // Order-level questions (delivery zone…) are not written into «Piezīmes» (that text goes to the client's PDF): the editor's
@@ -161,7 +161,8 @@ export function mergeHandEdits(fresh: PositionInput, old: PositionInput): Positi
       const o = ob.lines[k], n = b.lines[k];
       if (!o.sv) continue;
       if (o.name !== o.sv.name) n.name = o.name;
-      if (differs(o.qty, o.sv.qty)) n.qty = o.qty;
+      if (differs(o.qty, o.sv.qty)) { n.qty = o.qty; n.fx = o.fx; } // a typed number / an edited coefficient stays
+      if (o.qf) { n.qf = o.qf; n.qty = o.qty; } // a formula typed by hand stays (with its value)
       if (differs(o.price, o.sv.price)) { n.price = o.price; n.needs = null; }
       if (differs(o.discount, o.sv.discount)) n.discount = o.discount;
       if (o.cost !== null) n.cost = o.cost;
@@ -174,13 +175,14 @@ export function mergeHandEdits(fresh: PositionInput, old: PositionInput): Positi
     if (!o?.sv) continue;
     if (o.name !== o.sv.name) e.name = o.name;
     if (o.variant !== o.sv.variant) e.variant = o.variant;
-    if (differs(o.qty, o.sv.qty)) e.qty = o.qty;
+    if (differs(o.qty, o.sv.qty)) { e.qty = o.qty; e.fx = o.fx; }
+    if (o.qf) { e.qf = o.qf; e.qty = o.qty; }
     if (differs(o.price, o.sv.price)) { e.price = o.price; e.needs = null; }
     if (differs(o.discount, o.sv.discount)) e.discount = o.discount;
     if (o.cost !== null) e.cost = o.cost;
   }
   np.extras.push(...old.extras.filter((e) => !e.sv).map((e) => structuredClone(e)));
-  if (old.montage.price !== null && (old.montage.sv === undefined || old.montage.price !== old.montage.sv)) { np.montage.price = old.montage.price; np.montage.kind = old.montage.kind; }
+  if (old.montage.price !== null && (old.montage.sv === undefined || old.montage.price !== old.montage.sv || old.montage.qf)) { np.montage.price = old.montage.price; np.montage.kind = old.montage.kind; if (old.montage.qf) np.montage.qf = old.montage.qf; if (old.montage.fx) np.montage.fx = old.montage.fx; else delete np.montage.fx; }
   return np;
 }
 

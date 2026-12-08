@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { route, json, parseBody } from "@/lib/http";
 import {
-  canSeeCost, createCatalogItem, estimatesSession, listCatalogAll, loadRules, saveRules, stripCostRules, updateCatalogItem,
+  canSeeCost, createCatalogItem, estimatesSession, listCatalogAll, loadRules, saveDefault, saveRules, stripCostRules, updateCatalogItem,
 } from "@/lib/estimates/service";
 import { RulesInput } from "@/lib/estimates/types";
 
@@ -21,6 +21,8 @@ const Op = z.discriminatedUnion("op", [
   z.object({ op: z.literal("create"), kind: KIND, name: z.string().max(200), unit: z.string().max(16).optional(), price: cents.optional(), cost: cents.optional(), data: z.record(z.string(), z.unknown()).optional() }),
   z.object({ op: z.literal("update"), id: z.string().uuid(), name: z.string().max(200).optional(), unit: z.string().max(16).optional(), price: cents.optional(), cost: cents.optional(), active: z.boolean().optional(), data: z.record(z.string(), z.unknown()).optional() }),
   z.object({ op: z.literal("rules"), rules: RulesInput }),
+  /** A formula coefficient becomes the default for new estimates (editor «?» popover). */
+  z.object({ op: z.literal("default"), key: z.string().max(100), value: z.number() }),
 ]);
 
 /** Edits (owner / manager). Saved estimates keep their price snapshots: nothing here changes them. */
@@ -29,6 +31,7 @@ export const POST = route(async (req: Request) => {
   const b = await parseBody(req, Op);
   const cost = canSeeCost(s);
   if (b.op === "create") return json({ item: await createCatalogItem(b, cost) }, 201);
+  if (b.op === "default") return json(await saveDefault(b.key, b.value, s.name));
   if (b.op === "update") { const { op: _op, id, ...patch } = b; void _op; return json({ item: await updateCatalogItem(id, patch, cost) }); }
   // Without the cost right the screen never saw purchase rates: keep the stored ones instead of the zeros it sends back.
   const next = b.rules as unknown as Record<string, unknown> & { kinds: Record<string, { workCost: number | null }>; tapeCost: number | null; hookCost: number };

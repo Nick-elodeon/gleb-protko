@@ -1691,5 +1691,6 @@
   "content.wp4.view.list": "Список идей",
   "content.wp4.view.group": "Как показать неделю",
   "content.wp4.view.byDay": "По дням",
-  "content.wp4.view.byNetwork": "По сетям"
+  "content.wp4.view.byNetwork": "По сетям",
+  "content.wp4.threads.waitServer": "Связь прервалась, но неделя, скорее всего, дособирается на сервере. Ждём её здесь — второй раз нажимать не нужно."
 }

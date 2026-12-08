@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 5569,
-    "lvDraft": 5569,
+    "ru": 5570,
+    "lvDraft": 5570,
     "lvMissing": 0
   },
   "draft": {
@@ -2844,6 +2844,7 @@
     "content.wp4.threads.phase.read": "draft",
     "content.wp4.threads.phase.write": "draft",
     "content.wp4.threads.regenText": "draft",
+    "content.wp4.threads.waitServer": "draft",
     "content.wp4.view.byDay": "draft",
     "content.wp4.view.byNetwork": "draft",
     "content.wp4.view.calendar": "draft",

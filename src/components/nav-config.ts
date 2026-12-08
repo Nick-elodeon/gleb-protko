@@ -93,7 +93,12 @@ export const SETTINGS_ITEMS: NavItem[] = [
 export const visible = (it: { only?: Biz }, scope: Scope) => !it.only || scope === "all" || scope === it.only;
 
 /** Что создаём. Ссылки — контракт URL с пакетами A/B/C. */
-export type Action = { href: string; label: string; icon: string; only?: Biz; hint?: string; /** второй уровень меню «Создать» (раздел «Ещё») */ more?: boolean };
+export type Action = { href: string; label: string; icon: string; only?: Biz; hint?: string; /** второй уровень меню «Создать» (раздел «Ещё») */ more?: boolean;
+  /** feature flag the entry needs (`content.video`) */ flag?: string; /** `can()` action the person needs in at least one business (`content.write`) */ action?: string };
+/** What the server lets the create menu show: the flags that are on and the actions the person may do. Without it, gated entries stay hidden. */
+export type CreateGate = { flags: string[]; actions: string[] };
+export const createAllowed = (a: Action, scope: Scope, gate?: CreateGate) =>
+  visible(a, scope) && (!a.flag || !!gate?.flags.includes(a.flag)) && (!a.action || !!gate?.actions.includes(a.action));
 export const CREATE_ACTIONS: Action[] = [
   { href: "/inbox/new", get label() { return tl("nav.navConfig.zayavkaZvonok"); }, icon: "chat", get hint() { return tl("nav.common.perepiska"); } },
   { href: "/finance?pay=1", get label() { return tl("nav.navConfig.oplata"); }, icon: "euro" },
@@ -103,8 +108,8 @@ export const CREATE_ACTIONS: Action[] = [
   { href: "/orders/new", get label() { return tl("nav.navConfig.zakazHomestory"); }, icon: "order", only: "homestory" },
   { href: "/bookings/new", get label() { return tl("nav.navConfig.zapisPolar"); }, icon: "drop", only: "polar" },
   // P1-17: a video from the phone — montage or only captions — opens the new-video start with that path chosen
-  { href: "/content/video?mode=montage", get label() { return tl("content.wp4.create.montage"); }, icon: "reel", get hint() { return tl("content.wp4.create.montageHint"); } },
-  { href: "/content/video?mode=captions", get label() { return tl("content.wp4.create.captions"); }, icon: "reel", get hint() { return tl("content.wp4.create.captionsHint"); } },
+  { href: "/content/video?mode=montage", get label() { return tl("content.wp4.create.montage"); }, icon: "reel", flag: "content.video", action: "content.write", get hint() { return tl("content.wp4.create.montageHint"); } },
+  { href: "/content/video?mode=captions", get label() { return tl("content.wp4.create.captions"); }, icon: "reel", flag: "content.video", action: "content.write", get hint() { return tl("content.wp4.create.captionsHint"); } },
   { href: "/content/studio?new=1", get label() { return tl("nav.navConfig.postIliStoris"); }, icon: "image", more: true },
   { href: "/campaigns/new", get label() { return tl("nav.navConfig.rassylka"); }, icon: "megaphone", more: true },
 ];
@@ -248,8 +253,8 @@ export const isInMoreV2 = (more: V2Item[], path: string) => more.some((it) => is
 /** Меню «Создать» (+): §4.1. */
 export const CREATE_ACTIONS_V2: Action[] = [
   { href: "/content/studio?from=upload", get label() { return tl("nav.navConfig.postIzFoto"); }, icon: "image" },
-  { href: "/content/video?mode=montage", get label() { return tl("content.wp4.create.montage"); }, icon: "reel", get hint() { return tl("content.wp4.create.montageHint"); } },
-  { href: "/content/video?mode=captions", get label() { return tl("content.wp4.create.captions"); }, icon: "reel", get hint() { return tl("content.wp4.create.captionsHint"); } },
+  { href: "/content/video?mode=montage", get label() { return tl("content.wp4.create.montage"); }, icon: "reel", flag: "content.video", action: "content.write", get hint() { return tl("content.wp4.create.montageHint"); } },
+  { href: "/content/video?mode=captions", get label() { return tl("content.wp4.create.captions"); }, icon: "reel", flag: "content.video", action: "content.write", get hint() { return tl("content.wp4.create.captionsHint"); } },
   { href: "/tasks?new=1", get label() { return tl("nav.navConfig.zadacha"); }, icon: "task" },
   { href: "/finance?pay=1", get label() { return tl("nav.navConfig.oplata"); }, icon: "euro" },
   { href: "/inbox/new", get label() { return tl("nav.navConfig.zayavkaZvonok"); }, icon: "chat" },

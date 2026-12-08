@@ -1691,5 +1691,6 @@
   "content.wp4.view.list": "Ideju saraksts",
   "content.wp4.view.group": "Kā rādīt nedēļu",
   "content.wp4.view.byDay": "Pa dienām",
-  "content.wp4.view.byNetwork": "Pa tīkliem"
+  "content.wp4.view.byNetwork": "Pa tīkliem",
+  "content.wp4.threads.waitServer": "Savienojums pārtrūka, bet nedēļa, visticamāk, tiek pabeigta serverī. Gaidām to šeit — otrreiz spiest nevajag."
 }

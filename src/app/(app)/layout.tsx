@@ -14,6 +14,8 @@ import { IntegrationBanner } from "@/components/shell/integration-banner";
 import { loadAiStatusModel, loadIntegrationIssues } from "@/components/shell/load";
 import { barV2 } from "@/components/nav-config";
 import { barKey, visibleNav } from "@/lib/nav-role";
+import { can } from "@/lib/auth/can";
+import type { CreateGate } from "@/components/nav-config";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +32,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const allowed = visibleNav(session);
   const bar = barKey(session);
   const v2 = session.features["ui.owner_v2"] === true;
+  // «+ Создать»: entries behind a flag / a right (video) are shown only when both allow them
+  const gate: CreateGate = { flags: Object.entries(session.features).filter(([, on]) => on === true).map(([k]) => k), actions: (["content.write"] as const).filter((a) => session.businesses.some((b) => can(session, a, { business: b }))).map(String) };
   if (!v2) {
     return (
       <ToastProvider>
@@ -37,7 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <a href="#main" className={SKIP}>К содержимому</a>
           <Sidebar scope={scope} counts={c} user={session.name || "Выйти"} allowed={allowed} />
           <div className="flex min-w-0 flex-1 flex-col">
-            <TopBar scope={scope} />
+            <TopBar scope={scope} gate={gate} />
             <main id="main" tabIndex={-1} className={MAIN}><SectionTabsAuto scope={scope} features={session.features} />{children}</main>
           </div>
           <MobileNav counts={c} scope={scope} allowed={allowed} bar={bar} />
@@ -60,7 +64,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <a href="#main" className={SKIP}>К содержимому</a>
         <SidebarV2 scope={scope} counts={c} user={session.name || "Выйти"} allowed={allowed} role={bar} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <TopBar scope={scope} v2={{ allowed, user: session.name, ai, showStop: canStop, plusInBar }} />
+          <TopBar scope={scope} gate={gate} v2={{ allowed, user: session.name, ai, showStop: canStop, plusInBar }} />
           <StopStrip />
           <IntegrationBanner issues={issues} />
           <main id="main" tabIndex={-1} className={MAIN}><Suspense fallback={null}><SectionTabsV2 scope={scope} features={session.features} /></Suspense>{children}</main>

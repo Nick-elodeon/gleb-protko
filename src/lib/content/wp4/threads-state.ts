@@ -12,6 +12,21 @@ export const GEN_MAX_MS = 5 * 60_000;
 export const weekSig = (posts: ReadonlyArray<{ id: string; text?: string; status?: string }>) =>
   posts.map((p) => `${p.id}:${p.status ?? ""}:${(p.text ?? "").length}`).sort().join("|");
 
+/**
+ * The run this page started has finished: a feed draft was written after the run began (its own result), not merely «the week changed»
+ * (an approval in another tab changes the week too). 5 s of slack for clock skew between the browser and the server.
+ */
+export const runSaved = (posts: ReadonlyArray<{ fromPlan?: boolean; createdAt?: string | null }>, mark: GenMark) =>
+  posts.some((p) => !p.fromPlan && !!p.createdAt && Date.parse(p.createdAt) >= mark.at - 5000);
+
+/** A lost answer (no connection, a gateway timeout) says nothing about the run on the server: keep waiting for it, never start a second paid one. */
+export const answerLost = (e: unknown) => {
+  const x = e as { status?: number; kind?: string; name?: string } | null;
+  if (!x) return false;
+  if (x.name === "AbortError") return true;
+  return x.kind === "network" || x.status === 0 || x.status === 502 || x.status === 503 || x.status === 504;
+};
+
 export function readGen(business: string, week: string, now = Date.now()): GenMark | null {
   try {
     const raw = window.localStorage.getItem(key(business, week));

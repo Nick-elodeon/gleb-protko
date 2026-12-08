@@ -9,12 +9,17 @@ import { t } from "@/i18n";
 import { api } from "@/lib/api-client";
 
 type P = { id: string; business: string; title: string; postId: string | null; durationSec: number; exportedAt: string | null; updatedAt: string };
+export type VideoDraftProject = P;
 
-export function VideoDrafts({ biz }: { biz: string }) {
-  const [list, setList] = useState<P[] | null>(null);
+/** `projects` (WP-4): the Library already read `/api/video/projects` — pass the list (null while loading) and nothing is fetched twice. */
+export function VideoDrafts({ biz, projects }: { biz: string; projects?: P[] | null }) {
+  const [own, setList] = useState<P[] | null>(null);
+  const given = projects !== undefined;
   useEffect(() => {
+    if (given) return;
     api<{ projects: P[] }>("/api/video/projects").then((r) => setList(r.projects.filter((p) => !p.postId && (!biz || p.business === biz)))).catch(() => setList([]));
-  }, [biz]);
+  }, [biz, given]);
+  const list = given ? (projects ?? null)?.filter((p) => !p.postId && (!biz || p.business === biz)) ?? null : own;
   if (!list?.length) return null;
   const date = (iso: string) => new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
   const len = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;

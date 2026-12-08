@@ -3,10 +3,11 @@ import { describe, expect, it } from "vitest";
 import { entryHref, mainHref, makeAsHref } from "@/lib/content/cal/links";
 import { planViewHref, planViewOf, rememberedPlanView, weekOffsetOf } from "@/lib/content/wp4/plan-view";
 import { brandFirstLang, defaultLangFor, ideaLang } from "@/lib/content/wp4/plan-lang";
-import { genPhase, weekSig } from "@/lib/content/wp4/threads-state";
+import { answerLost, genPhase, runSaved, weekSig } from "@/lib/content/wp4/threads-state";
 import { reelGroupOf, reelGroups, settledText } from "@/app/(app)/content/library/library-types";
 import { ApiError, errorMessage } from "@/lib/api-client";
-import { CONTENT_TABS, CREATE_ACTIONS, CREATE_ACTIONS_V2 } from "@/components/nav-config";
+import { CONTENT_TABS, CREATE_ACTIONS, CREATE_ACTIONS_V2, createAllowed } from "@/components/nav-config";
+import { returnLabel } from "@/lib/ui/return-to";
 import { VIEWS } from "@/components/content/cal/view-switch";
 import type { CalendarEntry } from "@/lib/content/cal/types";
 
@@ -75,6 +76,16 @@ describe("P2-12: Threads run mark and phases", () => {
     expect(weekSig([{ id: "2", text: "aa", status: "draft" }])).not.toBe(a);
     expect(weekSig([{ id: "1", text: "aa", status: "draft" }])).toBe(a);
   });
+  it("done = a draft written after the run began; a lost answer keeps waiting", () => {
+    const mark = { at: Date.parse("2099-01-05T10:00:00Z"), sig: "" };
+    expect(runSaved([{ fromPlan: false, createdAt: "2099-01-05T10:01:00Z" }], mark)).toBe(true);
+    expect(runSaved([{ fromPlan: false, createdAt: "2099-01-05T09:00:00Z" }], mark)).toBe(false);
+    expect(runSaved([{ fromPlan: true, createdAt: "2099-01-05T10:01:00Z" }], mark)).toBe(false);
+    expect(answerLost(new ApiError("x", 0, "network"))).toBe(true);
+    expect(answerLost(new ApiError("x", 504, "server"))).toBe(true);
+    expect(answerLost(new ApiError("Эта неделя уже прошла", 400, "validation"))).toBe(false);
+    expect(answerLost(new ApiError("x", 500, "server"))).toBe(false);
+  });
   it("phase, seconds, a bar that never says 100", () => {
     expect(genPhase(3000)).toMatchObject({ key: "content.wp4.threads.phase.read", seconds: 3 });
     expect(genPhase(40_000).key).toBe("content.wp4.threads.phase.write");
@@ -102,6 +113,7 @@ describe("P2-11: errors are human", () => {
     expect(errorMessage(new TypeError("Failed to fetch"))).toMatch(/Нет связи/);
     expect(errorMessage(new Error("VideoEncoder: codec not supported"))).toMatch(/Обновите/);
     expect(errorMessage(new Error("VideoEncoder failed"), "Экспорт не удался")).toBe("Экспорт не удался");
+    expect(errorMessage(new TypeError("Failed to fetch"), "Не удалось сохранить")).toBe("Не удалось сохранить"); // the caller's text wins
     expect(errorMessage(new Error("Выберите файл"))).toBe("Выберите файл");
     expect(errorMessage(new ApiError("текст", 400, "validation"))).toBe("текст");
   });
@@ -117,6 +129,19 @@ describe("P1-17 / P2-9: «+ Создать» has the video, the section tab is �
       expect(list.find((a) => a.href === "/content/video?mode=montage")!.more).toBeFalsy();
     }
     expect(CREATE_ACTIONS_V2[0].href).toBe("/content/studio?from=upload");
+  });
+  it("video entries need the content.video flag and the right to write content", () => {
+    const v = CREATE_ACTIONS_V2.find((a) => a.href === "/content/video?mode=montage")!;
+    expect(createAllowed(v, "all", { flags: ["content.video"], actions: ["content.write"] })).toBe(true);
+    expect(createAllowed(v, "all", { flags: [], actions: ["content.write"] })).toBe(false);
+    expect(createAllowed(v, "all", { flags: ["content.video"], actions: [] })).toBe(false);
+    expect(createAllowed(v, "all")).toBe(false);
+    expect(createAllowed(CREATE_ACTIONS_V2[0], "all")).toBe(true); // ungated entries unchanged
+  });
+  it("«Назад» from the plan's idea views says «План»", () => {
+    expect(returnLabel("/content/plan?view=ideas")).toBe("План");
+    expect(returnLabel("/content/plan?pl=list&pq=x")).toBe("План");
+    expect(returnLabel("/content/plan?view=calendar")).toBe("Календарь");
   });
   it("the tab says «Монтаж», not a second «Видео»", () => {
     expect(CONTENT_TABS.find((t) => t.href === "/content/video")!.label).toBe("Монтаж");

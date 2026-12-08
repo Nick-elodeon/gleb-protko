@@ -90,6 +90,8 @@ export function errorMessage(e: unknown, fallback?: string): string {
   if (e instanceof Error && e.message && HUMAN.test(e.message)) return e.message;
   if (e instanceof Error && e.name === "AbortError") return t("content.wp4.err.aborted");
   if (e !== undefined && e !== null) { try { console.warn("[errorMessage]", e); } catch { /* no console */ } }
+  // the caller's own text («Экспорт не удался») says more than the generic one
+  if (fallback) return fallback;
   if (e instanceof Error && NETWORKISH.test(e.message)) return t("content.wp4.err.network");
-  return fallback ?? t("content.wp4.err.unknown");
+  return t("content.wp4.err.unknown");
 }

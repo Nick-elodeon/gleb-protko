@@ -66,6 +66,8 @@ export type ThreadsPostView = {
   kind: ThreadsPostKind; kindLabel: string; hook: string; text: string; topicTag: string; pollOptions: string[]; photoBrief: string | null; replyIdea: string | null;
   status: "draft" | "approved"; bytes: number; problems: { code: ThreadsRuleProblem; text: string }[]; language: ThreadsLanguage | null; edited: boolean;
   postId: string | null; queued: boolean; canPublishKind: boolean;
+  /** when the row was written: the page knows that a run it started has saved its drafts (P2-12) */
+  createdAt: string | null;
   /** forecast of a plan child (three scores and their basis), when the idea engine wrote one */
   ie: IdeaEngineMeta | null;
 };
@@ -93,6 +95,7 @@ export function postView(row: Row): ThreadsPostView | null {
     kind: t.kind, kindLabel: threadsKindLabel[t.kind], hook: t.hook, text: t.text, topicTag: t.topicTag, pollOptions: poll, photoBrief: t.photoBrief ?? null, replyIdea: t.replyIdea ?? null,
     status: t.status, bytes: threadsLength(t.text), problems: problemsOf(t, row.business), language: t.language ?? null, edited: t.edited === true,
     postId: row.postId ?? t.publish?.postId ?? null, queued: Boolean(t.publish), canPublishKind: THREADS_TEXT_PUBLISH_KINDS.includes(t.kind),
+    createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : null,
     ie: parseIdeaEngineMeta((t as { ie?: unknown }).ie ?? null),
   };
 }

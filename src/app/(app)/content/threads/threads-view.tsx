@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { t } from "@/i18n";
 import { api, errorMessage } from "@/lib/api-client";
-import { genPhase, readGen, weekSig, writeGen, type GenMark } from "@/lib/content/wp4/threads-state";
+import { answerLost, genPhase, readGen, runSaved, weekSig, writeGen, type GenMark } from "@/lib/content/wp4/threads-state";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { StatusPill } from "@/components/ui/status-pill";
@@ -97,7 +97,7 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
       const w = await latest.current.load();
       const mark = readGen(business, weekStart);
       if (!mark) { setGen(null); return; }
-      if (w && weekSig(w.posts) !== mark.sig) { writeGen(business, weekStart, null); setGen(null); latest.current.toast.ok(t("content.wp4.threads.doneLater")); }
+      if (w && runSaved(w.posts, mark)) { writeGen(business, weekStart, null); setGen(null); latest.current.toast.ok(t("content.wp4.threads.doneLater")); }
       else if (Date.now() - mark.at > 5 * 60_000) { writeGen(business, weekStart, null); setGen(null); setNote(t("content.wp4.threads.lost")); }
     }, 5000);
     return () => window.clearInterval(poll);
@@ -131,7 +131,12 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
       setNote(bits.join(" ")); toast.ok("Неделя собрана");
       store.set(`gp-wp4-threads-focus:${business}:${weekStart}`, "");
       await load();
-    } catch (e) { toast.error(e); } finally { writeGen(business, weekStart, null); setGen(null); setGenerating(false); }
+      writeGen(business, weekStart, null); setGen(null);
+    } catch (e) {
+      // no answer (network, 502/504) ≠ a failed run: the week may still be written on the server — keep the mark and wait for it
+      if (answerLost(e)) setNote(t("content.wp4.threads.waitServer"));
+      else { writeGen(business, weekStart, null); setGen(null); toast.error(e); }
+    } finally { setGenerating(false); }
   }
   const waiting = generating || !!gen;
   const phase = gen ? genPhase(now - gen.at) : null;

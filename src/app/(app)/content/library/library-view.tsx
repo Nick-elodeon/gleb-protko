@@ -15,12 +15,12 @@ import { LibraryToolbar } from "./library-toolbar";
 import { LibraryBulkBar } from "./library-bulk";
 import { ManageTags } from "./library-tags";
 import { LibraryCard } from "./library-card";
-import { VideoDrafts } from "./video-drafts";
+import { VideoDrafts, type VideoDraftProject } from "./video-drafts";
 import { LAYOUT_KEY, PAGE, bizName, formatLabel, libraryUrl, reelGroups, settledText, statusLabel, titleOf, type Best, type Item, type Layout, type LibrarySort, type Resp, type Tag } from "./library-types";
 
 type Post = { changed?: number; skipped?: number; note?: string; tag?: Tag; changedIds?: string[] };
 type Settled = { id: string; title: string; format: Item["format"]; outcome: "ready" | "failed" | "stopped" };
-type DraftCount = { n: number } | { error: true } | null;
+type DraftCount = { n: number; projects: VideoDraftProject[] } | { error: true } | null;
 
 /** Показывает детей, только если ожидание затянулось: обновление быстрее ~300 мс не мигает скелетом (SA AfterDelay). */
 function AfterDelay({ children }: { children: React.ReactNode }) {
@@ -91,11 +91,13 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
   const [drafts, setDrafts] = useState<DraftCount>(null);
   const loadDrafts = useCallback(async () => {
     if (!video) return;
-    try { const r = await api<{ projects: { business: string; postId: string | null }[] }>("/api/video/projects"); setDrafts({ n: r.projects.filter((p) => !p.postId && (!biz || p.business === biz)).length }); }
+    try { const r = await api<{ projects: VideoDraftProject[] }>("/api/video/projects"); const mine = r.projects.filter((p) => !p.postId && (!biz || p.business === biz)); setDrafts({ n: mine.length, projects: mine }); }
     catch { setDrafts({ error: true }); }
   }, [video, biz]);
   useEffect(() => { void loadDrafts(); }, [loadDrafts]);
   const draftN = drafts && "n" in drafts ? drafts.n : 0;
+  // one read of the projects for the whole page: VideoDrafts gets the list (null = still loading) instead of fetching it again
+  const draftList: VideoDraftProject[] | null = drafts && "projects" in drafts ? drafts.projects : drafts && "error" in drafts ? [] : null;
   useEffect(() => { api<{ best: Best[] }>(`/api/content/library?view=best${biz ? `&business=${biz}` : ""}`).then((r) => setBest(r.best)).catch(() => setBest([])); }, [biz]);
 
   async function loadMore() {
@@ -278,14 +280,14 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
         </div>
       )}
 
-      {video && format === "reel" && <VideoDrafts biz={biz} />}
+      {video && format === "reel" && <VideoDrafts biz={biz} projects={draftList} />}
       {video && drafts && "error" in drafts && (format === "reel" || format === "") && (
         <p role="alert" className="card flex flex-wrap items-center gap-2 p-3 text-sm" data-testid="library-drafts-error">{t("content.wp4.lib.draftsError")}<button type="button" className="btn-ghost ml-auto px-3" onClick={() => void loadDrafts()}>{t("content.libraryView.povtorit")}</button></p>
       )}
       {video && format === "" && draftN > 0 && (
         <details className="card p-3" data-testid="library-drafts-all">
           <summary className="cursor-pointer text-sm font-semibold">{t("content.wp4.lib.draftsInAll", { n: draftN })}</summary>
-          <div className="mt-3"><VideoDrafts biz={biz} /></div>
+          <div className="mt-3"><VideoDrafts biz={biz} projects={draftList} /></div>
         </details>
       )}
 
@@ -316,6 +318,8 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
         : !data ? <AfterDelay><EmptyState type="loading" rows={3} /></AfterDelay>
         : !items.length ? (filtered
           ? <EmptyState type="filtered" title={t("content.libraryView.nichegoNeNaydeno")} text={t("content.libraryView.izmenitePoisk")} action={<button type="button" className="btn-primary px-3" onClick={resetFilters}>{t("content.libraryView.sbrositFiltry")}</button>} />
+          : format === "reel" && video && drafts === null
+            ? <AfterDelay><EmptyState type="loading" rows={2} /></AfterDelay>
           : format === "reel"
             ? <EmptyState type="first" title={t("content.wp4.lib.reelEmpty")} text={draftN > 0 ? t("content.wp4.lib.reelEmptyDrafts") : t("content.wp4.lib.reelEmptyText")}
                 action={canWrite ? <Link href="/content/video" className="btn-primary px-3">+ {t("content.libraryView.newVideo")}</Link> : undefined} />

@@ -24,9 +24,12 @@ export const FALLBACKS: DecodeOpts[] = [
  *  - word times are clamped inside their window and the media.
  * Pure apart from the injected `decode` (tests drive it).
  */
-export async function transcribeBySpeech(waveform: Float32Array, decode: (window: Float32Array, opts: DecodeOpts) => Promise<GWord[]>, onProgress: (p: number) => void, signal?: AbortSignal, rate = 16_000): Promise<GWord[]> {
+export async function transcribeBySpeech(waveform: Float32Array, decode: (window: Float32Array, opts: DecodeOpts) => Promise<GWord[]>, onProgress: (p: number) => void, signal?: AbortSignal, rate = 16_000, log?: (line: string) => void): Promise<GWord[]> {
   const duration = waveform.length / rate;
-  const windows = transcriptionWindows(speechRegions(waveform, rate), duration);
+  // conservative VAD (08.12 retest): anything that might be speech goes to the model; only clear silence is skipped, and the log says how much
+  const windows = transcriptionWindows(speechRegions(waveform, rate, 0, duration, { loose: true }), duration);
+  const given = windows.reduce((a, w) => a + w.end - w.start, 0);
+  log?.(`device VAD: ${windows.length} window(s) ${windows.map((w) => `${w.start.toFixed(1)}–${w.end.toFixed(1)}`).join(", ")} · skipped ${(duration - given).toFixed(1)} s of ${duration.toFixed(1)} s`);
   const out: GWord[] = [];
   for (const [k, w] of windows.entries()) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -36,6 +39,7 @@ export async function transcribeBySpeech(waveform: Float32Array, decode: (window
       const heard = (await decode(slice, opts)).filter(x => x.text)
         .map(x => ({ text: x.text, start: Math.min(w.end, w.start + Math.max(0, x.start)), end: Math.min(w.end, w.start + Math.max(0, x.end, x.start)) }));
       const g = guardWords(heard, { duration: w.end });
+      log?.(`device window ${w.start.toFixed(1)}–${w.end.toFixed(1)} try ${FALLBACKS.indexOf(opts) + 1}: ${heard.length} words, guard dropped ${g.dropped}, ratio ${g.compression.toFixed(2)}${g.significant ? " (rejected)" : ""}`);
       // words before the window's own start (a clamp artefact) are out too
       const words = g.words.filter(x => x.start >= w.start - 0.01);
       if (!best || g.dropped < best.dropped || (best.significant && !g.significant)) best = { words, dropped: g.dropped, significant: g.significant };
@@ -110,7 +114,7 @@ export async function transcribeWords(file: File, language: string, model: AsrMo
   /** keepModel: several files in a row («Ролик из материалов», 7 clips) — the model stays loaded on the GPU between them (loading
    *  large-v3-turbo again per clip cost tens of seconds each, and a model kept only in memory was downloaded again, 1.6 GB per clip);
    *  the caller frees it with releaseAsrModel(). */
-  opts?: { keepModel?: boolean }): Promise<AsrWord[]> {
+  opts?: { keepModel?: boolean; log?: (line: string) => void }): Promise<AsrWord[]> {
   const whisper = await import('@remotion/whisper-webgpu');
   let ok = false;
   try {
@@ -144,7 +148,7 @@ export async function transcribeWords(file: File, language: string, model: AsrMo
     const words = await transcribeBySpeech(waveform, (win, opts) => whisper.transcribe({
       channelWaveform: win, model, language, chunkLengthInSeconds: 30, strideLengthInSeconds: 5, signal, ...opts,
       onModelLoadProgress: v => onProgress({ phase: 'model-load', progress: v.progress ?? 0 }),
-    }).then(o => o.words.map(w => ({ text: w.text.trim(), start: w.startInSeconds, end: w.endInSeconds }))), p => onProgress({ phase: 'transcribe', progress: p }), signal);
+    }).then(o => o.words.map(w => ({ text: w.text.trim(), start: w.startInSeconds, end: w.endInSeconds }))), p => onProgress({ phase: 'transcribe', progress: p }), signal, 16_000, opts?.log);
     ok = true;
     return words.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: Math.max(w.end, w.start + 0.05) }));
   } finally {

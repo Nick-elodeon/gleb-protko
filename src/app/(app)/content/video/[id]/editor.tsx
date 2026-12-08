@@ -25,7 +25,9 @@ import { withWords } from "@/lib/video-editor/engine";
 import { retimeWords } from "@/lib/video-editor/retime";
 import { isMontageGenre } from "@/lib/montage/genre-guide";
 import { markAutoMontageStarted, pendingAutoMontage } from "@/lib/video-editor/auto-montage";
-import { spansText } from "@/lib/montage/asr-guard";
+import { spansClock, type GuardSpan } from "@/lib/montage/asr-guard";
+import { speechRegions } from "@/lib/montage/vad-timings";
+import { encodeWav } from "@/lib/montage/cloud-asr";
 import { CAPTIONS_ONLY_PARAM, obtainSpeechWords, serverSourceAsset, serverSpeech, speechPercent, type DeviceResult, type ServerResult, type SpeechOutcome } from "@/lib/video-editor/speech-source";
 import { detectLanguage } from "@/lib/video-editor/caption-text";
 import type { EditorProps } from "./editor-types";
@@ -234,7 +236,9 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   // Polar: the owner's server switch only (an old stored consent tick from before 06.12 does not open the cloud)
   const cloudOn = Boolean(cloudAsr?.enabled) && (project.business !== "polar" || cloudAsr?.polarAllowed === true);
   /** The browser step (SA recognize): Whisper on this computer, the cloud text where the cloud gate allows it. Never throws. */
-  const recogniseOnDevice = useCallback(async (lang: "lv" | "ru" | "en", ctl: AbortController): Promise<DeviceResult> => {
+  const [speechLog, setSpeechLog] = useState<string[]>([]);
+  const [speechHoles, setSpeechHoles] = useState<GuardSpan[]>([]);
+  const recogniseOnDevice = useCallback(async (lang: "lv" | "ru" | "en", ctl: AbortController, log?: (line: string) => void): Promise<DeviceResult> => {
     if (!file) return { error: new Error("NO_FILE") };
     const config: CloudAsrConfig = { projectId: project.id, consent: false };
     const terms = Object.values(loadGlossary(project.business).terms ?? {}).map(String);
@@ -249,7 +253,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
         words = await transcribeWords(file, lang, timingsOnly ? "base" : lang === "lv" ? "large-v3-turbo" : "small", (p) => setAsr((a) => ({ ...a, progress: p, since: a.progress?.phase === p.phase ? a.since : Date.now() })), ctl.signal, (w) => {
           wave = w;
           if (cloudOn && dur <= CLOUD_ASR_MAX_VIDEO_SEC) early = startEarlyTranscript(w, { config, brandId: "", language: lang, terms, signal: ctl.signal });
-        });
+        }, { log });
       } catch (e) {
         if (ctl.signal.aborted || !cloudOn || dur > CLOUD_ASR_MAX_VIDEO_SEC) throw e;
         // SA CAP-IOS: no WebGPU or the on-device model failed — the text comes from the server, timings estimated from loudness
@@ -278,23 +282,34 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     const ctl = new AbortController();
     asrRun.current = ctl;
     setAsr({ busy: true, progress: null, error: "", since: Date.now() });
+    setSpeechHoles([]);
+    const lines: string[] = [];
+    const log = (line: string) => { lines.push(line); setSpeechLog([...lines]); };
     const base = `/api/video/projects/${project.id}/speech`;
     const asset = serverAsset;
     try {
+      // the clip's sound, 16 kHz mono: the VAD here (the coverage check) and the WAV for our server (never the video)
+      let wave: Float32Array | null = null;
+      try { wave = await (await import("@remotion/whisper-webgpu")).resampleTo16Khz({ file }); } catch (e) { log(`sound: not decoded here — ${String((e as Error)?.message ?? e).slice(0, 120)}`); }
+      const regions = wave ? speechRegions(wave, 16_000) : undefined;
+      const wav = wave && wave.length / 16_000 <= 62 ? encodeWav(wave) : null;
+      let job = "";
       const out = await obtainSpeechWords({
-        noAudio: audioState === "none",
-        stored: asset && !opts.fresh ? () => api<ServerResult>(`${base}?asset=${asset}&lang=${lang}`, { signal: ctl.signal }) : undefined,
-        device: () => recogniseOnDevice(lang, ctl),
-        server: asset ? () => serverSpeech({
-          start: () => api<ServerResult>(base, { method: "POST", body: { asset, language: lang }, signal: ctl.signal }),
-          state: () => api<ServerResult>(`${base}?asset=${asset}&lang=${lang}`, { signal: ctl.signal }), signal: ctl.signal,
+        noAudio: audioState === "none", duration: doc.duration, regions, log,
+        // Polar: the stored whisper.cpp words first (checked); HomeStory: the cloud model with word times is better — straight to the server
+        stored: asset && !opts.fresh && project.business === "polar" ? () => api<ServerResult>(`${base}?asset=${asset}&lang=${lang}`, { signal: ctl.signal }) : undefined,
+        server: wav ? () => serverSpeech({
+          start: async () => {
+            const fd = new FormData();
+            fd.append("audio", new Blob([wav as BlobPart], { type: "audio/wav" }), "speech.wav");
+            fd.append("language", lang);
+            job = (await api<{ job: string }>(base, { method: "POST", body: fd, signal: ctl.signal })).job;
+            return { words: null, running: true };
+          },
+          state: () => api<ServerResult>(`${base}?job=${job}`, { signal: ctl.signal }), signal: ctl.signal,
         }) : undefined,
-        // a loop the guard rejected: our server recognises the clip again, fresh, with beam search (stored words ignored)
-        recheck: asset ? () => serverSpeech({
-          start: () => api<ServerResult>(base, { method: "POST", body: { asset, language: lang, fresh: true }, signal: ctl.signal }),
-          state: () => api<ServerResult>(`${base}?asset=${asset}&lang=${lang}&fresh=1`, { signal: ctl.signal }), signal: ctl.signal,
-        }) : undefined,
-        duration: doc.duration, loopError: tl("montage.speech.loop"),
+        device: () => recogniseOnDevice(lang, ctl, log),
+        loopError: tl("montage.speech.loop"),
         deviceError: (e) => asrErrorMessage(e),
         serverError: (e) => tl("montage.speech.serverFailed", { why: errorMessage(e) }),
         onStep: (step) => setAsr((a) => ({ ...a, step, progress: null, since: Date.now() })),
@@ -304,13 +319,14 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
         // the text the project already has (server-corrected, hand-edited, a pasted script) keeps; only its times come from this recognition (SA alignScript)
         setProj((p) => withWords(toProject(p), retimeWords(heard, p.words, lang).words, lang) as MontageDoc);
         setAsr({ busy: false, progress: null, error: "" });
-        if (out.unrecognised?.length) say(tl("montage.speech.unrecognised", { spans: spansText(out.unrecognised) }), "info");
+        // speech without words is never silently missing: «не распознано 0:03–0:14 — вставьте текст или повторите»
+        if (out.unrecognised?.length) { setSpeechHoles(out.unrecognised); say(tl("montage.speech.holes", { spans: spansClock(out.unrecognised) }), "info"); }
       } else if (out.kind === "silent") setAsr({ busy: false, progress: null, error: tl("montage.speech.silent") });
       else if (out.kind === "failed") setAsr({ busy: false, progress: null, error: out.message });
       else setAsr({ busy: false, progress: null, error: "" });
       return out;
     } finally { asrRun.current = null; }
-  }, [file, project.id, serverAsset, audioState, recogniseOnDevice, setProj, doc.duration, say]);
+  }, [file, project.id, project.business, serverAsset, audioState, recogniseOnDevice, setProj, doc.duration, say]);
   const recognise = useCallback(async (lang: "lv" | "ru" | "en") => (await getWords(lang)).kind === "words", [getWords]);
   // The words of a fresh cut come from the server (whisper.cpp, text corrected and fitted to the sound). In a browser with WebGPU the
   // automatic montage first re-times them on the device, as Social Assist does (whisper-webgpu word times + alignScript keeps the text):
@@ -685,7 +701,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
 
   const ed: Ed = {
     project, proj, mp, setProj, undo: () => setHist(histUndo), redo: () => setHist(histRedo), canUndo: canUndo(hist), canRedo: canRedo(hist),
-    t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, audio, analysis, audioState, asr, recognise, makeCaptions: () => void startCaptionsOnly(), capOnly, music, setMusic, musicLoading: musicState.loading, musicError: musicState.error, say,
+    t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, audio, analysis, audioState, asr, recognise, makeCaptions: () => void startCaptionsOnly(), capOnly, speechLog, speechHoles, music, setMusic, musicLoading: musicState.loading, musicError: musicState.error, say,
     save, savedVersion: saved.version, dirty, saving, outDur, map, replaceDoc: (d: MontageDoc) => setHist((h) => commit(h, d)),
     selAnim: selAnimLive, setSelAnim, plaquesShown, captionBand: bandFrac,
     projectId: project.id, claudeLayer: claude.active ? claude.prepareExport : undefined, reportExport: claude.reportExport,
@@ -916,10 +932,25 @@ function CaptionsOnlyStatus({ ed, onText }: { ed: Ed; onText: () => void }) {
   const [, tick] = useState(0);
   useEffect(() => { if (!ed.asr.busy) return; const id = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(id); }, [ed.asr.busy]);
   if (ed.asr.busy) return <p className="card p-3 text-sm font-semibold" role="status" data-testid="captions-only-status" data-state="running">{asrLabel(ed.asr, ed.mp.duration)}</p>;
-  if (ed.capOnly === "done" && ed.mp.cards.length) return <p className="card bg-ok/10 p-3 text-sm font-semibold" role="status" data-testid="captions-only-status" data-state="done">{tl("montage.capOnly.ready")}</p>;
+  const details = ed.speechLog.length > 0 && (
+    <details className="text-xs text-muted" data-testid="speech-log"><summary className="cursor-pointer font-semibold">{tl("montage.speech.details")}</summary>
+      <ol className="mt-1 list-decimal space-y-0.5 pl-4 font-mono">{ed.speechLog.map((l, i) => <li key={i}>{l}</li>)}</ol></details>
+  );
+  if (ed.speechHoles.length && ed.mp.words.length) return (
+    <div className="card space-y-2 p-3 text-sm" role="alert" data-testid="captions-only-status" data-state="holes">
+      <p className="font-semibold">{tl("montage.speech.holes", { spans: spansClock(ed.speechHoles) })}</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn-primary" onClick={onText} data-testid="captions-holes-text">{tl("montage.capOnly.pasteText")}</button>
+        {ed.canWrite && <button type="button" className="btn-ghost" onClick={ed.makeCaptions} data-testid="captions-holes-retry">{tl("montage.capOnly.retry")}</button>}
+      </div>
+      {details}
+    </div>
+  );
+  if (ed.capOnly === "done" && ed.mp.cards.length) return <div className="card space-y-1 bg-ok/10 p-3 text-sm" role="status" data-testid="captions-only-status" data-state="done"><p className="font-semibold">{tl("montage.capOnly.ready")}</p>{details}</div>;
   if ((ed.capOnly === "silent" || ed.capOnly === "failed") && !ed.mp.words.length) return (
     <div className="card space-y-2 p-3 text-sm" role="alert" data-testid="captions-only-status" data-state={ed.capOnly}>
       <p>{ed.capOnly === "silent" ? tl("montage.speech.silentCaptions") : ed.asr.error}</p>
+      {details}
       <div className="flex flex-wrap gap-2">
         {ed.capOnly === "failed" && <button type="button" className="btn-primary" onClick={ed.makeCaptions} data-testid="captions-only-retry">{tl("montage.capOnly.retry")}</button>}
         <button type="button" className="btn-ghost" onClick={onText} data-testid="captions-only-text">{tl("montage.capOnly.pasteText")}</button>

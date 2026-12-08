@@ -1,17 +1,19 @@
 /**
- * Where the words of a montage come from (owner 08.12: «хочу только титры» kept failing with «нет расшифровки речи»). One order for
- * every entry point — «Только титры», «Сделать титры» in «Титры», the automatic montage that opens without words:
- *   1. the words our server already recognised for this pool video (background queue / an earlier montage) — instant;
- *   2. recognition in this browser (WebGPU Whisper, large-v3-turbo for Latvian) — as the editor always did;
- *   3. when this browser cannot (no WebGPU, the model would not load…) and the video is on our server: whisper.cpp there.
- * The sound never goes to a cloud model here (that gate is elsewhere and unchanged). Pure: the steps are injected, the tests drive it.
+ * Where the words of a montage come from — by QUALITY (owner 08.12, second retest: the browser's greedy Whisper gave 4 garbled cards
+ * and lost 11 s of Latvian speech). One order for every entry point («Только титры», «Сделать титры», the automatic montage):
+ *   1. Polar only: the words our server already recognised for this pool video (whisper.cpp; stored) — if they pass the checks;
+ *   2. our server, given the clip's sound: the best engine the brand allows (HomeStory: a cloud model with word timestamps → whisper.cpp
+ *      large-v3-turbo beam 5; Polar: whisper.cpp beam 5), each result guarded and checked for coverage there (lib/video-editor/speech-engines.ts);
+ *   3. this browser (WebGPU Whisper) — only when the server cannot be reached / has no engine; its holes are reported.
+ * Every source passes the loop guard and the coverage check against the speech the VAD hears here; what no engine heard is returned as
+ * «не распознано» (never silently missing). Every step goes to `log` («Подробности распознавания»). Pure: the steps are injected.
  */
-import { fillSpans, guardWords, type GuardSpan } from "@/lib/montage/asr-guard";
+import { coverageHole, fillSpans, guardWords, speechCoverage, type GuardSpan } from "@/lib/montage/asr-guard";
 
 export type HeardWord = { text: string; start: number; end: number };
 export type SpeechOutcome =
-  /** `unrecognised`: stretches the loop guard dropped and nothing could fill («не распознано») */
-  | { kind: "words"; words: HeardWord[]; via: "stored" | "device" | "server"; unrecognised?: GuardSpan[] }
+  /** `unrecognised`: speech stretches without words after every engine («не распознано») */
+  | { kind: "words"; words: HeardWord[]; via: "stored" | "device" | "server"; unrecognised?: GuardSpan[]; engine?: string }
   /** the recording has no speech (or no sound at all): say so plainly, never a montage error */
   | { kind: "silent" }
   /** nothing could recognise it: `message` says what to do next */
@@ -19,70 +21,89 @@ export type SpeechOutcome =
   | { kind: "stopped" };
 
 export type DeviceResult = { words: HeardWord[] } | { error: unknown; aborted?: boolean };
-export type ServerResult = { words: HeardWord[] | null; running?: boolean; error?: string } | { silent: true };
+export type ServerResult = { words: HeardWord[] | null; running?: boolean; error?: string; engine?: string; unrecognised?: GuardSpan[]; log?: string[] } | { silent: true; log?: string[] };
 
-export async function obtainSpeechWords(d: Parameters<typeof rawSpeechWords>[0] & {
-  /** the media length: words past it are dropped, times clamped */
-  duration?: number;
-  /** our server recognises again, fresh (beam search, no stored words): for a result the loop guard rejected */
-  recheck?: () => Promise<ServerResult>;
-  /** the text when every word was a loop */
-  loopError?: string;
-}): Promise<SpeechOutcome> {
-  const out = await rawSpeechWords(d);
-  if (out.kind !== "words") return out;
-  // 08.12: EVERY source passes the repetition / hallucination guard (lib/montage/asr-guard.ts) — never 100 captions from a loop
-  const g = guardWords(out.words, { duration: d.duration });
-  let words = g.words, unrecognised = g.spans;
-  if (g.significant && d.recheck) {
-    d.onStep?.("server");
-    const again = await d.recheck().catch(() => null);
-    const second = again && "words" in again && again.words?.length ? guardWords(again.words, { duration: d.duration }) : null;
-    if (second && !second.significant) {
-      words = g.spans.length ? fillSpans(g.words, g.spans, second.words) : second.words;
-      // still unfilled: the stretches where the second recognition heard nothing either
-      unrecognised = [...second.spans, ...g.spans.filter((s) => !second.words.some((w) => w.start >= s.start && w.start <= s.end))];
-      return words.length ? { kind: "words", words, via: "server", ...(unrecognised.length ? { unrecognised } : {}) } : { kind: "silent" };
-    }
-  }
-  if (!words.length) return { kind: "failed", message: d.loopError ?? "LOOP" };
-  return { ...out, words, ...(unrecognised.length ? { unrecognised } : {}) };
-}
-
-async function rawSpeechWords(d: {
+type Step = "stored" | "device" | "server";
+export async function obtainSpeechWords(d: {
   /** the video has no sound track at all (decoded in the browser) */
   noAudio?: boolean;
-  /** stored server words (null = none); absent when the source is not on the server */
+  /** the media length: words past it are dropped, times clamped */
+  duration?: number;
+  /** the speech the VAD hears in this clip (strict): the coverage check; absent = not measured */
+  regions?: readonly GuardSpan[];
+  /** stored server words (Polar: whisper.cpp, made in the background); absent when not wanted or not on the server */
   stored?: () => Promise<ServerResult | null>;
-  device: () => Promise<DeviceResult>;
-  /** recognise on the server; absent when the source is not on the server */
+  /** recognition by quality on our server (the clip's sound); throws when the server cannot */
   server?: () => Promise<ServerResult>;
-  /** the person-facing text for a failure of the browser recognition */
+  device: () => Promise<DeviceResult>;
   deviceError: (e: unknown) => string;
-  /** the person-facing text when the server could not recognise either */
   serverError: (e: unknown) => string;
-  onStep?: (step: "stored" | "device" | "server") => void;
+  /** the text when every word was a loop */
+  loopError?: string;
+  onStep?: (step: Step) => void;
+  log?: (line: string) => void;
 }): Promise<SpeechOutcome> {
-  if (d.noAudio) return { kind: "silent" };
+  const log = d.log ?? (() => undefined);
+  if (d.noAudio) { log("no sound track"); return { kind: "silent" }; }
+  const speechSec = (d.regions ?? []).reduce((a, r) => a + r.end - r.start, 0);
+  if (d.regions) log(`VAD speech here: ${d.regions.map((r) => `${r.start.toFixed(1)}–${r.end.toFixed(1)}`).join(", ") || "none"} (${speechSec.toFixed(1)} s)`);
+  /** guard + coverage of one result; `prev` = words already accepted (the new ones only fill its holes) */
+  const check = (name: string, words: HeardWord[], prev?: { words: HeardWord[]; holes: GuardSpan[] }) => {
+    const g = guardWords(words, { duration: d.duration });
+    const merged = prev ? fillSpans(prev.words, prev.holes, g.words) : g.words;
+    const c = d.regions ? speechCoverage(merged, d.regions) : null;
+    const holes = [...(c?.uncovered ?? []), ...g.spans];
+    log(`${name}: ${words.length} words, guard dropped ${g.dropped}${g.significant ? " (loop)" : ""}${c ? `, coverage ${Math.round(c.share * 100)}%${c.uncovered.length ? ` holes ${c.uncovered.map((s) => `${s.start.toFixed(1)}–${s.end.toFixed(1)}`).join(", ")}` : ""}` : ""}`);
+    return { words: merged, holes, good: !g.significant && !(c && coverageHole(c)), uncovered: c?.uncovered ?? g.spans };
+  };
+  const done = (via: Step, r: { words: HeardWord[]; uncovered: GuardSpan[] }, engine?: string): SpeechOutcome => {
+    if (!r.words.length) return speechSec >= 1 ? { kind: "failed", message: d.loopError ?? "LOOP" } : { kind: "silent" };
+    log(`using ${via}${engine ? ` (${engine})` : ""}: ${r.words.length} words${r.uncovered.length ? `, not recognised ${r.uncovered.map((s) => `${s.start.toFixed(1)}–${s.end.toFixed(1)}`).join(", ")}` : ""}`);
+    return { kind: "words", words: r.words, via, ...(engine ? { engine } : {}), ...(r.uncovered.length ? { unrecognised: r.uncovered } : {}) };
+  };
+
+  // 1. stored server words (Polar), only when they pass the guard AND cover the speech
   if (d.stored) {
     d.onStep?.("stored");
     const have = await d.stored().catch(() => null);
-    if (have && "silent" in have) return { kind: "silent" };
-    if (have?.words?.length) return { kind: "words", words: have.words, via: "stored" };
+    if (have && "silent" in have) { log("stored: silent"); return { kind: "silent" }; }
+    if (have?.words?.length) {
+      const r = check("stored whisper.cpp", have.words);
+      if (r.good) return done("stored", r);
+    } else log("stored: none");
   }
+  // 2. our server by quality
+  let best: ReturnType<typeof check> | null = null;
+  let serverFailure: unknown = null;
+  if (d.server) {
+    d.onStep?.("server");
+    try {
+      const r = await d.server();
+      for (const line of r.log ?? []) log(line);
+      if ("silent" in r) return { kind: "silent" };
+      if (r.words?.length) {
+        best = check(`server ${r.engine ?? ""}`.trim(), r.words);
+        best.uncovered = [...best.uncovered, ...(r.unrecognised ?? [])].filter((s, i, a) => a.findIndex((x) => Math.abs(x.start - s.start) < 0.3) === i);
+        if (best.good || !speechSec) return done("server", best, r.engine);
+      } else if (speechSec < 1) return { kind: "silent" };
+    } catch (e) {
+      if ((e as { name?: string })?.name === "AbortError") return { kind: "stopped" };
+      serverFailure = e;
+      log(`server: unavailable — ${String((e as Error)?.message ?? e).slice(0, 160)}`);
+    }
+  }
+  // 3. this browser: when the server could not, or to fill what the server left empty
   d.onStep?.("device");
   const local = await d.device();
-  if ("words" in local) return local.words.length ? { kind: "words", words: local.words, via: "device" } : { kind: "silent" };
-  if (local.aborted) return { kind: "stopped" };
-  if (!d.server) return { kind: "failed", message: d.deviceError(local.error) };
-  d.onStep?.("server");
-  try {
-    const r = await d.server();
-    if ("silent" in r || !r.words?.length) return { kind: "silent" };
-    return { kind: "words", words: r.words, via: "server" };
-  } catch (e) {
-    return { kind: "failed", message: `${d.deviceError(local.error)} ${d.serverError(e)}`.trim() };
+  if (!("words" in local)) {
+    if (local.aborted) return { kind: "stopped" };
+    log(`device: failed — ${String((local.error as Error)?.message ?? local.error).slice(0, 160)}`);
+    if (best) return done("server", best);
+    return { kind: "failed", message: `${d.deviceError(local.error)}${serverFailure ? ` ${d.serverError(serverFailure)}` : ""}`.trim() };
   }
+  if (!local.words.length && !best) { log("device: no words"); return speechSec >= 1 ? { kind: "failed", message: d.loopError ?? "LOOP" } : { kind: "silent" }; }
+  const r = check("device Whisper", local.words, best ? { words: best.words, holes: best.holes } : undefined);
+  return done(best ? "server" : "device", r);
 }
 
 /**

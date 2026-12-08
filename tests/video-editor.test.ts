@@ -426,8 +426,8 @@ describe("lint: footage and models stay where they belong", () => {
     const routes = walk("src/app/api/video").filter((f) => /route\.ts$/.test(f));
     const withForm = routes.filter((f) => /formData\(\)/.test(readFileSync(f, "utf8"))).map((f) => f.replace(/\\/g, "/"));
     // the music library takes AUDIO tracks (≤ 30 MB, private, per business), never footage; transcript (SA CAP1) takes the speech
-    // AUDIO the browser cut out of the clip, never the video
-    expect(withForm.sort()).toEqual(["src/app/api/video/music/route.ts", "src/app/api/video/projects/[id]/export/route.ts", "src/app/api/video/projects/[id]/transcribe/route.ts", "src/app/api/video/projects/[id]/transcript/route.ts"]);
+    // AUDIO the browser cut out of the clip, never the video; speech (08.12) takes the clip's 16 kHz mono WAV for recognition by quality
+    expect(withForm.sort()).toEqual(["src/app/api/video/music/route.ts", "src/app/api/video/projects/[id]/export/route.ts", "src/app/api/video/projects/[id]/speech/route.ts", "src/app/api/video/projects/[id]/transcribe/route.ts", "src/app/api/video/projects/[id]/transcript/route.ts"]);
   });
   it("every route checks the session and the flag", () => {
     for (const f of walk("src/app/api/video").filter((x) => /route\.ts$/.test(x))) {

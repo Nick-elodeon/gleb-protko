@@ -112,12 +112,12 @@ describe("browser: VAD windows, each alone, temperature fallback", () => {
   });
 });
 
-describe("every source passes the guard; a rejected result goes to the server again", () => {
+describe("every source passes the guard", () => {
   const t = { deviceError: () => "device", serverError: () => "server" };
-  it("browser loop → our server re-recognises fresh (beam) and its words are used", async () => {
-    const recheck = vi.fn(async () => ({ words: SPEECH }));
-    const out = await obtainSpeechWords({ ...t, device: async () => ({ words: ownerLoop() }), recheck, duration: DURATION });
-    expect(recheck).toHaveBeenCalledTimes(1);
+  it("a stored loop is rejected → our server's words are used; the browser is never asked", async () => {
+    const device = vi.fn(async () => ({ words: ownerLoop() }));
+    const out = await obtainSpeechWords({ ...t, stored: async () => ({ words: ownerLoop() }), server: async () => ({ words: SPEECH, engine: "whisper.cpp" }), device, duration: DURATION });
+    expect(device).not.toHaveBeenCalled();
     expect(out.kind).toBe("words");
     if (out.kind === "words") { expect(out.via).toBe("server"); expect(out.words.length).toBeGreaterThan(10); expect(guardWords(out.words).significant).toBe(false); }
   });

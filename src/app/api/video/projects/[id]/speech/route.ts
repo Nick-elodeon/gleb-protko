@@ -2,7 +2,9 @@ import { z } from "zod";
 import { requireSession } from "@/lib/auth";
 import { route, json, parseBody, uuidParam } from "@/lib/http";
 import { assertVideoEnabled } from "@/lib/video-editor/service";
+import { HttpError } from "@/lib/auth";
 import { recogniseProjectSpeech, storedProjectSpeech } from "@/lib/video-editor/project-speech";
+import { speechJobState, startSpeechJob } from "@/lib/video-editor/speech-engines";
 
 type Ctx = { params: Promise<{ id: string }> };
 // POST only starts the server recognition (it runs in the background of this process); GET reports its state
@@ -15,6 +17,9 @@ export const GET = route(async (req: Request, { params }: Ctx) => {
   const s = await requireSession("viewer");
   await assertVideoEnabled();
   const url = new URL(req.url);
+  // ?job=…: the state of a recognition by quality (multipart POST below) with its log
+  const job = url.searchParams.get("job");
+  if (job) return json(speechJobState(s, uuidParam((await params).id), z.string().uuid().parse(job)));
   const asset = z.string().uuid().parse(url.searchParams.get("asset"));
   return json(await storedProjectSpeech(s, uuidParam((await params).id), asset, Lang.parse(url.searchParams.get("lang")), { fresh: url.searchParams.get("fresh") === "1" }));
 });
@@ -24,6 +29,15 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   const s = await requireSession("viewer");
   await assertVideoEnabled();
   const id = uuidParam((await params).id);
+  // multipart (08.12): the clip's SOUND (16 kHz mono WAV, ≤ 62 s — never the video) → recognition by quality (cloud with word times
+  // where the brand allows it, whisper.cpp beam 5 on our server), each result guarded and checked for coverage; poll GET ?job=
+  if ((req.headers.get("content-type") ?? "").startsWith("multipart/form-data")) {
+    const form = await req.formData();
+    const audio = form.get("audio");
+    if (!audio || typeof audio === "string") throw new HttpError(400, "INVALID_AUDIO");
+    if (audio.size > 44 + 62 * 16_000 * 2) throw new HttpError(413, "AUDIO_TOO_LARGE");
+    return json(await startSpeechJob(s, id, Buffer.from(await audio.arrayBuffer()), Lang.parse(form.get("language"))));
+  }
   const b = await parseBody(req, Body);
   // fresh: the browser's words failed the loop guard — recognise again with beam search, never the words stored before
   return json(await recogniseProjectSpeech(s, id, b.asset, b.language, { fresh: b.fresh }));

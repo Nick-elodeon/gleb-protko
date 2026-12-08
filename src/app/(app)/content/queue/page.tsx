@@ -10,6 +10,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { DeliveryChip, PackageButton } from "@/components/content/delivery-actions";
 import { GROUP_LABEL, GROUP_ORDER, groupByDay, loadJournal, loadQueue, loadResults, type QueueGroup, type ResultsPeriod } from "@/lib/content/publish/queue-view";
 import { t } from "@/i18n";
+import { withReturnTo } from "@/lib/ui/return-to";
+import { NETWORK_LABEL, type Network } from "@/lib/content/publish/types";
 
 export const dynamic = "force-dynamic";
 type SP = { g?: string; view?: string; days?: string };
@@ -27,6 +29,9 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
   const biz = scopeBiz(scope).filter((b) => s.businesses.includes(b));
   const tz = env().TZ_BUSINESS;
   const view = sp.view === "results" ? "results" : sp.view === "journal" ? "journal" : "queue";
+  // the post page's «Назад» comes back here, to the same tab and group (not to the calendar)
+  const back = (() => { const q = new URLSearchParams(); if (view !== "queue") q.set("view", view); if (view === "queue" && sp.g && GROUP_ORDER.includes(sp.g as QueueGroup)) q.set("g", sp.g); const x = q.toString(); return `/content/queue${x ? `?${x}` : ""}`; })();
+  const postHref = (id: string) => withReturnTo(`/content/posts/${id}`, back);
   const tabs = [["queue", t("content.queue.ochered")], ["results", t("content.queue.rezultaty")], ["journal", t("content.queue.zhurnal")]] as const;
   const head = (
     <nav aria-label={t("content.queue.razdelOcheredi")} className="mb-4 flex gap-1">
@@ -47,7 +52,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
               <div className="text-small text-muted">{d.direction === "same" ? t("content.queue.kakVProshlomPeriode") : t("content.queue.kProshlomuPeriodu", { direction: d.direction === "up" ? "+" : "", change: d.change, percent: d.percent !== null ? ` (${d.percent}%)` : "" })}</div></div>
           ))}
         </div>
-        <p className="mt-3 text-sm text-muted">{r.approvalRate !== null ? t("content.queue.dolyaSoglasovannyh", { approvalRate: r.approvalRate }) : ""}{Object.entries(r.byNetwork).map(([n, c]) => `${n}: ${c}`).join(" · ")}</p>
+        <p className="mt-3 text-sm text-muted">{r.approvalRate !== null ? t("content.queue.dolyaSoglasovannyh", { approvalRate: r.approvalRate }) : ""}{Object.entries(r.byNetwork).map(([n, c]) => `${NETWORK_LABEL[n as Network] ?? n}: ${c}`).join(" · ")}</p>
       </div>
     );
   }
@@ -59,7 +64,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
           <ul className="card divide-y divide-line">{rows.map((r) => (
             <li key={r.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5 text-body">
               <span className="w-[96px] shrink-0 text-muted tabular-nums">{fmtAt(r.at, tz)}</span>
-              <Link href={`/content/posts/${r.postId}`} className="font-semibold text-ink hover:underline">{r.title}</Link>
+              <Link href={postHref(r.postId)} className="font-semibold text-ink hover:underline">{r.title}</Link>
               <span className={clsx("min-w-0 flex-1", r.tone === "bad" ? "text-bad-text" : r.tone === "warn" ? "text-warn-text" : "text-ink-2")}>{r.message}</span>
               <span className="text-muted">{r.actor}</span>
             </li>))}</ul>
@@ -90,11 +95,11 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
                     <article key={i.id} className="card space-y-2 p-3.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className={clsx("h-2 w-2 rounded-full", BIZ[i.business].dot)} aria-hidden />
-                        <Link href={`/content/posts/${i.id}`} className="min-w-0 flex-1 truncate font-semibold text-ink hover:underline">{i.title}</Link>
+                        <Link href={postHref(i.id)} className="min-w-0 flex-1 truncate font-semibold text-ink hover:underline">{i.title}</Link>
                         {i.scheduledAt && <span className="text-small text-muted tabular-nums">{fmtAt(i.scheduledAt, tz)}</span>}
                         {i.late && <span className="chip bg-warn/10 text-warn-text">{t("content.queue.zaderzhivaetsya")}</span>}
                       </div>
-                      <p className="text-body text-muted">{i.recoveryText}{i.status === "failed" && <> <Link href={`/content/posts/${i.id}`} className="font-semibold text-primary hover:underline">{t("content.queue.prichinaIKnopkaPovtorit")}</Link></>}</p>
+                      <p className="text-body text-muted">{i.recoveryText}{i.status === "failed" && <> <Link href={postHref(i.id)} className="font-semibold text-primary hover:underline">{t("content.queue.prichinaIKnopkaPovtorit")}</Link></>}</p>
                       {i.chips.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{i.chips.map((c) => <DeliveryChip key={c.id} chip={c} canWrite={canWrite} canResolve={canResolve} />)}</div>}
                       {i.chips.some((c) => c.manual && c.status === "queued") && <PackageButton postId={i.id} />}
                     </article>

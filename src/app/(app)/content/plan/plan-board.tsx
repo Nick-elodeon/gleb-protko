@@ -12,7 +12,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import { useToast } from "@/components/ui/toast";
 import { ConfirmDialog } from "@/components/ui/confirm";
-import { MakeChoices, IdeaMakeChip } from "@/components/content/idea-make";
+import { MakeChoices } from "@/components/content/idea-make";
 import { ThreadsFromIdeaButton } from "@/components/content/ie/threads-from-idea-button";
 import { FORMAT_LABEL, IDEA_STATUS_LABEL, addDaysYmd, mondayOf, labelYmd, type Biz } from "@/lib/content/d/pure";
 import type { IdeaView } from "@/lib/content/d/ideas";
@@ -29,6 +29,8 @@ import { DragGhost, dropClass, useCalendarDrag } from "@/components/content/cale
 import { dragRule, planMove, type CalItem, type DropTarget } from "@/lib/content/d/calendar-move";
 import { toRigaLocalInput } from "@/components/ui/datetime";
 import { lockText } from "./lock-text";
+import { weekOffsetOf } from "@/lib/content/wp4/plan-view";
+import { ideaLang, readLastLang, saveLastLang, type PlanLang } from "@/lib/content/wp4/plan-lang";
 
 const asItem = (it: IdeaView): CalItem => ({ kind: "idea", id: it.id, status: it.status, date: it.date, time: it.time, postId: it.postId, threads: !!it.threads });
 type Bind = Record<string, unknown>;
@@ -63,7 +65,7 @@ function plural(n: number, one: string, few: string, many: string) {
 }
 const WEEKDAY = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
-export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiReady, canWrite, canApprove, defaultLanguage = "lv" }: { defaultLanguage?: LangCode; initialIdeas: IdeaView[]; businesses: Biz[]; scope?: Biz | "all"; today: string; aiReady: boolean; canWrite: boolean; canApprove: boolean }) {
+export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiReady, canWrite, canApprove, brandLang = {} }: { brandLang?: Readonly<Record<string, PlanLang>>; initialIdeas: IdeaView[]; businesses: Biz[]; scope?: Biz | "all"; today: string; aiReady: boolean; canWrite: boolean; canApprove: boolean }) {
   const toast = useToast();
   const router = useRouter();
   const [ideas, setIdeas] = useState(initialIdeas);
@@ -72,18 +74,34 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
   const [showAllUndated, setShowAllUndated] = useState(false);
   const [undatedQ, setUndatedQ] = useState("");
   const shownRun = useRef<string | null>(null);
-  const [offset, setOffset] = useState(0);
+  // the shown week and the grouping live in the address (`wk=<monday>`, `g=net`): a reload, «Назад» and a link keep them (P1-14)
+  const searchParams = useSearchParams();
+  const [offset, setOffsetState] = useState(() => weekOffsetOf(searchParams.get("wk"), mondayOf(today)));
+  const writeQuery = useCallback((patch: Record<string, string | null>) => {
+    try {
+      const url = new URL(window.location.href);
+      for (const [k, v] of Object.entries(patch)) { if (v === null) url.searchParams.delete(k); else url.searchParams.set(k, v); }
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
+    } catch { /* only the address bar */ }
+  }, []);
+  const setOffset = useCallback((next: number | ((o: number) => number)) => {
+    setOffsetState((cur) => {
+      const n = typeof next === "function" ? next(cur) : next;
+      writeQuery({ wk: n === 0 ? null : addDaysYmd(mondayOf(today), n * 7) });
+      return n;
+    });
+  }, [today, writeQuery]);
   const [run, setRun] = useState<Run | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [edit, setEdit] = useState<IdeaView | null>(null);
   const [confirmDel, setConfirmDel] = useState<IdeaView | null>(null);
   const [readiness, setReadiness] = useState<Record<string, Readiness>>({});
-  // «По дням» — the week grid as before; «По сетям» — the same week grouped by network (unified plan).
-  const [view, setView] = useState<"days" | "networks" | "month">("days");
+  // «По дням» — the week grid as before; «По сетям» — the same week grouped by network (unified plan). The month is the calendar's view, not a second one here.
+  const [view, setViewState] = useState<"days" | "networks">(() => (searchParams.get("g") === "net" ? "networks" : "days"));
+  const setView = (v: "days" | "networks") => { setViewState(v); writeQuery({ g: v === "networks" ? "net" : null }); };
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // «Список»: the view and its filters live in the URL (pl, pq, ps, pst, pu), so a link or a reload shows the same list.
-  const searchParams = useSearchParams();
   const pl = useMemo(() => readPlanList(new URLSearchParams(searchParams.toString())), [searchParams]);
   const setPl = useCallback((on: boolean, p: PlanListParams) => {
     const qs = writePlanList(window.location.search, on, p);
@@ -199,8 +217,6 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
     <div className="space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <FilterChips label={t("content.planList.viewLabel")} value={pl.on ? "list" : "week"} onChange={(v) => setPl(v === "list", pl.params)}
-            options={[{ value: "week", label: t("content.planList.viewWeek") }, { value: "list", label: t("content.planList.viewList") }]} />
           {!pl.on && <>
           <button className="btn-ghost px-3" onClick={() => setOffset((o) => o - 1)} aria-label={t("content.planBoard.proshlayaNedelya")}>←</button>
           <span className="text-sm font-bold">{labelYmd(monday)} — {labelYmd(addDaysYmd(monday, 6))}</span>
@@ -259,8 +275,8 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
       )}
 
       {!pl.on && (
-      <FilterChips label="Вид недели" value={view} onChange={(v) => setView(v as "days" | "networks" | "month")}
-        options={[{ value: "days", label: "По дням" }, { value: "networks", label: "По сетям" }, { value: "month", label: "Месяц" }]} />
+      <FilterChips label={t("content.wp4.view.group")} value={view} onChange={(v) => setView(v === "networks" ? "networks" : "days")}
+        options={[{ value: "days", label: t("content.wp4.view.byDay") }, { value: "networks", label: t("content.wp4.view.byNetwork") }]} />
       )}
 
       {canWrite && <PlanAutopilot ideas={visible.filter((x) => !x.date || (x.date >= monday && x.date <= addDaysYmd(monday, 6)) || x.planRunId === run?.run.id)} busy={busy === "draft"}
@@ -294,7 +310,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
       {pl.on ? (
         <PlanList ideas={visible} setIdeas={setIdeas} params={pl.params} onParams={(p) => setPl(true, p)} canWrite={canWrite} today={today} postLabel={(st) => postLabel(st, t)} onOpen={setEdit} reload={reload} />
       ) : (<>
-      {view === "month" ? <MonthGrid ideas={visible} monday={monday} today={today} onOpen={setEdit} dnd={dnd} bindIdea={bindIdea} /> : view === "networks" ? <NetworkColumns ideas={visible.filter((x) => x.date && x.date >= monday && x.date <= addDaysYmd(monday, 6))} today={today} onOpen={setEdit} /> : (
+      {view === "networks" ? <NetworkColumns ideas={visible.filter((x) => x.date && x.date >= monday && x.date <= addDaysYmd(monday, 6))} today={today} onOpen={setEdit} /> : (
       <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7">
         {days.map((d, i) => {
           const items = visible.filter((x) => x.date === d).sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
@@ -356,7 +372,7 @@ export function PlanBoard({ initialIdeas, businesses, scope = "all", today, aiRe
       )}
 
       {addOpen && <AddDialog businesses={businesses} defaultBiz={biz === "all" ? businesses[0] : biz} onClose={() => setAddOpen(false)} onSave={async (b) => { const r = await act("create", { action: "create", ...b }, t("content.planBoard.ideyaDobavlena")); if (r) setAddOpen(false); }} />}
-      {edit && <IdeaDialog it={edit} businesses={businesses} canWrite={canWrite} busy={busy} onClose={() => setEdit(null)} onAnalyse={() => analyse([edit.id])}
+      {edit && <IdeaDialog it={edit} businesses={businesses} brandLang={brandLang} canWrite={canWrite} busy={busy} onClose={() => setEdit(null)} onAnalyse={() => analyse([edit.id])}
         onAct={async (body, ok) => { const r = await act<{ postId?: string; labItemId?: string; idea?: IdeaView; note?: string }>(String(body.action), { ...body, id: edit.id }, ok); if (r) setEdit(null); if (r?.postId && body.action === "draft") router.push(`/content/posts/${r.postId}`); return r; }} />}
       <DragGhost drag={dnd.drag} allowed={dnd.allowed} where={dnd.drag?.target ? (dnd.allowed ? (dnd.drag.target.day ? labelYmd(dnd.drag.target.day) : t("content.planBoard.ideiBezDaty")) : t("content.planCal.notHere")) : undefined} />
       <ConfirmDialog open={!!confirmDel} onClose={() => setConfirmDel(null)} danger title={t("content.planBoard.udalitIdeyuNasovsem")} description={confirmDel?.title} confirmLabel={t("content.common.udalit")} busy={busy === "delete"}
@@ -400,11 +416,14 @@ function AddDialog({ businesses, defaultBiz, onClose, onSave }: { businesses: Bi
   );
 }
 
-function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct, onAnalyse }: { it: IdeaView; businesses: Biz[]; canWrite: boolean; busy: string | null; onClose: () => void; onAct: (body: Record<string, unknown>, ok?: string) => Promise<unknown>; onAnalyse: () => void }) {
+function IdeaDialog({ it, businesses, brandLang, canWrite, busy, onClose, onAct, onAnalyse }: { it: IdeaView; businesses: Biz[]; brandLang: Readonly<Record<string, PlanLang>>; canWrite: boolean; busy: string | null; onClose: () => void; onAct: (body: Record<string, unknown>, ok?: string) => Promise<unknown>; onAnalyse: () => void }) {
   const [title, setTitle] = useState(it.title), [hook, setHook] = useState(it.hook), [date, setDate] = useState(it.date ?? ""), [request, setRequest] = useState("");
   const [biz, setBiz] = useState<Biz | "">(it.business ?? "");
-  // the post is written in the idea's language unless the person picks another one (an idea without a language: the brand's default)
-  const [draftLang, setDraftLang] = useState<LangCode | "">(it.language ?? "");
+  // the post is written in the idea's language unless the person picks another one; an idea without a language: the last pick for its business,
+  // else the brand's own language (P1-15: never a silent LV for a RU brand)
+  const [picked, setPicked] = useState<LangCode | "">("");
+  const draftLang: LangCode = picked || ideaLang({ language: it.language, business: biz || it.business }, brandLang, biz || it.business ? readLastLang([biz || it.business!]) : null);
+  const setDraftLang = (l: LangCode) => { setPicked(l); if (biz || it.business) saveLastLang([biz || it.business!], l); };
   // A Threads post is edited in the Threads week: here it is read-only.
   const used = it.status === "in_work" || it.status === "done" || !!it.threads;
   const dirty = title !== it.title || hook !== it.hook || date !== (it.date ?? "") || biz !== (it.business ?? "");
@@ -436,9 +455,9 @@ function IdeaDialog({ it, businesses, canWrite, busy, onClose, onAct, onAnalyse 
         )}
         {canWrite && !it.threads && (
           <div className="space-y-2 border-t border-line pt-3">
-            {!it.postId && it.business && <LanguagePicker label={t("content.planBoard.yazykPosta")} hint={it.language ? t("content.planBoard.yazykPostaIdei", { lang: it.language.toUpperCase() }) : undefined} value={draftLang || "lv"} onChange={setDraftLang} compact />}
+            {!it.postId && it.business && <LanguagePicker label={t("content.planBoard.yazykPosta")} hint={it.language ? t("content.planBoard.yazykPostaIdei", { lang: it.language.toUpperCase() }) : undefined} value={draftLang} onChange={setDraftLang} compact />}
             <div className="flex flex-wrap gap-2">
-              {it.postId ? <Link className="btn-ghost px-3" href={`/content/posts/${it.postId}`}>{t("content.planBoard.otkrytChernovik")}</Link> : <button className="btn-primary px-3" disabled={!!busy || !it.business || dirty} title={!it.business ? t("content.planBoard.vyberiteBiznes") : undefined} onClick={() => onAct({ action: "draft", ...((draftLang || "lv") !== it.language ? { language: draftLang || "lv" } : {}) }, t("content.planBoard.chernovikSozdan"))}>{!it.business ? t("content.planBoard.vyberiteBiznes") : t("content.planBoard.vChernovik")}</button>}
+              {it.postId ? <Link className="btn-ghost px-3" href={`/content/posts/${it.postId}`}>{t("content.planBoard.otkrytChernovik")}</Link> : <button className="btn-primary px-3" disabled={!!busy || !it.business || dirty} title={!it.business ? t("content.planBoard.vyberiteBiznes") : undefined} onClick={() => onAct({ action: "draft", ...(draftLang !== it.language ? { language: draftLang } : {}) }, t("content.planBoard.chernovikSozdan"))}>{!it.business ? t("content.planBoard.vyberiteBiznes") : t("content.planBoard.vChernovik")}</button>}
               <button className="btn-ghost px-3" disabled={!!busy} onClick={() => onAct({ action: "lab" }, it.labItemId ? t("content.planBoard.uzheVChtoPoprobovat") : t("content.planBoard.ideyaPeredanaVChto"))}>{it.labItemId ? t("content.planBoard.vChtoPoprobovat") : t("content.planBoard.proveritIdeyu")}</button>
               {it.status === "dropped" ? <button className="btn-ghost px-3" onClick={() => onAct({ action: "restore" }, t("content.planBoard.ideyaVernulas"))}>{t("content.planBoard.vernut")}</button> : !used && <button className="btn-danger px-3" onClick={() => onAct({ action: "drop" }, t("content.planBoard.ideyaUbrana"))}>{t("content.planBoard.ubrat")}</button>}
             </div>
@@ -525,45 +544,5 @@ function NetworkColumns({ ideas, today, onOpen }: { ideas: IdeaView[]; today: st
         );
       })}
     </div>
-  );
-}
-
-/** «Месяц»: the whole month of the shown week; every idea is a chip that opens «что сделать» → the studio with the idea prefilled. */
-function MonthGrid({ ideas, monday, today, onOpen, dnd, bindIdea }: { ideas: IdeaView[]; monday: string; today: string; onOpen: (it: IdeaView) => void; dnd: ReturnType<typeof useCalendarDrag>; bindIdea: (it: IdeaView) => Bind }) {
-  // the month of the shown week is the month of its Thursday (a week «30 ноя — 6 дек» belongs to December); ‹ › move by months
-  const [shift, setShift] = useState(0);
-  const base = addDaysYmd(monday, 3);
-  const bd = new Date(Date.UTC(Number(base.slice(0, 4)), Number(base.slice(5, 7)) - 1 + shift, 1));
-  const month = bd.toISOString().slice(0, 7);
-  const first = `${month}-01`;
-  const start = mondayOf(first);
-  const cells = Array.from({ length: 42 }, (_, i) => addDaysYmd(start, i));
-  const weeks = Array.from({ length: 6 }, (_, w) => cells.slice(w * 7, w * 7 + 7)).filter((w) => w.some((d) => d.slice(0, 7) === month));
-  const name = new Date(`${first}T12:00:00Z`).toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
-  return (
-    <section className="space-y-2" aria-label={`Календарь идей: ${name}`}>
-      <div className="flex items-center gap-2">
-        <button type="button" className="btn-ghost px-3" onClick={() => setShift((x) => x - 1)} aria-label="Прошлый месяц">‹</button>
-        <h3 className="h2 min-w-40 text-center capitalize">{name}</h3>
-        <button type="button" className="btn-ghost px-3" onClick={() => setShift((x) => x + 1)} aria-label="Следующий месяц">›</button>
-        {shift !== 0 && <button type="button" className="btn-quiet" onClick={() => setShift(0)}>К неделе</button>}
-      </div>
-      <div className="hidden grid-cols-7 gap-2 text-xs font-bold text-muted md:grid">{WEEKDAY.map((w) => <span key={w} className="px-1">{w}</span>)}</div>
-      <div className="grid gap-2 md:grid-cols-7">
-        {weeks.flat().map((d) => {
-          const items = ideas.filter((x) => x.date === d).sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
-          const other = d.slice(0, 7) !== month;
-          return (
-            <div key={d} data-drop-day={d} className={clsx("card min-h-24 space-y-1 p-2 transition-colors", other && "opacity-50", d === today && "border-primary", !items.length && !dnd.drag && "hidden md:block", dropClass(dnd.drag, d, dnd.allowed))}>
-              <div className={clsx("num px-1 text-xs font-bold", d === today ? "text-primary" : "text-muted")}>{labelYmd(d)}</div>
-              {items.map((it) => it.threads || !it.business
-                ? <button key={it.id} type="button" onClick={() => onOpen(it)} className="block w-full truncate rounded-lg bg-stone-2 px-2 py-1 text-left text-xs text-muted">{it.threads ? "Threads · " : ""}{it.title}</button>
-                : <div key={it.id} {...bindIdea(it)} className={clsx("select-none", dnd.drag?.payload.key === it.id && "opacity-40")}><IdeaMakeChip time={it.time ?? undefined} idea={{ id: it.id, title: it.title, format: it.format, business: it.business, hook: it.hook, postId: it.postId }} /></div>)}
-            </div>
-          );
-        })}
-      </div>
-      <p className="text-xs text-muted">Нажмите на идею → выберите, что сделать → откроется студия с готовым запросом.</p>
-    </section>
   );
 }

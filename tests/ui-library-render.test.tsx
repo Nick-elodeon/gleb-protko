@@ -49,13 +49,15 @@ describe("строка фильтров и панель выбора", async () 
   const { LibraryBulkBar } = await import("@/app/(app)/content/library/library-bulk");
   it("поиск, сортировка (4 порядка), вид «Плитки/Список», «Выбрать»; подсказка про /", () => {
     const html = renderToStaticMarkup(<LibraryToolbar query="" onQuery={() => {}} sort="attention" onSort={() => {}} layout="list" onLayout={() => {}} canSelect selecting={false} onToggleSelect={() => {}} searchRef={createRef()}
-      format="" onFormat={() => {}} formats={[{ value: "carousel", label: "Карусель" }]} status={<i />} />);
+      status={<i />} />);
     for (const s of ["Сначала новые", "Сначала старые", "Сначала требующие внимания", "По дате публикации", "Плитки", "Список", "Выбрать", "Нажмите / для поиска"]) expect(html).toContain(s);
     expect(html).toMatch(/<option value="attention" selected/);
     expect(html).toMatch(/aria-label="Список"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Список"/);
+    // P2-8: one place to choose the format (the chips above), no second «Любой формат» list
+    expect(html).not.toContain("Любой формат");
   });
   it("в режиме выбора кнопка называется «Закончить выбор»; без права записи кнопки нет", () => {
-    const mk = (canSelect: boolean, selecting: boolean) => renderToStaticMarkup(<LibraryToolbar query="" onQuery={() => {}} sort="new" onSort={() => {}} layout="grid" onLayout={() => {}} canSelect={canSelect} selecting={selecting} onToggleSelect={() => {}} searchRef={createRef()} format="" onFormat={() => {}} formats={[]} status={null} />);
+    const mk = (canSelect: boolean, selecting: boolean) => renderToStaticMarkup(<LibraryToolbar query="" onQuery={() => {}} sort="new" onSort={() => {}} layout="grid" onLayout={() => {}} canSelect={canSelect} selecting={selecting} onToggleSelect={() => {}} searchRef={createRef()} status={null} />);
     expect(mk(true, true)).toContain("Закончить выбор"); expect(mk(false, false)).not.toContain("Выбрать");
   });
   it("липкая панель: «Выбрано: N», все действия SA и теги; закреплена внизу (fixed)", () => {

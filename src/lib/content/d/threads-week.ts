@@ -292,7 +292,7 @@ export async function listThreadsWeek(s: Session, business: Business, weekStart:
   return { business, weekStart, posts, replyTasks, publishEnabled: flags[THREADS_PUBLISH_FLAG] === true, slots: (await threadsWeekFor(business)).map((x) => ({ key: x.key, day: x.day, time: x.time, kind: x.kind })) };
 }
 
-export type GenerateResult = { saved: number; keptApproved: number; keptPlan: number; rejected: { slot: string; problems: string[] }[]; freeSlots: number };
+export type GenerateResult = { saved: number; keptApproved: number; keptPlan: number; rejected: { slot: string; problems: string[] }[]; freeSlots: number; /** drafts with the person's own edits, left as they were */ keptEdited?: number };
 
 /**
  * «Собрать / Перегенерировать неделю». Free slots = the 11 slots minus approved/queued posts and minus slots taken by plan rows.
@@ -305,7 +305,7 @@ export async function generateThreadsWeek(s: Session, input: { business: Busines
   const today = ymd(new Date());
   if (input.weekStart < mondayOf(new Date(`${today}T00:00:00Z`))) throw new UserError("Эта неделя уже прошла. Выберите текущую или следующую.", 400);
   const free = await freeSlots(input.business, input.weekStart);
-  if (!free.slots.length) throw new UserError("На этой неделе нет свободных мест: все посты одобрены или пришли из плана.", 409);
+  if (!free.slots.length) throw new UserError("На этой неделе нет свободных мест: все посты одобрены, поправлены вами или пришли из плана.", 409);
   const out = await writeThreadsWeek(s, { business: input.business, weekStart: input.weekStart, language: input.language, focus: input.focus ?? "", slots: free.slots, recent: await recentTexts(input.business) });
   return saveThreadsWeek(s, input.business, input.weekStart, input.language, out.posts, out.rejected);
 }
@@ -335,7 +335,8 @@ export async function fillThreadsWeekForPlan(business: Business, weekStart: stri
 export async function freeSlots(business: Business, weekStart: string) {
   const rows = await weekRows(business, weekStart);
   const week = await threadsWeekFor(business);
-  const keep = rows.filter((r) => { const t = threadsOf(r.details); return t && (t.origin === "plan" || t.status === "approved" || t.publish); });
+  // P2-12: a draft the person edited by hand is theirs — a regeneration keeps it and its slot
+  const keep = rows.filter((r) => { const t = threadsOf(r.details); return t && (t.origin === "plan" || t.status === "approved" || t.publish || t.edited === true); });
   const taken = new Set<string>();
   for (const r of keep) {
     const t = threadsOf(r.details)!;
@@ -354,7 +355,7 @@ export async function saveThreadsWeek(s: Session | null, business: Business, wee
   const week = await threadsWeekFor(business);
   return withTx(async (tx) => {
     const rows = await tx.select().from(C).where(weekCond(business, weekStart));
-    const protectedRow = (r: Row) => { const t = threadsOf(r.details); return !t || t.origin === "plan" || t.status === "approved" || Boolean(t.publish) || r.status === "in_work" || r.status === "done"; };
+    const protectedRow = (r: Row) => { const t = threadsOf(r.details); return !t || t.origin === "plan" || t.status === "approved" || t.edited === true || Boolean(t.publish) || r.status === "in_work" || r.status === "done"; };
     const kept = rows.filter(protectedRow);
     const takenSlots = new Set(kept.map((r) => threadsOf(r.details)?.slot).filter((x): x is string => !!x));
     const takenTimes = new Set(kept.filter((r) => isPlanOrigin(r.details) && r.plannedAt).map((r) => r.plannedAt!.getTime()));
@@ -377,7 +378,8 @@ export async function saveThreadsWeek(s: Session | null, business: Business, wee
       await mutate(tx, { entityType: "content_idea", entityId: row.id, action: "create", actor: userActor(s?.userId), changes: { source: [null, THREADS_SOURCE], slot: [null, slot.key] } });
       saved++;
     }
-    return { saved, keptApproved: kept.filter((r) => !isPlanOrigin(r.details)).length, keptPlan: kept.filter((r) => isPlanOrigin(r.details)).length, rejected: rejectedHere, freeSlots: saved + rejectedHere.length };
+    const keptEdited = kept.filter((r) => { const t = threadsOf(r.details); return !!t && t.edited === true && t.status !== "approved" && !isPlanOrigin(r.details); }).length;
+    return { saved, keptApproved: kept.filter((r) => !isPlanOrigin(r.details)).length - keptEdited, keptPlan: kept.filter((r) => isPlanOrigin(r.details)).length, keptEdited, rejected: rejectedHere, freeSlots: saved + rejectedHere.length };
   });
 }
 

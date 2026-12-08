@@ -79,7 +79,7 @@ import { parseHandoff } from '@/app/(app)/content/plan/studio/studio-state';
 describe('home composer hand-off to the studio', () => {
   it('needs build=1 and a business of the person, clamps goal, defaults the language to lv', () => {
     expect(parseHandoff({ build: '1', biz: 'polar', lang: 'ru', goal: '  Fill weekdays  ' }, ['polar'])).toEqual({ business: 'polar', language: 'ru', goal: 'Fill weekdays' });
-    expect(parseHandoff({ build: '1', biz: 'polar', lang: 'xx' }, ['polar', 'homestory'])).toEqual({ business: 'polar', language: 'lv', goal: '' });
+    expect(parseHandoff({ build: '1', biz: 'polar', lang: 'xx' }, ['polar', 'homestory'])).toEqual({ business: 'polar', language: null, goal: '' });
     expect(parseHandoff({ build: '1', biz: 'homestory' }, ['polar'])).toBeNull();
     expect(parseHandoff({ biz: 'polar' }, ['polar'])).toBeNull();
     expect(parseHandoff({ build: '1', biz: 'evil' }, ['polar'])).toBeNull();

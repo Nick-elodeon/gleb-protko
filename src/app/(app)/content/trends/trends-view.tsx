@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
+import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api-client";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -32,10 +33,26 @@ const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./,
 
 type Ref = { type: "card" | "manual" | "viral" | "occasion"; id: string };
 
-export function TrendsView({ businesses, canWrite, canLab }: { businesses: Biz[]; canWrite: boolean; canLab: boolean }) {
+const isTab = (v: string | null): v is Tab => TABS.some(([k]) => k === v);
+
+export function TrendsView({ businesses, canWrite, canLab, scope = "all" }: { businesses: Biz[]; canWrite: boolean; canLab: boolean; scope?: Biz | "all" }) {
   const toast = useToast();
-  const [biz, setBiz] = useState<Biz>(businesses[0]);
-  const [tab, setTab] = useState<Tab>("general");
+  const sp = useSearchParams();
+  // the business follows the header switch; a link may name one (`?biz=`), and only with «Все» in the header there is a select of its own
+  const fixed: Biz | null = scope !== "all" && businesses.includes(scope) ? scope : businesses.length === 1 ? businesses[0] : null;
+  const fromUrl = sp.get("biz");
+  const [biz, setBiz] = useState<Biz>(fixed ?? (businesses.find((b) => b === fromUrl) ?? businesses[0]));
+  useEffect(() => { if (fixed) setBiz(fixed); }, [fixed]);
+  // the tab lives in the address: a link (`?tab=season` from the calendar) opens it, a reload keeps it
+  const [tab, setTabState] = useState<Tab>(() => { const v = sp.get("tab"); return isTab(v) ? v : "general"; });
+  const setTab = useCallback((next: Tab) => {
+    setTabState(next);
+    try {
+      const url = new URL(window.location.href);
+      if (next === "general") url.searchParams.delete("tab"); else url.searchParams.set("tab", next);
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
+    } catch { /* only the address bar */ }
+  }, []);
   const [loaded, setData] = useState<{ tab: Tab; biz: Biz; data: Record<string, unknown> } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -56,7 +73,7 @@ export function TrendsView({ businesses, canWrite, canLab }: { businesses: Biz[]
     const r = await post({ action: "make", ref, business: biz, to, date: date ?? null });
     if (!r) return;
     if (r.postId) toast.show({ text: "Черновик создан", action: { label: "Открыть", onClick: () => { window.location.href = `/content/posts/${r.postId}`; } } });
-    else if (r.ideaId) toast.show({ text: "Идея добавлена в план", action: { label: "К плану", onClick: () => { window.location.href = "/content/plan"; } } });
+    else if (r.ideaId) toast.show({ text: "Идея добавлена в план", action: { label: "К плану", onClick: () => { window.location.href = `/content/plan?idea=${encodeURIComponent(String(r.ideaId))}`; } } });
     else toast.ok("Идея передана в «Что попробовать»");
   }
 
@@ -76,7 +93,7 @@ export function TrendsView({ businesses, canWrite, canLab }: { businesses: Biz[]
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
-        {businesses.length > 1 && <select className="input w-auto" value={biz} onChange={(e) => setBiz(e.target.value as Biz)} aria-label="Бизнес">{businesses.map((b) => <option key={b} value={b}>{BIZ_NAME[b]}</option>)}</select>}
+        {!fixed && businesses.length > 1 && <select className="input w-auto" value={biz} onChange={(e) => setBiz(e.target.value as Biz)} aria-label="Бизнес">{businesses.map((b) => <option key={b} value={b}>{BIZ_NAME[b]}</option>)}</select>}
         <div role="tablist" className="flex gap-1 overflow-x-auto">
           {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={clsx("whitespace-nowrap rounded-full border px-3 py-1 text-sm font-semibold", tab === k ? "border-primary bg-primary/10 text-primary" : "border-line text-muted hover:text-ink")}>{l}</button>)}
         </div>

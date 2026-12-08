@@ -120,6 +120,22 @@ describe("«Лента Threads»: неделя", () => {
     expect(view2.posts.find((p) => p.id === wed.id)?.status).toBe("approved");
   });
 
+  it("P2-12: regenerate never replaces a draft the person edited by hand (it keeps its slot)", async () => {
+    client.setFixtureClient(fixture((p) => reply(p)).client);
+    await tw.generateThreadsWeek(owner, { business: "polar", weekStart: WEEK, language: "ru" });
+    const view = await tw.listThreadsWeek(owner, "polar", WEEK);
+    const mine = view.posts.find((p) => p.status === "draft")!;
+    await tw.editThreadsPost(owner, mine.id, { text: "Мой собственный текст: что думаете?" });
+    const f = fixture((p) => reply(p));
+    client.setFixtureClient(f.client);
+    const r = await tw.generateThreadsWeek(owner, { business: "polar", weekStart: WEEK, language: "ru" });
+    expect(r.keptEdited).toBe(1);
+    expect(r.keptApproved).toBe(0);
+    expect(slotsOf(f.calls[0].params).slots.map((s) => s.slot)).not.toContain(mine.slot);
+    const after = await tw.listThreadsWeek(owner, "polar", WEEK);
+    expect(after.posts.find((p) => p.id === mine.id)?.text).toBe("Мой собственный текст: что думаете?");
+  });
+
   it("edit shows live problems, approve refuses a post with problems, editing an approved post sends it back to draft", async () => {
     client.setFixtureClient(fixture((p) => reply(p)).client);
     await tw.generateThreadsWeek(owner, { business: "polar", weekStart: WEEK, language: "ru" });

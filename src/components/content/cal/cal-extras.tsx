@@ -14,7 +14,7 @@ export function DayExtras({ ctx, day, slots = false }: { ctx: ViewCtx; day: stri
   if (!occasions.length && !free.length) return null;
   return <>
     {occasions.map((o) => <Link key={o.id} href="/content/trends?tab=season" className="cal-occasion" title={o.name} prefetch={false}>{o.name}</Link>)}
-    {free.map((s) => <Link key={`${s.time}${s.format}${s.business}`} href={`/content/studio?new=1&at=${day}T${s.time}&format=${s.format}`} className="cal-slot" title={t("content.planCal.freeSlot")} prefetch={false}>
+    {free.map((s) => <Link key={`${s.time}${s.format}${s.business}`} href={`/content/studio?new=1&at=${day}T${s.time}&format=${s.format}&biz=${s.business}`} className="cal-slot" title={t("content.planCal.freeSlot")} prefetch={false}>
       <b>{s.time}</b><span>{s.business === 'polar' ? 'Polar' : 'HomeStory'}</span></Link>)}
   </>;
 }

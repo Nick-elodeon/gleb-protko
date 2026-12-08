@@ -36,12 +36,13 @@ export function enginePlan(i: { business: "polar" | "homestory"; cloudAllowed: b
  * Runs the engines in order until the speech is covered: each result is guarded (loops out), its coverage measured against the VAD
  * speech; the next engine only fills the holes (and the loops) of what is already there. Pure apart from `run`.
  */
-export async function recogniseByQuality(d: { engines: readonly SpeechEngine[]; run: (e: SpeechEngine) => Promise<{ words: GWord[]; name: string }>; regions: readonly GuardSpan[]; duration: number; log: (line: string) => void }): Promise<QualityResult> {
+export async function recogniseByQuality(d: { engines: readonly SpeechEngine[]; run: (e: SpeechEngine, holes: readonly GuardSpan[] | null) => Promise<{ words: GWord[]; name: string }>; regions: readonly GuardSpan[]; duration: number; log: (line: string) => void }): Promise<QualityResult> {
   const speechSec = d.regions.reduce((a, r) => a + r.end - r.start, 0);
   let best: { words: GWord[]; holes: GuardSpan[]; names: string[] } | null = null;
   for (const e of d.engines) {
     let heard: { words: GWord[]; name: string };
-    try { heard = await d.run(e); } catch (err) { d.log(`${e}: failed — ${(err as Error).message.slice(0, 160)}`); continue; }
+    // a later engine hears only the holes of what is already there (08.12: whisper on all 71 s to fill a 5 s hole took 6 min)
+    try { heard = await d.run(e, best ? best.holes : null); } catch (err) { d.log(`${e}: failed — ${(err as Error).message.slice(0, 160)}`); continue; }
     const g = guardWords(heard.words, { duration: d.duration });
     const prev = best as { words: GWord[]; holes: GuardSpan[]; names: string[] } | null;
     const words: GWord[] = prev ? fillSpans(prev.words, prev.holes, g.words) : g.words;
@@ -55,6 +56,17 @@ export async function recogniseByQuality(d: { engines: readonly SpeechEngine[]; 
   const silent = !best.words.length && speechSec < 1;
   d.log(`result: ${best.words.length} words from ${best.names.join(" + ")}; coverage ${Math.round(final.share * 100)}%`);
   return { words: best.words, engine: best.names.join(" + "), unrecognised: final.uncovered, silent };
+}
+
+/** Holes → whisper windows: padded 0.4 s, joined when closer than 1 s, clipped to the clip. Pure. */
+export function holeWindows(holes: readonly GuardSpan[], duration: number, pad = 0.4): GuardSpan[] {
+  const out: GuardSpan[] = [];
+  for (const h of [...holes].sort((a, b) => a.start - b.start)) {
+    const w = { start: Math.max(0, h.start - pad), end: Math.min(duration, h.end + pad) };
+    const cur = out[out.length - 1];
+    if (cur && w.start - cur.end < 1) cur.end = Math.max(cur.end, w.end); else out.push(w);
+  }
+  return out.filter((w) => w.end - w.start >= 0.3);
 }
 
 /** 16-bit PCM WAV (as the editor sends it) → 16 kHz mono floats. */
@@ -177,7 +189,7 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
   log(`server: ${project.business}, speech ${language}${target ? ` → captions ${target}` : ""}, ${duration.toFixed(1)} s; VAD speech ${regions.map((r) => `${r.start.toFixed(1)}–${r.end.toFixed(1)}`).join(", ") || "none"}; engines ${engines.map((e) => (e === "cloud" ? provider : e === "gemini" ? "gemini (segments)" : "whisper.cpp greedy, beam 5 on flagged spans")).join(" → ")}`);
   void recogniseByQuality({
     engines, regions, duration, log,
-    run: async (e) => {
+    run: async (e, holes) => {
       const k = engines.indexOf(e), share = 1 / engines.length;
       const at = (p: number) => { st.progress = Math.max(st.progress, Math.min(0.99, (k + p) * share) * span); };
       // engines that report no progress: their share fills by time towards 95 %
@@ -193,6 +205,20 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
             const segs = await transcribeSegments({ business: project.business, projectId, userId: s.userId, wav, seconds: duration, language });
             log(`gemini: ${segs.length} segments`);
             return { words: wordsFromSegments(pcm, segs), name: "gemini (segments → VAD word times)" };
+          }
+          if (holes) {
+            // only the holes (padded, merged): seconds of audio instead of the whole clip
+            const spans = holeWindows(holes, duration);
+            const sec = spans.reduce((a, w) => a + w.end - w.start, 0);
+            log(`whisper on holes only: ${spans.map((w) => `${w.start.toFixed(1)}–${w.end.toFixed(1)}`).join(", ")} (${sec.toFixed(1)} s)`);
+            const words: GWord[] = [];
+            for (const [i, w] of spans.entries()) {
+              const part = pcm.subarray(Math.floor(w.start * 16_000), Math.ceil(w.end * 16_000));
+              const r = await withWhisperSlot("montage", () => whisperWordsRaw(part, 16_000, language, { timeoutMs: engineTimeoutMs(e, w.end - w.start) }));
+              words.push(...r.words.map((x) => ({ ...x, start: x.start + w.start, end: x.end + w.start })));
+              at((i + 1) / spans.length);
+            }
+            return { words, name: "whisper.cpp large-v3-turbo (holes)" };
           }
           const r = await withWhisperSlot("montage", () => whisperWordsRaw(pcm, 16_000, language, { onProgress: at, timeoutMs: engineTimeoutMs(e, duration) }));
           return { words: r.words, name: "whisper.cpp large-v3-turbo greedy" };

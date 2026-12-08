@@ -131,3 +131,14 @@ describe("conservative VAD and the sound sent to the server", () => {
     expect(() => wavToFloat(Buffer.from("not a wav file at all, definitely not RIFF....."))).toThrow();
   });
 });
+
+describe("holes only for the fallback engine (08.12: whisper on 71 s for a 5 s hole)", () => {
+  it("the second engine gets the holes of the first, the first gets null", async () => {
+    const { holeWindows } = await import("@/lib/video-editor/speech-engines");
+    const seen: Array<unknown> = [];
+    await recogniseByQuality({ engines: ["gemini", "whisper"], run: async (e, holes) => { seen.push(holes); return { words: e === "gemini" ? GAPPY : [], name: e }; }, regions: REGIONS, duration: DURATION, log: () => undefined });
+    expect(seen[0]).toBeNull();
+    expect(Array.isArray(seen[1])).toBe(true);
+    expect(holeWindows([{ start: 0.1, end: 5.3 }, { start: 5.8, end: 6.5 }, { start: 20, end: 20.1 }], 71)).toEqual([{ start: 0, end: 6.9 }, { start: 19.6, end: 20.5 }]);
+  });
+});

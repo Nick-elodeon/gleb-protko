@@ -116,6 +116,8 @@ export const DEFAULT_MUSIC: Omit<MusicSettings, "name"> = { volume: 0.35, fadeIn
 export const MontageDocSchema = z.object({
   duration: num.positive().max(3600),
   speechLanguage: z.enum(["lv", "ru", "en"]).optional(),
+  /** false: the speech language was only guessed (a post's project: the brand default) — the editor asks before any recognition */
+  speechLanguageConfirmed: z.boolean().optional(),
   /** Language of the subtitles on screen when it differs from the speech (Russian speech, Latvian subtitles). */
   captionLanguage: z.enum(["lv", "ru", "en"]).optional(),
   /**

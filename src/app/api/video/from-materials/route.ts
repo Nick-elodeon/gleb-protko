@@ -3,7 +3,7 @@ import { requireSession, HttpError } from "@/lib/auth";
 import { assertCan } from "@/lib/auth/can";
 import { route, json, parseBody } from "@/lib/http";
 import { assertVideoEnabled } from "@/lib/video-editor/service";
-import { FROM_MATERIALS, fromMaterialsState, startFromMaterials, storedSpeechMaterialIds } from "@/lib/video-editor/from-materials";
+import { FROM_MATERIALS, fromMaterialsState, openFromMaterialsJob, startFromMaterials, storedSpeechMaterialIds } from "@/lib/video-editor/from-materials";
 
 const Body = z.object({
   business: z.enum(["polar", "homestory"]),
@@ -15,6 +15,8 @@ const Body = z.object({
   aiConsent: z.boolean().default(false),
   /** Polar: the client agreed that the speech may be transcribed by the AI (one tick; kept in the task and the montage) */
   speechConsent: z.boolean().default(false),
+  /** «Новый ролик»: the main video (with speech) among materialIds; the others are b-roll only */
+  mainId: z.string().uuid().optional(),
   deviceWords: z.record(z.string().uuid(), z.array(z.object({ text: z.string().max(80), start: z.number().min(0).max(3600), end: z.number().min(0).max(3600) })).max(3000)).optional(),
 });
 
@@ -23,6 +25,7 @@ export const POST = route(async (req: Request) => {
   const s = await requireSession("viewer");
   await assertVideoEnabled();
   const b = await parseBody(req, Body);
+  if (b.mainId && !b.materialIds.includes(b.mainId)) throw new HttpError(400, "Основное видео должно быть среди выбранных.");
   assertCan(s, "content.write", { business: b.business }, "Недостаточно прав для монтажа видео.");
   return json({ jobId: startFromMaterials(s, b) });
 });
@@ -48,6 +51,8 @@ export const GET = route(async (req: Request) => {
     const lang = z.enum(["lv", "ru", "en"]).parse(url.searchParams.get("lang"));
     return json({ ids: await storedSpeechMaterialIds(s, business, ids, lang) });
   }
+  // ?open=1: the person's build still running (after a reload / on another device) — the start screen follows it
+  if (url.searchParams.get("open")) return json({ jobId: openFromMaterialsJob(s.userId) });
   const st = fromMaterialsState(url.searchParams.get("job") ?? "", s.userId);
   if (!st) throw new HttpError(404, "Сборка не найдена (сервер перезапускался?). Запустите ещё раз.");
   return json(st);

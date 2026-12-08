@@ -124,7 +124,7 @@ describe("style + own text add up (owner 09.12: a style click wiped his prompt)"
   });
   it("the forms keep the text box for the person's words only", async () => {
     const fs = await import("node:fs");
-    for (const f of ["src/app/(app)/content/video/from-materials.tsx", "src/app/(app)/content/video/[id]/claude-montage.tsx"]) {
+    for (const f of ["src/app/(app)/content/video/start.tsx", "src/app/(app)/content/video/[id]/claude-montage.tsx"]) {
       const s = fs.readFileSync(f, "utf8");
       expect(s).not.toMatch(/setRequest\(pr\.request\)/);
       expect(s).toMatch(/value=\{brief\}/);

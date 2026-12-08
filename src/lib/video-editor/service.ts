@@ -128,7 +128,8 @@ export async function createCaptionsProjectFromAsset(s: Session, input: { busine
   const defaults = await projectDefaults(input.business);
   // «Титры» on a pool video card: no language picked — the brand's first language (HomeStory LV), as on the start screen
   const language = input.language ?? await brandSpeechLanguage(input.business);
-  const doc = { speechLanguage: language, duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...startMusic(defaults), sourceAssetId: a.id };
+  // a language picked by the person (the «Новый ролик» pair) is confirmed; the brand default (pool card «Титры») is not
+  const doc = { speechLanguage: language, speechLanguageConfirmed: input.language !== undefined, duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...startMusic(defaults), sourceAssetId: a.id };
   const name = (a.originalName ?? "video.mp4").slice(0, 200);
   const p = await createProject(s, { business: input.business, title: name.replace(/\.[^.]+$/, ""), source: { name, bytes: a.bytes, durationSec: duration }, language, doc });
   return { id: p.id, url: `/content/video/${p.id}?source=${a.id}` };
@@ -405,8 +406,11 @@ export async function ensureProjectForPost(postId: string, userId: string | null
   const duration = +Math.min(asset.durationSec ?? 0, VIDEO_LIMITS.maxTotalSeconds).toFixed(3);
   if (duration <= 0) throw new HttpError(400, "Не удалось узнать длину видео.");
   const defaults = await projectDefaults(post.business);
-  const lang = (["lv", "ru", "en"] as const).find((l) => l === post.language) ?? "ru";
-  const doc = { speechLanguage: lang, duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...startMusic(defaults), sourceAssetId: asset.id };
+  // the post's language is the CAPTIONS language, never the speech (WP-3 review F3: Russian HomeStory speech recognised as Latvian);
+  // the speech starts as the brand's default and is marked unconfirmed — the editor asks before any recognition
+  const lang = await brandSpeechLanguage(post.business);
+  const capLang = (["lv", "ru", "en"] as const).find((l) => l === post.language);
+  const doc = { speechLanguage: lang, speechLanguageConfirmed: false, ...(capLang && capLang !== lang ? { captionLanguage: capLang } : {}), duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...startMusic(defaults), sourceAssetId: asset.id };
   const parsed = parseDoc(doc);
   if (!parsed.ok) throw new HttpError(400, parsed.error);
   const title = (post.brief.split("\n")[0] ?? "").replace(/^Тема:\s*/u, "").slice(0, 120) || asset.originalName?.replace(/\.[^.]+$/, "") || "Ролик";

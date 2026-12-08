@@ -90,14 +90,16 @@ describe("the screens: «Только титры» everywhere a single video ent
   const editor = readFileSync(`${DIR}/editor.tsx`, "utf8");
   const cm = readFileSync(`${DIR}/claude-montage.tsx`, "utf8");
   const ru = JSON.parse(readFileSync("src/messages/ru/montage.json", "utf8")) as Record<string, string>;
-  it("start screen: «Только титры» next to «Смонтировать»; the project gets NO autoMontage and opens with ?captions=1", () => {
+  it("start screen: «Только титры» next to «Смонтировать»; the main video's project gets NO autoMontage and opens with ?captions=1", () => {
     expect(start).toContain('data-testid="start-captions"');
-    expect(start).toContain('create("captions")');
-    expect(start).toMatch(/const doc = auto \? \{ \.\.\.withText, autoMontage:/);
-    expect(start).toContain('const auto = mode === "auto"');
-    expect(start).toContain('mode === "captions" ? captionsOnlyHref(');
-    expect(ru["montage.start.captionsOnly"]).toBe("Сделать титры");
-    expect(ru["montage.start.create"]).toBe("Смонтировать с ИИ");
+    expect(start).toContain('openMain("captions")');
+    const fn = start.slice(start.indexOf("async function openMain"), start.indexOf("const running ="));
+    expect(fn).not.toContain("autoMontage");
+    expect(fn).toContain('mode === "captions" ? captionsOnlyHref(');
+    // a video from Материалы keeps the picked pair too (P0-4: it used to lose «Язык титров»)
+    expect(fn).toContain("captionsOnlyHref(r.url, pair)");
+    expect(ru["montage.start.wp1.captions"]).toBe("Только титры");
+    expect(ru["montage.start.wp1.montage"]).toBe("Смонтировать");
   });
   it("the editor: ?captions=1 opens «Титры», gets the words by itself and builds captions — no AI call, no autoMontage", () => {
     expect(editor).toMatch(/captionsOnly \? "captions"/);
@@ -129,9 +131,8 @@ describe("the screens: «Только титры» everywhere a single video ent
   });
   it("other entry points: the post page and a single pool video offer «Только титры» beside the AI montage", () => {
     expect(readFileSync("src/app/(app)/content/posts/[id]/editor.tsx", "utf8")).toContain("router.push(captionsOnlyHref(String(j.url)))");
-    const fm = readFileSync("src/app/(app)/content/video/from-materials.tsx", "utf8");
-    expect(fm).toContain('data-testid="from-materials-captions"');
-    expect(fm).toContain("fromAsset: single.assetId");
+    // a video from Материалы: the same «Новый ролик» flow (start.tsx), «Только титры» for its main video
+    expect(start).toContain("fromAsset: mainItem.assetId, language: pair.speech, captionsOnly: true");
   });
 });
 

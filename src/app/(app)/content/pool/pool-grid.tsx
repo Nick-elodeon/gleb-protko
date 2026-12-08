@@ -149,17 +149,20 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
           {canWrite && (
             <div className="space-y-3">
               <div className="flex gap-1" role="group" aria-label="Бренд">
+                {/* P2-13: a tap on the active brand no longer takes it off (the video silently left the montage); «Без бренда» is its own button */}
                 {(["homestory", "polar"] as const).map((b) => (
-                  <button key={b} onClick={() => patch(open.id, { business: open.business === b ? null : b })}
+                  <button key={b} aria-pressed={open.business === b} onClick={() => { if (open.business !== b) void patch(open.id, { business: b }); }}
                     className={`flex-1 rounded-full px-3 py-1.5 text-sm font-semibold ${open.business === b ? "bg-primary text-white" : "bg-white text-muted ring-1 ring-line"}`}>{BIZ[b]}</button>
                 ))}
+                <button aria-pressed={!open.business} onClick={() => { if (open.business) void patch(open.id, { business: null }); }} data-testid="pool-no-brand"
+                  className={`rounded-full px-3 py-1.5 text-sm font-semibold ${!open.business ? "bg-ink text-white" : "bg-white text-muted ring-1 ring-line"}`}>{t("montage.start.wp1.noBrand")}</button>
               </div>
               {open.kind === "video" && open.assetId && (canCaption(open)
                 ? <button type="button" className="btn-primary min-h-[48px] w-full text-base" disabled={!!capBusy} onClick={() => void captions(open)} data-testid="pool-open-captions">{capBusy === open.id ? t("content.poolGrid.titryBusy") : t("content.poolGrid.titryBig")}</button>
                 : <p className="text-xs text-muted">{t("content.poolGrid.titryNoBrand")}</p>)}
               {open.assetId && (open.kind === "photo" || open.kind === "video") && (
                 <div className="grid grid-cols-2 gap-2">
-                  {FORMATS.filter(([f]) => f !== "reel" || open.kind === "video").map(([f, label]) => <a key={f} className="btn-primary text-center" href={f === "reel" ? `/content/video?asset=${open.assetId}` : `/content/studio?asset=${open.assetId}&format=${f}`}>{t("content.poolGrid.sdelat")} {label}</a>)}
+                  {FORMATS.filter(([f]) => f !== "reel" || open.kind === "video").map(([f, label]) => <a key={f} className="btn-primary text-center" href={f === "reel" ? `/content/video?asset=${open.assetId}${open.business ? `&biz=${open.business}` : ""}` : `/content/studio?asset=${open.assetId}&format=${f}`}>{t("content.poolGrid.sdelat")} {label}</a>)}
                 </div>
               )}
               <div className="text-right">

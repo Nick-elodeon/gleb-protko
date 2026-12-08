@@ -304,12 +304,15 @@ describe("auto-run dialog steps (SA auto-run)", () => {
 describe("start screen (SA start)", () => {
   const start = readFileSync("src/app/(app)/content/video/start.tsx", "utf8");
   it("preview, style cards, language chips, brief, scenario, «Дополнительно», «Смонтировать» and a separate «Вручную»", () => {
-    for (const id of ["start-preview", "start-remove", "<LangPairPicker", "start-brief", "start-script", "start-create", "start-manual", "need-video-reason"]) expect(start).toContain(id);
+    for (const id of ["start-preview", "start-item-remove", "<LangPairPicker", "start-brief", "start-script", "start-create", "start-manual", "need-video-reason"]) expect(start).toContain(id);
     expect(start).toMatch(/role="radiogroup" aria-label=\{t\("montage\.start\.style"\)\}/);
     expect(start).toContain('t("montage.start.advanced")');
   });
-  it("«Смонтировать» stores the automatic montage in the project (the editor runs it on open); Polar sends no frames", () => {
-    expect(start).toMatch(/autoMontage: \{ request: brief\.trim\(\)\.slice\(0, 2000\), frames: business !== "polar"/);
+  it("«Смонтировать» is ONE server build (main + b-roll), the request = own text + style; the editor's automatic montage comes with the draft", () => {
+    // WP-1 09.12: the montage no longer runs in the tab (the draft is a project even if the tab is closed); the draft carries autoMontage
+    expect(start).toContain("const request = composeMontageRequest(brief, styleId)");
+    expect(start).toContain('"/api/video/from-materials", { method: "POST"');
+    expect(readFileSync("src/lib/video-editor/from-materials.ts", "utf8")).toContain("autoMontage: { request: input.request.slice(0, 2000)");
   });
 });
 

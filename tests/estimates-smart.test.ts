@@ -4,7 +4,7 @@
  * Pure: no DB.
  */
 import { describe, it, expect } from "vitest";
-import { suggestLines, romanMechanism, zoneOf, blindHint, ceilStep, familyOf, lookup, type SmartInput } from "@/lib/estimates/smart";
+import { suggestLines, romanMechanism, zoneOf, blindHint, ceilStep, familyOf, lookup, priceBook, DEFAULT_SMART_RULES, SmartRules, SMART_CATALOG_SEED, smartRulesOf, type SmartInput } from "@/lib/estimates/smart";
 import { calcEstimate } from "@/lib/estimates/calc";
 import { DEFAULT_RULES } from "@/lib/estimates/rules";
 import { newDoc } from "@/lib/estimates/blank";
@@ -170,6 +170,63 @@ describe("smart estimate: rules", () => {
     expect(familyOf("Blek 24 col 12")?.key).toBe("blek");
     expect(familyOf("MV 2283")?.role).toBe("velvet");
     expect(lookup(CATALOG, ["fabric"], "Blek 24 col 12")?.item.name).toBe("Blek 24");
+  });
+});
+
+describe("smart estimate: prices from the catalog, coefficients from rules.smart", () => {
+  const one = (): SmartInput => ({ positions: [{ openings: [{ width: 3.38, height: 2.49 }], items: [
+    { type: "curtain", fabric: "Blek 24", ratio: 1.5, panels: 2 },
+    { type: "cornice", profile: "KS balts", brackets: { qty: 7 } },
+  ] }], delivery: { place: "Jūrmala" } });
+  const withPrice = (code: string, price: number): CatalogItem[] => [...CATALOG.filter((c) => c.code !== code), { id: code, kind: "service", code, name: code, unit: "m", price, cost: null, data: {} }];
+
+  it("the owner's price editor changes the suggestion: sewing rate, rail, montage, delivery, fabric", () => {
+    const base = suggestLines(one(), CATALOG);
+    expect(base.positions[0].lines.find((l) => l.kind === "work")?.price).toBe(350);
+    expect(base.delivery?.sum).toBe(3000);
+    const r = suggestLines(one(), withPrice("work:dense", 360));
+    expect(r.positions[0].lines.find((l) => l.kind === "work")?.price).toBe(360);
+    expect(suggestLines(one(), withPrice("rail:ks_white", 2100)).positions[0].lines.find((l) => l.kind === "rail")?.price).toBe(2100);
+    expect(suggestLines(one(), withPrice("montage:rail_m", 1800)).positions[0].montage?.sum).toBe(Math.round(3.38 * 1800)); // one curtain → one rail
+    expect(suggestLines(one(), withPrice("delivery:near", 3500)).delivery?.sum).toBe(3500);
+    const fab = CATALOG.map((c) => (c.name === "Blek 24" ? { ...c, price: 5400 } : c));
+    expect(suggestLines(one(), fab).positions[0].lines[0].price).toBe(5400);
+  });
+
+  it("host rules are the fallback when the catalog lacks a code; unknown fabric → needs price", () => {
+    const r = suggestLines(one(), [], { kinds: { blackout: { workPrice: 333 } }, delivery: [{ key: "near", price: 2900 }] });
+    expect(r.positions[0].lines.find((l) => l.kind === "work")?.price).toBe(333);
+    expect(r.delivery?.sum).toBe(2900);
+    expect(r.positions[0].lines[0].needs).toBe("price"); // no fabric in an empty catalog
+  });
+
+  it("roman mechanism matrix is read from the catalog item roman_mech (purchase × tkalnsMarkup)", () => {
+    const book = priceBook(CATALOG, { tkalnsMarkup: 2.42 });
+    expect(book.roman.widths[0]).toBe(80);
+    expect(romanMechanism(0.93, 1.55, null, book)?.price).toBe(6800);
+    expect(romanMechanism(0.93, 1.55, null, priceBook(CATALOG, { tkalnsMarkup: 2.541 }))?.price).toBe(7100); // the «+5 %» period
+  });
+
+  it("rules.smart: stored coefficients replace the defaults, invalid parts fall back", () => {
+    expect(SmartRules.safeParse(DEFAULT_SMART_RULES).success).toBe(true);
+    expect(SmartRules.safeParse(JSON.parse(JSON.stringify(DEFAULT_SMART_RULES))).success).toBe(true);
+    const r = suggestLines(one(), CATALOG, { smart: { allowance: { light: 0.18, dense: 0.4 } } });
+    expect(r.positions[0].lines[0].qty).toBe(5.5); // 5.07 + 0.4 = 5.47 → 5.5
+    expect(smartRulesOf({ allowance: "x", hooksPerM: 12 }).hooksPerM).toBe(12);
+    expect(smartRulesOf({ allowance: "x" }).allowance).toEqual(DEFAULT_SMART_RULES.allowance);
+  });
+
+  it("owner decisions: dense 1:2 when not said, tulle one panel, Peri −50 % as a line discount", () => {
+    const r = suggestLines({ positions: [{ openings: [{ width: 2, height: 2.5 }], items: [{ type: "curtain", fabric: "Blek 24" }, { type: "curtain", fabric: "Peri Tull" }] }] }, CATALOG);
+    const [blek, , blekTape, , peri, periWork] = r.positions[0].lines;
+    expect(blek.qty).toBe(4.3); // 2 × 2 + 0.26 = 4.26 → 4.3
+    expect(blekTape.veids).toBe("1:2");
+    expect(peri.discountPct).toBe(50);
+    expect(periWork.qty).toBe(rqf(2.5 * 2 + 4.3 * 2)); // one panel: 2 edges; Peri 4.2 m + 0.1 tape
+  });
+
+  it("seed of smart catalog codes is unique", () => {
+    expect(new Set(SMART_CATALOG_SEED.map((x) => x.code)).size).toBe(SMART_CATALOG_SEED.length);
   });
 });
 

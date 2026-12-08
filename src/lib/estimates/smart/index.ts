@@ -6,11 +6,8 @@
  */
 import { newBlock, newExtra, newPosition } from "../blank";
 import type { BlockInput, BlockKind, CatalogItem, ExtraInput, LineInput, PositionInput } from "../types";
-import {
-  ALLOWANCE, BEND_PRICE, DROP_TOLERANCE, BLINDS, CONNECTOR_PRICE, DELIVERY, DROP_ALLOWANCE, FAMILIES, HOOK_COST, HOOK_PRICE, HOOKS_PER_M, LINING_PRICE, MONTAGE, PLACES,
-  PROFILES, ROLE_DEFAULT, ROLE_PANELS, ROLE_PASSES, ROLE_RATIO, ROMAN_ALLOWANCE, ROMAN_CHAIN, ROMAN_HEIGHTS, ROMAN_MATRIX, ROMAN_SEWING, ROMAN_WIDTHS,
-  RUNNERS_PER_M, TAPE_EXTRA_PER_PIECE, TAPE_PRICE, TKALNS_SELL, VAT_RATE, type Family, type Profile,
-} from "./data";
+import { priceBook, type HostRules, type PriceBook } from "./catalog";
+import { compileRules, DEFAULT_SMART_RULES, smartRulesOf, type Compiled, type CompiledFamily, type CompiledProfile, type SmartFamily } from "./rules";
 import { why } from "./why";
 import type {
   Assumption, BlindItem, CorniceItem, CostRow, CurtainItem, CurtainRole, LineKind, Opening, RomanItem, SmartInput, SmartLine, SmartPosition,
@@ -18,7 +15,10 @@ import type {
 } from "./types";
 
 export * from "./types";
-export { FAMILIES, PROFILES, BLINDS } from "./data";
+export { DEFAULT_SMART_RULES, SmartRules, SmartFamily, SmartProfile, smartRulesOf } from "./rules";
+export { SMART_CATALOG_SEED, priceBook, type HostRules, type PriceBook } from "./catalog";
+
+const DEFAULT_COMPILED = compileRules(DEFAULT_SMART_RULES);
 
 // ------------------------------------------------------------------ numbers
 
@@ -29,7 +29,7 @@ export const ceilStep = (x: number, step: number) => rq(Math.ceil(rq(x / step) -
 /** Line sum in cents: qty × price × (1 − discount) — the sheet's `=H*I*(1-J)`, rounded to the cent once. */
 export const lineSum = (qty: number, price: number, discountPct = 0) => Math.round(qty * price * (1 - discountPct / 100) + 1e-7);
 /** Tax inside a VAT-inclusive amount (× 21/121). */
-export const vatInside = (gross: number) => Math.round((gross * VAT_RATE) / (100 + VAT_RATE));
+export const vatInside = (gross: number, rate = 21) => Math.round((gross * rate) / (100 + rate));
 /** «3.38», «7», «0.06» — short number for «why». */
 export const fmt = (x: number) => String(rq(Math.round(x * 1000) / 1000));
 const eur = (cents: number) => fmt(cents / 100);
@@ -37,13 +37,14 @@ export const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toL
 
 // ------------------------------------------------------------------ lookups
 
-export function familyOf(fabric: string): Family | null {
+export function familyOf(fabric: string, R: Compiled = DEFAULT_COMPILED): CompiledFamily | null {
   const f = fold(fabric);
-  return FAMILIES.find((x) => x.re.test(f)) ?? null;
+  return R.fam.find((x) => x.re.test(f)) ?? null;
 }
-export function profileOf(text: string): Profile {
-  const f = fold(text);
-  return PROFILES.find((p) => p.re.test(f)) ?? PROFILES.find((p) => p.key === "ks_white")!;
+export function profileOf(text: string, R: Compiled = DEFAULT_COMPILED): CompiledProfile {
+  let f = fold(text);
+  for (const [from, to] of Object.entries(R.synonyms)) f = f.split(fold(from)).join(to);
+  return R.prof.find((p) => p.re.test(f)) ?? R.prof.find((p) => p.key === "ks_white") ?? R.prof[0];
 }
 
 type Found = { item: CatalogItem; price: number | null; discountPct: number | null };
@@ -60,7 +61,8 @@ export function lookup(catalog: readonly CatalogItem[], kinds: readonly CatalogI
       const k = fold(key);
       if (k.length < 2) continue;
       if (k === n) { best = c; bestLen = Infinity; break; }
-      if (n.startsWith(k) && (n.length === k.length || /[\s,]/.test(n[k.length])) && k.length > bestLen && k.length >= 3) { best = c; bestLen = k.length; }
+      // «Blek 24 col 12» → «Blek 24», «MV2213» / «MV 2283» → «MV»: the name continues with a non-letter
+      if (n.startsWith(k) && (n.length === k.length || !/\p{L}/u.test(n[k.length])) && k.length > bestLen) { best = c; bestLen = k.length; }
     }
     if (bestLen === Infinity) break;
   }
@@ -71,36 +73,40 @@ export function lookup(catalog: readonly CatalogItem[], kinds: readonly CatalogI
 
 export type DeliveryZone = "riga" | "near" | "manual" | "none";
 /** Delivery zone of a place («Юрмала» → near, «Rīga» → riga, «Sigulda» → manual). Near wins over Rīga («Pierīga»). */
-export function zoneOf(place: string): DeliveryZone | null {
+export function zoneOf(place: string, R: Compiled = DEFAULT_COMPILED): DeliveryZone | null {
   const p = fold(place);
   if (!p) return null;
   const has = (list: string[]) => list.some((s) => p.includes(fold(s)));
-  if (has(PLACES.none)) return "none";
-  if (has(PLACES.near)) return "near";
-  if (has(PLACES.riga)) return "riga";
+  if (has(R.places.none)) return "none";
+  if (has(R.places.near)) return "near";
+  if (has(R.places.riga)) return "riga";
   return "manual";
 }
 
-/** Roman mechanism sell price (cents) from the Tkalns 4 mm matrix: ceil(cell × 2.42); null outside the matrix. */
-export function romanMechanism(width: number, height: number, chain: RomanItem["chain"] = null): { price: number; cell: number; col: number; band: number } | null {
-  const ci = ROMAN_WIDTHS.findIndex((w) => width * 100 - 1.0 <= w + 1e-6);
-  const ri = ROMAN_HEIGHTS.findIndex((h) => height * 100 - 0.5 <= h + 1e-6);
+/** Roman mechanism sell price (cents): ceil(Tkalns 4 mm cell (+ chain) × markup); null outside the matrix. */
+export function romanMechanism(width: number, height: number, chain: RomanItem["chain"] = null, P: PriceBook = priceBook([]), R: Compiled = DEFAULT_COMPILED): { price: number; cell: number; col: number; band: number } | null {
+  const { widths, heights, cells } = P.roman;
+  const ci = widths.findIndex((w) => width * 100 - 1.0 <= w + 1e-6);
+  const ri = heights.findIndex((h) => height * 100 - 0.5 <= h + 1e-6);
   if (ci < 0 || ri < 0) return null;
-  const cell = ROMAN_MATRIX[ri][ci] + (chain ? ROMAN_CHAIN[chain] : 0);
-  return { price: Math.ceil(rq(cell * TKALNS_SELL) - 1e-9) * 100, cell, col: ROMAN_WIDTHS[ci], band: ROMAN_HEIGHTS[ri] };
+  const cell = cells[ri][ci] + (chain ? R.roman.chainEx[chain] : 0);
+  return { price: Math.ceil(rq(cell * P.tkalnsMarkup) - 1e-9) * 100, cell, col: widths[ci], band: heights[ri] };
 }
 
 /** €/m² hint for a blind without a price (cents, whole euros), with the minimum seen. */
-export function blindHint(type: BlindItem["blind"], width: number, height: number): { price: number; perM2: number; area: number; min: number } {
-  const b = BLINDS[type] ?? BLINDS.other;
+export function blindHint(type: BlindItem["blind"], width: number, height: number, R: Compiled = DEFAULT_COMPILED): { price: number; perM2: number; area: number; min: number } {
+  const b = R.blinds[type] ?? R.blinds.other;
   const area = rq(width * height);
-  const perM2 = (b.perM2.find(([lim]) => area <= lim) ?? b.perM2[b.perM2.length - 1])[1];
+  const perM2 = (b.perM2.find(([lim]) => lim === null || area <= lim) ?? b.perM2[b.perM2.length - 1])[1];
   return { price: Math.max(b.min, Math.round(area * perM2)) * 100, perM2, area, min: b.min };
 }
 
 // ------------------------------------------------------------------ the model
 
-type Ctx = { catalog: readonly CatalogItem[]; assumptions: Assumption[]; pi: number; cost: CostRow[] };
+type Ctx = { catalog: readonly CatalogItem[]; R: Compiled; P: PriceBook; assumptions: Assumption[]; pi: number; cost: CostRow[] };
+type Base = Omit<SmartFamily, "key" | "pattern" | "role">;
+/** A price from the catalog by code; unknown → 0 with «needs price». */
+const priced = (ctx: Ctx, code: string): { price: number; needs: boolean } => { const p = ctx.P.price(code); return { price: p ?? 0, needs: p === null }; };
 
 const line = (kind: LineKind, name: string, veids: string, qty: number, unit: string, price: number, discountPct: number, w: string, item: number, needs?: SmartLine["needs"]): SmartLine => {
   const q = rq(qty);
@@ -113,30 +119,36 @@ const coveredOf = (pos: SmartPosition, idx?: number[]): Opening[] => {
   return list.filter((o) => o && o.width > 0);
 };
 
-function fabricPrice(ctx: Ctx, name: string, fam: Family | null, over?: number, overDisc?: number): { price: number; discountPct: number; source: string; needs: boolean } {
+function fabricPrice(ctx: Ctx, name: string, over?: number, overDisc?: number): { price: number; discountPct: number; needs: boolean } {
   const found = lookup(ctx.catalog, ["fabric"], name);
-  const price = over ?? found?.price ?? fam?.price ?? null;
-  const discountPct = overDisc ?? found?.discountPct ?? fam?.discountPct ?? 0;
-  const source = over !== undefined ? why("src.manual") : found?.price != null ? why("src.catalog", { name: found.item.name }) : fam?.price != null ? why("src.family") : "";
-  return { price: price ?? 0, discountPct, source, needs: price === null };
+  const price = over ?? found?.price ?? null;
+  const discountPct = overDisc ?? found?.discountPct ?? 0;
+  return { price: price ?? 0, discountPct, needs: price === null };
+}
+function liningLine(ctx: Ctx, lining: string | boolean, A: number, ii: number): SmartLine {
+  const name = typeof lining === "string" ? lining : "BO";
+  const lf = lookup(ctx.catalog, ["fabric"], name);
+  const p = lf?.price != null ? { price: lf.price, needs: false } : priced(ctx, "lining:default");
+  return line("lining", "Odere", name, A, "m", p.price, 0, why("lining", { q: fmt(A) }) + (p.needs ? why("needs.price") : ""), ii, p.needs ? "price" : undefined);
 }
 
 /** Curtain / tulle / blackout / velvet: Audums, (Odere), Darbs, Lenta, Furnitūra. */
 function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx): SmartLine[] {
   const ops = coveredOf(pos, it.openings);
   if (!ops.length) { ctx.assumptions.push({ key: "no_size", position: ctx.pi, item: ii, text: why("ask.noSize", { fabric: it.fabric }) }); return []; }
-  const fam = familyOf(it.fabric);
+  const R = ctx.R;
+  const fam = familyOf(it.fabric, R);
   const role: CurtainRole = it.role ?? fam?.role ?? "curtain";
-  const base = fam ?? ROLE_DEFAULT[role];
+  const base: Base = fam ?? R.roleDefaults[role];
   const W = rq(ops.reduce((s, o) => s + o.width, 0));
   const nw = ops.length;
   const H = ops[0].height;
   const Hmax = Math.max(...ops.map((o) => o.height));
-  const k = it.ratio ?? fam?.ratio ?? ROLE_RATIO[role];
+  const k = it.ratio ?? fam?.ratio ?? R.roleRatio[role];
   if (it.ratio === undefined && role !== "tulle" && !fam?.ratio) ctx.assumptions.push({ key: "ratio", position: ctx.pi, item: ii, text: why("ask.ratio", { fabric: it.fabric, k: fmt(k) }), options: [{ value: "1.5", label: "1:1.5" }, { value: "2", label: "1:2" }] });
-  const panels = it.panels ?? ROLE_PANELS[role];
+  const panels = it.panels ?? R.rolePanels[role];
   if (it.panels === undefined) ctx.assumptions.push({ key: "panels", position: ctx.pi, item: ii, text: why(panels === 1 ? "ask.panels1" : "ask.panels2", { fabric: it.fabric }), options: [{ value: "1", label: why("opt.panel1") }, { value: "2", label: why("opt.panel2") }] });
-  const passes = base.passes ?? ROLE_PASSES[role];
+  const passes = base.passes ?? R.rolePasses[role];
   const maxH = base.maxH;
   const cut: "width" | "height" = it.cut ?? (maxH === undefined || Hmax > maxH + 1e-9 ? "height" : "width");
   if (!it.cut && base.ambiguous && Hmax >= base.ambiguous[0] && Hmax <= base.ambiguous[1]) {
@@ -145,20 +157,20 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
   const sumW = nw > 1 ? ops.map((o) => fmt(o.width)).join("+") : fmt(W);
   let A: number, L: number, edges: number, aWhy: string, lWhy: string;
   if (cut === "width") {
-    const a = base.allowance ?? ((fam?.role ?? role) === "tulle" ? ALLOWANCE.tulle : ALLOWANCE.heavy);
+    const a = base.allowance ?? ((fam?.role ?? role) === "tulle" ? R.allowance.light : R.allowance.dense);
     const raw = rq(W * k + a * nw);
     A = ceilStep(raw, 0.1);
-    L = rq(A + TAPE_EXTRA_PER_PIECE * nw);
+    L = rq(A + R.tapeExtraPerPiece * nw);
     edges = 2 * panels * nw;
     aWhy = why("fabric.width", { w: nw > 1 ? `(${sumW})` : sumW, k: fmt(k), a: fmt(a * nw), raw: fmt(raw), q: fmt(A), max: maxH ? fmt(maxH) : "", h: fmt(Hmax) });
-    lWhy = why("tape.width", { a: fmt(A), add: fmt(TAPE_EXTRA_PER_PIECE * nw), q: fmt(L) });
+    lWhy = why("tape.width", { a: fmt(A), add: fmt(R.tapeExtraPerPiece * nw), q: fmt(L) });
   } else {
     const rw = base.dropWidth;
     // drops: gathered width ÷ drop width, up; a drop may gather a bit less (tolerance 0.2 drop: Deko 98/102, MV 35/57, Draper 23/28)
-    const d = base.dropAllowance ?? DROP_ALLOWANCE;
+    const d = base.dropAllowance ?? R.dropAllowance;
     // typed metres → the drops they hold (so tape and sewing follow what the person wrote)
     const fromQty = it.fabricQty !== undefined && H > 0 ? Math.max(1, Math.round(it.fabricQty / (H + d))) : undefined;
-    const n = it.drops ?? fromQty ?? Math.max(panels, Math.ceil(rq((W * k) / rw) - DROP_TOLERANCE - 1e-9));
+    const n = it.drops ?? fromQty ?? Math.max(panels, Math.ceil(rq((W * k) / rw) - R.dropTolerance - 1e-9));
     const rawA = rq((H + d) * n);
     A = base.ceilDrops ? ceilStep(rawA, 0.1) : rawA;
     L = rq(n * rw);
@@ -166,32 +178,35 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
     aWhy = why("fabric.height", { h: fmt(H), d: fmt(d), n, w: sumW, k: fmt(k), rw: fmt(rw), q: fmt(A), why: maxH === undefined ? why("fabric.narrow", { rw: fmt(rw) }) : why("fabric.tall", { max: fmt(maxH) }) }) + (rawA !== A ? why("fabric.ceil", { raw: fmt(rawA) }) : "");
     lWhy = why("tape.height", { n, rw: fmt(rw), q: fmt(L) });
   }
-  if (it.fabricQty !== undefined) { aWhy = why("src.manualQty", { auto: fmt(A) }); A = it.fabricQty; if (cut === "width") L = rq(A + TAPE_EXTRA_PER_PIECE * nw); }
+  if (it.fabricQty !== undefined) { aWhy = why("src.manualQty", { auto: fmt(A) }); A = it.fabricQty; if (cut === "width") L = rq(A + R.tapeExtraPerPiece * nw); }
   const lined = !!it.lining;
   const runM = it.workFrom === "fabric" ? A : L;
   const work0 = rq(H * edges + runM * passes);
   const work = lined ? rq(work0 * 2) : work0;
   const wWhy = why(it.workFrom === "fabric" ? "work.fabric" : "work", { h: fmt(H), e: edges, l: fmt(runM), p: passes, q: fmt(work0), edgesWhy: why(panels === 2 ? "work.pair" : "work.one", { nw }), passWhy: why(`work.passes${passes === 2 ? 2 : passes === 3 ? 3 : "N"}`, { p: passes }) }) + (lined ? why("work.lined", { q: fmt(work) }) : "");
-  const hooks = rq(W * HOOKS_PER_M);
-  const fp = fabricPrice(ctx, it.fabric, fam, it.price, it.discountPct);
-  const tapeLabel = it.tape ?? (base.tape ? (base.tape.label.startsWith("1:") ? base.tape.label.replace(/^1:[\d.]+/, `1:${fmt(k)}`) : base.tape.label) : `1:${fmt(k)}`);
+  const hooks = rq(W * R.hooksPerM);
+  const fp = fabricPrice(ctx, it.fabric, it.price, it.discountPct);
+  const tapeLabel = it.tape ?? (base.tapeLabel ? (base.tapeLabel.startsWith("1:") ? base.tapeLabel.replace(/^1:[\d.]+/, `1:${fmt(k)}`) : base.tapeLabel) : `1:${fmt(k)}`);
   const tapeFound = lookup(ctx.catalog, ["tape"], tapeLabel);
-  const tapePrice = it.tapePrice ?? base.tape?.price ?? tapeFound?.price ?? TAPE_PRICE;
-  const workPrice = it.workPrice ?? base.workPrice;
+  const tapeP = it.tapePrice !== undefined ? { price: it.tapePrice, needs: false } : tapeFound?.price != null ? { price: tapeFound.price, needs: false } : priced(ctx, "tape:default");
+  // the rate follows the fabric when it is known (Gerster sewn as a dense curtain is still paid as tulle: 783 vs 759 of 920 lines)
+  const wRole = fam?.role ?? role;
+  const workKey = base.workKey ?? (wRole === "tulle" ? "tulle" : wRole === "velvet" ? "velvet" : "dense");
+  const workP = it.workPrice !== undefined ? { price: it.workPrice, needs: false } : priced(ctx, `work:${workKey}`);
+  const hookP = priced(ctx, "hook");
   const out: SmartLine[] = [
     line("fabric", "Audums", it.fabric, A, "m", fp.price, fp.discountPct, aWhy + (fp.discountPct ? why("disc.steady", { d: fmt(fp.discountPct) }) : "") + (fp.needs ? why("needs.price") : ""), ii, fp.needs ? "price" : undefined),
   ];
-  if (lined) {
-    const name = typeof it.lining === "string" ? it.lining : "BO";
-    const lf = lookup(ctx.catalog, ["fabric"], name);
-    out.push(line("lining", "Odere", name, A, "m", lf?.price ?? LINING_PRICE, 0, why("lining", { q: fmt(A) }), ii));
-  }
+  if (lined) out.push(liningLine(ctx, it.lining!, A, ii));
+  const np = (p: { needs: boolean }) => (p.needs ? why("needs.price") : "");
+  const nd = (p: { needs: boolean }) => (p.needs ? ("price" as const) : undefined);
   out.push(
-    line("work", "Darbs", lined ? "šūšana ar oderi" : "", work, "m", workPrice, 0, wWhy, ii),
-    line("tape", "Lenta", tapeLabel, L, "m", tapePrice, 0, lWhy, ii),
-    line("hooks", "Furnitūra", "", hooks, "gab.", HOOK_PRICE, 0, why("hooks", { w: nw > 1 ? `(${sumW})` : sumW, q: fmt(hooks) }), ii),
+    line("work", "Darbs", lined ? "šūšana ar oderi" : "", work, "m", workP.price, 0, wWhy + np(workP), ii, nd(workP)),
+    line("tape", "Lenta", tapeLabel, L, "m", tapeP.price, 0, lWhy + np(tapeP), ii, nd(tapeP)),
+    line("hooks", "Furnitūra", "", hooks, "gab.", hookP.price, 0, why("hooks", { w: nw > 1 ? `(${sumW})` : sumW, q: fmt(hooks), per: fmt(R.hooksPerM) }) + np(hookP), ii, nd(hookP)),
   );
-  ctx.cost.push({ name: "Furnitūra", qty: hooks, unitCost: HOOK_COST, sum: lineSum(hooks, HOOK_COST), why: why("cost.hooks") });
+  const hookCost = ctx.P.cost("hook");
+  ctx.cost.push({ name: "Furnitūra", qty: hooks, unitCost: hookCost, sum: hookCost === null ? null : lineSum(hooks, hookCost), why: why("cost.hooks") });
   ctx.cost.push({ name: `Audums ${it.fabric}`, qty: A, unitCost: null, sum: null, why: why("cost.unknown") });
   return out;
 }
@@ -200,18 +215,15 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
 function romanLines(it: RomanItem, ii: number, pos: SmartPosition, ctx: Ctx): { lines: SmartLine[]; pieces: number } {
   const ops = coveredOf(pos, it.openings);
   if (!ops.length) { ctx.assumptions.push({ key: "no_size", position: ctx.pi, item: ii, text: why("ask.noSize", { fabric: it.fabric }) }); return { lines: [], pieces: 0 }; }
-  const fam = familyOf(it.fabric);
-  const rawA = rq(ops.reduce((s, o) => s + o.width + ROMAN_ALLOWANCE, 0));
-  const A = ceilStep(rawA, 0.05);
+  const R = ctx.R;
+  const rawA = rq(ops.reduce((s, o) => s + o.width + R.roman.allowance, 0));
+  const A = ceilStep(rawA, R.roman.step);
   const lined = !!it.lining;
-  const fp = fabricPrice(ctx, it.fabric, fam, it.price, it.discountPct);
-  const out: SmartLine[] = [line("roman_fabric", "Audums", it.fabric, A, "m", fp.price, fp.discountPct, why("roman.fabric", { w: ops.map((o) => fmt(o.width)).join(", "), a: fmt(ROMAN_ALLOWANCE), raw: fmt(rawA), q: fmt(A) }) + (fp.needs ? why("needs.price") : ""), ii, fp.needs ? "price" : undefined)];
-  if (lined) {
-    const name = typeof it.lining === "string" ? it.lining : "BO";
-    const lf = lookup(ctx.catalog, ["fabric"], name);
-    out.push(line("lining", "Odere", name, A, "m", lf?.price ?? LINING_PRICE, 0, why("lining", { q: fmt(A) }), ii));
-  }
-  const rate = it.sewingRate ?? ROMAN_SEWING;
+  const fp = fabricPrice(ctx, it.fabric, it.price, it.discountPct);
+  const out: SmartLine[] = [line("roman_fabric", "Audums", it.fabric, A, "m", fp.price, fp.discountPct, why("roman.fabric", { w: ops.map((o) => fmt(o.width)).join(", "), a: fmt(R.roman.allowance), step: fmt(R.roman.step), raw: fmt(rawA), q: fmt(A) }) + (fp.needs ? why("needs.price") : ""), ii, fp.needs ? "price" : undefined)];
+  if (lined) out.push(liningLine(ctx, it.lining!, A, ii));
+  const rateP = it.sewingRate !== undefined ? { price: it.sewingRate, needs: false } : priced(ctx, "work:roman");
+  const rate = rateP.price;
   if (it.sewingRate === undefined) ctx.assumptions.push({ key: "roman_rate", position: ctx.pi, item: ii, text: why("ask.romanRate"), options: [{ value: "2750", label: "27.5 €" }, { value: "2850", label: "28.5 €" }, { value: "3000", label: "30 €" }, { value: "3500", label: "35 €" }] });
   // one sewing line per blind, as the sheet writes them («Audums, Darbs, Darbs, Darbs»)
   for (const o of ops) {
@@ -220,12 +232,12 @@ function romanLines(it: RomanItem, ii: number, pos: SmartPosition, ctx: Ctx): { 
   }
   if (it.mechanism !== false) {
     for (const o of ops) {
-      const m = it.mechanismPrice !== undefined ? null : romanMechanism(o.width, o.height, it.chain ?? null);
+      const m = it.mechanismPrice !== undefined ? null : romanMechanism(o.width, o.height, it.chain ?? null, ctx.P, R);
       const veids = `${o.width.toFixed(2)}X${o.height.toFixed(2)}`;
       if (it.mechanismPrice !== undefined) out.push(line("mechanism", "Paceļamā sistēma", veids, 1, "gab.", it.mechanismPrice, 0, why("src.manual"), ii));
       else if (!m) out.push(line("mechanism", "Paceļamā sistēma", veids, 1, "gab.", 0, 0, why("roman.outside"), ii, "price"));
       else {
-        out.push(line("mechanism", "Paceļamā sistēma", veids, 1, "gab.", m.price, 0, why("roman.mech", { col: m.col, band: m.band, cell: fmt(m.cell), q: eur(m.price) }) + (o.height > 2.5 ? why("roman.tall") : ""), ii, o.height > 2.5 ? "price" : undefined));
+        out.push(line("mechanism", "Paceļamā sistēma", veids, 1, "gab.", m.price, 0, why("roman.mech", { col: m.col, band: m.band, cell: fmt(m.cell), k: fmt(ctx.P.tkalnsMarkup), q: eur(m.price) }) + (o.height > R.roman.tallH ? why("roman.tall", { h: fmt(R.roman.tallH) }) : ""), ii, o.height > R.roman.tallH ? "price" : undefined));
         ctx.cost.push({ name: `Paceļamā sistēma ${veids}`, qty: 1, unitCost: Math.round(m.cell * 100), sum: Math.round(m.cell * 100), why: why("cost.tkalns") });
       }
     }
@@ -234,19 +246,19 @@ function romanLines(it: RomanItem, ii: number, pos: SmartPosition, ctx: Ctx): { 
 }
 
 function blindLines(it: BlindItem, ii: number, pos: SmartPosition, ctx: Ctx): { lines: SmartLine[]; pieces: number } {
-  const b = BLINDS[it.blind] ?? BLINDS.other;
+  const b = ctx.R.blinds[it.blind] ?? ctx.R.blinds.other;
   const ops = coveredOf(pos, it.openings);
   const disc = it.discountPct ?? 0;
   if (it.qty !== undefined || ops.length <= 1 || it.price !== undefined) {
     const qty = it.qty ?? Math.max(1, ops.length);
     if (it.price !== undefined) return { lines: [line("blind", b.name, it.veids ?? "", qty, "gab.", it.price, disc, why("blind.manual", { n: qty }), ii)], pieces: qty };
     const o = ops[0];
-    const h = o ? blindHint(it.blind, o.width, o.height) : null;
+    const h = o ? blindHint(it.blind, o.width, o.height, ctx.R) : null;
     return { lines: [line("blind", b.name, it.veids ?? "", qty, "gab.", h?.price ?? 0, disc, h ? why("blind.hint", { s: `${fmt(o.width)}×${fmt(o.height)}`, area: fmt(h.area), r: h.perM2, min: h.min, q: eur(h.price) }) : why("needs.price"), ii, "price")], pieces: qty };
   }
   // one line per opening (different sizes → different prices, as Gleb writes them)
   return {
-    lines: ops.map((o) => { const h = blindHint(it.blind, o.width, o.height); return line("blind", b.name, it.veids ?? "", 1, "gab.", h.price, disc, why("blind.hint", { s: `${fmt(o.width)}×${fmt(o.height)}`, area: fmt(h.area), r: h.perM2, min: h.min, q: eur(h.price) }), ii, "price"); }),
+    lines: ops.map((o) => { const h = blindHint(it.blind, o.width, o.height, ctx.R); return line("blind", b.name, it.veids ?? "", 1, "gab.", h.price, disc, why("blind.hint", { s: `${fmt(o.width)}×${fmt(o.height)}`, area: fmt(h.area), r: h.perM2, min: h.min, q: eur(h.price) }), ii, "price"); }),
     pieces: ops.length,
   };
 }
@@ -255,27 +267,30 @@ function corniceLines(it: CorniceItem, ii: number, pos: SmartPosition, ctx: Ctx)
   const ops = coveredOf(pos, it.openings);
   const L = rq(it.length ?? ops.reduce((s, o) => s + o.width, 0));
   if (!L) { ctx.assumptions.push({ key: "no_size", position: ctx.pi, item: ii, text: why("ask.noCornice") }); return { lines: [], railM: 0 }; }
-  const pr = profileOf(it.profile);
+  const R = ctx.R;
+  const pr = profileOf(it.profile, R);
+  const railP = it.price !== undefined ? { price: it.price, needs: false } : priced(ctx, `rail:${pr.key}`);
+  const railCost = ctx.P.cost(`rail:${pr.key}`);
   const curtains = pos.items.filter((x): x is CurtainItem => x.type === "curtain");
   const autoRows: 1 | 2 = curtains.length >= 2 ? 2 : 1;
   const rows = it.rows ?? autoRows;
   const railM = rq(L * rows);
-  const price = it.price ?? pr.price;
-  const out: SmartLine[] = [line("rail", rows === 2 ? "Sliedes" : "Sliede", pr.veids, railM, "m", price, it.discountPct ?? 0, why(rows === 2 ? "rail.two" : "rail.one", { l: fmt(L), q: fmt(railM), p: eur(price) }), ii)];
-  if (pr.cost) ctx.cost.push({ name: `Sliede ${pr.veids}`, qty: railM, unitCost: pr.cost, sum: lineSum(railM, pr.cost), why: why("cost.tkalns") });
+  const price = railP.price;
+  const out: SmartLine[] = [line("rail", rows === 2 ? "Sliedes" : "Sliede", pr.veids, railM, "m", price, it.discountPct ?? 0, why(rows === 2 ? "rail.two" : "rail.one", { l: fmt(L), q: fmt(railM), p: eur(price) }) + (railP.needs ? why("needs.price") : ""), ii, railP.needs ? "price" : undefined)];
+  if (railCost !== null) ctx.cost.push({ name: `Sliede ${pr.veids}`, qty: railM, unitCost: railCost, sum: lineSum(railM, railCost), why: why("cost.tkalns") });
   else ctx.cost.push({ name: `Sliede ${pr.veids}`, qty: railM, unitCost: null, sum: null, why: why("cost.unknown") });
   if (it.brackets !== false && (pr.bracket || (it.brackets && it.brackets.price !== undefined))) {
-    const auto = Math.max(2, Math.round(L * 2));
+    const auto = Math.max(2, Math.round(L * R.bracketsPerM));
     const qty = (it.brackets && it.brackets.qty) ?? auto;
-    const bv = (it.brackets && it.brackets.veids) ?? pr.bracket?.veids ?? "";
-    const bp = (it.brackets && it.brackets.price) ?? pr.bracket?.price ?? 0;
+    const bv = (it.brackets && it.brackets.veids) ?? pr.bracketVeids ?? "";
+    const bp = (it.brackets && it.brackets.price) ?? (pr.bracket ? ctx.P.price(`bracket:${pr.bracket}`) : null) ?? 0;
     const given = !!(it.brackets && it.brackets.qty !== undefined);
-    out.push(line("bracket", "Kronšteini", bv, qty, "gab.", bp, 0, given ? why("src.manual") : why("bracket", { l: fmt(L), q: qty }), ii, given ? undefined : "choice"));
+    out.push(line("bracket", "Kronšteini", bv, qty, "gab.", bp, 0, given ? why("src.manual") : why("bracket", { l: fmt(L), q: qty, k: fmt(R.bracketsPerM) }), ii, given ? undefined : "choice"));
     if (!given) ctx.assumptions.push({ key: "brackets", position: ctx.pi, item: ii, text: why("ask.brackets", { l: fmt(L), q: qty }) });
   }
-  if (it.runners) out.push(line("runners", "Aukla", "ar slīdposmiem", railM, "m", RUNNERS_PER_M, 0, why("runners", { q: fmt(railM) }), ii));
-  if (it.bends) out.push(line("bend", "Liekums", "", it.bends, "gab.", BEND_PRICE, 0, why("bend"), ii));
-  if (it.connectors) out.push(line("connector", "Savienojums", "", it.connectors, "gab.", CONNECTOR_PRICE, 0, why("connector"), ii));
+  if (it.runners) { const p = priced(ctx, "runners:m"); out.push(line("runners", "Aukla", "ar slīdposmiem", railM, "m", p.price, 0, why("runners", { q: fmt(railM) }), ii, p.needs ? "price" : undefined)); }
+  if (it.bends) { const p = priced(ctx, "bend"); out.push(line("bend", "Liekums", "", it.bends, "gab.", p.price, 0, why("bend"), ii, p.needs ? "price" : undefined)); }
+  if (it.connectors) { const p = priced(ctx, "connector"); out.push(line("connector", "Savienojums", "", it.connectors, "gab.", p.price, 0, why("connector"), ii, p.needs ? "price" : undefined)); }
   return { lines: out, railM };
 }
 
@@ -300,14 +315,15 @@ function position(pos: SmartPosition, pi: number, input: SmartInput, ctx: Ctx): 
     else {
       // 30 € a blind (owner; blinds-only groups since 07.2026: 30 × 61 vs 25 × 24). In a group with a cornice the sheet writes the
       // blinds as the fixed add-on of `=rail*16+N`: N = 30 × blinds in 43 groups, 25 × blinds in 28 (sheet 424) — 30 kept, 25 is a choice.
-      const per = m.perBlindEur !== undefined ? Math.round(m.perBlindEur * 100) : MONTAGE.perBlind;
-      if (per < MONTAGE.perBlindMin && pieces) ctx.assumptions.push({ key: "montage_min", position: pi, text: why("ask.montageMin", { p: eur(per) }) });
+      const per = m.perBlindEur !== undefined ? Math.round(m.perBlindEur * 100) : ctx.P.price("montage:blind") ?? 0;
+      const perMin = ctx.P.price("montage:blind_min") ?? 0;
+      if (per < perMin && pieces) ctx.assumptions.push({ key: "montage_min", position: pi, text: why("ask.montageMin", { p: eur(per), min: eur(perMin) }) });
       const curtainW = rq(pos.items.filter((x): x is CurtainItem => x.type === "curtain").reduce((s, c) => Math.max(s, coveredOf(pos, c.openings).reduce((a, o) => a + o.width, 0)), 0));
       const parts: string[] = [];
       let sum = 0;
-      if (railM) { sum += lineSum(railM, MONTAGE.perRailM); parts.push(why("montage.rail", { m: fmt(railM) })); }
-      else if (curtainW && m.existingCornice) { sum += lineSum(curtainW, MONTAGE.existingPerM); parts.push(why("montage.existing", { m: fmt(curtainW) })); }
-      else if (curtainW) ctx.assumptions.push({ key: "montage_curtains", position: pi, text: why("ask.montageCurtains", { m: fmt(curtainW) }), options: [{ value: "existing", label: why("opt.existing") }, { value: "none", label: why("opt.noMontage") }] });
+      if (railM) { const pm = ctx.P.price("montage:rail_m") ?? 0; sum += lineSum(railM, pm); parts.push(why("montage.rail", { m: fmt(railM), p: eur(pm) })); }
+      else if (curtainW && m.existingCornice) { const pm = ctx.P.price("montage:existing_m") ?? 0; sum += lineSum(curtainW, pm); parts.push(why("montage.existing", { m: fmt(curtainW), p: eur(pm) })); }
+      else if (curtainW) ctx.assumptions.push({ key: "montage_curtains", position: pi, text: why("ask.montageCurtains", { m: fmt(curtainW), p: eur(ctx.P.price("montage:existing_m") ?? 0) }), options: [{ value: "existing", label: why("opt.existing") }, { value: "none", label: why("opt.noMontage") }] });
       if (pieces) { sum += pieces * per; parts.push(why("montage.blinds", { n: pieces, p: eur(per) })); }
       if (m.addEur) { sum += Math.round(m.addEur * 100); parts.push(why("montage.add", { p: fmt(m.addEur) })); }
       if (sum) montage = line("montage", "Montāžas maksa", "", 1, "", sum, 0, parts.join(" + ") + ` = ${eur(sum)} €`, -1);
@@ -322,17 +338,23 @@ function position(pos: SmartPosition, pi: number, input: SmartInput, ctx: Ctx): 
   return { title, windows, multiply, lines, montage, subtotal, total: multiply ? subtotal * windows : subtotal };
 }
 
-/** The whole estimate: positions, montage, delivery, discount, PVN, cost section and the editor document. */
-export function suggestLines(input: SmartInput, catalog: readonly CatalogItem[] = []): SmartResult {
-  const ctx: Ctx = { catalog, assumptions: [], pi: 0, cost: [] };
+/**
+ * The whole estimate: positions, montage, delivery, discount, PVN, cost section and the editor document.
+ * `catalog` — every price (fabrics with steady discounts, tapes, `work:*`, `hook`, `montage:*`, `delivery:*`, `rail:*`, `bracket:*`,
+ * `runners:m`, `bend`, `connector`, `lining:default`, `roman_mech`); `rules` — EstimateRules (fallback prices, VAT, Tkalns markup)
+ * with `rules.smart` = SmartRules (coefficients, thresholds), invalid or absent → DEFAULT_SMART_RULES.
+ */
+export function suggestLines(input: SmartInput, catalog: readonly CatalogItem[] = [], rules: HostRules = {}): SmartResult {
+  const R = rules.smart === undefined ? DEFAULT_COMPILED : compileRules(smartRulesOf(rules.smart));
+  const ctx: Ctx = { catalog, R, P: priceBook(catalog, rules), assumptions: [], pi: 0, cost: [] };
   const positions = input.positions.map((p, i) => position(p, i, input, ctx));
   // Delivery (D17 «Transporta pakalpojumi»)
   let delivery: SmartLine | null = null;
   const d = input.delivery;
   if (d) {
-    const zone: DeliveryZone = d.zone ?? (d.place ? zoneOf(d.place) ?? "manual" : "riga");
+    const zone: DeliveryZone = d.zone ?? (d.place ? zoneOf(d.place, R) ?? "manual" : "riga");
     if (d.price !== undefined) delivery = line("delivery", "Transporta pakalpojumi", d.place ?? "", 1, "", d.price, 0, why("src.manual"), -1);
-    else if (zone === "riga" || zone === "near") delivery = line("delivery", "Transporta pakalpojumi", d.place ?? "", 1, "", DELIVERY[zone], 0, why(zone === "riga" ? "delivery.riga" : "delivery.near", { place: d.place ?? "" }), -1);
+    else if (zone === "riga" || zone === "near") { const p = priced(ctx, `delivery:${zone}`); delivery = line("delivery", "Transporta pakalpojumi", d.place ?? "", 1, "", p.price, 0, why(zone === "riga" ? "delivery.riga" : "delivery.near", { place: d.place ?? "", p: eur(p.price) }), -1, p.needs ? "price" : undefined); }
     else if (zone === "manual") {
       delivery = line("delivery", "Transporta pakalpojumi", d.place ?? "", 1, "", 0, 0, why("delivery.manual", { place: d.place ?? "" }), -1, "price");
       ctx.assumptions.push({ key: "delivery", text: why("ask.delivery", { place: d.place ?? "" }) });
@@ -344,7 +366,7 @@ export function suggestLines(input: SmartInput, catalog: readonly CatalogItem[] 
   const pct = input.orderDiscountPct ?? 0;
   const orderDiscount = pct ? Math.round((gross * pct) / 100) : 0;
   const total = gross - orderDiscount;
-  const vat = vatInside(total);
+  const vat = vatInside(total, ctx.P.vatRate);
   const known = ctx.cost.reduce((s, r) => s + (r.sum ?? 0), 0);
   return {
     positions, extras: [],
@@ -353,7 +375,7 @@ export function suggestLines(input: SmartInput, catalog: readonly CatalogItem[] 
     totals: { positions: pTotal, delivery: dTotal, gross, orderDiscountPct: pct, orderDiscount, total, vat, net: total - vat },
     assumptions: ctx.assumptions,
     cost: { rows: ctx.cost, known, unknownRows: ctx.cost.filter((r) => r.unitCost === null).length },
-    doc: toDoc(positions, input),
+    doc: toDoc(positions, input, R, ctx.P.cost("hook")),
   };
 }
 
@@ -362,7 +384,7 @@ export function suggestLines(input: SmartInput, catalog: readonly CatalogItem[] 
 const BLOCK_OF: Partial<Record<LineKind, keyof BlockInput["lines"]>> = { fabric: "fabric", work: "work", tape: "tape", hooks: "hooks", roman_fabric: "fabric", roman_work: "work" };
 
 /** Positions for `EstimateDoc.positions`: every number explicit (qty / price / discount) so calcEstimate gives the same sums; `why` by line id. */
-export function toDoc(results: SmartPositionResult[], input: SmartInput): { positions: PositionInput[]; why: Record<string, string> } {
+export function toDoc(results: SmartPositionResult[], input: SmartInput, R: Compiled = DEFAULT_COMPILED, hookCost: number | null = null): { positions: PositionInput[]; why: Record<string, string> } {
   const whyMap: Record<string, string> = {};
   const positions = results.map((r, pi) => {
     const src = input.positions[pi];
@@ -375,14 +397,14 @@ export function toDoc(results: SmartPositionResult[], input: SmartInput): { posi
         let b = byItem.get(l.item);
         if (!b) {
           const it = src.items[l.item];
-          const role = it?.type === "curtain" ? (it.role ?? familyOf(it.fabric)?.role ?? "curtain") : null;
+          const role = it?.type === "curtain" ? (it.role ?? familyOf(it.fabric, R)?.role ?? "curtain") : null;
           const kind: BlockKind = it?.type === "roman" ? "roman" : role === "tulle" ? "tulle" : role === "blackout" ? "blackout" : "curtain";
           b = newBlock(kind, { fabric: it && "fabric" in it ? it.fabric : "", fold: it?.type === "curtain" ? (it.ratio ?? null) : null });
           for (const k of ["fabric", "work", "tape", "hooks"] as const) b.lines[k] = { ...b.lines[k], qty: 0, price: 0, discount: 0 } as LineInput;
           byItem.set(l.item, b);
           blocks.push(b);
         }
-        b.lines[key] = { name: l.veids, qty: l.qty, price: l.price, discount: l.discountPct, cost: key === "hooks" ? HOOK_COST : null } as LineInput;
+        b.lines[key] = { ...b.lines[key], name: l.veids, qty: l.qty, price: l.price, discount: l.discountPct, cost: key === "hooks" ? hookCost : null } as LineInput;
         whyMap[`${b.id}:${key}`] = l.why;
       } else {
         const e = newExtra({ name: l.name, variant: l.veids, qty: l.qty, unit: l.unit || "gab.", price: l.price, discount: l.discountPct, rail: l.kind === "rail" });

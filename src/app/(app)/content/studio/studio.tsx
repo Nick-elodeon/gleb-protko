@@ -14,9 +14,10 @@ import { PHOTO_TEXT as PT } from "@/lib/content/photo-texts";
 import Link from "next/link";
 import { t } from "@/i18n";
 import { StudioViewer } from "./studio-viewer";
+import { BIZ_KEY, BRIEF_KEY, briefWithIdea, formatAfterIdea, mayRestoreDraft, ofBusiness, pickKey, readBiz, readBriefDraft, restorePick } from "@/lib/content/keep-input";
 
 /** `thumb` — small private preview of a pool material (/api/pool/…/thumb); `src` — full view (pool preview or public file). */
-type A = { id: string; kind: "image" | "video" | "audio"; key: string; thumb?: string | null; src?: string; description: string | null; transcript: string | null; durationSec: number | null; source: string; createdAt: string; capturedAt?: string | null };
+type A = { id: string; /** the material's brand; null = «Общее» */ business?: "polar" | "homestory" | null; kind: "image" | "video" | "audio"; key: string; thumb?: string | null; src?: string; description: string | null; transcript: string | null; durationSec: number | null; source: string; createdAt: string; capturedAt?: string | null };
 type Idea = { id: string; title: string; format: "story" | "post" | "carousel" | "reel"; hook: string; cta: string; pillar: string; business?: "polar" | "homestory" | null };
 type Lang = "lv" | "ru" | "en";
 
@@ -27,32 +28,79 @@ const FORMATS = [
   { id: "reel", label: "Reels", get hint() { return t("content.studio.videoMontazhVoVkladke"); } },
 ] as const;
 
-export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = "polar", aiReady = true, slot = null, carousel = null, initialPreset = null, initialSelected = [], initialBrief = "", v2 = false, proposal = null, languages, ideaLanguage, ideaBriefs = null, initialLanguage, handoff = null }: { initialLanguage?: Lang; /** home composer hand-off: start at once, long brief from sessionStorage, origin, design */ handoff?: Handoff | null; ideaLanguage?: Lang; /** the idea's brief written for each language (the person may pick another language than the idea's) */ ideaBriefs?: Record<Lang, string> | null; languages?: Partial<Record<"polar" | "homestory", Lang>>; proposal?: { id: string; postId: string | null; count: number } | null; v2?: boolean; initialSelected?: string[]; initialBrief?: string; initialPreset?: string | null; assets: A[]; ideas: Idea[]; initialIdea: Idea | null; defaultBusiness?: "polar" | "homestory"; aiReady?: boolean; slot?: { at: string | null; format: Idea["format"] | null } | null; carousel?: { presets: Preset[]; geminiReady: boolean; voice?: boolean; readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }> } | null }) {
+export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = "polar", aiReady = true, slot = null, carousel = null, initialPreset = null, initialSelected = [], initialBrief = "", v2 = false, proposal = null, languages, ideaLanguage, ideaBriefs = null, initialLanguage, handoff = null, formatChosen = false, businessFixed = true, fresh = false }: { /** the link chose the format (calendar slot, «Карусель» tile, style preset): an idea click does not switch it */ formatChosen?: boolean; /** the brand came from the link / header scope; false = header «Все»: the last brand picked here is used */ businessFixed?: boolean; /** `?new=1` («+ Создать»): a clean sheet, nothing restored */ fresh?: boolean; initialLanguage?: Lang; /** home composer hand-off: start at once, long brief from sessionStorage, origin, design */ handoff?: Handoff | null; ideaLanguage?: Lang; /** the idea's brief written for each language (the person may pick another language than the idea's) */ ideaBriefs?: Record<Lang, string> | null; languages?: Partial<Record<"polar" | "homestory", Lang>>; proposal?: { id: string; postId: string | null; count: number } | null; v2?: boolean; initialSelected?: string[]; initialBrief?: string; initialPreset?: string | null; assets: A[]; ideas: Idea[]; initialIdea: Idea | null; defaultBusiness?: "polar" | "homestory"; aiReady?: boolean; slot?: { at: string | null; format: Idea["format"] | null } | null; carousel?: { presets: Preset[]; geminiReady: boolean; voice?: boolean; readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }> } | null }) {
   const router = useRouter();
   const [business, setBusiness] = useState<"polar" | "homestory">(defaultBusiness);
   const [assets, setAssets] = useState(initial);
   const [selected, setSelected] = useState<string[]>(initialSelected);
-  // owner 09.12: a page reload lost his picked materials — the pick survives a reload of the studio (only when nothing came in the link)
-  const PICK_KEY = "gp.studio.picked";
+  // audit 09.12 P1-8: the pick lives in this tab (sessionStorage) and per brand; only ids still offered for that brand come back.
+  const visibleIds = useCallback((b: "polar" | "homestory", list: A[] = assets) => new Set(list.filter((a) => a.kind !== "audio" && ofBusiness(a, b)).map((a) => a.id)), [assets]);
+  const readPick = (b: "polar" | "homestory") => { try { return restorePick(sessionStorage.getItem(pickKey(b)), visibleIds(b)); } catch { return []; } };
+  // saving starts on the render after the restore (the first commit still holds the initial values and would overwrite the stored pick)
+  const [restored, setRestored] = useState(false);
+  /** the home request this studio visit came from (the draft remembers it) */
+  const handoffKey = handoff ? (handoff.launch ?? handoff.briefRef ?? null) : null;
+  /** F4: the home brief stashed in sessionStorage is put into the brief once per visit (not again on Карусель→Пост→Карусель) */
+  const stashDone = useRef(false);
   useEffect(() => {
-    if (initialSelected.length) return;
-    try { const v = JSON.parse(sessionStorage.getItem(PICK_KEY) ?? localStorage.getItem(PICK_KEY) ?? "[]"); if (Array.isArray(v) && v.length) setSelected(v.filter((x) => typeof x === "string" && initial.some((a) => a.id === x))); } catch { /* storage off */ }
+    // P2-20: header «Все» → the brand last picked here (never silently Polar); then that brand's pick and the brief draft of this tab
+    let b = business;
+    if (!businessFixed) { try { const last = readBiz(localStorage.getItem(BIZ_KEY)); if (last && last !== b) { b = last; setBusiness(last); if (!langTouched.current) setLanguageRaw(languages?.[last] ?? "lv"); } } catch { /* storage off */ } }
+    if (!fresh && !initialSelected.length) { const v = readPick(b); if (v.length) setSelected(v); }
+    if (!fresh) {
+      try {
+        const d = readBriefDraft(sessionStorage.getItem(BRIEF_KEY));
+        if (d && mayRestoreDraft(d, { initialBrief, idea: Boolean(initialIdea), proposal: Boolean(proposal), handoff: Boolean(handoff), handoffKey })) { setBrief(d.brief); autoBrief.current = null; if (d.ideaId && ideas.some((i) => i.id === d.ideaId)) setIdeaId(d.ideaId); }
+      } catch { /* storage off */ }
+    }
+    // F2: «+ Создать» (`?new=1`) cleans the sheet once; the flag leaves the address, so a reload / «назад» keeps what he does next
+    if (fresh) { try { const u = new URL(window.location.href); if (u.searchParams.has("new")) { u.searchParams.delete("new"); window.history.replaceState(window.history.state, "", u.toString()); } } catch { /* old browser */ } }
+    setRestored(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => { try { const v = JSON.stringify(selected); sessionStorage.setItem(PICK_KEY, v); localStorage.setItem(PICK_KEY, v); } catch { /* storage off */ } }, [selected]);
-  const [format, setFormat] = useState<Idea["format"]>(initialIdea?.format ?? slot?.format ?? (proposal ? "post" : "story"));
+  useEffect(() => { if (!restored) return; try { sessionStorage.setItem(pickKey(business), JSON.stringify(selected)); } catch { /* storage off */ } }, [restored, selected, business]);
+  const [format, setFormatRaw] = useState<Idea["format"]>(initialIdea?.format ?? slot?.format ?? (proposal ? "post" : "story"));
+  const formatTouched = useRef(formatChosen);
+  const setFormat = (f: Idea["format"]) => { formatTouched.current = true; setFormatRaw(f); };
   const [language, setLanguageRaw] = useState<Lang>(ideaLanguage ?? initialLanguage ?? languages?.[defaultBusiness] ?? "lv");
   const langTouched = useRef(ideaLanguage !== undefined || initialLanguage !== undefined);
   // another language for an idea: the brief that has not been edited by hand is rebuilt in it (no text of the other language goes to the writer)
   const setLanguage = (l: Lang) => {
     langTouched.current = true;
-    if (ideaBriefs && ideaBriefs[language] === brief) setBrief(ideaBriefs[l]);
+    if (ideaBriefs && ideaBriefs[language] === brief) { setBrief(ideaBriefs[l]); autoBrief.current = ideaBriefs[l]; }
     setLanguageRaw(l);
   };
-  /** The language follows the brand until the person picks one by hand. */
-  function pickBusiness(b: "polar" | "homestory") { setBusiness(b); if (!langTouched.current) setLanguageRaw(languages?.[b] ?? "lv"); }
-  const [brief, setBrief] = useState(initialBrief || (initialIdea ? t("content.studio.hukPrizyv", { title: initialIdea.title, hook: initialIdea.hook, cta: initialIdea.cta }) : ""));
+  /** Another brand (the language follows it until the person picks one by hand): its own pick comes back (never the other brand's files), the choice is remembered for the next visit. */
+  function pickBusiness(b: "polar" | "homestory") {
+    if (b === business) return;
+    setBusiness(b); if (!langTouched.current) setLanguageRaw(languages?.[b] ?? "lv");
+    setSelected(readPick(b));
+    try { localStorage.setItem(BIZ_KEY, b); } catch { /* storage off */ }
+  }
+  const firstBrief = initialBrief || (initialIdea ? t("content.studio.hukPrizyv", { title: initialIdea.title, hook: initialIdea.hook, cta: initialIdea.cta }) : "");
+  const [brief, setBrief] = useState(firstBrief);
+  /** The text an idea put into the brief while nobody has edited it (that text is the machine's, the next idea may take its place). */
+  const autoBrief = useRef<string | null>(initialIdea && (!initialBrief || (ideaBriefs && Object.values(ideaBriefs).includes(initialBrief))) ? firstBrief : null);
+  /** After an idea was added to the person's own text: what was added, and how to undo or keep only the idea (his choice, not ours). */
+  const [ideaNote, setIdeaNote] = useState<{ title: string; idea: string; appended: boolean; prevBrief: string; prevIdeaId: string | null; keptFormat: Idea["format"] | null; ideaFormat: Idea["format"] } | null>(null);
+  /** The person edits the brief (typing, dictation, a hint chip): it is his text from now on. */
+  const editBrief = useCallback((next: string | ((cur: string) => string)) => { setBrief(next); autoBrief.current = null; setIdeaNote(null); }, []);
+  /** A post was made from this brief: the next visit starts clean. */
+  const created = useCallback(() => { try { sessionStorage.removeItem(BRIEF_KEY); sessionStorage.removeItem(pickKey(business)); } catch { /* storage off */ } }, [business]);
+  /** audit 09.12 P0-1: an idea never replaces what the person wrote, and never switches a format he picked. */
+  function pickIdea(i: Idea) {
+    const text = t("content.studio.hukPrizyv", { title: i.title, hook: i.hook, cta: i.cta });
+    const m = briefWithIdea(brief, text, autoBrief.current);
+    const nextFormat = formatAfterIdea(format, i.format, formatTouched.current);
+    const kept = nextFormat !== i.format ? nextFormat : null;
+    setIdeaNote(m.mode === "appended" || kept ? { title: i.title, idea: text, appended: m.mode === "appended", prevBrief: brief, prevIdeaId: ideaId, keptFormat: kept, ideaFormat: i.format } : null);
+    setBrief(m.brief);
+    autoBrief.current = m.mode === "appended" || m.mode === "same" ? null : m.brief;
+    setFormatRaw(nextFormat);
+    setIdeaId(i.id);
+  }
   const [ideaId, setIdeaId] = useState<string | null>(initialIdea?.id ?? null);
+  useEffect(() => { if (!restored) return; try { if (brief.trim()) sessionStorage.setItem(BRIEF_KEY, JSON.stringify({ brief, ideaId, src: handoffKey })); else sessionStorage.removeItem(BRIEF_KEY); } catch { /* storage off */ } }, [restored, brief, ideaId]);
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +111,8 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
   // The material and the calendar slot go with the person to the video editor (they used to be dropped on the way).
   // All picked videos, the brand, the language and the brief go along to the montage.
   const pickedVideos = selectedAssets.filter((a) => a.kind === "video");
-  const reelHref = `/content/video?${[pickedVideos.length ? `asset=${pickedVideos.map((a) => a.id).join(",")}` : "", `biz=${business}`, `lang=${language}`, brief.trim() ? `brief=${encodeURIComponent(brief.trim().slice(0, 1500))}` : "", slot?.at ? `at=${encodeURIComponent(slot.at)}` : ""].filter(Boolean).join("&")}#from-materials`;
+  // P1-2: the post language is the CAPTIONS language only; the speech language is never guessed from it (the montage start asks / remembers it per brand)
+  const reelHref = `/content/video?${[pickedVideos.length ? `asset=${pickedVideos.map((a) => a.id).join(",")}` : "", `biz=${business}`, `capLang=${language}`, brief.trim() ? `brief=${encodeURIComponent(brief.trim().slice(0, 1500))}` : "", slot?.at ? `at=${encodeURIComponent(slot.at)}` : ""].filter(Boolean).join("&")}#from-materials`;
   const needsVideo = format === "reel" && !selectedAssets.some((a) => a.kind === "video");
 
   function uploaded(u: Uploaded) {
@@ -73,7 +122,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
       if (prev.some((x) => x.id === id)) return prev;
       const at = Math.min(uploadedNow.current, prev.length);
       uploadedNow.current += 1;
-      const item = { id, kind: u.kind === "video" ? "video" : u.kind === "voice" ? "audio" : "image", key: "", thumb: u.kind === "voice" ? null : `/api/pool/${u.materialId}/thumb`, src: u.local, description: null, transcript: null, durationSec: null, source: "web", createdAt: new Date().toISOString() } as A;
+      const item = { id, business, kind: u.kind === "video" ? "video" : u.kind === "voice" ? "audio" : "image", key: "", thumb: u.kind === "voice" ? null : `/api/pool/${u.materialId}/thumb`, src: u.local, description: null, transcript: null, durationSec: null, source: "web", createdAt: new Date().toISOString() } as A;
       return [...prev.slice(0, at), item, ...prev.slice(at)];
     });
     setSelected((prev) => (prev.includes(id) ? prev : [...prev, id]));
@@ -87,12 +136,14 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
       const j = await api<{ id: string }>("/api/posts", { method: "POST", body: { format, language, brief, assetIds: selected, ideaId, business, autoGenerate: aiReady, scheduledAt: slot?.at ?? undefined } });
       // Те же фото в другом формате: карточка карусели этой серии больше не нужна (иначе одни и те же фото предложили бы дважды).
       if (proposal) await api("/api/content/photo-post", { method: "PUT", body: { proposalId: proposal.id } }).catch(() => undefined);
+      created();
       router.push(`/content/posts/${j.id}`);
     } catch (e) { setError(errorMessage(e)); setBusy(false); }
   }
 
   const ideasHere = ideas.filter((i) => !i.business || i.business === business);
-  const pickable = useMemo(() => assets.filter((a) => a.kind !== "audio"), [assets]);
+  // only this brand's materials and «Общее» are offered (never a mix of brands)
+  const pickable = useMemo(() => assets.filter((a) => a.kind !== "audio" && ofBusiness(a, business)), [assets, business]);
   // grouped by day: when it was added (default, what was just sent) or when it was shot
   const [dateBy, setDateBy] = useState<"added" | "captured">("added");
   const dateOfA = useCallback((a: A) => (dateBy === "captured" ? a.capturedAt ?? a.createdAt : a.createdAt), [dateBy]);
@@ -126,7 +177,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
           <a href="/content/pool" className="font-bold text-primary">{t("content.studio.vseMaterialy")}</a>
         </div>
 
-        {assets.length === 0 ? (
+        {pickable.length === 0 ? (
           <div className="card space-y-1 p-8 text-center text-sm text-muted">
             <p>{t("content.studio.pokaPustoZagruziteFoto")}</p>
             <p>{t("content.studio.albomStanetOdnoySeriey")}</p>
@@ -207,20 +258,32 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
               ))}
             </div>
           </div>
+          {ideaNote && (
+            <div role="status" className="space-y-1.5 rounded-lg bg-primary/10 px-3 py-2 text-xs text-ink-2" data-testid="idea-note">
+              {ideaNote.appended && <p>{t("content.wp3.ideaAdded", { title: ideaNote.title })}</p>}
+              {ideaNote.keptFormat && <p>{t("content.wp3.formatKept", { mine: FORMATS.find((f) => f.id === ideaNote.keptFormat)?.label ?? "", idea: FORMATS.find((f) => f.id === ideaNote.ideaFormat)?.label ?? "" })} <button type="button" className="font-bold text-primary underline" onClick={() => { setFormat(ideaNote.ideaFormat); setIdeaNote((n) => (n && n.appended ? { ...n, keptFormat: null } : null)); }}>{t("content.wp3.formatTake", { idea: FORMATS.find((f) => f.id === ideaNote.ideaFormat)?.label ?? "" })}</button></p>}
+              {ideaNote.appended && (
+                <div className="flex flex-wrap gap-1.5">
+                  <button type="button" className="chip border border-line bg-white px-2.5 py-1" onClick={() => { setBrief(ideaNote.idea); autoBrief.current = ideaNote.idea; setIdeaNote(null); }}>{t("content.wp3.ideaOnly")}</button>
+                  <button type="button" className="chip border border-line bg-white px-2.5 py-1" onClick={() => { setBrief(ideaNote.prevBrief); setIdeaId(ideaNote.prevIdeaId); autoBrief.current = null; setIdeaNote(null); }}>{t("content.wp3.ideaUndo")}</button>
+                </div>
+              )}
+            </div>
+          )}
           {carousel && format === "carousel" ? (
-            <CarouselForm business={business} language={language} ideaId={ideaId} assetIds={selected} presets={carousel.presets} initialBrief={brief} aiReady={aiReady}
+            <CarouselForm business={business} language={language} ideaId={ideaId} assetIds={selected} presets={carousel.presets} request={brief} onRequest={editBrief} onCreated={created} stashDone={stashDone} aiReady={aiReady}
               geminiReady={carousel.geminiReady} voice={carousel.voice} readiness={carousel.readiness} scheduledAt={slot?.at} initialPreset={initialPreset ?? undefined} handoff={handoff} />
           ) : (
             <>
           <div>
             <label className="label" htmlFor="brief">{t("content.studio.brif")}</label>
-            <textarea id="brief" value={brief} onChange={(e) => setBrief(e.target.value)} rows={4} className="input resize-y"
+            <textarea id="brief" value={brief} onChange={(e) => editBrief(e.target.value)} rows={4} className="input resize-y"
               placeholder={t("content.studio.oChemPostSobytie")} />
           </div>
           <div className="text-xs text-muted">{t("content.studio.vybranoMaterialov")}<b className="text-ink">{selected.length}</b>{needsVideo && <span className="text-warn-text">{t("content.studio.dlyaReelsVyberiteVideo")}</span>}</div>
           {format === "reel" && (
             <div className="space-y-1">
-              <Link href={reelHref} aria-disabled={needsVideo} className={clsx("btn-primary block w-full text-center", needsVideo && "pointer-events-none opacity-50")} data-testid="reel-claude">{t("content.studio.montageClaude")}</Link>
+              <Link href={reelHref} aria-disabled={needsVideo} className={clsx("btn-primary block w-full text-center", needsVideo && "pointer-events-none opacity-50")} data-testid="reel-claude">{t("content.wp3.reelNext")}</Link>
               <p className="text-xs text-muted">{t("content.studio.montageClaudeHint")}</p>
             </div>
           )}
@@ -245,7 +308,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
             <div className="h2 mb-2">{t("content.studio.ideiIzPleybuka")}</div>
             <div className="max-h-72 space-y-1 overflow-auto pr-1">
               {ideasHere.map((i) => (
-                <button key={i.id} type="button" onClick={() => { setFormat(i.format); setBrief(t("content.studio.hukPrizyv", { title: i.title, hook: i.hook, cta: i.cta })); setIdeaId(i.id); }}
+                <button key={i.id} type="button" onClick={() => pickIdea(i)} aria-pressed={ideaId === i.id}
                   className={clsx("block w-full rounded-lg px-2.5 py-2 text-left text-sm hover:bg-stone-2", ideaId === i.id && "bg-primary/10")}>
                   <span className="font-bold">{i.title}</span>
                   <span className="ml-1.5 text-xs text-muted">{FORMATS.find((f) => f.id === i.format)?.label}</span>

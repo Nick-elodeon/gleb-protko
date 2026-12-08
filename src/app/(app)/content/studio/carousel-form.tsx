@@ -45,12 +45,16 @@ const HINTS = ["Покажи товар крупно, без скидок", "С�
 const URL_RE = /https?:\/\/[^\s<>"')]+/giu;
 
 /** Carousel request (rows 1, 3, 5, 6, 17): brief, goal preset, links with per-link explanations, estimate, manual twin without a key. */
-export function CarouselForm({ business, language, ideaId, assetIds, presets, initialBrief, aiReady, geminiReady, readiness, scheduledAt, voice = false, initialPreset, handoff = null }: { initialPreset?: string; handoff?: Handoff | null;
-  business: "polar" | "homestory"; language: "lv" | "ru" | "en"; ideaId: string | null; assetIds: string[]; presets: Preset[]; initialBrief: string; aiReady: boolean; geminiReady: boolean;
+export function CarouselForm({ business, language, ideaId, assetIds, presets, request, onRequest, onCreated, stashDone, aiReady, geminiReady, readiness, scheduledAt, voice = false, initialPreset, handoff = null }: { initialPreset?: string; handoff?: Handoff | null;
+  business: "polar" | "homestory"; language: "lv" | "ru" | "en"; ideaId: string | null; assetIds: string[]; presets: Preset[];
+  /** the studio's one brief (audit 09.12 P0-1/P1-9): the same text in every format, an idea click and a reload never leave a stale request here */
+  request: string; onRequest: (next: string | ((cur: string) => string)) => void; onCreated?: () => void;
+  /** the studio's «home brief already applied» flag: the stash is applied once per visit and never over his text */
+  stashDone?: { current: boolean }; aiReady: boolean; geminiReady: boolean;
   readiness: Record<string, { ready: boolean; done: number; required: number; missing: string[] }>; scheduledAt?: string | null; voice?: boolean;
 }) {
   const router = useRouter();
-  const [request, setRequest] = useState(initialBrief);
+  const setRequest = onRequest;
   const [preset, setPreset] = useState(presets.some((p) => p.id === initialPreset) ? initialPreset! : "auto");
   const [links, setLinks] = useState<Link[]>([]);
   const [checking, setChecking] = useState(false);
@@ -96,7 +100,9 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
   useEffect(() => {
     if (!handoff?.briefRef) return;
     const text = readStashedBrief(window.sessionStorage, handoff.briefRef);
-    if (text) setRequest(text.slice(0, 4000));
+    // once per visit, and only into an empty brief: a remount (format switched back) or his own text never gets the stash again
+    if (text && !stashDone?.current && !request.trim()) setRequest(text.slice(0, 4000));
+    if (stashDone) stashDone.current = true;
     setHandoffReady(true);
   }, [handoff?.briefRef]);
   const started = useRef(false);
@@ -126,6 +132,7 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
     try {
       const j = await api<{ id: string }>("/api/content/carousel", { method: "POST", body: { business, request, language, preset, assetIds, ideaId, manual: manual || undefined, scheduledAt: scheduledAt ?? undefined, format, ...(design.key !== "auto" ? { design: design.key } : {}), origin: handoff?.origin, launchKey } });
       mark(j.id);
+      onCreated?.();
       router.push(`/content/posts/${j.id}`);
     } catch (e) { if (launchKey) try { window.sessionStorage.removeItem(launchMarker(launchKey)); } catch { /* optional */ } setError(errorMessage(e)); setBusy(false); }
   }
@@ -134,6 +141,7 @@ export function CarouselForm({ business, language, ideaId, assetIds, presets, in
     setBusy(true); setError(null);
     try {
       const j = await api<{ postId: string }>("/api/content/editor/blank", { method: "POST", body: { business, slides: 5, language, brief: request.trim() || undefined, assetIds: assetIds.length ? assetIds : undefined, format } });
+      onCreated?.();
       router.push(`/content/posts/${j.postId}/editor`);
     } catch (e) { setError(errorMessage(e)); setBusy(false); }
   }

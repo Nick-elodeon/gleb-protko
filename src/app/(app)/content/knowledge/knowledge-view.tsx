@@ -1,5 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Dialog } from "@/components/ui/dialog";
+import { addToText } from "@/lib/content/keep-input";
 import { BrandAssetsPanel } from "./brand-assets-panel";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
@@ -26,6 +28,33 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
   const router = useRouter();
   const [tab, setTab] = useState<"brand" | EntriesTab | "catalog" | "fonts" | "photos">((["brand", "document", "rule", "lesson", "design", "catalog", "fonts", "photos"] as const).find((t) => t === p.initialTab) ?? "brand");
   const [kit, setKit] = useState({ ...p.kit, rulesText: p.kit.rules.join("\n"), paletteText: p.kit.palette.join(", "), aiNotes: p.kit.aiNotes ?? "" });
+  // audit 09.12 P1-12: unsaved brand edits are never lost silently (another brand chip, another section, reload / close)
+  const formOf = (k: { name: string; handle: string; address: string; websiteUrl: string | null; tone: string; about: string; forbiddenClaims: string; logoAssetId: string | null; rulesText: string; paletteText: string; aiNotes: string }) =>
+    JSON.stringify([k.name, k.handle, k.address, k.websiteUrl ?? "", k.tone, k.about, k.forbiddenClaims, k.logoAssetId, k.rulesText.trim(), k.paletteText.trim(), k.aiNotes]);
+  const toForm = (k: Kit) => ({ ...k, rulesText: k.rules.join("\n"), paletteText: k.palette.join(", "), aiNotes: k.aiNotes ?? "" });
+  // what the server holds now (it normalises url / rules / palette on save): compared with the form, not the page's first props
+  const [savedSnap, setSavedSnap] = useState(() => formOf(toForm(p.kit)));
+  useEffect(() => { setSavedSnap(formOf(toForm(p.kit))); }, [p.kit]);
+  const dirty = formOf(kit) !== savedSnap;
+  const [leave, setLeave] = useState<string | null>(null);
+  const leaving = useRef(false);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => { if (leaving.current) return; e.preventDefault(); e.returnValue = ""; };
+    const link = (e: MouseEvent) => {
+      const a = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>("a[href]") : null;
+      if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
+      const href = a.getAttribute("href") ?? "";
+      if (!href || href.startsWith("#")) return;
+      e.preventDefault(); e.stopPropagation();
+      setLeave(href);
+    };
+    window.addEventListener("beforeunload", warn);
+    document.addEventListener("click", link, true);
+    return () => { window.removeEventListener("beforeunload", warn); document.removeEventListener("click", link, true); };
+  }, [dirty]);
+  /** The person decided (saved or dropped): leave without asking again. */
+  const go = (href: string) => { setLeave(null); leaving.current = true; window.location.assign(href); };
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -54,10 +83,17 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
     try { await fn(); setMsg(ok); router.refresh(); } catch (e) { setErr(errorMessage(e)); }
     setBusy(false);
   }
-  const saveKit = () => run(() => api(`/api/content/brand${q}`, { method: "PUT", body: {
+  const saveKit = () => run(() => putKit(), tl("content.knowledgeView.firmennyyStilSohranen"));
+  const putKit = async () => {
+    const r = await api<{ kit: Kit }>(`/api/content/brand${q}`, { method: "PUT", body: {
     name: kit.name, handle: kit.handle, address: kit.address, websiteUrl: kit.websiteUrl || null, tone: kit.tone, about: kit.about, forbiddenClaims: kit.forbiddenClaims, logoAssetId: kit.logoAssetId,
     rules: kit.rulesText.split(/\r?\n/u).map((x) => x.trim()).filter(Boolean), palette: kit.paletteText.split(/[\s,;]+/u).filter(Boolean), aiNotes: kit.aiNotes,
-  } }), tl("content.knowledgeView.firmennyyStilSohranen"));
+  } });
+    // the saved (normalised) values become the form and the reference: «Есть несохранённые изменения» goes away
+    const saved = toForm(r.kit);
+    setKit((k) => ({ ...k, ...saved }));
+    setSavedSnap(formOf(saved));
+  };
   const profile = () => run(async () => {
     const r = await api<{ profile: { name: string | null; description: string | null; themeColor: string | null; contacts: { address: string | null } } }>(`/api/content/brand${q}`, { method: "POST", body: { business: p.business, url: kit.websiteUrl ?? "" } });
     setKit((k) => ({ ...k, about: k.about || r.profile.description || "", address: k.address || r.profile.contacts.address || "", paletteText: k.paletteText || r.profile.themeColor || "" }));
@@ -101,7 +137,7 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
           </div>
           <div className="space-y-3">
             <div><span className="label">{tl("content.knowledgeView.ton")}</span>
-              <div className="mb-1.5 flex flex-wrap gap-1.5">{p.tones.map((t) => <button key={t.id} type="button" onClick={() => setKit({ ...kit, tone: t.text })} className="chip border border-line bg-white px-2.5 py-1 text-xs hover:bg-stone-2">{t.label}</button>)}</div>
+              <div className="mb-1.5 flex flex-wrap gap-1.5">{p.tones.map((t) => <button key={t.id} type="button" onClick={() => setKit((k) => ({ ...k, tone: addToText(k.tone, t.text) }))} title={tl("content.wp3.toneAddHint")} className="chip border border-line bg-white px-2.5 py-1 text-xs hover:bg-stone-2">+ {t.label}</button>)}</div>
               <textarea className="input resize-y" rows={3} value={kit.tone} onChange={(e) => setKit({ ...kit, tone: e.target.value })} aria-label={tl("content.knowledgeView.ton")} /></div>
             <div><label className="label" htmlFor="k-r">{tl("content.knowledgeView.pravilaPoOdnomuV")}</label><textarea id="k-r" className="input resize-y" rows={3} value={kit.rulesText} onChange={(e) => setKit({ ...kit, rulesText: e.target.value })} /></div>
             <div><label className="label" htmlFor="k-f">{tl("content.knowledgeView.chegoNelzyaObeschat")}</label><textarea id="k-f" className="input resize-y" rows={2} value={kit.forbiddenClaims} onChange={(e) => setKit({ ...kit, forbiddenClaims: e.target.value })} /></div>
@@ -155,7 +191,7 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
               placeholder={tl("content.knowledgeView.naprimerMensheTekstaNa")} />
             <p className="mt-1 text-xs text-muted">{tl("content.knowledgeView.uchityvayutsyaVKaruselyahPodpisyah")}</p>
             <p className="mt-1 text-xs text-muted">{tl("content.knowledgeView.novoeIzuchenieStilyaIh")}</p></div>
-          <div className="md:col-span-2"><button className="btn-primary" disabled={busy} onClick={saveKit}>{tl("content.knowledgeView.sohranitBrendKit")}</button></div>
+          <div className="md:col-span-2 flex flex-wrap items-center gap-3"><button className="btn-primary" disabled={busy} onClick={saveKit}>{tl("content.knowledgeView.sohranitBrendKit")}</button>{dirty && <span className="text-xs font-semibold text-warn-text" data-testid="kit-dirty">{tl("content.wp3.kitUnsaved")}</span>}</div>
         </div>
       )}
 
@@ -200,6 +236,16 @@ export function KnowledgeView(p: { canWrite: boolean; editor?: boolean; owner?: 
           </div>
         </div>
       )}
+      <Dialog open={leave !== null} onClose={() => setLeave(null)} size="sm" title={tl("content.wp3.leaveTitle")} description={tl("content.wp3.leaveText")}
+        footer={<>
+          <button type="button" className="btn-quiet min-h-[44px]" disabled={busy} onClick={() => setLeave(null)}>{tl("content.wp3.leaveStay")}</button>
+          <button type="button" className="btn-ghost min-h-[44px]" disabled={busy} onClick={() => leave && go(leave)}>{tl("content.wp3.leaveDrop")}</button>
+          <button type="button" className="btn-primary min-h-[44px]" disabled={busy} onClick={async () => {
+            const href = leave; if (!href) return;
+            setBusy(true); setErr(null);
+            try { await putKit(); go(href); } catch (e) { setErr(errorMessage(e)); setLeave(null); setBusy(false); }
+          }}>{tl("content.wp3.leaveSave")}</button>
+        </>} />
     </div>
   );
 }

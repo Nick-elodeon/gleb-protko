@@ -38,7 +38,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     const own = (["polar", "homestory"] as const).filter((b) => session.businesses.includes(b) && can(session, "content.write", { business: b, type: "post" }));
     if (own.length) {
       const ig = Object.fromEntries(await Promise.all(own.map(async (b) => [b, await instagramState(b)] as const)));
-      return <PhotoToPost businesses={[...own]} defaultBusiness={scope === "homestory" ? "homestory" : "polar"} instagram={ig as never} />;
+      return <PhotoToPost businesses={[...own]} defaultBusiness={scope === "homestory" ? "homestory" : "polar"} businessFixed={scope !== "all"} instagram={ig as never} />;
     }
   }
   const A = schema.assets, M = schema.materialItems;
@@ -62,9 +62,9 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     // A video gets its poster from the worker; until then the tile shows only the «▶ видео» badge (no original in the grid).
     ...pool.map(({ a, m }) => {
       const noPoster = a.kind !== "image" && a.kind !== "video" && !a.thumbKey; // a video poster is made on the first request
-      return { ...a, createdAt: m.createdAt, capturedAt: m.capturedAt, thumb: noPoster ? null : `/api/pool/${m.id}/thumb`, src: noPoster ? "" : `/api/pool/${m.id}/preview` };
+      return { ...a, business: m.business as "polar" | "homestory" | null, createdAt: m.createdAt, capturedAt: m.capturedAt, thumb: noPoster ? null : `/api/pool/${m.id}/thumb`, src: noPoster ? "" : `/api/pool/${m.id}/preview` };
     }),
-    ...legacy.map((a) => ({ ...a, capturedAt: null as Date | null, thumb: null as string | null, src: `/api/files/${a.storageKey}` })),
+    ...legacy.map((a) => ({ ...a, business: null as "polar" | "homestory" | null, capturedAt: null as Date | null, thumb: null as string | null, src: `/api/files/${a.storageKey}` })),
   ].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime());
   // «Сделать пост» from a material card: that file preselected, its note as the brief, its brand.
   const fromPool = sp.asset ? pool.find(({ a }) => a.id === sp.asset) ?? null : null;
@@ -117,6 +117,8 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const adDrafts = flags["content.ad_drafts"] && session && adBiz.length ? await listAdDrafts(session, adBiz) : [];
   const adPosts = flags["content.ad_drafts"] && adBiz.length ? await db().select({ id: schema.posts.id, business: schema.posts.business, brief: schema.posts.brief, caption: schema.posts.caption })
     .from(schema.posts).where(inArray(schema.posts.business, adBiz)).orderBy(desc(schema.posts.createdAt)).limit(20) : [];
+  // the brand the link or the header chose; without one (header «Все») the studio takes the brand last picked there (P2-20)
+  const linkBiz = prop?.business ?? again?.business ?? fromPool?.m.business ?? idea?.business ?? homeBiz ?? null;
   return (
     <div className="space-y-5">
       {v2 && (
@@ -148,12 +150,15 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         carousel={carousel}
         slot={at || format ? { at, format } : null}
         initialPreset={preset}
-        defaultBusiness={prop?.business ?? again?.business ?? fromPool?.m.business ?? idea?.business ?? homeBiz ?? (scope === "homestory" ? "homestory" : "polar")}
+        defaultBusiness={linkBiz ?? (scope === "homestory" ? "homestory" : "polar")}
+        businessFixed={Boolean(linkBiz) || scope !== "all"}
+        formatChosen={Boolean(sp.format || preset)}
+        fresh={sp.new === "1"}
         initialSelected={prop ? prop.assetIds : fromPool ? [fromPool.a.id] : homeAssets}
         initialBrief={prop ? prop.note : again ? again.brief : fromPool?.m.note ?? (handoff && sp.brief ? sp.brief.slice(0, 4000) : ideaBrief)}
         initialLanguage={homeLang} handoff={handoff}
         proposal={prop ? { id: prop.id, postId: prop.postId, count: prop.assetIds.length } : null}
-        assets={assets.map((a) => ({ id: a.id, kind: a.kind as MediaKind, key: a.storageKey, thumb: a.thumb, src: a.src, description: a.description, transcript: a.transcript, durationSec: a.durationSec, source: a.source, createdAt: a.createdAt.toISOString(), capturedAt: a.capturedAt?.toISOString() ?? null }))}
+        assets={assets.map((a) => ({ id: a.id, business: a.business, kind: a.kind as MediaKind, key: a.storageKey, thumb: a.thumb, src: a.src, description: a.description, transcript: a.transcript, durationSec: a.durationSec, source: a.source, createdAt: a.createdAt.toISOString(), capturedAt: a.capturedAt?.toISOString() ?? null }))}
         ideas={ideas.map((i) => ({ id: i.id, title: i.title, format: i.format, hook: i.hook, cta: i.cta, pillar: i.pillar, business: i.business }))}
         initialIdea={idea ? { id: idea.id, title: idea.title, format: format ?? idea.format, hook: idea.hook, cta: idea.cta, pillar: idea.pillar, business: idea.business } : null}
       />

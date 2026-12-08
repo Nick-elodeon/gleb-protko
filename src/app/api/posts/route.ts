@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
 import { route, json } from "@/lib/http";
-import { createPost } from "@/lib/posts";
+import { assertAssetsOfBusiness, createPost } from "@/lib/posts";
 import { aiReady } from "@/lib/ai";
 import { assertBiz } from "@/lib/auth/biz-guard";
 
@@ -22,6 +22,8 @@ export const POST = route(async (req: Request) => {
   const s = await requireSession("editor");
   const b = Body.parse(await req.json());
   assertBiz(s, b.business);
+  // never mix brands: checked before anything is written (createPost checks again, for every other path too)
+  await assertAssetsOfBusiness(b.business, b.assetIds);
   const { db, schema } = await import("@/lib/db");
   const { and, eq, isNull } = await import("drizzle-orm");
   // An idea that already became a post gives that post back (no duplicates from a double click or a second device).

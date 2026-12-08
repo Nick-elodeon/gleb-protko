@@ -69,11 +69,15 @@ export default async function PostPage({ params, searchParams }: { params: Promi
   const [ideaRow] = post.ideaId ? await db().select({ title: schema.contentIdeas.title, details: schema.contentIdeas.details }).from(schema.contentIdeas).where(eq(schema.contentIdeas.id, post.ideaId)).limit(1) : [];
   const forecast = ideaRow ? parseIdeaEngineMeta(ideaRow.details) : null;
   const forecastIdea = ideaRow?.title?.slice(0, 80) ?? "";
+  const firstLine = (post.brief.split(/\r?\n/u).find((l) => l.trim()) ?? "").trim();
+  const named = (ideaRow?.title?.trim() || firstLine || post.caption.split(/\r?\n/u)[0]?.trim() || "");
+  const postTitle = named ? (named.length > 70 ? `${named.slice(0, 69)}…` : named) : ({ story: tl("content.wp3.titleStory"), post: tl("content.wp3.titlePost"), carousel: tl("content.wp3.titleCarousel"), reel: tl("content.wp3.titleReel") })[post.format];
   return (
     <div className="space-y-5">
       <Link href={back.href} className="inline-block text-sm font-bold text-primary" data-testid="back-link">← {back.label}</Link>
       <header className="flex flex-wrap items-center gap-2">
-        <h1 className="h1 mr-2">Студия</h1>
+        {/* audit 09.12 P2-1: the page says what it is — this post's name (its idea or the first line of the request), not «Студия» */}
+        <h1 className="h1 mr-2 min-w-0 max-w-full truncate" title={postTitle} data-testid="post-title">{postTitle}</h1>
         <FormatBadge format={post.format} />
         {post.format === "reel" && reelNeedsMontage(post) ? <StatusPill tone="waiting" dot={false}>{tl("content.reelState.title")}</StatusPill> : <StatusBadge status={post.status} />}
         {post.scheduledAt && ["scheduled", "approved"].includes(post.status) && (
@@ -122,6 +126,7 @@ export default async function PostPage({ params, searchParams }: { params: Promi
         events={events.map((e) => ({ id: e.id, type: e.type, message: e.message, actor: e.actor, at: formatInTimeZone(e.createdAt, tz, "dd.MM HH:mm") }))}
         scheduledAt={post.scheduledAt?.toISOString() ?? null}
         canApprove={canApprove}
+        backHref={back.href}
         aiReady={await aiReady()}
         stuck={post.status === "generating" && Date.now() - post.updatedAt.getTime() > (post.format === "reel" ? 15 : 5) * 60_000}
         insights={insights.map((i) => ({ views: i.views, reach: i.reach, saves: i.saves, shares: i.shares, likes: i.likes, comments: i.comments }))}

@@ -89,8 +89,8 @@ type JobState = {
   done: boolean; log: string[]; result?: QualityResult; error?: string; at: number; userId: string; projectId: string; progress: number; version?: number;
   /** owner 08.12: the pair picked before «Сделать титры» — the speech is recognised in `speech`, the captions end in `captions` */
   speech: SpeechLang; captions: SpeechLang;
-  /** what the job is doing now: recognising the speech, or translating the captions (one progress, one result) */
-  phase: "recognise" | "translate";
+  /** what the job is doing now: recognising the speech, putting the text on the sound's times, or translating the captions */
+  phase: "recognise" | "align" | "translate";
   /** the recognised captions are saved, the translation failed: the editor shows them and offers «Перевести ещё раз» */
   translateError?: string;
   /** the version holds the captions in `captions` (translated, the spoken words kept in `raw`) */
@@ -135,6 +135,12 @@ export function wordsFromSegments(pcm: Float32Array, segments: readonly { start:
   return estimateWordTimings(pcm, rate, segs.map((x) => ({ start: x.start, end: x.end })), segs.map((x) => x.text)).map((w) => ({ text: w.text, start: w.start, end: w.end }));
 }
 
+/**
+ * Engines whose word times are not acoustic and must be put on the sound before they become captions: Gemini (an LLM's segment times,
+ * words spread inside them by loudness). whisper.cpp (DTW) and the cloud word-timestamp models (ElevenLabs, OpenAI) are acoustic.
+ */
+export const needsAlignment = (e: SpeechEngine): boolean => e === "gemini";
+
 /** A hard limit per engine (08.12: a job sat at «93%» for 6+ minutes): whisper.cpp greedy runs ~1× real time on 2 cores. */
 export const engineTimeoutMs = (e: SpeechEngine, seconds: number) => (e === "whisper" ? Math.max(180_000, seconds * 5_000) : 170_000);
 
@@ -175,6 +181,7 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
   const { timedSttProvider, transcribeTimedWords } = await import("@/lib/stt");
   const { montageCloudAsrEnabled, transcribeSegments } = await import("./montage-asr");
   const { whisperAvailable, whisperWordsRaw, withWhisperSlot } = await import("./whisper-local");
+  const { alignTextToSound } = await import("./acoustic-align");
   const provider = timedSttProvider();
   const engines = enginePlan({ business: project.business, cloudAllowed: cloudAudioAllowedFor(project.business), cloudProvider: provider, whisper: await whisperAvailable(), gemini: montageCloudAsrEnabled() });
   if (!engines.length) throw new HttpError(503, "Распознавание речи на сервере сейчас недоступно.");
@@ -195,7 +202,7 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
       // engines that report no progress: their share fills by time towards 95 %
       const t0 = Date.now(), tick = e === "whisper" ? null : setInterval(() => at(Math.min(0.95, (Date.now() - t0) / (duration * 400 + 15_000))), 1000);
       try {
-        return await withTimeout(engineTimeoutMs(e, duration), (async () => {
+        const heard = await withTimeout(engineTimeoutMs(e, duration), (async () => {
           if (e === "cloud") {
             const r = await transcribeTimedWords(wav, language, { business: project.business, userId: s.userId, seconds: duration });
             if (!r) throw new Error("cloud not allowed");
@@ -223,6 +230,14 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
           const r = await withWhisperSlot("montage", () => whisperWordsRaw(pcm, 16_000, language, { onProgress: at, timeoutMs: engineTimeoutMs(e, duration) }));
           return { words: r.words, name: "whisper.cpp large-v3-turbo greedy" };
         })());
+        if (!needsAlignment(e) || !heard.words.length) return heard;
+        // Gemini's text is right, its times are an LLM's guesses: the times come from the sound (a small whisper.cpp with DTW, here)
+        if (tick) clearInterval(tick);
+        st.phase = "align";
+        try {
+          const a = await alignTextToSound({ pcm, words: heard.words, language, regions, duration, log, onProgress: (p) => at(0.9 + 0.09 * p) });
+          return a.aligned ? { words: a.words, name: `gemini text + ${a.model} times` } : heard;
+        } finally { st.phase = "recognise"; }
       } finally { if (tick) clearInterval(tick); at(1); }
     },
   }).then(async (r) => {

@@ -46,6 +46,23 @@ export function speechSpans(windows: readonly QuietWindow[], opts: { bridge?: nu
   return merged.filter((s) => s.end - s.start >= minSpan);
 }
 
+/**
+ * The sound on the VIDEO's timeline (08.12, measured): a browser's decodeAudioData and a plain `ffmpeg -vn … -f wav` both start the
+ * samples at the audio track's first sample and drop where that sample sits in the container. An MP4 whose audio starts at 0.478 s
+ * (CapCut / Instagram re-exports, `-itsoffset`) decoded with the speech 0.478 s EARLY — every caption, cut and duck with it.
+ * `audioStart` = the audio track's first timestamp (mediabunny); a negative one is the AAC priming the decoders already trim. Pure.
+ */
+export function onVideoTimeline(samples: Float32Array, rate: number, audioStart: number): Float32Array {
+  const pad = Math.round(Math.min(10, Math.max(0, audioStart)) * rate);
+  if (pad < Math.round(0.005 * rate)) return samples;
+  const out = new Float32Array(samples.length + pad);
+  out.set(samples, pad);
+  return out;
+}
+
+/** ffmpeg: keep the container's t = 0 in the extracted sound (a late-starting audio track is padded with silence, not pulled to 0). */
+export const FFMPEG_KEEP_AUDIO_START = ["-af", "aresample=async=1:first_pts=0"] as const;
+
 /** 16-bit PCM mono WAV. */
 export function encodeWav(samples: Float32Array, sampleRate: number): Uint8Array {
   const bytes = new Uint8Array(44 + samples.length * 2);

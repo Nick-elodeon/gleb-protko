@@ -142,11 +142,13 @@ async function speechAudio(storageKey: string): Promise<Buffer | null> {
   const { tmpdir } = await import("node:os");
   const path = await import("node:path");
   const { spawn } = await import("node:child_process");
+  const { FFMPEG_KEEP_AUDIO_START } = await import("@/lib/video-editor/audio");
   const dir = await mkdtemp(path.join(tmpdir(), "speech-"));
   try {
     const file = await objectToFile(storageKey, dir);
     return await new Promise<Buffer | null>((resolve) => {
-      const p = spawn("ffmpeg", ["-nostdin", "-v", "error", "-i", file, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-f", "wav", "pipe:1"]);
+      // the container's t = 0 kept (a late-starting audio track gives captions that early otherwise)
+      const p = spawn("ffmpeg", ["-nostdin", "-v", "error", "-i", file, "-vn", ...FFMPEG_KEEP_AUDIO_START, "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-f", "wav", "pipe:1"]);
       const out: Buffer[] = [];
       const killer = setTimeout(() => p.kill("SIGKILL"), 5 * 60_000);
       p.stdout.on("data", (b: Buffer) => out.push(b));

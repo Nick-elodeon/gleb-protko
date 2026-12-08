@@ -1,7 +1,7 @@
 "use client";
 /** Browser-only media helpers: duration probe, audio decoding and analysis. Nothing here uploads anything. */
 import { QuietWindowDetector, type QuietInterval, type QuietWindow } from "@/lib/montage/quiet-window-detector";
-import { ANALYSIS_RATE, encodeWav, mixToMono, resampleLinear, rmsWindows, speechSpans, type Span } from "../audio";
+import { ANALYSIS_RATE, encodeWav, mixToMono, onVideoTimeline, resampleLinear, rmsWindows, speechSpans, type Span } from "../audio";
 
 export type VideoMeta = { duration: number; width: number; height: number };
 
@@ -26,6 +26,37 @@ export function probeVideoFile(file: File, signal?: AbortSignal): Promise<VideoM
 }
 
 export type DecodedAudio = { channels: Float32Array[]; rate: number; seconds: number };
+
+/**
+ * Where the audio track starts on the video's timeline (s, ≥ 0; 0 when unknown or for a plain audio file). decodeAudioData drops it
+ * (08.12, Chromium measured: an MP4 whose audio starts at 0.478 s decoded with every sound 0.478 s early). A negative first timestamp
+ * is the AAC priming the decoder already trims.
+ */
+export async function audioStartOf(file: Blob): Promise<number> {
+  try {
+    const mb = await import("mediabunny");
+    const input = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS });
+    try {
+      const a = await input.getPrimaryAudioTrack();
+      const t = a ? await a.getFirstTimestamp() : 0;
+      return Number.isFinite(t) && t > 0 ? t : 0;
+    } finally { input.dispose?.(); }
+  } catch { return 0; }
+}
+
+/** The 16 kHz mono sound of a video on the video's own timeline: what every speech path (device Whisper, our server, the VAD) hears. */
+export async function speechWave(file: File): Promise<Float32Array> {
+  const [wave, start] = await Promise.all([(await import("@remotion/whisper-webgpu")).resampleTo16Khz({ file }), audioStartOf(file)]);
+  return onVideoTimeline(wave, 16_000, start);
+}
+
+/** decodeAudio on the video's timeline (the analysis, the cuts and the exported voice line up with the frames). */
+export async function decodeVideoAudio(file: File): Promise<DecodedAudio | null> {
+  const [a, start] = await Promise.all([decodeAudio(file), audioStartOf(file)]);
+  if (!a || start <= 0) return a;
+  const channels = a.channels.map((ch) => onVideoTimeline(ch, a.rate, start));
+  return { ...a, channels, seconds: channels[0].length / a.rate };
+}
 
 /** Whole-file decode (≤ 60 s of audio after the limits): null when the file has no audio track the browser can decode. */
 export async function decodeAudio(file: File): Promise<DecodedAudio | null> {

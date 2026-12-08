@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { detectSilences, extractFrame, keepSegments, probe, type Probe, type Segment } from "@/lib/video";
-import { ANALYSIS_RATE, encodeWav, rmsWindows, speechSpans, type Span } from "./audio";
+import { ANALYSIS_RATE, FFMPEG_KEEP_AUDIO_START, encodeWav, rmsWindows, speechSpans, type Span } from "./audio";
 import type { SampledFrame } from "./frames";
 
 export type SourceAnalysis = {
@@ -28,7 +28,7 @@ export type AnalyseOptions = { frames: boolean; audio: boolean; maxFrames?: numb
 
 function pcmOf(file: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const p = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-i", file, "-vn", "-ac", "1", "-ar", String(ANALYSIS_RATE), "-f", "f32le", "pipe:1"]);
+    const p = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-i", file, "-vn", ...FFMPEG_KEEP_AUDIO_START, "-ac", "1", "-ar", String(ANALYSIS_RATE), "-f", "f32le", "pipe:1"]);
     const killer = setTimeout(() => { p.kill("SIGKILL"); reject(new Error("ffmpeg timed out")); }, 10 * 60_000);
     p.on("close", () => clearTimeout(killer));
     const chunks: Buffer[] = [];

@@ -17,7 +17,9 @@ import { speechCoverage, coverageHole } from "@/lib/montage/asr-guard";
 import { speechRegions } from "@/lib/montage/vad-timings";
 import { resetDb, useTestEnv } from "./setup-db";
 
-const m = vi.hoisted(() => ({ whisper: vi.fn(), available: vi.fn(), segments: vi.fn() }));
+const m = vi.hoisted(() => ({ whisper: vi.fn(), available: vi.fn(), segments: vi.fn(), align: vi.fn() }));
+// the acoustic aligner (its own tests: caption-acoustic-align.test.ts): here only WHEN it runs and that its times are what is saved
+vi.mock("@/lib/video-editor/acoustic-align", async (orig) => ({ ...(await orig<typeof import("@/lib/video-editor/acoustic-align")>()), alignTextToSound: (...a: unknown[]) => m.align(...a) }));
 vi.mock("@/lib/video-editor/whisper-local", async (orig) => ({ ...(await orig<typeof import("@/lib/video-editor/whisper-local")>()), whisperAvailable: () => m.available(), whisperWordsRaw: m.whisper, withWhisperSlot: (_p: string, fn: () => unknown) => fn() }));
 vi.mock("@/lib/video-editor/montage-asr", async (orig) => ({ ...(await orig<typeof import("@/lib/video-editor/montage-asr")>()), transcribeSegments: (...a: unknown[]) => m.segments(...a) }));
 vi.mock("@/lib/queue", async (orig) => ({ ...(await orig<typeof import("@/lib/queue")>()), enqueue: vi.fn(async () => "job") }));
@@ -115,6 +117,8 @@ describe("the server job writes the captions into the project (DB)", () => {
     await resetDb();
     vi.clearAllMocks();
     m.available.mockResolvedValue(true);
+    // by default the aligner is not installed: the estimated times stay (as on a server without the model)
+    m.align.mockImplementation(async (i: { words: Array<{ text: string; start: number; end: number }> }) => ({ words: i.words, aligned: false, model: "ggml-base-q5_1", matched: 0, total: i.words.length, medianShift: 0, seconds: 0 }));
     delete process.env.MONTAGE_CLOUD_ASR;
     delete process.env.MONTAGE_CLOUD_ASR_POLAR;
   });
@@ -138,6 +142,27 @@ describe("the server job writes the captions into the project (DB)", () => {
     expect(doc.words.length).toBe(LV.split(" ").length + LV2.split(" ").length);
     expect(doc.cards.length).toBeGreaterThan(3);
     expect(eng.activeSpeechJob(owner, id)).toBeNull();
+    expect(m.align).toHaveBeenCalledTimes(1);
+  });
+  it("Gemini's text is put on the sound's times before it is saved: the captions keep Gemini's words and take the aligner's times", async () => {
+    const id = await project("homestory");
+    m.segments.mockResolvedValue([{ start: 0.8, end: 9.2, text: LV }, { start: 9.8, end: 17.2, text: LV2 }]);
+    let phase = "";
+    m.align.mockImplementation(async (i: { words: Array<{ text: string; start: number; end: number }>; language: string }) => {
+      phase = (eng.speechJobState(owner, id, eng.activeSpeechJob(owner, id)!) as { phase?: string }).phase ?? "";
+      expect(i.language).toBe("lv");
+      // the acoustic model heard every word 0.25 s later than the estimate said
+      return { words: i.words.map((w) => ({ ...w, start: w.start + 0.25, end: w.end + 0.25 })), aligned: true, model: "ggml-base-q5_1", matched: i.words.length, total: i.words.length, medianShift: 0.25, seconds: 3 };
+    });
+    const { job } = await eng.startSpeechJob(owner, id, Buffer.from(encodeWav(clip())), "lv");
+    const st = await finished(id, job);
+    expect(phase).toBe("align");
+    expect(st).toMatchObject({ engine: "gemini text + ggml-base-q5_1 times", version: 2 });
+    const est = wordsFromSegments(clip(), [{ start: 0.8, end: 9.2, text: LV }, { start: 9.8, end: 17.2, text: LV2 }]);
+    const { doc } = await svc.getVersion(owner, id, 2);
+    expect(doc.words.map((w) => w.text)).toEqual(est.map((w) => w.text));
+    expect(doc.words[0].start).toBeCloseTo(est[0].start + 0.25, 3);
+    expect(doc.cards[0].start).toBeCloseTo(est[0].start + 0.25, 3);
   });
   it("Polar: never Gemini (cloud gate) — whisper.cpp greedy with progress; the captions are saved", async () => {
     const id = await project("polar");
@@ -151,6 +176,7 @@ describe("the server job writes the captions into the project (DB)", () => {
     const st = await finished(id, job);
     expect(m.segments).not.toHaveBeenCalled();
     expect(st).toMatchObject({ version: 2 });
+    expect(m.align).not.toHaveBeenCalled(); // whisper.cpp's DTW times are acoustic already
   });
   it("Gemini fails → whisper.cpp; whisper times out → a clear message, not a hang", async () => {
     const id = await project("homestory");
@@ -160,5 +186,6 @@ describe("the server job writes the captions into the project (DB)", () => {
     const st = await finished(id, job);
     expect(st).toMatchObject({ error: expect.stringContaining("не успел распознать") });
     expect((st.log ?? []).join("\n")).toMatch(/gemini: failed[\s\S]*whisper: failed/);
+    expect(m.align).not.toHaveBeenCalled();
   });
 });

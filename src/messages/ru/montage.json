@@ -249,6 +249,7 @@
   "montage.autoRun.stopped": "Автомонтаж остановлен.",
   "montage.autoRun.stoppedAi": "Остановлено. Ответ ИИ, если он ещё придёт, в проект не попадёт.",
   "montage.speech.stored": "Беру уже распознанную речь…",
+  "montage.speech.align": "Выравниваю тайминги…",
   "montage.speech.running": "Распознаю речь… {pct}%",
   "montage.speech.server": "Распознаю речь на сервере… {pct}%",
   "montage.speech.serverFailed": "На нашем сервере распознать тоже не получилось ({why}). Нажмите «Повторить» через минуту или вставьте текст ролика.",

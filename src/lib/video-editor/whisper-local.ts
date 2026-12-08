@@ -143,6 +143,13 @@ export async function whisperWordsRaw(samples: Float32Array, rate: number, langu
 }
 
 /**
+ * Acoustic word times only (the caption aligner, acoustic-align.ts): one greedy run of a small model with DTW token times, in the given
+ * language, no loop-guard retries (the text is not used, only where the words are). Without the slot: callers hold `withWhisperSlot`.
+ */
+export const whisperTimesRaw = (samples: Float32Array, rate: number, language: "lv" | "ru" | "en", model: string, opts: { timeoutMs?: number; onProgress?: (p: number) => void } = {}) =>
+  whisperDecode(samples, rate, language, false, opts.onProgress, opts.timeoutMs, model);
+
+/**
  * Decode (greedy) → loop guard → only the flagged stretches (±0.5 s) decoded again with beam search, their words put in place →
  * guarded again. A whole-clip flag (compression ratio, no spans) re-decodes the clip. Pure apart from `decode`.
  */
@@ -168,7 +175,14 @@ export async function guardedDecode(decode: (beam: boolean, span?: GuardSpan) =>
   return { words, language: first.language, retried: spans, ...(left.length ? { unrecognised: left } : {}) };
 }
 
-async function whisperDecode(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en", beam: boolean, onProgress?: (p: number) => void, timeoutMs?: number): Promise<{ words: LocalWord[]; language: string | null }> {
+/** The DTW alignment-heads preset of a ggml model file (whisper.cpp `-dtw`): «ggml-base-q5_1.bin» → «base». */
+export function dtwPresetOf(model: string): string {
+  const m = /ggml-(tiny|base|small|medium|large-v3-turbo|large-v3|large-v2|large-v1)(\.en)?(?:-q\d_\d)?\.bin$/u.exec(path.basename(model));
+  if (!m) return "large.v3.turbo";
+  return m[1].replace(/-/gu, ".") + (m[2] ?? "");
+}
+
+async function whisperDecode(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en", beam: boolean, onProgress?: (p: number) => void, timeoutMs?: number, model = WHISPER_MODEL): Promise<{ words: LocalWord[]; language: string | null }> {
   if (rate !== 16_000) throw new Error("whisper needs 16 kHz");
   const base = path.join(tmpdir(), `wh-${randomUUID()}`);
   const wav = `${base}.wav`;
@@ -177,12 +191,12 @@ async function whisperDecode(samples: Float32Array, rate: number, language: "aut
     // one language for the whole clip: «auto» decided per 30 s window and mixed Russian/English garbage into Latvian speech
     let lang: string = language;
     if (language === "auto") {
-      const log = await run(WHISPER_BIN, ["-m", WHISPER_MODEL, "-f", wav, "-l", "auto", "-dl", "-t", String(whisperThreads()), "-np"]).catch(() => "");
+      const log = await run(WHISPER_BIN, ["-m", model, "-f", wav, "-l", "auto", "-dl", "-t", String(whisperThreads()), "-np"]).catch(() => "");
       const m = /auto-detected language:\s*([a-z]{2})/u.exec(log);
       lang = m && ["lv", "ru", "en"].includes(m[1]) ? m[1] : "lv";
     }
-    await run(WHISPER_BIN, ["-m", WHISPER_MODEL, "-f", wav, "-l", lang, "-t", String(whisperThreads()),
-      ...whisperDecodeArgs(beam), "-dtw", "large.v3.turbo", "-ojf", "-of", base, "-np", ...(onProgress ? ["-pp"] : [])], { onProgress, timeoutMs });
+    await run(WHISPER_BIN, ["-m", model, "-f", wav, "-l", lang, "-t", String(whisperThreads()),
+      ...whisperDecodeArgs(beam), "-dtw", dtwPresetOf(model), "-ojf", "-of", base, "-np", ...(onProgress ? ["-pp"] : [])], { onProgress, timeoutMs });
     const j = JSON.parse(await readFile(`${base}.json`, "utf8")) as WhisperJson;
     const r = wordsFromWhisperTokens(j) ?? wordsFromWhisperJson(j);
     return { ...r, language: lang === "auto" ? r.language : lang };

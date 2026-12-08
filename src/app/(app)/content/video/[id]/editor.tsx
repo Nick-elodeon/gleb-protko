@@ -13,7 +13,7 @@ import { commit, commitSince, redo as histRedo, setLive, undo as histUndo, canRe
 import { bandFractions, clampMove, keepFonts, moveAnim } from "@/lib/video-editor/plaques";
 import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
 import { ACCEPTED_VIDEO_EXT, VIDEO_LIMITS } from "@/lib/video-editor/limits";
-import { decodeAudio, analyzeAudio, probeVideoFile, type AudioAnalysis, type DecodedAudio } from "@/lib/video-editor/client/media";
+import { decodeAudio, decodeVideoAudio, speechWave, analyzeAudio, probeVideoFile, type AudioAnalysis, type DecodedAudio } from "@/lib/video-editor/client/media";
 import { deleteFile, getFile, musicKey, putFile, sourceKey } from "@/lib/video-editor/client/idb";
 import { fetchLibraryTrack } from "@/lib/video-editor/client/music";
 import { asrErrorMessage, transcribeWords, type AsrProgress } from "@/lib/video-editor/client/asr";
@@ -224,7 +224,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     let live = true;
     setAudioState("working");
     void (async () => {
-      const a = await decodeAudio(file);
+      const a = await decodeVideoAudio(file);
       if (!live) return;
       if (!a) { setAudio(null); setAnalysis(null); setAudioState("none"); return; }
       setAudio(a);
@@ -276,7 +276,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       } catch (e) {
         if (ctl.signal.aborted || !cloudOn || dur > CLOUD_ASR_MAX_VIDEO_SEC) throw e;
         // SA CAP-IOS: no WebGPU or the on-device model failed — the text comes from the server, timings estimated from loudness
-        const w = wave ?? await (await import("@remotion/whisper-webgpu")).resampleTo16Khz({ file });
+        const w = wave ?? await speechWave(file);
         words = await cloudCaptionWords(w, { config, brandId: "", language: lang, terms, signal: ctl.signal });
       }
       const waveNow = wave as Float32Array | null;
@@ -336,7 +336,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     try {
       // the clip's sound, 16 kHz mono: the VAD here (the coverage check) and the WAV for our server (never the video)
       let wave: Float32Array | null = null;
-      try { wave = await (await import("@remotion/whisper-webgpu")).resampleTo16Khz({ file }); } catch (e) { log(`sound: not decoded here — ${String((e as Error)?.message ?? e).slice(0, 120)}`); }
+      try { wave = await speechWave(file); } catch (e) { log(`sound: not decoded here — ${String((e as Error)?.message ?? e).slice(0, 120)}`); }
       const regions = wave ? speechRegions(wave, 16_000) : undefined;
       const wav = wave && wave.length / 16_000 <= VIDEO_LIMITS.maxSpeechSeconds ? encodeWav(wave) : null;
       let job = "";
@@ -361,7 +361,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
           state: async () => {
             const r = await api<ServerResult>(`${base}?job=${job}`, { signal: ctl.signal });
             // the server's own progress («Распознаю русскую речь… N%» → «Перевожу титры на латышский…»), and the version it saved the captions in
-            if ("running" in r && typeof r.progress === "number") setAsr((a) => ({ ...a, progress: { phase: "transcribe", progress: r.progress! }, phase: r.phase === "translate" ? "translate" : undefined }));
+            if ("running" in r && typeof r.progress === "number") setAsr((a) => ({ ...a, progress: { phase: "transcribe", progress: r.progress! }, phase: r.phase === "translate" || r.phase === "align" ? r.phase : undefined }));
             if ("version" in r && r.version) serverVersion = r.version;
             if ("words" in r && r.words?.length && captions) translation = r.translated ? { done: true } : { done: false, ...(r.translateError ? { error: r.translateError } : {}) };
             return r;
@@ -416,7 +416,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
           start: async () => ({ words: null, running: true }),
           state: async () => {
             const x = await api<ServerResult>(`${base}?job=${job}`, { signal: ctl.signal });
-            if ("running" in x && typeof x.progress === "number") setAsr((a) => ({ ...a, progress: { phase: "transcribe", progress: x.progress! }, phase: x.phase === "translate" ? "translate" : undefined, speech: x.speechLanguage, captions: x.captionLanguage !== x.speechLanguage ? x.captionLanguage : undefined }));
+            if ("running" in x && typeof x.progress === "number") setAsr((a) => ({ ...a, progress: { phase: "transcribe", progress: x.progress! }, phase: x.phase === "translate" || x.phase === "align" ? x.phase : undefined, speech: x.speechLanguage, captions: x.captionLanguage !== x.speechLanguage ? x.captionLanguage : undefined }));
             // the switches show the pair this job really runs with
             if ("speechLanguage" in x && isLang(x.speechLanguage) && isLang(x.captionLanguage) && (langPairRef.current.speech !== x.speechLanguage || langPairRef.current.captions !== x.captionLanguage)) {
               const p = { speech: x.speechLanguage, captions: x.captionLanguage }; setLangPairRaw(p); langPairRef.current = p;
@@ -1091,8 +1091,9 @@ function KeysHelp({ onClose }: { onClose: () => void }) {
 
 export type AsrState = {
   busy: boolean; progress: AsrProgress | null; error: string; step?: "stored" | "device" | "server"; since?: number;
-  /** the language recognised / the captions language when a translation follows; `phase: "translate"` = translating the captions now */
-  speech?: CapLangCode; captions?: CapLangCode; phase?: "translate";
+  /** the language recognised / the captions language when a translation follows; `phase: "translate"` = translating the captions now,
+   *  `"align"` = the server puts the recognised text on the sound's times */
+  speech?: CapLangCode; captions?: CapLangCode; phase?: "align" | "translate";
 };
 
 const RECOGNISE: Record<CapLangCode, (pct: number) => string> = {
@@ -1101,11 +1102,12 @@ const RECOGNISE: Record<CapLangCode, (pct: number) => string> = {
 const TRANSLATE: Record<CapLangCode, () => string> = { ru: () => tl("montage.langs.translateRu"), lv: () => tl("montage.langs.translateLv"), en: () => tl("montage.langs.translateEn") };
 
 /**
- * «Распознаю русскую речь… N%» → «Перевожу титры на латышский…» (one percent across the model download, its loading and the recognition;
+ * «Распознаю русскую речь… N%» → «Выравниваю тайминги…» → «Перевожу титры на латышский…» (one percent across the model download, its loading and the recognition;
  * the server's run by its time). Without a known language: «Распознаю речь… N%».
  */
 export function asrLabel(a: Pick<AsrState, "progress" | "step" | "since" | "speech" | "captions" | "phase">, durationSec: number): string {
   if (a.phase === "translate" && a.captions) return TRANSLATE[a.captions]();
+  if (a.phase === "align") return tl("montage.speech.align");
   if (a.step === "stored") return tl("montage.speech.stored");
   const pct = speechPercent({ step: a.step, phase: a.progress?.phase, progress: a.progress?.progress, elapsedSec: a.since ? (Date.now() - a.since) / 1000 : 0, durationSec });
   if (a.speech && (a.step === "server" || a.progress?.phase === "transcribe")) return RECOGNISE[a.speech](pct);

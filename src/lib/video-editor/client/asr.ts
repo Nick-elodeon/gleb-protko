@@ -3,6 +3,8 @@
 
 import { prepareWhisperModel, releaseMemoryModelCache } from './asr-model-cache';
 import { speechRegions } from '@/lib/montage/vad-timings';
+import { onVideoTimeline } from '../audio';
+import { audioStartOf } from './media';
 import { guardWords, transcriptionWindows, type GWord } from '@/lib/montage/asr-guard';
 
 /** Decoding of one window: greedy first; the fallbacks sample (Whisper's temperature fallback) and forbid a repeated 3-gram. */
@@ -125,7 +127,8 @@ export async function transcribeWords(file: File, language: string, model: AsrMo
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     // Audio first: the caller can send it for accurate text while the on-device model is prepared and runs (both in parallel).
     onProgress({ phase: 'decode', progress: 0 });
-    const waveform = await whisper.resampleTo16Khz({ file });
+    // on the video's timeline: a late-starting audio track would put every word that much early (client/media.ts speechWave)
+    const waveform = onVideoTimeline(await whisper.resampleTo16Khz({ file }), 16_000, await audioStartOf(file));
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     onWaveform?.(waveform);
     const prepare = (m: AsrModel) => prepareWhisperModel(onProgress => whisper.downloadWhisperModel({ model: m, signal, onProgress }), m,

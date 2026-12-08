@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { FFMPEG_KEEP_AUDIO_START } from "@/lib/video-editor/audio";
 
 /**
  * Raw video → Instagram-ready vertical clip (H.264/AAC, 1080×1920, 30 fps).
@@ -243,7 +244,8 @@ export async function audioForStt(video: Buffer): Promise<Buffer> {
  */
 export async function speechPcmFromFile(file: string, isAudioFile = false): Promise<Float32Array | null> {
   if (!isAudioFile && !(await probe(file)).hasAudio) return null;
-  const { stdout } = await runBuffer("ffmpeg", ["-hide_banner", "-loglevel", "error", "-i", file, "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1"]);
+  // the container's t = 0 kept: word times are video times even when the audio track starts late
+  const { stdout } = await runBuffer("ffmpeg", ["-hide_banner", "-loglevel", "error", "-i", file, "-vn", ...FFMPEG_KEEP_AUDIO_START, "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1"]);
   if (stdout.length < 4 * 16_000) return null;
   return new Float32Array(stdout.buffer.slice(stdout.byteOffset, stdout.byteOffset + stdout.length - (stdout.length % 4)));
 }

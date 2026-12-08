@@ -439,7 +439,8 @@ describe("lint: footage and models stay where they belong", () => {
   it("heavy libraries load only on the editor page (dynamic import), never in shared code", () => {
     const heavy = /(from\s+|import\()["']mediabunny["']/;
     const users = files.filter((f) => heavy.test(readFileSync(f, "utf8"))).map((f) => f.replace(/\\/g, "/"));
-    expect(users).toEqual(["src/lib/video-editor/client/export-mp4.ts"]);
+    // media.ts: the audio track's start time (the sound on the video's timeline), a dynamic import called only by the editor page
+    expect(users.sort()).toEqual(["src/lib/video-editor/client/export-mp4.ts", "src/lib/video-editor/client/media.ts"]);
     const loaderSrc = readFileSync("src/app/(app)/content/video/[id]/editor-loader.tsx", "utf8");
     expect(loaderSrc).toMatch(/dynamic\(/); expect(loaderSrc).toMatch(/ssr:\s*false/);
   });

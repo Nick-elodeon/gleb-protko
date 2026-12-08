@@ -51,6 +51,15 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
     catch (e) { toast.error(e); setRules(rules); }
   };
   const editRules = (fn: (r: EstimateRules) => void) => { const n = structuredClone(rules); fn(n); void saveRules(n); };
+  /** Rate prices that live as catalog rows (work:*, hook, tape:default, montage:*, delivery:*): edited there, read by every estimate. */
+  const rateRow = (code: string) => items.find((x) => x.code === code && x.active);
+  const RatePrice = ({ code, label, v, on, cost }: { code: string; label: string; v: number; on: (v: number) => void; cost?: boolean }) => {
+    const row = rateRow(code);
+    if (!row) return <NumCell label={label} money disabled={ro} value={v} required={v} onChange={(x) => { if (x !== null && x !== v) on(x); }} />;
+    const cur = cost ? row.cost : row.price;
+    return <NumCell label={label} money disabled={ro} value={cur} onChange={(x) => { if (x !== cur) void patch(row.id, cost ? { cost: x } : { price: x }); }} />;
+  };
+  const workCode = (k: BlockKind) => (k === "tulle" ? "work:tulle" : k === "roman" ? "work:roman" : k === "other" ? "" : "work:dense");
 
   const kinds: Record<Tab, CatalogKind[]> = { fabric: ["fabric"], tape: ["tape"], service: SERVICE_KINDS, tkalns: ["tkalns"], roman: ["roman_mech"], rates: [], montage: [], delivery: [] };
   const rows = useMemo(() => {
@@ -179,7 +188,7 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
                       <td className="w-20 px-2"><NumCell label={t("estimates.prices.allowance")} disabled={ro} value={k === "roman" ? r.romanAdd ?? 0 : r.allowance} required={0} max={5} onChange={(v) => editRules((x) => { if (k === "roman") x.kinds[k].romanAdd = v ?? 0; else x.kinds[k].allowance = v ?? 0; })} /></td>
                       <td className="w-20 px-2"><NumCell label={t("estimates.prices.workHeight")} disabled={ro || k === "roman"} value={r.workHeight} required={0} max={20} onChange={(v) => editRules((x) => { x.kinds[k].workHeight = v ?? 0; })} /></td>
                       <td className="w-20 px-2"><NumCell label={t("estimates.prices.workMeters")} disabled={ro || k === "roman"} value={r.workMeters} required={0} max={20} onChange={(v) => editRules((x) => { x.kinds[k].workMeters = v ?? 0; })} /></td>
-                      <td className="w-24 px-2"><NumCell label={t("estimates.prices.workPrice")} money disabled={ro} value={r.workPrice} required={0} onChange={(v) => editRules((x) => { x.kinds[k].workPrice = v ?? 0; })} /></td>
+                      <td className="w-24 px-2"><RatePrice code={workCode(k)} label={t("estimates.prices.workPrice")} v={r.workPrice} on={(v) => editRules((x) => { x.kinds[k].workPrice = v; })} /></td>
                       {canCost && <td className="w-24 px-2"><NumCell label={t("estimates.prices.workCost")} money disabled={ro} value={r.workCost} required={0} onChange={(v) => editRules((x) => { x.kinds[k].workCost = v ?? 0; })} /></td>}
                     </tr>
                   );
@@ -192,11 +201,11 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
             <RuleNum label={t("estimates.prices.tapeExtra")} v={rules.tapeExtra} ro={ro} on={(v) => editRules((x) => { x.tapeExtra = v; })} />
             <RuleNum label={t("estimates.prices.fabricRound")} v={rules.fabricRound} ro={ro} on={(v) => editRules((x) => { x.fabricRound = v; })} />
             <label className="block"><span className="label">{t("estimates.prices.tapeName")}</span><TextCell label={t("estimates.prices.tapeName")} disabled={ro} value={rules.tapeName} onChange={(v) => editRules((x) => { x.tapeName = v || x.tapeName; })} /></label>
-            <RuleNum label={t("estimates.prices.tapePrice")} v={rules.tapePrice} money ro={ro} on={(v) => editRules((x) => { x.tapePrice = v; })} />
+            <label className="block"><span className="label">{t("estimates.prices.tapePrice")}</span><RatePrice code="tape:default" label={t("estimates.prices.tapePrice")} v={rules.tapePrice} on={(v) => editRules((x) => { x.tapePrice = v; })} /></label>
             {canCost && <RuleNum label={t("estimates.prices.tapeCost")} v={rules.tapeCost} money ro={ro} on={(v) => editRules((x) => { x.tapeCost = v; })} />}
             <RuleNum label={t("estimates.prices.hooksPerMeter")} v={rules.hooksPerMeter} ro={ro} on={(v) => editRules((x) => { x.hooksPerMeter = v; })} />
-            <RuleNum label={t("estimates.prices.hookPrice")} v={rules.hookPrice} money ro={ro} on={(v) => editRules((x) => { x.hookPrice = v; })} />
-            {canCost && <RuleNum label={t("estimates.prices.hookCost")} v={rules.hookCost} money ro={ro} on={(v) => editRules((x) => { x.hookCost = v; })} />}
+            <label className="block"><span className="label">{t("estimates.prices.hookPrice")}</span><RatePrice code="hook" label={t("estimates.prices.hookPrice")} v={rules.hookPrice} on={(v) => editRules((x) => { x.hookPrice = v; })} /></label>
+            {canCost && <label className="block"><span className="label">{t("estimates.prices.hookCost")}</span><RatePrice code="hook" cost label={t("estimates.prices.hookCost")} v={rules.hookCost} on={(v) => editRules((x) => { x.hookCost = v; })} /></label>}
             <label className="block"><span className="label">{t("estimates.prices.hooksRound")}</span>
               <select className="input py-1" disabled={ro} value={rules.hooksRound} onChange={(e) => editRules((x) => { x.hooksRound = e.target.value as "none" | "ceil"; })}>
                 <option value="none">{t("estimates.prices.hooksAsIs")}</option><option value="ceil">{t("estimates.prices.hooksCeil")}</option>
@@ -209,10 +218,10 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
 
       {tab === "montage" && (
         <div className="card grid gap-3 p-4 text-small sm:grid-cols-2">
-          <RuleNum label={t("estimates.prices.mPerMeter")} v={rules.montage.perMeter} money ro={ro} on={(v) => editRules((x) => { x.montage.perMeter = v; })} />
+          <label className="block"><span className="label">{t("estimates.prices.mPerMeter")}</span><RatePrice code="montage:rail_m" label={t("estimates.prices.mPerMeter")} v={rules.montage.perMeter} on={(v) => editRules((x) => { x.montage.perMeter = v; })} /></label>
           <RuleNum label={t("estimates.prices.mBase")} v={rules.montage.base} money ro={ro} on={(v) => editRules((x) => { x.montage.base = v; })} />
-          <RuleNum label={t("estimates.prices.mBlinds")} v={rules.montage.blinds} money ro={ro} on={(v) => editRules((x) => { x.montage.blinds = v; })} />
-          <RuleNum label={t("estimates.prices.mBlindsMin")} v={rules.montage.blindsMin} money ro={ro} on={(v) => editRules((x) => { x.montage.blindsMin = v; })} />
+          <label className="block"><span className="label">{t("estimates.prices.mBlinds")}</span><RatePrice code="montage:blind" label={t("estimates.prices.mBlinds")} v={rules.montage.blinds} on={(v) => editRules((x) => { x.montage.blinds = v; })} /></label>
+          <label className="block"><span className="label">{t("estimates.prices.mBlindsMin")}</span><RatePrice code="montage:blind_min" label={t("estimates.prices.mBlindsMin")} v={rules.montage.blindsMin} on={(v) => editRules((x) => { x.montage.blindsMin = v; })} /></label>
         </div>
       )}
 
@@ -225,7 +234,7 @@ export function PriceScreen({ initialItems, initialRules, canWrite, canCost }: {
                 <tr key={z.key} className="border-t border-line">
                   <td className="w-64 px-2 py-1"><TextCell label={t("estimates.prices.zone")} disabled={ro} value={z.label} onChange={(v) => editRules((x) => { x.delivery[i].label = v || z.label; })} /></td>
                   <td className="px-2"><TextCell label={t("estimates.prices.places")} disabled={ro} value={z.places.join(", ")} onChange={(v) => editRules((x) => { x.delivery[i].places = v.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 80); })} /></td>
-                  <td className="w-28 px-2"><NumCell label={t("estimates.prices.price")} money disabled={ro} value={z.price} onChange={(v) => editRules((x) => { x.delivery[i].price = v; })} /></td>
+                  <td className="w-28 px-2">{rateRow(`delivery:${z.key}`) ? <RatePrice code={`delivery:${z.key}`} label={t("estimates.prices.price")} v={z.price ?? 0} on={() => undefined} /> : <NumCell label={t("estimates.prices.price")} money disabled={ro} value={z.price} onChange={(v) => editRules((x) => { x.delivery[i].price = v; })} />}</td>
                   <td className="w-12 px-2 text-center">{!ro && rules.delivery.length > 1 && <button type="button" className="btn-quiet px-1" aria-label={t("estimates.ui.remove")} onClick={() => { if (window.confirm(t("estimates.prices.removeConfirm", { name: z.label }))) editRules((x) => { x.delivery.splice(i, 1); }); }}>✕</button>}</td>
                 </tr>
               ))}

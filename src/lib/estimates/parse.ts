@@ -16,6 +16,7 @@ import { t } from "@/i18n";
 import { findItem } from "./calc";
 import { newBlock, newDoc, newExtra, newPosition } from "./blank";
 import { zoneForPlace } from "./rules";
+import { fillDoc, smartInputFromParse } from "./fill";
 import { BLOCK_KINDS, type BlockKind, type CatalogItem, type EstimateDoc, type EstimateRules } from "./types";
 
 const meters = z.number().positive().max(30).nullable().default(null);
@@ -215,7 +216,31 @@ export function buildDoc(out: EstimateParseOutput, rules: EstimateRules, catalog
   return doc;
 }
 
-export type ParseResult = { doc: EstimateDoc; mode: "ai" | "simple"; reason: ManualReason | "disabled" | null; reasonText: string | null; runId: string | null; positions: number };
+export type ParseResult = { doc: EstimateDoc; mode: "ai" | "simple"; reason: ManualReason | "disabled" | null; reasonText: string | null; runId: string | null; positions: number;
+  /** Defaults the smart fill took for human choices (texts), to show in the bot reply. */
+  assumptions: string[] };
+
+/**
+ * Parsed description → document through the smart fill (suggestLines → toDoc): every line as Gleb writes it, with «why» and the
+ * assumptions as chips. Client, montage, delivery and discount from the description.
+ */
+export function buildSmartDoc(out: EstimateParseOutput, rules: EstimateRules, catalog: readonly CatalogItem[], base?: EstimateDoc): { doc: EstimateDoc; assumptions: string[] } {
+  const doc = base ? structuredClone(base) : newDoc({}, rules);
+  if (!base) doc.positions = [];
+  if (out.clientName && !doc.client.name) doc.client.name = out.clientName;
+  if (out.clientPhone && !doc.client.phone) doc.client.phone = out.clientPhone;
+  if (out.clientAddress && !doc.client.address) doc.client.address = out.clientAddress;
+  if (out.notes) doc.notes = [doc.notes, out.notes].filter(Boolean).join("\n").slice(0, 4000);
+  const input = smartInputFromParse({ ...out, place: out.place ? placeLv(out.place) : out.place });
+  const { result } = fillDoc(input, rules, catalog, doc);
+  if (out.montage === true) doc.montageMode = "with";
+  // notes said by the person per position («проверить: …») stay on the position
+  out.positions.forEach((p, i) => {
+    const pos = doc.positions[doc.positions.length - out.positions.length + i];
+    if (pos) pos.note = [p.note, p.toCheck.length ? `${t("estimates.parse.check")}: ${p.toCheck.join(", ")}` : ""].filter(Boolean).join(" · ").slice(0, 500);
+  });
+  return { doc, assumptions: result.assumptions.map((a) => a.text) };
+}
 
 /** Neutral text of why the model was not used (never names the engine or the provider). */
 export function reasonText(reason: ManualReason | "disabled" | null): string | null {
@@ -236,9 +261,11 @@ export async function parseToDoc(text: string, ctx: { rules: EstimateRules; cata
     r = await runAgent<EstimateParseInput, EstimateParseOutput>("estimate_parser", entity, { ...input, repair: `Ответ отклонён проверкой: ${r.issues.slice(0, 5).join("; ")}. Исправь именно это.` }, ctx.actor, { business: "homestory", noManualStep: true });
   }
   if (r.mode === "ai" && r.output && r.output.positions.length) {
-    return { doc: buildDoc(r.output, ctx.rules, ctx.catalog, ctx.base), mode: "ai", reason: null, reasonText: null, runId: r.runId, positions: r.output.positions.length };
+    const b = buildSmartDoc(r.output, ctx.rules, ctx.catalog, ctx.base);
+    return { doc: b.doc, assumptions: b.assumptions, mode: "ai", reason: null, reasonText: null, runId: r.runId, positions: r.output.positions.length };
   }
   const rough = roughParse(text);
   const reason = r.mode === "ai" ? "ai_failed" : r.reason ?? "ai_failed";
-  return { doc: buildDoc(rough, ctx.rules, ctx.catalog, ctx.base), mode: "simple", reason, reasonText: reasonText(reason), runId: r.runId ?? null, positions: rough.positions.length };
+  const b = buildSmartDoc(rough, ctx.rules, ctx.catalog, ctx.base);
+  return { doc: b.doc, assumptions: b.assumptions, mode: "simple", reason, reasonText: reasonText(reason), runId: r.runId ?? null, positions: rough.positions.length };
 }

@@ -3,7 +3,7 @@ import { route, json, parseBody, uuidParam } from "@/lib/http";
 import { HttpError } from "@/lib/auth";
 import { userActor } from "@/lib/mutate";
 import {
-  assertEstimateLinks, calcContext, duplicateEstimate, refreshPrices, rulesFor, estimatesSession, getEstimate, linkOrder, saveEstimate, setStatus, StaleEstimate, toQuote,
+  assertEstimateLinks, calcContext, duplicateEstimate, refreshPrices, rulesFor, suggestPosition, estimatesSession, getEstimate, linkOrder, saveEstimate, setStatus, StaleEstimate, toQuote,
 } from "@/lib/estimates/service";
 import { parseToDoc } from "@/lib/estimates/parse";
 import { EstimateDoc, ESTIMATE_STATUSES } from "@/lib/estimates/types";
@@ -39,6 +39,8 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("link_order"), orderId: z.string().uuid().nullable() }),
   z.object({ action: z.literal("to_quote") }),
   z.object({ action: z.literal("refresh_prices"), rev: z.number().int().min(1) }),
+  z.object({ action: z.literal("suggest"), rev: z.number().int().min(1), positionId: z.string().min(1).max(40),
+    choice: z.object({ key: z.string().max(40), item: z.number().int().min(0).optional(), value: z.string().max(40) }).optional() }),
 ]);
 
 export const POST = route(async (req: Request, ctx: Ctx) => {
@@ -55,6 +57,14 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
       return json({ estimate: await linkOrder(id, b.orderId) });
     }
     case "to_quote": return json(await toQuote(id, { id: s.userId, name: s.name }));
+    case "suggest": {
+      try {
+        return json(await suggestPosition(id, b.rev, b.positionId, b.choice));
+      } catch (err) {
+        if (err instanceof StaleEstimate) return json({ error: err.message, estimate: err.current }, 409);
+        throw err;
+      }
+    }
     case "refresh_prices": {
       try {
         const r = await refreshPrices(id, b.rev);

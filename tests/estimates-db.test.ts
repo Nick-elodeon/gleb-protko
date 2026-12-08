@@ -60,15 +60,20 @@ describe("estimates API", () => {
     expect(e.number).toBe(425);
     expect(e.doc.client.name).toBe("Jānis");
     expect(e.doc.delivery).toMatchObject({ zone: "near", place: "Jūrmala", mode: "company" });
-    expect(e.doc.positions[0].extras[0]).toMatchObject({ rail: true, auto: { base: "cornice", k: 2 } });
+    // the smart fill: rails for 2 rows of the 2.6 m cornice, brackets, every line with «why», assumptions as chips
+    const p0 = e.doc.positions[0];
+    expect(p0).toMatchObject({ room: "Virtuve", productType: "Aizkari", width: 2.4, height: 2.6, cornice: 2.6 });
+    expect(p0.extras[0]).toMatchObject({ name: "Sliedes", variant: "KS, balts", qty: 5.2, price: 2000, rail: true });
+    expect(p0.blocks[0].lines.fabric).toMatchObject({ name: "Yildiz 102", qty: 5, price: 1600 });
+    expect(p0.blocks[0].lines.fabric.why).toMatch(/0\.18/);
+    expect(p0.montage).toMatchObject({ kind: "curtain", price: 8320 });
+    expect(p0.smart.assumptions.some((a: { key: string; options?: unknown[] }) => a.key === "panels" && a.options?.length)).toBe(true);
     const { calcEstimate } = await import("@/lib/estimates/calc");
     const { calcContext } = await import("@/lib/estimates/service");
     const { rules, catalog } = await calcContext();
     const r = calcEstimate(e.doc, rules, catalog);
-    expect(r.positions[0].blocks[0].lines[0]).toMatchObject({ qty: 5.4, price: 1600 }); // 2.6×2+0.18 → 5.4; Yildiz 16 €
     expect(r.positions[0].blocks[1].lines[0].price).toBe(5200);
     expect(r.delivery).toBe(3000);
-    expect(r.positions[0].montage).toBe(Math.round(5.2 * 1600)); // two rails × 2.6 m × 16 €
     expect(e.totalCents).toBe(r.totalWithDiscount);
   });
 
@@ -78,6 +83,7 @@ describe("estimates API", () => {
     expect(j.parse.mode).toBe("simple");
     expect(j.parse.reasonText).not.toMatch(/claude|anthropic|gemini/i);
     expect(j.estimate.doc.positions[0]).toMatchObject({ room: "Virtuve", width: 2.4, height: 2.6, cornice: 2.6 });
+    expect(j.estimate.doc.positions[0].smart).not.toBeNull();
     expect(j.estimate.number).toBe(426);
   });
 
@@ -146,12 +152,16 @@ describe("estimates API", () => {
     const e = (await (await list.POST(req("/api/estimates", "POST", { text: TEXT }))).json()).estimate;
     const svc = await import("@/lib/estimates/service");
     const total0 = (await svc.computeEstimate(e.doc, e)).totalWithDiscount;
-    expect(e.doc.positions[0].blocks[0].lines.fabric.snap).toMatchObject({ name: "Yildiz 102", price: 1600 });
+    expect(e.doc.positions[0].blocks[0].lines.fabric.price).toBe(1600);
     const { items, rules } = await (await cat.GET()).json();
     const yildiz = items.find((x: { kind: string; name: string }) => x.kind === "fabric" && x.name === "Yildiz");
     const r1 = await cat.POST(req("/api/estimates/catalog", "POST", { op: "update", id: yildiz.id, price: 2000, data: { rollHeight: 3.1 } }));
     expect((await r1.json()).item).toMatchObject({ price: 2000, origin: "manual", data: { rollHeight: 3.1 } });
-    await cat.POST(req("/api/estimates/catalog", "POST", { op: "rules", rules: { ...rules, montage: { ...rules.montage, perMeter: 2000 } } }));
+    // montage per metre is the catalog rate row «montage:rail_m» (the price screen edits it there); rules still save (smart validated)
+    const rail = items.find((x: { code: string }) => x.code === "montage:rail_m");
+    await cat.POST(req("/api/estimates/catalog", "POST", { op: "update", id: rail.id, price: 2000 }));
+    expect((await cat.POST(req("/api/estimates/catalog", "POST", { op: "rules", rules: { ...rules, smart: { families: "bad" } } }))).status).toBe(400);
+    expect((await cat.POST(req("/api/estimates/catalog", "POST", { op: "rules", rules }))).status).toBe(200);
     // the saved estimate, re-saved by the editor (which sends the doc back), keeps its prices
     const fresh = (await (await one.GET(req(`/api/estimates/${e.id}`), ctx(e.id))).json()).estimate;
     const re = (await (await one.PATCH(req(`/api/estimates/${e.id}`, "PATCH", { doc: fresh.doc, rev: fresh.rev }), ctx(e.id))).json()).estimate;
@@ -181,6 +191,28 @@ describe("estimates API", () => {
     expect(roman.data.cells[0].sell).toBeGreaterThan(0);
     expect((await cat.POST(req("/api/estimates/catalog", "POST", { op: "update", id: added.id, active: true }))).status).toBe(403);
     box.s = sess("owner");
+  });
+
+  it("«Подобрать строки» on a hand-typed position and a chip choice re-run the smart fill", async () => {
+    box.s = sess("owner");
+    const e = (await (await list.POST(req("/api/estimates", "POST", {}))).json()).estimate;
+    const doc = structuredClone(e.doc);
+    Object.assign(doc.positions[0], { room: "Guļamistaba", width: 3.38, height: 2.49 });
+    doc.positions[0].blocks[0].lines.fabric.name = "Yildiz 102";
+    doc.positions[0].blocks[1].lines.fabric.name = "Blek 24 col 12";
+    const saved = (await (await one.PATCH(req(`/api/estimates/${e.id}`, "PATCH", { doc, rev: e.rev }), ctx(e.id))).json()).estimate;
+    const pid = saved.doc.positions[0].id;
+    const r1 = await (await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "suggest", positionId: pid, rev: saved.rev }), ctx(e.id))).json();
+    const p1 = r1.estimate.doc.positions[0];
+    expect(p1.id).toBe(pid);
+    expect(p1.blocks[0].lines.fabric.name).toBe("Yildiz 102");
+    expect(p1.blocks[0].lines.fabric.why).toBeTruthy();
+    const pan = p1.smart.assumptions.find((a: { key: string; item?: number }) => a.key === "panels" && a.item === 0);
+    const other = /одно/.test(pan.text) ? "2" : "1";
+    const r2 = await (await one.POST(req(`/api/estimates/${e.id}`, "POST", { action: "suggest", positionId: pid, rev: r1.estimate.rev, choice: { key: "panels", item: pan.item, value: other } }), ctx(e.id))).json();
+    const p2 = r2.estimate.doc.positions[0];
+    expect(p2.blocks[0].lines.work.qty).not.toBe(p1.blocks[0].lines.work.qty); // a pair has 4 side edges instead of 2
+    expect(p2.smart.assumptions.some((a: { key: string; item?: number }) => a.key === "panels" && a.item === 0)).toBe(false);
   });
 
   it("rights: staff and a Polar-only manager get 403; a viewer reads but cannot write", async () => {

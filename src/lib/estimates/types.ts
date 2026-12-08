@@ -9,6 +9,7 @@
  * choice → signatures and prepayment schedule → «Pašizmaksas aprēķins» (internal only).
  */
 import { z } from "zod";
+import { SmartRules } from "./smart/rules";
 
 export const BLOCK_KINDS = ["tulle", "curtain", "blackout", "roman", "other"] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
@@ -42,6 +43,10 @@ export const LineInput = z.object({
    * saved estimate; «Обновить цены из прайса» drops the snapshots.
    */
   snap: z.object({ name: str(160), price: cents, cost: cents, discount: pct }).nullable().default(null),
+  /** «Почему так»: the smart fill's explanation of the number (shown as a tooltip); dropped when the person retypes it. */
+  why: str(400).nullable().default(null),
+  /** The smart fill had no price for it: highlighted until a price is typed. */
+  needs: z.enum(["price", "choice"]).nullable().default(null),
 });
 export type LineInput = z.infer<typeof LineInput>;
 
@@ -67,6 +72,8 @@ export const ExtraInput = z.object({
   /** A rail / cornice («Stanga» in the cost section; montage per metre counts its metres). */
   rail: z.boolean().default(false),
   cost: cents.nullable().default(null),
+  why: str(400).nullable().default(null),
+  needs: z.enum(["price", "choice"]).nullable().default(null),
 });
 export type ExtraInput = z.infer<typeof ExtraInput>;
 
@@ -82,8 +89,16 @@ export const PositionInput = z.object({
   cornice: qty.default(null),
   blocks: z.array(BlockInput).max(12).default([]),
   extras: z.array(ExtraInput).max(40).default([]),
-  montage: z.object({ kind: z.enum(MONTAGE_KINDS).default("curtain"), price: cents.nullable().default(null) }).default({ kind: "curtain", price: null }),
+  montage: z.object({ kind: z.enum(MONTAGE_KINDS).default("curtain"), price: cents.nullable().default(null), why: str(400).optional() }).default({ kind: "curtain", price: null }),
   note: str(500).default(""),
+  /**
+   * Smart fill of this position: what was understood (`input`, a SmartPosition of src/lib/estimates/smart) and the defaults it
+   * took for human choices (`assumptions`, shown as chips; choosing one re-runs the fill). null = typed by hand.
+   */
+  smart: z.object({
+    input: z.record(z.string(), z.unknown()),
+    assumptions: z.array(z.object({ key: str(40), item: z.number().int().optional(), text: str(400), options: z.array(z.object({ value: str(40), label: str(80) })).max(8).optional() })).max(30).default([]),
+  }).nullable().default(null),
 });
 export type PositionInput = z.infer<typeof PositionInput>;
 
@@ -168,6 +183,8 @@ export type EstimateRules = {
   paymentLabels: string[];
   /** Tkalns purchase (ex VAT) → sell price incl. VAT (D-rules: ×1.21 × 2.00 = 2.42). */
   tkalnsMarkup: number;
+  /** Coefficients of the smart fill (src/lib/estimates/smart/rules.ts); absent → its defaults. */
+  smart?: SmartRules;
 };
 
 export type CatalogKind = "fabric" | "tape" | "service" | "rail" | "blind" | "hardware" | "tkalns" | "roman_mech";
@@ -198,4 +215,5 @@ export const RulesInput = z.object({
   delivery: z.array(z.object({ key: z.string().regex(/^[a-z0-9_-]{1,30}$/), label: str(120), price: cents.nullable(), places: z.array(str(60)).max(80) })).min(1).max(20),
   paymentLabels: z.array(str(80)).min(1).max(6),
   tkalnsMarkup: z.number().min(0.5).max(10),
+  smart: SmartRules.optional(),
 });

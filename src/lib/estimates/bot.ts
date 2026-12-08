@@ -47,6 +47,7 @@ export async function estimateFromBot(o: { user: User; session: Session; text: s
   });
   const warn = r.warnings.length ? `\n${tr(L, "estimate.check", { n: r.warnings.length })}` : "";
   const how = p.mode === "simple" ? `\n<i>${esc(p.reasonText ?? "")} ${tr(L, "estimate.simple")}</i>` : "";
-  const html = `${tr(L, "estimate.created", { number: e.number })}\n${lines.join("\n")}\n${tr(L, "estimate.total", { total: fmtMoney(r.totalWithDiscount, { decimals: "always" }) })}${warn}${how}`;
+  const asm = p.assumptions.length ? `\n\n${tr(L, "estimate.assumed")}\n${p.assumptions.slice(0, 6).map((a) => `• ${esc(a)}`).join("\n")}${p.assumptions.length > 6 ? `\n…` : ""}` : "";
+  const html = `${tr(L, "estimate.created", { number: e.number })}\n${lines.join("\n")}\n${tr(L, "estimate.total", { total: fmtMoney(r.totalWithDiscount, { decimals: "always" }) })}${warn}${how}${asm}`;
   return { html, path: `/orders/estimates/${e.id}` };
 }

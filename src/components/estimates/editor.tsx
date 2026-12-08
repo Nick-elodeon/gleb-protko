@@ -100,6 +100,19 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
     } catch (e) { toast.error(e); } finally { setFilling(false); }
   };
 
+  // ---------------------------------------------------------------- «Подобрать строки» and assumption chips (smart fill on the server)
+  const [suggesting, setSuggesting] = useState<string | null>(null);
+  const suggest = async (positionId: string, choice?: { key: string; item?: number; value: string }) => {
+    setSuggesting(positionId);
+    await flush();
+    try {
+      const res = await api<{ estimate: { doc: EstimateDoc; rev: number } }>(`/api/estimates/${initial.id}`, { method: "POST", body: { action: "suggest", positionId, rev: revRef.current, ...(choice ? { choice } : {}) } });
+      setDoc(res.estimate.doc); revRef.current = res.estimate.rev; setMeta((m) => ({ ...m, rev: res.estimate.rev }));
+      dirty.current = false; setSave("saved");
+      if (!choice) toast.ok(t("estimates.ui.suggested"));
+    } catch (e) { toast.error(e); } finally { setSuggesting(null); }
+  };
+
   // ---------------------------------------------------------------- catalog helpers
   const fabrics = useMemo(() => catalog.filter((c) => c.kind === "fabric"), [catalog]);
   const tapes = useMemo(() => catalog.filter((c) => c.kind === "tape"), [catalog]);
@@ -231,7 +244,7 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
           move={(dir) => update((d) => { const [x] = d.positions.splice(pi, 1); d.positions.splice(pi + dir, 0, x); })}
           remove={() => update((d) => { d.positions.splice(pi, 1); })}
           duplicate={() => update((d) => { d.positions.splice(pi + 1, 0, clonePosition(d.positions[pi])); })}
-          pickExtra={pickExtra}
+          pickExtra={pickExtra} suggest={(choice) => void suggest(p.id, choice)} busy={suggesting === p.id}
         />
       ))}
       {doc.positions.length === 0 && <div className="card p-6 text-center text-small text-muted">{t("estimates.ui.noPositions")}</div>}
@@ -371,9 +384,15 @@ function Row({ k, children }: { k: string; children: React.ReactNode }) {
   return <div className="flex items-center justify-between gap-3"><span className="text-muted">{k}</span>{children}</div>;
 }
 
-function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate, pickExtra }: {
+function Why({ text }: { text: string | null | undefined }) {
+  if (!text) return null;
+  return <span tabIndex={0} role="note" title={text} aria-label={`${t("estimates.ui.why")}: ${text}`} className="ml-1 inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border border-line text-micro leading-none text-muted hover:border-ink hover:text-ink">?</span>;
+}
+
+function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate, pickExtra, suggest, busy }: {
   p: PositionInput; pi: number; count: number; r: EstimateResult; ro: boolean; rules: EstimateRules;
   set: (fn: (p: PositionInput) => void) => void; move: (dir: 1 | -1) => void; remove: () => void; duplicate: () => void; pickExtra: (e: ExtraInput, name: string) => void;
+  suggest: (choice?: { key: string; item?: number; value: string }) => void; busy: boolean;
 }) {
   const pr = r.positions[pi];
   const [open, setOpen] = useState(true);
@@ -387,6 +406,11 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
         <span className="w-44"><TextCell label={t("estimates.ui.productType")} list="est-products" disabled={ro} value={p.productType} onChange={(v) => set((x) => { x.productType = v; })} /></span>
         <span className="ml-auto text-small tabular-nums"><b>{eur(pr.total)}</b>{pr.windows > 1 ? <span className="text-muted"> ({eur(pr.perWindow)} × {pr.windows})</span> : null}</span>
         {!ro && (
+          <button type="button" className="btn-ghost px-2.5 py-1 text-small" disabled={busy} title={t("estimates.ui.suggestHint")} onClick={() => suggest()}>
+            <Icon name="spark" className="h-4 w-4" />{busy ? t("estimates.ui.filling") : t("estimates.ui.suggest")}
+          </button>
+        )}
+        {!ro && (
           <span className="flex items-center gap-0.5">
             <button type="button" className="btn-quiet px-1.5" disabled={pi === 0} aria-label={t("estimates.ui.up")} title={t("estimates.ui.up")} onClick={() => move(-1)}>↑</button>
             <button type="button" className="btn-quiet px-1.5" disabled={pi === count - 1} aria-label={t("estimates.ui.down")} title={t("estimates.ui.down")} onClick={() => move(1)}>↓</button>
@@ -397,6 +421,22 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
       </header>
       {open && (
         <div className="space-y-3 p-4">
+          {p.smart && p.smart.assumptions.length > 0 && (
+            <div className="rounded-lg border border-warn/40 bg-warn/5 p-3 text-small">
+              <div className="mb-1.5 font-semibold text-warn-text">{t("estimates.ui.assumptions")}</div>
+              <ul className="space-y-1.5">
+                {p.smart.assumptions.map((a, i) => (
+                  <li key={i} className="flex flex-wrap items-center gap-1.5">
+                    <span>{a.text}</span>
+                    {!ro && a.options?.map((o) => (
+                      <button key={o.value} type="button" disabled={busy} className="chip-btn rounded-full border border-line bg-white px-2.5 py-0.5 text-small hover:border-ink"
+                        onClick={() => suggest({ key: a.key, item: a.item, value: o.value })}>{o.label}</button>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             <Field label="Logu skaits"><NumCell label={t("estimates.ui.windows")} disabled={ro} value={p.windows} required={1} min={1} max={200} onChange={(v) => set((x) => { x.windows = Math.max(1, Math.round(v ?? 1)); })} /></Field>
             <Field label="Loga platums, m"><NumCell label={t("estimates.ui.width")} disabled={ro} value={p.width} max={30} onChange={(v) => set((x) => { x.width = v; })} suffix="m" /></Field>
@@ -430,14 +470,14 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
                   <thead><tr className="text-left text-micro text-muted"><th className="px-3 py-1 w-24">Nosaukums</th><th>Veids</th><th className="w-24 text-right">Skaits/metri</th><th className="w-24 text-right">Cena, EUR</th><th className="w-20 text-right">Atlaide, %</th><th className="w-28 pr-3 text-right">Kopējā summa</th></tr></thead>
                   <tbody>
                     {br.lines.map((l) => (
-                      <tr key={l.key} className="border-t border-line">
-                        <td className="px-3 py-1 text-muted">{LINE_LABEL[l.key]}</td>
+                      <tr key={l.key} className={clsx("border-t border-line", b.lines[l.key].needs === "price" && !b.lines[l.key].price && "bg-warn/10")} title={b.lines[l.key].needs === "price" && !b.lines[l.key].price ? t("estimates.ui.needsPrice") : undefined}>
+                        <td className="whitespace-nowrap px-3 py-1 text-muted">{LINE_LABEL[l.key]}<Why text={b.lines[l.key].why} /></td>
                         <td className="pr-2">{l.key === "fabric" || l.key === "tape"
                           ? <TextCell label={`${LINE_LABEL[l.key]} · Veids`} list={l.key === "fabric" ? "est-fabrics" : "est-tapes"} disabled={ro} value={b.lines[l.key].name} placeholder={l.key === "tape" ? rules.tapeName : ""}
                               onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].name = v; })} />
                           : <TextCell label={`${LINE_LABEL[l.key]} · Veids`} disabled={ro} value={b.lines[l.key].name} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].name = v; })} />}</td>
                         <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Skaits`} disabled={ro} value={b.lines[l.key].qty} auto={l.qtyAuto} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].qty = v; })} /></td>
-                        <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Cena`} money disabled={ro} value={b.lines[l.key].price} auto={l.priceAuto} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].price = v; })} /></td>
+                        <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Cena`} money disabled={ro} value={b.lines[l.key].price} auto={l.priceAuto} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].price = v; if (v) x.blocks[bi].lines[l.key].needs = null; })} /></td>
                         <td className="pr-2"><NumCell label={`${LINE_LABEL[l.key]} · Atlaide`} disabled={ro} value={b.lines[l.key].discount} auto={l.discountManual ? undefined : l.discount} max={100} onChange={(v) => set((x) => { x.blocks[bi].lines[l.key].discount = v; })} /></td>
                         <td className="pr-3 text-right tabular-nums">{eur(l.total)}</td>
                       </tr>
@@ -465,8 +505,8 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
               <thead><tr className="text-left text-micro text-muted"><th className="px-3 py-1">Nosaukums</th><th>Veids</th><th className="w-24 text-right">Skaits/metri</th><th className="w-16">{t("estimates.ui.unit")}</th><th className="w-24 text-right">Cena, EUR</th><th className="w-20 text-right">Atlaide, %</th><th className="w-28 text-right">Kopējā summa</th><th className="w-8" /></tr></thead>
               <tbody>
                 {p.extras.map((e, ei) => (
-                  <tr key={e.id} className="border-t border-line">
-                    <td className="px-3 py-1"><TextCell label="Nosaukums" list="est-extras" disabled={ro} value={e.name} onChange={(v) => set((x) => pickExtra(x.extras[ei], v))} /></td>
+                  <tr key={e.id} className={clsx("border-t border-line", e.needs === "price" && !e.price && "bg-warn/10")} title={e.needs === "price" && !e.price ? t("estimates.ui.needsPrice") : undefined}>
+                    <td className="px-3 py-1"><span className="flex items-center"><TextCell label="Nosaukums" list="est-extras" disabled={ro} value={e.name} onChange={(v) => set((x) => pickExtra(x.extras[ei], v))} /><Why text={e.why} /></span></td>
                     <td className="pr-2"><TextCell label="Veids" disabled={ro} value={e.variant} onChange={(v) => set((x) => { x.extras[ei].variant = v; })} /></td>
                     <td className="pr-2"><NumCell label="Skaits" disabled={ro} value={e.qty} auto={pr.extras[ei]?.qtyAuto ?? undefined} onChange={(v) => set((x) => { x.extras[ei].qty = v; })} /></td>
                     <td className="pr-2">
@@ -474,7 +514,7 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
                         {["gab.", "m", "m²", "kompl."].map((u) => <option key={u} value={u}>{u}</option>)}
                       </select>
                     </td>
-                    <td className="pr-2"><NumCell label="Cena" money disabled={ro} value={e.price} onChange={(v) => set((x) => { x.extras[ei].price = v ?? 0; })} /></td>
+                    <td className="pr-2"><NumCell label="Cena" money disabled={ro} value={e.price} onChange={(v) => set((x) => { x.extras[ei].price = v ?? 0; if (v) x.extras[ei].needs = null; })} /></td>
                     <td className="pr-2"><NumCell label="Atlaide" disabled={ro} value={e.discount || null} auto={0} max={100} onChange={(v) => set((x) => { x.extras[ei].discount = v ?? 0; })} /></td>
                     <td className="text-right tabular-nums">{eur(pr.extras[ei]?.total ?? 0)}</td>
                     <td className="text-center">{!ro && <button type="button" className="btn-quiet px-1" aria-label={t("estimates.ui.remove")} onClick={() => set((x) => { x.extras.splice(ei, 1); })}>✕</button>}</td>
@@ -491,7 +531,7 @@ function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-3 text-small">
-            <span className="text-muted">Montāžas maksa</span>
+            <span className="text-muted">Montāžas maksa<Why text={p.montage.why} /></span>
             <span className="w-28"><NumCell label={t("estimates.ui.montagePrice")} money disabled={ro} value={p.montage.price} auto={pr.montageAuto} onChange={(v) => set((x) => { x.montage.price = v; })} /></span>
             <span className="text-muted">·</span>
             <span>Kopējā summa{pr.windows > 1 ? ` (× ${pr.windows})` : ""}: <b className="tabular-nums">{eur(pr.total)}</b> <span className="text-muted">t.sk. PVN {eur(pr.vat)}</span></span>

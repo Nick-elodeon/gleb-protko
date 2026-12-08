@@ -59,6 +59,7 @@ export function mergeRules(over: Partial2<EstimateRules> | null | undefined, bas
     montage: { ...base.montage, ...(over.montage ?? {}) },
     delivery: Array.isArray(over.delivery) && over.delivery.length ? (over.delivery as EstimateRules["delivery"]) : base.delivery,
     tkalnsMarkup: pick("tkalnsMarkup"),
+    ...(over.smart && typeof over.smart === "object" ? { smart: over.smart as EstimateRules["smart"] } : base.smart ? { smart: base.smart } : {}),
     paymentLabels: Array.isArray(over.paymentLabels) && over.paymentLabels.length ? (over.paymentLabels as string[]) : base.paymentLabels,
   };
 }

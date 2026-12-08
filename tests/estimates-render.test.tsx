@@ -7,7 +7,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh:
 import { EstimateEditor } from "@/components/estimates/editor";
 import { EstimatesList } from "@/components/estimates/list";
 import { PriceScreen } from "@/components/estimates/prices";
-import { buildDoc, roughParse } from "@/lib/estimates/parse";
+import { buildDoc, buildSmartDoc, roughParse } from "@/lib/estimates/parse";
 import { DEFAULT_RULES } from "@/lib/estimates/rules";
 import { calcEstimate } from "@/lib/estimates/calc";
 import { fmtMoney } from "@/lib/money";
@@ -39,6 +39,14 @@ describe("estimate screens", () => {
     const row = { id: view.id, number: 425, status: "draft" as const, title: "Virtuve · Aizkari", clientName: "Jānis", totalCents: 94061, orderId: null, contactId: null, quoteId: null, source: "telegram", updatedAt: new Date().toISOString(), createdAt: new Date().toISOString() };
     expect(renderToStaticMarkup(<EstimatesList initial={[row]} canWrite />)).toContain("№425");
     expect(renderToStaticMarkup(<EstimatesList initial={[]} canWrite={false} />)).toContain("Смет пока нет");
+  });
+  it("smart fill: «Подобрать строки», «why» marks and assumption chips are shown", () => {
+    const sd = buildSmartDoc(roughParse("кухня, окно 2.40×2.60, тюль Yildiz 102, плотные Blek 24, карниз 2.6"), DEFAULT_RULES, catalog).doc;
+    const html = renderToStaticMarkup(<EstimateEditor initial={{ ...view, doc: sd }} rules={DEFAULT_RULES} catalog={catalog} canWrite canCost requisites="SIA X" />);
+    expect(html).toContain("Подобрать строки");
+    expect(html).toContain("Взято по умолчанию");
+    expect(html).toContain("Пара");
+    expect(html).toMatch(/aria-label="Почему так: [^"]*0\.18/);
   });
   it("price screen renders the fabrics tab; purchase column only with the cost right", () => {
     const rows = catalog.map((c) => ({ ...c, active: true, origin: "seed", updatedAt: new Date().toISOString() }));

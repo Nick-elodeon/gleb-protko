@@ -121,5 +121,6 @@
   "bot.estimate.check": "⚠ Pārbaudīt: {n}",
   "bot.estimate.simple": "Aizpildīts pēc vienkāršiem noteikumiem — pārbaudiet rindas.",
   "bot.estimate.open": "Atvērt tāmi",
-  "bot.estimate.failed": "Neizdevās izveidot tāmi. Atveriet Pasūtījumi → Tāmju aprēķins un ielīmējiet tekstu tur."
+  "bot.estimate.failed": "Neizdevās izveidot tāmi. Atveriet Pasūtījumi → Tāmju aprēķins un ielīmējiet tekstu tur.",
+  "bot.estimate.assumed": "Pieņemts pēc noklusējuma (mainiet tāmē):"
 }

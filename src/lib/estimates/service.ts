@@ -14,6 +14,7 @@ import { DEFAULT_RULES, mergeRules } from "./rules";
 import { cloneDoc, newDoc } from "./blank";
 import { EstimateDoc, LINE_KEYS, type CatalogItem, type EstimateRules, type EstimateStatus } from "./types";
 import seed from "./seed-catalog.json";
+import { SMART_CATALOG_SEED } from "./smart/catalog";
 import type { Estimate } from "../db/schema";
 
 /** The client's last paper estimate is «Tāme (424)» (07.12.2026): the panel continues the numbering. */
@@ -47,14 +48,21 @@ let seededVersion: string | null = null;
 /** Insert the bundled catalog (sheets + Tkalns) once per version; rows a person edited (`origin=manual`) are never touched. */
 export async function ensureCatalogSeeded(force = false): Promise<number> {
   const s = seed as { version: string; items: SeedItem[] };
-  if (!force && seededVersion === s.version) return 0;
-  const rows = s.items.map((i) => ({ kind: i.kind, code: i.code, name: i.name, unit: i.unit, priceCents: i.price, costCents: i.cost, data: { ...i.data, seed: s.version }, sort: i.sort, origin: "seed" }));
+  const version = `${s.version}+smart-${SMART_CATALOG_SEED.length}`;
+  if (!force && seededVersion === version) return 0;
+  // The smart fill's price codes (work:*, hook, tape:default, lining:default, montage:*, delivery:*, rail:*, bracket:*, runners:m,
+  // bend, connector) and the 2024 Draper tape: every price the model writes is a catalog row the owner can edit.
+  const smartItems: SeedItem[] = [
+    ...SMART_CATALOG_SEED.map((x, i) => ({ kind: x.kind, code: x.code, name: x.name, unit: x.unit, price: x.price, cost: x.cost, data: x.data, sort: -500 + i })),
+    { kind: "tape", code: "tape:1:2 draper", name: "1:2 Draper", unit: "m", price: 180, cost: null, data: { src: "Draper 2024: lente 1.8 (T(220)!I30)" }, sort: 50 },
+  ];
+  const rows = [...smartItems, ...s.items.filter((i) => i.code !== "tape:1:2")].map((i) => ({ kind: i.kind, code: i.code, name: i.name, unit: i.unit, priceCents: i.price, costCents: i.cost, data: { ...i.data, seed: version }, sort: i.sort, origin: "seed" }));
   let n = 0;
   for (let k = 0; k < rows.length; k += 200) {
     const r = await db().insert(schema.estimateCatalog).values(rows.slice(k, k + 200)).onConflictDoNothing({ target: schema.estimateCatalog.code }).returning({ id: schema.estimateCatalog.id });
     n += r.length;
   }
-  seededVersion = s.version;
+  seededVersion = version;
   return n;
 }
 
@@ -67,19 +75,52 @@ export async function loadCatalog(): Promise<CatalogItem[]> {
 }
 
 export const RULES_KEY = "active";
+/** Rate codes of the catalog that ARE the rules' prices (the price screen edits them as catalog rows; the smart fill reads them). */
+export const RATE_CODES = {
+  "work:tulle": "kinds.tulle.workPrice", "work:dense": "kinds.curtain+blackout.workPrice", "work:roman": "kinds.roman.workPrice",
+  hook: "hookPrice/hookCost", "tape:default": "tapePrice", "montage:rail_m": "montage.perMeter", "montage:blind": "montage.blinds",
+  "montage:blind_min": "montage.blindsMin", "delivery:riga": "delivery.riga", "delivery:near": "delivery.near",
+} as const;
+
+/** Catalog rate rows over the stored rules: one source of truth for new estimates (old ones keep `rules_snap`). */
+export function withCatalogRates(r: EstimateRules, catalog: readonly CatalogItem[]): EstimateRules {
+  const by = new Map(catalog.filter((c) => c.code in RATE_CODES).map((c) => [c.code, c]));
+  const p = (code: string) => by.get(code)?.price ?? null;
+  const out = structuredClone(r);
+  const set = (code: string, fn: (v: number) => void) => { const v = p(code); if (v !== null) fn(v); };
+  set("work:tulle", (v) => { out.kinds.tulle.workPrice = v; });
+  set("work:dense", (v) => { out.kinds.curtain.workPrice = v; out.kinds.blackout.workPrice = v; });
+  set("work:roman", (v) => { out.kinds.roman.workPrice = v; });
+  set("hook", (v) => { out.hookPrice = v; });
+  const hc = by.get("hook")?.cost; if (hc != null) out.hookCost = hc;
+  set("tape:default", (v) => { out.tapePrice = v; });
+  set("montage:rail_m", (v) => { out.montage.perMeter = v; });
+  set("montage:blind", (v) => { out.montage.blinds = v; });
+  set("montage:blind_min", (v) => { out.montage.blindsMin = v; });
+  for (const z of out.delivery) set(`delivery:${z.key}`, (v) => { z.price = v; });
+  return out;
+}
+
 export async function loadRules(): Promise<EstimateRules> {
-  const [r] = await db().select().from(schema.estimateRules).where(eq(schema.estimateRules.key, RULES_KEY));
-  return mergeRules(r?.rules as Parameters<typeof mergeRules>[0], DEFAULT_RULES);
+  const [[r], catalog] = await Promise.all([db().select().from(schema.estimateRules).where(eq(schema.estimateRules.key, RULES_KEY)), loadCatalog()]);
+  return withCatalogRates(mergeRules(r?.rules as Parameters<typeof mergeRules>[0], DEFAULT_RULES), catalog);
 }
 /** The math agent's final rules (B-rules.json / D-rules.json merged): stored over the defaults. */
 export async function saveRules(rules: Record<string, unknown>, note = ""): Promise<EstimateRules> {
+  if (rules.smart !== undefined) {
+    const { SmartRules } = await import("./smart/rules");
+    const ok = SmartRules.safeParse(rules.smart);
+    if (!ok.success) throw new HttpError(422, t("estimates.prices.badSmart", { issue: ok.error.issues[0]?.path.join(".") ?? "" }));
+    rules = { ...rules, smart: ok.data };
+  }
   await db().insert(schema.estimateRules).values({ key: RULES_KEY, rules, note }).onConflictDoUpdate({ target: schema.estimateRules.key, set: { rules, note, updatedAt: new Date() } });
   return loadRules();
 }
 
 export async function calcContext(): Promise<{ rules: EstimateRules; catalog: CatalogItem[] }> {
-  const [rules, catalog] = await Promise.all([loadRules(), loadCatalog()]);
-  return { rules, catalog };
+  const catalog = await loadCatalog();
+  const [r] = await db().select().from(schema.estimateRules).where(eq(schema.estimateRules.key, RULES_KEY));
+  return { rules: withCatalogRates(mergeRules(r?.rules as Parameters<typeof mergeRules>[0], DEFAULT_RULES), catalog), catalog };
 }
 
 /** Rules an estimate is calculated with: its frozen snapshot, or the current rules for rows made before 0044. */
@@ -244,7 +285,14 @@ export async function refreshPrices(id: string, rev: number): Promise<{ estimate
   const before = calcEstimate(e.doc, await rulesFor(e), catalog).totalWithDiscount;
   const doc = structuredClone(e.doc);
   let changed = 0;
+  const { refillPosition, smartPositionOf } = await import("./fill");
+  for (let i = 0; i < doc.positions.length; i++) {
+    // A position from the smart fill is recalculated with its stored input (the person's chip choices stay).
+    const sp = doc.positions[i];
+    if (sp.smart?.input) doc.positions[i] = refillPosition(sp, smartPositionOf(sp), rules, catalog, doc.montageMode === "with").position;
+  }
   for (const p of doc.positions) {
+    if (p.smart?.input) continue;
     for (const b of p.blocks) for (const k of LINE_KEYS) b.lines[k].snap = null;
     for (const x of p.extras) {
       const it = findItem(catalog, ["service", "rail", "blind", "hardware", "tkalns"], x.name);
@@ -385,4 +433,25 @@ export async function createCatalogItem(i: { kind: CatalogItem["kind"]; name: st
     priceCents: i.price ?? null, costCents: withCost ? i.cost ?? null : null, data: i.data ?? {}, origin: "manual", sort: -1000,
   }).returning();
   return (await listCatalogAll(withCost)).find((x) => x.id === r.id)!;
+}
+
+/**
+ * «Подобрать строки» for one position, or a chip choice of its assumptions: the smart fill re-runs on the position (its stored
+ * input, or what the editor rows say) with the estimate's frozen rules and the current catalog; the position is replaced.
+ */
+export async function suggestPosition(id: string, rev: number, positionId: string, choice?: { key: string; item?: number; value: string }): Promise<{ estimate: Estimate; assumptions: string[] }> {
+  const e = await getEstimate(id);
+  if (e.rev !== rev) throw new StaleEstimate(e);
+  const { smartPositionOf, applyChoice, refillPosition } = await import("./fill");
+  const doc = structuredClone(e.doc);
+  const i = doc.positions.findIndex((p) => p.id === positionId);
+  if (i < 0) throw new HttpError(404, t("estimates.api.positionNotFound"));
+  const p = doc.positions[i];
+  let input = smartPositionOf(p);
+  if (choice) input = applyChoice(input, choice, choice.value);
+  const { rules, catalog } = await contextFor(e);
+  const r = refillPosition(p, input, rules, catalog, doc.montageMode === "with");
+  doc.positions[i] = r.position;
+  const estimate = await saveEstimate(id, doc, rev);
+  return { estimate, assumptions: r.result.assumptions.map((a) => a.text) };
 }

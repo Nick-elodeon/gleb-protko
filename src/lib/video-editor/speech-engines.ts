@@ -15,16 +15,18 @@ import { HttpError, type Session } from "@/lib/auth";
 import { assertCan } from "@/lib/auth/can";
 import { cloudAudioAllowedFor } from "@/lib/polar-audio";
 import { coverageHole, fillSpans, guardWords, speechCoverage, type GWord, type GuardSpan } from "@/lib/montage/asr-guard";
-import { speechRegions } from "@/lib/montage/vad-timings";
+import { estimateWordTimings, speechRegions } from "@/lib/montage/vad-timings";
 import { getProject } from "./service";
 
-export type SpeechEngine = "cloud" | "whisper";
+export type SpeechEngine = "cloud" | "gemini" | "whisper";
 export type QualityResult = { words: GWord[]; engine: string; unrecognised: GuardSpan[]; silent: boolean };
 
 /** The order of engines for a brand: the best allowed first. Empty = nothing on this server can recognise (the browser is the last resort). */
-export function enginePlan(i: { business: "polar" | "homestory"; cloudAllowed: boolean; cloudProvider: string | null; whisper: boolean }): SpeechEngine[] {
+export function enginePlan(i: { business: "polar" | "homestory"; cloudAllowed: boolean; cloudProvider: string | null; whisper: boolean; gemini?: boolean }): SpeechEngine[] {
   const out: SpeechEngine[] = [];
   if (i.cloudAllowed && i.cloudProvider) out.push("cloud");
+  // 08.12: prod has no ElevenLabs / OpenAI key — Gemini (the gateway's key) hears Latvian far better than whisper; whisper.cpp next
+  if (i.cloudAllowed && i.gemini) out.push("gemini");
   if (i.whisper) out.push("whisper");
   return out;
 }
@@ -70,7 +72,46 @@ export function wavToFloat(wav: Buffer): Float32Array {
   return out;
 }
 
-type JobState = { done: boolean; log: string[]; result?: QualityResult; error?: string; at: number; userId: string; projectId: string };
+type JobState = { done: boolean; log: string[]; result?: QualityResult; error?: string; at: number; userId: string; projectId: string; progress: number; version?: number };
+
+/**
+ * Word times for text that comes in timed segments (Gemini): each segment's words are laid on the speech the VAD hears inside it, in
+ * proportion to their syllables (vad-timings estimateWordTimings — the same code as the browser's CAP-IOS path). Segment times that do not
+ * match the sound (most of the speech outside every segment) are not trusted: the whole text is laid over the speech of the clip.
+ */
+export function wordsFromSegments(pcm: Float32Array, segments: readonly { start: number; end: number; text: string }[], rate = 16_000): GWord[] {
+  const segs = segments.filter((x) => x.text.trim() && x.end > x.start);
+  if (!segments.some((x) => x.text.trim())) return [];
+  const regions = speechRegions(pcm, rate);
+  const inSegs = regions.reduce((a, r) => a + segs.reduce((b, x) => b + Math.max(0, Math.min(r.end, x.end + 0.3) - Math.max(r.start, x.start - 0.3)), 0), 0);
+  const speech = regions.reduce((a, r) => a + r.end - r.start, 0);
+  if (!segs.length || (speech > 1 && inSegs / speech < 0.6)) {
+    const text = segments.map((x) => x.text).join(" ");
+    const from = regions[0]?.start ?? 0, to = regions[regions.length - 1]?.end ?? pcm.length / rate;
+    return estimateWordTimings(pcm, rate, [{ start: from, end: to }], [text]).map((w) => ({ text: w.text, start: w.start, end: w.end }));
+  }
+  return estimateWordTimings(pcm, rate, segs.map((x) => ({ start: x.start, end: x.end })), segs.map((x) => x.text)).map((w) => ({ text: w.text, start: w.start, end: w.end }));
+}
+
+/** A hard limit per engine (08.12: a job sat at «93%» for 6+ minutes): whisper.cpp greedy runs ~1× real time on 2 cores. */
+export const engineTimeoutMs = (e: SpeechEngine, seconds: number) => (e === "whisper" ? Math.max(180_000, seconds * 5_000) : 170_000);
+
+/** The project's words from a finished server job, written into a new version by the server itself (the tab may be closed). */
+export async function applyWordsToProject(s: Session, projectId: string, words: readonly GWord[], language: "lv" | "ru" | "en"): Promise<number> {
+  const { getVersion, saveVersion } = await import("./service");
+  const { toProject } = await import("./doc");
+  const { withWords } = await import("./engine");
+  const { retimeWords } = await import("./retime");
+  for (let attempt = 0; ; attempt++) {
+    const project = await getProject(s, projectId);
+    const { doc } = await getVersion(s, projectId, project.currentVersion);
+    const heard = words.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: Math.max(w.end, w.start + 0.05) }));
+    // the text the project already has (hand-edited, a pasted script) keeps; only its times come from this recognition (alignScript)
+    const next = { ...doc, ...withWords(toProject(doc), retimeWords(heard, doc.words, language).words, language) } as typeof doc;
+    try { return (await saveVersion(s, projectId, { doc: next, baseVersion: project.currentVersion, source: "transcript", note: "Титры: речь распознана на сервере" })).version; }
+    catch (e) { if ((e as { status?: number }).status === 409 && attempt < 2) continue; throw e; }
+  }
+}
 const jobs = new Map<string, JobState>();
 export const MAX_SPEECH_SEC = VIDEO_LIMITS.maxSpeechSeconds;
 
@@ -82,28 +123,54 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
   const duration = pcm.length / 16_000;
   if (duration < 0.3 || duration > MAX_SPEECH_SEC) throw new HttpError(413, "AUDIO_TOO_LONG");
   const { timedSttProvider, transcribeTimedWords } = await import("@/lib/stt");
+  const { montageCloudAsrEnabled, transcribeSegments } = await import("./montage-asr");
   const { whisperAvailable, whisperWordsRaw, withWhisperSlot } = await import("./whisper-local");
   const provider = timedSttProvider();
-  const engines = enginePlan({ business: project.business, cloudAllowed: cloudAudioAllowedFor(project.business), cloudProvider: provider, whisper: await whisperAvailable() });
+  const engines = enginePlan({ business: project.business, cloudAllowed: cloudAudioAllowedFor(project.business), cloudProvider: provider, whisper: await whisperAvailable(), gemini: montageCloudAsrEnabled() });
   if (!engines.length) throw new HttpError(503, "Распознавание речи на сервере сейчас недоступно.");
   const id = randomUUID();
-  const st: JobState = { done: false, log: [], at: Date.now(), userId: s.userId, projectId };
+  const st: JobState = { done: false, log: [], at: Date.now(), userId: s.userId, projectId, progress: 0 };
   jobs.set(id, st);
   const regions = speechRegions(pcm, 16_000);
   const log = (line: string) => { st.log.push(line); };
-  log(`server: ${project.business}, ${language}, ${duration.toFixed(1)} s; VAD speech ${regions.map((r) => `${r.start.toFixed(1)}–${r.end.toFixed(1)}`).join(", ") || "none"}; engines ${engines.map((e) => (e === "cloud" ? provider : "whisper.cpp beam 5")).join(" → ")}`);
+  log(`server: ${project.business}, ${language}, ${duration.toFixed(1)} s; VAD speech ${regions.map((r) => `${r.start.toFixed(1)}–${r.end.toFixed(1)}`).join(", ") || "none"}; engines ${engines.map((e) => (e === "cloud" ? provider : e === "gemini" ? "gemini (segments)" : "whisper.cpp greedy, beam 5 on flagged spans")).join(" → ")}`);
   void recogniseByQuality({
     engines, regions, duration, log,
     run: async (e) => {
-      if (e === "cloud") {
-        const r = await transcribeTimedWords(wav, language, { business: project.business, userId: s.userId, seconds: duration });
-        if (!r) throw new Error("cloud not allowed");
-        return { words: r.words, name: r.provider };
-      }
-      const r = await withWhisperSlot("montage", () => whisperWordsRaw(pcm, 16_000, language, { beam: true }));
-      return { words: r.words, name: "whisper.cpp large-v3-turbo beam 5" };
+      const k = engines.indexOf(e), share = 1 / engines.length;
+      const at = (p: number) => { st.progress = Math.max(st.progress, Math.min(0.99, (k + p) * share)); };
+      // engines that report no progress: their share fills by time towards 95 %
+      const t0 = Date.now(), tick = e === "whisper" ? null : setInterval(() => at(Math.min(0.95, (Date.now() - t0) / (duration * 400 + 15_000))), 1000);
+      try {
+        return await withTimeout(engineTimeoutMs(e, duration), (async () => {
+          if (e === "cloud") {
+            const r = await transcribeTimedWords(wav, language, { business: project.business, userId: s.userId, seconds: duration });
+            if (!r) throw new Error("cloud not allowed");
+            return { words: r.words, name: r.provider };
+          }
+          if (e === "gemini") {
+            const segs = await transcribeSegments({ business: project.business, projectId, userId: s.userId, wav, seconds: duration, language });
+            log(`gemini: ${segs.length} segments`);
+            return { words: wordsFromSegments(pcm, segs), name: "gemini (segments → VAD word times)" };
+          }
+          const r = await withWhisperSlot("montage", () => whisperWordsRaw(pcm, 16_000, language, { onProgress: at, timeoutMs: engineTimeoutMs(e, duration) }));
+          return { words: r.words, name: "whisper.cpp large-v3-turbo greedy" };
+        })());
+      } finally { if (tick) clearInterval(tick); at(1); }
     },
-  }).then((r) => { st.result = r; }, (e) => { st.error = (e as Error).message === "NO_ENGINE" ? "Ни один распознаватель на сервере не ответил." : "Сервер не смог распознать речь."; log(`error: ${(e as Error).message}`); })
+  }).then(async (r) => {
+    st.result = r;
+    // the server writes the captions into the project itself: the owner can close the tab and find them ready
+    if (!r.silent && r.words.length) {
+      try { st.version = await applyWordsToProject(s, projectId, r.words, language); log(`saved as version ${st.version}`); }
+      catch (e) { log(`save: failed — ${(e as Error).message.slice(0, 160)}`); }
+    }
+  }, (e) => {
+    const m = (e as Error).message;
+    const timedOut = m === "ENGINE_TIMEOUT" || st.log.some((l) => l.includes("ENGINE_TIMEOUT"));
+    st.error = timedOut ? `Сервер не успел распознать речь за ${Math.round(engineTimeoutMs("whisper", duration) / 60_000)} мин. Нажмите «Повторить» или вставьте текст ролика.` : m === "NO_ENGINE" ? "Ни один распознаватель на сервере не ответил." : m === "ENGINE_TIMEOUT" ? `Сервер не успел распознать речь за ${Math.round(engineTimeoutMs("whisper", duration) / 60_000)} мин. Нажмите «Повторить» или вставьте текст ролика.` : "Сервер не смог распознать речь.";
+    log(`error: ${m}`);
+  })
     .finally(() => { st.done = true; for (const [k, v] of jobs) if (v.done && Date.now() - v.at > 3_600_000) jobs.delete(k); });
   return { job: id, engines };
 }
@@ -111,8 +178,22 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
 export function speechJobState(s: Session, projectId: string, job: string) {
   const st = jobs.get(job);
   if (!st || st.userId !== s.userId || st.projectId !== projectId) throw new HttpError(404, "Распознавание не найдено (сервер перезапускался?). Нажмите «Повторить».");
-  if (!st.done) return { running: true as const, log: st.log };
+  if (!st.done) return { running: true as const, progress: +st.progress.toFixed(2), log: st.log };
   if (st.error) return { error: st.error, log: st.log };
   const r = st.result!;
-  return r.silent ? { silent: true as const, log: st.log } : { words: r.words, engine: r.engine, unrecognised: r.unrecognised, log: st.log };
+  return r.silent ? { silent: true as const, log: st.log } : { words: r.words, engine: r.engine, unrecognised: r.unrecognised, log: st.log, ...(st.version ? { version: st.version } : {}) };
+}
+
+/** The recognition of this project still running on the server (the editor opened later picks it up), or null. */
+export function activeSpeechJob(s: Session, projectId: string): string | null {
+  for (const [id, st] of jobs) if (st.projectId === projectId && st.userId === s.userId && !st.done) return id;
+  return null;
+}
+
+/** Rejects with ENGINE_TIMEOUT after `ms` (the engine's own process is stopped by its timeout). */
+function withTimeout<T>(ms: number, p: Promise<T>): Promise<T> {
+  return new Promise<T>((ok, fail) => {
+    const t = setTimeout(() => fail(new Error("ENGINE_TIMEOUT")), ms);
+    p.then((v) => { clearTimeout(t); ok(v); }, (e) => { clearTimeout(t); fail((e as Error).message === "WHISPER_TIMEOUT" ? new Error("ENGINE_TIMEOUT") : e); });
+  });
 }

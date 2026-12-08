@@ -1,0 +1,164 @@
+/**
+ * Captions on prod (owner 08.12, third retest, 71 s HomeStory Reel): prod has no ElevenLabs / OpenAI key, so the server ran whisper.cpp
+ * beam 5 and sat at «93%» for 6+ minutes; the browser fallback gave Latvian gibberish. Checked here:
+ *  1. Gemini (the gateway's key) is the first engine for HomeStory: verbatim segments with times → word times on the VAD speech;
+ *     Polar stays on our whisper.cpp (cloud gate unchanged);
+ *  2. whisper.cpp greedy first, beam 5 only on the stretches the loop guard flags; real progress from `-pp`; a hard timeout with a clear
+ *     message instead of hanging;
+ *  3. the server job writes the words + captions into the project itself (a new version), so a closed tab still gets its captions;
+ *     a running job is found by an editor opened later.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { encodeWav } from "@/lib/montage/cloud-asr";
+import { montageSegmentsPrompt, parseSegments, transcribeSegments } from "@/lib/video-editor/montage-asr";
+import { enginePlan, engineTimeoutMs, wordsFromSegments } from "@/lib/video-editor/speech-engines";
+import { guardedDecode, whisperDecodeArgs, whisperProgress } from "@/lib/video-editor/whisper-local";
+import { speechCoverage, coverageHole } from "@/lib/montage/asr-guard";
+import { speechRegions } from "@/lib/montage/vad-timings";
+import { resetDb, useTestEnv } from "./setup-db";
+
+const m = vi.hoisted(() => ({ whisper: vi.fn(), available: vi.fn(), segments: vi.fn() }));
+vi.mock("@/lib/video-editor/whisper-local", async (orig) => ({ ...(await orig<typeof import("@/lib/video-editor/whisper-local")>()), whisperAvailable: () => m.available(), whisperWordsRaw: m.whisper, withWhisperSlot: (_p: string, fn: () => unknown) => fn() }));
+vi.mock("@/lib/video-editor/montage-asr", async (orig) => ({ ...(await orig<typeof import("@/lib/video-editor/montage-asr")>()), transcribeSegments: (...a: unknown[]) => m.segments(...a) }));
+vi.mock("@/lib/queue", async (orig) => ({ ...(await orig<typeof import("@/lib/queue")>()), enqueue: vi.fn(async () => "job") }));
+
+const RATE = 16_000;
+/** speech-like noise in [1, 9] and [10, 17] s, near silence elsewhere: 20 s */
+function clip(seconds = 20, spans = [[1, 9], [10, 17]]): Float32Array {
+  const w = new Float32Array(seconds * RATE);
+  let seed = 3;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) - 0.5;
+  for (let i = 0; i < w.length; i++) { const t = i / RATE; w[i] = spans.some(([a, b]) => t > a && t < b) ? rnd() * 0.5 : rnd() * 0.0005; }
+  return w;
+}
+const LV = "Labdien, šodien parādīšu, kā mēs šujam aizkarus pēc mēra. Katrs audums ir izvēlēts kopā ar klientu, un mēs to piegādājam paši.";
+const LV2 = "Atnāciet uz mūsu salonu Rīgā, un apskatiet audumus paši. Konsultācija ir bez maksas, pierakstieties jau šodien.";
+
+describe("Gemini segments → word times", () => {
+  it("the prompt asks for verbatim Latvian text in timed JSON segments covering all the speech; brand facts only for spelling", () => {
+    const p = montageSegmentsPrompt({ language: "lv", seconds: 71, brand: { name: "HomeStory" } });
+    expect(p).toContain("The spoken language is Latvian");
+    expect(p).toContain('{"segments":[{"start":0.4,"end":3.1,"text":"..."}]}');
+    expect(p).toContain("do not skip any part");
+    expect(p).toContain("Brand name: HomeStory");
+    expect(p).not.toContain("Output only the transcript as plain text");
+  });
+  it("the answer is parsed (fenced JSON too), times clamped inside the audio, empty text dropped; bad JSON = null", () => {
+    expect(parseSegments('```json\n{"segments":[{"start":10,"end":17.5,"text":"b"},{"start":1,"end":9,"text":"a"},{"start":2,"end":3,"text":" "}]}\n```', 17)).toEqual([{ start: 1, end: 9, text: "a" }, { start: 10, end: 17, text: "b" }]);
+    expect(parseSegments("not json", 10)).toBeNull();
+  });
+  it("one gateway call with the montage ASR agent (recorded in ai_runs by the gateway), model from MONTAGE_ASR_MODEL", async () => {
+    const real = await vi.importActual<typeof import("@/lib/video-editor/montage-asr")>("@/lib/video-editor/montage-asr");
+    const ask = vi.fn(async (_c: Record<string, unknown>) => ({ text: JSON.stringify({ segments: [{ start: 1, end: 9, text: LV }] }), aiRunId: "r", costCents: 1, model: "gemini" }));
+    const segs = await real.transcribeSegments({ business: "homestory", projectId: "p", userId: "u", wav: Buffer.from("x"), seconds: 20, language: "lv" }, ask as never);
+    expect(segs).toHaveLength(1);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask.mock.calls[0][0]).toMatchObject({ agentKey: "video_montage_asr", feature: "montage-asr", mime: "audio/wav", temperature: 0 });
+    void transcribeSegments;
+  });
+  it("words are laid on the speech inside each segment; the speech is covered; nothing in the silence", () => {
+    const pcm = clip();
+    const words = wordsFromSegments(pcm, [{ start: 0.8, end: 9.2, text: LV }, { start: 9.8, end: 17.2, text: LV2 }]);
+    expect(words.length).toBe(LV.split(" ").length + LV2.split(" ").length);
+    expect(words.every((w) => !(w.start > 9.3 && w.end < 9.7))).toBe(true);
+    expect(coverageHole(speechCoverage(words, speechRegions(pcm, RATE)))).toBe(false);
+    expect(words[0].text).toBe("Labdien,");
+  });
+  it("segment times that do not match the sound are not trusted: the whole text goes over the speech of the clip", () => {
+    const pcm = clip();
+    const words = wordsFromSegments(pcm, [{ start: 0, end: 0.5, text: `${LV} ${LV2}` }]);
+    expect(words[words.length - 1].end).toBeGreaterThan(15);
+    expect(coverageHole(speechCoverage(words, speechRegions(pcm, RATE)))).toBe(false);
+  });
+});
+
+describe("engine order, speed and timeouts", () => {
+  it("HomeStory: Gemini first (no ElevenLabs/OpenAI key on prod), whisper.cpp next; Polar: whisper.cpp only", () => {
+    expect(enginePlan({ business: "homestory", cloudAllowed: true, cloudProvider: null, whisper: true, gemini: true })).toEqual(["gemini", "whisper"]);
+    expect(enginePlan({ business: "homestory", cloudAllowed: true, cloudProvider: "elevenlabs", whisper: true, gemini: true })).toEqual(["cloud", "gemini", "whisper"]);
+    expect(enginePlan({ business: "polar", cloudAllowed: false, cloudProvider: null, whisper: true, gemini: true })).toEqual(["whisper"]);
+  });
+  it("whisper.cpp greedy by default; beam 5 only on the flagged stretch (not the whole clip)", async () => {
+    expect(whisperDecodeArgs(false)).toEqual(expect.arrayContaining(["-bs", "1", "-mc", "0"]));
+    const calls: Array<{ beam: boolean; span?: { start: number; end: number } }> = [];
+    const good = LV.split(" ").map((text, i) => ({ text, start: 1 + i * 0.4, end: 1.3 + i * 0.4 }));
+    const loop = Array.from({ length: 40 }, (_, k) => ({ text: k % 2 ? "varu," : "ka", start: 12 + k * 0.1, end: 12.08 + k * 0.1 }));
+    const fixed = [{ text: "Atnāciet", start: 12.1, end: 12.6 }, { text: "uz", start: 12.7, end: 12.9 }, { text: "salonu", start: 13, end: 13.5 }];
+    const r = await guardedDecode(async (beam, span) => { calls.push({ beam, span }); return { words: span ? fixed : [...good, ...loop], language: "lv" }; }, 20);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual({ beam: false, span: undefined });
+    expect(calls[1].beam).toBe(true);
+    expect(calls[1].span!.start).toBeGreaterThan(10);
+    expect(calls[1].span!.end - calls[1].span!.start).toBeLessThan(8);
+    expect(r.words.map((w) => w.text)).toContain("Atnāciet");
+    expect(r.words.filter((w) => w.text === "ka").length).toBeLessThanOrEqual(2);
+  });
+  it("real progress from whisper.cpp `-pp`; a hard limit per engine", () => {
+    expect(whisperProgress("whisper_print_progress_callback: progress =  45%\n")).toBe(0.45);
+    expect(whisperProgress("a progress = 5%\nb progress = 93%")).toBe(0.93);
+    expect(whisperProgress("whisper_full: done")).toBeNull();
+    expect(engineTimeoutMs("whisper", 71)).toBe(355_000);
+    expect(engineTimeoutMs("whisper", 10)).toBe(180_000);
+    expect(engineTimeoutMs("gemini", 71)).toBeLessThanOrEqual(180_000);
+  });
+});
+
+describe("the server job writes the captions into the project (DB)", () => {
+  let dbm: typeof import("@/lib/db");
+  let eng: typeof import("@/lib/video-editor/speech-engines");
+  let svc: typeof import("@/lib/video-editor/service");
+  type Session = import("@/lib/auth").Session;
+  const owner = { userId: "00000000-0000-4000-8000-0000000000a1", role: "owner", name: "o", job: "owner", businesses: ["polar", "homestory"], flags: { finance: false, health: false, export: false, approve: false }, approveLimitCents: null, features: {} } as unknown as Session;
+  beforeAll(async () => { useTestEnv(); dbm = await import("@/lib/db"); eng = await import("@/lib/video-editor/speech-engines"); svc = await import("@/lib/video-editor/service"); });
+  afterAll(async () => { await dbm.closeDb(); });
+  beforeEach(async () => {
+    await resetDb();
+    vi.clearAllMocks();
+    m.available.mockResolvedValue(true);
+    delete process.env.MONTAGE_CLOUD_ASR;
+    delete process.env.MONTAGE_CLOUD_ASR_POLAR;
+  });
+  async function project(business: "polar" | "homestory") {
+    const { db, schema } = dbm;
+    const [a] = await db().insert(schema.assets).values({ kind: "video", storageKey: "pool/x/clip.mov", mime: "video/quicktime", originalName: "clip.mov", bytes: 20_000_000, durationSec: 20 } as never).returning();
+    await db().insert(schema.materialItems).values({ kind: "video", assetId: a.id, business } as never);
+    return (await svc.createCaptionsProjectFromAsset(owner, { business, assetId: a.id, language: "lv" })).id;
+  }
+  const finished = async (projectId: string, job: string) => { await vi.waitFor(() => { expect("running" in eng.speechJobState(owner, projectId, job)).toBe(false); }, { timeout: 5000 }); return eng.speechJobState(owner, projectId, job); };
+  it("HomeStory: Gemini segments → words → a new version with words and caption cards; the job reports that version", async () => {
+    const id = await project("homestory");
+    m.segments.mockResolvedValue([{ start: 0.8, end: 9.2, text: LV }, { start: 9.8, end: 17.2, text: LV2 }]);
+    const { job, engines } = await eng.startSpeechJob(owner, id, Buffer.from(encodeWav(clip())), "lv");
+    expect(engines[0]).toBe("gemini");
+    expect(eng.activeSpeechJob(owner, id)).toBe(job);
+    const st = await finished(id, job);
+    expect(st).toMatchObject({ engine: expect.stringContaining("gemini"), version: 2 });
+    expect(m.whisper).not.toHaveBeenCalled(); // covered by Gemini: whisper never ran
+    const { doc } = await svc.getVersion(owner, id, 2);
+    expect(doc.words.length).toBe(LV.split(" ").length + LV2.split(" ").length);
+    expect(doc.cards.length).toBeGreaterThan(3);
+    expect(eng.activeSpeechJob(owner, id)).toBeNull();
+  });
+  it("Polar: never Gemini (cloud gate) — whisper.cpp greedy with progress; the captions are saved", async () => {
+    const id = await project("polar");
+    m.whisper.mockImplementation(async (_pcm: Float32Array, _r: number, _l: string, o: { onProgress?: (p: number) => void; beam?: boolean }) => {
+      expect(o.beam).toBeFalsy();
+      o.onProgress?.(0.5);
+      return { words: LV.split(" ").map((text, i) => ({ text, start: 1 + i * 0.4, end: 1.3 + i * 0.4 })), language: "lv" };
+    });
+    const { job, engines } = await eng.startSpeechJob(owner, id, Buffer.from(encodeWav(clip(20, [[1, 9]]))), "lv");
+    expect(engines).toEqual(["whisper"]);
+    const st = await finished(id, job);
+    expect(m.segments).not.toHaveBeenCalled();
+    expect(st).toMatchObject({ version: 2 });
+  });
+  it("Gemini fails → whisper.cpp; whisper times out → a clear message, not a hang", async () => {
+    const id = await project("homestory");
+    m.segments.mockRejectedValue(new Error("MONTAGE_ASR_UNAVAILABLE"));
+    m.whisper.mockRejectedValue(new Error("WHISPER_TIMEOUT"));
+    const { job } = await eng.startSpeechJob(owner, id, Buffer.from(encodeWav(clip())), "lv");
+    const st = await finished(id, job);
+    expect(st).toMatchObject({ error: expect.stringContaining("не успел распознать") });
+    expect((st.log ?? []).join("\n")).toMatch(/gemini: failed[\s\S]*whisper: failed/);
+  });
+});

@@ -53,7 +53,7 @@ describe("engine order by quality", () => {
     expect(enginePlan({ business: "polar", cloudAllowed: false, cloudProvider: null, whisper: false })).toEqual([]);
   });
   it("a hole left by the first engine is filled by the next; a covered result stops the chain", async () => {
-    const run = vi.fn(async (e: "cloud" | "whisper") => (e === "cloud" ? { words: GAPPY, name: "elevenlabs" } : { words: FULL, name: "whisper.cpp" }));
+    const run = vi.fn(async (e: "cloud" | "gemini" | "whisper") => (e === "cloud" ? { words: GAPPY, name: "elevenlabs" } : { words: FULL, name: "whisper.cpp" }));
     const log: string[] = [];
     const r = await recogniseByQuality({ engines: ["cloud", "whisper"], run, regions: REGIONS, duration: DURATION, log: (l) => log.push(l) });
     expect(run.mock.calls.map((c) => c[0])).toEqual(["cloud", "whisper"]);

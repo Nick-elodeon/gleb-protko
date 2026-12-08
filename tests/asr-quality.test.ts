@@ -146,11 +146,13 @@ describe("whisper.cpp: production decoding flags and the beam retry", () => {
     expect(beam).toContain("-bs 5");
     expect(greedy).not.toContain("-nf");
   });
-  it("a loop from greedy decoding is decoded again with beam search; the clean result wins and nothing loops into storage", async () => {
-    const decode = vi.fn(async (beam: boolean) => ({ words: beam ? SPEECH : ownerLoop(), language: "lv" }));
+  it("a loop from greedy decoding: only the flagged stretches are decoded again with beam search; nothing loops into storage", async () => {
+    const decode = vi.fn(async (beam: boolean, _span?: { start: number; end: number }) => ({ words: beam ? SPEECH : ownerLoop(), language: "lv" }));
     const r = await guardedDecode(decode, DURATION);
-    expect(decode.mock.calls.map((c) => c[0])).toEqual([false, true]);
-    expect(r.words).toHaveLength(SPEECH.length);
+    expect(decode.mock.calls[0][0]).toBe(false);
+    expect(decode.mock.calls.slice(1).every((c) => c[0] === true && c[1])).toBe(true);
+    expect(guardWords(r.words, { duration: DURATION }).significant).toBe(false);
+    expect(r.words.filter((w) => w.text === "ka").length).toBeLessThanOrEqual(3);
     const still = await guardedDecode(async () => ({ words: ownerLoop(), language: "lv" }), DURATION);
     expect(still.words.length).toBeLessThanOrEqual(8);
     expect(still.unrecognised?.length).toBeGreaterThan(0);

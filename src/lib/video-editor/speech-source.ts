@@ -21,7 +21,7 @@ export type SpeechOutcome =
   | { kind: "stopped" };
 
 export type DeviceResult = { words: HeardWord[] } | { error: unknown; aborted?: boolean };
-export type ServerResult = { words: HeardWord[] | null; running?: boolean; error?: string; engine?: string; unrecognised?: GuardSpan[]; log?: string[] } | { silent: true; log?: string[] };
+export type ServerResult = { words: HeardWord[] | null; running?: boolean; error?: string; engine?: string; unrecognised?: GuardSpan[]; log?: string[]; progress?: number; version?: number } | { silent: true; log?: string[] };
 
 type Step = "stored" | "device" | "server";
 export async function obtainSpeechWords(d: {
@@ -132,7 +132,8 @@ export function speechPercent(i: { step?: "stored" | "device" | "server"; phase?
   // the recognition reports no progress of its own: the share of the expected time (≈ the length of the video), never past 95 %
   const byTime = (from: number, span: number, expected: number) => Math.round(from + span * Math.min(0.95, i.elapsedSec / Math.max(5, expected)));
   if (i.step === "stored") return 1;
-  if (i.step === "server") return byTime(2, 96, i.durationSec * 1.2 + 20);
+  // the server reports its own progress (whisper.cpp -pp, engines by time); without it, the time estimate
+  if (i.step === "server") return i.progress ? Math.min(99, Math.max(2, Math.round(2 + 97 * p))) : byTime(2, 96, i.durationSec * 1.2 + 20);
   if (i.phase === "download") return Math.round(2 + 50 * p);
   if (i.phase === "model-load") return Math.round(52 + 18 * p);
   // the recognition reports the share of speech windows done (client/asr.ts transcribeBySpeech); the time estimate fills between them

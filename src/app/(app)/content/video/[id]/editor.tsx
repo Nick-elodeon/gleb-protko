@@ -278,6 +278,23 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
    * The words of the video, from wherever they can come (lib/video-editor/speech-source.ts): stored server words → this browser →
    * our server. They become the brand captions at once (withWords groups them into cards). `fresh`: skip the stored words («заново»).
    */
+  /**
+   * The server saved the captions as a version of the project itself (08.12: the owner may close the tab). Nothing edited here since the
+   * last save: the editor takes that version as it is. Unsaved edits here: the words go in locally and the next autosave builds on the
+   * server's version (no 409, no lost edits).
+   */
+  const adoptServerVersion = useCallback(async (version: number, heard: Word[], lang: "lv" | "ru" | "en") => {
+    const clean = histRef.current.present === savedRef.current.doc;
+    if (clean) {
+      try {
+        const r = await api<{ doc: MontageDoc }>(`/api/video/projects/${project.id}/versions/${version}`);
+        setHist(historyOf(r.doc)); setSaved({ doc: r.doc, version }); savedRef.current = { doc: r.doc, version };
+        return;
+      } catch { /* falls back to the local words below */ }
+    }
+    setHist((h) => commit(h, withWords(toProject(h.present), retimeWords(heard, h.present.words, lang).words, lang) as MontageDoc));
+    setSaved((x) => ({ ...x, version })); savedRef.current = { ...savedRef.current, version };
+  }, [project.id]);
   const getWords = useCallback(async (lang: "lv" | "ru" | "en", opts: { fresh?: boolean } = {}): Promise<SpeechOutcome> => {
     if (!file || asrRun.current) return { kind: "stopped" };
     const ctl = new AbortController();
@@ -295,6 +312,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       const regions = wave ? speechRegions(wave, 16_000) : undefined;
       const wav = wave && wave.length / 16_000 <= VIDEO_LIMITS.maxSpeechSeconds ? encodeWav(wave) : null;
       let job = "";
+      let serverVersion = 0;
       const out = await obtainSpeechWords({
         noAudio: audioState === "none", duration: doc.duration, regions, log,
         // Polar: the stored whisper.cpp words first (checked); HomeStory: the cloud model with word times is better — straight to the server
@@ -307,7 +325,13 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             job = (await api<{ job: string }>(base, { method: "POST", body: fd, signal: ctl.signal })).job;
             return { words: null, running: true };
           },
-          state: () => api<ServerResult>(`${base}?job=${job}`, { signal: ctl.signal }), signal: ctl.signal,
+          state: async () => {
+            const r = await api<ServerResult>(`${base}?job=${job}`, { signal: ctl.signal });
+            // the server's own progress («Распознаю речь на сервере… N%»), and the version it saved the captions in
+            if ("running" in r && typeof r.progress === "number") setAsr((a) => ({ ...a, progress: { phase: "transcribe", progress: r.progress! } }));
+            if ("version" in r && r.version) serverVersion = r.version;
+            return r;
+          }, signal: ctl.signal,
         }) : undefined,
         device: () => recogniseOnDevice(lang, ctl, log),
         loopError: tl("montage.speech.loop"),
@@ -318,7 +342,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       if (out.kind === "words") {
         const heard: Word[] = out.words.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: Math.max(w.end, w.start + 0.05) }));
         // the text the project already has (server-corrected, hand-edited, a pasted script) keeps; only its times come from this recognition (SA alignScript)
-        setProj((p) => withWords(toProject(p), retimeWords(heard, p.words, lang).words, lang) as MontageDoc);
+        if (out.via === "server" && serverVersion) await adoptServerVersion(serverVersion, heard, lang);
+        else setProj((p) => withWords(toProject(p), retimeWords(heard, p.words, lang).words, lang) as MontageDoc);
         setAsr({ busy: false, progress: null, error: "" });
         // speech without words is never silently missing: «не распознано 0:03–0:14 — вставьте текст или повторите»
         if (out.unrecognised?.length) { setSpeechHoles(out.unrecognised); say(tl("montage.speech.holes", { spans: spansClock(out.unrecognised) }), "info"); }
@@ -327,8 +352,46 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       else setAsr({ busy: false, progress: null, error: "" });
       return out;
     } finally { asrRun.current = null; }
-  }, [file, project.id, project.business, serverAsset, audioState, recogniseOnDevice, setProj, doc.duration, say]);
+  }, [file, project.id, project.business, serverAsset, audioState, recogniseOnDevice, setProj, doc.duration, say, adoptServerVersion]);
   const recognise = useCallback(async (lang: "lv" | "ru" | "en") => (await getWords(lang)).kind === "words", [getWords]);
+  // 08.12: a recognition started earlier (this tab was closed, another device) and still running on the server: the editor shows its
+  // progress and takes the captions the server saves into the project when it finishes
+  const pickedUp = useRef(false);
+  useEffect(() => {
+    if (pickedUp.current || !canWrite) return;
+    pickedUp.current = true;
+    const base = `/api/video/projects/${project.id}/speech`;
+    const ctl = new AbortController();
+    void (async () => {
+      const { job } = await api<{ job: string | null }>(`${base}?active=1`, { signal: ctl.signal }).catch(() => ({ job: null }));
+      if (!job || asrRun.current) return;
+      asrRun.current = ctl;
+      setAsr({ busy: true, progress: null, error: "", step: "server", since: Date.now() });
+      try {
+        let version = 0;
+        const r = await serverSpeech({
+          start: async () => ({ words: null, running: true }),
+          state: async () => {
+            const x = await api<ServerResult>(`${base}?job=${job}`, { signal: ctl.signal });
+            if ("running" in x && typeof x.progress === "number") setAsr((a) => ({ ...a, progress: { phase: "transcribe", progress: x.progress! } }));
+            if ("log" in x && x.log) setSpeechLog(x.log);
+            if ("version" in x && x.version) version = x.version;
+            return x;
+          }, signal: ctl.signal,
+        });
+        if ("words" in r && r.words?.length && version) {
+          const lang = proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru";
+          await adoptServerVersion(version, r.words.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end })), lang);
+          if (r.unrecognised?.length) setSpeechHoles(r.unrecognised);
+          say(tl("montage.capOnly.ready"), "ok");
+        }
+        setAsr({ busy: false, progress: null, error: "" });
+      } catch (e) { setAsr({ busy: false, progress: null, error: (e as { name?: string })?.name === "AbortError" ? "" : errorMessage(e) }); }
+      finally { if (asrRun.current === ctl) asrRun.current = null; }
+    })();
+    return () => ctl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opened editor
+  }, [canWrite, project.id]);
   // The words of a fresh cut come from the server (whisper.cpp, text corrected and fitted to the sound). In a browser with WebGPU the
   // automatic montage first re-times them on the device, as Social Assist does (whisper-webgpu word times + alignScript keeps the text):
   // captions then follow the speech to the frame. Without WebGPU, with translated captions or on any failure the server's words stay.

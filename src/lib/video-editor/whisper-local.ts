@@ -9,7 +9,7 @@ import { constants } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
-import { guardWords, type GuardSpan } from "@/lib/montage/asr-guard";
+import { fillSpans, guardWords, type GuardSpan } from "@/lib/montage/asr-guard";
 
 export const WHISPER_BIN = process.env.WHISPER_BIN ?? "/usr/local/bin/whisper-cli";
 export const WHISPER_MODEL = process.env.WHISPER_MODEL ?? "/opt/whisper/ggml-large-v3-turbo-q5_0.bin";
@@ -127,32 +127,48 @@ export function whisperDecodeArgs(beam: boolean): string[] {
 }
 
 /**
- * The recognition itself, without the slot (callers hold `withWhisperSlot`). The words pass the loop guard (lib/montage/asr-guard.ts);
- * a result where a loop took a real part is decoded again with beam search, and what is still a loop is dropped — never stored or shown.
+ * The recognition itself, without the slot (callers hold `withWhisperSlot`). Greedy (fast: a 71 s clip on 2 cores in about a minute);
+ * the words pass the loop guard (lib/montage/asr-guard.ts), and only the stretches it flags are decoded again with beam search (08.12:
+ * beam 5 over a whole clip sat at «93%» for 6+ minutes). `onProgress` 0..1 from whisper.cpp's own progress; `timeoutMs` stops it.
  */
-export async function whisperWordsRaw(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en" = "auto", opts: { beam?: boolean } = {}): Promise<{ words: LocalWord[]; language: string | null; unrecognised?: GuardSpan[] }> {
+export async function whisperWordsRaw(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en" = "auto", opts: { beam?: boolean; onProgress?: (p: number) => void; timeoutMs?: number } = {}): Promise<{ words: LocalWord[]; language: string | null; unrecognised?: GuardSpan[] }> {
   let lang = language;
-  return guardedDecode(async (beam) => {
-    const r = await whisperDecode(samples, rate, lang, beam);
+  return guardedDecode(async (beam, span) => {
+    const from = span ? Math.max(0, Math.floor(span.start * rate)) : 0, to = span ? Math.min(samples.length, Math.ceil(span.end * rate)) : samples.length;
+    const r = await whisperDecode(samples.subarray(from, to), rate, lang, beam, span ? undefined : opts.onProgress, opts.timeoutMs);
     if (r.language === "lv" || r.language === "ru" || r.language === "en") lang = r.language; // the retry keeps the detected language
-    return r;
+    const off = from / rate;
+    return { ...r, words: r.words.map((w) => ({ ...w, start: +(w.start + off).toFixed(3), end: +(w.end + off).toFixed(3) })) };
   }, samples.length / rate, Boolean(opts.beam));
 }
 
-/** Decode → loop guard → (a loop took a real part) decode again with beam search → the better of the two, guarded. Pure apart from `decode`. */
-export async function guardedDecode(decode: (beam: boolean) => Promise<{ words: LocalWord[]; language: string | null }>, duration: number, beam = false): Promise<{ words: LocalWord[]; language: string | null; unrecognised?: GuardSpan[] }> {
+/**
+ * Decode (greedy) → loop guard → only the flagged stretches (±0.5 s) decoded again with beam search, their words put in place →
+ * guarded again. A whole-clip flag (compression ratio, no spans) re-decodes the clip. Pure apart from `decode`.
+ */
+export async function guardedDecode(decode: (beam: boolean, span?: GuardSpan) => Promise<{ words: LocalWord[]; language: string | null }>, duration: number, beam = false): Promise<{ words: LocalWord[]; language: string | null; unrecognised?: GuardSpan[]; retried?: GuardSpan[] }> {
   const first = await decode(beam);
-  let g = guardWords(first.words, { duration });
-  let r = first;
-  if (g.significant && !beam) {
+  const g = guardWords(first.words, { duration });
+  if (!g.significant || beam) return { words: g.words, language: first.language, ...(g.spans.length ? { unrecognised: g.spans } : {}) };
+  if (!g.spans.length) {
     const again = await decode(true).catch(() => null);
     const g2 = again ? guardWords(again.words, { duration }) : null;
-    if (again && g2 && (!g2.significant || g2.dropped < g.dropped)) { g = g2; r = again; }
+    const use = again && g2 && (!g2.significant || g2.dropped < g.dropped) ? g2 : g;
+    return { words: use.words, language: first.language, retried: [{ start: 0, end: duration }], ...(use.spans.length ? { unrecognised: use.spans } : {}) };
   }
-  return { words: g.words, language: r.language, ...(g.spans.length ? { unrecognised: g.spans } : {}) };
+  const spans = g.spans.map((s) => ({ start: Math.max(0, s.start - 0.5), end: Math.min(duration, s.end + 0.5) }));
+  let words = g.words;
+  const left: GuardSpan[] = [];
+  for (const sp of spans) {
+    const again = await decode(true, sp).catch(() => null);
+    const g2 = again ? guardWords(again.words, { duration }) : null;
+    if (g2 && g2.words.length && !g2.significant) words = fillSpans(words, [sp], g2.words);
+    else left.push(sp);
+  }
+  return { words, language: first.language, retried: spans, ...(left.length ? { unrecognised: left } : {}) };
 }
 
-async function whisperDecode(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en", beam: boolean): Promise<{ words: LocalWord[]; language: string | null }> {
+async function whisperDecode(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en", beam: boolean, onProgress?: (p: number) => void, timeoutMs?: number): Promise<{ words: LocalWord[]; language: string | null }> {
   if (rate !== 16_000) throw new Error("whisper needs 16 kHz");
   const base = path.join(tmpdir(), `wh-${randomUUID()}`);
   const wav = `${base}.wav`;
@@ -166,7 +182,7 @@ async function whisperDecode(samples: Float32Array, rate: number, language: "aut
       lang = m && ["lv", "ru", "en"].includes(m[1]) ? m[1] : "lv";
     }
     await run(WHISPER_BIN, ["-m", WHISPER_MODEL, "-f", wav, "-l", lang, "-t", String(whisperThreads()),
-      ...whisperDecodeArgs(beam), "-dtw", "large.v3.turbo", "-ojf", "-of", base, "-np"]);
+      ...whisperDecodeArgs(beam), "-dtw", "large.v3.turbo", "-ojf", "-of", base, "-np", ...(onProgress ? ["-pp"] : [])], { onProgress, timeoutMs });
     const j = JSON.parse(await readFile(`${base}.json`, "utf8")) as WhisperJson;
     const r = wordsFromWhisperTokens(j) ?? wordsFromWhisperJson(j);
     return { ...r, language: lang === "auto" ? r.language : lang };
@@ -190,17 +206,24 @@ export function killWhisperChildren() {
 }
 process.on("exit", killWhisperChildren);
 
-function run(bin: string, args: string[]): Promise<string> {
+/** whisper.cpp's `-pp` lines («… progress =  45%») → 0..1; null for any other line. */
+export function whisperProgress(chunk: string): number | null {
+  const all = [...chunk.matchAll(/progress\s*=\s*(\d{1,3})\s*%/gu)];
+  return all.length ? Math.min(1, Number(all[all.length - 1][1]) / 100) : null;
+}
+
+function run(bin: string, args: string[], o: { onProgress?: (p: number) => void; timeoutMs?: number } = {}): Promise<string> {
   return new Promise((resolve, reject) => {
     const p = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"], detached: true });
     if (p.pid) children.add(p.pid);
     p.on("close", () => { if (p.pid) children.delete(p.pid); });
     const kill = () => { try { if (p.pid) process.kill(-p.pid, "SIGKILL"); } catch { p.kill("SIGKILL"); } };
     let err = "";
-    p.stderr.on("data", (d: Buffer) => { err = (err + d.toString()).slice(-2000); });
-    const timer = setTimeout(kill, 20 * 60_000);
+    let timedOut = false;
+    p.stderr.on("data", (d: Buffer) => { const t = d.toString(); err = (err + t).slice(-2000); const pr = o.onProgress ? whisperProgress(t) : null; if (pr !== null) o.onProgress!(pr); });
+    const timer = setTimeout(() => { timedOut = true; kill(); }, o.timeoutMs ?? 20 * 60_000);
     p.on("error", (e) => { clearTimeout(timer); reject(e); });
-    p.on("close", (code) => { clearTimeout(timer); if (code === 0) resolve(err); else reject(new Error(`whisper exited ${code}: ${err.slice(-300)}`)); });
+    p.on("close", (code) => { clearTimeout(timer); if (code === 0) resolve(err); else reject(new Error(timedOut ? "WHISPER_TIMEOUT" : `whisper exited ${code}: ${err.slice(-300)}`)); });
   });
 }
 

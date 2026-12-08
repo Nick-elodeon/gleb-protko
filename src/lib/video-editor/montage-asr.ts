@@ -130,3 +130,45 @@ export async function transcribePiece(input: Ctx & { wav: Buffer; seconds: numbe
   const fixed = reconcileNumbers(text, heard);
   return { text: fixed.text, numbersChanged: fixed.changed };
 }
+
+// ------------------------------------------------------------------ timed captions from Gemini (08.12: prod has no ElevenLabs / OpenAI key)
+
+export type TimedSegment = { start: number; end: number; text: string };
+
+/** Verbatim text with segment times (seconds) as JSON; the brand facts only for spelling (same rules as montageAsrPrompt). */
+export function montageSegmentsPrompt(input: { language: CloudAsrLanguage; seconds: number; brand?: AsrBrandContext }): string {
+  const base = montageAsrPrompt({ language: input.language, brand: input.brand }).split("\n").filter((l) => !/Output only the transcript|If there is no speech/u.test(l));
+  return [
+    ...base,
+    `- The audio is ${input.seconds.toFixed(1)} seconds long. Split the transcript into short segments (one phrase, at most about 8 seconds each), in order, covering ALL the speech from the first word to the last — do not skip any part.`,
+    "- For each segment give its start and end time in seconds from the beginning of the audio (decimals allowed), as exactly as you can hear them.",
+    '- Answer with JSON only: {"segments":[{"start":0.4,"end":3.1,"text":"..."}]}. If there is no speech, answer {"segments":[]}.',
+  ].join("\n");
+}
+
+/** The model's JSON → segments in order, times clamped inside the audio; null when the answer is not the expected JSON. */
+export function parseSegments(raw: string, seconds: number): TimedSegment[] | null {
+  const body = raw.replace(/^\s*```[a-z]*\s*|```\s*$/giu, "").trim();
+  let value: unknown;
+  try { value = JSON.parse(body); } catch { const m = /\{[\s\S]*\}/u.exec(body); if (!m) return null; try { value = JSON.parse(m[0]); } catch { return null; } }
+  const items = (value as { segments?: unknown } | null)?.segments;
+  if (!Array.isArray(items) || items.length > 600) return null;
+  const out: TimedSegment[] = [];
+  for (const it of items) {
+    const o = it as { start?: unknown; end?: unknown; text?: unknown };
+    const text = cleanTranscript(String(o?.text ?? ""));
+    const start = Number(o?.start), end = Number(o?.end);
+    if (!text || !Number.isFinite(start) || !Number.isFinite(end)) continue;
+    const s = Math.max(0, Math.min(start, seconds)), e = Math.max(s, Math.min(end, seconds));
+    out.push({ start: +s.toFixed(2), end: +e.toFixed(2), text });
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/** One Gemini call over the whole clip (≤ 3 min, a 16 kHz mono WAV ≤ 6 MB): verbatim segments with times. Recorded in ai_runs by the gateway. */
+export async function transcribeSegments(input: Ctx & { wav: Buffer; seconds: number; language: CloudAsrLanguage; brand?: AsrBrandContext }, ask: Audio = geminiAudioText): Promise<TimedSegment[]> {
+  const r = await call(ask, input, montageSegmentsPrompt(input), input.wav, input.seconds, MONTAGE_ASR_MODEL(), 16_384, 150_000);
+  const segs = parseSegments(r.text, input.seconds);
+  if (!segs) throw new MontageAsrError("INVALID_RESPONSE");
+  return segs;
+}

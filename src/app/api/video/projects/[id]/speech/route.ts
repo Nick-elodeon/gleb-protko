@@ -5,7 +5,7 @@ import { assertVideoEnabled } from "@/lib/video-editor/service";
 import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { HttpError } from "@/lib/auth";
 import { recogniseProjectSpeech, storedProjectSpeech } from "@/lib/video-editor/project-speech";
-import { speechJobState, startSpeechJob } from "@/lib/video-editor/speech-engines";
+import { activeSpeechJob, speechJobState, startSpeechJob } from "@/lib/video-editor/speech-engines";
 
 type Ctx = { params: Promise<{ id: string }> };
 // POST only starts the server recognition (it runs in the background of this process); GET reports its state
@@ -21,6 +21,8 @@ export const GET = route(async (req: Request, { params }: Ctx) => {
   // ?job=…: the state of a recognition by quality (multipart POST below) with its log
   const job = url.searchParams.get("job");
   if (job) return json(speechJobState(s, uuidParam((await params).id), z.string().uuid().parse(job)));
+  // ?active=1: a recognition of this project still running on the server (the editor opened later shows it and picks up the result)
+  if (url.searchParams.get("active")) return json({ job: activeSpeechJob(s, uuidParam((await params).id)) });
   const asset = z.string().uuid().parse(url.searchParams.get("asset"));
   return json(await storedProjectSpeech(s, uuidParam((await params).id), asset, Lang.parse(url.searchParams.get("lang")), { fresh: url.searchParams.get("fresh") === "1" }));
 });

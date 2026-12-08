@@ -10,6 +10,7 @@ import { PAGE_H, PAGE_W, PdfDoc, PdfImage, TtfFont, type Rgb } from "../billing/
 import { pdfMoney } from "../billing/invoice-pdf";
 import type { EstimateResult } from "./calc";
 import type { EstimateDoc, EstimateLang } from "./types";
+import { wordIn, wordsIn } from "./words";
 
 export type PdfCompany = { name: string; regNo: string; vatNo: string; address: string; phone: string; email: string; iban: string; bank: string };
 
@@ -61,15 +62,9 @@ const L = {
 } as const;
 export const PDF_LANGS = Object.keys(L) as EstimateLang[];
 
-/** The sheet's standard Latvian words (prepayment rows, product types, rooms) in the RU / EN appendix; anything else as typed. */
-const WORDS: Record<string, { ru: string; en: string }> = {
-  "priekšapmaksa": { ru: "Предоплата", en: "Prepayment" }, "kārtējais maksājums": { ru: "Очередной платёж", en: "Interim payment" }, "norēķinu datums": { ru: "Окончательный расчёт", en: "Final settlement" },
-  "aizkari": { ru: "Шторы", en: "Curtains" }, "žalūzijas": { ru: "Жалюзи", en: "Blinds" }, "romiešu aizkari": { ru: "Римские шторы", en: "Roman blinds" }, "rullo žalūzijas": { ru: "Рулонные шторы", en: "Roller blinds" },
-  "virtuve": { ru: "Кухня", en: "Kitchen" }, "guļamistaba": { ru: "Спальня", en: "Bedroom" }, "viesistaba": { ru: "Гостиная", en: "Living room" }, "dzīvojamā istaba": { ru: "Гостиная", en: "Living room" },
-  "bērnu istaba": { ru: "Детская", en: "Children's room" }, "kabinets": { ru: "Кабинет", en: "Study" }, "gaitenis": { ru: "Прихожая", en: "Hallway" }, "vannas istaba": { ru: "Ванная", en: "Bathroom" },
-};
-const word = (s: string, lang: EstimateLang) => (lang === "lv" ? s : WORDS[s.trim().toLowerCase()]?.[lang] ?? s);
-const words = (s: string, lang: EstimateLang) => (lang === "lv" ? s : s.split(/\s*,\s*/).map((x) => word(x, lang)).join(", "));
+/** Rooms, product types and prepayment rows in the PDF language (src/lib/estimates/words.ts); unknown names as typed. */
+const word = (s: string, lang: EstimateLang) => wordIn(s, lang);
+const words = (s: string, lang: EstimateLang) => wordsIn(s, lang);
 
 let fonts: { regular: TtfFont; bold: TtfFont } | null = null;
 let logo: PdfImage | null | undefined;

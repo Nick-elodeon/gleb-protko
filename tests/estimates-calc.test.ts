@@ -174,3 +174,59 @@ describe("parse guards", () => {
     expect(v.positions[0].blocks[0].fabric).toBe("Mv2213");
   });
 });
+
+describe("09.12 fixes", () => {
+  it("purchase prices nobody entered are unknown: no invented work / tape rates, margin marked incomplete", () => {
+    const doc = sheet424();
+    const r = calcEstimate(doc, DEFAULT_RULES, [cat("fabric", "Yildiz 102", 1600, null), cat("fabric", "Blek 24", 5200, null), cat("tape", "1:2", 250, null)]);
+    const work = r.cost.rows.filter((x) => x.key === "work");
+    expect(work.length).toBeGreaterThan(0);
+    expect(work.every((x) => x.unit === null && x.total === 0)).toBe(true);
+    expect(r.cost.rows.filter((x) => x.key === "tape").every((x) => x.unit === null)).toBe(true);
+    expect(r.cost.rows.find((x) => x.key === "hooks")?.unit).toBe(2); // the sheet's F86
+    expect(r.cost.complete).toBe(false);
+    expect(r.cost.missing).toEqual(expect.arrayContaining(["Darbs", "Lente", "Audums Yildiz 102"]));
+    // a legacy snapshot / stored rules with the old invented rates read as unknown
+    const legacy = mergeRules({ kinds: { tulle: { workCost: 150 } as never, roman: { workCost: 1400 } as never }, tapeCost: 90 });
+    expect([legacy.kinds.tulle.workCost, legacy.kinds.roman.workCost, legacy.tapeCost]).toEqual([null, null, null]);
+    expect(mergeRules({ kinds: { tulle: { workCost: 120 } as never } }).kinds.tulle.workCost).toBe(120);
+    const snapDoc = sheet424();
+    snapDoc.positions[0].blocks[0].lines.work.snap = { name: "", price: 300, cost: 150, discount: 0 };
+    snapDoc.positions[0].blocks[0].lines.tape.snap = { name: snapDoc.positions[0].blocks[0].lines.tape.name, price: 250, cost: 90, discount: 0 };
+    const rs = calcEstimate(snapDoc, DEFAULT_RULES, CATALOG);
+    expect(rs.positions[0].blocks[0].lines.find((l) => l.key === "work")?.costUnit).toBeNull();
+    expect(rs.positions[0].blocks[0].lines.find((l) => l.key === "tape")?.costUnit).toBeNull();
+    // everything known → complete
+    const full = sheet424();
+    for (const b of full.positions[0].blocks) for (const k of ["fabric", "work", "tape"] as const) b.lines[k].cost = 100;
+    for (const e of full.positions[0].extras) e.cost = 100;
+    expect(calcEstimate(full, DEFAULT_RULES, CATALOG).cost.complete).toBe(true);
+  });
+
+  it("PDF words: rooms and product types typed in another language follow the PDF language; unknown stay as typed", async () => {
+    const { wordIn, wordsIn } = await import("@/lib/estimates/words");
+    expect(wordIn("Спальня", "lv")).toBe("Guļamistaba");
+    expect(wordIn("кухня", "lv")).toBe("Virtuve");
+    expect(wordIn("Гостиная", "lv")).toBe("Viesistaba");
+    expect(wordIn("зал", "lv")).toBe("Viesistaba");
+    expect(wordIn("Детская", "en")).toBe("Children's room");
+    expect(wordIn("Прихожая", "lv")).toBe("Priekšnams");
+    expect(wordIn("Столовая", "lv")).toBe("Ēdamistaba");
+    expect(wordIn("Ванная", "lv")).toBe("Vannas istaba");
+    expect(wordIn("Кабинет", "lv")).toBe("Kabinets");
+    expect(wordIn("Virtuve", "ru")).toBe("Кухня");
+    expect(wordIn("bērnu istaba", "ru")).toBe("Детская");
+    expect(wordIn("Guļamistaba", "lv")).toBe("Guļamistaba");
+    expect(wordIn("Мансарда у Ани", "lv")).toBe("Мансарда у Ани");
+    expect(wordsIn("Aizkari, žalūzijas", "ru")).toBe("Шторы, Жалюзи");
+    expect(wordsIn("Шторы", "lv")).toBe("Aizkari");
+    expect(wordIn("Priekšapmaksa", "en")).toBe("Prepayment");
+    // the LV PDF of a Russian-typed estimate renders (words are translated inside)
+    const { renderEstimatePdf, SHEET_COMPANY } = await import("@/lib/estimates/pdf");
+    const doc = sheet424();
+    doc.positions[0].room = "Спальня";
+    doc.positions[0].productType = "Шторы";
+    const buf = renderEstimatePdf(doc, calcEstimate(doc, DEFAULT_RULES, CATALOG), { company: SHEET_COMPANY, lang: "lv" });
+    expect(buf.subarray(0, 5).toString()).toBe("%PDF-");
+  });
+});

@@ -27,7 +27,7 @@ export function stripCostDoc(doc: EstimateDoc): EstimateDoc {
   const d = structuredClone(doc);
   d.costOther = 0;
   for (const p of d.positions) {
-    for (const b of p.blocks) for (const k of LINE_KEYS) { const l = b.lines[k]; l.cost = null; if (l.snap) l.snap.cost = 0; }
+    for (const b of p.blocks) for (const k of LINE_KEYS) { const l = b.lines[k]; l.cost = null; if (l.snap) l.snap.cost = null; }
     for (const e of p.extras) e.cost = null;
   }
   return d;
@@ -36,8 +36,9 @@ export function stripCostDoc(doc: EstimateDoc): EstimateDoc {
 export function stripCostRules<T extends Record<string, unknown> | EstimateRules | null | undefined>(r: T): T {
   if (!r) return r;
   const o = structuredClone(r) as Record<string, unknown> & { kinds?: Record<string, Record<string, unknown>> };
-  for (const k of ["tapeCost", "hookCost"]) if (k in o) o[k] = 0;
-  if (o.kinds) for (const v of Object.values(o.kinds)) if (v && typeof v === "object" && "workCost" in v) v.workCost = 0;
+  if ("tapeCost" in o) o.tapeCost = null;
+  if ("hookCost" in o) o.hookCost = 0;
+  if (o.kinds) for (const v of Object.values(o.kinds)) if (v && typeof v === "object" && "workCost" in v) v.workCost = null;
   return o as T;
 }
 /** An estimate as a person may see it. */

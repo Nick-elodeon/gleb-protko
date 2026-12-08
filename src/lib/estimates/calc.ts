@@ -16,7 +16,8 @@ export type LineResult = {
   qtyAuto: number; qty: number; qtyManual: boolean;
   priceAuto: Cents; price: Cents; priceManual: boolean;
   discount: number; discountManual: boolean; total: Cents;
-  costUnit: Cents; cost: Cents;
+  /** Purchase price per unit; null = nobody entered it (shown «?», the margin is incomplete). */
+  costUnit: Cents | null; cost: Cents;
 };
 export type BlockResult = { id: string; kind: BlockKind; fold: number; base: number; lines: LineResult[]; total: Cents; vat: Cents; cost: Cents };
 export type ExtraResult = { id: string; qtyAuto: number | null; qty: number; total: Cents; cost: Cents };
@@ -30,7 +31,7 @@ export type PositionResult = {
   /** perWindow × windows (Kopējā summa of the position). */
   total: Cents; vat: Cents; cost: Cents;
 };
-export type CostRow = { key: "fabric" | "work" | "tape" | "hooks" | "rail" | "other"; name: string; qty: number; unit: Cents; total: Cents };
+export type CostRow = { key: "fabric" | "work" | "tape" | "hooks" | "rail" | "other"; name: string; qty: number; unit: Cents | null; total: Cents };
 export type Warning = { code: "no_size" | "no_price" | "blinds_min" | "delivery_manual" | "no_positions"; positionId?: string; blockId?: string; text?: string };
 export type EstimateResult = {
   positions: PositionResult[];
@@ -49,7 +50,8 @@ export type EstimateResult = {
   payments: { amount: Cents; balance: Cents }[];
   paid: Cents;
   balance: Cents;
-  cost: { rows: CostRow[]; total: Cents; margin: Cents; marginPercent: number | null; revenueNet: Cents };
+  /** `missing`: cost rows without a purchase price — the total and the margin count only the known ones (incomplete). */
+  cost: { rows: CostRow[]; total: Cents; margin: Cents; marginPercent: number | null; revenueNet: Cents; missing: string[]; complete: boolean };
   productType: string;
   warnings: Warning[];
 };
@@ -113,7 +115,7 @@ export function autoQuantities(b: Pick<BlockInput, "kind" | "fold">, p: Pick<Pos
   return { fold, fabric, work, tape, hooks };
 }
 
-type AutoPrice = { price: Cents; cost: Cents; found: boolean; discount: number };
+type AutoPrice = { price: Cents; cost: Cents | null; found: boolean; discount: number };
 /** Prices of a block from the live catalog and rules (no snapshots). The server snapshots these into `line.snap`. */
 export function livePrices(b: BlockInput, rules: EstimateRules, catalog: readonly CatalogItem[]): Record<LineKey, AutoPrice> {
   return autoPricesLive(b, rules, catalog);
@@ -121,12 +123,26 @@ export function livePrices(b: BlockInput, rules: EstimateRules, catalog: readonl
 /** The snapshot applies while the line's «Veids» is the one it was taken for. */
 export const snapValid = (l: { name: string; snap?: { name: string } | null }) => !!l.snap && norm(l.snap.name) === norm(l.name);
 
+/**
+ * Snapshots taken before 09.12 froze invented purchase rates (work 1.50 / 1.75 / 14.00 €, tape 0.90 €) and 0 for unknown fabrics:
+ * those read as «unknown». Hooks 0.02 € is real (the sheet's F86).
+ */
+const LEGACY_COST: Partial<Record<BlockKind, number>> = { tulle: 150, curtain: 175, blackout: 175, roman: 1400 };
+function snapCost(key: LineKey, kind: BlockKind, cost: Cents | null | undefined): Cents | null {
+  if (cost === null || cost === undefined) return null;
+  if (key === "hooks") return cost;
+  if (cost === 0) return null;
+  if (key === "work" && LEGACY_COST[kind] === cost) return null;
+  if (key === "tape" && cost === 90) return null;
+  return cost;
+}
+
 function autoPrices(b: BlockInput, rules: EstimateRules, catalog: readonly CatalogItem[]): Record<LineKey, AutoPrice> {
   const live = autoPricesLive(b, rules, catalog);
   const out = { ...live };
   for (const k of LINE_KEYS) {
     const l = b.lines[k];
-    if (l.snap && snapValid(l)) out[k] = { price: l.snap.price, cost: l.snap.cost, discount: l.snap.discount, found: true };
+    if (l.snap && snapValid(l)) out[k] = { price: l.snap.price, cost: snapCost(k, b.kind, l.snap.cost), discount: l.snap.discount, found: true };
   }
   return out;
 }
@@ -136,7 +152,7 @@ function autoPricesLive(b: BlockInput, rules: EstimateRules, catalog: readonly C
   const fab = findItem(catalog, ["fabric"], b.lines.fabric.name);
   const tape = findItem(catalog, ["tape"], b.lines.tape.name || rules.tapeName);
   return {
-    fabric: { price: fab?.price ?? 0, cost: fab?.cost ?? 0, found: !!fab?.price, discount: typeof fab?.data?.discount === "number" ? (fab.data.discount as number) : 0 },
+    fabric: { price: fab?.price ?? 0, cost: fab?.cost ?? null, found: !!fab?.price, discount: typeof fab?.data?.discount === "number" ? (fab.data.discount as number) : 0 },
     work: { price: k.workPrice, cost: k.workCost, found: true, discount: 0 },
     tape: { price: tape?.price ?? rules.tapePrice, cost: tape?.cost ?? rules.tapeCost, found: true, discount: 0 },
     hooks: { price: rules.hookPrice, cost: rules.hookCost, found: true, discount: 0 },
@@ -152,10 +168,10 @@ export function calcBlock(b: BlockInput, p: PositionInput, rules: EstimateRules,
     const price = l.price ?? pr[key].price;
     const discount = l.discount ?? pr[key].discount;
     const total = discounted(lineTotal(qty, price), discount);
-    const costUnit = l.cost ?? pr[key].cost;
+    const costUnit = l.cost ?? pr[key].cost ?? null;
     return {
       key, name: l.name, qtyAuto: q[key], qty, qtyManual: l.qty !== null, priceAuto: pr[key].price, price, priceManual: l.price !== null,
-      discount, discountManual: l.discount !== null, total, costUnit, cost: lineTotal(qty, costUnit),
+      discount, discountManual: l.discount !== null, total, costUnit, cost: costUnit === null ? 0 : lineTotal(qty, costUnit),
     };
   });
   const total = lines.reduce((s, l) => s + l.total, 0);
@@ -234,17 +250,19 @@ export function calcEstimate(doc: EstimateDoc, rules: EstimateRules, catalog: re
     pr.blocks.forEach((b) => {
       for (const l of b.lines) {
         if (!l.qty) continue;
-        rows.push({ key: l.key, name: l.key === "fabric" ? l.name : "", qty: r3(l.qty * pr.windows), unit: l.costUnit, total: lineTotal(l.qty * pr.windows, l.costUnit) });
+        rows.push({ key: l.key, name: l.key === "fabric" ? l.name : "", qty: r3(l.qty * pr.windows), unit: l.costUnit, total: l.costUnit === null ? 0 : lineTotal(l.qty * pr.windows, l.costUnit) });
       }
     });
     p.extras.forEach((e, j) => {
-      if (!e.cost) return;
+      if (!pr.extras[j].qty) return;
       const q = pr.extras[j].qty * pr.windows;
-      rows.push({ key: e.rail ? "rail" : "other", name: [e.name, e.variant].filter(Boolean).join(" "), qty: r3(q), unit: e.cost, total: lineTotal(q, e.cost) });
+      rows.push({ key: e.rail ? "rail" : "other", name: [e.name, e.variant].filter(Boolean).join(" "), qty: r3(q), unit: e.cost ?? null, total: e.cost == null ? 0 : lineTotal(q, e.cost) });
     });
   });
   if (doc.costOther) rows.push({ key: "other", name: "", qty: 1, unit: doc.costOther, total: doc.costOther });
   const costTotal = rows.reduce((s, r) => s + r.total, 0);
+  const COST_NAME: Record<CostRow["key"], string> = { fabric: "Audums", work: "Darbs", tape: "Lente", hooks: "Furnitūra", rail: "Stanga", other: "Citi" };
+  const missing = [...new Set(rows.filter((r) => r.unit === null).map((r) => (r.name ? `${COST_NAME[r.key]} ${r.name}` : COST_NAME[r.key])))];
   // Purchase prices are ex-VAT (Tkalns «prices WITHOUT 21% VAT»): margin is counted from the net revenue without delivery.
   const revenueNet = totalWithDiscount - d.price - fees - vatInside(totalWithDiscount - d.price - fees, rules.vatRate);
   const margin = revenueNet - costTotal;
@@ -253,7 +271,7 @@ export function calcEstimate(doc: EstimateDoc, rules: EstimateRules, catalog: re
     positions, windows: positions.reduce((s, p) => s + p.windows, 0) * floors, montage: positions.reduce((s, p) => s + p.montage * p.windows, 0) * floors,
     positionsTotal, fees, delivery: d.price, deliveryManual: d.manual, total, discount, totalWithDiscount, vat, net: totalWithDiscount - vat,
     payments, paid, balance: totalWithDiscount - paid,
-    cost: { rows, total: costTotal, margin, marginPercent: revenueNet > 0 ? Math.round((margin / revenueNet) * 1000) / 10 : null, revenueNet },
+    cost: { rows, total: costTotal, margin, marginPercent: revenueNet > 0 ? Math.round((margin / revenueNet) * 1000) / 10 : null, revenueNet, missing, complete: missing.length === 0 },
     productType: doc.productType.trim() || types.join(", "),
     warnings,
   };

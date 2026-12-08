@@ -255,7 +255,8 @@ describe("estimates API", () => {
     expect(back.doc.costOther).toBe(1500);
     expect(back.doc.positions[0].extras.find((x: { name: string }) => x.name === "Sliedes").cost).toBe(900);
     expect(back.doc.positions[0].blocks[0].lines.fabric.cost).toBe(700);
-    expect(back.rulesSnap.kinds.tulle.workCost).toBeGreaterThan(0);
+    expect(back.rulesSnap.hookCost).toBe(2); // the only known purchase rate (sheet F86); work / tape purchase stays unknown (null)
+    expect(back.rulesSnap.kinds.tulle.workCost).toBeNull();
   });
 
   it("H3: link / unlink an order returns the new document and revision; the next autosave goes through", async () => {

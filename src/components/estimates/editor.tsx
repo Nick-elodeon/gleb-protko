@@ -363,9 +363,11 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
             </table>
           </div>
           <div className="mt-3 grid gap-1 text-small sm:w-96 sm:ml-auto">
-            <Row k={t("estimates.ui.costTotal")}><b className="tabular-nums">{eur(r.cost.total)}</b></Row>
+            <Row k={r.cost.complete ? t("estimates.ui.costTotal") : t("estimates.ui.costKnown")}><b className="tabular-nums">{eur(r.cost.total)}</b></Row>
             <Row k={t("estimates.ui.revenueNet")}><span className="tabular-nums">{eur(r.cost.revenueNet)}</span></Row>
-            <Row k={t("estimates.ui.margin")}><b className={clsx("tabular-nums", r.cost.margin < 0 ? "text-bad-text" : "text-ok-text")}>{eur(r.cost.margin)}{r.cost.marginPercent !== null ? ` · ${String(r.cost.marginPercent).replace(".", ",")} %` : ""}</b></Row>
+            {r.cost.complete
+              ? <Row k={t("estimates.ui.margin")}><b className={clsx("tabular-nums", r.cost.margin < 0 ? "text-bad-text" : "text-ok-text")}>{eur(r.cost.margin)}{r.cost.marginPercent !== null ? ` · ${String(r.cost.marginPercent).replace(".", ",")} %` : ""}</b></Row>
+              : <Row k={t("estimates.ui.margin")}><span className="text-right text-warn-text">{t("estimates.ui.marginIncomplete", { list: r.cost.missing.slice(0, 6).join(", ") + (r.cost.missing.length > 6 ? "…" : "") })}</span></Row>}
           </div>
           <p className="mt-2 text-micro text-muted">{t("estimates.ui.costHint")}</p>
         </section>

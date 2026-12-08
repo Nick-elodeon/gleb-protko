@@ -15,17 +15,18 @@ export const DEFAULT_RULES: EstimateRules = {
   version: "sheet-2026-12-08",
   vatRate: 21,
   kinds: {
-    tulle: { fold: 2, allowance: 0.18, workHeight: 2, workMeters: 2, workPrice: 300, workCost: 150, tape: true, hooks: true },
-    curtain: { fold: 2, allowance: 0.25, workHeight: 4, workMeters: 3, workPrice: 350, workCost: 175, tape: true, hooks: true },
-    blackout: { fold: 1.5, allowance: 0.25, workHeight: 4, workMeters: 3, workPrice: 350, workCost: 175, tape: true, hooks: true },
-    roman: { fold: 1, allowance: 0, romanAdd: 0.35, workHeight: 0, workMeters: 0, workPrice: 3000, workCost: 1400, tape: false, hooks: false },
-    other: { fold: 1, allowance: 0, workHeight: 0, workMeters: 0, workPrice: 0, workCost: 0, tape: false, hooks: false },
+    tulle: { fold: 2, allowance: 0.18, workHeight: 2, workMeters: 2, workPrice: 300, workCost: null, tape: true, hooks: true },
+    curtain: { fold: 2, allowance: 0.25, workHeight: 4, workMeters: 3, workPrice: 350, workCost: null, tape: true, hooks: true },
+    blackout: { fold: 1.5, allowance: 0.25, workHeight: 4, workMeters: 3, workPrice: 350, workCost: null, tape: true, hooks: true },
+    roman: { fold: 1, allowance: 0, romanAdd: 0.35, workHeight: 0, workMeters: 0, workPrice: 3000, workCost: null, tape: false, hooks: false },
+    other: { fold: 1, allowance: 0, workHeight: 0, workMeters: 0, workPrice: 0, workCost: null, tape: false, hooks: false },
   },
   tapeExtra: 0.1,
   fabricRound: 0.1,
   tapeName: "1:2",
   tapePrice: 250,
-  tapeCost: 90,
+  /** Purchase prices of work and tape are unknown (empty in all 299 sheets): null, never invented. Hooks 0.02 € — F86 of the sheet. */
+  tapeCost: null,
   hooksPerMeter: 15,
   hookPrice: 6,
   hookCost: 2,
@@ -40,6 +41,9 @@ export const DEFAULT_RULES: EstimateRules = {
   tkalnsMarkup: 2.42,
 };
 
+const LEGACY_WORK_COST: Partial<Record<keyof EstimateRules["kinds"], number>> = { tulle: 150, curtain: 175, blackout: 175, roman: 1400 };
+const LEGACY_TAPE_COST = 90;
+
 type Partial2<T> = { [K in keyof T]?: T[K] extends Record<string, unknown> ? Partial2<T[K]> : T[K] };
 
 /** Rules from the DB / analysts over the defaults (deep for `kinds` and `montage`; arrays replace). Unknown keys are ignored. */
@@ -49,11 +53,13 @@ export function mergeRules(over: Partial2<EstimateRules> | null | undefined, bas
   for (const k of Object.keys(kinds) as (keyof EstimateRules["kinds"])[]) {
     const o = over.kinds?.[k];
     if (o && typeof o === "object") kinds[k] = { ...kinds[k], ...(o as object) };
+    // Before 09.12 the defaults carried invented purchase rates (1.50 / 1.75 / 14.00 €): a stored copy of exactly those is unknown.
+    if (kinds[k].workCost === LEGACY_WORK_COST[k]) kinds[k] = { ...kinds[k], workCost: null };
   }
   const pick = <K extends keyof EstimateRules>(k: K): EstimateRules[K] => (over[k] !== undefined && typeof over[k] === typeof base[k] ? (over[k] as EstimateRules[K]) : base[k]);
   return {
     version: pick("version"), vatRate: pick("vatRate"), kinds,
-    tapeExtra: pick("tapeExtra"), fabricRound: pick("fabricRound"), tapeName: pick("tapeName"), tapePrice: pick("tapePrice"), tapeCost: pick("tapeCost"),
+    tapeExtra: pick("tapeExtra"), fabricRound: pick("fabricRound"), tapeName: pick("tapeName"), tapePrice: pick("tapePrice"), tapeCost: over.tapeCost === null || over.tapeCost === LEGACY_TAPE_COST ? null : typeof over.tapeCost === "number" ? over.tapeCost : base.tapeCost,
     hooksPerMeter: pick("hooksPerMeter"), hookPrice: pick("hookPrice"), hookCost: pick("hookCost"),
     hooksRound: over.hooksRound === "ceil" || over.hooksRound === "none" ? over.hooksRound : base.hooksRound,
     montage: { ...base.montage, ...(over.montage ?? {}) },

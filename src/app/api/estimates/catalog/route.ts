@@ -31,7 +31,7 @@ export const POST = route(async (req: Request) => {
   if (b.op === "create") return json({ item: await createCatalogItem(b, cost) }, 201);
   if (b.op === "update") { const { op: _op, id, ...patch } = b; void _op; return json({ item: await updateCatalogItem(id, patch, cost) }); }
   // Without the cost right the screen never saw purchase rates: keep the stored ones instead of the zeros it sends back.
-  const next = b.rules as unknown as Record<string, unknown> & { kinds: Record<string, { workCost: number }>; tapeCost: number; hookCost: number };
+  const next = b.rules as unknown as Record<string, unknown> & { kinds: Record<string, { workCost: number | null }>; tapeCost: number | null; hookCost: number };
   if (!cost) {
     const cur = await loadRules();
     next.tapeCost = cur.tapeCost; next.hookCost = cur.hookCost;

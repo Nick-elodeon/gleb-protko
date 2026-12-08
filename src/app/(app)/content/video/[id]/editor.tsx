@@ -171,7 +171,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     try {
       const m = await probeVideoFile(f);
       if (Math.abs(m.duration - doc.duration) > Math.max(0.5, doc.duration * 0.02)) { setFileState("mismatch"); say(`Длительность файла ${m.duration.toFixed(1)} с, а в проекте ${doc.duration.toFixed(1)} с. Это другой ролик.`, "bad"); return; }
-      if (f.size > VIDEO_LIMITS.maxBytes) { say("Файл больше 100 МБ.", "bad"); return; }
+      if (f.size > VIDEO_LIMITS.maxBytes) { say("Файл больше 300 МБ.", "bad"); return; }
       if (remember) await putFile(sourceKey(project.id), f);
       setFile(f); setMeta({ width: m.width, height: m.height }); setFileState("ready");
       // a file picked on this device and not on the server yet: it goes to the business's materials, so the project opens on any device

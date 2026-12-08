@@ -95,7 +95,7 @@ export async function createProject(s: Session, input: CreateInput): Promise<Vid
   if (!parsed.ok) throw new HttpError(400, parsed.error);
   parsed.doc = await withCheckedMaterials(await withCheckedMusic(parsed.doc, input.business), input.business);
   if (input.source) {
-    if (input.source.bytes > VIDEO_LIMITS.maxBytes) throw new HttpError(413, "Файл больше 100 МБ.");
+    if (input.source.bytes > VIDEO_LIMITS.maxBytes) throw new HttpError(413, "Файл больше 300 МБ.");
     if (input.source.durationSec > VIDEO_LIMITS.maxTotalSeconds + 0.05) throw new HttpError(413, `Ролик длиннее ${VIDEO_LIMITS.maxTotalSeconds} с.`);
   }
   if (parsed.doc.duration > VIDEO_LIMITS.maxTotalSeconds + 0.05) throw new HttpError(413, `Ролик длиннее ${VIDEO_LIMITS.maxTotalSeconds} с.`);

@@ -71,7 +71,7 @@ export function wavToFloat(wav: Buffer): Float32Array {
 
 type JobState = { done: boolean; log: string[]; result?: QualityResult; error?: string; at: number; userId: string; projectId: string };
 const jobs = new Map<string, JobState>();
-export const MAX_SPEECH_SEC = 62;
+export const MAX_SPEECH_SEC = 182;
 
 /** Starts the recognition of a clip's sound for this project; returns the job id. */
 export async function startSpeechJob(s: Session, projectId: string, wav: Buffer, language: "lv" | "ru" | "en"): Promise<{ job: string; engines: SpeechEngine[] }> {

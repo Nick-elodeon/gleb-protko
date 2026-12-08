@@ -686,7 +686,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       }
     }
     const buf = await readFile(out);
-    if (buf.length > VIDEO_LIMITS.maxBytes) throw new HttpError(413, "Черновик вышел больше 100 МБ. Выберите меньше видео.");
+    if (buf.length > VIDEO_LIMITS.maxBytes) throw new HttpError(413, "Черновик вышел больше 300 МБ. Выберите меньше видео.");
     const outProbe = await probe(out);
 
     // 5. the draft as a pool material of the business, the project with the words on the new timeline

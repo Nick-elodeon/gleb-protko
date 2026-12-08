@@ -1,8 +1,8 @@
-/** Limits of the video editor (Social Assist: up to 3 files, 100 MB each, 60 s in total). Pure: used by the page and the tests. */
+/** Limits of the video editor (SA had 100 MB / 60 s; owner 08.12: his Reels run 70+ s — 3 min, 300 MB). Pure: used by the page and the tests. */
 export const VIDEO_LIMITS = {
   maxFiles: 3,
-  maxBytes: 100 * 1024 * 1024,
-  maxTotalSeconds: 60,
+  maxBytes: 300 * 1024 * 1024,
+  maxTotalSeconds: 180,
   /** Gemini transcription accepts a short mono recording only (gateway: 8 MB). 16 kHz 16-bit mono ≈ 1.9 MB per minute. */
   maxAudioBytes: 6 * 1024 * 1024,
   /** Upload of the exported MP4 to the library. */

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireSession } from "@/lib/auth";
 import { route, json, parseBody, uuidParam } from "@/lib/http";
 import { assertVideoEnabled } from "@/lib/video-editor/service";
+import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { HttpError } from "@/lib/auth";
 import { recogniseProjectSpeech, storedProjectSpeech } from "@/lib/video-editor/project-speech";
 import { speechJobState, startSpeechJob } from "@/lib/video-editor/speech-engines";
@@ -29,13 +30,13 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   const s = await requireSession("viewer");
   await assertVideoEnabled();
   const id = uuidParam((await params).id);
-  // multipart (08.12): the clip's SOUND (16 kHz mono WAV, ≤ 62 s — never the video) → recognition by quality (cloud with word times
+  // multipart (08.12): the clip's SOUND (16 kHz mono WAV, ≤ VIDEO_LIMITS.maxSpeechSeconds — never the video) → recognition by quality (cloud with word times
   // where the brand allows it, whisper.cpp beam 5 on our server), each result guarded and checked for coverage; poll GET ?job=
   if ((req.headers.get("content-type") ?? "").startsWith("multipart/form-data")) {
     const form = await req.formData();
     const audio = form.get("audio");
     if (!audio || typeof audio === "string") throw new HttpError(400, "INVALID_AUDIO");
-    if (audio.size > 44 + 62 * 16_000 * 2) throw new HttpError(413, "AUDIO_TOO_LARGE");
+    if (audio.size > 44 + VIDEO_LIMITS.maxSpeechSeconds * 16_000 * 2) throw new HttpError(413, "AUDIO_TOO_LARGE");
     return json(await startSpeechJob(s, id, Buffer.from(await audio.arrayBuffer()), Lang.parse(form.get("language"))));
   }
   const b = await parseBody(req, Body);

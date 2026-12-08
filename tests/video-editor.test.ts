@@ -141,12 +141,13 @@ describe("permissions and business scope", () => {
   });
 });
 
-describe("limits on the server (SA: 100 MB, 60 s)", () => {
-  it("refuses a file over 100 MB, a clip over 60 s, a document over 60 s; the edge passes", async () => {
-    await expect(svc.createProject(owner(), { business: "polar", title: "x", source: { name: "a.mp4", bytes: 100 * 1024 * 1024 + 1, durationSec: 10 }, doc: doc() })).rejects.toMatchObject({ status: 413 });
-    await expect(svc.createProject(owner(), { business: "polar", title: "x", source: { name: "a.mp4", bytes: 1000, durationSec: 61 }, doc: doc() })).rejects.toMatchObject({ status: 413 });
-    await expect(svc.createProject(owner(), { business: "polar", title: "x", doc: doc(61) })).rejects.toMatchObject({ status: 413 });
-    await expect(svc.createProject(owner(), { business: "polar", title: "x", source: { name: "a.mp4", bytes: 100 * 1024 * 1024, durationSec: 60 }, doc: doc(60) })).resolves.toBeTruthy();
+describe("limits on the server (owner 08.12: 300 MB, 180 s; SA had 100 MB, 60 s)", () => {
+  it("refuses a file over 300 MB, a clip over 180 s, a document over 180 s; the edge passes", async () => {
+    await expect(svc.createProject(owner(), { business: "polar", title: "x", source: { name: "a.mp4", bytes: 300 * 1024 * 1024 + 1, durationSec: 10 }, doc: doc() })).rejects.toMatchObject({ status: 413 });
+    await expect(svc.createProject(owner(), { business: "polar", title: "x", source: { name: "a.mp4", bytes: 1000, durationSec: 181 }, doc: doc() })).rejects.toMatchObject({ status: 413 });
+    await expect(svc.createProject(owner(), { business: "polar", title: "x", doc: doc(181) })).rejects.toMatchObject({ status: 413 });
+    await expect(svc.createProject(owner(), { business: "polar", title: "x", source: { name: "a.mp4", bytes: 300 * 1024 * 1024, durationSec: 180 }, doc: doc(180) })).resolves.toBeTruthy();
+    await expect(svc.createProject(owner(), { business: "polar", title: "x", source: { name: "a.mp4", bytes: 150 * 1024 * 1024, durationSec: 71 }, doc: doc(71) })).resolves.toBeTruthy();
   });
   it("a broken or oversized document is refused before it is stored", async () => {
     await expect(svc.createProject(owner(), { business: "polar", title: "x", doc: { nope: 1 } })).rejects.toMatchObject({ status: 400 });
@@ -155,12 +156,12 @@ describe("limits on the server (SA: 100 MB, 60 s)", () => {
     await expect(svc.saveVersion(owner(), p.id, { doc: big, baseVersion: 1 })).rejects.toMatchObject({ status: 400 });
     expect((await svc.getProject(owner(), p.id)).currentVersion).toBe(1);
   });
-  it("transcription: audio over the gateway limit, zero length, clip over 60 s are refused before any request", async () => {
+  it("transcription: audio over the gateway limit, zero length, clip over 180 s are refused before any request", async () => {
     const p = await make();
     const base = { mime: "audio/wav", seconds: 10, language: "en" as const, consent: true };
     await expect(vai.transcribeProject(owner(), p.id, { ...base, audio: Buffer.alloc(0) })).rejects.toMatchObject({ status: 400 });
     await expect(vai.transcribeProject(owner(), p.id, { ...base, audio: Buffer.alloc(9 * 1024 * 1024) })).rejects.toMatchObject({ status: 413 });
-    await expect(vai.transcribeProject(owner(), p.id, { ...base, audio: Buffer.alloc(100, 1), seconds: 75 })).rejects.toMatchObject({ status: 413 });
+    await expect(vai.transcribeProject(owner(), p.id, { ...base, audio: Buffer.alloc(100, 1), seconds: 181 })).rejects.toMatchObject({ status: 413 });
   });
 });
 

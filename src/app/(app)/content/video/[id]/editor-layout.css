@@ -26,6 +26,19 @@
   grid-template-areas: "top top" "center side" "bottom bottom";
 }
 
+/* captions mode (`?captions=1`): one bar under the top bar — «Делаю титры…» → «Титры готовы» + «Скачать видео с титрами» */
+.ed[data-mode=edit][data-capbar] {
+  grid-template-rows: 68px auto minmax(0, 1fr) clamp(264px, 32vh, 320px);
+  grid-template-areas: "top top" "capbar capbar" "center side" "bottom bottom";
+}
+.ed .ed-capbar { grid-area: capbar; order: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 24px; border-bottom: 1px solid var(--ed-line); background: var(--ed-panel); font-size: 15px; }
+.ed .ed-capbar[data-tone=ok] { background: color-mix(in srgb, theme("colors.ok") 12%, var(--ed-panel)); }
+.ed .ed-capbar .bad { color: theme("colors.bad-text"); }
+.ed .ed-capbar .ed-sp { flex: 1; }
+.ed .ed-capbar-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--ed-line); border-top-color: var(--ed-sel); }
+/* a video dragged over the editor */
+.ed-shell .ed-drop { position: absolute; inset: 12px; z-index: 58; display: grid; place-items: center; border: 3px dashed rgb(var(--accent)); border-radius: 18px; background: rgb(255 255 255 / 0.86); font-size: 20px; font-weight: 700; pointer-events: none; }
+
 /* top bar */
 .ed .ed-top { grid-area: top; display: flex; align-items: center; gap: 8px; padding: 0 24px; min-width: 0; border-bottom: 1px solid var(--ed-line); background: var(--ed-panel); }
 .ed .ed-top .ed-file { display: flex; flex-direction: column; min-width: 0; max-width: 520px; flex: 0 1 520px; line-height: 1.25; }

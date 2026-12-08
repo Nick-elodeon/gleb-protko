@@ -9,6 +9,7 @@
  * no engine heard is returned as «не распознано». Every step is written to a log the editor shows («Подробности распознавания»).
  * Jobs run in this process (a proxy does not keep one request open for minutes); the browser asks for the state.
  */
+import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { randomUUID } from "node:crypto";
 import { HttpError, type Session } from "@/lib/auth";
 import { assertCan } from "@/lib/auth/can";
@@ -71,7 +72,7 @@ export function wavToFloat(wav: Buffer): Float32Array {
 
 type JobState = { done: boolean; log: string[]; result?: QualityResult; error?: string; at: number; userId: string; projectId: string };
 const jobs = new Map<string, JobState>();
-export const MAX_SPEECH_SEC = 182;
+export const MAX_SPEECH_SEC = VIDEO_LIMITS.maxSpeechSeconds;
 
 /** Starts the recognition of a clip's sound for this project; returns the job id. */
 export async function startSpeechJob(s: Session, projectId: string, wav: Buffer, language: "lv" | "ru" | "en"): Promise<{ job: string; engines: SpeechEngine[] }> {

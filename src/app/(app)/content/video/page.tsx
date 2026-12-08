@@ -32,15 +32,15 @@ export default async function VideoPage({ searchParams }: { searchParams: Promis
   const materials = businesses.length ? await recentVideoMaterials(s, 300) : [];
   return (
     <div className="space-y-5">
-      <p className="text-sm text-muted">
-        Монтаж ролика: речь в текст, вырезы, титры, музыка
-        <InfoTip text="Видео остаётся на этом компьютере и никуда не отправляется, пока вы сами не нажмёте «Отправить в пост»." label="Куда идёт видео" />
-      </p>
       {businesses.length > 0 ? (
         <VideoStart businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} defaults={defaults} languages={languages} limits={{ files: VIDEO_LIMITS.maxFiles, mb: VIDEO_LIMITS.maxBytes / 1048576, seconds: VIDEO_LIMITS.maxTotalSeconds }} />
       ) : (
         <div className="card p-4 text-sm text-muted">Создавать ролики может менеджер, владелец и SMM. Ваши проекты ниже можно только смотреть.</div>
       )}
+      <p className="text-sm text-muted" data-testid="video-intro">
+        Монтаж ролика: речь в текст, вырезы, титры, музыка
+        <InfoTip text="Видео остаётся на этом компьютере и никуда не отправляется, пока вы сами не нажмёте «Отправить в пост»." label="Куда идёт видео" />
+      </p>
       {businesses.length > 0 && (
         <FromMaterials businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} languages={languages} preselectAsset={sp.asset} preBusiness={sp.biz} preLang={sp.lang === "lv" || sp.lang === "ru" || sp.lang === "en" ? sp.lang : undefined} preBrief={sp.brief} maxClips={FROM_MATERIALS.maxClips}
           materials={materials.map((m) => ({ id: m.id, assetId: m.assetId, name: m.title || m.name || "видео", bytes: m.bytes, durationSec: m.durationSec, business: m.business, createdAt: m.createdAt.toISOString() }))} />

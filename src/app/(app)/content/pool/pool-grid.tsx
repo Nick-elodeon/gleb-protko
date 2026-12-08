@@ -10,6 +10,7 @@ import { Icon } from "@/components/ui";
 import { SelectionBar } from "@/components/ui/selection-bar";
 import { useToast } from "@/components/ui/toast";
 import { restorePatch } from "@/lib/pool/bulk-undo";
+import { captionsOnlyHref } from "@/lib/video-editor/speech-source";
 
 const LAYOUT_KEY = "gp-pool-layout";
 
@@ -53,6 +54,20 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
     if (ok.length) toast.undo(text, async () => { for (const c of ok) await send(c.id, undo(c)); router.refresh(); window.location.reload(); }); else setErr(t("content.poolView.neSpravilis", { n: failed }));
   }
 
+  /** «Титры» on a video card: one click → a captions-only project from this pool video (brand language), the editor builds them. */
+  const [capBusy, setCapBusy] = useState<string | null>(null);
+  async function captions(c: PoolCard) {
+    if (!c.assetId || !c.business || capBusy) return;
+    setCapBusy(c.id); setErr(null);
+    try {
+      const r = await fetch("/api/video/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ business: c.business, fromAsset: c.assetId, captionsOnly: true }) });
+      const j = (await r.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (!r.ok || !j.url) { setErr(j.error ?? t("content.poolGrid.titryFail")); setCapBusy(null); return; }
+      router.push(captionsOnlyHref(j.url));
+    } catch { setErr(t("content.poolGrid.titryFail")); setCapBusy(null); }
+  }
+  const canCaption = (c: PoolCard) => canWrite && c.kind === "video" && !!c.assetId && !!c.business;
+
   async function more() {
     if (!cursor) return;
     setBusy(true); setErr(null);
@@ -95,6 +110,7 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
         dayPicked={selecting ? (xs) => { const n = xs.filter((x) => picked.has(x.id)).length; return n === 0 ? "none" : n === xs.length ? "all" : "some"; } : undefined}
         onPickDay={selecting ? (xs, on) => setPicked((cur) => { const n = new Set(cur); xs.forEach((x) => (on ? n.add(x.id) : n.delete(x.id))); return n; }) : undefined}
         render={(c) => (
+          <div className="relative">
             <button onClick={() => (selecting ? toggle(c.id) : setOpen(c))} aria-pressed={selecting ? picked.has(c.id) : undefined} className={clsx("relative block w-full overflow-hidden rounded-xl bg-white text-left ring-1", layout === "list" && "flex items-stretch", picked.has(c.id) ? "ring-2 ring-primary" : "ring-line")}>
               {selecting && <input type="checkbox" tabIndex={-1} readOnly checked={picked.has(c.id)} aria-label={t("content.poolView.vybratMaterial")} className="pointer-events-none absolute left-2 top-2 z-10 h-5 w-5" />}
               <div className={clsx("bg-surface-sunken", layout === "grid" ? "aspect-square" : "h-20 w-24 shrink-0")}>
@@ -105,6 +121,12 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
                 {c.note && <div className="line-clamp-2 text-xs">{c.note}</div>}
               </div>
             </button>
+            {!selecting && canCaption(c) && (
+              <button type="button" className="btn-primary absolute right-2 top-2 z-10 min-h-[36px] px-3 text-sm shadow" disabled={!!capBusy} onClick={() => void captions(c)} data-testid="pool-captions">
+                {capBusy === c.id ? t("content.poolGrid.titryBusy") : t("content.poolGrid.titry")}
+              </button>
+            )}
+          </div>
         )} />
       {selecting && picked.size > 0 && (
         <SelectionBar count={picked.size} total={items.length} onAll={() => setPicked(new Set(items.map((c) => c.id)))} onClear={clearPicked}>
@@ -132,6 +154,9 @@ export function PoolGrid({ initial, nextCursor, query, canWrite, canConsent, tab
                     className={`flex-1 rounded-full px-3 py-1.5 text-sm font-semibold ${open.business === b ? "bg-primary text-white" : "bg-white text-muted ring-1 ring-line"}`}>{BIZ[b]}</button>
                 ))}
               </div>
+              {open.kind === "video" && open.assetId && (canCaption(open)
+                ? <button type="button" className="btn-primary min-h-[48px] w-full text-base" disabled={!!capBusy} onClick={() => void captions(open)} data-testid="pool-open-captions">{capBusy === open.id ? t("content.poolGrid.titryBusy") : t("content.poolGrid.titryBig")}</button>
+                : <p className="text-xs text-muted">{t("content.poolGrid.titryNoBrand")}</p>)}
               {open.assetId && (open.kind === "photo" || open.kind === "video") && (
                 <div className="grid grid-cols-2 gap-2">
                   {FORMATS.filter(([f]) => f !== "reel" || open.kind === "video").map(([f, label]) => <a key={f} className="btn-primary text-center" href={f === "reel" ? `/content/video?asset=${open.assetId}` : `/content/studio?asset=${open.assetId}&format=${f}`}>{t("content.poolGrid.sdelat")} {label}</a>)}

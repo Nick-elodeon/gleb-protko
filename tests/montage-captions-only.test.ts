@@ -96,7 +96,8 @@ describe("the screens: «Только титры» everywhere a single video ent
     expect(start).toMatch(/const doc = auto \? \{ \.\.\.withText, autoMontage:/);
     expect(start).toContain('const auto = mode === "auto"');
     expect(start).toContain('mode === "captions" ? captionsOnlyHref(');
-    expect(ru["montage.start.captionsOnly"]).toBe("Только титры");
+    expect(ru["montage.start.captionsOnly"]).toBe("Сделать титры");
+    expect(ru["montage.start.create"]).toBe("Смонтировать с ИИ");
   });
   it("the editor: ?captions=1 opens «Титры», gets the words by itself and builds captions — no AI call, no autoMontage", () => {
     expect(editor).toMatch(/captionsOnly \? "captions"/);
@@ -104,7 +105,7 @@ describe("the screens: «Только титры» everywhere a single video ent
     const fn = editor.slice(editor.indexOf("const startCaptionsOnly"), editor.indexOf("useEffect(", editor.indexOf("const startCaptionsOnly")));
     expect(fn).toContain("getWords(lang)");
     expect(fn).not.toMatch(/claude|\/plan|\/edl|broll|zoom/iu);
-    expect(ru["montage.capOnly.ready"]).toBe("Титры готовы — проверьте и нажмите «Экспорт»");
+    expect(ru["montage.capOnly.ready"]).toBe("Титры готовы");
     expect(ru["montage.speech.running"]).toBe("Распознаю речь… {pct}%");
   });
   it("auto-montage without words: the words come first, the 4-second «нет расшифровки» error is gone; silent → «Смонтировать без титров»", () => {
@@ -171,6 +172,15 @@ describe("server: stored words, whisper.cpp on our server, a captions project fr
     expect(d.words).toEqual([]);
     expect(d.sourceAssetId).toBe(asset);
     expect(d.speechLanguage).toBe("lv");
+  });
+  it("«Титры» on a pool card sends no language: the brand's first language is used; a 71 s clip fits (limit 180 s)", async () => {
+    const asset = await poolVideo("homestory", { durationSec: 71 });
+    const r = await svc.createCaptionsProjectFromAsset(owner, { business: "homestory", assetId: asset });
+    const d = (await svc.getVersion(owner, r.id, 1)).doc as Record<string, unknown>;
+    const { getBrand } = await import("@/lib/posts");
+    const first = (await getBrand("homestory")).defaultLanguages[0];
+    expect(d.speechLanguage).toBe(first === "lv" || first === "en" ? first : "ru");
+    expect(d.autoMontage).toBeUndefined();
   });
   it("another business's video, or one too long for the editor, is refused", async () => {
     const asset = await poolVideo("homestory");

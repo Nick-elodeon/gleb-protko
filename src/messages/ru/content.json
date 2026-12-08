@@ -1641,5 +1641,10 @@
   "content.home.statusPublished": "Опубликован",
   "content.home.statusFailed": "Не опубликован",
   "content.home.statusRejected": "Отклонён",
-  "content.home.statusOther": "В работе"
+  "content.home.statusOther": "В работе",
+  "content.poolGrid.titry": "Титры",
+  "content.poolGrid.titryBig": "Сделать титры",
+  "content.poolGrid.titryBusy": "Создаю…",
+  "content.poolGrid.titryFail": "Не получилось создать проект титров. Попробуйте ещё раз.",
+  "content.poolGrid.titryNoBrand": "Чтобы сделать титры, выберите бренд видео."
 }

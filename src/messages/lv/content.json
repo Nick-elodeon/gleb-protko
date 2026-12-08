@@ -1641,5 +1641,10 @@
   "content.home.statusPublished": "Publicēts",
   "content.home.statusFailed": "Nav publicēts",
   "content.home.statusRejected": "Noraidīts",
-  "content.home.statusOther": "Procesā"
+  "content.home.statusOther": "Procesā",
+  "content.poolGrid.titry": "Titri",
+  "content.poolGrid.titryBig": "Izveidot titrus",
+  "content.poolGrid.titryBusy": "Veidoju…",
+  "content.poolGrid.titryFail": "Neizdevās izveidot titru projektu. Mēģiniet vēlreiz.",
+  "content.poolGrid.titryNoBrand": "Lai izveidotu titrus, izvēlieties video zīmolu."
 }

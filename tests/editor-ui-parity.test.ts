@@ -247,7 +247,9 @@ describe("selection", () => {
     for (const id of ["caption-list", "row-insp", "redo-captions", "empty-captions", "make-captions", "make-automontage"]) expect(tools).toContain(`"${id}"`);
     // 08.12: the «Только титры» / «Сделать титры» status card stands above the list
     expect(editor).toMatch(/x\.id === "captions" && <><CaptionsOnlyStatus ed=\{ed\} onText=\{[^}]*\} \/><CaptionList/);
-    expect(editor).toContain("montage.list.redoConfirm");
+    // owner 08.12: no confirm — «Сделать титры заново» runs at once, ↶ brings the old captions back
+    expect(editor).toContain("montage.list.redoStarted");
+    expect(editor).not.toContain("montage.list.redoConfirm");
   });
   it("F5: punch zooms — flagged on the timeline with ×, a removed one stays removed after a revision (SA removedPunches)", () => {
     const items = itemsOf(doc({ zooms: [{ start: 3, end: 3.6, scale: 1.12, snap: true }, { start: 10, end: 12, scale: 1.04 }] }) as never);

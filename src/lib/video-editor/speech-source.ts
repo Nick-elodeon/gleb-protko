@@ -152,3 +152,10 @@ export const CAPTIONS_ONLY_PARAM = "captions";
 export function captionsOnlyHref(url: string): string {
   return `${url}${url.includes("?") ? "&" : "?"}${CAPTIONS_ONLY_PARAM}=1`;
 }
+
+/**
+ * A video dropped on the editor of a project that already has its file: it is kept in this browser (IndexedDB) under this key and the
+ * start screen opens with `?dropped=1`, reads it and offers «Сделать титры» at once (nothing goes to the server before a button).
+ */
+export const DROPPED_FILE_KEY = "drop:pending";
+export const DROPPED_PARAM = "dropped";

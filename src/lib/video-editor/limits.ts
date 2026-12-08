@@ -5,6 +5,9 @@ export const VIDEO_LIMITS = {
   maxTotalSeconds: 180,
   /** Gemini transcription accepts a short mono recording only (gateway: 8 MB). 16 kHz 16-bit mono ≈ 1.9 MB per minute. */
   maxAudioBytes: 6 * 1024 * 1024,
+  /** The clip's sound sent to our server for recognition (16 kHz mono WAV): the whole editor limit + a margin (08.12: was 62 s, so a
+   *  71 s clip silently fell back to the in-browser Whisper — «модель загружается» for minutes). 182 s ≈ 5.8 MB < maxAudioBytes. */
+  maxSpeechSeconds: 182,
   /** Upload of the exported MP4 to the library. */
   maxExportBytes: 200 * 1024 * 1024,
   /** Versions kept per project (oldest are removed). */

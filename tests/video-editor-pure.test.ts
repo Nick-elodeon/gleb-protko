@@ -29,7 +29,7 @@ function project(duration = 20) {
   return withWords(emptyProject(style(), duration), wordsFromText(SCRIPT, duration, [{ start: 0.5, end: duration - 0.5 }]), "en");
 }
 
-describe("limits (SA: 3 files, 100 MB, 60 s in total)", () => {
+describe("limits (owner 08.12: 3 files, 300 MB, 180 s in total; SA had 100 MB / 60 s)", () => {
   const ok = { name: "a.mp4", type: "video/mp4", bytes: 5_000_000, seconds: 20 };
   it("accepts a normal set", () => { expect(checkSources([ok, { ...ok, name: "b.mov" }, { ...ok, name: "c.webm", type: "" }])).toEqual([]); });
   it("refuses an empty pick, a fourth file, a non-video, an empty file", () => {
@@ -38,13 +38,16 @@ describe("limits (SA: 3 files, 100 MB, 60 s in total)", () => {
     expect(checkSources([{ name: "x.pdf", type: "application/pdf", bytes: 10 }]).map((p) => p.code)).toEqual(["not_video"]);
     expect(checkSources([{ ...ok, bytes: 0 }]).map((p) => p.code)).toContain("zero_length");
   });
-  it("100 MB is the edge: 100 MB passes, one byte more does not", () => {
+  it("300 MB is the edge: 300 MB passes, one byte more does not", () => {
+    expect(VIDEO_LIMITS.maxBytes).toBe(300 * 1024 * 1024);
     expect(checkSources([{ ...ok, bytes: VIDEO_LIMITS.maxBytes }])).toEqual([]);
     expect(checkSources([{ ...ok, bytes: VIDEO_LIMITS.maxBytes + 1 }]).map((p) => p.code)).toEqual(["too_big"]);
   });
-  it("60 s is the sum over files, not per file", () => {
-    expect(checkSources([{ ...ok, seconds: 30 }, { ...ok, seconds: 30 }])).toEqual([]);
-    expect(checkSources([{ ...ok, seconds: 30 }, { ...ok, seconds: 31 }]).map((p) => p.code)).toEqual(["too_long"]);
+  it("180 s is the sum over files, not per file (the owner's 71 s Reel passes)", () => {
+    expect(VIDEO_LIMITS.maxTotalSeconds).toBe(180);
+    expect(checkSources([{ ...ok, seconds: 71 }])).toEqual([]);
+    expect(checkSources([{ ...ok, seconds: 90 }, { ...ok, seconds: 90 }])).toEqual([]);
+    expect(checkSources([{ ...ok, seconds: 90 }, { ...ok, seconds: 91 }]).map((p) => p.code)).toEqual(["too_long"]);
   });
   it("a file whose duration is not known yet passes the first check", () => {
     expect(checkSources([{ name: "a.mp4", type: "video/mp4", bytes: 1 }])).toEqual([]);
@@ -226,7 +229,9 @@ describe("audio helpers", () => {
     expect(new DataView(wav.buffer).getUint32(24, true)).toBe(rate);
   });
   it("one minute of 16 kHz mono fits the audio limit sent for transcription", () => {
-    expect(44 + 60 * 16000 * 2).toBeLessThan(VIDEO_LIMITS.maxAudioBytes);
+    expect(44 + VIDEO_LIMITS.maxSpeechSeconds * 16000 * 2).toBeLessThan(VIDEO_LIMITS.maxAudioBytes);
+    // the whole clip's sound goes to our server for recognition (was 62 s: a 71 s clip fell back to the in-browser model)
+    expect(VIDEO_LIMITS.maxSpeechSeconds).toBeGreaterThanOrEqual(VIDEO_LIMITS.maxTotalSeconds);
     expect(resampleLinear(tone(1, 0.1), rate, 16000).length).toBe(16000);
   });
   it("the mix drops cut parts and has the output length", () => {

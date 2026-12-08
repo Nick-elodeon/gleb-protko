@@ -116,7 +116,7 @@ export async function createProject(s: Session, input: CreateInput): Promise<Vid
  * `?captions=1`, gets the words (stored server words first) and builds the brand captions. The video must fit the editor's limits
  * (it is opened in the browser); a longer one goes through «Собрать черновик». A video material of this business (or «Общее») only.
  */
-export async function createCaptionsProjectFromAsset(s: Session, input: { business: Business; assetId: string; language: "lv" | "ru" | "en" }): Promise<{ id: string; url: string }> {
+export async function createCaptionsProjectFromAsset(s: Session, input: { business: Business; assetId: string; language?: "lv" | "ru" | "en" }): Promise<{ id: string; url: string }> {
   assertCan(s, "content.write", { business: input.business }, "Недостаточно прав для монтажа видео.");
   const { materialOfAsset } = await import("@/lib/pool/gate");
   const m = await materialOfAsset(input.assetId);
@@ -126,10 +126,19 @@ export async function createCaptionsProjectFromAsset(s: Session, input: { busine
   const duration = +(a.durationSec ?? 0).toFixed(3);
   if (duration <= 0) throw new HttpError(400, "Не удалось узнать длину видео.");
   const defaults = await projectDefaults(input.business);
-  const doc = { speechLanguage: input.language, duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...startMusic(defaults), sourceAssetId: a.id };
+  // «Титры» on a pool video card: no language picked — the brand's first language (HomeStory LV), as on the start screen
+  const language = input.language ?? await brandSpeechLanguage(input.business);
+  const doc = { speechLanguage: language, duration, cuts: [], words: [], cards: [], overlays: [], zooms: [], captionOff: [], style: defaults.style, frame: defaults.frame, ...startMusic(defaults), sourceAssetId: a.id };
   const name = (a.originalName ?? "video.mp4").slice(0, 200);
-  const p = await createProject(s, { business: input.business, title: name.replace(/\.[^.]+$/, ""), source: { name, bytes: a.bytes, durationSec: duration }, language: input.language, doc });
+  const p = await createProject(s, { business: input.business, title: name.replace(/\.[^.]+$/, ""), source: { name, bytes: a.bytes, durationSec: duration }, language, doc });
   return { id: p.id, url: `/content/video/${p.id}?source=${a.id}` };
+}
+
+/** The speech language a new project of this business starts with: the brand's first language (as the start screen preselects). */
+async function brandSpeechLanguage(business: Business): Promise<"lv" | "ru" | "en"> {
+  const { getBrand } = await import("@/lib/posts");
+  const l = (await getBrand(business)).defaultLanguages[0];
+  return l === "lv" || l === "en" ? l : "ru";
 }
 
 export type SaveInput = { doc: unknown; baseVersion: number; source?: VideoVersionSource; note?: string | null; aiRunId?: string | null };

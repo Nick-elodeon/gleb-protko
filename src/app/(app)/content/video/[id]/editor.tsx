@@ -1,5 +1,5 @@
 "use client";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { api, errorMessage } from "@/lib/api-client";
@@ -12,7 +12,7 @@ import type { MontageProject, Rect } from "@/lib/montage/types";
 import { commit, commitSince, redo as histRedo, setLive, undo as histUndo, canRedo, canUndo, historyOf, type History } from "@/lib/video-editor/history";
 import { bandFractions, clampMove, keepFonts, moveAnim } from "@/lib/video-editor/plaques";
 import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
-import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
+import { ACCEPTED_VIDEO_EXT, VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { decodeAudio, analyzeAudio, probeVideoFile, type AudioAnalysis, type DecodedAudio } from "@/lib/video-editor/client/media";
 import { deleteFile, getFile, musicKey, putFile, sourceKey } from "@/lib/video-editor/client/idb";
 import { fetchLibraryTrack } from "@/lib/video-editor/client/music";
@@ -28,7 +28,7 @@ import { markAutoMontageStarted, pendingAutoMontage } from "@/lib/video-editor/a
 import { spansClock, type GuardSpan } from "@/lib/montage/asr-guard";
 import { speechRegions } from "@/lib/montage/vad-timings";
 import { encodeWav } from "@/lib/montage/cloud-asr";
-import { CAPTIONS_ONLY_PARAM, obtainSpeechWords, serverSourceAsset, serverSpeech, speechPercent, type DeviceResult, type ServerResult, type SpeechOutcome } from "@/lib/video-editor/speech-source";
+import { CAPTIONS_ONLY_PARAM, DROPPED_FILE_KEY, DROPPED_PARAM, obtainSpeechWords, serverSourceAsset, serverSpeech, speechPercent, type DeviceResult, type ServerResult, type SpeechOutcome } from "@/lib/video-editor/speech-source";
 import { detectLanguage } from "@/lib/video-editor/caption-text";
 import type { EditorProps } from "./editor-types";
 import type { Ed } from "./ed";
@@ -47,7 +47,6 @@ import { projectFromClaude, type ClaudeMontagePlan } from "@/lib/montage/claude/
 import { useClaudeMontage, type TextHit } from "./claude-montage";
 import { BrandSuggestCard } from "./panel-brand-suggest";
 import { CaptionList, InsertPicker, SelectionInspector, TimelineToolbar } from "./timeline-tools";
-import { ConfirmDialog } from "@/components/ui/confirm";
 import { AutoRunDialog } from "./auto-run";
 import type { ExportState } from "./panel-publish";
 import type { AutoPhase } from "@/lib/video-editor/editor-ui";
@@ -153,6 +152,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const map = useMemo(() => (mp.cuts?.length ? buildTimeMap(mp.duration, mp.cuts) : null), [mp.cuts, mp.duration]);
   const outDur = map?.outputDuration ?? mp.duration;
   const dirty = hist.present !== saved.doc;
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
 
   const say = useCallback((text: string, tone: "ok" | "bad" | "info" = "info") => setMsg({ tone, text }), []);
 
@@ -292,7 +293,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       let wave: Float32Array | null = null;
       try { wave = await (await import("@remotion/whisper-webgpu")).resampleTo16Khz({ file }); } catch (e) { log(`sound: not decoded here — ${String((e as Error)?.message ?? e).slice(0, 120)}`); }
       const regions = wave ? speechRegions(wave, 16_000) : undefined;
-      const wav = wave && wave.length / 16_000 <= 62 ? encodeWav(wave) : null;
+      const wav = wave && wave.length / 16_000 <= VIDEO_LIMITS.maxSpeechSeconds ? encodeWav(wave) : null;
       let job = "";
       const out = await obtainSpeechWords({
         noAudio: audioState === "none", duration: doc.duration, regions, log,
@@ -610,6 +611,17 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const [cancelSignal, setCancelSignal] = useState(0);
   const [exportState, setExportState] = useState<ExportState | null>(null);
   const startRender = useCallback(() => { setExportState((x) => (x ? { ...x, url: null, error: "" } : x)); setVisited((v) => (v.has("publish") ? v : new Set(v).add("publish"))); setAutoRender(true); setExportSignal((n) => n + 1); }, []);
+  // «Скачать видео с титрами» (captions mode top bar): one click renders the reel here and the file downloads as soon as it is ready
+  const [wantDownload, setWantDownload] = useState(false);
+  const downloadCaptioned = useCallback(() => {
+    if (exportState?.url && !exportState.running && !dirtyRef.current) { saveBlobUrl(exportState.url, `${(title || "video").replace(/[^\p{L}\p{N}_-]+/gu, "-")}.mp4`); return; }
+    setWantDownload(true); startRender();
+  }, [exportState, title, startRender]);
+  useEffect(() => {
+    if (!wantDownload || !exportState || exportState.running) return;
+    if (exportState.url) { setWantDownload(false); saveBlobUrl(exportState.url, `${(title || "video").replace(/[^\p{L}\p{N}_-]+/gu, "-")}.mp4`); }
+    else if (exportState.error) setWantDownload(false);
+  }, [wantDownload, exportState, title]);
   useEffect(() => {
     if (!autoSave) return;
     setAutoSave(false);
@@ -722,8 +734,20 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const [picker, setPicker] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
-  const [redoAsk, setRedoAsk] = useState(false);
   const speechLang = () => (proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru");
+  // «Сделать титры заново» runs at once, no confirm (owner 08.12): ↶ brings the previous words and captions back
+  const redoCaptions = () => { pickTl(null); setProj((p) => ({ ...p, words: [], cards: [], captionOmittedWordIds: [] })); say(tl("montage.list.redoStarted"), "info"); void getWords(speechLang(), { fresh: true }); };
+  // a video dropped on the editor: the missing source is attached; with the source here it opens the start screen for a NEW project
+  // (kept in this browser, «Сделать титры» is one click there) — a drop never replaces the footage of a project silently
+  const [dropOver, setDropOver] = useState(false);
+  const onEditorDrop = async (e: ReactDragEvent) => {
+    const f = Array.from(e.dataTransfer.files).find((x) => x.type.startsWith("video/") || ACCEPTED_VIDEO_EXT.test(x.name));
+    setDropOver(false);
+    if (!f) return;
+    e.preventDefault();
+    if (fileState !== "ready" && canWrite) { void attach(f, true); return; }
+    if (await putFile(DROPPED_FILE_KEY, f)) void leave(`/content/video?${DROPPED_PARAM}=1`);
+  };
   const moreRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!moreOpen) return;
@@ -737,8 +761,12 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const saveState = saving ? tl("montage.ed.saving") : dirty ? tl("montage.ed.unsaved") : tl("montage.ed.saved", { v: saved.version });
 
   return (
-    <div className="ed-shell" data-testid="video-editor" ref={shellRef}>
-      <div className="ed" data-mode="edit" data-layout="sa-edit">
+    <div className="ed-shell" data-testid="video-editor" ref={shellRef} data-drop={dropOver ? "over" : undefined}
+      onDragOver={(e) => { if (Array.from(e.dataTransfer.types).includes("Files")) { e.preventDefault(); setDropOver(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropOver(false); }}
+      onDrop={(e) => void onEditorDrop(e)}>
+      {dropOver && <div className="ed-drop" data-testid="ed-drop" aria-hidden="true">{fileState === "ready" ? tl("montage.ed.dropNew") : tl("montage.ed.dropAttach")}</div>}
+      <div className="ed" data-mode="edit" data-layout="sa-edit" data-capbar={capOnly || wantDownload ? "" : undefined}>
         <header className="ed-top" data-testid="ed-top">
           <button type="button" className="btn-ghost ed-icon ed-back" onClick={() => void leave()} disabled={leaving} aria-label={tl("montage.ed.back")} title={tl("montage.ed.back")} data-testid="ed-back"><Icon name="back" className="h-5 w-5" /></button>
           <span className={clsx("chip", project.business === "polar" ? "bg-polar-soft text-polar" : "bg-home-soft text-home")}>{project.businessShort ?? project.businessName}</span>
@@ -772,6 +800,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
           <button type="button" className="btn-primary" disabled={fileState !== "ready"} onClick={() => { openTab("publish"); setExportSignal((n) => n + 1); }} data-testid="ed-export"><Icon name="send" className="mr-1 inline h-4 w-4" />{tl("montage.ed.export")}</button>
         </header>
 
+        {(capOnly || wantDownload) && <CaptionsBar state={capOnly} asr={asr} duration={mp.duration} cards={mp.cards.filter((c) => !c.hidden).length} exportState={exportState} want={wantDownload}
+          ready={fileState === "ready"} onDownload={downloadCaptioned} onOpen={() => openTab("captions")} />}
         {msg && <div className="ed-msg" data-tone={msg.tone} role={msg.tone === "bad" ? "alert" : "status"}>
           <span className="flex-1">{msg.text}</span><button type="button" className="btn-quiet !px-1.5 !py-0" aria-label={tl("montage.ed.close")} onClick={() => setMsg(null)}><Icon name="x" className="h-4 w-4" /></button>
         </div>}
@@ -846,7 +876,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
                 {x.id === "text" && <TranscriptPanel ed={ed} />}
                 {x.id === "ai" && <>{claude.panel}<BrandSuggestCard ed={ed} /><details className="card p-0"><summary className="cursor-pointer p-4 text-sm font-semibold">{tl("montage.ed.quickAuto")}</summary><div className="p-3 pt-0"><EdlPanel ed={ed} /></div></details></>}
                 {x.id === "captions" && <><CaptionsOnlyStatus ed={ed} onText={() => openTab("text")} /><CaptionList ed={ed} selected={tlSel?.kind === "card" ? tlSel.key : null} onSelect={(id) => pickTl(id ? { kind: "card", key: id } : null)}
-                  onRedo={() => setRedoAsk(true)} onMake={() => void startCaptionsOnly()} onAuto={() => openTab("ai")} /><CaptionsPanel ed={ed} /></>}
+                  onRedo={redoCaptions} onMake={() => void startCaptionsOnly()} onAuto={() => openTab("ai")} /><CaptionsPanel ed={ed} /></>}
                 {x.id === "plaques" && <PlaquesPanel ed={ed} />}
                 {x.id === "audio" && <AudioPanel ed={ed} removeMusic={async () => { await deleteFile(musicKey(project.id)); setMusic(null); }} />}
                 {x.id === "versions" && <VersionsPanel ed={ed} onReverted={async (v: number) => {
@@ -870,8 +900,6 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
 
         {picker && <InsertPicker ed={ed} onClose={() => setPicker(false)} onPick={(x) => { setPicker(false); setProj((p) => ({ ...p, inserts: [...(p.inserts ?? []), x] })); pickTl({ kind: "insert", key: x.id }); seekSource(x.start + 0.1); say(tl("montage.ins.added", { name: x.name }), "ok"); }} />}
         {keysOpen && <KeysHelp onClose={() => setKeysOpen(false)} />}
-        <ConfirmDialog open={redoAsk} onClose={() => setRedoAsk(false)} title={tl("montage.list.redo")} description={tl("montage.list.redoConfirm")} confirmLabel={tl("montage.list.redo")}
-          onConfirm={() => { setRedoAsk(false); pickTl(null); setProj((p) => ({ ...p, words: [], cards: [], captionOmittedWordIds: [] })); void getWords(speechLang(), { fresh: true }); }} />
         {autoOpen && (() => {
           const montage: AutoPhase = claude.phase ? "running" : proj.claude ? "done" : claude.error ? "failed" : claude.autoWaiting && !waitWords && !asr.busy ? "running" : "wait";
           const render: AutoPhase = !autoRender ? "wait" : exportState?.running ? "running" : exportState?.url ? "done" : exportState?.error ? "failed" : "running";
@@ -958,4 +986,45 @@ function CaptionsOnlyStatus({ ed, onText }: { ed: Ed; onText: () => void }) {
     </div>
   );
   return null;
+}
+
+/** Saves a finished file (blob URL) to the person's downloads. */
+function saveBlobUrl(url: string, name: string) {
+  const a = document.createElement("a");
+  a.href = url; a.download = name; a.rel = "noopener";
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+/**
+ * Captions mode (`?captions=1`, owner 08.12 «закинуть файл и нажать кнопку про титры»): one clear bar under the top bar —
+ * «Делаю титры… N%» → «Титры готовы» + a big «Скачать видео с титрами» (one click: the reel renders here and downloads when ready).
+ */
+export function CaptionsBar({ state, asr, duration, cards, exportState, want, ready, onDownload, onOpen }: {
+  state: "" | "running" | "done" | "silent" | "failed"; asr: Pick<AsrState, "busy" | "progress" | "step" | "since" | "error">; duration: number; cards: number;
+  exportState: ExportState | null; want: boolean; ready: boolean; onDownload: () => void; onOpen: () => void;
+}) {
+  const [, tick] = useState(0);
+  useEffect(() => { if (!asr.busy) return; const id = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(id); }, [asr.busy]);
+  const rendering = !!exportState?.running || (want && !exportState?.url && !exportState?.error);
+  if (state === "running" || asr.busy) return (
+    <div className="ed-capbar" role="status" data-testid="captions-bar" data-state="running">
+      <span className="ed-capbar-spin animate-spin motion-reduce:animate-none" aria-hidden="true" /><b>{tl("montage.capBar.working")}</b><span>{asr.busy ? asrLabel(asr, duration) : tl("montage.capBar.waitFile")}</span>
+    </div>
+  );
+  if ((state === "silent" || state === "failed") && !cards) return (
+    <div className="ed-capbar" role="alert" data-testid="captions-bar" data-state={state}>
+      <b>{state === "silent" ? tl("montage.speech.silentTitle") : tl("montage.capBar.failed")}</b>
+      <button type="button" className="btn-ghost" onClick={onOpen} data-testid="captions-bar-open">{tl("montage.capBar.what")}</button>
+    </div>
+  );
+  return (
+    <div className="ed-capbar" role="status" data-testid="captions-bar" data-state={rendering ? "rendering" : exportState?.url && !want ? "downloaded" : "done"} data-tone="ok">
+      <b className="text-base">{tl("montage.capBar.ready", { n: cards })}</b>
+      {exportState?.error && !rendering && <span className="bad">{exportState.error}</span>}
+      <span className="ed-sp" />
+      <button type="button" className="btn-primary min-h-[48px] px-5 text-base" disabled={!ready || rendering} onClick={onDownload} data-testid="captions-download">
+        {rendering ? tl("montage.capBar.rendering", { pct: Math.round((exportState?.progress ?? 0) * 100) }) : tl("montage.capBar.download")}
+      </button>
+    </div>
+  );
 }

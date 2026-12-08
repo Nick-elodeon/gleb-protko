@@ -10,8 +10,8 @@ const Body = z.object({
   language: z.enum(["lv", "ru", "en"]).optional(),
   doc: z.unknown(),
 });
-/** «Только титры» for one pool video: the project is made from the video on the server (no file from this device). */
-const FromAsset = z.object({ business: z.enum(["polar", "homestory"]), fromAsset: z.string().uuid(), language: z.enum(["lv", "ru", "en"]), captionsOnly: z.literal(true) }).strict();
+/** «Сделать титры» for one pool video: the project is made from the video on the server (no file from this device); no language = the brand's. */
+const FromAsset = z.object({ business: z.enum(["polar", "homestory"]), fromAsset: z.string().uuid(), language: z.enum(["lv", "ru", "en"]).optional(), captionsOnly: z.literal(true) }).strict();
 
 export const GET = route(async () => {
   const s = await requireSession("viewer");

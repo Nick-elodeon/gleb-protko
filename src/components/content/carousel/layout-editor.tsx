@@ -53,6 +53,9 @@ function renderSvg(layout: SlideLayout, v: View, bg: string | null): { svg: stri
 }
 
 /** `enabled`: the workspace is in «Правка» (the view is loaded then, and again after every save). */
+/** Screen pixels the pointer must travel before a press on a layer becomes a move (a click only selects). */
+const DRAG_DEAD_PX = 4;
+
 export function useLayoutEditor({ postId, version, slideIndex, enabled, onSaved }: { postId: string; version: number; slideIndex: number; enabled: boolean; onSaved: () => void }) {
   const [view, setView] = useState<View | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -66,7 +69,7 @@ export function useLayoutEditor({ postId, version, slideIndex, enabled, onSaved 
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [scale, setScale] = useState(0.4);
   const [canvasNode, setCanvasNode] = useState<HTMLDivElement | null>(null);
-  const drag = useRef<{ pointerId: number; x: number; y: number; last: SlideLayout[]; id: string } | null>(null);
+  const drag = useRef<{ pointerId: number; x: number; y: number; last: SlideLayout[]; id: string; started: boolean } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -150,20 +153,23 @@ export function useLayoutEditor({ postId, version, slideIndex, enabled, onSaved 
     }
     return false;
   };
+  // A click is not a move: the drag only begins after the pointer travels DRAG_DEAD_PX on screen, and only then does it
+  // enter the undo history (a plain click or a jittery tap used to shift the element by 1 px and mark the slide unsaved).
   const startDrag = (e: React.PointerEvent<HTMLButtonElement>, id: string) => {
     setSelectedId(id);
-    drag.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, last: drafts, id };
+    drag.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, last: drafts, id, started: false };
     e.currentTarget.setPointerCapture(e.pointerId);
-    setPast((h) => [...h.slice(-(HISTORY_LIMIT - 1)), drafts]); setFuture([]);
   };
   const moveDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
     const s = drag.current;
     if (!s || s.pointerId !== e.pointerId) return;
+    if (!s.started && Math.hypot(e.clientX - s.x, e.clientY - s.y) < DRAG_DEAD_PX) return;
     const dx = (e.clientX - s.x) / scale, dy = (e.clientY - s.y) / scale;
     if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
     try {
       const next = s.last.map((l, i) => (i === slideIndex ? moveLayoutElement(l, s.id, dx, dy) : l));
-      drag.current = { ...s, x: e.clientX, y: e.clientY, last: next };
+      if (!s.started) { setPast((h) => [...h.slice(-(HISTORY_LIMIT - 1)), s.last]); setFuture([]); }
+      drag.current = { ...s, x: e.clientX, y: e.clientY, last: next, started: true };
       setDrafts(next);
     } catch { /* not movable */ }
   };

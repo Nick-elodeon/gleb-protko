@@ -295,7 +295,7 @@ describe("auto-run dialog steps (SA auto-run)", () => {
     // F5 real stop: recognition aborted, the render cancelled; F8: a claim taken elsewhere or no AI closes / never opens the dialog
     expect(editor).toMatch(/asrRun\.current\?\.abort\(\); setCancelSignal/);
     expect(editor).toContain("if (!ok) setAutoOpen(false)");
-    expect(editor).toContain("canWrite && ai.planner)");
+    expect(editor).toContain("canWrite && ai.planner && !langGate)");
     expect(dlg).toContain("{scores}");
     expect(editor).toContain("claude.revise(wish)");
   });

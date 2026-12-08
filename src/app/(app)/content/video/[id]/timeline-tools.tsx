@@ -246,13 +246,18 @@ function CardInspector({ ed, cardId }: { ed: Ed; cardId: string }) {
 }
 
 type Card = { id: string; kind: string; business: string | null; title: string | null; assetId: string | null; thumb: string | null; consent: { organic: string } };
+/** A material as the picker shows it (also a file just uploaded from this computer, opened straight in the piece picker). */
+export type PoolCard = Card;
 
 /** Photos and videos of THIS business (and common ones) that may be used in posts. */
-export function InsertPicker({ ed, onClose, onPick, onUpload }: { ed: Ed; onClose: () => void; onPick: (x: MontageInsert) => void; /** a file from this computer: saved to «Материалы» and put at the playhead (P1-6) */ onUpload?: (f: File) => void }) {
+export function InsertPicker({ ed, onClose, onPick, onUpload, initial, uploaded }: {
+  ed: Ed; onClose: () => void; onPick: (x: MontageInsert) => void; /** a file from this computer: saved to «Материалы» and put at the playhead (P1-6) */ onUpload?: (f: File) => void;
+  /** M2: a video just uploaded from this computer opens straight in the piece picker */ initial?: Card | null; uploaded?: boolean;
+}) {
   const [items, setItems] = useState<Card[] | null>(null);
   const [error, setError] = useState("");
   const [kind, setKind] = useState<"video" | "photo">("video");
-  const [chosen, setChosen] = useState<Card | null>(null);
+  const [chosen, setChosen] = useState<Card | null>(initial ?? null);
   useEffect(() => {
     let live = true;
     setItems(null); setError("");
@@ -265,7 +270,7 @@ export function InsertPicker({ ed, onClose, onPick, onUpload }: { ed: Ed; onClos
   const r = rangeAt(ed.t, ed.proj.duration, INSERT_SEC);
   return (
     <div className="ed-modal" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      {chosen ? <BrollFrom ed={ed} card={chosen} onBack={() => setChosen(null)} onPick={onPick} /> : (
+      {chosen ? <BrollFrom ed={ed} card={chosen} onBack={() => setChosen(null)} onPick={onPick} uploaded={uploaded && chosen === initial} /> : (
         <div className="rounded-xl border border-line bg-white p-3 shadow-pop" role="dialog" aria-modal="true" aria-label={tl("montage.ins.title", { biz: ed.project.businessName })} data-testid="insert-picker">
           <div className="flex flex-wrap items-center gap-2">
             <h4 className="flex-1 text-sm font-bold">{tl("montage.ins.title", { biz: ed.project.businessName })}</h4>
@@ -301,7 +306,7 @@ export function InsertPicker({ ed, onClose, onPick, onUpload }: { ed: Ed; onClos
  * A video from «Материалы» as b-roll: the person finds the moment in the clip (its own player) and the length; the server cuts a short
  * clip with spare picture around it (the 1.5 GB original never goes into the export), and it lands at the playhead as a layer.
  */
-function BrollFrom({ ed, card, onBack, onPick }: { ed: Ed; card: Card; onBack: () => void; onPick: (x: MontageInsert) => void }) {
+function BrollFrom({ ed, card, onBack, onPick, uploaded }: { ed: Ed; card: Card; onBack: () => void; onPick: (x: MontageInsert) => void; uploaded?: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [len, setLen] = useState(3);
   const [busy, setBusy] = useState(false);
@@ -331,7 +336,7 @@ function BrollFrom({ ed, card, onBack, onPick }: { ed: Ed; card: Card; onBack: (
         {[2, 3, 4, 5].map((n) => <button key={n} type="button" aria-pressed={len === n} disabled={busy} className={len === n ? "chip bg-ink text-white" : "chip border border-line"} onClick={() => setLen(n)}>{tl("montage.ins.sec", { n })}</button>)}
         <button type="button" className="btn-primary min-h-[40px]" disabled={busy} onClick={() => void add()} data-testid="broll-add">{busy ? tl("montage.ins.preparing") : tl("montage.ins.addHere")}</button>
       </div>
-      {error && <p role="alert" className="mt-2 text-sm text-bad-text">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-sm text-bad-text">{error}{uploaded ? ` ${tl("montage.editor.wp2.drop.keptInPool")}` : ""}</p>}
     </div>
   );
 }

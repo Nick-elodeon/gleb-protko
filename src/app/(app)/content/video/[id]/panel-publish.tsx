@@ -16,9 +16,24 @@ import { dipOutputSpans, mutedOutputSpans } from "@/lib/video-editor/timeline";
 type ExportFile = { url: string; blob: Blob; version: number; width: number; height: number; seconds: number; expected: number; codec: string; warn: string };
 type LinkInfo = { postId: string | null; posts: Array<{ id: string; brief: string; status: string; caption: string }>; metaAudio?: PickedAudio | null; postStatus?: string | null };
 
+/** Where the finished reel went, in words: the project always; the post only when it was really replaced. */
+function savedText(postId: string | null, pr: PostResult | null): string {
+  if (!postId) return t("montage.editor.wp2.export.savedProject");
+  if (!pr || pr.updated) return t("montage.editor.wp2.export.savedPost");
+  if (pr.skipped === "locked") return t("montage.editor.wp2.export.savedLocked");
+  if (pr.skipped === "changed") return t("montage.editor.wp2.export.savedChanged", { why: pr.error ?? "" });
+  return t("montage.editor.wp2.export.savedPostKept");
+}
+
 export type ExportState = { running: boolean; progress: number; url: string | null; seconds: number | null; bytes: number | null; error: string; uploading: boolean; saved: boolean };
-export function PublishPanel({ ed, runSignal = 0, cancelSignal = 0, onState }: {
-  ed: Ed; /** «Экспорт» in the editor's top bar: each new value starts the export here (SA top-bar export button) */ runSignal?: number;
+/** The post's video is replaced only after a question (H2/M1, 09.12): locked = never; ready / waiting / approved = explicit «Заменить в посте». */
+const LOCKED = new Set(["scheduled", "publishing", "published"]);
+const ASK = new Set(["ready", "pending_approval", "approved"]);
+type PostResult = { updated: boolean; skipped?: "locked" | "asked" | "declined" | "changed"; error?: string };
+
+export function PublishPanel({ ed, runSignal = 0, askSignal = 0, cancelSignal = 0, onState }: {
+  ed: Ed; /** an automatic render (auto montage, «Скачать видео с титрами»): runs at once; a ready/approved post is never replaced by it */ runSignal?: number;
+  /** «Экспорт» in the editor's top bar (the person's press): the linked post is asked about BEFORE the render */ askSignal?: number;
   /** the editor's auto-run dialog follows the render (SA render step and result screen) */ onState?: (s: ExportState) => void;
   /** «Остановить» in the auto-run dialog: each new value aborts a running render */ cancelSignal?: number;
 }) {
@@ -48,9 +63,35 @@ export function PublishPanel({ ed, runSignal = 0, cancelSignal = 0, onState }: {
   onStateRef.current = onState;
   const runRef = useRef<() => Promise<void>>(async () => undefined);
   useEffect(() => { if (runSignal > 0) void runRef.current(); }, [runSignal]);
+  const requestRef = useRef<() => Promise<void>>(async () => undefined);
+  useEffect(() => { if (askSignal > 0) void requestRef.current(); }, [askSignal]);
+  const [ask, setAsk] = useState<{ kind: "locked" | "replace"; status: string; postId: string } | null>(null);
+  const [postResult, setPostResult] = useState<PostResult | null>(null);
+  const [unscheduling, setUnscheduling] = useState(false);
+  /** The person's export press: a linked post that is scheduled or already ready/approved is asked about before anything renders. */
+  async function request() {
+    if (progress || ask) return;
+    let info = link;
+    try { info = await api<LinkInfo>(`/api/video/projects/${ed.projectId}/link`); setLink(info); } catch { /* the last known state */ }
+    const st = info?.postId ? info.postStatus ?? "" : "";
+    if (info?.postId && LOCKED.has(st)) { setAsk({ kind: "locked", status: st, postId: info.postId }); return; }
+    if (info?.postId && ASK.has(st)) { setAsk({ kind: "replace", status: st, postId: info.postId }); return; }
+    void run(info?.postId ? true : undefined);
+  }
+  requestRef.current = request;
+  /** «Снять с расписания» (the post's own safe path, PATCH unschedule: approved/scheduled → ready), then the export replaces its video */
+  async function unscheduleAndRun(postId: string) {
+    setUnscheduling(true); setErr("");
+    try { await api(`/api/posts/${postId}`, { method: "PATCH", body: { action: "unschedule" } }); setAsk(null); void run(true); }
+    catch (e) { setErr(errorMessage(e)); } finally { setUnscheduling(false); }
+  }
   useEffect(() => { if (cancelSignal > 0) abort.current?.abort(); }, [cancelSignal]);
-  async function run() {
+  /** `toPost`: true = «Заменить в посте», false = only the project, undefined = the server decides (never a ready/approved/scheduled post) */
+  async function run(toPost?: boolean) {
     if (!ed.file) { setErr("Подключите видеофайл: экспорт идёт из него."); return; }
+    setAsk(null); setPostResult(null);
+    // the render needs the GPU: a speech model kept loaded for the session is freed first (it waits for a recognition still running)
+    void import("@/lib/video-editor/client/asr").then((m) => m.releaseAsrModel()).catch(() => undefined);
     setErr(""); setProgress({ progress: 0, phase: "audio" });
     const version = ed.dirty ? await ed.save({ note: "Перед экспортом" }) : ed.savedVersion;
     if (version === null) { setProgress(null); return; }
@@ -85,11 +126,11 @@ export function PublishPanel({ ed, runSignal = 0, cancelSignal = 0, onState }: {
       ed.reportExport?.({ exportSec: (performance.now() - exportStarted) / 1000, outputSec: seconds, cuts: (ed.proj.cuts ?? []).length, animations: ed.proj.claude?.animations?.length ?? 0, zooms: (ed.proj.zooms ?? []).length, captionCards: (ed.mp as { cards?: unknown[] }).cards?.length ?? 0 });
       // P1-5 (09.12): the finished reel is ALWAYS kept at once — in the project (Library «Видео», any device) and, for a project of a post,
       // in that post too (the post renders and becomes «Готов»). Before, a post's project waited for «Отправить в пост» and a closed tab lost it.
-      if (ed.canWrite) await upload(done);
+      if (ed.canWrite) await upload(done, toPost);
     } catch (e) { setErr(exportErrorText(e)); } finally { setProgress(null); abort.current = null; }
   }
 
-  async function upload(given?: ExportFile) {
+  async function upload(given?: ExportFile, toPost?: boolean) {
     const exp = given ?? current;
     if (!exp) return;
     if (exp.blob.size > VIDEO_LIMITS.maxExportBytes) { setErr("Готовое видео больше 200 МБ."); return; }
@@ -97,9 +138,12 @@ export function PublishPanel({ ed, runSignal = 0, cancelSignal = 0, onState }: {
     try {
       const fd = new FormData();
       fd.set("file", new File([exp.blob], `${ed.project.title || "video"}.mp4`, { type: "video/mp4" })); fd.set("version", String(exp.version));
-      const r = await api<{ assetId: string; stale: boolean; postId: string | null }>(`/api/video/projects/${ed.projectId}/export`, { method: "POST", body: fd });
+      if (toPost !== undefined) fd.set("toPost", toPost ? "1" : "0");
+      const r = await api<{ assetId: string; stale: boolean; postId: string | null; postUpdated?: boolean; postSkipped?: PostResult["skipped"]; postError?: string }>(`/api/video/projects/${ed.projectId}/export`, { method: "POST", body: fd });
       setServerExport({ version: exp.version, has: true });
-      ed.say(r.postId ? t("montage.editor.wp2.export.savedPost") : t("montage.editor.wp2.export.savedProject"), "ok");
+      const pr: PostResult = { updated: !!r.postUpdated, ...(r.postSkipped ? { skipped: r.postSkipped } : {}), ...(r.postError ? { error: r.postError } : {}) };
+      setPostResult(r.postId ? pr : null);
+      ed.say(savedText(r.postId, pr), pr.skipped === "changed" ? "bad" : "ok");
       await loadLink();
     } catch (e) { setErr(errorMessage(e)); } finally { setUploading(false); }
   }
@@ -117,9 +161,9 @@ export function PublishPanel({ ed, runSignal = 0, cancelSignal = 0, onState }: {
 
   /** Link to a post (or create one). Linking an already linked post puts the saved video into it again: this is «Отправить в пост» for the saved export. */
   async function doLink(body: { postId?: string; create?: boolean }, okText = "Видео привязано к посту Reels.") {
-    if (linking) return;
+    if (linking) return false;
     setLinking(true); setLinkErr("");
-    try { await api(`/api/video/projects/${ed.projectId}/link`, { method: "POST", body }); await loadLink(); ed.say(okText, "ok"); } catch (e) { setLinkErr(errorMessage(e)); } finally { setLinking(false); }
+    try { await api(`/api/video/projects/${ed.projectId}/link`, { method: "POST", body }); await loadLink(); ed.say(okText, "ok"); return true; } catch (e) { setLinkErr(errorMessage(e)); return false; } finally { setLinking(false); }
   }
 
   runRef.current = () => (progress ? Promise.resolve() : run());
@@ -135,17 +179,27 @@ export function PublishPanel({ ed, runSignal = 0, cancelSignal = 0, onState }: {
           {serverExport.has && <span className={clsx("chip", stale ? "bg-warn/10 text-warn-text" : "bg-ok/10 text-ok-text")} data-testid="export-state">{stale ? t("content.videoPublish.rolikUstarel") : `Экспорт актуален (v${serverExport.version})`}</span>}</div>
         
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <button type="button" className="btn-primary min-h-[44px]" onClick={() => void run()} disabled={!!progress || !ed.file} data-testid="export-btn">{progress ? "Собираю…" : exp ? "Собрать заново" : t("content.videoPublish.sobratVideo")}</button>
+          <button type="button" className="btn-primary min-h-[44px]" onClick={() => void request()} disabled={!!progress || !ed.file || !!ask} data-testid="export-btn">{progress ? "Собираю…" : exp ? "Собрать заново" : t("content.videoPublish.sobratVideo")}</button>
           {progress && <button type="button" className="btn-ghost min-h-[44px]" onClick={() => abort.current?.abort()} data-testid="export-cancel">Отмена</button>}
           {progress && <div className="min-w-[160px] flex-1" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.progress * 100)} aria-label="Ход экспорта">
             <div className="h-2 overflow-hidden rounded-full bg-stone-2"><div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(progress.progress * 100)}%` }} /></div>
             <div className="mt-0.5 text-xs text-muted">{progress.phase === "prepare" ? t("montage.export.prepare") : progress.phase === "audio" ? "Звук…" : progress.phase === "finish" ? "Завершаю файл…" : `${Math.round(progress.progress * 100)}%${progress.etaSec ? ` · ${t("montage.export.eta", { s: progress.etaSec })}` : ""}`}</div></div>}
         </div>
         {progress && <p className="mt-1 text-xs text-muted" role="status">{t("montage.export.keepOpen")}</p>}
-        {/* the export goes into the linked post by itself (P1-5): an approved post then needs a new approval — said before the press */}
-        {link?.postId && link.postStatus === "approved" && <p className="mt-1 text-xs font-semibold text-warn-text" role="status" data-testid="export-approved-warn">{t("montage.editor.wp2.export.approvedWarn")}</p>}
+        {ask && (
+          // H2/M1: asked BEFORE the render; the safe choice is first and focused (nothing leaves the project unless the person says so)
+          <div className="mt-2 space-y-2 rounded-xl border border-warn/40 bg-warn/5 p-3 text-sm" role="alertdialog" aria-label={t("montage.editor.wp2.export.askTitle")} data-testid="export-ask" data-kind={ask.kind}>
+            <p className="font-semibold">{ask.kind === "locked" ? (ask.status === "scheduled" ? t("montage.editor.wp2.export.askScheduled") : t("montage.editor.wp2.export.askPublished")) : ask.status === "approved" ? t("montage.editor.wp2.export.askApproved") : t("montage.editor.wp2.export.askReady")}</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn-primary min-h-[44px]" autoFocus onClick={() => void run(false)} data-testid="export-project-only">{t("montage.editor.wp2.export.projectOnly")}</button>
+              {ask.kind === "replace" && <button type="button" className="btn-ghost min-h-[44px]" onClick={() => void run(true)} data-testid="export-replace-post">{t("montage.editor.wp2.export.replaceInPost")}</button>}
+              {ask.kind === "locked" && ask.status === "scheduled" && ed.canWrite && <button type="button" className="btn-ghost min-h-[44px]" disabled={unscheduling} onClick={() => void unscheduleAndRun(ask.postId)} data-testid="export-unschedule">{t("montage.editor.wp2.export.unschedule")}</button>}
+              <button type="button" className="btn-quiet min-h-[44px]" onClick={() => setAsk(null)}>{t("montage.editor.wp2.redoNo")}</button>
+            </div>
+          </div>
+        )}
         {err && <div className="mt-2 flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-bad-text" data-testid="publish-error">{err}</p>
-          {!progress && ed.file && <button type="button" className="btn-ghost min-h-[40px]" onClick={() => void run()} data-testid="export-retry">{t("montage.export.retry")}</button>}</div>}
+          {!progress && ed.file && <button type="button" className="btn-ghost min-h-[40px]" onClick={() => void request()} data-testid="export-retry">{t("montage.export.retry")}</button>}</div>}
         {!exp && pack?.video && (
           <div className="mt-3 space-y-2 rounded-lg border border-line p-3" data-testid="saved-export">
             <div className="text-sm"><b>Сохранённый ролик</b>{serverExport.version ? ` · версия v${serverExport.version}` : ""}{pack.video.seconds ? ` · ${Math.round(pack.video.seconds)} с` : ""}</div>
@@ -166,7 +220,11 @@ export function PublishPanel({ ed, runSignal = 0, cancelSignal = 0, onState }: {
               {/* saved by itself after the build; the button stays only to repeat a save that failed */}
               {ed.canWrite && !savedNow && <button type="button" className="btn-primary min-h-[44px]" disabled={uploading} onClick={() => void upload()} data-testid="upload-btn">{uploading ? t("montage.editor.wp2.export.saving") : t("montage.editor.wp2.export.saveAgain")}</button>}
             </div>
-            <p className="text-sm" role="status" data-testid="export-saved-where">{uploading ? t("montage.editor.wp2.export.saving") : savedNow ? (ed.project.postId || link?.postId ? t("montage.editor.wp2.export.savedPost") : t("montage.editor.wp2.export.savedProject")) : ed.canWrite ? t("montage.editor.wp2.export.notSaved") : ""}</p>
+            <p className="text-sm" role="status" data-testid="export-saved-where">{uploading ? t("montage.editor.wp2.export.saving") : savedNow ? savedText(ed.project.postId || link?.postId || null, postResult) : ed.canWrite ? t("montage.editor.wp2.export.notSaved") : ""}</p>
+            {/* kept only in the project although the post is open for it: the explicit way to put it there now */}
+            {savedNow && ed.canWrite && link?.postId && postResult && !postResult.updated && postResult.skipped !== "locked" && !LOCKED.has(link.postStatus ?? "") && (
+              <button type="button" className="btn-ghost min-h-[44px]" disabled={linking} onClick={() => void doLink({ postId: link.postId! }, t("montage.editor.wp2.export.savedPost")).then((ok) => { if (ok) setPostResult({ updated: true }); })} data-testid="export-to-post-now">{t("montage.editor.wp2.export.replaceInPost")}</button>
+            )}
           </div>
         )}
       </section>

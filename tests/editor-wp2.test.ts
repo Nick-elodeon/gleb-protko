@@ -69,8 +69,17 @@ describe("P2-10 recognition details in plain words", () => {
 });
 
 describe("P1-5 / P1-6 / P2-17 / P2-19", () => {
-  it("export is always saved to the project (and so to its post)", () => {
-    expect(publish).toContain("if (ed.canWrite) await upload(done);");
+  it("export is always saved to the project; the post only as decided (H2/M1)", () => {
+    expect(publish).toContain("if (ed.canWrite) await upload(done, toPost);");
+    expect(publish).toContain('if (toPost !== undefined) fd.set("toPost", toPost ? "1" : "0");');
+    // the person's press asks BEFORE the render: locked → project only (+ unschedule for scheduled), ready/approved → default project only
+    expect(publish).toContain('if (info?.postId && LOCKED.has(st)) { setAsk({ kind: "locked"');
+    expect(publish).toContain('if (info?.postId && ASK.has(st)) { setAsk({ kind: "replace"');
+    expect(publish).toMatch(/autoFocus onClick=\{\(\) => void run\(false\)\} data-testid="export-project-only"/u);
+    expect(publish).toContain('{ method: "PATCH", body: { action: "unschedule" } }');
+    expect(editor).toContain('setAskSignal((n) => n + 1); }} data-testid="ed-export"');
+    // the render frees the speech model on the GPU first
+    expect(publish).toContain("m.releaseAsrModel()");
     expect(publish).not.toContain("if (ed.canWrite && !(ed.project.postId || link?.postId)) await upload(done);");
     expect(publish).toContain('data-testid="export-saved-where"');
   });
@@ -80,6 +89,34 @@ describe("P1-5 / P1-6 / P2-17 / P2-19", () => {
     expect(editor).toContain("inserts: [...(p.inserts ?? []), ins]");
     expect(editor).not.toMatch(/leave\(`\/content\/video\?\$\{DROPPED_PARAM\}/u);
     expect(tools).toContain('data-testid="insert-upload"');
+  });
+  it("H1/M2: an uploaded file passes the server gate; unmarked → «Есть ли люди в кадре?»; another brand never; a video opens the piece picker", () => {
+    expect(editor).toContain("/api/video/projects/${project.id}/broll?asset=${o.assetId}");
+    expect(editor).toContain('if (c.code === "people_unknown") { setPeopleAsk(o); return; }');
+    expect(editor).toContain("await api(`/api/pool/items/${o.materialId}`, { method: \"PATCH\", body: { peopleState: state } });");
+    expect(editor).toContain('data-testid="people-ask"');
+    expect(editor).toContain("setPickerStart({ id: o.materialId, kind: \"video\"");
+    expect(tools).toContain("useState<Card | null>(initial ?? null)");
+    const route = readFileSync("src/app/api/video/projects/[id]/broll/route.ts", "utf8");
+    expect(route).toContain("const gate = await insertCheck(b.assetId, project.business);");
+    expect(readFileSync("src/app/api/video/projects/[id]/versions/route.ts", "utf8")).toContain("await assertNewInserts(project.business, prev, b.doc);");
+  });
+  it("M3: leaving while a file uploads asks first", () => {
+    expect(editor).toContain('if (dropUp && !window.confirm(tl("montage.editor.wp2.drop.leaveConfirm"');
+  });
+  it("F3: an automatic montage never recognises a guessed speech language — the card waits for one press", () => {
+    expect(editor).toContain("const [langGate, setLangGate] = useState(() => autoClaude && !doc.claude && canWrite && !speechOk);");
+    expect(editor).toContain("const waitWords = (autoClaude && retime !== \"done\") || langGate;");
+    expect(editor).toContain("setProj((d) => ({ ...d, speechLanguage: p.speech, speechLanguageConfirmed: true }));");
+    expect(editor).toContain("useState(autoClaude && !doc.claude && canWrite && ai.planner && !langGate)");
+    expect(editor).toContain("const to = pending?.captionLanguage ?? gateCaptions.current;");
+    expect(readFileSync("src/lib/video-editor/doc.ts", "utf8")).toContain("speechLanguageConfirmed: z.boolean().optional(),");
+  });
+  it("L1/L2 and phones: a stored-track switch clears the old error; a failed switch is said; typing unpins the preview", () => {
+    expect(editor).toContain("setTranslateError(null);\n      setHist((h) => commit(h, next));");
+    expect(editor).toContain("montage.editor.wp2.langs.switchFailed");
+    expect(css).toContain(".ed[data-typing] .ed-center { position: static; }");
+    expect(editor).toContain("onFocusCapture={(e) => setTyping(isTextField(e.target)");
   });
   it("«Смонтировать заново» asks first; the request and style survive a reload", () => {
     expect(cm).toContain('data-testid="claude-redo-confirm"');

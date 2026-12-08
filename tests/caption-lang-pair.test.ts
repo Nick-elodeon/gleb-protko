@@ -227,7 +227,7 @@ describe("the screens: two switches right before «Сделать титры»",
     expect(start).toContain("captionsOnlyHref(`/content/video/${firstId}`, pair)");
     // «Смонтировать с ИИ» honours «Язык титров» too: the montage's captions are translated before the render
     expect(start).toContain("captionLanguage: pair.captions");
-    expect(editor).toContain("const to = pending?.captionLanguage;");
+    expect(editor).toContain("const to = pending?.captionLanguage ?? gateCaptions.current;");
     expect(start).not.toContain("langFromBrand");
     expect(ru["montage.start.langFromBrand"]).toBeUndefined();
     expect(start).toContain("saveLangPair(business, pair)");

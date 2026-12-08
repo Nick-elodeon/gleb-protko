@@ -53,7 +53,7 @@ import { styleFamilies } from "@/lib/video-editor/brand-style";
 import { projectFromClaude, type ClaudeMontagePlan } from "@/lib/montage/claude/plan";
 import { useClaudeMontage, type TextHit } from "./claude-montage";
 import { BrandSuggestCard } from "./panel-brand-suggest";
-import { CaptionList, InsertPicker, SelectionInspector, TimelineToolbar, newInsertId } from "./timeline-tools";
+import { CaptionList, InsertPicker, SelectionInspector, TimelineToolbar, newInsertId, type PoolCard } from "./timeline-tools";
 import { AutoRunDialog } from "./auto-run";
 import type { ExportState } from "./panel-publish";
 import type { AutoPhase } from "@/lib/video-editor/editor-ui";
@@ -251,7 +251,19 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const [asr, setAsr] = useState<AsrState>({ busy: false, progress: null, error: "" });
   // «Язык видео» / «Язык титров» (owner 08.12): picked before «Сделать титры»; the speech is recognised in its own language, captions in
   // another language are translated right after. Start screen's pick (`?capLang=`, this browser's last pair of the business) → the project.
-  const [langPair, setLangPairRaw] = useState<LangPair>(() => editorPair({
+  // F3 (09.12): the speech language must be the person's choice before anything recognises speech. A project made from a post got
+  // post.language as its speech language (an LV post with Russian speech was recognised as Latvian on the automatic path). Confirmed =
+  // picked in this editor before (`doc.speechLanguageConfirmed`), or both languages in the link (start screen), or words already there.
+  const [speechOk] = useState(() => Boolean(doc.speechLanguageConfirmed) || doc.words.length > 0 || (typeof window !== "undefined" && autoStartsCaptions(window.location.search)));
+  // the automatic montage waits for one press on the language card (prefilled), instead of recognising a guessed language
+  const [langGate, setLangGate] = useState(() => autoClaude && !doc.claude && canWrite && !speechOk);
+  const gateCaptions = useRef<CapLangCode | undefined>(undefined);
+  const [langPair, setLangPairRaw] = useState<LangPair>(() => !speechOk && !(typeof window !== "undefined" && new URLSearchParams(window.location.search).get(SPEECH_LANG_PARAM)) ? (() => {
+    // unconfirmed: «Язык видео» = this business's remembered pick (else the seeded language), «Язык титров» = the post's / start screen's language
+    const stored = readLangPair(project.business);
+    const speech = stored?.speech ?? doc.speechLanguage ?? "ru";
+    return { speech, captions: pending?.captionLanguage ?? doc.speechLanguage ?? stored?.captions ?? speech };
+  })() : editorPair({
     stored: readLangPair(project.business),
     urlSpeech: typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(SPEECH_LANG_PARAM),
     urlCaptions: typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(CAPTION_LANG_PARAM),
@@ -479,7 +491,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     setRetime("running");
     void recognise(lang).finally(() => setRetime("done"));
   }, [retime, audio, audioState, proj.words, proj.speechLanguage, canWrite, recognise]);
-  const waitWords = autoClaude && retime !== "done";
+  const waitWords = (autoClaude && retime !== "done") || langGate;
 
   // «Только титры»: once the file is here (and its sound is read), the words come by themselves and become the brand captions.
   // No AI montage: nothing else changes in the project. The address loses `captions` at once (a reload never repeats it).
@@ -495,6 +507,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const startCaptionsOnly = useCallback(async (opts: { fresh?: boolean } = {}) => {
     const pair = langPairRef.current;
     setCapOnly("running"); setTranslateError(null);
+    // pressing «Сделать титры» with the pair in view IS the person's choice of the speech language (F3): kept in the project
+    setProj((d) => (d.speechLanguageConfirmed && d.speechLanguage === pair.speech ? d : { ...d, speechLanguage: pair.speech, speechLanguageConfirmed: true }));
     const out = await getWords(pair.speech, { fresh: opts.fresh, captions: pair.captions });
     let translated = true;
     if (out.kind === "words" && needsTranslation(pair) && !out.translation?.done) {
@@ -777,11 +791,13 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     const stored = switchTrack(d as never, to) as MontageDoc | null;
     if (stored) {
       const next = fix(stored);
+      setTranslateError(null);
       setHist((h) => commit(h, next));
       if ((await save({ doc: next, note: `${tl("montage.captions.title")}: ${to.toUpperCase()}` })) !== null) say(tl("montage.captions.switched"), "ok");
       return;
     }
     if (await translateRef.current(to, fix(d))) say(tl("montage.captions.translated"), "ok");
+    else say(tl("montage.editor.wp2.langs.switchFailed", { lang: to.toUpperCase() }), "bad");
   };
   // the pair shows the language really on screen (a reverted version, the server's captions, a failed translation): honest switches
   useEffect(() => {
@@ -794,9 +810,19 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const [autoSave, setAutoSave] = useState(false);
   // SA auto-run: the montage is stored, then rendered in this tab (the dialog shows the reel when it is ready)
   // a project that already has its montage (an old `?auto=claude` link) opens the editor, not the dialog
-  const [autoOpen, setAutoOpen] = useState(autoClaude && !doc.claude && canWrite && ai.planner);
+  const [autoOpen, setAutoOpen] = useState(autoClaude && !doc.claude && canWrite && ai.planner && !langGate);
+  /** «Смонтировать» on the language card (F3): the speech language is confirmed in the project, then the automatic montage starts */
+  const confirmMontageLangs = () => {
+    const p = langPairRef.current;
+    setProj((d) => ({ ...d, speechLanguage: p.speech, speechLanguageConfirmed: true }));
+    gateCaptions.current = p.captions !== p.speech ? p.captions : undefined;
+    setLangGate(false);
+    if (ai.planner) setAutoOpen(true);
+  };
   const [autoRender, setAutoRender] = useState(false);
   const [exportSignal, setExportSignal] = useState(0);
+  // the person's own «Экспорт» press: the post is asked about first (scheduled / approved), the automatic render never replaces a ready post
+  const [askSignal, setAskSignal] = useState(0);
   const [cancelSignal, setCancelSignal] = useState(0);
   const [exportState, setExportState] = useState<ExportState | null>(null);
   const startRender = useCallback(() => { setExportState((x) => (x ? { ...x, url: null, error: "" } : x)); setVisited((v) => (v.has("publish") ? v : new Set(v).add("publish"))); setAutoRender(true); setExportSignal((n) => n + 1); }, []);
@@ -818,7 +844,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     void save({ doc: done, source: "ai_plan", note: tl("montage.ed.autoNote") }).then(async (v) => {
       if (v === null) return;
       // «Смонтировать с ИИ» on the start screen with «Язык титров» ≠ «Язык видео»: the montage's captions are translated before the render
-      const to = pending?.captionLanguage;
+      const to = pending?.captionLanguage ?? gateCaptions.current;
       if (to && done.words.length && to !== (done.captionLanguage ?? done.speechLanguage)) await translateRef.current(to, done);
       say(tl("montage.auto.saved"), "ok");
       if (autoOpen) startRender();
@@ -897,6 +923,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   }, []);
   // P2-19 phones: the preview is pinned (sticky top 0); the tabs pin right under it — its live height goes to `--ed-pin`
   const centerRef = useRef<HTMLElement>(null);
+  // a text field in focus (phones: the keyboard is up) — the preview stops being pinned (editor-layout.css `data-typing`)
+  const [typing, setTyping] = useState(false);
   useEffect(() => {
     const el = centerRef.current, host = shellRef.current?.querySelector<HTMLElement>(".ed");
     if (!el || !host || typeof ResizeObserver === "undefined") return;
@@ -909,6 +937,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   // P0-5: back to where the person came from (`?returnTo=`), else the post of this project, else the Library «Видео»
   const [back] = useState(() => editorBack(typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("returnTo"), project.postId));
   const leave = async (to = back.href) => {
+    // a file is still uploading / being cut: leaving stops it (M3) — asked first; the part already in «Материалы» stays there
+    if (dropUp && !window.confirm(tl("montage.editor.wp2.drop.leaveConfirm", { name: dropUp.name }))) return;
     setLeaving(true);
     // unsaved edits are stored as a version first (autosave would do it in 20 s; the way out must not lose them)
     if (canWrite && dirty) { const v = await save({ source: "edit", note: tl("montage.ed.savedOnLeave") }); if (v === null) { setLeaving(false); return; } }
@@ -945,31 +975,56 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   // own b-roll of THIS project at the playhead (it is saved to «Материалы» of the business first, so the export and other devices find it).
   // A drop never opens another project and never replaces the footage; a new project is only «Начать заново» in ⋯.
   const [dropOver, setDropOver] = useState(false);
+  // H1 (09.12): the uploaded file passes the picker's gate on the server (same business, organic consent) before it goes in; an unmarked
+  // file asks «Есть ли люди в кадре?» right here (the pool's own marking). M2: a video opens the piece picker (BrollFrom) to choose the moment.
+  const [peopleAsk, setPeopleAsk] = useState<{ materialId: string; assetId: string; kind: "photo" | "video"; name: string; busy?: boolean } | null>(null);
+  const [pickerStart, setPickerStart] = useState<PoolCard | null>(null);
+  const placeOwn = (o: { materialId: string; assetId: string; kind: "photo" | "video"; name: string }) => {
+    if (o.kind === "photo") {
+      const r = rangeAt(videoRef.current?.currentTime ?? t, doc.duration, 3);
+      const ins: MontageInsert = { id: newInsertId(), assetId: o.assetId, kind: "photo", name: o.name, start: r.start, end: r.end, fade: true };
+      setProj((p) => ({ ...p, inserts: [...(p.inserts ?? []), ins] }));
+      pickTl({ kind: "insert", key: ins.id }); seekSource(ins.start + 0.1);
+      say(tl("montage.editor.wp2.drop.added", { name: o.name }), "ok");
+      return;
+    }
+    setPickerStart({ id: o.materialId, kind: "video", business: project.business, title: o.name, assetId: o.assetId, thumb: null, consent: { organic: "ok" } });
+    setPicker(true);
+    say(tl("montage.editor.wp2.drop.pickPiece", { name: o.name }), "info");
+  };
+  const checkOwn = async (o: { materialId: string; assetId: string; kind: "photo" | "video"; name: string }) => {
+    const c = await api<{ ok: boolean; code?: string; text?: string }>(`/api/video/projects/${project.id}/broll?asset=${o.assetId}`);
+    if (c.ok) { placeOwn(o); return; }
+    if (c.code === "people_unknown") { setPeopleAsk(o); return; }
+    // another brand's file (a duplicate the upload found there) is never inserted; anything else: the file stays in «Материалы»
+    say(c.code === "other_business" ? (c.text ?? "") : tl("montage.editor.wp2.drop.blocked", { why: c.text ?? "" }), "bad");
+  };
+  const answerPeople = async (state: "none" | "present") => {
+    const o = peopleAsk;
+    if (!o) return;
+    setPeopleAsk({ ...o, busy: true });
+    try {
+      await api(`/api/pool/items/${o.materialId}`, { method: "PATCH", body: { peopleState: state } });
+      setPeopleAsk(null);
+      await checkOwn(o);
+    } catch (e) { setPeopleAsk(null); say(tl("montage.editor.wp2.drop.failed", { why: errorMessage(e) }), "bad"); }
+  };
   const addOwnMaterial = async (f: File) => {
     if (!canWrite) { say(tl("montage.editor.wp2.drop.readOnly"), "bad"); return; }
     if (dropUp) { say(tl("montage.editor.wp2.drop.busy"), "info"); return; }
-    const at = videoRef.current?.currentTime ?? t;
     const name = (f.name.replace(/\.[^.]+$/u, "") || tl("montage.ins.video")).slice(0, 200);
     setDropUp({ name, pct: 0, phase: "upload" });
+    let stored = false;
     try {
       const { uploadFile } = await import("@/components/marketing/pool-uploader");
       const u = await uploadFile(f, project.business, (pct) => setDropUp((x) => (x ? { ...x, pct } : x)));
       if (!u.assetId || (u.kind !== "photo" && u.kind !== "video")) throw new Error(tl("montage.editor.wp2.drop.notMedia"));
-      let ins: MontageInsert;
-      if (u.kind === "photo") {
-        const r = rangeAt(at, doc.duration, 3);
-        ins = { id: newInsertId(), assetId: u.assetId, kind: "photo", name, start: r.start, end: r.end, fade: true };
-      } else {
-        // the server cuts a short clip with spare picture around it (the original never goes into the export); «Какой кусок» picks another part
-        setDropUp((x) => (x ? { ...x, phase: "clip" } : x));
-        const j = await api<{ assetId: string; from?: number; srcDur?: number; name?: string; len?: number }>(`/api/video/projects/${project.id}/broll`, { method: "POST", body: { assetId: u.assetId, start: 0, len: 3 } });
-        const r = rangeAt(at, doc.duration, j.len ?? 3);
-        ins = { id: newInsertId(), assetId: j.assetId, kind: "video", name, start: r.start, end: r.end, from: j.from ?? 0, ...(j.srcDur ? { srcDur: j.srcDur } : {}), fade: true };
-      }
-      setProj((p) => ({ ...p, inserts: [...(p.inserts ?? []), ins] }));
-      pickTl({ kind: "insert", key: ins.id }); seekSource(ins.start + 0.1);
-      say(tl("montage.editor.wp2.drop.added", { name }), "ok");
-    } catch (e) { say(tl("montage.editor.wp2.drop.failed", { why: errorMessage(e) }), "bad"); } finally { setDropUp(null); }
+      stored = true;
+      setDropUp((x) => (x ? { ...x, phase: "clip" } : x));
+      await checkOwn({ materialId: u.materialId, assetId: u.assetId, kind: u.kind, name });
+    } catch (e) {
+      say(stored ? tl("montage.editor.wp2.drop.failedKept", { why: errorMessage(e) }) : tl("montage.editor.wp2.drop.failed", { why: errorMessage(e) }), "bad");
+    } finally { setDropUp(null); }
   };
   const onEditorDrop = async (e: ReactDragEvent) => {
     const files = Array.from(e.dataTransfer.files);
@@ -999,7 +1054,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropOver(false); }}
       onDrop={(e) => void onEditorDrop(e)}>
       {dropOver && <div className="ed-drop" data-testid="ed-drop" aria-hidden="true">{fileState === "ready" ? tl("montage.editor.wp2.drop.over") : tl("montage.ed.dropAttach")}</div>}
-      <div className="ed" data-mode="edit" data-layout="sa-edit" data-capbar={capOnly || wantDownload ? "" : undefined}>
+      <div className="ed" data-mode="edit" data-layout="sa-edit" data-capbar={capOnly || wantDownload || langGate ? "" : undefined} data-typing={typing ? "" : undefined}
+        onFocusCapture={(e) => setTyping(isTextField(e.target) && !(e.target as Element).closest(".ed-top"))} onBlurCapture={() => setTyping(false)}>
         <header className="ed-top" data-testid="ed-top">
           <button type="button" className="btn-ghost ed-back" onClick={() => void leave()} disabled={leaving} aria-label={back.label} title={back.label} data-testid="ed-back"><Icon name="back" className="h-5 w-5" /><span className="ed-back-label">{back.label}</span></button>
           <span className={clsx("chip", project.business === "polar" ? "bg-polar-soft text-polar" : "bg-home-soft text-home")}>{project.businessShort ?? project.businessName}</span>
@@ -1030,12 +1086,12 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             )}
             <input ref={reattachRef} type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void attach(f, true); }} />
           </div>
-          <button type="button" className="btn-primary" disabled={fileState !== "ready"} onClick={() => { openTab("publish"); setExportSignal((n) => n + 1); }} data-testid="ed-export"><Icon name="send" className="mr-1 inline h-4 w-4" />{tl("montage.ed.export")}</button>
+          <button type="button" className="btn-primary" disabled={fileState !== "ready"} onClick={() => { openTab("publish"); setAskSignal((n) => n + 1); }} data-testid="ed-export"><Icon name="send" className="mr-1 inline h-4 w-4" />{tl("montage.ed.export")}</button>
         </header>
 
-        {(capOnly || wantDownload) && <CaptionsBar state={capOnly} asr={asr} translateFailed={!!translateError} duration={mp.duration} cards={mp.cards.filter((c) => !c.hidden).length} exportState={exportState} want={wantDownload}
+        {(capOnly || wantDownload || langGate) && <CaptionsBar state={langGate ? "gate" : capOnly} asr={asr} translateFailed={!!translateError} duration={mp.duration} cards={mp.cards.filter((c) => !c.hidden).length} exportState={exportState} want={wantDownload}
           ready={fileState === "ready"} onDownload={downloadCaptioned} onOpen={() => openTab("captions")}
-          gate={{ pair: langPair, setPair: setLangPair, make: () => void startCaptionsOnly(), fileLoading: fileState === "loading" }} />}
+          gate={{ pair: langPair, setPair: setLangPair, make: langGate ? confirmMontageLangs : () => void startCaptionsOnly(), fileLoading: fileState === "loading", montage: langGate }} />}
         {msg && <div className="ed-msg" data-tone={msg.tone} role={msg.tone === "bad" ? "alert" : "status"}>
           <span className="flex-1">{msg.text}</span><button type="button" className="btn-quiet !px-1.5 !py-0" aria-label={tl("montage.ed.close")} onClick={() => setMsg(null)}><Icon name="x" className="h-4 w-4" /></button>
         </div>}
@@ -1091,7 +1147,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             <button type="button" className="btn-ghost" aria-pressed={tab === "text" && !paneSel} onClick={() => openTab("text")} data-testid="ed-transcript">{tl("montage.ed.transcript")}</button>
           </div>
           {(audioState !== "idle" || asr.busy || asr.error || dropUp) && <div className="ed-notes">
-            {dropUp && <p role="status" data-testid="drop-progress">{dropUp.phase === "upload" ? tl("montage.editor.wp2.drop.uploading", { name: dropUp.name, pct: dropUp.pct }) : tl("montage.editor.wp2.drop.cutting", { name: dropUp.name })}</p>}
+            {dropUp && <p role="status" data-testid="drop-progress">{dropUp.phase === "upload" ? tl("montage.editor.wp2.drop.uploading", { name: dropUp.name, pct: dropUp.pct }) : tl("montage.editor.wp2.drop.checking", { name: dropUp.name })}</p>}
             {audioState === "working" && <p>{tl("montage.ed.audioWorking")}</p>}{asr.busy && <p data-testid="asr-progress">{asrLabel(asr, mp.duration)}</p>}{asr.error && <p className="bad">{asr.error}</p>}{audioState === "none" && <p>{tl("montage.ed.noAudio")}</p>}
           </div>}
         </section>
@@ -1117,7 +1173,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
                 {x.id === "versions" && <VersionsPanel ed={ed} onReverted={async (v: number) => {
                   try { const r = await api<{ doc: MontageDoc }>(`/api/video/projects/${project.id}/versions/${v}`); setHist(historyOf(r.doc)); setSaved({ doc: r.doc, version: v }); savedRef.current = { doc: r.doc, version: v }; } catch (e) { say(errorMessage(e), "bad"); }
                 }} />}
-                {x.id === "publish" && <PublishPanel ed={ed} runSignal={exportSignal} cancelSignal={cancelSignal} onState={setExportState} />}
+                {x.id === "publish" && <PublishPanel ed={ed} runSignal={exportSignal} askSignal={askSignal} cancelSignal={cancelSignal} onState={setExportState} />}
               </div>
             ))}
           </aside>
@@ -1133,7 +1189,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             tools={<TimelineToolbar ed={ed} setSelected={pickTl} onGraphicAdded={() => openTab("plaques")} gfxOpen={gfxOpen} setGfxOpen={setGfxOpen} onAddInsert={() => setPicker(true)} />} />
         </footer>
 
-        {picker && <InsertPicker ed={ed} onClose={() => setPicker(false)} onUpload={(f) => { setPicker(false); void addOwnMaterial(f); }} onPick={(x) => { setPicker(false); setProj((p) => ({ ...p, inserts: [...(p.inserts ?? []), x] })); pickTl({ kind: "insert", key: x.id }); seekSource(x.start + 0.1); say(tl("montage.ins.added", { name: x.name }), "ok"); }} />}
+        {peopleAsk && <PeopleAsk name={peopleAsk.name} busy={!!peopleAsk.busy} onAnswer={(v) => void answerPeople(v)} onClose={() => { setPeopleAsk(null); say(tl("montage.editor.wp2.drop.peopleLater"), "info"); }} />}
+        {picker && <InsertPicker ed={ed} initial={pickerStart} uploaded={!!pickerStart} onClose={() => { setPicker(false); setPickerStart(null); }} onUpload={(f) => { setPicker(false); setPickerStart(null); void addOwnMaterial(f); }} onPick={(x) => { setPicker(false); setPickerStart(null); setProj((p) => ({ ...p, inserts: [...(p.inserts ?? []), x] })); pickTl({ kind: "insert", key: x.id }); seekSource(x.start + 0.1); say(tl("montage.ins.added", { name: x.name }), "ok"); }} />}
         {keysOpen && <KeysHelp onClose={() => setKeysOpen(false)} />}
         {autoOpen && (() => {
           const montage: AutoPhase = claude.phase ? "running" : proj.claude ? "done" : claude.error ? "failed" : claude.autoWaiting && !waitWords && !asr.busy ? "running" : "wait";
@@ -1154,6 +1211,29 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             onRetry={() => { if (montage === "failed") { setAutoOpen(false); openTab("ai"); } else startRender(); }}
             onRedo={(wish) => { setAutoRender(false); void claude.revise(wish).then((ok) => { if (ok) startRender(); }); }} />;
         })()}
+      </div>
+    </div>
+  );
+}
+
+/** A field the person types into (the on-screen keyboard comes up on a phone). */
+function isTextField(el: EventTarget | null): boolean {
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true;
+  return el instanceof HTMLInputElement && ["text", "search", "number", ""].includes(el.type);
+}
+
+/** «Есть ли люди в кадре?» for a file just uploaded from this computer (the pool's own marking, 09.12 H1). */
+function PeopleAsk({ name, busy, onAnswer, onClose }: { name: string; busy: boolean; onAnswer: (v: "none" | "present") => void; onClose: () => void }) {
+  return (
+    <div className="ed-modal" onPointerDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+      <div className="card space-y-3 p-4" role="dialog" aria-modal="true" aria-label={tl("montage.editor.wp2.drop.peopleTitle", { name })} data-testid="people-ask" style={{ width: "min(440px, 100%)" }}>
+        <h3 className="h2">{tl("montage.editor.wp2.drop.peopleTitle", { name })}</h3>
+        <p className="text-sm text-muted">{tl("montage.editor.wp2.drop.peopleHint")}</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn-primary min-h-[44px]" disabled={busy} onClick={() => onAnswer("none")} data-testid="people-none" autoFocus>{tl("montage.editor.wp2.drop.peopleNone")}</button>
+          <button type="button" className="btn-ghost min-h-[44px]" disabled={busy} onClick={() => onAnswer("present")} data-testid="people-present">{tl("montage.editor.wp2.drop.peoplePresent")}</button>
+          <button type="button" className="btn-quiet min-h-[44px]" disabled={busy} onClick={onClose}>{tl("montage.editor.wp2.redoNo")}</button>
+        </div>
       </div>
     </div>
   );
@@ -1266,19 +1346,19 @@ export function CaptionsBar({ state, asr, duration, cards, exportState, want, re
   /** the captions are recognised but not translated into «Язык титров»: never «Титры готовы» — the failure and where to retry */
   translateFailed?: boolean;
   /** «Только титры» opened without the two languages: the pair and one button, before anything runs */
-  gate?: { pair: LangPair; setPair: (p: LangPair) => void; make: () => void; fileLoading: boolean };
+  gate?: { pair: LangPair; setPair: (p: LangPair) => void; make: () => void; fileLoading: boolean; /** the automatic montage waits (F3): «Смонтировать» */ montage?: boolean };
 }) {
   const [, tick] = useState(0);
   useEffect(() => { if (!asr.busy) return; const id = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(id); }, [asr.busy]);
   if (state === "gate" && gate && !asr.busy) return (
-    <div className="ed-capbar ed-capgate" role="region" aria-label={tl("montage.editor.wp2.gate.title")} data-testid="captions-gate">
-      <b className="text-base">{tl("montage.editor.wp2.gate.title")}</b>
+    <div className="ed-capbar ed-capgate" role="region" aria-label={gate.montage ? tl("montage.editor.wp2.gate.montageTitle") : tl("montage.editor.wp2.gate.title")} data-testid="captions-gate" data-mode={gate.montage ? "montage" : "captions"}>
+      <b className="text-base">{gate.montage ? tl("montage.editor.wp2.gate.montageTitle") : tl("montage.editor.wp2.gate.title")}</b>
       <LangPairPicker value={gate.pair} onChange={gate.setPair} />
       <span className="ed-sp" />
       <button type="button" className="btn-primary min-h-[48px] px-5 text-base" disabled={!ready} onClick={gate.make} data-testid="captions-gate-make">
-        {ready ? tl("montage.list.make") : gate.fileLoading ? tl("montage.editor.wp2.gate.waitFile") : tl("montage.editor.wp2.gate.needFile")}
+        {ready ? (gate.montage ? tl("montage.editor.wp2.gate.montageGo") : tl("montage.list.make")) : gate.fileLoading ? tl("montage.editor.wp2.gate.waitFile") : tl("montage.editor.wp2.gate.needFile")}
       </button>
-      <p className="w-full text-xs text-muted">{tl("montage.editor.wp2.gate.hint")}</p>
+      <p className="w-full text-xs text-muted">{gate.montage ? tl("montage.editor.wp2.gate.montageHint") : tl("montage.editor.wp2.gate.hint")}</p>
     </div>
   );
   const rendering = !!exportState?.running || (want && !exportState?.url && !exportState?.error);

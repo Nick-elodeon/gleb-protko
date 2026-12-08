@@ -294,8 +294,11 @@ async function pushExportToPost(postId: string, assetId: string, userId: string)
   const vo = { maxDurationSec: 90, ...rest, removeSilence: false, captions: false, endCard: false };
   // An approved post changes its content: the queued publication is cancelled and the render ends with «Готов» + a new approval.
   const wasApproved = post.status === "approved";
+  // 09.12 (WP-2 M1): atomic — only from the status read above; a post approved/scheduled meanwhile is never overwritten (409, nothing changed)
+  const [moved] = await db().update(schema.posts).set({ sourceAssetIds: [assetId], videoOptions: { ...vo, removeSilence: false, captions: false }, status: wasApproved ? "generating" : "draft", error: null, updatedAt: new Date() })
+    .where(and(eq(schema.posts.id, postId), eq(schema.posts.status, post.status))).returning({ id: schema.posts.id });
+  if (!moved) throw new HttpError(409, "Пост изменился, пока сохранялось видео: откройте пост и повторите.");
   if (wasApproved) { await cancelQueued(postId, "Видео заменено после одобрения"); await cancelPublishJobs(postId); }
-  await db().update(schema.posts).set({ sourceAssetIds: [assetId], videoOptions: { ...vo, removeSilence: false, captions: false }, status: wasApproved ? "generating" : "draft", error: null, updatedAt: new Date() }).where(eq(schema.posts.id, postId));
   await logEvent(postId, "video_attached", wasApproved ? "Видео заменено: публикацию нужно согласовать заново" : "Смонтированное видео прикреплено к посту", userId);
   await appendMusicCredit(postId).catch((e: Error) => console.warn("[video] music credit", e.message.slice(0, 160)));
   await enqueue(Q.renderPost, { postId });
@@ -320,7 +323,14 @@ async function appendMusicCredit(postId: string): Promise<void> {
 export type ExportInput = { buf: Buffer; mime: string; name: string; version: number };
 
 /** Stores the MP4 that the browser rendered. `version` = the document version it was made from. */
-export async function attachExport(s: Session, projectId: string, input: ExportInput): Promise<{ assetId: string; stale: boolean; postId: string | null }> {
+/** Post statuses where a new export replaces the post's video only on an explicit «Заменить в посте» (`toPost: true`). */
+const ASK_BEFORE_REPLACE = new Set(["ready", "pending_approval", "approved"]);
+/**
+ * 09.12 (WP-2 P1-5/H2/M1): the export is ALWAYS kept in the project. It goes into the linked post when the post is still in work, or when
+ * the person said «Заменить в посте» (`toPost: true`) for a ready/approved one; a scheduled/publishing/published post is never touched,
+ * and nothing that fails on the post side after the file is stored turns the save into an error — the answer says `postUpdated: false`.
+ */
+export async function attachExport(s: Session, projectId: string, input: ExportInput & { toPost?: boolean }): Promise<{ assetId: string; stale: boolean; postId: string | null; postUpdated: boolean; postSkipped?: "locked" | "asked" | "declined" | "changed"; postError?: string }> {
   const p = await writable(s, projectId);
   if (input.buf.length > VIDEO_LIMITS.maxExportBytes) throw new HttpError(413, "Видео больше 200 МБ.");
   if (!input.buf.length) throw new HttpError(400, "Файл пустой.");
@@ -333,8 +343,15 @@ export async function attachExport(s: Session, projectId: string, input: ExportI
     await tx.update(schema.materialItems).set({ title: `Монтаж: ${p.title}`.slice(0, 120), updatedAt: new Date() }).where(and(eq(schema.materialItems.assetId, asset.id), isNull(schema.materialItems.title)));
     await mutate(tx, { entityType: "video_project", entityId: projectId, action: "export", actor: userActor(s.userId), changes: { exportedVersion: [p.exportedVersion, input.version], exportAssetId: [p.exportAssetId, asset.id] } });
   });
-  if (p.postId) await pushExportToPost(p.postId, asset.id, s.userId);
-  return { assetId: asset.id, stale: input.version !== p.currentVersion, postId: p.postId };
+  const base = { assetId: asset.id, stale: input.version !== p.currentVersion, postId: p.postId };
+  if (!p.postId) return { ...base, postUpdated: false };
+  const [post] = await db().select({ status: schema.posts.status }).from(schema.posts).where(eq(schema.posts.id, p.postId));
+  if (!post) return { ...base, postUpdated: false };
+  if (isLocked(post.status)) return { ...base, postUpdated: false, postSkipped: "locked" };
+  if (input.toPost === false) return { ...base, postUpdated: false, postSkipped: "declined" };
+  if (input.toPost !== true && ASK_BEFORE_REPLACE.has(post.status)) return { ...base, postUpdated: false, postSkipped: "asked" };
+  try { await pushExportToPost(p.postId, asset.id, s.userId); return { ...base, postUpdated: true }; }
+  catch (e) { return { ...base, postUpdated: false, postSkipped: "changed", postError: e instanceof Error ? e.message : String(e) }; }
 }
 
 export async function manualPack(s: Session, projectId: string): Promise<ManualPack> {

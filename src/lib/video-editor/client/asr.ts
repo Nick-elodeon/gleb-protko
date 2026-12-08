@@ -1,7 +1,7 @@
 // Copied from Social Assist src/lib/montage/asr.ts (parity 07.12): same model fallback (small → base), same 16 kHz resampling of the file.
 'use client';
 
-import { prepareWhisperModel, releaseMemoryModelCache } from './asr-model-cache';
+import { memoryModelCacheActive, prepareWhisperModel, releaseMemoryModelCache } from './asr-model-cache';
 import { speechRegions } from '@/lib/montage/vad-timings';
 import { onVideoTimeline } from '../audio';
 import { audioStartOf } from './media';
@@ -118,9 +118,28 @@ const clearIdle = () => { if (idleTimer) { clearTimeout(idleTimer); idleTimer = 
 /** The model this session keeps loaded on the GPU (null: none). For tests and the progress label. */
 export const loadedAsrModel = () => sessionModel;
 
-/** Frees the model kept loaded for the session, and the in-memory copy of its files when the browser would not store them. */
+// Runs are serialised (one promise chain) and counted: two runs never load two models at once, nothing is disposed while a run is on
+// the GPU (a release asked meanwhile waits for the last run), and the idle timer never frees a model a new run has just started on.
+let active = 0;
+let chain: Promise<unknown> = Promise.resolve();
+let releaseWanted = false;
+/** Recognitions running or waiting their turn (tests, and the export that frees the GPU first). */
+export const activeAsrRuns = () => active;
+function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+  const run = chain.then(fn, fn);
+  chain = run.catch(() => undefined);
+  return run;
+}
+
+/**
+ * Frees the model kept loaded for the session, and the in-memory copy of its files when the browser would not store them. While a
+ * recognition runs, the release waits for the last one (never pulls the model from under it). The export calls it before rendering.
+ */
 export async function releaseAsrModel(model?: AsrModel) {
   clearIdle();
+  if (active > 0) { releaseWanted = true; return; }
+  // nothing loaded in this session: the vendor module is not even imported
+  if (!model && !sessionModel && !memoryModelCacheActive()) return;
   if (!model || model === sessionModel) sessionModel = null;
   const whisper = await import('@remotion/whisper-webgpu');
   await whisper.disposeWhisperModel(model ? { model } : {}).catch(() => undefined);
@@ -134,10 +153,24 @@ export async function releaseAsrModel(model?: AsrModel) {
 export async function transcribeWords(file: File, language: string, model: AsrModel, onProgress: (p: AsrProgress) => void, signal?: AbortSignal, onWaveform?: (mono16k: Float32Array) => void,
   /** keepModel (default true since 09.12): the model stays loaded for the session (see IDLE_MS); `false` frees it right after this file. */
   opts?: { keepModel?: boolean; log?: (line: string) => void }): Promise<AsrWord[]> {
+  active++;
+  clearIdle();
+  try {
+    return await exclusive(() => transcribeOnce(file, language, model, onProgress, signal, onWaveform, opts));
+  } finally {
+    active--;
+    if (active === 0) {
+      if (releaseWanted) { releaseWanted = false; await releaseAsrModel(); }
+      else if (sessionModel) idleTimer = setTimeout(() => { if (active === 0) void releaseAsrModel(); }, IDLE_MS);
+    }
+  }
+}
+
+async function transcribeOnce(file: File, language: string, model: AsrModel, onProgress: (p: AsrProgress) => void, signal: AbortSignal | undefined, onWaveform: ((mono16k: Float32Array) => void) | undefined,
+  opts: { keepModel?: boolean; log?: (line: string) => void } | undefined): Promise<AsrWord[]> {
   const whisper = await import('@remotion/whisper-webgpu');
   const keep = opts?.keepModel !== false;
   let ok = false;
-  clearIdle();
   try {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     const gpu = await whisper.canUseWhisperWebGpu();
@@ -176,7 +209,7 @@ export async function transcribeWords(file: File, language: string, model: AsrMo
       onModelLoadProgress: v => onProgress(modelLoadEvent(v, done)),
     }).then(o => o.words.map(w => ({ text: w.text.trim(), start: w.startInSeconds, end: w.endInSeconds }))), p => { done = p; onProgress({ phase: 'transcribe', progress: p }); }, signal, 16_000, opts?.log);
     ok = true;
-    if (keep) { sessionModel = model; idleTimer = setTimeout(() => { void releaseAsrModel(); }, IDLE_MS); }
+    if (keep) sessionModel = model;
     return words.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: Math.max(w.end, w.start + 0.05) }));
   } finally {
     // a failed run always frees the GPU; a kept model stays for the next file of this session

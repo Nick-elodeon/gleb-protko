@@ -203,6 +203,11 @@
   .ed .ed-top .ed-status { display: none; }
   .ed .ed-center { position: sticky; top: 0; z-index: 7; padding: 8px 12px 10px; gap: 8px; background: var(--ed-panel); border-bottom: 1px solid var(--ed-line); }
   .ed .ed-frame { height: min(38vh, 320px); }
+  /* typing in the side panel or the timeline (a word, a plaque text, a request): the keyboard takes half the screen — the preview
+     stops being pinned and shrinks, so the field stays visible (09.12 review; `data-typing` is set by editor.tsx on focus) */
+  .ed[data-typing] .ed-center { position: static; }
+  .ed[data-typing] .ed-frame { height: min(22vh, 180px); }
+  .ed[data-typing] .ed-tabs { top: 0; }
   .ed .ed-transport { max-width: none; gap: 6px; }
   .ed .ed-bottom { height: auto; margin: 0 0 12px; border-radius: 0; border-left: 0; border-right: 0; }
   .ed .tl-body { height: 300px; flex: none; }

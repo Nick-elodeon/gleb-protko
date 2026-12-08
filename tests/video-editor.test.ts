@@ -271,16 +271,57 @@ describe("link to a Reels post and export", () => {
     expect(post.sourceAssetIds).toEqual([r.assetId]);
     expect(vi.mocked(queue.enqueue)).toHaveBeenCalledTimes(1);
   });
-  it("a locked (scheduled) post is not touched by a later export: the person is told to unschedule first (409)", async () => {
+  it("09.12 a locked (scheduled) post is not touched by a later export, even with «Заменить в посте»; the export stays in the project", async () => {
     const p = await make();
     const { postId } = await svc.linkToPost(owner(), p.id, { create: true });
     await D().update(S().posts).set({ status: "scheduled" }).where(eq(S().posts.id, postId));
-    await expect(svc.attachExport(owner(), p.id, { buf: Buffer.from("fake-mp4"), mime: "video/mp4", name: "m.mp4", version: 1 }))
-      .rejects.toMatchObject({ status: 409, message: "Пост уже в расписании — сначала снимите его с расписания" });
+    const r = await svc.attachExport(owner(), p.id, { buf: Buffer.from("fake-mp4"), mime: "video/mp4", name: "m.mp4", version: 1, toPost: true });
+    expect(r).toMatchObject({ postId, postUpdated: false, postSkipped: "locked" });
+    expect((await svc.getProject(owner(), p.id)).exportAssetId).toBe(r.assetId);
     const [post] = await D().select().from(S().posts).where(eq(S().posts.id, postId));
     expect(post.status).toBe("scheduled");
     expect(post.sourceAssetIds ?? []).toEqual([]);
     expect(vi.mocked(queue.enqueue)).not.toHaveBeenCalled();
+  });
+  it("09.12 an approved post: replaced only on «Заменить в посте» (approval reopened); otherwise saved in the project only", async () => {
+    const p = await make();
+    const { postId } = await svc.linkToPost(owner(), p.id, { create: true });
+    await D().update(S().posts).set({ status: "approved" }).where(eq(S().posts.id, postId));
+    const asked = await svc.attachExport(owner(), p.id, { buf: Buffer.from("a"), mime: "video/mp4", name: "m.mp4", version: 1 });
+    expect(asked).toMatchObject({ postUpdated: false, postSkipped: "asked" });
+    const no = await svc.attachExport(owner(), p.id, { buf: Buffer.from("b"), mime: "video/mp4", name: "m.mp4", version: 1, toPost: false });
+    expect(no).toMatchObject({ postUpdated: false, postSkipped: "declined" });
+    expect((await D().select().from(S().posts).where(eq(S().posts.id, postId)))[0].status).toBe("approved");
+    expect(vi.mocked(queue.enqueue)).not.toHaveBeenCalled();
+    const yes = await svc.attachExport(owner(), p.id, { buf: Buffer.from("c"), mime: "video/mp4", name: "m.mp4", version: 1, toPost: true });
+    expect(yes).toMatchObject({ postUpdated: true });
+    const [post] = await D().select().from(S().posts).where(eq(S().posts.id, postId));
+    expect(post).toMatchObject({ status: "generating", sourceAssetIds: [yes.assetId] });
+  });
+  it("09.12 own material over the montage passes the picker's gate (other brand, people unmarked, internal clip); only ADDED inserts are checked", async () => {
+    const gate = await import("@/lib/video-editor/insert-gate");
+    const mat = async (o: { business: "polar" | "homestory" | null; peopleState: "unknown" | "none" | "present"; internal?: boolean }) => {
+      const [a] = await D().insert(S().assets).values({ kind: "video", storageKey: `test/${Math.random().toString(36).slice(2)}.mp4`, mime: "video/mp4", bytes: 1, source: "web", visibility: "private", dataClass: "C1" } as never).returning();
+      await D().insert(S().materialItems).values({ business: o.business as never, kind: "video", assetId: a.id, peopleState: o.peopleState, rights: "own", internal: o.internal === true } as never);
+      return a.id as string;
+    };
+    const other = await mat({ business: "homestory", peopleState: "none" });
+    const unknown = await mat({ business: "polar", peopleState: "unknown" });
+    const fine = await mat({ business: "polar", peopleState: "none" });
+    const common = await mat({ business: null, peopleState: "none" });
+    const clip = await mat({ business: "polar", peopleState: "present", internal: true });
+    const people = await mat({ business: "polar", peopleState: "present" });
+    expect(await gate.insertCheck(other, "polar")).toMatchObject({ ok: false, code: "other_business" });
+    expect(await gate.insertCheck(unknown, "polar")).toMatchObject({ ok: false, code: "people_unknown" });
+    expect(await gate.insertCheck(people, "polar")).toMatchObject({ ok: false, code: "people_no_consent" });
+    expect(await gate.insertCheck(fine, "polar")).toMatchObject({ ok: true });
+    expect(await gate.insertCheck(common, "polar")).toMatchObject({ ok: true });
+    expect(await gate.insertCheck(clip, "polar")).toMatchObject({ ok: true });
+    expect(await gate.insertCheck("00000000-0000-4000-8000-0000000000ee", "polar")).toMatchObject({ ok: false, code: "not_found" });
+    const ins = (assetId: string) => ({ id: assetId.slice(0, 8), assetId, kind: "video", name: "x", start: 1, end: 3 });
+    await expect(gate.assertNewInserts("polar", { inserts: [ins(other)] }, { inserts: [ins(other), ins(fine)] })).resolves.toBeUndefined();
+    await expect(gate.assertNewInserts("polar", { inserts: [] }, { inserts: [ins(other)] })).rejects.toMatchObject({ status: 409 });
+    await expect(gate.assertNewInserts("polar", null, { inserts: [ins(unknown)] })).rejects.toMatchObject({ status: 409 });
   });
   it("export of an older version is flagged stale; bad versions, empty and oversized files are refused", async () => {
     const p = await make();

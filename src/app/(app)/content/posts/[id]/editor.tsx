@@ -15,6 +15,7 @@ import { useToast } from "@/components/ui/toast";
 import { api, errorMessage } from "@/lib/api-client";
 import { MetaAudioPicker, type PickedAudio } from "@/components/content/meta-audio-picker";
 import { t as tl } from "@/i18n";
+import { postBuildPhase } from "@/lib/content/post-progress";
 
 type Field = { key: string; label: string; max: number; required?: boolean; multiline?: boolean };
 type Tpl = { id: string; title: string; photo: "required" | "optional" | "none"; fields: Field[] };
@@ -36,6 +37,8 @@ export function PostEditor(props: {
   events: { id: string; type: string; message: string; actor: string; at: string }[];
   insights: { views: number; reach: number; saves: number; shares: number; likes: number; comments: number }[];
   scheduledAt?: string | null; stuck?: boolean; aiReady?: boolean; canApprove?: boolean;
+  /** where «Удалить пост» returns to: the page the post was opened from (library with its filters, calendar…) */
+  backHref?: string;
 }) {
   const { post } = props;
   const router = useRouter();
@@ -55,6 +58,7 @@ export function PostEditor(props: {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [active, setActive] = useState(0);
+  const [redoAsk, setRedoAsk] = useState(false);
 
   const working = ["generating", "publishing"].includes(post.status) && !props.stuck;
   // a machine-made Reels that is still the trimmed source footage: not «Готов», not publishable until the montage export is attached
@@ -111,6 +115,13 @@ export function PostEditor(props: {
     if (j) setMsg({ ok: true, text: j.future ? tl("content.editor.zaplanirovanoNa", { dateStyle: new Date(j.at).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }) }) : tl("content.editor.publikuyu") });
   }
 
+  async function redo() {
+    const j = await call("regen", "POST", { action: "regenerate", instruction: instruction.trim() }, post.format === "reel" ? undefined : tl("content.editor.peredelyvayu"));
+    if (j?.montage) { setMsg({ ok: true, text: String(j.message ?? "") }); router.push(String(j.montage)); }
+    else if (j && post.format === "reel") setMsg({ ok: true, text: tl("content.wp3.reelRedoStarted") });
+    if (j) setInstruction("");
+  }
+
   const tplById = Object.fromEntries(props.templates.map((t) => [t.id, t]));
   const isStory = post.format === "story" || post.format === "reel";
   const images = props.outputs;
@@ -123,7 +134,20 @@ export function PostEditor(props: {
           {working && (
             <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-ink/85 text-center text-white">
               <div className="h-8 w-8 animate-spin rounded-full border-2 border-white/30 border-t-polar-ice" />
-              <div className="text-sm font-bold">{post.status === "publishing" ? tl("content.editor.publikuyuVInstagram") : post.format === "reel" ? tl("content.editor.slushayuRechMontiruyuPochti") : tl("content.editor.pishuTekstISobirayu")}</div>
+              {post.status === "publishing" ? <div className="text-sm font-bold">{tl("content.editor.publikuyuVInstagram")}</div> : (() => {
+                // audit 09.12 P2-18: which step and how far, not one endless line
+                const ph = postBuildPhase(props.events);
+                const label = ph.phase === "text" ? (post.format === "reel" ? tl("content.wp3.phaseReelText") : tl("content.wp3.phaseText")) : (post.format === "reel" ? tl("content.wp3.phaseReelBuild") : tl("content.wp3.phaseBuild"));
+                return (
+                  <div className="w-full max-w-[220px] space-y-2 px-3" data-testid="post-phase">
+                    <div className="text-sm font-bold">{tl("content.wp3.phaseLine", { step: ph.step, of: ph.of, label, pct: ph.percent })}</div>
+                    <span className="block h-1.5 w-full overflow-hidden rounded-full bg-white/20" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={ph.percent} aria-label={label}>
+                      <span className="block h-full rounded-full bg-polar-ice transition-all" style={{ width: `${ph.percent}%` }} />
+                    </span>
+                    <div className="text-xs text-white/70">{tl("content.wp3.phaseLeave")}</div>
+                  </div>
+                );
+              })()}
             </div>
           )}
           {images[active]?.kind === "image" && <img src={mediaUrl(images[active])} alt="" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" />}
@@ -206,10 +230,15 @@ export function PostEditor(props: {
                 <p className="font-semibold">{tl("content.reelState.title")}</p>
                 <p className="text-muted">{tl("content.reelState.text")}</p>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" className="btn-primary" disabled={!!busy || working} onClick={async () => { const j = await call("montage", "POST", { action: "montage" }); if (j?.url) router.push(`${String(j.url)}${String(j.url).includes("?") ? "&" : "?"}auto=claude`); }}>{tl("content.reelState.button")}</button>
+                  <button type="button" className="btn-primary" disabled={!!busy || working} data-testid="post-montage" onClick={async () => { const j = await call("montage", "POST", { action: "montage" }); if (j?.url) router.push(`${String(j.url)}${String(j.url).includes("?") ? "&" : "?"}auto=claude`); }}>{busy === "montage" ? tl("content.wp3.opening") : tl("content.wp3.montageFull")}</button>
                   {/* 08.12: the person may only want captions — no AI montage then (the editor makes the brand captions by itself) */}
                   <button type="button" className="btn-ghost border-2 border-ink font-semibold" disabled={!!busy || working} data-testid="post-captions-only" onClick={async () => { const j = await call("montage", "POST", { action: "montage" }); if (j?.url) router.push(captionsOnlyHref(String(j.url))); }}>{tl("montage.reel.captionsOnly")}</button>
                 </div>
+                {/* what each button does, before the click (invariant 4) */}
+                <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted" data-testid="montage-choices">
+                  <li>{tl("content.wp3.montageFullHint")}</li>
+                  <li>{tl("content.wp3.captionsOnlyHint")}</li>
+                </ul>
               </div>
             )}
             {planned && when && <p className="text-sm font-bold" data-testid="when-line">{tl("content.editor.vyydet", { when: fmtWhen(when) })}</p>}
@@ -228,6 +257,7 @@ export function PostEditor(props: {
             {canApprove && when && tooSoon(when) && !planned && <p className="text-xs text-muted">{tl("content.editor.vybertiteVremyaPozzhe")}</p>}
             {post.status === "generating" && !props.stuck && <p className="text-xs text-muted">{tl("content.editor.snachalaDozhdites")}</p>}
             {!images.length && !working && <p className="text-xs text-muted">{tl("content.editor.publikovatPokaNechegoU")}</p>}
+            {needsMontage && canApprove && <p className="text-xs text-muted" data-testid="publish-after-montage">{tl("content.wp3.publishAfterMontage")}</p>}
             <div className="flex flex-wrap gap-2">
               <button disabled={!!busy} onClick={() => call("tg", "POST", { action: "send_preview" }, tl("content.editor.otpravlenoVTelegram"))} className="btn-ghost"><Icon name="telegram" className="h-4 w-4" />{tl("content.editor.pokazatVTelegram")}</button>
               {planned && canApprove && <button disabled={!!busy} onClick={() => call("unschedule", "POST", { action: "unschedule" }, tl("content.editor.snyatoSRaspisaniya"))} className="btn-ghost" data-testid="unschedule">{tl("content.editor.snyatSRaspisaniya")}</button>}
@@ -260,14 +290,12 @@ export function PostEditor(props: {
           <div className="h2">{tl("content.editor.poprositIiPeredelat")}</div>
           {!props.aiReady && <p className="text-xs text-muted">{tl("content.editor.iiNePodklyuchenPeredelka")}</p>}
           <div className="flex gap-2">
-            <input value={instruction} onChange={(e) => setInstruction(e.target.value)} className="input" placeholder={tl("content.editor.korocheBolsheProSaunu")} />
-            <button disabled={!!busy || working || !props.aiReady} onClick={async () => {
-              const j = await call("regen", "POST", { action: "regenerate", instruction }, post.format === "reel" ? undefined : tl("content.editor.peredelyvayu"));
-              if (j?.montage) { setMsg({ ok: true, text: String(j.message ?? "") }); router.push(String(j.montage)); }
-              else if (j && post.format === "reel") setMsg({ ok: true, text: "Переделываю подпись и обложку. Видео не трогаю." });
-            }} className="btn-ghost shrink-0">{tl("content.editor.peredelat")}</button>
+            <input value={instruction} onChange={(e) => setInstruction(e.target.value)} className="input" placeholder={tl("content.editor.korocheBolsheProSaunu")} aria-label={tl("content.editor.poprositIiPeredelat")} />
+            {/* audit 09.12 P1-11: an empty request does nothing; unsaved hand edits are asked about first, never silently rewritten */}
+            <button disabled={!!busy || working || !props.aiReady || !instruction.trim()} onClick={() => (dirtyFrames || dirtyText ? setRedoAsk(true) : void redo())} className="btn-ghost shrink-0" data-testid="redo">{tl("content.editor.peredelat")}</button>
           </div>
-          {post.format === "reel" && <p className="text-xs text-muted">Здесь — подпись и обложка. Титры и монтаж — в монтаже ролика.</p>}
+          {!instruction.trim() && props.aiReady && <p className="text-xs text-muted">{tl("content.wp3.redoNeedsText")}</p>}
+          {post.format === "reel" && <p className="text-xs text-muted">{tl("content.wp3.reelRedoScope")}</p>}
         </div>
 
         {post.format !== "story" && (
@@ -278,13 +306,14 @@ export function PostEditor(props: {
           </div>
         )}
 
-        {post.format === "reel" && vo && (
-          <div className="card grid gap-3 p-4 sm:grid-cols-2">
+        {/* P2-3: one way into the montage at a time — while «Нужен монтаж» is shown, its two buttons are the way */}
+        {post.format === "reel" && vo && !needsMontage && (
+          <div className="card grid gap-3 p-4 sm:grid-cols-2" data-testid="montage-card">
             <div className="flex items-center justify-between gap-2 sm:col-span-2">
               <div className="h2">{tl("content.editor.montazh")}</div>
-              <button type="button" className="btn-primary px-3" disabled={!!busy} onClick={async () => { const j = await call("montage", "POST", { action: "montage" }); if (j?.url) router.push(String(j.url)); }}>Открыть монтаж и версии</button>
+              <button type="button" className="btn-primary px-3" disabled={!!busy} onClick={async () => { const j = await call("montage", "POST", { action: "montage" }); if (j?.url) router.push(String(j.url)); }}>{tl("content.wp3.montageOpen")}</button>
             </div>
-            <p className="text-xs text-muted sm:col-span-2">Каждая правка монтажа — отдельная версия, к любой можно вернуться.</p>
+            <p className="text-xs text-muted sm:col-span-2">{tl("content.wp3.montageVersions")}</p>
           </div>
         )}
 
@@ -368,6 +397,9 @@ export function PostEditor(props: {
           <div><button type="button" className="btn-danger" onClick={() => setDelOpen(true)}>{tl("content.editor.udalitPost")}</button></div>
         )}
         {post.status === "scheduled" && <p className="text-xs text-muted">{tl("content.editor.chtobyUdalitSnachalaSnimite")}</p>}
+        <ConfirmDialog open={redoAsk} onClose={() => setRedoAsk(false)} title={tl("content.wp3.redoAskTitle")}
+          description={post.format === "reel" ? tl("content.wp3.redoAskReel") : tl("content.wp3.redoAskText")} confirmLabel={tl("content.wp3.redoAskSave")} cancelLabel={tl("content.common.otmena")} busy={!!busy}
+          onConfirm={async () => { setRedoAsk(false); if (await save()) await redo(); }} />
         <ConfirmDialog open={nowOpen} onClose={() => setNowOpen(false)} title={tl("content.editor.opublikovatSeychas2")} description={tl("content.editor.postUydetVInstagramSrazu")} confirmLabel={tl("content.editor.opublikovat")} busy={!!busy}
           onConfirm={async () => { await approve("now"); setNowOpen(false); }} />
         <Dialog open={pubOpen} onClose={() => setPubOpen(false)} title={tl("content.editor.postOpublikovanVruchnuyu")} description={tl("content.editor.statusIzmenitsyaNaOpublikovan")}
@@ -377,7 +409,7 @@ export function PostEditor(props: {
           {msg && !msg.ok && <p role="alert" className="mt-2 text-sm font-semibold text-bad-text">{msg.text}</p>}
         </Dialog>
         <Dialog open={delOpen} onClose={() => setDelOpen(false)} title={tl("content.editor.udalitPost2")} description={tl("content.editor.postIEgoIstoriya")}
-          footer={<><button type="button" className="btn-ghost" onClick={() => setDelOpen(false)}>{tl("content.editor.neUdalyat")}</button><button type="button" className="btn-danger" disabled={!!busy} onClick={async () => { setBusy("del"); try { await api(`/api/posts/${post.id}`, { method: "DELETE" }); toast.ok(tl("content.editor.postUdalen")); router.push("/content/plan?view=calendar"); } catch (e) { setMsg({ ok: false, text: errorMessage(e) }); setDelOpen(false); } finally { setBusy(null); } }}>{tl("content.common.udalit")}</button></>}>
+          footer={<><button type="button" className="btn-ghost" onClick={() => setDelOpen(false)}>{tl("content.editor.neUdalyat")}</button><button type="button" className="btn-danger" disabled={!!busy} onClick={async () => { setBusy("del"); try { await api(`/api/posts/${post.id}`, { method: "DELETE" }); toast.ok(tl("content.editor.postUdalen")); router.push(props.backHref ?? "/content/plan?view=calendar"); } catch (e) { setMsg({ ok: false, text: errorMessage(e) }); setDelOpen(false); } finally { setBusy(null); } }}>{tl("content.common.udalit")}</button></>}>
           {null}
         </Dialog>
 

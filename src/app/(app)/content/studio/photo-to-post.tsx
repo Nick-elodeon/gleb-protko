@@ -7,6 +7,7 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { api, errorMessage } from "@/lib/api-client";
 import { uploadFile } from "@/components/marketing/pool-uploader";
 import { PHOTO_TEXT as T } from "@/lib/content/photo-texts";
+import { BIZ_KEY, readBiz } from "@/lib/content/keep-input";
 
 type Biz = "polar" | "homestory";
 type Row = { name: string; pct: number; state: "up" | "done" | "err"; error?: string; assetId?: string | null; preview?: string };
@@ -18,8 +19,15 @@ type Status = { state: "building" | "asked" | "draft" | "needs_fix" | "failed"; 
  * itself in the brand style → one card «Опубликовать?» in «Решения». The Instagram state is shown BEFORE the build, so the
  * person knows whether the post will go out by itself or must be published by hand.
  */
-export function PhotoToPost({ businesses, defaultBusiness, instagram }: { businesses: Biz[]; defaultBusiness: Biz; instagram: Record<Biz, { connected: boolean; label: string; tip: string | null }> }) {
-  const [business, setBusiness] = useState<Biz>(businesses.includes(defaultBusiness) ? defaultBusiness : businesses[0]!);
+export function PhotoToPost({ businesses, defaultBusiness, businessFixed = true, instagram }: { businesses: Biz[]; defaultBusiness: Biz; /** false = header «Все»: the brand last picked in the studio */ businessFixed?: boolean; instagram: Record<Biz, { connected: boolean; label: string; tip: string | null }> }) {
+  const [business, setBusinessRaw] = useState<Biz>(businesses.includes(defaultBusiness) ? defaultBusiness : businesses[0]!);
+  const setBusiness = (b: Biz) => { setBusinessRaw(b); try { localStorage.setItem(BIZ_KEY, b); } catch { /* storage off */ } };
+  // audit 09.12 P2-20: with «Все» in the header the brand is the one picked last, never silently Polar
+  useEffect(() => {
+    if (businessFixed) return;
+    try { const last = readBiz(localStorage.getItem(BIZ_KEY)); if (last && businesses.includes(last)) setBusinessRaw(last); } catch { /* storage off */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [note, setNote] = useState("");
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);

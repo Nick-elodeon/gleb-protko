@@ -64,6 +64,27 @@ export const STATUS_LABEL: Record<Post["status"], string> = {
 
 // ------------------------------------------------------------------ create
 
+/**
+ * Never mix brands (owner's rule, audit 09.12 P1-8): a post of one business may not take pool materials of the other one.
+ * A material of nobody («Общее») or a file outside the pool (older library upload, no material) is fine. An asset kept in several
+ * materials is fine when one of them is this business's or «Общее».
+ */
+export async function foreignAssetIds(business: Business, assetIds: readonly string[]): Promise<string[]> {
+  const ids = [...new Set(assetIds)];
+  if (!ids.length) return [];
+  const M = schema.materialItems;
+  const rows = await db().select({ assetId: M.assetId, business: M.business }).from(M).where(inArray(M.assetId, ids));
+  return ids.filter((id) => {
+    const own = rows.filter((r) => r.assetId === id);
+    return own.length > 0 && !own.some((r) => r.business === null || r.business === business);
+  });
+}
+export const FOREIGN_ASSETS_TEXT = (n: number) => `Среди выбранных материалов есть ${n === 1 ? "один файл" : `${n} файла`} другого бренда. Уберите ${n === 1 ? "его" : "их"} из выбора: в посте одного бренда не бывает фото и видео другого.`;
+export async function assertAssetsOfBusiness(business: Business, assetIds: readonly string[]) {
+  const foreign = await foreignAssetIds(business, assetIds);
+  if (foreign.length) throw new UserError(FOREIGN_ASSETS_TEXT(foreign.length), 400, { foreignAssetIds: foreign });
+}
+
 export type CreatePostInput = {
   format: Post["format"];
   language?: Lang;

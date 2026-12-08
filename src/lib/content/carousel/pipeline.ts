@@ -6,7 +6,7 @@ import { and, eq, like, ne } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Business, Lang, Post } from "@/lib/db/schema";
 import { runAgent, REFUSAL_TEXT, type ManualReason } from "@/lib/ai";
-import { createPost, logEvent, isLocked } from "@/lib/posts";
+import { assertAssetsOfBusiness, createPost, logEvent, isLocked } from "@/lib/posts";
 import { ensurePostApproval } from "@/lib/approvals";
 import { UserError } from "@/lib/crm/errors";
 import { loadFeatureFlags } from "@/lib/auth/flags";
@@ -32,6 +32,8 @@ export const LAUNCH_EVENT = "launch.key";
 
 export async function createCarouselPost(i: CreateCarouselInput): Promise<Post & { reused?: true }> {
   if (!i.request.trim() && !i.ideaId) throw new UserError("Опишите, что показать в карусели, или выберите идею.", 400);
+  // every carousel path (studio, home composer, photo-to-post, blank, plan idea) — never photos of the other brand
+  await assertAssetsOfBusiness(i.business, i.assetIds ?? []);
   const p = await createPost({ format: "carousel", business: i.business, language: i.language, brief: i.request.trim(), assetIds: i.assetIds, userId: i.userId, autoGenerate: false, scheduledAt: i.scheduledAt, launchKey: i.launchKey });
   // the same keyed request again (a race, «Назад», a second tab): that carousel, nothing new written or queued
   if (p.reused) return p;

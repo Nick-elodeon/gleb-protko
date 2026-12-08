@@ -30,6 +30,8 @@ import { speechRegions } from "@/lib/montage/vad-timings";
 import { encodeWav } from "@/lib/montage/cloud-asr";
 import { CAPTIONS_ONLY_PARAM, DROPPED_FILE_KEY, DROPPED_PARAM, obtainSpeechWords, serverSourceAsset, serverSpeech, speechPercent, type DeviceResult, type ServerResult, type SpeechOutcome } from "@/lib/video-editor/speech-source";
 import { detectLanguage } from "@/lib/video-editor/caption-text";
+import { CAPTION_LANG_PARAM, editorPair, needsTranslation, readLangPair, saveLangPair, type CapLangCode, type LangPair } from "@/lib/video-editor/caption-langs";
+import { applyTranslation, fetchTranslation } from "./translate-doc";
 import type { EditorProps } from "./editor-types";
 import type { Ed } from "./ed";
 import { TranscriptPanel } from "./panel-transcript";
@@ -233,6 +235,17 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   // the same audio in pieces and writes the words right (Gemini, brand spellings, numbers re-checked); alignScript puts them on Whisper's
   // times. Polar: only with the consent tick or the owner's switch. Any failure of the server keeps Whisper's words, and the editor says so.
   const [asr, setAsr] = useState<AsrState>({ busy: false, progress: null, error: "" });
+  // «Язык видео» / «Язык титров» (owner 08.12): picked before «Сделать титры»; the speech is recognised in its own language, captions in
+  // another language are translated right after. Start screen's pick (`?capLang=`, this browser's last pair of the business) → the project.
+  const [langPair, setLangPairRaw] = useState<LangPair>(() => editorPair({
+    stored: readLangPair(project.business), urlCaptions: typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(CAPTION_LANG_PARAM),
+    docSpeech: doc.speechLanguage, docCaptions: doc.captionLanguage, hasWords: doc.words.length > 0,
+  }));
+  const langPairRef = useRef(langPair);
+  langPairRef.current = langPair;
+  const setLangPair = useCallback((p: LangPair) => { setLangPairRaw(p); langPairRef.current = p; saveLangPair(project.business, p); }, [project.business]);
+  /** the captions were recognised but their translation failed: the message and «Перевести ещё раз» (translation only) */
+  const [translateError, setTranslateError] = useState<{ to: CapLangCode; message: string } | null>(null);
   const asrRun = useRef<AbortController | null>(null);
   // Polar: the owner's server switch only (an old stored consent tick from before 06.12 does not open the cloud)
   const cloudOn = Boolean(cloudAsr?.enabled) && (project.business !== "polar" || cloudAsr?.polarAllowed === true);
@@ -292,14 +305,23 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
         return;
       } catch { /* falls back to the local words below */ }
     }
-    setHist((h) => commit(h, withWords(toProject(h.present), retimeWords(heard, h.present.words, lang).words, lang) as MontageDoc));
+    // unsaved edits here: the server's captions (maybe translated, the spoken words in `raw`) go into them; the rest stays
+    const server = await api<{ doc: MontageDoc }>(`/api/video/projects/${project.id}/versions/${version}`).then((r) => r.doc, () => null);
+    if (server) setHist((h) => commit(h, { ...h.present, words: server.words, cards: server.cards, speechLanguage: server.speechLanguage, captionLanguage: server.captionLanguage, tracks: server.tracks, anims: server.anims ?? h.present.anims, captionOmittedWordIds: [] }));
+    else setHist((h) => commit(h, { ...withWords(toProject(h.present), retimeWords(heard, h.present.words, lang).words, lang), captionLanguage: lang } as MontageDoc));
     setSaved((x) => ({ ...x, version })); savedRef.current = { ...savedRef.current, version };
   }, [project.id]);
-  const getWords = useCallback(async (lang: "lv" | "ru" | "en", opts: { fresh?: boolean } = {}): Promise<SpeechOutcome> => {
+  /**
+   * `lang`: the language SPOKEN in the video — every engine recognises in it (never the brand's default). `captions`: another language =
+   * the server translates the captions right after the recognition (same job, the tab may be closed); the outcome says whether it did.
+   */
+  const getWords = useCallback(async (lang: "lv" | "ru" | "en", opts: { fresh?: boolean; captions?: CapLangCode } = {}): Promise<SpeechOutcome & { translation?: { done: boolean; error?: string } }> => {
     if (!file || asrRun.current) return { kind: "stopped" };
     const ctl = new AbortController();
     asrRun.current = ctl;
-    setAsr({ busy: true, progress: null, error: "", since: Date.now() });
+    const captions = opts.captions && opts.captions !== lang ? opts.captions : undefined;
+    let translation: { done: boolean; error?: string } | undefined;
+    setAsr({ busy: true, progress: null, error: "", since: Date.now(), speech: lang, captions });
     setSpeechHoles([]);
     const lines: string[] = [];
     const log = (line: string) => { lines.push(line); setSpeechLog([...lines]); };
@@ -322,14 +344,19 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             const fd = new FormData();
             fd.append("audio", new Blob([wav as BlobPart], { type: "audio/wav" }), "speech.wav");
             fd.append("language", lang);
+            if (captions) fd.append("captionLanguage", captions);
+            if (opts.fresh) fd.append("fresh", "1");
+            // Polar: the same consent the «Титры на языке» buttons send for a translation (panel-captions.tsx), nothing more
+            if (project.business === "polar") fd.append("consent", "1");
             job = (await api<{ job: string }>(base, { method: "POST", body: fd, signal: ctl.signal })).job;
             return { words: null, running: true };
           },
           state: async () => {
             const r = await api<ServerResult>(`${base}?job=${job}`, { signal: ctl.signal });
-            // the server's own progress («Распознаю речь на сервере… N%»), and the version it saved the captions in
-            if ("running" in r && typeof r.progress === "number") setAsr((a) => ({ ...a, progress: { phase: "transcribe", progress: r.progress! } }));
+            // the server's own progress («Распознаю русскую речь… N%» → «Перевожу титры на латышский…»), and the version it saved the captions in
+            if ("running" in r && typeof r.progress === "number") setAsr((a) => ({ ...a, progress: { phase: "transcribe", progress: r.progress! }, phase: r.phase === "translate" ? "translate" : undefined }));
             if ("version" in r && r.version) serverVersion = r.version;
+            if ("words" in r && r.words?.length && captions) translation = r.translated ? { done: true } : { done: false, ...(r.translateError ? { error: r.translateError } : {}) };
             return r;
           }, signal: ctl.signal,
         }) : undefined,
@@ -343,14 +370,14 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
         const heard: Word[] = out.words.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: Math.max(w.end, w.start + 0.05) }));
         // the text the project already has (server-corrected, hand-edited, a pasted script) keeps; only its times come from this recognition (SA alignScript)
         if (out.via === "server" && serverVersion) await adoptServerVersion(serverVersion, heard, lang);
-        else setProj((p) => withWords(toProject(p), retimeWords(heard, p.words, lang).words, lang) as MontageDoc);
+        else { translation = undefined; setProj((p) => ({ ...withWords(toProject(p), opts.fresh ? heard : retimeWords(heard, p.words, lang).words, lang), captionLanguage: lang }) as MontageDoc); }
         setAsr({ busy: false, progress: null, error: "" });
         // speech without words is never silently missing: «не распознано 0:03–0:14 — вставьте текст или повторите»
         if (out.unrecognised?.length) { setSpeechHoles(out.unrecognised); say(tl("montage.speech.holes", { spans: spansClock(out.unrecognised) }), "info"); }
       } else if (out.kind === "silent") setAsr({ busy: false, progress: null, error: tl("montage.speech.silent") });
       else if (out.kind === "failed") setAsr({ busy: false, progress: null, error: out.message });
       else setAsr({ busy: false, progress: null, error: "" });
-      return out;
+      return out.kind === "words" && translation ? { ...out, translation } : out;
     } finally { asrRun.current = null; }
   }, [file, project.id, project.business, serverAsset, audioState, recogniseOnDevice, setProj, doc.duration, say, adoptServerVersion]);
   const recognise = useCallback(async (lang: "lv" | "ru" | "en") => (await getWords(lang)).kind === "words", [getWords]);
@@ -369,18 +396,21 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
       setAsr({ busy: true, progress: null, error: "", step: "server", since: Date.now() });
       try {
         let version = 0;
+        let failedTranslation: { to: CapLangCode; message: string } | null = null;
         const r = await serverSpeech({
           start: async () => ({ words: null, running: true }),
           state: async () => {
             const x = await api<ServerResult>(`${base}?job=${job}`, { signal: ctl.signal });
-            if ("running" in x && typeof x.progress === "number") setAsr((a) => ({ ...a, progress: { phase: "transcribe", progress: x.progress! } }));
+            if ("running" in x && typeof x.progress === "number") setAsr((a) => ({ ...a, progress: { phase: "transcribe", progress: x.progress! }, phase: x.phase === "translate" ? "translate" : undefined, speech: x.speechLanguage, captions: x.captionLanguage !== x.speechLanguage ? x.captionLanguage : undefined }));
             if ("log" in x && x.log) setSpeechLog(x.log);
             if ("version" in x && x.version) version = x.version;
+            if ("translateError" in x && x.translateError && x.captionLanguage) failedTranslation = { to: x.captionLanguage, message: x.translateError };
             return x;
           }, signal: ctl.signal,
         });
         if ("words" in r && r.words?.length && version) {
-          const lang = proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru";
+          const lang = r.speechLanguage ?? (proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru");
+          setTranslateError(failedTranslation);
           await adoptServerVersion(version, r.words.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end })), lang);
           if (r.unrecognised?.length) setSpeechHoles(r.unrecognised);
           say(tl("montage.capOnly.ready"), "ok");
@@ -415,17 +445,28 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   // No AI montage: nothing else changes in the project. The address loses `captions` at once (a reload never repeats it).
   const [capOnly, setCapOnly] = useState<"" | "running" | "done" | "silent" | "failed">(captionsOnly ? "running" : "");
   const capStarted = useRef(false);
-  const startCaptionsOnly = useCallback(async () => {
-    setCapOnly("running");
-    const lang = proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru";
-    const out = await getWords(lang);
+  /**
+   * «Сделать титры» / «Повторить» with the pair picked next to the button: recognition in «Язык видео», then — when «Язык титров» is
+   * another — the translation (on the server in the same job; here only when the words came from this browser or the stored words).
+   * One button, one progress, one result; a failed translation leaves the recognised captions and offers «Перевести ещё раз».
+   */
+  const startCaptionsOnly = useCallback(async (opts: { fresh?: boolean } = {}) => {
+    const pair = langPairRef.current;
+    setCapOnly("running"); setTranslateError(null);
+    const out = await getWords(pair.speech, { fresh: opts.fresh, captions: pair.captions });
+    if (out.kind === "words" && needsTranslation(pair) && !out.translation?.done) {
+      if (out.translation?.error) setTranslateError({ to: pair.captions, message: out.translation.error });
+      else await translateRef.current(pair.captions);
+    }
     setCapOnly(out.kind === "words" ? "done" : out.kind === "silent" ? "silent" : out.kind === "failed" ? "failed" : "");
     if (out.kind === "words") { setTab("captions"); say(tl("montage.capOnly.ready"), "ok"); }
-  }, [proj.speechLanguage, getWords, say]);
+  }, [getWords, say]);
+  /** The translation pass alone (the words are already captions): «Перевести ещё раз», or after words from this browser. Saved as a version. */
+  const translateRef = useRef<(to: CapLangCode) => Promise<boolean>>(async () => false);
   useEffect(() => {
     if (!captionsOnly || capStarted.current || !canWrite || fileState !== "ready" || !file || audioState === "working") return;
     capStarted.current = true;
-    try { const u = new URL(window.location.href); u.searchParams.delete(CAPTIONS_ONLY_PARAM); window.history.replaceState(window.history.state, "", u.toString()); } catch { /* old browser: harmless */ }
+    try { const u = new URL(window.location.href); u.searchParams.delete(CAPTIONS_ONLY_PARAM); u.searchParams.delete(CAPTION_LANG_PARAM); window.history.replaceState(window.history.state, "", u.toString()); } catch { /* old browser: harmless */ }
     void startCaptionsOnly();
   }, [captionsOnly, canWrite, fileState, file, audioState, startCaptionsOnly]);
 
@@ -663,6 +704,22 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   }, [canWrite, hist.present, project.id, saved.version, say]);
   const savedRef = useRef(saved);
   savedRef.current = saved;
+  translateRef.current = async (to: CapLangCode) => {
+    setTranslateError(null);
+    setAsr({ busy: true, progress: null, error: "", phase: "translate", captions: to, since: Date.now() });
+    try {
+      await new Promise((ok) => setTimeout(ok, 0)); // the words just put in are in the history now
+      const tr = await fetchTranslation(project.id, histRef.current.present, to, project.business === "polar", tl("montage.captions.failed"));
+      const next = applyTranslation(histRef.current.present, tr);
+      if (!next) throw new Error(tl("montage.captions.failed"));
+      setHist((h) => commit(h, next));
+      await save({ doc: next, note: `${tl("montage.captions.title")}: ${to.toUpperCase()}` });
+      return true;
+    } catch (e) {
+      setTranslateError({ to, message: errorMessage(e) });
+      return false;
+    } finally { setAsr({ busy: false, progress: null, error: "" }); }
+  };
 
   // an automatic montage (`?auto=claude`) is stored as a version as soon as it is in the project: the owner opens a finished reel
   const [autoSave, setAutoSave] = useState(false);
@@ -776,7 +833,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
 
   const ed: Ed = {
     project, proj, mp, setProj, undo: () => setHist(histUndo), redo: () => setHist(histRedo), canUndo: canUndo(hist), canRedo: canRedo(hist),
-    t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, audio, analysis, audioState, asr, recognise, makeCaptions: () => void startCaptionsOnly(), capOnly, speechLog, speechHoles, music, setMusic, musicLoading: musicState.loading, musicError: musicState.error, say,
+    t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, audio, analysis, audioState, asr, recognise, makeCaptions: () => void startCaptionsOnly(), capOnly, langPair, setLangPair, translateError, retryTranslate: () => { if (translateError) void translateRef.current(translateError.to); }, speechLog, speechHoles, music, setMusic, musicLoading: musicState.loading, musicError: musicState.error, say,
     save, savedVersion: saved.version, dirty, saving, outDur, map, replaceDoc: (d: MontageDoc) => setHist((h) => commit(h, d)),
     selAnim: selAnimLive, setSelAnim, plaquesShown, captionBand: bandFrac,
     projectId: project.id, claudeLayer: claude.active ? claude.prepareExport : undefined, reportExport: claude.reportExport,
@@ -797,9 +854,9 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const [picker, setPicker] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
-  const speechLang = () => (proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru");
   // «Сделать титры заново» runs at once, no confirm (owner 08.12): ↶ brings the previous words and captions back
-  const redoCaptions = () => { pickTl(null); setProj((p) => ({ ...p, words: [], cards: [], captionOmittedWordIds: [] })); say(tl("montage.list.redoStarted"), "info"); void getWords(speechLang(), { fresh: true }); };
+  // «Повторить» runs with the pair shown next to it now (a changed «Язык видео» / «Язык титров» re-runs with the new pair)
+  const redoCaptions = () => { pickTl(null); setProj((p) => ({ ...p, words: [], cards: [], captionOmittedWordIds: [] })); say(tl("montage.list.redoStarted"), "info"); void startCaptionsOnly({ fresh: true }); };
   // a video dropped on the editor: the missing source is attached; with the source here it opens the start screen for a NEW project
   // (kept in this browser, «Сделать титры» is one click there) — a drop never replaces the footage of a project silently
   const [dropOver, setDropOver] = useState(false);
@@ -1005,12 +1062,26 @@ function KeysHelp({ onClose }: { onClose: () => void }) {
   );
 }
 
-export type AsrState = { busy: boolean; progress: AsrProgress | null; error: string; step?: "stored" | "device" | "server"; since?: number };
+export type AsrState = {
+  busy: boolean; progress: AsrProgress | null; error: string; step?: "stored" | "device" | "server"; since?: number;
+  /** the language recognised / the captions language when a translation follows; `phase: "translate"` = translating the captions now */
+  speech?: CapLangCode; captions?: CapLangCode; phase?: "translate";
+};
 
-/** «Распознаю речь… N%» (one percent across the model download, its loading and the recognition; the server's run by its time). */
-export function asrLabel(a: Pick<AsrState, "progress" | "step" | "since">, durationSec: number): string {
+const RECOGNISE: Record<CapLangCode, (pct: number) => string> = {
+  ru: (pct) => tl("montage.langs.recogniseRu", { pct }), lv: (pct) => tl("montage.langs.recogniseLv", { pct }), en: (pct) => tl("montage.langs.recogniseEn", { pct }),
+};
+const TRANSLATE: Record<CapLangCode, () => string> = { ru: () => tl("montage.langs.translateRu"), lv: () => tl("montage.langs.translateLv"), en: () => tl("montage.langs.translateEn") };
+
+/**
+ * «Распознаю русскую речь… N%» → «Перевожу титры на латышский…» (one percent across the model download, its loading and the recognition;
+ * the server's run by its time). Without a known language: «Распознаю речь… N%».
+ */
+export function asrLabel(a: Pick<AsrState, "progress" | "step" | "since" | "speech" | "captions" | "phase">, durationSec: number): string {
+  if (a.phase === "translate" && a.captions) return TRANSLATE[a.captions]();
   if (a.step === "stored") return tl("montage.speech.stored");
   const pct = speechPercent({ step: a.step, phase: a.progress?.phase, progress: a.progress?.progress, elapsedSec: a.since ? (Date.now() - a.since) / 1000 : 0, durationSec });
+  if (a.speech && (a.step === "server" || a.progress?.phase === "transcribe")) return RECOGNISE[a.speech](pct);
   if (a.step === "server") return tl("montage.speech.server", { pct });
   if (a.progress?.phase === "download") return tl("montage.ed.asrDownload", { pct });
   if (a.progress?.phase === "model-load") return tl("montage.ed.asrLoad", { pct });
@@ -1026,6 +1097,14 @@ function CaptionsOnlyStatus({ ed, onText }: { ed: Ed; onText: () => void }) {
   const details = ed.speechLog.length > 0 && (
     <details className="text-xs text-muted" data-testid="speech-log"><summary className="cursor-pointer font-semibold">{tl("montage.speech.details")}</summary>
       <ol className="mt-1 list-decimal space-y-0.5 pl-4 font-mono">{ed.speechLog.map((l, i) => <li key={i}>{l}</li>)}</ol></details>
+  );
+  // the captions are recognised, their translation failed: they stay on screen; the translation alone can be repeated
+  if (ed.translateError && ed.mp.words.length) return (
+    <div className="card space-y-2 p-3 text-sm" role="alert" data-testid="captions-only-status" data-state="translate-failed">
+      <p className="font-semibold">{tl("montage.langs.translateFailed", { why: ed.translateError.message })}</p>
+      {ed.canWrite && <button type="button" className="btn-primary" onClick={ed.retryTranslate} data-testid="captions-translate-retry">{tl("montage.langs.translateRetry")}</button>}
+      {details}
+    </div>
   );
   if (ed.speechHoles.length && ed.mp.words.length) return (
     <div className="card space-y-2 p-3 text-sm" role="alert" data-testid="captions-only-status" data-state="holes">
@@ -1063,7 +1142,7 @@ function saveBlobUrl(url: string, name: string) {
  * «Делаю титры… N%» → «Титры готовы» + a big «Скачать видео с титрами» (one click: the reel renders here and downloads when ready).
  */
 export function CaptionsBar({ state, asr, duration, cards, exportState, want, ready, onDownload, onOpen }: {
-  state: "" | "running" | "done" | "silent" | "failed"; asr: Pick<AsrState, "busy" | "progress" | "step" | "since" | "error">; duration: number; cards: number;
+  state: "" | "running" | "done" | "silent" | "failed"; asr: Pick<AsrState, "busy" | "progress" | "step" | "since" | "error" | "speech" | "captions" | "phase">; duration: number; cards: number;
   exportState: ExportState | null; want: boolean; ready: boolean; onDownload: () => void; onOpen: () => void;
 }) {
   const [, tick] = useState(0);

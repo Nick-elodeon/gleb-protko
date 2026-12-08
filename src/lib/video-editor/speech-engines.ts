@@ -17,6 +17,7 @@ import { cloudAudioAllowedFor } from "@/lib/polar-audio";
 import { coverageHole, fillSpans, guardWords, speechCoverage, type GWord, type GuardSpan } from "@/lib/montage/asr-guard";
 import { estimateWordTimings, speechRegions } from "@/lib/montage/vad-timings";
 import { getProject } from "./service";
+import { z } from "zod";
 
 export type SpeechEngine = "cloud" | "gemini" | "whisper";
 export type QualityResult = { words: GWord[]; engine: string; unrecognised: GuardSpan[]; silent: boolean };
@@ -72,7 +73,36 @@ export function wavToFloat(wav: Buffer): Float32Array {
   return out;
 }
 
-type JobState = { done: boolean; log: string[]; result?: QualityResult; error?: string; at: number; userId: string; projectId: string; progress: number; version?: number };
+type JobState = {
+  done: boolean; log: string[]; result?: QualityResult; error?: string; at: number; userId: string; projectId: string; progress: number; version?: number;
+  /** owner 08.12: the pair picked before «Сделать титры» — the speech is recognised in `speech`, the captions end in `captions` */
+  speech: SpeechLang; captions: SpeechLang;
+  /** what the job is doing now: recognising the speech, or translating the captions (one progress, one result) */
+  phase: "recognise" | "translate";
+  /** the recognised captions are saved, the translation failed: the editor shows them and offers «Перевести ещё раз» */
+  translateError?: string;
+  /** the version holds the captions in `captions` (translated, the spoken words kept in `raw`) */
+  translated?: boolean;
+};
+type SpeechLang = "lv" | "ru" | "en";
+const Lang = z.enum(["lv", "ru", "en"]);
+
+/**
+ * The multipart body of POST /speech: the clip's sound, the language SPOKEN in the video (recognition always runs in it — 08.12: a Russian
+ * HomeStory video recognised as Latvian gave «ka varu» ×100) and, optionally, the language of the captions (another one = a translation
+ * pass right after the recognition, on the server). Callers without `captionLanguage` get captions in the spoken language, as before.
+ */
+export function parseSpeechForm(form: FormData): { audio: Blob; language: SpeechLang; captionLanguage?: SpeechLang; fresh: boolean; consent: boolean } {
+  const audio = form.get("audio");
+  if (!audio || typeof audio === "string") throw new HttpError(400, "INVALID_AUDIO");
+  const language = Lang.parse(form.get("language"));
+  const cap = form.get("captionLanguage");
+  const captionLanguage = cap === null || cap === "" ? undefined : Lang.parse(cap);
+  return { audio, language, ...(captionLanguage ? { captionLanguage } : {}), fresh: form.get("fresh") === "1", consent: form.get("consent") === "1" };
+}
+
+/** The language to translate the recognised captions into, or null (same language, or none asked). Pure. */
+export const translationTarget = (speech: SpeechLang, captions?: SpeechLang | null): SpeechLang | null => (captions && captions !== speech ? captions : null);
 
 /**
  * Word times for text that comes in timed segments (Gemini): each segment's words are laid on the speech the VAD hears inside it, in
@@ -97,7 +127,7 @@ export function wordsFromSegments(pcm: Float32Array, segments: readonly { start:
 export const engineTimeoutMs = (e: SpeechEngine, seconds: number) => (e === "whisper" ? Math.max(180_000, seconds * 5_000) : 170_000);
 
 /** The project's words from a finished server job, written into a new version by the server itself (the tab may be closed). */
-export async function applyWordsToProject(s: Session, projectId: string, words: readonly GWord[], language: "lv" | "ru" | "en"): Promise<number> {
+export async function applyWordsToProject(s: Session, projectId: string, words: readonly GWord[], language: "lv" | "ru" | "en", opts: { fresh?: boolean } = {}): Promise<number> {
   const { getVersion, saveVersion } = await import("./service");
   const { toProject } = await import("./doc");
   const { withWords } = await import("./engine");
@@ -106,8 +136,11 @@ export async function applyWordsToProject(s: Session, projectId: string, words: 
     const project = await getProject(s, projectId);
     const { doc } = await getVersion(s, projectId, project.currentVersion);
     const heard = words.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: Math.max(w.end, w.start + 0.05) }));
-    // the text the project already has (hand-edited, a pasted script) keeps; only its times come from this recognition (alignScript)
-    const next = { ...doc, ...withWords(toProject(doc), retimeWords(heard, doc.words, language).words, language) } as typeof doc;
+    // the text the project already has (hand-edited, a pasted script) keeps; only its times come from this recognition (alignScript).
+    // «Повторить» (fresh): the new recognition as it is — never the old (maybe wrong-language) words
+    const kept = opts.fresh ? heard : retimeWords(heard, doc.words, language).words;
+    // the words on screen are the speech now: the caption mark follows it (a translation, if asked, sets its own)
+    const next = { ...doc, ...withWords(toProject(doc), kept, language), captionLanguage: language } as typeof doc;
     try { return (await saveVersion(s, projectId, { doc: next, baseVersion: project.currentVersion, source: "transcript", note: "Титры: речь распознана на сервере" })).version; }
     catch (e) { if ((e as { status?: number }).status === 409 && attempt < 2) continue; throw e; }
   }
@@ -116,7 +149,7 @@ const jobs = new Map<string, JobState>();
 export const MAX_SPEECH_SEC = VIDEO_LIMITS.maxSpeechSeconds;
 
 /** Starts the recognition of a clip's sound for this project; returns the job id. */
-export async function startSpeechJob(s: Session, projectId: string, wav: Buffer, language: "lv" | "ru" | "en"): Promise<{ job: string; engines: SpeechEngine[] }> {
+export async function startSpeechJob(s: Session, projectId: string, wav: Buffer, language: "lv" | "ru" | "en", opts: { captionLanguage?: SpeechLang; fresh?: boolean; consent?: boolean } = {}): Promise<{ job: string; engines: SpeechEngine[] }> {
   const project = await getProject(s, projectId);
   assertCan(s, "content.write", { business: project.business }, "Недостаточно прав для монтажа видео.");
   const pcm = wavToFloat(wav);
@@ -129,16 +162,19 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
   const engines = enginePlan({ business: project.business, cloudAllowed: cloudAudioAllowedFor(project.business), cloudProvider: provider, whisper: await whisperAvailable(), gemini: montageCloudAsrEnabled() });
   if (!engines.length) throw new HttpError(503, "Распознавание речи на сервере сейчас недоступно.");
   const id = randomUUID();
-  const st: JobState = { done: false, log: [], at: Date.now(), userId: s.userId, projectId, progress: 0 };
+  const target = translationTarget(language, opts.captionLanguage);
+  const st: JobState = { done: false, log: [], at: Date.now(), userId: s.userId, projectId, progress: 0, speech: language, captions: target ?? language, phase: "recognise" };
+  // with a translation after it, the recognition fills the first 85 % of the one progress
+  const span = target ? 0.85 : 1;
   jobs.set(id, st);
   const regions = speechRegions(pcm, 16_000);
   const log = (line: string) => { st.log.push(line); };
-  log(`server: ${project.business}, ${language}, ${duration.toFixed(1)} s; VAD speech ${regions.map((r) => `${r.start.toFixed(1)}–${r.end.toFixed(1)}`).join(", ") || "none"}; engines ${engines.map((e) => (e === "cloud" ? provider : e === "gemini" ? "gemini (segments)" : "whisper.cpp greedy, beam 5 on flagged spans")).join(" → ")}`);
+  log(`server: ${project.business}, speech ${language}${target ? ` → captions ${target}` : ""}, ${duration.toFixed(1)} s; VAD speech ${regions.map((r) => `${r.start.toFixed(1)}–${r.end.toFixed(1)}`).join(", ") || "none"}; engines ${engines.map((e) => (e === "cloud" ? provider : e === "gemini" ? "gemini (segments)" : "whisper.cpp greedy, beam 5 on flagged spans")).join(" → ")}`);
   void recogniseByQuality({
     engines, regions, duration, log,
     run: async (e) => {
       const k = engines.indexOf(e), share = 1 / engines.length;
-      const at = (p: number) => { st.progress = Math.max(st.progress, Math.min(0.99, (k + p) * share)); };
+      const at = (p: number) => { st.progress = Math.max(st.progress, Math.min(0.99, (k + p) * share) * span); };
       // engines that report no progress: their share fills by time towards 95 %
       const t0 = Date.now(), tick = e === "whisper" ? null : setInterval(() => at(Math.min(0.95, (Date.now() - t0) / (duration * 400 + 15_000))), 1000);
       try {
@@ -162,8 +198,22 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
     st.result = r;
     // the server writes the captions into the project itself: the owner can close the tab and find them ready
     if (!r.silent && r.words.length) {
-      try { st.version = await applyWordsToProject(s, projectId, r.words, language); log(`saved as version ${st.version}`); }
+      try { st.version = await applyWordsToProject(s, projectId, r.words, language, { fresh: opts.fresh }); log(`saved as version ${st.version}`); }
       catch (e) { log(`save: failed — ${(e as Error).message.slice(0, 160)}`); }
+      // the captions in another language than the speech: translated here, on the server (the tab may be closed), into a new version;
+      // the spoken words stay in `raw`. Polar: the same consent rule as the «Титры на языке» buttons (translate-captions.ts).
+      if (target && st.version) {
+        st.phase = "translate"; st.progress = Math.max(st.progress, 0.86);
+        try {
+          const { translateCaptions } = await import("./translate-captions");
+          const tr = await translateCaptions(projectId, target, s.userId, { consent: opts.consent, force: true });
+          st.version = tr.version; st.translated = true; st.progress = 0.99;
+          log(`translated ${tr.cards} cards ${language} → ${target}, version ${tr.version}`);
+        } catch (e) {
+          st.translateError = (e as Error).message || "Не удалось перевести титры.";
+          log(`translate: failed — ${st.translateError.slice(0, 160)}`);
+        }
+      }
     }
   }, (e) => {
     const m = (e as Error).message;
@@ -178,10 +228,14 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
 export function speechJobState(s: Session, projectId: string, job: string) {
   const st = jobs.get(job);
   if (!st || st.userId !== s.userId || st.projectId !== projectId) throw new HttpError(404, "Распознавание не найдено (сервер перезапускался?). Нажмите «Повторить».");
-  if (!st.done) return { running: true as const, progress: +st.progress.toFixed(2), log: st.log };
-  if (st.error) return { error: st.error, log: st.log };
+  const langs = { speechLanguage: st.speech, captionLanguage: st.captions };
+  if (!st.done) return { running: true as const, progress: +st.progress.toFixed(2), phase: st.phase, ...langs, log: st.log };
+  if (st.error) return { error: st.error, ...langs, log: st.log };
   const r = st.result!;
-  return r.silent ? { silent: true as const, log: st.log } : { words: r.words, engine: r.engine, unrecognised: r.unrecognised, log: st.log, ...(st.version ? { version: st.version } : {}) };
+  return r.silent ? { silent: true as const, log: st.log } : {
+    words: r.words, engine: r.engine, unrecognised: r.unrecognised, log: st.log, ...langs, ...(st.version ? { version: st.version } : {}),
+    ...(st.translated ? { translated: true as const } : {}), ...(st.translateError ? { translateError: st.translateError } : {}),
+  };
 }
 
 /** The recognition of this project still running on the server (the editor opened later picks it up), or null. */

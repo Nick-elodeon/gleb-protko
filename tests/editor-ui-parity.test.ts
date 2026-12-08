@@ -304,7 +304,7 @@ describe("auto-run dialog steps (SA auto-run)", () => {
 describe("start screen (SA start)", () => {
   const start = readFileSync("src/app/(app)/content/video/start.tsx", "utf8");
   it("preview, style cards, language chips, brief, scenario, «Дополнительно», «Смонтировать» and a separate «Вручную»", () => {
-    for (const id of ["start-preview", "start-remove", "speech-language", "start-brief", "start-script", "start-create", "start-manual", "need-video-reason"]) expect(start).toContain(id);
+    for (const id of ["start-preview", "start-remove", "<LangPairPicker", "start-brief", "start-script", "start-create", "start-manual", "need-video-reason"]) expect(start).toContain(id);
     expect(start).toMatch(/role="radiogroup" aria-label=\{t\("montage\.start\.style"\)\}/);
     expect(start).toContain('t("montage.start.advanced")');
   });

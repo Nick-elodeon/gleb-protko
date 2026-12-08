@@ -5,7 +5,7 @@ import { assertVideoEnabled } from "@/lib/video-editor/service";
 import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { HttpError } from "@/lib/auth";
 import { recogniseProjectSpeech, storedProjectSpeech } from "@/lib/video-editor/project-speech";
-import { activeSpeechJob, speechJobState, startSpeechJob } from "@/lib/video-editor/speech-engines";
+import { activeSpeechJob, parseSpeechForm, speechJobState, startSpeechJob } from "@/lib/video-editor/speech-engines";
 
 type Ctx = { params: Promise<{ id: string }> };
 // POST only starts the server recognition (it runs in the background of this process); GET reports its state
@@ -35,11 +35,11 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   // multipart (08.12): the clip's SOUND (16 kHz mono WAV, ≤ VIDEO_LIMITS.maxSpeechSeconds — never the video) → recognition by quality (cloud with word times
   // where the brand allows it, whisper.cpp beam 5 on our server), each result guarded and checked for coverage; poll GET ?job=
   if ((req.headers.get("content-type") ?? "").startsWith("multipart/form-data")) {
-    const form = await req.formData();
-    const audio = form.get("audio");
-    if (!audio || typeof audio === "string") throw new HttpError(400, "INVALID_AUDIO");
-    if (audio.size > 44 + VIDEO_LIMITS.maxSpeechSeconds * 16_000 * 2) throw new HttpError(413, "AUDIO_TOO_LARGE");
-    return json(await startSpeechJob(s, id, Buffer.from(await audio.arrayBuffer()), Lang.parse(form.get("language"))));
+    // `language` = the language SPOKEN in the video (recognition runs in it); optional `captionLanguage` = the captions' language (another
+    // one: the server translates right after the recognition, same job); `fresh` = «Повторить» (the old words are not kept)
+    const f = parseSpeechForm(await req.formData());
+    if (f.audio.size > 44 + VIDEO_LIMITS.maxSpeechSeconds * 16_000 * 2) throw new HttpError(413, "AUDIO_TOO_LARGE");
+    return json(await startSpeechJob(s, id, Buffer.from(await f.audio.arrayBuffer()), f.language, { captionLanguage: f.captionLanguage, fresh: f.fresh, consent: f.consent }));
   }
   const b = await parseBody(req, Body);
   // fresh: the browser's words failed the loop guard — recognise again with beam search, never the words stored before

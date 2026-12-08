@@ -215,7 +215,6 @@
   "montage.start.remove": "Убрать",
   "montage.start.pickStyle": "Стиль бренда",
   "montage.start.style": "Стиль",
-  "montage.start.lang": "Язык речи",
   "montage.start.langFromBrand": "Язык по бренду «{name}»: нажмите другой, если в ролике говорят иначе.",
   "montage.start.brief": "Что сделать (необязательно)",
   "montage.start.briefPlaceholder": "Например: акцент на цене, динамично, без лишних плашек",
@@ -285,5 +284,15 @@
   "montage.capBar.what": "Что делать",
   "montage.list.redoStarted": "Титры собираются заново. Вернуть прежние — ↶.",
   "montage.ed.dropNew": "Отпустите — новый ролик с этим видео",
-  "montage.ed.dropAttach": "Отпустите — подключу это видео"
+  "montage.ed.dropAttach": "Отпустите — подключу это видео",
+  "montage.langs.video": "Язык видео",
+  "montage.langs.captions": "Язык титров",
+  "montage.langs.recogniseRu": "Распознаю русскую речь… {pct}%",
+  "montage.langs.recogniseLv": "Распознаю латышскую речь… {pct}%",
+  "montage.langs.recogniseEn": "Распознаю английскую речь… {pct}%",
+  "montage.langs.translateRu": "Перевожу титры на русский…",
+  "montage.langs.translateLv": "Перевожу титры на латышский…",
+  "montage.langs.translateEn": "Перевожу титры на английский…",
+  "montage.langs.translateFailed": "Титры распознаны, но перевод не получился: {why}",
+  "montage.langs.translateRetry": "Перевести ещё раз"
 }

@@ -21,7 +21,13 @@ export type SpeechOutcome =
   | { kind: "stopped" };
 
 export type DeviceResult = { words: HeardWord[] } | { error: unknown; aborted?: boolean };
-export type ServerResult = { words: HeardWord[] | null; running?: boolean; error?: string; engine?: string; unrecognised?: GuardSpan[]; log?: string[]; progress?: number; version?: number } | { silent: true; log?: string[] };
+export type ServerResult = {
+  words: HeardWord[] | null; running?: boolean; error?: string; engine?: string; unrecognised?: GuardSpan[]; log?: string[]; progress?: number; version?: number;
+  /** the server job's step and its pair of languages (recognition in `speechLanguage`, captions in `captionLanguage`) */
+  phase?: "recognise" | "translate"; speechLanguage?: "lv" | "ru" | "en"; captionLanguage?: "lv" | "ru" | "en";
+  /** the version holds translated captions / the translation after the recognition failed (the recognised captions are saved) */
+  translated?: true; translateError?: string;
+} | { silent: true; log?: string[] };
 
 type Step = "stored" | "device" | "server";
 export async function obtainSpeechWords(d: {
@@ -150,8 +156,9 @@ export function serverSourceAsset(sourceUrl: string | null | undefined, docAsset
 
 /** `?captions=1` — the project was opened to get captions only (start screen, post page, pool video): no AI, no plaques. */
 export const CAPTIONS_ONLY_PARAM = "captions";
-export function captionsOnlyHref(url: string): string {
-  return `${url}${url.includes("?") ? "&" : "?"}${CAPTIONS_ONLY_PARAM}=1`;
+/** `captions`: the captions language picked on the start screen (`?capLang=`), when given. */
+export function captionsOnlyHref(url: string, captions?: "lv" | "ru" | "en"): string {
+  return `${url}${url.includes("?") ? "&" : "?"}${CAPTIONS_ONLY_PARAM}=1${captions ? `&capLang=${captions}` : ""}`;
 }
 
 /**

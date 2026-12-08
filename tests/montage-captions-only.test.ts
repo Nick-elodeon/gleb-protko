@@ -103,7 +103,8 @@ describe("the screens: «Только титры» everywhere a single video ent
     expect(editor).toMatch(/captionsOnly \? "captions"/);
     expect(editor).toMatch(/const \[captionsOnly\] = useState\(\(\) => !autoClaude &&/);
     const fn = editor.slice(editor.indexOf("const startCaptionsOnly"), editor.indexOf("useEffect(", editor.indexOf("const startCaptionsOnly")));
-    expect(fn).toContain("getWords(lang)");
+    // owner 08.12: the speech in «Язык видео», the captions in «Язык титров» (translated right after when they differ)
+    expect(fn).toContain("getWords(pair.speech, { fresh: opts.fresh, captions: pair.captions })");
     expect(fn).not.toMatch(/claude|\/plan|\/edl|broll|zoom/iu);
     expect(ru["montage.capOnly.ready"]).toBe("Титры готовы");
     expect(ru["montage.speech.running"]).toBe("Распознаю речь… {pct}%");

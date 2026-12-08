@@ -215,7 +215,6 @@
   "montage.start.remove": "Noņemt",
   "montage.start.pickStyle": "Zīmola stils",
   "montage.start.style": "Stils",
-  "montage.start.lang": "Runas valoda",
   "montage.start.langFromBrand": "Valoda pēc zīmola «{name}»: izvēlieties citu, ja video runā citādi.",
   "montage.start.brief": "Ko izdarīt (nav obligāti)",
   "montage.start.briefPlaceholder": "Piemēram: akcents uz cenu, dinamiski, bez liekām plāksnītēm",
@@ -285,5 +284,15 @@
   "montage.capBar.what": "Ko darīt",
   "montage.list.redoStarted": "Titri tiek veidoti no jauna. Atgriezt iepriekšējos — ↶.",
   "montage.ed.dropNew": "Atlaidiet — jauns rullītis ar šo video",
-  "montage.ed.dropAttach": "Atlaidiet — pievienošu šo video"
+  "montage.ed.dropAttach": "Atlaidiet — pievienošu šo video",
+  "montage.langs.video": "Video valoda",
+  "montage.langs.captions": "Subtitru valoda",
+  "montage.langs.recogniseRu": "Atpazīstu krievu runu… {pct}%",
+  "montage.langs.recogniseLv": "Atpazīstu latviešu runu… {pct}%",
+  "montage.langs.recogniseEn": "Atpazīstu angļu runu… {pct}%",
+  "montage.langs.translateRu": "Tulkoju subtitrus krievu valodā…",
+  "montage.langs.translateLv": "Tulkoju subtitrus latviešu valodā…",
+  "montage.langs.translateEn": "Tulkoju subtitrus angļu valodā…",
+  "montage.langs.translateFailed": "Subtitri atpazīti, bet tulkojums neizdevās: {why}",
+  "montage.langs.translateRetry": "Tulkot vēlreiz"
 }

@@ -4,8 +4,10 @@
  *   1. ONE big drop zone at the very top (the whole page accepts a dropped video too);
  *   2. once a file is in: TWO big buttons — «Сделать титры» (primary: no AI, the editor opens with `?captions=1`, gets the words on
  *      our server and builds the brand captions by itself) and «Смонтировать с ИИ» (the automatic montage starts when the editor opens);
- *   3. the business comes from the header scope (on «Все»: a small HomeStory/Polar pill, last used preselected), the speech language
- *      from the brand (a small switch).
+ *   3. the business comes from the header scope (on «Все»: a small HomeStory/Polar pill, last used preselected);
+ *   4. right above the buttons, before the first press: «Язык видео» (what is SPOKEN — recognition runs in it) and «Язык титров» (another
+ *      one = the captions are translated right after the recognition). Owner 08.12: a Russian HomeStory video was recognised as Latvian
+ *      (the brand default) and gave garbage. The pair is remembered per business (last choice → brand default; captions = the speech).
  * Everything else (preview, brand style cards and «Мои», brief, scenario, ready transcript, «Вручную») lives under «Ещё настройки»
  * BELOW the buttons — never between the file and the button. Up to 3 files at once (each its own project). Nothing is uploaded here.
  */
@@ -24,6 +26,8 @@ import { applySavedStyle, readSavedStyles, type SavedStyle } from "@/lib/video-e
 import type { MontageStyle } from "@/lib/montage/types";
 import { t } from "@/i18n";
 import { captionsOnlyHref, DROPPED_FILE_KEY, DROPPED_PARAM } from "@/lib/video-editor/speech-source";
+import { defaultPair, readLangPair, saveLangPair, type LangPair } from "@/lib/video-editor/caption-langs";
+import { LangPairPicker } from "./lang-pair";
 
 type Lang = "lv" | "ru" | "en";
 /** «Смонтировать с ИИ» (AI montage), «Сделать титры» (no AI: words → brand captions), «Вручную» (the editor, nothing runs) */
@@ -41,7 +45,6 @@ type Props = {
 function startMusicDoc(d?: Defaults) {
   return d?.defaultTrack ? { music: { name: d.defaultTrack.name.slice(0, 200), trackId: d.defaultTrack.id, ...d.music } } : {};
 }
-const LANGS: Array<[Lang, () => string]> = [["lv", () => "LV"], ["ru", () => "RU"], ["en", () => "EN"]];
 const firstFamily = (stack: string) => stack.split(",")[0]?.replace(/["']/g, "").trim() ?? "";
 /** the business picked last on this browser (used when the header scope is «Все») */
 const LAST_BIZ_KEY = "gp-video-last-biz";
@@ -52,9 +55,11 @@ export function VideoStart({ businesses, defaults, languages, limits, initial }:
   const input = useRef<HTMLInputElement>(null);
   const transcriptInput = useRef<HTMLInputElement>(null);
   const [business, setBusinessRaw] = useState<Biz["id"]>(businesses[0].id);
-  const [lang, setLangRaw] = useState<Lang>(languages?.[businesses[0].id] ?? "ru");
+  // «Язык видео» / «Язык титров»: the last pair of this business (this browser), else the brand's language for both
+  const [pair, setPairRaw] = useState<LangPair>(() => defaultPair(null, languages?.[businesses[0].id] ?? "ru"));
   const [langTouched, setLangTouched] = useState(false);
-  const setLang = (l: Lang) => { setLangTouched(true); setLangRaw(l); };
+  const setPair = (p: LangPair) => { setLangTouched(true); setPairRaw(p); saveLangPair(business, p); };
+  const lang = pair.speech;
   const [files, setFiles] = useState<File[]>(initial?.files ?? []);
   const [metas, setMetas] = useState<Array<{ duration: number }>>(initial?.metas ?? []);
   const [url, setUrl] = useState<string | null>(null);
@@ -69,13 +74,15 @@ export function VideoStart({ businesses, defaults, languages, limits, initial }:
   const [savedPick, setSavedPick] = useState<string | null>(null);
   const setBusiness = useCallback((b: Biz["id"], remember = true) => {
     setBusinessRaw(b); setSavedPick(null);
-    if (!langTouched) setLangRaw(languages?.[b] ?? "ru");
+    const stored = readLangPair(b);
+    if (stored || !langTouched) { setPairRaw(defaultPair(stored, languages?.[b] ?? "ru")); setLangTouched(!!stored); }
     if (remember) try { localStorage.setItem(LAST_BIZ_KEY, b); } catch { /* private mode: fine */ }
   }, [langTouched, languages]);
   // localStorage exists only in the browser: saved styles and the business used last
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only storage
     setSaved(readSavedStyles());
+    { const stored = readLangPair(businesses[0].id); if (stored) { setPairRaw(defaultPair(stored, languages?.[businesses[0].id] ?? "ru")); setLangTouched(true); } }
     try { const last = localStorage.getItem(LAST_BIZ_KEY); if (last && businesses.some((b) => b.id === last) && last !== businesses[0].id) setBusiness(last as Biz["id"], false); } catch { /* none */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once on mount
   }, []);
@@ -144,7 +151,8 @@ export function VideoStart({ businesses, defaults, languages, limits, initial }:
         await putFile(sourceKey(r.id), f);
         firstId ||= r.id;
       }
-      router.push(mode === "captions" ? captionsOnlyHref(`/content/video/${firstId}`) : `/content/video/${firstId}`);
+      saveLangPair(business, pair);
+      router.push(mode === "captions" ? captionsOnlyHref(`/content/video/${firstId}`, pair.captions) : `/content/video/${firstId}`);
     } catch (e) {
       setProblems([errorMessage(e)]);
       setBusy("");
@@ -175,6 +183,7 @@ export function VideoStart({ businesses, defaults, languages, limits, initial }:
 
       {f0 && (
         <div className="space-y-3" data-testid="start-actions">
+          <LangPairPicker value={pair} onChange={setPair} disabled={!!busy} />
           <div className="grid gap-3 sm:grid-cols-2">
             <button type="button" className="btn-primary min-h-[64px] text-lg" disabled={!!busy} onClick={() => void create("captions")} data-testid="start-captions">{busy === "captions" ? t("montage.start.creating") : t("montage.start.captionsOnly")}</button>
             <button type="button" className="btn-ghost min-h-[64px] border-2 border-ink text-lg font-semibold" disabled={!!busy} onClick={() => void create("auto")} data-testid="start-create">{busy === "auto" ? t("montage.start.creating") : t("montage.start.create")}</button>
@@ -187,10 +196,6 @@ export function VideoStart({ businesses, defaults, languages, limits, initial }:
               </div>
             )}
             {businesses.length === 1 && <span className="chip bg-stone text-ink" data-testid="start-biz-one">{businesses[0].name}</span>}
-            <div className="inline-flex overflow-hidden rounded-full border border-line" role="radiogroup" aria-label={t("montage.start.lang")} data-testid="speech-language">
-              {LANGS.map(([v, name]) => <button key={v} type="button" role="radio" aria-checked={lang === v} onClick={() => setLang(v)} data-testid={`speech-lang-${v}`}
-                className={clsx("min-h-[32px] px-3 font-semibold", lang === v ? "bg-ink text-white" : "bg-white text-muted hover:bg-stone")}>{name()}</button>)}
-            </div>
             <span className="text-xs text-muted" data-testid="start-captions-hint">{t("montage.start.captionsOnlyHint")}</span>
           </div>
         </div>

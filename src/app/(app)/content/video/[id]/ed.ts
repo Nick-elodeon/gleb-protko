@@ -3,6 +3,7 @@ import type { MontageProject } from "@/lib/montage/types";
 import type { TimeMap } from "@/lib/montage/time-map";
 import type { AudioAnalysis, DecodedAudio } from "@/lib/video-editor/client/media";
 import type { EditorProps } from "./editor-types";
+import type { CapLangCode, LangPair } from "@/lib/video-editor/caption-langs";
 
 /** What the editor shell gives to its panels. */
 export type Ed = {
@@ -27,10 +28,16 @@ export type Ed = {
   analysis: AudioAnalysis | null;
   audioState: "idle" | "working" | "none";
   /** speech recognition in the browser (Whisper): state and start */
-  asr: { busy: boolean; progress: { phase: "download" | "decode" | "model-load" | "transcribe"; progress: number } | null; error: string; step?: "stored" | "device" | "server"; since?: number };
+  asr: { busy: boolean; progress: { phase: "download" | "decode" | "model-load" | "transcribe"; progress: number } | null; error: string; step?: "stored" | "device" | "server"; since?: number; speech?: CapLangCode; captions?: CapLangCode; phase?: "translate" };
   recognise: (lang: "lv" | "ru" | "en") => Promise<boolean>;
   /** «Сделать титры» in one click: the words come (stored on the server → this browser → our server) and become the brand captions */
   makeCaptions: () => void;
+  /** «Язык видео» / «Язык титров» next to «Сделать титры» (remembered per business); the next press runs with this pair */
+  langPair: LangPair;
+  setLangPair: (p: LangPair) => void;
+  /** the captions were recognised, their translation failed («Перевести ещё раз» repeats only the translation) */
+  translateError: { to: CapLangCode; message: string } | null;
+  retryTranslate: () => void;
   /** «Только титры» / «Сделать титры»: where the last run ended ("" = not asked) */
   capOnly: "" | "running" | "done" | "silent" | "failed";
   /** «Подробности распознавания»: what each engine heard, the guard and the coverage (08.12) */

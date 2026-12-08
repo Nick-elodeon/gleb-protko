@@ -33,11 +33,12 @@ describe("Контент → Видео: the simplest path", () => {
     expect(html).not.toContain('data-testid="start-create"');
   });
 
-  it("with a file: drop zone → «Сделать титры» (primary) → «Смонтировать с ИИ»; settings only after them", () => {
+  it("with a file: drop zone → «Язык видео» / «Язык титров» → «Сделать титры» (primary) → «Смонтировать с ИИ»; settings only after them", () => {
     const file = new File([new Uint8Array(10)], "reel.mov", { type: "video/quicktime" });
     const html = renderToStaticMarkup(<VideoStart {...props} initial={{ files: [file], metas: [{ duration: 71 }] }} />);
     const ids = interactive(html);
-    expect(ids.slice(0, 3)).toEqual(["video-input", "start-captions", "start-create"]);
+    // owner 08.12: the two languages are picked BEFORE the button (a Russian video recognised as Latvian gave garbage)
+    expect(ids.slice(0, 9)).toEqual(["video-input", "video-lang-ru", "video-lang-lv", "video-lang-en", "caption-lang-pick-ru", "caption-lang-pick-lv", "caption-lang-pick-en", "start-captions", "start-create"]);
     expect(html).toMatch(/class="btn-primary[^"]*"[^>]*data-testid="start-captions"[^>]*>Сделать титры</);
     expect(html).toMatch(/data-testid="start-create"[^>]*>Смонтировать с ИИ</);
     // brief, scenario, style cards, «Вручную» are all behind «Ещё настройки», below the buttons
@@ -47,9 +48,10 @@ describe("Контент → Видео: the simplest path", () => {
       if (at >= 0) expect(at, id).toBeGreaterThan(more);
     }
     expect(html.indexOf('data-testid="start-captions"')).toBeLessThan(more);
-    // business pill (scope «Все») and the language switch preselected by brand (LV)
+    // business pill (scope «Все») and both languages preselected by brand (LV); captions = the speech until changed
     expect(html).toContain('data-testid="start-biz"');
-    expect(html).toMatch(/aria-checked="true"[^>]*data-testid="speech-lang-lv"/);
+    expect(html).toMatch(/aria-checked="true"[^>]*data-testid="video-lang-lv"/);
+    expect(html).toMatch(/aria-checked="true"[^>]*data-testid="caption-lang-pick-lv"/);
   });
 
   it("one business in the header scope: no business picker, just its name", () => {
@@ -57,7 +59,7 @@ describe("Контент → Видео: the simplest path", () => {
     const html = renderToStaticMarkup(<VideoStart {...props} businesses={[BIZ[1]]} initial={{ files: [file], metas: [{ duration: 20 }] }} />);
     expect(html).not.toContain('data-testid="start-biz"');
     expect(html).toContain('data-testid="start-biz-one"');
-    expect(interactive(html).slice(0, 3)).toEqual(["video-input", "start-captions", "start-create"]);
+    expect(interactive(html).slice(0, 9)).toEqual(["video-input", "video-lang-ru", "video-lang-lv", "video-lang-en", "caption-lang-pick-ru", "caption-lang-pick-lv", "caption-lang-pick-en", "start-captions", "start-create"]);
   });
 
   it("the page puts the start block first; «Ролик из видео в боте», music and projects come after it", () => {

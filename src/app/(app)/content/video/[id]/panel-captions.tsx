@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { applyCardTexts, applyPlaqueTexts, cardTexts, hasTrack, plaqueSlots, rememberTrack, shownLanguage, speechLanguageOf, switchTrack } from "@/lib/video-editor/caption-text";
+import { hasTrack, shownLanguage, speechLanguageOf, switchTrack } from "@/lib/video-editor/caption-text";
+import { applyTranslation, fetchTranslation } from "./translate-doc";
 import { t } from "@/i18n";
 import clsx from "clsx";
 import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
@@ -190,14 +191,8 @@ function TranslateCaptions({ ed }: { ed: Ed }) {
     setBusy(lang);
     try {
       const doc = proj as MontageDoc;
-      const cards = cardTexts(doc), pl = plaqueSlots(doc as { anims?: unknown });
-      const r = await fetch(`/api/video/projects/${ed.project.id}/translate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lang, lines: cards, extra: pl.texts, consent: polar && consent }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error ?? t("montage.captions.failed"));
-      // the words on screen now are stored under their real language first, then the translation under its own
-      const before = { ...doc, captionLanguage: shown ?? doc.captionLanguage } as MontageDoc;
-      const next = rememberTrack(applyPlaqueTexts(applyCardTexts(rememberTrack(before as never) as MontageDoc, j.lines as string[], lang), pl.slots, (j.extra ?? []) as string[]) as never) as MontageDoc;
-      await apply(next, t("montage.captions.translated"));
+      const next = applyTranslation(doc, await fetchTranslation(ed.project.id, doc, lang, polar && consent, t("montage.captions.failed")));
+      if (next) await apply(next, t("montage.captions.translated"));
     } catch (e) { ed.say((e as Error).message, "bad"); } finally { setBusy(null); }
   };
   return (

@@ -17,6 +17,7 @@ import { mergeWithNext, splitCard } from "@/lib/montage/grouping";
 import { loadGlossary, recordCorrection, saveGlossary } from "@/lib/montage/glossary";
 import { isPunchZoom, MAX_ZOOM, PUNCH_MAX, PUNCH_MIN } from "@/lib/montage/zoom";
 import { t as tl } from "@/i18n";
+import { LangPairPicker } from "../lang-pair";
 import type { Ed } from "./ed";
 import { GraphicsMenu } from "./graphics-menu";
 import { clock } from "./util";
@@ -144,19 +145,21 @@ export function SelectionInspector({ ed, selected, onClose }: { ed: Ed; selected
 /**
  * SA «Титры» list (`leftTab === 'cards'`): a row per caption card (time + words; the live one marked, a hidden one dimmed), the
  * inspector opens under the picked row (the same as a pick on the timeline), «Сделать титры заново», and the empty state with
- * «Сделать титры» / «Автомонтаж».
+ * «Сделать титры» / «Автомонтаж». «Язык видео» / «Язык титров» sit right above «Сделать титры» and «Сделать титры заново» (owner 08.12).
  */
 export function CaptionList({ ed, selected, onSelect, onRedo, onMake, onAuto }: { ed: Ed; selected: string | null; onSelect: (id: string | null) => void; onRedo: () => void; onMake: () => void; onAuto: () => void }) {
   const { proj } = ed;
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { if (selected) list.current?.querySelector(`[data-card="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: "nearest" }); }, [selected]);
   // SA: «Сделать титры заново» whenever there are words (also when every card is gone)
-  const redo = ed.canWrite && proj.words.length > 0 && <div className="ed-list-tools"><button type="button" className="btn-quiet" disabled={ed.asr.busy || !ed.file} onClick={onRedo} data-testid="redo-captions">↻ {tl("montage.list.redo")}</button></div>;
+  const langs = <LangPairPicker value={ed.langPair} onChange={ed.setLangPair} disabled={ed.asr.busy} />;
+  const redo = ed.canWrite && proj.words.length > 0 && <div className="ed-list-tools flex-col !items-start gap-2">{langs}<button type="button" className="btn-quiet" disabled={ed.asr.busy || !ed.file} onClick={onRedo} data-testid="redo-captions">↻ {tl("montage.list.redo")}</button></div>;
   if (!proj.cards.length) {
     return (
       <div className="ed-empty" data-testid="empty-captions">
         {redo}
         <strong>{tl("montage.list.emptyTitle")}</strong><p>{proj.words.length ? tl("montage.list.emptyGrouped") : tl("montage.list.empty")}</p>
+        {ed.canWrite && !proj.words.length && langs}
         {ed.canWrite && !proj.words.length && <div className="ed-empty-actions">
           <button type="button" className="btn-primary" disabled={ed.asr.busy || !ed.file} onClick={onMake} data-testid="make-captions">{tl("montage.list.make")}</button>
           <button type="button" className="btn-ghost" onClick={onAuto} data-testid="make-automontage">{tl("montage.ed.tab.ai")}</button>

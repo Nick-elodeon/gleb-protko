@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, errorMessage } from "@/lib/api-client";
-import { MONTAGE_PRESETS } from "@/lib/montage/presets";
+import { MONTAGE_PRESETS, composeMontageRequest } from "@/lib/montage/presets";
 import { InfoTip } from "@/components/ui/info-tip";
 import { t } from "@/i18n";
 import { asrErrorMessage, gpuSupports, releaseAsrModel, transcribeLocal, type AsrProgress } from "@/lib/video-editor/client/asr";
@@ -39,7 +39,10 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
   const [langTouched, setLangTouched] = useState(!!preLang);
   const setLang = (l: "lv" | "ru" | "en") => { setLangTouched(true); setLangRaw(l); };
   const [picked, setPicked] = useState<string[]>(preList.map((m) => m.id));
-  const [request, setRequest] = useState(preBrief?.trim() ? `${preBrief.trim()}\n\n${MONTAGE_PRESETS[0].request}` : MONTAGE_PRESETS[0].request);
+  // the person's text and the style are separate and add up (owner 09.12: a style click wiped his prompt)
+  const [brief, setBrief] = useState(preBrief?.trim() ?? "");
+  const [styleId, setStyleId] = useState<string | null>(MONTAGE_PRESETS[0].id);
+  const request = composeMontageRequest(brief, styleId);
   // Polar: the client agreed that the speech goes to the AI (kept in the task and the montage)
   const [job, setJob] = useState<Job | null>(null);
   // speech is recognised on this computer (Whisper in the browser, as in Social Assist): fast and free; the server only cuts
@@ -201,12 +204,12 @@ export function FromMaterials({ businesses, materials, maxClips, languages, pres
       )}
       <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Стиль ролика">
         {MONTAGE_PRESETS.map((pr) => (
-          <button key={pr.id} type="button" disabled={running} aria-pressed={request === pr.request} onClick={() => setRequest(pr.request)}
-            className={`chip min-h-[36px] border px-3 text-sm ${request === pr.request ? "border-primary bg-primary/10 text-ink" : "border-line bg-white hover:bg-stone-2"}`}>{pr.label}</button>
+          <button key={pr.id} type="button" disabled={running} aria-pressed={styleId === pr.id} onClick={() => setStyleId(styleId === pr.id ? null : pr.id)}
+            className={`chip min-h-[36px] border px-3 text-sm ${styleId === pr.id ? "border-primary bg-primary/10 text-ink" : "border-line bg-white hover:bg-stone-2"}`}>{pr.label}</button>
         ))}
       </div>
       <label className="mt-2 block"><span className="label">Что за ролик</span>
-        <textarea className="input min-h-[64px]" value={request} maxLength={2000} disabled={running} onChange={(e) => setRequest(e.target.value)} />
+        <textarea className="input min-h-[64px]" value={brief} maxLength={1500} disabled={running} onChange={(e) => setBrief(e.target.value)} placeholder="О чём ролик и что важно показать. Стиль выше добавится к этому тексту." />
       </label>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button type="button" className="btn-primary min-h-[44px]" disabled={running || !picked.length || request.trim().length < 3} onClick={() => void start()}>

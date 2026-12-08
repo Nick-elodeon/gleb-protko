@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { Icon } from "@/components/ui";
@@ -32,6 +32,14 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
   const [business, setBusiness] = useState<"polar" | "homestory">(defaultBusiness);
   const [assets, setAssets] = useState(initial);
   const [selected, setSelected] = useState<string[]>(initialSelected);
+  // owner 09.12: a page reload lost his picked materials — the pick survives a reload of the studio (only when nothing came in the link)
+  const PICK_KEY = "gp.studio.picked";
+  useEffect(() => {
+    if (initialSelected.length) return;
+    try { const v = JSON.parse(sessionStorage.getItem(PICK_KEY) ?? localStorage.getItem(PICK_KEY) ?? "[]"); if (Array.isArray(v) && v.length) setSelected(v.filter((x) => typeof x === "string" && initial.some((a) => a.id === x))); } catch { /* storage off */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => { try { const v = JSON.stringify(selected); sessionStorage.setItem(PICK_KEY, v); localStorage.setItem(PICK_KEY, v); } catch { /* storage off */ } }, [selected]);
   const [format, setFormat] = useState<Idea["format"]>(initialIdea?.format ?? slot?.format ?? (proposal ? "post" : "story"));
   const [language, setLanguageRaw] = useState<Lang>(ideaLanguage ?? initialLanguage ?? languages?.[defaultBusiness] ?? "lv");
   const langTouched = useRef(ideaLanguage !== undefined || initialLanguage !== undefined);

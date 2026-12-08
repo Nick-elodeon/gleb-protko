@@ -42,3 +42,14 @@ export const MONTAGE_PRESETS: MontagePreset[] = [
     request: "Минималистичный монтаж: только склейки без длинных пауз, титры и одна короткая плашка-заголовок в начале. Без логотипа и карточек в конце. Никаких счётчиков и полноэкранных вставок.",
   },
 ];
+
+/**
+ * Owner 09.12: the person's own text and the style are ADDED to each other, never one replacing the other. The text box holds only
+ * what the person wrote; the style is a separate pick; the montage gets both (the person's words first — they win on conflicts).
+ */
+export function composeMontageRequest(brief: string, styleId: string | null): string {
+  const style = MONTAGE_PRESETS.find((p) => p.id === styleId) ?? null;
+  const own = brief.trim();
+  if (!style) return own;
+  return own ? `${own}\n\nСтиль монтажа (если не спорит с текстом выше): ${style.request}` : style.request;
+}

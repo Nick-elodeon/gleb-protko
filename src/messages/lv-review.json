@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 5524,
-    "lvDraft": 5524,
+    "ru": 5529,
+    "lvDraft": 5529,
     "lvMissing": 0
   },
   "draft": {
@@ -2295,6 +2295,7 @@
     "content.libraryView.neSkopirovalos": "draft",
     "content.libraryView.neUdaleno": "draft",
     "content.libraryView.neZagruzilos": "draft",
+    "content.libraryView.newVideo": "draft",
     "content.libraryView.nichegoNeNaydeno": "draft",
     "content.libraryView.novoeNazvanieTega": "draft",
     "content.libraryView.novyyPost": "draft",
@@ -2349,6 +2350,7 @@
     "content.libraryView.stScheduled": "draft",
     "content.libraryView.stUncertain": "draft",
     "content.libraryView.svernutOpisanie": "draft",
+    "content.libraryView.tabAll": "draft",
     "content.libraryView.tabKarusel": "draft",
     "content.libraryView.tabThreads": "draft",
     "content.libraryView.tabVideo": "draft",
@@ -2374,6 +2376,9 @@
     "content.libraryView.utverzhdyonnyeIOpublikovannye": "draft",
     "content.libraryView.vIzbrannoe": "draft",
     "content.libraryView.vid": "draft",
+    "content.libraryView.videoDraft": "draft",
+    "content.libraryView.videoExported": "draft",
+    "content.libraryView.videoInWork": "draft",
     "content.libraryView.vseMaterialy": "draft",
     "content.libraryView.vyberiteTeg": "draft",
     "content.libraryView.vybrano": "draft",

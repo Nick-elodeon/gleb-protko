@@ -15,6 +15,7 @@ import { LibraryToolbar } from "./library-toolbar";
 import { LibraryBulkBar } from "./library-bulk";
 import { ManageTags } from "./library-tags";
 import { LibraryCard } from "./library-card";
+import { VideoDrafts } from "./video-drafts";
 import { LAYOUT_KEY, PAGE, bizName, formatLabel, libraryUrl, statusLabel, titleOf, type Best, type Item, type Layout, type LibrarySort, type Resp, type Tag } from "./library-types";
 
 const FORMATS = ["story", "post", "carousel", "reel"] as const;
@@ -246,8 +247,13 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
   return (
     <div className="space-y-4">
       <nav className="flex flex-wrap gap-1.5" aria-label={t("content.libraryView.razdely")}>
-        <span aria-current="page" className="rounded-full bg-primary px-3 py-1.5 text-sm font-semibold text-white">{t("content.libraryView.tabKarusel")}</span>
-        {video && <Link href="/content/video" className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-muted ring-1 ring-line hover:text-ink">{t("content.libraryView.tabVideo")}</Link>}
+        {/* owner 09.12: «Видео» here = his video posts (drafts / approved / published) to open, edit and publish — not the montage
+            start page; a new video starts from «Новое видео». */}
+        {([["", t("content.libraryView.tabAll")], ["carousel", t("content.libraryView.tabKarusel")], ...(video ? [["reel", t("content.libraryView.tabVideo")]] : [])] as const).map(([f, label]) => (
+          <button key={f || "all"} type="button" aria-pressed={format === f} data-testid={`library-tab-${f || "all"}`} onClick={() => setFormat(f)}
+            className={clsx("rounded-full px-3 py-1.5 text-sm font-semibold", format === f ? "bg-primary text-white" : "bg-white text-muted ring-1 ring-line hover:text-ink")}>{label}</button>
+        ))}
+        {video && format === "reel" && canWrite && <Link href="/content/video" data-testid="library-new-video" className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-primary ring-1 ring-primary/40 hover:bg-primary/5">+ {t("content.libraryView.newVideo")}</Link>}
         {threads && <Link href="/content/threads" className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-muted ring-1 ring-line hover:text-ink">{t("content.libraryView.tabThreads")}</Link>}
       </nav>
       <LibraryToolbar query={q} onQuery={setQ} sort={sort} onSort={setSort} layout={layout} onLayout={chooseLayout} searchRef={searchRef} format={format} onFormat={setFormat} formats={FORMATS.map((f) => ({ value: f, label: formatLabel(f) }))}
@@ -260,6 +266,8 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
           {tags.filter((x) => x.n > 0 || x.id === tag).map((x) => <button key={x.id} type="button" aria-pressed={tag === x.id} onClick={() => setTag(tag === x.id ? "" : x.id)} className={clsx("chip border", tag === x.id ? "border-primary bg-primary/10 text-primary" : "border-line text-muted hover:text-ink")}><span translate="no">{x.name}</span> · {x.n}</button>)}
         </div>
       )}
+
+      {video && format === "reel" && <VideoDrafts biz={biz} />}
 
       {best.length > 0 && !filtered && (
         <section className="space-y-2">

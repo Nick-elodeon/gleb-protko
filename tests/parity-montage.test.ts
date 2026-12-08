@@ -111,3 +111,23 @@ describe("песочница: текст полноэкранных вставо
     expect(runtime).toContain("safeText(s.name, m.safe)");
   });
 });
+
+describe("style + own text add up (owner 09.12: a style click wiped his prompt)", () => {
+  it("composeMontageRequest keeps the person's text and adds the style", async () => {
+    const { composeMontageRequest, MONTAGE_PRESETS } = await import("@/lib/montage/presets");
+    const promo = MONTAGE_PRESETS.find((p) => p.id === "promo")!;
+    const r = composeMontageRequest("Ledus vanna ar draugiem, taimeris uz sienas.", "promo");
+    expect(r.startsWith("Ledus vanna ar draugiem")).toBe(true);
+    expect(r).toContain(promo.request);
+    expect(composeMontageRequest("", "promo")).toBe(promo.request);
+    expect(composeMontageRequest("Tikai mans teksts", null)).toBe("Tikai mans teksts");
+  });
+  it("the forms keep the text box for the person's words only", async () => {
+    const fs = await import("node:fs");
+    for (const f of ["src/app/(app)/content/video/from-materials.tsx", "src/app/(app)/content/video/[id]/claude-montage.tsx"]) {
+      const s = fs.readFileSync(f, "utf8");
+      expect(s).not.toMatch(/setRequest\(pr\.request\)/);
+      expect(s).toMatch(/value=\{brief\}/);
+    }
+  });
+});

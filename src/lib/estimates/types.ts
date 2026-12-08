@@ -128,6 +128,8 @@ export const EstimateDoc = z.object({
     zone: str(40).default("riga"),
     price: cents.nullable().default(null),
     place: str(120).default(""),
+    /** The smart fill's explanation of the delivery price. */
+    why: str(400).optional(),
   }).default({ mode: "company", zone: "riga", price: null, place: "" }),
   montageMode: z.enum(["with", "without"]).default("with"),
   /** Header fee lines under transport (sheet variant B1, D19: measurement, designer visit…), cents, added to the total. */

@@ -165,57 +165,74 @@ export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { comp
   y -= 14;
 
   // ---- Detalizēti parametri, per position
+  // Table geometry from the font metrics: `cur` is the TOP of the next element; every row is padding + text (ascent … descent)
+  // + padding, and its rule is drawn at the row's bottom, so a rule never touches the text above or below it. Headings and the
+  // grey header band get space before them, so a heading is never clipped by the band.
+  const em = regular.unitsPerEm;
+  const asc = (size: number) => (regular.ascent / em) * size;
+  const desc = (size: number) => (-regular.descent / em) * size;
+  const PAD = 3.5, LH = 10.5, BAND = 17;
+  let cur = y + asc(11);
+  const needC = (h: number) => { if (cur - h < BOTTOM) { pdf.addPage(); cur = PAGE_H - M; } };
+  const heading = (text: string, font: TtfFont, size: number, before: number, after: number, color?: Rgb) => {
+    needC(before + asc(size) + desc(size) + after + BAND + 30);
+    cur -= before;
+    const base = cur - asc(size);
+    pdf.text(font, size, M, base, text, color ? { color } : {});
+    cur = base - desc(size) - after;
+  };
   const cols = { name: M + 4, kind: M + 92, qty: M + W - 230, price: M + W - 150, disc: M + W - 92, sum: M + W - 4 };
   const anyDisc = r.positions.some((p) => p.blocks.some((b) => b.lines.some((l) => l.discount > 0))) || doc.positions.some((p) => p.extras.some((e) => e.discount > 0));
   const head = () => {
-    pdf.rect(M, y - 5, W, 17, SOFT);
-    pdf.text(bold, 7.5, cols.name, y, t.name, { color: MUTED });
-    pdf.text(bold, 7.5, cols.kind, y, t.kind, { color: MUTED });
-    pdf.text(bold, 7.5, cols.qty, y, t.qty, { color: MUTED, align: "right" });
-    pdf.text(bold, 7.5, cols.price, y, t.price, { color: MUTED, align: "right" });
-    if (anyDisc) pdf.text(bold, 7.5, cols.disc, y, t.lineDisc, { color: MUTED, align: "right" });
-    pdf.text(bold, 7.5, cols.sum, y, t.sum, { color: MUTED, align: "right" });
-    y -= 17;
+    needC(BAND + 30);
+    pdf.rect(M, cur - BAND, W, BAND, SOFT);
+    const base = cur - (BAND + asc(7.5) - desc(7.5)) / 2;
+    pdf.text(bold, 7.5, cols.name, base, t.name, { color: MUTED });
+    pdf.text(bold, 7.5, cols.kind, base, t.kind, { color: MUTED });
+    pdf.text(bold, 7.5, cols.qty, base, t.qty, { color: MUTED, align: "right" });
+    pdf.text(bold, 7.5, cols.price, base, t.price, { color: MUTED, align: "right" });
+    if (anyDisc) pdf.text(bold, 7.5, cols.disc, base, t.lineDisc, { color: MUTED, align: "right" });
+    pdf.text(bold, 7.5, cols.sum, base, t.sum, { color: MUTED, align: "right" });
+    cur -= BAND;
   };
   const line = (name: string, kind: string, qty: number, price: number, disc: number, sum: number) => {
     const ks = wrap(regular, kind, 8.5, cols.qty - cols.kind - 46);
     const ns = wrap(regular, name, 8.5, cols.kind - cols.name - 6);
-    const h = Math.max(1, ks.length, ns.length) * 10 + 4;
-    need(h + 4);
-    ns.forEach((s2, i) => pdf.text(regular, 8.5, cols.name, y - i * 10, s2));
-    ks.forEach((s, i) => pdf.text(regular, 8.5, cols.kind, y - i * 10, s));
-    pdf.text(regular, 8.5, cols.qty, y, fmtQty(qty), { align: "right" });
-    pdf.text(regular, 8.5, cols.price, y, money(price), { align: "right" });
-    if (anyDisc) pdf.text(regular, 8.5, cols.disc, y, disc ? `${fmtQty(disc)} %` : "", { align: "right" });
-    pdf.text(regular, 8.5, cols.sum, y, money(sum), { align: "right" });
-    y -= h;
-    pdf.line(M, y + 6, PAGE_W - M, y + 6, { color: LINE, width: 0.4 });
+    const n = Math.max(1, ks.length, ns.length);
+    const rowH = PAD + asc(8.5) + (n - 1) * LH + desc(8.5) + PAD;
+    if (cur - rowH < BOTTOM) { pdf.addPage(); cur = PAGE_H - M; head(); }
+    const base = cur - PAD - asc(8.5);
+    ns.forEach((s2, i) => pdf.text(regular, 8.5, cols.name, base - i * LH, s2));
+    ks.forEach((s2, i) => pdf.text(regular, 8.5, cols.kind, base - i * LH, s2));
+    pdf.text(regular, 8.5, cols.qty, base, fmtQty(qty), { align: "right" });
+    pdf.text(regular, 8.5, cols.price, base, money(price), { align: "right" });
+    if (anyDisc) pdf.text(regular, 8.5, cols.disc, base, disc ? `${fmtQty(disc)} %` : "", { align: "right" });
+    pdf.text(regular, 8.5, cols.sum, base, money(sum), { align: "right" });
+    cur -= rowH;
+    pdf.line(M, cur, PAGE_W - M, cur, { color: LINE, width: 0.4 });
   };
+  /** «KOPĀ» + «t.sk. PVN» under a table, right aligned. */
   const total = (k: string, v: number, vat: number) => {
-    need(26);
-    pdf.text(bold, 8.5, cols.price, y, k, { align: "right" });
-    pdf.text(bold, 9, cols.sum, y, money(v), { align: "right" });
-    y -= 11;
-    pdf.text(regular, 7.5, cols.price, y, t.vatLine, { align: "right", color: MUTED });
-    pdf.text(regular, 7.5, cols.sum, y, money(vat), { align: "right", color: MUTED });
-    y -= 14;
+    needC(32);
+    const b1 = cur - PAD - asc(9);
+    pdf.text(bold, 8.5, cols.price, b1, k, { align: "right" });
+    pdf.text(bold, 9, cols.sum, b1, money(v), { align: "right" });
+    const b2 = b1 - desc(9) - 2 - asc(7.5);
+    pdf.text(regular, 7.5, cols.price, b2, t.vatLine, { align: "right", color: MUTED });
+    pdf.text(regular, 7.5, cols.sum, b2, money(vat), { align: "right", color: MUTED });
+    cur = b2 - desc(7.5) - 8;
   };
-  need(40);
-  pdf.text(bold, 11, M, y, t.detail);
-  y -= 16;
+  heading(t.detail, bold, 11, 0, 4);
   doc.positions.forEach((p, i) => {
     const pr = r.positions[i];
-    need(70);
     const name = [word(p.room.trim(), lang) || `#${i + 1}`, words(p.productType.trim(), lang)].filter(Boolean).join(" · ");
-    pdf.text(bold, 10, M, y, `${t.room}: ${name}`);
-    y -= 13;
+    heading(`${t.room}: ${name}`, bold, 10, i ? 12 : 6, 2);
     const dims = [
       `${t.windows}: ${pr.windows}`,
       p.width ? `${t.width}: ${fmtQty(p.width)} ${t.m}` : "", p.height ? `${t.height}: ${fmtQty(p.height)} ${t.m}` : "",
       p.cornice ? `${t.cornice}: ${fmtQty(p.cornice)} ${t.m}` : "",
     ].filter(Boolean).join("   ");
-    pdf.text(regular, 8.5, M, y, dims, { color: MUTED });
-    y -= 14;
+    heading(dims, regular, 8.5, 0, 6, MUTED);
     pr.blocks.forEach((b) => {
       const ls = b.lines.filter((l) => l.qty > 0 || l.total > 0);
       if (!ls.length) return;
@@ -225,31 +242,31 @@ export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { comp
     });
     const ex = p.extras.map((e, j) => ({ e, x: pr.extras[j] })).filter(({ x }) => x.qty > 0 || x.total > 0);
     if (ex.length) {
-      need(40);
-      pdf.text(bold, 9, M, y, `${t.extras}:`);
-      y -= 13;
+      heading(`${t.extras}:`, bold, 9, 6, 5);
       head();
       for (const { e, x } of ex) line(e.name, e.variant, x.qty, e.price, e.discount, x.total);
       total(t.kopa, pr.extrasTotal, pr.extrasVat);
     }
-    need(pr.montage > 0 ? 62 : 46); // montage fee and the position total stay together on one page
+    // montage fee and the position total stay together on one page
+    needC((pr.montage > 0 ? 20 : 0) + 44);
     if (pr.montage > 0) {
-      need(16);
-      pdf.text(regular, 9, cols.price, y, t.montageFee, { align: "right" });
-      pdf.text(bold, 9, cols.sum, y, money(pr.montage), { align: "right" });
-      y -= 14;
+      const b0 = cur - PAD - asc(9);
+      pdf.text(regular, 9, cols.price, b0, t.montageFee, { align: "right" });
+      pdf.text(bold, 9, cols.sum, b0, money(pr.montage), { align: "right" });
+      cur = b0 - desc(9) - 4;
     }
-    need(30);
-    pdf.line(M + W / 2, y + 6, PAGE_W - M, y + 6, { color: INK, width: 0.8 });
-    y -= 6;
+    cur -= 3;
+    pdf.line(M + W / 2, cur, PAGE_W - M, cur, { color: INK, width: 0.8 });
+    const b1 = cur - 5 - asc(10.5);
     const k = pr.windows > 1 ? `${t.posTotal} (${money(pr.perWindow)} ${t.perWindow} × ${pr.windows})` : t.posTotal;
-    pdf.text(bold, 9.5, cols.price, y, k, { align: "right" });
-    pdf.text(bold, 10.5, cols.sum, y, money(pr.total), { align: "right" });
-    y -= 11;
-    pdf.text(regular, 7.5, cols.price, y, t.vatLine, { align: "right", color: MUTED });
-    pdf.text(regular, 7.5, cols.sum, y, money(pr.vat), { align: "right", color: MUTED });
-    y -= 22;
+    pdf.text(bold, 9.5, cols.price, b1, k, { align: "right" });
+    pdf.text(bold, 10.5, cols.sum, b1, money(pr.total), { align: "right" });
+    const b2 = b1 - desc(10.5) - 2 - asc(7.5);
+    pdf.text(regular, 7.5, cols.price, b2, t.vatLine, { align: "right", color: MUTED });
+    pdf.text(regular, 7.5, cols.sum, b2, money(pr.vat), { align: "right", color: MUTED });
+    cur = b2 - desc(7.5) - 10;
   });
+  y = cur - asc(9.5) - 6;
 
   // ---- notes (C53)
   if (doc.notes.trim()) {
@@ -292,7 +309,7 @@ export function renderEstimatePdf(doc: EstimateDoc, r: EstimateResult, o: { comp
   const rows = doc.payments.length ? doc.payments : [{ label: t.prepay, date: "", amount: null }];
   need(40 + rows.length * 22);
   pdf.text(bold, 9.5, M, y, t.prepay);
-  y -= 14;
+  y -= 22; // the band (y-5 … y+12) starts below the heading's descender
   const pc = { n: M + 4, label: M + 18, date: M + 150, sum: M + 280, bal: M + 350, ms: M + 362, ds: M + 440 };
   pdf.rect(M, y - 5, W, 17, SOFT);
   for (const [x, k, al] of [[pc.date, t.date, "left"], [pc.sum, t.amount, "right"], [pc.bal, t.balance, "right"], [pc.ms, t.masterSign, "left"], [pc.ds, t.designer, "left"]] as const) {

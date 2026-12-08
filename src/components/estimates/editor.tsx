@@ -17,6 +17,7 @@ import { calcEstimate, findItem, type EstimateResult } from "@/lib/estimates/cal
 import { clonePosition, newBlock, newExtra, newPosition } from "@/lib/estimates/blank";
 import { BLOCK_KINDS, type BlockKind, type CatalogItem, type EstimateDoc, type EstimateLang, type EstimateRules, type EstimateStatus, type ExtraInput, type LineKey, type PositionInput } from "@/lib/estimates/types";
 import { NumCell, TextCell } from "./fields";
+import { Why } from "./why";
 import { t } from "@/i18n";
 
 const eur = (c: number) => fmtMoney(c, { decimals: "always" });
@@ -287,12 +288,12 @@ export function EstimateEditor({ initial, rules: rules0, catalog, canWrite, canC
               <label className="flex items-center gap-1.5"><input type="radio" disabled={ro} checked={doc.delivery.mode === "company"} onChange={() => update((d) => { d.delivery.mode = "company"; })} />Uzņēmums piegādā</label>
             </div>
             {doc.delivery.mode === "company" && (
-              <div className="mt-2 grid grid-cols-[1fr_1fr_110px] gap-2">
+              <div className="mt-2 grid grid-cols-[1fr_1fr_140px] gap-2">
                 <select aria-label={t("estimates.ui.zone")} className="input py-1 text-small" disabled={ro} value={doc.delivery.zone} onChange={(e) => update((d) => { d.delivery.zone = e.target.value; d.delivery.price = null; })}>
                   {rules.delivery.map((z) => <option key={z.key} value={z.key}>{z.label}{z.price !== null ? ` — ${eur(z.price)}` : ""}</option>)}
                 </select>
                 <TextCell label={t("estimates.ui.place")} placeholder={t("estimates.ui.place")} disabled={ro} value={doc.delivery.place} onChange={(v) => update((d) => { d.delivery.place = v; })} />
-                <NumCell label={t("estimates.ui.deliveryPrice")} money disabled={ro} value={doc.delivery.price} auto={rules.delivery.find((z) => z.key === doc.delivery.zone)?.price ?? null} onChange={(v) => update((d) => { d.delivery.price = v; })} suffix="€" />
+                <span className="flex items-center"><NumCell label={t("estimates.ui.deliveryPrice")} money disabled={ro} value={doc.delivery.price} auto={rules.delivery.find((z) => z.key === doc.delivery.zone)?.price ?? null} onChange={(v) => update((d) => { d.delivery.price = v; })} suffix="€" /><Why text={doc.delivery.why} /></span>
               </div>
             )}
           </div>
@@ -419,10 +420,6 @@ function Row({ k, children }: { k: string; children: React.ReactNode }) {
   return <div className="flex items-center justify-between gap-3"><span className="text-muted">{k}</span>{children}</div>;
 }
 
-function Why({ text }: { text: string | null | undefined }) {
-  if (!text) return null;
-  return <span tabIndex={0} role="note" title={text} aria-label={`${t("estimates.ui.why")}: ${text}`} className="ml-1 inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border border-line text-micro leading-none text-muted hover:border-ink hover:text-ink">?</span>;
-}
 
 function PositionCard({ p, pi, count, r, ro, rules, set, move, remove, duplicate, pickExtra, suggest, busy }: {
   p: PositionInput; pi: number; count: number; r: EstimateResult; ro: boolean; rules: EstimateRules;

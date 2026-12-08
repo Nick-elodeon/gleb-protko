@@ -4,6 +4,7 @@
  * Pure (no DB, no AI): `suggestLines(input, catalog)`. The model, every rule and its evidence: office/smety/F-model.md.
  * Replay against the 299 real sheets: scripts/estimates-replay.ts.
  */
+import { lineTotal, percentOf } from "../../money";
 import { newBlock, newExtra, newPosition } from "../blank";
 import type { BlockInput, BlockKind, CatalogItem, ExtraInput, LineInput, PositionInput } from "../types";
 import { priceBook, type HostRules, type PriceBook } from "./catalog";
@@ -26,8 +27,11 @@ const DEFAULT_COMPILED = compileRules(DEFAULT_SMART_RULES);
 export const rq = (x: number) => Math.round(x * 1e6) / 1e6;
 /** Round UP to a step (0.1 m: fabric is sold in 10 cm). Tolerates float noise: 6.9999999 → 7.0. */
 export const ceilStep = (x: number, step: number) => rq(Math.ceil(rq(x / step) - 1e-9) * step);
-/** Line sum in cents: qty × price × (1 − discount) — the sheet's `=H*I*(1-J)`, rounded to the cent once. */
-export const lineSum = (qty: number, price: number, discountPct = 0) => Math.round(qty * price * (1 - discountPct / 100) + 1e-7);
+/**
+ * Line sum in cents: qty × price × (1 − discount) — the sheet's `=H*I*(1-J)`, computed exactly as the editor's calculator does
+ * (calc.ts: lineTotal with qty to 0.001, then − percentOf), so a suggestion and the saved estimate / PDF never differ by a cent.
+ */
+export const lineSum = (qty: number, price: number, discountPct = 0) => { const t = lineTotal(qty, price); return discountPct > 0 ? t - percentOf(t, discountPct) : t; };
 /** Tax inside a VAT-inclusive amount (× 21/121). */
 export const vatInside = (gross: number, rate = 21) => Math.round((gross * rate) / (100 + rate));
 /** «3.38», «7», «0.06» — short number for «why». */
@@ -74,13 +78,26 @@ export function lookup(catalog: readonly CatalogItem[], kinds: readonly CatalogI
 export type DeliveryZone = "riga" | "near" | "manual" | "none";
 /** Delivery zone of a place («Юрмала» → near, «Rīga» → riga, «Sigulda» → manual). Near wins over Rīga («Pierīga»). */
 export function zoneOf(place: string, R: Compiled = DEFAULT_COMPILED): DeliveryZone | null {
-  const p = fold(place);
-  if (!p) return null;
-  const has = (list: string[]) => list.some((s) => p.includes(fold(s)));
-  if (has(R.places.none)) return "none";
-  if (has(R.places.near)) return "near";
-  if (has(R.places.riga)) return "riga";
-  return "manual";
+  const hit = placeInText(place, R);
+  if (hit) return hit.zone;
+  return fold(place) ? "manual" : null;
+}
+
+/**
+ * A delivery place named anywhere in a free text («доставка в юрмалу», «uz Jūrmalu», «Mārupē», «в Риге»): case, diacritics and
+ * declension do not matter (stems of places.json are matched at the start of a word). Near (30 €) wins over Rīga («Pierīga»),
+ * «сам заберёт / pats» wins over both. null = no known place in the text.
+ */
+export function placeInText(text: string, R: Compiled = DEFAULT_COMPILED): { zone: Exclude<DeliveryZone, "manual">; stem: string } | null {
+  const words = ` ${fold(text).replace(/[^\p{L}\p{N}]+/gu, " ")} `;
+  const find = (list: string[]) => list.map((x) => fold(x)).filter(Boolean).find((stem) => words.includes(` ${stem}`));
+  const none = find(R.places.none);
+  if (none) return { zone: "none", stem: none };
+  const near = find(R.places.near);
+  if (near) return { zone: "near", stem: near };
+  const riga = find(R.places.riga);
+  if (riga) return { zone: "riga", stem: riga };
+  return null;
 }
 
 /** Roman mechanism sell price (cents): ceil(Tkalns 4 mm cell (+ chain) × markup); null outside the matrix. */
@@ -183,7 +200,7 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
   const runM = it.workFrom === "fabric" ? A : L;
   const work0 = rq(H * edges + runM * passes);
   const work = lined ? rq(work0 * 2) : work0;
-  const wWhy = why(it.workFrom === "fabric" ? "work.fabric" : "work", { h: fmt(H), e: edges, l: fmt(runM), p: passes, q: fmt(work0), edgesWhy: why(panels === 2 ? "work.pair" : "work.one", { nw }), passWhy: why(`work.passes${passes === 2 ? 2 : passes === 3 ? 3 : "N"}`, { p: passes }) }) + (lined ? why("work.lined", { q: fmt(work) }) : "");
+  const wWhy = why(it.workFrom === "fabric" ? "work.fabric" : "work", { h: fmt(H), e: edges, l: fmt(runM), p: passes, q: fmt(work0), edgesWhy: cut === "height" ? why("work.drops", { e: edges }) : why(panels === 2 ? "work.pair" : "work.one", { nw, e: edges }), passWhy: why(`work.passes${passes === 2 ? 2 : passes === 3 ? 3 : "N"}`, { p: passes }) }) + (lined ? why("work.lined", { q: fmt(work) }) : "");
   const hooks = rq(W * R.hooksPerM);
   const fp = fabricPrice(ctx, it.fabric, it.price, it.discountPct);
   const tapeLabel = it.tape ?? (base.tapeLabel ? (base.tapeLabel.startsWith("1:") ? base.tapeLabel.replace(/^1:[\d.]+/, `1:${fmt(k)}`) : base.tapeLabel) : `1:${fmt(k)}`);
@@ -352,7 +369,8 @@ export function suggestLines(input: SmartInput, catalog: readonly CatalogItem[] 
   let delivery: SmartLine | null = null;
   const d = input.delivery;
   if (d) {
-    const zone: DeliveryZone = d.zone ?? (d.place ? zoneOf(d.place, R) ?? "manual" : "riga");
+    const zone: DeliveryZone = d.zone ?? (d.place?.trim() ? zoneOf(d.place, R) ?? "manual" : "riga");
+    if (!d.zone && !d.place?.trim() && d.price === undefined) ctx.assumptions.push({ key: "delivery_zone", text: why("ask.deliveryZone"), options: [{ value: "riga", label: why("opt.riga") }, { value: "near", label: why("opt.near") }, { value: "manual", label: why("opt.other") }] });
     if (d.price !== undefined) delivery = line("delivery", "Transporta pakalpojumi", d.place ?? "", 1, "", d.price, 0, why("src.manual"), -1);
     else if (zone === "riga" || zone === "near") { const p = priced(ctx, `delivery:${zone}`); delivery = line("delivery", "Transporta pakalpojumi", d.place ?? "", 1, "", p.price, 0, why(zone === "riga" ? "delivery.riga" : "delivery.near", { place: d.place ?? "", p: eur(p.price) }), -1, p.needs ? "price" : undefined); }
     else if (zone === "manual") {
@@ -391,6 +409,7 @@ export function toDoc(results: SmartPositionResult[], input: SmartInput, R: Comp
     const blocks: BlockInput[] = [];
     const extras: ExtraInput[] = [];
     const byItem = new Map<number, BlockInput>();
+    const filled = new Set<string>();
     for (const l of r.lines) {
       const key = BLOCK_OF[l.kind];
       if (key) {
@@ -404,9 +423,17 @@ export function toDoc(results: SmartPositionResult[], input: SmartInput, R: Comp
           byItem.set(l.item, b);
           blocks.push(b);
         }
-        b.lines[key] = { ...b.lines[key], name: l.veids, qty: l.qty, price: l.price, discount: l.discountPct, cost: key === "hooks" ? hookCost : null } as LineInput;
-        whyMap[`${b.id}:${key}`] = l.why;
-      } else {
+        const slot = `${b.id}:${key}`;
+        if (!filled.has(slot)) {
+          filled.add(slot);
+          b.lines[key] = { ...b.lines[key], name: l.veids, qty: l.qty, price: l.price, discount: l.discountPct, cost: key === "hooks" ? hookCost : null } as LineInput;
+          whyMap[slot] = l.why;
+          continue;
+        }
+        // the block has one slot per line kind: a second line of the same kind (sewing of the 2nd, 3rd roman blind of one fabric)
+        // becomes its own row of «Papildus», exactly as the sheet writes «Audums, Darbs, Darbs, Darbs» — nothing is merged or lost
+      }
+      {
         const e = newExtra({ name: l.name, variant: l.veids, qty: l.qty, unit: l.unit || "gab.", price: l.price, discount: l.discountPct, rail: l.kind === "rail" });
         extras.push(e);
         whyMap[e.id] = l.why;

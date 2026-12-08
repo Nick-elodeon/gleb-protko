@@ -231,3 +231,94 @@ describe("smart estimate: prices from the catalog, coefficients from rules.smart
 });
 
 function rqf(x: number) { return Math.round(x * 1e6) / 1e6; }
+
+// ------------------------------------------------------------------ property: suggestion == saved document (H2)
+
+/** Small deterministic PRNG (mulberry32). */
+function rng(seed: number) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const FABRICS = ["Yildiz 102", "Peri Tull", "Vual ekru", "Blek 24 col 12", "Blek 43 col 04", "Deko BO", "MV 2283", "Gerster 11746 23", "Dessi 12", "Nezināms audums", "klienta"];
+function randomInput(r: () => number): SmartInput {
+  const pick = <T,>(a: readonly T[]) => a[Math.floor(r() * a.length)];
+  const size = (lo: number, hi: number) => Math.round((lo + r() * (hi - lo)) * 100) / 100;
+  const positions: SmartInput["positions"] = [];
+  for (let p = 0, np = 1 + Math.floor(r() * 3); p < np; p++) {
+    const openings = Array.from({ length: 1 + Math.floor(r() * 3) }, () => ({ width: size(0.5, 4.6), height: size(1.2, 3.5) }));
+    const idx = () => { const all = openings.map((_, i) => i); return r() < 0.5 ? undefined : all.filter(() => r() < 0.6).concat(r() < 0.2 ? [0, 0] : []); };
+    const items: SmartInput["positions"][number]["items"] = [];
+    for (let i = 0, ni = 1 + Math.floor(r() * 5); i < ni; i++) {
+      const t = r();
+      if (t < 0.4) items.push({ type: "curtain", fabric: pick(FABRICS), ratio: r() < 0.5 ? pick([1.5, 1.85, 2, 2.5]) : undefined, panels: r() < 0.7 ? pick([1, 2] as const) : undefined, openings: idx(), lining: r() < 0.15 ? (r() < 0.5 ? true : "Angelo A60") : undefined, discountPct: r() < 0.1 ? pick([10, 15]) : undefined });
+      else if (t < 0.6) items.push({ type: "roman", fabric: pick(FABRICS), openings: idx(), lining: r() < 0.2 ? true : undefined, chain: r() < 0.1 ? "gold" : null });
+      else if (t < 0.75) items.push({ type: "cornice", profile: pick(["KS balts", "KS melns", "CRS 28", "Cabin", "U"]), rows: r() < 0.5 ? undefined : pick([1, 2] as const), openings: idx(), runners: r() < 0.3, bends: r() < 0.2 ? 2 : undefined });
+      else if (t < 0.9) items.push({ type: "blind", blind: pick(["koka", "plise", "kasete", "rullo"] as const), openings: idx(), price: r() < 0.5 ? Math.round(r() * 30000) : undefined, discountPct: r() < 0.2 ? 10 : undefined });
+      else items.push({ type: "extra", name: "Atsējs", qty: 1 + Math.floor(r() * 3), price: Math.round(r() * 5000) });
+    }
+    positions.push({ windows: 1 + Math.floor(r() * 3), multiply: r() < 0.7, openings, items, montage: r() < 0.2 ? { addEur: 25 } : r() < 0.1 ? { existingCornice: true } : undefined });
+  }
+  return { positions, montage: r() < 0.85 };
+}
+
+describe("property: suggestLines == calcEstimate(toDoc(...)) on random inputs", () => {
+  it("4000 random estimates: every position total and every line sum agree to the cent", () => {
+    const r = rng(20261208);
+    let romansTwoPlus = 0;
+    for (let n = 0; n < 4000; n++) {
+      const input = randomInput(r);
+      const s = suggestLines(input, CATALOG);
+      const doc = newDoc();
+      doc.positions = s.doc.positions;
+      doc.delivery = { mode: "client", zone: "riga", price: null, place: "" };
+      const c = calcEstimate(doc, DEFAULT_RULES, CATALOG);
+      s.positions.forEach((p, i) => {
+        const linesSum = p.lines.reduce((a, l) => a + l.sum, 0) + (p.montage?.sum ?? 0);
+        expect(p.subtotal).toBe(linesSum);
+        if (c.positions[i].total !== p.total) throw new Error(`case ${n} position ${i}: suggestion ${p.total} vs document ${c.positions[i].total}\n${JSON.stringify(input.positions[i])}`);
+        if (p.lines.filter((l) => l.kind === "roman_work").length >= 2) romansTwoPlus++;
+      });
+      expect(c.positionsTotal).toBe(s.totals.positions);
+    }
+    expect(romansTwoPlus).toBeGreaterThan(100); // the H2 case is really exercised
+  });
+
+  it("two roman blinds of one fabric keep both sewing lines in the document (review H2)", () => {
+    const s = suggestLines({ positions: [{ openings: [{ width: 2.0, height: 2.6 }, { width: 0.9, height: 1.4 }], items: [{ type: "roman", fabric: "Dessi 12", sewingRate: 3000 }] }] }, CATALOG);
+    const doc = newDoc();
+    doc.positions = s.doc.positions;
+    doc.delivery = { mode: "client", zone: "riga", price: null, place: "" };
+    expect(calcEstimate(doc, DEFAULT_RULES, CATALOG).positions[0].total).toBe(s.positions[0].total);
+    expect(s.positions[0].lines.filter((l) => l.kind === "roman_work").map((l) => l.qty)).toEqual([5.2, 1.26]);
+  });
+});
+
+describe("delivery place in any case / declension (review M4)", () => {
+  it.each([
+    ["доставка в юрмалу", "near"], ["Jūrmalā", "near"], ["jurmala", "near"], ["ЮРМАЛА", "near"], ["в Юрмале", "near"],
+    ["Mārupe", "near"], ["Марупе", "near"], ["Mārupē", "near"], ["Pierīga", "near"], ["Пиерига", "near"], ["по Пиериге", "near"],
+    ["Ikšķile", "near"], ["Икшкиле", "near"], ["Piņķi", "near"], ["Rīga", "riga"], ["в риге", "riga"], ["Rīgā", "riga"], ["Рижский район", "riga"],
+    ["Sigulda", "manual"], ["клиент заберёт сам", "none"], ["самовывоз", "none"],
+  ])("%s → %s", (place, zone) => {
+    expect(zoneOf(place)).toBe(zone);
+  });
+
+  it("a sentence: the place is found inside, lower case", () => {
+    const r = suggestLines({ positions: [], delivery: { place: "доставка в юрмалу пожалуйста" } }, CATALOG);
+    expect(r.delivery?.sum).toBe(3000);
+  });
+
+  it("no place named → Rīga 20 € with a question, never silently", () => {
+    const r = suggestLines({ positions: [], delivery: {} }, CATALOG);
+    expect(r.delivery?.sum).toBe(2000);
+    expect(r.assumptions.map((a) => a.key)).toContain("delivery_zone");
+  });
+
+  it("tulle why for two panels / drops names the real edge count (review L7)", () => {
+    const pair = suggestLines({ positions: [{ openings: [{ width: 3, height: 2.5 }], items: [{ type: "curtain", fabric: "Yildiz 102", panels: 2 }] }] }, CATALOG).positions[0].lines[1];
+    expect(pair.why).toMatch(/пара на окно: 4 края × 1 = 4/);
+    const drops = suggestLines({ positions: [{ openings: [{ width: 3, height: 3.4 }], items: [{ type: "curtain", fabric: "Yildiz 102", panels: 1 }] }] }, CATALOG).positions[0].lines[1];
+    expect(drops.why).toMatch(/полотна по высоте/);
+    expect(drops.why).not.toMatch(/одно полотно/);
+  });
+});

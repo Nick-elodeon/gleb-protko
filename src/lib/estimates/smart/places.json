@@ -1,5 +1,5 @@
 {
-  "_": "Delivery zones by place stem (lower case, no diacritics). near = owner's 30 € zone (Mārupe, Pierīga, Jūrmala, Ikšķile) plus the Pierīga places seen in sheet addresses at 30 € (C §4.3). synonyms: Russian words → the sheet's Latvian/Latin words before matching profiles.",
+  "_": "Delivery zones by place stem, matched at the start of a word, case/diacritics-insensitive (so declensions match: юрмалу, Jūrmalā, Mārupē, Риге). near = owner's 30 € zone (Mārupe, Pierīga, Jūrmala, Ikšķile) plus Pierīga places seen in sheet addresses at 30 € (C §4.3). none = the client collects. synonyms: Russian words → the sheet's Latvian/Latin words before matching profiles.",
   "near": [
     "marupe",
     "pieriga",
@@ -38,8 +38,6 @@
     "кармиклав"
   ],
   "riga": [
-    "riga",
-    "riga",
     "рига",
     "риге",
     "ригу",
@@ -53,15 +51,21 @@
     "jugla",
     "plavnieki",
     "agenskalns",
-    "centrs"
+    "riga",
+    "рижск"
   ],
   "none": [
-    "sam",
-    "pats",
-    "patstav",
     "самовывоз",
-    "заберет",
-    "заберёт"
+    "сам забер",
+    "сами забер",
+    "заберет сам",
+    "заберёт сам",
+    "клиент забер",
+    "pats izved",
+    "pasizvesana",
+    "klients patstavigi",
+    "bez piegades",
+    "без доставки"
   ],
   "synonyms": {
     "черн": "melns",

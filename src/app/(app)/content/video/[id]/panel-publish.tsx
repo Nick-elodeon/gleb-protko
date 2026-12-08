@@ -83,8 +83,9 @@ export function PublishPanel({ ed, runSignal = 0, cancelSignal = 0, onState }: {
       const done = { url: URL.createObjectURL(r.blob), blob: r.blob, version, width: r.width, height: r.height, seconds, expected: r.expectedSeconds, codec: `${r.videoCodec}${r.audioCodec ? ` + ${r.audioCodec}` : ", без звука"}`, warn: [!r.audioCodec ? "В ролике нет звука: проверьте, что в исходном видео есть звук или добавьте музыку." : "", !exportMatchesPreview(seconds, r.expectedSeconds) ? `Длина файла ${seconds.toFixed(1)} с, ожидалось ${r.expectedSeconds.toFixed(1)} с — отличается больше чем на 5%. Проверьте ролик перед публикацией.` : ""].filter(Boolean).join(" ") };
       setExp((old) => { if (old) URL.revokeObjectURL(old.url); return done; });
       ed.reportExport?.({ exportSec: (performance.now() - exportStarted) / 1000, outputSec: seconds, cuts: (ed.proj.cuts ?? []).length, animations: ed.proj.claude?.animations?.length ?? 0, zooms: (ed.proj.zooms ?? []).length, captionCards: (ed.mp as { cards?: unknown[] }).cards?.length ?? 0 });
-      // the finished reel is kept in the project at once (it opens later from any device); a post gets it only on «Отправить в пост»
-      if (ed.canWrite && !(ed.project.postId || link?.postId)) await upload(done);
+      // P1-5 (09.12): the finished reel is ALWAYS kept at once — in the project (Library «Видео», any device) and, for a project of a post,
+      // in that post too (the post renders and becomes «Готов»). Before, a post's project waited for «Отправить в пост» and a closed tab lost it.
+      if (ed.canWrite) await upload(done);
     } catch (e) { setErr(exportErrorText(e)); } finally { setProgress(null); abort.current = null; }
   }
 
@@ -98,7 +99,7 @@ export function PublishPanel({ ed, runSignal = 0, cancelSignal = 0, onState }: {
       fd.set("file", new File([exp.blob], `${ed.project.title || "video"}.mp4`, { type: "video/mp4" })); fd.set("version", String(exp.version));
       const r = await api<{ assetId: string; stale: boolean; postId: string | null }>(`/api/video/projects/${ed.projectId}/export`, { method: "POST", body: fd });
       setServerExport({ version: exp.version, has: true });
-      ed.say(r.postId ? t("content.videoPublish.videoVPoste") : "Видео сохранено в проекте. Привяжите его к посту Reels ниже.", "ok");
+      ed.say(r.postId ? t("montage.editor.wp2.export.savedPost") : t("montage.editor.wp2.export.savedProject"), "ok");
       await loadLink();
     } catch (e) { setErr(errorMessage(e)); } finally { setUploading(false); }
   }
@@ -141,6 +142,8 @@ export function PublishPanel({ ed, runSignal = 0, cancelSignal = 0, onState }: {
             <div className="mt-0.5 text-xs text-muted">{progress.phase === "prepare" ? t("montage.export.prepare") : progress.phase === "audio" ? "Звук…" : progress.phase === "finish" ? "Завершаю файл…" : `${Math.round(progress.progress * 100)}%${progress.etaSec ? ` · ${t("montage.export.eta", { s: progress.etaSec })}` : ""}`}</div></div>}
         </div>
         {progress && <p className="mt-1 text-xs text-muted" role="status">{t("montage.export.keepOpen")}</p>}
+        {/* the export goes into the linked post by itself (P1-5): an approved post then needs a new approval — said before the press */}
+        {link?.postId && link.postStatus === "approved" && <p className="mt-1 text-xs font-semibold text-warn-text" role="status" data-testid="export-approved-warn">{t("montage.editor.wp2.export.approvedWarn")}</p>}
         {err && <div className="mt-2 flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-bad-text" data-testid="publish-error">{err}</p>
           {!progress && ed.file && <button type="button" className="btn-ghost min-h-[40px]" onClick={() => void run()} data-testid="export-retry">{t("montage.export.retry")}</button>}</div>}
         {!exp && pack?.video && (
@@ -160,8 +163,10 @@ export function PublishPanel({ ed, runSignal = 0, cancelSignal = 0, onState }: {
             <video src={exp.url} controls playsInline className="max-h-[320px] rounded-lg bg-ink" aria-label="Готовое видео" />
             <div className="flex flex-wrap gap-2">
               <a className="btn-ghost min-h-[44px]" href={exp.url} download={`${(ed.project.title || "video").replace(/[^\p{L}\p{N}_-]+/gu, "-")}-v${exp.version}.mp4`} data-testid="download">Скачать</a>
-              {ed.canWrite && <button type="button" className="btn-primary min-h-[44px]" disabled={uploading} onClick={() => void upload()} data-testid="upload-btn">{uploading ? "Отправляю…" : ed.project.postId || link?.postId ? "Отправить в пост" : "Сохранить в проекте"}</button>}
+              {/* saved by itself after the build; the button stays only to repeat a save that failed */}
+              {ed.canWrite && !savedNow && <button type="button" className="btn-primary min-h-[44px]" disabled={uploading} onClick={() => void upload()} data-testid="upload-btn">{uploading ? t("montage.editor.wp2.export.saving") : t("montage.editor.wp2.export.saveAgain")}</button>}
             </div>
+            <p className="text-sm" role="status" data-testid="export-saved-where">{uploading ? t("montage.editor.wp2.export.saving") : savedNow ? (ed.project.postId || link?.postId ? t("montage.editor.wp2.export.savedPost") : t("montage.editor.wp2.export.savedProject")) : ed.canWrite ? t("montage.editor.wp2.export.notSaved") : ""}</p>
           </div>
         )}
       </section>
@@ -169,7 +174,7 @@ export function PublishPanel({ ed, runSignal = 0, cancelSignal = 0, onState }: {
       <section className="card p-3" data-testid="post-link">
         <h3 className="h2">Пост Reels</h3>
         {link?.postId ? <>
-          <p className="mt-1 text-sm">Ролик связан с постом. «Отправить в пост» положит туда это видео.</p>
+          <p className="mt-1 text-sm">{t("montage.editor.wp2.export.linkedHint")}</p>
           <p className="text-sm text-muted">Публикация — в «Решениях».</p>
           <Link className="btn-primary mt-2 inline-flex min-h-[44px] items-center" href={`/content/posts/${link.postId}`} data-testid="open-post">{t("content.videoPublish.otkrytPostReels")}</Link>
           {!serverExport.has && !exp && <p className="mt-2 text-sm text-muted">{t("content.videoPublish.soberiteZanovo")}</p>}

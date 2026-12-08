@@ -155,8 +155,16 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const [error, setError] = useState("");
   const [spent, setSpent] = useState(0);
   // the person's text and the style are separate and add up (owner 09.12: a style click wiped his prompt)
-  const [brief, setBrief] = useState(initialRequest?.trim() ?? "");
-  const [styleId, setStyleId] = useState<string | null>(MONTAGE_PRESETS[0].id);
+  // P2-17 (09.12): the request and the style survive a reload of this project (sessionStorage); a link's request wins
+  const reqKey = `gp-montage-req:${projectId}`;
+  const [kept] = useState<{ brief?: string; styleId?: string | null } | null>(() => {
+    try { const raw = typeof window === "undefined" ? null : sessionStorage.getItem(reqKey); return raw ? JSON.parse(raw) as { brief?: string; styleId?: string | null } : null; } catch { return null; }
+  });
+  const [brief, setBrief] = useState(initialRequest?.trim() || (typeof kept?.brief === "string" ? kept.brief.slice(0, 1500) : ""));
+  const [styleId, setStyleId] = useState<string | null>(kept && "styleId" in kept && (kept.styleId === null || MONTAGE_PRESETS.some((p) => p.id === kept.styleId)) ? kept.styleId ?? null : MONTAGE_PRESETS[0].id);
+  useEffect(() => { try { sessionStorage.setItem(reqKey, JSON.stringify({ brief, styleId })); } catch { /* private mode */ } }, [reqKey, brief, styleId]);
+  // «Смонтировать заново» over a montage asks first: it rebuilds cuts, captions and plaques (hand edits stay in «Версии»)
+  const [confirmRedo, setConfirmRedo] = useState(false);
   const request = composeMontageRequest(brief, styleId);
   const [feedback, setFeedback] = useState(initialFeedback ?? "");
   const [remember, setRemember] = useState(false);
@@ -620,7 +628,15 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
       {!plan && <GenreGuideBrowser language={lang} />}
       {!plan && referenceEnabled && canWrite && <ReferenceDrop language={lang} r={reference} />}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="btn-primary min-h-[44px]" onClick={() => void run(false)} disabled={!canWrite || busy || !url || !video || genreBlocks} data-testid="claude-run">{plan ? "Смонтировать заново" : "Смонтировать"}</button>
+        {confirmRedo && plan ? (
+          <div className="w-full space-y-2 rounded-xl border border-warn/40 bg-warn/5 p-3 text-sm" role="alert" data-testid="claude-redo-confirm">
+            <p>{t("montage.editor.wp2.redoConfirm")}</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn-primary min-h-[44px]" onClick={() => { setConfirmRedo(false); void run(false); }} data-testid="claude-redo-yes">{t("montage.editor.wp2.redoYes")}</button>
+              <button type="button" className="btn-ghost min-h-[44px]" onClick={() => setConfirmRedo(false)}>{t("montage.editor.wp2.redoNo")}</button>
+            </div>
+          </div>
+        ) : <button type="button" className="btn-primary min-h-[44px]" onClick={() => (plan ? setConfirmRedo(true) : void run(false))} disabled={!canWrite || busy || !url || !video || genreBlocks} data-testid="claude-run">{plan ? "Смонтировать заново" : "Смонтировать"}</button>}
         {plan && <button type="button" className="btn-ghost min-h-[44px]" onClick={reset} disabled={busy}>Убрать монтаж ИИ</button>}
         {!url && <span className="text-sm text-muted">Сначала подключите видеофайл.</span>}
       </div>

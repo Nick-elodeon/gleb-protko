@@ -49,6 +49,11 @@
 .ed .ed-top .ed-sp { flex: 1; }
 .ed .ed-top .btn-ghost, .ed .ed-top .btn-primary, .ed .ed-top .btn-quiet { min-height: var(--ed-h); height: var(--ed-h); white-space: nowrap; }
 .ed .ed-icon { width: var(--ed-h); min-width: var(--ed-h); padding: 0; display: inline-grid; place-items: center; }
+/* «← Библиотека» / «← К посту»: the way back says where it leads (09.12, P0-5) */
+.ed .ed-back { display: inline-flex; align-items: center; gap: 6px; min-height: var(--ed-h); padding: 0 10px 0 6px; max-width: 200px; }
+.ed .ed-back-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+/* «Только титры» gate: the two languages and one button over the frame */
+.ed .ed-capgate { row-gap: 8px; }
 .ed .ed-hist { display: flex; gap: 2px; }
 .ed .ed-more { position: relative; display: flex; }
 .ed .ed-pop { position: absolute; right: 0; top: calc(100% + 6px); min-width: 220px; padding: 4px; background: var(--ed-panel); border: 1px solid var(--ed-line); border-radius: var(--ed-r-lg); box-shadow: theme("boxShadow.pop"); z-index: 30; }
@@ -192,7 +197,8 @@
   .ed .ed-top { gap: 6px; padding: 8px 12px; }
   .ed .ed-top .ed-sp { display: none; }
   .ed .ed-top .ed-file { order: 1; flex: 1 1 0; }
-  .ed .ed-top > .ed-back { order: 0; }
+  .ed .ed-top > .ed-back { order: 0; padding: 0; width: var(--ed-h); justify-content: center; }
+  .ed .ed-back-label { display: none; }
   .ed .ed-top > * { order: 2; }
   .ed .ed-top .ed-status { display: none; }
   .ed .ed-center { position: sticky; top: 0; z-index: 7; padding: 8px 12px 10px; gap: 8px; background: var(--ed-panel); border-bottom: 1px solid var(--ed-line); }
@@ -208,7 +214,8 @@
   .ed .tl-lane { height: 56px; } .ed .tl-item { top: 6px; height: 44px; } .ed .tl-item .h { width: 20px; }
   .ed .ed-side { padding: 0 0 24px; }
   .ed .ed-left { border-radius: 0; border-left: 0; border-right: 0; }
-  .ed .ed-tabs { position: sticky; top: 0; z-index: 6; background: var(--ed-panel); column-gap: 12px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  /* P2-19: the tabs stick right under the pinned preview (its measured height, editor.tsx `--ed-pin`), never under it */
+  .ed .ed-tabs { position: sticky; top: var(--ed-pin, 0px); z-index: 6; background: var(--ed-panel); column-gap: 12px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .ed .ed-tabs::-webkit-scrollbar { display: none; }
   .ed .ed-tabs button { min-height: 44px; }
   .ed .ed-pane { max-height: none; }

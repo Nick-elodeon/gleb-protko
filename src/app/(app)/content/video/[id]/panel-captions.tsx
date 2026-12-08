@@ -1,7 +1,5 @@
 "use client";
 import { useState } from "react";
-import { hasTrack, shownLanguage, speechLanguageOf, switchTrack } from "@/lib/video-editor/caption-text";
-import { applyTranslation, fetchTranslation } from "./translate-doc";
 import { t } from "@/i18n";
 import clsx from "clsx";
 import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
@@ -75,10 +73,8 @@ export function CaptionsPanel({ ed }: { ed: Ed }) {
             </button>
           ))}
         </div>
-        {!proj.words.length && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
-          <span className="flex-1">{t("montage.list.makeHint")}</span>
-          {ed.canWrite && <button type="button" className="btn-primary min-h-[40px]" disabled={ed.asr.busy || !ed.file} onClick={ed.makeCaptions} data-testid="captions-make-here">{t("montage.list.make")}</button>}
-        </div>}
+        {/* one «Сделать титры» per screen (09.12): the button and the languages are in the caption list above (or the card over the frame) */}
+        {!proj.words.length && <p className="mt-2 text-xs text-muted" data-testid="captions-make-pointer">{t("montage.editor.wp2.kitsNeedWords")}</p>}
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <label className="block"><span className="label">Как делить на карточки</span>
             <select className="input !w-auto" value={currentGroup} disabled={!ed.canWrite || !proj.words.length}
@@ -123,7 +119,6 @@ function CaptionLook({ ed, set }: { ed: Ed; set: (fn: (p: ReturnType<typeof toPr
   const off = !ed.canWrite || !proj.words.length;
   return (
     <section className="card p-3" data-testid="caption-look">
-      <TranslateCaptions ed={ed} />
       <h3 className="h2">Вид титров</h3>
       <p className="text-xs text-muted">Шрифт, размер и высота — для всех титров. Слова цветом — на вкладке «Текст и вырезы».</p>
       <div className="mt-2 flex flex-wrap items-end gap-3">
@@ -154,65 +149,5 @@ function CaptionLook({ ed, set }: { ed: Ed; set: (fn: (p: ReturnType<typeof toPr
       </div>
       {ed.canWrite && <SaveAsStyle ed={ed} />}
     </section>
-  );
-}
-
-/**
- * «Титры на другом языке»: the same cards, times and montage; only the words on screen change. The pressed button is the
- * language the words on screen are really in (not only the stored mark), so a wrongly marked montage can still be switched.
- * Every switch is saved as a version at once.
- */
-function TranslateCaptions({ ed }: { ed: Ed }) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const { proj } = ed;
-  if (!proj.cards.length) return null;
-  const polar = ed.project.business === "polar";
-  const consent = true;
-  const shown = shownLanguage(proj as never);
-  const declared = proj.captionLanguage ?? proj.speechLanguage ?? null;
-  const speech = speechLanguageOf(proj as never);
-  const apply = async (raw: MontageDoc, text: string) => {
-    // a wrong speech mark (the caption language taken for the speech) is corrected from the spoken words
-    const next = speech && raw.speechLanguage !== speech ? { ...raw, speechLanguage: speech } : raw;
-    ed.replaceDoc(next);
-    const v = await ed.save({ doc: next, note: `${t("montage.captions.title")}: ${(next.captionLanguage ?? "").toUpperCase()}` });
-    if (v !== null) ed.say(text, "ok");
-  };
-  const go = async (lang: "lv" | "ru" | "en") => {
-    if (lang === shown) return;
-    // a stored track (or the speech itself): one press, no AI
-    const stored = switchTrack(proj as never, lang) as MontageDoc | null;
-    if (stored) { await apply(stored, t("montage.captions.switched")); return; }
-    setBusy(lang);
-    try {
-      const doc = proj as MontageDoc;
-      const next = applyTranslation(doc, await fetchTranslation(ed.project.id, doc, lang, polar && consent, t("montage.captions.failed")));
-      if (next) await apply(next, t("montage.captions.translated"));
-    } catch (e) { ed.say((e as Error).message, "bad"); } finally { setBusy(null); }
-  };
-  return (
-    <div className="mb-3 rounded-xl border border-dashed border-line p-2" data-testid="caption-language">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-semibold text-muted">{t("montage.captions.translateReady")}</span>
-        {(["lv", "ru", "en"] as const).map((l) => {
-          const ready = hasTrack(proj as never, l) || (l === speech && proj.words.some((w) => w.raw));
-          return (
-            <button key={l} type="button" aria-pressed={shown === l} data-testid={`caption-lang-${l}`} className={clsx("min-h-[36px] rounded-lg px-3 text-sm", shown === l ? "bg-ink text-white" : "btn-ghost")}
-              disabled={!ed.canWrite || !!busy || (!consent && !ready)} onClick={() => void go(l)}>
-              {busy === l ? t("montage.captions.translating") : l.toUpperCase()}{shown !== l && ready ? " ✓" : ""}
-            </button>
-          );
-        })}
-      </div>
-      {false && polar && !proj.speechConsent && (
-        <label className="mt-2 flex items-start gap-2 text-sm" data-testid="polar-consent-editor">
-          <input type="checkbox" className="mt-0.5 h-4 w-4" disabled={!ed.canWrite} checked={false}
-            onChange={(e) => { if (e.target.checked) ed.setProj((p) => ({ ...p, speechConsent: { at: new Date().toISOString() } })); }} />
-          <span>{t("montage.fromMat.polarConsent")}</span>
-        </label>
-      )}
-      <p className="mt-1 text-xs text-muted">{!consent ? t("montage.captions.polarNeedConsent") : t("montage.captions.hint", { speech: (speech ?? "—").toUpperCase() })}</p>
-      {declared && shown && declared !== shown && <p className="mt-1 text-xs text-warn-text" role="status">{t("montage.captions.mismatch", { declared: declared.toUpperCase(), seen: shown.toUpperCase() })}</p>}
-    </div>
   );
 }

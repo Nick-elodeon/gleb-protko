@@ -121,7 +121,8 @@ describe("the screens: «Только титры» everywhere a single video ent
   });
   it("«Сделать титры» is one click everywhere; no copy sends people to «Текст и вырезы» for the words", () => {
     expect(editor).toContain("onMake={() => void startCaptionsOnly()}");
-    expect(readFileSync(`${DIR}/panel-captions.tsx`, "utf8")).toContain("onClick={ed.makeCaptions}");
+    // 09.12: one «Сделать титры» per screen — the duplicate under «Комплекты монтажа» is a pointer now
+    expect(readFileSync(`${DIR}/panel-captions.tsx`, "utf8")).not.toContain("onClick={ed.makeCaptions}");
     expect(readFileSync(`${DIR}/panel-edl.tsx`, "utf8")).toContain("onClick={ed.makeCaptions}");
     for (const f of [`${DIR}/panel-captions.tsx`, `${DIR}/claude-montage.tsx`]) expect(readFileSync(f, "utf8"), f).not.toMatch(/расшифровк[аи][^"]*Текст и вырезы|когда будет текст ролика \(вкладка/u);
     const content = JSON.parse(readFileSync("src/messages/ru/content.json", "utf8")) as Record<string, string>;

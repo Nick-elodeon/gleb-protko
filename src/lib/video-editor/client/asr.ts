@@ -148,10 +148,13 @@ export async function transcribeWords(file: File, language: string, model: AsrMo
     }
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     onProgress({ phase: 'transcribe', progress: 0 });
+    // 09.12: the vendor replays its last load event («ready») to every call of a model that is ALREADY on the GPU — shown as «загружаю модель
+    // в видеокарту» for every window of every video. Only a real load (not «ready») is the model-load phase; «ready» is the recognition.
+    let heard = 0;
     const words = await transcribeBySpeech(waveform, (win, opts) => whisper.transcribe({
       channelWaveform: win, model, language, chunkLengthInSeconds: 30, strideLengthInSeconds: 5, signal, ...opts,
-      onModelLoadProgress: v => onProgress({ phase: 'model-load', progress: v.progress ?? 0 }),
-    }).then(o => o.words.map(w => ({ text: w.text.trim(), start: w.startInSeconds, end: w.endInSeconds }))), p => onProgress({ phase: 'transcribe', progress: p }), signal, 16_000, opts?.log);
+      onModelLoadProgress: v => onProgress((v as { status?: string }).status === 'ready' ? { phase: 'transcribe', progress: heard } : { phase: 'model-load', progress: v.progress ?? 0 }),
+    }).then(o => o.words.map(w => ({ text: w.text.trim(), start: w.startInSeconds, end: w.endInSeconds }))), p => { heard = p; onProgress({ phase: 'transcribe', progress: p }); }, signal, 16_000, opts?.log);
     ok = true;
     return words.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: Math.max(w.end, w.start + 0.05) }));
   } finally {

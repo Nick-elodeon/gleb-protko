@@ -53,9 +53,11 @@ import { saveSpeech, storedSpeech } from "./speech-store";
 import { MONTAGE_OWNER_RULES, ownerRulesBlock } from "@/lib/content/owner-rules";
 
 export const FROM_MATERIALS = {
-  maxClips: 8,
+  /** a main video + up to 9 b-roll (owner 09.12: «основное + 7–8 подсъёмов») */
+  maxClips: 10,
   maxClipSec: 600,
-  maxTotalSec: 900,
+  /** b-roll may be long (only pieces are used, its speech is not read): 30 min together */
+  maxTotalSec: 1800,
   /** Output: what the editor accepts (60 s) minus a margin for its own cuts. */
   minOut: 15,
   maxOut: 58,
@@ -238,11 +240,33 @@ export type FromMaterialsInput = { business: Business; materialIds: string[]; la
   /** the language people speak in the clips («Язык речи»): whisper skips its own detection pass (a second model load per clip) */
   speechLanguage?: Lang;
   /** words recognised on the person's computer (Whisper in the browser, as in Social Assist): per material id; the server then skips its own slow recognition */
-  deviceWords?: Record<string, DeviceWord[]> };
+  deviceWords?: Record<string, DeviceWord[]>;
+  /**
+   * «Новый ролик» (09.12): the MAIN video — the one with speech. Every spoken piece of the cut comes from it; the other videos are b-roll
+   * only (their pictures over the main speech; their speech is never read or recognised — only the main one's). Absent = the old way
+   * (every clip may give pieces).
+   */
+  mainId?: string };
 export type FromMaterialsResult = {
   projectId: string; assetId: string; url: string; title: string; summary: string; seconds: number;
   segments: ClipSeg[]; broll: BrollSeg[]; costCents: number; framesSent: number;
 };
+
+/** The ids with the main one first (a main id that is not among them is ignored). Pure. */
+export function mainFirst(ids: readonly string[], mainId?: string | null): string[] {
+  return mainId && ids.includes(mainId) ? [mainId, ...ids.filter((x) => x !== mainId)] : [...ids];
+}
+
+/** The director's pieces of the cut, only from the main clip (b-roll clips give only broll layers). Pure. */
+export function mainSegments(segments: readonly ClipSeg[], main: number): ClipSeg[] {
+  return segments.filter((sg) => sg.clip === main);
+}
+
+/** The line for the director: which clip is the main one and that the rest are b-roll only. */
+export function mainClipRule(main: number, clips: number): string {
+  if (clips <= 1) return `Клип ${main + 1} — основное видео: куски ролика берутся из него.`;
+  return `Клип ${main + 1} (clip=${main}) — ОСНОВНОЕ видео (с речью): ВСЕ segments только из него, в его порядке смысла. Остальные клипы — только подсъёмы (broll) поверх речи основного: их звук не используется, в segments их не ставь.`;
+}
 
 type Clip = { m: MaterialItem; name: string; file: string; probe: Probe; spans: Span[]; pcm?: Float32Array; texts: ClipText[]; words: Word[]; stills: Array<{ t: number; jpeg: Buffer }> };
 
@@ -492,7 +516,9 @@ ${memoryCraft()}`;
 
 export async function buildFromMaterials(s: Session, input: FromMaterialsInput, onStage: (st: Stage, note?: string) => void): Promise<FromMaterialsResult> {
   assertCan(s, "content.write", { business: input.business }, "Недостаточно прав для монтажа видео.");
-  const ids = [...new Set(input.materialIds)];
+  // the main video goes first (clip 0): the director and the code below know it by its index
+  const ids = mainFirst([...new Set(input.materialIds)], input.mainId);
+  const main = input.mainId && ids[0] === input.mainId ? 0 : null;
   if (!ids.length || ids.length > FROM_MATERIALS.maxClips) throw new HttpError(400, `Выберите от 1 до ${FROM_MATERIALS.maxClips} видео.`);
   if (!input.aiConsent) throw new HttpError(400, "Подтвердите, что кадры и речь этих видео можно показать ИИ: без этого ИИ не выберет куски.");
   const rows = await db().select({ m: schema.materialItems, a: schema.assets }).from(schema.materialItems)
@@ -533,7 +559,9 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       if (total > FROM_MATERIALS.maxTotalSec) throw new HttpError(413, `Вместе больше ${FROM_MATERIALS.maxTotalSec / 60} мин видео.`);
       let spans: Span[] = [];
       let samples: Float32Array | undefined;
-      if (info.hasAudio) {
+      // b-roll: its sound is not used (only its pictures go over the main speech), so it is not read, not recognised
+      const broll = main !== null && clips.length !== main;
+      if (info.hasAudio && !broll) {
         const raw = await pcm(file).catch(() => Buffer.alloc(0));
         if (raw.length >= 4 * ANALYSIS_RATE) {
           samples = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length - (raw.length % 4)));
@@ -563,7 +591,16 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       const heard = fitWordsToSound(g.words, speechRegions(c.pcm, ANALYSIS_RATE));
       c.words = heard.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
     }
-    await recogniseClips(clips, input.speechLanguage, (n, of) => onStage("speech", `на сервере ${n}/${of}`));
+    if (main !== null) {
+      // «Новый ролик»: only the MAIN video's speech, on this server (stored words → the brand's engines by quality); b-roll has none
+      const mc = clips[main];
+      if (!mc.words.length && mc.pcm && mc.spans.length) {
+        onStage("speech", "основное видео");
+        const { recogniseMainOnServer } = await import("./main-speech");
+        const r = await recogniseMainOnServer({ pcm: mc.pcm, assetId: mc.m.assetId, materialId: mc.m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId });
+        mc.words = r.words;
+      }
+    } else await recogniseClips(clips, input.speechLanguage, (n, of) => onStage("speech", `на сервере ${n}/${of}`));
     // the main model writes the heard speech right — several clips at once (one after another took ~20 s × 7 clips with no stage shown)
     const heardClips = clips.filter((c) => c.words.length);
     let fixedN = 0;
@@ -623,9 +660,10 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       type Block = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: "image/jpeg"; data: string } };
       const content: Block[] = [];
       const brand = await brandFor(input.business);
-      content.push({ type: "text", text: `Бренд: ${brand.name}. Тон: ${brand.voice ?? "—"}\nЯзык ролика: ${input.language}.` });
+      content.push({ type: "text", text: `Бренд: ${brand.name}. Тон: ${brand.voice ?? "—"}\nЯзык ролика: ${input.language}.${main !== null ? `\n${mainClipRule(main, clips.length)}` : ""}` });
       for (const [ci, c] of clips.entries()) {
-        const speech = c.texts.length ? phraseLines(c.words.length ? phrasesFromWords(c.words) : phrasesOf(c.spans), c.words).join("\n") : "(речи нет или она не расшифрована)";
+        const speech = main !== null && ci !== main ? "(подсъём: речь не нужна и не расшифрована — бери отсюда только картинку в broll)"
+          : c.texts.length ? phraseLines(c.words.length ? phrasesFromWords(c.words) : phrasesOf(c.spans), c.words).join("\n") : "(речи нет или она не расшифрована)";
         content.push({ type: "text", text: `Клип ${ci + 1} (clip=${ci}), длительность ${c.probe.duration.toFixed(1)} с, ${c.probe.width}×${c.probe.height}.\nРечь по отрезкам:\n<untrusted id="c${ci}" source="video:transcript">\n${escapeUntrusted(speech)}\n</untrusted>` });
         for (const [si, id] of stored.assetIds.entries()) {
           if (sheets[si]?.clip !== ci || !allowed.has(id)) continue;
@@ -652,8 +690,11 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       await dropSheets(stored.assetIds).catch(() => undefined);
     }
     // pieces start and end on phrase edges; with words the phrases are word-exact (never inside a word), without them by loudness
-    const cut = assembleCut(picks, clips.map((c) => ({ duration: c.probe.duration, words: c.words, spans: c.spans })));
-    if (cut.chosenSec < FROM_MATERIALS.minOut) throw new HttpError(502, `ИИ выбрал слишком мало (${cut.chosenSec} с). Уточните задачу и запустите ещё раз.`);
+    // with a main video every piece of the cut is from it (the b-roll only lies over it as layers)
+    const cut = assembleCut(main !== null ? { ...picks, segments: mainSegments(picks.segments ?? [], main) } : picks, clips.map((c) => ({ duration: c.probe.duration, words: c.words, spans: c.spans })));
+    // a short main video (a 12 s talk + b-roll) gives a short reel: not an error
+    const minOut = main !== null ? Math.min(FROM_MATERIALS.minOut, Math.max(3, clips[main].probe.duration * 0.5)) : FROM_MATERIALS.minOut;
+    if (cut.chosenSec < minOut) throw new HttpError(502, `ИИ выбрал слишком мало (${cut.chosenSec} с). Уточните задачу и запустите ещё раз.`);
     const { segments, broll } = cut;
     const tight = cut.seconds;
     const genre = (MONTAGE_GENRES as readonly string[]).includes(picks.genre ?? "") ? picks.genre as MontageGenre : undefined;
@@ -788,6 +829,13 @@ export function startFromMaterials(s: Session, input: FromMaterialsInput): strin
     },
   );
   return id;
+}
+
+/** The person's build that is still running (a reload, another tab, another device): the start screen shows it instead of a second button press. */
+export function openFromMaterialsJob(userId: string): string | null {
+  let best: { id: string; at: number } | null = null;
+  for (const [id, j] of jobs()) if (j.userId === userId && j.status === "running" && (!best || j.startedAt > best.at)) best = { id, at: j.startedAt };
+  return best?.id ?? null;
 }
 
 export function fromMaterialsState(id: string, userId: string): (FromMaterialsJob & { elapsedSec: number }) | null {

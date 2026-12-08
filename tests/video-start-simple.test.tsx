@@ -1,7 +1,8 @@
 /**
- * Owner 08.12: «Хочу просто открыть редактор видео, закинуть туда свой файл и нажать кнопку про титры». The video page starts with ONE
- * drop zone; once a file is in, the first interactive elements are the drop zone and exactly two big buttons — «Сделать титры»
- * (primary) and «Смонтировать с ИИ»; everything else is below them, behind «Ещё настройки».
+ * «Новый ролик» (owner 09.12: «если захотел — смонтировал, захотел только протитровать — только протитровал»). ONE start screen: a drop
+ * zone (+ «Из Материалов»), the list with the MAIN video marked and the rest as b-roll, the business, ONE pair of languages, the style
+ * chips and the person's own text, then exactly two big buttons — «Только титры» and «Смонтировать». The old second card
+ * («Ролик из видео в боте») is gone.
  */
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
@@ -12,7 +13,7 @@ const { VideoStart } = await import("@/app/(app)/content/video/start");
 
 const BIZ = [{ id: "homestory" as const, name: "HomeStory" }, { id: "polar" as const, name: "Polar" }];
 const DEF = { style: {}, frame: { format: "9:16", fit: "cover", pan: 0.5 }, music: {} };
-const props = { businesses: BIZ, defaults: { homestory: DEF, polar: DEF }, languages: { homestory: "lv" as const, polar: "lv" as const }, limits: { files: 3, mb: 300, seconds: 180 } };
+const props = { businesses: BIZ, defaults: { homestory: DEF, polar: DEF }, languages: { homestory: "lv" as const, polar: "lv" as const } };
 
 /** data-testid of interactive elements (input, button, textarea, summary) in document order */
 function interactive(html: string): string[] {
@@ -20,38 +21,59 @@ function interactive(html: string): string[] {
   for (const m of html.matchAll(/<(input|button|textarea|summary|select)\b([^>]*)>/g)) out.push(/data-testid="([^"]+)"/.exec(m[2])?.[1] ?? `${m[1]}`);
   return out;
 }
+const LANGS = ["video-lang-ru", "video-lang-lv", "video-lang-en", "caption-lang-pick-ru", "caption-lang-pick-lv", "caption-lang-pick-en"];
 
-describe("Контент → Видео: the simplest path", () => {
-  it("empty page: the very first interactive element is the drop zone's file input; no button before it", () => {
+describe("Контент → Видео: «Новый ролик», one flow", () => {
+  it("empty page: the first interactive element is the drop zone's file input; no button before it, no action buttons yet", () => {
     const html = renderToStaticMarkup(<VideoStart {...props} />);
-    const ids = interactive(html);
-    expect(ids[0]).toBe("video-input");
+    expect(interactive(html)[0]).toBe("video-input");
     expect(html.indexOf('data-testid="start-drop"')).toBeLessThan(html.indexOf('data-testid="start-more"'));
     expect(html).toContain("Перетащите видео или нажмите");
-    // no big buttons until a file is in
     expect(html).not.toContain('data-testid="start-captions"');
     expect(html).not.toContain('data-testid="start-create"');
   });
 
-  it("with a file: drop zone → «Язык видео» / «Язык титров» → «Сделать титры» (primary) → «Смонтировать с ИИ»; settings only after them", () => {
-    const file = new File([new Uint8Array(10)], "reel.mov", { type: "video/quicktime" });
-    const html = renderToStaticMarkup(<VideoStart {...props} initial={{ files: [file], metas: [{ duration: 71 }] }} />);
+  it("«Из Материалов» is a source of the same flow (button under the drop zone), not a second card", () => {
+    const mat = [{ id: "00000000-0000-4000-8000-000000000001", assetId: "00000000-0000-4000-8000-0000000000a1", name: "IMG_1.MOV", bytes: 9e8, durationSec: 300, business: "homestory", createdAt: "2026-12-08T10:00:00Z" }];
+    const html = renderToStaticMarkup(<VideoStart {...props} materials={mat} />);
+    expect(interactive(html).slice(0, 2)).toEqual(["video-input", "start-from-materials"]);
+    expect(html).not.toContain('data-testid="from-materials"');
+  });
+
+  it("three files: the longest is the MAIN one (first, marked), the others are b-roll with «Сделать основным»; then languages → styles → text → two buttons", () => {
+    const f = (n: string) => new File([new Uint8Array(10)], n, { type: "video/mp4" });
+    const html = renderToStaticMarkup(<VideoStart {...props} initial={{ files: [f("broll1.mp4"), f("talk.mov"), f("broll2.mp4")], metas: [{ duration: 12 }, { duration: 71 }, { duration: 30 }] }} />);
+    const items = html.slice(html.indexOf('data-testid="start-items"'));
+    expect(items.indexOf("talk.mov")).toBeLessThan(items.indexOf("broll1.mp4"));
+    expect((html.match(/data-testid="start-item-main"/g) ?? []).length).toBe(1);
+    expect((html.match(/data-testid="start-make-main"/g) ?? []).length).toBe(2);
+    expect(html).toContain("Основное · речь");
     const ids = interactive(html);
-    // owner 08.12: the two languages are picked BEFORE the button (a Russian video recognised as Latvian gave garbage)
-    expect(ids.slice(0, 9)).toEqual(["video-input", "video-lang-ru", "video-lang-lv", "video-lang-en", "caption-lang-pick-ru", "caption-lang-pick-lv", "caption-lang-pick-en", "start-captions", "start-create"]);
-    expect(html).toMatch(/class="btn-primary[^"]*"[^>]*data-testid="start-captions"[^>]*>Сделать титры</);
-    expect(html).toMatch(/data-testid="start-create"[^>]*>Смонтировать с ИИ</);
-    // brief, scenario, style cards, «Вручную» are all behind «Ещё настройки», below the buttons
-    const more = html.indexOf('data-testid="start-more"');
-    for (const id of ["start-brief", "start-script", "start-style-homestory", "start-manual", "start-preview"]) {
-      const at = html.indexOf(`data-testid="${id}"`);
-      if (at >= 0) expect(at, id).toBeGreaterThan(more);
-    }
-    expect(html.indexOf('data-testid="start-captions"')).toBeLessThan(more);
-    // business pill (scope «Все») and both languages preselected by brand (LV); captions = the speech until changed
-    expect(html).toContain('data-testid="start-biz"');
+    const at = (id: string) => ids.indexOf(id);
+    expect(at("start-biz-homestory")).toBeGreaterThan(at("start-item-remove"));
+    expect(at("video-lang-ru")).toBeGreaterThan(at("start-biz-polar"));
+    expect(ids.slice(at("video-lang-ru"), at("video-lang-ru") + 6)).toEqual(LANGS);
+    expect(at("start-style-chip-brand")).toBeGreaterThan(at("caption-lang-pick-en"));
+    expect(at("start-brief")).toBeGreaterThan(at("start-style-chip-minimal"));
+    expect(ids.slice(at("start-brief") + 1, at("start-brief") + 3)).toEqual(["start-captions", "start-create"]);
+    expect(html).toMatch(/data-testid="start-captions"[^>]*>Только титры</);
+    expect(html).toMatch(/data-testid="start-create"[^>]*>Смонтировать</);
+    // the style is on by default and ADDS to the text (the text box is empty, it is the person's)
+    expect(html).toMatch(/aria-pressed="true"[^>]*data-testid="start-style-chip-brand"/);
+    expect(html).toContain("2 подсъёмов");
+    // brand language for both (LV) until changed
     expect(html).toMatch(/aria-checked="true"[^>]*data-testid="video-lang-lv"/);
     expect(html).toMatch(/aria-checked="true"[^>]*data-testid="caption-lang-pick-lv"/);
+    // settings stay below the buttons
+    expect(html.indexOf('data-testid="start-create"')).toBeLessThan(html.indexOf('data-testid="start-more"'));
+  });
+
+  it("a main video too big for the browser editor: «Только титры» is off with the reason; «Смонтировать» stays", () => {
+    const f = new File([new Uint8Array(10)], "long.mov", { type: "video/quicktime" });
+    const html = renderToStaticMarkup(<VideoStart {...props} initial={{ files: [f], metas: [{ duration: 400 }] }} />);
+    expect(html).toMatch(/data-testid="start-captions"[^>]*disabled=""|disabled=""[^>]*data-testid="start-captions"/);
+    expect(html).toContain("для основного видео до 300 МБ и 180 с");
+    expect(html).not.toMatch(/disabled=""[^>]*data-testid="start-create"/);
   });
 
   it("one business in the header scope: no business picker, just its name", () => {
@@ -59,14 +81,18 @@ describe("Контент → Видео: the simplest path", () => {
     const html = renderToStaticMarkup(<VideoStart {...props} businesses={[BIZ[1]]} initial={{ files: [file], metas: [{ duration: 20 }] }} />);
     expect(html).not.toContain('data-testid="start-biz"');
     expect(html).toContain('data-testid="start-biz-one"');
-    expect(interactive(html).slice(0, 9)).toEqual(["video-input", "video-lang-ru", "video-lang-lv", "video-lang-en", "caption-lang-pick-ru", "caption-lang-pick-lv", "caption-lang-pick-en", "start-captions", "start-create"]);
   });
 
-  it("the page puts the start block first; «Ролик из видео в боте», music and projects come after it", () => {
+  it("the page: one flow first; no second «Ролик из видео» card; «Архив» tab for projects; the false «никуда не отправляется» hint is gone", () => {
     const page = readFileSync("src/app/(app)/content/video/page.tsx", "utf8");
     const ret = page.slice(page.indexOf("return ("));
     expect(ret.indexOf("<VideoStart")).toBeGreaterThan(0);
-    for (const x of ["<FromMaterials", 'data-testid="video-music"', "<h2"]) expect(ret.indexOf(x), x).toBeGreaterThan(ret.indexOf("<VideoStart"));
+    expect(page).not.toContain("<FromMaterials");
+    for (const x of ['data-testid="video-music"', "<h2"]) expect(ret.indexOf(x), x).toBeGreaterThan(ret.indexOf("<VideoStart"));
+    expect(page).toContain('data-testid="video-archive-tab"');
+    expect(page).not.toContain("никуда не отправляется");
+    const ru = JSON.parse(readFileSync("src/messages/ru/montage.json", "utf8")) as Record<string, string>;
+    expect(Object.values(ru).join(" ")).not.toContain("панель узнаёт сама");
   });
 
   it("captions mode in the editor: a top bar «Титры готовы» + «Скачать видео с титрами» (one click renders and downloads); no confirm, no 62 s server cap", () => {
@@ -90,5 +116,8 @@ describe("Контент → Видео: the simplest path", () => {
     expect(pg).toContain('data-testid="pool-captions"');
     expect(pg).toMatch(/fromAsset: c\.assetId, captionsOnly: true/);
     expect(pg).toContain("router.push(captionsOnlyHref(j.url))");
+    // P2-13: a tap on the active brand does not take it off; «Без бренда» is its own button
+    expect(pg).not.toContain("business: open.business === b ? null : b");
+    expect(pg).toContain('data-testid="pool-no-brand"');
   });
 });

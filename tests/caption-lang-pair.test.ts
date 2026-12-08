@@ -223,10 +223,10 @@ describe("the screens: two switches right before «Сделать титры»",
   it("start screen: «Язык видео» + «Язык титров» above the buttons; the pair is remembered and goes to the editor", () => {
     expect(start.indexOf("<LangPairPicker")).toBeGreaterThan(0);
     expect(start.indexOf("<LangPairPicker")).toBeLessThan(start.indexOf('data-testid="start-captions"'));
-    expect(start).toContain("speechLanguage: lang");
-    expect(start).toContain("captionsOnlyHref(`/content/video/${firstId}`, pair)");
-    // «Смонтировать с ИИ» honours «Язык титров» too: the montage's captions are translated before the render
-    expect(start).toContain("captionLanguage: pair.captions");
+    expect(start).toContain("speechLanguage: pair.speech");
+    expect(start).toContain("captionsOnlyHref(`/content/video/${r.id}`, pair)");
+    // «Смонтировать» honours «Язык титров» too: the server build translates the captions into it
+    expect(start).toContain("language: pair.captions, speechLanguage: pair.speech");
     expect(editor).toContain("const to = pending?.captionLanguage;");
     expect(start).not.toContain("langFromBrand");
     expect(ru["montage.start.langFromBrand"]).toBeUndefined();

@@ -1,0 +1,146 @@
+/**
+ * «Новый ролик» — one start screen for every new video (owner 09.12: «если захотел — смонтировал, захотел только протитровать — только
+ * протитровал»). Files from this device and videos from «Материалы» are ONE list; one of them is the MAIN video (the one with speech:
+ * captions and the spoken pieces come from it), every other one is a b-roll («подсъём»: only its pictures are used, its speech is never
+ * recognised). Two buttons: «Только титры» (the main video as is, no AI) and «Смонтировать» (main + b-roll → ONE project, ONE montage).
+ * Pure: the screen (start.tsx) and the tests use it; storage is injected.
+ */
+import { VIDEO_LIMITS } from "./limits";
+
+/** Server montage limits («Смонтировать» with b-roll or a video from Материалы): a main video + up to 9 b-roll; b-roll may be long — only pieces are used. */
+export const NEW_VIDEO_LIMITS = {
+  maxItems: 10,
+  /** one clip (the server downloads and reads it) */
+  maxClipSec: 600,
+  /** all clips together */
+  maxTotalSec: 1800,
+  /** upload from this device into «Материалы» (the pool takes up to 2 GB per video) */
+  maxUploadBytes: 2 * 1024 ** 3,
+} as const;
+
+export type ItemBase = { key: string; name: string; bytes: number; duration: number | null };
+/** a file picked on this device (not uploaded yet) */
+export type FileItem = ItemBase & { kind: "file" };
+/** a video in «Материалы» (from the bot, or a device file already uploaded) */
+export type MaterialItem = ItemBase & { kind: "material"; materialId: string; assetId: string; business: string | null };
+export type NewItem = FileItem | MaterialItem;
+
+/** The main video by default: the longest one (talking pieces are longer than b-roll); the first one on a tie or without lengths. */
+export function pickMain(items: readonly NewItem[]): string | null {
+  let best: NewItem | null = null;
+  for (const it of items) if (!best || (it.duration ?? 0) > (best.duration ?? 0)) best = it;
+  return best?.key ?? null;
+}
+
+/** The main key stays when it is still in the list, else the default. */
+export const keepMain = (items: readonly NewItem[], main: string | null) => (main && items.some((i) => i.key === main) ? main : pickMain(items));
+
+/** Main first, then the b-roll in the order they were added. */
+export function montageOrder(items: readonly NewItem[], main: string | null): NewItem[] {
+  const m = items.find((i) => i.key === main);
+  return m ? [m, ...items.filter((i) => i !== m)] : [...items];
+}
+
+/** Opens in the browser editor as is (the «Только титры» source and a single-file montage): within the editor's limits. */
+export const fitsEditor = (it: Pick<NewItem, "bytes" | "duration">) => it.bytes <= VIDEO_LIMITS.maxBytes && (it.duration ?? Infinity) <= VIDEO_LIMITS.maxTotalSeconds + 0.05;
+
+/**
+ * «Смонтировать» always runs on the server (lead 09.12, P0: nothing of the build may depend on an open, awake tab): device files go to
+ * «Материалы» first, then ONE server job — the main video's speech on the server, the pieces chosen, b-roll laid over it, captions in
+ * «Язык титров», music — and the draft is a project in Library «Видео» even if the tab is closed. The editor adds the graphics on open.
+ */
+export const MONTAGE_RUNS_ON = "server" as const;
+
+export type NewVideoProblem = { code: "too_many" | "too_big" | "too_long" | "total_long" | "not_video" | "empty"; name?: string };
+/** What stops «Смонтировать» on the server path (checked before anything is uploaded). */
+export function montageProblems(items: readonly NewItem[], l = NEW_VIDEO_LIMITS): NewVideoProblem[] {
+  const out: NewVideoProblem[] = [];
+  if (items.length > l.maxItems) out.push({ code: "too_many" });
+  for (const it of items) {
+    if (it.kind === "file" && it.bytes > l.maxUploadBytes) out.push({ code: "too_big", name: it.name });
+    if ((it.duration ?? 0) > l.maxClipSec + 0.05) out.push({ code: "too_long", name: it.name });
+  }
+  const total = items.reduce((n, i) => n + (i.duration ?? 0), 0);
+  if (total > l.maxTotalSec + 0.05) out.push({ code: "total_long" });
+  return out;
+}
+
+/** A file this screen takes at all (type and size), before its length is read. */
+export function fileProblem(f: { name: string; type?: string; size: number }): NewVideoProblem | null {
+  if (!(f.type ?? "").startsWith("video/") && !/\.(mp4|mov|m4v|webm)$/iu.test(f.name)) return { code: "not_video", name: f.name };
+  if (f.size <= 0) return { code: "empty", name: f.name };
+  if (f.size > NEW_VIDEO_LIMITS.maxUploadBytes) return { code: "too_big", name: f.name };
+  return null;
+}
+
+/**
+ * The server's steps → one percent for the whole build (the server gives its step and sometimes «n/m» inside it). Ranges follow the
+ * measured share of time: reading the files and frames, the speech of the main video, the AI choosing, cutting, saving.
+ */
+const STAGE_RANGE: Record<string, [number, number]> = { prepare: [0, 15], speech: [15, 35], choose: [35, 65], render: [65, 92], save: [92, 99] };
+export function serverPercent(stage: string, note?: string | null, elapsedInStageSec = 0): number {
+  const [a, b] = STAGE_RANGE[stage] ?? [0, 99];
+  const m = /(\d+)\s*\/\s*(\d+)/u.exec(note ?? "");
+  // «n/m» = the n-th of m is running now: (n-1)/m done; without it the time in the step slowly fills half of its range
+  const share = m && +m[2] > 0 ? Math.min(1, Math.max(0, (+m[1] - 1) / +m[2])) : Math.min(0.5, elapsedInStageSec / 120);
+  return Math.round(a + (b - a) * share);
+}
+
+/** Uploading several files: the bytes already sent of all of them. */
+export function uploadPercent(sizes: readonly number[], doneIndex: number, currentPct: number): number {
+  const total = sizes.reduce((n, s) => n + s, 0);
+  if (!total) return 100;
+  const sent = sizes.slice(0, doneIndex).reduce((n, s) => n + s, 0) + (sizes[doneIndex] ?? 0) * Math.min(1, Math.max(0, currentPct / 100));
+  return Math.round((100 * sent) / total);
+}
+
+// ------------------------------------------------------------------ what survives a reload («назад», another tab)
+
+export const NEW_VIDEO_KEY = "gp-video-new:v1";
+/** IndexedDB key of a picked device file (the file itself survives a reload there; sessionStorage keeps only its description). */
+export const newFileKey = (key: string) => `new:${key}`;
+export type SavedNewVideo = {
+  business?: string; items: NewItem[]; main: string | null; brief: string;
+  /** absent = the default style; null = the person took the style off */
+  styleId?: string | null; script?: string;
+  /** a running server build: the screen keeps showing it after a reload */
+  jobId?: string | null; savedPick?: string | null;
+};
+
+type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+const isItem = (x: unknown): x is NewItem => {
+  const i = x as NewItem;
+  return !!i && typeof i.key === "string" && typeof i.name === "string" && typeof i.bytes === "number" && (i.kind === "file" || (i.kind === "material" && typeof i.materialId === "string" && typeof i.assetId === "string"));
+};
+
+export function readNewVideo(store: Store | null | undefined): SavedNewVideo | null {
+  try {
+    const raw = store?.getItem(NEW_VIDEO_KEY);
+    if (!raw) return null;
+    const j = JSON.parse(raw) as Partial<SavedNewVideo>;
+    const items = Array.isArray(j.items) ? j.items.filter(isItem).slice(0, NEW_VIDEO_LIMITS.maxItems + 5) : [];
+    return {
+      business: typeof j.business === "string" ? j.business : undefined, items, main: typeof j.main === "string" ? j.main : null,
+      brief: typeof j.brief === "string" ? j.brief.slice(0, 2000) : "", ...(typeof j.styleId === "string" || j.styleId === null ? { styleId: j.styleId } : {}),
+      script: typeof j.script === "string" ? j.script.slice(0, 20_000) : "", jobId: typeof j.jobId === "string" ? j.jobId : null,
+      savedPick: typeof j.savedPick === "string" ? j.savedPick : null,
+    };
+  } catch { return null; }
+}
+
+export function saveNewVideo(store: Store | null | undefined, v: SavedNewVideo): void {
+  try { store?.setItem(NEW_VIDEO_KEY, JSON.stringify(v)); } catch { /* private mode / full: the screen still works, only a reload forgets */ }
+}
+
+export function clearNewVideo(store: Store | null | undefined): void {
+  try { store?.removeItem(NEW_VIDEO_KEY); } catch { /* nothing to clear */ }
+}
+
+/**
+ * Links from Студия / Материалы (`?asset=a,b&biz=…&lang=…&capLang=…&brief=…`): `lang` is the language of the POST (= the captions),
+ * never the language spoken in the video (P1-2: Russian HomeStory speech was recognised as Latvian because the post was Latvian).
+ */
+export function captionLangFromLink(q: { lang?: string | null; capLang?: string | null }): "lv" | "ru" | "en" | undefined {
+  const v = q.capLang || q.lang;
+  return v === "lv" || v === "ru" || v === "en" ? v : undefined;
+}

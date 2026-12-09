@@ -258,6 +258,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   // the automatic montage waits for one press on the language card (prefilled), instead of recognising a guessed language
   const [langGate, setLangGate] = useState(() => autoClaude && !doc.claude && canWrite && !speechOk);
   const gateCaptions = useRef<CapLangCode | undefined>(undefined);
+  // a pressed «Смонтировать» (AI montage tab) with no words and an unconfirmed speech language waits here for the same gate card
+  const manualGate = useRef<((pair: LangPair) => void) | null>(null);
   const [langPair, setLangPairRaw] = useState<LangPair>(() => !speechOk && !(typeof window !== "undefined" && new URLSearchParams(window.location.search).get(SPEECH_LANG_PARAM)) ? (() => {
     // unconfirmed: «Язык видео» = this business's remembered pick (else the seeded language), «Язык титров» = the post's / start screen's language
     const stored = readLangPair(project.business);
@@ -670,7 +672,15 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     },
     // SA onNeedWords: a montage (pressed or automatic) with no speech yet gets the words first — stored on the server, this browser,
     // or our server — then the plan call follows by itself; a video without speech is said plainly (never «нет расшифровки»)
-    onNeedWords: () => getWords(proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru"),
+    // F3 (integration 09.12): a pressed «Смонтировать» never recognises a guessed language either — with `speechLanguageConfirmed` not
+    // true the same gate card as the automatic path shows, and the words come in the pair the person confirmed there
+    onNeedWords: async () => {
+      if (proj.speechLanguageConfirmed !== true) {
+        const pair = await new Promise<LangPair>((done) => { manualGate.current = done; setLangGate(true); });
+        return getWords(pair.speech, { captions: pair.captions });
+      }
+      return getWords(proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru");
+    },
   });
 
   // ---- plaques on the preview: pick one by a click, drag it by hand (the move is stored as a frame fraction, the export draws the same)
@@ -817,6 +827,9 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     setProj((d) => ({ ...d, speechLanguage: p.speech, speechLanguageConfirmed: true }));
     gateCaptions.current = p.captions !== p.speech ? p.captions : undefined;
     setLangGate(false);
+    // the pressed montage waiting for the card: it goes on by itself (no automatic render dialog — the person is in the editor)
+    const waiting = manualGate.current;
+    if (waiting) { manualGate.current = null; waiting(p); return; }
     if (ai.planner) setAutoOpen(true);
   };
   const [autoRender, setAutoRender] = useState(false);

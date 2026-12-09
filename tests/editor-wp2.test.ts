@@ -112,6 +112,13 @@ describe("P1-5 / P1-6 / P2-17 / P2-19", () => {
     expect(editor).toContain("const to = pending?.captionLanguage ?? gateCaptions.current;");
     expect(readFileSync("src/lib/video-editor/doc.ts", "utf8")).toContain("speechLanguageConfirmed: z.boolean().optional(),");
   });
+  it("F3 (integration): a pressed «Смонтировать» with no words and an unconfirmed language shows the same gate card first", () => {
+    expect(editor).toContain("if (proj.speechLanguageConfirmed !== true) {");
+    expect(editor).toContain("const pair = await new Promise<LangPair>((done) => { manualGate.current = done; setLangGate(true); });");
+    expect(editor).toContain("return getWords(pair.speech, { captions: pair.captions });");
+    // the card's «Смонтировать» resumes the pressed run (no automatic render dialog)
+    expect(editor).toContain("if (waiting) { manualGate.current = null; waiting(p); return; }");
+  });
   it("L1/L2 and phones: a stored-track switch clears the old error; a failed switch is said; typing unpins the preview", () => {
     expect(editor).toContain("setTranslateError(null);\n      setHist((h) => commit(h, next));");
     expect(editor).toContain("montage.editor.wp2.langs.switchFailed");

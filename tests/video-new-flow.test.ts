@@ -119,8 +119,10 @@ describe("server build: the main video", () => {
 
 describe("the browser model is not shown as «loading» for every window", () => {
   it("the vendor's replayed «ready» is the recognition phase, not model-load", () => {
+    // WP-2's asr.ts (taken wholesale at integration) carries the same rule as the pure modelLoadEvent()
     const asr = readFileSync("src/lib/video-editor/client/asr.ts", "utf8");
-    expect(asr).toContain("status === 'ready' ? { phase: 'transcribe', progress: heard }");
+    expect(asr).toContain("if (v.status === 'ready') return { phase: 'transcribe', progress: transcribed };");
+    expect(asr).toContain("onModelLoadProgress: v => onProgress(modelLoadEvent(v, done)),");
   });
 });
 

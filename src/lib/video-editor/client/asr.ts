@@ -1,7 +1,7 @@
 // Copied from Social Assist src/lib/montage/asr.ts (parity 07.12): same model fallback (small → base), same 16 kHz resampling of the file.
 'use client';
 
-import { prepareWhisperModel, releaseMemoryModelCache } from './asr-model-cache';
+import { memoryModelCacheActive, prepareWhisperModel, releaseMemoryModelCache } from './asr-model-cache';
 import { speechRegions } from '@/lib/montage/vad-timings';
 import { onVideoTimeline } from '../audio';
 import { audioStartOf } from './media';
@@ -85,6 +85,12 @@ export function asrErrorMessage(error: unknown): string {
   return 'Локальное распознавание не завершилось. Проверьте свободную память и поддержку WebGPU, затем повторите попытку. Файл видео остаётся в браузере.';
 }
 
+/** The vendor's model-load event as our progress: `ready` (loaded now, or replayed by a pipeline loaded earlier) = recognition is on. Pure. */
+export function modelLoadEvent(v: { status?: string | null; progress?: number | null }, transcribed: number): AsrProgress {
+  if (v.status === 'ready') return { phase: 'transcribe', progress: transcribed };
+  return { phase: 'model-load', progress: v.progress ?? 0 };
+}
+
 /** Panel name of SA's transcribeWords (same code): kept for the callers of the panel. `keepModel`: see transcribeWords. */
 export const transcribeLocal = (file: File, language: string, model: AsrModel, onProgress: (p: AsrProgress) => void, signal?: AbortSignal, opts?: { keepModel?: boolean }) => transcribeWords(file, language, model, onProgress, signal, undefined, opts);
 
@@ -101,8 +107,40 @@ export async function gpuSupports(model: AsrModel): Promise<boolean> {
   } catch { return false; }
 }
 
-/** Frees a model kept loaded between files (`keepModel`), and the in-memory copy of its files when the browser would not store them. */
+// ---- One model per browser session (09.12: six short Polar clips took 8+ min, «загружаю модель в видеокарту» before every clip)
+// Root cause: every editor run disposed the pipeline in `finally`, so the next video loaded the model onto the GPU again (tens of seconds
+// for large-v3-turbo; a model kept only in memory was even downloaded again). Now the loaded model stays for the session and is reused
+// by every editor page and every clip; it is freed after IDLE_MS without a recognition, on a failure, or when another model is needed.
+export const IDLE_MS = 10 * 60 * 1000;
+let sessionModel: AsrModel | null = null;
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
+const clearIdle = () => { if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; } };
+/** The model this session keeps loaded on the GPU (null: none). For tests and the progress label. */
+export const loadedAsrModel = () => sessionModel;
+
+// Runs are serialised (one promise chain) and counted: two runs never load two models at once, nothing is disposed while a run is on
+// the GPU (a release asked meanwhile waits for the last run), and the idle timer never frees a model a new run has just started on.
+let active = 0;
+let chain: Promise<unknown> = Promise.resolve();
+let releaseWanted = false;
+/** Recognitions running or waiting their turn (tests, and the export that frees the GPU first). */
+export const activeAsrRuns = () => active;
+function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+  const run = chain.then(fn, fn);
+  chain = run.catch(() => undefined);
+  return run;
+}
+
+/**
+ * Frees the model kept loaded for the session, and the in-memory copy of its files when the browser would not store them. While a
+ * recognition runs, the release waits for the last one (never pulls the model from under it). The export calls it before rendering.
+ */
 export async function releaseAsrModel(model?: AsrModel) {
+  clearIdle();
+  if (active > 0) { releaseWanted = true; return; }
+  // nothing loaded in this session: the vendor module is not even imported
+  if (!model && !sessionModel && !memoryModelCacheActive()) return;
+  if (!model || model === sessionModel) sessionModel = null;
   const whisper = await import('@remotion/whisper-webgpu');
   await whisper.disposeWhisperModel(model ? { model } : {}).catch(() => undefined);
   releaseMemoryModelCache();
@@ -113,11 +151,25 @@ export async function releaseAsrModel(model?: AsrModel) {
  * Audio is decoded and processed locally; only public model files are downloaded.
  */
 export async function transcribeWords(file: File, language: string, model: AsrModel, onProgress: (p: AsrProgress) => void, signal?: AbortSignal, onWaveform?: (mono16k: Float32Array) => void,
-  /** keepModel: several files in a row («Ролик из материалов», 7 clips) — the model stays loaded on the GPU between them (loading
-   *  large-v3-turbo again per clip cost tens of seconds each, and a model kept only in memory was downloaded again, 1.6 GB per clip);
-   *  the caller frees it with releaseAsrModel(). */
+  /** keepModel (default true since 09.12): the model stays loaded for the session (see IDLE_MS); `false` frees it right after this file. */
   opts?: { keepModel?: boolean; log?: (line: string) => void }): Promise<AsrWord[]> {
+  active++;
+  clearIdle();
+  try {
+    return await exclusive(() => transcribeOnce(file, language, model, onProgress, signal, onWaveform, opts));
+  } finally {
+    active--;
+    if (active === 0) {
+      if (releaseWanted) { releaseWanted = false; await releaseAsrModel(); }
+      else if (sessionModel) idleTimer = setTimeout(() => { if (active === 0) void releaseAsrModel(); }, IDLE_MS);
+    }
+  }
+}
+
+async function transcribeOnce(file: File, language: string, model: AsrModel, onProgress: (p: AsrProgress) => void, signal: AbortSignal | undefined, onWaveform: ((mono16k: Float32Array) => void) | undefined,
+  opts: { keepModel?: boolean; log?: (line: string) => void } | undefined): Promise<AsrWord[]> {
   const whisper = await import('@remotion/whisper-webgpu');
+  const keep = opts?.keepModel !== false;
   let ok = false;
   try {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -147,19 +199,22 @@ export async function transcribeWords(file: File, language: string, model: AsrMo
       }
     }
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    // another model is kept from an earlier file: freed first (two Whisper models on one GPU run out of memory)
+    if (sessionModel && sessionModel !== model) { await whisper.disposeWhisperModel({ model: sessionModel }).catch(() => undefined); sessionModel = null; }
     onProgress({ phase: 'transcribe', progress: 0 });
-    // 09.12: the vendor replays its last load event («ready») to every call of a model that is ALREADY on the GPU — shown as «загружаю модель
-    // в видеокарту» for every window of every video. Only a real load (not «ready») is the model-load phase; «ready» is the recognition.
-    let heard = 0;
+    let done = 0;
     const words = await transcribeBySpeech(waveform, (win, opts) => whisper.transcribe({
       channelWaveform: win, model, language, chunkLengthInSeconds: 30, strideLengthInSeconds: 5, signal, ...opts,
-      onModelLoadProgress: v => onProgress((v as { status?: string }).status === 'ready' ? { phase: 'transcribe', progress: heard } : { phase: 'model-load', progress: v.progress ?? 0 }),
-    }).then(o => o.words.map(w => ({ text: w.text.trim(), start: w.startInSeconds, end: w.endInSeconds }))), p => { heard = p; onProgress({ phase: 'transcribe', progress: p }); }, signal, 16_000, opts?.log);
+      // an already loaded pipeline replays its last «ready» event: that is not a load, the label stays «Распознаю…» (09.12)
+      onModelLoadProgress: v => onProgress(modelLoadEvent(v, done)),
+    }).then(o => o.words.map(w => ({ text: w.text.trim(), start: w.startInSeconds, end: w.endInSeconds }))), p => { done = p; onProgress({ phase: 'transcribe', progress: p }); }, signal, 16_000, opts?.log);
     ok = true;
+    if (keep) sessionModel = model;
     return words.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: Math.max(w.end, w.start + 0.05) }));
   } finally {
-    // a failed run always frees the GPU; a kept model stays for the caller's next file
-    if (!opts?.keepModel || !ok) {
+    // a failed run always frees the GPU; a kept model stays for the next file of this session
+    if (!keep || !ok) {
+      if (sessionModel === model) sessionModel = null;
       await whisper.disposeWhisperModel({ model }).catch(() => undefined);
       releaseMemoryModelCache(); // a model that was only kept in memory (browser storage refused it) is freed with the run
     }

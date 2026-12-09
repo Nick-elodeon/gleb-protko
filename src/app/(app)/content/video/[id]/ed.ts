@@ -39,7 +39,7 @@ export type Ed = {
   translateError: { to: CapLangCode; message: string } | null;
   retryTranslate: () => void;
   /** «Только титры» / «Сделать титры»: where the last run ended ("" = not asked) */
-  capOnly: "" | "running" | "done" | "silent" | "failed";
+  capOnly: "" | "gate" | "running" | "done" | "silent" | "failed";
   /** «Подробности распознавания»: what each engine heard, the guard and the coverage (08.12) */
   speechLog: string[];
   /** speech stretches no engine recognised («не распознано 0:03–0:14») */

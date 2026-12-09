@@ -106,8 +106,10 @@ describe("Контент → Видео: «Новый ролик», one flow", (
     expect(ed).not.toContain("ConfirmDialog");
     expect(ed).toContain("wave.length / 16_000 <= VIDEO_LIMITS.maxSpeechSeconds");
     expect(ed).not.toMatch(/16_000 <= 62/);
-    // a dropped video: attach when the file is missing, otherwise the start screen with it (one click to captions)
+    // a dropped video: attach when the file is missing, otherwise own b-roll of THIS project (09.12, P1-6) — never another project
     expect(ed).toContain("onDrop={(e) => void onEditorDrop(e)}");
+    expect(ed).toContain("void addOwnMaterial(media);");
+    expect(ed).not.toContain("DROPPED_PARAM");
     expect(readFileSync("src/app/api/video/projects/[id]/speech/route.ts", "utf8")).toContain("VIDEO_LIMITS.maxSpeechSeconds * 16_000 * 2");
   });
 

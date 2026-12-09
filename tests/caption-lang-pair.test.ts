@@ -227,7 +227,7 @@ describe("the screens: two switches right before «Сделать титры»",
     expect(start).toContain("captionsOnlyHref(`/content/video/${r.id}`, pair)");
     // «Смонтировать» honours «Язык титров» too: the server build translates the captions into it
     expect(start).toContain("language: pair.captions, speechLanguage: pair.speech");
-    expect(editor).toContain("const to = pending?.captionLanguage;");
+    expect(editor).toContain("const to = pending?.captionLanguage ?? gateCaptions.current;");
     expect(start).not.toContain("langFromBrand");
     expect(ru["montage.start.langFromBrand"]).toBeUndefined();
     expect(start).toContain("saveLangPair(business, pair)");
@@ -245,12 +245,27 @@ describe("the screens: two switches right before «Сделать титры»",
     expect(editor).toContain("if (translated) say(tl(\"montage.capOnly.ready\"), \"ok\")");
     expect(editor).toContain('data-state="translate-failed"');
   });
-  it("one speech-language control: the old «Язык речи» select is gone; the translate buttons are a secondary «Перевести готовые титры»", () => {
+  it("09.12 ONE language control in the editor: «Перевести готовые титры» is folded into the pair (a new «Язык титров» switches/translates the ready captions)", () => {
     const panel = readFileSync(`${DIR}/panel-captions.tsx`, "utf8");
     expect(panel).not.toContain('data-testid="speech-lang"');
     expect(panel).not.toContain("Язык речи");
-    expect(panel).toContain('t("montage.captions.translateReady")');
-    expect(ru["montage.captions.translateReady"]).toBe("Перевести готовые титры");
+    expect(panel).not.toContain("TranslateCaptions");
+    expect(panel).not.toContain('data-testid="caption-language"');
+    expect(panel).not.toContain('data-testid="captions-make-here"');
+    expect(ru["montage.captions.translateReady"]).toBeUndefined();
+    // the only LangPairPicker of the editor's tabs is the caption list; the gate card over the frame is the same pair (ed.langPair)
+    expect(panel).not.toContain("LangPairPicker");
+    expect(editor).toContain("if (p.captions !== prev.captions && p.speech === prev.speech) void switchCaptionsRef.current(p.captions);");
+    expect(editor).toContain("const stored = switchTrack(d as never, to) as MontageDoc | null;");
+    expect(editor).toContain("await translateRef.current(to, fix(d))");
+    expect(tools).toContain("montage.editor.wp2.langs.speechChanged");
+  });
+  it("09.12 «Только титры» without languages in the link: one gate card (pair + one button); the list only points to it", () => {
+    expect(editor).toContain('captionsOnly && !doc.words.length && canWrite ? "gate" : ""');
+    expect(editor).toContain('data-testid="captions-gate"');
+    expect(editor).toContain('data-testid="captions-gate-make"');
+    expect(tools).toContain('const gateUp = ed.capOnly === "gate";');
+    expect(tools).toContain("!proj.words.length && !gateUp && langs");
   });
   it("progress names the step: «Распознаю русскую речь…» → «Перевожу титры на латышский…» → «Титры готовы»", () => {
     expect(ru["montage.langs.recogniseRu"]).toBe("Распознаю русскую речь… {pct}%");

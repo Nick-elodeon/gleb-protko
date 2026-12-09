@@ -116,7 +116,11 @@ export const DEFAULT_MUSIC: Omit<MusicSettings, "name"> = { volume: 0.35, fadeIn
 export const MontageDocSchema = z.object({
   duration: num.positive().max(3600),
   speechLanguage: z.enum(["lv", "ru", "en"]).optional(),
-  /** false: the speech language was only guessed (a post's project: the brand default) — the editor asks before any recognition */
+  /**
+   * The person picked «Язык видео» (09.12, WP-3 F3): set by the editor's language card / «Сделать титры». A language only seeded from the
+   * post (post.language) or the brand default (WP-1: ensureProjectForPost, stored with false) is a guess: before recognising speech the
+   * editor shows the card and waits for one press.
+   */
   speechLanguageConfirmed: z.boolean().optional(),
   /** Language of the subtitles on screen when it differs from the speech (Russian speech, Latvian subtitles). */
   captionLanguage: z.enum(["lv", "ru", "en"]).optional(),

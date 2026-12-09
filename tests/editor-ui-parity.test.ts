@@ -112,8 +112,8 @@ describe("editor shell markup", () => {
     for (const cls of ['className="ed-shell"', 'className="ed" data-mode="edit"', 'className="ed-top"', 'className="ed-center"', 'className="ed-side"', 'className="ed-bottom"', 'className="ed-tabs"', "ed-frame"]) expect(editor).toContain(cls);
     expect(editor).toContain('import "./editor-layout.css"');
   });
-  it("a way out: «←» saves unsaved edits and goes to the list; the page no longer draws its own header row", () => {
-    expect(editor).toMatch(/const leave = async \(to = "\/content\/video"\)/);
+  it("a way out: «←» saves unsaved edits and goes back where the person came from (09.12: returnTo / post / Library); no own header row", () => {
+    expect(editor).toContain("const leave = async (to = back.href) =>");
     expect(editor).toContain("router.push(to)");
     expect(editor).toContain('data-testid="ed-back"');
     const page = readFileSync(`${DIR}/page.tsx`, "utf8");
@@ -295,7 +295,7 @@ describe("auto-run dialog steps (SA auto-run)", () => {
     // F5 real stop: recognition aborted, the render cancelled; F8: a claim taken elsewhere or no AI closes / never opens the dialog
     expect(editor).toMatch(/asrRun\.current\?\.abort\(\); setCancelSignal/);
     expect(editor).toContain("if (!ok) setAutoOpen(false)");
-    expect(editor).toContain("canWrite && ai.planner)");
+    expect(editor).toContain("canWrite && ai.planner && !langGate)");
     expect(dlg).toContain("{scores}");
     expect(editor).toContain("claude.revise(wish)");
   });

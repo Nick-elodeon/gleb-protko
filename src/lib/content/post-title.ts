@@ -1,0 +1,44 @@
+/**
+ * The human name of a post, the same everywhere it is listed (post page header, Queue, calendar cards, home overview) — lead 09.12:
+ * the Queue showed the raw brief «Тема: … Крючок (первая строка / первые 1,5 секунды): …». Order: the plan idea's title → the first line
+ * of the brief without its service prefixes → the first line of the caption → (the caller's) format word. Pure.
+ */
+
+/** «Тема:» / «Tēma:» / «Topic:» at the start of a brief line (the plan's briefs, pure.ts ideaBrief / ideaPostBrief). */
+const TOPIC = /^(?:Тема|Tēma|Topic)\s*:\s*/iu;
+/** «Крючок (первая строка / первые 1,5 секунды):», «Смысл крючка (…):», «Hook:» — a service label, never a title. */
+const HOOK = /(?:^|\s)(?:Крючок|Смысл крючка|Āķis|Hook)\s*(?:\([^)]*\))?\s*:\s*/iu;
+/** «Сделай карусель на тему «X»» (a brief from a trend card): the topic in the quotes. */
+const ON_TOPIC = /(?:на тему|par tēmu|about)\s*[«“"]([^»”"]{2,})[»”"]/iu;
+
+const oneLine = (s: string) => s.replace(/\s+/gu, " ").trim();
+const firstLine = (s: string | null | undefined) => (s ?? "").split(/\r?\n/u).map((l) => l.trim()).find(Boolean) ?? "";
+
+/** The topic of a brief as a short name: «Тема: Сауна зимой. Крючок (…): …» → «Сауна зимой». Empty when the brief has no text. */
+export function briefTitle(brief: string | null | undefined): string {
+  let line = firstLine(brief);
+  if (!line) return "";
+  const quoted = ON_TOPIC.exec(line);
+  if (quoted) return oneLine(quoted[1]);
+  const hook = HOOK.exec(line);
+  if (hook) {
+    const before = line.slice(0, hook.index).trim();
+    // «Крючок (…): X» alone on the line → X; «Тема: T. Крючок (…): X» → «Тема: T.»
+    line = before || line.slice(hook.index + hook[0].length);
+  }
+  if (TOPIC.test(line)) {
+    line = line.replace(TOPIC, "");
+    // ideaBrief keeps the rest of the brief on the same line: the topic ends at its first full stop
+    const stop = /\.(?:\s|$)/u.exec(line);
+    if (stop) line = line.slice(0, stop.index);
+  }
+  return oneLine(line).replace(/[.:;,\s]+$/u, "");
+}
+
+/** The name without the format fallback (callers add their own word for «no name»). */
+export function namedPostTitle(p: { ideaTitle?: string | null; brief?: string | null; caption?: string | null }): string {
+  return oneLine(p.ideaTitle ?? "") || briefTitle(p.brief) || oneLine(firstLine(p.caption));
+}
+
+/** Clipped to `max` characters with «…». */
+export const clipName = (s: string, max = 70) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);

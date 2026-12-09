@@ -20,7 +20,7 @@ describe("вкладки «Контент»: одна строка у владе
       expect(sectionForV2(p)).toBeNull();
       const out = html(p, true);
       expect((out.match(/<nav/g) ?? []).length).toBe(1);
-      for (const l of ["План", "Студия", "Материалы", "Библиотека", "Видео"]) expect(out).toContain(l);
+      for (const l of ["План", "Студия", "Материалы", "Библиотека", "Монтаж"]) expect(out).toContain(l);
     }
   });
 

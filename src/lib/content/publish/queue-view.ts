@@ -5,6 +5,7 @@
 import { and, desc, eq, gte, inArray, like, or } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { Business, Post } from "@/lib/db/schema";
+import { namedPostTitle } from "@/lib/content/post-title";
 import { channelNetwork, FORMAT_WORD, isManualChannel, NETWORK_LABEL, type DeliveryFormat } from "./types";
 
 type Del = typeof schema.publicationDeliveries.$inferSelect;
@@ -43,7 +44,9 @@ export function chipOf(d: Del): Chip {
 }
 
 const short = (s: string, n = 90) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
-export const postTitle = (p: Pick<Post, "caption" | "brief" | "id"> & { format?: Post["format"] }) => short((p.format === "story" ? "" : p.caption.trim().split("\n")[0]) || p.brief || `Пост ${p.id.slice(0, 6)}`);
+/** The same human name as the post page (post-title.ts): never the raw brief «Тема: … Крючок (…): …». */
+export const postTitle = (p: Pick<Post, "caption" | "brief" | "id"> & { format?: Post["format"]; ideaTitle?: string | null }) =>
+  short(namedPostTitle({ ideaTitle: p.ideaTitle, brief: p.brief, caption: p.format === "story" ? "" : p.caption }) || `Пост ${p.id.slice(0, 6)}`);
 
 /** Where one post belongs and what to do next with it. Null = not for the queue (draft, rejected). */
 export function classify(post: Post, deliveries: Del[], now: Date): { group: QueueGroup; recovery: Recovery; late: boolean } | null {
@@ -77,7 +80,7 @@ export function classify(post: Post, deliveries: Del[], now: Date): { group: Que
   return published === ds.length || (auto.length && auto.every((d) => d.status === "published")) ? { group: "published", recovery: "done", late: false } : { group: "ready", recovery: "ready", late: false };
 }
 
-export function buildQueue(posts: Post[], deliveries: Del[], now = new Date()) {
+export function buildQueue(posts: Post[], deliveries: Del[], now = new Date(), ideaTitles: ReadonlyMap<string, string> = new Map()) {
   const byPost = new Map<string, Del[]>();
   for (const d of deliveries) byPost.set(d.postId, [...(byPost.get(d.postId) ?? []), d]);
   let drafts = 0;
@@ -88,7 +91,7 @@ export function buildQueue(posts: Post[], deliveries: Del[], now = new Date()) {
     if (!c) { if (p.status === "draft" || p.status === "generating") drafts++; continue; }
     const live = ds.filter((d) => d.status !== "cancelled");
     items.push({
-      id: p.id, title: postTitle(p), business: p.business, postFormat: p.format, status: p.status, group: c.group, recovery: c.recovery, recoveryText: RECOVERY_TEXT[c.recovery],
+      id: p.id, title: postTitle({ ...p, ideaTitle: p.ideaId ? ideaTitles.get(p.ideaId) : null }), business: p.business, postFormat: p.format, status: p.status, group: c.group, recovery: c.recovery, recoveryText: RECOVERY_TEXT[c.recovery],
       scheduledAt: (live.map((d) => d.scheduledAt).filter(Boolean).sort((a, b) => a!.getTime() - b!.getTime())[0] ?? p.scheduledAt)?.toISOString() ?? null,
       updatedAt: p.updatedAt.toISOString(), late: c.late, chips: live.map(chipOf), coverAssetId: p.coverAssetId ?? p.outputAssetIds[0] ?? null,
     });
@@ -117,7 +120,10 @@ export async function loadQueue(businesses: Business[], now = new Date()): Promi
     or(gte(schema.posts.updatedAt, since), inArray(schema.posts.status, ["approved", "scheduled", "publishing", "failed", "pending_approval", "ready"])))).orderBy(desc(schema.posts.updatedAt)).limit(300);
   const ids = posts.map((p) => p.id);
   const ds = ids.length ? await db().select().from(schema.publicationDeliveries).where(inArray(schema.publicationDeliveries.postId, ids)) : [];
-  return buildQueue(posts, ds, now);
+  // the plan idea's title names the post, as on the post page
+  const ideaIds = [...new Set(posts.map((p) => p.ideaId).filter((x): x is string => !!x))];
+  const ideas = ideaIds.length ? await db().select({ id: schema.contentIdeas.id, title: schema.contentIdeas.title }).from(schema.contentIdeas).where(inArray(schema.contentIdeas.id, ideaIds)) : [];
+  return buildQueue(posts, ds, now, new Map(ideas.map((i) => [i.id, i.title])));
 }
 
 // ------------------------------------------------------------------ results (F27)

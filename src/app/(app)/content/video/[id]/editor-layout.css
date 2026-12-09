@@ -209,6 +209,11 @@
   .ed[data-typing] .ed-frame { height: min(22vh, 180px); }
   .ed[data-typing] .ed-tabs { top: 0; }
   .ed .ed-transport { max-width: none; gap: 6px; }
+  /* the captions bar / language gate card on a phone (~390 px): less side padding, the main button a full-width row of its own */
+  .ed .ed-capbar { padding: 10px 12px; gap: 8px; }
+  .ed .ed-capbar > * { min-width: 0; }
+  .ed .ed-capgate .ed-sp { display: none; }
+  .ed .ed-capgate .btn-primary { flex: 1 1 100%; }
   .ed .ed-bottom { height: auto; margin: 0 0 12px; border-radius: 0; border-left: 0; border-right: 0; }
   .ed .tl-body { height: 300px; flex: none; }
   .ed .tl-head { flex-wrap: wrap; gap: 6px 10px; padding: 6px 10px; }

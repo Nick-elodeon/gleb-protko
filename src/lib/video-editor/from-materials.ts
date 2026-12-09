@@ -270,6 +270,15 @@ async function freeBytes(dir: string): Promise<number | null> {
 }
 
 /** The ids with the main one first (a main id that is not among them is ignored). Pure. */
+/**
+ * The business of a new project from pool videos: the one of its videos (a video of HomeStory makes a HomeStory reel whatever the
+ * header says); videos only in «Общее» take `requested`; videos of two businesses never mix. Pure.
+ */
+export function projectBusiness(materialBusinesses: readonly (Business | null)[], requested: Business): Business | "mixed" {
+  const own = [...new Set(materialBusinesses.filter((b): b is Business => !!b))];
+  return own.length > 1 ? "mixed" : own[0] ?? requested;
+}
+
 export function mainFirst(ids: readonly string[], mainId?: string | null): string[] {
   return mainId && ids.includes(mainId) ? [mainId, ...ids.filter((x) => x !== mainId)] : [...ids];
 }
@@ -544,6 +553,14 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
   const byId = new Map(rows.map((r) => [r.m.id, r]));
   const picked = ids.map((id) => byId.get(id));
   if (picked.some((r) => !r)) throw new HttpError(404, "Одно из видео не найдено или удалено.");
+  // lead 09.12 («Romiešu žalūzijas montāža» under Polar): the reel belongs to the business of its videos, never to the screen's default;
+  // only videos in «Общее» (no business) take the business the person picked
+  const owner = projectBusiness(picked.map((r) => r!.m.business), input.business);
+  if (owner === "mixed") throw new HttpError(403, "Видео разных бизнесов: выберите видео одного бизнеса.");
+  if (owner !== input.business) {
+    assertCan(s, "content.write", { business: owner }, "Недостаточно прав для монтажа видео.");
+    input = { ...input, business: owner };
+  }
   const describePeopleless = await describePeoplelessOn(input.business);
   // owner's hard rule: frames with people (or not checked for people) are NEVER shown to the AI — the strict pool gate decides per clip;
   // such a clip is still used (its speech / as b-roll by the director's text), only its frames stay closed

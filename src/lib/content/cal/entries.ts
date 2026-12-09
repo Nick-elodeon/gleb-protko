@@ -1,5 +1,6 @@
 import { statusOf, subOf } from './status';
 import { safePermalink } from './permalink';
+import { namedPostTitle } from '../post-title';
 import {
   CALENDAR_MAX_ENTRIES, CALENDAR_TITLE_MAX, type CalendarAccount, type CalendarEntry, type CalendarFlag, type CalendarFormat, type CalendarKind, type CalendarNetwork, type CalendarState,
 } from './types';
@@ -89,7 +90,8 @@ function postEntry(post: PostSource, deliveries: DeliverySource[], idea: IdeaSou
   const link = state === 'published' || state === 'partial' ? live.map((delivery) => safePermalink(delivery.permalink)).find((value): value is string => !!value) : undefined;
   const needsApprove = LIVE.has(post.status);
   const movable = brand.writable && !LOCKED.has(post.status) && state !== 'published' && state !== 'publishing' && (!needsApprove || post.canApprove);
-  const title = clipTitle((post.format === 'story' ? '' : post.caption.trim().split('\n')[0]) || post.brief.split('\n').map((line) => line.trim()).find(Boolean) || '');
+  // the same human name as the post page and the Queue (post-title.ts): idea title → brief topic without «Тема:» / «Крючок (…):» → caption
+  const title = clipTitle(namedPostTitle({ ideaTitle: idea?.title, brief: post.brief, caption: post.format === 'story' ? '' : post.caption }));
   const cover = mediaPath(post.cover);
   return finish({
     key: `content:${post.id}`, kind, state, brand: brand.slug, at: at.toISOString(), timed: true, title, format: post.format, networks,

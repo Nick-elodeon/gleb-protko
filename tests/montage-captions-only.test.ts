@@ -185,9 +185,19 @@ describe("server: stored words, whisper.cpp on our server, a captions project fr
     expect(d.speechLanguage).toBe(first === "lv" || first === "en" ? first : "ru");
     expect(d.autoMontage).toBeUndefined();
   });
-  it("another business's video, or one too long for the editor, is refused", async () => {
-    const asset = await poolVideo("homestory");
-    await expect(svc.createCaptionsProjectFromAsset(owner, { business: "polar", assetId: asset, language: "lv" })).rejects.toMatchObject({ status: 404 });
+  it("lead 09.12: the project takes the business of its video, never the screen's default; «Общее» takes the one asked for", async () => {
+    const hs = await poolVideo("homestory");
+    const r = await svc.createCaptionsProjectFromAsset(owner, { business: "polar", assetId: hs, language: "lv" });
+    const [row] = await dbm.db().select().from(dbm.schema.videoProjects).where(eq(dbm.schema.videoProjects.id, r.id));
+    expect(row.business).toBe("homestory");
+    const common = await poolVideo(null);
+    const c = await svc.createCaptionsProjectFromAsset(owner, { business: "polar", assetId: common, language: "lv" });
+    const [crow] = await dbm.db().select().from(dbm.schema.videoProjects).where(eq(dbm.schema.videoProjects.id, c.id));
+    expect(crow.business).toBe("polar");
+  });
+  it("a video of a business the person has no access to, or one too long for the editor, is refused", async () => {
+    const asset = await poolVideo("polar");
+    await expect(svc.createCaptionsProjectFromAsset(hsOnly, { business: "homestory", assetId: asset, language: "lv" })).rejects.toMatchObject({ status: 404 });
     const long = await poolVideo("polar", { durationSec: 600 });
     await expect(svc.createCaptionsProjectFromAsset(owner, { business: "polar", assetId: long, language: "lv" })).rejects.toMatchObject({ status: 413 });
   });

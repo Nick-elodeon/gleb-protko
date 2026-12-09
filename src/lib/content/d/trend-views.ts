@@ -18,6 +18,7 @@ import { ymd } from "@/lib/time";
 import { assertContent, assertScope } from "./access";
 import { createIdea } from "./ideas";
 import { isGeo, networkOf, fetchSuggestions } from "./trends";
+import { matchesNiche } from "@/lib/content-core/trends";
 import { nicheTag, saveYoutubeQueries, youtubeQueriesOf } from "./trends-youtube";
 import { instagramRivals, type InstagramRivals } from "@/lib/search/instagram-rivals";
 import { safeFetch } from "@/lib/safe-fetch";
@@ -34,14 +35,27 @@ const langOf = async (business: Business): Promise<BriefLang> => {
 // ------------------------------------------------------------------ cards
 
 /** A card is shown only with a source link and a date, not hidden and not expired. */
-export async function listCards(s: Session, o: { business: Business; level: "general" | "niche"; limit?: number }): Promise<Card[]> {
+/**
+ * «Общие» for a brand (lead 09.12): the country's top Wikipedia articles (Puzuris, Ogres novads, Jupiters…) are not trends for a sauna
+ * club or a curtains shop — a Wikipedia-only card is shown only when it matches the brand's niche words (the same `matchesNiche` the
+ * refresh uses for «В вашей нише»). Google Trends cards (news with a headline) stay. Pure.
+ */
+export function relevantGeneral<T extends { kind: string; title: string; angle: string | null }>(cards: readonly T[], keywords: readonly string[]): T[] {
+  return cards.filter((c) => c.kind !== "wikipedia" || matchesNiche({ id: "", source: "wikipedia", title: c.title, date: "", url: "", headline: c.angle ? { title: c.angle, url: "" } : undefined }, [...keywords]));
+}
+
+export async function listCards(s: Session, o: { business: Business; level: "general" | "niche"; limit?: number; keywords?: readonly string[] }): Promise<Card[]> {
   assertScope(s, o.business);
   const C = schema.trendCards;
-  return db().select().from(C).where(and(
+  const limit = o.limit ?? 40;
+  const rows = await db().select().from(C).where(and(
     eq(C.level, o.level), isNotNull(C.sourceUrl), isNotNull(C.observedAt), ne(C.status, "hidden"),
     o.level === "general" ? isNull(C.business) : eq(C.business, o.business),
     or(isNull(C.expiresAt), gte(C.expiresAt, new Date())),
-  )).orderBy(desc(C.observedAt), desc(C.createdAt)).limit(o.limit ?? 40);
+  )).orderBy(desc(C.observedAt), desc(C.createdAt)).limit(o.level === "general" ? limit * 4 : limit);
+  if (o.level !== "general") return rows;
+  const keywords = o.keywords ?? ((await getBrand(o.business)).nicheKeywords as string[] | null) ?? [];
+  return relevantGeneral(rows, keywords).slice(0, limit);
 }
 
 export async function hideCard(s: Session, id: string): Promise<void> {

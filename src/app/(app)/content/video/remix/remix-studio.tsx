@@ -186,7 +186,7 @@ export function RemixStudio({ businesses, sources, runs: initialRuns, languages,
             ))}
           </ul>
         )}
-        <p className="mt-2 text-xs text-muted">Версии лежат в <Link href="/content/video" className="underline">«Видео»</Link> как черновики и в материалах этого бизнеса. Ничего не публикуется само.</p>
+        <p className="mt-2 text-xs text-muted">Версии лежат во вкладке <Link href="/content/video" className="underline">«Монтаж»</Link> как черновики и в материалах этого бизнеса. Ничего не публикуется само.</p>
       </section>
     </div>
   );

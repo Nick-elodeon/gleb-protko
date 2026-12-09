@@ -59,7 +59,7 @@ async function withCheckedMaterials(doc: MontageDoc, business: Business): Promis
 
 /** 404 while the flag `content.video` is off (the demo has it on). */
 export async function assertVideoEnabled(): Promise<void> {
-  if ((await loadFeatureFlags())["content.video"] !== true) throw new HttpError(404, "Раздел «Видео» пока выключен.");
+  if ((await loadFeatureFlags())["content.video"] !== true) throw new HttpError(404, "Раздел «Монтаж» пока выключен.");
 }
 
 const sees = (s: Session, business: Business) => s.businesses.includes(business) && can(s, "nav.marketing");
@@ -117,10 +117,12 @@ export async function createProject(s: Session, input: CreateInput): Promise<Vid
  * (it is opened in the browser); a longer one goes through «Собрать черновик». A video material of this business (or «Общее») only.
  */
 export async function createCaptionsProjectFromAsset(s: Session, input: { business: Business; assetId: string; language?: "lv" | "ru" | "en" }): Promise<{ id: string; url: string }> {
-  assertCan(s, "content.write", { business: input.business }, "Недостаточно прав для монтажа видео.");
   const { materialOfAsset } = await import("@/lib/pool/gate");
   const m = await materialOfAsset(input.assetId);
-  if (!m || m.kind !== "video" || (m.business && m.business !== input.business) || !can(s, "pool.read", { type: "material", business: m.business })) throw new HttpError(404, "Видео не найдено в материалах.");
+  if (!m || m.kind !== "video" || !can(s, "pool.read", { type: "material", business: m.business })) throw new HttpError(404, "Видео не найдено в материалах.");
+  // lead 09.12: the project takes the business of its video, never the screen's / header's default; «Общее» takes the one asked for
+  input = { ...input, business: m.business ?? input.business };
+  assertCan(s, "content.write", { business: input.business }, "Недостаточно прав для монтажа видео.");
   const a = await getAsset(input.assetId);
   if (!a || a.kind !== "video" || a.deletedAt) throw new HttpError(404, "Видео не найдено в материалах.");
   const duration = +(a.durationSec ?? 0).toFixed(3);
@@ -440,6 +442,6 @@ export async function ensureProjectForPost(postId: string, userId: string | null
     await mutate(tx, { entityType: "video_project", entityId: p.id, action: "create", actor: userId ? userActor(userId) : SYSTEM, changes: { postId: [null, postId] } });
     return p;
   });
-  await logEvent(postId, "video_linked", `Проект монтажа «${title}»: версии в «Видео»`, userId ?? undefined);
+  await logEvent(postId, "video_linked", `Проект монтажа «${title}»: версии во вкладке «Монтаж»`, userId ?? undefined);
   return { projectId: p.id, url: `/content/video/${p.id}?source=${srcId}`, created: true };
 }

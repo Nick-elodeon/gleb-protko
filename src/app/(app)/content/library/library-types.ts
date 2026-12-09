@@ -1,4 +1,5 @@
 import type { Fmt } from "@/lib/content/d/pure";
+import { namedPostTitle } from "@/lib/content/post-title";
 import { t } from "@/i18n";
 import type { StatusTone } from "@/components/ui/status-pill";
 import type { LibrarySort } from "@/lib/content/d/library-status";
@@ -19,8 +20,8 @@ export const LAYOUT_KEY = "gp-library-layout";
 
 export const bizName = (b: string) => (b === "homestory" ? "HomeStory" : "Polar");
 
-/** Название поста везде одно: первая строка подписи, а если её нет — тема (так же в «Очереди»). */
-export const titleOf = (x: { caption: string; brief: string }) => (x.caption.trim().split("\n")[0] || x.brief.trim() || t("content.libraryView.bezNazvaniya")).slice(0, 90);
+/** Название поста везде одно (post-title.ts, как на странице поста и в «Очереди»): тема без «Тема:» / «Крючок (…):», иначе первая строка подписи. */
+export const titleOf = (x: { caption: string; brief: string }) => (namedPostTitle({ brief: x.brief, caption: x.caption }) || t("content.libraryView.bezNazvaniya")).slice(0, 90);
 
 /** Подпись статуса карточки (то, что показывает последняя доставка, а не только статус поста). */
 export function statusLabel(s: string): string {

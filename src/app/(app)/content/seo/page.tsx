@@ -10,6 +10,8 @@ import { SeoActions, SeoStart } from "@/components/seo/controls";
 import { t as tl } from "@/i18n";
 import { formatInTimeZone } from "date-fns-tz";
 import { TZ } from "@/lib/time";
+import { getScope } from "@/lib/scope";
+import { getBrand } from "@/lib/posts";
 
 export const dynamic = "force-dynamic";
 const SEV: Record<string, [string, Tone]> = { critical: ["Критично", "bad"], warning: ["Важно", "warn"], info: ["Заметка", "neutral"] };
@@ -27,10 +29,16 @@ export default async function Seo({ searchParams }: { searchParams: Promise<{ ru
   const view = id ? await seoView(s, id) : null;
   const active = runs.find((r) => r.status === "queued" || r.status === "running") ?? null;
   const report = view?.report as Report | null | undefined;
+  // lead 09.12: the field starts with the brand's site from «Знания» (brand kit), never an empty «https://example.lv»; the brand is the
+  // one of the viewed check, else the header's, else the first
+  const scope = await getScope();
+  const runBiz = view?.run.business ?? null;
+  const startBiz = runBiz && s.businesses.includes(runBiz) ? runBiz : scope !== "all" && s.businesses.includes(scope) ? scope : s.businesses[0];
+  const sites = Object.fromEntries(await Promise.all(s.businesses.map(async (b) => [b, (await getBrand(b)).websiteUrl ?? ""] as const)));
   const pts = view && view.history.length > 1 ? sparklinePoints(view.history.map((h) => h.score), 160, 40) : [];
   return (
     <div>
-      <SeoStart businesses={s.businesses} defaultUrl={view?.run.url ?? runs[0]?.url ?? ""} activeId={active?.id ?? null} />
+      <SeoStart businesses={s.businesses} defaultBiz={startBiz} sites={sites} defaultUrl={view?.run.business === startBiz ? view.run.url : runs.find((r) => r.business === startBiz)?.url ?? ""} activeId={active?.id ?? null} />
       {!view ? <div className="card px-6 py-8 text-sm text-muted">{tl("content.seo.proverokPokaNetUkazhite")}</div> : (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-3"><h2 className="text-lg font-semibold">{new URL(view.run.url).host}</h2><Pill tone={view.run.status === "done" ? "ok" : view.run.status === "failed" ? "bad" : "neutral"}>{STATUS[view.run.status] ?? view.run.status}</Pill>{(view.run.status === "running" || view.run.status === "queued") && <span className="num text-sm text-muted">{view.run.progress}%</span>}</div>

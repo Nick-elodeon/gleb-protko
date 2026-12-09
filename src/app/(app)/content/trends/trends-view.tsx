@@ -23,7 +23,8 @@ type Preset = { id: string; label: { ru: string }; hint: { ru: string } };
 type Best = { id: string; brief: string; reason: string; format: string };
 type Meta = { geos: Record<string, string> };
 
-const TABS = [["general", "Общие"], ["niche", "В вашей нише"], ["season", "Сезон"], ["styles", "Стили"], ["video", "Видео"], ["manual", "Мои тренды"]] as const;
+// lead 09.12: «В вашей нише» first and by default — what fits the brand; «Общие» (the country's tops) second
+const TABS = [["niche", "В вашей нише"], ["general", "Общие"], ["season", "Сезон"], ["styles", "Стили"], ["video", "Видео"], ["manual", "Мои тренды"]] as const;
 type Tab = (typeof TABS)[number][0];
 const BIZ_NAME: Record<string, string> = { polar: "Polar", homestory: "HomeStory" };
 const WHY: Record<string, string> = { fast: "быстро набирает просмотры", engaged: "много реакций", short: "короткое", fresh: "свежее", number: "число в заголовке", question: "вопрос в заголовке", niche: "из вашей ниши", tags: "совпали теги", popular: "популярное" };
@@ -44,12 +45,12 @@ export function TrendsView({ businesses, canWrite, canLab, scope = "all" }: { bu
   const [biz, setBiz] = useState<Biz>(fixed ?? (businesses.find((b) => b === fromUrl) ?? businesses[0]));
   useEffect(() => { if (fixed) setBiz(fixed); }, [fixed]);
   // the tab lives in the address: a link (`?tab=season` from the calendar) opens it, a reload keeps it
-  const [tab, setTabState] = useState<Tab>(() => { const v = sp.get("tab"); return isTab(v) ? v : "general"; });
+  const [tab, setTabState] = useState<Tab>(() => { const v = sp.get("tab"); return isTab(v) ? v : "niche"; });
   const setTab = useCallback((next: Tab) => {
     setTabState(next);
     try {
       const url = new URL(window.location.href);
-      if (next === "general") url.searchParams.delete("tab"); else url.searchParams.set("tab", next);
+      if (next === "niche") url.searchParams.delete("tab"); else url.searchParams.set("tab", next);
       window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
     } catch { /* only the address bar */ }
   }, []);

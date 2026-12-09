@@ -29,7 +29,7 @@ import { captionsOnlyHref, DROPPED_FILE_KEY, DROPPED_PARAM } from "@/lib/video-e
 import { defaultPair, readLangPair, saveLangPair, type LangPair } from "@/lib/video-editor/caption-langs";
 import { MONTAGE_PRESETS, composeMontageRequest } from "@/lib/montage/presets";
 import {
-  NEW_VIDEO_LIMITS, clearNewVideo, fileProblem, fitsEditor, keepMain, montageOrder, montageProblems, newFileKey, readNewVideo, saveNewVideo,
+  NEW_VIDEO_LIMITS, clearNewVideo, fileProblem, fitsEditor, keepMain, montageOrder, montageProblems, newFileKey, primaryAction, readNewVideo, saveNewVideo,
   serverPercent, uploadPercent, type MaterialItem, type NewItem, type NewVideoProblem,
 } from "@/lib/video-editor/new-video";
 import { LangPairPicker } from "./lang-pair";
@@ -57,7 +57,7 @@ const LAST_BIZ_KEY = "gp-video-last-biz";
 const hasVideo = (dt: DataTransfer | null) => !!dt && Array.from(dt.types ?? []).includes("Files");
 const firstFamily = (stack: string) => stack.split(",")[0]?.replace(/["']/g, "").trim() ?? "";
 const store = () => (typeof sessionStorage === "undefined" ? null : sessionStorage);
-const matItem = (m: VideoMaterial): MaterialItem => ({ key: `m-${m.id}`, kind: "material", materialId: m.id, assetId: m.assetId, name: m.name, bytes: m.bytes, duration: m.durationSec, business: m.business });
+const matItem = (m: VideoMaterial): MaterialItem => ({ key: `m-${m.id}`, kind: "material", materialId: m.id, assetId: m.assetId, name: m.name, bytes: m.bytes, duration: m.durationSec, business: m.business, ...(m.speechWords ? { speechWords: m.speechWords } : {}) });
 let seq = 0;
 const fileKey = () => `f-${Date.now().toString(36)}-${(seq++).toString(36)}`;
 
@@ -95,7 +95,11 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const [pair, setPairRaw] = useState<LangPair>(() => defaultPair(null, brandLang(businesses[0].id)));
   const setPair = (p: LangPair) => { setPairRaw(p); saveLangPair(business, p); };
   const [items, setItems] = useState<NewItem[]>(initialItems);
-  const [main, setMain] = useState<string | null>(() => keepMain(initialItems, null));
+  /** the person's pick; the shown main is DERIVED (keepMain) so a list with videos never has no main (lead 09.12: 6 videos, none marked) */
+  const [mainPick, setMain] = useState<string | null>(() => keepMain(initialItems, null));
+  const main = keepMain(items, mainPick);
+  /** «+ Создать → Монтаж / Только титры»: which button is primary (the link's mode; kept for this visit) */
+  const [mode] = useState(pre?.mode);
   const [brief, setBrief] = useState("");
   const [styleId, setStyleId] = useState<string | null>(MONTAGE_PRESETS[0].id);
   const [script, setScript] = useState("");
@@ -122,7 +126,6 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
     setItems((xs) => {
       const next = xs.filter((x) => x.kind !== "material" || !x.business || x.business === b);
       if (next.length < xs.length) setNote(t("montage.start.wp1.droppedOtherBiz", { n: xs.length - next.length }));
-      setMain((m) => keepMain(next, m));
       return next;
     });
     if (remember) try { localStorage.setItem(LAST_BIZ_KEY, b); } catch { /* private mode */ }
@@ -145,9 +148,11 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
         for (const it of s?.items ?? []) if (it.kind === "file") void deleteFile(newFileKey(it.key));
         const missing = (pre?.assets?.length ?? 0) - fromLink.length;
         if (missing > 0) setNote(t("montage.start.wp1.linkMissing", { n: missing }));
-        const b = okBiz(pre?.biz) ? pre.biz : okBiz(fromLink[0]?.business) ? fromLink[0].business as BizId : undefined;
+        // the business of the linked videos wins over the link's / header's (lead 09.12: a HomeStory video never becomes a Polar reel)
+        const own = fromLink.map((m) => m.business).find(okBiz);
+        const b = own ?? (okBiz(pre?.biz) ? pre.biz : undefined);
         if (b) setBusiness(b, false);
-        const its = fromLink.map(matItem);
+        const its = fromLink.filter((m) => !m.business || !b || m.business === b).map(matItem);
         setItems(its); setMain(keepMain(its, null));
         if (pre?.brief) setBrief(pre.brief.trim().slice(0, 1500));
         // the post's language is the CAPTIONS language; the speech stays this business's remembered «Язык видео»
@@ -214,9 +219,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
     setItems((xs) => {
       const room = Math.max(0, NEW_VIDEO_LIMITS.maxItems - xs.length);
       if (added.length > room) bad.push(problemText({ code: "too_many" }));
-      const next = [...xs, ...added.slice(0, room)];
-      setMain((m) => keepMain(next, m));
-      return next;
+      return [...xs, ...added.slice(0, room)];
     });
     setProblems(bad);
   }, []);
@@ -379,6 +382,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const captionsFit = !!mainItem && fitsEditor(mainItem);
   const pickedMaterialIds = items.filter((i): i is MaterialItem => i.kind === "material").map((i) => i.materialId);
   const full = items.length >= NEW_VIDEO_LIMITS.maxItems;
+  const primary = primaryAction(mode, broll.length);
 
   return (
     <section ref={section} className="scroll-mt-4 space-y-3" aria-label={t("montage.start.aria")} data-testid="montage-start" id="montage-start">
@@ -415,7 +419,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
               {montageOrder(items, main).map((it) => {
                 const isMain = it.key === main;
                 return (
-                  <li key={it.key} className="flex items-center gap-3 px-3 py-2" data-testid={isMain ? "start-item-main" : "start-item-broll"}>
+                  <li key={it.key} className="flex items-center gap-2 px-3 py-2 sm:gap-3" data-testid={isMain ? "start-item-main" : "start-item-broll"}>
                     {it.kind === "material"
                       // eslint-disable-next-line @next/next/no-img-element
                       ? <img src={`/api/pool/${it.assetId}/thumb`} alt="" className="h-12 w-9 shrink-0 rounded bg-stone object-cover" loading="lazy" />
@@ -455,9 +459,9 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
             <textarea className="input min-h-[64px]" rows={2} maxLength={1500} value={brief} disabled={running} onChange={(e) => setBrief(e.target.value)} placeholder={t("montage.start.wp1.briefPlaceholder")} data-testid="start-brief" /></label>
 
           {!captionsFit && <p className="text-sm text-muted" data-testid="start-captions-why">{t("montage.start.wp1.captionsTooBig", { mb: 300, seconds: 180 })}</p>}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <button ref={captionsBtn} type="button" className="btn-primary min-h-[64px] text-lg" disabled={running || !captionsFit} onClick={() => void openMain("captions")} data-testid="start-captions">{busy === "captions" ? t("montage.start.creating") : t("montage.start.wp1.captions")}</button>
-            <button ref={montageBtn} type="button" className="btn-ghost min-h-[64px] border-2 border-ink text-lg font-semibold" disabled={running || request.trim().length < 3} onClick={() => void montage()} data-testid="start-create">{busy === "montage" ? t("montage.start.wp1.starting") : t("montage.start.wp1.montage")}</button>
+          <div className="grid gap-3 sm:grid-cols-2" data-primary={primary}>
+            <button ref={captionsBtn} type="button" className={clsx("min-h-[64px] text-lg", primary === "captions" ? "btn-primary" : "btn-ghost order-last border-2 border-ink font-semibold")} disabled={running || !captionsFit} onClick={() => void openMain("captions")} data-testid="start-captions">{busy === "captions" ? t("montage.start.creating") : t("montage.start.wp1.captions")}</button>
+            <button ref={montageBtn} type="button" className={clsx("min-h-[64px] text-lg", primary === "montage" ? "btn-primary" : "btn-ghost border-2 border-ink font-semibold")} disabled={running || request.trim().length < 3} onClick={() => void montage()} data-testid="start-create">{busy === "montage" ? t("montage.start.wp1.starting") : t("montage.start.wp1.montage")}</button>
           </div>
           <ul className="space-y-0.5 text-xs text-muted" data-testid="start-captions-hint">
             {captionsFit && <li>{t("montage.start.wp1.captionsHint")}</li>}
@@ -469,7 +473,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
               {run.step === "error"
                 ? <><p className="font-semibold text-bad-text">{t("montage.start.wp1.failed")}</p><p className="mt-1">{run.message}</p></>
                 : <>
-                  <div className="flex items-center justify-between gap-2 font-semibold"><span>{run.label}</span><span>{run.pct}%</span></div>
+                  <div className="flex items-center justify-between gap-2 font-semibold"><span className="min-w-0 break-words">{run.label}</span><span className="shrink-0">{run.pct}%</span></div>
                   <div className="mt-2 h-2 overflow-hidden rounded-full bg-white" aria-hidden="true"><div className="h-full bg-primary transition-[width]" style={{ width: `${run.pct}%` }} /></div>
                   <p className="mt-2 text-xs text-muted">{run.closable ? t("montage.start.wp1.canClose") : t("montage.start.wp1.keepTab")}</p>
                 </>}

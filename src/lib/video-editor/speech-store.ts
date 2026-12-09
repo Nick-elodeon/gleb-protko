@@ -3,7 +3,7 @@
  * (`transcribe-asset`) or by the first montage that needed them — and reused by every later montage. The sound never leaves the server.
  */
 import path from "node:path";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { WHISPER_MODEL, type LocalWord } from "./whisper-local";
 import { guardWords } from "@/lib/montage/asr-guard";
@@ -25,6 +25,19 @@ export async function storedSpeech(assetIds: readonly string[], language?: strin
     if (g.significant) continue;
     out.set(r.assetId, { words: g.words, language: r.language });
   }
+  return out;
+}
+
+/**
+ * How many words the server already recognised per pool video (this engine, any language) — only the count, for «Новый ролик» to
+ * preselect the clip that talks as the main one. A video never recognised is absent. One query, no words loaded.
+ */
+export async function speechWordCounts(assetIds: readonly string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (!assetIds.length) return out;
+  const rows = await db().select({ assetId: schema.assetSpeech.assetId, n: sql<number>`jsonb_array_length(${schema.assetSpeech.words})` })
+    .from(schema.assetSpeech).where(and(inArray(schema.assetSpeech.assetId, [...assetIds]), eq(schema.assetSpeech.engine, WHISPER_ENGINE)));
+  for (const r of rows) out.set(r.assetId, Number(r.n) || 0);
   return out;
 }
 

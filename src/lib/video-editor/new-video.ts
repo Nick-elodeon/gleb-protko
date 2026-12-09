@@ -18,19 +18,37 @@ export const NEW_VIDEO_LIMITS = {
   maxUploadBytes: 2 * 1024 ** 3,
 } as const;
 
-export type ItemBase = { key: string; name: string; bytes: number; duration: number | null };
+export type ItemBase = {
+  key: string; name: string; bytes: number; duration: number | null;
+  /** words the server already recognised in this video (asset_speech, any language); absent = not known (a device file) */
+  speechWords?: number;
+};
 /** a file picked on this device (not uploaded yet) */
 export type FileItem = ItemBase & { kind: "file" };
 /** a video in «Материалы» (from the bot, or a device file already uploaded) */
 export type MaterialItem = ItemBase & { kind: "material"; materialId: string; assetId: string; business: string | null };
 export type NewItem = FileItem | MaterialItem;
 
-/** The main video by default: the longest one (talking pieces are longer than b-roll); the first one on a tie or without lengths. */
+/** Fewer recognised words than this = no real speech (a «wow», noise heard as a word). */
+export const SPEECH_MIN_WORDS = 5;
+/**
+ * The main video by default (lead 09.12: a main is ALWAYS preselected): the clip with the most stored speech (asset_speech words) when
+ * any clip is known to talk, else the longest one (talking pieces are longer than b-roll); the first one on a tie or without lengths.
+ */
 export function pickMain(items: readonly NewItem[]): string | null {
   let best: NewItem | null = null;
-  for (const it of items) if (!best || (it.duration ?? 0) > (best.duration ?? 0)) best = it;
+  const talk = (i: NewItem) => ((i.speechWords ?? 0) >= SPEECH_MIN_WORDS ? i.speechWords ?? 0 : 0);
+  for (const it of items) {
+    if (!best) { best = it; continue; }
+    const a = talk(it), b = talk(best);
+    if (a > b || (a === b && (it.duration ?? 0) > (best.duration ?? 0))) best = it;
+  }
   return best?.key ?? null;
 }
+
+/** Which button is the primary (dark) one: the link's mode wins; without it b-roll → «Смонтировать», a single video → «Только титры». */
+export const primaryAction = (mode: "montage" | "captions" | undefined, brollCount: number): "montage" | "captions" =>
+  mode ?? (brollCount > 0 ? "montage" : "captions");
 
 /** The main key stays when it is still in the list, else the default. */
 export const keepMain = (items: readonly NewItem[], main: string | null) => (main && items.some((i) => i.key === main) ? main : pickMain(items));

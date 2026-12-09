@@ -1,4 +1,5 @@
 import type { MediaKind } from "@/lib/db/schema";
+import { clipName, namedPostTitle } from "@/lib/content/post-title";
 import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
 import Link from "next/link";
@@ -69,9 +70,9 @@ export default async function PostPage({ params, searchParams }: { params: Promi
   const [ideaRow] = post.ideaId ? await db().select({ title: schema.contentIdeas.title, details: schema.contentIdeas.details }).from(schema.contentIdeas).where(eq(schema.contentIdeas.id, post.ideaId)).limit(1) : [];
   const forecast = ideaRow ? parseIdeaEngineMeta(ideaRow.details) : null;
   const forecastIdea = ideaRow?.title?.slice(0, 80) ?? "";
-  const firstLine = (post.brief.split(/\r?\n/u).find((l) => l.trim()) ?? "").trim();
-  const named = (ideaRow?.title?.trim() || firstLine || post.caption.split(/\r?\n/u)[0]?.trim() || "");
-  const postTitle = named ? (named.length > 70 ? `${named.slice(0, 69)}…` : named) : ({ story: tl("content.wp3.titleStory"), post: tl("content.wp3.titlePost"), carousel: tl("content.wp3.titleCarousel"), reel: tl("content.wp3.titleReel") })[post.format];
+  // one helper for the post page, Queue and calendar (post-title.ts): idea title → brief topic without «Тема:» / «Крючок (…):» → caption
+  const named = namedPostTitle({ ideaTitle: ideaRow?.title, brief: post.brief, caption: post.caption });
+  const postTitle = named ? clipName(named) : ({ story: tl("content.wp3.titleStory"), post: tl("content.wp3.titlePost"), carousel: tl("content.wp3.titleCarousel"), reel: tl("content.wp3.titleReel") })[post.format];
   return (
     <div className="space-y-5">
       <Link href={back.href} className="inline-block text-sm font-bold text-primary" data-testid="back-link">← {back.label}</Link>

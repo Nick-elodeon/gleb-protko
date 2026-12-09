@@ -9,7 +9,9 @@ import clsx from "clsx";
 import { t } from "@/i18n";
 import { DateSections } from "@/components/ui/date-sections";
 
-export type VideoMaterial = { id: string; assetId: string; name: string; bytes: number; durationSec: number | null; business: string | null; createdAt: string };
+export type VideoMaterial = { id: string; assetId: string; name: string; bytes: number; durationSec: number | null; business: string | null; createdAt: string;
+  /** words already recognised in it (server, asset_speech); absent = unknown */
+  speechWords?: number };
 
 export const sizeText = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1).replace(".", ",")} ${t("montage.start.wp1.gb")}` : `${Math.max(1, Math.round(b / 1024 ** 2))} ${t("montage.autoRun.mb")}`);
 export const durText = (s: number | null | undefined) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "—");

@@ -12,6 +12,7 @@ import { VideoStart } from "./start";
 import { ArchiveButton } from "./archive-button";
 import { getBrand } from "@/lib/posts";
 import { recentVideoMaterials } from "@/lib/video-editor/from-materials";
+import { speechWordCounts } from "@/lib/video-editor/speech-store";
 import { captionLangFromLink, speechLangFromLink } from "@/lib/video-editor/new-video";
 import { t } from "@/i18n";
 
@@ -32,11 +33,13 @@ export default async function VideoPage({ searchParams }: { searchParams: Promis
   // The speech language follows the brand (the first of its languages), not a fixed «lv».
   const languages = Object.fromEntries(await Promise.all(businesses.map(async (b) => [b, (await getBrand(b)).defaultLanguages[0] ?? "ru"] as const)));
   const materials = businesses.length ? await recentVideoMaterials(s, 300) : [];
+  // the clip that talks is preselected as the main one (words the server already recognised); unknown = by length
+  const speech = await speechWordCounts(materials.map((m) => m.assetId)).catch(() => new Map<string, number>());
   return (
     <div className="space-y-5">
       {businesses.length > 0 ? (
         <VideoStart businesses={businesses.map((b) => ({ id: b, name: BIZ[b].short }))} defaults={defaults} languages={languages}
-          materials={materials.map((m) => ({ id: m.id, assetId: m.assetId, name: m.title || m.name || "видео", bytes: m.bytes, durationSec: m.durationSec, business: m.business, createdAt: m.createdAt.toISOString() }))}
+          materials={materials.map((m) => ({ id: m.id, assetId: m.assetId, name: m.title || m.name || "видео", bytes: m.bytes, durationSec: m.durationSec, business: m.business, createdAt: m.createdAt.toISOString(), speechWords: speech.get(m.assetId) }))}
           pre={{ assets: (sp.asset ?? "").split(",").filter(Boolean), biz: sp.biz, capLang: captionLangFromLink(sp), speechLang: speechLangFromLink(sp), brief: sp.brief, mode: sp.mode === "captions" || sp.mode === "montage" ? sp.mode : undefined }} />
       ) : (
         <div className="card p-4 text-sm text-muted">Создавать ролики может менеджер, владелец и SMM. Ваши проекты ниже можно только смотреть.</div>

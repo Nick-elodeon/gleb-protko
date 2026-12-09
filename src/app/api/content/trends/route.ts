@@ -21,7 +21,7 @@ export const GET = route(async (req: Request) => {
   const sources = Object.fromEntries(Object.entries(await getSetting("content.trend_sources")).map(([k, v]) => [k, { ...v, label: SOURCE_LABEL[k] ?? k, reasonText: reasonText(v.reason) }]));
   const meta = { geos: Object.fromEntries(Object.entries(TREND_GEOS).map(([k, v]) => [k, v.label])) };
   switch (tab) {
-    case "general": return json({ cards: await listCards(s, { business, level: "general" }), settings, sources, meta });
+    case "general": return json({ cards: await listCards(s, { business, level: "general", keywords: brand.nicheKeywords ?? [] }), settings, sources, meta });
     case "niche": return json({ cards: await listCards(s, { business, level: "niche" }), settings, sources, meta });
     case "season": return json({ items: await seasonView(s, business) });
     case "video": const v = await viralView(s, business); return json({ ...v, sources: v.sources.map((x) => ({ ...x, reasonText: reasonText(x.reason), label: SOURCE_LABEL[x.network] ?? x.network })), settings, meta });

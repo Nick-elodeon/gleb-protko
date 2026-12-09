@@ -52,7 +52,7 @@ export function VideoDrafts({ biz, projects }: { biz: string; projects?: P[] | n
         {list.slice(0, 30).map((p) => (
           <Link key={p.id} href={withReturnTo(`/content/video/${p.id}`, here)} className="card flex flex-col gap-1 p-3 text-sm hover:border-primary">
             <span className="text-xs text-muted">{p.business === "polar" ? "Polar" : "HomeStory"} · {len(p.durationSec)} · {date(p.updatedAt)}</span>
-            <span className="line-clamp-2 font-semibold" translate="no">{p.title}</span>
+            <span className="line-clamp-2 break-words font-semibold" translate="no">{p.title}</span>
             <span className="text-xs text-muted">{p.exportedAt ? t("content.libraryView.videoExported") : t("content.libraryView.videoDraft")}</span>
           </Link>
         ))}

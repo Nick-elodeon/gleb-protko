@@ -244,7 +244,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
           </div>
           <div>
             <span className="label">{t("content.studio.biznes")}</span>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               {(["polar", "homestory"] as const).map((b) => (
                 <button key={b} type="button" onClick={() => pickBusiness(b)} className={clsx("chip border px-3 py-1.5", business === b ? "border-primary bg-primary text-white" : "border-line bg-white")}>{b === "polar" ? "Polar" : "HomeStory"}</button>
               ))}
@@ -252,7 +252,7 @@ export function Studio({ assets: initial, ideas, initialIdea, defaultBusiness = 
           </div>
           <div>
             <span className="label">{t("content.studio.yazyk")}</span>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               {(["lv", "ru", "en"] as const).map((l) => (
                 <button key={l} type="button" onClick={() => setLanguage(l)} className={clsx("chip border px-3 py-1.5", language === l ? "border-primary bg-primary text-white" : "border-line bg-white")}>{l.toUpperCase()}</button>
               ))}

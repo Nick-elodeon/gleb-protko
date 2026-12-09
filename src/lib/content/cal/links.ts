@@ -39,6 +39,18 @@ export function makeAsHref(entry: LinkEntry, target: MakeAs, _options: EntryLink
   return `/content/studio${query([['idea', entry.ideaId], ['format', target]])}`;
 }
 
+/**
+ * The main button of an entry (the card, «Создать сейчас»): a plan idea the person may create from opens the studio with that idea
+ * and its format («Сделать карусель» makes a carousel), a Threads idea opens the plan window with its Threads text; everything else opens what it is.
+ */
+export function mainHref(entry: LinkEntry, options: EntryLinkOptions): string {
+  if (canMakeAs(entry, options)) {
+    const target = (MAKE_AS as readonly string[]).includes(entry.format) ? (entry.format as MakeAs) : null;
+    if (target) return makeAsHref(entry, target, options);
+  }
+  return entryHref(entry, options);
+}
+
 /** «Открыть в Плане»: the plan page with this entry's idea chosen; null for an entry that has no plan idea behind it. */
 export function planHref(entry: Pick<CalendarEntry, 'kind' | 'brand' | 'ideaId'>): string | null {
   if (!entry.ideaId) return null;

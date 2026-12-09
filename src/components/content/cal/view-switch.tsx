@@ -3,15 +3,14 @@ import type { CalendarView } from '@/lib/content/cal/range';
 import type { CalKey } from '@/lib/content/cal/text';
 import type { Translate } from './calendar-chip';
 
-/** The views in the order of the pill: the short step first. «Список» is for the computer; a phone has three. (Год joins them with B2.) */
+/** The zoom of the calendar: День / Неделя / Месяц. «Список» is not here: it is the plan's own view in the one row above (P1-14), so there is one «Список». */
 export const VIEWS: ReadonlyArray<{ id: CalendarView; key: CalKey; phone: boolean }> = [
   { id: 'day', key: 'cal.view.day', phone: true },
   { id: 'week', key: 'cal.view.week', phone: true },
   { id: 'month', key: 'cal.view.month', phone: true },
-  { id: 'agenda', key: 'cal.view.agenda', phone: false },
 ];
 
-/** Day / Week / Month / List as one pill; the capsule slides under the chosen word with a CSS transform (no script animation). */
+/** Day / Week / Month as one pill; the capsule slides under the chosen word with a CSS transform (no script animation). */
 export function ViewSwitch({ view, onChange, t, phone = false }: { view: CalendarView; onChange: (view: CalendarView) => void; t: Translate; phone?: boolean }) {
   const items = VIEWS.filter((item) => !phone || item.phone);
   const index = Math.max(0, items.findIndex((item) => item.id === view));

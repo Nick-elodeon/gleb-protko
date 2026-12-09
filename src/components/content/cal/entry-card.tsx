@@ -85,7 +85,7 @@ export function EntryCard({ ctx, entry, day, gone, onMove, canWrite }: {
     {entry.accounts?.length ? <Accounts ctx={ctx} accounts={entry.accounts}/> : null}
     {!canWrite ? <p className="cal-card-viewer">{t('cal.card.viewer')}</p> : null}
     <div className="cal-card-actions">
-      <Link className="cal-btn cal-btn-primary cal-card-main" href={ctx.hrefFor(entry)} prefetch={false}>{t(mainLabelKey({ status: entry.status, sub: entry.sub, ...(entry.kind === 'idea' && ctx.canMake(entry) ? { format: entry.format } : {}) }))}</Link>
+      <Link className="cal-btn cal-btn-primary cal-card-main" href={entry.kind === 'idea' && ctx.canMake(entry) ? ctx.makeHref(entry, (MAKE_AS as readonly string[]).includes(entry.format) ? entry.format as MakeAs : 'post') : ctx.hrefFor(entry)} prefetch={false}>{t(mainLabelKey({ status: entry.status, sub: entry.sub, ...(entry.kind === 'idea' && ctx.canMake(entry) ? { format: entry.format } : {}) }))}</Link>
       {link && net ? <a className="cal-btn" href={link} target="_blank" rel="noopener noreferrer">{t('cal.act.openPost', { net })}</a> : null}
       {make ? <div role="group" aria-label={t('cal.act.makeAs')} className="cal-card-make">
         <p className="cal-card-label" aria-hidden="true">{t('cal.act.makeAs')}</p>

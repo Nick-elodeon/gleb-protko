@@ -5,11 +5,11 @@ import { t } from "@/i18n";
 import { Icon } from "@/components/ui";
 import type { Layout, LibrarySort } from "./library-types";
 
-/** Одна строка фильтров, как в SA: поиск (`/` фокус, Esc очищает), сортировка, вид «Плитки / Список», «Выбрать»; под ней — статусы со счётчиками. */
-export function LibraryToolbar({ query, onQuery, sort, onSort, layout, onLayout, canSelect, selecting, onToggleSelect, searchRef, format, onFormat, formats, status, children }: {
+/** Одна строка фильтров, как в SA (формат — только чипами над ней, P2-8): поиск (`/` фокус, Esc очищает), сортировка, вид «Плитки / Список», «Выбрать»; под ней — статусы со счётчиками. */
+export function LibraryToolbar({ query, onQuery, sort, onSort, layout, onLayout, canSelect, selecting, onToggleSelect, searchRef, status, children }: {
   query: string; onQuery: (v: string) => void; sort: LibrarySort; onSort: (v: LibrarySort) => void; layout: Layout; onLayout: (v: Layout) => void;
   canSelect: boolean; selecting: boolean; onToggleSelect: () => void; searchRef: RefObject<HTMLInputElement | null>;
-  format: string; onFormat: (v: string) => void; formats: { value: string; label: string }[]; status: React.ReactNode; children?: React.ReactNode;
+  status: React.ReactNode; children?: React.ReactNode;
 }) {
   return (
     <div className="space-y-2" data-testid="library-toolbar">
@@ -25,10 +25,6 @@ export function LibraryToolbar({ query, onQuery, sort, onSort, layout, onLayout,
             <option value="date">{t("content.libraryView.sortDate")}</option>
           </select>
         </label>
-        <select className="input w-auto" value={format} onChange={(e) => onFormat(e.target.value)} aria-label={t("content.libraryView.format")}>
-          <option value="">{t("content.libraryView.lyuboyFormat")}</option>
-          {formats.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
-        </select>
         <div className="inline-flex overflow-hidden rounded-[10px] border border-line" role="group" aria-label={t("content.libraryView.vid")}>
           {(["grid", "list"] as const).map((l) => (
             <button key={l} type="button" aria-pressed={layout === l} aria-label={l === "grid" ? t("content.libraryView.plitki") : t("content.libraryView.spisok")} title={l === "grid" ? t("content.libraryView.plitki") : t("content.libraryView.spisok")}

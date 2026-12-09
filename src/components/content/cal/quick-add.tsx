@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from './cal-icons';
 import { AppSelect } from './cal-controls';
-import { entryHref } from '@/lib/content/cal/links';
+import { mainHref } from '@/lib/content/cal/links';
 import { api } from '@/lib/api-client';
 import { movedPlannedAtInZone, wallTimeOnDay } from '@/lib/content/cal/range';
 import { clock } from '@/lib/content/cal/day-layout';
@@ -87,7 +87,7 @@ export function QuickAdd({ t, locale, zone, day, minutes, brands, defaultBrand, 
         ? { key: `threads:${threadsId}`, kind: 'threads', state: 'draft', status: 'draft', brand: saved.brand, at, timed: true, title: clipTitle(idea), format: 'threads', networks: ['threads'], ideaId: threadsId, threads: { week: threadsWeek }, move: null, rev: at }
         : { key: `idea:${saved.id}`, kind: 'idea', state: 'idea', status: 'idea', brand: saved.brand, at, timed: onHour, title: clipTitle(idea), format: format === 'threads' ? 'post' : format, networks: [], ideaId: saved.id, move: 'idea', rev: at };
       onSaved(entry);
-      if (mode === 'now') navigate(entryHref(entry, { canCreate: true }));
+      if (mode === 'now') navigate(mainHref(entry, { canCreate: true }));
       else onClose();
     } catch {
       // the text and the choices stay; the same key is reused on the next press only if nothing changed

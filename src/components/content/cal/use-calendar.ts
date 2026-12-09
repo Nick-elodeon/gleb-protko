@@ -75,7 +75,8 @@ export function viewForWidth(): CalendarView {
 function storedView(): CalendarView | undefined {
   try {
     const value = window.localStorage.getItem(CALENDAR_VIEW_STORAGE_KEY);
-    return value === 'day' || value === 'month' || value === 'week' || value === 'agenda' ? value : undefined;
+    // P1-14: «Список» is the plan's own view now; a remembered calendar list opens as the week (a `cview=agenda` link still works)
+    return value === 'day' || value === 'month' || value === 'week' ? value : value === 'agenda' ? 'week' : undefined;
   } catch { return undefined; /* storage blocked: the window width decides */ }
 }
 /** True on a phone-width window; false before the page is mounted (the server markup and the first client render agree). */

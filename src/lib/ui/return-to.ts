@@ -29,6 +29,8 @@ export function returnLabel(path: string): string {
   if (p === "/" || p === "/today") return t("content.postPage.backHome");
   if (p.startsWith("/content/library")) return t("content.postPage.backLibrary");
   if (p.startsWith("/content/queue")) return t("content.postPage.backQueue");
+  // the plan's own views (P1-14): «Идеи недели» (`view=ideas`) and «Список идей» (`pl=list`) come back to «План», the calendar to «Календарь»
+  if (p.startsWith("/content/plan") && /[?&](view=ideas|pl=list)\b/.test(path)) return t("content.postPage.plan");
   if (p.startsWith("/content/calendar") || /[?&]view=calendar\b/.test(path)) return t("content.postPage.kalendar");
   if (p.startsWith("/content/plan")) return t("content.postPage.plan");
   return t("content.postPage.backScreen");

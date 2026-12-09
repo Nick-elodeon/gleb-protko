@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import clsx from "clsx";
 import { t } from "@/i18n";
-import { api } from "@/lib/api-client";
+import { api, errorMessage } from "@/lib/api-client";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
@@ -15,12 +15,12 @@ import { LibraryToolbar } from "./library-toolbar";
 import { LibraryBulkBar } from "./library-bulk";
 import { ManageTags } from "./library-tags";
 import { LibraryCard } from "./library-card";
-import { VideoDrafts } from "./video-drafts";
-import { LAYOUT_KEY, PAGE, bizName, formatLabel, libraryUrl, statusLabel, titleOf, type Best, type Item, type Layout, type LibrarySort, type Resp, type Tag } from "./library-types";
+import { VideoDrafts, type VideoDraftProject } from "./video-drafts";
+import { LAYOUT_KEY, PAGE, bizName, formatLabel, libraryUrl, reelGroups, settledText, statusLabel, titleOf, type Best, type Item, type Layout, type LibrarySort, type Resp, type Tag } from "./library-types";
 
-const FORMATS = ["story", "post", "carousel", "reel"] as const;
 type Post = { changed?: number; skipped?: number; note?: string; tag?: Tag; changedIds?: string[] };
-type Settled = { id: string; title: string; outcome: "ready" | "failed" | "stopped" };
+type Settled = { id: string; title: string; format: Item["format"]; outcome: "ready" | "failed" | "stopped" };
+type DraftCount = { n: number; projects: VideoDraftProject[] } | { error: true } | null;
 
 /** Показывает детей, только если ожидание затянулось: обновление быстрее ~300 мс не мигает скелетом (SA AfterDelay). */
 function AfterDelay({ children }: { children: React.ReactNode }) {
@@ -84,9 +84,20 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
   const load = useCallback(async () => {
     const mine = ++seq.current;
     try { const r = await api<Resp>(`/api/content/library?${params(0)}`); if (mine === seq.current) { setData(r); setErr(null); } }
-    catch (e) { if (mine === seq.current) setErr(e instanceof Error ? e.message : t("content.libraryView.neZagruzilos")); }
+    catch (e) { if (mine === seq.current) setErr(errorMessage(e, t("content.libraryView.neZagruzilos"))); }
   }, [params]);
   useEffect(() => { const x = setTimeout(() => void load(), q ? 250 : 0); return () => clearTimeout(x); }, [load, q]);
+  // montage drafts (projects not yet in a post) — counted here so «Видео» knows whether to say «черновики выше», and «Все» can show them too
+  const [drafts, setDrafts] = useState<DraftCount>(null);
+  const loadDrafts = useCallback(async () => {
+    if (!video) return;
+    try { const r = await api<{ projects: VideoDraftProject[] }>("/api/video/projects"); const mine = r.projects.filter((p) => !p.postId && (!biz || p.business === biz)); setDrafts({ n: mine.length, projects: mine }); }
+    catch { setDrafts({ error: true }); }
+  }, [video, biz]);
+  useEffect(() => { void loadDrafts(); }, [loadDrafts]);
+  const draftN = drafts && "n" in drafts ? drafts.n : 0;
+  // one read of the projects for the whole page: VideoDrafts gets the list (null = still loading) instead of fetching it again
+  const draftList: VideoDraftProject[] | null = drafts && "projects" in drafts ? drafts.projects : drafts && "error" in drafts ? [] : null;
   useEffect(() => { api<{ best: Best[] }>(`/api/content/library?view=best${biz ? `&business=${biz}` : ""}`).then((r) => setBest(r.best)).catch(() => setBest([])); }, [biz]);
 
   async function loadMore() {
@@ -112,7 +123,7 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
         setLive((cur) => { const n = { ...cur }; for (const [id, v] of Object.entries(r.progress)) n[id] = v.percent; return n; });
         const gone = building.filter((id) => !r.progress[id]);
         const done = Object.entries(r.progress).filter(([, v]) => v.status !== "generating");
-        if (done.length) setSettled((cur) => [...cur, ...done.map(([id, v]) => ({ id, title: itemsRef.current.find((i) => i.id === id) ? titleOf(itemsRef.current.find((i) => i.id === id)!) : "", outcome: (v.shown === "failed" || v.shown === "creation_failed" ? "failed" : v.hasOutput ? "ready" : "stopped") as Settled["outcome"] }))]);
+        if (done.length) setSettled((cur) => [...cur, ...done.map(([id, v]) => ({ id, title: itemsRef.current.find((i) => i.id === id) ? titleOf(itemsRef.current.find((i) => i.id === id)!) : "", format: itemsRef.current.find((i) => i.id === id)?.format ?? "carousel", outcome: (v.shown === "failed" || v.shown === "creation_failed" ? "failed" : v.hasOutput ? "ready" : "stopped") as Settled["outcome"] }))]);
         if (done.length || gone.length) await load();
       } catch { /* следующий опрос */ }
     };
@@ -137,7 +148,8 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
   const items = data?.items ?? [];
   const tags = data?.tags ?? [];
   const tagName = (id: string) => tags.find((x) => x.id === id)?.name ?? "";
-  const filtered = Boolean(q.trim() || status || format || fav || tag);
+  // the format chips are sections, not a filter: an empty «Видео» says «no video posts yet», never «nothing found / reset filters» (P1-16)
+  const filtered = Boolean(q.trim() || status || fav || tag);
   const byId = (id: string) => items.find((i) => i.id === id);
   const post = useCallback(async (body: Record<string, unknown>) => api<Post>("/api/content/library", { method: "POST", body }), []);
   const chunks = (ids: string[]) => Array.from({ length: Math.ceil(ids.length / 100) }, (_, k) => ids.slice(k * 100, k * 100 + 100));
@@ -249,14 +261,15 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
       <nav className="flex flex-wrap gap-1.5" aria-label={t("content.libraryView.razdely")}>
         {/* owner 09.12: «Видео» here = his video posts (drafts / approved / published) to open, edit and publish — not the montage
             start page; a new video starts from «Новое видео». */}
-        {([["", t("content.libraryView.tabAll")], ["carousel", t("content.libraryView.tabKarusel")], ...(video ? [["reel", t("content.libraryView.tabVideo")]] : [])] as const).map(([f, label]) => (
+        {/* P2-8: the format is chosen here only (the second «Любой формат» list is gone) */}
+        {([["", t("content.libraryView.tabAll")], ["carousel", t("content.libraryView.tabKarusel")], ...(video ? [["reel", t("content.libraryView.tabVideo")]] : []), ["story", t("content.wp4.lib.tabStory")], ["post", t("content.wp4.lib.tabPost")]] as const).map(([f, label]) => (
           <button key={f || "all"} type="button" aria-pressed={format === f} data-testid={`library-tab-${f || "all"}`} onClick={() => setFormat(f)}
             className={clsx("rounded-full px-3 py-1.5 text-sm font-semibold", format === f ? "bg-primary text-white" : "bg-white text-muted ring-1 ring-line hover:text-ink")}>{label}</button>
         ))}
-        {video && format === "reel" && canWrite && <Link href="/content/video" data-testid="library-new-video" className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-primary ring-1 ring-primary/40 hover:bg-primary/5">+ {t("content.libraryView.newVideo")}</Link>}
+        {video && format === "reel" && canWrite && <Link href="/content/video" data-testid="library-new-video" className="btn-primary ml-auto min-h-[40px] px-3">+ {t("content.libraryView.newVideo")}</Link>}
         {threads && <Link href="/content/threads" className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-muted ring-1 ring-line hover:text-ink">{t("content.libraryView.tabThreads")}</Link>}
       </nav>
-      <LibraryToolbar query={q} onQuery={setQ} sort={sort} onSort={setSort} layout={layout} onLayout={chooseLayout} searchRef={searchRef} format={format} onFormat={setFormat} formats={FORMATS.map((f) => ({ value: f, label: formatLabel(f) }))}
+      <LibraryToolbar query={q} onQuery={setQ} sort={sort} onSort={setSort} layout={layout} onLayout={chooseLayout} searchRef={searchRef}
         canSelect={canWrite && totalCount > 0} selecting={selecting} onToggleSelect={() => { setSelecting((v) => !v); setPicked(new Set()); setBulk({ busy: false, result: "" }); }} status={statusRow}>
         <button type="button" className={clsx("btn-ghost px-3", fav && "border-primary text-primary")} aria-pressed={fav} onClick={() => setFav((v) => !v)}>★ {t("content.libraryView.izbrannoe")}{fav || favCount ? ` · ${favCount}` : ""}</button>
         {canWrite && <ManageTags tags={tags} businesses={writable} defaultBusiness={biz || writable[0]} busy={bulk.busy} onRename={renameTag} onDelete={setDelTag} onCreate={createTag} />}
@@ -267,9 +280,18 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
         </div>
       )}
 
-      {video && format === "reel" && <VideoDrafts biz={biz} />}
+      {video && format === "reel" && <VideoDrafts biz={biz} projects={draftList} />}
+      {video && drafts && "error" in drafts && (format === "reel" || format === "") && (
+        <p role="alert" className="card flex flex-wrap items-center gap-2 p-3 text-sm" data-testid="library-drafts-error">{t("content.wp4.lib.draftsError")}<button type="button" className="btn-ghost ml-auto px-3" onClick={() => void loadDrafts()}>{t("content.libraryView.povtorit")}</button></p>
+      )}
+      {video && format === "" && draftN > 0 && (
+        <details className="card p-3" data-testid="library-drafts-all">
+          <summary className="cursor-pointer text-sm font-semibold">{t("content.wp4.lib.draftsInAll", { n: draftN })}</summary>
+          <div className="mt-3"><VideoDrafts biz={biz} projects={draftList} /></div>
+        </details>
+      )}
 
-      {best.length > 0 && !filtered && (
+      {best.length > 0 && !filtered && !format && (
         <section className="space-y-2">
           <h2 className="h2">{best.some((b) => b.score !== null) ? t("content.libraryView.luchshie") : t("content.libraryView.utverzhdyonnyeIOpublikovannye")}</h2>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -286,8 +308,8 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
 
       {settled.map((st) => (
         <div key={st.id} role={st.outcome === "failed" ? "alert" : "status"} className="card flex flex-wrap items-center gap-2 p-3 text-sm" data-testid="job-toast">
-          <span><strong translate="no">{st.title}</strong> — {st.outcome === "ready" ? t("content.libraryView.karuselGotova") : st.outcome === "failed" ? t("content.libraryView.karuselNeSozdalas") : t("content.libraryView.sozdanieOstanovleno")}</span>
-          <Link className="btn-ghost ml-auto px-3" href={withReturnTo(`/content/posts/${st.id}`, here)}>{t("content.libraryView.otkrytKarusel")}</Link>
+          <span><strong translate="no">{st.title}</strong> — {settledText(st.format, st.outcome)}</span>
+          <Link className="btn-ghost ml-auto px-3" href={withReturnTo(`/content/posts/${st.id}`, here)}>{t("content.wp4.lib.open")}</Link>
           <button type="button" className="btn-quiet px-2" aria-label={t("content.libraryView.zakryt")} onClick={() => setSettled((cur) => cur.filter((x) => x.id !== st.id))}>×</button>
         </div>
       ))}
@@ -296,10 +318,25 @@ export function LibraryView({ businesses, writable, scope = "all", threads = fal
         : !data ? <AfterDelay><EmptyState type="loading" rows={3} /></AfterDelay>
         : !items.length ? (filtered
           ? <EmptyState type="filtered" title={t("content.libraryView.nichegoNeNaydeno")} text={t("content.libraryView.izmenitePoisk")} action={<button type="button" className="btn-primary px-3" onClick={resetFilters}>{t("content.libraryView.sbrositFiltry")}</button>} />
+          : format === "reel" && video && drafts === null
+            ? <AfterDelay><EmptyState type="loading" rows={2} /></AfterDelay>
+          : format === "reel"
+            ? <EmptyState type="first" title={t("content.wp4.lib.reelEmpty")} text={draftN > 0 ? t("content.wp4.lib.reelEmptyDrafts") : t("content.wp4.lib.reelEmptyText")}
+                action={canWrite ? <Link href="/content/video" className="btn-primary px-3">+ {t("content.libraryView.newVideo")}</Link> : undefined} />
+          : format
+            ? <EmptyState type="first" title={t("content.wp4.lib.formatEmpty", { what: formatLabel(format as Item["format"]) })} text={t("content.libraryView.zdesPoyavyatsya")}
+                action={canWrite ? <Link href={format === "carousel" ? "/content/studio?format=carousel" : `/content/studio?new=1&format=${format}`} className="btn-primary px-3">{t("content.wp4.lib.formatNew", { what: formatLabel(format as Item["format"]) })}</Link> : undefined} />
           : <EmptyState type="first" title={t("content.libraryView.bibliotekaPusta")} text={t("content.libraryView.zdesPoyavyatsya")} action={<Link href="/content/studio" className="btn-primary px-3">{t("content.libraryView.novyyPost")}</Link>} />)
         : (
           <>
-            {grouped
+            {format === "reel" && !status && grouped
+              ? <div className="space-y-5" data-testid="library-reel-groups">{reelGroups(items).map((g) => (
+                  <section key={g.key} className="space-y-2" aria-label={g.title} data-reel-group={g.key}>
+                    <h2 className="h2">{g.title} <span className="text-small font-normal text-muted">{g.items.length}</span></h2>
+                    <ul className={grid}>{g.items.map((it) => <li key={it.id}>{card(it)}</li>)}</ul>
+                  </section>
+                ))}</div>
+              : grouped
               ? <DateSections items={items} at={(it) => (sort === "date" ? it.at : it.updatedAt)} keyOf={(it) => it.id} gridClass={grid}
                   dayPicked={selecting && canWrite ? (xs) => { const n = xs.filter((x) => picked.has(x.id)).length; return n === 0 ? "none" : n === xs.length ? "all" : "some"; } : undefined}
                   onPickDay={selecting && canWrite ? (xs, on) => setPicked((cur) => { const n = new Set(cur); xs.forEach((x) => (on ? n.add(x.id) : n.delete(x.id))); return n; }) : undefined}

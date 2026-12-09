@@ -3,6 +3,8 @@
  * Любая ошибка превращается в ApiError с конкретным русским текстом: нет сети, сессия истекла,
  * нет прав, неверные данные (текст сервера), сбой сервера. Ни одного «Не получилось» без причины.
  */
+import { t } from "@/i18n";
+
 export type ApiErrorKind = "network" | "auth" | "forbidden" | "not_found" | "validation" | "conflict" | "server" | "unknown";
 
 export class ApiError extends Error {
@@ -75,9 +77,21 @@ export async function api<T = unknown>(url: string, opts: ApiOptions = {}): Prom
   return (json ? data : text) as T;
 }
 
-/** Текст для показа пользователю из любого пойманного исключения. */
-export function errorMessage(e: unknown, fallback = "Неизвестная ошибка. Обновите страницу и повторите."): string {
+/** Our own messages are written for people (in Russian or Latvian); a browser's own one («Failed to fetch», a WebCodecs error) is English. */
+const HUMAN = /[\u0400-\u04FFĀ-žā]/u;
+const NETWORKISH = /fetch|network|load failed|connection|timed? ?out|offline/i;
+
+/**
+ * Текст для показа пользователю из любого пойманного исключения. A raw browser/library error (English, a class name)
+ * never reaches the screen: the person gets «what happened and what to press», the original goes to the console.
+ */
+export function errorMessage(e: unknown, fallback?: string): string {
   if (e instanceof ApiError) return e.message;
-  if (e instanceof Error && e.message) return e.message;
-  return fallback;
+  if (e instanceof Error && e.message && HUMAN.test(e.message)) return e.message;
+  if (e instanceof Error && e.name === "AbortError") return t("content.wp4.err.aborted");
+  if (e !== undefined && e !== null) { try { console.warn("[errorMessage]", e); } catch { /* no console */ } }
+  // the caller's own text («Экспорт не удался») says more than the generic one
+  if (fallback) return fallback;
+  if (e instanceof Error && NETWORKISH.test(e.message)) return t("content.wp4.err.network");
+  return t("content.wp4.err.unknown");
 }

@@ -1,12 +1,15 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { api } from "@/lib/api-client";
+import { t } from "@/i18n";
+import { api, errorMessage } from "@/lib/api-client";
+import { answerLost, genPhase, readGen, runSaved, weekSig, writeGen, type GenMark } from "@/lib/content/wp4/threads-state";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { StatusPill } from "@/components/ui/status-pill";
 import { useToast } from "@/components/ui/toast";
 import { addDaysYmd } from "@/lib/content/d/pure";
+import { ymd } from "@/lib/time";
 import { THREADS_MAX_CHARS, THREADS_WEEK, mondayOf, threadsKindLabel, threadsLength, threadsPostKinds, threadsProblemText, threadsRuleProblems, type ThreadsPostKind, type ThreadsSlot } from "@/lib/content/threads-rules";
 import { IdeaScoreBars } from "@/components/content/ie/idea-score-bars";
 import type { ThreadsPostView } from "@/lib/content/d/threads-week";
@@ -15,7 +18,7 @@ import type { ReplyTask } from "@/lib/content/threads-replies";
 type Biz = "polar" | "homestory";
 type Lang = "ru" | "lv" | "en";
 type Week = { business: Biz; weekStart: string; posts: ThreadsPostView[]; replyTasks: { day: number; tasks: ReplyTask[] }[]; publishEnabled: boolean; slots?: ThreadsSlot[] };
-type Gen = { saved: number; keptApproved: number; keptPlan: number; rejected: { slot: string; problems: string[] }[] };
+type Gen = { saved: number; keptApproved: number; keptPlan: number; keptEdited?: number; rejected: { slot: string; problems: string[] }[] };
 type Filter = "all" | "draft" | "approved" | "queued";
 
 const BIZ_NAME: Record<Biz, string> = { polar: "Polar", homestory: "HomeStory" };
@@ -23,31 +26,82 @@ const DAYS = ["Понедельник", "Вторник", "Среда", "Чет�
 const LANGS: { id: Lang; label: string }[] = [{ id: "ru", label: "Русский" }, { id: "lv", label: "Latviešu" }, { id: "en", label: "English" }];
 const dm = new Intl.DateTimeFormat("ru-RU", { timeZone: "UTC", day: "numeric", month: "short" });
 const dayLabel = (iso: string) => dm.format(new Date(`${iso}T00:00:00Z`));
-const thisMonday = () => mondayOf(new Date());
+// the week of today in Riga (UTC would still say «last week» on Monday night 00:00–02:00/03:00)
+const thisMonday = () => mondayOf(new Date(`${ymd(new Date())}T12:00:00Z`));
+
+const FILTERS: readonly Filter[] = ["all", "draft", "approved", "queued"];
+const urlParam = (k: string) => { try { return new URL(window.location.href).searchParams.get(k); } catch { return null; } };
+const setUrlParams = (patch: Record<string, string | null>) => {
+  try {
+    const url = new URL(window.location.href);
+    for (const [k, v] of Object.entries(patch)) { if (v === null) url.searchParams.delete(k); else url.searchParams.set(k, v); }
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
+  } catch { /* only the address bar */ }
+};
+const store = { get: (k: string) => { try { return window.sessionStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { if (v) window.sessionStorage.setItem(k, v); else window.sessionStorage.removeItem(k); } catch { /* storage blocked */ } } };
 
 export function ThreadsView({ businesses, scope = "all", languages, canWrite, publishEnabled }: { businesses: Biz[]; scope?: Biz | "all"; languages: Partial<Record<Biz, Lang>>; canWrite: boolean; publishEnabled: boolean }) {
   const toast = useToast();
   const [pick, setPick] = useState<Biz>(businesses[0] ?? "polar");
   // Бизнес берём из общего переключателя в шапке; свой переключатель нужен только когда виден «Все».
   const business: Biz = businesses.length === 1 ? businesses[0] : scope === "all" ? pick : scope;
-  const [weekStart, setWeekStart] = useState(thisMonday());
-  const [lang, setLang] = useState<Lang>(languages[business] ?? "ru");
+  // P2-12: the week and the filter live in the address, the wish and the language in the tab — a reload or «Назад» keeps them
+  const [weekStart, setWeekStartState] = useState(thisMonday());
+  const [lang, setLangState] = useState<Lang>(languages[business] ?? "ru");
   const [data, setData] = useState<Week | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [gen, setGen] = useState<GenMark | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const [confirmGen, setConfirmGen] = useState(false);
-  const [focus, setFocus] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
+  const [focus, setFocusState] = useState("");
+  const [filter, setFilterState] = useState<Filter>("all");
   const [note, setNote] = useState<string | null>(null);
+  const restored = useRef(false);
 
-  useEffect(() => { setLang(languages[business] ?? "ru"); }, [business, languages]);
+  useEffect(() => {
+    if (!restored.current) {
+      restored.current = true;
+      const w = urlParam("w"); if (w && /^\d{4}-\d{2}-\d{2}$/.test(w)) setWeekStartState(mondayOf(new Date(`${w}T12:00:00Z`)));
+      const f = urlParam("f"); if (f && (FILTERS as readonly string[]).includes(f)) setFilterState(f as Filter);
+    }
+    const l = store.get(`gp-wp4-threads-lang:${business}`);
+    setLangState(l === "ru" || l === "lv" || l === "en" ? l : languages[business] ?? "ru");
+  }, [business, languages]);
+  useEffect(() => { setFocusState(store.get(`gp-wp4-threads-focus:${business}:${weekStart}`) ?? ""); }, [business, weekStart]);
+  const setWeekStart = (w: string) => { setWeekStartState(w); setUrlParams({ w: w === thisMonday() ? null : w }); };
+  const setFilter = (f: Filter) => { setFilterState(f); setUrlParams({ f: f === "all" ? null : f }); };
+  const setLang = (l: Lang) => { setLangState(l); store.set(`gp-wp4-threads-lang:${business}`, l); };
+  const setFocus = (v: string) => { setFocusState(v); store.set(`gp-wp4-threads-focus:${business}:${weekStart}`, v); };
 
   const load = useCallback(async () => {
-    try { setData(await api<Week>(`/api/content/threads?business=${business}&week=${weekStart}`)); setErr(null); }
-    catch (e) { setErr(e instanceof Error ? e.message : "Не загрузилось"); }
+    try { const w = await api<Week>(`/api/content/threads?business=${business}&week=${weekStart}`); setData(w); setErr(null); return w; }
+    catch (e) { setErr(errorMessage(e)); return null; }
   }, [business, weekStart]);
   useEffect(() => { setData(null); void load(); }, [load]);
+
+  // A week that is being written survives a reload and a closed tab: the request goes on on the server, the mark (business, week, start,
+  // the posts before) stays in this browser, and the page waits for the week to change — with the phase and the seconds, not a blind spinner.
+  useEffect(() => { setGen(readGen(business, weekStart)); }, [business, weekStart]);
+  useEffect(() => {
+    if (!gen) return;
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(tick);
+  }, [gen]);
+  const latest = useRef({ load, toast });
+  useEffect(() => { latest.current = { load, toast }; });
+  useEffect(() => {
+    if (!gen || generating) return; // this tab is still waiting for its own answer
+    const poll = window.setInterval(async () => {
+      const w = await latest.current.load();
+      const mark = readGen(business, weekStart);
+      if (!mark) { setGen(null); return; }
+      if (w && runSaved(w.posts, mark)) { writeGen(business, weekStart, null); setGen(null); latest.current.toast.ok(t("content.wp4.threads.doneLater")); }
+      else if (Date.now() - mark.at > 5 * 60_000) { writeGen(business, weekStart, null); setGen(null); setNote(t("content.wp4.threads.lost")); }
+    }, 5000);
+    return () => window.clearInterval(poll);
+  }, [gen, generating, business, weekStart]);
 
   const posts = data?.posts ?? [];
   const own = posts.filter((p) => !p.fromPlan);
@@ -65,16 +119,27 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
 
   async function generate() {
     setConfirmGen(false); setGenerating(true); setNote(null);
+    const mark: GenMark = { at: Date.now(), sig: weekSig(posts) };
+    writeGen(business, weekStart, mark); setGen(mark); setNow(Date.now());
     try {
       const r = await api<Gen>("/api/content/threads", { method: "POST", body: { action: "generate", business, weekStart, language: lang, focus: focus.trim() || undefined } });
       const bits = [`Готово: ${r.saved} ${r.saved === 1 ? "пост" : "постов"}.`];
+      if (r.keptEdited) bits.push(t("content.wp4.threads.keptEdited", { n: r.keptEdited }));
       if (r.keptApproved) bits.push(`Одобренные остались: ${r.keptApproved}.`);
       if (r.keptPlan) bits.push(`Из плана: ${r.keptPlan}.`);
       if (r.rejected.length) bits.push(`Не прошли проверку и пусты: ${r.rejected.length}. Напишите их сами или соберите заново.`);
       setNote(bits.join(" ")); toast.ok("Неделя собрана");
+      store.set(`gp-wp4-threads-focus:${business}:${weekStart}`, "");
       await load();
-    } catch (e) { toast.error(e); } finally { setGenerating(false); }
+      writeGen(business, weekStart, null); setGen(null);
+    } catch (e) {
+      // no answer (network, 502/504) ≠ a failed run: the week may still be written on the server — keep the mark and wait for it
+      if (answerLost(e)) setNote(t("content.wp4.threads.waitServer"));
+      else { writeGen(business, weekStart, null); setGen(null); toast.error(e); }
+    } finally { setGenerating(false); }
   }
+  const waiting = generating || !!gen;
+  const phase = gen ? genPhase(now - gen.at) : null;
 
   async function approveAll() {
     const ok = posts.filter((p) => p.status === "draft" && !p.problems.length && !p.queued);
@@ -117,7 +182,7 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
           <div className="space-y-2">
             <input className="input" value={focus} maxLength={600} onChange={(e) => setFocus(e.target.value)} placeholder="Пожелание на неделю (необязательно): тема, повод, что не повторять" aria-label="Пожелание на неделю" />
             <div className="flex flex-wrap items-center gap-2">
-              <button className="btn-primary min-h-[44px]" disabled={generating || past} onClick={() => (hasDrafts ? setConfirmGen(true) : void generate())}>{generating ? "Собираем…" : hasDrafts ? "Перегенерировать неделю" : "Собрать неделю"}</button>
+              <button className="btn-primary min-h-[44px]" disabled={waiting || past} onClick={() => (hasDrafts ? setConfirmGen(true) : void generate())}>{waiting ? "Собираем…" : hasDrafts ? "Перегенерировать неделю" : "Собрать неделю"}</button>
               {posts.length > 0 && <button className="btn-ghost min-h-[44px]" onClick={copyWeek}>Копировать неделю</button>}
               {past && <span className="text-small text-muted">Неделя прошла: собрать можно текущую или следующую.</span>}
             </div>
@@ -126,11 +191,11 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
         {note && <p role="status" className="text-small text-ink-2">{note}</p>}
       </header>
 
-      {generating && (
-        <div role="status" aria-busy="true" className="card space-y-2 p-4">
-          <div className="h-2 w-full overflow-hidden rounded-full bg-stone-2"><div className="h-full w-1/3 animate-pulse rounded-full bg-primary" /></div>
-          <p className="text-body font-semibold">Пишем неделю постов</p>
-          <p className="text-small text-muted">Обычно до двух минут. Не закрывайте вкладку.</p>
+      {waiting && phase && (
+        <div role="status" aria-busy="true" className="card space-y-2 p-4" data-testid="threads-generating">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-stone-2"><div className="h-full rounded-full bg-primary transition-[width] duration-1000" style={{ width: `${phase.percent}%` }} /></div>
+          <p className="text-body font-semibold">{t(phase.key)} <span className="font-normal tabular-nums text-muted">· {t("content.wp4.threads.elapsed", { s: phase.seconds })}</span></p>
+          <p className="text-small text-muted">{t("content.wp4.threads.canLeave")}</p>
         </div>
       )}
 
@@ -146,7 +211,7 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
             <span className="ml-auto text-small text-muted">{posts.length ? `Постов: ${posts.length} · одобрено ${approved.length}${withProblems ? ` · замечаний: ${withProblems}` : ""}` : ""}</span>
           </div>
 
-          {!posts.length && !generating && (
+          {!posts.length && !waiting && (
             <EmptyState kind="first" title="На этой неделе постов пока нет" text="Нажмите «Собрать неделю»: потом одобрите, поправите или уберёте каждый пост." />
           )}
 
@@ -179,7 +244,7 @@ export function ThreadsView({ businesses, scope = "all", languages, canWrite, pu
       )}
 
       <ConfirmDialog open={confirmGen} onClose={() => setConfirmGen(false)} onConfirm={generate} title="Перегенерировать неделю?"
-        description="Заменятся только черновики. Одобренные и посты из плана останутся." confirmLabel="Перегенерировать" />
+        description={t("content.wp4.threads.regenText")} confirmLabel="Перегенерировать" />
     </div>
   );
 }

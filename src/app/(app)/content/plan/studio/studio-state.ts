@@ -34,13 +34,14 @@ export function stagePercent(waited: number, done: boolean): number {
 }
 
 /** What the home composer «Контент-план» hands over: `?build=1&biz=&lang=&goal=`. Validated like the old plan page did; nothing starts by itself. */
-export type StudioHandoff = { business: Biz; language: LangCode; goal: string };
+/** `language: null` = the link named none (or junk): the studio uses the business language, not a fixed LV (P1-15). */
+export type StudioHandoff = { business: Biz; language: LangCode | null; goal: string };
 export function parseHandoff(sp: { build?: string | string[]; biz?: string | string[]; lang?: string | string[]; goal?: string | string[] }, allowed: readonly Biz[]): StudioHandoff | null {
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
   const biz = one(sp.biz);
   if (one(sp.build) !== "1" || (biz !== "polar" && biz !== "homestory") || !allowed.includes(biz)) return null;
   const lang = one(sp.lang);
-  return { business: biz, language: lang === "ru" || lang === "en" ? lang : "lv", goal: (one(sp.goal) ?? "").trim().slice(0, GOAL_MAX) };
+  return { business: biz, language: lang === "ru" || lang === "en" || lang === "lv" ? lang : null, goal: (one(sp.goal) ?? "").trim().slice(0, GOAL_MAX) };
 }
 
 /** The «Идей» stepper: «−» below 3 goes back to «все слоты», «+» from «все» starts at 8, the ends stay at 3 and 16. */

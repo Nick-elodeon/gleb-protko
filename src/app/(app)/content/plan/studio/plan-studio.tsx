@@ -7,7 +7,8 @@ import { t } from "@/i18n";
 import { useLocale } from "@/i18n/provider";
 import { useToast } from "@/components/ui/toast";
 import { ConfirmDialog } from "@/components/ui/confirm";
-import { LanguagePicker, type LangCode } from "@/components/content/language-picker";
+import { LanguagePicker } from "@/components/content/language-picker";
+import { defaultLangFor, isPlanLang, readLastLang, saveLastLang, type PlanLang } from "@/lib/content/wp4/plan-lang";
 import { ideaStarters } from "@/lib/content/ie/starters";
 import { enumLabel } from "@/lib/content/ie/labels";
 import type { IdeaNetwork } from "@/lib/content/ie/taxonomy";
@@ -23,12 +24,13 @@ type RunView = {
 const BIZ: Record<string, string> = { polar: "Polar", homestory: "HomeStory" };
 const NETWORKS = ["instagram", "facebook", "threads"] as const;
 
-export function PlanStudio({ businesses, scope, aiReady, defaultLanguage, canWrite, userId, handoff = null }: { businesses: Biz[]; scope: Biz | "all"; aiReady: boolean; defaultLanguage: LangCode; canWrite: boolean; userId: string; handoff?: StudioHandoff | null }) {
+export function PlanStudio({ businesses, scope, aiReady, brandLang = {}, canWrite, userId, handoff = null }: { businesses: Biz[]; scope: Biz | "all"; aiReady: boolean; brandLang?: Readonly<Record<string, PlanLang>>; canWrite: boolean; userId: string; handoff?: StudioHandoff | null }) {
   const locale = useLocale();
   const toast = useToast();
   const draftKey = `gp-plan-studio:${userId}`;
   const initialSel: Biz[] = businesses.length === 1 ? businesses : scope === "all" ? businesses : [scope];
-  const [draft, setDraft] = useState<StudioDraft>({ businesses: initialSel, weeks: 2, trial: true, goal: "", networks: ["instagram", "facebook", "threads"], language: defaultLanguage, audience: "", ideaCount: null, at: 0 });
+  // P1-15: the plan language follows the business of the header (its brand language), or the last language picked for it — never a fixed LV
+  const [draft, setDraft] = useState<StudioDraft>({ businesses: initialSel, weeks: 2, trial: true, goal: "", networks: ["instagram", "facebook", "threads"], language: defaultLangFor(initialSel, brandLang), audience: "", ideaCount: null, at: 0 });
   const [storageError, setStorageError] = useState(false);
   const [restored, setRestored] = useState(false);
   const [run, setRun] = useState<RunView | null>(null);
@@ -51,17 +53,21 @@ export function PlanStudio({ businesses, scope, aiReady, defaultLanguage, canWri
     } catch { setStorageError(true); }
     // the home composer hands over goal, business and language in the address: that beats the tab draft, and nothing starts until a click
     if (handoff) {
-      const next: StudioDraft = { ...(base ?? draft), businesses: [handoff.business], language: handoff.language, goal: handoff.goal, at: Date.now() };
+      const next: StudioDraft = { ...(base ?? draft), businesses: [handoff.business], language: handoff.language ?? defaultLangFor([handoff.business], brandLang, readLastLang([handoff.business])), goal: handoff.goal, at: Date.now() };
       setDraft(next);
       try { window.sessionStorage.setItem(draftKey, JSON.stringify(next)); } catch { setStorageError(true); }
       try { const url = new URL(window.location.href); for (const k of ["build", "goal", "biz", "lang"]) url.searchParams.delete(k); window.history.replaceState(window.history.state, "", url.toString()); } catch { /* optional */ }
       requestAnimationFrame(() => goalRef.current?.focus());
     } else if (base) setDraft(base);
+    else { const remembered = readLastLang(initialSel); if (isPlanLang(remembered)) setDraft((d) => ({ ...d, language: remembered })); }
     setRestored(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const update = (patch: Partial<StudioDraft>) => {
     const next = { ...draft, ...patch, at: Date.now() };
+    // a picked language is remembered for these businesses; another set of businesses brings its own language (shown before «Собрать»)
+    if (patch.language) saveLastLang(next.businesses, patch.language);
+    else if (patch.businesses && patch.businesses.length) next.language = defaultLangFor(patch.businesses, brandLang, readLastLang(patch.businesses));
     setDraft(next);
     try { window.sessionStorage.setItem(draftKey, JSON.stringify(next)); setStorageError(false); } catch { setStorageError(true); }
   };
@@ -243,7 +249,7 @@ export function PlanStudio({ businesses, scope, aiReady, defaultLanguage, canWri
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="btn-ghost px-3" disabled={!ideas.length} onClick={() => void copy()}>{t("content.planList.copy")}</button>
                 <button type="button" className="btn-ghost px-3" disabled={!ideas.length} onClick={download}>{t("content.planList.download")}</button>
-                <Link href="/content/plan" className="btn-primary px-3">{t("content.planStudio.openPlan")}</Link>
+                <Link href="/content/plan?view=ideas" className="btn-primary px-3">{t("content.planStudio.openPlan")}</Link>
               </div>
             </div>
           )}

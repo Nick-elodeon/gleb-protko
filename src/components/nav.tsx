@@ -11,7 +11,7 @@ import { api } from "@/lib/api-client";
 import { DecisionsQuick } from "@/app/(app)/decisions/_components/quick";
 import {
   NAV_GROUPS, SETTINGS_ITEMS, CREATE_ACTIONS, GO_ACTIONS, BOTTOM_BAR, visible, countFor, isCardPath,
-  CREATE_ACTIONS_V2, V2_ITEMS, V2_BAR_LABEL, allLabel, ALL_SECTIONS_HREF, isAllSectionsActive, moreLabel, menuV2, barV2, goActionsV2, isV2Active, isInMoreV2,
+  CREATE_ACTIONS_V2, createAllowed, type CreateGate, V2_ITEMS, V2_BAR_LABEL, allLabel, ALL_SECTIONS_HREF, isAllSectionsActive, moreLabel, menuV2, barV2, goActionsV2, isV2Active, isInMoreV2,
   type Scope, type Counts, type NavItem, type NavItemId, type BarKey, type Action, type BadgeKey, type V2Item,
 } from "./nav-config";
 import { AiStatus, type AiStatusModel } from "./shell/ai-status";
@@ -256,17 +256,17 @@ export function Wordmark({ scope }: { scope: Scope }) {
 
 type Hit = { href: string; title: string; sub?: string; biz?: "polar" | "homestory"; kind: string; icon?: string };
 
-const commandsFor = (scope: Scope, v2Allowed?: NavItemId[]): Hit[] => {
+const commandsFor = (scope: Scope, v2Allowed?: NavItemId[], gate?: CreateGate): Hit[] => {
   const mk = (a: Action, kind: string): Hit => ({ href: a.href, title: a.label, kind, icon: a.icon, biz: a.only });
   const create = v2Allowed ? CREATE_ACTIONS_V2 : CREATE_ACTIONS;
   const go = v2Allowed ? goActionsV2(v2Allowed, scope) : GO_ACTIONS;
   return [
-    ...create.filter((a) => visible(a, scope)).map((a) => mk(a, tl("nav.nav.sozdat"))),
+    ...create.filter((a) => createAllowed(a, scope, gate)).map((a) => mk(a, tl("nav.nav.sozdat"))),
     ...go.filter((a) => visible(a, scope)).map((a) => mk(a, tl("nav.nav.pereyti"))),
   ];
 };
 
-export function CommandPalette({ open, onClose, scope, v2Allowed }: { open: boolean; onClose: () => void; scope: Scope; /** Новое меню: список видимых разделов. Без него — прежние команды. */ v2Allowed?: NavItemId[] }) {
+export function CommandPalette({ open, onClose, scope, v2Allowed, gate }: { open: boolean; onClose: () => void; scope: Scope; gate?: CreateGate; /** Новое меню: список видимых разделов. Без него — прежние команды. */ v2Allowed?: NavItemId[] }) {
   const router = useRouter();
   const uid = useId();
   const listId = `${uid}-list`;
@@ -281,7 +281,7 @@ export function CommandPalette({ open, onClose, scope, v2Allowed }: { open: bool
   useEffect(() => { if (open) { setQ(""); setFound([]); setFailed(null); setSel(0); } }, [open]);
 
   const term = q.trim();
-  const local = commandsFor(scope, v2Allowed).filter((c) => !term || c.title.toLowerCase().includes(term.toLowerCase()) || c.kind.toLowerCase().startsWith(term.toLowerCase()));
+  const local = commandsFor(scope, v2Allowed, gate).filter((c) => !term || c.title.toLowerCase().includes(term.toLowerCase()) || c.kind.toLowerCase().startsWith(term.toLowerCase()));
   const hits = term.length >= 2 ? [...found, ...local] : local;
 
   useEffect(() => {
@@ -352,13 +352,13 @@ export function CommandPalette({ open, onClose, scope, v2Allowed }: { open: bool
 
 // ---------------------------------------------------------------------------- шапка и меню «Создать»
 
-function CreateMenu({ scope, open, setOpen, hideButtonOnPhone, v2 }: { scope: Scope; open: boolean; setOpen: (v: boolean) => void; hideButtonOnPhone?: boolean; v2?: boolean }) {
+function CreateMenu({ scope, open, setOpen, hideButtonOnPhone, v2, gate }: { scope: Scope; open: boolean; setOpen: (v: boolean) => void; hideButtonOnPhone?: boolean; v2?: boolean; gate?: CreateGate }) {
   const btn = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
   const [phone, setPhone] = useState(false);
   useEffect(() => { if (open) setPhone(window.matchMedia("(max-width: 639px)").matches); }, [open]);
-  const all = (v2 ? CREATE_ACTIONS_V2 : CREATE_ACTIONS).filter((a) => visible(a, scope));
+  const all = (v2 ? CREATE_ACTIONS_V2 : CREATE_ACTIONS).filter((a) => createAllowed(a, scope, gate));
   const items = all.filter((a) => !a.more);
   const extra = all.filter((a) => a.more);
   useEffect(() => { if (open) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); else setMore(false); }, [open]);
@@ -407,7 +407,7 @@ export type TopBarV2 = { allowed: NavItemId[]; user: string; ai: AiStatusModel |
 /** Нижняя панель просит открыть «Создать» (слот «+»). */
 export const OPEN_CREATE_EVENT = "gp:open-create";
 
-export function TopBar({ scope, v2 }: { scope: Scope; v2?: TopBarV2 }) {
+export function TopBar({ scope, v2, gate }: { scope: Scope; v2?: TopBarV2; /** flags/rights for gated «Создать» entries (video) */ gate?: CreateGate }) {
   const { pick } = useScopePicker();
   const [palette, setPalette] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -442,11 +442,11 @@ export function TopBar({ scope, v2 }: { scope: Scope; v2?: TopBarV2 }) {
         {v2?.ai && <AiStatus model={v2.ai} />}
         {v2?.showStop && <StopAllButton />}
         <DecisionsQuick />
-        <CreateMenu scope={scope} open={menu} setOpen={setMenu} hideButtonOnPhone={v2 ? v2.plusInBar : fab} v2={!!v2} />
+        <CreateMenu scope={scope} open={menu} setOpen={setMenu} hideButtonOnPhone={v2 ? v2.plusInBar : fab} v2={!!v2} gate={gate} />
         {v2 && <Link href="/settings/profile" className="hidden rounded-full focus-visible:ring-2 focus-visible:ring-ink md:block" aria-label={tl("nav.nav.profil", { user: v2.user })}><Avatar name={v2.user || "?"} size={32} /></Link>}
       </div>
       {fab && !menu && <button type="button" onClick={() => setMenu(true)} aria-label={tl("nav.nav.sozdat")} aria-haspopup="menu" className="fixed right-4 z-fab flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-pop sm:hidden" style={{ bottom: "calc(72px + env(safe-area-inset-bottom))" }}><Icon name="plus" className="h-6 w-6" /></button>}
-      <CommandPalette open={palette} onClose={() => setPalette(false)} scope={scope} v2Allowed={v2?.allowed} />
+      <CommandPalette open={palette} onClose={() => setPalette(false)} scope={scope} v2Allowed={v2?.allowed} gate={gate} />
     </>
   );
 }

@@ -277,14 +277,14 @@ export function CalendarPage({ brands, canCreate }: { brands: readonly Brand[]; 
       {filtersOn && rawInRange ? <button type="button" className="cal-btn" onClick={resetAll}>{t('cal.filter.reset')}</button>
         : <><p>{t('cal.empty.body')}</p>
           {writable.size > 0 ? <div className="cal-empty-actions">
-            <Link className="cal-btn cal-btn-primary" href="/content/plan" prefetch={false}>{t('cal.empty.primary.noPlan')}</Link>
+            <Link className="cal-btn cal-btn-primary" href="/content/plan/studio" prefetch={false}>{t('cal.empty.primary.noPlan')}</Link>
             <button type="button" className="cal-btn" onClick={(event) => openQuick(addDayDefault, event.currentTarget)}>{t('cal.empty.secondary')}</button>
           </div> : null}</>}
     </section> : null}
 
     <div className="cal-body" data-loading={loading ? '' : undefined}>{body}</div>
 
-    {shown.data.undatedCount > 0 ? <p className="cal-undated"><Link className="cal-link" href="/content/plan" prefetch={false}>{t('cal.tip.undated')}: {shown.data.undatedCount}</Link></p> : null}
+    {shown.data.undatedCount > 0 ? <p className="cal-undated"><Link className="cal-link" href="/content/plan?view=ideas" prefetch={false}>{t('cal.tip.undated')}: {shown.data.undatedCount}</Link></p> : null}
     <p id="cal-shortcuts" className="cal-sr">{t('cal.a11y.shortcuts')}</p>
     <p className="cal-sr" role="status" aria-live="polite">{mover.live}</p>
     <p className="cal-sr" role="status">{!loading ? t('cal.a11y.loaded', { n: shown.entries.length }) : ''}</p>

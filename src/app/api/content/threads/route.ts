@@ -6,6 +6,9 @@ import { UserError } from "@/lib/crm/errors";
 import { approveThreadsPost, editThreadsPost, generateThreadsWeek, listThreadsWeek, publishThreadsPost, removeThreadsPost } from "@/lib/content/d/threads-week";
 import { isMonday, mondayOf, threadsLanguages, threadsPostKinds } from "@/lib/content/threads-rules";
 
+/** «Собрать неделю» writes eleven posts with the model (about two minutes): the request may run that long. */
+export const maxDuration = 300;
+
 const Biz = z.enum(["polar", "homestory"]);
 const Ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const Id = z.string().uuid();

@@ -59,3 +59,20 @@ export function libraryUrl(f: { q: string; status: string; format: string; fav: 
   const s = p.toString();
   return `/content/library${s ? `?${s}` : ""}`;
 }
+
+/** Library «Видео» (owner 09.12): video posts by where they are — drafts (in work, waiting, with a problem), approved (to go out), published. */
+export type ReelGroupKey = "draft" | "approved" | "published";
+const REEL_APPROVED = new Set(["approved", "scheduled", "publishing"]);
+const REEL_PUBLISHED = new Set(["published", "published_partial", "uncertain"]);
+export const reelGroupOf = (shown: string): ReelGroupKey => (REEL_PUBLISHED.has(shown) ? "published" : REEL_APPROVED.has(shown) ? "approved" : "draft");
+export function reelGroups<T extends { shown: string }>(items: readonly T[]): { key: ReelGroupKey; title: string; items: T[] }[] {
+  const order: ReelGroupKey[] = ["draft", "approved", "published"];
+  const title: Record<ReelGroupKey, string> = { draft: t("content.wp4.lib.reelDrafts"), approved: t("content.wp4.lib.reelApproved"), published: t("content.wp4.lib.reelPublished") };
+  return order.map((key) => ({ key, title: title[key], items: items.filter((i) => reelGroupOf(i.shown) === key) })).filter((g) => g.items.length > 0);
+}
+
+/** The line of a finished job: names what was made (not «карусель» for a video). */
+export function settledText(format: Fmt, outcome: "ready" | "failed" | "stopped"): string {
+  const what = formatLabel(format);
+  return outcome === "ready" ? t("content.wp4.lib.jobReady", { what }) : outcome === "failed" ? t("content.wp4.lib.jobFailed", { what }) : t("content.wp4.lib.jobStopped", { what });
+}

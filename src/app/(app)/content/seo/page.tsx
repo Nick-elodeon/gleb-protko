@@ -8,6 +8,8 @@ import { listSeoRuns, seoView } from "@/lib/seo/runs";
 import { CATEGORY_LABELS, entryText, sparklinePoints, type Report } from "@/lib/content-core/seo-audit-report";
 import { SeoActions, SeoStart } from "@/components/seo/controls";
 import { t as tl } from "@/i18n";
+import { formatInTimeZone } from "date-fns-tz";
+import { TZ } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 const SEV: Record<string, [string, Tone]> = { critical: ["Критично", "bad"], warning: ["Важно", "warn"], info: ["Заметка", "neutral"] };
@@ -61,7 +63,7 @@ export default async function Seo({ searchParams }: { searchParams: Promise<{ ru
         </>
       )}
       {runs.length > 1 && <section className="mt-8" aria-label={tl("content.seo.proshlyeProverki")}><h3 className="mb-2 font-semibold">{tl("content.seo.proshlyeProverki")}</h3>
-        <ul className="card divide-y divide-line">{runs.map((r) => <li key={r.id}><Link href={`/content/seo?run=${r.id}`} className="row-link flex flex-wrap gap-3 p-3 text-sm"><span className="num text-muted">{r.createdAt.toISOString().slice(0, 16).replace("T", " ")}</span><span className="min-w-0 flex-1 truncate">{new URL(r.url).host}</span><span className="text-muted">{STATUS[r.status] ?? r.status}</span><span className="num font-semibold">{r.score ?? "—"}</span></Link></li>)}</ul></section>}
+        <ul className="card divide-y divide-line">{runs.map((r) => <li key={r.id}><Link href={`/content/seo?run=${r.id}`} className="row-link flex flex-wrap gap-3 p-3 text-sm"><span className="num text-muted">{formatInTimeZone(r.createdAt, TZ, "yyyy-MM-dd HH:mm")}</span><span className="min-w-0 flex-1 truncate">{new URL(r.url).host}</span><span className="text-muted">{STATUS[r.status] ?? r.status}</span><span className="num font-semibold">{r.score ?? "—"}</span></Link></li>)}</ul></section>}
     </div>
   );
 }

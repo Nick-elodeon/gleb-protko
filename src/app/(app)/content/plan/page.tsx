@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { loadFeatureFlags } from "@/lib/auth/flags";
@@ -8,15 +8,19 @@ import { aiReady } from "@/lib/ai";
 import { getBrand } from "@/lib/posts";
 import { getScope } from "@/lib/scope";
 import { ymd } from "@/lib/time";
+import { PLAN_VIEW_COOKIE, planViewHref, planViewOf, rememberedPlanView } from "@/lib/content/wp4/plan-view";
+import { brandFirstLang, type PlanLang } from "@/lib/content/wp4/plan-lang";
 import { PlanBoard } from "./plan-board";
+import { PlanViewTabs } from "./view-tabs";
 import { CalendarView } from "../calendar/calendar-view";
 
 export const dynamic = "force-dynamic";
 
-const VIEWS = [{ id: "plan", label: "План" }, { id: "calendar", label: "Календарь" }] as const;
-
-/** `?view=calendar` — неделя с постами и слотами (бывший `/content/calendar`). Без флага плана «План» показывает календарь: страница не пустая. */
-export default async function PlanPage({ searchParams }: { searchParams: Promise<{ view?: string; w?: string; build?: string; goal?: string; biz?: string; lang?: string }> }) {
+/**
+ * «План»: one row of views (P1-14) — «Идеи» (the week board), «Календарь» (`?view=calendar`, its own День/Неделя/Месяц), «Список» (`?pl=list`).
+ * A bare `/content/plan` opens the view the person used last (cookie). Without the plan flag only the calendar exists.
+ */
+export default async function PlanPage({ searchParams }: { searchParams: Promise<{ view?: string; w?: string; wk?: string; g?: string; pl?: string; idea?: string; run?: string; build?: string; goal?: string; biz?: string; lang?: string }> }) {
   const sp = await searchParams;
   const s = await requireSession("viewer");
   // the old home hand-off `/content/plan?build=1&goal&biz&lang` now lives in the studio (it validates and prefills; nothing starts by itself)
@@ -26,32 +30,27 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
     redirect(`/content/plan/studio?${q}`);
   }
   const planOn = (await loadFeatureFlags())["content.plan"] === true;
-  if (sp.view === "calendar" || !planOn) {
+  if (!planOn) return <CalendarView />;
+  const named = planViewOf(sp);
+  if (!named) redirect(planViewHref(rememberedPlanView((await cookies()).get(PLAN_VIEW_COOKIE)?.value)));
+  if (named === "calendar") {
     return (
       <div className="space-y-4">
-        {planOn && (
-          <nav aria-label="Вид" className="flex gap-1.5">
-            {VIEWS.map((v) => <Link key={v.id} href={v.id === "plan" ? "/content/plan" : "/content/plan?view=calendar"} aria-current={v.id === "calendar" ? "page" : undefined} className={`chip-btn chip border px-3 py-1.5 ${v.id === "calendar" ? "border-primary bg-primary text-white" : "border-line bg-white"}`}>{v.label}</Link>)}
-          </nav>
-        )}
+        <PlanViewTabs current="calendar" />
         <CalendarView />
       </div>
     );
   }
-  // the language of a new plan: the brand default (lv for both brands); with two businesses in the scope — lv
-  const only = s.businesses.length === 1 ? await getBrand(s.businesses[0]!).catch(() => null) : null;
-  const first = only?.defaultLanguages?.[0];
-  const defaultLanguage = first === "ru" || first === "en" ? first : "lv";
+  // P1-15: every business's own language (a RU brand writes RU); the board and the idea window start from it, never from a fixed LV
+  const brandLang = Object.fromEntries(await Promise.all(s.businesses.map(async (b) => [b, brandFirstLang((await getBrand(b).catch(() => null))?.defaultLanguages)] as const))) as Record<string, PlanLang>;
   const ideas = await ideaViewsWithPosts(await listIdeas(s, { limit: 400 }));
   return (
     <div className="space-y-4">
-      <nav aria-label="Вид" className="flex gap-1.5">
-        {VIEWS.map((v) => <Link key={v.id} href={v.id === "plan" ? "/content/plan" : "/content/plan?view=calendar"} aria-current={v.id === "plan" ? "page" : undefined} className={`chip-btn chip border px-3 py-1.5 ${v.id === "plan" ? "border-primary bg-primary text-white" : "border-line bg-white"}`}>{v.label}</Link>)}
-      </nav>
-    <PlanBoard
-      initialIdeas={ideas} businesses={s.businesses} scope={await getScope()} today={ymd(new Date())} aiReady={await aiReady()}
-      defaultLanguage={defaultLanguage} canWrite={s.businesses.some((b) => can(s, "content.write", { business: b }))} canApprove={s.role === "owner" || s.flags.approve}
-    />
+      <PlanViewTabs current={named} />
+      <PlanBoard
+        initialIdeas={ideas} businesses={s.businesses} scope={await getScope()} today={ymd(new Date())} aiReady={await aiReady()}
+        brandLang={brandLang} canWrite={s.businesses.some((b) => can(s, "content.write", { business: b }))} canApprove={s.role === "owner" || s.flags.approve}
+      />
     </div>
   );
 }

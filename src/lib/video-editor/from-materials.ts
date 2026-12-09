@@ -249,7 +249,21 @@ export type FromMaterialsInput = { business: Business; materialIds: string[]; la
 export type FromMaterialsResult = {
   projectId: string; assetId: string; url: string; title: string; summary: string; seconds: number;
   segments: ClipSeg[]; broll: BrollSeg[]; costCents: number; framesSent: number;
+  /** the project's version saved last by the build (its words / translated captions are in it) and the number of its words */
+  version: number; words: number;
 };
+
+/**
+ * The speech of a rendered draft (16 kHz mono of `file`) through `recognise`; [] when the draft has no sound or no speech. Never throws:
+ * a failure leaves the project without words (the result says so) rather than failing a finished montage.
+ */
+export async function draftSpeech(file: string, recognise: (pcm16: Float32Array) => Promise<Word[]>): Promise<Word[]> {
+  const raw = await pcm(file).catch(() => Buffer.alloc(0));
+  if (raw.length < 4 * ANALYSIS_RATE) return [];
+  const samples = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length - (raw.length % 4)));
+  if (!speechSpans(rmsWindows(samples, ANALYSIS_RATE)).length) return [];
+  return recognise(samples).catch(() => []);
+}
 
 /** Gate reasons that close a video for any montage (not only its frames). */
 const HARD_BLOCK = new Set(["health_class", "minors", "sensitive", "on_hold", "deleted", "not_visual"]);
@@ -647,6 +661,10 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       c.words = heard.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
     }
     let speechMissed = false;
+    const recogniseDraft = async (pcm16: Float32Array) => {
+      const { recogniseMainOnServer } = await import("./main-speech");
+      return (await recogniseMainOnServer({ pcm: pcm16, assetId: null, materialId: clips[main ?? 0].m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => console.error("[from-materials] draft speech:", l) })).words;
+    };
     if (main !== null) {
       // «Новый ролик»: only the MAIN video's speech, on this server (stored words → the brand's engines by quality); b-roll has none
       const mc = clips[main];
@@ -774,8 +792,20 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       await ff(["-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", out]);
       if ((await stat(out)).size <= VIDEO_LIMITS.maxBytes * 0.95) break;
     }
+    // the words of the draft: the main speech on the output timeline. Lead 09.12 (Polar, main + 5 b-roll): the main video's speech was not
+    // recognised inside the build, the project was saved without words, and the editor then recognised the draft in the BROWSER (hung at
+    // 93 % in a background tab). The build is finished only with its words: the draft's own sound (≤ 3 min) is recognised here, on the server.
+    let outWords = wordsOnOutput(segments, clips.map((c) => c.words));
+    if (!outWords.length && speechMissed) {
+      onStage("speech", "титры ролика");
+      const draft = await draftSpeech(out, (pcm16) => recogniseDraft(pcm16));
+      if (draft.length) {
+        outWords = await fixRecognition(draft, input.business, clips[main ?? 0].m.id, s.userId, (n) => { costCents += n; }, input.request, input.speechLanguage);
+        speechMissed = false;
+      }
+    }
     // swear words: bleeped in the sound (their time on the output timeline from the word timing)
-    const bad = wordsOnOutput(segments, clips.map((c) => c.words)).filter((w) => isBadWord(w)).map((w) => ({ start: w.start, end: w.end }));
+    const bad = outWords.filter((w) => isBadWord(w)).map((w) => ({ start: w.start, end: w.end }));
     if (bad.length) {
       const dur = (await probe(out)).duration;
       const fc = bleepFilter(bad, dur);
@@ -804,7 +834,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       ...(third ? { rights: third.rights, authorKind: third.authorKind, authorLabel: third.authorLabel } : {}),
       title: `Сборка: ${title}`.slice(0, 120), description: (picks.summary ?? "").slice(0, 1000),
     }).where(eq(schema.materialItems.id, asset.materialId));
-    const words = wordsOnOutput(segments, clips.map((c) => c.words)).map((w) => ({ ...w, text: isBadWord(w) ? w.text.replace(/(\p{L})\p{L}+/u, "$1***") : maskProfanity(w.text) }));
+    const words = outWords.map((w) => ({ ...w, text: isBadWord(w) ? w.text.replace(/(\p{L})\p{L}+/u, "$1***") : maskProfanity(w.text) }));
     // b-roll as editable layers («Свой материал»): smooth on the output timeline, each piece its own short clip with handles
     onStage("render", "подсъёмы");
     const smooth = smoothBroll(broll, words, Math.min(outProbe.duration, VIDEO_LIMITS.maxTotalSeconds), clips.map((c) => c.probe.duration), cut.faces);
@@ -840,6 +870,8 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
         autoMontage: { request: input.request.slice(0, 2000), ...(genre ? { genre } : {}), frames: allFramesOk, at: new Date().toISOString() },
       },
     });
+    // the version the editor must open: the last one this build saves (the translated captions when there is a translation)
+    let version = 1;
     // a b-roll that could not be cut is said in the result, never silently missing
     let captionNote = speechMissed ? " Речь не распозналась — титры не сделаны, нажмите «Сделать титры» в редакторе." : "";
     captionNote += brollFailed ? ` Подсъёмов не удалось подготовить: ${brollFailed} из ${smooth.length} — добавьте их в редакторе («Свой материал»).` : "";
@@ -847,12 +879,12 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     const foreign = kept.filter((w) => (input.language === "ru" ? /^[A-Za-zĀ-ž]+$/u : /[А-Яа-яЁё]/u).test(w.text)).length;
     if (kept.length && (speechLanguage !== input.language || foreign > 0)) {
       onStage("save", "перевод титров");
-      try { await (await import("./translate-captions")).translateCaptions(project.id, input.language, s.userId, { consent: input.speechConsent, force: foreign > 0 }); }
+      try { version = (await (await import("./translate-captions")).translateCaptions(project.id, input.language, s.userId, { consent: input.speechConsent, force: foreign > 0 })).version; }
       catch (e) { captionNote += ` Титры не переведены (${e instanceof HttpError ? e.message : "ошибка перевода"}): переключите язык во вкладке «Титры и кадр».`; }
     }
     return {
       projectId: project.id, assetId: asset.id, url: `/content/video/${project.id}?source=${asset.id}`, title, summary: `${(picks.summary ?? "").slice(0, 600)}${captionNote}`,
-      seconds: tight, segments, broll: smooth, costCents, framesSent,
+      seconds: tight, segments, broll: smooth, costCents, framesSent, version, words: kept.length,
     };
   } finally {
     await rm(dir, { recursive: true, force: true });

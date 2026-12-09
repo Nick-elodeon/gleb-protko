@@ -30,7 +30,7 @@ import { defaultPair, readLangPair, saveLangPair, type LangPair } from "@/lib/vi
 import { MONTAGE_PRESETS, composeMontageRequest } from "@/lib/montage/presets";
 import {
   NEW_VIDEO_LIMITS, clearNewVideo, fileProblem, fitsEditor, keepMain, montageOrder, montageProblems, newFileKey, primaryAction, readNewVideo, saveNewVideo,
-  serverPercent, uploadPercent, type MaterialItem, type NewItem, type NewVideoProblem,
+  openWhenFinished, serverPercent, uploadPercent, type MaterialItem, type NewItem, type NewVideoProblem,
 } from "@/lib/video-editor/new-video";
 import { LangPairPicker } from "./lang-pair";
 import { MaterialPicker, durText, sizeText, type VideoMaterial } from "./from-materials";
@@ -49,7 +49,7 @@ type Props = {
   /** files already read (a render test) */
   initial?: { files: File[]; metas: Array<{ duration: number }> };
 };
-type Job = { status: "running"; stage: string; note?: string; elapsedSec: number } | { status: "done"; elapsedSec: number; result: { url: string; title: string } } | { status: "error"; elapsedSec: number; message: string };
+type Job = { status: "running"; stage: string; note?: string; elapsedSec: number } | { status: "done"; elapsedSec: number; result: { url: string; title: string; projectId: string; version: number; words: number } } | { status: "error"; elapsedSec: number; message: string };
 /** what the screen shows while something runs: the step, its %, whether the tab may be closed */
 type Run = { step: "upload" | "server" | "error"; pct: number; label: string; closable: boolean; message?: string };
 
@@ -270,7 +270,9 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
     setRun({ step: "server", pct: 0, label: stageLabel("prepare"), closable: true });
     if (timer.current) clearInterval(timer.current);
     let misses = 0;
+    let opened = false;
     const tick = async () => {
+      if (opened) return;
       try {
         const st = await api<Job>(`/api/video/from-materials?job=${id}`);
         misses = 0;
@@ -282,10 +284,20 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
           setRun({ step: "server", pct: serverPercent(st.stage, st.note, inStage), label: `${stageLabel(st.stage, st.note)}${mins >= 1 ? ` · ${t("montage.start.wp1.minutes", { n: mins })}` : ""}`, closable: true });
           return;
         }
+        if (st.status === "done") {
+          // the editor opens only on the build's final version (its words saved): never on a version a browser would have to recognise
+          const cur = await api<{ project: { currentVersion: number } }>(`/api/video/projects/${st.result.projectId}`).then((r) => r.project.currentVersion, () => null);
+          const url = openWhenFinished(st, cur);
+          if (!url || opened) { if (!url) setRun({ step: "server", pct: 99, label: stageLabel("save"), closable: true }); return; }
+          opened = true;
+          if (timer.current) { clearInterval(timer.current); timer.current = null; }
+          setJobId(null);
+          setRun({ step: "server", pct: 100, label: t("montage.start.wp1.opening"), closable: true }); finish(); router.push(url);
+          return;
+        }
         if (timer.current) { clearInterval(timer.current); timer.current = null; }
         setJobId(null);
-        if (st.status === "done") { setRun({ step: "server", pct: 100, label: t("montage.start.wp1.opening"), closable: true }); finish(); router.push(st.result.url); }
-        else { setRun({ step: "error", pct: 0, label: "", closable: true, message: st.message }); setBusy(""); }
+        if (st.status === "error") { setRun({ step: "error", pct: 0, label: "", closable: true, message: st.message }); setBusy(""); }
       } catch (e) {
         // a short server restart is not a failure: keep asking for ~2 minutes; a job the server no longer knows is lost
         const lost = e instanceof ApiError && e.status === 404;

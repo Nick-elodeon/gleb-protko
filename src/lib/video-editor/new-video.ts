@@ -104,6 +104,18 @@ export function serverPercent(stage: string, note?: string | null, elapsedInStag
   return Math.round(a + (b - a) * share);
 }
 
+/**
+ * Lead 09.12: the start screen opened the editor while the project held a version without the words, and the editor then recognised the
+ * draft in the browser. The editor opens only for a FINISHED build: the job is done, it names the last version it saved (words /
+ * translated captions in it), and the project on the server already has that version as its current one. Else null (keep waiting).
+ */
+export function openWhenFinished(st: { status: string; result?: { url?: string; version?: number } }, currentVersion: number | null | undefined): string | null {
+  if (st.status !== "done" || !st.result?.url) return null;
+  const v = st.result.version;
+  if (typeof v !== "number" || v < 1 || typeof currentVersion !== "number") return null;
+  return currentVersion >= v ? st.result.url : null;
+}
+
 /** Uploading several files: the bytes already sent of all of them. */
 export function uploadPercent(sizes: readonly number[], doneIndex: number, currentPct: number): number {
   const total = sizes.reduce((n, s) => n + s, 0);

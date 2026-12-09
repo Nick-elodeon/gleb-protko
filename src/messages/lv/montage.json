@@ -227,6 +227,8 @@
   "montage.speech.align": "Precizēju titru laikus…",
   "montage.speech.running": "Atpazīstu runu… {pct}%",
   "montage.speech.server": "Atpazīstu runu serverī… {pct}%",
+  "montage.speech.serverWait": "Gaidu runas atpazīšanu serverī…",
+  "montage.speech.serverWaitPct": "Gaidu runas atpazīšanu serverī… {pct}%",
   "montage.speech.serverFailed": "Arī mūsu serverī atpazīt neizdevās ({why}). Pēc minūtes nospiediet «Atkārtot» vai ielīmējiet video tekstu.",
   "montage.speech.silent": "Video nav dzirdama runa — titru nebūs.",
   "montage.speech.silentCaptions": "Šajā video nav dzirdama runa, tāpēc titru nav. Ja runa ir, ielīmējiet video tekstu — titri tiks izveidoti pēc tā.",

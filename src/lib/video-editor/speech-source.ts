@@ -43,7 +43,8 @@ export async function obtainSpeechWords(d: {
   stored?: () => Promise<ServerResult | null>;
   /** recognition by quality on our server (the clip's sound); throws when the server cannot */
   server?: () => Promise<ServerResult>;
-  device: () => Promise<DeviceResult>;
+  /** this browser's Whisper; absent = never in the browser (serverWordsOnly: a project whose words come from our server) */
+  device?: () => Promise<DeviceResult>;
   deviceError: (e: unknown) => string;
   serverError: (e: unknown) => string;
   /** the text when every word was a loop */
@@ -101,6 +102,12 @@ export async function obtainSpeechWords(d: {
       log(`server: unavailable — ${String((e as Error)?.message ?? e).slice(0, 160)}`);
     }
   }
+  // server only (lead 09.12: the browser's Whisper hung at 93 % in a background tab): the server's words as they are (holes are said),
+  // or its failure in words — never a recognition in this browser
+  if (!d.device) {
+    if (best) return done("server", best);
+    return { kind: "failed", message: serverFailure ? d.serverError(serverFailure) : d.serverError(new Error("no words")) };
+  }
   // 3. this browser: when the server could not, or to fill what the server left empty
   d.onStep?.("device");
   const local = await d.device();
@@ -155,6 +162,24 @@ export function serverSourceAsset(sourceUrl: string | null | undefined, docAsset
   const m = /^\/api\/pool\/([0-9a-f-]{36})\/original$/iu.exec(sourceUrl ?? "");
   if (m) return m[1];
   return docAsset && /^[0-9a-f-]{36}$/iu.test(docAsset) ? docAsset : null;
+}
+
+/**
+ * The words of this project come from OUR SERVER only (lead 09.12, Polar main + 5 b-roll): the automatic paths of the editor never start
+ * the browser's recognition for a project the server build made (`doc.autoMontage` still there, or the speech language confirmed with a
+ * server source video), nor while a server speech job of the project runs — they reload the latest version and wait for the server's
+ * words. The browser path stays for projects where no server words can come (a file only on this device, no job). Pure.
+ */
+export function serverWordsOnly(doc: { autoMontage?: unknown; speechLanguageConfirmed?: boolean }, o: { serverAsset: string | null; serverJob?: boolean }): boolean {
+  return Boolean(doc.autoMontage) || (doc.speechLanguageConfirmed === true && Boolean(o.serverAsset)) || Boolean(o.serverJob);
+}
+
+/**
+ * «Reload the latest version» (serverWordsOnly): the words the server saved into the project after this page loaded. `current` = the
+ * project's current version on the server, `loaded` = the version this page holds; returns the version to adopt, or null when nothing newer.
+ */
+export function newerServerVersion(current: number | null | undefined, loaded: number): number | null {
+  return typeof current === "number" && current > loaded ? current : null;
 }
 
 /** `?captions=1` — the project was opened to get captions only (start screen, post page, pool video): no AI, no plaques. */

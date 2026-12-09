@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { MONTAGE_PRESETS, composeMontageRequest } from "@/lib/montage/presets";
+import { MONTAGE_PRESETS, composeMontageRequest, initialMontageBrief } from "@/lib/montage/presets";
 import { api, errorMessage } from "@/lib/api-client";
 import { SAFE_ZONE, animLabel, planWithTiming, safeZonePx, type ClaudeMontagePlan, type ClaudeWord, type VideoInfo } from "@/lib/montage/claude/plan";
 import type { MontageAnim, Word } from "@/lib/montage/types";
@@ -160,8 +160,11 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const [kept] = useState<{ brief?: string; styleId?: string | null } | null>(() => {
     try { const raw = typeof window === "undefined" ? null : sessionStorage.getItem(reqKey); return raw ? JSON.parse(raw) as { brief?: string; styleId?: string | null } : null; } catch { return null; }
   });
-  const [brief, setBrief] = useState(initialRequest?.trim() || (typeof kept?.brief === "string" ? kept.brief.slice(0, 1500) : ""));
-  const [styleId, setStyleId] = useState<string | null>(kept && "styleId" in kept && (kept.styleId === null || MONTAGE_PRESETS.some((p) => p.id === kept.styleId)) ? kept.styleId ?? null : MONTAGE_PRESETS[0].id);
+  // a stored request (doc.autoMontage.request = own text + the start screen's style, composeMontageRequest) is split back: the chip shows
+  // the style it was made with, the box only the person's own words (lead 09.12: «Стиль бренда» shown for a «Динамичное промо» request)
+  const [first] = useState(() => initialMontageBrief(initialRequest, kept));
+  const [brief, setBrief] = useState(first.brief);
+  const [styleId, setStyleId] = useState<string | null>(first.styleId);
   useEffect(() => { try { sessionStorage.setItem(reqKey, JSON.stringify({ brief, styleId })); } catch { /* private mode */ } }, [reqKey, brief, styleId]);
   // «Смонтировать заново» over a montage asks first: it rebuilds cuts, captions and plaques (hand edits stay in «Версии»)
   const [confirmRedo, setConfirmRedo] = useState(false);

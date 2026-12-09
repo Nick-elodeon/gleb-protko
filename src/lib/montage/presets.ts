@@ -51,5 +51,39 @@ export function composeMontageRequest(brief: string, styleId: string | null): st
   const style = MONTAGE_PRESETS.find((p) => p.id === styleId) ?? null;
   const own = brief.trim();
   if (!style) return own;
-  return own ? `${own}\n\nСтиль монтажа (если не спорит с текстом выше): ${style.request}` : style.request;
+  return own ? `${own}\n\n${STYLE_MARKER} ${style.request}` : style.request;
+}
+
+/** The fixed line composeMontageRequest puts between the person's text and the style's text. */
+export const STYLE_MARKER = "Стиль монтажа (если не спорит с текстом выше):";
+
+/**
+ * The inverse of composeMontageRequest (lead 09.12: the editor showed «Стиль бренда» picked while the stored request carried «Динамичное
+ * промо»): a stored request → the person's own text + the style it was composed with. A request that is a preset's text alone → that style
+ * with no own text; text + marker + a preset's text → both; anything else (an old free text, a preset text edited by hand) → all of it is
+ * own text and no style, so composing it back never adds a second style. compose(split(x)) === x.trim() for every x.
+ */
+export function splitMontageRequest(request: string): { brief: string; styleId: string | null } {
+  const text = request.trim();
+  const alone = MONTAGE_PRESETS.find((p) => p.request === text);
+  if (alone) return { brief: "", styleId: alone.id };
+  const at = text.lastIndexOf(STYLE_MARKER);
+  if (at >= 0) {
+    const own = text.slice(0, at).trim();
+    const style = MONTAGE_PRESETS.find((p) => p.request === text.slice(at + STYLE_MARKER.length).trim());
+    if (style && own && composeMontageRequest(own, style.id) === text) return { brief: own, styleId: style.id };
+  }
+  return { brief: text, styleId: null };
+}
+
+/**
+ * What «Автомонтаж» shows first: a request the project / link brings (doc.autoMontage.request, `?req=`) wins and is split back into the own
+ * text + the style; else what this browser kept for the project (a reload); else an empty text with the default style.
+ */
+export function initialMontageBrief(initialRequest: string | null | undefined, kept: { brief?: unknown; styleId?: unknown } | null, maxBrief = 1500): { brief: string; styleId: string | null } {
+  if (initialRequest?.trim()) { const s = splitMontageRequest(initialRequest); return { brief: s.brief.slice(0, maxBrief), styleId: s.styleId }; }
+  const brief = typeof kept?.brief === "string" ? kept.brief.slice(0, maxBrief) : "";
+  const k = kept && "styleId" in kept ? kept.styleId : undefined;
+  const styleId = k === null ? null : typeof k === "string" && MONTAGE_PRESETS.some((p) => p.id === k) ? k : MONTAGE_PRESETS[0].id;
+  return { brief, styleId };
 }

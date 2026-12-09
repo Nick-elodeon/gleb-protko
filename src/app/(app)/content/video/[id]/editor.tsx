@@ -28,7 +28,7 @@ import { markAutoMontageStarted, pendingAutoMontage } from "@/lib/video-editor/a
 import { spansClock, type GuardSpan } from "@/lib/montage/asr-guard";
 import { speechRegions } from "@/lib/montage/vad-timings";
 import { encodeWav } from "@/lib/montage/cloud-asr";
-import { CAPTIONS_ONLY_PARAM, obtainSpeechWords, serverSourceAsset, serverSpeech, speechPercent, type DeviceResult, type ServerResult, type SpeechOutcome } from "@/lib/video-editor/speech-source";
+import { CAPTIONS_ONLY_PARAM, newerServerVersion, obtainSpeechWords, serverSourceAsset, serverSpeech, serverWordsOnly, speechPercent, type DeviceResult, type ServerResult, type SpeechOutcome } from "@/lib/video-editor/speech-source";
 import { detectLanguage, shownLanguage, speechLanguageOf, switchTrack } from "@/lib/video-editor/caption-text";
 import { editorBack } from "@/lib/video-editor/editor-back";
 import { speechLogSummary } from "@/lib/video-editor/speech-log-text";
@@ -118,7 +118,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   // «Смонтировать» and guess a genre). `?auto=claude` (older links) still works. Started once per project on this browser.
   const [pending] = useState(() => pendingAutoMontage(doc, project.id, canWrite));
   const [autoClaude] = useState(() => Boolean(pending) || (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("auto") === "claude"));
-  const [autoReq] = useState(() => (pending?.request ?? (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("req") ?? "")).slice(0, 1500));
+  const [autoReq] = useState(() => (pending?.request ?? (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("req") ?? "")).slice(0, 2000)); // whole: «Автомонтаж» splits it into own text + style (initialMontageBrief)
   // SA MG7: the genre picked on a Reels idea (`?genre=`) or by the director of «Ролик из материалов» is preselected
   const [initialGenre] = useState(() => { const g = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("genre"); return isMontageGenre(g) ? g : pending?.genre; });
   const [reviseText] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("revise") ?? "").slice(0, 2000));
@@ -327,6 +327,9 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   }, [file, cloudOn, project.id, project.business, doc.duration, say]);
   // the pool video behind this project (on our server): its stored words are used first, and the server recognises it when this browser cannot
   const serverAsset = serverSourceAsset(sourceUrl, proj.sourceAssetId);
+  // lead 09.12: a project the server build made (or one whose server speech job runs) gets its words from our server only on the
+  // automatic paths — fixed when the editor opens (the automatic montage drops `autoMontage` from the document as it starts)
+  const serverOnly = useRef(serverWordsOnly(doc, { serverAsset: serverSourceAsset(sourceUrl, doc.sourceAssetId) }));
   /**
    * The words of the video, from wherever they can come (lib/video-editor/speech-source.ts): stored server words → this browser →
    * our server. They become the brand captions at once (withWords groups them into cards). `fresh`: skip the stored words («заново»).
@@ -355,14 +358,14 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
    * `lang`: the language SPOKEN in the video — every engine recognises in it (never the brand's default). `captions`: another language =
    * the server translates the captions right after the recognition (same job, the tab may be closed); the outcome says whether it did.
    */
-  const getWords = useCallback(async (lang: "lv" | "ru" | "en", opts: { fresh?: boolean; captions?: CapLangCode } = {}): Promise<SpeechOutcome & { translation?: { done: boolean; error?: string }; built?: MontageDoc }> => {
+  const getWords = useCallback(async (lang: "lv" | "ru" | "en", opts: { fresh?: boolean; captions?: CapLangCode; serverOnly?: boolean } = {}): Promise<SpeechOutcome & { translation?: { done: boolean; error?: string }; built?: MontageDoc }> => {
     if (!file || asrRun.current) return { kind: "stopped" };
     const ctl = new AbortController();
     asrRun.current = ctl;
     const captions = opts.captions && opts.captions !== lang ? opts.captions : undefined;
     let translation: { done: boolean; error?: string } | undefined;
     let built: MontageDoc | undefined;
-    setAsr({ busy: true, progress: null, error: "", since: Date.now(), speech: lang, captions });
+    setAsr({ busy: true, progress: null, error: "", since: Date.now(), speech: lang, captions, ...(opts.serverOnly ? { wait: true } : {}) });
     setSpeechHoles([]);
     const lines: string[] = [];
     const log = (line: string) => { lines.push(line); setSpeechLog([...lines]); };
@@ -402,7 +405,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             return r;
           }, signal: ctl.signal,
         }) : undefined,
-        device: () => recogniseOnDevice(lang, ctl, log),
+        // server only: never this browser (its Whisper hung a background tab at 93 %)
+        device: opts.serverOnly ? undefined : () => recogniseOnDevice(lang, ctl, log),
         loopError: tl("montage.speech.loop"),
         deviceError: (e) => asrErrorMessage(e),
         serverError: (e) => tl("montage.speech.serverFailed", { why: errorMessage(e) }),
@@ -431,6 +435,31 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     } finally { asrRun.current = null; }
   }, [file, project.id, project.business, serverAsset, audioState, recogniseOnDevice, setProj, doc.duration, say, adoptServerVersion]);
   const recognise = useCallback(async (lang: "lv" | "ru" | "en") => (await getWords(lang)).kind === "words", [getWords]);
+  /**
+   * The automatic paths of a server-made project (serverOnly): «Жду распознавание на сервере…». A server job this editor already follows
+   * ends first; then the latest version is reloaded (the server may have saved the words since this page loaded); only without words
+   * there the server recognises the clip (a running job of the project is followed, never a second one) — never this browser.
+   */
+  const waitServerWords = useCallback(async (lang: "lv" | "ru" | "en", opts: { captions?: CapLangCode } = {}): Promise<SpeechOutcome & { translation?: { done: boolean; error?: string }; built?: MontageDoc }> => {
+    const captions = opts.captions && opts.captions !== lang ? opts.captions : undefined;
+    setAsr((a) => (a.busy ? a : { busy: true, progress: null, error: "", step: "server", wait: true, since: Date.now(), speech: lang, captions }));
+    while (asrRun.current) await new Promise((ok) => setTimeout(ok, 1000));
+    const have = (histRef.current.present.words ?? []).filter((w) => !/^\[.*\]$/u.test(w.text.trim()));
+    if (have.length) { setAsr({ busy: false, progress: null, error: "" }); return { kind: "words", words: have, via: "server" }; }
+    try {
+      const cur = await api<{ project: { currentVersion: number } }>(`/api/video/projects/${project.id}`).then((r) => r.project.currentVersion, () => null);
+      const v = newerServerVersion(cur, savedRef.current.version);
+      if (v) {
+        const d = (await api<{ doc: MontageDoc }>(`/api/video/projects/${project.id}/versions/${v}`)).doc;
+        if (d.words?.length) {
+          await adoptServerVersion(v, d.words, lang);
+          setAsr({ busy: false, progress: null, error: "" });
+          return { kind: "words", words: d.words, via: "server" };
+        }
+      }
+    } catch { /* the server's recognition below says what went wrong */ }
+    return getWords(lang, { captions: opts.captions, serverOnly: true });
+  }, [project.id, adoptServerVersion, getWords]);
   // 08.12: a recognition started earlier (this tab was closed, another device) and still running on the server: the editor shows its
   // progress and takes the captions the server saves into the project when it finishes
   const pickedUp = useRef(false);
@@ -441,9 +470,12 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     const ctl = new AbortController();
     void (async () => {
       const { job } = await api<{ job: string | null }>(`${base}?active=1`, { signal: ctl.signal }).catch(() => ({ job: null }));
-      if (!job || asrRun.current) return;
+      if (!job) return;
+      // a server job of this project is running: its words come from the server — no automatic path recognises in this browser
+      serverOnly.current = true;
+      if (asrRun.current) return;
       asrRun.current = ctl;
-      setAsr({ busy: true, progress: null, error: "", step: "server", since: Date.now() });
+      setAsr({ busy: true, progress: null, error: "", step: "server", wait: true, since: Date.now() });
       try {
         let version = 0;
         let failedTranslation: { to: CapLangCode; message: string } | null = null;
@@ -506,12 +538,13 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
    * another — the translation (on the server in the same job; here only when the words came from this browser or the stored words).
    * One button, one progress, one result; a failed translation leaves the recognised captions and offers «Перевести ещё раз».
    */
-  const startCaptionsOnly = useCallback(async (opts: { fresh?: boolean } = {}) => {
+  const startCaptionsOnly = useCallback(async (opts: { fresh?: boolean; auto?: boolean } = {}) => {
     const pair = langPairRef.current;
     setCapOnly("running"); setTranslateError(null);
     // pressing «Сделать титры» with the pair in view IS the person's choice of the speech language (F3): kept in the project
     setProj((d) => (d.speechLanguageConfirmed && d.speechLanguage === pair.speech ? d : { ...d, speechLanguage: pair.speech, speechLanguageConfirmed: true }));
-    const out = await getWords(pair.speech, { fresh: opts.fresh, captions: pair.captions });
+    // the automatic start of a server-made project: the server's words only (reload / wait), never this browser
+    const out = opts.auto && serverOnly.current && !opts.fresh ? await waitServerWords(pair.speech, { captions: pair.captions }) : await getWords(pair.speech, { fresh: opts.fresh, captions: pair.captions });
     let translated = true;
     if (out.kind === "words" && needsTranslation(pair) && !out.translation?.done) {
       if (out.translation?.error) { setTranslateError({ to: pair.captions, message: out.translation.error }); translated = false; }
@@ -520,14 +553,14 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     // the server still works on it (this page stopped waiting): «Повторить» follows the same job (one job per project on the server)
     setCapOnly(out.kind === "words" ? "done" : out.kind === "silent" ? "silent" : out.kind === "failed" || out.kind === "running" ? "failed" : "");
     if (out.kind === "words") { setTab("captions"); if (translated) say(tl("montage.capOnly.ready"), "ok"); }
-  }, [getWords, say]);
+  }, [getWords, waitServerWords, say]);
   /** The translation pass alone (the words are already captions): «Перевести ещё раз», or after words from this browser. Saved as a version. */
   const translateRef = useRef<(to: CapLangCode, base?: MontageDoc) => Promise<boolean>>(async () => false);
   useEffect(() => {
     if (!autoCaptions || capStarted.current || !canWrite || fileState !== "ready" || !file || audioState === "working") return;
     capStarted.current = true;
     try { const u = new URL(window.location.href); u.searchParams.delete(CAPTIONS_ONLY_PARAM); u.searchParams.delete(CAPTION_LANG_PARAM); u.searchParams.delete(SPEECH_LANG_PARAM); window.history.replaceState(window.history.state, "", u.toString()); } catch { /* old browser: harmless */ }
-    void startCaptionsOnly();
+    void startCaptionsOnly({ auto: true });
   }, [autoCaptions, canWrite, fileState, file, audioState, startCaptionsOnly]);
 
   // ---- music track (local too)
@@ -674,12 +707,15 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     // or our server — then the plan call follows by itself; a video without speech is said plainly (never «нет расшифровки»)
     // F3 (integration 09.12): a pressed «Смонтировать» never recognises a guessed language either — with `speechLanguageConfirmed` not
     // true the same gate card as the automatic path shows, and the words come in the pair the person confirmed there
+    // lead 09.12: a server-made project (or one with a server speech job) never recognises in this browser — the latest version is
+    // reloaded and the server's words awaited («Жду распознавание на сервере…»)
     onNeedWords: async () => {
+      const words = serverOnly.current ? waitServerWords : getWords;
       if (proj.speechLanguageConfirmed !== true) {
         const pair = await new Promise<LangPair>((done) => { manualGate.current = done; setLangGate(true); });
-        return getWords(pair.speech, { captions: pair.captions });
+        return words(pair.speech, { captions: pair.captions });
       }
-      return getWords(proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru");
+      return words(proj.speechLanguage === "lv" || proj.speechLanguage === "en" ? proj.speechLanguage : "ru");
     },
   });
 
@@ -1275,6 +1311,8 @@ export type AsrState = {
   /** the language recognised / the captions language when a translation follows; `phase: "translate"` = translating the captions now,
    *  `"align"` = the server puts the recognised text on the sound's times */
   speech?: CapLangCode; captions?: CapLangCode; phase?: "align" | "translate";
+  /** the words come from our server only (a server-made project): «Жду распознавание на сервере…» */
+  wait?: boolean;
 };
 
 const RECOGNISE: Record<CapLangCode, (pct: number) => string> = {
@@ -1286,9 +1324,11 @@ const TRANSLATE: Record<CapLangCode, () => string> = { ru: () => tl("montage.lan
  * «Распознаю русскую речь… N%» → «Выравниваю тайминги…» → «Перевожу титры на латышский…» (one percent across the model download, its loading and the recognition;
  * the server's run by its time). Without a known language: «Распознаю речь… N%».
  */
-export function asrLabel(a: Pick<AsrState, "progress" | "step" | "since" | "speech" | "captions" | "phase">, durationSec: number): string {
+export function asrLabel(a: Pick<AsrState, "progress" | "step" | "since" | "speech" | "captions" | "phase" | "wait">, durationSec: number): string {
   if (a.phase === "translate" && a.captions) return TRANSLATE[a.captions]();
   if (a.phase === "align") return tl("montage.speech.align");
+  // the server's own progress when it reports one; never a time estimate that stops at 93 % (lead 09.12)
+  if (a.wait) return typeof a.progress?.progress === "number" && a.progress.progress > 0 ? tl("montage.speech.serverWaitPct", { pct: Math.min(99, Math.round(a.progress.progress * 100)) }) : tl("montage.speech.serverWait");
   if (a.step === "stored") return tl("montage.speech.stored");
   const pct = speechPercent({ step: a.step, phase: a.progress?.phase, progress: a.progress?.progress, elapsedSec: a.since ? (Date.now() - a.since) / 1000 : 0, durationSec });
   if (a.speech && (a.step === "server" || a.progress?.phase === "transcribe")) return RECOGNISE[a.speech](pct);
@@ -1354,7 +1394,7 @@ function saveBlobUrl(url: string, name: string) {
  * «Делаю титры… N%» → «Титры готовы» + a big «Скачать видео с титрами» (one click: the reel renders here and downloads when ready).
  */
 export function CaptionsBar({ state, asr, duration, cards, exportState, want, ready, onDownload, onOpen, translateFailed, gate }: {
-  state: "" | "gate" | "running" | "done" | "silent" | "failed"; asr: Pick<AsrState, "busy" | "progress" | "step" | "since" | "error" | "speech" | "captions" | "phase">; duration: number; cards: number;
+  state: "" | "gate" | "running" | "done" | "silent" | "failed"; asr: Pick<AsrState, "busy" | "progress" | "step" | "since" | "error" | "speech" | "captions" | "phase" | "wait">; duration: number; cards: number;
   exportState: ExportState | null; want: boolean; ready: boolean; onDownload: () => void; onOpen: () => void;
   /** the captions are recognised but not translated into «Язык титров»: never «Титры готовы» — the failure and where to retry */
   translateFailed?: boolean;

@@ -227,6 +227,8 @@
   "montage.speech.align": "Выравниваю тайминги…",
   "montage.speech.running": "Распознаю речь… {pct}%",
   "montage.speech.server": "Распознаю речь на сервере… {pct}%",
+  "montage.speech.serverWait": "Жду распознавание на сервере…",
+  "montage.speech.serverWaitPct": "Жду распознавание на сервере… {pct}%",
   "montage.speech.serverFailed": "На нашем сервере распознать тоже не получилось ({why}). Нажмите «Повторить» через минуту или вставьте текст ролика.",
   "montage.speech.silent": "В ролике не слышно речи — титров не будет.",
   "montage.speech.silentCaptions": "В этом ролике не слышно речи, поэтому титров нет. Если речь есть, вставьте текст ролика — титры соберутся по нему.",

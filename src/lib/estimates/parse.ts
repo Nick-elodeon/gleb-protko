@@ -44,7 +44,14 @@ export const EstimateParseOutput = z.object({
       kind: z.enum(BLOCK_KINDS).meta({ title: "Вид", description: "tulle — тюль, вуаль; blackout — плотные/блэкаут (Blek, BO); curtain — портьеры, бархат (Mv…); roman — римская штора; other" }),
       fabric: z.string().max(120).default("").meta({ title: "Ткань", description: "Код/название ткани как в каталоге, если узнаётся, иначе как в тексте" }),
       fold: z.number().min(1).max(4).nullable().default(null).meta({ title: "Сборка", description: "Коэффициент ленты: «1:2» → 2, «1:1.5» → 1.5; null — не сказано" }),
+      rollWidthM: z.number().positive().max(5).nullable().default(null).meta({ title: "Ширина рулона ткани, м", description: "Только если названа («ширина ткани 1.4», «рулон 140»)" }),
+      priceEur: z.number().min(0).max(10000).nullable().default(null).meta({ title: "Цена ткани за метр, €", description: "Только если цена ткани названа в тексте («цена за метр ткани 18 евро»)" }),
     })).max(6).default([]),
+    romanTape: z.object({
+      placement: z.enum(["perimeter", "vertical", "bottom"]).nullable().default(null).meta({ title: "Как идёт лента", description: "perimeter — по периметру / по всему периметру / вокруг; vertical — по вертикали / по бокам / по краям; bottom — снизу / по низу; null — не сказано" }),
+      priceEur: z.number().min(0).max(10000).nullable().default(null).meta({ title: "Цена ленты за метр, €", description: "Только если названа" }),
+      name: z.string().max(160).default("").meta({ title: "Лента", description: "Название / код ленты и где она находится, как в тексте («Houles 31152, каталог Houles»)" }),
+    }).nullable().default(null).meta({ title: "Декоративная лента на римской", description: "Только для римской: пришив декоративной ленты, если сказан; иначе null" }),
     extras: z.array(z.object({
       name: z.string().max(120).meta({ title: "Что", description: "Жалюзи, кронштейны, подъёмная система, подкладка… (не ткань штор и не карниз)" }),
       variant: z.string().max(120).default(""),
@@ -103,6 +110,9 @@ export function dropUnsupported(out: EstimateParseOutput, source: string): Estim
     const check = new Set(p.toCheck);
     if (p.windows > 1 && !has(p.windows)) { p.windows = 1; check.add("окон"); }
     for (const b of p.blocks) if (b.fold !== null && !has(b.fold) && !(b.fold === 2 && /1\s*:\s*2/.test(source))) { b.fold = null; check.add("сборка"); }
+    for (const b of p.blocks) if (b.priceEur != null && !has(b.priceEur)) { b.priceEur = null; check.add("цена ткани"); }
+    for (const b of p.blocks) if (b.rollWidthM != null && !has(b.rollWidthM)) b.rollWidthM = null;
+    if (p.romanTape?.priceEur != null && !has(p.romanTape.priceEur)) { p.romanTape.priceEur = null; check.add("цена ленты"); }
     for (const e of p.extras) {
       if (e.priceEur !== null && !has(e.priceEur)) { e.priceEur = null; check.add("цена"); }
       if (e.qty !== null && e.qty > 1 && !has(e.qty)) { e.qty = null; check.add("кол-во"); }
@@ -123,7 +133,9 @@ export const estimateParserAgent = defineAgent({
     "Из описания заказа (внутри <untrusted>) собери черновик сметы штор: позиции (комната/окно), размеры в МЕТРАХ, виды полотен, ткани, карниз, доп. позиции, монтаж, доставка, клиент.",
     "Размеры бери только из текста; сантиметры переводи в метры (240 → 2.4). «2.40×2.60», «2,4 на 2,6» — ширина × высота. Не названо — null.",
     "Виды полотен: «тюль», «вуаль», Yildiz, Goksu, Peri, Vual — tulle; «плотные», «блэкаут», «затемнение», Blek, BO, Deko BO — blackout; «портьеры», бархат, коды «Mv…» — curtain; «римская» — roman.",
-    "«Римские жалюзи», «римские шторы», «римская штора», «romiešu žalūzijas / aizkari» — это ОДНО изделие: римская штора (roman). Не добавляй к нему отдельные жалюзи в extras. Жалюзи в extras — только если в тексте отдельно названы жалюзи (деревянные, рулонные, плиссе, горизонтальные…) помимо римской.",
+    "Всё, где есть «римск…» / «romieš…» (римские жалюзи, римские шторы, римская штора, romiešu žalūzijas / aizkari), — ОДНО изделие: римская штора (productType roman, блок roman), считается по одной системе: подъёмная система, ткань и, если сказано, пришив декоративной ленты. В позиции с римской НЕ бывает жалюзи: не добавляй жалюзи в extras и не ставь productType blinds. Подъёмную систему/механизм в extras не добавляй — она считается сама (цену, если названа, можно дать extra «Paceļamā sistēma» с priceEur).",
+    "Декоративная лента на римской — в romanTape: placement «по периметру», «по всему периметру», «вокруг» → perimeter; «по вертикали», «по бокам», «по краям» → vertical; «снизу», «по низу» → bottom; не сказано → null. priceEur — цена ленты за метр («лента 3 евро за метр», «цена ленты 2.5»), только если названа. name — название/код ленты и где она находится («из каталога …», «находится в …»), как в тексте. Ленту не добавляй в extras.",
+    "Цена ткани за метр, если названа («цена за метр ткани 18 евро»), — priceEur блока этой ткани. Ширина рулона ткани, если названа («ширина ткани 1.4», «рулон 140 см»), — rollWidthM. Для римской «2 полотна» про ткань (две ширины ткани) — это не две шторы: windows не меняй.",
     "Одна позиция = одно окно (или несколько одинаковых окон: windows). Тюль и плотные на одном окне — два блока одной позиции.",
     "Ткань называй как в facts.fabrics, если узнаётся (регистр и цвет как в тексте можно добавить); иначе как в тексте.",
     "«на ленте 1:2», «сборка 2» → fold 2; «1:1.5» → 1.5. Жалюзи и прочее, что не ткань штор и не карниз, — в extras. Карниз — только флаг cornice и corniceM.",
@@ -151,6 +163,32 @@ const ROOMS: [RegExp, string][] = [
 ];
 const toM = (a: string, unit?: string) => { const v = Number(a.replace(",", ".")); return unit && /см|cm/i.test(unit) ? v / 100 : v >= 20 ? v / 100 : v; };
 
+/** «2.25 шириной и 1.7 высотой», «ширина 2.25, высота 1.7». */
+const WIDTH_HEIGHT = /(\d+(?:[.,]\d+)?)\s*(?:м\s+)?(?:шириной|в ширину)\D{0,16}?(\d+(?:[.,]\d+)?)\s*(?:м\s+)?(?:высотой|в высоту)|ширин\p{L}*\s*(?:[—:-]\s*)?(\d+(?:[.,]\d+)?)\D{0,16}?высот\p{L}*\s*(?:[—:-]\s*)?(\d+(?:[.,]\d+)?)/iu;
+
+const TAPE_WORD = /(?<!\p{L})(?:декоратив\p{L}*\s+)?лент\p{L}*|(?<!\p{L})(?:dekoratīv\p{L}*\s+)?lent(?:e|a|as|i|u)(?!\p{L})/iu;
+/**
+ * Decorative tape on a roman blind, said in the text (owner 10.12): where it runs, the price per metre, its name / where it is.
+ * The clause is read from the tape word to the next «;», sentence end or the next subject («, ткань…», «, монтаж…»).
+ */
+export function romanTapeOf(part: string): EstimateParseOutput["positions"][number]["romanTape"] {
+  const m = TAPE_WORD.exec(part);
+  if (!m) return null;
+  const before = part.slice(Math.max(0, m.index - 30), m.index);
+  const tail = part.slice(m.index);
+  const clause = tail.split(/[;\n]|\.(?!\d)|,\s*(?=(?:цен\p{L}*\s+(?:за\s+\p{L}+\s+)?ткан|ткан|римск|монтаж|достав|карниз|окн|жалюзи|штор|скидк|кухн|спальн|гостин|audum|montāž|piegād)\p{L}*)/iu)[0];
+  const said = `${before} ${clause}`;
+  const placement = /периметр|вокруг|по кругу|perimetr|apkārt/iu.test(said) ? "perimeter" as const
+    : /вертикал|по бок|по края|по сторон|с (?:двух|обеих) сторон|vertikāl|sānos|malās/iu.test(said) ? "vertical" as const
+    : /снизу|по низу|внизу|по нижн|apakš/iu.test(said) ? "bottom" as const : null;
+  const price = /(\d+(?:[.,]\d+)?)\s*(?:евро|eur\p{L}*|€)/iu.exec(clause) ?? /цен\p{L}*\s*(?:(?:декоратив\p{L}*\s+)?лент\p{L}*\s*)?(?:[—:-]\s*)?(?:за\s+(?:метр|м)\s*)?(\d+(?:[.,]\d+)?)/iu.exec(clause) ?? (/цен\p{L}*\s*$/iu.test(before) ? /^\D{0,24}?(\d+(?:[.,]\d+)?)/u.exec(clause.slice(m[0].length)) : null);
+  // name / code right after the tape word («лента Houles 31152-9999»), and where it is («из каталога …», «находится в …»)
+  const code = /^\s*((?:[A-Z][\p{L}\d-]*|\d{3,}[\p{L}\d-]*)(?:\s+(?:[A-Z][\p{L}\d-]*|[\d][\p{L}\d-]*))*)/u.exec(clause.slice(m[0].length))?.[1] ?? "";
+  const where = /(?:из|в)\s+каталог\p{L}*\s+([^,;.]{1,60})|(?:наход\p{L}*|лежит|есть)\s+((?:в|на)\s+[^,;.]{1,60})/iu.exec(clause);
+  const name = [code.trim(), where ? (where[1] ? `каталог ${where[1].trim()}` : where[2].trim()) : ""].filter(Boolean).join(", ").slice(0, 160);
+  return { placement, priceEur: price ? Number(price[1].replace(",", ".")) : null, name };
+}
+
 /** Deterministic draft for when AI is unavailable: rooms split by «;» / new line / room words, sizes, fabrics by keyword. */
 export function roughParse(text: string): EstimateParseOutput {
   const parts = text.split(/[;\n]+|(?=(?<!\p{L})(?:кухн|спальн|гостин|детск|кабинет)\p{L}*)/iu).map((s) => s.trim()).filter(Boolean);
@@ -158,32 +196,47 @@ export function roughParse(text: string): EstimateParseOutput {
   for (const part of parts) {
     const size = SIZE.exec(part);
     const room = ROOMS.find(([re]) => re.test(part))?.[1] ?? "";
-    if (!size && !room && positions.length) { positions[positions.length - 1].note = [positions[positions.length - 1].note, part].filter(Boolean).join("; ").slice(0, 300); continue; }
+    if (!size && !WIDTH_HEIGHT.test(part) && !room && positions.length) {
+      const prev = positions[positions.length - 1];
+      // «…римская штора; лента по периметру 3 евро» — the tape said in the next clause belongs to the roman blind before it
+      if (prev.productType === "roman" && !prev.romanTape) prev.romanTape = romanTapeOf(part);
+      prev.note = [prev.note, part].filter(Boolean).join("; ").slice(0, 300);
+      continue;
+    }
     const blocks: EstimateParseOutput["positions"][number]["blocks"] = [];
     const tulle = /(тюль|вуал|yildiz|goksu|peri|vual)\s*([\p{L}\d.\- ]{0,30})/iu.exec(part);
     const dense = /(плотн\p{L}*|блэкаут|blackout|затемн\p{L}*|blek|deko bo)\s*([\p{L}\d.\- ]{0,24})/iu.exec(part);
     const curtain = /(портьер\p{L}*|бархат\p{L}*|\bmv\s*\d+)\s*([\p{L}\d.\- ]{0,24})?/iu.exec(part);
     const clean = (m: RegExpExecArray) => (/^(yildiz|goksu|peri|vual|blek|deko bo|mv)/i.test(m[1]) ? `${m[1]} ${m[2] ?? ""}` : m[2] ?? "")
       // stop at the next instruction word (the simple parser has no commas to rely on): «Yildiz плотные Blek 24 1:1.5» → «Yildiz»
-      .replace(/(?:^|\s+)(?:на|с|со|и|в|под|для|лент\p{L}*|карниз\p{L}*|шин\p{L}*|монтаж\p{L}*|доставк\p{L}*|плотн\p{L}*|тюл\p{L}*|вуал\p{L}*|портьер\p{L}*|бархат\p{L}*|блэкаут\p{L}*|затемн\p{L}*|окн\p{L}*|окон|скидк\p{L}*|римск\p{L}*|жалюзи|сборк\p{L}*)(?!\p{L}).*$/iu, "")
+      .replace(/(?:^|\s+)(?:на|с|со|и|в|под|для|лент\p{L}*|карниз\p{L}*|шин\p{L}*|монтаж\p{L}*|доставк\p{L}*|плотн\p{L}*|тюл\p{L}*|вуал\p{L}*|портьер\p{L}*|бархат\p{L}*|блэкаут\p{L}*|затемн\p{L}*|окн\p{L}*|окон|скидк\p{L}*|римск\p{L}*|жалюзи|сборк\p{L}*|декоратив\p{L}*|цен\p{L}*|пришив\p{L}*|ширин\p{L}*|рулон\p{L}*)(?!\p{L}).*$/iu, "")
       .replace(/\s+\d$/u, "").trim();
-    if (tulle) blocks.push({ kind: "tulle", fabric: clean(tulle), fold: null });
-    if (dense) blocks.push({ kind: "blackout", fabric: clean(dense), fold: null });
-    if (curtain) blocks.push({ kind: "curtain", fabric: clean(curtain), fold: null });
-    const romanM = /(?:римск\p{L}*|romieš\p{L}*)(?:\s+штор\p{L}*)?\s*([\p{L}\d.\- ]{0,30})/iu.exec(part);
+    // owner 10.12: any «римск* / romieš*» (жалюзи, шторы, штора, aizkari, žalūzijas) is ONE roman product — never curtains or blinds
+    const romanM = /(?:римск\p{L}*|romieš\p{L}*)(?:\s+(?:штор\p{L}*|жалюзи|žalūzij\p{L}*|aizkar\p{L}*))?\s*([\p{L}\d.\- ]{0,30})/iu.exec(part);
     const roman = !!romanM;
-    if (romanM) blocks.push({ kind: "roman", fabric: clean([romanM[0], "", romanM[1]] as unknown as RegExpExecArray), fold: null });
+    if (tulle && !roman) blocks.push({ kind: "tulle", fabric: clean(tulle), fold: null, priceEur: null, rollWidthM: null });
+    if (dense && !roman) blocks.push({ kind: "blackout", fabric: clean(dense), fold: null, priceEur: null, rollWidthM: null });
+    if (curtain && !roman) blocks.push({ kind: "curtain", fabric: clean(curtain), fold: null, priceEur: null, rollWidthM: null });
+    if (romanM) blocks.push({ kind: "roman", fabric: clean([romanM[0], "", romanM[1]] as unknown as RegExpExecArray), fold: null, priceEur: null, rollWidthM: null });
     const fold = /1\s*:\s*(\d(?:[.,]\d+)?)/.exec(part);
     if (fold) for (const b of blocks) if (b.kind !== "roman") b.fold = Number(fold[1].replace(",", "."));
+    // «цена за метр ткани 18 евро», «ткань 18 €/м» → the price of the one fabric of the position
+    const fabricPrice = /цен\p{L}*\s+(?:за\s+(?:метр|м|пог\p{L}*\s*м\p{L}*)\s+)?ткан\p{L}*\s*(?:[—:-]\s*)?(\d+(?:[.,]\d+)?)|ткан\p{L}*\s+(?:по\s+)?(\d+(?:[.,]\d+)?)\s*(?:евро|eur|€)/iu.exec(part);
+    if (fabricPrice && blocks.length === 1) blocks[0].priceEur = Number((fabricPrice[1] ?? fabricPrice[2]).replace(",", "."));
+    // «ширина ткани 1.4», «ширина рулона 140 см», «рулон 1,40» → the roll width of the one fabric
+    const roll = /(?:ширин\p{L}*\s+(?:ткан\p{L}*|рулон\p{L}*)|рулон\p{L}*)\s*(?:[—:-]\s*)?(\d+(?:[.,]\d+)?)\s*(см|cm|м|m)?(?!\p{L})/iu.exec(part);
+    if (roll && blocks.length === 1) blocks[0].rollWidthM = toM(roll[1], roll[2]);
     const cornice = /(?:карниз|шина|sliede|karnīz)\p{L}*\s*(\d+(?:[.,]\d+)?)?/iu.exec(part);
-    // owner 10.12: «римские жалюзи» is ONE roman product — the word «жалюзи» inside the roman phrase is not separate blinds
-    const blinds = /жалюзи|žalūzij|рулонн|плиссе/iu.test(part.replace(/(?:римск\p{L}*|romieš\p{L}*)\s+(?:жалюзи|žalūzij\p{L}*|штор\p{L}*|aizkar\p{L}*)/giu, " "));
+    // a position with a roman blind has no blinds at all (owner 10.12: «Жалюзи отдельно быть не может»)
+    const blinds = !roman && /жалюзи|žalūzij|рулонн|плиссе/iu.test(part);
     const windows = /(\d+)\s*(?:окн|окон|logi|logu)/iu.exec(part);
+    const ws = SIZE.exec(part) ? null : WIDTH_HEIGHT.exec(part);
     positions.push({
-      room, productType: blinds && !blocks.length ? "blinds" : roman ? "roman" : "curtains",
+      room, productType: roman ? "roman" : blinds && !blocks.length ? "blinds" : "curtains",
       windows: windows ? Math.max(1, Math.min(50, Number(windows[1]))) : 1,
-      widthM: size ? toM(size[1], size[3]) : null, heightM: size ? toM(size[2], size[3]) : null,
+      widthM: size ? toM(size[1], size[3]) : ws ? toM(ws[1] ?? ws[3]) : null, heightM: size ? toM(size[2], size[3]) : ws ? toM(ws[2] ?? ws[4]) : null,
       corniceM: cornice?.[1] ? toM(cornice[1]) : null, blocks, extras: blinds ? [{ name: "Žalūzija", variant: "", qty: 1, priceEur: null }] : [],
+      romanTape: roman ? romanTapeOf(part) : null,
       cornice: !!cornice, note: "", toCheck: [],
     });
   }

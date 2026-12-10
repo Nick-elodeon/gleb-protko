@@ -46,7 +46,20 @@ export type RomanItem = {
   /** Ball chain colour surcharge (Tkalns: antique/gold +4.03, black +5.75 ex VAT). */
   chain?: "gold" | "black" | null;
   price?: number; discountPct?: number; sewingRate?: number; mechanismPrice?: number;
+  /** One window split into N roman blinds side by side (each: its fabric piece, sewing, mechanism, montage; width W / N). Default 1. */
+  blinds?: number;
+  /** Roll width of the fabric, m, as said («ширина ткани 1.4»); else the catalog's / family's (MV 1.40), else wide. */
+  rollWidth?: number;
+  /** Decorative tape sewn on (owner 10.12): where it runs, its price per metre and its name / code / where it is, as said. */
+  tape?: RomanTape;
 };
+
+/**
+ * «Пришив декоративной ленты» on a roman blind. Metres per blind: perimeter 2×(W+H), vertical 2×H (both sides), bottom W; up to
+ * 0.1 m. `price` — cents per metre as said; absent → the catalog item matching `name`, else 0 with «needs price».
+ * `workPrice` — sewing, cents per metre (absent → catalog `work:deco_tape`; 0 → no sewing line). `guessed` — placement not said.
+ */
+export type RomanTape = { placement: "perimeter" | "vertical" | "bottom"; price?: number; name?: string; workPrice?: number; guessed?: boolean };
 
 export type BlindItem = {
   type: "blind";
@@ -122,7 +135,7 @@ export type SmartInput = {
 
 export type LineKind =
   | "fabric" | "work" | "tape" | "hooks" | "lining"
-  | "roman_fabric" | "roman_work" | "mechanism"
+  | "roman_fabric" | "roman_work" | "mechanism" | "deco_tape" | "deco_work"
   | "blind" | "rail" | "bracket" | "runners" | "bend" | "connector" | "extra"
   | "montage" | "delivery";
 

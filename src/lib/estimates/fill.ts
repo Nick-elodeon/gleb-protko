@@ -6,7 +6,7 @@
  *  - the smart result → editor positions with «why» on every line, «needs price» marks and the assumptions kept per position.
  * Pure (no DB): the same on the server and in tests.
  */
-import { suggestLines, zoneOf, type BlindType, type SmartInput, type SmartItem, type SmartPosition, type SmartResult } from "./smart";
+import { suggestLines, zoneOf, type BlindType, type RomanItem, type SmartInput, type SmartItem, type SmartPosition, type SmartResult } from "./smart";
 import type { CatalogItem, EstimateDoc, EstimateRules, PositionInput } from "./types";
 import type { EstimateParseOutput } from "./parse";
 
@@ -14,25 +14,42 @@ const BLIND_TYPES: [RegExp, BlindType][] = [[/koka|дерев|wood|bambu|бам�
 export const blindTypeOf = (s: string): BlindType => BLIND_TYPES.find(([re]) => re.test(s))?.[1] ?? "other";
 const isBlindText = (s: string) => /žalūz|жалюз|rullo|рулон|plis|плисс|kaset|кассет/iu.test(s);
 
+/** Lines the roman system computes itself: a separate «подъёмная система / механизм» extra is the same mechanism read twice. */
+const isMechanismText = (s: string) => /paceļam|pacelšan|подъ[её]мн|механизм|mehānism/iu.test(s);
+const isTapeText = (s: string) => /(?<!\p{L})(?:лент\p{L}*|lent[aeiu]s?|dekoratīv\p{L}*)(?!\p{L})/iu.test(s);
+
 /** A parsed description → the smart input (sizes, fabrics, cornice, blinds, extras, montage, delivery). */
 export function smartInputFromParse(out: EstimateParseOutput): SmartInput {
   const positions: SmartPosition[] = out.positions.map((p) => {
     const items: SmartItem[] = [];
+    const price = (eur: number | null | undefined) => (eur !== null && eur !== undefined ? { price: Math.round(eur * 100) } : {});
     for (const b of p.blocks) {
-      if (b.kind === "roman") items.push({ type: "roman", fabric: b.fabric });
-      else items.push({ type: "curtain", fabric: b.fabric, ...(b.kind === "tulle" || b.kind === "blackout" ? { role: b.kind } : {}), ...(b.fold ? { ratio: b.fold } : {}) });
+      if (b.kind === "roman") items.push({ type: "roman", fabric: b.fabric, ...price(b.priceEur), ...(b.rollWidthM ? { rollWidth: b.rollWidthM } : {}) });
+      else items.push({ type: "curtain", fabric: b.fabric, ...(b.kind === "tulle" || b.kind === "blackout" ? { role: b.kind } : {}), ...(b.fold ? { ratio: b.fold } : {}), ...price(b.priceEur) });
     }
-    if (p.productType === "roman" && !p.blocks.some((b) => b.kind === "roman")) items.push({ type: "roman", fabric: "" });
+    // owner 10.12: any «римск* / romieš*» (жалюзи, шторы, aizkari, žalūzijas) is ONE roman item computed by the roman system
+    if (p.productType === "roman" && !items.some((i) => i.type === "roman")) items.push({ type: "roman", fabric: "" });
+    const roman = items.find((i): i is RomanItem => i.type === "roman");
     if (p.cornice || p.corniceM) items.push({ type: "cornice", profile: "KS balts", ...(p.corniceM ? { length: p.corniceM } : {}) });
-    // owner 10.12 (смета №426): «римские жалюзи» = one roman product. A generic «жалюзи» extra (no type, no price) next to a roman
-    // item is the same thing read twice — never a second product.
-    const hasRoman = items.some((i) => i.type === "roman");
+    if (roman && p.romanTape) {
+      const t = p.romanTape;
+      roman.tape = { placement: t.placement ?? "perimeter", ...(t.placement ? {} : { guessed: true }), ...price(t.priceEur), ...(t.name.trim() ? { name: t.name.trim() } : {}) };
+    }
     for (const e of p.extras) {
-      if (hasRoman && isBlindText(e.name) && blindTypeOf(`${e.name} ${e.variant}`) === "other" && e.priceEur === null) continue;
-      if (isBlindText(e.name) || p.productType === "blinds") items.push({ type: "blind", blind: blindTypeOf(`${e.name} ${e.variant}`), veids: e.variant || undefined, ...(e.qty ? { qty: e.qty } : {}), ...(e.priceEur !== null ? { price: Math.round(e.priceEur * 100) } : {}) });
+      const text = `${e.name} ${e.variant}`;
+      if (roman) {
+        // owner 10.12: «Жалюзи отдельно быть не может» — a position with a roman item has no blinds at all (смета №426)
+        if (isBlindText(text) || p.productType === "blinds") continue;
+        if (isMechanismText(text)) { if (e.priceEur !== null) roman.mechanismPrice = Math.round(e.priceEur * 100); continue; }
+        if (isTapeText(text)) {
+          if (!roman.tape) roman.tape = { placement: "perimeter", guessed: true, ...price(e.priceEur), ...(e.variant.trim() ? { name: e.variant.trim() } : {}) };
+          continue;
+        }
+      }
+      if (isBlindText(e.name) || p.productType === "blinds") items.push({ type: "blind", blind: blindTypeOf(text), veids: e.variant || undefined, ...(e.qty ? { qty: e.qty } : {}), ...price(e.priceEur) });
       else items.push({ type: "extra", name: e.name, veids: e.variant, qty: e.qty ?? 1, price: e.priceEur !== null ? Math.round(e.priceEur * 100) : 0 });
     }
-    if (p.productType === "blinds" && !items.some((i) => i.type === "blind")) items.push({ type: "blind", blind: "other" });
+    if (p.productType === "blinds" && !roman && !items.some((i) => i.type === "blind")) items.push({ type: "blind", blind: "other" });
     return { title: p.room, windows: p.windows, openings: p.widthM && p.heightM ? [{ width: p.widthM, height: p.heightM }] : [], items };
   });
   return {
@@ -58,7 +75,10 @@ export function smartPositionOf(p: PositionInput): SmartPosition {
     if (b.kind === "roman") items.push({ type: "roman", fabric });
     else if (b.kind !== "other") items.push({ type: "curtain", fabric, ...(b.kind === "tulle" || b.kind === "blackout" ? { role: b.kind } : {}), ...(b.fold ? { ratio: b.fold } : {}) });
   }
+  const hasRoman = items.some((i) => i.type === "roman");
   for (const e of p.extras) {
+    // the roman system makes its own mechanism; a position with a roman blind has no separate blinds (owner 10.12)
+    if (hasRoman && (isBlindText(e.name) || isMechanismText(e.name))) continue;
     if (e.rail) items.push({ type: "cornice", profile: [e.name, e.variant].filter(Boolean).join(" ") || "KS balts", ...(p.cornice ? { length: p.cornice } : {}) });
     else if (isBlindText(e.name)) items.push({ type: "blind", blind: blindTypeOf(`${e.name} ${e.variant}`), veids: e.variant || undefined, ...(e.qty ? { qty: e.qty } : {}), ...(e.price ? { price: e.price } : {}) });
     else if (/kronšt|кроншт|aukla|slīdposm|liekum|savienoj|uzgaļ/iu.test(e.name)) continue; // brackets, cord, bends come with the cornice
@@ -77,6 +97,8 @@ export function applyChoice(input: SmartPosition, a: { key: string; item?: numbe
   else if (a.key === "panels" && it?.type === "curtain") it.panels = value === "1" ? 1 : 2;
   else if (a.key === "cut" && it?.type === "curtain") it.cut = value === "height" ? "height" : "width";
   else if (a.key === "roman_rate" && it?.type === "roman") it.sewingRate = Number(value);
+  else if (a.key === "tape_place" && it?.type === "roman" && it.tape && (value === "perimeter" || value === "vertical" || value === "bottom")) it.tape = { ...it.tape, placement: value, guessed: undefined };
+  else if (a.key === "tape_work" && it?.type === "roman" && it.tape && Number.isFinite(Number(value))) it.tape = { ...it.tape, workPrice: Math.max(0, Math.round(Number(value))) };
   else if (a.key === "montage_curtains") p.montage = value === "none" ? { ...(p.montage ?? {}), price: 0 } : { ...(p.montage ?? {}), existingCornice: true };
   else if (a.key === "montage_min") p.montage = { ...(p.montage ?? {}), perBlindEur: Number(value) || 25 };
   return p;
@@ -103,10 +125,13 @@ export function positionsFromSmart(r: SmartResult, input: SmartInput): PositionI
     const res = r.positions[pi];
     const BLOCK_KEY: Record<string, "fabric" | "work" | "tape" | "hooks"> = { fabric: "fabric", work: "work", tape: "tape", hooks: "hooks", roman_fabric: "fabric", roman_work: "work" };
     const blockOf = new Map<number, number>();
+    const slots = new Set<string>();
     let ei = 0;
     for (const l of res.lines) {
       const key = BLOCK_KEY[l.kind];
-      if (key) {
+      // as toDoc: the first line of a kind fills the block slot, a second one (2nd roman blind's sewing) is a «Papildus» row
+      if (key && !slots.has(`${l.item}:${key}`)) {
+        slots.add(`${l.item}:${key}`);
         if (!blockOf.has(l.item)) blockOf.set(l.item, blockOf.size);
         if (l.needs === "price") { const b = p.blocks[blockOf.get(l.item)!]; if (b) b.lines[key].needs = "price"; }
       } else {

@@ -12,7 +12,7 @@ import { compileRules, DEFAULT_SMART_RULES, smartRulesOf, type Compiled, type Co
 import { why } from "./why";
 import { subStep, type Fx } from "../formula";
 import type {
-  Assumption, BlindItem, CorniceItem, CostRow, CurtainItem, CurtainRole, LineKind, Opening, RomanItem, SmartInput, SmartLine, SmartPosition,
+  Assumption, BlindItem, CorniceItem, CostRow, CurtainItem, CurtainRole, LineKind, Opening, RomanItem, RomanTape, SmartInput, SmartLine, SmartPosition,
   SmartPositionResult, SmartResult,
 } from "./types";
 
@@ -251,16 +251,35 @@ function curtainLines(it: CurtainItem, ii: number, pos: SmartPosition, ctx: Ctx)
 
 /** Roman blind: Audums (W + 0.35 per blind), (Odere), Darbs «Rom.žal.šūšana» W×H m², Paceļamā sistēma per blind. */
 function romanLines(it: RomanItem, ii: number, pos: SmartPosition, ctx: Ctx): { lines: SmartLine[]; pieces: number } {
-  const ops = coveredOf(pos, it.openings);
+  // one window split into N blinds side by side: each is its own blind (fabric piece, sewing, mechanism, montage) of width W / N
+  const n = Math.max(1, Math.round(it.blinds ?? 1));
+  const ops = coveredOf(pos, it.openings).flatMap((o) => (n > 1 ? Array.from({ length: n }, () => ({ width: rq(Math.round((o.width / n) * 1000) / 1000), height: o.height })) : [o]));
   if (!ops.length) { ctx.assumptions.push({ key: "no_size", position: ctx.pi, item: ii, text: why("ask.noSize", { fabric: it.fabric }) }); return { lines: [], pieces: 0 }; }
   const R = ctx.R;
-  const rawA = rq(ops.reduce((s, o) => s + o.width + R.roman.allowance, 0));
-  const A = ceilStep(rawA, R.roman.step);
+  const a = R.roman.allowance;
+  // Owner 10.12 (смета №427): the roman fabric is turned — it runs along the blind's width, the roll width covers the height. A narrow
+  // roll (Magic Velvet 1.40 m) does not cover H + allowance → several widths of fabric: (W + a) × n, n = ⌈(H + a) / roll⌉.
+  const roll = romanRollWidth(it, ctx);
+  const pieces = ops.map((o) => (roll ? Math.max(1, Math.ceil(rq((o.height + a) / roll) - 1e-9)) : 1));
+  const narrow = pieces.some((n) => n > 1);
+  const rW = rq(ops.reduce((s2, o) => s2 + o.width, 0));
+  let A: number, rawA: number, romanFx: Fx, fWhy: string;
+  if (!narrow) {
+    rawA = rq(ops.reduce((s, o) => s + o.width + a, 0));
+    A = ceilStep(rawA, R.roman.step);
+    romanFx = { t: ops.length > 1 ? `⌈{W} + {a} × {n}⌉${subStep(R.roman.step)}` : `⌈{W} + {a}⌉${subStep(R.roman.step)}`, v: { W: rW, a, ...(ops.length > 1 ? { n: ops.length } : {}) }, k: { a: "smart:roman.allowance" } };
+    fWhy = why("roman.fabric", { w: ops.map((o) => fmt(o.width)).join(", "), a: fmt(a), step: fmt(R.roman.step), raw: fmt(rawA), q: fmt(A) });
+  } else {
+    // as the owner and the sheets write it: «(2,70 + 0,32) × 2 полотна» = 6.04, without rounding (Tāme (364) H73 `=(D88+0.37)*4`)
+    rawA = rq(ops.reduce((s, o, i) => s + (o.width + a) * pieces[i], 0));
+    A = rawA;
+    romanFx = ops.length === 1 ? { t: "({W} + {a}) × {n}", v: { W: ops[0].width, a, n: pieces[0] }, k: { a: "smart:roman.allowance" } }
+      : { t: ops.map((_, i) => `({W${i + 1}} + {a}) × {n${i + 1}}`).join(" + "), v: { a, ...Object.fromEntries(ops.flatMap((o, i) => [[`W${i + 1}`, o.width], [`n${i + 1}`, pieces[i]]])) }, k: { a: "smart:roman.allowance" } };
+    fWhy = why("roman.fabricNarrow", { roll: fmt(roll!), parts: ops.map((o, i) => `(${fmt(o.width)} + ${fmt(a)}) × ${pieces[i]}`).join(" + "), h: ops.map((o) => fmt(o.height)).join(", "), a: fmt(a), q: fmt(A) });
+  }
   const lined = !!it.lining;
   const fp = fabricPrice(ctx, it.fabric, it.price, it.discountPct);
-  const rW = rq(ops.reduce((s2, o) => s2 + o.width, 0));
-  const romanFx: Fx = { t: ops.length > 1 ? `⌈{W} + {a} × {n}⌉${subStep(R.roman.step)}` : `⌈{W} + {a}⌉${subStep(R.roman.step)}`, v: { W: rW, a: R.roman.allowance, ...(ops.length > 1 ? { n: ops.length } : {}) }, k: { a: "smart:roman.allowance" } };
-  const out: SmartLine[] = [line("roman_fabric", "Audums", it.fabric, A, "m", fp.price, fp.discountPct, why("roman.fabric", { w: ops.map((o) => fmt(o.width)).join(", "), a: fmt(R.roman.allowance), step: fmt(R.roman.step), raw: fmt(rawA), q: fmt(A) }) + (fp.needs ? why("needs.price") : ""), ii, fp.needs ? "price" : undefined)];
+  const out: SmartLine[] = [line("roman_fabric", "Audums", it.fabric, A, "m", fp.price, fp.discountPct, fWhy + (fp.needs ? why("needs.price") : ""), ii, fp.needs ? "price" : undefined)];
   out[0].fx = romanFx;
   if (lined) out.push(liningLine(ctx, it.lining!, A, ii));
   const rateP = it.sewingRate !== undefined ? { price: it.sewingRate, needs: false } : priced(ctx, "work:roman");
@@ -272,6 +291,7 @@ function romanLines(it: RomanItem, ii: number, pos: SmartPosition, ctx: Ctx): { 
     out.push(line("roman_work", "Darbs", lined ? "dubultā Rom.ž.š." : "Rom.žal.šūšana", lined ? rq(a * 2) : a, "m²", rate, 0, why("roman.work", { s: `${fmt(o.width)}×${fmt(o.height)}`, q: fmt(a) }) + (lined ? why("work.lined", { q: fmt(a * 2) }) : ""), ii));
     out[out.length - 1].fx = { t: lined ? "{W} × {H} × 2" : "{W} × {H}", v: { W: o.width, H: o.height } };
   }
+  if (it.tape) out.push(...romanTapeLines(it.tape, ops, ii, ctx));
   if (it.mechanism !== false) {
     for (const o of ops) {
       const m = it.mechanismPrice !== undefined ? null : romanMechanism(o.width, o.height, it.chain ?? null, ctx.P, R);
@@ -285,6 +305,61 @@ function romanLines(it: RomanItem, ii: number, pos: SmartPosition, ctx: Ctx): { 
     }
   }
   return { lines: out, pieces: ops.length };
+}
+
+/**
+ * Roll width of a roman blind's fabric, m: said in the text (`rollWidth`) → the catalog item's `data.rollWidth` → a narrow family
+ * (drop width ≤ 1.6 m: MV / Magic Velvet 1.40). Anything else is a wide roll (2.8–3.2 m covers the height): null.
+ */
+export function romanRollWidth(it: RomanItem, ctx: { catalog: readonly CatalogItem[]; R: Compiled }): number | null {
+  if (it.rollWidth && it.rollWidth > 0) return it.rollWidth;
+  const found = it.fabric ? lookup(ctx.catalog, ["fabric"], it.fabric) : null;
+  const rw = found?.item.data?.rollWidth;
+  if (typeof rw === "number" && rw > 0) return rw;
+  const fam = it.fabric ? familyOf(it.fabric, ctx.R) : null;
+  return fam?.dropWidth !== undefined && fam.dropWidth <= 1.6 ? fam.dropWidth : null;
+}
+
+/** Metres of decorative tape on one blind (before rounding): perimeter 2×(W+H), vertical 2×H, bottom W. */
+export function romanTapeRaw(placement: RomanTape["placement"], width: number, height: number): number {
+  return rq(placement === "perimeter" ? 2 * (width + height) : placement === "vertical" ? 2 * height : width);
+}
+
+/**
+ * Decorative tape on a roman blind (owner 10.12): «Dekoratīvā lente» per blind, metres up to 0.1, price as said → catalog item of
+ * that name → 0 «needs price» with a question; sewing «Darbs — dekoratīvās lentes šūšana» over all tape metres at the catalog
+ * rate `work:deco_tape` (4 €/m as the sheets pay «lentas šūšana»), asked once so the owner can drop or change it.
+ * No corner allowance: none of the 59 roman sheets has a tape (the curtain tape's +0.1 is for the hooks tape, not this).
+ */
+function romanTapeLines(t: RomanTape, ops: Opening[], ii: number, ctx: Ctx): SmartLine[] {
+  const out: SmartLine[] = [];
+  const found = t.price === undefined && t.name ? lookup(ctx.catalog, ["tape", "fabric", "hardware"], t.name) : null;
+  const price = t.price ?? found?.price ?? null;
+  const veids = t.name?.trim() ?? "";
+  const tplT = t.placement === "perimeter" ? "⌈2 × ({W} + {H})⌉₀.₁" : t.placement === "vertical" ? "⌈2 × {H}⌉₀.₁" : "⌈{W}⌉₀.₁";
+  let total = 0;
+  const parts: number[] = [];
+  for (const o of ops) {
+    const raw = romanTapeRaw(t.placement, o.width, o.height);
+    const q = ceilStep(raw, 0.1);
+    total = rq(total + q);
+    parts.push(q);
+    const w = why(`tape.${t.placement}`, { s: `${fmt(o.width)}×${fmt(o.height)}`, w: fmt(o.width), h: fmt(o.height), raw: fmt(raw), q: fmt(q) }) + why("tape.noAllowance")
+      + (t.price !== undefined ? why("tape.price", { p: eur(t.price) }) : found?.price != null ? why("tape.catalog", { name: found.item.name }) : why("needs.price"));
+    const l = line("deco_tape", "Dekoratīvā lente", veids, q, "m", price ?? 0, 0, w, ii, price === null ? "price" : undefined);
+    l.fx = { t: tplT, v: t.placement === "perimeter" ? { W: o.width, H: o.height } : t.placement === "vertical" ? { H: o.height } : { W: o.width } };
+    out.push(l);
+  }
+  if (price === null && ops.length) ctx.assumptions.push({ key: "tape_price", position: ctx.pi, item: ii, text: why("ask.tapePrice") });
+  if (t.guessed) ctx.assumptions.push({ key: "tape_place", position: ctx.pi, item: ii, text: why("ask.tapePlace"), options: [{ value: "perimeter", label: why("opt.tapePerimeter") }, { value: "vertical", label: why("opt.tapeVertical") }, { value: "bottom", label: why("opt.tapeBottom") }] });
+  const wp = t.workPrice !== undefined ? { price: t.workPrice, needs: false } : priced(ctx, "work:deco_tape");
+  if (t.workPrice === undefined) ctx.assumptions.push({ key: "tape_work", position: ctx.pi, item: ii, text: why("ask.tapeWork", { p: eur(wp.price) }), options: [{ value: "0", label: why("opt.tapeWorkNone") }, { value: String(wp.price), label: `${eur(wp.price)} €/м` }] });
+  if (total > 0 && wp.price > 0) {
+    const l = line("deco_work", "Darbs", "dekoratīvās lentes šūšana", total, "m", wp.price, 0, why("tape.work", { q: fmt(total), p: eur(wp.price) }) + (wp.needs ? why("needs.price") : ""), ii, wp.needs ? "price" : undefined);
+    l.fx = parts.length > 1 ? { t: parts.map((_, i) => `{T${i + 1}}`).join(" + "), v: Object.fromEntries(parts.map((q, i) => [`T${i + 1}`, q])) } : { t: "{T}", v: { T: total } };
+    out.push(l);
+  }
+  return out;
 }
 
 function blindLines(it: BlindItem, ii: number, pos: SmartPosition, ctx: Ctx): { lines: SmartLine[]; pieces: number } {

@@ -31,10 +31,12 @@
 "price": 2400,
 "cost": null,
 "data": {
+"rollWidth": 1.4,
 "blockKind": "curtain",
 "category": "бархат",
 "aliases": [
 "MV",
+"Magic Velvet",
 "MV 2200",
 "MV 2203",
 "MV 2205",

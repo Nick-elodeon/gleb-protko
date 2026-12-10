@@ -109,7 +109,8 @@ export const DEFAULT_SMART_RULES: SmartRules = {
   dropTolerance: 0.2,
   tapeExtraPerPiece: 0.1,
   hooksPerM: 15,
-  roman: { allowance: 0.33, step: 0.05, tallH: 2.5, chainEx: { gold: 4.03, black: 5.75 } },
+  // allowance 0.32 = the owner's figure (смета №427 «(2,70+0,32) × 2»); replay of 160 sheet rows: 0.32 → 75 exact, 0.33 → 76; with the narrow-roll rule 0.32 → 78
+  roman: { allowance: 0.32, step: 0.05, tallH: 2.5, chainEx: { gold: 4.03, black: 5.75 } },
   bracketsPerM: 2,
   profiles: [
     { key: "ks_black", pattern: "ks.*(melns|melna|black)|(melns|black).*ks", veids: "KS, melns", bracket: "ks_black", bracketVeids: "10cm, melni" },

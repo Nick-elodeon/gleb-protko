@@ -21,6 +21,7 @@ export const SMART_CATALOG_SEED: Seed[] = [
   s("service", "work:draper", "Darbs — Draper", "m", 200, null, "2.0, 2024 only (T(220)!I28)"),
   s("service", "work:woal", "Darbs — roku kroka (Woal)", "m", 250, null, "2.5, 2024-25 (T(399)LV!I29)"),
   s("service", "work:roman", "Rom.žal.šūšana", "m²", 3000, null, "owner default 30 (27.5/28.5/35 also seen)"),
+  s("service", "work:deco_tape", "Darbs — dekoratīvās lentes šūšana", "m", 400, null, "4.0 €/m: T(168)!I96 «lentas šūšana», T(895)!I39 «eco ādas apmale»"),
   s("hardware", "hook", "Furnitūra (āķis)", "gab.", 6, 2, "0.06 × 911/944 lines; purchase 0.02 (F86)"),
   s("tape", "tape:default", "1:2", "m", 250, null, "standard tape 2.5"),
   s("fabric", "lining:default", "Odere BO", "m", 2500, null, "BO lining 25 × 22 lines"),

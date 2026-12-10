@@ -110,10 +110,10 @@ describe("smart estimate: rules", () => {
     expect(r.positions[0].lines[0].qty).toBe(6.4); // (3.0 + 0.2) × 2
   });
 
-  it("roman blind: fabric ceil0.05(W + 0.33), sewing W×H m² per blind, mechanism ceil(Tkalns cell × 2.42)", () => {
+  it("roman blind: fabric ceil0.05(W + 0.32), sewing W×H m² per blind, mechanism ceil(Tkalns cell × 2.42)", () => {
     const r = suggestLines({ positions: [{ openings: [{ width: 0.93, height: 1.55 }, { width: 1.78, height: 1.55 }], items: [{ type: "roman", fabric: "Blek 43 col 04", sewingRate: 2850 }] }] }, CATALOG);
     const l = r.positions[0].lines;
-    expect(l[0].qty).toBe(3.4); // 0.93+1.78+0.66 = 3.37 → 3.40
+    expect(l[0].qty).toBe(3.35); // 0.93+1.78+0.64 = 3.35 (Tāme (415) H28 uses +0.32 too)
     expect(l.filter((x) => x.kind === "roman_work").map((x) => x.qty)).toEqual([1.4415, 2.759]);
     expect(l.filter((x) => x.kind === "mechanism").map((x) => x.price)).toEqual([6800, 9900]); // Tāme (415) F45 68, F47 99
     expect(r.positions[0].montage?.sum).toBe(6000); // 2 × 30

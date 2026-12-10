@@ -404,5 +404,14 @@
   "montage.start.wp1.droppedOtherBiz": "Noņemts cita biznesa video: {n}. Rullītī iet tikai izvēlētā biznesa video.",
   "montage.start.wp1.linkMissing": "Video no saites nav atrasts Materiālos (dzēsts vai vecāks par sarakstu): {n}. Pievienojiet to ar pogu «No Materiāliem».",
   "montage.start.wp1.alreadyRunning": "Montāža jau notiek — pagaidiet vai atveriet to. Rādu tās gaitu.",
-  "montage.start.wp1.minutes": "{n} min"
+  "montage.start.wp1.minutes": "{n} min",
+  "montage.build.noSpeech": "Video netika atrasta runa — titriem nav no kā rasties. Ja runa ir, nospiediet «Atkārtot» vai ielīmējiet tekstu.",
+  "montage.build.speechFailed": "Runu neizdevās atpazīt — titru vēl nav. Nospiediet «Atkārtot» vai ielīmējiet video tekstu.",
+  "montage.start.wp1.keepWhole": "Video jau ir samontēts — negriezt",
+  "montage.start.wp1.keepWholeHintOne": "Video paliks vesels, kā ir: pievienosim titrus, grafiku un mūziku.",
+  "montage.start.wp1.keepWholeHintMany": "Galvenais video paliks vesels; papildkadri tiks likti virsū, pievienosim titrus, grafiku un mūziku.",
+  "montage.start.wp1.keepWholeAuto": "Ieslēgts pēc jūsu teksta — noņemiet atzīmi, ja griezt drīkst.",
+  "montage.start.wp1.doneTitle": "Video salikts: «{title}»",
+  "montage.start.wp1.doneBroll": "Papildkadru video: {n}.",
+  "montage.start.wp1.openResult": "Atvērt video"
 }

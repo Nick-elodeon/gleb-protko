@@ -24,6 +24,8 @@ const common = {
   framesAllowed: z.boolean().default(false),
   /** the language of the captions on screen (the plaques are written in it); without it the server reads it from the words */
   language: z.enum(["lv", "ru", "en"]).optional(),
+  /** the editor's copy says «не резать» (the server also reads it from the stored project) */
+  keepWhole: z.boolean().optional(),
 };
 const Body = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("plan"), ...common, request: z.string().trim().min(3).max(2000), genre: z.enum(MONTAGE_GENRES).optional(), genreSource: z.enum(["confirmed", "changed"]).optional(), genreConfidence: z.number().min(0).max(1).optional(), reference: z.unknown().optional(), stills: z.array(z.object({ t: z.number().min(0).max(3600), jpeg })).max(MAX_STILLS).default([]) }),
@@ -44,7 +46,9 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
   assertCan(s, "content.write", { business: project.business }, "Недостаточно прав для монтажа видео.");
   const b = await parseBody(req, Body);
   const language = b.language ?? detectLanguage(b.words.map((w) => w.w)) ?? undefined;
-  const base = { business: project.business, projectId: project.id, userId: s.userId, video: b.video, words: b.words, captionBand: b.captionBand, framesAllowed: b.framesAllowed, language };
+  // «Видео уже смонтировано — не резать» (owner 10.12): the stored project decides, the request cannot switch it off
+  const keepWhole = b.keepWhole === true || (await storedKeepWhole(project.id, project.currentVersion));
+  const base = { business: project.business, projectId: project.id, userId: s.userId, video: b.video, words: b.words, captionBand: b.captionBand, framesAllowed: b.framesAllowed, language, keepWhole };
   if (b.mode === "plan") {
     const stills = b.stills.map((f) => ({ t: f.t, jpeg: toJpeg(f.jpeg) }));
     const version = newPlanVersion();
@@ -67,6 +71,14 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     return { ...r, ...(b.planId ? { planId: b.planId } : {}) };
   }) });
 });
+
+/** The project's current version is a «не резать» one. */
+async function storedKeepWhole(projectId: string, version: number): Promise<boolean> {
+  const { db, schema } = await import("@/lib/db");
+  const { and, eq } = await import("drizzle-orm");
+  const [v] = await db().select({ doc: schema.videoVersions.doc }).from(schema.videoVersions).where(and(eq(schema.videoVersions.projectId, projectId), eq(schema.videoVersions.version, version)));
+  return (v?.doc as { keepWhole?: unknown } | undefined)?.keepWhole === true;
+}
 
 /** Job status: running (with seconds), done (the plan) or error (text for the person). */
 export const GET = route(async (req: Request, { params }: Ctx) => {

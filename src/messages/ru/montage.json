@@ -404,5 +404,14 @@
   "montage.start.wp1.droppedOtherBiz": "Убрано видео другого бизнеса: {n}. В ролик идут только видео выбранного бизнеса.",
   "montage.start.wp1.linkMissing": "Видео из ссылки не найдено в Материалах (удалено или старше списка): {n}. Добавьте его кнопкой «Из Материалов».",
   "montage.start.wp1.alreadyRunning": "Уже идёт сборка — дождитесь или откройте её. Показываю её ход.",
-  "montage.start.wp1.minutes": "{n} мин"
+  "montage.start.wp1.minutes": "{n} мин",
+  "montage.build.noSpeech": "В ролике не нашлось речи — титры не из чего сделать. Если речь есть, нажмите «Повторить» или вставьте текст.",
+  "montage.build.speechFailed": "Распознать речь не удалось — титров пока нет. Нажмите «Повторить» или вставьте текст ролика.",
+  "montage.start.wp1.keepWhole": "Видео уже смонтировано — не резать",
+  "montage.start.wp1.keepWholeHintOne": "Ролик останется целиком, как есть: добавим титры, графику и музыку.",
+  "montage.start.wp1.keepWholeHintMany": "Основное видео останется целиком; подсъёмы лягут поверх, добавим титры, графику и музыку.",
+  "montage.start.wp1.keepWholeAuto": "Включено по вашему тексту — снимите галочку, если резать можно.",
+  "montage.start.wp1.doneTitle": "Ролик собран: «{title}»",
+  "montage.start.wp1.doneBroll": "Подсъёмов в ролике: {n}.",
+  "montage.start.wp1.openResult": "Открыть ролик"
 }

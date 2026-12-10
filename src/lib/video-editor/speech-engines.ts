@@ -10,6 +10,7 @@
  * no engine heard is returned as «не распознано». Every step is written to a log the editor shows («Подробности распознавания»).
  * Jobs run in this process (a proxy does not keep one request open for minutes); the browser asks for the state.
  */
+import { normalizeSpeech } from "./build-rules";
 import { VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { randomUUID } from "node:crypto";
 import { HttpError, type Session } from "@/lib/auth";
@@ -262,7 +263,9 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
   // never two writers of the same captions
   const running = activeSpeechJob(s, projectId);
   if (running) return { job: running, engines: [] };
-  const pcm = wavToFloat(wav);
+  // a quiet voice (−30…−45 dB) is brought to a normal level before the VAD and whisper (owner 10.12: a quiet Polar voice gave no captions)
+  const norm = normalizeSpeech(wavToFloat(wav));
+  const pcm = norm.pcm;
   const duration = pcm.length / 16_000;
   if (duration < 0.3 || duration > MAX_SPEECH_SEC) throw new HttpError(413, "AUDIO_TOO_LONG");
   const { timedSttProvider, transcribeTimedWords } = await import("@/lib/stt");
@@ -281,6 +284,7 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
   const vad: { evenLoud?: boolean } = {};
   const regions = speechRegions(pcm, 16_000, 0, pcm.length / 16_000, { info: vad });
   const log = (line: string) => { st.log.push(line); };
+  if (norm.gainDb) log(`quiet sound (loud frames ${norm.level.p95Db} dB): gain +${norm.gainDb} dB before VAD and whisper`);
   log(`server: ${project.business}, speech ${language}${target ? ` → captions ${target}` : ""}, ${duration.toFixed(1)} s; VAD speech ${regions.map((r) => `${r.start.toFixed(1)}–${r.end.toFixed(1)}`).join(", ") || "none"}; engines ${engines.map((e) => (e === "cloud" ? provider : e === "gemini" ? "gemini (segments)" : "whisper.cpp greedy, beam 5 on flagged spans")).join(" → ")}`);
   // how long a request waited for the one whisper.cpp slot (10.12: 4+ minutes behind the background pool queue went unseen)
   const slotWait = (ms: number) => { if (ms >= 500) log(`slot wait ${(ms / 1000).toFixed(1)} s`); };

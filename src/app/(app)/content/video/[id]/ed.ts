@@ -42,6 +42,8 @@ export type Ed = {
   capOnly: "" | "gate" | "running" | "done" | "silent" | "failed";
   /** «Подробности распознавания»: what each engine heard, the guard and the coverage (08.12) */
   speechLog: string[];
+  /** the server build saved the project without words: «no_speech» (no voice found) or «failed» (voice, nothing recognised) */
+  buildSpeech?: "ok" | "no_speech" | "failed";
   /** speech stretches no engine recognised («не распознано 0:03–0:14») */
   speechHoles: Array<{ start: number; end: number }>;
   music: DecodedAudio | null;

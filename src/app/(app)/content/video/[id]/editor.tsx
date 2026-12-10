@@ -57,7 +57,7 @@ import { CaptionList, InsertPicker, SelectionInspector, TimelineToolbar, newInse
 import { AutoRunDialog } from "./auto-run";
 import type { ExportState } from "./panel-publish";
 import type { AutoPhase } from "@/lib/video-editor/editor-ui";
-import { dropRemovedPunches, editorKey, keyTarget, removeTimelineItem, tabForSelection } from "@/lib/video-editor/editor-ui";
+import { docWithPlan, editorKey, keyTarget, removeTimelineItem, tabForSelection } from "@/lib/video-editor/editor-ui";
 import "./editor-layout.css";
 import { dipOutputSpans, mutedOutputSpans, type TlRef } from "@/lib/video-editor/timeline";
 import { previewFrame, previewMedia, type PreviewMedia } from "@/lib/video-editor/client/inserts";
@@ -678,11 +678,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
         void _c; void _a;
         return { ...rest, style: { ...d.style, noPunctuation: undefined }, captionOff: [] };
       }
-      const p = projectFromClaude(toProject(d), plan);
-      // SA MG8: a punch zoom the person removed does not come back with a revision
-      p.zooms = dropRemovedPunches(p.zooms, d.removedPunches ?? []);
-      // a revision rebuilds the plaques: the font the owner picked for one stays with it (a move is already in the plan's own position)
-      return { ...d, cuts: p.cuts, words: p.words, style: p.style, overlays: p.overlays, zooms: p.zooms, anims: keepFonts(d.anims, p.anims), captionOff: p.captionOff, claude: plan };
+      // b-roll inserts of the build stay; a «не резать» project never gets the plan's cuts (docWithPlan)
+      return docWithPlan(d, plan, { toProject, projectFromClaude, keepFonts });
     });
   }, [setProj]);
   const claude = useClaudeMontage({
@@ -996,7 +993,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
 
   const ed: Ed = {
     project, proj, mp, setProj, undo: () => setHist(histUndo), redo: () => setHist(histRedo), canUndo: canUndo(hist), canRedo: canRedo(hist),
-    t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, audio, analysis, audioState, asr, recognise, makeCaptions: () => void startCaptionsOnly(), capOnly, langPair, setLangPair, translateError, retryTranslate: () => { if (translateError) void translateRef.current(translateError.to); }, speechLog, speechHoles, music, setMusic, musicLoading: musicState.loading, musicError: musicState.error, say,
+    t, seekSource, seekOutput, playRange, canWrite, ai, brand, brandStyle, file, audio, analysis, audioState, asr, recognise, makeCaptions: () => void startCaptionsOnly(), capOnly, langPair, setLangPair, translateError, retryTranslate: () => { if (translateError) void translateRef.current(translateError.to); }, speechLog, speechHoles, buildSpeech: proj.buildSpeech, music, setMusic, musicLoading: musicState.loading, musicError: musicState.error, say,
     save, savedVersion: saved.version, dirty, saving, outDur, map, replaceDoc: (d: MontageDoc) => setHist((h) => commit(h, d)),
     selAnim: selAnimLive, setSelAnim, plaquesShown, captionBand: bandFrac,
     projectId: project.id, claudeLayer: claude.active ? claude.prepareExport : undefined, reportExport: claude.reportExport,
@@ -1340,6 +1337,16 @@ function CaptionsOnlyStatus({ ed, onText }: { ed: Ed; onText: () => void }) {
     </div>
   );
   if (ed.capOnly === "done" && ed.mp.cards.length) return <div className="card space-y-1 bg-ok/10 p-3 text-sm" role="status" data-testid="captions-only-status" data-state="done"><p className="font-semibold">{tl("montage.capOnly.ready")}</p>{details}</div>;
+  // the server build found no words (owner 10.12: never a silent «готово» with zero captions): what happened and what to press
+  if (!ed.capOnly && !ed.mp.words.length && (ed.buildSpeech === "no_speech" || ed.buildSpeech === "failed")) return (
+    <div className="card space-y-2 p-3 text-sm" role="alert" data-testid="captions-build-speech" data-state={ed.buildSpeech}>
+      <p>{ed.buildSpeech === "no_speech" ? tl("montage.build.noSpeech") : tl("montage.build.speechFailed")}</p>
+      <div className="flex flex-wrap gap-2">
+        {ed.canWrite && <button type="button" className="btn-primary" onClick={ed.makeCaptions} data-testid="captions-build-retry">{tl("montage.capOnly.retry")}</button>}
+        <button type="button" className="btn-ghost" onClick={onText} data-testid="captions-build-text">{tl("montage.capOnly.pasteText")}</button>
+      </div>
+    </div>
+  );
   if ((ed.capOnly === "silent" || ed.capOnly === "failed") && !ed.mp.words.length) return (
     <div className="card space-y-2 p-3 text-sm" role="alert" data-testid="captions-only-status" data-state={ed.capOnly}>
       <p>{ed.capOnly === "silent" ? tl("montage.speech.silentCaptions") : ed.asr.error}</p>

@@ -87,7 +87,9 @@ export async function listProjects(s: Session, opts: { business?: Business | nul
   return rows;
 }
 
-export type CreateInput = { business: Business; title: string; source?: { name: string; bytes: number; durationSec: number }; language?: "lv" | "ru" | "en"; doc: unknown };
+export type CreateInput = { business: Business; title: string; source?: { name: string; bytes: number; durationSec: number }; language?: "lv" | "ru" | "en"; doc: unknown;
+  /** the first version's note (the server build writes what it made: pieces, b-roll, words) */
+  note?: string };
 
 export async function createProject(s: Session, input: CreateInput): Promise<VideoProject> {
   assertCan(s, "content.write", { business: input.business }, "Недостаточно прав для монтажа видео.");
@@ -105,7 +107,7 @@ export async function createProject(s: Session, input: CreateInput): Promise<Vid
       sourceName: input.source?.name.slice(0, 200) ?? null, sourceBytes: input.source?.bytes ?? null, durationSec: parsed.doc.duration,
       speechLanguage: input.language ?? parsed.doc.speechLanguage ?? null, currentVersion: 1, createdBy: s.userId,
     }).returning();
-    await tx.insert(schema.videoVersions).values({ projectId: p.id, version: 1, doc: parsed.doc as Record<string, unknown>, source: "import", note: "Начало проекта", createdBy: s.userId });
+    await tx.insert(schema.videoVersions).values({ projectId: p.id, version: 1, doc: parsed.doc as Record<string, unknown>, source: "import", note: input.note?.slice(0, 200) || "Начало проекта", createdBy: s.userId });
     await mutate(tx, { entityType: "video_project", entityId: p.id, action: "create", actor: userActor(s.userId), changes: { title: [null, p.title], business: [null, p.business] } });
     return p;
   });

@@ -1,0 +1,354 @@
+/**
+ * Owner 10.12 («мне нужны наконец-то хорошие готовые видео»), two live failures of «Новый ролик» → «Смонтировать»:
+ *  A. Polar, ONE already edited video, «просто графику и титры»: the build cut it into «best pieces» and the reel had NO captions (0 words,
+ *     nothing said). Fixed: «Видео уже смонтировано — не резать» (whole clip, no cuts anywhere, the editor's plan cuts dropped); a quiet voice
+ *     is brought up before the VAD / whisper (the VAD's absolute gate dropped it, whisper never ran); zero words is always explained.
+ *  B. Polar, main + 5 b-roll: the reel had no b-roll at all (v1 of the project: no inserts). Fixed: the director's b-roll pieces put among
+ *     the cut become b-roll, and when b-roll videos were given but none reached the reel the build places them by rule; the editor's
+ *     automatic montage keeps them.
+ * The build runs for real (ffmpeg on generated clips, the database, the storage); the AI, the recogniser and the catalogue music are mocked.
+ */
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync } from "node:fs";
+import { readFileSync as readSrc } from "node:fs";
+import { and, eq } from "drizzle-orm";
+import { useTestEnv, resetDb } from "./setup-db";
+import { autoBroll, motionOf, normalizeSpeech, speechLevel, speechOutcome, strayBroll, wantsKeepWhole, withoutCuts, KEEP_WHOLE_NOTE } from "@/lib/video-editor/build-rules";
+import { speechSpans, rmsWindows } from "@/lib/video-editor/audio";
+import { docWithPlan } from "@/lib/video-editor/editor-ui";
+import { keepWholeRule, wholeCut } from "@/lib/video-editor/from-materials";
+
+useTestEnv();
+
+// ---- mocks: the AI (director), the recogniser of the main video, the text fix, the catalogue music, the frame sheets
+type Picks = { title: string; summary: string; genre: string; segments: Array<Record<string, unknown>>; broll: Array<Record<string, unknown>> };
+const ai = { picks: null as Picks | null, calls: [] as Array<{ text: string }> };
+vi.mock("@/lib/ai", async (orig) => ({
+  ...(await orig<typeof import("@/lib/ai")>()),
+  aiReadyFor: vi.fn(async () => null),
+  askJson: vi.fn(async (req: { messages: Array<{ content: Array<{ type: string; text?: string }> }> }) => {
+    ai.calls.push({ text: req.messages[0].content.filter((b) => b.type === "text").map((b) => b.text).join("\n") });
+    return { text: JSON.stringify(ai.picks), costCents: 1, stopReason: "end_turn", aiRunId: "00000000-0000-4000-8000-00000000a001" };
+  }),
+}));
+const speech = { words: [] as Array<{ id: number; text: string; start: number; end: number }>, levels: [] as number[], calls: 0 };
+vi.mock("@/lib/video-editor/main-speech", () => ({
+  recogniseMainOnServer: vi.fn(async (c: { pcm: Float32Array }) => {
+    speech.calls++;
+    // what the recogniser got: the level of the sound handed to whisper
+    const size = 320; let best = -120;
+    const dbs: number[] = [];
+    for (let i = 0; i + size <= c.pcm.length; i += size) { let s = 0; for (let j = i; j < i + size; j++) s += c.pcm[j] ** 2; dbs.push(10 * Math.log10(s / size + 1e-12)); }
+    dbs.sort((a, b) => a - b); best = dbs[Math.floor(0.95 * (dbs.length - 1))] ?? best;
+    speech.levels.push(best);
+    return { words: speech.words.map((w) => ({ ...w, raw: w.text })), via: speech.words.length ? "server" : "none", engine: "whisper.cpp" };
+  }),
+}));
+vi.mock("@/lib/video-editor/speech-fix", async (orig) => ({
+  ...(await orig<typeof import("@/lib/video-editor/speech-fix")>()),
+  fixSpeechText: vi.fn(async (words: unknown) => ({ words, costCents: 0, outcome: "skipped" })),
+}));
+vi.mock("@/lib/video-editor/openverse", async (orig) => ({ ...(await orig<typeof import("@/lib/video-editor/openverse")>()), autoTrack: vi.fn(async () => null) }));
+vi.mock("@/lib/video-editor/frames", async (orig) => ({
+  ...(await orig<typeof import("@/lib/video-editor/frames")>()),
+  storeSheets: vi.fn(async () => ({ assetIds: [], allowed: [], refused: 0, times: [] })),
+  dropSheets: vi.fn(async () => undefined),
+}));
+
+type Session = import("@/lib/auth").Session;
+let dbm: typeof import("@/lib/db");
+let fm: typeof import("@/lib/video-editor/from-materials");
+let flags: typeof import("@/lib/auth/flags");
+let assets: typeof import("@/lib/assets");
+let video: typeof import("@/lib/video");
+const D = () => dbm.db();
+const S = () => dbm.schema;
+const OWNER = "00000000-0000-4000-8000-0000000000c1";
+const owner = (): Session => ({ userId: OWNER, role: "owner", name: "t", job: "owner" as Session["job"], businesses: ["polar", "homestory"],
+  flags: { finance: false, health: false, export: false, approve: false }, approveLimitCents: null, features: {} });
+
+const DIR = "/tmp/good-video-test-src";
+/** «Speech»: tone bursts of 2.6 s with 0.9 s pauses (as the remix test), at `amp`. */
+const voice = (amp: number) => `aevalsrc='${amp}*sin(2*PI*180*t)*sin(2*PI*3*t)*lt(mod(t-0.5\\,3.5)\\,2.6)*gt(t\\,0.5)':s=48000`;
+function clip(name: string, sec: number, pic: string, audio: string | null): Buffer {
+  mkdirSync(DIR, { recursive: true });
+  const out = `${DIR}/${name}.mp4`;
+  execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-t", String(sec), "-i", `${pic}=s=360x640:r=25`,
+    ...(audio ? ["-f", "lavfi", "-t", String(sec), "-i", audio] : []),
+    "-map", "0:v", ...(audio ? ["-map", "1:a", "-c:a", "aac", "-shortest"] : []), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "32", "-pix_fmt", "yuv420p", out]);
+  return readFileSync(out);
+}
+let MAIN: Buffer, QUIET: Buffer, MUTE_MAIN: Buffer, B1: Buffer, B2: Buffer;
+
+async function material(buf: Buffer, name: string) {
+  const a = await assets.ingestBuffer({ buf, mime: "video/mp4", name, source: "web", userId: OWNER, business: "polar" });
+  await D().update(S().materialItems).set({ state: "ready", title: name }).where(eq(S().materialItems.id, a.materialId));
+  return a;
+}
+async function docOf(projectId: string) {
+  const [v] = await D().select().from(S().videoVersions).where(and(eq(S().videoVersions.projectId, projectId), eq(S().videoVersions.version, 1)));
+  return v;
+}
+const words = (n: number, from = 0.6) => Array.from({ length: n }, (_, i) => ({ id: i, text: i === n - 1 ? "beigas." : `vārds${i}`, start: +(from + i * 0.45).toFixed(2), end: +(from + i * 0.45 + 0.35).toFixed(2) }));
+
+beforeAll(async () => {
+  MAIN = clip("main", 20, "testsrc2", voice(0.4));
+  QUIET = clip("quiet", 12, "testsrc2", voice(0.01));
+  MUTE_MAIN = clip("mute", 10, "testsrc2", "anullsrc=r=48000:cl=mono");
+  B1 = clip("b1", 8, "mandelbrot", null);
+  B2 = clip("b2", 8, "testsrc", null);
+  dbm = await import("@/lib/db");
+  fm = await import("@/lib/video-editor/from-materials");
+  flags = await import("@/lib/auth/flags");
+  assets = await import("@/lib/assets");
+  video = await import("@/lib/video");
+}, 120_000);
+afterAll(async () => { await dbm.closeDb(); });
+beforeEach(async () => {
+  await resetDb();
+  const { clearSettingsCache } = await import("@/lib/settings");
+  clearSettingsCache(); flags.clearFeatureFlagCache();
+  await D().insert(S().users).values([{ id: OWNER, email: "o@t.l", name: "Глеб", passwordHash: "x", role: "owner", job: "owner" }] as never);
+  await flags.setFeatureFlag("content.video", true);
+  ai.picks = null; ai.calls = []; speech.words = []; speech.levels = []; speech.calls = 0;
+});
+
+// ------------------------------------------------------------------ pure rules
+
+describe("«не резать»: по тексту запроса", () => {
+  it("RU / LV / EN просьбы о готовом видео включают режим", () => {
+    for (const t of ["просто графику и титры", "Видео уже смонтировано, добавь плашки", "не резать!", "Готовое видео — только титры", "без нарезки пожалуйста",
+      "tikai grafiku un titrus", "video jau samontēts", "negriezt", "just captions and graphics", "already edited, don't cut"]) expect(wantsKeepWhole(t), t).toBe(true);
+  });
+  it("обычные просьбы о монтаже — нет", () => {
+    for (const t of ["", "Сделай нарезку лучших моментов", "динамичный ролик про сауну", "Smuks video par pirti", "make a fast cut reel", "подсъёмы и плашки"]) expect(wantsKeepWhole(t), t).toBe(false);
+  });
+  it("целый кусок: одно видео от 0 до конца, подсъёмы только из других видео", () => {
+    const c = wholeCut(0, [35.9, 8], [{ clip: 0, start: 1, end: 3, at: 5 }, { clip: 1, start: 1, end: 3.5, at: 6 }]);
+    expect(c.segments).toEqual([{ clip: 0, start: 0, end: 35.9 }]);
+    expect(c.seconds).toBe(35.9);
+    expect(c.broll.map((b) => b.clip)).toEqual([1]);
+    expect(wholeCut(0, [20], [{ clip: 0, start: 1, end: 3, at: 5 }]).broll).toEqual([]);
+    expect(keepWholeRule(1)).toMatch(/broll верни пустым/u);
+  });
+  it("план автомонтажа для «не резать»: вырезы выброшены, подсъёмы сборки остаются", async () => {
+    expect(withoutCuts({ cuts: [{ startSec: 1, endSec: 2 }] } as never)).toEqual({ cuts: [] });
+    const { toProject } = await import("@/lib/video-editor/doc");
+    const { projectFromClaude } = await import("@/lib/montage/claude/plan");
+    const { keepFonts } = await import("@/lib/video-editor/plaques");
+    const ins = [{ id: "broll-0", assetId: "00000000-0000-4000-8000-00000000b001", kind: "video" as const, name: "b", start: 3, end: 5.4, fade: true }];
+    const base = { duration: 20, words: words(6), cards: [], overlays: [], zooms: [], captionOff: [], cuts: [], style: { group: "phrase" }, frame: {}, inserts: ins };
+    const plan = { summary: "", cuts: [{ startSec: 2, endSec: 4 }], captions: { top: 0.7, uppercase: false, accentWords: [], fontSize: 60, hiddenRanges: [] }, animations: [] } as never;
+    const cut = docWithPlan(base as never, plan, { toProject, projectFromClaude, keepFonts });
+    expect(cut.cuts?.length).toBe(1);
+    expect(cut.inserts).toEqual(ins);
+    const whole = docWithPlan({ ...base, keepWhole: true } as never, plan, { toProject, projectFromClaude, keepFonts });
+    expect(whole.cuts).toEqual([]);
+    expect(whole.inserts).toEqual(ins);
+    // the editor applies plans only through docWithPlan; the server's plan and revision get the constraint and drop cuts
+    expect(readSrc("src/app/(app)/content/video/[id]/editor.tsx", "utf8")).toMatch(/return docWithPlan\(d, plan,/);
+    const srv = readSrc("src/lib/video-editor/claude-montage.ts", "utf8");
+    expect(srv.match(/c\.keepWhole \? KEEP_WHOLE_NOTE/gu)?.length).toBe(3);
+    expect(srv.match(/withoutCuts\(/gu)?.length).toBe(4);
+    expect(KEEP_WHOLE_NOTE).toMatch(/cuts пустой/u);
+    expect(readSrc("src/app/api/video/projects/[id]/claude/route.ts", "utf8")).toMatch(/storedKeepWhole\(project\.id, project\.currentVersion\)/);
+  });
+});
+
+describe("тихая речь: усиление перед VAD и whisper", () => {
+  const tone = (amp: number, sec = 6) => {
+    const a = new Float32Array(16_000 * sec);
+    for (let i = 0; i < a.length; i++) { const t = i / 16_000; a[i] = (t % 2 < 1.4 ? 1 : 0) * amp * Math.sin(2 * Math.PI * 180 * t); }
+    return a;
+  };
+  it("голос на −43 dB: VAD его не видел; после усиления — видит", () => {
+    const quiet = tone(0.01);
+    expect(speechLevel(quiet).p95Db).toBeLessThan(-40);
+    expect(speechSpans(rmsWindows(quiet, 16_000))).toEqual([]);
+    const n = normalizeSpeech(quiet);
+    expect(n.gainDb).toBeGreaterThan(15);
+    expect(speechLevel(n.pcm).p95Db).toBeGreaterThan(-24);
+    expect(speechLevel(n.pcm).peakDb).toBeLessThanOrEqual(-0.9);
+    expect(speechSpans(rmsWindows(n.pcm, 16_000)).length).toBeGreaterThan(0);
+  });
+  it("нормальный голос и тишина не трогаются", () => {
+    expect(normalizeSpeech(tone(0.4)).gainDb).toBe(0);
+    expect(normalizeSpeech(new Float32Array(16_000 * 3)).gainDb).toBe(0);
+  });
+  it("пустые титры всегда объяснены", () => {
+    expect(speechOutcome({ words: 3, hasAudio: true, voiced: true })).toBe("ok");
+    expect(speechOutcome({ words: 0, hasAudio: true, voiced: true })).toBe("failed");
+    expect(speechOutcome({ words: 0, hasAudio: true, voiced: false })).toBe("no_speech");
+    expect(speechOutcome({ words: 0, hasAudio: false, voiced: false })).toBe("no_speech");
+  });
+});
+
+describe("подсъёмы: не теряются", () => {
+  it("куски подсъёмов в segments режиссёра → подсъёмы на его шкале", () => {
+    expect(strayBroll([{ clip: 0, start: 0, end: 4 }, { clip: 2, start: 1, end: 3 }, { clip: 0, start: 6, end: 10 }, { clip: 1, start: 0, end: 9 }], 0))
+      .toEqual([expect.objectContaining({ clip: 2, start: 1, end: 3, at: 4 }), expect.objectContaining({ clip: 1, start: 0, end: 5, at: 8 })]);
+  });
+  it("по правилу: после хука, до призыва, каждые ~4 с, по очереди из клипов, живые места, не на лице", () => {
+    const motion = [{ t: 1, score: 2 }, { t: 5, score: 40 }, { t: 7, score: 10 }];
+    const out = autoBroll({ outSec: 20, clips: [{ clip: 1, duration: 8, motion }, { clip: 2, duration: 8 }], faces: [{ start: 10, end: 13 }] });
+    expect(out.length).toBeGreaterThanOrEqual(3);
+    for (const b of out) {
+      expect(b.at).toBeGreaterThanOrEqual(2);
+      expect(b.at + b.end - b.start).toBeLessThanOrEqual(20 - 2.5 + 1e-6);
+      expect(b.end - b.start).toBeGreaterThanOrEqual(1.5);
+      expect(b.end - b.start).toBeLessThanOrEqual(3);
+      expect(b.at + (b.end - b.start) <= 10 || b.at >= 13).toBe(true);
+    }
+    expect(new Set(out.map((b) => b.clip))).toEqual(new Set([1, 2]));
+    // clip 1's first piece is around its liveliest moment (t = 5)
+    const first1 = out.find((b) => b.clip === 1)!;
+    expect(first1.start).toBeLessThan(5); expect(first1.end).toBeGreaterThan(5);
+    expect(autoBroll({ outSec: 4, clips: [{ clip: 1, duration: 8 }] })).toEqual([]);
+  });
+  it("рабочая копия удаляется только из папки сборки, никогда — оригинал из хранилища", async () => {
+    const { mkdtemp, writeFile } = await import("node:fs/promises");
+    const { existsSync } = await import("node:fs");
+    const dir = await mkdtemp("/tmp/gv-dir-"), other = await mkdtemp("/tmp/gv-store-");
+    await writeFile(`${dir}/copy.mp4`, "x"); await writeFile(`${other}/orig.mp4`, "x");
+    expect(await fm.dropWorkingCopy(`${dir}/copy.mp4`, dir)).toBe(true);
+    expect(existsSync(`${dir}/copy.mp4`)).toBe(false);
+    expect(await fm.dropWorkingCopy(`${other}/orig.mp4`, dir)).toBe(false);
+    expect(await fm.dropWorkingCopy(`${dir}/../${other.split("/").pop()}/orig.mp4`, dir)).toBe(false);
+    expect(existsSync(`${other}/orig.mp4`)).toBe(true);
+    expect(await fm.dropWorkingCopy("", dir)).toBe(false);
+  });
+  it("движение кадров считается по разнице соседних стоп-кадров", () => {
+    const a = new Uint8Array(16).fill(10), b = new Uint8Array(16).fill(10), c = new Uint8Array(16).fill(200);
+    expect(motionOf([{ t: 2, grey: b }, { t: 0, grey: a }, { t: 4, grey: c }])).toEqual([{ t: 1, score: 0 }, { t: 3, score: 190 }]);
+  });
+});
+
+// ------------------------------------------------------------------ the build end to end
+
+const picks = (segments: Picks["segments"], broll: Picks["broll"] = []): Picks => ({ title: "Rīts pie ezera", summary: "Тест", genre: MONTAGE_GENRE, segments, broll });
+const MONTAGE_GENRE = "talking_head";
+
+describe("сборка: основное + подсъёмы (B)", () => {
+  it("режиссёр не поставил подсъёмов → сборка ставит их сама из обоих видео, после хука; автомонтаж их сохраняет", async () => {
+    const m = await material(MAIN, "IMG_2454.MOV"), b1 = await material(B1, "b1.MOV"), b2 = await material(B2, "b2.MOV");
+    speech.words = words(30);
+    ai.picks = picks([{ clip: 0, start: 0.5, end: 14, why: "", keepFace: false, fragment: false }], []);
+    const r = await fm.buildFromMaterials(owner(), { business: "polar", materialIds: [m.materialId, b1.materialId, b2.materialId], mainId: m.materialId, language: "lv", speechLanguage: "lv", request: "Rīta video", aiConsent: true }, () => undefined);
+    expect(r.inserts).toBeGreaterThanOrEqual(2);
+    expect(r.speech).toBe("ok");
+    const v = await docOf(r.projectId);
+    const doc = v.doc as { inserts?: Array<{ start: number; end: number; kind: string }>; buildLog?: string[]; keepWhole?: boolean; words: unknown[] };
+    expect(doc.inserts?.length).toBe(r.inserts);
+    for (const x of doc.inserts!) { expect(x.start).toBeGreaterThanOrEqual(1.5); expect(x.kind).toBe("video"); }
+    // both b-roll videos are on screen
+    expect(new Set(r.broll.map((b) => b.clip))).toEqual(new Set([1, 2]));
+    expect(doc.buildLog?.some((l) => /placed by rule/u.test(l))).toBe(true);
+    expect(v.note).toMatch(/подсъёмов \d/u);
+    expect(doc.keepWhole).toBeUndefined();
+    expect(doc.words.length).toBeGreaterThan(0);
+    // the b-roll originals in «Материалы» are untouched (local storage gave the stored file itself; the build deleted it)
+    const { existsSync } = await import("node:fs");
+    for (const a of [b1, b2]) {
+      const [row] = await D().select().from(S().assets).where(eq(S().assets.id, a.id));
+      expect(existsSync(`/tmp/polar-test-storage/${row.storageKey}`)).toBe(true);
+    }
+  }, 180_000);
+
+  it("подсъём, который режиссёр сунул в segments, становится подсъёмом; свои подсъёмы режиссёра сохраняются", async () => {
+    const m = await material(MAIN, "IMG_2454.MOV"), b1 = await material(B1, "b1.MOV");
+    speech.words = words(30);
+    ai.picks = picks([
+      { clip: 0, start: 0.5, end: 7, why: "", keepFace: false, fragment: false },
+      { clip: 1, start: 2, end: 4.5, why: "", keepFace: false, fragment: false },
+      { clip: 0, start: 7, end: 14, why: "", keepFace: false, fragment: false },
+    ], [{ clip: 1, start: 5, end: 7.5, at: 11.5, why: "деталь" }]);
+    const r = await fm.buildFromMaterials(owner(), { business: "polar", materialIds: [m.materialId, b1.materialId], mainId: m.materialId, language: "lv", speechLanguage: "lv", request: "Rīta video", aiConsent: true }, () => undefined);
+    expect(r.broll.filter((b) => b.clip === 1).length).toBe(2);
+    expect(r.segments.every((sg) => sg.clip === 0)).toBe(true);
+    const doc = (await docOf(r.projectId)).doc as { buildLog?: string[] };
+    expect(doc.buildLog?.some((l) => /put 1 b-roll piece/u.test(l))).toBe(true);
+    expect(doc.buildLog?.some((l) => /placed by rule/u.test(l))).toBe(false);
+  }, 180_000);
+});
+
+describe("сборка «не резать» и пустые титры (A)", () => {
+  it("одно готовое видео: целиком, без вырезов, без подсъёмов поверх; тихий голос усилен перед распознаванием", async () => {
+    const m = await material(QUIET, "Rits_pie_ezera.mp4");
+    speech.words = words(20);
+    ai.picks = picks([{ clip: 0, start: 2, end: 6, why: "", keepFace: false, fragment: false }], [{ clip: 0, start: 1, end: 3, at: 4, why: "" }]);
+    const r = await fm.buildFromMaterials(owner(), { business: "polar", materialIds: [m.materialId], mainId: m.materialId, language: "lv", speechLanguage: "lv", request: "просто графику и титры", aiConsent: true, keepWhole: true }, () => undefined);
+    expect(r.keepWhole).toBe(true);
+    expect(r.segments).toEqual([{ clip: 0, start: 0, end: expect.closeTo(12, 0) }]);
+    expect(r.inserts).toBe(0);
+    const v = await docOf(r.projectId);
+    const doc = v.doc as { duration: number; keepWhole?: boolean; cuts: unknown[]; words: unknown[]; inserts?: unknown[]; buildLog?: string[]; autoMontage?: { request: string } };
+    expect(doc.duration).toBeGreaterThan(11.5);
+    expect(doc.keepWhole).toBe(true);
+    expect(doc.cuts).toEqual([]);
+    expect(doc.inserts).toBeUndefined();
+    expect(doc.words.length).toBe(20);
+    // the person's text is kept as is (the constraint lives in keepWhole, never written into their text)
+    expect(doc.autoMontage?.request).toBe("просто графику и титры");
+    // the director was told; the recogniser got the voice at a normal level (it was ≈ −43 dB)
+    expect(ai.calls[0].text).toMatch(/ВИДЕО УЖЕ СМОНТИРОВАНО/u);
+    expect(speech.calls).toBe(1);
+    expect(speech.levels[0]).toBeGreaterThan(-26);
+    expect(doc.buildLog?.some((l) => /gain \+\d/u.test(l))).toBe(true);
+    const [asset] = await D().select().from(S().assets).where(eq(S().assets.id, r.assetId));
+    const out = await video.probe(`/tmp/polar-test-storage/${asset.storageKey}`);
+    expect(out.duration).toBeGreaterThan(11.5);
+  }, 180_000);
+
+  it("голос есть, распознавание ничего не дало → «failed», не молчаливый пустой результат", async () => {
+    const m = await material(QUIET, "Rits_pie_ezera.mp4");
+    speech.words = [];
+    ai.picks = picks([{ clip: 0, start: 0, end: 12, why: "", keepFace: false, fragment: false }]);
+    const r = await fm.buildFromMaterials(owner(), { business: "polar", materialIds: [m.materialId], mainId: m.materialId, language: "lv", speechLanguage: "lv", request: "только титры", aiConsent: true, keepWhole: true }, () => undefined);
+    expect(r.words).toBe(0);
+    expect(r.speech).toBe("failed");
+    expect(r.summary).toMatch(/Распознать речь не удалось/u);
+    const v = await docOf(r.projectId);
+    expect((v.doc as { buildSpeech?: string }).buildSpeech).toBe("failed");
+    expect(v.note).toMatch(/речь не распозналась/u);
+    // the main speech + the second try on the rendered draft
+    expect(speech.calls).toBe(2);
+  }, 180_000);
+
+  it("в видео тишина → «no_speech», распознавание не гоняется зря", async () => {
+    const m = await material(MUTE_MAIN, "tishina.mp4");
+    ai.picks = picks([{ clip: 0, start: 0, end: 10, why: "", keepFace: false, fragment: false }]);
+    const r = await fm.buildFromMaterials(owner(), { business: "polar", materialIds: [m.materialId], mainId: m.materialId, language: "lv", speechLanguage: "lv", request: "только титры", aiConsent: true, keepWhole: true }, () => undefined);
+    expect(r.speech).toBe("no_speech");
+    expect(speech.calls).toBe(0);
+    expect(((await docOf(r.projectId)).doc as { buildSpeech?: string }).buildSpeech).toBe("no_speech");
+  }, 180_000);
+
+  it("«не резать» с подсъёмами: основное целиком, подсъёмы из других видео есть", async () => {
+    const m = await material(MAIN, "IMG_2454.MOV"), b1 = await material(B1, "b1.MOV");
+    speech.words = words(30);
+    ai.picks = picks([{ clip: 0, start: 0, end: 20, why: "", keepFace: false, fragment: false }], []);
+    const r = await fm.buildFromMaterials(owner(), { business: "polar", materialIds: [m.materialId, b1.materialId], mainId: m.materialId, language: "lv", speechLanguage: "lv", request: "uz gatavo video tikai grafiku", aiConsent: true, keepWhole: true }, () => undefined);
+    expect(r.segments).toHaveLength(1);
+    expect(r.seconds).toBeGreaterThan(19.5);
+    expect(r.inserts).toBeGreaterThanOrEqual(2);
+    expect(r.broll.every((b) => b.clip === 1 && b.at >= 2)).toBe(true);
+  }, 180_000);
+});
+
+describe("экран «Новый ролик» и редактор (исходник)", () => {
+  const start = readSrc("src/app/(app)/content/video/start.tsx", "utf8");
+  it("переключатель «не резать»: виден, включается по тексту, выбор человека переживает перезагрузку и уходит на сервер", () => {
+    expect(start).toMatch(/data-testid="start-keep-whole"/u);
+    expect(start).toMatch(/keepWholePick \?\? keepAuto/u);
+    expect(start).toMatch(/keepWhole: keepWholePick \}/u);
+    expect(start).toMatch(/request, keepWhole,/u);
+  });
+  it("готово без титров — экран говорит, почему, и не прыгает в редактор молча", () => {
+    expect(start).toMatch(/sp === "no_speech" \|\| sp === "failed"/u);
+    expect(start).toMatch(/data-testid="start-done"/u);
+    const ed = readSrc("src/app/(app)/content/video/[id]/editor.tsx", "utf8");
+    expect(ed).toMatch(/data-testid="captions-build-speech"/u);
+    expect(ed).toMatch(/buildSpeech: proj\.buildSpeech/u);
+  });
+});

@@ -152,10 +152,11 @@ describe("controller fixes 09.12", () => {
   });
   it("disk: limits from the pool before download, b-roll fetched lazily and removed, stale dirs swept; main-speech failure is said", () => {
     expect(fm.indexOf("if (totalSec > FROM_MATERIALS.maxTotalSec)")).toBeLessThan(fm.indexOf("objectToFile(r.a.storageKey, dir)"));
-    expect(fm).toContain("if (broll) { await rm(file, { force: true }); c.file = \"\"; }");
+    // 10.12: only the working copy leaves the disk — never the stored original (local storage gave the stored file itself)
+    expect(fm).toContain("if (broll) { await dropWorkingCopy(file, dir); c.file = \"\"; }");
     expect(fm).toContain("if (!c.file) c.file = await objectToFile(c.storageKey, dir);");
     expect(fm).toContain("await sweepStaleDirs()");
-    expect(fm).toContain("Речь не распозналась — титры не сделаны, нажмите «Сделать титры» в редакторе.");
+    expect(fm).toContain("Распознать речь не удалось — титров нет: откройте ролик и нажмите «Повторить» во вкладке «Титры».");
   });
   it("links: mode=captions|montage focus the button, speechLang/capLang set the pair; the captions limit is said above the buttons", () => {
     expect(speechLangFromLink({ speechLang: "ru" })).toBe("ru");

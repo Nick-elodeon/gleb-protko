@@ -176,6 +176,18 @@ export const MontageDocSchema = z.object({
   autoMontage: z.object({ request: text(2000), genre: z.enum(MONTAGE_GENRES).optional(), frames: z.boolean(), at: text(40),
     /** «Язык титров» picked on the start screen when it differs from the speech: the captions are translated after the montage */
     captionLanguage: z.enum(["lv", "ru", "en"]).optional() }).optional(),
+  /**
+   * «Видео уже смонтировано — не резать» (owner 10.12): the whole clip stays as it is — the automatic montage and its revisions add only
+   * graphics, captions and music; any cut they return is dropped.
+   */
+  keepWhole: z.boolean().optional(),
+  /**
+   * What the server build found about the speech when it saved the project without words (never a silent empty result):
+   * «no_speech» — no voice in the sound; «failed» — there is voice, recognition gave nothing. Gone once there are words.
+   */
+  buildSpeech: z.enum(["ok", "no_speech", "failed"]).optional(),
+  /** The server build's journal (stages, engines, the director's picks, b-roll decisions): the next failure is explainable. */
+  buildLog: z.array(text(300)).max(80).optional(),
 });
 export type MontageDoc = z.infer<typeof MontageDocSchema>;
 

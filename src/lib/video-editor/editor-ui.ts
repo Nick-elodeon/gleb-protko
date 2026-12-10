@@ -157,3 +157,20 @@ export function removeTimelineItem<T extends MontageDoc>(doc: T, ref: TlRef): T 
   const z = ref.kind === "zoom" ? doc.zooms[Number(ref.key)] : undefined;
   return z?.snap === true ? { ...next, removedPunches: [...(doc.removedPunches ?? []), { start: z.start, end: z.end }].slice(-100) } : next;
 }
+
+/**
+ * The automatic montage's plan (or a revision) applied to the editor's document. Everything the plan does not own stays — above all the
+ * server build's b-roll inserts (owner 10.12: the reel must keep the b-roll of the other videos; the cuts' effect on them is fitted later by
+ * `fitInsertsToCuts`). A «не резать» document (`keepWhole`) keeps its timeline: no cut of the plan reaches it. Pure.
+ */
+export function docWithPlan(d: MontageDoc, plan: import("@/lib/montage/claude/plan").ClaudeMontagePlan, deps: {
+  toProject: (d: MontageDoc) => import("@/lib/montage/types").MontageProject;
+  projectFromClaude: (p: import("@/lib/montage/types").MontageProject, plan: import("@/lib/montage/claude/plan").ClaudeMontagePlan) => import("@/lib/montage/types").MontageProject;
+  keepFonts: (before: MontageDoc["anims"], next: MontageDoc["anims"]) => MontageDoc["anims"];
+}): MontageDoc {
+  const p = deps.projectFromClaude(deps.toProject(d), d.keepWhole ? { ...plan, cuts: [] } : plan);
+  // SA MG8: a punch zoom the person removed does not come back with a revision
+  p.zooms = dropRemovedPunches(p.zooms, d.removedPunches ?? []);
+  // a revision rebuilds the plaques: the font the owner picked for one stays with it (a move is already in the plan's own position)
+  return { ...d, cuts: d.keepWhole ? d.cuts : p.cuts, words: p.words, style: p.style, overlays: p.overlays, zooms: p.zooms, anims: deps.keepFonts(d.anims, p.anims as MontageDoc["anims"]), captionOff: p.captionOff, claude: plan } as MontageDoc;
+}

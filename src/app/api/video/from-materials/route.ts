@@ -17,6 +17,8 @@ const Body = z.object({
   speechConsent: z.boolean().default(false),
   /** «Новый ролик»: the main video (with speech) among materialIds; the others are b-roll only */
   mainId: z.string().uuid().optional(),
+  /** «Видео уже смонтировано — не резать»: the main video whole, only captions, graphics, music (and b-roll from the other videos) */
+  keepWhole: z.boolean().default(false),
   deviceWords: z.record(z.string().uuid(), z.array(z.object({ text: z.string().max(80), start: z.number().min(0).max(3600), end: z.number().min(0).max(3600) })).max(3000)).optional(),
 });
 

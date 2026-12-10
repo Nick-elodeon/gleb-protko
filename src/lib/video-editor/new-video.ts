@@ -135,6 +135,8 @@ export type SavedNewVideo = {
   styleId?: string | null; script?: string;
   /** a running server build: the screen keeps showing it after a reload */
   jobId?: string | null; savedPick?: string | null;
+  /** «Видео уже смонтировано — не резать»: the person's own tick (null / absent = not touched, the text decides) */
+  keepWhole?: boolean | null;
 };
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -154,6 +156,7 @@ export function readNewVideo(store: Store | null | undefined): SavedNewVideo | n
       brief: typeof j.brief === "string" ? j.brief.slice(0, 2000) : "", ...(typeof j.styleId === "string" || j.styleId === null ? { styleId: j.styleId } : {}),
       script: typeof j.script === "string" ? j.script.slice(0, 20_000) : "", jobId: typeof j.jobId === "string" ? j.jobId : null,
       savedPick: typeof j.savedPick === "string" ? j.savedPick : null,
+      keepWhole: typeof j.keepWhole === "boolean" ? j.keepWhole : null,
     };
   } catch { return null; }
 }

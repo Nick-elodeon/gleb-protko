@@ -32,6 +32,7 @@ import {
   NEW_VIDEO_LIMITS, clearNewVideo, fileProblem, fitsEditor, keepMain, montageOrder, montageProblems, newFileKey, primaryAction, readNewVideo, saveNewVideo,
   openWhenFinished, serverPercent, uploadPercent, type MaterialItem, type NewItem, type NewVideoProblem,
 } from "@/lib/video-editor/new-video";
+import { wantsKeepWhole } from "@/lib/video-editor/build-rules";
 import { LangPairPicker } from "./lang-pair";
 import { MaterialPicker, durText, sizeText, type VideoMaterial } from "./from-materials";
 
@@ -49,7 +50,9 @@ type Props = {
   /** files already read (a render test) */
   initial?: { files: File[]; metas: Array<{ duration: number }> };
 };
-type Job = { status: "running"; stage: string; note?: string; elapsedSec: number } | { status: "done"; elapsedSec: number; result: { url: string; title: string; projectId: string; version: number; words: number } } | { status: "error"; elapsedSec: number; message: string };
+type Job = { status: "running"; stage: string; note?: string; elapsedSec: number } | { status: "done"; elapsedSec: number; result: { url: string; title: string; projectId: string; version: number; words: number; speech?: "ok" | "no_speech" | "failed"; inserts?: number } } | { status: "error"; elapsedSec: number; message: string };
+/** a finished build that has something to say before the editor opens (no captions): the person reads it and opens the reel */
+type Done = { url: string; title: string; speech: "no_speech" | "failed"; inserts: number };
 /** what the screen shows while something runs: the step, its %, whether the tab may be closed */
 type Run = { step: "upload" | "server" | "error"; pct: number; label: string; closable: boolean; message?: string };
 
@@ -114,6 +117,11 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   const [restored, setRestored] = useState(false);
   const [saved, setSaved] = useState<SavedStyle[]>([]);
   const [savedPick, setSavedPick] = useState<string | null>(null);
+  /** «Видео уже смонтировано — не резать»: the person's tick; untouched (null) = what the own text says («только графику и титры») */
+  const [keepWholePick, setKeepWholePick] = useState<boolean | null>(null);
+  const keepAuto = keepWholePick === null && wantsKeepWhole(brief);
+  const keepWhole = keepWholePick ?? keepAuto;
+  const [done, setDone] = useState<Done | null>(null);
   const request = composeMontageRequest(brief, styleId);
   const mainItem = items.find((i) => i.key === main) ?? null;
   const broll = items.filter((i) => i.key !== main);
@@ -180,7 +188,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
           if (f) { files.current.set(it.key, f); back.push(it); } else lost.push(it.name);
         }
         setItems(back); setMain(keepMain(back, s.main));
-        setBrief(s.brief); if (s.styleId !== undefined) setStyleId(s.styleId); setScript(s.script ?? ""); setSavedPick(s.savedPick ?? null);
+        setBrief(s.brief); if (s.styleId !== undefined) setStyleId(s.styleId); setScript(s.script ?? ""); setSavedPick(s.savedPick ?? null); setKeepWholePick(s.keepWhole ?? null);
         if (lost.length) setNote(t("montage.start.wp1.lostFiles", { list: lost.join(", ") }));
         if (s.jobId) follow(s.jobId);
       } else {
@@ -195,8 +203,8 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
   // ---- keep everything for a reload / «назад» (after the restore, so the empty first render does not wipe it)
   useEffect(() => {
     if (!restored) return;
-    saveNewVideo(store(), { business, items, main, brief, styleId, script, jobId, savedPick });
-  }, [restored, business, items, main, brief, styleId, script, jobId, savedPick]);
+    saveNewVideo(store(), { business, items, main, brief, styleId, script, jobId, savedPick, keepWhole: keepWholePick });
+  }, [restored, business, items, main, brief, styleId, script, jobId, savedPick, keepWholePick]);
 
   // ---- files from this device
   const pick = useCallback(async (list: FileList | File[]) => {
@@ -292,6 +300,13 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
           opened = true;
           if (timer.current) { clearInterval(timer.current); timer.current = null; }
           setJobId(null);
+          // no captions (owner 10.12: never a silent «готово» with zero captions): the screen says why, the person opens the reel
+          const sp = st.result.speech;
+          if (sp === "no_speech" || sp === "failed") {
+            setRun(null); setBusy(""); finish();
+            setDone({ url, title: st.result.title, speech: sp, inserts: st.result.inserts ?? 0 });
+            return;
+          }
           setRun({ step: "server", pct: 100, label: t("montage.start.wp1.opening"), closable: true }); finish(); router.push(url);
           return;
         }
@@ -315,7 +330,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
     if (!items.length || !mainItem) return;
     const bad = montageProblems(items);
     if (bad.length) { setProblems(bad.map(problemText)); return; }
-    setProblems([]); setNote(""); setBusy("montage");
+    setProblems([]); setNote(""); setDone(null); setBusy("montage");
     try {
       // can the AI answer at all (key, pause, budget)? — before uploading gigabytes
       const ready = await api<{ ok: boolean; reason: string | null }>("/api/video/from-materials?ready=1");
@@ -344,7 +359,7 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
       const ordered = montageOrder(list, main) as MaterialItem[];
       const { jobId: id } = await api<{ jobId: string }>("/api/video/from-materials", { method: "POST", body: {
         business, materialIds: ordered.map((x) => x.materialId), mainId: ordered[0].materialId,
-        language: pair.captions, speechLanguage: pair.speech, request,
+        language: pair.captions, speechLanguage: pair.speech, request, keepWhole,
         // owner decision 3cc234a (unchanged): the montage sends the consent as before
         aiConsent: true, speechConsent: true,
       } });
@@ -461,6 +476,15 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
           </div>
           <LangPairPicker value={pair} onChange={setPair} disabled={running} />
 
+          <label className={clsx("flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm", keepWhole ? "border-ink bg-stone" : "border-line bg-white")} data-testid="start-keep-whole" data-auto={keepAuto ? "" : undefined}>
+            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0" checked={keepWhole} disabled={running} onChange={(e) => setKeepWholePick(e.target.checked)} data-testid="start-keep-whole-input" />
+            <span className="min-w-0">
+              <b className="block">{t("montage.start.wp1.keepWhole")}</b>
+              <span className="block text-xs text-muted">{broll.length ? t("montage.start.wp1.keepWholeHintMany") : t("montage.start.wp1.keepWholeHintOne")}</span>
+              {keepAuto && <span className="mt-0.5 block text-xs text-muted" data-testid="start-keep-whole-auto">{t("montage.start.wp1.keepWholeAuto")}</span>}
+            </span>
+          </label>
+
           <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("montage.start.wp1.styleAria")} data-testid="start-styles">
             {MONTAGE_PRESETS.map((pr) => (
               <button key={pr.id} type="button" disabled={running} aria-pressed={styleId === pr.id} onClick={() => setStyleId(styleId === pr.id ? null : pr.id)} data-testid={`start-style-chip-${pr.id}`}
@@ -480,6 +504,14 @@ export function VideoStart({ businesses, defaults, languages, materials = [], pr
             <li>{request.trim().length < 3 ? t("montage.start.wp1.needText") : broll.length ? t("montage.start.wp1.montageHintMany", { n: broll.length }) : t("montage.start.wp1.montageHintOne")}</li>
           </ul>
 
+          {done && (
+            <div className="space-y-2 rounded-xl bg-stone p-3 text-sm" role="alert" data-testid="start-done" data-speech={done.speech}>
+              <p className="font-semibold">{t("montage.start.wp1.doneTitle", { title: done.title })}</p>
+              <p>{done.speech === "no_speech" ? t("montage.build.noSpeech") : t("montage.build.speechFailed")}</p>
+              {done.inserts > 0 && <p className="text-xs text-muted">{t("montage.start.wp1.doneBroll", { n: done.inserts })}</p>}
+              <button type="button" className="btn-primary min-h-[44px]" onClick={() => router.push(done.url)} data-testid="start-done-open">{t("montage.start.wp1.openResult")}</button>
+            </div>
+          )}
           {run && (
             <div className={clsx("rounded-xl p-3 text-sm", run.step === "error" ? "bg-bad/10" : "bg-stone")} role={run.step === "error" ? "alert" : "status"} data-testid="start-progress" data-step={run.step}>
               {run.step === "error"

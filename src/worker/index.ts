@@ -194,7 +194,8 @@ async function main() {
   });
   // a pool video/voice whose business was set after ingest (bot brand button, panel): its transcript now, if the business allows the cloud
   // ONE file at a time (localConcurrency 1 + batchSize 1: bulk brand changes never start parallel recognitions); the montage does not use
-  // this queue (whisper.cpp / the browser), so it never waits behind it
+  // this queue; it shares the one whisper.cpp slot, and a person always goes first: the queue does not start a file while a caption /
+  // montage job waits and stops a running one for it (whisper-local withWhisperSlot, PRIORITY_KEY; retried, never starved)
   await b.work<{ assetId: string }>(Q.transcribeAsset, { ...TRANSCRIBE_WORKER }, async (jobs: Job<{ assetId: string }>[]) => {
     for (const j of jobs) await transcribeMaterialAudio(j.data.assetId);
   });

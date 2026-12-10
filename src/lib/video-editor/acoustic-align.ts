@@ -24,13 +24,13 @@ export async function alignerAvailable(): Promise<boolean> {
 }
 
 /** Acoustic words of a clip: the small model in the whisper slot; gives up (and never starts) once `deadline` has passed. */
-async function hearTimes(pcm: Float32Array, language: "lv" | "ru" | "en", deadline: number, onProgress?: (p: number) => void): Promise<TWord[]> {
+async function hearTimes(pcm: Float32Array, language: "lv" | "ru" | "en", deadline: number, onProgress?: (p: number) => void, o: { signal?: AbortSignal; onSlotWait?: (ms: number) => void } = {}): Promise<TWord[]> {
   const { whisperTimesRaw, withWhisperSlot } = await import("./whisper-local");
-  return withWhisperSlot("montage", async () => {
+  return withWhisperSlot("montage", async (signal) => {
     const left = deadline - Date.now();
     if (left < 3_000) throw new Error("ALIGN_TIMEOUT");
-    return (await whisperTimesRaw(pcm, 16_000, language, ALIGN_MODEL(), { timeoutMs: left, onProgress })).words;
-  });
+    return (await whisperTimesRaw(pcm, 16_000, language, ALIGN_MODEL(), { timeoutMs: left, onProgress, signal })).words;
+  }, { signal: o.signal, onWait: o.onSlotWait });
 }
 
 export type AlignOutcome = { words: TWord[]; aligned: boolean; model: string; matched: number; total: number; medianShift: number; seconds: number };
@@ -43,7 +43,12 @@ export async function alignTextToSound(i: {
   pcm: Float32Array; words: readonly TWord[]; language: "lv" | "ru" | "en"; regions: readonly Span[]; duration: number; log: (line: string) => void;
   /** the VAD found the clip evenly loud (music / noise under the voice): no phrase onsets from its region edges */
   evenLoud?: boolean;
-  timeoutMs?: number; onProgress?: (p: number) => void; hear?: (pcm: Float32Array, language: "lv" | "ru" | "en", deadline: number) => Promise<TWord[]>;
+  timeoutMs?: number; onProgress?: (p: number) => void;
+  /** the caller gives up (the hole-fill budget): the run in the slot is stopped */
+  signal?: AbortSignal;
+  /** how long the run waited for the whisper slot (the job log: «slot wait N s») */
+  onSlotWait?: (ms: number) => void;
+  hear?: (pcm: Float32Array, language: "lv" | "ru" | "en", deadline: number) => Promise<TWord[]>;
 }): Promise<AlignOutcome> {
   const t0 = Date.now();
   const model = path.basename(ALIGN_MODEL()).replace(/\.bin$/u, "");
@@ -58,7 +63,7 @@ export async function alignTextToSound(i: {
   let heard: TWord[];
   try {
     if (!i.hear && !(await alignerAvailable())) return keep(`${model} not installed`);
-    const run = (i.hear ?? ((p, l, d) => hearTimes(p, l, d, i.onProgress)))(i.pcm, i.language, deadline);
+    const run = (i.hear ?? ((p, l, d) => hearTimes(p, l, d, i.onProgress, { signal: i.signal, onSlotWait: i.onSlotWait })))(i.pcm, i.language, deadline);
     heard = await new Promise<TWord[]>((ok, fail) => {
       const t = setTimeout(() => fail(new Error("ALIGN_TIMEOUT")), ms);
       run.then((v) => { clearTimeout(t); ok(v); }, (e) => { clearTimeout(t); fail(e); });

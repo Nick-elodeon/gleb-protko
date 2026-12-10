@@ -32,24 +32,58 @@ export function enginePlan(i: { business: "polar" | "homestory"; cloudAllowed: b
   return out;
 }
 
+/** The whole hole fill (every engine after the first, slot waits included): a person never waits minutes for a few seconds of audio. */
+export const holeBudgetMs = (seconds: number) => (seconds <= 180 ? 60_000 : 120_000);
+
 /**
  * Runs the engines in order until the speech is covered: each result is guarded (loops out), its coverage measured against the VAD
- * speech; the next engine only fills the holes (and the loops) of what is already there. Pure apart from `run`.
+ * speech; the next engine only fills the holes (and the loops) of what is already there. `holeRetry`: an engine that may be asked again
+ * on just the holes of its own result (Gemini on the cut hole audio — cheap and fast) before the next engine. `holeBudget`: the hole fill
+ * stops after this long (its run gets an aborted signal) and the captions go out without the hole — it stays «не распознано».
+ * Pure apart from `run`.
  */
-export async function recogniseByQuality(d: { engines: readonly SpeechEngine[]; run: (e: SpeechEngine, holes: readonly GuardSpan[] | null) => Promise<{ words: GWord[]; name: string }>; regions: readonly GuardSpan[]; duration: number; log: (line: string) => void }): Promise<QualityResult> {
+export async function recogniseByQuality(d: {
+  engines: readonly SpeechEngine[];
+  run: (e: SpeechEngine, holes: readonly GuardSpan[] | null, signal?: AbortSignal) => Promise<{ words: GWord[]; name: string }>;
+  regions: readonly GuardSpan[]; duration: number; log: (line: string) => void;
+  holeRetry?: (e: SpeechEngine) => boolean; holeBudgetMs?: number;
+}): Promise<QualityResult> {
   const speechSec = d.regions.reduce((a, r) => a + r.end - r.start, 0);
   let best: { words: GWord[]; holes: GuardSpan[]; names: string[] } | null = null;
-  for (const e of d.engines) {
+  const queue = [...d.engines];
+  let holeStart: number | null = null;
+  while (queue.length) {
+    const e = queue.shift()!;
     let heard: { words: GWord[]; name: string };
+    const holes = best ? best.holes : null;
     // a later engine hears only the holes of what is already there (08.12: whisper on all 71 s to fill a 5 s hole took 6 min)
-    try { heard = await d.run(e, best ? best.holes : null); } catch (err) { d.log(`${e}: failed — ${(err as Error).message.slice(0, 160)}`); continue; }
+    if (holes) {
+      holeStart ??= Date.now();
+      const left = d.holeBudgetMs === undefined ? Infinity : d.holeBudgetMs - (Date.now() - holeStart);
+      if (left <= 0) { d.log(`hole fill: budget ${Math.round(d.holeBudgetMs! / 1000)} s spent — captions delivered without ${holeText(holes)}`); break; }
+      const ac = new AbortController();
+      const timer = Number.isFinite(left) ? setTimeout(() => ac.abort(new Error("HOLE_BUDGET")), left) : null;
+      try {
+        heard = await new Promise<{ words: GWord[]; name: string }>((ok, fail) => {
+          ac.signal.addEventListener("abort", () => fail(new Error("HOLE_BUDGET")), { once: true });
+          d.run(e, holes, ac.signal).then(ok, fail);
+        });
+      } catch (err) {
+        if (ac.signal.aborted) { d.log(`${e} (holes): stopped — hole fill budget ${Math.round(d.holeBudgetMs! / 1000)} s spent; captions delivered without ${holeText(holes)}`); break; }
+        d.log(`${e}: failed — ${(err as Error).message.slice(0, 160)}`); continue;
+      } finally { if (timer) clearTimeout(timer); }
+    } else {
+      try { heard = await d.run(e, null); } catch (err) { d.log(`${e}: failed — ${(err as Error).message.slice(0, 160)}`); continue; }
+    }
     const g = guardWords(heard.words, { duration: d.duration });
     const prev = best as { words: GWord[]; holes: GuardSpan[]; names: string[] } | null;
     const words: GWord[] = prev ? fillSpans(prev.words, prev.holes, g.words) : g.words;
     const c = speechCoverage(words, d.regions);
-    d.log(`${heard.name}: ${heard.words.length} words, guard dropped ${g.dropped}${g.significant ? " (loop)" : ""}, ratio ${g.compression.toFixed(2)}; coverage ${Math.round(c.share * 100)}% of ${speechSec.toFixed(1)} s speech${c.uncovered.length ? `, holes ${c.uncovered.map((s) => `${s.start.toFixed(1)}–${s.end.toFixed(1)}`).join(", ")}` : ""}`);
+    d.log(`${heard.name}: ${heard.words.length} words, guard dropped ${g.dropped}${g.significant ? " (loop)" : ""}, ratio ${g.compression.toFixed(2)}; coverage ${Math.round(c.share * 100)}% of ${speechSec.toFixed(1)} s speech${c.uncovered.length ? `, holes ${holeText(c.uncovered)}` : ""}`);
     best = { words, holes: [...c.uncovered, ...g.spans], names: [...(prev?.names ?? []), heard.name] };
     if (!coverageHole(c) && !g.significant) break;
+    // the first engine's own holes: asked again on just that audio first (if it can), then the next engines
+    if (!prev && d.holeRetry?.(e)) queue.unshift(e);
   }
   if (!best) throw new Error("NO_ENGINE");
   const final = speechCoverage(best.words, d.regions);
@@ -57,6 +91,8 @@ export async function recogniseByQuality(d: { engines: readonly SpeechEngine[]; 
   d.log(`result: ${best.words.length} words from ${best.names.join(" + ")}; coverage ${Math.round(final.share * 100)}%`);
   return { words: best.words, engine: best.names.join(" + "), unrecognised: final.uncovered, silent };
 }
+
+const holeText = (h: readonly GuardSpan[]) => h.map((s) => `${s.start.toFixed(1)}–${s.end.toFixed(1)}`).join(", ");
 
 /** Holes → whisper windows: padded 0.4 s, joined when closer than 1 s, clipped to the clip. Pure. */
 export function holeWindows(holes: readonly GuardSpan[], duration: number, pad = 0.4): GuardSpan[] {
@@ -67,6 +103,56 @@ export function holeWindows(holes: readonly GuardSpan[], duration: number, pad =
     if (cur && w.start - cur.end < 1) cur.end = Math.max(cur.end, w.end); else out.push(w);
   }
   return out.filter((w) => w.end - w.start >= 0.3);
+}
+
+/** One piece of a concatenation: `len` seconds of the clip from `src` sit at `at` in the cut sound. */
+export type CutPart = { src: number; at: number; len: number };
+
+/**
+ * Several hole windows → ONE sound (one whisper.cpp run / one Gemini request instead of one per window: no repeated model loads), with
+ * `gap` seconds of silence between the pieces. Pure.
+ */
+export function concatWindows(pcm: Float32Array, windows: readonly GuardSpan[], rate = 16_000, gap = 0.5): { pcm: Float32Array; parts: CutPart[]; seconds: number } {
+  const parts: CutPart[] = [];
+  let at = 0;
+  for (const w of windows) {
+    const from = Math.max(0, Math.floor(w.start * rate)), to = Math.min(pcm.length, Math.ceil(w.end * rate));
+    if (to <= from) continue;
+    if (parts.length) at += gap;
+    parts.push({ src: from / rate, at, len: (to - from) / rate });
+    at += (to - from) / rate;
+  }
+  const out = new Float32Array(Math.round(at * rate));
+  for (const p of parts) out.set(pcm.subarray(Math.round(p.src * rate), Math.round(p.src * rate) + Math.round(p.len * rate)), Math.round(p.at * rate));
+  return { pcm: out, parts, seconds: at };
+}
+
+/** The piece a cut-sound time belongs to (in a silence gap: the nearest one). */
+function partAt(parts: readonly CutPart[], t: number): CutPart | undefined {
+  let best = parts[0], dist = Infinity;
+  for (const p of parts) {
+    const d = t < p.at ? p.at - t : t > p.at + p.len ? t - (p.at + p.len) : 0;
+    if (d < dist) { dist = d; best = p; }
+    if (d === 0) break;
+  }
+  return best;
+}
+const onPart = (p: CutPart, t: number) => +(p.src + Math.min(p.len, Math.max(0, t - p.at))).toFixed(3);
+
+/** A time in the cut sound → the clip's time; a time in a silence gap goes to the nearest piece's edge. Pure. */
+export function cutTimeToClip(parts: readonly CutPart[], t: number): number {
+  const p = partAt(parts, t);
+  return p ? onPart(p, t) : t;
+}
+
+/** Words heard in the cut sound → clip times (a word stays on its piece: its end never jumps into the next one). Pure. */
+export function cutWordsToClip<W extends GWord>(parts: readonly CutPart[], words: readonly W[]): W[] {
+  return words.map((w) => {
+    const p = partAt(parts, w.start);
+    if (!p) return { ...w };
+    const start = onPart(p, w.start);
+    return { ...w, start, end: +Math.max(start + 0.05, onPart(p, w.end)).toFixed(3) };
+  });
 }
 
 /** 16-bit PCM WAV (as the editor sends it) → 16 kHz mono floats. */
@@ -180,7 +266,7 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
   if (duration < 0.3 || duration > MAX_SPEECH_SEC) throw new HttpError(413, "AUDIO_TOO_LONG");
   const { timedSttProvider, transcribeTimedWords } = await import("@/lib/stt");
   const { montageCloudAsrEnabled, transcribeSegments } = await import("./montage-asr");
-  const { whisperAvailable, whisperWordsRaw, withWhisperSlot } = await import("./whisper-local");
+  const { whisperAvailable, whisperWordsRaw, withWhisperSlot, encodeWav16 } = await import("./whisper-local");
   const { alignTextToSound } = await import("./acoustic-align");
   const provider = timedSttProvider();
   const engines = enginePlan({ business: project.business, cloudAllowed: cloudAudioAllowedFor(project.business), cloudProvider: provider, whisper: await whisperAvailable(), gemini: montageCloudAsrEnabled() });
@@ -195,9 +281,13 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
   const regions = speechRegions(pcm, 16_000, 0, pcm.length / 16_000, { info: vad });
   const log = (line: string) => { st.log.push(line); };
   log(`server: ${project.business}, speech ${language}${target ? ` → captions ${target}` : ""}, ${duration.toFixed(1)} s; VAD speech ${regions.map((r) => `${r.start.toFixed(1)}–${r.end.toFixed(1)}`).join(", ") || "none"}; engines ${engines.map((e) => (e === "cloud" ? provider : e === "gemini" ? "gemini (segments)" : "whisper.cpp greedy, beam 5 on flagged spans")).join(" → ")}`);
+  // how long a request waited for the one whisper.cpp slot (10.12: 4+ minutes behind the background pool queue went unseen)
+  const slotWait = (ms: number) => { if (ms >= 500) log(`slot wait ${(ms / 1000).toFixed(1)} s`); };
   void recogniseByQuality({
     engines, regions, duration, log,
-    run: async (e, holes) => {
+    // Gemini's own holes: asked again on just the hole audio first; the whole hole fill is capped (then «не распознано», never minutes)
+    holeRetry: (e) => e === "gemini", holeBudgetMs: holeBudgetMs(duration),
+    run: async (e, holes, signal) => {
       const k = engines.indexOf(e), share = 1 / engines.length;
       const at = (p: number) => { st.progress = Math.max(st.progress, Math.min(0.99, (k + p) * share) * span); };
       // engines that report no progress: their share fills by time towards 95 %
@@ -209,34 +299,46 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
             if (!r) throw new Error("cloud not allowed");
             return { words: r.words, name: r.provider };
           }
+          if (e === "gemini" && holes) {
+            // 10.12: Gemini misses the first seconds of some clips; asked again on just that audio (cut, padded, language forced) it is
+            // fast and cheap. Its words are put on the sound like the main path, on the cut sound, then mapped back to the clip.
+            const cut = concatWindows(pcm, holeWindows(holes, duration, 0.6));
+            if (!cut.parts.length) return { words: [], name: "gemini (holes)" };
+            log(`gemini on holes only: ${holeText(cut.parts.map((p) => ({ start: p.src, end: p.src + p.len })))} (${cut.seconds.toFixed(1)} s, one request)`);
+            const segs = await transcribeSegments({ business: project.business, projectId, userId: s.userId, wav: Buffer.from(encodeWav16(cut.pcm)), seconds: cut.seconds, language });
+            log(`gemini (holes): ${segs.length} segments`);
+            const est = wordsFromSegments(cut.pcm, segs);
+            if (!est.length) return { words: [], name: "gemini (holes)" };
+            if (tick) clearInterval(tick);
+            st.phase = "align";
+            try {
+              const a = await alignTextToSound({ pcm: cut.pcm, words: est, language, regions: speechRegions(cut.pcm, 16_000), duration: cut.seconds, log, signal, onSlotWait: slotWait });
+              return { words: cutWordsToClip(cut.parts, a.words), name: a.aligned ? `gemini text + ${a.model} times (holes)` : "gemini (holes, estimated times)" };
+            } finally { st.phase = "recognise"; }
+          }
           if (e === "gemini") {
             const segs = await transcribeSegments({ business: project.business, projectId, userId: s.userId, wav, seconds: duration, language });
             log(`gemini: ${segs.length} segments`);
             return { words: wordsFromSegments(pcm, segs), name: "gemini (segments → VAD word times)" };
           }
           if (holes) {
-            // only the holes (padded, merged): seconds of audio instead of the whole clip
-            const spans = holeWindows(holes, duration);
-            const sec = spans.reduce((a, w) => a + w.end - w.start, 0);
-            log(`whisper on holes only: ${spans.map((w) => `${w.start.toFixed(1)}–${w.end.toFixed(1)}`).join(", ")} (${sec.toFixed(1)} s)`);
-            const words: GWord[] = [];
-            for (const [i, w] of spans.entries()) {
-              const part = pcm.subarray(Math.floor(w.start * 16_000), Math.ceil(w.end * 16_000));
-              const r = await withWhisperSlot("montage", () => whisperWordsRaw(part, 16_000, language, { timeoutMs: engineTimeoutMs(e, w.end - w.start) }));
-              words.push(...r.words.map((x) => ({ ...x, start: x.start + w.start, end: x.end + w.start })));
-              at((i + 1) / spans.length);
-            }
-            return { words, name: "whisper.cpp large-v3-turbo (holes)" };
+            // only the holes (padded, merged), all of them in ONE whisper.cpp run (silence between them, times mapped back): the model
+            // loads once, seconds of audio instead of the whole clip
+            const cut = concatWindows(pcm, holeWindows(holes, duration));
+            if (!cut.parts.length) return { words: [], name: "whisper.cpp large-v3-turbo (holes)" };
+            log(`whisper on holes only: ${holeText(cut.parts.map((p) => ({ start: p.src, end: p.src + p.len })))} (${cut.seconds.toFixed(1)} s, one run)`);
+            const r = await withWhisperSlot("montage", (sig) => whisperWordsRaw(cut.pcm, 16_000, language, { timeoutMs: engineTimeoutMs(e, cut.seconds), signal: sig, onProgress: at }), { signal, onWait: slotWait });
+            return { words: cutWordsToClip(cut.parts, r.words), name: "whisper.cpp large-v3-turbo (holes)" };
           }
-          const r = await withWhisperSlot("montage", () => whisperWordsRaw(pcm, 16_000, language, { onProgress: at, timeoutMs: engineTimeoutMs(e, duration) }));
+          const r = await withWhisperSlot("montage", (sig) => whisperWordsRaw(pcm, 16_000, language, { onProgress: at, timeoutMs: engineTimeoutMs(e, duration), signal: sig }), { signal, onWait: slotWait });
           return { words: r.words, name: "whisper.cpp large-v3-turbo greedy" };
         })());
-        if (!needsAlignment(e) || !heard.words.length) return heard;
+        if (!needsAlignment(e) || holes || !heard.words.length) return heard;
         // Gemini's text is right, its times are an LLM's guesses: the times come from the sound (a small whisper.cpp with DTW, here)
         if (tick) clearInterval(tick);
         st.phase = "align";
         try {
-          const a = await alignTextToSound({ pcm, words: heard.words, language, regions, duration, log, evenLoud: vad.evenLoud, onProgress: (p) => at(0.9 + 0.09 * p) });
+          const a = await alignTextToSound({ pcm, words: heard.words, language, regions, duration, log, evenLoud: vad.evenLoud, onProgress: (p) => at(0.9 + 0.09 * p), onSlotWait: slotWait });
           return a.aligned ? { words: a.words, name: `gemini text + ${a.model} times` } : heard;
         } finally { st.phase = "recognise"; }
       } finally { if (tick) clearInterval(tick); at(1); }

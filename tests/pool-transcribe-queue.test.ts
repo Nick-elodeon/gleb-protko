@@ -209,4 +209,93 @@ describe("one whisper at a time, montage first", () => {
     await withWhisperSlot("background", async () => { order.push("background"); }, { pollMs: 50 });
     expect(order).toEqual(["montage", "background"]);
   });
+  it("10.12 in this process: a background run going on when a montage starts waiting is told to stop; the montage runs next", async () => {
+    const { withWhisperSlot, WhisperAborted } = await vi.importActual<typeof import("@/lib/video-editor/whisper-local")>("@/lib/video-editor/whisper-local");
+    const order: string[] = [];
+    const bg = withWhisperSlot("background", (signal) => new Promise<void>((_ok, fail) => {
+      order.push("bg:start");
+      signal.addEventListener("abort", () => { order.push("bg:stopped"); fail(signal.reason); });
+    }), { useDb: false, pollMs: 20 });
+    await new Promise((r) => setTimeout(r, 10));
+    let waited = -1;
+    const mt = withWhisperSlot("montage", async () => { order.push("montage"); }, { useDb: false, onWait: (ms) => { waited = ms; } });
+    await expect(bg).rejects.toBeInstanceOf(WhisperAborted);
+    await mt;
+    expect(order).toEqual(["bg:start", "bg:stopped", "montage"]);
+    expect(waited).toBeGreaterThanOrEqual(0);
+    expect(waited).toBeLessThan(1000);
+  });
+  it("10.12 across processes: the background does not START a file while a person waits (priority key), and starts once they are served", async () => {
+    const { withWhisperSlot, PRIORITY_KEY } = await vi.importActual<typeof import("@/lib/video-editor/whisper-local")>("@/lib/video-editor/whisper-local");
+    const { sql } = await import("drizzle-orm");
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    let holding!: () => void;
+    const took = new Promise<void>((r) => { holding = r; });
+    // another process: a caption job waiting for / using the slot holds the priority key shared
+    const other = dbm.db().transaction(async (tx) => { await tx.execute(sql`select pg_advisory_xact_lock_shared(${PRIORITY_KEY})`); holding(); await held; });
+    await took;
+    let started = false;
+    const bg = withWhisperSlot("background", async () => { started = true; }, { pollMs: 30 });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(started).toBe(false);
+    release(); await other;
+    await bg;
+    expect(started).toBe(true);
+  });
+  it("the background is never starved: after `maxYieldMs` of people waiting it starts anyway", async () => {
+    const { withWhisperSlot, PRIORITY_KEY } = await vi.importActual<typeof import("@/lib/video-editor/whisper-local")>("@/lib/video-editor/whisper-local");
+    const { sql } = await import("drizzle-orm");
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    let holding!: () => void;
+    const took = new Promise<void>((r) => { holding = r; });
+    const other = dbm.db().transaction(async (tx) => { await tx.execute(sql`select pg_advisory_xact_lock_shared(${PRIORITY_KEY})`); holding(); await held; });
+    await took;
+    let started = false;
+    await withWhisperSlot("background", async () => { started = true; }, { pollMs: 30, maxYieldMs: 150, preemptible: false });
+    expect(started).toBe(true);
+    release(); await other;
+  });
+  it("across processes: a running background file is stopped as soon as a person starts waiting (another connection takes the priority key)", async () => {
+    const { withWhisperSlot, PRIORITY_KEY, WhisperAborted } = await vi.importActual<typeof import("@/lib/video-editor/whisper-local")>("@/lib/video-editor/whisper-local");
+    const { sql } = await import("drizzle-orm");
+    let running!: () => void;
+    const isRunning = new Promise<void>((r) => { running = r; });
+    const bg = withWhisperSlot("background", (signal) => new Promise<void>((_ok, fail) => { running(); signal.addEventListener("abort", () => fail(signal.reason)); }), { pollMs: 50 });
+    await isRunning;
+    const t0 = Date.now();
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    const other = dbm.db().transaction(async (tx) => { await tx.execute(sql`select pg_advisory_xact_lock_shared(${PRIORITY_KEY})`); await held; });
+    const err = await bg.catch((e) => e);
+    expect(err).toBeInstanceOf(WhisperAborted);
+    expect((err as Error).message).toBe("PREEMPTED");
+    expect(Date.now() - t0).toBeLessThan(3000);
+    release(); await other;
+  });
+  it("a montage waiting for the slot gives up when its caller does (deadline): no run, WhisperAborted", async () => {
+    const { withWhisperSlot, WhisperAborted } = await vi.importActual<typeof import("@/lib/video-editor/whisper-local")>("@/lib/video-editor/whisper-local");
+    let release!: () => void;
+    const first = withWhisperSlot("montage", () => new Promise<void>((r) => { release = r; }), { useDb: false });
+    await new Promise((r) => setTimeout(r, 10));
+    const ac = new AbortController();
+    let ran = false;
+    const second = withWhisperSlot("montage", async () => { ran = true; }, { useDb: false, signal: ac.signal });
+    ac.abort();
+    await expect(second).rejects.toBeInstanceOf(WhisperAborted);
+    release(); await first;
+    expect(ran).toBe(false);
+  });
+  it("the pool job: a file stopped for a person is tried again (and recognised), not lost", async () => {
+    const { WhisperAborted } = await vi.importActual<typeof import("@/lib/video-editor/whisper-local")>("@/lib/video-editor/whisper-local");
+    const { db, schema } = dbm;
+    const v = await mat("video");
+    await db().update(schema.materialItems).set({ business: "homestory" } as never).where(eq(schema.materialItems.id, v.materialId));
+    m.whisperRaw.mockRejectedValueOnce(new WhisperAborted("PREEMPTED"));
+    expect(await tr.transcribeMaterialAudio(v.assetId)).toBe("transcribed");
+    expect(m.whisperRaw).toHaveBeenCalledTimes(2);
+    expect(m.slot.mock.calls.map((c) => c[2]?.preemptible)).toEqual([true, true]);
+    expect(tr.TRANSCRIBE_MAX_PREEMPTIONS).toBeGreaterThanOrEqual(1);
+  });
 });

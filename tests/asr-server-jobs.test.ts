@@ -188,4 +188,33 @@ describe("the server job writes the captions into the project (DB)", () => {
     expect((st.log ?? []).join("\n")).toMatch(/gemini: failed[\s\S]*whisper: failed/);
     expect(m.align).not.toHaveBeenCalled();
   });
+  it("10.12: Gemini misses the first seconds — the hole is asked again from Gemini on just that cut audio (language forced), aligned, mapped back; whisper never runs", async () => {
+    const id = await project("homestory");
+    const SPANS = [[1, 4], [5, 17]];
+    m.segments.mockImplementation(async (i: { seconds: number; language: string; wav: Buffer }) => {
+      expect(i.language).toBe("lv");
+      // the whole clip: only the speech from 5 s; the hole audio (≈ 0.4–4.6 s → ~4.2 s): its words
+      return i.seconds > 10 ? [{ start: 4.8, end: 17.2, text: `${LV} ${LV2}` }] : [{ start: 0.5, end: 3.7, text: "Sveiki visiem, šodien par aizkariem." }];
+    });
+    const aligned: number[] = [];
+    m.align.mockImplementation(async (i: { words: Array<{ text: string; start: number; end: number }>; duration: number }) => {
+      aligned.push(i.duration);
+      return { words: i.words.map((w) => ({ ...w })), aligned: true, model: "ggml-base-q5_1", matched: i.words.length, total: i.words.length, medianShift: 0, seconds: 1 };
+    });
+    const { job } = await eng.startSpeechJob(owner, id, Buffer.from(encodeWav(clip(20, SPANS))), "lv");
+    const st = await finished(id, job) as { engine?: string; log: string[]; unrecognised?: unknown[]; version?: number };
+    expect(m.segments).toHaveBeenCalledTimes(2);
+    const second = m.segments.mock.calls[1][0] as { seconds: number; wav: Buffer };
+    expect(second.seconds).toBeLessThan(6); // seconds of hole audio, not the clip
+    expect(second.wav.toString("ascii", 0, 4)).toBe("RIFF");
+    expect(aligned).toHaveLength(2); // the main text and the hole text both go on the sound
+    expect(aligned[1]).toBeCloseTo(second.seconds, 3);
+    expect(m.whisper).not.toHaveBeenCalled();
+    expect(st.engine).toBe("gemini text + ggml-base-q5_1 times + gemini text + ggml-base-q5_1 times (holes)");
+    expect(st.log.join("\n")).toMatch(/gemini on holes only: 0\.\d–4\.\d/);
+    const { doc } = await svc.getVersion(owner, id, st.version!);
+    const first = doc.words.find((w) => w.text === "Sveiki")!;
+    expect(first.start).toBeGreaterThan(0.3);
+    expect(first.start).toBeLessThan(4.6);
+  });
 });

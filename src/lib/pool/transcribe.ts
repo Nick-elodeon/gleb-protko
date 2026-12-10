@@ -18,13 +18,15 @@ import { speechPcmFromFile } from "@/lib/video";
 import { enqueue, Q } from "@/lib/queue";
 import { materialAudioMayGoToCloud, type AudioBusiness } from "@/lib/polar-audio";
 import { materialOfAsset } from "./gate";
-import { whisperAvailable, whisperWordsRaw, withWhisperSlot } from "@/lib/video-editor/whisper-local";
+import { WhisperAborted, whisperAvailable, whisperWordsRaw, withWhisperSlot } from "@/lib/video-editor/whisper-local";
 import { hasSpeech, saveSpeech, storedSpeech, type SpeechLang } from "@/lib/video-editor/speech-store";
 
 export type TranscribeOutcome = "skip" | "blocked" | "done" | "transcribed" | "none" | "silent";
 
 /** The one worker of `transcribe-asset` runs one file at a time (localConcurrency 1, batchSize 1) — see worker/index.ts. */
 export const TRANSCRIBE_WORKER = { localConcurrency: 1, batchSize: 1 } as const;
+/** A background file stopped this many times for interactive jobs runs to the end the next time (never starved forever). */
+export const TRANSCRIBE_MAX_PREEMPTIONS = 3;
 /** One job per asset: the same asset queued again inside this window (a second click, a brand re-assigned) creates no second job. */
 export const TRANSCRIBE_DEDUPE_SECONDS = 6 * 3600;
 
@@ -56,16 +58,28 @@ export async function transcribeMaterialAudio(assetId: string): Promise<Transcri
   // Everything heavy happens INSIDE the whisper slot (background waits behind montages): the file goes to disk (never into memory), ffmpeg
   // reads it from there, whisper.cpp runs, the temp file is removed.
   type R = { kind: "silent" } | { kind: "stored" } | { kind: "words"; words: { text: string; start: number; end: number }[] };
-  const r = await withWhisperSlot("background", async (): Promise<R> => {
+  // A person never waits behind this file (10.12): the slot does not start it while a caption / montage job waits, and a run going on when
+  // one starts waiting is stopped (whisper.cpp killed) and tried again once the person is served. After TRANSCRIBE_MAX_PREEMPTIONS stops
+  // the file runs to the end (the background is never starved forever).
+  const attempt = (preemptible: boolean) => withWhisperSlot("background", async (signal): Promise<R> => {
     if (await hasSpeech(a.id, language)) return { kind: "stored" };
     const dir = await mkdtemp(path.join(tmpdir(), "tr-"));
     try {
       const file = await objectToFile(a.storageKey, dir);
+      if (signal.aborted) throw signal.reason;
       const sound = await speechPcmFromFile(file, a.kind === "audio");
       if (!sound) return { kind: "silent" }; // no sound track (or nothing but a click)
-      return { kind: "words", words: (await whisperWordsRaw(sound, 16_000, language)).words };
+      return { kind: "words", words: (await whisperWordsRaw(sound, 16_000, language, { signal })).words };
     } finally { await rm(dir, { recursive: true, force: true }).catch(() => undefined); }
-  }).catch((e) => { console.error("[transcribe] whisper", (e as Error).message); return null; });
+  }, { preemptible });
+  let r: R | null = null;
+  for (let k = 0; ; k++) {
+    try { r = await attempt(k < TRANSCRIBE_MAX_PREEMPTIONS); break; }
+    catch (e) {
+      if (e instanceof WhisperAborted && e.message === "PREEMPTED") { console.log(`[transcribe] ${a.id}: paused for an interactive job (${k + 1})`); continue; }
+      console.error("[transcribe] whisper", (e as Error).message); r = null; break;
+    }
+  }
   if (!r) return "none";
   if (r.kind === "silent") { // remember why, so it is never tried again
     await db().update(schema.assets).set({ transcriptSkip: "no_audio" }).where(eq(schema.assets.id, a.id));

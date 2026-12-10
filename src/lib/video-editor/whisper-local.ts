@@ -80,6 +80,16 @@ export type WhisperPriority = "montage" | "background";
 /** In this process: at most one whisper run at a time; montage requests are served before the background ones. */
 const slot: { busy: boolean; waiting: Array<{ prio: WhisperPriority; go: () => void }> } = { busy: false, waiting: [] };
 const ADVISORY_KEY = 7_340_017; // one whisper.cpp for the whole server: the worker (background) and the web process (montage) share this key
+/**
+ * «A person is waiting» (10.12): every interactive request (captions, a montage build) holds this key SHARED from the moment it asks for the
+ * slot until it is done, in any process. The background queue looks at it (pg_locks) before it starts a file and while it runs one.
+ */
+export const PRIORITY_KEY = 7_340_018;
+/** The background waits at most this long in a row for interactive jobs before it starts a file anyway (never starved forever). */
+export const BACKGROUND_MAX_YIELD_MS = 10 * 60_000;
+
+/** The run was stopped because a person is waiting for the slot (background) or the caller gave up (deadline). */
+export class WhisperAborted extends Error { constructor(why: string) { super(why); this.name = "WhisperAborted"; } }
 
 function releaseLocal() {
   const next = slot.waiting.findIndex((w) => w.prio === "montage");
@@ -87,33 +97,110 @@ function releaseLocal() {
   if (w) w.go(); else slot.busy = false;
 }
 
+/** An interactive request waits for the slot in THIS process (it does not hold the priority key yet). */
+export const localInteractiveWaiting = () => slot.waiting.some((w) => w.prio === "montage");
+
+type Tx = { execute: (q: import("drizzle-orm").SQL) => PromiseLike<unknown> };
+/** Interactive requests of other connections (any process) holding the priority key. */
+export async function interactiveWaiting(tx: Tx): Promise<boolean> {
+  const { sql } = await import("drizzle-orm");
+  const r = await tx.execute(sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and classid = 0 and objid = ${PRIORITY_KEY} and objsubid = 1 and granted and pid <> pg_backend_pid()`) as unknown as Array<{ n: number }>;
+  return (r[0]?.n ?? 0) > 0;
+}
+
+const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((ok) => {
+  const t = setTimeout(ok, ms);
+  signal?.addEventListener("abort", () => { clearTimeout(t); ok(); }, { once: true });
+});
+
+export type SlotOpts = {
+  pollMs?: number; useDb?: boolean;
+  /** the caller gives up (a deadline): waiting stops / the run is told to stop; rejects with WhisperAborted */
+  signal?: AbortSignal;
+  /** how long the request waited for the slot (logged by the caller: «slot wait N s») */
+  onWait?: (ms: number) => void;
+  /** background only: stop the run (signal to `fn`) when a person starts waiting; default true */
+  preemptible?: boolean;
+  /** background only: how long it yields to interactive jobs before starting anyway */
+  maxYieldMs?: number;
+};
+
 /**
- * Never two whisper.cpp processes at once (7 GB server): an in-process priority queue (montage first) and, across the web and worker
- * processes, a Postgres advisory lock held in a transaction while `fn` runs. The background job only TRIES the advisory lock (every few
- * seconds), so a montage that waits for it always gets it first; the montage waits on the lock itself.
+ * Never two whisper.cpp processes at once (7 GB server), and a person never waits behind the background queue (10.12: 8 s of hole audio
+ * sat 4+ minutes behind a pool file):
+ *  - in this process, a priority queue (montage first);
+ *  - across the web and worker processes, a Postgres advisory lock held in a transaction while `fn` runs. An interactive request first takes
+ *    the PRIORITY key shared (it is «waiting»), then polls for the slot. The background does not START while one waits (at most
+ *    `maxYieldMs` in a row) and, while it runs, its `fn` gets an aborted signal as soon as one waits — the caller kills whisper.cpp and
+ *    tries the file again later.
+ * `fn` receives the signal (aborted on preemption or the caller's own `signal`).
  */
-export async function withWhisperSlot<T>(prio: WhisperPriority, fn: () => Promise<T>, opts: { pollMs?: number; useDb?: boolean } = {}): Promise<T> {
-  if (slot.busy) await new Promise<void>((go) => slot.waiting.push({ prio, go }));
-  else slot.busy = true;
+export async function withWhisperSlot<T>(prio: WhisperPriority, fn: (signal: AbortSignal) => Promise<T>, opts: SlotOpts = {}): Promise<T> {
+  const t0 = Date.now();
+  const ac = new AbortController();
+  const outer = opts.signal;
+  const onOuter = () => ac.abort(new WhisperAborted("ABORTED"));
+  if (outer?.aborted) throw new WhisperAborted("ABORTED");
+  outer?.addEventListener("abort", onOuter, { once: true });
   try {
-    if (opts.useDb === false || process.env.WHISPER_NO_DB_LOCK === "1") return await fn();
-    const { db } = await import("@/lib/db");
-    const { sql } = await import("drizzle-orm");
-    return await db().transaction(async (tx) => {
-      if (prio === "montage") await tx.execute(sql`select pg_advisory_xact_lock(${ADVISORY_KEY})`);
-      else for (;;) {
-        const r = await tx.execute(sql`select pg_try_advisory_xact_lock(${ADVISORY_KEY}) as ok`) as unknown as Array<{ ok: boolean }>;
-        if (r[0]?.ok) break;
-        await new Promise((res) => setTimeout(res, opts.pollMs ?? 4000));
+    if (slot.busy) {
+      await new Promise<void>((go, fail) => {
+        const w = { prio, go: () => { outer?.removeEventListener("abort", drop); go(); } };
+        const drop = () => { const i = slot.waiting.indexOf(w); if (i >= 0) slot.waiting.splice(i, 1); fail(new WhisperAborted("ABORTED")); };
+        outer?.addEventListener("abort", drop, { once: true });
+        slot.waiting.push(w);
+      });
+    } else slot.busy = true;
+    try {
+      const watchPreempt = prio === "background" && opts.preemptible !== false;
+      if (opts.useDb === false || process.env.WHISPER_NO_DB_LOCK === "1") {
+        opts.onWait?.(Date.now() - t0);
+        if (!watchPreempt) return await fn(ac.signal);
+        const timer = setInterval(() => { if (localInteractiveWaiting()) ac.abort(new WhisperAborted("PREEMPTED")); }, opts.pollMs ?? 1000);
+        try { return await fn(ac.signal); } finally { clearInterval(timer); }
       }
-      return fn();
-    });
-  } finally { releaseLocal(); }
+      const { db } = await import("@/lib/db");
+      const { sql } = await import("drizzle-orm");
+      return await db().transaction(async (tx) => {
+        const tryLock = async () => ((await tx.execute(sql`select pg_try_advisory_xact_lock(${ADVISORY_KEY}) as ok`)) as unknown as Array<{ ok: boolean }>)[0]?.ok === true;
+        if (prio === "montage") {
+          await tx.execute(sql`select pg_advisory_xact_lock_shared(${PRIORITY_KEY})`);
+          while (!(await tryLock())) {
+            if (ac.signal.aborted) throw new WhisperAborted("ABORTED");
+            await sleep(Math.min(opts.pollMs ?? 250, 250), ac.signal);
+          }
+        } else {
+          let yieldFrom: number | null = null;
+          for (;;) {
+            if (ac.signal.aborted) throw new WhisperAborted("ABORTED");
+            const waiting = localInteractiveWaiting() || (await interactiveWaiting(tx));
+            if (waiting) yieldFrom ??= Date.now(); else yieldFrom = null;
+            const yielded = yieldFrom !== null && Date.now() - yieldFrom < (opts.maxYieldMs ?? BACKGROUND_MAX_YIELD_MS);
+            if (!yielded && (await tryLock())) break;
+            await sleep(opts.pollMs ?? 4000, ac.signal);
+          }
+        }
+        opts.onWait?.(Date.now() - t0);
+        if (!watchPreempt) return fn(ac.signal);
+        // a person started waiting while the background runs: tell `fn` to stop (it kills whisper.cpp); the file is tried again later
+        let checking = false;
+        const timer = setInterval(() => {
+          if (checking || ac.signal.aborted) return;
+          checking = true;
+          void (async () => {
+            try { if (localInteractiveWaiting() || (await db().transaction((t2) => interactiveWaiting(t2)))) ac.abort(new WhisperAborted("PREEMPTED")); }
+            catch { /* a failed check never stops the run */ } finally { checking = false; }
+          })();
+        }, Math.min(opts.pollMs ?? 1000, 1000));
+        try { return await fn(ac.signal); } finally { clearInterval(timer); }
+      });
+    } finally { releaseLocal(); }
+  } finally { outer?.removeEventListener("abort", onOuter); }
 }
 
 /** 16 kHz mono float samples → words. `language`: "auto" detects it. One whisper run at a time (montage priority, see `withWhisperSlot`). */
 export const whisperWords = (samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en" = "auto", prio: WhisperPriority = "montage") =>
-  withWhisperSlot(prio, () => whisperWordsRaw(samples, rate, language));
+  withWhisperSlot(prio, (signal) => whisperWordsRaw(samples, rate, language, { signal }));
 
 /**
  * Decoding flags (08.12, a loop «ka varu,» ×100 in captions), as a production Whisper setup:
@@ -131,23 +218,26 @@ export function whisperDecodeArgs(beam: boolean): string[] {
  * the words pass the loop guard (lib/montage/asr-guard.ts), and only the stretches it flags are decoded again with beam search (08.12:
  * beam 5 over a whole clip sat at «93%» for 6+ minutes). `onProgress` 0..1 from whisper.cpp's own progress; `timeoutMs` stops it.
  */
-export async function whisperWordsRaw(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en" = "auto", opts: { beam?: boolean; onProgress?: (p: number) => void; timeoutMs?: number } = {}): Promise<{ words: LocalWord[]; language: string | null; unrecognised?: GuardSpan[] }> {
+export async function whisperWordsRaw(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en" = "auto", opts: { beam?: boolean; onProgress?: (p: number) => void; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<{ words: LocalWord[]; language: string | null; unrecognised?: GuardSpan[] }> {
   let lang = language;
-  return guardedDecode(async (beam, span) => {
+  const r = await guardedDecode(async (beam, span) => {
     const from = span ? Math.max(0, Math.floor(span.start * rate)) : 0, to = span ? Math.min(samples.length, Math.ceil(span.end * rate)) : samples.length;
-    const r = await whisperDecode(samples.subarray(from, to), rate, lang, beam, span ? undefined : opts.onProgress, opts.timeoutMs);
+    const r = await whisperDecode(samples.subarray(from, to), rate, lang, beam, span ? undefined : opts.onProgress, opts.timeoutMs, WHISPER_MODEL, opts.signal);
     if (r.language === "lv" || r.language === "ru" || r.language === "en") lang = r.language; // the retry keeps the detected language
     const off = from / rate;
     return { ...r, words: r.words.map((w) => ({ ...w, start: +(w.start + off).toFixed(3), end: +(w.end + off).toFixed(3) })) };
   }, samples.length / rate, Boolean(opts.beam));
+  // a stopped run is never a result (the loop guard's retries swallow their own errors)
+  if (opts.signal?.aborted) throw opts.signal.reason instanceof WhisperAborted ? opts.signal.reason : new WhisperAborted("ABORTED");
+  return r;
 }
 
 /**
  * Acoustic word times only (the caption aligner, acoustic-align.ts): one greedy run of a small model with DTW token times, in the given
  * language, no loop-guard retries (the text is not used, only where the words are). Without the slot: callers hold `withWhisperSlot`.
  */
-export const whisperTimesRaw = (samples: Float32Array, rate: number, language: "lv" | "ru" | "en", model: string, opts: { timeoutMs?: number; onProgress?: (p: number) => void } = {}) =>
-  whisperDecode(samples, rate, language, false, opts.onProgress, opts.timeoutMs, model);
+export const whisperTimesRaw = (samples: Float32Array, rate: number, language: "lv" | "ru" | "en", model: string, opts: { timeoutMs?: number; onProgress?: (p: number) => void; signal?: AbortSignal } = {}) =>
+  whisperDecode(samples, rate, language, false, opts.onProgress, opts.timeoutMs, model, opts.signal);
 
 /**
  * Decode (greedy) → loop guard → only the flagged stretches (±0.5 s) decoded again with beam search, their words put in place →
@@ -182,7 +272,7 @@ export function dtwPresetOf(model: string): string {
   return m[1].replace(/-/gu, ".") + (m[2] ?? "");
 }
 
-async function whisperDecode(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en", beam: boolean, onProgress?: (p: number) => void, timeoutMs?: number, model = WHISPER_MODEL): Promise<{ words: LocalWord[]; language: string | null }> {
+async function whisperDecode(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en", beam: boolean, onProgress?: (p: number) => void, timeoutMs?: number, model = WHISPER_MODEL, signal?: AbortSignal): Promise<{ words: LocalWord[]; language: string | null }> {
   if (rate !== 16_000) throw new Error("whisper needs 16 kHz");
   const base = path.join(tmpdir(), `wh-${randomUUID()}`);
   const wav = `${base}.wav`;
@@ -191,12 +281,12 @@ async function whisperDecode(samples: Float32Array, rate: number, language: "aut
     // one language for the whole clip: «auto» decided per 30 s window and mixed Russian/English garbage into Latvian speech
     let lang: string = language;
     if (language === "auto") {
-      const log = await run(WHISPER_BIN, ["-m", model, "-f", wav, "-l", "auto", "-dl", "-t", String(whisperThreads()), "-np"]).catch(() => "");
+      const log = await run(WHISPER_BIN, ["-m", model, "-f", wav, "-l", "auto", "-dl", "-t", String(whisperThreads()), "-np"], { signal }).catch((e) => { if (e instanceof WhisperAborted) throw e; return ""; });
       const m = /auto-detected language:\s*([a-z]{2})/u.exec(log);
       lang = m && ["lv", "ru", "en"].includes(m[1]) ? m[1] : "lv";
     }
     await run(WHISPER_BIN, ["-m", model, "-f", wav, "-l", lang, "-t", String(whisperThreads()),
-      ...whisperDecodeArgs(beam), "-dtw", dtwPresetOf(model), "-ojf", "-of", base, "-np", ...(onProgress ? ["-pp"] : [])], { onProgress, timeoutMs });
+      ...whisperDecodeArgs(beam), "-dtw", dtwPresetOf(model), "-ojf", "-of", base, "-np", ...(onProgress ? ["-pp"] : [])], { onProgress, timeoutMs, signal });
     const j = JSON.parse(await readFile(`${base}.json`, "utf8")) as WhisperJson;
     const r = wordsFromWhisperTokens(j) ?? wordsFromWhisperJson(j);
     return { ...r, language: lang === "auto" ? r.language : lang };
@@ -226,22 +316,29 @@ export function whisperProgress(chunk: string): number | null {
   return all.length ? Math.min(1, Number(all[all.length - 1][1]) / 100) : null;
 }
 
-function run(bin: string, args: string[], o: { onProgress?: (p: number) => void; timeoutMs?: number } = {}): Promise<string> {
+function run(bin: string, args: string[], o: { onProgress?: (p: number) => void; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<string> {
   return new Promise((resolve, reject) => {
+    if (o.signal?.aborted) { reject(o.signal.reason instanceof WhisperAborted ? o.signal.reason : new WhisperAborted("ABORTED")); return; }
     const p = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"], detached: true });
     if (p.pid) children.add(p.pid);
     p.on("close", () => { if (p.pid) children.delete(p.pid); });
     const kill = () => { try { if (p.pid) process.kill(-p.pid, "SIGKILL"); } catch { p.kill("SIGKILL"); } };
     let err = "";
     let timedOut = false;
+    let aborted: WhisperAborted | null = null;
+    const onAbort = () => { aborted = o.signal?.reason instanceof WhisperAborted ? o.signal.reason : new WhisperAborted("ABORTED"); kill(); };
+    o.signal?.addEventListener("abort", onAbort, { once: true });
     p.stderr.on("data", (d: Buffer) => { const t = d.toString(); err = (err + t).slice(-2000); const pr = o.onProgress ? whisperProgress(t) : null; if (pr !== null) o.onProgress!(pr); });
     const timer = setTimeout(() => { timedOut = true; kill(); }, o.timeoutMs ?? 20 * 60_000);
-    p.on("error", (e) => { clearTimeout(timer); reject(e); });
-    p.on("close", (code) => { clearTimeout(timer); if (code === 0) resolve(err); else reject(new Error(timedOut ? "WHISPER_TIMEOUT" : `whisper exited ${code}: ${err.slice(-300)}`)); });
+    p.on("error", (e) => { clearTimeout(timer); o.signal?.removeEventListener("abort", onAbort); reject(e); });
+    p.on("close", (code) => {
+      clearTimeout(timer); o.signal?.removeEventListener("abort", onAbort);
+      if (aborted) reject(aborted); else if (code === 0) resolve(err); else reject(new Error(timedOut ? "WHISPER_TIMEOUT" : `whisper exited ${code}: ${err.slice(-300)}`));
+    });
   });
 }
 
-function encodeWav16(samples: Float32Array): Uint8Array {
+export function encodeWav16(samples: Float32Array): Uint8Array {
   const n = samples.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
   const w = (o: number, s: string) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
   w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);

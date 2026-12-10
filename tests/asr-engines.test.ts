@@ -142,3 +142,64 @@ describe("holes only for the fallback engine (08.12: whisper on 71 s for a 5 s h
     expect(holeWindows([{ start: 0.1, end: 5.3 }, { start: 5.8, end: 6.5 }, { start: 20, end: 20.1 }], 71)).toEqual([{ start: 0, end: 6.9 }, { start: 19.6, end: 20.5 }]);
   });
 });
+
+describe("hole fill: Gemini on the hole audio first, one whisper run for all holes, a hard cap (10.12: 8 s of holes sat 4+ min)", () => {
+  it("Gemini's own holes go back to Gemini first; whisper only when they stay empty", async () => {
+    const calls: Array<[string, unknown]> = [];
+    const r = await recogniseByQuality({
+      engines: ["gemini", "whisper"], regions: REGIONS, duration: DURATION, log: () => undefined, holeRetry: (e) => e === "gemini",
+      run: async (e, holes) => { calls.push([e, holes]); return { words: holes ? FULL.filter((w) => w.start > 3 && w.end < 14) : GAPPY, name: e }; },
+    });
+    expect(calls.map((c) => c[0])).toEqual(["gemini", "gemini"]);
+    expect(calls[0][1]).toBeNull();
+    expect(Array.isArray(calls[1][1])).toBe(true);
+    expect(r.engine).toBe("gemini + gemini");
+    expect(coverageHole(speechCoverage(r.words, REGIONS))).toBe(false);
+    const empty: string[] = [];
+    await recogniseByQuality({ engines: ["gemini", "whisper"], regions: REGIONS, duration: DURATION, log: () => undefined, holeRetry: (e) => e === "gemini",
+      run: async (e, holes) => { empty.push(e); return { words: !holes ? GAPPY : e === "whisper" ? FULL : [], name: e }; } });
+    expect(empty).toEqual(["gemini", "gemini", "whisper"]);
+  });
+  it("Polar (whisper only): no retry engine, the whole clip once", async () => {
+    const calls: string[] = [];
+    await recogniseByQuality({ engines: ["whisper"], regions: REGIONS, duration: DURATION, log: () => undefined, holeRetry: (e) => e === "gemini",
+      run: async (e) => { calls.push(e); return { words: GAPPY, name: e }; } });
+    expect(calls).toEqual(["whisper"]);
+  });
+  it("the cap: a hole fill that does not finish in the budget is stopped (its signal aborted); the captions go out with the hole «не распознано»", async () => {
+    const log: string[] = [];
+    let sig: AbortSignal | undefined;
+    const t0 = Date.now();
+    const r = await recogniseByQuality({
+      engines: ["gemini", "whisper"], regions: REGIONS, duration: DURATION, log: (l) => log.push(l), holeBudgetMs: 150,
+      run: async (e, holes, signal) => { if (!holes) return { words: GAPPY, name: e }; sig = signal; return new Promise(() => undefined); },
+    });
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(sig?.aborted).toBe(true);
+    expect(r.words).toEqual(GAPPY);
+    expect(r.unrecognised.some((s) => s.start <= 3.5 && s.end >= 13.5)).toBe(true);
+    expect(log.join("\n")).toMatch(/budget 0 s spent|budget/);
+  });
+  it("the budget is 60 s for clips up to 3 min", async () => {
+    const { holeBudgetMs } = await import("@/lib/video-editor/speech-engines");
+    expect(holeBudgetMs(71)).toBe(60_000);
+    expect(holeBudgetMs(180)).toBe(60_000);
+  });
+  it("several hole windows → one sound with silence between them; words map back to the clip's times", async () => {
+    const { concatWindows, cutWordsToClip, cutTimeToClip } = await import("@/lib/video-editor/speech-engines");
+    const pcm = new Float32Array(71 * 16_000);
+    for (let i = 0; i < pcm.length; i++) pcm[i] = (i % 100) / 1000;
+    const cut = concatWindows(pcm, [{ start: 0, end: 5.7 }, { start: 54.4, end: 56.8 }], 16_000, 0.5);
+    expect(cut.parts).toEqual([{ src: 0, at: 0, len: 5.7 }, { src: 54.4, at: 6.2, len: expect.closeTo(2.4, 5) }]);
+    expect(cut.seconds).toBeCloseTo(8.6, 5);
+    expect(cut.pcm.length).toBe(Math.round(8.6 * 16_000));
+    // the samples are the clip's own: the second piece starts with the sample at 54.4 s; the gap is silence
+    expect(cut.pcm[Math.round(6.2 * 16_000) + 7]).toBeCloseTo(pcm[Math.round(54.4 * 16_000) + 7], 6);
+    expect(cut.pcm[Math.round(5.9 * 16_000)]).toBe(0);
+    expect(cutTimeToClip(cut.parts, 1.25)).toBe(1.25);
+    expect(cutTimeToClip(cut.parts, 7.0)).toBeCloseTo(55.2, 3);
+    expect(cutTimeToClip(cut.parts, 5.8)).toBeCloseTo(5.7, 3); // in the gap: the nearest edge
+    const words = cutWordsToClip(cut.parts, [{ text: "Labdien,", start: 0.3, end: 0.9 }, { text: "aizkari", start: 6.5, end: 7.1 }, { text: "beigas", start: 8.3, end: 9.0 }]);
+    expect(words.map((w) => [w.text, w.start, w.end])).toEqual([["Labdien,", 0.3, 0.9], ["aizkari", 54.7, 55.3], ["beigas", 56.5, 56.8]]);
+  });
+});

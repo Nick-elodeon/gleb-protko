@@ -8,10 +8,12 @@
  * A source that is already small (≤ ~1.33× the output in pixels per side: a 1080p phone video, a landscape 4K that the vertical crop needs
  * almost whole) is used as it is — a proxy would cost a decode and save nothing.
  */
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
+import { setPriority } from "node:os";
 import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
 import { probe, type Probe } from "@/lib/video";
 
 export const PROXY = {
@@ -30,6 +32,9 @@ export const PROXY = {
   /** all proxies together: the oldest go first above this */
   maxBytes: 5 * 1024 ** 3, // small Lightsail disk: keep the proxy cache modest
   sweepEveryMs: 3600_000,
+  /** stills kept with a proxy (the AI's frames of later builds need no decode): about 2 per second, at most this many, 270×480 */
+  stillsMax: 60,
+  stillsEvery: 0.5,
 } as const;
 
 /** Where proxies live: VIDEO_PROXY_DIR, else `.cache/proxies` inside the storage volume (never served: /api/files serves img|vid|aud|out only). */
@@ -62,14 +67,26 @@ export type WorkFile = {
   cached: boolean;
   /** time spent getting it now, ms */
   ms: number;
+  /** made in the background at upload (proxy-prewarm.ts), not by a build */
+  prewarmed?: boolean;
 };
 
-type Meta = { source: Probe; proxy: Probe; at: string; ms: number };
+type Meta = { source: Probe; proxy: Probe; at: string; ms: number; via?: "prewarm" | "build" };
 
-function ffmpeg(args: string[], signal?: AbortSignal, timeoutMs = 20 * 60_000): Promise<string> {
+/** How an ffmpeg run is started: low priority (nice 19, idle I/O) and a handle on the process (pause / resume by the prewarm queue). */
+export type RunOpts = { lowPriority?: boolean; onProcess?: (p: ChildProcess | null) => void; timeoutMs?: number };
+
+function ffmpeg(args: string[], signal?: AbortSignal, timeoutMs = 20 * 60_000, run: RunOpts = {}): Promise<string> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(new Error("ABORTED")); return; }
     const p = spawn("ffmpeg", ["-hide_banner", "-nostdin", ...args], { stdio: ["ignore", "ignore", "pipe"] });
+    if (run.lowPriority && p.pid) {
+      // background work: the CPU and the disk go to a person's build first (nice 19; idle I/O class where `ionice` exists)
+      try { setPriority(p.pid, 19); } catch { /* not allowed: runs at normal priority */ }
+      try { spawn("ionice", ["-c", "3", "-p", String(p.pid)], { stdio: "ignore" }).on("error", () => undefined); } catch { /* no ionice */ }
+    }
+    run.onProcess?.(p);
+    p.on("close", () => run.onProcess?.(null));
     let err = "";
     const kill = () => { try { p.kill("SIGKILL"); } catch { /* gone */ } };
     const onAbort = () => kill();
@@ -88,7 +105,7 @@ function ffmpeg(args: string[], signal?: AbortSignal, timeoutMs = 20 * 60_000): 
 
 /** The ffmpeg arguments of a proxy (exported for the tests). */
 export function proxyArgs(src: string, out: string, size: { w: number; h: number }): string[] {
-  return ["-loglevel", "error", "-y", "-i", src, "-map", "0:v:0", "-map", "0:a:0?",
+  return ["-loglevel", "error", "-y", "-threads", "2", "-i", src, "-map", "0:v:0", "-map", "0:a:0?",
     "-vf", `scale=${size.w}:${size.h}:flags=fast_bilinear,fps=${PROXY.fps},setsar=1,format=yuv420p`,
     "-c:v", "libx264", "-preset", PROXY.preset, "-crf", String(PROXY.crf), "-g", String(PROXY.gop), "-keyint_min", String(PROXY.gop),
     "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", out];
@@ -112,14 +129,40 @@ export async function cachedProxy(assetId: string, bytes: number | null | undefi
   if (!st || st.size < 1024) return null;
   const now = new Date();
   await utimes(file, now, now).catch(() => undefined);
-  return { file, probe: { ...meta.proxy, width: meta.source.width, height: meta.source.height, rotation: meta.source.rotation }, proxied: true, cached: true, ms: 0 };
+  return { file, probe: { ...meta.proxy, width: meta.source.width, height: meta.source.height, rotation: meta.source.rotation }, proxied: true, cached: true, ms: 0, ...(meta.via === "prewarm" ? { prewarmed: true } : {}) };
+}
+
+/** The stills kept with a ready proxy (made with it), or null. */
+export async function cachedStills(assetId: string, bytes: number | null | undefined, dir = proxyDir()): Promise<Array<{ t: number; jpeg: Buffer }> | null> {
+  let key: string;
+  try { key = proxyKey(assetId, bytes); } catch { return null; }
+  try {
+    const raw = JSON.parse(await readFile(path.join(dir, `${key}.stills.json`), "utf8")) as Array<{ t: number; b64: string }>;
+    const out = raw.filter((x) => Number.isFinite(x?.t) && typeof x?.b64 === "string").map((x) => ({ t: x.t, jpeg: Buffer.from(x.b64, "base64") }));
+    return out.length ? out : null;
+  } catch { return null; }
+}
+
+/** Of the kept stills, the ones nearest to `n` evenly spaced times (each used once, in time order). Pure. */
+export function pickStills<T extends { t: number }>(kept: readonly T[], duration: number, n: number): T[] {
+  return pickNearest(kept.map((k) => k.t), stillTimes(duration, n)).map((i) => kept[i]);
+}
+
+/** Stills of a fresh proxy, kept beside it: one pass over the 1080p file (cheap), so no later build decodes anything for the AI's frames. */
+async function keepStills(file: string, duration: number, out: string, run?: RunOpts): Promise<void> {
+  const n = Math.max(1, Math.min(PROXY.stillsMax, Math.round(duration / PROXY.stillsEvery)));
+  const st = await stillsOf(file, duration, n, tmpdir(), "270:480", run);
+  if (!st.length) return;
+  const tmp = `${out}.tmp-${randomUUID()}`;
+  await writeFile(tmp, JSON.stringify(st.map((x) => ({ t: x.t, b64: x.jpeg.toString("base64") }))));
+  await rename(tmp, out);
 }
 
 /**
  * The work file of a source: a ready proxy → it; else the source (`getSource`: the local stored file or a download into the build's
  * folder) and, when it is big, a proxy made from it now (one decode) and kept. Two callers of the same source share one run.
  */
-export async function ensureProxy(o: { assetId: string; bytes: number | null | undefined; getSource: () => Promise<string>; signal?: AbortSignal; dir?: string; log?: (l: string) => void }): Promise<WorkFile> {
+export async function ensureProxy(o: { assetId: string; bytes: number | null | undefined; getSource: () => Promise<string>; signal?: AbortSignal; dir?: string; log?: (l: string) => void; via?: "prewarm" | "build"; run?: RunOpts }): Promise<WorkFile> {
   const dir = o.dir ?? proxyDir();
   const key = proxyKey(o.assetId, o.bytes);
   const ready = await cachedProxy(o.assetId, o.bytes, dir);
@@ -136,14 +179,17 @@ export async function ensureProxy(o: { assetId: string; bytes: number | null | u
     const final = path.join(dir, `${key}.mp4`);
     const tmp = path.join(dir, `${key}.tmp-${randomUUID()}.mp4`);
     try {
-      await ffmpeg(proxyArgs(src, tmp, size), o.signal);
+      await ffmpeg(proxyArgs(src, tmp, size), o.signal, o.run?.timeoutMs, o.run);
       const pp = await probe(tmp);
-      const ms = Date.now() - t0;
-      await writeFile(path.join(dir, `${key}.json`), JSON.stringify({ source: sp, proxy: pp, at: new Date().toISOString(), ms } satisfies Meta));
       await rename(tmp, final);
+      // the AI's frames of every later build: kept now from the fresh proxy (a failure only costs a decode later)
+      await keepStills(final, pp.duration, path.join(dir, `${key}.stills.json`), o.run).catch((e) => o.log?.(`proxy stills not kept — ${(e as Error).message.slice(0, 120)}`));
+      const ms = Date.now() - t0;
+      // the meta last: a proxy counts as ready only with it (a stopped run leaves no half file that looks ready)
+      await writeFile(path.join(dir, `${key}.json`), JSON.stringify({ source: sp, proxy: pp, at: new Date().toISOString(), ms, via: o.via ?? "build" } satisfies Meta));
       o.log?.(`proxy ${sp.width}×${sp.height} ${sp.duration.toFixed(1)} s → ${size.w}×${size.h} in ${(ms / 1000).toFixed(1)} s`);
       void sweepProxies(dir).catch(() => undefined);
-      return { file: final, probe: { ...pp, width: sp.width, height: sp.height, rotation: sp.rotation }, proxied: true, cached: false, ms };
+      return { file: final, probe: { ...pp, width: sp.width, height: sp.height, rotation: sp.rotation }, proxied: true, cached: false, ms, ...(o.via === "prewarm" ? { prewarmed: true } : {}) };
     } catch (e) {
       await rm(tmp, { force: true }).catch(() => undefined);
       throw e;
@@ -168,9 +214,12 @@ export async function sweepProxies(dir = proxyDir(), o: { force?: boolean; now?:
     const st = await stat(p).catch(() => null);
     if (!st) continue;
     if (/\.tmp-/u.test(n)) { if (now - st.mtimeMs > 3600_000) await rm(p, { force: true }).catch(() => undefined); continue; }
-    if (n.endsWith(".mp4")) items.push({ key: n.slice(0, -4), bytes: st.size, at: st.mtimeMs });
+    if (n.endsWith(".mp4")) {
+      const kept = await stat(path.join(dir, `${n.slice(0, -4)}.stills.json`)).catch(() => null);
+      items.push({ key: n.slice(0, -4), bytes: st.size + (kept?.size ?? 0), at: st.mtimeMs });
+    }
   }
-  const drop = async (key: string) => { await rm(path.join(dir, `${key}.mp4`), { force: true }).catch(() => undefined); await rm(path.join(dir, `${key}.json`), { force: true }).catch(() => undefined); };
+  const drop = async (key: string) => { for (const ext of [".mp4", ".json", ".stills.json"]) await rm(path.join(dir, `${key}${ext}`), { force: true }).catch(() => undefined); };
   let removed = 0;
   const maxAge = o.maxAgeMs ?? PROXY.maxAgeMs, maxBytes = o.maxBytes ?? PROXY.maxBytes;
   const keep: typeof items = [];
@@ -200,13 +249,13 @@ async function readStills(dir: string, prefix: string): Promise<Buffer[]> {
  * `n` evenly spaced stills of a (proxy / small) file in ONE decode pass (was: one ffmpeg and one 4K seek per still): frame k is the one
  * nearest to (k + 0.5)·duration/n. Long side ≤ 540 px.
  */
-export async function stillsOf(file: string, duration: number, n: number, work: string): Promise<Array<{ t: number; jpeg: Buffer }>> {
+export async function stillsOf(file: string, duration: number, n: number, work: string, box = "540:540", run?: RunOpts): Promise<Array<{ t: number; jpeg: Buffer }>> {
   const times = stillTimes(duration, n);
   const step = duration / times.length;
   const prefix = `st-${randomUUID().slice(0, 8)}-`;
   await ffmpeg(["-loglevel", "error", "-y", "-ss", (step / 2).toFixed(3), "-i", file, "-an",
-    "-vf", `fps=${(1 / step).toFixed(6)},scale=540:540:force_original_aspect_ratio=decrease`, "-frames:v", String(times.length), "-q:v", "3",
-    path.join(work, `${prefix}%03d.jpg`)]);
+    "-vf", `fps=${(1 / step).toFixed(6)},scale=${box}:force_original_aspect_ratio=decrease`, "-frames:v", String(times.length), "-q:v", "3",
+    path.join(work, `${prefix}%03d.jpg`)], undefined, run?.timeoutMs, run);
   const jpegs = await readStills(work, prefix);
   return jpegs.map((jpeg, i) => ({ t: times[i], jpeg }));
 }
@@ -229,36 +278,85 @@ export function pickNearest(found: readonly number[], want: readonly number[]): 
 }
 
 /**
- * Stills of a BIG source without a proxy yet (b-roll: its proxy is made later, while the director thinks): only key frames are decoded,
- * in one pass (iPhone HEVC: a key frame about every second), and the `n` nearest to even spacing are kept. Fewer than half of `n` key
- * frames → [] (the caller seeks instead).
+ * The packet filter that lets through only the first key frame at or after each `step` s (0, step, 2·step, …): the decoder then sees only
+ * the key frames the stills need, not every one (iPhone HEVC: a key frame about every second, ~0.15 s each to decode in 4K 10-bit, plus
+ * ~0.5 s to start the decoder). Pure.
+ */
+export function keyPickExpr(step: number): string {
+  const s = Math.max(0.05, step).toFixed(4);
+  // ld(0): the next threshold; a kept key frame moves it to the next multiple of `step` after itself
+  return `if(key*gte(pts*tb\\,ld(0))\\,st(0\\,(floor(pts*tb/${s})+1)*${s})*0\\,1)`;
+}
+
+function pipeRun(a: string[], b: string[], timeoutMs = 10 * 60_000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const p1 = spawn("ffmpeg", ["-hide_banner", "-nostdin", ...a], { stdio: ["ignore", "pipe", "pipe"] });
+    const p2 = spawn("ffmpeg", ["-hide_banner", "-nostdin", ...b], { stdio: ["pipe", "ignore", "pipe"] });
+    let e1 = "", e2 = "", done = 0, failed: Error | null = null;
+    const kill = () => { for (const p of [p1, p2]) { try { p.kill("SIGKILL"); } catch { /* gone */ } } };
+    const timer = setTimeout(kill, timeoutMs);
+    p1.stdout.pipe(p2.stdin);
+    p2.stdin.on("error", () => undefined); // the reader ended first
+    p1.stderr.on("data", (d: Buffer) => { e1 = (e1 + d.toString()).slice(-20_000); });
+    p2.stderr.on("data", (d: Buffer) => { e2 = (e2 + d.toString()).slice(-200_000); });
+    const end = (code: number | null, which: 1 | 2) => {
+      if (code !== 0 && which === 2) failed = new Error(`ffmpeg ${code}: ${e2.slice(-600)}`);
+      if (code !== 0 && which === 1 && !failed && code !== null) failed = new Error(`ffmpeg ${code}: ${e1.slice(-600)}`);
+      if (++done < 2) return;
+      clearTimeout(timer);
+      if (failed) reject(failed); else resolve(e2);
+    };
+    p1.on("error", (e) => { failed = e; }); p2.on("error", (e) => { failed = e; });
+    p1.on("close", (c) => end(c, 1)); p2.on("close", (c) => end(c, 2));
+  });
+}
+
+async function keyPass(file: string, step: number | null, work: string): Promise<{ times: number[]; jpegs: Buffer[] }> {
+  const prefix = `kf-${randomUUID().slice(0, 8)}-`;
+  const outArgs = ["-an", "-vf", "scale=540:540:force_original_aspect_ratio=decrease:flags=fast_bilinear,showinfo", "-fps_mode", "passthrough", "-q:v", "3", path.join(work, `${prefix}%04d.jpg`)];
+  // with a step: only the wanted key frames reach the decoder (stream copy through the packet filter into a pipe); without: every key frame
+  const log = step
+    ? await pipeRun(["-loglevel", "error", "-i", file, "-map", "0:v:0", "-c", "copy", "-bsf:v", `noise=drop=${keyPickExpr(step)}`, "-f", "nut", "pipe:1"],
+      ["-loglevel", "info", "-y", "-threads", "2", "-skip_frame", "nokey", "-f", "nut", "-i", "pipe:0", ...outArgs])
+    : await ffmpeg(["-loglevel", "info", "-y", "-threads", "2", "-skip_frame", "nokey", "-i", file, ...outArgs]);
+  const jpegs = await readStills(work, prefix);
+  return { times: keyframeTimes(log).slice(0, jpegs.length), jpegs };
+}
+
+/**
+ * Stills of a BIG source without a proxy (live 10.12: 6–29 s per 4K b-roll clip when every key frame was decoded): only the key frames
+ * nearest to `n` evenly spaced times are decoded, in one pass. A source the packet filter cannot handle → every key frame (one pass); fewer
+ * than half of `n` key frames → [] (the caller seeks instead).
  */
 export async function keyframeStills(file: string, duration: number, n: number, work: string): Promise<Array<{ t: number; jpeg: Buffer }>> {
-  const prefix = `kf-${randomUUID().slice(0, 8)}-`;
-  const log = await ffmpeg(["-loglevel", "info", "-y", "-skip_frame", "nokey", "-i", file, "-an",
-    "-vf", "scale=540:540:force_original_aspect_ratio=decrease,showinfo", "-fps_mode", "passthrough", "-q:v", "3", path.join(work, `${prefix}%04d.jpg`)]);
-  const jpegs = await readStills(work, prefix);
-  const times = keyframeTimes(log).slice(0, jpegs.length);
-  if (times.length < Math.ceil(n / 2) || times.length !== jpegs.length) return [];
-  return pickNearest(times, stillTimes(duration, n)).map((i) => ({ t: +times[i].toFixed(2), jpeg: jpegs[i] }));
+  const want = stillTimes(duration, n);
+  let r: { times: number[]; jpegs: Buffer[] } = { times: [], jpegs: [] };
+  try { r = await keyPass(file, duration / Math.max(1, want.length), work); } catch { /* the filter or the pipe failed: every key frame below */ }
+  if (r.times.length < Math.ceil(n / 2) || r.times.length !== r.jpegs.length) r = await keyPass(file, null, work);
+  if (r.times.length < Math.ceil(n / 2) || r.times.length !== r.jpegs.length) return [];
+  return pickNearest(r.times, want).map((i) => ({ t: +r.times[i].toFixed(2), jpeg: r.jpegs[i] }));
 }
 
 // ------------------------------------------------------------------ the cut in one pass
 
 export const OUT_VF = `scale=${PROXY.outW}:${PROXY.outH}:force_original_aspect_ratio=increase,crop=${PROXY.outW}:${PROXY.outH},fps=30,setsar=1,format=yuv420p`;
+/** The same frame from a big source read directly (no proxy): a cheaper scaler for the 4K → 1080 step (bilinear, no visible loss at 2:1). */
+export const OUT_VF_BIG = OUT_VF.replace("force_original_aspect_ratio=increase", "force_original_aspect_ratio=increase:flags=bilinear");
 
 /**
  * The ffmpeg arguments that cut every piece of `file` and join them in ONE run (concat filter; was one render per piece + a concat):
- * each piece is its own seeked input, scaled to 1080×1920 30 fps, its sound (or silence) at 48 kHz stereo. Draft quality: veryfast. Pure.
+ * each piece is its own seeked input (`-ss` before `-i`: the decoder starts at the key frame before the piece, so the work is the pieces'
+ * length, never the whole clip), scaled to 1080×1920 30 fps, its sound (or silence) at 48 kHz stereo. Draft quality: veryfast. `big`: the
+ * source is a 4K original read directly (no proxy) — the cheaper scaler. Pure.
  */
-export function cutArgs(file: string, hasAudio: boolean, pieces: ReadonlyArray<{ start: number; end: number }>, out: string, crf = 23): string[] {
+export function cutArgs(file: string, hasAudio: boolean, pieces: ReadonlyArray<{ start: number; end: number }>, out: string, crf = 23, big = false): string[] {
   const inputs: string[] = [];
   const chains: string[] = [];
   const pairs: string[] = [];
   pieces.forEach((p, i) => {
     const len = Math.max(0.05, p.end - p.start);
-    inputs.push("-ss", p.start.toFixed(3), "-t", len.toFixed(3), "-i", file);
-    chains.push(`[${i}:v:0]${OUT_VF}[v${i}]`);
+    inputs.push("-threads", "2", "-ss", p.start.toFixed(3), "-t", len.toFixed(3), "-i", file);
+    chains.push(`[${i}:v:0]${big ? OUT_VF_BIG : OUT_VF}[v${i}]`);
     chains.push(hasAudio ? `[${i}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=${len.toFixed(3)}[a${i}]`
       : `anullsrc=r=48000:cl=stereo,atrim=duration=${len.toFixed(3)}[a${i}]`);
     pairs.push(`[v${i}][a${i}]`);
@@ -269,72 +367,22 @@ export function cutArgs(file: string, hasAudio: boolean, pieces: ReadonlyArray<{
     "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", out];
 }
 
-export async function renderCut(file: string, hasAudio: boolean, pieces: ReadonlyArray<{ start: number; end: number }>, out: string, crf = 23): Promise<void> {
-  await ffmpeg(cutArgs(file, hasAudio, pieces, out, crf));
-}
-
-// ------------------------------------------------------------------ b-roll proxies while the director thinks
-
 /**
- * Proxies made one at a time in the background (the director's AI call leaves the CPU idle for ~30 s): `want` keeps only the ones still
- * needed (a running unneeded one is stopped), `get` waits for one (starting it now if it was not queued).
+ * The cut. From a proxy / small file: one ffmpeg run (all pieces as inputs). From a BIG original read directly: one piece at a time
+ * (one 4K HEVC decoder in memory, not one per piece: ~0.5 GB instead of ~1 GB+) and the parts joined without a second encode.
  */
-export class ProxyWarmer<K> {
-  private queue: K[] = [];
-  private running: { key: K; ac: AbortController } | null = null;
-  private results = new Map<K, Promise<WorkFile>>();
-  private settle = new Map<K, { ok: (w: WorkFile) => void; fail: (e: unknown) => void }>();
-  constructor(private make: (key: K, signal: AbortSignal) => Promise<WorkFile>) {}
-
-  add(keys: readonly K[]) {
-    for (const k of keys) {
-      if (this.results.has(k)) continue;
-      this.results.set(k, new Promise<WorkFile>((ok, fail) => this.settle.set(k, { ok, fail })));
-      // nobody waiting yet: a stopped or failed warm-up must not be an unhandled rejection
-      this.results.get(k)!.catch(() => undefined);
-      this.queue.push(k);
+export async function renderCut(file: string, hasAudio: boolean, pieces: ReadonlyArray<{ start: number; end: number }>, out: string, crf = 23, big = false): Promise<void> {
+  if (!big || pieces.length < 2) { await ffmpeg(cutArgs(file, hasAudio, pieces, out, crf, big)); return; }
+  const parts: string[] = [];
+  try {
+    for (const [i, p] of pieces.entries()) {
+      const part = `${out}.p${i}.mp4`;
+      await ffmpeg(cutArgs(file, hasAudio, [p], part, crf, true));
+      parts.push(part);
     }
-    this.pump();
-  }
-
-  /** Only these are still needed: the others leave the queue, a running other one is stopped. */
-  want(keys: readonly K[]) {
-    const keep = new Set(keys);
-    for (const k of this.queue.filter((x) => !keep.has(x))) this.cancel(k);
-    this.queue = this.queue.filter((x) => keep.has(x));
-    if (this.running && !keep.has(this.running.key)) this.running.ac.abort();
-  }
-
-  get(key: K): Promise<WorkFile> {
-    if (!this.results.has(key)) this.add([key]);
-    else if (this.queue.includes(key)) { this.queue = [key, ...this.queue.filter((x) => x !== key)]; this.pump(); }
-    return this.results.get(key)!;
-  }
-
-  /** Stops everything (the build ended). */
-  stop() { this.want([]); }
-
-  private cancel(k: K) {
-    const s = this.settle.get(k);
-    this.settle.delete(k);
-    this.results.delete(k);
-    s?.fail(new Error("CANCELLED"));
-  }
-
-  private pump() {
-    if (this.running || !this.queue.length) return;
-    const key = this.queue.shift()!;
-    const ac = new AbortController();
-    this.running = { key, ac };
-    void this.make(key, ac.signal).then(
-      (w) => { this.settle.get(key)?.ok(w); this.settle.delete(key); },
-      (e) => {
-        const s = this.settle.get(key);
-        this.settle.delete(key);
-        // stopped because it was no longer needed: forgotten, a later `get` starts it again
-        if (ac.signal.aborted) this.results.delete(key);
-        s?.fail(e);
-      },
-    ).finally(() => { this.running = null; this.pump(); });
-  }
+    const list = `${out}.list.txt`;
+    await writeFile(list, parts.map((x) => `file '${x.replace(/'/gu, "'\\''")}'`).join("\n"));
+    parts.push(list);
+    await ffmpeg(["-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", out]);
+  } finally { for (const x of parts) await rm(x, { force: true }).catch(() => undefined); }
 }

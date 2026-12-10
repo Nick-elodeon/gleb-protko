@@ -50,6 +50,9 @@ vi.mock("@/lib/video-editor/speech-fix", async (orig) => ({
   ...(await orig<typeof import("@/lib/video-editor/speech-fix")>()),
   fixSpeechText: vi.fn(async (words: unknown) => ({ words, costCents: 0, outcome: "skipped" })),
 }));
+// pg-boss: the proxy prewarm jobs the build / the upload queue are only recorded
+const queued = vi.hoisted(() => ({ calls: [] as Array<[string, Record<string, unknown>]> }));
+vi.mock("@/lib/queue", async (orig) => ({ ...(await orig<typeof import("@/lib/queue")>()), enqueue: vi.fn(async (name: string, data: Record<string, unknown>) => { queued.calls.push([name, data]); return "job"; }) }));
 vi.mock("@/lib/video-editor/openverse", async (orig) => ({ ...(await orig<typeof import("@/lib/video-editor/openverse")>()), autoTrack: vi.fn(async () => null) }));
 vi.mock("@/lib/video-editor/frames", async (orig) => ({
   ...(await orig<typeof import("@/lib/video-editor/frames")>()),
@@ -236,9 +239,20 @@ describe("подсъёмы: разнообразие и плотность (10.1
     expect(r.map((b) => `c${b.clip + 1}@${b.at}`)).toEqual(["c3@1.8", "c5@4.8", "c3@7.2"]);
     expect(r[0].end - r[0].start).toBeCloseTo(2.7, 3);
     expect(drops).toEqual([]);
-    // an insert that cannot give way: the later one goes, with the reason
-    cleanBroll([{ clip: 1, start: 0, end: 3, at: 2 }, { clip: 2, start: 0, end: 3, at: 2.5 }], [19, 8, 30], 13, (b, why) => drops.push(`c${b.clip + 1}@${b.at}: ${why}`));
-    expect(drops).toEqual([expect.stringMatching(/^c3@2\.5: overlaps c2@2 and it cannot give way/u)]);
+    // an insert that runs into one that cannot give way enough: the earlier one gives way down to 1.5 s, the later one MOVES ON (not dropped)
+    const shifts: string[] = [];
+    const r2 = cleanBroll([{ clip: 1, start: 0, end: 3, at: 2 }, { clip: 2, start: 0, end: 3, at: 2.5 }], [19, 8, 30], 13, (b, why) => drops.push(`c${b.clip + 1}@${b.at}: ${why}`), (b, to) => shifts.push(`c${b.clip + 1}@${b.at} → ${to}`));
+    expect(drops).toEqual([]);
+    expect(r2.map((b) => [b.clip, b.at, +(b.end - b.start).toFixed(2)])).toEqual([[1, 2, 1.5], [2, 3.8, 3]]);
+    expect(shifts).toEqual(["c3@2.5 → 3.8"]);
+    // the live case (10.12 evening): «c5@3.4 left out: overlaps c3@1.95 and it cannot give way» — c5 now goes right after c3
+    const live = cleanBroll([{ clip: 2, start: 4, end: 7, at: 1.95 }, { clip: 4, start: 2, end: 4.5, at: 3.4 }], [18.9, 8, 30, 12, 20, 15], 14, (b, why) => drops.push(why));
+    expect(drops).toEqual([]);
+    expect(live.map((b) => `c${b.clip + 1}@${b.at}`)).toEqual(["c3@1.95", "c5@3.75"]);
+    expect(live[0].end - live[0].start).toBeCloseTo(1.5, 3);
+    // no room at all before the end: dropped, with where it was moved
+    cleanBroll([{ clip: 1, start: 0, end: 3, at: 10 }, { clip: 2, start: 0, end: 3, at: 10.5 }], [19, 8, 30], 12.5, (b, why) => drops.push(`c${b.clip + 1}@${b.at}: ${why}`));
+    expect(drops).toEqual([expect.stringMatching(/^c3@10\.5: overlaps c2@10; moved to 11\.8 s there is no room before the end/u)]);
     const late: string[] = [];
     smoothBroll([{ clip: 1, start: 0, end: 3, at: 12.5 }], [], 13.26, [19, 8], [], (b, why) => late.push(why));
     expect(late[0]).toMatch(/left on screen/u);
@@ -268,6 +282,30 @@ describe("подсъёмы: разнообразие и плотность (10.1
     expect(r.pieces.map((p) => p.clip)).toEqual([2, 1, 3]);
     expect(r.pieces[1].end - r.pieces[1].start).toBeCloseTo(2.4, 3);
     expect(r.notes[0]).toMatch(/same clip as the insert before → c2/u);
+  });
+  it("нет свободного места для третьего (живой случай «density: 2 of 3»): вставки раздвигаются, третья встаёт между ними", () => {
+    // two director inserts in the middle of a 14 s reel leave no 1.8 s stretch with 2 s of main picture around it
+    const r = balanceBroll({ pieces: [{ clip: 2, start: 4, end: 6.4, at: 4.2 }, { clip: 4, start: 2, end: 4.4, at: 8.6 }], outSec: 14, clips });
+    expect(r.want).toBe(3);
+    expect(r.notes.join("\n")).not.toMatch(/no free stretch/u);
+    expect(r.pieces).toHaveLength(3);
+    expect(new Set(r.pieces.map((p) => p.clip)).size).toBe(3);
+    for (let i = 1; i < r.pieces.length; i++) expect(r.pieces[i].at).toBeGreaterThanOrEqual(r.pieces[i - 1].at + (r.pieces[i - 1].end - r.pieces[i - 1].start) + 2 - 1e-6);
+    for (const p of r.pieces) { expect(p.at).toBeGreaterThanOrEqual(2); expect(p.end - p.start).toBeGreaterThanOrEqual(1.8 - 1e-6); expect(p.at + p.end - p.start).toBeLessThanOrEqual(14 - 0.5 + 1e-6); }
+    expect(r.notes.some((n) => /moved to/u.test(n))).toBe(true);
+    // the smoothing after it keeps all three (none overlaps, none dropped)
+    const drops: string[] = [];
+    expect(smoothBroll(r.pieces, [], 14, [18.9, 8, 30, 12, 20, 15], [], (_b, why) => drops.push(why))).toHaveLength(3);
+    expect(drops).toEqual([]);
+  });
+  it("сглаживание: наложившийся подсъём сдвигается дальше, сохраняя длину (а не укорачивается до выброса)", () => {
+    const out = smoothBroll([{ clip: 1, start: 0, end: 2.5, at: 3 }, { clip: 2, start: 1, end: 3.5, at: 4.5 }], [], 14, [19, 8, 30]);
+    expect(out.map((b) => [b.at, +(b.end - b.start).toFixed(2)])).toEqual([[3, 2.5], [5.5, 2.5]]);
+    // near the end: the earlier one gives way down to 1.8 s so the later still fits
+    const end = smoothBroll([{ clip: 1, start: 0, end: 3, at: 8 }, { clip: 2, start: 1, end: 3, at: 9 }], [], 12.9, [19, 8, 30]);
+    expect(end).toHaveLength(2);
+    expect(end[0].end - end[0].start).toBeGreaterThanOrEqual(1.8 - 1e-6);
+    expect(end[1].at + end[1].end - end[1].start).toBeLessThanOrEqual(12.6 + 1e-6);
   });
   it("лицо говорящего (keepFace) и один клип подсъёма: правила соблюдены", () => {
     const r = balanceBroll({ pieces: [], outSec: 13.26, clips: [clips[0]], faces: [{ start: 2, end: 8 }] });
@@ -327,36 +365,44 @@ describe("сборка: основное + подсъёмы (B)", () => {
   }, 180_000);
 });
 
-describe("сборка: 4K-подсъём через прокси, повторная сборка берёт готовый прокси; журнал со временем шагов", () => {
-  it("4K b-roll: стоп-кадры по ключевым кадрам, прокси делается пока думает режиссёр и переиспользуется следующей сборкой", async () => {
+describe("сборка: 4K без прокси читается только кусками; прокси делается при загрузке и берётся следующей сборкой", () => {
+  it("первая сборка: ни одного полного перекодирования 4K; прокси ставится в очередь; после фонового прокси — «proxy: prewarmed»", async () => {
     const big = `${DIR}/big4k.mp4`;
     execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-t", "6", "-i", "testsrc2=s=2160x3840:r=10", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "35", "-g", "10", "-sc_threshold", "0", "-pix_fmt", "yuv420p", big]);
+    queued.calls = [];
     const m = await material(MAIN, "IMG_2454.MOV"), b4k = await material(readFileSync(big), "IMG_2455.MOV");
-    speech.words = words(30);
     const go = async () => {
-      ai.picks = picks([{ clip: 0, start: 0.5, end: 14, why: "", keepFace: false, fragment: false }], [{ clip: 1, start: 1, end: 3.5, at: 4, why: "деталь" }]);
+      speech.words = words(30);
+      ai.picks = picks([{ clip: 0, start: 0.5, end: 14, why: "", keepFace: false, fragment: false }], [{ clip: 1, start: 1, end: 3.5, at: 4 }]);
       return fm.buildFromMaterials(owner(), { business: "polar", materialIds: [m.materialId, b4k.materialId], mainId: m.materialId, language: "lv", speechLanguage: "lv", request: "Rīta video", aiConsent: true }, () => undefined);
     };
     const r1 = await go();
     const log1 = ((await docOf(r1.projectId)).doc as { buildLog: string[] }).buildLog.join("\n");
     expect(r1.inserts).toBeGreaterThanOrEqual(2);
-    expect(log1).toMatch(/clip 2 \(b-roll\): 6\.0 s 2160×3840, source as is, frames \d+/u);
-    expect(log1).toMatch(/b-roll clip 2 proxy 2160×3840 6\.0 s → 1080×1920 in [\d.]+ s/u);
+    expect(log1).toMatch(/clip 2 \(b-roll\): 6\.0 s 2160×3840, proxy: none — read from the source \(pieces only\), frames \d+ key frames of the source/u);
+    // never a whole-file transcode inside the build
+    expect(log1).not.toMatch(/proxy 2160×3840 6\.0 s →/u);
     // where the time went: every step has its seconds
     expect(log1).toMatch(/main speech: 30 words via server \(whisper\.cpp\) in [\d.]+ s/u);
     expect(log1).toMatch(/director: [\d.]+ s/u);
     expect(log1).toMatch(/render: 1 piece\(s\) in one pass, [\d.]+ s/u);
     expect(log1).toMatch(/b-roll clips: \d of \d in [\d.]+ s/u);
-    // the b-roll clips are 1080×1920 cut from the proxy
-    const doc1 = (await docOf(r1.projectId)).doc as { inserts: Array<{ assetId: string }> };
+    // the b-roll clips are 1080×1920, cut from the 4K original window only (1 s of spare picture each side)
+    const doc1 = (await docOf(r1.projectId)).doc as { inserts: Array<{ assetId: string; start: number; end: number; from: number; srcDur: number }> };
     const [ins] = await D().select().from(S().assets).where(eq(S().assets.id, doc1.inserts[0].assetId));
     const p = await video.probe(`/tmp/polar-test-storage/${ins.storageKey}`);
     expect([p.width, p.height]).toEqual([1080, 1920]);
-    // the second build of the same videos: the proxy is ready, nothing is decoded from the 4K original again
+    expect(p.duration).toBeLessThanOrEqual(doc1.inserts[0].end - doc1.inserts[0].start + 2 + 0.2);
+    // its proxy is queued (low priority) — at upload and again by the build that missed it
+    expect(queued.calls.filter(([n, d]) => n === "proxy-asset" && d.assetId === b4k.id).length).toBeGreaterThanOrEqual(1);
+    // the background job (as the worker runs it) makes the proxy …
+    const { prewarmAssetProxy, LowPriorityRunner } = await import("@/lib/video-editor/proxy-prewarm");
+    expect(await prewarmAssetProxy(b4k.id, { runner: new LowPriorityRunner(() => false, { pollMs: 10 }) })).toBe("made");
+    // … and the next build reads it: no 4K decoded, the AI's frames kept with the proxy
     const r2 = await go();
     const log2 = ((await docOf(r2.projectId)).doc as { buildLog: string[] }).buildLog.join("\n");
-    expect(log2).toMatch(/clip 2 \(b-roll\): 6\.0 s 2160×3840, proxy reused/u);
-    expect(log2).not.toMatch(/proxy 2160×3840 6\.0 s →/u);
+    expect(log2).toMatch(/clip 2 \(b-roll\): 6\.0 s 2160×3840, proxy: prewarmed, frames \d+ kept with the proxy/u);
+    expect(log2).not.toMatch(/proxy 2160×3840 6\.0 s →|read from the source/u);
   }, 240_000);
 });
 

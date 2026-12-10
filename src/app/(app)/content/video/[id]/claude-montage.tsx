@@ -19,7 +19,7 @@ import { applyOutcomeData, dataScalesOf, type MontageBrandData } from "@/lib/mon
 import { wordSignature } from "@/lib/montage/link-match";
 import { ASK_TEXT, applyLocalTip, montageScoreV1, type JudgeRubric, type MontageScoreSet, type Tip } from "@/lib/montage/scores";
 import { judgeInput } from "@/lib/video-editor/judge-input";
-import { FRAMES_ALLOWED_KEY, framesAllowedFrom } from "@/lib/video-editor/editor-ui";
+import { FRAMES_ALLOWED_KEY, FRAMES_ALLOWED_OLD_KEYS, framesAllowedFrom } from "@/lib/video-editor/editor-ui";
 import { GenreGuideBrowser, MontageScores, ShootTips } from "./montage-scores";
 import { guideText } from "@/lib/montage/genre-guide";
 import { referenceReport } from "@/lib/montage/reference-skeleton";
@@ -244,7 +244,11 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   /** SA: the start button waits while the genre is looked for, and when the rules were unsure until the person has picked one */
   const genreBlocks = !autoRun && (genreStatus === "loading" || ((genreStatus === "ready" || genreStatus === "error") && !genre && Boolean(detection)));
 
-  useEffect(() => { if (autoRun && autoFrames) { setFramesAllowed(true); return; } try { setFramesAllowed(framesAllowedFrom(localStorage.getItem(FRAMES_KEY))); } catch { /* storage off */ } }, [autoRun, autoFrames]);
+  useEffect(() => {
+    try { for (const k of FRAMES_ALLOWED_OLD_KEYS) localStorage.removeItem(k); } catch { /* storage off */ }
+    if (autoRun && autoFrames) { setFramesAllowed(true); return; }
+    try { setFramesAllowed(framesAllowedFrom(localStorage.getItem(FRAMES_KEY))); } catch { /* storage off */ }
+  }, [autoRun, autoFrames]);
   // the brand kit for the sandbox (item.brand in every animation): colours by role, fonts, logo
   const [brand, setBrand] = useState<{ fonts?: { heading: string; body: string } } | null>(null);
   useEffect(() => {
@@ -252,7 +256,8 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
     api<{ brand: { fonts: { heading: string; body: string } } }>(`/api/video/projects/${projectId}/claude/style`).then((r) => { if (live) setBrand(r.brand); }, () => { if (live) setBrand({}); });
     return () => { live = false; };
   }, [projectId]);
-  const allowFrames = (on: boolean) => { setFramesAllowed(on); try { localStorage.setItem(FRAMES_KEY, on ? "1" : "0"); } catch { /* storage off */ } };
+  // only the person's untick is remembered; ticking again forgets it (the default is ON)
+  const allowFrames = (on: boolean) => { setFramesAllowed(on); try { if (on) localStorage.removeItem(FRAMES_KEY); else localStorage.setItem(FRAMES_KEY, "0"); } catch { /* storage off */ } };
 
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {

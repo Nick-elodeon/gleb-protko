@@ -159,6 +159,8 @@ export async function ingestMaterial(input: IngestMaterialInput): Promise<Ingest
       await mutate(tx, { entityType: "material", entityId: m.id, action: "create", actor: userActor(input.userId), changes: { source: [null, source], kind: [null, kind] } });
       return { materialId: m.id, assetId: a.id };
     });
+    // a big video: its montage proxy is made now in the background (low priority), so a build later decodes no 4K
+    if (kind === "video") await (await import("@/lib/video-editor/proxy-prewarm")).queueProxyPrewarm({ id: res.assetId, kind, width, height });
     return { status: "created", ...res, kind: MATERIAL_KIND[kind as keyof typeof MATERIAL_KIND] ?? "photo", key, bytes: storedBytes, verified, heic, durationSec };
   } catch (e) {
     // Nothing is left in the storage when the row could not be written (or the file could not be processed).

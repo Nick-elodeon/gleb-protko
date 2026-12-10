@@ -172,6 +172,31 @@ function freeRange(c: { duration: number; motion?: readonly MotionPoint[] }, len
 }
 
 /**
+ * `count` inserts spread evenly over [from, to]: equal length (≤ `len`, ≥ `minLen`), equal gaps ≥ `minGap`. The existing b-roll pieces keep
+ * their order and take all slots but one; the free slot is the one that moves them least. null: it does not fit, a face range is in the
+ * way, or a piece that is not b-roll is among them. Pure.
+ */
+function respace(pieces: readonly BrollPick[], isB: (p: BrollPick) => boolean, faces: readonly { start: number; end: number }[],
+  o: { from: number; to: number; len: number; minLen: number; minGap: number; count: number }): { moved: Array<[BrollPick, number, number]>; slot: number; at: number; len: number } | null {
+  if (faces.length || pieces.some((p) => !isB(p)) || o.count < 1) return null;
+  const span = o.to - o.from;
+  // rounded DOWN to ms: the gaps never come out a hair under `minGap`
+  const len = Math.floor(Math.min(o.len, (span - (o.count - 1) * o.minGap) / o.count) * 1000) / 1000;
+  if (len < o.minLen - 1e-6) return null;
+  const gap = o.count > 1 ? (span - o.count * len) / (o.count - 1) : 0;
+  const slots = Array.from({ length: o.count }, (_, i) => Math.ceil((o.from + i * (len + gap)) * 1000 - 1e-6) / 1000);
+  const old = [...pieces].sort((a, b) => a.at - b.at);
+  let best = -1, cost = Infinity;
+  for (let free = 0; free < o.count; free++) {
+    const c = old.reduce((n, p, i) => n + Math.abs(slots[i < free ? i : i + 1] - p.at), 0);
+    if (c < cost) { cost = c; best = free; }
+  }
+  // a piece keeps its own length when shorter (its clip may have no more picture), never below the shortest b-roll
+  const moved = old.map((p, i): [BrollPick, number, number] => [p, slots[i < best ? i : i + 1], Math.floor(Math.max(o.minLen, Math.min(p.end - p.start, len)) * 1000) / 1000]);
+  return { moved, slot: best, at: slots[best], len };
+}
+
+/**
  * B-roll variety and density (owner 10.12, main + 5 b-roll → 2 inserts, both from one clip, one lost without a word): after the director and
  * the cleaning,
  *  - two inserts in a row never come from the same b-roll clip when another one was given (the later one takes the least used other clip,
@@ -237,7 +262,25 @@ export function balanceBroll(o: {
     let gaps: Array<{ start: number; end: number }> = [{ start: hook + snap, end: o.outSec - tail }];
     for (const b of busy) gaps = gaps.flatMap((g) => (b.end <= g.start || b.start >= g.end ? [g] : [...(b.start > g.start ? [{ start: g.start, end: b.start }] : []), ...(b.end < g.end ? [{ start: b.end, end: g.end }] : [])]));
     const g = gaps.filter((x) => x.end - x.start >= minLen - 1e-6).sort((a, b) => (b.end - b.start) - (a.end - a.start))[0];
-    if (!g) { notes.push(`density: ${pieces.filter(isB).length} of ${want} — no free stretch left`); break; }
+    if (!g) {
+      // no stretch is free because the inserts sit badly (live 10.12: «density: 2 of 3 — no free stretch left» on a 14 s reel): they are
+      // spread evenly over the speech after the hook instead — each moves in time, longer ones give way down to 1.8 s — and the missing
+      // one takes the slot that moves the others least. Not over faces, not with inserts of the main clip (those stay where they are).
+      const re = respace(pieces, isB, faces, { from: hook + snap, to: o.outSec - tail, len: len0, minLen, minGap, count: pieces.filter(isB).length + 1 });
+      if (!re) { notes.push(`density: ${pieces.filter(isB).length} of ${want} — no free stretch left`); break; }
+      for (const [p, at, len] of re.moved) {
+        if (Math.abs(p.at - at) > 0.05 || Math.abs((p.end - p.start) - len) > 0.05) notes.push(`${tag(p)} moved to ${at.toFixed(1)} s, ${len.toFixed(1)} s long (room for one more)`);
+        p.at = at; p.end = +(p.start + len).toFixed(3);
+      }
+      const before = re.slot > 0 ? re.moved[re.slot - 1]?.[0] : undefined, after = re.moved[re.slot]?.[0];
+      const alt = pick([before?.clip, after?.clip], re.len);
+      if (!alt) { notes.push(`density: no free part of the b-roll clips for ${re.len.toFixed(1)} s`); break; }
+      const np: BrollPick = { clip: alt.clip, start: alt.start, end: +(alt.start + re.len).toFixed(3), at: re.at, why: "подсъём для плотности (≈ раз в 3–5 с речи)" };
+      pieces.push(np);
+      pieces.sort((a, b) => a.at - b.at);
+      notes.push(`added ${tag(np)} ${np.start.toFixed(1)}–${np.end.toFixed(1)} s (density: want ${want} for ${o.outSec.toFixed(1)} s)`);
+      continue;
+    }
     const len = +Math.min(len0, g.end - g.start).toFixed(3);
     // at the start of the stretch: the next one still fits after it (centred, two short leftovers fit nothing)
     const at = +g.start.toFixed(3);

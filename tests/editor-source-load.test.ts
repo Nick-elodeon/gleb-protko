@@ -7,7 +7,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fetchInParts, loadSource, SOURCE_LOAD, withTimeout } from "@/lib/video-editor/client/source-load";
-import { FRAMES_ALLOWED_KEY, framesAllowedFrom } from "@/lib/video-editor/editor-ui";
+import { FRAMES_ALLOWED_KEY, FRAMES_ALLOWED_OLD_KEYS, framesAllowedFrom } from "@/lib/video-editor/editor-ui";
 
 const never = <T,>() => new Promise<T>(() => undefined);
 const file = (name: string) => new File([new Uint8Array([1, 2, 3])], name, { type: "video/mp4" });
@@ -79,11 +79,29 @@ describe("«Можно показать ИИ кадры из видео»: по 
     expect(framesAllowedFrom(undefined)).toBe(true);
     expect(framesAllowedFrom("1")).toBe(true);
     expect(framesAllowedFrom("0")).toBe(false);
-    // a new key: an «off» stored under the old strict rule does not carry over
-    expect(FRAMES_ALLOWED_KEY).not.toBe("gp.claudeMontage.framesAllowed");
+    // a new key (10.12 evening, a new Polar project showed it unticked): no «off» of an earlier rule or an earlier untick carries over
+    expect(FRAMES_ALLOWED_KEY).toBe("gp.claudeMontage.framesAllowed.v3");
+    expect(FRAMES_ALLOWED_OLD_KEYS).toEqual(["gp.claudeMontage.framesAllowed", "gp.claudeMontage.framesAllowed.v2"]);
     const cm = readFileSync("src/app/(app)/content/video/[id]/claude-montage.tsx", "utf8");
-    expect(cm).toMatch(/useState\(true\);/u);
+    expect(cm).toMatch(/const \[framesAllowed, setFramesAllowed\] = useState\(true\);/u);
     expect(cm).toMatch(/setFramesAllowed\(framesAllowedFrom\(localStorage\.getItem\(FRAMES_KEY\)\)\)/u);
-    expect(cm).toMatch(/localStorage\.setItem\(FRAMES_KEY, on \? "1" : "0"\)/u);
+    // the old keys are removed, never read; only the untick is stored, ticking again forgets it
+    expect(cm).toMatch(/for \(const k of FRAMES_ALLOWED_OLD_KEYS\) localStorage\.removeItem\(k\)/u);
+    expect(cm).toMatch(/if \(on\) localStorage\.removeItem\(FRAMES_KEY\); else localStorage\.setItem\(FRAMES_KEY, "0"\)/u);
+    // nothing but the person's click writes the key, for either brand (no business in the key, no other writer)
+    expect(cm.match(/localStorage\.setItem\(FRAMES_KEY/gu)).toHaveLength(1);
+    expect(cm).toMatch(/onChange=\{\(e\) => allowFrames\(e\.target\.checked\)\}/u);
+  });
+  it("простая модель браузера: новый проект Polar и HomeStory — галочка стоит; снял — помнится; поставил снова — снова по умолчанию", () => {
+    const store = new Map<string, string>([["gp.claudeMontage.framesAllowed.v2", "0"], ["gp.claudeMontage.framesAllowed", "0"]]);
+    const open = () => { for (const k of FRAMES_ALLOWED_OLD_KEYS) store.delete(k); return framesAllowedFrom(store.get(FRAMES_ALLOWED_KEY)); };
+    const click = (on: boolean) => { if (on) store.delete(FRAMES_ALLOWED_KEY); else store.set(FRAMES_ALLOWED_KEY, "0"); };
+    expect(open()).toBe(true); // Polar project, stale «off» of v2 / v1 ignored
+    expect(open()).toBe(true); // HomeStory project
+    click(false);
+    expect(open()).toBe(false);
+    click(true);
+    expect(open()).toBe(true);
+    expect([...store.keys()]).toEqual([]);
   });
 });

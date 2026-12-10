@@ -177,7 +177,11 @@ export function docWithPlan(d: MontageDoc, plan: import("@/lib/montage/claude/pl
 
 /**
  * «Можно показать ИИ кадры из видео» (owner 10.12: the montage AI may see frames with people, Polar and HomeStory alike): ON by default,
- * remembered OFF only when the person unticks it. A new key: an «off» stored under the strict rule before 10.12 does not carry over.
+ * for both brands, remembered OFF only when the person unticks it in this browser (re-ticking forgets the «off»). The key is new again
+ * (v3, 10.12 evening: a new Polar project showed the box unticked — an «off» stored under v2 by an earlier untick, any brand, any test
+ * run, or the strict v1 rule of a stale page; none of them carries over now).
  */
-export const FRAMES_ALLOWED_KEY = "gp.claudeMontage.framesAllowed.v2";
+export const FRAMES_ALLOWED_KEY = "gp.claudeMontage.framesAllowed.v3";
+/** Keys of the earlier rules: removed on the first read, never read. */
+export const FRAMES_ALLOWED_OLD_KEYS = ["gp.claudeMontage.framesAllowed", "gp.claudeMontage.framesAllowed.v2"] as const;
 export const framesAllowedFrom = (stored: string | null | undefined): boolean => stored !== "0";

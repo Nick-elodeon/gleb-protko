@@ -17,9 +17,10 @@ import { HttpError } from "@/lib/auth";
 import { objectToFile } from "@/lib/storage";
 import { probe } from "@/lib/video";
 import { clipWindow } from "./broll";
-import { cachedProxy } from "./proxy";
+import { cachedProxy, proxySize } from "./proxy";
 
 const VF = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,format=yuv420p";
+const VF_BIG = "scale=1080:1920:force_original_aspect_ratio=increase:flags=bilinear,crop=1080:1920,fps=30,setsar=1,format=yuv420p";
 
 function ffmpeg(args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -35,10 +36,15 @@ function ffmpeg(args: string[]): Promise<void> {
 export type BrollClip = { assetId: string; from: number; srcDur: number };
 
 /** Renders [piece − handle, piece + handle] of `file` and stores it as a hidden working file of `business` (marks inherited from the source). `from`: where the piece starts in the clip. */
-export async function storeBrollClip(o: { file: string; sourceDur: number; start: number; end: number; business: Business; userId: string | null; name: string; source?: Pick<MaterialItem, "peopleState" | "peopleSource" | "rights" | "authorKind" | "authorLabel"> | null; dir: string }): Promise<BrollClip> {
-  const w = clipWindow({ start: o.start, end: o.end }, o.sourceDur);
+export async function storeBrollClip(o: { file: string; sourceDur: number; start: number; end: number; business: Business; userId: string | null; name: string; source?: Pick<MaterialItem, "peopleState" | "peopleSource" | "rights" | "authorKind" | "authorLabel"> | null; dir: string;
+  /** spare picture each side (default BROLL.handle) */
+  handle?: number;
+  /** a 4K original read directly (no proxy): the cheaper scaler */
+  big?: boolean }): Promise<BrollClip> {
+  const w = clipWindow({ start: o.start, end: o.end }, o.sourceDur, o.handle);
   const out = path.join(o.dir, `broll-${Date.now().toString(36)}-${Math.round(o.start * 1000)}.mp4`);
-  await ffmpeg(["-y", "-ss", w.start.toFixed(3), "-t", (w.end - w.start).toFixed(3), "-i", o.file, "-an", "-vf", VF, "-threads", "2",
+  // input seeking (-ss before -i): only this window (from the key frame before it) is decoded, never the whole clip
+  await ffmpeg(["-y", "-threads", "2", "-ss", w.start.toFixed(3), "-t", (w.end - w.start).toFixed(3), "-i", o.file, "-an", "-vf", o.big ? VF_BIG : VF, "-threads", "2",
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-g", "30", "-movflags", "+faststart", out]);
   const buf = await readFile(out);
   await rm(out, { force: true });
@@ -74,11 +80,15 @@ export async function brollFromMaterial(o: { assetId: string; start: number; len
     // the montage build's proxy of this video (proxy.ts) when it is ready: the 4K original is not decoded again for a short insert
     const px = await cachedProxy(row.a.id, row.a.bytes);
     const file = px?.file ?? await objectToFile(row.a.storageKey, dir);
-    const dur = px?.probe.duration ?? (await probe(file)).duration;
+    const sp = px ? null : await probe(file);
+    const dur = px?.probe.duration ?? sp!.duration;
     const start = Math.max(0, Math.min(o.start, dur - 0.5));
     const len = Math.max(0.5, Math.min(o.len, dur - start));
     const name = row.m.title || row.a.originalName?.replace(/\.[^.]+$/u, "") || "видео";
-    const clip = await storeBrollClip({ file, sourceDur: dur, start, end: start + len, business: o.business, userId: o.userId, name, source: row.m, dir });
+    // no proxy yet: only this window of the original is decoded; its proxy is queued for the next time
+    const big = !!sp && !!proxySize(sp.width, sp.height);
+    if (big) void import("./proxy-prewarm").then((m) => m.queueProxyPrewarm({ id: row.a.id, kind: "video" })).catch(() => undefined);
+    const clip = await storeBrollClip({ file, sourceDur: dur, start, end: start + len, business: o.business, userId: o.userId, name, source: row.m, dir, ...(big ? { big: true } : {}) });
     return { ...clip, name, len: +len.toFixed(3) };
   } finally { await rm(dir, { recursive: true, force: true }).catch(() => undefined); }
 }

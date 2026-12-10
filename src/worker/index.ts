@@ -61,6 +61,8 @@ async function ingestAsset({ assetId }: { assetId: string }) {
   // the sound goes to cloud STT only when the material's business allows it NOW (a bot batch has no business yet: it is queued when the
   // brand is tapped — lib/pool/transcribe.ts); it goes to the one-at-a-time queue `transcribe-asset`, never runs here (ingest runs two files at once)
   if (a.kind === "video" || a.kind === "audio") await queueAssetTranscriptionIfAllowed(a.id).catch((e) => console.error("[ingest] transcript", (e as Error).message));
+  // the montage proxy of a big video now, in the background (a build later decodes no 4K)
+  if (a.kind === "video") await (await import("@/lib/video-editor/proxy-prewarm")).queueProxyPrewarm(a);
   if (a.kind === "video") {
     if (ai && frame) {
       const d = await describeImage(frame, { assetId }).catch(() => null);
@@ -199,6 +201,13 @@ async function main() {
   await b.work<{ assetId: string }>(Q.transcribeAsset, { ...TRANSCRIBE_WORKER }, async (jobs: Job<{ assetId: string }>[]) => {
     for (const j of jobs) await transcribeMaterialAudio(j.data.assetId);
   });
+  // montage proxies of big pool videos, made at upload: ONE at a time, nice 19, paused while a person's montage / captions job runs
+  await b.work<{ assetId: string }>(Q.proxyAsset, { localConcurrency: 1, batchSize: 1 }, async (jobs: Job<{ assetId: string }>[]) => {
+    const { prewarmAssetProxy } = await import("@/lib/video-editor/proxy-prewarm");
+    for (const j of jobs) await prewarmAssetProxy(j.data.assetId);
+  });
+  // one-off: the proxies of the last 14 days' videos (uploaded before this existed), within the cache size cap
+  void import("@/lib/video-editor/proxy-prewarm").then((m) => m.backfillProxies()).then((n) => n && console.log("[proxy-prewarm] backfill queued", n)).catch((e) => console.error("[proxy-prewarm] backfill", (e as Error).message));
   // M1-6/M1-7: large Telegram files (own Bot API server) and the summary of a quiet batch; health of the Bot API server volume.
   await b.work<{ sourceFileId?: string; collectionId?: string }>(Q.tgFetch, { localConcurrency: 2 }, async (jobs: Job<{ sourceFileId?: string; collectionId?: string }>[]) => {
     const { runTgFetchJob } = await import("@/lib/pool/tg-fetch");

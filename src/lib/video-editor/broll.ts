@@ -32,7 +32,8 @@ const r3 = (x: number) => Math.round(x * 1000) / 1000;
 /**
  * Smooth b-roll on the output timeline: edges on word boundaries (within `snap`), every piece 1.8–5 s, no flash of the base picture
  * shorter than `minGap` between two pieces (the later one starts where the earlier ends), nothing in the hook or the last 0.3 s, never
- * over a face range. `clipDur[clip]` bounds the source range. Pure.
+ * over a face range. A piece that overlaps the one before moves on in time keeping its length (the earlier gives way down to 1.8 s when
+ * the end is near), it is not shortened into a drop. `clipDur[clip]` bounds the source range. Pure.
  */
 export function smoothBroll(pieces: readonly BrollPiece[], words: readonly W[], outSec: number, clipDur: readonly number[],
   /** where the speaker must stay visible (keepFace, output seconds): stretching never runs back over them (controller 07.12) */
@@ -47,20 +48,26 @@ export function smoothBroll(pieces: readonly BrollPiece[], words: readonly W[], 
     if (d === undefined) { onDrop?.(raw, "unknown clip"); continue; }
     let at = Math.max(BROLL.notBefore, near(raw.at, starts));
     let len = Math.min(BROLL.maxLen, raw.end - raw.start);
-    let end = near(at + len, ends);
-    len = end - at;
-    if (len < BROLL.minLen - 1e-6) { len = BROLL.minLen; end = at + len; }
-    end = Math.min(end, outSec - BROLL.tail);
+    len = near(at + len, ends) - at;
+    if (len < BROLL.minLen - 1e-6) len = BROLL.minLen;
     const prev = out.at(-1);
+    let joined = false;
     if (prev) {
       const prevEnd = prev.at + (prev.end - prev.start);
-      if (at < prevEnd) at = prevEnd; // no overlap
+      // an overlap: this one MOVES ON (keeps its length) to where the earlier ends — it is not cut short or dropped (owner 10.12)
+      if (at < prevEnd) { at = prevEnd; joined = true; }
       else if (at - prevEnd < BROLL.minGap) {
         // a short flash of the base between two b-rolls: stretch the earlier one to meet this one if its clip has the picture
         const room = (clipDur[prev.clip] ?? prev.end) - prev.end;
         if (room >= at - prevEnd) prev.end = r3(prev.end + (at - prevEnd));
-        else at = prevEnd;
+        else { at = prevEnd; joined = true; }
       }
+    }
+    let end = Math.min(at + len, outSec - BROLL.tail);
+    if (prev && joined && end - at < BROLL.minLen - 1e-6) {
+      // no room before the end: the earlier one gives way (down to the shortest b-roll), this one starts that much sooner
+      const give = Math.min(BROLL.minLen - (end - at), (prev.end - prev.start) - BROLL.minLen);
+      if (give > 1e-6) { prev.end = r3(prev.end - give); at -= give; end = Math.min(at + len, outSec - BROLL.tail); }
     }
     len = Math.min(BROLL.maxLen, end - at);
     const start = Math.max(0, Math.min(raw.start, d - len));

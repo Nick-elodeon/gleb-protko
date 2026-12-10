@@ -7,7 +7,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { cachedProxy, cutArgs, ensureProxy, keyframeStills, keyframeTimes, pickNearest, proxyArgs, proxyKey, proxySize, ProxyWarmer, renderCut, stillsOf, stillTimes, sweepProxies, type WorkFile } from "@/lib/video-editor/proxy";
+import { cachedProxy, cachedStills, cutArgs, ensureProxy, keyframeStills, keyframeTimes, keyPickExpr, pickNearest, pickStills, proxyArgs, proxyKey, proxySize, renderCut, stillsOf, stillTimes, sweepProxies } from "@/lib/video-editor/proxy";
 import { probe } from "@/lib/video";
 
 const WORK = mkdtempSync("/tmp/proxy-test-");
@@ -157,30 +157,44 @@ describe("the cut in one ffmpeg run", () => {
   }, 60_000);
 });
 
-describe("b-roll proxies while the director thinks", () => {
-  const fake = (log: string[], ms = 30) => async (k: number, signal: AbortSignal): Promise<WorkFile> => {
-    log.push(`start ${k}`);
-    await new Promise<void>((ok, fail) => { const t = setTimeout(ok, ms); signal.addEventListener("abort", () => { clearTimeout(t); fail(new Error("ABORTED")); }); });
-    log.push(`done ${k}`);
-    return { file: `p${k}`, probe: { duration: 1, width: 1, height: 1, hasAudio: false, rotation: 0 }, proxied: true, cached: false, ms };
-  };
-  it("one at a time; unneeded ones stop, the needed ones are waited for", async () => {
-    const log: string[] = [];
-    const w = new ProxyWarmer<number>(fake(log));
-    w.add([1, 2, 3, 4]);
-    await new Promise((r) => setTimeout(r, 5));
-    w.want([3]); // 1 is running (stopped), 2 and 4 leave the queue
-    expect((await w.get(3)).file).toBe("p3");
-    expect(log).toEqual(["start 1", "start 3", "done 3"]);
-    // asked again later: an unneeded one starts now
-    expect((await w.get(2)).file).toBe("p2");
+describe("кадры, сохранённые с прокси (повторная сборка ничего не декодирует для ИИ)", () => {
+  it("прокси хранит ~2 кадра в секунду 270×480; сборка берёт ближайшие к ровной сетке", async () => {
+    const dir = path.join(WORK, "cache1");
+    const kept = (await cachedStills(ASSET, 1000, dir))!;
+    expect(kept.length).toBeGreaterThanOrEqual(5); // 3 s / 0.5 s (the last one may fall past the end)
+    const sharp = (await import("sharp")).default;
+    const m = await sharp(kept[0].jpeg).metadata();
+    expect([m.width, m.height]).toEqual([270, 480]);
+    const picked = pickStills(kept, 3, 3);
+    expect(picked).toHaveLength(3);
+    picked.forEach((x, i) => expect(Math.abs(x.t - stillTimes(3, 3)[i])).toBeLessThanOrEqual(0.26));
+    expect(await cachedStills(ASSET, 2000, dir)).toBeNull();
   });
-  it("get puts a queued one first", async () => {
-    const log: string[] = [];
-    const w = new ProxyWarmer<number>(fake(log, 10));
-    w.add([1, 2, 3]);
-    await w.get(3);
-    expect(log.slice(0, 4)).toEqual(["start 1", "done 1", "start 3", "done 3"]);
-    w.stop();
+});
+
+describe("нет прокси: из 4K декодируется только нужное", () => {
+  it("фильтр пакетов пропускает к декодеру только первый ключевой кадр после каждого шага", () => {
+    expect(keyPickExpr(1.5)).toBe("if(key*gte(pts*tb\\,ld(0))\\,st(0\\,(floor(pts*tb/1.5000)+1)*1.5000)*0\\,1)");
   });
+  it("кадры: из 30 ключевых (GOP 1 с) декодируются только 3 нужных", async () => {
+    const long = gen("long.mp4", 2160, 3840, 30, 2, 2); // a key frame every second
+    const work = mkdtempSync(path.join(WORK, "kf-"));
+    const st = await keyframeStills(long, 30, 3, work);
+    expect(st.map((x) => x.t)).toEqual([0, 10, 20]);
+    expect(readdirSync(work)).toEqual([]); // the pass wrote only the 3 decoded frames, all read and removed
+  }, 120_000);
+  it("рендер кусков прямо из 4K: по одному куску (-ss до -i), без прокси; длина = сумма кусков", async () => {
+    const a = cutArgs("src.mov", true, [{ start: 4, end: 6 }], "o.mp4", 23, true);
+    expect(a.slice(0, 12)).toEqual(["-loglevel", "error", "-y", "-threads", "2", "-ss", "4.000", "-t", "2.000", "-i", "src.mov", "-filter_complex"]);
+    expect(a[a.indexOf("-filter_complex") + 1]).toMatch(/flags=bilinear/u);
+    const dir = path.join(WORK, "cache-none");
+    const out = path.join(WORK, "cut-big.mp4");
+    await renderCut(BIG, true, [{ start: 0.2, end: 1.2 }, { start: 1.8, end: 2.9 }], out, 23, true);
+    const p = await probe(out);
+    expect([p.width, p.height]).toEqual([1080, 1920]);
+    expect(Math.abs(p.duration - 2.1)).toBeLessThan(0.2);
+    // no proxy anywhere, no part files left
+    expect(existsSync(dir)).toBe(false);
+    expect(readdirSync(WORK).filter((n) => n.startsWith("cut-big.mp4."))).toEqual([]);
+  }, 120_000);
 });

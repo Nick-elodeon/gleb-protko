@@ -5,6 +5,7 @@ import { env } from "./env";
 export const Q = {
   ingestAsset: "ingest-asset",        // { assetId } describe image / transcribe audio+video
   transcribeAsset: "transcribe-asset", // { assetId } cloud STT of a pool video/voice once its business allows it (lib/pool/transcribe.ts)
+  proxyAsset: "proxy-asset",          // { assetId } the 1080×1920 proxy of a big pool video, at upload, low priority (video-editor/proxy-prewarm.ts)
   generatePost: "generate-post",      // { postId, instruction? }
   renderPost: "render-post",          // { postId }
   processVideo: "process-video",      // { postId }
@@ -141,6 +142,8 @@ export async function enqueue(name: QueueName, data: object = {}, opts: { startA
   // background pre-recognition of materials (own whisper.cpp): one job per asset (the caller's singletonKey). It may wait for the whisper slot
   // behind montages without limit and then recognise a long .MOV (up to 20 min per whisper run): a short expiry would cut it mid-work
   if (name === Q.transcribeAsset) return b.send(name, data, { retryLimit: 1, retryDelay: 120, expireInSeconds: 4 * 3600, ...opts });
+  // the proxy of a big video at low priority: it waits and pauses for every montage / caption job, so it may take hours on a busy day
+  if (name === Q.proxyAsset) return b.send(name, data, { retryLimit: 1, retryDelay: 300, expireInSeconds: 4 * 3600, ...opts });
   if (name === Q.adsOffice) return b.send(name, data, { retryLimit: 0, expireInSeconds: 30 * 60, ...opts });
   // AI calls per idea: a cut-off job leaves the «разбираем» mark to expire (30 min), the person presses again; no paid retry
   if (name === Q.ideaAnalyse) return b.send(name, data, { retryLimit: 0, expireInSeconds: 30 * 60, ...opts });

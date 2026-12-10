@@ -26,7 +26,7 @@ export type DeviceResult = { words: HeardWord[] } | { error: unknown; aborted?: 
 export type ServerResult = {
   words: HeardWord[] | null; running?: boolean; error?: string; engine?: string; unrecognised?: GuardSpan[]; log?: string[]; progress?: number; version?: number;
   /** the server job's step and its pair of languages (recognition in `speechLanguage`, captions in `captionLanguage`) */
-  phase?: "recognise" | "align" | "translate"; speechLanguage?: "lv" | "ru" | "en"; captionLanguage?: "lv" | "ru" | "en";
+  phase?: "recognise" | "align" | "fix" | "translate"; speechLanguage?: "lv" | "ru" | "en"; captionLanguage?: "lv" | "ru" | "en";
   /** the version holds translated captions / the translation after the recognition failed (the recognised captions are saved) */
   translated?: true; translateError?: string;
 } | { silent: true; log?: string[] };

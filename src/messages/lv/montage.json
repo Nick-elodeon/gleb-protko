@@ -225,6 +225,7 @@
   "montage.autoRun.stoppedAi": "Apturēts. MI atbilde, ja tā vēl pienāks, projektā netiks ierakstīta.",
   "montage.speech.stored": "Ņemu jau atpazīto runu…",
   "montage.speech.align": "Precizēju titru laikus…",
+  "montage.speech.fix": "Pārbaudu tekstu…",
   "montage.speech.running": "Atpazīstu runu… {pct}%",
   "montage.speech.server": "Atpazīstu runu serverī… {pct}%",
   "montage.speech.serverWait": "Gaidu runas atpazīšanu serverī…",

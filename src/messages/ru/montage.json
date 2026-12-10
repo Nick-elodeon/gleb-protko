@@ -225,6 +225,7 @@
   "montage.autoRun.stoppedAi": "Остановлено. Ответ ИИ, если он ещё придёт, в проект не попадёт.",
   "montage.speech.stored": "Беру уже распознанную речь…",
   "montage.speech.align": "Выравниваю тайминги…",
+  "montage.speech.fix": "Проверяю текст…",
   "montage.speech.running": "Распознаю речь… {pct}%",
   "montage.speech.server": "Распознаю речь на сервере… {pct}%",
   "montage.speech.serverWait": "Жду распознавание на сервере…",

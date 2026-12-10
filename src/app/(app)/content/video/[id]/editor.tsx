@@ -399,7 +399,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
           state: async () => {
             const r = await api<ServerResult>(`${base}?job=${job}`, { signal: ctl.signal });
             // the server's own progress («Распознаю русскую речь… N%» → «Перевожу титры на латышский…»), and the version it saved the captions in
-            if ("running" in r && typeof r.progress === "number") setAsr((a) => ({ ...a, progress: { phase: "transcribe", progress: r.progress! }, phase: r.phase === "translate" || r.phase === "align" ? r.phase : undefined }));
+            if ("running" in r && typeof r.progress === "number") setAsr((a) => ({ ...a, progress: { phase: "transcribe", progress: r.progress! }, phase: r.phase === "translate" || r.phase === "align" || r.phase === "fix" ? r.phase : undefined }));
             if ("version" in r && r.version) serverVersion = r.version;
             if ("words" in r && r.words?.length && captions) translation = r.translated ? { done: true } : { done: false, ...(r.translateError ? { error: r.translateError } : {}) };
             return r;
@@ -483,7 +483,7 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
           start: async () => ({ words: null, running: true }),
           state: async () => {
             const x = await api<ServerResult>(`${base}?job=${job}`, { signal: ctl.signal });
-            if ("running" in x && typeof x.progress === "number") setAsr((a) => ({ ...a, progress: { phase: "transcribe", progress: x.progress! }, phase: x.phase === "translate" || x.phase === "align" ? x.phase : undefined, speech: x.speechLanguage, captions: x.captionLanguage !== x.speechLanguage ? x.captionLanguage : undefined }));
+            if ("running" in x && typeof x.progress === "number") setAsr((a) => ({ ...a, progress: { phase: "transcribe", progress: x.progress! }, phase: x.phase === "translate" || x.phase === "align" || x.phase === "fix" ? x.phase : undefined, speech: x.speechLanguage, captions: x.captionLanguage !== x.speechLanguage ? x.captionLanguage : undefined }));
             // the switches show the pair this job really runs with
             if ("speechLanguage" in x && isLang(x.speechLanguage) && isLang(x.captionLanguage) && (langPairRef.current.speech !== x.speechLanguage || langPairRef.current.captions !== x.captionLanguage)) {
               const p = { speech: x.speechLanguage, captions: x.captionLanguage }; setLangPairRaw(p); langPairRef.current = p;
@@ -1280,7 +1280,7 @@ export type AsrState = {
   busy: boolean; progress: AsrProgress | null; error: string; step?: "stored" | "device" | "server"; since?: number;
   /** the language recognised / the captions language when a translation follows; `phase: "translate"` = translating the captions now,
    *  `"align"` = the server puts the recognised text on the sound's times */
-  speech?: CapLangCode; captions?: CapLangCode; phase?: "align" | "translate";
+  speech?: CapLangCode; captions?: CapLangCode; phase?: "align" | "fix" | "translate";
   /** the words come from our server only (a server-made project): «Жду распознавание на сервере…» */
   wait?: boolean;
 };
@@ -1297,6 +1297,7 @@ const TRANSLATE: Record<CapLangCode, () => string> = { ru: () => tl("montage.lan
 export function asrLabel(a: Pick<AsrState, "progress" | "step" | "since" | "speech" | "captions" | "phase" | "wait">, durationSec: number): string {
   if (a.phase === "translate" && a.captions) return TRANSLATE[a.captions]();
   if (a.phase === "align") return tl("montage.speech.align");
+  if (a.phase === "fix") return tl("montage.speech.fix");
   // the server's own progress when it reports one; never a time estimate that stops at 93 % (lead 09.12)
   if (a.wait) return typeof a.progress?.progress === "number" && a.progress.progress > 0 ? tl("montage.speech.serverWaitPct", { pct: Math.min(99, Math.round(a.progress.progress * 100)) }) : tl("montage.speech.serverWait");
   if (a.step === "stored") return tl("montage.speech.stored");

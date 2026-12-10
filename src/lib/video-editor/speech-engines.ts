@@ -5,7 +5,7 @@
  *   - HomeStory (and Polar only with MONTAGE_CLOUD_ASR_POLAR=1): the cloud model with WORD timestamps the server has a key for
  *     (ElevenLabs Scribe, else OpenAI whisper-1) → whisper.cpp large-v3-turbo, beam 5, on our server;
  *   - Polar (cloud off): whisper.cpp large-v3-turbo beam 5 only (the sound stays on our server); its TEXT then gets the quick AI
- *     correction (speech-fix.ts, owner 10.12: fast tier, ≤ 20 s, times kept).
+ *     correction (speech-fix.ts, owner 10.12: main model without thinking, ≤ 20 s, times kept).
  * Each result passes the loop guard and the coverage check against the speech the VAD hears; a hole is filled by the next engine; what
  * no engine heard is returned as «не распознано». Every step is written to a log the editor shows («Подробности распознавания»).
  * Jobs run in this process (a proxy does not keep one request open for minutes); the browser asks for the state.
@@ -177,7 +177,7 @@ type JobState = {
   /** owner 08.12: the pair picked before «Сделать титры» — the speech is recognised in `speech`, the captions end in `captions` */
   speech: SpeechLang; captions: SpeechLang;
   /** what the job is doing now: recognising the speech, putting the text on the sound's times, or translating the captions */
-  phase: "recognise" | "align" | "translate";
+  phase: "recognise" | "align" | "fix" | "translate";
   /** the recognised captions are saved, the translation failed: the editor shows them and offers «Перевести ещё раз» */
   translateError?: string;
   /** the version holds the captions in `captions` (translated, the spoken words kept in `raw`) */
@@ -346,10 +346,11 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
     },
   }).then(async (heardResult) => {
     // Polar (owner 10.12): whisper.cpp's text gets the same AI correction as the montage build — text only (the sound stays here), word
-    // times kept (alignWords), quick: fast tier, one call per clip, ≤ 20 s (then whisper's words stay), nothing under 3 words
-    const r = project.business === "polar" && !heardResult.silent && heardResult.words.length
-      ? { ...heardResult, words: await fixPolarWords(heardResult.words, { business: project.business, userId: s.userId, projectId, language, log }) }
-      : heardResult;
+    // times kept (alignWords), quick: main model without thinking, one call per clip, ≤ 20 s (then whisper's words stay), nothing under 3 words
+    const polarFix = project.business === "polar" && !heardResult.silent && heardResult.words.length > 0;
+    if (polarFix) { st.phase = "fix"; st.progress = Math.max(st.progress, 0.9 * span); }
+    const r = polarFix ? { ...heardResult, words: await fixPolarWords(heardResult.words, { business: project.business, userId: s.userId, projectId, language, log }) } : heardResult;
+    if (polarFix) st.phase = "recognise";
     st.result = r;
     // the server writes the captions into the project itself: the owner can close the tab and find them ready
     if (!r.silent && r.words.length) {

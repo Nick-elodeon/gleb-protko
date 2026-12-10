@@ -127,7 +127,7 @@ describe("the quick text correction (speech-fix.ts)", () => {
 });
 
 describe("the montage build's correction (from-materials.ts)", () => {
-  it("Polar's main speech gets the quick correction (fast, 20 s), HomeStory keeps the main model; both: text only, words on the heard times", async () => {
+  it("Polar's main speech gets the quick correction (main model, thinking off, 20 s), HomeStory the main model with thinking; both: text only, words on the heard times", async () => {
     const { readFileSync } = await import("node:fs");
     const fm = readFileSync("src/lib/video-editor/from-materials.ts", "utf8");
     expect(fm).toContain('fast: business === "polar", throwOnNoCredit: true');
@@ -135,7 +135,7 @@ describe("the montage build's correction (from-materials.ts)", () => {
     const heard = LV.replace("šujam", "šuyam").split(" ").map((text, i) => ({ id: i, text, raw: text, start: i, end: i + 0.5 }));
     m.ask.mockResolvedValue({ text: JSON.stringify({ text: LV, swear: [] }), costCents: 2, aiRunId: "r", model: "x", stopReason: null });
     const polar = await fixSpeechText(heard, { business: "polar", userId: null, entity: { type: "material", id: "m" }, fast: true });
-    expect(m.ask.mock.calls[0][0]).toMatchObject({ tier: "fast", timeoutMs: 20_000 });
+    expect(m.ask.mock.calls[0][0]).toMatchObject({ tier: "main", timeoutMs: 20_000, effort: "low" });
     expect(polar).toMatchObject({ outcome: "fixed", changed: 1, costCents: 2 });
     expect(polar.words.map((w) => w.text)).toEqual(LV.split(" "));
     expect(polar.words.map((w) => w.start)).toEqual(heard.map((w) => w.start));
@@ -221,17 +221,22 @@ describe("the server job writes the captions into the project (DB)", () => {
     expect(st).toMatchObject({ version: 2 });
     expect(m.align).not.toHaveBeenCalled(); // whisper.cpp's DTW times are acoustic already
   });
-  it("owner 10.12: Polar captions — whisper's text gets ONE quick AI correction (fast tier, 20 s limit, text only); times and word count kept", async () => {
+  it("owner 10.12: Polar captions — whisper's text gets ONE quick AI correction (main model, thinking off, 20 s limit, text only); times and word count kept", async () => {
     const id = await project("polar");
     const heard = LV.replace("šujam", "šuyam").replace("audums", "audum s").split(" ");
     const said = LV.split(" ");
     m.whisper.mockResolvedValue({ words: heard.map((text, i) => ({ text, start: 1 + i * 0.4, end: 1.3 + i * 0.4 })), language: "lv" });
-    m.ask.mockResolvedValue({ text: JSON.stringify({ text: LV, swear: [] }), costCents: 1, aiRunId: "r", model: "fast", stopReason: null });
+    let phase = "";
+    m.ask.mockImplementation(async () => {
+      phase = (eng.speechJobState(owner, id, eng.activeSpeechJob(owner, id)!) as { phase?: string }).phase ?? "";
+      return { text: JSON.stringify({ text: LV, swear: [] }), costCents: 1, aiRunId: "r", model: "main", stopReason: null };
+    });
     const { job } = await eng.startSpeechJob(owner, id, Buffer.from(encodeWav(clip(20, [[1, 9]]))), "lv");
     const st = await finished(id, job) as { log: string[]; version?: number; words?: Array<{ text: string; start: number }> };
     expect(m.ask).toHaveBeenCalledTimes(1);
     const call = m.ask.mock.calls[0][0] as Record<string, unknown> & { messages: Array<{ content: string }> };
-    expect(call).toMatchObject({ tier: "fast", timeoutMs: 20_000, effort: "low", business: "polar", entity: { type: "video_project", id } });
+    expect(call).toMatchObject({ tier: "main", timeoutMs: 20_000, effort: "low", business: "polar", entity: { type: "video_project", id } });
+    expect(phase).toBe("fix"); // «Проверяю текст…» while the fix runs
     expect(call.messages[0].content).toContain("šuyam"); // text only — no audio goes anywhere
     expect(JSON.stringify(call)).not.toMatch(/audio|wav|RIFF/iu);
     expect(st.log.join("\n")).toMatch(/text fix: \d+ words changed, \d+\.\d s/u);

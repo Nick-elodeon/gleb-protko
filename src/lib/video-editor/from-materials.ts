@@ -688,7 +688,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       }
     } else await recogniseClips(clips, input.speechLanguage, (n, of) => onStage("speech", `на сервере ${n}/${of}`));
     // the AI writes the heard speech right (one call per clip, several clips at once: one after another took ~20 s × 7 clips with no stage
-    // shown); HomeStory: the main model; Polar (owner 10.12): the quick fast-tier correction, ≤ 20 s, then the heard words stay
+    // shown); HomeStory: the main model; Polar (owner 10.12): the quick correction (main model, no thinking), ≤ 20 s, then the heard words stay
     const heardClips = clips.filter((c) => c.words.length);
     let fixedN = 0;
     if (heardClips.length) onStage("speech", `проверяю текст 0/${heardClips.length}`);
@@ -972,7 +972,7 @@ export async function recentVideoMaterials(s: Session, limit = 30) {
 
 /**
  * The montage's text correction of the heard speech (speech-fix.ts): the words are written right, the times kept. Polar (owner 10.12):
- * the quick mode — fast tier, one call per clip, a hard 20 s limit (then the heard words stay), nothing under 3 words.
+ * the quick mode — main model without thinking, one call per clip, a hard 20 s limit (then the heard words stay), nothing under 3 words.
  */
 async function fixRecognition(words: Word[], business: Business, materialId: string, userId: string | null, cost: (cents: number) => void, request = "", speechLanguage?: Lang): Promise<Word[]> {
   const log = (l: string) => console.error(`[from-materials] ${materialId}: ${l}`);

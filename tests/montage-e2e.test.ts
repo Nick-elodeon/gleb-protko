@@ -143,7 +143,7 @@ describe("a Polar-like run end to end through the real timing chain (7 clips: gr
   const interview = [...say("Robert, ko vari pateikt?", 3), ...say("Pirts bija lieliska", 5.2), ...say("ūdens auksts", 7.9), ...say("labi, labi, labi, šķiet labi", 9.5)];
   const clips = [{ duration: 62, words: group, spans: [] }, { duration: 48, words: interview, spans: [] }, ...Array.from({ length: 5 }, () => ({ duration: 30, words: [] as Word[], spans: [] }))];
   const picks = {
-    segments: [{ clip: 0, start: 2, end: 9 }, { clip: 1, start: 3, end: 11.4, keepFace: true }, { clip: 0, start: 15, end: 19.5 }, { clip: 0, start: 22, end: 24 }],
+    segments: [{ clip: 0, start: 2, end: 9 }, { clip: 1, start: 3, end: 11.4, keepFace: true, interview: true }, { clip: 0, start: 15, end: 19.5 }, { clip: 0, start: 22, end: 24 }],
     broll: [{ clip: 2, start: 4, end: 7, at: 2 }, { clip: 3, start: 1, end: 4, at: 9 }, { clip: 4, start: 5, end: 8, at: 13 }, { clip: 5, start: 2, end: 5, at: 17.5 }],
   };
   const cut = assembleCut(picks, clips);
@@ -156,7 +156,9 @@ describe("a Polar-like run end to end through the real timing chain (7 clips: gr
     expect(text.endsWith("pēc pirts ir labi, ūdens bija auksts un mēs smējāmies nāciet arī jūs uz Polar")).toBe(true);
   });
   it("no b-roll over the interview; b-roll over the group shot stays", () => {
-    const [face] = cut.faces;
+    // the interview (marked `interview`) is protected whole; the hook is protected too
+    const face = [...cut.faces].sort((a, b) => (b.end - b.start) - (a.end - a.start))[0];
+    expect(face.end - face.start).toBeGreaterThan(5);
     expect(cut.faces.length).toBeGreaterThan(0);
     for (const b of cut.broll) for (const f of cut.faces) expect(b.at + (b.end - b.start) <= f.start + 1e-6 || b.at >= f.end - 1e-6).toBe(true);
     expect(cut.broll.some((b) => b.at < face.start)).toBe(true);

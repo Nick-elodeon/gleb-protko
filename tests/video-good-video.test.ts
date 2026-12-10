@@ -17,7 +17,7 @@ import { useTestEnv, resetDb } from "./setup-db";
 import { autoBroll, balanceBroll, motionOf, normalizeSpeech, speechLevel, speechOutcome, strayBroll, wantsKeepWhole, withoutCuts, KEEP_WHOLE_NOTE } from "@/lib/video-editor/build-rules";
 import { speechSpans, rmsWindows } from "@/lib/video-editor/audio";
 import { docWithPlan } from "@/lib/video-editor/editor-ui";
-import { cleanBroll, keepWholeRule, wholeCut } from "@/lib/video-editor/from-materials";
+import { assembleCut, brollOffFaces, cleanBroll, faceRangesOnOutput, keepWholeRule, pickSystem, protectFaces, wholeCut, wordsOnOutput, FACE, type ClipSeg } from "@/lib/video-editor/from-materials";
 import { smoothBroll } from "@/lib/video-editor/broll";
 
 useTestEnv();
@@ -83,7 +83,7 @@ function clip(name: string, sec: number, pic: string, audio: string | null): Buf
     "-map", "0:v", ...(audio ? ["-map", "1:a", "-c:a", "aac", "-shortest"] : []), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "32", "-pix_fmt", "yuv420p", out]);
   return readFileSync(out);
 }
-let MAIN: Buffer, QUIET: Buffer, MUTE_MAIN: Buffer, B1: Buffer, B2: Buffer;
+let MAIN: Buffer, QUIET: Buffer, MUTE_MAIN: Buffer, B1: Buffer, B2: Buffer, B3: Buffer;
 
 async function material(buf: Buffer, name: string) {
   const a = await assets.ingestBuffer({ buf, mime: "video/mp4", name, source: "web", userId: OWNER, business: "polar" });
@@ -104,6 +104,7 @@ beforeAll(async () => {
   MUTE_MAIN = clip("mute", 10, "testsrc2", "anullsrc=r=48000:cl=mono");
   B1 = clip("b1", 8, "mandelbrot", null);
   B2 = clip("b2", 8, "testsrc", null);
+  B3 = clip("b3", 8, "smptebars", null);
   dbm = await import("@/lib/db");
   fm = await import("@/lib/video-editor/from-materials");
   flags = await import("@/lib/auth/flags");
@@ -315,6 +316,99 @@ describe("подсъёмы: разнообразие и плотность (10.1
   });
 });
 
+// ------------------------------------------------------------------ keepFace protects only what matters (live 10.12)
+
+/** The live run (Polar talking-head promo, IMG_2454 + 5 b-roll): one talk to camera, all three pieces marked keepFace by the director. */
+const talk = (from: number, to: number, id0 = 0) => {
+  const out: Array<{ id: number; text: string; start: number; end: number }> = [];
+  for (let t = from, i = 0; t + 0.35 <= to; t += 0.45, i++) out.push({ id: id0 + i, text: `vārds${id0 + i}`, start: +t.toFixed(2), end: +(t + 0.35).toFixed(2) });
+  out[out.length - 1].text += ".";
+  return out;
+};
+const liveWords = [...talk(0.25, 8.1), ...talk(11.32, 15.42, 100), ...talk(15.46, 18.66, 200)];
+const liveSegs: ClipSeg[] = [{ clip: 0, start: 0.22, end: 8.11, keepFace: true }, { clip: 0, start: 11.3, end: 15.44, keepFace: true }, { clip: 0, start: 15.44, end: 18.68, keepFace: true }];
+const liveBroll = [{ clip: 3, start: 1, end: 3.5, at: 1.8 }, { clip: 2, start: 2, end: 4.5, at: 4.3 }, { clip: 2, start: 5, end: 7.5, at: 8.9 }];
+const liveDur = [20, 8, 30, 12, 20, 15];
+const liveBrollClips = [1, 2, 3, 4, 5].map((clip) => ({ clip, duration: liveDur[clip], motion: [{ t: 3, score: 20 }, { t: 6, score: 5 }] }));
+
+describe("keepFace защищает только нужное: хук, призыв, интервью, края монолога (живой случай 10.12)", () => {
+  it("монолог в камеру одним куском: защищены хук, призыв и края; середина открыта под подсъёмы", () => {
+    const p = protectFaces([{ start: 0, end: 7.7 }, { start: 7.7, end: 11.8 }, { start: 11.8, end: 14.8 }], 14.8, { speaker: true, brollGiven: true });
+    expect(p.ranges.map((r) => [r.start, r.end, r.why])).toEqual([[0, 2, "hook"], [0, 1.2, "speaker in"], [12.3, 14.8, "CTA"], [14, 14.8, "speaker out"]]);
+    expect(p.notes[0]).toMatch(/^face protected: .*hook.*CTA.*; voice-over allowed over 1\.2–14\.0; open for b-roll after the hook 10\.3 of 12\.8 s \(80 %\)/u);
+  });
+  it("интервью (вопрос → ответ) остаётся целиком; если под подсъёмы остаётся < 35 %, оно уступает до краёв", () => {
+    const iv = protectFaces([{ start: 3, end: 7, whole: true }], 20, { speaker: true, brollGiven: true });
+    expect(iv.ranges.some((r) => r.why === "interview" && r.start === 3 && r.end === 7)).toBe(true);
+    const long = protectFaces([{ start: 2.5, end: 15, whole: true }], 18, { speaker: true, brollGiven: true });
+    expect(long.ranges.some((r) => r.why === "interview")).toBe(false);
+    expect(long.notes.join("\n")).toMatch(/interview kept only at its edges/u);
+    const open = 16 - long.ranges.reduce((n, r) => n + Math.max(0, Math.min(18, r.end) - Math.max(2, r.start)), 0);
+    expect(open / 16).toBeGreaterThanOrEqual(FACE.minFree);
+    // without b-roll videos the interview stays whole (nothing to make room for)
+    expect(protectFaces([{ start: 2.5, end: 15, whole: true }], 18, { speaker: true, brollGiven: false }).ranges.some((r) => r.why === "interview")).toBe(true);
+  });
+  it("короткий ролик: защита никогда не съедает больше 65 % после хука, когда даны подсъёмы", () => {
+    for (const out of [6, 8, 10, 14.8, 30]) {
+      const p = protectFaces([{ start: 0, end: out * 0.3 }, { start: out * 0.3 + 0.5, end: out * 0.6, whole: true }, { start: out * 0.6 + 0.5, end: out }], out, { speaker: true, brollGiven: true });
+      const after = out - FACE.hook;
+      const prot = p.ranges.filter((r) => r.end > FACE.hook).sort((a, b) => a.start - b.start).reduce<Array<{ s: number; e: number }>>((u, r) => {
+        const s0 = Math.max(FACE.hook, r.start), l = u.at(-1);
+        if (l && s0 <= l.e) l.e = Math.max(l.e, r.end); else u.push({ s: s0, e: r.end });
+        return u;
+      }, []).reduce((n, x) => n + x.e - x.s, 0);
+      expect((after - prot) / after, `${out} s`).toBeGreaterThanOrEqual(FACE.minFree - 1e-6);
+    }
+  });
+  it("подсъём, стартующий на защищённом лице, сдвигается за него, а не выбрасывается", () => {
+    const shifts: string[] = [], drops: string[] = [];
+    const out = brollOffFaces([{ clip: 3, start: 1, end: 3.5, at: 1.8 }, { clip: 2, start: 2, end: 4.5, at: 6 }], [{ start: 0, end: 2 }, { start: 12.3, end: 14.8 }], (b, why) => drops.push(why), (b, to, why) => shifts.push(`c${b.clip + 1}@${b.at}→${to} ${why}`));
+    expect(drops).toEqual([]);
+    expect(out.map((b) => b.at)).toEqual([2.05, 6]);
+    expect(shifts[0]).toMatch(/c4@1\.8→2\.05 past the speaker's protected face/u);
+    // smoothing does the same
+    const sm = smoothBroll([{ clip: 3, start: 1, end: 3.5, at: 1.8 }], [], 14.8, liveDur, [{ start: 0, end: 2 }, { start: 12.3, end: 14.8 }]);
+    expect(sm).toHaveLength(1);
+    expect(sm[0].at).toBeGreaterThanOrEqual(2);
+  });
+  it("живой случай: 3 куска keepFace, 14,8 с, 5 клипов подсъёмов → ≥ 3 подсъёма из ≥ 2 клипов, хук и призыв чистые, не один клип подряд", () => {
+    const drops: string[] = [];
+    const cut = assembleCut({ segments: liveSegs, broll: liveBroll }, liveDur.map((d, i) => ({ duration: d, words: i === 0 ? liveWords : [], spans: [] })), (b, why) => drops.push(`c${b.clip + 1}@${b.at}: ${why}`), undefined, { speaker: true, brollGiven: true });
+    expect(cut.seconds).toBeGreaterThan(13);
+    expect(cut.seconds).toBeLessThan(16.5);
+    // before the fix the faces were the whole reel; now only the hook, the CTA and the edges
+    expect(faceRangesOnOutput(cut.chosen.filter((x) => x.keepFace), cut.segments).reduce((n, f) => n + f.end - f.start, 0)).toBeGreaterThan(cut.seconds - 0.5);
+    expect(cut.faceNotes[0]).toMatch(/^face protected: .*hook.*CTA/u);
+    expect(drops.filter((d) => /keepFace/u.test(d))).toEqual([]);
+    const outWords = wordsOnOutput(cut.segments, [liveWords]);
+    let plan = smoothBroll(cut.broll, outWords, cut.seconds, liveDur, cut.faces, (b, why) => drops.push(`smooth c${b.clip + 1}@${b.at}: ${why}`));
+    const bal = balanceBroll({ pieces: plan, outSec: cut.seconds, clips: liveBrollClips, faces: cut.faces });
+    expect(bal.notes.join("\n")).not.toMatch(/no free stretch/u);
+    plan = smoothBroll(bal.pieces, outWords, cut.seconds, liveDur, cut.faces, (b, why) => drops.push(`smooth2 c${b.clip + 1}@${b.at}: ${why}`));
+    expect(plan.length, JSON.stringify({ plan, drops, notes: bal.notes })).toBeGreaterThanOrEqual(3);
+    expect(new Set(plan.map((b) => b.clip)).size).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < plan.length; i++) {
+      expect(plan[i].clip).not.toBe(plan[i - 1].clip);
+      expect(plan[i].at).toBeGreaterThanOrEqual(plan[i - 1].at + (plan[i - 1].end - plan[i - 1].start) - 1e-6);
+    }
+    for (const b of plan) {
+      expect(b.at).toBeGreaterThanOrEqual(FACE.hook);
+      expect(b.at + (b.end - b.start)).toBeLessThanOrEqual(cut.seconds - FACE.cta + 1e-6);
+      expect(b.end - b.start).toBeGreaterThanOrEqual(1.8 - 1e-6);
+    }
+    // ≥ 35 % of the reel after the hook is open for b-roll
+    expect(cut.faceNotes[0]).toMatch(/\((\d+) %\)$/u);
+    expect(Number(/\((\d+) %\)$/u.exec(cut.faceNotes[0])![1])).toBeGreaterThanOrEqual(35);
+  });
+  it("промпт режиссёра: keepFace только для хука, призыва и интервью; середина монолога — под подсъёмы", () => {
+    const sys = pickSystem("lv");
+    expect(sys).toMatch(/keepFace у куска = true только там, где зритель обязан видеть лицо/u);
+    expect(sys).toMatch(/interview у куска = true/u);
+    expect(sys).toMatch(/середину длинного монолога в камеру он закрывает подсъёмами как закадровый голос/u);
+    expect(sys).not.toMatch(/Поверх таких кусков подсъёмы не ставятся/u);
+  });
+});
+
 // ------------------------------------------------------------------ the build end to end
 
 const picks = (segments: Picks["segments"], broll: Picks["broll"] = []): Picks => ({ title: "Rīts pie ezera", summary: "Тест", genre: MONTAGE_GENRE, segments, broll });
@@ -354,14 +448,36 @@ describe("сборка: основное + подсъёмы (B)", () => {
       { clip: 0, start: 0.5, end: 7, why: "", keepFace: false, fragment: false },
       { clip: 1, start: 2, end: 4.5, why: "", keepFace: false, fragment: false },
       { clip: 0, start: 7, end: 14, why: "", keepFace: false, fragment: false },
-    ], [{ clip: 1, start: 5, end: 7.5, at: 11.5, why: "деталь" }]);
+    ], [{ clip: 1, start: 5, end: 7.5, at: 8.5, why: "деталь" }]);
     const r = await fm.buildFromMaterials(owner(), { business: "polar", materialIds: [m.materialId, b1.materialId], mainId: m.materialId, language: "lv", speechLanguage: "lv", request: "Rīta video", aiConsent: true }, () => undefined);
     // the stray piece and the director's own insert both stay (the density rule may add one more of this only b-roll video)
     expect(r.broll.filter((b) => b.clip === 1).length).toBeGreaterThanOrEqual(2);
-    expect(r.broll.some((b) => Math.abs(b.at - 11.5) < 0.6)).toBe(true);
+    expect(r.broll.some((b) => Math.abs(b.at - 8.5) < 0.6)).toBe(true);
     expect(r.segments.every((sg) => sg.clip === 0)).toBe(true);
     const doc = (await docOf(r.projectId)).doc as { buildLog?: string[] };
     expect(doc.buildLog?.some((l) => /put 1 b-roll piece/u.test(l))).toBe(true);
+  }, 180_000);
+});
+
+describe("сборка: монолог в камеру, весь помечен keepFace (живой случай 10.12)", () => {
+  it("≥ 3 подсъёма из ≥ 2 клипов, хук и призыв чистые, журнал объясняет защиту и расстановку", async () => {
+    const m = await material(MAIN, "IMG_2454.MOV"), b1 = await material(B1, "b1.MOV"), b2 = await material(B2, "b2.MOV"), b3 = await material(B3, "b3.MOV");
+    speech.words = liveWords;
+    ai.picks = picks(liveSegs.map((x) => ({ ...x, why: "", keepFace: true, interview: false, fragment: false })), liveBroll.map((b) => ({ ...b, clip: Math.min(b.clip, 3), why: "" })));
+    const r = await fm.buildFromMaterials(owner(), { business: "polar", materialIds: [m.materialId, b1.materialId, b2.materialId, b3.materialId], mainId: m.materialId, language: "lv", speechLanguage: "lv", request: "Polar promo", aiConsent: true }, () => undefined);
+    const doc = (await docOf(r.projectId)).doc as { duration: number; inserts?: Array<{ start: number; end: number }>; buildLog: string[] };
+    const log = doc.buildLog.join("\n");
+    expect(r.inserts, log).toBeGreaterThanOrEqual(3);
+    expect(new Set(r.broll.map((b) => b.clip)).size).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < r.broll.length; i++) expect(r.broll[i].clip).not.toBe(r.broll[i - 1].clip);
+    for (const x of doc.inserts!) {
+      expect(x.start).toBeGreaterThanOrEqual(FACE.hook - 1e-6);
+      expect(x.end).toBeLessThanOrEqual(doc.duration - FACE.cta + 0.05);
+    }
+    expect(log).not.toMatch(/left out: starts on the speaker's face/u);
+    expect(log).not.toMatch(/no free stretch/u);
+    expect(log).toMatch(/b-roll: face protected: 0\.0–[\d.]+ (speaker in|hook).*CTA.*voice-over allowed over .*open for b-roll after the hook [\d.]+ of [\d.]+ s \(\d+ %\)/u);
+    expect(log).toMatch(/b-roll plan: [3-9] insert\(s\) from [2-9] clip\(s\)/u);
   }, 180_000);
 });
 

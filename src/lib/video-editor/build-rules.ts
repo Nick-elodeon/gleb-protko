@@ -177,9 +177,16 @@ function freeRange(c: { duration: number; motion?: readonly MotionPoint[] }, len
  * way, or a piece that is not b-roll is among them. Pure.
  */
 function respace(pieces: readonly BrollPick[], isB: (p: BrollPick) => boolean, faces: readonly { start: number; end: number }[],
-  o: { from: number; to: number; len: number; minLen: number; minGap: number; count: number }): { moved: Array<[BrollPick, number, number]>; slot: number; at: number; len: number } | null {
-  if (faces.length || pieces.some((p) => !isB(p)) || o.count < 1) return null;
+  o0: { from: number; to: number; len: number; minLen: number; minGap: number; count: number }): { moved: Array<[BrollPick, number, number]>; slot: number; at: number; len: number } | null {
+  if (pieces.some((p) => !isB(p)) || o0.count < 1) return null;
+  // protected faces at the edges (the hook, the CTA) only narrow the stretch; one left inside it splits it — no even spread then
+  let from = o0.from, to = o0.to;
+  for (const f of [...faces].sort((a, b) => a.start - b.start)) if (f.start <= from + 1e-6 && f.end > from) from = f.end + 0.05;
+  for (const f of [...faces].sort((a, b) => b.end - a.end)) if (f.end >= to - 1e-6 && f.start < to) to = f.start - 0.1;
+  if (faces.some((f) => f.end > from + 1e-6 && f.start < to - 1e-6)) return null;
+  const o = { ...o0, from, to };
   const span = o.to - o.from;
+  if (span <= 0) return null;
   // rounded DOWN to ms: the gaps never come out a hair under `minGap`
   const len = Math.floor(Math.min(o.len, (span - (o.count - 1) * o.minGap) / o.count) * 1000) / 1000;
   if (len < o.minLen - 1e-6) return null;
@@ -252,10 +259,16 @@ export function balanceBroll(o: {
   const span = o.outSec - hook - snap - tail;
   // inserts may be a little shorter (≥ 1.8 s, the shortest b-roll that does not flash) so that «about one per `every` s» fits (13 s: 3 × 2.1 s)
   const minLen = 1.8;
-  const fits = Math.max(0, Math.floor((span + minGap) / (minLen + minGap)));
-  const want = Math.min(o.max ?? 10, fits, Math.max(Math.round(span / every), Math.min(2, ids.length)));
-  const len0 = want > 0 ? Math.max(minLen, Math.min(want0, (span - (want - 1) * minGap) / want)) : want0;
   const faces = o.faces ?? [];
+  // the count is «one per `every` s after the hook»; what fits is measured on the time open for b-roll (protected faces — the CTA, an
+  // interview — are main picture, they also count as the gap between two inserts)
+  const lo = hook + snap, hi = o.outSec - tail;
+  const openStretches = faces.reduce<Array<{ start: number; end: number }>>((gs, f) => gs.flatMap((g) => (f.end <= g.start || f.start >= g.end ? [g]
+    : [...(f.start > g.start ? [{ start: g.start, end: f.start }] : []), ...(f.end < g.end ? [{ start: f.end, end: g.end }] : [])])), span > 0 ? [{ start: lo, end: hi }] : []);
+  const fits = openStretches.reduce((n, g) => n + Math.max(0, Math.floor((g.end - g.start + minGap) / (minLen + minGap))), 0);
+  const want = Math.min(o.max ?? 10, fits, Math.max(Math.round(span / every), Math.min(2, ids.length)));
+  const open = openStretches.reduce((n, g) => n + g.end - g.start, 0);
+  const len0 = want > 0 ? Math.max(minLen, Math.min(want0, (open - (want - openStretches.length) * minGap) / want)) : want0;
   while (pieces.filter(isB).length < want) {
     // free stretches of [hook, outSec − tail]: away from every insert by `minGap`, off the faces
     const busy = [...pieces.map((p) => ({ start: p.at - minGap, end: p.at + (p.end - p.start) + minGap })), ...faces].sort((a, b) => a.start - b.start);

@@ -74,18 +74,32 @@ export function smoothBroll(pieces: readonly BrollPiece[], words: readonly W[], 
     if (len < BROLL.minLen - 1e-6 || start + len > d + 1e-6) { onDrop?.(raw, len < BROLL.minLen - 1e-6 ? `only ${Math.max(0, len).toFixed(1)} s left on screen (after the one before / the end)` : "past the end of its clip"); continue; }
     out.push({ clip: raw.clip, start: r3(start), end: r3(start + len), at: r3(at), ...(raw.why ? { why: raw.why } : {}) });
   }
-  // last: off the faces — a b-roll that starts on a face is dropped, one running into it ends 0.1 s before; under 1.8 s it goes
-  return out.flatMap((b) => {
-    let end = b.at + (b.end - b.start);
-    for (const f of faces) {
-      if (f.end <= b.at + 1e-6 || f.start >= end - 1e-6) continue;
-      if (f.start <= b.at + 1e-6) { onDrop?.(b, "starts on the speaker's face (keepFace)"); return []; }
-      end = Math.min(end, f.start - 0.1);
+  // last: off the faces (the protected hook / CTA / interview / edges of a talk). One that starts on a face MOVES ON to its end when it
+  // still fits (≥ 1.8 s before the next face, the end and the next insert, inside its clip); one running into a face ends 0.1 s before
+  // it; under 1.8 s it goes (owner 10.12: «left out: starts on the speaker's face» for 2 of 3 inserts — they are moved now)
+  const fs = [...faces].sort((a, b) => a.start - b.start);
+  const kept: BrollPiece[] = [];
+  for (const [i, b] of out.entries()) {
+    const len0 = b.end - b.start;
+    let at = b.at;
+    for (const f of fs) if (f.start <= at + 1e-6 && f.end > at + 1e-6) at = r3(f.end + 0.05);
+    const prev = kept.at(-1);
+    if (prev && at < prev.at + (prev.end - prev.start) - 1e-6) at = r3(prev.at + (prev.end - prev.start));
+    for (const f of fs) if (f.start <= at + 1e-6 && f.end > at + 1e-6) at = r3(f.end + 0.05);
+    let end = Math.min(at + len0, outSec - BROLL.tail);
+    const next = out[i + 1];
+    if (at > b.at + 1e-6 && next) end = Math.min(end, next.at - 0.05);
+    for (const f of fs) if (f.start > at + 1e-6 && f.start < end) end = Math.min(end, f.start - 0.1);
+    const len = end - at;
+    const d = clipDur[b.clip] ?? b.end;
+    const start = Math.max(0, Math.min(b.start, d - len));
+    if (len < BROLL.minLen - 1e-6) {
+      onDrop?.(b, at > b.at + 1e-6 ? "starts on the speaker's protected face (keepFace) and has no room after it" : "too short before the speaker's protected face (keepFace)");
+      continue;
     }
-    const len = end - b.at;
-    if (len < BROLL.minLen - 1e-6) { onDrop?.(b, "too short before the speaker's face (keepFace)"); return []; }
-    return [{ ...b, end: r3(b.start + len) }];
-  });
+    kept.push({ ...b, at: r3(at), start: r3(start), end: r3(start + len) });
+  }
+  return kept;
 }
 
 /** The source range of the clip rendered for a b-roll piece: the piece plus `handle` on each side, inside the source. */

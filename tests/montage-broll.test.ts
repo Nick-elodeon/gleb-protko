@@ -146,7 +146,9 @@ describe("controller F2: smoothing never stretches b-roll back over a face", () 
     expect(out).toEqual([]); // 4.9–5.9 is 1.0 s < 1.8 s
     const early = smoothBroll([{ clip: 1, start: 2, end: 3, at: 3 }], [], 20, [30, 30], faces);
     expect(early.map((b) => [b.at, +(b.at + b.end - b.start).toFixed(2)])).toEqual([[3, 4.8]]);
-    expect(smoothBroll([{ clip: 1, start: 2, end: 5, at: 7 }], [], 20, [30, 30], faces)).toEqual([]);
+    // one that starts on the face moves on past it (owner 10.12: moved, not dropped) when it still fits there
+    expect(smoothBroll([{ clip: 1, start: 2, end: 5, at: 7 }], [], 20, [30, 30], faces).map((b) => [b.at, +(b.at + b.end - b.start).toFixed(2)])).toEqual([[12.05, 15.05]]);
+    expect(smoothBroll([{ clip: 1, start: 2, end: 5, at: 7 }], [], 13, [30, 30], faces)).toEqual([]);
   });
 });
 

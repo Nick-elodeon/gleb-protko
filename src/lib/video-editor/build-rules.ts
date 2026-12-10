@@ -338,3 +338,151 @@ export function buildLogger(max = 80, width = 300) {
     },
   };
 }
+
+// ------------------------------------------------------------------ b-roll placement (one step, the single source of truth)
+
+/** B-roll placement on the output timeline (owner 10.12, project 6752e6a0: open 2.0–4.3 and 8.4–12.4, yet 1 insert came out). */
+export const PLACE = {
+  /** an insert is at least this long (shorter reads as a flash) … */
+  minLen: 1.5,
+  /** … and about this long (a longer one in a long window: the window is split into several) */
+  maxLen: 2.5,
+  /** one insert per this many seconds after the hook */
+  every: 4,
+  hook: 2,
+  /** nothing runs into the last moment */
+  tail: 0.3,
+  max: 10,
+} as const;
+
+/** The open windows of the output timeline: [hook, outSec − tail] minus the protected faces; only those ≥ `minLen`. Pure. */
+export function openWindows(outSec: number, faces: readonly { start: number; end: number }[], o: { hook?: number; tail?: number; minLen?: number } = {}): Array<{ start: number; end: number }> {
+  const hook = o.hook ?? PLACE.hook, tail = o.tail ?? PLACE.tail, minLen = o.minLen ?? PLACE.minLen;
+  let ws: Array<{ start: number; end: number }> = outSec - tail > hook ? [{ start: hook, end: outSec - tail }] : [];
+  for (const f of faces) ws = ws.flatMap((g) => (f.end <= g.start || f.start >= g.end ? [g] : [...(f.start > g.start ? [{ start: g.start, end: f.start }] : []), ...(f.end < g.end ? [{ start: f.end, end: g.end }] : [])]));
+  return ws.filter((g) => g.end - g.start >= minLen - 1e-6).map((g) => ({ start: +g.start.toFixed(3), end: +g.end.toFixed(3) })).sort((a, b) => a.start - b.start);
+}
+
+/**
+ * ONE placement step for b-roll (replaces clean → off-faces → smooth → balance → smooth, where every pass could drop what the one before
+ * had fitted). The open windows (`openWindows`) get slots: a window takes ⌊length / minLen⌋ at most, the count is the director's inserts
+ * (+ stray ones) and, with `fill`, about one per `every` s after the hook (≥ 2 when two b-roll clips were given), shared over the windows
+ * by length; a window is cut into equal parts, each slot at the start of its part, `minLen`…`maxLen` long (a little longer rather than
+ * leave a flash of the face). Every candidate takes the nearest free slot — slid left or right and shortened to fit, its source start
+ * kept where the clip allows; it is left out only when every slot is taken. Free slots (fill) take the least used b-roll clip, its
+ * liveliest unused part. Never the same clip twice in a row when another clip can give the picture. `notes`: every decision. Pure.
+ */
+export function placeBroll(o: {
+  pieces: readonly BrollPick[]; outSec: number; faces: readonly { start: number; end: number }[];
+  /** clips the slots may take (b-roll videos, with their motion); with `fill` the free slots are filled from them */
+  clips: ReadonlyArray<{ clip: number; duration: number; motion?: readonly MotionPoint[] }>;
+  /** duration of every clip of the build (bounds a candidate's source range) */
+  clipDur: readonly number[]; fill?: boolean; hook?: number; every?: number; minLen?: number; maxLen?: number;
+  /** every candidate left out, with the reason (the journal) */
+  onDrop?: (p: BrollPick, why: string) => void;
+}): { pieces: BrollPick[]; notes: string[]; want: number; windows: Array<{ start: number; end: number }> } {
+  const minLen = o.minLen ?? PLACE.minLen, maxLen = o.maxLen ?? PLACE.maxLen, hook = o.hook ?? PLACE.hook, every = o.every ?? PLACE.every;
+  const notes: string[] = [];
+  const windows = openWindows(o.outSec, o.faces, { hook, minLen });
+  const tag = (p: { clip: number; at: number }) => `c${p.clip + 1}@${p.at.toFixed(1)}`;
+  const cands = [...o.pieces].filter((p) => {
+    const ok = Number.isInteger(p.clip) && o.clipDur[p.clip] !== undefined && o.clipDur[p.clip] >= minLen - 1e-6;
+    if (!ok) { const why = o.clipDur[p.clip] === undefined ? "unknown clip" : "its clip is shorter than the shortest insert"; notes.push(`${tag(p)} left out: ${why}`); o.onDrop?.(p, why); }
+    return ok;
+  }).sort((a, b) => a.at - b.at);
+  const usable = o.clips.filter((c) => c.duration >= minLen - 1e-6);
+  const ids = usable.map((c) => c.clip);
+  const caps = windows.map((w) => Math.floor((w.end - w.start + 1e-6) / minLen));
+  const capTotal = caps.reduce((n, c) => n + c, 0);
+  const span = Math.max(0, o.outSec - hook);
+  const density = o.fill && ids.length ? Math.max(Math.round(span / every), Math.min(2, ids.length)) : 0;
+  const want = Math.min(PLACE.max, capTotal, Math.max(cands.length, density));
+  notes.push(`open windows: ${windows.map((w) => `${w.start.toFixed(1)}–${w.end.toFixed(1)}`).join(", ") || "none"} (${windows.reduce((n, w) => n + w.end - w.start, 0).toFixed(1)} s, room for ${capTotal}); want ${want} (director/stray ${cands.length}${o.fill ? `, ≈1 per ${every} s → ${density}` : ""})`);
+  // the slots: first every candidate's own window (the nearest one; on a tie the later — the picture right after the words), then the
+  // rest shared over the windows by length (the longest part first)
+  const k = windows.map(() => 0);
+  const dist = (t: number, w: { start: number; end: number }) => (t < w.start ? w.start - t : t > w.end ? t - w.end : 0);
+  for (const c of cands) {
+    let best = -1;
+    windows.forEach((w, i) => { if (k[i] < caps[i] && (best < 0 || dist(c.at, w) <= dist(c.at, windows[best]) + 1e-6)) best = i; });
+    if (best >= 0 && k.reduce((n, x) => n + x, 0) < want) k[best]++;
+  }
+  for (let n = k.reduce((m, x) => m + x, 0); n < want; n++) {
+    let best = -1, bestLen = -1;
+    windows.forEach((w, i) => { if (k[i] < caps[i]) { const part = (w.end - w.start) / (k[i] + 1); if (part > bestLen) { bestLen = part; best = i; } } });
+    if (best < 0) break;
+    k[best]++;
+  }
+  type Slot = { at: number; len: number; p?: BrollPick };
+  const slots: Slot[] = windows.flatMap((w, i) => {
+    if (!k[i]) return [];
+    const part = (w.end - w.start) / k[i];
+    // a little longer than maxLen rather than a flash (< 0.6 s) of the face before the next slot
+    const len = part <= maxLen + 0.6 ? part - (k[i] > 1 ? 0.05 : 0) : maxLen;
+    return Array.from({ length: k[i] }, (_, j) => ({ at: +(w.start + j * part).toFixed(3), len: +Math.max(minLen, Math.min(len, w.end - (w.start + j * part))).toFixed(3) }));
+  });
+  // every candidate to a slot, in the director's order (never swapped), the least total sliding (a small dynamic programme)
+  const nC = cands.length, nS = slots.length, SKIP = 1e6;
+  const cost: number[][] = Array.from({ length: nC + 1 }, () => Array(nS + 1).fill(Infinity));
+  for (let j = 0; j <= nS; j++) cost[0][j] = 0;
+  for (let i = 1; i <= nC; i++) {
+    cost[i][0] = cost[i - 1][0] + SKIP;
+    for (let j = 1; j <= nS; j++) cost[i][j] = Math.min(cost[i][j - 1], cost[i - 1][j] + SKIP, cost[i - 1][j - 1] + Math.abs(cands[i - 1].at - slots[j - 1].at));
+  }
+  const match: Array<[number, number]> = [];
+  for (let i = nC, j = nS; i > 0;) {
+    if (j > 0 && cost[i][j] === cost[i][j - 1]) j--;
+    else if (j > 0 && cost[i][j] === cost[i - 1][j - 1] + Math.abs(cands[i - 1].at - slots[j - 1].at)) { match.push([i - 1, j - 1]); i--; j--; }
+    else i--;
+  }
+  const takenC = new Set<number>();
+  for (const [ci, si] of match.reverse()) {
+    const c = cands[ci], s = slots[si];
+    const dur = o.clipDur[c.clip];
+    const len = Math.min(s.len, dur);
+    if (len < minLen - 1e-6) continue;
+    const start = Math.max(0, Math.min(c.start, dur - len));
+    s.p = { clip: c.clip, start: +start.toFixed(3), end: +(start + len).toFixed(3), at: s.at, ...(c.why ? { why: c.why } : {}) };
+    takenC.add(ci);
+    if (Math.abs(c.at - s.at) > 0.05 || Math.abs((c.end - c.start) - len) > 0.05) notes.push(`${tag(c)} placed at ${s.at.toFixed(1)}–${(s.at + len).toFixed(1)} s (${len.toFixed(1)} s, open window)`);
+  }
+  cands.forEach((c, ci) => { if (!takenC.has(ci)) { const why = `every open window is full (${slots.length} slot(s))`; notes.push(`${tag(c)} left out: ${why}`); o.onDrop?.(c, why); } });
+  // variety and the free slots: the least used clip that is not a neighbour's, its liveliest free part
+  const placed = () => slots.filter((s) => s.p).map((s) => s.p!);
+  const usedCount = (id: number) => placed().filter((p) => p.clip === id).length;
+  const takenOf = (id: number, except?: BrollPick) => placed().filter((p) => p.clip === id && p !== except).map((p) => ({ start: p.start, end: p.end }));
+  const byId = new Map(usable.map((c) => [c.clip, c]));
+  const pick = (avoid: Array<number | undefined>, len: number, except?: BrollPick, strictOnly = false) => {
+    const order = [...ids].sort((a, b) => usedCount(a) - usedCount(b) || ids.indexOf(a) - ids.indexOf(b));
+    for (const strict of strictOnly ? [true] : [true, false]) for (const id of order) {
+      if (strict && avoid.includes(id)) continue;
+      const start = freeRange(byId.get(id)!, len, takenOf(id, except));
+      if (start !== undefined) return { clip: id, start };
+    }
+    return null;
+  };
+  slots.forEach((s, i) => {
+    const prev = slots[i - 1]?.p, next = slots[i + 1]?.p;
+    if (!s.p) {
+      if (!o.fill || !ids.length) return;
+      // the slot's length, else shorter (down to minLen): a short b-roll video still gives a second, different part
+      let alt: { clip: number; start: number } | null = null, len = s.len;
+      for (const l of [s.len, 2, minLen].filter((x) => x <= s.len + 1e-6)) { alt = pick([prev?.clip, next?.clip], l); len = l; if (alt) break; }
+      if (!alt) { notes.push(`slot ${s.at.toFixed(1)} s: no free part of the b-roll clips for ${minLen.toFixed(1)} s`); return; }
+      s.p = { clip: alt.clip, start: alt.start, end: +(alt.start + len).toFixed(3), at: s.at, why: "подсъём для плотности (≈ раз в 4 с речи)" };
+      notes.push(`added ${tag(s.p)} ${s.p.start.toFixed(1)}–${s.p.end.toFixed(1)} s (density: want ${want} for ${o.outSec.toFixed(1)} s)`);
+      return;
+    }
+    const p = s.p;
+    const clash = takenOf(p.clip, p).some((u) => p.start < u.end && p.end > u.start);
+    if ((prev && prev.clip === p.clip) || clash) {
+      const len = p.end - p.start;
+      const alt = pick([prev?.clip, next?.clip], len, p, !clash);
+      if (alt) {
+        notes.push(`${tag(p)}: ${clash ? "same picture as another insert" : "same clip as the insert before"} → c${alt.clip + 1} ${alt.start.toFixed(1)}–${(alt.start + len).toFixed(1)} s`);
+        Object.assign(p, { clip: alt.clip, start: alt.start, end: +(alt.start + len).toFixed(3), why: `${p.why ? `${p.why}; ` : ""}другой подсъём (не два одинаковых подряд)` });
+      }
+    }
+  });
+  return { pieces: placed().sort((a, b) => a.at - b.at), notes, want, windows };
+}

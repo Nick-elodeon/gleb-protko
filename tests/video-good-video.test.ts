@@ -14,7 +14,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { readFileSync as readSrc } from "node:fs";
 import { and, eq } from "drizzle-orm";
 import { useTestEnv, resetDb } from "./setup-db";
-import { autoBroll, balanceBroll, motionOf, normalizeSpeech, speechLevel, speechOutcome, strayBroll, wantsKeepWhole, withoutCuts, KEEP_WHOLE_NOTE } from "@/lib/video-editor/build-rules";
+import { autoBroll, balanceBroll, motionOf, openWindows, placeBroll, normalizeSpeech, speechLevel, speechOutcome, strayBroll, wantsKeepWhole, withoutCuts, KEEP_WHOLE_NOTE } from "@/lib/video-editor/build-rules";
 import { speechSpans, rmsWindows } from "@/lib/video-editor/audio";
 import { docWithPlan } from "@/lib/video-editor/editor-ui";
 import { assembleCut, brollOffFaces, cleanBroll, faceRangesOnOutput, keepWholeRule, pickSystem, protectFaces, wholeCut, wordsOnOutput, FACE, type ClipSeg } from "@/lib/video-editor/from-materials";
@@ -380,12 +380,11 @@ describe("keepFace защищает только нужное: хук, приз�
     expect(faceRangesOnOutput(cut.chosen.filter((x) => x.keepFace), cut.segments).reduce((n, f) => n + f.end - f.start, 0)).toBeGreaterThan(cut.seconds - 0.5);
     expect(cut.faceNotes[0]).toMatch(/^face protected: .*hook.*CTA/u);
     expect(drops.filter((d) => /keepFace/u.test(d))).toEqual([]);
-    const outWords = wordsOnOutput(cut.segments, [liveWords]);
-    let plan = smoothBroll(cut.broll, outWords, cut.seconds, liveDur, cut.faces, (b, why) => drops.push(`smooth c${b.clip + 1}@${b.at}: ${why}`));
-    const bal = balanceBroll({ pieces: plan, outSec: cut.seconds, clips: liveBrollClips, faces: cut.faces });
-    expect(bal.notes.join("\n")).not.toMatch(/no free stretch/u);
-    plan = smoothBroll(bal.pieces, outWords, cut.seconds, liveDur, cut.faces, (b, why) => drops.push(`smooth2 c${b.clip + 1}@${b.at}: ${why}`));
-    expect(plan.length, JSON.stringify({ plan, drops, notes: bal.notes })).toBeGreaterThanOrEqual(3);
+    expect(wordsOnOutput(cut.segments, [liveWords]).length).toBeGreaterThan(20);
+    // the build's one placement step
+    const placed = placeBroll({ pieces: cut.candidates, outSec: cut.seconds, faces: cut.faces, clips: liveBrollClips, clipDur: liveDur, fill: true, onDrop: (b, why) => drops.push(`place c${b.clip + 1}@${b.at}: ${why}`) });
+    const plan = placed.pieces;
+    expect(plan.length, JSON.stringify({ plan, drops, notes: placed.notes, faces: cut.faces, out: cut.seconds })).toBeGreaterThanOrEqual(3);
     expect(new Set(plan.map((b) => b.clip)).size).toBeGreaterThanOrEqual(2);
     for (let i = 1; i < plan.length; i++) {
       expect(plan[i].clip).not.toBe(plan[i - 1].clip);
@@ -394,11 +393,58 @@ describe("keepFace защищает только нужное: хук, приз�
     for (const b of plan) {
       expect(b.at).toBeGreaterThanOrEqual(FACE.hook);
       expect(b.at + (b.end - b.start)).toBeLessThanOrEqual(cut.seconds - FACE.cta + 1e-6);
-      expect(b.end - b.start).toBeGreaterThanOrEqual(1.8 - 1e-6);
+      expect(b.end - b.start).toBeGreaterThanOrEqual(1.5 - 1e-6);
     }
+    expect(drops).toEqual([]);
     // ≥ 35 % of the reel after the hook is open for b-roll
     expect(cut.faceNotes[0]).toMatch(/\((\d+) %\)$/u);
     expect(Number(/\((\d+) %\)$/u.exec(cut.faceNotes[0])![1])).toBeGreaterThanOrEqual(35);
+  });
+  it("регрессия 6752e6a0: окна 2,0–4,3 и 8,4–12,4 → ≥ 3 подсъёма из ≥ 2 клипов внутри окон, ничего не выброшено", () => {
+    // exactly the live journal: protected 0.0–2.0 hook, 0.0–1.2 speaker in, 4.3–5.1 speaker out, 7.2–8.4 speaker in, 12.4–14.9 CTA,
+    // 14.1–14.9 speaker out; 14.91 s; the director's b-roll c3@2.2, c4@8.2, c5@10.2 (on the output: c3@2.6, c4@7.8, c5@9.8)
+    const faces = [{ start: 0, end: 2 }, { start: 0, end: 1.2 }, { start: 4.3, end: 5.1 }, { start: 7.2, end: 8.4 }, { start: 12.4, end: 14.9 }, { start: 14.1, end: 14.9 }];
+    const outSec = 14.91;
+    expect(openWindows(outSec, faces)).toEqual([{ start: 2, end: 4.3 }, { start: 5.1, end: 7.2 }, { start: 8.4, end: 12.4 }]);
+    const drops: string[] = [];
+    const r = placeBroll({
+      pieces: [{ clip: 2, start: 4, end: 6.5, at: 2.6 }, { clip: 3, start: 1, end: 3.5, at: 7.8 }, { clip: 4, start: 2, end: 4.5, at: 9.8 }],
+      outSec, faces, clips: liveBrollClips, clipDur: liveDur, fill: true, onDrop: (b, why) => drops.push(`c${b.clip + 1}@${b.at}: ${why}`),
+    });
+    expect(drops).toEqual([]);
+    expect(r.pieces.length, r.notes.join("\n")).toBeGreaterThanOrEqual(3);
+    expect(new Set(r.pieces.map((p) => p.clip)).size).toBeGreaterThanOrEqual(2);
+    // all three director clips are on screen
+    for (const c of [2, 3, 4]) expect(r.pieces.some((p) => p.clip === c), `c${c + 1}`).toBe(true);
+    for (const [i, p] of r.pieces.entries()) {
+      const end = p.at + p.end - p.start;
+      expect(r.windows.some((w) => p.at >= w.start - 1e-6 && end <= w.end + 1e-6), `${p.at}–${end}`).toBe(true);
+      expect(p.end - p.start).toBeGreaterThanOrEqual(1.5 - 1e-6);
+      expect(p.end).toBeLessThanOrEqual(liveDur[p.clip] + 1e-6);
+      if (i) { expect(p.clip).not.toBe(r.pieces[i - 1].clip); expect(p.at).toBeGreaterThanOrEqual(r.pieces[i - 1].at + r.pieces[i - 1].end - r.pieces[i - 1].start - 1e-6); }
+    }
+    // each director insert in the window nearest to its moment, in the director's order: c3 → 2.0–4.3, c4 and c5 share 8.4–12.4
+    // (the window is split in two), as the owner laid it out: 2.0–4.3, 8.4–10.4, 10.4–12.4
+    expect(r.pieces.map((p) => r.windows.findIndex((w) => p.at >= w.start - 1e-6 && p.at < w.end))).toEqual([0, 2, 2]);
+    expect(r.pieces.map((p) => p.clip)).toEqual([2, 3, 4]);
+    expect(r.pieces.map((p) => p.at)).toEqual([2, 8.4, 10.4]);
+    const more = placeBroll({ pieces: [], outSec, faces, clips: liveBrollClips, clipDur: liveDur, fill: true, every: 2.5 });
+    expect(more.pieces.filter((p) => p.at >= 8.4 - 1e-6).length).toBeGreaterThanOrEqual(2);
+    expect(r.notes[0]).toMatch(/^open windows: 2\.0–4\.3, 5\.1–7\.2, 8\.4–12\.4/u);
+  });
+  it("регрессия 6752e6a0 через assembleCut: время режиссёра переносится на итоговую ленту по источнику (c3@2.2 ≈ 2.2), кандидаты не выбрасываются до размещения", () => {
+    const w = [...talk(0.25, 6.05), ...talk(6.32, 8.15, 100), ...talk(11.32, 18.66, 200)];
+    const segs: ClipSeg[] = [{ clip: 0, start: 0.22, end: 6.1, keepFace: true }, { clip: 0, start: 6.3, end: 8.2 }, { clip: 0, start: 11.3, end: 18.68, keepFace: true }];
+    const drops: string[] = [];
+    const cut = assembleCut({ segments: segs, broll: [{ clip: 2, start: 4, end: 6.5, at: 2.2 }, { clip: 3, start: 1, end: 3.5, at: 8.2 }, { clip: 4, start: 2, end: 4.5, at: 10.2 }] },
+      liveDur.map((d, i) => ({ duration: d, words: i === 0 ? w : [], spans: [] })), (b, why) => drops.push(why), undefined, { speaker: true, brollGiven: true });
+    expect(cut.candidates).toHaveLength(3);
+    expect(Math.abs(cut.candidates[0].at - 2.2)).toBeLessThan(0.35);
+    const r = placeBroll({ pieces: cut.candidates, outSec: cut.seconds, faces: cut.faces, clips: liveBrollClips, clipDur: liveDur, fill: true, onDrop: (b, why) => drops.push(why) });
+    expect(drops).toEqual([]);
+    expect(r.pieces.length, r.notes.join("\n")).toBeGreaterThanOrEqual(3);
+    expect(new Set(r.pieces.map((p) => p.clip)).size).toBeGreaterThanOrEqual(2);
+    for (const p of r.pieces) { expect(p.at).toBeGreaterThanOrEqual(FACE.hook - 1e-6); expect(p.at + p.end - p.start).toBeLessThanOrEqual(cut.seconds - FACE.cta + 1e-6); }
   });
   it("промпт режиссёра: keepFace только для хука, призыва и интервью; середина монолога — под подсъёмы", () => {
     const sys = pickSystem("lv");

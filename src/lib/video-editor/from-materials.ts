@@ -43,14 +43,13 @@ import { MONTAGE_GENRES, type MontageGenre } from "@/lib/montage/claude/plan";
 import { detectLanguage } from "./caption-text";
 import { fixLogLine, fixSpeechText } from "./speech-fix";
 export { correctedWords, correctionFloor, type CorrectionRejected } from "./speech-fix";
-import { smoothBroll } from "./broll";
 import { cachedProxy, cachedStills, keyframeStills, pickStills, proxySize, renderCut, stillsOf, stillTimes, type WorkFile } from "./proxy";
 import { storeBrollClip } from "./broll-clip";
 import type { MontageInsert } from "./doc";
 import { whileInteractive, whisperAvailable, whisperWordsRaw, withWhisperSlot, type LocalWord } from "./whisper-local";
 import { saveSpeech, storedSpeech } from "./speech-store";
 import { MONTAGE_OWNER_RULES, ownerRulesBlock } from "@/lib/content/owner-rules";
-import { balanceBroll, buildLogger, motionOf, normalizeSpeech, speechLevel, speechOutcome, strayBroll, SILENT_DB, type MotionPoint, type SpeechStatus } from "./build-rules";
+import { buildLogger, placeBroll, motionOf, normalizeSpeech, speechLevel, speechOutcome, strayBroll, SILENT_DB, type MotionPoint, type SpeechStatus } from "./build-rules";
 
 export const FROM_MATERIALS = {
   /** a main video + up to 9 b-roll (owner 09.12: «основное + 7–8 подсъёмов») */
@@ -631,13 +630,20 @@ export function dropFragments(segs: readonly ClipSeg[], wordsOf: (clip: number) 
   return kept;
 }
 
+/** The director's candidates fitted into the open windows, without filling (a preview for callers of the cut; the build places
+ *  `candidates` itself, with the b-roll videos and the journal). */
+function placeCandidates(candidates: readonly BrollSeg[], outSec: number, faces: readonly { start: number; end: number }[], durations: readonly number[]): BrollSeg[] {
+  const clips = [...new Set(candidates.map((c) => c.clip))].filter((c) => durations[c] !== undefined).map((c) => ({ clip: c, duration: durations[c] }));
+  return placeBroll({ pieces: candidates, outSec, faces, clips, clipDur: durations }).pieces;
+}
+
 /**
  * The director's picks → the cut that is rendered (pure; the whole timing chain of «Ролик из материалов», tested on a Polar-like case):
  * pieces snapped to phrase edges (word-exact when there are words) → whole sentences and lists → valid pieces → no fragments, a complete
  * ending → pauses over 0.6 s and swear words cut → b-roll moved onto the tightened timeline → b-roll off the faces the director marked.
  * `chosenSec`: length before the pauses were cut.
  */
-export function assembleCut(picks: { segments?: ClipSeg[]; broll?: BrollSeg[] }, clips: ReadonlyArray<{ duration: number; words: readonly Word[]; spans: readonly Span[] }>, onDrop?: (b: BrollSeg, why: string) => void, onShift?: (b: BrollSeg, to: number, why?: string) => void,
+export function assembleCut(picks: { segments?: ClipSeg[]; broll?: BrollSeg[] }, clips: ReadonlyArray<{ duration: number; words: readonly Word[]; spans: readonly Span[] }>, onDrop?: (b: BrollSeg, why: string) => void, _onShift?: (b: BrollSeg, to: number, why?: string) => void,
   /** `speaker`: a main video (the speaker on camera) — its hook and CTA stay clear; `brollGiven`: b-roll videos were given (the cap of protectFaces) */
   o: { speaker?: boolean; brollGiven?: boolean } = {}) {
   const durations = clips.map((c) => c.duration);
@@ -653,7 +659,12 @@ export function assembleCut(picks: { segments?: ClipSeg[]; broll?: BrollSeg[] },
   });
   const chosen = dropFragments(cleanSegments(snapped, durations), (ci) => clips[ci]?.words ?? []);
   const chosenSec = +chosen.reduce((n, x) => n + x.end - x.start, 0).toFixed(2);
-  const brollRaw = cleanBroll(picks.broll ?? [], durations, directedSec, onDrop, onShift);
+  // valid clips and source ranges only; overlaps and faces are the placement's business (nothing is dropped before it)
+  const brollRaw = (picks.broll ?? []).filter((b) => {
+    const ok = Number.isInteger(b.clip) && durations[b.clip] !== undefined;
+    if (!ok) onDrop?.(b, "unknown clip");
+    return ok;
+  }).map((b) => ({ ...b, at: Math.max(0, Math.min(directedSec, b.at)) }));
   // owner's rules (06.12): speech without pauses; b-roll follows its moment
   const segments = tightenByWords(chosen, (ci) => clips[ci]?.words ?? []);
   const seconds = +segments.reduce((n, x) => n + x.end - x.start, 0).toFixed(2);
@@ -661,19 +672,23 @@ export function assembleCut(picks: { segments?: ClipSeg[]; broll?: BrollSeg[] },
   const faceRaw = faceRangesOnOutput(chosen.filter((x) => x.keepFace), segments);
   const prot = protectFaces(faceRaw, seconds, { speaker: !!o.speaker, brollGiven: !!o.brollGiven });
   const faces = prot.ranges.map((r) => ({ start: r.start, end: r.end }));
-  const broll = brollOffFaces(cleanBroll(brollRaw.map((b) => ({ ...b, at: remapTime(b.at, directed, segments) })), durations, seconds, onDrop, onShift), faces, onDrop, onShift);
-  return { chosen, chosenSec, segments, seconds, broll, faces, faceNotes: prot.notes };
+  // the director's inserts on the OUTPUT timeline (source-exact: a time on the director's timeline → its source moment → where that moment
+  // is after the snapping and the pauses); they are only candidates: ONE placement step (placeBroll) fits them into the open windows
+  const candidates = brollRaw.map((b) => ({ ...b, at: remapTime(b.at, directed, segments) }));
+  const broll = placeCandidates(candidates, seconds, faces, durations);
+  return { chosen, chosenSec, segments, seconds, broll, candidates, faces, faceNotes: prot.notes };
 }
 
 /**
  * «Не резать» (owner 10.12: Polar, one edited video, «просто графику и титры» came back cut): the main clip whole — one piece 0…duration,
  * no pause removal; b-roll only from the OTHER clips (none over an edited video when no extra footage was given), after the hook. Pure.
  */
-export function wholeCut(main: number, durations: readonly number[], broll: readonly BrollSeg[], onDrop?: (b: BrollSeg, why: string) => void, onShift?: (b: BrollSeg, to: number) => void) {
+export function wholeCut(main: number, durations: readonly number[], broll: readonly BrollSeg[], onDrop?: (b: BrollSeg, why: string) => void, _onShift?: (b: BrollSeg, to: number) => void) {
   const d = +(durations[main] ?? 0).toFixed(3);
   const segments: ClipSeg[] = [{ clip: main, start: 0, end: d }];
   for (const b of broll) if (b.clip === main) onDrop?.(b, "from the main video itself («не резать»: b-roll only from the other videos)");
-  return { chosen: segments, chosenSec: d, segments, seconds: d, broll: cleanBroll(broll.filter((b) => b.clip !== main), durations, d, onDrop, onShift), faces: [] as Array<{ start: number; end: number }>, faceNotes: [] as string[] };
+  const candidates = broll.filter((b) => b.clip !== main);
+  return { chosen: segments, chosenSec: d, segments, seconds: d, broll: placeCandidates(candidates, d, [], durations), candidates, faces: [] as Array<{ start: number; end: number }>, faceNotes: [] as string[] };
 }
 
 /** The line for the director on a «не резать» build. */
@@ -985,33 +1000,31 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     // «не резать»: the main video whole — no pieces, no pauses cut; b-roll only from the other videos
     // every b-roll the cleaning leaves out is said in the journal (10.12: «b-roll after cleaning 2» — the c5 one vanished without a word)
     const dropLog = (b: { clip: number; at: number }, why: string) => log(`b-roll c${b.clip + 1}@${b.at.toFixed(1)} left out: ${why}`);
-    const shiftLog = (b: { clip: number; at: number }, to: number, why = "overlapped the one before") => log(`b-roll c${b.clip + 1}@${b.at.toFixed(1)} moved to ${to.toFixed(1)} s (${why})`);
-    const cut = keepWhole ? wholeCut(main ?? 0, clips.map((c) => c.probe.duration), picks.broll ?? [], dropLog, shiftLog)
-      : assembleCut(main !== null ? { ...withStray, segments: mainSegments(withStray.segments ?? [], main) } : withStray, clips.map((c) => ({ duration: c.probe.duration, words: c.words, spans: c.spans })), dropLog, shiftLog,
+    const cut = keepWhole ? wholeCut(main ?? 0, clips.map((c) => c.probe.duration), picks.broll ?? [], dropLog)
+      : assembleCut(main !== null ? { ...withStray, segments: mainSegments(withStray.segments ?? [], main) } : withStray, clips.map((c) => ({ duration: c.probe.duration, words: c.words, spans: c.spans })), dropLog, undefined,
         { speaker: main !== null, brollGiven: main !== null && clips.length > 1 });
     for (const n of cut.faceNotes) log(`b-roll: ${n}`);
     // a short main video (a 12 s talk + b-roll) gives a short reel: not an error
     const minOut = main !== null ? Math.min(FROM_MATERIALS.minOut, Math.max(3, clips[main].probe.duration * 0.5)) : FROM_MATERIALS.minOut;
     if (!keepWhole && cut.chosenSec < minOut) throw new HttpError(502, `ИИ выбрал слишком мало (${cut.chosenSec} с). Уточните задачу и запустите ещё раз.`);
-    const { segments, broll } = cut;
-    log(`cut: ${segments.length} piece(s), ${cut.seconds} s${keepWhole ? " (whole video)" : ` (chosen ${cut.chosenSec} s before pauses)`}; b-roll after cleaning ${broll.length} of ${(picks.broll?.length ?? 0) + stray.length}`);
+    const { segments } = cut;
+    log(`cut: ${segments.length} piece(s), ${cut.seconds} s${keepWhole ? " (whole video)" : ` (chosen ${cut.chosenSec} s before pauses)`}; b-roll candidates ${cut.candidates.length} of ${(picks.broll?.length ?? 0) + stray.length}`);
     const tight = cut.seconds;
     const genre = (MONTAGE_GENRES as readonly string[]).includes(picks.genre ?? "") ? picks.genre as MontageGenre : undefined;
 
-    // b-roll on the output timeline, planned BEFORE the render:
-    // smooth (word edges, 1.8–5 s, no flashes), then variety and density (owner 10.12: round-robin over the given clips, never the same
-    // clip twice in a row, about one insert per 3–5 s of speech after the hook) — every change in the journal
+    // b-roll on the output timeline, planned BEFORE the render, in ONE step (owner 10.12, project 6752e6a0: four passes each dropped what
+    // the one before had fitted → 1 insert): the open windows after the protected face (hook, CTA, interview, edges of a talk); every
+    // director / stray insert slid and shortened into a window (1.5–2.5 s), long windows split, free slots filled ≈ one per 4 s from the
+    // b-roll videos (round-robin, never the same clip twice in a row). Nothing after this drops an insert.
     let outWords = wordsOnOutput(segments, clips.map((c) => c.words));
     const planSec = Math.min(cut.seconds, VIDEO_LIMITS.maxTotalSeconds);
     const durations = clips.map((c) => c.probe.duration);
-    let smooth = smoothBroll(broll, outWords, planSec, durations, cut.faces, dropLog);
     const brollClips = main === null ? [] : clips.map((c, i) => ({ clip: i, duration: c.probe.duration, motion: c.motion })).filter((x) => x.clip !== main);
-    if (brollClips.length) {
-      const bal = balanceBroll({ pieces: smooth, outSec: planSec, clips: brollClips, faces: cut.faces });
-      for (const n of bal.notes) log(`b-roll: ${n}`);
-      if (bal.notes.length) smooth = smoothBroll(bal.pieces, outWords, planSec, durations, cut.faces, dropLog);
-      log(`b-roll plan: ${smooth.length} insert(s) from ${new Set(smooth.map((b) => b.clip)).size} clip(s), want ≈${bal.want} for ${planSec.toFixed(1)} s (director gave ${picks.broll?.length ?? 0}, stray ${stray.length}) [${smooth.map((b) => `c${b.clip + 1} ${b.start}–${b.end}@${b.at}`).join(", ").slice(0, 200)}]`);
-    } else log(`b-roll: ${smooth.length} insert(s) [${smooth.map((b) => `c${b.clip + 1} ${b.start}–${b.end}@${b.at}`).join(", ").slice(0, 200)}]`);
+    const candClips = brollClips.length ? brollClips : [...new Set(cut.candidates.map((b) => b.clip))].map((i) => ({ clip: i, duration: durations[i], motion: clips[i]?.motion }));
+    const place = placeBroll({ pieces: cut.candidates, outSec: planSec, faces: cut.faces, clips: candClips, clipDur: durations, fill: brollClips.length > 0, onDrop: dropLog });
+    for (const n of place.notes) log(`b-roll: ${n}`);
+    const smooth = place.pieces;
+    log(`b-roll plan: ${smooth.length} insert(s) from ${new Set(smooth.map((b) => b.clip)).size} clip(s), want ${place.want} for ${planSec.toFixed(1)} s (director gave ${picks.broll?.length ?? 0}, stray ${stray.length}) [${smooth.map((b) => `c${b.clip + 1} ${b.start}–${b.end}@${b.at}`).join(", ").slice(0, 200)}]`);
 
     // 4. cut, bring to 1080×1920, join — ONE ffmpeg run over the main proxy; without a proxy only the chosen pieces of the original are
     //    decoded (input seeking), one piece at a time

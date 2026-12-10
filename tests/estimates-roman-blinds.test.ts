@@ -208,3 +208,14 @@ describe("смета №427: узкая ткань на римской — тк�
     expect(r.positions[0].montage?.sum).toBe(6000);
   });
 });
+
+describe("«Magic Velvet» by name on a catalog seeded without the alias (live DB)", () => {
+  it("finds the MV item and its price; fabric stays (2.70 + 0.32) × 2 = 6.04 m unrounded", () => {
+    const old = [...CATALOG, { id: "mv", kind: "fabric", code: "fabric:mv", name: "MV", unit: "m", price: 2400, cost: null, data: { aliases: ["MV", "MV 2200"] } }] as CatalogItem[];
+    for (const fabric of ["Magic Velvet", "magic velvet 2213", "Magic Velvets"]) {
+      const fab = suggestLines({ positions: [{ openings: [{ width: 2.7, height: 1.7 }], items: [{ type: "roman", fabric, sewingRate: 3000 }] }] }, old).positions[0].lines.find((x) => x.kind === "roman_fabric")!;
+      expect(fab).toMatchObject({ qty: 6.04, price: 2400, sum: 14496 });
+      expect(fab.needs).toBeUndefined();
+    }
+  });
+});

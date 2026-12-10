@@ -54,8 +54,15 @@ export function profileOf(text: string, R: Compiled = DEFAULT_COMPILED): Compile
 
 type Found = { item: CatalogItem; price: number | null; discountPct: number | null };
 /** Catalog item by name or alias: exact, else the longest name the text starts with («Blek 24 col 12» → «Blek 24»). */
+/**
+ * Trade names a person says for a catalog family, resolved at match time (so an already seeded catalog without the alias still
+ * finds the item and its price): «Magic Velvet 2213» → «MV 2213».
+ */
+const FABRIC_SYNONYMS: [RegExp, string][] = [[/^magic\s*vel\p{L}*/u, "mv"]];
+
 export function lookup(catalog: readonly CatalogItem[], kinds: readonly CatalogItem["kind"][], name: string): Found | null {
-  const n = fold(name);
+  let n = fold(name);
+  if (kinds.includes("fabric")) for (const [re, to] of FABRIC_SYNONYMS) n = n.replace(re, to);
   if (!n) return null;
   let best: CatalogItem | null = null;
   let bestLen = 0;

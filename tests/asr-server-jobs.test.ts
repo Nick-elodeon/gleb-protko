@@ -17,7 +17,9 @@ import { speechCoverage, coverageHole } from "@/lib/montage/asr-guard";
 import { speechRegions } from "@/lib/montage/vad-timings";
 import { resetDb, useTestEnv } from "./setup-db";
 
-const m = vi.hoisted(() => ({ whisper: vi.fn(), available: vi.fn(), segments: vi.fn(), align: vi.fn() }));
+const m = vi.hoisted(() => ({ whisper: vi.fn(), available: vi.fn(), segments: vi.fn(), align: vi.fn(), ask: vi.fn() }));
+// the AI text correction (speech-fix.ts): the gateway call is mocked — what is asked, how often, and what happens on a timeout
+vi.mock("@/lib/ai", async (orig) => ({ ...(await orig<typeof import("@/lib/ai")>()), askJson: (...a: unknown[]) => m.ask(...a) }));
 // the acoustic aligner (its own tests: caption-acoustic-align.test.ts): here only WHEN it runs and that its times are what is saved
 vi.mock("@/lib/video-editor/acoustic-align", async (orig) => ({ ...(await orig<typeof import("@/lib/video-editor/acoustic-align")>()), alignTextToSound: (...a: unknown[]) => m.align(...a) }));
 vi.mock("@/lib/video-editor/whisper-local", async (orig) => ({ ...(await orig<typeof import("@/lib/video-editor/whisper-local")>()), whisperAvailable: () => m.available(), whisperWordsRaw: m.whisper, withWhisperSlot: (_p: string, fn: () => unknown) => fn() }));
@@ -105,6 +107,45 @@ describe("engine order, speed and timeouts", () => {
   });
 });
 
+describe("the quick text correction (speech-fix.ts)", () => {
+  it("a hard 20 s stop on our side: an answer that never comes keeps the heard words (outcome timeout)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { fixSpeechText, FAST_FIX } = await import("@/lib/video-editor/speech-fix");
+      m.ask.mockImplementation(() => new Promise(() => undefined));
+      const words = LV.split(" ").map((text, i) => ({ id: i, text, raw: text, start: i, end: i + 0.5 }));
+      const log: string[] = [];
+      const p = fixSpeechText(words, { business: "polar", userId: null, entity: { type: "video_project", id: "p" }, fast: true, log: (l) => log.push(l) });
+      await vi.advanceTimersByTimeAsync(FAST_FIX.timeoutMs + 10);
+      const r = await p;
+      expect(FAST_FIX.timeoutMs).toBe(20_000);
+      expect(r).toMatchObject({ outcome: "timeout", changed: 0 });
+      expect(r.words).toBe(words);
+      expect(log).toEqual(["text fix: timeout 20 s — heard words kept"]);
+    } finally { vi.useRealTimers(); m.ask.mockReset(); }
+  });
+});
+
+describe("the montage build's correction (from-materials.ts)", () => {
+  it("Polar's main speech gets the quick correction (fast, 20 s), HomeStory keeps the main model; both: text only, words on the heard times", async () => {
+    const { readFileSync } = await import("node:fs");
+    const fm = readFileSync("src/lib/video-editor/from-materials.ts", "utf8");
+    expect(fm).toContain('fast: business === "polar", throwOnNoCredit: true');
+    const { fixSpeechText } = await import("@/lib/video-editor/speech-fix");
+    const heard = LV.replace("šujam", "šuyam").split(" ").map((text, i) => ({ id: i, text, raw: text, start: i, end: i + 0.5 }));
+    m.ask.mockResolvedValue({ text: JSON.stringify({ text: LV, swear: [] }), costCents: 2, aiRunId: "r", model: "x", stopReason: null });
+    const polar = await fixSpeechText(heard, { business: "polar", userId: null, entity: { type: "material", id: "m" }, fast: true });
+    expect(m.ask.mock.calls[0][0]).toMatchObject({ tier: "fast", timeoutMs: 20_000 });
+    expect(polar).toMatchObject({ outcome: "fixed", changed: 1, costCents: 2 });
+    expect(polar.words.map((w) => w.text)).toEqual(LV.split(" "));
+    expect(polar.words.map((w) => w.start)).toEqual(heard.map((w) => w.start));
+    await fixSpeechText(heard, { business: "homestory", userId: null, entity: { type: "material", id: "m" } });
+    expect(m.ask.mock.calls[1][0]).toMatchObject({ tier: "main", timeoutMs: 120_000 });
+    expect(m.ask.mock.calls[1][0]).not.toHaveProperty("effort");
+    m.ask.mockReset();
+  });
+});
+
 describe("the server job writes the captions into the project (DB)", () => {
   let dbm: typeof import("@/lib/db");
   let eng: typeof import("@/lib/video-editor/speech-engines");
@@ -121,6 +162,8 @@ describe("the server job writes the captions into the project (DB)", () => {
     m.align.mockImplementation(async (i: { words: Array<{ text: string; start: number; end: number }> }) => ({ words: i.words, aligned: false, model: "ggml-base-q5_1", matched: 0, total: i.words.length, medianShift: 0, seconds: 0 }));
     delete process.env.MONTAGE_CLOUD_ASR;
     delete process.env.MONTAGE_CLOUD_ASR_POLAR;
+    // by default the correction gives the heard text back unchanged
+    m.ask.mockImplementation(async (c: { messages: Array<{ content: string }> }) => ({ text: JSON.stringify({ text: /<untrusted id="1"[^>]*>\n([\s\S]*?)\n<\/untrusted>/u.exec(c.messages[0].content)?.[1] ?? "", swear: [] }), costCents: 0, aiRunId: "r", model: "fast", stopReason: null }));
   });
   async function project(business: "polar" | "homestory") {
     const { db, schema } = dbm;
@@ -177,6 +220,48 @@ describe("the server job writes the captions into the project (DB)", () => {
     expect(m.segments).not.toHaveBeenCalled();
     expect(st).toMatchObject({ version: 2 });
     expect(m.align).not.toHaveBeenCalled(); // whisper.cpp's DTW times are acoustic already
+  });
+  it("owner 10.12: Polar captions — whisper's text gets ONE quick AI correction (fast tier, 20 s limit, text only); times and word count kept", async () => {
+    const id = await project("polar");
+    const heard = LV.replace("šujam", "šuyam").replace("audums", "audum s").split(" ");
+    const said = LV.split(" ");
+    m.whisper.mockResolvedValue({ words: heard.map((text, i) => ({ text, start: 1 + i * 0.4, end: 1.3 + i * 0.4 })), language: "lv" });
+    m.ask.mockResolvedValue({ text: JSON.stringify({ text: LV, swear: [] }), costCents: 1, aiRunId: "r", model: "fast", stopReason: null });
+    const { job } = await eng.startSpeechJob(owner, id, Buffer.from(encodeWav(clip(20, [[1, 9]]))), "lv");
+    const st = await finished(id, job) as { log: string[]; version?: number; words?: Array<{ text: string; start: number }> };
+    expect(m.ask).toHaveBeenCalledTimes(1);
+    const call = m.ask.mock.calls[0][0] as Record<string, unknown> & { messages: Array<{ content: string }> };
+    expect(call).toMatchObject({ tier: "fast", timeoutMs: 20_000, effort: "low", business: "polar", entity: { type: "video_project", id } });
+    expect(call.messages[0].content).toContain("šuyam"); // text only — no audio goes anywhere
+    expect(JSON.stringify(call)).not.toMatch(/audio|wav|RIFF/iu);
+    expect(st.log.join("\n")).toMatch(/text fix: \d+ words changed, \d+\.\d s/u);
+    const { doc } = await svc.getVersion(owner, id, st.version!);
+    expect(doc.words.map((w) => w.text)).toEqual(said);
+    expect(doc.words[0].start).toBeCloseTo(1, 3);
+    expect(doc.words[doc.words.length - 1].end).toBeCloseTo(1.3 + (heard.length - 1) * 0.4, 3);
+  });
+  it("Polar: the correction timing out keeps whisper's words and says so in the log; HomeStory captions never call it; < 3 words: skipped", async () => {
+    const id = await project("polar");
+    m.whisper.mockResolvedValue({ words: LV.split(" ").map((text, i) => ({ text, start: 1 + i * 0.4, end: 1.3 + i * 0.4 })), language: "lv" });
+    m.ask.mockRejectedValue(new Error("Таймаут 20 с"));
+    const { job } = await eng.startSpeechJob(owner, id, Buffer.from(encodeWav(clip(20, [[1, 9]]))), "lv");
+    const st = await finished(id, job) as { log: string[]; version?: number };
+    expect(m.ask).toHaveBeenCalledTimes(1);
+    expect(st.log.join("\n")).toContain("text fix: timeout 20 s — heard words kept");
+    const { doc } = await svc.getVersion(owner, id, st.version!);
+    expect(doc.words.map((w) => w.text)).toEqual(LV.split(" "));
+
+    m.ask.mockClear();
+    const short = await project("polar");
+    m.whisper.mockResolvedValue({ words: [{ text: "Labdien", start: 1, end: 1.5 }, { text: "visiem", start: 1.6, end: 2 }], language: "lv" });
+    const j2 = await eng.startSpeechJob(owner, short, Buffer.from(encodeWav(clip(20, [[1, 2.2]]))), "lv");
+    expect(((await finished(short, j2.job)) as { log: string[] }).log.join("\n")).toContain("text fix: skipped (2 words)");
+    expect(m.ask).not.toHaveBeenCalled();
+
+    const hs = await project("homestory");
+    m.segments.mockResolvedValue([{ start: 0.8, end: 9.2, text: LV }, { start: 9.8, end: 17.2, text: LV2 }]);
+    await finished(hs, (await eng.startSpeechJob(owner, hs, Buffer.from(encodeWav(clip())), "lv")).job);
+    expect(m.ask).not.toHaveBeenCalled();
   });
   it("Gemini fails → whisper.cpp; whisper times out → a clear message, not a hang", async () => {
     const id = await project("homestory");

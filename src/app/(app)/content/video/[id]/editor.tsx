@@ -1024,9 +1024,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   // own b-roll of THIS project at the playhead (it is saved to «Материалы» of the business first, so the export and other devices find it).
   // A drop never opens another project and never replaces the footage; a new project is only «Начать заново» in ⋯.
   const [dropOver, setDropOver] = useState(false);
-  // H1 (09.12): the uploaded file passes the picker's gate on the server (same business, organic consent) before it goes in; an unmarked
-  // file asks «Есть ли люди в кадре?» right here (the pool's own marking). M2: a video opens the piece picker (BrollFrom) to choose the moment.
-  const [peopleAsk, setPeopleAsk] = useState<{ materialId: string; assetId: string; kind: "photo" | "video"; name: string; busy?: boolean } | null>(null);
+  // H1 (09.12): the uploaded file passes the picker's gate on the server (same business; rights, hold, health data, minors) before it goes
+  // in — people in the frame are no question here (owner 10.12). M2: a video opens the piece picker (BrollFrom) to choose the moment.
   const [pickerStart, setPickerStart] = useState<PoolCard | null>(null);
   const placeOwn = (o: { materialId: string; assetId: string; kind: "photo" | "video"; name: string }) => {
     if (o.kind === "photo") {
@@ -1044,19 +1043,8 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const checkOwn = async (o: { materialId: string; assetId: string; kind: "photo" | "video"; name: string }) => {
     const c = await api<{ ok: boolean; code?: string; text?: string }>(`/api/video/projects/${project.id}/broll?asset=${o.assetId}`);
     if (c.ok) { placeOwn(o); return; }
-    if (c.code === "people_unknown") { setPeopleAsk(o); return; }
     // another brand's file (a duplicate the upload found there) is never inserted; anything else: the file stays in «Материалы»
     say(c.code === "other_business" ? (c.text ?? "") : tl("montage.editor.wp2.drop.blocked", { why: c.text ?? "" }), "bad");
-  };
-  const answerPeople = async (state: "none" | "present") => {
-    const o = peopleAsk;
-    if (!o) return;
-    setPeopleAsk({ ...o, busy: true });
-    try {
-      await api(`/api/pool/items/${o.materialId}`, { method: "PATCH", body: { peopleState: state } });
-      setPeopleAsk(null);
-      await checkOwn(o);
-    } catch (e) { setPeopleAsk(null); say(tl("montage.editor.wp2.drop.failed", { why: errorMessage(e) }), "bad"); }
   };
   const addOwnMaterial = async (f: File) => {
     if (!canWrite) { say(tl("montage.editor.wp2.drop.readOnly"), "bad"); return; }
@@ -1238,7 +1226,6 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
             tools={<TimelineToolbar ed={ed} setSelected={pickTl} onGraphicAdded={() => openTab("plaques")} gfxOpen={gfxOpen} setGfxOpen={setGfxOpen} onAddInsert={() => setPicker(true)} />} />
         </footer>
 
-        {peopleAsk && <PeopleAsk name={peopleAsk.name} busy={!!peopleAsk.busy} onAnswer={(v) => void answerPeople(v)} onClose={() => { setPeopleAsk(null); say(tl("montage.editor.wp2.drop.peopleLater"), "info"); }} />}
         {picker && <InsertPicker ed={ed} initial={pickerStart} uploaded={!!pickerStart} onClose={() => { setPicker(false); setPickerStart(null); }} onUpload={(f) => { setPicker(false); setPickerStart(null); void addOwnMaterial(f); }} onPick={(x) => { setPicker(false); setPickerStart(null); setProj((p) => ({ ...p, inserts: [...(p.inserts ?? []), x] })); pickTl({ kind: "insert", key: x.id }); seekSource(x.start + 0.1); say(tl("montage.ins.added", { name: x.name }), "ok"); }} />}
         {keysOpen && <KeysHelp onClose={() => setKeysOpen(false)} />}
         {autoOpen && (() => {
@@ -1269,23 +1256,6 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
 function isTextField(el: EventTarget | null): boolean {
   if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true;
   return el instanceof HTMLInputElement && ["text", "search", "number", ""].includes(el.type);
-}
-
-/** «Есть ли люди в кадре?» for a file just uploaded from this computer (the pool's own marking, 09.12 H1). */
-function PeopleAsk({ name, busy, onAnswer, onClose }: { name: string; busy: boolean; onAnswer: (v: "none" | "present") => void; onClose: () => void }) {
-  return (
-    <div className="ed-modal" onPointerDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <div className="card space-y-3 p-4" role="dialog" aria-modal="true" aria-label={tl("montage.editor.wp2.drop.peopleTitle", { name })} data-testid="people-ask" style={{ width: "min(440px, 100%)" }}>
-        <h3 className="h2">{tl("montage.editor.wp2.drop.peopleTitle", { name })}</h3>
-        <p className="text-sm text-muted">{tl("montage.editor.wp2.drop.peopleHint")}</p>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-primary min-h-[44px]" disabled={busy} onClick={() => onAnswer("none")} data-testid="people-none" autoFocus>{tl("montage.editor.wp2.drop.peopleNone")}</button>
-          <button type="button" className="btn-ghost min-h-[44px]" disabled={busy} onClick={() => onAnswer("present")} data-testid="people-present">{tl("montage.editor.wp2.drop.peoplePresent")}</button>
-          <button type="button" className="btn-quiet min-h-[44px]" disabled={busy} onClick={onClose}>{tl("montage.editor.wp2.redoNo")}</button>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 /** «Горячие клавиши» from the ⋯ menu: the shortcuts of this screen. */

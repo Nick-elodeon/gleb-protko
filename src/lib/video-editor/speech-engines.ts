@@ -4,7 +4,8 @@
  * engine allowed for the brand, checking every result:
  *   - HomeStory (and Polar only with MONTAGE_CLOUD_ASR_POLAR=1): the cloud model with WORD timestamps the server has a key for
  *     (ElevenLabs Scribe, else OpenAI whisper-1) → whisper.cpp large-v3-turbo, beam 5, on our server;
- *   - Polar (cloud off): whisper.cpp large-v3-turbo beam 5 only (the sound stays on our server).
+ *   - Polar (cloud off): whisper.cpp large-v3-turbo beam 5 only (the sound stays on our server); its TEXT then gets the quick AI
+ *     correction (speech-fix.ts, owner 10.12: fast tier, ≤ 20 s, times kept).
  * Each result passes the loop guard and the coverage check against the speech the VAD hears; a hole is filled by the next engine; what
  * no engine heard is returned as «не распознано». Every step is written to a log the editor shows («Подробности распознавания»).
  * Jobs run in this process (a proxy does not keep one request open for minutes); the browser asks for the state.
@@ -343,7 +344,12 @@ export async function startSpeechJob(s: Session, projectId: string, wav: Buffer,
         } finally { st.phase = "recognise"; }
       } finally { if (tick) clearInterval(tick); at(1); }
     },
-  }).then(async (r) => {
+  }).then(async (heardResult) => {
+    // Polar (owner 10.12): whisper.cpp's text gets the same AI correction as the montage build — text only (the sound stays here), word
+    // times kept (alignWords), quick: fast tier, one call per clip, ≤ 20 s (then whisper's words stay), nothing under 3 words
+    const r = project.business === "polar" && !heardResult.silent && heardResult.words.length
+      ? { ...heardResult, words: await fixPolarWords(heardResult.words, { business: project.business, userId: s.userId, projectId, language, log }) }
+      : heardResult;
     st.result = r;
     // the server writes the captions into the project itself: the owner can close the tab and find them ready
     if (!r.silent && r.words.length) {
@@ -391,6 +397,21 @@ export function speechJobState(s: Session, projectId: string, job: string) {
 export function activeSpeechJob(s: Session, projectId: string): string | null {
   for (const [id, st] of jobs) if (st.projectId === projectId && st.userId === s.userId && !st.done) return id;
   return null;
+}
+
+/** The text correction of the heard words (speech-fix.ts, quick mode): GWord in, GWord out — same times, the corrected text. */
+export async function fixPolarWords(words: readonly GWord[], o: { business: "polar" | "homestory"; userId: string | null; projectId: string; language: SpeechLang; log: (line: string) => void }): Promise<GWord[]> {
+  const { fixSpeechText, fixLogLine } = await import("./speech-fix");
+  const heard = words.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
+  try {
+    const r = await fixSpeechText(heard, { business: o.business, userId: o.userId, entity: { type: "video_project", id: o.projectId }, speechLanguage: o.language, fast: true, log: o.log });
+    if (r.outcome === "skipped") { o.log(`text fix: skipped (${words.length} words)`); return [...words]; }
+    o.log(fixLogLine(r));
+    return r.words.map((w) => ({ text: w.text, start: w.start, end: w.end }));
+  } catch (e) {
+    o.log(`text fix: failed — ${((e as Error)?.message ?? String(e)).slice(0, 160)}; heard words kept`);
+    return [...words];
+  }
 }
 
 /** Rejects with ENGINE_TIMEOUT after `ms` (the engine's own process is stopped by its timeout). */

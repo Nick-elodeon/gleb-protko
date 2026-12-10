@@ -12,7 +12,8 @@ export const maxDuration = 300;
 
 /**
  * GET `?asset=<id>`: may this material go over THIS montage (same business, organic gate)? The editor asks it after a file dropped from
- * the computer was uploaded (09.12 H1): `people_unknown` → it asks «Есть ли люди в кадре?», anything else blocked is said and not inserted.
+ * the computer was uploaded (09.12 H1): blocked (another brand, rights, hold, health data, minors) is said and not inserted; people in the
+ * frame pass (owner 10.12).
  */
 export const GET = route(async (req: Request, { params }: Ctx) => {
   const s = await requireSession("viewer");

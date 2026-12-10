@@ -298,11 +298,11 @@ describe("link to a Reels post and export", () => {
     const [post] = await D().select().from(S().posts).where(eq(S().posts.id, postId));
     expect(post).toMatchObject({ status: "generating", sourceAssetIds: [yes.assetId] });
   });
-  it("09.12 own material over the montage passes the picker's gate (other brand, people unmarked, internal clip); only ADDED inserts are checked", async () => {
+  it("own material over the montage: another brand never; people in the frame pass (owner 10.12); data stops stay; only ADDED inserts are checked", async () => {
     const gate = await import("@/lib/video-editor/insert-gate");
-    const mat = async (o: { business: "polar" | "homestory" | null; peopleState: "unknown" | "none" | "present"; internal?: boolean }) => {
+    const mat = async (o: { business: "polar" | "homestory" | null; peopleState: "unknown" | "none" | "present"; internal?: boolean; minorsPossible?: boolean; sensitive?: boolean }) => {
       const [a] = await D().insert(S().assets).values({ kind: "video", storageKey: `test/${Math.random().toString(36).slice(2)}.mp4`, mime: "video/mp4", bytes: 1, source: "web", visibility: "private", dataClass: "C1" } as never).returning();
-      await D().insert(S().materialItems).values({ business: o.business as never, kind: "video", assetId: a.id, peopleState: o.peopleState, rights: "own", internal: o.internal === true } as never);
+      await D().insert(S().materialItems).values({ business: o.business as never, kind: "video", assetId: a.id, peopleState: o.peopleState, rights: "own", internal: o.internal === true, minorsPossible: o.minorsPossible === true, sensitive: o.sensitive === true } as never);
       return a.id as string;
     };
     const other = await mat({ business: "homestory", peopleState: "none" });
@@ -312,8 +312,10 @@ describe("link to a Reels post and export", () => {
     const clip = await mat({ business: "polar", peopleState: "present", internal: true });
     const people = await mat({ business: "polar", peopleState: "present" });
     expect(await gate.insertCheck(other, "polar")).toMatchObject({ ok: false, code: "other_business" });
-    expect(await gate.insertCheck(unknown, "polar")).toMatchObject({ ok: false, code: "people_unknown" });
-    expect(await gate.insertCheck(people, "polar")).toMatchObject({ ok: false, code: "people_no_consent" });
+    expect(await gate.insertCheck(unknown, "polar")).toMatchObject({ ok: true });
+    expect(await gate.insertCheck(people, "polar")).toMatchObject({ ok: true });
+    expect(await gate.insertCheck(await mat({ business: "polar", peopleState: "present", minorsPossible: true }), "polar")).toMatchObject({ ok: false, code: "minors_no_guardian" });
+    expect(await gate.insertCheck(await mat({ business: "polar", peopleState: "none", sensitive: true }), "polar")).toMatchObject({ ok: false, code: "sensitive" });
     expect(await gate.insertCheck(fine, "polar")).toMatchObject({ ok: true });
     expect(await gate.insertCheck(common, "polar")).toMatchObject({ ok: true });
     expect(await gate.insertCheck(clip, "polar")).toMatchObject({ ok: true });
@@ -321,7 +323,7 @@ describe("link to a Reels post and export", () => {
     const ins = (assetId: string) => ({ id: assetId.slice(0, 8), assetId, kind: "video", name: "x", start: 1, end: 3 });
     await expect(gate.assertNewInserts("polar", { inserts: [ins(other)] }, { inserts: [ins(other), ins(fine)] })).resolves.toBeUndefined();
     await expect(gate.assertNewInserts("polar", { inserts: [] }, { inserts: [ins(other)] })).rejects.toMatchObject({ status: 409 });
-    await expect(gate.assertNewInserts("polar", null, { inserts: [ins(unknown)] })).rejects.toMatchObject({ status: 409 });
+    await expect(gate.assertNewInserts("polar", null, { inserts: [ins(unknown), ins(people)] })).resolves.toBeUndefined();
   });
   it("export of an older version is flagged stale; bad versions, empty and oversized files are refused", async () => {
     const p = await make();

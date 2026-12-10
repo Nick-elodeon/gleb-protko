@@ -90,11 +90,11 @@ describe("P1-5 / P1-6 / P2-17 / P2-19", () => {
     expect(editor).not.toMatch(/leave\(`\/content\/video\?\$\{DROPPED_PARAM\}/u);
     expect(tools).toContain('data-testid="insert-upload"');
   });
-  it("H1/M2: an uploaded file passes the server gate; unmarked → «Есть ли люди в кадре?»; another brand never; a video opens the piece picker", () => {
+  it("H1/M2: an uploaded file passes the server gate; no «Есть ли люди в кадре?» (owner 10.12); another brand never; a video opens the piece picker", () => {
     expect(editor).toContain("/api/video/projects/${project.id}/broll?asset=${o.assetId}");
-    expect(editor).toContain('if (c.code === "people_unknown") { setPeopleAsk(o); return; }');
-    expect(editor).toContain("await api(`/api/pool/items/${o.materialId}`, { method: \"PATCH\", body: { peopleState: state } });");
-    expect(editor).toContain('data-testid="people-ask"');
+    expect(editor).not.toContain("people_unknown");
+    expect(editor).not.toContain('data-testid="people-ask"');
+    expect(editor).not.toContain("setPeopleAsk");
     expect(editor).toContain("setPickerStart({ id: o.materialId, kind: \"video\"");
     expect(tools).toContain("useState<Card | null>(initial ?? null)");
     const route = readFileSync("src/app/api/video/projects/[id]/broll/route.ts", "utf8");

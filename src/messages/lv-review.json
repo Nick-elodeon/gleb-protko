@@ -1,8 +1,8 @@
 {
   "_": "Список для носителя LV. missing — перевода нет, в интерфейсе показан RU (фолбэк). draft — черновик из глоссария, §3.5 спецификации или прежних строк бота; читать до выпуска. long — LV длиннее RU больше чем на 30 %: проверить, что помещается. Генерирует scripts/i18n-check.mjs --write-review, сверяет tests/i18n-parity.test.ts.",
   "counts": {
-    "ru": 5705,
-    "lvDraft": 5705,
+    "ru": 5700,
+    "lvDraft": 5700,
     "lvMissing": 0
   },
   "draft": {
@@ -3906,11 +3906,6 @@
     "montage.editor.wp2.drop.needSource": "draft",
     "montage.editor.wp2.drop.notMedia": "draft",
     "montage.editor.wp2.drop.over": "draft",
-    "montage.editor.wp2.drop.peopleHint": "draft",
-    "montage.editor.wp2.drop.peopleLater": "draft",
-    "montage.editor.wp2.drop.peopleNone": "draft",
-    "montage.editor.wp2.drop.peoplePresent": "draft",
-    "montage.editor.wp2.drop.peopleTitle": "draft",
     "montage.editor.wp2.drop.pickPiece": "draft",
     "montage.editor.wp2.drop.pickerHint": "draft",
     "montage.editor.wp2.drop.readOnly": "draft",

@@ -2,15 +2,15 @@
  * Own material over a montage (b-roll / photo inserts) passes the SAME gate as the «Свой материал» picker (09.12 review H1):
  *  — the material belongs to THIS business (or to none, «Общее»): a file that was already in the other brand's «Материалы» (the upload
  *    found it by SHA-256 and returned that brand's material) is refused, never inserted;
- *  — the organic publication gate (pool/consent.ts) passes: rights, hold, sensitive, minors, people checked and consented.
- * A b-roll clip the panel cut itself (`internal`, marks copied from its source) has no consent rows of its own: its source was checked
- * when it was cut, so only `people_no_consent` is forgiven for such a clip — everything else blocks it too.
- * Used by the b-roll route (before a clip is cut, and by the editor to ask «Есть ли люди в кадре?») and by the version save (only the
- * inserts the save ADDS are checked: an older project never stops saving because of a clip made before this rule).
+ *  — the organic publication gate (pool/consent.ts) passes on what is about the DATA: rights, hold, sensitive (health), minors, deleted.
+ * People in the frame are NOT a reason to refuse an insert (owner 10.12: the montage of Polar and HomeStory may show and use people —
+ * no «Есть ли люди в кадре?» question any more): `people_*` codes pass. The publication itself still has its own consent gate.
+ * Used by the b-roll route (before a clip is cut, and by the editor after a file is dropped) and by the version save (only the inserts
+ * the save ADDS are checked: an older project never stops saving because of a clip made before this rule).
  */
 import { checkMaterials } from "@/lib/pool/consent";
 import { materialOfAsset } from "@/lib/pool/gate";
-import type { GateCode } from "@/lib/pool/gate-text";
+import { montageInsertAllowed, type GateCode } from "@/lib/pool/gate-text";
 import { HttpError } from "@/lib/auth";
 import { t } from "@/i18n";
 
@@ -25,7 +25,7 @@ export async function insertCheck(assetId: string, business: string): Promise<In
   if (m.business && m.business !== business) return { ok: false, code: "other_business", text: t("montage.editor.wp2.gate.otherBusiness"), materialId: m.id, kind: m.kind, business: m.business };
   const [c] = await checkMaterials([m.id], "organic");
   const o = c?.outcome;
-  if (!o || o.ok || (m.internal && o.code === "people_no_consent")) return { ok: true, materialId: m.id, kind: m.kind, business: m.business };
+  if (!o || o.ok || montageInsertAllowed(o.code)) return { ok: true, materialId: m.id, kind: m.kind, business: m.business };
   return { ok: false, code: o.code, text: o.text, materialId: m.id, kind: m.kind, business: m.business };
 }
 

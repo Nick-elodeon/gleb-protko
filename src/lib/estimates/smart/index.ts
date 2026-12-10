@@ -265,24 +265,26 @@ function romanLines(it: RomanItem, ii: number, pos: SmartPosition, ctx: Ctx): { 
   const R = ctx.R;
   const a = R.roman.allowance;
   // Owner 10.12 (смета №427): the roman fabric is turned — it runs along the blind's width, the roll width covers the height. A narrow
-  // roll (Magic Velvet 1.40 m) does not cover H + allowance → several widths of fabric: (W + a) × n, n = ⌈(H + a) / roll⌉.
+  // roll (Magic Velvet 1.40 m) does not cover H + allowance → several widths of fabric: ⌈W + a⌉(step) × n, n = ⌈(H + a) / roll⌉.
   const roll = romanRollWidth(it, ctx);
   const pieces = ops.map((o) => (roll ? Math.max(1, Math.ceil(rq((o.height + a) / roll) - 1e-9)) : 1));
   const narrow = pieces.some((n) => n > 1);
   const rW = rq(ops.reduce((s2, o) => s2 + o.width, 0));
-  let A: number, rawA: number, romanFx: Fx, fWhy: string;
+  const st = subStep(R.roman.step);
+  let A: number, romanFx: Fx, fWhy: string;
   if (!narrow) {
-    rawA = rq(ops.reduce((s, o) => s + o.width + a, 0));
+    const rawA = rq(ops.reduce((s, o) => s + o.width + a, 0));
     A = ceilStep(rawA, R.roman.step);
-    romanFx = { t: ops.length > 1 ? `⌈{W} + {a} × {n}⌉${subStep(R.roman.step)}` : `⌈{W} + {a}⌉${subStep(R.roman.step)}`, v: { W: rW, a, ...(ops.length > 1 ? { n: ops.length } : {}) }, k: { a: "smart:roman.allowance" } };
+    romanFx = { t: ops.length > 1 ? `⌈{W} + {a} × {n}⌉${st}` : `⌈{W} + {a}⌉${st}`, v: { W: rW, a, ...(ops.length > 1 ? { n: ops.length } : {}) }, k: { a: "smart:roman.allowance" } };
     fWhy = why("roman.fabric", { w: ops.map((o) => fmt(o.width)).join(", "), a: fmt(a), step: fmt(R.roman.step), raw: fmt(rawA), q: fmt(A) });
   } else {
-    // as the owner and the sheets write it: «(2,70 + 0,32) × 2 полотна» = 6.04, without rounding (Tāme (364) H73 `=(D88+0.37)*4`)
-    rawA = rq(ops.reduce((s, o, i) => s + (o.width + a) * pieces[i], 0));
-    A = rawA;
-    romanFx = ops.length === 1 ? { t: "({W} + {a}) × {n}", v: { W: ops[0].width, a, n: pieces[0] }, k: { a: "smart:roman.allowance" } }
-      : { t: ops.map((_, i) => `({W${i + 1}} + {a}) × {n${i + 1}}`).join(" + "), v: { a, ...Object.fromEntries(ops.flatMap((o, i) => [[`W${i + 1}`, o.width], [`n${i + 1}`, pieces[i]]])) }, k: { a: "smart:roman.allowance" } };
-    fWhy = why("roman.fabricNarrow", { roll: fmt(roll!), parts: ops.map((o, i) => `(${fmt(o.width)} + ${fmt(a)}) × ${pieces[i]}`).join(" + "), h: ops.map((o) => fmt(o.height)).join(", "), a: fmt(a), q: fmt(A) });
+    // owner 10.12: rounded like every other fabric line — each width piece up to the roman step, then × n:
+    // «⌈2,70 + 0,32⌉₀.₀₅ × 2 = 3,05 × 2 = 6,10»
+    const piece = ops.map((o) => ceilStep(rq(o.width + a), R.roman.step));
+    A = rq(piece.reduce((s, p, i) => s + p * pieces[i], 0));
+    romanFx = ops.length === 1 ? { t: `⌈{W} + {a}⌉${st} × {n}`, v: { W: ops[0].width, a, n: pieces[0] }, k: { a: "smart:roman.allowance" } }
+      : { t: ops.map((_, i) => `⌈{W${i + 1}} + {a}⌉${st} × {n${i + 1}}`).join(" + "), v: { a, ...Object.fromEntries(ops.flatMap((o, i) => [[`W${i + 1}`, o.width], [`n${i + 1}`, pieces[i]]])) }, k: { a: "smart:roman.allowance" } };
+    fWhy = why("roman.fabricNarrow", { roll: fmt(roll!), parts: ops.map((o, i) => `⌈${fmt(o.width)} + ${fmt(a)}⌉ = ${fmt(piece[i])} × ${pieces[i]}`).join(" + "), h: ops.map((o) => fmt(o.height)).join(", "), a: fmt(a), step: fmt(R.roman.step), q: fmt(A) });
   }
   const lined = !!it.lining;
   const fp = fabricPrice(ctx, it.fabric, it.price, it.discountPct);

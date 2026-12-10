@@ -3,6 +3,7 @@ import { dropUnsupported, EstimateParseOutput, roughParse, romanTapeOf } from "@
 import { applyChoice, smartInputFromParse } from "@/lib/estimates/fill";
 import { suggestLines, SMART_CATALOG_SEED, type RomanItem } from "@/lib/estimates/smart";
 import type { CatalogItem } from "@/lib/estimates/types";
+import { evalFormula, renderFx } from "@/lib/estimates/formula";
 
 const CATALOG = SMART_CATALOG_SEED.map((x) => ({ ...x, id: x.code })) as CatalogItem[];
 
@@ -176,27 +177,30 @@ describe("декоративная лента на римской", () => {
 });
 
 describe("смета №427: узкая ткань на римской — ткань переворачиваем, берём несколько ширин", () => {
-  it("«кухня, окно 2.70 × 1.70, римская штора Magic Velvet» → Audums (2.70 + 0.32) × 2 = 6.04 m; one blind: one sewing, one mechanism", () => {
+  it("«кухня, окно 2.70 × 1.70, римская штора Magic Velvet» → Audums ⌈2.70 + 0.32⌉₀.₀₅ × 2 = 3.05 × 2 = 6.10 m (owner 10.12: rounded like other fabric); one blind: one sewing, one mechanism", () => {
     const { input, r } = calc("кухня, окно 2.70 × 1.70, римская штора Magic Velvet");
     expect(input.positions[0].items).toEqual([{ type: "roman", fabric: "Magic Velvet" }]);
     const l = r.positions[0].lines;
     const fab = l.find((x) => x.kind === "roman_fabric")!;
-    expect(fab.qty).toBe(6.04);
-    expect(fab.fx).toEqual({ t: "({W} + {a}) × {n}", v: { W: 2.7, a: 0.32, n: 2 }, k: { a: "smart:roman.allowance" } });
+    expect(fab.qty).toBe(6.1);
+    expect(fab.fx).toEqual({ t: "⌈{W} + {a}⌉₀.₀₅ × {n}", v: { W: 2.7, a: 0.32, n: 2 }, k: { a: "smart:roman.allowance" } });
+    expect(renderFx(fab.fx!)).toBe("⌈2.7 + 0.32⌉₀.₀₅ × 2");
+    expect(evalFormula(renderFx(fab.fx!))).toBe(6.1);
     expect(fab.why).toContain("узкая ткань 1.4 м");
+    expect(fab.why).toContain("⌈2.7 + 0.32⌉ = 3.05 × 2");
     expect(l.filter((x) => x.kind === "roman_work").map((x) => x.qty)).toEqual([4.59]);
     expect(l.filter((x) => x.kind === "mechanism").map((x) => x.veids)).toEqual(["2.70X1.70"]);
   });
 
   it("roll width said in the text overrides; a wide fabric stays one width (⌈W + 0.32⌉₀.₀₅, unchanged)", () => {
     const said = calc("кухня, окно 2.70 × 1.70, римская штора Dessi 12, ширина ткани 1.4").r.positions[0].lines.find((x) => x.kind === "roman_fabric")!;
-    expect(said.qty).toBe(6.04);
+    expect(said.qty).toBe(6.1);
     const wide = calc("кухня, окно 2.70 × 1.70, римская штора Dessi 12").r.positions[0].lines.find((x) => x.kind === "roman_fabric")!;
     expect(wide.qty).toBe(3.05);
     expect(wide.fx?.t).toBe("⌈{W} + {a}⌉₀.₀₅");
     // MV from the catalog row (data.rollWidth 1.4)
     const cat = [...CATALOG, { id: "mv", kind: "fabric", code: "fabric:mv", name: "MV", unit: "m", price: 2400, cost: null, data: { rollWidth: 1.4 } }] as CatalogItem[];
-    expect(suggestLines({ positions: [{ openings: [{ width: 1.5, height: 1.2 }], items: [{ type: "roman", fabric: "MV 2213", sewingRate: 3000 }] }] }, cat).positions[0].lines[0].qty).toBe(3.64);
+    expect(suggestLines({ positions: [{ openings: [{ width: 1.5, height: 1.2 }], items: [{ type: "roman", fabric: "MV 2213", sewingRate: 3000 }] }] }, cat).positions[0].lines[0].qty).toBe(3.7); // ⌈1.5 + 0.32⌉₀.₀₅ = 1.85 × 2
   });
 
   it("one window split into N blinds: each has its own fabric piece, sewing and mechanism", () => {
@@ -210,11 +214,11 @@ describe("смета №427: узкая ткань на римской — тк�
 });
 
 describe("«Magic Velvet» by name on a catalog seeded without the alias (live DB)", () => {
-  it("finds the MV item and its price; fabric stays (2.70 + 0.32) × 2 = 6.04 m unrounded", () => {
+  it("finds the MV item and its price; fabric ⌈2.70 + 0.32⌉₀.₀₅ × 2 = 6.10 m", () => {
     const old = [...CATALOG, { id: "mv", kind: "fabric", code: "fabric:mv", name: "MV", unit: "m", price: 2400, cost: null, data: { aliases: ["MV", "MV 2200"] } }] as CatalogItem[];
     for (const fabric of ["Magic Velvet", "magic velvet 2213", "Magic Velvets"]) {
       const fab = suggestLines({ positions: [{ openings: [{ width: 2.7, height: 1.7 }], items: [{ type: "roman", fabric, sewingRate: 3000 }] }] }, old).positions[0].lines.find((x) => x.kind === "roman_fabric")!;
-      expect(fab).toMatchObject({ qty: 6.04, price: 2400, sum: 14496 });
+      expect(fab).toMatchObject({ qty: 6.1, price: 2400, sum: 14640 });
       expect(fab.needs).toBeUndefined();
     }
   });

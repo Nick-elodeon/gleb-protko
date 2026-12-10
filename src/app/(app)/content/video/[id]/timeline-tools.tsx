@@ -13,6 +13,7 @@ import { Icon } from "@/components/ui";
 import { DEFAULT_MUSIC, type MontageDoc, type MontageInsert } from "@/lib/video-editor/doc";
 import { cutRange, rangeAt, type TlRef } from "@/lib/video-editor/timeline";
 import { hideCard, removeTimelineItem } from "@/lib/video-editor/editor-ui";
+import { montageInsertAllowed, type GateCode } from "@/lib/pool/gate-text";
 import { mergeWithNext, splitCard } from "@/lib/montage/grouping";
 import { loadGlossary, recordCorrection, saveGlossary } from "@/lib/montage/glossary";
 import { isPunchZoom, MAX_ZOOM, PUNCH_MAX, PUNCH_MIN } from "@/lib/montage/zoom";
@@ -262,7 +263,7 @@ export function InsertPicker({ ed, onClose, onPick, onUpload, initial, uploaded 
     let live = true;
     setItems(null); setError("");
     fetch(`/api/pool?biz=${ed.project.business}&kind=${kind}&limit=60`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j: { items: Card[] }) => { if (live) setItems(j.items.filter((m) => m.assetId && (!m.business || m.business === ed.project.business) && m.consent.organic === "ok")); })
+      .then((j: { items: Card[] }) => { if (live) setItems(j.items.filter((m) => m.assetId && (!m.business || m.business === ed.project.business) && montageInsertAllowed(m.consent.organic as GateCode | "ok"))); })
       .catch(() => { if (live) setError(tl("montage.ins.error")); });
     return () => { live = false; };
   }, [ed.project.business, kind]);

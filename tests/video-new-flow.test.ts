@@ -8,7 +8,7 @@ import {
   NEW_VIDEO_LIMITS, captionLangFromLink, speechLangFromLink, fileProblem, fitsEditor, keepMain, montageOrder, montageProblems, pickMain, readNewVideo, saveNewVideo,
   serverPercent, uploadPercent, type NewItem,
 } from "@/lib/video-editor/new-video";
-import { FROM_MATERIALS, jobSig, mainClipRule, mainFirst, mainSegments, openFromMaterialsJob } from "@/lib/video-editor/from-materials";
+import { FROM_MATERIALS, jobSig, mainClipRule, mainFirst, mainSegments, montageClipGate, openFromMaterialsJob } from "@/lib/video-editor/from-materials";
 import { mainEngines, recogniseMainOnServer, type MainSpeechDeps } from "@/lib/video-editor/main-speech";
 
 const file = (key: string, duration: number, bytes = 50e6): NewItem => ({ key, kind: "file", name: `${key}.mov`, bytes, duration });
@@ -129,11 +129,20 @@ describe("the browser model is not shown as «loading» for every window", () =>
 describe("controller fixes 09.12", () => {
   const fm = readFileSync("src/lib/video-editor/from-materials.ts", "utf8");
   const start = readFileSync("src/app/(app)/content/video/start.tsx", "utf8");
-  it("frames with people are never shown: the strict gate per clip, no aiAllowed override; the draft is AI-visible only if every clip passed", () => {
-    expect(fm).not.toContain("aiMayDescribe({ ...r.m, aiAllowed: true }");
-    expect(fm).toContain("const g = aiMayDescribe(r.m, { describePeopleless, assetClass: r.a.dataClass });");
+  it("owner 10.12: frames with people ARE shown to the montage AI (Polar and HomeStory, aiAllowed override); data hard stops stay", () => {
+    expect(fm).toContain("const g = montageClipGate(r.m, { describePeopleless, assetClass: r.a.dataClass });");
     expect(fm).toContain("if (framesOk.has(r.m.id)) {");
     expect(fm).toContain("frames: allFramesOk");
+    const base = { kind: "video", peopleState: "present", peopleSource: "human", aiAllowed: false, sensitive: false, minorsPossible: false, state: "ready", deletedAt: null } as never as Parameters<typeof montageClipGate>[0] & object;
+    const off = { describePeopleless: false, assetClass: "C1" };
+    for (const people of [{ peopleState: "present" }, { peopleState: "unknown", peopleSource: null }, { peopleState: "none", peopleSource: null }]) {
+      expect(montageClipGate({ ...base, ...people } as typeof base, off)).toEqual({ ok: true });
+    }
+    expect(montageClipGate({ ...base, minorsPossible: true }, off)).toEqual({ ok: false, reason: "minors" });
+    expect(montageClipGate({ ...base, sensitive: true }, off)).toEqual({ ok: false, reason: "sensitive" });
+    expect(montageClipGate(base, { describePeopleless: true, assetClass: "C3" })).toEqual({ ok: false, reason: "health_class" });
+    expect(montageClipGate({ ...base, state: "hold" } as typeof base, off)).toEqual({ ok: false, reason: "on_hold" });
+    expect(montageClipGate({ ...base, deletedAt: new Date() } as typeof base, off)).toEqual({ ok: false, reason: "deleted" });
   });
   it("one build at a time: only the same videos + main follow the running job; the screen asks ?open=1 before uploading", () => {
     expect(jobSig({ materialIds: ["a", "b"], mainId: "b" })).toBe(jobSig({ materialIds: ["b", "a"], mainId: "b" }));

@@ -123,6 +123,7 @@ export const estimateParserAgent = defineAgent({
     "Из описания заказа (внутри <untrusted>) собери черновик сметы штор: позиции (комната/окно), размеры в МЕТРАХ, виды полотен, ткани, карниз, доп. позиции, монтаж, доставка, клиент.",
     "Размеры бери только из текста; сантиметры переводи в метры (240 → 2.4). «2.40×2.60», «2,4 на 2,6» — ширина × высота. Не названо — null.",
     "Виды полотен: «тюль», «вуаль», Yildiz, Goksu, Peri, Vual — tulle; «плотные», «блэкаут», «затемнение», Blek, BO, Deko BO — blackout; «портьеры», бархат, коды «Mv…» — curtain; «римская» — roman.",
+    "«Римские жалюзи», «римские шторы», «римская штора», «romiešu žalūzijas / aizkari» — это ОДНО изделие: римская штора (roman). Не добавляй к нему отдельные жалюзи в extras. Жалюзи в extras — только если в тексте отдельно названы жалюзи (деревянные, рулонные, плиссе, горизонтальные…) помимо римской.",
     "Одна позиция = одно окно (или несколько одинаковых окон: windows). Тюль и плотные на одном окне — два блока одной позиции.",
     "Ткань называй как в facts.fabrics, если узнаётся (регистр и цвет как в тексте можно добавить); иначе как в тексте.",
     "«на ленте 1:2», «сборка 2» → fold 2; «1:1.5» → 1.5. Жалюзи и прочее, что не ткань штор и не карниз, — в extras. Карниз — только флаг cornice и corniceM.",
@@ -175,7 +176,8 @@ export function roughParse(text: string): EstimateParseOutput {
     const fold = /1\s*:\s*(\d(?:[.,]\d+)?)/.exec(part);
     if (fold) for (const b of blocks) if (b.kind !== "roman") b.fold = Number(fold[1].replace(",", "."));
     const cornice = /(?:карниз|шина|sliede|karnīz)\p{L}*\s*(\d+(?:[.,]\d+)?)?/iu.exec(part);
-    const blinds = /жалюзи|žalūzij|рулонн|плиссе/iu.test(part);
+    // owner 10.12: «римские жалюзи» is ONE roman product — the word «жалюзи» inside the roman phrase is not separate blinds
+    const blinds = /жалюзи|žalūzij|рулонн|плиссе/iu.test(part.replace(/(?:римск\p{L}*|romieš\p{L}*)\s+(?:жалюзи|žalūzij\p{L}*|штор\p{L}*|aizkar\p{L}*)/giu, " "));
     const windows = /(\d+)\s*(?:окн|окон|logi|logu)/iu.exec(part);
     positions.push({
       room, productType: blinds && !blocks.length ? "blinds" : roman ? "roman" : "curtains",

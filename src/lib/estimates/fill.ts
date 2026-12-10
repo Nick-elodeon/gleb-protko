@@ -24,7 +24,11 @@ export function smartInputFromParse(out: EstimateParseOutput): SmartInput {
     }
     if (p.productType === "roman" && !p.blocks.some((b) => b.kind === "roman")) items.push({ type: "roman", fabric: "" });
     if (p.cornice || p.corniceM) items.push({ type: "cornice", profile: "KS balts", ...(p.corniceM ? { length: p.corniceM } : {}) });
+    // owner 10.12 (смета №426): «римские жалюзи» = one roman product. A generic «жалюзи» extra (no type, no price) next to a roman
+    // item is the same thing read twice — never a second product.
+    const hasRoman = items.some((i) => i.type === "roman");
     for (const e of p.extras) {
+      if (hasRoman && isBlindText(e.name) && blindTypeOf(`${e.name} ${e.variant}`) === "other" && e.priceEur === null) continue;
       if (isBlindText(e.name) || p.productType === "blinds") items.push({ type: "blind", blind: blindTypeOf(`${e.name} ${e.variant}`), veids: e.variant || undefined, ...(e.qty ? { qty: e.qty } : {}), ...(e.priceEur !== null ? { price: Math.round(e.priceEur * 100) } : {}) });
       else items.push({ type: "extra", name: e.name, veids: e.variant, qty: e.qty ?? 1, price: e.priceEur !== null ? Math.round(e.priceEur * 100) : 0 });
     }

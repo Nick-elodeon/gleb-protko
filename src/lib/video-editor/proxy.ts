@@ -28,7 +28,7 @@ export const PROXY = {
   /** removed when not used for this long */
   maxAgeMs: 7 * 24 * 3600_000,
   /** all proxies together: the oldest go first above this */
-  maxBytes: 20 * 1024 ** 3,
+  maxBytes: 5 * 1024 ** 3, // small Lightsail disk: keep the proxy cache modest
   sweepEveryMs: 3600_000,
 } as const;
 

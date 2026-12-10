@@ -40,7 +40,7 @@ export function mainEngines(i: { business: Business; seconds: number; cloudProvi
  * Words of the main clip (its 16 kHz mono sound). `language`: the «Язык видео» the person picked (never guessed from the post).
  * Returns [] when nothing could recognise it (the director then picks by frames, and says so) — never throws.
  */
-export async function recogniseMainOnServer(c: { pcm: Float32Array; assetId: string | null; materialId: string }, o: { business: Business; language: Lang | undefined; userId: string | null; onNote?: (n: string) => void; log?: (l: string) => void }, deps: MainSpeechDeps = defaultDeps): Promise<{ words: Word[]; via: "stored" | "server" | "none"; engine?: string }> {
+export async function recogniseMainOnServer(c: { pcm: Float32Array; assetId: string | null; materialId: string }, o: { business: Business; language: Lang | undefined; userId: string | null; onNote?: (n: string) => void; log?: (l: string) => void }, deps: MainSpeechDeps = serverSpeechDeps): Promise<{ words: Word[]; via: "stored" | "server" | "none"; engine?: string }> {
   const log = o.log ?? (() => undefined);
   const toWords = (ws: readonly GWord[]) => fitWordsToSound(ws.map((w) => ({ text: w.text, start: w.start, end: w.end })), speechRegions(c.pcm, RATE)).map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
   if (c.assetId) {
@@ -77,8 +77,8 @@ function withTimeout<T>(ms: number, p: Promise<T>): Promise<T> {
   });
 }
 
-/** The real engines — the same calls as the editor's server job (speech-engines.ts startSpeechJob), without a project. */
-const defaultDeps: MainSpeechDeps = {
+/** The real engines — the same calls as the editor's server job (speech-engines.ts startSpeechJob), without a project. Exported for the tests. */
+export const serverSpeechDeps: MainSpeechDeps = {
   stored: async (assetId, language) => {
     const { storedSpeech } = await import("./speech-store");
     const m = await storedSpeech([assetId], language);
@@ -107,16 +107,22 @@ const defaultDeps: MainSpeechDeps = {
       return a.aligned ? { words: a.words, name: `gemini text + ${a.model} times` } : heard;
     }
     const { withWhisperSlot, whisperWordsRaw } = await import("./whisper-local");
+    // the journal says where the time goes (10.12: 176 s for 19 s of sound with no explanation): the wait for the one whisper slot
+    // (the background pool queue), then every whisper.cpp pass (detection / greedy / beam retry) with its wall time
+    const onWait = (ms: number) => i.log(`whisper: slot wait ${(ms / 1000).toFixed(1)} s`);
+    const t0 = Date.now();
     if (i.holes) {
       const words: GWord[] = [];
       for (const w of holeWindows(i.holes, seconds)) {
         const part = i.pcm.subarray(Math.floor(w.start * RATE), Math.ceil(w.end * RATE));
-        const r = await withWhisperSlot("montage", () => whisperWordsRaw(part, RATE, i.language, { timeoutMs: engineTimeoutMs(e, w.end - w.start) }));
+        const r = await withWhisperSlot("montage", (signal) => whisperWordsRaw(part, RATE, i.language, { timeoutMs: engineTimeoutMs(e, w.end - w.start), signal, log: i.log }), { onWait });
         words.push(...r.words.map((x) => ({ ...x, start: x.start + w.start, end: x.end + w.start })));
       }
+      i.log(`whisper (holes): ${((Date.now() - t0) / 1000).toFixed(1)} s in all`);
       return { words, name: "whisper.cpp (holes)" };
     }
-    const r = await withWhisperSlot("montage", () => whisperWordsRaw(i.pcm, RATE, i.language, { timeoutMs: engineTimeoutMs(e, seconds) }));
+    const r = await withWhisperSlot("montage", (signal) => whisperWordsRaw(i.pcm, RATE, i.language, { timeoutMs: engineTimeoutMs(e, seconds), signal, log: i.log }), { onWait });
+    i.log(`whisper: ${seconds.toFixed(1)} s of sound → ${r.words.length} words, ${((Date.now() - t0) / 1000).toFixed(1)} s in all (slot wait included)`);
     return { words: r.words, name: "whisper.cpp" };
   },
 };

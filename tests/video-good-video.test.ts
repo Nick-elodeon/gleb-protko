@@ -14,10 +14,11 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { readFileSync as readSrc } from "node:fs";
 import { and, eq } from "drizzle-orm";
 import { useTestEnv, resetDb } from "./setup-db";
-import { autoBroll, motionOf, normalizeSpeech, speechLevel, speechOutcome, strayBroll, wantsKeepWhole, withoutCuts, KEEP_WHOLE_NOTE } from "@/lib/video-editor/build-rules";
+import { autoBroll, balanceBroll, motionOf, normalizeSpeech, speechLevel, speechOutcome, strayBroll, wantsKeepWhole, withoutCuts, KEEP_WHOLE_NOTE } from "@/lib/video-editor/build-rules";
 import { speechSpans, rmsWindows } from "@/lib/video-editor/audio";
 import { docWithPlan } from "@/lib/video-editor/editor-ui";
-import { keepWholeRule, wholeCut } from "@/lib/video-editor/from-materials";
+import { cleanBroll, keepWholeRule, wholeCut } from "@/lib/video-editor/from-materials";
+import { smoothBroll } from "@/lib/video-editor/broll";
 
 useTestEnv();
 
@@ -93,6 +94,8 @@ async function docOf(projectId: string) {
 const words = (n: number, from = 0.6) => Array.from({ length: n }, (_, i) => ({ id: i, text: i === n - 1 ? "beigas." : `vārds${i}`, start: +(from + i * 0.45).toFixed(2), end: +(from + i * 0.45 + 0.35).toFixed(2) }));
 
 beforeAll(async () => {
+  // proxies of this run in their own folder (never the shared cache)
+  process.env.VIDEO_PROXY_DIR = (await import("node:fs")).mkdtempSync("/tmp/good-video-proxies-");
   MAIN = clip("main", 20, "testsrc2", voice(0.4));
   QUIET = clip("quiet", 12, "testsrc2", voice(0.01));
   MUTE_MAIN = clip("mute", 10, "testsrc2", "anullsrc=r=48000:cl=mono");
@@ -224,6 +227,56 @@ describe("подсъёмы: не теряются", () => {
   });
 });
 
+describe("подсъёмы: разнообразие и плотность (10.12: 13 с ролика, 2 подсъёма, c5 потерялся молча)", () => {
+  const clips = [1, 2, 3, 4, 5].map((clip) => ({ clip, duration: [0, 8, 30, 12, 20, 15][clip], motion: [{ t: 3, score: 20 }, { t: 6, score: 5 }] }));
+  it("наложение: предыдущий подсъём уступает место (обрезается), а не выбрасывается следующий; каждая потеря — с причиной", () => {
+    const drops: string[] = [];
+    // the live case: c3@1.8 for 3.2 s ran over c5@4.8 — c5 was dropped without a word
+    const r = cleanBroll([{ clip: 2, start: 4, end: 7.2, at: 1.8 }, { clip: 4, start: 2, end: 5, at: 4.8 }, { clip: 2, start: 10, end: 12.5, at: 7.2 }], [19, 8, 30, 12, 20, 15], 13.26, (b, why) => drops.push(`c${b.clip + 1}@${b.at}: ${why}`));
+    expect(r.map((b) => `c${b.clip + 1}@${b.at}`)).toEqual(["c3@1.8", "c5@4.8", "c3@7.2"]);
+    expect(r[0].end - r[0].start).toBeCloseTo(2.7, 3);
+    expect(drops).toEqual([]);
+    // an insert that cannot give way: the later one goes, with the reason
+    cleanBroll([{ clip: 1, start: 0, end: 3, at: 2 }, { clip: 2, start: 0, end: 3, at: 2.5 }], [19, 8, 30], 13, (b, why) => drops.push(`c${b.clip + 1}@${b.at}: ${why}`));
+    expect(drops).toEqual([expect.stringMatching(/^c3@2\.5: overlaps c2@2 and it cannot give way/u)]);
+    const late: string[] = [];
+    smoothBroll([{ clip: 1, start: 0, end: 3, at: 12.5 }], [], 13.26, [19, 8], [], (b, why) => late.push(why));
+    expect(late[0]).toMatch(/left on screen/u);
+  });
+  it("плотность: 13 с ролика → 3 подсъёма после хука из ≥ 2 разных клипов, не два одинаковых подряд", () => {
+    const r = balanceBroll({ pieces: [{ clip: 2, start: 4, end: 6.4, at: 2.4 }], outSec: 13.26, clips });
+    expect(r.want).toBe(3);
+    expect(r.pieces).toHaveLength(3);
+    for (const p of r.pieces) { expect(p.at).toBeGreaterThanOrEqual(2); expect(p.end - p.start).toBeGreaterThanOrEqual(1.8 - 1e-6); expect(p.at + p.end - p.start).toBeLessThanOrEqual(13.26 - 0.5 + 1e-6); }
+    expect(new Set(r.pieces.map((p) => p.clip)).size).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < r.pieces.length; i++) {
+      expect(r.pieces[i].clip).not.toBe(r.pieces[i - 1].clip);
+      expect(r.pieces[i].at).toBeGreaterThanOrEqual(r.pieces[i - 1].at + (r.pieces[i - 1].end - r.pieces[i - 1].start) + 2 - 1e-6);
+    }
+    expect(r.notes.filter((n) => /^added/u.test(n))).toHaveLength(2);
+    // a director's insert that leaves less room: still 2–3, never fewer than 2
+    expect(balanceBroll({ pieces: [{ clip: 2, start: 4, end: 7, at: 5 }], outSec: 13.26, clips }).pieces.length).toBeGreaterThanOrEqual(2);
+    // nothing from the director: still 3, round-robin over the given clips
+    const none = balanceBroll({ pieces: [], outSec: 13.26, clips });
+    expect(none.pieces.map((p) => p.clip)).toEqual(expect.arrayContaining([expect.any(Number)]));
+    expect(new Set(none.pieces.map((p) => p.clip)).size).toBe(3);
+    // 30 s → about one per 4 s
+    expect(balanceBroll({ pieces: [], outSec: 30, clips }).pieces.length).toBeGreaterThanOrEqual(6);
+  });
+  it("тот же клип два раза подряд → второй берёт другой, наименее использованный клип (та же длина, живая часть)", () => {
+    const r = balanceBroll({ pieces: [{ clip: 2, start: 4, end: 6.4, at: 2.5 }, { clip: 2, start: 10, end: 12.4, at: 6.5 }, { clip: 3, start: 1, end: 3, at: 10.4 }], outSec: 13.26, clips });
+    expect(r.pieces.map((p) => p.clip)).toEqual([2, 1, 3]);
+    expect(r.pieces[1].end - r.pieces[1].start).toBeCloseTo(2.4, 3);
+    expect(r.notes[0]).toMatch(/same clip as the insert before → c2/u);
+  });
+  it("лицо говорящего (keepFace) и один клип подсъёма: правила соблюдены", () => {
+    const r = balanceBroll({ pieces: [], outSec: 13.26, clips: [clips[0]], faces: [{ start: 2, end: 8 }] });
+    for (const p of r.pieces) expect(p.at >= 8 || p.at + (p.end - p.start) <= 2).toBe(true);
+    expect(r.pieces.length).toBeGreaterThanOrEqual(1);
+    expect(balanceBroll({ pieces: [], outSec: 13, clips: [] }).pieces).toEqual([]);
+  });
+});
+
 // ------------------------------------------------------------------ the build end to end
 
 const picks = (segments: Picks["segments"], broll: Picks["broll"] = []): Picks => ({ title: "Rīts pie ezera", summary: "Тест", genre: MONTAGE_GENRE, segments, broll });
@@ -243,7 +296,8 @@ describe("сборка: основное + подсъёмы (B)", () => {
     for (const x of doc.inserts!) { expect(x.start).toBeGreaterThanOrEqual(1.5); expect(x.kind).toBe("video"); }
     // both b-roll videos are on screen
     expect(new Set(r.broll.map((b) => b.clip))).toEqual(new Set([1, 2]));
-    expect(doc.buildLog?.some((l) => /placed by rule/u.test(l))).toBe(true);
+    expect(doc.buildLog?.some((l) => /^[\d.]+ s · b-roll: added c\d/u.test(l))).toBe(true);
+    expect(doc.buildLog?.some((l) => /b-roll plan: \d insert\(s\) from 2 clip\(s\)/u.test(l))).toBe(true);
     expect(v.note).toMatch(/подсъёмов \d/u);
     expect(doc.keepWhole).toBeUndefined();
     expect(doc.words.length).toBeGreaterThan(0);
@@ -264,12 +318,46 @@ describe("сборка: основное + подсъёмы (B)", () => {
       { clip: 0, start: 7, end: 14, why: "", keepFace: false, fragment: false },
     ], [{ clip: 1, start: 5, end: 7.5, at: 11.5, why: "деталь" }]);
     const r = await fm.buildFromMaterials(owner(), { business: "polar", materialIds: [m.materialId, b1.materialId], mainId: m.materialId, language: "lv", speechLanguage: "lv", request: "Rīta video", aiConsent: true }, () => undefined);
-    expect(r.broll.filter((b) => b.clip === 1).length).toBe(2);
+    // the stray piece and the director's own insert both stay (the density rule may add one more of this only b-roll video)
+    expect(r.broll.filter((b) => b.clip === 1).length).toBeGreaterThanOrEqual(2);
+    expect(r.broll.some((b) => Math.abs(b.at - 11.5) < 0.6)).toBe(true);
     expect(r.segments.every((sg) => sg.clip === 0)).toBe(true);
     const doc = (await docOf(r.projectId)).doc as { buildLog?: string[] };
     expect(doc.buildLog?.some((l) => /put 1 b-roll piece/u.test(l))).toBe(true);
-    expect(doc.buildLog?.some((l) => /placed by rule/u.test(l))).toBe(false);
   }, 180_000);
+});
+
+describe("сборка: 4K-подсъём через прокси, повторная сборка берёт готовый прокси; журнал со временем шагов", () => {
+  it("4K b-roll: стоп-кадры по ключевым кадрам, прокси делается пока думает режиссёр и переиспользуется следующей сборкой", async () => {
+    const big = `${DIR}/big4k.mp4`;
+    execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-t", "6", "-i", "testsrc2=s=2160x3840:r=10", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "35", "-g", "10", "-sc_threshold", "0", "-pix_fmt", "yuv420p", big]);
+    const m = await material(MAIN, "IMG_2454.MOV"), b4k = await material(readFileSync(big), "IMG_2455.MOV");
+    speech.words = words(30);
+    const go = async () => {
+      ai.picks = picks([{ clip: 0, start: 0.5, end: 14, why: "", keepFace: false, fragment: false }], [{ clip: 1, start: 1, end: 3.5, at: 4, why: "деталь" }]);
+      return fm.buildFromMaterials(owner(), { business: "polar", materialIds: [m.materialId, b4k.materialId], mainId: m.materialId, language: "lv", speechLanguage: "lv", request: "Rīta video", aiConsent: true }, () => undefined);
+    };
+    const r1 = await go();
+    const log1 = ((await docOf(r1.projectId)).doc as { buildLog: string[] }).buildLog.join("\n");
+    expect(r1.inserts).toBeGreaterThanOrEqual(2);
+    expect(log1).toMatch(/clip 2 \(b-roll\): 6\.0 s 2160×3840, source as is, frames \d+/u);
+    expect(log1).toMatch(/b-roll clip 2 proxy 2160×3840 6\.0 s → 1080×1920 in [\d.]+ s/u);
+    // where the time went: every step has its seconds
+    expect(log1).toMatch(/main speech: 30 words via server \(whisper\.cpp\) in [\d.]+ s/u);
+    expect(log1).toMatch(/director: [\d.]+ s/u);
+    expect(log1).toMatch(/render: 1 piece\(s\) in one pass, [\d.]+ s/u);
+    expect(log1).toMatch(/b-roll clips: \d of \d in [\d.]+ s/u);
+    // the b-roll clips are 1080×1920 cut from the proxy
+    const doc1 = (await docOf(r1.projectId)).doc as { inserts: Array<{ assetId: string }> };
+    const [ins] = await D().select().from(S().assets).where(eq(S().assets.id, doc1.inserts[0].assetId));
+    const p = await video.probe(`/tmp/polar-test-storage/${ins.storageKey}`);
+    expect([p.width, p.height]).toEqual([1080, 1920]);
+    // the second build of the same videos: the proxy is ready, nothing is decoded from the 4K original again
+    const r2 = await go();
+    const log2 = ((await docOf(r2.projectId)).doc as { buildLog: string[] }).buildLog.join("\n");
+    expect(log2).toMatch(/clip 2 \(b-roll\): 6\.0 s 2160×3840, proxy reused/u);
+    expect(log2).not.toMatch(/proxy 2160×3840 6\.0 s →/u);
+  }, 240_000);
 });
 
 describe("сборка «не резать» и пустые титры (A)", () => {

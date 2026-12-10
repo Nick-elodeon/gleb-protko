@@ -198,6 +198,31 @@ export async function withWhisperSlot<T>(prio: WhisperPriority, fn: (signal: Abo
   } finally { outer?.removeEventListener("abort", onOuter); }
 }
 
+/**
+ * A person waits for this whole job (the server montage build, 10.12: 9 min for a 13 s reel): the PRIORITY key is held shared from start to
+ * end, not only while whisper runs — the background pool transcription does not start a file meanwhile and a running one is stopped (it
+ * took the 2 cores the build's ffmpeg and whisper need). Without the database lock (tests, WHISPER_NO_DB_LOCK) `fn` just runs.
+ */
+export async function whileInteractive<T>(fn: () => Promise<T>): Promise<T> {
+  if (process.env.WHISPER_NO_DB_LOCK === "1") return fn();
+  let held: (() => void) | null = null;
+  let lockTx: Promise<unknown> | null = null;
+  try {
+    const { db } = await import("@/lib/db");
+    const { sql } = await import("drizzle-orm");
+    const ready = new Promise<void>((ok, fail) => {
+      lockTx = db().transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock_shared(${PRIORITY_KEY})`);
+        ok();
+        await new Promise<void>((release) => { held = release; });
+      }).catch((e) => { fail(e); });
+    });
+    await ready;
+  } catch { held = null; /* no database lock: the build still runs (the background then only yields while whisper waits) */ }
+  try { return await fn(); }
+  finally { (held as (() => void) | null)?.(); await (lockTx as Promise<unknown> | null)?.catch(() => undefined); }
+}
+
 /** 16 kHz mono float samples → words. `language`: "auto" detects it. One whisper run at a time (montage priority, see `withWhisperSlot`). */
 export const whisperWords = (samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en" = "auto", prio: WhisperPriority = "montage") =>
   withWhisperSlot(prio, (signal) => whisperWordsRaw(samples, rate, language, { signal }));
@@ -218,11 +243,13 @@ export function whisperDecodeArgs(beam: boolean): string[] {
  * the words pass the loop guard (lib/montage/asr-guard.ts), and only the stretches it flags are decoded again with beam search (08.12:
  * beam 5 over a whole clip sat at «93%» for 6+ minutes). `onProgress` 0..1 from whisper.cpp's own progress; `timeoutMs` stops it.
  */
-export async function whisperWordsRaw(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en" = "auto", opts: { beam?: boolean; onProgress?: (p: number) => void; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<{ words: LocalWord[]; language: string | null; unrecognised?: GuardSpan[] }> {
+export async function whisperWordsRaw(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en" = "auto", opts: { beam?: boolean; onProgress?: (p: number) => void; timeoutMs?: number; signal?: AbortSignal;
+  /** every whisper.cpp pass with its wall time (detection / greedy / beam retry of a loop): the build journal says where the time went */
+  log?: (line: string) => void } = {}): Promise<{ words: LocalWord[]; language: string | null; unrecognised?: GuardSpan[] }> {
   let lang = language;
   const r = await guardedDecode(async (beam, span) => {
     const from = span ? Math.max(0, Math.floor(span.start * rate)) : 0, to = span ? Math.min(samples.length, Math.ceil(span.end * rate)) : samples.length;
-    const r = await whisperDecode(samples.subarray(from, to), rate, lang, beam, span ? undefined : opts.onProgress, opts.timeoutMs, WHISPER_MODEL, opts.signal);
+    const r = await whisperDecode(samples.subarray(from, to), rate, lang, beam, span ? undefined : opts.onProgress, opts.timeoutMs, WHISPER_MODEL, opts.signal, opts.log);
     if (r.language === "lv" || r.language === "ru" || r.language === "en") lang = r.language; // the retry keeps the detected language
     const off = from / rate;
     return { ...r, words: r.words.map((w) => ({ ...w, start: +(w.start + off).toFixed(3), end: +(w.end + off).toFixed(3) })) };
@@ -272,8 +299,9 @@ export function dtwPresetOf(model: string): string {
   return m[1].replace(/-/gu, ".") + (m[2] ?? "");
 }
 
-async function whisperDecode(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en", beam: boolean, onProgress?: (p: number) => void, timeoutMs?: number, model = WHISPER_MODEL, signal?: AbortSignal): Promise<{ words: LocalWord[]; language: string | null }> {
+async function whisperDecode(samples: Float32Array, rate: number, language: "auto" | "lv" | "ru" | "en", beam: boolean, onProgress?: (p: number) => void, timeoutMs?: number, model = WHISPER_MODEL, signal?: AbortSignal, log?: (line: string) => void): Promise<{ words: LocalWord[]; language: string | null }> {
   if (rate !== 16_000) throw new Error("whisper needs 16 kHz");
+  const sec = (samples.length / rate).toFixed(1), name = path.basename(model).replace(/^ggml-|\.bin$/gu, "");
   const base = path.join(tmpdir(), `wh-${randomUUID()}`);
   const wav = `${base}.wav`;
   await writeFile(wav, Buffer.from(encodeWav16(samples)));
@@ -281,12 +309,16 @@ async function whisperDecode(samples: Float32Array, rate: number, language: "aut
     // one language for the whole clip: «auto» decided per 30 s window and mixed Russian/English garbage into Latvian speech
     let lang: string = language;
     if (language === "auto") {
-      const log = await run(WHISPER_BIN, ["-m", model, "-f", wav, "-l", "auto", "-dl", "-t", String(whisperThreads()), "-np"], { signal }).catch((e) => { if (e instanceof WhisperAborted) throw e; return ""; });
-      const m = /auto-detected language:\s*([a-z]{2})/u.exec(log);
+      const t0 = Date.now();
+      const out = await run(WHISPER_BIN, ["-m", model, "-f", wav, "-l", "auto", "-dl", "-t", String(whisperThreads()), "-np"], { signal }).catch((e) => { if (e instanceof WhisperAborted) throw e; return ""; });
+      const m = /auto-detected language:\s*([a-z]{2})/u.exec(out);
       lang = m && ["lv", "ru", "en"].includes(m[1]) ? m[1] : "lv";
+      log?.(`whisper ${name}: language detection (no «Язык видео» given) → ${lang}, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     }
+    const t1 = Date.now();
     await run(WHISPER_BIN, ["-m", model, "-f", wav, "-l", lang, "-t", String(whisperThreads()),
       ...whisperDecodeArgs(beam), "-dtw", dtwPresetOf(model), "-ojf", "-of", base, "-np", ...(onProgress ? ["-pp"] : [])], { onProgress, timeoutMs, signal });
+    log?.(`whisper ${name}: ${beam ? "beam 5" : "greedy"} ${lang} on ${sec} s of sound, ${whisperThreads()} threads — ${((Date.now() - t1) / 1000).toFixed(1)} s (model load + decode)`);
     const j = JSON.parse(await readFile(`${base}.json`, "utf8")) as WhisperJson;
     const r = wordsFromWhisperTokens(j) ?? wordsFromWhisperJson(j);
     return { ...r, language: lang === "auto" ? r.language : lang };

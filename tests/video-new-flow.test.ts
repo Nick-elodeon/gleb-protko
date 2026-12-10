@@ -153,7 +153,9 @@ describe("controller fixes 09.12", () => {
   it("disk: limits from the pool before download, b-roll fetched lazily and removed, stale dirs swept; main-speech failure is said", () => {
     expect(fm.indexOf("if (totalSec > FROM_MATERIALS.maxTotalSec)")).toBeLessThan(fm.indexOf("objectToFile(r.a.storageKey, dir)"));
     // 10.12: only the working copy leaves the disk — never the stored original (local storage gave the stored file itself)
-    expect(fm).toContain("if (broll) { await dropWorkingCopy(file, dir); c.file = \"\"; }");
+    // (10.12 proxies: a cached proxy / the stored file is never dropped, only a download into the build's folder)
+    expect(fm).toContain("if (broll) await dropIfCopy(c);");
+    expect(fm).toContain("if (c.file && !c.proxied && (await dropWorkingCopy(c.file, dir))) c.file = \"\";");
     expect(fm).toContain("if (!c.file) c.file = await objectToFile(c.storageKey, dir);");
     expect(fm).toContain("await sweepStaleDirs()");
     expect(fm).toContain("Распознать речь не удалось — титров нет: откройте ролик и нажмите «Повторить» во вкладке «Титры».");

@@ -15,6 +15,7 @@ import { toProject, type MontageDoc } from "@/lib/video-editor/doc";
 import { ACCEPTED_VIDEO_EXT, VIDEO_LIMITS } from "@/lib/video-editor/limits";
 import { decodeAudio, decodeVideoAudio, speechWave, analyzeAudio, probeVideoFile, type AudioAnalysis, type DecodedAudio } from "@/lib/video-editor/client/media";
 import { deleteFile, getFile, musicKey, putFile, sourceKey } from "@/lib/video-editor/client/idb";
+import { browserWake, fetchInParts, loadSource } from "@/lib/video-editor/client/source-load";
 import { fetchLibraryTrack } from "@/lib/video-editor/client/music";
 import { asrErrorMessage, transcribeWords, type AsrProgress } from "@/lib/video-editor/client/asr";
 import { cloudCaptionWords, refineCaptionWords, startEarlyTranscript, type CloudAsrConfig } from "@/lib/montage/cloud-asr";
@@ -80,34 +81,6 @@ const TABS = [
   { id: "publish", label: () => tl("montage.ed.tab.publish"), full: () => tl("montage.ed.tab.publishFull") },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
-
-/**
- * The source file from the panel, in 8 MB range requests with a retry each: one long download of a big video was cut off by the
- * network now and then ("Failed to fetch"), and the player stayed empty.
- */
-async function fetchInParts(url: string): Promise<Blob | null> {
-  const part = 8 * 1024 * 1024;
-  const parts: Blob[] = [];
-  let type = "video/mp4", size = Infinity;
-  for (let start = 0; start < size; start += part) {
-    let ok = false;
-    for (let attempt = 0; attempt < 3 && !ok; attempt++) {
-      try {
-        const r = await fetch(url, { headers: { range: `bytes=${start}-${start + part - 1}` } });
-        if (r.status === 200) return await r.blob(); // the server ignored the range: the whole file came
-        if (r.status !== 206) return null;
-        const total = Number(/\/(\d+)$/u.exec(r.headers.get("content-range") ?? "")?.[1]);
-        if (Number.isFinite(total)) size = total;
-        type = r.headers.get("content-type") ?? type;
-        parts.push(await r.blob());
-        ok = true;
-      } catch { /* retry this part */ }
-    }
-    if (!ok) return null;
-    if (size === Infinity) break;
-  }
-  return new Blob(parts, { type });
-}
 
 export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUrl, referenceEnabled, cloudAsr }: EditorProps) {
   const [hist, setHist] = useState<History<MontageDoc>>(() => historyOf(doc));
@@ -186,10 +159,12 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
   const uploadedSrc = useRef(false);
   const attach = useCallback(async (f: File, remember: boolean) => {
     try {
-      const m = await probeVideoFile(f);
+      // a probe that never answers (a tab woken from sleep) must not keep «Ищу видеофайл…» forever
+      const m = await probeVideoFile(f, AbortSignal.timeout(20_000));
       if (Math.abs(m.duration - doc.duration) > Math.max(0.5, doc.duration * 0.02)) { setFileState("mismatch"); say(`Длительность файла ${m.duration.toFixed(1)} с, а в проекте ${doc.duration.toFixed(1)} с. Это другой ролик.`, "bad"); return; }
       if (f.size > VIDEO_LIMITS.maxBytes) { say("Файл больше 300 МБ.", "bad"); return; }
-      if (remember) await putFile(sourceKey(project.id), f);
+      // the copy in this browser is a shortcut for next time: never waited for (IndexedDB can hang after a sleep)
+      if (remember) void putFile(sourceKey(project.id), f);
       setFile(f); setMeta({ width: m.width, height: m.height }); setFileState("ready");
       // a file picked on this device and not on the server yet: it goes to the business's materials, so the project opens on any device
       // (also a file kept only in this browser's storage: the device that edited the project uploads it once)
@@ -206,20 +181,20 @@ export function Editor({ project, doc, canWrite, ai, brand, brandStyle, sourceUr
     } catch (e) { setFileState("missing"); say(errorMessage(e), "bad"); }
   }, [doc.duration, project.id, project.business, sourceUrl, canWrite, say]);
   useEffect(() => {
-    let live = true;
-    void getFile(sourceKey(project.id)).then(async (f) => {
-      if (!live) return;
-      if (f) { void attach(f, false); return; }
-      // Ролик собран ИИ из видео в боте (`?source=`): исходник лежит в материалах панели, берём его оттуда и запоминаем в браузере
-      if (sourceUrl) {
-        try {
-          const blob = await fetchInParts(sourceUrl);
-          if (blob && live) { void attach(new File([blob], "source.mp4", { type: blob.type || "video/mp4" }), true); return; }
-        } catch { /* нет доступа или сети: остаётся ручной выбор файла */ }
-      }
-      if (live) setFileState("missing");
+    // owner 10.12: a server-built reel (`?source=`, the project's pool video) loads from the server AT ONCE; the copy in this browser only
+    // wins if it answers within ~2 s (lib/video-editor/client/source-load.ts) — a lookup hanging after a sleep never blocks the editor
+    const ac = new AbortController();
+    void loadSource({
+      local: () => getFile(sourceKey(project.id)),
+      server: sourceUrl ? (signal) => fetchInParts(sourceUrl, { signal, wake: browserWake }) : null,
+      signal: ac.signal,
+    }).then((got) => {
+      if (ac.signal.aborted) return;
+      if (!got) { setFileState("missing"); return; }
+      const f = got.blob instanceof File ? got.blob : new File([got.blob], "source.mp4", { type: got.blob.type || "video/mp4" });
+      void attach(f, got.from === "server");
     });
-    return () => { live = false; };
+    return () => ac.abort();
   }, [project.id, attach, sourceUrl]);
 
   useEffect(() => {

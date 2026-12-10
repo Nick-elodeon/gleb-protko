@@ -36,13 +36,15 @@ const r3 = (x: number) => Math.round(x * 1000) / 1000;
  */
 export function smoothBroll(pieces: readonly BrollPiece[], words: readonly W[], outSec: number, clipDur: readonly number[],
   /** where the speaker must stay visible (keepFace, output seconds): stretching never runs back over them (controller 07.12) */
-  faces: readonly { start: number; end: number }[] = []): BrollPiece[] {
+  faces: readonly { start: number; end: number }[] = [],
+  /** every piece left out, with the reason (the build journal: no b-roll vanishes without a word, owner 10.12) */
+  onDrop?: (p: BrollPiece, why: string) => void): BrollPiece[] {
   const starts = words.map((w) => w.start), ends = words.map((w) => w.end);
   const near = (t: number, pts: number[]) => { let best = t, bd: number = BROLL.snap; for (const p of pts) { const d = Math.abs(p - t); if (d < bd) { bd = d; best = p; } } return best; };
   const out: BrollPiece[] = [];
   for (const raw of [...pieces].sort((a, b) => a.at - b.at)) {
     const d = clipDur[raw.clip];
-    if (d === undefined) continue;
+    if (d === undefined) { onDrop?.(raw, "unknown clip"); continue; }
     let at = Math.max(BROLL.notBefore, near(raw.at, starts));
     let len = Math.min(BROLL.maxLen, raw.end - raw.start);
     let end = near(at + len, ends);
@@ -62,7 +64,7 @@ export function smoothBroll(pieces: readonly BrollPiece[], words: readonly W[], 
     }
     len = Math.min(BROLL.maxLen, end - at);
     const start = Math.max(0, Math.min(raw.start, d - len));
-    if (len < BROLL.minLen - 1e-6 || start + len > d + 1e-6) continue;
+    if (len < BROLL.minLen - 1e-6 || start + len > d + 1e-6) { onDrop?.(raw, len < BROLL.minLen - 1e-6 ? `only ${Math.max(0, len).toFixed(1)} s left on screen (after the one before / the end)` : "past the end of its clip"); continue; }
     out.push({ clip: raw.clip, start: r3(start), end: r3(start + len), at: r3(at), ...(raw.why ? { why: raw.why } : {}) });
   }
   // last: off the faces — a b-roll that starts on a face is dropped, one running into it ends 0.1 s before; under 1.8 s it goes
@@ -70,11 +72,12 @@ export function smoothBroll(pieces: readonly BrollPiece[], words: readonly W[], 
     let end = b.at + (b.end - b.start);
     for (const f of faces) {
       if (f.end <= b.at + 1e-6 || f.start >= end - 1e-6) continue;
-      if (f.start <= b.at + 1e-6) return [];
+      if (f.start <= b.at + 1e-6) { onDrop?.(b, "starts on the speaker's face (keepFace)"); return []; }
       end = Math.min(end, f.start - 0.1);
     }
     const len = end - b.at;
-    return len < BROLL.minLen - 1e-6 ? [] : [{ ...b, end: r3(b.start + len) }];
+    if (len < BROLL.minLen - 1e-6) { onDrop?.(b, "too short before the speaker's face (keepFace)"); return []; }
+    return [{ ...b, end: r3(b.start + len) }];
   });
 }
 

@@ -174,3 +174,10 @@ export function docWithPlan(d: MontageDoc, plan: import("@/lib/montage/claude/pl
   // a revision rebuilds the plaques: the font the owner picked for one stays with it (a move is already in the plan's own position)
   return { ...d, cuts: d.keepWhole ? d.cuts : p.cuts, words: p.words, style: p.style, overlays: p.overlays, zooms: p.zooms, anims: deps.keepFonts(d.anims, p.anims as MontageDoc["anims"]), captionOff: p.captionOff, claude: plan } as MontageDoc;
 }
+
+/**
+ * «Можно показать ИИ кадры из видео» (owner 10.12: the montage AI may see frames with people, Polar and HomeStory alike): ON by default,
+ * remembered OFF only when the person unticks it. A new key: an «off» stored under the strict rule before 10.12 does not carry over.
+ */
+export const FRAMES_ALLOWED_KEY = "gp.claudeMontage.framesAllowed.v2";
+export const framesAllowedFrom = (stored: string | null | undefined): boolean => stored !== "0";

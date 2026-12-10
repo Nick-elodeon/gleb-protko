@@ -75,7 +75,10 @@ describe("the other audio paths use the same switch (source)", () => {
     expect(readFileSync("src/app/api/video/projects/[id]/transcript/route.ts", "utf8")).toContain("cloudAudioAllowedFor(project.business)");
     expect(readFileSync("src/lib/remix/run.ts", "utf8")).toContain("cloudAudioAllowedFor(run.business)");
     const fm = readFileSync("src/lib/video-editor/from-materials.ts", "utf8");
-    expect(fm).toContain("const speechBlocked = true;");
+    // 10.12: the dead per-window cloud transcription (behind «speechBlocked = true») is gone — the build has no cloud audio path at all;
+    // speech comes from stored words / main-speech.ts (cloudAudioAllowedFor) / whisper.cpp
+    expect(fm).not.toContain("transcribeAudio(");
     expect(fm).not.toContain("speechBlockedFor");
+    expect(readFileSync("src/lib/video-editor/main-speech.ts", "utf8")).toContain("cloudAudioAllowedFor(i.business)");
   });
 });

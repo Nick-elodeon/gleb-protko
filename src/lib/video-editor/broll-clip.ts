@@ -17,6 +17,7 @@ import { HttpError } from "@/lib/auth";
 import { objectToFile } from "@/lib/storage";
 import { probe } from "@/lib/video";
 import { clipWindow } from "./broll";
+import { cachedProxy } from "./proxy";
 
 const VF = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,format=yuv420p";
 
@@ -70,8 +71,10 @@ export async function brollFromMaterial(o: { assetId: string; start: number; len
   if (row.m.business && row.m.business !== o.business) throw new HttpError(403, "Это видео другого бизнеса.");
   const dir = await mkdtemp(path.join(tmpdir(), "broll-"));
   try {
-    const file = await objectToFile(row.a.storageKey, dir);
-    const dur = (await probe(file)).duration;
+    // the montage build's proxy of this video (proxy.ts) when it is ready: the 4K original is not decoded again for a short insert
+    const px = await cachedProxy(row.a.id, row.a.bytes);
+    const file = px?.file ?? await objectToFile(row.a.storageKey, dir);
+    const dur = px?.probe.duration ?? (await probe(file)).duration;
     const start = Math.max(0, Math.min(o.start, dur - 0.5));
     const len = Math.max(0.5, Math.min(o.len, dur - start));
     const name = row.m.title || row.a.originalName?.replace(/\.[^.]+$/u, "") || "видео";

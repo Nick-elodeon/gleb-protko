@@ -21,7 +21,7 @@ import type { Business } from "@/lib/db/schema";
 import type { MaterialItem } from "@/lib/db/schema/pool";
 import { HttpError, type Session } from "@/lib/auth";
 import { assertCan, can } from "@/lib/auth/can";
-import { askJson, transcribeAudio, AiUnavailable, aiReadyFor } from "@/lib/ai";
+import { askJson, AiUnavailable, aiReadyFor } from "@/lib/ai";
 import { escapeUntrusted } from "@/lib/ai/untrusted";
 import { aiMayDescribe, describePeoplelessOn, GATE_TEXT } from "@/lib/pool/gate";
 import { libraryMaterial } from "@/lib/pool/published-import";
@@ -29,8 +29,7 @@ import { storeSystemAsset } from "@/lib/assets";
 import { objectToFile } from "@/lib/storage";
 import { probe, type Probe } from "@/lib/video";
 import type { Word } from "@/lib/montage/types";
-import { ANALYSIS_RATE, encodeWav, rmsWindows, speechSpans, type Span } from "./audio";
-import { wordsFromText } from "./transcript";
+import { ANALYSIS_RATE, rmsWindows, speechSpans, type Span } from "./audio";
 import { groupWords } from "@/lib/montage/grouping";
 import { label, storeSheets, dropSheets, type StoredSheets } from "./frames";
 import { brandFor, CLAUDE_MONTAGE_AGENT } from "./claude-montage";
@@ -45,12 +44,13 @@ import { detectLanguage } from "./caption-text";
 import { fixLogLine, fixSpeechText } from "./speech-fix";
 export { correctedWords, correctionFloor, type CorrectionRejected } from "./speech-fix";
 import { smoothBroll } from "./broll";
+import { cachedProxy, ensureProxy, keyframeStills, proxySize, ProxyWarmer, renderCut, stillsOf, stillTimes, type WorkFile } from "./proxy";
 import { storeBrollClip } from "./broll-clip";
 import type { MontageInsert } from "./doc";
-import { whisperAvailable, whisperWordsRaw, withWhisperSlot, type LocalWord } from "./whisper-local";
+import { whileInteractive, whisperAvailable, whisperWordsRaw, withWhisperSlot, type LocalWord } from "./whisper-local";
 import { saveSpeech, storedSpeech } from "./speech-store";
 import { MONTAGE_OWNER_RULES, ownerRulesBlock } from "@/lib/content/owner-rules";
-import { autoBroll, buildLogger, motionOf, normalizeSpeech, speechLevel, speechOutcome, strayBroll, SILENT_DB, type MotionPoint, type SpeechStatus } from "./build-rules";
+import { balanceBroll, buildLogger, motionOf, normalizeSpeech, speechLevel, speechOutcome, strayBroll, SILENT_DB, type MotionPoint, type SpeechStatus } from "./build-rules";
 
 export const FROM_MATERIALS = {
   /** a main video + up to 9 b-roll (owner 09.12: «основное + 7–8 подсъёмов») */
@@ -214,19 +214,6 @@ async function still(file: string, t: number): Promise<Buffer> {
 
 const pcm = (file: string) => ff(["-i", file, "-vn", "-ac", "1", "-ar", String(ANALYSIS_RATE), "-f", "f32le", "pipe:1"]);
 
-const VF = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,format=yuv420p";
-
-async function renderPiece(src: string, hasAudio: boolean, s: ClipSeg, out: string, crf: number) {
-  const len = (s.end - s.start).toFixed(3);
-  const audioIn = hasAudio ? [] : ["-f", "lavfi", "-t", len, "-i", "anullsrc=r=48000:cl=stereo"];
-  await ff([
-    "-y", "-ss", s.start.toFixed(3), "-t", len, "-i", src, ...audioIn,
-    "-map", "0:v:0", "-map", hasAudio ? "0:a:0" : "1:a:0", "-vf", VF, "-threads", "2",
-    "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf), "-maxrate", "10M", "-bufsize", "20M", "-g", "60",
-    "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", "-shortest", "-movflags", "+faststart", out,
-  ]);
-}
-
 // ------------------------------------------------------------------ the run
 
 export type Stage = "prepare" | "speech" | "choose" | "render" | "save";
@@ -341,7 +328,9 @@ export function mainClipRule(main: number, clips: number): string {
   return `Клип ${main + 1} (clip=${main}) — ОСНОВНОЕ видео (с речью): ВСЕ segments только из него, в его порядке смысла. Остальные клипы — только подсъёмы (broll) поверх речи основного: их звук не используется, в segments их не ставь.`;
 }
 
-type Clip = { m: MaterialItem; name: string; file: string; storageKey: string; probe: Probe; spans: Span[]; pcm?: Float32Array; texts: ClipText[]; words: Word[]; stills: Array<{ t: number; jpeg: Buffer }>;
+type Clip = { m: MaterialItem; name: string;
+  /** the work file: the cached proxy (`proxied`), the stored source, or a download into the build's folder; "" = dropped for now */
+  file: string; proxied?: boolean; storageKey: string; assetId: string; bytes: number | null; probe: Probe; spans: Span[]; pcm?: Float32Array; texts: ClipText[]; words: Word[]; stills: Array<{ t: number; jpeg: Buffer }>;
   /** the sound has something voice-like (VAD after the gain): decides «нет речи» vs «не распозналось» when no word comes back */
   voiced?: boolean; motion?: MotionPoint[] };
 
@@ -370,20 +359,32 @@ const PICK_SCHEMA = {
 } as const;
 
 export type BrollSeg = { clip: number; start: number; end: number; at: number; why?: string };
-/** B-roll inserts: inside the output, after the hook, 1–5 s each, no overlaps, at most 10; the source range stays inside its clip. */
-export function cleanBroll(raw: readonly BrollSeg[], durations: readonly number[], outSec: number): BrollSeg[] {
+/**
+ * B-roll inserts: inside the output, after the hook, 1–5 s each, no overlaps, at most 10; the source range stays inside its clip. An insert
+ * that runs into the next one gives way (ends 0.3 s before it) when it keeps ≥ 1.5 s — otherwise the later one goes (10.12: c5@4.8 was lost
+ * under c3@1.8 with no trace). `onDrop`: every insert left out, with the reason.
+ */
+export function cleanBroll(raw: readonly BrollSeg[], durations: readonly number[], outSec: number, onDrop?: (b: BrollSeg, why: string) => void): BrollSeg[] {
   const out: BrollSeg[] = [];
-  const sorted = [...raw].filter((b) => Number.isInteger(b.clip) && durations[b.clip] !== undefined).sort((a, b) => a.at - b.at);
+  const sorted = [...raw].filter((b) => {
+    const ok = Number.isInteger(b.clip) && durations[b.clip] !== undefined;
+    if (!ok) onDrop?.(b, "unknown clip");
+    return ok;
+  }).sort((a, b) => a.at - b.at);
   for (const b of sorted) {
+    if (out.length >= 10) { onDrop?.(b, "more than 10 inserts"); continue; }
     const d = durations[b.clip];
     const start = Math.max(0, Math.min(d - 0.5, b.start));
     const at = Math.max(1.5, b.at);
     const len = Math.min(5, Math.max(0, Math.min(d, b.end) - start), outSec - 0.3 - at);
-    if (len < 1) continue;
+    if (len < 1) { onDrop?.(b, outSec - 0.3 - at < 1 ? `starts too late (${at.toFixed(1)} of ${outSec.toFixed(1)} s)` : "shorter than 1 s"); continue; }
     const prev = out[out.length - 1];
-    if (prev && at < prev.at + (prev.end - prev.start) + 0.3) continue;
+    if (prev && at < prev.at + (prev.end - prev.start) + 0.3) {
+      const keep = at - 0.3 - prev.at;
+      if (keep >= 1.5) prev.end = +(prev.start + keep).toFixed(3);
+      else { onDrop?.(b, `overlaps c${prev.clip + 1}@${prev.at} and it cannot give way`); continue; }
+    }
     out.push({ clip: b.clip, start: +start.toFixed(3), end: +(start + len).toFixed(3), at: +at.toFixed(3), why: b.why });
-    if (out.length >= 10) break;
   }
   return out;
 }
@@ -411,7 +412,7 @@ export function faceRangesOnOutput(faces: readonly ClipSeg[], tight: readonly Cl
  * B-roll never covers the speaker where the director said the face matters (owner 07.12: the interview «Robert, ko vari pateikt?» …
  * stays whole and visible). An insert that overlaps such a range is shortened to the free part before it (kept when ≥ 1 s) or dropped. Pure.
  */
-export function brollOffFaces(broll: readonly BrollSeg[], faces: readonly { start: number; end: number }[]): BrollSeg[] {
+export function brollOffFaces(broll: readonly BrollSeg[], faces: readonly { start: number; end: number }[], onDrop?: (b: BrollSeg, why: string) => void): BrollSeg[] {
   const out: BrollSeg[] = [];
   for (const b of broll) {
     let end = b.at + (b.end - b.start);
@@ -421,7 +422,7 @@ export function brollOffFaces(broll: readonly BrollSeg[], faces: readonly { star
       if (f.start <= b.at + 1e-6) { drop = true; break; }
       end = Math.min(end, f.start - 0.1);
     }
-    if (drop || end - b.at < 1) continue;
+    if (drop || end - b.at < 1) { onDrop?.(b, drop ? "starts on the speaker's face (keepFace)" : "under 1 s before the speaker's face (keepFace)"); continue; }
     out.push({ ...b, end: +(b.start + (end - b.at)).toFixed(3) });
   }
   return out;
@@ -517,7 +518,7 @@ export function dropFragments(segs: readonly ClipSeg[], wordsOf: (clip: number) 
  * ending → pauses over 0.6 s and swear words cut → b-roll moved onto the tightened timeline → b-roll off the faces the director marked.
  * `chosenSec`: length before the pauses were cut.
  */
-export function assembleCut(picks: { segments?: ClipSeg[]; broll?: BrollSeg[] }, clips: ReadonlyArray<{ duration: number; words: readonly Word[]; spans: readonly Span[] }>) {
+export function assembleCut(picks: { segments?: ClipSeg[]; broll?: BrollSeg[] }, clips: ReadonlyArray<{ duration: number; words: readonly Word[]; spans: readonly Span[] }>, onDrop?: (b: BrollSeg, why: string) => void) {
   const durations = clips.map((c) => c.duration);
   const phrasesOfClip = (c: (typeof clips)[number]) => (c.words.length ? phrasesFromWords(c.words) : phrasesOf(c.spans));
   // the director's own timeline (b-roll `at` is given on it)
@@ -531,13 +532,13 @@ export function assembleCut(picks: { segments?: ClipSeg[]; broll?: BrollSeg[] },
   });
   const chosen = dropFragments(cleanSegments(snapped, durations), (ci) => clips[ci]?.words ?? []);
   const chosenSec = +chosen.reduce((n, x) => n + x.end - x.start, 0).toFixed(2);
-  const brollRaw = cleanBroll(picks.broll ?? [], durations, directedSec);
+  const brollRaw = cleanBroll(picks.broll ?? [], durations, directedSec, onDrop);
   // owner's rules (06.12): speech without pauses; b-roll follows its moment
   const segments = tightenByWords(chosen, (ci) => clips[ci]?.words ?? []);
   const seconds = +segments.reduce((n, x) => n + x.end - x.start, 0).toFixed(2);
   // the speaker stays visible where the director said so (interview, the hook to camera): b-roll is cut back or dropped there
   const faces = faceRangesOnOutput(chosen.filter((x) => x.keepFace), segments);
-  const broll = brollOffFaces(cleanBroll(brollRaw.map((b) => ({ ...b, at: remapTime(b.at, directed, segments) })), durations, seconds), faces);
+  const broll = brollOffFaces(cleanBroll(brollRaw.map((b) => ({ ...b, at: remapTime(b.at, directed, segments) })), durations, seconds, onDrop), faces, onDrop);
   return { chosen, chosenSec, segments, seconds, broll, faces };
 }
 
@@ -545,10 +546,11 @@ export function assembleCut(picks: { segments?: ClipSeg[]; broll?: BrollSeg[] },
  * «Не резать» (owner 10.12: Polar, one edited video, «просто графику и титры» came back cut): the main clip whole — one piece 0…duration,
  * no pause removal; b-roll only from the OTHER clips (none over an edited video when no extra footage was given), after the hook. Pure.
  */
-export function wholeCut(main: number, durations: readonly number[], broll: readonly BrollSeg[]) {
+export function wholeCut(main: number, durations: readonly number[], broll: readonly BrollSeg[], onDrop?: (b: BrollSeg, why: string) => void) {
   const d = +(durations[main] ?? 0).toFixed(3);
   const segments: ClipSeg[] = [{ clip: main, start: 0, end: d }];
-  return { chosen: segments, chosenSec: d, segments, seconds: d, broll: cleanBroll(broll.filter((b) => b.clip !== main), durations, d), faces: [] as Array<{ start: number; end: number }> };
+  for (const b of broll) if (b.clip === main) onDrop?.(b, "from the main video itself («не резать»: b-roll only from the other videos)");
+  return { chosen: segments, chosenSec: d, segments, seconds: d, broll: cleanBroll(broll.filter((b) => b.clip !== main), durations, d, onDrop), faces: [] as Array<{ start: number; end: number }> };
 }
 
 /** The line for the director on a «не резать» build. */
@@ -660,35 +662,70 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
   const needBytes = main !== null ? (picked[0]?.a.bytes ?? 0) + biggest + 600 * 1024 ** 2 : totalBytes + 600 * 1024 ** 2;
   const free = await freeBytes(tmpdir());
   if (free !== null && free < needBytes) throw new HttpError(507, `На сервере не хватает места для этих видео (нужно ≈${Math.ceil(needBytes / 1024 ** 3)} ГБ). Уберите часть подсъёмов или попробуйте позже.`);
-  // the old per-window cloud transcription below stays off: speech comes from stored words / the server engines (main-speech.ts) /
-  // whisper.cpp (recogniseClips), the brand rule for the cloud is cloudAudioAllowedFor (Polar: our server only)
-  const speechBlocked = true;
   const dir = await mkdtemp(path.join(tmpdir(), "from-mat-"));
   let costCents = 0;
+  let stopWarm = () => undefined as void;
   try {
     // 0. Claude must be able to answer before minutes of downloading and recognition (an empty account failed only at the end)
     const notReady = await aiReadyFor(CLAUDE_MONTAGE_AGENT, "main");
     if (notReady) throw new HttpError(503, notReady);
-    // 1. files, probe, frames, voiced spans
+    // 1. files, probe, frames, voiced spans. A 4K source is decoded ONCE into a cached proxy (proxy.ts: 1080×1920, reused by later builds);
+    //    stills, the speech sound and every render read the proxy (10.12: 9 min for a 13 s reel from six iPhone 4K clips). The main video's
+    //    speech starts as soon as its sound is read and runs while the b-roll clips are prepared.
     onStage("prepare");
     const clips: Clip[] = [];
     let total = 0;
     const perClip = Math.max(6, Math.min(FROM_MATERIALS.framesPerClip, Math.floor(FROM_MATERIALS.maxFrames / picked.length)));
+    let speechRun: Promise<void> | null = null;
+    let speechMissed = false;
+    const recogniseDraft = async (pcm16: Float32Array) => {
+      const { recogniseMainOnServer } = await import("./main-speech");
+      return (await recogniseMainOnServer({ pcm: pcm16, assetId: null, materialId: clips[main ?? 0].m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => console.error("[from-materials] draft speech:", l) })).words;
+    };
+    /** «Новый ролик»: only the MAIN video's speech, on this server (stored words → the brand's engines by quality); b-roll has none */
+    const mainSpeech = async (mc: Clip) => {
+      const t0 = Date.now();
+      // not only when the VAD found spans: a quiet / music-covered voice gives none, yet whisper hears it (owner 10.12: zero captions,
+      // nothing said) — whisper runs on any sound above digital silence, the VAD only decides how the empty result is explained
+      const audible = !!mc.pcm && speechLevel(mc.pcm).p95Db > SILENT_DB;
+      if (!mc.words.length && mc.pcm && (mc.spans.length || audible)) {
+        const { recogniseMainOnServer } = await import("./main-speech");
+        const r = await recogniseMainOnServer({ pcm: mc.pcm, assetId: mc.m.assetId, materialId: mc.m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => log(`main speech: ${l}`) });
+        mc.words = r.words;
+        log(`main speech: ${r.words.length} words via ${r.via}${r.engine ? ` (${r.engine})` : ""} in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+        // never silent: the main video has speech but nothing recognised it
+        if (!r.words.length && mc.voiced) speechMissed = true;
+      } else if (!mc.words.length) log("main speech: not run — no sound to recognise");
+      else log(`main speech: ${mc.words.length} words from this device`);
+    };
+    /** a work file whose stored source copy may be dropped (a download into this build's folder, never the stored file / a cached proxy) */
+    const dropIfCopy = async (c: Clip) => { if (c.file && !c.proxied && (await dropWorkingCopy(c.file, dir))) c.file = ""; };
     for (const [k, r] of (picked as NonNullable<(typeof picked)[number]>[]).entries()) {
       onStage("prepare", `${k + 1}/${picked.length}`);
-      const file = await objectToFile(r.a.storageKey, dir);
-      const info = await probe(file);
+      const t0 = Date.now();
+      // b-roll: its sound is not used (only its pictures go over the main speech), so it is not read, not recognised
+      const broll = main !== null && k !== main;
+      const source = () => objectToFile(r.a.storageKey, dir);
+      // the main video (and every clip when there is no main one: all may give pieces) → its proxy now; b-roll → a ready proxy if there
+      // is one, else the source itself (key frames for the stills; its proxy is made while the director thinks, only if it is used)
+      let work: WorkFile;
+      if (!broll) work = await ensureProxy({ assetId: r.a.id, bytes: r.a.bytes, getSource: source, log: (l) => log(`clip ${k + 1} ${l}`) });
+      else {
+        const ready = await cachedProxy(r.a.id, r.a.bytes);
+        if (ready) work = ready;
+        else { const file = await source(); work = { file, probe: await probe(file), proxied: false, cached: false, ms: 0 }; }
+      }
+      const info = work.probe;
       if (info.duration < 1) throw new HttpError(400, `«${r.a.originalName ?? "видео"}»: пустое видео.`);
       if (info.duration > FROM_MATERIALS.maxClipSec) throw new HttpError(413, `«${r.a.originalName ?? "видео"}»: длиннее ${FROM_MATERIALS.maxClipSec / 60} мин.`);
       total += info.duration;
       if (total > FROM_MATERIALS.maxTotalSec) throw new HttpError(413, `Вместе больше ${FROM_MATERIALS.maxTotalSec / 60} мин видео.`);
       let spans: Span[] = [];
       let samples: Float32Array | undefined;
-      // b-roll: its sound is not used (only its pictures go over the main speech), so it is not read, not recognised
-      const broll = main !== null && clips.length !== main;
       let voiced = false;
       if (info.hasAudio && !broll) {
-        const raw = await pcm(file).catch(() => Buffer.alloc(0));
+        // the sound only (-vn: no picture is decoded), from the proxy when there is one
+        const raw = await pcm(work.file).catch(() => Buffer.alloc(0));
         if (raw.length >= 4 * ANALYSIS_RATE) {
           // a quiet voice (−30…−45 dB, owner 10.12: Polar «Rīts pie ezera») is brought to a normal level first: the VAD's absolute gate
           // dropped it, whisper was never run, and the reel came out with no captions and no word said
@@ -696,69 +733,60 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
           samples = n.pcm;
           spans = speechSpans(rmsWindows(samples, ANALYSIS_RATE));
           voiced = spans.length > 0 || speechRegions(samples, ANALYSIS_RATE, 0, samples.length / ANALYSIS_RATE, { loose: true }).length > 0;
-          log(`clip ${clips.length + 1} sound: loud frames ${n.level.p95Db} dB, peak ${n.level.peakDb} dB${n.gainDb ? `, gain +${n.gainDb} dB` : ""}; VAD ${spans.length} span(s)${voiced ? "" : " — no voice found"}`);
-        } else log(`clip ${clips.length + 1}: sound track could not be read`);
-      } else if (!broll) log(`clip ${clips.length + 1}: no sound track`);
-      const c: Clip = { m: r.m, name: r.a.originalName ?? `clip${clips.length + 1}`, file, storageKey: r.a.storageKey, probe: info, spans, pcm: samples, texts: [], words: [], stills: [], voiced };
-      // frames only of clips the strict gate lets the AI see
+          log(`clip ${k + 1} sound: loud frames ${n.level.p95Db} dB, peak ${n.level.peakDb} dB${n.gainDb ? `, gain +${n.gainDb} dB` : ""}; VAD ${spans.length} span(s)${voiced ? "" : " — no voice found"}`);
+        } else log(`clip ${k + 1}: sound track could not be read`);
+      } else if (!broll) log(`clip ${k + 1}: no sound track`);
+      const c: Clip = { m: r.m, name: r.a.originalName ?? `clip${k + 1}`, file: work.file, proxied: work.proxied, storageKey: r.a.storageKey, assetId: r.a.id, bytes: r.a.bytes ?? null, probe: info, spans, pcm: samples, texts: [], words: [], stills: [], voiced };
+      // words from the person's computer (Whisper in the browser, as in Social Assist) — the loop guard (08.12) on them too; a clip where a
+      // loop took a real part goes to the server's whisper.cpp
+      const dw = input.deviceWords?.[c.m.id];
+      if (dw?.length && c.pcm) {
+        const g = guardWords(dw.map((w) => ({ text: w.text, start: w.start, end: w.end })), { duration: c.pcm.length / ANALYSIS_RATE });
+        if (!g.significant) c.words = fitWordsToSound(g.words, speechRegions(c.pcm, ANALYSIS_RATE)).map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
+      }
+      // the main video's speech starts now and runs while the b-roll clips are prepared (it waits for nothing else)
+      if (main !== null && k === main) speechRun = mainSpeech(c).catch((e) => { log(`main speech: failed — ${String((e as Error)?.message ?? e).slice(0, 160)}`); if (c.voiced) speechMissed = true; });
+      // frames only of clips the gate lets the AI see: one decode pass of the proxy / small file; a big b-roll without a proxy → its key frames
       if (framesOk.has(r.m.id)) {
-        const n = Math.max(1, Math.min(perClip, Math.ceil(c.probe.duration / 1.5)));
-        for (let i = 0; i < n; i++) {
-          const t = +(((i + 0.5) * c.probe.duration) / n).toFixed(2);
-          try { c.stills.push({ t, jpeg: await sharp(await still(c.file, t), { failOn: "none" }).resize(270, 480, { fit: "inside" }).jpeg({ quality: 72 }).toBuffer() }); }
+        const n = Math.max(1, Math.min(perClip, Math.ceil(info.duration / 1.5)));
+        let raw: Array<{ t: number; jpeg: Buffer }> = [];
+        const big = !work.proxied && !!proxySize(info.width, info.height);
+        try { raw = big ? await keyframeStills(c.file, info.duration, n, dir) : await stillsOf(c.file, info.duration, n, dir); }
+        catch (e) { log(`clip ${k + 1}: stills in one pass failed — ${(e as Error).message.slice(0, 120)}`); }
+        if (!raw.length) {
+          // a source with too few key frames (or a failed pass): one seek per still, as before
+          for (const t of stillTimes(info.duration, n)) { try { raw.push({ t, jpeg: await still(c.file, t) }); } catch { /* undecodable frame: skipped */ } }
+        }
+        for (const f of raw) {
+          try { c.stills.push({ t: f.t, jpeg: await sharp(f.jpeg, { failOn: "none" }).resize(270, 480, { fit: "inside" }).jpeg({ quality: 72 }).toBuffer() }); }
           catch { /* undecodable frame: skipped */ }
         }
-        // b-roll: where the clip moves (the rule that places b-roll when the director placed none takes its liveliest parts)
+        // b-roll: where the clip moves (the rule that places b-roll takes its liveliest parts)
         if (broll) c.motion = motionOf(await Promise.all(c.stills.map(async (f) => ({ t: f.t, grey: new Uint8Array(await sharp(f.jpeg).resize(24, 42, { fit: "fill" }).greyscale().raw().toBuffer()) })))).filter((m) => Number.isFinite(m.score));
       }
-      log(`clip ${clips.length + 1}${broll ? " (b-roll)" : ""}: ${info.duration.toFixed(1)} s ${info.width}×${info.height}, frames ${c.stills.length}${framesOk.has(r.m.id) ? "" : " (frames not shown to the AI)"}`);
-      // a b-roll file leaves the disk at once; it comes back only if the director takes a piece of it
-      if (broll) { await dropWorkingCopy(file, dir); c.file = ""; }
+      log(`clip ${k + 1}${broll ? " (b-roll)" : ""}: ${info.duration.toFixed(1)} s ${info.width}×${info.height}, ${work.proxied ? (work.cached ? "proxy reused" : `proxy made in ${(work.ms / 1000).toFixed(1)} s`) : "source as is"}, frames ${c.stills.length}${framesOk.has(r.m.id) ? "" : " (frames not shown to the AI)"} — ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+      // a downloaded b-roll copy leaves the disk at once; it comes back only if the director takes a piece of it
+      if (broll) await dropIfCopy(c);
       clips.push(c);
     }
 
-    // 2. speech: words from the person's computer first (Whisper in the browser, as in Social Assist); the server's whisper.cpp
-    //    (no paid API, the sound never leaves the server) only for clips without them
-    for (const c of clips) {
-      const dw = input.deviceWords?.[c.m.id];
-      if (!dw?.length || !c.pcm) continue;
-      // the loop guard (08.12) on the browser's words too; a clip where a loop took a real part goes to the server's whisper.cpp
-      const g = guardWords(dw.map((w) => ({ text: w.text, start: w.start, end: w.end })), { duration: c.pcm.length / ANALYSIS_RATE });
-      if (g.significant) continue;
-      const heard = fitWordsToSound(g.words, speechRegions(c.pcm, ANALYSIS_RATE));
-      c.words = heard.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
-    }
-    let speechMissed = false;
-    const recogniseDraft = async (pcm16: Float32Array) => {
-      const { recogniseMainOnServer } = await import("./main-speech");
-      return (await recogniseMainOnServer({ pcm: pcm16, assetId: null, materialId: clips[main ?? 0].m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => console.error("[from-materials] draft speech:", l) })).words;
-    };
-    if (main !== null) {
-      // «Новый ролик»: only the MAIN video's speech, on this server (stored words → the brand's engines by quality); b-roll has none
-      const mc = clips[main];
-      // not only when the VAD found spans: a quiet / music-covered voice gives none, yet whisper hears it (owner 10.12: zero captions,
-      // nothing said) — whisper runs on any sound above digital silence, the VAD only decides how the empty result is explained
-      const audible = !!mc.pcm && speechLevel(mc.pcm).p95Db > SILENT_DB;
-      if (!mc.words.length && mc.pcm && (mc.spans.length || audible)) {
-        onStage("speech", "основное видео");
-        const { recogniseMainOnServer } = await import("./main-speech");
-        const r = await recogniseMainOnServer({ pcm: mc.pcm, assetId: mc.m.assetId, materialId: mc.m.id }, { business: input.business, language: input.speechLanguage, userId: s.userId, log: (l) => log(`main speech: ${l}`) });
-        mc.words = r.words;
-        log(`main speech: ${r.words.length} words via ${r.via}${r.engine ? ` (${r.engine})` : ""}`);
-        // never silent: the main video has speech but nothing recognised it
-        if (!r.words.length && mc.voiced) { speechMissed = true; onStage("speech", "речь не распозналась"); }
-      } else if (!mc.words.length) log("main speech: not run — no sound to recognise");
-      else log(`main speech: ${mc.words.length} words from this device`);
-    } else await recogniseClips(clips, input.speechLanguage, (n, of) => onStage("speech", `на сервере ${n}/${of}`));
+    // 2. speech: the main video's (already running, see above); without a main video every clip's, on the server's whisper.cpp
+    if (speechRun) {
+      onStage("speech", "основное видео");
+      await speechRun;
+      if (speechMissed) onStage("speech", "речь не распозналась");
+    } else if (main === null) await recogniseClips(clips, input.speechLanguage, (n, of) => onStage("speech", `на сервере ${n}/${of}`), (l) => log(`speech: ${l}`));
     // the AI writes the heard speech right (one call per clip, several clips at once: one after another took ~20 s × 7 clips with no stage
     // shown); HomeStory: the main model; Polar (owner 10.12): the quick correction (main model, no thinking), ≤ 20 s, then the heard words stay
     const heardClips = clips.filter((c) => c.words.length);
     let fixedN = 0;
+    const fixT0 = Date.now();
     if (heardClips.length) onStage("speech", `проверяю текст 0/${heardClips.length}`);
     await eachLimit(heardClips, 3, async (c) => {
       c.words = await fixRecognition(c.words, input.business, c.m.id, s.userId, (n) => { costCents += n; }, input.request, input.speechLanguage);
       onStage("speech", `проверяю текст ${++fixedN}/${heardClips.length}`);
     });
+    if (heardClips.length) log(`text fix: ${((Date.now() - fixT0) / 1000).toFixed(1)} s`);
     for (const c of heardClips) {
       for (const w of speechWindows(c.spans)) {
         const text = c.words.filter((x) => x.start >= w.start - 0.2 && x.start < w.end).map((x) => x.text).join(" ").trim();
@@ -766,37 +794,17 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       }
     }
     for (const c of clips) c.pcm = undefined;
-    if (!speechBlocked) {
-      const jobs = clips.flatMap((c, ci) => speechWindows(c.spans).map((w) => ({ ci, w })));
-      let done = 0;
-      for (const { ci, w } of jobs) {
-        onStage("speech", `${++done}/${jobs.length}`);
-        const c = clips[ci];
-        try {
-          const raw = await ff(["-ss", w.start.toFixed(2), "-t", (w.end - w.start).toFixed(2), "-i", c.file, "-vn", "-ac", "1", "-ar", String(ANALYSIS_RATE), "-f", "f32le", "pipe:1"]);
-          const samples = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length - (raw.length % 4)));
-          if (samples.length < ANALYSIS_RATE / 2) continue;
-          const wav = Buffer.from(encodeWav(samples, ANALYSIS_RATE));
-          if (wav.length > VIDEO_LIMITS.maxAudioBytes) continue;
-          const r = await transcribeAudio({
-            // no language hint: «язык ролика» is the caption language; a hint in another language than the speech made the model translate
-            agentKey: "voice_transcriber", feature: "montage", audio: wav, mime: "audio/wav", seconds: Math.ceil(w.end - w.start),
-            entity: { type: "material", id: c.m.id }, business: input.business, createdBy: s.userId,
-          } as Parameters<typeof transcribeAudio>[0]);
-          costCents += r.costCents ?? 0;
-          const text = r.text.replace(/\s+/gu, " ").trim();
-          if (!text) continue;
-          c.texts.push({ start: w.start, end: w.end, text });
-          const local = c.spans.filter((sp) => sp.end > w.start && sp.start < w.end).map((sp) => ({ start: Math.max(0, sp.start - w.start), end: Math.min(w.end, sp.end) - w.start }));
-          for (const word of wordsFromText(text, w.end - w.start, local)) c.words.push({ ...word, id: c.words.length, start: +(word.start + w.start).toFixed(3), end: +(word.end + w.start).toFixed(3) });
-        } catch (e) {
-          if (e instanceof AiUnavailable) break; // no Gemini / budget: Claude chooses by frames
-        }
-      }
-    }
 
-    // 3. Claude chooses the pieces
+    // 3. Claude chooses the pieces. Meanwhile (the AI call leaves the CPU idle) the proxies of big b-roll clips are made one by one:
+    //    after the answer only the clips that are used are waited for, the rest are stopped
     onStage("choose");
+    const warmer = new ProxyWarmer<number>(async (ci, signal) => {
+      const c = clips[ci];
+      return ensureProxy({ assetId: c.assetId, bytes: c.bytes, getSource: async () => (c.file || objectToFile(c.storageKey, dir)), signal, log: (l) => log(`b-roll clip ${ci + 1} ${l}`) });
+    });
+    stopWarm = () => warmer.stop();
+    if (main !== null) warmer.add(clips.flatMap((c, ci) => (ci !== main && !c.proxied && proxySize(c.probe.width, c.probe.height) ? [ci] : [])));
+    const chooseT0 = Date.now();
     let stored: StoredSheets = { assetIds: [], allowed: [], refused: 0, times: [] };
     let picks: { title: string; summary: string; genre?: string; segments: ClipSeg[]; broll?: BrollSeg[] };
     let framesSent = 0;
@@ -840,6 +848,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     } finally {
       await dropSheets(stored.assetIds).catch(() => undefined);
     }
+    log(`director: ${((Date.now() - chooseT0) / 1000).toFixed(1)} s`);
     log(`director: ${picks.segments?.length ?? 0} segment(s) [${(picks.segments ?? []).map((x) => `c${x.clip + 1} ${x.start}–${x.end}`).join(", ").slice(0, 160)}], ${picks.broll?.length ?? 0} b-roll [${(picks.broll ?? []).map((x) => `c${x.clip + 1}@${x.at}`).join(", ").slice(0, 120)}], genre ${picks.genre ?? "—"}`);
     // b-roll pieces the director put among the cut (a main video's cut takes only its own pieces): they become b-roll, never vanish
     const stray = main !== null && !keepWhole ? strayBroll(picks.segments ?? [], main) : [];
@@ -848,36 +857,60 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
     // pieces start and end on phrase edges; with words the phrases are word-exact (never inside a word), without them by loudness
     // with a main video every piece of the cut is from it (the b-roll only lies over it as layers)
     // «не резать»: the main video whole — no pieces, no pauses cut; b-roll only from the other videos
-    const cut = keepWhole ? wholeCut(main ?? 0, clips.map((c) => c.probe.duration), picks.broll ?? [])
-      : assembleCut(main !== null ? { ...withStray, segments: mainSegments(withStray.segments ?? [], main) } : withStray, clips.map((c) => ({ duration: c.probe.duration, words: c.words, spans: c.spans })));
+    // every b-roll the cleaning leaves out is said in the journal (10.12: «b-roll after cleaning 2» — the c5 one vanished without a word)
+    const dropLog = (b: { clip: number; at: number }, why: string) => log(`b-roll c${b.clip + 1}@${b.at.toFixed(1)} left out: ${why}`);
+    const cut = keepWhole ? wholeCut(main ?? 0, clips.map((c) => c.probe.duration), picks.broll ?? [], dropLog)
+      : assembleCut(main !== null ? { ...withStray, segments: mainSegments(withStray.segments ?? [], main) } : withStray, clips.map((c) => ({ duration: c.probe.duration, words: c.words, spans: c.spans })), dropLog);
     // a short main video (a 12 s talk + b-roll) gives a short reel: not an error
     const minOut = main !== null ? Math.min(FROM_MATERIALS.minOut, Math.max(3, clips[main].probe.duration * 0.5)) : FROM_MATERIALS.minOut;
     if (!keepWhole && cut.chosenSec < minOut) throw new HttpError(502, `ИИ выбрал слишком мало (${cut.chosenSec} с). Уточните задачу и запустите ещё раз.`);
     const { segments, broll } = cut;
-    log(`cut: ${segments.length} piece(s), ${cut.seconds} s${keepWhole ? " (whole video)" : ` (chosen ${cut.chosenSec} s before pauses)`}; b-roll after cleaning ${broll.length}`);
+    log(`cut: ${segments.length} piece(s), ${cut.seconds} s${keepWhole ? " (whole video)" : ` (chosen ${cut.chosenSec} s before pauses)`}; b-roll after cleaning ${broll.length} of ${(picks.broll?.length ?? 0) + stray.length}`);
     const tight = cut.seconds;
     const genre = (MONTAGE_GENRES as readonly string[]).includes(picks.genre ?? "") ? picks.genre as MontageGenre : undefined;
 
-    // 4. cut, bring to 1080×1920, join
+    // b-roll on the output timeline, planned BEFORE the render (the proxies of unused b-roll clips stop now, the used ones are waited for):
+    // smooth (word edges, 1.8–5 s, no flashes), then variety and density (owner 10.12: round-robin over the given clips, never the same
+    // clip twice in a row, about one insert per 3–5 s of speech after the hook) — every change in the journal
+    let outWords = wordsOnOutput(segments, clips.map((c) => c.words));
+    const planSec = Math.min(cut.seconds, VIDEO_LIMITS.maxTotalSeconds);
+    const durations = clips.map((c) => c.probe.duration);
+    let smooth = smoothBroll(broll, outWords, planSec, durations, cut.faces, dropLog);
+    const brollClips = main === null ? [] : clips.map((c, i) => ({ clip: i, duration: c.probe.duration, motion: c.motion })).filter((x) => x.clip !== main);
+    if (brollClips.length) {
+      const bal = balanceBroll({ pieces: smooth, outSec: planSec, clips: brollClips, faces: cut.faces });
+      for (const n of bal.notes) log(`b-roll: ${n}`);
+      if (bal.notes.length) smooth = smoothBroll(bal.pieces, outWords, planSec, durations, cut.faces, dropLog);
+      log(`b-roll plan: ${smooth.length} insert(s) from ${new Set(smooth.map((b) => b.clip)).size} clip(s), want ≈${bal.want} for ${planSec.toFixed(1)} s (director gave ${picks.broll?.length ?? 0}, stray ${stray.length}) [${smooth.map((b) => `c${b.clip + 1} ${b.start}–${b.end}@${b.at}`).join(", ").slice(0, 200)}]`);
+    } else log(`b-roll: ${smooth.length} insert(s) [${smooth.map((b) => `c${b.clip + 1} ${b.start}–${b.end}@${b.at}`).join(", ").slice(0, 200)}]`);
+    warmer.want([...new Set(smooth.map((b) => b.clip))]);
+
+    // 4. cut, bring to 1080×1920, join — ONE ffmpeg run over the main proxy (was: one render per piece from the 4K original + a concat)
     const out = path.join(dir, "out.mp4");
-    for (const crf of [21, 26]) {
-      const parts: string[] = [];
-      for (const [i, sg] of segments.entries()) {
-        onStage("render", `${i + 1}/${segments.length}`);
-        const part = path.join(dir, `p${i}.mp4`);
-        await renderPiece(clips[sg.clip].file, clips[sg.clip].probe.hasAudio, sg, part, crf);
-        parts.push(part);
+    const renderT0 = Date.now();
+    onStage("render", `${segments.length} кусков`);
+    for (const crf of [23, 28]) {
+      const src = clips[segments[0]?.clip ?? 0];
+      if (segments.every((sg) => sg.clip === segments[0].clip)) await renderCut(src.file, src.probe.hasAudio, segments, out, crf);
+      else {
+        // several source clips (no main video): each piece from its own clip, joined without a second encode
+        const parts: string[] = [];
+        for (const [i, sg] of segments.entries()) {
+          const part = path.join(dir, `p${i}.mp4`);
+          await renderCut(clips[sg.clip].file, clips[sg.clip].probe.hasAudio, [sg], part, crf);
+          parts.push(part);
+        }
+        const list = path.join(dir, "list.txt");
+        await writeFile(list, parts.map((p) => `file '${p}'`).join("\n"));
+        await ff(["-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", out]);
       }
-      const list = path.join(dir, "list.txt");
-      await writeFile(list, parts.map((p) => `file '${p}'`).join("\n"));
       // the base only: b-roll is NOT burned in (07.12) — it becomes editable layers of the project below
-      await ff(["-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", out]);
       if ((await stat(out)).size <= VIDEO_LIMITS.maxBytes * 0.95) break;
     }
+    log(`render: ${segments.length} piece(s) in one pass, ${((Date.now() - renderT0) / 1000).toFixed(1)} s`);
     // the words of the draft: the main speech on the output timeline. Lead 09.12 (Polar, main + 5 b-roll): the main video's speech was not
     // recognised inside the build, the project was saved without words, and the editor then recognised the draft in the BROWSER (hung at
     // 93 % in a background tab). The build is finished only with its words: the draft's own sound (≤ 3 min) is recognised here, on the server.
-    let outWords = wordsOnOutput(segments, clips.map((c) => c.words));
     if (!outWords.length && speechMissed) {
       onStage("speech", "титры ролика");
       const draft = await draftSpeech(out, (pcm16) => recogniseDraft(pcm16));
@@ -918,32 +951,28 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       title: `Сборка: ${title}`.slice(0, 120), description: (picks.summary ?? "").slice(0, 1000),
     }).where(eq(schema.materialItems.id, asset.materialId));
     const words = outWords.map((w) => ({ ...w, text: isBadWord(w) ? w.text.replace(/(\p{L})\p{L}+/u, "$1***") : maskProfanity(w.text) }));
-    // b-roll as editable layers («Свой материал»): smooth on the output timeline, each piece its own short clip with handles
+    // b-roll as editable layers («Свой материал»): each piece its own short clip with handles, cut from its clip's proxy
     onStage("render", "подсъёмы");
-    const outSec = Math.min(outProbe.duration, VIDEO_LIMITS.maxTotalSeconds);
-    const durations = clips.map((c) => c.probe.duration);
-    let smooth = smoothBroll(broll, words, outSec, durations, cut.faces);
-    // owner 10.12 (main + 5 b-roll → a reel with no b-roll at all): b-roll videos were given, so the reel shows them. When nothing of them
-    // survived the director and the cleaning, the build places them itself and says why in the journal
-    const brollClips = main === null ? [] : clips.map((c, i) => ({ clip: i, duration: c.probe.duration, motion: c.motion })).filter((x) => x.clip !== main);
-    if (brollClips.length && !smooth.some((b) => b.clip !== main)) {
-      const ruled = smoothBroll(autoBroll({ outSec, clips: brollClips, faces: cut.faces }), words, outSec, durations, cut.faces);
-      log(`b-roll check: ${brollClips.length} b-roll video(s) given, director's b-roll after cleaning ${smooth.length} (none from them; director gave ${picks.broll?.length ?? 0}, stray ${stray.length}) → ${ruled.length} placed by rule (every ~4 s after the hook, liveliest parts)`);
-      smooth = [...smooth.filter((b) => b.clip === main), ...ruled].sort((a, b) => a.at - b.at);
-    } else log(`b-roll: ${smooth.length} insert(s) [${smooth.map((b) => `c${b.clip + 1} ${b.start}–${b.end}@${b.at}`).join(", ").slice(0, 200)}]`);
+    const brollT0 = Date.now();
     const inserts: MontageInsert[] = [];
     let brollFailed = 0;
     for (const [i, b] of smooth.entries()) {
       const c = clips[b.clip];
       try {
         const name = `${(c.m.title || c.name).replace(/\.[^.]+$/u, "").slice(0, 60)} · ${b.start.toFixed(1)} с`;
+        if (!c.proxied && proxySize(c.probe.width, c.probe.height)) {
+          // the proxy made while the director thought (or now): the 4K original is not decoded again for this piece
+          try { const w = await warmer.get(b.clip); c.file = w.file; c.proxied = w.proxied; }
+          catch (e) { log(`b-roll clip ${b.clip + 1}: proxy failed — ${(e as Error).message.slice(0, 120)}; cut from the source`); }
+        }
         if (!c.file) c.file = await objectToFile(c.storageKey, dir);
         const clip = await storeBrollClip({ file: c.file, sourceDur: c.probe.duration, start: b.start, end: b.end, business: input.business, userId: s.userId, name, source: c.m, dir });
         inserts.push({ id: `broll-${i}-${Date.now().toString(36)}`, assetId: clip.assetId, kind: "video", name, start: b.at, end: +(b.at + b.end - b.start).toFixed(3), from: clip.from, srcDur: clip.srcDur, fade: true });
       } catch (e) { brollFailed++; log(`b-roll clip ${i + 1} failed: ${(e as Error).message.slice(0, 160)}`); }
       // no later insert from this b-roll: its file leaves the disk (the main video stays)
-      if (main !== null && b.clip !== main && !smooth.slice(i + 1).some((x) => x.clip === b.clip) && c.file) { await dropWorkingCopy(c.file, dir); c.file = ""; }
+      if (main !== null && b.clip !== main && !smooth.slice(i + 1).some((x) => x.clip === b.clip) && c.file) await dropIfCopy(c);
     }
+    if (smooth.length) log(`b-roll clips: ${inserts.length} of ${smooth.length} in ${((Date.now() - brollT0) / 1000).toFixed(1)} s`);
     const defaults = await projectDefaults(input.business);
     // no track of the business: a free catalogue track by the mood of the task (CC0 / CC BY; the author goes to the caption)
     const auto = defaults.defaultTrack ? null : await (await import("./openverse")).autoTrack(input.business, input.request, s.userId);
@@ -988,6 +1017,7 @@ export async function buildFromMaterials(s: Session, input: FromMaterialsInput, 
       seconds: tight, segments, broll: smooth, costCents, framesSent, version, words: kept.length, speech, inserts: savedInserts.length, keepWhole,
     };
   } finally {
+    stopWarm();
     await rm(dir, { recursive: true, force: true });
   }
 }
@@ -1020,7 +1050,8 @@ export function startFromMaterials(s: Session, input: FromMaterialsInput): strin
   jobs().set(id, { status: "running", stage: "prepare", startedAt, userId: s.userId, sig });
   const onStage = (stage: Stage, note?: string) => { const j = jobs().get(id); if (j?.status === "running") jobs().set(id, { ...j, stage, note }); };
   const journal = buildLogger();
-  void buildFromMaterials(s, input, onStage, journal).then(
+  // a person waits for the whole build: the background pool transcription stays out of the way (and off the 2 cores) until it ends
+  void whileInteractive(() => buildFromMaterials(s, input, onStage, journal)).then(
     (result) => { jobs().set(id, { status: "done", startedAt, result, userId: s.userId, finishedAt: Date.now(), sig }); },
     (e: unknown) => {
       // the reason stays visible (one line): a bare «не получилось» hid an empty AI account for 20 minutes
@@ -1083,7 +1114,7 @@ type SpeechClip = { m: { assetId: string | null }; pcm?: Float32Array; spans: un
  * (same language, same whisper model — nothing is recognised again), then whisper.cpp for the rest, montage first (a background job waits
  * behind it, never beside it), and the new words are stored for the next montage. fixRecognition / correctionFloor run afterwards on all.
  */
-export async function recogniseClips(clips: SpeechClip[], speechLanguage: Lang | undefined, onProgress: (n: number, of: number) => void = () => undefined): Promise<void> {
+export async function recogniseClips(clips: SpeechClip[], speechLanguage: Lang | undefined, onProgress: (n: number, of: number) => void = () => undefined, log: (line: string) => void = () => undefined): Promise<void> {
   const stored = await storedSpeech(clips.filter((c) => c.pcm && c.spans.length && !c.words.length && c.m.assetId).map((c) => c.m.assetId as string), speechLanguage ?? null).catch(() => new Map<string, { words: LocalWord[]; language: string }>());
   for (const c of clips) {
     const sp = c.m.assetId ? stored.get(c.m.assetId) : undefined;
@@ -1095,19 +1126,19 @@ export async function recogniseClips(clips: SpeechClip[], speechLanguage: Lang |
   const voiced = clips.filter((c) => c.pcm && c.spans.length && !c.words.length && !(c.m.assetId && stored.has(c.m.assetId)));
   if (!voiced.length) return;
   // ONE slot for the whole montage (not per clip): a background recognition can never slip in between two clips of this montage
-  await withWhisperSlot("montage", async () => {
+  await withWhisperSlot("montage", async (signal) => {
     let done = 0;
     for (const c of voiced) {
       onProgress(++done, voiced.length);
       try {
-        const r = await whisperWordsRaw(c.pcm as Float32Array, ANALYSIS_RATE, speechLanguage ?? "auto");
+        const r = await whisperWordsRaw(c.pcm as Float32Array, ANALYSIS_RATE, speechLanguage ?? "auto", { signal, log });
         if (c.m.assetId && (r.language === "lv" || r.language === "ru" || r.language === "en")) await saveSpeech(c.m.assetId, r.language, r.words).catch(() => undefined);
         // word ends fitted to the sound (whisper.cpp gives the starts; a word used to run on into the pause)
         const heard = fitWordsToSound(r.words, speechRegions(c.pcm as Float32Array, ANALYSIS_RATE));
         c.words = heard.map((w, i) => ({ id: i, text: w.text, raw: w.text, start: w.start, end: w.end }));
       } catch (e) { console.error("[from-materials] whisper", (e as Error).message); }
     }
-  });
+  }, { onWait: (ms) => log(`whisper: slot wait ${(ms / 1000).toFixed(1)} s`) });
 }
 
 /**

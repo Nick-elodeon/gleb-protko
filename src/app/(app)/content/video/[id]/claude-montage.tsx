@@ -19,6 +19,7 @@ import { applyOutcomeData, dataScalesOf, type MontageBrandData } from "@/lib/mon
 import { wordSignature } from "@/lib/montage/link-match";
 import { ASK_TEXT, applyLocalTip, montageScoreV1, type JudgeRubric, type MontageScoreSet, type Tip } from "@/lib/montage/scores";
 import { judgeInput } from "@/lib/video-editor/judge-input";
+import { FRAMES_ALLOWED_KEY, framesAllowedFrom } from "@/lib/video-editor/editor-ui";
 import { GenreGuideBrowser, MontageScores, ShootTips } from "./montage-scores";
 import { guideText } from "@/lib/montage/genre-guide";
 import { referenceReport } from "@/lib/montage/reference-skeleton";
@@ -39,7 +40,7 @@ type Job = { status: "running"; elapsedSec: number } | { status: "done"; elapsed
 
 /** moments of a plaque's life where its footprint is read (entrance settled → exit) */
 const FOOTPRINT_AT = [0.2, 0.4, 0.65, 0.9];
-const FRAMES_KEY = "gp.claudeMontage.framesAllowed";
+const FRAMES_KEY = FRAMES_ALLOWED_KEY;
 
 /** each plaque remembers where it really paints (frame fractions); falls back to its declared layer box */
 export function withBoxes(plan: Plan, boxes: Record<string, Box>, video: VideoInfo): Plan {
@@ -172,7 +173,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   const [feedback, setFeedback] = useState(initialFeedback ?? "");
   const [remember, setRemember] = useState(false);
   const [show, setShow] = useState(true);
-  const [framesAllowed, setFramesAllowed] = useState(false);
+  const [framesAllowed, setFramesAllowed] = useState(true);
   const [approved, setApproved] = useState<Set<string>>(() => new Set());
   const [elapsed, setElapsed] = useState(0);
   const [note, setNote] = useState("");
@@ -243,7 +244,7 @@ export function useClaudeMontage({ projectId, canWrite, url, words, video, sourc
   /** SA: the start button waits while the genre is looked for, and when the rules were unsure until the person has picked one */
   const genreBlocks = !autoRun && (genreStatus === "loading" || ((genreStatus === "ready" || genreStatus === "error") && !genre && Boolean(detection)));
 
-  useEffect(() => { if (autoRun && autoFrames) { setFramesAllowed(true); return; } try { setFramesAllowed(localStorage.getItem(FRAMES_KEY) === "1"); } catch { /* storage off */ } }, [autoRun, autoFrames]);
+  useEffect(() => { if (autoRun && autoFrames) { setFramesAllowed(true); return; } try { setFramesAllowed(framesAllowedFrom(localStorage.getItem(FRAMES_KEY))); } catch { /* storage off */ } }, [autoRun, autoFrames]);
   // the brand kit for the sandbox (item.brand in every animation): colours by role, fonts, logo
   const [brand, setBrand] = useState<{ fonts?: { heading: string; body: string } } | null>(null);
   useEffect(() => {
